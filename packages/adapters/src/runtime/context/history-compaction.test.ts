@@ -16,6 +16,7 @@ import {
   HISTORY_WINDOW_SIZE,
   historyWindowSize,
   MAX_COMPACTED_SUMMARY_CHARS,
+  MAX_OVERSIZED_MESSAGE_CHUNKS,
   MAX_SUMMARIZE_PROMPT_CHARS,
   MAX_TRANSCRIPT_CHARS,
   nextCompactionBatchRange,
@@ -25,6 +26,7 @@ import {
   SUMMARIZE_TIMEOUT_MIN_MS,
   selectCompactedHistory,
   shouldEnqueueCompaction,
+  splitOversizedTranscriptMessage,
   summarizeTimeoutMs,
 } from "./history-compaction.js";
 import { formatCompactedSummary, formatRecalledMemory } from "./history-compaction.prompt.js";
@@ -463,6 +465,105 @@ function compactionHarness(
     deps,
   };
 }
+
+describe("splitOversizedTranscriptMessage", () => {
+  it("keeps a message that fits within the budget in one chunk", () => {
+    expect(splitOversizedTranscriptMessage("User", "hello world", 100, 4)).toEqual({
+      chunks: ["User: hello world"],
+      omittedChars: 0,
+    });
+  });
+
+  it("splits an oversized message at natural line boundaries without losing content", () => {
+    const lines = Array.from({ length: 12 }, (_, index) => `line-${index} ${"a".repeat(20)}`);
+    const body = lines.join("\n");
+    const result = splitOversizedTranscriptMessage("Anya", body, 120, 6);
+
+    expect(result.omittedChars).toBe(0);
+    expect(result.chunks.length).toBeGreaterThan(1);
+    expect(result.chunks.length).toBeLessThanOrEqual(6);
+    for (const [index, chunk] of result.chunks.entries()) {
+      expect(chunk.length).toBeLessThanOrEqual(120);
+      expect(chunk.startsWith(`Anya (part ${index + 1}/${result.chunks.length}): `)).toBe(true);
+    }
+    // Every chunk except the last should break cleanly after a newline.
+    for (const chunk of result.chunks.slice(0, -1)) {
+      expect(chunk.endsWith("\n")).toBe(true);
+    }
+    const reassembled = result.chunks
+      .map((chunk, index) =>
+        chunk.slice(`Anya (part ${index + 1}/${result.chunks.length}): `.length),
+      )
+      .join("");
+    expect(reassembled).toBe(body);
+  });
+
+  it("falls back to exact-budget cuts before omitting when newline breaks would overflow maxChunks", () => {
+    // Each chunk budget for speaker "U", maxChars=100, maxChunks=2 is 100 - "U (part 2/2): ".length = 86.
+    // Place a newline right around half of the first chunk so a naive natural split would need 3 chunks,
+    // even though the 150-char body fits verbatim in 2 exact-budget chunks.
+    const body = `${"a".repeat(50)}\n${"b".repeat(50)}\n${"c".repeat(48)}`;
+    const result = splitOversizedTranscriptMessage("U", body, 100, 2);
+
+    expect(result.omittedChars).toBe(0);
+    expect(result.chunks).toHaveLength(2);
+    for (const chunk of result.chunks) {
+      expect(chunk.length).toBeLessThanOrEqual(100);
+    }
+    const reassembled = result.chunks
+      .map((chunk, index) => chunk.slice(`U (part ${index + 1}/2): `.length))
+      .join("");
+    expect(reassembled).toBe(body);
+  });
+
+  it("preserves UTF-16 surrogate pairs across chunk and tail boundaries", () => {
+    const emojiBody = `a${"😀".repeat(80)}z`;
+    const verbatim = splitOversizedTranscriptMessage("User", emojiBody, 60, 8);
+    expect(verbatim.omittedChars).toBe(0);
+    for (const chunk of verbatim.chunks) {
+      expect(chunk.length).toBeLessThanOrEqual(60);
+      expect(Buffer.from(chunk, "utf8").toString("utf8")).toBe(chunk);
+    }
+
+    const cappedBody = `START_${"😀".repeat(200)}_END`;
+    const capped = splitOversizedTranscriptMessage("User", cappedBody, 140, 2);
+    expect(capped.omittedChars).toBeGreaterThan(0);
+    expect(capped.chunks).toHaveLength(2);
+    for (const chunk of capped.chunks) {
+      expect(chunk.length).toBeLessThanOrEqual(140);
+      expect(Buffer.from(chunk, "utf8").toString("utf8")).toBe(chunk);
+    }
+    expect(capped.chunks[0]).toContain("START_");
+    expect(capped.chunks[1]).toContain("_END");
+  });
+
+  it("caps multi-megabyte dumps to maxChunks with head, tail, and exact omitted count", () => {
+    const body = `HEAD_MARKER_${"x".repeat(500)}_TAIL_MARKER`;
+    const result = splitOversizedTranscriptMessage("Bot", body, 140, 3);
+
+    expect(result.chunks).toHaveLength(3);
+    expect(result.omittedChars).toBeGreaterThan(0);
+    for (const [index, chunk] of result.chunks.entries()) {
+      expect(chunk.length).toBeLessThanOrEqual(140);
+      expect(chunk.startsWith(`Bot (part ${index + 1}/3): `)).toBe(true);
+    }
+    expect(result.chunks[0]).toContain("HEAD_MARKER_");
+    const lastChunk = result.chunks[2]!;
+    expect(lastChunk).toContain(
+      `[... ${result.omittedChars} characters omitted from oversized message ...]`,
+    );
+    expect(lastChunk).toContain("_TAIL_MARKER");
+
+    const singleChunk = splitOversizedTranscriptMessage("Bot", body, 140, 1);
+    expect(singleChunk.chunks).toHaveLength(1);
+    expect(singleChunk.chunks[0]!.length).toBeLessThanOrEqual(140);
+    expect(singleChunk.chunks[0]).toContain("HEAD_MARKER_");
+    expect(singleChunk.chunks[0]).toContain(
+      `[... ${singleChunk.omittedChars} characters omitted from oversized message ...]`,
+    );
+    expect(singleChunk.chunks[0]).toContain("_TAIL_MARKER");
+  });
+});
 
 describe("summarizeTimeoutMs", () => {
   it("keeps the short timeout for a small prompt", () => {
@@ -1495,16 +1596,34 @@ describe("compactHistory", () => {
     expect(failure?.["history.compact.prompt_chars"]).toBeGreaterThan(MAX_SUMMARIZE_PROMPT_CHARS);
   });
 
-  it("fails permanently when the next message cannot fit the transcript budget", async () => {
+  it("chunks and recovers when the next message exceeds the transcript budget", async () => {
+    const oversizedBody = [
+      "START_MARKER",
+      "a".repeat(MAX_TRANSCRIPT_CHARS),
+      "MIDDLE_MARKER",
+      "b".repeat(MAX_TRANSCRIPT_CHARS),
+      "END_MARKER",
+    ].join("\n");
     const harness = compactionHarness({
       deploymentModelKey: "openrouter-key",
+      nextMessageSeq: 150,
       messages: [
         {
           seq: 0,
           role: "user",
-          blocks: [{ kind: "text", text: "x".repeat(MAX_TRANSCRIPT_CHARS + 1) }],
+          blocks: [{ kind: "text", text: oversizedBody }],
+        },
+        {
+          seq: 1,
+          role: "bot",
+          blocks: [{ kind: "text", text: "follow-up message" }],
         },
       ],
+    });
+    let callNumber = 0;
+    harness.runtime.run.mockImplementation(async function* () {
+      callNumber += 1;
+      yield { type: "done", text: `Rolling summary after chunk ${callNumber}.` };
     });
     const sink = installCompactionLogger();
 
@@ -1514,18 +1633,172 @@ describe("compactHistory", () => {
       silenceLogger();
     }
 
-    expect(harness.runtime.run).not.toHaveBeenCalled();
-    expect(harness.prisma.thread.updateMany).not.toHaveBeenCalled();
-    expect(harness.thread.historyCompactedUpToSeq).toBeNull();
+    expect(harness.runtime.run).toHaveBeenCalledTimes(3);
+    const requests = harness.runtime.run.mock.calls.map(([request]) => request);
+    expect(requests.map((request) => request.runId)).toEqual([
+      "compact:thread-1:-1:chunk:1",
+      "compact:thread-1:-1:chunk:2",
+      "compact:thread-1:-1:chunk:3",
+    ]);
+    for (const request of requests) {
+      expect(request.prompt.length).toBeLessThanOrEqual(MAX_SUMMARIZE_PROMPT_CHARS);
+    }
+    expect(requests[0]!.prompt).toContain("User (part 1/3): START_MARKER");
+    expect(requests[1]!.prompt).toContain(
+      "<previous_compacted_summary>\nRolling summary after chunk 1.\n</previous_compacted_summary>",
+    );
+    expect(requests[1]!.prompt).toContain("User (part 2/3):");
+    expect(requests[1]!.prompt).toContain("MIDDLE_MARKER");
+    expect(requests[2]!.prompt).toContain(
+      "<previous_compacted_summary>\nRolling summary after chunk 2.\n</previous_compacted_summary>",
+    );
+    expect(requests[2]!.prompt).toContain("User (part 3/3):");
+    expect(requests[2]!.prompt).toContain("END_MARKER");
+
+    expect(harness.thread.historyCompactedUpToSeq).toBe(0);
+    expect(harness.thread.historyCompactionSummary).toBe("Rolling summary after chunk 3.");
+    expect(harness.saveMemory).toHaveBeenCalledOnce();
+    expect(harness.saveMemory).toHaveBeenCalledWith(
+      expect.objectContaining({ content: "Rolling summary after chunk 3." }),
+      expect.any(Object),
+    );
+    expect(harness.jobs.enqueue).toHaveBeenCalledWith(historyCompactJob("thread-1"));
     expect(sink.events).toContainEqual(
       expect.objectContaining({
-        level: "error",
-        message: "history.compact failed permanently",
+        level: "warn",
+        message: "history.compact chunking oversized message",
         "thread.id": "thread-1",
-        "history.compact.reason": "message_exceeds_transcript_budget",
-        "history.compact.retryable": false,
+        "message.seq": 0,
+        "history.compact.chunks": 3,
+        "history.compact.omitted_chars": 0,
       }),
     );
+  });
+
+  it("caps chunked compaction at MAX_OVERSIZED_MESSAGE_CHUNKS for multi-megabyte messages", async () => {
+    const hugeBody = `BEGIN_DUMP\n${"x".repeat(MAX_TRANSCRIPT_CHARS * (MAX_OVERSIZED_MESSAGE_CHUNKS + 2))}\nEND_DUMP`;
+    const harness = compactionHarness({
+      deploymentModelKey: "openrouter-key",
+      messages: [
+        {
+          seq: 0,
+          role: "bot",
+          blocks: [{ kind: "text", text: hugeBody }],
+        },
+      ],
+    });
+    let step = 0;
+    harness.runtime.run.mockImplementation(async function* () {
+      step += 1;
+      yield { type: "done", text: `Chunk ${step} summary.` };
+    });
+    const sink = installCompactionLogger();
+
+    try {
+      await compactHistory(harness.deps, "thread-1");
+    } finally {
+      silenceLogger();
+    }
+
+    expect(harness.runtime.run).toHaveBeenCalledTimes(MAX_OVERSIZED_MESSAGE_CHUNKS);
+    const firstPrompt = harness.runtime.run.mock.calls[0]![0].prompt;
+    const lastPrompt = harness.runtime.run.mock.calls.at(-1)![0].prompt;
+    expect(firstPrompt).toContain(`Anya (part 1/${MAX_OVERSIZED_MESSAGE_CHUNKS}): BEGIN_DUMP`);
+    expect(lastPrompt).toContain(
+      `Anya (part ${MAX_OVERSIZED_MESSAGE_CHUNKS}/${MAX_OVERSIZED_MESSAGE_CHUNKS}): [... `,
+    );
+    expect(lastPrompt).toContain("characters omitted from oversized message ...]");
+    expect(lastPrompt).toContain("END_DUMP");
+    expect(harness.thread.historyCompactedUpToSeq).toBe(0);
+    expect(harness.thread.historyCompactionSummary).toBe(
+      `Chunk ${MAX_OVERSIZED_MESSAGE_CHUNKS} summary.`,
+    );
+    const warn = sink.events.find(
+      (event) => event.message === "history.compact chunking oversized message",
+    );
+    expect(warn).toMatchObject({
+      level: "warn",
+      "thread.id": "thread-1",
+      "message.seq": 0,
+      "history.compact.chunks": MAX_OVERSIZED_MESSAGE_CHUNKS,
+    });
+    expect(warn?.["history.compact.omitted_chars"]).toBeGreaterThan(0);
+  });
+
+  it("does not advance the cursor when a later chunk fails during oversized message compaction", async () => {
+    const harness = compactionHarness({
+      deploymentModelKey: "openrouter-key",
+      messages: [
+        {
+          seq: 0,
+          role: "user",
+          blocks: [{ kind: "text", text: "x".repeat(MAX_TRANSCRIPT_CHARS + 5_000) }],
+        },
+      ],
+    });
+    let step = 0;
+    harness.runtime.run.mockImplementation(async function* () {
+      step += 1;
+      if (step === 1) {
+        yield { type: "done", text: "Chunk 1 summary." };
+        return;
+      }
+      yield { type: "done", text: "I hit a problem: rate limited" };
+    });
+
+    await expect(compactHistory(harness.deps, "thread-1")).rejects.toThrow("summarizer failed");
+
+    expect(harness.runtime.run).toHaveBeenCalledTimes(2);
+    expect(harness.prisma.thread.updateMany).not.toHaveBeenCalled();
+    expect(harness.thread.historyCompactedUpToSeq).toBeNull();
+    expect(harness.saveMemory).not.toHaveBeenCalled();
+  });
+
+  it("defers and stops remaining chunks if an intermediate chunk summary exceeds the summary cap", async () => {
+    const harness = compactionHarness({
+      deploymentModelKey: "openrouter-key",
+      nextMessageSeq: 120,
+      messages: [
+        {
+          seq: 0,
+          role: "user",
+          blocks: [{ kind: "text", text: "x".repeat(MAX_TRANSCRIPT_CHARS + 5_000) }],
+        },
+      ],
+    });
+    harness.runtime.run.mockImplementationOnce(async function* () {
+      yield { type: "done", text: "s".repeat(MAX_COMPACTED_SUMMARY_CHARS + 1) };
+    });
+
+    await compactHistory(harness.deps, "thread-1");
+
+    expect(harness.runtime.run).toHaveBeenCalledOnce();
+    expect(harness.prisma.thread.updateMany).not.toHaveBeenCalled();
+    expect(harness.thread.historyCompactedUpToSeq).toBeNull();
+    expect(harness.thread.historyCompactionRetryAfterSeq).toBe(120 + COMPACTION_BATCH_SIZE);
+  });
+
+  it("stops remaining chunks if the thread is cleared or compacted concurrently between chunks", async () => {
+    const harness = compactionHarness({
+      deploymentModelKey: "openrouter-key",
+      messages: [
+        {
+          seq: 0,
+          role: "user",
+          blocks: [{ kind: "text", text: "x".repeat(MAX_TRANSCRIPT_CHARS * 2 + 5_000) }],
+        },
+      ],
+    });
+    harness.runtime.run.mockImplementationOnce(async function* () {
+      harness.thread.historyCompactionGeneration += 1;
+      yield { type: "done", text: "Chunk 1 summary." };
+    });
+
+    await compactHistory(harness.deps, "thread-1");
+
+    expect(harness.runtime.run).toHaveBeenCalledOnce();
+    expect(harness.prisma.thread.updateMany).not.toHaveBeenCalled();
+    expect(harness.saveMemory).not.toHaveBeenCalled();
   });
 
   it("keeps local compaction when the optional provider save fails", async () => {

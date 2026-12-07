@@ -1,6 +1,6 @@
 import type { AgentRunRequest, AgentRuntime, JobPublisher } from "@rakazo/adapter-kit";
 import { historyCompactJob } from "@rakazo/adapter-kit";
-import { blocksToAgentHistoryText, botMessageContext } from "@rakazo/core";
+import { blocksToAgentHistoryText, botMessageContext, sliceWellFormed } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { recordUsage, runAsTenant, storedMessageBlocks } from "@rakazo/db";
 import { getLogger, unwrapJobPayload } from "@rakazo/logging";
@@ -123,6 +123,182 @@ export function historyWindowSize(options: {
  * failure, so the same batch would be retried forever).
  */
 export const MAX_TRANSCRIPT_CHARS = 40_000;
+
+/**
+ * Maximum sequential summarizer passes for a single message that exceeds `MAX_TRANSCRIPT_CHARS`.
+ * Covers up to ~320k chars verbatim (enough for large file/tool dumps) while bounding spend on
+ * multi-megabyte messages by keeping leading chunks plus the tail separated by an omission marker.
+ */
+export const MAX_OVERSIZED_MESSAGE_CHUNKS = 8;
+
+const MAX_SPEAKER_LABEL_CHARS = 200;
+
+function formatOmissionNotice(omittedChars: number): string {
+  return `[... ${omittedChars} characters omitted from oversized message ...]`;
+}
+
+function sliceWellFormedTail(value: string, maxLength: number): string {
+  if (maxLength <= 0 || value.length === 0) return "";
+  if (value.length <= maxLength) return value;
+  let start = value.length - maxLength;
+  const before = value.charCodeAt(start - 1);
+  const at = value.charCodeAt(start);
+  if (before >= 0xd800 && before <= 0xdbff && at >= 0xdc00 && at <= 0xdfff) {
+    start += 1;
+  }
+  return value.slice(start);
+}
+
+function splitBodyWithinLimit(
+  body: string,
+  chunkBudget: number,
+  maxChunks: number,
+  preferNaturalBreaks: boolean,
+): string[] | null {
+  const parts: string[] = [];
+  let offset = 0;
+  while (offset < body.length) {
+    if (parts.length >= maxChunks) return null;
+    const remaining = body.length - offset;
+    if (remaining <= chunkBudget) {
+      parts.push(body.slice(offset));
+      offset = body.length;
+      break;
+    }
+    // Include one extra code unit past chunkBudget so sliceWellFormed can detect a split pair.
+    const candidate = sliceWellFormed(body.slice(offset, offset + chunkBudget + 1), chunkBudget);
+    let cutLength = candidate.length;
+    if (preferNaturalBreaks) {
+      const minCut = Math.floor(candidate.length / 2);
+      const lastNewline = candidate.lastIndexOf("\n");
+      if (lastNewline >= minCut) {
+        cutLength = lastNewline + 1;
+      } else {
+        const lastSpace = candidate.lastIndexOf(" ");
+        if (lastSpace >= minCut) {
+          cutLength = lastSpace + 1;
+        }
+      }
+    }
+    parts.push(candidate.slice(0, cutLength));
+    offset += cutLength;
+  }
+  return parts;
+}
+
+/**
+ * Splits a single speaker-labelled message that exceeds `maxChars` into sequential transcript
+ * chunks, each strictly within `maxChars`. Messages that fit within `maxChunks` chunks keep every
+ * character verbatim (preferring newline/space boundaries); larger dumps preserve leading chunks
+ * and the tail with an explicit omission marker so compaction can always make progress without
+ * unbounded summarizer spend.
+ */
+export function splitOversizedTranscriptMessage(
+  speakerLabel: string,
+  body: string,
+  maxChars = MAX_TRANSCRIPT_CHARS,
+  maxChunks = MAX_OVERSIZED_MESSAGE_CHUNKS,
+): { chunks: string[]; omittedChars: number } {
+  if (maxChars <= 0 || maxChunks <= 0) {
+    return { chunks: [], omittedChars: body.length };
+  }
+  const maxSpeakerChars = Math.min(MAX_SPEAKER_LABEL_CHARS, Math.max(1, Math.floor(maxChars / 4)));
+  const safeSpeaker =
+    speakerLabel.length > maxSpeakerChars
+      ? sliceWellFormed(speakerLabel, maxSpeakerChars)
+      : speakerLabel;
+  const singlePrefix = `${safeSpeaker}: `;
+  const fullPart = `${singlePrefix}${body}`;
+  if (fullPart.length <= maxChars) {
+    return { chunks: [fullPart], omittedChars: 0 };
+  }
+
+  const maxPrefixLength =
+    maxChunks === 1
+      ? singlePrefix.length
+      : `${safeSpeaker} (part ${maxChunks}/${maxChunks}): `.length;
+  // Require at least 2 code units per chunk so surrogate pairs always make forward progress.
+  const chunkBudget = maxChars - maxPrefixLength;
+  if (chunkBudget < 2) {
+    return { chunks: [], omittedChars: body.length };
+  }
+
+  const exactFit =
+    splitBodyWithinLimit(body, chunkBudget, maxChunks, true) ??
+    splitBodyWithinLimit(body, chunkBudget, maxChunks, false);
+  if (exactFit) {
+    const total = exactFit.length;
+    return {
+      chunks: exactFit.map((part, index) =>
+        total === 1
+          ? `${singlePrefix}${part}`
+          : `${safeSpeaker} (part ${index + 1}/${total}): ${part}`,
+      ),
+      omittedChars: 0,
+    };
+  }
+
+  if (maxChunks === 1) {
+    const maxNoticeWithGaps = `\n\n${formatOmissionNotice(body.length)}\n\n`.length;
+    const remainingForContent = chunkBudget - maxNoticeWithGaps;
+    if (remainingForContent >= 4) {
+      const headBudget = Math.ceil(remainingForContent / 2);
+      const tailBudget = remainingForContent - headBudget;
+      const head = sliceWellFormed(body.slice(0, headBudget + 1), headBudget);
+      const tailWindowStart = Math.max(head.length, body.length - tailBudget - 1);
+      const tail = sliceWellFormedTail(body.slice(tailWindowStart), tailBudget);
+      const omittedChars = body.length - head.length - tail.length;
+      return {
+        chunks: [`${singlePrefix}${head}\n\n${formatOmissionNotice(omittedChars)}\n\n${tail}`],
+        omittedChars,
+      };
+    }
+    const head = sliceWellFormed(body.slice(0, chunkBudget + 1), chunkBudget);
+    return { chunks: [`${singlePrefix}${head}`], omittedChars: body.length - head.length };
+  }
+
+  const headParts: string[] = [];
+  let headEnd = 0;
+  for (let index = 0; index < maxChunks - 1 && headEnd < body.length; index += 1) {
+    const remaining = body.length - headEnd;
+    const chunk =
+      remaining <= chunkBudget
+        ? body.slice(headEnd)
+        : sliceWellFormed(body.slice(headEnd, headEnd + chunkBudget + 1), chunkBudget);
+    headParts.push(chunk);
+    headEnd += chunk.length;
+  }
+
+  const remainingAfterHead = body.length - headEnd;
+  const maxNoticeWithGap = `${formatOmissionNotice(remainingAfterHead)}\n\n`.length;
+  const availableForTail = chunkBudget - maxNoticeWithGap;
+  let finalPart: string;
+  let omittedChars: number;
+  if (availableForTail > 0) {
+    const tailWindowStart = Math.max(headEnd, body.length - availableForTail - 1);
+    const tail = sliceWellFormedTail(body.slice(tailWindowStart), availableForTail);
+    omittedChars = remainingAfterHead - tail.length;
+    finalPart =
+      tail.length > 0
+        ? `${formatOmissionNotice(omittedChars)}\n\n${tail}`
+        : formatOmissionNotice(omittedChars);
+  } else if (chunkBudget >= formatOmissionNotice(remainingAfterHead).length) {
+    omittedChars = remainingAfterHead;
+    finalPart = formatOmissionNotice(omittedChars);
+  } else {
+    const tailWindowStart = Math.max(headEnd, body.length - chunkBudget - 1);
+    const tail = sliceWellFormedTail(body.slice(tailWindowStart), chunkBudget);
+    omittedChars = remainingAfterHead - tail.length;
+    finalPart = tail;
+  }
+
+  const bodyParts = [...headParts, finalPart];
+  const total = bodyParts.length;
+  return {
+    chunks: bodyParts.map((part, index) => `${safeSpeaker} (part ${index + 1}/${total}): ${part}`),
+    omittedChars,
+  };
+}
 
 /**
  * Short prompts keep the historical two-minute bound. Larger ones, which a reasoning model often
@@ -346,11 +522,24 @@ export async function compactHistory(
     if (botId) return botNames.get(botId) ?? UNKNOWN_BOT_SPEAKER;
     return message.role === "user" ? personLineSpeaker(people, message) : message.role;
   };
-  const transcriptParts = batch.map(
-    (message) => `${speaker(message)}: ${blocksToAgentHistoryText(storedMessageBlocks(message))}`,
-  );
-  let transcript = transcriptParts.join("\n\n");
-  if (transcript.length > MAX_TRANSCRIPT_CHARS) {
+  const renderedMessages = batch.map((message) => {
+    const speakerLabel = speaker(message);
+    const body = blocksToAgentHistoryText(storedMessageBlocks(message));
+    return {
+      speakerLabel,
+      body,
+      part: `${speakerLabel}: ${body}`,
+    };
+  });
+  const transcriptParts = renderedMessages.map((entry) => entry.part);
+  let transcriptChunks = [transcriptParts.join("\n\n")];
+  let oversizedMessageLog: {
+    seq: number;
+    messageChars: number;
+    chunks: number;
+    omittedChars: number;
+  } | null = null;
+  if (transcriptChunks[0]!.length > MAX_TRANSCRIPT_CHARS) {
     if (bootstrappingLocalSummary) {
       logHistoryCompactPermanentFailure(threadId, "legacy_transcript_too_large");
       return;
@@ -364,16 +553,30 @@ export async function compactHistory(
       transcriptLength += separatorLength + part.length;
     }
     if (fittingParts.length === 0) {
-      logHistoryCompactPermanentFailure(threadId, "message_exceeds_transcript_budget");
-      return;
+      const firstMessage = batch[0]!;
+      const firstRendered = renderedMessages[0]!;
+      const split = splitOversizedTranscriptMessage(firstRendered.speakerLabel, firstRendered.body);
+      if (split.chunks.length === 0) {
+        logHistoryCompactPermanentFailure(threadId, "message_exceeds_transcript_budget");
+        return;
+      }
+      batch = [firstMessage];
+      transcriptChunks = split.chunks;
+      oversizedMessageLog = {
+        seq: firstMessage.seq,
+        messageChars: firstRendered.part.length,
+        chunks: split.chunks.length,
+        omittedChars: split.omittedChars,
+      };
+    } else {
+      batch = batch.slice(0, fittingParts.length);
+      transcriptChunks = [fittingParts.join("\n\n")];
     }
-    batch = batch.slice(0, fittingParts.length);
-    transcript = fittingParts.join("\n\n");
   }
-  const prompt = historyCompactionPrompt(previousSummary, transcript);
-  if (prompt.length > MAX_SUMMARIZE_PROMPT_CHARS) {
+  const firstPrompt = historyCompactionPrompt(previousSummary, transcriptChunks[0]!);
+  if (firstPrompt.length > MAX_SUMMARIZE_PROMPT_CHARS) {
     logHistoryCompactPermanentFailure(threadId, "prompt_exceeds_timeout_budget", undefined, {
-      "history.compact.prompt_chars": prompt.length,
+      "history.compact.prompt_chars": firstPrompt.length,
     });
     return;
   }
@@ -417,83 +620,131 @@ export async function compactHistory(
     return;
   }
 
+  if (oversizedMessageLog) {
+    getLogger().warn("history.compact chunking oversized message", {
+      "thread.id": threadId,
+      "message.seq": oversizedMessageLog.seq,
+      "history.compact.message_chars": oversizedMessageLog.messageChars,
+      "history.compact.chunks": oversizedMessageLog.chunks,
+      "history.compact.omitted_chars": oversizedMessageLog.omittedChars,
+    });
+  }
+
+  let runningSummary = previousSummary;
   let summary = "";
-  let runtimeReportedFailure = false;
-  for await (const event of deps.runtime.run(
-    {
-      botId,
-      threadId,
-      runId: `compact:${threadId}:${fromSeqExclusive}`,
-      usageOperationKind: "compaction",
-      onUsage: async (event) => {
+  for (let chunkIndex = 0; chunkIndex < transcriptChunks.length; chunkIndex += 1) {
+    if (chunkIndex > 0) {
+      const current = await deps.prisma.thread.findUniqueOrThrow({
+        where: { id: threadId },
+        select: {
+          historyCompactedUpToSeq: true,
+          historyCompactionGeneration: true,
+        },
+      });
+      if (
+        current.historyCompactedUpToSeq !== previousCursor ||
+        current.historyCompactionGeneration !== previousGeneration
+      ) {
+        return;
+      }
+    }
+    const prompt =
+      chunkIndex === 0
+        ? firstPrompt
+        : historyCompactionPrompt(runningSummary, transcriptChunks[chunkIndex]!);
+    if (chunkIndex > 0 && prompt.length > MAX_SUMMARIZE_PROMPT_CHARS) {
+      logHistoryCompactPermanentFailure(threadId, "prompt_exceeds_timeout_budget", undefined, {
+        "history.compact.prompt_chars": prompt.length,
+      });
+      return;
+    }
+    const chunkRunId =
+      transcriptChunks.length === 1
+        ? `compact:${threadId}:${fromSeqExclusive}`
+        : `compact:${threadId}:${fromSeqExclusive}:chunk:${chunkIndex + 1}`;
+    let chunkSummary = "";
+    let runtimeReportedFailure = false;
+    for await (const event of deps.runtime.run(
+      {
+        botId,
+        threadId,
+        runId: chunkRunId,
+        usageOperationKind: "compaction",
+        onUsage: async (event) => {
+          await recordUsage(deps.prisma, event, {
+            spaceId: thread.spaceId,
+            userId,
+            botId,
+            operationId: chunkRunId,
+            operationKind: "compaction",
+          });
+        },
+        prompt,
+        instructions: historyCompactionInstructions(),
+        history: [],
+        tools: [],
+        model,
+        // An empty summarizer response must reach the retry guard below, not become Pi's
+        // user-facing fallback text and advance the cursor without preserving any history.
+        allowSilentEmpty: true,
+      },
+      {
+        operationId: `compact:${threadId}`,
+        traceId: `compact:${threadId}`,
+        spaceId: thread.spaceId,
+        userId,
+        signal: AbortSignal.timeout(summarizeTimeoutMs(prompt.length)),
+      },
+    )) {
+      if (event.type === "usage" && !event.accounted) {
         await recordUsage(deps.prisma, event, {
           spaceId: thread.spaceId,
           userId,
           botId,
-          operationId: `compact:${threadId}:${fromSeqExclusive}`,
+          operationId: chunkRunId,
           operationKind: "compaction",
         });
-      },
-      prompt,
-      instructions: historyCompactionInstructions(),
-      history: [],
-      tools: [],
-      model,
-      // An empty summarizer response must reach the retry guard below, not become Pi's
-      // user-facing fallback text and advance the cursor without preserving any history.
-      allowSilentEmpty: true,
-    },
-    {
-      operationId: `compact:${threadId}`,
-      traceId: `compact:${threadId}`,
-      spaceId: thread.spaceId,
-      userId,
-      signal: AbortSignal.timeout(summarizeTimeoutMs(prompt.length)),
-    },
-  )) {
-    if (event.type === "usage" && !event.accounted) {
-      await recordUsage(deps.prisma, event, {
-        spaceId: thread.spaceId,
-        userId,
-        botId,
-        operationId: `compact:${threadId}:${fromSeqExclusive}`,
-        operationKind: "compaction",
-      });
+      }
+      if (
+        event.type === "text" &&
+        /^(?:I hit a problem:|Unknown model )/i.test(event.text.trim())
+      ) {
+        runtimeReportedFailure = true;
+      }
+      if (event.type === "done" && event.text) {
+        const text = event.text.trim();
+        if (/^(?:I hit a problem:|Unknown model )/i.test(text)) runtimeReportedFailure = true;
+        else chunkSummary = text;
+      }
     }
-    if (event.type === "text" && /^(?:I hit a problem:|Unknown model )/i.test(event.text.trim())) {
-      runtimeReportedFailure = true;
+    if (runtimeReportedFailure) {
+      throw new Error(`history.compact summarizer failed for thread ${threadId}`);
     }
-    if (event.type === "done" && event.text) {
-      const text = event.text.trim();
-      if (/^(?:I hit a problem:|Unknown model )/i.test(text)) runtimeReportedFailure = true;
-      else summary = text;
+    if (!chunkSummary) {
+      throw new Error(`history.compact summarizer returned no summary for thread ${threadId}`);
     }
-  }
-  if (runtimeReportedFailure) {
-    throw new Error(`history.compact summarizer failed for thread ${threadId}`);
-  }
-  if (!summary) {
-    throw new Error(`history.compact summarizer returned no summary for thread ${threadId}`);
-  }
-  if (summary.length > MAX_COMPACTED_SUMMARY_CHARS) {
-    const [deferred] = await deps.prisma.$queryRaw<
-      Array<{ historyCompactionRetryAfterSeq: number }>
-    >`
-      UPDATE "threads"
-      SET "historyCompactionRetryAfterSeq" = "nextMessageSeq" + ${COMPACTION_BATCH_SIZE}
-      WHERE "id" = ${threadId}
-        AND "historyCompactedUpToSeq" IS NOT DISTINCT FROM ${previousCursor}
-        AND "historyCompactionGeneration" = ${previousGeneration}
-      RETURNING "historyCompactionRetryAfterSeq"
-    `;
-    if (deferred) {
-      getLogger().warn("history.compact summary too large; retry scheduled", {
-        "thread.id": threadId,
-        "history.compact.summary_chars": summary.length,
-        "history.compact.retry_after_seq": deferred.historyCompactionRetryAfterSeq,
-      });
+    if (chunkSummary.length > MAX_COMPACTED_SUMMARY_CHARS) {
+      const [deferred] = await deps.prisma.$queryRaw<
+        Array<{ historyCompactionRetryAfterSeq: number }>
+      >`
+        UPDATE "threads"
+        SET "historyCompactionRetryAfterSeq" = "nextMessageSeq" + ${COMPACTION_BATCH_SIZE}
+        WHERE "id" = ${threadId}
+          AND "historyCompactedUpToSeq" IS NOT DISTINCT FROM ${previousCursor}
+          AND "historyCompactionGeneration" = ${previousGeneration}
+        RETURNING "historyCompactionRetryAfterSeq"
+      `;
+      if (deferred) {
+        getLogger().warn("history.compact summary too large; retry scheduled", {
+          "thread.id": threadId,
+          "history.compact.summary_chars": chunkSummary.length,
+          "history.compact.retry_after_seq": deferred.historyCompactionRetryAfterSeq,
+        });
+      }
+      return;
     }
-    return;
+    runningSummary = chunkSummary;
+    summary = chunkSummary;
   }
 
   const lastSeq = batch[batch.length - 1]!.seq;
