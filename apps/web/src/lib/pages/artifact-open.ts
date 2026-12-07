@@ -1,5 +1,5 @@
 import { bestEffort } from "@rakazo/logging/best-effort";
-import { withSpaceHeaders } from "../query/rpc";
+import { recheckSessionOnUnauthorized, withSpaceHeaders } from "../query/rpc";
 
 export type ArtifactTarget = { botId: string } | { groupId: string };
 
@@ -46,6 +46,7 @@ export async function fetchArtifactBlob(target: ArtifactTarget, artifactId: stri
 
 async function readArtifactResponse(response: Response): Promise<Response> {
   if (response.ok) return response;
+  recheckSessionOnUnauthorized(response.status);
   const body = await bestEffort("read artifact error", response.json());
   throw new Error(
     typeof body?.error === "string" ? body.error : `Request failed (${response.status})`,
