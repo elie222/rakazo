@@ -1,7 +1,6 @@
 // @vitest-environment jsdom
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
-import type { ReactNode } from "react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
@@ -21,14 +20,6 @@ vi.mock("../../lib/spaces/organizations", () => ({
   switchOrganization: organizations.switchOrganization,
 }));
 vi.mock("../../lib/query/query", () => ({ useQueryUserId: () => "user-1" }));
-
-vi.mock("@lingui/react/macro", () => ({
-  useLingui: () => ({
-    t: (strings: TemplateStringsArray, ...values: unknown[]) =>
-      strings.reduce((text, part, index) => text + part + (values[index] ?? ""), ""),
-  }),
-  Trans: ({ children }: { children: ReactNode }) => children,
-}));
 
 let host: HTMLDivElement;
 let root: ReturnType<typeof createRoot>;

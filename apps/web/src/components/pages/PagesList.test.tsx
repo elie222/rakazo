@@ -15,10 +15,6 @@ const page = (index: number) => ({
   title: `Plan ${index}`,
   updatedAt: new Date().toISOString(),
 });
-vi.mock("@lingui/react/macro", () => ({
-  useLingui: () => ({ t: String.raw }),
-  Trans: ({ children }: { children: ReactNode }) => children,
-}));
 vi.mock("../../lib/query/query", () => ({
   useSpaceQueries: () => ({ pages: { list: { infiniteOptions: () => ({}) } } }),
 }));
