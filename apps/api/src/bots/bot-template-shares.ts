@@ -25,6 +25,7 @@ import {
 import { redactSensitiveText } from "@rakazo/logging";
 
 type ShareDraft = BotTemplateSharing["draft"];
+type DraftDb = Pick<PrismaClient, "bot" | "routine" | "agentSkill">;
 
 const SKILL = BotTemplateSchema.shape.skills.element;
 const ROUTINE = BotTemplateSchema.shape.routines.element;
@@ -39,9 +40,18 @@ function newSharedTemplateId(): string {
   return `${SHARED_BOT_TEMPLATE_PREFIX}${randomBytes(12).toString("hex")}`;
 }
 
-async function ownBot(prisma: PrismaClient, actor: Actor, botId: string) {
+async function ownBot(
+  prisma: Pick<PrismaClient, "bot">,
+  actor: Actor,
+  botId: string,
+  options: { archived?: boolean } = {},
+) {
   const bot = await prisma.bot.findFirst({
-    where: { id: botId, spaceId: actor.spaceId, archivedAt: null },
+    where: {
+      id: botId,
+      spaceId: actor.spaceId,
+      ...(options.archived ? {} : { archivedAt: null }),
+    },
     select: { id: true, userId: true, name: true, description: true, instructions: true },
   });
   if (!bot) throw new ClientError("NOT_FOUND", "That bot no longer exists.");
@@ -58,7 +68,7 @@ async function ownBot(prisma: PrismaClient, actor: Actor, botId: string) {
  * connections, keys, models and approvals have no place in a template.
  */
 export async function botTemplateDraft(
-  prisma: PrismaClient,
+  prisma: DraftDb,
   actor: Actor,
   botId: string,
 ): Promise<ShareDraft> {
@@ -204,31 +214,33 @@ export async function shareBotTemplate(
   if (deps.adminEmails.length === 0) {
     throw new ClientError("CONFLICT", "This server has no admins to review shared bots.");
   }
-  const draft = await botTemplateDraft(deps.prisma, actor, input.botId);
-  if (draftFingerprint(draft) !== input.fingerprint) {
-    throw new ClientError(
-      "CONFLICT",
-      "This bot changed since you opened this. Check what it shares, then send it again.",
-      "template_changed",
-    );
-  }
-  if (!draft.instructions.trim()) {
-    throw new ClientError(
-      "UNPROCESSABLE_CONTENT",
-      "Give this bot instructions before sharing it.",
-      "template_no_instructions",
-    );
-  }
-  const template = BotTemplateContentSchema.parse({
-    ...draft,
-    summary: input.summary,
-    sample: input.sample,
-    apps: [...new Set(input.apps)],
-  });
-  assertNothingPersonal(template);
+  await ownBot(deps.prisma, actor, input.botId);
   const row = await deps.prisma.$transaction(async (tx) => {
     // One request at a time per bot, so sending twice leaves one waiting.
     await tx.$executeRaw`SELECT id FROM bots WHERE id = ${input.botId} FOR UPDATE`;
+    // Read once the bot is held, so what is listed is what the owner's fingerprint names.
+    const draft = await botTemplateDraft(tx, actor, input.botId);
+    if (draftFingerprint(draft) !== input.fingerprint) {
+      throw new ClientError(
+        "CONFLICT",
+        "This bot changed since you opened this. Check what it shares, then send it again.",
+        "template_changed",
+      );
+    }
+    if (!draft.instructions.trim()) {
+      throw new ClientError(
+        "UNPROCESSABLE_CONTENT",
+        "Give this bot instructions before sharing it.",
+        "template_no_instructions",
+      );
+    }
+    const template = BotTemplateContentSchema.parse({
+      ...draft,
+      summary: input.summary,
+      sample: input.sample,
+      apps: [...new Set(input.apps)],
+    });
+    assertNothingPersonal(template);
     await tx.botTemplateShare.deleteMany({
       where: { botId: input.botId, status: { in: ["pending", "rejected"] } },
     });
@@ -251,7 +263,8 @@ export async function shareBotTemplate(
 
 /** Withdraws the bot's request and takes its listing down; bots already made from it stay. */
 export async function unshareBotTemplate(prisma: PrismaClient, actor: Actor, botId: string) {
-  await ownBot(prisma, actor, botId);
+  // An archived bot's listing is hidden, not gone, so its owner can still take it down.
+  await ownBot(prisma, actor, botId, { archived: true });
   await prisma.$transaction(async (tx) => {
     // Waits for a request being sent, which would otherwise be added under the listing's id.
     await tx.$executeRaw`SELECT id FROM bots WHERE id = ${botId} FOR UPDATE`;
@@ -273,7 +286,10 @@ export async function listBotTemplateShares(
   return rows.map(shareDto);
 }
 
-/** An approval lists the request as the bot's next version and retires the one before. */
+/**
+ * An approval lists the request as the bot's next version and retires the one before. A rejection
+ * turns down a waiting request, or takes a listed one off the list.
+ */
 export async function reviewBotTemplateShare(
   prisma: PrismaClient,
   input: ReviewBotTemplateShare,
@@ -283,12 +299,16 @@ export async function reviewBotTemplateShare(
     await tx.$executeRaw`SELECT id FROM bot_template_shares WHERE id = ${input.id} FOR UPDATE`;
     const share = await tx.botTemplateShare.findUnique({ where: { id: input.id } });
     if (!share) throw new ClientError("NOT_FOUND", "That request was withdrawn.");
-    if (share.status !== "pending") {
+    // A listed request can still be turned down, which takes it off the list.
+    if (
+      share.status === "rejected" ||
+      (input.decision === "approve" && share.status !== "pending")
+    ) {
       throw new ClientError("CONFLICT", "That request was already reviewed.");
     }
     if (input.decision === "reject") {
       return tx.botTemplateShare.update({
-        where: { id: share.id, status: "pending" },
+        where: { id: share.id, status: share.status },
         data: { status: "rejected", reason: input.reason, reviewedAt: new Date() },
       });
     }

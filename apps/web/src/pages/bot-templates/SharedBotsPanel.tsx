@@ -109,7 +109,7 @@ export function SharedBotsPanel() {
                     {share.template.summary}
                   </p>
                 </div>
-                {share.status === "pending" ? (
+                {share.status !== "rejected" ? (
                   <div className="flex shrink-0 gap-2">
                     <Button
                       variant="secondary"
@@ -122,17 +122,19 @@ export function SharedBotsPanel() {
                     >
                       <Trans>Reject</Trans>
                     </Button>
-                    <Button
-                      size="sm"
-                      disabled={review.pending}
-                      onClick={() => review.run({ id: share.id, decision: "approve" })}
-                    >
-                      {review.pending && review.input?.id === share.id ? (
-                        <Trans>Approving…</Trans>
-                      ) : (
-                        <Trans>Approve</Trans>
-                      )}
-                    </Button>
+                    {share.status === "pending" ? (
+                      <Button
+                        size="sm"
+                        disabled={review.pending}
+                        onClick={() => review.run({ id: share.id, decision: "approve" })}
+                      >
+                        {review.pending && review.input?.id === share.id ? (
+                          <Trans>Approving…</Trans>
+                        ) : (
+                          <Trans>Approve</Trans>
+                        )}
+                      </Button>
+                    ) : null}
                   </div>
                 ) : null}
               </div>

@@ -5,11 +5,22 @@ import { describe, expect, it, vi } from "vitest";
 import type { RouterDeps } from "../router.js";
 import { createRouter } from "../router.js";
 
-const share = vi.hoisted(() => ({
+const actor: Actor = {
+  spaceId: "space-1",
+  userId: "user-1",
+  email: "admin@rakazo.test",
+  isDeploymentOwner: true,
+};
+
+const row = {
   id: "share-1",
-  status: "pending" as const,
+  templateId: "shared-1",
+  botId: "bot-1",
+  userId: actor.userId,
+  status: "pending",
   reason: null,
-  createdAt: "2027-01-01T00:00:00.000Z",
+  version: null,
+  createdAt: new Date("2027-01-01T00:00:00.000Z"),
   template: {
     name: "Digest",
     summary: "A digest",
@@ -20,63 +31,78 @@ const share = vi.hoisted(() => ({
     routines: [],
     apps: [],
   },
-}));
-
-vi.mock("../auth/admins.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../auth/admins.js")>()),
-  requireAdmin: vi.fn(async () => {}),
-}));
-vi.mock("../bots/bot-template-shares.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../bots/bot-template-shares.js")>()),
-  shareBotTemplate: vi.fn(async () => share),
-  unshareBotTemplate: vi.fn(async () => ({ ok: true as const })),
-  reviewBotTemplateShare: vi.fn(async () => share),
-}));
-
-const actor: Actor = {
-  spaceId: "space-1",
-  userId: "user-1",
-  email: "user@rakazo.test",
-  isDeploymentOwner: true,
 };
 
-function clientWith(publishSpaceChange: () => Promise<void>) {
-  return createRouterClient(
+function setup() {
+  const publishSpaceChange = vi.fn(async () => {});
+  const tx = {
+    $executeRaw: vi.fn(async () => 0),
+    bot: { findFirst: async () => bot },
+    routine: { findMany: async () => [] },
+    agentSkill: { findMany: async () => [] },
+    botTemplateShare: {
+      deleteMany: vi.fn(async () => ({ count: 0 })),
+      findFirst: vi.fn(async () => null),
+      findUnique: vi.fn(async () => row),
+      create: vi.fn(async () => row),
+      update: vi.fn(async () => ({ ...row, status: "approved", version: 1 })),
+    },
+  };
+  const bot = {
+    id: "bot-1",
+    userId: actor.userId,
+    name: "Digest",
+    description: "",
+    instructions: "Summarize the week.",
+  };
+  const client = createRouterClient(
     createRouter({
-      prisma: { space: { findUnique: async () => null } },
-      env: { adminEmails: [] },
+      prisma: {
+        ...tx,
+        space: { findUnique: async () => null },
+        user: { findUnique: async () => ({ email: actor.email, emailVerified: true }) },
+        botTemplateShare: { ...tx.botTemplateShare, findMany: async () => [] },
+        $transaction: async (work: (client: typeof tx) => Promise<unknown>) => work(tx),
+      },
+      env: { adminEmails: [actor.email] },
       events: { publishSpaceChange },
     } as unknown as RouterDeps),
     { context: { actor } },
   );
+  return { client, publishSpaceChange };
 }
 
 describe("bot template change signals", () => {
   it.each([
     [
       "sharing a bot",
-      (client: ReturnType<typeof clientWith>) =>
-        client.bots.shareTemplate({
+      async (client: ReturnType<typeof setup>["client"]) => {
+        const { fingerprint } = await client.bots.templateSharing({ botId: "bot-1" });
+        await client.bots.shareTemplate({
           botId: "bot-1",
-          fingerprint: "seen",
+          fingerprint,
           summary: "A digest",
           sample: "Friday",
           apps: [],
-        }),
+        });
+      },
     ],
     [
       "withdrawing a share",
-      (client: ReturnType<typeof clientWith>) => client.bots.unshareTemplate({ botId: "bot-1" }),
+      async (client: ReturnType<typeof setup>["client"]) => {
+        await client.bots.unshareTemplate({ botId: "bot-1" });
+      },
     ],
     [
       "reviewing a share",
-      (client: ReturnType<typeof clientWith>) =>
-        client.bots.reviewTemplateShare({ id: "share-1", decision: "approve" }),
+      async (client: ReturnType<typeof setup>["client"]) => {
+        await client.bots.reviewTemplateShare({ id: "share-1", decision: "approve" });
+      },
     ],
   ])("tells every client to read the templates again after %s", async (_name, act) => {
-    const publishSpaceChange = vi.fn(async () => {});
+    const { client, publishSpaceChange } = setup();
 
-    await act(clientWith(publishSpaceChange));
+    await act(client);
 
     expect(publishSpaceChange).toHaveBeenCalledExactlyOnceWith(
       botTemplatesChangesScope,

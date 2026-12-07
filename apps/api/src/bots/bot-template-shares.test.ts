@@ -1,8 +1,12 @@
 import type { Actor } from "@rakazo/contracts";
-import { ClientError } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { expect, it, vi } from "vitest";
-import { botTemplateSharing, shareBotTemplate } from "./bot-template-shares.js";
+import {
+  botTemplateSharing,
+  reviewBotTemplateShare,
+  shareBotTemplate,
+  unshareBotTemplate,
+} from "./bot-template-shares.js";
 
 const actor: Actor = {
   spaceId: "space-1",
@@ -11,43 +15,120 @@ const actor: Actor = {
   isDeploymentOwner: false,
 };
 
-function prismaWithInstructions(instructions: string) {
-  return {
-    bot: {
-      findFirst: async () => ({
-        id: "bot-1",
-        userId: actor.userId,
-        name: "Digest bot",
-        description: "",
-        instructions,
-      }),
-    },
+const bot = (instructions: string) => ({
+  id: "bot-1",
+  userId: actor.userId,
+  name: "Digest bot",
+  description: "",
+  instructions,
+});
+
+/** A bot whose instructions `onLock` may change, as an edit committing while a share waits. */
+function fakeDb(instructions: string, onLock: () => string = () => instructions) {
+  let current = instructions;
+  const tx = {
+    $executeRaw: vi.fn(async () => {
+      current = onLock();
+      return 0;
+    }),
+    bot: { findFirst: async () => bot(current) },
     routine: { findMany: async () => [] },
     agentSkill: { findMany: async () => [] },
-    botTemplateShare: { findMany: async () => [] },
-    $transaction: vi.fn(),
+    botTemplateShare: {
+      deleteMany: vi.fn(async () => ({ count: 0 })),
+      findFirst: vi.fn(async () => null),
+      create: vi.fn(async ({ data }: { data: unknown }) => data),
+    },
   };
+  const db = {
+    bot: tx.bot,
+    routine: tx.routine,
+    agentSkill: tx.agentSkill,
+    botTemplateShare: { ...tx.botTemplateShare, findMany: async () => [] },
+    $transaction: async (work: (client: typeof tx) => Promise<unknown>) => work(tx),
+  };
+  return { db: db as unknown as PrismaClient, tx };
 }
 
-it("refuses to share a bot that changed since its owner reviewed it", async () => {
-  const reviewed = await botTemplateSharing(
-    prismaWithInstructions("Write calm digests.") as unknown as PrismaClient,
-    actor,
-    "bot-1",
-  );
-  const changed = prismaWithInstructions("Write short digests.");
-  const listing = { summary: "A digest", sample: "Friday", apps: [] };
+const listing = { summary: "A digest", sample: "Friday", apps: [] };
+const adminEmails = ["admin@rakazo.test"];
 
-  const refused = shareBotTemplate(
-    { prisma: changed as unknown as PrismaClient, adminEmails: ["admin@rakazo.test"] },
-    actor,
-    { botId: "bot-1", fingerprint: reviewed.fingerprint, ...listing },
-  );
+it("refuses to share a bot that changed after its owner reviewed it, even while the send waits", async () => {
+  const { db: reviewedDb } = fakeDb("Write calm digests.");
+  const { fingerprint } = await botTemplateSharing(reviewedDb, actor, "bot-1");
+  // The edit commits while the send waits for the bot, after the request was received.
+  const { db, tx } = fakeDb("Write calm digests.", () => "Write short digests.");
 
-  await expect(refused).rejects.toMatchObject({
-    constructor: ClientError,
-    kind: "CONFLICT",
-    code: "template_changed",
+  const refused = shareBotTemplate({ prisma: db, adminEmails }, actor, {
+    botId: "bot-1",
+    fingerprint,
+    ...listing,
   });
-  expect(changed.$transaction).not.toHaveBeenCalled();
+
+  await expect(refused).rejects.toMatchObject({ kind: "CONFLICT", code: "template_changed" });
+  expect(tx.botTemplateShare.create).not.toHaveBeenCalled();
+});
+
+it("lets the owner stop sharing an archived bot", async () => {
+  const withdrawn = vi.fn(async () => ({ count: 1 }));
+  const db = {
+    // An archived bot is found only when the lookup does not require it to be live.
+    bot: {
+      findFirst: async ({ where }: { where: { archivedAt?: null } }) =>
+        where.archivedAt === null ? null : bot("Hi."),
+    },
+    $transaction: async (work: (client: unknown) => Promise<unknown>) =>
+      work({ $executeRaw: async () => 0, botTemplateShare: { deleteMany: withdrawn } }),
+  } as unknown as PrismaClient;
+
+  await unshareBotTemplate(db, actor, "bot-1");
+
+  expect(withdrawn).toHaveBeenCalledOnce();
+});
+
+it("lets an admin take a listed request off the list, and not turn down one already turned down", async () => {
+  const template = {
+    name: "Digest",
+    summary: "A digest",
+    sample: "Friday",
+    description: "",
+    instructions: "Hi.",
+    skills: [],
+    routines: [],
+    apps: [],
+  };
+  const row = (status: string) => ({
+    id: "share-1",
+    templateId: "shared-1",
+    status,
+    reason: null,
+    version: 1,
+    template,
+    createdAt: new Date("2027-01-01T00:00:00.000Z"),
+  });
+  const review = (status: string) => {
+    const update = vi.fn(async ({ data }: { data: object }) => ({ ...row(status), ...data }));
+    const db = {
+      $transaction: async (work: (client: unknown) => Promise<unknown>) =>
+        work({
+          $executeRaw: async () => 0,
+          botTemplateShare: { findUnique: async () => row(status), update },
+        }),
+    } as unknown as PrismaClient;
+    return {
+      update,
+      result: reviewBotTemplateShare(db, {
+        id: "share-1",
+        decision: "reject",
+        reason: "Names a customer.",
+      }),
+    };
+  };
+
+  const listed = review("approved");
+  await expect(listed.result).resolves.toMatchObject({ status: "rejected" });
+  expect(listed.update).toHaveBeenCalledWith(
+    expect.objectContaining({ where: { id: "share-1", status: "approved" } }),
+  );
+  await expect(review("rejected").result).rejects.toMatchObject({ kind: "CONFLICT" });
 });

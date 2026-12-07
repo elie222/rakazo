@@ -577,7 +577,7 @@ export function BotSettings({
               >
                 <Trans>Export</Trans>
               </DropdownMenuItem>
-              {me?.templateSharingEnabled ? (
+              {me?.templateSharingEnabled && bot.ownerId === me.userId ? (
                 <DropdownMenuItem onClick={() => setSharing(true)}>
                   <Trans>Share as template</Trans>
                 </DropdownMenuItem>
