@@ -17,6 +17,15 @@ import { createOwnedArtifactStream, openArtifactStream } from "./artifacts.js";
 
 const ARTIFACT_PATH = "/api/artifacts";
 
+/** The file's name rides in a header, URI-encoded, so it stays out of URL access logs. */
+function fileNameHeader(request: Request) {
+  try {
+    return decodeURIComponent(request.headers.get("x-rakazo-file-name") ?? "");
+  } catch {
+    return "";
+  }
+}
+
 function failure(c: Context, error: unknown, action: string) {
   if (error instanceof IsolationError || (error as NodeJS.ErrnoException)?.code === "ENOENT")
     return c.json({ error: "Not found" }, 404);
@@ -67,7 +76,7 @@ export function mountArtifactHttpRoutes(
       const actor = await authenticate(request);
       if (!actor) return c.json({ error: "Unauthorized" }, 401);
       const target = readTarget(c);
-      const name = c.req.query("name")?.trim() ?? "";
+      const name = fileNameHeader(request).trim();
       const mimeType = c.req.query("mimeType")?.trim() ?? "";
       const clientNonce = c.req.query("clientNonce") || undefined;
       // A non-simple content type also keeps a cross-site form post from uploading.

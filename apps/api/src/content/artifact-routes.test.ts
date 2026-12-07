@@ -124,10 +124,10 @@ describe("artifact streaming HTTP routes", () => {
     const { app } = await harness.setup();
     const payload = new TextEncoder().encode("streamed audio bytes");
     const upload = await app.request(
-      `${ARTIFACT_HTTP_PATH}?botId=bot-1&name=${encodeURIComponent("memo.m4a")}&mimeType=${encodeURIComponent("audio/mp4")}&clientNonce=nonce-1`,
+      `${ARTIFACT_HTTP_PATH}?botId=bot-1&mimeType=${encodeURIComponent("audio/mp4")}&clientNonce=nonce-1`,
       {
         method: "POST",
-        headers: { "content-type": "application/octet-stream" },
+        headers: { "content-type": "application/octet-stream", "x-rakazo-file-name": "memo.m4a" },
         body: payload,
       },
     );
@@ -139,10 +139,10 @@ describe("artifact streaming HTTP routes", () => {
 
     // Replaying with the same clientNonce returns the existing artifact without storing a second copy.
     const replay = await app.request(
-      `${ARTIFACT_HTTP_PATH}?botId=bot-1&name=${encodeURIComponent("memo.m4a")}&mimeType=${encodeURIComponent("audio/mp4")}&clientNonce=nonce-1`,
+      `${ARTIFACT_HTTP_PATH}?botId=bot-1&mimeType=${encodeURIComponent("audio/mp4")}&clientNonce=nonce-1`,
       {
         method: "POST",
-        headers: { "content-type": "application/octet-stream" },
+        headers: { "content-type": "application/octet-stream", "x-rakazo-file-name": "memo.m4a" },
         body: payload,
       },
     );
@@ -164,10 +164,10 @@ describe("artifact streaming HTTP routes", () => {
     const unauthed = createHarness(32);
     const { app: unauthedApp } = await unauthed.setup(false);
     const res401 = await unauthedApp.request(
-      `${ARTIFACT_HTTP_PATH}?botId=bot-1&name=a.txt&mimeType=text/plain`,
+      `${ARTIFACT_HTTP_PATH}?botId=bot-1&mimeType=text/plain`,
       {
         method: "POST",
-        headers: { "content-type": "application/octet-stream" },
+        headers: { "content-type": "application/octet-stream", "x-rakazo-file-name": "memo.m4a" },
         body: "hi",
       },
     );
@@ -175,14 +175,11 @@ describe("artifact streaming HTTP routes", () => {
 
     const harness = createHarness(16);
     const { app, root } = await harness.setup(true);
-    const wrongType = await app.request(
-      `${ARTIFACT_HTTP_PATH}?botId=bot-1&name=a.txt&mimeType=text/plain`,
-      {
-        method: "POST",
-        headers: { "content-type": "text/plain" },
-        body: "hi",
-      },
-    );
+    const wrongType = await app.request(`${ARTIFACT_HTTP_PATH}?botId=bot-1&mimeType=text/plain`, {
+      method: "POST",
+      headers: { "content-type": "text/plain", "x-rakazo-file-name": "a.txt" },
+      body: "hi",
+    });
     expect(wrongType.status).toBe(400);
 
     // Chunked stream without content-length exceeding the 16-byte limit is rejected mid-stream.
@@ -193,15 +190,12 @@ describe("artifact streaming HTTP routes", () => {
         controller.close();
       },
     });
-    const oversized = await app.request(
-      `${ARTIFACT_HTTP_PATH}?botId=bot-1&name=big.txt&mimeType=text/plain`,
-      {
-        method: "POST",
-        headers: { "content-type": "application/octet-stream" },
-        body: oversizedStream,
-        duplex: "half",
-      } as RequestInit,
-    );
+    const oversized = await app.request(`${ARTIFACT_HTTP_PATH}?botId=bot-1&mimeType=text/plain`, {
+      method: "POST",
+      headers: { "content-type": "application/octet-stream", "x-rakazo-file-name": "memo.m4a" },
+      body: oversizedStream,
+      duplex: "half",
+    } as RequestInit);
     expect(oversized.status).toBe(400);
     expect(harness.rows).toHaveLength(0);
     const storedFiles = await readdir(path.join(root, "artifacts", "space-1")).catch(() => []);

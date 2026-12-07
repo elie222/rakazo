@@ -19,11 +19,18 @@ export async function uploadArtifactFile(
   meta: { name: string; mimeType: string; clientNonce: string },
   spaceId: string | null,
 ): Promise<{ id: string }> {
-  const params = new URLSearchParams({ ...target, ...meta });
+  const { name, ...rest } = meta;
+  const params = new URLSearchParams({ ...target, ...rest });
   return readArtifactResponse(
     await fetch(`/api/artifacts?${params}`, {
       method: "POST",
-      headers: withSpaceHeaders({ "content-type": "application/octet-stream" }, spaceId),
+      headers: withSpaceHeaders(
+        {
+          "content-type": "application/octet-stream",
+          "x-rakazo-file-name": encodeURIComponent(name),
+        },
+        spaceId,
+      ),
       body: file,
     }),
   ).then((response) => response.json());
