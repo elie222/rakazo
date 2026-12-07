@@ -2018,13 +2018,16 @@ export class McpOAuthBroker {
       const nextMaterial = snapshot.secret
         ? await this.read(snapshot.secret.ciphertext, snapshot.secret.id)
         : {};
-      const savedClient = await this.resolveSnapshotSavedClient(snapshot);
       const savedClientRefId = snapshot.server?.oauthClientRefId ?? null;
-      const effectiveStoredClient = savedClientRefId ? savedClient : nextMaterial.oauthClient;
       const storedOAuth = nextMaterial.oauth;
       let kept: TokenGrant | undefined;
       let bindAuthorizationServer: string | undefined;
       if (material.oauth) {
+        // Only a write of OAuth state needs the saved client's secret: a sign-out clears the
+        // server's grant even when that separate secret cannot be read.
+        const effectiveStoredClient = savedClientRefId
+          ? await this.resolveSnapshotSavedClient(snapshot)
+          : nextMaterial.oauthClient;
         // OAuth state belongs to the client that obtained it; a client changed in
         // settings meanwhile has already dropped the grant this write carries.
         if (!sameOAuthClient(material.oauthClient, effectiveStoredClient))

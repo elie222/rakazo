@@ -861,4 +861,27 @@ describe("McpOAuthBroker with saved reusable OAuth clients", () => {
     ).rejects.toBeInstanceOf(McpOAuthRefusedError);
     expect(tokenRequests).toHaveLength(0);
   });
+  it("signs out a server whose saved client's secret cannot be read", async () => {
+    const h = createSavedClientHarness();
+    h.seedSavedClient({
+      id: "saved-google",
+      name: "Google",
+      clientId: "google-cid",
+      clientSecret: "google-secret-value",
+      authorizationServer: "https://accounts.google.example.test/",
+    });
+    h.seedServer({
+      id: "srv-gmail",
+      endpoint: "https://gmail.example.test/mcp",
+      oauthClientRefId: "saved-google",
+    });
+    seedExpiredGrant(h, "srv-gmail");
+    h.secrets.delete("client-secret-saved-google");
+    const broker = new McpOAuthBroker(h.prisma as never, h.store as never, TEST_NETWORK);
+
+    await broker.disconnect({ serverId: "srv-gmail", spaceId: "space-1", userId: "user-1" });
+    const secretId = h.servers.get("srv-gmail")!.secretId;
+    const material = secretId ? JSON.parse(h.secrets.get(secretId)!.plaintext) : {};
+    expect(material.oauth).toBeUndefined();
+  });
 });
