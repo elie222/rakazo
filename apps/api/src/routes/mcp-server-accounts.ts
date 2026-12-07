@@ -147,9 +147,10 @@ export function mcpServerAccountRoutes(ctx: RouterContext) {
           // The account reaches every Space its parent does, so the member's own bots and
           // rules there come along, not just the ones this Space's row security shows.
           await runAsSystemInTransaction(tx, ACCOUNT_COPY_REASON, async () => {
-            // A server open to every bot still holds a bot's own tool limits in its assignment.
+            // A server open to every bot still holds a bot's own tool limits in its assignment, and an
+            // archived bot keeps its own for when it is restored.
             const assignments = await tx.botMcpServer.findMany({
-              where: { userId: actor.userId, serverId: current.id, bot: { archivedAt: null } },
+              where: { userId: actor.userId, serverId: current.id },
               select: { spaceId: true, botId: true, allowAllTools: true, allowedTools: true },
             });
             await tx.botMcpServer.createMany({

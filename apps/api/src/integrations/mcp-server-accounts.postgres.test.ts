@@ -614,6 +614,26 @@ describe.skipIf(!enabled)("MCP server accounts (PostgreSQL)", () => {
           allowedTools: ["list_events"],
         },
       });
+      // An archived bot keeps its limits for when it is restored.
+      const archived = await prisma.bot.create({
+        data: {
+          spaceId: otherSpaceId,
+          userId: actor.userId,
+          name: "Old",
+          color: "red",
+          archivedAt: new Date(),
+        },
+      });
+      await prisma.botMcpServer.create({
+        data: {
+          spaceId: otherSpaceId,
+          botId: archived.id,
+          serverId: calendar.id,
+          userId: actor.userId,
+          allowAllTools: false,
+          allowedTools: [],
+        },
+      });
       const rule = (spaceId: string, effect: string, tool: string) => ({
         spaceId,
         createdByUserId: actor.userId,
@@ -651,10 +671,17 @@ describe.skipIf(!enabled)("MCP server accounts (PostgreSQL)", () => {
     );
 
     await runAsSystem("mcp accounts fixture", async () => {
-      const assigned = await prisma.botMcpServer.findMany({ where: { serverId: team.id } });
-      expect(assigned).toMatchObject([
-        { spaceId: otherSpaceId, allowAllTools: false, allowedTools: ["list_events"] },
-      ]);
+      const assigned = await prisma.botMcpServer.findMany({
+        where: { serverId: team.id },
+        select: { spaceId: true, allowAllTools: true, allowedTools: true },
+      });
+      expect(assigned).toEqual(
+        expect.arrayContaining([
+          { spaceId: otherSpaceId, allowAllTools: false, allowedTools: ["list_events"] },
+          { spaceId: otherSpaceId, allowAllTools: false, allowedTools: [] },
+        ]),
+      );
+      expect(assigned).toHaveLength(2);
       const spaceRules = await prisma.actionApprovalRule.findMany({
         where: {
           createdByUserId: actor.userId,
