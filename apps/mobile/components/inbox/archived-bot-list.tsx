@@ -17,7 +17,7 @@ export type ArchivedBotListProps = {
   pending: boolean;
   isDeleting?: (botId: string) => boolean;
   deleteConfirmationPending?: boolean;
-  isBotRestoreBlocked?: (botId: string) => boolean;
+  isBotRestoreBlocked?: (bot: MobileBot) => boolean;
   isGroupRestoreBlocked?: (group: MobileGroup) => boolean;
   onOpen: (bot: MobileBot) => void;
   onRestore: (bot: MobileBot) => void;
@@ -58,7 +58,7 @@ export function ArchivedBotList({
                 {
                   id: "restore",
                   title: t`Restore`,
-                  attributes: { disabled: disabled || isBotRestoreBlocked?.(bot.id) === true },
+                  attributes: { disabled: disabled || isBotRestoreBlocked?.(bot) === true },
                 },
                 {
                   id: "delete",

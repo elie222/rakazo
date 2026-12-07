@@ -11,6 +11,7 @@ import { errorText } from "../../lib/api/user-error";
 import {
   confirmDeleteBot,
   pendingBotDeletions,
+  spacesMayShareGroups,
   subscribeBotDeletion,
 } from "../../lib/bots/bot-lifecycle";
 import {
@@ -38,7 +39,10 @@ export default function ArchivedBots() {
   const [bots, setBots] = useState<MobileBot[] | null>(null);
   const [groups, setGroups] = useState<MobileGroup[]>([]);
   const [pending, setPending] = useState(false);
-  const [deletePreview, setDeletePreview] = useState<{ botId: string } | null>(null);
+  const [deletePreview, setDeletePreview] = useState<{
+    botId: string;
+    spaceId: string | undefined;
+  } | null>(null);
   const deletions = useSyncExternalStore(subscribeBotDeletion, pendingBotDeletions);
   // Each list's load error stays until that list loads; restoring or deleting doesn't clear it.
   const [loadErrors, setLoadErrors] = useState<{ bots?: string; groups?: string }>({});
@@ -121,22 +125,31 @@ export default function ArchivedBots() {
   }
 
   function restoreBlockers(pendingDeletions: ReturnType<typeof pendingBotDeletions>) {
-    const blocked = new Set(pendingDeletions?.keys());
-    if (deletePreview) blocked.add(deletePreview.botId);
-    const all = Boolean(blocked.size && loadErrors.groups);
-    if (blocked.size && !all) {
+    const deleting = new Map(pendingDeletions);
+    if (deletePreview) deleting.set(deletePreview.botId, deletePreview);
+    const blocked = new Set(deleting.keys());
+    const incompleteSpaces = new Set<string | undefined>();
+    if (deleting.size) {
       // Restoring a member can change whether its group is removed with the deleting bot.
       const archivedIds = bots && !loadErrors.bots ? new Set(bots.map(({ id }) => id)) : undefined;
+      // Only the members of archived groups are available here. A deleting active bot may
+      // also belong to an active group that contains archived bots.
+      for (const [botId, { spaceId }] of deleting) {
+        if (loadErrors.groups || !archivedIds?.has(botId)) incompleteSpaces.add(spaceId);
+      }
       for (const { members } of groups) {
-        if (!members.some(({ botId }) => isDeleting(botId, pendingDeletions))) continue;
+        if (!members.some(({ botId }) => deleting.has(botId))) continue;
         for (const { botId } of members) {
           if (!archivedIds || archivedIds.has(botId)) blocked.add(botId);
         }
       }
     }
+    const incomplete = (spaceId: string | undefined) =>
+      [...incompleteSpaces].some((space) => spacesMayShareGroups(spaceId, space));
     return {
-      bot: (botId: string) => all || blocked.has(botId),
-      group: (group: MobileGroup) => all || group.members.some(({ botId }) => blocked.has(botId)),
+      bot: (bot: MobileBot) => incomplete(bot.spaceId) || blocked.has(bot.id),
+      group: (group: MobileGroup) =>
+        incomplete(group.spaceId) || group.members.some(({ botId }) => blocked.has(botId)),
     };
   }
 
@@ -156,7 +169,7 @@ export default function ArchivedBots() {
   }
 
   function restore(bot: MobileBot) {
-    if (restoreBlockers(pendingBotDeletions()).bot(bot.id)) return;
+    if (restoreBlockers(pendingBotDeletions()).bot(bot)) return;
     void mutate(
       async () => {
         await rpc("bots/restore", { botId: bot.id }, await requestOptions(bot.spaceId));
@@ -171,7 +184,7 @@ export default function ArchivedBots() {
     const confirmation = beginDelete();
     if (!confirmation) return;
     const generation = focusGeneration.current;
-    const preview = { botId: bot.id };
+    const preview = { botId: bot.id, spaceId: bot.spaceId };
     setDeletePreview(preview);
     const closeConfirmation = () => {
       confirmation.finish();

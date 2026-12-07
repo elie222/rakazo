@@ -55,7 +55,7 @@ export function ArchivedBotList({
           systemImage="arrow.uturn.backward"
           modifiers={[
             ...(swipe ? swipeTint : []),
-            ...(isBotRestoreBlocked?.(bot.id) ? [disabled(true)] : []),
+            ...(isBotRestoreBlocked?.(bot) ? [disabled(true)] : []),
           ]}
           onPress={() => onRestore(bot)}
         />

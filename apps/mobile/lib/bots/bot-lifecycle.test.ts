@@ -231,6 +231,44 @@ describe("bot deletion preview", () => {
     },
   );
 
+  it.each([false, true])(
+    "keeps a named preview for another Space (first delete in flight=%s)",
+    async (alreadyDeleting) => {
+      const first = { id: "first-bot", name: "First" };
+      const second = { id: "second-bot", name: "Second" };
+      const otherSpace = {
+        apiBase: "https://example.test",
+        headers: { "x-rakazo-space-id": "space-b" },
+      };
+      const firstRemoval = deferred<{ ok: true }>();
+      const chooseKeep = (dialog: number) => alert.mock.calls[dialog]![2][1].onPress();
+      const startFirst = () => {
+        rpc.mockReturnValueOnce(firstRemoval.promise);
+        chooseKeep(0);
+      };
+      await confirmDeleteBot(first, vi.fn());
+      try {
+        if (alreadyDeleting) startFirst();
+        rpc.mockResolvedValueOnce([{ id: "other-group", name: "Other group" }]);
+        await confirmDeleteBot(second, vi.fn(), () => true, otherSpace);
+        expect(alert.mock.lastCall?.[1]).toContain("The group Other group will be deleted");
+        if (!alreadyDeleting) startFirst();
+
+        rpc.mockResolvedValueOnce({ ok: true });
+        chooseKeep(1);
+        expect(alert).toHaveBeenCalledTimes(2);
+        expect(rpc).toHaveBeenLastCalledWith(
+          "bots/remove",
+          { botId: second.id, deleteMemories: false },
+          expect.objectContaining({ requestContext: otherSpace }),
+        );
+      } finally {
+        firstRemoval.resolve({ ok: true });
+        await firstRemoval.promise;
+      }
+    },
+  );
+
   it.each([
     [
       [{ id: "g1", name: "Alpha" }],

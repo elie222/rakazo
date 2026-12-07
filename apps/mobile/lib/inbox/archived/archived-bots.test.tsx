@@ -13,6 +13,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import ArchivedBots from "../../../app/(settings)/archived-bots";
 import type { ArchivedBotListProps } from "../../../components/inbox/archived-bot-list";
 import type { MobileBot, MobileGroup } from "../../api/mobile-types";
+import { confirmDeleteBot } from "../../bots/bot-lifecycle";
 import { registerSettingsSheet } from "../../settings/settings-sheet";
 import { onArchivedChatsChanged } from "./archived-chats";
 
@@ -129,7 +130,7 @@ vi.mock("../../../components/inbox/archived-bot-list", () => ({
             "button",
             {
               type: "button",
-              disabled: disabled || isBotRestoreBlocked?.(item.id),
+              disabled: disabled || isBotRestoreBlocked?.(item),
               onClick: () => onRestore(item),
             },
             "Restore",
@@ -506,6 +507,29 @@ describe("archived chat read failures", () => {
     }
     expect(restoreOther.disabled).toBe(false);
     expect(restoreGroup.disabled).toBe(false);
+  });
+
+  it("pauses restores when a pending active bot deletion may affect an unlisted group", async () => {
+    const active = { id: "active-bot", name: "Active" };
+    const context = {
+      apiBase: "https://example.test",
+      headers: { "x-rakazo-space-id": "space-a" },
+    };
+    const removal = deferred<{ ok: true }>();
+    rpc.mockResolvedValueOnce([{ id: "active-group", name: "Active group" }]);
+    await confirmDeleteBot(active, vi.fn(), () => true, context);
+    const restore = [...container.querySelectorAll("button")].find(
+      (button) => button.textContent === "Restore",
+    )!;
+    expect(restore.disabled).toBe(false);
+    try {
+      rpc.mockReturnValueOnce(removal.promise);
+      await act(async () => alert.mock.lastCall?.[2][1].onPress());
+      expect(restore.disabled).toBe(true);
+    } finally {
+      await act(async () => removal.resolve({ ok: true }));
+    }
+    expect(restore.disabled).toBe(false);
   });
 
   it("updates the inbox's archived count after a restore or delete, not after a failure", async () => {

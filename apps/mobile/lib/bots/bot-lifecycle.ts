@@ -15,13 +15,26 @@ import { notifyConversationCleared } from "../thread/conversation-cleared";
 const BOT_DELETE_TIMEOUT_MS = 120_000;
 type BotDeleted = (removedGroupIds: readonly string[], recoveryContext?: ApiRequestContext) => void;
 type DeletionObservers = Map<() => boolean, BotDeleted>;
-const pendingDeletions = new Map<number, ReadonlyMap<string, DeletionObservers>>();
+type PendingDeletion = { spaceId: string | undefined; observers: DeletionObservers };
+const pendingDeletions = new Map<number, ReadonlyMap<string, PendingDeletion>>();
 const deletionListeners = new Set<() => void>();
-let deletionsStarted = 0;
-let uncertainDeletions = { session: -1, spacesByBot: new Map<string, string | undefined>() };
+let deletionHistory:
+  | {
+      session: number;
+      latest: number;
+      startedBySpace: Map<string | undefined, number>;
+      uncertainByBot: Map<string, string | undefined>;
+    }
+  | undefined;
 
-export function pendingBotDeletions(): ReadonlyMap<string, unknown> | undefined {
+export function pendingBotDeletions():
+  | ReadonlyMap<string, Pick<PendingDeletion, "spaceId">>
+  | undefined {
   return pendingDeletions.get(currentSessionGeneration());
+}
+
+export function spacesMayShareGroups(first: string | undefined, second: string | undefined) {
+  return first === undefined || second === undefined || first === second;
 }
 
 export function hasPendingBotDeletion() {
@@ -61,7 +74,7 @@ export async function confirmDeleteBot(
       return false;
     }
     // A reopened screen can update from the outcome of the in-flight delete.
-    const observers = pendingDeletions.get(session)?.get(bot.id);
+    const observers = pendingDeletions.get(session)?.get(bot.id)?.observers;
     if (!observers) return true;
     if (!observers.has(current)) observers.set(current, onDeleted);
     onConfirmationClosed();
@@ -69,15 +82,25 @@ export async function confirmDeleteBot(
   }
   if (!canStartDeletion()) return;
 
-  if (uncertainDeletions.session !== session)
-    uncertainDeletions = { session, spacesByBot: new Map() };
-  const { spacesByBot } = uncertainDeletions;
+  if (deletionHistory?.session !== session)
+    deletionHistory = { session, latest: 0, startedBySpace: new Map(), uncertainByBot: new Map() };
+  const history = deletionHistory;
   const spaceId = requestContext.headers["x-rakazo-space-id"];
-  const hasUncertainDeletion = () => [...spacesByBot.values()].includes(spaceId);
+  const hasUncertainDeletion = () =>
+    [...history.uncertainByBot.values()].some((space) => spacesMayShareGroups(spaceId, space));
+  const deletionRevision = () =>
+    spaceId === undefined
+      ? history.latest
+      : Math.max(
+          history.startedBySpace.get(spaceId) ?? 0,
+          history.startedBySpace.get(undefined) ?? 0,
+        );
 
   // Native alerts cannot update their message: resolve the preview before opening one.
-  const previewRevision = deletionsStarted;
-  const overlappingDelete = Boolean(pendingDeletions.get(session)?.size);
+  const previewRevision = deletionRevision();
+  const overlappingDelete = [...(pendingDeletions.get(session)?.values() ?? [])].some((deletion) =>
+    spacesMayShareGroups(spaceId, deletion.spaceId),
+  );
   const genericWarning = botRemovalWarning(null);
   let groupWarning = "";
   try {
@@ -98,16 +121,17 @@ export async function confirmDeleteBot(
     // A different bot can change group membership while this alert is open.
     if (
       !warnedAboutOtherGroups &&
-      (previewRevision !== deletionsStarted || hasUncertainDeletion())
+      (previewRevision !== deletionRevision() || hasUncertainDeletion())
     ) {
       showConfirmation(true);
       return;
     }
     const pending = new Map(pendingDeletions.get(session));
     const observers: DeletionObservers = new Map([[current, onDeleted]]);
-    pending.set(bot.id, observers);
+    pending.set(bot.id, { spaceId, observers });
     pendingDeletions.set(session, pending);
-    deletionsStarted += 1;
+    history.latest += 1;
+    history.startedBySpace.set(spaceId, history.latest);
     // The dialog has closed. The request is now guarded by the bot ID.
     onConfirmationClosed();
     for (const listener of deletionListeners) listener();
@@ -118,7 +142,7 @@ export async function confirmDeleteBot(
         { requestContext, skipSpaceAuthRecovery: true, timeoutMs: BOT_DELETE_TIMEOUT_MS },
       );
       if (!contextCurrent()) return;
-      spacesByBot.delete(bot.id);
+      history.uncertainByBot.delete(bot.id);
       removeFromSearchInbox(bot.id);
       const removedGroupIds = result.removedGroupIds ?? [];
       for (const [active, deleted] of observers) {
@@ -130,7 +154,7 @@ export async function confirmDeleteBot(
     } catch (error) {
       if (contextCurrent()) {
         // The server can finish deleting after we lose the response.
-        if (isServerUnreachable(error)) spacesByBot.set(bot.id, spaceId);
+        if (isServerUnreachable(error)) history.uncertainByBot.set(bot.id, spaceId);
         if ([...observers.keys()].some((active) => active()))
           Alert.alert(t`Could not delete bot`, errorText(error, t`Try again.`));
       }
@@ -173,7 +197,7 @@ export async function confirmDeleteBot(
     overlappingDelete ||
       hasUncertainDeletion() ||
       groupWarning === genericWarning ||
-      previewRevision !== deletionsStarted,
+      previewRevision !== deletionRevision(),
   );
 }
 
