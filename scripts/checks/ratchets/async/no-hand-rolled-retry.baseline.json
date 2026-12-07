@@ -12,7 +12,7 @@
   "packages/adapters/src/mcp/mcp-oauth.ts": 1,
   "packages/adapters/src/mcp/remote-mcp.ts": 1,
   "packages/adapters/src/media/media-generation-provider.ts": 1,
-  "packages/adapters/src/messaging/messaging-delivery.ts": 1,
+  "packages/adapters/src/messaging/messaging-outbound-queue.ts": 1,
   "packages/adapters/src/models/model-credential-refresh.ts": 1,
   "packages/adapters/src/notifications/expo-push.ts": 1,
   "packages/adapters/src/providers/billing/stripe/stripe-billing.ts": 1,

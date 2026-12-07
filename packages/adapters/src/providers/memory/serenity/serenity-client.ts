@@ -7,11 +7,10 @@ import {
   isLocalhostOrLoopbackIp,
   isNonPublicAddress,
 } from "@rakazo/contracts";
-import { cancelResponseBody } from "@rakazo/core";
+import { cancelResponseBody, deadlineSignal } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging";
 import { Agent } from "undici";
 import {
-  combineSignals,
   redactConnectorPayload,
   sanitizeConnectorError,
 } from "../../../integrations/connector-safety.js";
@@ -321,7 +320,7 @@ async function withSerenityClient<T>(
   network: SerenityNetworkDependencies = {},
 ): Promise<T> {
   const url = normalizeSerenityEndpointUrl(config.endpoint);
-  const requestSignal = combineSignals(signal, AbortSignal.timeout(SERENITY_TIMEOUT_MS));
+  const requestSignal = deadlineSignal(SERENITY_TIMEOUT_MS, signal);
   const path = serenityFetchPath(config, url);
   const resolve = network.resolveHostname ?? defaultResolveHostname();
   const pinnedFetch: SafeRemoteFetch | null =

@@ -2,15 +2,10 @@
 
 import type { SearchHit } from "@rakazo/contracts";
 import { ContextMenuContent, ContextMenuItem } from "@rakazo/ui-web";
-import type { ReactNode } from "react";
 import { act, useState } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-
-vi.mock("@lingui/react/macro", () => ({
-  Trans: ({ children }: { children: ReactNode }) => children,
-}));
 
 import type { ChatMenuTarget } from "../shell/chat/chat-context-menu";
 import { useSidebarSearch } from "../shell/sidebar/use-sidebar-search";

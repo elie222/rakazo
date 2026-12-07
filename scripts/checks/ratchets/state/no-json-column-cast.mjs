@@ -16,7 +16,7 @@ export const exclude = [
 // Every Json field of the Prisma schema, so a new column is checked from the migration that adds it.
 function jsonColumns() {
   const schema = readFileSync(
-    new URL("../../../packages/db/prisma/schema.prisma", import.meta.url),
+    new URL("../../../../packages/db/prisma/schema.prisma", import.meta.url),
     "utf8",
   );
   const names = new Set([...schema.matchAll(/^\s+(\w+)\s+Json\b/gm)].map((match) => match[1]));

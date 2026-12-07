@@ -12,12 +12,6 @@ import { getSnapshot, isLeavingSession, startCall } from "../../lib/calls/call-s
 import { rpc } from "../../lib/query/rpc";
 import { IncomingCall } from "./IncomingCall";
 
-vi.mock("@lingui/react/macro", () => ({
-  useLingui: () => ({
-    t: (parts: TemplateStringsArray | { message: string }, ...values: unknown[]) =>
-      "message" in parts ? parts.message : String.raw(parts, ...values),
-  }),
-}));
 vi.mock("@rakazo/ui-web", () => ({
   BotAvatar: () => null,
   defaultBotAvatarValue: () => "",

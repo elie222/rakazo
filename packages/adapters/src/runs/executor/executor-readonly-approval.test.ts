@@ -329,9 +329,16 @@ function fixture({
       Object.assign(effects.find((effect) => effect.id === where.id)!, data);
     }),
     updateMany: vi.fn(
-      async ({ where, data }: { where: { id: string; status: string }; data: Partial<Effect> }) => {
+      async ({
+        where,
+        data,
+      }: {
+        where: { id: string; status: string | { in: string[] } };
+        data: Partial<Effect>;
+      }) => {
+        const from = typeof where.status === "string" ? [where.status] : where.status.in;
         const effect = effects.find(
-          (effect) => effect.id === where.id && effect.status === where.status,
+          (effect) => effect.id === where.id && from.includes(effect.status),
         );
         if (!effect) return { count: 0 };
         Object.assign(effect, data);

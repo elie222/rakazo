@@ -1612,6 +1612,24 @@ describe("mobile call session", () => {
     expect(fake.spoken).toEqual(["Hello, Ada here."]);
   });
 
+  it("keeps the microphone closed through the opening cue when unmuting after a refused reply", async () => {
+    const cue = deferred<void>();
+    const fake = fakes();
+    startCall({ botId: "bot-1", botName: "Ada" }, { ...fake.deps, cue: () => cue.promise });
+    await flush();
+
+    fake.replyWith("reply-1", "Hi there.");
+    fake.speeches[0]?.reject(new AiConsentBlocked("voice consent denied"));
+    await flush();
+    toggleMute();
+    await flush();
+    expect(fake.recordings).toHaveLength(0);
+
+    cue.resolve();
+    await flush();
+    expect(fake.recordings).toHaveLength(1);
+  });
+
   it("ignores a transcribe probe for another call and resumes listening for this one", async () => {
     const fake = fakes();
     const startedCallId = startCall(

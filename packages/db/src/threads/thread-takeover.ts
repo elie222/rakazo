@@ -1,5 +1,9 @@
 import type { RealtimeFanout } from "@rakazo/adapter-kit";
-import { isPendingTakeoverComputer, takeoverComputerSettledState } from "@rakazo/core";
+import {
+  isPendingTakeoverComputer,
+  RELEASED_CONTROL,
+  takeoverComputerSettledState,
+} from "@rakazo/core";
 import { draftRecordingsOfLeaseInTransaction } from "../bots/teaching-recordings.js";
 import type { Prisma, PrismaClient } from "../database/client.js";
 import { THREAD_LOCK_TRANSACTION_OPTIONS } from "../database/transaction-retry.js";
@@ -182,13 +186,7 @@ export async function releaseUserControl(
   const committed = await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
     const cleared = await tx.computer.updateMany({
       where: { id: input.computerId, spaceId: input.spaceId, controlLeaseId: input.leaseId },
-      data: {
-        controlHolder: "none",
-        controlLeaseId: null,
-        controlUserId: null,
-        controlLeaseExpiresAt: null,
-        controlBotId: null,
-      },
+      data: RELEASED_CONTROL,
     });
     if (cleared.count !== 1) return null;
     const drafted = await draftRecordingsOfLeaseInTransaction(tx, input);

@@ -13,11 +13,6 @@ import { afterEach, expect, it, vi } from "vitest";
 import { ComposerReplyPreview } from "../chat/chat-context";
 import { useMobileSidebar } from "./use-mobile-sidebar";
 
-vi.mock("@lingui/react/macro", () => ({
-  useLingui: () => ({
-    t: (strings: TemplateStringsArray, ...values: unknown[]) => String.raw(strings, ...values),
-  }),
-}));
 vi.mock("../../../lib/query/rpc", () => ({ rpc: { artifacts: { get: vi.fn() } } }));
 
 const dismissReply = vi.fn();

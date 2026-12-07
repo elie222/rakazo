@@ -1,21 +1,9 @@
 // @vitest-environment jsdom
 
-import type { ReactNode } from "react";
 import { act, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { CompatibleModelFields } from "./compatible-model-fields";
-
-vi.mock("@lingui/react/macro", () => {
-  const t = (parts: TemplateStringsArray, ...values: unknown[]) =>
-    parts.reduce((text, part, index) => `${text}${index > 0 ? values[index - 1] : ""}${part}`, "");
-  return {
-    useLingui: () => ({ t }),
-    Trans: ({ children }: { children: ReactNode }) => children,
-    Plural: ({ value, one, other }: { value: number; one: string; other: string }) =>
-      (value === 1 ? one : other).replace("#", String(value)),
-  };
-});
 
 const rows = (count: number) => Array.from({ length: count }, (_, index) => `model-${index + 1}`);
 
