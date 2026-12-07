@@ -1755,6 +1755,23 @@ describe("initial model picker scroll", () => {
     expect(mocks.scrollToLocation).toHaveBeenCalledOnce();
   });
 
+  it("skips a queued scroll retry if the sections shrink before the timer fires", async () => {
+    vi.useFakeTimers();
+    await render();
+    fail();
+    await act(async () =>
+      root.render(
+        <ModelPickerList
+          choices={[choices[0]!]}
+          selectedKey="model-20"
+          onSelect={() => undefined}
+        />,
+      ),
+    );
+    act(() => vi.advanceTimersByTime(100));
+    expect(mocks.scrollToLocation).toHaveBeenCalledOnce();
+  });
+
   it("reserves the floating header height without automatic double insets", async () => {
     mocks.headerInset = 104;
     await render("first");
