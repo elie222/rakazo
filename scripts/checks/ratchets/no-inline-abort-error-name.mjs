@@ -11,4 +11,6 @@ export const exclude = [
   "packages/core/src/**",
 ];
 
-export const pattern = /\bname\s*[!=]==?\s*["'](?:AbortError|TimeoutError)["']/g;
+// `x.name === "AbortError"`, the literal first, or a literal list's `.includes(x.name)`.
+export const pattern =
+  /\bname\s*[!=]==?\s*["'](?:AbortError|TimeoutError)["']|["'](?:AbortError|TimeoutError)["']\s*[!=]==?\s*[\w$.?]*\bname\b|\[[^\]]*["'](?:AbortError|TimeoutError)["'][^\]]*\]\s*\.includes\([^)]*\bname\)/g;
