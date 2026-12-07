@@ -13,6 +13,7 @@ import { useEffect, useRef } from "react";
 import type { ArtifactTarget } from "../../../lib/pages/artifact-open";
 import { useArtifactImage } from "../../../lib/pages/use-artifact-image";
 import { useNearViewport } from "../../../lib/use-near-viewport";
+import { useTaskThreads } from "./tasks/task-model";
 
 function ReplyThumbnail({
   attachment,
@@ -151,6 +152,7 @@ export function ReplyLine({
   onJump?: (id: string) => void;
 }) {
   const { t } = useLingui();
+  const taskThreads = useTaskThreads();
   // Peer receipts use internal reply links for routing; their bodies belong in the peer view.
   if (isPeerReceiptBlocks(message.blocks) || isPageOriginReply(message)) return null;
   if (!message.replyToMessageId && message.replyQuote == null) return null;
@@ -181,7 +183,14 @@ export function ReplyLine({
         data-testid="reply-parent-preview"
         aria-label={t`Jump to replied message: ${excerpt}`}
         onClick={() => {
-          if (message.replyToMessageId) onJump?.(message.replyToMessageId);
+          const id = message.replyToMessageId;
+          if (!id) return;
+          // A task card the chat leaves out has no row to scroll to, so its task opens instead.
+          const task = taskThreads?.layout?.hidden.has(id)
+            ? [...(taskThreads.tasks?.values() ?? [])].find((item) => item.messageId === id)
+            : undefined;
+          if (task && taskThreads) taskThreads.open(task.agentId);
+          else onJump?.(id);
         }}
         className="mb-1 flex min-w-0 max-w-full items-center gap-1 text-start text-label text-muted-foreground hover:text-foreground"
         dir="auto"

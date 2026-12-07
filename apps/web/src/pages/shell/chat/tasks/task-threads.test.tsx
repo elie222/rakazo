@@ -621,6 +621,8 @@ describe("TaskThreadsPanel with several bots", () => {
     );
     expect(view.get("task-thread-state")?.textContent).toBe("Needs input");
     expect(view.get("task-thread-ask")?.textContent).toContain("Counter seat ok?");
+    // The card in the chat takes the answer, so the thread offers no reply box beside it.
+    expect(view.get("task-thread-reply")).toBeNull();
     const answer = view.get("task-thread-ask")?.querySelector("button");
     flushSync(() => answer?.click());
     expect(onShowInChat).toHaveBeenCalledExactlyOnceWith("q");

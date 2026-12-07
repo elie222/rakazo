@@ -304,20 +304,23 @@ export function TaskThreadView({
         )}
         <div ref={endRef} />
       </div>
-      <div className="sticky bottom-0 -mx-5 bg-background px-4 pt-2 pb-4">
-        <ReplyBox
-          draftKey={task.agentId}
-          testId="task-thread-reply"
-          placeholder={owner?.removed ? t`This bot isn't in this chat anymore` : t`Add a reply`}
-          voice={voice}
-          attachFiles
-          onSend={
-            canReply && onReply
-              ? (text, files, clientNonce) => onReply(task, text, files, clientNonce)
-              : undefined
-          }
-        />
-      </div>
+      {/* An open question is answered on its own card in the chat, which also takes protected input. */}
+      {ask ? null : (
+        <div className="sticky bottom-0 -mx-5 bg-background px-4 pt-2 pb-4">
+          <ReplyBox
+            draftKey={task.agentId}
+            testId="task-thread-reply"
+            placeholder={owner?.removed ? t`This bot isn't in this chat anymore` : t`Add a reply`}
+            voice={voice}
+            attachFiles
+            onSend={
+              canReply && onReply
+                ? (text, files, clientNonce) => onReply(task, text, files, clientNonce)
+                : undefined
+            }
+          />
+        </div>
+      )}
     </section>
   );
 }
