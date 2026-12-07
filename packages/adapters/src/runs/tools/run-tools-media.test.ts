@@ -45,6 +45,7 @@ function setup(
     notes: { mimeType: "application/pdf", storageKey: "key-notes" },
     animation: { mimeType: "image/gif", storageKey: "key-animation" },
     broken: { mimeType: "image/jpeg", storageKey: "key-broken" },
+    lost: { mimeType: "image/jpeg", storageKey: "key-lost" },
   };
   const messages: {
     id: string;
@@ -69,15 +70,16 @@ function setup(
       blocks,
     })),
   ];
-  const get = vi.fn(async (key: string) =>
-    key === "key-broken"
+  const get = vi.fn(async (key: string) => {
+    if (key === "key-lost") throw new Error("blob missing");
+    return key === "key-broken"
       ? new TextEncoder().encode("not a picture")
       : key === "key-animation" && options.gif
         ? options.gif
         : key === "key-original" && options.photo
           ? options.photo
-          : await picture(key),
-  );
+          : await picture(key);
+  });
   const ctx = {
     deps: {
       prisma: {
@@ -206,6 +208,14 @@ describe("generate_image with attached pictures", () => {
     const { call } = setup({
       blocks: [{ kind: "image", artifactId: "broken", name: "broken.jpg" }],
     });
+    expect(await call({ prompt: "fix", use_attached_images: true })).toEqual({
+      error: "An attached picture could not be read.",
+    });
+    expect(generateMediaFromTool).not.toHaveBeenCalled();
+  });
+  it("tells the bot when an attached picture's file is missing from storage", async () => {
+    vi.mocked(generateMediaFromTool).mockClear();
+    const { call } = setup({ blocks: [{ kind: "image", artifactId: "lost", name: "lost.jpg" }] });
     expect(await call({ prompt: "fix", use_attached_images: true })).toEqual({
       error: "An attached picture could not be read.",
     });

@@ -176,9 +176,7 @@ async function attachedSourceImages(ctx: RunContext): Promise<MediaSourceImage[]
     // The first picture is the one to change, so a missing one must not leave a later one in its place.
     if (!row) throw new UnreadablePictureError({});
     if (!isAttachmentImageMimeType(row.mimeType)) continue;
-    images.push(
-      await editableImage(await deps.artifacts.get(row.storageKey, context), row.mimeType),
-    );
+    images.push(await editableImage(deps.artifacts.get(row.storageKey, context), row.mimeType));
   }
   return images;
 }
@@ -187,11 +185,15 @@ async function attachedSourceImages(ctx: RunContext): Promise<MediaSourceImage[]
  * Image models edit PNG, JPEG and WebP, turned upright as the marked copy is; a GIF goes as its
  * first frame in PNG.
  */
-async function editableImage(bytes: Uint8Array, mimeType: string): Promise<MediaSourceImage> {
+async function editableImage(
+  stored: Promise<Uint8Array>,
+  mimeType: string,
+): Promise<MediaSourceImage> {
   // sharp is a native addon; load it only when a picture needs reading or converting.
   const { default: sharp } = await import("sharp");
   const input = { limitInputPixels: MAX_INPUT_PIXELS };
   try {
+    const bytes = await stored;
     if (!GENERATED_IMAGE_MIME_TYPES.has(mimeType))
       return {
         bytes: await sharp(bytes, { ...input, animated: false })

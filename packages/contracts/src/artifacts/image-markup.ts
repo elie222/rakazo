@@ -34,7 +34,7 @@ export const isMarkableImageMimeType = (mimeType: string) => mimeType !== "image
 
 /** Points closer than this, as a share of the picture, add nothing to a line. */
 const STROKE_STEP = 0.004;
-/** A region smaller than this each way was a tap, not a drag. */
+/** A region narrower than this either way was a tap or a straight line, not a region. */
 const BOX_MIN = 0.01;
 
 /** Where a mark's number sits: its start, its top left corner, or where it was pinned. */
@@ -63,8 +63,7 @@ export function finishedImageMark(mark: ImageMark): ImageMark | null {
   if (mark.kind === "stroke") return mark.points.length < 2 ? null : mark;
   if (
     mark.kind === "box" &&
-    Math.abs(mark.to[0] - mark.from[0]) < BOX_MIN &&
-    Math.abs(mark.to[1] - mark.from[1]) < BOX_MIN
+    (Math.abs(mark.to[0] - mark.from[0]) < BOX_MIN || Math.abs(mark.to[1] - mark.from[1]) < BOX_MIN)
   )
     return null;
   return mark;
