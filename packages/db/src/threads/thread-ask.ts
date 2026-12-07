@@ -18,6 +18,7 @@ import {
   ACTIVE_RUN_STATUSES,
   approvalEffectStatusSources,
   BACKGROUND_HELPER_TRIGGER,
+  ClientError,
   callIdFromClientNonce,
   instructionUpdateDiff,
   isApprovalAskBlock,
@@ -498,7 +499,8 @@ async function commitAnswerRunInput(
       },
     });
     // The run's waiting_input -> queued claim above already serializes answers to this card.
-    if (answered.count !== 1) throw new Error("Approval effect left intended before its answer");
+    if (answered.count !== 1)
+      throw new ClientError("CONFLICT", "This request was already answered.");
     if (standingApproval) {
       const { site, tools } = standingApproval;
       // Saved where the member's confirmations apply in this Space: the account or its override.
