@@ -83,7 +83,14 @@ export function outgoingDraftPresentation(
           ? "pending"
           : "inactive";
   const shown = card.status === "answered" ? stored : edited;
-  return { status, shown, isEmail: shown.kind === "email" };
+  const isPost = shown.kind === "post";
+  return {
+    status,
+    shown,
+    isEmail: shown.kind === "email",
+    isPost,
+    isReply: isPost && Boolean(shown.replyTo),
+  };
 }
 
 export function outgoingDraftAnswer(values: OutgoingDraftValues): string {

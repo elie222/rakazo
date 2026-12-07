@@ -37,7 +37,7 @@ export function OutgoingDraftCard({
         answer: input,
       }),
   });
-  const { status, shown, isEmail } = outgoingDraftPresentation(
+  const { status, shown, isEmail, isPost, isReply } = outgoingDraftPresentation(
     block,
     draft.values,
     values,
@@ -46,7 +46,6 @@ export function OutgoingDraftCard({
   );
   const open = status === "pending";
   const toLabel = t`To`;
-  const isPost = shown.kind === "post";
   const Icon = isEmail ? Mail : isPost ? Globe : MessageSquare;
   const inlineField = "rounded-sm border-transparent px-0 py-0 shadow-none dark:bg-transparent";
 
@@ -58,9 +57,7 @@ export function OutgoingDraftCard({
       <div className="px-5 pt-5 sm:px-6">
         <div className="flex items-center gap-2 text-body-sm text-muted-foreground">
           <Icon aria-hidden="true" className="size-4 shrink-0" />
-          {shown.kind === "post" && shown.replyTo
-            ? t`${draft.source} reply`
-            : t`${draft.source} draft`}
+          {isReply ? t`${draft.source} reply` : t`${draft.source} draft`}
           {isPost && draft.replyLink ? (
             <a
               href={draft.replyLink}

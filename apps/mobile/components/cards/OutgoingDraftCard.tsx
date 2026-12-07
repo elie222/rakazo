@@ -39,7 +39,7 @@ export function OutgoingDraftCard({
     save: (input: { runId: string; answer: string }, send) =>
       send("threads/answer", { ...target, messageId, ...input }),
   });
-  const { status, shown, isEmail } = outgoingDraftPresentation(
+  const { status, shown, isEmail, isPost, isReply } = outgoingDraftPresentation(
     block,
     draft.values,
     values,
@@ -52,7 +52,6 @@ export function OutgoingDraftCard({
   const body = [typeScale.body, { color: tokens.foreground }];
   const subjectStyle = [typeScale.headline, { color: tokens.foreground }];
   const editable = Boolean(open && !answer.pending);
-  const isPost = shown.kind === "post";
   const replyLink = isPost ? draft.replyLink : undefined;
 
   return (
@@ -66,9 +65,7 @@ export function OutgoingDraftCard({
             color={tokens.mutedForeground}
           />
           <Text style={caption}>
-            {shown.kind === "post" && shown.replyTo
-              ? t`${draft.source} reply`
-              : t`${draft.source} draft`}
+            {isReply ? t`${draft.source} reply` : t`${draft.source} draft`}
           </Text>
           {replyLink ? (
             <Text

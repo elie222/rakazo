@@ -70,15 +70,19 @@ const valueField = (key: string, label: string, kind: string, value: string): Fi
 export function draftRow(block: AskBlock, canAnswer: boolean): CardRow | null {
   const draft = block.outgoingDraft;
   if (!draft) return null;
-  const { status, shown } = outgoingDraftPresentation(block, draft.values, draft.values, canAnswer);
+  const { status, shown, isPost, isReply } = outgoingDraftPresentation(
+    block,
+    draft.values,
+    draft.values,
+    canAnswer,
+  );
   const open = status === "pending";
   return {
     kind: "draft",
-    text:
-      shown.kind === "post" && shown.replyTo ? `${draft.source} reply` : `${draft.source} draft`,
+    text: isReply ? `${draft.source} reply` : `${draft.source} draft`,
     detail: open ? (block.detail ?? "") : "",
     state: open ? "open" : status,
-    link: shown.kind === "post" ? (draft.replyLink ?? "") : "",
+    link: isPost ? (draft.replyLink ?? "") : "",
     options: open
       ? [option(SEND, block.actions?.find(({ id }) => id === "allow")?.label ?? "Send")]
       : [],
@@ -92,7 +96,7 @@ export function draftRow(block: AskBlock, canAnswer: boolean): CardRow | null {
             ? "Approved"
             : "No longer active",
     fields: [
-      ...(shown.kind === "post"
+      ...(isPost
         ? []
         : [valueField("to", "To", shown.kind === "email" ? "email" : "text", shown.to)]),
       ...(shown.kind === "email" ? [valueField("subject", "Subject", "text", shown.subject)] : []),
