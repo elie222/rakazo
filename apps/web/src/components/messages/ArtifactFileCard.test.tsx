@@ -31,7 +31,6 @@ vi.mock("./PdfViewer", () => ({ PdfViewer: () => null }));
 vi.mock("@rakazo/chat-ui/web", () => ({
   ChatMarkdown: ({ children }: { children: ReactNode }) => <p>{children}</p>,
 }));
-vi.mock("./SandboxedHtmlViewer", () => ({ SandboxedHtmlViewer: () => <iframe title="HTML" /> }));
 
 import { ArtifactFileCard } from "./ArtifactFileCard";
 
@@ -99,7 +98,7 @@ it.each(["audio/mpeg", "audio/wav", "audio/ogg", "audio/mp4"])(
     );
     expect(download).not.toBeNull();
     await act(async () => download?.click());
-    expect(mocks.download).toHaveBeenCalledWith({ botId: "bot-1" }, "audio-1", "clip", mimeType);
+    expect(mocks.download).toHaveBeenCalledWith({ botId: "bot-1" }, "audio-1", "clip");
     await act(async () => root?.unmount());
     root = undefined;
     expect(mocks.revoke).toHaveBeenCalledExactlyOnceWith("blob:audio-preview");
@@ -128,12 +127,7 @@ it("retains the download control when playback bytes fail to load", async () => 
   await act(async () =>
     container.querySelector<HTMLButtonElement>('button[aria-label="Download clip"]')?.click(),
   );
-  expect(mocks.download).toHaveBeenCalledWith(
-    { groupId: "group-1" },
-    "audio-1",
-    "clip",
-    "audio/mpeg",
-  );
+  expect(mocks.download).toHaveBeenCalledWith({ groupId: "group-1" }, "audio-1", "clip");
 });
 
 function renderClip(artifactId = "audio-1") {
@@ -511,3 +505,35 @@ it.each(["input", "textarea", "contenteditable"])(
     expect(event.defaultPrevented).toBe(false);
   },
 );
+
+it("closes the HTML preview dialog when Escape comes from the sandboxed viewer", async () => {
+  mocks.fetch.mockResolvedValue(new TextEncoder().encode("<p>Hello</p>"));
+  await act(async () =>
+    root?.render(
+      <ArtifactFileCard
+        target={{ botId: "bot-1" }}
+        artifactId="html-1"
+        name="report.html"
+        mimeType="text/html"
+        size={12}
+      />,
+    ),
+  );
+  await act(async () =>
+    container.querySelector<HTMLButtonElement>('button[aria-label="Preview report.html"]')?.click(),
+  );
+  const dialog = document.querySelector('[role="dialog"]');
+  expect(dialog).not.toBeNull();
+  const iframe = dialog?.querySelector("iframe");
+  expect(iframe).not.toBeNull();
+  iframe?.focus();
+  await act(async () => {
+    window.dispatchEvent(
+      new MessageEvent("message", {
+        source: iframe?.contentWindow ?? null,
+        data: { type: "rakazo-page:escape" },
+      }),
+    );
+  });
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+});

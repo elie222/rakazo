@@ -138,7 +138,7 @@ subscribeConfirmedSpaceSwitch(() => {
 const READ_ALOUD_AUDIO = {
   playsInSilentMode: true,
   interruptionMode: "mixWithOthers",
-  shouldPlayInBackground: false,
+  shouldPlayInBackground: true,
 } as const;
 
 const CALL_AUDIO = {
@@ -159,6 +159,14 @@ function changeAudioMode(change: () => Promise<void>): Promise<void> {
   const next = audioModeChange.then(change);
   audioModeChange = next.catch(() => undefined);
   return next;
+}
+
+/** iOS on-device speech shares this session too, so both read-aloud paths set it before playing. */
+function enterReadAloudAudio(): Promise<void> {
+  return changeAudioMode(async () => {
+    await activateAudio();
+    if (!onCall && !dictating) await setAudioModeAsync(READ_ALOUD_AUDIO);
+  });
 }
 
 async function activateAudio(): Promise<void> {
@@ -211,7 +219,7 @@ export function setDictationAudio(active: boolean): Promise<void> {
       await setAudioModeAsync(DICTATION_AUDIO);
       return;
     }
-    await setAudioModeAsync({ playsInSilentMode: true, allowsRecording: false });
+    await setAudioModeAsync({ ...READ_ALOUD_AUDIO, allowsRecording: false });
     if (Platform.OS === "ios" && playback.status === "idle") await releaseAudio();
   });
 }
@@ -566,6 +574,7 @@ async function speakOnDevice(
   const voice = botId ? await voiceForBot(botId).catch(() => undefined) : undefined;
   if (!isCurrentDeviceSpeechSession(session) || !isCurrentSpeech(mine)) return true;
   await Speech.stop();
+  await enterReadAloudAudio();
   if (!isCurrentDeviceSpeechSession(session) || !isCurrentSpeech(mine)) return true;
 
   // Android's TextToSpeech engine has no pause/resume, only stop; iOS's does.
@@ -840,10 +849,7 @@ const CLIP_START_MS = 3_000;
 
 async function playWithNativeAudio(bytes: Uint8Array, session?: HostedSession): Promise<void> {
   if (session?.isStopped) return;
-  await changeAudioMode(async () => {
-    await activateAudio();
-    if (!onCall) await setAudioModeAsync(READ_ALOUD_AUDIO);
-  });
+  await enterReadAloudAudio();
   const file = new File(
     Paths.cache,
     `rakazo-voice-${Date.now()}.${speechClipType(bytes).extension}`,

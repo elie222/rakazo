@@ -89,7 +89,10 @@ Under **Advanced**:
 ## Organize the sidebar
 
 Right-click a bot in the sidebar to **Pin** it, **Move to** a section, **Mark as Unread**,
-**Duplicate**, **Archive** or **Delete** it. Archived bots can be restored later.
+**Duplicate**, **Archive** or **Delete** it. Archived bots can be restored later. **Export chat**
+(web and desktop, bots and groups) downloads the conversation as a Markdown file: who said what and
+when, with attached file names. Tool activity and cards are left out. Export chat isn't available
+on mobile yet.
 
 ## Find things
 

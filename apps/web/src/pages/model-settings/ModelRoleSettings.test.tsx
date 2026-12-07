@@ -444,7 +444,7 @@ describe("shared role editor", () => {
       document.querySelector<HTMLInputElement>('input[aria-label="Search models"]')?.value,
     ).toBe("deepseek");
   });
-  it("manages a connected row's provider and shows thinking only on the main primary", async () => {
+  it("manages a connected row's provider and offers thinking only for models that think", async () => {
     api.forRole.mockResolvedValue(
       catalog.map((entry) =>
         entry.id === "chat" ? { ...entry, thinkingLevels: ["off", "low", "high"] } : entry,
@@ -480,6 +480,31 @@ describe("shared role editor", () => {
         expectedUserId: "user",
         scope: "account",
         primary: { ...chat, thinkingLevel: "low" },
+      },
+      expect.anything(),
+    );
+  });
+  it("saves a fallback's thinking in its place in the list", async () => {
+    api.forRole.mockResolvedValue(
+      catalog.map((entry) =>
+        entry.id === "chat" ? { ...entry, thinkingLevels: ["off", "low", "high"] } : entry,
+      ),
+    );
+    saved = { primary: jev, backups: [{ ...chat, thinkingLevel: "high" }] };
+    await render({ thinking: true });
+    expect(container.textContent).toContain("Thinking: High");
+    await menu("Chat", "Thinking");
+    await click(
+      [...document.querySelectorAll<HTMLElement>('[role="menuitemradio"]')].find(
+        (entry) => entry.textContent === "Low",
+      ),
+    );
+    expect(api.setRole).toHaveBeenLastCalledWith(
+      {
+        role: "main",
+        expectedUserId: "user",
+        scope: "account",
+        backups: [{ ...chat, thinkingLevel: "low" }],
       },
       expect.anything(),
     );

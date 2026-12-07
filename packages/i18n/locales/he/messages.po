@@ -66,6 +66,11 @@ msgstr "{0, plural, one {מיומנות אחת} two {# מיומנויות} other
 msgid "{0, plural, one {# space} other {# spaces}}"
 msgstr "{0, plural, one {מרחב אחד} two {# מרחבים} other {# מרחבים}}"
 
+#. placeholder {0}: ticked.length
+#: apps/web/src/pages/settings/ExportBotsDialog.tsx
+msgid "{0, plural, one {Export # bot} other {Export # bots}}"
+msgstr "{0, plural, one {ייצוא # בוט} two {ייצוא # בוטים} other {ייצוא # בוטים}}"
+
 #. placeholder {0}: picked.length
 #: apps/web/src/pages/shell/bots/bot-export-picker.tsx
 msgid "{0, plural, one {Import # bot} other {Import # bots}}"
@@ -406,6 +411,10 @@ msgstr "{days} ימים בחינם, ואז {price} / שנה. אפשר לבטל �
 msgid "{daysBehind, plural, one {This server is # day behind {latestRelease}.} other {This server is # days behind {latestRelease}.}}"
 msgstr "{daysBehind, plural, one {השרת הזה מפגר ביום אחד אחרי {latestRelease}.} two {השרת הזה מפגר ביומיים אחרי {latestRelease}.} other {השרת הזה מפגר ב-# ימים אחרי {latestRelease}.}}"
 
+#: apps/mobile/lib/api/server-menu.ts
+msgid "{email} on {server}"
+msgstr "{email} ב-{server}"
+
 #: apps/mobile/components/thread/message-bubble.tsx
 msgid "{from} messaged {to}"
 msgstr "{from} שלח הודעה אל {to}"
@@ -589,6 +598,10 @@ msgstr "{name}, פעילה"
 #: apps/mobile/components/inbox/organization-menu.tsx
 msgid "{name}, unread chats in another organization"
 msgstr "{name}, צ'אטים שלא נקראו בארגון אחר"
+
+#: apps/mobile/app/(settings)/account.tsx
+msgid "{name}: account settings, switch or add accounts"
+msgstr "{name}: הגדרות חשבון, החלפה או הוספה של חשבונות"
 
 #: packages/i18n/src/computer-usage.ts
 msgid "{name}’s computer"
@@ -1017,8 +1030,8 @@ msgstr "קצת מהכול"
 
 #: apps/mobile/app/(settings)/labs.tsx
 #: apps/web/src/pages/settings/LabsSettingsPanel.tsx
-msgid "A bot setting that keeps its working out of chat apart from short updates"
-msgstr "הגדרת בוט שמשאירה את תהליך העבודה מחוץ לצ׳אט, מלבד עדכונים קצרים"
+msgid "A bot setting to reply in a few short messages, like texting, with its working kept out of the chat"
+msgstr "הגדרת בוט למענה בכמה הודעות קצרות, כמו בהתכתבות, בלי להציג בצ'אט את תהליך העבודה"
 
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "A command's output"
@@ -1114,6 +1127,18 @@ msgstr "תווית חשבון"
 #: apps/web/src/pages/shell/sidebar/sidebar-footer.tsx
 msgid "Account menu for {name}"
 msgstr "תפריט החשבון של {name}"
+
+#: apps/mobile/app/(settings)/account.tsx
+msgid "Account settings"
+msgstr "הגדרות חשבון"
+
+#: apps/mobile/components/inbox/server-menu.tsx
+msgid "Account: {title}"
+msgstr "חשבון: {title}"
+
+#: apps/mobile/components/inbox/server-menu.tsx
+msgid "Account: {title}, unread chats in another organization"
+msgstr "חשבון: {title}, צ'אטים שלא נקראו בארגון אחר"
 
 #: apps/mobile/components/integrations/integration-detail.tsx
 msgid "Accounts"
@@ -1248,6 +1273,15 @@ msgstr "יש להוסיף ספק קול בהגדרות הקול."
 msgid "Add a voice provider key and pick a voice in Voice settings."
 msgstr "יש להוסיף מפתח של ספק קול ולבחור קול בהגדרות הקול."
 
+#: apps/web/src/pages/shell/sidebar/shell-sidebar.tsx
+msgid "Add account"
+msgstr "הוספת חשבון"
+
+#: apps/mobile/app/(settings)/account.tsx
+#: apps/mobile/components/inbox/server-menu.tsx
+msgid "Add account…"
+msgstr "הוספת חשבון…"
+
 #: apps/mobile/lib/models/model-settings.ts
 msgid "Add an AI model to keep chatting"
 msgstr "יש להוסיף מודל AI כדי להמשיך בצ׳אט"
@@ -1271,9 +1305,17 @@ msgstr "הוספת עוד"
 msgid "Add another {name}"
 msgstr "הוספת {name} נוסף"
 
+#: apps/web/src/pages/shell/sidebar/sidebar-footer.tsx
+msgid "Add another account"
+msgstr "הוספת חשבון נוסף"
+
 #: apps/mobile/lib/personal-calendar/device-calendar.ts
 msgid "Add calendar event?"
 msgstr "להוסיף אירוע ליומן?"
+
+#: apps/web/src/components/integrations/McpDefaultClientsSettings.tsx
+msgid "Add client"
+msgstr "הוספת לקוח"
 
 #: apps/mobile/app/(settings)/billing.tsx
 #: apps/web/src/components/billing/ModelCredits.tsx
@@ -1445,6 +1487,7 @@ msgstr "מנהל"
 #: apps/mobile/app/bot-settings.tsx
 #: apps/mobile/components/models/compatible-endpoint-form.tsx
 #: apps/mobile/components/routines/routine-schedule-editor.tsx
+#: apps/web/src/components/integrations/McpDefaultClientsSettings.tsx
 #: apps/web/src/components/models/ProviderSettingsForm.tsx
 #: apps/web/src/lib/routines/cron.ts
 #: apps/web/src/pages/integrations/McpServerForm.tsx
@@ -1853,6 +1896,7 @@ msgstr "סמל האפליקציה"
 
 #: apps/mobile/app/(settings)/general.tsx
 #: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
+#: apps/web/src/pages/settings/AppearancePicker.tsx
 msgid "Appearance"
 msgstr "מראה"
 
@@ -2015,6 +2059,10 @@ msgstr "במצב שינה"
 msgid "Assign an MCP server to this bot first"
 msgstr "יש להקצות קודם שרת MCP לבוט הזה"
 
+#: packages/i18n/src/phone-call.ts
+msgid "Assistant"
+msgstr "עוזר"
+
 #: packages/i18n/src/cron.ts
 msgid "at {time}"
 msgstr "בשעה {time}"
@@ -2062,10 +2110,12 @@ msgid "Authenticator key"
 msgstr "מפתח מאמת"
 
 #: apps/mobile/app/(settings)/mcp-server.tsx
+#: apps/web/src/components/integrations/McpDefaultClientsSettings.tsx
 #: apps/web/src/pages/integrations/McpServerForm.tsx
 msgid "Authorization parameters (optional)"
 msgstr "פרמטרים להרשאה (אופציונלי)"
 
+#: apps/web/src/components/integrations/McpDefaultClientsSettings.tsx
 #: apps/web/src/pages/integrations/McpServerForm.tsx
 msgid "Authorization server"
 msgstr "שרת הרשאות"
@@ -2159,6 +2209,10 @@ msgstr "חזרה"
 #: apps/web/src/pages/shell/keyboard-shortcuts-dialog.tsx
 msgid "Back or forward"
 msgstr "אחורה או קדימה"
+
+#: apps/mobile/app/sign-in.tsx
+msgid "Back to {email}"
+msgstr "חזרה אל {email}"
 
 #: apps/web/src/components/pages/PageNotice.tsx
 msgid "Back to chat"
@@ -2288,6 +2342,7 @@ msgid "bot"
 msgstr "בוט"
 
 #: apps/mobile/app/(settings)/messaging.tsx
+#: apps/mobile/app/(settings)/team-conversation.tsx
 #: apps/mobile/app/bot-profile.tsx
 #: apps/mobile/app/computer.tsx
 #: apps/mobile/app/peer-chat.tsx
@@ -2300,6 +2355,7 @@ msgstr "בוט"
 #: apps/mobile/lib/search/search-sheet.ts
 #: apps/mobile/lib/thread/thread-voice.ts
 #: apps/web/src/pages/integrations/IntegrationSetup.tsx
+#: apps/web/src/pages/settings/ExternalConversationSettings.tsx
 #: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
 #: apps/web/src/pages/settings/UsageSettingsPanel.tsx
 #: apps/web/src/pages/shell/bots/avatar-studio-popover.tsx
@@ -2378,6 +2434,8 @@ msgstr "שניהם"
 #: apps/mobile/components/vault/vault-item-sheet.tsx
 #: apps/web/src/components/vault/VaultItemAccess.tsx
 #: apps/web/src/components/vault/VaultItemDetail.tsx
+#: apps/web/src/pages/settings/ExportBotsDialog.tsx
+#: apps/web/src/pages/settings/SpaceSettingsPanel.tsx
 msgid "Bots"
 msgstr "בוטים"
 
@@ -2434,11 +2492,6 @@ msgstr "תווית Brain"
 #: packages/i18n/src/routine-event-messages.ts
 msgid "branch"
 msgstr "ענף"
-
-#: apps/mobile/app/(settings)/labs.tsx
-#: apps/web/src/pages/settings/LabsSettingsPanel.tsx
-msgid "Brief updates"
-msgstr "עדכונים קצרים"
 
 #: apps/mobile/app/(settings)/skills.tsx
 #: apps/web/src/components/integrations/skills-dialog.tsx
@@ -2497,6 +2550,22 @@ msgstr "שיחה"
 msgid "Call back"
 msgstr "התקשרות חזרה"
 
+#: packages/i18n/src/phone-call.ts
+msgid "Call ended"
+msgstr "השיחה הסתיימה"
+
+#: packages/i18n/src/phone-call.ts
+msgid "Call ended · {minutes} min"
+msgstr "השיחה הסתיימה · {minutes} דק'"
+
+#: packages/i18n/src/phone-call.ts
+msgid "Call ended · {total} sec"
+msgstr "השיחה הסתיימה · {total} שנ'"
+
+#: packages/i18n/src/phone-call.ts
+msgid "Call failed"
+msgstr "השיחה נכשלה"
+
 #: apps/mobile/app/(settings)/voice.tsx
 msgid "Call greeting"
 msgstr "ברכת פתיחה לשיחה"
@@ -2504,6 +2573,12 @@ msgstr "ברכת פתיחה לשיחה"
 #: apps/mobile/app/(settings)/voice.tsx
 msgid "Call sounds"
 msgstr "צלילי שיחה"
+
+#. placeholder {0}: block.toLabel
+#: apps/mobile/components/cards/PhoneCallCard.tsx
+#: apps/web/src/components/phone-calls/PhoneCallCard.tsx
+msgid "Call to {0}"
+msgstr "שיחה אל {0}"
 
 #. placeholder {0}: call.botName
 #: apps/web/src/components/call/CallCard.tsx
@@ -2515,6 +2590,7 @@ msgid "Calling you…"
 msgstr "מתקשר אליך…"
 
 #: apps/web/src/components/call/CallCard.tsx
+#: packages/i18n/src/phone-call.ts
 msgid "Calling…"
 msgstr "מתקשר…"
 
@@ -2581,14 +2657,15 @@ msgstr "לא ניתן לקרוא תמונות"
 #: apps/mobile/app/routines.tsx
 #: apps/mobile/app/server.tsx
 #: apps/mobile/app/space-members.tsx
-#: apps/mobile/components/bots/login-bot-group.tsx
 #: apps/mobile/components/bots/profile-edit-dialog.tsx
 #: apps/mobile/components/cards/AskActions.tsx
+#: apps/mobile/components/cards/PhoneCallCard.tsx
 #: apps/mobile/components/computers/computer-home-versions.tsx
 #: apps/mobile/components/computers/computer-maintenance-actions.tsx
 #: apps/mobile/components/computers/computer-size-row.tsx
 #: apps/mobile/components/inbox/bot-organize-modal.tsx
 #: apps/mobile/components/integrations/add-custom-integration.tsx
+#: apps/mobile/components/integrations/mcp-oauth-client-setup.tsx
 #: apps/mobile/components/messages/message-action-menu.tsx
 #: apps/mobile/components/models/model-providers.tsx
 #: apps/mobile/components/settings/account-deletion.tsx
@@ -2619,6 +2696,8 @@ msgstr "לא ניתן לקרוא תמונות"
 #: apps/web/src/components/ConfirmDialog.tsx
 #: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
 #: apps/web/src/components/credential-providers/ProviderLogins.tsx
+#: apps/web/src/components/integrations/McpDefaultClientsSettings.tsx
+#: apps/web/src/components/integrations/McpOAuthClientSetup.tsx
 #: apps/web/src/components/integrations/plugin-marketplace.tsx
 #: apps/web/src/components/messages/AskCard.tsx
 #: apps/web/src/components/messages/markdown-link-prompt.tsx
@@ -2626,6 +2705,7 @@ msgstr "לא ניתן לקרוא תמונות"
 #: apps/web/src/components/settings/ApiKeysSettings.tsx
 #: apps/web/src/components/teach/TeachComputerOverlay.tsx
 #: apps/web/src/components/vault/VaultItemDetail.tsx
+#: apps/web/src/pages/auth/Auth.tsx
 #: apps/web/src/pages/plugins/PluginSubmissionsPanel.tsx
 #: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
 #: apps/web/src/pages/settings/MemorySettingsOverlay.tsx
@@ -2943,6 +3023,10 @@ msgstr "בחירת אירוע"
 msgid "Choose an MCP server"
 msgstr "בחירת שרת MCP"
 
+#: apps/web/src/pages/settings/ExportBotsDialog.tsx
+msgid "Choose at most {max} bots at a time."
+msgstr "אפשר לבחור עד {max} בוטים בכל פעם."
+
 #: apps/web/src/pages/shell/bots/use-agent-import-source.ts
 msgid "Choose at most {max} exports at a time."
 msgstr "אפשר לבחור עד {max} ייצואים בכל פעם."
@@ -3053,6 +3137,25 @@ msgstr "ניקוי מסננים"
 #: apps/web/src/pages/shell/create-delete-dialogs.tsx
 msgid "Clearing…"
 msgstr "מנקה…"
+
+#: apps/mobile/components/integrations/mcp-oauth-client-setup.tsx
+#: apps/web/src/components/integrations/McpDefaultClientsSettings.tsx
+#: apps/web/src/components/integrations/McpOAuthClientSetup.tsx
+#: apps/web/src/pages/plugins/source-form.tsx
+msgid "Client ID"
+msgstr "מזהה לקוח"
+
+#: apps/mobile/components/integrations/mcp-oauth-client-setup.tsx
+#: apps/web/src/components/integrations/McpOAuthClientSetup.tsx
+msgid "Client secret"
+msgstr "סוד לקוח"
+
+#: apps/mobile/components/integrations/mcp-oauth-client-setup.tsx
+#: apps/web/src/components/integrations/McpDefaultClientsSettings.tsx
+#: apps/web/src/components/integrations/McpOAuthClientSetup.tsx
+#: apps/web/src/pages/plugins/source-form.tsx
+msgid "Client secret (optional)"
+msgstr "סוד לקוח (אופציונלי)"
 
 #: apps/mobile/app/new-group.tsx
 #: apps/mobile/app/page.tsx
@@ -3536,6 +3639,8 @@ msgid "Connecting to the screen…"
 msgstr "מתחבר למסך…"
 
 #: apps/mobile/app/(settings)/plugin.tsx
+#: apps/mobile/components/integrations/mcp-oauth-client-setup.tsx
+#: apps/web/src/components/integrations/McpOAuthClientSetup.tsx
 #: apps/web/src/components/integrations/plugin-marketplace.tsx
 #: apps/web/src/components/models/ProviderSettingsForm.tsx
 #: apps/web/src/pages/integrations/McpServersOverlay.tsx
@@ -3653,10 +3758,13 @@ msgstr "שיחות, שמות וחיפושים נשלחים כדי לשמור ו�
 msgid "Conversations, names, memories, searches and bot and Space IDs are sent to store and recall context."
 msgstr "שיחות, שמות, זיכרונות, חיפושים ומזהי בוטים ומרחבים נשלחים כדי לשמור ולשלוף הקשר."
 
+#: apps/mobile/app/(settings)/mcp-server.tsx
 #: apps/mobile/components/bots/bot-email.tsx
+#: apps/mobile/components/integrations/mcp-oauth-client-setup.tsx
 #: apps/mobile/components/messages/code-copy-button.tsx
 #: apps/web/src/components/BotEmailAddressField.tsx
 #: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
+#: apps/web/src/components/integrations/McpOAuthClientSetup.tsx
 #: apps/web/src/components/messages/ArtifactFileCard.tsx
 #: apps/web/src/components/messages/markdown-copy.tsx
 #: apps/web/src/components/pages/PagePeople.tsx
@@ -3724,6 +3832,11 @@ msgstr "העתקת הקוד ופתיחה"
 msgid "Copy diagram source"
 msgstr "העתקת מקור הדיאגרמה"
 
+#: apps/mobile/components/thread/message-row.tsx
+#: apps/web/src/pages/shell/chat/message-hover-actions.tsx
+msgid "Copy id"
+msgstr "העתקת המזהה"
+
 #: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
 #: apps/web/src/components/spaces/SpaceMembersSettings.tsx
 msgid "Copy invite link"
@@ -3750,6 +3863,12 @@ msgstr "העתקת קישור"
 msgid "Copy prompt"
 msgstr "העתקת ההנחיה"
 
+#: apps/mobile/app/(settings)/mcp-server.tsx
+#: apps/mobile/components/integrations/mcp-oauth-client-setup.tsx
+#: apps/web/src/components/integrations/McpOAuthClientSetup.tsx
+msgid "Copy redirect URI"
+msgstr "העתקת ה-URI להפניה"
+
 #: apps/mobile/app/page-share.tsx
 #: apps/web/src/components/pages/PagePeople.tsx
 msgid "Copy review link"
@@ -3770,6 +3889,10 @@ msgstr "עלות"
 #: apps/web/src/pages/space/ScratchpadSection.tsx
 msgid "Could not add"
 msgstr "לא ניתן להוסיף"
+
+#: apps/mobile/components/inbox/account-switching.ts
+msgid "Could not add an account"
+msgstr "לא ניתן להוסיף חשבון"
 
 #: apps/web/src/pages/integrations/McpServersOverlay.tsx
 msgid "Could not add MCP server"
@@ -4154,6 +4277,16 @@ msgstr "לא ניתן לשכפל את הבוט"
 msgid "Could not enable tools"
 msgstr "לא ניתן להפעיל את הכלים"
 
+#: apps/mobile/components/cards/PhoneCallCard.tsx
+#: apps/web/src/components/phone-calls/PhoneCallCard.tsx
+msgid "Could not end the call"
+msgstr "לא ניתן לסיים את השיחה"
+
+#: apps/mobile/lib/thread/chat-export.ts
+#: apps/web/src/pages/shell/chat/chat-context-menu.tsx
+msgid "Could not export chat"
+msgstr "לא ניתן לייצא את הצ׳אט"
+
 #: apps/web/src/components/audit/AuditLog.tsx
 msgid "Could not export the log."
 msgstr "לא ניתן לייצא את יומן הפעילות."
@@ -4342,6 +4475,10 @@ msgstr "לא ניתן לטעון את הזיכרון"
 msgid "Could not load model settings"
 msgstr "לא ניתן לטעון את הגדרות המודל"
 
+#: apps/web/src/components/integrations/McpDefaultClientsSettings.tsx
+msgid "Could not load OAuth clients"
+msgstr "לא ניתן לטעון את לקוחות ה-OAuth"
+
 #: apps/mobile/components/models/model-role-settings.tsx
 #: apps/web/src/pages/model-settings/ModelRoleSettings.tsx
 msgid "Could not load organization models"
@@ -4428,6 +4565,8 @@ msgstr "לא ניתן לטעון את הקובץ הזה."
 msgid "Could not load this page."
 msgstr "לא ניתן לטעון את הדף הזה."
 
+#: apps/mobile/components/cards/PhoneCallCard.tsx
+#: apps/web/src/components/phone-calls/PhoneCallCard.tsx
 #: apps/web/src/pages/shell/meetings/meeting-transcript.tsx
 msgid "Could not load transcript"
 msgstr "לא ניתן לטעון את התמליל"
@@ -4616,6 +4755,10 @@ msgstr "לא ניתן להסיר את המיומנויות"
 #: apps/mobile/app/(settings)/tool-source.tsx
 msgid "Could not remove source"
 msgstr "לא ניתן להסיר את המקור"
+
+#: apps/web/src/components/integrations/McpDefaultClientsSettings.tsx
+msgid "Could not remove the client"
+msgstr "לא ניתן להסיר את הלקוח"
 
 #: apps/web/src/components/vault/VaultSettings.tsx
 msgid "Could not remove the credential"
@@ -4807,6 +4950,10 @@ msgstr "לא ניתן לשמור את מודל הדיבור"
 msgid "Could not save that voice"
 msgstr "לא ניתן לשמור את הקול"
 
+#: apps/web/src/components/integrations/McpDefaultClientsSettings.tsx
+msgid "Could not save the client"
+msgstr "לא ניתן לשמור את הלקוח"
+
 #: apps/web/src/components/credential-providers/ProviderLogins.tsx
 #: apps/web/src/components/vault/VaultSettings.tsx
 msgid "Could not save the credential"
@@ -4855,6 +5002,11 @@ msgstr "לא ניתן לשלוח אימייל לאיפוס"
 msgid "Could not send that"
 msgstr "לא ניתן לשלוח את זה"
 
+#: apps/mobile/components/cards/PhoneCallCard.tsx
+#: apps/web/src/components/phone-calls/PhoneCallCard.tsx
+msgid "Could not send the message"
+msgstr "לא ניתן לשלוח את ההודעה"
+
 #: apps/mobile/components/media/audio-attachment.tsx
 #: apps/mobile/components/media/video-attachment.tsx
 msgid "Could not share file"
@@ -4892,7 +5044,9 @@ msgid "Could not show the webhook key"
 msgstr "לא ניתן היה להציג את מפתח ה-webhook"
 
 #: apps/mobile/app/(settings)/plugin.tsx
+#: apps/mobile/components/integrations/mcp-oauth-client-setup.tsx
 #: apps/mobile/lib/integrations/mcp-oauth.ts
+#: apps/web/src/components/integrations/McpOAuthClientSetup.tsx
 #: apps/web/src/components/integrations/plugin-marketplace.tsx
 msgid "Could not sign in"
 msgstr "לא ניתן להתחבר"
@@ -4901,6 +5055,10 @@ msgstr "לא ניתן להתחבר"
 #: apps/mobile/app/paywall.tsx
 msgid "Could not sign out"
 msgstr "לא ניתן להתנתק"
+
+#: apps/mobile/lib/auth/api-auth.ts
+msgid "Could not sign out of every account"
+msgstr "לא ניתן להתנתק מכל החשבונות"
 
 #: packages/i18n/src/image-skip.ts
 msgid "Could not skip image"
@@ -4958,6 +5116,10 @@ msgstr "לא ניתן לשלוח את התשובה"
 #: apps/web/src/pages/model-settings/space-bots-model.tsx
 msgid "Could not switch {failedNames}. Try again."
 msgstr "לא ניתן להחליף את {failedNames}. אפשר לנסות שוב."
+
+#: apps/mobile/components/inbox/account-switching.ts
+msgid "Could not switch accounts"
+msgstr "לא ניתן להחליף חשבון"
 
 #: apps/mobile/app/computer.tsx
 msgid "Could not switch computer"
@@ -5168,6 +5330,16 @@ msgstr "מדינה"
 msgid "Create"
 msgstr "יצירה"
 
+#. placeholder {0}: hint.name
+#: apps/web/src/components/integrations/McpOAuthClientSetup.tsx
+msgid "Create {0} OAuth client"
+msgstr "יצירת לקוח OAuth של {0}"
+
+#: apps/mobile/app/(settings)/mcp-server.tsx
+#: apps/mobile/components/integrations/mcp-oauth-client-setup.tsx
+msgid "Create {name} OAuth client"
+msgstr "יצירת לקוח OAuth של {name}"
+
 #: apps/mobile/components/integrations/add-custom-integration.tsx
 #: apps/web/src/pages/plugins/source-form.tsx
 msgid "Create a personal access token"
@@ -5358,7 +5530,7 @@ msgid "Daily check-ins on unfinished work"
 msgstr "מעקב יומי אחר עבודה שלא הושלמה"
 
 #: apps/mobile/app/(settings)/general.tsx
-#: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
+#: apps/web/src/pages/settings/AppearancePicker.tsx
 #: apps/web/src/pages/shell/use-palette-actions.ts
 msgid "Dark"
 msgstr "כהה"
@@ -6038,6 +6210,11 @@ msgstr "עריכה"
 msgid "Edit avatar"
 msgstr "עריכת תמונת פרופיל"
 
+#. placeholder {0}: host(client.issuer)
+#: apps/web/src/components/integrations/McpDefaultClientsSettings.tsx
+msgid "Edit client for {0}"
+msgstr "עריכת הלקוח עבור {0}"
+
 #: apps/mobile/app/(settings)/profile.tsx
 #: apps/mobile/app/bot-settings.tsx
 #: apps/mobile/components/ui/name-dialog-compose.tsx
@@ -6046,6 +6223,11 @@ msgstr "עריכת תמונת פרופיל"
 #: apps/web/src/pages/shell/bots/bot-panel.tsx
 msgid "Edit name"
 msgstr "עריכת שם"
+
+#: apps/mobile/app/(settings)/plugin.tsx
+#: apps/web/src/components/integrations/plugin-marketplace.tsx
+msgid "Edit OAuth client"
+msgstr "עריכת לקוח OAuth"
 
 #: apps/web/src/pages/shell/chat/bot-context-menu.tsx
 msgid "Edit Profile"
@@ -6117,9 +6299,19 @@ msgstr "מודלים מופעלים"
 msgid "Enabled routine \"{name}\""
 msgstr "הרוטינה \"{name}\" הופעלה"
 
+#: apps/mobile/components/cards/PhoneCallCard.tsx
+#: apps/web/src/components/phone-calls/PhoneCallCard.tsx
+msgid "End call"
+msgstr "סיום שיחה"
+
 #: apps/mobile/components/routines/routine-end-date.tsx
 msgid "End date"
 msgstr "תאריך סיום"
+
+#: apps/mobile/components/cards/PhoneCallCard.tsx
+#: apps/web/src/components/phone-calls/PhoneCallCard.tsx
+msgid "End this call?"
+msgstr "לסיים את השיחה?"
 
 #: apps/web/src/components/computers/ComputerProviderSettings.tsx
 msgid "End user ID"
@@ -6363,6 +6555,7 @@ msgstr "תוקף"
 #: apps/mobile/app/bot-settings.tsx
 #: apps/web/src/components/audit/AuditLog.tsx
 #: apps/web/src/components/settings/AccountDataSettings.tsx
+#: apps/web/src/pages/settings/SpaceSettingsPanel.tsx
 #: apps/web/src/pages/shell/bots/bot-panel.tsx
 msgid "Export"
 msgstr "ייצוא"
@@ -6371,6 +6564,16 @@ msgstr "ייצוא"
 msgid "Export account data"
 msgstr "ייצוא נתוני החשבון"
 
+#: apps/web/src/pages/settings/ExportBotsDialog.tsx
+#: apps/web/src/pages/settings/SpaceSettingsPanel.tsx
+msgid "Export bots"
+msgstr "ייצוא בוטים"
+
+#: apps/mobile/lib/thread/chat-export.ts
+#: apps/web/src/pages/shell/chat/bot-context-menu.tsx
+msgid "Export chat"
+msgstr "ייצוא צ׳אט"
+
 #: apps/web/src/components/settings/AccountDataSettings.tsx
 msgid "Export data"
 msgstr "ייצוא נתונים"
@@ -6378,6 +6581,11 @@ msgstr "ייצוא נתונים"
 #: apps/web/src/components/teach/TeachComputerOverlay.tsx
 msgid "Export this week's list from the CRM and drop it in the shared folder"
 msgstr "לייצא את הרשימה של השבוע מה-CRM ולשים אותה בתיקייה המשותפת"
+
+#: apps/mobile/lib/thread/chat-export.ts
+#: apps/web/src/pages/shell/chat/chat-context-menu.tsx
+msgid "Exporting chat…"
+msgstr "מייצא את הצ׳אט…"
 
 #: apps/mobile/app/space-members.tsx
 #: apps/web/src/components/spaces/SpaceMembersSettings.tsx
@@ -6772,6 +6980,10 @@ msgstr "הגדרות קבוצה"
 msgid "Group updates"
 msgstr "עדכוני קבוצה"
 
+#: apps/web/src/pages/settings/ExportBotsDialog.tsx
+msgid "Groups"
+msgstr "קבוצות"
+
 #: packages/i18n/src/bot-removal.ts
 msgid "Groups left with fewer than two bots are deleted too, including their messages, files, and pages."
 msgstr "גם קבוצות שנותרו עם פחות משני בוטים נמחקות, כולל ההודעות, הקבצים והדפים שלהן."
@@ -6911,7 +7123,9 @@ msgstr "הסתרת המקלדת"
 msgid "Hide password"
 msgstr "הסתרת הסיסמה"
 
+#: apps/mobile/components/cards/PhoneCallCard.tsx
 #: apps/web/src/components/call/VoiceChatCard.tsx
+#: apps/web/src/components/phone-calls/PhoneCallCard.tsx
 msgid "Hide transcript"
 msgstr "הסתרת התמליל"
 
@@ -7105,6 +7319,10 @@ msgstr "יובא"
 #: apps/web/src/pages/shell/bots/bot-export-picker.tsx
 msgid "Importing…"
 msgstr "מייבא…"
+
+#: packages/i18n/src/phone-call.ts
+msgid "In call · {clock}"
+msgstr "בשיחה · {clock}"
 
 #: apps/mobile/lib/board/board.ts
 #: apps/web/src/pages/space/ticket-status.ts
@@ -7596,7 +7814,7 @@ msgid "Let bots use this computer"
 msgstr "לאפשר לבוטים להשתמש במחשב הזה"
 
 #: apps/mobile/app/(settings)/general.tsx
-#: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
+#: apps/web/src/pages/settings/AppearancePicker.tsx
 #: apps/web/src/pages/shell/use-palette-actions.ts
 msgid "Light"
 msgstr "בהיר"
@@ -7604,6 +7822,10 @@ msgstr "בהיר"
 #: apps/mobile/components/cards/run-error-sheet.tsx
 msgid "Limit"
 msgstr "מגבלה"
+
+#: packages/i18n/src/phone-call.ts
+msgid "Line busy"
+msgstr "הקו תפוס"
 
 #: packages/i18n/src/search.ts
 msgid "Link"
@@ -7745,6 +7967,7 @@ msgid "Loading tool permissions…"
 msgstr "טוען הרשאות כלים…"
 
 #: apps/mobile/app/meeting-transcript.tsx
+#: apps/web/src/components/phone-calls/PhoneCallCard.tsx
 #: apps/web/src/pages/shell/meetings/meeting-transcript.tsx
 msgid "Loading transcript…"
 msgstr "טוען תמליל…"
@@ -7806,16 +8029,15 @@ msgstr "גישה למחשב המקומי דורשת את הגרסה העדכני
 msgid "Log out"
 msgstr "התנתקות"
 
+#: apps/web/src/pages/shell/sidebar/sidebar-footer.tsx
+msgid "Log out of all accounts"
+msgstr "התנתקות מכל החשבונות"
+
 #: apps/mobile/components/vault/credential-provider-sheets.tsx
 #: apps/mobile/lib/vault/vault.ts
 #: apps/web/src/components/vault/kinds.tsx
 msgid "Login"
 msgstr "פרטי התחברות"
-
-#: apps/mobile/components/bots/login-bot-group.tsx
-#: apps/web/src/components/credential-providers/LoginBotSettings.tsx
-msgid "Login bot"
-msgstr "בוט התחברות"
 
 #: apps/mobile/components/vault/credential-provider-sheets.tsx
 #: apps/mobile/components/vault/credential-provider-vault.tsx
@@ -7870,7 +8092,7 @@ msgstr "מודל ראשי"
 msgid "Make a copy"
 msgstr "יצירת עותק"
 
-#: apps/web/src/pages/shell/bots/custom-avatars-option.tsx
+#: packages/i18n/src/avatar-set-request.prompt.ts
 msgid "Make a matching set of profile pictures for every other bot in this space. Ask me what style I'd like first. Then make one picture per bot, all at once, and show me the set. Once I'm happy, set each one as that bot's picture. Keep them here so I can swap one later."
 msgstr "צור סט תואם של תמונות פרופיל עבור כל אחד מהבוטים האחרים במרחב הזה. שאל אותי קודם איזה סגנון אני רוצה. אחר כך צור תמונה אחת לכל בוט, כולן בבת אחת, והצג לי את הסט. כשאני מרוצה, הגדר כל אחת כתמונה של אותו בוט. שמור אותן כאן כדי שאוכל להחליף אחת בהמשך."
 
@@ -7888,11 +8110,6 @@ msgstr "צור ארבע אפשרויות לתמונת הפרופיל שלך, כ�
 msgid "Make member"
 msgstr "הפיכה לחבר"
 
-#: apps/mobile/components/bots/login-bot-group.tsx
-#: apps/web/src/components/credential-providers/LoginBotSettings.tsx
-msgid "Make this a login bot"
-msgstr "הפיכה לבוט התחברות"
-
 #: apps/web/src/pages/settings/BillingSettingsPanel.tsx
 msgid "Manage"
 msgstr "ניהול"
@@ -7908,6 +8125,7 @@ msgstr "ניהול גישה"
 
 #: apps/mobile/app/(settings)/billing.tsx
 #: apps/mobile/app/paywall.tsx
+#: apps/web/src/components/billing/CreditChoice.tsx
 #: apps/web/src/components/billing/ModelCredits.tsx
 #: apps/web/src/pages/auth/Paywall.tsx
 msgid "Manage billing"
@@ -8009,6 +8227,10 @@ msgstr "נקודת קצה של MCP"
 msgid "MCP events"
 msgstr "אירועי MCP"
 
+#: apps/web/src/components/integrations/McpDefaultClientsSettings.tsx
+msgid "MCP OAuth clients"
+msgstr "לקוחות OAuth של MCP"
+
 #: apps/mobile/components/integrations/use-custom-source-form.ts
 #: apps/web/src/pages/plugins/add-menu.tsx
 #: apps/web/src/pages/plugins/source-form.tsx
@@ -8019,6 +8241,10 @@ msgstr "שרת MCP"
 #: apps/web/src/pages/shell/bots/agent-import-plan.tsx
 msgid "MCP servers"
 msgstr "שרתי MCP"
+
+#: apps/web/src/components/integrations/McpDefaultClientsSettings.tsx
+msgid "MCP servers that use it"
+msgstr "שרתי MCP שמשתמשים בו"
 
 #: apps/web/src/components/models/ProviderSettingsForm.tsx
 #: packages/i18n/src/thinking-level.ts
@@ -8177,6 +8403,11 @@ msgstr "הודעה מ-{peer}"
 #: packages/i18n/src/activity-preview.ts
 msgid "Message from another agent"
 msgstr "הודעה מסוכן אחר"
+
+#: apps/mobile/components/cards/PhoneCallCard.tsx
+#: apps/web/src/components/phone-calls/PhoneCallCard.tsx
+msgid "Message the AI on the call"
+msgstr "שליחת הודעה ל-AI שבשיחה"
 
 #: apps/mobile/components/thread/thread-screen.tsx
 #: apps/web/src/pages/shell/composer/composer.tsx
@@ -8533,11 +8764,6 @@ msgstr "דורש תשומת לב"
 msgid "Needs input"
 msgstr "זקוק לקלט"
 
-#: apps/mobile/components/bots/login-bot-group.tsx
-#: apps/web/src/components/credential-providers/LoginBotSettings.tsx
-msgid "Needs its own Private computer in a Space you don't share, and no run in progress."
-msgstr "נדרש מחשב פרטי משלו במרחב שאינך משתף, וללא הרצה פעילה."
-
 #. js-lingui-explicit-id
 #: packages/i18n/src/plugin-catalog.ts
 msgid "Needs sign-in"
@@ -8759,6 +8985,10 @@ msgstr "לא"
 #: apps/mobile/app/(settings)/ai-data-sharing.tsx
 msgid "No AI services configured."
 msgstr "לא הוגדרו שירותי AI."
+
+#: packages/i18n/src/phone-call.ts
+msgid "No answer"
+msgstr "אין מענה"
 
 #: apps/mobile/app/(settings)/integrations.tsx
 #: apps/mobile/components/integrations/integration-catalog-search.tsx
@@ -9176,6 +9406,10 @@ msgstr "הרשאת OAuth בוטלה."
 msgid "OAuth client"
 msgstr "לקוח OAuth"
 
+#: apps/web/src/pages/plugins/source-form.tsx
+msgid "OAuth client (optional)"
+msgstr "לקוח OAuth (אופציונלי)"
+
 #: apps/mobile/app/(settings)/mcp-server.tsx
 #: apps/web/src/pages/integrations/McpServerForm.tsx
 msgid "OAuth client ID (optional)"
@@ -9222,10 +9456,9 @@ msgstr "לפי תזמון"
 msgid "on day {day} at {time}"
 msgstr "ביום {day} בשעה {time}"
 
-#: apps/mobile/components/bots/login-bot-group.tsx
-#: apps/web/src/components/credential-providers/LoginBotSettings.tsx
-msgid "On since {since}"
-msgstr "פעיל מאז {since}"
+#: packages/i18n/src/phone-call.ts
+msgid "On hold · {clock}"
+msgstr "בהמתנה · {clock}"
 
 #: packages/i18n/src/cron.ts
 msgid "on the 1st at {time}"
@@ -9252,11 +9485,6 @@ msgstr "רק {name} יכול/ה לשנות את הרוטינה הזו."
 #: apps/web/src/pages/plugins/tool-permissions.tsx
 msgid "Only Block rules apply in Never ask."
 msgstr "במצב „לא לשאול אף פעם” חלים רק כללי „לחסום”."
-
-#: apps/mobile/app/bot-settings.tsx
-#: apps/web/src/pages/shell/bots/bot-panel.tsx
-msgid "Only brief updates while working"
-msgstr "רק עדכונים קצרים בזמן העבודה"
 
 #: apps/web/src/components/messages/SecretAskCard.tsx
 msgid "Only enter a code {codeHost} sent you."
@@ -9318,6 +9546,11 @@ msgstr "פתיחה"
 #: apps/web/src/pages/shell/sidebar/sidebar-roster.tsx
 msgid "Open {0}"
 msgstr "פתיחת {0}"
+
+#: apps/mobile/app/(settings)/messaging.tsx
+#: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
+msgid "Open {app}"
+msgstr "פתיחת {app}"
 
 #: apps/mobile/app/(settings)/model-connection.tsx
 #: apps/web/src/components/models/SubscriptionSignInSteps.tsx
@@ -9806,10 +10039,6 @@ msgstr "בהמתנה"
 msgid "Permissions"
 msgstr "הרשאות"
 
-#: apps/mobile/app/sign-in.tsx
-msgid "Persistent AI teammates that do real work"
-msgstr "חברי צוות AI קבועים שעושים עבודה אמיתית"
-
 #: apps/web/src/pages/shell/bots/agent-import-plan.tsx
 msgid "Persona"
 msgstr "פרסונה"
@@ -9992,8 +10221,10 @@ msgstr "מכין תמליל…"
 msgid "Preview"
 msgstr "תצוגה מקדימה"
 
+#. placeholder {0}: file.name
 #. placeholder {0}: props.name
 #: apps/web/src/components/messages/ArtifactFileCard.tsx
+#: apps/web/src/pages/shell/composer/composer-parts.tsx
 msgid "Preview {0}"
 msgstr "תצוגה מקדימה של {0}"
 
@@ -10225,6 +10456,10 @@ msgstr "דירוג Rakazo"
 msgid "Rated {0} out of 5"
 msgstr "מדורג {0} מתוך 5"
 
+#: packages/i18n/src/phone-call.ts
+msgid "Reached the time limit"
+msgstr "הגיע למגבלת הזמן"
+
 #: apps/mobile/components/thread/message-row.tsx
 #: apps/web/src/pages/shell/chat/message-hover-actions.tsx
 msgid "React"
@@ -10328,6 +10563,7 @@ msgstr "מומלץ"
 
 #: apps/mobile/app/(settings)/plugin.tsx
 #: apps/mobile/app/(settings)/voice.tsx
+#: apps/mobile/app/computer.tsx
 #: apps/mobile/components/cards/AppConnectCard.tsx
 #: apps/mobile/components/integrations/connected-apps.tsx
 #: apps/mobile/components/integrations/integration-detail.tsx
@@ -10335,6 +10571,7 @@ msgstr "מומלץ"
 #: apps/web/src/pages/plugins/connector-detail.tsx
 #: apps/web/src/pages/settings/VoiceSettingsOverlay.tsx
 #: apps/web/src/pages/shell/chat/message-cards.tsx
+#: apps/web/src/pages/shell/computers/use-computer-controls.tsx
 msgid "Reconnect"
 msgstr "חיבור מחדש"
 
@@ -10376,18 +10613,6 @@ msgstr "ההקלטה התחילה. יש לרענן את התצוגה כדי לה
 msgid "Recording: {0}"
 msgstr "הקלטה: {0}"
 
-#: apps/mobile/components/computers/computer-maintenance-actions.tsx
-#: apps/mobile/components/computers/computer-update-progress.tsx
-#: apps/web/src/components/computers/ComputerMaintenanceActions.tsx
-#: apps/web/src/components/computers/ComputerUpdateProgress.tsx
-msgid "Recover computer"
-msgstr "שחזור המחשב"
-
-#: apps/mobile/components/computers/computer-maintenance-actions.tsx
-#: apps/web/src/components/computers/ComputerMaintenanceActions.tsx
-msgid "Recover computer?"
-msgstr "לשחזר את המחשב?"
-
 #. placeholder {0}: update.name
 #: apps/web/src/components/computers/ComputerUpdateProgress.tsx
 msgid "Recovering {0}’s Computer"
@@ -10402,11 +10627,6 @@ msgstr "משחזר את המחשב של {name}"
 msgid "Recovering Team Computer"
 msgstr "משחזר את מחשב הצוות"
 
-#: apps/mobile/components/computers/computer-maintenance-actions.tsx
-#: apps/web/src/components/computers/ComputerMaintenanceActions.tsx
-msgid "Recovering…"
-msgstr "משחזר…"
-
 #: apps/mobile/components/computers/computer-update-progress.tsx
 #: apps/web/src/components/computers/ComputerUpdateProgress.tsx
 msgid "Recovery failed"
@@ -10417,9 +10637,7 @@ msgstr "השחזור נכשל"
 msgid "Recovery is unavailable until the previous operation has stopped."
 msgstr "השחזור אינו זמין עד שהפעולה הקודמת תיעצר."
 
-#: apps/mobile/components/computers/computer-maintenance-actions.tsx
 #: apps/mobile/components/computers/computer-update-progress.tsx
-#: apps/web/src/components/computers/ComputerMaintenanceActions.tsx
 #: apps/web/src/components/computers/ComputerUpdateProgress.tsx
 msgid "Recovery restores the last saved workspace. Unsaved work may be lost."
 msgstr "השחזור מחזיר את סביבת העבודה האחרונה שנשמרה. עבודה שלא נשמרה עלולה ללכת לאיבוד."
@@ -10442,7 +10660,10 @@ msgstr "מימוש"
 msgid "Redeem a code"
 msgstr "מימוש קוד"
 
-#: apps/web/src/pages/integrations/McpServerForm.tsx
+#: apps/mobile/app/(settings)/mcp-server.tsx
+#: apps/mobile/components/integrations/mcp-oauth-client-setup.tsx
+#: apps/web/src/components/integrations/McpDefaultClientsSettings.tsx
+#: apps/web/src/components/integrations/McpOAuthClientSetup.tsx
 msgid "Redirect URI"
 msgstr "כתובת הפניה (Redirect URI)"
 
@@ -10506,6 +10727,11 @@ msgstr "דוחה…"
 #: apps/web/src/pages/shell/bots/instruction-settings.tsx
 msgid "Reload"
 msgstr "טעינה מחדש"
+
+#: apps/mobile/app/routine.tsx
+#: apps/web/src/pages/routines/routine-editor/model-settings.tsx
+msgid "Remember reported and skipped items"
+msgstr "לזכור פריטים שדווחו ושדולגו"
 
 #: apps/mobile/components/integrations/add-custom-integration.tsx
 msgid "Remote MCP server"
@@ -10633,6 +10859,11 @@ msgstr "להסיר את הגישה?"
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Remove change trigger"
 msgstr "הסרת טריגר השינוי"
+
+#. placeholder {0}: host(client.issuer)
+#: apps/web/src/components/integrations/McpDefaultClientsSettings.tsx
+msgid "Remove client for {0}"
+msgstr "הסרת הלקוח עבור {0}"
 
 #: apps/mobile/components/routines/routine-email-trigger.tsx
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
@@ -10825,6 +11056,11 @@ msgstr "תשובה"
 msgid "Reply cancelled"
 msgstr "התשובה בוטלה"
 
+#: apps/mobile/app/bot-settings.tsx
+#: apps/web/src/pages/shell/bots/bot-panel.tsx
+msgid "Reply in short texts"
+msgstr "מענה בהודעות קצרות"
+
 #: apps/web/src/pages/shell/composer/composer.tsx
 msgid "Replying to {replyName}"
 msgstr "תשובה ל-{replyName}"
@@ -10864,8 +11100,6 @@ msgid "Research & writing"
 msgstr "מחקר וכתיבה"
 
 #: apps/mobile/app/(settings)/team-conversation.tsx
-#: apps/mobile/components/computers/computer-maintenance-actions.tsx
-#: apps/web/src/components/computers/ComputerMaintenanceActions.tsx
 #: apps/web/src/pages/settings/ExternalConversationSettings.tsx
 #: apps/web/src/pages/shell/bots/avatar-studio-popover.tsx
 msgid "Reset"
@@ -10874,16 +11108,6 @@ msgstr "איפוס"
 #: apps/web/src/pages/space/ActivityList.tsx
 msgid "Reset all"
 msgstr "איפוס הכול"
-
-#: apps/mobile/components/computers/computer-maintenance-actions.tsx
-#: apps/web/src/components/computers/ComputerMaintenanceActions.tsx
-msgid "Reset computer"
-msgstr "איפוס המחשב"
-
-#: apps/mobile/components/computers/computer-maintenance-actions.tsx
-#: apps/web/src/components/computers/ComputerMaintenanceActions.tsx
-msgid "Reset computer?"
-msgstr "לאפס את המחשב?"
 
 #: apps/web/src/pages/auth/Auth.tsx
 msgid "Reset password"
@@ -10920,11 +11144,6 @@ msgstr "מתאפס ב-{date}."
 msgid "Resets in {reset}"
 msgstr "מתאפס בעוד {reset}"
 
-#: apps/mobile/components/computers/computer-maintenance-actions.tsx
-#: apps/web/src/components/computers/ComputerMaintenanceActions.tsx
-msgid "Resetting…"
-msgstr "מאפס…"
-
 #: apps/web/src/pages/shell/sidebar/sidebar-layout.tsx
 msgid "Resize bots sidebar"
 msgstr "שינוי גודל סרגל הבוטים"
@@ -10947,16 +11166,22 @@ msgstr "נפתר"
 msgid "Responses"
 msgstr "Responses"
 
+#: apps/web/src/pages/shell/computers/use-computer-controls.tsx
+msgid "Restart computer"
+msgstr "הפעלה מחדש של המחשב"
+
 #: apps/web/src/components/DesktopUpdates.tsx
 msgid "Restart to update"
 msgstr "הפעלה מחדש לעדכון"
 
 #: apps/mobile/app/bot-settings.tsx
 #: apps/mobile/components/computers/computer-home-versions.tsx
+#: apps/mobile/components/computers/computer-maintenance-actions.tsx
 #: apps/mobile/components/inbox/archived-bot-list.ios.tsx
 #: apps/mobile/components/inbox/archived-bot-list.tsx
 #: apps/mobile/components/thread/header/thread-header-right.tsx
 #: apps/web/src/components/computers/ComputerHomeVersions.tsx
+#: apps/web/src/components/computers/ComputerMaintenanceActions.tsx
 #: apps/web/src/pages/shell/bots/instruction-settings.tsx
 #: apps/web/src/pages/shell/sidebar/archived-chats.tsx
 msgid "Restore"
@@ -10976,9 +11201,16 @@ msgid "Restore files from {savedAt}?"
 msgstr "לשחזר את הקבצים מ-{savedAt}?"
 
 #: apps/mobile/components/computers/computer-maintenance-actions.tsx
+#: apps/mobile/components/computers/computer-update-progress.tsx
 #: apps/web/src/components/computers/ComputerMaintenanceActions.tsx
-msgid "Restore the last saved workspace. Unsaved work on the computer is lost."
-msgstr "שחזור סביבת העבודה האחרונה שנשמרה. עבודה שלא נשמרה במחשב תאבד."
+#: apps/web/src/components/computers/ComputerUpdateProgress.tsx
+msgid "Restore last save"
+msgstr "שחזור השמירה האחרונה"
+
+#: apps/mobile/components/computers/computer-maintenance-actions.tsx
+#: apps/web/src/components/computers/ComputerMaintenanceActions.tsx
+msgid "Restore last save?"
+msgstr "לשחזר את השמירה האחרונה?"
 
 #: apps/mobile/lib/board/board-list.ios.tsx
 #: apps/mobile/lib/board/board-list.tsx
@@ -10997,7 +11229,9 @@ msgid "Restoring your workspace"
 msgstr "משחזר את סביבת העבודה"
 
 #: apps/mobile/components/computers/computer-home-versions.tsx
+#: apps/mobile/components/computers/computer-maintenance-actions.tsx
 #: apps/web/src/components/computers/ComputerHomeVersions.tsx
+#: apps/web/src/components/computers/ComputerMaintenanceActions.tsx
 msgid "Restoring…"
 msgstr "משחזר…"
 
@@ -11056,11 +11290,6 @@ msgstr "לנסות שוב"
 #: apps/web/src/pages/settings/PeerMessagesOverlay.tsx
 msgid "Retry now"
 msgstr "לנסות שוב עכשיו"
-
-#: apps/mobile/app/computer.tsx
-#: apps/web/src/pages/shell/computers/use-computer-controls.tsx
-msgid "Retry screen"
-msgstr "טעינת המסך מחדש"
 
 #. placeholder {0}: call.botName
 #: apps/web/src/components/call/CallCard.tsx
@@ -11306,6 +11535,7 @@ msgstr "שבת"
 #: apps/web/src/components/billing/SpendingLimitSettings.tsx
 #: apps/web/src/components/computers/ComputerProviderSettings.tsx
 #: apps/web/src/components/credential-providers/ProviderLogins.tsx
+#: apps/web/src/components/integrations/McpDefaultClientsSettings.tsx
 #: apps/web/src/components/messages/SecretAskCard.tsx
 #: apps/web/src/components/models/ProviderSettingsForm.tsx
 #: apps/web/src/components/vault/VaultItemEditor.tsx
@@ -11329,6 +11559,8 @@ msgid "Save access"
 msgstr "שמירת גישה"
 
 #: apps/mobile/components/integrations/add-custom-integration.tsx
+#: apps/mobile/components/integrations/mcp-oauth-client-setup.tsx
+#: apps/web/src/components/integrations/McpOAuthClientSetup.tsx
 #: apps/web/src/pages/plugins/source-form.tsx
 msgid "Save and sign in"
 msgstr "שמירה והתחברות"
@@ -11360,6 +11592,7 @@ msgstr "שמירה בכספת"
 
 #: apps/mobile/components/thread/ask-block.tsx
 #: apps/web/src/components/computers/ComputerProviderSettings.tsx
+#: apps/web/src/components/integrations/McpDefaultClientsSettings.tsx
 #: apps/web/src/components/messages/SecretAskCard.tsx
 #: apps/web/src/components/models/ProviderSettingsForm.tsx
 #: apps/web/src/components/teach/SkillDraftCard.tsx
@@ -11474,6 +11707,7 @@ msgid "Scheduled tasks"
 msgstr "משימות מתוזמנות"
 
 #: apps/mobile/app/(settings)/mcp-server.tsx
+#: apps/web/src/components/integrations/McpDefaultClientsSettings.tsx
 #: apps/web/src/pages/integrations/McpServerForm.tsx
 msgid "Scopes (optional)"
 msgstr "היקפים (אופציונלי)"
@@ -11645,8 +11879,10 @@ msgid "Self-hosting guide"
 msgstr "מדריך לאירוח עצמי"
 
 #: apps/mobile/components/cards/OutgoingDraftCard.tsx
+#: apps/mobile/components/cards/PhoneCallCard.tsx
 #: apps/mobile/components/composer/thread-composer.tsx
 #: apps/web/src/components/messages/OutgoingDraftCard.tsx
+#: apps/web/src/components/phone-calls/PhoneCallCard.tsx
 #: apps/web/src/pages/shell/composer/composer-parts.tsx
 msgid "Send"
 msgstr "שליחה"
@@ -11935,6 +12171,11 @@ msgstr "הערות משותפות"
 msgid "Shared with guests"
 msgstr "משותף עם אורחים"
 
+#: apps/mobile/app/(settings)/labs.tsx
+#: apps/web/src/pages/settings/LabsSettingsPanel.tsx
+msgid "Short texts"
+msgstr "הודעות קצרות"
+
 #: apps/mobile/components/vault/vault-item-sheet.tsx
 #: apps/web/src/components/vault/VaultItemDetail.tsx
 #: apps/web/src/components/vault/VaultSettings.tsx
@@ -12018,7 +12259,9 @@ msgstr "הצגת הנבחרים"
 msgid "Show tool activity"
 msgstr "הצגת פעילות כלים"
 
+#: apps/mobile/components/cards/PhoneCallCard.tsx
 #: apps/web/src/components/call/VoiceChatCard.tsx
+#: apps/web/src/components/phone-calls/PhoneCallCard.tsx
 msgid "Show transcript"
 msgstr "הצגת תמליל"
 
@@ -12113,6 +12356,15 @@ msgstr "התנתקות"
 msgid "Sign out anyway"
 msgstr "להתנתק בכל זאת"
 
+#. placeholder {0}: droppedAccount.email
+#: apps/web/src/pages/shell/sidebar/shell-sidebar.tsx
+msgid "Sign out of {0}?"
+msgstr "להתנתק מ-{0}?"
+
+#: apps/mobile/app/(settings)/account.tsx
+msgid "Sign out of all accounts"
+msgstr "התנתקות מכל החשבונות"
+
 #: apps/mobile/app/sign-in.tsx
 #: apps/web/src/pages/auth/Auth.tsx
 msgid "Sign up"
@@ -12130,6 +12382,7 @@ msgstr "תווית כפתור ההתחברות"
 msgid "Sign-in cancelled. Retry in Manage MCP servers."
 msgstr "ההתחברות בוטלה. אפשר לנסות שוב בניהול שרתי MCP."
 
+#: apps/web/src/components/integrations/McpOAuthClientSetup.tsx
 #: apps/web/src/components/integrations/plugin-marketplace.tsx
 msgid "Sign-in cancelled. Try again."
 msgstr "ההתחברות בוטלה. אפשר לנסות שוב."
@@ -12379,8 +12632,10 @@ msgid "Source"
 msgstr "מקור"
 
 #: apps/mobile/app/(settings)/_layout.tsx
+#: apps/mobile/app/new-bot.tsx
 #: apps/web/src/pages/settings/SettingsOverlay.tsx
 #: apps/web/src/pages/settings/UsageSettingsPanel.tsx
+#: apps/web/src/pages/shell/bots/create-bot-dialog.tsx
 #: packages/i18n/src/identity-display.ts
 msgid "Space"
 msgstr "מרחב"
@@ -12599,6 +12854,8 @@ msgstr "נעצר"
 msgid "Stopped."
 msgstr "נעצר."
 
+#: apps/mobile/components/integrations/mcp-oauth-client-setup.tsx
+#: apps/web/src/components/integrations/McpOAuthClientSetup.tsx
 #: apps/web/src/pages/integrations/McpServerForm.tsx
 msgid "Stored encrypted"
 msgstr "נשמר מוצפן"
@@ -12702,6 +12959,15 @@ msgstr "תומך בתמונות"
 msgid "Switch"
 msgstr "החלפה"
 
+#: apps/mobile/components/inbox/server-menu.tsx
+msgid "Switch accounts or servers"
+msgstr "החלפת חשבון או שרת"
+
+#. placeholder {0}: email ?? name
+#: apps/web/src/pages/shell/sidebar/sidebar-footer.tsx
+msgid "Switch accounts, signed in as {0}"
+msgstr "החלפת חשבון, מחובר בתור {0}"
+
 #: apps/mobile/lib/thread/send/unsent-send-warning.ts
 msgid "Switch anyway"
 msgstr "להחליף בכל זאת"
@@ -12710,9 +12976,10 @@ msgstr "להחליף בכל זאת"
 msgid "Switch model"
 msgstr "החלפת מודל"
 
-#: apps/mobile/components/inbox/server-menu.tsx
-msgid "Switch servers"
-msgstr "החלפת שרת"
+#. placeholder {0}: email ?? name
+#: apps/web/src/pages/shell/sidebar/sidebar-footer.tsx
+msgid "Switch servers, signed in as {0}"
+msgstr "החלפת שרת, מחובר בתור {0}"
 
 #: apps/mobile/app/(settings)/billing.tsx
 msgid "Switch to {name}?"
@@ -12739,6 +13006,10 @@ msgid "Switch to yearly?"
 msgstr "לעבור לתשלום שנתי?"
 
 #: apps/mobile/lib/thread/send/unsent-send-warning.ts
+msgid "Switching accounts deletes unsent messages."
+msgstr "החלפת חשבון מוחקת הודעות שלא נשלחו."
+
+#: apps/mobile/lib/thread/send/unsent-send-warning.ts
 msgid "Switching servers deletes unsent messages."
 msgstr "החלפת שרת מוחקת הודעות שלא נשלחו."
 
@@ -12748,7 +13019,7 @@ msgid "Switching…"
 msgstr "מחליף…"
 
 #: apps/mobile/app/(settings)/general.tsx
-#: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
+#: apps/web/src/pages/settings/AppearancePicker.tsx
 #: apps/web/src/pages/shell/use-palette-actions.ts
 msgid "System"
 msgstr "מערכת"
@@ -12767,6 +13038,14 @@ msgstr "טבלה"
 #: apps/web/src/pages/shell/computers/computer-overlay.tsx
 msgid "Take control"
 msgstr "השתלטות"
+
+#: apps/mobile/app/(settings)/messaging.tsx
+msgid "Tap Start within 10 minutes, or send {code} to {address}."
+msgstr "יש להקיש על הפעלה תוך 10 דקות, או לשלוח את {code} אל {address}."
+
+#: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
+msgid "Tap Start within 10 minutes, or send <0>{code}</0> to <1>{address}</1>."
+msgstr "יש להקיש על הפעלה תוך 10 דקות, או לשלוח את <0>{code}</0> אל <1>{address}</1>."
 
 #: apps/mobile/components/media/inline-image-attachment.tsx
 msgid "Tap to open"
@@ -12894,6 +13173,11 @@ msgstr "הדפדפן של הבוט נשאר מחובר לכל מי שבמרחב 
 msgid "The browser keeps dropping the microphone. Start dictation again to retry."
 msgstr "הדפדפן מאבד שוב ושוב את המיקרופון. אפשר להתחיל הכתבה מחדש כדי לנסות שוב."
 
+#: apps/mobile/components/cards/PhoneCallCard.tsx
+#: apps/web/src/components/phone-calls/PhoneCallCard.tsx
+msgid "The caller needs:"
+msgstr "המתקשר צריך:"
+
 #: apps/web/src/components/computers/ComputerHomeVersions.tsx
 msgid "The computer gets the files from the chosen time when it next starts. Its current files stay restorable."
 msgstr "בהפעלה הבאה שלו, המחשב יקבל את הקבצים מהמועד שנבחר. הקבצים הנוכחיים שלו יישארו זמינים לשחזור."
@@ -12901,6 +13185,11 @@ msgstr "בהפעלה הבאה שלו, המחשב יקבל את הקבצים מה
 #: apps/mobile/components/computers/computer-home-versions.tsx
 msgid "The computer gets these files when it next starts. Its current files stay restorable."
 msgstr "בהפעלה הבאה שלו, המחשב יקבל את הקבצים האלה. הקבצים הנוכחיים שלו יישארו זמינים לשחזור."
+
+#: apps/mobile/components/computers/computer-maintenance-actions.tsx
+#: apps/web/src/components/computers/ComputerMaintenanceActions.tsx
+msgid "The computer goes back to its last saved workspace. Unsaved work is lost."
+msgstr "המחשב חוזר לסביבת העבודה האחרונה שנשמרה. עבודה שלא נשמרה תאבד."
 
 #: packages/i18n/src/bot-removal.ts
 msgid "The group {names} will be deleted too, including its messages, files, and pages."
@@ -12993,6 +13282,10 @@ msgstr "אירעה בעיה בשרת"
 msgid "The server had a problem. Try again in a moment."
 msgstr "אירעה בעיה בשרת. כדאי לנסות שוב בעוד רגע."
 
+#: apps/web/src/components/integrations/McpDefaultClientsSettings.tsx
+msgid "The server's environment sets these clients until you add one here."
+msgstr "סביבת השרת מגדירה את הלקוחות האלה עד שתוסיפו לקוח כאן."
+
 #: apps/mobile/app/page-share.tsx
 #: apps/web/src/components/pages/SharePopover.tsx
 msgid "The shared link stops working"
@@ -13016,6 +13309,10 @@ msgstr "ההפרש שלא נוצל יזוכה בחשבונית הבאה שלך."
 #: apps/mobile/components/settings/space-bots-model.tsx
 msgid "Their own model is cleared. You can pick one again in each bot."
 msgstr "המודל הייחודי שלהם נוקה. אפשר לבחור מודל מחדש בכל בוט."
+
+#: packages/i18n/src/phone-call.ts
+msgid "Them"
+msgstr "הצד השני"
 
 #: apps/web/src/pages/shell/bots/use-agent-import-source.ts
 msgid "These files are too large to import."
@@ -13405,11 +13702,6 @@ msgstr "התבנית הזו כבר לא זמינה."
 msgid "This template was just updated. Check it again."
 msgstr "התבנית הזו עודכנה עכשיו. כדאי לבדוק אותה שוב."
 
-#: apps/mobile/components/bots/login-bot-group.tsx
-#: apps/web/src/components/credential-providers/LoginBotSettings.tsx
-msgid "This turns off its shell, file-writing, desktop and image tools, and deletes the files on its computer. Credential providers then fill logins on it."
-msgstr "פעולה זו מכבה את כלי המעטפת, כתיבת הקבצים, שולחן העבודה והתמונות שלו, ומוחקת את הקבצים במחשב שלו. לאחר מכן ספקי פרטי הגישה ימלאו בו פרטי התחברות."
-
 #: apps/web/src/pages/space/Artifacts.tsx
 msgid "This week"
 msgstr "השבוע"
@@ -13511,6 +13803,10 @@ msgstr "טוקנים"
 msgid "Tomorrow"
 msgstr "מחר"
 
+#: apps/web/src/pages/settings/ExportBotsDialog.tsx
+msgid "Too large to export: {tooLarge}."
+msgstr "גדול מדי לייצוא: {tooLarge}."
+
 #: apps/mobile/lib/api/user-error.ts
 msgid "Too many attempts. Try again in a few minutes."
 msgstr "יותר מדי ניסיונות. כדאי לנסות שוב בעוד כמה דקות."
@@ -13574,6 +13870,7 @@ msgstr "מתמלל…"
 #: apps/mobile/app/meeting-transcript.tsx
 #: apps/mobile/components/calls/CallCard.tsx
 #: apps/web/src/components/call/CallCard.tsx
+#: apps/web/src/components/phone-calls/PhoneCallCard.tsx
 #: apps/web/src/pages/shell/meetings/meetings-dialog.tsx
 msgid "Transcript"
 msgstr "תמליל"
@@ -13695,6 +13992,7 @@ msgstr "לנסות שוב"
 #: apps/mobile/app/search.tsx
 #: apps/mobile/app/space-members.tsx
 #: apps/mobile/components/bots/bot-profile-menu.tsx
+#: apps/mobile/components/inbox/account-switching.ts
 #: apps/mobile/components/inbox/organization-menu.tsx
 #: apps/mobile/components/media/attachment-file.tsx
 #: apps/mobile/components/media/audio-attachment.tsx
@@ -13708,6 +14006,7 @@ msgstr "לנסות שוב"
 #: apps/mobile/lib/composer/composer-dictation.ts
 #: apps/mobile/lib/inbox/use-inbox-chat-actions.ts
 #: apps/mobile/lib/settings/approval-settings.ts
+#: apps/mobile/lib/thread/chat-export.ts
 #: apps/mobile/lib/thread/send/thread-send.ts
 #: apps/mobile/lib/thread/thread-read.ts
 #: apps/mobile/lib/thread/thread-voice.ts
@@ -14614,6 +14913,7 @@ msgstr "אתמול"
 #: apps/web/src/pages/shell/chat/message-view.tsx
 #: apps/web/src/pages/shell/composer/chat-composer-area.tsx
 #: apps/web/src/pages/shell/sidebar/shell-sidebar.tsx
+#: packages/i18n/src/phone-call.ts
 msgid "You"
 msgstr "אני"
 
@@ -14626,9 +14926,17 @@ msgstr "אפשר לסגור את הכרטיסייה אם אין הפניה או�
 msgid "You can close this window."
 msgstr "אפשר לסגור את החלון."
 
+#: apps/web/src/pages/shell/sidebar/shell-sidebar.tsx
+msgid "You can stay signed in to up to {MAX_SIGNED_IN_ACCOUNTS} accounts. Adding another signs out of the one you used longest ago."
+msgstr "אפשר להישאר מחובר לעד {MAX_SIGNED_IN_ACCOUNTS} חשבונות. הוספת חשבון נוסף תנתק את החשבון שלא נעשה בו שימוש הכי הרבה זמן."
+
 #: apps/web/src/components/call/VoiceChatCard.tsx
 msgid "You declined"
 msgstr "דחית"
+
+#: packages/i18n/src/phone-call.ts
+msgid "You ended the call"
+msgstr "סיימת את השיחה"
 
 #: apps/mobile/app/invite.tsx
 #: apps/web/src/components/spaces/InviteDialog.tsx
@@ -14801,6 +15109,10 @@ msgstr "המיומנויות שלך"
 #: apps/web/src/components/billing/ModelCredits.tsx
 msgid "Your subscription or API key"
 msgstr "המנוי או מפתח ה-API שלך"
+
+#: apps/mobile/app/sign-in.tsx
+msgid "Your team of AI bots"
+msgstr "צוות בוטי ה-AI שלך"
 
 #: apps/mobile/app/(settings)/billing.tsx
 #: apps/web/src/components/billing/ModelCredits.tsx

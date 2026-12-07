@@ -335,7 +335,7 @@ export const areas = [
         mobile: ["bot-profile"],
         exact: ["route:botSettings"],
         status: "partial",
-        gap: "Exact can choose the icon set, color or shape and upload or remove a photo. The editor accepts pasted or dropped photos where the host supplies files. A bot can draft a chat request to generate its own photo when image generation is available. Generating a matching set for the Space remains.",
+        gap: "Exact can choose the icon set, color or shape and upload or remove a photo. The editor accepts pasted or dropped photos where the host supplies files. A bot can draft a chat request to generate its own photo when image generation is available. General can also draft a request for a matching set for the current Space.",
       },
       {
         id: "bot-instructions",
@@ -574,7 +574,7 @@ export const areas = [
         mobile: ["(settings)/voice"],
         exact: ["src/settings/voice.contract", "pane:voice", "route:spaceVoice"],
         status: "partial",
-        gap: "Account and Space provider connections, speech models, voice selection, playback previews and separate transcription settings work. Device settings include local voice, call greetings, call cues, a waiting sound and automatic call language detection. The device voice picker starts with the system language and can show all local voices. Each bot can follow the device voice or use another installed voice. Expo also assigns distinct voices automatically.",
+        gap: "Account and Space provider connections, speech models, voice selection, playback previews and separate transcription settings work. Device settings include local voice, call greetings, call cues, a waiting sound and automatic call language detection. The device voice picker starts with the system language and can show all local voices. Each bot can use a selected voice or be assigned an installed voice automatically.",
       },
     ],
   },

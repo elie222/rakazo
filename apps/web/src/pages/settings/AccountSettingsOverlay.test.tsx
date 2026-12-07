@@ -142,10 +142,6 @@ vi.mock("../../lib/locale/i18n", () => ({
   getActiveUiLocale: () => "en",
   setUiLocale: (locale: string) => Promise.resolve(locale),
 }));
-vi.mock("../../lib/preferences/ui-appearance", () => ({
-  getUiAppearancePreference: () => "system",
-  setUiAppearance: vi.fn(),
-}));
 
 import { authClient } from "../../lib/auth/auth";
 import { TOOL_ACTIVITY_STORAGE_KEY } from "../../lib/chat/tool-activity-preference";

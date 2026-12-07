@@ -206,6 +206,50 @@ describe("charts", () => {
     expect(widths.filter((width) => width < -1e-9)).toEqual([]);
   });
 
+  it("draws a comparison series in quiet grey with a dashed key without consuming palette hues", () => {
+    const root = mount(
+      <ColumnSeries
+        labels={["Mon", "Tue"]}
+        series={[
+          { name: "Last year", values: [5, 3], comparison: true },
+          { name: "This week", values: [9, 4] },
+          { name: "Forecast", values: [7, 6] },
+        ]}
+      />,
+    );
+    const keyLines = [...root.querySelectorAll<SVGLineElement>(".rk-key-line line")];
+    expect(keyLines.map((line) => line.style.stroke)).toEqual([
+      "var(--rk-other)",
+      "var(--rk-c1)",
+      "var(--rk-c2)",
+    ]);
+    expect(keyLines.map((line) => line.getAttribute("stroke-dasharray"))).toEqual([
+      "3 2",
+      null,
+      null,
+    ]);
+
+    const firstGroupPaths = [...root.querySelectorAll<SVGPathElement>("svg g path")].slice(0, 3);
+    expect(firstGroupPaths.map((path) => path.style.fill)).toEqual([
+      "var(--rk-other)",
+      "var(--rk-c1)",
+      "var(--rk-c2)",
+    ]);
+    expect(firstGroupPaths.map((path) => path.hasAttribute("data-comparison"))).toEqual([
+      true,
+      false,
+      false,
+    ]);
+
+    key(root.querySelector('svg[role="img"]')!, "Home");
+    const tipSwatches = [...root.querySelectorAll<HTMLElement>(".rk-tip-swatch")];
+    expect(tipSwatches.map((swatch) => swatch.style.background)).toEqual([
+      "var(--rk-other)",
+      "var(--rk-c1)",
+      "var(--rk-c2)",
+    ]);
+  });
+
   it("splits each stacked bar by its parts and writes the total or the given display", () => {
     const root = mount(
       <StackedBars

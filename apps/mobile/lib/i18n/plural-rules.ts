@@ -5,6 +5,7 @@ export function pluralCategory(locale: string, count: number): Intl.LDMLPluralRu
   const language = locale.split("-")[0];
   if (
     language === "zh" ||
+    language === "id" ||
     language === "ja" ||
     language === "ko" ||
     language === "th" ||
@@ -16,7 +17,7 @@ export function pluralCategory(locale: string, count: number): Intl.LDMLPluralRu
     return count <= 1 ? "one" : "other";
   if (language === "he") return count === 1 ? "one" : count === 2 ? "two" : "other";
   if (language === "pl") return polishPluralCategory(count);
-  if (language === "ru") {
+  if (language === "ru" || language === "uk") {
     const mod10 = count % 10;
     const mod100 = count % 100;
     if (mod10 === 1 && mod100 !== 11) return "one";

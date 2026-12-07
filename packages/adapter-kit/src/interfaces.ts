@@ -7,6 +7,7 @@ import type {
   AgentRuntimeCapabilities,
   AgentRuntimeEvent,
   ArtifactPut,
+  ArtifactStreamPut,
   AutoReviewCapabilities,
   AutoReviewRequest,
   AutoReviewResult,
@@ -67,6 +68,8 @@ import type {
   PageBrowserResult,
   PortableFile,
   ProcessEvent,
+  RealtimeVoiceSession,
+  RealtimeVoiceSessionRequest,
   SandboxCapabilities,
   ScreenRequest,
   ScreenSession,
@@ -604,7 +607,14 @@ export interface KeyProvider {
 export interface ArtifactStore {
   describe(): AdapterDescriptor<{ stream: boolean }>;
   put(artifact: ArtifactPut, context: AdapterContext): Promise<{ id: string; hash: string }>;
+  /** Store bytes from an async stream without buffering the full artifact in memory. */
+  putStream(
+    artifact: ArtifactStreamPut,
+    context: AdapterContext,
+  ): Promise<{ id: string; hash: string }>;
   get(id: string, context: AdapterContext): Promise<Uint8Array>;
+  /** Stream decrypted plaintext bytes without buffering the full artifact in memory. */
+  getStream(id: string, context: AdapterContext): AsyncIterable<Uint8Array>;
   /** Read the complete original within the plaintext byte limit, or reject. */
   getBounded?(id: string, context: AdapterContext, maxBytes: number): Promise<Uint8Array>;
   remove(id: string, context: AdapterContext): Promise<void>;
@@ -758,6 +768,11 @@ export interface VoiceProvider {
     request: VoiceTranscribeRequest,
     context: AdapterContext,
   ): Promise<{ text: string; usage?: VoiceUsage; providerRequestId?: string }>;
+  /** Opens a live speech-to-speech session, for providers whose capabilities set `realtime`. */
+  openRealtimeSession?(
+    request: RealtimeVoiceSessionRequest,
+    context: AdapterContext,
+  ): Promise<RealtimeVoiceSession>;
 }
 
 /**

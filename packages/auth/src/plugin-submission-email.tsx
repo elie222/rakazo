@@ -47,7 +47,13 @@ export function integrationClaimConfirmEmail(
 
 export function pluginSubmissionAdminEmail(
   to: string,
-  submission: { name: string; source: string | null; claim?: string | null; email: string },
+  submission: {
+    name: string;
+    source: string | null;
+    endpoint?: string | null;
+    claim?: string | null;
+    email: string;
+  },
   reviewUrl: string,
 ): Promise<TransactionalEmail> {
   return message(
@@ -60,7 +66,7 @@ export function pluginSubmissionAdminEmail(
       <Text>
         {submission.name} from {submission.email}
       </Text>
-      <Text>{submission.source ?? submission.claim}</Text>
+      <Text>{submission.source ?? submission.endpoint ?? submission.claim}</Text>
       <Button href={reviewUrl}>Review</Button>
     </>,
   );

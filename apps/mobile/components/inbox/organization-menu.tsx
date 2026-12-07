@@ -1,10 +1,7 @@
-import { MenuView } from "@expo/ui/community/menu";
 import { useLingui } from "@lingui/react/macro";
 import type { OrganizationList } from "@rakazo/contracts";
 import type { ReactNode } from "react";
-import { useState } from "react";
-import { Alert, StyleSheet, View } from "react-native";
-import { resolveMobileAppearance } from "../../lib/appearance/appearance";
+import { Alert } from "react-native";
 import {
   activeOrganization,
   organizationActions,
@@ -13,6 +10,7 @@ import {
   otherOrganizationHasUnread,
   switchOrganization,
 } from "../../lib/spaces/organizations";
+import { RowMenu } from "../ui/row-menu";
 import { InboxTitleMenu } from "./inbox-title-menu";
 
 /** Switches to the organization row picked from a menu. */
@@ -69,39 +67,25 @@ export function OrganizationRowMenu({
   const { t } = useLingui();
   const onSwitch = useOrganizationMenuAction(list);
   const active = activeOrganization(list);
-  // Native menu hosts size to their contents, so measure outside the host.
-  const [width, setWidth] = useState<number>();
   return (
-    <View
-      onLayout={(event) => setWidth(event.nativeEvent.layout.width)}
-      style={rowMenuStyles.fullWidth}
+    <RowMenu
+      actions={[
+        {
+          id: "organizations",
+          title: "",
+          displayInline: true,
+          subactions: organizationActions(list),
+        },
+        { id: NEW_ORGANIZATION, title: t`New organization`, image: "plus" },
+        { id: ORGANIZATION_SETTINGS, title: t`Organization settings`, image: "gearshape" },
+      ]}
+      onAction={(action) => {
+        if (action === NEW_ORGANIZATION) onCreate();
+        else if (action === ORGANIZATION_SETTINGS) onSettings();
+        else if (organizationForAction(list, action)?.id !== active?.id) onSwitch(action);
+      }}
     >
-      <MenuView
-        style={rowMenuStyles.fullWidth}
-        actions={[
-          {
-            id: "organizations",
-            title: "",
-            displayInline: true,
-            subactions: organizationActions(list),
-          },
-          { id: NEW_ORGANIZATION, title: t`New organization`, image: "plus" },
-          { id: ORGANIZATION_SETTINGS, title: t`Organization settings`, image: "gearshape" },
-        ]}
-        colorScheme={resolveMobileAppearance()}
-        onPressAction={({ nativeEvent }) => {
-          const action = nativeEvent.event;
-          if (action === NEW_ORGANIZATION) onCreate();
-          else if (action === ORGANIZATION_SETTINGS) onSettings();
-          else if (organizationForAction(list, action)?.id !== active?.id) onSwitch(action);
-        }}
-      >
-        <View style={[rowMenuStyles.fullWidth, { width }]}>{children}</View>
-      </MenuView>
-    </View>
+      {children}
+    </RowMenu>
   );
 }
-
-const rowMenuStyles = StyleSheet.create({
-  fullWidth: { alignSelf: "stretch" },
-});

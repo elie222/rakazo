@@ -197,6 +197,7 @@ vi.mock("../native/native-action-button", () => ({
 // Cards this file doesn't exercise; each has its own tests.
 vi.mock("./ask-block", () => ({ AskBlock: () => null }));
 vi.mock("../cards/AppConnectCard", () => ({ AppConnectCard: () => null }));
+vi.mock("../cards/PhoneCallCard", () => ({ PhoneCallCard: () => null }));
 vi.mock("./routine-event-row", () => ({ RoutineEventRows: () => null }));
 vi.mock("../media/audio-attachment", () => ({ AudioAttachment: () => null }));
 vi.mock("../cards/ChoiceCard", () => ({ ChoiceCard: () => null }));
@@ -444,6 +445,51 @@ describe("thread cards", () => {
       "Before the app",
       "After the app",
     ]);
+  });
+
+  it("folds an MCP app card away while its app reports no height", async () => {
+    await act(async () => {
+      root.render(
+        <Bubble
+          message={{
+            id: "message-1",
+            role: "bot",
+            blocks: [
+              text("Before the app"),
+              {
+                kind: "app",
+                artifactId: "app-1",
+                server: "Example app",
+                tool: "search",
+                toolArguments: {},
+                toolResult: {},
+              },
+            ],
+          }}
+        />,
+      );
+    });
+
+    const renderer = appWebView.mock.lastCall?.[0];
+    const send = (message: object) =>
+      act(() =>
+        renderer?.onMessage({
+          nativeEvent: {
+            data: JSON.stringify({
+              type: "rakazo-app:view",
+              message: { jsonrpc: "2.0", ...message },
+            }),
+          },
+        }),
+      );
+    const card = () => styleOf(container.firstElementChild?.children[1]);
+    send({ id: 1, method: "ui/initialize" });
+
+    send({ method: "ui/notifications/size-changed", params: { height: 0 } });
+    expect(card()).toMatchObject({ height: 0, overflow: "hidden" });
+
+    send({ method: "ui/notifications/size-changed", params: { height: 240 } });
+    expect(card()).not.toHaveProperty("height");
   });
 
   it.each([helper(), cloud])("preserves a lone $kind card's width and padding", (block) => {

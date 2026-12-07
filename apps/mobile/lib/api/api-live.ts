@@ -6,6 +6,7 @@ import {
   IDLE_TIMEOUT_MS,
   isServerUnreachable,
   isUnreachableStatus,
+  MAX_RPC_RESPONSE_BYTES,
   newClientId,
 } from "@rakazo/core";
 import { identityLabels } from "@rakazo/i18n/identity-display";
@@ -15,13 +16,7 @@ import {
   syncMobileAvatarSession,
 } from "../bots/logo-avatar-activity";
 import type { ApiRequestContext } from "./api";
-import {
-  captureApiRequestContext,
-  currentApiBase,
-  httpError,
-  MAX_MOBILE_RPC_RESPONSE_BYTES,
-  noteServerReachable,
-} from "./api";
+import { captureApiRequestContext, currentApiBase, httpError, noteServerReachable } from "./api";
 import { fetchServer } from "./server-headers";
 import { currentSessionGeneration } from "./session";
 
@@ -187,7 +182,7 @@ async function subscribeRpcEvents<Event = ThreadEvent>(
       const required = used + bytes.byteLength;
       if (!scratch || scratch.byteLength < required) {
         const capacity = Math.min(
-          MAX_MOBILE_RPC_RESPONSE_BYTES,
+          MAX_RPC_RESPONSE_BYTES,
           Math.max(required, scratch ? scratch.byteLength * 2 : 1024),
         );
         const grown = new Uint8Array(capacity);
@@ -247,8 +242,8 @@ async function subscribeRpcEvents<Event = ThreadEvent>(
       }
       let start = 0;
       for (let index = 0; index < value.byteLength; index += 1) {
-        if (used + index - start >= MAX_MOBILE_RPC_RESPONSE_BYTES) {
-          throw new RangeError(`Thread SSE frame exceeds ${MAX_MOBILE_RPC_RESPONSE_BYTES} bytes`);
+        if (used + index - start >= MAX_RPC_RESPONSE_BYTES) {
+          throw new RangeError(`Thread SSE frame exceeds ${MAX_RPC_RESPONSE_BYTES} bytes`);
         }
         const isLf = value[index] === 10;
         if (previousLf && isLf) {

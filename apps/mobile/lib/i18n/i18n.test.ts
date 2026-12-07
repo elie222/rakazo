@@ -248,9 +248,23 @@ describe("plural rules without Intl.PluralRules", () => {
     expect(pluralCategory("ru", count)).toBe(form);
   });
 
+  it.each([
+    [1, "one"],
+    [2, "few"],
+    [5, "many"],
+    [11, "many"],
+    [21, "one"],
+    [22, "few"],
+    [111, "many"],
+  ] as const)("picks the Ukrainian form for %s: %s", async (count, form) => {
+    const { pluralCategory } = await import("./plural-rules");
+    expect(pluralCategory("uk", count)).toBe(form);
+  });
+
   it("reads Chinese, Japanese, Thai and Vietnamese as one form and English-like languages as one or other", async () => {
     const { pluralCategory } = await import("./plural-rules");
     expect(pluralCategory("zh-CN", 1)).toBe("other");
+    expect(pluralCategory("id", 1)).toBe("other");
     expect(pluralCategory("ja", 3)).toBe("other");
     expect(pluralCategory("th", 3)).toBe("other");
     expect(pluralCategory("vi", 1)).toBe("other");
