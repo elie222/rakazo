@@ -21,6 +21,11 @@ function lastCharacter(text: string): string | undefined {
   return Array.from(text.slice(-2)).at(-1);
 }
 
+/** Last character, read as its base letter when combining marks follow it. */
+function lastBaseCharacter(text: string): string | undefined {
+  return lastCharacter(text.replace(/\p{M}+$/u, ""));
+}
+
 function firstCharacter(text: string): string {
   return String.fromCodePoint(text.codePointAt(0) ?? 0);
 }
@@ -45,7 +50,7 @@ export function joinTranscript(left: string, right: string): string {
   const tail = normalizedTranscript(right);
   if (!head) return tail;
   if (!tail) return head;
-  if (isUnspacedCharacter(lastCharacter(head)) && isUnspacedCharacter(firstCharacter(tail))) {
+  if (isUnspacedCharacter(lastBaseCharacter(head)) && isUnspacedCharacter(firstCharacter(tail))) {
     return head + tail;
   }
   return `${head} ${tail}`;
@@ -60,10 +65,25 @@ export function combineTranscript(prefix: string, speechText: string): string {
   const tail = speechText.trim();
   if (!carried) return tail;
   if (!tail) return carried;
-  // A full stop the earlier session added at its end is not part of the replayed words.
-  const head = carried.replace(/[.!?。！？]+$/u, "") || carried;
-  if (startsWithWholePrefix(tail, head)) return tail;
+  if (startsWithWholePrefix(tail, carried)) return tail;
   const normalizedTail = normalizedTranscript(tail);
+  const start = overlapStart(carried, normalizedTail);
+  if (start !== undefined) return carried.slice(0, start) + normalizedTail;
+  // A full stop the earlier session added at its end may be missing from the replay.
+  const head = carried.replace(/[.!?。！？]+$/u, "");
+  if (head && head !== carried) {
+    const bare = overlapStart(head, normalizedTail);
+    if (bare !== undefined) {
+      // A replay that adds no words keeps the carried mark, such as a question's "?".
+      if (head.length - bare === normalizedTail.length) return carried;
+      return head.slice(0, bare) + normalizedTail;
+    }
+  }
+  return joinTranscript(carried, normalizedTail);
+}
+
+/** Where the longest whole-word suffix of `head` that `tail` starts with begins. */
+function overlapStart(head: string, tail: string): number | undefined {
   for (let start = 0; start < head.length; start += 1) {
     const before = lastCharacter(head.slice(0, start));
     const overlap = head.slice(start);
@@ -74,9 +94,7 @@ export function combineTranscript(prefix: string, speechText: string): string {
       if (!unspaced) continue;
       if (!/[。、！？，!?,.]/u.test(before ?? "") && Array.from(overlap).length < 3) continue;
     }
-    if (startsWithWholePrefix(normalizedTail, overlap)) {
-      return head.slice(0, start) + normalizedTail;
-    }
+    if (startsWithWholePrefix(tail, overlap)) return start;
   }
-  return joinTranscript(carried, normalizedTail);
+  return undefined;
 }

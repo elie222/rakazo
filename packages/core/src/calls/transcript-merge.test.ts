@@ -64,6 +64,16 @@ describe("combineTranscript", () => {
     expect(combineTranscript("call me.", "goodbye")).toBe("call me. goodbye");
   });
 
+  it("matches a replay that repeats the punctuation before ignoring it", () => {
+    expect(combineTranscript("今日は晴れ。", "晴れ。明日は雨")).toBe("今日は晴れ。明日は雨");
+  });
+
+  it("keeps the carried mark when the replay adds no words", () => {
+    expect(combineTranscript("Are you coming?", "are you coming")).toBe("Are you coming?");
+    expect(combineTranscript("Are you coming?", "coming")).toBe("Are you coming?");
+    expect(combineTranscript("Are you coming?", "coming tonight")).toBe("Are you coming tonight");
+  });
+
   it("still requires a whole Latin word before merging into an unspaced script", () => {
     expect(combineTranscript("cat", "category")).toBe("cat category");
   });
@@ -76,5 +86,6 @@ describe("joinTranscript", () => {
     expect(joinTranscript("今日は", "OK")).toBe("今日は OK");
     expect(joinTranscript("今日は雨。", "明日は晴れ")).toBe("今日は雨。明日は晴れ");
     expect(joinTranscript("你好，", "世界")).toBe("你好，世界");
+    expect(joinTranscript("か\u3099", "く")).toBe("か\u3099く");
   });
 });

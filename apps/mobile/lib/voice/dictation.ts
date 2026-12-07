@@ -326,7 +326,8 @@ function onResult(session: Session, event: ResultEvent): void {
   if (heard.trim() && session.finalized) cancelGrace(session);
   if (event.isFinal) {
     session.carried = transcript(session, heard);
-    if (heard.trim()) session.replayMerged = true;
+    // A final closes the phrase the session was hearing, even when it reports no words.
+    if (heard.trim() || session.heard.trim()) session.replayMerged = true;
     session.heard = "";
     session.finalized = true;
   } else {

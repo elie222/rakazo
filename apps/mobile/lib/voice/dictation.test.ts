@@ -389,6 +389,20 @@ describe("mobile dictation", () => {
     expect(onFinal).toHaveBeenCalledWith("tell me go go go now");
   });
 
+  it("keeps a repeat after a restarted session closes its first phrase with no words", async () => {
+    const onFinal = vi.fn();
+    await listen({ onFinal });
+    fake.hear("hello");
+    fake.end();
+    vi.advanceTimersByTime(250);
+
+    fake.hear("hello");
+    fake.hear("", true);
+    fake.hear("hello again");
+    vi.advanceTimersByTime(ENDPOINT_SILENCE_MS);
+    expect(onFinal).toHaveBeenCalledWith("hello hello again");
+  });
+
   it("joins unspaced-script phrases without a space", async () => {
     const onFinal = vi.fn();
     await listen({ onFinal });
