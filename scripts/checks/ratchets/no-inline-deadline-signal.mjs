@@ -25,9 +25,10 @@ export function count(text) {
   if (!text.includes(TIMEOUT)) return [];
   const variables = [...text.matchAll(TIMEOUT_VARIABLE)].map((match) => match[1]);
   const timeoutArgument = new RegExp(
-    [String.raw`AbortSignal\.timeout\(`, ...variables.map((name) => String.raw`(?<![.\w$])${name}\b`)].join(
-      "|",
-    ),
+    [
+      String.raw`AbortSignal\.timeout\(`,
+      ...variables.map((name) => String.raw`(?<![.\w$])${name}\b`),
+    ].join("|"),
   );
   const hits = [];
   for (const match of text.matchAll(JOIN)) {
