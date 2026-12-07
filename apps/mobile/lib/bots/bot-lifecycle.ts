@@ -10,6 +10,22 @@ import type { SaveSend } from "../query/query";
 import { removeFromSearchInbox } from "../search/search-inbox";
 import { notifyConversationCleared } from "../thread/conversation-cleared";
 
+// Deletion waits for computer teardown and storage cleanup as well as the database write.
+const BOT_DELETE_TIMEOUT_MS = 120_000;
+const pendingDeletions = new Map<number, Set<string>>();
+const deletionListeners = new Set<() => void>();
+
+export function hasPendingBotDeletion() {
+  return Boolean(pendingDeletions.get(currentSessionGeneration())?.size);
+}
+
+export function subscribeBotDeletion(listener: () => void) {
+  deletionListeners.add(listener);
+  return () => {
+    deletionListeners.delete(listener);
+  };
+}
+
 export async function confirmDeleteBot(
   bot: { id: string; name: string },
   onDeleted: (removedGroupIds: readonly string[], recoveryContext?: ApiRequestContext) => void,
@@ -47,12 +63,25 @@ export async function confirmDeleteBot(
   }
 
   const remove = async (deleteMemories: boolean) => {
+    if (!current() || !contextCurrent()) {
+      finished();
+      return;
+    }
+    const session = currentSessionGeneration();
+    const pending = pendingDeletions.get(session) ?? new Set<string>();
+    // A bot can be reached from the inbox and its profile at the same time.
+    if (pending.has(bot.id)) {
+      finished();
+      return;
+    }
+    pending.add(bot.id);
+    pendingDeletions.set(session, pending);
+    for (const listener of deletionListeners) listener();
     try {
-      if (!current() || !contextCurrent()) return;
       const result = await rpc(
         "bots/remove",
         { botId: bot.id, deleteMemories },
-        { requestContext, skipSpaceAuthRecovery: true },
+        { requestContext, skipSpaceAuthRecovery: true, timeoutMs: BOT_DELETE_TIMEOUT_MS },
       );
       if (!contextCurrent()) return;
       removeFromSearchInbox(bot.id);
@@ -62,6 +91,9 @@ export async function confirmDeleteBot(
       if (current() && contextCurrent())
         Alert.alert(t`Could not delete bot`, errorText(error, t`Try again.`));
     } finally {
+      pending.delete(bot.id);
+      if (!pending.size) pendingDeletions.delete(session);
+      for (const listener of deletionListeners) listener();
       finished();
     }
   };

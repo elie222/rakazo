@@ -20,7 +20,9 @@ import {
   confirmDeleteBot,
   confirmDeleteGroup,
   deleteGroup,
+  hasPendingBotDeletion,
   restoreArchivedBot,
+  subscribeBotDeletion,
 } from "./bot-lifecycle";
 
 beforeEach(() => {
@@ -56,20 +58,27 @@ describe("archived bot lifecycle", () => {
       "destructive",
     ]);
   });
-  it("removes the row only after the selected deletion succeeds", async () => {
+  it("shows progress while deleting and removes the row after success", async () => {
     const deleted = vi.fn();
-    rpc.mockResolvedValueOnce([]).mockResolvedValueOnce({ ok: true });
-    await confirmDeleteBot({ id: "bot-fixture", name: "Fixture" }, deleted);
-    await alert.mock.calls[0]![2][1].onPress();
-    await Promise.resolve();
-    expect(rpc).toHaveBeenCalledWith(
-      "bots/remove",
-      {
-        botId: "bot-fixture",
-        deleteMemories: false,
-      },
-      expect.objectContaining({ skipSpaceAuthRecovery: true }),
-    );
+    const progress = vi.fn(() => hasPendingBotDeletion());
+    const unsubscribe = subscribeBotDeletion(progress);
+    const removal = deferred<{ ok: true }>();
+    rpc.mockResolvedValueOnce([]).mockReturnValueOnce(removal.promise);
+    try {
+      await confirmDeleteBot({ id: "bot-fixture", name: "Fixture" }, deleted);
+      expect(progress).not.toHaveBeenCalled();
+      alert.mock.calls[0]![2][1].onPress();
+      expect(progress).toHaveReturnedWith(true);
+      expect(deleted).not.toHaveBeenCalled();
+      expect(removeFromSearchInbox).not.toHaveBeenCalled();
+
+      removal.resolve({ ok: true });
+      await removal.promise;
+      expect(progress).toHaveLastReturnedWith(false);
+    } finally {
+      removal.resolve({ ok: true });
+      unsubscribe();
+    }
     expect(removeFromSearchInbox).toHaveBeenCalledWith("bot-fixture");
     expect(deleted).toHaveBeenCalledOnce();
   });
@@ -121,6 +130,7 @@ it("keeps deletion bound to the archived bot's space through confirmation", asyn
     {
       requestContext,
       skipSpaceAuthRecovery: true,
+      timeoutMs: 120_000,
     },
   );
   expect(deleted).toHaveBeenCalledOnce();
@@ -239,6 +249,7 @@ it.each(["cancel", "dismiss", "success", "failure", "stale"] as const)(
       alert.mock.calls[0]![2][1].onPress();
     }
     await vi.waitFor(() => expect(finished).toHaveBeenCalledOnce());
+    expect(hasPendingBotDeletion()).toBe(false);
   },
 );
 

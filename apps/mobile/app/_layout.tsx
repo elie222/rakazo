@@ -28,6 +28,7 @@ import { Gesture, GestureDetector, GestureHandlerRootView } from "react-native-g
 import { KeyboardProvider } from "react-native-keyboard-controller";
 import Animated, { useAnimatedStyle, useSharedValue } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { BotDeletionProgress } from "../components/bots/bot-deletion-progress";
 import { CallCard } from "../components/calls/CallCard";
 import { CallKeyboardFrame } from "../components/calls/call-keyboard-frame";
 import { IncomingCall } from "../components/calls/IncomingCall";
@@ -680,6 +681,7 @@ function LayoutContent() {
                   </ScrollView>
                 </CallKeyboardFrame>
               </CallKeyboardContext.Provider>
+              <BotDeletionProgress />
               <ComputerUpdateProgress />
               <MessageMenuHost />
               <MessageActionSheetHost />
