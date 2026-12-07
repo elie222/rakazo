@@ -44,6 +44,8 @@ export const useGlobalSearchParams = vi.fn((): Record<string, string | undefined
 export const usePathname = vi.fn(() => "/");
 export const useSegments = vi.fn((): string[] => []);
 export const useIsFocused = vi.fn(() => true);
+export const useRoute = vi.fn(() => ({ key: "route", name: "index", params: {} }));
+export const usePreventRemove = vi.fn();
 
 /** Runs while mounted, and again when the callback changes, as on a focused screen. */
 export function useFocusEffect(effect: () => undefined | void | (() => void)) {
@@ -60,6 +62,10 @@ Stack.Screen = Screen;
 export function Link({ children }: { children?: ReactNode }) {
   return <>{children}</>;
 }
+export function ThemeProvider({ children }: { children?: ReactNode; value?: unknown }) {
+  return <>{children}</>;
+}
+export const DarkTheme = { dark: true, colors: {}, fonts: {} };
 export function Redirect(_props: { href: unknown }) {
   return null;
 }
@@ -76,6 +82,8 @@ const fakes = [
   usePathname,
   useSegments,
   useIsFocused,
+  useRoute,
+  usePreventRemove,
 ];
 
 // pin-test-env.ts runs every registered reset before each test.
