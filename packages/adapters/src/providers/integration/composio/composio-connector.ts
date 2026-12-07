@@ -15,8 +15,9 @@ import type {
 import { ConnectorAuthUnavailableError } from "@rakazo/adapter-kit";
 import { isVitestRuntime } from "@rakazo/core/node/test-runtime";
 import { bestEffort, getLogger } from "@rakazo/logging";
+import { connectorAccountGroup } from "../../../integrations/connector-accounts.js";
 import { collectPages, filterCatalog } from "../../../integrations/connector-catalog.js";
-import { isLazyCatalogControlRoute } from "../../../tools/lazy-tool-catalog.js";
+import { catalogGroupLabel, isLazyCatalogControlRoute } from "../../../tools/lazy-tool-catalog.js";
 import { connectedCalendarProvider } from "./calendar.js";
 import { composioAccountIdentity } from "./composio-account-identity.js";
 import { composioAccountTools, composioOwner, scopedAccounts } from "./composio-account-tools.js";
@@ -642,8 +643,7 @@ export class ComposioConnector implements ComposioProvider {
   }
 
   private async discoverPersonalTools(context: AdapterContext): Promise<ConnectorTool[]> {
-    const scoped = new Set(scopedAccounts(context).map(({ id }) => id));
-    const connections = connectedComposioConnections(context).filter(({ id }) => !scoped.has(id));
+    const connections = sharedSessionConnections(context);
     if (connections.length === 0) return [];
     try {
       const { session } = await this.sessionForExecute(context.userId, connections);
@@ -666,12 +666,39 @@ export class ComposioConnector implements ComposioProvider {
     }
     const executed = [];
     try {
-      const connections = connectedComposioConnections(context);
+      const scoped = scopedAccounts(context);
+      const connections = sharedSessionConnections(context, scoped);
+      const sharedToolkits = new Set(
+        connections.map(({ externalId }) => composioSlugKey(externalId)),
+      );
+      const toolkits = [...connections, ...scoped].map(({ externalId }) => externalId);
+      const scopedOnly = scoped.find(
+        ({ externalId }) =>
+          !sharedToolkits.has(composioSlugKey(externalId)) &&
+          callUsesToolkit(call, externalId, toolkits),
+      );
+      if (scopedOnly) {
+        const app = scopedOnly.externalId;
+        const accounts = scoped.filter(
+          ({ externalId }) => composioSlugKey(externalId) === composioSlugKey(app),
+        );
+        const groups = accounts.map((account) =>
+          JSON.stringify(catalogGroupLabel(connectorAccountGroup(account), "account", account.id)),
+        );
+        const reason =
+          accounts.length > 1
+            ? `${app} has more than one connected account.`
+            : `${app} is connected through an organization account.`;
+        yield {
+          type: "error",
+          message: `${reason} Use the tool for the selected account, or call composio_search_tools with one of these group labels: ${groups.join(", ")}.`,
+        };
+        return;
+      }
       const { session, reconnect, connectedAccounts } = await this.sessionForExecute(
         context.userId,
         connections,
       );
-      const toolkits = connections.map((connection) => connection.externalId);
       const stale = reconnect.find((toolkit) => callUsesToolkit(call, toolkit, toolkits));
       if (stale) {
         getLogger().warn("composio connected accounts need reconnect", {
@@ -999,4 +1026,12 @@ function connectedComposioConnections(context: AdapterContext): ConnectedConnect
       displayName: externalId,
     }))
   );
+}
+
+function sharedSessionConnections(
+  context: AdapterContext,
+  scoped = scopedAccounts(context),
+): ConnectedConnector[] {
+  const scopedIds = new Set(scoped.map(({ id }) => id));
+  return connectedComposioConnections(context).filter(({ id }) => !scopedIds.has(id));
 }
