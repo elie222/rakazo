@@ -922,7 +922,7 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
           messagingEnabled={messagingSurfaceEnabled}
           onConnectedAppsChange={setFooterLogos}
           onOpenBot={openAndRefreshBot}
-          recents={{ bots, groups, openSpaceChat }}
+          recents={{ bots, groups, spaces, openSpaceId: bootstrapMe?.spaceId, openSpaceChat }}
         />
       </Suspense>
 

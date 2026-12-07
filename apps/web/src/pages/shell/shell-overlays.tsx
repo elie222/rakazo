@@ -62,6 +62,8 @@ export function AppOverlays({
   recents: {
     bots: Bot[];
     groups: Group[];
+    spaces: Space[];
+    openSpaceId: string | undefined;
     openSpaceChat: (spaceId: string, path: string) => void;
   };
 }) {
@@ -115,6 +117,8 @@ export function AppOverlays({
           view={overlay.view}
           bots={recents.bots}
           groups={recents.groups}
+          spaces={recents.spaces}
+          openSpaceId={recents.openSpaceId}
           onViewChange={(view) => {
             recentsViewPreference.set(view);
             setOverlay({ kind: "recents", view });

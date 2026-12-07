@@ -1,9 +1,27 @@
-import type { Bot, Group } from "@rakazo/contracts";
+import type { Bot, Group, Space, SpaceBot, SpaceGroup } from "@rakazo/contracts";
 import type { IsoDay } from "@rakazo/core";
 import { isoDay } from "@rakazo/core";
 
-/** A chat as Recents lists it: a bot's chat or a group chat from the roster. */
-export type RecentsChat = { kind: "bot"; chat: Bot } | { kind: "group"; chat: Group };
+type Archivable = { archivedAt?: string | null };
+
+/** A chat as Recents lists it: a bot's chat or a group chat from any space's roster. */
+export type RecentsChat =
+  | { kind: "bot"; chat: SpaceBot & Archivable }
+  | { kind: "group"; chat: SpaceGroup & Archivable };
+
+/** The open space's live roster, plus every other space's chats as the space list holds them. */
+export function recentsRoster(
+  spaces: readonly Space[],
+  openSpaceId: string | undefined,
+  bots: readonly Bot[],
+  groups: readonly Group[],
+) {
+  const others = spaces.filter((space) => space.id !== openSpaceId);
+  return {
+    bots: [...bots, ...others.flatMap((space) => space.bots)],
+    groups: [...groups, ...others.flatMap((space) => space.groups)],
+  };
+}
 
 /** One chat's activity on one local day: the messages the person sent there that day. */
 export type ChatDay = {
@@ -20,7 +38,10 @@ export function chatKey(kind: RecentsChat["kind"], id: string) {
 }
 
 /** Every chat that isn't archived, most recent first. */
-export function recentsChats(bots: readonly Bot[], groups: readonly Group[]): RecentsChat[] {
+export function recentsChats(
+  bots: readonly (SpaceBot & Archivable)[],
+  groups: readonly (SpaceGroup & Archivable)[],
+): RecentsChat[] {
   const chats: RecentsChat[] = [
     ...bots.filter((bot) => !bot.archivedAt).map((chat) => ({ kind: "bot" as const, chat })),
     ...groups

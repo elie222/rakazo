@@ -29,7 +29,11 @@ export function useDayFormats(locale: string) {
       monthYear: new Intl.DateTimeFormat(locale, { month: "long", year: "numeric" }),
       shortMonth: new Intl.DateTimeFormat(locale, { month: "short" }),
       year: new Intl.DateTimeFormat(locale, { year: "numeric" }),
-      dayRange: new Intl.DateTimeFormat(locale, { day: "numeric", month: "short" }),
+      dayRange: new Intl.DateTimeFormat(locale, {
+        day: "numeric",
+        month: "short",
+        year: "numeric",
+      }),
       weekday: new Intl.DateTimeFormat(locale, { weekday: "narrow" }),
       weekdayName: new Intl.DateTimeFormat(locale, { weekday: "long" }),
       date: new Intl.DateTimeFormat(locale, { day: "numeric" }),

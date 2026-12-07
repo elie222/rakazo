@@ -1,4 +1,5 @@
 import { Trans, useLingui } from "@lingui/react/macro";
+import { useNow } from "@rakazo/chat-ui/hooks";
 import type { IsoDay } from "@rakazo/core";
 import {
   addDays,
@@ -55,7 +56,8 @@ export function RecentsDialog({
   const locale = i18n.locale || "en";
   const formats = useDayFormats(locale);
   const weekStartsOn = firstDayOfWeek(locale);
-  const [nowAt] = useState(() => now ?? new Date());
+  const clock = useNow(now ? null : 60_000);
+  const nowAt = now ?? new Date(clock);
   const today = isoDay(nowAt);
   const [anchor, setAnchor] = useState<IsoDay>(today);
   const [selected, setSelected] = useState<IsoDay | null>(today);
