@@ -33,14 +33,35 @@ describe("probeMoved", () => {
     const moved = [
       { id: "acct-1", spaceId: "space-1" },
       { id: "acct-2", spaceId: "space-2" },
-    ] as Parameters<typeof probeMoved>[0];
+    ] as Parameters<typeof probeMoved>[1];
     const probed: string[] = [];
+    const db = { space: { findUnique: async () => ({ pausedAt: null }) } } as never;
     await expect(
-      probeMoved(moved, actor, async (account, owner) => {
+      probeMoved(db, moved, actor, async (account, owner) => {
         probed.push(`${account.id}@${owner.spaceId}`);
         if (account.id === "acct-1") throw new Error("secret store unavailable");
       }),
     ).resolves.toBeUndefined();
     expect(probed).toEqual(["acct-1@space-1", "acct-2@space-2"]);
+  });
+
+  it("checks no account whose Space is paused", async () => {
+    const actor = { userId: "user-1", spaceId: "space-1" } as Actor;
+    const moved = [
+      { id: "acct-1", spaceId: "space-1" },
+      { id: "acct-2", spaceId: "space-paused" },
+    ] as Parameters<typeof probeMoved>[1];
+    const db = {
+      space: {
+        findUnique: async ({ where }: { where: { id: string } }) => ({
+          pausedAt: where.id === "space-paused" ? new Date() : null,
+        }),
+      },
+    } as never;
+    const probed: string[] = [];
+    await probeMoved(db, moved, actor, async (account) => {
+      probed.push(account.id);
+    });
+    expect(probed).toEqual(["acct-1"]);
   });
 });

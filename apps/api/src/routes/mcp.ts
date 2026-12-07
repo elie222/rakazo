@@ -489,7 +489,7 @@ export function mcpRoutes(ctx: RouterContext) {
       });
       if (row) {
         for (const event of row.seqs) await deps.events.notify(event.threadId, event.seq);
-        await accounts.probeMoved(row.moved, actor, async (account, owner) =>
+        await accounts.probeMoved(deps.prisma, row.moved, actor, async (account, owner) =>
           beginMcpProbe(account, owner, await mcpOAuth.summaryFor(account, owner)),
         );
         const oauth = await mcpOAuth.summaryFor(row.updated, actor);

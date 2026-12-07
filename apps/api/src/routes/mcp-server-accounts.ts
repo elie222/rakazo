@@ -26,6 +26,7 @@ import {
   runAsTenant,
   serverSecretOwner,
   spaceAvailability,
+  spacePaused,
 } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import type { McpMaterialUpdate, McpSecretMaterial } from "../integrations/mcp-material.js";
@@ -468,12 +469,15 @@ export async function lockServerAndMoves(
  * gets a verdict about its new address too. The move is already saved, so a check that fails
  * is logged and the rest still run. */
 export async function probeMoved(
+  db: Parameters<typeof spacePaused>[0],
   moved: McpServerRow[],
   actor: Actor,
   probe: (account: McpServerRow, owner: Actor) => Promise<unknown>,
 ) {
   for (const account of moved) {
     const owner = account.spaceId ? { ...actor, spaceId: account.spaceId } : actor;
+    // Nothing runs in a paused Space, a check asked for from another Space included.
+    if (await spacePaused(db, owner.spaceId)) continue;
     await bestEffort(
       "probe a moved MCP server account",
       runAsTenant(owner, () => probe(account, owner)),
