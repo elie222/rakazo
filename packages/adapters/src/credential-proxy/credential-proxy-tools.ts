@@ -3,7 +3,13 @@ import type { RunContext } from "../runs/assembly/run-context.js";
 import { addRunSecrets, isRunTainted } from "../runs/assembly/run-context.js";
 import { publishNarrationBeforeAsk } from "../runs/lifecycle/run-progress.js";
 import type { ToolHandlers } from "../runs/tools/run-tool-gate.js";
-import { findBotSecret, HIDDEN_ITEM, storeBotSecret } from "../secrets/bot-secrets.js";
+import {
+  findBotSecret,
+  HIDDEN_ITEM,
+  isSecretAlreadySaved,
+  storeBotSecret,
+  VaultItemRefusedError,
+} from "../secrets/bot-secrets.js";
 import { commandRedactionForms } from "../secrets/vault/vault-redaction.js";
 import {
   CREDENTIAL_PROXY_WAIT_STOPPED,
@@ -98,9 +104,13 @@ export const credentialProxyTools: ToolHandlers = {
         createOnly: true,
       });
     } catch (error) {
-      return call.finish({
-        error: error instanceof Error ? error.message : "The credential was not saved.",
-      });
+      // Saved meanwhile, or refused for a reason the person can act on (a full vault). Anything
+      // else is not for the model to read.
+      if (isSecretAlreadySaved(error)) {
+        return call.finish({ error: credentialProxyAlreadySaved(proxy.credentialName) });
+      }
+      if (error instanceof VaultItemRefusedError) return call.finish({ error: error.message });
+      throw error;
     }
     return call.finish({
       connected: true,

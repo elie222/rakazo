@@ -20,9 +20,11 @@ keys never reach another person's bots.
 
 In the owner's own chat, ask the bot to connect OneCLI. The bot calls `connect_credential_proxy`
 and answers with a link and a short code. Open the link, sign in to OneCLI (or create an
-account), type the code, pick the OneCLI vault the bot may use and approve. The bot saves the new
-credential as `onecli-agent-credential` (`$ONECLI_AGENT_CREDENTIAL`) in the vault its Space uses.
-A code lasts 15 minutes; if it expires, ask again.
+account), type the code, pick the OneCLI vault the bot may use and approve. The agent appears in
+OneCLI under the bot's name, and the bot saves its credential as `onecli-agent-credential`
+(`$ONECLI_AGENT_CREDENTIAL`) in the vault its Space uses. A code lasts 15 minutes; if it expires,
+ask again. In a chat that has read outside text (a web page, an email), the owner approves the
+connect step first, since whoever approves the code decides where the bot's calls go.
 
 An agent credential made in OneCLI another way can also be saved by hand as a command variable
 under that name. Only agent credentials (`oc_agent_...`) work; a managing key is refused.
