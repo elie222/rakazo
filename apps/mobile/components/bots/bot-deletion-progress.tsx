@@ -28,11 +28,10 @@ export function BotDeletionProgress({
   const {
     reanimated: { height: keyboardHeight },
   } = useKeyboardContext();
-  const isIOS = Platform.OS === "ios";
   const position = useAnimatedStyle(() => ({
     bottom:
       Math.max(bottom + 64, bottomControlsHeight.value + 12) +
-      (isIOS ? Math.max(0, -keyboardHeight.value - bottom) : 0),
+      Math.max(0, -keyboardHeight.value - bottom),
   }));
   useSyncExternalStore(subscribeSessionGeneration, currentSessionGeneration);
   const pending = useSyncExternalStore(subscribeBotDeletion, hasPendingBotDeletion);

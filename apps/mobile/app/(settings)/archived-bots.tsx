@@ -11,10 +11,8 @@ import { errorText } from "../../lib/api/user-error";
 import {
   confirmDeleteBot,
   pendingBotDeletions,
-  reconcileUncertainBotDeletions,
   spacesMayShareGroups,
   subscribeBotDeletion,
-  uncertainBotDeletions,
 } from "../../lib/bots/bot-lifecycle";
 import {
   loadAllArchivedChats as loadArchivedChats,
@@ -46,7 +44,6 @@ export default function ArchivedBots() {
     spaceId: string | undefined;
   } | null>(null);
   const deletions = useSyncExternalStore(subscribeBotDeletion, pendingBotDeletions);
-  const uncertainDeletions = useSyncExternalStore(subscribeBotDeletion, uncertainBotDeletions);
   // Each list's load error stays until that list loads; restoring or deleting doesn't clear it.
   const [loadErrors, setLoadErrors] = useState<{ bots?: string; groups?: string }>({});
   const error = loadErrors.bots ?? loadErrors.groups ?? null;
@@ -54,8 +51,6 @@ export default function ArchivedBots() {
     listRequest.current?.abort();
     const request = new AbortController();
     listRequest.current = request;
-    if (uncertainBotDeletions()?.size) await reconcileUncertainBotDeletions(request.signal);
-    if (request.signal.aborted) return;
     const loaded = await loadArchivedChats(request.signal);
     if (request.signal.aborted) return;
     listRequest.current = null;
@@ -129,12 +124,8 @@ export default function ArchivedBots() {
     return deletePreview?.botId === botId || pendingDeletions?.has(botId) === true;
   }
 
-  function restoreBlockers(
-    pendingDeletions: ReturnType<typeof pendingBotDeletions>,
-    uncertainDeletions: ReturnType<typeof uncertainBotDeletions>,
-  ) {
-    const deleting = new Map(uncertainDeletions);
-    for (const [botId, target] of pendingDeletions ?? []) deleting.set(botId, target);
+  function restoreBlockers(pendingDeletions: ReturnType<typeof pendingBotDeletions>) {
+    const deleting = new Map(pendingDeletions);
     if (deletePreview) deleting.set(deletePreview.botId, deletePreview);
     const blocked = new Set(deleting.keys());
     const incompleteSpaces = new Set<string | undefined>();
@@ -163,7 +154,7 @@ export default function ArchivedBots() {
   }
 
   function restoreGroup(group: MobileGroup) {
-    if (restoreBlockers(pendingBotDeletions(), uncertainBotDeletions()).group(group)) return;
+    if (restoreBlockers(pendingBotDeletions()).group(group)) return;
     void mutate(
       async () => {
         return rpc("groups/restore", { groupId: group.id }, await requestOptions(group.spaceId));
@@ -178,7 +169,7 @@ export default function ArchivedBots() {
   }
 
   function restore(bot: MobileBot) {
-    if (restoreBlockers(pendingBotDeletions(), uncertainBotDeletions()).bot(bot)) return;
+    if (restoreBlockers(pendingBotDeletions()).bot(bot)) return;
     void mutate(
       async () => {
         await rpc("bots/restore", { botId: bot.id }, await requestOptions(bot.spaceId));
@@ -279,7 +270,7 @@ export default function ArchivedBots() {
           ))}
       </ScrollView>
     );
-  const blockedRestores = restoreBlockers(deletions, uncertainDeletions);
+  const blockedRestores = restoreBlockers(deletions);
   return (
     <>
       {failure ? (
