@@ -13,6 +13,9 @@ import { bestEffort } from "@rakazo/logging";
  * same run typed them on the same origin within five minutes.
  */
 
+/** Longer than any card can follow a login: older records are deleted when the next is made. */
+const LOGIN_RECORD_RETENTION_MS = 60 * 60_000;
+
 /** A `type` step that is only the Enter key, however the bot wrote it. */
 const ENTER_ONLY = new Set(["\n", "\r\n", "\r", "Enter"]);
 
@@ -69,6 +72,11 @@ export async function recordLoginFills(
         select: { computerId: true },
       });
       const computerId = bot?.computerId ?? null;
+      const before = new Date(call.filledAt.getTime() - LOGIN_RECORD_RETENTION_MS);
+      await prisma.runLoginFill.deleteMany({
+        where: { userId: run.userId, filledAt: { lt: before } },
+      });
+      await prisma.runBrowserAct.deleteMany({ where: { userId: run.userId, at: { lt: before } } });
       await recordFills(prisma, run, call, computerId, steps, result);
       await recordAct(prisma, run, call, computerId);
     })(),

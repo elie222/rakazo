@@ -3145,6 +3145,7 @@ model RunBrowserAct {
 
   @@unique([runId, executionId])
   @@index([computerId, at])
+  @@index([userId, at])
   @@map("run_browser_acts")
 }
 

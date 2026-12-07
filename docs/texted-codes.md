@@ -89,6 +89,6 @@ Test vectors, with `Kreq` = 32 bytes of `0x11` and the Ed25519 seed = 32 bytes o
 text's `msgRef` and the card it went to for a day, and `texted_code_nonces` each request's
 nonce for 10 minutes. While the person's relay is on, `run_login_fills` records which saved login
 a run typed where, and `run_browser_acts` the kinds of steps it asked the page for (never what
-they typed). A code is held encrypted, like a typed one, until the run reads it; an offered code
+they typed), each for an hour, and none once the relay is disconnected or the Labs feature is off. A code is held encrypted, like a typed one, until the run reads it; an offered code
 is deleted when the card is answered, dismissed or the run ends. No code is written to a message,
 an event, an audit row, a notification or a log.

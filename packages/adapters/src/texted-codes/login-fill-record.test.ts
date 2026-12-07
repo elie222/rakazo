@@ -28,6 +28,7 @@ function tables(relay: { revokedAt: Date | null } | null, labs: string[] = ["tex
     user: { findUnique: async () => ({ labs }) },
     bot: { findUnique: async () => ({ computerId: "computer-1" }) },
     runLoginFill: {
+      deleteMany: async () => ({ count: 0 }),
       findMany: async ({ where }: { where: { filledAt: { gte: Date; lt: Date } } }) =>
         fills.filter(
           (fill) => fill.filledAt >= where.filledAt.gte && fill.filledAt < where.filledAt.lt,
@@ -38,6 +39,7 @@ function tables(relay: { revokedAt: Date | null } | null, labs: string[] = ["tex
       },
     },
     runBrowserAct: {
+      deleteMany: async () => ({ count: 0 }),
       create: async ({ data }: { data: Act }) => {
         acts.push(data);
       },

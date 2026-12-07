@@ -107,6 +107,9 @@ CREATE INDEX "run_login_fills_runId_idx" ON "run_login_fills"("runId");
 CREATE INDEX "run_browser_acts_computerId_at_idx" ON "run_browser_acts"("computerId", "at");
 
 -- CreateIndex
+CREATE INDEX "run_browser_acts_userId_at_idx" ON "run_browser_acts"("userId", "at");
+
+-- CreateIndex
 CREATE UNIQUE INDEX "run_browser_acts_runId_executionId_key" ON "run_browser_acts"("runId", "executionId");
 
 -- AddForeignKey

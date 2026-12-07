@@ -26,7 +26,7 @@ describePostgres("recordLoginFills (PostgreSQL)", () => {
   });
   afterAll(async () => close?.());
 
-  it("records a saved login typed in full while the person's relay is paired", async () => {
+  it("records a saved login typed in full while the relay is paired, and drops old records", async () => {
     const { spaceId } = await bootstrapUserSpace(prisma, { id: userId });
     const bot = await prisma.bot.create({
       data: { spaceId, userId, name: "Scout", color: "blue" },
@@ -56,6 +56,22 @@ describePostgres("recordLoginFills (PostgreSQL)", () => {
     await prisma.textedCodeRelay.create({
       data: { id: `tcr_${userId}`, userId, keySecretId: `key-${userId}` },
     });
+    // Records from more than an hour ago, which no card can follow any more, go.
+    const old = new Date(Date.now() - 2 * 60 * 60_000);
+    await prisma.runLoginFill.create({
+      data: {
+        runId: run.id,
+        userId,
+        spaceId,
+        vaultCredentialId: "login-0",
+        origin: ORIGIN,
+        executionId: "exec-0",
+        filledAt: old,
+      },
+    });
+    await prisma.runBrowserAct.create({
+      data: { runId: run.id, userId, spaceId, executionId: "exec-0", kinds: ["click"], at: old },
+    });
     const labels = ["Username", "Password"];
     await recordLoginFills(
       prisma,
@@ -75,5 +91,6 @@ describePostgres("recordLoginFills (PostgreSQL)", () => {
         select: { origin: true, complete: true },
       }),
     ).toEqual([{ origin: ORIGIN, complete: true }]);
+    expect(await prisma.runBrowserAct.count({ where: { runId: run.id, at: old } })).toBe(0);
   });
 });

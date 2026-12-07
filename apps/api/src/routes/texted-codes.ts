@@ -144,6 +144,8 @@ export function textedCodeRoutes(ctx: RouterContext) {
             data: { revokedAt: new Date() },
           });
           await tx.textedCodeSender.deleteMany({ where: { userId: actor.userId } });
+          await tx.runLoginFill.deleteMany({ where: { userId: actor.userId } });
+          await tx.runBrowserAct.deleteMany({ where: { userId: actor.userId } });
           await tx.secret.deleteMany({
             where: {
               id: relay.keySecretId,

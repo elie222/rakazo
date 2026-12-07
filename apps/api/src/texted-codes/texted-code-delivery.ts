@@ -472,6 +472,9 @@ export async function switchOffTextedCodes(deps: TextedCodeDeps, actor: Pick<Act
   if (!(await deps.prisma.textedCodeRelay.count({ where: { userId: actor.userId } }))) return;
   await deps.events.notifyCodeCard?.(actor.userId);
   await dropHeldCodes(deps, actor.userId);
+  // Nothing recorded for codes to follow stays once they are off.
+  await deps.prisma.runLoginFill.deleteMany({ where: { userId: actor.userId } });
+  await deps.prisma.runBrowserAct.deleteMany({ where: { userId: actor.userId } });
 }
 
 /**
