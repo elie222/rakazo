@@ -241,14 +241,7 @@ async function dispatchTool(
     }
     return refused;
   };
-  // Refused before the gate, it read nothing: no site's content entered the run through it. One
-  // whose sites were already recorded keeps them.
-  const refuse = <T>(refused: T, target?: string): T => {
-    ctx.state.resultOrigins ??= new Map();
-    if (!ctx.state.resultOrigins.has(executionId))
-      ctx.state.resultOrigins.set(executionId, new Set());
-    return logRefusal(refused, target);
-  };
+  const refuse = logRefusal;
   if (!strategicInitiativeToolAllowed(name, ctx.run)) {
     return refuse(
       refusal(
@@ -334,7 +327,6 @@ async function dispatchTool(
     if (gate.replayed && toolResultTaintsRun(request.name) && !ownProfile) {
       await markReadOutsideContent(ctx, gate.result, {
         ownComputer: ownComputerResult(request.name),
-        byToolName: true,
       });
     }
     if (gate.replayed && request.name === ROUTINE_ITEMS_TOOL) {
@@ -357,7 +349,6 @@ async function dispatchTool(
       if (toolResultTaintsRun(name) && !ownProfile)
         await markReadOutsideContent(ctx, result, {
           ownComputer: ownComputerResult(name),
-          byToolName: true,
         });
     }
   };
