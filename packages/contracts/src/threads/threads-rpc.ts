@@ -269,6 +269,8 @@ export const threadsRpc = {
             "organizations",
             "heartbeat",
           ]),
+          /** On a roster signal: the member's own state may have changed, not just shared data. */
+          own: z.boolean().optional(),
           alert: ChatAlertSchema.optional(),
         }),
       ),

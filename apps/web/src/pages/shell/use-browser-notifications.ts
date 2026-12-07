@@ -45,7 +45,7 @@ type ChatAlertOptions = {
   roster?: RosterSignals;
 };
 
-export type RosterSignals = { changed: () => void };
+export type RosterSignals = { changed: (own?: boolean) => void };
 
 /** A question still arrives while a chat is snoozed; an ordinary reply waits. */
 function messageAsks(event: { type: string; payload: { blocks?: unknown } }): boolean {
@@ -157,7 +157,7 @@ export function useBrowserNotifications(
       (signal) => rpc.notifications.subscribe(undefined, { signal }),
       (frame) => {
         if (frame.type === "roster") {
-          rosterRef.current?.changed();
+          rosterRef.current?.changed(frame.own === true);
           void organizationUnreadMayHaveChanged();
         } else if (frame.type === "organizations") {
           void organizationsChanged();

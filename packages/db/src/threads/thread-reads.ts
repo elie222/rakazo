@@ -110,14 +110,24 @@ export async function markThreadReadForAuthor(
   );
 }
 
-/** A cleared chat has nothing left to read, for anyone. Snoozes and mutes stay. */
-export async function clearThreadReads(tx: Prisma.TransactionClient, threadId: string) {
+/**
+ * A cleared chat has nothing left to read, for anyone. Snoozes and mutes stay, with their read
+ * position moved to the clear point so it never points into deleted history.
+ */
+export async function clearThreadReads(
+  tx: Prisma.TransactionClient,
+  threadId: string,
+  nextMessageSeq: number,
+) {
   await runAsSystemInTransaction(
     tx,
     "clear every member's read state for a cleared chat",
     async () => {
       await tx.threadRead.deleteMany({ where: { threadId, snoozedUntil: null, muted: null } });
-      await tx.threadRead.updateMany({ where: { threadId }, data: { unread: false } });
+      await tx.threadRead.updateMany({
+        where: { threadId },
+        data: { unread: false, lastReadSeq: nextMessageSeq - 1 },
+      });
     },
   );
 }

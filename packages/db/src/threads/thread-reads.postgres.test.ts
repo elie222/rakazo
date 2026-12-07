@@ -268,11 +268,18 @@ describePostgres("each member's own read state (PostgreSQL)", () => {
     await as(bea, () => markThreadReadFor(prisma, reader(bea)));
     expect(await snoozeOf(bea)).toBeNull();
 
-    // Clearing the chat keeps a snooze; unsnoozing ends it.
+    // Clearing the chat keeps a snooze and moves the read position to the clear point.
     await as(bea, () => setThreadSnoozeFor(prisma, reader(bea), tomorrow));
-    await as(ada, () => prisma.$transaction((tx) => clearThreadReads(tx, threadId)));
+    const clearedAt = (
+      await asSystem(prisma).thread.findUniqueOrThrow({
+        where: { id: threadId },
+        select: { nextMessageSeq: true },
+      })
+    ).nextMessageSeq;
+    await as(ada, () => prisma.$transaction((tx) => clearThreadReads(tx, threadId, clearedAt)));
     expect(await snoozeOf(bea)).toEqual(tomorrow);
     expect(await unread(bea)).toBe(false);
+    expect(await stateOf(bea)).toEqual({ unread: false, lastReadSeq: clearedAt - 1 });
     await as(bea, () => setThreadSnoozeFor(prisma, reader(bea), null));
     expect(await snoozeOf(bea)).toBeNull();
   });
@@ -307,7 +314,7 @@ describePostgres("each member's own read state (PostgreSQL)", () => {
   });
 
   it("clears every member's state with the chat", async () => {
-    await as(ada, () => prisma.$transaction((tx) => clearThreadReads(tx, threadId)));
+    await as(ada, () => prisma.$transaction((tx) => clearThreadReads(tx, threadId, 1)));
     await expect(asSystem(prisma).threadRead.count({ where: { threadId } })).resolves.toBe(0);
   });
 

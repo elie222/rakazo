@@ -63,10 +63,10 @@ describe("notifications.subscribe", () => {
       await new Promise((resolve) => signal.addEventListener("abort", resolve));
     });
     const followRosterChanges = vi.fn(async function* () {
-      yield;
+      yield { own: true };
       roster.resolve();
       await flush();
-      yield;
+      yield { own: false };
     });
     const client = createRouterClient(
       createRouter({
@@ -77,9 +77,9 @@ describe("notifications.subscribe", () => {
     );
     try {
       const iterator = (await client.notifications.subscribe())[Symbol.asyncIterator]();
-      expect((await iterator.next()).value).toEqual({ type: "roster" });
+      expect((await iterator.next()).value).toEqual({ type: "roster", own: true });
       expect((await iterator.next()).value).toEqual({ type: "alert", alert });
-      expect((await iterator.next()).value).toEqual({ type: "roster" });
+      expect((await iterator.next()).value).toEqual({ type: "roster", own: false });
       expect(followRosterChanges).toHaveBeenCalledWith(actor.userId, expect.any(AbortSignal));
     } finally {
       controller.abort();
@@ -93,9 +93,9 @@ describe("notifications.subscribe", () => {
       await flush();
       yield alert;
     });
-    const followRosterChanges = vi.fn(async function* (): AsyncGenerator<void> {
+    const followRosterChanges = vi.fn(async function* (): AsyncGenerator<{ own: boolean }> {
       await Promise.reject(new Error("roster lookup failed"));
-      yield;
+      yield { own: false };
     });
     const client = createRouterClient(
       createRouter({

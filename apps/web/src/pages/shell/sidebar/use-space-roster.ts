@@ -132,6 +132,10 @@ export function useSpaceRoster({
     },
     [],
   );
+  const callsEnabledRef = useRef(false);
+  useEffect(() => {
+    callsEnabledRef.current = bootstrapMe?.phoneCallsEnabled === true;
+  }, [bootstrapMe?.phoneCallsEnabled]);
   const botsRefreshEpoch = useRef(0);
   const botsRefreshApplied = useRef(0);
   const archivedBotsRefreshEpoch = useRef(0);
@@ -355,6 +359,7 @@ export function useSpaceRoster({
     bootstrapMe,
     setBootstrapMe,
     accountLoadFailed,
+    callsEnabledRef,
     botsRefreshApplied,
     switchingSpace,
     liveRoute,
@@ -420,6 +425,7 @@ export function useSpaceBootstrap({
     bootstrapMe,
     setBootstrapMe,
     accountLoadFailed,
+    callsEnabledRef,
     botsRefreshApplied,
     switchingSpace,
     liveRoute,
@@ -555,9 +561,10 @@ export function useSpaceBootstrap({
         if (!cancelled) rosterSignals.firstLoadSettled();
       });
     let refreshTimer: number | undefined;
-    // A hidden tab still shows notifications, and the roster says whether the member muted the
-    // chat, so its signals are read while hidden too. The server coalesces them per chat.
-    refreshRosterRef.current = () => {
+    refreshRosterRef.current = (own = false) => {
+      // A hidden tab still shows notifications, and only the member's own changes (a mute or a
+      // snooze) decide whether it may; shared roster changes wait for the tab to return.
+      if (document.visibilityState !== "visible" && !callsEnabledRef.current && !own) return;
       window.clearTimeout(refreshTimer);
       refreshTimer = window.setTimeout(() => void refreshBots().catch(() => undefined), 50);
     };
@@ -568,8 +575,8 @@ export function useSpaceBootstrap({
     };
   }, []);
   // Held back like the server's signals, so neither re-reads before the first load has answered.
-  useEventListener(window, "focus", rosterSignals.changed);
-  useEventListener(document, "visibilitychange", rosterSignals.changed);
+  useEventListener(window, "focus", () => rosterSignals.changed());
+  useEventListener(document, "visibilitychange", () => rosterSignals.changed());
   return rosterSignals;
 }
 
