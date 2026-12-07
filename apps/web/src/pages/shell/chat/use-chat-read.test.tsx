@@ -43,7 +43,7 @@ const rpc = {
   threads: { markRead: request("markRead"), markUnread: request("markUnread") },
 } as unknown as ReturnType<typeof createSpaceRpc>;
 
-function Harness({ active, group }: { active?: Bot; group?: Group }) {
+function Harness({ active, group, now = 0 }: { active?: Bot; group?: Group; now?: number }) {
   const [bots, setBots] = useState([botA, botB]);
   const [groups, setGroups] = useState([groupG]);
   const read = useChatRead({
@@ -51,6 +51,7 @@ function Harness({ active, group }: { active?: Bot; group?: Group }) {
     active,
     groupId: group?.id,
     activeGroup: group,
+    snoozeNow: now,
     setBots,
     setGroups,
   });
@@ -64,7 +65,7 @@ async function flush() {
   });
 }
 
-async function open(chat: { active?: Bot; group?: Group }) {
+async function open(chat: { active?: Bot; group?: Group; now?: number }) {
   act(() => root.render(<Harness {...chat} />));
   await flush();
 }
@@ -104,6 +105,21 @@ describe("useChatRead automatic reads", () => {
     await settle(0);
     expect(latest.bots.find((bot) => bot.id === "bot-a")?.unread).toBe(false);
     expect(latest.read.unreadAfterSeq).toBe(5);
+  });
+
+  it("reads an open bot again once its snooze ends", async () => {
+    const snoozed = {
+      id: "bot-s",
+      unread: false,
+      snoozedUntil: new Date(1000).toISOString(),
+    } as Bot;
+    await open({ active: snoozed, now: 0 });
+    await settle(0);
+    await open({ active: snoozed, now: 2000 });
+    expect(sent()).toEqual([
+      ["markRead", "bot-s"],
+      ["markRead", "bot-s"],
+    ]);
   });
 
   it("skips a queued bot read once the window loses focus", async () => {

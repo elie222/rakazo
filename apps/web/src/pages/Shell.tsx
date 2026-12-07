@@ -1,22 +1,13 @@
 import { Trans } from "@lingui/react/macro";
 import type { Bot } from "@rakazo/contracts";
 import { hasLab } from "@rakazo/contracts";
-import { chatWoke } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import { Button } from "@rakazo/ui-web";
 import { useIsMobile } from "@rakazo/ui-web/hooks/use-mobile";
 import { useQuery } from "@tanstack/react-query";
 import { Plus } from "lucide-react";
 import type { Ref } from "react";
-import {
-  Suspense,
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { Suspense, useCallback, useLayoutEffect, useRef, useState } from "react";
 import { useParams } from "react-router-dom";
 import { CallCard } from "../components/call/CallCard";
 import { IncomingCall } from "../components/call/IncomingCall";
@@ -31,7 +22,7 @@ import { desktopBridge } from "../lib/platform/desktop";
 import { usePreloadRecoveryState } from "../lib/platform/preload-recovery";
 import { botsSidebarDensityPreference } from "../lib/preferences/bots-sidebar-density-pref";
 import { chatPreferencesQuery, useChatPreferences } from "../lib/preferences/chat-preferences";
-import { queryClient, spaceQueries } from "../lib/query/query";
+import { spaceQueries } from "../lib/query/query";
 import type { RpcClient } from "../lib/query/rpc";
 import { createSpaceRpc, selectedSpaceId } from "../lib/query/rpc";
 import { SpaceRpcProvider } from "../lib/query/space-rpc";
@@ -39,20 +30,12 @@ import { InboundOriginProvider } from "../lib/routines/inbound-url";
 import { useRailSpaceSwitch } from "./shell/app-rail";
 import type { CreateBotDialogInput } from "./shell/bots/create-bot-dialog";
 import { createBotInSpace } from "./shell/bots/create-bot-in-space";
-import { useTeaching } from "./shell/bots/use-teaching";
+import { useRecordingSkill, useTeaching } from "./shell/bots/use-teaching";
 import { ChatColumn } from "./shell/chat/chat-column";
 import { useChatMenu } from "./shell/chat/chat-context-menu";
 import { ChatHeader } from "./shell/chat/chat-header";
-import {
-  chatTaskLayout,
-  collectTaskThreads,
-  needsYouCount,
-  TaskThreadsContext,
-  taskThreadReplyIds,
-  useResolvedTasks,
-} from "./shell/chat/tasks/task-model";
-import { groupTaskBots, sendTaskMessage } from "./shell/chat/tasks/task-thread-send";
-import { TaskThreadsPanel } from "./shell/chat/tasks/task-threads-panel";
+import { ShellTasksPanel } from "./shell/chat/tasks/shell-tasks-panel";
+import { TaskThreadsContext } from "./shell/chat/tasks/task-model";
 import { Transcript } from "./shell/chat/transcript";
 import { useChatRead } from "./shell/chat/use-chat-read";
 import { useMessageActions } from "./shell/chat/use-message-actions";
@@ -273,18 +256,7 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
     activeBotId,
     openVoiceSettings: () => openSettings("voice"),
   });
-  const read = useChatRead({ rpc, active, groupId, activeGroup, setBots, setGroups });
-  // A chat that wakes while it is open is already seen: read it, which ends the snooze.
-  const openChatWoke = active
-    ? chatWoke(active, snoozeNow)
-    : activeGroup
-      ? chatWoke(activeGroup, snoozeNow)
-      : false;
-  useEffect(() => {
-    if (!openChatWoke) return;
-    if (groupId) read.markGroupReadOnReply(groupId);
-    else if (active) read.markBotReadIfVisible(active.id);
-  }, [openChatWoke]);
+  const read = useChatRead({ rpc, active, groupId, activeGroup, snoozeNow, setBots, setGroups });
   const {
     refreshThread,
     refreshGroupThread,
@@ -336,14 +308,7 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
     setPanel,
     messageProviders: messagingProviders,
   });
-  // Until this visit's read lands, a bot shows the skills it had last time.
-  const activeTaughtSkills = !active
-    ? []
-    : thread.taughtSkillsBotId === active.id
-      ? thread.taughtSkills
-      : (queryClient.getQueryData(queries.skills.list.queryKey({ input: { botId: active.id } })) ??
-        []);
-  const recordingSkill = activeTaughtSkills.find((skill) => skill.status === "recording") ?? null;
+  const recordingSkill = useRecordingSkill(thread, active, queries);
   const modelShortcuts = useComposerModelShortcuts({
     botId: inGroup ? undefined : active?.id,
     enabled: chatPreferences.composerModelPicker && !recordingSkill,
@@ -424,58 +389,10 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
     activeGroup,
     bots,
     archivedBots,
+    rightPanel,
     meId: userId,
   });
   const { activeSnapshot, transcript, composerRunning } = view;
-  // Background helpers show as task threads: a row in the chat that opens in the side panel.
-  // In a group, each task is one bot's: its members, and any bot that left, mark whose.
-  const taskBots = useMemo(() => {
-    const messages = activeSnapshot?.messages ?? [];
-    const owners = messages.flatMap((message) =>
-      message.blocks.some((block) => block.kind === "subagent") ? [message.botId] : [],
-    );
-    return groupTaskBots(inGroup ? activeGroup : null, owners, [...bots, ...archivedBots]);
-  }, [activeSnapshot?.messages, inGroup, activeGroup, bots, archivedBots]);
-  const tasks = useMemo(
-    () => collectTaskThreads(activeSnapshot?.messages ?? [], taskBots),
-    [activeSnapshot?.messages, taskBots],
-  );
-  const needsInput = useMemo(
-    () =>
-      new Set(tasks.flatMap((task) => (task.run === "working" && task.ask ? [task.agentId] : []))),
-    [tasks],
-  );
-  const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
-  const [resolvedTasks, toggleResolvedTask] = useResolvedTasks();
-  const taskLayout = useMemo(
-    () => chatTaskLayout(activeSnapshot?.messages ?? [], tasks),
-    [activeSnapshot?.messages, tasks],
-  );
-  const taskThreads = useMemo(
-    () => ({
-      selectedId: panel === "tasks" ? selectedTaskId : null,
-      open: (agentId: string) => {
-        setSelectedTaskId(agentId);
-        setPanel("tasks");
-      },
-      resolved: resolvedTasks,
-      needsInput,
-      layout: taskLayout,
-    }),
-    [panel, selectedTaskId, setPanel, resolvedTasks, needsInput, taskLayout],
-  );
-  // Replies to a helper live in its thread, and a task shares its line with the others its
-  // message started, so the chat leaves those messages out.
-  const chatTranscript = useMemo(() => {
-    const inThreads = taskThreadReplyIds(tasks);
-    for (const id of taskLayout.hidden) inThreads.add(id);
-    return inThreads.size
-      ? {
-          ...transcript,
-          messages: transcript.messages.filter((message) => !inThreads.has(message.id)),
-        }
-      : transcript;
-  }, [tasks, taskLayout, transcript]);
   const { composerMentionTargets, footerLogos, setFooterLogos } = useComposerMentions({
     rpc,
     queries,
@@ -829,16 +746,7 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
             onOpenNavigation={() => setMobileSidebarOpen(true)}
             onTogglePanel={toggleChatPanel}
             onCall={openCall}
-            tasks={{
-              total: tasks.length,
-              working: tasks.filter((task) => task.run === "working").length,
-              needsYou: needsYouCount(tasks, resolvedTasks),
-              open: panel === "tasks",
-              onToggle: () => {
-                setSelectedTaskId(null);
-                setPanel(panel === "tasks" ? null : "tasks");
-              },
-            }}
+            tasks={view.tasks.header}
           />
         }
         composer={
@@ -888,7 +796,6 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
             onScrollRequestHandled={clearScrollRequest}
             {...view.transcriptProps}
             {...composer.transcriptProps}
-            transcript={chatTranscript}
             markedUnreadMessageId={read.markedUnreadMessageId}
             showToolActivity={showToolActivity}
             unreadAfterSeq={read.unreadAfterSeq}
@@ -951,42 +858,14 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
         onOverlays={setPanelOverlays}
         computerOpen={computerOpen}
         tasksPanel={
-          <TaskThreadsPanel
-            tasks={tasks}
-            selectedId={selectedTaskId}
-            onSelect={setSelectedTaskId}
-            onClose={() => setPanel(null)}
-            resolved={resolvedTasks}
-            onToggleResolved={toggleResolvedTask}
-            onStop={(task) =>
-              task.botId && task.messageId
-                ? rpc.threads.stopHelper({ botId: task.botId, messageId: task.messageId })
-                : Promise.resolve()
-            }
-            onReply={async (task, text, files) => {
-              await sendTaskMessage(
-                rpc,
-                groupId ? { groupId } : { botId: task.botId ?? active?.id ?? "" },
-                {
-                  text,
-                  files,
-                  replyToMessageId: task.messageId,
-                },
-                shellSpaceId,
-              );
-              await refreshActiveThread().catch(() => undefined);
-            }}
-            voice={
-              bootstrapMe?.phoneCallsEnabled
-                ? { transcribe: voiceStatus ? Boolean(voiceStatus.transcribe) : undefined }
-                : null
-            }
-            artifactTarget={groupId ? { groupId } : active ? { botId: active.id } : undefined}
-            members={taskBots}
-            onShowInChat={(messageId) => {
-              if (panelCoversChat) setPanel(null);
-              jumpToReplyMessage(messageId);
-            }}
+          <ShellTasksPanel
+            state={view.tasks}
+            chat={groupId ? { groupId } : active ? { botId: active.id } : undefined}
+            phoneCalls={Boolean(bootstrapMe?.phoneCallsEnabled)}
+            voiceStatus={voiceStatus}
+            coversChat={panelCoversChat}
+            onRefresh={refreshActiveThread}
+            onShowInChat={jumpToReplyMessage}
           />
         }
         computerPanel={
@@ -1108,7 +987,7 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
       {initialBotsLoaded || initialLoadFailed ? (
         <InboundOriginProvider value={bootstrapMe?.inboundOrigin}>
           <PagesProvider value={pages}>
-            <TaskThreadsContext value={taskThreads}>{shell}</TaskThreadsContext>
+            <TaskThreadsContext value={view.tasks.context}>{shell}</TaskThreadsContext>
           </PagesProvider>
         </InboundOriginProvider>
       ) : (

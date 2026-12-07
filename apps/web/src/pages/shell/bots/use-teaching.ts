@@ -7,6 +7,22 @@ import { queryClient } from "../../../lib/query/query";
 import type { createSpaceRpc } from "../../../lib/query/rpc";
 import type { useThreadState } from "../chat/use-thread-state";
 
+/** The skill being taught to the open bot, if one is recording. */
+export function useRecordingSkill(
+  thread: ReturnType<typeof useThreadState>,
+  active: { id: string } | undefined,
+  queries: ReturnType<typeof spaceQueries>,
+) {
+  // Until this visit's read lands, a bot shows the skills it had last time.
+  const taughtSkills = !active
+    ? []
+    : thread.taughtSkillsBotId === active.id
+      ? thread.taughtSkills
+      : (queryClient.getQueryData(queries.skills.list.queryKey({ input: { botId: active.id } })) ??
+        []);
+  return taughtSkills.find((skill) => skill.status === "recording") ?? null;
+}
+
 /**
  * Stopping a skill being taught on the computer, and reading its state back once the computer
  * recovers. Both act on the bot open now, read through `activeBotId`.

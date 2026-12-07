@@ -4,6 +4,11 @@ import { cn } from "@rakazo/ui-web/lib/utils";
 import type { ReactNode } from "react";
 import type { TaskBot, TaskThread, TaskThreadState } from "./task-model";
 
+/** Only a question waiting on the reader and a failure take a colour. */
+export function stateTone(state: TaskThreadState) {
+  return state === "input" ? "text-warning" : state === "failed" ? "text-destructive" : undefined;
+}
+
 export function StateLabel({ state }: { state: TaskThreadState }) {
   switch (state) {
     case "working":

@@ -1,6 +1,8 @@
-import { Trans, useLingui } from "@lingui/react/macro";
+import { useLingui } from "@lingui/react/macro";
+import { toast } from "@rakazo/ui-web";
 import { CornerDownLeft, Paperclip, Plus, X } from "lucide-react";
 import { useRef, useState } from "react";
+import { errorText } from "../../../../lib/query/user-error";
 import { HoldToTalkControls, HoldToTalkStrip, useHoldToTalk } from "../../composer/hold-to-talk";
 
 /** Hold-to-talk is offered where the account can dictate; transcribe picks the server's recognizer. */
@@ -27,7 +29,6 @@ export function ReplyBox({
   const [text, setText] = useState("");
   const [files, setFiles] = useState<File[]>([]);
   const [sending, setSending] = useState(false);
-  const [failed, setFailed] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
   const field = useRef<HTMLTextAreaElement>(null);
   const disabled = !onSend;
@@ -45,13 +46,12 @@ export function ReplyBox({
     const value = text.trim();
     if ((!value && files.length === 0) || !onSend || sending) return;
     setSending(true);
-    setFailed(false);
     try {
       await onSend(value, files);
       setText("");
       setFiles([]);
-    } catch {
-      setFailed(true);
+    } catch (error) {
+      toast.error(errorText(error, t`Couldn't send. Try again.`));
     } finally {
       setSending(false);
     }
@@ -151,11 +151,6 @@ export function ReplyBox({
           )}
         </div>
       </div>
-      {failed ? (
-        <p role="alert" className="px-4 pt-1.5 text-body-sm text-destructive">
-          <Trans>Couldn't send. Try again.</Trans>
-        </p>
-      ) : null}
     </form>
   );
 }

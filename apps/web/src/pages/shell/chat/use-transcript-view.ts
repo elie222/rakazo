@@ -11,7 +11,9 @@ import {
 import type { GroupAvatarMember } from "@rakazo/ui-web";
 import { useCallback, useMemo } from "react";
 import type { ArtifactTarget } from "../../../lib/pages/artifact-open";
+import type { useRightPanel } from "../use-right-panel";
 import { FALLBACK_BOT_COLOR } from "./chat-shared";
+import { useShellTasks } from "./tasks/use-shell-tasks";
 import { resolveTranscriptMemberName as groupTranscriptMemberName } from "./transcript-member-name";
 
 /** What the open chat's transcript shows: its snapshot, the runs working in it, and who is who. */
@@ -23,6 +25,7 @@ export function useTranscriptView({
   activeGroup,
   bots,
   archivedBots,
+  rightPanel,
   meId,
 }: {
   snapshot: ThreadSnapshot | null;
@@ -32,6 +35,7 @@ export function useTranscriptView({
   activeGroup: Group | undefined;
   bots: Bot[];
   archivedBots: Bot[];
+  rightPanel: Pick<ReturnType<typeof useRightPanel>, "panel" | "setPanel">;
   meId: string | undefined;
 }) {
   const activeSnapshot = inGroup
@@ -88,16 +92,25 @@ export function useTranscriptView({
       }),
     [archivedBots, bots, transcriptMembers],
   );
+  const tasks = useShellTasks({
+    messages: activeSnapshot?.messages,
+    group: inGroup ? activeGroup : undefined,
+    bots,
+    archivedBots,
+    ...rightPanel,
+    transcript,
+  });
   return {
     activeSnapshot,
     transcript,
+    tasks,
     artifactTarget,
     composerRunning: currentRuns.some((run) => isActive(run.status)),
     resolveBot,
     resolveMemberName,
     /** What the transcript draws from the open chat's snapshot. */
     transcriptProps: {
-      transcript,
+      transcript: tasks.chatTranscript,
       artifactTarget,
       olderCursor: activeSnapshot?.olderCursor ?? null,
       answerableAskIds,

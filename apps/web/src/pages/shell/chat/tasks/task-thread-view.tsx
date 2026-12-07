@@ -7,6 +7,7 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
+  SectionHeading,
 } from "@rakazo/ui-web";
 import { cn } from "@rakazo/ui-web/lib/utils";
 import { ChevronLeft, Ellipsis, FileText, ImageIcon, NotebookText, X } from "lucide-react";
@@ -17,7 +18,15 @@ import { useNearViewport } from "../../../../lib/use-near-viewport";
 import { Checklist, TypingDots } from "./task-checklist";
 import type { TaskOutput, TaskThread } from "./task-model";
 import { displayState, isHandoff, isOutput, messageText, taskSteps } from "./task-model";
-import { BotBubble, BotMark, iconButton, StateLabel, taskBot, UserBubble } from "./task-parts";
+import {
+  BotBubble,
+  BotMark,
+  iconButton,
+  StateLabel,
+  stateTone,
+  taskBot,
+  UserBubble,
+} from "./task-parts";
 import { ReplyBox } from "./task-reply-box";
 import type { PanelProps } from "./task-threads-panel";
 
@@ -217,27 +226,15 @@ export function TaskThreadView({
           <ChevronLeft aria-hidden size={20} strokeWidth={1.75} />
         </button>
         <div className="min-w-0 flex-1 ps-0.5">
-          <h2 className="truncate text-body-lg font-medium text-foreground" dir="auto">
+          <SectionHeading as="h2" className="truncate" dir="auto">
             {task.block.name}
-          </h2>
+          </SectionHeading>
           <p
             data-testid="task-thread-status"
-            className="flex min-w-0 items-center gap-1.5 text-body-sm text-muted-foreground"
+            className="flex min-w-0 items-center gap-2 text-body-sm text-muted-foreground"
           >
-            {owner ? (
-              <>
-                <BotMark bot={owner} small />
-                <span aria-hidden="true">·</span>
-              </>
-            ) : null}
-            <span
-              data-testid="task-thread-state"
-              className={cn(
-                "shrink-0",
-                state === "input" && "text-warning",
-                state === "failed" && "text-destructive",
-              )}
-            >
+            {owner ? <BotMark bot={owner} small /> : null}
+            <span data-testid="task-thread-state" className={cn("shrink-0", stateTone(state))}>
               <StateLabel state={state} />
             </span>
           </p>

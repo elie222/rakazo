@@ -20,6 +20,11 @@ vi.mock("@lingui/react/macro", () => ({
       ),
   }),
 }));
+const toastError = vi.hoisted(() => vi.fn());
+vi.mock("@rakazo/ui-web", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@rakazo/ui-web")>()),
+  toast: { error: toastError },
+}));
 vi.mock("@rakazo/chat-ui/web", () => ({
   ChatMarkdown: ({ children }: { children: string }) => <p>{children}</p>,
 }));
@@ -334,6 +339,24 @@ describe("TaskThreadsPanel", () => {
     const back = view.container.querySelector<HTMLButtonElement>('button[aria-label="All tasks"]');
     flushSync(() => back?.click());
     expect(onSelect).toHaveBeenCalledExactlyOnceWith(null);
+    view.unmount();
+  });
+
+  it("keeps the words and tells the reader in a toast when a reply fails to send", async () => {
+    toastError.mockClear();
+    const onReply = vi.fn(async () => {
+      throw new Error("offline");
+    });
+    const view = mount(
+      <TaskThreadsPanel {...panel} tasks={tasks} selectedId="agent-1" onReply={onReply} />,
+    );
+    const field = view.container.querySelector("textarea");
+    if (!field) throw new Error("no reply box");
+    type(field, "Mornings only");
+    const send = view.container.querySelector<HTMLButtonElement>('button[aria-label="Send"]');
+    flushSync(() => send?.click());
+    await vi.waitFor(() => expect(toastError).toHaveBeenCalledOnce());
+    expect(field.value).toBe("Mornings only");
     view.unmount();
   });
 
@@ -795,7 +818,7 @@ describe("chat layout", () => {
       </TaskThreadsContext>,
     );
     const toggle = view.get("task-cluster-toggle");
-    expect(toggle?.textContent).toBe("3 tasks·2 need you");
+    expect(toggle?.textContent).toBe("3 tasks2 need you");
     expect(toggle?.getAttribute("aria-expanded")).toBe("false");
     expect(view.get("task-thread-row")).toBeNull();
     flushSync(() => toggle?.click());

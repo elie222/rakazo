@@ -5,7 +5,7 @@ import type { ReactNode } from "react";
 import { useState } from "react";
 import type { HelperBlock, TaskThread, TaskThreadState } from "./task-model";
 import { taskThreadState, useTaskThreads } from "./task-model";
-import { StateLabel } from "./task-parts";
+import { StateLabel, stateTone } from "./task-parts";
 
 function rowState(block: HelperBlock, threads: ReturnType<typeof useTaskThreads>): TaskThreadState {
   const run = taskThreadState(block);
@@ -54,11 +54,7 @@ function TaskLine({ block, className }: { block: HelperBlock; className?: string
         </span>
         <span
           data-testid="task-thread-state"
-          className={cn(
-            "shrink-0 whitespace-nowrap text-faint-foreground",
-            state === "input" && "text-warning",
-            state === "failed" && "text-destructive",
-          )}
+          className={cn("shrink-0 whitespace-nowrap text-faint-foreground", stateTone(state))}
         >
           <StateLabel state={state} />
         </span>
@@ -78,7 +74,7 @@ function Elbow() {
   );
 }
 
-/** "3 tasks · 1 needs you": what the line holds, and the one thing about it that matters. */
+/** "3 tasks", then "1 needs you": what the line holds, and the one thing about it that matters. */
 function ClusterSummary({ states, end }: { states: TaskThreadState[]; end: ReactNode }) {
   const count = (...wanted: TaskThreadState[]) =>
     states.filter((state) => wanted.includes(state)).length;
@@ -97,10 +93,7 @@ function ClusterSummary({ states, end }: { states: TaskThreadState[]; end: React
         data-testid="task-cluster-state"
         className={cn("inline-flex min-w-0 items-center text-faint-foreground", tone)}
       >
-        <span aria-hidden="true" className="me-2 shrink-0 text-faint-foreground">
-          ·
-        </span>
-        <span className="min-w-0 truncate">
+        <span className="ms-2 min-w-0 truncate">
           {waiting > 0 ? (
             <Plural value={waiting} one="# needs you" other="# need you" />
           ) : working > 0 ? (

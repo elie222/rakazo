@@ -1,12 +1,12 @@
 import { Plural, Trans, useLingui } from "@lingui/react/macro";
-import { BotAvatar, OptionSelect } from "@rakazo/ui-web";
+import { BotAvatar, OptionSelect, SectionHeading } from "@rakazo/ui-web";
 import { cn } from "@rakazo/ui-web/lib/utils";
 import { ChevronDown, Search, X } from "lucide-react";
 import { useMemo, useState } from "react";
 import type { ArtifactTarget } from "../../../../lib/pages/artifact-open";
 import type { TaskBot, TaskThread, TaskThreadState } from "./task-model";
 import { displayState } from "./task-model";
-import { iconButton, StateLabel, taskBot } from "./task-parts";
+import { iconButton, StateLabel, stateTone, taskBot } from "./task-parts";
 import type { TaskVoice } from "./task-reply-box";
 import { TaskThreadView } from "./task-thread-view";
 
@@ -170,14 +170,7 @@ function TaskThreadList({
           ) : null}
           {waits ? (
             <span
-              className={cn(
-                "shrink-0 text-body-sm",
-                state === "input"
-                  ? "text-warning"
-                  : state === "failed"
-                    ? "text-destructive"
-                    : "text-muted-foreground",
-              )}
+              className={cn("shrink-0 text-body-sm", stateTone(state) ?? "text-muted-foreground")}
             >
               <NeedHint state={state} />
             </span>
@@ -193,7 +186,7 @@ function TaskThreadList({
       </li>
     );
   };
-  const heading = "px-2.5 pt-4 pb-1 text-body-sm text-faint-foreground first:pt-0";
+  const heading = "px-2.5 pt-4 pb-1 first:pt-0";
   return (
     <section
       data-testid="task-threads-panel"
@@ -202,9 +195,9 @@ function TaskThreadList({
     >
       <header className="sticky top-0 z-10 -mx-5 bg-background px-5 pt-3 pb-3 md:pt-2 md:pb-4">
         <div className="flex h-9 items-center gap-1">
-          <h2 className="min-w-0 flex-1 truncate text-body-lg font-medium text-foreground">
+          <SectionHeading as="h2" className="min-w-0 flex-1 truncate">
             <Trans>Tasks</Trans>
-          </h2>
+          </SectionHeading>
           {several ? (
             <OptionSelect
               size="sm"
@@ -272,17 +265,17 @@ function TaskThreadList({
         ) : null}
         {needsYou.length > 0 ? (
           <>
-            <h3 data-testid="task-group-needs-you" className={heading}>
+            <SectionHeading variant="label" data-testid="task-group-needs-you" className={heading}>
               <Trans>Needs you</Trans>
-            </h3>
+            </SectionHeading>
             <ul>{needsYou.map(row)}</ul>
           </>
         ) : null}
         {running.length > 0 ? (
           <>
-            <h3 data-testid="task-group-running" className={heading}>
+            <SectionHeading variant="label" data-testid="task-group-running" className={heading}>
               <Trans>In progress</Trans>
-            </h3>
+            </SectionHeading>
             <ul>{running.map(row)}</ul>
           </>
         ) : null}

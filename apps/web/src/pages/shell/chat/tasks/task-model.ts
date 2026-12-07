@@ -385,7 +385,7 @@ export function useResolvedTasks() {
  * Present while the chat shows helpers as task threads: a row in the chat that opens the helper's
  * thread in the side panel. Without it the helper card folds open in place, as before.
  */
-export const TaskThreadsContext = createContext<{
+export type TaskThreadsValue = {
   selectedId: string | null;
   open: (agentId: string) => void;
   resolved: ReadonlySet<string>;
@@ -393,7 +393,9 @@ export const TaskThreadsContext = createContext<{
   needsInput?: ReadonlySet<string>;
   /** Which tasks share a line in the chat, and which stay out of it. */
   layout?: ChatTaskLayout;
-} | null>(null);
+};
+
+export const TaskThreadsContext = createContext<TaskThreadsValue | null>(null);
 
 export function useTaskThreads() {
   return use(TaskThreadsContext);
