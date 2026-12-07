@@ -459,6 +459,20 @@ describe("reconcileStuckWork", () => {
     );
   });
 
+  it("stays silent on a failed mute lookup when the bot is off by its own switch", async () => {
+    vi.stubEnv("STUCK_WORK_NOTIFY_AFTER_MS", String(10 * 60 * 1000));
+    const run = candidate("waiting_takeover", 0.4);
+    run.bot.notifyOnFinish = false;
+    const prisma = noticePrisma(run, []);
+    vi.mocked(prisma.threadRead.findMany).mockRejectedValueOnce(new Error("down"));
+    const { jobs } = publisher();
+    const { provider, send } = notifications();
+
+    await reconcileStuckWork({ prisma, jobs, notifications: provider, now, batchSize: 100 });
+
+    expect(send).not.toHaveBeenCalled();
+  });
+
   it("does not record a reminder when nothing can deliver it", async () => {
     const run = candidate("queued", 5);
     const prisma = noticePrisma(run, []);

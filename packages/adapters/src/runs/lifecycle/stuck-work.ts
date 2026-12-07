@@ -194,8 +194,9 @@ async function noticesEnabled(
     },
   );
   const mutedByDefault = chatMutedByDefault(run.bot, run.thread.groupId);
-  // Unread: an expiry must not wait on a retry, while a reminder can afford to stay quiet.
-  if (!holds) return ownerAttention;
+  // Unread: an expiry must not wait on a retry, while a reminder can afford to stay quiet. A
+  // bot silent by its own switch stays silent, as it does for the push.
+  if (!holds) return ownerAttention && !mutedByDefault;
   const muted = holds.get(run.userId)?.muted;
   return ownerAttention ? runAttentionHears({ muted, mutedByDefault }) : !(muted ?? mutedByDefault);
 }

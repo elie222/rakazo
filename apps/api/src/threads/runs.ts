@@ -72,7 +72,6 @@ export function activityPreview(
   };
 }
 
-/** A run of the viewer's own that needs them: it waits on them or failed. */
 /** The run states the server alerts only the owner about. */
 function needsAttention(status: string): boolean {
   return isRunWaitingOnUser(status) || status === "failed";
