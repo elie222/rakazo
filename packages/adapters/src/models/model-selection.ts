@@ -823,8 +823,6 @@ export async function validateBotModelChange(
     thinkingLevel?: string | null;
     /** The member's own connection to run the model on. */
     credentialId?: string | null;
-    /** A collaborator editing a shared bot can validate against their own serving connection. */
-    thinkingCredentialId?: string | null;
     current?: { provider: string | null; model: string | null; credentialId?: string | null };
   },
 ): Promise<BotModelChangeResult> {
@@ -921,10 +919,7 @@ export async function validateBotModelChange(
         scope,
         effectiveProvider,
         effectiveModelId,
-        {
-          credentialId:
-            input.thinkingCredentialId === undefined ? credentialId : input.thinkingCredentialId,
-        },
+        changing ? { credentialId } : { preferredCredentialId: credentialId },
       );
       if (allowed && !allowed.includes(thinkingLevel)) {
         return { ok: false, error: `Thinking level must be one of: ${allowed.join(", ")}` };

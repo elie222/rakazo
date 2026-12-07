@@ -1182,7 +1182,7 @@ describe("bot model auth on save", () => {
     pinReasoning: boolean;
     automaticReasoning: boolean;
     otherOwner?: boolean;
-    missingPin?: boolean;
+    unavailablePin?: boolean;
   }) {
     return saveDeps({
       modelId: "shared-model",
@@ -1193,7 +1193,7 @@ describe("bot model auth on save", () => {
         ...(options.otherOwner ? { userId: "bot-owner" } : {}),
       },
       credentials: {
-        ...(!options.otherOwner && !options.missingPin
+        ...(!options.unavailablePin
           ? { pinned: { secretId: "secret-pinned", reasoning: options.pinReasoning } }
           : {}),
         automatic: { secretId: "secret-automatic", reasoning: options.automaticReasoning },
@@ -1244,6 +1244,7 @@ describe("bot model auth on save", () => {
       pinReasoning: true,
       automaticReasoning: false,
       otherOwner: true,
+      unavailablePin: true,
     });
     const response = await call(handler, "bots/update", {
       botId: "bot-1",
@@ -1261,16 +1262,19 @@ describe("bot model auth on save", () => {
     expect(secretFindFirst).not.toHaveBeenCalled();
   });
 
-  it("does not substitute an automatic connection for a missing named pin", async () => {
+  it("uses the owner's own serving connection when another member set the saved pin", async () => {
     const { handler, botUpdate, secretFindFirst } = pinnedCompatible({
       pinReasoning: true,
       automaticReasoning: true,
-      missingPin: true,
+      unavailablePin: true,
     });
     const response = await call(handler, "bots/update", { botId: "bot-1", thinkingLevel: "high" });
-    expect(response.status).toBe(400);
-    expect(secretFindFirst).not.toHaveBeenCalled();
-    expect(botUpdate).not.toHaveBeenCalled();
+    expect(response.status).toBe(200);
+    expect(secretFindFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ id: "secret-automatic", userId: actor.userId }),
+      }),
+    );
 
     const reset = await call(handler, "bots/update", { botId: "bot-1", thinkingLevel: null });
     expect(reset.status).toBe(200);
@@ -1284,10 +1288,13 @@ describe("bot model auth on save", () => {
       pinReasoning: false,
       automaticReasoning: true,
       otherOwner: true,
+      unavailablePin: true,
     });
     const response = await call(handler, "bots/update", { botId: "bot-1", thinkingLevel: "high" });
     expect(response.status).toBe(200);
-    expect(credentialFindFirst).not.toHaveBeenCalled();
+    expect(credentialFindFirst).toHaveBeenCalledWith(
+      expect.objectContaining({ where: expect.objectContaining({ userId: actor.userId }) }),
+    );
     expect(secretFindFirst).toHaveBeenCalledWith(
       expect.objectContaining({
         where: expect.objectContaining({ id: "secret-automatic", userId: actor.userId }),
@@ -1295,6 +1302,27 @@ describe("bot model auth on save", () => {
     );
     expect(botUpdate).toHaveBeenCalledWith(
       expect.objectContaining({ data: expect.objectContaining({ thinkingLevel: "high" }) }),
+    );
+  });
+
+  it("rejects a thinking change when the model pin changes before commit", async () => {
+    const { handler, botUpdate } = pinnedCompatible({
+      pinReasoning: true,
+      automaticReasoning: false,
+    });
+    botUpdate.mockRejectedValueOnce({ code: "P2025" });
+    const response = await call(handler, "bots/update", { botId: "bot-1", thinkingLevel: "high" });
+    expect(response.status).toBe(409);
+    expect(botUpdate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          AND: {
+            modelProvider: "openai-compatible",
+            modelId: "shared-model",
+            modelCredentialId: "pinned",
+          },
+        }),
+      }),
     );
   });
 

@@ -10,7 +10,7 @@ type ModelSettings = Pick<Bot, "modelProvider" | "modelId" | "modelCredentialId"
 export async function validateBotModelUpdate(
   deps: Parameters<typeof validateBotModelChange>[0],
   actor: Pick<Actor, "userId" | "spaceId">,
-  existing: ModelSettings & Pick<Bot, "userId">,
+  existing: ModelSettings,
   input: Partial<ModelSettings>,
 ) {
   const { modelProvider, modelId, thinkingLevel } = existing;
@@ -38,7 +38,6 @@ export async function validateBotModelUpdate(
     thinkingLevel: level,
     credentialId,
     current: { provider: modelProvider, model: modelId, credentialId: savedConnection },
-    ...(sameModel && existing.userId !== actor.userId ? { thinkingCredentialId: null } : {}),
   });
   if (!result.ok) throw new ORPCError("BAD_REQUEST", { message: result.error });
   return { provider, model, thinkingLevel: level };

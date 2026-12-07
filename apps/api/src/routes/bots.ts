@@ -472,6 +472,13 @@ export function botsRoutes(ctx: RouterContext) {
           : input.avatarSet;
         const compareAvatar =
           input.expectedColor !== undefined || input.expectedAvatarSet !== undefined;
+        const expectedModel = thinkingLevel
+          ? {
+              modelProvider: existing.modelProvider,
+              modelId: existing.modelId,
+              modelCredentialId: existing.modelCredentialId ?? null,
+            }
+          : undefined;
         const updated = await commitBotUpdate({
           prisma: deps.prisma,
           notify: (threadId, seq) => deps.events.notify(threadId, seq),
@@ -484,6 +491,7 @@ export function botsRoutes(ctx: RouterContext) {
             input.dailyCheckIns !== undefined ||
             input.replyMode !== undefined,
           expectedInstructions: input.expectedInstructions,
+          expectedModel,
           expectedSettings: {
             ...input.expectedSettings,
             color: input.expectedColor,
@@ -542,6 +550,8 @@ export function botsRoutes(ctx: RouterContext) {
               "CONFLICT",
               "Settings changed; review the current settings first.",
             );
+          if (expectedModel && isRecordNotFound(error))
+            throw new ClientError("CONFLICT", "Model settings changed. Try again.");
           throw error;
         });
         if (!updated) throw new ClientError("CONFLICT", "Avatar changed. Open the editor again.");
