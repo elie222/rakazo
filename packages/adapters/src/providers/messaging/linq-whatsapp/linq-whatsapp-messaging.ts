@@ -1,0 +1,199 @@
+import type { MessagingOutbound } from "@rakazo/adapter-kit";
+import { z } from "zod";
+import type { MessagingPlatform } from "../../../messaging/chat-sdk-surface.js";
+import type { DeploymentMessagingProviderCodec } from "../../../messaging/deployment-messaging-settings.js";
+import { splitMarkdown } from "../../../messaging/markdown-split.js";
+import type { MessagingMountContext } from "../../../messaging/messaging-platform-descriptor.js";
+import { defineMessagingPlatform } from "../../../messaging/messaging-platform-descriptor.js";
+import {
+  isPermanentLinqWhatsAppSendError,
+  LINQ_WHATSAPP_TEXT_LIMIT,
+  LINQ_WHATSAPP_WINDOW_MS,
+  LinqWhatsAppAdapter,
+  linqWhatsAppSentAt,
+} from "./linq-whatsapp-adapter.js";
+import {
+  isWhatsAppRecipientEligible,
+  normalizeWhatsAppE164,
+  parseWhatsAppAllowedMarkets,
+  parseWhatsAppAllowedRecipients,
+} from "./linq-whatsapp-eligibility.js";
+import { parseLinqWhatsAppStatuses } from "./linq-whatsapp-webhook.js";
+
+interface LinqWhatsAppConnectionConfig {
+  provider: "linq-whatsapp";
+  enabled: boolean;
+  apiKey: string;
+  signingSecret: string;
+  previousSigningSecret?: string | undefined;
+  phoneNumber: string;
+  allowedMarkets: string[];
+  allowedRecipients?: string[] | undefined;
+  baseUrl?: string | undefined;
+}
+
+const LinqWhatsAppConnectionConfigSchema = z.object({
+  provider: z.literal("linq-whatsapp"),
+  enabled: z.boolean().default(true),
+  apiKey: z.string().trim().min(1).max(16_384),
+  signingSecret: z.string().trim().min(1).max(16_384),
+  previousSigningSecret: z.string().trim().min(1).max(16_384).optional(),
+  phoneNumber: z
+    .string()
+    .trim()
+    .transform((value, ctx) => {
+      const normalized = normalizeWhatsAppE164(value);
+      if (!normalized) {
+        ctx.addIssue({ code: "custom", message: "phoneNumber must be E.164" });
+        return z.NEVER;
+      }
+      return normalized;
+    }),
+  allowedMarkets: z.union([z.string(), z.array(z.string())]).transform((value, ctx) => {
+    try {
+      return parseWhatsAppAllowedMarkets(value);
+    } catch (error) {
+      ctx.addIssue({
+        code: "custom",
+        message: error instanceof Error ? error.message : "Invalid allowedMarkets",
+      });
+      return z.NEVER;
+    }
+  }),
+  allowedRecipients: z
+    .union([z.string(), z.array(z.string())])
+    .optional()
+    .transform((value, ctx) => {
+      if (value === undefined) return undefined;
+      try {
+        const parsed = parseWhatsAppAllowedRecipients(value);
+        return parsed.length > 0 ? parsed : undefined;
+      } catch (error) {
+        ctx.addIssue({
+          code: "custom",
+          message: error instanceof Error ? error.message : "Invalid allowedRecipients",
+        });
+        return z.NEVER;
+      }
+    }),
+  baseUrl: z
+    .string()
+    .trim()
+    .url()
+    .refine((value) => value.startsWith("https://") || value.startsWith("http://"))
+    .optional(),
+});
+
+function splitLinqWhatsAppReply(body: string): string[] {
+  return splitMarkdown(body, { limit: LINQ_WHATSAPP_TEXT_LIMIT, sent: (part) => [part] });
+}
+
+export const linqWhatsappOutbound: MessagingOutbound = {
+  markdown: false,
+  split: splitLinqWhatsAppReply,
+  windowMs: LINQ_WHATSAPP_WINDOW_MS,
+};
+
+/**
+ * Deployment-owned encrypted Linq WhatsApp connection stored independently from `linq` texting in
+ * `integration_provider_configs`, so WhatsApp can be paused or rolled back without disrupting SMS/iMessage.
+ */
+export const linqWhatsappDeploymentCodec: DeploymentMessagingProviderCodec<LinqWhatsAppConnectionConfig> =
+  {
+    provider: "linq-whatsapp",
+    parse: (raw) => LinqWhatsAppConnectionConfigSchema.parse(raw),
+    summarize: (config) => ({
+      provider: config.provider,
+      enabled: config.enabled,
+      address: config.phoneNumber,
+      details: {
+        allowedMarkets: config.allowedMarkets,
+        ...(config.allowedRecipients
+          ? { allowedRecipientCount: config.allowedRecipients.length }
+          : {}),
+      },
+    }),
+    mount: (config, context) => createLinqWhatsAppPlatform(config, context),
+  };
+
+export const linqWhatsappMessaging = defineMessagingPlatform({
+  env: {
+    linqWhatsappApiKey: { name: "LINQ_WHATSAPP_API_KEY", required: true },
+    linqWhatsappSigningSecret: { name: "LINQ_WHATSAPP_SIGNING_SECRET", required: true },
+    linqWhatsappPhoneNumber: { name: "LINQ_WHATSAPP_PHONE_NUMBER", required: true },
+    linqWhatsappAllowedMarkets: { name: "LINQ_WHATSAPP_ALLOWED_MARKETS", required: true },
+    linqWhatsappAllowedRecipients: { name: "LINQ_WHATSAPP_ALLOWED_RECIPIENTS" },
+    linqWhatsappPreviousSigningSecret: { name: "LINQ_WHATSAPP_PREVIOUS_SIGNING_SECRET" },
+    linqWhatsappApiUrl: { name: "LINQ_WHATSAPP_API_URL" },
+  },
+  mount(env, options) {
+    const phoneNumber = normalizeWhatsAppE164(env.linqWhatsappPhoneNumber);
+    if (!phoneNumber) {
+      throw new Error("LINQ_WHATSAPP_PHONE_NUMBER must be a valid E.164 phone number");
+    }
+    const allowedMarkets = parseWhatsAppAllowedMarkets(env.linqWhatsappAllowedMarkets);
+    const allowedRecipients = parseWhatsAppAllowedRecipients(env.linqWhatsappAllowedRecipients);
+    return createLinqWhatsAppPlatform(
+      {
+        apiKey: env.linqWhatsappApiKey,
+        signingSecret: env.linqWhatsappSigningSecret,
+        previousSigningSecret: env.linqWhatsappPreviousSigningSecret,
+        phoneNumber,
+        allowedMarkets,
+        allowedRecipients: allowedRecipients.length > 0 ? allowedRecipients : undefined,
+        baseUrl: env.linqWhatsappApiUrl,
+      },
+      options,
+    );
+  },
+});
+
+/** Builds a Linq WhatsApp MessagingPlatform from either env or encrypted deployment settings. */
+export function createLinqWhatsAppPlatform(
+  config: Omit<LinqWhatsAppConnectionConfig, "provider" | "enabled">,
+  options: MessagingMountContext = {},
+): MessagingPlatform {
+  const phoneNumber = normalizeWhatsAppE164(config.phoneNumber);
+  if (!phoneNumber) {
+    throw new Error("Linq WhatsApp phoneNumber must be a valid E.164 phone number");
+  }
+  const allowedMarkets = new Set(parseWhatsAppAllowedMarkets(config.allowedMarkets));
+  const allowedRecipients =
+    config.allowedRecipients && config.allowedRecipients.length > 0
+      ? new Set(parseWhatsAppAllowedRecipients(config.allowedRecipients))
+      : undefined;
+  const signingSecrets = [config.signingSecret, config.previousSigningSecret].filter(
+    (secret): secret is string => Boolean(secret),
+  );
+  const adapter = new LinqWhatsAppAdapter({
+    apiKey: config.apiKey,
+    signingSecrets,
+    phoneNumber,
+    allowedMarkets,
+    allowedRecipients,
+    baseUrl: options.linqWhatsappTransport?.baseURL ?? config.baseUrl,
+    fetch: options.linqWhatsappTransport?.fetch,
+  });
+
+  return {
+    provider: "linq-whatsapp",
+    address: phoneNumber,
+    outbound: linqWhatsappOutbound,
+    capabilities: { direct: true, groups: false, receipt: null, replyOnly: true },
+    adapter,
+    postOnce: async (threadId, message, idempotencyKey) => {
+      const sent = await adapter.postOnce(threadId, message, idempotencyKey);
+      return { id: sent.id };
+    },
+    peekStatuses: (payload) => parseLinqWhatsAppStatuses(payload, phoneNumber),
+    isPermanentSendError: isPermanentLinqWhatsAppSendError,
+    sentAt: linqWhatsAppSentAt,
+    isOutboundAllowed: ({ address }) =>
+      isWhatsAppRecipientEligible({
+        customer: address,
+        customerKind: "phone_number",
+        allowedMarkets,
+        allowedRecipients,
+      }),
+  };
+}

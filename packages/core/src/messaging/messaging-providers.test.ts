@@ -14,6 +14,7 @@ describe("messaging provider labels", () => {
   it("names known providers and falls back to the raw id", () => {
     expect(messagingProviderName("sendblue")).toBe("iMessage");
     expect(messagingProviderName("linq")).toBe("iMessage");
+    expect(messagingProviderName("linq-whatsapp")).toBe("WhatsApp");
     expect(messagingProviderName("telegram")).toBe("Telegram");
     expect(messagingProviderName("photon")).toBe("iMessage (Photon)");
     expect(messagingProviderName("teams")).toBe("Microsoft Teams");
@@ -65,6 +66,8 @@ it("recognizes a catalog app that is also a chat app people can connect here", (
   expect(isAvailableChatApp({ name: "Notion", slug: "notion" }, chatApps)).toBe(false);
   expect(isAvailableChatApp({ name: "Slack", slug: "slack" }, [])).toBe(false);
   expect(isAvailableChatApp({ name: "Telegram", slug: "tg" }, ["telegram-work"])).toBe(true);
+  expect(isAvailableChatApp({ name: "WhatsApp", slug: "whatsapp" }, ["linq-whatsapp"])).toBe(true);
+  expect(isAvailableChatApp({ name: "iMessage", slug: "imessage" }, ["linq-whatsapp"])).toBe(false);
 });
 
 describe("messaging chat apps", () => {

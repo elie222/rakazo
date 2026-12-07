@@ -1,6 +1,7 @@
 const PROVIDER_NAMES: Record<string, string> = {
   sendblue: "iMessage",
   linq: "iMessage",
+  "linq-whatsapp": "WhatsApp",
   slack: "Slack",
   whatsapp: "WhatsApp",
   telegram: "Telegram",
