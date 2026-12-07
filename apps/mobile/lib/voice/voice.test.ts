@@ -8,7 +8,7 @@ import { Platform } from "react-native";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { allowPromptedAiConsent, captureApiRequestContext, currentApiBase, rpc } from "../api/api";
 import { promptAiConsent } from "../settings/ai-consent";
-import { setVoiceForBot, voiceForBot } from "./bot-voices";
+import { setVoiceForBot } from "./bot-voices";
 import { DEVICE_VOICE_KEY, saveDeviceVoiceEnabled } from "./device-voice";
 import {
   activateVoiceAudio,
@@ -32,20 +32,29 @@ import {
 } from "./voice";
 
 vi.mock("expo-localization", () => ({ getLocales: () => [{ languageTag: "en-US" }] }));
-vi.mock("./bot-voices", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("./bot-voices")>();
-  return { ...actual, voiceForBot: vi.fn(actual.voiceForBot) };
-});
 
 vi.mock("../settings/ai-consent", () => ({ promptAiConsent: vi.fn() }));
+const storedFiles = vi.hoisted(() => new Map<string, string>());
 vi.mock("expo-file-system", () => ({
   File: class {
     uri = "file:///cache/rakazo-voice.mp3";
+    private readonly key: string;
+    constructor(...parts: string[]) {
+      this.key = parts.join("/");
+    }
+    get exists() {
+      return storedFiles.has(this.key);
+    }
     create() {}
-    writeSync() {}
+    writeSync(content: string) {
+      storedFiles.set(this.key, content);
+    }
+    async text() {
+      return storedFiles.get(this.key) ?? "";
+    }
     delete() {}
   },
-  Paths: { cache: "cache" },
+  Paths: { cache: "cache", document: "document" },
 }));
 vi.mock("expo-audio", () => ({
   createAudioPlayer: vi.fn(),
@@ -418,19 +427,27 @@ describe("hosted voice playback controls", () => {
       voices.push(options?.voice);
       options?.onDone?.();
     });
-    vi.mocked(voiceForBot).mockResolvedValue("voice-ada");
+    vi.mocked(Speech.getAvailableVoicesAsync).mockResolvedValue(
+      ["voice-ada", "voice-grace"].map((identifier) => ({
+        identifier,
+        name: identifier,
+        language: "en-US",
+        quality: "Default" as Speech.VoiceQuality,
+      })),
+    );
+    await setVoiceForBot("bot-1", "voice-ada");
     const owner = createSpeechOwner();
     try {
       await expect(queueSpeech("Booked.", { botId: "bot-1", owner })).resolves.toBe(true);
 
-      vi.mocked(voiceForBot).mockResolvedValue("voice-grace");
       await setVoiceForBot("bot-1", "voice-grace");
       await expect(queueSpeech("The hotel is close.", { botId: "bot-1", owner })).resolves.toBe(
         true,
       );
       expect(voices).toEqual(["voice-ada", "voice-grace"]);
     } finally {
-      vi.mocked(voiceForBot).mockReset();
+      storedFiles.clear();
+      vi.mocked(Speech.getAvailableVoicesAsync).mockResolvedValue([]);
       vi.mocked(Speech.speak).mockReset();
     }
   });

@@ -15,6 +15,21 @@ export function callAutoLanguageChoices(): number {
   return choices;
 }
 
+/**
+ * Reads the choice and runs `setup` with it, again with the new choice if one is saved while
+ * `setup` waits, so whatever the call is set up from agrees with the choice it starts with.
+ */
+export async function setupWithCallAutoLanguage<T>(
+  setup: (autoLanguage: boolean) => Promise<T>,
+): Promise<{ autoLanguage: boolean; autoLanguageChoices: number; result: T }> {
+  for (;;) {
+    const autoLanguageChoices = choices;
+    const autoLanguage = await loadCallAutoLanguage();
+    const result = await setup(autoLanguage);
+    if (autoLanguageChoices === choices) return { autoLanguage, autoLanguageChoices, result };
+  }
+}
+
 export async function saveCallAutoLanguage(enabled: boolean): Promise<void> {
   const { key, serialize } = callAutoLanguagePreference;
   const value = serialize(enabled);

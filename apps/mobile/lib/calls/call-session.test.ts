@@ -10,6 +10,7 @@ import {
 } from "@rakazo/core";
 import type { Deferred } from "@rakazo/core/test-async";
 import { deferred, flush } from "@rakazo/core/test-async";
+import * as SecureStore from "expo-secure-store";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { hapticImpact, hapticSuccess } from "../native/haptics";
 
@@ -43,6 +44,7 @@ import {
   autoLanguageNeedsTranscription,
   callAutoLanguageChoices,
   saveCallAutoLanguage,
+  setupWithCallAutoLanguage,
 } from "./call-language-preference";
 import type { CallDeps, CallEnded, DictationHandlers } from "./call-session";
 import {
@@ -838,6 +840,32 @@ describe("mobile call session", () => {
       expect(fake.recordings).toHaveLength(1);
     } finally {
       await saveCallAutoLanguage(false);
+    }
+  });
+
+  it("sets a call up again when the language choice is saved while it waits", async () => {
+    let stored: string | null = null;
+    vi.mocked(SecureStore.getItemAsync).mockImplementation(async () => stored);
+    vi.mocked(SecureStore.setItemAsync).mockImplementation(async (_key, value) => {
+      stored = value;
+    });
+    const seen: boolean[] = [];
+    try {
+      const setup = await setupWithCallAutoLanguage(async (autoLanguage) => {
+        seen.push(autoLanguage);
+        if (seen.length === 1) await saveCallAutoLanguage(true);
+        return autoLanguage;
+      });
+      expect(seen).toEqual([false, true]);
+      expect(setup).toMatchObject({
+        autoLanguage: true,
+        result: true,
+        autoLanguageChoices: callAutoLanguageChoices(),
+      });
+    } finally {
+      await saveCallAutoLanguage(false);
+      vi.mocked(SecureStore.getItemAsync).mockImplementation(async () => null);
+      vi.mocked(SecureStore.setItemAsync).mockImplementation(async () => undefined);
     }
   });
 

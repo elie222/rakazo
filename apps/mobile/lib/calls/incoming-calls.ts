@@ -25,8 +25,7 @@ import {
 import { registerCallPushToken } from "../notifications/push";
 import {
   autoLanguageNeedsTranscription,
-  callAutoLanguageChoices,
-  loadCallAutoLanguage,
+  setupWithCallAutoLanguage,
 } from "./call-language-preference";
 import { endCall, getSnapshot, startCall, subscribe as subscribeCall } from "./call-session";
 
@@ -290,11 +289,13 @@ export async function respondToMobileCall(call: IncomingBotCall, action: "answer
         ),
       );
     else {
-      const autoLanguageChoices = callAutoLanguageChoices();
-      const autoLanguage = await loadCallAutoLanguage();
-      const voiceForAutomaticLanguage = autoLanguage
-        ? await rpc("voice/status", {}, { requestContext: context })
-        : undefined;
+      const {
+        autoLanguage,
+        autoLanguageChoices,
+        result: voiceForAutomaticLanguage,
+      } = await setupWithCallAutoLanguage(async (autoLanguage) =>
+        autoLanguage ? await rpc("voice/status", {}, { requestContext: context }) : undefined,
+      );
       if (voiceForAutomaticLanguage?.transcribe === false)
         throw new Error(autoLanguageNeedsTranscription());
       if (generation !== currentSessionGeneration())
