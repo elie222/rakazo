@@ -14,14 +14,24 @@ export const exclude = [
 
 const JOIN = /\b(?:AbortSignal\.any|anySignal)\(/g;
 const TIMEOUT = "AbortSignal.timeout(";
+const TIMEOUT_VARIABLE = /\b(?:const|let|var)\s+(\w+)\s*=\s*AbortSignal\.timeout\(/g;
 
-/** A signal join whose own arguments, on however many lines, create the timeout. */
+/**
+ * A signal join whose own arguments, on however many lines, create the timeout or pass a variable
+ * the same file assigned one to.
+ */
 export function count(text) {
   if (!text.includes(TIMEOUT)) return [];
+  const variables = [...text.matchAll(TIMEOUT_VARIABLE)].map((match) => match[1]);
+  const timeoutArgument = new RegExp(
+    [String.raw`AbortSignal\.timeout\(`, ...variables.map((name) => String.raw`\b${name}\b`)].join(
+      "|",
+    ),
+  );
   const hits = [];
   for (const match of text.matchAll(JOIN)) {
     const open = match.index + match[0].length;
-    if (!text.slice(open, closingParen(text, open)).includes(TIMEOUT)) continue;
+    if (!timeoutArgument.test(text.slice(open, closingParen(text, open)))) continue;
     const lineStart = text.lastIndexOf("\n", match.index) + 1;
     const lineEnd = text.indexOf("\n", match.index);
     hits.push({

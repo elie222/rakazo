@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, test } from "node:test";
 import { count as countFileLines } from "./ratchets/max-file-lines.mjs";
+import { count as countDeadlineJoins } from "./ratchets/no-inline-deadline-signal.mjs";
 import {
   formatBaseline,
   loadRules,
@@ -27,6 +28,18 @@ test("counts source files above 1,000 lines", () => {
       { line: 1001, text: "1001 lines, limit 1000" },
     ]);
   }
+});
+
+test("flags a signal join that passes a timeout made earlier in the file", () => {
+  const text = [
+    "const timeout = AbortSignal.timeout(1000);",
+    "const signal = parent ? AbortSignal.any([parent, timeout]) : timeout;",
+    "const other = AbortSignal.any([parent, controller.signal]);",
+  ].join("\n");
+  assert.deepEqual(
+    countDeadlineJoins(text).map((hit) => hit.line),
+    [2],
+  );
 });
 
 test("exempts tests and evals from the file line limit", () => {

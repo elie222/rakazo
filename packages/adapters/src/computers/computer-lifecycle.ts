@@ -23,6 +23,7 @@ import {
   abortableDelay,
   ClientError,
   computerUsingRuns,
+  isAbortError,
   isRetryableError,
   PERSON_RUN_TRIGGERS,
   pollUntil,
@@ -1681,6 +1682,7 @@ export async function replaceComputer(
 function isCancellation(error: unknown, signal: AbortSignal) {
   return (
     error === signal.reason ||
-    (error instanceof Error && (error.name === "AbortError" || error.message === "command aborted"))
+    isAbortError(error) ||
+    (error instanceof Error && error.message === "command aborted")
   );
 }
