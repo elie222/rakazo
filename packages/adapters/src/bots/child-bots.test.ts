@@ -642,10 +642,14 @@ describe("destroyBot", () => {
       run: {
         findMany: vi
           .fn()
-          .mockResolvedValueOnce([{ id: "run-1" }])
+          .mockResolvedValueOnce([
+            { id: "run-1", taskId: "task-1", userId: "user-1", spaceId: "workspace-1" },
+          ])
           .mockResolvedValueOnce([{ id: "run-1", userId: "user-1", spaceId: "workspace-1" }]),
-        updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+        updateManyAndReturn: vi.fn().mockResolvedValue([{ id: "run-1" }]),
       },
+      attempt: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
+      task: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
       externalEffect: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
       message: { findMany: vi.fn(async () => []) },
       secret: { findMany: vi.fn().mockResolvedValue([]), deleteMany: deleteSecrets },
