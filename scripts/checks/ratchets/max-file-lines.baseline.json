@@ -15,7 +15,6 @@
   "packages/adapters/src/integrations/installed-connectors.ts": 1,
   "packages/adapters/src/mcp/mcp-connector.ts": 1,
   "packages/adapters/src/mcp/mcp-oauth.ts": 1,
-  "packages/adapters/src/messaging/messaging-delivery.ts": 1,
   "packages/adapters/src/models/model-selection.ts": 1,
   "packages/adapters/src/providers/billing/stripe/stripe-billing.ts": 1,
   "packages/adapters/src/providers/computer/boat/boat-sandbox.ts": 1,
