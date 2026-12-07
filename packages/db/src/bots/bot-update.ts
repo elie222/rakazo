@@ -46,6 +46,8 @@ export async function commitBotUpdate(
     expectedUserAvatarSet?: { userId: string; botAvatarSet: string };
     instructionRestore?: { versionId: string; undo?: boolean };
     reason?: string;
+    /** The caller's own mute, written in the same transaction so both land or neither does. */
+    ownNotify?: { userId: string; notify: boolean };
   },
   appendEvent: AppendEvent = appendEventInTransaction,
 ): Promise<{ id: string; name: string; description: string } | null> {
@@ -80,7 +82,8 @@ export async function commitBotUpdate(
   if (
     !options.emitBotUpdated &&
     options.data.instructions === undefined &&
-    !options.instructionRestore
+    !options.instructionRestore &&
+    !options.ownNotify
   ) {
     return options.prisma.bot.update({
       where,
@@ -100,7 +103,8 @@ export async function commitBotUpdate(
       if (owner?.botAvatarSet !== options.expectedUserAvatarSet.botAvatarSet) return null;
     }
     // Event appends also lock the thread; all writers take it before the bot row.
-    await tx.$queryRaw`SELECT id FROM threads WHERE id = ${options.threadId} FOR UPDATE`;
+    const [thread] = await tx.$queryRaw<Array<{ id: string; nextMessageSeq: number }>>`
+      SELECT id, "nextMessageSeq" FROM threads WHERE id = ${options.threadId} FOR UPDATE`;
     if (typeof instructions === "string" || options.instructionRestore) {
       await writeBotInstructions(tx, {
         botId: options.botId,
@@ -115,6 +119,22 @@ export async function commitBotUpdate(
       data,
       select: { id: true, name: true, description: true },
     });
+    if (options.ownNotify) {
+      const muted = !options.ownNotify.notify;
+      await tx.threadRead.upsert({
+        where: {
+          threadId_userId: { threadId: options.threadId, userId: options.ownNotify.userId },
+        },
+        create: {
+          threadId: options.threadId,
+          spaceId: options.spaceId,
+          userId: options.ownNotify.userId,
+          lastReadSeq: (thread?.nextMessageSeq ?? 1) - 1,
+          muted,
+        },
+        update: { muted },
+      });
+    }
     const event = await appendEvent(tx, {
       spaceId: options.spaceId,
       threadId: options.threadId,

@@ -503,14 +503,14 @@ export function botsRoutes(ctx: RouterContext) {
               }
             : undefined;
         // A mute alone is the member's own: the shared bot and its updatedAt stay as they are.
-        if (
+        const writesShared =
           Object.values(data).some((value) => value !== undefined) ||
           input.expectedInstructions !== undefined ||
           input.expectedSettings !== undefined ||
           compareAvatar ||
           expectedTools ||
-          expectedModel !== undefined
-        ) {
+          expectedModel !== undefined;
+        if (writesShared) {
           const updated = await commitBotUpdate({
             prisma: deps.prisma,
             notify: (threadId, seq) => deps.events.notify(threadId, seq),
@@ -533,6 +533,11 @@ export function botsRoutes(ctx: RouterContext) {
               ? { userId: existing.userId, botAvatarSet: owner.botAvatarSet }
               : undefined,
             expectedDisabledBuiltinTools: expectedTools ? existing.disabledBuiltinTools : undefined,
+            // The caller's mute lands with the profile, so a failed save changes neither.
+            ownNotify:
+              input.notifyOnFinish === undefined
+                ? undefined
+                : { userId: context.actor.userId, notify: input.notifyOnFinish },
             data,
           }).catch((error) => {
             if (expectedTools && isRecordNotFound(error))
@@ -550,7 +555,7 @@ export function botsRoutes(ctx: RouterContext) {
           });
           if (!updated) throw new ClientError("CONFLICT", "Avatar changed. Open the editor again.");
         }
-        if (input.notifyOnFinish !== undefined)
+        if (input.notifyOnFinish !== undefined && !writesShared)
           await setBotNotifyFor(
             deps.prisma,
             { botId: input.botId, spaceId: context.actor.spaceId, userId: context.actor.userId },
