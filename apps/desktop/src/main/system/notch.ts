@@ -232,12 +232,36 @@ export function registerDesktopNotch(reveal: () => void) {
   };
 
   // Closed, not hidden: a hidden window would keep "window-all-closed" from quitting the app.
-  const hide = () => {
+  const close = () => {
     unfollow?.();
-    latest = null;
     if (win !== null && !win.isDestroyed()) win.destroy();
     win = null;
     desktop.notchWindow = null;
+  };
+  const hide = () => {
+    latest = null;
+    close();
+  };
+  // The app window that feeds the Notch is closed: on macOS it is only hidden for a while (a warm
+  // window), so the Notch keeps the states that still arrive and shows the latest when it is back.
+  let away = false;
+
+  const present = (state: DesktopNotchState) => {
+    if (win === null || win.isDestroyed()) {
+      const created = createNotchWindow();
+      win = created;
+      loaded = false;
+      follow();
+      created.webContents.once("did-finish-load", () => {
+        loaded = true;
+        created.webContents.send("desktop.notch.edge", edge);
+        created.webContents.send("desktop.notch.state", latest);
+      });
+      place();
+    } else if (loaded) {
+      win.webContents.send("desktop.notch.state", state);
+    }
+    win.showInactive();
   };
 
   // Only the shape takes the pointer; the rest of the window lets clicks through.
@@ -277,10 +301,24 @@ export function registerDesktopNotch(reveal: () => void) {
       sender.on("did-navigate", gone);
       sender.on("render-process-gone", gone);
       sender.once("destroyed", destroyed);
+      const appWindow = BrowserWindow.fromWebContents(sender);
+      const closed = () => {
+        away = true;
+        close();
+      };
+      const shown = () => {
+        away = false;
+        if (latest !== null) present(latest);
+      };
+      away = appWindow?.isVisible() === false;
+      appWindow?.on("close", closed);
+      appWindow?.on("show", shown);
       disown = () => {
         sender.off("did-navigate", gone);
         sender.off("render-process-gone", gone);
         sender.off("destroyed", destroyed);
+        appWindow?.off("close", closed);
+        appWindow?.off("show", shown);
         disown = null;
       };
     }
@@ -289,21 +327,7 @@ export function registerDesktopNotch(reveal: () => void) {
       return raw === null;
     }
     latest = state;
-    if (win === null || win.isDestroyed()) {
-      const created = createNotchWindow();
-      win = created;
-      loaded = false;
-      follow();
-      created.webContents.once("did-finish-load", () => {
-        loaded = true;
-        created.webContents.send("desktop.notch.edge", edge);
-        created.webContents.send("desktop.notch.state", latest);
-      });
-      place();
-    } else if (loaded) {
-      win.webContents.send("desktop.notch.state", state);
-    }
-    win.showInactive();
+    if (!away) present(state);
     return true;
   });
 }

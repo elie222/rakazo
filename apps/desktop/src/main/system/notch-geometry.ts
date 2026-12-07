@@ -21,11 +21,20 @@ export const NOTCH_PROBE = [
   'ObjC.import("AppKit"); var a=[], s=$.NSScreen.screens; for (var i=0;i<s.count;i++){var x=s.objectAtIndex(i), f=x.frame; a.push({x:f.origin.x,y:f.origin.y,w:f.size.width,h:f.size.height,top:x.safeAreaInsets.top,l:x.auxiliaryTopLeftArea.size.width,r:x.auxiliaryTopRightArea.size.width})} JSON.stringify(a)',
 ];
 
-type ProbedScreen = { x: number; w: number; h: number; top: number; l: number; r: number };
+type ProbedScreen = {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  top: number;
+  l: number;
+  r: number;
+};
 
 /**
  * The notch of the display at these bounds, from the probe's output; null when it has none or the
  * output cannot be read. A notch is a top safe-area inset with an auxiliary area on both sides.
+ * AppKit counts y up from the bottom of the first screen, Electron down from its top.
  */
 export function notchFrom(output: string, bounds: Bounds): NotchSize | null {
   let screens: unknown;
@@ -35,8 +44,14 @@ export function notchFrom(output: string, bounds: Bounds): NotchSize | null {
     return null;
   }
   if (!Array.isArray(screens)) return null;
-  const screen = (screens as (ProbedScreen | null)[]).find(
-    (each) => each?.x === bounds.x && each.w === bounds.width && each.h === bounds.height,
+  const probed = screens as (ProbedScreen | null)[];
+  const first = probed[0]?.h ?? 0;
+  const screen = probed.find(
+    (each) =>
+      each?.x === bounds.x &&
+      first - each.y - each.h === bounds.y &&
+      each.w === bounds.width &&
+      each.h === bounds.height,
   );
   if (!screen || !(screen.top > 0) || !(screen.l > 0) || !(screen.r > 0)) return null;
   const width = screen.w - screen.l - screen.r;

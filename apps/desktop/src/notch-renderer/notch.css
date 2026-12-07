@@ -26,6 +26,7 @@ body {
  * shrinks without. Two concave ears join it to the edge. Black whatever the theme.
  */
 .island {
+  /* Not a token on purpose: the shape must be the black of the physical notch it extends. */
   --island: #000;
   --faint: color-mix(in srgb, var(--foreground) 38%, transparent);
   position: absolute;
@@ -208,7 +209,7 @@ body {
   min-width: 0;
   padding: 10px 4px 8px;
   border-radius: 12px;
-  background: rgb(255 255 255 / 0.05);
+  background: color-mix(in srgb, var(--foreground) 5%, transparent);
   transition: background-color 150ms ease-out;
 }
 
@@ -243,7 +244,7 @@ body {
 }
 
 .tile:not(.tile-more):hover {
-  background: rgb(255 255 255 / 0.1);
+  background: color-mix(in srgb, var(--foreground) 10%, transparent);
 }
 
 .need:hover {

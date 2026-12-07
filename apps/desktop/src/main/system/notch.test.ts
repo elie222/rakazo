@@ -33,6 +33,7 @@ vi.mock("electron", async () => {
       mocks.windows.push(this);
     }
     static getAllWindows = () => [];
+    static fromWebContents = (contents: { appWindow?: unknown }) => contents.appWindow ?? null;
   }
   const display = { id: 1, bounds: { x: 0, y: 0, width: 1440, height: 900 } };
   return {
@@ -157,4 +158,38 @@ it("hides the Notch when the page that feeds it navigates away, and not on an in
   other.emit("destroyed");
   expect(mocks.windows[2]?.destroy).toHaveBeenCalledTimes(1);
   expect(other.listenerCount("did-navigate")).toBe(0);
+});
+
+it("closes the Notch with the app window that macOS keeps warm, and brings it back with the latest state", () => {
+  const platform = process.platform;
+  Object.defineProperty(process, "platform", { value: "darwin", configurable: true });
+  onTestFinished(() => {
+    Object.defineProperty(process, "platform", { value: platform });
+  });
+  registerDesktopNotch(() => undefined);
+  const set = mocks.handlers.get("desktop.notch.set");
+  const appWindow = Object.assign(new EventEmitter(), { isVisible: () => true });
+  const sender = Object.assign(new EventEmitter(), { isDestroyed: () => false, appWindow });
+  const state = { count: 1, waiting: 0, rows: [row] };
+  const first = mocks.windows.length;
+  set?.({ sender }, state);
+  expect(mocks.windows).toHaveLength(first + 1);
+
+  appWindow.emit("close");
+  expect(mocks.windows[first]?.destroy).toHaveBeenCalledTimes(1);
+  // States that arrive while it is closed are kept, not shown.
+  const later = { ...state, count: 2 };
+  set?.({ sender }, later);
+  expect(mocks.windows).toHaveLength(first + 1);
+
+  appWindow.emit("show");
+  expect(mocks.windows).toHaveLength(first + 2);
+  const shown = mocks.windows[first + 1] as unknown as {
+    webContents: EventEmitter & { send: Mock };
+  };
+  shown.webContents.emit("did-finish-load");
+  expect(shown.webContents.send).toHaveBeenCalledWith(
+    "desktop.notch.state",
+    expect.objectContaining({ count: 2 }),
+  );
 });

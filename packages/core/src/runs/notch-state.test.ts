@@ -36,10 +36,10 @@ const elsewhere = (...bots: ReturnType<typeof away>[]) => [
 const avatarOf = (id: string) => ({ id, color: "#FF781C", pose: "idle" });
 
 /** The words of each row, without its avatar and times. */
-const brief = (rows: ReturnType<typeof notchState>["rows"]) =>
+const brief = (rows: ReturnType<typeof notchState>["state"]["rows"]) =>
   rows.map(({ avatar: _a, members: _m, since: _s, prompt: _p, spaceId: _i, ...text }) => text);
 
-const notch = (
+const compose = (
   active: RunActivityRow[],
   bots: { id: string; unread: boolean; snoozedUntil?: string }[] = [],
   spaces: ReturnType<typeof elsewhere> = [],
@@ -57,6 +57,8 @@ const notch = (
     avatarOf,
     ...extra,
   });
+const notch = (...args: Parameters<typeof compose>) => compose(...args).state;
+const waitingIn = (...args: Parameters<typeof compose>) => compose(...args).waiting;
 
 it("tells each row its Space, the open one's included", () => {
   const state = notch([run("writer", "running")], [], elsewhere());
@@ -138,7 +140,7 @@ it("leaves out snoozed and idle chats in other Spaces", () => {
   expect(state).toEqual({ count: 0, waiting: 0, more: 0, rows: [] });
 });
 
-it("orders Needs you first, then the newest work across Spaces", () => {
+it("orders Needs you first, then the open Space's newest work, then the other Spaces'", () => {
   const older = new Date(now - 5000).toISOString();
   const newer = new Date(now - 1000).toISOString();
   const state = notch(
@@ -146,7 +148,8 @@ it("orders Needs you first, then the newest work across Spaces", () => {
     [],
     elsewhere(away("fresh", "running", newer), away("ask", "waiting_takeover", older)),
   );
-  expect(state.rows.map((row) => row.chatKey)).toEqual(["bot:ask", "bot:fresh", "bot:mine"]);
+  // A bot's update time elsewhere is not when its work began: those rows keep the sidebar's order.
+  expect(state.rows.map((row) => row.chatKey)).toEqual(["bot:ask", "bot:mine", "bot:fresh"]);
 });
 
 it("shows eight rows, says how many more, and counts every chat", () => {
@@ -173,7 +176,7 @@ it("gives each row its bot's avatar, a group's members, its request and when it 
 });
 
 it("alerts only the chat that began to need the user since the last state", () => {
-  const before = notch([
+  const before = waitingIn([
     run("ask", "waiting_input"),
     run("writer", "running"),
     run("done", "running"),
@@ -182,8 +185,23 @@ it("alerts only the chat that began to need the user since the last state", () =
   expect(notch(after, [], [], { previous: before }).alert).toBe("bot:writer");
   // Nothing is new for the first state, for a chat that already waited, or for one that finished.
   expect(notch(after).alert).toBeUndefined();
-  expect(notch(after, [], [], { previous: notch(after) }).alert).toBeUndefined();
+  expect(notch(after, [], [], { previous: waitingIn(after) }).alert).toBeUndefined();
   expect(notch([run("ask", "waiting_input")], [], [], { previous: before }).alert).toBeUndefined();
+});
+
+it("remembers the chats waiting past the eighth row, and alerts only a chat it shows", () => {
+  const asks = (count: number) =>
+    Array.from({ length: count }, (_, index) => away(`w${index}`, "waiting_input"));
+  // Nine wait: the ninth is not shown. When the first stops, it moves up but is not new.
+  const before = waitingIn([], [], elsewhere(...asks(9)));
+  expect(before.size).toBe(9);
+  const fewer = elsewhere(...asks(9).slice(1));
+  expect(notch([], [], fewer, { previous: before }).alert).toBeUndefined();
+  // A newly waiting chat past the eighth row is not alerted, since the Notch could not open it.
+  const more = elsewhere(...asks(8), away("late", "waiting_input"));
+  expect(
+    notch([], [], more, { previous: waitingIn([], [], elsewhere(...asks(8))) }).alert,
+  ).toBeUndefined();
 });
 
 it("cuts a long group prompt so the desktop app accepts the row", () => {

@@ -1,5 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
-import type { Bot, DesktopNotchState, Group, Space } from "@rakazo/contracts";
+import type { Bot, Group, Space } from "@rakazo/contracts";
 import { notchState } from "@rakazo/core";
 import { activityPreview } from "@rakazo/i18n/activity";
 import { bestEffort } from "@rakazo/logging/best-effort";
@@ -40,7 +40,8 @@ export function useDesktopNotch({
   });
   // A Pose or a photo thumbnail arriving later is a new state.
   const [revision, refresh] = useReducer((count: number) => count + 1, 0);
-  const previous = useRef<DesktopNotchState | null>(null);
+  // Every chat that needed the user in the last state, the rows past the eighth too.
+  const previous = useRef<ReadonlySet<string> | null>(null);
   const composed = useMemo(() => {
     if (!enabled || !data || !spaceId) return null;
     const known = new Map<
@@ -59,7 +60,7 @@ export function useDesktopNotch({
         });
     }
     const watched = new Map<string, { status: string; pose: string }>();
-    const state = notchState({
+    const { state, waiting } = notchState({
       active: data.runs,
       bots,
       groups,
@@ -83,7 +84,7 @@ export function useDesktopNotch({
       },
       previous: previous.current,
     });
-    return { state: { ...state, locale: i18n.locale }, watched };
+    return { state: { ...state, locale: i18n.locale }, waiting, watched };
     // `revision` stands for the thumbnails that were not ready the last time.
   }, [enabled, data, bots, groups, spaceId, spaces, now, t, i18n.locale, revision]);
   // The Pose of a bot in the Notch changes without the lists changing.
@@ -112,7 +113,7 @@ export function useDesktopNotch({
   }, [notch]);
   useEffect(() => {
     // What the next state is compared with: nothing before the first, so none alerts.
-    previous.current = composed?.state ?? null;
+    previous.current = composed?.waiting ?? null;
     const key = JSON.stringify(state);
     if (!notch || loading || sent.current === key) return;
     sent.current = key;

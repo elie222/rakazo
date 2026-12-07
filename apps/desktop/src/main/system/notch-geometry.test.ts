@@ -23,6 +23,16 @@ describe("notch geometry", () => {
     expect(notchFrom(text, bounds)).toBeNull();
   });
 
+  it("tells apart two screens of the same size stacked one above the other", () => {
+    // AppKit puts the screen above the notched one at y 982; Electron at y -982.
+    const stacked = JSON.stringify([
+      { x: 0, y: 0, w: 1512, h: 982, top: 32, l: 663.5, r: 663.5 },
+      { x: 0, y: 982, w: 1512, h: 982, top: 0, l: 0, r: 0 },
+    ]);
+    expect(notchFrom(stacked, builtIn)).toEqual({ width: 185, height: 32 });
+    expect(notchFrom(stacked, { ...builtIn, y: -982 })).toBeNull();
+  });
+
   it("hangs from a notch on a Mac, a plain edge without one, and the taskbar side on Windows", () => {
     expect(edgeFor("darwin", output, builtIn)).toEqual({
       kind: "notch",

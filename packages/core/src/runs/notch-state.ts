@@ -17,10 +17,12 @@ type NotchRow = DesktopNotchState["rows"][number];
  * one row per chat, snoozed chats left out, Needs you first and then the newest work.
  * The open Space comes from `active` (runs.list, which already leaves out background work, and a
  * group is one row, "<bot>: <prompt>"). Other Spaces come from their bots' status, which cannot
- * tell background work apart and has no group status; their rows carry `spaceName` and, while
- * working, the Space name as the line. `waitingLine` and `lineOf` supply the page's own wording,
- * `avatarOf` each bot's avatar and Pose. `previous`, the state before this one, tells which chat
- * only now began to need the user: that one is the `alert`. Without it nothing is new.
+ * tell background work apart, has no group status and no run time; their rows carry `spaceName`
+ * and, while working, the Space name as the line, and keep the sidebar's order after the open
+ * Space's. `waitingLine` and `lineOf` supply the page's own wording, `avatarOf` each bot's avatar
+ * and Pose. `previous`, every chat that needed the user before (`waiting` of the last result, not
+ * only the rows shown), tells which one only now began to: that one is the `alert`, when it is
+ * shown. Without it nothing is new.
  */
 export function notchState({
   active,
@@ -45,15 +47,14 @@ export function notchState({
     bots: readonly (SpaceChat & {
       name: string;
       status: string;
-      updatedAt?: string;
     })[];
   }[];
   now: number;
   waitingLine: string;
   lineOf: (run: RunActivityRow) => string;
   avatarOf: (botId: string) => DesktopNotchAvatar;
-  previous?: Pick<DesktopNotchState, "rows"> | null;
-}): DesktopNotchState {
+  previous?: ReadonlySet<string> | null;
+}): { state: DesktopNotchState; waiting: Set<string> } {
   const { attention, working } = activitySections({ active, recent: [], bots, groups, now });
   const members = new Map(groups.map((group) => [group.id, group.members ?? []]));
   const open = [...attention, ...working].map((run) => {
@@ -87,7 +88,7 @@ export function notchState({
         .map((bot) => {
           const waiting = isRunWaitingOnUser(bot.status);
           return {
-            at: bot.updatedAt ?? "",
+            at: "",
             chatKey: `bot:${bot.id}`,
             spaceId: space.id,
             title: bot.name,
@@ -95,24 +96,25 @@ export function notchState({
             status: waiting ? ("waiting" as const) : ("working" as const),
             spaceName: space.name,
             avatar: avatarOf(bot.id),
-            ...(bot.updatedAt && { since: bot.updatedAt }),
           };
         }),
     );
+  // A stable sort: the other Spaces' rows, which have no time, stay in the sidebar's order.
   const all = [...open, ...other].sort(
     (a, b) =>
       Number(b.status === "waiting") - Number(a.status === "waiting") || b.at.localeCompare(a.at),
   );
   const shown: NotchRow[] = all.slice(0, NOTCH_MAX_ROWS).map(({ at: _at, ...row }) => row);
-  const before = new Map(previous?.rows.map((row) => [row.chatKey, row.status]));
-  const fresh = all.find(
-    (row) => row.status === "waiting" && before.get(row.chatKey) !== "waiting",
-  );
+  const waiting = new Set(all.filter((row) => row.status === "waiting").map((row) => row.chatKey));
+  const fresh = shown.find((row) => row.status === "waiting" && !previous?.has(row.chatKey));
   return {
-    count: all.length,
-    waiting: all.filter((row) => row.status === "waiting").length,
-    more: all.length - shown.length,
-    rows: shown,
-    ...(previous && fresh && { alert: fresh.chatKey }),
+    state: {
+      count: all.length,
+      waiting: waiting.size,
+      more: all.length - shown.length,
+      rows: shown,
+      ...(previous && fresh && { alert: fresh.chatKey }),
+    },
+    waiting,
   };
 }
