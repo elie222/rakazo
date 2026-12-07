@@ -18,7 +18,7 @@ import { useQuery } from "@tanstack/react-query";
 import type { FormEvent } from "react";
 import { useId, useState } from "react";
 import { useSave, useSpaceQueries } from "../../lib/query/query";
-import { errorDetails } from "../../lib/query/user-error";
+import { errorCode, errorDetails } from "../../lib/query/user-error";
 import { ErrorNotice } from "../ErrorNotice";
 import { Notice } from "../Notice";
 import { TemplateContents } from "./bot-templates-dialog";
@@ -35,6 +35,8 @@ export function ShareBotTemplateDialog({ botId, onClose }: { botId: string; onCl
     staleTime: 0,
   });
   const latest = sharing.data?.latest;
+  // Someone else's bot, or one deleted since, stays refused however often it is read again.
+  const refused = ["FORBIDDEN", "NOT_FOUND"].includes(String(errorCode(sharing.error)));
 
   return (
     <Dialog
@@ -57,9 +59,11 @@ export function ShareBotTemplateDialog({ botId, onClose }: { botId: string; onCl
         </DialogHeader>
         {sharing.error ? (
           <ErrorNotice error={errorDetails(sharing.error, t`Could not load this bot`)}>
-            <Button variant="outline" size="sm" onClick={() => void sharing.refetch()}>
-              <Trans>Retry</Trans>
-            </Button>
+            {refused ? null : (
+              <Button variant="outline" size="sm" onClick={() => void sharing.refetch()}>
+                <Trans>Retry</Trans>
+              </Button>
+            )}
           </ErrorNotice>
         ) : !sharing.data ? (
           <div className="grid place-items-center py-10">

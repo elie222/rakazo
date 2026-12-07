@@ -20,6 +20,7 @@ import {
   JsonColumnMismatchError,
   readJsonColumn,
   reportJsonColumnOnce,
+  runAsSystem,
 } from "@rakazo/db";
 import { redactSensitiveText } from "@rakazo/logging";
 
@@ -238,7 +239,11 @@ export async function shareBotTemplate(
 /** Withdraws the bot's request and takes its listing down; bots already made from it stay. */
 export async function unshareBotTemplate(prisma: PrismaClient, actor: Actor, botId: string) {
   await ownBot(prisma, actor, botId);
-  await prisma.botTemplateShare.deleteMany({ where: { botId, userId: actor.userId } });
+  await prisma.$transaction(async (tx) => {
+    // Waits for a request being sent, which would otherwise be added under the listing's id.
+    await tx.$executeRaw`SELECT id FROM bots WHERE id = ${botId} FOR UPDATE`;
+    await tx.botTemplateShare.deleteMany({ where: { botId, userId: actor.userId } });
+  });
   return { ok: true as const };
 }
 
@@ -294,12 +299,16 @@ export async function reviewBotTemplateShare(
   return shareDto(row);
 }
 
+/** An archived bot's listing comes back when the bot is restored. */
+const LISTED = { status: "approved", version: { not: null }, bot: { archivedAt: null } } as const;
+// Listings are server-wide, so whether their bots are archived is read across Spaces.
+const LISTED_READ = "list shared bot templates whose bots are not archived";
+
 /** Listed community templates, newest approval first. */
 export async function approvedBotTemplates(prisma: PrismaClient): Promise<BotTemplate[]> {
-  const rows = await prisma.botTemplateShare.findMany({
-    where: { status: "approved", version: { not: null } },
-    orderBy: { reviewedAt: "desc" },
-  });
+  const rows = await runAsSystem(LISTED_READ, () =>
+    prisma.botTemplateShare.findMany({ where: LISTED, orderBy: { reviewedAt: "desc" } }),
+  );
   return rows.flatMap((row) => listedTemplate(row) ?? []);
 }
 
@@ -308,8 +317,8 @@ export async function findApprovedBotTemplate(
   templateId: string,
 ): Promise<BotTemplate | undefined> {
   if (!templateId.startsWith(SHARED_BOT_TEMPLATE_PREFIX)) return undefined;
-  const row = await prisma.botTemplateShare.findFirst({
-    where: { templateId, status: "approved", version: { not: null } },
-  });
+  const row = await runAsSystem(LISTED_READ, () =>
+    prisma.botTemplateShare.findFirst({ where: { ...LISTED, templateId } }),
+  );
   return row ? listedTemplate(row) : undefined;
 }

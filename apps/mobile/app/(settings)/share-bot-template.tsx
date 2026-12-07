@@ -1,6 +1,7 @@
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import type { BotTemplateSharing } from "@rakazo/contracts";
+import { errorCode } from "@rakazo/core";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect, useState } from "react";
 import { ActivityIndicator, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
@@ -25,6 +26,8 @@ export default function ShareBotTemplateScreen() {
   const styles = useThemedStyles(createStyles);
   const { t } = useLingui();
   const sharing = useScreenQuery(formRead(rpcQuery("bots/templateSharing", { botId })));
+  // Someone else's bot, or one deleted since, stays refused however often it is read again.
+  const refused = ["FORBIDDEN", "NOT_FOUND"].includes(String(errorCode(sharing.error)));
 
   return (
     <SafeAreaView edges={["bottom"]} style={styles.screen}>
@@ -42,12 +45,14 @@ export default function ShareBotTemplateScreen() {
         ) : sharing.error ? (
           <View style={styles.failure}>
             <Text style={styles.error}>{errorText(sharing.error, t`Could not load this bot`)}</Text>
-            <NativeActionButton
-              fill={false}
-              label={t`Retry`}
-              onPress={() => void sharing.refetch()}
-              prominence="secondary"
-            />
+            {refused ? null : (
+              <NativeActionButton
+                fill={false}
+                label={t`Retry`}
+                onPress={() => void sharing.refetch()}
+                prominence="secondary"
+              />
+            )}
           </View>
         ) : (
           <ActivityIndicator color={native.secondaryLabel} accessibilityLabel={t`Loading…`} />
