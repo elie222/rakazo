@@ -17,7 +17,7 @@ import {
   truncatePlainText,
 } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
-import { chatMutedByDefault, mutedFor, ownerHearsChat, Prisma } from "@rakazo/db";
+import { chatMutedByDefault, Prisma, runAttentionHears } from "@rakazo/db";
 
 const RECENT_LIMIT = 20;
 // Background ticket work belongs on the board, not in the activity list. A background helper and
@@ -102,16 +102,14 @@ export function activityAlertsEnabled(
     ? row.bot.thread?.reads[0]?.muted
     : undefined;
   const mutedChoice = row.thread.reads[0]?.muted ?? botChatChoice ?? null;
-  // A routine's own switch decides its failures: opted in, it speaks even on a silent bot.
-  const mutedByDefault =
-    row.status === "failed" && row.routine?.notify === true
-      ? false
-      : chatMutedByDefault(row.bot, row.thread.groupId);
+  const mutedByDefault = chatMutedByDefault(row.bot, row.thread.groupId);
   if (!needsAttention(row.status)) return !(mutedChoice ?? mutedByDefault);
   if (row.userId !== viewerId) return false;
-  // A routine's own switch decides on its failures, as it does for the push.
-  if (row.status === "failed" && row.routine?.notify === false) return false;
-  return ownerHearsChat(mutedChoice, mutedByDefault);
+  return runAttentionHears({
+    muted: mutedChoice,
+    mutedByDefault,
+    routineNotify: row.routine?.notify ?? null,
+  });
 }
 
 export async function listSpaceRuns(

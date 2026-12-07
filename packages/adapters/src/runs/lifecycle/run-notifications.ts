@@ -14,7 +14,7 @@ import {
   chatHoldsFor,
   chatMutedByDefault,
   countUnreadInboxChats,
-  ownerHearsChat,
+  runAttentionHears,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { notificationIdentity } from "../../notifications/notification-identity.js";
@@ -105,7 +105,7 @@ export async function notifyRun(
     getLogger().error("notification preference lookup", error);
     return null;
   });
-  if (!notice || notice.routineNotify === false) return;
+  if (!notice) return;
   // A failed read leaves the fallback out rather than stopping the notification, retention and
   // compaction that follow it.
   let botThreadReadFailed = false;
@@ -122,8 +122,6 @@ export async function notifyRun(
   // reaches them here, since only they can answer; a bot silent by its own switch stays silent
   // until they choose.
   if (message.kind !== "completion") {
-    // A routine's own notify setting overrides a bot that is silent by its own switch.
-    const mutedByDefault = notice.routineNotify === null && notice.mutedByDefault;
     const hold = await chatHoldsFor(deps.prisma, message.threadId, [run.userId], botThreadId)
       .then((holds) => holds.get(run.userId))
       .catch((error) => {
@@ -131,7 +129,14 @@ export async function notifyRun(
         getLogger().error("run owner notification lookup", error);
         return undefined;
       });
-    if (!ownerHearsChat(hold?.muted, mutedByDefault)) return;
+    if (
+      !runAttentionHears({
+        muted: hold?.muted,
+        mutedByDefault: notice.mutedByDefault,
+        routineNotify: notice.routineNotify,
+      })
+    )
+      return;
   }
   // A reply is news to everyone in the Space. Only the person whose run it is can answer its
   // questions, take its screen, or fix what made it fail, and a reply to another bot is theirs.

@@ -17,7 +17,7 @@ import {
   chatHoldsFor,
   chatMutedByDefault,
   expireStuckRun,
-  ownerHearsChat,
+  runAttentionHears,
   runHoldsOwnSecrets,
   THREAD_LOCK_TRANSACTION_OPTIONS,
   withTransactionRetry,
@@ -197,7 +197,7 @@ async function noticesEnabled(
   // Unread: an expiry must not wait on a retry, while a reminder can afford to stay quiet.
   if (!holds) return ownerAttention;
   const muted = holds.get(run.userId)?.muted;
-  return ownerAttention ? ownerHearsChat(muted, mutedByDefault) : !(muted ?? mutedByDefault);
+  return ownerAttention ? runAttentionHears({ muted, mutedByDefault }) : !(muted ?? mutedByDefault);
 }
 
 type StuckNoticePayload = {

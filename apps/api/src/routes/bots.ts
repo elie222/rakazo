@@ -81,6 +81,7 @@ import { deleteAgentSecret, listAgentSecrets, putAgentSecret } from "../bots/age
 import { validateBotModelUpdate } from "../bots/bot-model-update.js";
 import { loadBotForRemoval } from "../bots/bot-removal.js";
 import { createBotFromTemplate, listBotTemplates } from "../bots/bot-templates.js";
+import { botUpdateData, expectedModelFor, ownMuteWrite } from "../bots/bot-update-data.js";
 import { botIntroPrompt } from "../bots/hidden-turns.prompt.js";
 import {
   botEmailAddress,
@@ -92,7 +93,6 @@ import { resumeRoutinesAfterRestore } from "../routines/routine-resume.js";
 import { changedBotSettings } from "../telemetry/bot-setting-analytics.js";
 import { purgeClearedThreadMemory } from "../threads/thread-memory.js";
 import { loadMessagePage } from "../threads/thread-message-pages.js";
-import { botUpdateData, expectedModelFor, ownMuteWrite } from "./bot-update-data.js";
 import type { RouterContext } from "./context.js";
 import { computerContext, modelSetup, THREAD_MESSAGE_PAGE_SIZE } from "./shared.js";
 

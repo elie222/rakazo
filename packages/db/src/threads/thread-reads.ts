@@ -62,6 +62,24 @@ export function ownerHearsChat(
   return (muted ?? null) !== null || !mutedByDefault;
 }
 
+/**
+ * Whether the person whose run it is hears its question, takeover or failure: an explicit choice
+ * wins, a routine that opted in speaks on a silent bot, and one that opted out stays quiet.
+ */
+export function runAttentionHears(input: {
+  muted: boolean | null | undefined;
+  mutedByDefault: boolean;
+  routineNotify?: boolean | null;
+}): boolean {
+  if (input.routineNotify === false) return false;
+  return ownerHearsChat(
+    input.muted,
+    input.routineNotify === null || input.routineNotify === undefined
+      ? input.mutedByDefault
+      : false,
+  );
+}
+
 /** Whether this person muted the chat, its default deciding until they choose. */
 export function mutedFor(
   thread: { groupId?: string | null; reads: Array<{ muted: boolean | null }> },

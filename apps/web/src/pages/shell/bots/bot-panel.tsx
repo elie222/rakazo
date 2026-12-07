@@ -287,6 +287,7 @@ export function BotSettings({
   }, [bot]);
   // The chat menu mutes and unmutes too, without touching the bot or its updatedAt, so the switch
   // follows the member's mute whenever it changes, unless they are changing it here.
+  // compat-shim(after v0.20.0): a server that predates `muted` only sends the shared switch.
   const memberNotify = bot.muted === undefined ? (bot.notifyOnFinish ?? true) : !bot.muted;
   const memberNotifyRef = useRef(memberNotify);
   memberNotifyRef.current = memberNotify;

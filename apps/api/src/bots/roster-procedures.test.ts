@@ -49,7 +49,7 @@ describe("rosterChangeFor", () => {
         { botId: "bot-1", notifyOnFinish: false, name: "Scout" },
         undefined,
       ),
-    ).toEqual({ spaceIds: ["space-1"] });
+    ).toEqual({ spaceIds: ["space-1"], userIds: ["user-1"] });
     expect(rosterChangeFor(["threads", "mute"], actor, { botId: "bot-1" }, undefined)).toEqual({
       userIds: ["user-1"],
     });
