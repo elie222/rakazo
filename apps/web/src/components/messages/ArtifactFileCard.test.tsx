@@ -1,5 +1,8 @@
 // @vitest-environment jsdom
+import type { Messages } from "@lingui/core";
+import { i18n } from "@lingui/core";
 import { deferred } from "@rakazo/core/test-async";
+import { messages as frenchMessages } from "@rakazo/i18n/locales/fr/messages.po";
 import type { ReactNode } from "react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -17,15 +20,6 @@ vi.mock("../../lib/pages/artifact-open", () => ({
   fetchArtifactBytes: mocks.fetch,
   downloadArtifact: mocks.download,
   downloadArtifactBytes: vi.fn(),
-}));
-vi.mock("@lingui/react/macro", () => {
-  const t = (strings: TemplateStringsArray, ...values: unknown[]) =>
-    strings.reduce((text, part, index) => text + part + (values[index] ?? ""), "");
-  return { useLingui: () => ({ t }), Trans: ({ children }: { children: ReactNode }) => children };
-});
-vi.mock("@lingui/core/macro", () => ({
-  t: (strings: TemplateStringsArray, ...values: unknown[]) =>
-    `«${strings.reduce((text, part, index) => text + part + (values[index] ?? ""), "")}»`,
 }));
 vi.mock("./PdfViewer", () => ({ PdfViewer: () => null }));
 vi.mock("@rakazo/chat-ui/web", () => ({
@@ -63,6 +57,8 @@ beforeEach(() => {
 afterEach(async () => {
   if (root) await act(async () => root?.unmount());
   container.remove();
+  // The French size test switches the shared locale; put English back even if it fails.
+  i18n.loadAndActivate({ locale: "en", messages: {} });
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
@@ -201,6 +197,7 @@ it("keeps controls when automatic playback is rejected", async () => {
 });
 
 it("translates every size unit and rolls up instead of 1,024.0 KB or 1,536.0 MB", async () => {
+  i18n.loadAndActivate({ locale: "fr", messages: frenchMessages as Messages });
   await act(async () =>
     root?.render(
       <>
@@ -220,7 +217,7 @@ it("translates every size unit and rolls up instead of 1,024.0 KB or 1,536.0 MB"
   const sizes = [...container.querySelectorAll("button span:last-child")].map(
     (el) => el.textContent,
   );
-  expect(sizes).toEqual(["«512 B»", "«1 KB»", "«1 MB»", "«1.5 GB»", "«1.5 TB»"]);
+  expect(sizes).toEqual(["512 o", "1 Ko", "1 Mo", "1,5 Go", "1,5 To"]);
 });
 
 it("aligns filenames and the download divider with the reading direction", async () => {

@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { i18n } from "@lingui/core";
 import { RemoteImagesContext } from "@rakazo/chat-ui/web";
 import type { ProductItem } from "@rakazo/contracts";
 import { act } from "react";
@@ -6,13 +7,6 @@ import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { ProductsBlockView } from "./products-block";
-
-vi.mock("@lingui/react/macro", () => ({
-  useLingui: () => ({
-    i18n: { locale: "en" },
-    t: (strings: TemplateStringsArray, ...values: unknown[]) => String.raw(strings, ...values),
-  }),
-}));
 
 const photo = (name: string) => `https://images.example.test/${name}.png`;
 const tumbler: ProductItem = {
@@ -29,6 +23,7 @@ const PHOTO_WIDTH = 224;
 let container: HTMLDivElement;
 let root: Root;
 beforeEach(() => {
+  i18n.loadAndActivate({ locale: "en", messages: {} });
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.stubGlobal(
     "ResizeObserver",
