@@ -108,13 +108,16 @@ type Item = { key: string; swipe: boolean };
 /** A chat row as the native list sees it: it reads the row context the list gives it. */
 function Row({ item }: { item: Item }) {
   const row = useContext(NativeListRowContext);
+  const modifiers = row?.modifiers as unknown as Modifier[] | undefined;
+  const insets = modifiers?.find((modifier) => modifier.name === "listRowInsets")?.value as
+    | { trailing: number }
+    | undefined;
   swift.openSwipe = useContext(InboxSwipeContext);
   return (
     <span
       data-row={item.key}
-      data-native={
-        row ? row.modifiers.map((modifier) => (modifier as unknown as Modifier).name).join(" ") : ""
-      }
+      data-native={modifiers?.map((modifier) => modifier.name).join(" ") ?? ""}
+      data-trailing={insets?.trailing}
       data-width={row?.width}
     />
   );
@@ -150,8 +153,7 @@ function render(
         header={extra.header}
         empty={extra.empty}
         footer={<span data-footer />}
-        gutters={{ left: 8, right: 8 }}
-        column={{ left: 8, right: 8 }}
+        sideInsets={{ left: 8, right: 8 }}
         width={extra.width ?? 378}
         avatarViewport={
           (extra.viewport ?? {
@@ -204,32 +206,47 @@ it("gives hosted content the row width the list measures", () => {
 });
 
 it.each([
-  { resize: "divider drag", before: 378, after: 578, gutter: 8, chatInset: 0 },
-  { resize: "rotation with a side status area", before: 317, after: 309, gutter: 0, chatInset: 72 },
+  { resize: "divider drag", before: 378, after: 578, chatInset: 0, beforeRow: 378, afterRow: 578 },
+  {
+    resize: "rotation with a side status area",
+    before: 317,
+    after: 309,
+    chatInset: 72,
+    beforeRow: 317,
+    afterRow: 309,
+  },
+  {
+    resize: "rotation with a wide sidebar",
+    before: 880,
+    after: 840,
+    chatInset: 48,
+    beforeRow: 720,
+    afterRow: 720,
+  },
 ])("fits the sidebar after $resize with the measured spacer offscreen", (scenario) => {
-  const { before, after, gutter, chatInset } = scenario;
+  const { before, after, chatInset, beforeRow, afterRow } = scenario;
   const props = {
     data: [{ key: "bot:1", swipe: true }],
     keyExtractor: (item: Item) => item.key,
     renderItem: ({ item }: { item: Item }) => <Row item={item} />,
     isNativeRow: (item: Item) => item.swipe,
-    gutters: { left: gutter, right: gutter },
-    column: { left: gutter, right: gutter },
+    sideInsets: { left: 0, right: 0 },
     avatarViewport: { update: vi.fn(), subscribe: () => () => {}, has: () => false } as never,
     onRefresh: async () => undefined,
     signals: [],
     showJumpPills: false,
   };
   const root = createRoot(container);
+  const row = () => container.querySelector<HTMLElement>('[data-row="bot:1"]')?.dataset;
   swift.safeArea.right = chatInset;
   act(() => root.render(<NativeInboxList<Item> {...props} width={before} />));
-  act(() => swift.geometry.at(-1)?.({ width: before - 2 * gutter }));
+  act(() => swift.geometry.at(-1)?.({ width: beforeRow }));
+  expect(row()?.trailing).toBe(String((before - beforeRow) / 2));
 
   swift.safeArea.right = 0;
   act(() => root.render(<NativeInboxList<Item> {...props} width={after} />));
-  expect(container.querySelector<HTMLElement>('[data-row="bot:1"]')?.dataset.width).toBe(
-    String(after - 2 * gutter),
-  );
+  expect(row()?.width).toBe(String(afterRow));
+  expect(row()?.trailing).toBe(String((after - afterRow) / 2));
   act(() => root.unmount());
 });
 
@@ -280,8 +297,7 @@ it("draws no rows until it knows a row's width, so none keeps a wrong first layo
         keyExtractor={(item) => item.key}
         renderItem={({ item }) => <Row item={item} />}
         isNativeRow={(item) => item.swipe}
-        gutters={{ left: 0, right: 0 }}
-        column={{ left: 0, right: 0 }}
+        sideInsets={{ left: 0, right: 0 }}
         width={362}
         avatarViewport={{ update: vi.fn(), subscribe: () => () => {}, has: () => false } as never}
         onRefresh={async () => undefined}
@@ -320,8 +336,7 @@ it("keeps the same native list when the pills hide, as during a refresh", () => 
     keyExtractor: (item: Item) => item.key,
     renderItem: ({ item }: { item: Item }) => <Row item={item} />,
     isNativeRow: (item: Item) => item.swipe,
-    gutters: { left: 0, right: 0 },
-    column: { left: 0, right: 0 },
+    sideInsets: { left: 0, right: 0 },
     width: 362,
     avatarViewport: { update: vi.fn(), subscribe: () => () => {}, has: () => false } as never,
     onRefresh: async () => undefined,

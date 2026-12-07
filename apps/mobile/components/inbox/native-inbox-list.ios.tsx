@@ -20,6 +20,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { AvatarViewport } from "../../lib/bots/avatar-life";
 import type { InboxSignal } from "../../lib/inbox/offscreen-unreads";
 import { offscreenUnreads } from "../../lib/inbox/offscreen-unreads";
+import { readableGutters } from "../../lib/layout/adaptive-layout";
 import { useFloatingHeaderInset, useTopBarInset } from "../../lib/layout/floating-header";
 import { native } from "../../lib/native/native";
 import { canScrollNativeList, scrollNativeListToRow } from "../../lib/native/native-list-scroll";
@@ -110,8 +111,7 @@ export function NativeInboxList<Item>({
   header,
   empty,
   footer,
-  gutters,
-  column,
+  sideInsets,
   width,
   avatarViewport,
   onRefresh,
@@ -125,6 +125,7 @@ export function NativeInboxList<Item>({
   const headerInset = useTopBarInset();
   const { bottom } = useSafeAreaInsets();
   const visibility = useVisibleRows(avatarViewport);
+  const column = readableGutters(width, sideInsets);
   // The last spacer measures the native row width while it is visible. When it scrolls out of
   // view, use the change in the inbox column's usable width. A status bar on the chat side can
   // change the window's safe area during rotation without taking space from this pane.
@@ -133,9 +134,9 @@ export function NativeInboxList<Item>({
   const rowWidth = measured && measured.row + room - measured.room;
   const rowInsets = listRowInsets({
     top: 0,
-    leading: gutters.left,
+    leading: column.left - sideInsets.left,
     bottom: 0,
-    trailing: gutters.right,
+    trailing: column.right - sideInsets.right,
   });
   const rowModifiers = (key: string): ViewModifier[] => [
     rowInsets,
