@@ -348,6 +348,28 @@ describePostgres("Space policies (PostgreSQL)", () => {
     );
   });
 
+  it("keeps only tools its Space can use, so no other Space can hold up a server's changes", async () => {
+    const mine = await team();
+    const other = await team();
+    const server = (scope: { spaceId: string; userId: string }) =>
+      system.mcpServer.create({
+        data: {
+          ...scope,
+          slug: "notes",
+          name: "Notes",
+          transport: "streamable_http",
+          endpoint: "https://x",
+        },
+      });
+    const own = await server({ spaceId: mine.spaceId, userId: mine.member.userId });
+    const foreign = await server({ spaceId: other.spaceId, userId: other.member.userId });
+    const saved = await call(mine.owner, "spacePolicy/save", {
+      ...strict,
+      allowedTools: [`mcp:${own.id}`, `mcp:${foreign.id}`],
+    });
+    expect(saved.json.allowedTools).toEqual([`mcp:${own.id}`]);
+  });
+
   it("leaves a connected tool the Space doesn't allow out of its runs", async () => {
     const { spaceId, owner, member } = await team();
     const scope = { spaceId, userId: member.userId };

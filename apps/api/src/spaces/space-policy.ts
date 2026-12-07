@@ -63,6 +63,66 @@ export async function lockableSpacePolicy(
   return { ...policy, model: { provider: entry.provider, modelId: entry.id } };
 }
 
+/** What any member of the Space can use: their own items there, and its organization's. */
+async function availableInSpaceWhere(
+  prisma: PrismaClient,
+  spaceId: string,
+  organizationId: string | null,
+) {
+  const members = await prisma.spaceMember.findMany({
+    where: { spaceId },
+    select: { userId: true },
+  });
+  return {
+    OR: [
+      {
+        userId: { in: members.map((member) => member.userId) },
+        OR: [{ spaceId }, { allSpaces: true }, { availableIn: { some: { spaceId } } }],
+      },
+      ...(organizationId ? [{ organizationId }] : []),
+    ],
+  };
+}
+
+/**
+ * The policy with only tools its Space can use, so allowing someone else's server or plugin by id
+ * never makes its owner answer to this Space when they change it.
+ */
+export async function spacePolicyOwnTools(
+  prisma: PrismaClient,
+  actor: Scope,
+  policy: SpacePolicy,
+): Promise<SpacePolicy> {
+  const ids = (kind: string) =>
+    (policy.allowedTools ?? []).flatMap((key) =>
+      key.startsWith(`${kind}:`) ? [key.slice(kind.length + 1)] : [],
+    );
+  if (!ids("mcp").length && !ids("capability").length) return policy;
+  const organizationId = await sharingOrganizationId(prisma, actor);
+  const usable = await runAsSystem("check the tools a Space policy allows", async () => {
+    const inSpace = await availableInSpaceWhere(prisma, actor.spaceId, organizationId);
+    const [servers, installs] = await Promise.all([
+      prisma.mcpServer.findMany({
+        where: { ...inSpace, id: { in: ids("mcp") } },
+        select: { id: true },
+      }),
+      prisma.capabilityInstall.findMany({
+        where: { ...inSpace, id: { in: ids("capability") } },
+        select: { id: true },
+      }),
+    ]);
+    return new Set([
+      ...servers.map((row) => spaceToolKey("mcp", row.id)),
+      ...installs.map((row) => spaceToolKey("capability", row.id)),
+    ]);
+  });
+  return {
+    ...policy,
+    allowedTools:
+      policy.allowedTools?.filter((key) => key.startsWith("app:") || usable.has(key)) ?? null,
+  };
+}
+
 /**
  * Every tool in use in the Space, any member's, then other allowed apps. Other members' apps
  * are read only for their name, so limiting tools starts without dropping one already in use.
@@ -73,20 +133,7 @@ async function spaceTools(prisma: PrismaClient, actor: Scope, allowed: string[] 
   const [connections, servers, installs] = await runAsSystem(
     "list the tools in use in a Space for its owner's policy",
     async () => {
-      const userId = {
-        in: (
-          await prisma.spaceMember.findMany({ where: { spaceId }, select: { userId: true } })
-        ).map((member) => member.userId),
-      };
-      const inSpace = {
-        OR: [
-          {
-            userId,
-            OR: [{ spaceId }, { allSpaces: true }, { availableIn: { some: { spaceId } } }],
-          },
-          ...(organizationId ? [{ organizationId }] : []),
-        ],
-      };
+      const inSpace = await availableInSpaceWhere(prisma, spaceId, organizationId);
       return Promise.all([
         prisma.connection.findMany({
           where: {

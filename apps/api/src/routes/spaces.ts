@@ -38,7 +38,11 @@ import type { RouterDeps } from "../router.js";
 import { listRoutinesDto } from "../routines/routines.js";
 import { deleteSpaceWithContent } from "../spaces/space-deletion.js";
 import { afterSpaceDeparture } from "../spaces/space-departure.js";
-import { lockableSpacePolicy, spacePolicyView } from "../spaces/space-policy.js";
+import {
+  lockableSpacePolicy,
+  spacePolicyOwnTools,
+  spacePolicyView,
+} from "../spaces/space-policy.js";
 import { threadSnapshot } from "../threads/thread-snapshot.js";
 import { resolveThreadTarget } from "../threads/thread-target.js";
 import type { RouterContext } from "./context.js";
@@ -90,8 +94,11 @@ export function spacesRoutes(ctx: RouterContext) {
       ),
       save: authed.spacePolicy.save.handler(async ({ context, input }) => {
         const { actor } = context;
-        const policy = await lockableSpacePolicy(deps.prisma, actor, input, () =>
-          ctx.chatCatalog(actor),
+        const policy = await lockableSpacePolicy(
+          deps.prisma,
+          actor,
+          await spacePolicyOwnTools(deps.prisma, actor, input),
+          () => ctx.chatCatalog(actor),
         );
         await saveSpacePolicy(deps.prisma, actor, policy);
         return spacePolicyView(deps.prisma, context.actor);
