@@ -31,6 +31,17 @@ class NotificationPollingTest {
   }
 
   @Test
+  fun `a newer run in the chat carries a mute made elsewhere to a pending reply`() {
+    val completions = PollCompletions(mutableSetOf())
+    val waiting = run("waiting").copy(threadId = "thread-shared")
+    completions.page(listOf(waiting))
+    // The member muted the chat on another device; the server now says so on a newer run.
+    val muted = run("muted").copy(threadId = "thread-shared", notificationsEnabled = false)
+    val pending = completions.page(listOf(muted))
+    assertFalse(pending.single { it.runId == "waiting" }.notificationsEnabled)
+  }
+
+  @Test
   fun `active notification after process death suppresses another alert and records the run seen`() {
     val seen = mutableSetOf<String>()
     val completions = PollCompletions(seen)

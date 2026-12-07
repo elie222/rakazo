@@ -217,7 +217,12 @@ export async function dismissThreadNotifications(
       .filter(({ request }) => {
         const data = request.content.data ?? {};
         if (!notificationTargetsThread(data, target)) return false;
-        return !(options.keepAttention && notificationAsksOwner(data.kind));
+        // An alert posted before this release carries no kind; keeping it is safer than
+        // removing a question, takeover or failure that cannot be told apart.
+        return !(
+          options.keepAttention &&
+          (data.kind === undefined || data.kind === null || notificationAsksOwner(data.kind))
+        );
       })
       .map(({ request }) => Notifications.dismissNotificationAsync(request.identifier)),
   );

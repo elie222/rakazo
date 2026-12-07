@@ -133,7 +133,16 @@ describe("notification thread targeting", () => {
 describe("after a chat's notifications change", () => {
   it("clears that chat's delivered notifications only when they are turned off", async () => {
     vi.mocked(Notifications.getPresentedNotificationsAsync).mockResolvedValue([
-      { request: { identifier: "a", content: { data: { threadId: "thread-1", botId: "bot-1" } } } },
+      {
+        request: {
+          identifier: "a",
+          content: { data: { threadId: "thread-1", botId: "bot-1", kind: "completion" } },
+        },
+      },
+      // Delivered before the kind was stored: it could be urgent, so muting keeps it.
+      {
+        request: { identifier: "old", content: { data: { threadId: "thread-1", botId: "bot-1" } } },
+      },
       // A question still reaches its owner through a mute, so muting must not take it away.
       {
         request: {
@@ -145,7 +154,7 @@ describe("after a chat's notifications change", () => {
       {
         request: {
           identifier: "connected",
-          content: { data: { threadId: "thread-9", botId: "bot-1" } },
+          content: { data: { threadId: "thread-9", botId: "bot-1", kind: "completion" } },
         },
       },
       // Another bot and a group the muted bot posted in are not this chat.

@@ -45,6 +45,15 @@ internal class PollCompletions(private val seen: MutableSet<String>) {
     isOpenThread: (RunRecord) -> Boolean,
     attention: (RunRecord) -> Unit,
   ): List<RunRecord> {
+    // A newer run in a chat carries the permission the server holds now, so a pending reply of
+    // the same chat follows it: a mute made on another device reaches a reply already waiting.
+    for (run in recent) {
+      for (key in pending.keys.toList()) {
+        val record = pending[key] ?: continue
+        if (record.botId == run.botId && record.threadId == run.threadId)
+          pending[key] = record.copy(notificationsEnabled = run.notificationsEnabled)
+      }
+    }
     val candidates = LinkedHashMap(pending)
     recent.asReversed().forEach { candidates[it.runId] = it }
     pending.clear()
