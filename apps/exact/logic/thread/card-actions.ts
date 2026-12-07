@@ -36,27 +36,24 @@ type Card = {
   threadId: string;
 };
 
-/** The draft as the card's fields hold it: to, then subject (an email's), then the message. */
+/** The draft as the card's fields hold it: to (not a post's), then subject (an email's), then the message. */
 function editedDraft(block: Extract<MessageBlock, { kind: "ask" }>, values: readonly string[]) {
-  const stored = block.outgoingDraft?.values;
-  if (stored?.kind === "post") {
-    // A post's only field is its text; the post it answers stays as reviewed.
-    const parsed = OutgoingDraftValues.safeParse({ ...stored, body: values[0] ?? "" });
-    if (!parsed.success) throw new Refusal("Add a message.");
-    return parsed.data;
-  }
-  const kind = stored?.kind;
+  const kind = block.outgoingDraft?.values.kind;
   const [to = "", ...rest] = values.map((value) => value.trim());
   const parsed = OutgoingDraftValues.safeParse(
     kind === "email"
       ? { kind, to, subject: rest[0] ?? "", body: values[2] ?? "" }
-      : { kind: "message", to, body: values[1] ?? "" },
+      : kind === "post"
+        ? { kind, body: values[0] ?? "" }
+        : { kind: "message", to, body: values[1] ?? "" },
   );
   if (!parsed.success)
     throw new Refusal(
       kind === "email"
         ? "Add a valid address and a subject or message."
-        : "Add a recipient and a message.",
+        : kind === "post"
+          ? "Add a message."
+          : "Add a recipient and a message.",
     );
   return parsed.data;
 }
