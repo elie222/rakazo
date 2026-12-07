@@ -8,6 +8,7 @@ import {
   InMemoryRealtimeFanout,
 } from "@rakazo/adapters";
 import type { Actor, ChatAlert, MessageBlock } from "@rakazo/contracts";
+import { deferred } from "@rakazo/core/test-async";
 import type { PrismaClient } from "@rakazo/db";
 import {
   asSystem,
@@ -27,7 +28,7 @@ import {
 import type { TestSink } from "@rakazo/logging";
 import { createLogger, createTestSink, installLogger } from "@rakazo/logging";
 import { Hono } from "hono";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { RouterDeps } from "../router.js";
 import { createRouter } from "../router.js";
 import { handleRpcError } from "../rpc-errors.js";
@@ -1096,6 +1097,38 @@ describePostgres("texted codes from a paired relay (PostgreSQL)", () => {
     await flood(200, { kind: "ask", text: "Which account?", status: "answered", answer: "a" });
     expect((await armed(relay)).windows).toEqual([]);
     expect(await post(relay, real)).toMatchObject({ status: "offered" });
+  });
+
+  it("does not type a code from a sender removed while the code was on its way", async () => {
+    const ada = await person("ada");
+    const relay = await pair(ada);
+    const sender = await pairSender(ada, "FINCHBANK");
+    const card = await codeCard(ada);
+    // The removal holds the relay row while the delivery, which already read the sender, waits.
+    const removed = deferred();
+    const commit = deferred();
+    const removal = system.$transaction(
+      async (tx) => {
+        await tx.$queryRaw`SELECT id FROM texted_code_relays WHERE "userId" = ${ada.userId} FOR UPDATE`;
+        await tx.textedCodeSender.delete({ where: { id: sender.id } });
+        removed.resolve();
+        await commit.promise;
+      },
+      { timeout: 20_000 },
+    );
+    await removed.promise;
+    const delivery = post(relay, card);
+    await vi.waitFor(
+      async () => {
+        const [waiting] = await system.$queryRaw<{ n: number }[]>`
+          SELECT count(*)::int AS n FROM pg_stat_activity WHERE wait_event_type = 'Lock'`;
+        expect(waiting?.n).toBeGreaterThan(0);
+      },
+      { timeout: 10_000 },
+    );
+    commit.resolve();
+    await removal;
+    expect(await delivery).toMatchObject({ status: "offered" });
   });
 
   it("reads a text's time on this server's clock, whatever the relay's says", async () => {

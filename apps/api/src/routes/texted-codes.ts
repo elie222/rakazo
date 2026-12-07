@@ -166,8 +166,10 @@ export function textedCodeRoutes(ctx: RouterContext) {
       }),
       removeSender: authed.textedCodes.removeSender.handler(async ({ context, input }) => {
         const { actor } = context;
-        const removed = await deps.prisma.textedCodeSender.deleteMany({
-          where: { id: input.id, userId: actor.userId },
+        // Under the relay row's lock, so a fill that checked this sender commits first.
+        const removed = await deps.prisma.$transaction(async (tx) => {
+          await tx.$queryRaw`SELECT id FROM texted_code_relays WHERE "userId" = ${actor.userId} FOR UPDATE`;
+          return tx.textedCodeSender.deleteMany({ where: { id: input.id, userId: actor.userId } });
         });
         if (removed.count)
           await recordSecurityEvent({

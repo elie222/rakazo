@@ -207,8 +207,16 @@ async function fillFromRelay(
         refusal = "used";
         return false;
       }
-      // Still the only open card, with the person's relay row locked.
-      if (!(await soleWindow(tx, relay, card.messageId, now, true))) {
+      // Still the only open card, and a generic text's sender still allowed for the site, with the
+      // person's relay row locked: removing a sender takes the same lock.
+      if (
+        !(await soleWindow(tx, relay, card.messageId, now, true)) ||
+        (delivery.method !== "origin_bound" &&
+          !(await tx.textedCodeSender.findFirst({
+            where: { userId: relay.userId, sender: card.senderKey, site: card.site },
+            select: { id: true },
+          })))
+      ) {
         refusal = "ambiguous";
         return false;
       }
