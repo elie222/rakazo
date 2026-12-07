@@ -17,7 +17,7 @@ const KEPT_SETTINGS = ["default_model", "providers", "models", "thinking"];
  * system prompt, and its tool list allows only the tool server's tools, which also takes every
  * built-in tool out of the model's list.
  */
-export function kimiCodeAgentFile(instructions: string, toolServer: string): string {
+function kimiCodeAgentFile(instructions: string, toolServer: string): string {
   return [
     "---",
     "name: agent",
@@ -35,7 +35,7 @@ export function kimiCodeAgentFile(instructions: string, toolServer: string): str
  * run without Kimi Code asking first. Rakazo approves its own tools, and any other request stops
  * the turn.
  */
-export async function kimiCodeConfig(profileConfig: string, toolServer: string): Promise<string> {
+async function kimiCodeConfig(profileConfig: string, toolServer: string): Promise<string> {
   // Loaded only when a Kimi Code turn starts.
   const { parse, stringify } = await import("smol-toml");
   const profile = parse(profileConfig);

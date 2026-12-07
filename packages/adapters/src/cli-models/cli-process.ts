@@ -103,7 +103,7 @@ export function stopProcessTree(child: ChildProcess): void {
 }
 
 /** Checks lstat results. On Windows the user's profile or temp directory provides access control. */
-export function isPrivateDirectory(info: Stats): boolean {
+function isPrivateDirectory(info: Stats): boolean {
   const uid = process.getuid?.();
   return (
     info.isDirectory() && (uid === undefined || (info.uid === uid && (info.mode & 0o077) === 0))
