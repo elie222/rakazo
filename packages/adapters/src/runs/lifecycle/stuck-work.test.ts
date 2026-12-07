@@ -793,6 +793,15 @@ describe("expireWaitHoldingSecrets", () => {
     expect(prisma.$transaction).not.toHaveBeenCalled();
   });
 
+  it("ends an old question holding a secret even when the mute lookup fails", async () => {
+    const prisma = waitingPrisma(30, true);
+    prisma.threadRead.findMany = vi.fn(async () => {
+      throw new Error("database is down");
+    });
+    await expect(expire(prisma)).resolves.toBeUndefined();
+    expect(prisma.$transaction).toHaveBeenCalledOnce();
+  });
+
   it("ends an old question whose run still holds a login or code of its own", async () => {
     const prisma = waitingPrisma(30, true);
     await expect(expire(prisma)).resolves.toBeUndefined();
