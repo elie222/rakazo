@@ -15,7 +15,9 @@ import { createDb, lockOwner, runAsSystem, runAsTenant } from "@rakazo/db";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { RouterDeps } from "../router.js";
 import { createRouter } from "../router.js";
+import { applyMoves, prepareMoves } from "../routes/mcp-server-accounts.js";
 import { rehomeItemsLeaving } from "../spaces/name-claims.js";
+import { MCP_OAUTH_PENDING_MESSAGE } from "./mcp-servers.js";
 
 const enabled = process.env.VERIFY_DATABASE === "1" && Boolean(process.env.DATABASE_URL);
 
@@ -24,14 +26,19 @@ describe.skipIf(!enabled)("MCP server accounts (PostgreSQL)", () => {
   let prisma: PrismaClient;
   let actor: Actor;
   let botIds: string[];
+  let otherSpaceId: string;
   const suffix = randomUUID();
   const organizationId = `mcp-accounts-org-${suffix}`;
   const secrets = new EncryptedSecretStore("fake-mcp-accounts-test-encryption-key");
-  const client = () =>
+  const client = (
+    as: Actor = actor,
+    store: RouterDeps["secrets"] = secrets,
+    extra: Partial<RouterDeps> = {},
+  ) =>
     createRouterClient(
       createRouter({
         prisma,
-        secrets,
+        secrets: store,
         mcpOAuth: new McpOAuthBroker(prisma, secrets),
         remoteConnectors: {
           resolveHostname: async () => [{ address: "203.0.113.10", family: 4 }],
@@ -40,8 +47,9 @@ describe.skipIf(!enabled)("MCP server accounts (PostgreSQL)", () => {
         jobs: { enqueue: vi.fn(async () => undefined) },
         env: { webOrigin: "http://localhost:5173", defaultProvider: "fake", defaultModel: "fake" },
         dataDir: "/tmp/mcp-accounts-db-test",
+        ...extra,
       } as unknown as RouterDeps),
-      { context: { actor } },
+      { context: { actor: as } },
     );
 
   beforeAll(() =>
@@ -69,6 +77,10 @@ describe.skipIf(!enabled)("MCP server accounts (PostgreSQL)", () => {
           isDefault: true,
           createdByUserId: userId,
         },
+      });
+      otherSpaceId = `mcp-accounts-other-space-${suffix}`;
+      await prisma.space.create({
+        data: { id: otherSpaceId, organizationId, name: "Home", createdByUserId: userId },
       });
       botIds = await Promise.all(
         ["Mail", "Research"].map(
@@ -573,10 +585,10 @@ describe.skipIf(!enabled)("MCP server accounts (PostgreSQL)", () => {
     runAsTenant(actor, async () => {
       const rpc = client();
       const drive = await rpc.mcp.servers.create({
-        slug: "drive",
-        name: "Drive",
+        slug: "files",
+        name: "Files",
         transport: "streamable_http",
-        endpoint: "https://drive.example.test/mcp",
+        endpoint: "https://files.example.test/mcp",
         headers: {},
       });
       await prisma.mcpServer.update({ where: { id: drive.id }, data: { enabled: false } });
@@ -617,21 +629,17 @@ describe.skipIf(!enabled)("MCP server accounts (PostgreSQL)", () => {
   });
 
   it("brings the member's bots and stricter rules from every Space, never a standing allow", async () => {
-    const otherSpaceId = `mcp-accounts-other-space-${suffix}`;
-    const calendar = await runAsTenant(actor, () =>
+    const agenda = await runAsTenant(actor, () =>
       client().mcp.servers.create({
-        slug: "calendar",
-        name: "Calendar",
+        slug: "agenda",
+        name: "Agenda",
         transport: "streamable_http",
-        endpoint: "https://calendar.example.test/mcp",
+        endpoint: "https://agenda.example.test/mcp",
         headers: {},
       }),
     );
     // The server reaches another Space, where the member has a bot on it and rules for it.
     await runAsSystem("mcp accounts fixture", async () => {
-      await prisma.space.create({
-        data: { id: otherSpaceId, organizationId, name: "Ops", createdByUserId: actor.userId },
-      });
       const opsBot = await prisma.bot.create({
         data: { spaceId: otherSpaceId, userId: actor.userId, name: "Ops", color: "blue" },
       });
@@ -640,7 +648,7 @@ describe.skipIf(!enabled)("MCP server accounts (PostgreSQL)", () => {
         data: {
           spaceId: otherSpaceId,
           botId: opsBot.id,
-          serverId: calendar.id,
+          serverId: agenda.id,
           userId: actor.userId,
           allowAllTools: false,
           allowedTools: ["list_events"],
@@ -671,7 +679,7 @@ describe.skipIf(!enabled)("MCP server accounts (PostgreSQL)", () => {
         createdByUserId: actor.userId,
         effect,
         matchKind: "tool",
-        matchValue: `mcp__calendar__${tool}`,
+        matchValue: `mcp__agenda__${tool}`,
       });
       await prisma.actionApprovalRule.createMany({
         data: [
@@ -686,21 +694,21 @@ describe.skipIf(!enabled)("MCP server accounts (PostgreSQL)", () => {
             userId: actor.userId,
             effect: "deny",
             matchKind: "tool",
-            matchValue: "mcp__calendar__share",
+            matchValue: "mcp__agenda__share",
           },
           {
             userId: actor.userId,
             effect: "always_allow",
             matchKind: "tool",
-            matchValue: "mcp__calendar__invite",
+            matchValue: "mcp__agenda__invite",
           },
           {
             userId: actor.userId,
             effect: "deny",
             matchKind: "connection_tool",
             matchValue: connectionToolRuleValue({
-              connectionId: calendar.id,
-              connectionName: "Calendar",
+              connectionId: agenda.id,
+              connectionName: "Agenda",
               path: "events.delete",
             }),
           },
@@ -709,7 +717,7 @@ describe.skipIf(!enabled)("MCP server accounts (PostgreSQL)", () => {
     });
 
     const team = await runAsTenant(actor, () =>
-      client().mcp.servers.addAccount({ id: calendar.id, name: "Team" }),
+      client().mcp.servers.addAccount({ id: agenda.id, name: "Team" }),
     );
 
     await runAsSystem("mcp accounts fixture", async () => {
@@ -727,7 +735,7 @@ describe.skipIf(!enabled)("MCP server accounts (PostgreSQL)", () => {
       const spaceRules = await prisma.actionApprovalRule.findMany({
         where: {
           createdByUserId: actor.userId,
-          matchValue: { startsWith: "mcp__calendar-team__" },
+          matchValue: { startsWith: "mcp__agenda-team__" },
         },
         select: { spaceId: true, effect: true, matchValue: true },
       });
@@ -735,14 +743,14 @@ describe.skipIf(!enabled)("MCP server accounts (PostgreSQL)", () => {
         {
           spaceId: otherSpaceId,
           effect: "require_approval",
-          matchValue: "mcp__calendar-team__create_event",
+          matchValue: "mcp__agenda-team__create_event",
         },
       ]);
       const accountRules = await prisma.userActionApprovalRule.findMany({
-        where: { userId: actor.userId, matchValue: { startsWith: "mcp__calendar-team__" } },
+        where: { userId: actor.userId, matchValue: { startsWith: "mcp__agenda-team__" } },
         select: { effect: true, matchValue: true },
       });
-      expect(accountRules).toEqual([{ effect: "deny", matchValue: "mcp__calendar-team__share" }]);
+      expect(accountRules).toEqual([{ effect: "deny", matchValue: "mcp__agenda-team__share" }]);
       // A batch action's block names the server it runs through, so it follows to the account.
       const actionRules = await prisma.userActionApprovalRule.findMany({
         where: { userId: actor.userId, matchKind: "connection_tool" },
@@ -757,5 +765,314 @@ describe.skipIf(!enabled)("MCP server accounts (PostgreSQL)", () => {
         }),
       });
     });
+  });
+
+  it("moves the accounts with their server's address, leaving their sign-ins behind", () =>
+    runAsTenant(actor, async () => {
+      const rpc = client();
+      const config = {
+        slug: "drive",
+        name: "Drive",
+        transport: "streamable_http" as const,
+        endpoint: "https://drive.example.test/mcp",
+        headers: {},
+      };
+      const drive = await rpc.mcp.servers.create(config);
+      const work = await rpc.mcp.servers.addAccount({
+        id: drive.id,
+        name: "Work",
+        oauthClient: { clientId: "work-client" },
+      });
+      // The account signed in: its client is bound to the authorization server that issued it.
+      const stored = await secrets.put(
+        JSON.stringify({
+          oauthClient: {
+            client_id: "work-client",
+            authorization_server: "https://auth.example.test/",
+          },
+          oauth: { tokens: { access_token: "work-access", token_type: "Bearer" } },
+        }),
+        {
+          operationId: "test",
+          traceId: "test",
+          spaceId: actor.spaceId,
+          userId: actor.userId,
+          signal: new AbortController().signal,
+        },
+      );
+      await prisma.secret.create({
+        data: { id: stored.id, userId: actor.userId, kind: "mcp", ciphertext: stored.ciphertext },
+      });
+      await prisma.mcpServer.update({ where: { id: work.id }, data: { secretId: stored.id } });
+
+      // A save that keeps the address leaves the accounts as they are.
+      await rpc.mcp.servers.update({ id: drive.id, config: { ...config, name: "Files" } });
+      await rpc.mcp.servers.update({
+        id: drive.id,
+        config: { ...config, transport: "sse", endpoint: "https://files.example.test/mcp" },
+      });
+
+      const moved = await prisma.mcpServer.findUniqueOrThrow({
+        where: { id: work.id },
+        include: { secret: true },
+      });
+      expect(moved).toMatchObject({
+        transport: "sse",
+        endpoint: "https://files.example.test/mcp",
+        revision: work.revision + 1,
+        healthStatus: "unknown",
+      });
+      const material = JSON.parse(await secrets.load(moved.secret!.ciphertext, moved.secret!.id));
+      expect(material).toEqual({
+        oauthClient: {
+          client_id: "work-client",
+          authorization_server: "https://auth.example.test/",
+        },
+      });
+      expect(await prisma.secret.count({ where: { id: stored.id } })).toBe(0);
+
+      // A form opened before the move still sends the old address; the account keeps its server's.
+      const renamed = await rpc.mcp.servers.update({
+        id: work.id,
+        config: { ...config, slug: work.slug, name: "Drive (Office)" },
+      });
+      expect(renamed).toMatchObject({
+        name: "Drive (Office)",
+        transport: "sse",
+        endpoint: "https://files.example.test/mcp",
+      });
+    }));
+  it("keeps an account's credential when it cannot be read, and moves an account added since", () =>
+    runAsTenant(actor, async () => {
+      const rpc = client();
+      const config = {
+        slug: "calendar",
+        name: "Calendar",
+        transport: "streamable_http" as const,
+        endpoint: "https://calendar.example.test/mcp",
+        headers: {},
+      };
+      const calendar = await rpc.mcp.servers.create(config);
+      const existing = await prisma.mcpServer.findUniqueOrThrow({ where: { id: calendar.id } });
+      const next = {
+        ...config,
+        description: "",
+        enabled: true,
+        endpoint: "https://events.example.test/mcp",
+      };
+      // Prepared while the server had no accounts, so an account added since is not among them.
+      const prepared = await prepareMoves({ prisma, secrets }, actor, existing, next, true);
+      expect(prepared).toEqual([]);
+      await rpc.mcp.servers.addAccount({
+        id: calendar.id,
+        name: "Work",
+        oauthClient: { clientId: "work-client" },
+      });
+      expect(
+        await prisma.$transaction((tx) => applyMoves(tx, actor, calendar.id, prepared)),
+      ).toBeNull();
+
+      // A secret store that fails to read fails the move instead of dropping the credential.
+      const unreadable = {
+        load: async () => {
+          throw new Error("Secret store unavailable");
+        },
+        put: secrets.put.bind(secrets),
+      } as unknown as RouterDeps["secrets"];
+      await expect(
+        prepareMoves({ prisma, secrets: unreadable }, actor, existing, next, true),
+      ).rejects.toThrow("Secret store unavailable");
+    }));
+  it("leaves no account copy behind when another account's write fails", () =>
+    runAsTenant(actor, async () => {
+      const rpc = client();
+      const config = {
+        slug: "notes",
+        name: "Notes",
+        transport: "streamable_http" as const,
+        endpoint: "https://notes.example.test/mcp",
+        headers: {},
+      };
+      const notes = await rpc.mcp.servers.create(config);
+      for (const name of ["Work", "Home"]) {
+        const account = await rpc.mcp.servers.addAccount({ id: notes.id, name });
+        // A client bound to its authorization server follows the account to the new address.
+        const stored = await secrets.put(
+          JSON.stringify({
+            oauthClient: { client_id: name, authorization_server: "https://auth.example.test/" },
+          }),
+          {
+            operationId: "test",
+            traceId: "test",
+            spaceId: actor.spaceId,
+            userId: actor.userId,
+            signal: new AbortController().signal,
+          },
+        );
+        await prisma.secret.create({
+          data: { id: stored.id, userId: actor.userId, kind: "mcp", ciphertext: stored.ciphertext },
+        });
+        await prisma.mcpServer.update({ where: { id: account.id }, data: { secretId: stored.id } });
+      }
+      const existing = await prisma.mcpServer.findUniqueOrThrow({ where: { id: notes.id } });
+      const written: string[] = [];
+      const deleted: string[] = [];
+      let puts = 0;
+      const failing = {
+        load: secrets.load.bind(secrets),
+        isRemote: () => true,
+        put: async (...args: Parameters<typeof secrets.put>) => {
+          if (++puts === 2) throw new Error("Secret store unavailable");
+          const stored = await secrets.put(...args);
+          written.push(stored.ciphertext);
+          return stored;
+        },
+        delete: async (ref: string) => {
+          deleted.push(ref);
+        },
+      } as unknown as RouterDeps["secrets"];
+      await expect(
+        prepareMoves(
+          { prisma, secrets: failing },
+          actor,
+          existing,
+          {
+            ...config,
+            description: "",
+            enabled: true,
+            endpoint: "https://pages.example.test/mcp",
+          },
+          true,
+        ),
+      ).rejects.toThrow("Secret store unavailable");
+      expect(written).toHaveLength(1);
+      expect(deleted).toEqual(written);
+    }));
+  it("drops a new saved client's secret when an account cannot move with its server", () =>
+    runAsTenant(actor, async () => {
+      const config = {
+        slug: "tasks",
+        name: "Tasks",
+        transport: "streamable_http" as const,
+        endpoint: "https://tasks.example.test/mcp",
+        headers: {},
+      };
+      const tasks = await client().mcp.servers.create(config);
+      await client().mcp.servers.addAccount({
+        id: tasks.id,
+        name: "Work",
+        headers: { "X-Api-Key": "work-key" },
+      });
+      const written: string[] = [];
+      const deleted: string[] = [];
+      const recording = {
+        load: async () => {
+          throw new Error("Secret store unavailable");
+        },
+        isRemote: () => true,
+        put: async (...args: Parameters<typeof secrets.put>) => {
+          const stored = await secrets.put(...args);
+          written.push(stored.ciphertext);
+          return stored;
+        },
+        delete: async (ref: string) => {
+          deleted.push(ref);
+        },
+      } as unknown as RouterDeps["secrets"];
+      await expect(
+        client(actor, recording).mcp.servers.update({
+          id: tasks.id,
+          config: {
+            ...config,
+            endpoint: "https://elsewhere.example.test/mcp",
+            newOAuthClient: { name: "Work client", clientId: "work", clientSecret: "work-secret" },
+          },
+        }),
+      ).rejects.toThrow("Secret store unavailable");
+      expect(written).toHaveLength(1);
+      expect(deleted).toEqual(written);
+    }));
+  it("moves an account kept to its own Space when its server moves from another Space", async () => {
+    const config = {
+      slug: "docs",
+      name: "Docs",
+      transport: "streamable_http" as const,
+      endpoint: "https://docs.example.test/mcp",
+      headers: {},
+    };
+    const { docs, work } = await runAsTenant(actor, async () => {
+      const rpc = client();
+      const docs = await rpc.mcp.servers.create(config);
+      const work = await rpc.mcp.servers.addAccount({
+        id: docs.id,
+        name: "Work",
+        oauthClient: { clientId: "work-client" },
+      });
+      return { docs, work };
+    });
+    // The account and its credential, a client bound to its authorization server, are kept to
+    // the Space they were added in.
+    const before = await runAsSystem("mcp accounts fixture", async () => {
+      const stored = await secrets.put(
+        JSON.stringify({
+          oauthClient: {
+            client_id: "work-client",
+            authorization_server: "https://auth.example.test/",
+          },
+        }),
+        {
+          operationId: "test",
+          traceId: "test",
+          spaceId: actor.spaceId,
+          userId: actor.userId,
+          signal: new AbortController().signal,
+        },
+      );
+      await prisma.secret.create({
+        data: {
+          id: stored.id,
+          userId: actor.userId,
+          spaceId: actor.spaceId,
+          kind: "mcp",
+          ciphertext: stored.ciphertext,
+        },
+      });
+      return prisma.mcpServer.update({
+        where: { id: work.id },
+        data: { allSpaces: false, secretId: stored.id },
+      });
+    });
+
+    const elsewhere = { ...actor, spaceId: otherSpaceId };
+    const probe = vi.fn(async () => ({ status: "ok" as const }));
+    await runAsTenant(elsewhere, async () => {
+      const rpc = client(elsewhere, secrets, { mcp: { probe } } as unknown as Partial<RouterDeps>);
+      expect((await rpc.mcp.servers.list()).map((server) => server.id)).not.toContain(work.id);
+      await rpc.mcp.servers.update({
+        id: docs.id,
+        config: { ...config, endpoint: "https://papers.example.test/mcp" },
+      });
+    });
+
+    const moved = await runAsSystem("mcp accounts fixture", () =>
+      prisma.mcpServer.findUniqueOrThrow({ where: { id: work.id }, include: { secret: true } }),
+    );
+    expect(moved).toMatchObject({
+      endpoint: "https://papers.example.test/mcp",
+      revision: before.revision + 1,
+      secret: { spaceId: actor.spaceId },
+      // Checked in its own Space, where it waits for a sign-in at the new address.
+      healthMessage: MCP_OAUTH_PENDING_MESSAGE,
+    });
+    expect(moved.secretId).not.toBe(before.secretId);
+    const material = JSON.parse(await secrets.load(moved.secret!.ciphertext, moved.secret!.id));
+    expect(material).toEqual({
+      oauthClient: { client_id: "work-client", authorization_server: "https://auth.example.test/" },
+    });
+    expect(
+      await runAsSystem("mcp accounts fixture", () =>
+        prisma.secret.count({ where: { id: before.secretId! } }),
+      ),
+    ).toBe(0);
   });
 });

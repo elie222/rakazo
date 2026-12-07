@@ -1,5 +1,6 @@
+import type { Actor } from "@rakazo/contracts";
 import { describe, expect, it } from "vitest";
-import { accountSlug } from "./mcp-server-accounts.js";
+import { accountSlug, probeMoved } from "./mcp-server-accounts.js";
 
 describe("accountSlug", () => {
   it("never repeats the parent's slug", () => {
@@ -23,5 +24,23 @@ describe("accountSlug", () => {
   it("gives the same label the same slug, so a repeated name is refused", () => {
     expect(accountSlug("gmail", "仕事")).toBe(accountSlug("gmail", " 仕事 "));
     expect(accountSlug("gmail", "仕事")).not.toBe(accountSlug("gmail", "個人"));
+  });
+});
+
+describe("probeMoved", () => {
+  it("keeps checking the other moved accounts when one check fails", async () => {
+    const actor = { userId: "user-1", spaceId: "space-1" } as Actor;
+    const moved = [
+      { id: "acct-1", spaceId: "space-1" },
+      { id: "acct-2", spaceId: "space-2" },
+    ] as Parameters<typeof probeMoved>[0];
+    const probed: string[] = [];
+    await expect(
+      probeMoved(moved, actor, async (account, owner) => {
+        probed.push(`${account.id}@${owner.spaceId}`);
+        if (account.id === "acct-1") throw new Error("secret store unavailable");
+      }),
+    ).resolves.toBeUndefined();
+    expect(probed).toEqual(["acct-1@space-1", "acct-2@space-2"]);
   });
 });

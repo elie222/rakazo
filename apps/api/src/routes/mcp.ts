@@ -2,7 +2,6 @@ import { ORPCError } from "@orpc/server";
 import type { McpServerHealthUpdate } from "@rakazo/adapters";
 import {
   lockMcpOAuthClient,
-  lockMcpOAuthMaterial,
   McpOAuthClientRequiredError,
   persistPreparedSecret,
   recordMcpServerHealth,
@@ -35,7 +34,7 @@ import {
   serverSecretIn,
   serverSecretOwner,
 } from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
+import { bestEffort, getLogger } from "@rakazo/logging";
 import { markExpectedFailure } from "@rakazo/logging/hono";
 import {
   checkMcpSignInCard,
@@ -60,7 +59,6 @@ import {
   resolveUpdatedOAuthClientRef,
   SAVED_CLIENT_PERSONAL_ONLY,
   withNewMcpOAuthClient,
-  writeMcpUpdateSecrets,
 } from "../integrations/mcp-oauth-clients.js";
 import {
   assertMcpOAuthTemplates,
@@ -76,7 +74,7 @@ import {
 } from "../integrations/mcp-servers.js";
 import { serverAvailability } from "../spaces/name-claims.js";
 import type { RouterContext } from "./context.js";
-import { mcpServerAccountRoutes } from "./mcp-server-accounts.js";
+import * as accounts from "./mcp-server-accounts.js";
 
 export function mcpRoutes(ctx: RouterContext) {
   const {
@@ -269,7 +267,7 @@ export function mcpRoutes(ctx: RouterContext) {
       );
       const config =
         "config" in input
-          ? input.config
+          ? accounts.withAccountAddress(existing, input.config)
           : {
               slug: existing.slug,
               name: existing.name,
@@ -348,15 +346,12 @@ export function mcpRoutes(ctx: RouterContext) {
           Boolean(update.material.oauthClient || linksSavedClient),
         );
       }
-      // The stored client belongs to the endpoint a move leaves.
-      const { newClient, stored, written } = await writeMcpUpdateSecrets(
-        deps,
-        actor,
-        config,
-        update,
-        endpointChanged ? {} : existingMaterial,
-      );
+      const draft = "newOAuthClient" in config ? config.newOAuthClient : undefined;
       const clearing = update.action === "store" && Object.keys(update.material).length === 0;
+      const material = update.action === "store" && !clearing ? update.material : null;
+      const save = { existing, config, endpointChanged, material, draft, existingMaterial };
+      const prepared = await accounts.prepareSave(deps, actor, save);
+      const { newClient, moves: accountMoves, stored, written } = prepared;
       const row = await persistPreparedSecret(deps.prisma, deps.secrets, written, () =>
         deps.prisma.$transaction(async (tx) => {
           // Names, saved client, then server: the order availability changes and removals take.
@@ -367,9 +362,10 @@ export function mcpRoutes(ctx: RouterContext) {
             await assertNotInOrganization(tx, actor, nextEndpoint, existing.id);
           }
           // After the owner locks, as a create takes them before the Space policy's.
-          if (moves) await assertOwnsSpacesAllowing(tx, actor.userId, mcpServerToolKeys(existing));
+          const toolKeys = accounts.movedToolKeys(existing, accountMoves);
+          if (moves) await assertOwnsSpacesAllowing(tx, actor.userId, toolKeys);
           if (oauthClientRef.nextRefId) await lockMcpOAuthClient(tx, oauthClientRef.nextRefId);
-          await lockMcpOAuthMaterial(tx, input.id);
+          await accounts.lockServerAndMoves(tx, input.id, accountMoves);
           const current = await tx.mcpServer.findFirst({
             where: { id: input.id, ...managed },
           });
@@ -392,6 +388,8 @@ export function mcpRoutes(ctx: RouterContext) {
               })
             : null;
           if (secret?.ciphertext !== existingSecret?.ciphertext) return null;
+          const moved = await accounts.applyMoves(tx, actor, existing.id, accountMoves);
+          if (!moved) return null;
           // An organization's names are unique within it, which its own index holds.
           if (config.slug !== current.slug && current.spaceId)
             await assertNameFreeWhereAvailable(
@@ -481,7 +479,7 @@ export function mcpRoutes(ctx: RouterContext) {
             access && !access.allBots && !current.organizationId
               ? await chooseMcpServerBots(tx, actor, existing.id, access.botIds)
               : [];
-          return { updated, seqs };
+          return { updated, seqs, moved };
         }),
       ).catch((error: unknown) => {
         // An organization's names are held by its index, so a rename onto one fails there.
@@ -491,8 +489,14 @@ export function mcpRoutes(ctx: RouterContext) {
       });
       if (row) {
         for (const event of row.seqs) await deps.events.notify(event.threadId, event.seq);
+        await accounts.probeMoved(row.moved, actor, async (account, owner) =>
+          beginMcpProbe(account, owner, await mcpOAuth.summaryFor(account, owner)),
+        );
         const oauth = await mcpOAuth.summaryFor(row.updated, actor);
-        return mcpServerDto(await beginMcpProbe(row.updated, actor, oauth), oauth, viewer);
+        // Saved already: a check that fails to start must not fail the save.
+        const probe = beginMcpProbe(row.updated, actor, oauth);
+        const shown = await bestEffort("probe a saved MCP server", probe);
+        return mcpServerDto(shown ?? row.updated, oauth, viewer);
       }
     }
     throw new ORPCError("CONFLICT", { message: "MCP credentials changed; retry" });
@@ -553,7 +557,7 @@ export function mcpRoutes(ctx: RouterContext) {
   return {
     mcp: {
       servers: {
-        ...mcpServerAccountRoutes(ctx),
+        ...accounts.mcpServerAccountRoutes(ctx),
         list: authed.mcp.servers.list.handler(({ context }) => listMcpServers(context.actor)),
         create: authed.mcp.servers.create.handler(({ context, input }) =>
           createMcpServer(context.actor, input),

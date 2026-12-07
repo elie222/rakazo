@@ -13,6 +13,7 @@ import {
   Button,
   Checkbox,
   Field,
+  FieldDescription,
   FieldError,
   FieldGroup,
   FieldLabel,
@@ -242,6 +243,7 @@ export function McpServerForm({
   assignmentsReady,
   organizationName,
   savedClients,
+  accountOfName,
   oauthClientIdInput,
   onBack,
   onSave,
@@ -259,6 +261,8 @@ export function McpServerForm({
   organizationName: string | null;
   /** Personal saved OAuth clients available for reuse, unset until the API lists them. */
   savedClients?: McpOAuthClientSummary[];
+  /** The name of the server an edited account belongs to, when this Space shows it. */
+  accountOfName?: string;
   oauthClientIdInput: RefObject<HTMLInputElement | null>;
   onBack: () => void;
   onSave: () => void;
@@ -268,6 +272,8 @@ export function McpServerForm({
   // Only an API that lists saved clients keeps a new one; an older one drops it unsaved.
   const personalClients = draft.organization || editing?.organization ? undefined : savedClients;
   const canSaveClient = Boolean(personalClients);
+  // An account signs in at its server's address, which only the server edits.
+  const account = Boolean(editing?.accountOfId);
   const availableSavedClients =
     draft.transport === "stdio"
       ? (personalClients ?? []).filter(
@@ -343,26 +349,28 @@ export function McpServerForm({
             />
           </Field>
         ) : null}
-        <Tabs
-          value={draft.transport}
-          onValueChange={(value) => {
-            const transport = value as McpTransport;
-            const selectedClient = draft.oauthClientRefId
-              ? savedClients?.find((client) => client.id === draft.oauthClientRefId)
-              : undefined;
-            // Unless the client is known to be bound, as stdio requires: the list may not have loaded.
-            const dropRef = transport === "stdio" && !selectedClient?.authorizationServer;
-            update({ transport, ...(dropRef ? { oauthClientRefId: null } : {}) });
-          }}
-        >
-          <TabsList className="w-full">
-            <TabsTrigger value="streamable_http">HTTP</TabsTrigger>
-            <TabsTrigger value="sse">SSE</TabsTrigger>
-            {stdioEnabled || editing?.transport === "stdio" ? (
-              <TabsTrigger value="stdio">STDIO</TabsTrigger>
-            ) : null}
-          </TabsList>
-        </Tabs>
+        {account ? null : (
+          <Tabs
+            value={draft.transport}
+            onValueChange={(value) => {
+              const transport = value as McpTransport;
+              const selectedClient = draft.oauthClientRefId
+                ? savedClients?.find((client) => client.id === draft.oauthClientRefId)
+                : undefined;
+              // Unless the client is known to be bound, as stdio requires: the list may not have loaded.
+              const dropRef = transport === "stdio" && !selectedClient?.authorizationServer;
+              update({ transport, ...(dropRef ? { oauthClientRefId: null } : {}) });
+            }}
+          >
+            <TabsList className="w-full">
+              <TabsTrigger value="streamable_http">HTTP</TabsTrigger>
+              <TabsTrigger value="sse">SSE</TabsTrigger>
+              {stdioEnabled || editing?.transport === "stdio" ? (
+                <TabsTrigger value="stdio">STDIO</TabsTrigger>
+              ) : null}
+            </TabsList>
+          </Tabs>
+        )}
         {draft.transport === "stdio" ? (
           <>
             <Field>
@@ -398,9 +406,25 @@ export function McpServerForm({
               type="url"
               autoComplete="off"
               value={draft.endpoint}
+              readOnly={account}
+              aria-describedby={account ? "mcp-endpoint-source" : undefined}
+              className={
+                account
+                  ? "border-transparent bg-muted text-muted-foreground dark:bg-muted"
+                  : undefined
+              }
               onChange={(e) => update({ endpoint: e.target.value })}
               placeholder="https://api.mobbin.com/mcp"
             />
+            {account ? (
+              <FieldDescription id="mcp-endpoint-source">
+                {accountOfName ? (
+                  <Trans>Set on {accountOfName}.</Trans>
+                ) : (
+                  <Trans>Set on its server.</Trans>
+                )}
+              </FieldDescription>
+            ) : null}
           </Field>
         )}
         <Disclosure

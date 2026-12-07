@@ -715,6 +715,7 @@ export function McpServersOverlay({
               assignmentsReady={assignmentsReady}
               organizationName={organizationName}
               savedClients={oauthClientsQuery.data}
+              accountOfName={servers.find((server) => server.id === editing?.accountOfId)?.name}
               oauthClientIdInput={oauthClientIdInput}
               onBack={resetForm}
               onSave={() => void saveServer()}

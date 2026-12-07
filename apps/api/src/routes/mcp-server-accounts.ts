@@ -1,6 +1,11 @@
 import { createHash } from "node:crypto";
-import { lockMcpOAuthClient, mcpToolName, persistPreparedSecret } from "@rakazo/adapters";
-import type { Actor, McpServerAccountInput } from "@rakazo/contracts";
+import {
+  lockMcpOAuthClient,
+  lockMcpOAuthMaterial,
+  mcpToolName,
+  persistPreparedSecret,
+} from "@rakazo/adapters";
+import type { Actor, McpOAuthClientCreateInput, McpServerAccountInput } from "@rakazo/contracts";
 import {
   connectionToolRuleValue,
   McpServerConfigInput,
@@ -16,11 +21,19 @@ import {
   lockOwner,
   mcpServerToolKeys,
   personalOrOrganizationItemIn,
+  runAsSystem,
   runAsSystemInTransaction,
+  runAsTenant,
+  serverSecretOwner,
   spaceAvailability,
 } from "@rakazo/db";
-import { withNewMcpOAuthClient } from "../integrations/mcp-oauth-clients.js";
+import { bestEffort } from "@rakazo/logging/best-effort";
+import type { McpMaterialUpdate, McpSecretMaterial } from "../integrations/mcp-material.js";
+import { buildMcpUpdateMaterial } from "../integrations/mcp-material.js";
+import { prepareMcpOAuthClient, withNewMcpOAuthClient } from "../integrations/mcp-oauth-clients.js";
+import type { RouterDeps } from "../router.js";
 import type { RouterContext } from "./context.js";
+import { computerContext } from "./shared.js";
 
 const ACCOUNT_COPY_REASON = "copy the member's own bots and tool rules to their new MCP account";
 
@@ -133,10 +146,12 @@ export function mcpServerAccountRoutes(ctx: RouterContext) {
       const stored = await prepareMcpServer(actor, config);
       return persistPreparedSecret(deps.prisma, deps.secrets, stored ?? undefined, () =>
         deps.prisma.$transaction(async (tx) => {
-          // Names, then the saved client, then the server, as a rename or an availability change
-          // takes them, so neither waits on the other.
+          // Names, the saved client, then the server's material and row, as the server's own save
+          // and availability changes take them, so neither waits on the other; and a move of the
+          // server's address cannot miss this account.
           await lockOwner(tx, actor.userId, "names:mcpServer");
           if (input.oauthClientRefId) await lockMcpOAuthClient(tx, input.oauthClientRefId);
+          await lockMcpOAuthMaterial(tx, parent.id);
           await tx.$queryRaw`SELECT id FROM mcp_servers WHERE id = ${parent.id} FOR UPDATE`;
           // Read under the lock, so an access change saved meanwhile reaches the account.
           const current = await tx.mcpServer.findFirst({
@@ -204,4 +219,314 @@ export function mcpServerAccountRoutes(ctx: RouterContext) {
       addAccount(context.actor, input),
     ),
   };
+}
+
+const isRecord = (value: unknown): value is object =>
+  Boolean(value) && typeof value === "object" && !Array.isArray(value);
+
+type McpServerRow = Awaited<ReturnType<Prisma.TransactionClient["mcpServer"]["update"]>>;
+
+/** One account's move to its server's new address, prepared before the transaction. */
+export type McpAccountMove = {
+  id: string;
+  revision: number;
+  secretId: string | null;
+  ciphertext: string | null;
+  data: Prisma.McpServerUncheckedUpdateInput;
+  stored: { id: string; ciphertext: string } | null;
+  clearing: boolean;
+};
+
+type MovedServer = Pick<McpServerRow, "id" | "transport" | "accountOfId" | "organizationId">;
+
+/**
+ * A server's accounts are the owner's across their Spaces, so moving the server moves each of them,
+ * including one kept to a Space the caller's tenant context cannot see.
+ */
+const ACCOUNT_MOVE_REASON = "move every account of an MCP server to its new address";
+/** Accounts are only ever personal, so these are the owner's in any of their Spaces. */
+const ownAccountsOf = (actor: Actor, parentId: string) => ({
+  accountOfId: parentId,
+  userId: actor.userId,
+  organizationId: null,
+});
+const ownAccountSecret = (actor: Actor, id: string) => ({
+  id,
+  userId: actor.userId,
+  organizationId: null,
+});
+
+/** An account's save keeps the address its server gives it: a form opened before the server moved
+ * still sends the old one, which is no attempt to change it. */
+export function withAccountAddress<Config extends McpServerConfigInput>(
+  existing: Pick<McpServerRow, "accountOfId" | "transport" | "endpoint">,
+  config: Config,
+): Config {
+  if (!existing.accountOfId || !existing.endpoint || config.transport === "stdio") return config;
+  const transport = existing.transport as "streamable_http" | "sse";
+  return { ...config, transport, endpoint: existing.endpoint };
+}
+
+/**
+ * Accounts sign in at their server's address, so only the server changes it, and when it moves
+ * they move with it, with what a move does to any server: its sign-in, token and header values
+ * stay behind with the old address. A server with accounts stays remote.
+ */
+export async function prepareMoves(
+  deps: Pick<RouterDeps, "prisma" | "secrets">,
+  actor: Actor,
+  existing: MovedServer,
+  config: McpServerConfigInput,
+  endpointChanged: unknown,
+): Promise<McpAccountMove[] | null> {
+  if (!endpointChanged && config.transport === existing.transport) return null;
+  if (existing.accountOfId)
+    throw new ClientError(
+      "BAD_REQUEST",
+      "This account uses its server's address. Change it on the server.",
+    );
+  if (existing.organizationId) return null;
+  const accounts = await runAsSystem(ACCOUNT_MOVE_REASON, () =>
+    deps.prisma.mcpServer.findMany({
+      where: ownAccountsOf(actor, existing.id),
+      include: { secret: { select: { id: true, ciphertext: true } } },
+    }),
+  );
+  if (accounts.length === 0) return [];
+  if (config.transport === "stdio")
+    throw new ClientError(
+      "BAD_REQUEST",
+      "This MCP server has other accounts. Remove them before running it as a command.",
+    );
+  const next = {
+    transport: config.transport,
+    endpoint: config.endpoint,
+    endpointChanged: Boolean(endpointChanged),
+  };
+  // Every read before any write, so an account that cannot be read leaves nothing written.
+  const read = await Promise.all(
+    accounts.map(async (account) => {
+      let material: McpSecretMaterial | null = account.secret ? null : {};
+      // A failed load fails the save, so a retry can still move what the account keeps.
+      const plaintext = account.secret
+        ? await deps.secrets.load(account.secret.ciphertext, account.secret.id)
+        : null;
+      if (plaintext !== null) {
+        try {
+          const value = JSON.parse(plaintext);
+          if (isRecord(value)) material = value;
+        } catch {
+          // A malformed credential cannot follow the account anywhere; a move drops it.
+        }
+      }
+      const storedHeaders = isRecord(account.headers) ? Object.keys(account.headers) : [];
+      const built: McpMaterialUpdate =
+        material === null
+          ? next.endpointChanged
+            ? { action: "store", material: {} }
+            : { action: "keep" }
+          : buildMcpUpdateMaterial(
+              material,
+              {
+                slug: account.slug,
+                name: account.name,
+                description: account.description,
+                enabled: account.enabled,
+                verbatimResults: account.verbatimResults,
+                transport: next.transport,
+                endpoint: next.endpoint,
+                // Sent blank, so the stored values stay only while the address does.
+                headers: Object.fromEntries(storedHeaders.map((key) => [key, ""])),
+              },
+              { clearOAuth: next.endpointChanged, endpointChanged: next.endpointChanged },
+            );
+      return { account, built, storedHeaders };
+    }),
+  );
+  const writes = await Promise.allSettled(
+    read.map(async ({ account, built, storedHeaders }): Promise<McpAccountMove> => {
+      const store = built.action === "store";
+      const stored =
+        store && Object.keys(built.material).length > 0
+          ? await deps.secrets.put(
+              JSON.stringify(built.material),
+              computerContext(actor, "mcp", "mcp.update"),
+            )
+          : null;
+      const headers = store
+        ? Object.keys(built.material.headers ?? {})
+        : next.endpointChanged
+          ? []
+          : storedHeaders;
+      return {
+        id: account.id,
+        revision: account.revision,
+        secretId: account.secretId,
+        ciphertext: account.secret?.ciphertext ?? null,
+        stored,
+        clearing: store && !stored,
+        data: {
+          transport: next.transport,
+          endpoint: next.endpoint,
+          headers: Object.fromEntries(headers.map((key) => [key, true])),
+          revision: { increment: 1 },
+          // The old verdict is about the old address.
+          healthStatus: "unknown",
+          healthMessage: null,
+          healthToolCount: null,
+          healthCheckedAt: null,
+        },
+      };
+    }),
+  );
+  const failed = writes.find((write) => write.status === "rejected");
+  if (!failed)
+    return writes.flatMap((write) => (write.status === "fulfilled" ? [write.value] : []));
+  // The cleanup that follows a refused save drops the copies already written.
+  const orphans = writes.flatMap((write) =>
+    write.status === "fulfilled" && write.value.stored ? [write.value.stored] : [],
+  );
+  return persistPreparedSecret(deps.prisma, deps.secrets, orphans, () =>
+    Promise.reject(failed.reason),
+  );
+}
+
+/** Writes what a server save stores before its transaction: a new saved client's secret, its
+ * accounts' moved copies, then its own material. A failure drops what was written before it. */
+export async function prepareSave(
+  deps: Pick<RouterDeps, "prisma" | "secrets" | "remoteConnectors" | "env">,
+  actor: Actor,
+  save: {
+    existing: MovedServer;
+    config: McpServerConfigInput;
+    endpointChanged: unknown;
+    material: McpSecretMaterial | null;
+    draft: McpOAuthClientCreateInput | undefined;
+    /** The server's stored material, whose own client a new saved client may be. */
+    existingMaterial: McpSecretMaterial;
+  },
+) {
+  // The stored client belongs to the endpoint a move leaves.
+  const own = save.endpointChanged ? {} : save.existingMaterial;
+  const newClient = save.draft && (await prepareMcpOAuthClient(deps, actor, save.draft, own));
+  let moves: McpAccountMove[] | null = null;
+  try {
+    moves = await prepareMoves(deps, actor, save.existing, save.config, save.endpointChanged);
+    const stored = save.material
+      ? await deps.secrets.put(
+          JSON.stringify(save.material),
+          computerContext(actor, "mcp", "mcp.update"),
+        )
+      : null;
+    // A refused or retried save drops what it stored: a new saved client's and moved accounts' too.
+    const written = [stored, newClient?.stored, ...(moves ?? []).map((move) => move.stored)];
+    return { newClient, moves, stored, written: written.flatMap((secret) => secret ?? []) };
+  } catch (error) {
+    const written = [newClient?.stored, ...(moves ?? []).map((move) => move.stored)];
+    const orphans = written.flatMap((secret) => secret ?? []);
+    return persistPreparedSecret(deps.prisma, deps.secrets, orphans, () => Promise.reject(error));
+  }
+}
+
+/** A Space allows a server and each of its accounts by id, so all of them move together. */
+export function movedToolKeys(
+  server: { id: string; installId: string | null },
+  moves: McpAccountMove[] | null,
+) {
+  const accounts = (moves ?? []).map((move) => ({ id: move.id, installId: null }));
+  return [server, ...accounts].flatMap(mcpServerToolKeys);
+}
+
+/** Locks a server and the accounts moving with it in ascending id order, the order saved-client
+ * changes lock linked servers in, so the two can't deadlock. Runs before either is read. */
+export async function lockServerAndMoves(
+  tx: Prisma.TransactionClient,
+  serverId: string,
+  moves: McpAccountMove[] | null,
+) {
+  const ids = [serverId, ...(moves ?? []).map((move) => move.id)].sort();
+  for (const id of ids) await lockMcpOAuthMaterial(tx, id);
+}
+
+/** Checks each moved account in its own Space, so one kept to a Space the caller is not in
+ * gets a verdict about its new address too. The move is already saved, so a check that fails
+ * is logged and the rest still run. */
+export async function probeMoved(
+  moved: McpServerRow[],
+  actor: Actor,
+  probe: (account: McpServerRow, owner: Actor) => Promise<unknown>,
+) {
+  for (const account of moved) {
+    const owner = account.spaceId ? { ...actor, spaceId: account.spaceId } : actor;
+    await bestEffort(
+      "probe a moved MCP server account",
+      runAsTenant(owner, () => probe(account, owner)),
+    );
+  }
+}
+
+/** Moves the prepared accounts in the server's own transaction, or returns null without writing
+ * when an account changed, was added or was removed since, so the caller prepares the save
+ * again. `null` moves means the address stays. */
+export async function applyMoves(
+  tx: Prisma.TransactionClient,
+  actor: Actor,
+  parentId: string,
+  moves: McpAccountMove[] | null,
+): Promise<McpServerRow[] | null> {
+  if (!moves) return [];
+  return runAsSystemInTransaction(tx, ACCOUNT_MOVE_REASON, () =>
+    moveAccounts(tx, actor, parentId, moves),
+  );
+}
+
+async function moveAccounts(
+  tx: Prisma.TransactionClient,
+  actor: Actor,
+  parentId: string,
+  moves: McpAccountMove[],
+): Promise<McpServerRow[] | null> {
+  const current = await tx.mcpServer.findMany({
+    where: ownAccountsOf(actor, parentId),
+    include: { secret: { select: { ciphertext: true } } },
+  });
+  const unchanged =
+    current.length === moves.length &&
+    current.every((account) => {
+      const move = moves.find((candidate) => candidate.id === account.id);
+      return (
+        move?.revision === account.revision &&
+        move.secretId === account.secretId &&
+        move.ciphertext === (account.secret?.ciphertext ?? null)
+      );
+    });
+  if (!unchanged) return null;
+  const moved: McpServerRow[] = [];
+  for (const move of moves) {
+    const account = current.find((candidate) => candidate.id === move.id)!;
+    if (move.stored)
+      await tx.secret.create({
+        data: {
+          id: move.stored.id,
+          ...(await serverSecretOwner(tx, account, {
+            userId: actor.userId,
+            spaceId: account.spaceId ?? actor.spaceId,
+          })),
+          kind: "mcp",
+          ciphertext: move.stored.ciphertext,
+        },
+      });
+    moved.push(
+      await tx.mcpServer.update({
+        where: { id: move.id },
+        data: {
+          ...move.data,
+          ...(move.stored ? { secretId: move.stored.id } : move.clearing ? { secretId: null } : {}),
+        },
+      }),
+    );
+    if ((move.stored || move.clearing) && move.secretId)
+      await tx.secret.deleteMany({ where: ownAccountSecret(actor, move.secretId) });
+  }
+  return moved;
 }
