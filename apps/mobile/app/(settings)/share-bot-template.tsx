@@ -44,7 +44,7 @@ export default function ShareBotTemplateScreen() {
           {t`Shares the instructions, scheduled routines and the skills they mention, never chats, memory, files or connections. An admin reviews it first.`}
         </Text>
         {sharing.data ? (
-          <ShareForm key={sharing.data.latest?.id ?? "new"} botId={botId} sharing={sharing.data} />
+          <ShareForm botId={botId} sharing={sharing.data} />
         ) : sharing.error ? (
           <View style={styles.failure}>
             <Text style={styles.error}>{errorText(sharing.error, t`Could not load this bot`)}</Text>

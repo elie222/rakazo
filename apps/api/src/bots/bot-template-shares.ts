@@ -305,6 +305,13 @@ export async function reviewBotTemplateShare(
   input: ReviewBotTemplateShare,
 ): Promise<BotTemplateShare> {
   const row = await prisma.$transaction(async (tx) => {
+    // The bot first, then the request, as sending and withdrawing take them, so none wait on each other.
+    const named = await tx.botTemplateShare.findUnique({
+      where: { id: input.id },
+      select: { botId: true },
+    });
+    if (!named) throw new ClientError("NOT_FOUND", "That request was withdrawn.");
+    await tx.$executeRaw`SELECT id FROM bots WHERE id = ${named.botId} FOR UPDATE`;
     // Held until the decision commits, so a second review or a new request waits for it.
     await tx.$executeRaw`SELECT id FROM bot_template_shares WHERE id = ${input.id} FOR UPDATE`;
     const share = await tx.botTemplateShare.findUnique({ where: { id: input.id } });

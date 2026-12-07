@@ -226,3 +226,43 @@ it("refuses to share text holding a token the log redactor does not recognize", 
   });
   expect(tx.botTemplateShare.create).not.toHaveBeenCalled();
 });
+
+it("locks the bot before the request when reviewing, as sharing and withdrawing do", async () => {
+  const locked: string[] = [];
+  const template = {
+    name: "Digest",
+    summary: "A digest",
+    sample: "Friday",
+    description: "",
+    instructions: "Hi.",
+    skills: [],
+    routines: [],
+    apps: [],
+  };
+  const row = {
+    id: "share-1",
+    botId: "bot-1",
+    templateId: "shared-1",
+    status: "pending",
+    reason: null,
+    template,
+    createdAt: new Date("2027-01-01T00:00:00.000Z"),
+  };
+  const db = {
+    $transaction: async (work: (client: unknown) => Promise<unknown>) =>
+      work({
+        $executeRaw: async (strings: TemplateStringsArray) => {
+          locked.push(strings.join("?").includes("FROM bots") ? "bot" : "request");
+          return 0;
+        },
+        botTemplateShare: {
+          findUnique: async () => row,
+          update: async () => ({ ...row, status: "rejected" }),
+        },
+      }),
+  } as unknown as PrismaClient;
+
+  await reviewBotTemplateShare(db, { id: "share-1", decision: "reject", reason: "No." });
+
+  expect(locked).toEqual(["bot", "request"]);
+});

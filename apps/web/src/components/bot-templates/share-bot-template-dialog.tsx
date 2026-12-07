@@ -70,13 +70,7 @@ export function ShareBotTemplateDialog({ botId, onClose }: { botId: string; onCl
             <Spinner className="size-5 text-muted-foreground" aria-label={t`Loading…`} />
           </div>
         ) : (
-          <ShareForm
-            // A new request starts from what the last one said.
-            key={latest?.id ?? "new"}
-            botId={botId}
-            sharing={sharing.data}
-            onClose={onClose}
-          />
+          <ShareForm botId={botId} sharing={sharing.data} onClose={onClose} />
         )}
       </DialogContent>
     </Dialog>

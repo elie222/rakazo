@@ -4,11 +4,12 @@ import { ChatMarkdown } from "@rakazo/chat-ui/native";
 import type { Bot, BotTemplateListing } from "@rakazo/contracts";
 import { isBotTemplateChanged } from "@rakazo/contracts";
 import { useQuery } from "@tanstack/react-query";
-import { useLocalSearchParams, useNavigation, useRouter } from "expo-router";
+import { useIsFocused, useLocalSearchParams, useNavigation, useRouter } from "expo-router";
 import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text, View } from "react-native";
 import { BotTemplateAdds } from "../../components/bots/bot-template-adds";
 import { BotTemplateIcon } from "../../components/bots/bot-template-icon";
 import { NativeActionButton } from "../../components/native/native-action-button";
+import { useSpaceChanges } from "../../lib/api/roster-signals";
 import { errorText } from "../../lib/api/user-error";
 import { botTemplateCopy } from "../../lib/bots/bot-template-copy";
 import { useSideInsets } from "../../lib/layout/side-insets";
@@ -32,6 +33,8 @@ export default function BotTemplateScreen() {
   const { t } = useLingui();
   const templates = useQuery(rpcQuery("bots/templates"), queryClient);
   const template = templates.data?.find((item) => item.id === id);
+  // A shared template can be withdrawn or replaced while this page is open.
+  useSpaceChanges("botTemplates", () => templates.refetch(), useIsFocused());
 
   return (
     <ScrollView
