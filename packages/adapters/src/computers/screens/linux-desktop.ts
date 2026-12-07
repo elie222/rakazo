@@ -629,8 +629,9 @@ export const PREPARE_LINUX_DESKTOP = [
   // The dependency owns the executable. Reinstalling websockify alone leaves it missing.
   '  case "$missing " in *" websockify "*) packages="$packages python3-websockify" ;; esac',
   `  if ! $root env DEBIAN_FRONTEND=noninteractive ${APT} install -y -qq --reinstall --no-remove $packages; then`,
-  // Provider images can arrive with unrelated, unfinished package dependencies. Let APT
-  // solve those without specifying the desktop packages, and never remove existing tools.
+  // Provider images can arrive with an interrupted dpkg state or unrelated, unfinished package
+  // dependencies. Finish any interrupted configure and let APT repair without removing tools.
+  "    if command -v dpkg >/dev/null 2>&1; then $root env DEBIAN_FRONTEND=noninteractive dpkg --configure -a; fi",
   `    $root env DEBIAN_FRONTEND=noninteractive ${APT} install -y -qq --fix-broken --no-remove`,
   `    $root env DEBIAN_FRONTEND=noninteractive ${APT} install -y -qq --reinstall --no-remove $packages`,
   "  fi",
