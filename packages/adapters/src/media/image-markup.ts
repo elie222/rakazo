@@ -7,7 +7,8 @@ import {
 } from "@rakazo/contracts";
 import type Sharp from "sharp";
 
-const MAX_INPUT_PIXELS = 100_000_000;
+/** The most pixels a picture may have for a copy to be made of it. */
+export const MAX_INPUT_PIXELS = 100_000_000;
 /** The most pixels held decoded at once while a copy is encoded as a JPEG. */
 const RAW_PIXELS_MAX = 25_000_000;
 const JPEG_QUALITIES = [90, 80, 70];

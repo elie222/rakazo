@@ -31,6 +31,7 @@ import {
 } from "../../approvals/approval-effect.js";
 import { attachedImageArtifactIds } from "../../bots/bot-avatar.js";
 import { resolveBotWorkspacePath } from "../../computers/screens/computer-support.js";
+import { MAX_INPUT_PIXELS } from "../../media/image-markup.js";
 import { GENERATED_IMAGE_MIME_TYPES } from "../../media/media-generation-provider.js";
 import {
   generateMediaFromTool,
@@ -181,15 +182,18 @@ async function attachedSourceImages(ctx: RunContext): Promise<MediaSourceImage[]
 async function editableImage(bytes: Uint8Array, mimeType: string): Promise<MediaSourceImage> {
   // sharp is a native addon; load it only when a picture needs reading or converting.
   const { default: sharp } = await import("sharp");
+  const input = { limitInputPixels: MAX_INPUT_PIXELS };
   if (!GENERATED_IMAGE_MIME_TYPES.has(mimeType))
     return {
-      bytes: await sharp(bytes, { animated: false }).png().toBuffer(),
+      bytes: await sharp(bytes, { ...input, animated: false })
+        .png()
+        .toBuffer(),
       mimeType: "image/png",
     };
-  const { orientation = 1 } = await sharp(bytes).metadata();
+  const { orientation = 1 } = await sharp(bytes, input).metadata();
   return orientation === 1
     ? { bytes, mimeType }
-    : { bytes: await sharp(bytes).rotate().toBuffer(), mimeType };
+    : { bytes: await sharp(bytes, input).rotate().toBuffer(), mimeType };
 }
 
 /** Generate an image or video, or with recoverOnly, only resume a job an earlier attempt started. */
