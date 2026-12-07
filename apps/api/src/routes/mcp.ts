@@ -45,7 +45,11 @@ import {
   removeMcpDefaultClient,
   saveMcpDefaultClient,
 } from "../integrations/mcp-default-clients.js";
-import { buildMcpUpdateMaterial, legacyMcpArgs } from "../integrations/mcp-material.js";
+import {
+  buildMcpUpdateMaterial,
+  legacyMcpArgs,
+  mcpUpdateMoves,
+} from "../integrations/mcp-material.js";
 import {
   assertMcpOAuthTemplates,
   assertMcpRemoteEndpoint,
@@ -292,11 +296,6 @@ export function mcpRoutes(ctx: RouterContext) {
           ? new URL(existing.endpoint).href !== new URL(nextEndpoint).href
           : existing.endpoint !== nextEndpoint;
       const commandChanged = existing.command !== ("command" in config ? config.command : null);
-      const argsChanged =
-        config.transport === "stdio" &&
-        Boolean(config.args?.length) &&
-        JSON.stringify(config.args) !==
-          JSON.stringify(existingMaterial.args ?? legacyMcpArgs(existing.args));
       if (endpointChanged && nextEndpoint) {
         await assertMcpRemoteEndpoint(nextEndpoint, deps);
         if (!existing.organizationId)
@@ -319,19 +318,7 @@ export function mcpRoutes(ctx: RouterContext) {
         malformedSecret && endpointChanged && built.action === "keep"
           ? { action: "store", material: {} }
           : built;
-      // Sending an allowed server elsewhere, stdio env and files included, makes it a new tool.
-      const launchSetupChanged =
-        config.transport === "stdio" &&
-        update.action === "store" &&
-        (JSON.stringify(update.material.env ?? {}) !== JSON.stringify(existingMaterial.env ?? {}) ||
-          JSON.stringify(update.material.files ?? {}) !==
-            JSON.stringify(existingMaterial.files ?? {}));
-      const moves =
-        endpointChanged ||
-        commandChanged ||
-        argsChanged ||
-        launchSetupChanged ||
-        config.transport !== existing.transport;
+      const moves = mcpUpdateMoves(existing, existingMaterial, config, update, endpointChanged);
       // Without the stored credential, a move or a new one would lose what it keeps; only
       // clearing it can go ahead.
       if (

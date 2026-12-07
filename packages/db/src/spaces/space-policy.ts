@@ -284,20 +284,18 @@ export async function allowConnectedTool(
 }
 
 /** Tools share this many locks, so a save allowing thousands still takes few. */
-const TOOL_LOCK_STRIPES = 64;
+const TOOL_LOCK_SLOTS = 64;
 
 /**
  * Holds tools that a Space allows by id against a policy save that starts allowing them, for the
- * rest of the transaction. Stripes are taken in order, so two holders never wait on each other.
+ * rest of the transaction. Slots are taken in order, so two holders never wait on each other.
  */
 async function lockAllowedTools(tx: LockDb, keys: string[]) {
-  const stripes = new Set(
-    keys.map(
-      (key) => createHash("sha256").update(key).digest().readUInt32BE(0) % TOOL_LOCK_STRIPES,
-    ),
+  const slots = new Set(
+    keys.map((key) => createHash("sha256").update(key).digest().readUInt32BE(0) % TOOL_LOCK_SLOTS),
   );
-  for (const stripe of [...stripes].sort((a, b) => a - b)) {
-    const lock = `space-policy-tool:${stripe}`;
+  for (const slot of [...slots].sort((a, b) => a - b)) {
+    const lock = `space-policy-tool:${slot}`;
     await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${lock}, 0))::text AS "lock"`;
   }
 }

@@ -227,3 +227,27 @@ function nextOAuthClient(
     changed: true,
   };
 }
+
+/**
+ * Whether an update sends an MCP server's data somewhere new: its endpoint, transport, command,
+ * arguments, or a stdio server's environment and files. A Space allows a server by its id, so a
+ * moved server is a new tool.
+ */
+export function mcpUpdateMoves(
+  existing: { command: string | null; args: unknown; transport: string },
+  material: McpSecretMaterial,
+  config: McpServerConfigInput,
+  update: McpMaterialUpdate,
+  endpointChanged: boolean,
+): boolean {
+  if (endpointChanged || config.transport !== existing.transport) return true;
+  if (existing.command !== ("command" in config ? config.command : null)) return true;
+  if (config.transport !== "stdio") return false;
+  const same = (a: unknown, b: unknown) => JSON.stringify(a ?? {}) === JSON.stringify(b ?? {});
+  if (config.args?.length && !same(config.args, material.args ?? legacyMcpArgs(existing.args)))
+    return true;
+  return (
+    update.action === "store" &&
+    (!same(update.material.env, material.env) || !same(update.material.files, material.files))
+  );
+}
