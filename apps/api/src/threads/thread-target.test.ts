@@ -64,9 +64,10 @@ describe("queued run supersession", () => {
       run: {
         findMany: vi
           .fn()
-          .mockResolvedValueOnce([{ id: "run-old", taskId: "task-old" }])
+          .mockResolvedValueOnce([{ id: "run-old" }, { id: "run-claimed" }])
           .mockResolvedValueOnce([{ id: "run-old", userId: "user-1", spaceId: "space-1" }]),
-        updateMany: vi.fn(),
+        // A worker claimed run-claimed after the read, so only run-old is still queued.
+        updateManyAndReturn: vi.fn(async () => [{ id: "run-old", taskId: "task-old" }]),
       },
       message: { findMany: vi.fn(async () => []) },
       task: { update: vi.fn().mockResolvedValue({ id: "task-1" }), updateMany: vi.fn() },
@@ -84,8 +85,10 @@ describe("queued run supersession", () => {
         }),
       }),
     );
-    expect(tx.run.updateMany).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { id: { in: ["run-old"] } } }),
+    expect(tx.run.updateManyAndReturn).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: { in: ["run-old", "run-claimed"] }, status: "queued" },
+      }),
     );
     expect(tx.task.updateMany).toHaveBeenCalledWith({
       where: { id: { in: ["task-old"] } },

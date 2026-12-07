@@ -616,7 +616,7 @@ function BotSettings() {
             {changed?.replyMode || hasLab(me?.labs, "brief_updates") ? (
               <SettingsGroup>
                 <SettingsSwitch
-                  label={t`Only brief updates while working`}
+                  label={t`Reply in short texts`}
                   value={replyMode.value === "messages"}
                   disabled={saving.pending}
                   onChange={(value) => {

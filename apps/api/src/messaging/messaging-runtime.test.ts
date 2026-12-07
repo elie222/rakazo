@@ -3,7 +3,11 @@ import { Hono } from "hono";
 import { describe, expect, it, vi } from "vitest";
 import type { InboundAttachmentStore } from "./inbound-attachments.js";
 import { DOWNLOAD_BUDGET_FILES } from "./intake/limits.js";
-import { createInboundAttachmentStores, startMessagingRuntime } from "./messaging-runtime.js";
+import {
+  createInboundAttachmentStores,
+  startMessagingRuntime,
+  workspaceChannelBot,
+} from "./messaging-runtime.js";
 
 const directMessages = vi.hoisted(() => ({
   prepareHandOff: vi.fn(async () => undefined),
@@ -54,6 +58,49 @@ describe("startMessagingRuntime", () => {
     expect(directMessages.prepareHandOff.mock.invocationCallOrder[0]).toBeLessThan(
       directMessages.handOffPending.mock.invocationCallOrder[0]!,
     );
+  });
+});
+
+describe("workspaceChannelBot", () => {
+  it("follows the bot a channel moved to, even when read as the workspace's old bot", async () => {
+    const channels = new Map([
+      ["install-1:C1", "bot-new"],
+      ["install-1:C3", "bot-archived"],
+    ]);
+    const prisma = {
+      externalConversation: {
+        findUnique: async ({
+          where,
+        }: {
+          where: { provider_workspaceId_externalKey: { externalKey: string } };
+        }) => {
+          const botId = channels.get(where.provider_workspaceId_externalKey.externalKey);
+          if (!botId) return null;
+          return { botId, bot: { archivedAt: botId === "bot-archived" ? new Date() : null } };
+        },
+        updateMany: async ({
+          where,
+          data,
+        }: {
+          where: { externalKey: string };
+          data: { botId: string };
+        }) => {
+          channels.set(where.externalKey, data.botId);
+          return { count: 1 };
+        },
+      },
+    };
+    const event = (conversationKey: string) => ({
+      workspaceId: "T1",
+      installationBotId: "bot-old",
+      conversationKey,
+    });
+    expect(await workspaceChannelBot(prisma as never, event("install-1:C1"))).toBe("bot-new");
+    // A channel the workspace has not seen yet answers as the workspace's bot.
+    expect(await workspaceChannelBot(prisma as never, event("install-1:C2"))).toBe("bot-old");
+    // A channel whose own bot was archived goes back to the workspace's bot.
+    expect(await workspaceChannelBot(prisma as never, event("install-1:C3"))).toBe("bot-old");
+    expect(channels.get("install-1:C3")).toBe("bot-old");
   });
 });
 

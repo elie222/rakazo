@@ -31,10 +31,6 @@ vi.mock("../../lib/query/rpc", () => ({
   createSpaceRpc: () => ({ voice }),
   selectedSpaceId: () => null,
 }));
-vi.mock("@lingui/react/macro", () => {
-  const t = (parts: TemplateStringsArray) => parts.join("");
-  return { useLingui: () => ({ t }), Trans: ({ children }: { children: ReactNode }) => children };
-});
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
 vi.mock("@rakazo/ui-web", async (importOriginal) => {
   const { Disclosure, Label, OptionSelect, Switch, useCopyText } =

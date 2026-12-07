@@ -1,19 +1,10 @@
 // @vitest-environment jsdom
 
-import type { ReactNode } from "react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
 import { emptyRoutineDraftState, emptyWatchDraft } from "../../../lib/routines/routine-draft";
 import { AddTriggerMenu } from "./add-trigger-menu";
-
-vi.mock("@lingui/react/macro", () => ({
-  useLingui: () => ({
-    t: (strings: TemplateStringsArray | { message: string }, ...values: unknown[]) =>
-      "message" in strings ? strings.message : String.raw(strings, ...values),
-  }),
-  Trans: ({ children }: { children: ReactNode }) => children,
-}));
 
 afterEach(() => {
   vi.unstubAllGlobals();

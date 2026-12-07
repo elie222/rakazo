@@ -31,11 +31,6 @@ const state = vi.hoisted(() => ({
   options: {} as { headerRight?: () => ReactNode; title?: string },
 }));
 vi.mock("expo", () => ({ requireOptionalNativeModule: () => null }));
-vi.mock("expo-secure-store", () => ({
-  getItem: () => null,
-  getItemAsync: async () => null,
-  setItemAsync: async () => {},
-}));
 vi.mock("../inbox/activity", () => ({ formatActivityRelativeTime: () => "now" }));
 vi.mock("../notifications/live-notifications", () => ({}));
 vi.mock("expo-router", () => ({

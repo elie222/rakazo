@@ -733,7 +733,7 @@ describe("browser_act fill_code", () => {
   const secretStore = new EncryptedSecretStore("test-only-encryption-key");
 
   /** A run holding a code its user entered for the page, and a page with a field for it. */
-  async function runWithCode(held: { origin: string; fromText?: boolean } | null = { origin }) {
+  async function runWithCode(held: { origin: string } | null = { origin }) {
     const browser = new FakeBrowserProvider({
       pages: {
         [`${origin}/verify`]: {
@@ -747,7 +747,7 @@ describe("browser_act fill_code", () => {
     const rows: Array<Record<string, unknown>> = [];
     if (held) {
       const stored = await secretStore.put(
-        encodeRunCode(held.origin, code, held.fromText),
+        encodeRunCode(held.origin, code),
         {
           operationId: "run-1",
           traceId: "run-1",
@@ -766,8 +766,6 @@ describe("browser_act fill_code", () => {
         prisma: {
           taughtSkill: { findFirst: async () => null },
           computer: freeComputer,
-          event: { findMany: async () => [] },
-          attempt: { count: async () => 1 },
           secret: {
             findFirst: async ({ where }: { where: Record<string, unknown> }) =>
               rows.find((row) => matches(row, where)) ?? null,
@@ -786,11 +784,7 @@ describe("browser_act fill_code", () => {
         },
         secretStore,
       },
-      runId: "run-1",
-      run: { id: "run-1", spaceId: "space", userId: "u", botId: "b1", trigger: "user" },
-      task: { prompt: "Sign in" },
-      source: { replaysOutsideContent: false },
-      trust: { receivedOutsideMessage: async () => false },
+      run: { id: "run-1", spaceId: "space", userId: "u", botId: "b1" },
       bot: { id: "b1" },
       context,
       computer: {
@@ -810,7 +804,7 @@ describe("browser_act fill_code", () => {
           pendingProgress: "",
           redactor: { finish: () => "" },
         },
-      } as { markedOutsideContent?: boolean },
+      },
     };
     const fill = async () => {
       const snapshot = (await browser.snapshot(computer, {}, context)) as {
@@ -845,21 +839,6 @@ describe("browser_act fill_code", () => {
     expect(second).not.toContain(code);
     // A code is typed for this run only and never saved in the vault.
     expect(used()).toEqual([]);
-  });
-
-  it("types a code from a text only while no outside content entered the run", async () => {
-    const texted = await runWithCode({ origin, fromText: true });
-    expect(await texted.fill()).toContain('"ok":true');
-    const outside = await runWithCode({ origin, fromText: true });
-    outside.ctx.state.markedOutsideContent = true;
-    const refused = await outside.fill();
-    expect(refused).toContain("This code came from a text");
-    expect(refused).not.toContain(code);
-    expect(outside.rows).toMatchObject([{ kind: "run-code:run-1" }]);
-    // A code the person typed into the card is theirs to give, whatever the run read.
-    const typed = await runWithCode();
-    typed.ctx.state.markedOutsideContent = true;
-    expect(await typed.fill()).toContain('"ok":true');
   });
 
   it("refuses when the run has no code, and touches nothing", async () => {

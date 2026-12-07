@@ -165,6 +165,7 @@ export const TABLE_PLANS: Readonly<Record<string, TablePlan>> = {
     space: `"messageId" IN (SELECT m.id FROM messages m WHERE m."threadId" IN (${SPACE_THREADS}))`,
   },
   routines: bySpace,
+  routine_items: bySpace,
   external_effects: bySpace,
   native_calendar_requests: bySpace,
   cloud_agents: bySpace,

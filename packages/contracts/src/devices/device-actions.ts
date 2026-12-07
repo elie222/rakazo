@@ -51,9 +51,6 @@ export const DeviceActions = {
 
 export const DeviceActionId = z.enum([APP_USAGE_TODAY]);
 export type DeviceActionId = z.infer<typeof DeviceActionId>;
-export type DeviceActionInput<A extends DeviceActionId> = z.infer<
-  (typeof DeviceActions)[A]["input"]
->;
 export type DeviceActionResult<A extends DeviceActionId> = z.infer<
   (typeof DeviceActions)[A]["result"]
 >;

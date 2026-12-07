@@ -39,6 +39,12 @@ import {
 import { contentEncryptionOf, loadSpaceContentKeys } from "../encryption/content-encryption.js";
 import { cancelRunsInTransaction, conversationRunsWhere } from "../runs/cancel-runs.js";
 import { HOLDS_CHAT } from "../runs/chat-holding-runs.js";
+import type { RoutineItemNote } from "../runs/routine-items.js";
+import {
+  finalizeRoutineItems,
+  lockRoutineItemScope,
+  prepareRoutineItemCommit,
+} from "../runs/routine-items.js";
 import { deleteRunSecretsInTransaction } from "../runs/run-secrets.js";
 import { isRunResponse, readRunTimingFields } from "../runs/run-timing.js";
 import { RUN_TURN_CHECKPOINT_KIND } from "../runs/run-turn-checkpoint.js";
@@ -193,6 +199,7 @@ export type FinalizeRunInput = FinalizeRunBase &
         /** Steps may carry their tool and kept calls; they are stored apart from the blocks. */
         blocks: MessageBlock[];
         markUnread?: boolean;
+        routineItemNotes?: readonly RoutineItemNote[];
         /** The runtime's record of the turn as sent, kept with the reply's tool history. */
         transcript?: string;
       }
@@ -832,7 +839,13 @@ async function finalizeRunOnce(
   firstResponse: boolean;
 } | null> {
   await loadSpaceContentKeys(prisma, input.spaceId);
+  const routineItems = await prepareRoutineItemCommit(
+    prisma,
+    input.spaceId,
+    input.outcome === "completed" ? input.routineItemNotes : undefined,
+  );
   return prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+    const itemScope = routineItems ? await lockRoutineItemScope(tx, input.runId) : undefined;
     await tx.$queryRaw`SELECT id FROM threads WHERE id = ${input.threadId} FOR UPDATE`;
     let writableRun: { startedAt: Date | null; userId: string } | undefined;
     try {
@@ -931,6 +944,8 @@ async function finalizeRunOnce(
       });
       firstResponse = response.firstResponse;
     }
+    if (itemScope && routineItems)
+      await finalizeRoutineItems(tx, itemScope, routineItems, replyBlocks, now);
     const lastEvent = await appendEventInTransaction(tx, {
       spaceId: input.spaceId,
       threadId: input.threadId,

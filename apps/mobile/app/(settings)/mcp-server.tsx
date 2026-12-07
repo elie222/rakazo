@@ -5,6 +5,7 @@ import type { McpServerAccess, RemoteMcpServerEdit } from "@rakazo/core";
 import {
   mcpAdvancedInUse,
   mcpHeaderEditValid,
+  mcpOAuthIssuerHint,
   remoteMcpServerChanged,
   remoteMcpServerEdit,
   remoteMcpServerUpdate,
@@ -12,9 +13,10 @@ import {
 } from "@rakazo/core";
 import { mcpServerStatusLabel } from "@rakazo/i18n/plugin-catalog";
 import { useLocalSearchParams, useRouter } from "expo-router";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text, View } from "react-native";
 import { BotAvatar } from "../../components/bots/bot-avatar";
+import { useCopyConfirmation } from "../../components/integrations/mcp-oauth-client-setup";
 import { ToolPermissions } from "../../components/integrations/tool-permissions";
 import { NativeActionButton } from "../../components/native/native-action-button";
 import { NativeSegmentedControl } from "../../components/native/native-segmented-control";
@@ -33,6 +35,7 @@ import { useSideInsets } from "../../lib/layout/side-insets";
 import { announceToScreenReader } from "../../lib/native/announce";
 import { native, useThemedStyles } from "../../lib/native/native";
 import { useScreenHeader } from "../../lib/navigation/screen-header";
+import { openExternalUrl } from "../../lib/platform/open-url";
 import { formRead, rpcQuery, useSave } from "../../lib/query/query";
 import { useScreenQuery } from "../../lib/query/screen-query";
 
@@ -71,6 +74,8 @@ function McpServerScreen({ id }: { id: string }) {
   };
   const [edits, setEdits] = useState<Partial<Draft>>({});
   const [advancedOpen, setAdvancedOpen] = useState(false);
+  const autoOpenedAdvanced = useRef(false);
+  const [copiedRedirect, copy] = useCopyConfirmation();
   const [toolsOpen, setToolsOpen] = useState(false);
   const toolCount = manageable && server?.health.status === "ok" ? server.health.toolCount : null;
   // Listing can start a server. Use the server's probe deadline and fetch only on demand.
@@ -190,6 +195,17 @@ function McpServerScreen({ id }: { id: string }) {
   }
 
   const state = server ? mcpServerConnection(server) : null;
+  useEffect(() => {
+    if (state === "needs_client" && !autoOpenedAdvanced.current) {
+      autoOpenedAdvanced.current = true;
+      setAdvancedOpen(true);
+    }
+  }, [state]);
+
+  // Only the API knows the web origin its callback is served from; an older one leaves it out.
+  const redirectUri = server?.oauthRedirectUri;
+  const issuerHint = server ? mcpOAuthIssuerHint(server.oauthAuthorizationServer) : undefined;
+
   return (
     <ScrollView
       style={[styles.screen, sideInsets]}
@@ -345,6 +361,41 @@ function McpServerScreen({ id }: { id: string }) {
                 />
               </SettingsGroup>
               <SettingsGroup label={t`OAuth client`}>
+                {redirectUri ? (
+                  <SettingsRow
+                    key="redirect-uri"
+                    accessibilityRole="button"
+                    accessibilityLabel={copiedRedirect ? t`Copied` : t`Copy redirect URI`}
+                    title={t`Redirect URI`}
+                    detail={redirectUri}
+                    trailing={
+                      <NativeSymbol
+                        ios={copiedRedirect ? "checkmark" : "doc.on.doc"}
+                        android={copiedRedirect ? "checkmark" : "copy-outline"}
+                        color={native.tertiaryLabel}
+                        size={15}
+                      />
+                    }
+                    onPress={() => copy(redirectUri)}
+                  />
+                ) : null}
+                {issuerHint?.helpUrl ? (
+                  <SettingsRow
+                    key="issuer-help"
+                    accessibilityRole="link"
+                    title={t`Create ${ph({ name: issuerHint.name })} OAuth client`}
+                    tinted
+                    trailing={
+                      <NativeSymbol
+                        ios="arrow.up.right"
+                        android="open-outline"
+                        color={native.tertiaryLabel}
+                        size={15}
+                      />
+                    }
+                    onPress={() => void openExternalUrl(issuerHint.helpUrl)}
+                  />
+                ) : null}
                 <SettingsInputRow
                   key="client-id"
                   accessibilityLabel={t`OAuth client ID (optional)`}

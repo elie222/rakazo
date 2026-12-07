@@ -756,8 +756,56 @@ describe("web markdown line breaks", () => {
       <ChatMarkdown>{"Which one?\n\nA. First\nB. Second"}</ChatMarkdown>,
     );
     const options = holder.querySelectorAll("p")[1];
+    expect(options?.getAttribute("dir")).toBe("auto");
     expect(options?.querySelectorAll("br")).toHaveLength(1);
     expect(options?.textContent).toBe("A. First\nB. Second");
+  });
+});
+
+describe("web markdown direction", () => {
+  function renderDirection(source: string) {
+    const holder = document.createElement("div");
+    holder.innerHTML = renderToStaticMarkup(<ChatMarkdown>{source}</ChatMarkdown>);
+    return holder;
+  }
+
+  it("gives each standalone paragraph and heading its own direction", () => {
+    const headings = Array.from({ length: 6 }, (_, index) => `${"#".repeat(index + 1)} عنوان`);
+    const holder = renderDirection(["English intro.", "مرحبا API.", ...headings].join("\n\n"));
+    const blocks = holder.querySelectorAll("p, h1, h2, h3, h4, h5, h6");
+    expect([...blocks].map((block) => block.getAttribute("dir"))).toEqual(Array(8).fill("auto"));
+  });
+
+  it("sets direction independently on tight and nested list items", () => {
+    const holder = renderDirection("- First item\n- عنصر عربي\n  1. Nested item");
+    const items = holder.querySelectorAll("li");
+    expect([...items].map((item) => item.getAttribute("dir"))).toEqual(Array(3).fill("auto"));
+  });
+
+  it("sets direction independently on a loose list item and its paragraphs", () => {
+    const holder = renderDirection("1. English\n\n2. عنصر عربي\n\n   Another paragraph.");
+    const item = holder.querySelectorAll("ol > li")[1];
+    expect(item?.getAttribute("dir")).toBe("auto");
+    expect(item?.children[0]?.getAttribute("dir")).toBe("auto");
+    expect(item?.children[1]?.getAttribute("dir")).toBe("auto");
+  });
+
+  it("sets direction independently on each quoted paragraph", () => {
+    const holder = renderDirection("> اقتباس\n>\n> A second paragraph.");
+    const paragraphs = holder.querySelectorAll("blockquote > p");
+    expect([...paragraphs].map((paragraph) => paragraph.getAttribute("dir"))).toEqual(
+      Array(2).fill("auto"),
+    );
+  });
+
+  it("isolates inline code and math while leaving code and prose fences to their own styles", () => {
+    const holder = renderDirection(
+      "`npm install` لتثبيت الحزم.\n\n$x + y$ يساوي الصفر.\n\n```sh\nnpm install\n```\n\n```text\nمرحبا\n```",
+    );
+    expect(holder.querySelector("p > code")?.getAttribute("dir")).toBe("ltr");
+    expect(holder.querySelectorAll("p")[1]?.querySelector("span")?.getAttribute("dir")).toBe("ltr");
+    expect(holder.querySelectorAll("pre > code[dir], pre[dir]")).toHaveLength(0);
+    expect(holder.querySelector("pre.rk-chat-markdown-pre-prose")).not.toBeNull();
   });
 });
 
@@ -869,12 +917,18 @@ describe("web markdown streaming", () => {
       "End.",
       "",
       "Really.",
+      "",
+      "> اقتباس",
+      ">",
+      "> `npm install` لتثبيت الحزم.",
     ].join("\n");
     const shape = (node: Node): string =>
       [...node.childNodes]
-        .map((child) =>
-          child instanceof Element ? `<${child.tagName}>${shape(child)}</>` : child.textContent,
-        )
+        .map((child) => {
+          if (!(child instanceof Element)) return child.textContent;
+          const dir = child.getAttribute("dir");
+          return `<${child.tagName}${dir ? ` dir=${dir}` : ""}>${shape(child)}</>`;
+        })
         .join("");
     const streamed = document.createElement("div");
     const whole = document.createElement("div");
@@ -979,7 +1033,9 @@ describe("web markdown parser failure", () => {
     await act(async () => {
       root.render(<ChatMarkdown>{nested}</ChatMarkdown>);
     });
-    expect(container.querySelector(".rk-chat-markdown p")?.textContent).toBe(nested);
+    const fallback = container.querySelector(".rk-chat-markdown p");
+    expect(fallback?.textContent).toBe(nested);
+    expect(fallback?.getAttribute("dir")).toBe("auto");
 
     await act(async () => {
       root.render(<ChatMarkdown>{"**fine**"}</ChatMarkdown>);

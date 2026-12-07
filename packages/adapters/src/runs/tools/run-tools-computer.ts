@@ -42,11 +42,7 @@ import {
   unchangedVisualLoopToolResult,
   unchangedVisualStreakAfterPageBrowser,
 } from "../../computers/screens/computer-tools.js";
-import {
-  outsideContentEnteredRun,
-  providerCodeFor,
-  providerFillFor,
-} from "../../credential-providers/external-login-use.js";
+import { providerCodeFor, providerFillFor } from "../../credential-providers/external-login-use.js";
 import { purchaseApprovalOf } from "../../payments/purchase-gate.js";
 import {
   resolvePurchaseCardFill,
@@ -72,7 +68,6 @@ import {
 } from "../../secrets/vault/vault-card-use.js";
 import type { ResolvedLoginStep } from "../../texted-codes/login-fill-record.js";
 import { recordLoginFills } from "../../texted-codes/login-fill-record.js";
-import { TEXTED_CODE_OUTSIDE_CONTENT } from "../../texted-codes/texted-code.prompt.js";
 import type { RunContext } from "../assembly/run-context.js";
 import { addRunSecrets, recordVaultUse } from "../assembly/run-context.js";
 import { builtinOffered } from "../assembly/run-instructions.prompt.js";
@@ -261,24 +256,15 @@ export async function pageBrowserTool(ctx: RunContext, call: ToolCall) {
   // Where the page is, from the browser's own result: page text the run hides is never a URL to match.
   // A refused step reports no address, which leaves the last one the run saw.
   const raw = ctx.providers.browser;
-  const origins = new Set<string>();
-  ctx.state.resultOrigins ??= new Map();
-  ctx.state.resultOrigins.set(call.executionId, origins);
   const seen = <T extends { url?: string; ok?: boolean; uncertain?: boolean; error?: string }>(
     result: T,
   ) => {
-    // What a step shows without naming its page, and what a failed one shows (such as a dialog's
-    // message), may come from the page shown before it: an unknown site when the run never saw it.
-    const before = ctx.state.pageUrlUncertain ? "" : (ctx.state.pageUrl ?? "");
     // A failed or unsure step may have moved the page, and reports the page it asked for, not the
     // one the browser shows; only a step that went through says where the page now is.
     const unsure = result.ok === false || result.uncertain === true;
     if (result.url) ctx.state.pageUrl = result.url;
     if (unsure) ctx.state.pageUrlUncertain = true;
     else if (result.url) ctx.state.pageUrlUncertain = false;
-    const failed = unsure || result.error !== undefined;
-    for (const page of [result.url || before, ...(failed ? [before] : [])])
-      if (page !== "about:blank") origins.add(URL.canParse(page) ? new URL(page).origin : "");
     return result;
   };
   const pageUrlTrackingBrowser: BrowserProvider = {
@@ -445,13 +431,6 @@ export async function pageBrowserTool(ctx: RunContext, call: ToolCall) {
               if ("error" in resolved) return resolved;
               addRunSecrets(ctx, resolved.redactions);
               const { text, origin, claim, restore } = resolved;
-              // A code from a text is typed as a provider login is filled: only while nothing
-              // from outside the code's site has entered the run.
-              if (
-                resolved.fromText &&
-                (await outsideContentEnteredRun(ctx, [origin], call.executionId))
-              )
-                return { error: TEXTED_CODE_OUTSIDE_CONTENT };
               // A code the person entered for this run was never in the vault: no item, no use.
               return { text, origin, claim, restore };
             },

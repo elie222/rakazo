@@ -257,7 +257,7 @@ describe("expireStuckRun", () => {
       now,
     });
     expect(client.externalEffect.updateMany).toHaveBeenCalledWith({
-      where: { id: { in: ["effect-1"] }, runId: { in: ["run-1"] }, status: "intended" },
+      where: { id: { in: ["effect-1"] }, runId: { in: ["run-1"] }, status: { in: ["intended"] } },
       data: { status: "denied" },
     });
   });

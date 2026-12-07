@@ -23,7 +23,10 @@ import {
   registerSessionDiskCache,
 } from "../api/session";
 import { registerCallPushToken } from "../notifications/push";
-import { autoLanguageNeedsTranscription, loadCallAutoLanguage } from "./call-language-preference";
+import {
+  autoLanguageNeedsTranscription,
+  setupWithCallAutoLanguage,
+} from "./call-language-preference";
 import { endCall, getSnapshot, startCall, subscribe as subscribeCall } from "./call-session";
 
 type Ringing = NonNullable<ReturnType<typeof ringingCall>>;
@@ -286,10 +289,13 @@ export async function respondToMobileCall(call: IncomingBotCall, action: "answer
         ),
       );
     else {
-      const autoLanguage = await loadCallAutoLanguage();
-      const voiceForAutomaticLanguage = autoLanguage
-        ? await rpc("voice/status", {}, { requestContext: context })
-        : undefined;
+      const {
+        autoLanguage,
+        autoLanguageChoices,
+        result: voiceForAutomaticLanguage,
+      } = await setupWithCallAutoLanguage(async (autoLanguage) =>
+        autoLanguage ? await rpc("voice/status", {}, { requestContext: context }) : undefined,
+      );
       if (voiceForAutomaticLanguage?.transcribe === false)
         throw new Error(autoLanguageNeedsTranscription());
       if (generation !== currentSessionGeneration())
@@ -318,6 +324,7 @@ export async function respondToMobileCall(call: IncomingBotCall, action: "answer
         botAvatarSet: call.avatarSet,
         transcribe: voice.transcribe,
         autoLanguage,
+        autoLanguageChoices,
         greeting: result.opening,
         answered: { callId: target.callId },
         session: generation,

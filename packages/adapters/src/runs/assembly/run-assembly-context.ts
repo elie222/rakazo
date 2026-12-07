@@ -7,10 +7,13 @@ import {
   redactSecrets,
   renderBotDirectory,
 } from "@rakazo/core";
+import { readRoutineItems } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
 import { loadBotGroupDirectory } from "../../bots/group-handoff.js";
 import { parsePlaybook } from "../../bots/teaching-session.js";
 import type { RunMediaSources } from "../../media/media-sources.js";
+import { routineItemsPrompt } from "../../routines/items/routine-items.prompt.js";
+import { ROUTINE_ITEMS_TOOL } from "../../routines/items/routine-items.tool-definition.js";
 import { routineEnded } from "../../routines/routine-end.js";
 import { lateRoutineRunInstruction } from "../../routines/routine-lateness.prompt.js";
 import { routineRunInstruction } from "../../routines/routine-run.prompt.js";
@@ -133,7 +136,6 @@ export async function createRunContext(
     initiallyTainted,
     myChatsAllowed,
     initialOutsideText,
-    replaysOutsideContent,
     searchResultUrls,
     strategicBuiltins,
     tools,
@@ -214,7 +216,6 @@ export async function createRunContext(
       peerMessage,
       userComputerOwner: userComputerOwnerId,
       ownerComputerRoutine: parts.records.ownerComputerRoutine,
-      replaysOutsideContent,
     },
     computer: {
       stored: storedComputer,
@@ -243,6 +244,9 @@ export async function createRunContext(
       disabled: disabledBuiltinTools,
       connectedPlugins,
       approvedReplays: approvedEffectReplays,
+      routineItems: tools.some(({ name }) => name === ROUTINE_ITEMS_TOOL)
+        ? parts.records.routineItems
+        : undefined,
     },
     trust: { ...trustLoaders, searchResultUrls },
     memory: {
@@ -453,6 +457,14 @@ export async function buildTurnPrompt(
       : `<user_computer>\n${userComputerTurnInstruction(userComputerConnected)}\n</user_computer>`,
     lateRoutineNote,
     sharedSpaceNote,
+    parts.ctx.tools.routineItems
+      ? routineItemsPrompt(
+          (await bestEffort(
+            "load routine item preview",
+            readRoutineItems(deps.prisma, parts.ctx.tools.routineItems, deps.now?.() ?? new Date()),
+          )) ?? [],
+        )
+      : undefined,
   ]
     .filter(Boolean)
     .join("\n\n");
@@ -520,8 +532,6 @@ export async function buildTurnPrompt(
     turnCheckpoint,
   };
 }
-
-export type TurnPrompt = Awaited<ReturnType<typeof buildTurnPrompt>>;
 
 /** When the newest message other than this turn's was sent, read before compaction drops it. */
 export function previousMessageAt(

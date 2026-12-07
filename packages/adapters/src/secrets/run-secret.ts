@@ -124,11 +124,7 @@ export async function reconcileManagedConnection(
   return "pending";
 }
 
-export function createRunSecretWriter(
-  secretStore: SecretStore,
-  /** A writer for codes the person's texted-code relay read from a text. */
-  options: { fromText?: boolean } = {},
-): RunSecretWriter {
+export function createRunSecretWriter(secretStore: SecretStore): RunSecretWriter {
   return {
     async withPrepared(prisma, input, commit) {
       return withTransactionRetry(async () => {
@@ -204,7 +200,7 @@ export function createRunSecretWriter(
               })
             : await secretStore.put(
                 ask.oneTimeCode
-                  ? encodeRunCode(ask.oneTimeCode.origin, plaintext, options.fromText)
+                  ? encodeRunCode(ask.oneTimeCode.origin, plaintext)
                   : runLogin
                     ? encodeRunLogin(runLogin.origin, plaintext)
                     : plaintext,

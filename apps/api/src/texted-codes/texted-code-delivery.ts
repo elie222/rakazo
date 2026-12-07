@@ -278,7 +278,7 @@ async function answerFromText(
   answer: AnswerRunInput,
   check: (tx: Prisma.TransactionClient) => Promise<boolean>,
 ): Promise<boolean> {
-  const inner = createRunSecretWriter(deps.secrets, { fromText: true });
+  const inner = createRunSecretWriter(deps.secrets);
   const writer: RunSecretWriter = {
     withPrepared: (prisma, input, commit) =>
       inner.withPrepared!(prisma, input, (prepared) =>

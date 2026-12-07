@@ -25,6 +25,7 @@ import {
 } from "../screens/computer-support.js";
 import { sandboxCommandArgv } from "./sandbox-command-environment.js";
 import { abortedCommandEvents } from "./sandbox-command-events.js";
+import { FIND_ENTRY_FORMAT, parseFindEntries } from "./workspace-shell.js";
 
 /** The published computer image's user home, which is also the portable workspace. */
 export const COMPUTER_IMAGE_WORKSPACE = "/home/rakazo";
@@ -293,23 +294,18 @@ export class ExecComputer {
     const target = workspacePath(WORKSPACE, relative);
     const result = await this.run(
       computer,
-      ["find", target, "-mindepth", "1", "-maxdepth", "1", "-printf", "%P\\0%y\\0%s\\0%m\\0"],
+      ["find", target, "-mindepth", "1", "-maxdepth", "1", "-printf", FIND_ENTRY_FORMAT],
       context,
     );
     if (result.code !== 0) throw new Error(result.stderr || "could not list computer files");
-    const fields = result.stdout.split("\0");
     const entries: ComputerFileEntry[] = [];
-    for (let index = 0; index + 3 < fields.length; index += 4) {
-      const name = fields[index];
-      const kind = fields[index + 1];
-      const size = Number(fields[index + 2]);
-      const mode = Number.parseInt(fields[index + 3] ?? "", 8);
-      if (!name || (kind !== "d" && kind !== "f") || !Number.isSafeInteger(size)) continue;
+    for (const entry of parseFindEntries(result.stdout)) {
+      if (entry.type !== "d" && entry.type !== "f") continue;
       entries.push({
-        path: normalizeWorkspacePath(path.posix.join(relative, name)),
-        kind: kind === "d" ? "dir" : "file",
-        size,
-        ...(kind === "f" && (mode & 0o111) !== 0 ? { executable: true } : {}),
+        path: normalizeWorkspacePath(path.posix.join(relative, entry.path)),
+        kind: entry.type === "d" ? "dir" : "file",
+        size: entry.size,
+        ...(entry.type === "f" && (entry.mode & 0o111) !== 0 ? { executable: true } : {}),
       });
     }
     return entries.sort((left, right) => left.path.localeCompare(right.path));

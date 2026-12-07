@@ -799,7 +799,6 @@ describePostgres("texted codes from a paired relay (PostgreSQL)", () => {
     expect(JSON.parse(await secretStore.load(held.ciphertext, held.id))).toEqual({
       origin: ORIGIN,
       code: result.body.code,
-      fromText: true,
     });
     expect(
       (await system.runLoginFill.findUniqueOrThrow({ where: { id: card.fill!.id } })).consumedAt,
