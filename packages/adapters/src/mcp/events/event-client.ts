@@ -26,8 +26,8 @@ import {
   McpOAuthServerMismatchError,
   McpOAuthStoreError,
   McpReauthorizationRequiredError,
-  oauthMaterialSecrets,
-} from "../mcp-oauth.js";
+} from "../mcp-oauth-errors.js";
+import { oauthMaterialSecrets } from "../mcp-oauth-secrets.js";
 import { McpResponseTooLargeError } from "../mcp-response-limit.js";
 import { secureFetch } from "../mcp-transport.js";
 import type { RemoteTransportDependencies } from "../remote-mcp.js";

@@ -16,7 +16,7 @@ import {
   SandboxUnavailableError,
   SandboxUnresponsiveError,
 } from "@rakazo/adapter-kit";
-import type { ComputerSize, ComputerUpdate } from "@rakazo/contracts";
+import type { ComputerSize, ComputerState, ComputerUpdate } from "@rakazo/contracts";
 import { COMPUTER_BUSY_ERROR, COMPUTER_RECOVERY_REQUIRED_ERROR } from "@rakazo/contracts";
 import {
   ACTIVE_RUN_STATUSES,
@@ -27,6 +27,8 @@ import {
   isRetryableError,
   PERSON_RUN_TRIGGERS,
   pollUntil,
+  RELEASED_CONTROL,
+  stoppedComputer,
   WakeLatch,
 } from "@rakazo/core";
 import { parseScreenLeaseId, screenLeaseId } from "@rakazo/core/node/screen-lease";
@@ -220,14 +222,6 @@ async function computerOwnerLocale(
     return {};
   }
 }
-
-const RELEASED_CONTROL = {
-  controlHolder: "none",
-  controlLeaseId: null,
-  controlUserId: null,
-  controlLeaseExpiresAt: null,
-  controlBotId: null,
-} as const;
 
 export async function provisionComputer(
   deps: {
@@ -1482,11 +1476,7 @@ export async function replaceComputer(
         updatedAt: claimStamp,
         ...(handBackIdleTakeover
           ? {
-              controlHolder: "none" as const,
-              controlLeaseId: null,
-              controlUserId: null,
-              controlLeaseExpiresAt: null,
-              controlBotId: null,
+              ...RELEASED_CONTROL,
             }
           : {}),
       },
@@ -1639,13 +1629,7 @@ export async function replaceComputer(
         maintenanceId: existing.maintenanceId ?? null,
       },
       data: {
-        state: "stopped",
-        providerRef: null,
-        controlHolder: "none",
-        controlLeaseId: null,
-        controlUserId: null,
-        controlLeaseExpiresAt: null,
-        controlBotId: null,
+        ...stoppedComputer({ machine: "gone", control: "release" }),
         // The replacement is a new machine; damage to the old one is no reason to hold it back.
         autoRecoveredAt: null,
         diskUsedBytes: null,
@@ -1659,7 +1643,7 @@ export async function replaceComputer(
     await endTeachingWithLease(deps, existing.spaceId, existing.controlLeaseId);
     return provisionComputer(deps, computerId, context, controlHolder, onProgress);
   } catch (error) {
-    const failedState =
+    const failedState: ComputerState =
       previousState === "quarantined"
         ? "quarantined"
         : previousState === "running" && !tornDown
