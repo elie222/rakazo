@@ -91,17 +91,19 @@ it.each(["succeeded", "failed"] as const)(
     const result = { ok: true, removedGroupIds: ["removed-group"] };
     const removal = deferred<typeof result>();
     const firstDeleted = vi.fn();
+    const repeatedDeleted = vi.fn();
     const reopenedDeleted = vi.fn();
     const firstFinished = vi.fn();
     const reopenedFinished = vi.fn();
     let firstCurrent = true;
+    const firstVisit = () => firstCurrent;
     rpc.mockResolvedValueOnce([]).mockReturnValueOnce(removal.promise);
-    await confirmDeleteBot(bot, firstDeleted, () => firstCurrent, undefined, firstFinished);
+    await confirmDeleteBot(bot, firstDeleted, firstVisit, undefined, firstFinished);
     alert.mock.calls[0]![2][1].onPress();
     expect(firstFinished).toHaveBeenCalledOnce();
-    firstCurrent = false;
-
     try {
+      await confirmDeleteBot(bot, repeatedDeleted, firstVisit);
+      firstCurrent = false;
       await confirmDeleteBot(bot, reopenedDeleted, () => true, undefined, reopenedFinished);
       expect(alert).toHaveBeenCalledOnce();
       expect(rpc.mock.calls.map(([procedure]) => procedure)).toEqual([
@@ -127,6 +129,7 @@ it.each(["succeeded", "failed"] as const)(
       expect(reopenedDeleted).toHaveBeenCalledExactlyOnceWith(result.removedGroupIds);
     }
     expect(firstFinished).toHaveBeenCalledOnce();
+    expect(repeatedDeleted).not.toHaveBeenCalled();
     expect(reopenedFinished).toHaveBeenCalledOnce();
     expect(hasPendingBotDeletion()).toBe(false);
   },

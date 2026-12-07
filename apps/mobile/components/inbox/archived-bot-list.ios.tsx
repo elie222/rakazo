@@ -31,6 +31,8 @@ export function ArchivedBotList({
   groups,
   pending,
   isDeleting,
+  deleteConfirmationPending,
+  isBotRestoreBlocked,
   isGroupRestoreBlocked,
   onOpen,
   onRestore,
@@ -51,7 +53,10 @@ export function ArchivedBotList({
         <Button
           label={t`Restore`}
           systemImage="arrow.uturn.backward"
-          modifiers={swipe ? swipeTint : undefined}
+          modifiers={[
+            ...(swipe ? swipeTint : []),
+            ...(isBotRestoreBlocked?.(bot.id) ? [disabled(true)] : []),
+          ]}
           onPress={() => onRestore(bot)}
         />
         <Button
@@ -60,7 +65,10 @@ export function ArchivedBotList({
           // The swipe button is red by its tint, not the destructive role: SwiftUI removes a row
           // as soon as a destructive swipe button is tapped, even when the confirmation is cancelled.
           role={swipe ? undefined : "destructive"}
-          modifiers={swipe ? swipeDeleteTint : undefined}
+          modifiers={[
+            ...(swipe ? swipeDeleteTint : []),
+            ...(deleteConfirmationPending ? [disabled(true)] : []),
+          ]}
           onPress={() => onDelete(bot)}
         />
       </>

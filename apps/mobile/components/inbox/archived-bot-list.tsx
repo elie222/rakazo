@@ -16,6 +16,8 @@ export type ArchivedBotListProps = {
   groups: MobileGroup[];
   pending: boolean;
   isDeleting?: (botId: string) => boolean;
+  deleteConfirmationPending?: boolean;
+  isBotRestoreBlocked?: (botId: string) => boolean;
   isGroupRestoreBlocked?: (group: MobileGroup) => boolean;
   onOpen: (bot: MobileBot) => void;
   onRestore: (bot: MobileBot) => void;
@@ -28,6 +30,8 @@ export function ArchivedBotList({
   groups,
   pending,
   isDeleting,
+  deleteConfirmationPending,
+  isBotRestoreBlocked,
   isGroupRestoreBlocked,
   onOpen,
   onRestore,
@@ -51,11 +55,18 @@ export function ArchivedBotList({
               key={bot.id}
               colorScheme={scheme}
               actions={[
-                { id: "restore", title: t`Restore`, attributes: { disabled } },
+                {
+                  id: "restore",
+                  title: t`Restore`,
+                  attributes: { disabled: disabled || isBotRestoreBlocked?.(bot.id) === true },
+                },
                 {
                   id: "delete",
                   title: t`Delete`,
-                  attributes: { destructive: true, disabled },
+                  attributes: {
+                    destructive: true,
+                    disabled: disabled || deleteConfirmationPending === true,
+                  },
                 },
               ]}
               onPressAction={({ nativeEvent }) =>

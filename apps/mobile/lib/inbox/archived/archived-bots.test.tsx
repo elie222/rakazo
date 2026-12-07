@@ -92,6 +92,8 @@ vi.mock("../../../components/inbox/archived-bot-list", () => ({
     groups,
     pending,
     isDeleting,
+    deleteConfirmationPending,
+    isBotRestoreBlocked,
     isGroupRestoreBlocked,
     onOpen,
     onRestore,
@@ -125,12 +127,20 @@ vi.mock("../../../components/inbox/archived-bot-list", () => ({
           ),
           createElement(
             "button",
-            { type: "button", disabled, onClick: () => onRestore(item) },
+            {
+              type: "button",
+              disabled: disabled || isBotRestoreBlocked?.(item.id),
+              onClick: () => onRestore(item),
+            },
             "Restore",
           ),
           createElement(
             "button",
-            { type: "button", disabled, onClick: () => onDelete(item) },
+            {
+              type: "button",
+              disabled: disabled || deleteConfirmationPending,
+              onClick: () => onDelete(item),
+            },
             "Delete",
           ),
         );
@@ -389,13 +399,14 @@ describe("archived chat read failures", () => {
 
   it("keeps unrelated rows usable during a deletion preview and request", async () => {
     const other = { ...bot, id: "other-bot", name: "Other" };
+    const groupMate = { ...bot, id: "group-mate", name: "Group mate" };
     const affectedGroup = {
       ...group,
       id: "affected-group",
       name: "Affected",
-      members: [{ botId: bot.id, name: bot.name, color: "blue" }],
+      members: [bot, groupMate].map(({ id, name }) => ({ botId: id, name, color: "blue" })),
     };
-    let archived = [bot, other];
+    let archived = [bot, other, groupMate];
     const preview = deferred<[]>();
     const removal = deferred<{ ok: true }>();
     rpc.mockImplementation(async (procedure) => {
@@ -413,7 +424,9 @@ describe("archived chat read failures", () => {
     try {
       expect(row(bot.id).querySelector("button")!.disabled).toBe(true);
       expect(row(other.id).querySelector("button")!.disabled).toBe(false);
-      expect(row(other.id).querySelectorAll("button")[2]!.disabled).toBe(false);
+      expect(row(other.id).querySelectorAll("button")[2]!.disabled).toBe(true);
+      expect(row(groupMate.id).querySelectorAll("button")[1]!.disabled).toBe(true);
+      expect(row(other.id).querySelectorAll("button")[1]!.disabled).toBe(false);
       const restoreAffected = [...container.querySelectorAll("button")].find(
         (button) => button.textContent === "Restore Affected",
       )!;
@@ -422,6 +435,8 @@ describe("archived chat read failures", () => {
       await act(async () => preview.resolve([]));
       await act(async () => alert.mock.calls[0]![2][1].onPress());
       expect(row(bot.id).querySelector("button")!.disabled).toBe(true);
+      expect(row(other.id).querySelectorAll("button")[2]!.disabled).toBe(false);
+      expect(row(groupMate.id).querySelectorAll("button")[1]!.disabled).toBe(true);
       const restoreGroup = [...container.querySelectorAll("button")].find(
         (button) => button.textContent === "Restore Crew",
       )!;
@@ -437,7 +452,7 @@ describe("archived chat read failures", () => {
       expect(row(bot.id).querySelector("button")!.disabled).toBe(true);
     } finally {
       preview.resolve([]);
-      archived = [other];
+      archived = [other, groupMate];
       await act(async () => removal.resolve({ ok: true }));
     }
     expect(row(bot.id)).toBeNull();

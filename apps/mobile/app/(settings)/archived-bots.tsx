@@ -120,15 +120,21 @@ export default function ArchivedBots() {
     return deletePreview?.botId === botId || pendingDeletions?.has(botId) === true;
   }
 
-  function groupHasDeletingBot(
-    group: MobileGroup,
-    pendingDeletions: ReturnType<typeof pendingBotDeletions>,
-  ) {
-    return group.members.some(({ botId }) => isDeleting(botId, pendingDeletions));
+  function blockedRestoreBotIds(pendingDeletions: ReturnType<typeof pendingBotDeletions>) {
+    const blocked = new Set(pendingDeletions?.keys());
+    if (deletePreview) blocked.add(deletePreview.botId);
+    if (!blocked.size) return blocked;
+    // Restoring a member can change whether its group is removed with the deleting bot.
+    for (const { members } of groups) {
+      if (!members.some(({ botId }) => isDeleting(botId, pendingDeletions))) continue;
+      for (const { botId } of members) blocked.add(botId);
+    }
+    return blocked;
   }
 
   function restoreGroup(group: MobileGroup) {
-    if (groupHasDeletingBot(group, pendingBotDeletions())) return;
+    const blocked = blockedRestoreBotIds(pendingBotDeletions());
+    if (group.members.some(({ botId }) => blocked.has(botId))) return;
     void mutate(
       async () => {
         return rpc("groups/restore", { groupId: group.id }, await requestOptions(group.spaceId));
@@ -143,7 +149,7 @@ export default function ArchivedBots() {
   }
 
   function restore(bot: MobileBot) {
-    if (isDeleting(bot.id, pendingBotDeletions())) return;
+    if (blockedRestoreBotIds(pendingBotDeletions()).has(bot.id)) return;
     void mutate(
       async () => {
         await rpc("bots/restore", { botId: bot.id }, await requestOptions(bot.spaceId));
@@ -190,13 +196,15 @@ export default function ArchivedBots() {
     if (pending || isDeleting(bot.id, pendingBotDeletions())) return;
     setPending(true);
     const generation = focusGeneration.current;
+    const abandoned = () =>
+      generation !== focusGeneration.current || isDeleting(bot.id, pendingBotDeletions());
     const askedIn = searchInboxSession();
     try {
       await inSpace(bot.spaceId);
-      if (generation !== focusGeneration.current || pendingBotDeletions()?.has(bot.id)) return;
+      if (abandoned()) return;
       await rpc("threads/get", { botId: bot.id });
       // Left or dismissed while loading, even if back since: a later sheet must not close for it.
-      if (generation !== focusGeneration.current || pendingBotDeletions()?.has(bot.id)) return;
+      if (abandoned()) return;
       addToSearchInbox({ kind: "bot", bot }, askedIn);
       // The thread is not a settings page, so it opens on the root stack once the sheet closes.
       openFromSettingsSheet(router, {
@@ -204,7 +212,7 @@ export default function ArchivedBots() {
         params: { botId: bot.id, name: bot.name, readOnly: "1" },
       });
     } catch (cause) {
-      if (generation !== focusGeneration.current || pendingBotDeletions()?.has(bot.id)) return;
+      if (abandoned()) return;
       Alert.alert(t`Could not load bot`, errorText(cause, t`Try again.`), [
         { text: t`Cancel`, style: "cancel" },
         {
@@ -242,6 +250,7 @@ export default function ArchivedBots() {
           ))}
       </ScrollView>
     );
+  const blockedRestores = blockedRestoreBotIds(deletions);
   return (
     <>
       {failure ? (
@@ -254,7 +263,11 @@ export default function ArchivedBots() {
         groups={groups}
         pending={pending}
         isDeleting={(botId) => isDeleting(botId, deletions)}
-        isGroupRestoreBlocked={(group) => groupHasDeletingBot(group, deletions)}
+        deleteConfirmationPending={deletePreview !== null}
+        isBotRestoreBlocked={(botId) => blockedRestores.has(botId)}
+        isGroupRestoreBlocked={(group) =>
+          group.members.some(({ botId }) => blockedRestores.has(botId))
+        }
         onOpen={(bot) => void open(bot)}
         onRestore={restore}
         onDelete={remove}

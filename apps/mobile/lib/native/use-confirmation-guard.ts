@@ -3,10 +3,11 @@ import { useCallback, useEffect, useRef } from "react";
 
 /** One confirmation per active visit. Visible embedded panes can override route focus. */
 export function useConfirmationGuard(active?: boolean) {
-  const visit = useRef<object | null>(null);
+  const visit = useRef<(() => boolean) | null>(null);
   const pending = useRef<object | null>(null);
   const activate = useCallback(() => {
-    visit.current = {};
+    const current = () => visit.current === current;
+    visit.current = current;
     return () => {
       visit.current = null;
       pending.current = null;
@@ -22,7 +23,7 @@ export function useConfirmationGuard(active?: boolean) {
     const request = {};
     pending.current = request;
     return {
-      current: () => visit.current === startedIn,
+      current: startedIn,
       finish: () => {
         if (pending.current === request) pending.current = null;
       },

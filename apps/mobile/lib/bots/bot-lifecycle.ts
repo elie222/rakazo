@@ -13,8 +13,8 @@ import { notifyConversationCleared } from "../thread/conversation-cleared";
 // Deletion waits for computer teardown and storage cleanup as well as the database write.
 const BOT_DELETE_TIMEOUT_MS = 120_000;
 type BotDeleted = (removedGroupIds: readonly string[], recoveryContext?: ApiRequestContext) => void;
-type DeletionVisit = { current: () => boolean; onDeleted: BotDeleted };
-const pendingDeletions = new Map<number, ReadonlyMap<string, Set<DeletionVisit>>>();
+type DeletionObservers = Map<() => boolean, BotDeleted>;
+const pendingDeletions = new Map<number, ReadonlyMap<string, DeletionObservers>>();
 const deletionListeners = new Set<() => void>();
 let deletionsStarted = 0;
 
@@ -53,16 +53,15 @@ export async function confirmDeleteBot(
     session === currentSessionGeneration() &&
     (requestContext.sessionGeneration === undefined ||
       requestContext.sessionGeneration === session);
-  const visit = { current, onDeleted };
   function canStartDeletion() {
     if (!current() || !contextCurrent()) {
       onConfirmationClosed();
       return false;
     }
     // A reopened screen can update from the outcome of the in-flight delete.
-    const visits = pendingDeletions.get(session)?.get(bot.id);
-    if (!visits) return true;
-    visits.add(visit);
+    const observers = pendingDeletions.get(session)?.get(bot.id);
+    if (!observers) return true;
+    if (!observers.has(current)) observers.set(current, onDeleted);
     onConfirmationClosed();
     return false;
   }
@@ -94,8 +93,8 @@ export async function confirmDeleteBot(
       return;
     }
     const pending = new Map(pendingDeletions.get(session));
-    const visits = new Set([visit]);
-    pending.set(bot.id, visits);
+    const observers: DeletionObservers = new Map([[current, onDeleted]]);
+    pending.set(bot.id, observers);
     pendingDeletions.set(session, pending);
     deletionsStarted += 1;
     // The dialog has closed. The request is now guarded by the bot ID.
@@ -110,14 +109,14 @@ export async function confirmDeleteBot(
       if (!contextCurrent()) return;
       removeFromSearchInbox(bot.id);
       const removedGroupIds = result.removedGroupIds ?? [];
-      for (const observer of visits) {
+      for (const [active, deleted] of observers) {
         // Keep the initiating caller's refresh even if its screen lost focus.
-        if (observer !== visit && !observer.current()) continue;
-        if (result.alreadyRemoved) observer.onDeleted(removedGroupIds, requestContext);
-        else observer.onDeleted(removedGroupIds);
+        if (active !== current && !active()) continue;
+        if (result.alreadyRemoved) deleted(removedGroupIds, requestContext);
+        else deleted(removedGroupIds);
       }
     } catch (error) {
-      if (contextCurrent() && [...visits].some((visit) => visit.current()))
+      if (contextCurrent() && [...observers.keys()].some((active) => active()))
         Alert.alert(t`Could not delete bot`, errorText(error, t`Try again.`));
     } finally {
       const remaining = new Map(pendingDeletions.get(session));
