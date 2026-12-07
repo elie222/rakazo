@@ -38,6 +38,8 @@ function failure(c: Context, error: unknown, action: string) {
     warnExpectedFailure(`artifact ${action} refused`, error);
     return c.json({ error: error.message }, clientErrorStatus(error.kind));
   }
+  // A client that went away mid-transfer is not a server failure; it never sees this reply.
+  if (c.req.raw.signal.aborted) return new Response(null, { status: 499 });
   getLogger().error(`artifact ${action} failed`, error);
   return c.json({ error: `Attachment ${action} failed.` }, 500);
 }
