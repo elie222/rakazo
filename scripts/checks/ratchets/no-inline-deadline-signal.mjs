@@ -14,7 +14,8 @@ export const exclude = [
 
 const JOIN = /\b(?:AbortSignal\.any|anySignal)\(/g;
 const TIMEOUT = "AbortSignal.timeout(";
-const TIMEOUT_VARIABLE = /\b(?:const|let|var)\s+(\w+)\s*=\s*AbortSignal\.timeout\(/g;
+// A declaration whose initializer creates a timeout, directly or in one branch of a condition.
+const TIMEOUT_VARIABLE = /\b(?:const|let|var)\s+(\w+)\s*=[^;]*?AbortSignal\.timeout\(/g;
 
 /**
  * A signal join whose own arguments, on however many lines, create the timeout or pass a variable
@@ -24,7 +25,7 @@ export function count(text) {
   if (!text.includes(TIMEOUT)) return [];
   const variables = [...text.matchAll(TIMEOUT_VARIABLE)].map((match) => match[1]);
   const timeoutArgument = new RegExp(
-    [String.raw`AbortSignal\.timeout\(`, ...variables.map((name) => String.raw`\b${name}\b`)].join(
+    [String.raw`AbortSignal\.timeout\(`, ...variables.map((name) => String.raw`(?<![.\w$])${name}\b`)].join(
       "|",
     ),
   );

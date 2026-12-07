@@ -35,10 +35,13 @@ test("flags a signal join that passes a timeout made earlier in the file", () =>
     "const timeout = AbortSignal.timeout(1000);",
     "const signal = parent ? AbortSignal.any([parent, timeout]) : timeout;",
     "const other = AbortSignal.any([parent, controller.signal]);",
+    "const property = AbortSignal.any([parent, options.timeout]);",
+    "const maybe = ms ? AbortSignal.timeout(ms) : undefined;",
+    "const joined = AbortSignal.any([parent, maybe]);",
   ].join("\n");
   assert.deepEqual(
     countDeadlineJoins(text).map((hit) => hit.line),
-    [2],
+    [2, 6],
   );
 });
 
