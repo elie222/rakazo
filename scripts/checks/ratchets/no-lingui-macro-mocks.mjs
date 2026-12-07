@@ -3,4 +3,5 @@ export const message =
 
 export const include = ["{apps,packages}/**/*.test.{ts,tsx}"];
 
-export const pattern = /vi\.(?:do)?[mM]ock\(\s*(?:import\(\s*)?["']@lingui\/(?:core|react)\/macro["']/g;
+export const pattern =
+  /vi\.(?:do)?[mM]ock\(\s*(?:import\(\s*)?["']@lingui\/(?:core|react)\/macro["']/g;
