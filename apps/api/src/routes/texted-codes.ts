@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { persistPreparedSecret } from "@rakazo/adapters";
 import type { Actor, TextedCodesStatus } from "@rakazo/contracts";
-import { TEXTED_CODE_RELAY_CONNECTED_MS, textedCodeConflictCode } from "@rakazo/contracts";
+import { textedCodeConflictCode } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { recordSecurityEvent, runAsSystem } from "@rakazo/db";
@@ -23,12 +23,6 @@ async function relayStatus(prisma: PrismaClient, userId: string): Promise<Texted
   });
   return {
     paired: Boolean(active),
-    enabled: active?.enabled ?? false,
-    connected: Boolean(
-      active?.lastSeenAt &&
-        Date.now() - active.lastSeenAt.getTime() < TEXTED_CODE_RELAY_CONNECTED_MS,
-    ),
-    lastFillAt: active?.lastFillAt?.toISOString() ?? null,
     senders: senders.map((entry) => ({ ...entry, createdAt: entry.createdAt.toISOString() })),
   };
 }
@@ -41,10 +35,10 @@ async function relayStatus(prisma: PrismaClient, userId: string): Promise<Texted
 export function textedCodeRoutes(ctx: RouterContext) {
   const { deps, authed } = ctx;
 
-  /** A relay switched off, replaced or disconnected leaves no held code behind. */
+  /** A relay replaced or disconnected leaves no held code behind. */
   const dropCodes = (actor: Actor) => dropHeldCodes(deps, actor.userId);
   /**
-   * A relay was switched, replaced or disconnected: a request it holds is answered now, and a
+   * A relay was replaced or disconnected: a request it holds is answered now, and a
    * retired relay's nonces go, since it can no longer ask and so never clears them itself.
    */
   const relayChanged = async (actor: Actor, retiredRelayId?: string) => {
@@ -65,28 +59,6 @@ export function textedCodeRoutes(ctx: RouterContext) {
       get: authed.textedCodes.get.handler(({ context }) =>
         relayStatus(deps.prisma, context.actor.userId),
       ),
-      setEnabled: authed.textedCodes.setEnabled.handler(async ({ context, input }) => {
-        const { actor } = context;
-        // Turning codes on lets codes through: only after the person confirms it's them.
-        if (input.enabled) {
-          await requireLab(actor);
-          await requireIdentityConfirmation(deps.auth, context);
-        }
-        const changed = await deps.prisma.textedCodeRelay.updateMany({
-          where: { userId: actor.userId, revokedAt: null },
-          data: { enabled: input.enabled },
-        });
-        if (!changed.count) throw new ClientError("NOT_FOUND", "No relay is paired");
-        await relayChanged(actor);
-        const dropped = input.enabled ? 0 : await dropCodes(actor);
-        await recordSecurityEvent({
-          type: "texted_code.relay.enabled_changed",
-          userId: actor.userId,
-          spaceId: actor.spaceId,
-          metadata: { enabled: input.enabled, dropped },
-        });
-        return relayStatus(deps.prisma, actor.userId);
-      }),
       createPairing: authed.textedCodes.createPairing.handler(async ({ context }) => {
         const { actor } = context;
         await requireLab(actor);
@@ -169,7 +141,7 @@ export function textedCodeRoutes(ctx: RouterContext) {
           // Disconnected means not set up: the next relay starts with no remembered senders.
           await tx.textedCodeRelay.update({
             where: { id: relay.id },
-            data: { revokedAt: new Date(), lastFillAt: null },
+            data: { revokedAt: new Date() },
           });
           await tx.textedCodeSender.deleteMany({ where: { userId: actor.userId } });
           await tx.secret.deleteMany({

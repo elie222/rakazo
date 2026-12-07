@@ -424,7 +424,9 @@ export const secretTools: ToolHandlers = {
         await scheduleRunSecretsExpiry(deps.jobs, runId)(tx);
         // A code a texted-code relay may fill keeps the computer from the bot's other runs.
         if (codeOrigin)
-          await holdComputerForCodeCard(tx, { id: runId, userId: run.userId }, codeOrigin);
+          await holdComputerForCodeCard(tx, { id: runId, userId: run.userId }, codeOrigin, {
+            deploymentLabs: deps.deploymentLabs,
+          });
       },
       blocks: [
         {

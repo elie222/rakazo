@@ -4,10 +4,7 @@ CREATE TABLE "texted_code_relays" (
     "id" TEXT NOT NULL,
     "userId" TEXT NOT NULL,
     "keySecretId" TEXT NOT NULL,
-    "enabled" BOOLEAN NOT NULL DEFAULT true,
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    "lastSeenAt" TIMESTAMP(3),
-    "lastFillAt" TIMESTAMP(3),
     "revokedAt" TIMESTAMP(3),
 
     CONSTRAINT "texted_code_relays_pkey" PRIMARY KEY ("id")

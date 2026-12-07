@@ -3048,10 +3048,7 @@ model TextedCodeRelay {
   user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
   /// The relay's request key and this server's answer key, in the secret store.
   keySecretId String
-  enabled     Boolean   @default(true)
   createdAt   DateTime  @default(now())
-  lastSeenAt  DateTime?
-  lastFillAt  DateTime?
   revokedAt   DateTime?
 
   @@map("texted_code_relays")

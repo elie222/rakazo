@@ -776,17 +776,12 @@ it("only marks question options selected after an answer exists, and keeps just 
   }
 });
 
-it("says why no texted code is typed, and where an answered code came from", async () => {
+it("says where an answered code came from", async () => {
   const code = {
     input: "secret",
     purpose: "otp",
     oneTimeCode: { origin: "https://login.finch.example.test" },
   };
-  await render({ ...code, codeNote: "computer_busy" });
-  expect(container.textContent).toContain(
-    "A texted code waits until no other run is using this bot's computer.",
-  );
   await render({ ...code, status: "answered", filledFrom: { source: "text" } });
   expect(container.textContent).toContain("Filled from a text");
-  expect(container.textContent).not.toContain("this bot's computer");
 });

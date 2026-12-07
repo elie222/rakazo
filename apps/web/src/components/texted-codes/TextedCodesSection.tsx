@@ -7,15 +7,12 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
-  Label,
   SectionHeading,
-  Switch,
   toast,
 } from "@rakazo/ui-web";
 import { queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
 import { MoreHorizontal, X } from "lucide-react";
-import { useId, useState } from "react";
-import { formatRelativeTime } from "../../lib/locale/relative-time";
+import { useState } from "react";
 import { useSave, useSpaceQueries } from "../../lib/query/query";
 import { useSpaceRpc } from "../../lib/query/space-rpc";
 import { errorText } from "../../lib/query/user-error";
@@ -32,11 +29,7 @@ function useTextedCodesQuery() {
   });
 }
 
-type Action =
-  | { kind: "pair" }
-  | { kind: "disconnect" }
-  | { kind: "enable"; enabled: boolean }
-  | { kind: "remove"; id: string };
+type Action = { kind: "pair" } | { kind: "disconnect" } | { kind: "remove"; id: string };
 
 /**
  * Vault → Texted codes (Labs): the person's relay, a device of theirs that reads the codes texted
@@ -52,7 +45,6 @@ export function TextedCodesSection() {
 
 function TextedCodes({ status }: { status: TextedCodesStatus }) {
   const { t } = useLingui();
-  const switchId = useId();
   const query = useTextedCodesQuery();
   const queryClient = useQueryClient();
   const { withIdentityConfirmation, identityDialog } = useIdentityConfirmation();
@@ -67,14 +59,7 @@ function TextedCodes({ status }: { status: TextedCodesStatus }) {
           pairing: string;
         };
       if (input.kind === "disconnect") return { status: await textedCodes.disconnect() };
-      if (input.kind === "remove")
-        return { status: await textedCodes.removeSender({ id: input.id }) };
-      const { enabled } = input;
-      return {
-        status: await (enabled
-          ? withIdentityConfirmation(() => textedCodes.setEnabled({ enabled }))
-          : textedCodes.setEnabled({ enabled })),
-      };
+      return { status: await textedCodes.removeSender({ id: input.id }) };
     },
     stale: (input) => (input.kind === "pair" ? [query.queryKey] : []),
     // Closing the confirmation is a choice, not a failure.
@@ -94,12 +79,7 @@ function TextedCodes({ status }: { status: TextedCodesStatus }) {
   const busy = action.pending;
   const failed = action.error;
   const error = !failed || isIdentityConfirmationRequired(failed) ? null : errorText(failed);
-  const lastFill = status.lastFillAt ? formatRelativeTime(status.lastFillAt) : null;
-  const state = !status.paired
-    ? t`Not set up`
-    : !status.connected
-      ? t`Not connected`
-      : t`Connected`;
+  const state = status.paired ? t`Paired` : t`Not set up`;
 
   return (
     <section data-testid="texted-codes" className="space-y-2 pt-2">
@@ -108,18 +88,11 @@ function TextedCodes({ status }: { status: TextedCodesStatus }) {
       </SectionHeading>
       <div className="overflow-hidden rounded-xl bg-muted/50">
         <div className="flex items-center gap-3 px-3.5 py-2.5">
-          <span className="min-w-0 flex-1">
-            <span
-              data-testid="texted-codes-state"
-              className="block truncate text-body text-foreground"
-            >
-              {state}
-            </span>
-            {status.paired && lastFill ? (
-              <span className="block truncate text-body-sm text-muted-foreground">
-                {t`Last code ${lastFill}`}
-              </span>
-            ) : null}
+          <span
+            data-testid="texted-codes-state"
+            className="min-w-0 flex-1 truncate text-body text-foreground"
+          >
+            {state}
           </span>
           {status.paired ? (
             <DropdownMenu>
@@ -132,12 +105,6 @@ function TextedCodes({ status }: { status: TextedCodesStatus }) {
                 <MoreHorizontal />
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="w-auto min-w-44">
-                <DropdownMenuItem
-                  data-testid="texted-codes-pair-again"
-                  onClick={() => action.run({ kind: "pair" })}
-                >
-                  <Trans>Pair again</Trans>
-                </DropdownMenuItem>
                 <DropdownMenuItem
                   data-testid="texted-codes-disconnect"
                   className="text-destructive"
@@ -171,22 +138,6 @@ function TextedCodes({ status }: { status: TextedCodesStatus }) {
             }
             onDone={() => setPairing(null)}
           />
-        ) : null}
-        {status.paired ? (
-          <div className="flex items-center gap-3 border-t border-border/60 px-3.5 py-2.5">
-            <Label htmlFor={switchId} id={`${switchId}-label`} className="min-w-0 flex-1 text-body">
-              <Trans>Use texted codes</Trans>
-            </Label>
-            <Switch
-              id={switchId}
-              // Named from the label explicitly: Base UI only finds it after hydration otherwise.
-              aria-labelledby={`${switchId}-label`}
-              data-testid="texted-codes-enabled"
-              checked={status.enabled}
-              disabled={busy}
-              onCheckedChange={(enabled) => action.run({ kind: "enable", enabled })}
-            />
-          </div>
         ) : null}
       </div>
       {status.senders.length ? (

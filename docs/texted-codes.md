@@ -13,10 +13,9 @@ way and follows the protocol below.
 ## Turning it on
 
 Texted codes are a Labs feature: each person turns them on in Settings → Labs, then pairs a relay
-in Settings → Vault → Texted codes. Pairing and turning codes on ask the person to confirm it's
-them. Pairing shows a string once, for the relay's pair command; pairing again replaces the relay,
-and **Disconnect** removes it with the senders it remembered. Leaving the Labs feature switches the
-relay off.
+in Settings → Vault → Texted codes. Pairing asks the person to confirm it's them and shows a string
+once, for the relay's pair command. **Disconnect** removes the relay with the senders it
+remembered. While the Labs feature is off, the relay takes no codes and holds none.
 
 ## When a code is typed
 
@@ -45,14 +44,8 @@ A text that looks like it could approve a payment or an account change is never 
 sends only a notice without the code, and the text is spent. The card stays open, for the person
 or for the sign-in text that follows.
 
-A card that can't take a code says why: another run is using the bot's computer, or the bot did
-more than sign in. While a card that could take a code waits, the run keeps the bot's computer for
-up to 10 minutes, so another run can't use it in between.
-
-A code from a text, typed on its own or after **Use**, is typed into the page only while nothing
-from outside the code's site has entered the run, by the same rule as a provider login (see
-[When a provider login fills](external-credentials.md#when-a-provider-login-fills)). Otherwise
-nothing is typed and the bot is told to ask the person for the code.
+While a card that could take a code waits, the run keeps the bot's computer for up to 10 minutes,
+so another run can't use it in between.
 
 ## Protocol (`tcr1`)
 

@@ -1,5 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
-import type { AskCodeOffer, TextedCodeCardNote } from "@rakazo/contracts";
+import type { AskCodeOffer } from "@rakazo/contracts";
 import { typeScale } from "@rakazo/ui-tokens";
 import { useContext } from "react";
 import { StyleSheet, Text, View } from "react-native";
@@ -51,24 +51,6 @@ export function CodeOffer({ offer }: { offer: AskCodeOffer }) {
         </Text>
       ) : null}
     </View>
-  );
-}
-
-/** On a pending code card: why no texted code will be typed for it. */
-export function CodeNote({ note }: { note: TextedCodeCardNote }) {
-  const { t } = useLingui();
-  const tokens = useMobileTokens();
-  const text: Record<TextedCodeCardNote, string> = {
-    computer_busy: t`A texted code waits until no other run is using this bot's computer.`,
-    adjacency: t`No texted code here: the bot did more than sign in before asking.`,
-  };
-  return (
-    <Text
-      testID="texted-code-note"
-      style={{ color: tokens.mutedForeground, ...typeScale.secondary }}
-    >
-      {text[note]}
-    </Text>
   );
 }
 

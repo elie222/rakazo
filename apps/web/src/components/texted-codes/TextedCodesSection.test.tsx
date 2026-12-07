@@ -12,7 +12,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const textedCodes = vi.hoisted(() => ({
   get: vi.fn(),
   createPairing: vi.fn(),
-  setEnabled: vi.fn(),
   removeSender: vi.fn(),
   disconnect: vi.fn(),
 }));
@@ -38,18 +37,9 @@ vi.mock("@lingui/react/macro", () => {
 import { setLabs } from "../../lib/bootstrap";
 import { TextedCodesSection } from "./TextedCodesSection";
 
-const unpaired: TextedCodesStatus = {
-  paired: false,
-  enabled: false,
-  connected: false,
-  lastFillAt: null,
-  senders: [],
-};
+const unpaired: TextedCodesStatus = { paired: false, senders: [] };
 const paired: TextedCodesStatus = {
   paired: true,
-  enabled: true,
-  connected: true,
-  lastFillAt: null,
   senders: [
     {
       id: "sender-1",
@@ -117,6 +107,7 @@ describe("TextedCodesSection", () => {
     await click(find("texted-codes-pair"));
     expect(find("credential-provider-pairing-text")?.textContent).toBe("tcr1.relay.key.server");
     expect(find("credential-provider-pairing")?.textContent).toContain("relay's pair command");
+    expect(find("texted-codes-state")?.textContent).toBe("Paired");
   });
 
   it("lists the senders it may use, each removable", async () => {

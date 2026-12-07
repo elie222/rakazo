@@ -834,7 +834,6 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["credentialProviders/logins"],
       ["credentialProviders/saveLogin"],
       ["textedCodes/get"],
-      ["textedCodes/setEnabled", { enabled: true }],
       ["textedCodes/createPairing"],
       ["textedCodes/disconnect"],
       ["textedCodes/removeSender", { id: "missing-sender" }],

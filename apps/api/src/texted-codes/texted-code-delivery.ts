@@ -27,7 +27,6 @@ import {
   FILLS_PER_HOUR,
   fillsThisHour,
   lockedCheck,
-  noteCard,
   senderKey,
   updateCodeAsk,
 } from "./texted-code-gates.js";
@@ -81,14 +80,8 @@ export async function deliverTextedCode(
   skewMs = 0,
 ): Promise<DeliveryResult> {
   const now = deps.now?.() ?? new Date();
-  const refused = async (reason: TextedCodeRefusal, runId?: string): Promise<DeliveryResult> => {
-    await recordSecurityEvent({
-      type: "texted_code.refused",
-      userId: relay.userId,
-      metadata: { reason, runId },
-    });
-    return { status: "refused", reason };
-  };
+  const refused = (reason: TextedCodeRefusal): DeliveryResult => ({ status: "refused", reason });
+
   await deps.prisma.textedCodeUse.deleteMany({
     where: { usedAt: { lt: new Date(now.getTime() - USE_RETENTION_MS) } },
   });
@@ -97,24 +90,20 @@ export async function deliverTextedCode(
   const sender = delivery && senderKey(delivery.senderId);
   if (!delivery || !sender) return refused("invalid");
   const checked = await checkCard(deps.prisma, relay.userId, delivery.cardId, now, "relay");
-  if ("refused" in checked) {
-    const { note } = checked;
-    if (note && note.was !== note.now) await noteCard(deps, note.card, note.now);
-    return refused(checked.refused, note?.card.runId);
-  }
+  if ("refused" in checked) return refused(checked.refused);
   const { card, fill } = checked;
   // The text's time on this server's clock.
   const messageTime = new Date(Date.parse(delivery.messageTime) + skewMs);
   if (messageTime < fill.filledAt || messageTime.getTime() > now.getTime() + MESSAGE_CLOCK_SKEW_MS)
-    return refused("stale", card.runId);
+    return refused("stale");
   if (await deps.prisma.textedCodeUse.findUnique({ where: { msgRef: delivery.msgRef } }))
-    return refused("used", card.runId);
+    return refused("used");
   const host = new URL(card.origin).hostname;
   if (
     delivery.method === "origin_bound" &&
     (delivery.boundHost !== host || (delivery.iframeHost ?? host) !== host)
   )
-    return refused("host_mismatch", card.runId);
+    return refused("host_mismatch");
   // A text that could approve a payment, a new device or a reset is only ever read by the person:
   // its code never left their device, and the text is spent so nothing sends it again. The card
   // stays open, for the person or for the sign-in text that follows.
@@ -124,15 +113,15 @@ export async function deliverTextedCode(
         data: { msgRef: delivery.msgRef, relayId: relay.id, userId: relay.userId, usedAt: now },
       });
     } catch (error) {
-      if (isUniqueViolation(error)) return refused("used", card.runId);
+      if (isUniqueViolation(error)) return refused("used");
       throw error;
     }
-    return refused("sensitive", card.runId);
+    return refused("sensitive");
   }
   const code = delivery.code;
-  if (!code) return refused("invalid", card.runId);
+  if (!code) return refused("invalid");
   if ((await fillsThisHour(deps.prisma, relay.userId, now)) >= FILLS_PER_HOUR)
-    return refused("rate", card.runId);
+    return refused("rate");
   const site = codeSite(card.origin);
   const known = await deps.prisma.textedCodeSender.findMany({
     where: { userId: relay.userId, sender },
@@ -151,7 +140,7 @@ export async function deliverTextedCode(
     // fill checks again inside its transaction, and offers instead if that changed.
     const result =
       (delivery.method === "origin_bound" || known.some((entry) => entry.site === site)) &&
-      (await soleWindow(deps, deps.prisma, relay, card.messageId, now))
+      (await soleWindow(deps.prisma, relay, card.messageId, now))
         ? await fillFromRelay(deps, relay, target, delivery, now)
         : "ambiguous";
     if (result === "filled") {
@@ -161,22 +150,16 @@ export async function deliverTextedCode(
         spaceId: card.spaceId,
         metadata: { runId: card.runId, site, method: delivery.method, via: "relay" },
       });
-      await pushToOwner(deps, relay.userId, card, {
-        kind: "completion",
-        title: "Code filled from a text",
-        body: `Filled a code from ${delivery.senderId} on ${site}`,
-      });
       return { status: "filled" };
     }
-    if (result !== "ambiguous") return refused(result, card.runId);
+    if (result !== "ambiguous") return refused(result);
     // A sender already remembered for one site never asks to be remembered for another.
-    if (known.some((entry) => entry.site !== site))
-      return refused("sender_paired_elsewhere", card.runId);
+    if (known.some((entry) => entry.site !== site)) return refused("sender_paired_elsewhere");
     const offered = await offerCode(deps, relay, target, delivery, now);
-    if (offered !== "offered") return refused(offered, card.runId);
+    if (offered !== "offered") return refused(offered);
   } catch (error) {
     // The same text or card was taken by a delivery that committed first.
-    if (isUniqueViolation(error)) return refused("used", card.runId);
+    if (isUniqueViolation(error)) return refused("used");
     throw error;
   }
   await recordSecurityEvent({
@@ -195,14 +178,13 @@ export async function deliverTextedCode(
 
 /** This card is the only one the person's relay may read texts for right now. */
 async function soleWindow(
-  deps: TextedCodeDeps,
   db: Prisma.TransactionClient,
   relay: RelayRow,
   cardId: string,
   now: Date,
   answering = false,
 ): Promise<boolean> {
-  const windows = await armedWindows(deps, db, relay, now, {
+  const windows = await armedWindows(db, relay, now, {
     answeringCardId: answering ? cardId : undefined,
   });
   return windows?.length === 1 && windows[0]?.cardId === cardId;
@@ -241,7 +223,7 @@ async function fillFromRelay(
         return false;
       }
       // Still the only open card, with the person's relay row locked.
-      if (!(await soleWindow(deps, tx, relay, card.messageId, now, true))) {
+      if (!(await soleWindow(tx, relay, card.messageId, now, true))) {
         refusal = "ambiguous";
         return false;
       }
@@ -264,7 +246,8 @@ async function fillFromRelay(
     },
   );
   if (!answered) return refusal;
-  await afterFill(deps, relay.userId, card.runId, now);
+  // The answer and queued run are durable; the reconciler repairs a missed immediate wake.
+  await wakeRun(deps.jobs, card.runId);
   return "filled";
 }
 
@@ -374,7 +357,7 @@ async function offerCode(
         receivedAt: card.receivedAt,
       };
       return (
-        (await updateCodeAsk(tx, card, ({ codeNote: _cleared, ...ask }) => ({
+        (await updateCodeAsk(tx, card, (ask) => ({
           ...ask,
           codeOffer,
         }))) ?? "not_waiting"
@@ -384,12 +367,6 @@ async function offerCode(
   if (typeof committed === "string") return committed;
   await deps.events.notify(card.threadId, committed.seq);
   return "offered";
-}
-
-async function afterFill(deps: TextedCodeDeps, userId: string, runId: string, now: Date) {
-  // The answer and queued run are durable; the reconciler repairs a missed immediate wake.
-  await wakeRun(deps.jobs, runId);
-  await deps.prisma.textedCodeRelay.updateMany({ where: { userId }, data: { lastFillAt: now } });
 }
 
 /** How a refused gate reads on the card. */
@@ -471,7 +448,7 @@ export async function answerCodeOffer(
     if (conflict !== "rate") await dismissOffer(deps, actor, input);
     return conflict;
   }
-  await afterFill(deps, actor.userId, input.runId, now);
+  await wakeRun(deps.jobs, input.runId);
   await recordSecurityEvent({
     type: "texted_code.filled",
     userId: actor.userId,
@@ -488,28 +465,15 @@ export async function answerCodeOffer(
   return true;
 }
 
-/** Texted codes left in Labs: the relay is switched off, and the codes it held go. */
-export async function switchOffTextedCodes(
-  deps: TextedCodeDeps,
-  actor: Pick<Actor, "userId" | "spaceId">,
-) {
-  const changed = await deps.prisma.textedCodeRelay.updateMany({
-    where: { userId: actor.userId, enabled: true },
-    data: { enabled: false },
-  });
-  if (!changed.count) return;
+/** Texted codes left in Labs: the relay reads as off, and the codes it held go. */
+export async function switchOffTextedCodes(deps: TextedCodeDeps, actor: Pick<Actor, "userId">) {
+  if (!(await deps.prisma.textedCodeRelay.count({ where: { userId: actor.userId } }))) return;
   await deps.events.notifyCodeCard?.(actor.userId);
-  const dropped = await dropHeldCodes(deps, actor.userId);
-  await recordSecurityEvent({
-    type: "texted_code.relay.enabled_changed",
-    userId: actor.userId,
-    spaceId: actor.spaceId,
-    metadata: { enabled: false, dropped },
-  });
+  await dropHeldCodes(deps, actor.userId);
 }
 
 /**
- * Switching the relay off, pairing again or disconnecting drops every code it holds for the
+ * Leaving Labs, pairing again or disconnecting drops every code it holds for the
  * person's cards, and their offers, in every Space: nothing a relay read before is used later.
  */
 export async function dropHeldCodes(deps: TextedCodeDeps, userId: string): Promise<number> {

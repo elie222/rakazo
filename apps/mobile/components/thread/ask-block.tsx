@@ -17,7 +17,7 @@ import { vaultKindSymbol } from "../../lib/vault/vault";
 import { SecretAskSheet } from "../cards/secret-ask-sheet";
 import { NativeActionButton } from "../native/native-action-button";
 import { NativeSymbol } from "../native/native-symbol";
-import { CodeNote, CodeOffer } from "../texted-codes/code-offer";
+import { CodeOffer } from "../texted-codes/code-offer";
 import { VaultItemEditor } from "../vault/vault-item-editor";
 import { VaultTile } from "../vault/vault-tile";
 import type { MessageActionProps } from "./message-bubble";
@@ -269,9 +269,6 @@ export function AskBlock({
       ) : null}
       {ask.detail && (!secretInput || ask.oneTimeCode) ? (
         <Text style={{ color: tokens.mutedForeground, ...typeScale.secondary }}>{ask.detail}</Text>
-      ) : null}
-      {secretInput && !answered && canAnswer && !ownerOnly && ask.codeNote ? (
-        <CodeNote note={ask.codeNote} />
       ) : null}
       {secretInput && !answered && canAnswer && !ownerOnly && ask.codeOffer ? (
         <CodeOffer offer={ask.codeOffer} />

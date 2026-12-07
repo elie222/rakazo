@@ -157,7 +157,7 @@ export function mountTextedCodeRoutes(app: Hono, deps: TextedCodeDeps) {
     if (!body) return null;
     const relay = await deps.prisma.textedCodeRelay.findUnique({
       where: { id: relayId },
-      select: { id: true, userId: true, enabled: true, keySecretId: true, revokedAt: true },
+      select: { id: true, userId: true, keySecretId: true, revokedAt: true },
     });
     if (!relay || relay.revokedAt || (await accountDeactivated(deps.prisma, relay.userId)))
       return null;
@@ -196,9 +196,12 @@ export function mountTextedCodeRoutes(app: Hono, deps: TextedCodeDeps) {
       if (isUniqueViolation(error)) return null;
       throw error;
     }
-    const { keySecretId: _key, revokedAt: _revoked, ...row } = relay;
     // Left in Labs: the relay is told codes are off, and none is taken.
-    row.enabled &&= await textedCodesOn(deps, deps.prisma, relay.userId);
+    const row = {
+      id: relay.id,
+      userId: relay.userId,
+      enabled: await textedCodesOn(deps, deps.prisma, relay.userId),
+    };
     // The relay's clock against this one, to read the times it reports on this server's clock.
     return { relay: row, keys, nonce, body, skewMs: at.getTime() - Number(ts) };
   }
@@ -210,15 +213,14 @@ export function mountTextedCodeRoutes(app: Hono, deps: TextedCodeDeps) {
     return recent >= REQUESTS_PER_MINUTE;
   }
 
-  /** The relay as it is now: a request held across a switch-off or a disconnect reads as off. */
+  /** The relay as it is now: a request held across a Labs switch-off or a disconnect reads as off. */
   async function currentRelay(relay: RelayRow): Promise<RelayRow> {
     const row = await deps.prisma.textedCodeRelay.findUnique({
       where: { id: relay.id },
-      select: { enabled: true, revokedAt: true },
+      select: { revokedAt: true },
     });
     const enabled =
-      Boolean(row?.enabled && !row.revokedAt) &&
-      (await textedCodesOn(deps, deps.prisma, relay.userId));
+      Boolean(row && !row.revokedAt) && (await textedCodesOn(deps, deps.prisma, relay.userId));
     return { ...relay, enabled };
   }
 
@@ -257,18 +259,9 @@ export function mountTextedCodeRoutes(app: Hono, deps: TextedCodeDeps) {
    * new, and never in a loop.
    */
   route("GET", ARMED_PATH, async ({ relay }, c) => {
-    const at = now();
-    // "Connected" means asked within the last minute; a held request asks every ARMED_HOLD_MS.
-    await deps.prisma.textedCodeRelay.updateMany({
-      where: {
-        id: relay.id,
-        OR: [{ lastSeenAt: null }, { lastSeenAt: { lt: new Date(at.getTime() - 20_000) } }],
-      },
-      data: { lastSeenAt: at },
-    });
     const read = async (current: RelayRow) =>
       // Too many bot messages to tell which cards are open: none is armed.
-      (await armedWindows(deps, deps.prisma, current, now(), { notes: deps })) ?? [];
+      (await armedWindows(deps.prisma, current, now())) ?? [];
     const watch = await deps.events.watchCodeCards?.(relay.userId);
     try {
       let current = relay;

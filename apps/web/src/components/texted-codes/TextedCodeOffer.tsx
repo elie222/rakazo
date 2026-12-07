@@ -1,5 +1,5 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import type { AskCodeOffer, TextedCodeCardNote } from "@rakazo/contracts";
+import type { AskCodeOffer } from "@rakazo/contracts";
 import { Button } from "@rakazo/ui-web";
 import { useSave } from "../../lib/query/query";
 
@@ -43,19 +43,5 @@ export function TextedCodeOffer({
         </Button>
       </div>
     </div>
-  );
-}
-
-/** On a pending code card: why no texted code will be typed for it. */
-export function TextedCodeNote({ note }: { note: TextedCodeCardNote }) {
-  const { t } = useLingui();
-  const text: Record<TextedCodeCardNote, string> = {
-    computer_busy: t`A texted code waits until no other run is using this bot's computer.`,
-    adjacency: t`No texted code here: the bot did more than sign in before asking.`,
-  };
-  return (
-    <p data-testid="texted-code-note" className="mt-2 text-body-sm text-muted-foreground">
-      {text[note]}
-    </p>
   );
 }

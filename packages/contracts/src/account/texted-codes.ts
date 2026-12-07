@@ -20,20 +20,12 @@ export const AskCodeOffer = z.object({
 });
 export type AskCodeOffer = z.infer<typeof AskCodeOffer>;
 
-/**
- * Why the relay cannot read a text for a pending code card. `computer_busy`: another run used the
- * bot's computer since the login. `adjacency`: the bot did more than sign in before asking.
- */
-export const TEXTED_CODE_CARD_NOTES = ["computer_busy", "adjacency"] as const;
-export type TextedCodeCardNote = (typeof TEXTED_CODE_CARD_NOTES)[number];
-
 /** Merged into the ask block of `MessageBlock`. Sealed like the rest of the block. */
 export const textedCodeAskFields = {
   /** On a pending code card: a texted code is held for the run's user to use or turn down. */
   codeOffer: AskCodeOffer.optional(),
   /** On an answered code card: the code was read from a text, not typed by the person. */
   filledFrom: z.object({ source: z.literal("text") }).optional(),
-  codeNote: z.enum(TEXTED_CODE_CARD_NOTES).optional(),
 };
 
 /** What an answer writes on a code card besides its answer: where the code came from. */
@@ -47,15 +39,9 @@ export const TextedCodeSenderSchema = z.object({
 });
 export type TextedCodeSender = z.infer<typeof TextedCodeSenderSchema>;
 
-/** A relay counts as connected when it asked for work within this long. */
-export const TEXTED_CODE_RELAY_CONNECTED_MS = 60_000;
-
 export const TextedCodesStatusSchema = z.object({
   /** A relay is paired and not disconnected. */
   paired: z.boolean(),
-  enabled: z.boolean(),
-  connected: z.boolean(),
-  lastFillAt: IsoDate.nullable(),
   senders: z.array(TextedCodeSenderSchema),
 });
 export type TextedCodesStatus = z.infer<typeof TextedCodesStatusSchema>;
@@ -89,8 +75,6 @@ const ok = z.object({ ok: z.literal(true) });
 /** The `textedCodes` procedures of the account contract. */
 export const textedCodesContract = {
   get: oc.output(TextedCodesStatusSchema),
-  /** Turning codes on needs a recent identity confirmation. */
-  setEnabled: oc.input(z.object({ enabled: z.boolean() })).output(TextedCodesStatusSchema),
   /**
    * Shown once: `tcr1.<relayId>.<requestKey>.<serverKey>`, for the relay's pair command. Needs a
    * recent identity confirmation; replaces any earlier relay.

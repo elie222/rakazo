@@ -9,7 +9,7 @@ import { Check } from "lucide-react";
 import { useState } from "react";
 import { useEventListener } from "../../lib/use-event-listener";
 import { BuiCard } from "../ai/primitives";
-import { TextedCodeNote, TextedCodeOffer } from "../texted-codes/TextedCodeOffer";
+import { TextedCodeOffer } from "../texted-codes/TextedCodeOffer";
 import { VaultTile } from "../vault/kinds";
 import { passwordManagerIgnore } from "../vault/password-manager-ignore";
 import { useVaultContacts } from "../vault/use-vault-contacts";
@@ -225,9 +225,6 @@ export function SecretAskCard({
       ) : null}
       {codeInput && block.detail ? (
         <div className="mt-2 break-words text-body-sm text-muted-foreground">{block.detail}</div>
-      ) : null}
-      {!answered && canAnswer && !ownerOnly && block.codeNote ? (
-        <TextedCodeNote note={block.codeNote} />
       ) : null}
       {!answered && canAnswer && !ownerOnly && block.codeOffer && onCodeOffer ? (
         <TextedCodeOffer offer={block.codeOffer} onAnswer={onCodeOffer} />

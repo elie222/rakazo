@@ -9,14 +9,10 @@ import { errorText } from "../../lib/api/user-error";
 import { accountRpcQuery, useSave } from "../../lib/query/query";
 import { useScreenQuery } from "../../lib/query/screen-query";
 import { ACCOUNT_SETTINGS } from "../../lib/query/settings-target";
-import { SettingsGroup, SettingsRow, SettingsSwitch } from "../settings/settings-group";
+import { SettingsGroup, SettingsRow } from "../settings/settings-group";
 import { useIdentityConfirmation } from "../vault/confirm-identity";
 
-type Action =
-  | { kind: "pair" }
-  | { kind: "disconnect" }
-  | { kind: "enable"; enabled: boolean }
-  | { kind: "remove"; id: string };
+type Action = { kind: "pair" } | { kind: "disconnect" } | { kind: "remove"; id: string };
 
 /**
  * Settings → Vault → Texted codes (Labs): the person's relay, a device of theirs that reads the
@@ -73,11 +69,7 @@ function TextedCodes({
         return pairing;
       }
       if (input.kind === "disconnect") return send("textedCodes/disconnect", {});
-      if (input.kind === "remove") return send("textedCodes/removeSender", { id: input.id });
-      const { enabled } = input;
-      return enabled
-        ? withIdentityConfirmation(() => send("textedCodes/setEnabled", { enabled }))
-        : send("textedCodes/setEnabled", { enabled });
+      return send("textedCodes/removeSender", { id: input.id });
     },
     stale: [queryKey],
     onSaved: (saved) => {
@@ -88,19 +80,7 @@ function TextedCodes({
   // Dismissing the confirmation prompt is the person's choice, not a failure.
   const error =
     !action.error || isIdentityConfirmationRequired(action.error) ? null : errorText(action.error);
-  const lastFill = status.lastFillAt
-    ? new Date(status.lastFillAt).toLocaleString(undefined, {
-        month: "short",
-        day: "numeric",
-        hour: "numeric",
-        minute: "2-digit",
-      })
-    : null;
-  const state = !status.paired
-    ? t`Not set up`
-    : !status.connected
-      ? t`Not connected`
-      : t`Connected`;
+  const state = status.paired ? t`Paired` : t`Not set up`;
   const disconnect = () =>
     Alert.alert(
       t`Disconnect your relay?`,
@@ -118,28 +98,17 @@ function TextedCodes({
   return (
     <>
       <SettingsGroup label={t`Texted codes`} footer={error ?? undefined}>
-        <SettingsRow
-          key="state"
-          title={state}
-          value={status.paired && lastFill ? t`Last code ${ph({ lastFill })}` : undefined}
-        />
-        {status.paired ? (
-          <SettingsSwitch
-            key="enabled"
-            label={t`Use texted codes`}
-            value={status.enabled}
+        <SettingsRow key="state" title={state} />
+        {status.paired ? null : (
+          <SettingsRow
+            key="pair"
+            accessibilityRole="button"
+            tinted
             disabled={busy}
-            onChange={(enabled) => action.run({ kind: "enable", enabled })}
+            title={t`Pair`}
+            onPress={() => action.run({ kind: "pair" })}
           />
-        ) : null}
-        <SettingsRow
-          key="pair"
-          accessibilityRole="button"
-          tinted
-          disabled={busy}
-          title={status.paired ? t`Pair again` : t`Pair`}
-          onPress={() => action.run({ kind: "pair" })}
-        />
+        )}
         {status.paired ? (
           <SettingsRow
             key="disconnect"

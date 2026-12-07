@@ -1,10 +1,5 @@
 import type { JobPublisher, NotificationProvider, SecretStore } from "@rakazo/adapter-kit";
-import type {
-  LabFeature,
-  MessageBlock,
-  TextedCodeCardNote,
-  TextedCodeRefusal,
-} from "@rakazo/contracts";
+import type { LabFeature, MessageBlock, TextedCodeRefusal } from "@rakazo/contracts";
 import { hasLab } from "@rakazo/contracts";
 import { isSecretAskBlock } from "@rakazo/core";
 import { hostSite } from "@rakazo/core/egress";
@@ -17,7 +12,6 @@ import {
   pendingAskIn,
   spaceIsShared,
   startedByPerson,
-  THREAD_LOCK_TRANSACTION_OPTIONS,
 } from "@rakazo/db";
 import { loginAdjacent } from "./login-adjacency.js";
 
@@ -101,11 +95,8 @@ export type CheckedCard = {
   fill: { id: string; filledAt: Date };
 };
 
-/** A refused gate, with the card to note it on when the card should say why. */
-export type Refused = {
-  refused: TextedCodeRefusal;
-  note?: { card: CardRef; was: TextedCodeCardNote | undefined; now: TextedCodeCardNote };
-};
+/** A refused gate. */
+export type Refused = { refused: TextedCodeRefusal };
 
 /**
  * Every gate for one code card of `userId` that does not depend on the text. `tap` checks a card
@@ -188,10 +179,6 @@ export async function checkCard(
     runId: run.id,
     botId: run.botId,
   };
-  const noted = (refused: TextedCodeRefusal & TextedCodeCardNote): Refused => ({
-    refused,
-    note: { card, was: ask.codeNote, now: refused },
-  });
   // Nothing but a couple of clicks between the login and the card, and no other run on the bot's
   // computer until the code is typed.
   const adjacency = await loginAdjacent(
@@ -200,7 +187,7 @@ export async function checkCard(
     { messageId: message.id, threadId: message.threadId, createdAt: message.createdAt },
     now,
   );
-  if (adjacency) return noted(adjacency);
+  if (adjacency) return { refused: adjacency };
   const used = await db.textedCodeUse.findUnique({ where: { cardId }, select: { id: true } });
   if (mode === "tap" ? !used : used) return { refused: mode === "tap" ? "no_card" : "delivered" };
   return { card: { ...card, createdAt: message.createdAt, origin }, fill };
@@ -222,10 +209,10 @@ export async function lockedCheck(
   await tx.$queryRaw`SELECT id FROM texted_code_relays WHERE "userId" = ${userId} FOR UPDATE`;
   const relay = await tx.textedCodeRelay.findUnique({
     where: { userId },
-    select: { id: true, enabled: true, revokedAt: true },
+    select: { id: true, revokedAt: true },
   });
   if (
-    !relay?.enabled ||
+    !relay ||
     relay.revokedAt ||
     (options.relayId && relay.id !== options.relayId) ||
     !(await textedCodesOn(deps, tx, userId))
@@ -245,15 +232,13 @@ export function fillsThisHour(db: Prisma.TransactionClient, userId: string, now:
 
 /**
  * The cards this relay may read texts for right now, each with the time span to read; null when
- * there are too many bot messages to tell (MAX_SCANNED_MESSAGES). With `notes`, a card that cannot
- * take a code says why, once.
+ * there are too many bot messages to tell (MAX_SCANNED_MESSAGES).
  */
 export async function armedWindows(
-  deps: Pick<TextedCodeDeps, "prisma" | "secrets">,
   db: Prisma.TransactionClient,
   relay: RelayRow,
   now: Date,
-  options: { answeringCardId?: string; notes?: Pick<TextedCodeDeps, "events"> } = {},
+  options: { answeringCardId?: string } = {},
 ): Promise<CodeWindow[] | null> {
   if (!relay.enabled) return [];
   const fills = await db.runLoginFill.findMany({
@@ -290,13 +275,7 @@ export async function armedWindows(
       "relay",
       message.id === options.answeringCardId,
     );
-    if ("refused" in checked) {
-      if (options.notes && checked.note && checked.note.was !== checked.note.now)
-        await noteCard({ ...deps, ...options.notes }, checked.note.card, checked.note.now);
-      continue;
-    }
-    if (options.notes && pendingCodeAsk(message)?.ask.codeNote)
-      await noteCard({ ...deps, ...options.notes }, checked.card, undefined);
+    if ("refused" in checked) continue;
     const { card, fill } = checked;
     const until = Math.min(
       card.createdAt.getTime() + CODE_CARD_OPEN_MS,
@@ -340,21 +319,4 @@ export async function updateCodeAsk(
     payload: { messageId: card.messageId, role: "bot", blocks: edited.blocks },
   });
   return { seq: event.seq };
-}
-
-/** Sets or clears a pending code card's note; a card already saying it is left as it is. */
-export async function noteCard(
-  deps: Pick<TextedCodeDeps, "prisma" | "events">,
-  card: CardRef,
-  note: TextedCodeCardNote | undefined,
-): Promise<void> {
-  const committed = await deps.prisma.$transaction(async (tx) => {
-    await tx.$queryRaw`SELECT id FROM threads WHERE id = ${card.threadId} FOR UPDATE`;
-    return updateCodeAsk(tx, card, (ask) => {
-      if (ask.codeNote === note) return null;
-      const { codeNote: _was, ...rest } = ask;
-      return note ? { ...rest, codeNote: note } : rest;
-    });
-  }, THREAD_LOCK_TRANSACTION_OPTIONS);
-  if (committed) await deps.events.notify(card.threadId, committed.seq);
 }

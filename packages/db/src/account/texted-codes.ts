@@ -1,5 +1,6 @@
 import type { RealtimeFanout } from "@rakazo/adapter-kit";
-import type { CodeCardAnswer, MessageBlock } from "@rakazo/contracts";
+import type { CodeCardAnswer, LabFeature, MessageBlock } from "@rakazo/contracts";
+import { hasLab, resolveLabs } from "@rakazo/contracts";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import type { Prisma } from "../database/client.js";
 import { spaceIsShared } from "../spaces/space-members.js";
@@ -65,9 +66,9 @@ export async function startedByPerson(
 }
 
 /**
- * A code card follows a complete saved-login fill and the person's relay is on: keep the bot's
- * computer for the run while the card is open, so none of the bot's other runs can use the page
- * between the login and the code. Called in the pause transaction, just after its leases expired;
+ * A code card follows a complete saved-login fill and the person's relay is on (paired, and texted
+ * codes on in Labs): keep the bot's computer for the run while the card is open, so none of the
+ * bot's other runs can use the page between the login and the code. Called in the pause transaction, just after its leases expired;
  * the rows still naming this run are the computers it last held, which no other run took since.
  * The fence moves on, so the paused attempt's own release leaves the hold, and the run takes the
  * lease back when it resumes. An ignored card keeps the bot's computer work waiting until it closes.
@@ -76,6 +77,7 @@ export async function holdComputerForCodeCard(
   tx: Pick<
     Prisma.TransactionClient,
     | "textedCodeRelay"
+    | "user"
     | "runLoginFill"
     | "computerExecutionLease"
     | "run"
@@ -84,16 +86,18 @@ export async function holdComputerForCodeCard(
   >,
   run: { id: string; userId: string },
   origin: string,
-  options: { now?: Date } = {},
+  options: { now?: Date; deploymentLabs?: readonly LabFeature[] } = {},
 ): Promise<void> {
   const now = options.now ?? new Date();
   // Only a card a relay may fill keeps the computer: in a run the person started, in a Space of
   // their own, as the delivery gates require.
   const relay = await tx.textedCodeRelay.findUnique({
     where: { userId: run.userId },
-    select: { enabled: true, revokedAt: true },
+    select: { revokedAt: true },
   });
-  if (!relay?.enabled || relay.revokedAt) return;
+  if (!relay || relay.revokedAt) return;
+  const user = await tx.user.findUnique({ where: { id: run.userId }, select: { labs: true } });
+  if (!hasLab(resolveLabs(user?.labs, options.deploymentLabs), "texted_codes")) return;
   const started = await tx.run.findUnique({
     where: { id: run.id },
     select: { trigger: true, userId: true, sourceMessageId: true, spaceId: true },
@@ -125,6 +129,6 @@ export function answeredCodeCard(
   block: Extract<MessageBlock, { kind: "ask" }>,
   answer: CodeCardAnswer | undefined,
 ): Extract<MessageBlock, { kind: "ask" }> {
-  const { codeOffer: _offer, codeNote: _note, ...rest } = block;
+  const { codeOffer: _offer, ...rest } = block;
   return answer?.filledFrom ? { ...rest, filledFrom: answer.filledFrom } : rest;
 }

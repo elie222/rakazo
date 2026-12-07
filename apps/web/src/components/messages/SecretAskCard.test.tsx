@@ -178,16 +178,11 @@ it("offers a held texted code to the person, who uses it or turns it down", asyn
   expect(onCodeOffer).toHaveBeenLastCalledWith(true);
 });
 
-it("says why no texted code is typed, and where an answered code came from", async () => {
-  await render(async () => undefined, undefined, { ...codeCard, codeNote: "adjacency" });
-  expect(container.textContent).toContain(
-    "No texted code here: the bot did more than sign in before asking.",
-  );
+it("says where an answered code came from", async () => {
   await render(async () => undefined, undefined, {
     ...codeCard,
     status: "answered",
     filledFrom: { source: "text" },
   });
   expect(container.textContent).toContain("Filled from a text");
-  expect(container.querySelector('[data-testid="texted-code-note"]')).toBeNull();
 });

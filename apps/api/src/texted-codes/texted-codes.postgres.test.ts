@@ -559,7 +559,7 @@ describePostgres("texted codes from a paired relay (PostgreSQL)", () => {
       windows: [],
     });
     const status = await rpc(ada.actor, "textedCodes/get");
-    expect(status.body).toMatchObject({ paired: true, enabled: true, connected: true });
+    expect(status.body).toMatchObject({ paired: true });
 
     // A laptop's VM drifts after sleep: two minutes either way is still the relay.
     for (const drift of [-110_000, 110_000])
@@ -610,7 +610,7 @@ describePostgres("texted codes from a paired relay (PostgreSQL)", () => {
     ]);
   });
 
-  it("is a Labs feature: off, it neither pairs nor takes codes, and leaving it switches the relay off", async () => {
+  it("is a Labs feature: off, it neither pairs nor takes codes, and leaving it turns the relay off", async () => {
     const ada = await person("ada", []);
     const refused = await rpc(ada.actor, "textedCodes/createPairing");
     expect(refused.status).toBe(403);
@@ -623,13 +623,15 @@ describePostgres("texted codes from a paired relay (PostgreSQL)", () => {
     expect(await post(relay, card)).toMatchObject({ status: "offered" });
     // Left in Labs: the relay is off, its held code is gone, and nothing more is taken.
     expect((await rpc(ada.actor, "preferences/update", { labs: [] })).status).toBe(200);
-    expect((await rpc(ada.actor, "textedCodes/get")).body).toMatchObject({ enabled: false });
     expect(await offerSecret(ada, card)).toBeNull();
     expect(await armed(relay)).toMatchObject({ enabled: false, windows: [] });
     expect(await post(relay, await codeCard(ada))).toMatchObject({
       status: "refused",
       reason: "disabled",
     });
+    // Back on in Labs: the same relay takes codes again.
+    await rpc(ada.actor, "preferences/update", { labs: ["texted_codes"] });
+    expect(await armed(relay)).toMatchObject({ enabled: true });
   });
 
   it("holds the relay's ask until a code card opens, when it already has the current cards", async () => {
@@ -656,22 +658,6 @@ describePostgres("texted codes from a paired relay (PostgreSQL)", () => {
     // Different from what the relay has: answered at once, without waiting for a card.
     const stale = await call(relay, "GET", `${ARMED}?known=${windowsDigest([])}`);
     expect((stale.json.windows as unknown[]).length).toBe(2);
-  });
-
-  it("holds a switched-off relay's ask too, and answers it when the relay is switched on", async () => {
-    const ada = await person("ada");
-    const relay = await pair(ada);
-    expect((await rpc(ada.actor, "textedCodes/setEnabled", { enabled: false })).status).toBe(200);
-    expect(await armed(relay)).toMatchObject({ enabled: false, windows: [] });
-    // Told it is off, the relay names no cards: held, so it never asks in a loop.
-    let settled = false;
-    const held = call(relay, "GET", `${ARMED}?known=${windowsDigest([])}`).finally(() => {
-      settled = true;
-    });
-    await new Promise((resolve) => setImmediate(resolve));
-    expect(settled).toBe(false);
-    expect((await rpc(ada.actor, "textedCodes/setEnabled", { enabled: true })).status).toBe(200);
-    expect((await held).json).toMatchObject({ enabled: true, windows: [] });
   });
 
   it("answers a held ask with no cards once the relay is disconnected", async () => {
@@ -763,8 +749,8 @@ describePostgres("texted codes from a paired relay (PostgreSQL)", () => {
 
     const locked = await codeCard(ada);
     expect((await armed(relay)).windows.map((entry) => entry.cardId)).toContain(locked.message.id);
-    // Off: nothing is armed and the relay is told so.
-    await rpc(ada.actor, "textedCodes/setEnabled", { enabled: false });
+    // Off in Labs: nothing is armed and the relay is told so.
+    await system.user.update({ where: { id: ada.userId }, data: { labs: [] } });
     expect(await armed(relay)).toMatchObject({ enabled: false, windows: [] });
     expect(await post(relay, locked)).toMatchObject({ status: "refused", reason: "disabled" });
 
@@ -803,15 +789,6 @@ describePostgres("texted codes from a paired relay (PostgreSQL)", () => {
     expect(
       (await system.runLoginFill.findUniqueOrThrow({ where: { id: card.fill!.id } })).consumedAt,
     ).not.toBeNull();
-    expect(
-      (await system.textedCodeRelay.findUniqueOrThrow({ where: { id: relay.relayId } })).lastFillAt,
-    ).not.toBeNull();
-    expect(pushes.at(-1)).toMatchObject({
-      kind: "completion",
-      body: `Filled a code from FinchBank on ${SITE}`,
-      threadId: card.thread.id,
-    });
-    expect(alerts.at(-1)).toMatchObject({ kind: "completion", threadId: card.thread.id });
     const filled = await system.securityEvent.findFirstOrThrow({
       where: { userId: ada.userId, type: "texted_code.filled" },
     });
@@ -1068,13 +1045,6 @@ describePostgres("texted codes from a paired relay (PostgreSQL)", () => {
       status: "refused",
       reason: "invalid",
     });
-    const refusals = await system.securityEvent.findMany({
-      where: { userId: ada.userId, type: "texted_code.refused" },
-      select: { metadata: true },
-    });
-    expect(
-      refusals.filter((event) => (event.metadata as { reason: string }).reason === "sensitive"),
-    ).toHaveLength(2);
     const cy = await person("cy");
     const cyRelay = await pair(cy);
     expect(await post(cyRelay, await codeCard(cy), notice)).toMatchObject({
@@ -1205,21 +1175,12 @@ describePostgres("texted codes from a paired relay (PostgreSQL)", () => {
     }
   });
 
-  it("asks who it is before letting more codes through, and drops held codes when switched off", async () => {
+  it("drops held codes when texted codes leave Labs or the relay is disconnected", async () => {
     const ada = await person("ada");
     const relay = await pair(ada);
     const card = await codeCard(ada);
     expect(await post(relay, card)).toMatchObject({ status: "offered" });
-    confirmed = false;
-    try {
-      const refused = await rpc(ada.actor, "textedCodes/setEnabled", { enabled: true });
-      expect(refused.status).toBe(403);
-      expect(refused.body.code).toBe("IDENTITY_CONFIRMATION_REQUIRED");
-      // Fewer codes needs no check.
-      expect((await rpc(ada.actor, "textedCodes/setEnabled", { enabled: false })).status).toBe(200);
-    } finally {
-      confirmed = true;
-    }
+    await rpc(ada.actor, "preferences/update", { labs: [] });
     // Off: the held code and the card's offer are gone, and the card waits for the person.
     expect((await ask(card)).codeOffer).toBeUndefined();
     expect(await offerSecret(ada, card)).toBeNull();
@@ -1231,16 +1192,12 @@ describePostgres("texted codes from a paired relay (PostgreSQL)", () => {
     });
     expect(use.status).toBe(409);
     expect(use.body.code).toBe("texted_code_not_waiting");
-    const switched = await system.securityEvent.findFirstOrThrow({
-      where: { userId: ada.userId, type: "texted_code.relay.enabled_changed" },
-    });
-    expect(switched.metadata).toEqual({ enabled: false, dropped: 1 });
 
-    // Disconnecting drops them too; and Use needs a relay that is on and connected.
-    await rpc(ada.actor, "textedCodes/setEnabled", { enabled: true });
+    // Disconnecting drops them too; and Use needs texted codes still on.
+    await rpc(ada.actor, "preferences/update", { labs: ["texted_codes"] });
     const next = await codeCard(ada);
     expect(await post(relay, next)).toMatchObject({ status: "offered" });
-    await system.textedCodeRelay.update({ where: { id: relay.relayId }, data: { enabled: false } });
+    await system.user.update({ where: { id: ada.userId }, data: { labs: [] } });
     const off = await rpc(ada.actor, "textedCodes/answerOffer", {
       botId: next.bot.id,
       runId: next.run.id,
@@ -1249,7 +1206,7 @@ describePostgres("texted codes from a paired relay (PostgreSQL)", () => {
     });
     expect(off.status).toBe(409);
     expect(off.body.code).toBe("texted_code_disabled");
-    await system.textedCodeRelay.update({ where: { id: relay.relayId }, data: { enabled: true } });
+    await system.user.update({ where: { id: ada.userId }, data: { labs: ["texted_codes"] } });
     await rpc(ada.actor, "textedCodes/disconnect");
     expect((await ask(next)).codeOffer).toBeUndefined();
     expect(await offerSecret(ada, next)).toBeNull();
@@ -1521,20 +1478,11 @@ describePostgres("texted codes from a paired relay (PostgreSQL)", () => {
       data: { at: new Date(Date.now() - 60 * MINUTE) },
     });
     expect((await armed(relay)).windows).toEqual([]);
-    expect((await ask(card)).codeNote).toBe("computer_busy");
-    // Noted once: asking again writes nothing more.
-    const updates = () =>
-      system.event.count({ where: { threadId: card.thread.id, type: "thread.message.updated" } });
-    const noted = await updates();
-    await armed(relay);
-    expect(await updates()).toBe(noted);
-    // It stops to wait on a card of its own: the next poll clears the note and arms the card.
+    // It stops to wait on a card of its own: the next poll arms the card.
     await system.run.update({ where: { id: stuck.run.id }, data: { status: "waiting_input" } });
     expect((await armed(relay)).windows.map((window) => window.cardId)).toEqual([card.message.id]);
-    expect((await ask(card)).codeNote).toBeUndefined();
-    expect(await updates()).toBe(noted + 1);
 
-    // A leased run, in flight, keeps it busy too; and a delivery says so on the card.
+    // A leased run, in flight, keeps it busy too.
     const bea = await person("bea");
     const beaRelay = await pair(bea);
     const leased = await codeCard(bea);
@@ -1548,15 +1496,6 @@ describePostgres("texted codes from a paired relay (PostgreSQL)", () => {
       status: "refused",
       reason: "computer_busy",
     });
-    expect((await ask(leased)).codeNote).toBe("computer_busy");
-    // Answered by the person: the note goes with the answer.
-    await rpc(bea.actor, "threads/answer", {
-      botId: leased.bot.id,
-      runId: leased.run.id,
-      messageId: leased.message.id,
-      answer: "24681357",
-    });
-    expect((await ask(leased)).codeNote).toBeUndefined();
   });
 
   it("lets an earlier run in the same thread, only waiting on its card, leave the computer free", async () => {
@@ -1678,6 +1617,12 @@ describePostgres("texted codes from a paired relay (PostgreSQL)", () => {
     const bea = await person("bea");
     const freed = await pauseOnCodeCard(await codeCard(bea), "relay-off");
     expect((await freed()).expiresAt.getTime()).toBeLessThan(Date.now());
+    // Nor with a relay paired while texted codes are off in Labs.
+    const eve = await person("eve");
+    await pair(eve);
+    await system.user.update({ where: { id: eve.userId }, data: { labs: [] } });
+    const labsOff = await pauseOnCodeCard(await codeCard(eve), "labs off");
+    expect((await labsOff()).expiresAt.getTime()).toBeLessThan(Date.now());
 
     // Nor does a card the relay may not fill keep it, so the bot's other runs are not held up.
     const cy = await person("cy");
@@ -1780,33 +1725,16 @@ describePostgres("texted codes from a paired relay (PostgreSQL)", () => {
     expect(await post(relay, card)).toMatchObject({ status: "refused", reason: "computer_busy" });
   });
 
-  it("says on the card, once, when the bot did more than sign in", async () => {
+  it("arms no card when the bot did more than sign in, or signed in on another site", async () => {
     const ada = await person("ada");
     const relay = await pair(ada);
     // Typing between the login and the card: the bot did more than sign in.
     const card = await codeCard(ada, { between: [{ name: "browser_act", steps: ["fill"] }] });
-    // A card whose saved login was typed on another site has no login to follow: silent.
+    // A card whose saved login was typed on another site has no login to follow.
     const elsewhere = await codeCard(ada, { fillOrigin: "https://login.other.example.test" });
-    const updates = (threadId: string) =>
-      system.event.count({ where: { threadId, type: "thread.message.updated" } });
     expect((await armed(relay)).windows).toEqual([]);
-    expect((await ask(card)).codeNote).toBe("adjacency");
-    expect((await ask(elsewhere)).codeNote).toBeUndefined();
-    expect(await updates(elsewhere.thread.id)).toBe(0);
-    // Asking again writes nothing more, and only a delivery is audited.
-    await armed(relay);
-    expect(await updates(card.thread.id)).toBe(1);
-    expect(
-      await system.securityEvent.count({
-        where: { userId: ada.userId, type: "texted_code.refused" },
-      }),
-    ).toBe(0);
     expect(await post(relay, card)).toMatchObject({ status: "refused", reason: "adjacency" });
-    const refusal = await system.securityEvent.findFirstOrThrow({
-      where: { userId: ada.userId, type: "texted_code.refused" },
-    });
-    // The reason and the run, and nothing about the site, the sender or a code.
-    expect(refusal.metadata).toEqual({ reason: "adjacency", runId: card.run.id });
+    expect(await post(relay, elsewhere)).toMatchObject({ status: "refused", reason: "no_fill" });
   });
 
   it("checks the steps between the pages of a login typed over several calls", async () => {
@@ -1923,11 +1851,6 @@ describePostgres("texted codes from a paired relay (PostgreSQL)", () => {
       status: "refused",
       reason: "shared_space",
     });
-    const reasons = await system.securityEvent.findMany({
-      where: { userId: ada.userId, type: "texted_code.refused" },
-      select: { metadata: true },
-    });
-    expect(reasons.map((event) => (event.metadata as { reason: string }).reason)).toContain("rate");
   });
 
   it("drops a held code and its offer however the card is resolved", async () => {
@@ -2008,8 +1931,7 @@ describePostgres("texted codes from a paired relay (PostgreSQL)", () => {
     await pairSender(ada, "FINCHBANK");
     expect(await post(relay, await codeCard(ada))).toMatchObject({ status: "filled" });
     const before = (await rpc(ada.actor, "textedCodes/get")).body;
-    expect(before).toMatchObject({ paired: true, enabled: true });
-    expect(before.lastFillAt).not.toBeNull();
+    expect(before).toMatchObject({ paired: true });
     expect(before.senders).toHaveLength(1);
 
     // Pairing again (a replacement) keeps the senders the person chose.
@@ -2020,9 +1942,6 @@ describePostgres("texted codes from a paired relay (PostgreSQL)", () => {
 
     expect((await rpc(ada.actor, "textedCodes/disconnect")).body).toEqual({
       paired: false,
-      enabled: false,
-      connected: false,
-      lastFillAt: null,
       senders: [],
     });
     expect(await system.textedCodeSender.count({ where: { userId: ada.userId } })).toBe(0);
