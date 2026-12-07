@@ -2,6 +2,7 @@ import { displayName } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
 import type { Bot, Prisma, PrismaClient } from "../database/client.js";
 import { appendEventInTransaction, THREAD_LOCK_TRANSACTION_OPTIONS } from "../threads/events.js";
+import { upsertReadStateIn } from "../threads/thread-reads.js";
 import { writeBotInstructions } from "./bot-instructions.js";
 
 type AppendEvent = typeof appendEventInTransaction;
@@ -120,22 +121,13 @@ export async function commitBotUpdate(
       data,
       select: { id: true, name: true, description: true },
     });
-    if (options.ownNotify) {
-      const muted = !options.ownNotify.notify;
-      await tx.threadRead.upsert({
-        where: {
-          threadId_userId: { threadId: options.threadId, userId: options.ownNotify.userId },
-        },
-        create: {
-          threadId: options.threadId,
-          spaceId: options.spaceId,
-          userId: options.ownNotify.userId,
-          lastReadSeq: (nextMessageSeq ?? 1) - 1,
-          muted,
-        },
-        update: { muted },
-      });
-    }
+    if (options.ownNotify)
+      await upsertReadStateIn(
+        tx,
+        { threadId: options.threadId, spaceId: options.spaceId, userId: options.ownNotify.userId },
+        { muted: !options.ownNotify.notify },
+        { nextMessageSeq: nextMessageSeq ?? 1 },
+      );
     const event = await appendEvent(tx, {
       spaceId: options.spaceId,
       threadId: options.threadId,

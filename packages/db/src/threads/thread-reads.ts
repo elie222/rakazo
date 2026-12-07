@@ -11,7 +11,7 @@ import {
  * and muted only when it is a bot's chat with its notifications off.
  */
 
-type Reader = { threadId: string; spaceId: string; userId: string };
+export type Reader = { threadId: string; spaceId: string; userId: string };
 
 /** One person's own state on a thread, as `readStateFor` selects it. */
 export type ThreadReadState = {
@@ -285,14 +285,24 @@ async function upsertOwnState(
       await tx.$queryRaw`
         SELECT pg_advisory_xact_lock(hashtextextended(${`thread-read:${reader.threadId}:${reader.userId}`}, 0))::text AS "lock"`;
       if (unchanged && (await unchanged(tx))) return;
-      await tx.threadRead.upsert({
-        where: { threadId_userId: { threadId: reader.threadId, userId: reader.userId } },
-        // Someone with no read state had read it all.
-        create: { ...reader, lastReadSeq: thread.nextMessageSeq - 1, ...state },
-        update: state,
-      });
+      await upsertReadStateIn(tx, reader, state, thread);
     }, THREAD_LOCK_TRANSACTION_OPTIONS),
   );
+}
+
+/** Writes a member's own state for a chat inside a transaction that already holds its lock. */
+export async function upsertReadStateIn(
+  tx: Prisma.TransactionClient,
+  reader: Reader,
+  state: { muted?: boolean },
+  thread: { nextMessageSeq: number },
+) {
+  await tx.threadRead.upsert({
+    where: { threadId_userId: { threadId: reader.threadId, userId: reader.userId } },
+    // Someone with no read state had read it all.
+    create: { ...reader, lastReadSeq: thread.nextMessageSeq - 1, ...state },
+    update: state,
+  });
 }
 
 /** What each of `userIds` set for a chat that holds its news back from them. */

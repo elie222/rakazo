@@ -707,7 +707,13 @@ export async function runTrial(
           memoryScope: true,
         },
       });
-      const { userId, ...botSettings } = bot;
+      const { userId, notifyOnFinish, ...botSettings } = bot;
+      // A mute is each member's own, so the bot's shared switch only decides until they choose.
+      const botChat = await prisma.thread.findUnique({
+        where: { botId },
+        select: { reads: { where: { userId }, select: { muted: true } } },
+      });
+      const memberMute = botChat?.reads[0]?.muted;
       const user = await prisma.user.findUniqueOrThrow({
         where: { id: userId },
         select: {
@@ -720,7 +726,11 @@ export async function runTrial(
       });
       const { marketingEmailOptOutAt, ...userSettings } = user;
       return {
-        bot: botSettings,
+        bot: {
+          ...botSettings,
+          notifyOnFinish:
+            memberMute === null || memberMute === undefined ? notifyOnFinish : !memberMute,
+        },
         user: { ...userSettings, marketingEmailOptOut: marketingEmailOptOutAt !== null },
       };
     };

@@ -1426,7 +1426,8 @@ export async function updateOwnBotFromTool(
     );
   }
   try {
-    if (profileChanged)
+    // The mute alone still changes what this member sees, so their clients refresh too.
+    if (profileChanged || notifyOnFinish !== undefined)
       await deps.events.append({
         spaceId: run.spaceId,
         threadId: threadId,

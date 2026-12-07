@@ -304,6 +304,16 @@ export async function updateChildBot(
       { botId: child.id, spaceId: run.spaceId, userId: run.userId },
       notifyOnFinish,
     );
+    // A mute alone still changes what this member sees, so their clients refresh too.
+    if (!Object.values(data).some((value) => value !== undefined))
+      await deps.events.append({
+        spaceId: run.spaceId,
+        threadId: child.thread.id,
+        botId: child.id,
+        runId: run.runId,
+        type: "bot.updated",
+        payload: { botId: child.id, name: child.name },
+      });
   }
   return { ok: true };
 }

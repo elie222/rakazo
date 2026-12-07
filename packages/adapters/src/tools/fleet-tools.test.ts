@@ -118,6 +118,7 @@ function fakeFleet(input: {
       update: vi.fn(),
     },
     user: { findUnique: vi.fn(async () => ({ timezone: input.timezone ?? null })) },
+    thread: { findUnique: vi.fn(async (): Promise<unknown> => null) },
     $transaction: vi.fn(),
     externalEffect: { findMany: vi.fn(async () => input.effects ?? []) },
     routine: {
@@ -1384,6 +1385,31 @@ describe("updateChildBot", () => {
     ).toEqual({ error: 'No bot with id "bot-ops". Call list_fleet for ids.' });
     expect(prisma.$transaction).not.toHaveBeenCalled();
     expect(prisma.bot.update).not.toHaveBeenCalled();
+  });
+
+  it("tells the member's clients when only a mute changed", async () => {
+    const { prisma } = fakeFleet({ bots });
+    prisma.thread.findUnique = vi.fn(async () => ({ id: "thread-bot-child" }));
+    prisma.$transaction.mockImplementation(async (write) =>
+      write({
+        $queryRaw: vi.fn(async () => [{ nextMessageSeq: 5 }]),
+        thread: {
+          findUnique: vi.fn(async () => ({
+            groupId: null,
+            bot: { notifyOnFinish: true },
+            reads: [],
+          })),
+        },
+        threadRead: { upsert: vi.fn(async () => ({})) },
+      }),
+    );
+    const deps = writeDeps(prisma);
+    expect(await updateChild(deps, run, { bot_id: "bot-child", notify_on_finish: false })).toEqual({
+      ok: true,
+    });
+    expect(deps.append).toHaveBeenCalledWith(
+      expect.objectContaining({ type: "bot.updated", botId: "bot-child" }),
+    );
   });
 
   it("never writes instructions, which only set_child_instructions changes behind a card", async () => {

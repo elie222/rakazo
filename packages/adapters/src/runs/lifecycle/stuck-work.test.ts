@@ -33,8 +33,14 @@ function candidate(status: "queued" | "waiting_takeover", hours: number) {
     botId: "bot-1",
     userId: "user-1",
     taskId: "task-1",
-    bot: { name: "Ada", color: "blue", avatarSet: "organic", notifyOnFinish: true },
-    thread: { groupId: null as string | null },
+    bot: {
+      name: "Ada",
+      color: "blue",
+      avatarSet: "organic",
+      notifyOnFinish: true,
+      thread: { id: "bot-thread" },
+    },
+    thread: { groupId: null as string | null, externalConversationId: null as string | null },
   };
 }
 
@@ -421,6 +427,38 @@ describe("reconcileStuckWork", () => {
     );
   });
 
+  it("reads the bot chat's mute for a connected conversation", async () => {
+    vi.stubEnv("STUCK_WORK_NOTIFY_AFTER_MS", String(10 * 60 * 1000));
+    const run = candidate("queued", 5);
+    run.thread.externalConversationId = "conversation-1";
+    const mutedBot = [{ threadId: "bot-thread", snoozedUntil: null, muted: true }];
+    const { jobs } = publisher();
+    const { provider, send } = notifications();
+
+    await reconcileStuckWork({
+      prisma: noticePrisma(run, [], mutedBot),
+      jobs,
+      notifications: provider,
+      now,
+      batchSize: 100,
+    });
+    expect(send).not.toHaveBeenCalled();
+
+    const takeover = candidate("waiting_takeover", 0.4);
+    takeover.thread.externalConversationId = "conversation-1";
+    await reconcileStuckWork({
+      prisma: noticePrisma(takeover, [], mutedBot),
+      jobs,
+      notifications: provider,
+      now,
+      batchSize: 100,
+    });
+    expect(send).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: "takeover" }),
+      expect.anything(),
+    );
+  });
+
   it("does not record a reminder when nothing can deliver it", async () => {
     const run = candidate("queued", 5);
     const prisma = noticePrisma(run, []);
@@ -473,7 +511,10 @@ describe("reconcileStuckWork", () => {
   });
 
   it("alerts open apps when work is cancelled, even without a push provider", async () => {
-    const run = { ...candidate("queued", 25), thread: { groupId: "group-1" } };
+    const run = {
+      ...candidate("queued", 25),
+      thread: { groupId: "group-1", externalConversationId: null },
+    };
     const publishChatAlert = vi.fn(async () => undefined);
     const { jobs } = publisher();
 

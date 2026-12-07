@@ -39,7 +39,16 @@ const STUCK_CANDIDATE_SELECT = {
   botId: true,
   userId: true,
   taskId: true,
-  bot: { select: { name: true, color: true, avatarSet: true, notifyOnFinish: true } },
+  bot: {
+    select: {
+      name: true,
+      color: true,
+      avatarSet: true,
+      notifyOnFinish: true,
+      // A member's mute of the bot covers its connected conversations too.
+      thread: { select: { id: true } },
+    },
+  },
   thread: { select: { groupId: true, externalConversationId: true } },
 } as const;
 
@@ -52,7 +61,13 @@ type StuckCandidate<Status extends ExpirableWaitStatus = StuckWorkStatus> = {
   botId: string;
   userId: string;
   taskId: string;
-  bot: { name: string; color: string; avatarSet: string; notifyOnFinish: boolean };
+  bot: {
+    name: string;
+    color: string;
+    avatarSet: string;
+    notifyOnFinish: boolean;
+    thread?: { id: string } | null;
+  };
   thread: { groupId: string | null; externalConversationId: string | null };
 };
 
@@ -170,10 +185,14 @@ async function noticesEnabled(
   /** The notice asks the owner to act, so a mute they chose does not hide it. */
   ownerAttention = false,
 ): Promise<boolean> {
-  const holds = await chatHoldsFor(prisma, run.threadId, [run.userId]).catch((error) => {
-    getLogger().error("chat hold lookup", error);
-    return undefined;
-  });
+  // A connected conversation reads the bot chat's mute, as its push does.
+  const botThreadId = run.thread.externalConversationId ? run.bot.thread?.id : undefined;
+  const holds = await chatHoldsFor(prisma, run.threadId, [run.userId], botThreadId).catch(
+    (error) => {
+      getLogger().error("chat hold lookup", error);
+      return undefined;
+    },
+  );
   const mutedByDefault = chatMutedByDefault(run.bot, run.thread.groupId);
   // Unread: an expiry must not wait on a retry, while a reminder can afford to stay quiet.
   if (!holds) return ownerAttention;
