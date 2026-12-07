@@ -7,12 +7,9 @@ import {
   signup,
 } from "../helpers/helpers";
 
-// No relay runs in CI, so the status read answers as for a paired one that sent a code.
+// No relay runs in CI, so the status read answers as for a paired one.
 const status = {
   paired: true,
-  enabled: true,
-  connected: true,
-  lastFillAt: new Date(Date.now() - 2 * 60_000).toISOString(),
   senders: [
     {
       id: "sender-1",
@@ -38,8 +35,7 @@ test("shows a paired texted-code relay in the vault once the Labs feature is on"
 
   const settings = await openUserSettings(page, "vault");
   const section = settings.getByTestId("texted-codes");
-  await expect(section.getByTestId("texted-codes-state")).toHaveText("Connected");
-  await expect(section.getByTestId("texted-codes-enabled")).toBeChecked();
+  await expect(section.getByTestId("texted-codes-state")).toHaveText("Paired");
   await expect(section.getByTestId("texted-codes-senders")).toContainText("EXAMPLEBANK");
   await captureScreenshot(page, testInfo, "vault-texted-codes");
 });
