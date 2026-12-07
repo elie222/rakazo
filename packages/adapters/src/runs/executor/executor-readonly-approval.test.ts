@@ -31,7 +31,6 @@ import {
 } from "../../approvals/approval-effect.js";
 import { fakeSpendingPrisma } from "../../billing/fake-spending.js";
 import { FakeBrowserProvider } from "../../browser/fake-browser.js";
-import type * as ComputerLifecycleModule from "../../computers/computer-lifecycle.js";
 import type { HostComputerRequest } from "../../computers/host/host-computer-protocol.js";
 import type { UserDeviceGateway } from "../../computers/host/user-device-protocol.js";
 import { executorApprovalFields } from "../../providers/integration/executor/executor-approval.js";
@@ -52,20 +51,13 @@ import {
 import type { TurnCheckpoint } from "../turn/turn-checkpoint.js";
 import { serializeTurnCheckpoint } from "../turn/turn-checkpoint.js";
 import { createRunExecutor } from "./executor.js";
+import { executorDeps, fakeRuntime } from "./executor.test-support.js";
 
-vi.mock("../../computers/computer-lifecycle.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof ComputerLifecycleModule>()),
-  acquireComputerExecutionLease: async () => null,
-  waitForRunComputerLease: async (
-    _prisma: unknown,
-    input: { computerId: string; botId: string; runId: string },
-  ) => ({ ...input, fence: 7 }),
-  acquireDedicatedScreenLeaseFence: async (
-    _prisma: unknown,
-    input: { computerId: string; botId: string; runId: string },
-  ) => ({ ...input, fence: 7 }),
-  provisionComputer: async () => ({ id: "computer-1", kind: "desktop" }),
-}));
+vi.mock("../../computers/computer-lifecycle.js", async (importOriginal) =>
+  (await import("./executor.test-support.js")).fakeComputerLifecycle(importOriginal, {
+    fenced: ["screen", "run"],
+  }),
+);
 
 // Group writes run against Postgres in the journeys; here only the dispatch is under test.
 const createFleetGroupMock = vi.hoisted(() => vi.fn());
@@ -679,91 +671,94 @@ function fixture({
     yield { type: "done" as const, text: "Done" };
   });
   const enqueue = vi.fn(async (_job: unknown) => undefined);
-  const executor = createRunExecutor({
-    deploymentModelKey: "fixture-model-key",
-    prisma: transactionalPrisma,
-    runtime: { describe: () => ({ capabilities: { scripted: false } }), run: runtimeRun },
-    connector: {
-      discoverTools: async () =>
-        builtin
-          ? []
-          : catalogPrefix
-            ? lazyCatalogTools(catalogPrefix, catalogPrefix, "app", catalogEntries([tool]))
-            : catalog
-              ? [
-                  {
-                    name: "demo_execute_tool",
-                    description: "Execute a catalog tool",
-                    inputSchema: { type: "object" },
-                    route: { connectorId: "demo", toolName: "__catalog_execute" },
-                  },
-                ]
-              : secondResource
+  const executor = createRunExecutor(
+    executorDeps({
+      deploymentModelKey: "fixture-model-key",
+      prisma: transactionalPrisma,
+      runtime: fakeRuntime(runtimeRun),
+      connector: {
+        discoverTools: async () =>
+          builtin
+            ? []
+            : catalogPrefix
+              ? lazyCatalogTools(catalogPrefix, catalogPrefix, "app", catalogEntries([tool]))
+              : catalog
                 ? [
-                    tool,
                     {
-                      ...tool,
-                      name: "demo_get_other",
-                      route: {
-                        connectorId: "demo",
-                        resourceId: "resource-2",
-                        toolName: "demo_get_other",
-                      },
+                      name: "demo_execute_tool",
+                      description: "Execute a catalog tool",
+                      inputSchema: { type: "object" },
+                      route: { connectorId: "demo", toolName: "__catalog_execute" },
                     },
                   ]
-                : [tool],
-      resolveCall: async (call: ConnectorCall) => {
-        if (catalogPrefix) {
-          if (call.route?.resourceId || call.route?.toolName !== CATALOG_EXECUTE) return undefined;
-          return resolveCatalogCall(call, catalogEntries([tool]));
-        }
-        return catalog ? resolveCatalogCall(call, catalogEntries([tool])) : undefined;
+                : secondResource
+                  ? [
+                      tool,
+                      {
+                        ...tool,
+                        name: "demo_get_other",
+                        route: {
+                          connectorId: "demo",
+                          resourceId: "resource-2",
+                          toolName: "demo_get_other",
+                        },
+                      },
+                    ]
+                  : [tool],
+        resolveCall: async (call: ConnectorCall) => {
+          if (catalogPrefix) {
+            if (call.route?.resourceId || call.route?.toolName !== CATALOG_EXECUTE)
+              return undefined;
+            return resolveCatalogCall(call, catalogEntries([tool]));
+          }
+          return catalog ? resolveCatalogCall(call, catalogEntries([tool])) : undefined;
+        },
+        execute,
       },
-      execute,
-    },
-    sandbox: { describe: () => ({ capabilities: { graphical: Boolean(browser) } }) },
-    browser,
-    artifacts,
-    memory: {
-      read: async (request: { scope: string; path?: string }) => {
-        const documents =
-          request.scope === "user" &&
-          (request.path === undefined || request.path === "MEMORY.md") &&
-          sharedMemoryState.content !== undefined
-            ? [
-                {
-                  id: "doc-1",
-                  path: "MEMORY.md",
-                  content: sharedMemoryState.content,
-                  revision: sharedMemoryState.revision,
-                  updatedAt: "",
-                },
-              ]
-            : [];
-        return { documents };
+      sandbox: { describe: () => ({ capabilities: { graphical: Boolean(browser) } }) },
+      browser,
+      artifacts,
+      memory: {
+        read: async (request: { scope: string; path?: string }) => {
+          const documents =
+            request.scope === "user" &&
+            (request.path === undefined || request.path === "MEMORY.md") &&
+            sharedMemoryState.content !== undefined
+              ? [
+                  {
+                    id: "doc-1",
+                    path: "MEMORY.md",
+                    content: sharedMemoryState.content,
+                    revision: sharedMemoryState.revision,
+                    updatedAt: "",
+                  },
+                ]
+              : [];
+          return { documents };
+        },
+        commit,
       },
-      commit,
-    },
-    memoryProviders: {
-      resolve: async () =>
-        memoryProvider ? { provider: memoryProvider, defaultScope: "isolated" } : null,
-    },
-    events: {
-      append: vi.fn(async () => undefined),
-      notify: vi.fn(async () => undefined),
-      pauseRunForInput,
-      finalizeRun,
-    },
-    jobs: { enqueue },
-    secrets,
-    autoReview: nativeReview ? undefined : autoReviewProvider,
-    secretStore: { load: async () => "fake-review-api-key" },
-    shutdownSignal,
-    web,
-    userDevices,
-    deploymentLabs,
-    inboundEmailDomain: inbox ? "mail.example.test" : undefined,
-  } as unknown as Parameters<typeof createRunExecutor>[0]);
+      memoryProviders: {
+        resolve: async () =>
+          memoryProvider ? { provider: memoryProvider, defaultScope: "isolated" } : null,
+      },
+      events: {
+        append: vi.fn(async () => undefined),
+        notify: vi.fn(async () => undefined),
+        pauseRunForInput,
+        finalizeRun,
+      },
+      jobs: { enqueue },
+      secrets,
+      autoReview: nativeReview ? undefined : autoReviewProvider,
+      secretStore: { load: async () => "fake-review-api-key" },
+      shutdownSignal,
+      web,
+      userDevices,
+      deploymentLabs,
+      inboundEmailDomain: inbox ? "mail.example.test" : undefined,
+    }),
+  );
   return {
     prisma: transactionalPrisma,
     storedRun: run,

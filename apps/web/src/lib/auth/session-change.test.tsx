@@ -2,6 +2,7 @@
 
 import type { Bot } from "@rakazo/contracts";
 import type * as CoreModule from "@rakazo/core";
+import { CALL_HANG_UP_WAIT_MS } from "@rakazo/core";
 import { deferred } from "@rakazo/core/test-async";
 import type { ReactNode } from "react";
 import { act } from "react";
@@ -172,7 +173,7 @@ it.each([
     mocks.signOut.mockResolvedValue(result);
     vi.useFakeTimers();
     const signedOut = signOut("/");
-    await vi.advanceTimersByTimeAsync(calls.SIGN_OUT_HANG_UP_MS);
+    await vi.advanceTimersByTimeAsync(CALL_HANG_UP_WAIT_MS);
     await signedOut;
     expect(mocks[leave]).toHaveBeenCalledOnce();
     // Another window may have installed someone else's cookie by now.

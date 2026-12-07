@@ -1,4 +1,5 @@
 import type { MessageBlock } from "@rakazo/contracts";
+import { abortableDelay } from "../primitives/async.js";
 import { isApprovalAskBlock, isSecretAskBlock } from "../runs/action-approval.js";
 import { isRunWorking } from "../runs/run-state.js";
 import { spokenDecision } from "./speech-text.js";
@@ -19,6 +20,16 @@ export function withBotSpeech(
   if (!continues || last?.role !== "bot") return [...exchanges, { role: "bot", text }];
   return [...exchanges.slice(0, -1), { role: "bot", text: `${last.text} ${text}` }];
 }
+
+/**
+ * Quiet gap between playback ending and opening the microphone, so the speaker's tail is not
+ * heard as the caller. ponytail: one fixed delay for every room and output device; make it
+ * adaptive only if a measured tail actually outruns it.
+ */
+export const CALL_ECHO_GUARD_MS = 600;
+
+/** Longest a sign-out or server switch waits for pending hang-ups before it continues anyway. */
+export const CALL_HANG_UP_WAIT_MS = 3_000;
 
 /** How long a goodbye waits for a reply that may never come before hanging up anyway. */
 export const CALL_FAREWELL_TIMEOUT_MS = 20_000;
@@ -83,6 +94,8 @@ export function createCallEnding(hangUp: () => void) {
  */
 export function createCallSendTracker() {
   const pending = new Map<string, Set<Promise<unknown>>>();
+  /** Closes still waiting on sends or in flight. */
+  const closing = new Set<Promise<void>>();
   return {
     /** Holds `callId`'s close until `request` settles; the returned release forgets it. */
     track(callId: string, request: Promise<unknown>): () => void {
@@ -100,11 +113,22 @@ export function createCallSendTracker() {
      */
     closeAfterSends(callId: string, close: () => Promise<unknown>): Promise<void> {
       const sends = [...(pending.get(callId) ?? [])];
-      const closed = sends.length === 0 ? close() : Promise.allSettled(sends).then(close);
-      return closed.then(
+      const closed = (sends.length === 0 ? close() : Promise.allSettled(sends).then(close)).then(
         () => undefined,
         () => undefined,
       );
+      closing.add(closed);
+      void closed.then(() => closing.delete(closed));
+      return closed;
+    },
+    /**
+     * Waits at most `CALL_HANG_UP_WAIT_MS` for every close still pending. A close that lands
+     * later may run with whatever session exists by then, so callers drop it after this.
+     */
+    async closesSettled(): Promise<void> {
+      const landed = new AbortController();
+      void Promise.all(closing).then(() => landed.abort());
+      await abortableDelay(CALL_HANG_UP_WAIT_MS, landed.signal);
     },
   };
 }

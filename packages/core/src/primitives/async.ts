@@ -34,6 +34,22 @@ export function anySignal(signals: AbortSignal[]): AbortSignal {
   return controller.signal;
 }
 
+/** A cancellation, whichever realm or class threw it. */
+export function isAbortError(error: unknown): boolean {
+  return errorName(error) === "AbortError";
+}
+
+/** A deadline that ran out, such as an `AbortSignal.timeout` firing. */
+export function isTimeoutError(error: unknown): boolean {
+  return errorName(error) === "TimeoutError";
+}
+
+function errorName(error: unknown): unknown {
+  return typeof error === "object" && error !== null
+    ? (error as { name?: unknown }).name
+    : undefined;
+}
+
 /**
  * A signal that aborts with a `TimeoutError` after `ms`, or with `parent`'s reason when that aborts
  * first. Nothing to dispose; {@link requestDeadline} is the one with its own message.

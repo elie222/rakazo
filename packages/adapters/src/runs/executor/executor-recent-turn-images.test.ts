@@ -3,32 +3,19 @@ import type { MessageBlock } from "@rakazo/contracts";
 import type { Deferred } from "@rakazo/core/test-async";
 import { deferred } from "@rakazo/core/test-async";
 import { describe, expect, it, vi } from "vitest";
-import type * as ComputerLifecycleModule from "../../computers/computer-lifecycle.js";
 import { createRunExecutor } from "./executor.js";
+import { executorDeps } from "./executor.test-support.js";
 
 const lifecycleMocks = vi.hoisted(() => ({
   renewComputerExecutionLease: vi.fn(async () => true),
 }));
 
-vi.mock("../../computers/computer-lifecycle.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof ComputerLifecycleModule>()),
-  acquireComputerExecutionLease: async () => null,
-  waitForRunComputerLease: async (
-    _prisma: unknown,
-    input: { computerId: string; botId: string; runId: string },
-  ) => ({ ...input, fence: 7 }),
-  acquireDedicatedScreenLeaseFence: async (
-    _prisma: unknown,
-    input: { computerId: string; botId: string; runId: string },
-  ) => ({
-    computerId: input.computerId,
-    botId: input.botId,
-    runId: input.runId,
-    fence: 7,
+vi.mock("../../computers/computer-lifecycle.js", async (importOriginal) =>
+  (await import("./executor.test-support.js")).fakeComputerLifecycle(importOriginal, {
+    fenced: ["screen", "run"],
+    renewComputerExecutionLease: lifecycleMocks.renewComputerExecutionLease,
   }),
-  provisionComputer: async () => ({ id: "computer-1", kind: "desktop" }),
-  renewComputerExecutionLease: lifecycleMocks.renewComputerExecutionLease,
-}));
+);
 
 const TEXT_ONLY_MODEL = "deepseek/deepseek-v4-flash-0731";
 const VISION_MODEL = "openai/gpt-4o";
@@ -360,43 +347,40 @@ async function runWithModel(
     hooks.notificationGate.reached.resolve(undefined);
     await hooks.notificationGate.release.promise;
   });
-  const executor = createRunExecutor({
-    prisma,
-    deploymentModelKey: "fake-deployment-key",
-    runtime: { describe: () => ({ capabilities: { scripted } }), run: runtimeRun },
-    sandbox: {
-      describe: () => ({ capabilities: { graphical: Boolean(hooks?.computer) } }),
-      releaseScreen,
-      writeFile,
-      listFiles: vi.fn(async () => []),
-      readFile: vi.fn().mockRejectedValue(new Error("missing")),
-      exportWorkspace,
-    },
-    home: { commit: vi.fn(async () => "fixture-revision") },
-    memory: { read: async () => ({ documents: [] }) },
-    memoryProviders: { resolve: async () => null },
-    artifacts: { get },
-    events: {
-      append: vi.fn(async () => undefined),
-      finalizeRun,
-      claimSteering: vi.fn(async ({ seenIds }: { seenIds: string[] }) =>
-        hooks?.steeringBlocks && !seenIds.includes("reply-steering")
-          ? [
-              {
-                id: "reply-steering",
-                messageId: "reply",
-                text: "Here it is",
-                blocks: hooks.steeringBlocks,
-              },
-            ]
-          : [],
-      ),
-    },
-    jobs: { enqueue: vi.fn(async () => undefined) },
-    notifications: hooks?.notificationGate ? { send: notificationSend } : undefined,
-    secrets: [],
-    secretStore: { load: async () => "fake-key" },
-  } as unknown as Parameters<typeof createRunExecutor>[0]);
+  const executor = createRunExecutor(
+    executorDeps({
+      prisma,
+      deploymentModelKey: "fake-deployment-key",
+      runtime: { describe: () => ({ capabilities: { scripted } }), run: runtimeRun },
+      sandbox: {
+        describe: () => ({ capabilities: { graphical: Boolean(hooks?.computer) } }),
+        releaseScreen,
+        writeFile,
+        listFiles: vi.fn(async () => []),
+        readFile: vi.fn().mockRejectedValue(new Error("missing")),
+        exportWorkspace,
+      },
+      artifacts: { get },
+      events: {
+        append: vi.fn(async () => undefined),
+        finalizeRun,
+        claimSteering: vi.fn(async ({ seenIds }: { seenIds: string[] }) =>
+          hooks?.steeringBlocks && !seenIds.includes("reply-steering")
+            ? [
+                {
+                  id: "reply-steering",
+                  messageId: "reply",
+                  text: "Here it is",
+                  blocks: hooks.steeringBlocks,
+                },
+              ]
+            : [],
+        ),
+      },
+      notifications: hooks?.notificationGate ? { send: notificationSend } : undefined,
+      secretStore: { load: async () => "fake-key" },
+    }),
+  );
 
   const execution = executor.continueRun(run.id, "worker-1");
   if (hooks?.runtimeGate) await hooks.runtimeGate.reached.promise;

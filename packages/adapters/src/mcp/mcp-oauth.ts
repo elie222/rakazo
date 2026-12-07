@@ -27,7 +27,12 @@ import {
   mcpOAuthStatePrefix,
   parseMcpOAuthAuthorizationParams,
 } from "@rakazo/contracts";
-import { ClientError, mcpOAuthIssuerHint, readBoundedResponseBytes } from "@rakazo/core";
+import {
+  ClientError,
+  isAbortError,
+  mcpOAuthIssuerHint,
+  readBoundedResponseBytes,
+} from "@rakazo/core";
 import type { Prisma, PrismaClient } from "@rakazo/db";
 import {
   personalOrOrganizationItemIn,
@@ -451,7 +456,7 @@ export class StoredMcpOAuthProvider implements OAuthClientProvider {
         await bestEffort(
           "renew MCP access token",
           refresh.catch((error: unknown) => {
-            if (error instanceof Error && error.name === "AbortError") throw error;
+            if (isAbortError(error)) throw error;
             const reason =
               error instanceof OAuthError
                 ? error.errorCode
