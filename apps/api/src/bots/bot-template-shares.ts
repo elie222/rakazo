@@ -322,6 +322,9 @@ export async function reviewBotTemplateShare(
     return tx.botTemplateShare.update({
       where: { id: share.id, status: "pending" },
       data: {
+        // Listed again after being taken down, it starts over under a new id, so a preview of the
+        // listing that was taken down never matches it.
+        templateId: listed ? share.templateId : newSharedTemplateId(),
         status: "approved",
         reason: null,
         version: (listed?.version ?? 0) + 1,

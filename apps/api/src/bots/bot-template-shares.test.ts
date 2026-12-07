@@ -158,3 +158,52 @@ it("lists every approved request so an admin can reach the oldest listing", asyn
 
   expect(await listBotTemplateShares(db, "approved")).toHaveLength(250);
 });
+
+it("lists a request again under a new id once its earlier listing was taken down", async () => {
+  const template = {
+    name: "Digest",
+    summary: "A digest",
+    sample: "Friday",
+    description: "",
+    instructions: "Hi.",
+    skills: [],
+    routines: [],
+    apps: [],
+  };
+  const approve = async (listed: { version: number } | null) => {
+    const update = vi.fn(async ({ data }: { data: object }) => ({
+      id: "share-2",
+      templateId: "shared-1",
+      status: "pending",
+      reason: null,
+      template,
+      createdAt: new Date("2027-01-01T00:00:00.000Z"),
+      ...data,
+    }));
+    const db = {
+      $transaction: async (work: (client: unknown) => Promise<unknown>) =>
+        work({
+          $executeRaw: async () => 0,
+          botTemplateShare: {
+            findUnique: async () => ({
+              id: "share-2",
+              templateId: "shared-1",
+              status: "pending",
+              template,
+              createdAt: new Date("2027-01-01T00:00:00.000Z"),
+            }),
+            findFirst: async () => listed,
+            deleteMany: async () => ({ count: 0 }),
+            update,
+          },
+        }),
+    } as unknown as PrismaClient;
+    await reviewBotTemplateShare(db, { id: "share-2", decision: "approve" });
+    return update.mock.calls[0]![0].data as { templateId: string; version: number };
+  };
+
+  expect(await approve({ version: 2 })).toMatchObject({ templateId: "shared-1", version: 3 });
+  const relisted = await approve(null);
+  expect(relisted.version).toBe(1);
+  expect(relisted.templateId).not.toBe("shared-1");
+});

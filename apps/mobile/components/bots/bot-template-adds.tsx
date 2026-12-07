@@ -2,7 +2,12 @@ import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { ChatMarkdown } from "@rakazo/chat-ui/native";
 import type { BotTemplate } from "@rakazo/contracts";
-import { botTemplateApps, formatCron } from "@rakazo/core";
+import {
+  botTemplateApps,
+  botTemplateInstructionsText,
+  botTemplateSkillText,
+  formatCron,
+} from "@rakazo/core";
 import { cronLabels } from "@rakazo/i18n/cron";
 import { useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
@@ -43,14 +48,14 @@ export function BotTemplateAdds({
       key: "bot",
       title: name,
       detail: t`Instructions`,
-      body: [template.description, template.instructions].filter(Boolean).join("\n\n"),
+      body: botTemplateInstructionsText(template),
       icon: <NativeSymbol ios="text.alignleft" android="reader-outline" size={16} />,
     },
     ...template.skills.map((skill) => ({
       key: `skill:${skill.name}`,
       title: skill.name,
       detail: t`Skill`,
-      body: `${skill.description}\n\n${skill.body}`,
+      body: botTemplateSkillText(skill),
       icon: <SkillSymbol size={16} />,
     })),
     ...template.routines.map((routine, index) => ({

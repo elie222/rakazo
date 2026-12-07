@@ -7,7 +7,12 @@ import type {
   ConnectionCatalogItem,
 } from "@rakazo/contracts";
 import { isBotTemplateChanged } from "@rakazo/contracts";
-import { botTemplateApps, formatCron } from "@rakazo/core";
+import {
+  botTemplateApps,
+  botTemplateInstructionsText,
+  botTemplateSkillText,
+  formatCron,
+} from "@rakazo/core";
 import { cronLabels } from "@rakazo/i18n/cron";
 import {
   Button,
@@ -321,14 +326,14 @@ export function TemplateContents({
       icon: BotIcon,
       title: name,
       detail: t`Instructions`,
-      body: [template.description, template.instructions].filter(Boolean).join("\n\n"),
+      body: botTemplateInstructionsText(template),
     },
     ...template.skills.map((skill) => ({
       key: `skill:${skill.name}`,
       icon: ScrollText,
       title: skill.name,
       detail: t`Skill`,
-      body: `${skill.description}\n\n${skill.body}`,
+      body: botTemplateSkillText(skill),
     })),
     ...template.routines.map((routine, index) => ({
       key: `routine:${index}`,

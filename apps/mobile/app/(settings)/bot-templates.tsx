@@ -1,12 +1,13 @@
 import { useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
-import { useFocusEffect, useRouter } from "expo-router";
+import { useFocusEffect, useIsFocused, useRouter } from "expo-router";
 import { useCallback } from "react";
 import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { BotTemplateIcon } from "../../components/bots/bot-template-icon";
 import { NativeActionButton } from "../../components/native/native-action-button";
 import { SettingsGroup, SettingsRow } from "../../components/settings/settings-group";
+import { useSpaceChanges } from "../../lib/api/roster-signals";
 import { errorText } from "../../lib/api/user-error";
 import { botTemplateCopy } from "../../lib/bots/bot-template-copy";
 import { useSideInsets } from "../../lib/layout/side-insets";
@@ -38,6 +39,9 @@ export default function BotTemplatesScreen() {
       void refetch();
     }, [refetch]),
   );
+
+  // Someone sharing, withdrawing or reviewing a bot changes what the list shows.
+  useSpaceChanges("botTemplates", () => refetch(), useIsFocused());
 
   return (
     <SafeAreaView edges={["bottom"]} style={styles.screen}>
