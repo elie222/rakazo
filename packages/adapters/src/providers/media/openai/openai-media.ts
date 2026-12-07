@@ -25,7 +25,7 @@ const MODELS = new Map<
   string,
   { imageMicros: number; textToken?: number; imageToken?: number; outputToken?: number }
 >([
-  ["gpt-image-2", { imageMicros: 211_000, textToken: 5, outputToken: 30 }],
+  ["gpt-image-2", { imageMicros: 211_000, textToken: 5, imageToken: 8, outputToken: 30 }],
   ["gpt-image-1", { imageMicros: 250_000, textToken: 5, imageToken: 10, outputToken: 40 }],
   ["gpt-image-1-mini", { imageMicros: 52_000, textToken: 2, imageToken: 2.5, outputToken: 8 }],
   ["dall-e-3", { imageMicros: 40_000 }],
@@ -93,8 +93,7 @@ export class OpenAIMediaGenerationProvider implements MediaGenerationProvider {
           if (
             !rates?.outputToken ||
             usage.input_tokens === undefined ||
-            usage.output_tokens === undefined ||
-            (imageTokens && rates.imageToken === undefined)
+            usage.output_tokens === undefined
           )
             return undefined;
           return Math.round(

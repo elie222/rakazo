@@ -84,6 +84,8 @@ export function ImageMarkup({
   const fields = useRef<(HTMLInputElement | null)[]>([]);
   // Kept until the marks change, so sending again after a failure reuses the copy already made.
   const markedNonce = useRef<string | null>(null);
+  // Kept until the marks or a note change, so a send whose answer was lost is not posted twice.
+  const sendNonce = useRef<string | null>(null);
   const send = useSave({
     save: async (clientNonce: string, rpc) => {
       markedNonce.current ??= newClientId();
@@ -105,11 +107,16 @@ export function ImageMarkup({
     failed: t`Could not send`,
     closesScreen: true,
   });
+  const sendNonceFor = () => {
+    sendNonce.current ??= newClientId();
+    return sendNonce.current;
+  };
   const full = marks.length >= IMAGE_MARKS_MAX;
 
   const add = (mark: ImageMark) => {
     const position = marks.length;
     markedNonce.current = null;
+    sendNonce.current = null;
     setMarks((now) => [...now, mark]);
     setNotes((now) => [...now, ""]);
     // The note field mounts with the mark; focus it once it has.
@@ -148,6 +155,7 @@ export function ImageMarkup({
   };
   const undo = () => {
     markedNonce.current = null;
+    sendNonce.current = null;
     setMarks((now) => now.slice(0, -1));
     setNotes((now) => now.slice(0, -1));
   };
@@ -230,6 +238,7 @@ export function ImageMarkup({
                 value={notes[index] ?? ""}
                 onChange={(event) => {
                   const value = event.target.value;
+                  sendNonce.current = null;
                   setNotes((now) => now.map((note, at) => (at === index ? value : note)));
                 }}
               />
@@ -265,7 +274,7 @@ export function ImageMarkup({
           <Button
             size="sm"
             disabled={!imageMarkupMessage(notes) || send.pending}
-            onClick={() => send.run(newClientId())}
+            onClick={() => send.run(sendNonceFor())}
           >
             {t`Send`}
           </Button>

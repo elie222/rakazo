@@ -121,7 +121,7 @@ it("sends the picture and a marked copy, with each note under its mark's number"
   expect(onSent).toHaveBeenCalled();
 });
 
-it("keeps one marked copy when a send is tried again with the same marks", async () => {
+it("keeps one marked copy and one message when a send is tried again with the same marks", async () => {
   markUp.mockResolvedValue({ id: "marked" });
   send.mockRejectedValue(new Error("offline"));
   await act(async () => button("Pin").click());
@@ -132,11 +132,14 @@ it("keeps one marked copy when a send is tried again with the same marks", async
   expect(markUp).toHaveBeenCalledTimes(2);
   const [first, retry] = markUp.mock.calls.map(([input]) => input.clientNonce);
   expect(retry).toBe(first);
+  const [firstSend, retrySend] = send.mock.calls.map(([input]) => input.clientNonce);
+  expect(retrySend).toBe(firstSend);
   // Different marks are a different copy.
   await pointer("pointerdown", 20, 20);
   await type("Note 2", "and this");
   await act(async () => button("Send").click());
   expect(markUp.mock.lastCall?.[0].clientNonce).not.toBe(first);
+  expect(send.mock.lastCall?.[0].clientNonce).not.toBe(firstSend);
 });
 
 it("draws with the finger that started a line and leaves a second finger out of it", async () => {

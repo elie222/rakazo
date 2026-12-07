@@ -60,3 +60,40 @@ it("keeps a PNG a PNG with every mark numbered", async () => {
   expect(data[at + 3]).toBe(255);
   expect(data[at]).toBeGreaterThan(200);
 });
+
+it("shrinks a picture that stays over the limit as a JPEG at full size", async () => {
+  const { default: sharp } = await import("sharp");
+  const noise = Buffer.alloc(800 * 800 * 3);
+  let state = 1;
+  for (let at = 0; at < noise.length; at++) {
+    state ^= state << 13;
+    state ^= state >>> 17;
+    state ^= state << 5;
+    noise[at] = state & 255;
+  }
+  const picture = await sharp(noise, { raw: { width: 800, height: 800, channels: 3 } })
+    .png()
+    .toBuffer();
+  const marks = [{ kind: "pin" as const, at: [0.5, 0.5] as [number, number] }];
+  const full = await sharp(picture).jpeg({ quality: 70 }).toBuffer();
+  const marked = await renderImageMarkup(picture, marks, Math.round(full.byteLength * 0.7));
+  expect(marked.mimeType).toBe("image/jpeg");
+  expect(marked.bytes.byteLength).toBeLessThanOrEqual(Math.round(full.byteLength * 0.7));
+  expect((await sharp(marked.bytes).metadata()).width).toBeLessThan(800);
+});
+
+it("refuses an animated picture, whose marks were placed on one frame", async () => {
+  const { default: sharp } = await import("sharp");
+  const frame = (background: string) =>
+    sharp({ create: { width: 20, height: 20, channels: 3, background } })
+      .png()
+      .toBuffer();
+  const animated = await sharp([await frame("#ffffff"), await frame("#000000")], {
+    join: { animated: true },
+  })
+    .gif()
+    .toBuffer();
+  await expect(renderImageMarkup(animated, [{ kind: "pin", at: [0.5, 0.5] }])).rejects.toThrow(
+    "animated",
+  );
+});

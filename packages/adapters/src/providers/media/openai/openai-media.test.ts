@@ -107,11 +107,15 @@ describe("images API media generation", () => {
       ],
     });
   });
-  it("leaves an edit to its saved price when the model has no picture rate", async () => {
+  it("prices the pictures an edit takes in on gpt-image-2 at its picture rate", async () => {
     const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValueOnce(
       json({
         ...image(PNG),
-        usage: { input_tokens: 520, input_tokens_details: { image_tokens: 500 }, output_tokens: 1 },
+        usage: {
+          input_tokens: 520,
+          input_tokens_details: { image_tokens: 500 },
+          output_tokens: 1_000,
+        },
       }),
     );
     const provider = new OpenAIMediaGenerationProvider({
@@ -120,9 +124,10 @@ describe("images API media generation", () => {
       fetch,
     });
     const images = [{ bytes: new Uint8Array(PNG), mimeType: "image/png" }];
-    expect(await provider.generateImage({ prompt: "fix", images }, context)).not.toHaveProperty(
-      "costMicros",
-    );
+    // 20 text tokens at $5, 500 picture tokens at $8 and 1,000 image tokens at $30 per million.
+    expect(await provider.generateImage({ prompt: "fix", images }, context)).toMatchObject({
+      costMicros: 34_100,
+    });
   });
   it("refuses pictures to edit on a model that cannot take them", async () => {
     const fetch = vi.fn<typeof globalThis.fetch>();

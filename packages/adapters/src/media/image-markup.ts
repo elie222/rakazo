@@ -8,6 +8,8 @@ import {
 
 const MAX_INPUT_PIXELS = 100_000_000;
 const JPEG_QUALITIES = [90, 80, 70];
+/** Each size tried in turn, as a share of the picture's own, until the copy fits. */
+const JPEG_SCALES = [1, 0.7, 0.5, 0.35];
 
 /** Which of a seven-segment digit's segments light up, a to g. */
 const DIGIT_SEGMENTS = [
@@ -97,7 +99,8 @@ export function imageMarkupSvg(marks: readonly ImageMark[], width: number, heigh
 /**
  * A copy of the picture, turned upright as it is shown, with the marks drawn over it at its own
  * size. Kept in the picture's format where it can be, else as a JPEG within `maxBytes`, the
- * deployment's upload limit.
+ * deployment's upload limit, at a smaller size if it must. An animated picture is refused, for the
+ * marks were placed on one of its frames.
  */
 export async function renderImageMarkup(
   bytes: Uint8Array,
@@ -106,25 +109,34 @@ export async function renderImageMarkup(
 ): Promise<{ bytes: Uint8Array; mimeType: "image/png" | "image/jpeg" | "image/webp" }> {
   // sharp is a native addon; load it only when a picture is marked up.
   const { default: sharp } = await import("sharp");
-  const upright = await sharp(bytes, { limitInputPixels: MAX_INPUT_PIXELS, animated: false })
-    .rotate()
-    .toBuffer({ resolveWithObject: true });
-  const { width, height, format } = upright.info;
-  const marked = sharp(upright.data).composite([
-    { input: Buffer.from(imageMarkupSvg(marks, width, height)), top: 0, left: 0 },
-  ]);
+  const input = { limitInputPixels: MAX_INPUT_PIXELS, animated: false };
+  if (((await sharp(bytes, { ...input, animated: true }).metadata()).pages ?? 1) > 1)
+    throw new Error("An animated picture can't be marked up");
+  const upright = await sharp(bytes, input).rotate().toBuffer({ resolveWithObject: true });
+  const { format } = upright.info;
+  // Drawn after any resize, at the size it is drawn on.
+  const markedAt = (scale: number) => {
+    const width = Math.max(1, Math.round(upright.info.width * scale));
+    const height = Math.max(1, Math.round(upright.info.height * scale));
+    const base = scale === 1 ? sharp(upright.data) : sharp(upright.data).resize(width, height);
+    return base.composite([
+      { input: Buffer.from(imageMarkupSvg(marks, width, height)), top: 0, left: 0 },
+    ]);
+  };
   if (format === "png" || format === "webp") {
-    const kept = await (format === "png" ? marked.clone().png() : marked.clone().webp()).toBuffer();
+    const full = markedAt(1);
+    const kept = await (format === "png" ? full.png() : full.webp()).toBuffer();
     if (kept.byteLength <= maxBytes)
       return { bytes: kept, mimeType: format === "png" ? "image/png" : "image/webp" };
   }
-  for (const quality of JPEG_QUALITIES) {
-    const jpeg = await marked
-      .clone()
-      .flatten({ background: "#ffffff" })
-      .jpeg({ quality })
-      .toBuffer();
-    if (jpeg.byteLength <= maxBytes) return { bytes: jpeg, mimeType: "image/jpeg" };
+  for (const scale of JPEG_SCALES) {
+    for (const quality of JPEG_QUALITIES) {
+      const jpeg = await markedAt(scale)
+        .flatten({ background: "#ffffff" })
+        .jpeg({ quality })
+        .toBuffer();
+      if (jpeg.byteLength <= maxBytes) return { bytes: jpeg, mimeType: "image/jpeg" };
+    }
   }
   throw new Error("Marked image is too large");
 }

@@ -158,7 +158,7 @@ it("sends the picture and a marked copy, with each note under its mark's number"
   act(() => root.unmount());
 });
 
-it("keeps one marked copy when a send is tried again with the same marks", async () => {
+it("keeps one marked copy and one message when a send is tried again with the same marks", async () => {
   const root = createRoot(document.createElement("div"));
   await act(async () =>
     root.render(
@@ -196,9 +196,47 @@ it("keeps one marked copy when a send is tried again with the same marks", async
   await act(async () => (props.Send!.onPress as () => void)());
   const [first, retry] = markedNonces();
   expect(retry).toBe(first);
+  const sendNonces = () =>
+    rpc.mock.calls
+      .filter(([path]) => path === "threads/send")
+      .map(([, input]) => (input as { clientNonce: string }).clientNonce);
+  const [firstSend, retrySend] = sendNonces();
+  expect(retrySend).toBe(firstSend);
   // Different marks are a different copy.
   await pin(20, 20);
   await act(async () => (props.Send!.onPress as () => void)());
   expect(markedNonces().at(-1)).not.toBe(first);
+  expect(sendNonces().at(-1)).not.toBe(firstSend);
+  act(() => root.unmount());
+});
+
+it("leaves no mark when the gesture is cancelled, as when a second finger lands", async () => {
+  const root = createRoot(document.createElement("div"));
+  await act(async () =>
+    root.render(
+      <ImageMarkup
+        threadTarget={{ botId: "bot" }}
+        artifactId="photo"
+        uri="file:///photo.jpg"
+        natural={{ width: 200, height: 100 }}
+        onCancel={vi.fn()}
+        onSent={vi.fn()}
+      />,
+    ),
+  );
+  await act(async () =>
+    (props.area!.onLayout as (event: unknown) => void)({
+      nativeEvent: { layout: { width: 200, height: 100 } },
+    }),
+  );
+  await act(async () => (props.tools!.onChange as (tool: string) => void)("box"));
+  await act(async () => pan.handlers.onBegin!({ x: 20, y: 20 }));
+  await act(async () => pan.handlers.onUpdate!({ x: 150, y: 80 }));
+  await act(async () => pan.handlers.onFinalize!({}, false));
+  expect(props.undo!.disabled).toBe(true);
+  await act(async () => pan.handlers.onBegin!({ x: 20, y: 20 }));
+  await act(async () => pan.handlers.onUpdate!({ x: 150, y: 80 }));
+  await act(async () => pan.handlers.onFinalize!({}, true));
+  expect(props.undo!.disabled).toBe(false);
   act(() => root.unmount());
 });

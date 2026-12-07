@@ -95,6 +95,8 @@ export function ImageMarkup({
   const size = area && fitImageSize(natural, area.width, area.height);
   // Kept until the marks change, so sending again after a failure reuses the copy already made.
   const markedNonce = useRef<string | null>(null);
+  // Kept until the marks or a note change, so a send whose answer was lost is not posted twice.
+  const sendNonce = useRef<string | null>(null);
   const sending = useSave({
     save: async (clientNonce: string, send) => {
       markedNonce.current ??= newClientId();
@@ -116,12 +118,17 @@ export function ImageMarkup({
     onFailed: (error) => Alert.alert(t`Could not send`, errorText(error, t`Try again.`)),
     closesScreen: true,
   });
+  const sendNonceFor = () => {
+    sendNonce.current ??= newClientId();
+    return sendNonce.current;
+  };
   const full = marks.length >= IMAGE_MARKS_MAX || sending.pending;
 
   const pointAt = (x: number, y: number): ImageMarkPoint =>
     size ? [clamp(x / size.width), clamp(y / size.height)] : [0, 0];
   const add = (mark: ImageMark) => {
     markedNonce.current = null;
+    sendNonce.current = null;
     setMarks((now) => [...now, mark]);
     setNotes((now) => [...now, ""]);
   };
@@ -145,8 +152,9 @@ export function ImageMarkup({
       current.current = extendImageMark(current.current, pointAt(event.x, event.y));
       setDrawing(current.current);
     })
-    .onFinalize(() => {
-      const mark = current.current && finishedImageMark(current.current);
+    .onFinalize((_event, success) => {
+      // A second finger or the system cancelling the gesture leaves no mark behind.
+      const mark = success && current.current && finishedImageMark(current.current);
       current.current = null;
       setDrawing(null);
       if (mark) add(mark);
@@ -222,9 +230,10 @@ export function ImageMarkup({
                   placeholderTextColor={tokens.mutedForeground}
                   maxLength={IMAGE_MARK_NOTE_MAX_LENGTH}
                   value={notes[index] ?? ""}
-                  onChangeText={(value) =>
-                    setNotes((now) => now.map((note, at) => (at === index ? value : note)))
-                  }
+                  onChangeText={(value) => {
+                    sendNonce.current = null;
+                    setNotes((now) => now.map((note, at) => (at === index ? value : note)));
+                  }}
                   style={[styles.input, { color: tokens.foreground }]}
                 />
               </View>
@@ -251,6 +260,7 @@ export function ImageMarkup({
             disabled={!marks.length || sending.pending}
             onPress={() => {
               markedNonce.current = null;
+              sendNonce.current = null;
               setMarks((now) => now.slice(0, -1));
               setNotes((now) => now.slice(0, -1));
             }}
@@ -270,7 +280,7 @@ export function ImageMarkup({
             style={styles.action}
             busy={sending.pending}
             disabled={!imageMarkupMessage(notes)}
-            onPress={() => sending.run(newClientId())}
+            onPress={() => sending.run(sendNonceFor())}
           />
         </View>
       </View>
