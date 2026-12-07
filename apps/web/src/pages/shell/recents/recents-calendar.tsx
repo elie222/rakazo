@@ -137,6 +137,8 @@ function DayTable({
         : inView[0]?.day;
 
   function onKeyDown(event: KeyboardEvent<HTMLTableElement>) {
+    // Leave modified arrows (back and forward) to the shell.
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
     const table = event.currentTarget;
     const rtl = getComputedStyle(table).direction === "rtl";
     const by = {

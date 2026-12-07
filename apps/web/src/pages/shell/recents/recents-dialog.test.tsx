@@ -183,6 +183,32 @@ it("moves arrow keys from the day that was deselected, not from today", () => {
   expect(dayCell("2026-12-05").getAttribute("aria-pressed")).toBe("true");
 });
 
+it("leaves modified arrows to the shell", () => {
+  vi.setSystemTime(new Date(2026, 11, 7, 12, 0));
+  render("week");
+  const back = new KeyboardEvent("keydown", {
+    key: "ArrowLeft",
+    altKey: true,
+    bubbles: true,
+    cancelable: true,
+  });
+
+  act(() => dayCell("2026-12-07").dispatchEvent(back));
+
+  expect(back.defaultPrevented).toBe(false);
+  expect(dayCell("2026-12-07").getAttribute("aria-pressed")).toBe("true");
+});
+
+it("starts each view at the top", () => {
+  render("list");
+  const body = () => document.querySelector<HTMLElement>("[data-recents-body]")!;
+  body().scrollTop = 200;
+
+  clickButton("Week");
+
+  expect(body().scrollTop).toBe(0);
+});
+
 it("focuses a day of the month opened from Year", () => {
   vi.setSystemTime(new Date(2026, 11, 7, 12, 0));
   render("year");

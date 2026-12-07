@@ -217,6 +217,7 @@ export function RecentsDialog({
           ) : null}
         </div>
         <div
+          key={view}
           data-recents-body
           className="rk-scroll scroll-fade-y scroll-fade-12 min-h-0 flex-1 overflow-y-auto px-5 pb-5"
         >
