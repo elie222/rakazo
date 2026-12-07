@@ -220,3 +220,15 @@ it("leaves out a bot in another Space whose work is in a group, not in its own c
   );
   expect(state.rows).toEqual([]);
 });
+
+it("asks for the avatars of the rows shown, not of every chat at work", () => {
+  const asked: string[] = [];
+  const bots = Array.from({ length: 12 }, (_, index) => away(`b${index}`, "running"));
+  notch([], [], elsewhere(...bots), {
+    avatarOf: (id) => {
+      asked.push(id);
+      return avatarOf(id);
+    },
+  });
+  expect(asked).toHaveLength(8);
+});

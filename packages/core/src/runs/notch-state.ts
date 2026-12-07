@@ -72,8 +72,8 @@ export function notchState({
       title: run.groupName ?? run.botName,
       line: waiting ? waitingLine : prompt,
       status: waiting ? ("waiting" as const) : ("working" as const),
-      avatar: avatarOf(run.botId),
-      ...(group && group.length > 1 && { members: group.map((member) => avatarOf(member.botId)) }),
+      lead: run.botId,
+      group: group && group.length > 1 ? group.map((member) => member.botId) : undefined,
       prompt,
       since: run.updatedAt,
     };
@@ -99,7 +99,8 @@ export function notchState({
             line: waiting ? waitingLine : space.name,
             status: waiting ? ("waiting" as const) : ("working" as const),
             spaceName: space.name,
-            avatar: avatarOf(bot.id),
+            lead: bot.id,
+            group: undefined,
           };
         }),
     );
@@ -108,7 +109,14 @@ export function notchState({
     (a, b) =>
       Number(b.status === "waiting") - Number(a.status === "waiting") || b.at.localeCompare(a.at),
   );
-  const shown: NotchRow[] = all.slice(0, NOTCH_MAX_ROWS).map(({ at: _at, ...row }) => row);
+  // Avatars only for the rows shown: a photo is shrunk for each one asked for.
+  const shown: NotchRow[] = all
+    .slice(0, NOTCH_MAX_ROWS)
+    .map(({ at: _at, lead, group, ...row }) => ({
+      ...row,
+      avatar: avatarOf(lead),
+      ...(group && { members: group.map(avatarOf) }),
+    }));
   const waiting = new Set(all.filter((row) => row.status === "waiting").map((row) => row.chatKey));
   const fresh = shown.find((row) => row.status === "waiting" && !previous?.has(row.chatKey));
   return {

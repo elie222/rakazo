@@ -1,6 +1,7 @@
 import { execFile } from "node:child_process";
 import path from "node:path";
 import type { DesktopNotchAvatar, DesktopNotchEdge, DesktopNotchState } from "@rakazo/contracts";
+import { isBotAvatarValue } from "@rakazo/contracts";
 import { bestEffort } from "@rakazo/logging";
 import type { WebContents } from "electron";
 import { app, BrowserWindow, screen } from "electron";
@@ -18,8 +19,6 @@ const MAX_MEMBERS = 3;
 const MAX_TEXT = 200;
 // A photo arrives as a thumbnail of a few KB; this keeps a malformed one from filling the page.
 const MAX_AVATAR_COLOR = 40_000;
-const AVATAR_COLOR =
-  /^(?:#(?:[0-9a-f]{3}|[0-9a-f]{6})(?:::shape_\d+)?|data:image\/(?:png|jpeg|webp|gif);base64,[A-Za-z0-9+/]+={0,2})?$/i;
 
 const isCount = (value: unknown): value is number =>
   typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= 9999;
@@ -35,7 +34,8 @@ function parseAvatar(value: unknown): DesktopNotchAvatar | null {
   const { id: rawId, color, avatarSet, pose } = (value ?? {}) as Record<string, unknown>;
   const id = clip(rawId);
   if (id === null || typeof color !== "string" || color.length > MAX_AVATAR_COLOR) return null;
-  if (!AVATAR_COLOR.test(color)) return null;
+  // A bot's own avatar value, or empty while its photo's thumbnail is not ready.
+  if (color !== "" && !isBotAvatarValue(color)) return null;
   if (avatarSet !== undefined && avatarSet !== "organic" && avatarSet !== "rakazo") return null;
   if (typeof pose !== "string" || !/^[a-z]{1,16}$/.test(pose)) return null;
   return { id, color, pose, ...(avatarSet && { avatarSet }) };
@@ -132,6 +132,10 @@ function createNotchWindow() {
   // Clicks go through; the pointer's moves still reach the page.
   win.setIgnoreMouseEvents(true, { forward: true });
   win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  // A crashed Notch page cannot give the clicks back: close it, and the next state makes a new one.
+  win.webContents.once("render-process-gone", () => {
+    if (!win.isDestroyed()) win.destroy();
+  });
   void win.loadFile(path.join(import.meta.dirname, "notch.html"));
   desktop.notchWindow = win;
   return win;
@@ -191,10 +195,12 @@ export function registerDesktopNotch(reveal: () => void) {
   // A probe that fails is logged by its caller and reads as no notch.
   const reprobe = async () => {
     try {
-      if (process.platform === "darwin") {
-        probed = "";
-        probed = await probeNotch();
-      }
+      // The last probe stands until this one answers, so a new window keeps its notch shape.
+      if (process.platform === "darwin")
+        probed = await probeNotch().catch((error: unknown) => {
+          probed = "";
+          throw error;
+        });
     } finally {
       place();
     }
