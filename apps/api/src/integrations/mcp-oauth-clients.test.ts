@@ -465,7 +465,7 @@ describe("MCP saved OAuth clients API", () => {
     const inline = { clientId: "cid-inline", clientSecret: "inline-secret", scope: "mail" };
     const saveOwnClient = async (
       next: Partial<typeof config>,
-      draft: { authorizationServer?: string } = {},
+      draft: { authorizationServer?: string; clientSecret?: string } = {},
     ) => {
       const h = harness();
       const srv = await h.client.mcp.servers.create({ ...config, oauthClient: inline });
@@ -492,6 +492,11 @@ describe("MCP saved OAuth clients API", () => {
     expect(await saveOwnClient({})).toEqual({
       authorizationServer: "https://auth.example.test/",
       payload: { client_secret: "inline-secret", scope: "mail" },
+    });
+    // A new secret for the same client keeps the issuer it is bound to.
+    expect(await saveOwnClient({}, { clientSecret: "new-secret" })).toEqual({
+      authorizationServer: "https://auth.example.test/",
+      payload: { client_secret: "new-secret", scope: "mail" },
     });
     // The stored secret was issued by the old endpoint's authorization server.
     expect(await saveOwnClient({ endpoint: "https://other.example.test/mcp" })).toEqual({

@@ -27,23 +27,24 @@ export type McpSecretMaterial = {
   oauth?: Record<string, unknown>;
 };
 
-/** A saved client made from the server's own client keeps the secret the edit form never shows,
- * on the rule `nextOAuthClient` applies: only for the same client at the same authorization server,
+/** A saved client made from the server's own client keeps the secret the edit form never shows
+ * and the issuer it is bound to, on the rule `nextOAuthClient` applies: only for the same client at the same authorization server,
  * keeping the server it is bound to. Pass no material when the save moves the endpoint. */
 export function withStoredInlineClient(
   draft: McpOAuthClientCreateInput,
   existing: McpSecretMaterial,
 ): McpOAuthClientCreateInput {
   const inline = existing.oauthClient;
-  if (draft.clientSecret || inline?.client_id !== draft.clientId) return draft;
+  if (inline?.client_id !== draft.clientId) return draft;
   if (
     draft.authorizationServer &&
     new URL(draft.authorizationServer).href !== inline.authorization_server
   )
     return draft;
+  // A new secret replaces the stored one; the client is the same, so it keeps its issuer.
   return {
     ...draft,
-    clientSecret: inline.client_secret,
+    clientSecret: draft.clientSecret || inline.client_secret,
     scope: draft.scope ?? inline.scope,
     authorizationParams: draft.authorizationParams ?? inline.authorization_params,
     authorizationServer: draft.authorizationServer ?? inline.authorization_server,

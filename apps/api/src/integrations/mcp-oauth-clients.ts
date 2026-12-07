@@ -367,7 +367,15 @@ async function replaceLinkedServerMaterial(
   const current = await tx.mcpServer.findMany({
     where: { oauthClientRefId: clientRefId, userId: actor.userId },
     orderBy: { id: "asc" },
-    select: { id: true, revision: true, secretId: true },
+    // Placement moves a server without a new revision, so its secret goes where it is now.
+    select: {
+      id: true,
+      revision: true,
+      secretId: true,
+      spaceId: true,
+      allSpaces: true,
+      organizationId: true,
+    },
   });
   if (
     current.length !== linkedServers.length ||
@@ -391,13 +399,14 @@ async function replaceLinkedServerMaterial(
   await tx.mcpOAuthSession.deleteMany({
     where: { serverId: { in: linkedServers.map((srv) => srv.id) }, userId: actor.userId },
   });
-  for (const srv of linkedServers) {
+  for (const [index, srv] of linkedServers.entries()) {
+    const placed = current[index]!;
     await tx.secret.create({
       data: {
         id: srv.prepared.id,
-        ...(await serverSecretOwner(tx, srv, {
+        ...(await serverSecretOwner(tx, placed, {
           userId: actor.userId,
-          spaceId: srv.spaceId ?? actor.spaceId,
+          spaceId: placed.spaceId ?? actor.spaceId,
         })),
         kind: "mcp",
         ciphertext: srv.prepared.ciphertext,
