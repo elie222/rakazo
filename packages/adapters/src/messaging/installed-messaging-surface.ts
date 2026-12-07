@@ -47,6 +47,18 @@ export class InstalledMessagingSurface implements MessagingSurface {
       { provider, capabilities, ...(outbound ? { outbound } : {}) },
     ];
   }
+  async resolvePlatforms() {
+    const { provider, capabilities, outbound } = this.provider;
+    const base = (await this.fallback?.resolvePlatforms?.()) ?? this.fallback?.platforms() ?? [];
+    return [
+      ...base.filter((p) => p.provider !== provider),
+      { provider, capabilities, ...(outbound ? { outbound } : {}) },
+    ];
+  }
+  canSendDirect(provider: string, target: { address: string; lastInboundAt: Date | null }) {
+    if (provider === this.provider.provider) return true;
+    return this.fallback?.canSendDirect?.(provider, target) ?? true;
+  }
   async resolveAddresses(signal?: AbortSignal): Promise<Record<string, string>> {
     const addresses =
       (await this.fallback?.resolveAddresses?.(signal)) ??

@@ -5,7 +5,6 @@ import type {
   BackgroundJobAttempt,
   JobPublisher,
   MessagingOutboundAttachment,
-  MessagingOutboundStatus,
   MessagingSurface,
 } from "@rakazo/adapter-kit";
 import { messagingSendJob, messagingSendJobKey, RetryJobLaterError } from "@rakazo/adapter-kit";
@@ -20,7 +19,12 @@ import {
   spacePaused,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
-import { MessagingSendError } from "./chat-sdk-surface.js";
+import { MessagingSendError, providerOfThreadId } from "./chat-sdk-surface.js";
+import {
+  applyMessagingOutboundStatus,
+  consumeEarlyDeliveryReceipt,
+  pruneStaleDeliveryReceipts,
+} from "./messaging-delivery-status.js";
 
 /**
  * Margin under vendor consecutive-outbound caps (sendblue enforces one hard):
@@ -125,15 +129,16 @@ type IdentityRow = {
   provider: string;
   address: string;
   dmThreadId: string | null;
+  lastInboundAt: Date | null;
   outboundSinceInbound: number;
   spaceId: string;
 };
 
 /** What became of one claimed row's send. */
 type SendOutcome =
-  | { kind: "sent"; handle: string }
+  | { kind: "sent"; handle: string; provider: string | null; transport?: string }
   | { kind: "failed" }
-  /** Not sent and not failed: the conversation waits (the sendblue cap). */
+  /** Not sent and not failed: the conversation waits (sendblue cap or paused connection). */
   | { kind: "held" }
   /** The provider call is still running past its time; the backup job takes the row over. */
   | { kind: "unsettled" }
@@ -154,6 +159,17 @@ export class MessagingOutboundQueue {
 
   protected platformFor(provider: string) {
     return this.deps.messaging.platforms().find((platform) => platform.provider === provider);
+  }
+
+  protected async resolvePlatform(provider: string) {
+    const platforms =
+      (await this.deps.messaging.resolvePlatforms?.()) ?? this.deps.messaging.platforms();
+    return platforms.find((platform) => platform.provider === provider);
+  }
+
+  /** False when the provider suppresses unsolicited DMs (connection invites, bot-to-bot notices). */
+  async allowsUnsolicitedDirect(provider: string): Promise<boolean> {
+    return (await this.resolvePlatform(provider))?.capabilities.replyOnly !== true;
   }
 
   /**
@@ -325,6 +341,11 @@ export class MessagingOutboundQueue {
     const last = stalled.at(-1);
     this.sweepCursor =
       stalled.length === SWEEP_BATCH && last ? { at: last.updatedAt, id: last.id } : undefined;
+    if (this.deps.prisma.messagingDeliveryReceipt) {
+      await pruneStaleDeliveryReceipts(this.deps.prisma, now).catch((error) =>
+        this.reportFailure("messaging delivery receipt prune error", error),
+      );
+    }
   }
 
   private sweepCursor: { at: Date; id: string } | undefined;
@@ -397,7 +418,9 @@ export class MessagingOutboundQueue {
   private async settle(
     row: LaneRow,
     claimedAt: Date,
-    outcome: { kind: "sent"; handle: string } | { kind: "failed" },
+    outcome:
+      | { kind: "sent"; handle: string; provider: string | null; transport?: string }
+      | { kind: "failed" },
     attachmentName: string | null = null,
   ): Promise<boolean> {
     const giveUpAt = claimedAt.getTime() + MESSAGING_SEND_STALE_MS + 60_000;
@@ -495,16 +518,45 @@ export class MessagingOutboundQueue {
   private async finish(
     row: LaneRow,
     claimedAt: Date,
-    outcome: { kind: "sent"; handle: string } | { kind: "failed" },
+    outcome:
+      | { kind: "sent"; handle: string; provider: string | null; transport?: string }
+      | { kind: "failed" },
     attachmentName: string | null = null,
   ): Promise<boolean> {
     return this.deps.prisma.$transaction(async (tx) => {
+      let data: Prisma.MessagingOutboundUpdateManyMutationInput;
+      if (outcome.kind === "sent") {
+        const handle = outcome.handle ?? "";
+        const receipt =
+          outcome.provider && handle && tx.messagingDeliveryReceipt
+            ? await consumeEarlyDeliveryReceipt(tx, {
+                provider: outcome.provider,
+                handle,
+                transport: outcome.transport,
+              })
+            : {
+                status: "sent" as const,
+                deliveryStatus: "accepted" as const,
+                deliveryTransport: outcome.transport ?? null,
+                deliveryErrorCode: null,
+                deliveredAt: null,
+              };
+        data = {
+          provider: outcome.provider,
+          providerHandle: handle,
+          status: receipt.status,
+          deliveryStatus: receipt.deliveryStatus,
+          deliveryTransport: receipt.deliveryTransport,
+          deliveryErrorCode: receipt.deliveryErrorCode,
+          deliveredAt: receipt.deliveredAt,
+          claimedAt: null,
+        };
+      } else {
+        data = { status: "failed", claimedAt: null };
+      }
       const settled = await tx.messagingOutbound.updateMany({
         where: { id: row.id, ...IN_FLIGHT, updatedAt: claimedAt },
-        data:
-          outcome.kind === "sent"
-            ? { providerHandle: outcome.handle ?? "", claimedAt: null }
-            : { status: "failed", claimedAt: null },
+        data,
       });
       if (settled.count !== 1) return false;
       await this.deps.jobs.cancelIn(tx, messagingSendJobKey(row.id));
@@ -598,6 +650,29 @@ export class MessagingOutboundQueue {
       // Nothing more reaches a deactivated person's chat app, including what was queued before.
       if (!identity || (await accountDeactivated(this.deps.prisma, identity.userId)))
         return { kind: "failed" };
+      const platform = await this.resolvePlatform(identity.provider);
+      // Reply-only platforms keep unsolicited notices (connection invites, peer confirmations)
+      // in Rakazo, even when an older release or external caller queued one.
+      if (platform?.capabilities.replyOnly && isUnsolicitedDirectKey(row.idempotencyKey)) {
+        return { kind: "failed" };
+      }
+      // Enforce customer service window at send time (including retries); answers stay in Rakazo.
+      if (platform?.outbound?.windowMs !== undefined) {
+        const lastInbound = identity.lastInboundAt?.getTime();
+        if (lastInbound === undefined || Date.now() - lastInbound >= platform.outbound.windowMs) {
+          return { kind: "failed" };
+        }
+      }
+      // Re-verify recipient eligibility at send time (including retries).
+      if (
+        this.deps.messaging.canSendDirect &&
+        !(await this.deps.messaging.canSendDirect(identity.provider, {
+          address: identity.address,
+          lastInboundAt: identity.lastInboundAt,
+        }))
+      ) {
+        return { kind: "failed" };
+      }
       // Sendblue's consecutive-outbound vendor cap; other providers have no equivalent
       // limit, so do not hold Slack/WhatsApp/Telegram DMs.
       if (
@@ -608,7 +683,13 @@ export class MessagingOutboundQueue {
       const threadId = await this.resolveDirectThread(identity, context);
       const invitePair = connectInvitePair(row.idempotencyKey);
       if (invitePair) {
-        const result = await this.sendConnectInvite(row, threadId, invitePair, context);
+        const result = await this.sendConnectInvite(
+          row,
+          threadId,
+          identity.provider,
+          invitePair,
+          context,
+        );
         if (result.kind === "sent") await this.countOutbound(identity);
         return result;
       }
@@ -640,11 +721,17 @@ export class MessagingOutboundQueue {
         context,
       );
       await this.countOutbound(identity);
-      return { kind: "sent", handle: sent.handle };
+      return {
+        kind: "sent",
+        handle: sent.handle,
+        provider: identity.provider,
+        ...(sent.transport ? { transport: sent.transport } : {}),
+      };
     })().catch((error): SendOutcome => {
       // The message is fine; the database is not. Its backup job sends it once that is back,
       // and the outage never gives the message up as failed.
       if (isDatabaseUnavailable(error)) throw error;
+      if (error instanceof MessagingSendError && error.paused) return { kind: "held" };
       return { kind: "error", error, attachmentName };
     });
     return settleBy(work, deadline, late);
@@ -668,7 +755,12 @@ export class MessagingOutboundQueue {
       { threadId: row.threadId, body: row.body, idempotencyKey: row.idempotencyKey },
       context,
     );
-    return { kind: "sent", handle: sent.handle };
+    return {
+      kind: "sent",
+      handle: sent.handle,
+      provider: providerOfThreadId(row.threadId) || null,
+      ...(sent.transport ? { transport: sent.transport } : {}),
+    };
   }
 
   /** Never fails the send: the message is already out, so a lost count must not resend it. */
@@ -694,6 +786,7 @@ export class MessagingOutboundQueue {
   private async sendConnectInvite(
     row: LaneRow,
     threadId: string,
+    provider: string,
     pair: { requesterBotId: string; targetBotId: string },
     context: AdapterContext,
   ): Promise<SendOutcome> {
@@ -732,12 +825,18 @@ export class MessagingOutboundQueue {
             { threadId, body: row.body },
             context,
           );
-          return { kind: "sent" as const, handle: sent.handle };
+          return {
+            kind: "sent" as const,
+            handle: sent.handle,
+            provider,
+            ...(sent.transport ? { transport: sent.transport } : {}),
+          };
         },
         { maxWait: 5_000, timeout: 20_000 },
       );
     } catch (error) {
       if (!attempted && isDatabaseUnavailable(error)) throw error;
+      if (error instanceof MessagingSendError && error.paused) return { kind: "held" };
       return { kind: "failed" };
     }
   }
@@ -831,22 +930,16 @@ function connectInvitePair(
   return { requesterBotId: match[1]!, targetBotId: match[2]! };
 }
 
-/** Outbound status webhooks update rows by provider handle. */
-export async function applyMessagingOutboundStatus(
-  prisma: PrismaClient,
-  event: MessagingOutboundStatus,
-): Promise<void> {
-  const status = ["ERROR", "DECLINED", "FAILED"].includes(event.status)
-    ? "failed"
-    : ["SENT", "DELIVERED", "READ"].includes(event.status)
-      ? "sent"
-      : null;
-  if (!status) return;
-  await prisma.messagingOutbound.updateMany({
-    where: { providerHandle: event.handle },
-    data: { status },
-  });
+/** Outbox keys for unsolicited DMs that reply-only platforms keep inside Rakazo. */
+function isUnsolicitedDirectKey(idempotencyKey: string): boolean {
+  return (
+    idempotencyKey.startsWith("connect:") ||
+    idempotencyKey.startsWith("command:connected:") ||
+    idempotencyKey.startsWith("invite:")
+  );
 }
+
+export { applyMessagingOutboundStatus };
 
 /** The artifact a reply's file row sends, from its `msg:<message>:file:<artifact>` key. */
 function fileArtifactId(idempotencyKey: string): string | null {

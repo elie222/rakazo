@@ -78,9 +78,14 @@ export function messagingRoutes(ctx: RouterContext) {
             )
           : undefined;
         const linked = new Set(identities.map((identity) => identity.botId));
+        const providers =
+          (await deps.messaging?.resolveProviders?.()) ?? deps.messaging?.providers ?? [];
+        const enabled = deps.messaging?.resolveProviders
+          ? providers.length > 0 || Boolean(deps.messagingInstallations)
+          : (deps.messaging?.enabled ?? false);
         return {
-          enabled: deps.messaging?.enabled ?? false,
-          providers: deps.messaging?.providers ?? [],
+          enabled,
+          providers,
           addresses:
             (await deps.messaging?.resolveAddresses?.(context.signal)) ??
             deps.messaging?.addresses ??
@@ -322,6 +327,11 @@ export function messagingRoutes(ctx: RouterContext) {
               if (!requesterIdentity) return { updated: row, requesterToNotify: null };
               const delivery = deps.messagingDelivery;
               if (!delivery) return { updated: row, requesterToNotify: null };
+              if (
+                (await delivery.allowsUnsolicitedDirect?.(requesterIdentity.provider)) === false
+              ) {
+                return { updated: row, requesterToNotify: null };
+              }
               // A re-approved pair starts a fresh cycle; the stale row would swallow the
               // new confirmation.
               await delivery.recordIn(

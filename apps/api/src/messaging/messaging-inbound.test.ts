@@ -4732,4 +4732,48 @@ describe("teamChatSenderCanWakeMessageRoutines", () => {
       }),
     ).resolves.toBe(false);
   });
+
+  it("advances lastInboundAt monotonically from provider sentAt so delayed replays cannot reopen an expired window", async () => {
+    const expiredAt = new Date(Date.now() - 25 * 60 * 60 * 1000);
+    const deps = createDeps({
+      identity: {
+        id: "mi-1",
+        provider: "sendblue",
+        address: "+15551111111",
+        userId: "user-1",
+        spaceId: "ws-1",
+        botId: "bot-1",
+        lastInboundAt: expiredAt,
+      },
+    });
+    const handler = createMessagingInboundHandler(deps);
+
+    // Delayed replay of an even older message must NOT move lastInboundAt forward.
+    const olderSentAt = new Date(expiredAt.getTime() - 60_000);
+    await handler({
+      ...dmEvent,
+      handle: "delayed-old",
+      sentAt: olderSentAt,
+      content: "delayed replay",
+    });
+    expect(deps.prisma.messagingIdentity.update).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ lastInboundAt: expiredAt }),
+      }),
+    );
+
+    // A fresh customer message reopens the window to its provider timestamp.
+    const freshSentAt = new Date(Date.now() - 5_000);
+    await handler({
+      ...dmEvent,
+      handle: "fresh-msg",
+      sentAt: freshSentAt,
+      content: "new message",
+    });
+    expect(deps.prisma.messagingIdentity.update).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ lastInboundAt: freshSentAt }),
+      }),
+    );
+  });
 });

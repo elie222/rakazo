@@ -244,11 +244,19 @@ async function prepareDirectEvent(
     // Any reply — even a content-free reaction — ends the consecutive-
     // outbound streak, but only real text wakes the bot. The conversation
     // id is refreshed from the webhook so outbound always has a thread.
+    // Provider timestamps advance monotonically so delayed replays never extend a reply window.
+    const observedInboundAt = event.sentAt
+      ? new Date(Math.min(event.sentAt.getTime(), Date.now()))
+      : new Date();
+    const nextInboundAt =
+      !existing.lastInboundAt || observedInboundAt > existing.lastInboundAt
+        ? observedInboundAt
+        : existing.lastInboundAt;
     await deps.prisma.messagingIdentity.update({
       where: { id: existing.id },
       data: {
         outboundSinceInbound: 0,
-        lastInboundAt: new Date(),
+        lastInboundAt: nextInboundAt,
         dmThreadId: event.threadId,
         displayName: senderName(event) ?? undefined,
         ...(releasesHeld ? { capReleaseHandle: event.handle } : {}),

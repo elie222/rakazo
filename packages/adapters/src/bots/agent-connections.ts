@@ -26,7 +26,8 @@ export interface AgentConnectionDeps {
   prisma: PrismaClient;
   events: Pick<ThreadEvents, "sendUserMessage" | "notify">;
   jobs: Pick<JobPublisher, "enqueue">;
-  messagingDelivery?: Pick<MessagingDelivery, "recordIn" | "send">;
+  messagingDelivery?: Pick<MessagingDelivery, "recordIn" | "send"> &
+    Partial<Pick<MessagingDelivery, "allowsUnsolicitedDirect">>;
   runLease?: ExecutorDeps["runLease"];
 }
 
@@ -120,6 +121,8 @@ async function requestConnection(
     requesterOwner?.name.trim().split(/\s+/)[0] || "Someone",
   );
 
+  const sendInviteDm =
+    (await delivery.allowsUnsolicitedDirect?.(targetIdentity.provider)) !== false;
   const inviteKey = `connect:${sender.id}:${target.id}`;
   const inviteBody = `${requesterFirst}'s agent (${sanitizeMessagingLabel(sender.name)}) wants to connect with your agent. Reply YES to allow, NO to decline.`;
 
@@ -162,19 +165,22 @@ async function requestConnection(
         }
       }
       // Fresh approval cycle: the old invite row would swallow the new request.
-      await delivery.recordIn(
-        tx,
-        { identityId: targetIdentity.id },
-        [
-          {
-            idempotencyKey: inviteKey,
-            kind: "dm",
-            identityId: targetIdentity.id,
-            body: inviteBody,
-          },
-        ],
-        { replace: true },
-      );
+      // Reply-only channels keep the approval prompt inside Rakazo.
+      if (sendInviteDm) {
+        await delivery.recordIn(
+          tx,
+          { identityId: targetIdentity.id },
+          [
+            {
+              idempotencyKey: inviteKey,
+              kind: "dm",
+              identityId: targetIdentity.id,
+              body: inviteBody,
+            },
+          ],
+          { replace: true },
+        );
+      }
       return { ok: true as const, status: "pending" as const };
     });
 
@@ -196,7 +202,7 @@ async function requestConnection(
   if (!claimed.ok) return claimed;
   if (claimed.status !== "pending") return { ok: true, status: claimed.status };
 
-  await delivery.send([{ identityId: targetIdentity.id }]);
+  if (sendInviteDm) await delivery.send([{ identityId: targetIdentity.id }]);
   return { ok: true, status: "pending" };
 }
 

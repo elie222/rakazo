@@ -249,6 +249,7 @@ export async function redeemMessagingLinkCode(
     address: string;
     displayName?: string | null;
     dmThreadId: string | null;
+    inboundAt?: Date;
     spaceId?: string;
     installationId?: string;
   },
@@ -262,6 +263,7 @@ export async function redeemMessagingLinkCode(
     (await spacePaused(prisma, row.spaceId))
   )
     return null;
+  const inboundAt = request.inboundAt ?? new Date();
   try {
     return await prisma.$transaction(async (tx) => {
       // Single-use: the delete is the claim; a concurrent redemption loses.
@@ -273,6 +275,10 @@ export async function redeemMessagingLinkCode(
       let identityId: string;
       if (existing) {
         if (existing.userId !== row.userId) return null;
+        const nextInboundAt =
+          !existing.lastInboundAt || inboundAt > existing.lastInboundAt
+            ? inboundAt
+            : existing.lastInboundAt;
         await tx.messagingIdentity.update({
           where: { id: existing.id },
           // The identity must follow the bot's space: runs resolve
@@ -281,6 +287,7 @@ export async function redeemMessagingLinkCode(
             botId: row.botId,
             spaceId: row.spaceId,
             dmThreadId: request.dmThreadId,
+            lastInboundAt: nextInboundAt,
             installationId: request.installationId ?? null,
             ...(request.displayName && { displayName: request.displayName }),
           },
@@ -293,6 +300,7 @@ export async function redeemMessagingLinkCode(
             address: request.address,
             displayName: request.displayName ?? null,
             dmThreadId: request.dmThreadId,
+            lastInboundAt: inboundAt,
             installationId: request.installationId,
             userId: row.userId,
             spaceId: row.spaceId,
