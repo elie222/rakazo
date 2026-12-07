@@ -51,6 +51,7 @@ import type { PageSession } from "../../../lib/pages/pages";
 import { requestBrowserNotificationPermission } from "../../../lib/platform/browser-notifications";
 import { useSave, useSpaceQueries } from "../../../lib/query/query";
 import type { createSpaceRpc } from "../../../lib/query/rpc";
+import { selectedSpaceId } from "../../../lib/query/rpc";
 import { clearActiveThreadRuns, threadRunError } from "../../../lib/query/thread-events";
 import { errorText } from "../../../lib/query/user-error";
 import { takeFocusPrompt } from "../bots/create-bot-in-space";
@@ -72,7 +73,6 @@ type RetryTarget = ({ botId: string; groupId?: never } | { groupId: string; botI
  * answers, reactions, and the errors they leave.
  */
 export function useComposerActions({
-  spaceId,
   rpc,
   pageSession,
   activeId,
@@ -94,8 +94,6 @@ export function useComposerActions({
   clearReadBoundary,
   flushPendingBrowserNotifications,
 }: {
-  /** The shell's space, which `rpc` is pinned to; uploads go there too. */
-  spaceId: string | null;
   rpc: ReturnType<typeof createSpaceRpc>;
   /** The chat's open page, whose card a message sent from it replies to. */
   pageSession: PageSession;
@@ -119,6 +117,8 @@ export function useComposerActions({
   flushPendingBrowserNotifications: () => void;
 }) {
   const { t, i18n } = useLingui();
+  // The shell remounts per space and pins `rpc` to it on first render; uploads use the same space.
+  const [spaceId] = useState(selectedSpaceId);
   const [pendingAttachments, setPendingAttachments] = useState<PendingAttachment[]>([]);
   usePendingAttachmentPreviewCleanup(pendingAttachments);
   const [replyTarget, setReplyTarget] = useState<ThreadMessage | null>(null);

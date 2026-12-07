@@ -481,7 +481,6 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
   });
   const { computerBot, openComputer } = computerControls;
   const composer = useComposerActions({
-    spaceId: shellSpaceId,
     rpc,
     pageSession: pages.session,
     activeId: active?.id,

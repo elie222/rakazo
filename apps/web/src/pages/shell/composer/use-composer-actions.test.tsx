@@ -75,7 +75,6 @@ function ref<T>(current: T) {
 function Harness({ extras }: { extras?: Record<string, unknown> }) {
   latest = useComposerActions({
     ...extras,
-    spaceId: null,
     rpc: rpc as unknown as ReturnType<typeof createSpaceRpc>,
     pageSession,
     activeId: activeChat,
