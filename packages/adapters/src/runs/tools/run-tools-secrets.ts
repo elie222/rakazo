@@ -94,7 +94,7 @@ export const secretTools: ToolHandlers = {
       });
     }
     const saveLogin =
-      call.args.type === "login"
+      call.args.type === "login" && !call.args.command
         ? await providerLoginSaver(
             deps,
             { id: run.id, userId: run.userId, botId: run.botId },

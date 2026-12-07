@@ -377,6 +377,7 @@ async function storeLoginWithCommand(
  * the saved name, never the value. An existing credential is never overwritten: a site or
  * service may already use its value. With `saveLogin`, a login's values go to the person's
  * password manager and the vault keeps only a reference; when it can't save, nothing is saved.
+ * A login whose password is also a command variable stays in the vault, which holds it anyway.
  */
 export async function generateBotSecret(input: {
   prisma: PrismaClient;
@@ -445,7 +446,7 @@ export async function generateBotSecret(input: {
       })
     : value;
   let plaintext = typed;
-  if (type === "login" && input.saveLogin) {
+  if (type === "login" && !command && input.saveLogin) {
     try {
       plaintext = await input.saveLogin({
         origin: destination.origin,

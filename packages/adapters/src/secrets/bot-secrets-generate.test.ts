@@ -164,6 +164,21 @@ describe("generate_secret", () => {
     expect(db.rows()).toEqual([]);
   });
 
+  it("keeps a login whose password is also a command variable in the vault", async () => {
+    const db = fakeDatabase();
+    const saveLogin = vi.fn(async () => "never used");
+    const { result } = await generateBotSecret({
+      prisma: db.prisma,
+      secretStore,
+      scope,
+      args: { ...signup, command: true },
+      saveLogin,
+    });
+    expect(result).toMatchObject({ saved: true });
+    expect(saveLogin).not.toHaveBeenCalled();
+    expect((await savedPassword(db)).text).toBeTruthy();
+  });
+
   it("never replaces a saved login", async () => {
     const db = fakeDatabase();
     await generate(db, signup);

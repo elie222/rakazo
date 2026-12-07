@@ -11,7 +11,7 @@ import {
   randomBytes,
   timingSafeEqual,
 } from "node:crypto";
-import { chmodSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -355,7 +355,10 @@ function answer(
     const id = `saved-${randomBytes(9).toString("base64url")}`;
     file.logins.push({ id, ...login });
     file.allow.push({ login: id, sites: [save.origin], bots: [save.botId] });
-    writeFileSync(options.logins, `${JSON.stringify(file, null, 2)}\n`, { mode: 0o600 });
+    // Written beside it and renamed, so an interrupted save leaves the file as it was.
+    const next = `${options.logins}.tmp`;
+    writeFileSync(next, `${JSON.stringify(file, null, 2)}\n`, { mode: 0o600 });
+    renameSync(next, options.logins);
     return ok(
       seal(
         auth.key,
