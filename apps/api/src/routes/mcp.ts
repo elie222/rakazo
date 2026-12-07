@@ -371,20 +371,19 @@ export function mcpRoutes(ctx: RouterContext) {
         "newOAuthClient" in config && config.newOAuthClient
           ? await prepareMcpOAuthClient(deps, actor, config.newOAuthClient, ownClientMaterial)
           : undefined;
-      const stored =
-        update.action === "store" && Object.keys(update.material).length > 0
-          ? await deps.secrets
-              .put(JSON.stringify(update.material), computerContext(actor, "mcp", "mcp.update"))
-              // A failed write drops the new saved client's secret already stored for this save.
-              .catch((error: unknown) =>
-                persistPreparedSecret(
-                  deps.prisma,
-                  deps.secrets,
-                  newClient?.stored ?? undefined,
-                  () => Promise.reject(error),
-                ),
-              )
-          : null;
+      let stored: Awaited<ReturnType<typeof deps.secrets.put>> | null = null;
+      if (update.action === "store" && Object.keys(update.material).length > 0) {
+        const context = computerContext(actor, "mcp", "mcp.update");
+        try {
+          stored = await deps.secrets.put(JSON.stringify(update.material), context);
+        } catch (error) {
+          // A failed write drops the new saved client's secret already stored for this save.
+          const written = newClient?.stored ?? undefined;
+          await persistPreparedSecret(deps.prisma, deps.secrets, written, () =>
+            Promise.reject(error),
+          );
+        }
+      }
       const clearing = update.action === "store" && Object.keys(update.material).length === 0;
       // A refused or retried save drops what it stored, a new saved client's secret included.
       const written = [stored, newClient?.stored].filter((secret) => secret != null);
