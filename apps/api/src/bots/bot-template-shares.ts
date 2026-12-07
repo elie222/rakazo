@@ -273,6 +273,11 @@ export async function unshareBotTemplate(prisma: PrismaClient, actor: Actor, bot
   return { ok: true as const };
 }
 
+/** Whether an approved version of the bot's template is listed, archived or not. */
+export async function botIsListed(prisma: PrismaClient, botId: string): Promise<boolean> {
+  return (await prisma.botTemplateShare.count({ where: { botId, status: "approved" } })) > 0;
+}
+
 export async function listBotTemplateShares(
   prisma: PrismaClient,
   status: BotTemplateShareStatus,

@@ -841,6 +841,7 @@ describe("shared space bot permissions", () => {
     };
     const prisma = {
       bot: { findFirst: vi.fn(async () => bot) },
+      botTemplateShare: { count: vi.fn(async () => 0) },
       spaceMember: { findUnique: vi.fn(async () => ({ role })) },
     };
     const secrets = { put: vi.fn() };

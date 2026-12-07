@@ -2,6 +2,7 @@ import { botTemplatesChangesScope } from "@rakazo/db";
 import { managedAppCatalog } from "../account/onboarding.js";
 import { requireAdmin } from "../auth/admins.js";
 import {
+  botIsListed,
   botTemplateSharing,
   listBotTemplateShares,
   reviewBotTemplateShare,
@@ -9,7 +10,23 @@ import {
   unshareBotTemplate,
 } from "../bots/bot-template-shares.js";
 import { createBotFromTemplate, listBotTemplates } from "../bots/bot-templates.js";
+import type { RouterDeps } from "../router.js";
 import type { RouterContext } from "./context.js";
+
+/**
+ * Runs a change that hides or removes a bot, and tells every client to read the templates again
+ * when that bot was listed as one.
+ */
+export async function signalBotTemplatesIfListed<T>(
+  deps: Pick<RouterDeps, "prisma" | "events">,
+  botId: string,
+  change: () => Promise<T>,
+): Promise<T> {
+  const listed = await botIsListed(deps.prisma, botId);
+  const result = await change();
+  if (listed) void deps.events?.publishSpaceChange?.(botTemplatesChangesScope, "botTemplates");
+  return result;
+}
 
 /** Bot templates: the built-in ones, and bots people on this server share once an admin approves. */
 export function botTemplateRoutes(ctx: RouterContext) {
