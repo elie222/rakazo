@@ -823,6 +823,24 @@ describe("computer screen", () => {
     expect(bar()?.dataset.active).toBe("true");
   });
 
+  it("sends one release when Hand back is tapped again before it finishes", async () => {
+    respond({ ...botWorking, controlHolder: "user", controlBotId: "bot-1", busyBotName: null });
+    const base = rpc.getMockImplementation();
+    rpc.mockImplementation((method: string, ...rest: unknown[]) =>
+      method === "computer/release" ? deferred<never>().promise : base?.(method, ...rest),
+    );
+    const view = await render();
+    const release = () =>
+      Array.from(view.querySelectorAll("button")).find(
+        (button) => button.textContent === "Hand back control",
+      );
+
+    await act(async () => release()?.click());
+    await act(async () => release()?.click());
+
+    expect(calls("computer/release")).toHaveLength(1);
+  });
+
   /** Control this screen takes with Take control; the server's status names its lease. */
   function respondTakingControl() {
     let held = false;
