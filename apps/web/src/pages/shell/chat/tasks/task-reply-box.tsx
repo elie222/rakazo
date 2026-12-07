@@ -3,6 +3,7 @@ import { newClientId } from "@rakazo/core";
 import { toast } from "@rakazo/ui-web";
 import { CornerDownLeft, Paperclip, Plus, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { useCallSession } from "../../../../lib/calls/call-session";
 import { errorText } from "../../../../lib/query/user-error";
 import { HoldToTalkControls, HoldToTalkStrip, useHoldToTalk } from "../../composer/hold-to-talk";
 
@@ -51,9 +52,11 @@ export function ReplyBox({
   const fileInput = useRef<HTMLInputElement>(null);
   const field = useRef<HTMLTextAreaElement>(null);
   const disabled = !onSend;
+  // A call holds the microphone, as it does for the chat's composer.
+  const onCall = useCallSession() !== null;
   const talk = useHoldToTalk({
     transcribe: voice?.transcribe,
-    disabled: disabled || sending || !voice,
+    disabled: disabled || sending || !voice || onCall,
     // Dictated words join the draft for the reader to check and send.
     onText: (heard) => {
       edited();

@@ -8,19 +8,6 @@ import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { describe, expect, it, vi } from "vitest";
 
-vi.mock("@lingui/react/macro", () => ({
-  Trans: ({ children }: { children: ReactNode }) => children,
-  Plural: ({ value, one, other }: { value: number; one: string; other: string }) =>
-    (value === 1 ? one : other).replace("#", String(value)),
-  useLingui: () => ({
-    i18n: { locale: "en" },
-    t: (strings: TemplateStringsArray, ...values: unknown[]) =>
-      strings.reduce(
-        (text, part, i) => text + part + (i < values.length ? String(values[i]) : ""),
-        "",
-      ),
-  }),
-}));
 const toastError = vi.hoisted(() => vi.fn());
 vi.mock("@rakazo/ui-web", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@rakazo/ui-web")>()),
@@ -39,6 +26,7 @@ import {
   needsYouCount,
   TaskThreadsContext,
   taskSteps,
+  useResolvedTasks,
   withoutTaskMessages,
 } from "./task-model";
 import { TaskThreadsPanel } from "./task-threads-panel";
@@ -194,6 +182,40 @@ describe("taskSteps", () => {
     if (!task) throw new Error("no task");
     expect(displayState(task, none)).toBe("review");
     expect(displayState(task, new Set(["agent-1"]))).toBe("done");
+  });
+});
+
+function ResolvedTab({ expose }: { expose: (toggle: (agentId: string) => void) => void }) {
+  expose(useResolvedTasks()[1]);
+  return null;
+}
+
+describe("useResolvedTasks", () => {
+  it("keeps a task another open tab marked done", () => {
+    localStorage.removeItem("rakazo:resolved-tasks");
+    let first: ((agentId: string) => void) | undefined;
+    let second: ((agentId: string) => void) | undefined;
+    const tabs = mount(
+      <>
+        <ResolvedTab
+          expose={(toggle) => {
+            first = toggle;
+          }}
+        />
+        <ResolvedTab
+          expose={(toggle) => {
+            second = toggle;
+          }}
+        />
+      </>,
+    );
+    flushSync(() => first?.("agent-1"));
+    flushSync(() => second?.("agent-2"));
+    expect(JSON.parse(localStorage.getItem("rakazo:resolved-tasks") ?? "[]")).toEqual([
+      "agent-1",
+      "agent-2",
+    ]);
+    tabs.unmount();
   });
 });
 

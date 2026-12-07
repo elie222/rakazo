@@ -5,7 +5,7 @@ import { createContext, use, useCallback, useState } from "react";
 export type HelperBlock = Extract<ThreadMessage["blocks"][number], { kind: "subagent" }>;
 
 /** How a helper's run ended, or that it is still running. */
-export type TaskRunState = "working" | "done" | "failed" | "stopped";
+type TaskRunState = "working" | "done" | "failed" | "stopped";
 /**
  * What the user sees: a working task that waits on the user's answer needs input, and a finished
  * one waits for review until they mark it done.
@@ -159,7 +159,7 @@ export function needsYouCount(tasks: readonly TaskThread[], resolved: ReadonlySe
 }
 
 /** Where each task sits in the chat. */
-export type ChatTaskLayout = {
+type ChatTaskLayout = {
   /** Helper messages the chat leaves out: stopped tasks, tasks folded into another's line, and later cards of a task. */
   hidden: ReadonlySet<string>;
   /** The task each one's line is under: itself, or the first task its message started. */
@@ -280,26 +280,37 @@ export function taskSteps(block: HelperBlock): TaskStep[] {
 
 const RESOLVED_KEY = "rakazo:resolved-tasks";
 
+function storedResolved(): Set<string> {
+  try {
+    const stored = JSON.parse(localStorage.getItem(RESOLVED_KEY) ?? "[]");
+    return new Set(Array.isArray(stored) ? stored.filter((id) => typeof id === "string") : []);
+  } catch {
+    return new Set();
+  }
+}
+
 /** Tasks the user marked done, remembered on this device. */
 export function useResolvedTasks() {
-  const [resolved, setResolved] = useState<ReadonlySet<string>>(() => {
-    try {
-      const stored = JSON.parse(localStorage.getItem(RESOLVED_KEY) ?? "[]");
-      return new Set(Array.isArray(stored) ? stored.filter((id) => typeof id === "string") : []);
-    } catch {
-      return new Set();
-    }
-  });
+  const [resolved, setResolved] = useState<ReadonlySet<string>>(storedResolved);
   const toggle = useCallback((agentId: string) => {
     setResolved((current) => {
-      const next = new Set(current);
-      if (!next.delete(agentId)) next.add(agentId);
+      const done = !current.has(agentId);
+      const apply = (ids: ReadonlySet<string>) => {
+        const next = new Set(ids);
+        if (done) next.add(agentId);
+        else next.delete(agentId);
+        return next;
+      };
       try {
-        localStorage.setItem(RESOLVED_KEY, JSON.stringify([...next].slice(-500)));
+        // Another tab may have marked other tasks since this one loaded, so only this one changes.
+        localStorage.setItem(
+          RESOLVED_KEY,
+          JSON.stringify([...apply(storedResolved())].slice(-500)),
+        );
       } catch {
         // Private windows can refuse storage; the choice still holds for this visit.
       }
-      return next;
+      return apply(current);
     });
   }, []);
   return [resolved, toggle] as const;
