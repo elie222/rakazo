@@ -932,3 +932,66 @@ it("reads updated jumpedWindow pages in sendMessage when view.live stays referen
     }),
   );
 });
+
+it("does not override a jumpedWindow transcript with pendingTranscript while a send is pending", async () => {
+  const liveSnap: ThreadSnapshot = {
+    threadId: "thread-1",
+    botId: "bot-1",
+    cursor: 20,
+    olderCursor: 20,
+    run: null,
+    activeRuns: [],
+    messages: [
+      {
+        id: "m-20",
+        threadId: "thread-1",
+        seq: 20,
+        role: "bot",
+        blocks: [{ kind: "text", text: "latest" }],
+        createdAt: "2026-01-01T00:00:00.000Z",
+      },
+    ],
+  };
+  const jumpedMsg: ThreadMessage = {
+    id: "m-5",
+    threadId: "thread-1",
+    seq: 5,
+    role: "bot",
+    blocks: [{ kind: "text", text: "earlier" }],
+    createdAt: "2026-01-01T00:00:00.000Z",
+  };
+  activeSnapshot = liveSnap;
+  activeView = createThreadView(liveSnap, "live");
+  act(() => root.render(<Harness />));
+
+  const reply = deferred<{ runId: string; taskId: string; seq: number }>();
+  rpc.threads.send.mockReturnValue(reply.promise);
+  let sent!: Promise<boolean>;
+  act(() => {
+    sent = latest.sendMessage("waiting for echo", [], "nonce-pending");
+  });
+  expect(latest.transcriptProps.transcript?.messages.map((m) => m.id)).toEqual([
+    "m-20",
+    "pending:nonce-pending",
+  ]);
+
+  // Jumping to an older page while the send is still pending keeps the jumped transcript intact
+  activeView = openJumpedWindow(
+    activeView,
+    { threadId: "thread-1", messages: [jumpedMsg], olderCursor: null, coveredThroughSeq: 5 },
+    5,
+  );
+  act(() => root.render(<Harness />));
+  expect(latest.transcriptProps.transcript).toBeUndefined();
+
+  // Returning to latest restores the pending send overlay until echoed
+  activeView = leaveJumpedWindow(activeView);
+  act(() => root.render(<Harness />));
+  expect(latest.transcriptProps.transcript?.messages.map((m) => m.id)).toEqual([
+    "m-20",
+    "pending:nonce-pending",
+  ]);
+
+  reply.resolve({ runId: "run-1", taskId: "task-1", seq: 21 });
+  await act(async () => void (await sent));
+});
