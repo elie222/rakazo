@@ -48,6 +48,7 @@
     "@larksuiteoapi/node-sdk": "1.76.0",
     "@modelcontextprotocol/sdk": "1.32.2",
     "@mozilla/readability": "0.6.0",
+    "@onecli-sh/sdk": "4.2.0",
     "@opentelemetry/api": "1.10.0",
     "@opentelemetry/exporter-trace-otlp-http": "0.301.0",
     "@opentelemetry/exporter-trace-otlp-proto": "0.301.0",

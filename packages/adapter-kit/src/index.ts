@@ -9,6 +9,7 @@ export * from "./cloud-agents.js";
 export * from "./computers.js";
 export * from "./connector-errors.js";
 export * from "./connectors.js";
+export * from "./credential-proxy.js";
 export * from "./decisions.js";
 export * from "./email-errors.js";
 export * from "./ingress.js";

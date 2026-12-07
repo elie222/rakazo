@@ -1,5 +1,5 @@
 import type { SemanticMemoryProvider } from "@rakazo/adapter-kit";
-import { hasLab, resolveLabs } from "@rakazo/contracts";
+import { commandVariableName, hasLab, resolveLabs } from "@rakazo/contracts";
 import { BACKGROUND_HELPER_TRIGGER, isMessagingChannelRun, messagingChannelId } from "@rakazo/core";
 import {
   connectionListIn,
@@ -157,7 +157,7 @@ export async function loadRunRecords(
   hold: RunHold,
   parts: { saved: SavedTurn },
 ) {
-  const { contextStrategy } = services;
+  const { contextStrategy, credentialProxy } = services;
   const { deps, run, secrets: runSecrets } = hold;
   const { pinnedComputerModels } = parts.saved;
   const origin = await loadRunOrigin(deps.prisma, run);
@@ -347,6 +347,11 @@ export async function loadRunRecords(
   const agentEnvironmentInstruction = formatAgentEnvironmentInstruction(
     initialBotCommandEnvironment,
   );
+  // The vault gives this bot a credential for the credential proxy.
+  const credentialProxySaved = Boolean(
+    credentialProxy &&
+      initialBotCommandEnvironment[commandVariableName(credentialProxy.credentialName)],
+  );
   // modelPinned distinguishes the captured choice from an attempt's recorded model.
   const modelChoice = runModelChoice(run, bot);
   const hasModelOverride = Boolean(modelChoice.modelProvider && modelChoice.modelId);
@@ -388,6 +393,7 @@ export async function loadRunRecords(
     ticketBoardEnabled,
     historySearchBeforeSeq,
     agentEnvironmentInstruction,
+    credentialProxySaved,
     modelChoice,
     overrideCredential,
   };

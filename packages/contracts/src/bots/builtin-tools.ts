@@ -65,6 +65,7 @@ export const BUILTIN_TOOL_NAMES = [
   "request_purchase",
   "purchase_status",
   "paid_request",
+  "connect_credential_proxy",
   "search_history",
   "read_history",
   "read_meeting_transcript",

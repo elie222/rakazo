@@ -26,6 +26,7 @@ import {
   SHELL_STILL_RUNNING_NOTICE,
 } from "../../computers/sandbox/shell-command-stream.js";
 import { withComputerScreenAvailability } from "../../computers/screens/computer-screens.js";
+import { credentialProxyEnvironment } from "../../credential-proxy/credential-proxy-shell.js";
 import {
   displayBotWorkspacePath,
   resolveBotUploadPath,
@@ -632,6 +633,10 @@ export const computerTools: ToolHandlers = {
         (sandboxKindCapabilities(computer.kind).nativeShell
           ? await deps.sandbox.environment?.(computer, context)
           : undefined);
+      // Only a Linux shell goes through the credential proxy, never a person's own desktop.
+      const proxied = shellEnvironment
+        ? { env: commandEnvironment.env }
+        : await credentialProxyEnvironment(ctx, computer, commandEnvironment.env);
       // The computer is sent the command with its variables here, so each is a use from then on,
       // recorded once the command answers, fails or runs on. One stopped before this got none.
       const observed = await observeShellCommand(
@@ -653,8 +658,7 @@ export const computerTools: ToolHandlers = {
                   command,
                 ],
             cwd,
-            env:
-              Object.keys(commandEnvironment.env).length > 0 ? commandEnvironment.env : undefined,
+            env: Object.keys(proxied.env).length > 0 ? proxied.env : undefined,
             unsetEnv: commandEnvironment.unsetEnv,
             timeoutMs: sandboxCommandTimeoutMs(),
           },
@@ -696,7 +700,7 @@ export const computerTools: ToolHandlers = {
           stderr: observed.result.stderr,
           code: null,
           running: true,
-          notice: SHELL_STILL_RUNNING_NOTICE,
+          notice: [SHELL_STILL_RUNNING_NOTICE, proxied.notice].filter(Boolean).join(" "),
         });
         if (isRunningShellCommand(returned)) observer?.onShellStillRunning?.(completion);
         return returned;
@@ -713,9 +717,10 @@ export const computerTools: ToolHandlers = {
         redacted.code && NO_DISPLAY_OUTPUT.test(`${redacted.stderr}\n${redacted.stdout}`)
           ? screenOpeningTool(ctx.tools.offered)
           : undefined;
-      return call.finish(
-        screenTool ? { ...redacted, notice: shellNoDisplayNotice(screenTool) } : redacted,
-      );
+      const notice = [screenTool && shellNoDisplayNotice(screenTool), proxied.notice]
+        .filter(Boolean)
+        .join(" ");
+      return call.finish(notice ? { ...redacted, notice } : redacted);
     } catch (error) {
       await recordFailure(error);
       throw error;
