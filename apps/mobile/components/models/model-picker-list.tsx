@@ -156,7 +156,9 @@ export function ModelPickerList({
   }, [choices, visible, providerLabel, selectedKey, expanded, latestOnly]);
   const opensAtTop = Boolean(header);
   const sectionsRef = useRef(sections);
-  sectionsRef.current = sections;
+  useLayoutEffect(() => {
+    sectionsRef.current = sections;
+  }, [sections]);
   const scrollToTarget = useCallback((target: { sectionIndex: number; itemIndex: number }) => {
     const section = sectionsRef.current[target.sectionIndex];
     if (!section || target.itemIndex < 0 || target.itemIndex >= section.data.length) return;
