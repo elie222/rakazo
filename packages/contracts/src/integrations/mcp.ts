@@ -245,6 +245,45 @@ export const McpDefaultOAuthClientInput = z.object({
   servers: z.array(McpRemoteEndpointSchema).min(1).max(100),
 });
 export type McpDefaultOAuthClientInput = z.infer<typeof McpDefaultOAuthClientInput>;
+/** A personal, named OAuth client credential saved for reuse across MCP servers.
+ * Its secret never comes back, only whether one is saved. */
+export const McpOAuthClientSummarySchema = z.object({
+  id: Id,
+  name: z.string(),
+  clientId: z.string(),
+  hasSecret: z.boolean(),
+  /** Normalized issuer URL once bound on first use (or entered for stdio). */
+  authorizationServer: z.string().nullable(),
+  serverCount: z.number().int().nonnegative(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+export type McpOAuthClientSummary = z.infer<typeof McpOAuthClientSummarySchema>;
+
+export const McpOAuthClientCreateInput = z.object({
+  name: z.string().trim().min(1).max(120),
+  ...McpOAuthClientFields,
+  /** Required only when used with a stdio server; remote servers bind it on first use. */
+  authorizationServer: McpRemoteEndpointSchema.optional(),
+});
+export type McpOAuthClientCreateInput = z.infer<typeof McpOAuthClientCreateInput>;
+
+export const McpOAuthClientUpdateInput = z
+  .object({
+    id: Id,
+    name: z.string().trim().min(1).max(120).optional(),
+    clientId: McpOAuthClientFields.clientId.optional(),
+    clientSecret: McpOAuthClientFields.clientSecret,
+    clearSecret: z.boolean().optional(),
+    scope: McpOAuthClientFields.scope,
+    authorizationParams: McpOAuthClientFields.authorizationParams,
+  })
+  .refine(
+    (value) => !(value.clientSecret && value.clearSecret),
+    "Cannot set and clear client secret at the same time",
+  );
+export type McpOAuthClientUpdateInput = z.infer<typeof McpOAuthClientUpdateInput>;
+
 /** A client registered with the server's OAuth provider out of band, for
  * providers without dynamic client registration. On update, omit it to keep
  * the stored client and send null to remove it. A remote server discovers its
@@ -257,40 +296,57 @@ const McpStdioOAuthClientInput = z
   .object({ ...McpOAuthClientFields, authorizationServer: McpRemoteEndpointSchema })
   .nullable()
   .optional();
-export const McpServerConfigInput = z.discriminatedUnion("transport", [
-  McpServerBaseInput.extend({
-    transport: z.literal("streamable_http"),
-    endpoint: McpRemoteEndpointSchema,
-    headers: McpHeadersSchema.default({}),
-    secret: z.string().max(16384).optional(),
-    oauthClient: McpOAuthClientInput,
-  }),
-  McpServerBaseInput.extend({
-    transport: z.literal("sse"),
-    endpoint: McpRemoteEndpointSchema,
-    headers: McpHeadersSchema.default({}),
-    secret: z.string().max(16384).optional(),
-    oauthClient: McpOAuthClientInput,
-  }),
-  McpServerBaseInput.extend({
-    transport: z.literal("stdio"),
-    command: z.string().min(1).max(512),
-    /** Update: send none to keep the stored arguments while the command is unchanged. */
-    args: z.array(z.string().max(2048)).max(64).default([]),
-    env: z
-      .record(z.string().regex(/^[A-Z_][A-Z0-9_]*$/), z.string().max(4096))
-      .superRefine((value, ctx) => {
-        if (Object.keys(value).length > 32) {
-          ctx.addIssue({ code: "custom", message: "At most 32 environment variables are allowed" });
-        }
-      })
-      .default({}),
-    /** Update: omit to keep the stored files, send the complete set to replace them. */
-    files: McpStdioFilesSchema.optional(),
-    secret: z.string().max(16384).optional(),
-    oauthClient: McpStdioOAuthClientInput,
-  }),
-]);
+/** A personal server's client to save for reuse and link to the server in the same save. */
+const McpNewOAuthClientInput = McpOAuthClientCreateInput.optional();
+export const McpServerConfigInput = z
+  .discriminatedUnion("transport", [
+    McpServerBaseInput.extend({
+      transport: z.literal("streamable_http"),
+      endpoint: McpRemoteEndpointSchema,
+      headers: McpHeadersSchema.default({}),
+      secret: z.string().max(16384).optional(),
+      oauthClient: McpOAuthClientInput,
+      oauthClientRefId: Id.nullable().optional(),
+      newOAuthClient: McpNewOAuthClientInput,
+    }),
+    McpServerBaseInput.extend({
+      transport: z.literal("sse"),
+      endpoint: McpRemoteEndpointSchema,
+      headers: McpHeadersSchema.default({}),
+      secret: z.string().max(16384).optional(),
+      oauthClient: McpOAuthClientInput,
+      oauthClientRefId: Id.nullable().optional(),
+      newOAuthClient: McpNewOAuthClientInput,
+    }),
+    McpServerBaseInput.extend({
+      transport: z.literal("stdio"),
+      command: z.string().min(1).max(512),
+      /** Update: send none to keep the stored arguments while the command is unchanged. */
+      args: z.array(z.string().max(2048)).max(64).default([]),
+      env: z
+        .record(z.string().regex(/^[A-Z_][A-Z0-9_]*$/), z.string().max(4096))
+        .superRefine((value, ctx) => {
+          if (Object.keys(value).length > 32) {
+            ctx.addIssue({
+              code: "custom",
+              message: "At most 32 environment variables are allowed",
+            });
+          }
+        })
+        .default({}),
+      /** Update: omit to keep the stored files, send the complete set to replace them. */
+      files: McpStdioFilesSchema.optional(),
+      secret: z.string().max(16384).optional(),
+      oauthClient: McpStdioOAuthClientInput,
+      oauthClientRefId: Id.nullable().optional(),
+      newOAuthClient: McpNewOAuthClientInput,
+    }),
+  ])
+  .refine(
+    (value) =>
+      [value.oauthClient, value.oauthClientRefId, value.newOAuthClient].filter(Boolean).length <= 1,
+    "Choose one OAuth client: inline, saved, or a new one to save",
+  );
 export type McpServerConfigInput = z.infer<typeof McpServerConfigInput>;
 
 /**
@@ -333,6 +389,10 @@ export const McpServerSchema = z.object({
   oauthAuthorizationServer: z.string().nullable().optional(),
   /** The canonical OAuth callback URL this deployment accepts for pre-registered clients. */
   oauthRedirectUri: z.string().url().optional(),
+  /** The saved reusable OAuth client linked to this server, if any. */
+  oauthClientRefId: Id.nullable().optional(),
+  /** Friendly name of the linked saved OAuth client, if any. */
+  oauthClientName: z.string().nullable().optional(),
   health: McpServerHealthSchema,
   enabled: z.boolean(),
   /** Keep this server's tool results whole instead of cutting them to fit context. */

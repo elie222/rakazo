@@ -1,4 +1,4 @@
-import type { McpServerConfigInput } from "@rakazo/contracts";
+import type { McpOAuthClientCreateInput, McpServerConfigInput } from "@rakazo/contracts";
 
 type McpOAuthClient = {
   client_id: string;
@@ -27,6 +27,29 @@ export type McpSecretMaterial = {
   oauth?: Record<string, unknown>;
 };
 
+/** A saved client made from the server's own client keeps the secret the edit form never shows,
+ * on the rule `nextOAuthClient` applies: only for the same client at the same authorization server,
+ * keeping the server it is bound to. Pass no material when the save moves the endpoint. */
+export function withStoredInlineClient(
+  draft: McpOAuthClientCreateInput,
+  existing: McpSecretMaterial,
+): McpOAuthClientCreateInput {
+  const inline = existing.oauthClient;
+  if (draft.clientSecret || inline?.client_id !== draft.clientId) return draft;
+  if (
+    draft.authorizationServer &&
+    new URL(draft.authorizationServer).href !== inline.authorization_server
+  )
+    return draft;
+  return {
+    ...draft,
+    clientSecret: inline.client_secret,
+    scope: draft.scope ?? inline.scope,
+    authorizationParams: draft.authorizationParams ?? inline.authorization_params,
+    authorizationServer: draft.authorizationServer ?? inline.authorization_server,
+  };
+}
+
 /** Arguments a row still holds in plaintext from before they moved into its secret. */
 export function legacyMcpArgs(value: unknown): string[] {
   return Array.isArray(value)
@@ -48,9 +71,19 @@ export type McpMaterialUpdate =
 export function buildMcpUpdateMaterial(
   existing: McpSecretMaterial,
   config: McpServerConfigInput,
-  options: { clearOAuth?: boolean; endpointChanged?: boolean; commandChanged?: boolean } = {},
+  options: {
+    clearOAuth?: boolean;
+    endpointChanged?: boolean;
+    commandChanged?: boolean;
+    /** True when the server now uses a saved OAuth client ref, so any inline client is dropped. */
+    clearInlineOAuthClient?: boolean;
+  } = {},
 ): McpMaterialUpdate {
-  const input = "oauthClient" in config ? config.oauthClient : undefined;
+  const input = options.clearInlineOAuthClient
+    ? null
+    : "oauthClient" in config
+      ? config.oauthClient
+      : undefined;
   // On a move, a client typed again starts afresh and binds at the new endpoint's authorization
   // server. One left out stays only if it is bound to its own server: an unbound one would bind
   // to the new endpoint's server, which never issued it.

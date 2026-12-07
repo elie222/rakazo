@@ -119,6 +119,7 @@ model User {
   payments                    Payment[]
   secrets                     Secret[]
   mcpServers                  McpServer[]
+  mcpOAuthClients             McpOAuthClient[]
   botSections                 BotSection[]
   actionApprovalRules         ActionApprovalRule[]
   actionAutoReviewPreferences ActionAutoReviewPreference[]
@@ -2835,6 +2836,7 @@ model Secret {
   ciphertext        String
   createdAt         DateTime           @default(now())
   mcpServers        McpServer[]
+  mcpOAuthClients   McpOAuthClient[]
   spaceMemoryConfig SpaceMemoryConfig?
   agentSecret       AgentSecret?
   pageShare         Page?
@@ -2868,6 +2870,8 @@ model McpServer {
   headers       Json              @default("{}")
   secretId      String?
   secret        Secret?           @relation(fields: [secretId], references: [id], onDelete: SetNull)
+  oauthClientRefId String?
+  oauthClientRef McpOAuthClient?  @relation(fields: [oauthClientRefId], references: [id], onDelete: SetNull)
   installId     String?
   install       CapabilityInstall? @relation(fields: [installId], references: [id], onDelete: Cascade)
   enabled       Boolean           @default(true)
@@ -2891,7 +2895,28 @@ model McpServer {
   @@unique([organizationId, slug])
   @@index([spaceId, userId])
   @@index([installId])
+  @@index([oauthClientRefId])
   @@map("mcp_servers")
+}
+
+/// A personal, reusable OAuth client credential shared across a user's MCP servers
+/// targeting the same authorization server. Its secret payload lives in `secrets`.
+model McpOAuthClient {
+  id                  String      @id @default(cuid())
+  userId              String
+  user                User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name                String
+  clientId            String
+  /// Normalized issuer URL bound on first use (or entered for stdio).
+  authorizationServer String?
+  secretId            String?
+  secret              Secret?     @relation(fields: [secretId], references: [id], onDelete: SetNull)
+  createdAt           DateTime    @default(now())
+  updatedAt           DateTime    @updatedAt
+  mcpServers          McpServer[]
+
+  @@index([userId])
+  @@map("mcp_oauth_clients")
 }
 
 model McpOAuthSession {

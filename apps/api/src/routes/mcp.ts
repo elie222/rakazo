@@ -1,6 +1,7 @@
 import { ORPCError } from "@orpc/server";
 import type { McpServerHealthUpdate } from "@rakazo/adapters";
 import {
+  lockMcpOAuthClient,
   lockMcpOAuthMaterial,
   McpOAuthClientRequiredError,
   persistPreparedSecret,
@@ -53,12 +54,19 @@ import {
   mcpUpdateMoves,
 } from "../integrations/mcp-material.js";
 import {
+  linkUpdatedOAuthClientRef,
+  mcpOAuthClientRoutes,
+  prepareMcpOAuthClient,
+  resolveUpdatedOAuthClientRef,
+  SAVED_CLIENT_PERSONAL_ONLY,
+  withNewMcpOAuthClient,
+} from "../integrations/mcp-oauth-clients.js";
+import {
   assertMcpOAuthTemplates,
   assertMcpRemoteEndpoint,
   assertMcpStdioAdmin,
   assertMcpStdioCommand,
   assertNotInOrganization,
-  filterValidMcpServerDtos,
   MCP_OAUTH_PENDING_MESSAGE,
   mcpAssignmentDto,
   mcpOAuthCallbackUri,
@@ -82,6 +90,7 @@ export function mcpRoutes(ctx: RouterContext) {
     prepareMcpServer,
     insertMcpServer,
     announceMcpServer,
+    listMcpServers,
     authed,
   } = ctx;
   async function approveMcpAssignment(
@@ -191,22 +200,30 @@ export function mcpRoutes(ctx: RouterContext) {
       ? await managedOrganizationId(deps.prisma, actor)
       : undefined;
     if (organizationId === null) throw new OrganizationAdminRequiredError();
-    const stored = await prepareMcpServer(actor, config);
-    // A refused save drops the credential stored for it.
-    const row = await persistPreparedSecret(deps.prisma, deps.secrets, stored ?? undefined, () =>
-      deps.prisma.$transaction(async (tx) => {
-        if (organizationId) await lockOwner(tx, organizationId, "mcp-endpoints");
-        const row = await insertMcpServer(tx, actor, config, stored, {
-          everywhere: true,
-          allBots: !botIds,
-          ...(organizationId ? { organizationId } : {}),
-        });
-        await allowConnectedTool(tx, actor, mcpServerToolKeys(row));
-        // A new server has no assignments, so choosing reopens no cards.
-        if (botIds) await chooseMcpServerBots(tx, actor, row.id, botIds);
-        return row;
-      }),
-    ).catch((error: unknown) => {
+    if (organizationId && config.newOAuthClient)
+      throw new ClientError("BAD_REQUEST", SAVED_CLIENT_PERSONAL_ONLY);
+    // A refused save drops the credentials stored for it, a new saved client's included.
+    const row = await withNewMcpOAuthClient(deps, actor, config.newOAuthClient, async (link) => {
+      const stored = await prepareMcpServer(actor, config);
+      return persistPreparedSecret(deps.prisma, deps.secrets, stored ?? undefined, () =>
+        deps.prisma.$transaction(async (tx) => {
+          if (organizationId) await lockOwner(tx, organizationId, "mcp-endpoints");
+          const oauthClientRefId = await link(tx);
+          const linked = oauthClientRefId
+            ? { ...config, newOAuthClient: undefined, oauthClientRefId }
+            : config;
+          const row = await insertMcpServer(tx, actor, linked, stored, {
+            everywhere: true,
+            allBots: !botIds,
+            ...(organizationId ? { organizationId } : {}),
+          });
+          await allowConnectedTool(tx, actor, mcpServerToolKeys(row));
+          // A new server has no assignments, so choosing reopens no cards.
+          if (botIds) await chooseMcpServerBots(tx, actor, row.id, botIds);
+          return row;
+        }),
+      );
+    }).catch((error: unknown) => {
       // The slug comes from the name, so this is a second server with the same name.
       if (isUniqueViolation(error))
         throw new ClientError("CONFLICT", "An MCP server with that name already exists.");
@@ -240,10 +257,7 @@ export function mcpRoutes(ctx: RouterContext) {
         }
         const existingSecret = existing.secretId
           ? await tx.secret.findFirst({
-              where: {
-                id: existing.secretId,
-                ...serverSecretIn(actor),
-              },
+              where: { id: existing.secretId, ...serverSecretIn(actor) },
             })
           : null;
         return { existing, existingSecret };
@@ -289,6 +303,9 @@ export function mcpRoutes(ctx: RouterContext) {
       if (!("config" in input) && existing.transport === "stdio") {
         throw new ORPCError("BAD_REQUEST", { message: "A remote MCP server is required" });
       }
+      const oauthClientRef = await resolveUpdatedOAuthClientRef(deps, actor, existing, config);
+      const { refChanged: oauthClientRefChanged, savedClientAuthServer } = oauthClientRef;
+      const linksSavedClient = oauthClientRef.linked;
       const nextEndpoint = "endpoint" in config ? config.endpoint : null;
       // Spellings of one URL, such as with and without a trailing slash, are one endpoint.
       const endpointChanged =
@@ -306,22 +323,29 @@ export function mcpRoutes(ctx: RouterContext) {
       }
       if (config.transport === "stdio") {
         await assertMcpStdioCommand(config.command, actor, deps);
-        await assertMcpRemoteEndpoint(config.oauthClient?.authorizationServer, deps);
+        await assertMcpRemoteEndpoint(
+          config.oauthClient?.authorizationServer ?? savedClientAuthServer,
+          deps,
+        );
       } else if (existing.transport === "stdio") {
         await assertMcpStdioAdmin(actor, deps);
       }
       existingMaterial.args ??= legacyMcpArgs(existing.args);
       const built = buildMcpUpdateMaterial(existingMaterial, config, {
-        clearOAuth: endpointChanged,
+        clearOAuth: endpointChanged || oauthClientRefChanged,
         endpointChanged,
         commandChanged,
+        clearInlineOAuthClient: linksSavedClient,
       });
       // A malformed credential must not stay attached to a new endpoint.
       const update: typeof built =
         malformedSecret && endpointChanged && built.action === "keep"
           ? { action: "store", material: {} }
           : built;
-      const moves = mcpUpdateMoves(existing, existingMaterial, config, update, endpointChanged);
+      // A local server signs in where its saved client points, so a new link moves it too.
+      const moves =
+        mcpUpdateMoves(existing, existingMaterial, config, update, endpointChanged) ||
+        (config.transport === "stdio" && oauthClientRefChanged);
       // Without the stored credential, a move or a new one would lose what it keeps; only
       // clearing it can go ahead.
       if (
@@ -331,13 +355,22 @@ export function mcpRoutes(ctx: RouterContext) {
       )
         throw loadFailure;
       if (update.action === "store" && config.transport === "stdio") {
-        await assertMcpRemoteEndpoint(update.material.oauthClient?.authorization_server, deps);
+        await assertMcpRemoteEndpoint(
+          update.material.oauthClient?.authorization_server ?? savedClientAuthServer,
+          deps,
+        );
         assertMcpOAuthTemplates(
           update.material.env ?? {},
           update.material.files ?? {},
-          Boolean(update.material.oauthClient),
+          Boolean(update.material.oauthClient || linksSavedClient),
         );
       }
+      // The stored client belongs to the endpoint a move leaves.
+      const ownClientMaterial = endpointChanged ? {} : existingMaterial;
+      const newClient =
+        "newOAuthClient" in config && config.newOAuthClient
+          ? await prepareMcpOAuthClient(deps, actor, config.newOAuthClient, ownClientMaterial)
+          : undefined;
       const stored =
         update.action === "store" && Object.keys(update.material).length > 0
           ? await deps.secrets.put(
@@ -346,7 +379,9 @@ export function mcpRoutes(ctx: RouterContext) {
             )
           : null;
       const clearing = update.action === "store" && Object.keys(update.material).length === 0;
-      const row = await persistPreparedSecret(deps.prisma, deps.secrets, stored ?? undefined, () =>
+      // A refused or retried save drops what it stored, a new saved client's secret included.
+      const written = [stored, newClient?.stored].filter((secret) => secret != null);
+      const row = await persistPreparedSecret(deps.prisma, deps.secrets, written, () =>
         deps.prisma.$transaction(async (tx) => {
           // A rename claims a name; availability changes take that lock before the secret,
           // so this takes it first too and the two can never wait on each other.
@@ -358,6 +393,8 @@ export function mcpRoutes(ctx: RouterContext) {
           }
           // After the owner locks, as a create takes them before the Space policy's.
           if (moves) await assertOwnsSpacesAllowing(tx, actor.userId, mcpServerToolKeys(existing));
+          // Client before server, as a removal clears it, so the link cannot outlive the client.
+          if (oauthClientRef.nextRefId) await lockMcpOAuthClient(tx, oauthClientRef.nextRefId);
           await lockMcpOAuthMaterial(tx, input.id);
           const current = await tx.mcpServer.findFirst({
             where: { id: input.id, ...managed },
@@ -366,7 +403,8 @@ export function mcpRoutes(ctx: RouterContext) {
           if (
             current.revision !== existing.revision ||
             current.secretId !== existing.secretId ||
-            current.endpoint !== existing.endpoint
+            current.endpoint !== existing.endpoint ||
+            (current.oauthClientRefId ?? null) !== (existing.oauthClientRefId ?? null)
           )
             return null;
           if (current.secretId)
@@ -390,6 +428,13 @@ export function mcpRoutes(ctx: RouterContext) {
               await serverAvailability(tx, { ...current, spaceId: current.spaceId }),
               current.id,
             );
+          const linkedRefId = await linkUpdatedOAuthClientRef(
+            tx,
+            actor,
+            existing.id,
+            oauthClientRef,
+            newClient,
+          );
           if (stored) {
             await tx.secret.create({
               data: {
@@ -446,6 +491,7 @@ export function mcpRoutes(ctx: RouterContext) {
               healthMessage: null,
               healthToolCount: null,
               healthCheckedAt: null,
+              ...(oauthClientRefChanged ? { oauthClientRefId: linkedRefId } : {}),
               ...(stored ? { secretId: stored.id } : clearing ? { secretId: null } : {}),
             },
           });
@@ -533,40 +579,7 @@ export function mcpRoutes(ctx: RouterContext) {
   return {
     mcp: {
       servers: {
-        list: authed.mcp.servers.list.handler(async ({ context }) => {
-          const rows = await deps.prisma.mcpServer.findMany({
-            where: personalOrOrganizationItemIn(context.actor),
-            include: { availableIn: AVAILABILITY_SELECT },
-            orderBy: [{ name: "asc" }, { createdAt: "asc" }],
-          });
-          const viewer = await mcpViewer(deps.prisma, context.actor, deps.env.webOrigin);
-          const secretIds = rows.flatMap((row) => (row.secretId ? [row.secretId] : []));
-          const secrets = secretIds.length
-            ? await deps.prisma.secret.findMany({
-                where: {
-                  id: { in: secretIds },
-                  ...serverSecretIn(context.actor),
-                },
-                select: { id: true, ciphertext: true },
-              })
-            : [];
-          const ciphertextById = new Map(secrets.map((secret) => [secret.id, secret.ciphertext]));
-          return filterValidMcpServerDtos(
-            await Promise.all(
-              rows.map(async (row) =>
-                mcpServerDto(
-                  row,
-                  await mcpOAuth.summaryForCiphertext(
-                    row.secretId ? ciphertextById.get(row.secretId) : undefined,
-                    row.secretId ?? undefined,
-                    row.endpoint,
-                  ),
-                  viewer,
-                ),
-              ),
-            ),
-          );
-        }),
+        list: authed.mcp.servers.list.handler(({ context }) => listMcpServers(context.actor)),
         create: authed.mcp.servers.create.handler(({ context, input }) =>
           createMcpServer(context.actor, input),
         ),
@@ -984,6 +997,7 @@ export function mcpRoutes(ctx: RouterContext) {
           return { ok: true as const };
         }),
       },
+      oauthClients: mcpOAuthClientRoutes(deps, authed),
       defaultClients: {
         get: authed.mcp.defaultClients.get.handler(({ context }) =>
           getMcpDefaultClients(defaultClientDeps, context.actor),

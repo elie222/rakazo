@@ -65,7 +65,7 @@ import {
   runAsTenant,
 } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
-import { procedureSecurityEvent } from "../auth/security-audit.js";
+import { procedureSecurityEvent, savedOAuthClientCreatedEvent } from "../auth/security-audit.js";
 import { createAgentImportServices } from "../bots/agent-import-services.js";
 import { createAgentSkillsService } from "../bots/agent-skills.js";
 import { createBotRemoval } from "../bots/bot-removal.js";
@@ -140,6 +140,7 @@ export function createRouterContext(deps: RouterDeps) {
     prepareMcpServer,
     insertMcpServer,
     announceMcpServer,
+    listMcpServers,
   } = createMcpServers(deps, mcpOAuth);
   const announceRoutine = createRoutineAnnouncer(deps);
   const codexCatalog = deps.codexCatalog ?? new CodexCatalogCache();
@@ -651,6 +652,8 @@ export function createRouterContext(deps: RouterDeps) {
     const result = await next();
     const event = procedureSecurityEvent(path, input, context.actor, result.output);
     if (event) await recordSecurityEvent(event);
+    const savedClient = savedOAuthClientCreatedEvent(path, input, context.actor);
+    if (savedClient) await recordSecurityEvent(savedClient);
     const rosterChange = rosterChangeFor(path, context.actor, input, result.output);
     if (rosterChange) void deps.events?.publishRosterChange?.(rosterChange);
     for (const kind of spaceChangesFor(path))
@@ -691,6 +694,7 @@ export function createRouterContext(deps: RouterDeps) {
     prepareMcpServer,
     insertMcpServer,
     announceMcpServer,
+    listMcpServers,
     announceRoutine,
     codexCatalog,
     connectModelCredential,

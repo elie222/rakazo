@@ -55,6 +55,17 @@ export const AUDITED_PROCEDURES: Record<string, AuditedProcedure> = {
   "mcp.servers.remove": { type: "credential.deleted", kind: "mcp", fields: ["id"] },
   "mcp.oauth.complete": { type: "credential.created", kind: "mcp_oauth" },
   "mcp.oauth.disconnect": { type: "credential.deleted", kind: "mcp_oauth", fields: ["serverId"] },
+  "mcp.oauthClients.create": { type: "credential.created", kind: "mcp_oauth_client" },
+  "mcp.oauthClients.update": {
+    type: "credential.changed",
+    kind: "mcp_oauth_client",
+    fields: ["id"],
+  },
+  "mcp.oauthClients.remove": {
+    type: "credential.deleted",
+    kind: "mcp_oauth_client",
+    fields: ["id"],
+  },
   "capabilities.install": { type: "credential.created", kind: "connector", fields: ["kind"] },
   "capabilities.remove": { type: "credential.deleted", kind: "connector", fields: ["id"] },
   "connections.revoke": {
@@ -147,6 +158,34 @@ export function connectionCreatedEvent(
     userId: actor.userId,
     spaceId: actor.spaceId,
     metadata: { procedure, kind: "connection", connectionId },
+  };
+}
+
+/** Server saves that can also create a saved OAuth client, by where their input carries it. */
+const SAVED_CLIENT_DRAFT_PATHS: Record<string, readonly string[]> = {
+  "mcp.servers.create": ["newOAuthClient"],
+  "mcp.servers.createForBots": ["config", "newOAuthClient"],
+  "mcp.servers.update": ["config", "newOAuthClient"],
+  "mcp.servers.save": ["config", "newOAuthClient"],
+};
+
+/** The saved client a successful server save created, recorded besides the server's own event. */
+export function savedOAuthClientCreatedEvent(
+  path: readonly string[],
+  input: unknown,
+  actor: { userId: string; spaceId: string },
+): SecurityEventInput | undefined {
+  const procedure = path.join(".");
+  const draft = SAVED_CLIENT_DRAFT_PATHS[procedure]?.reduce<unknown>(
+    (parent, key) => (isRecord(parent) ? parent[key] : undefined),
+    input,
+  );
+  if (!draft) return undefined;
+  return {
+    type: "credential.created",
+    userId: actor.userId,
+    spaceId: actor.spaceId,
+    metadata: { procedure, kind: "mcp_oauth_client" },
   };
 }
 
