@@ -22,6 +22,7 @@ import {
   composioResultError,
   sanitizeIntegrationError,
   sanitizePayload,
+  withRecoveryHint,
 } from "./composio-errors.js";
 
 export function composioOwner(context: Pick<AdapterContext, "userId" | "organizationId">) {
@@ -133,15 +134,17 @@ export function composioAccountTools(
       if (result.error || result.resultType !== "completed") {
         yield {
           type: "error",
-          message: sanitizeIntegrationError(
-            composioResultError(result.error || `${route.toolName} failed`, result.data),
+          message: withRecoveryHint(
+            sanitizeIntegrationError(
+              composioResultError(result.error || `${route.toolName} failed`, result.data),
+            ),
           ),
         };
         return;
       }
       yield { type: "result", data: sanitizePayload({ data: result.data, logId: result.logId }) };
     } catch (error) {
-      yield { type: "error", message: sanitizeIntegrationError(error) };
+      yield { type: "error", message: withRecoveryHint(sanitizeIntegrationError(error)) };
     }
   }
 
