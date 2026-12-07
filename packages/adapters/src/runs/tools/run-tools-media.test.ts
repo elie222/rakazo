@@ -211,6 +211,17 @@ describe("generate_image with attached pictures", () => {
     });
     expect(generateMediaFromTool).not.toHaveBeenCalled();
   });
+  it("does not edit the marked copy as the picture to change when the original is gone", async () => {
+    vi.mocked(generateMediaFromTool).mockClear();
+    const { call } = setup({
+      blocks: [
+        { kind: "image", artifactId: "deleted", name: "photo.jpg" },
+        { kind: "image", artifactId: "marked", name: "photo-marked.png" },
+      ],
+    });
+    expect(await call({ prompt: "fix", use_attached_images: true })).toHaveProperty("error");
+    expect(generateMediaFromTool).not.toHaveBeenCalled();
+  });
   it("sends a photo turned upright, as the marked copy is", async () => {
     const { default: sharp } = await import("sharp");
     // Stored 2 wide and 2 tall would hide a turn, so the photo is made 4 by 2 and turned to 2 by 4.

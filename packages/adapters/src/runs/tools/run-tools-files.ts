@@ -173,7 +173,9 @@ async function attachedSourceImages(ctx: RunContext): Promise<MediaSourceImage[]
       where: { id, spaceId: run.spaceId },
       select: { mimeType: true, storageKey: true },
     });
-    if (!row || !isAttachmentImageMimeType(row.mimeType)) continue;
+    // The first picture is the one to change, so a missing one must not leave a later one in its place.
+    if (!row) throw new UnreadablePictureError({});
+    if (!isAttachmentImageMimeType(row.mimeType)) continue;
     images.push(
       await editableImage(await deps.artifacts.get(row.storageKey, context), row.mimeType),
     );

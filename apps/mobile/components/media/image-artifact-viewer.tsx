@@ -330,14 +330,16 @@ export function ImageArtifactViewer({
           </View>
         ) : null}
         <View style={[styles.headerActions, marking && styles.hidden]}>
-          <GlassIconButton
-            accessibilityLabel={t`Mark up`}
-            ios="pencil"
-            android="pencil"
-            iconSize={18}
-            disabled={preview.status !== "ready" || !isMarkableImageMimeType(current.mimeType)}
-            onPress={() => setMarking(true)}
-          />
+          {isMarkableImageMimeType(current.mimeType) ? (
+            <GlassIconButton
+              accessibilityLabel={t`Mark up`}
+              ios="pencil"
+              android="pencil"
+              iconSize={18}
+              disabled={preview.status !== "ready"}
+              onPress={() => setMarking(true)}
+            />
+          ) : null}
           <GlassIconButton
             accessibilityLabel={t`Download ${ph({ name: current.name })}`}
             ios="arrow.down.circle"
