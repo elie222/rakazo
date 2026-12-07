@@ -1,5 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
-import { useEffect, useSyncExternalStore } from "react";
+import { useContext, useEffect, useSyncExternalStore } from "react";
 import {
   AccessibilityInfo,
   ActivityIndicator,
@@ -15,6 +15,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { FullWindowOverlay } from "react-native-screens";
 import { currentSessionGeneration, subscribeSessionGeneration } from "../../lib/api/session";
 import { hasPendingBotDeletion, subscribeBotDeletion } from "../../lib/bots/bot-lifecycle";
+import { ThreadDockHeightContext } from "../../lib/layout/content-bottom-inset";
 import { useMobileTokens } from "../../lib/native/native";
 
 export function BotDeletionProgress({
@@ -25,14 +26,15 @@ export function BotDeletionProgress({
   const { t } = useLingui();
   const tokens = useMobileTokens();
   const { bottom } = useSafeAreaInsets();
+  const threadDockHeight = useContext(ThreadDockHeightContext);
   const {
     reanimated: { height: keyboardHeight },
   } = useKeyboardContext();
-  const position = useAnimatedStyle(() => ({
-    bottom:
-      Math.max(bottom + 64, bottomControlsHeight.value + 12) +
-      Math.max(0, -keyboardHeight.value - bottom),
-  }));
+  const position = useAnimatedStyle(() => {
+    const keyboard = Math.max(0, -keyboardHeight.value);
+    const controls = bottomControlsHeight.value + (threadDockHeight?.value ?? 0);
+    return { bottom: Math.max(Math.max(bottom, keyboard) + 64, keyboard + controls + 12) };
+  });
   useSyncExternalStore(subscribeSessionGeneration, currentSessionGeneration);
   const pending = useSyncExternalStore(subscribeBotDeletion, hasPendingBotDeletion);
   const label = t`Deleting…`;
