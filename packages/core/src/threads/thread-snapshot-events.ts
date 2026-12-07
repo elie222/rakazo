@@ -750,6 +750,13 @@ export function applySendReceiptToThreadView<S extends LiveThreadSnapshot>(
   return { ...view, live: nextLive };
 }
 
+/** Empty an open thread locally after it was cleared, dropping any jumped or expanded history. */
+export function clearThreadView<S extends LiveThreadSnapshot>(
+  view: ThreadView<S, S["messages"][number]>,
+): ThreadView<S, S["messages"][number]> {
+  return createThreadView({ ...view.live, messages: [], olderCursor: null, run: null }, "live");
+}
+
 /** Reconcile a `threads.get` refresh into a `ThreadView` together with computer/takeover state. */
 export function reconcileRefreshedThreadView<
   C extends { busyBotName?: string | null },

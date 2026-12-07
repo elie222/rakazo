@@ -38,6 +38,7 @@ export {
   applyEventToThreadView,
   applySendReceiptToThreadView,
   applyThreadSendReceipt,
+  clearThreadView,
   mergeThreadSnapshot,
   reconcileRefreshedThreadView,
   reduceThreadSnapshot,

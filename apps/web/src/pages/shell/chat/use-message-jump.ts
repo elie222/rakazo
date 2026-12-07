@@ -68,10 +68,9 @@ export function useMessageJump({
     routinesBotId,
     setRoutinesBotId,
     historyEpoch,
+    jumpGeneration,
     messageScroll,
   } = thread;
-  const fallbackJumpGeneration = useRef(0);
-  const jumpGeneration = thread.jumpGeneration ?? fallbackJumpGeneration;
   const [scrollRequest, setScrollRequest] = useState<{
     messageId: string;
     nonce: number;
@@ -128,7 +127,7 @@ export function useMessageJump({
     const targetInPage =
       pageTranscript.markerOf.has(messageId) ||
       pageTranscript.messages.some((message) => message.id === messageId);
-    const baseView = reconcileThreadViewRefresh(viewRef?.current ?? null, snap, true);
+    const baseView = reconcileThreadViewRefresh(viewRef.current, snap, true);
     const nextView = targetInPage
       ? openJumpedWindow(baseView, page, page.coveredThroughSeq)
       : leaveJumpedWindow(baseView);

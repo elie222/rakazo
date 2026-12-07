@@ -1,6 +1,7 @@
 import type { Routine, TaughtSkill, ThreadMessage, ThreadSnapshot } from "@rakazo/contracts";
 import type { ThreadView } from "@rakazo/core";
 import {
+  clearThreadView,
   createThreadView,
   leaveJumpedWindow,
   resetThreadViewHistory,
@@ -76,11 +77,7 @@ export function useThreadState(streamResponses: boolean) {
     historyEpoch.current += 1;
     jumpGeneration.current += 1;
     const current = viewRef.current;
-    commitView(
-      current
-        ? createThreadView({ ...current.live, messages: [], olderCursor: null, run: null }, "live")
-        : null,
-    );
+    commitView(current ? clearThreadView(current) : null);
   }, [commitView]);
 
   return {
