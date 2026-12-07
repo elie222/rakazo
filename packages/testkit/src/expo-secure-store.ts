@@ -26,14 +26,7 @@ export const deleteItemAsync = vi.fn(async (key: string): Promise<void> => {
 });
 export const isAvailableAsync = vi.fn(async () => true);
 
-const fakes = [
-  getItem,
-  setItem,
-  getItemAsync,
-  setItemAsync,
-  deleteItemAsync,
-  isAvailableAsync,
-];
+const fakes = [getItem, setItem, getItemAsync, setItemAsync, deleteItemAsync, isAvailableAsync];
 
 // pin-test-env.ts runs every registered reset before each test.
 const resets = Symbol.for("rakazo.test-stub-resets");
