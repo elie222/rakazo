@@ -434,8 +434,10 @@ export function useSpaceBootstrap({
   const { snapshotRef, commitSnapshot, setRoutines, setRoutinesBotId, bootstrappedThread } = thread;
   // Until the route names the chat reopened from cache, that chat stands in for it.
   const routeChat = botId || groupId ? undefined : startChat;
-  const refreshRosterRef = useRef<() => void>(() => {});
-  const [rosterSignals] = useState(() => createRosterSignals(() => refreshRosterRef.current()));
+  const refreshRosterRef = useRef<(own?: boolean) => void>(() => {});
+  const [rosterSignals] = useState(() =>
+    createRosterSignals((own) => refreshRosterRef.current(own)),
+  );
 
   function saveSeed(bootstrap: AppBootstrap, chat?: ChatTarget) {
     // With no space chosen the server picks one, so a shell reopened that way looks there too.
