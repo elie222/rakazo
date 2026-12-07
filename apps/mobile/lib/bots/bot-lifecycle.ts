@@ -12,7 +12,8 @@ import { notifyConversationCleared } from "../thread/conversation-cleared";
 
 // Deletion waits for computer teardown and storage cleanup as well as the database write.
 const BOT_DELETE_TIMEOUT_MS = 120_000;
-type DeletionVisit = { current: () => boolean; finished: () => void };
+type BotDeleted = (removedGroupIds: readonly string[], recoveryContext?: ApiRequestContext) => void;
+type DeletionVisit = { current: () => boolean; finished: () => void; onDeleted: BotDeleted };
 const pendingDeletions = new Map<number, Map<string, Set<DeletionVisit>>>();
 const deletionListeners = new Set<() => void>();
 
@@ -29,7 +30,7 @@ export function subscribeBotDeletion(listener: () => void) {
 
 export async function confirmDeleteBot(
   bot: { id: string; name: string },
-  onDeleted: (removedGroupIds: readonly string[], recoveryContext?: ApiRequestContext) => void,
+  onDeleted: BotDeleted,
   // False once the screen that asked has gone, so a late failure doesn't alert elsewhere.
   current: () => boolean = () => true,
   requestContext?: ApiRequestContext,
@@ -47,13 +48,13 @@ export async function confirmDeleteBot(
     session === currentSessionGeneration() &&
     (requestContext.sessionGeneration === undefined ||
       requestContext.sessionGeneration === session);
-  const visit = { current, finished };
+  const visit = { current, finished, onDeleted };
   function canStartDeletion() {
     if (!current() || !contextCurrent()) {
       finished();
       return false;
     }
-    // A reopened profile can report a failure from the in-flight delete.
+    // A reopened screen can update from the outcome of the in-flight delete.
     const visits = pendingDeletions.get(session)?.get(bot.id);
     if (!visits) return true;
     visits.add(visit);
@@ -91,8 +92,13 @@ export async function confirmDeleteBot(
       );
       if (!contextCurrent()) return;
       removeFromSearchInbox(bot.id);
-      if (result.alreadyRemoved) onDeleted(result.removedGroupIds ?? [], requestContext);
-      else onDeleted(result.removedGroupIds ?? []);
+      const removedGroupIds = result.removedGroupIds ?? [];
+      for (const observer of visits) {
+        // Keep the initiating caller's refresh even if its screen lost focus.
+        if (observer !== visit && !observer.current()) continue;
+        if (result.alreadyRemoved) observer.onDeleted(removedGroupIds, requestContext);
+        else observer.onDeleted(removedGroupIds);
+      }
     } catch (error) {
       if (contextCurrent() && [...visits].some((visit) => visit.current()))
         Alert.alert(t`Could not delete bot`, errorText(error, t`Try again.`));

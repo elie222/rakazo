@@ -84,37 +84,52 @@ describe("archived bot lifecycle", () => {
   });
 });
 
-it("shows a failed deletion to a reopened visit without asking again", async () => {
-  const bot = { id: "bot-fixture", name: "Fixture" };
-  const removal = deferred<never>();
-  const firstFinished = vi.fn();
-  const reopenedFinished = vi.fn();
-  let firstCurrent = true;
-  rpc.mockResolvedValueOnce([]).mockReturnValueOnce(removal.promise);
-  await confirmDeleteBot(bot, vi.fn(), () => firstCurrent, undefined, firstFinished);
-  alert.mock.calls[0]![2][1].onPress();
-  firstCurrent = false;
+it.each(["succeeded", "failed"] as const)(
+  "settles a deletion that %s for a reopened visit without asking again",
+  async (outcome) => {
+    const bot = { id: "bot-fixture", name: "Fixture" };
+    const result = { ok: true, removedGroupIds: ["removed-group"] };
+    const removal = deferred<typeof result>();
+    const firstDeleted = vi.fn();
+    const reopenedDeleted = vi.fn();
+    const firstFinished = vi.fn();
+    const reopenedFinished = vi.fn();
+    let firstCurrent = true;
+    rpc.mockResolvedValueOnce([]).mockReturnValueOnce(removal.promise);
+    await confirmDeleteBot(bot, firstDeleted, () => firstCurrent, undefined, firstFinished);
+    alert.mock.calls[0]![2][1].onPress();
+    firstCurrent = false;
 
-  try {
-    await confirmDeleteBot(bot, vi.fn(), () => true, undefined, reopenedFinished);
-    expect(alert).toHaveBeenCalledOnce();
-    expect(rpc.mock.calls.map(([procedure]) => procedure)).toEqual([
-      "bots/removePreview",
-      "bots/remove",
-    ]);
-    expect(hasPendingBotDeletion()).toBe(true);
-    expect(reopenedFinished).not.toHaveBeenCalled();
-  } finally {
-    removal.reject(new Error("offline"));
-    await removal.promise.catch(() => undefined);
-  }
+    try {
+      await confirmDeleteBot(bot, reopenedDeleted, () => true, undefined, reopenedFinished);
+      expect(alert).toHaveBeenCalledOnce();
+      expect(rpc.mock.calls.map(([procedure]) => procedure)).toEqual([
+        "bots/removePreview",
+        "bots/remove",
+      ]);
+      expect(hasPendingBotDeletion()).toBe(true);
+      expect(reopenedFinished).not.toHaveBeenCalled();
+    } finally {
+      if (outcome === "failed") removal.reject(new Error("offline"));
+      else removal.resolve(result);
+      await removal.promise.catch(() => undefined);
+    }
 
-  expect(alert).toHaveBeenCalledTimes(2);
-  expect(alert).toHaveBeenLastCalledWith("Could not delete bot", "Try again.");
-  expect(firstFinished).toHaveBeenCalledOnce();
-  expect(reopenedFinished).toHaveBeenCalledOnce();
-  expect(hasPendingBotDeletion()).toBe(false);
-});
+    if (outcome === "failed") {
+      expect(alert).toHaveBeenCalledTimes(2);
+      expect(alert).toHaveBeenLastCalledWith("Could not delete bot", "Try again.");
+      expect(firstDeleted).not.toHaveBeenCalled();
+      expect(reopenedDeleted).not.toHaveBeenCalled();
+    } else {
+      expect(alert).toHaveBeenCalledOnce();
+      expect(firstDeleted).toHaveBeenCalledExactlyOnceWith(result.removedGroupIds);
+      expect(reopenedDeleted).toHaveBeenCalledExactlyOnceWith(result.removedGroupIds);
+    }
+    expect(firstFinished).toHaveBeenCalledOnce();
+    expect(reopenedFinished).toHaveBeenCalledOnce();
+    expect(hasPendingBotDeletion()).toBe(false);
+  },
+);
 
 describe("group deletion", () => {
   it("asks with a named deletion title and retention message and removes nothing on cancel", () => {
