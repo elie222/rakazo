@@ -102,9 +102,11 @@ export function createInboxStyles() {
       paddingTop: 28,
     },
     newBot: {
-      alignItems: "center",
       paddingHorizontal: 20,
       paddingTop: 28,
+    },
+    newBotButton: {
+      height: 48,
     },
     row: {
       flexDirection: "row",

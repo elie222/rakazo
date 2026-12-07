@@ -143,8 +143,18 @@ vi.mock("../../../components/thread/header/thread-header-right", () => ({
 vi.mock("../../../components/bots/bot-member-picker", () => ({ BotMemberPicker: () => null }));
 vi.mock("../../../components/native/glass-title", () => ({ glassHeaderOptions: () => ({}) }));
 vi.mock("../../../components/native/native-action-button", () => ({
-  NativeActionButton: ({ label, onPress }: { label: string; onPress: () => void }) => (
-    <button type="button" onClick={onPress}>
+  NativeActionButton: ({
+    label,
+    onPress,
+    fill,
+    style,
+  }: {
+    label: string;
+    onPress: () => void;
+    fill?: boolean;
+    style?: CSSProperties;
+  }) => (
+    <button type="button" onClick={onPress} data-fill={fill ? "true" : "false"} style={style}>
       {label}
     </button>
   ),
@@ -252,6 +262,17 @@ describe("archived chats row", () => {
     expect(onNewBot).toHaveBeenCalledOnce();
     act(() => archived!.click());
     expect(mocks.router.push).toHaveBeenCalledWith("/archived-bots");
+  });
+
+  it("gives New bot a fixed height instead of leaving it to its content", () => {
+    act(() => root.render(<InboxListFooter onNewBot={vi.fn()} archivedCount={0} />));
+    const button = container.querySelector("button")!;
+    // A row of the native list measures its content through the row: a button left to its own
+    // size collapses to a tall, icon-only pill on iOS.
+    // It spans the row and keeps its own height, rather than being measured through the row.
+    expect(button.dataset.fill).toBe("true");
+    expect(button.style.height).toBe("48px");
+    expect(button.textContent).toBe("New bot");
   });
 
   it("offers no New bot once a Space has a chat", () => {
