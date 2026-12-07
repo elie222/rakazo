@@ -1,6 +1,6 @@
-/** Trims and collapses whitespace runs to one space. */
+/** Trims, collapses whitespace runs to one space, and composes accents (NFC). */
 export function normalizedTranscript(text: string): string {
-  return text.trim().replace(/\s+/g, " ");
+  return text.normalize("NFC").trim().replace(/\s+/g, " ");
 }
 
 /**
@@ -62,7 +62,8 @@ export function joinTranscript(left: string, right: string): string {
  */
 export function combineTranscript(prefix: string, speechText: string): string {
   const carried = normalizedTranscript(prefix);
-  const tail = speechText.trim();
+  // Recognizers may send an accent precomposed or as a combining mark; compare one form.
+  const tail = speechText.normalize("NFC").trim();
   if (!carried) return tail;
   if (!tail) return carried;
   if (startsWithWholePrefix(tail, carried)) return tail;

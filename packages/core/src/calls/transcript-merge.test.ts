@@ -2,6 +2,10 @@ import { describe, expect, it } from "vitest";
 import { combineTranscript, joinTranscript } from "./transcript-merge.js";
 
 describe("combineTranscript", () => {
+  it("matches an accent sent precomposed in one session and combining in the next", () => {
+    expect(combineTranscript("un caf\u00e9", "un cafe\u0301 demain")).toBe("un caf\u00e9 demain");
+  });
+
   it("joins a short prefix that is not a whole word in the replayed text", () => {
     expect(combineTranscript("we", "welcome")).toBe("we welcome");
   });
@@ -31,7 +35,7 @@ describe("combineTranscript", () => {
     expect(combineTranscript("na", "naïve")).toBe("na naïve");
     expect(combineTranscript("a", "a𐐀")).toBe("a a𐐀");
     expect(combineTranscript("a𐐀", "a𐐀 more")).toBe("a𐐀 more");
-    expect(combineTranscript("a", "a\u0301gua")).toBe("a a\u0301gua");
+    expect(combineTranscript("a", "a\u0301gua")).toBe("a \u00e1gua");
   });
 
   it("does not repeat carried Japanese text in the restarted session", () => {
@@ -86,6 +90,6 @@ describe("joinTranscript", () => {
     expect(joinTranscript("今日は", "OK")).toBe("今日は OK");
     expect(joinTranscript("今日は雨。", "明日は晴れ")).toBe("今日は雨。明日は晴れ");
     expect(joinTranscript("你好，", "世界")).toBe("你好，世界");
-    expect(joinTranscript("か\u3099", "く")).toBe("か\u3099く");
+    expect(joinTranscript("か\u3099", "く")).toBe("がく");
   });
 });
