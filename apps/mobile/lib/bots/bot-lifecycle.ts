@@ -12,7 +12,8 @@ import { notifyConversationCleared } from "../thread/conversation-cleared";
 
 // Deletion waits for computer teardown and storage cleanup as well as the database write.
 const BOT_DELETE_TIMEOUT_MS = 120_000;
-const pendingDeletions = new Map<number, Set<string>>();
+type DeletionVisit = { current: () => boolean; finished: () => void };
+const pendingDeletions = new Map<number, Map<string, Set<DeletionVisit>>>();
 const deletionListeners = new Set<() => void>();
 
 export function hasPendingBotDeletion() {
@@ -41,9 +42,25 @@ export async function confirmDeleteBot(
     finished();
     return;
   }
+  const session = currentSessionGeneration();
   const contextCurrent = () =>
-    requestContext.sessionGeneration === undefined ||
-    requestContext.sessionGeneration === currentSessionGeneration();
+    session === currentSessionGeneration() &&
+    (requestContext.sessionGeneration === undefined ||
+      requestContext.sessionGeneration === session);
+  const visit = { current, finished };
+  function canStartDeletion() {
+    if (!current() || !contextCurrent()) {
+      finished();
+      return false;
+    }
+    // A reopened profile can report a failure from the in-flight delete.
+    const visits = pendingDeletions.get(session)?.get(bot.id);
+    if (!visits) return true;
+    visits.add(visit);
+    return false;
+  }
+  if (!canStartDeletion()) return;
+
   // Native alerts cannot update their message: resolve the preview before opening one.
   let groupWarning = "";
   try {
@@ -57,24 +74,13 @@ export async function confirmDeleteBot(
     groupWarning = botRemovalWarning(null);
   }
 
-  if (!current() || !contextCurrent()) {
-    finished();
-    return;
-  }
+  if (!canStartDeletion()) return;
 
   const remove = async (deleteMemories: boolean) => {
-    if (!current() || !contextCurrent()) {
-      finished();
-      return;
-    }
-    const session = currentSessionGeneration();
-    const pending = pendingDeletions.get(session) ?? new Set<string>();
-    // A bot can be reached from the inbox and its profile at the same time.
-    if (pending.has(bot.id)) {
-      finished();
-      return;
-    }
-    pending.add(bot.id);
+    if (!canStartDeletion()) return;
+    const pending = pendingDeletions.get(session) ?? new Map<string, Set<DeletionVisit>>();
+    const visits = new Set([visit]);
+    pending.set(bot.id, visits);
     pendingDeletions.set(session, pending);
     for (const listener of deletionListeners) listener();
     try {
@@ -88,13 +94,13 @@ export async function confirmDeleteBot(
       if (result.alreadyRemoved) onDeleted(result.removedGroupIds ?? [], requestContext);
       else onDeleted(result.removedGroupIds ?? []);
     } catch (error) {
-      if (current() && contextCurrent())
+      if (contextCurrent() && [...visits].some((visit) => visit.current()))
         Alert.alert(t`Could not delete bot`, errorText(error, t`Try again.`));
     } finally {
       pending.delete(bot.id);
       if (!pending.size) pendingDeletions.delete(session);
       for (const listener of deletionListeners) listener();
-      finished();
+      for (const visit of visits) visit.finished();
     }
   };
 
