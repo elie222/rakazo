@@ -5,6 +5,7 @@ export function pluralCategory(locale: string, count: number): Intl.LDMLPluralRu
   const language = locale.split("-")[0];
   if (
     language === "zh" ||
+    language === "id" ||
     language === "ja" ||
     language === "ko" ||
     language === "th" ||
