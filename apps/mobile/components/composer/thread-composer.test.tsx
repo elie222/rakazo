@@ -231,7 +231,6 @@ vi.mock("expo", () => ({
         ),
       ),
 }));
-vi.mock("expo-secure-store", () => ({ getItemAsync: vi.fn(), setItemAsync: vi.fn() }));
 
 vi.mock("@expo/ui/community/menu", () => ({
   MenuView: ({ children }: { children?: ReactNode }) => children,

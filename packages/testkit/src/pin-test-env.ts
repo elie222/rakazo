@@ -1,11 +1,17 @@
 import { randomUUID } from "node:crypto";
-import { afterAll, afterEach, vi } from "vitest";
+import { afterAll, afterEach, beforeEach, vi } from "vitest";
 import { pinLocalSecretStore } from "./pin-secret-store.js";
 
 // Files that share loaded modules must not leave fake timers behind for the next file. Vitest
 // undoes spies and stubs only before each test, so a file's last ones are undone here as well.
 afterEach(() => {
   vi.useRealTimers();
+});
+// Stand-ins for native modules (aliased in vitest.config.ts) start each test from their defaults.
+const stubResets = Symbol.for("rakazo.test-stub-resets");
+beforeEach(() => {
+  const resets = (globalThis as { [stubResets]?: Map<string, () => void> })[stubResets];
+  for (const reset of resets?.values() ?? []) reset();
 });
 afterAll(() => {
   vi.restoreAllMocks();
