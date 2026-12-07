@@ -65,6 +65,7 @@ import {
   ANSWERED_ON_RESUME,
   buildTurnCheckpoint,
   isTurnEndingAfterToolBatch,
+  NEWER_MESSAGE_SKIPPED_RESULT,
   serializeCapturedTurnCheckpoint,
   shouldRecordFinishedToolCall,
 } from "./pi-runtime-checkpoint.js";
@@ -1106,10 +1107,29 @@ export class PiAgentRuntime implements AgentRuntime {
               }
             }
             restoringCalls = true;
+            // A message the person sent while the turn was paused changes what comes next, so
+            // the calls the paused batch had not started yet wait for the model to read it.
+            const newerMessage = initialSteering.some(
+              (item) => !representedHistoryIds.has(item.messageId),
+            );
             for (const message of [...history]) {
               if (message.role !== "assistant") continue;
               for (const call of message.content) {
                 if (call.type !== "toolCall" || !unresolved.has(call)) continue;
+                if (newerMessage && call.id !== restored.pendingToolCallId) {
+                  const skipped: Message = {
+                    role: "toolResult",
+                    toolCallId: call.id,
+                    toolName: call.name,
+                    content: [{ type: "text", text: JSON.stringify(NEWER_MESSAGE_SKIPPED_RESULT) }],
+                    isError: true,
+                    timestamp: Date.now(),
+                  };
+                  agent.state.messages.push(skipped);
+                  unresolved.delete(call);
+                  await piSession?.appendMessage(skipped);
+                  continue;
+                }
                 const tool = tools.find((candidate) => candidate.name === call.name);
                 if (!tool) throw new Error("Pending checkpoint tool is no longer available");
                 const interaction =

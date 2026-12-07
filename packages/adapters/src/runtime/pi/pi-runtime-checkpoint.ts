@@ -10,6 +10,13 @@ import { computerSelection } from "./tools/pi-runtime-computer-mode.js";
 
 export const ANSWERED_ON_RESUME = new Set(["ask_user", "request_takeover"]);
 
+/** What a call of a paused batch returns when a newer message from the person came first. */
+export const NEWER_MESSAGE_SKIPPED_RESULT = {
+  error:
+    "Not run: the user sent a new message before this call started. Follow their newest message; call it again only if it still applies.",
+  skipped: true,
+} as const;
+
 export interface TurnStopState {
   pausePending: boolean;
   terminatedReply: string | undefined;
