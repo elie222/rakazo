@@ -1,6 +1,6 @@
 import { Trans } from "@lingui/react/macro";
 import type { Bot } from "@rakazo/contracts";
-import { DEFAULT_NEW_BOT_AVATAR_SET, hasLab } from "@rakazo/contracts";
+import { hasLab } from "@rakazo/contracts";
 import { chatWoke } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import { Button } from "@rakazo/ui-web";
@@ -28,7 +28,9 @@ import type { RpcClient } from "../lib/query/rpc";
 import { createSpaceRpc, selectedSpaceId } from "../lib/query/rpc";
 import { SpaceRpcProvider } from "../lib/query/space-rpc";
 import { InboundOriginProvider } from "../lib/routines/inbound-url";
+import { useRailSpaceSwitch } from "./shell/app-rail";
 import type { CreateBotDialogInput } from "./shell/bots/create-bot-dialog";
+import { createBotInSpace } from "./shell/bots/create-bot-in-space";
 import { useTeaching } from "./shell/bots/use-teaching";
 import { ChatColumn } from "./shell/chat/chat-column";
 import { useChatMenu } from "./shell/chat/chat-context-menu";
@@ -85,7 +87,7 @@ import { useReportedUiLocale } from "./shell/use-reported-ui-locale";
 import { useRightPanel, useRightPanelRestore } from "./shell/use-right-panel";
 import { useRoutineEditor } from "./shell/use-routine-editor";
 import { useRoutineList } from "./shell/use-routine-list";
-import { useShellNavigation } from "./shell/use-shell-navigation";
+import { chatAlertRoute, useShellNavigation } from "./shell/use-shell-navigation";
 import { useShellReadyMarks } from "./shell/use-shell-ready-marks";
 import { useShellSettings } from "./shell/use-shell-settings";
 import { useShellShortcutActions } from "./shell/use-shell-shortcut-actions";
@@ -197,6 +199,7 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
   const [panelCoversChat, setPanelCoversChat] = useState(false);
   const [panelOverlays, setPanelOverlays] = useState(false);
   const pages = usePagesForChat();
+  const openSpaceChatRef = useRef<(spaceId: string, path: string) => void>(() => {});
   const sidebar = useSidebarView({
     userId,
     isMobile: isMobileSidebar,
@@ -207,6 +210,7 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
     botSections,
     searchQuery: search.query,
     now: snoozeNow,
+    openSpaceChat: openSpaceChatRef,
   });
   const { inGroup, routeChat, active, activeGroup, activeBotId, activeGroupId, userBubble } =
     useActiveChat({ botId, groupId, startChat, bots, groups, now: snoozeNow });
@@ -221,7 +225,6 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
   const { computerOpen, setComputerOpen, commitComputer } = computerState;
   useReportedUiLocale(rpc, bootstrapMe?.locale);
   const dialogs = useShellDialogs();
-  const openSpaceChatRef = useRef<(spaceId: string, path: string) => void>(() => {});
   const rosterSignals = useSpaceBootstrap({
     roster,
     thread,
@@ -247,7 +250,7 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
       notificationSounds: me?.chatPreferences?.notificationSounds,
       openChat: (alert) => {
         setMobileSidebarOpen(false);
-        navigate(alert.groupId ? `/app/g/${alert.groupId}` : `/app/${alert.botId}`);
+        navigate(chatAlertRoute(alert));
       },
       meId: userId,
       groupsRef,
@@ -402,6 +405,7 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
   useLayoutEffect(() => {
     openSpaceChatRef.current = openSpaceChat;
   }, [openSpaceChat]);
+  useRailSpaceSwitch(openSpaceChat);
 
   const view = useTranscriptView({
     snapshot,
@@ -558,8 +562,8 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
   const { replyToMessage, quoteMessage, markMessageUnread } = useMessageActions({
     activeId: active?.id,
     groupId,
-    setReplyTarget: composer.setReplyTarget,
-    setReplyQuote: composer.setReplyQuote,
+    replyToMessage: composer.replyToMessage,
+    addQuote: composer.addQuote,
     focusComposer,
     quoteBlocked: computerOpen || mobileSidebarOpen || Boolean(isMobileSidebar && panel),
     markBotUnread: read.markBotUnread,
@@ -604,15 +608,20 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
     navigate(`/app/${bot.id}`);
     setPanel(null);
   }
-
-  async function createBot(input: CreateBotDialogInput, client: RpcClient) {
-    const isFirstBot = botsRef.current.length === 0;
-    const bot = await client.bots.create({ ...input, notifyOnFinish: true });
+  function openAndRefreshBot(bot: Bot) {
     openCreatedBot(bot);
-    dialogs.setCreateBotOpen(false);
-    await composer.startFocusPrompt(bot.id, isFirstBot);
-    await bestEffort("refresh bots after creating one", refreshBots());
+    void bestEffort("refresh bots after opening one", refreshBots());
   }
+
+  const createBot = (input: CreateBotDialogInput, client: RpcClient) =>
+    createBotInSpace(input, client, {
+      navigationRevision,
+      openSpaceChat,
+      openCreatedBot,
+      refreshBots,
+      startFocusPrompt: composer.startFocusPrompt,
+      closeDialog: () => dialogs.setCreateBotOpen(false),
+    });
 
   const chatMenu = useChatMenu({
     bots,
@@ -745,6 +754,8 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
       />
 
       <ChatColumn
+        pinTarget={groupId ? { groupId } : active ? { botId: active.id } : undefined}
+        onJumpToMessage={jumpToReplyMessage}
         drawerOpen={mobileSidebarOpen}
         covered={panelCoversChat}
         findOpen={findOpen}
@@ -914,7 +925,8 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
           refreshBots={refreshBots}
           closeMobileSidebar={() => setMobileSidebarOpen(false)}
           createBot={createBot}
-          botAvatarSet={bootstrapMe?.botAvatarSet ?? DEFAULT_NEW_BOT_AVATAR_SET}
+          me={bootstrapMe}
+          spaces={spaces}
           discardChatAttachments={composer.discardThreadAttachments}
           clearOpenThread={thread.clearOpenThread}
           deleteRoutineDialogProps={deleteRoutineDialogProps}
@@ -927,10 +939,7 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
           stdioEnabled={bootstrapMe?.mcpStdioEnabled === true}
           messagingEnabled={messagingSurfaceEnabled}
           onConnectedAppsChange={setFooterLogos}
-          onOpenBot={(bot) => {
-            openCreatedBot(bot);
-            void bestEffort("refresh bots after opening one", refreshBots());
-          }}
+          onOpenBot={openAndRefreshBot}
         />
       </Suspense>
 
@@ -958,6 +967,7 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
           active={active}
           peerBot={view.resolveBot}
           openNewSpace={() => dialogs.setNewSpaceOpen(true)}
+          onOpenBot={openAndRefreshBot}
         />
       </Suspense>
 
@@ -992,7 +1002,6 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
     </BotsSidebarLayout>
   );
 
-  // Render nothing until the first bot list lands so the chat chrome does not flash a bot-less state.
   return (
     <SpaceRpcProvider spaceId={shellSpaceId}>
       {initialBotsLoaded || initialLoadFailed ? (

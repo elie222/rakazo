@@ -9,7 +9,7 @@ import {
 } from "@rakazo/core";
 import { fetchFresh } from "@rakazo/core/query";
 import { Redirect, useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
-import { useCallback, useContext, useEffect, useState } from "react";
+import { useCallback, useContext, useEffect, useState, useSyncExternalStore } from "react";
 import {
   AccessibilityInfo,
   ActivityIndicator,
@@ -28,8 +28,11 @@ import Svg, { Path } from "react-native-svg";
 import { NativeActionButton } from "../components/native/native-action-button";
 import { SocialSignInButtons } from "../components/settings/social-sign-in-buttons";
 import { currentApiBase } from "../lib/api/api";
+import { switchAccount } from "../lib/api/api-server";
 import { displayApiHost, usesCustomApiBase } from "../lib/api/endpoint";
-import { loadSessionToken } from "../lib/api/session";
+import { serverHeaders } from "../lib/api/server-headers";
+import { parkedAccounts, subscribeParkedAccounts } from "../lib/api/server-sessions";
+import { settledSessionToken } from "../lib/api/session";
 import { credentialIssueText, errorText } from "../lib/api/user-error";
 import type { PasswordResetCapabilities } from "../lib/auth/api-auth";
 import {
@@ -80,6 +83,9 @@ export default function SignIn() {
   const [codeSent, setCodeSent] = useState(false);
   const [emailStep, setEmailStep] = useState(false);
   const [passkeys, setPasskeys] = useState(false);
+  // Adding an account parks the one in use; until another signs in, it is one tap away.
+  const parked = useSyncExternalStore(subscribeParkedAccounts, parkedAccounts);
+  const returnTo = parked.find((account) => account.apiBase === apiBase);
 
   useEffect(() => {
     setPasswordVisible(false);
@@ -95,12 +101,18 @@ export default function SignIn() {
     }, []),
   );
 
+  // A switch on the Server screen can bring back a session kept for the server chosen.
   useEffect(() => {
-    void loadSessionToken().then((token) => {
+    let active = true;
+    void settledSessionToken().then((token) => {
+      if (!active) return;
       setHasSession(Boolean(token));
       setReady(true);
     });
-  }, []);
+    return () => {
+      active = false;
+    };
+  }, [apiBase]);
 
   useEffect(() => {
     let active = true;
@@ -263,6 +275,25 @@ export default function SignIn() {
     }
   }
 
+  async function returnToAccount() {
+    if (pending || !returnTo) return;
+    // A session the server rejected keeps its unsent messages until another one starts.
+    if (!(await confirmUnsentSendLoss("account-switch"))) return;
+    setPending(true);
+    setError(null);
+    try {
+      const switched = await switchAccount(
+        { apiBase, headers: serverHeaders(apiBase) },
+        returnTo.userId,
+      );
+      if (!switched.ok) setError(switched.error);
+      else if (await settledSessionToken()) await openApp();
+      else setError(t`Could not continue`);
+    } finally {
+      setPending(false);
+    }
+  }
+
   const custom = usesCustomApiBase(apiBase);
   // Inside the card, fields take the page color: the muted fill matches the card.
   const fieldBackground = presented ? tokens.background : tokens.muted;
@@ -369,7 +400,7 @@ export default function SignIn() {
                       marginTop: 8,
                     }}
                   >
-                    {t`Persistent AI teammates that do real work`}
+                    {t`Your team of AI bots`}
                   </Text>
                 ) : null}
                 {resetSent ? (
@@ -686,6 +717,19 @@ export default function SignIn() {
                 )}
               </View>
             </ScrollView>
+            {returnTo ? (
+              <Pressable
+                accessibilityRole="button"
+                disabled={pending}
+                hitSlop={12}
+                onPress={() => void returnToAccount()}
+                style={{ alignItems: "center", paddingHorizontal: 24, paddingTop: 8 }}
+              >
+                <Text style={{ color: tokens.mutedForeground, fontSize: 13 }}>
+                  {t`Back to ${ph({ email: returnTo.email })}`}
+                </Text>
+              </Pressable>
+            ) : null}
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={

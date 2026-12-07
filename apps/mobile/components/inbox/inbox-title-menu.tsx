@@ -2,7 +2,7 @@ import type { MenuAction } from "@expo/ui/community/menu";
 import { MenuView } from "@expo/ui/community/menu";
 import { typeScale } from "@rakazo/ui-tokens";
 import { ActivityIndicator, StyleSheet, Text, View } from "react-native";
-import { resolveMobileAppearance } from "../../lib/appearance/appearance";
+import { mobileTokens, resolveMobileAppearance } from "../../lib/appearance/appearance";
 import { native, useThemedStyles } from "../../lib/native/native";
 import { NativeSymbol } from "../native/native-symbol";
 
@@ -14,6 +14,7 @@ export function InboxTitleMenu({
   label = title,
   hint,
   busy = false,
+  unread = false,
 }: {
   title: string;
   actions: MenuAction[];
@@ -22,6 +23,7 @@ export function InboxTitleMenu({
   label?: string;
   hint?: string;
   busy?: boolean;
+  unread?: boolean;
 }) {
   const styles = useThemedStyles(createStyles);
   return (
@@ -43,6 +45,7 @@ export function InboxTitleMenu({
         <Text numberOfLines={1} style={styles.name}>
           {title}
         </Text>
+        {unread ? <View style={styles.unreadDot} /> : null}
         {busy ? (
           <ActivityIndicator size="small" />
         ) : (
@@ -60,6 +63,7 @@ export function InboxTitleMenu({
 }
 
 function createStyles() {
+  const tokens = mobileTokens();
   return StyleSheet.create({
     anchor: { flexShrink: 1, minWidth: 0, maxWidth: "100%" },
     title: {
@@ -78,5 +82,6 @@ function createStyles() {
       fontWeight: "600",
       flexShrink: 1,
     },
+    unreadDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: tokens.unread },
   });
 }

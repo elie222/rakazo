@@ -47,6 +47,7 @@ function harness() {
   ]);
   const deps = {
     prisma: {
+      space: { findUnique: async () => null },
       bot: { findMany: findBots },
       routine: { findMany: findRoutines },
       spaceMember: { findMany: findOwners },

@@ -9,6 +9,7 @@ import { withReplyToolOutcomes } from "../lifecycle/run-progress.js";
 import { toolCompletionOutcome } from "./tool-completion-audit.js";
 import {
   historyReplaysOutsideContent,
+  IMAGE_NOT_KEPT,
   keepToolStepResult,
   keptToolArguments,
   keptToolResult,
@@ -236,7 +237,7 @@ describe("tool step outcomes", () => {
       spawn: false,
       skill: false,
       bot_message: false,
-      webhook: false,
+      webhook: true,
       cloud_agent: false,
       purchase: false,
       media: false,
@@ -244,6 +245,7 @@ describe("tool step outcomes", () => {
       tickets: false,
       helper: false,
       helper_result: false,
+      phone_call: false,
     };
     expect(Object.keys(expected).sort()).toEqual([...RUN_TRIGGERS].sort());
     for (const trigger of RUN_TRIGGERS)
@@ -303,6 +305,40 @@ describe("tool step outcomes", () => {
     expect(reply.toolStepCalls.get(`call-${calls - 1}`)).toEqual({ arguments: "{}" });
     // Each kept result may add its short "characters not kept" marker to its share.
     expect(reply.keptResultChars).toBeLessThanOrEqual(TOOL_REPLY_RESULTS_MAX_CHARS + 100);
+  });
+
+  it("still says a call returned an image once the reply's result budget is spent", () => {
+    const reply = {
+      toolStepCalls: new Map([["call-1", { arguments: "{}" }]]),
+      keptResultChars: TOOL_REPLY_RESULTS_MAX_CHARS,
+    } as unknown as ReplyState;
+    keepToolStepResult(
+      reply,
+      {
+        ...base,
+        name: "read_file",
+        result: {
+          content: [
+            { type: "text", text: '{"path":"cat.png"}' },
+            { type: "image", data: "AA==", mimeType: "image/png" },
+          ],
+        },
+      },
+      [],
+    );
+    expect(reply.toolStepCalls.get("call-1")).toEqual({ arguments: "{}", result: IMAGE_NOT_KEPT });
+    // Text that only quotes the marker is not an image.
+    reply.toolStepCalls.set("call-2", { arguments: "{}" });
+    keepToolStepResult(
+      reply,
+      {
+        ...base,
+        executionId: "call-2",
+        result: { content: [{ type: "text", text: IMAGE_NOT_KEPT }] },
+      },
+      [],
+    );
+    expect(reply.toolStepCalls.get("call-2")).toEqual({ arguments: "{}" });
   });
 
   it("starts a run as having read outside content when history replays a kept outside result", () => {

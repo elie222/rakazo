@@ -35,6 +35,10 @@ const bots = vi.hoisted(() => ({
 }));
 const spaces = vi.hoisted(() => ({ list: vi.fn() }));
 const spaceSettings = vi.hoisted(() => ({ overrides: vi.fn() }));
+// A deployment that names no credential provider.
+const credentialProviders = vi.hoisted(() => ({
+  status: vi.fn(async () => ({ available: false, origins: [], connections: [] })),
+}));
 type ListedBot = { id: string; name: string; color: string };
 /** Every Space's bots as the account vault offers them: here, this Space's active and archived. */
 const everyBot = async (spaceName = "Home") => [
@@ -83,9 +87,9 @@ vi.mock("../account/ConfirmIdentityDialog", async () => {
 });
 
 vi.mock("../../lib/query/rpc", () => ({
-  rpc: { vault, bots, spaces, spaceSettings },
-  rpcForSpace: () => ({ vault, bots, spaces, spaceSettings }),
-  createSpaceRpc: () => ({ vault, bots, spaces, spaceSettings }),
+  rpc: { vault, bots, spaces, spaceSettings, credentialProviders },
+  rpcForSpace: () => ({ vault, bots, spaces, spaceSettings, credentialProviders }),
+  createSpaceRpc: () => ({ vault, bots, spaces, spaceSettings, credentialProviders }),
   selectedSpaceId: () => null,
 }));
 vi.mock("@lingui/react/macro", () => {
@@ -1607,7 +1611,7 @@ describe("VaultSettings item details", () => {
     });
     await act(flush);
     // The first login was saved before the server failed on the second.
-    vault.import.mockRejectedValueOnce(new Error("Internal server error"));
+    vault.import.mockRejectedValueOnce(new Error("Vault is full"));
     const saved = item({
       name: "a",
       origin: "https://a.example.com",
@@ -1620,7 +1624,7 @@ describe("VaultSettings item details", () => {
     // Two sentences on two lines: joining them would need punctuation each language writes its way.
     const alert = find("vault-import-page")?.querySelector("[role=alert]");
     expect(alert?.textContent).toBe(
-      "Internal server error\nSome logins may have been saved. Importing the file again skips them.",
+      "Vault is full\nSome logins may have been saved. Importing the file again skips them.",
     );
     expect(alert?.className).toContain("whitespace-pre-line");
     const counts = [...document.querySelectorAll("[data-testid=vault-import-count]")].map(

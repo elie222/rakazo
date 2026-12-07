@@ -43,6 +43,7 @@ const routine = {
   githubEnabled: false,
   messageProvider: null,
   emailSenders: null,
+  eventFilters: {},
   modelProvider: null,
   modelId: null,
   thinkingLevel: null,
@@ -270,4 +271,31 @@ it("lets the owner clear arguments saved for an MCP event that stopped accepting
     name,
     arguments: {},
   });
+});
+
+it("shows each trigger's words in its own card", async () => {
+  await render({
+    ...routine,
+    messageProvider: "slack",
+    webhookEnabled: true,
+    eventFilters: { chat: { contains: ["invoice"] } },
+  } as Routine);
+  const fields = [...document.querySelectorAll<HTMLInputElement>("input[placeholder]")].filter(
+    (input) => input.id.endsWith("-contains"),
+  );
+  expect(fields.map((input) => [input.id.split("-").at(-2), input.value])).toEqual([
+    ["webhook", ""],
+    ["chat", "invoice"],
+  ]);
+});
+
+it("lists a trigger's field conditions in its card and removes one", async () => {
+  await render({
+    ...routine,
+    webhookEnabled: true,
+    eventFilters: { webhook: { where: { "data.status": ["past_due"] } } },
+  } as Routine);
+  expect(document.body.textContent).toContain('data.status has "past_due"');
+  await act(async () => button(`Remove the condition data.status has "past_due"`).click());
+  expect(latestDraft.eventWhere).toEqual({ webhook: {} });
 });

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  chartViewerDocument,
   PAGE_COPY_MAX_LENGTH,
   pageAskRequest,
   pageCopyRequest,
@@ -78,6 +79,17 @@ describe("pageStateRequest", () => {
     expect(pageStateRequest({ type: "rakazo-page:state", values: halves })).toBeNull();
     expect(pageStateRequest({ type: "rakazo-page:copy", values: { note: "x" } })).toBeNull();
   });
+});
+
+it("preserves chart labels as JSON inside the sandboxed document", () => {
+  const data = [{ name: "</script>", value: 42 }];
+  const spec = { title: "< 50", marks: [{ type: "barY" }] };
+  const html = chartViewerDocument("", { kind: "chart", name: "Example", spec, data }, "dark");
+  const start = '<script id="chart-data" type="application/json">';
+  const boot = html.slice(html.indexOf(start) + start.length, html.indexOf("</script>"));
+  expect(boot).not.toContain("<");
+  expect(JSON.parse(boot)).toEqual({ spec, data });
+  expect(html).toContain(SANDBOXED_ARTIFACT_CSP);
 });
 
 describe("pageViewerDocument", () => {

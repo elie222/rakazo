@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import { i18n } from "@lingui/core";
+import { MCP_OAUTH_CLIENT_REQUIRED } from "@rakazo/contracts";
 import { deferred, flush } from "@rakazo/core/test-async";
 import { useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
@@ -14,7 +15,11 @@ import { formRead, queryClient, rpcQuery } from "../query/query";
 
 const back = vi.fn();
 const alert = vi.hoisted(() => vi.fn());
+const clipboard = vi.hoisted(() => ({ copy: vi.fn(async () => true) }));
+const openExternalUrl = vi.hoisted(() => vi.fn(async () => undefined));
 const navigation = vi.hoisted(() => ({ options: {} as Record<string, unknown> }));
+vi.mock("expo-clipboard", () => ({ setStringAsync: clipboard.copy }));
+vi.mock("../platform/open-url", () => ({ openExternalUrl }));
 vi.mock("../api/api", () => ({
   rpc: vi.fn(),
   currentApiBase: () => "https://app.example.test",
@@ -31,6 +36,8 @@ vi.mock("../layout/side-insets", () => ({ useSideInsets: () => ({}) }));
 vi.mock("../native/announce", () => ({ announceToScreenReader: vi.fn() }));
 vi.mock("../native/native", () => ({
   native: {},
+  useMobileTokens: () => ({}),
+  useResolvedAppearance: () => "light",
   useThemedStyles: (factory: () => unknown) => factory(),
 }));
 vi.mock("../api/user-error", () => ({
@@ -40,7 +47,8 @@ vi.mock("../native/native-controls", () => ({ iosAtLeast: () => false }));
 vi.mock("../query/screen-query", async () => {
   const { queryClient } = await import("../query/query");
   return {
-    useScreenQuery: (read: Parameters<typeof useQuery>[0]) => useQuery(read, queryClient),
+    useScreenQuery: (read: Parameters<typeof useQuery>[0], options?: { enabled?: boolean }) =>
+      useQuery({ ...read, enabled: options?.enabled }, queryClient),
   };
 });
 vi.mock("expo-router", () => ({
@@ -51,6 +59,9 @@ vi.mock("expo-router", () => ({
   useRouter: () => ({ back }),
 }));
 vi.mock("../../components/bots/bot-avatar", () => ({ BotAvatar: () => null }));
+vi.mock("@expo/ui/community/menu", () => ({
+  MenuView: ({ children }: { children: ReactNode }) => <div>{children}</div>,
+}));
 vi.mock("../../components/native/native-symbol", () => ({ NativeSymbol: () => <i>✓</i> }));
 vi.mock("../../components/native/native-action-button", () => ({
   NativeActionButton: ({
@@ -85,6 +96,7 @@ vi.mock("../../components/native/native-segmented-control", () => ({
   ),
 }));
 vi.mock("../../components/settings/settings-group", () => ({
+  SettingsFooter: ({ children }: { children: string }) => <p>{children}</p>,
   SettingsGroup: ({ children }: { children?: ReactNode }) => <section>{children}</section>,
   SettingsInputRow: ({
     accessibilityLabel,
@@ -122,19 +134,24 @@ vi.mock("../../components/settings/settings-group", () => ({
   ),
   SettingsRow: ({
     title,
+    detail,
     value,
     trailing,
     disabled,
+    accessibilityLabel,
     onPress,
   }: {
     title: string;
+    detail?: string;
     value?: string;
     trailing?: ReactNode;
     disabled?: boolean;
+    accessibilityLabel?: string;
     onPress?: () => void;
   }) => (
-    <button type="button" disabled={disabled} onClick={onPress}>
+    <button type="button" aria-label={accessibilityLabel} disabled={disabled} onClick={onPress}>
       {value === undefined ? title : `${title}: ${value}`}
+      {detail ? ` (${detail})` : ""}
       {trailing}
     </button>
   ),
@@ -143,6 +160,7 @@ vi.mock("react-native", () => {
   const View = ({ children }: { children?: ReactNode }) => <div>{children}</div>;
   return {
     View,
+    Pressable: View,
     ScrollView: View,
     Text: View,
     ActivityIndicator: () => <span role="status" />,
@@ -196,6 +214,16 @@ beforeEach(() => {
         { id: "bot-old", name: "Retired", archivedAt: "2026-10-01T00:00:00.000Z" },
       ];
     if (path === "mcp/assignments/all") return [];
+    if (path === "mcp/servers/tools")
+      return [
+        {
+          name: "create_issue",
+          description: "Create an issue",
+          approvalKey: "mcp__tracker__create_issue",
+        },
+      ];
+    if (path === "approvalRules/effective")
+      return { target: { scope: "account", spaceId: "space-1" }, rules: [], mode: "ask" };
     return server;
   }) as never);
   container = document.createElement("div");
@@ -243,7 +271,13 @@ const writes = () =>
   vi
     .mocked(rpc)
     .mock.calls.filter(
-      ([path]) => !["mcp/servers/list", "bots/list", "mcp/assignments/all"].includes(path),
+      ([path]) =>
+        ![
+          "mcp/servers/list",
+          "bots/list",
+          "mcp/assignments/all",
+          "approvalRules/effective",
+        ].includes(path),
     )
     .map(([path, body]) => [path, body]);
 
@@ -305,6 +339,27 @@ it("tests the connection", async () => {
   await tap("Test connection");
   await act(flush);
   expect(writes()).toEqual([["mcp/servers/test", { id: "srv-1" }]]);
+});
+
+it("lists the server's tools for their approvals only once they are opened", async () => {
+  await render();
+  expect(writes()).toEqual([]);
+  await tap("Tool permissions");
+  await act(flush);
+  expect(writes()).toEqual([["mcp/servers/tools", { id: "srv-1" }]]);
+  expect(container.textContent).toContain("Create issue");
+  expect(container.textContent).toContain("Default");
+});
+
+it("lets the server's startup deadline govern the tools request", async () => {
+  await render();
+  await tap("Tool permissions");
+  await act(flush);
+  expect(vi.mocked(rpc)).toHaveBeenCalledWith(
+    "mcp/servers/tools",
+    { id: "srv-1" },
+    expect.objectContaining({ timeoutMs: null }),
+  );
 });
 
 const updates = () =>
@@ -403,11 +458,17 @@ it("marks Advanced only when the server uses one of its settings", async () => {
   expect(container.textContent).not.toContain("In use");
 });
 
-it("does not show the stored OAuth client ID", async () => {
+it("shows the stored OAuth client ID and removes the client when it is cleared", async () => {
   server = { ...remote, oauthClientId: "stored-client" };
   await render();
   await tap("Advanced: In use");
-  expect(container.innerHTML).not.toContain("stored-client");
+  const clientId = container.querySelector(
+    'input[aria-label="OAuth client ID (optional)"]',
+  ) as HTMLInputElement;
+  expect(clientId.value).toBe("stored-client");
+  await type("OAuth client ID (optional)", "");
+  expect(await save()).toBe(true);
+  expect(updates()).toEqual([expect.objectContaining({ oauthClient: null })]);
 });
 
 it("saves new settings and bot access in one write", async () => {
@@ -480,4 +541,37 @@ it("offers no bot choice for an organization's server its admin manages", async 
   await render();
   expect(container.textContent).toContain("Advanced");
   expect(container.textContent).not.toContain("All bots");
+});
+
+it("auto-opens Advanced when a server needs an OAuth client, shows copyable Redirect URI, and links known issuers", async () => {
+  server = {
+    ...remote,
+    headerKeys: [],
+    oauthClientId: null,
+    oauthAuthorizationServer: "https://accounts.google.com",
+    oauthRedirectUri: "https://deploy.example.test/mcp/oauth/callback",
+    health: {
+      status: "error",
+      message: "Incompatible auth server",
+      code: MCP_OAUTH_CLIENT_REQUIRED,
+      toolCount: null,
+      checkedAt: null,
+    },
+  };
+  await render();
+  expect(container.textContent).toContain("Redirect URI");
+  expect(container.textContent).toContain("https://deploy.example.test/mcp/oauth/callback");
+  const copyButton = container.querySelector(
+    'button[aria-label="Copy redirect URI"]',
+  ) as HTMLButtonElement;
+  await act(async () => copyButton.click());
+  expect(clipboard.copy).toHaveBeenCalledWith("https://deploy.example.test/mcp/oauth/callback");
+
+  const helpButton = [...container.querySelectorAll("button")].find((item) =>
+    item.textContent?.includes("Create Google OAuth client"),
+  ) as HTMLButtonElement;
+  await act(async () => helpButton.click());
+  expect(openExternalUrl).toHaveBeenCalledWith(
+    expect.stringContaining("https://console.cloud.google.com/auth/"),
+  );
 });

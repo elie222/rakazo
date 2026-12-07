@@ -12,6 +12,7 @@ import type { ResolvedAppearance } from "../../src/lib/preferences/ui-appearance
 import { applyResolvedAppearance } from "../../src/lib/preferences/ui-appearance";
 import { queryClient } from "../../src/lib/query/query";
 import "../../src/styles.css";
+import { productCards } from "./product-fixtures";
 import { BOT, FixtureTranscript } from "./thread-fixture";
 
 // Every chat surface over fake data, so consistency can be checked without a backend.
@@ -307,6 +308,21 @@ const approvals: Scenario = {
         site: "example.test",
         status: "pending",
         actions: approvalActions,
+      },
+    ]),
+    bot([
+      {
+        kind: "ask",
+        approvalEffectId: "scoped-batch",
+        text: "Allow Notes rename note, Notes archive note?",
+        detail:
+          "Notes Personal\ntools.notes.renameNote\ntools.notes.archiveNote\nNotes rename note\nTitle: Trip notes",
+        status: "pending",
+        actions: [
+          { id: "allow", label: "Allow once" },
+          { id: "always", label: "Always allow these tools" },
+          { id: "deny", label: "Deny" },
+        ],
       },
     ]),
     bot([
@@ -688,6 +704,7 @@ const rich: Scenario = {
         ],
       },
     ]),
+    bot([productCards]),
     bot([
       {
         kind: "app_connect",
@@ -852,10 +869,8 @@ const SCREEN_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="1280" height=
 const realFetch = window.fetch.bind(window);
 window.fetch = async (input, init) => {
   const url = new URL(input instanceof Request ? input.url : String(input), location.href);
-  if (url.pathname === "/rpc/artifacts/get")
-    return Response.json({
-      json: { contentBase64: btoa(IMAGE_SVG), mimeType: "image/svg+xml" },
-    });
+  if (url.pathname.startsWith("/api/artifacts/"))
+    return new Response(IMAGE_SVG, { headers: { "content-type": "image/svg+xml" } });
   if (url.pathname === "/rpc/computer/preview")
     return Response.json({ json: { image: `data:image/svg+xml;base64,${btoa(SCREEN_SVG)}` } });
   if (url.pathname.startsWith("/rpc/"))

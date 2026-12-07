@@ -3,11 +3,15 @@ import {
   historyCompactJob,
   memoryRetainTurnJob,
 } from "@rakazo/adapter-kit";
+import type { MessageBlock } from "@rakazo/contracts";
 import {
   BACKGROUND_HELPER_TRIGGER,
   containsSecret,
   displayName,
+  foldedPeerUpdateBlocks,
   isBackgroundRunTrigger,
+  isQuietPeerUpdate,
+  quietDelegatedReplyBlocks,
   redactSecrets,
   withoutLastToolStepNotes,
 } from "@rakazo/core";
@@ -17,7 +21,11 @@ import {
   answeredSteeringMessageIds,
   retainsConversationTurn,
 } from "../../memory/conversation-memory.js";
-import { returnBotMessageOutcome } from "../../messaging/bot-messages.js";
+import {
+  peerUpdateEndsQuietly,
+  returnBotMessageOutcome,
+  returnDelegatedReplyQuietly,
+} from "../../messaging/bot-messages.js";
 import { clearRoutineBackoff } from "../../routines/routine-backoff.js";
 import { deleteSpentRoutine } from "../../routines/routine-end.js";
 import { isStrategicInitiativeRun } from "../../routines/strategic-initiative.js";
@@ -127,15 +135,49 @@ export async function completeRun(ctx: RunContext) {
   await ctx.computer.checkpoint.flush();
   ctx.state.terminalCheckpointComplete = true;
 
-  const { blocks, text, groupSilentEnd } = await finalReply(ctx);
+  const { blocks: replyBlocks, text, groupSilentEnd } = await finalReply(ctx);
   if (!(await renewRunLease(deps, runId, ctx.workerId, ctx.fence))) return;
   const botMessageOutcome =
     run.trigger === "bot_message"
       ? botMessageOutcomeFromMidTurn(text, reply.midTurnUserTexts)
       : null;
+  // A request's answer goes to the bot that asked, and the user reads it through that bot. Once
+  // it is delivered, the chat keeps only the work; an answer that cannot be delivered stays.
+  const quietBlocks =
+    botMessageOutcome?.intent === "result" &&
+    !reply.publishedMidTurnUserMessage &&
+    thread.botId === bot.id
+      ? quietDelegatedReplyBlocks(replyBlocks)
+      : undefined;
+  const quietReturn = quietBlocks
+    ? await returnDelegatedReplyQuietly(
+        deps,
+        run,
+        { id: bot.id, name: bot.name },
+        botMessageOutcome?.text ?? "",
+      ).catch((error) => {
+        getLogger().error("quiet bot message result return", error);
+        return "undelivered" as const;
+      })
+    : "skipped";
+  const blocks =
+    quietBlocks && quietReturn === "sent"
+      ? quietBlocks
+      : await quietPeerUpdateBlocks(ctx, replyBlocks);
+  const visibleBlocks =
+    quietReturn === "undelivered"
+      ? blocks.map((block) =>
+          block.kind === "text" ? { ...block, peerInline: true as const } : block,
+        )
+      : blocks;
+  // An answer that could not reach its requester is the only copy, so the user hears of it.
   const marksUnread =
     (!ctx.allowSilentEmptyRun || blocks.length > 0 || reply.publishedMidTurnUserMessage) &&
-    completionMarksUnread(run.trigger, text, ctx.source.peerMessage?.repliesToRequest === true);
+    completionMarksUnread(
+      run.trigger,
+      text,
+      ctx.source.peerMessage?.repliesToRequest === true || quietReturn === "undelivered",
+    );
   await ctx.settleRunningHelpers();
   const answeredMessageIds = await conversationRetentionMessages(ctx);
   const completed = await deps.events.finalizeRun({
@@ -148,7 +190,10 @@ export async function completeRun(ctx: RunContext) {
     leaseOwner: ctx.workerId,
     leaseFence: ctx.fence,
     outcome: "completed",
-    blocks,
+    blocks: visibleBlocks,
+    routineItemNotes: ctx.state.routineItemNotes?.filter(
+      ({ key }) => !containsSecret(key, ctx.secrets),
+    ),
     markUnread: !groupSilentEnd && marksUnread,
     // Only a reply that holds the whole turn stands for it; earlier messages of this run would
     // sit between the turn's prompt and the reply.
@@ -206,6 +251,35 @@ export async function completeRun(ctx: RunContext) {
   }
   await enqueueConversationRetention(ctx, answeredMessageIds);
   await enqueueHistoryCompaction(ctx);
+}
+
+/**
+ * A teammate's update ends quiet in the bot's own chat: nobody waits for the turn, so its written
+ * reply folds under the run's work. A turn that turned to the user, or whose reply holds a file,
+ * an image or a card, keeps the reply as it is.
+ */
+async function quietPeerUpdateBlocks(
+  ctx: RunContext,
+  blocks: MessageBlock[],
+): Promise<MessageBlock[]> {
+  const { deps, run, bot, thread } = ctx;
+  const peer = ctx.source.peerMessage;
+  if (
+    run.trigger !== "bot_message" ||
+    !peer ||
+    !isQuietPeerUpdate(peer.intent, peer.repliesToRequest === true) ||
+    ctx.state.reply.publishedMidTurnUserMessage ||
+    thread.botId !== bot.id ||
+    blocks.length === 0
+  )
+    return blocks;
+  const folded = foldedPeerUpdateBlocks(blocks);
+  if (!folded) return blocks;
+  const quiet = await peerUpdateEndsQuietly(deps.prisma, run).catch((error) => {
+    getLogger().error("quiet bot message update", error);
+    return false;
+  });
+  return quiet ? folded : blocks;
 }
 
 /** A scripted runtime's turns carry the files and memory it writes. */
@@ -284,6 +358,17 @@ async function finalReply(ctx: RunContext) {
   ) {
     reply.assembled = reply.lastDiscardedMidTurnNarration;
     reply.currentTextSegment = reply.assembled;
+  }
+  // A messages-mode reply that only repeats the person's latest message from this run adds nothing,
+  // unless it answers a message they sent since.
+  if (
+    ctx.replyMode === "messages" &&
+    !reply.steeringReplyPending &&
+    reply.assembled.trim() === reply.midTurnUserTexts.at(-1)
+  ) {
+    reply.assembled = "";
+    reply.currentTextSegment = "";
+    reply.messageSegments = reply.messageSegments.filter((block) => block.kind !== "text");
   }
   flushPendingTools(reply);
   await saveLatestStepScreenshot(ctx);

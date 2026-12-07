@@ -243,6 +243,36 @@ one line, `{"botId","url","key","created"}`, for piping into another program so 
 out of chat and logs. Each new key is recorded as a `credential.changed`
 [security event](./self-host-observability.md#security-events) with `by: operator`.
 
+### Pausing a Space
+
+```sh
+node dist/cli/admin.js space pause <space-id>
+node dist/cli/admin.js space status <space-id>
+node dist/cli/admin.js space resume <space-id>
+```
+
+`space pause` freezes a Space, for example while its database is copied elsewhere. Its runs in
+progress are cancelled. No new run starts from any trigger, its routines and queued jobs wait,
+and its members and API keys get a "This space is paused" error. Chat messages and webhooks
+sent to it are accepted and dropped, so nothing replays when it resumes. Email to its bots is
+refused as a temporary failure instead, so the sender's mail server keeps it and delivers it once
+the Space resumes, or reaches its new server after a move. Its computers
+are left as they are. `space status` reports whether runs are still active; run `space pause`
+again if any are. A stopped run's worker can finish its current step for a few minutes, so when
+`status` names a time, wait until then before copying. `space resume` restores it as it was:
+waiting jobs run, and routines that came due while it was paused run once. Both are recorded in
+the audit log.
+
+### Deleting a computer
+
+```sh
+node dist/cli/admin.js computer delete <computer-id> --confirm
+```
+
+`computer delete` permanently removes a cloud computer no bot uses: its sandbox at the provider,
+its saved files and its row. Its usage history stays. It refuses while a bot is still on the
+computer. Omit `--confirm` to preview it.
+
 ### Account deletion and billing
 
 Grant complimentary own-key access with `node dist/cli/admin.js access grant <email> <free-months> [standard|pro|max|ultra]`.
@@ -285,8 +315,9 @@ From a checkout, run this from the repository root instead, with
 docker compose --env-file .env -f infra/compose/docker-compose.yml exec api node dist/cli/diagnostics.js
 ```
 
-The report lists the revision, which features are on, migration status, each bot's MCP servers with
-their health, and the latest runs. It prints no secrets, settings values, names, addresses,
+The report lists the revision, which features are on, migration status, job queue health, each
+bot's MCP servers with their health, failed runs from the last day grouped by kind, and the latest
+runs. It prints no secrets, settings values, names, addresses,
 paths or message content; servers, bots and runs appear only as short hashes.
 
 When a user asks their bot to report a bug or send feedback, the report is saved on your server

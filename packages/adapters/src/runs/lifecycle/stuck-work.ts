@@ -36,12 +36,11 @@ const STUCK_CANDIDATE_SELECT = {
   botId: true,
   userId: true,
   taskId: true,
-  bot: {
-    select: { name: true, color: true, avatarSet: true, notifyOnFinish: true },
-  },
+  bot: { select: { name: true, color: true, avatarSet: true, notifyOnFinish: true } },
   thread: {
     select: {
       groupId: true,
+      externalConversationId: true,
       reads: { select: { userId: true, hidden: true } },
     },
   },
@@ -56,14 +55,10 @@ type StuckCandidate<Status extends ExpirableWaitStatus = StuckWorkStatus> = {
   botId: string;
   userId: string;
   taskId: string;
-  bot: {
-    name: string;
-    color: string;
-    avatarSet: string;
-    notifyOnFinish: boolean;
-  };
+  bot: { name: string; color: string; avatarSet: string; notifyOnFinish: boolean };
   thread: {
     groupId: string | null;
+    externalConversationId: string | null;
     reads: Array<{ userId: string; hidden: boolean }>;
   };
 };
@@ -253,7 +248,13 @@ async function remindStuckRun(
   const delivery = await sendStuckNotice(deps.notifications, run, message);
   if (delivery === "delivered") {
     // After the push, so a failed push that is retried does not alert open apps twice.
-    publishChatAlert(deps.events, run, message, run.thread.groupId);
+    publishChatAlert(
+      deps.events,
+      run,
+      message,
+      run.thread.groupId,
+      run.thread.externalConversationId,
+    );
     await withTransactionRetry(() =>
       deps.prisma.$transaction(
         (tx) => markStuckNoticeDelivered(tx, claimId, run),
@@ -408,7 +409,13 @@ async function expireOne(
     botId: run.botId,
     threadId: run.threadId,
   };
-  publishChatAlert(deps.events, run, message, run.thread.groupId);
+  publishChatAlert(
+    deps.events,
+    run,
+    message,
+    run.thread.groupId,
+    run.thread.externalConversationId,
+  );
   if (deps.notifications) await sendStuckNotice(deps.notifications, run, message);
 }
 

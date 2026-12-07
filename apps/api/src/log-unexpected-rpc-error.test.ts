@@ -507,7 +507,10 @@ describe("handleHttpError with a client error its thrower already logged", () =>
     const response = await app.request("/inbound", { method: "POST" });
 
     expect(response.status).toBe(503);
-    await expect(response.json()).resolves.toEqual({ error: "Try again in a moment." });
+    await expect(response.json()).resolves.toEqual({
+      error: "Try again in a moment.",
+      code: "SERVICE_UNAVAILABLE",
+    });
     expect(sink.events.filter((event) => event.level === "error")).toEqual([]);
   });
 });

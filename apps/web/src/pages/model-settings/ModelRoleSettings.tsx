@@ -40,12 +40,13 @@ import {
   DropdownMenuSubContent,
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
-  SectionHeading,
 } from "@rakazo/ui-web";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { GripVertical, MoreHorizontal, Plus } from "lucide-react";
 import type { ReactNode } from "react";
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { Notice } from "../../components/Notice";
+import { SettingsGroup } from "../../components/settings/SettingsRows";
 import { spaceQueries, useSave } from "../../lib/query/query";
 import { useSpaceRpc } from "../../lib/query/space-rpc";
 import { errorText } from "../../lib/query/user-error";
@@ -77,7 +78,7 @@ type Props = {
   onManage: (provider: string, credentialId: string) => void;
   /** Opens one model's settings on the connection that runs it. */
   onManageModel?: (choice: { provider: string; modelId: string; credentialId: string }) => void;
-  /** Offer effort for the first row when its model can think. */
+  /** Offer effort on each row whose model can think. */
   thinking?: boolean;
   onChanged?: () => void;
   /** The connection form, when it was opened from this list. */
@@ -243,6 +244,7 @@ export function ModelRoleSettings({
   }));
   const primaryOptions = [...options, ...organizationOptions];
   const selectOrganization = useSave({
+    failed: t`Could not save organization model`,
     save: (id: string | null, client) => client.models.organizationConnections.select({ id }),
     stale: [organizationQueries.available.key(), queries.me.key()],
     onSaved: () => onChanged?.(),
@@ -257,9 +259,9 @@ export function ModelRoleSettings({
   };
   // A pinned row runs on its connection; others on the provider's newest.
   const connectionFor = (choice: ModelRoleChoice) => connectionForModelChoice(credentials, choice);
-  const thinkingLevels =
-    thinking && primary
-      ? modelThinkingLevels(connectionFor(primary), entryFor(primary), primary.modelId).filter(
+  const thinkingLevelsFor = (choice: ModelRoleChoice) =>
+    thinking
+      ? modelThinkingLevels(connectionFor(choice), entryFor(choice), choice.modelId).filter(
           (level) => level !== "off",
         )
       : [];
@@ -314,10 +316,14 @@ export function ModelRoleSettings({
         at < 0 ? [...list, choice] : list.map((item, index) => (index === at ? choice : item)),
       );
     });
-  const setThinking = (level: ThinkingLevel | null) =>
-    save((current) => ({
-      primary: current.primary && { ...current.primary, thinkingLevel: level },
-    }));
+  const setThinking = (target: ModelRoleChoice, level: ThinkingLevel | null) =>
+    save((current) => {
+      const withLevel = (item: ModelRoleChoice) =>
+        sameModelRoleChoice(item, target) ? { ...item, thinkingLevel: level } : item;
+      return current.primary && sameModelRoleChoice(current.primary, target)
+        ? { primary: withLevel(current.primary) }
+        : { backups: current.backups.map(withLevel) };
+    });
   const setPrimary = (choice: ModelRoleChoice | null) =>
     save((current) => ({
       primary: choice,
@@ -384,14 +390,12 @@ export function ModelRoleSettings({
   const optionsLabel = (name: string) => t`${name} options`;
 
   return (
-    <section className="mb-8" data-testid={`model-role-${role}`}>
-      {hideHeading ? null : (
-        <div className="mb-2.5 flex min-h-7 items-center justify-between gap-3">
-          <SectionHeading variant="heading">{title}</SectionHeading>
-          {headerAction}
-        </div>
-      )}
-      <ol className="divide-y divide-border rounded-xl border border-border">
+    <div className="mb-8" data-testid={`model-role-${role}`}>
+      <SettingsGroup
+        as="ol"
+        title={hideHeading ? undefined : title}
+        action={hideHeading ? undefined : headerAction}
+      >
         {organizationId || !primary ? (
           <li
             className={`${rowClass} ${ordered ? "ps-8" : ""}`}
@@ -419,7 +423,7 @@ export function ModelRoleSettings({
                   render={
                     <Button
                       variant="ghost"
-                      size="icon-sm"
+                      size="icon"
                       className="shrink-0 text-muted-foreground"
                       aria-label={optionsLabel(
                         organizationId ? (organizationChoice?.label ?? title) : defaultName,
@@ -453,6 +457,7 @@ export function ModelRoleSettings({
           const name = modelLabel(choice);
           const offset = primary ? 0 : 1;
           const connection = connectionFor(choice);
+          const thinkingLevels = thinkingLevelsFor(choice);
           return (
             <li
               key={modelRoleChoiceKey(choice)}
@@ -510,7 +515,7 @@ export function ModelRoleSettings({
                 reopen={reopenFor(isPrimary ? "primary" : index)}
                 onReopened={() => setReopen(null)}
               />
-              {isPrimary && thinkingLevels.length && choice.thinkingLevel ? (
+              {thinkingLevels.length && choice.thinkingLevel ? (
                 <span className="shrink-0 rounded-full bg-accent px-2 py-0.5 text-body-sm text-muted-foreground">
                   <Trans>Thinking: {thinkingLevelLabel(choice.thinkingLevel)}</Trans>
                 </span>
@@ -520,7 +525,7 @@ export function ModelRoleSettings({
                   render={
                     <Button
                       variant="ghost"
-                      size="icon-sm"
+                      size="icon"
                       className="shrink-0 text-muted-foreground"
                       aria-label={optionsLabel(name)}
                       disabled={busy}
@@ -530,7 +535,7 @@ export function ModelRoleSettings({
                   <MoreHorizontal />
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" className="min-w-[200px]">
-                  {isPrimary && thinkingLevels.length ? (
+                  {thinkingLevels.length ? (
                     <>
                       <DropdownMenuSub>
                         <DropdownMenuSubTrigger>
@@ -540,7 +545,7 @@ export function ModelRoleSettings({
                           <DropdownMenuRadioGroup
                             value={choice.thinkingLevel ?? ""}
                             onValueChange={(value) =>
-                              void setThinking((value || null) as ThinkingLevel | null)
+                              void setThinking(choice, (value || null) as ThinkingLevel | null)
                             }
                           >
                             <DropdownMenuRadioItem value="">
@@ -633,16 +638,16 @@ export function ModelRoleSettings({
             />
           </li>
         ) : null}
-      </ol>
+      </SettingsGroup>
       {panel}
       {organizationQuery.error || overridesQuery.error ? (
-        <div role="alert" className="mt-2 text-body text-destructive">
+        <Notice tone="error" className="mt-2">
           {errorText(
             organizationQuery.error ?? overridesQuery.error,
             t`Could not load organization models`,
-          )}
+          )}{" "}
           <Button
-            variant="ghost"
+            variant="text"
             onClick={() =>
               void Promise.all([
                 organizationQuery.error && organizationQuery.refetch(),
@@ -652,21 +657,16 @@ export function ModelRoleSettings({
           >
             <Trans>Retry</Trans>
           </Button>
-        </div>
-      ) : null}
-      {selectOrganization.error && !state.error ? (
-        <p role="alert" className="mt-2 text-body text-destructive">
-          {errorText(selectOrganization.error, t`Could not save organization model`)}
-        </p>
+        </Notice>
       ) : null}
       {state.error ? (
-        <div role="alert" className="mt-2 text-body text-destructive">
-          {state.error}
-          <Button variant="ghost" disabled={state.busy} onClick={() => void controller.load()}>
+        <Notice tone="error" className="mt-2">
+          {state.error}{" "}
+          <Button variant="text" disabled={state.busy} onClick={() => void controller.load()}>
             <Trans>Retry</Trans>
           </Button>
-        </div>
+        </Notice>
       ) : null}
-    </section>
+    </div>
   );
 }

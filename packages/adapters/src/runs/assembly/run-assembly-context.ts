@@ -7,10 +7,13 @@ import {
   redactSecrets,
   renderBotDirectory,
 } from "@rakazo/core";
+import { readRoutineItems } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
 import { loadBotGroupDirectory } from "../../bots/group-handoff.js";
 import { parsePlaybook } from "../../bots/teaching-session.js";
 import type { RunMediaSources } from "../../media/media-sources.js";
+import { routineItemsPrompt } from "../../routines/items/routine-items.prompt.js";
+import { ROUTINE_ITEMS_TOOL } from "../../routines/items/routine-items.tool-definition.js";
 import { routineEnded } from "../../routines/routine-end.js";
 import { lateRoutineRunInstruction } from "../../routines/routine-lateness.prompt.js";
 import { routineRunInstruction } from "../../routines/routine-run.prompt.js";
@@ -26,7 +29,7 @@ import { offlineUserComputerCalls } from "../tools/run-tools-user-computer.js";
 import { withLatestStepScreenshot, withRecentTurnImages } from "../turn/run-turn-images.js";
 import { missingTurnImagesInstruction } from "../turn/run-turn-images.prompt.js";
 import { checkpointAnswerHistory } from "./checkpoint-answer-history.js";
-import { formatCurrentTimeInstruction } from "./current-time.prompt.js";
+import { formatCurrentTimeInstruction, unknownTimeZoneInstruction } from "./current-time.prompt.js";
 import { loadReplyContext } from "./reply-context.js";
 import type {
   ComputerInstructions,
@@ -96,12 +99,14 @@ export async function createRunContext(
     task,
     thread,
     conversationThread,
+    savedSkills,
   } = parts.records;
   const { connectedPlugins, context, memoryScope, runAbortController, semanticMemory } =
     parts.connected;
   const { allowSilentEmptyRun, emptyResponseText, groupReplyOptional } = parts.turnContext;
   const { scripted } = parts.model;
   const {
+    computerAvailable,
     computerKind,
     computerMode,
     earlierFiles,
@@ -224,6 +229,7 @@ export async function createRunContext(
       copyEarlierFiles: earlierFiles.add,
       checkpoint: workspaceCheckpoint,
       hostEnvironment,
+      available: computerAvailable,
       graphical,
       graphicalToolsAllowed,
       pageBrowserAllowed,
@@ -238,6 +244,9 @@ export async function createRunContext(
       disabled: disabledBuiltinTools,
       connectedPlugins,
       approvedReplays: approvedEffectReplays,
+      routineItems: tools.some(({ name }) => name === ROUTINE_ITEMS_TOOL)
+        ? parts.records.routineItems
+        : undefined,
     },
     trust: { ...trustLoaders, searchResultUrls },
     memory: {
@@ -373,7 +382,7 @@ export async function buildTurnPrompt(
         (request) => redactSecrets(JSON.stringify(request), runSecrets),
         { exposedToolNames: new Set(partitionTools(tools).listed.map((tool) => tool.name)) },
       );
-  const replyContext = await loadReplyContext(deps.prisma, thread.id, run.sourceMessageId);
+  const replyContext = (await loadReplyContext(deps.prisma, thread.id, run.sourceMessageId))?.note;
   let userTimeZone: string | null | undefined;
   try {
     userTimeZone = (
@@ -430,17 +439,32 @@ export async function buildTurnPrompt(
     voiceCall && !callEndRun ? voiceCallInstruction(disabledBuiltinTools) : undefined,
     // Per-turn, not in the system prompt: the timestamp changes every call and would break the cacheable prefix.
     // Tagged so it is never read as part of what the user asked for, such as text to save.
-    `<current_time>\n${formatCurrentTimeInstruction(
-      deps.now?.() ?? new Date(),
-      userTimeZone,
-      previousMessageAt(historyMessages, currentTurnMessage?.id),
-    )}\n</current_time>`,
+    `<current_time>\n${[
+      formatCurrentTimeInstruction(
+        deps.now?.() ?? new Date(),
+        userTimeZone,
+        previousMessageAt(historyMessages, currentTurnMessage?.id),
+      ),
+      ownerStartedRun && run.trigger !== "routine" && run.trigger !== "helper"
+        ? unknownTimeZoneInstruction(userTimeZone)
+        : undefined,
+    ]
+      .filter(Boolean)
+      .join(" ")}\n</current_time>`,
     // Per-turn for the same reason: a desktop connecting must not change the cacheable prefix.
     userComputerConnected === undefined
       ? undefined
       : `<user_computer>\n${userComputerTurnInstruction(userComputerConnected)}\n</user_computer>`,
     lateRoutineNote,
     sharedSpaceNote,
+    parts.ctx.tools.routineItems
+      ? routineItemsPrompt(
+          (await bestEffort(
+            "load routine item preview",
+            readRoutineItems(deps.prisma, parts.ctx.tools.routineItems, deps.now?.() ?? new Date()),
+          )) ?? [],
+        )
+      : undefined,
   ]
     .filter(Boolean)
     .join("\n\n");

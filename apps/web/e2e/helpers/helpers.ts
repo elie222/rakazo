@@ -1,4 +1,4 @@
-import type { Locator, Page, Route, TestInfo } from "@playwright/test";
+import type { Locator, Page, Request, Response, Route, TestInfo } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 import { signupRequiresEmailVerification } from "@rakazo/core";
 
@@ -31,6 +31,21 @@ export async function rpc<T>(page: Page, procedure: string, body: unknown): Prom
     throw new Error(`${procedure} ${response.status()}: ${parsed.error?.message ?? "failed"}`);
   }
   return parsed.json as T;
+}
+
+/** The composer's attachment upload: raw bytes posted to `/api/artifacts`. */
+export function isAttachmentUpload(request: Request) {
+  return request.method() === "POST" && new URL(request.url()).pathname === "/api/artifacts";
+}
+
+/** The text the server stored for an attachment upload, read back through the download route. */
+export async function uploadedAttachmentText(page: Page, upload: Response) {
+  const target = new URL(upload.url()).searchParams;
+  const { id } = (await upload.json()) as { id: string };
+  const owner = [...target].filter(([key]) => key === "botId" || key === "groupId");
+  const stored = await page.request.get(`/api/artifacts/${id}?${new URLSearchParams(owner)}`);
+  expect(stored.ok()).toBe(true);
+  return stored.text();
 }
 
 export async function completeOnboarding(page: Page, testInfo?: TestInfo) {
