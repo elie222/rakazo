@@ -1678,9 +1678,18 @@ describe("connection-scoped MCP batches", () => {
     expect(askDetail(f)).toContain(connection.name);
   });
 
+  it("runs an allowed action from either input form", async () => {
+    const f = scopedFixture({ rules: [scopedRule(rename)] });
+    f.setCalls([
+      { args: { calls: entry(rename) }, executionId: "single" },
+      { args: { calls: [entry(rename)] }, executionId: "array" },
+    ]);
+    await f.run();
+    expect(f.execute).toHaveBeenCalledTimes(2);
+    expect(f.pauseRunForInput).not.toHaveBeenCalled();
+  });
+
   it.each([
-    ["runs an allowed action", [scopedRule(rename)], entry(rename), connection, true],
-    ["runs an allowed action in a list", [scopedRule(rename)], [entry(rename)], connection, true],
     [
       "asks for a batch with an action that has no scoped allow, even with the outer tool allowed",
       [scopedRule(rename), { effect: "always_allow", matchKind: "tool", matchValue: outer }],
@@ -2105,12 +2114,16 @@ describe("own instructions through update_bot", () => {
     expect(f.results.at(-1)).toEqual(updated);
     expect(f.instructionState.instructions).toBe(first);
   });
+  it("follows an always-allow rule for update_bot", async () => {
+    const f = emptyBot({
+      rules: [{ effect: "always_allow", matchKind: "tool", matchValue: "update_bot" }],
+    });
+    await f.run();
+    expect(f.pauseRunForInput).not.toHaveBeenCalled();
+    expect(f.instructionState.instructions).toBe(first);
+  });
   type ApplyRow = Parameters<typeof fixture>[0] & { outside?: boolean };
   it.each([
-    [
-      "an always-allow rule for update_bot",
-      { rules: [{ effect: "always_allow", matchKind: "tool", matchValue: "update_bot" }] },
-    ],
     ["the owner skips approvals", { skipApprovals: true }],
     ["Never ask after outside content in a user run", { skipApprovals: true, outside: true }],
     [
