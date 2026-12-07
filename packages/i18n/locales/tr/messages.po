@@ -395,14 +395,6 @@ msgstr "{count} sa önce"
 msgid "{count}m ago"
 msgstr "{count} dk önce"
 
-#: apps/web/src/pages/shell/recents/recents-calendar.tsx
-msgid "{date}, {count, plural, one {# chat} other {# chats}}"
-msgstr ""
-
-#: apps/web/src/pages/shell/recents/recents-calendar.tsx
-msgid "{date}, no chats"
-msgstr ""
-
 #: apps/mobile/app/paywall.tsx
 msgid "{days} days free"
 msgstr "{days} gün ücretsiz"
@@ -586,10 +578,6 @@ msgstr "{name} durduruldu"
 #: packages/i18n/src/image-skip.ts
 msgid "{name} will be skipped in future turns"
 msgstr "{name} sonraki turlarda atlanacak"
-
-#: apps/web/src/pages/shell/recents/recents-calendar.tsx
-msgid "{name}, {activeDays, plural, one {# day with chats} other {# days with chats}}"
-msgstr ""
 
 #: apps/mobile/app/(settings)/billing.tsx
 msgid "{name}, {price} / month"
@@ -7867,10 +7855,6 @@ msgstr "Özel mesajları bağla"
 msgid "Linked to {linkedApp}"
 msgstr "{linkedApp} ile bağlantılı"
 
-#: apps/web/src/pages/shell/recents/recents-dialog.tsx
-msgid "List"
-msgstr ""
-
 #: apps/web/src/pages/space/Artifacts.tsx
 msgid "List view"
 msgstr "Liste görünümü"
@@ -8585,10 +8569,6 @@ msgstr "Pazartesi"
 msgid "month"
 msgstr "ay"
 
-#: apps/web/src/pages/shell/recents/recents-dialog.tsx
-msgid "Month"
-msgstr ""
-
 #: apps/mobile/app/(settings)/account.tsx
 #: apps/mobile/app/(settings)/billing.tsx
 #: apps/mobile/app/(settings)/spending-limit.tsx
@@ -8964,10 +8944,6 @@ msgstr "Sonraki görsel"
 msgid "Next match"
 msgstr "Sonraki eşleşme"
 
-#: apps/web/src/pages/shell/recents/recents-dialog.tsx
-msgid "Next month"
-msgstr ""
-
 #: apps/web/src/pages/shell/keyboard-shortcuts-dialog.tsx
 msgid "Next or previous bot"
 msgstr "Sonraki veya önceki bot"
@@ -8999,13 +8975,8 @@ msgstr "Sonraki düşünme düzeyi"
 
 #: apps/mobile/lib/inbox/inbox-swipe.ts
 #: apps/web/src/pages/shell/chat/bot-context-menu.tsx
-#: apps/web/src/pages/shell/recents/recents-dialog.tsx
 msgid "Next week"
 msgstr "Gelecek hafta"
-
-#: apps/web/src/pages/shell/recents/recents-dialog.tsx
-msgid "Next year"
-msgstr ""
 
 #: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
 msgid "No"
@@ -9055,10 +9026,6 @@ msgstr "Bot yok"
 #: apps/web/src/pages/space/GroupPanel.tsx
 msgid "No bots match"
 msgstr "Eşleşen bot yok"
-
-#: apps/web/src/pages/shell/recents/recents-dialog.tsx
-msgid "No chats"
-msgstr ""
 
 #: apps/mobile/lib/pages/page-review-comments.tsx
 msgid "No comments yet."
@@ -10287,10 +10254,6 @@ msgstr "Önceki talimatlar"
 msgid "Previous match"
 msgstr "Önceki eşleşme"
 
-#: apps/web/src/pages/shell/recents/recents-dialog.tsx
-msgid "Previous month"
-msgstr ""
-
 #: apps/web/src/components/messages/markdown-copy.tsx
 msgid "Previous page"
 msgstr "Önceki sayfa"
@@ -10306,14 +10269,6 @@ msgstr "Önceki ürünler"
 #: apps/web/src/pages/settings/SettingsOverlay.tsx
 msgid "Previous settings sections"
 msgstr "Önceki ayar bölümleri"
-
-#: apps/web/src/pages/shell/recents/recents-dialog.tsx
-msgid "Previous week"
-msgstr ""
-
-#: apps/web/src/pages/shell/recents/recents-dialog.tsx
-msgid "Previous year"
-msgstr ""
 
 #: packages/i18n/src/routine-approval.ts
 msgid "Previously: {value}"
@@ -10601,11 +10556,6 @@ msgstr "Son ödemeler"
 #: apps/mobile/app/server.tsx
 msgid "Recent servers"
 msgstr "Son sunucular"
-
-#: apps/web/src/pages/shell/recents/recents-dialog.tsx
-#: apps/web/src/pages/shell/sidebar/sidebar-header.tsx
-msgid "Recents"
-msgstr ""
 
 #: apps/web/src/pages/plugins/plugin-browse.tsx
 msgid "Recommended"
@@ -14575,10 +14525,6 @@ msgstr "{0} üzerinden"
 msgid "Video model"
 msgstr "Video modeli"
 
-#: apps/web/src/pages/shell/recents/recents-dialog.tsx
-msgid "View"
-msgstr ""
-
 #: apps/mobile/components/integrations/integration-plugins.tsx
 #: apps/web/src/pages/plugins/plugin-browse.tsx
 msgid "View all"
@@ -14703,10 +14649,6 @@ msgstr "Çarşamba"
 #: packages/i18n/src/billing.ts
 msgid "week"
 msgstr "hafta"
-
-#: apps/web/src/pages/shell/recents/recents-dialog.tsx
-msgid "Week"
-msgstr ""
 
 #: apps/mobile/components/routines/routine-schedule-editor.tsx
 #: apps/web/src/lib/routines/cron.ts
@@ -14940,10 +14882,6 @@ msgstr "Bu rutinin ne yapması gerektiğini yaz."
 #: packages/i18n/src/billing.ts
 msgid "year"
 msgstr "yıl"
-
-#: apps/web/src/pages/shell/recents/recents-dialog.tsx
-msgid "Year"
-msgstr ""
 
 #: apps/mobile/app/(settings)/billing.tsx
 #: apps/web/src/components/billing/PlanControls.tsx
