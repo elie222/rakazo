@@ -3,9 +3,13 @@ import { vi } from "vitest";
 /**
  * `expo-secure-store` as a test runs it: an in-memory keychain. Each function is a `vi.fn`, so a
  * test can grab it with `vi.mocked` to fail a read or check a write. The keychain and the
- * functions are reset before each test (see pin-test-env.ts).
+ * functions are reset before each test (see pin-test-env.ts). The keychain lives on globalThis, so
+ * like the real one it survives a reload with vi.resetModules() within a test.
  */
-const keychain = new Map<string, string>();
+const keychainKey = Symbol.for("rakazo.test-secure-store-keychain");
+const globals = globalThis as { [keychainKey]?: Map<string, string> };
+globals[keychainKey] ??= new Map();
+const keychain = globals[keychainKey];
 
 export const AFTER_FIRST_UNLOCK = 0;
 export const AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY = 1;

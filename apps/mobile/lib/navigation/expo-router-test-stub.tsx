@@ -29,7 +29,13 @@ const navigation = {
   getParent: vi.fn(() => undefined),
 };
 
+const navigationRef = {
+  isReady: vi.fn(() => true),
+  getCurrentRoute: vi.fn((): { name: string; params?: object } | undefined => undefined),
+};
+
 export const useRouter = vi.fn(() => router);
+export const useNavigationContainerRef = vi.fn(() => navigationRef);
 export const useNavigation = vi.fn(() => navigation);
 export const useLocalSearchParams = vi.fn((): Record<string, string | undefined> => ({}));
 export const useGlobalSearchParams = vi.fn((): Record<string, string | undefined> => ({}));
@@ -59,7 +65,9 @@ export function Redirect(_props: { href: unknown }) {
 const fakes = [
   ...Object.values(router),
   ...Object.values(navigation),
+  ...Object.values(navigationRef),
   useRouter,
+  useNavigationContainerRef,
   useNavigation,
   useLocalSearchParams,
   useGlobalSearchParams,
