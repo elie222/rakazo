@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { activityStep, addDays, addMonths, monthGrid, weekDays } from "./calendar";
+import { activityStep, addDays, addMonths, monthGrid, weekDays } from "./calendar.js";
 
 describe("monthGrid", () => {
   it("pads November 2026 to whole Monday-first weeks", () => {
