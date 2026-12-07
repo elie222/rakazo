@@ -64,6 +64,7 @@ const SANDBOX_PROVIDERS = [
   "InstaBox",
   "Novita",
   "Railway",
+  "SandboxPlease",
   "Wuying",
   "Apple container",
 ];

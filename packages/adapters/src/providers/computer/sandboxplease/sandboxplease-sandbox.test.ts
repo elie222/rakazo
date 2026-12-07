@@ -1,0 +1,124 @@
+import {
+  SandboxProviderAccountError,
+  SandboxRateLimitError,
+  SandboxSizeUnavailableError,
+} from "@rakazo/adapter-kit";
+import { describe, expect, it } from "vitest";
+import { SANDBOXPLEASE_NO_SCREEN, SANDBOXPLEASE_TEMPLATE } from "./sandboxplease-sandbox.js";
+import {
+  emulatedSandboxPlease,
+  SandboxPleaseEmulator,
+  SandboxPleaseTestError,
+} from "./sandboxplease-sandbox.test-support.js";
+
+const ctx = {
+  operationId: "test",
+  traceId: "test",
+  spaceId: "space",
+  userId: "user",
+  botId: "bot",
+  signal: new AbortController().signal,
+};
+const request = { botId: "bot", homePath: "/unused" };
+
+async function started(emulator = new SandboxPleaseEmulator(), sandbox?: string) {
+  const provider = emulatedSandboxPlease(emulator, { sandbox }).provider();
+  const computer = await provider.provision(request, ctx);
+  await provider.prepare(computer, ctx);
+  return { emulator, provider, computer };
+}
+
+async function run(
+  { provider, computer }: Awaited<ReturnType<typeof started>>,
+  timeoutMs: number,
+  context = ctx,
+) {
+  const events = [];
+  for await (const event of provider.execute(
+    computer,
+    { argv: ["sleep", "infinity"], timeoutMs },
+    context,
+  ))
+    events.push(event);
+  return events;
+}
+
+describe("SandboxPlease computer backend", () => {
+  it("starts a headless computer on the routed provider that can pause", async () => {
+    const { emulator, provider, computer } = await started(undefined, "e2b");
+    expect(provider.describe().capabilities).toMatchObject({ graphical: false, takeover: false });
+    expect(computer).toMatchObject({ kind: "sandboxplease", fresh: true, size: "standard" });
+    expect(emulator.sandboxes.get(computer.id)!.params).toEqual({
+      sandbox: "e2b",
+      size: "standard",
+      template: SANDBOXPLEASE_TEMPLATE,
+      timeout: 3_600,
+      provider: { require: ["pause"], allow_fallbacks: false },
+    });
+    await provider.writeFile(
+      computer,
+      { path: "notes.txt", content: new TextEncoder().encode("hi") },
+      ctx,
+    );
+    expect(new TextDecoder().decode(await provider.readFile(computer, "notes.txt", ctx))).toBe(
+      "hi",
+    );
+    await expect(provider.connectScreen()).rejects.toThrow(SANDBOXPLEASE_NO_SCREEN);
+    await expect(provider.observe()).rejects.toThrow(SANDBOXPLEASE_NO_SCREEN);
+  });
+
+  it("stops an aborted command on the computer", async () => {
+    const setup = await started();
+    setup.emulator.hangs = (command) => command.includes("sleep");
+    const controller = new AbortController();
+    const events = run(setup, 60_000, { ...ctx, signal: controller.signal });
+    await expect.poll(() => setup.emulator.sandboxes.get(setup.computer.id)!.running.size).toBe(1);
+    controller.abort();
+    expect(await events).toEqual([
+      { type: "stderr", data: "command aborted\n" },
+      { type: "exit", code: 130 },
+    ]);
+    expect(setup.emulator.requests.filter((name) => name.startsWith("exec"))).toHaveLength(3);
+  });
+
+  it("reports a command past its deadline as a timeout", async () => {
+    const setup = await started();
+    setup.emulator.hangs = (command) => command.includes("sleep");
+    expect(await run(setup, 1_000)).toEqual([
+      { type: "stderr", data: "command timed out after 1000 ms\n" },
+      { type: "exit", code: 124 },
+    ]);
+  });
+
+  it("resumes a stopped computer and replaces one SandboxPlease ended", async () => {
+    const { emulator, provider, computer } = await started();
+    await provider.stop(computer, ctx);
+    expect(emulator.sandboxes.get(computer.id)!.status).toBe("paused");
+    const again = { ...request, providerRef: computer.id, providerKind: "sandboxplease" };
+    expect(await provider.provision(again, ctx)).toMatchObject({ id: computer.id, fresh: false });
+    expect(emulator.sandboxes.get(computer.id)!.status).toBe("running");
+
+    await provider.destroy(computer, ctx);
+    const replaced = await provider.provision(again, ctx);
+    expect(replaced).toMatchObject({ fresh: true });
+    expect(replaced.id).not.toBe(computer.id);
+  });
+
+  it("reports sizes, rate limits and account refusals in the shared errors", async () => {
+    const emulator = new SandboxPleaseEmulator();
+    emulator.unavailableSizes.add("xlarge");
+    const provider = emulatedSandboxPlease(emulator).provider();
+    await expect(provider.provision({ ...request, size: "xlarge" }, ctx)).rejects.toBeInstanceOf(
+      SandboxSizeUnavailableError,
+    );
+    emulator.failure = new SandboxPleaseTestError(429, "rate_limited", 2);
+    await expect(provider.provision(request, ctx)).rejects.toMatchObject({
+      constructor: SandboxRateLimitError,
+      retryAfterMs: 2_000,
+    });
+    emulator.failure = new SandboxPleaseTestError(402, "insufficient_credits");
+    await expect(provider.provision(request, ctx)).rejects.toBeInstanceOf(
+      SandboxProviderAccountError,
+    );
+  });
+});

@@ -29,6 +29,7 @@ import {
   fakeNovita,
 } from "../../providers/computer/novita/novita-sandbox.test-support.js";
 import { emulatedRailway } from "../../providers/computer/railway/railway-sandbox.test-support.js";
+import { emulatedSandboxPlease } from "../../providers/computer/sandboxplease/sandboxplease-sandbox.test-support.js";
 import { FakeWuyingDesktop } from "../../providers/computer/wuying/wuying-sandbox.test-support.js";
 import { toComputerRef } from "../screens/computer-support.js";
 import { createSandboxProvider } from "./sandbox-factory.js";
@@ -89,6 +90,12 @@ const fixtures: Record<KnownSandboxKind, SandboxConformanceFixture> = {
   boxd: { provider: () => fakeBoxdProvider(), workspace: true, unsetEnv: true },
   novita: { provider: () => emulatedNovita().provider(), workspace: true, unsetEnv: true },
   instabox: { provider: () => emulatedInstabox().provider(), workspace: true, unsetEnv: true },
+  // No screen, so the observation and action half of the workspace contract does not apply.
+  sandboxplease: {
+    provider: () => emulatedSandboxPlease().provider(),
+    workspace: false,
+    unsetEnv: true,
+  },
   desktop: {
     provider: () => new DesktopSandboxProvider({ root: temporaryRoot() }),
     workspace: true,

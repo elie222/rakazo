@@ -113,7 +113,7 @@ bash install-images.sh
 再次运行时会保留已有的 `.env`。
 
 打开 [http://127.0.0.1:5173](http://127.0.0.1:5173)，创建账号并连接模型。
-默认启用本地 Docker 计算机。可选远程提供商：`e2b`、`novita`、`daytona`、`createos`、`boat`、`boxd`、`instabox`、`digitalocean` 或 `railway`，需填写对应的 API 密钥。凭据、模板和准备步骤见[计算机提供商（英文）](./docs/self-host-sandbox-providers.md)。
+默认启用本地 Docker 计算机。可选远程提供商：`e2b`、`novita`、`daytona`、`createos`、`boat`、`boxd`、`instabox`、`sandboxplease`、`digitalocean` 或 `railway`，需填写对应的 API 密钥。凭据、模板和准备步骤见[计算机提供商（英文）](./docs/self-host-sandbox-providers.md)。
 
 新安装默认使用 `latest`（稳定发布版本，`linux/amd64` + `linux/arm64`）。安装前必须已有稳定发布版本，安装器不会回退到主分支构建。
 镜像详情与标签见[自托管指南](./docs/zh-CN/self-host.md#已发布镜像无需检出源码)。

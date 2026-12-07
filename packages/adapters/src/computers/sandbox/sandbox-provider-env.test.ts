@@ -83,6 +83,20 @@ describe("resolveSandboxProvider", () => {
     });
   });
 
+  it("keeps SandboxPlease when its API key is set, with an optional provider", () => {
+    expect(resolveSandboxProvider({ SANDBOX_PROVIDER: "sandboxplease" })).toBe("none");
+    const env = {
+      SANDBOX_PROVIDER: "sandboxplease",
+      SANDBOXPLEASE_API_KEY: "test-sandboxplease-key",
+      SANDBOXPLEASE_SANDBOX: "e2b",
+    };
+    expect(resolveSandboxProvider(env)).toBe("sandboxplease");
+    expect(sandboxProviderOptionsFromEnv(env)).toMatchObject({
+      sandboxpleaseApiKey: "test-sandboxplease-key",
+      sandboxpleaseSandbox: "e2b",
+    });
+  });
+
   it("keeps CreateOS when its API key is set", () => {
     expect(
       resolveSandboxProvider({

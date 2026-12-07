@@ -15,6 +15,7 @@ import { appleContainerComputer } from "../providers/computer/local-vm/apple-con
 import { noneComputer } from "../providers/computer/none/none-computer.js";
 import { novitaComputer } from "../providers/computer/novita/novita-computer.js";
 import { railwayComputer } from "../providers/computer/railway/railway-computer.js";
+import { sandboxpleaseComputer } from "../providers/computer/sandboxplease/sandboxplease-computer.js";
 import { wuyingComputer } from "../providers/computer/wuying/wuying-computer.js";
 import type { ComputerProviderDefinition } from "./computer-provider-descriptor.js";
 
@@ -33,6 +34,7 @@ export const computerProviders = {
   createos: createosComputer,
   boxd: boxdComputer,
   instabox: instaboxComputer,
+  sandboxplease: sandboxpleaseComputer,
   railway: railwayComputer,
   digitalocean: digitaloceanComputer,
   kubernetes: kubernetesComputer,

@@ -20,6 +20,9 @@ const liveE2b = Boolean(process.env.VERIFY_PROVIDERS && process.env.E2B_API_KEY)
 const liveBoat = Boolean(process.env.VERIFY_PROVIDERS && process.env.BOAT_API_KEY);
 const liveBoxd = Boolean(process.env.VERIFY_PROVIDERS && process.env.BOXD_API_KEY);
 const liveInstabox = Boolean(process.env.VERIFY_PROVIDERS && process.env.INSTABOX_API_KEY);
+const liveSandboxPlease = Boolean(
+  process.env.VERIFY_PROVIDERS && process.env.SANDBOXPLEASE_API_KEY,
+);
 const liveCreateos = Boolean(process.env.VERIFY_PROVIDERS && process.env.CREATEOS_SANDBOX_API_KEY);
 const liveExe = Boolean(process.env.VERIFY_PROVIDERS && process.env.EXE_SANDBOX_KEY);
 const livePi = Boolean(process.env.VERIFY_PROVIDERS && process.env.OPENROUTER_API_KEY);
@@ -29,6 +32,7 @@ const describeE2b = liveE2b ? describe : describe.skip;
 const describeBoat = liveBoat ? describe : describe.skip;
 const describeBoxd = liveBoxd ? describe : describe.skip;
 const describeInstabox = liveInstabox ? describe : describe.skip;
+const describeSandboxPlease = liveSandboxPlease ? describe : describe.skip;
 const describeCreateos = liveCreateos ? describe : describe.skip;
 const describeExe = liveExe ? describe : describe.skip;
 const describePi = livePi ? describe : describe.skip;
@@ -213,6 +217,77 @@ describeInstabox("live instabox canary", () => {
       expect(await run(["bash", "-c", "kill -0 $(cat canary.pid) && echo alive"])).toContain(
         "alive",
       );
+    } finally {
+      await sandbox.destroy(computer, ctx);
+    }
+  }, 600_000);
+});
+
+describeSandboxPlease("live SandboxPlease canary", () => {
+  it("provisions a computer, stops an aborted command, keeps a file and a running process across stop/resume, and destroys it", async () => {
+    const sandbox = await createSandboxProvider("sandboxplease", {
+      sandboxpleaseApiKey: process.env.SANDBOXPLEASE_API_KEY,
+      sandboxpleaseSandbox: process.env.SANDBOXPLEASE_SANDBOX,
+    });
+    const ctx = {
+      operationId: "sandboxplease-canary",
+      traceId: "sandboxplease-canary",
+      spaceId: "sandboxplease-canary",
+      userId: "sandboxplease-canary",
+      signal: new AbortController().signal,
+    };
+    const run = async (argv: string[], context = ctx) => {
+      let stdout = "";
+      let code: number | undefined;
+      for await (const event of sandbox.execute(computer, { argv }, context)) {
+        if (event.type === "stdout") stdout += event.data;
+        if (event.type === "exit") code = event.code;
+      }
+      return { stdout, code };
+    };
+    const request = { botId: "sandboxplease-canary", homePath: "/home/user/rakazo-home" };
+    let computer = await sandbox.provision(request, ctx);
+    try {
+      await sandbox.prepare(computer, ctx);
+      expect(await run(["echo", "sandboxplease-ok"])).toEqual({
+        stdout: "sandboxplease-ok\n",
+        code: 0,
+      });
+      await sandbox.writeFile(
+        computer,
+        { path: "canary.txt", content: new TextEncoder().encode("preserved") },
+        ctx,
+      );
+      expect(await sandbox.listFiles(computer, "", ctx)).toContainEqual(
+        expect.objectContaining({ path: "canary.txt", kind: "file" }),
+      );
+
+      const abort = new AbortController();
+      setTimeout(() => abort.abort(), 3_000);
+      const aborted = await run(["bash", "-c", "echo $$ > aborted.pid; sleep 600"], {
+        ...ctx,
+        signal: abort.signal,
+      });
+      expect(aborted.code).toBe(130);
+      expect(
+        (await run(["bash", "-c", "kill -0 $(cat aborted.pid) 2>/dev/null || echo stopped"]))
+          .stdout,
+      ).toContain("stopped");
+
+      await run(["bash", "-c", "nohup sleep 600 >/dev/null 2>&1 & echo $! > canary.pid"]);
+      await sandbox.stop(computer, ctx);
+      expect(await sandbox.isRunning?.(computer, ctx)).toBe(false);
+      computer = await sandbox.provision(
+        { ...request, providerRef: computer.providerRef, providerKind: computer.kind },
+        ctx,
+      );
+      expect(computer).toMatchObject({ fresh: false });
+      expect(new TextDecoder().decode(await sandbox.readFile(computer, "canary.txt", ctx))).toBe(
+        "preserved",
+      );
+      expect(
+        (await run(["bash", "-c", "kill -0 $(cat canary.pid) && echo alive"])).stdout,
+      ).toContain("alive");
     } finally {
       await sandbox.destroy(computer, ctx);
     }

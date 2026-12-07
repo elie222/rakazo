@@ -1156,6 +1156,9 @@ importers:
       railway:
         specifier: 3.16.0
         version: 3.16.0
+      sandboxplease:
+        specifier: 0.5.0
+        version: 0.5.0
       sendblue:
         specifier: 3.21.2
         version: 3.21.2
@@ -12475,6 +12478,10 @@ packages:
     resolution: {integrity: sha512-4lyHX0ZU0AZKwjgZ1InxZAa3PNpyEb8rOQ+Zss1ReYmhNzW0Q+h1zE5nvniXN0HaAWZaZE1zgVNEirb0R7LmNg==}
     engines: {node: '>=18.18'}
     hasBin: true
+
+  sandboxplease@0.5.0:
+    resolution: {integrity: sha512-tdTD5ydywbrBcQ/WIQabGCQa53uNx9GHNjjOceCUnVpo1iV6MYxYhNWirF02fS4qB0XKzKG0lFNmrt9HMV7F8Q==}
+    engines: {node: '>=20'}
 
   sanitize-filename@1.6.4:
     resolution: {integrity: sha512-9ZyI08PsvdQl2r/bBIGubpVdR3RR9sY6RDiWFPreA21C/EFlQhmgo20UZlNjZMMZNubusLhAQozkA0Od5J21Eg==}
@@ -26789,6 +26796,8 @@ snapshots:
   safer-buffer@2.1.2: {}
 
   sandbox-cli-detector@0.2.0: {}
+
+  sandboxplease@0.5.0: {}
 
   sanitize-filename@1.6.4:
     dependencies:
