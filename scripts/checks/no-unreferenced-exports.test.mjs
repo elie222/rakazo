@@ -24,12 +24,19 @@ test("flags an export only its own file mentions", () => {
   ]);
 });
 
-test("no export is unreferenced beyond the baseline", () => {
-  const allowed = new Set(readBaseline());
-  const added = findUnreferenced().filter((entry) => !allowed.has(entry));
+test("the baseline matches today's unreferenced exports", () => {
+  const baseline = readBaseline();
+  const current = findUnreferenced();
+  const allowed = new Set(baseline);
   assert.deepEqual(
-    added,
+    current.filter((entry) => !allowed.has(entry)),
     [],
     "No other file mentions these exports. Delete the code if nothing uses it, or drop `export` if only its own file does.",
+  );
+  const found = new Set(current);
+  assert.deepEqual(
+    baseline.filter((entry) => !found.has(entry)),
+    [],
+    "These baseline entries are fixed. Run `node scripts/checks/no-unreferenced-exports.mjs --tighten` so they cannot come back.",
   );
 });

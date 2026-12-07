@@ -40,7 +40,7 @@ Raising a count or adding a file is a hand edit that review will see. It is fine
 
 ## Unreferenced exports
 
-`no-unreferenced-exports.test.mjs` fails when an export in `apps/*` or `packages/*` is named in no other tracked file: delete the code, or drop `export` when only its own file uses it. Its baseline lists today's leftovers as `path:name`; remove a line once it is fixed, or rewrite the list with `node scripts/checks/no-unreferenced-exports.mjs --freeze` after a cleanup. Adding a line is a hand edit that review will see.
+`no-unreferenced-exports.test.mjs` fails when an export in `apps/*` or `packages/*` is named in no other tracked file: delete the code, or drop `export` when only its own file uses it. Its baseline lists today's leftovers as `path:name`; the check also fails on a line that is already fixed, so run `node scripts/checks/no-unreferenced-exports.mjs --tighten` after a cleanup to drop it. Tightening never adds lines; adding one is a hand edit that review will see.
 
 ## Compatibility shims
 

@@ -1,5 +1,6 @@
 // Finds exports in apps/* and packages/* whose name no other tracked file mentions: dead code, or
-// an `export` the file does not need. Run with --freeze to rewrite the baseline. See README.md.
+// an `export` the file does not need. Run with --tighten to drop fixed entries from the baseline.
+// See README.md.
 import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -76,6 +77,9 @@ export function readBaseline() {
   return JSON.parse(readFileSync(baselinePath, "utf8"));
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url) && process.argv.includes("--freeze")) {
-  writeFileSync(baselinePath, `${JSON.stringify(findUnreferenced(), null, 2)}\n`);
+// Keeps only entries that are still unreferenced, so a cleanup never adds new ones to the baseline.
+if (process.argv[1] === fileURLToPath(import.meta.url) && process.argv.includes("--tighten")) {
+  const current = new Set(findUnreferenced());
+  const kept = readBaseline().filter((entry) => current.has(entry));
+  writeFileSync(baselinePath, `${JSON.stringify(kept, null, 2)}\n`);
 }
