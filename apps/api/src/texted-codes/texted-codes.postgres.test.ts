@@ -1131,6 +1131,27 @@ describePostgres("texted codes from a paired relay (PostgreSQL)", () => {
     expect(await delivery).toMatchObject({ status: "offered" });
   });
 
+  it("does not type an offer the person's earlier relay read", async () => {
+    const ada = await person("ada");
+    const relay = await pair(ada);
+    const card = await codeCard(ada);
+    expect(await post(relay, card)).toMatchObject({ status: "offered" });
+    // Paired again, before the old relay's held codes are cleared.
+    await system.textedCodeRelay.delete({ where: { id: relay.relayId } });
+    await system.textedCodeRelay.create({
+      data: { id: `tcr_new_${ada.userId}`, userId: ada.userId, keySecretId: `key-${ada.userId}` },
+    });
+    const use = await rpc(ada.actor, "textedCodes/answerOffer", {
+      botId: card.bot.id,
+      runId: card.run.id,
+      messageId: card.message.id,
+      use: true,
+    });
+    expect(use.body.code).toBe("texted_code_gate");
+    expect((await ask(card)).status).toBe("pending");
+    expect(await system.textedCodeSender.count({ where: { userId: ada.userId } })).toBe(0);
+  });
+
   it("reads a text's time on this server's clock, whatever the relay's says", async () => {
     const ada = await person("ada");
     const relay = await pair(ada);

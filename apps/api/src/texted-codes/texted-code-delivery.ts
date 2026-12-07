@@ -414,8 +414,17 @@ export async function answerCodeOffer(
       }
       const use = await tx.textedCodeUse.findFirst({
         where: { cardId: input.messageId, msgRef: held.msgRef, filledAt: null },
+        select: { id: true, relayId: true },
+      });
+      // Only the relay that read the text may have it typed: one paired since may not.
+      const current = await tx.textedCodeRelay.findUnique({
+        where: { userId: actor.userId },
         select: { id: true },
       });
+      if (use && use.relayId !== current?.id) {
+        conflict = "gate";
+        return false;
+      }
       const consumed = await tx.runLoginFill.updateMany({
         where: { id: checked.fill.id, consumedAt: null },
         data: { consumedAt: now },
