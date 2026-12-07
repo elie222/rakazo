@@ -103,7 +103,10 @@ function setup(
           ),
         },
         artifact: {
-          findFirst: vi.fn(async ({ where }: { where: { id: string } }) => rows[where.id] ?? null),
+          // As in Prisma, an undefined id filters nothing, so any file matches.
+          findFirst: vi.fn(async ({ where }: { where: { id?: string } }) =>
+            where.id === undefined ? rows.original : (rows[where.id] ?? null),
+          ),
         },
       },
       artifacts: { get },
@@ -226,6 +229,17 @@ describe("generate_image with attached pictures", () => {
     const { call } = setup({
       blocks: [
         { kind: "image", artifactId: "deleted", name: "photo.jpg" },
+        { kind: "image", artifactId: "marked", name: "photo-marked.png" },
+      ],
+    });
+    expect(await call({ prompt: "fix", use_attached_images: true })).toHaveProperty("error");
+    expect(generateMediaFromTool).not.toHaveBeenCalled();
+  });
+  it("reads no file for a stored picture that names none", async () => {
+    vi.mocked(generateMediaFromTool).mockClear();
+    const { call } = setup({
+      blocks: [
+        { kind: "image", name: "photo.jpg" },
         { kind: "image", artifactId: "marked", name: "photo-marked.png" },
       ],
     });

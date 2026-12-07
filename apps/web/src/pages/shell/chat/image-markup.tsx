@@ -175,11 +175,12 @@ export function ImageMarkup({
     <div className="flex min-h-0 flex-1 flex-col items-center gap-3">
       <div className="flex min-h-0 flex-1 items-center justify-center">
         <div className="relative">
+          {/* The lightbox's height less the notes and tools at their tallest. */}
           <img
             src={src}
             alt={image.name}
             draggable={false}
-            className="block max-h-[min(60vh,36rem)] max-w-full select-none rounded-xl"
+            className="block max-h-[min(calc(88vh-14rem),36rem)] max-w-full select-none rounded-xl"
           />
           <svg
             role="presentation"
