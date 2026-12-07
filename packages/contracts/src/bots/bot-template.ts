@@ -103,6 +103,8 @@ export const BotTemplateSharingSchema = z.object({
   draft: BotTemplateContentSchema.omit({ summary: true, sample: true, apps: true }).extend({
     instructions: z.string().max(BOT_INSTRUCTIONS_MAX_LENGTH),
   }),
+  /** Identifies `draft`, so sending can be refused once the bot has changed since it was shown. */
+  fingerprint: z.string(),
   latest: BotTemplateShareSchema.nullable(),
   listed: z.boolean(),
 });
@@ -111,6 +113,8 @@ export type BotTemplateSharing = z.infer<typeof BotTemplateSharingSchema>;
 /** The owner writes what the listing shows; the rest is read from the bot when it is shared. */
 export const ShareBotTemplateInput = z.strictObject({
   botId: Id,
+  /** The `fingerprint` of the draft the owner reviewed. */
+  fingerprint: z.string(),
   summary: z.string().trim().min(1).max(120),
   sample: z.string().trim().min(1).max(2000),
   apps: BotTemplateSchema.shape.apps.default([]),

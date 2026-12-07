@@ -1,4 +1,4 @@
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import type {
   Actor,
   BotTemplate,
@@ -112,7 +112,12 @@ export async function botTemplateDraft(
   };
 }
 
-/** Keys, passwords, email addresses and home folder paths never go into a listing. */
+/** Names the draft an owner reviewed, so a share of a bot that changed since is refused. */
+function draftFingerprint(draft: ShareDraft): string {
+  return createHash("sha256").update(JSON.stringify(draft)).digest("hex");
+}
+
+/** Keys, secrets, email addresses and home folder paths the log redactor recognizes never go into a listing. */
 function assertNothingPersonal(template: BotTemplateContent) {
   const texts = [
     template.name,
@@ -126,7 +131,7 @@ function assertNothingPersonal(template: BotTemplateContent) {
   if (texts.some((text) => redactSensitiveText(text) !== text)) {
     throw new ClientError(
       "UNPROCESSABLE_CONTENT",
-      "Remove keys, passwords, email addresses and file paths from this bot before sharing it.",
+      "Remove keys, secrets, email addresses and home folder paths from this bot before sharing it.",
       "template_personal_details",
     );
   }
@@ -181,6 +186,7 @@ export async function botTemplateSharing(
   });
   return {
     draft,
+    fingerprint: draftFingerprint(draft),
     latest: rows[0] ? shareDto(rows[0]) : null,
     listed: rows.some((row) => row.status === "approved"),
   };
@@ -193,12 +199,19 @@ export async function botTemplateSharing(
 export async function shareBotTemplate(
   deps: { prisma: PrismaClient; adminEmails: readonly string[] },
   actor: Actor,
-  input: { botId: string; summary: string; sample: string; apps: string[] },
+  input: { botId: string; fingerprint: string; summary: string; sample: string; apps: string[] },
 ): Promise<BotTemplateShare> {
   if (deps.adminEmails.length === 0) {
     throw new ClientError("CONFLICT", "This server has no admins to review shared bots.");
   }
   const draft = await botTemplateDraft(deps.prisma, actor, input.botId);
+  if (draftFingerprint(draft) !== input.fingerprint) {
+    throw new ClientError(
+      "CONFLICT",
+      "This bot changed since you opened this. Check what it shares, then send it again.",
+      "template_changed",
+    );
+  }
   if (!draft.instructions.trim()) {
     throw new ClientError(
       "UNPROCESSABLE_CONTENT",

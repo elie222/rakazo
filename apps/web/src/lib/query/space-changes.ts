@@ -13,6 +13,11 @@ type Procedure = {
 
 const READS: Record<ReadChangeKind, readonly Procedure[]> = {
   deploymentModel: [],
+  botTemplates: [
+    ["bots", "templates"],
+    ["bots", "templateSharing"],
+    ["bots", "templateShares"],
+  ],
   capabilities: [],
   integrations: [
     ["connections", "catalog"],

@@ -182,3 +182,17 @@ it("does not open a bot that arrives after the templates were closed", async () 
   // The roster still on screen lists the new bot.
   await vi.waitFor(() => expect(bots.list).toHaveBeenCalledTimes(2));
 });
+
+it("shows the bot's description and each skill's description among what a template adds", async () => {
+  await render({
+    ...template,
+    description: "Sends the digest.",
+    skills: [{ name: "Digest", description: "Writes the digest.", body: "Skill steps." }],
+  });
+  const rows = [...container.querySelectorAll<HTMLButtonElement>("button[aria-expanded]")];
+  await act(async () => rows[0]!.click());
+  expect(container.textContent).toContain("Sends the digest.");
+  await act(async () => rows[1]!.click());
+  expect(container.textContent).toContain("Writes the digest.");
+  expect(container.textContent).toContain("Skill steps.");
+});

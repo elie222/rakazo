@@ -24,7 +24,7 @@ export function BotTemplateAdds({
   template,
 }: {
   name: string;
-  template: Pick<BotTemplate, "instructions" | "skills" | "routines" | "apps">;
+  template: Pick<BotTemplate, "description" | "instructions" | "skills" | "routines" | "apps">;
 }) {
   const styles = useThemedStyles(createStyles);
   const tokens = useMobileTokens();
@@ -43,14 +43,14 @@ export function BotTemplateAdds({
       key: "bot",
       title: name,
       detail: t`Instructions`,
-      body: template.instructions,
+      body: [template.description, template.instructions].filter(Boolean).join("\n\n"),
       icon: <NativeSymbol ios="text.alignleft" android="reader-outline" size={16} />,
     },
     ...template.skills.map((skill) => ({
       key: `skill:${skill.name}`,
       title: skill.name,
       detail: t`Skill`,
-      body: skill.body,
+      body: `${skill.description}\n\n${skill.body}`,
       icon: <SkillSymbol size={16} />,
     })),
     ...template.routines.map((routine, index) => ({

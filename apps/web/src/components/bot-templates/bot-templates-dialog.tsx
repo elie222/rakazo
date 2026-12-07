@@ -302,7 +302,7 @@ export function TemplateContents({
   template,
 }: {
   name: string;
-  template: Pick<BotTemplate, "instructions" | "skills" | "routines" | "apps">;
+  template: Pick<BotTemplate, "description" | "instructions" | "skills" | "routines" | "apps">;
 }) {
   const { t, i18n } = useLingui();
   const queries = useSpaceQueries();
@@ -321,14 +321,14 @@ export function TemplateContents({
       icon: BotIcon,
       title: name,
       detail: t`Instructions`,
-      body: template.instructions,
+      body: [template.description, template.instructions].filter(Boolean).join("\n\n"),
     },
     ...template.skills.map((skill) => ({
       key: `skill:${skill.name}`,
       icon: ScrollText,
       title: skill.name,
       detail: t`Skill`,
-      body: skill.body,
+      body: `${skill.description}\n\n${skill.body}`,
     })),
     ...template.routines.map((routine, index) => ({
       key: `routine:${index}`,

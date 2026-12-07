@@ -293,12 +293,14 @@ describeIntegration("bot templates", () => {
           },
         ],
       },
+      fingerprint: expect.any(String),
       latest: null,
       listed: false,
     });
 
     const share = {
       botId: bot.id,
+      fingerprint: sharing.fingerprint,
       summary: "A calm Friday digest.",
       sample: "**This week:** 2 decisions.",
       apps: [],
@@ -349,7 +351,12 @@ describeIntegration("bot templates", () => {
 
     // A new version replaces the listed one only once it is approved.
     await db.bot.update({ where: { id: bot.id }, data: { instructions: "Write short digests." } });
-    const next = await rpc<BotTemplateShare>(app, cookie, "bots/shareTemplate", share);
+    // A request sent from what the owner saw before the change is refused.
+    expect((await raw(app, cookie, "bots/shareTemplate", share)).status).toBe(409);
+    const next = await rpc<BotTemplateShare>(app, cookie, "bots/shareTemplate", {
+      ...share,
+      fingerprint: await fingerprintOf(cookie, bot.id),
+    });
     expect((await listed()).map((item) => item.version)).toEqual([1]);
     await rpc(app, admin, "bots/reviewTemplateShare", { id: next.id, decision: "approve" });
     const [second] = await listed();
@@ -375,6 +382,7 @@ describeIntegration("bot templates", () => {
     expect(sharing.draft.instructions).toBe("");
     const sent = await raw(app, cookie, "bots/shareTemplate", {
       botId: bot.id,
+      fingerprint: sharing.fingerprint,
       summary: "Nothing yet.",
       sample: "Hello.",
     });
@@ -387,7 +395,12 @@ describeIntegration("bot templates", () => {
     const bot = await db.bot.create({
       data: { ...(await ownerOf(cookie)), name: "Race bot", color: "gray", instructions: "Hi." },
     });
-    const share = { botId: bot.id, summary: "Says hi.", sample: "Hi." };
+    const share = {
+      botId: bot.id,
+      fingerprint: await fingerprintOf(cookie, bot.id),
+      summary: "Says hi.",
+      sample: "Hi.",
+    };
     const sent = await Promise.all(
       Array.from({ length: 8 }, () => raw(app, cookie, "bots/shareTemplate", share)),
     );
@@ -415,7 +428,10 @@ describeIntegration("bot templates", () => {
     const share = { botId: bot.id, summary: "Again.", sample: "Again." };
     const admin = await adminCookie();
     const approve = async () => {
-      const sent = await rpc<BotTemplateShare>(app, cookie, "bots/shareTemplate", share);
+      const sent = await rpc<BotTemplateShare>(app, cookie, "bots/shareTemplate", {
+        ...share,
+        fingerprint: await fingerprintOf(cookie, bot.id),
+      });
       await rpc(app, admin, "bots/reviewTemplateShare", { id: sent.id, decision: "approve" });
       const rows = await db.botTemplateShare.findMany({ where: { botId: bot.id } });
       return rows[0]!;
@@ -442,6 +458,7 @@ describeIntegration("bot templates", () => {
     const admin = await adminCookie();
     const sent = await rpc<BotTemplateShare>(app, cookie, "bots/shareTemplate", {
       botId: bot.id,
+      fingerprint: await fingerprintOf(cookie, bot.id),
       summary: "Says hi.",
       sample: "Hi.",
     });
@@ -468,7 +485,12 @@ describeIntegration("bot templates", () => {
     const bot = await db.bot.create({
       data: { ...(await ownerOf(cookie)), name: "Stop bot", color: "gray", instructions: "Hi." },
     });
-    const share = { botId: bot.id, summary: "Says hi.", sample: "Hi." };
+    const share = {
+      botId: bot.id,
+      fingerprint: await fingerprintOf(cookie, bot.id),
+      summary: "Says hi.",
+      sample: "Hi.",
+    };
     const admin = await adminCookie();
     const sent = await rpc<BotTemplateShare>(app, cookie, "bots/shareTemplate", share);
     await rpc(app, admin, "bots/reviewTemplateShare", { id: sent.id, decision: "approve" });
@@ -498,6 +520,12 @@ describeIntegration("bot templates", () => {
     // Otherwise the request survives under the old id and an approval lists it as version 1.
     expect(await db.botTemplateShare.count({ where: { botId: bot.id } })).toBe(0);
   });
+
+  /** What the owner's share form reads, and sends back with the request. */
+  async function fingerprintOf(cookie: string, botId: string) {
+    const sharing = await rpc<BotTemplateSharing>(app, cookie, "bots/templateSharing", { botId });
+    return sharing.fingerprint;
+  }
 
   /** The admin signs up in the first sharing test, or here when run alone. */
   async function adminCookie() {

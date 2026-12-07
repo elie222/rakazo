@@ -468,7 +468,10 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["bots/templates"],
       ["bots/createFromTemplate", { templateId: "morning-briefing", version: 1 }],
       ["bots/templateSharing", { botId: "missing-bot" }],
-      ["bots/shareTemplate", { botId: "missing-bot", summary: "Summary", sample: "Sample" }],
+      [
+        "bots/shareTemplate",
+        { botId: "missing-bot", fingerprint: "seen", summary: "Summary", sample: "Sample" },
+      ],
       ["bots/unshareTemplate", { botId: "missing-bot" }],
       ["bots/templateShares", { status: "pending" }],
       ["bots/reviewTemplateShare", { id: "missing-share", decision: "approve" }],

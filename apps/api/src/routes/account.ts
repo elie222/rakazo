@@ -34,6 +34,7 @@ import {
   accountPreferencesChangesScope,
   auditLogAccess,
   auditLogScope,
+  botTemplatesChangesScope,
   commitBotUpdate,
   deploymentModelChangesScope,
   findAutoReviewPreference,
@@ -485,6 +486,7 @@ export function accountRoutes(ctx: RouterContext) {
             | "deviceWork"
             | "pages"
             | "deploymentModel"
+            | "botTemplates"
             | "preferences"
             | "vault",
         ): AsyncGenerator<{ spaceChange: SpaceChangeKind }> {
@@ -502,6 +504,8 @@ export function accountRoutes(ctx: RouterContext) {
             scope = pageChangesScope(userId);
           } else if (special === "deploymentModel") {
             scope = deploymentModelChangesScope;
+          } else if (special === "botTemplates") {
+            scope = botTemplatesChangesScope;
           } else if (special === "preferences") {
             scope = accountPreferencesChangesScope(userId);
           } else if (special === "vault") {
@@ -521,6 +525,7 @@ export function accountRoutes(ctx: RouterContext) {
                     spaceChange !== "deviceWork" &&
                     spaceChange !== "pages" &&
                     spaceChange !== "deploymentModel" &&
+                    spaceChange !== "botTemplates" &&
                     spaceChange !== "preferences" &&
                     spaceChange !== "vault"
               )
@@ -554,6 +559,7 @@ export function accountRoutes(ctx: RouterContext) {
             ...(context.nativeSessionId ? [spaceChanges(signal, "deviceWork")] : []),
             spaceChanges(signal, "pages"),
             spaceChanges(signal, "deploymentModel"),
+            spaceChanges(signal, "botTemplates"),
             spaceChanges(signal, "preferences"),
             // Only provider logins change the vault behind the person's back.
             ...(credentialProviderOriginsFor(userId).length ? [spaceChanges(signal, "vault")] : []),

@@ -13,7 +13,7 @@ import { errorText } from "../../lib/api/user-error";
 import { mobileTokens } from "../../lib/appearance/appearance";
 import { useSideInsets } from "../../lib/layout/side-insets";
 import { native, useThemedStyles } from "../../lib/native/native";
-import { formRead, rpcQuery, useSave } from "../../lib/query/query";
+import { formRead, refreshRpcQueries, rpcQuery, useSave } from "../../lib/query/query";
 import { useScreenQuery } from "../../lib/query/screen-query";
 
 /**
@@ -66,15 +66,22 @@ function ShareForm({ botId, sharing }: { botId: string; sharing: BotTemplateShar
   const router = useRouter();
   const styles = useThemedStyles(createStyles);
   const { t } = useLingui();
-  const { draft, latest, listed } = sharing;
+  const { draft, fingerprint, latest, listed } = sharing;
   const [summary, setSummary] = useState(latest?.template.summary ?? "");
   const [sample, setSample] = useState(latest?.template.sample ?? "");
   const [closing, setClosing] = useState(false);
   const stale = [rpcQuery("bots/templateSharing", { botId }).queryKey];
   const share = useSave({
     save: (listing: { summary: string; sample: string }, send) =>
-      send("bots/shareTemplate", { botId, ...listing, apps: latest?.template.apps ?? [] }),
+      send("bots/shareTemplate", {
+        botId,
+        fingerprint,
+        ...listing,
+        apps: latest?.template.apps ?? [],
+      }),
     stale,
+    // The bot may have changed since it was shown; read what it shares now before sending again.
+    onFailed: () => void refreshRpcQueries("bots/templateSharing"),
     onSaved: () => setClosing(true),
     closesScreen: true,
   });

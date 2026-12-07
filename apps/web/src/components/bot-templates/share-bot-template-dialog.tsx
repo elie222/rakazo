@@ -14,7 +14,7 @@ import {
   Spinner,
   Textarea,
 } from "@rakazo/ui-web";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { FormEvent } from "react";
 import { useId, useState } from "react";
 import { useSave, useSpaceQueries } from "../../lib/query/query";
@@ -95,14 +95,22 @@ function ShareForm({
   const { t } = useLingui();
   const queries = useSpaceQueries();
   const ids = useId();
-  const { draft, latest, listed } = sharing;
+  const queryClient = useQueryClient();
+  const { draft, fingerprint, latest, listed } = sharing;
   const [summary, setSummary] = useState(latest?.template.summary ?? "");
   const [sample, setSample] = useState(latest?.template.sample ?? "");
   const stale = [queries.bots.templateSharing.key(), queries.bots.templates.key()];
   const share = useSave({
     save: (listing: { summary: string; sample: string }, rpc) =>
-      rpc.bots.shareTemplate({ botId, ...listing, apps: latest?.template.apps ?? [] }),
+      rpc.bots.shareTemplate({
+        botId,
+        fingerprint,
+        ...listing,
+        apps: latest?.template.apps ?? [],
+      }),
     stale,
+    // The bot may have changed since it was shown; read what it shares now before sending again.
+    onFailed: () => queryClient.invalidateQueries({ queryKey: queries.bots.templateSharing.key() }),
   });
   const stop = useSave({
     save: (id: string, rpc) => rpc.bots.unshareTemplate({ botId: id }),
