@@ -80,8 +80,18 @@ export async function resolveUpdatedOAuthClientRef(
   actor: Actor,
   existing: { organizationId: string | null; oauthClientRefId: string | null },
   config: McpServerConfigInput | { oauthClientRefId?: string | null; oauthClient?: unknown },
+  { endpointChanged }: { endpointChanged?: unknown } = {},
 ): Promise<OAuthClientRef> {
-  const ref = await nextOAuthClientRef(deps, actor, existing, config);
+  const next = await nextOAuthClientRef(deps, actor, existing, config);
+  // A saved client kept through a move and never bound would bind to the new address's issuer,
+  // which never issued it, so it is let go as an unbound typed-in client is.
+  const ref: OAuthClientRef =
+    endpointChanged &&
+    next.nextRefId &&
+    next.nextRefId === existing.oauthClientRefId &&
+    !next.savedClientAuthServer
+      ? { nextRefId: null, refChanged: true, savedClientAuthServer: null, linked: false }
+      : next;
   if ("transport" in config && config.transport === "stdio") assertStdioClientBound(ref);
   return ref;
 }

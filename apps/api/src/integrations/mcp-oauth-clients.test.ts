@@ -91,14 +91,20 @@ function harness(options: { organizationId?: string | null; isAdmin?: boolean } 
       findFirst: vi.fn(async () => (options.organizationId ? { role: "admin" } : null)),
     },
     mcpOAuthClient: {
-      findMany: vi.fn(async ({ where }: { where: { userId?: string; id?: { in: string[] } } }) =>
-        [...oauthClients.values()]
-          .filter(
-            (c) =>
-              (!where.userId || c.userId === where.userId) &&
-              (!where.id?.in || where.id.in.includes(c.id)),
-          )
-          .map((c) => ({ ...c })),
+      findMany: vi.fn(
+        async ({
+          where,
+        }: {
+          where: { userId?: string; id?: { in: string[] }; authorizationServer?: null };
+        }) =>
+          [...oauthClients.values()]
+            .filter(
+              (c) =>
+                (!where.userId || c.userId === where.userId) &&
+                (!where.id?.in || where.id.in.includes(c.id)) &&
+                (where.authorizationServer !== null || c.authorizationServer === null),
+            )
+            .map((c) => ({ ...c })),
       ),
       findFirst: vi.fn(async ({ where }: { where: { id: string; userId?: string } }) => {
         const c = oauthClients.get(where.id);
@@ -304,6 +310,42 @@ describe("MCP saved OAuth clients API", () => {
       authorizationServer: "https://accounts.google.example.test/",
     });
     expect(JSON.stringify(changedId)).not.toContain("secret-google-2");
+  });
+
+  it("lets go of a saved client no sign-in has bound when the server's address changes", async () => {
+    const config = {
+      slug: "gmail",
+      name: "Gmail",
+      transport: "streamable_http" as const,
+      endpoint: "https://gmail.example.test/mcp",
+    };
+    const linked = async (authorizationServer?: string) => {
+      const h = harness();
+      const saved = await h.client.mcp.oauthClients.create({
+        name: "Google",
+        clientId: "cid-google",
+        clientSecret: "secret-google",
+        ...(authorizationServer ? { authorizationServer } : {}),
+      });
+      const srv = await h.client.mcp.servers.create({ ...config, oauthClientRefId: saved.id });
+      await h.client.mcp.servers.update({
+        id: srv.id,
+        config: {
+          ...config,
+          endpoint: "https://mail.example.test/mcp",
+          oauthClientRefId: saved.id,
+        },
+      });
+      const refId = h.servers.get(srv.id)!.oauthClientRefId;
+      return { refId, saved, kept: h.oauthClients.has(saved.id) };
+    };
+
+    const unbound = await linked();
+    expect(unbound.refId).toBeNull();
+    expect(unbound.kept).toBe(true);
+    // One bound to its issuer cannot reach another, so it stays.
+    const bound = await linked("https://accounts.google.example.test");
+    expect(bound.refId).toBe(bound.saved.id);
   });
 
   it("replaces or removes a saved secret that cannot be read, but changes nothing else without it", async () => {

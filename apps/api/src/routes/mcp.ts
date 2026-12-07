@@ -303,9 +303,6 @@ export function mcpRoutes(ctx: RouterContext) {
       if (!("config" in input) && existing.transport === "stdio") {
         throw new ORPCError("BAD_REQUEST", { message: "A remote MCP server is required" });
       }
-      const oauthClientRef = await resolveUpdatedOAuthClientRef(deps, actor, existing, config);
-      const { refChanged: oauthClientRefChanged, savedClientAuthServer } = oauthClientRef;
-      const linksSavedClient = oauthClientRef.linked;
       const nextEndpoint = "endpoint" in config ? config.endpoint : null;
       // Spellings of one URL, such as with and without a trailing slash, are one endpoint.
       const endpointChanged =
@@ -316,6 +313,11 @@ export function mcpRoutes(ctx: RouterContext) {
           ? new URL(existing.endpoint).href !== new URL(nextEndpoint).href
           : existing.endpoint !== nextEndpoint;
       const commandChanged = existing.command !== ("command" in config ? config.command : null);
+      const oauthClientRef = await resolveUpdatedOAuthClientRef(deps, actor, existing, config, {
+        endpointChanged,
+      });
+      const { refChanged: oauthClientRefChanged, savedClientAuthServer } = oauthClientRef;
+      const linksSavedClient = oauthClientRef.linked;
       if (endpointChanged && nextEndpoint) {
         await assertMcpRemoteEndpoint(nextEndpoint, deps);
         if (!existing.organizationId)
