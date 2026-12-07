@@ -611,7 +611,10 @@ function ClusterSummary({ states, end }: { states: TaskThreadState[]; end: React
 
 function TaskCluster({ lead, tasks }: { lead: string; tasks: readonly TaskThread[] }) {
   const threads = useTaskThreads();
-  const [open, setOpen] = useState(() => openClusters.has(lead));
+  // Keyed by the message and bot, not the first task, so stopping that task keeps the line open.
+  const first = tasks[0];
+  const key = first?.root ? `${first.root.id}\n${first.botId ?? ""}` : lead;
+  const [open, setOpen] = useState(() => openClusters.has(key));
   const states = tasks.map((task) => rowState(task.block, threads));
   return (
     <div data-testid="task-cluster" className="flex min-w-0 flex-col">
@@ -620,8 +623,8 @@ function TaskCluster({ lead, tasks }: { lead: string; tasks: readonly TaskThread
         data-testid="task-cluster-toggle"
         aria-expanded={open}
         onClick={() => {
-          if (open) openClusters.delete(lead);
-          else openClusters.add(lead);
+          if (open) openClusters.delete(key);
+          else openClusters.add(key);
           setOpen(!open);
         }}
         className="relative flex w-fit max-w-full min-w-0 cursor-pointer items-center gap-2 rounded-lg px-4 py-0.5 text-start text-body text-muted-foreground outline-none transition-colors duration-150 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none"

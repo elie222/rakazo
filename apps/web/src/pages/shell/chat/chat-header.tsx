@@ -1,3 +1,4 @@
+import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import type { Bot, Group, ThreadSnapshot } from "@rakazo/contracts";
 import { MEETING_CALENDAR_RETURN_PARAM } from "@rakazo/contracts";
@@ -119,7 +120,7 @@ export function ChatHeader({
               data-testid="tasks-button"
               aria-label={
                 tasks.needsYou
-                  ? t`Tasks, ${tasks.needsYou} need you`
+                  ? t`Tasks, ${plural(tasks.needsYou, { one: "# needs you", other: "# need you" })}`
                   : tasks.working
                     ? t`Tasks, ${tasks.working} working`
                     : t`Tasks`

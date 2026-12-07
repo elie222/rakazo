@@ -752,6 +752,38 @@ describe("chat layout", () => {
     expect(needsYouCount(tasks, new Set(["b", "c"]))).toBe(0);
   });
 
+  it("keeps an opened line open when its first task is stopped", () => {
+    const context = (current: typeof layout) => ({
+      selectedId: null,
+      open: () => {},
+      resolved: none,
+      layout: current,
+    });
+    const before = mount(
+      <TaskThreadsContext value={context(layout)}>
+        <SubagentCard block={helper({ agentId: "a", name: "Flights" })} />
+      </TaskThreadsContext>,
+    );
+    const toggle = before.get("task-cluster-toggle");
+    if (toggle?.getAttribute("aria-expanded") === "false") flushSync(() => toggle?.click());
+    before.unmount();
+    const stopped = helper({ agentId: "a", name: "Flights", status: "failed", result: "stopped" });
+    const later = messages.map((item) => (item.id === "msg-a" ? message("msg-a", stopped) : item));
+    const next = chatTaskLayout(later, collectTaskThreads(later));
+    expect(next.lead.get("c")).toBe("b");
+    const view = mount(
+      <TaskThreadsContext value={context(next)}>
+        <SubagentCard
+          block={helper({ agentId: "b", name: "Hotel", status: "completed", result: "Casa" })}
+        />
+      </TaskThreadsContext>,
+    );
+    expect(view.get("task-cluster-toggle")?.getAttribute("aria-expanded")).toBe("true");
+    // Fold it again so the next test starts from a closed line.
+    flushSync(() => view.get("task-cluster-toggle")?.click());
+    view.unmount();
+  });
+
   it("shows one summary line that opens to each task", () => {
     const context = { selectedId: null, open: () => {}, resolved: none, layout };
     const view = mount(

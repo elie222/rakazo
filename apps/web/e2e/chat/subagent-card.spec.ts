@@ -20,7 +20,8 @@ test("a finished helper is a task row that opens its task in the side panel", as
     timeout: 30_000,
   });
   await expect(page.getByTestId("subagent-card")).toHaveCount(0);
-  await expect(page.getByTestId("tasks-button")).toHaveAccessibleName("Tasks");
+  // A finished task waits on the reader's review, so the Tasks button counts it.
+  await expect(page.getByTestId("tasks-button")).toHaveAccessibleName("Tasks, 1 needs you");
   await page.mouse.move(1, 1);
   await captureScreenshot(page, testInfo, "task-thread-row");
 
@@ -67,7 +68,9 @@ test("a background helper's task can be stopped while the chat stays free", asyn
 
   await detail.getByRole("button", { name: "More" }).click();
   await page.getByRole("menuitem", { name: "Stop task" }).click();
-  await expect(row.getByTestId("task-thread-state")).toHaveText("Stopped", { timeout: 15_000 });
+  // A stopped task leaves the chat and stays open in the panel.
+  await expect(detail.getByTestId("task-thread-state")).toHaveText("Stopped", { timeout: 15_000 });
+  await expect(page.getByTestId("task-thread-row")).toHaveCount(0);
   await detail.getByRole("button", { name: "More" }).click();
   await expect(page.getByRole("menuitem", { name: "Stop task" })).toHaveCount(0);
   await page.mouse.move(1, 1);
