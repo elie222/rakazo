@@ -279,9 +279,9 @@ export async function listBotTemplateShares(
 ): Promise<BotTemplateShare[]> {
   const rows = await prisma.botTemplateShare.findMany({
     where: { status },
-    // The oldest request first while waiting; the latest decision first after.
+    // The oldest request first while waiting; the latest decision first after. Every listed
+    // request can be turned down, so none is left off.
     orderBy: status === "pending" ? { createdAt: "asc" } : { reviewedAt: "desc" },
-    take: 200,
   });
   return rows.map(shareDto);
 }

@@ -3,6 +3,7 @@ import type { PrismaClient } from "@rakazo/db";
 import { expect, it, vi } from "vitest";
 import {
   botTemplateSharing,
+  listBotTemplateShares,
   reviewBotTemplateShare,
   shareBotTemplate,
   unshareBotTemplate,
@@ -131,4 +132,29 @@ it("lets an admin take a listed request off the list, and not turn down one alre
     expect.objectContaining({ where: { id: "share-1", status: "approved" } }),
   );
   await expect(review("rejected").result).rejects.toMatchObject({ kind: "CONFLICT" });
+});
+
+it("lists every approved request so an admin can reach the oldest listing", async () => {
+  const template = {
+    name: "Digest",
+    summary: "A digest",
+    sample: "Friday",
+    description: "",
+    instructions: "Hi.",
+    skills: [],
+    routines: [],
+    apps: [],
+  };
+  const rows = Array.from({ length: 250 }, (_, index) => ({
+    id: `share-${index}`,
+    status: "approved",
+    reason: null,
+    template,
+    createdAt: new Date("2027-01-01T00:00:00.000Z"),
+  }));
+  const db = {
+    botTemplateShare: { findMany: async ({ take }: { take?: number }) => rows.slice(0, take) },
+  } as unknown as PrismaClient;
+
+  expect(await listBotTemplateShares(db, "approved")).toHaveLength(250);
 });
