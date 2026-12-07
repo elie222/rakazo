@@ -55,7 +55,6 @@ import { ClientError, displayName } from "@rakazo/core";
 import type { Prisma } from "@rakazo/db";
 import {
   botAsSeenBy,
-  botChatMutedFor,
   botModelCredentialAfter,
   botProfileLabelsChanged,
   commitBotUpdate,
@@ -93,7 +92,7 @@ import { resumeRoutinesAfterRestore } from "../routines/routine-resume.js";
 import { changedBotSettings } from "../telemetry/bot-setting-analytics.js";
 import { purgeClearedThreadMemory } from "../threads/thread-memory.js";
 import { loadMessagePage } from "../threads/thread-message-pages.js";
-import { botUpdateData } from "./bot-update-data.js";
+import { botUpdateData, expectedModelFor, ownMuteWrite } from "./bot-update-data.js";
 import type { RouterContext } from "./context.js";
 import { computerContext, modelSetup, THREAD_MESSAGE_PAGE_SIZE } from "./shared.js";
 
@@ -494,28 +493,17 @@ export function botsRoutes(ctx: RouterContext) {
           // The change was validated above against the allowed levels.
           thinkingLevel: thinkingLevel as UpdateBotInput["thinkingLevel"],
         });
-        const expectedModel =
-          modelPatch || thinkingLevel !== undefined
-            ? {
-                modelProvider: existing.modelProvider,
-                modelId: existing.modelId,
-                modelCredentialId: existing.modelCredentialId ?? null,
-                thinkingLevel: existing.thinkingLevel,
-              }
-            : undefined;
+        const expectedModel = expectedModelFor(
+          existing,
+          Boolean(modelPatch) || thinkingLevel !== undefined,
+        );
         // A mute alone is the member's own: the shared bot and its updatedAt stay as they are.
-        // Installed apps resend the switch on every save, so only a real change is recorded: an
-        // unchanged value must not turn into an explicit choice or a shared update.
-        const notifyNow =
-          input.notifyOnFinish === undefined
-            ? undefined
-            : !(await botChatMutedFor(
-                deps.prisma,
-                { botId: input.botId, userId: context.actor.userId },
-                existing,
-              ));
-        const muteChanged =
-          input.notifyOnFinish !== undefined && input.notifyOnFinish !== notifyNow;
+        const ownMute = await ownMuteWrite(
+          deps.prisma,
+          { botId: input.botId, userId: context.actor.userId },
+          existing,
+          input.notifyOnFinish,
+        );
         const writesShared =
           Object.values(data).some((value) => value !== undefined) ||
           input.expectedInstructions !== undefined ||
@@ -547,9 +535,7 @@ export function botsRoutes(ctx: RouterContext) {
               : undefined,
             expectedDisabledBuiltinTools: expectedTools ? existing.disabledBuiltinTools : undefined,
             // The caller's mute lands with the profile, so a failed save changes neither.
-            ownNotify: muteChanged
-              ? { userId: context.actor.userId, notify: input.notifyOnFinish! }
-              : undefined,
+            ownNotify: ownMute,
             data,
           }).catch((error) => {
             if (expectedTools && isRecordNotFound(error))
@@ -567,11 +553,11 @@ export function botsRoutes(ctx: RouterContext) {
           });
           if (!updated) throw new ClientError("CONFLICT", "Avatar changed. Open the editor again.");
         }
-        if (muteChanged && !writesShared)
+        if (ownMute && !writesShared)
           await setBotNotifyFor(
             deps.prisma,
             { botId: input.botId, spaceId: context.actor.spaceId, userId: context.actor.userId },
-            input.notifyOnFinish!,
+            ownMute.notify,
           );
         for (const setting of changedBotSettings(before, input)) {
           deps.analytics?.capture(context.actor.userId, { name: "bot_setting_changed", setting });
