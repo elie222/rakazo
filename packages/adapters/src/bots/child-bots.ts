@@ -18,7 +18,6 @@ import { ACTIVE_RUN_STATUSES, RELEASED_CONTROL, retry, stoppedComputer } from "@
 import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   cancelRunsInTransaction,
-  clearEndedRunState,
   computerScopeKey,
   createRepos,
   createThreadMessageInTransaction,
@@ -423,16 +422,17 @@ export async function destroyBot(
     }),
     deps.prisma.run.findMany({
       where: { botId: bot.id, status: { in: [...ACTIVE_RUN_STATUSES] } },
-      select: { id: true },
+      select: { id: true, taskId: true, userId: true, spaceId: true },
     }),
     deps.prisma.routine.findMany({ where: { botId: bot.id }, select: { id: true } }),
   ]);
-  const runIds = activeRuns.map((run) => run.id);
-  await deps.prisma.run.updateMany({
-    where: { id: { in: runIds } },
-    data: { status: "cancelled", completedAt: new Date() },
-  });
-  await clearEndedRunState(deps.prisma, runIds);
+  // One transaction, so a failed attempt or task write leaves the run active for the retry to find.
+  if (activeRuns.length > 0)
+    await deps.prisma.$transaction(
+      (tx) => cancelRunsInTransaction(tx, activeRuns, new Date()),
+      // A run row another lifecycle write holds can outlast the default five seconds.
+      THREAD_LOCK_TRANSACTION_OPTIONS,
+    );
   await Promise.allSettled([
     ...activeRuns.map((run) => deps.jobs.cancel(runJobKey(run.id))),
     ...routines.map((routine) => deps.jobs.cancel(routineJobKey(routine.id))),

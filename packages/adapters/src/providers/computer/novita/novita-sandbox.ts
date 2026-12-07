@@ -11,6 +11,7 @@ import { RemoteDesktopSandboxProvider } from "../../../computers/sandbox/remote-
 import {
   isSandboxGoneError,
   isSandboxUnsafeStopError,
+  pauseAfterUnsafeCommand,
   SandboxUnsafeStopError,
 } from "../../../computers/sandbox/sandbox-errors.js";
 import { NOVITA_COMPUTER_TEMPLATE } from "./novita-template.js";
@@ -307,7 +308,7 @@ async function runNovitaCommand(
   } catch (error) {
     // The process can start before its start event reaches us, leaving no PID to kill.
     if (isNamed(error, "CommandExitError")) throw error;
-    return pauseAfterUnsafeCommand(pause, error);
+    return pauseAfterUnsafeCommand("Novita", pause, error);
   }
   let abort!: () => void;
   const aborted = new Promise<never>((_resolve, reject) => {
@@ -340,24 +341,9 @@ async function runNovitaCommand(
         return { exitCode: 130, stdout: handle.stdout, stderr: "command aborted\n" };
       throw error;
     }
-    return pauseAfterUnsafeCommand(pause, killError);
+    return pauseAfterUnsafeCommand("Novita", pause, killError);
   } finally {
     signal?.removeEventListener("abort", abort);
     await handle.disconnect();
   }
-}
-
-async function pauseAfterUnsafeCommand(pause: () => Promise<void>, cause: unknown): Promise<never> {
-  try {
-    await pause();
-  } catch (pauseError) {
-    throw new SandboxUnsafeStopError(
-      "Novita command termination failed and the safety stop could not be completed; the computer may still be running",
-      new AggregateError([cause, pauseError]),
-    );
-  }
-  throw new SandboxUnsafeStopError(
-    "Novita computer was paused after command termination failed; the command may remain suspended",
-    cause,
-  );
 }
