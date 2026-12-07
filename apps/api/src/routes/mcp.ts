@@ -76,6 +76,7 @@ import {
 } from "../integrations/mcp-servers.js";
 import { serverAvailability } from "../spaces/name-claims.js";
 import type { RouterContext } from "./context.js";
+import { mcpServerAccountRoutes } from "./mcp-server-accounts.js";
 
 export function mcpRoutes(ctx: RouterContext) {
   const {
@@ -358,8 +359,7 @@ export function mcpRoutes(ctx: RouterContext) {
       const clearing = update.action === "store" && Object.keys(update.material).length === 0;
       const row = await persistPreparedSecret(deps.prisma, deps.secrets, written, () =>
         deps.prisma.$transaction(async (tx) => {
-          // A rename claims a name; availability changes take that lock before the secret,
-          // so this takes it first too and the two can never wait on each other.
+          // Names, saved client, then server: the order availability changes and removals take.
           if (config.slug !== existing.slug && !existing.organizationId)
             await lockOwner(tx, actor.userId, "names:mcpServer");
           if (existing.organizationId && endpointChanged && nextEndpoint) {
@@ -368,7 +368,6 @@ export function mcpRoutes(ctx: RouterContext) {
           }
           // After the owner locks, as a create takes them before the Space policy's.
           if (moves) await assertOwnsSpacesAllowing(tx, actor.userId, mcpServerToolKeys(existing));
-          // Client before server, as a removal clears it, so the link cannot outlive the client.
           if (oauthClientRef.nextRefId) await lockMcpOAuthClient(tx, oauthClientRef.nextRefId);
           await lockMcpOAuthMaterial(tx, input.id);
           const current = await tx.mcpServer.findFirst({
@@ -554,6 +553,7 @@ export function mcpRoutes(ctx: RouterContext) {
   return {
     mcp: {
       servers: {
+        ...mcpServerAccountRoutes(ctx),
         list: authed.mcp.servers.list.handler(({ context }) => listMcpServers(context.actor)),
         create: authed.mcp.servers.create.handler(({ context, input }) =>
           createMcpServer(context.actor, input),

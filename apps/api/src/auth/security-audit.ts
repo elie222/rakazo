@@ -48,6 +48,7 @@ export const AUDITED_PROCEDURES: Record<string, AuditedProcedure> = {
   "models.finishOAuth": { type: "credential.created", kind: "model" },
   "models.disconnect": { type: "credential.deleted", kind: "model", fields: ["provider"] },
   "mcp.servers.create": { type: "credential.created", kind: "mcp" },
+  "mcp.servers.addAccount": { type: "credential.created", kind: "mcp" },
   "mcp.servers.createForBots": { type: "credential.created", kind: "mcp" },
   "mcp.servers.connect": { type: "credential.created", kind: "mcp", fields: ["botId"] },
   "mcp.servers.update": { type: "credential.changed", kind: "mcp", fields: ["id"] },
@@ -167,6 +168,7 @@ const SAVED_CLIENT_DRAFT_PATHS: Record<string, readonly string[]> = {
   "mcp.servers.createForBots": ["config", "newOAuthClient"],
   "mcp.servers.update": ["config", "newOAuthClient"],
   "mcp.servers.save": ["config", "newOAuthClient"],
+  "mcp.servers.addAccount": ["newOAuthClient"],
 };
 
 /** The saved client a successful server save created, recorded besides the server's own event. */

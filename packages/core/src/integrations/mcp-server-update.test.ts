@@ -8,6 +8,7 @@ import {
   mcpSavedOAuthClientUpdate,
   mcpSavedOAuthClientValid,
   mcpServerHeaders,
+  mcpServerTakesAccounts,
   remoteMcpServerChanged,
   remoteMcpServerEdit,
   remoteMcpServerUpdate,
@@ -125,6 +126,15 @@ describe("saved OAuth client form helpers", () => {
     createdAt: "2026-11-01T00:00:00.000Z",
     updatedAt: "2026-11-01T00:00:00.000Z",
   };
+
+  it("offers other accounts only on a remote server the member added themselves", () => {
+    expect(mcpServerTakesAccounts(baseServer, "space-1")).toBe(true);
+    expect(mcpServerTakesAccounts(baseServer, "space-2")).toBe(false);
+    // A plugin's server comes and goes with the plugin.
+    expect(mcpServerTakesAccounts({ ...baseServer, installId: "install-1" }, "space-1")).toBe(
+      false,
+    );
+  });
 
   it("tracks saved client attachment, switching, detaching, and creating", () => {
     const edit = remoteMcpServerEdit(baseServer);
