@@ -427,7 +427,11 @@ export async function destroyBot(
   ]);
   // One transaction, so a failed attempt or task write leaves the run active for the retry to find.
   if (activeRuns.length > 0)
-    await deps.prisma.$transaction((tx) => cancelRunsInTransaction(tx, activeRuns, new Date()));
+    await deps.prisma.$transaction(
+      (tx) => cancelRunsInTransaction(tx, activeRuns, new Date()),
+      // A run row another lifecycle write holds can outlast the default five seconds.
+      THREAD_LOCK_TRANSACTION_OPTIONS,
+    );
   await Promise.allSettled([
     ...activeRuns.map((run) => deps.jobs.cancel(runJobKey(run.id))),
     ...routines.map((routine) => deps.jobs.cancel(routineJobKey(routine.id))),

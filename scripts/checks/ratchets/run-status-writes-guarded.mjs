@@ -1,5 +1,5 @@
 export const message =
-  'A write that sets a run\'s status must say which statuses it moves from, or a run that changed after your read is overwritten. Put `status: runStatusSources("<to>")` from @rakazo/core in the `where` (the run-state transition table is the one source of truth), or cancel through cancelRunsInTransaction.';
+  'A write that sets a run\'s status must say which statuses it moves from, or a run that changed after your read is overwritten. Put the statuses this write may change in its `where` (e.g. `status: "queued"`). When every legal predecessor is fine, use `status: runStatusSources("<to>")` from @rakazo/core or cancel through cancelRunsInTransaction.';
 
 export const include = ["{apps,packages}/**/*.{ts,tsx,mts}"];
 
