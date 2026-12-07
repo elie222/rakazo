@@ -772,6 +772,8 @@ describe("chat layout", () => {
         (row) => row.textContent,
       ),
     ).toEqual(["FlightsWorking", "HotelReady for review", "DinnerReady for review"]);
+    // A curved line runs from the message to the summary, and from the summary to each task.
+    expect(view.container.querySelectorAll('[data-testid="task-elbow"]')).toHaveLength(4);
     expect(view.container.textContent).not.toContain("Weather");
     view.unmount();
   });

@@ -538,10 +538,11 @@ function TaskLine({ block, className }: { block: HelperBlock; className?: string
         aria-pressed={selected}
         onClick={() => threads?.open(block.agentId)}
         className={cn(
-          "group/row flex max-w-full min-w-0 cursor-pointer items-baseline gap-2 rounded-lg px-4 py-0.5 text-start text-body text-muted-foreground outline-none transition-colors duration-150 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none",
+          "group/row relative flex max-w-full min-w-0 cursor-pointer items-baseline gap-2 rounded-lg px-4 py-0.5 text-start text-body text-muted-foreground outline-none transition-colors duration-150 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none",
           selected && "text-foreground",
         )}
       >
+        <Elbow />
         <span className="min-w-0 truncate" dir="auto">
           {block.name}
         </span>
@@ -557,6 +558,17 @@ function TaskLine({ block, className }: { block: HelperBlock; className?: string
         </span>
       </button>
     </div>
+  );
+}
+
+/** A thin curved line, like an L, from whatever sits above down into the line's text. */
+function Elbow() {
+  return (
+    <span
+      aria-hidden="true"
+      data-testid="task-elbow"
+      className="pointer-events-none absolute start-[4px] bottom-[10px] h-[18px] w-[9px] rounded-es-[8px] border-s-[1.5px] border-b-[1.5px] border-faint-foreground/60"
+    />
   );
 }
 
@@ -612,8 +624,9 @@ function TaskCluster({ lead, tasks }: { lead: string; tasks: readonly TaskThread
           else openClusters.add(lead);
           setOpen(!open);
         }}
-        className="flex w-fit max-w-full min-w-0 cursor-pointer items-center gap-2 overflow-hidden rounded-lg px-4 py-0.5 text-start text-body text-muted-foreground outline-none transition-colors duration-150 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none"
+        className="relative flex w-fit max-w-full min-w-0 cursor-pointer items-center gap-2 rounded-lg px-4 py-0.5 text-start text-body text-muted-foreground outline-none transition-colors duration-150 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none"
       >
+        <Elbow />
         <ClusterSummary
           states={states}
           end={
