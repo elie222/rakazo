@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { deferred } from "@rakazo/core/test-async";
 import { act } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { createQueryRoot as createRoot } from "../../../lib/query/query-root.test-support";
@@ -170,4 +171,17 @@ it("draws with the finger that started a line and leaves a second finger out of 
       ],
     },
   ]);
+});
+
+it("locks the notes while a send is under way, so none is left out of it", async () => {
+  const marked = deferred<{ id: string }>();
+  markUp.mockReturnValue(marked.promise);
+  await act(async () => button("Pin").click());
+  await pointer("pointerdown", 50, 50);
+  await type("Note 1", "remove this");
+  await act(async () => button("Send").click());
+  expect(container.querySelector<HTMLInputElement>('[aria-label="Note 1"]')!.disabled).toBe(true);
+  send.mockResolvedValue({ taskId: "task" });
+  await act(async () => marked.resolve({ id: "marked" }));
+  expect(send).toHaveBeenCalledWith(expect.objectContaining({ text: "1. remove this" }));
 });

@@ -178,6 +178,14 @@ describe("generate_image with attached pictures", () => {
     await call({ prompt: "make 1 blue", use_attached_images: true });
     expect(vi.mocked(generateMediaFromTool).mock.lastCall?.[0].images).toHaveLength(2);
   });
+  it("keeps a helper's pictures after a text-only reply reaches it", async () => {
+    const { call } = setup({
+      helper: true,
+      steered: { reply: [{ kind: "text", text: "use warm colours" }] },
+    });
+    await call({ prompt: "make 1 blue", use_attached_images: true });
+    expect(vi.mocked(generateMediaFromTool).mock.lastCall?.[0].images).toHaveLength(2);
+  });
   it("sends a photo turned upright, as the marked copy is", async () => {
     const { default: sharp } = await import("sharp");
     // Stored 2 wide and 2 tall would hide a turn, so the photo is made 4 by 2 and turned to 2 by 4.

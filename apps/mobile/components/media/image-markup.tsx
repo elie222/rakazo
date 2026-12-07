@@ -224,6 +224,7 @@ export function ImageMarkup({
                   placeholder={t`What should change?`}
                   placeholderTextColor={tokens.mutedForeground}
                   maxLength={IMAGE_MARK_NOTE_MAX_LENGTH}
+                  editable={!sending.pending}
                   value={notes[index] ?? ""}
                   onChangeText={(value) => {
                     sendNonce.current = null;

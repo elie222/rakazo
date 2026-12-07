@@ -230,6 +230,7 @@ export function ImageMarkup({
                 aria-label={t`Note ${index + 1}`}
                 placeholder={t`What should change?`}
                 maxLength={IMAGE_MARK_NOTE_MAX_LENGTH}
+                disabled={send.pending}
                 value={notes[index] ?? ""}
                 onChange={(event) => {
                   const value = event.target.value;

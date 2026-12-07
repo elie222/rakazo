@@ -145,17 +145,20 @@ async function attachedSourceImages(ctx: RunContext): Promise<MediaSourceImage[]
     runId: run.id,
     sourceMessageId: run.sourceMessageId,
   });
+  const newestPictures = (found: typeof messages) =>
+    found
+      .map((message) => attachedImageArtifactIds(storedMessageBlocks(message)))
+      .findLast((attached) => attached.length);
   // A helper's files were copied to a message of its own thread, which no source message names.
-  const taken = messages.length
-    ? messages
-    : await deps.prisma.message.findMany({
+  const ids =
+    newestPictures(messages) ??
+    newestPictures(
+      await deps.prisma.message.findMany({
         where: { threadId: thread.id, runId: run.id, role: "user" },
         select: { id: true, blocks: true },
         orderBy: { seq: "asc" },
-      });
-  const ids = taken
-    .map((message) => attachedImageArtifactIds(storedMessageBlocks(message)))
-    .findLast((attached) => attached.length);
+      }),
+    );
   const images: MediaSourceImage[] = [];
   for (const id of ids ?? []) {
     if (images.length === SOURCE_IMAGES_MAX) break;
