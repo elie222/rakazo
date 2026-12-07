@@ -360,6 +360,31 @@ function createdArtifact(row: Prisma.ArtifactGetPayload<Record<string, never>>) 
   };
 }
 
+/**
+ * The artifact a person's client may read: in the actor's space and, when named, the bot's own
+ * (not a group's) or the group's. A reply's kept screenshot is for the bot's own later runs, never
+ * for a person's client.
+ */
+async function findClientArtifact(
+  prisma: PrismaClient,
+  actor: Actor,
+  input: { artifactId: string; botId?: string; groupId?: string },
+) {
+  const row = await prisma.artifact.findFirst({
+    where: {
+      id: input.artifactId,
+      spaceId: actor.spaceId,
+      ...(input.groupId
+        ? { groupId: input.groupId }
+        : input.botId
+          ? { botId: input.botId, groupId: null }
+          : {}),
+    },
+  });
+  if (!row || isStepScreenshotMimeType(row.mimeType)) throw new IsolationError();
+  return row;
+}
+
 export async function getOwnedArtifact(
   deps: {
     prisma: PrismaClient;
@@ -368,15 +393,7 @@ export async function getOwnedArtifact(
   actor: Actor,
   input: { botId: string; artifactId: string },
 ) {
-  const row = await deps.prisma.artifact.findFirst({
-    where: {
-      id: input.artifactId,
-      botId: input.botId,
-      groupId: null,
-      spaceId: actor.spaceId,
-    },
-  });
-  if (!row) throw new IsolationError();
+  const row = await findClientArtifact(deps.prisma, actor, input);
   return readArtifact(deps.artifacts, actor, row, input.botId);
 }
 
@@ -388,14 +405,7 @@ export async function getSpaceArtifact(
   actor: Actor,
   input: { artifactId: string; groupId: string; contextBotId: string },
 ) {
-  const row = await deps.prisma.artifact.findFirst({
-    where: {
-      id: input.artifactId,
-      groupId: input.groupId,
-      spaceId: actor.spaceId,
-    },
-  });
-  if (!row) throw new IsolationError();
+  const row = await findClientArtifact(deps.prisma, actor, input);
   return readArtifact(deps.artifacts, actor, row, input.contextBotId);
 }
 
@@ -411,15 +421,7 @@ export async function openArtifactStream(
     signal: AbortSignal;
   },
 ) {
-  const row = await deps.prisma.artifact.findFirst({
-    where: {
-      id: input.artifactId,
-      spaceId: actor.spaceId,
-      ...(input.groupId ? { groupId: input.groupId } : { botId: input.botId, groupId: null }),
-    },
-  });
-  // A reply's kept screenshot is for the bot's own later runs, never for a person's client.
-  if (!row || isStepScreenshotMimeType(row.mimeType)) throw new IsolationError();
+  const row = await findClientArtifact(deps.prisma, actor, input);
   const context = {
     ...createAdapterContext(actor, input.contextBotId, `artifact-get:${row.id}`),
     signal: input.signal,
@@ -439,13 +441,7 @@ export async function getSpaceArtifactById(
   actor: Actor,
   input: { artifactId: string },
 ) {
-  const row = await deps.prisma.artifact.findFirst({
-    where: {
-      id: input.artifactId,
-      spaceId: actor.spaceId,
-    },
-  });
-  if (!row) throw new IsolationError();
+  const row = await findClientArtifact(deps.prisma, actor, input);
   return readArtifact(deps.artifacts, actor, row, row.botId ?? row.groupId ?? row.id);
 }
 
@@ -467,8 +463,6 @@ async function readArtifact(
   },
   contextBotId: string,
 ) {
-  // A reply's kept screenshot is for the bot's own later runs, never for a person's client.
-  if (isStepScreenshotMimeType(row.mimeType)) throw new IsolationError();
   const bytes = await artifacts.get(
     row.storageKey,
     createAdapterContext(actor, contextBotId, `artifact-get:${row.id}`),
