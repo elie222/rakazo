@@ -49,7 +49,8 @@ export const usePathname = vi.fn(() => "/");
 export const useSegments = vi.fn((): string[] => []);
 export const useIsFocused = vi.fn(() => true);
 export const useRoute = vi.fn(() => ({ key: "route", name: "index", params: {} }));
-export const usePreventRemove = vi.fn();
+const allowRemoval = vi.fn();
+export const usePreventRemove = vi.fn(() => allowRemoval);
 
 /** Runs while mounted, and again when the callback changes, as on a focused screen. */
 export function useFocusEffect(effect: () => undefined | void | (() => void)) {
@@ -70,9 +71,8 @@ export function ThemeProvider({ children }: { children?: ReactNode; value?: unkn
   return <>{children}</>;
 }
 export const DarkTheme = { dark: true, colors: {}, fonts: {} };
-export function Redirect(_props: { href: unknown }) {
-  return null;
-}
+/** A test checks where it was sent with `vi.mocked(Redirect).mock.calls`. */
+export const Redirect = vi.fn((_props: { href: unknown }) => null);
 
 const fakes = [
   ...Object.values(router),
@@ -88,6 +88,8 @@ const fakes = [
   useIsFocused,
   useRoute,
   usePreventRemove,
+  allowRemoval,
+  Redirect,
 ];
 
 // pin-test-env.ts runs every registered reset before each test.
