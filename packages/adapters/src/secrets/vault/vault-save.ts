@@ -21,6 +21,8 @@ import {
   TransactionConflictError,
   withTransactionRetry,
 } from "@rakazo/db";
+import { getLogger } from "@rakazo/logging";
+import { CredentialProviderError } from "../../credential-providers/external-credentials.js";
 import { PROVIDER_SAVE_FAILED } from "../../credential-providers/external-login.prompt.js";
 import {
   canonicalProviderLoginValue,
@@ -453,7 +455,12 @@ export async function generateBotSecret(input: {
         title: name,
         fields: decodeLoginSecret(typed).fields,
       });
-    } catch {
+    } catch (error) {
+      // Value-free: which failure, never the provider's answer.
+      getLogger().warn("credential provider save failed", {
+        errorName: error instanceof Error ? error.name : typeof error,
+        reason: error instanceof CredentialProviderError ? error.reason : undefined,
+      });
       return { result: { error: PROVIDER_SAVE_FAILED } };
     }
   }
