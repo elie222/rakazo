@@ -3,8 +3,20 @@ import { containsRtlLetter, tableTextDirection } from "../text-direction";
 const DELIMITER_CELL = /^:?-{1,}:?$/;
 const FENCE_OPEN = /^ {0,3}(`{3,}|~{3,})/;
 const BLOCKQUOTE_PREFIX = /^( {0,3}(?:> ?)+)/;
-const BLOCK_INTERRUPT = /^ {0,3}(?:#{1,6}(?:\s|$)|(?:[-*_]\s*){3,}$|[-*+]\s|\d+[.)]\s)/;
-const INLINE_IMAGE_OR_LINK = /!?\[([^\]]*)\]\([^)]*\)/g;
+const BLOCK_INTERRUPT = /^ {0,3}(?:#{1,6}(?:\s|$)|[-*+]\s|\d+[.)]\s)/;
+
+function isThematicBreak(content: string): boolean {
+  const trimmed = content.trim();
+  if (trimmed.length < 3) return false;
+  const marker = trimmed[0];
+  if (marker !== "-" && marker !== "*" && marker !== "_") return false;
+  let count = 0;
+  for (const ch of trimmed) {
+    if (ch === marker) count += 1;
+    else if (ch !== " " && ch !== "\t") return false;
+  }
+  return count >= 3;
+}
 
 type FenceState = { char: "`" | "~"; length: number; prefix: string };
 
@@ -110,8 +122,28 @@ function endsWithEscapedPipe(text: string): boolean {
   return slashes % 2 === 1;
 }
 
+/** Strips inline Markdown link/image targets (`[label](url)` -> `label`) in linear time. */
 function visibleCellText(cell: string): string {
-  return cell.replace(INLINE_IMAGE_OR_LINK, "$1");
+  let out = "";
+  let i = 0;
+  while (i < cell.length) {
+    const ch = cell[i]!;
+    const bracketStart = ch === "!" && cell[i + 1] === "[" ? i + 1 : ch === "[" ? i : -1;
+    if (bracketStart !== -1) {
+      const bracketEnd = cell.indexOf("]", bracketStart + 1);
+      if (bracketEnd !== -1 && cell[bracketEnd + 1] === "(") {
+        const parenEnd = cell.indexOf(")", bracketEnd + 2);
+        if (parenEnd !== -1) {
+          out += cell.slice(bracketStart + 1, bracketEnd);
+          i = parenEnd + 1;
+          continue;
+        }
+      }
+    }
+    out += ch;
+    i += 1;
+  }
+  return out;
 }
 
 function applyDefaultAlignment(delimiter: string, direction: "rtl" | "ltr"): string {
@@ -180,7 +212,8 @@ export function reorderRtlTables(markdown: string, nativeLayoutRtl: boolean): st
             if (candidate.prefix !== prefix) break;
             if (!candidate.content.trim()) break;
             if (openFence(candidate.prefix, candidate.content)) break;
-            if (BLOCK_INTERRUPT.test(candidate.content)) break;
+            if (BLOCK_INTERRUPT.test(candidate.content) || isThematicBreak(candidate.content))
+              break;
             const cells = splitTableRow(candidate.content);
             if (!cells) break;
             bodyRows.push(cells);
