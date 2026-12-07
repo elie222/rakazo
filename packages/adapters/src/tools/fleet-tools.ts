@@ -28,6 +28,7 @@ import {
   InstructionConflictError,
   IsolationError,
   isRecordNotFound,
+  ModelLockedError,
   SpaceDeletionInProgressError,
   storedMessageBlocks,
 } from "@rakazo/db";
@@ -977,6 +978,7 @@ export async function setChildBotModel(
   } catch (error) {
     if (isRecordNotFound(error))
       return { error: "That bot's model changed since you approved; ask again." };
+    if (error instanceof ModelLockedError) return { error: error.message };
     throw error;
   }
   return {

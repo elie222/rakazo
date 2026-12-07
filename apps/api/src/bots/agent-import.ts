@@ -51,13 +51,17 @@ import {
 } from "@rakazo/core";
 import type { McpServer as McpServerRow, Prisma, PrismaClient, Routine } from "@rakazo/db";
 import {
+  allowConnectedTool,
   appendEventInTransaction,
+  assertToolAllowed,
   availableInSpace,
   createThreadMessageInTransaction,
   isUniqueViolation,
   JsonColumnMismatchError,
+  mcpServerToolKeys,
   readJsonColumn,
   reportJsonColumnOnce,
+  ToolNotAllowedError,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { z } from "zod";
@@ -688,7 +692,15 @@ export async function writeImportedBot<PreparedKey>(
         (row) => row.slug,
       ),
     );
-    for (const prepared of preparedServers) {
+    // A Space that limits tools keeps members' imported servers out, and allows an owner's.
+    const serversAllowed = await assertToolAllowed(tx, actor).then(
+      () => true,
+      (error) => {
+        if (error instanceof ToolNotAllowedError) return false;
+        throw error;
+      },
+    );
+    for (const prepared of serversAllowed ? preparedServers : []) {
       const slug = freeSlug(prepared.config.slug, slugs);
       const config = {
         ...prepared.config,
@@ -698,6 +710,7 @@ export async function writeImportedBot<PreparedKey>(
       const row = await services
         .insertMcpServer(tx, actor, config, prepared.stored)
         .catch(conflict("An MCP server with that name was just added. Try again."));
+      await allowConnectedTool(tx, actor, mcpServerToolKeys(row));
       const card: MessageBlock[] = [
         {
           kind: "mcp_approval",
