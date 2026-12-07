@@ -1,6 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
 import { useFocusEffect, useRouter } from "expo-router";
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { ActivityIndicator, Alert, ScrollView, Text, View } from "react-native";
 import { ArchivedBotList } from "../../components/inbox/archived-bot-list";
 import { NativeActionButton } from "../../components/native/native-action-button";
@@ -8,10 +8,15 @@ import { captureApiRequestContext, rpc } from "../../lib/api/api";
 import { selectSpace } from "../../lib/api/api-server";
 import type { MobileBot, MobileGroup } from "../../lib/api/mobile-types";
 import { errorText } from "../../lib/api/user-error";
-import { confirmDeleteBot } from "../../lib/bots/bot-lifecycle";
+import {
+  confirmDeleteBot,
+  pendingBotDeletions,
+  subscribeBotDeletion,
+} from "../../lib/bots/bot-lifecycle";
 import {
   loadAllArchivedChats as loadArchivedChats,
   notifyArchivedChatsChanged,
+  onArchivedChatsChanged,
 } from "../../lib/inbox/archived/archived-chats";
 import { useFloatingHeaderInset } from "../../lib/layout/floating-header";
 import { useSideInsets } from "../../lib/layout/side-insets";
@@ -33,6 +38,8 @@ export default function ArchivedBots() {
   const [bots, setBots] = useState<MobileBot[] | null>(null);
   const [groups, setGroups] = useState<MobileGroup[]>([]);
   const [pending, setPending] = useState(false);
+  const [deletingBotId, setDeletingBotId] = useState<string | null>(null);
+  const deletions = useSyncExternalStore(subscribeBotDeletion, pendingBotDeletions);
   // Each list's load error stays until that list loads; restoring or deleting doesn't clear it.
   const [loadErrors, setLoadErrors] = useState<{ bots?: string; groups?: string }>({});
   const error = loadErrors.bots ?? loadErrors.groups ?? null;
@@ -51,6 +58,13 @@ export default function ArchivedBots() {
       groups: loaded.groups ? undefined : message,
     });
   }, [t]);
+  useEffect(
+    () =>
+      onArchivedChatsChanged(() => {
+        if (focused.current) void loadChats();
+      }),
+    [loadChats],
+  );
   useFocusEffect(
     useCallback(() => {
       focused.current = true;
@@ -59,23 +73,16 @@ export default function ArchivedBots() {
         focused.current = false;
         focusGeneration.current += 1;
         setPending(false);
+        setDeletingBotId(null);
         listRequest.current?.abort();
       };
     }, [loadChats]),
   );
 
-  // Every restore and delete settles here. In the visit it started in, the row goes and both
-  // lists reload: a group restores with its bots, and a bot's restore or deletion can bring its
-  // group back or remove it. A load still running may predate the change, so it's restarted.
-  // After leaving, a later open visit reloads instead.
+  // Remove the row in the initiating visit and refresh both lists in any visible visit.
   function removed(generation: number, removeRow: () => void) {
+    if (generation === focusGeneration.current) removeRow();
     notifyArchivedChatsChanged();
-    if (generation !== focusGeneration.current) {
-      if (focused.current) void loadChats();
-      return;
-    }
-    removeRow();
-    void loadChats();
   }
 
   async function mutate(request: () => Promise<unknown>, removeRow: () => void, failure: string) {
@@ -123,7 +130,12 @@ export default function ArchivedBots() {
     return () => setBots((current) => current?.filter((item) => item.id !== botId) ?? null);
   }
 
+  function isDeleting(botId: string) {
+    return deletingBotId === botId || deletions?.has(botId) === true;
+  }
+
   function restore(bot: MobileBot) {
+    if (isDeleting(bot.id) || pendingBotDeletions()?.has(bot.id)) return;
     void mutate(
       async () => {
         await rpc("bots/restore", { botId: bot.id }, await requestOptions(bot.spaceId));
@@ -138,10 +150,10 @@ export default function ArchivedBots() {
     const confirmation = beginDelete();
     if (!confirmation) return;
     const generation = focusGeneration.current;
-    setPending(true);
+    setDeletingBotId(bot.id);
     const finished = () => {
       confirmation.finish();
-      if (generation === focusGeneration.current) setPending(false);
+      if (generation === focusGeneration.current) setDeletingBotId(null);
     };
     let options: Awaited<ReturnType<typeof requestOptions>>;
     try {
@@ -166,7 +178,7 @@ export default function ArchivedBots() {
   }
 
   async function open(bot: MobileBot) {
-    if (pending) return;
+    if (pending || isDeleting(bot.id) || pendingBotDeletions()?.has(bot.id)) return;
     setPending(true);
     const generation = focusGeneration.current;
     const askedIn = searchInboxSession();
@@ -231,6 +243,8 @@ export default function ArchivedBots() {
         bots={bots ?? []}
         groups={groups}
         pending={pending}
+        isDeleting={isDeleting}
+        deletePending={deletingBotId !== null}
         onOpen={(bot) => void open(bot)}
         onRestore={restore}
         onDelete={remove}

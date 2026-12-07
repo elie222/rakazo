@@ -14,11 +14,15 @@ import { notifyConversationCleared } from "../thread/conversation-cleared";
 const BOT_DELETE_TIMEOUT_MS = 120_000;
 type BotDeleted = (removedGroupIds: readonly string[], recoveryContext?: ApiRequestContext) => void;
 type DeletionVisit = { current: () => boolean; finished: () => void; onDeleted: BotDeleted };
-const pendingDeletions = new Map<number, Map<string, Set<DeletionVisit>>>();
+const pendingDeletions = new Map<number, ReadonlyMap<string, Set<DeletionVisit>>>();
 const deletionListeners = new Set<() => void>();
 
+export function pendingBotDeletions(): ReadonlyMap<string, unknown> | undefined {
+  return pendingDeletions.get(currentSessionGeneration());
+}
+
 export function hasPendingBotDeletion() {
-  return Boolean(pendingDeletions.get(currentSessionGeneration())?.size);
+  return Boolean(pendingBotDeletions()?.size);
 }
 
 export function subscribeBotDeletion(listener: () => void) {
@@ -79,7 +83,7 @@ export async function confirmDeleteBot(
 
   const remove = async (deleteMemories: boolean) => {
     if (!canStartDeletion()) return;
-    const pending = pendingDeletions.get(session) ?? new Map<string, Set<DeletionVisit>>();
+    const pending = new Map(pendingDeletions.get(session));
     const visits = new Set([visit]);
     pending.set(bot.id, visits);
     pendingDeletions.set(session, pending);
@@ -103,8 +107,10 @@ export async function confirmDeleteBot(
       if (contextCurrent() && [...visits].some((visit) => visit.current()))
         Alert.alert(t`Could not delete bot`, errorText(error, t`Try again.`));
     } finally {
-      pending.delete(bot.id);
-      if (!pending.size) pendingDeletions.delete(session);
+      const remaining = new Map(pendingDeletions.get(session));
+      remaining.delete(bot.id);
+      if (remaining.size) pendingDeletions.set(session, remaining);
+      else pendingDeletions.delete(session);
       for (const listener of deletionListeners) listener();
       for (const visit of visits) visit.finished();
     }

@@ -14,7 +14,7 @@ import { currentSessionGeneration, subscribeSessionGeneration } from "../../lib/
 import { hasPendingBotDeletion, subscribeBotDeletion } from "../../lib/bots/bot-lifecycle";
 import { useMobileTokens } from "../../lib/native/native";
 
-export function BotDeletionProgress() {
+export function BotDeletionProgress({ bottomControlsHeight }: { bottomControlsHeight: number }) {
   const { t } = useLingui();
   const tokens = useMobileTokens();
   const { bottom } = useSafeAreaInsets();
@@ -27,7 +27,10 @@ export function BotDeletionProgress() {
   if (!pending) return null;
 
   const status = (
-    <View pointerEvents="none" style={[styles.position, { bottom: bottom + 64 }]}>
+    <View
+      pointerEvents="none"
+      style={[styles.position, { bottom: Math.max(bottom + 64, bottomControlsHeight + 12) }]}
+    >
       <View style={[styles.pill, { backgroundColor: tokens.card, borderColor: tokens.border }]}>
         <ActivityIndicator color={tokens.foreground} accessible={false} />
         <Text accessibilityLiveRegion="polite" style={{ color: tokens.foreground }}>
