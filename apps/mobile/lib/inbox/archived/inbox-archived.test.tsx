@@ -264,14 +264,16 @@ describe("archived chats row", () => {
     expect(mocks.router.push).toHaveBeenCalledWith("/archived-bots");
   });
 
-  it("gives New bot a fixed height instead of leaving it to its content", () => {
+  it("stretches New bot to a minimum height instead of leaving it to its content", () => {
     act(() => root.render(<InboxListFooter onNewBot={vi.fn()} archivedCount={0} />));
     const button = container.querySelector("button")!;
     // A row of the native list measures its content through the row: a button left to its own
     // size collapses to a tall, icon-only pill on iOS.
-    // It spans the row and keeps its own height, rather than being measured through the row.
+    // It spans the row and keeps a minimum height, rather than being measured through the row.
+    // A minimum, not a fixed height, so a large Dynamic Type label can still grow.
     expect(button.dataset.fill).toBe("true");
-    expect(button.style.height).toBe("48px");
+    expect(button.style.minHeight).toBe("48px");
+    expect(button.style.height).toBe("");
     expect(button.textContent).toBe("New bot");
   });
 

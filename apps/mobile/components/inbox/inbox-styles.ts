@@ -106,7 +106,7 @@ export function createInboxStyles() {
       paddingTop: 28,
     },
     newBotButton: {
-      height: 48,
+      minHeight: 48,
     },
     row: {
       flexDirection: "row",
