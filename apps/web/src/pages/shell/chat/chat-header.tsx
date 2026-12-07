@@ -134,15 +134,8 @@ export function ChatHeader({
                 <span
                   aria-hidden="true"
                   data-testid="tasks-needs-input"
-                  className="absolute top-0.5 end-0.5 size-2.5 rounded-full bg-warning ring-2 ring-background"
+                  className="absolute top-1.5 end-1.5 size-2 rounded-full bg-warning ring-2 ring-background"
                 />
-              ) : tasks.working ? (
-                <span
-                  aria-hidden="true"
-                  className="absolute -top-0.5 -end-0.5 flex min-w-4 items-center justify-center rounded-full bg-status-working px-1 text-caption font-medium text-white tabular-nums"
-                >
-                  {tasks.working}
-                </span>
               ) : null}
             </Button>
           </IconTooltip>

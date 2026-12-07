@@ -4,24 +4,25 @@ import type { GroupMember, ThreadMessage } from "@rakazo/contracts";
 import { formatTimeSeparator, helperCardState, mentionedGroupBotIds } from "@rakazo/core";
 import {
   BotAvatar,
+  Button,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
+  OptionSelect,
 } from "@rakazo/ui-web";
 import { cn } from "@rakazo/ui-web/lib/utils";
 import {
   Check,
   ChevronDown,
   ChevronLeft,
-  ChevronRight,
   CircleAlert,
+  CircleCheck,
   CircleMinus,
   CornerDownLeft,
   Ellipsis,
   FileText,
   ImageIcon,
-  MessageCircle,
   NotebookText,
   Paperclip,
   Plus,
@@ -375,46 +376,8 @@ function StateLabel({ state }: { state: TaskThreadState }) {
   }
 }
 
-const stateTone: Record<TaskThreadState, string> = {
-  working: "text-status-working",
-  input: "text-warning",
-  review: "text-success",
-  done: "text-muted-foreground",
-  failed: "text-destructive",
-  stopped: "text-muted-foreground",
-};
-
-/** The state word in its colour, then the current step, on one line. */
-function StatusLine({
-  state,
-  step,
-  className,
-}: {
-  state: TaskThreadState;
-  step: string;
-  className?: string;
-}) {
-  return (
-    <span
-      data-testid="task-thread-status"
-      className={cn("block truncate text-muted-foreground", className)}
-      dir="auto"
-    >
-      <span data-testid="task-thread-state" className={stateTone[state]}>
-        <StateLabel state={state} />
-      </span>
-      {state === "stopped" || state === "failed" ? null : (
-        <>
-          <span aria-hidden="true"> · </span>
-          {step}
-        </>
-      )}
-    </span>
-  );
-}
-
 /** Whose task it is, in a chat with several bots: the bot's face and name, quietly. */
-function BotMark({ bot, className }: { bot: TaskBot; className?: string }) {
+function BotMark({ bot, small, className }: { bot: TaskBot; small?: boolean; className?: string }) {
   const { t } = useLingui();
   return (
     <span
@@ -425,7 +388,7 @@ function BotMark({ bot, className }: { bot: TaskBot; className?: string }) {
         color={bot.color}
         avatarSet={bot.avatarSet}
         identity={bot.id}
-        size={16}
+        size={small ? 14 : 16}
         className={bot.removed ? "opacity-50 grayscale" : undefined}
       />
       <span className="truncate" dir="auto">
@@ -468,8 +431,9 @@ function messageText(message: ThreadMessage) {
 }
 
 /**
- * A helper in the chat: a thin line off the message above, the thread's title and state, then the
- * result's opening as the thread's reply. A stopped or resolved thread keeps only the line.
+ * A helper in the chat: one quiet line under the message that started it, the task's name and
+ * its state in a muted word. Only a question waiting on the reader takes a colour. Everything
+ * else, the result included, stays in the thread.
  */
 export function TaskThreadRow({ block }: { block: HelperBlock }) {
   const threads = useTaskThreads();
@@ -482,57 +446,33 @@ export function TaskThreadRow({ block }: { block: HelperBlock }) {
       : run === "working" && threads?.needsInput?.has(block.agentId)
         ? "input"
         : run;
-  const quiet = state === "stopped" || state === "done";
   const selected = threads?.selectedId === block.agentId;
-  const lead = state === "review" ? taskResultLead(block) : "";
   return (
-    <div data-testid="task-thread" className="flex min-w-0 flex-col gap-1">
+    <div data-testid="task-thread" className="flex min-w-0">
       <button
         type="button"
         data-testid="task-thread-row"
         aria-pressed={selected}
         onClick={() => threads?.open(block.agentId)}
         className={cn(
-          "group/row flex w-max max-w-[calc(100vw-3rem)] cursor-pointer items-center gap-1.5 self-start rounded-md ps-1 pe-1.5 text-start text-body text-muted-foreground outline-none transition-opacity duration-200 focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none md:max-w-[36rem]",
-          quiet && "opacity-70 hover:opacity-100",
+          "group/row flex max-w-full min-w-0 cursor-pointer items-baseline gap-2 rounded-lg px-4 py-0.5 text-start text-body text-muted-foreground outline-none transition-colors duration-150 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none",
+          selected && "text-foreground",
         )}
       >
-        <span
-          aria-hidden="true"
-          className="mt-2.5 h-3 w-2.5 shrink-0 self-start rounded-ss-[7px] border-s-[1.5px] border-t-[1.5px] border-faint-foreground/60"
-        />
-        <MessageCircle aria-hidden size={17} strokeWidth={1.7} className="shrink-0" />
-        <span
-          className={cn(
-            "min-w-0 truncate text-foreground/90 group-hover/row:text-foreground",
-            selected && "text-foreground",
-            quiet && "text-muted-foreground",
-          )}
-          dir="auto"
-        >
+        <span className="min-w-0 truncate" dir="auto">
           {block.name}
         </span>
-        <span className="shrink-0 whitespace-nowrap">
-          <span aria-hidden="true">· </span>
-          <span
-            data-testid="task-thread-state"
-            className={
-              state === "failed"
-                ? "text-destructive"
-                : state === "input"
-                  ? "text-warning"
-                  : undefined
-            }
-          >
-            <StateLabel state={state} />
-          </span>
+        <span
+          data-testid="task-thread-state"
+          className={cn(
+            "shrink-0 whitespace-nowrap text-faint-foreground",
+            state === "input" && "text-warning",
+            state === "failed" && "text-destructive",
+          )}
+        >
+          <StateLabel state={state} />
         </span>
       </button>
-      {lead ? (
-        <BotBubble className="max-w-full">
-          <ChatMarkdown>{lead}</ChatMarkdown>
-        </BotBubble>
-      ) : null}
     </div>
   );
 }
@@ -541,20 +481,20 @@ export function TaskThreadRow({ block }: { block: HelperBlock }) {
 function StepIcon({ state }: { state: "done" | "current" | "next" }) {
   if (state === "done")
     return (
-      <span
-        aria-hidden="true"
-        className="mt-[3px] flex size-[17px] shrink-0 items-center justify-center rounded-full bg-muted-foreground text-background"
-      >
-        <Check size={11} strokeWidth={3} />
-      </span>
+      <Check
+        aria-hidden
+        size={15}
+        strokeWidth={2}
+        className="mt-[2.5px] shrink-0 text-faint-foreground"
+      />
     );
   return (
     <svg
       aria-hidden="true"
       viewBox="0 0 18 18"
       className={cn(
-        "mt-[3px] size-[17px] shrink-0 text-muted-foreground",
-        state === "current" && "motion-safe:animate-spin text-foreground",
+        "mt-[2.5px] size-[15px] shrink-0 text-faint-foreground",
+        state === "current" && "motion-safe:animate-spin text-muted-foreground",
       )}
     >
       <circle
@@ -573,13 +513,13 @@ function StepIcon({ state }: { state: "done" | "current" | "next" }) {
 
 function StepRow({ step, className }: { step: TaskStep; className?: string }) {
   return (
-    <li className={cn("flex items-start gap-2.5", className)} dir="auto">
+    <li className={cn("flex items-start gap-2", className)} dir="auto">
       <StepIcon state={step.state} />
       <span className="flex min-w-0 flex-col gap-0.5">
         <span
           className={cn(
-            "text-body-lg leading-snug",
-            step.state === "current" ? "font-medium text-foreground" : "text-muted-foreground",
+            "text-body",
+            step.state === "current" ? "text-foreground" : "text-muted-foreground",
           )}
         >
           {step.text}
@@ -600,19 +540,19 @@ function Checklist({ steps, defaultOpen }: { steps: TaskStep[]; defaultOpen: boo
   const current = steps.find((step) => step.state === "current");
   const rest = steps.filter((step) => step !== current);
   return (
-    <div data-testid="task-thread-steps" className="rounded-2xl bg-muted/50 px-4 pt-3 pb-3">
+    <div data-testid="task-thread-steps">
       <button
         type="button"
         aria-expanded={open}
         onClick={() => setOpen(!open)}
-        className="flex w-full cursor-pointer items-center justify-between gap-3 text-start text-body-lg text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        className="flex w-fit cursor-pointer items-center gap-1.5 rounded-md text-start text-body text-muted-foreground outline-none transition-colors duration-150 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none"
       >
         <Trans>
           {done} of {steps.length} steps done
         </Trans>
         <ChevronDown
           aria-hidden
-          size={16}
+          size={14}
           strokeWidth={1.8}
           className={cn(
             "shrink-0 transition-transform duration-200 motion-reduce:transition-none",
@@ -627,18 +567,18 @@ function Checklist({ steps, defaultOpen }: { steps: TaskStep[]; defaultOpen: boo
           open ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0",
         )}
       >
-        <ol className="flex min-h-0 flex-col gap-2.5 overflow-hidden">
+        <ol className="flex min-h-0 flex-col gap-1.5 overflow-hidden">
           {rest.map((step, index) => (
             <StepRow
               key={`${index}:${step.text}`}
               step={step}
-              className={index === 0 ? "pt-2.5" : undefined}
+              className={index === 0 ? "pt-2" : undefined}
             />
           ))}
         </ol>
       </div>
       {current ? (
-        <ol className="pt-2.5">
+        <ol className="pt-1.5">
           <StepRow step={current} />
         </ol>
       ) : null}
@@ -878,13 +818,13 @@ function ImageThumb({
       {src ? (
         <img src={src} alt="" className="size-full object-cover" />
       ) : (
-        <ImageIcon aria-hidden size={20} strokeWidth={1.6} />
+        <ImageIcon aria-hidden size={16} strokeWidth={1.6} />
       )}
     </span>
   );
 }
 
-/** What a task made, as small tiles: pictures show themselves, files and pages their kind. */
+/** What a task made, one quiet row each: a picture's own thumbnail, or the kind of file or page. */
 function OutputTiles({
   outputs,
   target,
@@ -894,40 +834,32 @@ function OutputTiles({
   target?: ArtifactTarget;
   className?: string;
 }) {
-  const shown = outputs.slice(0, 3);
-  const more = outputs.length - shown.length;
   return (
-    <ul data-testid="task-thread-outputs" className={cn("flex flex-wrap gap-2", className)}>
-      {shown.map((output, index) => {
+    <ul data-testid="task-thread-outputs" className={cn("flex flex-col gap-1", className)}>
+      {outputs.map((output, index) => {
         const label = output.kind === "page" ? output.title : output.name;
         return (
           <li
             key={`${index}:${label}`}
-            title={label}
-            className="flex w-[7.5rem] flex-col overflow-hidden rounded-2xl bg-muted/50"
+            className="flex w-fit max-w-full items-center gap-2.5 rounded-xl bg-muted/50 py-2 ps-2.5 pe-3.5"
           >
-            <span className="flex h-16 items-center justify-center overflow-hidden bg-muted text-faint-foreground">
+            <span className="flex size-5 shrink-0 items-center justify-center overflow-hidden rounded-sm text-muted-foreground">
               {output.kind === "image" && target ? (
                 <ImageThumb target={target} output={output} />
               ) : output.kind === "image" ? (
-                <ImageIcon aria-hidden size={20} strokeWidth={1.6} />
+                <ImageIcon aria-hidden size={16} strokeWidth={1.6} />
               ) : output.kind === "page" ? (
-                <NotebookText aria-hidden size={20} strokeWidth={1.6} />
+                <NotebookText aria-hidden size={16} strokeWidth={1.6} />
               ) : (
-                <FileText aria-hidden size={20} strokeWidth={1.6} />
+                <FileText aria-hidden size={16} strokeWidth={1.6} />
               )}
             </span>
-            <span className="truncate px-2.5 py-1.5 text-body-sm text-foreground" dir="auto">
+            <span className="min-w-0 truncate text-body text-foreground" dir="auto">
               {label}
             </span>
           </li>
         );
       })}
-      {more > 0 ? (
-        <li className="flex h-[5.25rem] items-center px-1 text-body-sm text-muted-foreground">
-          +{more}
-        </li>
-      ) : null}
     </ul>
   );
 }
@@ -944,7 +876,6 @@ function taskBot(task: TaskThread, members: readonly TaskBot[] | undefined) {
 
 function TaskThreadView({
   task,
-  tasks,
   onSelect,
   onClose,
   resolved,
@@ -962,8 +893,6 @@ function TaskThreadView({
   const working = task.run === "working";
   const steps = taskSteps(task.block);
   const { body } = helperCardState(task.block);
-  const index = tasks.indexOf(task);
-  const next = tasks[index + 1];
   const locale = i18n.locale || "en";
   const labels = { today: t`Today`, yesterday: t`Yesterday` };
   const endRef = useRef<HTMLDivElement>(null);
@@ -986,20 +915,21 @@ function TaskThreadView({
     state === "input" && task.ask ? (
       <div
         data-testid="task-thread-ask"
-        className="flex items-center gap-3 rounded-2xl bg-warning/10 px-4 py-3 text-body text-foreground"
+        className="flex items-center gap-2.5 text-body text-muted-foreground"
       >
-        <span aria-hidden="true" className="size-2 shrink-0 rounded-full bg-warning" />
+        <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-warning" />
         <span className="min-w-0 flex-1" dir="auto">
           <Trans>Waiting for your answer in the chat.</Trans>
         </span>
         {onShowInChat ? (
-          <button
-            type="button"
+          <Button
+            variant="secondary"
+            size="sm"
+            className="shrink-0"
             onClick={() => task.ask && onShowInChat(task.ask.id)}
-            className="shrink-0 cursor-pointer rounded-full px-2 py-0.5 font-medium text-foreground outline-none hover:bg-warning/15 focus-visible:ring-2 focus-visible:ring-ring"
           >
             <Trans>Answer</Trans>
-          </button>
+          </Button>
         ) : null}
       </div>
     ) : null;
@@ -1068,7 +998,7 @@ function TaskThreadView({
       aria-label={task.block.name}
       className="-mb-[17px] flex min-h-full flex-col"
     >
-      <header className="sticky top-0 z-10 -mx-5 flex items-start gap-0.5 bg-background/95 px-2.5 pt-2.5 pb-2 backdrop-blur-sm">
+      <header className="sticky top-0 z-10 -mx-5 flex items-center gap-1 bg-background px-3 pt-3 pb-3 md:pt-2 md:pb-4">
         <button
           type="button"
           aria-label={t`All tasks`}
@@ -1077,34 +1007,44 @@ function TaskThreadView({
         >
           <ChevronLeft aria-hidden size={20} strokeWidth={1.75} />
         </button>
-        <div className="min-w-0 flex-1 ps-0.5 pt-1">
-          <h2
-            className="line-clamp-2 text-body-lg font-medium leading-snug text-foreground"
-            dir="auto"
-          >
+        <div className="min-w-0 flex-1 ps-0.5">
+          <h2 className="truncate text-body-lg font-medium text-foreground" dir="auto">
             {task.block.name}
           </h2>
-          <span className="flex min-w-0 items-center gap-1.5 pt-0.5 text-body">
+          <p
+            data-testid="task-thread-status"
+            className="flex min-w-0 items-center gap-1.5 text-body-sm text-muted-foreground"
+          >
             {owner ? (
               <>
-                <BotMark bot={owner} className="shrink-0 text-muted-foreground" />
-                <span aria-hidden="true" className="text-faint-foreground">
-                  ·
-                </span>
+                <BotMark bot={owner} small />
+                <span aria-hidden="true">·</span>
               </>
             ) : null}
-            <StatusLine state={state} step={taskStatusLine(task.block)} className="min-w-0" />
-          </span>
+            <span
+              data-testid="task-thread-state"
+              className={cn(
+                "shrink-0",
+                state === "input" && "text-warning",
+                state === "failed" && "text-destructive",
+              )}
+            >
+              <StateLabel state={state} />
+            </span>
+          </p>
         </div>
-        <button
-          type="button"
-          aria-label={t`Next task`}
-          disabled={!next}
-          onClick={() => next && onSelect(next.agentId)}
-          className={iconButton}
-        >
-          <ChevronRight aria-hidden size={20} strokeWidth={1.75} />
-        </button>
+        {task.run === "done" ? (
+          <button
+            type="button"
+            data-testid="task-thread-resolve"
+            aria-label={state === "done" ? t`Reopen` : t`Mark as done`}
+            aria-pressed={state === "done"}
+            onClick={() => onToggleResolved(task.agentId)}
+            className={cn(iconButton, state === "done" && "text-muted-foreground")}
+          >
+            <Check aria-hidden size={19} strokeWidth={2} />
+          </button>
+        ) : null}
         <DropdownMenu>
           <DropdownMenuTrigger
             aria-label={t`More`}
@@ -1133,39 +1073,14 @@ function TaskThreadView({
             ) : null}
           </DropdownMenuContent>
         </DropdownMenu>
-        <button
-          type="button"
-          data-testid="task-thread-resolve"
-          aria-label={state === "done" ? t`Reopen` : t`Mark as done`}
-          aria-pressed={state === "done"}
-          disabled={task.run !== "done"}
-          onClick={() => onToggleResolved(task.agentId)}
-          className={cn(iconButton, state === "done" && "text-success hover:text-success")}
-        >
-          <Check aria-hidden size={19} strokeWidth={2} />
-        </button>
         <button type="button" aria-label={t`Close panel`} onClick={onClose} className={iconButton}>
           <X aria-hidden size={19} strokeWidth={1.75} />
         </button>
       </header>
-      <div className="flex flex-1 flex-col gap-4 px-1 pt-5 pb-6">
-        <p className="text-body-lg text-muted-foreground wrap-anywhere" dir="auto">
+      <div className="flex flex-1 flex-col gap-4 px-1 pt-2 pb-6">
+        <p className="text-body text-muted-foreground wrap-anywhere" dir="auto">
           {task.block.task}
         </p>
-        {task.root ? (
-          <div className="flex flex-col items-end gap-1">
-            <UserBubble>{messageText(task.root)}</UserBubble>
-            {onShowInChat ? (
-              <button
-                type="button"
-                onClick={() => onShowInChat(task.root?.id as string)}
-                className="cursor-pointer rounded-md px-1 text-body-sm text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
-              >
-                <Trans>Show in main channel</Trans>
-              </button>
-            ) : null}
-          </div>
-        ) : null}
         {/* While it runs, the first reply's own time opens the conversation instead. */}
         {working && replyCount ? null : (
           <p className="pt-2 text-center text-label text-faint-foreground">
@@ -1176,7 +1091,7 @@ function TaskThreadView({
           <>
             {replies}
             {checklist}
-            {ask ?? <TypingDots />}
+            {ask ?? (checklist ? null : <TypingDots />)}
           </>
         ) : (
           <>
@@ -1200,10 +1115,6 @@ function TaskThreadView({
   );
 }
 
-function sameDay(a: Date, b: Date) {
-  return a.toDateString() === b.toDateString();
-}
-
 /** "now", or minutes, hours or days in the reader's language: "4m", "2h", "3d". */
 function relativeTime(at: string, now: Date, locale: string, justNow: string) {
   const minutes = Math.floor((now.getTime() - new Date(at).getTime()) / 60_000);
@@ -1223,122 +1134,59 @@ function relativeTime(at: string, now: Date, locale: string, justNow: string) {
   }
 }
 
-function ListIcon({ state, small }: { state: TaskThreadState; small?: boolean }) {
-  const box = cn("shrink-0", small ? "size-[18px]" : "mt-px size-[22px]");
-  const ring = small ? "size-[15px]" : "size-[19px]";
-  const check = small ? 9 : 11;
+/** A task's state as one small mark: ink and gray, with colour only for a question or a failure. */
+function ListIcon({ state }: { state: TaskThreadState }) {
+  const box = "size-4 shrink-0";
   switch (state) {
     case "working":
       return (
         <svg
           aria-hidden="true"
-          viewBox="0 0 22 22"
-          className={cn(box, "text-status-working motion-safe:animate-[spin_2.4s_linear_infinite]")}
+          viewBox="0 0 16 16"
+          className={cn(box, "text-muted-foreground motion-safe:animate-spin")}
         >
           <circle
-            cx="11"
-            cy="11"
-            r="9"
+            cx="8"
+            cy="8"
+            r="6.25"
             fill="none"
             stroke="currentColor"
-            strokeWidth="2"
+            strokeWidth="1.6"
             strokeLinecap="round"
-            strokeDasharray="0.1 4.6"
+            strokeDasharray="28 40"
           />
         </svg>
       );
     case "input":
       return (
         <span aria-hidden="true" className={cn(box, "flex items-center justify-center")}>
-          <span
-            className={cn(
-              ring,
-              "flex items-center justify-center rounded-full border-[1.8px] border-warning",
-            )}
-          >
-            <span className="size-[7px] rounded-full bg-warning" />
-          </span>
+          <span className="size-2 rounded-full bg-warning" />
         </span>
       );
     case "review":
-      return (
-        <span aria-hidden="true" className={cn(box, "flex items-center justify-center")}>
-          <span
-            className={cn(
-              ring,
-              "flex items-center justify-center rounded-full border-[1.8px] border-success text-success",
-            )}
-          >
-            <Check size={check} strokeWidth={3} />
-          </span>
-        </span>
-      );
+      return <CircleCheck aria-hidden strokeWidth={1.6} className={cn(box, "text-foreground")} />;
     case "done":
       return (
-        <span aria-hidden="true" className={cn(box, "flex items-center justify-center")}>
-          <span
-            className={cn(
-              ring,
-              "flex items-center justify-center rounded-full bg-faint-foreground text-background",
-            )}
-          >
-            <Check size={check} strokeWidth={3} />
-          </span>
-        </span>
+        <CircleCheck aria-hidden strokeWidth={1.6} className={cn(box, "text-faint-foreground")} />
       );
     case "failed":
-      return <CircleAlert aria-hidden strokeWidth={1.8} className={cn(box, "text-destructive")} />;
+      return <CircleAlert aria-hidden strokeWidth={1.6} className={cn(box, "text-destructive")} />;
     default:
       return (
-        <CircleMinus aria-hidden strokeWidth={1.8} className={cn(box, "text-faint-foreground")} />
+        <CircleMinus aria-hidden strokeWidth={1.6} className={cn(box, "text-faint-foreground")} />
       );
   }
 }
 
-/** Bots to filter by: shown only when more than one bot has tasks here. */
-function BotFilter({
-  bots,
-  value,
-  onChange,
-}: {
-  bots: readonly TaskBot[];
-  value: string | null;
-  onChange: (botId: string | null) => void;
-}) {
-  const { t } = useLingui();
-  const chip = (active: boolean) =>
-    cn(
-      "flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-full px-3 text-body outline-none transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none",
-      active ? "bg-muted text-foreground" : "text-muted-foreground hover:text-foreground",
-    );
-  return (
-    <fieldset
-      aria-label={t`Show tasks from`}
-      data-testid="task-bot-filter"
-      className="-mx-1 m-0 flex min-w-0 gap-1 overflow-x-auto border-0 px-1 pt-2 pb-0 [scrollbar-width:none]"
-    >
-      <button
-        type="button"
-        aria-pressed={value === null}
-        onClick={() => onChange(null)}
-        className={chip(value === null)}
-      >
-        <Trans>All bots</Trans>
-      </button>
-      {bots.map((bot) => (
-        <button
-          key={bot.id}
-          type="button"
-          aria-pressed={value === bot.id}
-          onClick={() => onChange(value === bot.id ? null : bot.id)}
-          className={chip(value === bot.id)}
-        >
-          <BotMark bot={bot} />
-        </button>
-      ))}
-    </fieldset>
-  );
-}
+/** Who has the ball: a question first, then work to look at, work under way, and what is over. */
+const stateOrder: Record<TaskThreadState, number> = {
+  input: 0,
+  review: 1,
+  working: 2,
+  failed: 3,
+  stopped: 4,
+  done: 5,
+};
 
 function TaskThreadList({
   tasks,
@@ -1347,63 +1195,56 @@ function TaskThreadList({
   resolved,
   onAddTask,
   voice,
-  artifactTarget,
   members,
   now: fixedNow,
 }: PanelProps) {
   const { t, i18n } = useLingui();
-  const [tab, setTab] = useState<"today" | "all">("today");
   const [searching, setSearching] = useState(false);
   const [query, setQuery] = useState("");
-  const [botId, setBotId] = useState<string | null>(null);
+  const [botId, setBotId] = useState("");
   const now = useMemo(() => fixedNow ?? new Date(), [fixedNow]);
   const locale = i18n.locale || "en";
   const needle = query.trim().toLocaleLowerCase(locale);
-  // Only bots that have tasks here get a chip, in the chat's own order.
+  // Only bots that have tasks here are offered, in the chat's own order.
   const taskBots = (members ?? []).filter((member) =>
     tasks.some((task) => task.botId === member.id),
   );
-  const filterBy = taskBots.length > 1 && taskBots.some((bot) => bot.id === botId) ? botId : null;
-  const shown = tasks.filter(
-    (task) =>
-      (tab === "all" || sameDay(new Date(task.updatedAt), now)) &&
-      (!filterBy || task.botId === filterBy) &&
-      (!needle ||
-        `${task.block.name}\n${task.block.task}`.toLocaleLowerCase(locale).includes(needle)),
-  );
-  const tabClass = (active: boolean) =>
-    cn(
-      "cursor-pointer rounded-lg px-1.5 text-heading3 outline-none transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none",
-      active ? "text-foreground" : "text-faint-foreground hover:text-muted-foreground",
-    );
+  const several = taskBots.length > 1;
+  const filterBy = several && taskBots.some((bot) => bot.id === botId) ? botId : "";
+  const shown = tasks
+    .filter(
+      (task) =>
+        (!filterBy || task.botId === filterBy) &&
+        (!needle ||
+          `${task.block.name}\n${task.block.task}`.toLocaleLowerCase(locale).includes(needle)),
+    )
+    .map((task) => ({ task, state: displayState(task, resolved) }))
+    .sort((a, b) => stateOrder[a.state] - stateOrder[b.state]);
   return (
     <section
       data-testid="task-threads-panel"
       aria-label={t`Tasks`}
       className="-mb-[17px] flex min-h-full flex-col"
     >
-      <header className="sticky top-0 z-10 -mx-5 bg-background/95 px-4 pt-3 pb-2 backdrop-blur-sm">
-        <div className="flex items-center gap-1">
-          <div role="tablist" aria-label={t`Tasks`} className="flex items-center gap-1">
-            <button
-              type="button"
-              role="tab"
-              aria-selected={tab === "today"}
-              onClick={() => setTab("today")}
-              className={tabClass(tab === "today")}
-            >
-              <Trans>Today</Trans>
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={tab === "all"}
-              onClick={() => setTab("all")}
-              className={tabClass(tab === "all")}
-            >
-              <Trans>All</Trans>
-            </button>
-          </div>
+      <header className="sticky top-0 z-10 -mx-5 bg-background px-5 pt-3 pb-3 md:pt-2 md:pb-4">
+        <div className="flex h-9 items-center gap-1">
+          <h2 className="min-w-0 flex-1 truncate text-body-lg font-medium text-foreground">
+            <Trans>Tasks</Trans>
+          </h2>
+          {several ? (
+            <OptionSelect
+              size="sm"
+              aria-label={t`Show tasks from`}
+              data-testid="task-bot-filter"
+              className="me-1 w-auto"
+              value={filterBy}
+              options={[
+                { value: "", label: t`All bots` },
+                ...taskBots.map((bot) => ({ value: bot.id, label: bot.name || t`Removed bot` })),
+              ]}
+              onValueChange={setBotId}
+            />
+          ) : null}
           <button
             type="button"
             aria-label={t`Search tasks`}
@@ -1412,7 +1253,7 @@ function TaskThreadList({
               setSearching(!searching);
               setQuery("");
             }}
-            className={cn(iconButton, "ms-auto")}
+            className={iconButton}
           >
             <Search aria-hidden size={18} strokeWidth={1.75} />
           </button>
@@ -1437,129 +1278,63 @@ function TaskThreadList({
             className="mt-2 h-9 w-full rounded-full bg-muted px-4 text-body text-foreground outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring"
           />
         ) : null}
-        {taskBots.length > 1 ? (
-          <BotFilter bots={taskBots} value={filterBy} onChange={setBotId} />
-        ) : null}
       </header>
-      <ul className="flex flex-1 flex-col gap-6 px-1 pt-4 pb-6">
+      <ul className="-mx-2.5 flex flex-1 flex-col pb-6">
         {shown.length === 0 ? (
-          <li className="text-body text-muted-foreground">
+          <li className="px-2.5 text-body text-muted-foreground">
             {tasks.length === 0 ? (
               <Trans>Work this bot hands to a helper shows up here.</Trans>
-            ) : needle ? (
-              <Trans>No tasks match.</Trans>
             ) : (
-              <Trans>Nothing ran today.</Trans>
+              <Trans>No tasks match.</Trans>
             )}
           </li>
         ) : null}
-        {shown.map((task) => {
-          const state = displayState(task, resolved);
-          const bot = taskBot(task, members);
-          const when = (
-            <time
-              dateTime={task.updatedAt}
-              className="text-body-sm text-faint-foreground tabular-nums"
-            >
-              {relativeTime(task.updatedAt, now, locale, t`now`)}
-            </time>
-          );
-          // A task marked done folds to one quiet line.
-          if (state === "done")
-            return (
-              <li key={task.agentId} className="-my-2">
-                <button
-                  type="button"
-                  data-testid="task-thread-list-item"
-                  data-resolved=""
-                  onClick={() => onSelect(task.agentId)}
-                  className="flex w-full cursor-pointer items-center gap-3 rounded-lg py-1 text-start outline-none transition-opacity duration-150 focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none"
-                >
-                  <span className="flex w-[22px] shrink-0 justify-center">
-                    <ListIcon state={state} small />
-                  </span>
-                  <span
-                    className="min-w-0 flex-1 truncate text-body text-muted-foreground"
-                    dir="auto"
-                  >
-                    {task.block.name}
-                  </span>
-                  {when}
-                </button>
-              </li>
-            );
-          const lead = task.run === "done" ? taskResultLead(task.block) : "";
-          const leadLines = plainLines(lead);
-          const attached = leadLines.length > 0 || task.outputs.length > 0;
+        {shown.map(({ task, state }) => {
+          const bot = several ? taskBot(task, members) : undefined;
+          const over = state === "done" || state === "stopped";
           return (
-            <li key={task.agentId} className="grid grid-cols-[22px_minmax(0,1fr)] gap-x-3">
-              <span className="row-span-1 flex flex-col items-center">
-                <ListIcon state={state} />
-                {attached ? (
-                  <span aria-hidden="true" className="mt-1.5 w-[1.5px] flex-1 bg-border" />
-                ) : null}
-              </span>
+            <li key={task.agentId}>
               <button
                 type="button"
                 data-testid="task-thread-list-item"
+                data-resolved={state === "done" ? "" : undefined}
+                data-state={state}
                 onClick={() => onSelect(task.agentId)}
-                className="flex min-w-0 cursor-pointer flex-col gap-1 rounded-lg text-start outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="flex w-full cursor-pointer items-center gap-3 rounded-xl px-2.5 py-2.5 text-start outline-none transition-colors duration-150 hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none"
               >
-                <span className="flex items-baseline gap-3">
-                  <span
-                    className="line-clamp-2 min-w-0 flex-1 text-body-lg font-medium leading-snug text-foreground"
-                    dir="auto"
-                  >
-                    {task.block.name}
+                <span className="grid size-5 shrink-0 place-items-center">
+                  <ListIcon state={state} />
+                </span>
+                <span
+                  className={cn(
+                    "min-w-0 flex-1 truncate text-body-lg",
+                    over ? "text-muted-foreground" : "text-foreground",
+                  )}
+                  dir="auto"
+                >
+                  {task.block.name}
+                </span>
+                <span className="sr-only">
+                  <StateLabel state={state} />
+                </span>
+                {bot ? (
+                  <span data-testid="task-thread-bot" className="shrink-0" title={bot.name}>
+                    <BotAvatar
+                      color={bot.color}
+                      avatarSet={bot.avatarSet}
+                      identity={bot.id}
+                      size={16}
+                      className={bot.removed ? "opacity-50 grayscale" : undefined}
+                    />
                   </span>
-                  {when}
-                </span>
-                <span className="flex min-w-0 items-center gap-1.5 text-body">
-                  {bot ? (
-                    <>
-                      <BotMark bot={bot} className="shrink-0 text-muted-foreground" />
-                      <span aria-hidden="true" className="text-faint-foreground">
-                        ·
-                      </span>
-                    </>
-                  ) : null}
-                  <StatusLine state={state} step={taskStatusLine(task.block)} className="min-w-0" />
-                </span>
+                ) : null}
+                <time
+                  dateTime={task.updatedAt}
+                  className="w-8 shrink-0 text-end text-body-sm text-faint-foreground tabular-nums"
+                >
+                  {relativeTime(task.updatedAt, now, locale, t`now`)}
+                </time>
               </button>
-              {attached ? (
-                <>
-                  <span aria-hidden="true">
-                    <span className="-me-2 ms-[10.25px] block h-10 rounded-es-[10px] border-s-[1.5px] border-b-[1.5px] border-border" />
-                  </span>
-                  <div className="flex min-w-0 flex-col gap-2 pt-3">
-                    {leadLines.length ? (
-                      <button
-                        type="button"
-                        tabIndex={-1}
-                        onClick={() => onSelect(task.agentId)}
-                        className="flex w-full max-w-[17rem] cursor-pointer flex-col gap-0.5 rounded-2xl bg-muted/60 px-3.5 py-2.5 text-start transition-colors duration-150 hover:bg-muted motion-reduce:transition-none"
-                      >
-                        <span
-                          className="line-clamp-2 text-body font-medium text-foreground"
-                          dir="auto"
-                        >
-                          {leadLines[0]}
-                        </span>
-                        <span
-                          className="line-clamp-2 text-body-sm text-muted-foreground"
-                          dir="auto"
-                        >
-                          {plainLines(helperCardState(task.block).body).slice(1).join(" ") ||
-                            task.block.task}
-                        </span>
-                      </button>
-                    ) : null}
-                    {task.outputs.length ? (
-                      <OutputTiles outputs={task.outputs} target={artifactTarget} />
-                    ) : null}
-                  </div>
-                </>
-              ) : null}
             </li>
           );
         })}

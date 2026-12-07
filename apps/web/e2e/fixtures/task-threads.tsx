@@ -1,6 +1,7 @@
 import { I18nProvider } from "@lingui/react";
 import type { Bot, Group, ThreadMessage } from "@rakazo/contracts";
 import { foldPeerReplies } from "@rakazo/core";
+import { ToggleGroup, ToggleGroupItem } from "@rakazo/ui-web";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { createRef, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -91,7 +92,16 @@ const bot: Bot = {
 };
 
 // ?chat=group shows a group chat with two bots, Chief and Scout, and a third that has left.
-const inGroupChat = params.get("chat") === "group";
+// Without the param, the sample switch's last choice for this tab decides.
+const sampleKey = "rakazo:task-threads-sample";
+function savedSample(): string | null {
+  try {
+    return sessionStorage.getItem(sampleKey);
+  } catch {
+    return null;
+  }
+}
+const inGroupChat = params.has("chat") ? params.get("chat") === "group" : savedSample() === "group";
 const scout: Bot = { ...bot, id: "bot-2", name: "Scout", color: "green", threadId: "thread-2" };
 const atlas: Bot = { ...bot, id: "bot-3", name: "Atlas", color: "orange", threadId: "thread-3" };
 const group: Group = {
@@ -139,6 +149,18 @@ const text = (value: string) => ({ kind: "text" as const, text: value });
 // In the group the dinner and museum tasks are Scout's; in the plain chat everything is Chief's.
 const second = inGroupChat ? scout : bot;
 
+// An earlier question, from before the trip plan: the weather task ran then and was stopped.
+const earlyAsk = message(
+  "user",
+  [
+    text(
+      inGroupChat
+        ? "@Atlas what's Lisbon usually like in mid March?"
+        : "What's Lisbon usually like in mid March?",
+    ),
+  ],
+  95,
+);
 const ask = message(
   "user",
   [
@@ -255,7 +277,7 @@ const weather = message(
       result: "stopped",
     },
   ],
-  31,
+  94,
   { from: inGroupChat ? atlas : bot },
 );
 
@@ -274,15 +296,16 @@ const dinnerQuestion = message(
 );
 
 const messages: ThreadMessage[] = [
+  earlyAsk,
+  weather,
   ask,
   split,
   flights,
   hotel,
+  packing,
   ...scoutTurn,
   dinner,
   museum,
-  packing,
-  weather,
   message("user", [text("Keep the hotel under 200 a night, please.")], 12, { replyTo: hotel.id }),
   message(
     "bot",
@@ -352,6 +375,46 @@ try {
   /* Storage may be disabled. */
 }
 
+// ?baseline shows the same chat as Rakazo draws it today, with helper cards and no task threads.
+const baseline = params.has("baseline");
+// ?shot hides the sample switch, for screenshots.
+const showSwitch = !params.has("shot");
+
+/** Switches between the one-bot chat and the group chat, keeping the other settings. */
+function SampleSwitch() {
+  // Reloads in place where it can, so a page whose address carries its own query keeps it.
+  const choose = (next: string) => {
+    try {
+      sessionStorage.setItem(sampleKey, next);
+      if (!params.has("chat") && !params.has("task")) {
+        location.reload();
+        return;
+      }
+    } catch {}
+    const query = new URLSearchParams(location.search);
+    if (next === "group") query.set("chat", "group");
+    else query.delete("chat");
+    query.delete("task");
+    location.search = query.toString();
+  };
+  return (
+    <div className="fixed bottom-24 start-1/2 z-40 -translate-x-1/2 rtl:translate-x-1/2 md:start-4 md:top-3 md:bottom-auto md:translate-x-0">
+      <ToggleGroup
+        aria-label="Sample chat"
+        value={[inGroupChat ? "group" : "one"]}
+        onValueChange={([next]) => next && choose(next)}
+        spacing={1}
+        variant="segmented"
+        size="sm"
+        className="bg-muted shadow-sm"
+      >
+        <ToggleGroupItem value="one">One bot</ToggleGroupItem>
+        <ToggleGroupItem value="group">Group of bots</ToggleGroupItem>
+      </ToggleGroup>
+    </div>
+  );
+}
+
 const noop = () => {};
 const resolved = async () => {};
 const done = async () => {};
@@ -368,7 +431,7 @@ function TaskThreadsShot() {
     [tasks],
   );
   const transcript = useMemo(() => {
-    const inThreads = taskThreadReplyIds(tasks);
+    const inThreads = baseline ? new Set<string>() : taskThreadReplyIds(tasks);
     return foldPeerReplies(
       messages.filter((item) => !inThreads.has(item.id)),
       { includePeerReceipts: true },
@@ -389,7 +452,8 @@ function TaskThreadsShot() {
   );
   return (
     <div className="flex h-dvh overflow-hidden bg-background text-foreground">
-      <TaskThreadsContext value={taskThreads}>
+      {showSwitch ? <SampleSwitch /> : null}
+      <TaskThreadsContext value={baseline ? null : taskThreads}>
         <ChatColumn
           drawerOpen={false}
           covered={false}
@@ -409,16 +473,20 @@ function TaskThreadsShot() {
               onOpenNavigation={noop}
               onTogglePanel={noop}
               onCall={noop}
-              tasks={{
-                total: tasks.length,
-                working: tasks.filter((task) => task.run === "working").length,
-                needsInput: needsInput.size,
-                open: panel === "tasks",
-                onToggle: () => {
-                  setSelectedTaskId(null);
-                  setPanel(panel === "tasks" ? null : "tasks");
-                },
-              }}
+              tasks={
+                baseline
+                  ? undefined
+                  : {
+                      total: tasks.length,
+                      working: tasks.filter((task) => task.run === "working").length,
+                      needsInput: needsInput.size,
+                      open: panel === "tasks",
+                      onToggle: () => {
+                        setSelectedTaskId(null);
+                        setPanel(panel === "tasks" ? null : "tasks");
+                      },
+                    }
+              }
             />
           }
           composer={
