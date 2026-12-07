@@ -284,7 +284,7 @@ describe("computer screen url", () => {
     await expect(response.json()).resolves.toEqual({ json: { url: null } });
     expect(updateMany).toHaveBeenCalledWith({
       where: { id: "computer-1", providerRef: "sandbox-ref-1" },
-      data: { state: "stopped", providerRef: null },
+      data: { state: "stopped", runningSince: null, providerRef: null },
     });
     expect(endRun.mock.calls.map(([, , reason]) => reason)).toEqual(["gone"]);
   });
@@ -666,7 +666,7 @@ describe("computer terminal and file transfer", () => {
     await expect(call("boot", {})).resolves.toMatchObject({ status: 409 });
     expect(prisma.computer.updateMany).toHaveBeenCalledWith({
       where: { id: "computer-1", providerRef: "sandbox-ref-1" },
-      data: { state: "stopped", providerRef: null },
+      data: { state: "stopped", runningSince: null, providerRef: null },
     });
     expect(findUniqueOrThrow).toHaveBeenCalledWith({ where: { id: "computer-1" } });
   });
@@ -714,14 +714,16 @@ describe("computer terminal and file transfer", () => {
     });
     expect(gone.prisma.computer.updateMany).toHaveBeenCalledWith({
       where: { id: "computer-1", providerRef: "sandbox-ref-1" },
-      data: { state: "stopped", providerRef: null },
+      data: { state: "stopped", runningSince: null, providerRef: null },
     });
 
     const blip = setup(controlled);
     blip.sandbox.connectTerminal.mockRejectedValueOnce(new Error("fetch failed"));
     await expect(blip.call("terminalUrl", {})).resolves.toMatchObject({ status: 500 });
     expect(blip.prisma.computer.updateMany).not.toHaveBeenCalledWith(
-      expect.objectContaining({ data: { state: "stopped", providerRef: null } }),
+      expect.objectContaining({
+        data: { state: "stopped", runningSince: null, providerRef: null },
+      }),
     );
   });
 

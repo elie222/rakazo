@@ -46,13 +46,6 @@ vi.mock("./space-availability", () => ({
 vi.mock("@rakazo/chat-ui/web", () => ({
   useLinkFavicon: () => ({ icon: null, unusable: () => undefined }),
 }));
-vi.mock("@lingui/react/macro", () => ({
-  useLingui: () => ({
-    t: (parts: TemplateStringsArray, ...values: unknown[]) => String.raw({ raw: parts }, ...values),
-  }),
-  Trans: ({ children }: { children: ReactNode }) => children,
-  Plural: ({ value, other }: { value: number; other: string }) => other.replace("#", `${value}`),
-}));
 vi.mock("@rakazo/ui-web", () => {
   const Passthrough = ({ children }: { children?: ReactNode }) => <div>{children}</div>;
   return {

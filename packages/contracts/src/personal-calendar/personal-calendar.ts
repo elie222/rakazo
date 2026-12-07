@@ -152,6 +152,8 @@ export type CalendarEvent = z.infer<typeof Occurrence>;
 
 export const CalendarFailure = z.object({
   status: z.enum(["denied", "cancelled", "unavailable", "unsupported", "expired", "uncertain"]),
+  /** What the provider said went wrong and what fixes it, when it said. */
+  detail: z.string().max(1000).optional(),
 });
 export const CalendarResponse = z.discriminatedUnion("status", [
   z.object({ status: z.literal("ok"), data: z.unknown() }),

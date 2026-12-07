@@ -246,6 +246,7 @@ describe("connected calendar contract", () => {
     }));
     await expect(executeConnectedCalendar(proxy, connection, draft, "write")).resolves.toEqual({
       status: "denied",
+      detail: "This calendar is read-only for the account; choose one it can edit.",
     });
     expect(proxy).toHaveBeenCalledTimes(1);
     await expect(
@@ -260,6 +261,80 @@ describe("connected calendar contract", () => {
       ),
     ).resolves.toEqual({ status: "unavailable" });
     expect(proxy).toHaveBeenCalledTimes(1);
+  });
+
+  it("tells which refusal it was and what fixes it instead of a bare denial", async () => {
+    const read = { action: "list_calendars", input: { source: "connected" } } as const;
+    const refuse = (status: number, error: object) =>
+      executeConnectedCalendar(async () => ({ status, data: { error } }), connection, read, "read");
+    const disabled = await refuse(403, {
+      code: 403,
+      message:
+        "Google Calendar API has not been used in project 123 before or it is disabled. Enable it by visiting https://console.developers.google.com/apis/api/calendar-json.googleapis.com/overview?project=123 then retry.",
+      errors: [{ reason: "accessNotConfigured" }],
+      details: [{ reason: "SERVICE_DISABLED" }],
+    });
+    expect(disabled).toMatchObject({ status: "denied" });
+    expect(disabled).toHaveProperty(
+      "detail",
+      expect.stringMatching(
+        /^Google Calendar API has not been used in project 123.*Reconnecting will not help\.$/,
+      ),
+    );
+    expect(
+      await refuse(403, {
+        message: "Request had insufficient authentication scopes.",
+        details: [{ reason: "ACCESS_TOKEN_SCOPE_INSUFFICIENT" }],
+      }),
+    ).toHaveProperty("detail", expect.stringContaining("reconnect and allow the requested access"));
+    expect(
+      await refuse(403, {
+        message: "Rate Limit Exceeded",
+        errors: [{ reason: "rateLimitExceeded" }],
+      }),
+    ).toEqual({
+      status: "unavailable",
+      detail:
+        "Rate Limit Exceeded. The provider is limiting requests; try again in a few minutes. Reconnecting will not help.",
+    });
+    expect(
+      await refuse(401, { message: "Request had invalid authentication credentials." }),
+    ).toHaveProperty("detail", expect.stringContaining("reconnect it"));
+    expect(
+      await executeConnectedCalendar(
+        async () => ({
+          status: 403,
+          data: { error: { code: "ErrorAccessDenied", message: "Access is denied." } },
+        }),
+        { ...connection, externalId: "outlook" },
+        read,
+        "read",
+      ),
+    ).toEqual({ status: "denied", detail: "Access is denied." });
+  });
+
+  it("keeps a failed write uncertain when its response also names a rate limit", async () => {
+    const proxy = vi
+      .fn<Parameters<typeof executeConnectedCalendar>[0]>()
+      .mockResolvedValueOnce({
+        status: 200,
+        data: { id: calendar.calendarId, accessRole: "owner" },
+      })
+      .mockResolvedValueOnce({
+        status: 503,
+        data: {
+          error: {
+            code: 503,
+            message: "Rate Limit Exceeded",
+            errors: [{ reason: "rateLimitExceeded" }],
+          },
+        },
+      });
+    await expect(executeConnectedCalendar(proxy, connection, draft, "write")).resolves.toEqual({
+      status: "uncertain",
+      detail:
+        "Rate Limit Exceeded. The provider is limiting requests; try again in a few minutes. Reconnecting will not help.",
+    });
   });
 
   it("pins Outlook writes to the selected calendar, local timezone and a stable transaction id", async () => {

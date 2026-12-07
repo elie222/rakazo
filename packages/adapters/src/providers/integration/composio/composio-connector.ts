@@ -38,7 +38,7 @@ import {
   sanitizeIntegrationError,
   sanitizePayload,
   staleAccountIds,
-  withSharedAccessHint,
+  withRecoveryHint,
 } from "./composio-errors.js";
 import {
   composioFileInputs,
@@ -62,6 +62,7 @@ export {
   isNoAuthToolkitError,
   isNoManagedAuthError,
   sanitizeIntegrationError,
+  withRecoveryHint,
   withSharedAccessHint,
 } from "./composio-errors.js";
 export { asConnectorTools } from "./composio-tool-mapping.js";
@@ -714,7 +715,7 @@ export class ComposioConnector implements ComposioProvider {
           const logIds = collectLogIds(executed);
           yield {
             type: "error",
-            message: withSharedAccessHint(
+            message: withRecoveryHint(
               sanitizeIntegrationError(
                 composioResultError(result.error || `${item.tool} failed`, result.data),
               ),
@@ -747,7 +748,7 @@ export class ComposioConnector implements ComposioProvider {
       const logIds = collectLogIds(executed);
       yield {
         type: "error",
-        message: withSharedAccessHint(sanitizeIntegrationError(error)),
+        message: withRecoveryHint(sanitizeIntegrationError(error)),
         ...(logIds.length > 0 ? { logIds } : {}),
       };
     }
