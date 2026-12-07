@@ -187,31 +187,6 @@ it("lets an admin take a listed request off the list, and not turn down one alre
   await expect(review("rejected").result).rejects.toMatchObject({ kind: "CONFLICT" });
 });
 
-it("caps the review queue at 200 requests but keeps every listing in reach of a takedown", async () => {
-  const template = {
-    name: "Digest",
-    summary: "A digest",
-    sample: "Friday",
-    description: "",
-    instructions: "Hi.",
-    skills: [],
-    routines: [],
-    apps: [],
-  };
-  const rows = Array.from({ length: 250 }, (_, index) => ({
-    id: `share-${index}`,
-    status: "approved",
-    reason: null,
-    template,
-    createdAt: new Date("2027-01-01T00:00:00.000Z"),
-  }));
-  const findMany = vi.fn(async ({ take }: { take?: number }) => rows.slice(0, take));
-  const db = { botTemplateShare: { findMany } } as unknown as PrismaClient;
-
-  expect(await listBotTemplateShares(db, "pending")).toHaveLength(200);
-  expect(await listBotTemplateShares(db, "approved")).toHaveLength(250);
-});
-
 it("leaves out a request whose stored template can no longer be read, and lists the rest", async () => {
   const row = (id: string, template: unknown) => ({
     id,
@@ -240,10 +215,16 @@ it("leaves out a request whose stored template can no longer be read, and lists 
   ]);
 });
 
-it("leaves one-time routines out of what a bot shares", async () => {
+it("leaves one-time and end-dated routines out of what a bot shares", async () => {
   const routines = [
-    { name: "Digest", prompt: "Write the digest.", crons: ["0 9 * * 5"] },
-    { name: "Reminder", prompt: "Remind me.", crons: ["@once"] },
+    { name: "Digest", prompt: "Write the digest.", crons: ["0 9 * * 5"], endsAt: null },
+    { name: "Reminder", prompt: "Remind me.", crons: ["@once"], endsAt: null },
+    {
+      name: "Sprint",
+      prompt: "Sum up the sprint.",
+      crons: ["0 17 * * 5"],
+      endsAt: new Date("2027-03-01T00:00:00.000Z"),
+    },
   ];
   const db = {
     bot: { findFirst: async () => bot("Write calm digests.") },

@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
-import { BUILTIN_AGENT_SKILLS } from "@rakazo/adapters";
+import { BUILTIN_AGENT_SKILLS, VISIBLE_SKILL_ORDER } from "@rakazo/adapters";
 import type {
   Actor,
   BotTemplate,
@@ -84,14 +84,14 @@ export async function botTemplateDraft(
   const bot = await ownBot(prisma, actor, botId);
   const routineRows = await prisma.routine.findMany({
     where: { botId: bot.id, userId: actor.userId },
-    select: { name: true, prompt: true, crons: true },
+    select: { name: true, prompt: true, crons: true, endsAt: true },
     orderBy: { createdAt: "asc" },
   });
   // Routines started by an email, webhook or other event depend on the owner's accounts, and a
-  // one-time run belongs to the owner's own calendar.
+  // one-time run or an end date belongs to the owner's own calendar.
   const routines = routineRows
-    .flatMap((routine) => {
-      if (routine.crons.some(isOneShotRoutineCron)) return [];
+    .flatMap(({ endsAt, ...routine }) => {
+      if (endsAt || routine.crons.some(isOneShotRoutineCron)) return [];
       const parsed = ROUTINE.safeParse(routine);
       return parsed.success ? [parsed.data] : [];
     })
@@ -101,7 +101,7 @@ export async function botTemplateDraft(
   const skillRows = await prisma.agentSkill.findMany({
     where: availableInSpace(actor),
     select: { name: true, content: true, source: true },
-    orderBy: { createdAt: "asc" },
+    orderBy: VISIBLE_SKILL_ORDER,
   });
   const knownSkillNames = [
     ...BUILTIN_AGENT_SKILLS.map((skill) => skill.name),
@@ -120,9 +120,9 @@ export async function botTemplateDraft(
   const skills = skillRows
     .filter((skill) => {
       const key = skill.name.toLowerCase();
-      if (skill.source !== "user" || !mentioned.has(key) || seenSkills.has(key)) return false;
+      if (!mentioned.has(key) || seenSkills.has(key)) return false;
       seenSkills.add(key);
-      return true;
+      return skill.source === "user";
     })
     .flatMap((skill) => {
       const parsed = parseSkillMd(skill.content);
@@ -309,8 +309,6 @@ export async function listBotTemplateShares(
     where: { status },
     // The oldest request first while waiting; the latest decision first after.
     orderBy: status === "pending" ? { createdAt: "asc" } : { reviewedAt: "desc" },
-    // Every listing stays in reach so admins can take any of it down; only their approvals add one.
-    take: status === "approved" ? undefined : 200,
   });
   return readable(rows, shareDto);
 }

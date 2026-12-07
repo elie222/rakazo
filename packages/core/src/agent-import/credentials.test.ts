@@ -25,6 +25,7 @@ describe("credential shapes", () => {
     ["Hugging Face", join("h", "f_", body(34))],
     ["Stripe secret", join("sk", "_live_", body(24))],
     ["Stripe restricted", join("rk", "_live_", body(24))],
+    ["webhook signing secret", join("wh", "sec_", body(32).toLowerCase())],
     ["private key", join("-----BEGIN ", "OPENSSH PRIVATE", " KEY-----\nAAAA\n")],
     ["bearer", join("Authorization: Bearer ", body(40))],
     ["lowercase bearer", join("authorization: bearer ", body(40))],
