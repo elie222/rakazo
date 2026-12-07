@@ -144,7 +144,7 @@ const SOURCE_IMAGES_MAX = 4;
  * The pictures of the newest message this run took in with any (its source, or a reply to its
  * question or one sent while it worked), in the order they were attached.
  */
-async function attachedSourceImages(ctx: RunContext): Promise<MediaSourceImage[]> {
+export async function attachedSourceImages(ctx: RunContext): Promise<MediaSourceImage[]> {
   const { deps, run, thread, context } = ctx;
   if (!deps.artifacts) return [];
   const messages = await loadRunSourceAttachmentMessages(deps.prisma, {
@@ -152,20 +152,9 @@ async function attachedSourceImages(ctx: RunContext): Promise<MediaSourceImage[]
     runId: run.id,
     sourceMessageId: run.sourceMessageId,
   });
-  const newestPictures = (found: typeof messages) =>
-    found
-      .map((message) => modelPictureIds(storedMessageBlocks(message)))
-      .findLast((attached) => attached.length);
-  // A helper's files were copied to a message of its own thread, which no source message names.
-  const ids =
-    newestPictures(messages) ??
-    newestPictures(
-      await deps.prisma.message.findMany({
-        where: { threadId: thread.id, runId: run.id, role: "user" },
-        select: { id: true, blocks: true },
-        orderBy: { seq: "asc" },
-      }),
-    );
+  const ids = messages
+    .map((message) => modelPictureIds(storedMessageBlocks(message)))
+    .findLast((attached) => attached.length);
   const images: MediaSourceImage[] = [];
   for (const id of ids ?? []) {
     if (images.length === SOURCE_IMAGES_MAX) break;
