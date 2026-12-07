@@ -3,5 +3,6 @@ export const message =
 
 export const include = ["apps/mobile/**/*.test.{ts,tsx}"];
 
+// The module as a string or as `import("...")`.
 export const pattern =
-  /vi\.(?:do)?[mM]ock\(\s*["'](?:react-native|expo-router|expo-secure-store)["']/g;
+  /vi\.(?:do)?[mM]ock\(\s*(?:import\(\s*)?["'](?:react-native|expo-router|expo-secure-store)["']/g;
