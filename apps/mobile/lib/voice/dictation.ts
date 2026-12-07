@@ -5,7 +5,12 @@
  * Its end of speech together with its final words is stronger, so that shortens the gap.
  */
 
-import { combineTranscript, joinTranscript, supportedSpeechTag } from "@rakazo/core";
+import {
+  combineTranscript,
+  joinTranscript,
+  normalizedTranscript,
+  supportedSpeechTag,
+} from "@rakazo/core";
 import { Platform } from "react-native";
 import { reportMobileError } from "../platform/monitoring";
 
@@ -315,7 +320,8 @@ function watchQuiet(session: Session): void {
 
 function onResult(session: Session, event: ResultEvent): void {
   if (active !== session) return;
-  const heard = event.results?.[0]?.transcript ?? "";
+  // Collapsed spacing, so a final that only respaces the live words is not new speech.
+  const heard = normalizedTranscript(event.results?.[0]?.transcript ?? "");
   session.backoff = RESTART_MIN_MS;
   session.deadRestarts = 0;
   if (heard.trim()) watchQuiet(session);

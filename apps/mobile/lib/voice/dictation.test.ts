@@ -121,6 +121,16 @@ describe("mobile dictation", () => {
     expect(onFinal).toHaveBeenCalledWith("buy milk");
   });
 
+  it("does not count a final that only respaces the words as new words", async () => {
+    const onFinal = vi.fn();
+    await listen({ onFinal, endpointMs: 30_000 });
+    fake.hear("buy  milk");
+    vi.advanceTimersByTime(20_000);
+    fake.hear("buy  milk", true);
+    vi.advanceTimersByTime(10_000);
+    expect(onFinal).toHaveBeenCalledWith("buy milk");
+  });
+
   it("restarts through a quiet pause until its own endpoint ends it", async () => {
     const onFinal = vi.fn();
     await listen({ onFinal, endpointMs: 30_000 });
