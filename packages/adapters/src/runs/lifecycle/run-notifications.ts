@@ -112,7 +112,12 @@ export async function notifyRun(
   if (message.kind !== "completion") {
     // A routine's own notify setting overrides a bot that is silent by its own switch.
     const mutedByDefault = notice.routineNotify === null && notice.mutedByDefault;
-    const hold = await chatHoldsFor(deps.prisma, message.threadId, [run.userId])
+    const hold = await chatHoldsFor(
+      deps.prisma,
+      message.threadId,
+      [run.userId],
+      notice.externalConversationId ? await botThreadIdFor(deps.prisma, notice.bot) : undefined,
+    )
       .then((holds) => holds.get(run.userId))
       .catch((error) => {
         if (options.retryOnFailure) throw error;
@@ -139,6 +144,9 @@ export async function notifyRun(
     externalConversationId: notice.externalConversationId,
     bot: notice.bot,
     mutedByDefault: notice.mutedByDefault,
+    botThreadId: notice.externalConversationId
+      ? await botThreadIdFor(deps.prisma, notice.bot)
+      : undefined,
     retryOnFailure: options.retryOnFailure,
   });
 }
@@ -199,6 +207,16 @@ export async function notifyMemberMessage(
   });
 }
 
+/** The bot's own chat, where a member's mute of it also lives for its conversations. */
+async function botThreadIdFor(
+  prisma: PrismaClient,
+  bot: { id: string } | undefined,
+): Promise<string | undefined> {
+  if (!bot) return undefined;
+  const thread = await prisma.thread.findUnique({ where: { botId: bot.id }, select: { id: true } });
+  return thread?.id;
+}
+
 /** Everyone in the Space. Leaving it ends their notifications from it. */
 async function spaceMemberIds(prisma: PrismaClient, spaceId: string): Promise<string[]> {
   const members = await prisma.spaceMember.findMany({
@@ -220,6 +238,8 @@ async function deliverChatNotice(
     bot?: { id: string; name: string; color: string; avatarSet: string };
     /** Muted for whoever never muted or unmuted the chat. */
     mutedByDefault: boolean;
+    /** A bot's own chat, whose mute also covers its connected conversations. */
+    botThreadId?: string;
     retryOnFailure?: boolean;
   },
 ) {
@@ -228,7 +248,12 @@ async function deliverChatNotice(
   // go to the person whose run it is, which `notifyRun` already let through.
   const holds =
     message.kind === "completion"
-      ? await chatHoldsFor(deps.prisma, message.threadId, input.recipients).catch((error) => {
+      ? await chatHoldsFor(
+          deps.prisma,
+          message.threadId,
+          input.recipients,
+          input.botThreadId,
+        ).catch((error) => {
           // A retried delivery waits for the answer.
           if (input.retryOnFailure) throw error;
           getLogger().error("chat hold lookup", error);
