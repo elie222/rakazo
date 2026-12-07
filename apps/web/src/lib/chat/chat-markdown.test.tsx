@@ -8,10 +8,10 @@ describe("ChatMarkdown", () => {
       <ChatMarkdown>{"## Capabilities\n\n- **Write files**\n- Run `commands`"}</ChatMarkdown>,
     );
 
-    expect(html).toContain("<h2>Capabilities</h2>");
+    expect(html).toContain('<h2 dir="auto">Capabilities</h2>');
     expect(html).toContain("<ul>");
     expect(html).toContain("<strong>Write files</strong>");
-    expect(html).toContain("<code>commands</code>");
+    expect(html).toContain('<code dir="ltr">commands</code>');
   });
 
   it("does not inject raw HTML or unsafe link protocols", () => {

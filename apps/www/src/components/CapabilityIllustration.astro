@@ -13,21 +13,22 @@ interface Props {
 }
 
 const { kind, labels } = Astro.props;
+const MEETING_PEOPLE = [
+  { name: "Ava", initials: "A", tone: "blue" },
+  { name: "Noah", initials: "N", tone: "amber" },
+  { name: "Leila", initials: "L", tone: "violet" },
+  { name: "Kenji", initials: "K", tone: "rose" },
+  { name: "Elena", initials: "E", tone: "teal" },
+];
 const APP_LOGOS = [gmailLogo, githubLogo, notionLogo, slackLogo, linearLogo, googleCalendarLogo];
 ---
 
 <div class:list={["capability-art", `capability-art--${kind}`]} aria-hidden="true">
   {kind === "call" ? (
-    <div class="art-call">
-      <span class="art-call__ring"><img src="/brand/job-bots/inbox-manager.webp" alt="" width="52" height="52" loading="lazy" /></span>
-      <div class="art-call__who">
-        <b>Inbox Manager</b>
-        <span>{labels.calling}</span>
-      </div>
-      <div class="art-call__actions">
-        <span class="art-call__decline"><svg viewBox="0 0 24 24"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.8 19.8 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.12 4.18 2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.9.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92z" /></svg></span>
-        <span class="art-call__accept"><svg viewBox="0 0 24 24"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.8 19.8 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.12 4.18 2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.9.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92z" /></svg></span>
-      </div>
+    <div class="art-meet">
+      {MEETING_PEOPLE.slice(0, 1).map((person) => <span class={`art-meet__tile art-meet__tile--${person.tone}`}><i>{person.initials}</i><b>{person.name}</b></span>)}
+      <span class="art-meet__tile art-meet__bot"><img src="/brand/job-bots/inbox-manager.webp" alt="" width="40" height="40" loading="lazy" /><b>Rakazo</b></span>
+      {MEETING_PEOPLE.slice(1).map((person) => <span class={`art-meet__tile art-meet__tile--${person.tone}`}><i>{person.initials}</i><b>{person.name}</b></span>)}
     </div>
   ) : kind === "apps" ? (
     <div class="art-apps">
@@ -101,38 +102,52 @@ const APP_LOGOS = [gmailLogo, githubLogo, notionLogo, slackLogo, linearLogo, goo
   .art-row + .art-row { border-top: 1px solid var(--line); }
   .art-row svg { color: var(--accent); }
 
-  .art-call {
+  .art-meet {
     display: grid;
-    grid-template-columns: auto 1fr;
-    align-items: center;
-    gap: 12px 14px;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 5px;
     width: 100%;
-    max-width: 240px;
-    padding: 14px;
-    border-radius: 18px;
+    max-width: 270px;
+    padding: 6px;
+    border-radius: 14px;
     background: var(--panel);
-    color: var(--panel-copy);
     box-shadow: var(--shadow-demo);
   }
-  .art-call__ring { position: relative; display: block; width: 44px; height: 44px; }
-  .art-call__ring img { width: 44px; height: 44px; border-radius: 50%; }
-  .art-call__ring::after {
-    content: "";
-    position: absolute;
-    inset: -5px;
-    border: 2px solid var(--success);
-    border-radius: 50%;
-    opacity: 0.55;
+  .art-meet__tile {
+    position: relative;
+    display: grid;
+    place-items: center;
+    height: 54px;
+    border-radius: 8px;
+    background: color-mix(in srgb, var(--tile) 30%, #2a2d33);
   }
-  .art-call__who { display: grid; gap: 2px; }
-  .art-call__who b { font-size: 13px; font-weight: 600; color: var(--surface); }
-  .art-call__who span { color: var(--panel-muted); }
-  .art-call__actions { grid-column: 1 / -1; display: flex; gap: 10px; }
-  .art-call__actions span { flex: 1; display: flex; justify-content: center; padding: 7px; border-radius: 999px; color: var(--surface); }
-  .art-call__actions svg { width: 16px; height: 16px; fill: currentColor; stroke: none; }
-  .art-call__decline { background: var(--coral); }
-  .art-call__decline svg { transform: rotate(135deg); }
-  .art-call__accept { background: var(--success); }
+  .art-meet__tile i {
+    display: grid;
+    place-items: center;
+    width: 26px;
+    height: 26px;
+    border-radius: 50%;
+    background: var(--tile);
+    color: #fff;
+    font-style: normal;
+    font-size: 11px;
+    font-weight: 600;
+  }
+  .art-meet__tile b {
+    position: absolute;
+    left: 6px;
+    bottom: 4px;
+    color: #fff;
+    font-size: 9px;
+    font-weight: 500;
+  }
+  .art-meet__tile--blue { --tile: var(--blue); }
+  .art-meet__tile--amber { --tile: var(--amber); }
+  .art-meet__tile--violet { --tile: var(--violet); }
+  .art-meet__tile--rose { --tile: var(--rose); }
+  .art-meet__tile--teal { --tile: var(--teal); }
+  .art-meet__bot { background: #3a3d44; box-shadow: inset 0 0 0 2px var(--success); }
+  .art-meet__bot img { width: 36px; height: 36px; margin-top: -8px; }
 
   .art-apps { display: grid; grid-template-columns: repeat(4, 44px); gap: 10px; }
   .art-apps__tile {
