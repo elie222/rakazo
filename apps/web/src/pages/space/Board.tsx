@@ -346,7 +346,7 @@ function TicketDialog({
         if (!open) onClose();
       }}
     >
-      <DialogContent className="max-h-[90vh] overflow-y-auto">
+      <DialogContent className="max-h-[90vh] overflow-y-auto rounded-2xl sm:max-w-[min(42rem,calc(100%_-_2rem))] sm:px-8">
         <DialogHeader>
           <DialogTitle>{ticket?.title ?? t`New ticket`}</DialogTitle>
         </DialogHeader>
@@ -387,6 +387,7 @@ function TicketDialog({
                   const value = event.target.value;
                   setDescription((draft) => editText(draft, savedDescription, value));
                 }}
+                className="min-h-32"
                 maxLength={TICKET_DESCRIPTION_MAX_LENGTH}
                 disabled={saving.pending}
               />
@@ -398,73 +399,75 @@ function TicketDialog({
                 </Button>
               </div>
             ) : null}
-            <Field>
-              <FieldLabel htmlFor={`${formId}-owner`}>
-                <Trans>Owner</Trans>
-              </FieldLabel>
-              <div className="flex items-center gap-2">
-                <OptionSelect
-                  id={`${formId}-owner`}
-                  className="min-w-0 flex-1"
-                  value={owner || null}
-                  onValueChange={(value) => {
-                    if (!ticket) setOwner(value);
-                    else if (value !== ticket.assigneeBotId)
-                      changeField({ id: ticket.id, assigneeBotId: value });
-                  }}
-                  disabled={busy}
-                  required={!ticket}
-                  options={bots.map((bot) => ({ value: bot.id, label: bot.name }))}
-                />
-                {ownerBot ? (
-                  <IconTooltip label={t`Chat with ${ownerBot.name}`}>
-                    <Link
-                      to={`/app/${ownerBot.id}`}
-                      aria-label={t`Chat with ${ownerBot.name}`}
-                      className={buttonVariants({
-                        variant: "ghost",
-                        size: "icon",
-                        className: "text-muted-foreground",
-                      })}
-                    >
-                      <MessageCircle />
-                    </Link>
-                  </IconTooltip>
-                ) : null}
-              </div>
-            </Field>
-            {ticket ? (
+            <div className={`grid gap-5 ${ticket ? "sm:grid-cols-3" : "sm:grid-cols-2"}`}>
               <Field>
-                <FieldLabel htmlFor={`${formId}-status`}>
-                  <Trans>Status</Trans>
+                <FieldLabel htmlFor={`${formId}-owner`}>
+                  <Trans>Owner</Trans>
                 </FieldLabel>
-                <OptionSelect<TicketStatus>
-                  id={`${formId}-status`}
-                  value={ticket.status}
-                  onValueChange={(status) => {
-                    if (status !== ticket.status) changeField({ id: ticket.id, status });
+                <div className="flex items-center gap-2">
+                  <OptionSelect
+                    id={`${formId}-owner`}
+                    className="min-w-0 flex-1"
+                    value={owner || null}
+                    onValueChange={(value) => {
+                      if (!ticket) setOwner(value);
+                      else if (value !== ticket.assigneeBotId)
+                        changeField({ id: ticket.id, assigneeBotId: value });
+                    }}
+                    disabled={busy}
+                    required={!ticket}
+                    options={bots.map((bot) => ({ value: bot.id, label: bot.name }))}
+                  />
+                  {ownerBot ? (
+                    <IconTooltip label={t`Chat with ${ownerBot.name}`}>
+                      <Link
+                        to={`/app/${ownerBot.id}`}
+                        aria-label={t`Chat with ${ownerBot.name}`}
+                        className={buttonVariants({
+                          variant: "ghost",
+                          size: "icon",
+                          className: "text-muted-foreground",
+                        })}
+                      >
+                        <MessageCircle />
+                      </Link>
+                    </IconTooltip>
+                  ) : null}
+                </div>
+              </Field>
+              {ticket ? (
+                <Field>
+                  <FieldLabel htmlFor={`${formId}-status`}>
+                    <Trans>Status</Trans>
+                  </FieldLabel>
+                  <OptionSelect<TicketStatus>
+                    id={`${formId}-status`}
+                    value={ticket.status}
+                    onValueChange={(status) => {
+                      if (status !== ticket.status) changeField({ id: ticket.id, status });
+                    }}
+                    disabled={busy}
+                    options={TICKET_STATUSES.map((value) => ({ value, label: statuses[value] }))}
+                  />
+                </Field>
+              ) : null}
+              <Field>
+                <FieldLabel htmlFor={`${formId}-priority`}>
+                  <Trans>Priority</Trans>
+                </FieldLabel>
+                <OptionSelect<TicketPriority>
+                  id={`${formId}-priority`}
+                  value={priority}
+                  onValueChange={(value) => {
+                    if (!ticket) setPriority(value);
+                    else if (value !== ticket.priority)
+                      changeField({ id: ticket.id, priority: value });
                   }}
                   disabled={busy}
-                  options={TICKET_STATUSES.map((value) => ({ value, label: statuses[value] }))}
+                  options={TICKET_PRIORITIES.map((value) => ({ value, label: priorities[value] }))}
                 />
               </Field>
-            ) : null}
-            <Field>
-              <FieldLabel htmlFor={`${formId}-priority`}>
-                <Trans>Priority</Trans>
-              </FieldLabel>
-              <OptionSelect<TicketPriority>
-                id={`${formId}-priority`}
-                value={priority}
-                onValueChange={(value) => {
-                  if (!ticket) setPriority(value);
-                  else if (value !== ticket.priority)
-                    changeField({ id: ticket.id, priority: value });
-                }}
-                disabled={busy}
-                options={TICKET_PRIORITIES.map((value) => ({ value, label: priorities[value] }))}
-              />
-            </Field>
+            </div>
             {!ticket ? (
               <div className="flex justify-end">
                 <Button type="submit" disabled={busy || !title.trim() || !owner}>

@@ -37,7 +37,13 @@ import {
   foldComputerCommands,
 } from "@rakazo/contracts";
 import { COMPUTER_SCREEN_PATH } from "@rakazo/contracts/content-security-policy";
-import { ACTIVE_RUN_STATUSES, ClientError, computerUsingRuns, scrollDirection } from "@rakazo/core";
+import {
+  ACTIVE_RUN_STATUSES,
+  ClientError,
+  computerUsingRuns,
+  scrollDirection,
+  stoppedComputer,
+} from "@rakazo/core";
 import { addScreenProxyCapability } from "@rakazo/core/node/screen-capability";
 import type { ComputerRunEnd } from "@rakazo/db";
 import {
@@ -51,6 +57,7 @@ import { getLogger } from "@rakazo/logging";
 import {
   acquireBootLease,
   answerComputerRequest,
+  assertComputerRepairTarget,
   assertNotAnotherPersonsControl,
   ComputerControlEndedError,
   clearGoneSandbox,
@@ -244,14 +251,7 @@ export function computerRoutes(ctx: RouterContext) {
               providerRef: bot.computer.providerRef,
               kind: bot.computer.kind,
             },
-            data: {
-              state: "stopped",
-              controlHolder: "none",
-              controlLeaseId: null,
-              controlUserId: null,
-              controlLeaseExpiresAt: null,
-              controlBotId: null,
-            },
+            data: stoppedComputer({ machine: "kept", control: "release" }),
           });
           if (stopped.count !== 1) return computerStatus(deps, context.actor, input.botId);
           await recordComputerRunEnd(deps.prisma, bot.computer, end);
@@ -278,6 +278,7 @@ export function computerRoutes(ctx: RouterContext) {
       recover: authed.computer.recover.handler(async ({ context, input }) => {
         const bot = await repos.getBot(context.actor, input.botId);
         if (!bot.computer) throw new IsolationError();
+        assertComputerRepairTarget(bot.computer.id, input.expectedComputerId);
         assertNotAnotherPersonsControl(bot.computer, context.actor);
         if (!sandboxKindCapabilities(bot.computer.kind).inPlaceUpdate)
           throw new ORPCError("BAD_REQUEST", {
@@ -296,7 +297,14 @@ export function computerRoutes(ctx: RouterContext) {
         }
       }),
       reset: authed.computer.reset.handler(async ({ context, input }) => {
-        const status = await runComputerReplace(deps, context, input.botId, "reset", "reset");
+        const status = await runComputerReplace(
+          deps,
+          context,
+          input.botId,
+          "reset",
+          "reset",
+          input.expectedComputerId,
+        );
         // Counted once the reset ran, so a refused request is not a repair.
         deps.analytics?.capture(context.actor.userId, {
           name: "computer_repair_started",

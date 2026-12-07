@@ -18,7 +18,7 @@ import {
   WorkspaceTooLargeError,
 } from "@rakazo/adapter-kit";
 import { COMPUTER_ALLOWANCE_USED_ERROR } from "@rakazo/contracts";
-import { withAbort } from "@rakazo/core";
+import { RELEASED_CONTROL, stoppedComputer, withAbort } from "@rakazo/core";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
 import { createGroupRepos, recordComputerRunEnd, recordComputerRunSeen } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
@@ -604,16 +604,7 @@ export async function sleepComputerIfIdle(
       // window, so clear the dead ref and let the next use boot from the last saved revision.
       const cleared = await deps.prisma.computer.updateMany({
         where: ownClaim(),
-        data: {
-          state: "stopped",
-          providerRef: null,
-          runningSince: null,
-          controlHolder: "none",
-          controlLeaseId: null,
-          controlUserId: null,
-          controlLeaseExpiresAt: null,
-          controlBotId: null,
-        },
+        data: stoppedComputer({ machine: "gone", control: "release" }),
       });
       if (cleared.count === 1) {
         await recordComputerRunEnd(deps.prisma, computer, "gone");
@@ -738,11 +729,7 @@ export async function sleepComputerIfIdle(
       ...(await disk),
       state: "suspended",
       runningSince: null,
-      controlHolder: "none",
-      controlLeaseId: null,
-      controlUserId: null,
-      controlLeaseExpiresAt: null,
-      controlBotId: null,
+      ...RELEASED_CONTROL,
     },
   });
   if (suspended.count !== 1) {
@@ -803,11 +790,7 @@ async function suspendStoppedComputer(
     data: {
       state: "suspended",
       runningSince: null,
-      controlHolder: "none",
-      controlLeaseId: null,
-      controlUserId: null,
-      controlLeaseExpiresAt: null,
-      controlBotId: null,
+      ...RELEASED_CONTROL,
     },
   });
   if (suspended.count !== 1) return false;

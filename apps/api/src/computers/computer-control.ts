@@ -11,6 +11,7 @@ import {
   enqueueTakeoverContinuation,
   expireComputerControl,
   hasActiveComputerControl,
+  hasComputerRepairConflict,
   holdsUserControl,
   isSandboxGoneError,
   releaseComputerControlLease,
@@ -23,7 +24,7 @@ import {
 } from "@rakazo/adapters";
 import type { Actor, ComputerStatus } from "@rakazo/contracts";
 import { COMPUTER_CONTROL_ALREADY_HELD } from "@rakazo/contracts";
-import { ACTIVE_RUN_STATUSES, ClientError } from "@rakazo/core";
+import { ACTIVE_RUN_STATUSES, ClientError, RELEASED_CONTROL, stoppedComputer } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { createRepos, IsolationError, recordComputerRunEnd, spaceIsShared } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
@@ -99,15 +100,28 @@ export async function computerStatus(
   if (await expireStaleComputerControl(deps, bot.computer)) {
     bot = await repos.getBot(actor, botId);
   }
-  const [work, shared] = await Promise.all([
+  const computer = bot.computer;
+  const [work, shared, repairWork] = await Promise.all([
     resolveComputerWork(deps.prisma, {
       computerId: bot.computer?.id,
       botId,
       botName: bot.name,
     }),
     spaceIsShared(deps.prisma, actor.spaceId),
+    computer &&
+      hasComputerRepairConflict(
+        deps.prisma,
+        computer.id,
+        botId,
+        sandboxKindCapabilities(computer.kind).inPlaceUpdate,
+      ),
   ]);
-  return toComputerStatus(botId, bot.computer, work, shared, actor.userId);
+  const status = toComputerStatus(botId, computer, work, shared, actor.userId);
+  const otherBotControls = status.controlHolder === "user" && status.controlBotId !== botId;
+  const revokePending = computer?.controlLeaseId && status.controlHolder !== "user";
+  return repairWork || otherBotControls || revokePending
+    ? { ...status, repairBlocked: true }
+    : status;
 }
 
 /** Whether this person holds this bot's user control, so they may drive its screen. */
@@ -255,16 +269,26 @@ export async function waitingTakeoverRun(
   });
 }
 
+export function assertComputerRepairTarget(computerId: string, expectedComputerId?: string) {
+  if (expectedComputerId && expectedComputerId !== computerId)
+    throw new ClientError(
+      "CONFLICT",
+      "The computer changed. Check its status before trying again.",
+    );
+}
+
 export async function runComputerReplace(
   deps: RouterDeps,
   context: { actor: Actor },
   botId: string,
   mode: "recover" | "reset" | "update",
   operationId: string,
+  expectedComputerId?: string,
 ): Promise<ComputerStatus> {
   const repos = createRepos(deps.prisma);
   const bot = await repos.getBot(context.actor, botId);
   if (!bot.computer) throw new IsolationError();
+  assertComputerRepairTarget(bot.computer.id, expectedComputerId);
   // Stopping, resetting or updating would end someone else's control of the screen.
   assertNotAnotherPersonsControl(bot.computer, context.actor);
   if (mode === "update" && !sandboxKindCapabilities(bot.computer.kind).inPlaceUpdate) {
@@ -289,7 +313,7 @@ export async function runComputerReplace(
       },
       "none",
       undefined,
-      { handBackIdleTakeover: true },
+      { handBackIdleTakeover: true, requireAssignedBot: Boolean(expectedComputerId) },
     );
     scheduleComputerSleep(deps.jobs, bot.computer.id);
   } finally {
@@ -374,7 +398,7 @@ export async function clearGoneSandbox(
   getLogger().warn(`computer ${computer.id} sandbox ${computer.providerRef} is gone`, { error });
   const cleared = await deps.prisma.computer.updateMany({
     where: { id: computer.id, providerRef: computer.providerRef },
-    data: { state: "stopped", providerRef: null },
+    data: stoppedComputer({ machine: "gone", control: "keep" }),
   });
   if (cleared.count === 1) await recordComputerRunEnd(deps.prisma, computer, "gone");
   return null;
@@ -487,13 +511,7 @@ export async function takeComputerControl(
   } catch (error) {
     await deps.prisma.computer.updateMany({
       where: { id: computerId, controlLeaseId: leaseId },
-      data: {
-        controlHolder: "none",
-        controlLeaseId: null,
-        controlUserId: null,
-        controlLeaseExpiresAt: null,
-        controlBotId: null,
-      },
+      data: RELEASED_CONTROL,
     });
     throw error;
   }

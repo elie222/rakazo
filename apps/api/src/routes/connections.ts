@@ -1,4 +1,4 @@
-import type { ConnectorCatalogItem } from "@rakazo/adapter-kit";
+import type { AdapterContext, ConnectorCatalogItem } from "@rakazo/adapter-kit";
 import {
   connectedContext,
   isLazyCatalogControlRoute,
@@ -147,6 +147,9 @@ async function reconcileConnections(
 
 export function connectionsRoutes(ctx: RouterContext) {
   const { deps, authed } = ctx;
+  const chatApps = deps.messaging?.enabled
+    ? availableChatApps(deps.messaging.providers, Boolean(deps.messagingInstallations))
+    : [];
   const healthChecks = new Map<
     string,
     {
@@ -235,9 +238,6 @@ export function connectionsRoutes(ctx: RouterContext) {
             }
           }),
         );
-        const chatApps = deps.messaging?.enabled
-          ? availableChatApps(deps.messaging.providers, Boolean(deps.messagingInstallations))
-          : [];
         return catalogs
           .flat()
           .map((item) => (isAvailableChatApp(item, chatApps) ? { ...item, chatApp: true } : item));
@@ -275,13 +275,18 @@ export function connectionsRoutes(ctx: RouterContext) {
           }),
         );
         return rows.map((row) => {
-          if (
+          const needsReconnect =
             row.organizationId &&
             row.status === "connected" &&
-            reconnect.get(row.connectorId)?.(row)
-          )
-            return connectionDto({ ...row, status: "error" }, managed);
-          return connectionDto(row, managed);
+            reconnect.get(row.connectorId)?.(row);
+          const connection = connectionDto(
+            needsReconnect ? { ...row, status: "error" } : row,
+            managed,
+          );
+          const chatApp =
+            row.organizationId &&
+            isAvailableChatApp({ slug: row.provider, name: row.provider }, chatApps);
+          return chatApp ? { ...connection, chatApp: true } : connection;
         });
       }),
       begin: authed.connections.begin.handler(({ context, input }) =>
@@ -331,10 +336,9 @@ export function connectionsRoutes(ctx: RouterContext) {
         });
         if (rows.length === 0) return [];
         try {
-          const adapterContext = {
+          const adapterContext: AdapterContext = {
             ...connectionContext(context.actor, "connections.tools", context.signal),
             ...connectedContext(rows),
-            connectedProviders: [input.provider],
           };
           adapterContext.signal.throwIfAborted();
           const tools = connector.listAppTools

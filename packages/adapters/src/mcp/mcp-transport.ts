@@ -1,4 +1,5 @@
 import type { OAuthClientProvider } from "@modelcontextprotocol/sdk/client/auth.js";
+import { extractWWWAuthenticateParams } from "@modelcontextprotocol/sdk/client/auth.js";
 import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { SSEClientTransport, SseError } from "@modelcontextprotocol/sdk/client/sse.js";
 import type { StdioServerParameters } from "@modelcontextprotocol/sdk/client/stdio.js";
@@ -8,6 +9,7 @@ import type { CallToolResult, ListToolsResult } from "@modelcontextprotocol/sdk/
 import { ToolListChangedNotificationSchema } from "@modelcontextprotocol/sdk/types.js";
 import { isLocalhostOrLoopbackIp, MCP_APP_READ_TIMEOUT_MS } from "@rakazo/contracts";
 import { cancelResponseBody } from "@rakazo/core";
+import { getLogger } from "@rakazo/logging";
 import { Agent } from "undici";
 import { combineSignals } from "../integrations/connector-safety.js";
 import { dispatcherFetch, isNodeFetch } from "../network/undici-fetch.js";
@@ -338,6 +340,29 @@ export function withEndpointOriginFallback(
   };
 }
 
+/** Record the resource server's challenge before the SDK handles reauthorization. */
+function withOAuthChallengeLog(
+  endpoint: URL,
+  fetch: typeof globalThis.fetch,
+): typeof globalThis.fetch {
+  return async (input, init) => {
+    const response = await fetch(input, init);
+    if (response.status === 401 || response.status === 403) {
+      const url = input instanceof Request ? input.url : String(input);
+      const method = init?.method ?? (input instanceof Request ? input.method : "GET");
+      if (url === endpoint.href && method === "POST") {
+        const { error } = extractWWWAuthenticateParams(response);
+        const oauthError =
+          error === "invalid_request" || error === "invalid_token" || error === "insufficient_scope"
+            ? error
+            : undefined;
+        getLogger().debug("mcp.oauth.challenge", { status: response.status, oauthError });
+      }
+    }
+    return response;
+  };
+}
+
 /** Whether a configured stdio command is on the deployment's exact allowlist. */
 export function isAllowedStdioCommand(command: string, allowed: readonly string[]): boolean {
   const trimmed = command.trim();
@@ -454,7 +479,8 @@ export class McpSession {
       MCP_HTTP_TIMEOUTS,
     );
     this.remoteFetch = safeFetch;
-    const originFetch = withEndpointOriginFallback(url.origin, safeFetch);
+    const resourceFetch = options.authProvider ? withOAuthChallengeLog(url, safeFetch) : safeFetch;
+    const originFetch = withEndpointOriginFallback(url.origin, resourceFetch);
     const fetch = options.authProvider?.wrapFetch?.(originFetch) ?? originFetch;
     const signal = combineSignals(options.signal, AbortSignal.timeout(options.timeoutMs ?? 15_000));
     const connect = async (kind: McpRemoteTransport): Promise<void> => {

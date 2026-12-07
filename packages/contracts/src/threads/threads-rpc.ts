@@ -90,6 +90,10 @@ export const threadsRpc = {
         }),
       )
       .output(ThreadMessagePageSchema),
+    /** The whole chat as a Markdown file, for anyone who can read it. */
+    exportMarkdown: oc
+      .input(threadTarget)
+      .output(z.object({ fileName: z.string(), markdown: z.string() })),
     subscribe: oc
       .input(threadTarget.safeExtend({ cursor: z.number().int().min(-1) }))
       .output(eventIterator(ProductEventSchema)),
@@ -345,6 +349,10 @@ export const threadsRpc = {
     updatePolicy: oc
       .input(UpdateExternalConversationPolicyInput)
       .output(ExternalConversationPolicySchema),
+    /** The bots this conversation can answer as; empty when it cannot change bot. */
+    botChoices: oc
+      .input(externalConversationTarget)
+      .output(z.array(z.object({ id: Id, name: z.string() }))),
     /** What the conversation's runs wait on its linking member for; only that member may read it. */
     asks: oc.input(externalConversationTarget).output(ExternalConversationAsksSchema),
     answer: oc

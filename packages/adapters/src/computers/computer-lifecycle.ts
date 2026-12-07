@@ -16,16 +16,19 @@ import {
   SandboxUnavailableError,
   SandboxUnresponsiveError,
 } from "@rakazo/adapter-kit";
-import type { ComputerSize, ComputerUpdate } from "@rakazo/contracts";
+import type { ComputerSize, ComputerState, ComputerUpdate } from "@rakazo/contracts";
 import { COMPUTER_BUSY_ERROR, COMPUTER_RECOVERY_REQUIRED_ERROR } from "@rakazo/contracts";
 import {
   ACTIVE_RUN_STATUSES,
   abortableDelay,
   ClientError,
   computerUsingRuns,
+  isAbortError,
   isRetryableError,
   PERSON_RUN_TRIGGERS,
   pollUntil,
+  RELEASED_CONTROL,
+  stoppedComputer,
   WakeLatch,
 } from "@rakazo/core";
 import { parseScreenLeaseId, screenLeaseId } from "@rakazo/core/node/screen-lease";
@@ -132,7 +135,7 @@ function heldByNobodyElse(lease: { ownerId: string; fence: number } | null) {
  * replaceComputer already holds the lease for its own bot, so "any live lease" would always
  * be true there; a shared Team Computer mid-boot for a different bot must still be refused.
  */
-async function hasForeignExecutionLease(
+export async function hasForeignExecutionLease(
   prisma: PrismaClient,
   computerId: string,
   botId: string,
@@ -142,6 +145,10 @@ async function hasForeignExecutionLease(
     select: { id: true },
   });
   return live !== null;
+}
+
+export function computerReplacementRuns(): Prisma.RunWhereInput {
+  return { status: { in: [...ACTIVE_RUN_STATUSES] }, ...computerUsingRuns() };
 }
 
 /**
@@ -159,9 +166,8 @@ async function hasLiveForeignRunLease(
 ): Promise<boolean> {
   const live = await prisma.run.findFirst({
     where: {
-      status: { in: [...ACTIVE_RUN_STATUSES] },
+      ...computerReplacementRuns(),
       bot: { computerId },
-      ...computerUsingRuns(),
       leaseExpiresAt: { gt: new Date() },
       ...(exceptRunId ? { id: { not: exceptRunId } } : {}),
     },
@@ -216,14 +222,6 @@ async function computerOwnerLocale(
     return {};
   }
 }
-
-const RELEASED_CONTROL = {
-  controlHolder: "none",
-  controlLeaseId: null,
-  controlUserId: null,
-  controlLeaseExpiresAt: null,
-  controlBotId: null,
-} as const;
 
 export async function provisionComputer(
   deps: {
@@ -370,25 +368,28 @@ export async function provisionComputer(
   // and roll back their sandbox. Live team boots with an execution lease are already blocked
   // by heldByNobodyElse; this guards the lease-less path (and expired-lease gaps).
   const reclaimStamp = existing.state === "booting" ? existing.updatedAt : null;
-  const bootClaimIsStale =
-    reclaimStamp !== null && Date.now() - reclaimStamp.getTime() >= BOOT_CLAIM_STALE_MS;
+  const bootClaimIsStale = isAbandonedLifecycleClaim(reclaimStamp);
+  const bootLease = context.screenLeaseId ? parseScreenLeaseId(context.screenLeaseId) : null;
+  // Team runs can heartbeat while waiting to use the computer. Its execution leases, not
+  // those worker leases, identify who may still be provisioning it.
+  const usesTeamBootLease = existing.scope === "team" && bootLease !== null;
   // Idle stop does not refresh updatedAt while checkpointing or waiting on provider stop.
   // A live suspend can therefore age across the TTL during the ready wait; only reclaim
   // stamps that were already abandoned when we first saw them, matching booting reclaim.
   const suspendStamp = existing.state === "suspending" ? existing.updatedAt : null;
   const suspendClaimIsStale = suspendStamp !== null && isAbandonedLifecycleClaim(suspendStamp);
-  // A fresh booting claim (or one whose run lease is still live) cannot be reclaimed after
-  // the wait either, so do not block workers for the full boot-wait window.
+  // A fresh booting claim cannot be reclaimed, so fail without waiting.
   if (existing.state === "booting" && reclaimStamp !== null && !bootClaimIsStale) {
     throw busy("boot_in_progress");
   }
   if (
     existing.state === "booting" &&
+    !usesTeamBootLease &&
     (await hasLiveForeignRunLease(deps.prisma, computerId, context.runId))
   ) {
     throw busy("boot_by_live_run");
   }
-  if (existing.state === "booting" || existing.state === "suspending") {
+  if ((existing.state === "booting" && !usesTeamBootLease) || existing.state === "suspending") {
     existing = await waitForComputerReady(deps.prisma, computerId, context);
   }
   // Team recovery uses the execution lease fence in the conditional claim below.
@@ -419,6 +420,7 @@ export async function provisionComputer(
   if (
     existing.state === "booting" &&
     reclaimStamp !== null &&
+    !usesTeamBootLease &&
     (await hasLiveForeignRunLease(deps.prisma, computerId, context.runId))
   ) {
     throw busy("reclaim_blocked_by_live_run");
@@ -432,7 +434,6 @@ export async function provisionComputer(
   // An abandoned "booting" row is claimed only when no other live execution lease remains,
   // and only when we observed "booting" (never as an OR arm on a running/stopped claim).
   const previousRef = { providerRef: existing.providerRef, kind: existing.kind };
-  const bootLease = context.screenLeaseId ? parseScreenLeaseId(context.screenLeaseId) : null;
   // Reclaim "booting" only when we observed it. Always ORing a booting arm lets a second
   // caller match after the first claimed running/stopped/… → booting and double-provision.
   // Stale "suspending" uses the same stamp fence so two recoveries cannot both provision.
@@ -1181,16 +1182,16 @@ async function validateAcquiredComputerLease(
   });
   if (computer.maintenanceId && computer.maintenanceId !== lease.runId)
     throw new ComputerBusyError();
-  if (computer.state !== "suspending") return lease;
-  if (isLiveSuspending(computer)) {
-    if (!ownsRun) throw new ComputerBusyError();
+  if (computer.state !== "booting" && computer.state !== "suspending") return lease;
+  if (!isAbandonedLifecycleClaim(computer.updatedAt)) {
+    if (computer.state === "booting" || !ownsRun) throw new ComputerBusyError();
     return lease;
   }
-  // Waiters acquire leases before provisioning. Serialize admission while the suspend is stale
-  // so two waiters cannot each commit a lease that blocks the other's recovery claim.
+  // Waiters acquire leases before provisioning. Serialize admission on a stale claim
+  // so two waiters cannot each commit a lease that blocks the other's recovery.
   const locked = await prisma.$queryRaw<Array<{ id: string }>>`
     SELECT id FROM computers WHERE id = ${lease.computerId}
-      AND state = 'suspending' AND "updatedAt" = ${computer.updatedAt}
+      AND state = ${computer.state} AND "updatedAt" = ${computer.updatedAt}
     FOR NO KEY UPDATE SKIP LOCKED`;
   if (locked.length !== 1) throw new ComputerBusyError();
   const eligible = await prisma.computer.findFirst({
@@ -1357,7 +1358,7 @@ export async function replaceComputer(
   context: AdapterContext,
   controlHolder: "bot" | "none" = "none",
   onProgress?: ComputerUpdateProgress,
-  options?: { handBackIdleTakeover?: boolean },
+  options?: { handBackIdleTakeover?: boolean; requireAssignedBot?: boolean },
 ): Promise<ComputerRef> {
   let existing = await deps.prisma.computer.findUniqueOrThrow({ where: { id: computerId } });
   if (existing.maintenanceId && existing.maintenanceId !== context.operationId)
@@ -1415,9 +1416,8 @@ export async function replaceComputer(
     }
     const activeBootRun = await deps.prisma.run.findFirst({
       where: {
-        status: { in: [...ACTIVE_RUN_STATUSES] },
+        ...computerReplacementRuns(),
         bot: { computerId },
-        ...computerUsingRuns(),
       },
       select: { id: true },
     });
@@ -1440,11 +1440,17 @@ export async function replaceComputer(
   // comes before the computer row, so a claim committing meanwhile is seen.
   const claimed = await deps.prisma.$transaction(async (tx) => {
     if (!(await spaceTakesWork(tx, existing.spaceId))) throw new ComputerSpaceDeletingError();
+    // A mode switch holds the same row until its assignment reservation is visible.
+    if (options?.requireAssignedBot)
+      await tx.$queryRaw`SELECT id FROM computers WHERE id = ${computerId} FOR UPDATE`;
     return tx.computer.updateMany({
       where: {
         id: computerId,
         state: previousState,
         maintenanceId: existing.maintenanceId ?? null,
+        ...(options?.requireAssignedBot
+          ? { bots: { some: { id: botId, archivedAt: null, computerSwitching: false } } }
+          : {}),
         // CAS the booting/suspending stamp so a concurrent live claim cannot be overwritten.
         ...(previousState === "booting" || previousState === "suspending"
           ? { updatedAt: existing.updatedAt }
@@ -1470,11 +1476,7 @@ export async function replaceComputer(
         updatedAt: claimStamp,
         ...(handBackIdleTakeover
           ? {
-              controlHolder: "none" as const,
-              controlLeaseId: null,
-              controlUserId: null,
-              controlLeaseExpiresAt: null,
-              controlBotId: null,
+              ...RELEASED_CONTROL,
             }
           : {}),
       },
@@ -1497,9 +1499,8 @@ export async function replaceComputer(
         })
       : await deps.prisma.run.findFirst({
           where: {
-            status: { in: [...ACTIVE_RUN_STATUSES] },
+            ...computerReplacementRuns(),
             bot: { computerId },
-            ...computerUsingRuns(),
           },
           select: { id: true },
         });
@@ -1628,13 +1629,7 @@ export async function replaceComputer(
         maintenanceId: existing.maintenanceId ?? null,
       },
       data: {
-        state: "stopped",
-        providerRef: null,
-        controlHolder: "none",
-        controlLeaseId: null,
-        controlUserId: null,
-        controlLeaseExpiresAt: null,
-        controlBotId: null,
+        ...stoppedComputer({ machine: "gone", control: "release" }),
         // The replacement is a new machine; damage to the old one is no reason to hold it back.
         autoRecoveredAt: null,
         diskUsedBytes: null,
@@ -1648,7 +1643,7 @@ export async function replaceComputer(
     await endTeachingWithLease(deps, existing.spaceId, existing.controlLeaseId);
     return provisionComputer(deps, computerId, context, controlHolder, onProgress);
   } catch (error) {
-    const failedState =
+    const failedState: ComputerState =
       previousState === "quarantined"
         ? "quarantined"
         : previousState === "running" && !tornDown
@@ -1671,6 +1666,7 @@ export async function replaceComputer(
 function isCancellation(error: unknown, signal: AbortSignal) {
   return (
     error === signal.reason ||
-    (error instanceof Error && (error.name === "AbortError" || error.message === "command aborted"))
+    isAbortError(error) ||
+    (error instanceof Error && error.message === "command aborted")
   );
 }

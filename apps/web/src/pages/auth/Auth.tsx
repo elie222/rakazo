@@ -1,7 +1,11 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import { BOT_COLOR_LIST, signInProviders } from "@rakazo/contracts";
+import type { AuthMode } from "@rakazo/core";
 import {
+  authCapabilities,
+  authFlow,
   credentialIssue,
+  initialAuthFlow,
   MAX_PASSWORD_LENGTH,
   MIN_PASSWORD_LENGTH,
   signupRequiresEmailVerification,
@@ -9,12 +13,13 @@ import {
 } from "@rakazo/core";
 import { Button, Field, FieldGroup, FieldLabel, Input, Label, LogoAvatar } from "@rakazo/ui-web";
 import { ChevronLeft } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useReducer, useRef, useState } from "react";
 import { Link, Navigate, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { EMAIL_CODE_LENGTH, EmailCodeInput } from "../../components/account/EmailCodeInput";
 import { PasskeySignIn, usePasskeySignIn } from "../../components/account/PasskeySignIn";
 import { SocialSignInButtons } from "../../components/account/SocialSignInButtons";
 import { WindowChrome } from "../../components/WindowChrome";
+import { cancelAddingAccount } from "../../lib/auth/account-switching";
 import { authClient } from "../../lib/auth/auth";
 import type { AuthCapabilities } from "../../lib/auth/auth-capabilities";
 import { fetchAuthCapabilities } from "../../lib/auth/auth-capabilities";
@@ -25,11 +30,10 @@ import {
 import { newAccountDestination, signInNext } from "../../lib/auth/sign-in-next";
 import { holdSsoAutoStart, ssoAutoStartAllowed } from "../../lib/auth/sso-auto-start";
 import { runSsoFlow } from "../../lib/auth/sso-flow";
+import { clearComposerDrafts } from "../../lib/composer/composer-draft";
 import { desktopBridge, windowChromeKind } from "../../lib/platform/desktop";
 import { clearSpaceSelection } from "../../lib/query/rpc";
 import { authErrorText, credentialIssueText } from "../../lib/query/user-error";
-
-type AuthMode = "in" | "up" | "forgot";
 
 const fieldClass = "mt-2";
 export const submitClass = "mt-3 w-full";
@@ -37,10 +41,13 @@ export const submitClass = "mt-3 w-full";
 export function AuthPage({
   mode,
   at,
+  addingAccount = false,
 }: {
   mode: AuthMode;
   /** Where the form lives when another screen shows it in place of sign-in's own address. */
   at?: string;
+  /** Someone signed in is adding another account, so the page offers a way back. */
+  addingAccount?: boolean;
 }) {
   const { t } = useLingui();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -74,10 +81,15 @@ export function AuthPage({
   const [pending, setPending] = useState(false);
   const entering = useRef(false);
   const passkey = usePasskeySignIn({ onSignedIn: enterApp, onError: setError });
-  const [resetSent, setResetSent] = useState(false);
+  // The mode comes from the route here, so the flow's own mode stays as it started.
+  const [flow, dispatch] = useReducer(
+    authFlow<AuthCapabilities>,
+    mode,
+    initialAuthFlow<AuthCapabilities>,
+  );
   // Signup triggers a session refresh that remounts the anonymous auth page.
-  const sent = resetSent || searchParams.get("verify") === "email";
-  const [reset, setReset] = useState<AuthCapabilities | null>(null);
+  const sent = flow.step === "sent" || searchParams.get("verify") === "email";
+  const reset = authCapabilities(flow);
   const firstAccountCreated = mode === "in" && location.state?.firstAccountCreated === true;
   const firstAccountSetup = setupPage && !firstAccountCreated && reset?.firstAccountSetup === true;
   const setupClosed = firstAccountCreated || (reset !== null && reset.firstAccountSetup !== true);
@@ -107,15 +119,13 @@ export function AuthPage({
     setupClosed,
   ]);
   const showAccountSwitch = mode !== "in" || reset?.registrationOpen !== false;
-  const [capabilityError, setCapabilityError] = useState(false);
-  const [capabilityAttempt, setCapabilityAttempt] = useState(0);
-  const [codeSent, setCodeSent] = useState(false);
+  const capabilityError = flow.capabilities.status === "failed";
   const [code, setCode] = useState("");
   const useCode =
     Boolean(reset?.passwordAuth && reset.emailCode) && mode !== "forgot" && !firstAccountSetup;
   // A blank password asks for an emailed code, so code-only accounts need no toggle.
   const codeMode = useCode && !password;
-  const codeStep = useCode && codeSent;
+  const codeStep = useCode && flow.step === "code";
   const providers = reset ? signInProviders(reset) : [];
   const chooser = Boolean(
     reset?.passwordAuth && providers.length > 0 && !emailStep && mode !== "forgot" && !codeStep,
@@ -139,15 +149,14 @@ export function AuthPage({
     );
 
   useEffect(() => {
-    setReset(null);
-    setCapabilityError(false);
+    dispatch({ type: "load" });
     let active = true;
     void fetchAuthCapabilities()
       .then((capabilities) => {
-        if (active) setReset(capabilities);
+        if (active) dispatch({ type: "loaded", capabilities });
       })
       .catch(() => {
-        if (active) setCapabilityError(true);
+        if (active) dispatch({ type: "loadFailed" });
       });
     return () => {
       // Do not abort on unmount: a guard redirect that bounces through this
@@ -156,7 +165,7 @@ export function AuthPage({
       // keeps its own time bound.
       active = false;
     };
-  }, [mode, capabilityAttempt]);
+  }, [mode, flow.attempt]);
 
   // A server whose only way in is one provider starts it at once, on sign-up too since a first
   // visit lands there, but never after the provider sent back an error. Desktop keeps the click,
@@ -230,7 +239,7 @@ export function AuthPage({
         });
         if (response.status === 409) {
           clearSetupToken();
-          setReset({ ...reset, firstAccountSetup: false });
+          dispatch({ type: "loaded", capabilities: { ...reset, firstAccountSetup: false } });
           goToSetupSignIn(false);
           return;
         }
@@ -277,7 +286,7 @@ export function AuthPage({
           setError(authErrorText(result.error, t`Could not send reset email`));
           return;
         }
-        setResetSent(true);
+        dispatch({ type: "emailSent" });
         return;
       }
       const trimmedEmail = email.trim();
@@ -291,7 +300,7 @@ export function AuthPage({
           return;
         }
         setCode("");
-        setCodeSent(true);
+        dispatch({ type: "codeSent" });
         return;
       }
       const result =
@@ -350,6 +359,8 @@ export function AuthPage({
 
   function enterApp() {
     clearSpaceSelection();
+    // Another account signed in: the one left keeps no drafts here, as switching does.
+    if (addingAccount) clearComposerDrafts();
     // The routes move a signed-in user on once the session refetch lands. Navigating
     // first beats it, so the guards bounce through sign-in and the shell.
     entering.current = true;
@@ -376,7 +387,7 @@ export function AuthPage({
   }
 
   function leaveCodeStep() {
-    setCodeSent(false);
+    dispatch({ type: "back" });
     setCode("");
     setError(null);
   }
@@ -512,6 +523,17 @@ export function AuthPage({
             <ChevronLeft />
             <Trans>Back</Trans>
           </Button>
+        ) : addingAccount ? (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="text-muted-foreground hover:text-foreground"
+            onClick={cancelAddingAccount}
+          >
+            <ChevronLeft />
+            <Trans>Cancel</Trans>
+          </Button>
         ) : null
       }
     >
@@ -533,11 +555,7 @@ export function AuthPage({
               <p>
                 <Trans>Could not load sign-in options</Trans>
               </p>
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => setCapabilityAttempt((attempt) => attempt + 1)}
-              >
+              <Button type="button" variant="outline" onClick={() => dispatch({ type: "retry" })}>
                 <Trans>Retry</Trans>
               </Button>
             </div>

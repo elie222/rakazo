@@ -1,15 +1,15 @@
 import type { MessagingInboundMessage, TeamChatInboundMessage } from "@rakazo/adapter-kit";
 import { SpaceDeletionInProgressError } from "@rakazo/db";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type * as Inbound from "./messaging-inbound.js";
 import type { MessagingInboundDeps } from "./messaging-inbound.js";
+import type * as RoutineWakes from "./messaging-routine-wakes.js";
 import type { TeamChatBridge } from "./team-chat-bridge.js";
 import { createTeamChatInboundHandler } from "./team-chat-inbound.js";
 
 const routing = vi.hoisted(() => ({ canWake: true, wake: vi.fn() }));
 
-vi.mock("./messaging-inbound.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof Inbound>()),
+vi.mock("./messaging-routine-wakes.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof RoutineWakes>()),
   teamChatSenderCanWakeMessageRoutines: async () => routing.canWake,
   wakeMessageRoutines: routing.wake,
 }));

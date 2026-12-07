@@ -323,6 +323,7 @@ describe("MCP pre-registered OAuth client", () => {
       oauthClientId: "client-1.apps.example.test",
       oauthStatus: "none",
       hasSecret: true,
+      oauthRedirectUri: "http://127.0.0.1:5173/mcp/oauth/callback",
     });
     expect(JSON.stringify(created)).not.toContain("client-secret");
     expect(server()?.secretId).toBe("secret-1");
@@ -725,6 +726,20 @@ describe("MCP pre-registered OAuth client", () => {
 
           expect(updated.fileKeys).toEqual(["GOOGLE_CREDENTIALS_PATH"]);
           expect(material().files).toEqual({ GOOGLE_CREDENTIALS_PATH: template });
+        });
+
+        it("refuses a credential file replacement from an older revision", async () => {
+          const { client, server, secrets } = harness(true, storedWithFile);
+
+          await expect(
+            client.mcp.servers.update({
+              ...base,
+              expectedRevision: 0,
+              config: { ...base.config, files: {} },
+            }),
+          ).rejects.toMatchObject({ code: "CONFLICT" });
+          expect(secrets.put).not.toHaveBeenCalled();
+          expect(server()?.files).toEqual({ GOOGLE_CREDENTIALS_PATH: true });
         });
 
         it("rejects kept file references once the update removes the OAuth client", async () => {

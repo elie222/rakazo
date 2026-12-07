@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { inboundRoutineBlock, inboundRoutinePrompts } from "./inbound-routine.js";
+import type { EventFieldValue } from "./inbound-routine.js";
+import {
+  eventPassesFilter,
+  inboundRoutineBlock,
+  inboundRoutinePrompts,
+  jsonEventField,
+  routinesStartedBy,
+} from "./inbound-routine.js";
 
 const digest = { name: "Digest", prompt: "Summarize https://status.example.com\n" };
 const triage = { name: "Triage", prompt: "Label the issue" };
@@ -40,5 +47,98 @@ describe("inboundRoutinePrompts", () => {
     ].join("\n");
     expect(inboundRoutinePrompts(task, [triage, digest])).toEqual(["Label the issue"]);
     expect(inboundRoutinePrompts(inboundRoutineBlock(forged), [digest])).toEqual([]);
+  });
+});
+
+describe("routinesStartedBy", () => {
+  const every = { name: "Every", eventFilters: {} };
+  const invoices = {
+    name: "Invoices",
+    eventFilters: { email: { contains: ["invoice", "past due"] } },
+  };
+  const mail = (text: string) => ({ text });
+
+  it("starts a routine with no words on any event, and one with words only when one is there", () => {
+    expect(routinesStartedBy([every, invoices], "email", mail("Lunch on Friday?"))).toEqual([
+      every,
+    ]);
+    expect(routinesStartedBy([every, invoices], "email", mail("Your INVOICE is ready"))).toEqual([
+      every,
+      invoices,
+    ]);
+    expect(routinesStartedBy([invoices], "email", mail("Payment is Past  Due"))).toEqual([]);
+    expect(routinesStartedBy([invoices], "email", mail("Payment is Past Due"))).toEqual([invoices]);
+  });
+
+  it("narrows only the trigger the words were given for", () => {
+    expect(routinesStartedBy([invoices], "webhook", mail("Lunch on Friday?"))).toEqual([invoices]);
+  });
+
+  it("applies the cap to the routines the event starts, not to the ones it skips", () => {
+    const skipped = Array.from({ length: 5 }, () => ({
+      name: "Alerts",
+      eventFilters: { email: { contains: ["alert"] } },
+    }));
+    expect(
+      routinesStartedBy([...skipped, invoices, every], "email", mail("invoice attached"), 1),
+    ).toEqual([invoices]);
+  });
+});
+
+describe("eventPassesFilter", () => {
+  const event = (fields: Record<string, EventFieldValue | EventFieldValue[]>, text = "") => ({
+    text,
+    field: (name: string) => fields[name],
+  });
+
+  it("matches text that contains a value and needs every field named", () => {
+    const filter = { where: { subject: ["Invoice"], from: ["billing@"] } };
+    const mail = event({ subject: "Your INVOICE", from: "Billing@example.test" });
+    expect(eventPassesFilter(filter, mail)).toBe(true);
+    expect(eventPassesFilter(filter, event({ subject: "Your invoice" }))).toBe(false);
+  });
+
+  it("matches a number or a yes/no only by equality", () => {
+    expect(eventPassesFilter({ where: { pull_request: ["7"] } }, event({ pull_request: 17 }))).toBe(
+      false,
+    );
+    expect(eventPassesFilter({ where: { pull_request: ["7"] } }, event({ pull_request: 7 }))).toBe(
+      true,
+    );
+    expect(eventPassesFilter({ where: { reply: ["no"] } }, event({ reply: false }))).toBe(true);
+    expect(eventPassesFilter({ where: { reply: ["yes"] } }, event({ reply: false }))).toBe(false);
+  });
+
+  it("matches a list when any item does, and needs the words too when both are given", () => {
+    const labels = event({ labels: ["bug", "p1"] }, "Checkout fails");
+    expect(eventPassesFilter({ where: { labels: ["P1"] } }, labels)).toBe(true);
+    expect(eventPassesFilter({ contains: ["refund"], where: { labels: ["p1"] } }, labels)).toBe(
+      false,
+    );
+  });
+});
+
+describe("jsonEventField", () => {
+  const body = {
+    data: { object: { status: "past_due", amount: 1200, live: true } },
+    "event.type": "invoice.paid",
+    labels: [{ name: "bug" }],
+    tags: ["a", "b"],
+    none: null,
+  };
+
+  it("follows a dotted path, taking a key with a dot in it whole", () => {
+    expect(jsonEventField(body, "data.object.status")).toBe("past_due");
+    expect(jsonEventField(body, "data.object.amount")).toBe(1200);
+    expect(jsonEventField(body, "event.type")).toBe("invoice.paid");
+    expect(jsonEventField(body, "labels.0.name")).toBe("bug");
+    expect(jsonEventField(body, "tags")).toEqual(["a", "b"]);
+  });
+
+  it("reads an object as its JSON and a missing or null field as none", () => {
+    expect(jsonEventField(body, "labels")).toBe('[{"name":"bug"}]');
+    expect(jsonEventField(body, "none")).toBeUndefined();
+    expect(jsonEventField(body, "data.object.currency")).toBeUndefined();
+    expect(jsonEventField(body, "data.object.status.length")).toBeUndefined();
   });
 });

@@ -2497,6 +2497,28 @@ describe("BoatSandboxProvider", () => {
     expect(api.files(computer.id).get(pack)?.content).toEqual(Uint8Array.from([2]));
   });
 
+  it("names listed files from the folder it walked when the request repeats the workspace", async () => {
+    const command = vi.spyOn(FakeBoatApi.prototype, "command");
+    const { provider, computer } = await boat();
+    await provider.writeFile(
+      computer,
+      { path: "notes/a.txt", content: Uint8Array.from([1]) },
+      context,
+    );
+
+    const listed = await provider.listFiles(
+      computer,
+      "/home/user/rakazo-home/home/user/rakazo-home/notes",
+      context,
+    );
+
+    expect(listed).toEqual([{ path: "notes/a.txt", kind: "file", size: 1 }]);
+    const listing = command.mock.calls
+      .map(([request]) => request.commandRequest.command)
+      .find((text) => text.includes("directory="));
+    expect(listing).toMatch(/^directory=\W*\/home\/user\/rakazo-home\/notes\W*$/m);
+  });
+
   it("lists a folder that is not there as empty", async () => {
     const { provider, computer } = await boat();
 

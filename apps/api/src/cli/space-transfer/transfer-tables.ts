@@ -163,6 +163,7 @@ export const TABLE_PLANS: Readonly<Record<string, TablePlan>> = {
     space: `"messageId" IN (SELECT m.id FROM messages m WHERE m."threadId" IN (${SPACE_THREADS}))`,
   },
   routines: bySpace,
+  routine_items: bySpace,
   external_effects: bySpace,
   native_calendar_requests: bySpace,
   cloud_agents: bySpace,
@@ -292,6 +293,9 @@ export const TABLE_PLANS: Readonly<Record<string, TablePlan>> = {
     ...leftWith(`"organizationId" = ANY($3)`),
   },
   space_invites: { skip: "invite links are sent again", ...leftWith(IN_SPACES) },
+  // The numbers belong to the source deployment's phone account, and each call to one of them.
+  phone_lines: { skip: "phone numbers belong to the source deployment", ...leftWith(IN_SPACES) },
+  phone_calls: { skip: "phone numbers belong to the source deployment", ...leftWith(IN_SPACES) },
   mcp_oauth_sessions: { skip: TRANSIENT, ...leftWith(IN_SPACES) },
   model_oauth_sessions: { skip: TRANSIENT, ...leftWith(IN_SPACES) },
   messaging_install_sessions: {

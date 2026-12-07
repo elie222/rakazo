@@ -1,31 +1,45 @@
 // One chat: its transcript, kept current by the server's event stream, over a composer.
-use PageReplyOffer from "../pages/shapes.contract"
-use Reply, Time, Chat, Page, BotModel from "../shapes.contract"
+use SpaceBot from "../inbox/shapes.contract"
+use ComposerOffer from "./shapes.contract"
+use Reply, Time, Chat, Page from "../shapes.contract"
+use PagePreviewFrames from "./page-card.contract"
 use AutomaticReply from "./auto-read-aloud.contract"
 use EmptyState from "exact:content"
-use Thread, Live, Kept, SetupMarks, ComposerIdentity, ReplyTarget, KeptFile, MentionPicker, Draft, Found, PeerChat, CardSignIn, CardCheck, StagedAttachments from "./shapes.contract"
+use RoutineChatWebhookDialog, WebhookIdentityDestination from "./routine-chat-webhook.contract"
+use ChartFrames, McpAppFrames, Row, Thread, Live, Kept, SetupMarks, ComposerIdentity, ReplyTarget, KeptFile, MentionPicker, Draft, Found, CardSignIn, CardCheck, StagedAttachments, ComputerRequestPreview from "./shapes.contract"
 use openBrowser, BrowserResult from "@exact/in-app-browser"
 use Avatar, ChatAvatar from "../ui/avatar.contract"
 use RoundAction, SmallButton, IconButton from "../ui/buttons.contract"
+use McpAppLinkPrompt from "./mcp-app-card.contract"
 use Message from "./message.contract"
+use PeerDialog, Refusal from "./peer-dialog.contract"
 use MessagePins, PinnedMessages from "./message-pins.contract"
 use SettingsButton from "../ui/settings.contract"
-use ModelMenu from "../ui/model-menu.contract"
-use NextIcon, PreviousIcon from "../ui/icons.contract"
+use ComposerModel from "./composer-model.contract"
+use ChatDetailsIcon, NextIcon, PreviousIcon from "../ui/icons.contract"
 use DictationButton, DictationView from "./dictation.contract"
 use ReadAloudState, SpokenMessagePlayer from "./read-aloud.contract"
+use QuoteSelectionButton, DraftQuotes from "./quote-selection.contract"
 use CallProgress, VoiceCallControls, VoiceCallView from "./voice-call.contract"
 
-// The chat itself, wherever it is placed: a route on a phone, the middle pane of a window.
 component ThreadPane
+  members "./chart.contract"
+  members "./routine-chat-webhook.contract"
+  members "./page-card.contract"
+  members "./mcp-app-card.contract"
   members "./video-attachment.contract"
   members "./auto-read-aloud.contract"
+  members "./quote-selection.contract"
+  members "./composer-dictation.contract"
+  members "./composer-draft.contract"
   props
     kind: string
     id: string
+    routeId: string
     chat: Chat
-    // The pane names its chat in a pill floating over the transcript, where no bar does.
     floatingTitle: bool
+    detailsOpen: bool
+    toggleDetails: action
     time: Time
     // Whether the person turned on the model picker in chat.
     modelPicker: bool
@@ -34,14 +48,11 @@ component ThreadPane
     pinsRevision: number
     // Marked unread by hand while open: it stays unread until the chat is opened again.
     holdRead: bool
-    // A message to open the chat at, once per `jumpKey`; `jumped` says it was found or is gone.
     jump: string
     jumpKey: number
     jumped: action
     openPage: action
-    // Moves when what a checklist item waits on may have changed, so its done marks read again.
     setupRevision: number
-    // The account can invite a friend, which a bot's chat offers beside its title.
     invite: bool
     openInvite: action
     openImport: action
@@ -49,18 +60,36 @@ component ThreadPane
     openMeetings: action
   resource page = exactPage() as shape Page
   inject
+    playHaptic: action
+    sharedDraftChanged: number
     activeThreadKey: string
-    pageReplyOffer: PageReplyOffer
-    takePageReply: action
-    pageReplyScope: string
+    composerOffer: ComposerOffer
+    takeComposerOffer: action
+    openBotComputer: action
+    computerUpdates: number
+    accountSpaceScope: string
+    routineWebhookSpace: string
+    webhookIdentity: WebhookIdentityDestination
+    webhookIdentityCanOpen: bool
+    webhookSignInReturning: bool
+    consumeWebhookIdentity: action
+    pagePreviewSpace: string
+    pagesRevision: number
     speechRosterRevision: number
+    inboxBots: SpaceBot[]
     sendWithEnter: bool
     showToolActivity: bool
+    chartTheme: string
+    scrollPagePreviews: bool
     dictation: DictationView
+    dictate: action
+    canDictateWithKeyboard: bool
     readAloud: ReadAloudState
     readMessage: action
     callsAvailable: bool
     voiceCall: VoiceCallView
+    callWaitingRoute: string
+    reportCallWaiting: action
     dialVoiceCall: action
     speakVoiceReply: action
     resumeHandsFreeCall: action
@@ -73,36 +102,39 @@ component ThreadPane
   state replyPageTitle = ""
   derive ownDictation = dictation.chat == chatKey
   derive ownSpeech = readAloud.chat == chatKey
-  derive ownCall = voiceCall.chat == chatKey
+  derive ownCall = routeId == callWaitingRoute and voiceCall.chat == chatKey
   derive aimedSpeech = showingThread ? thread.rows.filter(r => r.messageId == aimedId and r.spoken != "") : []
   derive aimedImages = showingThread ? match first(thread.rows.filter(r => r.messageId == aimedId)) { case some(r) => r.imageSkips, case none => [] } : []
   derive dictationBusy = ownDictation and dictation.busy
-  task receiveWords when ownDictation and dictation.text != "" and draftRestored key=dictation.revision
-    after(1, addDictation)
   state draftRevision = 0
   resource composer = composerIdentity(kind, id) as shape ComposerIdentity else empty()
-  resource mention = mentionPicker(kind, id, draft) as shape MentionPicker else empty()
+  resource mention = mentionPicker(kind, id, draft) with chat.memberIds.join(":") as shape MentionPicker else empty()
   state dismissedRevision = -1
   derive mentioning = current(mention) and mention.options.length > 0 and not pending(sent) and dismissedRevision != draftRevision
   state mentionIndex = 0
   derive highlighted = mentionIndex < mention.options.length ? mentionIndex : 0
-  // Each chat keeps its own draft. `visit` counts the chats the pane has shown, so every opening
-  // reads its chat's draft afresh, and `openedRevision` tells whether it was typed over meanwhile.
   state visit = 0
   state openedRevision = 0
   state restoredVisit = 0
   derive draftRestored = visit > 0 and restoredVisit == visit
-  resource storedDraft = composerDraft(kind, id, visit) as shape Draft else empty()
+  state draftSharedRevision = 0
+  resource storedDraft = composerDraft(kind, id, visit, page.platform == "macos") with `${routeId}:${sharedDraftChanged}` as shape Draft else empty()
   mutation draftKept as shape Reply queue
   state attempt = 0
   resource live = threadLive(kind, id, attempt) as shape Live else empty()
   resource missing = missingPictures(kind, id) with live.seq as shape string[] else empty()
   resource pictures = keptPictures(kind, id, missing) with live.seq as shape Kept else empty()
-  resource thread = thread(kind, id, time.utcOffset, chat.name, showToolActivity, revealedToolMessage) with live.seq + pictures.count + revision as shape Thread else empty()
+  derive groupRoster = kind == "group" ? inboxBots.filter(bot => chat.memberIds.includes(bot.id)) : []
+  resource thread = thread(kind, id, time.utcOffset, chat.name, showToolActivity, revealedToolMessage, (kind == "group" ? pagePreviewSpace : ""), groupRoster) with `${live.seq + pictures.count + revision}:${chat.memberIds.join(":")}` as shape Thread else empty()
   derive setupRows = thread.loaded and (showingThread or lastShownChat.id == id) ? thread.rows.filter(r => r.kind == "setup").map(r => r.id) : []
   resource setup = importSetupRead(kind, id, setupRows) with setupRevision as shape SetupMarks[] else empty()
-  resource callProgress = readVoiceCall(ownCall ? voiceCall.id : "") with live.seq as shape CallProgress else empty()
+  resource callProgress = readVoiceCall(ownCall ? voiceCall.id : "", voiceCall.turnRevision) with live.seq as shape CallProgress else empty()
   derive callReplyWaiting = callProgress.replyId != "" and callProgress.replyId != voiceCall.replyId
+  derive waitingOffer = ownCall and voiceCall.waitingSound and callProgress.turnRevision == voiceCall.turnRevision and callProgress.waiting and not callReplyWaiting and not voiceCall.playing
+  task offerWaiting when routeId == callWaitingRoute key=`${voiceCall.id}:${voiceCall.turnRevision}:${waitingOffer}`
+    change(reportWaiting)
+  action reportWaiting
+    reportCallWaiting(routeId, voiceCall.id, voiceCall.turnRevision, waitingOffer)
   task callBotSpoke when ownCall and voiceCall.id != "" and current(callProgress) and not voiceCall.playing and not dictation.busy and callReplyWaiting key=callProgress.replyId
     after(1, readCallReply)
   action readCallReply
@@ -135,7 +167,13 @@ component ThreadPane
   state lastShownChat = chat
   derive holdingPrevious = floatingTitle and not showingThread and thread.loaded and lastShownChat.id != id and not loadFailed
   derive shownChat = holdingPrevious ? lastShownChat : chat
-  derive shownRows = showingThread or holdingPrevious ? thread.rows : []
+  derive requestRows = showingThread and activeThreadKey == chatKey and page.visibilityState != "hidden" ? thread.rows.filter(r => r.kind == "computer" and r.state == "pending" and r.computerBotId != "").map(r => r.id) : []
+  resource requestPreviews = computerRequestPreviews(kind, id, requestRows) with `${computerUpdates}:${page.hasFocus}` as shape ComputerRequestPreview[] else empty()
+  derive shownRows = showingThread and current(requestPreviews) ? thread.rows.map(r => r.kind == "computer" ? Row(r, src=(match first(requestPreviews.filter(p => p.rowId == r.id)) { case some(p) => p.image, case none => "" })) : r) : showingThread or holdingPrevious ? thread.rows : []
+  derive chartRows = showingThread and activeThreadKey == chatKey and page.visibilityState != "hidden" ? thread.rows.filter(r => r.kind == "chart" and chartInterest.chat == chatKey and chartInterest.rows.includes(r.id)).map(r => r.id) : []
+  resource charts = chartFrames(kind, id, chartRows, chartTheme) with live.seq as shape ChartFrames else empty()
+  resource pagePreviews = pagePreviewFrames(shownChat.kind, shownChat.id, page.name, routeId, pagePreviewSpace, pagePreviewRows, chartTheme, pagesRevision, scrollPagePreviews) with `${pagesRevision}:${page.hasFocus}` as shape PagePreviewFrames else empty()
+  resource mcpFrames = mcpAppFrames(kind, id, routeId, mcpRows, chartTheme, time.timeZone, page.platform, appViewport.pointer == "coarse" or page.platform == "ios") with live.seq as shape McpAppFrames else empty()
   state attachedPaths = []
   state attachedNames = []
   state attachedTypes = []
@@ -151,8 +189,7 @@ component ThreadPane
   mutation answered as shape Reply refreshes thread
   mutation retried as shape Reply refreshes thread
   state openSteps = []
-  // The message under the pointer, the one holding keyboard focus, the one a menu was opened on (with
-  // its text to copy), and the one the next message replies to, in the chat it was chosen in.
+  // Track the hovered, focused, selected and quoted messages in their chat.
   state hoveredId = ""
   state focusedId = ""
   state aimedId = ""
@@ -200,13 +237,11 @@ component ThreadPane
   derive sendError = match sent { case some(r) => r.error, case none => "" }
   derive answerError = match answered { case some(r) => r.error, case none => "" }
   derive retryError = match retried { case some(r) => r.error, case none => "" }
-  // The chat the last reaction was sent in, so its refusal shows only there.
   state reactChat = ""
   derive reactError = reactChat != chatKey ? "" : match reacted { case some(r) => r.error, case none => "" }
   derive olderError = olderChat != chatKey ? "" : match older { case some(r) => r.error, case none => "" }
   derive fileError = fetchingChat != chatKey ? "" : match fetchedFile { case some(r) => r.error, case none => "" }
   derive shares = page.platform == "ios"
-
   // What the title and bubbles draw, so a renamed or recoloured chat is remembered as it now looks.
   derive chatLook = [chat.id, chat.name, chat.bubble, chat.initial, chat.more, chat.avatar.path, chat.avatar.color,
     chat.avatar.eye, `${chat.avatar.tilt}`].concat(chat.faces.map(f => `${f.avatar.path}${f.avatar.color}`)).join("\n")
@@ -214,12 +249,10 @@ component ThreadPane
     change(rememberChat)
   action rememberChat
     lastShownChat = chat
-
   task seen when showingThread and not holdRead and not thread.viewingHistory and not pending(visitOpened) key=`${chatKey}:${thread.latestMessageSeq}`
     change(markSeen)
   action markSeen
     send read = markRead(kind, id)
-
   task open when live.status == -1 and not pending(live) key=attempt
     after(1, again)
   // The stream ended: open it again. The data module re-reads the chat when it does.
@@ -227,50 +260,30 @@ component ThreadPane
     after(1500, again)
   action again
     attempt = attempt + 1
-
   action edit(v: string)
     if draft != v
+      if page.platform == "ios" and selectedExcerpts.length > 0
+        clearQuoteSelection()
       // A pick whose name left the draft names nothing.
       mentioned = mentioned.filter((m, i) => match mentionedNames.at(i) { case some(n) => v.includes(`@${n}`), case none => false })
       mentionedNames = mentionedNames.filter(n => v.includes(`@${n}`))
       draft = v
       changeDraft()
-  action addDictation
-    if ownDictation and dictation.text != "" and draftRestored
-      edit(draft.trim() == "" ? dictation.text : `${draft} ${dictation.text}`)
-      consumeDictation(dictation.revision)
   action changeDraft
     draftRevision = draftRevision + 1
     mentionIndex = 0
-  // Every change is kept for the chat it was made in, once that chat's own draft was read.
-  task keeping when draftRevision != openedRevision key=draftRevision
-    change(keepDraftNow)
-  action keepDraftNow
-    send draftKept = keepDraft(kind, id, draft, mentioned, mentionedNames, attachedPaths, attachedNames, attachedTypes, replyPageId, replyPageTitle)
-  task restoring when current(storedDraft) and storedDraft.visit == visit key=visit
-    change(restoreDraft)
-  action restoreDraft
-    if draftRevision == openedRevision
-      draft = storedDraft.text
-      replyPageId = storedDraft.pageId
-      replyPageTitle = storedDraft.pageTitle
-      mentioned = storedDraft.mentioned
-      mentionedNames = storedDraft.mentionedNames
-      attachedPaths = storedDraft.paths
-      attachedNames = storedDraft.names
-      attachedTypes = storedDraft.types
-      draftRevision = draftRevision + 1
-    restoredVisit = visit
-  task pageReplyReady when pageReplyOffer.chat == chatKey and pageReplyOffer.chat == activeThreadKey and pageReplyOffer.scope == pageReplyScope and draftRestored and not pending(sent) key=pageReplyOffer.revision
-    after(1, acceptPageReply)
-  action acceptPageReply
-    if pageReplyOffer.chat == chatKey and pageReplyOffer.chat == activeThreadKey and pageReplyOffer.scope == pageReplyScope and draftRestored and not pending(sent)
-      replyId = ""
-      replyPageId = pageReplyOffer.pageId
-      replyPageTitle = pageReplyOffer.title
-      draft = draft.trim() == "" ? pageReplyOffer.text : `${draft}\n\n${pageReplyOffer.text}`
+  task composerOfferReady when composerOffer.chat == chatKey and composerOffer.chat == activeThreadKey and composerOffer.scope == accountSpaceScope and draftRestored and not pending(sent) key=composerOffer.revision
+    after(1, acceptComposerOffer)
+  action acceptComposerOffer
+    if composerOffer.chat == chatKey and composerOffer.chat == activeThreadKey and composerOffer.scope == accountSpaceScope and draftRestored and not pending(sent)
+      if composerOffer.pageId != ""
+        replyId = ""
+        draftQuotes = []
+        replyPageId = composerOffer.pageId
+        replyPageTitle = composerOffer.title
+      draft = draft.trim() == "" ? composerOffer.text : `${draft}\n\n${composerOffer.text}`
       changeDraft()
-      takePageReply(pageReplyOffer.revision)
+      takeComposerOffer(composerOffer.revision)
       focus("composer")
   action composerKey(k: string, e: KeyboardEvent)
     if k == "Enter" and not e.isComposing and not e.shiftKey and not e.altKey and (e.ctrlKey or e.metaKey or (sendWithEnter and not mentioning))
@@ -305,20 +318,28 @@ component ThreadPane
     focus("composer")
   state sentChat = ""
   state sentRevision = -1
-  derive canPost = not attaching and not holdingPrevious and composer.id != "" and (draft.trim() != "" or attachedPaths.length > 0) and not pending(sent) and not dictationBusy
+  state sentPaths: string[] = []
+  derive canPost = not attaching and not holdingPrevious and composer.id != "" and (draft.trim() != "" or attachedPaths.length > 0 or draftQuotes.length > 0) and draftRestored and not pending(sent) and not dictationBusy
   action post
     if canPost
+      playHaptic("impact-light")
       let target = replyShown ? replyingId : ""
       sentReplyId = target
       sentChat = chatKey
       sentRevision = draftRevision
-      send sent = sendMessage(kind, id, draft.trim(), attachedPaths, attachedNames, attachedTypes, `${composer.id}:${draftRevision}`, target, mentioned, replyPageId, replyPageTitle)
+      sentQuotes = draftQuotes
+      sentPaths = attachedPaths
+      send sent = sendMessage(kind, id, draft.trim(), attachedPaths, attachedNames, attachedTypes, `${composer.id}:${draftRevision}`, target, mentioned, replyPageId, replyPageTitle, draftQuotes)
   // A chat opened meanwhile keeps its own draft; the data module empties the one that was sent.
   action afterSend
     if sendError == "" and sentChat == chatKey
-      attachedPaths = []
-      attachedNames = []
-      attachedTypes = []
+      if activeThreadKey == chatKey
+        playHaptic("success")
+      removeSentQuotes()
+      let remove = attachedPaths.map(path => sentPaths.includes(path))
+      attachedNames = attachedNames.filter((_, i) => remove.at(i) != some(true))
+      attachedTypes = attachedTypes.filter((_, i) => remove.at(i) != some(true))
+      attachedPaths = attachedPaths.filter((_, i) => remove.at(i) != some(true))
       if sentRevision == draftRevision
         draft = ""
         replyPageId = ""
@@ -411,7 +432,10 @@ component ThreadPane
   action replyTo(messageId: string)
     replyId = messageId
     replyChat = chatKey
-    if replyPageId != ""
+    if draftQuotes.length > 0
+      draftQuotes = []
+      changeDraft()
+    else if replyPageId != ""
       replyPageId = ""
       replyPageTitle = ""
       changeDraft()
@@ -448,6 +472,9 @@ component ThreadPane
     draft = ""
     replyPageId = ""
     replyPageTitle = ""
+    draftQuotes = []
+    selectedExcerpts = []
+    quoteError = ""
     mentioned = []
     mentionedNames = []
     attachedPaths = []
@@ -559,7 +586,6 @@ component ThreadPane
     after(2500, clearMark)
   action clearMark
     marked = ""
-
   state finding = false
   state findQuery = ""
   state findIndex = 0
@@ -598,7 +624,6 @@ component ThreadPane
     else if k == "Escape" and not e.isComposing
       closeFind()
       preventDefault()
-
   // An app or server card's sign-in: started here, opened in the browser, then asked after until it
   // finishes. It stays with the chat it was started in.
   state signingRow = ""
@@ -617,7 +642,7 @@ component ThreadPane
       signingRow = rowId
       signingKind = kind
       signingId = id
-      send cardStarted = cardSignIn(kind, id, rowId)
+      send cardStarted = cardSignIn(kind, id, rowId, page.platform == "ios" or page.platform == "macos")
   action afterCardStart
     let url = match cardStarted { case some(r) => r.url, case none => "" }
     let connection = match cardStarted { case some(r) => r.connectionId, case none => "" }
@@ -641,7 +666,6 @@ component ThreadPane
   state peerId = ""
   state peerName = ""
   state peerOpens = 0
-  resource peer = peerChat(kind, id, peerId) with peerOpens as shape PeerChat else empty()
   action openPeer(botId: string, name: string)
     peerId = botId
     peerName = name
@@ -650,10 +674,8 @@ component ThreadPane
   action closePeer
     close("peer-chat")
     peerId = ""
-
   action toggleSteps(rowId: string)
     openSteps = openSteps.includes(rowId) ? openSteps.filter(o => o != rowId) : openSteps.concat([rowId])
-
   view
     column flex=1 min-width=0 min-height=0 position="relative" background-color="background" testId="thread-pane"
       if not floatingTitle and pinsVisible
@@ -675,13 +697,14 @@ component ThreadPane
         for r in shownRows key=r.id
           Message(row=r, time=time, bubble=shownChat.bubble, open=openSteps.includes(r.id), busy=pending(answered),
             setupMarks=setup, settingsTarget=(page.platform == "macos" ? "settings" : "_self"),
-            answer=answer, toggle=toggleSteps, hovered=(r.messageId != "" and (r.messageId == hoveredId or r.messageId == focusedId)),
+            answer=answer, toggle=toggleSteps, chartFrames=(charts.chat == chatKey ? charts.items : []), chartVisible=chartVisible, appFrames=(shownMcpApps.chat == chatKey ? shownMcpApps.items : []), appVisible=mcpAppVisible, appPresentations=appPresentations, appMessage=hearMcpApp, appClosed=closeMcpApp, retryApp=retryMcpApp, retryingApp=pending(retriedMcpApp), pageFrames=shownPagePreviews, pageVisible=pagePreviewVisible, scrollPagePreviews=scrollPagePreviews, retryCharts=retryCharts, hovered=(r.messageId != "" and (r.messageId == hoveredId or r.messageId == focusedId)),
             pointer=(page.platform != "ios" and (floatingTitle or page.platform == "macos")),
-            marked=(r.id == marked), hoverMessage=hoverMessage, focusMessage=focusMessage, aimMessage=aimMessage, replyTo=replyTo, viewPicture=viewPicture,
+            marked=(r.id == marked), hoverMessage=hoverMessage, focusMessage=focusMessage, aimMessage=aimMessage, replyTo=replyTo,
+            selectQuote=selectQuote(chatKey, r.id, r.quoteSource), jumpToQuote=jumpToMessage, viewPicture=viewPicture,
             openFile=openFile, openPage=openPage, video=videoPreview, showVideo=showVideo, failVideo=failVideo, shares=shares, nativeSwitch=(page.platform == "ios"), filesBusy=pending(fetchedFile), fetchingFile=fetchingFile,
             signing=(signingKind == kind and signingId == id and (pending(cardStarted) or signingConnection != "") ? signingRow : ""),
-            signIn=signIn, openPeer=openPeer)
-      // One menu for every message: a right click or long press on a bubble, or its More button.
+            signIn=signIn, openPeer=openPeer, openComputer=openBotComputer, openWebhook=openChatWebhook)
+      RoutineChatWebhookDialog(dialogId=chatWebhookDialog, active=chatWebhookOpen, target=chatWebhook, platform=page.platform, visible=(page.visibilityState != "hidden"), closeDialog=closeChatWebhook, dismissed=clearChatWebhook)
       column id="message-menu" popover="auto" role="menu"
         button press=replyAimed popovertarget="message-menu" popovertargetaction="hide" testId="menu-reply"
           text "Reply"
@@ -708,6 +731,7 @@ component ThreadPane
           button press=react(e) popovertarget="reaction-menu" popovertargetaction="hide" aria-label=e
             testId=`reaction-${i}`
             text e
+      McpAppLinkPrompt(request=pendingAppLink, confirm=confirmAppLink, cancel=clearAppLink)
       input id="file-save" display="none"
       dialog id="picture-viewer" aria-label=viewingName padding=0 border="1px solid border" border-radius="radius.sheet"
         background-color="popover" color="popover-foreground" max-width="90vw" max-height="90vh" box-sizing="border-box"
@@ -727,25 +751,8 @@ component ThreadPane
           if viewing != ""
             image viewing alt=viewingName max-width="100%" max-height="80vh" object-fit="contain" align-self="center"
               border-radius="radius.card" testId="picture-full"
-      dialog id="peer-chat" aria-label=`${shownChat.name} and ${peerName}` padding=0 border="1px solid border"
-        border-radius="radius.sheet" background-color="background" color="foreground" width="min(36rem, 92vw)"
-        max-height="85vh" box-sizing="border-box" testId="peer-chat"
-        column gap=8 padding=12 min-width=0 max-height="85vh" box-sizing="border-box"
-          row align-items="center" gap=8
-            text `${shownChat.name} and ${peer.name == "" ? peerName : peer.name}` font-weight=600 line-clamp=1 flex=1 min-width=0
-              testId="peer-chat-title"
-            IconButton(symbol="symbol:close", label="Close", fill="transparent", press=closePeer, testId="close-peer-chat")
-          if pending(peer) and peer.lines.length == 0
-            row justify-content="center" padding=24
-              progress aria-label="Loading"
-          else if peer.error != ""
-            Refusal(message=peer.error, testId="peer-chat-error")
-          column gap=6 overflow-y="auto" min-height=0 flex=1 testId="peer-chat-lines"
-            for l in peer.lines key=l.id
-              column align-self=(l.mine ? "flex-end" : "flex-start") max-width="85%" border-radius="radius.bubble"
-                background-color=(l.mine ? "secondary" : "card")
-                text l.text markup="markdown" margin="8px 14px" overflow-wrap="break-word" user-select="text"
-                  color=(l.mine ? "foreground" : "card-foreground") testId=`peer-line-${l.id}`
+      PeerDialog(kind=kind, botId=id, botName=shownChat.name, peerId=peerId, peerName=peerName, visit=peerOpens,
+        shares=shares, closePeer=closePeer, openPage=openPage, viewPicture=viewPicture, keep=keep)
       if loadFailed and not showingThread
         column position="absolute" inset=0 align-items="center" justify-content="center"
           EmptyState(symbol="symbol:alert", title="Can’t load chat", message="")
@@ -788,7 +795,7 @@ component ThreadPane
           if meetings and shownChat.kind == "bot" and not holdingPrevious
             IconButton(symbol="symbol:calendar", label="Meetings", fill="transparent", press=openMeetings, testId="open-meetings")
           if shownChat.kind == "bot" and callsAvailable and voiceCall.id == "" and not voiceCall.starting and not holdingPrevious
-            SettingsButton(label="Call", kind="secondary", enabled=true, press=dialVoiceCall(id), testId="start-voice-call")
+            SettingsButton(label="Call", kind="secondary", enabled=true, press=dialVoiceCall(id, shownChat.name), testId="start-voice-call")
           if invite and shownChat.kind == "bot"
             button press=openInvite appearance="none" width="control.sm" height="control.sm" border-radius="radius.full"
               display="flex" align-items="center" justify-content="center" background-color="transparent"
@@ -802,6 +809,18 @@ component ThreadPane
             :active
               opacity = 0.6
             image "symbol:search" font="-exact-subheadline"
+          if kind == "bot" and not holdingPrevious
+            button press=toggleDetails appearance="none" width="control.sm" height="control.sm" border-radius="radius.full"
+              display="flex" align-items="center" justify-content="center" background-color=(detailsOpen ? "accent" : "transparent")
+              aria-label="Chat details" title="Chat details" aria-expanded=detailsOpen aria-controls="chat-details"
+              aria-keyshortcuts="Mod+Shift+< Mod+Shift+," testId="toggle-chat-details"
+              ChatDetailsIcon(size=16, ink=(detailsOpen ? "foreground" : "muted-foreground"))
+          else if kind == "group" and not holdingPrevious
+            button press=toggleDetails appearance="none" width="control.sm" height="control.sm" border-radius="radius.full"
+              display="flex" align-items="center" justify-content="center" background-color="transparent"
+              aria-label="Chat details" title="Chat details" aria-haspopup="dialog"
+              aria-keyshortcuts="Mod+Shift+< Mod+Shift+," testId="toggle-chat-details"
+              ChatDetailsIcon(size=16, ink="muted-foreground")
         if finding
           row position="absolute" top="calc(env(titlebar-area-height, 52px) + 4px)" right=12 z-index=2 align-items="center"
             gap=4 padding="4px 4px 4px 12px" border-radius="radius.full" backgroundMaterial="glass"
@@ -831,6 +850,8 @@ component ThreadPane
         Refusal(message=answerError, testId="answer-error")
       if retryError != "" and not pending(retried)
         Refusal(message=retryError, testId="retry-error")
+      if quoteError != ""
+        Refusal(message=quoteError, testId="quote-error")
       if sendError != ""
         Refusal(message=sendError, testId="send-error")
       if reactError != "" and not pending(reacted)
@@ -855,6 +876,10 @@ component ThreadPane
         // One rounded field of glass over the chat, which a window outlines with a hairline.
         column width="100%" box-sizing="border-box" max-width="60rem" border-radius="radius.composer"
           backgroundMaterial="glass" border=(floatingTitle ? "1px solid border" : "none") drop=dropFiles testId="composer-bar"
+          if canQuoteSelection
+            QuoteSelectionButton(chord=quoteChord, preview=(page.platform == "ios" ? pickedExcerpt.text : ""), add=addSelectionQuote, dismiss=clearQuoteSelection)
+          if draftQuotes.length > 0
+            DraftQuotes(quotes=draftQuotes, commentLimit=composer.maxQuoteComment, remove=removeDraftQuote, editComment=editQuoteComment)
           if replyLabel != ""
             row align-items="center" gap=8 padding="10px 12px 0" color="muted-foreground" testId="reply-chip"
               image "symbol:reply" font="-exact-footnote" aria-hidden="true"
@@ -924,18 +949,20 @@ component ThreadPane
                   background-color = "accent"
                 image "symbol:add" font="-exact-subheadline"
             input type="file" id="attach" multiple=true display="none" change=attached testId="attach"
-            textarea id="composer" disabled=pending(sent) value=draft input=edit key=composerKey paste=pasteFiles drop=dropFiles rows=1 field-sizing="content" max-height=140
+            if dictationShortcut
+              button position="absolute" width=1 height=1 tabindex=-1 aria-hidden=true press=pressDictationShortcut aria-label="Dictate" aria-keyshortcuts="Mod+D" -exact-menu="none"
+            textarea id="composer" focus=dictationFieldFocus(true) blur=dictationFieldFocus(false) disabled=pending(sent) value=draft input=edit key=composerKey paste=pasteFiles drop=dropFiles rows=1 field-sizing="content" max-height=140
               placeholder=`Message ${shownChat.name}` aria-label="Message" testId="composer" flex=1 min-width=0
               padding=(page.platform == "macos" ? "9px 8px 15px" : "12px 8px") border="none" outline="none" background-color="transparent" color="foreground"
             if kind == "bot" and modelPicker
-              ComposerModel(botId=id, revision=revision, settingsTarget=(page.platform == "macos" ? "settings" : "_self"))
+              ComposerModel(botId=id, revision=revision, settingsTarget=(page.platform == "macos" ? "settings" : "_self"), shortcutsActive=(activeThreadKey == chatKey))
             if not ownCall or voiceCall.id == ""
               column padding="6px 0"
-                DictationButton(current=ownDictation, enabled=(composer.id != "" and draftRestored and not pending(sent) and readAloud.message == ""))
+                DictationButton(chat=chatKey, current=ownDictation, start=startComposerDictation, enabled=(composer.id != "" and draftRestored and not pending(sent) and freeToDictate))
             column padding="6px 0"
               if showingThread and thread.working and draft.trim() == "" and attachedPaths.length == 0
                 RoundAction(symbol="symbol:stop", label="Stop", enabled=true, tint="", press=stop, testId="stop")
-              else
+              else if not ownDictation or not dictation.busy
                 RoundAction(symbol="symbol:send", label="Send", tint=shownChat.bubble,
                   enabled=canPost, press=post,
                   testId="send")
@@ -956,46 +983,3 @@ component FindStep
       children
 
 // Why a write was refused, over the composer.
-component Refusal
-  props
-    message: string
-    testId: string
-  view
-    text message color="destructive" role="alert" font="-exact-footnote" padding="4px 16px" text-align="center" testId=testId
-
-// A bot chat's model beside Send, for people who turned on the model picker in chat. Each pick
-// saves to the bot.
-component ComposerModel
-  props
-    botId: string
-    revision: number
-    settingsTarget: string
-  resource model = botModel(botId) with revision as shape BotModel else empty()
-  // One slot for both picks, so what it shows is the latest pick's outcome.
-  mutation modelSaved as shape Reply refreshes model
-  // The bot the last pick was for: the pane keeps this picker when another chat is opened.
-  state savedFor = ""
-  derive busy = pending(modelSaved) and savedFor == botId
-  derive saveError = savedFor != botId ? "" : match modelSaved { case some(r) => r.error, case none => "" }
-  // A pick that saves what the bot already stores is no change. The Space default's model and the
-  // model's default level save as none, so the bot follows the default.
-  action pickModel(key: string)
-    if not pending(modelSaved) and (key == model.defaultKey ? "" : key) != model.savedKey
-      savedFor = botId
-      send modelSaved = saveBotModel(botId, key, model.defaultKey)
-  action pickThinking(level: string)
-    if not pending(modelSaved) and (level == model.defaultThinking ? "" : level) != model.savedThinking
-      savedFor = botId
-      send modelSaved = saveBotThinking(botId, level, model.defaultThinking)
-  view
-    column padding="6px 0" min-width=0 flex-shrink=1
-      if model.groups.length > 0 or model.nothingConnected
-        ModelMenu(model=model, menuId="composer-model-menu", models=true, thinking=true, settingsTarget=settingsTarget, enabled=(not busy),
-          pickModel=pickModel, pickThinking=pickThinking, testId="composer-model")
-          row align-items="center" gap=4 height=30 padding="0 8px" min-width=0 font="-exact-footnote"
-            text model.name color="foreground" line-clamp=1 min-width=0 testId="composer-model-name"
-            if model.thinkingTitle != ""
-              text model.thinkingTitle flex-shrink=0 testId="composer-thinking"
-            image "symbol:chooser" font="-exact-caption2" aria-hidden="true"
-      if saveError != "" and not busy
-        text saveError color="destructive" font="-exact-caption2" role="alert" testId="composer-model-error"

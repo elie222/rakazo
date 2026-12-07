@@ -31,6 +31,35 @@ import { prefersTeamChatSurface } from "./team-chat-startup.js";
  * send, and `stop` also hands direct messages still settling to their backup jobs and ends
  * receipts.
  */
+/**
+ * The bot a workspace channel message goes to. A channel answers as its own bot, so a message
+ * read just before its workspace moved to another bot still reaches the bot the channel moved to.
+ * A channel whose own bot was archived returns to the workspace's bot instead of going quiet.
+ */
+export async function workspaceChannelBot(
+  prisma: Pick<PrismaClient, "externalConversation">,
+  event: { workspaceId: string; installationBotId: string; conversationKey?: string },
+): Promise<string> {
+  if (!event.conversationKey) return event.installationBotId;
+  const key = {
+    provider: "slack",
+    workspaceId: event.workspaceId,
+    externalKey: event.conversationKey,
+  };
+  const channel = await prisma.externalConversation.findUnique({
+    where: { provider_workspaceId_externalKey: key },
+    select: { botId: true, bot: { select: { archivedAt: true } } },
+  });
+  if (!channel) return event.installationBotId;
+  if (!channel.bot.archivedAt) return channel.botId;
+  const moved = await prisma.externalConversation.updateMany({
+    where: { ...key, botId: channel.botId },
+    data: { botId: event.installationBotId },
+  });
+  // Moved meanwhile by a bot change: answer as wherever it went.
+  return moved.count ? event.installationBotId : workspaceChannelBot(prisma, event);
+}
+
 export async function startMessagingRuntime({
   app,
   prisma,
@@ -96,7 +125,8 @@ export async function startMessagingRuntime({
   const bridges = new Map<string, TeamChatBridge>();
   /** One bridge per bot and connected workspace; it holds no timers, so it is never stopped. */
   const bridgeFor = (botId: string, installation?: { id: string; workspaceId: string }) => {
-    const key = installation?.id ?? `static:${botId}`;
+    // A workspace moved to another bot gets a new bridge: each holds its bot.
+    const key = installation ? `${installation.id}:${botId}` : `static:${botId}`;
     let bridge = bridges.get(key);
     if (!bridge) {
       bridge = new TeamChatBridge({
@@ -125,10 +155,17 @@ export async function startMessagingRuntime({
     if (event.installationBotId && !event.isDirect) {
       if (!event.installationId || !event.workspaceId) return;
       await handleTeamChatInbound(
-        bridgeFor(event.installationBotId, {
-          id: event.installationId,
-          workspaceId: event.workspaceId,
-        }),
+        bridgeFor(
+          await workspaceChannelBot(prisma, {
+            workspaceId: event.workspaceId,
+            installationBotId: event.installationBotId,
+            conversationKey: event.conversationKey,
+          }),
+          {
+            id: event.installationId,
+            workspaceId: event.workspaceId,
+          },
+        ),
         event,
       );
       return;

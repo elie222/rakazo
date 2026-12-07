@@ -21,6 +21,8 @@ import {
   connectorKindFromToolName,
   connectorToolApprovalIdentity,
   isAbandonedRequest,
+  isAbortError,
+  isTimeoutError,
   redactSecrets,
   watchToolRefusal,
 } from "@rakazo/core";
@@ -57,6 +59,7 @@ import { fetchSafeHttpRequest } from "../web/web-ssrf.js";
 import { endWatchPastItsEnd } from "./routine-end.js";
 import type { RoutineMcpEventBatch, RoutineMcpEvents } from "./routine-mcp-watch.js";
 import { checkRoutineMcpWatch, storedMcpWatchState } from "./routine-mcp-watch.js";
+import { storedRoutineFilter } from "./routine-triggers.js";
 import {
   ROUTINE_WATCH_NOTE_START,
   routineMcpEventNote,
@@ -133,6 +136,8 @@ export type RoutineWatchTarget = {
   timezone?: string | null;
   watch: unknown;
   watchState: unknown;
+  /** Its conditions by trigger; the watch's narrows which changes start it. */
+  eventFilters?: unknown;
 };
 
 export type RoutineWatchOutcome = {
@@ -196,8 +201,9 @@ export async function checkRoutineWatch(
 ): Promise<RoutineWatchOutcome> {
   const watch = parseRoutineWatch(routine.watch);
   if (!watch) throw new RoutineWatchError("The change trigger's settings are not valid.");
+  const filter = watchFilter(routine);
   if (watch.kind === "mcp")
-    return checkRoutineMcpWatch(deps.mcpEvents, routine, watch.mcpEvent, now);
+    return checkRoutineMcpWatch(deps.mcpEvents, routine, watch.mcpEvent, now, filter);
   const previous = parseRoutineWatchState(routine.watchState);
   const reading =
     watch.kind === "http"
@@ -205,7 +211,17 @@ export async function checkRoutineWatch(
       : watch.kind === "tool"
         ? await readTool(deps, routine, watch, now)
         : await readComputer(deps, routine, watch);
-  return compareReading(previous, reading, now);
+  return compareReading(previous, reading, now, filter);
+}
+
+/** The watch's condition; one that cannot be read pauses the routine rather than being skipped. */
+function watchFilter(routine: RoutineWatchTarget) {
+  try {
+    return storedRoutineFilter(routine, "watch");
+  } catch (error) {
+    if (!(error instanceof JsonColumnMismatchError)) throw error;
+    throw new RoutineWatchError("The routine's conditions cannot be read.");
+  }
 }
 
 /** A structured public GET, never a shell command or an authenticated server session. */
@@ -420,10 +436,7 @@ async function readComputer(
       }),
     );
   } catch (error) {
-    if (
-      error instanceof ComputerBusyError ||
-      (error instanceof Error && ["AbortError", "TimeoutError"].includes(error.name))
-    ) {
+    if (error instanceof ComputerBusyError || isAbortError(error) || isTimeoutError(error)) {
       throw new RoutineWatchRetry();
     }
     throw new RoutineWatchError(`Could not start the bot's computer: ${errorText(error)}`);

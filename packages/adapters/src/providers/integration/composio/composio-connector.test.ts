@@ -24,6 +24,7 @@ import {
   planLiveConnectionSync,
   sanitizeIntegrationError,
   toolkitDisplayName,
+  withRecoveryHint,
   withSharedAccessHint,
 } from "./composio-connector.js";
 
@@ -1458,6 +1459,17 @@ describe("composio tool mapping", () => {
     ]) {
       expect(withSharedAccessHint(message)).toBe(message);
     }
+  });
+
+  it("ends a Google refusal with what fixes it, and leaves unexplained ones alone", () => {
+    expect(
+      withRecoveryHint(
+        "Gmail API has not been used in project 123 before or it is disabled. (SERVICE_DISABLED)",
+      ),
+    ).toBe(
+      "Gmail API has not been used in project 123 before or it is disabled. (SERVICE_DISABLED). This API is turned off in the Google Cloud project the connection uses; turn it on there. Reconnecting will not help.",
+    );
+    expect(withRecoveryHint("Access denied")).toBe("Access denied");
   });
 
   it("names the permission when it ends a sentence or sits in a list", () => {

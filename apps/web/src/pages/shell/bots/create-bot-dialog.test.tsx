@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import type { BotAvatarSet } from "@rakazo/contracts";
+import type { BotAvatarSet, Space } from "@rakazo/contracts";
 import { ORGANIC_AVATAR_LOOKS } from "@rakazo/core";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
@@ -8,12 +8,6 @@ import { act } from "react";
 import { createRoot as createReactRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CreateBotDialogInput } from "./create-bot-dialog";
-
-vi.mock("@lingui/react/macro", () => {
-  const t = (parts: TemplateStringsArray, ...values: unknown[]) =>
-    parts.reduce((text, part, index) => `${text}${index > 0 ? values[index - 1] : ""}${part}`, "");
-  return { useLingui: () => ({ t }), Trans: ({ children }: { children: ReactNode }) => children };
-});
 
 import { CreateBotDialog } from "./create-bot-dialog";
 
@@ -41,13 +35,26 @@ afterEach(() => {
 async function render(
   onCreate: (input: CreateBotDialogInput) => Promise<void>,
   avatarSet: BotAvatarSet = "organic",
+  spaces: Space[] = [],
+  currentSpaceId: string | null = spaces[0]?.id ?? null,
 ) {
   await act(async () => {
     root.render(
-      <CreateBotDialog avatarSet={avatarSet} onCancel={() => undefined} onCreate={onCreate} />,
+      <CreateBotDialog
+        avatarSet={avatarSet}
+        spaces={spaces}
+        currentSpaceId={currentSpaceId}
+        onCancel={() => undefined}
+        onCreate={onCreate}
+      />,
     );
   });
 }
+
+const twoSpaces = [
+  { id: "space-a", name: "Alpha" },
+  { id: "space-b", name: "Beta" },
+] as Space[];
 
 function button(name: string) {
   const found = [...document.querySelectorAll("button")].find(
@@ -156,6 +163,20 @@ describe("CreateBotDialog", () => {
       },
       expect.anything(),
     );
+  });
+
+  it("hides the space selector when the account has one space", async () => {
+    await render(async () => undefined, "organic", [twoSpaces[0]!]);
+    expect(document.querySelector('[data-testid="create-bot-space"]')).toBeNull();
+  });
+
+  it("offers a space selector and creates in the current space by default", async () => {
+    const onCreate = vi.fn(async (_input: CreateBotDialogInput) => undefined);
+    await render(onCreate, "organic", twoSpaces, "space-b");
+    expect(document.querySelector('[data-testid="create-bot-space"]')?.textContent).toBe("Beta");
+    await typeName("Scout");
+    await click(button("Create"));
+    expect(onCreate.mock.lastCall?.[0]).not.toHaveProperty("spaceId");
   });
 
   it("shows the error and stays open when creating fails", async () => {

@@ -9,7 +9,13 @@ import {
 } from "@rakazo/adapter-kit";
 import type { ComputerUpdate } from "@rakazo/contracts";
 import { ComputerUpdateSchema } from "@rakazo/contracts";
-import { computerUsingRuns, QUEUE_HOLDING_RUN_STATUSES } from "@rakazo/core";
+import {
+  computerUsingRuns,
+  PARKED_CONTROL,
+  parkedControlWhere,
+  QUEUE_HOLDING_RUN_STATUSES,
+  RELEASED_CONTROL,
+} from "@rakazo/core";
 import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
 import { draftRecordingsOfLeaseInTransaction, spaceTakesWork } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
@@ -17,6 +23,7 @@ import { announceUnsavedHome, scheduleComputerSleep } from "./computer-idle.js";
 import {
   ComputerBusyError,
   ComputerSpaceDeletingError,
+  computerReplacementRuns,
   replaceComputer,
 } from "./computer-lifecycle.js";
 import { sandboxKindCapabilities } from "./sandbox/sandbox-kind-capabilities.js";
@@ -35,6 +42,44 @@ const ABANDONED_MS = 60 * 60_000;
 // revoked: provider release returned, lease write still missing.
 const UNCONFIRMED_HANDBACK_STATUSES = ["reserving", "revoking"] as const;
 const PENDING_HANDBACK_STATUSES = ["reserving", "revoking", "revoked"] as const;
+
+// A run waiting for someone's answer holds no compute. Once answered, it waits
+// for the computer like any other run.
+function botBusyForComputerRepair(inPlace: boolean): Prisma.BotWhereInput {
+  return {
+    OR: [
+      { computerSwitching: true },
+      {
+        runs: {
+          some: inPlace
+            ? { status: { in: [...QUEUE_HOLDING_RUN_STATUSES] }, ...computerUsingRuns() }
+            : computerReplacementRuns(),
+        },
+      },
+    ],
+  };
+}
+
+export async function hasComputerRepairConflict(
+  prisma: PrismaClient,
+  computerId: string,
+  botId: string,
+  inPlace: boolean,
+): Promise<boolean> {
+  const conflict = await prisma.computer.findFirst({
+    where: {
+      id: computerId,
+      OR: [
+        // resolveComputerWork reads this bot’s lease. A finished run releases it without
+        // another signal, so a late cleanup must not keep the clients’ repair button disabled.
+        { executionLeases: { some: { botId: { not: botId }, expiresAt: { gt: new Date() } } } },
+        { bots: { some: botBusyForComputerRepair(inPlace) } },
+      ],
+    },
+    select: { id: true },
+  });
+  return conflict !== null;
+}
 
 export function computerUpdateView(row: {
   action: string;
@@ -109,7 +154,7 @@ export async function queueComputerUpdate(
           controlLeaseId: computer.controlLeaseId,
         },
         data: computer.controlLeaseId
-          ? { controlHolder: "none" }
+          ? PARKED_CONTROL
           : {
               controlHolder: "none",
               controlLeaseExpiresAt: null,
@@ -152,18 +197,7 @@ export async function queueComputerUpdate(
         executionLeases: { none: { expiresAt: { gt: new Date() } } },
         bots: {
           some: { id: botId, archivedAt: null },
-          none: {
-            OR: [
-              { computerSwitching: true },
-              // A run waiting for someone's answer holds no compute, so it does not hold the
-              // update off; once answered, it waits for the computer like any other run.
-              {
-                runs: {
-                  some: { status: { in: [...QUEUE_HOLDING_RUN_STATUSES] }, ...computerUsingRuns() },
-                },
-              },
-            ],
-          },
+          none: botBusyForComputerRepair(true),
         },
       },
       data: { maintenanceId: update.id },
@@ -272,12 +306,7 @@ export async function queueComputerUpdate(
         // Control is already free in that case; discarding the update would report busy.
         OR: [{ controlLeaseId: prepared.handback.leaseId }, { controlLeaseId: null }],
       },
-      data: {
-        controlLeaseId: null,
-        controlUserId: null,
-        controlLeaseExpiresAt: null,
-        controlBotId: null,
-      },
+      data: RELEASED_CONTROL,
     });
     if (released.count !== 1) {
       if (prepared.row.status === "revoked") {
@@ -340,8 +369,7 @@ async function undoQueuedMaintenance(
         where: {
           id: computerId,
           maintenanceId: updateId,
-          controlHolder: "none",
-          controlLeaseId: handback.leaseId,
+          ...parkedControlWhere({ leaseId: handback.leaseId }),
         },
         data: {
           maintenanceId: null,
@@ -412,11 +440,7 @@ async function releaseConfirmedHandback(
       },
       data: {
         maintenanceId: null,
-        controlHolder: "none",
-        controlLeaseId: null,
-        controlUserId: null,
-        controlLeaseExpiresAt: null,
-        controlBotId: null,
+        ...RELEASED_CONTROL,
       },
     });
     return cleared.count === 1;
@@ -462,8 +486,7 @@ async function clearRevokedTakeover(
   const where = {
     id: computerId,
     maintenanceId: updateId,
-    controlHolder: "none",
-    controlBotId: botId,
+    ...parkedControlWhere({ botId }),
   };
   const held = await tx.computer.findFirst({
     where,
@@ -473,11 +496,7 @@ async function clearRevokedTakeover(
     where,
     data: {
       maintenanceId: null,
-      controlHolder: "none",
-      controlLeaseId: null,
-      controlUserId: null,
-      controlLeaseExpiresAt: null,
-      controlBotId: null,
+      ...RELEASED_CONTROL,
     },
   });
   if (cleared.count === 1) {
@@ -751,9 +770,7 @@ async function reconcile(
           where: {
             id: update.computerId,
             maintenanceId: update.id,
-            controlHolder: "none",
-            controlBotId: update.botId,
-            controlLeaseId: { not: null },
+            ...parkedControlWhere({ botId: update.botId, leaseId: { not: null } }),
           },
           data: { maintenanceId: null, controlHolder: "user" },
         });

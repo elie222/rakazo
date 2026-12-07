@@ -1,4 +1,10 @@
-import { BOT_MCP_CONSENT_PATH, COMPUTER_SIGN_IN_CALLBACK_PATH } from "@rakazo/contracts";
+import {
+  ACCOUNT_EXPORT_PAGE_PATH,
+  ACCOUNT_IMPORT_PAGE_PATH,
+  API_KEYS_PAGE_PATH,
+  BOT_MCP_CONSENT_PATH,
+  COMPUTER_SIGN_IN_CALLBACK_PATH,
+} from "@rakazo/contracts";
 import { isBotChatRouteId } from "@rakazo/core";
 
 export const MCP_OAUTH_CALLBACK_PATH = "/mcp/oauth/callback";
@@ -36,6 +42,9 @@ export function signInNext(next: string | null): string | null {
   // A connector sign-in started on another device lands here signed out; finish it after sign-in.
   if (
     next === "/integrations/setup" ||
+    next === ACCOUNT_EXPORT_PAGE_PATH ||
+    next === ACCOUNT_IMPORT_PAGE_PATH ||
+    next === API_KEYS_PAGE_PATH ||
     next === "/admin" ||
     next === "/admin/plugins" ||
     next === "/admin/access" ||
