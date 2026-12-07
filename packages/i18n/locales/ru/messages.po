@@ -1580,10 +1580,6 @@ msgstr "Все пространства"
 msgid "All statuses"
 msgstr "Все статусы"
 
-#: apps/web/src/pages/shell/chat/task-threads.tsx
-msgid "All tasks"
-msgstr "Все задачи"
-
 #: apps/web/src/pages/settings/UsageSettingsPanel.tsx
 #: apps/web/src/pages/space/Artifacts.tsx
 msgid "All time"
@@ -2042,10 +2038,6 @@ msgstr "Задавать вопросы боту"
 #: apps/mobile/app/routines.tsx
 msgid "Ask this Bot in chat to set up a routine."
 msgstr "Попросите этого бота в чате настроить задачу."
-
-#: apps/web/src/pages/shell/chat/task-threads.tsx
-msgid "Asked"
-msgstr "Запрос"
 
 #: apps/mobile/components/settings/approval-settings-rows.tsx
 #: apps/web/src/components/settings/ApprovalRulesSettings.tsx
@@ -6127,7 +6119,6 @@ msgstr "Готово"
 #: apps/web/src/pages/shell/bots/avatar-studio-popover.tsx
 #: apps/web/src/pages/shell/bots/bot-export-picker.tsx
 #: apps/web/src/pages/shell/bots/import-setup-card.tsx
-#: apps/web/src/pages/shell/chat/task-threads.tsx
 #: apps/web/src/pages/space/ticket-status.ts
 msgid "Done"
 msgstr "Готово"
@@ -6632,7 +6623,6 @@ msgstr "Ошибка"
 
 #: apps/mobile/components/thread/special-message-card.tsx
 #: apps/web/src/components/messages/SubagentCard.tsx
-#: apps/web/src/pages/shell/chat/task-threads.tsx
 msgid "Failed"
 msgstr "Ошибка"
 
@@ -10336,10 +10326,6 @@ msgstr "Профиль"
 msgid "Program: {name}"
 msgstr "Программа: {name}"
 
-#: apps/web/src/pages/shell/chat/task-threads.tsx
-msgid "Progress"
-msgstr "Ход работы"
-
 #: apps/mobile/app/(settings)/model-connection.tsx
 #: apps/web/src/pages/model-settings/connection-controls.tsx
 #: apps/web/src/pages/onboarding/model-step.tsx
@@ -11248,10 +11234,6 @@ msgstr "Восстановление вашего рабочего простр�
 #: apps/web/src/components/computers/ComputerMaintenanceActions.tsx
 msgid "Restoring…"
 msgstr "Восстановление…"
-
-#: apps/web/src/pages/shell/chat/task-threads.tsx
-msgid "Result"
-msgstr "Результат"
 
 #: apps/mobile/components/inbox/bot-organize-modal.tsx
 #: apps/mobile/components/inbox/chat-menu-items.ios.tsx
@@ -12836,16 +12818,10 @@ msgstr "Шаги"
 #: apps/mobile/components/thread/special-message-card.tsx
 #: apps/web/src/components/messages/SubagentCard.tsx
 #: apps/web/src/pages/routines/RoutineList.tsx
-#: apps/web/src/pages/shell/chat/task-threads.tsx
 #: apps/web/src/pages/shell/composer/composer-parts.tsx
 #: apps/web/src/pages/shell/computers/computer-overlay.tsx
 msgid "Stop"
 msgstr "Остановить"
-
-#. placeholder {0}: task.block.name
-#: apps/web/src/pages/shell/chat/task-threads.tsx
-msgid "Stop {0}"
-msgstr "Остановить {0}"
 
 #: apps/mobile/components/composer/dictation-bar.tsx
 msgid "Stop dictating"
@@ -12870,7 +12846,6 @@ msgstr "Сначала остановите компьютер."
 
 #: apps/mobile/components/thread/special-message-card.tsx
 #: apps/web/src/components/messages/SubagentCard.tsx
-#: apps/web/src/pages/shell/chat/task-threads.tsx
 msgid "Stopped"
 msgstr "Остановлено"
 
@@ -13079,16 +13054,6 @@ msgstr "Нажмите, чтобы открыть"
 #: apps/web/src/components/computers/ComputerProviderSettings.tsx
 msgid "Target"
 msgstr "Цель"
-
-#: apps/web/src/pages/shell/chat/chat-header.tsx
-#: apps/web/src/pages/shell/chat/task-threads.tsx
-msgid "Tasks"
-msgstr "Задачи"
-
-#. placeholder {0}: tasks.working
-#: apps/web/src/pages/shell/chat/chat-header.tsx
-msgid "Tasks, {0} working"
-msgstr "Задачи, в работе: {0}"
 
 #: apps/web/src/components/teach/TeachComputerOverlay.tsx
 msgid "Teach a task"
@@ -14867,13 +14832,8 @@ msgstr "Не будет сделано"
 msgid "Work"
 msgstr "Работа"
 
-#: apps/web/src/pages/shell/chat/task-threads.tsx
-msgid "Work this bot hands to a helper shows up here."
-msgstr "Здесь появляется работа, которую этот бот передаёт помощнику."
-
 #: apps/mobile/components/bots/bot-avatar.tsx
 #: apps/mobile/components/inbox/inbox-activity.tsx
-#: apps/web/src/pages/shell/chat/task-threads.tsx
 #: apps/web/src/pages/space/ActivityList.tsx
 msgid "Working"
 msgstr "Выполняется"

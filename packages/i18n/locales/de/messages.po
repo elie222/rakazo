@@ -1580,10 +1580,6 @@ msgstr "Alle Spaces"
 msgid "All statuses"
 msgstr "Alle Status"
 
-#: apps/web/src/pages/shell/chat/task-threads.tsx
-msgid "All tasks"
-msgstr "Alle Aufgaben"
-
 #: apps/web/src/pages/settings/UsageSettingsPanel.tsx
 #: apps/web/src/pages/space/Artifacts.tsx
 msgid "All time"
@@ -2042,10 +2038,6 @@ msgstr "Dem Bot Fragen stellen"
 #: apps/mobile/app/routines.tsx
 msgid "Ask this Bot in chat to set up a routine."
 msgstr "Bitte diesen Bot im Chat, eine Routine einzurichten."
-
-#: apps/web/src/pages/shell/chat/task-threads.tsx
-msgid "Asked"
-msgstr "Gefragt"
 
 #: apps/mobile/components/settings/approval-settings-rows.tsx
 #: apps/web/src/components/settings/ApprovalRulesSettings.tsx
@@ -6127,7 +6119,6 @@ msgstr "Fertig"
 #: apps/web/src/pages/shell/bots/avatar-studio-popover.tsx
 #: apps/web/src/pages/shell/bots/bot-export-picker.tsx
 #: apps/web/src/pages/shell/bots/import-setup-card.tsx
-#: apps/web/src/pages/shell/chat/task-threads.tsx
 #: apps/web/src/pages/space/ticket-status.ts
 msgid "Done"
 msgstr "Fertig"
@@ -6632,7 +6623,6 @@ msgstr "Fehlgeschlagen"
 
 #: apps/mobile/components/thread/special-message-card.tsx
 #: apps/web/src/components/messages/SubagentCard.tsx
-#: apps/web/src/pages/shell/chat/task-threads.tsx
 msgid "Failed"
 msgstr "Fehlgeschlagen"
 
@@ -10336,10 +10326,6 @@ msgstr "Profil"
 msgid "Program: {name}"
 msgstr "Programm: {name}"
 
-#: apps/web/src/pages/shell/chat/task-threads.tsx
-msgid "Progress"
-msgstr "Fortschritt"
-
 #: apps/mobile/app/(settings)/model-connection.tsx
 #: apps/web/src/pages/model-settings/connection-controls.tsx
 #: apps/web/src/pages/onboarding/model-step.tsx
@@ -11248,10 +11234,6 @@ msgstr "Dein Arbeitsbereich wird wiederhergestellt"
 #: apps/web/src/components/computers/ComputerMaintenanceActions.tsx
 msgid "Restoring…"
 msgstr "Wird wiederhergestellt…"
-
-#: apps/web/src/pages/shell/chat/task-threads.tsx
-msgid "Result"
-msgstr "Ergebnis"
 
 #: apps/mobile/components/inbox/bot-organize-modal.tsx
 #: apps/mobile/components/inbox/chat-menu-items.ios.tsx
@@ -12836,16 +12818,10 @@ msgstr "Schritte"
 #: apps/mobile/components/thread/special-message-card.tsx
 #: apps/web/src/components/messages/SubagentCard.tsx
 #: apps/web/src/pages/routines/RoutineList.tsx
-#: apps/web/src/pages/shell/chat/task-threads.tsx
 #: apps/web/src/pages/shell/composer/composer-parts.tsx
 #: apps/web/src/pages/shell/computers/computer-overlay.tsx
 msgid "Stop"
 msgstr "Stoppen"
-
-#. placeholder {0}: task.block.name
-#: apps/web/src/pages/shell/chat/task-threads.tsx
-msgid "Stop {0}"
-msgstr "{0} stoppen"
 
 #: apps/mobile/components/composer/dictation-bar.tsx
 msgid "Stop dictating"
@@ -12870,7 +12846,6 @@ msgstr "Stoppe zuerst den Computer."
 
 #: apps/mobile/components/thread/special-message-card.tsx
 #: apps/web/src/components/messages/SubagentCard.tsx
-#: apps/web/src/pages/shell/chat/task-threads.tsx
 msgid "Stopped"
 msgstr "Gestoppt"
 
@@ -13079,16 +13054,6 @@ msgstr "Zum Öffnen tippen"
 #: apps/web/src/components/computers/ComputerProviderSettings.tsx
 msgid "Target"
 msgstr "Ziel"
-
-#: apps/web/src/pages/shell/chat/chat-header.tsx
-#: apps/web/src/pages/shell/chat/task-threads.tsx
-msgid "Tasks"
-msgstr "Aufgaben"
-
-#. placeholder {0}: tasks.working
-#: apps/web/src/pages/shell/chat/chat-header.tsx
-msgid "Tasks, {0} working"
-msgstr "Aufgaben, {0} in Arbeit"
 
 #: apps/web/src/components/teach/TeachComputerOverlay.tsx
 msgid "Teach a task"
@@ -14867,13 +14832,8 @@ msgstr "Wird nicht erledigt"
 msgid "Work"
 msgstr "Arbeit"
 
-#: apps/web/src/pages/shell/chat/task-threads.tsx
-msgid "Work this bot hands to a helper shows up here."
-msgstr "Arbeit, die dieser Bot an einen Helfer abgibt, erscheint hier."
-
 #: apps/mobile/components/bots/bot-avatar.tsx
 #: apps/mobile/components/inbox/inbox-activity.tsx
-#: apps/web/src/pages/shell/chat/task-threads.tsx
 #: apps/web/src/pages/space/ActivityList.tsx
 msgid "Working"
 msgstr "Arbeitet"
