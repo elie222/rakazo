@@ -105,11 +105,17 @@ const dotTone: Record<TaskThreadState, string> = {
   stopped: "bg-faint-foreground",
 };
 
-export function TaskStatePill({ state }: { state: TaskThreadState }) {
+export function TaskStatePill({
+  state,
+  className,
+}: {
+  state: TaskThreadState;
+  className?: string;
+}) {
   return (
     <span
       data-testid="task-thread-state"
-      className={cn("shrink-0 rounded-full px-[9px] py-0.5 text-label", pillTone[state])}
+      className={cn("shrink-0 rounded-full px-[9px] py-0.5 text-label", pillTone[state], className)}
     >
       <StateLabel state={state} />
     </span>
@@ -128,7 +134,7 @@ export function TaskThreadRow({ block }: { block: HelperBlock }) {
       aria-pressed={selected}
       onClick={() => threads?.open(block.agentId)}
       className={cn(
-        "flex w-[420px] max-w-full cursor-pointer items-center gap-3 rounded-[14px] border border-border bg-muted px-3.5 py-2.5 text-start outline-none transition-colors duration-150 hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none",
+        "@container flex w-[420px] max-w-full cursor-pointer items-center gap-3 rounded-[14px] border border-border bg-muted px-3.5 py-2.5 text-start outline-none transition-colors duration-150 hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none",
         selected && "ring-2 ring-status-working",
       )}
     >
@@ -145,7 +151,8 @@ export function TaskThreadRow({ block }: { block: HelperBlock }) {
           {taskStatusLine(block)}
         </span>
       </span>
-      <TaskStatePill state={state} />
+      {/* A narrow row keeps its width for the name and status; the dot still shows the state. */}
+      <TaskStatePill state={state} className="@max-xs:sr-only" />
       <ChevronRight
         aria-hidden
         size={14}

@@ -1574,6 +1574,10 @@ msgstr "สเปซทั้งหมด"
 msgid "All statuses"
 msgstr "สถานะทั้งหมด"
 
+#: apps/web/src/pages/shell/chat/task-threads.tsx
+msgid "All tasks"
+msgstr "งานทั้งหมด"
+
 #: apps/web/src/pages/settings/UsageSettingsPanel.tsx
 #: apps/web/src/pages/space/Artifacts.tsx
 msgid "All time"
@@ -2032,6 +2036,10 @@ msgstr "ถามคำถามบอท"
 #: apps/mobile/app/routines.tsx
 msgid "Ask this Bot in chat to set up a routine."
 msgstr "ขอให้บอทนี้ตั้งค่ารูทีนในแชท"
+
+#: apps/web/src/pages/shell/chat/task-threads.tsx
+msgid "Asked"
+msgstr "สิ่งที่ขอ"
 
 #: apps/mobile/components/settings/approval-settings-rows.tsx
 #: apps/web/src/components/settings/ApprovalRulesSettings.tsx
@@ -6113,6 +6121,7 @@ msgstr "เสร็จสิ้น"
 #: apps/web/src/pages/shell/bots/avatar-studio-popover.tsx
 #: apps/web/src/pages/shell/bots/bot-export-picker.tsx
 #: apps/web/src/pages/shell/bots/import-setup-card.tsx
+#: apps/web/src/pages/shell/chat/task-threads.tsx
 #: apps/web/src/pages/space/ticket-status.ts
 msgid "Done"
 msgstr "เสร็จสิ้น"
@@ -6617,6 +6626,7 @@ msgstr "ไม่สำเร็จ"
 
 #: apps/mobile/components/thread/special-message-card.tsx
 #: apps/web/src/components/messages/SubagentCard.tsx
+#: apps/web/src/pages/shell/chat/task-threads.tsx
 msgid "Failed"
 msgstr "ล้มเหลว"
 
@@ -10320,6 +10330,10 @@ msgstr "โปรไฟล์"
 msgid "Program: {name}"
 msgstr "โปรแกรม: {name}"
 
+#: apps/web/src/pages/shell/chat/task-threads.tsx
+msgid "Progress"
+msgstr "ความคืบหน้า"
+
 #: apps/mobile/app/(settings)/model-connection.tsx
 #: apps/web/src/pages/model-settings/connection-controls.tsx
 #: apps/web/src/pages/onboarding/model-step.tsx
@@ -11228,6 +11242,10 @@ msgstr "กำลังคืนค่าพื้นที่ทำงาน"
 #: apps/web/src/components/computers/ComputerMaintenanceActions.tsx
 msgid "Restoring…"
 msgstr "กำลังคืนค่า…"
+
+#: apps/web/src/pages/shell/chat/task-threads.tsx
+msgid "Result"
+msgstr "ผลลัพธ์"
 
 #: apps/mobile/components/inbox/bot-organize-modal.tsx
 #: apps/mobile/components/inbox/chat-menu-items.ios.tsx
@@ -12812,10 +12830,16 @@ msgstr "ขั้นตอน"
 #: apps/mobile/components/thread/special-message-card.tsx
 #: apps/web/src/components/messages/SubagentCard.tsx
 #: apps/web/src/pages/routines/RoutineList.tsx
+#: apps/web/src/pages/shell/chat/task-threads.tsx
 #: apps/web/src/pages/shell/composer/composer-parts.tsx
 #: apps/web/src/pages/shell/computers/computer-overlay.tsx
 msgid "Stop"
 msgstr "หยุด"
+
+#. placeholder {0}: task.block.name
+#: apps/web/src/pages/shell/chat/task-threads.tsx
+msgid "Stop {0}"
+msgstr "หยุด {0}"
 
 #: apps/mobile/components/composer/dictation-bar.tsx
 msgid "Stop dictating"
@@ -12840,6 +12864,7 @@ msgstr "หยุดคอมพิวเตอร์ก่อน"
 
 #: apps/mobile/components/thread/special-message-card.tsx
 #: apps/web/src/components/messages/SubagentCard.tsx
+#: apps/web/src/pages/shell/chat/task-threads.tsx
 msgid "Stopped"
 msgstr "หยุดแล้ว"
 
@@ -13048,6 +13073,16 @@ msgstr "แตะเพื่อเปิด"
 #: apps/web/src/components/computers/ComputerProviderSettings.tsx
 msgid "Target"
 msgstr "เป้าหมาย"
+
+#: apps/web/src/pages/shell/chat/chat-header.tsx
+#: apps/web/src/pages/shell/chat/task-threads.tsx
+msgid "Tasks"
+msgstr "งาน"
+
+#. placeholder {0}: tasks.working
+#: apps/web/src/pages/shell/chat/chat-header.tsx
+msgid "Tasks, {0} working"
+msgstr "งาน, กำลังทำ {0}"
 
 #: apps/web/src/components/teach/TeachComputerOverlay.tsx
 msgid "Teach a task"
@@ -14826,8 +14861,13 @@ msgstr "จะไม่ทำ"
 msgid "Work"
 msgstr "งาน"
 
+#: apps/web/src/pages/shell/chat/task-threads.tsx
+msgid "Work this bot hands to a helper shows up here."
+msgstr "งานที่บอตนี้ส่งต่อให้ผู้ช่วยจะแสดงที่นี่"
+
 #: apps/mobile/components/bots/bot-avatar.tsx
 #: apps/mobile/components/inbox/inbox-activity.tsx
+#: apps/web/src/pages/shell/chat/task-threads.tsx
 #: apps/web/src/pages/space/ActivityList.tsx
 msgid "Working"
 msgstr "กำลังทำงาน"

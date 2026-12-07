@@ -1580,6 +1580,10 @@ msgstr "Wszystkie przestrzenie"
 msgid "All statuses"
 msgstr "Wszystkie statusy"
 
+#: apps/web/src/pages/shell/chat/task-threads.tsx
+msgid "All tasks"
+msgstr "Wszystkie zadania"
+
 #: apps/web/src/pages/settings/UsageSettingsPanel.tsx
 #: apps/web/src/pages/space/Artifacts.tsx
 msgid "All time"
@@ -2038,6 +2042,10 @@ msgstr "Zadawać pytania botowi"
 #: apps/mobile/app/routines.tsx
 msgid "Ask this Bot in chat to set up a routine."
 msgstr "Poproś tego bota na czacie o utworzenie rutyny."
+
+#: apps/web/src/pages/shell/chat/task-threads.tsx
+msgid "Asked"
+msgstr "Prośba"
 
 #: apps/mobile/components/settings/approval-settings-rows.tsx
 #: apps/web/src/components/settings/ApprovalRulesSettings.tsx
@@ -6119,6 +6127,7 @@ msgstr "Gotowe"
 #: apps/web/src/pages/shell/bots/avatar-studio-popover.tsx
 #: apps/web/src/pages/shell/bots/bot-export-picker.tsx
 #: apps/web/src/pages/shell/bots/import-setup-card.tsx
+#: apps/web/src/pages/shell/chat/task-threads.tsx
 #: apps/web/src/pages/space/ticket-status.ts
 msgid "Done"
 msgstr "Gotowe"
@@ -6623,6 +6632,7 @@ msgstr "Błąd"
 
 #: apps/mobile/components/thread/special-message-card.tsx
 #: apps/web/src/components/messages/SubagentCard.tsx
+#: apps/web/src/pages/shell/chat/task-threads.tsx
 msgid "Failed"
 msgstr "Błąd"
 
@@ -10326,6 +10336,10 @@ msgstr "Profil"
 msgid "Program: {name}"
 msgstr "Program: {name}"
 
+#: apps/web/src/pages/shell/chat/task-threads.tsx
+msgid "Progress"
+msgstr "Postęp"
+
 #: apps/mobile/app/(settings)/model-connection.tsx
 #: apps/web/src/pages/model-settings/connection-controls.tsx
 #: apps/web/src/pages/onboarding/model-step.tsx
@@ -11234,6 +11248,10 @@ msgstr "Przywracanie obszaru roboczego"
 #: apps/web/src/components/computers/ComputerMaintenanceActions.tsx
 msgid "Restoring…"
 msgstr "Przywracanie…"
+
+#: apps/web/src/pages/shell/chat/task-threads.tsx
+msgid "Result"
+msgstr "Wynik"
 
 #: apps/mobile/components/inbox/bot-organize-modal.tsx
 #: apps/mobile/components/inbox/chat-menu-items.ios.tsx
@@ -12818,10 +12836,16 @@ msgstr "Kroki"
 #: apps/mobile/components/thread/special-message-card.tsx
 #: apps/web/src/components/messages/SubagentCard.tsx
 #: apps/web/src/pages/routines/RoutineList.tsx
+#: apps/web/src/pages/shell/chat/task-threads.tsx
 #: apps/web/src/pages/shell/composer/composer-parts.tsx
 #: apps/web/src/pages/shell/computers/computer-overlay.tsx
 msgid "Stop"
 msgstr "Zatrzymaj"
+
+#. placeholder {0}: task.block.name
+#: apps/web/src/pages/shell/chat/task-threads.tsx
+msgid "Stop {0}"
+msgstr "Zatrzymaj {0}"
 
 #: apps/mobile/components/composer/dictation-bar.tsx
 msgid "Stop dictating"
@@ -12846,6 +12870,7 @@ msgstr "Najpierw zatrzymaj komputer."
 
 #: apps/mobile/components/thread/special-message-card.tsx
 #: apps/web/src/components/messages/SubagentCard.tsx
+#: apps/web/src/pages/shell/chat/task-threads.tsx
 msgid "Stopped"
 msgstr "Zatrzymano"
 
@@ -13054,6 +13079,16 @@ msgstr "Dotknij, aby otworzyć"
 #: apps/web/src/components/computers/ComputerProviderSettings.tsx
 msgid "Target"
 msgstr "Cel"
+
+#: apps/web/src/pages/shell/chat/chat-header.tsx
+#: apps/web/src/pages/shell/chat/task-threads.tsx
+msgid "Tasks"
+msgstr "Zadania"
+
+#. placeholder {0}: tasks.working
+#: apps/web/src/pages/shell/chat/chat-header.tsx
+msgid "Tasks, {0} working"
+msgstr "Zadania, w toku: {0}"
 
 #: apps/web/src/components/teach/TeachComputerOverlay.tsx
 msgid "Teach a task"
@@ -14832,8 +14867,13 @@ msgstr "Nie będzie robione"
 msgid "Work"
 msgstr "Praca"
 
+#: apps/web/src/pages/shell/chat/task-threads.tsx
+msgid "Work this bot hands to a helper shows up here."
+msgstr "Tu pojawia się praca, którą ten bot przekazuje pomocnikowi."
+
 #: apps/mobile/components/bots/bot-avatar.tsx
 #: apps/mobile/components/inbox/inbox-activity.tsx
+#: apps/web/src/pages/shell/chat/task-threads.tsx
 #: apps/web/src/pages/space/ActivityList.tsx
 msgid "Working"
 msgstr "Pracuje"

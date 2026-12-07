@@ -21,6 +21,7 @@ import { Transcript } from "../../src/pages/shell/chat/transcript";
 import { Composer } from "../../src/pages/shell/composer/composer";
 import type { Panel } from "../../src/pages/shell/right-panel-state";
 import { ShellSidePanel } from "../../src/pages/shell/side-panel";
+import "../../src/styles.css";
 
 // The real chat column, header, transcript, composer and side panel over sample messages, with
 // background helpers shown as task threads. ?panel=tasks opens the panel, &task=<agent id> a task,

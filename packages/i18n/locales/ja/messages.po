@@ -1580,6 +1580,10 @@ msgstr "すべてのスペース"
 msgid "All statuses"
 msgstr "すべてのステータス"
 
+#: apps/web/src/pages/shell/chat/task-threads.tsx
+msgid "All tasks"
+msgstr "すべてのタスク"
+
 #: apps/web/src/pages/settings/UsageSettingsPanel.tsx
 #: apps/web/src/pages/space/Artifacts.tsx
 msgid "All time"
@@ -2038,6 +2042,10 @@ msgstr "ボットに質問する"
 #: apps/mobile/app/routines.tsx
 msgid "Ask this Bot in chat to set up a routine."
 msgstr "チャットでこのBotにルーティンの設定を頼んでください。"
+
+#: apps/web/src/pages/shell/chat/task-threads.tsx
+msgid "Asked"
+msgstr "依頼内容"
 
 #: apps/mobile/components/settings/approval-settings-rows.tsx
 #: apps/web/src/components/settings/ApprovalRulesSettings.tsx
@@ -6119,6 +6127,7 @@ msgstr "完了"
 #: apps/web/src/pages/shell/bots/avatar-studio-popover.tsx
 #: apps/web/src/pages/shell/bots/bot-export-picker.tsx
 #: apps/web/src/pages/shell/bots/import-setup-card.tsx
+#: apps/web/src/pages/shell/chat/task-threads.tsx
 #: apps/web/src/pages/space/ticket-status.ts
 msgid "Done"
 msgstr "完了"
@@ -6623,6 +6632,7 @@ msgstr "失敗"
 
 #: apps/mobile/components/thread/special-message-card.tsx
 #: apps/web/src/components/messages/SubagentCard.tsx
+#: apps/web/src/pages/shell/chat/task-threads.tsx
 msgid "Failed"
 msgstr "失敗"
 
@@ -10326,6 +10336,10 @@ msgstr "プロフィール"
 msgid "Program: {name}"
 msgstr "プログラム: {name}"
 
+#: apps/web/src/pages/shell/chat/task-threads.tsx
+msgid "Progress"
+msgstr "進行状況"
+
 #: apps/mobile/app/(settings)/model-connection.tsx
 #: apps/web/src/pages/model-settings/connection-controls.tsx
 #: apps/web/src/pages/onboarding/model-step.tsx
@@ -11234,6 +11248,10 @@ msgstr "ワークスペースを復元中"
 #: apps/web/src/components/computers/ComputerMaintenanceActions.tsx
 msgid "Restoring…"
 msgstr "復元中…"
+
+#: apps/web/src/pages/shell/chat/task-threads.tsx
+msgid "Result"
+msgstr "結果"
 
 #: apps/mobile/components/inbox/bot-organize-modal.tsx
 #: apps/mobile/components/inbox/chat-menu-items.ios.tsx
@@ -12818,10 +12836,16 @@ msgstr "手順"
 #: apps/mobile/components/thread/special-message-card.tsx
 #: apps/web/src/components/messages/SubagentCard.tsx
 #: apps/web/src/pages/routines/RoutineList.tsx
+#: apps/web/src/pages/shell/chat/task-threads.tsx
 #: apps/web/src/pages/shell/composer/composer-parts.tsx
 #: apps/web/src/pages/shell/computers/computer-overlay.tsx
 msgid "Stop"
 msgstr "停止"
+
+#. placeholder {0}: task.block.name
+#: apps/web/src/pages/shell/chat/task-threads.tsx
+msgid "Stop {0}"
+msgstr "{0} を停止"
 
 #: apps/mobile/components/composer/dictation-bar.tsx
 msgid "Stop dictating"
@@ -12846,6 +12870,7 @@ msgstr "先にコンピューターを停止してください。"
 
 #: apps/mobile/components/thread/special-message-card.tsx
 #: apps/web/src/components/messages/SubagentCard.tsx
+#: apps/web/src/pages/shell/chat/task-threads.tsx
 msgid "Stopped"
 msgstr "停止済み"
 
@@ -13054,6 +13079,16 @@ msgstr "タップして開く"
 #: apps/web/src/components/computers/ComputerProviderSettings.tsx
 msgid "Target"
 msgstr "ターゲット"
+
+#: apps/web/src/pages/shell/chat/chat-header.tsx
+#: apps/web/src/pages/shell/chat/task-threads.tsx
+msgid "Tasks"
+msgstr "タスク"
+
+#. placeholder {0}: tasks.working
+#: apps/web/src/pages/shell/chat/chat-header.tsx
+msgid "Tasks, {0} working"
+msgstr "タスク、{0} 件実行中"
 
 #: apps/web/src/components/teach/TeachComputerOverlay.tsx
 msgid "Teach a task"
@@ -14832,8 +14867,13 @@ msgstr "対応しない"
 msgid "Work"
 msgstr "仕事"
 
+#: apps/web/src/pages/shell/chat/task-threads.tsx
+msgid "Work this bot hands to a helper shows up here."
+msgstr "このボットがヘルパーに任せた作業がここに表示されます。"
+
 #: apps/mobile/components/bots/bot-avatar.tsx
 #: apps/mobile/components/inbox/inbox-activity.tsx
+#: apps/web/src/pages/shell/chat/task-threads.tsx
 #: apps/web/src/pages/space/ActivityList.tsx
 msgid "Working"
 msgstr "作業中"
