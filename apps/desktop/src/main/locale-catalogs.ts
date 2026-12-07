@@ -1,3 +1,4 @@
+import { AR_MESSAGES } from "./locales/ar.js";
 import { DE_MESSAGES } from "./locales/de.js";
 import { ES_MESSAGES } from "./locales/es.js";
 import { FR_MESSAGES } from "./locales/fr.js";
@@ -20,6 +21,7 @@ import { ZH_TW_MESSAGES } from "./locales/zh-TW.js";
 
 // The desktop build replaces these exports with a loader for the packaged JSON files.
 export const CATALOGS = {
+  ar: AR_MESSAGES,
   de: DE_MESSAGES,
   es: ES_MESSAGES,
   fr: FR_MESSAGES,
