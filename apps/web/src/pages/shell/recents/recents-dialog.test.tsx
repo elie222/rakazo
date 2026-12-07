@@ -83,6 +83,17 @@ it("lets the new day be picked once an open Recents passes midnight", () => {
   expect(dayCell("2026-12-08").disabled).toBe(false);
 });
 
+it("moves the pick to the new day when today was picked at midnight", () => {
+  vi.setSystemTime(new Date(2026, 11, 7, 23, 59, 30));
+  render("month");
+  expect(dayCell("2026-12-07").getAttribute("aria-pressed")).toBe("true");
+
+  act(() => vi.advanceTimersByTime(60_000));
+
+  expect(dayCell("2026-12-07").getAttribute("aria-pressed")).toBe("false");
+  expect(dayCell("2026-12-08").getAttribute("aria-pressed")).toBe("true");
+});
+
 it("names the year of the week it shows", () => {
   vi.setSystemTime(new Date(2026, 11, 7, 12, 0));
   render("week");

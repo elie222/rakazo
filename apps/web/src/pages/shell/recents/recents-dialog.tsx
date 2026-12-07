@@ -61,6 +61,14 @@ export function RecentsDialog({
   const today = isoDay(nowAt);
   const [anchor, setAnchor] = useState<IsoDay>(today);
   const [selected, setSelected] = useState<IsoDay | null>(today);
+  const [seenToday, setSeenToday] = useState(today);
+  if (seenToday !== today) {
+    setSeenToday(today);
+    if (selected === seenToday) {
+      setSelected(today);
+      setAnchor(today);
+    }
+  }
   const counts = useMemo(() => chatsPerDay(activity), [activity]);
   const byKey = useMemo(
     () => new Map(chats.map((chat) => [chatKey(chat.kind, chat.chat.id), chat])),

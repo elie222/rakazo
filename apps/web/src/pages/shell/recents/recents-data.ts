@@ -23,13 +23,12 @@ export function recentsRoster(
   };
 }
 
-/** One chat's activity on one local day: the messages the person sent there that day. */
+/** One chat's use on one local day. */
 export type ChatDay = {
   day: IsoDay;
   kind: RecentsChat["kind"];
   id: string;
-  messages: number;
-  /** The last of those messages. */
+  /** The last time it was used that day. */
   lastAt: string;
 };
 
@@ -60,7 +59,6 @@ export function rosterActivity(chats: readonly RecentsChat[]): ChatDay[] {
     day: isoDay(new Date(chat.updatedAt)),
     kind,
     id: chat.id,
-    messages: 1,
     lastAt: chat.updatedAt,
   }));
 }

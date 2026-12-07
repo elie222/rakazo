@@ -133,7 +133,6 @@ function sampleActivity(): ChatDay[] {
         day,
         kind: chat.kind,
         id: chat.chat.id,
-        messages: 1 + Math.floor(random() * 9),
         lastAt: at.toISOString(),
       });
     }
