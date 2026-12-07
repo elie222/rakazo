@@ -20,7 +20,7 @@ const POINTER_DEPTH = 1.5;
  */
 const REACH = { x: 8, y: 1.25 };
 
-export interface AvatarGaze {
+interface AvatarGaze {
   /** CSS transform of the body, in view box units. */
   head: string;
   /** CSS transform of the eyes, in view box units. */
