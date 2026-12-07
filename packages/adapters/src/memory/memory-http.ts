@@ -1,5 +1,4 @@
-import { deadlineSignal, readResponseWithin, withAbort } from "@rakazo/core";
-import { bestEffort } from "@rakazo/logging";
+import { cancelResponseBody, deadlineSignal, readResponseWithin } from "@rakazo/core";
 
 export const MAX_MEMORY_RESPONSE_BYTES = 1024 * 1024;
 
@@ -49,9 +48,8 @@ export async function memoryHttpRequest(options: {
     return { ok: false, read: false, error };
   }
   if (!response.ok || !options.readJson) {
-    // Never wait past the deadline for the stream to close.
-    const cancelled = response.body?.cancel();
-    if (cancelled) await bestEffort("cancel unread response body", withAbort(cancelled, signal));
+    // Never wait for the stream to close, and never let its cleanup cost the result.
+    cancelResponseBody(response);
     return response.ok
       ? { ok: true, status: response.status, data: undefined }
       : { ok: false, status: response.status };
