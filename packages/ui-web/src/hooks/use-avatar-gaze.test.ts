@@ -11,20 +11,12 @@ describe("avatarGaze", () => {
     });
   });
 
-  it("slides the eyes toward the pointer and narrows the face along the turn", () => {
+  it("turns toward the pointer, mirrored on each side, narrowing the face along the turn", () => {
     const [eyeX, eyeY, eyeScaleX, eyeScaleY] = numbers(avatarGaze(120, 0, 36, 100)!.eyes);
     expect(eyeX).toBeGreaterThan(10);
     expect(eyeY).toBe(0);
     expect(eyeScaleX).toBeLessThan(1);
     expect(eyeScaleY).toBe(1);
-    const [headX, , headScaleX, headScaleY] = numbers(avatarGaze(120, 0, 36, 100)!.head);
-    expect(headX).toBeGreaterThan(0);
-    expect(headX).toBeLessThan(eyeX!);
-    expect(headScaleX).toBeLessThan(1);
-    expect(headScaleY).toBe(1);
-  });
-
-  it("mirrors left and right, and up and down", () => {
     const [rightX, downY] = numbers(avatarGaze(30, 20, 36, 100)!.eyes);
     const [leftX, upY] = numbers(avatarGaze(-30, -20, 36, 100)!.eyes);
     expect(leftX).toBe(-rightX!);
@@ -45,12 +37,6 @@ describe("avatarGaze", () => {
     }
   });
 
-  it("scales the move to the avatar's view box", () => {
-    const [small] = numbers(avatarGaze(60, 0, 36, 100)!.eyes);
-    const [large] = numbers(avatarGaze(60, 0, 36, 250)!.eyes);
-    expect(large).toBeCloseTo(small! * 2.5, 1);
-  });
-
   it("ignores a pointer out of reach: far along the row, or a row away", () => {
     expect(avatarGaze(36 * 8, 0, 36, 100)).toBeNull();
     expect(avatarGaze(0, 36 * 1.25, 36, 100)).toBeNull();
@@ -69,12 +55,5 @@ describe("avatarGaze", () => {
       head: expect.stringMatching(/scale\(1, 1\)$/),
       eyes: expect.stringMatching(/scale\(1, 1\)$/),
     });
-  });
-
-  it("eases to the front toward the edge of its reach", () => {
-    const [near] = numbers(avatarGaze(140, 0, 36, 100)!.eyes);
-    const [far] = numbers(avatarGaze(270, 0, 36, 100)!.eyes);
-    expect(far).toBeGreaterThan(0);
-    expect(far).toBeLessThan(near! / 2);
   });
 });

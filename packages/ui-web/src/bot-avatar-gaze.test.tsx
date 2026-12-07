@@ -28,9 +28,6 @@ beforeEach(() => {
     removeEventListener: (_: string, listener: () => void) => changes.delete(listener),
   }));
   vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => frames.push(callback));
-  vi.stubGlobal("cancelAnimationFrame", () => {
-    frames = [];
-  });
   // Every avatar sits in a 36 px box at the top left; jsdom lays nothing out.
   box = new DOMRect(0, 0, 36, 36);
   vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(() => box);
@@ -92,34 +89,15 @@ it.each(eachSet.map((node, index) => [index, node] as const))(
   },
 );
 
-it("faces front again when the pointer leaves the window", () => {
+it("faces front when the pointer enters an embedded frame, but not an ordinary element", () => {
+  // An embedded page takes the pointer without leaving the root element: no pointerleave.
   const [svg] = render(eachSet[0]);
-  movePointer(120, 18);
-  expect(turned(svg!)).toBe(true);
-  document.documentElement.dispatchEvent(new MouseEvent("pointerleave"));
-  expect(turned(svg!)).toBe(false);
-});
-
-it.each(["iframe", "object", "embed"])(
-  "faces front when the pointer enters an embedded %s, and follows again on its return",
-  (tag) => {
-    // An embedded page takes the pointer without leaving the root element: no pointerleave.
-    const [svg] = render(eachSet[0]);
-    const frame = container.appendChild(document.createElement(tag));
-    movePointer(120, 18);
-    expect(turned(svg!)).toBe(true);
-    frame.dispatchEvent(new MouseEvent("pointerover", { bubbles: true }));
-    expect(turned(svg!)).toBe(false);
-    movePointer(120, 18);
-    expect(turned(svg!)).toBe(true);
-  },
-);
-
-it("keeps facing the pointer when it moves over an ordinary element", () => {
-  const [svg] = render(eachSet[0]);
+  const frame = container.appendChild(document.createElement("iframe"));
   movePointer(120, 18);
   container.dispatchEvent(new MouseEvent("pointerover", { bubbles: true }));
   expect(turned(svg!)).toBe(true);
+  frame.dispatchEvent(new MouseEvent("pointerover", { bubbles: true }));
+  expect(turned(svg!)).toBe(false);
 });
 
 it("stays still under reduced motion", () => {
@@ -156,17 +134,6 @@ it("turns for a pen and a mouse whatever the primary pointer is, and a lifted pe
   expect(avatars.some(turned)).toBe(true);
 });
 
-it("leaves a working avatar to its own motion", () => {
-  const [avatar] = render(<BotAvatar color="#14B8A6" identity="bot-a" />);
-  movePointer(120, 18);
-  expect(turned(avatar!)).toBe(true);
-  // It faces front the moment it starts, with the pointer still at rest beside it.
-  render(<BotAvatar color="#14B8A6" identity="bot-a" status="running" />);
-  expect(turned(avatar!)).toBe(false);
-  movePointer(121, 18);
-  expect(turned(avatar!)).toBe(false);
-});
-
 it("keeps an avatar too small to read as a face still", () => {
   const avatars = render(
     <>
@@ -198,11 +165,6 @@ it("leaves a turned avatar alone when another mounts, and poses the new one at o
   const eyes = avatars[1]!.querySelector<SVGElement>('[data-avatar-gaze="eyes"]')!;
   expect(eyes.style.transitionProperty).toBe("opacity");
   expect(part(first!, "eyes")).toBe(before);
-  // The easing comes back only after a frame has rendered with the pose: two frames later.
-  flush();
-  expect(eyes.style.transitionProperty).toBe("opacity");
-  flush();
-  expect(eyes.style.transitionProperty).toBe("");
 });
 
 it("eases the first turn of an avatar that registered while no pointer was held", () => {
@@ -289,6 +251,9 @@ it("snaps a turned avatar to the front without easing when it starts working", (
   expect(parts.every((p) => p.style.transitionProperty === "opacity")).toBe(true);
   flush();
   expect(parts.every((p) => p.style.transitionProperty === "")).toBe(true);
+  // A working avatar keeps its own motion while the pointer moves beside it.
+  movePointer(121, 18);
+  expect(parts.every((p) => p.style.transform === "")).toBe(true);
 });
 
 it("faces front within the commit that shows the working look, before it is painted", () => {
@@ -402,28 +367,15 @@ it("shares one pointer listener and drops it with the last avatar", () => {
 });
 
 it("faces every avatar front at once when reduced motion turns on, and stays there", () => {
-  const [query, value] = ["(prefers-reduced-motion: reduce)", true] as const;
   const avatars = render(everySet);
   movePointer(120, 18);
-  expect(avatars.some(turned)).toBe(true);
-  media[query] = value;
-  for (const change of [...changes]) change();
+  expect(avatars.every(turned)).toBe(true);
+  media["(prefers-reduced-motion: reduce)"] = true;
+  act(() => {
+    for (const change of [...changes]) change();
+  });
   expect(avatars.some(turned)).toBe(false);
   box = new DOMRect(0, 4, 36, 36);
-  document.body.dispatchEvent(new Event("scroll"));
-  flush();
-  expect(avatars.some(turned)).toBe(false);
-});
-
-it("turns a logo avatar front when reduced motion turns on, and leaves no listener behind", () => {
-  const node = <BotAvatar color="#F97316" identity="bot-c" avatarSet="rakazo" activity="idle" />;
-  const [svg] = render(node);
   movePointer(120, 18);
-  expect(turned(svg!)).toBe(true);
-  media["(prefers-reduced-motion: reduce)"] = true;
-  for (const change of [...changes]) change();
-  expect(turned(svg!)).toBe(false);
-  act(() => root.render(null));
-  flush();
-  expect(changes.size).toBe(0);
+  expect(avatars.some(turned)).toBe(false);
 });

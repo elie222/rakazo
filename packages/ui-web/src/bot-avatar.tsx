@@ -262,7 +262,7 @@ function MascotAvatar({
   );
   const { ref, visible } = useAvatarMotionVisibility(!reducedMotion);
   // Like the logo set: an avatar too small to read as a face stays still.
-  useAvatarGaze(ref, size >= 24 && !isWorking && visible, viewBoxWidth(viewBox));
+  useAvatarGaze(ref, size >= 24 && !isWorking && visible && !reducedMotion, viewBoxWidth(viewBox));
   const morphMs = 4800 + (seed % 24) * 100;
   // The CSS loops take their timing from the shape family alone; this offset keeps two
   // different bots of one family from moving in unison while copies of one bot still match.

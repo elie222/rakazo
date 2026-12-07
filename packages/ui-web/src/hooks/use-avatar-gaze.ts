@@ -95,9 +95,8 @@ interface Gazer {
 
 const gazers = new Map<SVGSVGElement, Gazer>();
 let mounted = 0;
-let reducedMotion: MediaQueryList | undefined;
 let pointer: { x: number; y: number } | undefined;
-let frame: number | undefined;
+let framePending = false;
 /**
  * Parts whose turn was set without easing, with the passes left before their transition comes
  * back. A write between frames reaches its style pass only after the next frame's callbacks, so
@@ -106,7 +105,9 @@ let frame: number | undefined;
 const snapped = new Map<SVGElement, number>();
 
 function schedule() {
-  frame ??= requestAnimationFrame(turn);
+  if (framePending) return;
+  framePending = true;
+  requestAnimationFrame(turn);
 }
 
 /**
@@ -155,7 +156,7 @@ function release() {
 }
 
 function turn() {
-  frame = undefined;
+  framePending = false;
   for (const [part, passes] of snapped) {
     if (passes > 1) snapped.set(part, passes - 1);
     else {
@@ -166,8 +167,6 @@ function turn() {
   if (snapped.size > 0) schedule();
   const at = pointer;
   if (!at) return;
-  // The preference may have flipped under a resting pointer: a scroll must not turn anyone.
-  if (isStill()) return faceFront();
   // Every box is read before any style is written, so no read forces a style pass.
   const boxes = [...gazers.values()].map((gazer) => ({
     gazer,
@@ -188,28 +187,13 @@ function turn() {
   }
 }
 
-/** Reduced motion: nothing turns. */
-function isStill() {
-  return !!reducedMotion?.matches;
-}
-
-/** The preference can flip while the pointer rests: every turned avatar faces front at once. */
-function onPreferenceChange() {
-  if (isStill()) faceFront();
-}
-
 function onPageMove() {
   if (gazers.size > 0) schedule();
 }
 
 function onPointerMove(event: PointerEvent) {
-  // Looked up on the first move: a page that never sees a pointer never asks.
-  if (!reducedMotion) {
-    reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
-    reducedMotion.addEventListener("change", onPreferenceChange);
-  }
   // The event decides, not the device's primary pointer: a tablet's pen hovers like a mouse.
-  if (event.pointerType === "touch" || isStill()) {
+  if (event.pointerType === "touch") {
     if (pointer) faceFront();
     return;
   }
@@ -254,12 +238,8 @@ function track() {
     document.removeEventListener("pointerover", onPointerOver);
     document.documentElement.removeEventListener("pointerleave", faceFront);
     document.removeEventListener("pointercancel", faceFront);
+    // A pending frame finds no pointer and only hands back the easing of a snapped turn.
     release();
-    // A snap still waits for the frames that hand the easing back.
-    if (frame !== undefined && snapped.size === 0) cancelAnimationFrame(frame);
-    if (snapped.size === 0) frame = undefined;
-    reducedMotion?.removeEventListener("change", onPreferenceChange);
-    reducedMotion = undefined;
   };
 }
 
@@ -286,9 +266,9 @@ function watch(element: SVGSVGElement, viewBoxWidth: number) {
  * a frame runs only after the pointer moved or the page scrolled or resized under it, and the
  * browser eases each turn as a CSS transition, so a page with a still pointer does no work.
  * An avatar that appears under a resting pointer takes its pose at once, so mounting never
- * animates. Turn it off while the avatar is out of view or plays its own motion: it then
- * snaps to the front, as the motion it hands over to fades in. `drawing` names the parts
- * that carry `data-avatar-gaze`; the avatar looks them up again when it changes.
+ * animates. Turn it off under reduced motion, or while the avatar is out of view or plays its
+ * own motion: it then snaps to the front, as the motion it hands over to fades in. `drawing`
+ * names the parts that carry `data-avatar-gaze`; the avatar looks them up again when it changes.
  */
 export function useAvatarGaze(
   ref: RefObject<SVGSVGElement | null>,
