@@ -94,7 +94,8 @@ export function ShellSidePanel({
           {!(botView && active) &&
           panel !== "routine" &&
           panel !== "create-group" &&
-          panel !== "group-settings" ? (
+          panel !== "group-settings" &&
+          panel !== "tasks" ? (
             <PanelHeader>
               {!active && panel !== "settings" ? (
                 <span className="text-body text-muted-foreground">

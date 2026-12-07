@@ -16,6 +16,8 @@ import {
   collectTaskThreads,
   TaskThreadsContext,
   TaskThreadsPanel,
+  taskThreadReplyIds,
+  useResolvedTasks,
 } from "../../src/pages/shell/chat/task-threads";
 import { Transcript } from "../../src/pages/shell/chat/transcript";
 import { Composer } from "../../src/pages/shell/composer/composer";
@@ -88,10 +90,13 @@ const bot: Bot = {
 };
 
 let seq = 0;
+// Times count back from when the page opens, so the sample reads as today's chat.
+const opened = Date.now();
 function message(
   role: ThreadMessage["role"],
   blocks: ThreadMessage["blocks"],
-  minute: number,
+  minutesAgo: number,
+  replyToMessageId?: string,
 ): ThreadMessage {
   seq += 1;
   return {
@@ -101,106 +106,138 @@ function message(
     role,
     blocks,
     botId: role === "bot" ? bot.id : undefined,
-    createdAt: new Date(Date.UTC(2027, 2, 2, 9, minute)).toISOString(),
+    ...(replyToMessageId ? { replyToMessageId } : {}),
+    createdAt: new Date(opened - minutesAgo * 60_000).toISOString(),
   };
 }
 const text = (value: string) => ({ kind: "text" as const, text: value });
 
+const ask = message(
+  "user",
+  [
+    text(
+      "Plan my Lisbon trip for March 12 to 16: flights, a hotel near Alfama, and somewhere good for dinner on the Friday.",
+    ),
+  ],
+  32,
+);
+const split = message(
+  "bot",
+  [text("On it. I've split this into three tasks so we can keep talking while they run.")],
+  31,
+);
+const flights = message(
+  "bot",
+  [
+    {
+      kind: "subagent",
+      agentId: "flights",
+      name: "Flights to Lisbon",
+      task: "Find round-trip flights from Bengaluru to Lisbon, out March 12 and back March 16. Prefer one stop and a morning arrival.",
+      status: "running",
+      progress:
+        "Listed fares from Bengaluru for March 12 and 16.\nCompared 14 fares across four airlines.\nChecking whether the Frankfurt connection leaves enough time.",
+    },
+  ],
+  31,
+);
+const hotel = message(
+  "bot",
+  [
+    {
+      kind: "subagent",
+      agentId: "hotel",
+      name: "Hotel near Alfama",
+      task: "Shortlist hotels within a ten-minute walk of Alfama for March 12 to 16, under 200 euros a night, with good reviews for quiet rooms.",
+      status: "completed",
+      progress:
+        "Searched hotels within a ten-minute walk of Alfama.\nRead recent reviews for quiet rooms.\nChecked prices for March 12 to 16.",
+      result:
+        "**Casa do Largo** fits best: 186 euros a night, a six-minute walk to the 28 tram, and recent reviews call the rooms quiet.\n\n- **Pátio Azul:** 172 euros, but rooms face a busy street.\n- **Miradouro House:** 199 euros, with a rooftop and no lift.",
+    },
+  ],
+  31,
+);
+const dinner = message(
+  "bot",
+  [
+    {
+      kind: "subagent",
+      agentId: "dinner",
+      name: "Friday dinner",
+      task: "Find a dinner spot for two on Friday, March 14, around 8:30 PM, walking distance from Alfama, with fish on the menu.",
+      status: "running",
+      progress: "Found five places with fish on the menu.\nChecking which have a table at 8:30.",
+    },
+  ],
+  31,
+);
+const weather = message(
+  "bot",
+  [
+    {
+      kind: "subagent",
+      agentId: "weather",
+      name: "Lisbon weather",
+      task: "Check the usual weather in Lisbon in mid March.",
+      status: "failed",
+      result: "stopped",
+    },
+  ],
+  31,
+);
+
+// Replies to a helper's card stay in its thread, so the chat itself stays quiet.
 const messages: ThreadMessage[] = [
+  ask,
+  split,
+  flights,
+  hotel,
+  dinner,
+  weather,
+  message("user", [text("Keep the hotel under 200 a night, please.")], 10, hotel.id),
   message(
-    "user",
+    "bot",
+    [text("Already done. Casa do Largo is 186 euros a night, and all three picks are under 200.")],
+    10,
+  ),
+  message("user", [text("Only morning arrivals, please.")], 3, flights.id),
+  message(
+    "bot",
     [
       text(
-        "Plan my Lisbon trip for March 12 to 16: flights, a hotel near Alfama, and somewhere good for dinner on the Friday.",
+        "Got it. I'll drop anything that lands after noon and keep checking the Frankfurt connection.",
       ),
-    ],
-    0,
-  ),
-  message(
-    "bot",
-    [text("On it. I've split this into three tasks so we can keep talking while they run.")],
-    1,
-  ),
-  message(
-    "bot",
-    [
-      {
-        kind: "subagent",
-        agentId: "flights",
-        name: "Flights to Lisbon",
-        task: "Find round-trip flights from Bengaluru to Lisbon, out March 12 and back March 16. Prefer one stop and a morning arrival.",
-        status: "running",
-        progress:
-          "Compared 14 fares across four airlines.\nChecking whether the Frankfurt connection leaves enough time.",
-      },
-    ],
-    2,
-  ),
-  message(
-    "bot",
-    [
-      {
-        kind: "subagent",
-        agentId: "hotel",
-        name: "Hotel near Alfama",
-        task: "Shortlist hotels within a ten-minute walk of Alfama for March 12 to 16, under 200 euros a night, with good reviews for quiet rooms.",
-        status: "completed",
-        result:
-          "**Casa do Largo** fits best: 186 euros a night, a six-minute walk to the 28 tram, and recent reviews call the rooms quiet.\n\n- **Pátio Azul:** 172 euros, but rooms face a busy street.\n- **Miradouro House:** 199 euros, with a rooftop and no lift.",
-      },
     ],
     3,
   ),
-  message(
-    "bot",
-    [
-      {
-        kind: "subagent",
-        agentId: "dinner",
-        name: "Friday dinner",
-        task: "Find a dinner spot for two on Friday, March 14, around 8:30 PM, walking distance from Alfama, with fish on the menu.",
-        status: "running",
-        progress: "Found five places with fish on the menu.\nChecking which have a table at 8:30.",
-      },
-    ],
-    4,
-  ),
-  message(
-    "bot",
-    [
-      {
-        kind: "subagent",
-        agentId: "weather",
-        name: "Lisbon weather",
-        task: "Check the usual weather in Lisbon in mid March.",
-        status: "failed",
-        result: "stopped",
-      },
-    ],
-    5,
-  ),
-  message("user", [text("Keep the hotel under 200 a night, please.")], 6),
-  message(
-    "bot",
-    [
-      text(
-        "Already done. The pick is 186 euros a night. Flights and dinner are still working, and I'll post here when they finish.",
-      ),
-    ],
-    7,
-  ),
 ];
+
+// A wider panel, as on a laptop with the thread open beside the chat.
+try {
+  localStorage.setItem("rakazo:right-panel-width", "540");
+} catch {
+  /* Storage may be disabled. */
+}
 
 const noop = () => {};
 const resolved = async () => {};
+const done = async () => {};
 
 function TaskThreadsShot() {
   const scrollRef = useRef<HTMLDivElement>(null);
   const findInputRef = useRef<HTMLInputElement>(null);
   const [panel, setPanel] = useState<Panel>(params.get("panel") === "tasks" ? "tasks" : null);
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(params.get("task"));
-  const transcript = useMemo(() => foldPeerReplies(messages, { includePeerReceipts: true }), []);
   const tasks = useMemo(() => collectTaskThreads(messages), []);
+  const transcript = useMemo(() => {
+    const inThreads = taskThreadReplyIds(tasks);
+    return foldPeerReplies(
+      messages.filter((item) => !inThreads.has(item.id)),
+      { includePeerReceipts: true },
+    );
+  }, [tasks]);
+  const [resolvedTasks, toggleResolved] = useResolvedTasks();
   const taskThreads = useMemo(
     () => ({
       selectedId: panel === "tasks" ? selectedTaskId : null,
@@ -208,8 +245,9 @@ function TaskThreadsShot() {
         setSelectedTaskId(agentId);
         setPanel("tasks");
       },
+      resolved: resolvedTasks,
     }),
-    [panel, selectedTaskId],
+    [panel, selectedTaskId, resolvedTasks],
   );
   return (
     <div className="flex h-dvh overflow-hidden bg-background text-foreground">
@@ -235,7 +273,7 @@ function TaskThreadsShot() {
               onCall={noop}
               tasks={{
                 total: tasks.length,
-                working: tasks.filter((task) => task.state === "working").length,
+                working: tasks.filter((task) => task.run === "working").length,
                 open: panel === "tasks",
                 onToggle: () => {
                   setSelectedTaskId(null);
@@ -338,7 +376,13 @@ function TaskThreadsShot() {
             tasks={tasks}
             selectedId={selectedTaskId}
             onSelect={setSelectedTaskId}
-            onStop={resolved}
+            onClose={() => setPanel(null)}
+            resolved={resolvedTasks}
+            onToggleResolved={toggleResolved}
+            onStop={done}
+            onReply={done}
+            onAddTask={done}
+            onShowInChat={noop}
           />
         }
         routineList={{} as never}

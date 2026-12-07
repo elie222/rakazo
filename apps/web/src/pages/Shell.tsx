@@ -1,7 +1,7 @@
 import { Trans } from "@lingui/react/macro";
 import type { Bot } from "@rakazo/contracts";
 import { hasLab } from "@rakazo/contracts";
-import { chatWoke } from "@rakazo/core";
+import { chatWoke, newClientId } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import { Button } from "@rakazo/ui-web";
 import { useIsMobile } from "@rakazo/ui-web/hooks/use-mobile";
@@ -47,6 +47,8 @@ import {
   collectTaskThreads,
   TaskThreadsContext,
   TaskThreadsPanel,
+  taskThreadReplyIds,
+  useResolvedTasks,
 } from "./shell/chat/task-threads";
 import { Transcript } from "./shell/chat/transcript";
 import { useChatRead } from "./shell/chat/use-chat-read";
@@ -428,6 +430,7 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
     [activeSnapshot?.messages],
   );
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
+  const [resolvedTasks, toggleResolvedTask] = useResolvedTasks();
   const taskThreads = useMemo(
     () => ({
       selectedId: panel === "tasks" ? selectedTaskId : null,
@@ -435,9 +438,20 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
         setSelectedTaskId(agentId);
         setPanel("tasks");
       },
+      resolved: resolvedTasks,
     }),
-    [panel, selectedTaskId, setPanel],
+    [panel, selectedTaskId, setPanel, resolvedTasks],
   );
+  // Replies to a helper live in its thread, so the chat leaves them out.
+  const chatTranscript = useMemo(() => {
+    const inThreads = taskThreadReplyIds(tasks);
+    return inThreads.size
+      ? {
+          ...transcript,
+          messages: transcript.messages.filter((message) => !inThreads.has(message.id)),
+        }
+      : transcript;
+  }, [tasks, transcript]);
   const { composerMentionTargets, footerLogos, setFooterLogos } = useComposerMentions({
     rpc,
     queries,
@@ -793,7 +807,7 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
             onCall={openCall}
             tasks={{
               total: tasks.length,
-              working: tasks.filter((task) => task.state === "working").length,
+              working: tasks.filter((task) => task.run === "working").length,
               open: panel === "tasks",
               onToggle: () => {
                 setSelectedTaskId(null);
@@ -849,6 +863,7 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
             onScrollRequestHandled={clearScrollRequest}
             {...view.transcriptProps}
             {...composer.transcriptProps}
+            transcript={chatTranscript}
             markedUnreadMessageId={read.markedUnreadMessageId}
             showToolActivity={showToolActivity}
             unreadAfterSeq={read.unreadAfterSeq}
@@ -915,11 +930,39 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
             tasks={tasks}
             selectedId={selectedTaskId}
             onSelect={setSelectedTaskId}
+            onClose={() => setPanel(null)}
+            resolved={resolvedTasks}
+            onToggleResolved={toggleResolvedTask}
             onStop={(task) =>
               task.botId && task.messageId
                 ? rpc.threads.stopHelper({ botId: task.botId, messageId: task.messageId })
                 : Promise.resolve()
             }
+            onReply={async (task, text) => {
+              await rpc.threads.send({
+                ...(groupId ? { groupId } : { botId: active?.id }),
+                text,
+                replyToMessageId: task.messageId,
+                clientNonce: newClientId(),
+              });
+              await refreshActiveThread().catch(() => undefined);
+            }}
+            onAddTask={
+              active || groupId
+                ? async (text) => {
+                    await rpc.threads.send({
+                      ...(groupId ? { groupId } : { botId: active?.id }),
+                      text,
+                      clientNonce: newClientId(),
+                    });
+                    await refreshActiveThread().catch(() => undefined);
+                  }
+                : undefined
+            }
+            onShowInChat={(messageId) => {
+              if (panelCoversChat) setPanel(null);
+              jumpToReplyMessage(messageId);
+            }}
           />
         }
         computerPanel={
