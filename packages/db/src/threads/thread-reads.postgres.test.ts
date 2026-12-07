@@ -288,7 +288,8 @@ describePostgres("each member's own read state (PostgreSQL)", () => {
       );
     await as(bea, () => setThreadHiddenFor(prisma, reader(bea), true));
     expect((await readStateOf(bea))?.hidden).toBe(true);
-    expect((await readStateOf(ada))?.hidden).toBe(false);
+    // Someone with no read row has not hidden the chat.
+    expect((await readStateOf(ada))?.hidden ?? false).toBe(false);
     // Reading the chat does not change who hid it.
     await as(bea, () => markThreadReadFor(prisma, reader(bea)));
     expect((await readStateOf(bea))?.hidden).toBe(true);
