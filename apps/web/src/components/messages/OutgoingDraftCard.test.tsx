@@ -63,7 +63,7 @@ async function render(block: Extract<MessageBlock, { kind: "ask" }>) {
 
 it("says a draft closed by the person's typed message was closed by it, not discarded", async () => {
   await render({ ...draft, superseded: true });
-  expect(container.textContent).toContain("Closed by your new message");
+  expect(container.textContent).toContain("Closed by a new message");
   expect(container.textContent).not.toContain("Discarded");
 });
 

@@ -129,7 +129,7 @@ export function askRow(
     options: [],
     fields: [],
   };
-  if (block.superseded) return { ...base, state: "closed", note: "Closed by your new message" };
+  if (block.superseded) return { ...base, state: "closed", note: "Closed by a new message" };
   if (block.expired) return { ...base, state: "closed", note: "Expired" };
   if (isSecretAskBlock(block)) return secretRow(block, answerable, dismissable);
   if (isApprovalAskBlock(block) || block.instructionUpdate) {

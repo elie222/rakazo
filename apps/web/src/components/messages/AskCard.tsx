@@ -395,7 +395,7 @@ function PromptAskCard({
             <Check aria-hidden className="size-4" />
           )}
           {block.superseded
-            ? t`Closed by your new message`
+            ? t`Closed by a new message`
             : block.expired
               ? t`Expired`
               : block.instructionUpdate

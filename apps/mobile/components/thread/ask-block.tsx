@@ -113,7 +113,7 @@ export function AskBlock({
   }
 
   const answeredLabel = ask.superseded
-    ? t`Closed by your new message`
+    ? t`Closed by a new message`
     : dismissed || ask.dismissed
       ? t`Dismissed`
       : sentOnce || ask.remembered === false || ask.oneTimeCode

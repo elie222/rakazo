@@ -57,7 +57,7 @@ test("a group a bot creates after approval appears in the sidebar without a relo
   await composer.fill("ask me which city to use");
   await page.keyboard.press("Enter");
   await expect(
-    page.getByTestId("transcript").getByText("Closed by your new message", { exact: true }),
+    page.getByTestId("transcript").getByText("Closed by a new message", { exact: true }),
   ).toBeVisible({ timeout: 30_000 });
   await expect(page.getByRole("button", { name: "Allow once", exact: true })).toHaveCount(0);
   await expect(composer).toBeEnabled();

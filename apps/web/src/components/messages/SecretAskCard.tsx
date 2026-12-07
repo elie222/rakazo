@@ -126,7 +126,7 @@ export function SecretAskCard({ block, canAnswer, canDismiss, onAnswer, onDismis
   }
 
   const status = block.superseded
-    ? t`Closed by your new message`
+    ? t`Closed by a new message`
     : shownDismissed
       ? t`Dismissed`
       : shownRemembered === false || codeInput

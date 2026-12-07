@@ -74,7 +74,7 @@ import { isSpecialMessageBlock, SpecialMessageCard } from "./special-message-car
 function formatApprovalAnswer(askBlock: Extract<MessageBlock, { kind: "ask" }>): string {
   const { answer, actions } = askBlock;
   const approval = isApprovalAskBlock(askBlock);
-  if (askBlock.superseded) return t`Closed by your new message`;
+  if (askBlock.superseded) return t`Closed by a new message`;
   if (askBlock.expired) return t`Expired`;
   if (askBlock.instructionUpdate) return answer === "deny" ? t`Dismissed` : t`Allowed once`;
   if (!answer) return t`Answered`;

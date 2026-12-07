@@ -143,7 +143,7 @@ export function OutgoingDraftCard({
         ) : (
           <div className="text-body-sm text-muted-foreground">
             {status === "superseded"
-              ? t`Closed by your new message`
+              ? t`Closed by a new message`
               : status === "expired"
                 ? t`Expired`
                 : status === "discarded"

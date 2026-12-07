@@ -80,7 +80,7 @@ export function draftRow(block: AskBlock, canAnswer: boolean): CardRow | null {
     note: open
       ? ""
       : status === "superseded"
-        ? "Closed by your new message"
+        ? "Closed by a new message"
         : status === "expired"
           ? "Expired"
           : status === "discarded"

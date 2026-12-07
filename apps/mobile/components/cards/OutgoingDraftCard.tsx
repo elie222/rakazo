@@ -140,7 +140,7 @@ export function OutgoingDraftCard({
         ) : (
           <Text style={caption}>
             {status === "superseded"
-              ? t`Closed by your new message`
+              ? t`Closed by a new message`
               : status === "expired"
                 ? t`Expired`
                 : status === "discarded"

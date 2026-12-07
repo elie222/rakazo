@@ -112,9 +112,9 @@ test "cards closed by a typed message say so, not discarded or denied"
   clock data
   tap "chat-b1"
   clock data
-  expect text "draft-note-m2#0" == "Closed by your new message"
+  expect text "draft-note-m2#0" == "Closed by a new message"
   expect tree missing "draft-send-m2#0"
-  expect text "ask-note-m2#1" == "Closed by your new message"
+  expect text "ask-note-m2#1" == "Closed by a new message"
 
 test "a running helper stops from its card"
   answer fetch "https://rakazo.test/rpc/threads/get" with 200 {"json": {"threadId": "t1", "botId": "b1", "cursor": 3, "olderCursor": null, "run": null, "activeRuns": [], "messages": [{"id": "m1", "threadId": "t1", "seq": 1, "role": "user", "runId": "r1", "createdAt": "2026-01-01T08:59:00.000Z", "blocks": [{"kind": "text", "text": "Go ahead"}]}, {"id": "m2", "threadId": "t1", "seq": 2, "role": "bot", "runId": "r1", "botId": "b1", "createdAt": "2026-01-01T09:00:00.000Z", "blocks": [{"kind": "subagent", "agentId": "a1", "name": "Researcher", "task": "Find three flights to Seoul", "status": "running", "progress": "Looking"}]}]}}
