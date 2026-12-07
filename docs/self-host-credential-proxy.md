@@ -47,6 +47,10 @@ If OneCLI refuses the credential, cannot be reached, or its setup fails, the com
 it and the bot is told why. The bot is told its calls go through OneCLI when a run starts with the
 credential saved.
 
+OneCLI Cloud's gateway is an HTTPS proxy, which `wget` and Python's `urllib` cannot use: their
+calls fail or hang. `curl`, Node `fetch` and Python `requests` work, and the bot is told to use
+them.
+
 Not covered: the bot's browser, server-side tools such as `web_fetch` and `secret_request`, routine
 checks that watch a command, a person's own computer, and computers with a native Windows shell.
 

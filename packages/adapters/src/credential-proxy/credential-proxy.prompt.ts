@@ -2,7 +2,7 @@ import { CONNECT_CREDENTIAL_PROXY } from "./credential-proxy.tool-definition.js"
 
 /** Told to a bot whose shell commands go through the proxy. */
 export function credentialProxyInstruction(proxy: string): string {
-  return `Your shell's HTTPS calls go through ${proxy}, which adds the API keys the user keeps there: call APIs and CLIs without a key, and don't ask the user for a key ${proxy} may hold. When a CLI insists on a key, give it a placeholder such as \`x\` (\`GH_TOKEN=x gh api user\`). When ${proxy} refuses a call, its answer says why and what the user can do.`;
+  return `Your shell's HTTPS calls go through ${proxy}, which adds the API keys the user keeps there: call APIs and CLIs without a key, and don't ask the user for a key ${proxy} may hold. When a CLI insists on a key, give it a placeholder such as \`x\` (\`GH_TOKEN=x gh api user\`). Make calls with \`curl\`, Node \`fetch\` or Python \`requests\`: \`wget\` and Python's \`urllib\` can fail or hang through ${proxy}. When ${proxy} refuses a call, its answer says why and what the user can do.`;
 }
 
 /** Why a shell command ran without the proxy. */
