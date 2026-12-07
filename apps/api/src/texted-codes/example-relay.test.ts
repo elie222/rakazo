@@ -121,6 +121,10 @@ describe("the example relay serving", () => {
       text: "Your sign-in code is 482913",
       at: new Date().toISOString(),
     };
+    // A text that could approve a payment stays on the device: it is never sent, then or later.
+    const payment = { ...text, text: "Approve the payment of 20.00 with code 735102" };
+    appendFileSync(inbox, `${JSON.stringify(payment)}\n`);
+    await vi.waitFor(() => expect(output()).toContain("kept for you to read"), { timeout: 10_000 });
     appendFileSync(inbox, `${JSON.stringify(text)}\n`);
     await vi.waitFor(() => expect(output()).toContain("no open code card"), { timeout: 10_000 });
     releaseCards?.();

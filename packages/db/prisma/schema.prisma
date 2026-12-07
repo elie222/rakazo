@@ -3074,9 +3074,8 @@ model TextedCodeUse {
   id       String    @id @default(cuid())
   /// The relay's keyed digest of the text, so the text itself is never known here.
   msgRef   String    @unique
-  /// The code card's message. None for a text only the person may read, which spends the text
-  /// and leaves the card open.
-  cardId   String?   @unique
+  /// The code card's message.
+  cardId   String    @unique
   relayId  String
   userId   String
   usedAt   DateTime  @default(now())

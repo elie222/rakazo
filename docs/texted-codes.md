@@ -40,9 +40,8 @@ remembers the sender for the card's site and this is the only card waiting. Othe
 offers it: "Use texts from {sender} for {site}?" **Use** types it and remembers the sender for the
 site; **Not now** drops it. A sender remembered for one site is never offered for another.
 
-A text that looks like it could approve a payment or an account change is never typed: the relay
-sends only a notice without the code, and the text is spent. The card stays open, for the person
-or for the sign-in text that follows.
+A relay keeps a text that looks like it could approve a payment or an account change to itself:
+its code never leaves the person's device.
 
 While a card that could take a code waits, the run keeps the bot's computer for up to 10 minutes,
 so another run can't use it in between.
@@ -66,11 +65,11 @@ relay sends at most 30 requests a minute.
   `hex(SHA-256(the card ids the relay has, sorted, joined by "\n"))`. When it matches, the server
   holds the request for up to 25 seconds, until a card opens.
 - `POST /api/v1/texted-codes/codes` with
-  `{"cardId","code"?,"msgRef","senderId","messageTime","method","boundHost"?,"iframeHost"?,"flags":{"sensitive"}}`:
+  `{"cardId","code","msgRef","senderId","messageTime","method","boundHost"?,"iframeHost"?}`:
   `{"status":"filled"|"offered"}` or `{"status":"refused","reason"}`. `msgRef` is the relay's
   keyed hex digest of the text, so the server can refuse a text it saw before without learning
   it. `method` is `origin_bound` (with `boundHost`, and `iframeHost` for an embedded page) or
-  `generic`. A sensitive text's notice has no `code`.
+  `generic`.
 
 Test vectors, with `Kreq` = 32 bytes of `0x11` and the Ed25519 seed = 32 bytes of `0x22`:
 

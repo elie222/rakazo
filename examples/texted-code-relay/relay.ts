@@ -24,14 +24,13 @@ type Text = { sender: string; text: string; at: string };
 type Window = { cardId: string; origin: string; since: string; until: string };
 type Delivery = {
   cardId: string;
-  code?: string;
+  code: string;
   msgRef: string;
   senderId: string;
   messageTime: string;
   method: "origin_bound" | "generic";
   boundHost?: string;
   iframeHost?: string;
-  flags: { sensitive: boolean };
 };
 
 const ARMED = "/api/v1/texted-codes/armed";
@@ -180,6 +179,9 @@ async function watchCards(config: Config, onChange: () => void): Promise<never> 
 async function deliver(config: Config, text: Text) {
   const read = readText(text.text);
   if (!read) return console.log(`text from ${text.sender}: no code`);
+  // A text that could approve a payment, a new device or a reset is left to the person: its code
+  // never leaves the device.
+  if (read.sensitive) return console.log(`text from ${text.sender}: kept for you to read`);
   const card = cardFor(windows, text, read);
   if (!card) {
     // The site may text the code before the bot's card opens, or before the relay has the cards.
@@ -189,8 +191,7 @@ async function deliver(config: Config, text: Text) {
   const refKey = Buffer.from(config.refKey, "base64url");
   const delivery: Delivery = {
     cardId: card.cardId,
-    // A sensitive text's code never leaves the device: the server is only told it came.
-    ...(read.sensitive ? {} : { code: read.code }),
+    code: read.code,
     msgRef: hmacHex(refKey, `${text.sender}\n${text.at}\n${text.text}`),
     senderId: text.sender,
     messageTime: new Date(text.at).toISOString(),
@@ -198,7 +199,6 @@ async function deliver(config: Config, text: Text) {
     ...(read.method === "origin_bound"
       ? { boundHost: read.boundHost, ...(read.iframeHost ? { iframeHost: read.iframeHost } : {}) }
       : {}),
-    flags: { sensitive: read.sensitive },
   };
   const body = JSON.stringify(delivery);
   let answer: Awaited<ReturnType<typeof signedRequest>> | undefined;

@@ -115,7 +115,6 @@ export const TEXTED_CODE_REFUSALS = [
   "host_mismatch",
   "rate",
   "sender_paired_elsewhere",
-  "sensitive",
   "adjacency",
   "computer_busy",
   "invalid",
@@ -123,18 +122,13 @@ export const TEXTED_CODE_REFUSALS = [
 export type TextedCodeRefusal = (typeof TEXTED_CODE_REFUSALS)[number];
 
 /**
- * One code the relay read from a text, as it posts it; for a text that could approve a payment or
- * an account change (`flags.sensitive`), a notice without the code. `msgRef` is the relay's keyed
- * digest of the text, so each text is used once without the server knowing which it was.
+ * One code the relay read from a text, as it posts it. `msgRef` is the relay's keyed digest of the
+ * text, so each text is used once without the server knowing which it was.
  */
 export const TextedCodeDeliverySchema = z
   .strictObject({
     cardId: z.string().regex(/^[\x21-\x7e]{1,128}$/),
-    /** Absent from a sensitive text's notice: such a code never leaves the person's device. */
-    code: z
-      .string()
-      .regex(/^[0-9]{4,8}$/)
-      .optional(),
+    code: z.string().regex(/^[0-9]{4,8}$/),
     msgRef: z.string().regex(/^[0-9a-f]{64}$/),
     senderId: z.string().min(1).max(32),
     messageTime: z.iso.datetime({ offset: false, precision: 3 }),
@@ -142,13 +136,10 @@ export const TextedCodeDeliverySchema = z
     /** Origin-bound texts only: the host the text names, and the frame's host when it names one. */
     boundHost: z.string().min(1).max(253).optional(),
     iframeHost: z.string().min(1).max(253).optional(),
-    flags: z.strictObject({ sensitive: z.boolean() }),
   })
-  .refine(
-    (delivery) =>
-      (delivery.method === "origin_bound"
-        ? delivery.boundHost !== undefined
-        : delivery.boundHost === undefined && delivery.iframeHost === undefined) &&
-      (delivery.code === undefined) === delivery.flags.sensitive,
+  .refine((delivery) =>
+    delivery.method === "origin_bound"
+      ? delivery.boundHost !== undefined
+      : delivery.boundHost === undefined && delivery.iframeHost === undefined,
   );
 export type TextedCodeDelivery = z.infer<typeof TextedCodeDeliverySchema>;

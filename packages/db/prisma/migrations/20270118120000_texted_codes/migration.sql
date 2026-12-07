@@ -25,7 +25,7 @@ CREATE TABLE "texted_code_senders" (
 CREATE TABLE "texted_code_uses" (
     "id" TEXT NOT NULL,
     "msgRef" TEXT NOT NULL,
-    "cardId" TEXT,
+    "cardId" TEXT NOT NULL,
     "relayId" TEXT NOT NULL,
     "userId" TEXT NOT NULL,
     "usedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,

@@ -483,7 +483,6 @@ describePostgres("texted codes from a paired relay (PostgreSQL)", () => {
     const body = {
       cardId: card.message.id,
       code: code(),
-      flags: { sensitive: false },
       messageTime: new Date().toISOString(),
       method: "generic",
       msgRef: randomBytes(32).toString("hex"),
@@ -954,8 +953,9 @@ describePostgres("texted codes from a paired relay (PostgreSQL)", () => {
     const capped = await codeCard(cy);
     expect(await post(cyRelay, capped)).toMatchObject({ status: "offered" });
     await system.textedCodeUse.createMany({
-      data: Array.from({ length: 6 }, () => ({
+      data: Array.from({ length: 6 }, (_, i) => ({
         msgRef: randomBytes(32).toString("hex"),
+        cardId: `capped-${i}-${cy.userId}`,
         relayId: cyRelay.relayId,
         userId: cy.userId,
         filledAt: new Date(),
@@ -991,67 +991,7 @@ describePostgres("texted codes from a paired relay (PostgreSQL)", () => {
     ).toBe(409);
   });
 
-  it("leaves a sensitive text to the person, and only offers when another card is open", async () => {
-    const ada = await person("ada");
-    const relay = await pair(ada);
-    await pairSender(ada, "FINCHBANK");
-    // A sensitive text arrives as a notice without its code, which never leaves the computer.
-    const notice = { code: undefined, flags: { sensitive: true } };
-    const cards = [await codeCard(ada), await codeCard(ada)];
-    const notices = [];
-    for (const [index, method] of [
-      { method: "generic" },
-      { method: "origin_bound", boundHost: HOST },
-    ].entries()) {
-      const result = await post(relay, cards[index]!, { ...method, ...notice });
-      expect(result).toMatchObject({ status: "refused", reason: "sensitive" });
-      notices.push(result.body);
-    }
-    for (const [index, card] of cards.entries()) {
-      // Never filled, never offered, never paired: the card waits for the person.
-      const untouched = await ask(card);
-      expect(untouched.status).toBe("pending");
-      expect(untouched.codeOffer).toBeUndefined();
-      expect(await offerSecret(ada, card)).toBeNull();
-      // Only the text is spent: the sign-in text that follows still reaches the card (filled, or
-      // offered while the other card is open too).
-      const { msgRef } = notices[index]!;
-      expect(await system.textedCodeUse.count({ where: { msgRef, cardId: null } })).toBe(1);
-      expect(await system.textedCodeUse.count({ where: { cardId: card.message.id } })).toBe(0);
-      expect(["filled", "offered"]).toContain((await post(relay, card)).status);
-    }
-    // A notice from before the login, or for another host, spends nothing.
-    const late = await codeCard(ada);
-    for (const [reason, overrides] of [
-      ["stale", { messageTime: new Date(Date.now() - 20 * MINUTE).toISOString() }],
-      ["host_mismatch", { method: "origin_bound", boundHost: "other.example.test" }],
-    ] as const) {
-      const result = await post(relay, late, { ...notice, ...overrides });
-      expect(result, reason).toMatchObject({ status: "refused", reason });
-      const spent = await system.textedCodeUse.count({ where: { msgRef: result.body.msgRef } });
-      expect(spent, reason).toBe(0);
-    }
-    expect(await post(relay, await codeCard(ada), { msgRef: notices[0]!.msgRef })).toMatchObject({
-      status: "refused",
-      reason: "used",
-    });
-    // A notice carrying a code, or a code-bearing text without one, is malformed.
-    const malformed = await codeCard(ada);
-    expect(await post(relay, malformed, { flags: { sensitive: true } })).toMatchObject({
-      status: "refused",
-      reason: "invalid",
-    });
-    expect(await post(relay, malformed, { code: undefined })).toMatchObject({
-      status: "refused",
-      reason: "invalid",
-    });
-    const cy = await person("cy");
-    const cyRelay = await pair(cy);
-    expect(await post(cyRelay, await codeCard(cy), notice)).toMatchObject({
-      status: "refused",
-      reason: "sensitive",
-    });
-    expect(await system.textedCodeSender.count({ where: { userId: cy.userId } })).toBe(0);
+  it("only offers a paired sender's code when another card is open, and needs a code", async () => {
     const bea = await person("bea");
     const beaRelay = await pair(bea);
     await pairSender(bea, "FINCHBANK");
@@ -1059,6 +999,10 @@ describePostgres("texted codes from a paired relay (PostgreSQL)", () => {
     await codeCard(bea);
     expect((await armed(beaRelay)).windows).toHaveLength(2);
     expect(await post(beaRelay, first)).toMatchObject({ status: "offered" });
+    expect(await post(beaRelay, await codeCard(bea), { code: undefined })).toMatchObject({
+      status: "refused",
+      reason: "invalid",
+    });
   });
 
   it("counts only runs the person can be shown to have started", async () => {
