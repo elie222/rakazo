@@ -3,6 +3,7 @@ import {
   ARTIFACT_NAME_MAX_LENGTH,
   attachmentMaxBytes,
   attachmentSizeLabel,
+  hasNoNulByte,
 } from "@rakazo/contracts";
 import { AttachmentValidationError, ClientError } from "@rakazo/core";
 import { createGroupRepos, createRepos, IsolationError, runAsTenant } from "@rakazo/db";
@@ -13,6 +14,7 @@ import { clientErrorStatus } from "../client-error-status.js";
 import { cancelBody } from "../http/http-body.js";
 import { crossSiteCookieGet, crossSiteCookieRequest } from "../http/rpc-route.js";
 import type { RouterDeps } from "../router.js";
+import { failedOnDatabaseOutage } from "../rpc-errors.js";
 import { createOwnedArtifactStream, openArtifactStream } from "./artifacts.js";
 
 const ARTIFACT_PATH = "/api/artifacts";
@@ -27,6 +29,8 @@ function fileNameHeader(request: Request) {
 }
 
 function failure(c: Context, error: unknown, action: string) {
+  // The app's error handler answers an outage with 503 and Retry-After.
+  if (failedOnDatabaseOutage(error)) throw error;
   if (error instanceof IsolationError || (error as NodeJS.ErrnoException)?.code === "ENOENT")
     return c.json({ error: "Not found" }, 404);
   if (error instanceof AttachmentValidationError) return c.json({ error: error.message }, 400);
@@ -62,7 +66,11 @@ export function mountArtifactHttpRoutes(
     return botId;
   }
 
+  /** The bot or group a request names; null when it names neither, both, or a NUL byte. */
   function readTarget(c: Context) {
+    // Postgres refuses NUL in text, which would surface as a server error.
+    const values = [...Object.values(c.req.query()), c.req.param("artifactId") ?? ""];
+    if (!values.every(hasNoNulByte)) return null;
     const botId = c.req.query("botId") || undefined;
     const groupId = c.req.query("groupId") || undefined;
     return Boolean(botId) === Boolean(groupId) ? null : { botId, groupId };
@@ -85,6 +93,7 @@ export function mountArtifactHttpRoutes(
         !request.body ||
         !target ||
         !name ||
+        !hasNoNulByte(name) ||
         name.length > ARTIFACT_NAME_MAX_LENGTH ||
         !mimeType ||
         (clientNonce?.length ?? 0) > 200
@@ -141,7 +150,13 @@ export function mountArtifactHttpRoutes(
         async pull(controller) {
           if (next.done) return controller.close();
           controller.enqueue(next.value);
-          next = await read();
+          try {
+            next = await read();
+          } catch (error) {
+            // The response has started, so this is the only record of a storage failure.
+            if (!request.signal.aborted) getLogger().error("artifact download failed", error);
+            throw error;
+          }
         },
         cancel: () => runAsTenant(actor, async () => void (await iterator.return?.())),
       });
