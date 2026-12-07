@@ -76,16 +76,15 @@ function Harness({
   const activeGroupId = useRef<string | undefined>(undefined);
   activeGroupId.current = inGroup ? id : undefined;
   const thread = {
+    view: null,
     snapshot: null,
-    commitSnapshot: () => undefined,
+    commitView: () => undefined,
     routines: [],
     setRoutines: () => undefined,
     routinesBotId: null,
     setRoutinesBotId: () => undefined,
-    expandedHistoryThread: useRef<string | null>(null),
     historyEpoch: useRef(0),
     messageScroll: useRef<HTMLDivElement>(null),
-    pinnedAroundRef: useRef(null),
   } as unknown as ThreadState;
   useMessageJump({
     rpc,

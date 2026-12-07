@@ -1,15 +1,21 @@
+import type { MessageBlock } from "@rakazo/contracts";
 import { describe, expect, it } from "vitest";
 import {
-  appendNewerThreadPage,
-  forwardProbeAfterPage,
-  leaveThreadWindow,
-  openThreadWindow,
-  prependThreadHistoryPage,
-  threadWindowMessages,
+  allThreadViewMessages,
+  appendJumpedNewerPage,
+  applyCachedSnapshot,
+  cacheableThreadSnapshot,
+  createThreadView,
+  leaveJumpedWindow,
+  openJumpedWindow,
+  prependJumpedOlderPage,
+  reconcileThreadViewRefresh,
   upsertMessageById,
+  visibleThreadMessages,
+  visibleThreadOlderCursor,
 } from "./message-pages.js";
 
-type Message = { id: string; seq?: number };
+type Message = { id: string; seq?: number; text?: string; blocks?: MessageBlock[] };
 
 const range = (from: number, to: number): Message[] =>
   Array.from({ length: to - from + 1 }, (_, index) => ({
@@ -29,119 +35,125 @@ const latest = () => ({
   messages: [...range(200, 299), { id: "progress:run" }],
 });
 
-describe("thread windows", () => {
-  it("opens an older page without showing the gap to the latest messages", () => {
-    const opened = openThreadWindow(latest(), page(25, 124));
+describe("thread views and jumped windows", () => {
+  it("opens an older page in a decoupled window while keeping live clean and cacheable", () => {
+    const base = createThreadView(latest(), "live");
+    const opened = openJumpedWindow(base, page(25, 124));
 
-    expect(opened.newerCursor).toBe(124);
-    expect(opened.snapshot.cursor).toBe(7);
-    expect(opened.snapshot.olderCursor).toBe(25);
-    expect(ids(threadWindowMessages(opened.snapshot.messages, opened.newerCursor))).toEqual(
-      ids(range(25, 124)),
-    );
+    expect(opened.live).toBe(base.live);
+    expect(opened.live.cursor).toBe(7);
+    expect(opened.live.olderCursor).toBe(200);
+    expect(opened.expandedHistory).toBe(false);
+    expect(opened.jumpedWindow).not.toBeNull();
+    expect(opened.jumpedWindow?.newerCursor).toBe(124);
+    expect(opened.jumpedWindow?.coveredThroughSeq).toBe(124);
+    expect(opened.jumpedWindow?.probeSeq).toBe(125);
+    expect(visibleThreadOlderCursor(opened)).toBe(25);
+    expect(ids(visibleThreadMessages(opened))).toEqual(ids(range(25, 124)));
+    expect(cacheableThreadSnapshot(opened)).toBe(base.live);
   });
 
-  it("joins a page that reaches the latest messages right away", () => {
-    const opened = openThreadWindow(latest(), page(150, 249));
+  it("bridges a page that reaches the latest messages right away", () => {
+    const opened = openJumpedWindow(createThreadView(latest(), "live"), page(150, 249));
 
-    expect(opened.newerCursor).toBeNull();
-    expect(ids(threadWindowMessages(opened.snapshot.messages, opened.newerCursor))).toEqual([
-      ...ids(range(150, 299)),
-      "progress:run",
-    ]);
+    expect(opened.jumpedWindow).toBeNull();
+    expect(opened.expandedHistory).toBe(true);
+    expect(opened.live.olderCursor).toBe(150);
+    expect(ids(visibleThreadMessages(opened))).toEqual([...ids(range(150, 299)), "progress:run"]);
   });
 
   it("pages forward to the latest messages without gaps, duplicates or early live rows", () => {
-    let window = openThreadWindow(latest(), page(25, 124));
+    let view = openJumpedWindow(createThreadView(latest(), "live"), page(25, 124));
     // A message created live while reading older history, before any forward page.
-    window = {
-      ...window,
-      snapshot: {
-        ...window.snapshot,
-        messages: upsertMessageById(window.snapshot.messages, { id: "live" }),
+    view = {
+      ...view,
+      live: {
+        ...view.live,
+        messages: upsertMessageById(view.live.messages, { id: "live" }),
       },
     };
-    expect(ids(threadWindowMessages(window.snapshot.messages, window.newerCursor))).not.toContain(
-      "live",
-    );
+    expect(ids(visibleThreadMessages(view))).not.toContain("live");
+    expect(ids(allThreadViewMessages(view))).toContain("live");
 
     // Pages come back centered on the requested seq, so each overlaps the last one.
-    window = appendNewerThreadPage(window.snapshot, window.newerCursor!, page(75, 174));
-    expect(window.newerCursor).toBe(174);
-    expect(ids(threadWindowMessages(window.snapshot.messages, window.newerCursor))).toEqual(
-      ids(range(25, 174)),
-    );
+    view = appendJumpedNewerPage(view, page(75, 174));
+    expect(view.jumpedWindow?.newerCursor).toBe(174);
+    expect(view.jumpedWindow?.coveredThroughSeq).toBe(174);
+    expect(view.jumpedWindow?.probeSeq).toBe(175);
+    expect(ids(visibleThreadMessages(view))).toEqual(ids(range(25, 174)));
 
-    window = appendNewerThreadPage(window.snapshot, window.newerCursor!, page(125, 224));
-    expect(window.newerCursor).toBeNull();
-    expect(ids(threadWindowMessages(window.snapshot.messages, window.newerCursor))).toEqual([
+    view = appendJumpedNewerPage(view, page(125, 224));
+    expect(view.jumpedWindow).toBeNull();
+    expect(view.expandedHistory).toBe(true);
+    expect(view.live.olderCursor).toBe(25);
+    expect(ids(visibleThreadMessages(view))).toEqual([
       ...ids(range(25, 299)),
       "progress:run",
       "live",
     ]);
   });
 
-  it("keeps the cursor when a forward page adds nothing past an unscanned gap", () => {
-    const opened = openThreadWindow(latest(), page(25, 124));
-    const next = appendNewerThreadPage(opened.snapshot, 124, page(74, 124), 174);
+  it("advances coveredThroughSeq and probeSeq across a hidden-row gap without showing unscanned rows", () => {
+    const opened = openJumpedWindow(createThreadView(latest(), "live"), page(25, 124));
+    const next = appendJumpedNewerPage(opened, page(74, 124), 174);
 
-    expect(next.newerCursor).toBe(124);
-    expect(next.snapshot).toBe(opened.snapshot);
-    expect(ids(threadWindowMessages(next.snapshot.messages, next.newerCursor))).toEqual(
-      ids(range(25, 124)),
-    );
+    expect(next.jumpedWindow?.newerCursor).toBe(124);
+    expect(next.jumpedWindow?.coveredThroughSeq).toBe(174);
+    expect(next.jumpedWindow?.probeSeq).toBe(175);
+    expect(next.live).toBe(opened.live);
+    expect(ids(visibleThreadMessages(next))).toEqual(ids(range(25, 124)));
   });
 
-  it("skips filtered seqs inside a page that still overlaps the cursor", () => {
-    const opened = openThreadWindow(latest(), page(25, 124));
-    const next = appendNewerThreadPage(opened.snapshot, 124, {
+  it("skips filtered seqs inside a page that still overlaps the covered range", () => {
+    const opened = openJumpedWindow(createThreadView(latest(), "live"), page(25, 124));
+    const next = appendJumpedNewerPage(opened, {
       threadId: "thread",
       messages: [...range(100, 124), ...range(126, 140)],
       olderCursor: 100,
     });
 
-    expect(next.newerCursor).toBe(140);
-    expect(ids(threadWindowMessages(next.snapshot.messages, next.newerCursor))).toEqual([
+    expect(next.jumpedWindow?.newerCursor).toBe(140);
+    expect(next.jumpedWindow?.coveredThroughSeq).toBe(140);
+    expect(next.jumpedWindow?.probeSeq).toBe(141);
+    expect(ids(visibleThreadMessages(next))).toEqual([
       ...ids(range(25, 124)),
       ...ids(range(126, 140)),
     ]);
   });
 
-  it("does not skip a gap to a page that starts past the cursor", () => {
-    const opened = openThreadWindow(latest(), page(25, 124));
-    const next = appendNewerThreadPage(opened.snapshot, 124, page(180, 190));
+  it("stalls and does not skip a gap to a disjoint page without coverage", () => {
+    const opened = openJumpedWindow(createThreadView(latest(), "live"), page(25, 124));
+    const next = appendJumpedNewerPage(opened, page(180, 190));
 
-    expect(next.newerCursor).toBe(124);
-    expect(ids(threadWindowMessages(next.snapshot.messages, next.newerCursor))).toEqual(
-      ids(range(25, 124)),
-    );
+    expect(next).toBe(opened);
+    expect(next.jumpedWindow?.newerCursor).toBe(124);
+    expect(ids(visibleThreadMessages(next))).toEqual(ids(range(25, 124)));
   });
 
-  it("moves the probe from cursor progress when the next page omits coverage", () => {
-    const first = forwardProbeAfterPage({
-      probe: 125,
-      newerCursor: 124,
-      nextCursor: 124,
-      reportedCoverage: 140,
-    });
-    expect(first).toEqual({ probe: 141, coverage: 140, stalled: false });
+  it("moves the probe from cursor progress when the next page after a hidden gap omits coverage", () => {
+    const opened = openJumpedWindow(createThreadView(latest(), "live"), page(25, 124));
+    const first = appendJumpedNewerPage(opened, page(74, 124), 140);
+    expect(first.jumpedWindow?.newerCursor).toBe(124);
+    expect(first.jumpedWindow?.coveredThroughSeq).toBe(140);
+    expect(first.jumpedWindow?.probeSeq).toBe(141);
 
-    const second = forwardProbeAfterPage({
-      probe: first.probe!,
-      newerCursor: 124,
-      nextCursor: 160,
-      reportedCoverage: null,
-      carriedCoverage: first.coverage,
-    });
-    expect(second).toEqual({ probe: 161, stalled: false });
+    const second = appendJumpedNewerPage(first, page(141, 160));
+    expect(second.jumpedWindow?.newerCursor).toBe(160);
+    expect(second.jumpedWindow?.coveredThroughSeq).toBe(160);
+    expect(second.jumpedWindow?.probeSeq).toBe(161);
+    expect(ids(visibleThreadMessages(second))).toEqual([
+      ...ids(range(25, 124)),
+      ...ids(range(141, 160)),
+    ]);
   });
 
-  it("joins once coverage reaches the latest snapshot, hidden rows included", () => {
-    const opened = openThreadWindow(latest(), page(25, 124));
-    const next = appendNewerThreadPage(opened.snapshot, 124, page(74, 124), 299);
+  it("bridges once coverage reaches the latest snapshot, hidden rows included", () => {
+    const opened = openJumpedWindow(createThreadView(latest(), "live"), page(25, 124));
+    const next = appendJumpedNewerPage(opened, page(74, 124), 299);
 
-    expect(next.newerCursor).toBeNull();
-    expect(ids(threadWindowMessages(next.snapshot.messages, next.newerCursor))).toEqual([
+    expect(next.jumpedWindow).toBeNull();
+    expect(next.expandedHistory).toBe(true);
+    expect(ids(visibleThreadMessages(next))).toEqual([
       ...ids(range(25, 124)),
       ...ids(range(200, 299)),
       "progress:run",
@@ -149,24 +161,183 @@ describe("thread windows", () => {
   });
 
   it("ignores a forward page from another thread", () => {
-    const opened = openThreadWindow(latest(), page(25, 124));
-    const next = appendNewerThreadPage(opened.snapshot, 124, {
+    const opened = openJumpedWindow(createThreadView(latest(), "live"), page(25, 124));
+    const next = appendJumpedNewerPage(opened, {
       ...page(125, 224),
       threadId: "cleared",
     });
 
-    expect(next).toEqual({ snapshot: opened.snapshot, newerCursor: 124 });
+    expect(next).toBe(opened);
   });
 
-  it("leaves the window for the latest messages and pages older history back in", () => {
-    const opened = openThreadWindow(latest(), page(25, 124));
-    const left = leaveThreadWindow(opened.snapshot, opened.newerCursor);
+  it("leaves the window for the latest messages without slicing and pages older history cleanly", () => {
+    const opened = openJumpedWindow(createThreadView(latest(), "live"), page(25, 124));
+    const left = leaveJumpedWindow(opened);
 
-    expect(ids(left.messages)).toEqual([...ids(range(200, 299)), "progress:run"]);
-    expect(left.olderCursor).toBe(200);
-    expect(ids(prependThreadHistoryPage(left, page(100, 199))!.messages).slice(0, 101)).toEqual(
-      ids(range(100, 200)),
+    expect(left.jumpedWindow).toBeNull();
+    expect(left.live).toBe(opened.live);
+    expect(ids(visibleThreadMessages(left))).toEqual([...ids(range(200, 299)), "progress:run"]);
+    expect(visibleThreadOlderCursor(left)).toBe(200);
+    const paged = prependJumpedOlderPage(left, page(100, 199));
+    expect(paged.expandedHistory).toBe(true);
+    expect(ids(visibleThreadMessages(paged)).slice(0, 101)).toEqual(ids(range(100, 200)));
+    expect(leaveJumpedWindow(left)).toBe(left);
+  });
+
+  it("never regresses source from live to cached and only caches live views", () => {
+    const cached = applyCachedSnapshot(null, { ...page(200, 299), cursor: 5 });
+    expect(cached.source).toBe("cached");
+    expect(cacheableThreadSnapshot(cached)).toBeNull();
+
+    const live = reconcileThreadViewRefresh(cached, latest(), true);
+    expect(live.source).toBe("live");
+    expect(cacheableThreadSnapshot(live)).toBe(live.live);
+
+    const lateCache = applyCachedSnapshot(live, { ...page(190, 250), cursor: 3 });
+    expect(lateCache).toBe(live);
+  });
+
+  it("refuses to drop olderCursor or introduce gaps when opening around empty/all-hidden live tails (CE1/CE2/CE3/CE4)", () => {
+    // CE1: empty/just-cleared live with olderCursor: null + newer page with olderCursor != null
+    const emptyLive = createThreadView(
+      { threadId: "thread", messages: [], olderCursor: null, cursor: 1 },
+      "live",
     );
-    expect(leaveThreadWindow(left, null)).toBe(left);
+    const ce1 = openJumpedWindow(emptyLive, { ...page(20, 29), olderCursor: 20 }, 29);
+    expect(ce1.jumpedWindow).toBeNull();
+    expect(ce1.live).toBe(emptyLive.live);
+
+    // CE2: all-hidden live tail (messages: [], olderCursor: 10) + disjoint future page [23..30]
+    const hiddenTail = createThreadView(
+      { threadId: "thread", messages: [], olderCursor: 10, cursor: 10 },
+      "live",
+    );
+    const ce2 = openJumpedWindow(hiddenTail, { ...page(23, 30), olderCursor: 23 }, 33);
+    expect(ce2.jumpedWindow).toBeNull();
+    expect(ce2.live).toBe(hiddenTail.live);
+
+    // CE3: empty around page past liveNewest must not clear live.olderCursor
+    const liveWithOlder = createThreadView(latest(), "live");
+    const ce3 = openJumpedWindow(
+      liveWithOlder,
+      { threadId: "thread", messages: [], olderCursor: null },
+      450,
+    );
+    expect(ce3.jumpedWindow).toBeNull();
+    expect(ce3.live.olderCursor).toBe(200);
+
+    // CE4: contiguous newer page with leading hidden rows (live=[18,19], hidden 20..24, page=[25,26] olderCursor=20)
+    const liveBeforeGap = createThreadView(
+      { threadId: "thread", messages: range(18, 19), olderCursor: 18, cursor: 19 },
+      "live",
+    );
+    const ce4 = openJumpedWindow(liveBeforeGap, { ...page(25, 26), olderCursor: 20 }, 26);
+    expect(ce4.jumpedWindow).toBeNull();
+    expect(ids(ce4.live.messages)).toEqual(["m18", "m19", "m25", "m26"]);
+    expect(ce4.live.olderCursor).toBe(18);
+  });
+
+  it("preserves expandedHistory, jumpedWindow, and skippedImageIds when refreshing from a cached view", () => {
+    type PageSnap = {
+      threadId: string;
+      messages: Message[];
+      olderCursor: number | null;
+      cursor: number;
+      skippedImageIds?: Record<string, readonly string[]>;
+    };
+    const cachedSnap: PageSnap = {
+      threadId: "thread",
+      messages: [
+        {
+          id: "m200",
+          seq: 200,
+          blocks: [{ kind: "image", artifactId: "a1", mimeType: "image/png", name: "a.png" }],
+        },
+        ...range(201, 205),
+      ],
+      olderCursor: 200,
+      cursor: 50,
+      skippedImageIds: { m200: ["a1"] },
+    };
+    const cachedExpanded = prependJumpedOlderPage(
+      applyCachedSnapshot(null, cachedSnap),
+      page(195, 199),
+    );
+    expect(cachedExpanded.source).toBe("cached");
+    expect(cachedExpanded.expandedHistory).toBe(true);
+
+    // Refresh with a lower cursor than the stale cache still promotes to live and retains contiguous history
+    const refreshed = reconcileThreadViewRefresh(
+      cachedExpanded,
+      {
+        threadId: "thread",
+        messages: [
+          {
+            id: "m200",
+            seq: 200,
+            blocks: [
+              { kind: "image" as const, artifactId: "a1", mimeType: "image/png", name: "a.png" },
+            ],
+          },
+          ...range(201, 206),
+        ],
+        olderCursor: 200,
+        cursor: 10,
+      },
+      true,
+    );
+    expect(refreshed.source).toBe("live");
+    expect(refreshed.expandedHistory).toBe(true);
+    expect(ids(refreshed.live.messages)).toEqual(ids(range(195, 206)));
+    expect(refreshed.live.skippedImageIds).toEqual({ m200: ["a1"] });
+
+    // Cached view with an open jumpedWindow keeps the jumpedWindow across the first live refresh
+    const cachedJumped = openJumpedWindow(
+      applyCachedSnapshot(null, { ...page(200, 205), cursor: 50 }),
+      page(10, 15),
+      15,
+    );
+    const refreshedJumped = reconcileThreadViewRefresh(
+      cachedJumped,
+      { ...page(200, 206), cursor: 10 },
+      true,
+    );
+    expect(refreshedJumped.source).toBe("live");
+    expect(refreshedJumped.jumpedWindow?.messages.map((m) => m.id)).toEqual(ids(range(10, 15)));
+  });
+
+  it("drops a pre-clear jumpedWindow when refresh returns olderCursor === null or a disjoint cached tail", () => {
+    // Live mode: server cleared thread and received 1 new message (olderCursor === null)
+    const liveJumped = openJumpedWindow(
+      createThreadView({ ...page(15, 20), cursor: 20 }, "live"),
+      page(0, 3),
+      3,
+    );
+    expect(liveJumped.jumpedWindow).not.toBeNull();
+    const afterLiveClear = reconcileThreadViewRefresh(
+      liveJumped,
+      { threadId: "thread", messages: [{ id: "m21", seq: 21 }], olderCursor: null, cursor: 22 },
+      true,
+    );
+    expect(afterLiveClear.jumpedWindow).toBeNull();
+    expect(afterLiveClear.expandedHistory).toBe(false);
+    expect(ids(afterLiveClear.live.messages)).toEqual(["m21"]);
+
+    // Cached mode: unsubscribed clear + burst > pageSize yields a disjoint recent snapshot
+    const cachedJumped = openJumpedWindow(
+      applyCachedSnapshot(null, { ...page(15, 20), cursor: 20 }),
+      page(0, 3),
+      3,
+    );
+    expect(cachedJumped.jumpedWindow).not.toBeNull();
+    const afterCachedBurstClear = reconcileThreadViewRefresh(
+      cachedJumped,
+      { ...page(30, 35), olderCursor: 30, cursor: 36 },
+      true,
+    );
+    expect(afterCachedBurstClear.source).toBe("live");
+    expect(afterCachedBurstClear.jumpedWindow).toBeNull();
+    expect(afterCachedBurstClear.expandedHistory).toBe(false);
+    expect(ids(afterCachedBurstClear.live.messages)).toEqual(ids(range(30, 35)));
   });
 });

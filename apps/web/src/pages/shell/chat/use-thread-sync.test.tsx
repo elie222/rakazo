@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import type { ComputerStatus, ProductEvent, ThreadSnapshot } from "@rakazo/contracts";
-import { runThreadSubscription } from "@rakazo/core";
+import { createThreadView, runThreadSubscription } from "@rakazo/core";
 import { deferred } from "@rakazo/core/test-async";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
@@ -47,19 +47,18 @@ function syncInput({
       skills: { list: { queryOptions: vi.fn() } },
     },
     thread: {
+      view: null,
+      viewRef: ref(null),
       snapshot: null,
-      snapshotRef: ref(null),
-      commitSnapshot,
-      updateSnapshot: vi.fn(),
+      commitView: (next: { live: ThreadSnapshot } | null) => commitSnapshot(next?.live ?? null),
+      updateView: vi.fn(),
       setRoutines: vi.fn(),
       setRoutinesBotId: vi.fn(),
       setTaughtSkills: vi.fn(),
       setTaughtSkillsBotId: vi.fn(),
       bootstrappedThread: ref(null),
-      expandedHistoryThread: ref(null),
       historyEpoch: ref(0),
       messageScroll: ref(null),
-      pinnedAroundRef: ref(null),
       resetHistory: vi.fn(),
     },
     computerState: {
@@ -524,7 +523,13 @@ it("anchors Load earlier on the first visible row, not the whole height delta", 
     height.now += 250;
     return page;
   });
-  const snapshot = { botId: "bot-1", threadId: "thread-1", olderCursor: "cursor-1" };
+  const snapshot = {
+    botId: "bot-1",
+    threadId: "thread-1",
+    olderCursor: 1,
+    messages: [],
+  } as unknown as ThreadSnapshot;
+  const view = createThreadView(snapshot, "live");
   const input = syncInput({
     inGroup: false,
     get: () => new Promise<ThreadSnapshot>(() => {}),
@@ -533,9 +538,10 @@ it("anchors Load earlier on the first visible row, not the whole height delta", 
   input.rpc = { threads: { get: input.rpc.threads.get, messages } } as never;
   input.thread = {
     ...input.thread,
-    snapshot: snapshot as never,
-    snapshotRef: ref(snapshot),
-    updateSnapshot: vi.fn(() => {
+    view,
+    viewRef: ref(view),
+    snapshot,
+    updateView: vi.fn(() => {
       // Prepending the older page grows the content above the reader by 400px.
       height.now += 400;
       rowBelow.offsetTop += 400;
@@ -580,7 +586,13 @@ it.each(["history reset", "different bot", "different group", "viewport replacem
     const scroll = ref(original as unknown as HTMLDivElement);
     const inGroup = change === "different group";
     const target = inGroup ? { groupId: "group-1" } : { botId: "bot-1" };
-    const snapshot = { ...target, threadId: "thread-1", olderCursor: "cursor-1" } as never;
+    const snapshot = {
+      ...target,
+      threadId: "thread-1",
+      olderCursor: 1,
+      messages: [],
+    } as unknown as ThreadSnapshot;
+    const view = createThreadView(snapshot, "live");
     const messages = vi.fn(async () => ({ threadId: "thread-1", messages: [], olderCursor: null }));
     const input = syncInput({
       inGroup,
@@ -590,9 +602,10 @@ it.each(["history reset", "different bot", "different group", "viewport replacem
     input.rpc = { threads: { get: input.rpc.threads.get, messages } } as never;
     input.thread = {
       ...input.thread,
+      view,
+      viewRef: ref(view),
       snapshot,
-      snapshotRef: ref(snapshot),
-      updateSnapshot: vi.fn(() => {
+      updateView: vi.fn(() => {
         original.scrollHeight += 200;
       }),
       messageScroll: scroll,
@@ -606,8 +619,8 @@ it.each(["history reset", "different bot", "different group", "viewport replacem
     try {
       await act(async () => root.render(createElement(Probe)));
       await act(async () => void (await controls.loadOlder()));
-      expect(messages).toHaveBeenCalledExactlyOnceWith({ ...target, before: "cursor-1" });
-      expect(input.thread.updateSnapshot).toHaveBeenCalledTimes(1);
+      expect(messages).toHaveBeenCalledExactlyOnceWith({ ...target, before: 1 });
+      expect(input.thread.updateView).toHaveBeenCalledTimes(1);
       expect(frames).toHaveLength(1);
 
       if (change === "history reset") input.thread.historyEpoch.current += 1;

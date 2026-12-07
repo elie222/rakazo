@@ -267,16 +267,7 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
     if (groupId) read.markGroupReadOnReply(groupId);
     else if (active) read.markBotReadIfVisible(active.id);
   }, [openChatWoke]);
-  const {
-    refreshThread,
-    refreshGroupThread,
-    refreshThreadRef,
-    refreshGroupThreadRef,
-    refreshActiveThread,
-    loadOlder,
-    loadingOlder,
-    terminalRunReceipts,
-  } = useThreadSync({
+  const threadSync = useThreadSync({
     rpc,
     queries,
     thread,
@@ -313,7 +304,7 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
     timezone: bootstrapMe?.timezone,
     inboundOrigin: bootstrapMe?.inboundOrigin,
     setBots,
-    refreshThread,
+    refreshThread: threadSync.refreshThread,
     openGroup: (id) => navigate(`/app/g/${id}`),
     setPanel,
     messageProviders: messagingProviders,
@@ -330,17 +321,7 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
     botId: inGroup ? undefined : active?.id,
     enabled: chatPreferences.composerModelPicker && !recordingSkill,
   });
-  const {
-    chatPanelOpen,
-    toggleChatPanel,
-    focusComposer,
-    registerQuoteShortcut,
-    shortcutsOpen,
-    setShortcutsOpen,
-    findOpen,
-    setFindOpen,
-    findInputRef,
-  } = useShellShortcutActions({
+  const shortcuts = useShellShortcutActions({
     botId,
     groupId,
     active,
@@ -364,7 +345,7 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
     setSidebarCollapsed: sidebar.setCollapsedPref,
     openSidebarSearch: () => search.setSearchOpen(true),
     modelShortcuts,
-    refreshThread,
+    refreshThread: threadSync.refreshThread,
   });
   const {
     settingsSpaceId,
@@ -381,7 +362,7 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
     spaces,
     currentSpaceId: selectedSpaceId() ?? bootstrapMe?.spaceId ?? null,
     initialBotsLoaded,
-    refreshActiveThread,
+    refreshActiveThread: threadSync.refreshActiveThread,
   });
 
   const openSpaceChat = useOpenSpaceChat({
@@ -399,7 +380,7 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
   useRailSpaceSwitch(openSpaceChat);
 
   const view = useTranscriptView({
-    snapshot,
+    thread,
     inGroup,
     groupId,
     active,
@@ -408,7 +389,7 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
     archivedBots,
     meId: userId,
   });
-  const { activeSnapshot, transcript, composerRunning } = view;
+  const { activeView, activeSnapshot, transcript, composerRunning } = view;
   const { composerMentionTargets, footerLogos, setFooterLogos } = useComposerMentions({
     rpc,
     queries,
@@ -474,8 +455,8 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
     activeGroupId,
     runStatus: snapshot?.run?.status,
     sandboxProvider: bootstrapMe?.sandboxProvider,
-    refreshThread,
-    refreshGroupThread: (id) => refreshGroupThreadRef.current(id),
+    refreshThread: threadSync.refreshThread,
+    refreshGroupThread: (id) => threadSync.refreshGroupThreadRef.current(id),
     onUpgrade: () => openSettings("billing"),
     onSendError: (message) => composer.setSendError(message),
   });
@@ -490,13 +471,14 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
     activeGroupId,
     botsRef,
     bootstrapMe,
+    activeView,
     activeSnapshot,
     navigate,
     refreshBots,
-    refreshThreadRef,
-    refreshGroupThreadRef,
-    updateSnapshot: thread.updateSnapshot,
-    terminalRunReceipts,
+    refreshThreadRef: threadSync.refreshThreadRef,
+    refreshGroupThreadRef: threadSync.refreshGroupThreadRef,
+    updateView: thread.updateView,
+    terminalRunReceipts: threadSync.terminalRunReceipts,
     computerRef: computerState.computerRef,
     commitComputer,
     clearReadBoundary: read.clearReadBoundary,
@@ -510,7 +492,7 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
     active,
     inGroup,
     activeBotId,
-    refreshThread,
+    refreshThread: threadSync.refreshThread,
     startRoutine,
     stopRun,
     setSendError: composer.setSendError,
@@ -544,7 +526,7 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
     bots,
     reorderRosterBot: roster.reorderRosterBot,
     refreshBots,
-    refreshGroupThread: (id) => refreshGroupThreadRef.current(id),
+    refreshGroupThread: (id) => threadSync.refreshGroupThreadRef.current(id),
     activeGroupId,
     setSendError: composer.setSendError,
   });
@@ -555,7 +537,7 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
     groupId,
     replyToMessage: composer.replyToMessage,
     addQuote: composer.addQuote,
-    focusComposer,
+    focusComposer: shortcuts.focusComposer,
     quoteBlocked: computerOpen || mobileSidebarOpen || Boolean(isMobileSidebar && panel),
     markBotUnread: read.markBotUnread,
     markGroupUnreadFrom: read.markGroupUnreadFrom,
@@ -571,7 +553,7 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
     queries,
     thread,
     activeBotId,
-    refreshThreadRef,
+    refreshThreadRef: threadSync.refreshThreadRef,
     closeComputer: () => setComputerOpen(false),
   });
 
@@ -581,7 +563,7 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
     onNewBot: () => dialogs.setCreateBotOpen(true),
     onNewGroup: () => setPanel("create-group"),
     onNewSpace: () => dialogs.setNewSpaceOpen(true),
-    onShortcuts: () => setShortcutsOpen(true),
+    onShortcuts: () => shortcuts.setShortcutsOpen(true),
     setOverlay,
     openSettings,
   });
@@ -641,7 +623,7 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
     >
       <ComputerUpdateProgress
         onCompleted={() => {
-          if (active) void refreshThread(active.id);
+          if (active) void threadSync.refreshThread(active.id);
         }}
       />
       {bootstrapMe !== undefined ? (
@@ -742,11 +724,11 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
         onJumpToMessage={jumpToReplyMessage}
         drawerOpen={mobileSidebarOpen}
         covered={panelCoversChat}
-        findOpen={findOpen}
-        findInputRef={findInputRef}
+        findOpen={shortcuts.findOpen}
+        findInputRef={shortcuts.findInputRef}
         onCloseFind={() => {
-          setFindOpen(false);
-          focusComposer();
+          shortcuts.setFindOpen(false);
+          shortcuts.focusComposer();
         }}
         header={
           <ChatHeader
@@ -758,9 +740,9 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
             meetingsEnabled={Boolean(bootstrapMe?.meetingsEnabled)}
             voiceReady={Boolean(voiceStatus?.ready)}
             inCall={Boolean(active) && call?.botId === active?.id}
-            panelOpen={chatPanelOpen}
+            panelOpen={shortcuts.chatPanelOpen}
             onOpenNavigation={() => setMobileSidebarOpen(true)}
-            onTogglePanel={toggleChatPanel}
+            onTogglePanel={shortcuts.toggleChatPanel}
             onCall={openCall}
           />
         }
@@ -814,24 +796,24 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
             markedUnreadMessageId={read.markedUnreadMessageId}
             showToolActivity={showToolActivity}
             unreadAfterSeq={read.unreadAfterSeq}
-            loadingOlder={loadingOlder}
+            loadingOlder={threadSync.loadingOlder}
             userBubble={userBubble}
             onCallBack={
               bootstrapMe?.phoneCallsEnabled && !inGroup && active
                 ? () => callBot(active)
                 : undefined
             }
-            onLoadOlder={loadOlder}
+            onLoadOlder={threadSync.loadOlder}
             onOpenBot={openBot}
             onAnswer={composer.answerMessage}
             onReply={replyToMessage}
             onMarkUnread={markMessageUnread}
             onQuote={quoteMessage}
-            onQuoteShortcutChange={registerQuoteShortcut}
+            onQuoteShortcutChange={shortcuts.registerQuoteShortcut}
             onReact={composer.reactToMessage}
             onJumpToMessage={jumpToReplyMessage}
             onOpenPeerMessages={openPeerMessages}
-            onRefresh={refreshActiveThread}
+            onRefresh={threadSync.refreshActiveThread}
             onBotChanged={refreshBots}
             onAddRoutine={addSkillRoutine}
             voiceReady={Boolean(voiceStatus?.ready)}
@@ -867,7 +849,7 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
         setGroups={setGroups}
         navigate={navigate}
         refreshBots={refreshBots}
-        refreshGroupThread={refreshGroupThread}
+        refreshGroupThread={threadSync.refreshGroupThread}
         discardChatAttachments={composer.discardThreadAttachments}
         onCoversChat={setPanelCoversChat}
         onOverlays={setPanelOverlays}
@@ -956,8 +938,8 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
       </Suspense>
 
       <KeyboardShortcutsDialog
-        open={shortcutsOpen}
-        onOpenChange={setShortcutsOpen}
+        open={shortcuts.shortcutsOpen}
+        onOpenChange={shortcuts.setShortcutsOpen}
         host={{ desktop: Boolean(desktopBridge()), apple: isApplePlatform() }}
         dictation={Boolean(bootstrapMe?.phoneCallsEnabled)}
         modelPicker={chatPreferences.composerModelPicker}

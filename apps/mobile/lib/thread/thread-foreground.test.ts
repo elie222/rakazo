@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import type * as CoreModule from "@rakazo/core";
-import { reduceThreadSnapshot } from "@rakazo/core";
+import { applyEventToThreadView, createThreadView } from "@rakazo/core";
 import { deferred } from "@rakazo/core/test-async";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
@@ -11,9 +11,10 @@ import { subscribeThread } from "../api/api-live";
 import type { MobileSnapshot } from "../api/mobile-types";
 import { hapticSuccess } from "../native/haptics";
 import { noteRunCompleted } from "../platform/store-review";
+import type { MobileThreadView } from "./thread-history";
 import type { ThreadJumpAnchor } from "./thread-jump";
 import { useThreadLiveSubscription } from "./thread-live";
-import type { PinnedThreadWindow } from "./thread-window";
+import type { PinnedScrollTarget } from "./thread-window";
 
 vi.mock("../api/api", () => ({
   rpc: vi.fn(),
@@ -23,7 +24,7 @@ vi.mock("../api/api-live", () => ({
 }));
 vi.mock("@rakazo/core", async (importOriginal) => ({
   ...(await importOriginal<typeof CoreModule>()),
-  reduceThreadSnapshot: vi.fn(),
+  applyEventToThreadView: vi.fn(),
 }));
 const session = vi.hoisted(() => ({ generation: 1 }));
 vi.mock("../api/session", () => ({ currentSessionGeneration: () => session.generation }));
@@ -52,20 +53,27 @@ afterEach(() => {
 
 describe("thread foreground subscription", () => {
   it("retains a trailing snapshot after a burst and skips it if history opens", async () => {
-    const snapshot = { cursor: 10 } as MobileSnapshot;
+    const snapshot = {
+      threadId: "thread-1",
+      cursor: 10,
+      messages: [],
+      olderCursor: null,
+      run: null,
+    } as unknown as MobileSnapshot;
+    const view = createThreadView(snapshot, "live");
     let deliver: (event: LiveEvent) => void = () => {};
     const pending = deferred<MobileSnapshot>();
     vi.mocked(subscribeThread).mockImplementation(async (_target, _cursor, onEvent, signal) => {
       deliver = onEvent as unknown as typeof deliver;
       await new Promise<void>((resolve) => signal?.addEventListener("abort", () => resolve()));
     });
-    vi.mocked(reduceThreadSnapshot).mockReturnValue(snapshot);
+    vi.mocked(applyEventToThreadView).mockImplementation((current) => current);
     const refresh = vi
       .fn()
       .mockResolvedValueOnce(snapshot)
       .mockReturnValueOnce(pending.promise)
       .mockResolvedValue(snapshot);
-    const expandedHistoryThread = ref<string | null>(null);
+    const viewRef = ref<MobileThreadView | null>(view);
     const refreshMentionBots = vi.fn(async () => {});
     const root = createRoot(document.createElement("div"));
     function Probe() {
@@ -76,16 +84,15 @@ describe("thread foreground subscription", () => {
         sessionEpoch: 1,
         userId: "user-1",
         historyEpoch: ref(0),
-        expandedHistoryThread,
-        pinnedAroundRef: ref(null),
+        pinnedScrollTarget: ref(null),
         jumpScrollTarget: ref(null),
         jumpAnchor: ref({ release: vi.fn() } as unknown as ThreadJumpAnchor),
-        snapRef: ref(snapshot),
+        viewRef,
         terminalRunIds: ref(new Set<string>()),
         readVisibleTarget: ref(null),
         showSavedThread: vi.fn(),
         refresh,
-        commitSnap: vi.fn(),
+        commitView: vi.fn(),
         setError: vi.fn(),
         refreshMentionBots,
         markReadIfVisible: vi.fn(),
@@ -104,10 +111,10 @@ describe("thread foreground subscription", () => {
     expect(refresh).toHaveBeenCalledTimes(2);
     // The guard is checked when the queued read starts, not just when it was requested.
     deliver({ type: "run.waiting_input", seq: 112 });
-    expandedHistoryThread.current = "thread-1";
+    viewRef.current = { ...view, expandedHistory: true };
     await act(async () => {});
     expect(refresh).toHaveBeenCalledTimes(2);
-    expandedHistoryThread.current = null;
+    viewRef.current = view;
     deliver({ type: "run.waiting_input", seq: 113 });
     session.generation += 1;
     await act(async () => {});
@@ -118,27 +125,33 @@ describe("thread foreground subscription", () => {
 
   it("keeps group member status right in older history, where no refresh corrects it", async () => {
     const actual = await vi.importActual<typeof CoreModule>("@rakazo/core");
-    vi.mocked(reduceThreadSnapshot).mockImplementation(actual.reduceThreadSnapshot);
+    vi.mocked(applyEventToThreadView).mockImplementation(actual.applyEventToThreadView);
     vi.mocked(rpc).mockResolvedValue({ cursor: 10, threadId: "thread-1" } as never);
     let deliver: (event: LiveEvent & { botId?: string; createdAt?: string }) => void = () => {};
     vi.mocked(subscribeThread).mockImplementation(async (_target, _cursor, onEvent, signal) => {
       deliver = onEvent as unknown as typeof deliver;
       await new Promise<void>((resolve) => signal?.addEventListener("abort", () => resolve()));
     });
-    const snapRef = ref<MobileSnapshot | null>({
-      groupId: "group-1",
-      threadId: "thread-1",
-      cursor: 10,
-      messages: [],
-      olderCursor: 1,
-      run: null,
-      activeRuns: [],
-      members: [{ botId: "bot-1", name: "Writer", color: "blue", status: "idle" }],
-    } as unknown as MobileSnapshot);
-    const commitSnap = vi.fn((next: MobileSnapshot | null) => {
-      snapRef.current = next;
+    const viewRef = ref<MobileThreadView | null>({
+      ...createThreadView(
+        {
+          groupId: "group-1",
+          threadId: "thread-1",
+          cursor: 10,
+          messages: [],
+          olderCursor: 1,
+          run: null,
+          activeRuns: [],
+          members: [{ botId: "bot-1", name: "Writer", color: "blue", status: "idle" }],
+        } as unknown as MobileSnapshot,
+        "live",
+      ),
+      expandedHistory: true,
     });
-    const refresh = vi.fn(async () => snapRef.current ?? undefined);
+    const commitView = vi.fn((next: MobileThreadView | null) => {
+      viewRef.current = next;
+    });
+    const refresh = vi.fn(async () => viewRef.current?.live ?? undefined);
     const root = createRoot(document.createElement("div"));
     function Probe() {
       useThreadLiveSubscription({
@@ -149,16 +162,15 @@ describe("thread foreground subscription", () => {
         sessionEpoch: 1,
         userId: "user-1",
         historyEpoch: ref(0),
-        expandedHistoryThread: ref<string | null>("thread-1"),
-        pinnedAroundRef: ref(null),
+        pinnedScrollTarget: ref(null),
         jumpScrollTarget: ref(null),
         jumpAnchor: ref({ release: vi.fn() } as unknown as ThreadJumpAnchor),
-        snapRef,
+        viewRef,
         terminalRunIds: ref(new Set<string>()),
         readVisibleTarget: ref(null),
         showSavedThread: vi.fn(),
         refresh,
-        commitSnap,
+        commitView,
         setError: vi.fn(),
         refreshMentionBots: vi.fn(async () => {}),
         markReadIfVisible: vi.fn(),
@@ -167,7 +179,7 @@ describe("thread foreground subscription", () => {
     }
     await act(async () => root.render(createElement(Probe)));
     refresh.mockClear();
-    const status = () => snapRef.current?.members?.[0]?.status;
+    const status = () => viewRef.current?.live.members?.[0]?.status;
 
     deliver({ type: "run.started", seq: 11, botId: "bot-1", runId: "run-1" });
     expect(status()).toBe("running");
@@ -184,7 +196,7 @@ describe("thread foreground subscription", () => {
     });
     await act(async () => {});
     expect(status()).toBe("idle");
-    expect(snapRef.current?.run).toBeNull();
+    expect(viewRef.current?.live.run).toBeNull();
     expect(hapticSuccess).toHaveBeenCalledTimes(1);
     expect(refresh).not.toHaveBeenCalled();
     act(() => root.unmount());
@@ -192,22 +204,29 @@ describe("thread foreground subscription", () => {
 
   it("confirms live completions once and suppresses failures, hidden chats and catch-up events", async () => {
     const actual = await vi.importActual<typeof CoreModule>("@rakazo/core");
-    vi.mocked(reduceThreadSnapshot).mockImplementation(actual.reduceThreadSnapshot);
+    vi.mocked(applyEventToThreadView).mockImplementation(actual.applyEventToThreadView);
     type Event = Parameters<Parameters<typeof subscribeThread>[2]>[0];
     let deliver: (event: Event) => void = () => {};
     vi.mocked(subscribeThread).mockImplementation(async (_target, _cursor, onEvent, signal) => {
       deliver = onEvent;
       await new Promise<void>((resolve) => signal?.addEventListener("abort", () => resolve()));
     });
-    const snapRef = ref<MobileSnapshot | null>({
-      botId: "bot-1",
-      threadId: "thread-1",
-      cursor: 10,
-      messages: [],
-      run: null,
-      activeRuns: [],
-    } as unknown as MobileSnapshot);
-    const refresh = vi.fn(async () => snapRef.current ?? undefined);
+    const viewRef = ref<MobileThreadView | null>({
+      ...createThreadView(
+        {
+          botId: "bot-1",
+          threadId: "thread-1",
+          cursor: 10,
+          messages: [],
+          olderCursor: null,
+          run: null,
+          activeRuns: [],
+        } as unknown as MobileSnapshot,
+        "live",
+      ),
+      expandedHistory: true,
+    });
+    const refresh = vi.fn(async () => viewRef.current?.live ?? undefined);
     let headCursor = 10;
     let pendingHead: Promise<{ cursor: number; threadId: string }> | undefined;
     vi.mocked(rpc).mockImplementation(
@@ -225,17 +244,16 @@ describe("thread foreground subscription", () => {
         sessionEpoch: 1,
         userId: "user-1",
         historyEpoch: ref(0),
-        expandedHistoryThread: ref("thread-1"),
-        pinnedAroundRef: ref(null),
+        pinnedScrollTarget: ref(null),
         jumpScrollTarget: ref(null),
         jumpAnchor: ref({ release: vi.fn() } as unknown as ThreadJumpAnchor),
-        snapRef,
+        viewRef,
         terminalRunIds: ref(new Set<string>()),
         readVisibleTarget: ref(null),
         showSavedThread: vi.fn(),
         refresh,
-        commitSnap: (next) => {
-          snapRef.current = next;
+        commitView: (next) => {
+          viewRef.current = next;
         },
         setError: vi.fn(),
         refreshMentionBots,
@@ -259,7 +277,7 @@ describe("thread foreground subscription", () => {
     deliver(event("thread.progress", 12, "run-1"));
     expect(hapticSuccess).not.toHaveBeenCalled();
     deliver(event("run.completed", 13, "run-1"));
-    expect(snapRef.current?.run).toBeNull();
+    expect(viewRef.current?.live.run).toBeNull();
     expect(hapticSuccess).toHaveBeenCalledTimes(1);
     deliver(event("run.completed", 13, "run-1"));
     deliver(event("run.completed", 14, "run-1"));
@@ -303,7 +321,7 @@ describe("thread foreground subscription", () => {
     async (retryHead) => {
       if (retryHead) vi.useFakeTimers();
       const actual = await vi.importActual<typeof CoreModule>("@rakazo/core");
-      vi.mocked(reduceThreadSnapshot).mockImplementation(actual.reduceThreadSnapshot);
+      vi.mocked(applyEventToThreadView).mockImplementation(actual.applyEventToThreadView);
       type Event = Parameters<Parameters<typeof subscribeThread>[2]>[0];
       let deliver: (event: Event) => void = () => {};
       const cursors: number[] = [];
@@ -329,9 +347,13 @@ describe("thread foreground subscription", () => {
         run: null,
         activeRuns: [],
       } as MobileSnapshot;
-      const snapRef = ref<MobileSnapshot | null>(snapshot);
-      const commitSnap = vi.fn((next: MobileSnapshot | null) => {
-        snapRef.current = next;
+      const initialView: MobileThreadView = {
+        ...createThreadView(snapshot, "live"),
+        expandedHistory: true,
+      };
+      const viewRef = ref<MobileThreadView | null>(initialView);
+      const commitView = vi.fn((next: MobileThreadView | null) => {
+        viewRef.current = next;
       });
       const refresh = vi.fn(() => initial.promise);
       const refreshMentionBots = vi.fn(async () => {});
@@ -346,16 +368,15 @@ describe("thread foreground subscription", () => {
           sessionEpoch: 1,
           userId: "user-1",
           historyEpoch: ref(0),
-          expandedHistoryThread: ref("thread-1"),
-          pinnedAroundRef: ref(null),
+          pinnedScrollTarget: ref(null),
           jumpScrollTarget: ref(null),
           jumpAnchor: ref({ release: vi.fn() } as unknown as ThreadJumpAnchor),
-          snapRef,
+          viewRef,
           terminalRunIds: ref(new Set<string>()),
           readVisibleTarget: ref(null),
           showSavedThread: vi.fn(),
           refresh,
-          commitSnap,
+          commitView,
           setError: vi.fn(),
           refreshMentionBots,
           markReadIfVisible,
@@ -379,7 +400,7 @@ describe("thread foreground subscription", () => {
         deliver(event("run.completed", 9, "historical-run"));
         deliver(event("run.started", 11, "covered-run"));
         deliver(event("run.completed", 12, "covered-run"));
-        expect(snapRef.current).toBe(snapshot);
+        expect(viewRef.current?.live).toBe(snapshot);
         await act(async () => root.render(createElement(Probe, { foreground: false })));
         vi.mocked(rpc).mockResolvedValue({ cursor: 15, threadId: "thread-1" } as never);
         await act(async () => root.render(createElement(Probe, { foreground: true })));
@@ -388,16 +409,16 @@ describe("thread foreground subscription", () => {
         deliver(event("run.completed", 14, "covered-run"));
         deliver(event("run.started", 15, "covered-run"));
         expect(hapticSuccess).toHaveBeenCalledTimes(1);
-        expect(reduceThreadSnapshot).not.toHaveBeenCalled();
-        expect(commitSnap).not.toHaveBeenCalled();
-        expect(snapRef.current).toBe(snapshot);
+        expect(applyEventToThreadView).not.toHaveBeenCalled();
+        expect(commitView).not.toHaveBeenCalled();
+        expect(viewRef.current?.live).toBe(snapshot);
         deliver(event("run.started", 16, "live-run"));
         deliver(event("run.completed", 17, "live-run"));
         expect(hapticSuccess).toHaveBeenCalledTimes(2);
-        expect(snapRef.current?.cursor).toBe(17);
-        expect(snapRef.current?.run).toBeNull();
-        expect(snapRef.current?.messages).toEqual(snapshot.messages);
-        expect(commitSnap).toHaveBeenCalledTimes(2);
+        expect(viewRef.current?.live.cursor).toBe(17);
+        expect(viewRef.current?.live.run).toBeNull();
+        expect(viewRef.current?.live.messages).toEqual(snapshot.messages);
+        expect(commitView).toHaveBeenCalledTimes(2);
       } finally {
         act(() => root.unmount());
       }
@@ -412,13 +433,19 @@ describe("thread foreground subscription", () => {
       await new Promise<void>((resolve) => signal?.addEventListener("abort", () => resolve()));
     });
     vi.mocked(rpc).mockResolvedValue({ cursor: 10, threadId: "thread-1" } as never);
-    const snapshot = { cursor: 17 } as MobileSnapshot;
-    const snapRef = ref<MobileSnapshot | null>(snapshot);
+    const snapshot = {
+      cursor: 17,
+      threadId: "thread-1",
+      messages: [],
+      olderCursor: null,
+      run: null,
+    } as unknown as MobileSnapshot;
+    const viewRef = ref<MobileThreadView | null>(createThreadView(snapshot, "live"));
     const readVisibleTarget = ref<string | null>("bot-1");
     const markReadIfVisible = vi.fn();
     const refreshMentionBots = vi.fn(async () => {});
     const refresh = vi.fn(async () => snapshot);
-    const commitSnap = vi.fn();
+    const commitView = vi.fn();
     const root = createRoot(document.createElement("div"));
     function Probe() {
       useThreadLiveSubscription({
@@ -429,16 +456,15 @@ describe("thread foreground subscription", () => {
         sessionEpoch: 1,
         userId: "user-1",
         historyEpoch: ref(0),
-        expandedHistoryThread: ref(null),
-        pinnedAroundRef: ref(null),
+        pinnedScrollTarget: ref(null),
         jumpScrollTarget: ref(null),
         jumpAnchor: ref({ release: vi.fn() } as unknown as ThreadJumpAnchor),
-        snapRef,
+        viewRef,
         terminalRunIds: ref(new Set<string>()),
         readVisibleTarget,
         showSavedThread: vi.fn(),
         refresh,
-        commitSnap,
+        commitView,
         setError: vi.fn(),
         refreshMentionBots,
         markReadIfVisible,
@@ -477,9 +503,9 @@ describe("thread foreground subscription", () => {
       expect(markReadIfVisible).toHaveBeenCalledTimes(2);
       deliver({ type: "bot.updated", seq: 16, botId: "bot-1", createdAt: "1970-01-01T00:00:00Z" });
       expect(refreshMentionBots).toHaveBeenCalledOnce();
-      expect(reduceThreadSnapshot).not.toHaveBeenCalled();
-      expect(commitSnap).not.toHaveBeenCalled();
-      expect(snapRef.current).toBe(snapshot);
+      expect(applyEventToThreadView).not.toHaveBeenCalled();
+      expect(commitView).not.toHaveBeenCalled();
+      expect(viewRef.current?.live).toBe(snapshot);
       expect(refresh).toHaveBeenCalledOnce();
     } finally {
       act(() => root.unmount());
@@ -491,7 +517,7 @@ describe("thread foreground subscription", () => {
     async (status) => {
       vi.useFakeTimers();
       const actual = await vi.importActual<typeof CoreModule>("@rakazo/core");
-      vi.mocked(reduceThreadSnapshot).mockImplementation(actual.reduceThreadSnapshot);
+      vi.mocked(applyEventToThreadView).mockImplementation(actual.applyEventToThreadView);
       type Event = Parameters<Parameters<typeof subscribeThread>[2]>[0];
       let deliver: (event: Event) => void = () => {};
       vi.mocked(subscribeThread).mockImplementation(async (_target, _cursor, onEvent, signal) => {
@@ -504,16 +530,22 @@ describe("thread foreground subscription", () => {
       vi.mocked(rpc)
         .mockImplementationOnce(async () => first.promise)
         .mockImplementation(async () => retry.promise as never);
-      const snapRef = ref<MobileSnapshot | null>({
-        botId: "bot-1",
-        threadId: "thread-1",
-        cursor: 10,
-        olderCursor: null,
-        messages: [],
-        run: null,
-        activeRuns: [],
-      } as MobileSnapshot);
-      const refresh = vi.fn(async () => snapRef.current ?? undefined);
+      const viewRef = ref<MobileThreadView | null>({
+        ...createThreadView(
+          {
+            botId: "bot-1",
+            threadId: "thread-1",
+            cursor: 10,
+            olderCursor: null,
+            messages: [],
+            run: null,
+            activeRuns: [],
+          } as MobileSnapshot,
+          "live",
+        ),
+        expandedHistory: true,
+      });
+      const refresh = vi.fn(async () => viewRef.current?.live ?? undefined);
       const root = createRoot(document.createElement("div"));
       function Probe() {
         useThreadLiveSubscription({
@@ -524,17 +556,16 @@ describe("thread foreground subscription", () => {
           sessionEpoch: 1,
           userId: "user-1",
           historyEpoch: ref(0),
-          expandedHistoryThread: ref("thread-1"),
-          pinnedAroundRef: ref(null),
+          pinnedScrollTarget: ref(null),
           jumpScrollTarget: ref(null),
           jumpAnchor: ref({ release: vi.fn() } as unknown as ThreadJumpAnchor),
-          snapRef,
+          viewRef,
           terminalRunIds: ref(new Set<string>()),
           readVisibleTarget: ref(null),
           showSavedThread: vi.fn(),
           refresh,
-          commitSnap: (next) => {
-            snapRef.current = next;
+          commitView: (next) => {
+            viewRef.current = next;
           },
           setError: vi.fn(),
           refreshMentionBots: vi.fn(async () => {}),
@@ -560,7 +591,7 @@ describe("thread foreground subscription", () => {
           expect.any(AbortSignal),
         );
         deliver(complete(11, "failed-window"));
-        expect(snapRef.current?.cursor).toBe(11);
+        expect(viewRef.current?.live.cursor).toBe(11);
         expect(hapticSuccess).not.toHaveBeenCalled();
         await act(async () => first.reject(Object.assign(new Error("Unavailable"), { status })));
         if (status === 403) {
@@ -592,7 +623,7 @@ describe("thread foreground subscription", () => {
   it("recovers feedback on a 500 ms connection without delaying live chat or refocusing", async () => {
     vi.useFakeTimers();
     const actual = await vi.importActual<typeof CoreModule>("@rakazo/core");
-    vi.mocked(reduceThreadSnapshot).mockImplementation(actual.reduceThreadSnapshot);
+    vi.mocked(applyEventToThreadView).mockImplementation(actual.applyEventToThreadView);
     type Event = Parameters<Parameters<typeof subscribeThread>[2]>[0];
     let deliver: (event: Event) => void = () => {};
     vi.mocked(subscribeThread).mockImplementation(async (_target, _cursor, onEvent, signal) => {
@@ -623,16 +654,22 @@ describe("thread foreground subscription", () => {
           options?.signal?.addEventListener("abort", cancel, { once: true });
         }) as never,
     );
-    const snapRef = ref<MobileSnapshot | null>({
-      botId: "bot-1",
-      threadId: "thread-1",
-      cursor: 10,
-      olderCursor: null,
-      messages: [],
-      run: null,
-      activeRuns: [],
-    } as MobileSnapshot);
-    const refresh = vi.fn(async () => snapRef.current ?? undefined);
+    const viewRef = ref<MobileThreadView | null>({
+      ...createThreadView(
+        {
+          botId: "bot-1",
+          threadId: "thread-1",
+          cursor: 10,
+          olderCursor: null,
+          messages: [],
+          run: null,
+          activeRuns: [],
+        } as MobileSnapshot,
+        "live",
+      ),
+      expandedHistory: true,
+    });
+    const refresh = vi.fn(async () => viewRef.current?.live ?? undefined);
     const refreshMentionBots = vi.fn(async () => {});
     const markReadIfVisible = vi.fn();
     const root = createRoot(document.createElement("div"));
@@ -645,17 +682,16 @@ describe("thread foreground subscription", () => {
         sessionEpoch: 1,
         userId: "user-1",
         historyEpoch: ref(0),
-        expandedHistoryThread: ref("thread-1"),
-        pinnedAroundRef: ref(null),
+        pinnedScrollTarget: ref(null),
         jumpScrollTarget: ref(null),
         jumpAnchor: ref({ release: vi.fn() } as unknown as ThreadJumpAnchor),
-        snapRef,
+        viewRef,
         terminalRunIds: ref(new Set<string>()),
         readVisibleTarget: ref(null),
         showSavedThread: vi.fn(),
         refresh,
-        commitSnap: (next) => {
-          snapRef.current = next;
+        commitView: (next) => {
+          viewRef.current = next;
         },
         setError: vi.fn(),
         refreshMentionBots,
@@ -684,7 +720,7 @@ describe("thread foreground subscription", () => {
       expect(hapticSuccess).toHaveBeenCalledTimes(2);
       expect(subscribeThread).toHaveBeenCalledTimes(1);
       expect(rpc).toHaveBeenCalledTimes(2);
-      expect(snapRef.current?.cursor).toBe(14);
+      expect(viewRef.current?.live.cursor).toBe(14);
     } finally {
       act(() => root.unmount());
     }
@@ -693,34 +729,53 @@ describe("thread foreground subscription", () => {
   it.each(["latest", "expanded", "search"])(
     "replays missed updates and clears in the %s window, but starts fresh for another chat",
     async (mode) => {
+      const actual = await vi.importActual<typeof CoreModule>("@rakazo/core");
       const applied: number[] = [];
       const cursors: number[] = [];
       let deliver: (event: LiveEvent) => void = () => {};
-      const snapshot = { cursor: 10 } as MobileSnapshot;
+      const snapshot = {
+        threadId: "thread-1",
+        cursor: 10,
+        olderCursor: null,
+        messages: [],
+        run: null,
+      } as unknown as MobileSnapshot;
       vi.mocked(rpc).mockImplementation(async () => snapshot as never);
       vi.mocked(subscribeThread).mockImplementation(async (_target, cursor, onEvent, signal) => {
         cursors.push(cursor);
         deliver = onEvent as unknown as typeof deliver;
         await new Promise<void>((resolve) => signal?.addEventListener("abort", () => resolve()));
       });
-      vi.mocked(reduceThreadSnapshot).mockImplementation((_snapshot, event) => {
+      vi.mocked(applyEventToThreadView).mockImplementation((current, event) => {
         applied.push(event.seq ?? -1);
-        return snapshot;
+        return actual.applyEventToThreadView(current, event);
       });
       const refresh = vi.fn(async () => snapshot);
       const refreshMentionBots = vi.fn(async () => undefined);
       const markReadIfVisible = vi.fn();
+      const initialView: MobileThreadView = {
+        ...createThreadView(snapshot, "live"),
+        expandedHistory: mode === "expanded",
+        jumpedWindow:
+          mode === "search"
+            ? {
+                threadId: "thread-1",
+                messages: [],
+                olderCursor: null,
+                newerCursor: 5,
+                coveredThroughSeq: 5,
+                probeSeq: 6,
+              }
+            : null,
+      };
       const refs = {
         historyEpoch: ref(0),
-        expandedHistoryThread: ref<string | null>(mode === "latest" ? null : "thread-1"),
-        pinnedAroundRef: ref<PinnedThreadWindow | null>(
-          mode === "search"
-            ? { messageId: "message-1", threadId: "thread-1", newerCursor: 5 }
-            : null,
+        pinnedScrollTarget: ref<PinnedScrollTarget | null>(
+          mode === "search" ? { messageId: "message-1", threadId: "thread-1" } : null,
         ),
         jumpScrollTarget: ref<string | null>(mode === "search" ? "message-1" : null),
         jumpAnchor: ref({ release: vi.fn() } as unknown as ThreadJumpAnchor),
-        snapRef: ref<MobileSnapshot | null>(snapshot),
+        viewRef: ref<MobileThreadView | null>(initialView),
         terminalRunIds: ref(new Set<string>()),
         readVisibleTarget: ref<string | null>(null),
       };
@@ -735,7 +790,9 @@ describe("thread foreground subscription", () => {
           ...refs,
           showSavedThread: vi.fn(),
           refresh,
-          commitSnap: vi.fn(),
+          commitView: (next) => {
+            refs.viewRef.current = next;
+          },
           setError: vi.fn(),
           refreshMentionBots,
           markReadIfVisible,
@@ -764,8 +821,9 @@ describe("thread foreground subscription", () => {
       deliver({ type: "thread.message.updated", seq: 13 });
       deliver({ type: "thread.cleared", seq: 14 });
       expect(applied).toEqual([11, 12, 13, 14]);
-      expect(refs.expandedHistoryThread.current).toBeNull();
-      expect(refs.pinnedAroundRef.current).toBeNull();
+      expect(refs.viewRef.current?.expandedHistory).toBe(false);
+      expect(refs.viewRef.current?.jumpedWindow).toBeNull();
+      expect(refs.pinnedScrollTarget.current).toBeNull();
       expect(refs.jumpScrollTarget.current).toBeNull();
       await render("bot-2", true);
       expect(cursors).toEqual([10, 12, 20]);

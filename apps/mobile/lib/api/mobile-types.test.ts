@@ -1,6 +1,11 @@
 vi.mock("../settings/ai-consent", () => ({ promptAiConsent: vi.fn() }));
 
-import { mergeThreadSnapshot, reduceThreadSnapshot } from "@rakazo/core";
+import {
+  createThreadView,
+  mergeThreadSnapshot,
+  prependJumpedOlderPage,
+  reduceThreadSnapshot,
+} from "@rakazo/core";
 import { deferred } from "@rakazo/core/test-async";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { threadRefreshDelayMs } from "../thread/refresh";
@@ -8,7 +13,6 @@ import type { MobileMessage, MobileSnapshot } from "./mobile-types.js";
 import {
   blockText,
   mobileThreadRefreshResult,
-  prependMobileMessagePage,
   shouldApplyMobileThreadRefresh,
 } from "./mobile-types.js";
 
@@ -162,7 +166,7 @@ describe("mobile thread event reduction", () => {
   it("prepends ordered history pages without duplicating the boundary message", () => {
     const initial = snapshot([mobileMessage("m-2", [], 2), mobileMessage("m-3", [], 3)], 2);
 
-    const next = prependMobileMessagePage(initial, {
+    const next = prependJumpedOlderPage(createThreadView(initial, "live"), {
       threadId: "thread-1",
       messages: [
         mobileMessage("m-0", [], 0),
@@ -170,7 +174,7 @@ describe("mobile thread event reduction", () => {
         mobileMessage("m-2", [], 2),
       ],
       olderCursor: null,
-    });
+    }).live;
 
     expect(next?.messages.map((item) => item.id)).toEqual(["m-0", "m-1", "m-2", "m-3"]);
     expect(next?.olderCursor).toBeNull();

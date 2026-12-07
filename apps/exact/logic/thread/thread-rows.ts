@@ -1,7 +1,13 @@
 import { artifactPreviewKind, MessageBlock } from "@rakazo/contracts";
 import { skippableMessageImages } from "@rakazo/core/attachment-mime";
 import type { LiveThreadMessage } from "@rakazo/core/live-thread";
-import { activeThreadRuns, isActive, threadWindowMessages } from "@rakazo/core/live-thread";
+import {
+  activeThreadRuns,
+  allThreadViewMessages,
+  isActive,
+  visibleThreadMessages,
+  visibleThreadOlderCursor,
+} from "@rakazo/core/live-thread";
 import { newestPageCards, pageCardSuperseded } from "@rakazo/core/page-links";
 import { speakable, speechFromBlocks } from "@rakazo/core/speech-text";
 import {
@@ -367,7 +373,7 @@ function messageRows(message: LiveThreadMessage, at: number, reading: Reading): 
 
 /** What a tool last said it is doing, for a run that has nothing else to show yet. */
 function liveActivity(thread: OpenThread): string {
-  const live = thread.snapshot?.messages.findLast((message) => message.id.startsWith("progress:"));
+  const live = thread.view?.live.messages.findLast((message) => message.id.startsWith("progress:"));
   const status = (live?.blocks as MessageBlock[] | undefined)?.findLast(
     (block) => block.kind === "progress" && block.activity === true,
   );
@@ -376,7 +382,7 @@ function liveActivity(thread: OpenThread): string {
 
 /** The pictures a chat shows that are not on this device yet. */
 export function missingPictures(thread: OpenThread): string[] {
-  const blocks = (thread.snapshot?.messages ?? []).flatMap(
+  const blocks = allThreadViewMessages(thread.view).flatMap(
     (message) => message.blocks as MessageBlock[],
   );
   return blocks.flatMap((block) =>
@@ -446,8 +452,8 @@ export function replyTargetLabel(
   botName: string,
   viewerId: string,
 ): string {
-  const snapshot = thread.snapshot;
-  const message = snapshot?.messages.find((entry) => entry.id === messageId);
+  const snapshot = thread.view?.live;
+  const message = allThreadViewMessages(thread.view).find((entry) => entry.id === messageId);
   if (!snapshot || !message) return "";
   const members = new Map((snapshot.members ?? []).map((member) => [member.botId, member]));
   const blocks = message.blocks as MessageBlock[];
@@ -467,16 +473,19 @@ export function replyTargetLabel(
 }
 
 function presentThread(thread: OpenThread) {
-  const all = thread.snapshot?.messages ?? [];
-  const messages = threadWindowMessages(all, thread.newerCursor);
+  const all = allThreadViewMessages(thread.view);
+  const messages = visibleThreadMessages(thread.view);
   const folded = foldPeerReplies(messages, { includePeerReceipts: true });
   const displayed = projectMessageReactions(folded.messages);
   return {
+    all,
     messages,
     folded,
     // Reactions that arrive live still count under a message in an older window.
     reactions:
-      thread.newerCursor === null ? displayed.reactions : projectMessageReactions(all).reactions,
+      thread.view?.jumpedWindow == null
+        ? displayed.reactions
+        : projectMessageReactions(all).reactions,
     visibleMessages: displayed.visibleMessages,
     exchanges: peerExchangeLines({ ...folded, messages: displayed.visibleMessages }),
   };
@@ -492,25 +501,27 @@ export function threadView(
   memberLooks?: ReadonlyMap<string, { color: string; avatarSet: string }>,
   presented = presentThread(thread),
 ): Thread {
-  const snapshot = thread.snapshot;
-  if (!snapshot) return emptyThread();
+  const snapshot = thread.view?.live;
+  if (!snapshot || !thread.view) return emptyThread();
+  const viewingHistory = thread.view.jumpedWindow !== null;
   // In a group each run of one bot's messages opens with who it is.
   const members = new Map((snapshot.members ?? []).map((member) => [member.botId, member]));
-  const { messages, visibleMessages, reactions, exchanges } = presented;
+  const { all, messages, visibleMessages, reactions, exchanges } = presented;
   const waitingComputerRuns = activeThreadRuns(snapshot).filter(
     (run) => run.status === "waiting_takeover",
   );
+  const askSnapshot = viewingHistory ? { ...snapshot, messages: [...all] } : snapshot;
   const reading: Reading = {
     // Until it is known who is signed in, no question is theirs to answer.
-    answerable: viewerId ? answerableAskMessageIds(snapshot, viewerId) : new Set(),
+    answerable: viewerId ? answerableAskMessageIds(askSnapshot, viewerId) : new Set(),
     waitingComputerRuns: new Set(waitingComputerRuns.map((run) => run.id)),
     answerableComputerRuns: new Set(
       waitingComputerRuns.filter((run) => viewerId && run.userId === viewerId).map((run) => run.id),
     ),
-    dismissable: viewerId ? dismissableAskMessageIds(snapshot, viewerId) : new Set(),
+    dismissable: viewerId ? dismissableAskMessageIds(askSnapshot, viewerId) : new Set(),
     answerShown: separateAskAnswers(messages as Parameters<typeof separateAskAnswers>[0]),
     newestPages: newestPageCards(
-      snapshot.messages.map(({ id, blocks }) => ({ id, blocks: blocks as MessageBlock[] })),
+      all.map(({ id, blocks }) => ({ id, blocks: blocks as MessageBlock[] })),
     ),
     settled: thread.settled,
     showToolActivity,
@@ -551,7 +562,7 @@ export function threadView(
           comment: comment ?? "",
         }));
       } else {
-        replyRow.reply = replyLine(message, snapshot.messages, members, botName, viewerId);
+        replyRow.reply = replyLine(message, all, members, botName, viewerId);
       }
     }
     if (actionable && !message.id.startsWith("progress:") && !message.id.startsWith("subagent:")) {
@@ -606,7 +617,7 @@ export function threadView(
   const last = rows.at(-1);
   const showsWork = last?.kind === "steps" && last.state === "live";
   // A run waiting on the person is not at work: its question is what shows.
-  if (thread.newerCursor === null && runs.some((run) => isRunWorking(run.status)) && !showsWork)
+  if (!viewingHistory && runs.some((run) => isRunWorking(run.status)) && !showsWork)
     rows.push({
       ...blankRow("working", "working", at || Date.now()),
       text: showToolActivity ? liveActivity(thread) : "",
@@ -618,8 +629,8 @@ export function threadView(
     working,
     error: failed ? normalizeRunError(failed.error ?? "", undefined, "en-US", at).summary : "",
     retryRunId: failed && canRetryRun(failed, viewerId) ? failed.id : "",
-    hasOlder: snapshot.olderCursor != null,
-    viewingHistory: thread.newerCursor !== null,
+    hasOlder: visibleThreadOlderCursor(thread.view) != null,
+    viewingHistory,
     lastId: rows.at(-1)?.id ?? "",
     latestMessageSeq:
       snapshot.messages.findLast(
@@ -648,7 +659,7 @@ export function locateMessageRow(
   )
     ? messageId
     : "";
-  if (direct || !thread.snapshot) return { rowId: direct?.id ?? "", revealedToolMessage };
+  if (direct || !thread.view) return { rowId: direct?.id ?? "", revealedToolMessage };
 
   const { folded, exchanges } = presented;
   const marker = jumpTargetId(folded, folded.markerOf.get(messageId) ?? messageId);

@@ -7,7 +7,8 @@ import {
 } from "@rakazo/contracts";
 import type { SlashActionId } from "@rakazo/core";
 import {
-  applyThreadSendReceipt,
+  allThreadViewMessages,
+  applySendReceiptToThreadView,
   attachmentsForThread,
   newClientId,
   pageReply,
@@ -178,7 +179,12 @@ export function useThreadSend({
   function followOwnSend() {
     // Writing in the chat means the user has caught up, so the "New" divider goes.
     markCaughtUp();
-    if (history.pinnedAroundRef.current || history.jumpScrollTarget.current) showLatest();
+    if (
+      history.viewRef.current?.jumpedWindow ||
+      history.pinnedScrollTarget.current ||
+      history.jumpScrollTarget.current
+    )
+      showLatest();
     scroll.follow(scroll.behavior.current.onOwnSend());
   }
 
@@ -227,7 +233,7 @@ export function useThreadSend({
     const groupTarget = plan.rerouteGroupId ?? initialGroupTarget;
     const botTarget = reroutedToGroup ? undefined : initialBotTarget;
     // As on the web: a page's reply goes to its card here, or names the page when none is loaded.
-    const messages = history.snapRef.current?.messages ?? [];
+    const messages = allThreadViewMessages(history.viewRef.current);
     const fromPage =
       plan.shouldSend && !reroutedToGroup
         ? pageReply(plan.trimmed, messages, replyPage.current, replyTarget?.id)
@@ -343,12 +349,12 @@ export function useThreadSend({
       // Show the accepted run right away, but only where a refresh follows: if the run already
       // finished and its terminal event was missed, that refresh drops the queued run shown here.
       if (botTarget && attempt.acceptedRun) {
-        const shown = history.snapRef.current;
+        const shown = history.viewRef.current;
         const receipt = { botId: botTarget, ...attempt.acceptedRun };
-        const next = applyThreadSendReceipt(shown, receipt, history.terminalRunIds.current);
-        if (next !== shown) history.commitSnap(next);
+        const next = applySendReceiptToThreadView(shown, receipt, history.terminalRunIds.current);
+        if (next !== shown) history.commitView(next);
       }
-      if (history.pinnedAroundRef.current) showLatest();
+      if (history.pinnedScrollTarget.current || history.viewRef.current?.jumpedWindow) showLatest();
       void refresh().catch(() => undefined);
     }
   }

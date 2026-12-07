@@ -88,6 +88,9 @@ export const Transcript = memo(function Transcript({
   meId,
   showToolActivity,
   olderCursor,
+  viewingHistory = false,
+  newerMessages,
+  onLeaveHistory,
   unreadAfterSeq,
   loadingOlder,
   answerableAskIds,
@@ -133,6 +136,12 @@ export const Transcript = memo(function Transcript({
   meId?: string;
   showToolActivity: boolean;
   olderCursor: number | null;
+  /** Whether the transcript is showing a decoupled historical jumped window. */
+  viewingHistory?: boolean;
+  /** Live messages after a jumped window, used for page supersession and live reactions. */
+  newerMessages?: readonly ThreadMessage[];
+  /** Leaves an open jumped window and returns to the live tail. */
+  onLeaveHistory?: () => void;
   /** The seq read up to when this chat opened; null when nothing was unread. */
   unreadAfterSeq: number | null;
   loadingOlder: boolean;
@@ -256,7 +265,7 @@ export const Transcript = memo(function Transcript({
   }, [messages]);
   const committedPages = useRef<ReturnType<typeof projectPageCards> | null>(null);
   const pageView = useMemo(() => {
-    const view = projectPageCards(mentionView.visibleMessages);
+    const view = projectPageCards(mentionView.visibleMessages, newerMessages);
     const committed = committedPages.current;
     if (!committed) return view;
     for (const [id, pages] of view.pages) {
@@ -270,7 +279,7 @@ export const Transcript = memo(function Transcript({
     }
     if (committed.cardsKey === view.cardsKey) view.isSuperseded = committed.isSuperseded;
     return view;
-  }, [mentionView]);
+  }, [mentionView, newerMessages]);
   // A progress tick rebuilds these views. The jump still reads the latest folds, without a new
   // callback that would rerender every memoized message.
   const foldViews = useRef({ mentionView, pageView });
@@ -287,7 +296,14 @@ export const Transcript = memo(function Transcript({
     },
     [onJumpToMessage],
   );
-  const reactionView = useMemo(() => projectMessageReactions(pageView.visibleMessages), [pageView]);
+  const reactionView = useMemo(() => {
+    const displayed = projectMessageReactions(pageView.visibleMessages);
+    if (!newerMessages?.length) return displayed;
+    return {
+      ...displayed,
+      reactions: projectMessageReactions([...pageView.visibleMessages, ...newerMessages]).reactions,
+    };
+  }, [pageView, newerMessages]);
   const separateAnswers = useMemo(
     () => separateAskAnswers(reactionView.visibleMessages),
     [reactionView.visibleMessages],
@@ -469,6 +485,16 @@ export const Transcript = memo(function Transcript({
   }, [scrollRef]);
 
   const jumpToLatest = useCallback(() => {
+    if (viewingHistory && onLeaveHistory) {
+      onLeaveHistory();
+      previewWheelTop.current = null;
+      following.current = true;
+      messagesBeforeReply.current = null;
+      heldAt.current = null;
+      autoScrolling.current = false;
+      setAtEnd(true);
+      return;
+    }
     const element = scrollRef.current;
     if (!element) return;
     const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -484,7 +510,7 @@ export const Transcript = memo(function Transcript({
     });
     // Fallback only: onScroll clears autoScrolling once near-end is reached.
     setAutoScrollFallback({ ms: reducedMotion ? 0 : 2_000 });
-  }, [scrollRef]);
+  }, [onLeaveHistory, scrollRef, viewingHistory]);
   useTimeout(
     () => {
       autoScrolling.current = false;
@@ -580,10 +606,10 @@ export const Transcript = memo(function Transcript({
 
   useLayoutEffect(() => {
     const button = jumpButtonRef.current;
-    if (atEnd && button && document.activeElement === button) {
+    if (atEnd && !viewingHistory && button && document.activeElement === button) {
       button.blur();
     }
-  }, [atEnd]);
+  }, [atEnd, viewingHistory]);
 
   const loadOlder = useCallback(() => {
     const wasFollowing = following.current;
@@ -839,6 +865,7 @@ export const Transcript = memo(function Transcript({
             );
           })}
           {running &&
+          !viewingHistory &&
           !messages.some(
             (message) => message.id.startsWith("progress:") && liveMessageComposing(message.blocks),
           ) ? (
@@ -855,11 +882,13 @@ export const Transcript = memo(function Transcript({
         variant="floating"
         size="icon-lg"
         aria-label={t`Jump to latest`}
-        aria-hidden={atEnd}
-        tabIndex={atEnd ? -1 : 0}
+        aria-hidden={atEnd && !viewingHistory}
+        tabIndex={atEnd && !viewingHistory ? -1 : 0}
         onClick={jumpToLatest}
         className={`absolute bottom-11 left-1/2 z-20 -translate-x-1/2 shadow-md transition-[opacity,transform,background-color] duration-200 ease-[cubic-bezier(.22,1,.36,1)] motion-reduce:transition-none ${
-          atEnd ? "pointer-events-none translate-y-2 opacity-0" : "translate-y-0 opacity-100"
+          atEnd && !viewingHistory
+            ? "pointer-events-none translate-y-2 opacity-0"
+            : "translate-y-0 opacity-100"
         }`}
       >
         <ArrowDown strokeWidth={1.8} className="size-[17px]" />

@@ -8,7 +8,7 @@ import { keepMadeFile } from "./attachments.ts";
 import { peerChartHistory } from "./peer-chat.ts";
 import { rowBlock } from "./thread-rows.ts";
 import type { OpenThread } from "./thread-store.ts";
-import { openThread } from "./thread-store.ts";
+import { openThread, threadAllMessages } from "./thread-store.ts";
 
 type Chart = Extract<MessageBlock, { kind: "chart" }>;
 type Theme = "light" | "dark";
@@ -155,7 +155,7 @@ export const chartSources: Pick<Sources, "chartFrames" | "peerChartFrames" | "re
       const chat = `${kind}:${chatId}`;
       if (!rowIds.length) return { chat, items: [] };
       const thread = openThread(kind, chatId);
-      const messages = new Map(thread.snapshot?.messages.map((message) => [message.id, message]));
+      const messages = new Map(threadAllMessages(thread).map((message) => [message.id, message]));
       const items = await Promise.all(
         rowIds.map((rowId) => {
           const { messageId, index } = rowBlock(rowId);

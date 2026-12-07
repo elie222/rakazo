@@ -12,17 +12,17 @@ import {
 } from "@rakazo/core/import-setup";
 import type { LiveThreadMessage, ThreadSnapshotEvent } from "@rakazo/core/live-thread";
 import {
-  appendNewerThreadPage,
-  applyThreadSendReceipt,
-  forwardProbeAfterPage,
-  leaveThreadWindow,
-  mergeThreadSnapshot,
+  appendJumpedNewerPage,
+  applyEventToThreadView,
+  applySendReceiptToThreadView,
+  leaveJumpedWindow,
   needsThreadSnapshotAfterEvent,
-  openThreadWindow,
-  prependThreadHistoryPage,
-  recordThreadImageSkips,
-  reduceThreadSnapshot,
+  openJumpedWindow,
+  prependJumpedOlderPage,
+  reconcileThreadViewRefresh,
+  recordThreadViewImageSkips,
   rememberTerminalRun,
+  visibleThreadOlderCursor,
 } from "@rakazo/core/live-thread";
 import { pageReply } from "@rakazo/core/page-links";
 import {
@@ -63,6 +63,8 @@ import {
   invalidateThreadHistory,
   openThread,
   rememberViewer,
+  threadAllMessages,
+  threadLiveSnapshot,
   threadTarget,
   viewer,
 } from "./thread-store.ts";
@@ -76,10 +78,8 @@ const READY_TO_OPEN = -1;
 
 function leaveHistory(thread: OpenThread): void {
   thread.historyEpoch += 1;
-  if (!thread.snapshot || thread.newerCursor === null) return;
-  thread.snapshot = leaveThreadWindow(thread.snapshot, thread.newerCursor);
-  thread.newerCursor = null;
-  thread.newerProbe = undefined;
+  if (!thread.view?.jumpedWindow) return;
+  thread.view = leaveJumpedWindow(thread.view);
   thread.seq += 1;
 }
 
@@ -127,17 +127,17 @@ async function readSnapshot(
   ]);
   if (thread.cleared !== cleared) return;
   // Pages the reader already loaded stay; a snapshot older than what the events built is dropped.
-  const previous = thread.snapshot;
+  const previous = thread.view;
   const groupChange = thread.groupChange;
   // A thread read already in flight cannot undo a group change the server has accepted.
   const group = groupChange && request <= groupChange.request ? groupChange.fields : undefined;
   if (!group) thread.groupChange = undefined;
-  thread.snapshot = mergeThreadSnapshot(
+  thread.view = reconcileThreadViewRefresh(
     previous,
-    { ...next, ...group, spaceId: next.spaceId ?? space ?? previous?.spaceId },
+    { ...next, ...group, spaceId: next.spaceId ?? space ?? previous?.live.spaceId },
     true,
   );
-  if (thread.snapshot !== previous) thread.snapshotResponse = request;
+  if (thread.view !== previous) thread.snapshotResponse = request;
   thread.stale = false;
   thread.seq += 1;
 }
@@ -149,7 +149,7 @@ const snapshotReads = new Map<OpenThread, { cleared: number; read: Promise<void>
  * before the chat was cleared is not shared: a new one asks for what the chat holds now.
  */
 async function fresh(store: Store, kind: string, id: string, thread: OpenThread): Promise<void> {
-  if (thread.snapshot && !thread.stale) return;
+  if (thread.view && !thread.stale) return;
   let pending = snapshotReads.get(thread);
   if (!pending || pending.cleared !== thread.cleared) {
     const started = {
@@ -174,7 +174,7 @@ const live = (thread: OpenThread) => ({
 function findRowCard(store: Store, kind: string, id: string, rowId: string) {
   const thread = openThread(kind, id);
   const { messageId, index } = rowBlock(rowId);
-  const message = thread.snapshot?.messages.find((entry) => entry.id === messageId);
+  const message = threadAllMessages(thread).find((entry) => entry.id === messageId);
   const block = message?.blocks[index];
   if (!message || !block) return;
   return {
@@ -185,7 +185,7 @@ function findRowCard(store: Store, kind: string, id: string, rowId: string) {
     message,
     block,
     rowId,
-    threadId: message.threadId ?? thread.snapshot?.threadId ?? "",
+    threadId: message.threadId ?? threadLiveSnapshot(thread)?.threadId ?? "",
   };
 }
 
@@ -198,7 +198,7 @@ function rowCard(store: Store, kind: string, id: string, rowId: string) {
 async function readSetupMarks(store: Store, kind: string, id: string, rowId: string) {
   const thread = openThread(kind, id);
   const { messageId, index } = rowBlock(rowId);
-  const message = thread.snapshot?.messages.find((entry) => entry.id === messageId);
+  const message = threadAllMessages(thread).find((entry) => entry.id === messageId);
   const parsed = MessageBlock.safeParse(message?.blocks[index]);
   const botId = message?.botId ?? (kind === "bot" ? id : "");
   const empty = { rowId, complete: false, done: [] };
@@ -209,7 +209,7 @@ async function readSetupMarks(store: Store, kind: string, id: string, rowId: str
   const state = await bestEffort(
     "import setup state",
     rpc(store, "bots/importSetupState", importSetupStateInput(botId, block), {
-      space: thread.snapshot?.spaceId,
+      space: threadLiveSnapshot(thread)?.spaceId,
     }),
   );
   if (!state) return empty;
@@ -256,7 +256,7 @@ export const threadSources: Pick<
     const thread = openThread(kind, id);
     await fresh(store, kind, id, thread);
     const memberLooks =
-      kind === "group" && rosterSpace === thread.snapshot?.spaceId
+      kind === "group" && rosterSpace === threadLiveSnapshot(thread)?.spaceId
         ? new Map(groupRoster.map((bot) => [bot.id, bot]))
         : undefined;
     return threadView(
@@ -278,7 +278,7 @@ export const threadSources: Pick<
   // again to open the stream, which replays what followed and stays open.
   threadLive: async ([kind, id, _attempt], store) => {
     const thread = openThread(kind, id);
-    if (!thread.snapshot) {
+    if (!thread.view) {
       await fresh(store, kind, id, thread);
       thread.endStatus = READY_TO_OPEN;
       return live(thread);
@@ -302,14 +302,14 @@ export const threadSources: Pick<
       "threads/subscribe",
       // One event before the cursor is replayed and ignored, so the stream answers as it opens
       // rather than at the next event.
-      { ...threadTarget(kind, id), cursor: Math.max(-1, thread.snapshot.cursor - 1) },
+      { ...threadTarget(kind, id), cursor: Math.max(-1, thread.view.live.cursor - 1) },
       {
         onEvent: (event) => {
           const threadEvent = event as ThreadSnapshotEvent;
           rememberTerminalRun(thread.terminalRuns, threadEvent);
-          const before = thread.snapshot;
-          thread.snapshot = reduceThreadSnapshot(before, threadEvent);
-          if (threadEvent.type === "thread.cleared" && thread.snapshot !== before)
+          const before = thread.view;
+          thread.view = before ? applyEventToThreadView(before, threadEvent) : null;
+          if (threadEvent.type === "thread.cleared" && thread.view !== before)
             invalidateThreadHistory(thread);
           if (needsThreadSnapshotAfterEvent(threadEvent)) thread.stale = true;
           thread.seq += 1;
@@ -347,7 +347,7 @@ export const threadSources: Pick<
   quoteSelection: async ([kind, id, messageId, hint]) => {
     let quote: string | undefined;
     const answer = await reply(async () => {
-      const message = openThread(kind, id).snapshot?.messages.find(
+      const message = threadAllMessages(openThread(kind, id)).find(
         (entry) => entry.id === messageId,
       );
       if (!message) throw new Refusal("That passage can’t be quoted.");
@@ -393,7 +393,7 @@ export const threadSources: Pick<
       }
       scope.requireSignedIn();
       const page = pageId ? { id: pageId, title: pageTitle } : null;
-      const composed = pageReply(text, thread.snapshot?.messages ?? [], page, replyTo);
+      const composed = pageReply(text, threadAllMessages(thread), page, replyTo);
       const receipt = await rpc(
         store,
         "threads/send",
@@ -419,8 +419,8 @@ export const threadSources: Pick<
       );
       if (!scope.signedIn()) return;
       leaveHistory(thread);
-      thread.snapshot = applyThreadSendReceipt(
-        thread.snapshot,
+      thread.view = applySendReceiptToThreadView(
+        thread.view,
         { botId: id, runId: receipt.runId, taskId: receipt.taskId },
         thread.terminalRuns,
       );
@@ -434,12 +434,19 @@ export const threadSources: Pick<
   loadOlder: ([kind, id], store) =>
     reply(async () => {
       const thread = openThread(kind, id);
-      const before = thread.snapshot?.olderCursor;
+      const before = visibleThreadOlderCursor(thread.view);
       if (before == null) return;
       const epoch = thread.historyEpoch;
+      const wasJumped = Boolean(thread.view?.jumpedWindow);
       const page = await rpc(store, "threads/messages", { ...threadTarget(kind, id), before });
-      if (epoch !== thread.historyEpoch || before !== thread.snapshot?.olderCursor) return;
-      thread.snapshot = prependThreadHistoryPage(thread.snapshot, page);
+      if (
+        epoch !== thread.historyEpoch ||
+        before !== visibleThreadOlderCursor(thread.view) ||
+        Boolean(thread.view?.jumpedWindow) !== wasJumped ||
+        !thread.view
+      )
+        return;
+      thread.view = prependJumpedOlderPage(thread.view, page);
       thread.seq += 1;
     }),
 
@@ -449,25 +456,23 @@ export const threadSources: Pick<
       const thread = openThread(kind, id);
       const epoch = ++thread.historyEpoch;
       await fresh(store, kind, id, thread);
-      if (epoch !== thread.historyEpoch || !thread.snapshot) return;
+      if (epoch !== thread.historyEpoch || !thread.view) return;
       found = locateMessageRow(thread, messageId, viewer());
       if (found.rowId) return;
-      const before = thread.snapshot.messages;
+      const before = threadAllMessages(thread);
       const page = await rpc(store, "threads/messages", {
         ...threadTarget(kind, id),
         around: { messageId },
       });
-      if (epoch !== thread.historyEpoch || !thread.snapshot) return;
-      const latest = leaveThreadWindow(thread.snapshot, thread.newerCursor);
-      const opened = openThreadWindow(
-        latest,
-        preserveLivePageChanges(page, before, thread.snapshot.messages),
+      if (epoch !== thread.historyEpoch || !thread.view) return;
+      const opened = openJumpedWindow(
+        thread.view,
+        preserveLivePageChanges(page, before, threadAllMessages(thread)),
+        page.coveredThroughSeq,
       );
-      found = locateMessageRow({ ...thread, ...opened }, messageId, viewer());
+      found = locateMessageRow({ ...thread, view: opened }, messageId, viewer());
       if (!found.rowId) throw new Refusal("This message is no longer available.");
-      thread.snapshot = opened.snapshot;
-      thread.newerCursor = opened.newerCursor;
-      thread.newerProbe = undefined;
+      thread.view = opened;
       thread.seq += 1;
     });
     return { ...answer, ...found };
@@ -476,33 +481,29 @@ export const threadSources: Pick<
   loadNewerMessages: ([kind, id], store) =>
     reply(async () => {
       const thread = openThread(kind, id);
-      const cursor = thread.newerCursor;
-      if (cursor === null || !thread.snapshot) return;
-      const before = thread.snapshot.messages;
+      const jumped = thread.view?.jumpedWindow;
+      if (!jumped || !thread.view) return;
+      const before = threadAllMessages(thread);
       const epoch = thread.historyEpoch;
-      const probe = thread.newerProbe ?? cursor + 1;
+      const probe = jumped.probeSeq;
       const page = await rpc(store, "threads/messages", {
         ...threadTarget(kind, id),
         around: { seq: probe },
       });
-      if (epoch !== thread.historyEpoch || thread.newerCursor !== cursor || !thread.snapshot)
+      if (
+        epoch !== thread.historyEpoch ||
+        !thread.view?.jumpedWindow ||
+        thread.view.jumpedWindow.threadId !== jumped.threadId ||
+        thread.view.jumpedWindow.probeSeq !== probe
+      )
         return;
-      const next = appendNewerThreadPage(
-        thread.snapshot,
-        cursor,
-        preserveLivePageChanges(page, before, thread.snapshot.messages),
+      const next = appendJumpedNewerPage(
+        thread.view,
+        preserveLivePageChanges(page, before, threadAllMessages(thread)),
         page.coveredThroughSeq,
       );
-      const progress = forwardProbeAfterPage({
-        probe,
-        newerCursor: cursor,
-        nextCursor: next.newerCursor,
-        reportedCoverage: page.coveredThroughSeq ?? null,
-      });
-      if (progress.stalled) throw new Refusal("Could not load newer messages.");
-      thread.snapshot = next.snapshot;
-      thread.newerCursor = next.newerCursor;
-      thread.newerProbe = progress.probe;
+      if (next === thread.view) throw new Refusal("Could not load newer messages.");
+      thread.view = next;
       thread.seq += 1;
     }),
 
@@ -531,17 +532,17 @@ export const threadSources: Pick<
   skipThreadImage: ([kind, id, messageId, artifactId], store) =>
     reply(async () => {
       const thread = openThread(kind, id);
-      const space = thread.snapshot?.spaceId;
+      const space = threadLiveSnapshot(thread)?.spaceId;
       const cleared = thread.cleared;
-      const threadId = thread.snapshot?.threadId;
+      const threadId = threadLiveSnapshot(thread)?.threadId;
       await rpc(
         store,
         "threads/skipImage",
         { ...threadTarget(kind, id), messageId, artifactId },
         { space },
       );
-      if (thread.snapshot && thread.snapshot.threadId === threadId && thread.cleared === cleared) {
-        thread.snapshot = recordThreadImageSkips(thread.snapshot, messageId, [artifactId]);
+      if (thread.view && thread.view.live.threadId === threadId && thread.cleared === cleared) {
+        thread.view = recordThreadViewImageSkips(thread.view, messageId, [artifactId]);
         thread.seq += 1;
       }
     }),
@@ -572,7 +573,7 @@ export const threadSources: Pick<
             store,
             "computer/preview",
             { botId, runId },
-            { space: card.thread.snapshot?.spaceId },
+            { space: threadLiveSnapshot(card.thread)?.spaceId },
           ),
         );
         return { rowId, image: preview?.image ?? "" };

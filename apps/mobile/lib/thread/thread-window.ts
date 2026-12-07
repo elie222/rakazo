@@ -1,42 +1,39 @@
 import type { ThreadScrollState } from "@rakazo/core";
 import {
+  createThreadView,
   foldPeerReplies,
   jumpTargetId,
-  leaveThreadWindow,
-  openThreadWindow,
+  openJumpedWindow,
   peerExchangeLines,
+  visibleThreadMessages,
 } from "@rakazo/core";
 import type { Dispatch, RefObject, SetStateAction } from "react";
 import { rpc } from "../api/api";
-import type { MobileSnapshot } from "../api/mobile-types";
 import { isVerifiedScopeCurrent } from "../api/verified-scope";
 import type { SavedChatsScope } from "../inbox/saved-chats";
 import { liveSavedChatsScope } from "../inbox/saved-chats";
 import type { ThreadScrollBehavior } from "./scroll/thread-scroll";
+import type { MobileThreadView } from "./thread-history";
 import type { ThreadJumpAnchor } from "./thread-jump";
 
-/** The page a search jump pinned the chat to, until it rejoins the live thread. */
-export type PinnedThreadWindow = {
+/** The UI jump target keeping mobile's non-inverted ScrollView mounted until returning to latest. */
+export type PinnedScrollTarget = {
   botId?: string;
   groupId?: string;
   messageId: string;
   threadId: string;
-  newerCursor: number | null;
-  coveredThroughSeq?: number;
-  probeSeq?: number;
 };
 
-/** The chat screen's state that places it on a pinned page or on the live thread. */
+/** The chat screen's state that places it on a jumped page or on the live thread. */
 export type ThreadWindow = {
-  pinnedAroundRef: RefObject<PinnedThreadWindow | null>;
+  pinnedScrollTarget: RefObject<PinnedScrollTarget | null>;
   jumpScrollTarget: RefObject<string | null>;
   jumpAnchor: RefObject<ThreadJumpAnchor>;
   joinPinnedAfterLayout: RefObject<number | null>;
-  expandedHistoryThread: RefObject<string | null>;
   scrollBehavior: RefObject<ThreadScrollBehavior>;
-  snapRef: RefObject<MobileSnapshot | null>;
+  viewRef: RefObject<MobileThreadView | null>;
   setThreadScrollState: (state: ThreadScrollState) => void;
-  commitSnap: (next: MobileSnapshot | null) => void;
+  commitView: (next: MobileThreadView | null) => void;
 };
 
 export type ThreadJump = ThreadWindow & {
@@ -48,22 +45,23 @@ export type ThreadJump = ThreadWindow & {
   pinnedScrollMetrics: RefObject<{ offset: number; viewport: number; content: number }>;
   snapshotOrigin: RefObject<SavedChatsScope | null>;
   setExpandedPeerMarkers: Dispatch<SetStateAction<ReadonlySet<string>>>;
-  setShowingSaved: (showing: boolean) => void;
 };
 
-/** Leaves a pinned page for the live thread, which mounts at the latest message. */
+/** Leaves a pinned page or jumped window for the live thread, which mounts at the latest message. */
 export function showLatestThread(thread: ThreadWindow) {
-  const pinned = thread.pinnedAroundRef.current;
-  thread.pinnedAroundRef.current = null;
+  thread.pinnedScrollTarget.current = null;
   thread.joinPinnedAfterLayout.current = null;
   thread.jumpScrollTarget.current = null;
   thread.jumpAnchor.current.release();
-  thread.expandedHistoryThread.current = null;
   thread.scrollBehavior.current.jumpToLatest();
-  // Clearing the pinned refs must render even when the snapshot and scroll flags are unchanged.
+  // Clearing the pinned refs must render even when the view and scroll flags are unchanged.
   thread.setThreadScrollState(thread.scrollBehavior.current.state());
-  const snap = thread.snapRef.current;
-  thread.commitSnap(snap && pinned ? leaveThreadWindow(snap, pinned.newerCursor) : snap);
+  const current = thread.viewRef.current;
+  thread.commitView(
+    current && (current.jumpedWindow !== null || current.expandedHistory)
+      ? { ...current, expandedHistory: false, jumpedWindow: null }
+      : current,
+  );
 }
 
 /** Opens the page around a message and pins the chat to it. */
@@ -99,14 +97,15 @@ export async function applyThreadMessageJump(
   const receiptId = jumpTargetId(transcript, target.messageId);
   const messageId = peerExchangeLines(transcript).lineOf.get(receiptId) ?? receiptId;
   const targetInPage = page.messages.some((message) => message.id === messageId);
-  const opened = targetInPage ? openThreadWindow(snap, page) : null;
-  jump.expandedHistoryThread.current = targetInPage ? page.threadId : null;
-  jump.pinnedAroundRef.current = opened
+  const baseView = createThreadView(snap, "live");
+  const nextView = targetInPage
+    ? openJumpedWindow(baseView, page, page.coveredThroughSeq)
+    : baseView;
+  jump.pinnedScrollTarget.current = targetInPage
     ? {
         ...threadTarget,
         messageId,
         threadId: page.threadId,
-        newerCursor: opened.newerCursor,
       }
     : null;
   jump.jumpAnchor.current.begin(targetInPage ? messageId : null);
@@ -117,21 +116,21 @@ export async function applyThreadMessageJump(
   // Publish the jump refs even when the opened snapshot is already visible.
   jump.setThreadScrollState(jump.scrollBehavior.current.state());
   jump.snapshotOrigin.current = scope;
-  const next = opened?.snapshot ?? snap;
   // A reply folded under its peer marker is only drawn once the marker is expanded.
   const markerId = targetInPage
-    ? foldPeerReplies(next.messages, { includePeerReceipts: true }).markerOf.get(messageId)
+    ? foldPeerReplies(visibleThreadMessages(nextView), { includePeerReceipts: true }).markerOf.get(
+        messageId,
+      )
     : undefined;
   if (markerId) {
     jump.setExpandedPeerMarkers((expanded) =>
       expanded.has(markerId) ? expanded : new Set(expanded).add(markerId),
     );
   }
-  jump.commitSnap(next);
-  jump.setShowingSaved(false);
+  jump.commitView(nextView);
 }
 
-/** Provider recovery belongs to the live end; a page with newer messages still to load hides it. */
-export function liveEndRunError<T>(runError: T | null, pinnedNewerCursor: number | null): T | null {
-  return pinnedNewerCursor === null ? runError : null;
+/** Provider recovery belongs to the live end; an open jumped window hides it. */
+export function liveEndRunError<T>(runError: T | null, hasJumpedWindow: boolean): T | null {
+  return hasJumpedWindow ? null : runError;
 }

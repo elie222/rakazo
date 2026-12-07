@@ -1,16 +1,17 @@
 // @vitest-environment jsdom
 
 import type { ThreadScrollState } from "@rakazo/core";
-import { openThreadWindow, withLiveStreamingProgress } from "@rakazo/core";
+import { createThreadView, openJumpedWindow, withLiveStreamingProgress } from "@rakazo/core";
 import { act, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { describe, expect, it, vi } from "vitest";
 import { rpc } from "../api/api";
 import type { MobileSnapshot } from "../api/mobile-types";
 import { ThreadScrollBehavior } from "./scroll/thread-scroll";
+import type { MobileThreadView } from "./thread-history";
 import { ThreadJumpAnchor } from "./thread-jump";
 import { reconcileVisibleThreadSnapshot } from "./thread-snapshot";
-import type { PinnedThreadWindow } from "./thread-window";
+import type { PinnedScrollTarget } from "./thread-window";
 import { applyThreadMessageJump } from "./thread-window";
 
 vi.mock("../api/api", () => ({ rpc: vi.fn() }));
@@ -31,7 +32,8 @@ function mountJumpProbe(latest: MobileSnapshot, page: unknown, targetKey: "botId
   };
 
   function Probe() {
-    const [snap, setSnap] = useState<MobileSnapshot | null>(latest);
+    const initialView = createThreadView(latest, "live");
+    const [view, setView] = useState<MobileThreadView | null>(initialView);
     const [expandedPeerMarkers, setExpandedPeerMarkers] = useState<ReadonlySet<string>>(
       () => new Set(),
     );
@@ -39,23 +41,39 @@ function mountJumpProbe(latest: MobileSnapshot, page: unknown, targetKey: "botId
       detached: false,
       unread: false,
     });
-    const pinnedAroundRef = useRef<PinnedThreadWindow | null>(null);
+    const pinnedScrollTarget = useRef<PinnedScrollTarget | null>(null);
     const jumpScrollTarget = useRef<string | null>(null);
-    const snapRef = useRef<MobileSnapshot | null>(latest);
+    const viewRef = useRef<MobileThreadView | null>(initialView);
     const jump = {
-      pinnedAroundRef,
+      pinnedScrollTarget,
       jumpScrollTarget,
       jumpAnchor: useRef(probe.anchor),
       joinPinnedAfterLayout: useRef<number | null>(null),
-      expandedHistoryThread: useRef<string | null>(null),
       scrollBehavior: useRef(new ThreadScrollBehavior()),
-      snapRef,
+      viewRef,
       setThreadScrollState,
       // As the screen commits: an equal snapshot keeps the one already on screen.
-      commitSnap: (next: MobileSnapshot | null) => {
-        snapRef.current = next;
-        const visible = withLiveStreamingProgress(next, false);
-        setSnap((previous) => reconcileVisibleThreadSnapshot(previous, visible));
+      commitView: (next: MobileThreadView | null) => {
+        viewRef.current = next;
+        if (!next) {
+          setView(null);
+          return;
+        }
+        const visible = withLiveStreamingProgress(next.live, false) ?? next.live;
+        setView((previous) => {
+          const reconciled =
+            reconcileVisibleThreadSnapshot(previous?.live ?? null, visible) ?? visible;
+          if (
+            previous &&
+            previous.live === reconciled &&
+            previous.source === next.source &&
+            previous.expandedHistory === next.expandedHistory &&
+            previous.jumpedWindow === next.jumpedWindow
+          ) {
+            return previous;
+          }
+          return { ...next, live: reconciled };
+        });
       },
       historyEpoch: useRef(0),
       jumpGeneration: useRef(0),
@@ -65,14 +83,13 @@ function mountJumpProbe(latest: MobileSnapshot, page: unknown, targetKey: "botId
       pinnedScrollMetrics: useRef({ offset: 0, viewport: 0, content: 0 }),
       snapshotOrigin: useRef(null),
       setExpandedPeerMarkers,
-      setShowingSaved: vi.fn(),
     };
     probe.jump = (target) => applyThreadMessageJump(jump, target);
-    probe.snapshot = snap;
+    probe.snapshot = view?.live ?? null;
     probe.expandedPeerMarkers = expandedPeerMarkers;
     return (
       <div
-        data-list={pinnedAroundRef.current ? "pinned" : "live"}
+        data-list={pinnedScrollTarget.current ? "pinned" : "live"}
         data-target={jumpScrollTarget.current}
       />
     );
@@ -113,9 +130,9 @@ describe("mobile search jump", () => {
         olderCursor: latest.olderCursor,
         messages: structuredClone(latest.messages),
       };
-      const opened = openThreadWindow(latest, page);
-      expect(opened.newerCursor).toBeNull();
-      expect(reconcileVisibleThreadSnapshot(latest, opened.snapshot)).toBe(latest);
+      const opened = openJumpedWindow(createThreadView(latest, "live"), page);
+      expect(opened.jumpedWindow).toBeNull();
+      expect(reconcileVisibleThreadSnapshot(latest, opened.live)).toBe(latest);
       const { probe, container, unmount } = mountJumpProbe(latest, page, targetKey);
       try {
         expect(container.querySelector('[data-list="live"]')).not.toBeNull();
