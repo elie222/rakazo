@@ -77,7 +77,7 @@ describe("Android mobile platform contract", () => {
     );
     expect(service).toContain("private fun stopIfCurrent(generation: Long)");
     expect(service).toContain("synchronized(sessionLock)");
-    expect(service).toContain("working.filterNot(::isOpenThread)");
+    expect(service).toContain("notifying.filterNot(::isOpenThread)");
     expect(service).toContain("createConfigurationContext");
     expect(service).toContain("!run.notificationsEnabled || isOpenThread(run)");
     expect(service).toMatch(
@@ -121,9 +121,8 @@ describe("Android mobile platform contract", () => {
       ),
       "utf8",
     );
-    expect(service).toContain(
-      "val working = active.filter(::isWorking).filter { it.notificationsEnabled }",
-    );
+    expect(service).toContain("val working = active.filter(::isWorking)");
+    expect(service).toContain("val notifying = working.filter { it.notificationsEnabled }");
     expect(service).toMatch(
       /if \(visibleWorking\.isEmpty\(\)\) clearLive\(\) else \{[\s\S]*showLive\(visibleWorking, avatarStyle, copyContext\)/,
     );
