@@ -4,6 +4,10 @@
 export const PROVIDER_FILL_FAILED =
   "This login could not be loaded from its provider. Ask the user to sign in with request_takeover.";
 
+/** The password manager didn't take a bot's new login, so it was not saved anywhere. */
+export const PROVIDER_SAVE_FAILED =
+  "The user's password manager didn't save this login, so nothing was saved. Don't create the account with it. Try again later, or tell the user.";
+
 export const NO_AUTHENTICATOR_KEY =
   "This login has no authenticator key. Use request_secret with oneTimeCode.";
 
