@@ -715,6 +715,22 @@ export async function deleteArtifactFamily(
   }
 }
 
+// A file deleted elsewhere since the list was read is already where this leaves it.
+export async function deleteArtifactFamilies(
+  deps: { prisma: PrismaClient; artifacts: ArtifactStore },
+  actor: Actor,
+  input: { familyIds: string[] },
+) {
+  for (const familyId of new Set(input.familyIds)) {
+    try {
+      await deleteArtifactFamily(deps, actor, { familyId });
+    } catch (error) {
+      if (!(error instanceof IsolationError)) throw error;
+    }
+  }
+  return { ok: true as const };
+}
+
 async function deleteArtifactRootIfChildless(
   deps: { prisma: PrismaClient; artifacts: ArtifactStore },
   actor: Actor,
