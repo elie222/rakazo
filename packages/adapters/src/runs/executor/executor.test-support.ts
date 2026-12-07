@@ -47,7 +47,12 @@ const EMPTY_TABLE: Record<string, () => Promise<unknown>> = {
 const missingRow = (model: string, method: string) => async (): Promise<never> => {
   throw new Error(`fakePrisma: ${model}.${method} found no row; give the test an implementation`);
 };
-const MISSING_ROW: Record<string, typeof missingRow> = { update: missingRow, delete: missingRow };
+const MISSING_ROW: Record<string, typeof missingRow> = {
+  update: missingRow,
+  delete: missingRow,
+  findUniqueOrThrow: missingRow,
+  findFirstOrThrow: missingRow,
+};
 
 /**
  * A fake Prisma client from the models a test cares about. Models and methods it leaves out
