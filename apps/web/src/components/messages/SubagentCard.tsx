@@ -10,7 +10,8 @@ import {
 } from "@rakazo/ui-web/components/ui/collapsible";
 import { ChevronDown } from "lucide-react";
 import { useState } from "react";
-import { TaskThreadRow, useTaskThreads } from "../../pages/shell/chat/task-threads";
+import { useTaskThreads } from "../../pages/shell/chat/tasks/task-model";
+import { TaskThreadRow } from "../../pages/shell/chat/tasks/task-rows";
 
 type SubagentBlock = Extract<ThreadMessage["blocks"][number], { kind: "subagent" }>;
 

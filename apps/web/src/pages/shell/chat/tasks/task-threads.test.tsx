@@ -24,19 +24,19 @@ vi.mock("@rakazo/chat-ui/web", () => ({
   ChatMarkdown: ({ children }: { children: string }) => <p>{children}</p>,
 }));
 
-import { SubagentCard } from "../../../components/messages/SubagentCard";
-import type { TaskBot, TaskThread } from "./task-threads";
+import { SubagentCard } from "../../../../components/messages/SubagentCard";
+import type { TaskBot, TaskThread } from "./task-model";
 import {
   chatTaskLayout,
   collectTaskThreads,
   displayState,
   needsYouCount,
   TaskThreadsContext,
-  TaskThreadsPanel,
   taskStatusLine,
   taskSteps,
   taskThreadReplyIds,
-} from "./task-threads";
+} from "./task-model";
+import { TaskThreadsPanel } from "./task-threads-panel";
 
 type HelperBlock = Extract<ThreadMessage["blocks"][number], { kind: "subagent" }>;
 

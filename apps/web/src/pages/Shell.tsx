@@ -43,16 +43,16 @@ import { useTeaching } from "./shell/bots/use-teaching";
 import { ChatColumn } from "./shell/chat/chat-column";
 import { useChatMenu } from "./shell/chat/chat-context-menu";
 import { ChatHeader } from "./shell/chat/chat-header";
-import { groupTaskBots, sendTaskMessage } from "./shell/chat/task-thread-send";
 import {
   chatTaskLayout,
   collectTaskThreads,
   needsYouCount,
   TaskThreadsContext,
-  TaskThreadsPanel,
   taskThreadReplyIds,
   useResolvedTasks,
-} from "./shell/chat/task-threads";
+} from "./shell/chat/tasks/task-model";
+import { groupTaskBots, sendTaskMessage } from "./shell/chat/tasks/task-thread-send";
+import { TaskThreadsPanel } from "./shell/chat/tasks/task-threads-panel";
 import { Transcript } from "./shell/chat/transcript";
 import { useChatRead } from "./shell/chat/use-chat-read";
 import { useMessageActions } from "./shell/chat/use-message-actions";
@@ -972,6 +972,7 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
                   files,
                   replyToMessageId: task.messageId,
                 },
+                shellSpaceId,
               );
               await refreshActiveThread().catch(() => undefined);
             }}

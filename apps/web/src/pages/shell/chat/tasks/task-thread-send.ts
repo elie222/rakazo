@@ -1,9 +1,9 @@
 import type { Bot, Group } from "@rakazo/contracts";
 import { inferAttachmentMimeType, newClientId } from "@rakazo/core";
-import { readFileAsBase64 } from "../../../lib/composer/pending-attachments";
-import { prepareImage } from "../../../lib/composer/prepare-image";
-import type { RpcClient } from "../../../lib/query/rpc";
-import type { TaskBot } from "./task-threads";
+import { prepareImage } from "../../../../lib/composer/prepare-image";
+import { uploadArtifactFile } from "../../../../lib/pages/artifact-open";
+import type { RpcClient } from "../../../../lib/query/rpc";
+import type { TaskBot } from "./task-model";
 
 type Target = { botId: string } | { groupId: string };
 
@@ -15,20 +15,19 @@ export async function sendTaskMessage(
   rpc: RpcClient,
   target: Target,
   input: { text: string; files: readonly File[]; replyToMessageId?: string },
+  spaceId: string | null,
 ) {
   const artifactIds: string[] = [];
   for (const picked of input.files) {
     const mimeType = inferAttachmentMimeType(picked.name, picked.type);
     if (!mimeType) throw new Error(`Unsupported file type: ${picked.name}`);
     const file = await prepareImage(picked);
-    const contentBase64 = await readFileAsBase64(file);
-    const artifact = await rpc.artifacts.create({
-      ...target,
-      name: picked.name,
-      mimeType,
-      contentBase64,
-      clientNonce: newClientId(),
-    });
+    const artifact = await uploadArtifactFile(
+      target,
+      file,
+      { name: picked.name, mimeType, clientNonce: newClientId() },
+      spaceId,
+    );
     artifactIds.push(artifact.id);
   }
   await rpc.threads.send({

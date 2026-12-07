@@ -13,16 +13,16 @@ import { queryClient } from "../../src/lib/query/query";
 import { rpc } from "../../src/lib/query/rpc";
 import { ChatColumn } from "../../src/pages/shell/chat/chat-column";
 import { ChatHeader } from "../../src/pages/shell/chat/chat-header";
-import type { TaskBot } from "../../src/pages/shell/chat/task-threads";
+import type { TaskBot } from "../../src/pages/shell/chat/tasks/task-model";
 import {
   chatTaskLayout,
   collectTaskThreads,
   needsYouCount,
   TaskThreadsContext,
-  TaskThreadsPanel,
   taskThreadReplyIds,
   useResolvedTasks,
-} from "../../src/pages/shell/chat/task-threads";
+} from "../../src/pages/shell/chat/tasks/task-model";
+import { TaskThreadsPanel } from "../../src/pages/shell/chat/tasks/task-threads-panel";
 import { Transcript } from "../../src/pages/shell/chat/transcript";
 import { Composer } from "../../src/pages/shell/composer/composer";
 import type { Panel } from "../../src/pages/shell/right-panel-state";

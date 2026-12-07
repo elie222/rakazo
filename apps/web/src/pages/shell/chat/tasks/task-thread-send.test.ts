@@ -1,13 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
 
-vi.mock("../../../lib/composer/prepare-image", () => ({
+vi.mock("../../../../lib/composer/prepare-image", () => ({
   prepareImage: async (file: File) => file,
 }));
-vi.mock("../../../lib/composer/pending-attachments", () => ({
-  readFileAsBase64: async () => "QUJD",
-}));
+const uploadArtifactFile = vi.hoisted(() => vi.fn(async () => ({ id: "artifact-1" })));
+vi.mock("../../../../lib/pages/artifact-open", () => ({ uploadArtifactFile }));
 
-import type { RpcClient } from "../../../lib/query/rpc";
+import type { RpcClient } from "../../../../lib/query/rpc";
 import { groupTaskBots, sendTaskMessage } from "./task-thread-send";
 
 const member = (botId: string, name: string) => ({ botId, name, color: "blue" });
@@ -34,9 +33,8 @@ describe("groupTaskBots", () => {
 
 describe("sendTaskMessage", () => {
   it("uploads the files first and sends them with the reply to the card", async () => {
-    const create = vi.fn(async () => ({ id: "artifact-1" }));
     const send = vi.fn(async () => ({ ok: true }));
-    const rpc = { artifacts: { create }, threads: { send } } as unknown as RpcClient;
+    const rpc = { threads: { send } } as unknown as RpcClient;
     await sendTaskMessage(
       rpc,
       { groupId: "g" },
@@ -45,9 +43,13 @@ describe("sendTaskMessage", () => {
         files: [new File(["abc"], "receipt.pdf", { type: "application/pdf" })],
         replyToMessageId: "card-1",
       },
+      "space-1",
     );
-    expect(create).toHaveBeenCalledExactlyOnceWith(
-      expect.objectContaining({ groupId: "g", name: "receipt.pdf", contentBase64: "QUJD" }),
+    expect(uploadArtifactFile).toHaveBeenCalledExactlyOnceWith(
+      { groupId: "g" },
+      expect.any(File),
+      expect.objectContaining({ name: "receipt.pdf", mimeType: "application/pdf" }),
+      "space-1",
     );
     expect(send).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({
@@ -60,11 +62,11 @@ describe("sendTaskMessage", () => {
   });
 
   it("sends words alone without asking for an upload", async () => {
-    const create = vi.fn();
+    uploadArtifactFile.mockClear();
     const send = vi.fn(async (_input: object) => ({ ok: true }));
-    const rpc = { artifacts: { create }, threads: { send } } as unknown as RpcClient;
-    await sendTaskMessage(rpc, { botId: "b" }, { text: "Book it", files: [] });
-    expect(create).not.toHaveBeenCalled();
+    const rpc = { threads: { send } } as unknown as RpcClient;
+    await sendTaskMessage(rpc, { botId: "b" }, { text: "Book it", files: [] }, null);
+    expect(uploadArtifactFile).not.toHaveBeenCalled();
     expect(send.mock.calls[0]?.[0]).not.toHaveProperty("artifactIds");
   });
 });

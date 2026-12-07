@@ -1,0 +1,336 @@
+import { Trans, useLingui } from "@lingui/react/macro";
+import { ChatMarkdown } from "@rakazo/chat-ui/web";
+import { formatTimeSeparator, helperCardState } from "@rakazo/core";
+import {
+  Button,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@rakazo/ui-web";
+import { cn } from "@rakazo/ui-web/lib/utils";
+import { ChevronLeft, Ellipsis, FileText, ImageIcon, NotebookText, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import type { ArtifactTarget } from "../../../../lib/pages/artifact-open";
+import { useArtifactImage } from "../../../../lib/pages/use-artifact-image";
+import { useNearViewport } from "../../../../lib/use-near-viewport";
+import { Checklist, TypingDots } from "./task-checklist";
+import type { TaskOutput, TaskThread } from "./task-model";
+import { displayState, isHandoff, isOutput, messageText, taskSteps } from "./task-model";
+import { BotBubble, BotMark, iconButton, StateLabel, taskBot, UserBubble } from "./task-parts";
+import { ReplyBox } from "./task-reply-box";
+import type { PanelProps } from "./task-threads-panel";
+
+/** A picture's own thumbnail, loaded once it scrolls near. */
+function ImageThumb({
+  target,
+  output,
+}: {
+  target: ArtifactTarget;
+  output: Extract<TaskOutput, { kind: "image" }>;
+}) {
+  const box = useRef<HTMLSpanElement>(null);
+  const visible = useNearViewport(box);
+  const src = useArtifactImage(target, output.artifactId, visible);
+  return (
+    <span ref={box} className="contents">
+      {src ? (
+        <img src={src} alt="" className="size-full object-cover" />
+      ) : (
+        <ImageIcon aria-hidden size={16} strokeWidth={1.6} />
+      )}
+    </span>
+  );
+}
+
+/** What a task made, one quiet row each: a picture's own thumbnail, or the kind of file or page. */
+function OutputTiles({
+  outputs,
+  target,
+  className,
+}: {
+  outputs: readonly TaskOutput[];
+  target?: ArtifactTarget;
+  className?: string;
+}) {
+  return (
+    <ul data-testid="task-thread-outputs" className={cn("flex flex-col gap-1", className)}>
+      {outputs.map((output, index) => {
+        const label = output.kind === "page" ? output.title : output.name;
+        return (
+          <li
+            key={`${index}:${label}`}
+            className="flex w-fit max-w-full items-center gap-2.5 rounded-xl bg-muted/50 py-2 ps-2.5 pe-3.5"
+          >
+            <span className="flex size-5 shrink-0 items-center justify-center overflow-hidden rounded-sm text-muted-foreground">
+              {output.kind === "image" && target ? (
+                <ImageThumb target={target} output={output} />
+              ) : output.kind === "image" ? (
+                <ImageIcon aria-hidden size={16} strokeWidth={1.6} />
+              ) : output.kind === "page" ? (
+                <NotebookText aria-hidden size={16} strokeWidth={1.6} />
+              ) : (
+                <FileText aria-hidden size={16} strokeWidth={1.6} />
+              )}
+            </span>
+            <span className="min-w-0 truncate text-body text-foreground" dir="auto">
+              {label}
+            </span>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+export function TaskThreadView({
+  task,
+  onSelect,
+  onClose,
+  resolved,
+  onToggleResolved,
+  onStop,
+  onReply,
+  onShowInChat,
+  voice,
+  artifactTarget,
+  members,
+}: PanelProps & { task: TaskThread }) {
+  const { t, i18n } = useLingui();
+  const [stopping, setStopping] = useState(false);
+  const state = displayState(task, resolved);
+  const working = task.run === "working";
+  const steps = taskSteps(task.block);
+  const { body } = helperCardState(task.block);
+  const locale = i18n.locale || "en";
+  const labels = { today: t`Today`, yesterday: t`Yesterday` };
+  const endRef = useRef<HTMLDivElement>(null);
+  const replyCount = task.replies.length;
+  const owner = taskBot(task, members);
+  // A thread opens on its latest message, as a chat does, and follows new replies.
+  useEffect(() => {
+    let scroller = endRef.current?.parentElement ?? null;
+    while (scroller && !/auto|scroll/.test(getComputedStyle(scroller).overflowY))
+      scroller = scroller.parentElement;
+    const frame = requestAnimationFrame(() => {
+      if (scroller) scroller.scrollTop = scroller.scrollHeight;
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [replyCount]);
+  const time = (at: string) =>
+    new Intl.DateTimeFormat(locale, { hour: "numeric", minute: "2-digit" }).format(new Date(at));
+  const checklist = steps.length ? <Checklist steps={steps} defaultOpen={working} /> : null;
+  const ask =
+    state === "input" && task.ask ? (
+      <div
+        data-testid="task-thread-ask"
+        className="flex items-center gap-2.5 text-body text-muted-foreground"
+      >
+        <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-warning" />
+        <span className="min-w-0 flex-1" dir="auto">
+          <Trans>Waiting for your answer in the chat.</Trans>
+        </span>
+        {onShowInChat ? (
+          <Button
+            variant="secondary"
+            size="sm"
+            className="shrink-0"
+            onClick={() => task.ask && onShowInChat(task.ask.id)}
+          >
+            <Trans>Answer</Trans>
+          </Button>
+        ) : null}
+      </div>
+    ) : null;
+  const result =
+    task.run === "done" && body ? (
+      <div className="flex flex-col gap-1.5">
+        <p className="ps-1 text-body-sm text-faint-foreground">{time(task.cardAt)}</p>
+        <BotBubble>
+          <div data-testid="task-thread-body">
+            <ChatMarkdown>{body}</ChatMarkdown>
+          </div>
+        </BotBubble>
+      </div>
+    ) : null;
+  const replies = task.replies.map((reply, i) => {
+    const previous = task.replies[i - 1];
+    const gap =
+      new Date(reply.createdAt).getTime() - new Date(previous?.createdAt ?? task.cardAt).getTime();
+    // In a chat with several bots, a reply from a bot other than the task's own says whose it is.
+    const replier =
+      reply.role === "bot" && owner && reply.botId !== owner.id
+        ? members?.find((member) => member.id === reply.botId)
+        : undefined;
+    const text = messageText(reply);
+    const made = reply.role === "bot" ? reply.blocks.filter(isOutput) : [];
+    const handoff = reply.blocks.find(isHandoff);
+    const handedTo = handoff ? members?.find((member) => member.id === handoff.toBotId) : undefined;
+    return (
+      <div key={reply.id} className="flex flex-col gap-2">
+        {reply.role === "user" && (!previous || gap > 5 * 60_000) ? (
+          <p className="pt-2 text-center text-label text-faint-foreground">
+            {formatTimeSeparator(reply.createdAt, locale, labels)}
+          </p>
+        ) : null}
+        {replier ? (
+          <BotMark bot={replier} className="ps-1 text-body-sm text-muted-foreground" />
+        ) : null}
+        {handoff ? (
+          <p
+            data-testid="task-thread-handoff"
+            className="flex items-center justify-center gap-1.5 py-1 text-body-sm text-muted-foreground"
+          >
+            {handedTo ? (
+              <Trans>
+                Handed to <BotMark bot={handedTo} />
+              </Trans>
+            ) : (
+              <Trans>Handed to another bot</Trans>
+            )}
+          </p>
+        ) : reply.role === "user" ? (
+          <UserBubble>{text}</UserBubble>
+        ) : text ? (
+          <BotBubble>
+            <ChatMarkdown>{text}</ChatMarkdown>
+          </BotBubble>
+        ) : null}
+        {made.length ? <OutputTiles outputs={made} target={artifactTarget} /> : null}
+      </div>
+    );
+  });
+  const canReply = Boolean(onReply && task.messageId && !owner?.removed);
+  return (
+    <section
+      data-testid="task-thread-detail"
+      aria-label={task.block.name}
+      className="-mb-[17px] flex min-h-full flex-col"
+    >
+      <header className="sticky top-0 z-10 -mx-5 flex items-center gap-1 bg-background px-3 pt-3 pb-3 md:pt-2 md:pb-4">
+        <button
+          type="button"
+          aria-label={t`All tasks`}
+          onClick={() => onSelect(null)}
+          className={iconButton}
+        >
+          <ChevronLeft aria-hidden size={20} strokeWidth={1.75} />
+        </button>
+        <div className="min-w-0 flex-1 ps-0.5">
+          <h2 className="truncate text-body-lg font-medium text-foreground" dir="auto">
+            {task.block.name}
+          </h2>
+          <p
+            data-testid="task-thread-status"
+            className="flex min-w-0 items-center gap-1.5 text-body-sm text-muted-foreground"
+          >
+            {owner ? (
+              <>
+                <BotMark bot={owner} small />
+                <span aria-hidden="true">·</span>
+              </>
+            ) : null}
+            <span
+              data-testid="task-thread-state"
+              className={cn(
+                "shrink-0",
+                state === "input" && "text-warning",
+                state === "failed" && "text-destructive",
+              )}
+            >
+              <StateLabel state={state} />
+            </span>
+          </p>
+        </div>
+        {state === "review" ? (
+          <Button
+            size="sm"
+            data-testid="task-thread-resolve"
+            className="me-1 shrink-0"
+            onClick={() => onToggleResolved(task.agentId)}
+          >
+            <Trans>Mark done</Trans>
+          </Button>
+        ) : null}
+        <DropdownMenu>
+          <DropdownMenuTrigger
+            aria-label={t`More`}
+            render={<button type="button" className={iconButton} />}
+          >
+            <Ellipsis aria-hidden size={18} strokeWidth={1.75} />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="w-auto min-w-44">
+            {state === "done" ? (
+              <DropdownMenuItem
+                data-testid="task-thread-reopen"
+                onClick={() => onToggleResolved(task.agentId)}
+              >
+                <Trans>Reopen</Trans>
+              </DropdownMenuItem>
+            ) : null}
+            {onShowInChat && (task.root?.id ?? task.messageId) ? (
+              <DropdownMenuItem
+                onClick={() => onShowInChat((task.root?.id ?? task.messageId) as string)}
+              >
+                <Trans>Show in chat</Trans>
+              </DropdownMenuItem>
+            ) : null}
+            {working && onStop && task.messageId ? (
+              <DropdownMenuItem
+                disabled={stopping}
+                onClick={() => {
+                  setStopping(true);
+                  onStop(task).catch(() => setStopping(false));
+                }}
+              >
+                <Trans>Stop task</Trans>
+              </DropdownMenuItem>
+            ) : null}
+          </DropdownMenuContent>
+        </DropdownMenu>
+        <button type="button" aria-label={t`Close panel`} onClick={onClose} className={iconButton}>
+          <X aria-hidden size={19} strokeWidth={1.75} />
+        </button>
+      </header>
+      <div className="flex flex-1 flex-col gap-4 px-1 pt-2 pb-6">
+        <div data-testid="task-thread-brief" className="flex flex-col gap-1">
+          <p className="text-body-sm text-faint-foreground">
+            <Trans>Brief</Trans>
+          </p>
+          <p className="text-body text-muted-foreground wrap-anywhere" dir="auto">
+            {task.block.task}
+          </p>
+        </div>
+        {/* While it runs, the first reply's own time opens the conversation instead. */}
+        {working && replyCount ? null : (
+          <p className="pt-2 text-center text-label text-faint-foreground">
+            {formatTimeSeparator(task.createdAt, locale, labels)}
+          </p>
+        )}
+        {working ? (
+          <>
+            {replies}
+            {checklist}
+            {ask ?? (checklist ? null : <TypingDots />)}
+          </>
+        ) : (
+          <>
+            {checklist}
+            {result}
+            {replies}
+          </>
+        )}
+        <div ref={endRef} />
+      </div>
+      <div className="sticky bottom-0 -mx-5 bg-background px-4 pt-2 pb-4">
+        <ReplyBox
+          testId="task-thread-reply"
+          placeholder={owner?.removed ? t`This bot isn't in this chat anymore` : t`Add a reply`}
+          voice={voice}
+          attachFiles
+          onSend={canReply && onReply ? (text, files) => onReply(task, text, files) : undefined}
+        />
+      </div>
+    </section>
+  );
+}
