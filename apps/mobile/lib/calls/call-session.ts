@@ -126,13 +126,14 @@ const ending = createCallEnding(() => endCall());
  * - `open`: a session is starting or running; `transcribing` once its clip went to the provider.
  * - `held_for_code`: shut while the bot waits on a code typed on screen.
  * - `consent_blocked`: voice data sharing was refused; nothing is said or heard until unmute.
+ *   `opening` keeps the start cue's hold when the refusal lands while it still plays.
  */
 type Mic =
   | { kind: "closed" }
   | { kind: "opening_call" }
   | { kind: "open"; transcribing: boolean }
   | { kind: "held_for_code" }
-  | { kind: "consent_blocked" };
+  | { kind: "consent_blocked"; opening: boolean };
 const CLOSED: Mic = { kind: "closed" };
 let mic: Mic = CLOSED;
 /** Cancels the caller's latest turn: its microphone session, recording and transcription. */
@@ -304,9 +305,15 @@ async function openCall(openedCallId: string, greeting?: string): Promise<void> 
   await deps.cue("start").catch(() => undefined);
   if (!state || callId !== openedCallId || ending.current.kind === "bot_ended") return;
   hapticSuccess();
-  if (mic.kind === "opening_call") mic = CLOSED;
+  endOpeningHold();
   if (greeting) speakAndListen(greeting);
   else void listen();
+}
+
+/** The start cue ended: the microphone may open, unless a refusal still holds it shut. */
+function endOpeningHold(): void {
+  if (mic.kind === "opening_call") mic = CLOSED;
+  else if (mic.kind === "consent_blocked") mic = { kind: "consent_blocked", opening: false };
 }
 
 /** A background voice/status result can enable provider fallback after the call has started. */
@@ -407,7 +414,7 @@ export function toggleMute(): void {
     closeMic();
     return;
   }
-  if (mic.kind === "consent_blocked") mic = CLOSED;
+  if (mic.kind === "consent_blocked") mic = mic.opening ? { kind: "opening_call" } : CLOSED;
   if (state.phase === "listening" && mic.kind !== "opening_call") void listen();
 }
 
@@ -675,8 +682,9 @@ function failTurn(error: unknown): void {
 function blockForConsent(error: AiConsentBlocked): void {
   clearEchoGuard();
   pendingTranscript = "";
+  const opening = mic.kind === "opening_call" || (mic.kind === "consent_blocked" && mic.opening);
   closeMic();
-  mic = { kind: "consent_blocked" };
+  mic = { kind: "consent_blocked", opening };
   set({
     phase: "listening",
     muted: true,
