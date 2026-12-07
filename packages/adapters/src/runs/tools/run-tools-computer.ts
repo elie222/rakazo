@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
-import type { BrowserProvider, SandboxProvider } from "@rakazo/adapter-kit";
+import type { BrowserProvider, ComputerObservation, SandboxProvider } from "@rakazo/adapter-kit";
 import type { ComputerCommand } from "@rakazo/contracts";
 import { COMPUTER_COMMAND_OUTPUT_MAX_CHARS } from "@rakazo/contracts";
 import { redactSecrets } from "@rakazo/core";
@@ -25,6 +25,7 @@ import {
   observeShellCommand,
   SHELL_STILL_RUNNING_NOTICE,
 } from "../../computers/sandbox/shell-command-stream.js";
+import { withComputerScreenAvailability } from "../../computers/screens/computer-screens.js";
 import {
   displayBotWorkspacePath,
   resolveBotUploadPath,
@@ -41,6 +42,7 @@ import {
   unchangedVisualLoopToolResult,
   unchangedVisualStreakAfterPageBrowser,
 } from "../../computers/screens/computer-tools.js";
+import { providerCodeFor, providerFillFor } from "../../credential-providers/external-login-use.js";
 import { purchaseApprovalOf } from "../../payments/purchase-gate.js";
 import {
   resolvePurchaseCardFill,
@@ -252,7 +254,9 @@ export async function pageBrowserTool(ctx: RunContext, call: ToolCall) {
   // Where the page is, from the browser's own result: page text the run hides is never a URL to match.
   // A refused step reports no address, which leaves the last one the run saw.
   const raw = ctx.providers.browser;
-  const seen = <T extends { url?: string; ok?: boolean; uncertain?: boolean }>(result: T) => {
+  const seen = <T extends { url?: string; ok?: boolean; uncertain?: boolean; error?: string }>(
+    result: T,
+  ) => {
     // A failed or unsure step may have moved the page, and reports the page it asked for, not the
     // one the browser shows; only a step that went through says where the page now is.
     const unsure = result.ok === false || result.uncertain === true;
@@ -313,6 +317,7 @@ export async function pageBrowserTool(ctx: RunContext, call: ToolCall) {
                 field: step.field,
                 approval: vaultLoginUseOf(args.loginApproval),
                 pageUrl: ctx.state.pageUrl,
+                external: providerFillFor(ctx, call),
               });
               if ("error" in resolved) return resolved;
               addRunSecrets(ctx, resolved.redactions);
@@ -380,6 +385,7 @@ export async function pageBrowserTool(ctx: RunContext, call: ToolCall) {
                   code: true,
                   approval: vaultLoginUseOf(args.loginApproval),
                   pageUrl: ctx.state.pageUrl,
+                  externalCode: providerCodeFor(ctx, call),
                 });
                 if ("error" in resolved) return resolved;
                 if (!resolved.used || !resolved.login)
@@ -483,19 +489,25 @@ export async function pageBrowserTool(ctx: RunContext, call: ToolCall) {
   }, call.finish);
 }
 
+/** Capture only the screen assigned to this run, subject to its screen turn. */
+export async function captureBotScreen(
+  ctx: RunContext,
+  toolName: string,
+): Promise<ComputerObservation | { error: string }> {
+  const blocked = await screenBlocked(ctx, true);
+  if (blocked) return { error: blocked };
+  return withComputerScreenAvailability(async () => {
+    const computer = await ctx.computer.get("tool", toolName);
+    ctx.context.signal.throwIfAborted();
+    return ctx.deps.sandbox.observe(computer, ctx.context);
+  });
+}
+
 /** Tools that drive the bot's computer: screen, page browser and shell. */
 export const computerTools: ToolHandlers = {
   async computer_observe(ctx, call) {
-    const { deps, context } = ctx;
-    const { name } = call;
-    const blocked = await screenBlocked(ctx, true);
-    if (blocked) return { error: blocked };
-    return computerScreenToolResult(async () =>
-      formatObservation(
-        ctx,
-        await deps.sandbox.observe(await ctx.computer.get("tool", name), context),
-      ),
-    );
+    const observation = await captureBotScreen(ctx, call.name);
+    return "error" in observation ? observation : formatObservation(ctx, observation);
   },
   async computer_act(ctx, call) {
     const { deps, context } = ctx;

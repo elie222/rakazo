@@ -62,18 +62,27 @@ On a self-hosted server, the operator turns this on first. See
 Bots save their work on the computer and send you the results as files in the chat. Every file a bot
 has sent is also under **Artifacts** in the account menu.
 
+Ask a bot to attach a screenshot of its own graphical computer to a Rakazo chat, or include the
+request in a routine. The bot takes a fresh screenshot when it calls `attach_file` with
+`screenshot: true`. The image appears as an ordinary attachment on web, desktop, and mobile,
+subject to the same access, approvals, and size limits. Anyone who can access the attachment can
+see everything visible in the screenshot, including sensitive information on the screen.
+If a run starts from an outside request or reads outside content, sharing a screenshot goes
+through approval and is blocked in Never ask mode.
+
 To have a bot react to files changing, use a [routine](./routines.md) that watches a folder.
 
 ## Fix a computer
 
-On web and desktop, open the bot's computer. If the screen cannot connect, try **Retry screen**.
+On web and desktop, open the bot's computer. If the screen cannot connect, try **Reconnect**. If the computer failed to start, try
+**Restart computer**.
 If a repair is available, its button appears with the error.
 
 On mobile, open the bot's profile and choose **Edit**, then **Advanced**. A repair action appears
 when the computer is in an error state.
 
-- **Recover computer** rebuilds the computer and restores the last saved workspace. Unsaved work may be lost.
-- **Reset computer** restores the last saved workspace. Unsaved work is lost.
+**Restore last save** puts the computer back to its last saved workspace, rebuilding its system
+where it can. Unsaved work is lost.
 
 ## Use your own computer
 

@@ -22,6 +22,16 @@ describe("resolveUiLocale", () => {
     ).toBe("pl");
   });
 
+  it("matches a Ukrainian regional tag to the Ukrainian catalog", () => {
+    expect(
+      resolveUiLocale({
+        stored: null,
+        envDefault: null,
+        navigator: { language: "uk-UA", languages: ["uk-UA"] },
+      }),
+    ).toBe("uk");
+  });
+
   it("uses the browser language when available and English otherwise", () => {
     const stored = null;
     const envDefault = null;
@@ -36,6 +46,36 @@ describe("resolveUiLocale", () => {
       getItem: (key: string) => (key === UI_LOCALE_STORAGE_KEY ? "de" : null),
     };
     expect(resolveUiLocale({ storage, envDefault: null, navigatorLanguage: null })).toBe("de");
+  });
+
+  it("matches an Arabic regional tag to the Arabic catalog", () => {
+    expect(
+      resolveUiLocale({
+        stored: null,
+        envDefault: null,
+        navigatorLanguage: "ar-EG",
+      }),
+    ).toBe("ar");
+  });
+
+  it("matches an Indonesian regional tag to the Indonesian catalog", () => {
+    expect(
+      resolveUiLocale({
+        stored: null,
+        envDefault: null,
+        navigatorLanguage: "id-ID",
+      }),
+    ).toBe("id");
+  });
+
+  it("matches an Italian regional tag to the Italian catalog", () => {
+    expect(
+      resolveUiLocale({
+        stored: null,
+        envDefault: null,
+        navigatorLanguage: "it-IT",
+      }),
+    ).toBe("it");
   });
 });
 

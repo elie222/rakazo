@@ -23,7 +23,7 @@ vi.mock("electron", () => ({
   shell: { openExternal: vi.fn() },
 }));
 vi.mock("../system/monitoring.js", () => ({ reportDesktopError: vi.fn() }));
-vi.mock("./setup-store.js", () => ({ writeSetup: vi.fn() }));
+vi.mock("./setup-store.js", () => ({ writeSetup: vi.fn(async () => []) }));
 
 const SERVER = "https://rakazo.example";
 const FAILURE = "Could not open that server. The server page did not become ready.";

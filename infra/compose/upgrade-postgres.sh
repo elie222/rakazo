@@ -27,6 +27,63 @@ STOPPED_FILE=/var/lib/postgresql/upgrade-stopped-services
 compose=(docker compose --env-file "${ENV_FILE}")
 for file in "$@"; do compose+=(-f "${PROJECT_DIR}/${file}"); done
 
+trim() {
+  local value="$1"
+  value="${value#"${value%%[![:space:]]*}"}"
+  printf '%s' "${value%"${value##*[![:space:]]}"}"
+}
+
+# Unwraps a double-quoted value up to its first unescaped closing quote and decodes Compose escapes.
+unquote_double() {
+  local input="$1" out="" ch next i=1 len=${#1}
+  while ((i < len)); do
+    ch="${input:i:1}"
+    if [[ "${ch}" == '"' ]]; then
+      printf '%s' "${out}"
+      return 0
+    fi
+    if [[ "${ch}" == '\' ]] && ((i + 1 < len)); then
+      i=$((i + 1))
+      next="${input:i:1}"
+      case "${next}" in
+        n) out+=$'\n' ;;
+        r) out+=$'\r' ;;
+        t) out+=$'\t' ;;
+        '"' | '\' | '$') out+="${next}" ;;
+        *) out+="\\${next}" ;;
+      esac
+    else
+      out+="${ch}"
+    fi
+    i=$((i + 1))
+  done
+  return 1
+}
+
+# The last value .env gives NAME, read as Compose reads it: without surrounding quotes, a trailing
+# comment or a Windows line ending.
+setting() {
+  local line raw value="" quoted decoded
+  [[ -r "${ENV_FILE}" ]] || return 0
+  while IFS= read -r line || [[ -n "${line}" ]]; do
+    line="$(trim "${line%$'\r'}")"
+    [[ "${line}" != "export"[[:space:]]* ]] || line="$(trim "${line#export}")"
+    [[ "${line}" == *=* && "$(trim "${line%%=*}")" == "$1" ]] || continue
+    raw="${line#*=}"
+    value="$(trim "${raw}")"
+    quoted="${value:0:1}"
+    if [[ "${quoted}" == '"' ]] && decoded="$(unquote_double "${value}")"; then
+      value="${decoded}"
+    elif [[ "${quoted}" == "'" && "${value:1}" == *"'"* ]]; then
+      value="${value:1}"
+      value="${value%%"'"*}"
+    else
+      value="$(trim "${raw%%[[:space:]]#*}")"
+    fi
+  done <"${ENV_FILE}"
+  printf '%s' "${value}"
+}
+
 # A shell in a throwaway container with the postgres service's own image, environment and volumes.
 in_volume() { "${compose[@]}" run --rm --no-deps -T --entrypoint sh postgres -c "$1"; }
 
@@ -79,9 +136,7 @@ if ((free_kb < used_kb + used_kb / 4 + 1048576)); then
   echo "Only $((free_kb / 1024))MB free; the upgrade needs about $((used_kb / 1024))MB plus 1GiB." >&2
   exit 1
 fi
-app_password="$(sed -n "s/^POSTGRES_APP_PASSWORD=//p" "${ENV_FILE}" | tail -n 1)"
-app_password="${app_password#[\"\']}"
-app_password="${app_password%[\"\']}"
+app_password="$(setting POSTGRES_APP_PASSWORD)"
 
 # The Compose project keeps helpers of runs on a shared Docker daemon apart (their PIDs can match).
 helper_suffix="${COMPOSE_PROJECT_NAME:+${COMPOSE_PROJECT_NAME}-}$$"

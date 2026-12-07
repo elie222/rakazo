@@ -158,7 +158,7 @@ export function ChatFindBar({
         autoFocus
         onChange={(event) => setQuery(event.target.value)}
         onKeyDown={(event) => {
-          if (event.key === "Enter" && !event.nativeEvent.isComposing) {
+          if (event.key === "Enter" && !isComposingKey(event.nativeEvent)) {
             event.preventDefault();
             step(event.shiftKey ? -1 : 1);
           }

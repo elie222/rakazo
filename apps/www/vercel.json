@@ -15,11 +15,6 @@
       "statusCode": 301
     },
     {
-      "source": "/sitemap.xml",
-      "destination": "/sitemap-index.xml",
-      "statusCode": 301
-    },
-    {
       "source": "/x",
       "destination": "https://x.com/rakazobot",
       "permanent": false
@@ -76,6 +71,15 @@
         {
           "key": "Content-Type",
           "value": "application/ai-catalog+json"
+        }
+      ]
+    },
+    {
+      "source": "/.well-known/api-catalog",
+      "headers": [
+        {
+          "key": "Content-Type",
+          "value": "application/linkset+json"
         }
       ]
     },

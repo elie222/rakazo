@@ -70,7 +70,9 @@ const mocks = vi.hoisted(() => ({
   setParams: vi.fn(),
   setOptions: vi.fn(),
   announce: vi.fn(),
-  backups: [] as { provider: string; modelId: string }[] | Promise<unknown>,
+  backups: [] as
+    | { provider: string; modelId: string; thinkingLevel?: string | null }[]
+    | Promise<unknown>,
   primary: null as { provider: string; modelId: string; thinkingLevel?: string | null } | null,
   menus: new Map<
     string,
@@ -131,6 +133,16 @@ vi.mock("../api/session", () => ({
 // Cache updates reach the screen inside act instead of on a later timer.
 notifyManager.setScheduler((callback) => callback());
 vi.mock("../platform/app-foreground", () => ({ useAppForeground: () => true }));
+const preferenceListeners = new Set<() => unknown>();
+vi.mock("../api/roster-signals", () => ({
+  useSpaceChanges: (kind: string, listener: () => unknown, enabled: boolean) => {
+    useEffect(() => {
+      if (kind !== "preferences" || !enabled) return;
+      preferenceListeners.add(listener);
+      return () => void preferenceListeners.delete(listener);
+    }, [kind, listener, enabled]);
+  },
+}));
 vi.mock("../api/api", () => ({
   currentApiBase: () => "https://app.example.test",
   captureApiRequestContext: async (spaceId: string | null = "space-fixture") => ({
@@ -334,21 +346,23 @@ vi.mock("../voice/bot-voices", () => ({
 vi.mock("../voice/device-voice", () => ({ loadDeviceVoiceEnabled: async () => false }));
 vi.mock("../voice/voice", () => ({ stopVoicePlayback: () => undefined }));
 vi.mock("expo-speech", () => ({ stop: async () => undefined, speak: () => undefined }));
-vi.mock("expo-router", () => ({
-  Stack: { Screen: () => null },
-  useRouter: () => ({
-    back: mocks.back,
-    push: mocks.push,
-    replace: mocks.replace,
-    dismissTo: mocks.dismissTo,
-    setParams: mocks.setParams,
-  }),
-  useNavigation: () => ({ setOptions: mocks.setOptions }),
-  useLocalSearchParams: () => mocks.params,
-  useIsFocused: () => mocks.focused,
-  useFocusEffect: (effect: () => (() => void) | undefined) =>
-    useEffect(() => (mocks.focused ? effect() : undefined), [effect, mocks.focused]),
-}));
+vi.mock("expo-router", () => {
+  const navigation = { setOptions: mocks.setOptions, setParams: mocks.setParams };
+  return {
+    Stack: { Screen: () => null },
+    useRouter: () => ({
+      back: mocks.back,
+      push: mocks.push,
+      replace: mocks.replace,
+      dismissTo: mocks.dismissTo,
+    }),
+    useNavigation: () => navigation,
+    useLocalSearchParams: () => mocks.params,
+    useIsFocused: () => mocks.focused,
+    useFocusEffect: (effect: () => (() => void) | undefined) =>
+      useEffect(() => (mocks.focused ? effect() : undefined), [effect, mocks.focused]),
+  };
+});
 vi.mock("react-native", () => {
   const view = ({
     children,
@@ -1336,8 +1350,15 @@ describe("model role lists", () => {
     await renderModels();
     const ids = (title: string) => mocks.menus.get(title)!.actions.map((action) => action.id);
     expect(ids("Model 1")).toEqual(["thinking", "moveDown", "manage", "remove"]);
-    expect(ids("Model 2")).toEqual(["moveUp", "moveDown", "manageModel", "manage", "remove"]);
-    expect(ids("Model 3")).toEqual(["moveUp", "manage", "remove"]);
+    expect(ids("Model 2")).toEqual([
+      "thinking",
+      "moveUp",
+      "moveDown",
+      "manageModel",
+      "manage",
+      "remove",
+    ]);
+    expect(ids("Model 3")).toEqual(["thinking", "moveUp", "manage", "remove"]);
     expect(rowButton("Main model", "Model 1").getAttribute("data-accessibility-actions")).toBe(
       "Thinking: Default,Thinking: Low,Thinking: Medium,Thinking: High,Move down,Manage provider,Remove",
     );
@@ -1384,6 +1405,15 @@ describe("model role lists", () => {
     );
   });
 
+  it("changes a fallback's thinking in its place in the list", async () => {
+    mocks.primary = model(1);
+    mocks.backups = [model(2), { ...model(3), thinkingLevel: "high" }];
+    await renderModels();
+    expect(rowButton("Main model", "Model 3").textContent).toContain("Thinking: High");
+    await menuAction("Model 3", "thinking:low");
+    expect(roleSaves()).toEqual([{ backups: [model(2), { ...model(3), thinkingLevel: "low" }] }]);
+  });
+
   it("opens the manage screen for a row's provider", async () => {
     mocks.primary = model(1);
     await renderModels();
@@ -1395,6 +1425,29 @@ describe("model role lists", () => {
     const request = modelConnectionRequest(mocks.params.requestId!)!;
     expect(request).toMatchObject({ provider: "openrouter", makeDefault: false });
     expect(request.onConnected).toBeUndefined();
+  });
+
+  it("offers a connection saved in another session while the settings picker is open", async () => {
+    mocks.primary = pinned(1);
+    await renderModels();
+    act(() => rowButton("Main model", "Model 1").click());
+    searchModels(modelId(1));
+    const selected = modelPickerRequest(mocks.params.requestId!)!.selectedKey;
+    expect(pickerRows()).toHaveLength(1);
+
+    mocks.secondConnection = true;
+    await act(async () => {
+      await Promise.all([...preferenceListeners].map((listener) => listener()));
+    });
+
+    expect(modelPickerRequest(mocks.params.requestId!)!.selectedKey).toBe(selected);
+    expect(pickerRows()).toHaveLength(2);
+    await act(async () => pickerRows()[1]!.click());
+    expect(roleSaves()).toEqual([
+      { primary: { ...model(1), credentialId: WORK_CREDENTIAL_ID }, backups: [] },
+    ]);
+    expect(mocks.back).toHaveBeenCalledOnce();
+    expect(rowButton("Main model", "Model 1").textContent).toContain("OpenRouter (Work)");
   });
 
   it("lists providers to connect after the models and reopens the slot on that provider", async () => {
@@ -1590,7 +1643,10 @@ describe("model role lists", () => {
     mocks.connected = false;
     await renderModels();
     expect(rowTitles()).toEqual(["Model 2"]);
-    expect(mocks.menus.get("Model 2")!.actions.map((action) => action.id)).toEqual(["remove"]);
+    expect(mocks.menus.get("Model 2")!.actions.map((action) => action.id)).toEqual([
+      "thinking",
+      "remove",
+    ]);
   });
 });
 

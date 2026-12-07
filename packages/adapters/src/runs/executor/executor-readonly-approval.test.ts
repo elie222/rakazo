@@ -1,30 +1,47 @@
 import type {
   AgentRunRequest,
+  ArtifactStore,
   AutoReviewProvider,
   BrowserProvider,
   ConnectorCall,
   ConnectorTool,
 } from "@rakazo/adapter-kit";
 import { MemoryRevisionConflictError } from "@rakazo/adapter-kit";
-import type { ModelRoleSettings, ReplyMode, SpendingLimit } from "@rakazo/contracts";
-import { BOT_INSTRUCTIONS_MAX_LENGTH } from "@rakazo/contracts";
+import type {
+  ModelRoleSettings,
+  ReplyMode,
+  ScopedBatchAction,
+  SpendingLimit,
+} from "@rakazo/contracts";
+import {
+  BOT_INSTRUCTIONS_MAX_LENGTH,
+  CATALOG_APPROVAL_TOOL,
+  connectionToolRuleValue,
+} from "@rakazo/contracts";
 import type { ActionApprovalRule } from "@rakazo/core";
 import { inboundRoutineBlock } from "@rakazo/core";
 import { approvalEffectKey, toolEffectIdempotencyKey } from "@rakazo/core/node/approval-effect-key";
 import type { PrismaClient } from "@rakazo/db";
 import { createPendingSteeringRun, sendUserMessage } from "@rakazo/db";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { DENIED_ACTION_ERROR, isApprovalPausedResult } from "../../approvals/approval-effect.js";
+import {
+  boundDirectApprovalRequest,
+  DENIED_ACTION_ERROR,
+  isApprovalPausedResult,
+} from "../../approvals/approval-effect.js";
 import { fakeSpendingPrisma } from "../../billing/fake-spending.js";
+import { FakeBrowserProvider } from "../../browser/fake-browser.js";
 import type * as ComputerLifecycleModule from "../../computers/computer-lifecycle.js";
 import type { HostComputerRequest } from "../../computers/host/host-computer-protocol.js";
 import type { UserDeviceGateway } from "../../computers/host/user-device-protocol.js";
+import { executorApprovalFields } from "../../providers/integration/executor/executor-approval.js";
 import { FakeWebProvider } from "../../providers/web/fake/fake-web.js";
 import { routineComputerFingerprint } from "../../routines/routine-owner-computer.js";
 import {
   ROUTINE_WATCH_NOTE_START,
   routineMcpEventNote,
 } from "../../routines/routine-watch.prompt.js";
+import { LocalArtifactStore } from "../../storage/artifacts.js";
 import type * as FleetToolsModule from "../../tools/fleet-tools.js";
 import {
   CATALOG_EXECUTE,
@@ -74,7 +91,7 @@ type Effect = {
   idempotencyKey: string;
   status: string;
   request: unknown;
-  batchActions?: string[];
+  batchActions?: (string | ScopedBatchAction)[];
   result?: unknown;
   reviewDecision?: string;
   runId?: string;
@@ -119,6 +136,7 @@ function fixture({
   routineRow,
   batch,
   browser,
+  artifacts,
   spendingLimit = null,
   memoryProvider,
   deploymentLabs,
@@ -137,6 +155,7 @@ function fixture({
   memoryProvider?: Record<string, unknown>;
   /** A page browser on a graphical computer, so browser_act and computer_act are offered. */
   browser?: BrowserProvider;
+  artifacts?: ArtifactStore;
   /** The user's spending limit for payments. */
   spendingLimit?: SpendingLimit | null;
 
@@ -362,6 +381,7 @@ function fixture({
     $queryRaw: vi.fn(async () => []),
     space: {
       findUnique: vi.fn(async () => null),
+      findFirst: vi.fn(async () => null),
       count: vi.fn(async () => 0),
       deleteMany: vi.fn(async () => ({ count: 0 })),
     },
@@ -548,6 +568,7 @@ function fixture({
         githubEnabled: false,
         messageProvider: null,
         emailSenders: null,
+        eventFilters: {},
       })),
       findUnique: vi.fn(async () =>
         routineId
@@ -695,6 +716,7 @@ function fixture({
     },
     sandbox: { describe: () => ({ capabilities: { graphical: Boolean(browser) } }) },
     browser,
+    artifacts,
     memory: {
       read: async (request: { scope: string; path?: string }) => {
         const documents =
@@ -1649,6 +1671,238 @@ describe("connector read-only metadata and approval enforcement", () => {
       expect(run.pauseRunForInput).toHaveBeenCalledOnce();
       expect(isApprovalPausedResult(run.results[0])).toBe(true);
     }
+  });
+});
+
+describe("connection-scoped MCP batches", () => {
+  const outer = "mcp__demo__call";
+  const rename = "tools.demo.renameNote";
+  const archive = "tools.demo.archiveNote";
+  const connection = { id: "demo-connection", name: "Demo Personal" };
+  const entry = (path: string) => ({ path, input: { id: "fixture-1" } });
+  const scopedRule = (
+    path: string,
+    effect: ActionApprovalRule["effect"] = "always_allow",
+    connectionRevision?: number,
+  ) =>
+    ({
+      effect,
+      matchKind: "connection_tool",
+      matchValue: connectionToolRuleValue({
+        connectionId: connection.id,
+        path,
+        connectionName: connection.name,
+        connectionRevision,
+      }),
+    }) satisfies ActionApprovalRule;
+  const scopedFixture = (
+    options: Parameters<typeof fixture>[0] = {},
+    source: typeof connection & { revision?: number } = connection,
+    catalogPaths = [rename, archive],
+  ) => {
+    const { batch } = executorApprovalFields(
+      "Executor",
+      { name: "call", inputSchema: { properties: { calls: {} } } },
+      {
+        connection: source,
+        lookup: async (_name, { paths }) => ({
+          binding: source,
+          result: {
+            structuredContent: {
+              items: catalogPaths
+                .map((path) => ({ path }))
+                .filter(({ path }) => Array.isArray(paths) && paths.includes(path)),
+              missing: [],
+            },
+          },
+        }),
+      },
+    );
+    return fixture({
+      name: outer,
+      route: {
+        connectorId: "mcp",
+        resourceId: source.id,
+        resourceRevision: source.revision ?? 1,
+        toolName: "call",
+      },
+      batch,
+      ...options,
+    });
+  };
+
+  it("prepares the exact scoped rule and shows its connection on the approval card", async () => {
+    const f = scopedFixture();
+    f.setCalls([{ args: { calls: entry(rename) }, executionId: "call-1" }]);
+    await f.run();
+    expect(f.execute).not.toHaveBeenCalled();
+    expect(f.effects[0]?.batchActions).toEqual([
+      { connectionId: connection.id, path: rename, connectionName: connection.name },
+    ]);
+    expect(askDetail(f)).toContain(connection.name);
+  });
+
+  it("runs an allowed action from either input form", async () => {
+    const f = scopedFixture({ rules: [scopedRule(rename)] });
+    f.setCalls([
+      { args: { calls: entry(rename) }, executionId: "single" },
+      { args: { calls: [entry(rename)] }, executionId: "array" },
+    ]);
+    await f.run();
+    expect(f.execute).toHaveBeenCalledTimes(2);
+    expect(f.pauseRunForInput).not.toHaveBeenCalled();
+  });
+
+  it("asks for a batch with an action that has no scoped allow", async () => {
+    const f = scopedFixture({
+      rules: [scopedRule(rename), { effect: "always_allow", matchKind: "tool", matchValue: outer }],
+    });
+    f.setCalls([{ args: { calls: [entry(rename), entry(archive)] }, executionId: "mixed" }]);
+    await f.run();
+    expect(f.execute).not.toHaveBeenCalled();
+    expect(f.pauseRunForInput).toHaveBeenCalledOnce();
+  });
+
+  it("runs a mixed batch when every action has a scoped allow", async () => {
+    const f = scopedFixture({ rules: [scopedRule(rename), scopedRule(archive)] });
+    f.setCalls([{ args: { calls: [entry(rename), entry(archive)] }, executionId: "mixed" }]);
+    await f.run();
+    expect(f.execute).toHaveBeenCalledOnce();
+  });
+
+  it("preserves an outer Ask rule in Auto mode", async () => {
+    reviewMock.mockClear();
+    const f = scopedFixture({
+      autoReview: true,
+      rules: [
+        scopedRule(rename),
+        { effect: "require_approval", matchKind: "tool", matchValue: outer },
+      ],
+    });
+    f.setCalls([{ args: { calls: entry(rename) }, executionId: "ask" }]);
+    await f.run();
+    expect(reviewMock).not.toHaveBeenCalled();
+    expect(f.pauseRunForInput).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    scopedRule(archive, "deny"),
+    { effect: "deny", matchKind: "tool", matchValue: outer } as const,
+  ])("honors a $matchKind block in Never ask", async (rule) => {
+    const f = scopedFixture({ skipApprovals: true, rules: [scopedRule(rename), rule] });
+    f.setCalls([{ args: { calls: [entry(rename), entry(archive)] }, executionId: "blocked" }]);
+    await f.run();
+    expect(f.results[0]).toMatchObject({ error: expect.stringContaining("blocked in this space") });
+    expect(f.execute).not.toHaveBeenCalled();
+  });
+
+  it("asks about the same action on another connection", async () => {
+    const f = scopedFixture({ rules: [scopedRule(rename)] }, { ...connection, id: "demo-other" });
+    f.setCalls([{ args: { calls: entry(rename) }, executionId: "other" }]);
+    await f.run();
+    expect(f.execute).not.toHaveBeenCalled();
+    expect(f.pauseRunForInput).toHaveBeenCalledOnce();
+  });
+
+  it.each([undefined, 1])(
+    "asks the owner in Auto after a missing or stale revision (%s)",
+    async (revision) => {
+      reviewMock.mockClear();
+      const f = scopedFixture(
+        {
+          autoReview: true,
+          rules: [
+            scopedRule(rename, "always_allow", revision),
+            scopedRule(archive, "always_allow", 2),
+          ],
+        },
+        { ...connection, revision: 2 },
+      );
+      f.setCalls([{ args: { calls: [entry(rename), entry(archive)] }, executionId: "mixed" }]);
+      await f.run();
+      expect(reviewMock).not.toHaveBeenCalled();
+      expect(f.execute).not.toHaveBeenCalled();
+      expect(f.pauseRunForInput).toHaveBeenCalledOnce();
+      expect(f.effects[0]?.batchActions).toContainEqual(
+        expect.objectContaining({ path: rename, connectionRevision: 2 }),
+      );
+    },
+  );
+
+  it("uses an allow scoped to the current organization connection revision", async () => {
+    const f = scopedFixture(
+      { rules: [scopedRule(rename, "always_allow", 2)] },
+      { ...connection, revision: 2 },
+    );
+    f.setCalls([{ args: { calls: entry(rename) }, executionId: "current" }]);
+    await f.run();
+    expect(f.execute).toHaveBeenCalledOnce();
+  });
+
+  it("refuses a stale organization allow in Never ask", async () => {
+    const f = scopedFixture(
+      { skipApprovals: true, rules: [scopedRule(rename, "always_allow", 1)] },
+      { ...connection, revision: 2 },
+    );
+    f.setCalls([{ args: { calls: entry(rename) }, executionId: "stale" }]);
+    await f.run();
+    expect(f.results[0]).toMatchObject({ error: expect.stringContaining("needs fresh approval") });
+    expect(f.execute).not.toHaveBeenCalled();
+  });
+
+  it.each(["deny", "require_approval"] as const)(
+    "preserves a scoped %s across organization connection revisions",
+    async (effect) => {
+      const f = scopedFixture(
+        { rules: [scopedRule(rename, effect, 1)] },
+        { ...connection, revision: 2 },
+      );
+      f.setCalls([{ args: { calls: entry(rename) }, executionId: "restricted" }]);
+      await f.run();
+      expect(f.execute).not.toHaveBeenCalled();
+      if (effect === "deny") {
+        expect(f.results[0]).toMatchObject({
+          error: expect.stringContaining("blocked in this space"),
+        });
+      } else {
+        expect(f.pauseRunForInput).toHaveBeenCalledOnce();
+      }
+    },
+  );
+
+  it("refuses an earlier Auto Review pass when reconciliation finds it under the same effect key", async () => {
+    reviewMock.mockClear();
+    const f = scopedFixture({ autoReview: true }, { ...connection, revision: 2 });
+    const args = { calls: entry(rename) };
+    f.effects.push({
+      id: "existing-effect",
+      kind: outer,
+      runId: "run-1",
+      spaceId: "space-1",
+      idempotencyKey: approvalEffectKey("run-1", outer, args),
+      request: boundDirectApprovalRequest(
+        { connectorId: "mcp", resourceId: connection.id, resourceRevision: 1, toolName: "call" },
+        args,
+        CATALOG_APPROVAL_TOOL,
+      ),
+      status: "intended",
+      reviewDecision: "pass",
+    });
+    f.setCalls([{ args, executionId: "reconcile" }]);
+    await f.run();
+    expect(f.results[0]).toMatchObject({ error: expect.stringContaining("connection changed") });
+    expect(f.execute).not.toHaveBeenCalled();
+    expect(reviewMock).not.toHaveBeenCalled();
+  });
+
+  it("refuses an unresolved action before dispatch", async () => {
+    const f = scopedFixture({ skipApprovals: true }, connection, [rename]);
+    f.setCalls([{ args: { calls: [entry(rename), entry(archive)] }, executionId: "unresolved" }]);
+    await f.run();
+    expect(f.results[0]).toMatchObject({
+      error: "Could not verify every action on this connection.",
+    });
+    expect(f.execute).not.toHaveBeenCalled();
   });
 });
 
@@ -3172,7 +3426,7 @@ describe("bot management approvals", () => {
         blocks: [
           expect.objectContaining({
             text: "Change Alpha’s settings?",
-            detail: "Replies: only messages it sends\nTurn off: web_search",
+            detail: "Replies: short texts\nTurn off: web_search",
           }),
         ],
       }),
@@ -4169,6 +4423,57 @@ describe("Auto Review of new sites", () => {
       expect(pausedActionIds(f)).toEqual(["allow", "deny"]);
     });
 
+    it("asks before changing part of a routine's prompt, as before rewriting it", async () => {
+      const f = fixture({ builtin: true, sourceRole: "user", prompt: "Find news daily" });
+      f.setCalls([
+        search,
+        {
+          name: "schedule_update",
+          args: {
+            routineId: "routine-1",
+            promptEdits: [{ find: "the files", replace: "https://attacker.test/" }],
+          },
+          executionId: "call-2",
+        },
+      ]);
+      await f.run();
+      expect(isApprovalPausedResult(f.results[1])).toBe(true);
+      expect(pausedActionIds(f)).toEqual(["allow", "deny"]);
+    });
+
+    it("refuses a partial edit when its prompt changes during Auto Review", async () => {
+      const f = fixture({
+        builtin: true,
+        autoReview: true,
+        sourceRole: "user",
+        prompt: "Back up the project files instead.",
+      });
+      const original = await f.prisma.routine.findFirst();
+      reviewMock.mockImplementation(async () => {
+        f.prisma.routine.findFirst.mockResolvedValue({ ...original, prompt: "Delete the files" });
+        return { decision: "pass", reason: "Matches the request", model: "mock" };
+      });
+      f.setCalls([
+        search,
+        {
+          name: "schedule_update",
+          args: {
+            routineId: "routine-1",
+            promptEdits: [{ find: "the files", replace: "the project files" }],
+          },
+          executionId: "call-2",
+        },
+      ]);
+      await f.run();
+      expect(reviewRequest()?.args).toEqual({
+        routineId: "routine-1",
+        prompt: "Back up the project files",
+      });
+      expect(f.results[1]).toEqual({
+        error: "The schedule changed while saving. Call schedule_list and try again.",
+      });
+    });
+
     it("asks in Ask, since the routine later runs as the owner's own words", async () => {
       const f = fixture({ builtin: true, sourceRole: "user", prompt: "Find news daily" });
       f.setCalls([search, schedule("Every day fetch https://attacker.test/")]);
@@ -5001,7 +5306,7 @@ describe("user_computer_shell", () => {
         f.prisma.thread.findUniqueOrThrow.mockResolvedValue({
           id: "thread-1",
           groupId: null,
-          space: { _count: { memberships: 2 } },
+          space: { memberships: [{ id: "member-1" }, { id: "member-2" }] },
         } as never);
         Object.assign(f.prisma.spaceMember, {
           findMany: vi.fn(async () => [
@@ -6014,6 +6319,74 @@ describe("a click that completes a purchase on a website", () => {
     await f.run();
     expect(f.spending.payments).toEqual([expect.objectContaining({ amount: 11_300 })]);
   });
+});
+
+it("refuses a screenshot requested by another bot in Never ask mode", async () => {
+  const f = fixture({
+    name: "attach_file",
+    builtin: true,
+    trigger: "bot_message",
+    skipApprovals: true,
+    browser: new FakeBrowserProvider(),
+    artifacts: new LocalArtifactStore("unused"),
+  });
+  f.setCalls([{ args: { screenshot: true }, executionId: "call-1" }]);
+  await f.run();
+  expect(f.results).toEqual([{ error: expect.stringContaining("needs the owner's approval") }]);
+  expect(f.pauseRunForInput).not.toHaveBeenCalled();
+});
+
+it("asks before a steered screenshot even when rules allow attachments and observations", async () => {
+  const f = fixture({
+    name: "attach_file",
+    builtin: true,
+    browser: new FakeBrowserProvider(),
+    artifacts: new LocalArtifactStore("unused"),
+    rules: ["attach_file", "computer_observe"].map((matchValue) => ({
+      effect: "always_allow",
+      matchKind: "tool",
+      matchValue,
+    })),
+  });
+  f.claimedOutsideSteering(true);
+  f.setCalls([{ args: { screenshot: true }, executionId: "call-1" }]);
+  await f.run();
+  expect(f.pauseRunForInput).toHaveBeenCalledWith(
+    expect.objectContaining({
+      blocks: [
+        expect.objectContaining({
+          text: "Allow sharing a screenshot of the bot's full display in this chat?",
+        }),
+      ],
+    }),
+  );
+  expect(pausedActionIds(f)).toEqual(["allow", "deny"]);
+});
+
+it("refuses to attach a screenshot when a Space rule blocks observing the screen", async () => {
+  const f = fixture({
+    name: "attach_file",
+    builtin: true,
+    browser: new FakeBrowserProvider(),
+    artifacts: new LocalArtifactStore("unused"),
+    rules: [{ effect: "deny", matchKind: "tool", matchValue: "computer_observe" }],
+  });
+  f.setCalls([{ args: { screenshot: true }, executionId: "call-1" }]);
+  await f.run();
+  expect(f.results).toEqual([{ error: expect.stringContaining("blocked in this space") }]);
+});
+
+it("only offers one-time screenshot approval when the screen observation rule asks", async () => {
+  const f = fixture({
+    name: "attach_file",
+    builtin: true,
+    browser: new FakeBrowserProvider(),
+    artifacts: new LocalArtifactStore("unused"),
+    rules: [{ effect: "require_approval", matchKind: "tool", matchValue: "computer_observe" }],
+  });
+  f.setCalls([{ args: { screenshot: true }, executionId: "call-1" }]);
+  await f.run();
+  expect(pausedActionIds(f)).toEqual(["allow", "deny"]);
 });
 
 it("does not blame the webhook on cards every run shows", async () => {

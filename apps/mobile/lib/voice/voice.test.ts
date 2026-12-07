@@ -953,7 +953,7 @@ describe("hosted voice playback controls", () => {
       expect(setAudioModeAsync).toHaveBeenCalledWith({
         playsInSilentMode: true,
         interruptionMode: "mixWithOthers",
-        shouldPlayInBackground: false,
+        shouldPlayInBackground: true,
       });
 
       pauseVoicePlayback();
@@ -1037,7 +1037,7 @@ describe("call audio", () => {
     expect(setAudioModeAsync).toHaveBeenCalledExactlyOnceWith({
       playsInSilentMode: true,
       interruptionMode: "mixWithOthers",
-      shouldPlayInBackground: false,
+      shouldPlayInBackground: true,
     });
     expect(setIsAudioActiveAsync).toHaveBeenCalledWith(false);
 
@@ -1191,7 +1191,7 @@ describe("call audio", () => {
     await Promise.all([starting, ending]);
     expect(applied).toEqual([
       expect.objectContaining({ allowsRecording: true }),
-      expect.objectContaining({ shouldPlayInBackground: false }),
+      expect.objectContaining({ shouldPlayInBackground: true }),
     ]);
     vi.mocked(setAudioModeAsync).mockImplementation(async () => undefined);
   });
@@ -1203,6 +1203,15 @@ describe("call audio", () => {
     await setDictationAudio(false);
     expect(setAudioModeAsync).not.toHaveBeenCalled();
     await setCallAudio(false);
+  });
+
+  it("keeps a dictation recording when a reply is read aloud during it", async () => {
+    vi.mocked(Speech.speak).mockImplementation((_text, options) => options?.onDone?.());
+    await setDictationAudio(true);
+    vi.mocked(setAudioModeAsync).mockClear();
+    await speakWithDeviceVoice("Hello");
+    expect(setAudioModeAsync).not.toHaveBeenCalled();
+    await setDictationAudio(false);
   });
 
   it("keeps a dictation recording when a call ends under it, then releases audio after it", async () => {
@@ -1218,7 +1227,7 @@ describe("call audio", () => {
     vi.mocked(setAudioModeAsync).mockClear();
     await setDictationAudio(false);
     expect(setAudioModeAsync).toHaveBeenCalledExactlyOnceWith(
-      expect.objectContaining({ allowsRecording: false }),
+      expect.objectContaining({ allowsRecording: false, shouldPlayInBackground: true }),
     );
     expect(setIsAudioActiveAsync).toHaveBeenCalledWith(false);
   });
@@ -1439,6 +1448,16 @@ describe("on-device speech", () => {
     expect(Speech.speak).toHaveBeenCalledWith("Read this", expect.any(Object));
     expect(rpc).not.toHaveBeenCalled();
     expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("speaks in the read-aloud audio mode so a screen lock does not cut it off", async () => {
+    vi.mocked(Speech.speak).mockImplementation((_text, options) => options?.onDone?.());
+
+    await expect(speakWithDeviceVoice("Hello")).resolves.toBe(true);
+
+    expect(setAudioModeAsync).toHaveBeenCalledWith(
+      expect.objectContaining({ shouldPlayInBackground: true }),
+    );
   });
 
   it("resolves false on empty text without calling the OS engine", async () => {

@@ -1,14 +1,15 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import { Button, Input } from "@rakazo/ui-web";
+import { useQuery } from "@tanstack/react-query";
 import { Trash2 } from "lucide-react";
 import { useEffect, useId, useState } from "react";
 import { SettingsGroup, SettingsRow } from "../../components/settings/SettingsRows";
 import { SpaceMembersSettings } from "../../components/spaces/SpaceMembersSettings";
-import { useSave } from "../../lib/query/query";
+import { useSave, useSpaceQueries } from "../../lib/query/query";
 import type { RpcClient } from "../../lib/query/rpc";
-import { errorText } from "../../lib/query/user-error";
 import type { SettingsSpace } from "../shell/create-delete-dialogs";
 import { DeleteSpaceDialog } from "../shell/create-delete-dialogs";
+import { ExportBotsDialog } from "./ExportBotsDialog";
 import { SpaceSettingOverrides } from "./SpaceSettingOverrides";
 
 /**
@@ -43,12 +44,18 @@ export function SpaceSettingsPanel({
   const rename = useSave({
     save: (name: string, client) => onRename(name, client),
     onSaved: (_, name) => setDraft(name),
+    failed: t`Could not rename space`,
   });
   const pending = rename.pending;
   const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const [exportingBots, setExportingBots] = useState(false);
   const [overridesBusy, setOverridesBusy] = useState(false);
-  // A rename in flight holds the dialog open, so a failure is shown instead of lost on leaving.
-  const busy = pending || overridesBusy;
+  // `botCount` also counts archived bots, which the export does not list.
+  const queries = useSpaceQueries();
+  const hasBotsToExport = (useQuery(queries.bots.list.queryOptions()).data ?? []).length > 0;
+  // A rename in flight, or the export dialog that shows its own outcome, holds this one open, so
+  // a failure is shown, not lost on leaving.
+  const busy = pending || overridesBusy || exportingBots;
   useEffect(() => {
     onBusyChange?.(busy);
   }, [busy, onBusyChange]);
@@ -69,11 +76,8 @@ export function SpaceSettingsPanel({
       {space.canRename ? (
         <SettingsGroup>
           <SettingsRow
-            label={
-              <label htmlFor={nameId}>
-                <Trans>Name</Trans>
-              </label>
-            }
+            label={<Trans>Name</Trans>}
+            labelFor={nameId}
             control={
               <Input
                 id={nameId}
@@ -100,13 +104,7 @@ export function SpaceSettingsPanel({
                 }}
               />
             }
-          >
-            {rename.error ? (
-              <p role="alert" className="pt-2 text-body-sm text-destructive">
-                {errorText(rename.error, t`Could not rename space`)}
-              </p>
-            ) : null}
-          </SettingsRow>
+          />
         </SettingsGroup>
       ) : null}
       <SpaceMembersSettings space={space} onLeft={onLeft} />
@@ -117,6 +115,26 @@ export function SpaceSettingsPanel({
         onClose={onClose}
         onBusyChange={setOverridesBusy}
       />
+      {hasBotsToExport ? (
+        <SettingsGroup>
+          <SettingsRow
+            label={<Trans>Bots</Trans>}
+            control={
+              <Button
+                variant="secondary"
+                size="sm"
+                aria-label={t`Export bots`}
+                onClick={() => setExportingBots(true)}
+              >
+                <Trans>Export</Trans>
+              </Button>
+            }
+          />
+        </SettingsGroup>
+      ) : null}
+      {exportingBots ? (
+        <ExportBotsDialog spaceId={space.id} onClose={() => setExportingBots(false)} />
+      ) : null}
       {space.canDelete ? (
         // A setting still saving would race the deletion.
         <Button

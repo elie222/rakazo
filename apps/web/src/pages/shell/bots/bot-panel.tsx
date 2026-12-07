@@ -4,10 +4,11 @@ import type {
   BotAvatarSet,
   ComputerMode,
   ModelCatalogEntry,
+  ReplyMode,
   ThinkingLevel,
 } from "@rakazo/contracts";
 import { BOT_NAME_MAX_LENGTH, isBuiltinToolName, resolveBotAvatarSet } from "@rakazo/contracts";
-import { botModelState, modelOptionKey } from "@rakazo/core";
+import { botModelKey, botModelState } from "@rakazo/core";
 import { localizeModelEntry } from "@rakazo/i18n/model-provider";
 import {
   Button,
@@ -27,10 +28,13 @@ import { ComputerHomeVersions } from "../../../components/computers/ComputerHome
 import { ErrorBoundary, SectionLoadFailed } from "../../../components/ErrorBoundary";
 import { PagesList } from "../../../components/pages/PagesList";
 import { botProfilePatch } from "../../../lib/bots/bot-profile-patch";
+import { composerDraftKey, offerComposerText } from "../../../lib/composer/composer-draft";
 import { lazyComponent } from "../../../lib/platform/preload-recovery";
 import { useSpaceQueries } from "../../../lib/query/query";
 import { errorText } from "../../../lib/query/user-error";
+import { useLab } from "../../../lib/use-lab";
 import { ROUTINE_PREVIEW_COUNT, RoutineList } from "../../routines/RoutineList";
+import { PanelHeader } from "../panel-header";
 import { AvatarStudioPopover } from "./avatar-studio-popover";
 import {
   DescriptionGroup,
@@ -54,7 +58,7 @@ const KnowledgeSection = lazyComponent(() =>
 /** The fields saved together as soon as one changes, in the order their saved snapshot keeps them. */
 function advancedValues(bot: Bot) {
   return [
-    bot.modelProvider && bot.modelId ? modelOptionKey(bot.modelProvider, bot.modelId) : "",
+    botModelKey(bot),
     bot.thinkingLevel ?? "",
     bot.computerMode,
     bot.autoSpeak,
@@ -100,6 +104,7 @@ export function BotSettings({
     fleetManagement?: boolean;
     crossSpaceCommunication?: boolean;
     dailyCheckIns?: boolean;
+    replyMode?: ReplyMode;
     voiceId?: string | null;
     modelProvider?: string | null;
     modelId?: string | null;
@@ -151,6 +156,9 @@ export function BotSettings({
   useEffect(() => setDailyCheckIns(bot.dailyCheckIns ?? true), [bot.dailyCheckIns]);
   const [fleetManagement, setFleetManagement] = useState(bot.fleetManagement);
   useEffect(() => setFleetManagement(bot.fleetManagement), [bot.fleetManagement]);
+  const briefUpdatesLab = useLab("brief_updates");
+  const [replyMode, setReplyMode] = useState(bot.replyMode);
+  useEffect(() => setReplyMode(bot.replyMode), [bot.replyMode]);
   // A setting this panel no longer offers still shows while the bot has it changed from the
   // default, so it can be put back. Decided once, so the row stays to undo a change.
   const changedNow = {
@@ -159,6 +167,7 @@ export function BotSettings({
     crossSpaceCommunication: bot.crossSpaceCommunication === false,
     fleetManagement: !bot.fleetManagement,
     tools: (bot.disabledBuiltinTools ?? []).length > 0,
+    replyMode: bot.replyMode === "messages",
   };
   // Once shown, a row stays, so newer bot data can reveal one but never hide one mid-edit.
   const [changedBefore, setChangedBefore] = useState(changedNow);
@@ -169,6 +178,7 @@ export function BotSettings({
       changedBefore.crossSpaceCommunication || changedNow.crossSpaceCommunication,
     fleetManagement: changedBefore.fleetManagement || changedNow.fleetManagement,
     tools: changedBefore.tools || changedNow.tools,
+    replyMode: changedBefore.replyMode || changedNow.replyMode,
   };
   if (
     Object.entries(changed).some(([key, on]) => on !== changedBefore[key as keyof typeof changed])
@@ -183,9 +193,7 @@ export function BotSettings({
   }, [settingsOpen, view, focusModel]);
   const [claimingEmail, setClaimingEmail] = useState(false);
   const [voiceId, setVoiceId] = useState(bot.voiceId ?? "");
-  const [modelKey, setModelKey] = useState(
-    bot.modelProvider && bot.modelId ? modelOptionKey(bot.modelProvider, bot.modelId) : "",
-  );
+  const [modelKey, setModelKey] = useState(botModelKey(bot));
   const [thinkingLevel, setThinkingLevel] = useState(bot.thinkingLevel ?? "");
   const [disabledBuiltinTools, setDisabledBuiltinTools] = useState<string[]>(
     bot.disabledBuiltinTools ?? [],
@@ -239,6 +247,7 @@ export function BotSettings({
         fleetManagement?: boolean;
         crossSpaceCommunication?: boolean;
         dailyCheckIns?: boolean;
+        replyMode?: ReplyMode;
         disabledBuiltinTools?: string[];
         baseDisabledBuiltinTools?: string[];
       },
@@ -302,6 +311,7 @@ export function BotSettings({
       fleetManagement?: boolean;
       crossSpaceCommunication?: boolean;
       dailyCheckIns?: boolean;
+      replyMode?: ReplyMode;
       disabledBuiltinTools?: string[];
       baseDisabledBuiltinTools?: string[];
     },
@@ -320,6 +330,10 @@ export function BotSettings({
       }
       if (patchOverrides?.fleetManagement !== undefined) {
         await onSave({ fleetManagement: patchOverrides.fleetManagement });
+        return;
+      }
+      if (patchOverrides?.replyMode !== undefined) {
+        await onSave({ replyMode: patchOverrides.replyMode });
         return;
       }
       const selected = selectedModel;
@@ -352,10 +366,12 @@ export function BotSettings({
         voiceId: voiceId || null,
         modelProvider: selected?.provider ?? null,
         modelId: selected?.modelId ?? null,
+        modelCredentialId: selected?.credentialId ?? null,
         ...(modelMetaReady &&
         (thinkingOptions.length > 0 ||
           (selected?.provider ?? null) !== bot.modelProvider ||
-          (selected?.modelId ?? null) !== bot.modelId)
+          (selected?.modelId ?? null) !== bot.modelId ||
+          (selected?.credentialId ?? null) !== (bot.modelCredentialId ?? null))
           ? {
               thinkingLevel: thinkingOptions.length
                 ? ((thinkingLevel || null) as ThinkingLevel | null)
@@ -425,6 +441,8 @@ export function BotSettings({
         setDailyCheckIns(!patchOverrides.dailyCheckIns);
       if (patchOverrides?.fleetManagement !== undefined)
         setFleetManagement(!patchOverrides.fleetManagement);
+      if (patchOverrides?.replyMode !== undefined)
+        setReplyMode(patchOverrides.replyMode === "messages" ? "chat" : "messages");
       // A refused model, computer or voice change goes back to what the server still holds.
       if (!patchOverrides) {
         const saved = JSON.parse(savedAdvanced) as ReturnType<typeof advancedValues>;
@@ -465,6 +483,7 @@ export function BotSettings({
     fleetManagement?: boolean;
     crossSpaceCommunication?: boolean;
     dailyCheckIns?: boolean;
+    replyMode?: ReplyMode;
     disabledBuiltinTools?: string[];
   }) {
     // Serialize full-object auto-saves so an older in-flight request cannot
@@ -494,9 +513,17 @@ export function BotSettings({
   }, [advancedSnapshot]);
 
   const email = useQuery(queries.bots.emailAddress.queryOptions({ input: { botId: bot.id } })).data;
+  const canGenerateAvatar = useQuery(queries.botAvatars.generation.queryOptions()).data?.available;
+  const askForPictures = () => {
+    offerComposerText(
+      composerDraftKey({ botId: bot.id }),
+      t`Make four options for your profile picture, all at once, and show them to me. Base them on what you do. When I pick one, set it as your picture.`,
+    );
+    onClose?.();
+  };
   const routineCount = routines?.routines.length ?? 0;
   const headerButtons = (
-    <Button variant="floating" size="icon" aria-label={t`Close panel`} onClick={onClose}>
+    <Button variant="floating" size="icon-lg" aria-label={t`Close panel`} onClick={onClose}>
       <X className="size-4.5" strokeWidth={1.75} />
     </Button>
   );
@@ -504,10 +531,10 @@ export function BotSettings({
   return (
     <div data-testid="bot-settings">
       {view !== "settings" ? (
-        <div className="mb-4 flex items-center justify-between">
+        <PanelHeader>
           <Button
             variant="floating"
-            size="icon"
+            size="icon-lg"
             aria-label={t`Back`}
             onClick={() => onViewChange?.("settings")}
           >
@@ -517,16 +544,16 @@ export function BotSettings({
             {view === "routines" ? <Trans>Routines</Trans> : <Trans>Pages</Trans>}
           </div>
           {headerButtons}
-        </div>
+        </PanelHeader>
       ) : null}
       {view === "routines" && routines ? <RoutineList {...routines} /> : null}
       {view === "pages" ? <PagesList botId={bot.id} /> : null}
       {/* Stays mounted so drafts and the open sections survive a visit to a whole list. */}
       <div hidden={view !== "settings"}>
-        <div className="mb-4 flex items-center justify-end gap-2">
+        <PanelHeader align="end">
           <DropdownMenu>
             <DropdownMenuTrigger
-              render={<Button variant="floating" size="icon" aria-label={t`More actions`} />}
+              render={<Button variant="floating" size="icon-lg" aria-label={t`More actions`} />}
             >
               <MoreHorizontal className="size-4.5" strokeWidth={1.75} />
             </DropdownMenuTrigger>
@@ -550,7 +577,7 @@ export function BotSettings({
             </DropdownMenuContent>
           </DropdownMenu>
           {headerButtons}
-        </div>
+        </PanelHeader>
         <div
           data-testid="bot-profile-header"
           className="flex flex-col items-center pb-5 text-center"
@@ -561,6 +588,7 @@ export function BotSettings({
               identity={bot.id}
               status={bot.status}
               size={76}
+              onGenerate={canGenerateAvatar ? askForPictures : undefined}
               avatarSet={avatarSet}
               onChange={(newColor, nextAvatarSet) => {
                 setColor(newColor);
@@ -739,6 +767,19 @@ export function BotSettings({
                   onChange={(checked) => {
                     setFleetManagement(checked);
                     void enqueueSave({ fleetManagement: checked });
+                  }}
+                />
+              ) : null}
+              {changed.replyMode || briefUpdatesLab ? (
+                <SwitchRow
+                  id={`${ids}-brief-updates`}
+                  label={<Trans>Reply in short texts</Trans>}
+                  checked={replyMode === "messages"}
+                  disabled={saving}
+                  onChange={(checked) => {
+                    const next = checked ? "messages" : "chat";
+                    setReplyMode(next);
+                    void enqueueSave({ replyMode: next });
                   }}
                 />
               ) : null}

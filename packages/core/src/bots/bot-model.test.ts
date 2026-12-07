@@ -138,9 +138,78 @@ describe("botModelState", () => {
     expect(botModelPick("acme::fast")).toEqual({
       modelProvider: "acme",
       modelId: "fast",
+      modelCredentialId: null,
       thinkingLevel: null,
     });
-    expect(botModelPick("")).toEqual({ modelProvider: null, modelId: null, thinkingLevel: null });
+    expect(botModelPick("acme@sub::fast")).toMatchObject({ modelCredentialId: "sub" });
+    expect(botModelPick("acme::lab@@foo")).toMatchObject({
+      modelId: "lab@@foo",
+      modelCredentialId: null,
+    });
+    expect(botModelPick("")).toEqual({
+      modelProvider: null,
+      modelId: null,
+      modelCredentialId: null,
+      thinkingLevel: null,
+    });
+  });
+
+  it("lists a provider's models once per connection and shows a model saved without one on the connection that runs it", () => {
+    const state = botModelState({
+      credentials: [
+        { id: "key", provider: "acme", label: "Work", preferenceRank: 0 },
+        { id: "sub", provider: "acme", label: "Home", preferenceRank: 1 },
+      ] as unknown as ModelCredential[],
+      catalog,
+      me,
+      modelKey: "acme::plain",
+    });
+    expect(state.choices.map((choice) => choice.key)).toEqual([
+      "acme@key::fast",
+      "acme@key::plain",
+      "acme@sub::fast",
+      "acme@sub::plain",
+    ]);
+    expect(new Set(state.choices.map((choice) => choice.providerLabel)).size).toBe(2);
+    expect(state.shownKey).toBe("acme@key::plain");
+    expect(state.selectedModelKey).toBe("acme::plain");
+    expect(state.savedModelKey("acme@key::fast")).toBe("");
+    expect(state.savedModelKey("acme@sub::fast")).toBe("acme@sub::fast");
+  });
+
+  it("tags the Space default on the connection it runs on", () => {
+    const state = botModelState({
+      credentials: [
+        { id: "key", provider: "acme", label: "Work", preferenceRank: 0 },
+        { id: "sub", provider: "acme", label: "Home", preferenceRank: 1 },
+      ] as unknown as ModelCredential[],
+      catalog,
+      me: { ...me, defaultCredentialId: "sub" },
+      modelKey: "",
+    });
+    expect(state.shownKey).toBe("acme@sub::fast");
+    expect(state.savedModelKey("acme@sub::fast")).toBe("");
+    expect(state.savedModelKey("acme@key::fast")).toBe("acme@key::fast");
+  });
+
+  it("shows a saved model on a connection that lists it when the usual one does not", () => {
+    const state = botModelState({
+      credentials: [
+        { id: "key", provider: "acme", label: "Work", preferenceRank: 0, modelId: "plain" },
+        { id: "sub", provider: "acme", label: "Home", preferenceRank: 1 },
+      ] as unknown as ModelCredential[],
+      catalog: catalog.map((entry) =>
+        entry.id === "plain" ? { ...entry, credentialIds: ["sub"] } : entry,
+      ),
+      me,
+      modelKey: "acme::plain",
+    });
+    expect(state.choices.map((choice) => choice.key)).toEqual([
+      "acme@key::fast",
+      "acme@sub::fast",
+      "acme@sub::plain",
+    ]);
+    expect(state.shownKey).toBe("acme@sub::plain");
   });
 
   it("marks the model with its maker's mark, through a router too", () => {

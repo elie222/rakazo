@@ -9,7 +9,8 @@ import {
   settleCallRequest,
   wakeRun,
 } from "@rakazo/adapters";
-import type { Actor } from "@rakazo/contracts";
+import type { Actor, CardAnswer } from "@rakazo/contracts";
+import { sendHasContent } from "@rakazo/contracts";
 import {
   CALL_CLIENT_NONCE_PREFIX,
   ClientError,
@@ -39,13 +40,17 @@ import {
   routineTestRunNonce,
   routineTestTarget,
 } from "../routines/routines.js";
+import { exportChat } from "../threads/chat-export.js";
+import { skipThreadImage } from "../threads/thread-images.js";
 import { purgeClearedThreadMemory } from "../threads/thread-memory.js";
 import {
   createThreadRunClassifier,
   loadMessagePage,
+  loadWaitingAskMessages,
   shouldForwardBackgroundThreadEvent,
   shouldForwardPeerThreadEvent,
 } from "../threads/thread-message-pages.js";
+import { listMessagePins, setMessagePin } from "../threads/thread-pins.js";
 import { reactToThreadMessage } from "../threads/thread-reactions.js";
 import {
   markThreadRead,
@@ -112,6 +117,34 @@ export function threadsRoutes(ctx: RouterContext) {
     startRoutines?: Parameters<typeof sendAsUser>[3],
     nativeSessionId?: string,
   ) => sendAsUser({ ...deps, codexCatalog }, actor, input, startRoutines, nativeSessionId);
+  const answerCard = async (actor: Actor, threadId: string, input: CardAnswer) => {
+    const answered = await deps.events
+      .answerRunInput({
+        spaceId: actor.spaceId,
+        threadId,
+        runId: input.runId,
+        messageId: input.messageId,
+        answeredByUserId: actor.userId,
+        answer: input.answer,
+        clientNonce: input.clientNonce,
+        fields: input.fields,
+        username: input.username,
+        remember: input.remember,
+        dismiss: input.dismiss,
+      })
+      .catch((error: unknown) => {
+        if (error instanceof AnswerTooLongError)
+          throw new ClientError("BAD_REQUEST", error.message);
+        throw error;
+      });
+    if (!answered) {
+      throw new ORPCError("CONFLICT", {
+        message: "This prompt is no longer awaiting an answer",
+      });
+    }
+    await wakeRun(deps.jobs, input.runId);
+    return { ok: true as const };
+  };
   return {
     threads: {
       head: authed.threads.head.handler(async ({ context, input }) => {
@@ -122,7 +155,21 @@ export function threadsRoutes(ctx: RouterContext) {
         const target = await resolveThreadTarget(deps.prisma, context.actor, input, {
           includeArchived: true,
         });
-        return threadSnapshot(deps, target, context.actor.userId);
+        return {
+          ...(await threadSnapshot(deps, target, context.actor.userId)),
+          spaceId: context.actor.spaceId,
+        };
+      }),
+      pins: authed.threads.pins.handler(async ({ context, input }) => {
+        const { threadId } = await resolveThreadTarget(deps.prisma, context.actor, input, {
+          includeArchived: true,
+        });
+        return listMessagePins(deps.prisma, threadId);
+      }),
+      setPin: authed.threads.setPin.handler(async ({ context, input }) => {
+        const { threadId } = await resolveThreadTarget(deps.prisma, context.actor, input);
+        await setMessagePin(deps.prisma, threadId, input.messageId, input.pinned);
+        return { ok: true };
       }),
       messages: authed.threads.messages.handler(async ({ context, input }) => {
         const target = await resolveThreadTarget(deps.prisma, context.actor, input, {
@@ -137,6 +184,12 @@ export function threadsRoutes(ctx: RouterContext) {
           input.includePeerRuns,
           input.includePeerReceipts,
         );
+      }),
+      exportMarkdown: authed.threads.exportMarkdown.handler(async ({ context, input }) => {
+        const target = await resolveThreadTarget(deps.prisma, context.actor, input, {
+          includeArchived: true,
+        });
+        return exportChat(deps.prisma, context.actor.spaceId, target);
       }),
       subscribe: authed.threads.subscribe.handler(async function* ({ context, input }) {
         const target = await resolveThreadTarget(deps.prisma, context.actor, input);
@@ -234,7 +287,7 @@ export function threadsRoutes(ctx: RouterContext) {
         };
         let sent: Awaited<ReturnType<typeof send>> | undefined;
         try {
-          if (input.text?.trim() || input.artifactIds?.length) {
+          if (sendHasContent(input)) {
             // A saved message for this nonce is replayed before any of this runs.
             sent = await send(actor, input, startRoutines, context.nativeSessionId);
           } else {
@@ -279,6 +332,12 @@ export function threadsRoutes(ctx: RouterContext) {
           await deps.events.notify(target.threadId, result.eventSeq);
         }
         return { ok: true as const, runIds: result.runIds };
+      }),
+      skipImage: authed.threads.skipImage.handler(async ({ context, input }) => {
+        const { actor } = context;
+        const target = await resolveThreadTarget(deps.prisma, actor, input);
+        await skipThreadImage(deps, actor, target, input);
+        return { ok: true as const };
       }),
       stop: authed.threads.stop.handler(async ({ context, input }) => {
         const target = await resolveThreadTarget(deps.prisma, context.actor, input);
@@ -446,13 +505,49 @@ export function threadsRoutes(ctx: RouterContext) {
         const answered = await settleCallRequest(deps, {
           threadId: target.threadId,
           callId: input.callId,
+          userId: context.actor.userId,
           from: ["ringing"],
           status: "answered",
+          answerKey: input.answerKey,
         });
         if (answered?.status !== "answered")
           throw new ORPCError("CONFLICT", { message: "This call is no longer ringing." });
-        return { opening: answered.opening, reason: answered.reason };
+        return {
+          opening: answered.opening,
+          reason: answered.reason,
+          answerKey: answered.answerKey,
+        };
       }),
+      confirmCallAnswer: callsEnabled.threads.confirmCallAnswer.handler(
+        async ({ context, input }) => {
+          const target = await resolveThreadTarget(deps.prisma, context.actor, input);
+          if (target.kind !== "bot") throw new IsolationError();
+          const confirmed = await settleCallRequest(deps, {
+            threadId: target.threadId,
+            callId: input.callId,
+            userId: context.actor.userId,
+            from: ["answered"],
+            confirmAnswerKey: input.answerKey,
+          });
+          if (!confirmed) throw new ORPCError("CONFLICT", { message: "This call has ended." });
+          return { ok: true as const };
+        },
+      ),
+      releaseCallAnswer: callsEnabled.threads.releaseCallAnswer.handler(
+        async ({ context, input }) => {
+          const target = await resolveThreadTarget(deps.prisma, context.actor, input);
+          if (target.kind !== "bot") throw new IsolationError();
+          await settleCallRequest(deps, {
+            threadId: target.threadId,
+            callId: input.callId,
+            userId: context.actor.userId,
+            from: ["answered"],
+            status: "missed",
+            releaseAnswerKey: input.answerKey,
+          });
+          return { ok: true as const };
+        },
+      ),
       declineCall: callsEnabled.threads.declineCall.handler(async ({ context, input }) => {
         const target = await resolveThreadTarget(deps.prisma, context.actor, input);
         if (target.kind !== "bot") throw new IsolationError();
@@ -571,32 +666,7 @@ export function threadsRoutes(ctx: RouterContext) {
       }),
       answer: authed.threads.answer.handler(async ({ context, input }) => {
         const target = await resolveThreadTarget(deps.prisma, context.actor, input);
-        const answered = await deps.events
-          .answerRunInput({
-            spaceId: context.actor.spaceId,
-            threadId: target.threadId,
-            runId: input.runId,
-            messageId: input.messageId,
-            answeredByUserId: context.actor.userId,
-            answer: input.answer,
-            clientNonce: input.clientNonce,
-            fields: input.fields,
-            username: input.username,
-            remember: input.remember,
-            dismiss: input.dismiss,
-          })
-          .catch((error: unknown) => {
-            if (error instanceof AnswerTooLongError)
-              throw new ClientError("BAD_REQUEST", error.message);
-            throw error;
-          });
-        if (!answered) {
-          throw new ORPCError("CONFLICT", {
-            message: "This prompt is no longer awaiting an answer",
-          });
-        }
-        await wakeRun(deps.jobs, input.runId);
-        return { ok: true as const };
+        return answerCard(context.actor, target.threadId, input);
       }),
       answerToolQuestion: authed.threads.answerToolQuestion.handler(async ({ context, input }) => {
         const target = await resolveThreadTarget(deps.prisma, context.actor, input);
@@ -636,14 +706,36 @@ export function threadsRoutes(ctx: RouterContext) {
     externalConversations: {
       updatePolicy: authed.externalConversations.updatePolicy.handler(
         async ({ context, input }) => {
-          const { externalConversationId, ...policy } = input;
+          const { externalConversationId, previousPolicy, botId, ...policy } = input;
           return createExternalConversationRepos(deps.prisma).updatePolicy(
             context.actor,
             externalConversationId,
             policy,
+            previousPolicy,
+            botId,
           );
         },
       ),
+      botChoices: authed.externalConversations.botChoices.handler(({ context, input }) =>
+        createExternalConversationRepos(deps.prisma).botChoices(
+          context.actor,
+          input.externalConversationId,
+        ),
+      ),
+      asks: authed.externalConversations.asks.handler(async ({ context, input }) => {
+        const { threadId, title } = await createExternalConversationRepos(deps.prisma).ownThread(
+          context.actor,
+          input.externalConversationId,
+        );
+        return { title, messages: await loadWaitingAskMessages(deps.prisma, threadId) };
+      }),
+      answer: authed.externalConversations.answer.handler(async ({ context, input }) => {
+        const { threadId } = await createExternalConversationRepos(deps.prisma).ownThread(
+          context.actor,
+          input.externalConversationId,
+        );
+        return answerCard(context.actor, threadId, input);
+      }),
     },
   };
 }

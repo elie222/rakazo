@@ -31,6 +31,14 @@ describe("home save exclusions", () => {
     }
   });
 
+  it("prunes go/pkg/mod only at the home root", () => {
+    expect(shouldSkipPortableWorkspaceFile("go/pkg/mod", true)).toBe(true);
+    expect(shouldSkipPortableWorkspaceFile("go/pkg/mod/example.com/m@v1.0.0/go.mod")).toBe(true);
+    expect(shouldSkipPortableWorkspaceFile("go/pkg/mod")).toBe(false);
+    expect(shouldSkipPortableWorkspaceFile("project/go/pkg/mod", true)).toBe(false);
+    expect(shouldSkipPortableWorkspaceFile("project/go/pkg/mod/file.go")).toBe(false);
+  });
+
   it.each(["core", "core.123", "debug.log", "nested/output.log"])(
     "excludes %s only as a regular file",
     (name) => {

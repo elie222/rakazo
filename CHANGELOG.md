@@ -6,6 +6,152 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.20.0] - 2026-12-03
+
+### Security
+
+- Calls to the API URL a person saves for their own computer provider connection now check the address of every connection and refuse redirects, so a saved URL can no longer be pointed at a private address after it passed the check.
+
+### Added
+
+- Quote several passages in one reply. Pick "Quote" on more than one message and each quote stacks above the message field with its own short comment.
+- Self-hosters can create the first account in a browser from a short-lived link printed on their server, with public registration closed. Set `RAKAZO_FIRST_ACCOUNT_SETUP=true`. See [first-account setup link](docs/self-host-accounts.md#first-account-setup-link).
+- Bots can show products as cards in the chat, with photo, rating, price and store. Chat apps get the same products as plain text.
+- When you connect the same provider more than once, the bot model picker lists each connection's models separately, and the bot runs on the connection you picked.
+- A bot answering in a Slack channel posts approval requests in the thread with a link where its owner approves or declines.
+- Copy and paste text to and from a remote desktop in the built-in viewer.
+- `WEB_PROVIDER` accepts a comma-separated list, and bots' web search and page reads move to the next provider when one fails. See [integrations](docs/self-host-integrations.md).
+- Bots can change part of a routine's instructions without resending the whole prompt.
+- Docker bot computers can use swap on top of their memory limit with `RAKAZO_COMPUTER_SWAP` (`0`, no swap, when unset). See [Docker computers](docs/self-host-docker-computers.md).
+
+### Changed
+
+- The Custom bot style and the avatar studio's Generate button put their request in the composer for you to edit and send, instead of sending it.
+- Scheduled routines keep earlier owner decisions in view, and a handoff that needs one more decision shows the finished part alongside the question.
+- Bots save a lasting rule you give them ("from now on", "always") to their instructions instead of their memory.
+- Bots save lasting facts you mention in passing, are told when a fact is already in memory, and condense a whole dated history when memory is nearly full.
+- Simplified and Traditional Chinese translations are more consistent and natural.
+- A bot that asks a teammate for help gets the result once, in the teammate's reply, and puts recurring work in a teammate's area on that teammate.
+- The desktop app uses less memory: it loads error reporting only when there is an error to send.
+- Settings screens share one set of headings, lists and switches, and a failed save shows a toast.
+
+### Fixed
+
+- Picking "Rakazo credits" during onboarding with no credits on the account opens the plan choice instead of reloading the same step.
+- A bot can start background helpers after you answer its greeting card.
+- A local-vm computer starts when its home directory is mode 0700.
+- A run whose originating conversation no longer authorizes the task says so instead of showing a generic error.
+
+## [0.19.0] - 2026-12-03
+
+### Security
+
+- Postgres prefers the hybrid post-quantum key exchange (X25519MLKEM768) for every client that supports it, and classical clients still connect. Hosts set up with `harden-host.sh` get age 1.3.2, which can encrypt backups to post-quantum keys. See [backups](docs/self-host-backups.md).
+- Updated `ws`, `minimatch` and `tar` to releases that fix their published advisories.
+
+### Added
+
+- Keep a bot's website logins in your own password manager instead of the Vault. Pair a small gateway running next to it, and a login bot fills those logins on the right site without the password reaching the model. Off unless the operator sets `RAKAZO_CREDENTIAL_PROVIDER_ORIGINS`. See [external credentials](docs/external-credentials.md).
+- Ask a bot how much time you spent in an app today on a paired Android phone. Turn on "Let bots read app usage" under "This phone" in the Android app's settings.
+- Bots can make their own profile pictures. The "Custom" bot style opens an Avatar designer bot that makes a matching set for all your bots, and "Generate" in a bot's avatar studio offers four options of itself.
+- Self-hosted servers can use Brave, Exa, Octen or their own SearXNG instance for bots' web search by setting `WEB_PROVIDER`. DuckDuckGo stays the default. See [integrations](docs/self-host-integrations.md).
+- Operators can delete a cloud computer no bot uses with `admin.js computer delete <computer-id> --confirm`. Without `--confirm` it shows what it would delete.
+- Self-hosted servers can raise how much a bot keeps in its memory with `RAKAZO_BOT_MEMORY_MAX_KB` (4 KB when unset).
+- A day after someone starts an own-key plan without connecting a model, they get a one-time model credit so they can try their bots first.
+- The admin page warns when the server is two weeks or more behind the newest release, with a link to the upgrade guide.
+- The self-host diagnostics report shows job queue health and the last day's failed runs by kind of failure.
+- Chat accepts `.log` files as attachments.
+
+### Changed
+
+- Bots open the files they send or make before saying a task is done, and say plainly when one is missing or holds the wrong thing.
+- Bots try the work before asking questions, and no longer pause a chat on a choice card just to offer more help.
+- When an account has no time zone saved, bots schedule clock-time reminders in UTC and say so, instead of asking first.
+- A bot asked to check a site at `localhost` opens it on its own computer.
+- `read_file` returns a long text file in parts instead of refusing it, and history search returns more matches per page.
+- A bot loading a connected tool from its catalog sees the tool's full description, so calls that depend on instructions late in the description no longer fail.
+- Remote MCP tools can return several images to the model even when together they pass the 1 MB result limit.
+- `python` works on every bot computer, not only `python3`.
+- A device-code sign-in to a model subscription keeps waiting after you leave the screen, so approving on another device still connects it.
+- A computer can be updated or recovered while its bot only waits for an answer to a question.
+- The built-in Parallel search and page reader use Parallel's current MCP server. The setting is unchanged.
+
+### Fixed
+
+- A cloud computer that stopped answering, or a Boat computer with a file its backup could not read, no longer stays running and counting hours after it goes idle.
+- A computer whose run was cancelled while it was being set up is stopped instead of being left running.
+- Self-hosted Docker servers keep starting bot computers after Docker's network address pools run out.
+- Bots no longer report "Your computer is not connected" on Compose installs where the API sits on several networks.
+- The worker reports unhealthy and restarts when its job runner stays down, instead of looking healthy with no jobs running.
+- Model requests and outside connections give each server address two seconds to answer, which fixes "Connect Timeout Error" and missing tool sources on links that are slow to wake, such as Wi-Fi.
+- A routine's `message_user` update appears in the chat instead of vanishing when the run finishes.
+- Auto Review counts what the owner types into a bot's question card as their request.
+- Bots woken by webhooks, emails or app events no longer claim work is done without doing it after many deliveries in a row.
+- A routine turned back on after failures no longer reports the old failure if it is later turned off by hand.
+- Long replies in team chats and from delegated bots are split to fit each messaging app's limit.
+- Renaming, reconfiguring or disconnecting a model updates other open apps right away.
+- Imported bots that use an MCP server shared across Spaces no longer report missing credentials.
+- Accounts with an unverified email can verify it from the credit redeem page and collect the credits there.
+- Tapping a notification for the chat already open on mobile refreshes it.
+- `rakazo task --wait` reconnects through brief server errors instead of exiting.
+- A bot reading a page falls back to a direct fetch when the web provider is rate limited or briefly down.
+- Email to bots in a paused Space is deferred so the sender retries it, instead of being dropped.
+- `space-transfer` no longer runs out of memory reading a bundle quickly, and a rehearsal skips a stored file deleted during the export.
+
+### Self-host upgrade notes
+
+- Postgres restarts once on the first deploy because its TLS settings changed.
+- To encrypt backups to post-quantum keys, generate a new key with `age-keygen -pq` and keep the old identity until its snapshots expire. Age refuses to mix post-quantum and classic recipients.
+
+## [0.18.0] - 2026-12-02
+
+### Security
+
+- Only organization owners and admins can run a connection check on the organization's MCP servers. Members can still check their own servers.
+- Updated Vite to 8.3.7, which fixes remote code execution when the development server is exposed to the network (CVE-2026-140097). Production builds were not affected.
+
+### Added
+
+- Switch organizations from the left rail on web and desktop, with a dot on any other organization that has an unread chat. On mobile, the organization menu and the inbox title show the same marks.
+- The desktop app lists the servers you used before in the app menu, so you can switch between them in one click. Each server keeps its own sign-in.
+- The desktop app has a tray icon that shows unread chats. Its Quick Ask item brings Rakazo forward and focuses the composer.
+- Rakazo for Windows can be installed with `winget install Rakazo.Rakazo`, and Rakazo for Linux is on the Snap Store.
+- On Apple Watch you can speak to a bot from any chat. A "Talk to Bot" shortcut opens a chosen bot and starts listening, and it can be assigned to the Action button on Apple Watch Ultra.
+- A bot can upload a file from its own computer to a connected app's file input, for example a report into a Drive folder.
+- Unread pinned chats on mobile show the same dot as inbox rows.
+- Self-hosted Rakazo can run bot computers on exe.dev VMs.
+- Newer models such as GLM-5.4 appear in the picker for Z.AI and Zhipu connections.
+- Operators can pause a Space with `admin.js space pause <space-id>`, check it with `space status`, and resume it with `space resume`. Members of a paused Space see "This space is paused".
+- A `space-transfer` operator CLI moves Spaces and their members between installs with their history, bots, routines, connections and computers. `--rehearsal` practices a transfer on real data without pausing the source.
+- The API describes itself at `/api/v1/openapi.json`.
+
+### Changed
+
+- Mobile keeps each server's sign-in on the device, so switching servers and back no longer signs you out.
+- When a website needs a sign-in, the bot opens the site's sign-in form and hands you the screen straight away.
+- Someone who signs up from a company invite no longer sees an empty personal organization next to it.
+- Pages that list skills, connections, Spaces and organizations load faster, as do run setup and starting a bot's computer.
+
+### Fixed
+
+- The Windows desktop app builds again. The v0.17.0 Windows build stopped because a dependency started package launchers from the wrong folder, so v0.17.0 never reached desktop users.
+- Reading a long email through a connector no longer cuts the body to a few characters.
+- Pressing Take control or Start on a computer another bot is using names that bot instead of saying the computer failed to start. When the computer fell asleep while waiting for you, Take control wakes it and hands you control.
+- A bot that needs a shared team computer while a teammate's end-of-turn save is running waits for the save instead of failing with "Computer is busy".
+- A review link you can't open says why it may be unavailable, instead of "Resource not found".
+- The Go module cache no longer fills a computer's saved home, which stops oversized workspace exports and worker out-of-memory crashes.
+- On Mac, full screen keeps working after Rakazo reopens a window, and Back, Forward and Settings shortcuts work on the Board and other pages outside the chat.
+- Vault and Artifacts search match accented names however the accents are encoded.
+- A sidebar chat from the same weekday last week shows its date instead of the weekday.
+- When a model server refuses the reasoning effort and lists accepted values, Rakazo retries with an accepted one.
+- The Antigravity CLI runs with its own profile again, so the operator's everyday settings are not loaded into a bot turn.
+- The production deploy script ignores one-off `docker compose run` containers, so it no longer stops an operator's long-running CLI command.
+
+### Self-host upgrade notes
+
+- Antigravity CLI users: sign in to the new profile once with `agy acp --gemini-dir "$HOME/.rakazo-antigravity" --login`, as the user that runs the Rakazo worker. The CLI must support `--gemini-dir` and `--process-per-session`.
+- `infra/compose/upgrade-postgres.sh` reads `POSTGRES_APP_PASSWORD` from `.env` with the same quoting and comment rules as Compose.
+
 ## [0.17.0] - 2026-12-01
 
 ### Security

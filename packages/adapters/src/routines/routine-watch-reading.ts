@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
-import type { RoutineWatchState } from "@rakazo/contracts";
-import { redactSecrets } from "@rakazo/core";
+import type { RoutineEventFilter, RoutineWatchState } from "@rakazo/contracts";
+import { eventPassesFilter, jsonRoutineEvent, redactSecrets } from "@rakazo/core";
 import { RoutineWatchError } from "./routine-watch-errors.js";
 
 /** Above this, a watch keeps only the fingerprint and reports a count. */
@@ -14,34 +14,93 @@ export type Reading = {
   detail: string | null;
   /** Hidden from a change description, which can name items from the last reading. */
   secrets?: readonly string[];
+  /** Each tracked item as read, with its tracked fields, for a condition; never stored. */
+  items?: Record<string, { fields: string; record: unknown }[]>;
 };
 
-/** Pure: decides baseline / unchanged / changed and describes the change. */
+/** What a check records when something changed but nothing the condition asks for. */
+export const NO_MATCHING_ITEM = "No new or updated item matched the condition.";
+
+/**
+ * Pure: decides baseline / unchanged / changed and describes the change. With a condition, a
+ * change counts only when a new or updated item passes it; removed items never do. One that none
+ * passes is recorded as unchanged with what was seen, so the same change is not judged again.
+ */
 export function compareReading(
   previous: RoutineWatchState | null,
   reading: Reading,
   now: Date,
+  filter?: RoutineEventFilter,
 ): { changed: boolean; state: RoutineWatchState } {
   const base = {
     checkedAt: now.toISOString(),
     fingerprint: reading.fingerprint,
     ...(reading.entries ? { entries: reading.entries } : {}),
   };
+  if (filter && (!reading.entries || !reading.items)) {
+    return {
+      changed: false,
+      state: {
+        ...base,
+        outcome: "unchanged",
+        detail: "Too many watched items to check the condition.",
+      },
+    };
+  }
   // A first check, or the first good one after a failure, only records where things stand.
-  if (!previous?.fingerprint) {
+  if (!previous?.fingerprint || (filter && !previous.entries)) {
     return { changed: false, state: { ...base, outcome: "baseline", detail: null } };
   }
   if (previous.fingerprint === reading.fingerprint) {
     return { changed: false, state: { ...base, outcome: "unchanged", detail: null } };
   }
-  const detail =
-    reading.entries && previous.entries
-      ? redactSecrets(
-          describeEntryChanges(previous.entries, reading.entries),
-          reading.secrets ?? [],
+  let before = previous.entries;
+  let after = reading.entries;
+  if (filter && before && after && reading.items) {
+    const was = before;
+    const items = reading.items;
+    const changed = Object.entries(after).filter(
+      ([id, signature]) => !Object.hasOwn(was, id) || itemFields(was[id]) !== itemFields(signature),
+    );
+    const matched = new Set(
+      changed.flatMap(([id]) =>
+        newRecords(Object.hasOwn(was, id) ? was[id] : undefined, items[id] ?? []).some((record) =>
+          eventPassesFilter(filter, jsonRoutineEvent(record)),
         )
+          ? [id]
+          : [],
+      ),
+    );
+    if (matched.size === 0) {
+      return { changed: false, state: { ...base, outcome: "unchanged", detail: NO_MATCHING_ITEM } };
+    }
+    const only = (entries: Record<string, string>) =>
+      Object.fromEntries(Object.entries(entries).filter(([id]) => matched.has(id)));
+    before = only(before);
+    after = only(after);
+  }
+  const detail =
+    after && before
+      ? redactSecrets(describeEntryChanges(before, after), reading.secrets ?? [])
       : reading.detail;
   return { changed: true, state: { ...base, outcome: "changed", detail } };
+}
+
+/**
+ * The records sharing an id whose tracked fields the last reading did not have, so an unchanged
+ * duplicate of a changed item is never what passes a condition.
+ */
+function newRecords(
+  previous: string | undefined,
+  records: readonly { fields: string; record: unknown }[],
+): unknown[] {
+  const left = previous?.startsWith(ITEM_SIGNATURE) ? trackedFields(previous) : [];
+  return records.flatMap(({ fields, record }) => {
+    const at = left.indexOf(fields);
+    if (at === -1) return [record];
+    left.splice(at, 1);
+    return [];
+  });
 }
 
 export function describeEntryChanges(
@@ -58,10 +117,11 @@ export function describeEntryChanges(
   const edited: string[] = [];
   const removed: string[] = [];
   for (const [key, signature] of Object.entries(after)) {
-    if (!(key in before)) added.push(name(key, signature));
+    if (!Object.hasOwn(before, key)) added.push(name(key, signature));
     else if (itemFields(before[key]) !== itemFields(signature)) edited.push(name(key, signature));
   }
-  for (const key of Object.keys(before)) if (!(key in after)) removed.push(name(key, before[key]));
+  for (const key of Object.keys(before))
+    if (!Object.hasOwn(after, key)) removed.push(name(key, before[key]));
   const lines: string[] = [];
   const list = (label: string, names: string[]) => {
     if (!names.length) return;
@@ -92,9 +152,20 @@ function itemTitle(signature: string | undefined): string | null {
 /** Titles are display details, never implicit tracked fields. */
 function itemFields(signature: string | undefined): string | undefined {
   if (!signature?.startsWith(ITEM_SIGNATURE)) return signature;
-  return stableStringify(
-    (JSON.parse(signature.slice(ITEM_SIGNATURE.length)) as { fields: unknown }).fields,
-  );
+  return stableStringify(trackedFields(signature));
+}
+
+function trackedFields(signature: string): string[] {
+  const error = "The previous watch reading is invalid.";
+  try {
+    const entry = JSON.parse(signature.slice(ITEM_SIGNATURE.length)) as { fields?: unknown } | null;
+    if (Array.isArray(entry?.fields) && entry.fields.every((field) => typeof field === "string")) {
+      return entry.fields;
+    }
+  } catch (cause) {
+    throw new RoutineWatchError(error, { cause });
+  }
+  throw new RoutineWatchError(error);
 }
 
 /**
@@ -116,7 +187,10 @@ export function readJsonItems(
   secrets: readonly string[] = [],
 ): Reading {
   const [identity, ...fields] = track;
-  const items = new Map<string, { fields: string[]; titles: string[] }>();
+  const items = new Map<
+    string,
+    { fields: string[]; titles: string[]; records: { fields: string; record: unknown }[] }
+  >();
   let count = 0;
   const visit = (value: unknown) => {
     if (Array.isArray(value)) {
@@ -128,8 +202,10 @@ export function readJsonItems(
     const id = identity ? record[identity] : undefined;
     if (typeof id === "string" || typeof id === "number") {
       const key = String(id);
-      const item = items.get(key) ?? { fields: [], titles: [] };
-      item.fields.push(stableStringify(fields.map((field) => record[field] ?? null)));
+      const item = items.get(key) ?? { fields: [], titles: [], records: [] };
+      const tracked = stableStringify(fields.map((field) => record[field] ?? null));
+      item.fields.push(tracked);
+      item.records.push({ fields: tracked, record });
       const titleField = TITLE_FIELDS.find((field) => typeof record[field] === "string");
       if (titleField) item.titles.push(String(record[titleField]).slice(0, 120));
       items.set(key, item);
@@ -154,7 +230,13 @@ export function readJsonItems(
   );
   return count > MAX_TRACKED_ENTRIES
     ? { fingerprint, detail: `${count} watched items; something among them changed.` }
-    : { fingerprint, entries, detail: null, secrets };
+    : {
+        fingerprint,
+        entries,
+        detail: null,
+        secrets,
+        items: Object.fromEntries([...items].map(([id, item]) => [id, item.records])),
+      };
 }
 
 /** A result as JSON: the parsed text of an MCP or text result, or the data itself. */
