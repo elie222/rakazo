@@ -57,6 +57,8 @@ beforeEach(() => {
 afterEach(async () => {
   if (root) await act(async () => root?.unmount());
   container.remove();
+  // The French size test switches the shared locale; put English back even if it fails.
+  i18n.loadAndActivate({ locale: "en", messages: {} });
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
@@ -215,7 +217,6 @@ it("translates every size unit and rolls up instead of 1,024.0 KB or 1,536.0 MB"
   const sizes = [...container.querySelectorAll("button span:last-child")].map(
     (el) => el.textContent,
   );
-  i18n.loadAndActivate({ locale: "en", messages: {} });
   expect(sizes).toEqual(["512 o", "1 Ko", "1 Mo", "1,5 Go", "1,5 To"]);
 });
 
