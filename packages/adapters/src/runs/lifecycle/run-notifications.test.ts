@@ -34,12 +34,13 @@ const message: NotificationMessage = {
 
 function deps({
   notifyOnFinish = true,
-  hidden = false,
+  hiddenUsers = [] as string[],
   groupId = null as string | null,
   publish = vi.fn(async () => undefined),
   members = ["user-1"],
 } = {}) {
   const send = vi.fn(async () => undefined);
+  const hiddenFor = (userId: string) => hiddenUsers.includes(userId);
   const value = {
     prisma: {
       spaceMember: {
@@ -54,8 +55,8 @@ function deps({
             color: "#000000",
             avatarSet: "",
             notifyOnFinish,
-            hidden,
           },
+          reads: members.map((userId) => ({ userId, hidden: hiddenFor(userId) })),
           group: null,
           groupId,
         }),
@@ -70,9 +71,11 @@ function deps({
             color: "#000000",
             avatarSet: "",
             notifyOnFinish,
-            hidden,
           },
-          thread: { groupId },
+          thread: {
+            groupId,
+            reads: [{ userId: run.userId, hidden: hiddenFor(run.userId) }],
+          },
         }),
       },
     },
@@ -110,17 +113,17 @@ describe("notifyRun chat alerts", () => {
     expect(send).not.toHaveBeenCalled();
   });
 
-  it("keeps a hidden bot silent: replies, questions, takeovers and failures", async () => {
+  it("keeps the run user's hidden chat silent: replies, questions, takeovers and failures", async () => {
     for (const kind of ["completion", "help", "takeover", "failure"] as const) {
-      const { value, publish, send } = deps({ hidden: true });
+      const { value, publish, send } = deps({ hiddenUsers: ["user-1"] });
       await notifyRun(value, run, { ...message, kind });
       expect(publish).not.toHaveBeenCalled();
       expect(send).not.toHaveBeenCalled();
     }
   });
 
-  it("keeps a hidden bot silent even when its routine asks to notify", async () => {
-    const { value, publish, send } = deps({ hidden: true });
+  it("keeps a hidden chat silent even when its routine asks to notify", async () => {
+    const { value, publish, send } = deps({ hiddenUsers: ["user-1"] });
     (value.prisma as unknown as { routine: unknown }).routine = {
       findUnique: async () => ({ notify: true }),
     };
@@ -137,13 +140,16 @@ describe("notifyRun chat alerts", () => {
   });
 
   it("still tells people about a group chat a hidden bot is in", async () => {
-    const { value, send } = deps({ hidden: true, groupId: "group-1" });
+    const { value, send } = deps({ hiddenUsers: ["user-1"], groupId: "group-1" });
     await notifyRun(value, run, message);
     expect(send).toHaveBeenCalledOnce();
   });
 
-  it("stays silent about another member's message in a hidden bot's chat", async () => {
-    const { value, publish, send } = deps({ hidden: true, members: ["user-1", "user-2"] });
+  it("stays silent about another member's message for everyone who hid the chat", async () => {
+    const { value, publish, send } = deps({
+      hiddenUsers: ["user-1", "user-2"],
+      members: ["user-1", "user-2"],
+    });
     await notifyMemberMessage(value, {
       spaceId: "space-1",
       threadId: "thread-1",
@@ -152,6 +158,28 @@ describe("notifyRun chat alerts", () => {
     });
     expect(publish).not.toHaveBeenCalled();
     expect(send).not.toHaveBeenCalled();
+  });
+
+  it("tells a member who did not hide the chat when another member did", async () => {
+    const { value, publish, send } = deps({
+      hiddenUsers: ["user-1"],
+      members: ["user-1", "user-2"],
+    });
+    await notifyMemberMessage(value, {
+      spaceId: "space-1",
+      threadId: "thread-1",
+      authorUserId: "user-1",
+      text: "Hello",
+    });
+    expect(send).toHaveBeenCalledOnce();
+    expect(send).toHaveBeenCalledWith(
+      expect.objectContaining({ threadId: "thread-1" }),
+      expect.objectContaining({ userId: "user-2" }),
+    );
+    expect(publish).toHaveBeenCalledWith(
+      "user-2",
+      expect.objectContaining({ threadId: "thread-1" }),
+    );
   });
 
   it("never holds up or blocks the push", async () => {

@@ -215,6 +215,10 @@ export const threadsRpc = {
     snooze: oc
       .input(threadTarget.and(z.object({ until: z.iso.datetime({ offset: true }).nullable() })))
       .output(z.object({ ok: z.literal(true) })),
+    /** Hides a bot's own chat for the caller, or shows it again; group chats are unaffected. */
+    hide: oc
+      .input(z.object({ botId: Id, hidden: z.boolean() }))
+      .output(z.object({ ok: z.literal(true) })),
   },
   notifications: {
     /**

@@ -29,12 +29,12 @@ export function countUnreadInboxChats(
       WHERE r.unread
         -- A snoozed chat leaves the inbox until it wakes, so it doesn't count either.
         AND (r."snoozedUntil" IS NULL OR r."snoozedUntil" <= now())
+        -- Hidden for this member, not for the bot: another member still sees and counts it.
+        AND NOT r.hidden
         AND t."externalConversationId" IS NULL
         AND (
           EXISTS (SELECT 1 FROM bots b WHERE b.id = t."botId"
-            AND b."spaceId" = t."spaceId" AND b."archivedAt" IS NULL
-            -- A hidden bot is left out of the inbox, so its unread chat doesn't count.
-            AND NOT b.hidden)
+            AND b."spaceId" = t."spaceId" AND b."archivedAt" IS NULL)
           OR EXISTS (SELECT 1 FROM chat_groups g WHERE g.id = t."groupId"
             AND g."spaceId" = t."spaceId" AND g."archivedAt" IS NULL
             AND (SELECT count(*) FROM chat_group_members gm JOIN bots b ON b.id = gm."botId"

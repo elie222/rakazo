@@ -54,15 +54,20 @@ async function runNotice(
           color: true,
           avatarSet: true,
           notifyOnFinish: true,
-          hidden: true,
         },
       },
-      thread: { select: { groupId: true } },
+      thread: {
+        select: {
+          groupId: true,
+          reads: { where: { userId: run.userId }, select: { hidden: true } },
+        },
+      },
     },
   });
   if (!source) return { enabled: false, groupId: null };
-  // A hidden bot's own chat is silent, whatever its routines say. A group chat is not that bot's.
-  const silent = source.bot.hidden && !source.thread.groupId;
+  // A chat this person hid is silent for their runs, whatever their routines say. A group
+  // chat is not that bot's own chat.
+  const silent = (source.thread.reads[0]?.hidden ?? false) && !source.thread.groupId;
   return {
     enabled:
       !silent &&
@@ -134,7 +139,8 @@ export async function notifyRun(
 
 /**
  * Another member's message in a chat: everyone else in the Space hears about it, as they would a
- * reply. Nothing goes to the person who wrote it, or anywhere when the chat is muted.
+ * reply. Nothing goes to the person who wrote it, to anyone who hid the chat, or anywhere when
+ * the chat is muted.
  */
 export async function notifyMemberMessage(
   deps: Pick<ExecutorDeps, "prisma" | "events" | "notifications">,
@@ -156,9 +162,9 @@ export async function notifyMemberMessage(
             color: true,
             avatarSet: true,
             notifyOnFinish: true,
-            hidden: true,
           },
         },
+        reads: { select: { userId: true, hidden: true } },
         group: {
           select: {
             name: true,
@@ -176,12 +182,18 @@ export async function notifyMemberMessage(
   ]);
   const botId = thread?.bot?.id ?? thread?.group?.members[0]?.botId;
   if (!thread || !botId) return;
-  if (!thread.groupId && (!thread.bot?.notifyOnFinish || thread.bot.hidden)) return;
+  if (!thread.groupId && !thread.bot?.notifyOnFinish) return;
+  // Hiding is per member: another member who did not hide the chat still hears the message.
+  const hidden = thread.groupId
+    ? new Set<string>()
+    : new Set(thread.reads.filter((read) => read.hidden).map((read) => read.userId));
+  const hearing = recipients.filter((userId) => !hidden.has(userId));
+  if (!hearing.length) return;
   const chatName = thread.group?.name ?? thread.bot?.name ?? "";
   const authorName = displayName(author?.name ?? "", "Someone");
   await deliverChatNotice(deps, {
     spaceId: input.spaceId,
-    recipients,
+    recipients: hearing,
     message: {
       // Reads like a reply: new in the chat, nothing to act on.
       kind: "completion",

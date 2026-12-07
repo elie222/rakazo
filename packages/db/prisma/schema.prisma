@@ -1305,8 +1305,6 @@ model Bot {
   avatarSet         String            @default("organic")
   avatarSetPinned   Boolean           @default(false)
   notifyOnFinish    Boolean           @default(true)
-  /// Left out of the chat list and silent: no alerts, no unread count. Opening the chat still works.
-  hidden            Boolean           @default(false)
   pinned            Boolean           @default(false)
   position          Int               @default(0)
   sectionId         String?
@@ -1486,6 +1484,8 @@ model ThreadRead {
   lastReadSeq Int         @default(-1)
   /// Hidden from this member's chat list until then; once past, the chat shows as woken until opened.
   snoozedUntil DateTime?
+  /// Left out of this member's chat list and silent for them: no alerts, no unread count.
+  hidden      Boolean   @default(false)
 
   @@id([threadId, userId])
   @@index([spaceId, userId])

@@ -38,7 +38,7 @@ export function useChatHidden({
       };
       const client = chat.spaceId === openSpaceId ? rpc : rpcForSpace(chat.spaceId);
       apply(hidden);
-      client.bots.update({ botId: chat.id, hidden }).then(
+      client.threads.hide({ botId: chat.id, hidden }).then(
         () => void refreshBots().catch(() => undefined),
         () => {
           apply(!hidden);

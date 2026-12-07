@@ -10,6 +10,8 @@ import {
   clearThreadReads,
   markThreadReadFor,
   markThreadUnreadFromFor,
+  readStateFor,
+  setThreadHiddenFor,
   setThreadSnoozeFor,
   setThreadUnreadFor,
 } from "./thread-reads.js";
@@ -274,6 +276,24 @@ describePostgres("each member's own read state (PostgreSQL)", () => {
     expect(await unread(bea)).toBe(false);
     await as(bea, () => setThreadSnoozeFor(prisma, reader(bea), null));
     expect(await snoozeOf(bea)).toBeNull();
+  });
+
+  it("hides a chat for one person only, and shows it again for them", async () => {
+    const readStateOf = (userId: string) =>
+      as(userId, () =>
+        prisma.threadRead.findFirst({
+          where: { threadId, userId },
+          select: readStateFor(userId).select,
+        }),
+      );
+    await as(bea, () => setThreadHiddenFor(prisma, reader(bea), true));
+    expect((await readStateOf(bea))?.hidden).toBe(true);
+    expect((await readStateOf(ada))?.hidden).toBe(false);
+    // Reading the chat does not change who hid it.
+    await as(bea, () => markThreadReadFor(prisma, reader(bea)));
+    expect((await readStateOf(bea))?.hidden).toBe(true);
+    await as(bea, () => setThreadHiddenFor(prisma, reader(bea), false));
+    expect((await readStateOf(bea))?.hidden).toBe(false);
   });
 
   it("clears every member's state with the chat", async () => {

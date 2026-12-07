@@ -1,1 +1,1 @@
-ALTER TABLE "bots" ADD COLUMN "hidden" BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE "thread_reads" ADD COLUMN "hidden" BOOLEAN NOT NULL DEFAULT false;

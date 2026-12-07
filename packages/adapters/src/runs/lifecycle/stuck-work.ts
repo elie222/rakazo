@@ -37,9 +37,14 @@ const STUCK_CANDIDATE_SELECT = {
   userId: true,
   taskId: true,
   bot: {
-    select: { name: true, color: true, avatarSet: true, notifyOnFinish: true, hidden: true },
+    select: { name: true, color: true, avatarSet: true, notifyOnFinish: true },
   },
-  thread: { select: { groupId: true } },
+  thread: {
+    select: {
+      groupId: true,
+      reads: { select: { userId: true, hidden: true } },
+    },
+  },
 } as const;
 
 type StuckCandidate<Status extends ExpirableWaitStatus = StuckWorkStatus> = {
@@ -56,9 +61,11 @@ type StuckCandidate<Status extends ExpirableWaitStatus = StuckWorkStatus> = {
     color: string;
     avatarSet: string;
     notifyOnFinish: boolean;
-    hidden?: boolean;
   };
-  thread: { groupId: string | null };
+  thread: {
+    groupId: string | null;
+    reads: Array<{ userId: string; hidden: boolean }>;
+  };
 };
 
 /**
@@ -170,8 +177,9 @@ function readyStuckRun(
 
 function noticesEnabled(run: StuckCandidate<ExpirableWaitStatus>): boolean {
   if (run.thread.groupId) return true;
-  // A hidden bot stays silent, even about a question it is waiting on.
-  return run.bot.notifyOnFinish && !run.bot.hidden;
+  // The run's own member hiding the chat stays silent, even about a question it is waiting on.
+  const hidden = run.thread.reads.find((read) => read.userId === run.userId)?.hidden ?? false;
+  return run.bot.notifyOnFinish && !hidden;
 }
 
 type StuckNoticePayload = {
