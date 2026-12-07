@@ -26,7 +26,7 @@ Read a sample of the frozen hits before committing, and tighten the pattern unti
 
 ### Clean up
 
-Fixing a violation needs no baseline edit: a count below the baseline passes. To lock in the gains, run:
+A fix must also tighten that rule's baseline, or the freed allowance would let a new violation back in. The check fails on any entry above the current count and names the command:
 
 ```
 node scripts/checks/ratchets.mjs --tighten <rule-name>

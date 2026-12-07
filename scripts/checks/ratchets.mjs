@@ -118,6 +118,13 @@ export function report(rule, offenders) {
   return lines.join("\n");
 }
 
+/** Entries that allow more than the file has now: a file gone, clean, or below its count. */
+export function slack(baseline, found) {
+  return Object.entries(baseline)
+    .map(([file, allowed]) => ({ file, allowed, current: found.get(file)?.length ?? 0 }))
+    .filter(({ allowed, current }) => allowed > current);
+}
+
 /** Lowers each entry to the current count and drops files that are gone or clean. Never raises. */
 export function tighten(baseline, found) {
   const next = {};

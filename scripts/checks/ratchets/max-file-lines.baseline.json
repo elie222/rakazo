@@ -1,7 +1,6 @@
 {
   "apps/api/src/account/account-import.ts": 1,
   "apps/api/src/threads/thread-target.ts": 1,
-  "apps/desktop/src/main/this-computer/native-stack.ts": 1,
   "apps/mobile/modules/rakazo-notifications/android/src/main/java/com/rakazo/notifications/RakazoNotificationService.kt": 1,
   "apps/web/src/pages/space/Artifacts.tsx": 1,
   "apps/www/src/components/ProductDemo.tsx": 1,
@@ -19,7 +18,6 @@
   "packages/adapters/src/providers/computer/createos/createos-sandbox.ts": 1,
   "packages/adapters/src/providers/computer/desktop/desktop-sandbox.ts": 1,
   "packages/adapters/src/providers/computer/wuying/wuying-sandbox.ts": 1,
-  "packages/adapters/src/providers/integration/composio/composio-connector.ts": 1,
   "packages/adapters/src/runtime/pi/models/pi-oauth.ts": 1,
   "packages/adapters/src/runtime/pi/pi-runtime.ts": 1,
   "packages/adapters/src/runtime/pi/tools/pi-runtime-tools.ts": 1,
