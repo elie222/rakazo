@@ -180,15 +180,21 @@ function fakeFleet(input: {
 
 function writeDeps(prisma: ReturnType<typeof fakeFleet>["prisma"], runSecrets: string[] = []) {
   const append = vi.fn(async () => ({ seq: 1 }));
+  const publishRosterChange = vi.fn(async () => undefined);
   const enqueue = vi.fn(async () => undefined);
   return {
     prisma: prisma as unknown as PrismaClient,
-    events: { append, notify: vi.fn(async () => undefined) } as unknown as ThreadEvents,
+    events: {
+      append,
+      notify: vi.fn(async () => undefined),
+      publishRosterChange,
+    } as unknown as ThreadEvents,
     jobs: { cancel: vi.fn(), enqueue } as unknown as JobPublisher,
     home: {} as AgentHomeStore,
     sandbox: {} as SandboxProvider,
     runSecrets,
     append,
+    publishRosterChange,
     enqueue,
   };
 }
@@ -1387,7 +1393,7 @@ describe("updateChildBot", () => {
     expect(prisma.bot.update).not.toHaveBeenCalled();
   });
 
-  it("tells the member's clients when only a mute changed", async () => {
+  it("tells only the member's apps when only a mute changed", async () => {
     const { prisma } = fakeFleet({ bots });
     prisma.thread.findUnique = vi.fn(async () => ({ id: "thread-bot-child" }));
     prisma.$transaction.mockImplementation(async (write) =>
@@ -1407,9 +1413,8 @@ describe("updateChildBot", () => {
     expect(await updateChild(deps, run, { bot_id: "bot-child", notify_on_finish: false })).toEqual({
       ok: true,
     });
-    expect(deps.append).toHaveBeenCalledWith(
-      expect.objectContaining({ type: "bot.updated", botId: "bot-child" }),
-    );
+    expect(deps.publishRosterChange).toHaveBeenCalledWith({ userIds: ["user-1"] });
+    expect(deps.append).not.toHaveBeenCalled();
   });
 
   it("never writes instructions, which only set_child_instructions changes behind a card", async () => {

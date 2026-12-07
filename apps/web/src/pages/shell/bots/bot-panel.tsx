@@ -412,8 +412,10 @@ export function BotSettings({
         nextAvatarSet !== acceptedAutomatic.current.avatarSet
           ? { avatarSet: nextAvatarSet }
           : {}),
-        // The member's own mute, which the chat menu also sets: only a change here is sent.
-        ...(nextNotify !== acceptedAutomatic.current.notifyOnFinish
+        // The member's own mute, which the chat menu also sets: only this save's own toggle is
+        // sent, never a value another queued action left on screen.
+        ...(patchOverrides?.notifyOnFinish !== undefined &&
+        nextNotify !== acceptedAutomatic.current.notifyOnFinish
           ? { notifyOnFinish: nextNotify }
           : {}),
         computerMode,
@@ -471,7 +473,6 @@ export function BotSettings({
         avatarSet: nextAvatarSet,
         notifyOnFinish: nextNotify,
       };
-      applyPendingMemberNotify();
       if (nextName) savedNameRef.current = nextName;
       savedDescriptionRef.current = nextDescription;
       setSavedAdvanced(JSON.stringify([modelKey, thinkingLevel, computerMode, autoSpeak, voiceId]));
@@ -491,8 +492,6 @@ export function BotSettings({
         revisions?.notifyOnFinish === automaticRevision.current.notifyOnFinish
       ) {
         setNotifyOnFinish(acceptedAutomatic.current.notifyOnFinish);
-        // A mute another device made while this request ran is newer than what it restored.
-        applyPendingMemberNotify();
       }
       if (patchOverrides?.crossSpaceCommunication !== undefined)
         setCrossSpaceCommunication(!patchOverrides.crossSpaceCommunication);
@@ -516,7 +515,9 @@ export function BotSettings({
       pendingSavesRef.current -= 1;
       if (pendingSavesRef.current === 0) {
         setDisabledBuiltinTools([...persistedDisabledToolsRef.current]);
-        // A mute that arrived while this save ran was skipped; the queue is empty now.
+        // A mute that arrived while this save ran is newer than what it wrote.
+        applyPendingMemberNotify();
+        // The queue is empty now, so a mute the chat menu or another device made lands too.
         if (patchOverrides?.notifyOnFinish === undefined) reconcileMemberNotifyRef.current();
       }
       setSaving(pendingSavesRef.current > 0);

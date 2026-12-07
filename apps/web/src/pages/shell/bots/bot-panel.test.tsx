@@ -595,6 +595,22 @@ describe("BotSettings description saves", () => {
     expect(notify().getAttribute("aria-checked")).toBe("false");
   });
 
+  it("keeps the newest mute when another device changes it during a mute-only save", async () => {
+    await render("Billing", { muted: true });
+    const notify = () =>
+      container.querySelector<HTMLButtonElement>('button[id$="-notify-finish"]')!;
+    const hold = deferred<undefined>();
+    onSave.mockReturnValueOnce(hold.promise);
+    await act(async () => notify().click());
+    expect(notify().getAttribute("aria-checked")).toBe("true");
+    // Another device unmutes, then mutes again, while this request is still out.
+    await render("Billing", { muted: false });
+    await render("Billing", { muted: true });
+    hold.resolve(undefined);
+    await act(flush);
+    expect(notify().getAttribute("aria-checked")).toBe("false");
+  });
+
   it("follows a mute made in the chat menu, which leaves the bot's updatedAt alone", async () => {
     await render();
     const notify = () =>

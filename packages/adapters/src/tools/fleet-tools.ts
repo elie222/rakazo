@@ -34,6 +34,7 @@ import {
   storedMessageBlocks,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
+import { bestEffort } from "@rakazo/logging/best-effort";
 import type { FleetCardSummary } from "../approvals/approval-ask.js";
 import { approvalDetailLength, MAX_APPROVAL_SUMMARY_LENGTH } from "../approvals/approval-ask.js";
 import { attachedImageArtifactIds, resolveUpdateBotAvatar } from "../bots/bot-avatar.js";
@@ -1424,10 +1425,15 @@ export async function updateOwnBotFromTool(
       { botId: bot.id, spaceId: run.spaceId, userId: run.userId },
       notifyOnFinish,
     );
+    // The mute alone changes only what this member sees, so only their apps re-read.
+    if (!profileChanged)
+      await bestEffort(
+        "announce a member's own mute",
+        deps.events.publishRosterChange?.({ userIds: [run.userId] }),
+      );
   }
   try {
-    // The mute alone still changes what this member sees, so their clients refresh too.
-    if (profileChanged || notifyOnFinish !== undefined)
+    if (profileChanged)
       await deps.events.append({
         spaceId: run.spaceId,
         threadId: threadId,

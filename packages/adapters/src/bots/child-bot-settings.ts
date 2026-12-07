@@ -4,6 +4,7 @@ import { ComputerModeSchema } from "@rakazo/contracts";
 import { ClientError, redactSecrets } from "@rakazo/core";
 import type { ThreadEvents } from "@rakazo/db";
 import { commitBotUpdate, createRepos, setBotNotifyFor } from "@rakazo/db";
+import { bestEffort } from "@rakazo/logging/best-effort";
 import type { FleetCardSummary } from "../approvals/approval-ask.js";
 import { approvalDetailLength, MAX_APPROVAL_SUMMARY_LENGTH } from "../approvals/approval-ask.js";
 import type { BotComputerSwitchDeps } from "../computers/bot-computer-switch.js";
@@ -214,7 +215,10 @@ export async function updateChildBot(
   deps: Pick<FleetDeps, "prisma"> &
     Pick<ExecutorDeps, "artifacts"> &
     Pick<BotComputerSwitchDeps, "home" | "sandbox"> & {
-      events: Pick<ThreadEvents, "append" | "notify" | "draftRecordingsOfLease">;
+      events: Pick<
+        ThreadEvents,
+        "append" | "notify" | "draftRecordingsOfLease" | "publishRosterChange"
+      >;
       runSecrets: readonly string[];
     },
   run: FleetRun,
@@ -304,16 +308,12 @@ export async function updateChildBot(
       { botId: child.id, spaceId: run.spaceId, userId: run.userId },
       notifyOnFinish,
     );
-    // A mute alone still changes what this member sees, so their clients refresh too.
+    // The mute alone changes only what this member sees, so only their apps re-read.
     if (!Object.values(data).some((value) => value !== undefined))
-      await deps.events.append({
-        spaceId: run.spaceId,
-        threadId: child.thread.id,
-        botId: child.id,
-        runId: run.runId,
-        type: "bot.updated",
-        payload: { botId: child.id, name: child.name },
-      });
+      await bestEffort(
+        "announce a member's own mute",
+        deps.events.publishRosterChange?.({ userIds: [run.userId] }),
+      );
   }
   return { ok: true };
 }

@@ -132,10 +132,6 @@ export function useSpaceRoster({
     },
     [],
   );
-  const callsEnabledRef = useRef(false);
-  useEffect(() => {
-    callsEnabledRef.current = bootstrapMe?.phoneCallsEnabled === true;
-  }, [bootstrapMe?.phoneCallsEnabled]);
   const botsRefreshEpoch = useRef(0);
   const botsRefreshApplied = useRef(0);
   const archivedBotsRefreshEpoch = useRef(0);
@@ -359,7 +355,6 @@ export function useSpaceRoster({
     bootstrapMe,
     setBootstrapMe,
     accountLoadFailed,
-    callsEnabledRef,
     botsRefreshApplied,
     switchingSpace,
     liveRoute,
@@ -425,7 +420,6 @@ export function useSpaceBootstrap({
     bootstrapMe,
     setBootstrapMe,
     accountLoadFailed,
-    callsEnabledRef,
     botsRefreshApplied,
     switchingSpace,
     liveRoute,
@@ -561,8 +555,9 @@ export function useSpaceBootstrap({
         if (!cancelled) rosterSignals.firstLoadSettled();
       });
     let refreshTimer: number | undefined;
+    // A hidden tab still shows notifications, and the roster says whether the member muted the
+    // chat, so its signals are read while hidden too. The server coalesces them per chat.
     refreshRosterRef.current = () => {
-      if (document.visibilityState !== "visible" && !callsEnabledRef.current) return;
       window.clearTimeout(refreshTimer);
       refreshTimer = window.setTimeout(() => void refreshBots().catch(() => undefined), 50);
     };
