@@ -508,4 +508,26 @@ describe("Boat API errors", () => {
     });
     expect(cancel).toHaveBeenCalledOnce();
   });
+
+  it.each([
+    [
+      "sandbox_restoring",
+      "Sandbox bx_example is restoring its disk. The command did not run. Try again in 6 s.",
+      6_000,
+    ],
+    [
+      "sandbox_starting",
+      "Sandbox is still starting (current state: provisioned). Retry when the sandbox is ready.",
+      undefined,
+    ],
+  ])(
+    "marks HTTP 409 %s as a retryable refusal even without a retryable flag",
+    async (code, message, retryAfterMs) => {
+      const error = await boatResponseError(
+        Response.json({ code, message }, { status: 409 }),
+        "fake-key",
+      );
+      expect(error).toMatchObject({ code, retryable: true, retryAfterMs });
+    },
+  );
 });

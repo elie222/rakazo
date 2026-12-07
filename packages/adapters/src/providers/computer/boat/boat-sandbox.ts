@@ -105,6 +105,7 @@ import { BOAT_MACHINE_TYPES, boatComputer, boatComputerSize } from "./boat-compu
 import {
   BoatApiError,
   boatResumeInProgress,
+  boatRetryAfterMs,
   boatRetryableRefusal,
   boatSdk,
 } from "./boat-errors.js";
@@ -939,7 +940,8 @@ export class BoatSandboxProvider extends LinuxDesktopSandbox implements SandboxP
     const send = () =>
       retry(call, {
         attempts: Number.POSITIVE_INFINITY,
-        delayMs: BOAT_RESTORE_RETRY_MS,
+        delayMs: (_attempt, error) => restoreRetryDelayMs(error, deadline),
+        delay: (ms, waitSignal) => delay(ms, undefined, { signal: waitSignal }),
         signal,
         retryable: (error) =>
           !notRunning(error) && boatRetryableRefusal(error) && Date.now() < deadline,
@@ -947,13 +949,18 @@ export class BoatSandboxProvider extends LinuxDesktopSandbox implements SandboxP
     try {
       return await send();
     } catch (error) {
-      if (!notRunning(error)) throw error;
+      if (!notRunning(error)) {
+        if (boatRetryableRefusal(error)) throw new SandboxUnavailableError({ cause: error });
+        throw error;
+      }
       await this.wake(sandbox, signal);
       try {
         return await send();
       } catch (retryError) {
         // Boat reported the machine up, then refused again; a later attempt finds it settled.
-        if (notRunning(retryError)) throw new SandboxUnavailableError({ cause: retryError });
+        if (notRunning(retryError) || boatRetryableRefusal(retryError)) {
+          throw new SandboxUnavailableError({ cause: retryError });
+        }
         throw retryError;
       }
     }
@@ -1672,6 +1679,12 @@ function utf8Tail(text: string): string {
 /** Boat refusing a machine type becomes the neutral size error; anything else is unchanged. */
 function notRunning(error: unknown): error is BoatApiError {
   return error instanceof BoatApiError && BOAT_NOT_RUNNING_CODES.has(error.code ?? "");
+}
+
+function restoreRetryDelayMs(error: unknown, deadline: number): number {
+  const remaining = Math.max(0, deadline - Date.now());
+  const suggested = boatRetryAfterMs(error) ?? BOAT_RESTORE_RETRY_MS;
+  return Math.min(suggested, BOAT_RECOVER_POLL_MAX_MS, remaining);
 }
 
 function boatSizeError(error: unknown): unknown {

@@ -1118,9 +1118,17 @@ describe("BoatSandboxProvider", () => {
     const run = vi.spyOn(FakeBoatApi.prototype, "command");
     const { provider, computer } = await boat();
     await provider.prepare(computer, context);
-    run.mockRejectedValueOnce(
-      boatError(502, "sandbox_direct_failed", "sandbox_restoring", { retryable: true }),
-    );
+    run
+      .mockRejectedValueOnce(
+        boatError(502, "sandbox_direct_failed", "sandbox_restoring", { retryable: true }),
+      )
+      .mockRejectedValueOnce(
+        boatError(
+          409,
+          "sandbox_restoring",
+          "Sandbox bx_example is restoring its disk. The command did not run. Try again in 6 s.",
+        ),
+      );
     const events = [];
     for await (const event of provider.execute(computer, { argv: ["echo", "awake"] }, context)) {
       events.push(event);
@@ -1129,6 +1137,25 @@ describe("BoatSandboxProvider", () => {
       { type: "stdout", data: "awake\n" },
       { type: "exit", code: 0 },
     ]);
+  });
+
+  it("reports SandboxUnavailableError when a sandbox keeps refusing as restoring past the deadline", async () => {
+    const run = vi.spyOn(FakeBoatApi.prototype, "command");
+    const { provider, computer } = await boat();
+    await provider.prepare(computer, context);
+    run.mockImplementation(async () => {
+      throw boatError(
+        409,
+        "sandbox_restoring",
+        "Sandbox bx_example is restoring its disk. The command did not run. Try again in 6 s.",
+      );
+    });
+    const error = await (async () => {
+      for await (const _ of provider.execute(computer, { argv: ["true"] }, context)) {
+        // drain
+      }
+    })().catch((failure: unknown) => failure);
+    expect(error).toBeInstanceOf(SandboxUnavailableError);
   });
 
   it("retries a Boat server error once for reads but never resends a command", async () => {
