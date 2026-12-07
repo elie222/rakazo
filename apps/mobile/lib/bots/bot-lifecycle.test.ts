@@ -198,6 +198,7 @@ describe("bot deletion preview", () => {
     async (alreadyDeleting) => {
       const first = { id: "first-bot", name: "First" };
       const second = { id: "second-bot", name: "Second" };
+      const groups = [{ id: "shared-group", name: "Shared group" }];
       const removal = deferred<{ ok: true }>();
       const chooseKeep = (dialog: number) => alert.mock.calls[dialog]![2][1].onPress();
       const removeCount = () =>
@@ -207,15 +208,19 @@ describe("bot deletion preview", () => {
         if (alreadyDeleting) {
           rpc.mockReturnValueOnce(removal.promise);
           chooseKeep(0);
+          rpc.mockResolvedValueOnce(groups);
           await confirmDeleteBot(second, vi.fn());
         } else {
+          rpc.mockResolvedValueOnce(groups);
           await confirmDeleteBot(second, vi.fn());
+          expect(alert.mock.lastCall?.[1]).toContain("Shared group");
           rpc.mockReturnValueOnce(removal.promise);
           chooseKeep(0);
           chooseKeep(1);
         }
         expect(removeCount()).toBe(1);
         expect(alert.mock.lastCall?.[1]).toContain("Groups left with fewer than two bots");
+        expect(alert.mock.lastCall?.[1]).not.toContain("Shared group");
         rpc.mockResolvedValueOnce({ ok: true });
         chooseKeep(alreadyDeleting ? 1 : 2);
         expect(removeCount()).toBe(2);

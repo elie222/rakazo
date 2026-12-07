@@ -400,11 +400,15 @@ describe("archived chat read failures", () => {
   it("keeps unrelated rows usable during a deletion preview and request", async () => {
     const other = { ...bot, id: "other-bot", name: "Other" };
     const groupMate = { ...bot, id: "group-mate", name: "Group mate" };
+    const activeMember = { botId: "active-bot", name: "Active", color: "blue" };
     const affectedGroup = {
       ...group,
       id: "affected-group",
       name: "Affected",
-      members: [bot, groupMate].map(({ id, name }) => ({ botId: id, name, color: "blue" })),
+      members: [
+        ...[bot, groupMate].map(({ id, name }) => ({ botId: id, name, color: "blue" })),
+        activeMember,
+      ],
     };
     let archived = [bot, other, groupMate];
     const preview = deferred<[]>();
@@ -415,7 +419,7 @@ describe("archived chat read failures", () => {
       if (procedure === "bots/remove") return removal.promise;
       return [];
     });
-    groupRpc.mockResolvedValueOnce([group, affectedGroup]);
+    groupRpc.mockResolvedValueOnce([{ ...group, members: [activeMember] }, affectedGroup]);
     await act(async () => {
       focus.current!();
     });

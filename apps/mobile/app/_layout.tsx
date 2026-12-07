@@ -287,7 +287,7 @@ function ChatContentProviders({
 export const unstable_settings = { anchor: "index" };
 
 function LayoutContent() {
-  const [bottomControlsHeight, setBottomControlsHeight] = useState(0);
+  const bottomControlsHeight = useSharedValue(0);
   const call = useCallActive();
   const { t } = useLingui();
   const insets = useSafeAreaInsets();
@@ -675,9 +675,9 @@ function LayoutContent() {
                   </SplitFrame>
                   <ScrollView
                     keyboardShouldPersistTaps="handled"
-                    onLayout={({ nativeEvent }) =>
-                      setBottomControlsHeight(nativeEvent.layout.height)
-                    }
+                    onLayout={({ nativeEvent }) => {
+                      bottomControlsHeight.value = nativeEvent.layout.height;
+                    }}
                     style={{ flexGrow: 0, flexShrink: 1, maxHeight: "50%" }}
                   >
                     <CallCard />

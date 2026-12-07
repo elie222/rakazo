@@ -131,8 +131,7 @@ export async function confirmDeleteBot(
     Alert.alert(
       t`Delete ${ph({ name: bot.name })}?`,
       [
-        groupWarning,
-        warnAboutOtherGroups && groupWarning !== genericWarning ? genericWarning : null,
+        warnAboutOtherGroups ? genericWarning : groupWarning,
         t`Its conversation, files, and routines will be permanently deleted. What should happen to its memories?`,
       ]
         .filter(Boolean)

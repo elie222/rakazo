@@ -9,6 +9,7 @@ import {
   View,
 } from "react-native";
 import { useKeyboardContext } from "react-native-keyboard-controller";
+import type { SharedValue } from "react-native-reanimated";
 import Animated, { useAnimatedStyle } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { FullWindowOverlay } from "react-native-screens";
@@ -16,7 +17,11 @@ import { currentSessionGeneration, subscribeSessionGeneration } from "../../lib/
 import { hasPendingBotDeletion, subscribeBotDeletion } from "../../lib/bots/bot-lifecycle";
 import { useMobileTokens } from "../../lib/native/native";
 
-export function BotDeletionProgress({ bottomControlsHeight }: { bottomControlsHeight: number }) {
+export function BotDeletionProgress({
+  bottomControlsHeight,
+}: {
+  bottomControlsHeight: SharedValue<number>;
+}) {
   const { t } = useLingui();
   const tokens = useMobileTokens();
   const { bottom } = useSafeAreaInsets();
@@ -26,7 +31,7 @@ export function BotDeletionProgress({ bottomControlsHeight }: { bottomControlsHe
   const isIOS = Platform.OS === "ios";
   const position = useAnimatedStyle(() => ({
     bottom:
-      Math.max(bottom + 64, bottomControlsHeight + 12) +
+      Math.max(bottom + 64, bottomControlsHeight.value + 12) +
       (isIOS ? Math.max(0, -keyboardHeight.value - bottom) : 0),
   }));
   useSyncExternalStore(subscribeSessionGeneration, currentSessionGeneration);

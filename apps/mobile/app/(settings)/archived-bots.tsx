@@ -125,9 +125,12 @@ export default function ArchivedBots() {
     if (deletePreview) blocked.add(deletePreview.botId);
     if (!blocked.size) return blocked;
     // Restoring a member can change whether its group is removed with the deleting bot.
+    const archivedIds = bots && !loadErrors.bots ? new Set(bots.map(({ id }) => id)) : undefined;
     for (const { members } of groups) {
       if (!members.some(({ botId }) => isDeleting(botId, pendingDeletions))) continue;
-      for (const { botId } of members) blocked.add(botId);
+      for (const { botId } of members) {
+        if (!archivedIds || archivedIds.has(botId)) blocked.add(botId);
+      }
     }
     return blocked;
   }
