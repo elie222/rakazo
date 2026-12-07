@@ -149,6 +149,77 @@ function sliceWellFormedTail(value: string, maxLength: number): string {
   return value.slice(start);
 }
 
+function escapedPromptCharLength(codeUnit: number): number {
+  if (codeUnit === 0x26) return 5; // & -> &amp;
+  if (codeUnit === 0x3c || codeUnit === 0x3e) return 4; // < or > -> &lt; / &gt;
+  return 1;
+}
+
+function takeHeadByEscapedBudget(value: string, maxEscapedChars: number): string {
+  if (maxEscapedChars <= 0 || value.length === 0) return "";
+  let end = 0;
+  let used = 0;
+  while (end < value.length) {
+    const step = escapedPromptCharLength(value.charCodeAt(end));
+    if (used + step > maxEscapedChars) break;
+    used += step;
+    end += 1;
+  }
+  return sliceWellFormed(value, end);
+}
+
+function takeTailByEscapedBudget(value: string, maxEscapedChars: number): string {
+  if (maxEscapedChars <= 0 || value.length === 0) return "";
+  let start = value.length;
+  let used = 0;
+  while (start > 0) {
+    const step = escapedPromptCharLength(value.charCodeAt(start - 1));
+    if (used + step > maxEscapedChars) break;
+    used += step;
+    start -= 1;
+  }
+  return sliceWellFormedTail(value, value.length - start);
+}
+
+/**
+ * Ensures a rolling intermediate summary still fits `maxPromptChars` after `escapePromptData`
+ * expands `&`, `<`, and `>`. Keeps head and tail with an explicit omission marker instead of
+ * stalling chunked compaction mid-message.
+ */
+function fitRollingSummaryForPrompt(
+  summary: string,
+  chunkTranscript: string,
+  maxPromptChars = MAX_SUMMARIZE_PROMPT_CHARS,
+): { summary: string; omittedChars: number } | null {
+  if (historyCompactionPrompt(summary, chunkTranscript).length <= maxPromptChars) {
+    return { summary, omittedChars: 0 };
+  }
+  const wrapperChars = historyCompactionPrompt("x", chunkTranscript).length - 1;
+  const escapedBudget = maxPromptChars - wrapperChars;
+  if (escapedBudget <= 0) return null;
+
+  const formatSummaryNotice = (omittedChars: number) =>
+    `\n\n[... ${omittedChars} characters omitted from previous summary ...]\n\n`;
+  // The notice contains no &, <, or >, so its raw and escaped lengths match.
+  const maxNoticeChars = formatSummaryNotice(summary.length).length;
+  const contentBudget = escapedBudget - maxNoticeChars;
+  if (contentBudget >= 10) {
+    const headBudget = Math.ceil(contentBudget / 2);
+    const tailBudget = contentBudget - headBudget;
+    const head = takeHeadByEscapedBudget(summary, headBudget);
+    const tail = takeTailByEscapedBudget(summary.slice(head.length), tailBudget);
+    const omittedChars = summary.length - head.length - tail.length;
+    if (omittedChars > 0) {
+      return {
+        summary: `${head}${formatSummaryNotice(omittedChars)}${tail}`,
+        omittedChars,
+      };
+    }
+  }
+  const head = takeHeadByEscapedBudget(summary, escapedBudget);
+  return { summary: head, omittedChars: summary.length - head.length };
+}
+
 function splitBodyWithinLimit(
   body: string,
   chunkBudget: number,
@@ -648,15 +719,28 @@ export async function compactHistory(
         return;
       }
     }
-    const prompt =
-      chunkIndex === 0
-        ? firstPrompt
-        : historyCompactionPrompt(runningSummary, transcriptChunks[chunkIndex]!);
-    if (chunkIndex > 0 && prompt.length > MAX_SUMMARIZE_PROMPT_CHARS) {
-      logHistoryCompactPermanentFailure(threadId, "prompt_exceeds_timeout_budget", undefined, {
-        "history.compact.prompt_chars": prompt.length,
-      });
-      return;
+    let prompt: string;
+    if (chunkIndex === 0) {
+      prompt = firstPrompt;
+    } else {
+      const chunkTranscript = transcriptChunks[chunkIndex]!;
+      const fitted = runningSummary
+        ? fitRollingSummaryForPrompt(runningSummary, chunkTranscript)
+        : null;
+      if (fitted && fitted.omittedChars > 0) {
+        getLogger().warn("history.compact trimmed escaped rolling summary to fit prompt budget", {
+          "thread.id": threadId,
+          "history.compact.chunk_index": chunkIndex + 1,
+          "history.compact.omitted_summary_chars": fitted.omittedChars,
+        });
+      }
+      prompt = historyCompactionPrompt(fitted ? fitted.summary : runningSummary, chunkTranscript);
+      if (prompt.length > MAX_SUMMARIZE_PROMPT_CHARS) {
+        logHistoryCompactPermanentFailure(threadId, "prompt_exceeds_timeout_budget", undefined, {
+          "history.compact.prompt_chars": prompt.length,
+        });
+        return;
+      }
     }
     const chunkRunId =
       transcriptChunks.length === 1

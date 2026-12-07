@@ -1801,6 +1801,62 @@ describe("compactHistory", () => {
     expect(harness.saveMemory).not.toHaveBeenCalled();
   });
 
+  it("trims an intermediate rolling summary when prompt escaping would exceed the prompt budget", async () => {
+    // Two full-sized chunks (~75k chars total) where chunk 1 returns a valid < 20k raw summary
+    // packed with ampersands that expands past MAX_SUMMARIZE_PROMPT_CHARS once XML-escaped.
+    const oversizedBody = `${"a".repeat(MAX_TRANSCRIPT_CHARS - 200)}${"b".repeat(36_000)}`;
+    const harness = compactionHarness({
+      deploymentModelKey: "openrouter-key",
+      messages: [
+        {
+          seq: 0,
+          role: "user",
+          blocks: [{ kind: "text", text: oversizedBody }],
+        },
+      ],
+    });
+    const escapableSummary = `KEEP_START_${"&".repeat(5_000)}${"s".repeat(14_800)}_KEEP_END`;
+    expect(escapableSummary.length).toBeLessThanOrEqual(MAX_COMPACTED_SUMMARY_CHARS);
+
+    let step = 0;
+    harness.runtime.run.mockImplementation(async function* () {
+      step += 1;
+      if (step === 1) {
+        yield { type: "done", text: escapableSummary };
+        return;
+      }
+      yield { type: "done", text: "Final summary after escaped rolling trim." };
+    });
+    const sink = installCompactionLogger();
+
+    try {
+      await compactHistory(harness.deps, "thread-1");
+    } finally {
+      silenceLogger();
+    }
+
+    expect(harness.runtime.run).toHaveBeenCalledTimes(2);
+    const secondPrompt = harness.runtime.run.mock.calls[1]![0].prompt;
+    expect(secondPrompt.length).toBeLessThanOrEqual(MAX_SUMMARIZE_PROMPT_CHARS);
+    expect(secondPrompt).toContain("KEEP_START_");
+    expect(secondPrompt).toContain("_KEEP_END");
+    expect(secondPrompt).toContain("characters omitted from previous summary ...]");
+    expect(harness.thread.historyCompactedUpToSeq).toBe(0);
+    expect(harness.thread.historyCompactionSummary).toBe(
+      "Final summary after escaped rolling trim.",
+    );
+    const warn = sink.events.find(
+      (event) =>
+        event.message === "history.compact trimmed escaped rolling summary to fit prompt budget",
+    );
+    expect(warn).toMatchObject({
+      level: "warn",
+      "thread.id": "thread-1",
+      "history.compact.chunk_index": 2,
+    });
+    expect(warn?.["history.compact.omitted_summary_chars"]).toBeGreaterThan(0);
+  });
+
   it("keeps local compaction when the optional provider save fails", async () => {
     const harness = compactionHarness({ deploymentModelKey: "openrouter-key" });
     harness.saveMemory.mockResolvedValueOnce({ ok: false, error: "network error" });
