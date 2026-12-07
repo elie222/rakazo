@@ -16,6 +16,7 @@ import {
 } from "@rakazo/contracts";
 import {
   ACTIVE_RUN_STATUSES,
+  approvalEffectStatusSources,
   BACKGROUND_HELPER_TRIGGER,
   callIdFromClientNonce,
   instructionUpdateDiff,
@@ -485,16 +486,19 @@ async function commitAnswerRunInput(
         });
       }
     }
-    const allowed = approvalAnswer === "allow" || approvalAnswer === "always";
-    await tx.externalEffect.update({
-      where: { id: approvalEffect!.id },
+    const decided =
+      approvalAnswer === "allow" || approvalAnswer === "always" ? "approved" : "denied";
+    const answered = await tx.externalEffect.updateMany({
+      where: { id: approvalEffect!.id, status: approvalEffectStatusSources(decided) },
       // An expired card carries a result, so a later call may ask again: nobody denied it.
       data: {
-        status: allowed ? "approved" : "denied",
+        status: decided,
         ...(editedDraft ? { request: editedDraft.request as Prisma.InputJsonValue } : {}),
         ...(expired ? { result: APPROVAL_EXPIRED_RESULT } : {}),
       },
     });
+    // The run's waiting_input -> queued claim above already serializes answers to this card.
+    if (answered.count !== 1) throw new Error("Approval effect left intended before its answer");
     if (standingApproval) {
       const { site, tools } = standingApproval;
       // Saved where the member's confirmations apply in this Space: the account or its override.
@@ -542,7 +546,7 @@ async function commitAnswerRunInput(
         runId: input.runId,
         spaceId: input.spaceId,
         kind: "request_secret",
-        status: "intended",
+        status: approvalEffectStatusSources("approved"),
       },
       data: {
         status: "approved",
