@@ -27,6 +27,7 @@ export function ShellTasksPanel({
   const spaceId = useBoundSpaceId() ?? null;
   return (
     <TaskThreadsPanel
+      key={chat ? ("groupId" in chat ? chat.groupId : chat.botId) : ""}
       tasks={state.tasks}
       selectedId={state.selectedId}
       onSelect={state.select}

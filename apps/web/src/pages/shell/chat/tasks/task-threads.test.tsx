@@ -991,4 +991,22 @@ describe("a task's cards and replies", () => {
     await vi.waitFor(() => expect(toastError).toHaveBeenCalledOnce());
     view.unmount();
   });
+
+  it("puts the way to reopen a done task where Mark done was", () => {
+    const onToggleResolved = vi.fn();
+    const view = mount(
+      <TaskThreadsPanel
+        {...panel}
+        tasks={collectTaskThreads([finished])}
+        selectedId="a"
+        resolved={new Set(["a"])}
+        onToggleResolved={onToggleResolved}
+      />,
+    );
+    const toggle = view.get("task-thread-resolve");
+    expect(toggle?.textContent).toBe("Reopen");
+    flushSync(() => toggle?.click());
+    expect(onToggleResolved).toHaveBeenCalledExactlyOnceWith("a");
+    view.unmount();
+  });
 });

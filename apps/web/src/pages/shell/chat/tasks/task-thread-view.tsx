@@ -262,14 +262,15 @@ export function TaskThreadView({
             </span>
           </p>
         </div>
-        {state === "review" || state === "failed" ? (
+        {state === "review" || state === "failed" || state === "done" ? (
           <Button
             size="sm"
+            variant={state === "done" ? "secondary" : "default"}
             data-testid="task-thread-resolve"
             className="me-1 shrink-0"
             onClick={() => onToggleResolved(task.agentId)}
           >
-            <Trans>Mark done</Trans>
+            {state === "done" ? <Trans>Reopen</Trans> : <Trans>Mark done</Trans>}
           </Button>
         ) : null}
         <DropdownMenu>
@@ -280,14 +281,6 @@ export function TaskThreadView({
             <Ellipsis aria-hidden size={18} strokeWidth={1.75} />
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="w-auto min-w-44">
-            {state === "done" ? (
-              <DropdownMenuItem
-                data-testid="task-thread-reopen"
-                onClick={() => onToggleResolved(task.agentId)}
-              >
-                <Trans>Reopen</Trans>
-              </DropdownMenuItem>
-            ) : null}
             {onShowInChat && (task.root?.id ?? task.messageId) ? (
               <DropdownMenuItem
                 onClick={() => onShowInChat((task.root?.id ?? task.messageId) as string)}
