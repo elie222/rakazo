@@ -112,7 +112,7 @@ async function failRun(scenario: Scenario) {
           avatarSet: "default",
           notifyOnFinish: scenario.notifyOnFinish ?? true,
         },
-        thread: { groupId: null },
+        thread: { groupId: null, reads: [{ userId: "user-1", hidden: false }] },
       })),
       updateMany: vi.fn(async ({ data }: { data: Record<string, unknown> }) => {
         // Prisma leaves a field unchanged when its value is undefined.
@@ -762,7 +762,7 @@ function retryHarness(scenario: RetryScenario = {}) {
                 avatarSet: "default",
                 notifyOnFinish: true,
               },
-              thread: { groupId: null },
+              thread: { groupId: null, reads: [{ userId: "user-1", hidden: false }] },
             },
       ),
     },

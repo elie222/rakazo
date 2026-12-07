@@ -1463,9 +1463,12 @@ describe("parseUpdateBotPatch", () => {
 
 describe("run notification preference", () => {
   it("silences direct messages but leaves group notifications enabled", async () => {
-    let source: { bot: { notifyOnFinish: boolean }; thread: { groupId: string | null } } | null = {
+    let source: {
+      bot: { notifyOnFinish: boolean };
+      thread: { groupId: string | null; reads: Array<{ hidden: boolean }> };
+    } | null = {
       bot: { notifyOnFinish: false },
-      thread: { groupId: null },
+      thread: { groupId: null, reads: [{ hidden: false }] },
     };
     const findFirst = vi.fn(async () => source);
     const prisma = { run: { findFirst } } as unknown as PrismaClient;
@@ -1489,11 +1492,19 @@ describe("run notification preference", () => {
         bot: {
           select: { id: true, name: true, color: true, avatarSet: true, notifyOnFinish: true },
         },
-        thread: { select: { groupId: true } },
+        thread: {
+          select: {
+            groupId: true,
+            reads: { where: { userId: "user-1" }, select: { hidden: true } },
+          },
+        },
       },
     });
 
-    source = { bot: { notifyOnFinish: false }, thread: { groupId: "group-1" } };
+    source = {
+      bot: { notifyOnFinish: false },
+      thread: { groupId: "group-1", reads: [{ hidden: true }] },
+    };
     await expect(
       runNotificationsEnabled(prisma, {
         botId: "bot-1",
