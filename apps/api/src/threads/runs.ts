@@ -73,24 +73,6 @@ export function activityPreview(
 }
 
 /** A run of the viewer's own that needs them: it waits on them or failed. */
-export function runNeedsOwner(run: { userId: string; status: string }, viewerId: string): boolean {
-  return run.userId === viewerId && (isRunWaitingOnUser(run.status) || run.status === "failed");
-}
-
-/**
- * Whether the viewer hears from the run's chat: not when they muted it. Their own run that waits
- * on them or failed still reaches them there, as its push does.
- */
-export function activityNotificationsEnabled(
-  thread: { groupId: string | null; reads: Array<{ muted: boolean | null }> },
-  bot: { notifyOnFinish: boolean },
-  ownerNeeded = false,
-): boolean {
-  if (ownerNeeded)
-    return ownerHearsChat(thread.reads[0]?.muted, chatMutedByDefault(bot, thread.groupId));
-  return !mutedFor(thread, bot);
-}
-
 /** The run states the server alerts only the owner about. */
 function needsAttention(status: string): boolean {
   return isRunWaitingOnUser(status) || status === "failed";
@@ -101,17 +83,25 @@ function needsAttention(status: string): boolean {
  * question, takeover or failure, a routine that opted out stays quiet about its failures, and a
  * mute of the bot covers its connected conversations while a snooze does not.
  */
-function activityAlertsEnabled(
+export function activityAlertsEnabled(
   row: {
     userId: string;
     status: string;
-    thread: { groupId: string | null; reads: Array<{ muted: boolean | null }> };
+    thread: {
+      groupId: string | null;
+      externalConversationId: string | null;
+      reads: Array<{ muted: boolean | null }>;
+    };
     bot: { notifyOnFinish: boolean; thread: { reads: Array<{ muted: boolean | null }> } | null };
     routine: { notify: boolean } | null;
   },
   viewerId: string,
 ): boolean {
-  const mutedChoice = row.thread.reads[0]?.muted ?? row.bot.thread?.reads[0]?.muted ?? null;
+  // Only a connected conversation inherits the bot chat's mute; a group keeps its own.
+  const botChatChoice = row.thread.externalConversationId
+    ? row.bot.thread?.reads[0]?.muted
+    : undefined;
+  const mutedChoice = row.thread.reads[0]?.muted ?? botChatChoice ?? null;
   const mutedByDefault = chatMutedByDefault(row.bot, row.thread.groupId);
   if (!needsAttention(row.status)) return !(mutedChoice ?? mutedByDefault);
   if (row.userId !== viewerId) return false;
@@ -166,6 +156,7 @@ export async function listSpaceRuns(
       thread: {
         select: {
           groupId: true,
+          externalConversationId: true,
           group: { select: { name: true } },
           reads: { where: { userId: actor.userId }, select: { muted: true } },
         },

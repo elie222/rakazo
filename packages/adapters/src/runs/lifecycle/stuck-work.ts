@@ -167,18 +167,18 @@ function readyStuckRun(
 async function noticesEnabled(
   prisma: PrismaClient,
   run: StuckCandidate<ExpirableWaitStatus>,
+  /** The notice asks the owner to act, so a mute they chose does not hide it. */
+  ownerAttention = false,
 ): Promise<boolean> {
-  // A run that took a login or code for itself ends at its deadline whatever this read says, so a
-  // failed lookup must not hold the expiry back: the owner is told, and the sweep moves on.
   const holds = await chatHoldsFor(prisma, run.threadId, [run.userId]).catch((error) => {
     getLogger().error("chat hold lookup", error);
     return undefined;
   });
-  if (!holds) return true;
-  return ownerHearsChat(
-    holds.get(run.userId)?.muted,
-    chatMutedByDefault(run.bot, run.thread.groupId),
-  );
+  const mutedByDefault = chatMutedByDefault(run.bot, run.thread.groupId);
+  // Unread: an expiry must not wait on a retry, while a reminder can afford to stay quiet.
+  if (!holds) return ownerAttention;
+  const muted = holds.get(run.userId)?.muted;
+  return ownerAttention ? ownerHearsChat(muted, mutedByDefault) : !(muted ?? mutedByDefault);
 }
 
 type StuckNoticePayload = {
@@ -387,7 +387,7 @@ async function expireOne(
   },
   run: StuckCandidate<ExpirableWaitStatus>,
 ) {
-  const hears = await noticesEnabled(deps.prisma, run);
+  const hears = await noticesEnabled(deps.prisma, run, true);
   const expired = await withTransactionRetry(() =>
     deps.prisma.$transaction(
       (tx) =>
