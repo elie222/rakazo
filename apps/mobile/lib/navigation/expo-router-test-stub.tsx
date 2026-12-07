@@ -32,6 +32,8 @@ const navigation = {
 const navigationRef = {
   isReady: vi.fn(() => true),
   getCurrentRoute: vi.fn((): { name: string; params?: object } | undefined => undefined),
+  getRootState: vi.fn((): undefined => undefined),
+  dispatch: vi.fn(),
 };
 
 export const useRouter = vi.fn(() => router);
