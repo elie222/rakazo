@@ -82,18 +82,22 @@ export function ImageMarkup({
   // The mark being drawn and the pointer drawing it, read between renders.
   const current = useRef<{ pointerId: number; mark: ImageMark } | null>(null);
   const fields = useRef<(HTMLInputElement | null)[]>([]);
+  // Kept until the marks change, so sending again after a failure reuses the copy already made.
+  const markedNonce = useRef<string | null>(null);
   const send = useSave({
     save: async (clientNonce: string, rpc) => {
+      markedNonce.current ??= newClientId();
       const marked = await rpc.artifacts.markUp({
         ...image.target,
         artifactId: image.artifactId,
         marks,
-        clientNonce: `${clientNonce}:marked`,
+        clientNonce: `${markedNonce.current}:marked`,
       });
       await rpc.threads.send({
         ...image.target,
         artifactIds: [image.artifactId, marked.id],
         text: imageMarkupMessage(notes),
+        imageHandling: "confirm",
         clientNonce,
       });
     },
@@ -105,6 +109,7 @@ export function ImageMarkup({
 
   const add = (mark: ImageMark) => {
     const position = marks.length;
+    markedNonce.current = null;
     setMarks((now) => [...now, mark]);
     setNotes((now) => [...now, ""]);
     // The note field mounts with the mark; focus it once it has.
@@ -142,6 +147,7 @@ export function ImageMarkup({
     if (mark) add(mark);
   };
   const undo = () => {
+    markedNonce.current = null;
     setMarks((now) => now.slice(0, -1));
     setNotes((now) => now.slice(0, -1));
   };
@@ -204,31 +210,35 @@ export function ImageMarkup({
         </div>
       </div>
       <div className="flex w-full max-w-xl shrink-0 flex-col gap-2 rounded-xl bg-background p-3 shadow-lg">
-        {marks.map((_, index) => (
-          <div key={index} className="flex items-center gap-2">
-            <span
-              className="flex size-6 shrink-0 items-center justify-center rounded-full text-label font-medium tabular-nums"
-              style={badgeColors}
-            >
-              {index + 1}
-            </span>
-            <Input
-              ref={(field) => {
-                fields.current[index] = field;
-              }}
-              aria-label={t`Note ${index + 1}`}
-              placeholder={t`What should change?`}
-              maxLength={IMAGE_MARK_NOTE_MAX_LENGTH}
-              value={notes[index] ?? ""}
-              onChange={(event) => {
-                const value = event.target.value;
-                setNotes((now) => now.map((note, at) => (at === index ? value : note)));
-              }}
-            />
-          </div>
-        ))}
+        {/* Notes scroll in place so the tools stay on screen; the padding keeps focus rings. */}
+        <div className="-m-1 flex max-h-40 flex-col gap-2 overflow-y-auto p-1 empty:hidden">
+          {marks.map((_, index) => (
+            <div key={index} className="flex items-center gap-2">
+              <span
+                className="flex size-6 shrink-0 items-center justify-center rounded-full text-label font-medium tabular-nums"
+                style={badgeColors}
+              >
+                {index + 1}
+              </span>
+              <Input
+                ref={(field) => {
+                  fields.current[index] = field;
+                }}
+                aria-label={t`Note ${index + 1}`}
+                placeholder={t`What should change?`}
+                maxLength={IMAGE_MARK_NOTE_MAX_LENGTH}
+                value={notes[index] ?? ""}
+                onChange={(event) => {
+                  const value = event.target.value;
+                  setNotes((now) => now.map((note, at) => (at === index ? value : note)));
+                }}
+              />
+            </div>
+          ))}
+        </div>
         <div className="flex items-center gap-2">
           <ToggleGroup
+            aria-label={t`Mark`}
             value={[tool]}
             onValueChange={([next]) => next && setTool(next as Tool)}
             spacing={1}

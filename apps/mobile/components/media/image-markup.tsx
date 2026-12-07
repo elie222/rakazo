@@ -93,18 +93,22 @@ export function ImageMarkup({
   const current = useRef<ImageMark | null>(null);
   const [area, setArea] = useState<ImageSize | null>(null);
   const size = area && fitImageSize(natural, area.width, area.height);
+  // Kept until the marks change, so sending again after a failure reuses the copy already made.
+  const markedNonce = useRef<string | null>(null);
   const sending = useSave({
     save: async (clientNonce: string, send) => {
+      markedNonce.current ??= newClientId();
       const marked = await send("artifacts/markUp", {
         ...threadTarget,
         artifactId,
         marks,
-        clientNonce: `${clientNonce}:marked`,
+        clientNonce: `${markedNonce.current}:marked`,
       });
       await send("threads/send", {
         ...threadTarget,
         artifactIds: [artifactId, marked.id],
         text: imageMarkupMessage(notes),
+        imageHandling: "confirm",
         clientNonce,
       });
     },
@@ -117,6 +121,7 @@ export function ImageMarkup({
   const pointAt = (x: number, y: number): ImageMarkPoint =>
     size ? [clamp(x / size.width), clamp(y / size.height)] : [0, 0];
   const add = (mark: ImageMark) => {
+    markedNonce.current = null;
     setMarks((now) => [...now, mark]);
     setNotes((now) => [...now, ""]);
   };
@@ -245,6 +250,7 @@ export function ImageMarkup({
             android="arrow-undo"
             disabled={!marks.length || sending.pending}
             onPress={() => {
+              markedNonce.current = null;
               setMarks((now) => now.slice(0, -1));
               setNotes((now) => now.slice(0, -1));
             }}

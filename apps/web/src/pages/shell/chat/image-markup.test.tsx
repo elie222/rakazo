@@ -87,6 +87,7 @@ it("sends the picture and a marked copy, with each note under its mark's number"
   await pointer("pointerup", 50, 90);
   await act(async () => button("Undo").click());
   expect(container.querySelector('[aria-label="Note 3"]')).toBeNull();
+  expect(container.querySelector('[aria-label="Mark"]')).not.toBeNull();
   expect(button("Send").disabled).toBe(true);
   await type("Note 2", "make it blue");
   await act(async () => button("Send").click());
@@ -113,9 +114,29 @@ it("sends the picture and a marked copy, with each note under its mark's number"
       botId: "bot",
       artifactIds: ["photo", "marked"],
       text: "2. make it blue",
+      // As every send with pictures does: the bot's model must take them, and the run gets them.
+      imageHandling: "confirm",
     }),
   );
   expect(onSent).toHaveBeenCalled();
+});
+
+it("keeps one marked copy when a send is tried again with the same marks", async () => {
+  markUp.mockResolvedValue({ id: "marked" });
+  send.mockRejectedValue(new Error("offline"));
+  await act(async () => button("Pin").click());
+  await pointer("pointerdown", 50, 50);
+  await type("Note 1", "remove this");
+  await act(async () => button("Send").click());
+  await act(async () => button("Send").click());
+  expect(markUp).toHaveBeenCalledTimes(2);
+  const [first, retry] = markUp.mock.calls.map(([input]) => input.clientNonce);
+  expect(retry).toBe(first);
+  // Different marks are a different copy.
+  await pointer("pointerdown", 20, 20);
+  await type("Note 2", "and this");
+  await act(async () => button("Send").click());
+  expect(markUp.mock.lastCall?.[0].clientNonce).not.toBe(first);
 });
 
 it("draws with the finger that started a line and leaves a second finger out of it", async () => {

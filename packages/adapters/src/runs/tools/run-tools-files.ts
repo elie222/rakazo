@@ -22,7 +22,7 @@ import {
 } from "@rakazo/core";
 import { messageReplyPreview } from "@rakazo/core/message-quote";
 import type { Artifact, Prisma } from "@rakazo/db";
-import { storedMessageBlocks } from "@rakazo/db";
+import { loadRunSourceAttachmentMessages, storedMessageBlocks } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { z } from "zod";
 import {
@@ -133,17 +133,23 @@ function settledArtifactId(result: unknown): string | undefined {
 /** A picture to change and up to three that show the change are enough for any edit. */
 const SOURCE_IMAGES_MAX = 4;
 
-/** The pictures attached to the message this run answers, in the order they were attached. */
+/**
+ * The pictures of the newest message this run took in with any (its source, or a reply to its
+ * question or one sent while it worked), in the order they were attached.
+ */
 async function attachedSourceImages(ctx: RunContext): Promise<MediaSourceImage[]> {
   const { deps, run, thread, context } = ctx;
-  if (!run.sourceMessageId || !deps.artifacts) return [];
-  const message = await deps.prisma.message.findUnique({
-    where: { id: run.sourceMessageId },
-    select: { id: true, blocks: true, threadId: true },
+  if (!deps.artifacts) return [];
+  const messages = await loadRunSourceAttachmentMessages(deps.prisma, {
+    threadId: thread.id,
+    runId: run.id,
+    sourceMessageId: run.sourceMessageId,
   });
-  if (message?.threadId !== thread.id) return [];
+  const ids = messages
+    .map((message) => attachedImageArtifactIds(storedMessageBlocks(message)))
+    .findLast((attached) => attached.length);
   const images: MediaSourceImage[] = [];
-  for (const id of attachedImageArtifactIds(storedMessageBlocks(message))) {
+  for (const id of ids ?? []) {
     if (images.length === SOURCE_IMAGES_MAX) break;
     const row = await deps.prisma.artifact.findFirst({
       where: { id, spaceId: run.spaceId },

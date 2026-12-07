@@ -69,7 +69,7 @@ vi.mock("../../lib/query/query", () => ({
     onSaved: () => void;
   }) => ({
     pending: false,
-    run: (input: string) => void options.save(input, rpc).then(options.onSaved),
+    run: (input: string) => void options.save(input, rpc).then(options.onSaved, () => undefined),
   }),
 }));
 vi.mock("../native/glass-icon-button", () => ({ GlassIconButton: element("div", "undo") }));
@@ -150,8 +150,55 @@ it("sends the picture and a marked copy, with each note under its mark's number"
       groupId: "group",
       artifactIds: ["photo", "marked"],
       text: "1. crop here",
+      // As every send with pictures does: the bot's model must take them, and the run gets them.
+      imageHandling: "confirm",
     }),
   );
   expect(onSent).toHaveBeenCalled();
+  act(() => root.unmount());
+});
+
+it("keeps one marked copy when a send is tried again with the same marks", async () => {
+  const root = createRoot(document.createElement("div"));
+  await act(async () =>
+    root.render(
+      <ImageMarkup
+        threadTarget={{ botId: "bot" }}
+        artifactId="photo"
+        uri="file:///photo.jpg"
+        natural={{ width: 200, height: 100 }}
+        onCancel={vi.fn()}
+        onSent={vi.fn()}
+      />,
+    ),
+  );
+  await act(async () =>
+    (props.area!.onLayout as (event: unknown) => void)({
+      nativeEvent: { layout: { width: 200, height: 100 } },
+    }),
+  );
+  const pin = async (x: number, y: number) => {
+    await act(async () => (props.tools!.onChange as (tool: string) => void)("pin"));
+    await act(async () => pan.handlers.onBegin!({ x, y }));
+    await act(async () => pan.handlers.onFinalize!({}, true));
+  };
+  const markedNonces = () =>
+    rpc.mock.calls
+      .filter(([path]) => path === "artifacts/markUp")
+      .map(([, input]) => (input as { clientNonce: string }).clientNonce);
+  rpc.mockImplementation(async (path: string) => {
+    if (path === "artifacts/markUp") return { id: "marked" };
+    throw new Error("offline");
+  });
+  await pin(50, 50);
+  await act(async () => (props["Note 1"]!.onChangeText as (text: string) => void)("remove this"));
+  await act(async () => (props.Send!.onPress as () => void)());
+  await act(async () => (props.Send!.onPress as () => void)());
+  const [first, retry] = markedNonces();
+  expect(retry).toBe(first);
+  // Different marks are a different copy.
+  await pin(20, 20);
+  await act(async () => (props.Send!.onPress as () => void)());
+  expect(markedNonces().at(-1)).not.toBe(first);
   act(() => root.unmount());
 });
