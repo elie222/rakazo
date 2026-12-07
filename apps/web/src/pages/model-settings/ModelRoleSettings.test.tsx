@@ -2,7 +2,7 @@
 import { i18n } from "@lingui/core";
 import type { ModelCatalogEntry, ModelRoleView as Settings } from "@rakazo/contracts";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import type { ComponentProps, ReactNode } from "react";
+import type { ComponentProps } from "react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -25,13 +25,6 @@ vi.mock("../../lib/query/space-rpc", () => {
 vi.mock("../../lib/query/rpc", async (original) => ({
   ...(await original<typeof import("../../lib/query/rpc")>()),
   rpcForSpace: () => ({ models: api, me: vi.fn(), spaceSettings }),
-}));
-vi.mock("@lingui/react/macro", () => ({
-  useLingui: () => ({
-    t: (parts: TemplateStringsArray, ...values: string[]) =>
-      parts.reduce((text, part, i) => text + part + (values[i] ?? ""), ""),
-  }),
-  Trans: ({ children }: { children?: ReactNode }) => children,
 }));
 
 import { ModelRoleSettings } from "./ModelRoleSettings";

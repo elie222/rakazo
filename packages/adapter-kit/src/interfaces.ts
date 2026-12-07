@@ -1,18 +1,12 @@
 import type { ComputerSize } from "@rakazo/contracts";
-import type { ConnectedCalendarProvider } from "./personal-calendar.js";
 import type {
-  AdapterContext,
-  AdapterDescriptor,
   AgentRunRequest,
   AgentRuntimeCapabilities,
   AgentRuntimeEvent,
-  ArtifactPut,
-  ArtifactStreamPut,
-  AutoReviewCapabilities,
-  AutoReviewRequest,
-  AutoReviewResult,
-  BackgroundJob,
-  BackgroundJobHandlers,
+} from "./agent-runtime.js";
+import type { AutoReviewCapabilities, AutoReviewRequest, AutoReviewResult } from "./auto-review.js";
+import type { BackgroundJob, BackgroundJobHandlers } from "./background-jobs.js";
+import type {
   BillingByokCheckoutRequest,
   BillingByokPlan,
   BillingCheckoutRequest,
@@ -22,20 +16,15 @@ import type {
   BillingPlanPayment,
   BillingPrice,
   BillingSubscriptionSnapshot,
-  BrowserActRequest,
-  BrowserActResult,
-  BrowserCapabilities,
-  BrowserNavigateRequest,
-  BrowserNavigateResult,
-  BrowserPurchaseCheckRequest,
-  BrowserPurchaseCheckResult,
-  BrowserSnapshotRequest,
-  BrowserSnapshotResult,
+} from "./billing.js";
+import type {
   CloudAgentCapabilities,
   CloudAgentHandle,
   CloudAgentLaunchRequest,
   CloudAgentReplyRequest,
   CloudAgentSnapshot,
+} from "./cloud-agents.js";
+import type {
   CommandRequest,
   ComputerActionRequest,
   ComputerActionResult,
@@ -43,12 +32,27 @@ import type {
   ComputerInput,
   ComputerObservation,
   ComputerRef,
+  ControlLeaseRef,
+  PortableFile,
+  ProcessEvent,
+  SandboxCapabilities,
+  ScreenRequest,
+  ScreenSession,
+  SnapshotRef,
+  StreamedPortableFile,
+  TerminalRequest,
+  UnreferencedMachine,
+  WorkspaceDirectoryRequest,
+  WorkspaceExportLimits,
+} from "./computers.js";
+import type {
   ConnectorCall,
   ConnectorCapabilities,
   ConnectorCatalogItem,
   ConnectorEvent,
   ConnectorTool,
-  ControlLeaseRef,
+} from "./connectors.js";
+import type {
   MemoryCapabilities,
   MemoryCommitRequest,
   MemoryExportRequest,
@@ -58,25 +62,6 @@ import type {
   MemorySearchRequest,
   MemorySearchResult,
   MemorySnapshot,
-  MessagingInboundEvent,
-  MessagingInboundMessage,
-  MessagingPlatformDescriptor,
-  MessagingSendRequest,
-  MessagingSendResult,
-  NotificationMessage,
-  PageBrowserCommand,
-  PageBrowserResult,
-  PortableFile,
-  ProcessEvent,
-  RealtimeVoiceSession,
-  RealtimeVoiceSessionRequest,
-  SandboxCapabilities,
-  ScreenRequest,
-  ScreenSession,
-  SecretChangeListener,
-  SecretContext,
-  SecretPutOptions,
-  SecretRecord,
   SemanticMemoryCapabilities,
   SemanticMemoryConversationRequest,
   SemanticMemoryForgetRequest,
@@ -86,12 +71,29 @@ import type {
   SemanticMemoryResponse,
   SemanticMemoryResult,
   SemanticMemorySaveRequest,
-  SnapshotRef,
+} from "./memory.js";
+import type {
+  MessagingInboundEvent,
+  MessagingInboundMessage,
+  MessagingPlatformDescriptor,
+  MessagingSendRequest,
+  MessagingSendResult,
+} from "./messaging.js";
+import type { NotificationMessage, TransactionalEmail } from "./notifications.js";
+import type { ConnectedCalendarProvider } from "./personal-calendar.js";
+import type {
+  ArtifactPut,
+  ArtifactStreamPut,
+  SecretChangeListener,
+  SecretContext,
+  SecretPutOptions,
+  SecretRecord,
+} from "./stores.js";
+import type { AdapterContext, AdapterDescriptor } from "./types.js";
+import type {
+  RealtimeVoiceSession,
+  RealtimeVoiceSessionRequest,
   SpeechClip,
-  StreamedPortableFile,
-  TerminalRequest,
-  TransactionalEmail,
-  UnreferencedMachine,
   VoiceCapabilities,
   VoiceInfo,
   VoiceModelInfo,
@@ -99,15 +101,26 @@ import type {
   VoiceTranscribeRequest,
   VoiceUsage,
   VoiceVerifyResult,
+} from "./voice.js";
+import type {
+  BrowserActRequest,
+  BrowserActResult,
+  BrowserCapabilities,
+  BrowserNavigateRequest,
+  BrowserNavigateResult,
+  BrowserPurchaseCheckRequest,
+  BrowserPurchaseCheckResult,
+  BrowserSnapshotRequest,
+  BrowserSnapshotResult,
+  PageBrowserCommand,
+  PageBrowserResult,
   WebFetchCapabilities,
   WebFetchRequest,
   WebFetchResult,
   WebSearchCapabilities,
   WebSearchHit,
   WebSearchRequest,
-  WorkspaceDirectoryRequest,
-  WorkspaceExportLimits,
-} from "./types.js";
+} from "./web.js";
 
 export interface SandboxProvider {
   /** Providers tied to one external desktop reject references belonging to another connection. */
@@ -459,11 +472,6 @@ export interface AgentRuntime {
   abort(runId: string): Promise<void>;
 }
 
-export interface ModelProvider {
-  describe(): AdapterDescriptor<{ catalog: boolean; byok: boolean }>;
-  listModels(): Promise<Array<{ provider: string; id: string; label: string; billing: string }>>;
-}
-
 /** An open database transaction a job can be written in, so the job exists only if it commits. */
 export interface JobTransaction {
   $executeRawUnsafe(query: string, ...values: unknown[]): PromiseLike<unknown>;
@@ -742,11 +750,6 @@ export interface BillingProvider {
   ): { customerId: string } | { paymentId: string } | "ignored" | null;
   /** The customer a payment named by `parseWebhook` belongs to, or null when it has none. */
   customerForPayment(paymentId: string): Promise<string | null>;
-}
-
-export interface ExecutionRunner {
-  describe(): AdapterDescriptor<{ cloud: boolean; selfHosted: boolean; desktop: boolean }>;
-  dispatch(runId: string, target: "cloud" | "self-hosted" | "desktop"): Promise<void>;
 }
 
 export interface VoiceProvider {

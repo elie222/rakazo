@@ -533,8 +533,6 @@ export async function buildTurnPrompt(
   };
 }
 
-export type TurnPrompt = Awaited<ReturnType<typeof buildTurnPrompt>>;
-
 /** When the newest message other than this turn's was sent, read before compaction drops it. */
 export function previousMessageAt(
   messages: ReadonlyArray<{ id: string; createdAt?: Date | null }>,

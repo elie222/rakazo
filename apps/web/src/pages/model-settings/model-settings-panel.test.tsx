@@ -9,10 +9,6 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { useSpaceQueries } from "../../lib/query/query";
 import { createQueryRoot } from "../../lib/query/query-root.test-support";
 
-vi.mock("@lingui/react/macro", () => ({
-  useLingui: () => ({ t: (strings: TemplateStringsArray) => strings.join("") }),
-  Trans: ({ children }: { children: ReactNode }) => children,
-}));
 const toast = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn() }));
 vi.mock("@rakazo/ui-web", () => ({
   toast,

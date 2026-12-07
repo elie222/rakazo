@@ -25,6 +25,7 @@ import {
   MODEL_KEY_REJECTED_ERROR,
   parseModelHeaders,
 } from "@rakazo/contracts";
+import { isAbortError } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging";
 import type { Dispatcher } from "undici";
 import { Agent } from "undici";
@@ -780,12 +781,7 @@ async function listOpenAiCompatibleModels(
       modelsUrl.searchParams.set("after_id", cursor);
     }
   } catch (error) {
-    const aborted =
-      (error instanceof Error && error.name === "AbortError") ||
-      (typeof DOMException !== "undefined" &&
-        error instanceof DOMException &&
-        error.name === "AbortError");
-    if (aborted) {
+    if (isAbortError(error)) {
       // Caller-cancelled probes keep the original AbortError; the 5s probe budget gets a hint.
       if (signal?.aborted) throw error;
       throw new ConnectionSetupError(

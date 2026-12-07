@@ -3,7 +3,6 @@
 import type { ScratchpadItem } from "@rakazo/contracts";
 import { deferred, flush } from "@rakazo/core/test-async";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import type { ReactNode } from "react";
 import { act } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
@@ -17,10 +16,6 @@ vi.mock("../../lib/query/rpc", () => ({
   rpcForSpace: () => rpcMock,
   createSpaceRpc: () => rpcMock,
   selectedSpaceId: () => null,
-}));
-vi.mock("@lingui/react/macro", () => ({
-  useLingui: () => ({ t: (parts: TemplateStringsArray) => parts.join("") }),
-  Trans: ({ children }: { children: ReactNode }) => children,
 }));
 
 import { rpc } from "../../lib/query/rpc";
