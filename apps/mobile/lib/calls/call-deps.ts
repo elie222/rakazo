@@ -2,6 +2,7 @@ import { t } from "@lingui/core/macro";
 import {
   ACTIVE_RUN_STATUSES,
   abortableDelay,
+  createRoutineReplyWatch,
   isRetryableError,
   latestSpokenCallReply,
   recognitionLocaleTag,
@@ -122,11 +123,11 @@ export function productionDeps({
       else if (action === "preload") void bestEffort("preload call wait sound", preloadWaitSound());
       else releaseWaitSound();
     },
-    watch: (botId, onReply, onEnded, onThread) =>
+    watch: (botId, onReply, onEnded, onThread, onRoutineReply) =>
       watchReplies(
         botId,
         sessionCallId,
-        { onReply, onEnded, onThread, onFeedLost },
+        { onReply, onEnded, onThread, onRoutineReply, onFeedLost },
         requestContext,
       ),
   };
@@ -171,11 +172,13 @@ function watchReplies(
     onReply: (messageId: string, text: string, runId?: string) => void;
     onEnded: (ended: CallEnded) => void;
     onThread: (thread: MobileSnapshot, nextReply?: MobileMessage) => void;
+    onRoutineReply?: (text: string) => void;
     onFeedLost: () => void;
   },
   requestContext?: ApiRequestContext,
 ): () => void {
-  const { onReply: onNewReply, onEnded, onThread, onFeedLost } = feed;
+  const { onReply: onNewReply, onEnded, onThread, onRoutineReply, onFeedLost } = feed;
+  const routineReplies = createRoutineReplyWatch();
   const controller = new AbortController();
   const follow = async () => {
     let snapshot: MobileSnapshot | null = null;
@@ -196,7 +199,10 @@ function watchReplies(
             { botId },
             { signal: controller.signal, requestContext },
           );
-          lastSeen = latestSpokenCallReply(snapshot.messages, watchedCallId)?.id ?? null;
+          routineReplies.seed(snapshot.activeRuns ?? []);
+          lastSeen =
+            latestSpokenCallReply(routineReplies.without(snapshot.messages), watchedCallId)?.id ??
+            null;
           cursor = snapshot.cursor ?? 0;
           onThread(snapshot);
         }
@@ -215,7 +221,13 @@ function watchReplies(
             const previous = snapshot;
             snapshot = reduceThreadSnapshot(snapshot, event) ?? snapshot;
             if (!snapshot) return;
-            const message = latestSpokenCallReply(snapshot.messages, watchedCallId);
+            for (const { text } of routineReplies.take(event, snapshot.messages)) {
+              onRoutineReply?.(text);
+            }
+            const message = latestSpokenCallReply(
+              routineReplies.without(snapshot.messages),
+              watchedCallId,
+            );
             // Wait for this reply's run, which can be behind another active run.
             const run = snapshot.activeRuns?.find((active) => active.id === message?.runId);
             const ownRun =
