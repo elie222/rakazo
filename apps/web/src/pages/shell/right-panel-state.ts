@@ -5,17 +5,21 @@ export type Panel =
   | "routine"
   | "create-group"
   | "group-settings"
+  | "tasks"
   | null;
 export type RightPanelState = { panel: Panel; routineId?: string };
 
 /**
  * Whether `ResizableSidePanel` should close `panel` on Escape.
- * Covers read-only bot views (settings, pages, routines) when the computer window is not on top;
+ * Covers read-only views (settings, pages, routines, tasks) when the computer window is not on top;
  * form panels (`routine`, `create-group`) stay open so unsaved input isn't discarded, and
  * `group-settings` handles Escape itself around in-flight saves.
  */
 export function panelClosesOnEscape(panel: Panel, computerOpen: boolean): boolean {
-  return !computerOpen && (panel === "settings" || panel === "pages" || panel === "routines");
+  return (
+    !computerOpen &&
+    (panel === "settings" || panel === "pages" || panel === "routines" || panel === "tasks")
+  );
 }
 
 /** Panels that are safe to remember across reloads. */

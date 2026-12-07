@@ -10,6 +10,7 @@ import {
 } from "@rakazo/ui-web/components/ui/collapsible";
 import { ChevronDown } from "lucide-react";
 import { useState } from "react";
+import { TaskThreadRow, useTaskThreads } from "../../pages/shell/chat/task-threads";
 
 type SubagentBlock = Extract<ThreadMessage["blocks"][number], { kind: "subagent" }>;
 
@@ -34,6 +35,8 @@ export function SubagentCard({
   const [stopping, setStopping] = useState(false);
   const running = block.status === "running";
   const { stopped, failed, body } = helperCardState(block);
+  // In the chat the helper is a one-line task thread that opens in the side panel.
+  if (useTaskThreads()) return <TaskThreadRow block={block} />;
   return (
     <Collapsible
       open={open}

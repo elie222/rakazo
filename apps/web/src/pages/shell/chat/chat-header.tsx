@@ -2,7 +2,7 @@ import { useLingui } from "@lingui/react/macro";
 import type { Bot, Group, ThreadSnapshot } from "@rakazo/contracts";
 import { MEETING_CALENDAR_RETURN_PARAM } from "@rakazo/contracts";
 import { BotAvatar, Button, GroupAvatar } from "@rakazo/ui-web";
-import { Gift, Menu, Phone, Video } from "lucide-react";
+import { Gift, ListChecks, Menu, Phone, Video } from "lucide-react";
 import { lazy, Suspense, useEffect, useState } from "react";
 import { useParams, useSearchParams } from "react-router-dom";
 import { useBilling } from "../../../components/billing/SubscriptionGate";
@@ -28,6 +28,7 @@ export function ChatHeader({
   onOpenNavigation,
   onTogglePanel,
   onCall,
+  tasks,
 }: {
   inGroup: boolean;
   active: Bot | undefined;
@@ -42,6 +43,8 @@ export function ChatHeader({
   onOpenNavigation: () => void;
   onTogglePanel: () => void;
   onCall: (bot: Bot) => void;
+  /** The chat's task threads: how many there are and run now, and whether their panel is open. */
+  tasks?: { total: number; working: number; open: boolean; onToggle: () => void };
 }) {
   const { t } = useLingui();
   const referral = useBilling().status?.referral;
@@ -101,6 +104,30 @@ export function ChatHeader({
         <div />
       )}
       <div className="flex items-center justify-self-end gap-2">
+        {tasks && tasks.total > 0 ? (
+          <IconTooltip label={t`Tasks`}>
+            <Button
+              variant="floating"
+              size="icon-lg"
+              data-testid="tasks-button"
+              aria-label={tasks.working ? t`Tasks, ${tasks.working} working` : t`Tasks`}
+              aria-expanded={tasks.open}
+              data-active={tasks.open ? "" : undefined}
+              onClick={tasks.onToggle}
+              className="app-no-drag relative"
+            >
+              <ListChecks strokeWidth={1.75} className="size-4.5" />
+              {tasks.working ? (
+                <span
+                  aria-hidden="true"
+                  className="absolute -top-0.5 -end-0.5 flex min-w-4 items-center justify-center rounded-full bg-status-working px-1 text-caption font-medium text-white tabular-nums"
+                >
+                  {tasks.working}
+                </span>
+              ) : null}
+            </Button>
+          </IconTooltip>
+        ) : null}
         {phoneCallsEnabled && !inGroup && active ? (
           <IconTooltip label={inCall ? t`Open call` : t`Call`}>
             <Button

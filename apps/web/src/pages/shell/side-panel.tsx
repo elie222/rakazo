@@ -15,7 +15,7 @@ import type { Panel } from "./right-panel-state";
 import { panelClosesOnEscape } from "./right-panel-state";
 import { firstThreadRoute } from "./use-shell-navigation";
 
-/** The panel beside the chat: a bot, a routine, a group, or an import. */
+/** The panel beside the chat: a bot, a routine, a group, an import, or the chat's tasks. */
 export function ShellSidePanel({
   rpc,
   panel,
@@ -31,6 +31,7 @@ export function ShellSidePanel({
   refreshGroupThread,
   computerOpen,
   computerPanel,
+  tasksPanel,
   routineList,
   routineEditorProps,
   openBot,
@@ -54,6 +55,8 @@ export function ShellSidePanel({
   refreshGroupThread: (groupId: string) => Promise<ThreadSnapshot>;
   computerOpen: boolean;
   computerPanel: ReactNode;
+  /** The chat's background helpers as task threads. */
+  tasksPanel?: ReactNode;
   routineList: Omit<ComponentProps<typeof RoutineList>, "preview">;
   routineEditorProps: ComponentProps<typeof RoutineEditor> | null;
   openBot: (botId: string) => void;
@@ -187,6 +190,7 @@ export function ShellSidePanel({
               onClear={() => onClearBot(active)}
             />
           ) : null}
+          {panel === "tasks" ? tasksPanel : null}
           {panel === "routine" && routineEditorProps ? (
             <RoutineEditor {...routineEditorProps} />
           ) : null}

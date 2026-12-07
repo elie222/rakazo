@@ -8,7 +8,15 @@ import { useIsMobile } from "@rakazo/ui-web/hooks/use-mobile";
 import { useQuery } from "@tanstack/react-query";
 import { Plus } from "lucide-react";
 import type { Ref } from "react";
-import { Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  Suspense,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { useParams } from "react-router-dom";
 import { CallCard } from "../components/call/CallCard";
 import { IncomingCall } from "../components/call/IncomingCall";
@@ -35,6 +43,11 @@ import { useTeaching } from "./shell/bots/use-teaching";
 import { ChatColumn } from "./shell/chat/chat-column";
 import { useChatMenu } from "./shell/chat/chat-context-menu";
 import { ChatHeader } from "./shell/chat/chat-header";
+import {
+  collectTaskThreads,
+  TaskThreadsContext,
+  TaskThreadsPanel,
+} from "./shell/chat/task-threads";
 import { Transcript } from "./shell/chat/transcript";
 import { useChatRead } from "./shell/chat/use-chat-read";
 import { useMessageActions } from "./shell/chat/use-message-actions";
@@ -409,6 +422,22 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
     meId: userId,
   });
   const { activeSnapshot, transcript, composerRunning } = view;
+  // Background helpers show as task threads: a row in the chat that opens in the side panel.
+  const tasks = useMemo(
+    () => collectTaskThreads(activeSnapshot?.messages ?? []),
+    [activeSnapshot?.messages],
+  );
+  const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
+  const taskThreads = useMemo(
+    () => ({
+      selectedId: panel === "tasks" ? selectedTaskId : null,
+      open: (agentId: string) => {
+        setSelectedTaskId(agentId);
+        setPanel("tasks");
+      },
+    }),
+    [panel, selectedTaskId, setPanel],
+  );
   const { composerMentionTargets, footerLogos, setFooterLogos } = useComposerMentions({
     rpc,
     queries,
@@ -762,6 +791,15 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
             onOpenNavigation={() => setMobileSidebarOpen(true)}
             onTogglePanel={toggleChatPanel}
             onCall={openCall}
+            tasks={{
+              total: tasks.length,
+              working: tasks.filter((task) => task.state === "working").length,
+              open: panel === "tasks",
+              onToggle: () => {
+                setSelectedTaskId(null);
+                setPanel(panel === "tasks" ? null : "tasks");
+              },
+            }}
           />
         }
         composer={
@@ -872,6 +910,18 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
         onCoversChat={setPanelCoversChat}
         onOverlays={setPanelOverlays}
         computerOpen={computerOpen}
+        tasksPanel={
+          <TaskThreadsPanel
+            tasks={tasks}
+            selectedId={selectedTaskId}
+            onSelect={setSelectedTaskId}
+            onStop={(task) =>
+              task.botId && task.messageId
+                ? rpc.threads.stopHelper({ botId: task.botId, messageId: task.messageId })
+                : Promise.resolve()
+            }
+          />
+        }
         computerPanel={
           active ? (
             <ComputerPanel
@@ -990,7 +1040,9 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
     <SpaceRpcProvider spaceId={shellSpaceId}>
       {initialBotsLoaded || initialLoadFailed ? (
         <InboundOriginProvider value={bootstrapMe?.inboundOrigin}>
-          <PagesProvider value={pages}>{shell}</PagesProvider>
+          <PagesProvider value={pages}>
+            <TaskThreadsContext value={taskThreads}>{shell}</TaskThreadsContext>
+          </PagesProvider>
         </InboundOriginProvider>
       ) : (
         <PageLoading />
