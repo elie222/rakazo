@@ -9,6 +9,8 @@ import { describe, expect, it, vi } from "vitest";
 
 vi.mock("@lingui/react/macro", () => ({
   Trans: ({ children }: { children: ReactNode }) => children,
+  Plural: ({ value, one, other }: { value: number; one: string; other: string }) =>
+    (value === 1 ? one : other).replace("#", String(value)),
   useLingui: () => ({
     i18n: { locale: "en" },
     t: (strings: TemplateStringsArray, ...values: unknown[]) =>
@@ -25,8 +27,10 @@ vi.mock("@rakazo/chat-ui/web", () => ({
 import { SubagentCard } from "../../../components/messages/SubagentCard";
 import type { TaskBot, TaskThread } from "./task-threads";
 import {
+  chatTaskLayout,
   collectTaskThreads,
   displayState,
+  needsYouCount,
   TaskThreadsContext,
   TaskThreadsPanel,
   taskStatusLine,
@@ -269,7 +273,7 @@ describe("TaskThreadsPanel", () => {
     message("msg-3", helper({ agentId: "agent-3", name: "Old" }), "2027-02-20T09:00:00.000Z"),
   ]);
 
-  it("lists every thread with its state and time, what needs a look first", () => {
+  it("groups what needs you, what is running and what is finished, with the finished folded", () => {
     const onSelect = vi.fn();
     const view = mount(
       <TaskThreadsPanel {...panel} tasks={tasks} selectedId={null} onSelect={onSelect} now={now} />,
@@ -281,7 +285,11 @@ describe("TaskThreadsPanel", () => {
         ),
       ].map((item) => item.textContent);
     expect(view.container.querySelector('[role="tab"]')).toBeNull();
-    expect(items()).toEqual(["HotelReady for review5m", "FlightsWorkingnow", "OldWorking10d"]);
+    expect(items()).toEqual(["HotelReady", "FlightsWorkingnow", "OldWorking10d"]);
+    expect(view.get("task-group-needs-you")?.textContent).toBe("Needs you");
+    expect(view.get("task-group-running")?.textContent).toBe("In progress");
+    // Search stays away until the list is long enough to need it.
+    expect(view.container.querySelector('button[aria-label="Search tasks"]')).toBeNull();
     const flights = [
       ...view.container.querySelectorAll<HTMLButtonElement>(
         '[data-testid="task-thread-list-item"]',
@@ -346,6 +354,8 @@ describe("TaskThreadsPanel", () => {
     expect(steps?.querySelector("button")?.getAttribute("aria-expanded")).toBe("false");
     expect(steps?.querySelector("[inert]")).not.toBeNull();
     const resolve = view.get("task-thread-resolve");
+    expect(resolve?.textContent).toBe("Mark done");
+    expect(view.get("task-thread-brief")?.textContent).toBe("BriefFind flights to Lisbon");
     flushSync(() => resolve?.click());
     expect(onToggleResolved).toHaveBeenCalledExactlyOnceWith("agent-2");
     // Without a way to send, the reply box stays shut.
@@ -356,6 +366,12 @@ describe("TaskThreadsPanel", () => {
   it("says what shows up here when the chat has no helpers", () => {
     const view = mount(<TaskThreadsPanel {...panel} tasks={[]} selectedId={null} />);
     expect(view.get("task-threads-panel")?.textContent).toContain("shows up here");
+    view.unmount();
+  });
+
+  it("offers no way to add a task from the panel", () => {
+    const view = mount(<TaskThreadsPanel {...panel} tasks={tasks} selectedId={null} />);
+    expect(view.container.querySelector("textarea")).toBeNull();
     view.unmount();
   });
 });
@@ -629,6 +645,12 @@ describe("TaskThreadsPanel with several bots", () => {
     await choose("Scout");
     expect(names()).toEqual(["Dinner"]);
     await choose("All bots");
+    // A task marked done is folded away under a count until it is asked for.
+    expect(names()).toHaveLength(3);
+    const finished = view.get("task-group-finished");
+    expect(finished?.textContent).toBe("1 finished");
+    expect(finished?.getAttribute("aria-expanded")).toBe("false");
+    flushSync(() => finished?.click());
     expect(names()).toHaveLength(4);
     // Each row names its bot by a small avatar, a removed bot's included.
     const bots = [
@@ -698,6 +720,59 @@ describe("TaskThreadsPanel with several bots", () => {
     const answer = view.get("task-thread-ask")?.querySelector("button");
     flushSync(() => answer?.click());
     expect(onShowInChat).toHaveBeenCalledExactlyOnceWith("q");
+    view.unmount();
+  });
+});
+
+describe("chat layout", () => {
+  const start = said("ask", "user", "Plan Lisbon", "2027-03-02T08:59:00.000Z");
+  const messages = [
+    said("old", "user", "Weather?", "2027-03-02T08:00:00.000Z"),
+    message(
+      "msg-w",
+      helper({ agentId: "w", name: "Weather", status: "failed", result: "stopped" }),
+      "2027-03-02T08:01:00.000Z",
+    ),
+    start,
+    message("msg-a", helper({ agentId: "a", name: "Flights" })),
+    message("msg-b", helper({ agentId: "b", name: "Hotel", status: "completed", result: "Casa" })),
+    message("msg-c", helper({ agentId: "c", name: "Dinner", status: "completed", result: "Ok" })),
+  ];
+  const tasks = collectTaskThreads(messages);
+  const layout = chatTaskLayout(messages, tasks);
+
+  it("puts the tasks one message started on one line and leaves stopped ones out", () => {
+    expect([...layout.hidden]).toEqual(["msg-w", "msg-b", "msg-c"]);
+    expect(layout.clusters.get("a")?.map((task) => task.agentId)).toEqual(["a", "b", "c"]);
+    expect(layout.lead.get("c")).toBe("a");
+  });
+
+  it("counts only what waits on the reader", () => {
+    expect(needsYouCount(tasks, none)).toBe(2);
+    expect(needsYouCount(tasks, new Set(["b", "c"]))).toBe(0);
+  });
+
+  it("shows one summary line that opens to each task", () => {
+    const context = { selectedId: null, open: () => {}, resolved: none, layout };
+    const view = mount(
+      <TaskThreadsContext value={context}>
+        <SubagentCard block={helper({ agentId: "a", name: "Flights" })} />
+        <SubagentCard
+          block={helper({ agentId: "w", name: "Weather", status: "failed", result: "stopped" })}
+        />
+      </TaskThreadsContext>,
+    );
+    const toggle = view.get("task-cluster-toggle");
+    expect(toggle?.textContent).toBe("3 tasks·2 need you");
+    expect(toggle?.getAttribute("aria-expanded")).toBe("false");
+    expect(view.get("task-thread-row")).toBeNull();
+    flushSync(() => toggle?.click());
+    expect(
+      [...view.container.querySelectorAll('[data-testid="task-thread-row"]')].map(
+        (row) => row.textContent,
+      ),
+    ).toEqual(["FlightsWorking", "HotelReady for review", "DinnerReady for review"]);
+    expect(view.container.textContent).not.toContain("Weather");
     view.unmount();
   });
 });

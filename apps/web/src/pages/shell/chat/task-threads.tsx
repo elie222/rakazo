@@ -1,4 +1,4 @@
-import { Trans, useLingui } from "@lingui/react/macro";
+import { Plural, Trans, useLingui } from "@lingui/react/macro";
 import { ChatMarkdown } from "@rakazo/chat-ui/web";
 import type { GroupMember, ThreadMessage } from "@rakazo/contracts";
 import { formatTimeSeparator, helperCardState, mentionedGroupBotIds } from "@rakazo/core";
@@ -16,9 +16,6 @@ import {
   Check,
   ChevronDown,
   ChevronLeft,
-  CircleAlert,
-  CircleCheck,
-  CircleMinus,
   CornerDownLeft,
   Ellipsis,
   FileText,
@@ -256,6 +253,78 @@ export function collectTaskThreads(
   return [...byAgent.values()].reverse().sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 }
 
+/** Tasks that wait on the reader: a question, work to look at, or a failure. */
+export function needsYouCount(tasks: readonly TaskThread[], resolved: ReadonlySet<string>) {
+  return tasks.filter((task) => {
+    const state = displayState(task, resolved);
+    return state === "input" || state === "review" || state === "failed";
+  }).length;
+}
+
+/** Where each task sits in the chat. */
+export type ChatTaskLayout = {
+  /** Helper messages the chat leaves out: stopped tasks, and tasks folded into another's line. */
+  hidden: ReadonlySet<string>;
+  /** The task each one's line is under: itself, or the first task its message started. */
+  lead: ReadonlyMap<string, string>;
+  /** Every task on a shared line, keyed by the line's first task, in chat order. */
+  clusters: ReadonlyMap<string, readonly TaskThread[]>;
+};
+
+/**
+ * The chat shows a task starting, and nothing more: the tasks one message started share a single
+ * line under it, which opens to each of them, and a stopped task leaves the chat for the panel.
+ */
+export function chatTaskLayout(
+  messages: readonly ThreadMessage[],
+  tasks: readonly TaskThread[],
+): ChatTaskLayout {
+  const byAgent = new Map(tasks.map((task) => [task.agentId, task]));
+  const groups = new Map<string, string[]>();
+  const seen = new Set<string>();
+  for (const message of messages) {
+    for (const block of message.blocks) {
+      if (block.kind !== "subagent" || seen.has(block.agentId)) continue;
+      seen.add(block.agentId);
+      const task = byAgent.get(block.agentId);
+      if (!task || task.run === "stopped") continue;
+      // Each bot's tasks stay under that bot's own message, so a line never mixes whose they are.
+      const key = task.root ? `${task.root.id}\n${task.botId ?? ""}` : task.agentId;
+      const group = groups.get(key);
+      if (group) group.push(task.agentId);
+      else groups.set(key, [task.agentId]);
+    }
+  }
+  const lead = new Map<string, string>();
+  const clusters = new Map<string, TaskThread[]>();
+  for (const [first, ...rest] of groups.values()) {
+    if (!first) continue;
+    lead.set(first, first);
+    for (const id of rest) lead.set(id, first);
+    if (rest.length) {
+      clusters.set(
+        first,
+        [first, ...rest].flatMap((id) => {
+          const task = byAgent.get(id);
+          return task ? [task] : [];
+        }),
+      );
+    }
+  }
+  const hidden = new Set<string>();
+  for (const message of messages) {
+    const helpers = message.blocks.filter((block) => block.kind === "subagent");
+    if (!helpers.length || helpers.length !== message.blocks.length) continue;
+    if (
+      helpers.every(
+        (block) => byAgent.has(block.agentId) && lead.get(block.agentId) !== block.agentId,
+      )
+    )
+      hidden.add(message.id);
+  }
+  return { hidden, lead, clusters };
+}
+
 /** Messages that live in a task's thread rather than in the chat. */
 export function taskThreadReplyIds(tasks: readonly TaskThread[]): Set<string> {
   return new Set(tasks.flatMap((task) => task.replies.map((reply) => reply.id)));
@@ -353,6 +422,8 @@ export const TaskThreadsContext = createContext<{
   resolved: ReadonlySet<string>;
   /** Working tasks whose question waits in the chat. */
   needsInput?: ReadonlySet<string>;
+  /** Which tasks share a line in the chat, and which stay out of it. */
+  layout?: ChatTaskLayout;
 } | null>(null);
 
 export function useTaskThreads() {
@@ -430,25 +501,37 @@ function messageText(message: ThreadMessage) {
     .trim();
 }
 
+function rowState(block: HelperBlock, threads: ReturnType<typeof useTaskThreads>): TaskThreadState {
+  const run = taskThreadState(block);
+  if (run === "done") return threads?.resolved.has(block.agentId) ? "done" : "review";
+  return run === "working" && threads?.needsInput?.has(block.agentId) ? "input" : run;
+}
+
+// A shared line remembers it was opened while its cards are replaced by their saved messages.
+const openClusters = new Set<string>();
+
 /**
  * A helper in the chat: one quiet line under the message that started it, the task's name and
  * its state in a muted word. Only a question waiting on the reader takes a colour. Everything
- * else, the result included, stays in the thread.
+ * else, the result included, stays in the thread. Tasks one message started share a line, and a
+ * stopped task leaves the chat.
  */
 export function TaskThreadRow({ block }: { block: HelperBlock }) {
   const threads = useTaskThreads();
-  const run = taskThreadState(block);
-  const state: TaskThreadState =
-    run === "done"
-      ? threads?.resolved.has(block.agentId)
-        ? "done"
-        : "review"
-      : run === "working" && threads?.needsInput?.has(block.agentId)
-        ? "input"
-        : run;
+  const lead = threads?.layout?.lead.get(block.agentId);
+  const cluster = threads?.layout?.clusters.get(block.agentId);
+  if (threads && taskThreadState(block) === "stopped") return null;
+  if (lead && lead !== block.agentId) return null;
+  if (cluster) return <TaskCluster lead={block.agentId} tasks={cluster} />;
+  return <TaskLine block={block} />;
+}
+
+function TaskLine({ block, className }: { block: HelperBlock; className?: string }) {
+  const threads = useTaskThreads();
+  const state = rowState(block, threads);
   const selected = threads?.selectedId === block.agentId;
   return (
-    <div data-testid="task-thread" className="flex min-w-0">
+    <div data-testid="task-thread" className={cn("flex min-w-0", className)}>
       <button
         type="button"
         data-testid="task-thread-row"
@@ -473,6 +556,86 @@ export function TaskThreadRow({ block }: { block: HelperBlock }) {
           <StateLabel state={state} />
         </span>
       </button>
+    </div>
+  );
+}
+
+/** "3 tasks · 1 needs you": what the line holds, and the one thing about it that matters. */
+function ClusterSummary({ states, end }: { states: TaskThreadState[]; end: ReactNode }) {
+  const count = (...wanted: TaskThreadState[]) =>
+    states.filter((state) => wanted.includes(state)).length;
+  const input = count("input");
+  const failed = count("failed");
+  const waiting = input + failed + count("review");
+  const working = count("working");
+  const tone =
+    input > 0 ? "text-warning" : failed > 0 && waiting === failed ? "text-destructive" : undefined;
+  return (
+    <>
+      <span className="shrink-0 whitespace-nowrap">
+        <Plural value={states.length} one="# task" other="# tasks" />
+      </span>
+      <span
+        data-testid="task-cluster-state"
+        className={cn("inline-flex min-w-0 items-center text-faint-foreground", tone)}
+      >
+        <span aria-hidden="true" className="me-2 shrink-0 text-faint-foreground">
+          ·
+        </span>
+        <span className="min-w-0 truncate">
+          {waiting > 0 ? (
+            <Plural value={waiting} one="# needs you" other="# need you" />
+          ) : working > 0 ? (
+            <Plural value={working} one="# working" other="# working" />
+          ) : (
+            <Trans>All done</Trans>
+          )}
+        </span>
+        {end}
+      </span>
+    </>
+  );
+}
+
+function TaskCluster({ lead, tasks }: { lead: string; tasks: readonly TaskThread[] }) {
+  const threads = useTaskThreads();
+  const [open, setOpen] = useState(() => openClusters.has(lead));
+  const states = tasks.map((task) => rowState(task.block, threads));
+  return (
+    <div data-testid="task-cluster" className="flex min-w-0 flex-col">
+      <button
+        type="button"
+        data-testid="task-cluster-toggle"
+        aria-expanded={open}
+        onClick={() => {
+          if (open) openClusters.delete(lead);
+          else openClusters.add(lead);
+          setOpen(!open);
+        }}
+        className="flex w-fit max-w-full min-w-0 cursor-pointer items-center gap-2 overflow-hidden rounded-lg px-4 py-0.5 text-start text-body text-muted-foreground outline-none transition-colors duration-150 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none"
+      >
+        <ClusterSummary
+          states={states}
+          end={
+            <ChevronDown
+              aria-hidden
+              size={14}
+              strokeWidth={1.75}
+              className={cn(
+                "ms-2 shrink-0 text-faint-foreground transition-transform motion-reduce:transition-none",
+                open ? "" : "-rotate-90 rtl:rotate-90",
+              )}
+            />
+          }
+        />
+      </button>
+      {open ? (
+        <div className="flex flex-col pt-0.5">
+          {tasks.map((task) => (
+            <TaskLine key={task.agentId} block={task.block} className="ps-3" />
+          ))}
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -773,7 +936,6 @@ type PanelProps = {
   onStop?: (task: TaskThread) => Promise<unknown>;
   /** Sends a reply to the helper's card; absent where the chat can't take one. */
   onReply?: (task: TaskThread, text: string, files: File[]) => Promise<unknown>;
-  onAddTask?: (text: string, files: File[]) => Promise<unknown>;
   onShowInChat?: (messageId: string) => void;
   /** Dictation for the reply boxes; absent where the account can't dictate. */
   voice?: TaskVoice | null;
@@ -1033,17 +1195,15 @@ function TaskThreadView({
             </span>
           </p>
         </div>
-        {task.run === "done" ? (
-          <button
-            type="button"
+        {state === "review" ? (
+          <Button
+            size="sm"
             data-testid="task-thread-resolve"
-            aria-label={state === "done" ? t`Reopen` : t`Mark as done`}
-            aria-pressed={state === "done"}
+            className="me-1 shrink-0"
             onClick={() => onToggleResolved(task.agentId)}
-            className={cn(iconButton, state === "done" && "text-muted-foreground")}
           >
-            <Check aria-hidden size={19} strokeWidth={2} />
-          </button>
+            <Trans>Mark done</Trans>
+          </Button>
         ) : null}
         <DropdownMenu>
           <DropdownMenuTrigger
@@ -1053,11 +1213,19 @@ function TaskThreadView({
             <Ellipsis aria-hidden size={18} strokeWidth={1.75} />
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="w-auto min-w-44">
+            {state === "done" ? (
+              <DropdownMenuItem
+                data-testid="task-thread-reopen"
+                onClick={() => onToggleResolved(task.agentId)}
+              >
+                <Trans>Reopen</Trans>
+              </DropdownMenuItem>
+            ) : null}
             {onShowInChat && (task.root?.id ?? task.messageId) ? (
               <DropdownMenuItem
                 onClick={() => onShowInChat((task.root?.id ?? task.messageId) as string)}
               >
-                <Trans>Show in main channel</Trans>
+                <Trans>Show in chat</Trans>
               </DropdownMenuItem>
             ) : null}
             {working && onStop && task.messageId ? (
@@ -1078,9 +1246,14 @@ function TaskThreadView({
         </button>
       </header>
       <div className="flex flex-1 flex-col gap-4 px-1 pt-2 pb-6">
-        <p className="text-body text-muted-foreground wrap-anywhere" dir="auto">
-          {task.block.task}
-        </p>
+        <div data-testid="task-thread-brief" className="flex flex-col gap-1">
+          <p className="text-body-sm text-faint-foreground">
+            <Trans>Brief</Trans>
+          </p>
+          <p className="text-body text-muted-foreground wrap-anywhere" dir="auto">
+            {task.block.task}
+          </p>
+        </div>
         {/* While it runs, the first reply's own time opens the conversation instead. */}
         {working && replyCount ? null : (
           <p className="pt-2 text-center text-label text-faint-foreground">
@@ -1135,66 +1308,33 @@ function relativeTime(at: string, now: Date, locale: string, justNow: string) {
 }
 
 /** A task's state as one small mark: ink and gray, with colour only for a question or a failure. */
-function ListIcon({ state }: { state: TaskThreadState }) {
-  const box = "size-4 shrink-0";
-  switch (state) {
-    case "working":
-      return (
-        <svg
-          aria-hidden="true"
-          viewBox="0 0 16 16"
-          className={cn(box, "text-muted-foreground motion-safe:animate-spin")}
-        >
-          <circle
-            cx="8"
-            cy="8"
-            r="6.25"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.6"
-            strokeLinecap="round"
-            strokeDasharray="28 40"
-          />
-        </svg>
-      );
-    case "input":
-      return (
-        <span aria-hidden="true" className={cn(box, "flex items-center justify-center")}>
-          <span className="size-2 rounded-full bg-warning" />
-        </span>
-      );
-    case "review":
-      return <CircleCheck aria-hidden strokeWidth={1.6} className={cn(box, "text-foreground")} />;
-    case "done":
-      return (
-        <CircleCheck aria-hidden strokeWidth={1.6} className={cn(box, "text-faint-foreground")} />
-      );
-    case "failed":
-      return <CircleAlert aria-hidden strokeWidth={1.6} className={cn(box, "text-destructive")} />;
-    default:
-      return (
-        <CircleMinus aria-hidden strokeWidth={1.6} className={cn(box, "text-faint-foreground")} />
-      );
-  }
-}
-
 /** Who has the ball: a question first, then work to look at, work under way, and what is over. */
 const stateOrder: Record<TaskThreadState, number> = {
   input: 0,
   review: 1,
-  working: 2,
-  failed: 3,
+  failed: 2,
+  working: 3,
   stopped: 4,
   done: 5,
 };
+
+/** The one word a row that waits on the reader shows in place of its time. */
+function NeedHint({ state }: { state: TaskThreadState }) {
+  switch (state) {
+    case "input":
+      return <Trans>Reply</Trans>;
+    case "failed":
+      return <Trans>Failed</Trans>;
+    default:
+      return <Trans>Ready</Trans>;
+  }
+}
 
 function TaskThreadList({
   tasks,
   onSelect,
   onClose,
   resolved,
-  onAddTask,
-  voice,
   members,
   now: fixedNow,
 }: PanelProps) {
@@ -1202,6 +1342,7 @@ function TaskThreadList({
   const [searching, setSearching] = useState(false);
   const [query, setQuery] = useState("");
   const [botId, setBotId] = useState("");
+  const [showFinished, setShowFinished] = useState(false);
   const now = useMemo(() => fixedNow ?? new Date(), [fixedNow]);
   const locale = i18n.locale || "en";
   const needle = query.trim().toLocaleLowerCase(locale);
@@ -1220,6 +1361,79 @@ function TaskThreadList({
     )
     .map((task) => ({ task, state: displayState(task, resolved) }))
     .sort((a, b) => stateOrder[a.state] - stateOrder[b.state]);
+  // Three plain groups: what waits on the reader, what is running, and what is over, folded away.
+  const needsYou = shown.filter(
+    ({ state }) => state === "input" || state === "review" || state === "failed",
+  );
+  const running = shown.filter(({ state }) => state === "working");
+  const finished = shown.filter(({ state }) => state === "done" || state === "stopped");
+  const finishedOpen = showFinished || (Boolean(needle) && finished.length > 0);
+  const canSearch = searching || tasks.length > 6;
+  const row = ({ task, state }: (typeof shown)[number]) => {
+    const bot = several ? taskBot(task, members) : undefined;
+    const over = state === "done" || state === "stopped";
+    const waits = state === "input" || state === "review" || state === "failed";
+    return (
+      <li key={task.agentId}>
+        <button
+          type="button"
+          data-testid="task-thread-list-item"
+          data-resolved={state === "done" ? "" : undefined}
+          data-state={state}
+          onClick={() => onSelect(task.agentId)}
+          className="flex w-full cursor-pointer items-center gap-3 rounded-xl px-2.5 py-2.5 text-start outline-none transition-colors duration-150 hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none"
+        >
+          <span
+            className={cn(
+              "min-w-0 flex-1 truncate text-body-lg",
+              over ? "text-muted-foreground" : "text-foreground",
+            )}
+            dir="auto"
+          >
+            {task.block.name}
+          </span>
+          {waits ? null : (
+            <span className="sr-only">
+              <StateLabel state={state} />
+            </span>
+          )}
+          {bot ? (
+            <span data-testid="task-thread-bot" className="shrink-0" title={bot.name}>
+              <BotAvatar
+                color={bot.color}
+                avatarSet={bot.avatarSet}
+                identity={bot.id}
+                size={16}
+                className={bot.removed ? "opacity-50 grayscale" : undefined}
+              />
+            </span>
+          ) : null}
+          {waits ? (
+            <span
+              className={cn(
+                "shrink-0 text-body-sm",
+                state === "input"
+                  ? "text-warning"
+                  : state === "failed"
+                    ? "text-destructive"
+                    : "text-muted-foreground",
+              )}
+            >
+              <NeedHint state={state} />
+            </span>
+          ) : (
+            <time
+              dateTime={task.updatedAt}
+              className="w-8 shrink-0 text-end text-body-sm text-faint-foreground tabular-nums"
+            >
+              {relativeTime(task.updatedAt, now, locale, t`now`)}
+            </time>
+          )}
+        </button>
+      </li>
+    );
+  };
+  const heading = "px-2.5 pt-4 pb-1 text-body-sm text-faint-foreground first:pt-0";
   return (
     <section
       data-testid="task-threads-panel"
@@ -1245,18 +1459,20 @@ function TaskThreadList({
               onValueChange={setBotId}
             />
           ) : null}
-          <button
-            type="button"
-            aria-label={t`Search tasks`}
-            aria-expanded={searching}
-            onClick={() => {
-              setSearching(!searching);
-              setQuery("");
-            }}
-            className={iconButton}
-          >
-            <Search aria-hidden size={18} strokeWidth={1.75} />
-          </button>
+          {canSearch ? (
+            <button
+              type="button"
+              aria-label={t`Search tasks`}
+              aria-expanded={searching}
+              onClick={() => {
+                setSearching(!searching);
+                setQuery("");
+              }}
+              className={iconButton}
+            >
+              <Search aria-hidden size={18} strokeWidth={1.75} />
+            </button>
+          ) : null}
           <button
             type="button"
             aria-label={t`Close panel`}
@@ -1279,77 +1495,66 @@ function TaskThreadList({
           />
         ) : null}
       </header>
-      <ul className="-mx-2.5 flex flex-1 flex-col pb-6">
-        {shown.length === 0 ? (
-          <li className="px-2.5 text-body text-muted-foreground">
-            {tasks.length === 0 ? (
-              <Trans>Work this bot hands to a helper shows up here.</Trans>
-            ) : (
-              <Trans>No tasks match.</Trans>
-            )}
-          </li>
+      <div className="-mx-2.5 flex flex-1 flex-col pb-6">
+        {tasks.length === 0 ? (
+          <div className="px-2.5 text-body">
+            <p className="text-foreground">
+              <Trans>Nothing running.</Trans>
+            </p>
+            <p className="mt-1 text-muted-foreground">
+              <Trans>When a bot hands off longer work, it shows up here.</Trans>
+            </p>
+          </div>
+        ) : shown.length === 0 ? (
+          <p className="px-2.5 text-body text-muted-foreground">
+            <Trans>No tasks match.</Trans>
+          </p>
         ) : null}
-        {shown.map(({ task, state }) => {
-          const bot = several ? taskBot(task, members) : undefined;
-          const over = state === "done" || state === "stopped";
-          return (
-            <li key={task.agentId}>
-              <button
-                type="button"
-                data-testid="task-thread-list-item"
-                data-resolved={state === "done" ? "" : undefined}
-                data-state={state}
-                onClick={() => onSelect(task.agentId)}
-                className="flex w-full cursor-pointer items-center gap-3 rounded-xl px-2.5 py-2.5 text-start outline-none transition-colors duration-150 hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none"
-              >
-                <span className="grid size-5 shrink-0 place-items-center">
-                  <ListIcon state={state} />
-                </span>
-                <span
-                  className={cn(
-                    "min-w-0 flex-1 truncate text-body-lg",
-                    over ? "text-muted-foreground" : "text-foreground",
-                  )}
-                  dir="auto"
-                >
-                  {task.block.name}
-                </span>
-                <span className="sr-only">
-                  <StateLabel state={state} />
-                </span>
-                {bot ? (
-                  <span data-testid="task-thread-bot" className="shrink-0" title={bot.name}>
-                    <BotAvatar
-                      color={bot.color}
-                      avatarSet={bot.avatarSet}
-                      identity={bot.id}
-                      size={16}
-                      className={bot.removed ? "opacity-50 grayscale" : undefined}
-                    />
-                  </span>
-                ) : null}
-                <time
-                  dateTime={task.updatedAt}
-                  className="w-8 shrink-0 text-end text-body-sm text-faint-foreground tabular-nums"
-                >
-                  {relativeTime(task.updatedAt, now, locale, t`now`)}
-                </time>
-              </button>
-            </li>
-          );
-        })}
-      </ul>
-      {onAddTask ? (
-        <div className="sticky bottom-0 -mx-5 bg-background px-4 pt-2 pb-4">
-          <ReplyBox
-            testId="task-add"
-            placeholder={t`Add a task…`}
-            voice={voice}
-            attachFiles
-            onSend={onAddTask}
-          />
-        </div>
-      ) : null}
+        {needsYou.length > 0 ? (
+          <>
+            <h3 data-testid="task-group-needs-you" className={heading}>
+              <Trans>Needs you</Trans>
+            </h3>
+            <ul>{needsYou.map(row)}</ul>
+          </>
+        ) : null}
+        {running.length > 0 ? (
+          <>
+            <h3 data-testid="task-group-running" className={heading}>
+              <Trans>In progress</Trans>
+            </h3>
+            <ul>{running.map(row)}</ul>
+          </>
+        ) : null}
+        {needsYou.length === 0 && running.length === 0 && finished.length > 0 && !needle ? (
+          <p className="px-2.5 text-body text-muted-foreground">
+            <Trans>Nothing running right now.</Trans>
+          </p>
+        ) : null}
+        {finished.length > 0 ? (
+          <>
+            <button
+              type="button"
+              data-testid="task-group-finished"
+              aria-expanded={finishedOpen}
+              onClick={() => setShowFinished(!finishedOpen)}
+              className="mt-4 flex w-fit cursor-pointer items-center gap-1 rounded-lg px-2.5 py-1 text-body-sm text-faint-foreground outline-none transition-colors hover:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <Plural value={finished.length} one="# finished" other="# finished" />
+              <ChevronDown
+                aria-hidden
+                size={14}
+                strokeWidth={1.75}
+                className={cn(
+                  "transition-transform motion-reduce:transition-none",
+                  finishedOpen ? "" : "-rotate-90 rtl:rotate-90",
+                )}
+              />
+            </button>
+            {finishedOpen ? <ul>{finished.map(row)}</ul> : null}
+          </>
+        ) : null}
+      </div>
     </section>
   );
 }

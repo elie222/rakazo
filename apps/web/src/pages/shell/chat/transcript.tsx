@@ -771,7 +771,9 @@ export const Transcript = memo(function Transcript({
                                       block.kind === "page" ||
                                       block.kind === "computer" ||
                                       block.kind === "phone_call" ||
-                                      block.kind === "routine_event",
+                                      block.kind === "routine_event" ||
+                                      // A task line reads as a line of the chat, not a bubble.
+                                      block.kind === "subagent",
                                   ) || pageView.pages.has(message.id)
                                     ? "w-full"
                                     : "w-fit"

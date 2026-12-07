@@ -47,8 +47,8 @@ export function ChatHeader({
   tasks?: {
     total: number;
     working: number;
-    /** Working tasks whose question waits in the chat. */
-    needsInput?: number;
+    /** Tasks that wait on the reader: a question, work to look at, or a failure. */
+    needsYou?: number;
     open: boolean;
     onToggle: () => void;
   };
@@ -118,8 +118,8 @@ export function ChatHeader({
               size="icon-lg"
               data-testid="tasks-button"
               aria-label={
-                tasks.needsInput
-                  ? t`Tasks, ${tasks.needsInput} need your input`
+                tasks.needsYou
+                  ? t`Tasks, ${tasks.needsYou} need you`
                   : tasks.working
                     ? t`Tasks, ${tasks.working} working`
                     : t`Tasks`
@@ -130,12 +130,15 @@ export function ChatHeader({
               className="app-no-drag relative"
             >
               <ListChecks strokeWidth={1.75} className="size-4.5" />
-              {tasks.needsInput ? (
+              {tasks.needsYou ? (
                 <span
                   aria-hidden="true"
-                  data-testid="tasks-needs-input"
-                  className="absolute top-1.5 end-1.5 size-2 rounded-full bg-warning ring-2 ring-background"
-                />
+                  data-testid="tasks-needs-you"
+                  // off-scale: the count must fit the small badge on the icon
+                  className="absolute -top-0.5 -end-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-foreground px-1 text-[10px] leading-none font-medium text-background tabular-nums ring-2 ring-background"
+                >
+                  {tasks.needsYou > 9 ? "9+" : tasks.needsYou}
+                </span>
               ) : null}
             </Button>
           </IconTooltip>

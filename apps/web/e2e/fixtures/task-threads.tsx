@@ -15,7 +15,9 @@ import { ChatColumn } from "../../src/pages/shell/chat/chat-column";
 import { ChatHeader } from "../../src/pages/shell/chat/chat-header";
 import type { TaskBot } from "../../src/pages/shell/chat/task-threads";
 import {
+  chatTaskLayout,
   collectTaskThreads,
+  needsYouCount,
   TaskThreadsContext,
   TaskThreadsPanel,
   taskThreadReplyIds,
@@ -430,13 +432,15 @@ function TaskThreadsShot() {
       new Set(tasks.flatMap((task) => (task.run === "working" && task.ask ? [task.agentId] : []))),
     [tasks],
   );
+  const layout = useMemo(() => chatTaskLayout(messages, tasks), [tasks]);
   const transcript = useMemo(() => {
     const inThreads = baseline ? new Set<string>() : taskThreadReplyIds(tasks);
+    if (!baseline) for (const id of layout.hidden) inThreads.add(id);
     return foldPeerReplies(
       messages.filter((item) => !inThreads.has(item.id)),
       { includePeerReceipts: true },
     );
-  }, [tasks]);
+  }, [tasks, layout]);
   const [resolvedTasks, toggleResolved] = useResolvedTasks();
   const taskThreads = useMemo(
     () => ({
@@ -447,8 +451,9 @@ function TaskThreadsShot() {
       },
       resolved: resolvedTasks,
       needsInput,
+      layout,
     }),
-    [panel, selectedTaskId, resolvedTasks, needsInput],
+    [panel, selectedTaskId, resolvedTasks, needsInput, layout],
   );
   return (
     <div className="flex h-dvh overflow-hidden bg-background text-foreground">
@@ -479,7 +484,7 @@ function TaskThreadsShot() {
                   : {
                       total: tasks.length,
                       working: tasks.filter((task) => task.run === "working").length,
-                      needsInput: needsInput.size,
+                      needsYou: needsYouCount(tasks, resolvedTasks),
                       open: panel === "tasks",
                       onToggle: () => {
                         setSelectedTaskId(null);
@@ -593,7 +598,6 @@ function TaskThreadsShot() {
             onToggleResolved={toggleResolved}
             onStop={done}
             onReply={done}
-            onAddTask={done}
             onShowInChat={noop}
             voice={{}}
             members={members}

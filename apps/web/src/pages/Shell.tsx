@@ -43,8 +43,11 @@ import { useTeaching } from "./shell/bots/use-teaching";
 import { ChatColumn } from "./shell/chat/chat-column";
 import { useChatMenu } from "./shell/chat/chat-context-menu";
 import { ChatHeader } from "./shell/chat/chat-header";
+import { groupTaskBots, sendTaskMessage } from "./shell/chat/task-thread-send";
 import {
+  chatTaskLayout,
   collectTaskThreads,
+  needsYouCount,
   TaskThreadsContext,
   TaskThreadsPanel,
   taskThreadReplyIds,
@@ -107,7 +110,6 @@ import { useShellShortcutActions } from "./shell/use-shell-shortcut-actions";
 import { useShellStatus } from "./shell/use-shell-status";
 import { useSpaceActions } from "./shell/use-space-actions";
 import { useOpenSpaceChat } from "./shell/use-space-switch";
-import { groupTaskBots, sendTaskMessage } from "./shell/chat/task-thread-send";
 
 export function ShellPage() {
   // Reset the Space's shell while keeping the scroll position of the shared roster.
@@ -445,6 +447,10 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
   );
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
   const [resolvedTasks, toggleResolvedTask] = useResolvedTasks();
+  const taskLayout = useMemo(
+    () => chatTaskLayout(activeSnapshot?.messages ?? [], tasks),
+    [activeSnapshot?.messages, tasks],
+  );
   const taskThreads = useMemo(
     () => ({
       selectedId: panel === "tasks" ? selectedTaskId : null,
@@ -454,19 +460,22 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
       },
       resolved: resolvedTasks,
       needsInput,
+      layout: taskLayout,
     }),
-    [panel, selectedTaskId, setPanel, resolvedTasks, needsInput],
+    [panel, selectedTaskId, setPanel, resolvedTasks, needsInput, taskLayout],
   );
-  // Replies to a helper live in its thread, so the chat leaves them out.
+  // Replies to a helper live in its thread, and a task shares its line with the others its
+  // message started, so the chat leaves those messages out.
   const chatTranscript = useMemo(() => {
     const inThreads = taskThreadReplyIds(tasks);
+    for (const id of taskLayout.hidden) inThreads.add(id);
     return inThreads.size
       ? {
           ...transcript,
           messages: transcript.messages.filter((message) => !inThreads.has(message.id)),
         }
       : transcript;
-  }, [tasks, transcript]);
+  }, [tasks, taskLayout, transcript]);
   const { composerMentionTargets, footerLogos, setFooterLogos } = useComposerMentions({
     rpc,
     queries,
@@ -823,7 +832,7 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
             tasks={{
               total: tasks.length,
               working: tasks.filter((task) => task.run === "working").length,
-              needsInput: needsInput.size,
+              needsYou: needsYouCount(tasks, resolvedTasks),
               open: panel === "tasks",
               onToggle: () => {
                 setSelectedTaskId(null);
@@ -966,18 +975,6 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
               );
               await refreshActiveThread().catch(() => undefined);
             }}
-            onAddTask={
-              groupId || active
-                ? async (text, files) => {
-                    await sendTaskMessage(
-                      rpc,
-                      groupId ? { groupId } : { botId: active?.id ?? "" },
-                      { text, files },
-                    );
-                    await refreshActiveThread().catch(() => undefined);
-                  }
-                : undefined
-            }
             voice={
               bootstrapMe?.phoneCallsEnabled
                 ? { transcribe: voiceStatus ? Boolean(voiceStatus.transcribe) : undefined }
