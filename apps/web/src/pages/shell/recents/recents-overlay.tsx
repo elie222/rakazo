@@ -29,12 +29,17 @@ export function RecentsOverlay({
     const roster = recentsRoster(spaces, openSpaceId, bots, groups);
     return recentsChats(roster.bots, roster.groups);
   }, [spaces, openSpaceId, bots, groups]);
+  const spaceNames = useMemo(
+    () => new Map(spaces.map((space) => [space.id, space.name])),
+    [spaces],
+  );
   const activity = useMemo(() => rosterActivity(chats), [chats]);
   return (
     <RecentsDialog
       chats={chats}
       activity={activity}
       view={view}
+      spaceNames={spaceNames}
       onViewChange={onViewChange}
       onOpenChat={onOpenChat}
       onClose={onClose}

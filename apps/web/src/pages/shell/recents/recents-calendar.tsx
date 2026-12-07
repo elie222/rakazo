@@ -145,7 +145,8 @@ function DayTable({
       ArrowUp: -7,
       ArrowDown: 7,
     }[event.key];
-    const from = selected ?? focusDay;
+    const focused = (event.target as HTMLElement).closest<HTMLElement>("[data-day]")?.dataset.day;
+    const from = focused ?? selected ?? focusDay;
     if (by === undefined || !from) return;
     const next = addDays(from, by);
     if (!canSelect(next)) return;
@@ -241,7 +242,7 @@ export function WeekStrip({ anchor, weekStartsOn, today, formats, ...rest }: Cal
       weeks={[days.map((day) => ({ day, inMonth: true }))]}
       today={today}
       formats={formats}
-      canSelect={(day) => days.includes(day) && day <= today}
+      canSelect={(day) => day <= today}
       {...rest}
     />
   );

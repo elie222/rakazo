@@ -8,6 +8,7 @@ import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { RecentsView } from "../../../lib/preferences/recents-view";
+import type { RecentsChat } from "./recents-data";
 import { RecentsDialog } from "./recents-dialog";
 
 vi.mock("@lingui/react/macro", async (importOriginal) => ({
@@ -35,12 +36,18 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function Recents({ first }: { first: RecentsView }) {
+function Recents({ first, chats = [] }: { first: RecentsView; chats?: RecentsChat[] }) {
   const [view, setView] = useState(first);
   return (
     <I18nProvider i18n={i18n}>
       <RecentsDialog
-        chats={[]}
+        chats={chats}
+        spaceNames={
+          new Map([
+            ["space-a", "Personal"],
+            ["space-b", "Work"],
+          ])
+        }
         activity={[]}
         view={view}
         onViewChange={setView}
@@ -51,8 +58,15 @@ function Recents({ first }: { first: RecentsView }) {
   );
 }
 
-function render(view: RecentsView) {
-  act(() => root.render(<Recents first={view} />));
+function render(view: RecentsView, chats: RecentsChat[] = []) {
+  act(() => root.render(<Recents first={view} chats={chats} />));
+}
+
+function press(day: string, key: string) {
+  const cell = dayCell(day);
+  act(() => {
+    cell.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
+  });
 }
 
 function clickButton(name: string) {
@@ -114,4 +128,66 @@ it("keeps the past month on screen when switching to Week", () => {
   clickButton("Week");
 
   expect(period()).toContain("Nov");
+});
+
+it("moves the Week view to the previous week on ArrowUp", () => {
+  vi.setSystemTime(new Date(2026, 11, 7, 12, 0));
+  render("week");
+
+  press("2026-12-07", "ArrowUp");
+
+  expect(dayCell("2026-11-30").getAttribute("aria-pressed")).toBe("true");
+  expect(period()).toContain("Nov 29");
+});
+
+it("says there are no chats for a Week with no activity and no day picked", () => {
+  vi.setSystemTime(new Date(2026, 11, 7, 12, 0));
+  render("week");
+  clickButton("Previous week");
+
+  expect(document.querySelector("[data-testid='recents-day']")).toBeNull();
+  expect(document.body.textContent).toContain("No chats");
+});
+
+it("moves arrow keys from the day that was deselected, not from today", () => {
+  vi.setSystemTime(new Date(2026, 11, 7, 12, 0));
+  render("week");
+  act(() => dayCell("2026-12-06").click());
+  act(() => dayCell("2026-12-06").click());
+  expect(dayCell("2026-12-06").getAttribute("aria-pressed")).toBe("false");
+
+  press("2026-12-06", "ArrowLeft");
+
+  expect(dayCell("2026-12-05").getAttribute("aria-pressed")).toBe("true");
+});
+
+it("focuses a day of the month opened from Year", () => {
+  vi.setSystemTime(new Date(2026, 11, 7, 12, 0));
+  render("year");
+  const march = document.querySelector<HTMLButtonElement>('button[data-month="2026-03-01"]')!;
+  act(() => march.click());
+
+  expect(document.activeElement?.getAttribute("data-day")).toBe("2026-03-01");
+});
+
+it("shows the space of each chat when there are several", () => {
+  vi.setSystemTime(new Date(2026, 11, 7, 12, 0));
+  vi.stubGlobal("matchMedia", () => ({
+    matches: false,
+    addEventListener: () => undefined,
+    removeEventListener: () => undefined,
+  }));
+  const chat = (id: string, spaceId: string) =>
+    ({
+      kind: "bot",
+      chat: { id, spaceId, name: "Research", color: "blue", updatedAt: "2026-12-07T09:00:00.000Z" },
+    }) as RecentsChat;
+  render("list", [chat("a", "space-a"), chat("b", "space-b")]);
+
+  const rows = [...document.querySelectorAll("[data-testid='recents-chat']")].map(
+    (row) => row.textContent,
+  );
+
+  expect(rows.some((text) => text?.includes("Personal"))).toBe(true);
+  expect(rows.some((text) => text?.includes("Work"))).toBe(true);
 });

@@ -22,7 +22,7 @@ import {
   ToggleGroupItem,
 } from "@rakazo/ui-web";
 import { ChevronLeft, ChevronRight } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { RecentsView } from "../../../lib/preferences/recents-view";
 import { isRecentsView } from "../../../lib/preferences/recents-view";
 import { formatRosterTime } from "../sidebar/sidebar-roster";
@@ -42,6 +42,7 @@ export function RecentsDialog({
   onOpenChat,
   onClose,
   now,
+  spaceNames,
 }: {
   chats: readonly RecentsChat[];
   activity: readonly ChatDay[];
@@ -51,6 +52,8 @@ export function RecentsDialog({
   onClose: () => void;
   /** The current time; the device clock by default. */
   now?: Date;
+  /** Space names by id; each chat shows its space only when there is more than one. */
+  spaceNames?: ReadonlyMap<string, string>;
 }) {
   const { t, i18n } = useLingui();
   const locale = i18n.locale || "en";
@@ -58,9 +61,17 @@ export function RecentsDialog({
   const weekStartsOn = firstDayOfWeek(locale);
   const clock = useNow(now ? null : 60_000);
   const nowAt = now ?? new Date(clock);
+  const spaceOf = (chat: RecentsChat) =>
+    spaceNames && spaceNames.size > 1 ? spaceNames.get(chat.chat.spaceId) : undefined;
   const today = isoDay(nowAt);
   const [anchor, setAnchor] = useState<IsoDay>(today);
   const [selected, setSelected] = useState<IsoDay | null>(today);
+  const focusOpenedMonth = useRef(false);
+  useEffect(() => {
+    if (view !== "month" || !focusOpenedMonth.current) return;
+    focusOpenedMonth.current = false;
+    document.querySelector<HTMLElement>('[data-recents-body] [data-day][tabindex="0"]')?.focus();
+  }, [view]);
   const [seenToday, setSeenToday] = useState(today);
   if (seenToday !== today) {
     setSeenToday(today);
@@ -120,7 +131,15 @@ export function RecentsDialog({
     }
     setSelected(day);
     if (view === "month" && day.slice(0, 7) !== anchor.slice(0, 7)) setAnchor(day);
+    if (view === "week" && startOfWeek(day, weekStartsOn) !== startOfWeek(anchor, weekStartsOn))
+      setAnchor(day);
   }
+
+  const weekResults = selected
+    ? [selected]
+    : weekDays(anchor, weekStartsOn)
+        .filter((day) => day <= today && counts.has(day))
+        .reverse();
 
   return (
     <Dialog open onOpenChange={(open) => (open ? undefined : onClose())}>
@@ -205,6 +224,7 @@ export function RecentsDialog({
                   <ChatRow
                     chat={chat}
                     time={formatRosterTime(chat.chat.updatedAt, nowAt)}
+                    space={spaceOf(chat)}
                     onOpen={onOpenChat}
                   />
                 </li>
@@ -222,21 +242,23 @@ export function RecentsDialog({
                 onSelect={selectDay}
               />
               <div className="flex flex-col gap-5">
-                {(selected
-                  ? [selected]
-                  : weekDays(anchor, weekStartsOn)
-                      .filter((day) => day <= today && counts.has(day))
-                      .reverse()
-                ).map((day) => (
-                  <DayChats
-                    key={day}
-                    day={day}
-                    entries={chatsOn(activity, day)}
-                    byKey={byKey}
-                    formats={formats}
-                    onOpen={onOpenChat}
-                  />
-                ))}
+                {weekResults.length === 0 ? (
+                  <p className="py-2 text-body-sm text-faint-foreground">
+                    <Trans>No chats</Trans>
+                  </p>
+                ) : (
+                  weekResults.map((day) => (
+                    <DayChats
+                      key={day}
+                      day={day}
+                      entries={chatsOn(activity, day)}
+                      byKey={byKey}
+                      formats={formats}
+                      spaceOf={spaceOf}
+                      onOpen={onOpenChat}
+                    />
+                  ))
+                )}
               </div>
             </div>
           ) : view === "month" ? (
@@ -256,6 +278,7 @@ export function RecentsDialog({
                   entries={chatsOn(activity, selected)}
                   byKey={byKey}
                   formats={formats}
+                  spaceOf={spaceOf}
                   onOpen={onOpenChat}
                 />
               ) : null}
@@ -270,6 +293,7 @@ export function RecentsDialog({
               onOpenMonth={(month) => {
                 setAnchor(month);
                 setSelected(month.slice(0, 7) === today.slice(0, 7) ? today : null);
+                focusOpenedMonth.current = true;
                 onViewChange("month");
               }}
             />
@@ -288,12 +312,14 @@ function DayChats({
   entries,
   byKey,
   formats,
+  spaceOf,
   onOpen,
 }: {
   day: IsoDay;
   entries: ChatDay[];
   byKey: ReadonlyMap<string, RecentsChat>;
   formats: Formats;
+  spaceOf: (chat: RecentsChat) => string | undefined;
   onOpen: (chat: RecentsChat) => void;
 }) {
   const rows = entries.flatMap((entry) => {
@@ -321,6 +347,7 @@ function DayChats({
               <ChatRow
                 chat={chat}
                 time={formats.time.format(new Date(entry.lastAt))}
+                space={spaceOf(chat)}
                 onOpen={onOpen}
               />
             </li>
@@ -334,10 +361,12 @@ function DayChats({
 function ChatRow({
   chat,
   time,
+  space,
   onOpen,
 }: {
   chat: RecentsChat;
   time: string;
+  space?: string;
   onOpen: (chat: RecentsChat) => void;
 }) {
   return (
@@ -357,7 +386,10 @@ function ChatRow({
       ) : (
         <GroupAvatar members={chat.chat.members} size={24} />
       )}
-      <span className="min-w-0 flex-1 truncate text-body">{chat.chat.name}</span>
+      <span className="min-w-0 flex-1 truncate text-body">
+        {chat.chat.name}
+        {space ? <span className="ms-2 text-caption text-muted-foreground">{space}</span> : null}
+      </span>
       <span className="shrink-0 text-caption tabular-nums text-muted-foreground">{time}</span>
     </button>
   );
