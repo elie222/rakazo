@@ -129,6 +129,22 @@ describe("images API media generation", () => {
       costMicros: 34_100,
     });
   });
+  it("leaves an edit to its saved price when the usage does not count its pictures", async () => {
+    const fetch = vi
+      .fn<typeof globalThis.fetch>()
+      .mockResolvedValueOnce(
+        json({ ...image(PNG), usage: { input_tokens: 520, output_tokens: 1_000 } }),
+      );
+    const provider = new OpenAIMediaGenerationProvider({
+      apiKey: "fake-key",
+      imageModel: "gpt-image-2",
+      fetch,
+    });
+    const images = [{ bytes: new Uint8Array(PNG), mimeType: "image/png" }];
+    expect(await provider.generateImage({ prompt: "fix", images }, context)).not.toHaveProperty(
+      "costMicros",
+    );
+  });
   it("refuses pictures to edit on a model that cannot take them", async () => {
     const fetch = vi.fn<typeof globalThis.fetch>();
     const provider = new OpenAIMediaGenerationProvider({

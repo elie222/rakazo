@@ -624,6 +624,7 @@ export const MessageView = memo(function MessageView({
             const pictures: GalleryImage[] = run.map((next) => ({
               artifactId: next.artifactId,
               name: next.name,
+              mimeType: next.mimeType,
               target: artifactTarget,
             }));
             return (

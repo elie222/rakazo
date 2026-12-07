@@ -88,17 +88,20 @@ export class OpenAIMediaGenerationProvider implements MediaGenerationProvider {
           : {}),
         costMicros: (usage) => {
           const rates = MODELS.get(this.options.imageModel);
-          const imageTokens = usage.input_tokens_details?.image_tokens ?? 0;
-          // A partial count would undercharge, so the image is then charged at its saved price.
+          const imageTokens = usage.input_tokens_details?.image_tokens;
+          // A partial or inconsistent count would misprice the picture, so it is then charged at
+          // its saved price.
           if (
             !rates?.outputToken ||
             usage.input_tokens === undefined ||
-            usage.output_tokens === undefined
+            usage.output_tokens === undefined ||
+            (images.length && imageTokens === undefined) ||
+            (imageTokens ?? 0) > usage.input_tokens
           )
             return undefined;
           return Math.round(
-            (usage.input_tokens - imageTokens) * (rates.textToken ?? 0) +
-              imageTokens * (rates.imageToken ?? 0) +
+            (usage.input_tokens - (imageTokens ?? 0)) * (rates.textToken ?? 0) +
+              (imageTokens ?? 0) * (rates.imageToken ?? 0) +
               usage.output_tokens * rates.outputToken,
           );
         },

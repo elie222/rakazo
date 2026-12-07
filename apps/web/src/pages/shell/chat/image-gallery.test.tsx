@@ -112,6 +112,25 @@ it("opens a lone image without navigation", async () => {
   expect(document.querySelector('[aria-label="Show one"]')).toBeNull();
 });
 
+it("offers to mark up a picture, but not a GIF, which may be animated", async () => {
+  const open = async (image: GalleryImage) => {
+    await act(async () => {
+      root.render(
+        <ImageGalleryProvider images={[image]}>
+          <Opener image={image} />
+        </ImageGalleryProvider>,
+      );
+    });
+    await act(async () => {
+      container.querySelector("button")?.click();
+    });
+  };
+  await open({ ...images[0]!, mimeType: "image/png" });
+  expect(document.querySelector('[aria-label="Mark up"]')).not.toBeNull();
+  await open({ ...images[0]!, mimeType: "image/gif" });
+  expect(document.querySelector('[aria-label="Mark up"]')).toBeNull();
+});
+
 it("closes when the empty surface beside the picture is clicked", async () => {
   await act(async () => {
     root.render(

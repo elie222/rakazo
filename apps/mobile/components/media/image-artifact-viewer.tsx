@@ -1,5 +1,6 @@
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
+import { isMarkableImageMimeType } from "@rakazo/contracts";
 import { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Alert, StyleSheet, Text, View } from "react-native";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
@@ -334,7 +335,7 @@ export function ImageArtifactViewer({
             ios="pencil"
             android="pencil"
             iconSize={18}
-            disabled={preview.status !== "ready"}
+            disabled={preview.status !== "ready" || !isMarkableImageMimeType(current.mimeType)}
             onPress={() => setMarking(true)}
           />
           <GlassIconButton

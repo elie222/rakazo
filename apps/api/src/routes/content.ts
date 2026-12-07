@@ -4,6 +4,7 @@ import {
   ACCOUNT_EXPORT_PAGE_PATH,
   ACCOUNT_IMPORT_PAGE_PATH,
   attachmentMaxBytes,
+  attachmentMaxCount,
 } from "@rakazo/contracts";
 import { AttachmentValidationError, ClientError } from "@rakazo/core";
 import { IsolationError, LISTED_ARTIFACT } from "@rakazo/db";
@@ -104,7 +105,11 @@ export function contentRoutes(ctx: RouterContext) {
           : (await groupRepos.getGroupTarget(context.actor, input.groupId!)).members[0]?.bot.id;
         if (!botId) throw new IsolationError();
         return markUpArtifact(
-          { ...deps, maxUploadSizeBytes: attachmentMaxBytes(deps.env) },
+          {
+            ...deps,
+            maxUploadSizeBytes: attachmentMaxBytes(deps.env),
+            maxAttachmentsPerMessage: attachmentMaxCount(deps.env),
+          },
           context.actor,
           { ...input, botId },
         );

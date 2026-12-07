@@ -24,6 +24,9 @@ export const ImageMarkSchema = z.discriminatedUnion("kind", [
 export type ImageMark = z.infer<typeof ImageMarkSchema>;
 export const ImageMarksSchema = z.array(ImageMarkSchema).min(1).max(IMAGE_MARKS_MAX);
 
+/** A GIF may be animated, and marks are placed on one frame, so only other pictures are marked up. */
+export const isMarkableImageMimeType = (mimeType: string) => mimeType !== "image/gif";
+
 /** Points closer than this, as a share of the picture, add nothing to a line. */
 const STROKE_STEP = 0.004;
 /** A region smaller than this each way was a tap, not a drag. */

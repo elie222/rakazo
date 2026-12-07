@@ -428,7 +428,11 @@ describe("markUpArtifact", () => {
     mimeType: "image/png",
     storageKey: "blob-photo",
   };
-  function setup(row: object | null, maxUploadSizeBytes?: number) {
+  function setup(
+    row: object | null,
+    maxUploadSizeBytes?: number,
+    maxAttachmentsPerMessage?: number,
+  ) {
     const reachedStorage = new Error("reached storage");
     const findFirst = vi.fn().mockResolvedValueOnce(null).mockResolvedValueOnce(row);
     // A white 1x1 PNG.
@@ -443,6 +447,7 @@ describe("markUpArtifact", () => {
       prisma: { artifact: { findFirst } } as unknown as PrismaClient,
       artifacts: { get, put } as unknown as ArtifactStore,
       maxUploadSizeBytes,
+      maxAttachmentsPerMessage,
     };
     const markUp = () =>
       markUpArtifact(deps, actor, {
@@ -473,8 +478,13 @@ describe("markUpArtifact", () => {
   it("keeps the marked copy within the deployment's upload limit", async () => {
     // Neither a marked PNG nor a JPEG of the picture fits in 50 bytes.
     const small = setup(original, 50);
-    await expect(small.markUp()).rejects.toThrow("This picture can't be marked up.");
+    await expect(small.markUp()).rejects.toThrow("This picture is too large to mark up.");
     expect(small.put).not.toHaveBeenCalled();
+  });
+  it("stores nothing where a message holds one attachment, which could not carry both pictures", async () => {
+    const single = setup(original, undefined, 1);
+    await expect(single.markUp()).rejects.toThrow("one attachment per message");
+    expect(single.put).not.toHaveBeenCalled();
   });
 });
 

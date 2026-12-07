@@ -5,6 +5,7 @@ import {
   IMAGE_MARK_EDGE_COLOR,
   imageMarkAnchor,
 } from "@rakazo/contracts";
+import type Sharp from "sharp";
 
 const MAX_INPUT_PIXELS = 100_000_000;
 const JPEG_QUALITIES = [90, 80, 70];
@@ -96,6 +97,9 @@ export function imageMarkupSvg(marks: readonly ImageMark[], width: number, heigh
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">${group(IMAGE_MARK_EDGE_COLOR, line * 2)}${group(IMAGE_MARK_COLOR, line)}${badges.join("")}</svg>`;
 }
 
+/** A picture that cannot be marked up, whose message is fit to show the person who tried. */
+export class ImageMarkupError extends Error {}
+
 /**
  * A copy of the picture, turned upright as it is shown, with the marks drawn over it at its own
  * size. Kept in the picture's format where it can be, else as a JPEG within `maxBytes`, the
@@ -109,34 +113,58 @@ export async function renderImageMarkup(
 ): Promise<{ bytes: Uint8Array; mimeType: "image/png" | "image/jpeg" | "image/webp" }> {
   // sharp is a native addon; load it only when a picture is marked up.
   const { default: sharp } = await import("sharp");
-  const input = { limitInputPixels: MAX_INPUT_PIXELS, animated: false };
-  if (((await sharp(bytes, { ...input, animated: true }).metadata()).pages ?? 1) > 1)
-    throw new Error("An animated picture can't be marked up");
-  const upright = await sharp(bytes, input).rotate().toBuffer({ resolveWithObject: true });
-  const { format } = upright.info;
-  // Drawn after any resize, at the size it is drawn on.
-  const markedAt = (scale: number) => {
-    const width = Math.max(1, Math.round(upright.info.width * scale));
-    const height = Math.max(1, Math.round(upright.info.height * scale));
-    const base = scale === 1 ? sharp(upright.data) : sharp(upright.data).resize(width, height);
-    return base.composite([
+  try {
+    return await renderMarked(sharp, bytes, marks, maxBytes);
+  } catch (error) {
+    if (error instanceof ImageMarkupError) throw error;
+    throw new ImageMarkupError("This picture can't be marked up.", { cause: error });
+  }
+}
+
+async function renderMarked(
+  sharp: typeof Sharp,
+  bytes: Uint8Array,
+  marks: readonly ImageMark[],
+  maxBytes: number,
+) {
+  const input = { limitInputPixels: MAX_INPUT_PIXELS };
+  const stored = await sharp(bytes, { ...input, animated: true }).metadata();
+  if ((stored.pages ?? 1) > 1)
+    throw new ImageMarkupError("An animated picture can't be marked up.");
+  const turned = (stored.orientation ?? 1) >= 5;
+  const uprightWidth = (turned ? stored.height : stored.width) ?? 0;
+  const uprightHeight = (turned ? stored.width : stored.height) ?? 0;
+  // The picture upright, drawn on at the size it is then made, in one pass over the stored bytes.
+  const marked = (scale: number) => {
+    const width = Math.max(1, Math.round(uprightWidth * scale));
+    const height = Math.max(1, Math.round(uprightHeight * scale));
+    const upright = sharp(bytes, { ...input, animated: false }).rotate();
+    return (scale === 1 ? upright : upright.resize(width, height, { fit: "fill" })).composite([
       { input: Buffer.from(imageMarkupSvg(marks, width, height)), top: 0, left: 0 },
     ]);
   };
-  if (format === "png" || format === "webp") {
-    const full = markedAt(1);
-    const kept = await (format === "png" ? full.png() : full.webp()).toBuffer();
+  if (stored.format === "png" || stored.format === "webp") {
+    const full = marked(1);
+    const kept = await (stored.format === "png" ? full.png() : full.webp()).toBuffer();
     if (kept.byteLength <= maxBytes)
-      return { bytes: kept, mimeType: format === "png" ? "image/png" : "image/webp" };
+      return {
+        bytes: kept,
+        mimeType: stored.format === "png" ? "image/png" : "image/webp",
+      } as const;
   }
   for (const scale of JPEG_SCALES) {
+    // Drawn once per size, then only encoded for each quality.
+    const { data, info } = await marked(scale)
+      .flatten({ background: "#ffffff" })
+      .raw()
+      .toBuffer({ resolveWithObject: true });
+    const { width, height, channels } = info;
     for (const quality of JPEG_QUALITIES) {
-      const jpeg = await markedAt(scale)
-        .flatten({ background: "#ffffff" })
+      const jpeg = await sharp(data, { raw: { width, height, channels } })
         .jpeg({ quality })
         .toBuffer();
-      if (jpeg.byteLength <= maxBytes) return { bytes: jpeg, mimeType: "image/jpeg" };
+      if (jpeg.byteLength <= maxBytes) return { bytes: jpeg, mimeType: "image/jpeg" } as const;
     }
   }
-  throw new Error("Marked image is too large");
+  throw new ImageMarkupError("This picture is too large to mark up.");
 }

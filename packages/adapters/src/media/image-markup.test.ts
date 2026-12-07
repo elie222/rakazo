@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { renderImageMarkup } from "./image-markup.js";
+import { ImageMarkupError, renderImageMarkup } from "./image-markup.js";
 
 async function pixel(bytes: Uint8Array, x: number, y: number) {
   const { default: sharp } = await import("sharp");
@@ -96,4 +96,10 @@ it("refuses an animated picture, whose marks were placed on one frame", async ()
   await expect(renderImageMarkup(animated, [{ kind: "pin", at: [0.5, 0.5] }])).rejects.toThrow(
     "animated",
   );
+});
+
+it("refuses bytes that are not a picture as the caller's mistake", async () => {
+  await expect(
+    renderImageMarkup(Buffer.from("not a picture"), [{ kind: "pin", at: [0.5, 0.5] }]),
+  ).rejects.toBeInstanceOf(ImageMarkupError);
 });

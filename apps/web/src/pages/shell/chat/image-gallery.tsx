@@ -1,5 +1,6 @@
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
+import { isMarkableImageMimeType } from "@rakazo/contracts";
 import { Button, cn, Dialog, DialogClose, DialogContent, DialogTitle } from "@rakazo/ui-web";
 import { ChevronLeft, ChevronRight, Pencil, X } from "lucide-react";
 import type { ReactNode } from "react";
@@ -15,6 +16,7 @@ import { ImageMarkup } from "./image-markup";
 export type GalleryImage = {
   artifactId: string;
   name: string;
+  mimeType?: string;
   target: ArtifactTarget;
 };
 
@@ -255,7 +257,7 @@ export function ImageLightbox({
             marking={marking}
             onMarked={(sent) => (sent ? onClose() : setMarking(false))}
           />
-          {marking ? null : (
+          {marking || !isMarkableImageMimeType(current.mimeType ?? "") ? null : (
             <Button
               variant="floating"
               size="icon-sm"

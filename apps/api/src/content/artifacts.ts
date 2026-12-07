@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import type { ArtifactStore, MessagingInboundAttachment } from "@rakazo/adapter-kit";
 import { createAdapterContext } from "@rakazo/adapter-kit";
 import {
+  ImageMarkupError,
   inboundAttachmentMimeType,
   inboundAttachmentRefusal,
   renderImageMarkup,
@@ -134,7 +135,12 @@ const MARKED_EXTENSIONS = { "image/png": "png", "image/jpeg": "jpg", "image/webp
  * original stays as it was. A retry with the same nonce returns the copy it made.
  */
 export async function markUpArtifact(
-  deps: { prisma: PrismaClient; artifacts: ArtifactStore; maxUploadSizeBytes?: number },
+  deps: {
+    prisma: PrismaClient;
+    artifacts: ArtifactStore;
+    maxUploadSizeBytes?: number;
+    maxAttachmentsPerMessage?: number;
+  },
   actor: Actor,
   input: {
     botId: string;
@@ -146,6 +152,9 @@ export async function markUpArtifact(
 ) {
   const replayed = await findReplayedArtifact(deps.prisma, actor, input);
   if (replayed) return createdArtifact(replayed);
+  // The picture and its marked copy go in one message.
+  if (attachmentMaxCount(deps) < 2)
+    throw new ClientError("BAD_REQUEST", "This deployment allows one attachment per message.");
   const original = await deps.prisma.artifact.findFirst({
     where: {
       id: input.artifactId,
@@ -160,9 +169,12 @@ export async function markUpArtifact(
     original.storageKey,
     createAdapterContext(actor, input.botId, `artifact-get:${original.id}`),
   );
-  const marked = await renderImageMarkup(bytes, input.marks, deps.maxUploadSizeBytes).catch(() => {
-    throw new ClientError("BAD_REQUEST", "This picture can't be marked up.");
-  });
+  const marked = await renderImageMarkup(bytes, input.marks, deps.maxUploadSizeBytes).catch(
+    (error: unknown) => {
+      if (error instanceof ImageMarkupError) throw new ClientError("BAD_REQUEST", error.message);
+      throw error;
+    },
+  );
   const extension = MARKED_EXTENSIONS[marked.mimeType];
   const stem = original.name.replace(/\.[^.]+$/, "") || "picture";
   const suffix = `-marked.${extension}`;
