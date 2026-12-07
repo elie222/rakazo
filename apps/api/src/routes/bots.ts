@@ -55,6 +55,7 @@ import { ClientError, displayName } from "@rakazo/core";
 import type { Prisma } from "@rakazo/db";
 import {
   botAsSeenBy,
+  botChatMutedFor,
   botModelCredentialAfter,
   botProfileLabelsChanged,
   commitBotUpdate,
@@ -503,6 +504,18 @@ export function botsRoutes(ctx: RouterContext) {
               }
             : undefined;
         // A mute alone is the member's own: the shared bot and its updatedAt stay as they are.
+        // Installed apps resend the switch on every save, so only a real change is recorded: an
+        // unchanged value must not turn into an explicit choice or a shared update.
+        const notifyNow =
+          input.notifyOnFinish === undefined
+            ? undefined
+            : !(await botChatMutedFor(
+                deps.prisma,
+                { botId: input.botId, userId: context.actor.userId },
+                existing,
+              ));
+        const muteChanged =
+          input.notifyOnFinish !== undefined && input.notifyOnFinish !== notifyNow;
         const writesShared =
           Object.values(data).some((value) => value !== undefined) ||
           input.expectedInstructions !== undefined ||
@@ -534,10 +547,9 @@ export function botsRoutes(ctx: RouterContext) {
               : undefined,
             expectedDisabledBuiltinTools: expectedTools ? existing.disabledBuiltinTools : undefined,
             // The caller's mute lands with the profile, so a failed save changes neither.
-            ownNotify:
-              input.notifyOnFinish === undefined
-                ? undefined
-                : { userId: context.actor.userId, notify: input.notifyOnFinish },
+            ownNotify: muteChanged
+              ? { userId: context.actor.userId, notify: input.notifyOnFinish! }
+              : undefined,
             data,
           }).catch((error) => {
             if (expectedTools && isRecordNotFound(error))
@@ -555,11 +567,11 @@ export function botsRoutes(ctx: RouterContext) {
           });
           if (!updated) throw new ClientError("CONFLICT", "Avatar changed. Open the editor again.");
         }
-        if (input.notifyOnFinish !== undefined && !writesShared)
+        if (muteChanged && !writesShared)
           await setBotNotifyFor(
             deps.prisma,
             { botId: input.botId, spaceId: context.actor.spaceId, userId: context.actor.userId },
-            input.notifyOnFinish,
+            input.notifyOnFinish!,
           );
         for (const setting of changedBotSettings(before, input)) {
           deps.analytics?.capture(context.actor.userId, { name: "bot_setting_changed", setting });

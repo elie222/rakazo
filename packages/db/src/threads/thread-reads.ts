@@ -328,12 +328,9 @@ export async function chatHoldsFor(
       snoozed: row.snoozedUntil !== null && row.snoozedUntil > now,
       muted: row.muted,
     });
+  // Only the mute carries over: a snooze belongs to the chat it was set on.
   for (const row of rows.filter((candidate) => candidate.threadId !== threadId))
-    if (!holds.has(row.userId))
-      holds.set(row.userId, {
-        snoozed: row.snoozedUntil !== null && row.snoozedUntil > now,
-        muted: row.muted,
-      });
+    if (!holds.has(row.userId)) holds.set(row.userId, { snoozed: false, muted: row.muted });
   return holds;
 }
 

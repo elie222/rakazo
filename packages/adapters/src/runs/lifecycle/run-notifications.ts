@@ -106,18 +106,20 @@ export async function notifyRun(
     return null;
   });
   if (!notice || notice.routineNotify === false) return;
+  // A failed read leaves the fallback out rather than stopping the notification, retention and
+  // compaction that follow it.
+  const botThreadId = await botThreadIdFor(deps.prisma, notice).catch((error) => {
+    if (options.retryOnFailure) throw error;
+    getLogger().error("bot thread lookup", error);
+    return undefined;
+  });
   // A question, takeover or failure needs the person whose run it is. A chat they muted still
   // reaches them here, since only they can answer; a bot silent by its own switch stays silent
   // until they choose.
   if (message.kind !== "completion") {
     // A routine's own notify setting overrides a bot that is silent by its own switch.
     const mutedByDefault = notice.routineNotify === null && notice.mutedByDefault;
-    const hold = await chatHoldsFor(
-      deps.prisma,
-      message.threadId,
-      [run.userId],
-      notice.externalConversationId ? await botThreadIdFor(deps.prisma, notice.bot) : undefined,
-    )
+    const hold = await chatHoldsFor(deps.prisma, message.threadId, [run.userId], botThreadId)
       .then((holds) => holds.get(run.userId))
       .catch((error) => {
         if (options.retryOnFailure) throw error;
@@ -144,9 +146,7 @@ export async function notifyRun(
     externalConversationId: notice.externalConversationId,
     bot: notice.bot,
     mutedByDefault: notice.mutedByDefault,
-    botThreadId: notice.externalConversationId
-      ? await botThreadIdFor(deps.prisma, notice.bot)
-      : undefined,
+    botThreadId,
     retryOnFailure: options.retryOnFailure,
   });
 }
@@ -210,10 +210,13 @@ export async function notifyMemberMessage(
 /** The bot's own chat, where a member's mute of it also lives for its conversations. */
 async function botThreadIdFor(
   prisma: PrismaClient,
-  bot: { id: string } | undefined,
+  notice: { externalConversationId?: string | null; bot?: { id: string } },
 ): Promise<string | undefined> {
-  if (!bot) return undefined;
-  const thread = await prisma.thread.findUnique({ where: { botId: bot.id }, select: { id: true } });
+  if (!notice.externalConversationId || !notice.bot) return undefined;
+  const thread = await prisma.thread.findUnique({
+    where: { botId: notice.bot.id },
+    select: { id: true },
+  });
   return thread?.id;
 }
 
