@@ -8,6 +8,7 @@ import { dockerComputer } from "../providers/computer/docker/docker-computer.js"
 import { e2bComputer } from "../providers/computer/e2b/e2b-computer.js";
 import { exeComputer } from "../providers/computer/exe/exe-computer.js";
 import { fakeComputer } from "../providers/computer/fake/fake-computer.js";
+import { flooComputer } from "../providers/computer/floo/floo-computer.js";
 import { incusComputer } from "../providers/computer/incus/incus-computer.js";
 import { instaboxComputer } from "../providers/computer/instabox/instabox-computer.js";
 import { kubernetesComputer } from "../providers/computer/kubernetes/kubernetes-computer.js";
@@ -33,6 +34,7 @@ export const computerProviders = {
   createos: createosComputer,
   boxd: boxdComputer,
   instabox: instaboxComputer,
+  floo: flooComputer,
   railway: railwayComputer,
   digitalocean: digitaloceanComputer,
   kubernetes: kubernetesComputer,

@@ -1123,6 +1123,9 @@ importers:
       eventsource-parser:
         specifier: 3.1.1
         version: 3.1.1
+      floo-sandbox:
+        specifier: 0.4.0
+        version: 0.4.0
       graphile-worker:
         specifier: 0.18.0
         version: 0.18.0(supports-color@8.1.1)(typescript@7.0.2)
@@ -9480,6 +9483,10 @@ packages:
   flattie@1.1.1:
     resolution: {integrity: sha512-9UbaD6XdAL97+k/n+N7JwX46K/M6Zc6KcFYskrYL8wbBV/Uyk0CTAMY0VT+qiK5PM7AIc9aTWYtq65U7T+aCNQ==}
     engines: {node: '>=8'}
+
+  floo-sandbox@0.4.0:
+    resolution: {integrity: sha512-c8H4lGS4w7MvUrHJFivyu7AgQD0x7qHp8dCPRFQf5IN+jQLyUxZFEszpy3h9uzGJ+ftVxZW540ZYBWF29X4L9Q==}
+    engines: {node: '>=22.19.0'}
 
   flow-enums-runtime@0.0.6:
     resolution: {integrity: sha512-3PYnM29RFXwvAN6Pc/scUfkI7RwhQ/xqyLUyPNlXUp9S40zI8nup9tUSrTLSVnWGBN38FNiGWbwZOB6uR4OGdw==}
@@ -23199,6 +23206,8 @@ snapshots:
   flatbuffers@25.9.23: {}
 
   flattie@1.1.1: {}
+
+  floo-sandbox@0.4.0: {}
 
   flow-enums-runtime@0.0.6: {}
 
