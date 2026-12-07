@@ -259,20 +259,21 @@ export function mountTextedCodeRoutes(app: Hono, deps: TextedCodeDeps) {
    * new, and never in a loop.
    */
   route("GET", ARMED_PATH, async ({ relay }, c) => {
-    const read = async (current: RelayRow) =>
+    // The cards, then the relay as it is now: a switch-off or disconnect at any point in between
+    // reads as off, with no cards.
+    const read = async () => {
       // Too many bot messages to tell which cards are open: none is armed.
-      (await armedWindows(deps.prisma, current, now())) ?? [];
+      const windows = (await armedWindows(deps.prisma, relay, now())) ?? [];
+      const current = await currentRelay(relay);
+      return { enabled: current.enabled, windows: current.enabled ? windows : [] };
+    };
     const watch = await deps.events.watchCodeCards?.(relay.userId);
     try {
-      let current = relay;
-      let windows = await read(current);
+      const first = await read();
       // A relay that is off has no windows, so once it knows that it is held like any other.
-      if (watch && c.req.query("known") === windowsDigest(windows)) {
-        await watch.wait(ARMED_HOLD_MS, c.req.raw.signal);
-        current = await currentRelay(relay);
-        windows = await read(current);
-      }
-      return { enabled: current.enabled, windows };
+      if (!watch || c.req.query("known") !== windowsDigest(first.windows)) return first;
+      await watch.wait(ARMED_HOLD_MS, c.req.raw.signal);
+      return await read();
     } finally {
       await watch?.close();
     }
