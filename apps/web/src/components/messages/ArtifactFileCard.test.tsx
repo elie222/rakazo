@@ -98,7 +98,7 @@ it.each(["audio/mpeg", "audio/wav", "audio/ogg", "audio/mp4"])(
     );
     expect(download).not.toBeNull();
     await act(async () => download?.click());
-    expect(mocks.download).toHaveBeenCalledWith({ botId: "bot-1" }, "audio-1", "clip", mimeType);
+    expect(mocks.download).toHaveBeenCalledWith({ botId: "bot-1" }, "audio-1", "clip");
     await act(async () => root?.unmount());
     root = undefined;
     expect(mocks.revoke).toHaveBeenCalledExactlyOnceWith("blob:audio-preview");
@@ -127,12 +127,7 @@ it("retains the download control when playback bytes fail to load", async () => 
   await act(async () =>
     container.querySelector<HTMLButtonElement>('button[aria-label="Download clip"]')?.click(),
   );
-  expect(mocks.download).toHaveBeenCalledWith(
-    { groupId: "group-1" },
-    "audio-1",
-    "clip",
-    "audio/mpeg",
-  );
+  expect(mocks.download).toHaveBeenCalledWith({ groupId: "group-1" }, "audio-1", "clip");
 });
 
 function renderClip(artifactId = "audio-1") {
