@@ -31,7 +31,7 @@ export const CALL_FAREWELL_TIMEOUT_MS = 20_000;
  * - `bot_ended`: the bot hung up itself; its farewell is the last thing the call says.
  * - `switching`: the caller asked for another bot, which rings once this call hangs up.
  */
-export type CallEnding =
+type CallEnding =
   | { kind: "live" }
   | { kind: "after_reply"; farewellSent: boolean }
   | { kind: "bot_ended" }

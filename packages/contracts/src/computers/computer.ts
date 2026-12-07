@@ -15,7 +15,7 @@ export type ComputerSize = z.infer<typeof ComputerSizeSchema>;
  * Every state a stored computer row can be in. `suspending` is a claim while it stops or is
  * replaced, and `quarantined` holds a machine whose stop was never confirmed until it is replaced.
  */
-export const ComputerStateSchema = z.enum([
+const ComputerStateSchema = z.enum([
   "stopped",
   "booting",
   "running",
