@@ -90,7 +90,8 @@ export function useSidebarView({
   useDesktopBadge(userId ? unreadChatCount : 0);
   const snoozed: SnoozedChat[] = sidebarSpaces.flatMap((space) => [
     ...space.bots
-      .filter((chat) => chatSnoozed(chat, now))
+      // A hidden chat belongs on the Hidden shelf, not in Snoozed, even while its snooze lasts.
+      .filter((chat) => !chat.hidden && chatSnoozed(chat, now))
       .map((chat) => ({ kind: "bot" as const, chat })),
     ...space.groups
       .filter((chat) => chatSnoozed(chat, now))

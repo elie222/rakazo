@@ -438,7 +438,7 @@ export function useThreadSync({
           initial.cursor,
           true,
           currentBot?.name ?? active.name,
-          currentBot?.notifyOnFinish ?? false,
+          (currentBot?.notifyOnFinish ?? false) && !(currentBot?.hidden ?? false),
           undefined,
         );
         if (event.type === "thread.cleared") resetHistory();

@@ -493,7 +493,15 @@ export class WorkActivities {
   ): Promise<{ state: WorkActivityState; since?: Date; newest?: Date }> {
     const runs = await runAsSystem("read a user's work in progress", () =>
       this.prisma.run.findMany({
-        where: { userId, status: { in: [...ACTIVE_RUN_STATUSES] } },
+        where: {
+          userId,
+          status: { in: [...ACTIVE_RUN_STATUSES] },
+          // A bot's own chat this member hid is not live work; its group chats still are.
+          OR: [
+            { thread: { groupId: { not: null } } },
+            { thread: { reads: { none: { userId, hidden: true } } } },
+          ],
+        },
         orderBy: { createdAt: "desc" },
         select: {
           id: true,

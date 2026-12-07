@@ -33,7 +33,10 @@ function candidate(status: "queued" | "waiting_takeover", hours: number) {
     userId: "user-1",
     taskId: "task-1",
     bot: { name: "Ada", color: "blue", avatarSet: "organic", notifyOnFinish: true },
-    thread: { groupId: null as string | null },
+    thread: {
+      groupId: null as string | null,
+      reads: [{ userId: "user-1", hidden: false }],
+    },
   };
 }
 
@@ -152,6 +155,29 @@ describe("reconcileStuckWork", () => {
 
     expect(send).not.toHaveBeenCalled();
     expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it("stays silent when the run's own member hid the chat", async () => {
+    const run = candidate("queued", 5);
+    run.thread.reads[0]!.hidden = true;
+    const stamps: Array<{ runId: string | null; payload: unknown }> = [];
+    const prisma = noticePrisma(run, stamps);
+    const { jobs } = publisher();
+    const { provider, send } = notifications();
+    const publishChatAlert = vi.fn(async () => undefined);
+
+    await reconcileStuckWork({
+      prisma,
+      jobs,
+      events: { publishChatAlert } as unknown as ThreadEvents,
+      notifications: provider,
+      now,
+      batchSize: 100,
+    });
+
+    expect(send).not.toHaveBeenCalled();
+    expect(publishChatAlert).not.toHaveBeenCalled();
+    expect(stamps).toHaveLength(0);
   });
 
   it("does not stamp a skipped reminder, so enabling notices later still sends", async () => {
@@ -443,7 +469,10 @@ describe("reconcileStuckWork", () => {
   });
 
   it("alerts open apps when work is cancelled, even without a push provider", async () => {
-    const run = { ...candidate("queued", 25), thread: { groupId: "group-1" } };
+    const run = {
+      ...candidate("queued", 25),
+      thread: { groupId: "group-1", reads: [] },
+    };
     const publishChatAlert = vi.fn(async () => undefined);
     const { jobs } = publisher();
 
