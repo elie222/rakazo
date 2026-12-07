@@ -99,6 +99,8 @@ function world(printed = "") {
     });
     const prisma = fakePrisma(
       {
+        // The membership lock a vault write takes before it writes.
+        $queryRaw: async () => [{ locked: 1 }],
         spaceMember: { findUnique: async () => ({ id: "member-1" }) },
         run: {
           findUnique: async () => run,

@@ -57,7 +57,8 @@ const MISSING_ROW: Record<string, typeof missingRow> = {
 /**
  * A fake Prisma client from the models a test cares about. Models and methods it leaves out
  * behave as empty tables, `$transaction` runs its work against the same fake, and raw queries
- * return no rows. Passing `calls` records every model call as `[model, method, args]`.
+ * return no rows. Passing `calls` records every model call as `[model, method, args]`, and raw queries as
+ * `["$queryRaw", "raw", args]`.
  */
 export function fakePrisma<T extends object>(models: T, { calls }: { calls?: unknown[] } = {}): T {
   const table = (name: string, model: Record<string, unknown>) =>
@@ -83,7 +84,14 @@ export function fakePrisma<T extends object>(models: T, { calls }: { calls?: unk
         return async (work: unknown) =>
           typeof work === "function" ? work(prisma) : Promise.all(work as unknown[]);
       }
-      if (/^\$(?:query|execute)Raw/.test(key)) return model ?? (async () => []);
+      if (/^\$(?:query|execute)Raw/.test(key)) {
+        const raw = (model ?? (async () => [])) as (...args: unknown[]) => unknown;
+        if (!calls) return raw;
+        return async (...args: unknown[]) => {
+          calls.push([key, "raw", args]);
+          return raw(...args);
+        };
+      }
       if (key.startsWith("$")) return model;
       return table(key, (model ?? {}) as Record<string, unknown>);
     },
