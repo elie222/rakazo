@@ -8,6 +8,7 @@ import {
   needsYouCount,
   taskThreadReplyIds,
   useResolvedTasks,
+  withoutTaskMessages,
 } from "./task-model";
 import { groupTaskBots } from "./task-thread-send";
 
@@ -15,7 +16,12 @@ import { groupTaskBots } from "./task-thread-send";
  * Background helpers shown as task threads: a row in the chat that opens in the side panel. In a
  * group each task is one bot's, so its members, and any bot that left, mark whose.
  */
-export function useShellTasks<Transcript extends { messages: ThreadMessage[] }>({
+export function useShellTasks<
+  Transcript extends {
+    messages: ThreadMessage[];
+    folded: ReadonlyMap<string, readonly ThreadMessage[]>;
+  },
+>({
   messages,
   group,
   bots,
@@ -61,9 +67,7 @@ export function useShellTasks<Transcript extends { messages: ThreadMessage[] }>(
   const chatTranscript = useMemo(() => {
     const inThreads = taskThreadReplyIds(tasks);
     for (const id of layout.hidden) inThreads.add(id);
-    return inThreads.size
-      ? { ...transcript, messages: transcript.messages.filter((m) => !inThreads.has(m.id)) }
-      : transcript;
+    return withoutTaskMessages(transcript, inThreads);
   }, [tasks, layout, transcript]);
   return {
     tasks,

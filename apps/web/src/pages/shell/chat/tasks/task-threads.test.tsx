@@ -41,6 +41,7 @@ import {
   taskStatusLine,
   taskSteps,
   taskThreadReplyIds,
+  withoutTaskMessages,
 } from "./task-model";
 import { TaskThreadsPanel } from "./task-threads-panel";
 
@@ -1071,5 +1072,17 @@ describe("a task's cards and replies", () => {
     expect(nonces[1]).toBe(nonces[0]);
     expect(nonces[2]).not.toBe(nonces[0]);
     view.unmount();
+  });
+
+  it("takes a task's replies out of folded groups as well as the chat", () => {
+    const chatOnly = said("keep", "bot", "Stays", "2027-03-02T09:03:00.000Z");
+    const reply = said("reply", "user", "Mornings only", "2027-03-02T09:01:00.000Z", "msg-1");
+    const transcript = {
+      messages: [running, reply, chatOnly],
+      folded: new Map([["marker", [reply, chatOnly]]]),
+    };
+    const shown = withoutTaskMessages(transcript, new Set(["reply"]));
+    expect(shown.messages.map((item) => item.id)).toEqual(["msg-1", "keep"]);
+    expect(shown.folded.get("marker")?.map((item) => item.id)).toEqual(["keep"]);
   });
 });

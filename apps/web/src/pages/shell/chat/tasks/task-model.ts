@@ -342,6 +342,23 @@ export function chatTaskLayout(
   return { hidden, lead, clusters };
 }
 
+/** The transcript without messages that live in task threads, in its folded groups too. */
+export function withoutTaskMessages<
+  T extends { messages: ThreadMessage[]; folded: ReadonlyMap<string, readonly ThreadMessage[]> },
+>(transcript: T, ids: ReadonlySet<string>): T {
+  if (!ids.size) return transcript;
+  return {
+    ...transcript,
+    messages: transcript.messages.filter((message) => !ids.has(message.id)),
+    folded: new Map(
+      [...transcript.folded].map(([marker, kept]) => [
+        marker,
+        kept.filter((message) => !ids.has(message.id)),
+      ]),
+    ),
+  };
+}
+
 /** Messages that live in a task's thread rather than in the chat. */
 export function taskThreadReplyIds(tasks: readonly TaskThread[]): Set<string> {
   return new Set(tasks.flatMap((task) => task.replies.map((reply) => reply.id)));
