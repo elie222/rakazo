@@ -601,10 +601,12 @@ export class BoatSandboxProvider extends LinuxDesktopSandbox implements SandboxP
     directory: string,
     context: AdapterContext,
   ): Promise<ComputerFileEntry[]> {
-    const relative = workspaceRelativePath(BOAT_WORKSPACE, directory);
+    // Name children from the folder find walks, so each listed path reads back the same file.
+    const target = workspacePath(BOAT_WORKSPACE, workspaceRelativePath(BOAT_WORKSPACE, directory));
+    const relative = workspaceRelativePath(BOAT_WORKSPACE, target);
     const result = await this.runCommand(
       this.target(computer),
-      listBoatFilesCommand(workspacePath(BOAT_WORKSPACE, relative)),
+      listBoatFilesCommand(target),
       undefined,
       60_000,
       context.signal,
