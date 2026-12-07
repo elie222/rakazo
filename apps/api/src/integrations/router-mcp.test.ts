@@ -326,6 +326,7 @@ describe("MCP pre-registered OAuth client", () => {
       oauthClientId: "client-1.apps.example.test",
       oauthStatus: "none",
       hasSecret: true,
+      oauthRedirectUri: "http://127.0.0.1:5173/mcp/oauth/callback",
     });
     expect(JSON.stringify(created)).not.toContain("client-secret");
     expect(server()?.secretId).toBe("secret-1");

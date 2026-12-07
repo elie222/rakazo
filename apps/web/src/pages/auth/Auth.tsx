@@ -15,6 +15,7 @@ import { EMAIL_CODE_LENGTH, EmailCodeInput } from "../../components/account/Emai
 import { PasskeySignIn, usePasskeySignIn } from "../../components/account/PasskeySignIn";
 import { SocialSignInButtons } from "../../components/account/SocialSignInButtons";
 import { WindowChrome } from "../../components/WindowChrome";
+import { cancelAddingAccount } from "../../lib/auth/account-switching";
 import { authClient } from "../../lib/auth/auth";
 import type { AuthCapabilities } from "../../lib/auth/auth-capabilities";
 import { fetchAuthCapabilities } from "../../lib/auth/auth-capabilities";
@@ -25,6 +26,7 @@ import {
 import { newAccountDestination, signInNext } from "../../lib/auth/sign-in-next";
 import { holdSsoAutoStart, ssoAutoStartAllowed } from "../../lib/auth/sso-auto-start";
 import { runSsoFlow } from "../../lib/auth/sso-flow";
+import { clearComposerDrafts } from "../../lib/composer/composer-draft";
 import { desktopBridge, windowChromeKind } from "../../lib/platform/desktop";
 import { clearSpaceSelection } from "../../lib/query/rpc";
 import { authErrorText, credentialIssueText } from "../../lib/query/user-error";
@@ -37,10 +39,13 @@ export const submitClass = "mt-3 w-full";
 export function AuthPage({
   mode,
   at,
+  addingAccount = false,
 }: {
   mode: AuthMode;
   /** Where the form lives when another screen shows it in place of sign-in's own address. */
   at?: string;
+  /** Someone signed in is adding another account, so the page offers a way back. */
+  addingAccount?: boolean;
 }) {
   const { t } = useLingui();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -350,6 +355,8 @@ export function AuthPage({
 
   function enterApp() {
     clearSpaceSelection();
+    // Another account signed in: the one left keeps no drafts here, as switching does.
+    if (addingAccount) clearComposerDrafts();
     // The routes move a signed-in user on once the session refetch lands. Navigating
     // first beats it, so the guards bounce through sign-in and the shell.
     entering.current = true;
@@ -511,6 +518,17 @@ export function AuthPage({
           >
             <ChevronLeft />
             <Trans>Back</Trans>
+          </Button>
+        ) : addingAccount ? (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="text-muted-foreground hover:text-foreground"
+            onClick={cancelAddingAccount}
+          >
+            <ChevronLeft />
+            <Trans>Cancel</Trans>
           </Button>
         ) : null
       }

@@ -2,6 +2,11 @@ import { expect, test } from "@playwright/test";
 import type { PluginSubmission } from "@rakazo/contracts";
 import { captureScreenshot, completeOnboarding, makeAdmin, signup } from "../helpers/helpers";
 
+test.afterEach(async ({ page }) => {
+  // A makeAdmin route.fetch can still be in flight when the test finishes.
+  await page.unrouteAll({ behavior: "wait" });
+});
+
 const LOGO = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="8" fill="#888"/></svg>`;
 
 function submission(overrides: Partial<PluginSubmission>): PluginSubmission {

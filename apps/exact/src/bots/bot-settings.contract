@@ -248,7 +248,7 @@ component BotSettings
             SwitchRow(label="Own computer", first=false, checked=(switching == "ownComputer" ? switchingTo : bot.ownComputer),
               enabled=(not switchBusy), native=shares, toggle=flip("ownComputer"), testId="bot-own-computer")
             if bot.offers.includes("briefUpdates") or briefUpdatesLab.enabled
-              SwitchRow(label="Only brief updates while working", first=false,
+              SwitchRow(label="Reply in short texts", first=false,
                 checked=(switching == "briefUpdates" ? switchingTo : bot.briefUpdates),
                 enabled=(not switchBusy), native=shares, toggle=flip("briefUpdates"), testId="bot-brief-updates")
             if bot.offers.includes("readAloud") or autoReadAvailable

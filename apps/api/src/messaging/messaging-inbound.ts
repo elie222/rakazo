@@ -401,6 +401,7 @@ async function prepareDirectEvent(
         outboundSinceInbound: 0,
         lastInboundAt: new Date(),
         dmThreadId: event.threadId,
+        displayName: senderName(event) ?? undefined,
         ...(releasesHeld ? { capReleaseHandle: event.handle } : {}),
       },
     });
@@ -450,7 +451,7 @@ async function prepareDirectEvent(
       provider: event.provider,
       address: event.from,
       dmThreadId: event.threadId,
-      displayName: event.fromLabel ? sanitizeMessagingLabel(event.fromLabel) : null,
+      displayName: senderName(event),
     });
   }
 
@@ -1109,6 +1110,11 @@ export async function teamChatSenderCanWakeMessageRoutines(
   return Boolean(linkedIdentity);
 }
 
+/** The sender's cleaned display name, or null when the app reported none worth showing. */
+function senderName(event: MessagingInboundMessage): string | null {
+  return event.fromLabel ? sanitizeMessagingLabel(event.fromLabel) || null : null;
+}
+
 /**
  * Returns true when the message was exactly a link code that redeemed:
  * the address is now bound to the issuer's chosen bot and a confirmation
@@ -1128,6 +1134,7 @@ async function tryRedeemLinkCode(
       code,
       provider: event.provider,
       address: event.from,
+      displayName: senderName(event),
       dmThreadId: event.threadId,
       spaceId: event.installationSpaceId,
       installationId: event.installationId,

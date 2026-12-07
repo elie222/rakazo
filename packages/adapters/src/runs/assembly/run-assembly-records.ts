@@ -306,6 +306,18 @@ export async function loadRunRecords(
           sourceClientNonce: messagingSource?.clientNonce,
         }))
       : false);
+  const routineItems =
+    run.trigger === "routine" &&
+    run.routineId &&
+    run.routine?.rememberItems &&
+    !run.routine.computerPromptHash &&
+    !ownerComputerRoutine &&
+    !nonOwnerChatRun &&
+    !conversationThread.groupId &&
+    !conversationThread.externalConversationId &&
+    conversationThread.botId === run.botId
+      ? { routineId: run.routineId, spaceId: run.spaceId, botId: run.botId, userId: run.userId }
+      : undefined;
   const replaysToolHistory = runReplaysToolHistory(run.trigger, {
     fromUser: messages.find((message) => message.id === run.sourceMessageId)?.role === "user",
     nonOwnerChat: nonOwnerChatRun,
@@ -368,6 +380,7 @@ export async function loadRunRecords(
   return {
     historyReach,
     ownerComputerRoutine,
+    routineItems,
     origin,
     conversationRun,
     conversationThread,
