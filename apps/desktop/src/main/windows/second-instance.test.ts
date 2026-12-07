@@ -68,7 +68,12 @@ describe("desktop deep-link events", () => {
     const app = new EventEmitter() as EventEmitter & Pick<App, "on">;
     const isOpening = vi.fn(() => false);
     const reopen = vi.fn();
-    const handlers = registerDeepLinkHandlers(app, { initialArgv, isOpening, reopen });
+    const handlers = registerDeepLinkHandlers(app, {
+      initialArgv,
+      isOpening,
+      reopen,
+      onSsoLink: vi.fn(),
+    });
     return {
       ...handlers,
       isOpening,
@@ -173,5 +178,36 @@ describe("desktop deep-link events", () => {
     expect(events.openUrl("rakazo://billing")).not.toHaveBeenCalled();
     expect(win.focus).toHaveBeenCalledOnce();
     expect(win.webContents.loadURL).not.toHaveBeenCalled();
+  });
+
+  it("hands a sign-in return to the browser sign-in, from macOS or a second launch, and raises the window", () => {
+    const app = new EventEmitter() as EventEmitter & Pick<App, "on">;
+    const onSsoLink = vi.fn();
+    registerDeepLinkHandlers(app, {
+      initialArgv: [],
+      isOpening: () => false,
+      reopen: vi.fn(),
+      onSsoLink,
+    });
+    const win = fakeWindow({ isMinimized: () => true });
+    desktop.mainWindow = win;
+    const link = "rakazo://sso?nonce=6f1c&returnTo=https%3A%2F%2Frakazo.example%2Fapp";
+
+    app.emit("open-url", { preventDefault: vi.fn() }, link);
+    app.emit("second-instance", {}, ["Rakazo", link]);
+    expect(onSsoLink).toHaveBeenCalledTimes(2);
+    expect(onSsoLink).toHaveBeenLastCalledWith({
+      nonce: "6f1c",
+      returnTo: "https://rakazo.example/app",
+      error: null,
+      cookie: null,
+    });
+    expect(win.restore).toHaveBeenCalledTimes(2);
+    expect(win.focus).toHaveBeenCalledTimes(2);
+    expect(win.webContents.loadURL).not.toHaveBeenCalled();
+
+    onSsoLink.mockClear();
+    app.emit("open-url", { preventDefault: vi.fn() }, "rakazo://app/bot-1");
+    expect(onSsoLink).not.toHaveBeenCalled();
   });
 });

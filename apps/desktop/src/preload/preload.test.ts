@@ -71,6 +71,7 @@ describe("desktop preload bridge", () => {
       "platform",
       "server",
       "settings",
+      "sso",
       "update",
       "window",
     ]);
@@ -101,6 +102,8 @@ describe("desktop preload bridge", () => {
     expect(invoke).toHaveBeenCalledWith("desktop.locale.set", "es-CL");
     await bridge.oauth.open?.("https://provider.example.com/authorize");
     await bridge.oauth.cancel?.("https://provider.example.com/authorize");
+    await bridge.sso?.open("https://provider.example.com/authorize", "nonce_1");
+    await bridge.sso?.cancel("nonce_1");
     await bridge.monitoring?.enabled();
     await bridge.passkeys?.rpIds();
     await bridge.window.close();
@@ -122,6 +125,8 @@ describe("desktop preload bridge", () => {
       "desktop.locale.set",
       "desktop.oauth.open",
       "desktop.oauth.cancel",
+      "desktop.sso.open",
+      "desktop.sso.cancel",
       "desktop.monitoring.enabled",
       "desktop.passkeys.rpIds",
       "desktop.window.close",
