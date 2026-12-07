@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
+import { i18n } from "@lingui/core";
 import type { ThreadMessage } from "@rakazo/contracts";
-import type { ComponentProps, ReactNode } from "react";
+import type { ComponentProps } from "react";
 import { act } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
@@ -15,22 +16,10 @@ const skills = vi.hoisted(() => ({
 }));
 vi.mock("../../../lib/query/rpc", () => ({ rpc: { skills, artifacts: { get: vi.fn() } } }));
 
-vi.mock("@lingui/core/macro", () => ({
-  plural: (count: number, forms: { one: string; other: string }) =>
-    (count === 1 ? forms.one : forms.other).replace("#", String(count)),
-}));
-
-vi.mock("@lingui/react/macro", () => ({
-  Trans: ({ children }: { children: ReactNode }) => children,
-  useLingui: () => ({
-    i18n: { locale: "en" },
-    t: (strings: TemplateStringsArray, ...values: unknown[]) => String.raw(strings, ...values),
-  }),
-}));
-
 let container: HTMLDivElement;
 let root: Root;
 beforeEach(() => {
+  i18n.loadAndActivate({ locale: "en", messages: {} });
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   // The product card row measures itself to place its arrows.
   vi.stubGlobal(

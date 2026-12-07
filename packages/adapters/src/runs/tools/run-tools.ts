@@ -16,6 +16,11 @@ import { IMAGE_RETURNING_COMPUTER_TOOLS } from "../../models/model-vision.js";
 import { MODEL_CANNOT_SEE_MESSAGE } from "../../models/model-vision.prompt.js";
 import { personalCalendarTools } from "../../personal-calendar/personal-calendar.tool-definition.js";
 import { calendarTool } from "../../personal-calendar/run-calendar-tool.js";
+import {
+  replayRoutineItemResult,
+  runRoutineItemsTool,
+} from "../../routines/items/routine-items.js";
+import { ROUTINE_ITEMS_TOOL } from "../../routines/items/routine-items.tool-definition.js";
 import { strategicInitiativeToolAllowed } from "../../routines/strategic-initiative.js";
 import type { RunContext } from "../assembly/run-context.js";
 import { markReadOutsideContent } from "../assembly/run-context.js";
@@ -67,6 +72,7 @@ const TOOL_HANDLERS = new Map<string, ToolHandler>([
   ...Object.entries(fileTools),
   ...Object.entries(pageTools),
   ...Object.entries(memoryTools),
+  [ROUTINE_ITEMS_TOOL, runRoutineItemsTool],
   [
     READ_MEETING_TRANSCRIPT,
     async (ctx, call) => {
@@ -235,14 +241,7 @@ async function dispatchTool(
     }
     return refused;
   };
-  // Refused before the gate, it read nothing: no site's content entered the run through it. One
-  // whose sites were already recorded keeps them.
-  const refuse = <T>(refused: T, target?: string): T => {
-    ctx.state.resultOrigins ??= new Map();
-    if (!ctx.state.resultOrigins.has(executionId))
-      ctx.state.resultOrigins.set(executionId, new Set());
-    return logRefusal(refused, target);
-  };
+  const refuse = logRefusal;
   if (!strategicInitiativeToolAllowed(name, ctx.run)) {
     return refuse(
       refusal(
@@ -279,6 +278,11 @@ async function dispatchTool(
         "helper_tool_unavailable",
         `${name} is not available to a subagent. Say in your result what the parent should do.`,
       ),
+    );
+  }
+  if (name === ROUTINE_ITEMS_TOOL && !ctx.tools.routineItems) {
+    return refuse(
+      refusal("routine_items_unavailable", "Item tracking is unavailable in this run."),
     );
   }
   if (Object.hasOwn(memoryTools, name) && !ctx.tools.offered.some((tool) => tool.name === name)) {
@@ -323,8 +327,10 @@ async function dispatchTool(
     if (gate.replayed && toolResultTaintsRun(request.name) && !ownProfile) {
       await markReadOutsideContent(ctx, gate.result, {
         ownComputer: ownComputerResult(request.name),
-        byToolName: true,
       });
+    }
+    if (gate.replayed && request.name === ROUTINE_ITEMS_TOOL) {
+      return replayRoutineItemResult(ctx, request.args, executionId, gate.result);
     }
     // A held call may still run and a replayed one already did, so neither read nothing.
     return logRefusal(gate.result, request.name);
@@ -343,7 +349,6 @@ async function dispatchTool(
       if (toolResultTaintsRun(name) && !ownProfile)
         await markReadOutsideContent(ctx, result, {
           ownComputer: ownComputerResult(name),
-          byToolName: true,
         });
     }
   };

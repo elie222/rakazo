@@ -84,7 +84,6 @@ export * from "./credential-providers/external-credentials.js";
 export * from "./credential-providers/external-login-use.js";
 export * from "./credential-providers/external-login-value.js";
 export * from "./credential-providers/provider-logins-sync.js";
-export * from "./credential-providers/strict-login-bot.js";
 export {
   claimDeviceWork,
   deviceWorkScope,
@@ -116,6 +115,8 @@ export * from "./mcp/mcp-connector.js";
 export * from "./mcp/mcp-emulator.js";
 export * from "./mcp/mcp-oauth.js";
 export * from "./mcp/mcp-oauth-default-clients.js";
+export * from "./mcp/mcp-oauth-errors.js";
+export * from "./mcp/mcp-oauth-secrets.js";
 export * from "./mcp/mcp-server-health.js";
 export * from "./mcp/mcp-server-removal.js";
 export * from "./mcp/mcp-server-tool.js";
@@ -145,6 +146,7 @@ export * from "./messaging/messaging-composition.js";
 export * from "./messaging/messaging-context.js";
 export * from "./messaging/messaging-delivery.js";
 export * from "./messaging/messaging-installations.js";
+export * from "./messaging/messaging-outbound-queue.js";
 export * from "./messaging/messaging-platforms.js";
 export * from "./messaging/team-chat/messaging-team-chat-emulator.js";
 export * from "./messaging/team-chat/team-chat.js";

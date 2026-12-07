@@ -34,11 +34,6 @@ vi.mock("../../../lib/query/rpc", () => {
     selectedSpaceId: () => null,
   };
 });
-vi.mock("@lingui/react/macro", () => {
-  const t = (parts: TemplateStringsArray, ...values: unknown[]) =>
-    parts.reduce((text, part, index) => `${text}${index > 0 ? values[index - 1] : ""}${part}`, "");
-  return { useLingui: () => ({ t }), Trans: ({ children }: { children: ReactNode }) => children };
-});
 vi.mock("@rakazo/ui-web", async (importOriginal) => ({
   OptionSelect: (await importOriginal<typeof UiWeb>()).OptionSelect,
   SectionHeading: ({ variant, ...props }: ComponentProps<"h3"> & { variant?: string }) => (
@@ -237,7 +232,7 @@ describe("BotSettings rarely changed settings", () => {
     }
   });
 
-  it("offers brief updates as soon as the account turns that lab on", async () => {
+  it("offers short texts as soon as the account turns that lab on", async () => {
     const onSave = vi.fn<(patch: SavePatch) => Promise<void>>(async () => undefined);
     await renderSettings(onSave);
     expect(container.querySelector('[id$="-brief-updates"]')).toBeNull();

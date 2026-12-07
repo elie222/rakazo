@@ -321,4 +321,53 @@ describe("LocalArtifactStore with content keys", () => {
     await writeFile(file, sealed);
     await expect(store.get(stored.id, context)).rejects.toThrow(/authentication/);
   });
+
+  it("streams writes and reads for sealed and plaintext files and cleans up partial writes", async () => {
+    const { root, store } = await setup();
+    const parts = [new TextEncoder().encode("hello "), new TextEncoder().encode("streamed world")];
+    const streamOf = async function* () {
+      for (const part of parts) yield part;
+    };
+    const sealed = await store.putStream(
+      { name: "clip.m4a", mimeType: "audio/mp4", bytes: streamOf() },
+      { ...context, signal: new AbortController().signal },
+    );
+    expect(sealed.hash).toBe(String("hello streamed world".length));
+    const readSealed: Uint8Array[] = [];
+    for await (const chunk of store.getStream(sealed.id, {
+      ...context,
+      signal: new AbortController().signal,
+    })) {
+      readSealed.push(chunk);
+    }
+    expect(Buffer.concat(readSealed).toString()).toBe("hello streamed world");
+
+    const plainStore = new LocalArtifactStore(root);
+    const plain = await plainStore.putStream(
+      { name: "note.txt", mimeType: "text/plain", bytes: streamOf() },
+      { ...context, signal: new AbortController().signal },
+    );
+    const readPlain: Uint8Array[] = [];
+    for await (const chunk of plainStore.getStream(plain.id, {
+      ...context,
+      signal: new AbortController().signal,
+    })) {
+      readPlain.push(chunk);
+    }
+    expect(Buffer.concat(readPlain).toString()).toBe("hello streamed world");
+
+    const failing = async function* () {
+      yield new TextEncoder().encode("partial");
+      throw new Error("upload aborted");
+    };
+    await expect(
+      store.putStream(
+        { name: "broken.bin", mimeType: "application/octet-stream", bytes: failing() },
+        { ...context, signal: new AbortController().signal },
+      ),
+    ).rejects.toThrow("upload aborted");
+    const files: string[] = [];
+    for await (const entry of store.files()) files.push(entry.id);
+    expect(files.sort()).toEqual([plain.id, sealed.id].sort());
+  });
 });

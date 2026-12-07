@@ -142,8 +142,16 @@ export function voiceForBot(botId: string): Promise<string | undefined> {
   });
 }
 
+let voiceChoices = 0;
+
+/** Counts the voices picked for bots, so speech that looked one up can tell it is stale. */
+export function botVoiceChoices(): number {
+  return voiceChoices;
+}
+
 export function setVoiceForBot(botId: string, voiceId: string): Promise<void> {
   return serialized(async () => {
     saveAssignments({ ...(await loadAssignments()), [botId]: voiceId });
+    voiceChoices += 1;
   });
 }

@@ -1,6 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
 import { COMPUTER_BUSY_ERROR } from "@rakazo/contracts";
-import { errorCode } from "@rakazo/core";
+import { errorCode, isTimeoutError } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import { useCallback, useMemo, useRef, useState } from "react";
 import { rpc } from "../api/api";
@@ -85,7 +85,7 @@ export function useComputerBoot(botId: string | undefined) {
           () => true,
           (err: unknown) => {
             // The server keeps booting after the client stops waiting; the status poll takes over.
-            if (err instanceof Error && err.name === "TimeoutError") return false;
+            if (isTimeoutError(err)) return false;
             throw err;
           },
         );
@@ -95,7 +95,7 @@ export function useComputerBoot(botId: string | undefined) {
       if (!action.isActive()) return false;
       if (takeControl) {
         await rpc("computer/takeover", { botId }).catch(async (err: unknown) => {
-          if (!(err instanceof Error && err.name === "TimeoutError")) throw err;
+          if (!isTimeoutError(err)) throw err;
           // The server may have granted control after the app stopped waiting: ask what it holds.
           const status = await rpc("computer/status", { botId });
           if (!status.controlLeaseId) throw err;
@@ -125,7 +125,7 @@ export function useComputerBoot(botId: string | undefined) {
       setError(
         starting
           ? computerBootErrorDetail(err)
-          : err instanceof Error && err.name === "TimeoutError"
+          : isTimeoutError(err)
             ? t`Request timed out`
             : errorText(err, t`Could not open computer`),
       );

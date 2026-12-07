@@ -73,13 +73,15 @@ lets bots send [saved credentials](./bot-secrets.md) to HTTPS origins on private
 metadata addresses stay blocked. Leave the flag unset on public installs.
 
 Remote MCP servers that use OAuth normally register Rakazo with their provider on the first
-**Connect OAuth**. Some providers only accept a client you create in their console. For those,
-enter the client ID (and secret, for a confidential client) under **Advanced** when adding the
-server, and add the **Redirect URI** shown there (`<your web origin>/mcp/oauth/callback`) to the
-client's allowed redirect URIs. The client is stored encrypted with the server's other
-credentials and survives **Disconnect**; switching to a different client drops the current grant.
-On first use the client is bound to the authorization server the MCP server pointed to, and Rakazo
-refuses to send it anywhere else afterwards. Replacing the client clears the binding.
+**Connect OAuth**. Some providers only accept a client you create in their console. When no
+deployment default client covers the server, plugin and MCP server setup surfaces prompt for the
+client ID (and secret, for a confidential client), show the **Redirect URI**
+(`<your web origin>/mcp/oauth/callback`) to add to the client's allowed redirect URIs, and apply
+required authorization parameters for known issuers. You can also enter or update the client under
+**Advanced** when adding or editing the server. The client is stored encrypted with the server's
+other credentials and survives **Disconnect**; switching to a different client drops the current
+grant. On first use the client is bound to the authorization server the MCP server pointed to, and
+Rakazo refuses to send it anywhere else afterwards. Replacing the client clears the binding.
 
 To avoid entering the same client for every user, an admin adds it once under **Admin → Server
 defaults → MCP OAuth clients**: the authorization server's HTTPS issuer URL, the MCP servers that
@@ -340,8 +342,11 @@ settings so other workspaces can install it. Enable Slack Events API delivery to
 message/history, channel/user lookup, file read and write, and reaction-write scopes it uses;
 reinstall the Slack app after changing scopes. Socket Mode is not used.
 
-In Messaging settings, select **Connect** on the Slack row. The workspace answers as
-the first bot in your default space, whichever space is open. Each Slack workspace
+In Messaging settings, select **Connect** on the Slack row and pick the bot that answers
+in the workspace from the open space. **Change bot** in the workspace's menu moves it,
+channels and their settings included, to another of your bots in that space. A channel's own
+**Bot** setting gives that channel a different bot; **Change bot** moves only the channels
+answering as the workspace's current bot. Each Slack workspace
 belongs to one Rakazo space and one installation owner; installing it from another
 space is rejected. To DM that bot, use **Link DMs** and send the code in a DM to the
 Slack app. Teammates in the same space can link their own bots the same way.

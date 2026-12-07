@@ -1,13 +1,11 @@
-import { ResponseTooLargeError, readResponseWithin, sliceWellFormed } from "@rakazo/core";
-import { bestEffort } from "@rakazo/logging";
+import { ResponseTooLargeError, sliceWellFormed } from "@rakazo/core";
+import type { MemoryHttpResult } from "../../../memory/memory-http.js";
+import { memoryHttpRequest } from "../../../memory/memory-http.js";
 import type { LocalServiceConnection } from "../../../network/local-service-endpoint.js";
 import { fetchLocalService, parseServiceBaseUrl } from "../../../network/local-service-endpoint.js";
 
 const SUPERMEMORY_TIMEOUT_MS = 15_000;
 export const SUPERMEMORY_CLOUD_BASE_URL = "https://api.supermemory.ai";
-
-/** Search responses contain at most five bounded memories plus small metadata. */
-export const MAX_SUPERMEMORY_RESPONSE_BYTES = 1024 * 1024;
 
 /** How many recalled memories a search asks for, and the most that are ever injected into a run. */
 export const MAX_RECALLED_MEMORIES = 5;
@@ -44,11 +42,14 @@ function namespacePath(containerTag: string, suffix = ""): string {
   return `/ns/${encodeURIComponent(containerTag)}${suffix}`;
 }
 
+/** `path` may end in a query string. */
 function requestUrl(baseUrl: string, path: string): string {
   const url = parseServiceBaseUrl(baseUrl);
+  const [pathname = "", search = ""] = path.split("?");
   let base = url.pathname;
   while (base.endsWith("/")) base = base.slice(0, -1);
-  url.pathname = `${base}${path}`;
+  url.pathname = `${base}${pathname}`;
+  url.search = search;
   return url.href;
 }
 
@@ -60,22 +61,30 @@ function isSupermemoryCloud(baseUrl: string): boolean {
   }
 }
 
-async function fetchSupermemory(
+async function supermemoryRequest(
   config: SupermemoryConnectionConfig,
-  url: string,
-  init: RequestInit,
-): Promise<Response> {
-  if (isSupermemoryCloud(config.baseUrl)) return (config.fetch ?? fetch)(url, init);
-  return fetchLocalService(config, url, init);
-}
-
-async function releaseUnreadBody(response: Response): Promise<void> {
-  await bestEffort("cancel unread response body", response.body?.cancel());
-}
-
-function requestSignal(signal?: AbortSignal): AbortSignal {
-  const timeout = AbortSignal.timeout(SUPERMEMORY_TIMEOUT_MS);
-  return signal ? AbortSignal.any([signal, timeout]) : timeout;
+  method: "GET" | "POST" | "DELETE",
+  path: string,
+  options: { body?: unknown; signal?: AbortSignal; readJson?: boolean } = {},
+): Promise<MemoryHttpResult> {
+  let url: string;
+  try {
+    url = requestUrl(config.baseUrl, path);
+  } catch (error) {
+    return { ok: false, read: false, error };
+  }
+  return memoryHttpRequest({
+    url,
+    method,
+    apiKey: config.apiKey,
+    timeoutMs: SUPERMEMORY_TIMEOUT_MS,
+    service: "Supermemory",
+    ...options,
+    fetch: (target, init) =>
+      isSupermemoryCloud(config.baseUrl)
+        ? (config.fetch ?? fetch)(target, init)
+        : fetchLocalService(config, target, init),
+  });
 }
 
 function boundedRecallLimit(limit: number): number {
@@ -86,8 +95,12 @@ function unreachableError(error: unknown): string {
   return `Supermemory is unreachable: ${error instanceof Error ? error.message : String(error)}`;
 }
 
-function authHeaders(config: SupermemoryConnectionConfig): Record<string, string> {
-  return { Authorization: `Bearer ${config.apiKey}`, "Content-Type": "application/json" };
+/** A refused request or a reply that never arrived; a reply too large to read says so. */
+function requestError(result: Extract<MemoryHttpResult, { ok: false }>, action: string): string {
+  if (result.status !== undefined) return `Supermemory ${action} failed: ${result.status}`;
+  return result.error instanceof ResponseTooLargeError
+    ? result.error.message
+    : unreachableError(result.error);
 }
 
 function parseSearchResults(data: unknown, containerTag: string): SupermemoryResult[] {
@@ -126,47 +139,19 @@ export async function searchSupermemory(
   limit = MAX_RECALLED_MEMORIES,
   signal?: AbortSignal,
 ): Promise<SupermemorySearchResponse> {
-  try {
-    const requestAbort = requestSignal(signal);
-    const response = await fetchSupermemory(
-      config,
-      requestUrl(config.baseUrl, namespacePath(containerTag, "/search")),
-      {
-        method: "POST",
-        headers: authHeaders(config),
-        body: JSON.stringify({
-          query,
-          searchMode: "memories",
-          threshold: MIN_RECALL_SIMILARITY,
-          limit: boundedRecallLimit(limit),
-        }),
-        redirect: "error",
-        signal: requestAbort,
-      },
-    );
-    if (!response.ok) {
-      await releaseUnreadBody(response);
-      return { ok: false, error: `Supermemory search failed: ${response.status}` };
-    }
-    return {
-      ok: true,
-      results: parseSearchResults(await readSupermemoryJson(response, requestAbort), containerTag),
-    };
-  } catch (error) {
-    if (error instanceof ResponseTooLargeError) {
-      return { ok: false, error: error.message };
-    }
-    return { ok: false, error: unreachableError(error) };
-  }
-}
-
-async function readSupermemoryJson(response: Response, signal?: AbortSignal): Promise<unknown> {
-  const bytes = await readResponseWithin(response, {
-    maxBytes: MAX_SUPERMEMORY_RESPONSE_BYTES,
-    tooLargeMessage: "Supermemory response is too large.",
+  const result = await supermemoryRequest(config, "POST", namespacePath(containerTag, "/search"), {
+    body: {
+      query,
+      searchMode: "memories",
+      threshold: MIN_RECALL_SIMILARITY,
+      limit: boundedRecallLimit(limit),
+    },
     signal,
+    readJson: true,
   });
-  return JSON.parse(new TextDecoder().decode(bytes));
+  return result.ok
+    ? { ok: true, results: parseSearchResults(result.data, containerTag) }
+    : { ok: false, error: requestError(result, "search") };
 }
 
 export async function searchSupermemoryContainers(
@@ -230,27 +215,12 @@ export async function deleteSupermemoryContainer(
   config: SupermemoryConnectionConfig,
   signal?: AbortSignal,
 ): Promise<SupermemorySaveResponse> {
-  try {
-    const response = await fetchSupermemory(
-      config,
-      requestUrl(config.baseUrl, namespacePath(containerTag)),
-      {
-        method: "DELETE",
-        headers: { Authorization: `Bearer ${config.apiKey}` },
-        redirect: "error",
-        signal: requestSignal(signal),
-      },
-    );
-    try {
-      if (response.ok || response.status === 404) return { ok: true };
-      if (response.status === 403) return { ok: false, error: SUPERMEMORY_DELETE_FORBIDDEN_ERROR };
-      return { ok: false, error: `Supermemory container delete failed: ${response.status}` };
-    } finally {
-      await releaseUnreadBody(response);
-    }
-  } catch (error) {
-    return { ok: false, error: unreachableError(error) };
-  }
+  const result = await supermemoryRequest(config, "DELETE", namespacePath(containerTag), {
+    signal,
+  });
+  if (result.ok || result.status === 404) return { ok: true };
+  if (result.status === 403) return { ok: false, error: SUPERMEMORY_DELETE_FORBIDDEN_ERROR };
+  return { ok: false, error: requestError(result, "container delete") };
 }
 
 /** A memory in one namespace; `null` when that namespace has no memory with this id. */
@@ -262,34 +232,22 @@ export async function getSupermemoryMemory(
 ): Promise<
   { ok: true; value: { memory: string; forgotten: boolean } | null } | { ok: false; error: string }
 > {
-  try {
-    const requestAbort = requestSignal(signal);
-    const response = await fetchSupermemory(
-      config,
-      requestUrl(
-        config.baseUrl,
-        namespacePath(containerTag, `/memories/${encodeURIComponent(id)}`),
-      ),
-      { method: "GET", headers: authHeaders(config), redirect: "error", signal: requestAbort },
-    );
-    if (!response.ok) {
-      await releaseUnreadBody(response);
-      return response.status === 404
-        ? { ok: true, value: null }
-        : { ok: false, error: `Supermemory memory lookup failed: ${response.status}` };
-    }
-    const row = (await readSupermemoryJson(response, requestAbort)) as {
-      memory?: unknown;
-      isForgotten?: unknown;
-    } | null;
-    if (typeof row?.memory !== "string") {
-      return { ok: false, error: "Supermemory returned an invalid memory." };
-    }
-    return { ok: true, value: { memory: row.memory, forgotten: row.isForgotten === true } };
-  } catch (error) {
-    if (error instanceof ResponseTooLargeError) return { ok: false, error: error.message };
-    return { ok: false, error: unreachableError(error) };
+  const result = await supermemoryRequest(
+    config,
+    "GET",
+    namespacePath(containerTag, `/memories/${encodeURIComponent(id)}`),
+    { signal, readJson: true },
+  );
+  if (!result.ok) {
+    return result.status === 404
+      ? { ok: true, value: null }
+      : { ok: false, error: requestError(result, "memory lookup") };
   }
+  const row = result.data as { memory?: unknown; isForgotten?: unknown } | null;
+  if (typeof row?.memory !== "string") {
+    return { ok: false, error: "Supermemory returned an invalid memory." };
+  }
+  return { ok: true, value: { memory: row.memory, forgotten: row.isForgotten === true } };
 }
 
 /** Forgets memories by id. Supermemory only forgets ids inside the namespace in the path. */
@@ -299,45 +257,26 @@ export async function forgetSupermemoryMemories(
   config: SupermemoryConnectionConfig,
   signal?: AbortSignal,
 ): Promise<SupermemorySaveResponse> {
-  try {
-    const requestAbort = requestSignal(signal);
-    const response = await fetchSupermemory(
-      config,
-      requestUrl(config.baseUrl, namespacePath(containerTag, "/memories")),
-      {
-        method: "DELETE",
-        headers: authHeaders(config),
-        body: JSON.stringify({ ids }),
-        redirect: "error",
-        signal: requestAbort,
-      },
-    );
-    if (response.ok) {
-      let body: { errors?: unknown } | null;
-      try {
-        body = (await readSupermemoryJson(response, requestAbort)) as { errors?: unknown } | null;
-      } catch {
-        return { ok: false, error: "Supermemory returned an unreadable forget response." };
-      }
-      const failed = Array.isArray(body?.errors) ? body.errors.length : 0;
-      return failed === 0
-        ? { ok: true }
-        : { ok: false, error: `Supermemory could not forget ${failed} of ${ids.length} memories.` };
+  const result = await supermemoryRequest(
+    config,
+    "DELETE",
+    namespacePath(containerTag, "/memories"),
+    { body: { ids }, signal, readJson: true },
+  );
+  if (!result.ok) {
+    if (result.status === 403) {
+      return { ok: false, error: "Supermemory refused to forget: the API key cannot write here." };
     }
-    try {
-      if (response.status === 403) {
-        return {
-          ok: false,
-          error: "Supermemory refused to forget: the API key cannot write here.",
-        };
-      }
-      return { ok: false, error: `Supermemory forget failed: ${response.status}` };
-    } finally {
-      await releaseUnreadBody(response);
+    if (result.status === undefined && result.read) {
+      return { ok: false, error: "Supermemory returned an unreadable forget response." };
     }
-  } catch (error) {
-    return { ok: false, error: unreachableError(error) };
+    return { ok: false, error: requestError(result, "forget") };
   }
+  const body = result.data as { errors?: unknown } | null;
+  const failed = Array.isArray(body?.errors) ? body.errors.length : 0;
+  return failed === 0
+    ? { ok: true }
+    : { ok: false, error: `Supermemory could not forget ${failed} of ${ids.length} memories.` };
 }
 
 export async function saveSupermemoryMemory(
@@ -350,29 +289,13 @@ export async function saveSupermemoryMemory(
   if (!memory) {
     return { ok: false, error: "Supermemory save skipped: memory content is empty." };
   }
-  try {
-    const response = await fetchSupermemory(
-      config,
-      requestUrl(config.baseUrl, namespacePath(containerTag, "/document")),
-      {
-        method: "POST",
-        headers: authHeaders(config),
-        body: JSON.stringify({ content: memory, dreaming: "instant" }),
-        redirect: "error",
-        signal: requestSignal(signal),
-      },
-    );
-    try {
-      if (!response.ok) {
-        return { ok: false, error: `Supermemory save failed: ${response.status}` };
-      }
-      return { ok: true };
-    } finally {
-      await releaseUnreadBody(response);
-    }
-  } catch (error) {
-    return { ok: false, error: unreachableError(error) };
-  }
+  const result = await supermemoryRequest(
+    config,
+    "POST",
+    namespacePath(containerTag, "/document"),
+    { body: { content: memory, dreaming: "instant" }, signal },
+  );
+  return result.ok ? { ok: true } : { ok: false, error: requestError(result, "save") };
 }
 
 export async function saveSupermemoryMemoryToContainers(
@@ -404,24 +327,13 @@ export async function saveSupermemoryMemoryToContainers(
 export async function probeSupermemory(
   config: SupermemoryConnectionConfig,
 ): Promise<SupermemoryProbeResponse> {
-  try {
-    const url = new URL(requestUrl(config.baseUrl, "/namespaces"));
-    url.searchParams.set("limit", "1");
-    const response = await fetchSupermemory(config, url.href, {
-      method: "GET",
-      headers: authHeaders(config),
-      redirect: "error",
-      signal: AbortSignal.timeout(SUPERMEMORY_TIMEOUT_MS),
-    });
-    try {
-      if (!response.ok) {
-        return { ok: false, error: `Supermemory rejected the connection: ${response.status}` };
-      }
-      return { ok: true };
-    } finally {
-      await releaseUnreadBody(response);
-    }
-  } catch (error) {
-    return { ok: false, error: unreachableError(error) };
-  }
+  const result = await supermemoryRequest(config, "GET", "/namespaces?limit=1");
+  if (result.ok) return { ok: true };
+  return {
+    ok: false,
+    error:
+      result.status === undefined
+        ? unreachableError(result.error)
+        : `Supermemory rejected the connection: ${result.status}`,
+  };
 }
