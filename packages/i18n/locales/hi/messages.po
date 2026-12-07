@@ -413,7 +413,7 @@ msgstr "{daysBehind, plural, one {यह सर्वर {latestRelease} से 
 
 #: apps/mobile/lib/api/server-menu.ts
 msgid "{email} on {server}"
-msgstr ""
+msgstr "{server} पर {email}"
 
 #: apps/mobile/components/thread/message-bubble.tsx
 msgid "{from} messaged {to}"
@@ -601,7 +601,7 @@ msgstr "{name}, दूसरे संगठन में अपठित चै
 
 #: apps/mobile/app/(settings)/account.tsx
 msgid "{name}: account settings, switch or add accounts"
-msgstr ""
+msgstr "{name}: खाता सेटिंग्स, खाते स्विच करें या जोड़ें"
 
 #: packages/i18n/src/computer-usage.ts
 msgid "{name}’s computer"
@@ -1031,7 +1031,7 @@ msgstr "थोड़ा-थोड़ा सब कुछ"
 #: apps/mobile/app/(settings)/labs.tsx
 #: apps/web/src/pages/settings/LabsSettingsPanel.tsx
 msgid "A bot setting to reply in a few short messages, like texting, with its working kept out of the chat"
-msgstr ""
+msgstr "बॉट सेटिंग जो टेक्स्ट मैसेज की तरह कुछ छोटे संदेशों में जवाब देती है, और उसका काम चैट से बाहर रखती है"
 
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "A command's output"
@@ -1130,15 +1130,15 @@ msgstr "{name} का खाता मेन्यू"
 
 #: apps/mobile/app/(settings)/account.tsx
 msgid "Account settings"
-msgstr ""
+msgstr "खाता सेटिंग्स"
 
 #: apps/mobile/components/inbox/server-menu.tsx
 msgid "Account: {title}"
-msgstr ""
+msgstr "खाता: {title}"
 
 #: apps/mobile/components/inbox/server-menu.tsx
 msgid "Account: {title}, unread chats in another organization"
-msgstr ""
+msgstr "खाता: {title}, दूसरे संगठन में अपठित चैट"
 
 #: apps/mobile/components/integrations/integration-detail.tsx
 msgid "Accounts"
@@ -1275,12 +1275,12 @@ msgstr "आवाज़ सेटिंग्स में आवाज़ प�
 
 #: apps/web/src/pages/shell/sidebar/shell-sidebar.tsx
 msgid "Add account"
-msgstr ""
+msgstr "खाता जोड़ें"
 
 #: apps/mobile/app/(settings)/account.tsx
 #: apps/mobile/components/inbox/server-menu.tsx
 msgid "Add account…"
-msgstr ""
+msgstr "खाता जोड़ें…"
 
 #: apps/mobile/lib/models/model-settings.ts
 msgid "Add an AI model to keep chatting"
@@ -1307,7 +1307,7 @@ msgstr "एक और {name} जोड़ें"
 
 #: apps/web/src/pages/shell/sidebar/sidebar-footer.tsx
 msgid "Add another account"
-msgstr ""
+msgstr "दूसरा खाता जोड़ें"
 
 #: apps/mobile/lib/personal-calendar/device-calendar.ts
 msgid "Add calendar event?"
@@ -2061,7 +2061,7 @@ msgstr "पहले इस बॉट को एक MCP सर्वर अस�
 
 #: packages/i18n/src/phone-call.ts
 msgid "Assistant"
-msgstr ""
+msgstr "असिस्टेंट"
 
 #: packages/i18n/src/cron.ts
 msgid "at {time}"
@@ -2212,7 +2212,7 @@ msgstr "पीछे या आगे"
 
 #: apps/mobile/app/sign-in.tsx
 msgid "Back to {email}"
-msgstr ""
+msgstr "{email} पर वापस जाएँ"
 
 #: apps/web/src/components/pages/PageNotice.tsx
 msgid "Back to chat"
@@ -2552,19 +2552,19 @@ msgstr "वापस कॉल करें"
 
 #: packages/i18n/src/phone-call.ts
 msgid "Call ended"
-msgstr ""
+msgstr "कॉल समाप्त"
 
 #: packages/i18n/src/phone-call.ts
 msgid "Call ended · {minutes} min"
-msgstr ""
+msgstr "कॉल समाप्त · {minutes} मिनट"
 
 #: packages/i18n/src/phone-call.ts
 msgid "Call ended · {total} sec"
-msgstr ""
+msgstr "कॉल समाप्त · {total} सेकंड"
 
 #: packages/i18n/src/phone-call.ts
 msgid "Call failed"
-msgstr ""
+msgstr "कॉल विफल"
 
 #: apps/mobile/app/(settings)/voice.tsx
 msgid "Call greeting"
@@ -2578,7 +2578,7 @@ msgstr "कॉल ध्वनियाँ"
 #: apps/mobile/components/cards/PhoneCallCard.tsx
 #: apps/web/src/components/phone-calls/PhoneCallCard.tsx
 msgid "Call to {0}"
-msgstr ""
+msgstr "{0} को कॉल"
 
 #. placeholder {0}: call.botName
 #: apps/web/src/components/call/CallCard.tsx
@@ -3148,7 +3148,7 @@ msgstr "क्लाइंट ID"
 #: apps/mobile/components/integrations/mcp-oauth-client-setup.tsx
 #: apps/web/src/components/integrations/McpOAuthClientSetup.tsx
 msgid "Client secret"
-msgstr ""
+msgstr "क्लाइंट सीक्रेट"
 
 #: apps/mobile/components/integrations/mcp-oauth-client-setup.tsx
 #: apps/web/src/components/integrations/McpDefaultClientsSettings.tsx
@@ -3835,7 +3835,7 @@ msgstr "डायग्राम स्रोत कॉपी करें"
 #: apps/mobile/components/thread/message-row.tsx
 #: apps/web/src/pages/shell/chat/message-hover-actions.tsx
 msgid "Copy id"
-msgstr ""
+msgstr "ID कॉपी करें"
 
 #: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
 #: apps/web/src/components/spaces/SpaceMembersSettings.tsx
@@ -3867,7 +3867,7 @@ msgstr "प्रॉम्प्ट कॉपी करें"
 #: apps/mobile/components/integrations/mcp-oauth-client-setup.tsx
 #: apps/web/src/components/integrations/McpOAuthClientSetup.tsx
 msgid "Copy redirect URI"
-msgstr ""
+msgstr "रीडायरेक्ट URI कॉपी करें"
 
 #: apps/mobile/app/page-share.tsx
 #: apps/web/src/components/pages/PagePeople.tsx
@@ -3892,7 +3892,7 @@ msgstr "जोड़ा नहीं जा सका"
 
 #: apps/mobile/components/inbox/account-switching.ts
 msgid "Could not add an account"
-msgstr ""
+msgstr "खाता नहीं जोड़ा जा सका"
 
 #: apps/web/src/pages/integrations/McpServersOverlay.tsx
 msgid "Could not add MCP server"
@@ -4280,7 +4280,7 @@ msgstr "टूल सक्षम नहीं हो सके"
 #: apps/mobile/components/cards/PhoneCallCard.tsx
 #: apps/web/src/components/phone-calls/PhoneCallCard.tsx
 msgid "Could not end the call"
-msgstr ""
+msgstr "कॉल समाप्त नहीं की जा सकी"
 
 #: apps/mobile/lib/thread/chat-export.ts
 #: apps/web/src/pages/shell/chat/chat-context-menu.tsx
@@ -5005,7 +5005,7 @@ msgstr "वह भेजा नहीं जा सका"
 #: apps/mobile/components/cards/PhoneCallCard.tsx
 #: apps/web/src/components/phone-calls/PhoneCallCard.tsx
 msgid "Could not send the message"
-msgstr ""
+msgstr "संदेश नहीं भेजा जा सका"
 
 #: apps/mobile/components/media/audio-attachment.tsx
 #: apps/mobile/components/media/video-attachment.tsx
@@ -5058,7 +5058,7 @@ msgstr "साइन आउट नहीं हो सका"
 
 #: apps/mobile/lib/auth/api-auth.ts
 msgid "Could not sign out of every account"
-msgstr ""
+msgstr "हर खाते से साइन आउट नहीं किया जा सका"
 
 #: packages/i18n/src/image-skip.ts
 msgid "Could not skip image"
@@ -5119,7 +5119,7 @@ msgstr "{failedNames} को बदला नहीं जा सका। फ�
 
 #: apps/mobile/components/inbox/account-switching.ts
 msgid "Could not switch accounts"
-msgstr ""
+msgstr "खाते स्विच नहीं किए जा सके"
 
 #: apps/mobile/app/computer.tsx
 msgid "Could not switch computer"
@@ -5333,12 +5333,12 @@ msgstr "बनाएं"
 #. placeholder {0}: hint.name
 #: apps/web/src/components/integrations/McpOAuthClientSetup.tsx
 msgid "Create {0} OAuth client"
-msgstr ""
+msgstr "{0} OAuth क्लाइंट बनाएँ"
 
 #: apps/mobile/app/(settings)/mcp-server.tsx
 #: apps/mobile/components/integrations/mcp-oauth-client-setup.tsx
 msgid "Create {name} OAuth client"
-msgstr ""
+msgstr "{name} OAuth क्लाइंट बनाएँ"
 
 #: apps/mobile/components/integrations/add-custom-integration.tsx
 #: apps/web/src/pages/plugins/source-form.tsx
@@ -6227,7 +6227,7 @@ msgstr "नाम संपादित करें"
 #: apps/mobile/app/(settings)/plugin.tsx
 #: apps/web/src/components/integrations/plugin-marketplace.tsx
 msgid "Edit OAuth client"
-msgstr ""
+msgstr "OAuth क्लाइंट संपादित करें"
 
 #: apps/web/src/pages/shell/chat/bot-context-menu.tsx
 msgid "Edit Profile"
@@ -6302,7 +6302,7 @@ msgstr "रूटीन \"{name}\" सक्षम किया गया"
 #: apps/mobile/components/cards/PhoneCallCard.tsx
 #: apps/web/src/components/phone-calls/PhoneCallCard.tsx
 msgid "End call"
-msgstr ""
+msgstr "कॉल समाप्त करें"
 
 #: apps/mobile/components/routines/routine-end-date.tsx
 msgid "End date"
@@ -6311,7 +6311,7 @@ msgstr "समाप्ति तिथि"
 #: apps/mobile/components/cards/PhoneCallCard.tsx
 #: apps/web/src/components/phone-calls/PhoneCallCard.tsx
 msgid "End this call?"
-msgstr ""
+msgstr "यह कॉल समाप्त करें?"
 
 #: apps/web/src/components/computers/ComputerProviderSettings.tsx
 msgid "End user ID"
@@ -7322,7 +7322,7 @@ msgstr "इम्पोर्ट हो रहा है…"
 
 #: packages/i18n/src/phone-call.ts
 msgid "In call · {clock}"
-msgstr ""
+msgstr "कॉल पर · {clock}"
 
 #: apps/mobile/lib/board/board.ts
 #: apps/web/src/pages/space/ticket-status.ts
@@ -7825,7 +7825,7 @@ msgstr "सीमा"
 
 #: packages/i18n/src/phone-call.ts
 msgid "Line busy"
-msgstr ""
+msgstr "लाइन व्यस्त है"
 
 #: packages/i18n/src/search.ts
 msgid "Link"
@@ -8031,7 +8031,7 @@ msgstr "लॉग आउट"
 
 #: apps/web/src/pages/shell/sidebar/sidebar-footer.tsx
 msgid "Log out of all accounts"
-msgstr ""
+msgstr "सभी खातों से लॉग आउट करें"
 
 #: apps/mobile/components/vault/credential-provider-sheets.tsx
 #: apps/mobile/lib/vault/vault.ts
@@ -8407,7 +8407,7 @@ msgstr "दूसरे एजेंट का संदेश"
 #: apps/mobile/components/cards/PhoneCallCard.tsx
 #: apps/web/src/components/phone-calls/PhoneCallCard.tsx
 msgid "Message the AI on the call"
-msgstr ""
+msgstr "कॉल पर AI को संदेश भेजें"
 
 #: apps/mobile/components/thread/thread-screen.tsx
 #: apps/web/src/pages/shell/composer/composer.tsx
@@ -8988,7 +8988,7 @@ msgstr "कोई AI सेवा कॉन्फ़िगर नहीं ह�
 
 #: packages/i18n/src/phone-call.ts
 msgid "No answer"
-msgstr ""
+msgstr "कोई जवाब नहीं"
 
 #: apps/mobile/app/(settings)/integrations.tsx
 #: apps/mobile/components/integrations/integration-catalog-search.tsx
@@ -9408,7 +9408,7 @@ msgstr "OAuth क्लाइंट"
 
 #: apps/web/src/pages/plugins/source-form.tsx
 msgid "OAuth client (optional)"
-msgstr ""
+msgstr "OAuth क्लाइंट (वैकल्पिक)"
 
 #: apps/mobile/app/(settings)/mcp-server.tsx
 #: apps/web/src/pages/integrations/McpServerForm.tsx
@@ -9458,7 +9458,7 @@ msgstr "{day} तारीख को {time} पर"
 
 #: packages/i18n/src/phone-call.ts
 msgid "On hold · {clock}"
-msgstr ""
+msgstr "होल्ड पर · {clock}"
 
 #: packages/i18n/src/cron.ts
 msgid "on the 1st at {time}"
@@ -9550,7 +9550,7 @@ msgstr "{0} खोलें"
 #: apps/mobile/app/(settings)/messaging.tsx
 #: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
 msgid "Open {app}"
-msgstr ""
+msgstr "{app} खोलें"
 
 #: apps/mobile/app/(settings)/model-connection.tsx
 #: apps/web/src/components/models/SubscriptionSignInSteps.tsx
@@ -10458,7 +10458,7 @@ msgstr "5 में से {0} रेटिंग"
 
 #: packages/i18n/src/phone-call.ts
 msgid "Reached the time limit"
-msgstr ""
+msgstr "समय सीमा पूरी हो गई"
 
 #: apps/mobile/components/thread/message-row.tsx
 #: apps/web/src/pages/shell/chat/message-hover-actions.tsx
@@ -10731,7 +10731,7 @@ msgstr "फिर से लोड करें"
 #: apps/mobile/app/routine.tsx
 #: apps/web/src/pages/routines/routine-editor/model-settings.tsx
 msgid "Remember reported and skipped items"
-msgstr ""
+msgstr "रिपोर्ट किए गए और छोड़े गए आइटम याद रखें"
 
 #: apps/mobile/components/integrations/add-custom-integration.tsx
 msgid "Remote MCP server"
@@ -11059,7 +11059,7 @@ msgstr "जवाब रद्द किया गया"
 #: apps/mobile/app/bot-settings.tsx
 #: apps/web/src/pages/shell/bots/bot-panel.tsx
 msgid "Reply in short texts"
-msgstr ""
+msgstr "छोटे संदेशों में जवाब दें"
 
 #: apps/web/src/pages/shell/composer/composer.tsx
 msgid "Replying to {replyName}"
@@ -11168,7 +11168,7 @@ msgstr "Responses"
 
 #: apps/web/src/pages/shell/computers/use-computer-controls.tsx
 msgid "Restart computer"
-msgstr ""
+msgstr "कंप्यूटर रीस्टार्ट करें"
 
 #: apps/web/src/components/DesktopUpdates.tsx
 msgid "Restart to update"
@@ -11205,12 +11205,12 @@ msgstr "{savedAt} की फ़ाइलें बहाल करें?"
 #: apps/web/src/components/computers/ComputerMaintenanceActions.tsx
 #: apps/web/src/components/computers/ComputerUpdateProgress.tsx
 msgid "Restore last save"
-msgstr ""
+msgstr "आखिरी सेव बहाल करें"
 
 #: apps/mobile/components/computers/computer-maintenance-actions.tsx
 #: apps/web/src/components/computers/ComputerMaintenanceActions.tsx
 msgid "Restore last save?"
-msgstr ""
+msgstr "आखिरी सेव बहाल करें?"
 
 #: apps/mobile/lib/board/board-list.ios.tsx
 #: apps/mobile/lib/board/board-list.tsx
@@ -12174,7 +12174,7 @@ msgstr "मेहमानों के साथ शेयर किया ग�
 #: apps/mobile/app/(settings)/labs.tsx
 #: apps/web/src/pages/settings/LabsSettingsPanel.tsx
 msgid "Short texts"
-msgstr ""
+msgstr "छोटे संदेश"
 
 #: apps/mobile/components/vault/vault-item-sheet.tsx
 #: apps/web/src/components/vault/VaultItemDetail.tsx
@@ -12359,11 +12359,11 @@ msgstr "फिर भी साइन आउट करें"
 #. placeholder {0}: droppedAccount.email
 #: apps/web/src/pages/shell/sidebar/shell-sidebar.tsx
 msgid "Sign out of {0}?"
-msgstr ""
+msgstr "{0} से साइन आउट करें?"
 
 #: apps/mobile/app/(settings)/account.tsx
 msgid "Sign out of all accounts"
-msgstr ""
+msgstr "सभी खातों से साइन आउट करें"
 
 #: apps/mobile/app/sign-in.tsx
 #: apps/web/src/pages/auth/Auth.tsx
@@ -12961,12 +12961,12 @@ msgstr "बदलें"
 
 #: apps/mobile/components/inbox/server-menu.tsx
 msgid "Switch accounts or servers"
-msgstr ""
+msgstr "खाते या सर्वर स्विच करें"
 
 #. placeholder {0}: email ?? name
 #: apps/web/src/pages/shell/sidebar/sidebar-footer.tsx
 msgid "Switch accounts, signed in as {0}"
-msgstr ""
+msgstr "खाते स्विच करें, {0} के रूप में साइन इन है"
 
 #: apps/mobile/lib/thread/send/unsent-send-warning.ts
 msgid "Switch anyway"
@@ -12979,7 +12979,7 @@ msgstr "मॉडल बदलें"
 #. placeholder {0}: email ?? name
 #: apps/web/src/pages/shell/sidebar/sidebar-footer.tsx
 msgid "Switch servers, signed in as {0}"
-msgstr ""
+msgstr "सर्वर स्विच करें, {0} के रूप में साइन इन है"
 
 #: apps/mobile/app/(settings)/billing.tsx
 msgid "Switch to {name}?"
@@ -13007,7 +13007,7 @@ msgstr "वार्षिक पर जाएं?"
 
 #: apps/mobile/lib/thread/send/unsent-send-warning.ts
 msgid "Switching accounts deletes unsent messages."
-msgstr ""
+msgstr "खाते स्विच करने से न भेजे गए संदेश डिलीट हो जाते हैं।"
 
 #: apps/mobile/lib/thread/send/unsent-send-warning.ts
 msgid "Switching servers deletes unsent messages."
@@ -13041,11 +13041,11 @@ msgstr "नियंत्रण लें"
 
 #: apps/mobile/app/(settings)/messaging.tsx
 msgid "Tap Start within 10 minutes, or send {code} to {address}."
-msgstr ""
+msgstr "10 मिनट के भीतर शुरू करें पर टैप करें, या {address} पर {code} भेजें।"
 
 #: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
 msgid "Tap Start within 10 minutes, or send <0>{code}</0> to <1>{address}</1>."
-msgstr ""
+msgstr "10 मिनट के भीतर शुरू करें पर टैप करें, या <1>{address}</1> पर <0>{code}</0> भेजें।"
 
 #: apps/mobile/components/media/inline-image-attachment.tsx
 msgid "Tap to open"
@@ -13176,7 +13176,7 @@ msgstr "ब्राउज़र बार-बार माइक्रोफ़
 #: apps/mobile/components/cards/PhoneCallCard.tsx
 #: apps/web/src/components/phone-calls/PhoneCallCard.tsx
 msgid "The caller needs:"
-msgstr ""
+msgstr "कॉल करने वाले को चाहिए:"
 
 #: apps/web/src/components/computers/ComputerHomeVersions.tsx
 msgid "The computer gets the files from the chosen time when it next starts. Its current files stay restorable."
@@ -13189,7 +13189,7 @@ msgstr "अगली बार शुरू होने पर कंप्य�
 #: apps/mobile/components/computers/computer-maintenance-actions.tsx
 #: apps/web/src/components/computers/ComputerMaintenanceActions.tsx
 msgid "The computer goes back to its last saved workspace. Unsaved work is lost."
-msgstr ""
+msgstr "कंप्यूटर अपने आखिरी सहेजे गए कार्यक्षेत्र पर लौट जाता है। बिना सहेजा गया काम खो जाता है।"
 
 #: packages/i18n/src/bot-removal.ts
 msgid "The group {names} will be deleted too, including its messages, files, and pages."
@@ -13312,7 +13312,7 @@ msgstr "उनका अपना मॉडल हटा दिया गया 
 
 #: packages/i18n/src/phone-call.ts
 msgid "Them"
-msgstr ""
+msgstr "सामने वाला"
 
 #: apps/web/src/pages/shell/bots/use-agent-import-source.ts
 msgid "These files are too large to import."
@@ -14928,7 +14928,7 @@ msgstr "आप यह विंडो बंद कर सकते हैं।
 
 #: apps/web/src/pages/shell/sidebar/shell-sidebar.tsx
 msgid "You can stay signed in to up to {MAX_SIGNED_IN_ACCOUNTS} accounts. Adding another signs out of the one you used longest ago."
-msgstr ""
+msgstr "आप अधिकतम {MAX_SIGNED_IN_ACCOUNTS} खातों में साइन इन रह सकते हैं। एक और जोड़ने पर उस खाते से साइन आउट हो जाएगा जिसका उपयोग आपने सबसे लंबे समय से नहीं किया है।"
 
 #: apps/web/src/components/call/VoiceChatCard.tsx
 msgid "You declined"
@@ -14936,7 +14936,7 @@ msgstr "आपने कॉल अस्वीकार की"
 
 #: packages/i18n/src/phone-call.ts
 msgid "You ended the call"
-msgstr ""
+msgstr "आपने कॉल समाप्त की"
 
 #: apps/mobile/app/invite.tsx
 #: apps/web/src/components/spaces/InviteDialog.tsx

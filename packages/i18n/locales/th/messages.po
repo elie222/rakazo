@@ -407,7 +407,7 @@ msgstr "{daysBehind, plural, other {เซิร์ฟเวอร์นี้�
 
 #: apps/mobile/lib/api/server-menu.ts
 msgid "{email} on {server}"
-msgstr ""
+msgstr "{email} บน {server}"
 
 #: apps/mobile/components/thread/message-bubble.tsx
 msgid "{from} messaged {to}"
@@ -595,7 +595,7 @@ msgstr "{name} มีแชทที่ยังไม่ได้อ่าน�
 
 #: apps/mobile/app/(settings)/account.tsx
 msgid "{name}: account settings, switch or add accounts"
-msgstr ""
+msgstr "{name}: การตั้งค่าบัญชี สลับหรือเพิ่มบัญชี"
 
 #: packages/i18n/src/computer-usage.ts
 msgid "{name}’s computer"
@@ -1025,7 +1025,7 @@ msgstr "ครบทุกด้าน"
 #: apps/mobile/app/(settings)/labs.tsx
 #: apps/web/src/pages/settings/LabsSettingsPanel.tsx
 msgid "A bot setting to reply in a few short messages, like texting, with its working kept out of the chat"
-msgstr ""
+msgstr "การตั้งค่าบอทให้ตอบเป็นข้อความสั้น ๆ ไม่กี่ข้อความเหมือนส่งข้อความหากัน โดยไม่แสดงขั้นตอนการทำงานในแชท"
 
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "A command's output"
@@ -1124,15 +1124,15 @@ msgstr "เมนูบัญชีของ {name}"
 
 #: apps/mobile/app/(settings)/account.tsx
 msgid "Account settings"
-msgstr ""
+msgstr "การตั้งค่าบัญชี"
 
 #: apps/mobile/components/inbox/server-menu.tsx
 msgid "Account: {title}"
-msgstr ""
+msgstr "บัญชี: {title}"
 
 #: apps/mobile/components/inbox/server-menu.tsx
 msgid "Account: {title}, unread chats in another organization"
-msgstr ""
+msgstr "บัญชี: {title} มีแชทที่ยังไม่ได้อ่านในองค์กรอื่น"
 
 #: apps/mobile/components/integrations/integration-detail.tsx
 msgid "Accounts"
@@ -1269,12 +1269,12 @@ msgstr "เพิ่ม key ของผู้ให้บริการเส�
 
 #: apps/web/src/pages/shell/sidebar/shell-sidebar.tsx
 msgid "Add account"
-msgstr ""
+msgstr "เพิ่มบัญชี"
 
 #: apps/mobile/app/(settings)/account.tsx
 #: apps/mobile/components/inbox/server-menu.tsx
 msgid "Add account…"
-msgstr ""
+msgstr "เพิ่มบัญชี…"
 
 #: apps/mobile/lib/models/model-settings.ts
 msgid "Add an AI model to keep chatting"
@@ -1301,7 +1301,7 @@ msgstr "เพิ่ม {name} อีก"
 
 #: apps/web/src/pages/shell/sidebar/sidebar-footer.tsx
 msgid "Add another account"
-msgstr ""
+msgstr "เพิ่มบัญชีอื่น"
 
 #: apps/mobile/lib/personal-calendar/device-calendar.ts
 msgid "Add calendar event?"
@@ -2055,7 +2055,7 @@ msgstr "กำหนดเซิร์ฟเวอร์ MCP ให้บอท�
 
 #: packages/i18n/src/phone-call.ts
 msgid "Assistant"
-msgstr ""
+msgstr "ผู้ช่วย"
 
 #: packages/i18n/src/cron.ts
 msgid "at {time}"
@@ -2206,7 +2206,7 @@ msgstr "ย้อนกลับหรือไปข้างหน้า"
 
 #: apps/mobile/app/sign-in.tsx
 msgid "Back to {email}"
-msgstr ""
+msgstr "กลับไปที่ {email}"
 
 #: apps/web/src/components/pages/PageNotice.tsx
 msgid "Back to chat"
@@ -2546,19 +2546,19 @@ msgstr "โทรกลับ"
 
 #: packages/i18n/src/phone-call.ts
 msgid "Call ended"
-msgstr ""
+msgstr "สิ้นสุดการโทรแล้ว"
 
 #: packages/i18n/src/phone-call.ts
 msgid "Call ended · {minutes} min"
-msgstr ""
+msgstr "สิ้นสุดการโทรแล้ว · {minutes} นาที"
 
 #: packages/i18n/src/phone-call.ts
 msgid "Call ended · {total} sec"
-msgstr ""
+msgstr "สิ้นสุดการโทรแล้ว · {total} วินาที"
 
 #: packages/i18n/src/phone-call.ts
 msgid "Call failed"
-msgstr ""
+msgstr "โทรไม่สำเร็จ"
 
 #: apps/mobile/app/(settings)/voice.tsx
 msgid "Call greeting"
@@ -2572,7 +2572,7 @@ msgstr "เสียงในการโทร"
 #: apps/mobile/components/cards/PhoneCallCard.tsx
 #: apps/web/src/components/phone-calls/PhoneCallCard.tsx
 msgid "Call to {0}"
-msgstr ""
+msgstr "โทรหา {0}"
 
 #. placeholder {0}: call.botName
 #: apps/web/src/components/call/CallCard.tsx
@@ -3142,7 +3142,7 @@ msgstr "Client ID"
 #: apps/mobile/components/integrations/mcp-oauth-client-setup.tsx
 #: apps/web/src/components/integrations/McpOAuthClientSetup.tsx
 msgid "Client secret"
-msgstr ""
+msgstr "Client secret"
 
 #: apps/mobile/components/integrations/mcp-oauth-client-setup.tsx
 #: apps/web/src/components/integrations/McpDefaultClientsSettings.tsx
@@ -3829,7 +3829,7 @@ msgstr "คัดลอกซอร์สไดอะแกรม"
 #: apps/mobile/components/thread/message-row.tsx
 #: apps/web/src/pages/shell/chat/message-hover-actions.tsx
 msgid "Copy id"
-msgstr ""
+msgstr "คัดลอก ID"
 
 #: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
 #: apps/web/src/components/spaces/SpaceMembersSettings.tsx
@@ -3861,7 +3861,7 @@ msgstr "คัดลอกพรอมต์"
 #: apps/mobile/components/integrations/mcp-oauth-client-setup.tsx
 #: apps/web/src/components/integrations/McpOAuthClientSetup.tsx
 msgid "Copy redirect URI"
-msgstr ""
+msgstr "คัดลอก Redirect URI"
 
 #: apps/mobile/app/page-share.tsx
 #: apps/web/src/components/pages/PagePeople.tsx
@@ -3886,7 +3886,7 @@ msgstr "เพิ่มไม่สำเร็จ"
 
 #: apps/mobile/components/inbox/account-switching.ts
 msgid "Could not add an account"
-msgstr ""
+msgstr "เพิ่มบัญชีไม่สำเร็จ"
 
 #: apps/web/src/pages/integrations/McpServersOverlay.tsx
 msgid "Could not add MCP server"
@@ -4274,7 +4274,7 @@ msgstr "เปิดใช้เครื่องมือไม่สำเร
 #: apps/mobile/components/cards/PhoneCallCard.tsx
 #: apps/web/src/components/phone-calls/PhoneCallCard.tsx
 msgid "Could not end the call"
-msgstr ""
+msgstr "วางสายไม่สำเร็จ"
 
 #: apps/mobile/lib/thread/chat-export.ts
 #: apps/web/src/pages/shell/chat/chat-context-menu.tsx
@@ -4999,7 +4999,7 @@ msgstr "ส่งไม่สำเร็จ"
 #: apps/mobile/components/cards/PhoneCallCard.tsx
 #: apps/web/src/components/phone-calls/PhoneCallCard.tsx
 msgid "Could not send the message"
-msgstr ""
+msgstr "ส่งข้อความไม่สำเร็จ"
 
 #: apps/mobile/components/media/audio-attachment.tsx
 #: apps/mobile/components/media/video-attachment.tsx
@@ -5052,7 +5052,7 @@ msgstr "ออกจากระบบไม่สำเร็จ"
 
 #: apps/mobile/lib/auth/api-auth.ts
 msgid "Could not sign out of every account"
-msgstr ""
+msgstr "ออกจากระบบบางบัญชีไม่สำเร็จ"
 
 #: packages/i18n/src/image-skip.ts
 msgid "Could not skip image"
@@ -5113,7 +5113,7 @@ msgstr "สลับ {failedNames} ไม่สำเร็จ ลองอี�
 
 #: apps/mobile/components/inbox/account-switching.ts
 msgid "Could not switch accounts"
-msgstr ""
+msgstr "สลับบัญชีไม่สำเร็จ"
 
 #: apps/mobile/app/computer.tsx
 msgid "Could not switch computer"
@@ -5327,12 +5327,12 @@ msgstr "สร้าง"
 #. placeholder {0}: hint.name
 #: apps/web/src/components/integrations/McpOAuthClientSetup.tsx
 msgid "Create {0} OAuth client"
-msgstr ""
+msgstr "สร้างไคลเอนต์ OAuth ของ {0}"
 
 #: apps/mobile/app/(settings)/mcp-server.tsx
 #: apps/mobile/components/integrations/mcp-oauth-client-setup.tsx
 msgid "Create {name} OAuth client"
-msgstr ""
+msgstr "สร้างไคลเอนต์ OAuth ของ {name}"
 
 #: apps/mobile/components/integrations/add-custom-integration.tsx
 #: apps/web/src/pages/plugins/source-form.tsx
@@ -6221,7 +6221,7 @@ msgstr "แก้ไขชื่อ"
 #: apps/mobile/app/(settings)/plugin.tsx
 #: apps/web/src/components/integrations/plugin-marketplace.tsx
 msgid "Edit OAuth client"
-msgstr ""
+msgstr "แก้ไขไคลเอนต์ OAuth"
 
 #: apps/web/src/pages/shell/chat/bot-context-menu.tsx
 msgid "Edit Profile"
@@ -6296,7 +6296,7 @@ msgstr "เปิดใช้รูทีน “{name}” แล้ว"
 #: apps/mobile/components/cards/PhoneCallCard.tsx
 #: apps/web/src/components/phone-calls/PhoneCallCard.tsx
 msgid "End call"
-msgstr ""
+msgstr "วางสาย"
 
 #: apps/mobile/components/routines/routine-end-date.tsx
 msgid "End date"
@@ -6305,7 +6305,7 @@ msgstr "วันที่สิ้นสุด"
 #: apps/mobile/components/cards/PhoneCallCard.tsx
 #: apps/web/src/components/phone-calls/PhoneCallCard.tsx
 msgid "End this call?"
-msgstr ""
+msgstr "วางสายนี้ไหม?"
 
 #: apps/web/src/components/computers/ComputerProviderSettings.tsx
 msgid "End user ID"
@@ -7316,7 +7316,7 @@ msgstr "กำลังนำเข้า…"
 
 #: packages/i18n/src/phone-call.ts
 msgid "In call · {clock}"
-msgstr ""
+msgstr "กำลังโทร · {clock}"
 
 #: apps/mobile/lib/board/board.ts
 #: apps/web/src/pages/space/ticket-status.ts
@@ -7819,7 +7819,7 @@ msgstr "จำกัด"
 
 #: packages/i18n/src/phone-call.ts
 msgid "Line busy"
-msgstr ""
+msgstr "สายไม่ว่าง"
 
 #: packages/i18n/src/search.ts
 msgid "Link"
@@ -8025,7 +8025,7 @@ msgstr "ออกจากระบบ"
 
 #: apps/web/src/pages/shell/sidebar/sidebar-footer.tsx
 msgid "Log out of all accounts"
-msgstr ""
+msgstr "ออกจากระบบทุกบัญชี"
 
 #: apps/mobile/components/vault/credential-provider-sheets.tsx
 #: apps/mobile/lib/vault/vault.ts
@@ -8401,7 +8401,7 @@ msgstr "ข้อความจากเอเจนต์อื่น"
 #: apps/mobile/components/cards/PhoneCallCard.tsx
 #: apps/web/src/components/phone-calls/PhoneCallCard.tsx
 msgid "Message the AI on the call"
-msgstr ""
+msgstr "ส่งข้อความถึง AI ที่อยู่ในสาย"
 
 #: apps/mobile/components/thread/thread-screen.tsx
 #: apps/web/src/pages/shell/composer/composer.tsx
@@ -8982,7 +8982,7 @@ msgstr "ยังไม่ได้ตั้งค่าบริการ AI"
 
 #: packages/i18n/src/phone-call.ts
 msgid "No answer"
-msgstr ""
+msgstr "ไม่มีผู้รับสาย"
 
 #: apps/mobile/app/(settings)/integrations.tsx
 #: apps/mobile/components/integrations/integration-catalog-search.tsx
@@ -9402,7 +9402,7 @@ msgstr "OAuth client"
 
 #: apps/web/src/pages/plugins/source-form.tsx
 msgid "OAuth client (optional)"
-msgstr ""
+msgstr "ไคลเอนต์ OAuth (ไม่บังคับ)"
 
 #: apps/mobile/app/(settings)/mcp-server.tsx
 #: apps/web/src/pages/integrations/McpServerForm.tsx
@@ -9452,7 +9452,7 @@ msgstr "วันที่ {day} เวลา {time}"
 
 #: packages/i18n/src/phone-call.ts
 msgid "On hold · {clock}"
-msgstr ""
+msgstr "พักสาย · {clock}"
 
 #: packages/i18n/src/cron.ts
 msgid "on the 1st at {time}"
@@ -9544,7 +9544,7 @@ msgstr "เปิด {0}"
 #: apps/mobile/app/(settings)/messaging.tsx
 #: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
 msgid "Open {app}"
-msgstr ""
+msgstr "เปิด {app}"
 
 #: apps/mobile/app/(settings)/model-connection.tsx
 #: apps/web/src/components/models/SubscriptionSignInSteps.tsx
@@ -10452,7 +10452,7 @@ msgstr "คะแนน {0} จาก 5"
 
 #: packages/i18n/src/phone-call.ts
 msgid "Reached the time limit"
-msgstr ""
+msgstr "ครบเวลาที่กำหนดแล้ว"
 
 #: apps/mobile/components/thread/message-row.tsx
 #: apps/web/src/pages/shell/chat/message-hover-actions.tsx
@@ -10725,7 +10725,7 @@ msgstr "โหลดใหม่"
 #: apps/mobile/app/routine.tsx
 #: apps/web/src/pages/routines/routine-editor/model-settings.tsx
 msgid "Remember reported and skipped items"
-msgstr ""
+msgstr "จำรายการที่รายงานและข้ามไปแล้ว"
 
 #: apps/mobile/components/integrations/add-custom-integration.tsx
 msgid "Remote MCP server"
@@ -11053,7 +11053,7 @@ msgstr "ยกเลิกการตอบกลับแล้ว"
 #: apps/mobile/app/bot-settings.tsx
 #: apps/web/src/pages/shell/bots/bot-panel.tsx
 msgid "Reply in short texts"
-msgstr ""
+msgstr "ตอบเป็นข้อความสั้น ๆ"
 
 #: apps/web/src/pages/shell/composer/composer.tsx
 msgid "Replying to {replyName}"
@@ -11162,7 +11162,7 @@ msgstr "Responses"
 
 #: apps/web/src/pages/shell/computers/use-computer-controls.tsx
 msgid "Restart computer"
-msgstr ""
+msgstr "รีสตาร์ทคอมพิวเตอร์"
 
 #: apps/web/src/components/DesktopUpdates.tsx
 msgid "Restart to update"
@@ -11199,12 +11199,12 @@ msgstr "คืนค่าไฟล์จาก {savedAt} ไหม?"
 #: apps/web/src/components/computers/ComputerMaintenanceActions.tsx
 #: apps/web/src/components/computers/ComputerUpdateProgress.tsx
 msgid "Restore last save"
-msgstr ""
+msgstr "คืนค่าที่บันทึกล่าสุด"
 
 #: apps/mobile/components/computers/computer-maintenance-actions.tsx
 #: apps/web/src/components/computers/ComputerMaintenanceActions.tsx
 msgid "Restore last save?"
-msgstr ""
+msgstr "คืนค่าที่บันทึกล่าสุดไหม?"
 
 #: apps/mobile/lib/board/board-list.ios.tsx
 #: apps/mobile/lib/board/board-list.tsx
@@ -12168,7 +12168,7 @@ msgstr "แชร์กับผู้เยี่ยมชมอยู่"
 #: apps/mobile/app/(settings)/labs.tsx
 #: apps/web/src/pages/settings/LabsSettingsPanel.tsx
 msgid "Short texts"
-msgstr ""
+msgstr "ข้อความสั้น"
 
 #: apps/mobile/components/vault/vault-item-sheet.tsx
 #: apps/web/src/components/vault/VaultItemDetail.tsx
@@ -12353,11 +12353,11 @@ msgstr "ยังคงออกจากระบบ"
 #. placeholder {0}: droppedAccount.email
 #: apps/web/src/pages/shell/sidebar/shell-sidebar.tsx
 msgid "Sign out of {0}?"
-msgstr ""
+msgstr "ออกจากระบบ {0} ไหม?"
 
 #: apps/mobile/app/(settings)/account.tsx
 msgid "Sign out of all accounts"
-msgstr ""
+msgstr "ออกจากระบบทุกบัญชี"
 
 #: apps/mobile/app/sign-in.tsx
 #: apps/web/src/pages/auth/Auth.tsx
@@ -12955,12 +12955,12 @@ msgstr "สลับ"
 
 #: apps/mobile/components/inbox/server-menu.tsx
 msgid "Switch accounts or servers"
-msgstr ""
+msgstr "สลับบัญชีหรือเซิร์ฟเวอร์"
 
 #. placeholder {0}: email ?? name
 #: apps/web/src/pages/shell/sidebar/sidebar-footer.tsx
 msgid "Switch accounts, signed in as {0}"
-msgstr ""
+msgstr "สลับบัญชี เข้าสู่ระบบในชื่อ {0}"
 
 #: apps/mobile/lib/thread/send/unsent-send-warning.ts
 msgid "Switch anyway"
@@ -12973,7 +12973,7 @@ msgstr "สลับโมเดล"
 #. placeholder {0}: email ?? name
 #: apps/web/src/pages/shell/sidebar/sidebar-footer.tsx
 msgid "Switch servers, signed in as {0}"
-msgstr ""
+msgstr "สลับเซิร์ฟเวอร์ เข้าสู่ระบบในชื่อ {0}"
 
 #: apps/mobile/app/(settings)/billing.tsx
 msgid "Switch to {name}?"
@@ -13001,7 +13001,7 @@ msgstr "สลับเป็นรายปีไหม"
 
 #: apps/mobile/lib/thread/send/unsent-send-warning.ts
 msgid "Switching accounts deletes unsent messages."
-msgstr ""
+msgstr "การสลับบัญชีจะลบข้อความที่ยังไม่ได้ส่ง"
 
 #: apps/mobile/lib/thread/send/unsent-send-warning.ts
 msgid "Switching servers deletes unsent messages."
@@ -13035,11 +13035,11 @@ msgstr "เข้าควบคุม"
 
 #: apps/mobile/app/(settings)/messaging.tsx
 msgid "Tap Start within 10 minutes, or send {code} to {address}."
-msgstr ""
+msgstr "แตะ เริ่ม ภายใน 10 นาที หรือส่ง {code} ไปยัง {address}"
 
 #: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
 msgid "Tap Start within 10 minutes, or send <0>{code}</0> to <1>{address}</1>."
-msgstr ""
+msgstr "แตะ เริ่ม ภายใน 10 นาที หรือส่ง <0>{code}</0> ไปยัง <1>{address}</1>"
 
 #: apps/mobile/components/media/inline-image-attachment.tsx
 msgid "Tap to open"
@@ -13170,7 +13170,7 @@ msgstr "เบราว์เซอร์หลุดไมโครโฟนเ
 #: apps/mobile/components/cards/PhoneCallCard.tsx
 #: apps/web/src/components/phone-calls/PhoneCallCard.tsx
 msgid "The caller needs:"
-msgstr ""
+msgstr "ผู้โทรต้องการ:"
 
 #: apps/web/src/components/computers/ComputerHomeVersions.tsx
 msgid "The computer gets the files from the chosen time when it next starts. Its current files stay restorable."
@@ -13183,7 +13183,7 @@ msgstr "คอมพิวเตอร์จะได้รับไฟล์เ
 #: apps/mobile/components/computers/computer-maintenance-actions.tsx
 #: apps/web/src/components/computers/ComputerMaintenanceActions.tsx
 msgid "The computer goes back to its last saved workspace. Unsaved work is lost."
-msgstr ""
+msgstr "คอมพิวเตอร์จะกลับไปยังพื้นที่ทำงานที่บันทึกไว้ล่าสุด งานที่ยังไม่ได้บันทึกจะสูญหาย"
 
 #: packages/i18n/src/bot-removal.ts
 msgid "The group {names} will be deleted too, including its messages, files, and pages."
@@ -13306,7 +13306,7 @@ msgstr "โมเดลที่ตั้งแยกของแต่ละบ
 
 #: packages/i18n/src/phone-call.ts
 msgid "Them"
-msgstr ""
+msgstr "อีกฝ่าย"
 
 #: apps/web/src/pages/shell/bots/use-agent-import-source.ts
 msgid "These files are too large to import."
@@ -14922,7 +14922,7 @@ msgstr "ปิดหน้าต่างนี้ได้"
 
 #: apps/web/src/pages/shell/sidebar/shell-sidebar.tsx
 msgid "You can stay signed in to up to {MAX_SIGNED_IN_ACCOUNTS} accounts. Adding another signs out of the one you used longest ago."
-msgstr ""
+msgstr "คุณเข้าสู่ระบบค้างไว้ได้สูงสุด {MAX_SIGNED_IN_ACCOUNTS} บัญชี การเพิ่มบัญชีใหม่จะออกจากระบบบัญชีที่คุณไม่ได้ใช้นานที่สุด"
 
 #: apps/web/src/components/call/VoiceChatCard.tsx
 msgid "You declined"
@@ -14930,7 +14930,7 @@ msgstr "คุณปฏิเสธ"
 
 #: packages/i18n/src/phone-call.ts
 msgid "You ended the call"
-msgstr ""
+msgstr "คุณวางสายแล้ว"
 
 #: apps/mobile/app/invite.tsx
 #: apps/web/src/components/spaces/InviteDialog.tsx

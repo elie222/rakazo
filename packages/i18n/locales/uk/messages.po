@@ -408,7 +408,7 @@ msgstr "{daysBehind, plural, one {Цей сервер відстає на # де
 
 #: apps/mobile/lib/api/server-menu.ts
 msgid "{email} on {server}"
-msgstr ""
+msgstr "{email} на {server}"
 
 #: apps/mobile/components/thread/message-bubble.tsx
 msgid "{from} messaged {to}"
@@ -596,7 +596,7 @@ msgstr "{name}, непрочитані чати в іншій організац
 
 #: apps/mobile/app/(settings)/account.tsx
 msgid "{name}: account settings, switch or add accounts"
-msgstr ""
+msgstr "{name}: налаштування облікового запису, перемикання або додавання облікових записів"
 
 #: packages/i18n/src/computer-usage.ts
 msgid "{name}’s computer"
@@ -1026,7 +1026,7 @@ msgstr "Потроху всього"
 #: apps/mobile/app/(settings)/labs.tsx
 #: apps/web/src/pages/settings/LabsSettingsPanel.tsx
 msgid "A bot setting to reply in a few short messages, like texting, with its working kept out of the chat"
-msgstr ""
+msgstr "Налаштування бота, щоб він відповідав кількома короткими повідомленнями, як у листуванні, а хід роботи не показував у чаті"
 
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "A command's output"
@@ -1125,15 +1125,15 @@ msgstr "Меню облікового запису для {name}"
 
 #: apps/mobile/app/(settings)/account.tsx
 msgid "Account settings"
-msgstr ""
+msgstr "Налаштування облікового запису"
 
 #: apps/mobile/components/inbox/server-menu.tsx
 msgid "Account: {title}"
-msgstr ""
+msgstr "Обліковий запис: {title}"
 
 #: apps/mobile/components/inbox/server-menu.tsx
 msgid "Account: {title}, unread chats in another organization"
-msgstr ""
+msgstr "Обліковий запис: {title}, непрочитані чати в іншій організації"
 
 #: apps/mobile/components/integrations/integration-detail.tsx
 msgid "Accounts"
@@ -1270,12 +1270,12 @@ msgstr "Додайте ключ постачальника голосу й ви�
 
 #: apps/web/src/pages/shell/sidebar/shell-sidebar.tsx
 msgid "Add account"
-msgstr ""
+msgstr "Додати обліковий запис"
 
 #: apps/mobile/app/(settings)/account.tsx
 #: apps/mobile/components/inbox/server-menu.tsx
 msgid "Add account…"
-msgstr ""
+msgstr "Додати обліковий запис…"
 
 #: apps/mobile/lib/models/model-settings.ts
 msgid "Add an AI model to keep chatting"
@@ -1302,7 +1302,7 @@ msgstr "Додати ще {name}"
 
 #: apps/web/src/pages/shell/sidebar/sidebar-footer.tsx
 msgid "Add another account"
-msgstr ""
+msgstr "Додати ще один обліковий запис"
 
 #: apps/mobile/lib/personal-calendar/device-calendar.ts
 msgid "Add calendar event?"
@@ -2056,7 +2056,7 @@ msgstr "Спершу призначте цьому ботові сервер MCP
 
 #: packages/i18n/src/phone-call.ts
 msgid "Assistant"
-msgstr ""
+msgstr "Асистент"
 
 #: packages/i18n/src/cron.ts
 msgid "at {time}"
@@ -2207,7 +2207,7 @@ msgstr "Назад або вперед"
 
 #: apps/mobile/app/sign-in.tsx
 msgid "Back to {email}"
-msgstr ""
+msgstr "Повернутися до {email}"
 
 #: apps/web/src/components/pages/PageNotice.tsx
 msgid "Back to chat"
@@ -2547,19 +2547,19 @@ msgstr "Передзвонити"
 
 #: packages/i18n/src/phone-call.ts
 msgid "Call ended"
-msgstr ""
+msgstr "Виклик завершено"
 
 #: packages/i18n/src/phone-call.ts
 msgid "Call ended · {minutes} min"
-msgstr ""
+msgstr "Виклик завершено · {minutes} хв"
 
 #: packages/i18n/src/phone-call.ts
 msgid "Call ended · {total} sec"
-msgstr ""
+msgstr "Виклик завершено · {total} с"
 
 #: packages/i18n/src/phone-call.ts
 msgid "Call failed"
-msgstr ""
+msgstr "Не вдалося здійснити виклик"
 
 #: apps/mobile/app/(settings)/voice.tsx
 msgid "Call greeting"
@@ -2573,7 +2573,7 @@ msgstr "Звуки виклику"
 #: apps/mobile/components/cards/PhoneCallCard.tsx
 #: apps/web/src/components/phone-calls/PhoneCallCard.tsx
 msgid "Call to {0}"
-msgstr ""
+msgstr "Виклик до {0}"
 
 #. placeholder {0}: call.botName
 #: apps/web/src/components/call/CallCard.tsx
@@ -3143,7 +3143,7 @@ msgstr "ID клієнта"
 #: apps/mobile/components/integrations/mcp-oauth-client-setup.tsx
 #: apps/web/src/components/integrations/McpOAuthClientSetup.tsx
 msgid "Client secret"
-msgstr ""
+msgstr "Секрет клієнта"
 
 #: apps/mobile/components/integrations/mcp-oauth-client-setup.tsx
 #: apps/web/src/components/integrations/McpDefaultClientsSettings.tsx
@@ -3830,7 +3830,7 @@ msgstr "Копіювати джерело діаграми"
 #: apps/mobile/components/thread/message-row.tsx
 #: apps/web/src/pages/shell/chat/message-hover-actions.tsx
 msgid "Copy id"
-msgstr ""
+msgstr "Копіювати ID"
 
 #: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
 #: apps/web/src/components/spaces/SpaceMembersSettings.tsx
@@ -3862,7 +3862,7 @@ msgstr "Копіювати підказку"
 #: apps/mobile/components/integrations/mcp-oauth-client-setup.tsx
 #: apps/web/src/components/integrations/McpOAuthClientSetup.tsx
 msgid "Copy redirect URI"
-msgstr ""
+msgstr "Копіювати URI перенаправлення"
 
 #: apps/mobile/app/page-share.tsx
 #: apps/web/src/components/pages/PagePeople.tsx
@@ -3887,7 +3887,7 @@ msgstr "Не вдалося додати"
 
 #: apps/mobile/components/inbox/account-switching.ts
 msgid "Could not add an account"
-msgstr ""
+msgstr "Не вдалося додати обліковий запис"
 
 #: apps/web/src/pages/integrations/McpServersOverlay.tsx
 msgid "Could not add MCP server"
@@ -4275,7 +4275,7 @@ msgstr "Не вдалося ввімкнути інструменти"
 #: apps/mobile/components/cards/PhoneCallCard.tsx
 #: apps/web/src/components/phone-calls/PhoneCallCard.tsx
 msgid "Could not end the call"
-msgstr ""
+msgstr "Не вдалося завершити виклик"
 
 #: apps/mobile/lib/thread/chat-export.ts
 #: apps/web/src/pages/shell/chat/chat-context-menu.tsx
@@ -5000,7 +5000,7 @@ msgstr "Не вдалося це надіслати"
 #: apps/mobile/components/cards/PhoneCallCard.tsx
 #: apps/web/src/components/phone-calls/PhoneCallCard.tsx
 msgid "Could not send the message"
-msgstr ""
+msgstr "Не вдалося надіслати повідомлення"
 
 #: apps/mobile/components/media/audio-attachment.tsx
 #: apps/mobile/components/media/video-attachment.tsx
@@ -5053,7 +5053,7 @@ msgstr "Не вдалося вийти"
 
 #: apps/mobile/lib/auth/api-auth.ts
 msgid "Could not sign out of every account"
-msgstr ""
+msgstr "Не вдалося вийти з усіх облікових записів"
 
 #: packages/i18n/src/image-skip.ts
 msgid "Could not skip image"
@@ -5114,7 +5114,7 @@ msgstr "Не вдалося перемкнути {failedNames}. Спробуйт
 
 #: apps/mobile/components/inbox/account-switching.ts
 msgid "Could not switch accounts"
-msgstr ""
+msgstr "Не вдалося перемкнути обліковий запис"
 
 #: apps/mobile/app/computer.tsx
 msgid "Could not switch computer"
@@ -5328,12 +5328,12 @@ msgstr "Створити"
 #. placeholder {0}: hint.name
 #: apps/web/src/components/integrations/McpOAuthClientSetup.tsx
 msgid "Create {0} OAuth client"
-msgstr ""
+msgstr "Створити клієнт OAuth {0}"
 
 #: apps/mobile/app/(settings)/mcp-server.tsx
 #: apps/mobile/components/integrations/mcp-oauth-client-setup.tsx
 msgid "Create {name} OAuth client"
-msgstr ""
+msgstr "Створити клієнт OAuth {name}"
 
 #: apps/mobile/components/integrations/add-custom-integration.tsx
 #: apps/web/src/pages/plugins/source-form.tsx
@@ -6222,7 +6222,7 @@ msgstr "Редагувати назву"
 #: apps/mobile/app/(settings)/plugin.tsx
 #: apps/web/src/components/integrations/plugin-marketplace.tsx
 msgid "Edit OAuth client"
-msgstr ""
+msgstr "Редагувати клієнт OAuth"
 
 #: apps/web/src/pages/shell/chat/bot-context-menu.tsx
 msgid "Edit Profile"
@@ -6297,7 +6297,7 @@ msgstr "Увімкнено рутину «{name}»"
 #: apps/mobile/components/cards/PhoneCallCard.tsx
 #: apps/web/src/components/phone-calls/PhoneCallCard.tsx
 msgid "End call"
-msgstr ""
+msgstr "Завершити виклик"
 
 #: apps/mobile/components/routines/routine-end-date.tsx
 msgid "End date"
@@ -6306,7 +6306,7 @@ msgstr "Дата завершення"
 #: apps/mobile/components/cards/PhoneCallCard.tsx
 #: apps/web/src/components/phone-calls/PhoneCallCard.tsx
 msgid "End this call?"
-msgstr ""
+msgstr "Завершити цей виклик?"
 
 #: apps/web/src/components/computers/ComputerProviderSettings.tsx
 msgid "End user ID"
@@ -7317,7 +7317,7 @@ msgstr "Імпортуємо…"
 
 #: packages/i18n/src/phone-call.ts
 msgid "In call · {clock}"
-msgstr ""
+msgstr "Розмова · {clock}"
 
 #: apps/mobile/lib/board/board.ts
 #: apps/web/src/pages/space/ticket-status.ts
@@ -7820,7 +7820,7 @@ msgstr "Ліміт"
 
 #: packages/i18n/src/phone-call.ts
 msgid "Line busy"
-msgstr ""
+msgstr "Лінія зайнята"
 
 #: packages/i18n/src/search.ts
 msgid "Link"
@@ -8026,7 +8026,7 @@ msgstr "Вийти"
 
 #: apps/web/src/pages/shell/sidebar/sidebar-footer.tsx
 msgid "Log out of all accounts"
-msgstr ""
+msgstr "Вийти з усіх облікових записів"
 
 #: apps/mobile/components/vault/credential-provider-sheets.tsx
 #: apps/mobile/lib/vault/vault.ts
@@ -8402,7 +8402,7 @@ msgstr "Повідомлення від іншого агента"
 #: apps/mobile/components/cards/PhoneCallCard.tsx
 #: apps/web/src/components/phone-calls/PhoneCallCard.tsx
 msgid "Message the AI on the call"
-msgstr ""
+msgstr "Написати AI під час виклику"
 
 #: apps/mobile/components/thread/thread-screen.tsx
 #: apps/web/src/pages/shell/composer/composer.tsx
@@ -8983,7 +8983,7 @@ msgstr "Сервіси AI не налаштовано."
 
 #: packages/i18n/src/phone-call.ts
 msgid "No answer"
-msgstr ""
+msgstr "Немає відповіді"
 
 #: apps/mobile/app/(settings)/integrations.tsx
 #: apps/mobile/components/integrations/integration-catalog-search.tsx
@@ -9403,7 +9403,7 @@ msgstr "Клієнт OAuth"
 
 #: apps/web/src/pages/plugins/source-form.tsx
 msgid "OAuth client (optional)"
-msgstr ""
+msgstr "Клієнт OAuth (необов'язково)"
 
 #: apps/mobile/app/(settings)/mcp-server.tsx
 #: apps/web/src/pages/integrations/McpServerForm.tsx
@@ -9453,7 +9453,7 @@ msgstr "у день {day} о {time}"
 
 #: packages/i18n/src/phone-call.ts
 msgid "On hold · {clock}"
-msgstr ""
+msgstr "На утриманні · {clock}"
 
 #: packages/i18n/src/cron.ts
 msgid "on the 1st at {time}"
@@ -9545,7 +9545,7 @@ msgstr "Відкрити {0}"
 #: apps/mobile/app/(settings)/messaging.tsx
 #: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
 msgid "Open {app}"
-msgstr ""
+msgstr "Відкрити {app}"
 
 #: apps/mobile/app/(settings)/model-connection.tsx
 #: apps/web/src/components/models/SubscriptionSignInSteps.tsx
@@ -10453,7 +10453,7 @@ msgstr "Оцінка {0} з 5"
 
 #: packages/i18n/src/phone-call.ts
 msgid "Reached the time limit"
-msgstr ""
+msgstr "Досягнуто ліміту часу"
 
 #: apps/mobile/components/thread/message-row.tsx
 #: apps/web/src/pages/shell/chat/message-hover-actions.tsx
@@ -10726,7 +10726,7 @@ msgstr "Перезавантажити"
 #: apps/mobile/app/routine.tsx
 #: apps/web/src/pages/routines/routine-editor/model-settings.tsx
 msgid "Remember reported and skipped items"
-msgstr ""
+msgstr "Пам'ятати повідомлені й пропущені елементи"
 
 #: apps/mobile/components/integrations/add-custom-integration.tsx
 msgid "Remote MCP server"
@@ -11054,7 +11054,7 @@ msgstr "Відповідь скасовано"
 #: apps/mobile/app/bot-settings.tsx
 #: apps/web/src/pages/shell/bots/bot-panel.tsx
 msgid "Reply in short texts"
-msgstr ""
+msgstr "Відповідати короткими повідомленнями"
 
 #: apps/web/src/pages/shell/composer/composer.tsx
 msgid "Replying to {replyName}"
@@ -11163,7 +11163,7 @@ msgstr "Відповіді"
 
 #: apps/web/src/pages/shell/computers/use-computer-controls.tsx
 msgid "Restart computer"
-msgstr ""
+msgstr "Перезапустити комп'ютер"
 
 #: apps/web/src/components/DesktopUpdates.tsx
 msgid "Restart to update"
@@ -11200,12 +11200,12 @@ msgstr "Відновити файли з {savedAt}?"
 #: apps/web/src/components/computers/ComputerMaintenanceActions.tsx
 #: apps/web/src/components/computers/ComputerUpdateProgress.tsx
 msgid "Restore last save"
-msgstr ""
+msgstr "Відновити останнє збереження"
 
 #: apps/mobile/components/computers/computer-maintenance-actions.tsx
 #: apps/web/src/components/computers/ComputerMaintenanceActions.tsx
 msgid "Restore last save?"
-msgstr ""
+msgstr "Відновити останнє збереження?"
 
 #: apps/mobile/lib/board/board-list.ios.tsx
 #: apps/mobile/lib/board/board-list.tsx
@@ -12169,7 +12169,7 @@ msgstr "Спільне з гостями"
 #: apps/mobile/app/(settings)/labs.tsx
 #: apps/web/src/pages/settings/LabsSettingsPanel.tsx
 msgid "Short texts"
-msgstr ""
+msgstr "Короткі повідомлення"
 
 #: apps/mobile/components/vault/vault-item-sheet.tsx
 #: apps/web/src/components/vault/VaultItemDetail.tsx
@@ -12354,11 +12354,11 @@ msgstr "Вийти все одно"
 #. placeholder {0}: droppedAccount.email
 #: apps/web/src/pages/shell/sidebar/shell-sidebar.tsx
 msgid "Sign out of {0}?"
-msgstr ""
+msgstr "Вийти з {0}?"
 
 #: apps/mobile/app/(settings)/account.tsx
 msgid "Sign out of all accounts"
-msgstr ""
+msgstr "Вийти з усіх облікових записів"
 
 #: apps/mobile/app/sign-in.tsx
 #: apps/web/src/pages/auth/Auth.tsx
@@ -12956,12 +12956,12 @@ msgstr "Перемкнути"
 
 #: apps/mobile/components/inbox/server-menu.tsx
 msgid "Switch accounts or servers"
-msgstr ""
+msgstr "Перемкнути обліковий запис або сервер"
 
 #. placeholder {0}: email ?? name
 #: apps/web/src/pages/shell/sidebar/sidebar-footer.tsx
 msgid "Switch accounts, signed in as {0}"
-msgstr ""
+msgstr "Перемкнути обліковий запис, ви увійшли як {0}"
 
 #: apps/mobile/lib/thread/send/unsent-send-warning.ts
 msgid "Switch anyway"
@@ -12974,7 +12974,7 @@ msgstr "Перемкнути модель"
 #. placeholder {0}: email ?? name
 #: apps/web/src/pages/shell/sidebar/sidebar-footer.tsx
 msgid "Switch servers, signed in as {0}"
-msgstr ""
+msgstr "Перемкнути сервер, ви увійшли як {0}"
 
 #: apps/mobile/app/(settings)/billing.tsx
 msgid "Switch to {name}?"
@@ -13002,7 +13002,7 @@ msgstr "Перемкнути на річний?"
 
 #: apps/mobile/lib/thread/send/unsent-send-warning.ts
 msgid "Switching accounts deletes unsent messages."
-msgstr ""
+msgstr "Перемикання облікового запису видаляє ненадіслані повідомлення."
 
 #: apps/mobile/lib/thread/send/unsent-send-warning.ts
 msgid "Switching servers deletes unsent messages."
@@ -13036,11 +13036,11 @@ msgstr "Взяти керування"
 
 #: apps/mobile/app/(settings)/messaging.tsx
 msgid "Tap Start within 10 minutes, or send {code} to {address}."
-msgstr ""
+msgstr "Натисніть «Почати» протягом 10 хвилин або надішліть {code} на {address}."
 
 #: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
 msgid "Tap Start within 10 minutes, or send <0>{code}</0> to <1>{address}</1>."
-msgstr ""
+msgstr "Натисніть «Почати» протягом 10 хвилин або надішліть <0>{code}</0> на <1>{address}</1>."
 
 #: apps/mobile/components/media/inline-image-attachment.tsx
 msgid "Tap to open"
@@ -13171,7 +13171,7 @@ msgstr "Браузер постійно втрачає мікрофон. Поч�
 #: apps/mobile/components/cards/PhoneCallCard.tsx
 #: apps/web/src/components/phone-calls/PhoneCallCard.tsx
 msgid "The caller needs:"
-msgstr ""
+msgstr "Тому, хто телефонує, потрібно:"
 
 #: apps/web/src/components/computers/ComputerHomeVersions.tsx
 msgid "The computer gets the files from the chosen time when it next starts. Its current files stay restorable."
@@ -13184,7 +13184,7 @@ msgstr "Комп'ютер отримає ці файли під час наст�
 #: apps/mobile/components/computers/computer-maintenance-actions.tsx
 #: apps/web/src/components/computers/ComputerMaintenanceActions.tsx
 msgid "The computer goes back to its last saved workspace. Unsaved work is lost."
-msgstr ""
+msgstr "Комп'ютер повернеться до останнього збереженого робочого простору. Незбережену роботу буде втрачено."
 
 #: packages/i18n/src/bot-removal.ts
 msgid "The group {names} will be deleted too, including its messages, files, and pages."
@@ -13307,7 +13307,7 @@ msgstr "Їхню власну модель очищено. Ви можете в�
 
 #: packages/i18n/src/phone-call.ts
 msgid "Them"
-msgstr ""
+msgstr "Співрозмовник"
 
 #: apps/web/src/pages/shell/bots/use-agent-import-source.ts
 msgid "These files are too large to import."
@@ -14923,7 +14923,7 @@ msgstr "Можете закрити це вікно."
 
 #: apps/web/src/pages/shell/sidebar/shell-sidebar.tsx
 msgid "You can stay signed in to up to {MAX_SIGNED_IN_ACCOUNTS} accounts. Adding another signs out of the one you used longest ago."
-msgstr ""
+msgstr "Ви можете залишатися в системі щонайбільше в {MAX_SIGNED_IN_ACCOUNTS} облікових записах. Якщо додати ще один, буде виконано вихід з того, яким ви користувалися найдавніше."
 
 #: apps/web/src/components/call/VoiceChatCard.tsx
 msgid "You declined"
@@ -14931,7 +14931,7 @@ msgstr "Ви відхилили"
 
 #: packages/i18n/src/phone-call.ts
 msgid "You ended the call"
-msgstr ""
+msgstr "Ви завершили виклик"
 
 #: apps/mobile/app/invite.tsx
 #: apps/web/src/components/spaces/InviteDialog.tsx
