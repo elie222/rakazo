@@ -41,3 +41,13 @@ it("gives its navigation objects every method the app calls on one", () => {
   }
   expect([...missing]).toEqual([]);
 });
+
+// These two run in order: the second fails if pin-test-env.ts stops running the stand-in's reset.
+it("records a navigation", () => {
+  stub.router.push("/settings");
+  expect(stub.router.push).toHaveBeenCalledTimes(1);
+});
+
+it("starts the next test with no navigations recorded", () => {
+  expect(stub.router.push).not.toHaveBeenCalled();
+});
