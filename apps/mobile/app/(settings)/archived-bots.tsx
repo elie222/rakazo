@@ -15,7 +15,8 @@ import {
   subscribeBotDeletion,
 } from "../../lib/bots/bot-lifecycle";
 import {
-  loadAllArchivedChats as loadArchivedChats,
+  loadArchivedChatsBySpace,
+  mergeArchivedRows,
   notifyArchivedChatsChanged,
   onArchivedChatsChanged,
 } from "../../lib/inbox/archived/archived-chats";
@@ -44,23 +45,39 @@ export default function ArchivedBots() {
     spaceId: string | undefined;
   } | null>(null);
   const deletions = useSyncExternalStore(subscribeBotDeletion, pendingBotDeletions);
-  // Each list's load error stays until that list loads; restoring or deleting doesn't clear it.
-  const [loadErrors, setLoadErrors] = useState<{ bots?: string; groups?: string }>({});
-  const error = loadErrors.bots ?? loadErrors.groups ?? null;
+  const [completeSpaces, setCompleteSpaces] = useState<ReadonlySet<string>>(() => new Set());
+  const [error, setError] = useState<string | null>(null);
   const loadChats = useCallback(async () => {
     listRequest.current?.abort();
     const request = new AbortController();
     listRequest.current = request;
-    const loaded = await loadArchivedChats(request.signal);
+    const { spaces, error } = await loadArchivedChatsBySpace(request.signal);
     if (request.signal.aborted) return;
     listRequest.current = null;
-    if (loaded.bots) setBots(loaded.bots);
-    if (loaded.groups) setGroups(loaded.groups);
-    const message = errorText(loaded.error, t`Could not load chats`);
-    setLoadErrors({
-      bots: loaded.bots ? undefined : message,
-      groups: loaded.groups ? undefined : message,
-    });
+    const complete = new Set(
+      spaces
+        ?.filter(({ bots, groups }) => bots !== null && groups !== null)
+        .map(({ spaceId }) => spaceId),
+    );
+    setCompleteSpaces(complete);
+    setError(
+      !spaces || complete.size !== spaces.length ? errorText(error, t`Could not load chats`) : null,
+    );
+    if (spaces) {
+      setBots((previous) =>
+        mergeArchivedRows(
+          previous,
+          spaces.map(({ spaceId, bots }) => ({ spaceId, rows: bots })),
+        ),
+      );
+      setGroups(
+        (previous) =>
+          mergeArchivedRows(
+            previous,
+            spaces.map(({ spaceId, groups }) => ({ spaceId, rows: groups })),
+          ) ?? [],
+      );
+    }
   }, [t]);
   useEffect(
     () =>
@@ -131,16 +148,17 @@ export default function ArchivedBots() {
     const incompleteSpaces = new Set<string | undefined>();
     if (deleting.size) {
       // Restoring a member can change whether its group is removed with the deleting bot.
-      const archivedIds = bots && !loadErrors.bots ? new Set(bots.map(({ id }) => id)) : undefined;
+      const archivedIds = new Set(bots?.map(({ id }) => id));
       // Only the members of archived groups are available here. A deleting active bot may
       // also belong to an active group that contains archived bots.
       for (const [botId, { spaceId }] of deleting) {
-        if (loadErrors.groups || !archivedIds?.has(botId)) incompleteSpaces.add(spaceId);
+        if (spaceId === undefined || !completeSpaces.has(spaceId) || !archivedIds.has(botId))
+          incompleteSpaces.add(spaceId);
       }
       for (const { members } of groups) {
         if (!members.some(({ botId }) => deleting.has(botId))) continue;
         for (const { botId } of members) {
-          if (!archivedIds || archivedIds.has(botId)) blocked.add(botId);
+          if (archivedIds.has(botId)) blocked.add(botId);
         }
       }
     }

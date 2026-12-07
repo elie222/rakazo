@@ -1,6 +1,9 @@
 // @vitest-environment jsdom
 
-vi.mock("../../api/session", () => ({ currentSessionGeneration: () => 0 }));
+vi.mock("../../api/session", () => ({
+  currentSessionGeneration: () => 0,
+  currentSessionAccountGeneration: () => 0,
+}));
 
 import { i18n } from "@lingui/core";
 import type { Deferred } from "@rakazo/core/test-async";
@@ -17,7 +20,7 @@ import { confirmDeleteBot } from "../../bots/bot-lifecycle";
 import { registerSettingsSheet } from "../../settings/settings-sheet";
 import { onArchivedChatsChanged } from "./archived-chats";
 
-const { rpc, groupRpc, alert, push, closeSettingsSheet, navigation, focus, selectSpace } =
+const { rpc, groupRpc, alert, push, closeSettingsSheet, navigation, focus, selectSpace, spaces } =
   vi.hoisted(() => ({
     rpc: vi.fn(),
     selectSpace: vi.fn(async () => true),
@@ -28,6 +31,7 @@ const { rpc, groupRpc, alert, push, closeSettingsSheet, navigation, focus, selec
     push: vi.fn(),
     navigation: { setOptions: vi.fn() },
     focus: { current: undefined as (() => (() => void) | undefined) | undefined },
+    spaces: { ids: ["space-a"] },
   }));
 const bot = { id: "bot-fixture", name: "Fixture", spaceId: "space-a" } as MobileBot;
 const group: MobileGroup = {
@@ -47,7 +51,7 @@ vi.mock("../../api/api", () => ({
   captureApiRequestContext: async () => ({ apiBase: "https://example.test", headers: {} }),
   rpc: (procedure: string, ...args: unknown[]) =>
     procedure === "spaces/list"
-      ? Promise.resolve({ spaces: [{ id: "space-a" }] })
+      ? Promise.resolve({ spaces: spaces.ids.map((id) => ({ id })) })
       : procedure.startsWith("groups/")
         ? groupRpc(procedure, ...args)
         : rpc(procedure, ...args),
@@ -157,6 +161,7 @@ describe("archived chat read failures", () => {
     i18n.load("en", {});
     i18n.activate("en");
     vi.clearAllMocks();
+    spaces.ids = ["space-a"];
     unregister = registerSettingsSheet(closeSettingsSheet);
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
     rpc.mockResolvedValue([bot]);
@@ -507,6 +512,42 @@ describe("archived chat read failures", () => {
     }
     expect(restoreOther.disabled).toBe(false);
     expect(restoreGroup.disabled).toBe(false);
+  });
+
+  it("keeps unrelated restores available when another Space's group list fails", async () => {
+    spaces.ids = ["space-a", "space-b"];
+    const other = { ...bot, id: "other-bot", name: "Other" };
+    const removal = deferred<{ ok: true }>();
+    rpc.mockImplementation(async (procedure, _input, options) => {
+      if (procedure === "bots/listArchived") {
+        return options.requestContext.headers["x-rakazo-space-id"] === "space-a"
+          ? [bot, other]
+          : [];
+      }
+      if (procedure === "bots/remove") return removal.promise;
+      return [];
+    });
+    groupRpc.mockImplementation(async (_procedure, _input, options) => {
+      if (options.requestContext.headers["x-rakazo-space-id"] === "space-b")
+        throw new Error("offline");
+      return [group];
+    });
+    await act(async () => {
+      focus.current!();
+    });
+    const row = (id: string) => container.querySelector(`[data-bot="${id}"]`)!;
+    try {
+      await act(async () => row(bot.id).querySelectorAll("button")[2]!.click());
+      await act(async () => alert.mock.lastCall?.[2][1].onPress());
+      expect(row(bot.id).querySelectorAll("button")[1]!.disabled).toBe(true);
+      expect(row(other.id).querySelectorAll("button")[1]!.disabled).toBe(false);
+      const restoreGroup = [...container.querySelectorAll("button")].find(
+        (button) => button.textContent === "Restore Crew",
+      )!;
+      expect(restoreGroup.disabled).toBe(false);
+    } finally {
+      await act(async () => removal.resolve({ ok: true }));
+    }
   });
 
   it("pauses restores when a pending active bot deletion may affect an unlisted group", async () => {

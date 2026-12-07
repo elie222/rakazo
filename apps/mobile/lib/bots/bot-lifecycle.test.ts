@@ -9,8 +9,11 @@ const { rpc, alert, removeFromSearchInbox, captureApiRequestContext } = vi.hoist
   alert: vi.fn(),
   removeFromSearchInbox: vi.fn(),
 }));
-const session = vi.hoisted(() => ({ generation: 2 }));
-vi.mock("../api/session", () => ({ currentSessionGeneration: () => session.generation }));
+const session = vi.hoisted(() => ({ generation: 2, account: undefined as number | undefined }));
+vi.mock("../api/session", () => ({
+  currentSessionGeneration: () => session.generation,
+  currentSessionAccountGeneration: () => session.account ?? session.generation,
+}));
 vi.mock("../api/api", () => ({ rpc, captureApiRequestContext }));
 vi.mock("../search/search-inbox", () => ({ removeFromSearchInbox }));
 vi.mock("react-native", () => ({ Alert: { alert } }));
@@ -29,6 +32,7 @@ beforeEach(() => {
   i18n.load("en", {});
   i18n.activate("en");
   session.generation = 2;
+  session.account = undefined;
   vi.resetAllMocks();
   rpc.mockResolvedValue([]);
   captureApiRequestContext.mockResolvedValue({
@@ -135,6 +139,40 @@ it.each(["succeeded", "failed"] as const)(
   },
 );
 
+it("joins a matching in-flight deletion after the same account rotates its token", async () => {
+  const bot = { id: "bot-fixture", name: "Fixture" };
+  const originalContext = {
+    apiBase: "https://example.test",
+    headers: { "x-rakazo-space-id": "space-a" },
+    sessionGeneration: 2,
+  };
+  const rotatedContext = { ...originalContext, sessionGeneration: 3 };
+  const result = { ok: true, alreadyRemoved: true, removedGroupIds: ["removed-group"] };
+  const removal = deferred<typeof result>();
+  const firstDeleted = vi.fn();
+  const rotatedDeleted = vi.fn();
+  rpc.mockResolvedValueOnce([]).mockReturnValueOnce(removal.promise);
+  await confirmDeleteBot(bot, firstDeleted, () => true, originalContext);
+  alert.mock.lastCall?.[2][1].onPress();
+  try {
+    session.account = session.generation;
+    session.generation += 1;
+    expect(hasPendingBotDeletion()).toBe(true);
+    await confirmDeleteBot(bot, rotatedDeleted, () => true, rotatedContext);
+    expect(alert).toHaveBeenCalledOnce();
+    expect(rpc.mock.calls.map(([procedure]) => procedure)).toEqual([
+      "bots/removePreview",
+      "bots/remove",
+    ]);
+  } finally {
+    removal.resolve(result);
+    await removal.promise;
+  }
+  expect(firstDeleted).not.toHaveBeenCalled();
+  expect(rotatedDeleted).toHaveBeenCalledExactlyOnceWith(result.removedGroupIds, rotatedContext);
+  expect(hasPendingBotDeletion()).toBe(false);
+});
+
 describe("group deletion", () => {
   it("asks with a named deletion title and retention message and removes nothing on cancel", () => {
     const confirmed = vi.fn();
@@ -219,7 +257,7 @@ describe("bot deletion preview", () => {
           chooseKeep(1);
         }
         expect(removeCount()).toBe(1);
-        expect(alert.mock.lastCall?.[1]).toContain("Groups left with fewer than two bots");
+        expect(alert.mock.lastCall?.[1]).toContain("Groups left with fewer than two active bots");
         expect(alert.mock.lastCall?.[1]).not.toContain("Shared group");
         rpc.mockResolvedValueOnce({ ok: true });
         chooseKeep(alreadyDeleting ? 1 : 2);
@@ -302,7 +340,7 @@ describe("bot deletion preview", () => {
   it("warns in the affected Space after a timed-out deletion until a retry succeeds", async () => {
     const first = { id: "first-bot", name: "First" };
     const second = { id: "second-bot", name: "Second" };
-    const warning = "Groups left with fewer than two bots";
+    const warning = "Groups left with fewer than two active bots";
     const chooseKeep = () => alert.mock.lastCall?.[2][1].onPress();
 
     await confirmDeleteBot(first, vi.fn());
@@ -353,7 +391,7 @@ describe("bot deletion preview", () => {
     const deleted = vi.fn();
     await confirmDeleteBot({ id: "bot-fixture", name: "Fixture" }, deleted);
     expect(alert.mock.calls[0]![1]).toContain(
-      "Groups left with fewer than two bots are deleted too, including their messages, files, and pages.",
+      "Groups left with fewer than two active bots are deleted too, including their messages, files, and pages.",
     );
     alert.mock.calls[0]![2][2].onPress();
     await vi.waitFor(() => expect(deleted).toHaveBeenCalledOnce());

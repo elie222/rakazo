@@ -4,7 +4,7 @@ import { botRemovalWarning } from "@rakazo/i18n/bot-removal";
 import { Alert } from "react-native";
 import type { ApiRequestContext } from "../api/api";
 import { captureApiRequestContext, rpc } from "../api/api";
-import { currentSessionGeneration } from "../api/session";
+import { currentSessionAccountGeneration, currentSessionGeneration } from "../api/session";
 import { errorText } from "../api/user-error";
 import { notifyArchivedChatsChanged } from "../inbox/archived/archived-chats";
 import type { SaveSend } from "../query/query";
@@ -14,13 +14,18 @@ import { notifyConversationCleared } from "../thread/conversation-cleared";
 // Deletion waits for computer teardown and storage cleanup as well as the database write.
 const BOT_DELETE_TIMEOUT_MS = 120_000;
 type BotDeleted = (removedGroupIds: readonly string[], recoveryContext?: ApiRequestContext) => void;
-type DeletionObservers = Map<() => boolean, BotDeleted>;
+type DeletionObserver = {
+  session: number;
+  onDeleted: BotDeleted;
+  requestContext: ApiRequestContext;
+};
+type DeletionObservers = Map<() => boolean, DeletionObserver>;
 type PendingDeletion = { spaceId: string | undefined; observers: DeletionObservers };
 const pendingDeletions = new Map<number, ReadonlyMap<string, PendingDeletion>>();
 const deletionListeners = new Set<() => void>();
 let deletionHistory:
   | {
-      session: number;
+      account: number;
       latest: number;
       startedBySpace: Map<string | undefined, number>;
       uncertainByBot: Map<string, string | undefined>;
@@ -30,7 +35,7 @@ let deletionHistory:
 export function pendingBotDeletions():
   | ReadonlyMap<string, Pick<PendingDeletion, "spaceId">>
   | undefined {
-  return pendingDeletions.get(currentSessionGeneration());
+  return pendingDeletions.get(currentSessionAccountGeneration());
 }
 
 export function spacesMayShareGroups(first: string | undefined, second: string | undefined) {
@@ -64,6 +69,9 @@ export async function confirmDeleteBot(
     return;
   }
   const session = currentSessionGeneration();
+  const account = currentSessionAccountGeneration();
+  const observer: DeletionObserver = { session, onDeleted, requestContext };
+  const accountCurrent = () => account === currentSessionAccountGeneration();
   const contextCurrent = () =>
     session === currentSessionGeneration() &&
     (requestContext.sessionGeneration === undefined ||
@@ -74,16 +82,16 @@ export async function confirmDeleteBot(
       return false;
     }
     // A reopened screen can update from the outcome of the in-flight delete.
-    const observers = pendingDeletions.get(session)?.get(bot.id)?.observers;
+    const observers = pendingDeletions.get(account)?.get(bot.id)?.observers;
     if (!observers) return true;
-    if (!observers.has(current)) observers.set(current, onDeleted);
+    if (observers.get(current)?.session !== session) observers.set(current, observer);
     onConfirmationClosed();
     return false;
   }
   if (!canStartDeletion()) return;
 
-  if (deletionHistory?.session !== session)
-    deletionHistory = { session, latest: 0, startedBySpace: new Map(), uncertainByBot: new Map() };
+  if (deletionHistory?.account !== account)
+    deletionHistory = { account, latest: 0, startedBySpace: new Map(), uncertainByBot: new Map() };
   const history = deletionHistory;
   const spaceId = requestContext.headers["x-rakazo-space-id"];
   const hasUncertainDeletion = () =>
@@ -98,7 +106,7 @@ export async function confirmDeleteBot(
 
   // Native alerts cannot update their message: resolve the preview before opening one.
   const previewRevision = deletionRevision();
-  const overlappingDelete = [...(pendingDeletions.get(session)?.values() ?? [])].some((deletion) =>
+  const overlappingDelete = [...(pendingDeletions.get(account)?.values() ?? [])].some((deletion) =>
     spacesMayShareGroups(spaceId, deletion.spaceId),
   );
   const genericWarning = botRemovalWarning(null);
@@ -126,10 +134,10 @@ export async function confirmDeleteBot(
       showConfirmation(true);
       return;
     }
-    const pending = new Map(pendingDeletions.get(session));
-    const observers: DeletionObservers = new Map([[current, onDeleted]]);
+    const pending = new Map(pendingDeletions.get(account));
+    const observers: DeletionObservers = new Map([[current, observer]]);
     pending.set(bot.id, { spaceId, observers });
-    pendingDeletions.set(session, pending);
+    pendingDeletions.set(account, pending);
     history.latest += 1;
     history.startedBySpace.set(spaceId, history.latest);
     // The dialog has closed. The request is now guarded by the bot ID.
@@ -141,28 +149,33 @@ export async function confirmDeleteBot(
         { botId: bot.id, deleteMemories },
         { requestContext, skipSpaceAuthRecovery: true, timeoutMs: BOT_DELETE_TIMEOUT_MS },
       );
-      if (!contextCurrent()) return;
+      if (!accountCurrent()) return;
       history.uncertainByBot.delete(bot.id);
       removeFromSearchInbox(bot.id);
       const removedGroupIds = result.removedGroupIds ?? [];
-      for (const [active, deleted] of observers) {
+      for (const [active, listener] of observers) {
         // Keep the initiating caller's refresh even if its screen lost focus.
-        if (active !== current && !active()) continue;
-        if (result.alreadyRemoved) deleted(removedGroupIds, requestContext);
-        else deleted(removedGroupIds);
+        if (listener.session !== currentSessionGeneration() || (listener !== observer && !active()))
+          continue;
+        if (result.alreadyRemoved) listener.onDeleted(removedGroupIds, listener.requestContext);
+        else listener.onDeleted(removedGroupIds);
       }
     } catch (error) {
-      if (contextCurrent()) {
+      if (accountCurrent()) {
         // The server can finish deleting after we lose the response.
         if (isServerUnreachable(error)) history.uncertainByBot.set(bot.id, spaceId);
-        if ([...observers.keys()].some((active) => active()))
+        if (
+          [...observers].some(
+            ([active, listener]) => listener.session === currentSessionGeneration() && active(),
+          )
+        )
           Alert.alert(t`Could not delete bot`, errorText(error, t`Try again.`));
       }
     } finally {
-      const remaining = new Map(pendingDeletions.get(session));
+      const remaining = new Map(pendingDeletions.get(account));
       remaining.delete(bot.id);
-      if (remaining.size) pendingDeletions.set(session, remaining);
-      else pendingDeletions.delete(session);
+      if (remaining.size) pendingDeletions.set(account, remaining);
+      else pendingDeletions.delete(account);
       for (const listener of deletionListeners) listener();
     }
   };

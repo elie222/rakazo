@@ -5818,6 +5818,7 @@ msgstr "Usunięty bot"
 msgid "Deleted routine \"{name}\""
 msgstr "Usunięto rutynę \"{name}\""
 
+#: apps/mobile/components/bots/bot-deletion-progress.tsx
 #: apps/web/src/components/account/PasskeySettings.tsx
 #: apps/web/src/components/settings/ApiKeysSettings.tsx
 #: apps/web/src/pages/settings/OrganizationSettingsPanel.tsx
@@ -6985,8 +6986,8 @@ msgid "Groups"
 msgstr "Grupy"
 
 #: packages/i18n/src/bot-removal.ts
-msgid "Groups left with fewer than two bots are deleted too, including their messages, files, and pages."
-msgstr "Grupy, w których zostanie mniej niż dwa boty, również zostaną usunięte wraz z ich wiadomościami, plikami i stronami."
+msgid "Groups left with fewer than two active bots are deleted too, including their messages, files, and pages."
+msgstr "Grupy, w których zostanie mniej niż dwa aktywne boty, również zostaną usunięte wraz z ich wiadomościami, plikami i stronami."
 
 #: apps/mobile/app/computer.tsx
 #: apps/web/src/pages/shell/computers/computer-release-actions.tsx

@@ -5818,6 +5818,7 @@ msgstr "Удалённый бот"
 msgid "Deleted routine \"{name}\""
 msgstr "Удалена задача «{name}»"
 
+#: apps/mobile/components/bots/bot-deletion-progress.tsx
 #: apps/web/src/components/account/PasskeySettings.tsx
 #: apps/web/src/components/settings/ApiKeysSettings.tsx
 #: apps/web/src/pages/settings/OrganizationSettingsPanel.tsx
@@ -6985,8 +6986,8 @@ msgid "Groups"
 msgstr "Группы"
 
 #: packages/i18n/src/bot-removal.ts
-msgid "Groups left with fewer than two bots are deleted too, including their messages, files, and pages."
-msgstr "Группы, в которых осталось меньше двух ботов, тоже удаляются вместе с их сообщениями, файлами и страницами."
+msgid "Groups left with fewer than two active bots are deleted too, including their messages, files, and pages."
+msgstr "Группы, в которых осталось меньше двух активных ботов, тоже удаляются вместе с их сообщениями, файлами и страницами."
 
 #: apps/mobile/app/computer.tsx
 #: apps/web/src/pages/shell/computers/computer-release-actions.tsx
