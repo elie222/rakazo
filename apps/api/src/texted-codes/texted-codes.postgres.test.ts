@@ -87,6 +87,8 @@ async function codeCard(
     status?: string;
     /** The kinds of steps of the browser_act call that completed the login. */
     loginSteps?: string[];
+    /** The fields of the saved login that call typed; one per fill_secret step by default. */
+    loginFields?: string[];
     /**
      * Tool calls between that call and the card's request_secret (browser_act with its steps). An
      * `id` of "login" repeats the login call's execution id.
@@ -166,6 +168,10 @@ async function codeCard(
     },
   });
   const cardAt = new Date(now - (options.cardAgoMs ?? 30_000));
+  const loginSteps = options.loginSteps ?? ["fill_secret", "fill_secret", "click"];
+  // The fields of the saved login a call typed, one per fill_secret step, as the recorder writes.
+  const fieldsOf = (steps: string[] = []) =>
+    steps.filter((kind) => kind === "fill_secret").map((_, index) => `Field ${index + 1}`);
   const fill =
     options.fill === false
       ? null
@@ -176,6 +182,7 @@ async function codeCard(
             spaceId: owner.spaceId,
             vaultCredentialId: vault.id,
             origin: options.fillOrigin ?? origin,
+            fields: options.loginFields ?? fieldsOf(loginSteps),
             filledAt: new Date(cardAt.getTime() - (options.fillAgoMs ?? 30_000)),
             complete: options.complete ?? true,
             consumedAt: options.consumed ? new Date() : null,
@@ -186,6 +193,22 @@ async function codeCard(
             computerId,
           },
         });
+  // The earlier pages of a login typed over several calls, each recorded on its own.
+  for (const [index, call] of (fill ? (options.before ?? []) : []).entries())
+    if (call.partial)
+      await system.runLoginFill.create({
+        data: {
+          runId: run.id,
+          userId: owner.userId,
+          spaceId: owner.spaceId,
+          vaultCredentialId: vault.id,
+          origin: options.fillOrigin ?? origin,
+          fields: fieldsOf(call.steps),
+          filledAt: new Date(fill!.filledAt.getTime() - 20_000),
+          executionId: `exec-before-${n}-${index}`,
+          computerId,
+        },
+      });
   // What the run recorded, as the executor and the page browser write it: the login's call, the
   // calls after it, then the card's request_secret.
   let eventSeq = 1;
@@ -215,11 +238,7 @@ async function codeCard(
   };
   for (const [index, call] of (options.before ?? []).entries())
     await toolCall(call.name, call.id ?? `exec-before-${n}-${index}`, call.steps);
-  await toolCall(
-    "browser_act",
-    `exec-login-${n}`,
-    options.loginSteps ?? ["fill_secret", "fill_secret", "click"],
-  );
+  await toolCall("browser_act", `exec-login-${n}`, loginSteps);
   for (const [index, call] of (options.between ?? []).entries())
     await toolCall(
       call.name,
@@ -1249,6 +1268,11 @@ describePostgres("texted codes from a paired relay (PostgreSQL)", () => {
       },
     };
     const refused = {
+      // The login's call also typed another saved login's secret.
+      anotherLogin: {
+        loginSteps: [...fill2, "fill_secret", "click"],
+        loginFields: ["Field 1", "Field 2"],
+      },
       // After the login, "Withdraw", then an amount typed in.
       typing: {
         between: [

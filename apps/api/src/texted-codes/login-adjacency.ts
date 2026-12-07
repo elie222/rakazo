@@ -51,7 +51,7 @@ const BUSY_RUN_STATUSES = [
 
 type Db = Pick<
   Prisma.TransactionClient,
-  "event" | "runBrowserAct" | "bot" | "run" | "computerExecutionLease"
+  "event" | "runBrowserAct" | "runLoginFill" | "bot" | "run" | "computerExecutionLease"
 >;
 
 export async function loginAdjacent(
@@ -60,6 +60,8 @@ export async function loginAdjacent(
     runId: string;
     botId: string;
     executionId: string;
+    /** The saved login typed. */
+    vaultCredentialId: string;
     filledAt: Date;
     /** The calls of earlier fills this one completes, for a login typed over several calls. */
     combinedFrom: string[];
@@ -151,6 +153,20 @@ async function sameSignIn(
   // Every call on the computer the login was typed on.
   if (acts.some((act) => act.computerId !== fill.computerId)) return null;
   const kindsOf = new Map(acts.map((act) => [act.executionId, act.kinds]));
+  // How many fields of this saved login each of the login's calls typed: any other secret typed in
+  // those calls is another login, which a code card may not follow.
+  const fieldsTyped = new Map(
+    (
+      await db.runLoginFill.findMany({
+        where: {
+          runId: fill.runId,
+          vaultCredentialId: fill.vaultCredentialId,
+          executionId: { in: contributing },
+        },
+        select: { executionId: true, fields: true },
+      })
+    ).map((row) => [row.executionId, row.fields.length]),
+  );
   // Steps between the login's fields and pages, and steps after the login until the card.
   const between: string[] = [];
   const after: string[] = [];
@@ -164,6 +180,9 @@ async function sameSignIn(
       continue;
     }
     // A call that typed part of the login: what it did before, between and after its fields.
+    if (kinds.filter((kind) => kind === "fill_secret").length !== fieldsTyped.get(call.id)) {
+      return null;
+    }
     const first = kinds.indexOf("fill_secret");
     const last = kinds.lastIndexOf("fill_secret");
     if (index !== start) between.push(...kinds.slice(0, Math.max(first, 0)));
