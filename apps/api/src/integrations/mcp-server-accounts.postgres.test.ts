@@ -668,7 +668,7 @@ describe.skipIf(!enabled)("MCP server accounts (PostgreSQL)", () => {
         data: {
           spaceId: otherSpaceId,
           botId: archived.id,
-          serverId: calendar.id,
+          serverId: agenda.id,
           userId: actor.userId,
           allowAllTools: false,
           allowedTools: [],
