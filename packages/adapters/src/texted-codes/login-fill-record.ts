@@ -1,9 +1,12 @@
+import type { LabFeature } from "@rakazo/contracts";
+import { hasLab, resolveLabs } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import { FILL_TO_CODE_CARD_MS } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
 
 /**
- * What a texted code may follow, recorded only while the run's user has a texted-code relay on: a
+ * What a texted code may follow, recorded only while the run's user has a texted-code relay paired
+ * and texted codes on in Labs: a
  * saved login typed on its exact origin, every field of it, and the kind of each step the bot asked
  * the page for from then on (never what a step typed). A site that asks for the username on one page
  * and the password on the next is typed over several calls, so their fields count together when the
@@ -28,7 +31,10 @@ export type ResolvedLoginStep = {
   filled?: { label: string; labels: string[] };
 };
 
-type RecordDb = Pick<PrismaClient, "textedCodeRelay" | "runLoginFill" | "runBrowserAct" | "bot">;
+type RecordDb = Pick<
+  PrismaClient,
+  "textedCodeRelay" | "user" | "runLoginFill" | "runBrowserAct" | "bot"
+>;
 
 /**
  * After one browser_act call: records each saved login whose steps the page completed, and
@@ -42,15 +48,22 @@ export async function recordLoginFills(
   call: { actions: unknown; executionId: string; filledAt: Date },
   steps: readonly ResolvedLoginStep[],
   result: unknown,
+  /** Labs features the deployment turns on for everyone. */
+  deploymentLabs?: readonly LabFeature[],
 ): Promise<void> {
   await bestEffort(
     "record a login fill for texted codes",
     (async () => {
       const relay = await prisma.textedCodeRelay.findUnique({
         where: { userId: run.userId },
-        select: { enabled: true, revokedAt: true },
+        select: { revokedAt: true },
       });
-      if (!relay?.enabled || relay.revokedAt) return;
+      if (!relay || relay.revokedAt) return;
+      const user = await prisma.user.findUnique({
+        where: { id: run.userId },
+        select: { labs: true },
+      });
+      if (!hasLab(resolveLabs(user?.labs, deploymentLabs), "texted_codes")) return;
       const bot = await prisma.bot.findUnique({
         where: { id: run.botId },
         select: { computerId: true },

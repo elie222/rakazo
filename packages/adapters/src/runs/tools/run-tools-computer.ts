@@ -485,6 +485,7 @@ export async function pageBrowserTool(ctx: RunContext, call: ToolCall) {
         { actions: args.actions, executionId, filledAt },
         loginFills,
         result,
+        deps.deploymentLabs,
       );
     }
     // A snapshot saves the PDF its tab shows, which is a new file on the computer.

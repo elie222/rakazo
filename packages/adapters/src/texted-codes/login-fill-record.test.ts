@@ -20,11 +20,12 @@ const RUN = { id: "run-1", userId: "user-1", spaceId: "space-1", botId: "bot-1" 
 const LABELS = ["Username", "Password"];
 
 /** The four tables the recorder touches, kept in memory. */
-function tables(relay: { enabled: boolean; revokedAt: Date | null } | null) {
+function tables(relay: { revokedAt: Date | null } | null, labs: string[] = ["texted_codes"]) {
   const fills: Fill[] = [];
   const acts: Act[] = [];
   const db = {
     textedCodeRelay: { findUnique: async () => relay },
+    user: { findUnique: async () => ({ labs }) },
     bot: { findUnique: async () => ({ computerId: "computer-1" }) },
     runLoginFill: {
       findMany: async ({ where }: { where: { filledAt: { gte: Date; lt: Date } } }) =>
@@ -53,8 +54,8 @@ const step = (index: number, label: string): ResolvedLoginStep => ({
 });
 
 describe("recordLoginFills", () => {
-  it("records nothing while the person's relay is off", async () => {
-    const { db, fills, acts } = tables({ enabled: false, revokedAt: null });
+  it("records nothing while texted codes are off in Labs", async () => {
+    const { db, fills, acts } = tables({ revokedAt: null }, []);
     await recordLoginFills(
       db,
       RUN,
@@ -66,7 +67,7 @@ describe("recordLoginFills", () => {
   });
 
   it("counts a login typed over two pages as one complete fill", async () => {
-    const { db, fills } = tables({ enabled: true, revokedAt: null });
+    const { db, fills } = tables({ revokedAt: null });
     const first = new Date("2026-12-01T10:00:00.000Z");
     await recordLoginFills(
       db,
@@ -91,7 +92,7 @@ describe("recordLoginFills", () => {
   });
 
   it("leaves out a field the page did not get to", async () => {
-    const { db, fills } = tables({ enabled: true, revokedAt: null });
+    const { db, fills } = tables({ revokedAt: null });
     await recordLoginFills(
       db,
       RUN,
@@ -103,7 +104,7 @@ describe("recordLoginFills", () => {
   });
 
   it("records each step's kind after a fill, and an Enter-only step as enter, never what it typed", async () => {
-    const { db, acts } = tables({ enabled: true, revokedAt: null });
+    const { db, acts } = tables({ revokedAt: null });
     await recordLoginFills(
       db,
       RUN,
