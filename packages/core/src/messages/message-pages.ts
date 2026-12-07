@@ -116,6 +116,15 @@ export function leaveJumpedWindow<
   return { ...view, jumpedWindow: null };
 }
 
+/** Leave any jumped window and drop expanded live-history retention while keeping `live`. */
+export function resetThreadViewHistory<
+  TSnapshot extends ThreadHistory<MessageIdentity>,
+  TMessage extends MessageIdentity = TSnapshot["messages"][number],
+>(view: ThreadView<TSnapshot, TMessage>): ThreadView<TSnapshot, TMessage> {
+  if (view.jumpedWindow === null && !view.expandedHistory) return view;
+  return { ...view, expandedHistory: false, jumpedWindow: null };
+}
+
 export function mergeThreadHistory<
   TMessage extends MessageIdentity,
   TSnapshot extends ThreadHistory<TMessage>,
@@ -405,7 +414,7 @@ export function reconcileThreadViewRefresh<
 >(
   view: ThreadView<TSnapshot, TMessage> | null,
   recent: TSnapshot,
-  preserveLoadedHistory = true,
+  preserveLoadedHistory: boolean | "always" = true,
 ): ThreadView<TSnapshot, TMessage> {
   if (!view || view.live.threadId !== recent.threadId) {
     return {
@@ -421,17 +430,26 @@ export function reconcileThreadViewRefresh<
   const w = view.jumpedWindow;
   if (!w) {
     const keepHistory =
-      preserveLoadedHistory && view.expandedHistory && canRetainPreviousHistory(view.live, recent);
+      ((preserveLoadedHistory === "always" && view.source === "live") ||
+        (Boolean(preserveLoadedHistory) && view.expandedHistory)) &&
+      canRetainPreviousHistory(view.live, recent);
     const nextLive = keepHistory
       ? {
           ...mergeThreadHistory(view.live, recent, true),
           olderCursor: minOlderCursor(view.live.olderCursor, recent.olderCursor),
         }
       : mergeThreadHistory(view.live, recent, false);
+    const nextLiveOldest = oldestDurableSeq(nextLive.messages);
+    const recentOldest = oldestDurableSeq(recent.messages);
+    const nextExpanded =
+      keepHistory &&
+      (view.expandedHistory ||
+        nextLive.olderCursor !== recent.olderCursor ||
+        (nextLiveOldest !== null && (recentOldest === null || nextLiveOldest < recentOldest)));
     return {
       live: nextLive,
       source: "live",
-      expandedHistory: keepHistory,
+      expandedHistory: nextExpanded,
       jumpedWindow: null,
     };
   }

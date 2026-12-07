@@ -92,6 +92,7 @@ export function useComposerActions({
   refreshThreadRef,
   refreshGroupThreadRef,
   updateView,
+  leaveHistory,
   terminalRunReceipts,
   computerRef,
   commitComputer,
@@ -115,6 +116,7 @@ export function useComposerActions({
   refreshThreadRef: ThreadRefresh;
   refreshGroupThreadRef: ThreadRefresh;
   updateView: (update: (prev: WebThreadView | null) => WebThreadView | null) => void;
+  leaveHistory?: () => void;
   terminalRunReceipts: RefObject<Set<string>>;
   computerRef: RefObject<ComputerStatus | null>;
   commitComputer: (next: ComputerStatus | null) => void;
@@ -523,7 +525,8 @@ export function useComposerActions({
       // Sending from an older jumped page returns to the live tail right away so optimistic
       // sends, live reactions, and scroll-to-reply never mix live and jumped rows.
       if (plan.shouldSend && !reroutedToGroup) {
-        updateView((current) => (current ? leaveJumpedWindow(current) : current));
+        if (leaveHistory) leaveHistory();
+        else updateView((current) => (current ? leaveJumpedWindow(current) : current));
       }
       setSentCount((count) => count + 1);
       const pendingText = replyTextWithComments(

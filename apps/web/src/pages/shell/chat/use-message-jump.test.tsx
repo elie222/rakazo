@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 
-import type { Bot } from "@rakazo/contracts";
-import { foldPeerReplies } from "@rakazo/core";
+import type { Bot, ThreadSnapshot } from "@rakazo/contracts";
+import type { ThreadView } from "@rakazo/core";
+import { createThreadView, foldPeerReplies } from "@rakazo/core";
 import { deferred, flush } from "@rakazo/core/test-async";
 import { act, lazy, StrictMode, Suspense, useEffect, useRef } from "react";
 import type { Root } from "react-dom/client";
@@ -77,6 +78,7 @@ function Harness({
   activeGroupId.current = inGroup ? id : undefined;
   const thread = {
     view: null,
+    viewRef: useRef(null),
     snapshot: null,
     commitView: () => undefined,
     routines: [],
@@ -84,6 +86,7 @@ function Harness({
     routinesBotId: null,
     setRoutinesBotId: () => undefined,
     historyEpoch: useRef(0),
+    jumpGeneration: useRef(0),
     messageScroll: useRef<HTMLDivElement>(null),
   } as unknown as ThreadState;
   useMessageJump({
@@ -256,4 +259,132 @@ it.each([
   });
 
   expect(locations.at(-1)).toBe("/app/artifacts?view=grid");
+});
+
+it("keeps newer live SSE state and cancels stale jumps when jumpGeneration advances in flight", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const held = deferred<void>();
+  const staleSnap = {
+    threadId: "thread-a",
+    botId: "bot-a",
+    cursor: 2,
+    olderCursor: 10,
+    messages: [{ id: "m10", seq: 10, role: "user", blocks: [{ kind: "text", text: "10" }] }],
+    run: null,
+  } as unknown as ThreadSnapshot;
+  const newerLive = {
+    ...staleSnap,
+    cursor: 5,
+    messages: [
+      ...staleSnap.messages,
+      { id: "m11", seq: 11, role: "bot", blocks: [{ kind: "text", text: "11" }] },
+    ],
+  } as unknown as ThreadSnapshot;
+  const jumpedPage = {
+    threadId: "thread-a",
+    olderCursor: 1,
+    coveredThroughSeq: 3,
+    messages: [{ id: "m2", seq: 2, role: "user", blocks: [{ kind: "text", text: "target" }] }],
+  };
+  const rpc = {
+    threads: {
+      get: vi.fn(async () => staleSnap),
+      messages: vi.fn(async () => {
+        await held.promise;
+        return jumpedPage;
+      }),
+    },
+  } as unknown as ReturnType<typeof createSpaceRpc>;
+  const viewRef = {
+    current: createThreadView(newerLive, "live") as ThreadView<ThreadSnapshot> | null,
+  };
+  const commitView = vi.fn((next: ThreadView<ThreadSnapshot> | null) => {
+    viewRef.current = next;
+  });
+  const jumpGeneration = { current: 0 };
+  const historyEpoch = { current: 0 };
+  const activeBotId = { current: "bot-a" };
+  const activeGroupId = { current: undefined as string | undefined };
+  const emptyRoutines: never[] = [];
+  const messageScroll = { current: null as HTMLDivElement | null };
+
+  function JumpProbe({ generation }: { generation: { current: number } }) {
+    const [searchParams, setSearchParams] = useSearchParams();
+    useMessageJump({
+      rpc,
+      queries,
+      thread: {
+        view: viewRef.current,
+        viewRef,
+        snapshot: viewRef.current?.live ?? null,
+        commitView,
+        routines: emptyRoutines,
+        setRoutines: () => undefined,
+        routinesBotId: null,
+        setRoutinesBotId: () => undefined,
+        historyEpoch,
+        jumpGeneration: generation,
+        messageScroll,
+      } as unknown as ThreadState,
+      commitComputer: () => undefined,
+      transcript,
+      active: { id: "bot-a" } as Bot,
+      inGroup: false,
+      groupId: undefined,
+      activeBotId,
+      activeGroupId,
+      searchParams,
+      setSearchParams,
+      setPanel: () => undefined,
+      setPanelState: () => undefined,
+      editRoutine: () => undefined,
+      resetRoutineTarget: () => undefined,
+    });
+    return null;
+  }
+
+  const container = document.createElement("div");
+  root = createRoot(container);
+  act(() =>
+    root?.render(
+      <MemoryRouter initialEntries={["/app/bot/bot-a?m=m2"]}>
+        <Routes>
+          <Route path="/app/bot/:id" element={<JumpProbe generation={jumpGeneration} />} />
+        </Routes>
+      </MemoryRouter>,
+    ),
+  );
+  await act(async () => {
+    held.resolve();
+    await flush();
+  });
+  expect(commitView).toHaveBeenCalledTimes(1);
+  expect(viewRef.current?.live).toBe(newerLive);
+  expect(viewRef.current?.jumpedWindow?.messages.map((m) => m.id)).toEqual(["m2"]);
+
+  // Now simulate leaveHistory() advancing jumpGeneration while a second jump is in flight.
+  commitView.mockClear();
+  const heldSecond = deferred<void>();
+  rpc.threads.messages = vi.fn(async () => {
+    await heldSecond.promise;
+    return jumpedPage;
+  }) as never;
+  act(() => root?.unmount());
+  root = createRoot(container);
+  act(() =>
+    root?.render(
+      <MemoryRouter initialEntries={["/app/bot/bot-a?m=m2"]}>
+        <Routes>
+          <Route path="/app/bot/:id" element={<JumpProbe generation={jumpGeneration} />} />
+        </Routes>
+      </MemoryRouter>,
+    ),
+  );
+  jumpGeneration.current += 1;
+  await act(async () => {
+    heldSecond.resolve();
+    await flush();
+  });
+  expect(rpc.threads.messages).toHaveBeenCalledTimes(1);
+  expect(commitView).not.toHaveBeenCalled();
 });

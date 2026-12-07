@@ -1,6 +1,6 @@
 import type { Group, ThreadSnapshot } from "@rakazo/contracts";
 import type { LiveThreadMessage, LiveThreadSnapshot, ThreadView } from "@rakazo/core/live-thread";
-import { allThreadViewMessages } from "@rakazo/core/live-thread";
+import { allThreadViewMessages, resetThreadViewHistory } from "@rakazo/core/live-thread";
 
 export type ExactThreadSnapshot = ThreadSnapshot & LiveThreadSnapshot;
 export type ExactThreadView = ThreadView<ExactThreadSnapshot>;
@@ -94,9 +94,7 @@ export function rememberViewer(id: string): void {
 export function invalidateThreadHistory(thread: OpenThread): void {
   thread.cleared += 1;
   thread.historyEpoch += 1;
-  if (thread.view && (thread.view.jumpedWindow !== null || thread.view.expandedHistory)) {
-    thread.view = { ...thread.view, expandedHistory: false, jumpedWindow: null };
-  }
+  if (thread.view) thread.view = resetThreadViewHistory(thread.view);
 }
 
 /** Drops what a chat holds here, so its transcript is read again from the server. */

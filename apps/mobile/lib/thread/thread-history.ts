@@ -1,5 +1,5 @@
 import type { ThreadView } from "@rakazo/core";
-import { liveMessageComposing, withLiveStreamingProgress } from "@rakazo/core";
+import { createThreadView, liveMessageComposing, withLiveStreamingProgress } from "@rakazo/core";
 import type { RefObject } from "react";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { MobileMessage, MobileSnapshot } from "../api/mobile-types";
@@ -125,15 +125,11 @@ export function useThreadSnapshot(accountStreamReplies?: boolean | null): Thread
   function clear() {
     pinnedScrollTarget.current = null;
     historyEpoch.current += 1;
+    jumpGeneration.current += 1;
     const current = viewRef.current;
     commitView(
       current
-        ? {
-            live: { ...current.live, messages: [], olderCursor: null, run: null },
-            source: "live",
-            expandedHistory: false,
-            jumpedWindow: null,
-          }
+        ? createThreadView({ ...current.live, messages: [], olderCursor: null, run: null }, "live")
         : null,
     );
   }

@@ -1,6 +1,11 @@
 import type { Routine, TaughtSkill, ThreadMessage, ThreadSnapshot } from "@rakazo/contracts";
 import type { ThreadView } from "@rakazo/core";
-import { createThreadView, leaveJumpedWindow, withLiveStreamingProgress } from "@rakazo/core";
+import {
+  createThreadView,
+  leaveJumpedWindow,
+  resetThreadViewHistory,
+  withLiveStreamingProgress,
+} from "@rakazo/core";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 export type WebThreadView = ThreadView<ThreadSnapshot, ThreadMessage>;
@@ -26,6 +31,7 @@ export function useThreadState(streamResponses: boolean) {
   const [taughtSkillsBotId, setTaughtSkillsBotId] = useState<string | null>(null);
   const bootstrappedThread = useRef<ThreadSnapshot | null>(null);
   const historyEpoch = useRef(0);
+  const jumpGeneration = useRef(0);
   const messageScroll = useRef<HTMLDivElement>(null);
 
   const commitView = useCallback((next: WebThreadView | null) => {
@@ -52,30 +58,27 @@ export function useThreadState(streamResponses: boolean) {
   );
 
   const leaveHistory = useCallback(() => {
+    jumpGeneration.current += 1;
     updateView((current) => (current ? leaveJumpedWindow(current) : current));
   }, [updateView]);
 
   /** Drops expanded or jumped history, and any page still loading for it. */
   const resetHistory = useCallback(() => {
     historyEpoch.current += 1;
+    jumpGeneration.current += 1;
     const current = viewRef.current;
-    if (current && (current.jumpedWindow !== null || current.expandedHistory)) {
-      commitView({ ...current, expandedHistory: false, jumpedWindow: null });
-    }
+    const next = current ? resetThreadViewHistory(current) : null;
+    if (next !== current) commitView(next);
   }, [commitView]);
 
   /** Empties the open chat after its history was cleared. */
   const clearOpenThread = useCallback(() => {
     historyEpoch.current += 1;
+    jumpGeneration.current += 1;
     const current = viewRef.current;
     commitView(
       current
-        ? {
-            live: { ...current.live, messages: [], olderCursor: null, run: null },
-            source: "live",
-            expandedHistory: false,
-            jumpedWindow: null,
-          }
+        ? createThreadView({ ...current.live, messages: [], olderCursor: null, run: null }, "live")
         : null,
     );
   }, [commitView]);
@@ -98,6 +101,7 @@ export function useThreadState(streamResponses: boolean) {
     setTaughtSkillsBotId,
     bootstrappedThread,
     historyEpoch,
+    jumpGeneration,
     messageScroll,
     resetHistory,
     clearOpenThread,

@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 
 import type { ComputerStatus, ProductEvent, ThreadSnapshot } from "@rakazo/contracts";
-import { createThreadView, runThreadSubscription } from "@rakazo/core";
+import type { ThreadView } from "@rakazo/core";
+import { createThreadView, openJumpedWindow, runThreadSubscription } from "@rakazo/core";
 import { deferred } from "@rakazo/core/test-async";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
@@ -923,3 +924,85 @@ it.each([false, true])(
     act(() => root.unmount());
   },
 );
+
+it("skips scrolling when a jumpedWindow opens while Load earlier is in flight", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const frames: FrameRequestCallback[] = [];
+  const raf = vi.spyOn(window, "requestAnimationFrame").mockImplementation((callback) => {
+    frames.push(callback);
+    return frames.length;
+  });
+  const scroller = {
+    scrollTop: 120,
+    scrollHeight: 1_000,
+    querySelectorAll: () => [],
+  };
+  const liveSnap = {
+    botId: "bot-1",
+    threadId: "thread-1",
+    olderCursor: 10,
+    messages: [{ id: "m10", seq: 10 }],
+    run: null,
+  } as unknown as ThreadSnapshot;
+  const viewRef = ref<ThreadView<ThreadSnapshot> | null>(createThreadView(liveSnap, "live"));
+  const held = deferred<void>();
+  const messages = vi.fn(async () => {
+    await held.promise;
+    return { threadId: "thread-1", messages: [{ id: "m9", seq: 9 }], olderCursor: null };
+  });
+  const input = syncInput({
+    inGroup: false,
+    get: () => new Promise<ThreadSnapshot>(() => {}),
+    commitSnapshot: vi.fn(),
+  });
+  input.rpc = { threads: { get: input.rpc.threads.get, messages } } as never;
+  const updateView = vi.fn(
+    (updater: (prev: ThreadView<ThreadSnapshot> | null) => ThreadView<ThreadSnapshot> | null) => {
+      viewRef.current = updater(viewRef.current);
+    },
+  );
+  input.thread = {
+    ...input.thread,
+    view: viewRef.current,
+    viewRef,
+    snapshot: liveSnap,
+    updateView,
+    messageScroll: ref(scroller),
+  } as never;
+
+  let controls!: ReturnType<typeof useThreadSync>;
+  function Probe() {
+    controls = useThreadSync(input);
+    return null;
+  }
+  const root = createRoot(document.createElement("div"));
+  try {
+    await act(async () => root.render(createElement(Probe)));
+    let pendingLoad!: Promise<void>;
+    act(() => {
+      pendingLoad = controls.loadOlder();
+    });
+    // Jump to an earlier window while the older page request is in flight (same historyEpoch).
+    viewRef.current = openJumpedWindow(
+      viewRef.current!,
+      {
+        threadId: "thread-1",
+        olderCursor: 1,
+        messages: [{ id: "m2", seq: 2 }],
+      } as unknown as ThreadSnapshot,
+      3,
+    );
+    scroller.scrollHeight = 1_400;
+    await act(async () => {
+      held.resolve();
+      await pendingLoad;
+    });
+    expect(updateView).not.toHaveBeenCalled();
+    expect(viewRef.current?.jumpedWindow?.olderCursor).toBe(1);
+    expect(frames).toHaveLength(0);
+    expect(scroller.scrollTop).toBe(120);
+  } finally {
+    act(() => root.unmount());
+    raf.mockRestore();
+  }
+});

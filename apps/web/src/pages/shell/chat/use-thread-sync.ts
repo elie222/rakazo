@@ -188,7 +188,9 @@ export function useThreadSync({
         epoch !== historyEpoch.current ||
         readerEpoch !== readerScrollEpoch.current ||
         botId !== activeBotId.current ||
-        groupId !== activeGroupId.current
+        groupId !== activeGroupId.current ||
+        viewRef.current?.jumpedWindow ||
+        viewRef.current?.expandedHistory
       )
         return;
       const element = messageScroll.current;
@@ -363,6 +365,14 @@ export function useThreadSync({
         before,
       });
       if (!stillCurrent()) return;
+      const current = viewRef.current;
+      if (
+        !current ||
+        visibleThreadOlderCursor(current) !== before ||
+        Boolean(current.jumpedWindow) !== wasJumped
+      ) {
+        return;
+      }
       updateView((prev) =>
         prev &&
         visibleThreadOlderCursor(prev) === before &&
@@ -373,7 +383,13 @@ export function useThreadSync({
       window.requestAnimationFrame(() => {
         const element = messageScroll.current;
         // The saved row and height belong to this history and this particular viewport.
-        if (!element || element !== scrollElement || !stillCurrent()) return;
+        if (
+          !element ||
+          element !== scrollElement ||
+          !stillCurrent() ||
+          Boolean(viewRef.current?.jumpedWindow) !== wasJumped
+        )
+          return;
         element.scrollTop +=
           anchorRow?.isConnected && anchorTop !== null
             ? anchorRow.offsetTop - anchorTop

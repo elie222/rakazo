@@ -135,7 +135,7 @@ async function readSnapshot(
   thread.view = reconcileThreadViewRefresh(
     previous,
     { ...next, ...group, spaceId: next.spaceId ?? space ?? previous?.live.spaceId },
-    true,
+    "always",
   );
   if (thread.view !== previous) thread.snapshotResponse = request;
   thread.stale = false;
@@ -381,6 +381,7 @@ export const threadSources: Pick<
     reply(async () => {
       const scope = chatSendScope(store);
       const thread = openThread(kind, id);
+      const startEpoch = thread.historyEpoch;
       // Named first: a send that fails here leaves no uploaded file behind.
       const mentions = await messageMentions(store, kind, id, text, picked);
       const artifactIds: string[] = [];
@@ -418,7 +419,7 @@ export const threadSources: Pick<
         scope,
       );
       if (!scope.signedIn()) return;
-      leaveHistory(thread);
+      if (thread.historyEpoch === startEpoch) leaveHistory(thread);
       thread.view = applySendReceiptToThreadView(
         thread.view,
         { botId: id, runId: receipt.runId, taskId: receipt.taskId },

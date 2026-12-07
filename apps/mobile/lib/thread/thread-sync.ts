@@ -4,6 +4,7 @@ import {
   cacheableThreadSnapshot,
   isRetryableError,
   reconcileRefreshedThreadView,
+  resetThreadViewHistory,
 } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import { useFocusEffect } from "expo-router";
@@ -323,6 +324,7 @@ export function useThreadSync({
     if (!botId && !groupId) return;
     // A conversation hit is the thread itself: stay on the live tail, not an older page.
     if (!messageId) {
+      history.jumpGeneration.current += 1;
       const current = viewRef.current;
       const pinned =
         pinnedScrollTarget.current != null ||
@@ -332,11 +334,7 @@ export function useThreadSync({
       jumpScrollTarget.current = null;
       pinnedScrollTarget.current = null;
       if (pinned && current) {
-        commitView(
-          current.jumpedWindow !== null || current.expandedHistory
-            ? { ...current, expandedHistory: false, jumpedWindow: null }
-            : current,
-        );
+        commitView(resetThreadViewHistory(current));
       }
       return;
     }

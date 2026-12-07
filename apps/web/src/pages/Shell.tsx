@@ -478,6 +478,7 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
     refreshThreadRef: threadSync.refreshThreadRef,
     refreshGroupThreadRef: threadSync.refreshGroupThreadRef,
     updateView: thread.updateView,
+    leaveHistory: thread.leaveHistory,
     terminalRunReceipts: threadSync.terminalRunReceipts,
     computerRef: computerState.computerRef,
     commitComputer,

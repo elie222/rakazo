@@ -23,6 +23,7 @@ export {
   reconcileThreadViewRefresh,
   recordThreadImageSkips,
   recordThreadViewImageSkips,
+  resetThreadViewHistory,
   visibleThreadMessages,
   visibleThreadOlderCursor,
 } from "../messages/message-pages.js";

@@ -1,10 +1,12 @@
 import type { ThreadScrollState } from "@rakazo/core";
 import {
-  createThreadView,
   foldPeerReplies,
   jumpTargetId,
+  leaveJumpedWindow,
   openJumpedWindow,
   peerExchangeLines,
+  reconcileThreadViewRefresh,
+  resetThreadViewHistory,
   visibleThreadMessages,
 } from "@rakazo/core";
 import type { Dispatch, RefObject, SetStateAction } from "react";
@@ -32,6 +34,7 @@ export type ThreadWindow = {
   joinPinnedAfterLayout: RefObject<number | null>;
   scrollBehavior: RefObject<ThreadScrollBehavior>;
   viewRef: RefObject<MobileThreadView | null>;
+  jumpGeneration?: RefObject<number>;
   setThreadScrollState: (state: ThreadScrollState) => void;
   commitView: (next: MobileThreadView | null) => void;
 };
@@ -49,6 +52,7 @@ export type ThreadJump = ThreadWindow & {
 
 /** Leaves a pinned page or jumped window for the live thread, which mounts at the latest message. */
 export function showLatestThread(thread: ThreadWindow) {
+  if (thread.jumpGeneration) thread.jumpGeneration.current += 1;
   thread.pinnedScrollTarget.current = null;
   thread.joinPinnedAfterLayout.current = null;
   thread.jumpScrollTarget.current = null;
@@ -57,11 +61,7 @@ export function showLatestThread(thread: ThreadWindow) {
   // Clearing the pinned refs must render even when the view and scroll flags are unchanged.
   thread.setThreadScrollState(thread.scrollBehavior.current.state());
   const current = thread.viewRef.current;
-  thread.commitView(
-    current && (current.jumpedWindow !== null || current.expandedHistory)
-      ? { ...current, expandedHistory: false, jumpedWindow: null }
-      : current,
-  );
+  thread.commitView(current ? resetThreadViewHistory(current) : null);
 }
 
 /** Opens the page around a message and pins the chat to it. */
@@ -97,10 +97,10 @@ export async function applyThreadMessageJump(
   const receiptId = jumpTargetId(transcript, target.messageId);
   const messageId = peerExchangeLines(transcript).lineOf.get(receiptId) ?? receiptId;
   const targetInPage = page.messages.some((message) => message.id === messageId);
-  const baseView = createThreadView(snap, "live");
+  const baseView = reconcileThreadViewRefresh(jump.viewRef.current, snap, true);
   const nextView = targetInPage
     ? openJumpedWindow(baseView, page, page.coveredThroughSeq)
-    : baseView;
+    : leaveJumpedWindow(baseView);
   jump.pinnedScrollTarget.current = targetInPage
     ? {
         ...threadTarget,

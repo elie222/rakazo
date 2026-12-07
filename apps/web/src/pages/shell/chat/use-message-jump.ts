@@ -1,9 +1,10 @@
 import type { Bot, ComputerStatus, Routine } from "@rakazo/contracts";
 import {
-  createThreadView,
   foldPeerReplies,
   jumpTargetId,
+  leaveJumpedWindow,
   openJumpedWindow,
+  reconcileThreadViewRefresh,
   searchHitThreadTarget,
 } from "@rakazo/core";
 import { fetchFresh } from "@rakazo/core/query";
@@ -59,6 +60,7 @@ export function useMessageJump({
 }) {
   const {
     view,
+    viewRef,
     snapshot,
     commitView,
     routines,
@@ -68,7 +70,8 @@ export function useMessageJump({
     historyEpoch,
     messageScroll,
   } = thread;
-  const jumpGeneration = useRef(0);
+  const fallbackJumpGeneration = useRef(0);
+  const jumpGeneration = thread.jumpGeneration ?? fallbackJumpGeneration;
   const [scrollRequest, setScrollRequest] = useState<{
     messageId: string;
     nonce: number;
@@ -125,10 +128,10 @@ export function useMessageJump({
     const targetInPage =
       pageTranscript.markerOf.has(messageId) ||
       pageTranscript.messages.some((message) => message.id === messageId);
-    const baseView = createThreadView(snap, "live");
+    const baseView = reconcileThreadViewRefresh(viewRef?.current ?? null, snap, true);
     const nextView = targetInPage
       ? openJumpedWindow(baseView, page, page.coveredThroughSeq)
-      : baseView;
+      : leaveJumpedWindow(baseView);
     if (targetInPage) initiallyScrolledThread.current = page.threadId;
     commitView(nextView);
     if (threadTarget.botId) {

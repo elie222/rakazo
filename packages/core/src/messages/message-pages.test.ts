@@ -10,6 +10,7 @@ import {
   openJumpedWindow,
   prependJumpedOlderPage,
   reconcileThreadViewRefresh,
+  resetThreadViewHistory,
   upsertMessageById,
   visibleThreadMessages,
   visibleThreadOlderCursor,
@@ -339,5 +340,51 @@ describe("thread views and jumped windows", () => {
     expect(afterCachedBurstClear.jumpedWindow).toBeNull();
     expect(afterCachedBurstClear.expandedHistory).toBe(false);
     expect(ids(afterCachedBurstClear.live.messages)).toEqual(ids(range(30, 35)));
+  });
+
+  it("retains SSE-grown history beyond one page on refresh only when preserveLoadedHistory is 'always'", () => {
+    const sseGrown = createThreadView({ ...page(10, 25), olderCursor: 10, cursor: 26 }, "live");
+    expect(sseGrown.expandedHistory).toBe(false);
+
+    const recent = { ...page(18, 26), olderCursor: 18, cursor: 27 };
+    const defaultRefresh = reconcileThreadViewRefresh(sseGrown, recent, true);
+    expect(ids(defaultRefresh.live.messages)).toEqual(ids(range(18, 26)));
+    expect(defaultRefresh.live.olderCursor).toBe(18);
+    expect(defaultRefresh.expandedHistory).toBe(false);
+
+    const alwaysRefresh = reconcileThreadViewRefresh(sseGrown, recent, "always");
+    expect(ids(alwaysRefresh.live.messages)).toEqual(ids(range(10, 26)));
+    expect(alwaysRefresh.live.olderCursor).toBe(10);
+    expect(alwaysRefresh.expandedHistory).toBe(true);
+
+    // Non-contiguous bursts (e.g. post-clear jump past page) still drop old messages even under "always"
+    const disjointRefresh = reconcileThreadViewRefresh(
+      sseGrown,
+      { ...page(40, 48), olderCursor: 40, cursor: 49 },
+      "always",
+    );
+    expect(ids(disjointRefresh.live.messages)).toEqual(ids(range(40, 48)));
+    expect(disjointRefresh.live.olderCursor).toBe(40);
+    expect(disjointRefresh.expandedHistory).toBe(false);
+  });
+
+  it("resets both jumpedWindow and expandedHistory cleanly with resetThreadViewHistory", () => {
+    const clean = createThreadView(latest(), "live");
+    expect(resetThreadViewHistory(clean)).toBe(clean);
+
+    const expanded = prependJumpedOlderPage(clean, page(150, 199));
+    expect(expanded.expandedHistory).toBe(true);
+    const resetExpanded = resetThreadViewHistory(expanded);
+    expect(resetExpanded.expandedHistory).toBe(false);
+    expect(resetExpanded.jumpedWindow).toBeNull();
+    expect(resetExpanded.live).toBe(expanded.live);
+
+    const jumpedAndExpanded = openJumpedWindow(expanded, page(10, 20), 20);
+    expect(jumpedAndExpanded.jumpedWindow).not.toBeNull();
+    expect(jumpedAndExpanded.expandedHistory).toBe(true);
+    const resetBoth = resetThreadViewHistory(jumpedAndExpanded);
+    expect(resetBoth.expandedHistory).toBe(false);
+    expect(resetBoth.jumpedWindow).toBeNull();
+    expect(resetBoth.live).toBe(expanded.live);
   });
 });

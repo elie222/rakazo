@@ -491,7 +491,12 @@ type Action =
   | { kind: "skipImage"; pick: number }
   | { kind: "sseProgressOrClear"; op: "progress" | "subagent" | "clear" }
   | { kind: "serverBurst"; count: number }
-  | { kind: "refresh"; mode: "fresh" | "stale" | "equalCursor"; preserve: boolean; helper: boolean }
+  | {
+      kind: "refresh";
+      mode: "fresh" | "stale" | "equalCursor";
+      preserve: boolean | "always";
+      helper: boolean;
+    }
   | { kind: "send" }
   | { kind: "leave" }
   | { kind: "switchThread"; target: "thread-a" | "thread-b"; cached: boolean };
@@ -560,7 +565,7 @@ const actionArb: fc.Arbitrary<Action> = fc.oneof(
     arbitrary: fc
       .tuple(
         fc.constantFrom("fresh" as const, "stale" as const, "equalCursor" as const),
-        fc.boolean(),
+        fc.constantFrom<boolean | "always">(false, true, "always"),
         fc.boolean(),
       )
       .map(([mode, preserve, helper]) => ({ kind: "refresh" as const, mode, preserve, helper })),

@@ -758,7 +758,7 @@ export function reconcileRefreshedThreadView<
   prev: ThreadView<S, S["messages"][number]> | null,
   snap: S,
   prevComputer: C | null,
-  preserveLoadedHistory = true,
+  preserveLoadedHistory: boolean | "always" = true,
 ): { view: ThreadView<S, S["messages"][number]>; computer: C | null } {
   const sameThread = Boolean(prev && prev.live.threadId === snap.threadId);
   if (!sameThread || !prev) {

@@ -111,13 +111,14 @@ export function useThreadPaging({
   }
 
   async function loadOlderMessages() {
-    const before = visibleThreadOlderCursor(view);
+    const current = viewRef.current ?? view;
+    const before = visibleThreadOlderCursor(current);
     if ((!botId && !groupId) || before == null || loadingOlder) return;
     loadingOlderContent.current = true;
     setLoadingOlder(true);
     const epoch = historyEpoch.current;
     const pinned = pinnedScrollTarget.current;
-    const wasJumped = Boolean(viewRef.current?.jumpedWindow);
+    const wasJumped = Boolean(current?.jumpedWindow);
     try {
       const page = await rpc("threads/messages", {
         ...(groupId ? { groupId } : { botId: botId! }),

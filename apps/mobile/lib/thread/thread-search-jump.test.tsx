@@ -2,6 +2,7 @@
 
 import type { ThreadScrollState } from "@rakazo/core";
 import { createThreadView, openJumpedWindow, withLiveStreamingProgress } from "@rakazo/core";
+import { deferred, flush } from "@rakazo/core/test-async";
 import { act, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { describe, expect, it, vi } from "vitest";
@@ -12,7 +13,7 @@ import type { MobileThreadView } from "./thread-history";
 import { ThreadJumpAnchor } from "./thread-jump";
 import { reconcileVisibleThreadSnapshot } from "./thread-snapshot";
 import type { PinnedScrollTarget } from "./thread-window";
-import { applyThreadMessageJump } from "./thread-window";
+import { applyThreadMessageJump, showLatestThread } from "./thread-window";
 
 vi.mock("../api/api", () => ({ rpc: vi.fn() }));
 vi.mock("../api/verified-scope", () => ({ isVerifiedScopeCurrent: () => true }));
@@ -26,6 +27,8 @@ function mountJumpProbe(latest: MobileSnapshot, page: unknown, targetKey: "botId
   );
   const probe = {
     jump: undefined as unknown as (target: JumpTarget) => Promise<void>,
+    showLatest: undefined as unknown as () => void,
+    view: null as MobileThreadView | null,
     snapshot: null as MobileSnapshot | null,
     expandedPeerMarkers: new Set<string>() as ReadonlySet<string>,
     anchor: new ThreadJumpAnchor(),
@@ -44,6 +47,8 @@ function mountJumpProbe(latest: MobileSnapshot, page: unknown, targetKey: "botId
     const pinnedScrollTarget = useRef<PinnedScrollTarget | null>(null);
     const jumpScrollTarget = useRef<string | null>(null);
     const viewRef = useRef<MobileThreadView | null>(initialView);
+    const historyEpoch = useRef(0);
+    const jumpGeneration = useRef(0);
     const jump = {
       pinnedScrollTarget,
       jumpScrollTarget,
@@ -75,8 +80,8 @@ function mountJumpProbe(latest: MobileSnapshot, page: unknown, targetKey: "botId
           return { ...next, live: reconciled };
         });
       },
-      historyEpoch: useRef(0),
-      jumpGeneration: useRef(0),
+      historyEpoch,
+      jumpGeneration,
       activeBotId: useRef(targetKey === "botId" ? "target-1" : undefined),
       activeGroupId: useRef(targetKey === "groupId" ? "target-1" : undefined),
       newerLoadFailed: useRef(false),
@@ -85,6 +90,8 @@ function mountJumpProbe(latest: MobileSnapshot, page: unknown, targetKey: "botId
       setExpandedPeerMarkers,
     };
     probe.jump = (target) => applyThreadMessageJump(jump, target);
+    probe.showLatest = () => showLatestThread(jump);
+    probe.view = view;
     probe.snapshot = view?.live ?? null;
     probe.expandedPeerMarkers = expandedPeerMarkers;
     return (
@@ -194,6 +201,59 @@ describe("mobile search jump", () => {
       expect(container.querySelector('[data-list="pinned"]')?.getAttribute("data-target")).toBe(
         "reply",
       );
+    } finally {
+      unmount();
+    }
+  });
+
+  it("preserves newer live state on stale get and lets showLatestThread cancel an in-flight jump", async () => {
+    const newerLive: MobileSnapshot = {
+      threadId: "thread-1",
+      cursor: 8,
+      olderCursor: 10,
+      run: null,
+      messages: [
+        { id: "m10", seq: 10, role: "user", blocks: [{ kind: "text", text: "10" }] },
+        { id: "m11", seq: 11, role: "bot", blocks: [{ kind: "text", text: "11" }] },
+      ],
+    };
+    const staleSnap: MobileSnapshot = {
+      ...newerLive,
+      cursor: 4,
+      messages: [newerLive.messages[0]!],
+    };
+    const jumpedPage = {
+      threadId: "thread-1",
+      olderCursor: 1,
+      coveredThroughSeq: 3,
+      messages: [{ id: "m2", seq: 2, role: "user", blocks: [{ kind: "text", text: "2" }] }],
+    };
+    const { probe, container, unmount } = mountJumpProbe(newerLive, jumpedPage, "botId");
+    try {
+      vi.mocked(rpc).mockImplementation(
+        async (method) => (method === "threads/get" ? staleSnap : jumpedPage) as never,
+      );
+      await act(() => probe.jump({ botId: "target-1", messageId: "m2" }));
+      expect(probe.snapshot).toBe(newerLive);
+      expect(probe.view?.jumpedWindow?.messages.map((m) => m.id)).toEqual(["m2"]);
+
+      // Leaving to latest resets the jumped window and cancels any in-flight jump.
+      act(() => probe.showLatest());
+      expect(container.querySelector('[data-list="live"]')).not.toBeNull();
+      const pendingPage = deferred<unknown>();
+      vi.mocked(rpc).mockImplementation(
+        async (method) => (method === "threads/get" ? staleSnap : pendingPage.promise) as never,
+      );
+      let inFlight!: Promise<void>;
+      act(() => {
+        inFlight = probe.jump({ botId: "target-1", messageId: "m2" });
+      });
+      await act(flush);
+      act(() => probe.showLatest());
+      pendingPage.resolve(jumpedPage);
+      await act(() => inFlight);
+      expect(container.querySelector('[data-list="live"]')).not.toBeNull();
+      expect(probe.view?.jumpedWindow).toBeNull();
     } finally {
       unmount();
     }
