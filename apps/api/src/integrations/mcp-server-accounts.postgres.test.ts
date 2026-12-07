@@ -850,6 +850,12 @@ describe.skipIf(!enabled)("MCP server accounts (PostgreSQL)", () => {
           config: { ...config, slug: work.slug, headers: { Authorization: "Bearer old" } },
         }),
       ).rejects.toMatchObject({ code: "CONFLICT" });
+      await expect(
+        rpc.mcp.servers.update({
+          id: work.id,
+          config: { ...config, slug: work.slug, secret: "token-for-the-old-address" },
+        }),
+      ).rejects.toMatchObject({ code: "CONFLICT" });
       // Without any, such a form still saves; the account keeps its server's address.
       const renamed = await rpc.mcp.servers.update({
         id: work.id,

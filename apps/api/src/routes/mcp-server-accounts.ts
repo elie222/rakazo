@@ -276,6 +276,7 @@ export function withAccountAddress<Config extends McpServerConfigInput>(
     new URL(config.endpoint).href !== new URL(existing.endpoint).href;
   const credentials =
     Object.values(config.headers ?? {}).some(Boolean) ||
+    ("secret" in config && Boolean(config.secret)) ||
     Boolean(config.oauthClient) ||
     Boolean(config.newOAuthClient) ||
     Boolean(config.oauthClientRefId && config.oauthClientRefId !== existing.oauthClientRefId);
