@@ -59,6 +59,11 @@ function messageAsks(event: { type: string; payload: { blocks?: unknown } }): bo
   );
 }
 
+/** A message or run state that asks the member to act, which a mute does not hide. */
+function eventAsksOwner(event: { type: string; payload: { blocks?: unknown } }): boolean {
+  return event.type === "run.failed" || event.type === "run.cancelled" || messageAsks(event);
+}
+
 function snoozedOrdinaryReply(
   event: { type: string; payload: { blocks?: unknown } },
   chat: SnoozableChat | undefined,
@@ -236,7 +241,7 @@ export function useBrowserNotifications(
       initialCursor: number,
       streamReady: boolean,
       botName: string,
-      enabled: boolean,
+      muted: boolean,
       groupId: string | undefined,
     ) => {
       const botId = event.botId;
@@ -251,7 +256,10 @@ export function useBrowserNotifications(
         notifiedEventIds: notifiedBrowserEvents.current,
         meId: meIdRef.current,
       });
-      if (!eligible || !enabled) return;
+      if (!eligible) return;
+      // A chat the member muted still reaches them for a question or a failed run, as its push
+      // does; ordinary replies wait for an unmute.
+      if (muted && !eventAsksOwner(event)) return;
       const pending = {
         event,
         botId,

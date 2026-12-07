@@ -352,8 +352,9 @@ export function publishChatAlert(
       botId: message.botId,
       threadId: message.threadId,
       ...(groupId ? { groupId } : {}),
-      // Only a question goes to that page: it answers asks, and only the run's own person sees it.
-      ...(externalConversationId && message.kind === "help" ? { externalConversationId } : {}),
+      // The page a connected conversation's alert opens, and what tells the browser this is not
+      // the bot's own open chat.
+      ...(externalConversationId ? { externalConversationId } : {}),
     }))().catch((error) => getLogger().error("chat alert publish", error));
 }
 

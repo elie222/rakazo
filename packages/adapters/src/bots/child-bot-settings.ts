@@ -303,11 +303,13 @@ export async function updateChildBot(
     });
   // After the profile, which is what can refuse: a refused update leaves notifications alone.
   if (notifyOnFinish !== undefined) {
-    await setBotNotifyFor(
+    const saved = await setBotNotifyFor(
       deps.prisma,
       { botId: child.id, spaceId: run.spaceId, userId: run.userId },
       notifyOnFinish,
     );
+    // The bot was deleted between the lookup and the write: nothing was saved to announce.
+    if (!saved) return { error: NOT_FOUND };
     // The mute alone changes only what this member sees, so only their apps re-read.
     if (!Object.values(data).some((value) => value !== undefined))
       await bestEffort(

@@ -398,20 +398,24 @@ export async function botAsSeenBy<Bot extends { notifyOnFinish: boolean }>(
   return { ...bot, notifyOnFinish: !(await botChatMutedFor(prisma, input, bot)) };
 }
 
-/** A bot's `notifyOnFinish` as API callers and agents still set it: the caller's own mute of the bot's chat. */
+/**
+ * A bot's `notifyOnFinish` as API callers and agents still set it: the caller's own mute of the
+ * bot's chat. False when the bot has no chat to mute, such as after a concurrent delete.
+ */
 export async function setBotNotifyFor(
   prisma: PrismaClient,
   input: { botId: string; spaceId: string; userId: string },
   notify: boolean,
-) {
+): Promise<boolean> {
   const thread = await prisma.thread.findUnique({
     where: { botId: input.botId },
     select: { id: true },
   });
-  if (!thread) return;
+  if (!thread) return false;
   await setThreadMuteFor(
     prisma,
     { threadId: thread.id, spaceId: input.spaceId, userId: input.userId },
     !notify,
   );
+  return true;
 }

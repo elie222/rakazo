@@ -302,7 +302,7 @@ describe("useBrowserNotifications chat alerts", () => {
       botId: "bot-b",
       payload: { role: "bot", blocks: [{ type: "text", text: "The report is ready." }] },
     } as const;
-    act(() => hook.notifyBrowserForEvent(event, "thread-g", 4, true, "Scout", true, "group-g"));
+    act(() => hook.notifyBrowserForEvent(event, "thread-g", 4, true, "Scout", false, "group-g"));
     const [notification] = FakeNotification.shown;
     expect(shown()).toEqual([["Scout", "The report is ready.", "thread-g"]]);
     notification!.onclick!();
@@ -331,7 +331,7 @@ describe("useBrowserNotifications chat alerts", () => {
         ],
       },
     };
-    act(() => hook.notifyBrowserForEvent(event, "thread-b", 4, true, "Scout", true, undefined));
+    act(() => hook.notifyBrowserForEvent(event, "thread-b", 4, true, "Scout", false, undefined));
     await send({
       kind: "takeover",
       title: "Scout needs you on the screen",
@@ -357,7 +357,7 @@ describe("useBrowserNotifications chat alerts", () => {
       botId: "bot-b",
       payload: {},
     } as const;
-    act(() => hook.notifyBrowserForEvent(event, "thread-b", 4, true, "Scout", true, undefined));
+    act(() => hook.notifyBrowserForEvent(event, "thread-b", 4, true, "Scout", false, undefined));
     act(() => root.unmount());
     expect(FakeNotification.shown[0]!.closed).toBe(true);
     root = createRoot(document.createElement("div"));
@@ -371,7 +371,7 @@ describe("useBrowserNotifications chat alerts", () => {
       reply("ask-pending", [{ kind: "ask", text: "Which repo?", status: "pending" }]),
       reply("reply-pending", [{ kind: "text", text: "Saturday works." }]),
     ]) {
-      act(() => hook.notifyBrowserForEvent(event, "thread-b", 4, true, "Scout", true, undefined));
+      act(() => hook.notifyBrowserForEvent(event, "thread-b", 4, true, "Scout", false, undefined));
     }
     expect(shown()).toEqual([]);
     FakeNotification.permission = "granted";
@@ -391,7 +391,7 @@ describe("useBrowserNotifications chat alerts", () => {
       botId: "bot-b",
       payload: {},
     } as const;
-    act(() => hook.notifyBrowserForEvent(event, "thread-b", 4, true, "Scout", true, undefined));
+    act(() => hook.notifyBrowserForEvent(event, "thread-b", 4, true, "Scout", false, undefined));
     act(() => root.unmount());
     FakeNotification.permission = "granted";
     hook.flushPendingBrowserNotifications();
@@ -461,11 +461,47 @@ describe("useBrowserNotifications chat alerts", () => {
         4,
         true,
         "Scout",
-        true,
+        false,
         undefined,
       ),
     );
     expect(shown().map((row) => row[1])).toContain("Awake again.");
+  });
+
+  it("still announces a failed run in a muted chat, but not an ordinary reply", async () => {
+    visible = false;
+    await open({ botId: "bot-b" });
+    act(() =>
+      hook.notifyBrowserForEvent(
+        reply("muted-reply", [{ kind: "text", text: "Quiet news." }]),
+        "thread-b",
+        4,
+        true,
+        "Scout",
+        true,
+        undefined,
+      ),
+    );
+    expect(shown()).toEqual([]);
+    act(() =>
+      hook.notifyBrowserForEvent(
+        {
+          id: "failed-muted",
+          type: "run.failed",
+          threadId: "thread-b",
+          seq: 5,
+          botId: "bot-b",
+          payload: {},
+        } as never,
+        "thread-b",
+        4,
+        true,
+        "Scout",
+        true,
+        undefined,
+      ),
+    );
+    expect(shown()).not.toEqual([]);
   });
 
   it("drops a group alert queued for permission when the group is muted meanwhile", async () => {

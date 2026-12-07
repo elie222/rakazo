@@ -1417,6 +1417,16 @@ describe("updateChildBot", () => {
     expect(deps.append).not.toHaveBeenCalled();
   });
 
+  it("reports a bot deleted before its mute was written", async () => {
+    const { prisma } = fakeFleet({ bots });
+    prisma.thread.findUnique = vi.fn(async () => null);
+    expect(
+      await updateChild(writeDeps(prisma), run, { bot_id: "bot-child", notify_on_finish: false }),
+    ).toEqual({
+      error: "That bot or group is no longer available. Call list_fleet and try again.",
+    });
+  });
+
   it("never writes instructions, which only set_child_instructions changes behind a card", async () => {
     const { prisma } = fakeFleet({ bots });
     expect(
