@@ -147,21 +147,20 @@ export function mcpServerAccountRoutes(ctx: RouterContext) {
           // The account reaches every Space its parent does, so the member's own bots and
           // rules there come along, not just the ones this Space's row security shows.
           await runAsSystemInTransaction(tx, ACCOUNT_COPY_REASON, async () => {
-            if (!current.allBots) {
-              const assignments = await tx.botMcpServer.findMany({
-                where: { userId: actor.userId, serverId: current.id, bot: { archivedAt: null } },
-                select: { spaceId: true, botId: true, allowAllTools: true, allowedTools: true },
-              });
-              await tx.botMcpServer.createMany({
-                data: assignments.map((assignment) => ({
-                  ...assignment,
-                  allowedTools: assignment.allowedTools as Prisma.InputJsonValue,
-                  userId: actor.userId,
-                  serverId: row.id,
-                })),
-                skipDuplicates: true,
-              });
-            }
+            // A server open to every bot still holds a bot's own tool limits in its assignment.
+            const assignments = await tx.botMcpServer.findMany({
+              where: { userId: actor.userId, serverId: current.id, bot: { archivedAt: null } },
+              select: { spaceId: true, botId: true, allowAllTools: true, allowedTools: true },
+            });
+            await tx.botMcpServer.createMany({
+              data: assignments.map((assignment) => ({
+                ...assignment,
+                allowedTools: assignment.allowedTools as Prisma.InputJsonValue,
+                userId: actor.userId,
+                serverId: row.id,
+              })),
+              skipDuplicates: true,
+            });
             await copyToolRules(tx, actor.userId, current.slug, row.slug);
           });
           return row;

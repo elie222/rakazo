@@ -603,13 +603,15 @@ describe.skipIf(!enabled)("MCP server accounts (PostgreSQL)", () => {
       const opsBot = await prisma.bot.create({
         data: { spaceId: otherSpaceId, userId: actor.userId, name: "Ops", color: "blue" },
       });
-      await prisma.mcpServer.update({ where: { id: calendar.id }, data: { allBots: false } });
+      // Open to every bot, with this bot held to one tool.
       await prisma.botMcpServer.create({
         data: {
           spaceId: otherSpaceId,
           botId: opsBot.id,
           serverId: calendar.id,
           userId: actor.userId,
+          allowAllTools: false,
+          allowedTools: ["list_events"],
         },
       });
       const rule = (spaceId: string, effect: string, tool: string) => ({
@@ -650,7 +652,9 @@ describe.skipIf(!enabled)("MCP server accounts (PostgreSQL)", () => {
 
     await runAsSystem("mcp accounts fixture", async () => {
       const assigned = await prisma.botMcpServer.findMany({ where: { serverId: team.id } });
-      expect(assigned).toMatchObject([{ spaceId: otherSpaceId }]);
+      expect(assigned).toMatchObject([
+        { spaceId: otherSpaceId, allowAllTools: false, allowedTools: ["list_events"] },
+      ]);
       const spaceRules = await prisma.actionApprovalRule.findMany({
         where: {
           createdByUserId: actor.userId,
