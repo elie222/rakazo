@@ -1,4 +1,4 @@
-import { BotAvatarSetSchema, resolveBotAvatarSet } from "@rakazo/contracts";
+import { BotAvatarSetSchema, isBotAvatarValue, resolveBotAvatarSet } from "@rakazo/contracts";
 import {
   avatarEyeRects,
   avatarIdentitySeed,
@@ -23,8 +23,11 @@ import {
   seededLogoAvatarColor,
   shippedBotAvatarShapePath,
 } from "@rakazo/core/avatar-art";
+import { avatarSetRequest } from "@rakazo/i18n/avatar-set-request";
 import type { Result, Sources } from "../../app.contract.d.ts";
-import { reply, rpc } from "../api/client.ts";
+import { KEPT, reply, rpc, serverBase } from "../api/client.ts";
+import { keepNewBotDraft } from "../thread/drafts.ts";
+import { avatarRequest } from "./avatar-request.prompt.ts";
 
 type BotAvatar = Result<"newBotLook">["avatar"];
 
@@ -42,6 +45,8 @@ export function botAvatar(id: string, value: string, avatarSet?: string): BotAva
       eyes: avatarEyeRects(LOGO_AVATAR_EYES),
       color,
       eye: logoAvatarEyeInk(color),
+      photo: "",
+      photoUrl: "",
       tilt: 0,
       offset: LOGO_AVATAR_BODY_Y,
     };
@@ -58,6 +63,8 @@ export function botAvatar(id: string, value: string, avatarSet?: string): BotAva
       eyes: avatarEyeRects(SHIPPED_BOT_AVATAR_EYES),
       color,
       eye,
+      photo: "",
+      photoUrl: "",
       tilt: 0,
       offset: 0,
     };
@@ -69,6 +76,13 @@ export function botAvatar(id: string, value: string, avatarSet?: string): BotAva
     eyes: avatarEyeRects(ORGANIC_AVATAR_EYES),
     color,
     eye,
+    photo:
+      parsed.kind === "image" &&
+      !parsed.imageUrl.startsWith("/") &&
+      isBotAvatarValue(parsed.imageUrl)
+        ? parsed.imageUrl
+        : "",
+    photoUrl: parsed.kind === "image" && parsed.imageUrl.startsWith("/") ? parsed.imageUrl : "",
     tilt: organicAvatarEyeTilt(seed),
     offset: 0,
   };
@@ -80,6 +94,8 @@ export const NO_AVATAR: BotAvatar = {
   path: "",
   color: "",
   eye: "page",
+  photo: "",
+  photoUrl: "",
   tilt: 0,
   offset: 0,
 };
@@ -90,7 +106,11 @@ function avatarValue(color: string, shape: number): string {
 
 export const avatarSources: Pick<
   Sources,
-  "botAppearanceChoices" | "botAppearancePreview" | "saveBotAppearance"
+  | "botAppearanceChoices"
+  | "botAppearancePreview"
+  | "botAvatarRequest"
+  | "createAvatarDesigner"
+  | "saveBotAppearance"
 > = {
   botAppearanceChoices: ([id, value, avatarSet]) => {
     const selected = botAvatar(id, value, avatarSet);
@@ -118,8 +138,30 @@ export const avatarSources: Pick<
       })),
     ],
   }),
+  botAvatarRequest: async ([spaceId], store) => {
+    const { available } = await rpc(store, "botAvatars/generation", undefined, {
+      space: spaceId || undefined,
+    });
+    return available ? avatarRequest : "";
+  },
+  createAvatarDesigner: async ([space, retryId], store, storage) => {
+    let id = "";
+    const { error } = await reply(async () => {
+      const base = serverBase(store);
+      const token = store.get(KEPT.token);
+      if (!space || !token) return;
+      const createdId =
+        retryId ||
+        (await rpc(store, "botAvatars/createDesigner", undefined, { base, token, space })).id;
+      const isCurrent = () => store.get(KEPT.token) === token && serverBase(store) === base;
+      if (!isCurrent()) return;
+      id = createdId;
+      await keepNewBotDraft(storage, id, avatarSetRequest.message, isCurrent);
+    });
+    return { id, error };
+  },
   saveBotAppearance: (
-    [id, spaceId, expectedColor, expectedSet, color, shape, changedSet, followDefault],
+    [id, spaceId, expectedColor, expectedSet, color, shape, changedSet, followDefault, photo],
     store,
   ) =>
     reply(async () => {
@@ -132,7 +174,7 @@ export const avatarSources: Pick<
           expectedAvatarSet: BotAvatarSetSchema.safeParse(expectedSet).data,
           avatarSet: BotAvatarSetSchema.safeParse(changedSet).data,
           followDefaultAvatarSet: followDefault || undefined,
-          color: avatarValue(color, shape),
+          color: photo || avatarValue(color, shape),
         },
         { space: spaceId || undefined },
       );

@@ -168,9 +168,7 @@ export async function prepareChildBotUpdate(
     lines.push(`Voice: ${chosen?.label ?? "Default"}`);
   }
   if (settings.replyMode)
-    lines.push(
-      settings.replyMode === "messages" ? "Replies: only messages it sends" : "Replies: in chat",
-    );
+    lines.push(settings.replyMode === "messages" ? "Replies: short texts" : "Replies: in chat");
   if (settings.teamChatAmbientEnabled !== undefined)
     lines.push(
       settings.teamChatAmbientEnabled

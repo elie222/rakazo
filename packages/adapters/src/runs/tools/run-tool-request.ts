@@ -80,6 +80,7 @@ import { fleetPrepareDeps } from "../turn/run-model.js";
 import { refusal } from "../turn/tool-refusal.js";
 import { BUILTIN_AGENT_TOOL_NAMES, FLEET_WRITE_TOOL_NAMES_SET } from "./run-tool-selection.js";
 import { holdSharedPageSave } from "./run-tools-pages.js";
+import { preparePlaceCall } from "./run-tools-phone-calls.js";
 import { scheduleCreateRefusal, scheduleUpdatePreview } from "./run-tools-tasks.js";
 import { USER_COMPUTER_TOOLS } from "./run-tools-user-computer.js";
 
@@ -612,6 +613,11 @@ export async function prepareToolRequest(
       }
     }
   }
+  if (name === "place_call" && nextApprovedTool !== name) {
+    const prepared = await preparePlaceCall(ctx, args);
+    if ("error" in prepared) return prepared;
+    ({ args, summary: request.fleetSummary } = prepared);
+  }
   if (name === "update_preferences") request.settingsChange = true;
   if (name === "save_page") {
     const refused = await holdSharedPageSave(ctx, request);
@@ -768,6 +774,7 @@ export async function prepareToolRequest(
     name === "update_bot" ||
     name === "schedule_create" ||
     name === "schedule_update" ||
+    name === "place_call" ||
     isFleetApprovalTool(name)
   )
     request.effectRequest = args;
@@ -896,9 +903,8 @@ async function prepareOwnBotUpdate(
     },
   });
   // Notifications are each member's own: compare with what the person whose run this is has.
-  const notifyGiven = argumentGiven(given.notifyOnFinish) || argumentGiven(given.notify_on_finish);
   const effective =
-    current && notifyGiven
+    current && (argumentGiven(given.notifyOnFinish) || argumentGiven(given.notify_on_finish))
       ? await botAsSeenBy(ctx.deps.prisma, { botId: run.botId, userId: run.userId }, current)
       : current;
   const args = effective

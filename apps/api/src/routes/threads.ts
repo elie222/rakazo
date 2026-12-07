@@ -40,6 +40,7 @@ import {
   routineTestRunNonce,
   routineTestTarget,
 } from "../routines/routines.js";
+import { exportChat } from "../threads/chat-export.js";
 import { skipThreadImage } from "../threads/thread-images.js";
 import { purgeClearedThreadMemory } from "../threads/thread-memory.js";
 import {
@@ -184,6 +185,12 @@ export function threadsRoutes(ctx: RouterContext) {
           input.includePeerRuns,
           input.includePeerReceipts,
         );
+      }),
+      exportMarkdown: authed.threads.exportMarkdown.handler(async ({ context, input }) => {
+        const target = await resolveThreadTarget(deps.prisma, context.actor, input, {
+          includeArchived: true,
+        });
+        return exportChat(deps.prisma, context.actor.spaceId, target);
       }),
       subscribe: authed.threads.subscribe.handler(async function* ({ context, input }) {
         const target = await resolveThreadTarget(deps.prisma, context.actor, input);
@@ -705,14 +712,21 @@ export function threadsRoutes(ctx: RouterContext) {
     externalConversations: {
       updatePolicy: authed.externalConversations.updatePolicy.handler(
         async ({ context, input }) => {
-          const { externalConversationId, previousPolicy, ...policy } = input;
+          const { externalConversationId, previousPolicy, botId, ...policy } = input;
           return createExternalConversationRepos(deps.prisma).updatePolicy(
             context.actor,
             externalConversationId,
             policy,
             previousPolicy,
+            botId,
           );
         },
+      ),
+      botChoices: authed.externalConversations.botChoices.handler(({ context, input }) =>
+        createExternalConversationRepos(deps.prisma).botChoices(
+          context.actor,
+          input.externalConversationId,
+        ),
       ),
       asks: authed.externalConversations.asks.handler(async ({ context, input }) => {
         const { threadId, title } = await createExternalConversationRepos(deps.prisma).ownThread(

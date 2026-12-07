@@ -19,6 +19,16 @@ export function messagingProviderName(provider: string): string {
   return PROVIDER_NAMES[provider] ?? provider;
 }
 
+/**
+ * A link that opens the chat app with the code ready to send, when the app supports one.
+ * Telegram passes `start` to the bot as "/start <code>" when the person taps Start.
+ */
+export function messagingLinkUrl(provider: string, address: string, code: string): string | null {
+  if (provider !== "telegram" && !provider.startsWith("telegram-")) return null;
+  const username = /^@([a-zA-Z][a-zA-Z0-9_]{4,31})$/.exec(address)?.[1];
+  return username ? `https://t.me/${username}?start=${code.replace(/[^A-Za-z0-9]/g, "")}` : null;
+}
+
 /** The provider among `providers` a user names by its id or its name ("Slack"); null for none. */
 export function messagingProviderNamed(name: string, providers: readonly string[]): string | null {
   const wanted = name.trim().toLowerCase();

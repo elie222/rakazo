@@ -1,8 +1,8 @@
 // The root file: the routes, who is signed in, and the signed-in app's navigation.
-use Page, Viewport, Session, Reply, Time, Chat, BotAvatar from "./src/shapes.contract"
+use Page, Viewport, Session, Reply, Time from "./src/shapes.contract"
 use WebhookReturnRetry from "./src/vault/vault-identity.contract"
 use SignInOptions, SignInReply, SessionCheck, ProviderStart from "./src/auth/shapes.contract"
-use Inbox, Signals, ArchivedChats, Alert from "./src/inbox/shapes.contract"
+use Inbox, RosterAvatarPhoto, Signals, ArchivedChats, Alert, chatOf, routedChat from "./src/inbox/shapes.contract"
 use Created from "./src/bots/shapes.contract"
 use TemplateCreated from "./src/templates/shapes.contract"
 use SignIn from "./src/auth/sign-in.contract"
@@ -33,7 +33,7 @@ use TemplatesScreen from "./src/templates/templates.contract"
 use NoteScreen from "./src/knowledge/memory.contract"
 use PagesScreen from "./src/pages/pages.contract"
 use PageScreen from "./src/pages/page-view.contract"
-use PageReplyOffer from "./src/pages/shapes.contract"
+use ComposerOffer from "./src/thread/shapes.contract"
 use PageShareScreen from "./src/pages/page-share.contract"
 use PageReviewScreen, SharedPagesScreen from "./src/pages/page-review.contract"
 use Commands from "./src/commands/commands.contract"
@@ -111,13 +111,6 @@ routes nav
 // A link that opens an invite, an invitation or a code, which waits for a sign-in when there is none.
 fn inviteLink(url: string): bool = url.startsWith("/invite/") or url.startsWith("/join/") or url.startsWith("/redeem")
 
-fn chatWithFallback(chats: Chat[], id: string, name: string): Chat = match first(chats.filter(c => c.id == id)) { case some(c) => c, case none => Chat(id=id, kind="bot", name=name, preview="", unread=false, working=false, avatar=BotAvatar(frame="", eyes=[], path="", color="", eye="page", tilt=0, offset=0), bubble="", initial="", at=0, faces=[], more="", memberIds=[], canAddMember=false, pinned=false, sectionId="", wake=0, woke=false) }
-
-fn chatOf(chats: Chat[], id: string): Chat = chatWithFallback(chats, id, "")
-
-fn routedChat(inbox: Inbox, id: string): Chat = chatWithFallback(inbox.chats, id, match first(inbox.bots.filter(b => b.id == id)) { case some(b) => b.name, case none => "" })
-
-// The web's address of an alert's chat. A notification opens it as any link does.
 fn alertLink(a: Alert): string = (a.externalConversationId != "" ? path("linkExternal", a.externalConversationId) : a.groupId != "" ? path("linkGroup", a.groupId) : path("linkBot", a.botId)) + `?space=${encodeURIComponent(a.spaceId)}`
 component App
   members "./src/apps/mcp-sign-in.contract"
@@ -136,7 +129,7 @@ component App
   members "./src/inbox/open-space-chat.contract"
   members "./src/inbox/chat-list.contract"
   members "./src/panel/right-panel.contract"
-  members "./src/thread/composer-preferences.contract"
+  members "./src/settings/device-preferences.contract"
   members "./src/thread/dictation.contract"
   members "./src/thread/device-dictation.contract"
   members "./src/thread/read-aloud.contract"
@@ -146,17 +139,24 @@ component App
   members "./src/thread/incoming-call.contract"
   members "./src/thread/hands-free.contract"
   members "./src/bots/bot-creation.contract"
+  members "./src/bots/avatar-designer.contract"
   provide
+    avatarDesignerSpace = inbox.spaceId
+    avatarDesignerBusy = pending(avatarDesigner)
+    avatarDesignerError
+    avatarDesignerLink
+    createAvatarSet
     accountSessionRevision = sessionEpoch
+    accountLinkRevision
     vaultIdentity = identityForVaultVisit
     vaultIdentityCanOpen
     consumeVaultIdentity
     runRevision = signals.runs
     memoryNotesRevision = signals.memory
     activeThreadKey
-    pageReplyOffer
-    takePageReply
-    pageReplyScope
+    composerOffer
+    takeComposerOffer
+    accountSpaceScope
     routineWebhookSpace = inbox.spaceId
     webhookIdentity = identityForVaultVisit.webhook
     webhookIdentityCanOpen = vaultIdentityCanOpen
@@ -167,6 +167,10 @@ component App
     pagesRevision
     speechRosterRevision = signals.roster
     inboxBots = inbox.bots
+    avatarPhotos = rosterPhotos.filter(photo => photo.sessionEpoch == sessionEpoch and photo.src != "")
+    hapticsEnabled
+    setHapticsEnabled
+    playHaptic
     sendWithEnter
     setSendWithEnter
     showToolActivity
@@ -208,6 +212,9 @@ component App
     deviceVoiceSettings
     setDeviceVoice
     setDeviceVoiceChoice
+    accountDeviceBotVoices
+    activeDeviceBotVoiceSave
+    setBotDeviceVoice
   state server = ""
   state name = ""
   state email = ""
@@ -229,8 +236,6 @@ component App
   // The Mac opens settings in a window of their own, named for the route.
   derive settingsWindow = page.name == "settings"
   derive settingsWide = settingsWindow or viewport.width >= 640
-  state scheme = "system" persist
-  derive pageTheme = scheme == "system" ? (viewport.prefersColorScheme == "dark" ? "dark" : "light") : scheme
   state searching = false
   // The window's focused element, so the web's chat-switch chords can leave the composer alone.
   state focusedId = ""
@@ -392,9 +397,6 @@ component App
       setAppBadge(contents=unreadChats)
     else
       clearAppBadge()
-  action chooseScheme(s: string)
-    scheme = s
-    setScheme(s)
   action chatRemoved
     picked = ""
     refresh inbox
@@ -403,7 +405,9 @@ component App
   state query = ""
   state attempt = 0
   resource signals = inboxSignals(session.signedIn, attempt) as shape Signals else empty()
-  resource inbox = inbox(session.signedIn) with signals.seq + signals.organizations as shape Inbox else empty()
+  resource inbox = inbox(session.signedIn, sessionEpoch) with signals.seq + signals.organizations as shape Inbox else empty()
+  derive avatarUrls = inbox.avatarEpoch == sessionEpoch ? inbox.avatarUrls : []
+  resource rosterPhotos = rosterAvatarPhoto(url, sessionEpoch) for url in avatarUrls as shape RosterAvatarPhoto transient
   resource archivedList = archivedChats(session.signedIn, inbox.spaceId) with signals.seq as shape ArchivedChats else empty()
   mutation spaceChosen as shape Reply refreshes inbox then afterChooseSpace
   mutation groupCreated as shape Created refreshes inbox then afterGroupCreate
@@ -568,7 +572,7 @@ component App
       heldLink = url
     else if url.startsWith("/apps/mcp/") or url.startsWith("/app/c/")
       nav = push(nav, url)
-    else if ["/invite-a-friend", "/settings/organization-models", "/settings/organization-activity", "/settings/organization-shared-logins"].includes(url) or (url.startsWith("/settings/space/") and (url.endsWith("/approvals") or url.endsWith("/voice") or url.endsWith("/models") or url.endsWith("/vault") or url.endsWith("/memory")))
+    else if ["/invite-a-friend", "/settings/app-icon", "/settings/organization-models", "/settings/organization-activity", "/settings/organization-shared-logins"].includes(url) or (url.startsWith("/settings/space/") and (url.endsWith("/approvals") or url.endsWith("/voice") or url.endsWith("/models") or url.endsWith("/vault") or url.endsWith("/memory")))
       nav = push(nav, url)
     else
       nav = url == "/new-space" or url == "/new-organization" or url == "/shared-pages" or url == "/artifacts" or url == "/board" or url == "/new-ticket" or url.startsWith("/ticket/") or url.startsWith("/pages/") or (url.startsWith("/bot/") and (url.endsWith("/artifacts") or url.endsWith("/computer"))) ? push(nav, url) : (top(nav).name == "chat" and url.startsWith("/chat/")) or (settingsWide and inSettings and url.startsWith("/settings")) ? replace(nav, url) : go(nav, url)
@@ -676,10 +680,10 @@ component App
     nav = push(nav, path("pageView", id))
   derive pagePreviewSpace = inbox.spaceId
   derive pagesRevision = signals.pages
-  derive pageReplyScope = `${sessionEpoch}:${inbox.spaceId}`
-  state pageReplyOffer = PageReplyOffer(chat="", scope="", pageId="", title="", text="", revision=0)
-  action offerPageReply(kind: string, id: string, pageId: string, title: string, text: string)
-    pageReplyOffer = PageReplyOffer(chat=`${kind}:${id}`, scope=pageReplyScope, pageId=pageId, title=title, text=text, revision=pageReplyOffer.revision + 1)
+  derive accountSpaceScope = `${sessionEpoch}:${inbox.spaceId}`
+  state composerOffer = ComposerOffer(chat="", scope="", pageId="", title="", text="", revision=0)
+  action offerComposerText(kind: string, id: string, pageId: string, title: string, text: string)
+    composerOffer = ComposerOffer(chat=`${kind}:${id}`, scope=accountSpaceScope, pageId=pageId, title=title, text=text, revision=composerOffer.revision + 1)
     let below = top(back(nav))
     if below.name == "chat" and below.params.kind == kind and below.params.id == id
       nav = back(nav)
@@ -688,9 +692,9 @@ component App
     else
       pick(id)
       nav = go(nav, "/")
-  action takePageReply(revision: number)
-    if pageReplyOffer.revision == revision
-      pageReplyOffer = PageReplyOffer(chat="", scope="", pageId="", title="", text="", revision=revision)
+  action takeComposerOffer(revision: number)
+    if composerOffer.revision == revision
+      composerOffer = ComposerOffer(chat="", scope="", pageId="", title="", text="", revision=revision)
   action openPageShare(id: string)
     nav = push(nav, path("pageShare", id))
   action openPageReview(id: string)
@@ -700,6 +704,8 @@ component App
   state appsChanged = 0
   action openApps
     nav = push(nav, "/apps")
+  action openAppMessaging
+    nav = push(nav, path("settingsPane", "messaging"))
   action appsDidChange
     appsChanged = appsChanged + 1
   // A bot made from a template opens as a new bot does; one the template made before opens as it is.
@@ -743,6 +749,7 @@ component App
       send groupCreated = createGroup(name, botIds, botNames)
   action afterGroupCreate
     if groupCreateError == "" and createdGroupId != "" and top(nav).name == "newGroup"
+      playHaptic("success")
       rememberChatPick(createdGroupId)
       picked = createdGroupId
       send kept = keepChat(inbox.spaceId, createdGroupId)
@@ -756,6 +763,7 @@ component App
     nav = push(nav, "/new-space")
   // A new Space or organization is ready: the app moves into it and the sheet closes.
   action spaceMade(id: string)
+    playHaptic("success")
     picked = ""
     send spaceChosen = chooseSpace(id)
     nav = back(nav)
@@ -883,8 +891,8 @@ component App
             openGroup=openGroupSettings(e.params.id), openPage=openPage, setupRevision=(signals.routines + signals.integrations + signals.preferences + modelsChanged), jump=(jumpChat == e.params.id ? jumpMessage : ""), jumpKey=jumps,
             jumped=jumpDone, invite=(referral.url != ""), openInvite=openReferral, openImport=openAgentImport, meetings=meetingsVisible, openMeetings=openMeetings(e.params.id))
         if e.name == "newBot" and session.signedIn
-          NewBot(entry=e, busy=pending(created), error=createError, sized=(not nativeBar),
-            opening=newBotOpenings, create=create, openTemplates=openTemplates, openImport=openAgentImport, back=goBack)
+          NewBot(entry=e, busy=(pending(created) or pending(spaceChosen)), error=createError, sized=(not nativeBar),
+            opening=newBotOpenings, spaceId=inbox.spaceId, spaces=inbox.spaces, create=create, openTemplates=openTemplates, openImport=openAgentImport, back=goBack)
         if e.name == "agentImport" and session.signedIn
           AgentImport(entry=e, spaceId=inbox.spaceId, changed=importedBotsChanged, openCreated=openImportedBot, back=goBack)
         if e.name == "linkExternal" and session.signedIn and (not pending(inbox) or current(inbox) or searchParam(e, "space") != "")
@@ -932,7 +940,7 @@ component App
             startActivityExport=startAuditExport, saveActivityExport=savePreparedAuditExport, discardActivityExport=discardAuditExport)
         if e.name == "botSettings" and session.signedIn
           BotSettings(entry=e, botId=e.params.id, time=time, revision=botsChanged, preferencesRevision=(sessionEpoch + signals.preferences), done=goBack, changed=botDidChange,
-            removed=chatRemoved, rosterRevision=signals.roster)
+            removed=chatRemoved, rosterRevision=signals.roster, generateAvatar=offerComposerText("bot", e.params.id, "", ""))
         if e.name == "botNote" and session.signedIn
           NoteScreen(entry=e, botId=e.params.id, noteId=e.params.note, back=goBack, done=noteDone)
         if e.name == "groupSettings" and session.signedIn
@@ -974,7 +982,7 @@ component App
           PagesScreen(entry=e, kind=e.params.kind, ownerId=e.params.id, revision=signals.pages, time=time, open=openPage,
             share=openPageShare, back=goBack)
         if e.name == "pageView" and session.signedIn
-          PageScreen(entry=e, pageId=e.params.id, space=inbox.spaceId, active=(top(nav).id == e.id), theme=pageTheme, review=openPageReview, share=openPageShare, back=goBack, offerReply=offerPageReply)
+          PageScreen(entry=e, pageId=e.params.id, space=inbox.spaceId, active=(top(nav).id == e.id), theme=pageTheme, review=openPageReview, share=openPageShare, back=goBack, offerReply=offerComposerText)
         if e.name == "pageShare" and session.signedIn
           PageShareScreen(entry=e, pageId=e.params.id, revision=signals.pages, back=goBack)
         if e.name == "pageReview" and session.signedIn
@@ -1020,7 +1028,7 @@ component App
         if (e.name == "apps" or (e.name == "appMcpServer" and inbox.spaceId != "")) and session.signedIn
           AppsScreen(entry=e, signedIn=session.signedIn, revision=signals.integrations,
             spaceId=(e.name == "appMcpServer" and searchParam(e, "space") != "" ? searchParam(e, "space") : inbox.spaceId),
-            initialServer=(e.name == "appMcpServer" ? e.params.id : ""), sized=(not nativeBar), changed=appsDidChange, back=goBack)
+            initialServer=(e.name == "appMcpServer" ? e.params.id : ""), sized=(not nativeBar), changed=appsDidChange, openMessaging=openAppMessaging, back=goBack)
       if showIncomingCall
         IncomingCallOffer(call=incoming, busy=respondingToCall, canAnswer=(not dictation.busy and not pending(callEnded)),
           error=(incomingErrorCurrent ? incomingError : ""), settings=(incomingErrorCurrent ? incomingSettings : ""), answer=answerIncomingCall, decline=declineIncomingCall)

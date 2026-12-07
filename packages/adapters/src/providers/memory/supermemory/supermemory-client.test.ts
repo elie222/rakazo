@@ -1,12 +1,12 @@
 import { createServer } from "node:http";
 import type { AddressInfo, Socket } from "node:net";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { MAX_MEMORY_RESPONSE_BYTES } from "../../../memory/memory-http.js";
 import type { SupermemorySaveResponse } from "./supermemory-client.js";
 import {
   deleteSupermemoryContainer,
   MAX_MEMORY_CONTENT_CHARS,
   MAX_RECALLED_MEMORIES,
-  MAX_SUPERMEMORY_RESPONSE_BYTES,
   probeSupermemory,
   SUPERMEMORY_DELETE_FORBIDDEN_ERROR,
   saveSupermemoryMemory,
@@ -198,7 +198,7 @@ describe("searchSupermemory", () => {
       vi.fn().mockResolvedValue({
         ok: true,
         headers: new Headers({
-          "content-length": String(MAX_SUPERMEMORY_RESPONSE_BYTES + 1),
+          "content-length": String(MAX_MEMORY_RESPONSE_BYTES + 1),
         }),
         body: { cancel },
       }),
@@ -217,7 +217,7 @@ describe("searchSupermemory", () => {
   it("caps a chunked search response without a content length", async () => {
     vi.stubGlobal(
       "fetch",
-      vi.fn().mockResolvedValue(new Response(new Uint8Array(MAX_SUPERMEMORY_RESPONSE_BYTES + 1))),
+      vi.fn().mockResolvedValue(new Response(new Uint8Array(MAX_MEMORY_RESPONSE_BYTES + 1))),
     );
 
     const result = await searchSupermemory("anything", "rakazo:bot-123", config);

@@ -1,0 +1,103 @@
+import type { ConnectionCatalogItem } from "@rakazo/contracts";
+
+export interface ConnectorTool {
+  name: string;
+  description: string;
+  inputSchema: Record<string, unknown>;
+  /** Editable, fully previewable outgoing arguments selected by the adapter. */
+  outgoingDraft?: OutgoingDraftDescriptor;
+  /** Declared effect. `false` forces approval; `true` never relaxes the name-based gate. */
+  readOnly?: boolean;
+  /** Set when each call confirms a distinct underlying action and cannot be auto-reviewed or always allowed. */
+  explicitApproval?: boolean;
+  /** Set when the tool runs other actions named in its arguments; see ToolBatch. */
+  batch?: ToolBatch;
+  /** What the person sees for a call, when the name the model uses would read badly. */
+  label?: string;
+  /** In-process routing metadata. It is never exposed to the model. */
+  route?: ConnectorRoute;
+  /** The `ui://` resource an MCP server shows this tool's result with (MCP Apps). */
+  appResourceUri?: string;
+}
+
+export interface OutgoingDraftDescriptor {
+  kind: "email" | "message";
+  source: string;
+  keys: { to: string; body: string; subject?: string };
+  defaults?: Record<string, string | boolean>;
+  recipientAlias?: string;
+}
+
+/**
+ * Where a batch tool's arguments name the actions it runs: `args[items][i][action]`, each with
+ * its own arguments at `args[items][i][arguments]`. Approval rules and the read/write check judge
+ * those actions, never the batch tool, so allowing one action cannot allow the rest.
+ */
+export interface ToolBatch {
+  items: string;
+  action: string;
+  arguments: string;
+  /** The same wrapper may accept one action object in place of an array. */
+  acceptsSingle?: boolean;
+  /** Resolve exact actions before approval and scope saved rules to this connection. */
+  approvalScope?: {
+    connectionId: string;
+    connectionName: string;
+    connectionRevision?: number;
+    resolve: (paths: readonly string[], signal: AbortSignal) => Promise<object | undefined>;
+  };
+  outgoingDrafts?: Readonly<Record<string, OutgoingDraftDescriptor>>;
+}
+
+export interface ConnectorRoute {
+  connectorId: string;
+  toolName: string;
+  resourceId?: string;
+  resourceRevision?: string | number;
+  /** Authorized local connection selected by this tool. Never fall back to another account. */
+  connectionId?: string;
+  /** Source label for lazy catalog name indexes. Never exposed as a model schema field. */
+  catalogGroup?: string;
+  /** The `ui://` resource that shows this tool's result; see ConnectorApp. */
+  appResourceUri?: string;
+}
+
+export interface ConnectorCall {
+  tool: string;
+  args: Record<string, unknown>;
+  connectionId?: string;
+  executionId: string;
+  route?: ConnectorRoute;
+  /** Opaque adapter binding for the connection that resolved the approved actions. */
+  approvalBinding?: object;
+  /** Read the tool's app after a successful call. Only a caller that shows it asks. */
+  withApp?: boolean;
+  /** Include selected schemas in an internal catalog search. */
+  withCatalogSchemas?: boolean;
+}
+
+/**
+ * An MCP server's app for one successful call (MCP Apps): HTML the client shows sandboxed with
+ * the call's input and result. Declared domains are already narrowed to the ones allowed.
+ */
+export interface ConnectorApp {
+  server: string;
+  html: string;
+  csp: { connectDomains?: string[]; resourceDomains?: string[] };
+  prefersBorder?: boolean;
+}
+
+export type ConnectorEvent =
+  | { type: "log"; message: string }
+  | { type: "result"; data: unknown }
+  /** Follows the call's `result` when its tool has an app. */
+  | { type: "app"; app: ConnectorApp }
+  | { type: "error"; message: string; logIds?: string[] };
+
+export interface ConnectorCapabilities {
+  discover: boolean;
+  oauth: boolean;
+  secretsBrokered: boolean;
+}
+
+export type ConnectorCatalogItem = ConnectionCatalogItem;

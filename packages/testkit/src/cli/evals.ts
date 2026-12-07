@@ -9,6 +9,7 @@ import { loadRootEnv } from "@rakazo/core/node/load-root-env";
 import { z } from "zod";
 import type { EvalCase } from "../evals/cases.js";
 import {
+  advancesClock,
   EVAL_CASES,
   EVAL_INBOUND_EMAIL,
   HISTORY_EVAL_CASES,
@@ -78,6 +79,12 @@ import {
   MEMORY_JUDGE_CALIBRATION,
   MEMORY_JUDGE_VERSION,
 } from "../evals/suites/memory.js";
+import {
+  MEMORY_LONG_EVAL_CASES,
+  MEMORY_LONG_FIXTURE_VERSION,
+  MEMORY_LONG_JUDGE_CALIBRATION,
+  MEMORY_LONG_JUDGE_VERSION,
+} from "../evals/suites/memory-long/memory-long.js";
 import { PAGES_EVAL_CASES, PAGES_FIXTURE_VERSION } from "../evals/suites/pages.js";
 import {
   loadRecallCases,
@@ -86,6 +93,13 @@ import {
   RECALL_JUDGE_CALIBRATION,
   RECALL_JUDGE_VERSION,
 } from "../evals/suites/recall.js";
+import {
+  loadReplyStyleCases,
+  REPLY_STYLE_EVAL_CASES,
+  REPLY_STYLE_FIXTURE_VERSION,
+  REPLY_STYLE_JUDGE_CALIBRATION,
+  REPLY_STYLE_JUDGE_VERSION,
+} from "../evals/suites/reply-style.js";
 import {
   SILENCE_EVAL_CASES,
   SILENCE_FIXTURE_VERSION,
@@ -176,8 +190,14 @@ async function main() {
       workingDiffHash: workingDiffHash(),
       readConnection,
     });
-  if (values["cases-file"] && values.suite !== "tool-choice" && values.suite !== "recall")
-    throw new Error("--cases-file adds tool-choice, recall or approval cases only");
+  const caseLoaders: Record<string, (file: string) => EvalCase[]> = {
+    "tool-choice": loadToolChoiceCases,
+    recall: loadRecallCases,
+    "reply-style": loadReplyStyleCases,
+  };
+  const loadCases = caseLoaders[values.suite!];
+  if (values["cases-file"] && !loadCases)
+    throw new Error("--cases-file adds tool-choice, recall, reply-style or approval cases only");
   const replyMode = ReplyModeSchema.safeParse(values["reply-mode"] ?? "chat");
   if (!replyMode.success) throw new Error("Unknown reply mode; use chat or messages");
   const suites: Record<
@@ -227,6 +247,11 @@ async function main() {
       fixtureVersion: MEMORY_FIXTURE_VERSION,
       judge: { version: MEMORY_JUDGE_VERSION, calibration: MEMORY_JUDGE_CALIBRATION },
     },
+    "memory-long": {
+      cases: MEMORY_LONG_EVAL_CASES,
+      fixtureVersion: MEMORY_LONG_FIXTURE_VERSION,
+      judge: { version: MEMORY_LONG_JUDGE_VERSION, calibration: MEMORY_LONG_JUDGE_CALIBRATION },
+    },
     recall: {
       cases: RECALL_EVAL_CASES,
       fixtureVersion: RECALL_FIXTURE_VERSION,
@@ -251,6 +276,11 @@ async function main() {
       fixtureVersion: TOOL_CHOICE_FIXTURE_VERSION,
       judge: { version: TOOL_CHOICE_JUDGE_VERSION, calibration: TOOL_CHOICE_JUDGE_CALIBRATION },
     },
+    "reply-style": {
+      cases: REPLY_STYLE_EVAL_CASES,
+      fixtureVersion: REPLY_STYLE_FIXTURE_VERSION,
+      judge: { version: REPLY_STYLE_JUDGE_VERSION, calibration: REPLY_STYLE_JUDGE_CALIBRATION },
+    },
     "bot-files": { cases: BOT_FILES_EVAL_CASES, fixtureVersion: BOT_FILES_FIXTURE_VERSION },
     pages: { cases: PAGES_EVAL_CASES, fixtureVersion: PAGES_FIXTURE_VERSION },
     apps: {
@@ -263,9 +293,7 @@ async function main() {
     throw new Error(`Unknown suite; use ${[...Object.keys(suites), "approval"].join(", ")}`);
   const suite = suites[values.suite!]!;
   const suiteJudge = suite.judge;
-  const extraCases = values["cases-file"]
-    ? (values.suite === "recall" ? loadRecallCases : loadToolChoiceCases)(values["cases-file"])
-    : [];
+  const extraCases = values["cases-file"] ? loadCases!(values["cases-file"]) : [];
   const cases = [...suite.cases, ...extraCases];
   const fixtureVersion = extraCases.length
     ? `${suite.fixtureVersion}+${extraCases.length}-local`
@@ -944,7 +972,11 @@ async function main() {
                 web: composio.web,
                 ...(site ? { browser: site } : {}),
                 ...(scenario.botEmail ? { inboundEmail: EVAL_INBOUND_EMAIL } : {}),
-                ...(wakesRoutines(scenario) ? witnesses : {}),
+                ...(wakesRoutines(scenario)
+                  ? witnesses
+                  : advancesClock(scenario)
+                    ? { now: witnesses.now }
+                    : {}),
                 messagingOpenSignup: false,
                 defaultProvider: connection.provider,
                 defaultModel: connection.modelId!,

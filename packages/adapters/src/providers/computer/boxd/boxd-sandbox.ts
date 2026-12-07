@@ -45,6 +45,7 @@ import {
   shellExportScript,
   sourceEnvironmentCommand,
 } from "../../../computers/sandbox/sandbox-shell-environment.js";
+import { FIND_ENTRY_FORMAT, parseFindEntries } from "../../../computers/sandbox/workspace-shell.js";
 import {
   normalizeWorkspacePath,
   shellQuote,
@@ -143,7 +144,10 @@ export class BoxdSandboxProvider extends LinuxDesktopSandbox implements SandboxP
   private readonly org: string | undefined;
   private readonly machines: UnreferencedMachineRecords | undefined;
   private readonly prepared = new Set<string>();
-  private readonly preparations = new Map<string, Promise<void>>();
+  private readonly preparations = new Map<
+    string,
+    { controller: AbortController; done: Promise<void> }
+  >();
   private readonly screens = new Map<string, string>();
   private readonly baseSnapshot = new BaseSnapshotCache({
     provider: "boxd",
@@ -286,11 +290,16 @@ export class BoxdSandboxProvider extends LinuxDesktopSandbox implements SandboxP
   async prepare(computer: ComputerRef, context: AdapterContext): Promise<void> {
     const id = this.id(computer);
     if (this.prepared.has(id)) return;
+    context.signal.throwIfAborted();
     const pending = this.preparations.get(id);
-    if (pending) return pending;
-    let preparation!: Promise<void>;
-    preparation = (async () => {
-      await this.ensureRunning(id, context.signal);
+    if (pending) return withAbort(pending.done, context.signal);
+    // Shared by every caller, so it runs on its own timeouts rather than one caller's signal, and
+    // stops when the machine is stopped or destroyed so it cannot wake the machine again.
+    const controller = new AbortController();
+    const { signal } = controller;
+    const preparation = { controller, done: Promise.resolve() };
+    preparation.done = (async () => {
+      await this.ensureRunning(id, signal);
       // Added now so its certificate, about 20 seconds for a new machine, is ready by the first
       // screen. A machine created from a snapshot does not get proxies passed to create.
       await this.client.machines.proxies
@@ -303,7 +312,7 @@ export class BoxdSandboxProvider extends LinuxDesktopSandbox implements SandboxP
       const result = await this.run(
         id,
         bashCommand([CONFIGURE_WORKSPACE, PREPARE_BOXD_DESKTOP].join("\n")),
-        { timeoutMs: PREPARE_TIMEOUT_MS, signal: context.signal },
+        { timeoutMs: PREPARE_TIMEOUT_MS, signal },
       );
       if (result.exitCode !== 0 || result.timedOut) {
         throw new Error("could not prepare boxd computer", {
@@ -318,7 +327,7 @@ export class BoxdSandboxProvider extends LinuxDesktopSandbox implements SandboxP
       if (this.preparations.get(id) === preparation) this.preparations.delete(id);
     });
     this.preparations.set(id, preparation);
-    return preparation;
+    return withAbort(preparation.done, context.signal);
   }
 
   async *execute(
@@ -463,6 +472,7 @@ export class BoxdSandboxProvider extends LinuxDesktopSandbox implements SandboxP
   /** Suspends the machine with its memory and disk; the next command wakes it in milliseconds. */
   async stop(computer: ComputerRef) {
     const id = this.id(computer);
+    this.cancelPreparation(id);
     try {
       const machine = await this.client.machines.get(id);
       if (machine.status === "running") await this.client.machines.pause(id);
@@ -705,8 +715,13 @@ export class BoxdSandboxProvider extends LinuxDesktopSandbox implements SandboxP
 
   private forget(id: string): void {
     this.prepared.delete(id);
-    this.preparations.delete(id);
+    this.cancelPreparation(id);
     this.screens.delete(id);
+  }
+
+  private cancelPreparation(id: string): void {
+    this.preparations.get(id)?.controller.abort();
+    this.preparations.delete(id);
   }
 }
 
@@ -773,27 +788,17 @@ function commandFailure(result: BoxdCommandResult): string {
   return last ? `exit ${result.exitCode}: ${last}` : `exit ${result.exitCode}`;
 }
 
-/** `path\0mode\0size\0` for every workspace file, relative to the workspace. */
-const LIST_WORKSPACE = `cd ${shellQuote(WORKSPACE)} && ${workspaceSaveFindCommand()} -printf '%P\\0%m\\0%s\\0'`;
+/** Every workspace file a save keeps, relative to the workspace. */
+const LIST_WORKSPACE = `cd ${shellQuote(WORKSPACE)} && ${workspaceSaveFindCommand()} -printf '${FIND_ENTRY_FORMAT}'`;
 
 function parseWorkspaceListing(
   listing: string,
 ): Array<{ path: string; executable: boolean; size: number }> {
-  const fields = listing.split("\0");
-  const files: Array<{ path: string; executable: boolean; size: number }> = [];
-  for (let index = 0; index + 2 < fields.length; index += 3) {
-    const filePath = fields[index]!;
-    const size = Number(fields[index + 2]);
-    if (!filePath || !Number.isSafeInteger(size) || size < 0) {
-      throw new Error("could not read the boxd workspace listing");
-    }
-    files.push({
-      path: normalizeWorkspacePath(filePath),
-      executable: (Number.parseInt(fields[index + 1]!, 8) & 0o111) !== 0,
-      size,
-    });
-  }
-  return files;
+  return parseFindEntries(listing).map((entry) => ({
+    path: normalizeWorkspacePath(entry.path),
+    executable: (entry.mode & 0o111) !== 0,
+    size: entry.size,
+  }));
 }
 
 const CONFIGURE_WORKSPACE = [

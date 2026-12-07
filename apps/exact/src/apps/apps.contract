@@ -5,7 +5,7 @@ use EmptyState from "exact:content"
 use Page, Reply, Viewport from "../shapes.contract"
 use Apps, AppRow, Connecting, AppCheck, Owned, OwnedRow, PluginBrowse, Plugins, PluginRow, McpSignInStarted from "./shapes.contract"
 use AppIcon from "./app-icon.contract"
-use AppDetailView from "./app-detail.contract"
+use AppDetailView, AppMessagingLink from "./app-detail.contract"
 use McpServerView from "./mcp-server.contract"
 use ToolSourceView, AddSourceView, CatalogSearchView, DomainSearchView from "./source.contract"
 use PluginView from "./plugin.contract"
@@ -24,6 +24,7 @@ component AppsScreen
     sized: bool
     // Tells the rest of the app that this screen changed what is connected.
     changed: action
+    openMessaging: action
     back: action
   resource page = exactPage() as shape Page
   resource viewport = exactViewport() as shape Viewport
@@ -70,6 +71,8 @@ component AppsScreen
   state checks = 0
   state checkFailure = ""
   resource apps = apps(signedIn, spaceId) with revision as shape Apps else empty()
+  resource messaging = appMessagingAvailable(spaceId) with revision as shape bool else empty()
+  derive messagingAvailable = current(messaging) and messaging
   resource owned = owned(signedIn, spaceId) with revision + ownedChanged as shape Owned else empty()
   resource plugins = plugins(signedIn, spaceId) with revision + ownedChanged as shape Plugins else empty()
   derive currentPlugins = plugins.loaded and plugins.spaceId == spaceId
@@ -281,7 +284,8 @@ component AppsScreen
           text "Done"
       if shownView == "app"
         AppDetailView(spaceId=spaceId, appKey=subject, revision=revision + connections,
-          organization=apps.organization, connecting=(starting == subject), connect=connectOpened, back=appGone)
+          organization=apps.organization, connecting=(starting == subject), connect=connectOpened,
+          messagingAvailable=messagingAvailable, openMessaging=openMessaging, back=appGone)
       else if shownView == "server"
         McpServerView(spaceId=spaceId, serverId=subject, revision=revision + ownedChanged,
           organization=apps.organization, stdio=owned.stdio, startName=fillName, startEndpoint=fillUrl,
@@ -355,10 +359,12 @@ component AppsScreen
                   for r in ownedShown key=`${r.kind}:${r.id}`
                     OwnedTile(row=r, width=tileWidth, open=openOwned((r.kind == "plugin" ? "ownedPlugin" : r.kind), r.id, r.name))
               AvailableApps(title="Featured", apps=featured, width=tileWidth, starting=starting, waiting=(waiting != ""),
-                organization=(apps.organization != ""), open=openApp, connect=connect, cancel=stopWaiting, testId="featured-apps")
+                organization=(apps.organization != ""), open=openApp, connect=connect, cancel=stopWaiting,
+                messagingAvailable=messagingAvailable, openMessaging=openMessaging, testId="featured-apps")
               AvailableApps(title=(connected.length + ownedShown.length + featured.length > 0 ? "More apps" : ""),
                 apps=moreApps, width=tileWidth, starting=starting, waiting=(waiting != ""), organization=(apps.organization != ""),
-                open=openApp, connect=connect, cancel=stopWaiting, testId="more-apps")
+                open=openApp, connect=connect, cancel=stopWaiting,
+                messagingAvailable=messagingAvailable, openMessaging=openMessaging, testId="more-apps")
               if pluginsShown.length > 0
                 SectionTitle(title="Plugins")
                 row flex-wrap="wrap"
@@ -412,6 +418,8 @@ component AvailableApps
     open: action
     connect: action
     cancel: action
+    messagingAvailable: bool
+    openMessaging: action
     testId: string
   view
     if apps.length > 0
@@ -419,15 +427,19 @@ component AvailableApps
         SectionTitle(title=title)
       row flex-wrap="wrap" testId=testId
         for app in apps key=app.key
-          AppTile(app=app, width=width, note=(starting == app.key and waiting ? "Waiting for sign-in" : ""),
-            open=open(app.key, app.name))
-            if starting == app.key and waiting
-              SmallAction(label="Cancel", busy=false, press=cancel, testId=`app-cancel-${app.key}`)
-            else if organization
-              SmallAction(label="Connect", busy=false, press=open(app.key, app.name), testId=`app-connect-${app.key}`)
-            else
-              SmallAction(label=(starting == app.key ? "Connecting…" : "Connect"), busy=(starting == app.key),
-                press=connect(app.key), testId=`app-connect-${app.key}`)
+          column width=width box-sizing="border-box"
+            AppTile(app=app, width="100%", note=(starting == app.key and waiting ? "Waiting for sign-in" : ""),
+              open=open(app.key, app.name))
+              if starting == app.key and waiting
+                SmallAction(label="Cancel", busy=false, press=cancel, testId=`app-cancel-${app.key}`)
+              else if organization
+                SmallAction(label="Connect", busy=false, press=open(app.key, app.name), testId=`app-connect-${app.key}`)
+              else
+                SmallAction(label=(starting == app.key ? "Connecting…" : "Connect"), busy=(starting == app.key),
+                  press=connect(app.key), testId=`app-connect-${app.key}`)
+            if messagingAvailable and app.chatApp
+              row padding="0 10px 4px 58px"
+                AppMessagingLink(name=app.name, open=openMessaging, testId=`app-messaging-${app.key}`)
 
 // One app: its artwork, its name over a note on its state, and the action the caller indents under it.
 component AppTile

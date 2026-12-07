@@ -4,10 +4,15 @@ import type { UpdateBotInput } from "@rakazo/contracts";
 export function botUpdateData(
   input: UpdateBotInput,
   resolved: {
-    provider: string | null;
-    model: string | null;
     avatarSet: UpdateBotInput["avatarSet"];
     avatarSetPinned?: boolean;
+    /** Only a model that changed is written; a resend of the same one is not. */
+    modelPatch?: {
+      modelProvider: string | null;
+      modelId: string | null;
+      modelCredentialId: string | null;
+    };
+    thinkingLevel?: UpdateBotInput["thinkingLevel"];
   },
 ) {
   return {
@@ -22,16 +27,8 @@ export function botUpdateData(
     sectionId: input.sectionId,
     voiceId: input.voiceId,
     autoSpeak: input.autoSpeak,
-    ...(input.modelProvider !== undefined || input.modelCredentialId !== undefined
-      ? {
-          modelProvider: resolved.provider,
-          modelId: resolved.model,
-          ...(input.modelCredentialId !== undefined
-            ? { modelCredentialId: input.modelCredentialId }
-            : {}),
-        }
-      : {}),
-    thinkingLevel: input.thinkingLevel,
+    ...resolved.modelPatch,
+    thinkingLevel: resolved.thinkingLevel,
     ...(input.teamChatAmbientEnabled !== undefined
       ? { teamChatAmbientEnabled: input.teamChatAmbientEnabled }
       : {}),

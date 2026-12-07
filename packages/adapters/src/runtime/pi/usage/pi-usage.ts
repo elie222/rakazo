@@ -239,6 +239,11 @@ export function usageReportingFetch(
 ): typeof fetch {
   return async (input, init) => {
     const transport = fetchForRequest(fetcher, init);
+    reported.clear();
+    reportedValues.delete(reported);
+    reportedCosts.delete(reported);
+    reportedRequestIds.delete(reported);
+    cacheInclusivePrompts.delete(reported);
     rejectedRequests.delete(reported);
     sseObserved.delete(reported);
     dispatchedRequests.add(reported);
@@ -307,6 +312,10 @@ export function usageReportingFetch(
             dropping = true;
           }
           controller.enqueue(chunk);
+        },
+        // A stream can end without the blank line that closes its last frame.
+        async flush() {
+          if (!dropping) await observe(buffer + decoder.decode());
         },
       }),
     );

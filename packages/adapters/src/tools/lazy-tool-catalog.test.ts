@@ -6,6 +6,7 @@ import {
   CATALOG_LOAD,
   catalogEntries,
   catalogGroupLabel,
+  coerceToolArgs,
   DIRECT_TOOL_LIMIT,
   disambiguateInstalledToolNames,
   executeLazyCatalogControl,
@@ -601,6 +602,7 @@ describe("lazy tool catalog", () => {
 
     expect(() => assertConnectorToolArgs(schema, args)).not.toThrow();
     expect(() => assertConnectorToolArgs(schema, { ...args, slash: 1 })).toThrow(/invalid/i);
+    expect(coerceToolArgs(schema, { ...args, slash: 1 })).toEqual({ ...args, slash: "1" });
   });
 
   it("leaves ref-shaped data in defaults untouched while hoisting refs", () => {
@@ -620,6 +622,118 @@ describe("lazy tool catalog", () => {
       payload: { $ref: "#/properties/a" },
     });
     expect(() => parseConnectorToolArgs(schema, { default: 1 })).toThrow(/invalid/i);
+  });
+
+  it("coerces model-supplied scalars to the declared type", () => {
+    const schema = {
+      type: "object",
+      properties: {
+        account_number: { type: "string" },
+        limit: { type: "integer" },
+        ratio: { type: "number" },
+        active: { type: "boolean" },
+        ids: { type: "array", items: { type: "string" } },
+        nested: { type: "object", properties: { id: { $ref: "#/properties/account_number" } } },
+        either: { anyOf: [{ type: "null" }, { type: "string" }] },
+        fixed: { anyOf: [{ type: "string" }, { type: "number" }] },
+      },
+    };
+    expect(
+      coerceToolArgs(schema, {
+        account_number: 123456789,
+        limit: "5",
+        ratio: "0.5",
+        active: "true",
+        ids: [1, "2"],
+        nested: { id: 7 },
+        either: 3,
+        fixed: 4,
+        unknown: 9,
+      }),
+    ).toEqual({
+      account_number: "123456789",
+      limit: 5,
+      ratio: 0.5,
+      active: true,
+      ids: ["1", "2"],
+      nested: { id: "7" },
+      either: "3",
+      fixed: 4,
+      unknown: 9,
+    });
+    expect(coerceToolArgs(schema, { limit: "1.5", ratio: "abc", active: "yes" })).toEqual({
+      limit: "1.5",
+      ratio: "abc",
+      active: "yes",
+    });
+  });
+
+  it("leaves numbers that would lose precision for validation to reject", () => {
+    const schema = {
+      type: "object",
+      properties: {
+        account_number: { type: "string" },
+        limit: { type: "integer" },
+        ratio: { type: "number" },
+      },
+    };
+    const args = {
+      account_number: 2 ** 64,
+      limit: "12345678901234567890",
+      ratio: "0x10",
+    };
+    expect(coerceToolArgs(schema, args)).toEqual(args);
+    expect(
+      coerceToolArgs(schema, { account_number: 1e21, limit: "1e3", ratio: "Infinity" }),
+    ).toEqual({ account_number: 1e21, limit: "1e3", ratio: "Infinity" });
+    expect(() =>
+      parseConnectorToolArgs(schema, coerceToolArgs(schema, args) as Record<string, unknown>),
+    ).toThrow(/invalid/i);
+  });
+
+  it("stops coercing a self-referencing union after a bounded number of steps", () => {
+    const schema = { anyOf: [{ $ref: "#" }, { $ref: "#" }] };
+    expect(coerceToolArgs(schema, { a: 1 })).toEqual({ a: 1 });
+  });
+
+  it("keeps catalog call arguments that already validate", () => {
+    const [tool] = tools(1);
+    const entries = catalogEntries([
+      {
+        ...tool!,
+        inputSchema: {
+          type: "object",
+          properties: { value: { anyOf: [{ const: "5" }, { type: "integer", minimum: 10 }] } },
+        },
+      },
+    ]);
+    const resolved = resolveCatalogCall(
+      {
+        tool: "wrapper",
+        args: { id: "source-0:tool-0", arguments: { value: "5" } },
+        executionId: "exec",
+        route: { connectorId: "test", toolName: "__catalog_execute" },
+      },
+      entries,
+    );
+    expect(resolved.call.args).toEqual({ value: "5" });
+  });
+
+  it("coerces catalog call arguments but keeps stored arguments strict", () => {
+    const entries = catalogEntries(tools(1));
+    const resolved = resolveCatalogCall(
+      {
+        tool: "wrapper",
+        args: { id: "source-0:tool-0", arguments: { value: 1 } },
+        executionId: "exec",
+        route: { connectorId: "test", toolName: "__catalog_execute" },
+      },
+      entries,
+    );
+    expect(resolved.call.args).toEqual({ value: "1" });
+    expect(() => assertConnectorToolArgs(entries[0]!.tool.inputSchema, { value: 1 })).toThrow(
+      /invalid/i,
+    );
   });
 
   it("accepts group-qualified names a model builds from search output", () => {

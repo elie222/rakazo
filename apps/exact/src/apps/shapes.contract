@@ -16,6 +16,7 @@ shape AppRow
   logo: string
   initial: string
   connected: bool
+  chatApp: bool
   shared: bool
   connectionIds: string[]
 
@@ -92,6 +93,7 @@ shape AppDetail
   key: string
   name: string
   adding: bool
+  chatApp: bool
   shared: bool
   accounts: AppAccount[]
 

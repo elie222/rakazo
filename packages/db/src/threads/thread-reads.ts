@@ -241,22 +241,6 @@ export async function setThreadSnoozeFor(prisma: PrismaClient, reader: Reader, u
   );
 }
 
-/** Who among `userIds` has the chat snoozed right now, so its news can wait for them. */
-export async function membersSnoozing(
-  prisma: PrismaClient,
-  threadId: string,
-  userIds: readonly string[],
-): Promise<Set<string>> {
-  if (userIds.length === 0) return new Set();
-  const rows = await runAsSystem("find which members have a chat snoozed", () =>
-    prisma.threadRead.findMany({
-      where: { threadId, userId: { in: [...userIds] }, snoozedUntil: { gt: new Date() } },
-      select: { userId: true },
-    }),
-  );
-  return new Set(rows.map((row) => row.userId));
-}
-
 /**
  * Mutes the chat for one person, or unmutes it. Choosing what is already in effect records no
  * choice: a chat silent by default stays that silent, where a recorded mute would let its owner's
@@ -302,7 +286,7 @@ async function upsertOwnState(
 }
 
 /** What each of `userIds` set for a chat that holds its news back from them. */
-export type ChatHold = { snoozed: boolean; muted: boolean | null };
+type ChatHold = { snoozed: boolean; muted: boolean | null };
 
 /**
  * Each of `userIds` who snoozed, muted or unmuted the chat; anyone missing never chose any of it.

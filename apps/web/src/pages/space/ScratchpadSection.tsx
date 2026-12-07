@@ -2,10 +2,19 @@ import { Trans, useLingui } from "@lingui/react/macro";
 import type { ScratchpadItem } from "@rakazo/contracts";
 import { shownOpenWork } from "@rakazo/core";
 import { writeSaved } from "@rakazo/core/query";
-import { Button, Checkbox, Input, SectionHeading } from "@rakazo/ui-web";
+import {
+  Button,
+  Checkbox,
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+  Input,
+  SectionHeading,
+} from "@rakazo/ui-web";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Plus, Undo2, X } from "lucide-react";
+import { ChevronDown, Plus, Undo2, X } from "lucide-react";
 import { useState } from "react";
+import { openWorkFoldedPreference } from "../../lib/preferences/open-work-folded-pref";
 import { useSave, useSpaceQueries } from "../../lib/query/query";
 
 const NO_ITEMS: ScratchpadItem[] = [];
@@ -24,6 +33,8 @@ export function ScratchpadSection({ botId }: { botId: string }) {
   const items = useQuery({ ...list, refetchOnMount: "always" }).data ?? NO_ITEMS;
   const [showAll, setShowAll] = useState(false);
   const [adding, setAdding] = useState(false);
+  // Long open work pushes Settings down the page, so it can be folded; the choice is kept on this device.
+  const folded = openWorkFoldedPreference.use();
   const [draft, setDraft] = useState("");
 
   function setItems(update: (current: ScratchpadItem[]) => ScratchpadItem[]) {
@@ -56,6 +67,8 @@ export function ScratchpadSection({ botId }: { botId: string }) {
   const busy = change.pending;
   // Parked work waits behind Show more, so what is still open leads the list.
   const shown = shownOpenWork(items, showAll);
+  // Parked work is set aside behind Show more, so the folded count leaves it out too.
+  const openCount = items.filter((item) => item.status !== "parked").length;
   const input = change.input;
   const error = change.error
     ? input && "title" in input
@@ -79,104 +92,128 @@ export function ScratchpadSection({ botId }: { botId: string }) {
   if (!items.length && !error && !adding) return null;
 
   return (
-    <div className="mt-6" data-testid="bot-scratchpad">
-      <SectionHeading variant="label" className="mb-2 flex items-center justify-between pe-1">
-        <Trans>Open work</Trans>
+    <Collapsible
+      open={!folded}
+      onOpenChange={(open) => openWorkFoldedPreference.set(!open)}
+      className="mt-6"
+      data-testid="bot-scratchpad"
+    >
+      <SectionHeading
+        variant="label"
+        className={`flex items-center justify-between pe-1 ${folded ? "" : "mb-2"}`}
+      >
+        <CollapsibleTrigger className="-my-2 flex min-h-10 items-center gap-1 rounded-sm outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">
+          <Trans>Open work</Trans>
+          {folded && openCount ? <span className="tabular-nums">{openCount}</span> : null}
+          <ChevronDown
+            aria-hidden="true"
+            className={`size-3.5 transition-transform ${folded ? "" : "rotate-180"}`}
+          />
+        </CollapsibleTrigger>
         <Button
           variant="ghost"
           size="icon-xs"
           aria-label={t`Add open work`}
           title={t`Add open work`}
-          onClick={() => setAdding((value) => !value)}
+          onClick={() => {
+            // Adding into a folded section opens it, so the new field is never hidden.
+            if (folded) {
+              openWorkFoldedPreference.set(false);
+              setAdding(true);
+            } else setAdding((value) => !value);
+          }}
         >
           <Plus className="size-4" />
         </Button>
       </SectionHeading>
-      <div className="rounded-xl bg-muted/50 p-4">
-        {shown.map((item) => (
-          <div
-            key={item.id}
-            className="group -mx-2.5 flex items-start gap-2 rounded-lg px-2.5 py-2 hover:bg-accent/50"
-          >
-            <Checkbox
-              aria-label={item.status === "done" ? t`Reopen` : t`Complete`}
-              checked={item.status === "done"}
-              disabled={busy}
-              onCheckedChange={(checked) => run({ item, status: checked ? "done" : "open" })}
-              className="mt-[3px]"
-            />
-            <div className="min-w-0 flex-1 break-words">
-              <div
-                className={`text-start text-body-lg ${item.status === "done" ? "text-muted-foreground/80 line-through" : item.status === "parked" ? "text-muted-foreground" : "text-foreground"}`}
-                dir="auto"
-              >
-                {item.title}
-              </div>
-              {item.notes ? (
-                <div className="mt-0.5 text-body-sm text-muted-foreground/80" dir="auto">
-                  {item.notes}
+      {/* The box sits inside the panel: a folded panel keeps its own padding and background. */}
+      <CollapsibleContent hiddenUntilFound>
+        <div className="rounded-xl bg-muted/50 p-4">
+          {shown.map((item) => (
+            <div
+              key={item.id}
+              className="group -mx-2.5 flex items-start gap-2 rounded-lg px-2.5 py-2 hover:bg-accent/50"
+            >
+              <Checkbox
+                aria-label={item.status === "done" ? t`Reopen` : t`Complete`}
+                checked={item.status === "done"}
+                disabled={busy}
+                onCheckedChange={(checked) => run({ item, status: checked ? "done" : "open" })}
+                className="mt-[3px]"
+              />
+              <div className="min-w-0 flex-1 break-words">
+                <div
+                  className={`text-start text-body-lg ${item.status === "done" ? "text-muted-foreground/80 line-through" : item.status === "parked" ? "text-muted-foreground" : "text-foreground"}`}
+                  dir="auto"
+                >
+                  {item.title}
                 </div>
+                {item.notes ? (
+                  <div className="mt-0.5 text-body-sm text-muted-foreground/80" dir="auto">
+                    {item.notes}
+                  </div>
+                ) : null}
+              </div>
+              {item.status === "parked" ? (
+                <Button
+                  variant="ghost"
+                  size="icon-xs"
+                  aria-label={t`Reopen`}
+                  title={t`Reopen`}
+                  disabled={busy}
+                  onClick={() => run({ item, status: "open" })}
+                  className="-mt-0.5 shrink-0 text-muted-foreground"
+                >
+                  <Undo2 />
+                </Button>
               ) : null}
-            </div>
-            {item.status === "parked" ? (
               <Button
                 variant="ghost"
                 size="icon-xs"
-                aria-label={t`Reopen`}
-                title={t`Reopen`}
+                aria-label={t`Remove`}
                 disabled={busy}
-                onClick={() => run({ item, status: "open" })}
-                className="-mt-0.5 shrink-0 text-muted-foreground"
+                onClick={() => run({ remove: true, item })}
+                className="-mt-0.5 shrink-0 text-muted-foreground opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100 [@media(pointer:coarse)]:opacity-100"
               >
-                <Undo2 />
+                <X />
               </Button>
-            ) : null}
+            </div>
+          ))}
+          {items.length > shown.length ? (
             <Button
               variant="ghost"
-              size="icon-xs"
-              aria-label={t`Remove`}
-              disabled={busy}
-              onClick={() => run({ remove: true, item })}
-              className="-mt-0.5 shrink-0 text-muted-foreground opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100 [@media(pointer:coarse)]:opacity-100"
+              size="sm"
+              className={`w-full text-muted-foreground ${shown.length ? "mt-2" : ""}`}
+              onClick={() => setShowAll(true)}
             >
-              <X />
+              <Trans>Show more</Trans>
             </Button>
-          </div>
-        ))}
-        {items.length > shown.length ? (
-          <Button
-            variant="ghost"
-            size="sm"
-            className={`w-full text-muted-foreground ${shown.length ? "mt-2" : ""}`}
-            onClick={() => setShowAll(true)}
-          >
-            <Trans>Show more</Trans>
-          </Button>
-        ) : null}
-        {adding ? (
-          <form
-            className={`flex items-center gap-2 ${items.length ? "mt-2" : ""}`}
-            onSubmit={(event) => {
-              event.preventDefault();
-              addItem();
-            }}
-          >
-            <Input
-              autoFocus
-              value={draft}
-              onChange={(event) => setDraft(event.target.value)}
-              placeholder={t`Add item`}
-              aria-label={t`New open-work item`}
-              maxLength={200}
-              className="min-w-0 flex-1"
-            />
-            <Button variant="secondary" disabled={busy || !draft.trim()} onClick={addItem}>
-              <Trans>Add</Trans>
-            </Button>
-          </form>
-        ) : null}
-      </div>
+          ) : null}
+          {adding ? (
+            <form
+              className={`flex items-center gap-2 ${items.length ? "mt-2" : ""}`}
+              onSubmit={(event) => {
+                event.preventDefault();
+                addItem();
+              }}
+            >
+              <Input
+                autoFocus
+                value={draft}
+                onChange={(event) => setDraft(event.target.value)}
+                placeholder={t`Add item`}
+                aria-label={t`New open-work item`}
+                maxLength={200}
+                className="min-w-0 flex-1"
+              />
+              <Button variant="secondary" disabled={busy || !draft.trim()} onClick={addItem}>
+                <Trans>Add</Trans>
+              </Button>
+            </form>
+          ) : null}
+        </div>
+      </CollapsibleContent>
       {error ? <div className="mt-2 text-body-sm text-destructive">{error}</div> : null}
-    </div>
+    </Collapsible>
   );
 }

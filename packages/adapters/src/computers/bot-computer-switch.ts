@@ -1,7 +1,7 @@
 import type { AgentHomeStore, SandboxProvider } from "@rakazo/adapter-kit";
 import { createAdapterContext } from "@rakazo/adapter-kit";
 import type { Actor, Bot, ComputerMode } from "@rakazo/contracts";
-import { ACTIVE_RUN_STATUSES, ClientError, computerUsingRuns } from "@rakazo/core";
+import { ACTIVE_RUN_STATUSES, ClientError, computerUsingRuns, stoppedComputer } from "@rakazo/core";
 import type { createRepos, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   expireComputerExecutionLeases,
@@ -69,14 +69,7 @@ export async function switchBotComputer(
       });
       await deps.prisma.computer.update({
         where: { id: bot.computer.id },
-        data: {
-          state: "stopped",
-          controlHolder: "none",
-          controlLeaseId: null,
-          controlUserId: null,
-          controlLeaseExpiresAt: null,
-          controlBotId: null,
-        },
+        data: stoppedComputer({ machine: "kept", control: "release" }),
       });
       await recordComputerRunEnd(deps.prisma, bot.computer, "stopped");
       await endTeachingWithLease(deps, actor.spaceId, bot.computer.controlLeaseId);

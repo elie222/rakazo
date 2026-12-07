@@ -30,6 +30,7 @@ const LAZY_NON_VENDORS = [
   "postal-mime",
   "mailauth",
   "@prisma/client",
+  "smol-toml",
 ];
 // Known static imports still to make lazy. Remove an entry once its SDK loads on demand.
 const PENDING = [

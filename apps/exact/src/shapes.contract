@@ -62,6 +62,8 @@ shape BotAvatar
   eye: string
   tilt: number
   offset: number
+  photo: string
+  photoUrl: string
 
 // One member's avatar inside a group's: its corner and size, as fractions of the whole.
 shape Face
