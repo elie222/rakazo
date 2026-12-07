@@ -1907,9 +1907,9 @@ describePostgres("texted codes from a paired relay (PostgreSQL)", () => {
     await pairSender(ada, "FINCHBANK");
     const card = await codeCard(ada);
     const bea = await person("bea");
-    const asTenant = <T>(who: Person, read: () => Promise<T>) => runAsTenant(who.actor, read);
+    const readAs = <T>(who: Person, read: () => Promise<T>) => runAsTenant(who.actor, read);
     const own = (who: Person) =>
-      asTenant(who, async () => ({
+      readAs(who, async () => ({
         relays: await prisma.textedCodeRelay.count({ where: { userId: ada.userId } }),
         pairs: await prisma.textedCodeSender.count({ where: { userId: ada.userId } }),
         fills: await prisma.runLoginFill.count({ where: { runId: card.run.id } }),
@@ -1918,7 +1918,7 @@ describePostgres("texted codes from a paired relay (PostgreSQL)", () => {
     expect(await own(ada)).toEqual({ relays: 1, pairs: 1, fills: 1, acts: 1 });
     expect(await own(bea)).toEqual({ relays: 0, pairs: 0, fills: 0, acts: 0 });
     await expect(
-      asTenant(bea, () =>
+      readAs(bea, () =>
         prisma.textedCodeSender.create({
           data: { userId: ada.userId, sender: "FINCHBANK", site: "other.example.test" },
         }),

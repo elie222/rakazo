@@ -6,7 +6,7 @@ import { Id, IsoDate } from "../ids.js";
  * Who texted a code, as the phone shows it: a short code or an alphanumeric sender name. A
  * person's number or address is never one.
  */
-export const TextedCodeSenderName = z.string().min(2).max(32);
+const TextedCodeSenderName = z.string().min(2).max(32);
 
 /**
  * On a pending code card: a texted code the relay found but may not type on its own. The card asks
@@ -31,7 +31,7 @@ export const textedCodeAskFields = {
 /** What an answer writes on a code card besides its answer: where the code came from. */
 export type CodeCardAnswer = { filledFrom?: { source: "text" } };
 
-export const TextedCodeSenderSchema = z.object({
+const TextedCodeSenderSchema = z.object({
   id: Id,
   sender: TextedCodeSenderName,
   site: z.string(),
@@ -39,7 +39,7 @@ export const TextedCodeSenderSchema = z.object({
 });
 export type TextedCodeSender = z.infer<typeof TextedCodeSenderSchema>;
 
-export const TextedCodesStatusSchema = z.object({
+const TextedCodesStatusSchema = z.object({
   /** A relay is paired and not disconnected. */
   paired: z.boolean(),
   senders: z.array(TextedCodeSenderSchema),
@@ -50,7 +50,7 @@ export type TextedCodesStatus = z.infer<typeof TextedCodesStatusSchema>;
  * Why a Use tap could not type the held code, for the card to say so. Only `rate` keeps the offer,
  * which a later tap may use; every other reason drops it.
  */
-export const TEXTED_CODE_OFFER_CONFLICTS = [
+const TEXTED_CODE_OFFER_CONFLICTS = [
   "stale",
   "taken",
   "not_waiting",
@@ -102,7 +102,7 @@ export const textedCodesContract = {
 };
 
 /** Why the server did not use a texted code, as the relay logs it. */
-export const TEXTED_CODE_REFUSALS = [
+const TEXTED_CODE_REFUSALS = [
   "disabled",
   "no_card",
   "not_waiting",

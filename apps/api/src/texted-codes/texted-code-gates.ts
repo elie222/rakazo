@@ -73,10 +73,10 @@ export function codeSite(origin: string): string {
 }
 
 type AskBlock = Extract<MessageBlock, { kind: "ask" }>;
-export type CodeAsk = AskBlock & { oneTimeCode: NonNullable<AskBlock["oneTimeCode"]> };
+type CodeAsk = AskBlock & { oneTimeCode: NonNullable<AskBlock["oneTimeCode"]> };
 
 /** The message's pending code request, if its first pending ask is one. */
-export function pendingCodeAsk(message: { id: string; blocks: unknown }) {
+function pendingCodeAsk(message: { id: string; blocks: unknown }) {
   const found = pendingAskIn(message);
   if (!found || !isSecretAskBlock(found.ask) || !found.ask.oneTimeCode) return undefined;
   return { entry: found.entry, ask: { ...found.ask, oneTimeCode: found.ask.oneTimeCode } };

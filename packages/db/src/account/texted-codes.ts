@@ -68,10 +68,11 @@ export async function startedByPerson(
 /**
  * A code card follows a complete saved-login fill and the person's relay is on (paired, and texted
  * codes on in Labs): keep the bot's computer for the run while the card is open, so none of the
- * bot's other runs can use the page between the login and the code. Called in the pause transaction, just after its leases expired;
- * the rows still naming this run are the computers it last held, which no other run took since.
- * The fence moves on, so the paused attempt's own release leaves the hold, and the run takes the
- * lease back when it resumes. An ignored card keeps the bot's computer work waiting until it closes.
+ * bot's other runs can use the page between the login and the code. Called in the pause
+ * transaction, just after its leases expired; the rows still naming this run are the computers it
+ * last held, which no other run took since. The fence moves on, so the paused attempt's own release
+ * leaves the hold, and the run takes the lease back when it resumes. An ignored card keeps the
+ * bot's computer work waiting until it closes.
  */
 export async function holdComputerForCodeCard(
   tx: Pick<

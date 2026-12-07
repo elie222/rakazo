@@ -523,8 +523,7 @@ async function commitAnswerRunInput(
       }
     }
   } else if (dismissed) {
-    // Nothing is stored, and a texted code held for the card goes with it. The bot's
-    // request_secret call returns the dismissal, and the resumed run is told why.
+    // Nothing is stored and a held texted code goes; request_secret returns the dismissal.
     await tx.secret.deleteMany({ where: { kind: runCodeOfferKind(input.runId) } });
     await tx.externalEffect.updateMany({
       where: secretRequest,

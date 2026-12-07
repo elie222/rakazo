@@ -17,12 +17,12 @@ const ToolCallPayload = z.object({ name: z.string(), executionId: z.string() });
  */
 
 /** A card later than this after the login was typed is not part of that sign-in. */
-export const CODE_CARD_AFTER_FILL_MS = 120_000;
+const CODE_CARD_AFTER_FILL_MS = 120_000;
 /**
  * Presses allowed after the login until the card: the sign-in button, then a site's choice of where
  * to send the code and its "send code" button.
  */
-export const MAX_PRESSES_AFTER_LOGIN = 3;
+const MAX_PRESSES_AFTER_LOGIN = 3;
 /** Presses allowed between the fields and pages of one login (a "next" button, say). */
 const MAX_PRESSES_BETWEEN_PAGES = 2;
 /** The only tools a bot may call between the login and the card. There is no wait tool. */
@@ -44,7 +44,7 @@ const TERMINAL_RUN_STATUSES = ["completed", "failed", "cancelled"];
  * does nothing until it is answered or woken, so it does not: once it is, it is queued or leased
  * again, and whatever it does in the window is caught by its calls and acts below.
  */
-export const BUSY_RUN_STATUSES = [
+const BUSY_RUN_STATUSES = [
   ...WORKING_RUN_STATUSES,
   "waiting_takeover",
 ] as const satisfies readonly string[];
@@ -186,7 +186,7 @@ async function sameSignIn(
  * had already finished by then (Run.completedAt, which every path that ends a run sets). A fill with
  * no recorded computer, or a bot that has since moved to another computer, cannot be judged.
  */
-export async function otherRunOnComputer(
+async function otherRunOnComputer(
   db: Db,
   fill: { runId: string; botId: string; computerId: string | null },
   from: Date,
