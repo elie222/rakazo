@@ -992,12 +992,6 @@ function connectedComposioConnections(context: AdapterContext): ConnectedConnect
   return (
     context.connectedConnections?.filter(
       (connection) => connection.connectorId === "composio" && !connection.organizationId,
-    ) ??
-    (context.connectedProviders ?? []).map((externalId) => ({
-      id: `legacy:${externalId}`,
-      connectorId: "composio",
-      externalId,
-      displayName: externalId,
-    }))
+    ) ?? []
   );
 }

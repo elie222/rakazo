@@ -112,7 +112,7 @@ export function latestPrompt(deps: MessagingInboundDeps, identity: IdentityRow) 
 type LatestPrompt = Awaited<ReturnType<typeof latestPrompt>>;
 
 /** How long a channel invite or connection request can be answered by text. */
-export const TEXT_ANSWER_WINDOW_MS = 24 * 60 * 60 * 1000;
+const TEXT_ANSWER_WINDOW_MS = 24 * 60 * 60 * 1000;
 
 /**
  * The one request a bare YES or NO answers: the request whose prompt was the newest message this

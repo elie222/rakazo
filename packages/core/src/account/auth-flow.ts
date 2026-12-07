@@ -2,9 +2,9 @@ export type AuthMode = "in" | "up" | "forgot";
 
 /** "start" is the provider chooser, or the form itself on a server without providers;
  * "email" is the form reached from the chooser; "sent" means a reset or verification email went out. */
-export type AuthStep = "start" | "email" | "code" | "sent";
+type AuthStep = "start" | "email" | "code" | "sent";
 
-export type AuthCapabilityState<C> =
+type AuthCapabilityState<C> =
   | { status: "loading" }
   | { status: "ready"; value: C }
   | { status: "failed" };

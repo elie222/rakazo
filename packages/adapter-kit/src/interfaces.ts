@@ -459,11 +459,6 @@ export interface AgentRuntime {
   abort(runId: string): Promise<void>;
 }
 
-export interface ModelProvider {
-  describe(): AdapterDescriptor<{ catalog: boolean; byok: boolean }>;
-  listModels(): Promise<Array<{ provider: string; id: string; label: string; billing: string }>>;
-}
-
 /** An open database transaction a job can be written in, so the job exists only if it commits. */
 export interface JobTransaction {
   $executeRawUnsafe(query: string, ...values: unknown[]): PromiseLike<unknown>;
@@ -742,11 +737,6 @@ export interface BillingProvider {
   ): { customerId: string } | { paymentId: string } | "ignored" | null;
   /** The customer a payment named by `parseWebhook` belongs to, or null when it has none. */
   customerForPayment(paymentId: string): Promise<string | null>;
-}
-
-export interface ExecutionRunner {
-  describe(): AdapterDescriptor<{ cloud: boolean; selfHosted: boolean; desktop: boolean }>;
-  dispatch(runId: string, target: "cloud" | "self-hosted" | "desktop"): Promise<void>;
 }
 
 export interface VoiceProvider {
