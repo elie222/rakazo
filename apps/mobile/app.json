@@ -113,6 +113,7 @@
       "expo-apple-authentication"
     ],
     "locales": {
+      "ar": "./locales/ar.json",
       "de": "./locales/de.json",
       "es": "./locales/es.json",
       "fr": "./locales/fr.json",

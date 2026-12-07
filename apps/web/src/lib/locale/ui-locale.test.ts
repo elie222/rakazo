@@ -48,6 +48,16 @@ describe("resolveUiLocale", () => {
     expect(resolveUiLocale({ storage, envDefault: null, navigatorLanguage: null })).toBe("de");
   });
 
+  it("matches an Arabic regional tag to the Arabic catalog", () => {
+    expect(
+      resolveUiLocale({
+        stored: null,
+        envDefault: null,
+        navigatorLanguage: "ar-EG",
+      }),
+    ).toBe("ar");
+  });
+
   it("matches an Indonesian regional tag to the Indonesian catalog", () => {
     expect(
       resolveUiLocale({

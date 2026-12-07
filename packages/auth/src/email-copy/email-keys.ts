@@ -49,6 +49,7 @@ export const EMAIL_COPY_KEYS = {
 /** The app languages emails are written in; email.tsx has a catalog for each one but English. */
 export const EMAIL_LOCALES = [
   "en",
+  "ar",
   "de",
   "es",
   "fr",
