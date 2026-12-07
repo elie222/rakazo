@@ -122,6 +122,7 @@ export async function listSpaceRuns(
     include: {
       bot: { select: { name: true, archivedAt: true, notifyOnFinish: true } },
       task: { select: { prompt: true } },
+      routine: { select: { notify: true } },
       sourceMessage: { select: { blocks: true } },
       thread: {
         select: {
@@ -146,11 +147,10 @@ export async function listSpaceRuns(
     threadId: row.threadId,
     status: row.status as RunActivityRow["status"],
     trigger: row.trigger as RunActivityRow["trigger"],
-    notificationsEnabled: activityNotificationsEnabled(
-      row.thread,
-      row.bot,
-      runNeedsOwner(row, actor.userId),
-    ),
+    notificationsEnabled:
+      // A routine that turned its own notices off stays quiet in the poller too.
+      row.routine?.notify !== false &&
+      activityNotificationsEnabled(row.thread, row.bot, runNeedsOwner(row, actor.userId)),
     ...activityPreview({
       trigger: row.trigger,
       prompt: row.task.prompt,

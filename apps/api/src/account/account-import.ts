@@ -579,6 +579,7 @@ class AccountImporter implements ArchiveSink {
           prisma,
           { threadId, spaceId: space.spaceId, userId: this.actor.userId },
           muted,
+          { record: true },
         );
       }
       // The page opens on, and its next save follows, the newest version the archive holds.

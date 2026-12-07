@@ -246,7 +246,17 @@ export async function setThreadSnoozeFor(prisma: PrismaClient, reader: Reader, u
  * choice: a chat silent by default stays that silent, where a recorded mute would let its owner's
  * urgent alerts through.
  */
-export async function setThreadMuteFor(prisma: PrismaClient, reader: Reader, muted: boolean) {
+export async function setThreadMuteFor(
+  prisma: PrismaClient,
+  reader: Reader,
+  muted: boolean,
+  /** A restored preference is recorded even when it matches the chat's default. */
+  options: { record?: boolean } = {},
+) {
+  if (options.record) {
+    await upsertOwnState(prisma, reader, { muted });
+    return;
+  }
   await upsertOwnState(prisma, reader, { muted }, async (tx) => {
     const current = await tx.thread.findUnique({
       where: { id: reader.threadId },
