@@ -1,6 +1,6 @@
 import { createStoredPreference } from "./stored-preference";
 
-export const RECENTS_VIEWS = ["list", "week", "month", "year"] as const;
+const RECENTS_VIEWS = ["list", "week", "month", "year"] as const;
 export type RecentsView = (typeof RECENTS_VIEWS)[number];
 
 export function isRecentsView(value: string | null): value is RecentsView {

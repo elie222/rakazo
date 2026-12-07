@@ -64,6 +64,12 @@ export function RecentsDialog({
   const spaceOf = (chat: RecentsChat) =>
     spaceNames && spaceNames.size > 1 ? spaceNames.get(chat.chat.spaceId) : undefined;
   const today = isoDay(nowAt);
+  const listTime = (updatedAt: string) => {
+    const at = new Date(updatedAt);
+    return at.getFullYear() === nowAt.getFullYear() || isoDay(at) > addDays(today, -7)
+      ? formatRosterTime(updatedAt, nowAt)
+      : formats.dayRange.format(at);
+  };
   const [anchor, setAnchor] = useState<IsoDay>(today);
   const [selected, setSelected] = useState<IsoDay | null>(today);
   const focusOpenedMonth = useRef(false);
@@ -231,7 +237,7 @@ export function RecentsDialog({
                 <li key={chatKey(chat.kind, chat.chat.id)}>
                   <ChatRow
                     chat={chat}
-                    time={formatRosterTime(chat.chat.updatedAt, nowAt)}
+                    time={listTime(chat.chat.updatedAt)}
                     space={spaceOf(chat)}
                     onOpen={onOpenChat}
                   />

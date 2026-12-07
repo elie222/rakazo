@@ -2,7 +2,6 @@
 
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
-import type { ReactNode } from "react";
 import { act, useState } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
@@ -10,11 +9,6 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { RecentsView } from "../../../lib/preferences/recents-view";
 import type { RecentsChat } from "./recents-data";
 import { RecentsDialog } from "./recents-dialog";
-
-vi.mock("@lingui/react/macro", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@lingui/react/macro")>()),
-  Trans: ({ children }: { children: ReactNode }) => children,
-}));
 
 let container: HTMLDivElement;
 let root: Root;
@@ -242,4 +236,26 @@ it("shows the space of each chat when there are several", () => {
     (name) => name.textContent,
   );
   expect(names.filter((name) => name === "Research")).toHaveLength(2);
+});
+
+it("names the year of a List date from an earlier year", () => {
+  vi.setSystemTime(new Date(2026, 11, 7, 12, 0));
+  vi.stubGlobal("matchMedia", () => ({
+    matches: false,
+    addEventListener: () => undefined,
+    removeEventListener: () => undefined,
+  }));
+  const chat = (id: string, updatedAt: string) =>
+    ({
+      kind: "bot",
+      chat: { id, spaceId: "space-a", name: "Research", color: "blue", updatedAt },
+    }) as RecentsChat;
+  render("list", [chat("a", "2026-03-03T12:00:00.000Z"), chat("b", "2025-03-03T12:00:00.000Z")]);
+
+  const rows = [...document.querySelectorAll("[data-testid='recents-chat']")].map(
+    (row) => row.textContent,
+  );
+
+  expect(rows[0]).not.toContain("2026");
+  expect(rows[1]).toContain("2025");
 });
