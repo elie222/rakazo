@@ -12,6 +12,7 @@ import {
 import {
   BookOpen,
   Building2,
+  CalendarDays,
   Check,
   ChevronRight,
   Download,
@@ -45,6 +46,7 @@ type Props = {
   onOpenChange: (open: boolean) => void;
   onIntegrations: () => void;
   onSkills: () => void;
+  onRecents?: () => void;
   onBoard?: () => void;
   links?: NavLink[];
   onLink?: (link: NavLink) => void;
@@ -87,6 +89,7 @@ export function SidebarFooter({
   onOpenChange,
   onIntegrations,
   onSkills,
+  onRecents,
   onBoard,
   links = [],
   onLink,
@@ -225,6 +228,17 @@ export function SidebarFooter({
               <ScrollText className="text-muted-foreground" strokeWidth={1.75} />
               <Trans>Skills</Trans>
             </Button>
+            {onRecents ? (
+              <Button
+                variant="ghost"
+                size="lg"
+                className="w-full justify-start gap-2.5 font-normal"
+                onClick={onRecents}
+              >
+                <CalendarDays className="text-muted-foreground" strokeWidth={1.75} />
+                <Trans>Recents</Trans>
+              </Button>
+            ) : null}
             <Button
               variant="ghost"
               size="lg"

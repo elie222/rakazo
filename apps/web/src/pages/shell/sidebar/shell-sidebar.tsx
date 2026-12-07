@@ -199,10 +199,6 @@ export function ShellSidebar({
             setSearchOpen(true);
             focusSidebarSearch();
           }}
-          onRecents={() => {
-            setMobileOpen(false);
-            openOverlay({ kind: "recents", view: recentsViewPreference.get() });
-          }}
           setBotsSidebarCollapsedPref={setCollapsedPref}
           bots={bots}
           setMobileSidebarOpen={setMobileOpen}
@@ -338,6 +334,7 @@ export function ShellSidebar({
           openSettings={openSettings}
           openIntegrations={openIntegrations}
           openSkills={openSkills}
+          openRecents={() => openOverlay({ kind: "recents", view: recentsViewPreference.get() })}
           openSpaceChat={openSpaceChat}
         />
       </Sidebar>
@@ -356,6 +353,7 @@ function ShellSidebarFooter({
   openSettings,
   openIntegrations,
   openSkills,
+  openRecents,
   openSpaceChat,
 }: {
   mini: boolean;
@@ -368,6 +366,7 @@ function ShellSidebarFooter({
   openSettings: (section: SettingsSection) => void;
   openIntegrations: () => void;
   openSkills: () => void;
+  openRecents: () => void;
   openSpaceChat: (spaceId: string, path: string) => void;
 }) {
   const { t, i18n } = useLingui();
@@ -444,6 +443,11 @@ function ShellSidebarFooter({
         onSkills={() => {
           setMenuOpen(false);
           openSkills();
+        }}
+        onRecents={() => {
+          setMenuOpen(false);
+          closeMobileSidebar();
+          openRecents();
         }}
         onBoard={
           boardEnabled
