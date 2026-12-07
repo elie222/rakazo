@@ -241,7 +241,7 @@ export function createBotAccess(deps: BotAccessDeps) {
 
   async function ownTaskId(
     actor: Actor,
-    sent: { threadId: string; clientNonce: string; taskId: string },
+    sent: { threadId: string; clientNonce: string; taskId: string | undefined },
   ): Promise<{ taskId: string; seq: number | undefined }> {
     const own = await runAsTenant(actor, () => ownSentTask(prisma, actor, sent));
     if (!own)

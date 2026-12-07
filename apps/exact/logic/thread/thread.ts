@@ -419,11 +419,13 @@ export const threadSources: Pick<
       );
       if (!scope.signedIn()) return;
       leaveHistory(thread);
-      thread.snapshot = applyThreadSendReceipt(
-        thread.snapshot,
-        { botId: id, runId: receipt.runId, taskId: receipt.taskId },
-        thread.terminalRuns,
-      );
+      const { runId, taskId } = receipt;
+      if (runId && taskId)
+        thread.snapshot = applyThreadSendReceipt(
+          thread.snapshot,
+          { botId: id, runId, taskId },
+          thread.terminalRuns,
+        );
       // With the stream down the message would not arrive on its own.
       if (!thread.connected) thread.stale = true;
       thread.seq += 1;

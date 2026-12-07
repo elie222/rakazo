@@ -62,6 +62,7 @@ import {
   resolveGroupSendAttachments,
   resolveSendAttachments,
 } from "../content/artifacts.js";
+import { mentionedPeopleNames, personMentionIds, sendsOnlyToPeople } from "./person-mentions.js";
 import { pickReplyQuotes, verifiedQuote } from "./reply-quotes.js";
 import type { ImageAdmissionRun } from "./thread-image-admission.js";
 import { assertThreadImageInput } from "./thread-image-admission.js";
@@ -115,7 +116,9 @@ function steersMessageFrom(
   return steersUserMessage(run) && run.userId === actor.userId;
 }
 
-type MentionTargetInput = string | { kind: "bot" | "group" | "routine" | "connector"; id: string };
+type MentionTargetInput =
+  | string
+  | { kind: "bot" | "group" | "routine" | "connector" | "person"; id: string };
 
 function splitMentionTargets(mentions: MentionTargetInput[] | undefined) {
   const botMentionIds = new Set<string>();
@@ -203,6 +206,8 @@ async function replayExistingSend(
     select: { payload: true },
   });
   const receiptRunIds = sendEventRunIds(receiptEvent?.payload);
+  // A message for people alone records that it started no run.
+  const forPeopleOnly = receiptRunIds.length === 0 && sendEventListsRuns(receiptEvent?.payload);
   const receiptRuns = receiptRunIds.length
     ? await deps.prisma.run.findMany({ where: { id: { in: receiptRunIds } } })
     : [];
@@ -214,12 +219,14 @@ async function replayExistingSend(
   const linkedRun =
     message.sourceRuns[0] ??
     (message.runId ? await deps.prisma.run.findUnique({ where: { id: message.runId } }) : null);
-  if (!linkedRun && orderedReceiptRuns.length === 0) return null;
+  if (!linkedRun && orderedReceiptRuns.length === 0 && !forPeopleOnly) return null;
   const runs = orderedReceiptRuns.length
     ? orderedReceiptRuns
     : message.sourceRuns.length
       ? message.sourceRuns
-      : [linkedRun!];
+      : linkedRun
+        ? [linkedRun]
+        : [];
   const pendingSteering = releaseTakeover
     ? await deps.prisma.steeringMessage.findFirst({
         where: { messageId: message.id, claimedAt: null },
@@ -240,17 +247,20 @@ async function replayExistingSend(
 }
 
 function sendEventRunIds(payload: Prisma.JsonValue | undefined): string[] {
-  if (!payload || typeof payload !== "object" || Array.isArray(payload)) return [];
-  const runIds = (payload as { runIds?: unknown }).runIds;
-  return Array.isArray(runIds) ? runIds.filter((id): id is string => typeof id === "string") : [];
+  if (!sendEventListsRuns(payload)) return [];
+  const runIds = (payload as { runIds: unknown[] }).runIds;
+  return runIds.filter((id): id is string => typeof id === "string");
+}
+
+function sendEventListsRuns(payload: Prisma.JsonValue | undefined): boolean {
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) return false;
+  return Array.isArray((payload as { runIds?: unknown }).runIds);
 }
 
 function sendResult(message: { seq: number }, runs: Array<{ id: string; taskId: string }>) {
   const first = runs[0];
-  if (!first) throw new IsolationError("Send did not create a run");
   return {
-    taskId: first.taskId,
-    runId: first.id,
+    ...(first ? { taskId: first.taskId, runId: first.id } : {}),
     seq: message.seq,
     runIds: runs.map((run) => run.id),
   };
@@ -325,11 +335,13 @@ function groupSendTargets(
   members: Array<{ botId: string; name: string }>,
   input: { text?: string; mentions?: MentionTargetInput[] },
   replied: string | undefined,
+  peopleNames: string[] = [],
 ) {
   const targeting = {
     text: input.text ?? "",
     members: members.map((member) => ({ id: member.botId, name: member.name })),
     explicitMentions: splitMentionTargets(input.mentions).botMentionIds,
+    peopleNames,
   };
   const named = mentionedGroupBotIds(targeting).length > 0;
   if (!named && replied && members.some((member) => member.botId === replied)) {
@@ -568,6 +580,7 @@ export async function sendThreadMessage(
       // A Space being deleted takes no new turns; its lock comes before the group and thread rows.
       if (!(await spaceTakesWork(tx, actor.spaceId))) throw new SpaceDeletionInProgressError();
       const author = await loadMessageAuthor(tx, actor.userId);
+      const peopleNames = await mentionedPeopleNames(tx, actor, input.mentions);
       let routineRuns: Array<{ id: string; status: string }> = [];
       const picked = input.replyQuotes
         ? await pickReplyQuotes(
@@ -724,6 +737,31 @@ export async function sendThreadMessage(
           nativeCalendarSessionId: input.nativeCalendarSessionId,
           nativeCalendarDeviceDigest: input.nativeCalendarDeviceDigest,
         });
+        if (
+          peopleNames.length > 0 &&
+          sendsOnlyToPeople(input, peopleNames, { names: [target.bot.name], inGroup: false })
+        ) {
+          const event = await appendEventInTransaction(tx, {
+            spaceId: actor.spaceId,
+            threadId: target.threadId,
+            botId: target.botId,
+            type: "thread.message.created",
+            payload: {
+              messageId: message.id,
+              seq: message.seq,
+              role: "user",
+              blocks,
+              author,
+              callId,
+              runIds: [],
+              replyToMessageId,
+              replyQuote,
+              replyQuotes,
+              replyPreview,
+            },
+          });
+          return { message, runs: [], routineRuns, eventSeq: event.seq };
+        }
         // A bare "stop" from the owner while work is active is the Stop button, not a reply.
         const stopping =
           activeRuns.length > 0 &&
@@ -904,7 +942,12 @@ export async function sendThreadMessage(
       const members = await lockAndLoadGroupMembers(tx, actor, target);
       const memberBotIds = members.map((member) => member.botId);
       const mentionTargets = splitMentionTargets(input.mentions);
-      let { botIds: targetBotIds, namesNobody } = groupSendTargets(members, input, repliedBotId);
+      let { botIds: targetBotIds, namesNobody } = groupSendTargets(
+        members,
+        input,
+        repliedBotId,
+        peopleNames,
+      );
       const { blocks: attachmentBlocks, artifacts } = await resolveGroupSendAttachments(
         { prisma: tx, maxAttachmentsPerMessage: deps.maxAttachmentsPerMessage },
         actor,
@@ -982,6 +1025,36 @@ export async function sendThreadMessage(
         replyQuotes,
         clientNonce: input.clientNonce,
       });
+      const firstMember = members[0];
+      if (
+        firstMember &&
+        sendsOnlyToPeople(input, peopleNames, {
+          names: members.map((member) => member.name),
+          inGroup: true,
+        })
+      ) {
+        await touchGroupUpdatedAt(tx, target.groupId);
+        const event = await appendEventInTransaction(tx, {
+          spaceId: actor.spaceId,
+          threadId: target.threadId,
+          botId: firstMember.botId,
+          type: "thread.message.created",
+          payload: {
+            messageId: message.id,
+            seq: message.seq,
+            role: "user",
+            blocks,
+            author,
+            callId,
+            runIds: [],
+            replyToMessageId,
+            replyQuote,
+            replyQuotes,
+            replyPreview,
+          },
+        });
+        return { message, runs: [], routineRuns, eventSeq: event.seq };
+      }
       // A bare "stop" while any member, or a helper it started, works is the Stop button,
       // as in a bot's own chat.
       const working =
@@ -1223,6 +1296,7 @@ export async function sendThreadMessage(
       threadId: target.threadId,
       authorUserId: actor.userId,
       text: text?.trim() ?? "",
+      mentionedUserIds: personMentionIds(input.mentions),
     }).catch((error) => getLogger().error("member message notification", error));
   }
   if (releaseTakeover) {

@@ -414,8 +414,8 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
     queries,
     bots,
     groups,
-    inGroup,
     groupId,
+    people: activeSnapshot?.people,
     integrationsOpen: overlay?.kind === "integrations",
     initialBotsLoaded,
   });

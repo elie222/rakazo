@@ -248,6 +248,7 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
   // The group's members in its order, once the chat or its group list has loaded them; the
   // title seats the inbox's copy until then.
   const groupMembers = threadGroupMembers(groupId, snap, mentionGroups);
+  const people = snap && (snap.groupId ?? snap.botId) === threadKey ? snap.people : undefined;
   const composerMentionTargets = useMemo(
     () =>
       buildComposerMentionOptions({
@@ -271,6 +272,11 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
           botName: routine.botName,
         })),
         connectors: mentionConnectors,
+        people: people?.map((person) => ({
+          id: person.userId,
+          name: person.name,
+          image: person.image,
+        })),
         cronLabels: cronLabels(locale),
       }),
     [
@@ -282,6 +288,7 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
       mentionConnectors,
       mentionGroups,
       mentionRoutines,
+      people,
     ],
   );
   const currentBot =

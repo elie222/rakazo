@@ -25,6 +25,9 @@ Each bot keeps its own memory, computer and instructions; the group only shares 
   take precedence over a direct reply or a pending question.
 - **@everyone** sends the message to every member. **@all** and **@所有人** also work, unless a
   member has that name. In that case, the alias addresses just that member.
+- In a shared Space, pick a person from the **@** list to alert them, even if they muted or
+  snoozed the chat. A message that names only people goes to no bot; name a bot too if it should
+  answer. This works the same in a bot's own chat.
 
 To rename the group or change who is in it, open **Group settings** from the group's header.
 **Delete group** removes the group chat.

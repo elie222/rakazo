@@ -7,6 +7,7 @@ import type { PrismaClient } from "@rakazo/db";
 import { assertTeachingSendAllowed } from "../bots/taught-skills.js";
 import type { RouterDeps } from "../router.js";
 import { botsRunOwnModels, modelSetup } from "../routes/shared.js";
+import { chipsNameOnlyPeople } from "./person-mentions.js";
 import { isStopMessage } from "./thread-stop.js";
 import { takeoverReleaser } from "./thread-takeover.js";
 import {
@@ -41,7 +42,8 @@ export async function sendAsUser(
   const noModel =
     setup.needsModel &&
     !(await botsRunOwnModels(deps, actor, sendTargetBotIds(target, input, replied)));
-  if (noModel && !isStopMessage(input)) {
+  // A message for people alone needs no model either; the send refuses it if it wakes a bot.
+  if (noModel && !isStopMessage(input) && !chipsNameOnlyPeople(input.mentions)) {
     throw new ORPCError("BAD_REQUEST", { message: MODEL_REQUIRED_SEND_ERROR });
   }
   if (target.kind === "bot") {
@@ -106,7 +108,7 @@ export const TASK_EVENTS: ReadonlySet<string> = new Set([
 export async function ownSentTask(
   prisma: PrismaClient,
   actor: Actor,
-  sent: { threadId: string; clientNonce: string; taskId: string },
+  sent: { threadId: string; clientNonce: string; taskId: string | undefined },
 ): Promise<{ taskId: string; seq: number | undefined } | null> {
   const message = await prisma.message.findFirst({
     where: { threadId: sent.threadId, clientNonce: sent.clientNonce },
@@ -119,6 +121,7 @@ export async function ownSentTask(
       })
     : null;
   if (run) return { taskId: run.taskId, seq: message?.seq };
+  if (!sent.taskId) return null;
   const task = await prisma.task.findFirst({
     where: { id: sent.taskId, userId: actor.userId },
     select: { id: true },

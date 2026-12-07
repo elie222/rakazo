@@ -213,4 +213,53 @@ describe.skipIf(!enabled)("send model gate with a bot's own model (PostgreSQL)",
     expect(await react({ groupId: group.id }, group.thread!.id, beta.id)).toEqual([]);
     expect(await react({ groupId: group.id }, group.thread!.id, botId)).toHaveLength(1);
   });
+
+  it("lets a message for someone else in the Space through without a model, waking no bot", async () => {
+    const beta = await system.bot.create({
+      data: { spaceId: actor.spaceId, userId: actor.userId, name: "Beta", color: "primary" },
+    });
+    const group = await system.chatGroup.create({
+      data: {
+        spaceId: actor.spaceId,
+        userId: actor.userId,
+        name: "Group",
+        members: { create: [{ botId }, { botId: beta.id }] },
+        thread: { create: { spaceId: actor.spaceId, userId: actor.userId } },
+      },
+      include: { thread: true },
+    });
+    const { organizationId } = await system.space.findUniqueOrThrow({
+      where: { id: actor.spaceId },
+      select: { organizationId: true },
+    });
+    const joe = await system.user.create({
+      data: { id: randomUUID(), name: "Joe", email: `joe-${randomUUID()}@example.test` },
+    });
+    try {
+      // Joining the organization adds Joe to its Space.
+      await system.member.create({
+        data: {
+          id: randomUUID(),
+          organizationId,
+          userId: joe.id,
+          role: "member",
+          createdAt: new Date(),
+        },
+      });
+      const toJoe = [{ kind: "person", id: joe.id }];
+      const sent = await send({ groupId: group.id, text: "@Joe have a look", mentions: toJoe });
+      expect(sent.status).toBe(200);
+      expect(await system.run.count({ where: { threadId: group.thread!.id } })).toBe(0);
+      await expectRefused(
+        await send({ groupId: group.id, text: "@Joe @Beta have a look", mentions: toJoe }),
+      );
+      const outsider = [{ kind: "person", id: randomUUID() }];
+      await expectRefused(
+        await send({ groupId: group.id, text: "@Joe have a look", mentions: outsider }),
+      );
+      expect(await userMessages(group.thread!.id)).toBe(1);
+    } finally {
+      await system.user.delete({ where: { id: joe.id } });
+    }
+  });
 });

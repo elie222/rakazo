@@ -41,6 +41,7 @@ import {
   routineTestTarget,
 } from "../routines/routines.js";
 import { exportChat } from "../threads/chat-export.js";
+import { mentionablePeople } from "../threads/person-mentions.js";
 import { skipThreadImage } from "../threads/thread-images.js";
 import { purgeClearedThreadMemory } from "../threads/thread-memory.js";
 import {
@@ -155,10 +156,11 @@ export function threadsRoutes(ctx: RouterContext) {
         const target = await resolveThreadTarget(deps.prisma, context.actor, input, {
           includeArchived: true,
         });
-        return {
-          ...(await threadSnapshot(deps, target, context.actor.userId)),
-          spaceId: context.actor.spaceId,
-        };
+        const [snapshot, people] = await Promise.all([
+          threadSnapshot(deps, target, context.actor.userId),
+          mentionablePeople(deps.prisma, context.actor),
+        ]);
+        return { ...snapshot, people, spaceId: context.actor.spaceId };
       }),
       pins: authed.threads.pins.handler(async ({ context, input }) => {
         const { threadId } = await resolveThreadTarget(deps.prisma, context.actor, input, {

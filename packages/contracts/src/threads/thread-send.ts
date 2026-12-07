@@ -39,6 +39,7 @@ const structuredMentionTarget = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("group"), id: Id }),
   z.object({ kind: z.literal("routine"), id: Id }),
   z.object({ kind: z.literal("connector"), id: Id }),
+  z.object({ kind: z.literal("person"), id: Id }),
 ]);
 
 const threadSendFields = threadTarget.safeExtend({
@@ -108,9 +109,10 @@ export const threadSendInput = threadSendFields.superRefine((input, ctx) => {
   }
 });
 
+/** A message that names only people starts no run, so it returns no task or run. */
 export const threadSendOutput = z.object({
-  taskId: Id,
-  runId: Id,
+  taskId: Id.optional(),
+  runId: Id.optional(),
   seq: z.number().int(),
   runIds: z.array(Id).optional(),
 });

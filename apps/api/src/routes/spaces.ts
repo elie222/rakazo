@@ -37,6 +37,7 @@ import type { RouterDeps } from "../router.js";
 import { listRoutinesDto } from "../routines/routines.js";
 import { deleteSpaceWithContent } from "../spaces/space-deletion.js";
 import { afterSpaceDeparture } from "../spaces/space-departure.js";
+import { mentionablePeople } from "../threads/person-mentions.js";
 import { threadSnapshot } from "../threads/thread-snapshot.js";
 import { resolveThreadTarget } from "../threads/thread-target.js";
 import type { RouterContext } from "./context.js";
@@ -330,9 +331,10 @@ export function spacesRoutes(ctx: RouterContext) {
       const active = requested ?? bots[0];
       const [thread, routines] = active
         ? await Promise.all([
-            resolveThreadTarget(deps.prisma, actor, { botId: active.id }).then((target) =>
-              threadSnapshot(deps, target, actor.userId),
-            ),
+            resolveThreadTarget(deps.prisma, actor, { botId: active.id }).then(async (target) => ({
+              ...(await threadSnapshot(deps, target, actor.userId)),
+              people: await mentionablePeople(deps.prisma, actor),
+            })),
             listRoutinesDto(deps, actor, active.id),
           ])
         : [null, []];

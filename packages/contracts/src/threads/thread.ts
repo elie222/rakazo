@@ -3,11 +3,12 @@ import { ComputerStatusSchema } from "../computers/computer.js";
 import { Id } from "../ids.js";
 import { RunSchema } from "../runs/runs.js";
 import { GroupMemberSchema } from "../spaces/groups.js";
+import { PersonSchema } from "../spaces/person.js";
 import { ThreadMessageSchema } from "./thread-message.js";
 
 /** A run alert the server also pushes to phones, already filtered by the chat's mute settings. */
 export const ChatAlertSchema = z.object({
-  kind: z.enum(["completion", "failure", "help", "takeover"]),
+  kind: z.enum(["completion", "failure", "help", "takeover", "mention"]),
   title: z.string(),
   body: z.string(),
   spaceId: Id,
@@ -20,7 +21,7 @@ export const ChatAlertSchema = z.object({
 export type ChatAlert = z.infer<typeof ChatAlertSchema>;
 
 export function chatAlertNeedsAttention(kind: ChatAlert["kind"]): boolean {
-  return kind === "help" || kind === "takeover" || kind === "failure";
+  return kind === "help" || kind === "takeover" || kind === "failure" || kind === "mention";
 }
 
 /** Selected-text excerpt carried by a reply; capped so a quote stays a quote. */
@@ -62,6 +63,8 @@ export const ThreadSnapshotSchema = z.object({
   groupId: Id.optional(),
   groupName: z.string().optional(),
   members: z.array(GroupMemberSchema).optional(),
+  /** The other people in the Space, whom a message here can name with `@` to alert them. */
+  people: z.array(PersonSchema.omit({ email: true })).optional(),
   run: RunSchema.nullable(),
   activeRuns: z.array(RunSchema).optional(),
   computer: ComputerStatusSchema.optional(),

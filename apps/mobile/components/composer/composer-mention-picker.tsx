@@ -119,7 +119,9 @@ function MentionOptionIcon({ mention }: { mention: ComposerMention }) {
       ? ({ ios: "clock", android: "time-outline" } as const)
       : mention.kind === "connector"
         ? ({ ios: "puzzlepiece.extension", android: "extension-puzzle-outline" } as const)
-        : ({ ios: "person.3.fill", android: "people" } as const);
+        : mention.kind === "person"
+          ? ({ ios: "person.fill", android: "person" } as const)
+          : ({ ios: "person.3.fill", android: "people" } as const);
   return (
     <View
       style={{

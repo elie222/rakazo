@@ -230,4 +230,44 @@ describe("notifications in a shared Space", () => {
       expect(publish).not.toHaveBeenCalled();
     }
   });
+
+  it("alerts a member the message names in a muted chat they snoozed, and no one outside", async () => {
+    snoozing.add("user-2");
+    try {
+      const { value, send } = deps({ members: shared, notifyOnFinish: false });
+      await notifyMemberMessage(value, {
+        spaceId: "space-1",
+        threadId: "thread-1",
+        authorUserId: "user-1",
+        text: "@Bea can you check this?",
+        mentionedUserIds: ["user-2", "user-9"],
+      });
+      expect(recipients(send)).toEqual(["user-2"]);
+      expect(send).toHaveBeenCalledWith(
+        expect.objectContaining({ kind: "mention", body: "Ada: @Bea can you check this?" }),
+        expect.objectContaining({ userId: "user-2" }),
+      );
+    } finally {
+      snoozing.clear();
+    }
+  });
+
+  it("alerts a named member once, and the rest as a reply", async () => {
+    const { value, send } = deps({ members: [...shared, "user-3"] });
+    await notifyMemberMessage(value, {
+      spaceId: "space-1",
+      threadId: "thread-1",
+      authorUserId: "user-1",
+      text: "@Bea have a look",
+      mentionedUserIds: ["user-2"],
+    });
+    const kinds = send.mock.calls.map((call) => {
+      const [sent, context] = call as unknown as [{ kind: string }, { userId: string }];
+      return [context.userId, sent.kind];
+    });
+    expect(kinds.sort()).toEqual([
+      ["user-2", "mention"],
+      ["user-3", "completion"],
+    ]);
+  });
 });
