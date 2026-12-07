@@ -26,7 +26,7 @@ export type TaskThread = {
   messageId?: string;
   botId?: string;
   run: TaskRunState;
-  /** The user's message the helper was started for, shown at the top of its thread. */
+  /** The user's message the helper was started for; "Show in chat" goes to it. */
   root?: ThreadMessage;
   /** The user's replies to the helper and the bot's answer to each, oldest first. */
   replies: ThreadMessage[];
@@ -76,6 +76,10 @@ export function isHandoff(block: ThreadMessage["blocks"][number]): block is Hand
 
 export function isOutput(block: ThreadMessage["blocks"][number]): block is TaskOutput {
   return block.kind === "image" || block.kind === "file" || block.kind === "page";
+}
+
+function isChatOnly(block: ThreadMessage["blocks"][number]) {
+  return block.kind === "chart" || block.kind === "products" || block.kind === "app";
 }
 
 /** A bot in a chat with several bots, for marking whose task is whose. */
@@ -212,6 +216,8 @@ export function collectTaskThreads(
     if (message.runId && !answering.has(message.runId)) {
       settleWaiting(waiting, message.botId, message.runId);
     }
+    // Cards the thread cannot draw stay in the chat, whole, for the next message to answer.
+    if (message.blocks.some(isChatOnly)) continue;
     const handoff = message.blocks.find(isHandoff);
     if (!handoff && !hasText(message) && !message.blocks.some(isOutput)) continue;
     let task = message.runId ? answering.get(message.runId) : undefined;

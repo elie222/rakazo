@@ -42,6 +42,7 @@ describe("sendTaskMessage", () => {
         text: "Here's the receipt",
         files: [new File(["abc"], "receipt.pdf", { type: "application/pdf" })],
         replyToMessageId: "card-1",
+        clientNonce: "draft-1",
       },
       "space-1",
     );
@@ -57,6 +58,7 @@ describe("sendTaskMessage", () => {
         text: "Here's the receipt",
         artifactIds: ["artifact-1"],
         replyToMessageId: "card-1",
+        clientNonce: "draft-1",
       }),
     );
   });
@@ -65,7 +67,12 @@ describe("sendTaskMessage", () => {
     uploadArtifactFile.mockClear();
     const send = vi.fn(async (_input: object) => ({ ok: true }));
     const rpc = { threads: { send } } as unknown as RpcClient;
-    await sendTaskMessage(rpc, { botId: "b" }, { text: "Book it", files: [] }, null);
+    await sendTaskMessage(
+      rpc,
+      { botId: "b" },
+      { text: "Book it", files: [], clientNonce: "draft-2" },
+      null,
+    );
     expect(uploadArtifactFile).not.toHaveBeenCalled();
     expect(send.mock.calls[0]?.[0]).not.toHaveProperty("artifactIds");
   });
@@ -90,9 +97,19 @@ describe("sendTaskMessage retries", () => {
     const rpc = { threads: { send } } as unknown as RpcClient;
     const file = new File(["abc"], "receipt.pdf", { type: "application/pdf" });
     await expect(
-      sendTaskMessage(rpc, { botId: "b" }, { text: "Here", files: [file] }, null),
+      sendTaskMessage(
+        rpc,
+        { botId: "b" },
+        { text: "Here", files: [file], clientNonce: "draft-3" },
+        null,
+      ),
     ).rejects.toThrow("offline");
-    await sendTaskMessage(rpc, { botId: "b" }, { text: "Here", files: [file] }, null);
+    await sendTaskMessage(
+      rpc,
+      { botId: "b" },
+      { text: "Here", files: [file], clientNonce: "draft-3" },
+      null,
+    );
     const nonces = uploadArtifactFile.mock.calls.map((call) => (call as unknown[])[2]);
     expect(nonces).toHaveLength(2);
     expect(nonces[0]).toEqual(nonces[1]);

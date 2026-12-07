@@ -26,7 +26,7 @@ const uploadIds = new WeakMap<File, string>();
 export async function sendTaskMessage(
   rpc: RpcClient,
   target: Target,
-  input: { text: string; files: readonly File[]; replyToMessageId?: string },
+  input: { text: string; files: readonly File[]; replyToMessageId?: string; clientNonce: string },
   spaceId: string | null,
 ) {
   const artifactIds: string[] = [];
@@ -49,7 +49,7 @@ export async function sendTaskMessage(
     text: input.text,
     ...(artifactIds.length ? { artifactIds } : {}),
     ...(input.replyToMessageId ? { replyToMessageId: input.replyToMessageId } : {}),
-    clientNonce: newClientId(),
+    clientNonce: input.clientNonce,
   });
 }
 

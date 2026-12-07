@@ -1,4 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
+import { newClientId } from "@rakazo/core";
 import { toast } from "@rakazo/ui-web";
 import { CornerDownLeft, Paperclip, Plus, X } from "lucide-react";
 import { useRef, useState } from "react";
@@ -20,7 +21,7 @@ export function ReplyBox({
   attachFiles = false,
 }: {
   placeholder: string;
-  onSend?: (text: string, files: File[]) => Promise<unknown>;
+  onSend?: (text: string, files: File[], clientNonce: string) => Promise<unknown>;
   testId: string;
   voice?: TaskVoice | null;
   attachFiles?: boolean;
@@ -29,6 +30,8 @@ export function ReplyBox({
   const [text, setText] = useState("");
   const [files, setFiles] = useState<File[]>([]);
   const [sending, setSending] = useState(false);
+  // One send per draft: retrying the same draft asks the server for the message it may already hold.
+  const draftNonce = useRef(newClientId());
   const fileInput = useRef<HTMLInputElement>(null);
   const field = useRef<HTMLTextAreaElement>(null);
   const disabled = !onSend;
@@ -47,7 +50,8 @@ export function ReplyBox({
     if ((!value && files.length === 0) || !onSend || sending) return;
     setSending(true);
     try {
-      await onSend(value, files);
+      await onSend(value, files, draftNonce.current);
+      draftNonce.current = newClientId();
       setText("");
       setFiles([]);
     } catch (error) {

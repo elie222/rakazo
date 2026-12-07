@@ -46,7 +46,7 @@ function ImageThumb({
   const visible = useNearViewport(box);
   const src = useArtifactImage(target, output.artifactId, visible);
   return (
-    <span ref={box} className="contents">
+    <span ref={box} className="flex size-full items-center justify-center">
       {src ? (
         <img src={src} alt="" className="size-full object-cover" />
       ) : (
@@ -167,7 +167,7 @@ export function TaskThreadView({
       </div>
     ) : null;
   const result =
-    task.run === "done" && body ? (
+    (task.run === "done" || task.run === "failed") && body ? (
       <div className="flex flex-col gap-1.5">
         <p className="ps-1 text-body-sm text-faint-foreground">{time(task.cardAt)}</p>
         <BotBubble>
@@ -344,7 +344,11 @@ export function TaskThreadView({
           placeholder={owner?.removed ? t`This bot isn't in this chat anymore` : t`Add a reply`}
           voice={voice}
           attachFiles
-          onSend={canReply && onReply ? (text, files) => onReply(task, text, files) : undefined}
+          onSend={
+            canReply && onReply
+              ? (text, files, clientNonce) => onReply(task, text, files, clientNonce)
+              : undefined
+          }
         />
       </div>
     </section>

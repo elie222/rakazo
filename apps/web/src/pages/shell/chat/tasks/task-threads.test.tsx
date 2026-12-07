@@ -336,6 +336,7 @@ describe("TaskThreadsPanel", () => {
       tasks.find((task) => task.agentId === "agent-1"),
       "Mornings only",
       [],
+      expect.any(String),
     );
     const back = view.container.querySelector<HTMLButtonElement>('button[aria-label="All tasks"]');
     flushSync(() => back?.click());
@@ -1007,6 +1008,68 @@ describe("a task's cards and replies", () => {
     expect(toggle?.textContent).toBe("Reopen");
     flushSync(() => toggle?.click());
     expect(onToggleResolved).toHaveBeenCalledExactlyOnceWith("a");
+    view.unmount();
+  });
+
+  it("shows why a failed task failed", () => {
+    const failed = collectTaskThreads([
+      message("msg-f", helper({ agentId: "f", status: "failed", result: "Out of credit" })),
+    ]);
+    const view = mount(<TaskThreadsPanel {...panel} tasks={failed} selectedId="f" />);
+    expect(view.get("task-thread-body")?.textContent).toBe("Out of credit");
+    view.unmount();
+  });
+
+  it("leaves a reply that carries a chart in the chat", () => {
+    const tasks = collectTaskThreads([
+      running,
+      said("reply", "user", "Chart it", "2027-03-02T09:01:00.000Z", "msg-1"),
+      {
+        ...said("chart", "bot", "Here it is", "2027-03-02T09:02:00.000Z"),
+        blocks: [
+          { kind: "text", text: "Here it is" },
+          { kind: "chart", name: "Fares", spec: {}, data: [] },
+        ],
+      },
+    ]);
+    expect(tasks.find((task) => task.agentId === "a")?.replies.map((reply) => reply.id)).toEqual([
+      "reply",
+    ]);
+  });
+
+  it("retries an unchanged draft under the same send name and a new draft under a new one", async () => {
+    toastError.mockClear();
+    const onReply = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockResolvedValue(undefined);
+    const view = mount(
+      <TaskThreadsPanel
+        {...panel}
+        tasks={collectTaskThreads([running])}
+        selectedId="a"
+        onReply={onReply}
+      />,
+    );
+    const field = view.container.querySelector("textarea");
+    if (!field) throw new Error("no reply box");
+    const send = () =>
+      flushSync(() =>
+        view.container.querySelector<HTMLButtonElement>('button[aria-label="Send"]')?.click(),
+      );
+    type(field, "Mornings only");
+    send();
+    await vi.waitFor(() => expect(onReply).toHaveBeenCalledTimes(1));
+    await vi.waitFor(() => expect(toastError).toHaveBeenCalled());
+    await act(async () => {});
+    send();
+    await vi.waitFor(() => expect(field.value).toBe(""));
+    type(field, "And evenings");
+    send();
+    await vi.waitFor(() => expect(onReply).toHaveBeenCalledTimes(3));
+    const nonces = onReply.mock.calls.map((call) => call[3]);
+    expect(nonces[1]).toBe(nonces[0]);
+    expect(nonces[2]).not.toBe(nonces[0]);
     view.unmount();
   });
 });

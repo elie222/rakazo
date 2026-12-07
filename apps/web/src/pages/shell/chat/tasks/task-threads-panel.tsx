@@ -20,7 +20,12 @@ export type PanelProps = {
   onToggleResolved: (agentId: string) => void;
   onStop?: (task: TaskThread) => Promise<unknown>;
   /** Sends a reply to the helper's card; absent where the chat can't take one. */
-  onReply?: (task: TaskThread, text: string, files: File[]) => Promise<unknown>;
+  onReply?: (
+    task: TaskThread,
+    text: string,
+    files: File[],
+    clientNonce: string,
+  ) => Promise<unknown>;
   onShowInChat?: (messageId: string) => void;
   /** Dictation for the reply boxes; absent where the account can't dictate. */
   voice?: TaskVoice | null;
