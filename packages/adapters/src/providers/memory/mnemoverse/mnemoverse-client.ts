@@ -1,13 +1,9 @@
-import { deadlineSignal, sliceWellFormed, withAbort } from "@rakazo/core";
-import { bestEffort } from "@rakazo/logging";
-import { readBodyCapped } from "../../../web/web-ssrf.js";
+import { sliceWellFormed } from "@rakazo/core";
+import { memoryHttpRequest } from "../../../memory/memory-http.js";
 
 export const MNEMOVERSE_BASE_URL = "https://core.mnemoverse.com/api/v1";
 
 const MNEMOVERSE_TIMEOUT_MS = 15_000;
-
-/** Reads and the atom lookup carry a handful of bounded memories plus small metadata. */
-export const MAX_MNEMOVERSE_RESPONSE_BYTES = 1024 * 1024;
 
 /** Mnemoverse rejects memory content longer than this. */
 export const MAX_MEMORY_CONTENT_CHARS = 10_000;
@@ -35,12 +31,6 @@ export type MnemoverseResponse<T = void> = { ok: true; value: T } | { ok: false;
 
 type Reply = { ok: true; data: unknown } | { ok: false; status?: number; error: string };
 
-/** Drops an unread body, but never waits past the request deadline for the stream to close. */
-async function discardBody(response: Response, signal: AbortSignal): Promise<void> {
-  const cancelled = response.body?.cancel();
-  if (cancelled) await bestEffort("cancel unread response body", withAbort(cancelled, signal));
-}
-
 function failure(action: string, error: unknown): string {
   return `Mnemoverse ${action} failed: ${error instanceof Error ? error.message : String(error)}`;
 }
@@ -53,34 +43,24 @@ async function request(
   path: string,
   options: { body?: unknown; signal?: AbortSignal } = {},
 ): Promise<Reply> {
-  try {
-    const signal = deadlineSignal(MNEMOVERSE_TIMEOUT_MS, options.signal);
-    const response = await fetch(`${MNEMOVERSE_BASE_URL}${path}`, {
-      method,
-      headers: {
-        "X-Api-Key": config.apiKey,
-        ...(options.body === undefined ? {} : { "Content-Type": "application/json" }),
-      },
-      ...(options.body === undefined ? {} : { body: JSON.stringify(options.body) }),
-      redirect: "error",
-      signal,
-    });
-    if (!response.ok) {
-      await discardBody(response, signal);
-      return {
-        ok: false,
-        status: response.status,
-        error: `Mnemoverse ${action} failed: ${response.status}`,
-      };
-    }
-    const bytes = await readBodyCapped(response, MAX_MNEMOVERSE_RESPONSE_BYTES, signal);
-    // A success with no body carries nothing to read. A read or write then fails below, because
-    // its required field is missing; a delete only needs the status.
-    const text = new TextDecoder().decode(bytes);
-    return { ok: true, data: text.trim() ? JSON.parse(text) : null };
-  } catch (error) {
-    return { ok: false, error: failure(action, error) };
-  }
+  const result = await memoryHttpRequest({
+    url: `${MNEMOVERSE_BASE_URL}${path}`,
+    method,
+    headers: { "X-Api-Key": config.apiKey },
+    body: options.body,
+    timeoutMs: MNEMOVERSE_TIMEOUT_MS,
+    signal: options.signal,
+    // A delete only needs the status.
+    readJson: method !== "DELETE",
+    service: "Mnemoverse",
+  });
+  if (result.ok) return { ok: true, data: result.data };
+  if (result.status === undefined) return { ok: false, error: failure(action, result.error) };
+  return {
+    ok: false,
+    status: result.status,
+    error: `Mnemoverse ${action} failed: ${result.status}`,
+  };
 }
 
 export function boundedLimit(limit: number): number {

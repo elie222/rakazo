@@ -16,7 +16,6 @@
   "packages/adapters/src/providers/computer/incus/incus-sandbox.ts": 1,
   "packages/adapters/src/providers/computer/kubernetes/kubernetes-sandbox.ts": 1,
   "packages/adapters/src/providers/computer/local-vm/apple-container-sandbox.ts": 1,
-  "packages/adapters/src/providers/memory/hindsight/hindsight-memory-provider.ts": 5,
   "packages/adapters/src/providers/paid-service/treg/treg-paid-services.ts": 2,
   "packages/adapters/src/providers/secret-store/infisical/infisical-secret-store.ts": 1,
   "packages/adapters/src/providers/voice/macos/macos-voice.ts": 1,
