@@ -29,3 +29,15 @@ it("exports every expo-router name the app imports", () => {
   }
   expect(missing).toEqual([]);
 });
+
+it("gives its navigation objects every method the app calls on one", () => {
+  const navigation = { ...stub.useNavigation(), ...stub.useNavigationContainerRef() };
+  const missing = new Set<string>();
+  for (const file of sourceFiles(mobileRoot)) {
+    if (/\.test\.tsx?$/.test(file)) continue;
+    for (const [, method] of readFileSync(file, "utf8").matchAll(/\bnavigation\??\.(\w+)\(/g)) {
+      if (method && !(method in navigation)) missing.add(method);
+    }
+  }
+  expect([...missing]).toEqual([]);
+});

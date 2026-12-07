@@ -27,6 +27,10 @@ const navigation = {
   addListener: vi.fn(() => () => undefined),
   goBack: vi.fn(),
   getParent: vi.fn(() => undefined),
+  getState: vi.fn((): undefined => undefined),
+  dispatch: vi.fn(),
+  canGoBack: vi.fn(() => false),
+  setParams: vi.fn(),
 };
 
 const navigationRef = {
