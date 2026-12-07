@@ -185,3 +185,29 @@ it("locks the notes while a send is under way, so none is left out of it", async
   await act(async () => marked.resolve({ id: "marked" }));
   expect(send).toHaveBeenCalledWith(expect.objectContaining({ text: "1. remove this" }));
 });
+
+it("draws marks with strokes that keep their pixel width on the shared view box", async () => {
+  await pointer("pointerdown", 20, 10);
+  await pointer("pointermove", 100, 50);
+  await pointer("pointerup", 100, 50);
+  await act(async () => button("Box").click());
+  await pointer("pointerdown", 120, 20);
+  await pointer("pointermove", 180, 80);
+  await pointer("pointerup", 180, 80);
+  const shapes = [...container.querySelectorAll("svg polyline, svg rect")];
+  expect(shapes).toHaveLength(4);
+  for (const shape of shapes)
+    expect(shape.getAttribute("vector-effect")).toBe("non-scaling-stroke");
+});
+
+it("does not post a markup request whose editor was left while its copy was made", async () => {
+  const marked = deferred<{ id: string }>();
+  markUp.mockReturnValue(marked.promise);
+  await act(async () => button("Pin").click());
+  await pointer("pointerdown", 50, 50);
+  await type("Note 1", "remove this");
+  await act(async () => button("Send").click());
+  await act(async () => root.unmount());
+  await act(async () => marked.resolve({ id: "marked" }));
+  expect(send).not.toHaveBeenCalled();
+});

@@ -29,7 +29,6 @@ import {
   resolveDuplicateEffectGate,
   uncertainEffectResult,
 } from "../../approvals/approval-effect.js";
-import { attachedImageArtifactIds } from "../../bots/bot-avatar.js";
 import { resolveBotWorkspacePath } from "../../computers/screens/computer-support.js";
 import { MAX_INPUT_PIXELS } from "../../media/image-markup.js";
 import { GENERATED_IMAGE_MIME_TYPES } from "../../media/media-generation-provider.js";
@@ -131,6 +130,13 @@ function settledArtifactId(result: unknown): string | undefined {
   return typeof result.artifactId === "string" ? result.artifactId : undefined;
 }
 
+/** The pictures a message offers its bot, leaving out any its sender kept out of model turns. */
+function modelPictureIds(blocks: MessageBlock[]): string[] {
+  return blocks.flatMap((block) =>
+    block.kind === "image" && !block.skipModel ? [block.artifactId] : [],
+  );
+}
+
 /** A picture to change and up to three that show the change are enough for any edit. */
 const SOURCE_IMAGES_MAX = 4;
 
@@ -148,7 +154,7 @@ async function attachedSourceImages(ctx: RunContext): Promise<MediaSourceImage[]
   });
   const newestPictures = (found: typeof messages) =>
     found
-      .map((message) => attachedImageArtifactIds(storedMessageBlocks(message)))
+      .map((message) => modelPictureIds(storedMessageBlocks(message)))
       .findLast((attached) => attached.length);
   // A helper's files were copied to a message of its own thread, which no source message names.
   const ids =
@@ -183,17 +189,28 @@ async function editableImage(bytes: Uint8Array, mimeType: string): Promise<Media
   // sharp is a native addon; load it only when a picture needs reading or converting.
   const { default: sharp } = await import("sharp");
   const input = { limitInputPixels: MAX_INPUT_PIXELS };
-  if (!GENERATED_IMAGE_MIME_TYPES.has(mimeType))
-    return {
-      bytes: await sharp(bytes, { ...input, animated: false })
-        .png()
-        .toBuffer(),
-      mimeType: "image/png",
-    };
-  const { orientation = 1 } = await sharp(bytes, input).metadata();
-  return orientation === 1
-    ? { bytes, mimeType }
-    : { bytes: await sharp(bytes, input).rotate().toBuffer(), mimeType };
+  try {
+    if (!GENERATED_IMAGE_MIME_TYPES.has(mimeType))
+      return {
+        bytes: await sharp(bytes, { ...input, animated: false })
+          .png()
+          .toBuffer(),
+        mimeType: "image/png",
+      };
+    const { orientation = 1 } = await sharp(bytes, input).metadata();
+    return orientation === 1
+      ? { bytes, mimeType }
+      : { bytes: await sharp(bytes, input).rotate().toBuffer(), mimeType };
+  } catch (error) {
+    throw new UnreadablePictureError({ cause: error });
+  }
+}
+
+/** An attached picture that cannot be decoded, so the bot is told rather than the tool failing. */
+class UnreadablePictureError extends Error {
+  constructor(options: ErrorOptions) {
+    super("An attached picture could not be read.", options);
+  }
 }
 
 /** Generate an image or video, or with recoverOnly, only resume a job an earlier attempt started. */
@@ -228,7 +245,12 @@ export async function callMediaTool(ctx: RunContext, call: ToolCall, recoverOnly
   let images: MediaSourceImage[] | undefined;
   if (name === "generate_image" && args.use_attached_images === true && !recoverOnly) {
     if (!mediaGeneration.capabilities.imageEdits) return { error: IMAGE_EDITS_UNAVAILABLE };
-    images = await attachedSourceImages(ctx);
+    try {
+      images = await attachedSourceImages(ctx);
+    } catch (error) {
+      if (error instanceof UnreadablePictureError) return { error: error.message };
+      throw error;
+    }
     if (!images.length) return { error: "No picture is attached to this message." };
   }
   const result = await generateMediaFromTool({

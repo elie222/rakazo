@@ -44,6 +44,7 @@ function setup(
     marked: { mimeType: "image/png", storageKey: "key-marked" },
     notes: { mimeType: "application/pdf", storageKey: "key-notes" },
     animation: { mimeType: "image/gif", storageKey: "key-animation" },
+    broken: { mimeType: "image/jpeg", storageKey: "key-broken" },
   };
   const messages: {
     id: string;
@@ -69,11 +70,13 @@ function setup(
     })),
   ];
   const get = vi.fn(async (key: string) =>
-    key === "key-animation" && options.gif
-      ? options.gif
-      : key === "key-original" && options.photo
-        ? options.photo
-        : await picture(key),
+    key === "key-broken"
+      ? new TextEncoder().encode("not a picture")
+      : key === "key-animation" && options.gif
+        ? options.gif
+        : key === "key-original" && options.photo
+          ? options.photo
+          : await picture(key),
   );
   const ctx = {
     deps: {
@@ -185,6 +188,28 @@ describe("generate_image with attached pictures", () => {
     });
     await call({ prompt: "make 1 blue", use_attached_images: true });
     expect(vi.mocked(generateMediaFromTool).mock.lastCall?.[0].images).toHaveLength(2);
+  });
+  it("leaves out a picture its sender kept out of model turns", async () => {
+    const { call } = setup({
+      blocks: [
+        { kind: "image", artifactId: "original", name: "private.jpg", skipModel: true },
+        { kind: "image", artifactId: "marked", name: "shared.png" },
+      ],
+    });
+    await call({ prompt: "fix", use_attached_images: true });
+    expect(vi.mocked(generateMediaFromTool).mock.lastCall?.[0].images).toEqual([
+      { bytes: await picture("key-marked"), mimeType: "image/png" },
+    ]);
+  });
+  it("tells the bot when an attached picture cannot be read", async () => {
+    vi.mocked(generateMediaFromTool).mockClear();
+    const { call } = setup({
+      blocks: [{ kind: "image", artifactId: "broken", name: "broken.jpg" }],
+    });
+    expect(await call({ prompt: "fix", use_attached_images: true })).toEqual({
+      error: "An attached picture could not be read.",
+    });
+    expect(generateMediaFromTool).not.toHaveBeenCalled();
   });
   it("sends a photo turned upright, as the marked copy is", async () => {
     const { default: sharp } = await import("sharp");

@@ -12,7 +12,7 @@ import {
   imageMarkupMessage,
 } from "@rakazo/contracts";
 import { newClientId } from "@rakazo/core";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Alert,
   Image,
@@ -92,6 +92,14 @@ export function ImageMarkup({
   const markedNonce = useRef<string | null>(null);
   // Kept until the marks or a note change, so a send whose answer was lost is not posted twice.
   const sendNonce = useRef<string | null>(null);
+  // Leaving the editor while the copy is made drops the request, which is not posted unseen.
+  const open = useRef(false);
+  useEffect(() => {
+    open.current = true;
+    return () => {
+      open.current = false;
+    };
+  }, []);
   const sending = useSave({
     save: async (clientNonce: string, send) => {
       markedNonce.current ??= newClientId();
@@ -101,6 +109,7 @@ export function ImageMarkup({
         marks,
         clientNonce: `${markedNonce.current}:marked`,
       });
+      if (!open.current) return;
       await send("threads/send", {
         ...threadTarget,
         artifactIds: [artifactId, marked.id],

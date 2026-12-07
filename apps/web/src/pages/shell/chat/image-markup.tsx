@@ -15,7 +15,7 @@ import { newClientId } from "@rakazo/core";
 import { Button, Input, ToggleGroup, ToggleGroupItem } from "@rakazo/ui-web";
 import { Undo2 } from "lucide-react";
 import type { PointerEvent } from "react";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useSave } from "../../../lib/query/query";
 import type { GalleryImage } from "./image-gallery";
 
@@ -39,11 +39,17 @@ function pointAt(event: PointerEvent<SVGSVGElement>): ImageMarkPoint {
 
 function MarkShape({ mark }: { mark: ImageMark }) {
   if (mark.kind === "stroke")
-    return <polyline points={mark.points.map(([x, y]) => `${x},${y}`).join(" ")} />;
+    return (
+      <polyline
+        points={mark.points.map(([x, y]) => `${x},${y}`).join(" ")}
+        vectorEffect="non-scaling-stroke"
+      />
+    );
   if (mark.kind === "box") {
     const [x, y] = imageMarkAnchor(mark);
     return (
       <rect
+        vectorEffect="non-scaling-stroke"
         x={x}
         y={y}
         width={Math.abs(mark.to[0] - mark.from[0])}
@@ -81,6 +87,14 @@ export function ImageMarkup({
   const markedNonce = useRef<string | null>(null);
   // Kept until the marks or a note change, so a send whose answer was lost is not posted twice.
   const sendNonce = useRef<string | null>(null);
+  // Leaving the editor while the copy is made drops the request, which is not posted unseen.
+  const open = useRef(false);
+  useEffect(() => {
+    open.current = true;
+    return () => {
+      open.current = false;
+    };
+  }, []);
   const send = useSave({
     save: async (clientNonce: string, rpc) => {
       markedNonce.current ??= newClientId();
@@ -90,6 +104,7 @@ export function ImageMarkup({
         marks,
         clientNonce: `${markedNonce.current}:marked`,
       });
+      if (!open.current) return;
       await rpc.threads.send({
         ...image.target,
         artifactIds: [image.artifactId, marked.id],
@@ -184,8 +199,6 @@ export function ImageMarkup({
                 strokeWidth={width}
                 strokeLinecap="round"
                 strokeLinejoin="round"
-                vectorEffect="non-scaling-stroke"
-                style={{ vectorEffect: "non-scaling-stroke" }}
               >
                 {shown.map((mark, index) => (
                   <MarkShape key={index} mark={mark} />

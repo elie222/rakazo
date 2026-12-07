@@ -146,7 +146,10 @@ async function renderMarked(
       { input: Buffer.from(imageMarkupSvg(marks, width, height)), top: 0, left: 0 },
     ]);
   };
-  if (stored.format === "png" || stored.format === "webp") {
+  if (
+    (stored.format === "png" || stored.format === "webp") &&
+    uprightWidth * uprightHeight <= RAW_PIXELS_MAX
+  ) {
     const full = marked(1);
     const kept = await (stored.format === "png" ? full.png() : full.webp()).toBuffer();
     if (kept.byteLength <= maxBytes)
