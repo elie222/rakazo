@@ -83,7 +83,8 @@ export function fakePrisma<T extends object>(models: T, { calls }: { calls?: unk
         return async (work: unknown) =>
           typeof work === "function" ? work(prisma) : Promise.all(work as unknown[]);
       }
-      if (key.startsWith("$")) return model ?? (async () => []);
+      if (/^\$(?:query|execute)Raw/.test(key)) return model ?? (async () => []);
+      if (key.startsWith("$")) return model;
       return table(key, (model ?? {}) as Record<string, unknown>);
     },
   });
