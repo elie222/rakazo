@@ -1,7 +1,11 @@
 import { createHash } from "node:crypto";
 import { lockMcpOAuthClient, mcpToolName, persistPreparedSecret } from "@rakazo/adapters";
 import type { Actor, McpServerAccountInput } from "@rakazo/contracts";
-import { McpServerConfigInput } from "@rakazo/contracts";
+import {
+  connectionToolRuleValue,
+  McpServerConfigInput,
+  parseConnectionToolRuleValue,
+} from "@rakazo/contracts";
 import { ClientError, deriveMcpSlug } from "@rakazo/core";
 import type { Prisma } from "@rakazo/db";
 import {
@@ -43,19 +47,34 @@ export function accountSlug(parentSlug: string, label: string): string {
 async function copyToolRules(
   tx: Prisma.TransactionClient,
   userId: string,
-  parentSlug: string,
-  slug: string,
+  parent: { id: string; slug: string },
+  account: { id: string; slug: string; name: string },
 ) {
-  const prefix = mcpToolName(parentSlug, "").toLowerCase();
-  const renamed = <T extends { matchValue: string }>(rules: T[]) =>
-    rules
-      .filter((rule) => rule.matchValue.toLowerCase().startsWith(prefix))
-      .map((rule) => ({
-        ...rule,
-        matchValue: mcpToolName(slug, rule.matchValue.slice(prefix.length)),
-      }));
+  const prefix = mcpToolName(parent.slug, "").toLowerCase();
+  // A tool rule names the tool; a batch action's rule names the server it runs through.
+  const renamed = <T extends { matchKind: string; matchValue: string }>(rules: T[]) =>
+    rules.flatMap((rule) => {
+      if (rule.matchKind === "connection_tool") {
+        const action = parseConnectionToolRuleValue(rule.matchValue);
+        if (action?.connectionId !== parent.id) return [];
+        const { connectionRevision: _, ...scoped } = action;
+        const matchValue = connectionToolRuleValue({
+          ...scoped,
+          connectionId: account.id,
+          connectionName: account.name,
+        });
+        return [{ ...rule, matchValue }];
+      }
+      if (!rule.matchValue.toLowerCase().startsWith(prefix)) return [];
+      return [
+        { ...rule, matchValue: mcpToolName(account.slug, rule.matchValue.slice(prefix.length)) },
+      ];
+    });
   const select = { effect: true, matchKind: true, matchValue: true } as const;
-  const stricter = { matchKind: "tool", effect: { not: "always_allow" } } as const;
+  const stricter = {
+    matchKind: { in: ["tool", "connection_tool"] },
+    effect: { not: "always_allow" },
+  };
   const [spaceRules, accountRules] = await Promise.all([
     tx.actionApprovalRule.findMany({
       where: { createdByUserId: userId, ...stricter },
@@ -162,7 +181,7 @@ export function mcpServerAccountRoutes(ctx: RouterContext) {
               })),
               skipDuplicates: true,
             });
-            await copyToolRules(tx, actor.userId, current.slug, row.slug);
+            await copyToolRules(tx, actor.userId, current, row);
           });
           return row;
         }),

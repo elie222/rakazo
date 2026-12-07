@@ -7,6 +7,7 @@ import {
   withSecretPersistence,
 } from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
+import { connectionToolRuleValue } from "@rakazo/contracts";
 import { pollUntil } from "@rakazo/core";
 import { deferred } from "@rakazo/core/test-async";
 import type { PrismaClient } from "@rakazo/db";
@@ -662,6 +663,16 @@ describe.skipIf(!enabled)("MCP server accounts (PostgreSQL)", () => {
             matchKind: "tool",
             matchValue: "mcp__calendar__invite",
           },
+          {
+            userId: actor.userId,
+            effect: "deny",
+            matchKind: "connection_tool",
+            matchValue: connectionToolRuleValue({
+              connectionId: calendar.id,
+              connectionName: "Calendar",
+              path: "events.delete",
+            }),
+          },
         ],
       });
     });
@@ -701,6 +712,19 @@ describe.skipIf(!enabled)("MCP server accounts (PostgreSQL)", () => {
         select: { effect: true, matchValue: true },
       });
       expect(accountRules).toEqual([{ effect: "deny", matchValue: "mcp__calendar-team__share" }]);
+      // A batch action's block names the server it runs through, so it follows to the account.
+      const actionRules = await prisma.userActionApprovalRule.findMany({
+        where: { userId: actor.userId, matchKind: "connection_tool" },
+        select: { effect: true, matchValue: true },
+      });
+      expect(actionRules).toContainEqual({
+        effect: "deny",
+        matchValue: connectionToolRuleValue({
+          connectionId: team.id,
+          connectionName: team.name,
+          path: "events.delete",
+        }),
+      });
     });
   });
 });
