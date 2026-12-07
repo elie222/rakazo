@@ -158,7 +158,7 @@ export async function listSpaceRuns(
         },
       },
       task: { select: { prompt: true } },
-      routineId: true,
+      // Scalars come back with an include; only relations go here.
       routine: { select: { notify: true } },
       sourceMessage: { select: { blocks: true } },
       thread: {
