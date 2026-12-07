@@ -23,7 +23,14 @@ export function screenshotFileName(mimeType: string, takenAt: Date): string {
 }
 
 /** Saves a picture of what the bot's screen shows right now, for a code, a page or an error to keep. */
-export function SaveScreenshotButton({ botId }: { botId: string }) {
+export function SaveScreenshotButton({
+  botId,
+  row,
+}: {
+  botId: string;
+  /** Shown as a row of a menu, at this size, with its name beside the icon. */
+  row?: "sm" | "xl";
+}) {
   const { t } = useLingui();
   // The reasons are this screen's own, not the user's to act on.
   const failed = () => toast.error(t`Could not save screenshot`);
@@ -44,6 +51,21 @@ export function SaveScreenshotButton({ botId }: { botId: string }) {
     },
     onFailed: failed,
   });
+  if (row) {
+    return (
+      <Button
+        type="button"
+        variant="ghost"
+        size={row}
+        className="w-full justify-start"
+        disabled={capture.pending}
+        onClick={() => capture.run(undefined)}
+      >
+        <Camera size={16} strokeWidth={1.8} />
+        {t`Save screenshot`}
+      </Button>
+    );
+  }
   return (
     <IconTooltip label={t`Save screenshot`}>
       <Button

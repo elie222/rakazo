@@ -37,7 +37,6 @@ test("needs-you computer card opens a group member bot computer", async ({ page 
 
   await open.click();
   await expect(page).toHaveURL(new RegExp(`/app/g/${group.id}`));
-  await expect(page.getByRole("button", { name: "Close computer" })).toBeVisible();
   await expect(page.getByTestId("computer-viewport")).toBeVisible();
   await expectSidebarEdgeClickReachesComputer(page);
   await captureScreenshot(page, testInfo, "computer-needs-you-card-group-open");

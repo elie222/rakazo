@@ -17,6 +17,13 @@ import { ComputerMaintenanceActions } from "../../../components/computers/Comput
 import { computersAreUnavailable } from "../../../components/computers/ComputersUnavailableHint";
 import { runsOnUserMachine } from "../../../lib/computers/computer-sandbox";
 import { bootComputerOnce, embeddableScreenUrl } from "../../../lib/computers/computer-screen";
+import {
+  forgetOpenComputer,
+  recallOpenComputer,
+  rememberOpenComputer,
+} from "../../../lib/computers/computer-session";
+import { readPhoneDevice } from "../../../lib/computers/pointer-kind";
+import { desktopBridge } from "../../../lib/platform/desktop";
 import type { createSpaceRpc } from "../../../lib/query/rpc";
 import {
   computerBusyWithRun,
@@ -27,6 +34,9 @@ import { errorText } from "../../../lib/query/user-error";
 import { useEventListener } from "../../../lib/use-event-listener";
 import type { Panel } from "../right-panel-state";
 import type { ComputerState } from "./use-computer";
+
+/** A page hidden this long before it goes was thrown away in the background, not closed. */
+const DISCARD_HIDDEN_MS = 1_000;
 
 /** Booting, opening, taking over and releasing the computer, and what its views show. */
 export function useComputerControls({
@@ -249,7 +259,12 @@ export function useComputerControls({
       .finally(() => setCleaningUpDisk(false));
   }
 
+  // The bot whose computer a reloaded page reopened, kept open while its chat finishes loading.
+  const reopenedFor = useRef<string | null>(null);
   useEffect(() => {
+    const reopened = reopenedFor.current;
+    reopenedFor.current = null;
+    if (reopened && reopened === active?.id) return;
     setComputerOpen(false);
     setComputerError(null);
     setComputerErrorFromScreen(false);
@@ -291,19 +306,8 @@ export function useComputerControls({
     }).catch(() => undefined);
   }, [computerBlockedByRun]);
 
-  useEventListener(computerOpen ? document : null, "keydown", (event) => {
-    if (
-      event.key === "Escape" &&
-      !event.defaultPrevented &&
-      !event.isComposing &&
-      event.keyCode !== 229
-    ) {
-      event.preventDefault();
-      setComputerOpen(false);
-    }
-  });
-
   const hasControl = userHoldsComputerControl(computer, computerBot?.id);
+
   useEffect(() => {
     const heartbeatBotId = computerBot?.id ?? active?.id;
     if (!computerOpen || !heartbeatBotId || computer?.state !== "running") return;
@@ -337,7 +341,23 @@ export function useComputerControls({
     void rpc.computer
       .release({ botId, leaseId }, { context: { keepalive: true } })
       .catch(() => undefined);
-  useEventListener(heldBotId && heldLeaseId ? window : null, "pagehide", () => {
+  // A phone's browser can throw away a page that has sat in the background. That is not the person
+  // leaving: the lease lapses by itself if they stay away, and the computer reopens if they come
+  // back. A tab closed on a desktop, or a page closed as it hides, still hands back at once. A
+  // touchscreen laptop counts as a desktop once its touchpad or mouse moved; a phone with a mouse
+  // plugged in is still a phone.
+  const hiddenSince = useRef<number | null>(null);
+  useEventListener(document, "visibilitychange", () => {
+    hiddenSince.current = document.visibilityState === "hidden" ? Date.now() : null;
+  });
+  const discardedInBackground = () => {
+    const hidden = hiddenSince.current;
+    if (hidden === null || Date.now() - hidden <= DISCARD_HIDDEN_MS) return false;
+    return readPhoneDevice() && !desktopBridge();
+  };
+  useEventListener(computerOpen ? window : null, "pagehide", () => {
+    if (discardedInBackground()) return;
+    forgetOpenComputer();
     if (heldBotId && heldLeaseId) handBack(heldBotId, heldLeaseId);
   });
   useEffect(() => {
@@ -397,15 +417,43 @@ export function useComputerControls({
   }
   const openComputerRef = useRef(openComputer);
   openComputerRef.current = openComputer;
+  // A page Android reloaded comes back to the computer it was showing.
+  const reopenChecked = useRef(false);
+  const botsLoaded = bots.length > 0;
+  useEffect(() => {
+    if (!botsLoaded || reopenChecked.current) return;
+    reopenChecked.current = true;
+    const botId = recallOpenComputer();
+    if (!botId) return;
+    // A bot that is gone, or a stale entry, must never open a computer later.
+    if (!botsRef.current?.some((bot) => bot.id === botId)) {
+      forgetOpenComputer();
+      return;
+    }
+    reopenedFor.current = botId;
+    void openComputerRef.current(botId, false);
+  }, [botsLoaded]);
+  const shownComputerId = useRef<string | undefined>(undefined);
+  // Each computer keeps its own zoom and position in this tab, through a close or a switch to
+  // another computer, so it opens again as the person left it.
+  useEffect(() => {
+    const id = computerOpen ? computerBot?.id : undefined;
+    if (id) rememberOpenComputer(id);
+    else if (shownComputerId.current) forgetOpenComputer();
+    shownComputerId.current = id;
+  }, [computerOpen, computerBot?.id]);
   const onOpenComputer = useCallback((botId?: string, takeControl?: boolean) => {
     void openComputerRef.current(botId, takeControl);
   }, []);
 
+  /**
+   * Exit, Skip and I'm done end whatever control this person holds on the bot's screen. Nothing
+   * changes here until the server answers. Then the screen closes, so the person is back with the
+   * agent, whose chat is the page under it; a release that fails keeps it open with the error.
+   */
   async function releaseComputer(reason?: ComputerReleaseReason) {
     const botId = computerBotIdRef.current ?? activeBotId.current;
     if (!botId) return;
-    // Hand back and I'm done end whatever control this person holds on the bot's screen. Nothing
-    // changes here until the server answers; the screen then follows its state.
     try {
       const leaseId = computerRef.current?.controlLeaseId ?? ownControlLease(botId);
       if (leaseId) expectOwnControlEvent(botId, "computer.takeover.released", leaseId);
@@ -414,7 +462,14 @@ export function useComputerControls({
         await forgetOwnControlEvent(botId);
         throw error;
       });
+      if (computerOpenRef.current && computerBotIdRef.current === botId) {
+        computerOpenRef.current = false;
+        setComputerOpen(false);
+      }
       if (computerBotIdRef.current !== botId && activeBotId.current !== botId) return;
+      // A failed Exit before this one left its error; the screen read next puts back a real one.
+      setComputerError(null);
+      setComputerErrorFromScreen(false);
       await refreshAfterControlChange(botId).catch(() => undefined);
       const groupId = activeGroupId.current;
       if (groupId) {

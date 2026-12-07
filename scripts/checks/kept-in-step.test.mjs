@@ -93,3 +93,18 @@ test("Depot's pull request test workflow is the one GitHub runs on main", () => 
     "copy .github/workflows/test-suites.yml to .depot/workflows/test-suites.yml",
   );
 });
+
+test("the control service's typing and each control session's key reclaim share their keymap files", () => {
+  for (const file of ["keymap-lock", "keymap-placed"]) {
+    assert.equal(
+      capture(
+        "infra/sandboxes/computer/control.py",
+        new RegExp(String.raw`^KEYMAP_\w+ = "(/tmp/rakazo/${file}-)\{\}"$`, "m"),
+      ),
+      capture(
+        "packages/core/src/node/desktop-runtime.ts",
+        new RegExp(String.raw`= ${"`"}(/tmp/rakazo/${file}-)\$\{layout\.displayNumber\}${"`"};`),
+      ),
+    );
+  }
+});

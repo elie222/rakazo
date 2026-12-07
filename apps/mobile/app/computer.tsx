@@ -15,11 +15,13 @@ import {
 } from "@rakazo/core";
 import { computerPreviewPlaceholder } from "@rakazo/i18n/computer-preview";
 import { computerLabel } from "@rakazo/i18n/computer-usage";
+import { useKeepAwake } from "expo-keep-awake";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import type { RefObject } from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
+  Alert,
   AppState,
   Modal,
   Pressable,
@@ -36,6 +38,8 @@ import {
   SafeAreaView,
 } from "react-native-safe-area-context";
 import { WebView } from "react-native-webview";
+import { ComputerControlBar } from "../components/computers/computer-control-bar";
+import type { ComputerKeyboardBarHandle } from "../components/computers/computer-keyboard-bar";
 import { ComputerKeyboardBar } from "../components/computers/computer-keyboard-bar";
 import { ComputerModePicker } from "../components/computers/computer-mode-picker";
 import { GlassIconButton } from "../components/native/glass-icon-button";
@@ -48,6 +52,7 @@ import {
   controlLabel,
   embeddableScreenUrl,
   fromScreenPage,
+  isControlScreenUrl,
   isProxiedScreenPage,
   nextLoadedScreenUrl,
   retainScreenSource,
@@ -57,10 +62,10 @@ import {
 } from "../lib/computers/computer";
 import type { ComputerKeyboardCommand } from "../lib/computers/computer-keyboard";
 import {
+  computerKeyboardReadiness,
   computerKeyboardReadyProbe,
   computerKeyboardScript,
   createComputerKeyboardBridge,
-  isComputerKeyboardReadyMessage,
   NATIVE_COMPUTER_KEYBOARD_BOOT,
 } from "../lib/computers/computer-keyboard";
 import { useComputerBoot } from "../lib/computers/use-computer-boot";
@@ -109,6 +114,7 @@ export default function Computer() {
   const [releasing, setReleasing] = useState(false);
   const autoBooted = useRef<string | null>(null);
   const screenWebViewRef = useRef<WebView<object>>(null);
+  const keyboardBarRef = useRef<ComputerKeyboardBarHandle>(null);
   const keyboardGate = useRef({
     key: "",
     session: 0,
@@ -119,7 +125,17 @@ export default function Computer() {
   // WebView loses its renderer; either can leave the stream black until it reconnects.
   const [screenReload, setScreenReload] = useState(0);
 
-  const embeddedScreenUrl = embeddableScreenUrl(screenUrl, currentApiBase());
+  const hasControl =
+    computer?.controlHolder === "user" &&
+    computer.controlBotId === botId &&
+    !computer.controlledByOther;
+  const reachableScreenUrl = embeddableScreenUrl(screenUrl, currentApiBase());
+  // The status says control ended before the view link arrives. The old link would be refused,
+  // or reconnect with input on, so the screen waits for the new one.
+  const embeddedScreenUrl =
+    reachableScreenUrl && (hasControl || !isControlScreenUrl(reachableScreenUrl))
+      ? reachableScreenUrl
+      : null;
   // Every screen URL read rotates its token, so only a different stream earns a fresh load.
   // Clearing on a rotated token reloaded a screen this device cannot reach every few seconds,
   // and each reload blanked the preview in place of the error.
@@ -127,12 +143,8 @@ export default function Computer() {
   useEffect(() => setScreenError(null), [embeddedScreenStream]);
   // Without a WebView a dropped URL never fails on its own, so say so instead of a dead preview.
   const unreachableScreen =
-    computer?.state === "running" && Boolean(screenUrl) && !embeddedScreenUrl;
+    computer?.state === "running" && Boolean(screenUrl) && !reachableScreenUrl;
 
-  const hasControl =
-    computer?.controlHolder === "user" &&
-    computer.controlBotId === botId &&
-    !computer.controlledByOther;
   // Propped open like a laptop, the desktop stays above the fold and the keys go below it.
   const tabletop = hasControl ? tabletopLayout(windowSize.width, windowSize.height, folds) : null;
   const screenVisible =
@@ -154,6 +166,9 @@ export default function Computer() {
     };
   }
   const keyboardSession = String(keyboardGate.current.session);
+  const [keyboardPaste, setKeyboardPaste] = useState<{ session: string; paste: boolean } | null>(
+    null,
+  );
 
   useEffect(() => {
     if (!computerOpen || !hasControl || !loadedScreenUrl) return;
@@ -379,16 +394,32 @@ export default function Computer() {
     }
   }
 
-  async function releaseComputer(reason?: ComputerReleaseReason) {
+  /** Ends control and stays in the full window, view-only. Close is what leaves it. */
+  async function releaseComputer(reason?: ComputerReleaseReason, leaseId?: string) {
     if (!botId || !refreshController.isActive()) return;
     const action = refreshController.beginAction();
     setReleasing(true);
     try {
-      // Hand back and I'm done end whatever control this person holds on the bot's screen.
-      await rpc("computer/release", { botId, reason });
+      // Without a lease, this ends whatever control this person holds on the bot's screen.
+      await rpc("computer/release", { botId, reason, leaseId });
       if (!action.isActive()) return;
-      setComputerOpen(false);
-      await action.refresh().catch(() => undefined);
+      // The link in hand was issued for the control that just ended.
+      refreshController.invalidateScreen();
+      await action.refresh().catch(() => {
+        // The server has ended control, so a failed read must not leave the control view up.
+        // Newer control than the lease this answer named is still held.
+        if (!action.isActive()) return;
+        setComputer((current) =>
+          !current || (leaseId !== undefined && current.controlLeaseId !== leaseId)
+            ? current
+            : {
+                ...current,
+                controlHolder: "none",
+                controlBotId: null,
+                controlLeaseId: undefined,
+              },
+        );
+      });
     } catch {
       if (action.isActive()) {
         setScreenOriginError(false);
@@ -428,9 +459,39 @@ export default function Computer() {
     }
   }
 
+  /** Android Back: the keyboard closes first, and control never ends without asking. */
+  function onWindowBack() {
+    if (!hasControl) {
+      setComputerOpen(false);
+      return;
+    }
+    if (releasing || keyboardBarRef.current?.closeKeyboard()) return;
+    // A native alert can outlive this control, so its answer names the lease it was asked about.
+    const leaseId = computer?.controlLeaseId;
+    const cancel = { text: t`Cancel`, style: "cancel" as const };
+    Alert.alert(
+      t`Exit control?`,
+      undefined,
+      computer?.takeoverRequested
+        ? [
+            cancel,
+            { text: t`Skip`, onPress: () => void releaseComputer("skipped", leaseId) },
+            { text: t`I’m done`, onPress: () => void releaseComputer("done", leaseId) },
+          ]
+        : [
+            cancel,
+            { text: t`Exit control`, onPress: () => void releaseComputer(undefined, leaseId) },
+          ],
+      { cancelable: true },
+    );
+  }
+
   const keyboardBar = hasControl ? (
     <ComputerKeyboardBar
+      ref={keyboardBarRef}
       active={computerOpen && !releasing}
+      keyboardSession={keyboardSession}
+      pasteSupport={keyboardPaste?.session === keyboardSession ? keyboardPaste.paste : null}
       onCommand={(command) => {
         injectKeyboardCommands(keyboardGate.current.bridge.push(command));
       }}
@@ -634,55 +695,51 @@ export default function Computer() {
         animationType="fade"
         presentationStyle="fullScreen"
         supportedOrientations={["portrait", "landscape-left", "landscape-right"]}
-        onRequestClose={() => setComputerOpen(false)}
+        onRequestClose={onWindowBack}
       >
         <SafeAreaProvider initialMetrics={initialWindowMetrics}>
+          {computerOpen && hasControl ? <KeepComputerAwake /> : null}
           <KeyboardAvoidingView
             behavior="height"
             enabled={!tabletop}
             style={{ flex: 1, backgroundColor: tokens.background }}
           >
-            <SafeAreaView
-              edges={["top", "left", "right"]}
-              style={{
-                flexDirection: "row",
-                alignItems: "center",
-                justifyContent: "space-between",
-                gap: 12,
-                borderBottomWidth: iosAtLeast(26) ? 0 : 1,
-                borderBottomColor: tokens.border,
-                paddingHorizontal: 14,
-                paddingVertical: 4,
-              }}
-            >
-              <View
+            {hasControl ? null : (
+              <SafeAreaView
+                edges={["top", "left", "right"]}
                 style={{
-                  flex: 1,
-                  minWidth: 0,
                   flexDirection: "row",
                   alignItems: "center",
-                  gap: 8,
+                  justifyContent: "space-between",
+                  gap: 12,
+                  borderBottomWidth: iosAtLeast(26) ? 0 : 1,
+                  borderBottomColor: tokens.border,
+                  paddingHorizontal: 14,
+                  paddingVertical: 4,
                 }}
               >
-                <Text
-                  numberOfLines={1}
+                <View
                   style={{
-                    flexShrink: 1,
-                    color: tokens.foreground,
-                    fontSize: 15.5,
-                    fontWeight: "500",
+                    flex: 1,
+                    minWidth: 0,
+                    flexDirection: "row",
+                    alignItems: "center",
+                    gap: 8,
                   }}
                 >
-                  {label}
-                </Text>
-              </View>
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-                {hasControl ? (
-                  <ComputerReleaseActions
-                    takeoverRequested={computer?.takeoverRequested ?? false}
-                    onRelease={releaseComputer}
-                  />
-                ) : (
+                  <Text
+                    numberOfLines={1}
+                    style={{
+                      flexShrink: 1,
+                      color: tokens.foreground,
+                      fontSize: 15.5,
+                      fontWeight: "500",
+                    }}
+                  >
+                    {label}
+                  </Text>
+                </View>
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
                   <NativeActionButton
                     label={t`Take control`}
                     prominence="secondary"
@@ -694,61 +751,73 @@ export default function Computer() {
                       )
                     }
                   />
+                  <GlassIconButton
+                    accessibilityLabel={t`Close computer`}
+                    onPress={() => setComputerOpen(false)}
+                    ios="xmark"
+                    android="close"
+                    size={36}
+                    iconSize={16}
+                  />
+                </View>
+              </SafeAreaView>
+            )}
+            {/* The header carries the top inset until control hides it. */}
+            <SafeAreaView edges={hasControl ? ["top", "left", "right"] : []} style={{ flex: 1 }}>
+              {hasControl && computer?.shared ? (
+                <Text
+                  testID="computer-shared-browser"
+                  style={[styles.sharedBrowser, { color: tokens.mutedForeground }]}
+                >
+                  {t`Sites you sign in to stay signed in for everyone in this space`}
+                </Text>
+              ) : null}
+              <View style={{ flex: 1, backgroundColor: tokens.card }}>
+                {foreground && loadedScreenUrl ? (
+                  <ScreenWebView
+                    key={screenReload}
+                    url={loadedScreenUrl}
+                    interactive={hasControl}
+                    nativeKeyboard={hasControl}
+                    keyboardSession={keyboardSession}
+                    webViewRef={screenWebViewRef}
+                    onKeyboardMessage={(data) => {
+                      const gate = keyboardGate.current;
+                      const readiness = computerKeyboardReadiness(data, String(gate.session));
+                      if (!readiness) return;
+                      setKeyboardPaste({ session: String(gate.session), paste: readiness.paste });
+                      injectKeyboardCommands(gate.bridge.ready());
+                    }}
+                    onScreenState={onScreenState}
+                    onLoadStart={onScreenLoadStart}
+                    onRendererLost={() => void reloadScreen()}
+                    onError={() => {
+                      refreshController.invalidateScreen();
+                      setScreenOriginError(true);
+                      setScreenError(
+                        t`Could not load the desktop. This device cannot reach the screen URL.`,
+                      );
+                    }}
+                  />
+                ) : (
+                  <View
+                    style={{ flex: 1, alignItems: "center", justifyContent: "center", padding: 16 }}
+                  >
+                    <Text style={{ color: tokens.mutedForeground, textAlign: "center" }}>
+                      {placeholder}
+                    </Text>
+                    {retryScreenAction}
+                  </View>
                 )}
-                <GlassIconButton
-                  accessibilityLabel={t`Close computer`}
-                  onPress={() => setComputerOpen(false)}
-                  ios="xmark"
-                  android="close"
-                  size={36}
-                  iconSize={16}
-                />
+                {hasControl ? (
+                  <ComputerControlBar
+                    takeoverRequested={computer?.takeoverRequested ?? false}
+                    onRelease={(reason) => void releaseComputer(reason)}
+                    onClose={() => setComputerOpen(false)}
+                  />
+                ) : null}
               </View>
             </SafeAreaView>
-            {hasControl && computer?.shared ? (
-              <Text
-                testID="computer-shared-browser"
-                style={[styles.sharedBrowser, { color: tokens.mutedForeground }]}
-              >
-                {t`Sites you sign in to stay signed in for everyone in this space`}
-              </Text>
-            ) : null}
-            <View style={{ flex: 1, backgroundColor: tokens.card }}>
-              {foreground && loadedScreenUrl ? (
-                <ScreenWebView
-                  key={screenReload}
-                  url={loadedScreenUrl}
-                  interactive={hasControl}
-                  nativeKeyboard={hasControl}
-                  keyboardSession={keyboardSession}
-                  webViewRef={screenWebViewRef}
-                  onKeyboardMessage={(data) => {
-                    const gate = keyboardGate.current;
-                    if (!isComputerKeyboardReadyMessage(data, String(gate.session))) return;
-                    injectKeyboardCommands(gate.bridge.ready());
-                  }}
-                  onScreenState={onScreenState}
-                  onLoadStart={onScreenLoadStart}
-                  onRendererLost={() => void reloadScreen()}
-                  onError={() => {
-                    refreshController.invalidateScreen();
-                    setScreenOriginError(true);
-                    setScreenError(
-                      t`Could not load the desktop. This device cannot reach the screen URL.`,
-                    );
-                  }}
-                />
-              ) : (
-                <View
-                  style={{ flex: 1, alignItems: "center", justifyContent: "center", padding: 16 }}
-                >
-                  <Text style={{ color: tokens.mutedForeground, textAlign: "center" }}>
-                    {placeholder}
-                  </Text>
-                  {retryScreenAction}
-                </View>
-              )}
-            </View>
             {tabletop ? (
               // A fixed lower half, so the keyboard lifts the bar without pushing the desktop.
               <View style={{ height: windowSize.height - tabletop.top, paddingTop: tabletop.gap }}>
@@ -767,6 +836,11 @@ export default function Computer() {
       </Modal>
     </ScrollView>
   );
+}
+
+function KeepComputerAwake() {
+  useKeepAwake("rakazo-computer-control");
+  return null;
 }
 
 function ComputerReleaseActions({
@@ -887,8 +961,13 @@ function ScreenWebView({
       originWhitelist={["*"]}
       mixedContentMode="always"
       setSupportMultipleWindows={false}
+      // The page never moves or zooms under the remote desktop's own gestures. iOS has no zoom
+      // prop here: the screen page's viewport and gesture lock hold it there.
       scrollEnabled={false}
+      bounces={false}
       overScrollMode="never"
+      setBuiltInZoomControls={false}
+      setDisplayZoomControls={false}
       onError={onError}
       onHttpError={onError}
       onRenderProcessGone={onRendererLost}

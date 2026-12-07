@@ -438,6 +438,24 @@ describe("compact native actions", () => {
       }
     },
   );
+  it("gives a compact iOS action the touch height its style asks for", () => {
+    platform.Version = 26;
+    renderToStaticMarkup(
+      <IosButton
+        accessibilityLabel="Paste"
+        icon={{ ios: "doc.on.clipboard", android: "clipboard-outline" }}
+        size="compact"
+        prominence="secondary"
+        fill
+        style={{ minHeight: 44 }}
+        onPress={() => {}}
+      />,
+    );
+    expect(swiftLabel.mock.lastCall?.[0].modifiers).toEqual([
+      { name: "frame", value: { maxWidth: Infinity, minHeight: 44 } },
+    ]);
+  });
+
   it("shows a selected fallback without a minimum height", () => {
     const host = document.createElement("div");
     host.innerHTML = renderToStaticMarkup(

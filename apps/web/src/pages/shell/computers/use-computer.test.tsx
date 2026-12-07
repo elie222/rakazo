@@ -7,8 +7,18 @@ import type { ComponentProps, ReactNode } from "react";
 import { act } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SCREEN_FRAME_LOAD_TIMEOUT_MS, screenFrames } from "../../../lib/computers/computer-screen";
+import {
+  recallOpenComputer,
+  recallScreenView,
+  rememberScreenView,
+} from "../../../lib/computers/computer-session";
+import { resetPointerKindForTests } from "../../../lib/computers/pointer-kind";
+import {
+  SCREEN_GESTURES_STORAGE_KEY,
+  screenGesturesPreference,
+} from "../../../lib/computers/screen-gestures";
 
 vi.mock("@lingui/react/macro", () => ({
   Trans: ({ children }: { children: ReactNode }) => children,
@@ -23,8 +33,6 @@ vi.mock("@rakazo/ui-web", () => ({
 vi.mock("../../../components/computers/ComputerMaintenanceActions", () => ({
   ComputerMaintenanceActions: () => <button type="button">Restore last save</button>,
 }));
-
-import { ComposerReplyPreview } from "../chat/chat-context";
 
 import type { ComputerState } from "./use-computer";
 import { useComputerControls, useComputerState } from "./use-computer";
@@ -88,6 +96,8 @@ async function report(rakazoScreen: string) {
 
 beforeEach(async () => {
   vi.useFakeTimers();
+  window.sessionStorage.clear();
+  resetPointerKindForTests();
   codes = 0;
   activeId = "bot-1";
   activeBotId.current = activeId;
@@ -309,6 +319,56 @@ it("shows a proxied screen's error only after its reloads stop connecting", asyn
 
 /** The frame a viewer sees: the held predecessor is drawn aria-hidden beneath the live one. */
 const liveFrame = () => container.querySelector<HTMLIFrameElement>("iframe:not([aria-hidden])");
+
+/** A message from the live frame's page, or from `source` when given. */
+async function post(
+  data: unknown,
+  source: MessageEventSource | null = liveFrame()?.contentWindow ?? null,
+) {
+  await act(async () => {
+    window.dispatchEvent(new MessageEvent("message", { data, source }));
+  });
+}
+
+it("keeps the Scroll settings a screen reports, and gives each new frame that asks them", async () => {
+  screenGesturesPreference.set(null);
+  screenAnswer = () => ({ url: "/novnc/session/view/1.gestures/vnc.html" });
+  await read();
+  const first = liveFrame()?.contentWindow;
+  if (!first) throw new Error("no frame");
+  const toFirst = vi.spyOn(first, "postMessage");
+  // Nothing kept yet, so the frame keeps its own.
+  await post({ rakazoScreenGesturesSupported: true });
+  expect(toFirst).not.toHaveBeenCalled();
+  await post({ rakazoScreenGestures: { mode: "three", gapPx: 120 } });
+  expect(JSON.parse(localStorage.getItem(SCREEN_GESTURES_STORAGE_KEY) ?? "null")).toEqual({
+    mode: "three",
+    gapPx: 120,
+  });
+  // A bad report, or one from a page that is not the screen, changes nothing.
+  await post({ rakazoScreenGestures: { mode: "four", gapPx: 80 } });
+  await post({ rakazoScreenGestures: { mode: "gap", gapPx: 80 } }, window);
+  expect(screenGesturesPreference.get()).toEqual({ mode: "three", gapPx: 120 });
+  // A reconnect draws a new frame, which gets them back as it says it can take them.
+  await report("connected");
+  await report("disconnected");
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(1_000);
+  });
+  const next = liveFrame()?.contentWindow;
+  if (!next) throw new Error("no frame");
+  const toNext = vi.spyOn(next, "postMessage");
+  await post({ rakazoScreenGesturesSupported: true });
+  expect(toNext).toHaveBeenCalledWith(
+    { rakazoScreenGesturesRestore: { mode: "three", gapPx: 120 } },
+    "*",
+  );
+  // Restores reach only the frame that asked.
+  toNext.mockClear();
+  await post({ rakazoScreenGesturesSupported: true }, window);
+  expect(toNext).not.toHaveBeenCalled();
+  screenGesturesPreference.set(null);
+});
 
 it("reads a fresh screen URL when a reconnect probe refuses the stale one", async () => {
   screenAnswer = () => ({ url: "/novnc/session/view/1.stale/vnc.html" });
@@ -746,61 +806,6 @@ it("reads no screen for a failed control call of a bot that is no longer shown",
   expect(screenUrl).not.toHaveBeenCalled();
 });
 
-it("closes the computer view on Escape, but not on the Escape that ends an IME composition", async () => {
-  const dismissReply = vi.fn();
-  function Controls() {
-    state = useComputerState({
-      rpc: {} as never,
-      panel: null,
-      activeId: undefined,
-      activeBotId: { current: undefined },
-    });
-    useComputerControls({
-      rpc: {} as never,
-      state,
-      panel: null,
-      active: undefined,
-      bots: [],
-      botsRef: { current: [] },
-      activeBotId: { current: undefined },
-      activeGroupId: { current: undefined },
-      runStatus: undefined,
-      sandboxProvider: undefined,
-      refreshThread: vi.fn(),
-      refreshGroupThread: vi.fn(),
-      onUpgrade: vi.fn(),
-      onSendError: vi.fn(),
-    });
-    // Stands in for the view's "Teach a task" goal box, whose popover lets a composing Escape bubble.
-    return (
-      <>
-        <textarea aria-label="Goal" />
-        <ComposerReplyPreview author="Helper" text="Quote" onDismiss={dismissReply} />
-      </>
-    );
-  }
-  await act(async () => root.render(<Controls />));
-  await act(async () => state.setComputerOpen(true));
-  const goal = container.querySelector("textarea")!;
-  const press = (init: KeyboardEventInit = {}) =>
-    act(async () => {
-      goal.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, ...init }));
-    });
-  const consume = (event: Event) => event.preventDefault();
-  goal.addEventListener("keydown", consume);
-  await press({ cancelable: true });
-  goal.removeEventListener("keydown", consume);
-  expect(state.computerOpen).toBe(true);
-  await press({ isComposing: true });
-  await press({ keyCode: 229 });
-  expect(state.computerOpen).toBe(true);
-  await press({ cancelable: true });
-  expect(state.computerOpen).toBe(false);
-  expect(dismissReply).not.toHaveBeenCalled();
-  await press({ cancelable: true });
-  expect(dismissReply).toHaveBeenCalledOnce();
-});
-
 it("reads a running computer's screen for the bot panel without keeping it awake or waking it", async () => {
   const rpc = {
     computer: {
@@ -945,6 +950,60 @@ it("ignores a second take while the first control request is pending", async () 
   });
 });
 
+it("closes the screen after Exit, Skip or Done, so the person is back with the agent", async () => {
+  for (const reason of [undefined, "skipped", "done"] as const) {
+    const { takeControl, handBack, release } = await renderTakingControl();
+    await act(async () => {
+      await takeControl();
+    });
+    expect(state.computerOpen).toBe(true);
+    await act(async () => {
+      await handBack(reason);
+    });
+    expect(release).toHaveBeenCalledWith({ botId: "bot-1", reason });
+    expect(state.computerOpen, String(reason)).toBe(false);
+  }
+});
+
+it("keeps the screen open with the error when Exit fails, so it can be retried", async () => {
+  const { takeControl, handBack, release } = await renderTakingControl();
+  await act(async () => {
+    await takeControl();
+  });
+  release.mockRejectedValueOnce(new Error("release unavailable"));
+  await act(async () => {
+    await handBack();
+  });
+  expect(state.computerOpen).toBe(true);
+  expect(state.computerError).toBe("Could not continue");
+  // The retry works: the person is back with the agent, and its panel shows no old error.
+  await act(async () => {
+    await handBack();
+  });
+  expect(state.computerOpen).toBe(false);
+  expect(state.computerError).toBeNull();
+});
+
+it("leaves another computer open when a slow Exit for the first one ends", async () => {
+  const { takeControl, handBack, release } = await renderTakingControl();
+  await act(async () => {
+    await takeControl();
+  });
+  const finish = deferred<{ ok: boolean }>();
+  release.mockImplementationOnce(() => finish.promise);
+  let pending!: Promise<void>;
+  await act(async () => {
+    pending = handBack();
+  });
+  await act(async () => state.setComputerBotId("bot-2"));
+  await act(async () => {
+    finish.resolve({ ok: true });
+    await pending;
+  });
+  expect(release).toHaveBeenCalledWith({ botId: "bot-1", reason: undefined });
+  expect(state.computerOpen).toBe(true);
+});
+
 it("matches a delayed release only to the lease handed back", async () => {
   const { takeControl, handBack } = await renderTakingControl();
   await act(async () => {
@@ -971,6 +1030,18 @@ it("hands its lease back when the computer closes, and keeps it while open", asy
   );
 });
 
+it("keeps a computer's zoom after it closes, so it opens again as it was left", async () => {
+  const { takeControl } = await renderTakingControl();
+  await act(async () => {
+    await takeControl();
+  });
+  const view = { scale: 2, centerX: 0.25, centerY: 0.75, free: true };
+  rememberScreenView("bot-1", view);
+  await act(async () => state.setComputerOpen(false));
+  expect(recallOpenComputer()).toBeNull();
+  expect(recallScreenView("bot-1")).toEqual(view);
+});
+
 it("hands its lease back when the app leaves an open computer", async () => {
   const { release, takeControl } = await renderTakingControl();
   await act(async () => {
@@ -981,6 +1052,93 @@ it("hands its lease back when the app leaves an open computer", async () => {
     { botId: "bot-1", leaseId: "lease-1" },
     { context: { keepalive: true } },
   );
+});
+
+describe("leaving the page", () => {
+  const visibility = (value: DocumentVisibilityState) =>
+    act(async () => {
+      Object.defineProperty(document, "visibilityState", { value, configurable: true });
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+  const stayAway = (ms: number) =>
+    act(async () => {
+      await vi.advanceTimersByTimeAsync(ms);
+    });
+  const leave = () => act(async () => window.dispatchEvent(new Event("pagehide")));
+  const keepalive = { context: { keepalive: true } };
+  const onPhone = () =>
+    vi.stubGlobal("matchMedia", (query: string) => ({ matches: query.includes("coarse") }));
+
+  async function holdControl() {
+    const taking = await renderTakingControl();
+    await act(async () => {
+      await taking.takeControl();
+    });
+    expect(recallOpenComputer()).toBe("bot-1");
+    return taking;
+  }
+
+  it("hands back on a desktop when a background tab is closed", async () => {
+    const { release } = await holdControl();
+    await visibility("hidden");
+    await stayAway(30_000);
+    await leave();
+    expect(release).toHaveBeenCalledWith({ botId: "bot-1", leaseId: "lease-1" }, keepalive);
+    expect(recallOpenComputer()).toBeNull();
+  });
+
+  it("hands back on a phone when the page closes as it hides", async () => {
+    onPhone();
+    const { release } = await holdControl();
+    await visibility("hidden");
+    await leave();
+    expect(release).toHaveBeenCalledWith({ botId: "bot-1", leaseId: "lease-1" }, keepalive);
+    expect(recallOpenComputer()).toBeNull();
+  });
+
+  it("hands back on a touchscreen laptop once a mouse moved, as on a desktop", async () => {
+    onPhone();
+    const { release } = await holdControl();
+    await act(async () =>
+      window.dispatchEvent(new PointerEvent("pointermove", { pointerType: "mouse" })),
+    );
+    await visibility("hidden");
+    await stayAway(30_000);
+    await leave();
+    expect(release).toHaveBeenCalledWith({ botId: "bot-1", leaseId: "lease-1" }, keepalive);
+    expect(recallOpenComputer()).toBeNull();
+  });
+
+  it("keeps control when a phone with a mouse plugged in throws away a background page", async () => {
+    onPhone();
+    Object.defineProperty(navigator, "userAgent", {
+      value: "Mozilla/5.0 (Linux; Android 14; Pixel 8) Chrome/131.0 Mobile Safari/537.36",
+      configurable: true,
+    });
+    try {
+      const { release } = await holdControl();
+      await act(async () =>
+        window.dispatchEvent(new PointerEvent("pointermove", { pointerType: "mouse" })),
+      );
+      await visibility("hidden");
+      await stayAway(30_000);
+      await leave();
+      expect(release).not.toHaveBeenCalled();
+      expect(recallOpenComputer()).toBe("bot-1");
+    } finally {
+      Reflect.deleteProperty(navigator, "userAgent");
+    }
+  });
+
+  it("keeps control and the open computer when a phone throws away a background page", async () => {
+    onPhone();
+    const { release } = await holdControl();
+    await visibility("hidden");
+    await stayAway(30_000);
+    await leave();
+    expect(release).not.toHaveBeenCalled();
+    expect(recallOpenComputer()).toBe("bot-1");
+  });
 });
 
 it("keeps control when the server refuses I'm done, and hands it back on close", async () => {

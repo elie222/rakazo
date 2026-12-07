@@ -23,6 +23,12 @@ import {
   screenFrameMessage,
   screenFrameStarted,
 } from "../../../lib/computers/computer-screen";
+import {
+  recallScreenView,
+  rememberScreenView,
+  screenViewMessage,
+} from "../../../lib/computers/computer-session";
+import { answerScreenGestures } from "../../../lib/computers/screen-gestures";
 import type { createSpaceRpc } from "../../../lib/query/rpc";
 import { screenReadLoaded } from "../../../lib/query/thread-events";
 import { useEventListener } from "../../../lib/use-event-listener";
@@ -227,11 +233,25 @@ export function useComputerState({
     // Whether the reporting screen is connected, so a read deadline that lands on a
     // reconnected screen leaves it showing instead of replacing it with the error.
     let screenConnected = false;
+    // A frame takes back the zoom and position once, when it first connects.
+    let viewRestored = false;
     const stopped = new AbortController();
     const onMessage = (event: MessageEvent) => {
       if (event.source !== screenFrame.contentWindow) return;
+      const view = screenViewMessage(event.data);
+      if (view) {
+        // A frame reports its starting fit before it connects; that must not replace the zoom
+        // it is about to get back.
+        if (viewRestored) rememberScreenView(computerBotIdRef.current, view);
+        return;
+      }
       const message = screenFrameMessage(event.data);
       if (!message) return;
+      if (message.rakazoScreen === "connected" && !viewRestored) {
+        viewRestored = true;
+        const saved = recallScreenView(computerBotIdRef.current);
+        if (saved) screenFrame.contentWindow?.postMessage({ rakazoScreenViewRestore: saved }, "*");
+      }
       if (message.rakazoScreen !== "loading" && message.rakazoScreen !== "connecting") {
         setHeldScreen(null);
       }
@@ -373,6 +393,13 @@ export function useComputerState({
       document.removeEventListener("focusin", onFocusIn);
     };
   }, [screenFrame, screenUrl]);
+  // The screen page cannot keep its Scroll settings, so they are kept here for every computer, and
+  // each frame that can take them gets them back as it loads.
+  useEventListener(screenFrame ? window : null, "message", (event) => {
+    const frameWindow = screenFrame?.contentWindow;
+    if (!frameWindow || event.source !== frameWindow) return;
+    answerScreenGestures(event.data, frameWindow);
+  });
   useEffect(() => {
     // Each single-use frame is keyed by its URL, so it loads exactly one sign-in.
     const { url: frameUrl, singleUseSignIn } = screenRef.current;

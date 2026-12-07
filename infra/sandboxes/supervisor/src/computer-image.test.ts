@@ -14,7 +14,7 @@ import {
   IMAGE_PROGRESS_IDLE_MS,
   MAX_PROGRESS_LINE,
 } from "./computer-image.js";
-import { COMPUTER_IMAGE_CONTEXT_FILES } from "./computer-spec.js";
+import { COMPUTER_IMAGE_CONTEXT_FILES } from "./computer-image-files.js";
 
 const context = path.resolve(import.meta.dirname, "../../computer");
 const noContext = path.join(import.meta.dirname, "no-such-computer-context");
