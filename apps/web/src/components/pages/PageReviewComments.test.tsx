@@ -81,6 +81,7 @@ describe("PageReviewComments date locale", () => {
                 id: "page-1",
                 title: "Plan",
                 code: "",
+                images: {},
                 version: 1,
                 currentVersion: 1,
                 owner: true,
