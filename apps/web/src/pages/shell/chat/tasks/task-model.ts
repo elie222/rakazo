@@ -1,5 +1,5 @@
 import type { GroupMember, ThreadMessage } from "@rakazo/contracts";
-import { helperCardState, mentionedGroupBotIds } from "@rakazo/core";
+import { helperCardState } from "@rakazo/core";
 import { createContext, use, useCallback, useState } from "react";
 
 export type HelperBlock = Extract<ThreadMessage["blocks"][number], { kind: "subagent" }>;
@@ -28,12 +28,10 @@ export type TaskThread = {
   run: TaskRunState;
   /** The user's message the helper was started for; "Show in chat" goes to it. */
   root?: ThreadMessage;
-  /** The user's replies to the helper and the bot's answer to each, oldest first. */
+  /** The user's replies to the helper's card, oldest first. */
   replies: ThreadMessage[];
   /** A question the running helper put to the user in the chat, still unanswered. */
   ask?: ThreadMessage;
-  /** Pictures, files and pages from the thread's answers, oldest first. */
-  outputs: TaskOutput[];
   createdAt: string;
   /** When the card last changed: when it finished, or its latest progress. */
   cardAt: string;
@@ -57,10 +55,6 @@ export function displayState(
   return resolved.has(task.agentId) ? "done" : "review";
 }
 
-function hasText(message: ThreadMessage) {
-  return message.blocks.some((block) => block.kind === "text" && block.text.trim());
-}
-
 function hasPendingAsk(message: ThreadMessage) {
   return message.blocks.some(
     (block) =>
@@ -68,18 +62,8 @@ function hasPendingAsk(message: ThreadMessage) {
   );
 }
 
-type HandoffBlock = Extract<ThreadMessage["blocks"][number], { kind: "handoff" }>;
-
-export function isHandoff(block: ThreadMessage["blocks"][number]): block is HandoffBlock {
-  return block.kind === "handoff";
-}
-
 export function isOutput(block: ThreadMessage["blocks"][number]): block is TaskOutput {
   return block.kind === "image" || block.kind === "file" || block.kind === "page";
-}
-
-function isChatOnly(block: ThreadMessage["blocks"][number]) {
-  return block.kind === "chart" || block.kind === "products" || block.kind === "app";
 }
 
 /** A bot in a chat with several bots, for marking whose task is whose. */
@@ -93,89 +77,29 @@ export type TaskBot = {
 };
 
 /**
- * The bots a user's message wakes, as the server picks them: in a chat with several bots, the
- * ones it names, else the one whose message it replies to, else all of them.
- */
-function wokenBots(
-  message: ThreadMessage,
-  members: readonly TaskBot[],
-  byId: ReadonlyMap<string, ThreadMessage>,
-): Set<string> | null {
-  if (members.length < 2) return null;
-  const named = mentionedGroupBotIds({
-    text: messageText(message),
-    members: members.map((member) => ({ id: member.id, name: member.name })),
-  });
-  if (named.length) return new Set(named);
-  const parent = message.replyToMessageId ? byId.get(message.replyToMessageId) : undefined;
-  const replied = parent?.role === "bot" ? parent.botId : undefined;
-  if (replied && members.some((member) => member.id === replied)) return new Set([replied]);
-  return null;
-}
-
-/** A user's reply to a task, waiting for the bot's answer. */
-type WaitingReply = {
-  task: TaskThread;
-  bots: Set<string> | null;
-  /** The run each bot answered from first. */
-  runs: Map<string, string>;
-};
-
-function waitsOnBot(entry: WaitingReply, botId: string | undefined) {
-  return !entry.bots || !botId || entry.bots.has(botId);
-}
-
-/**
- * A reply is answered by the first run its bot answers it from: that run's messages are the
- * answer, and a later run of the same bot answers something else, so the reply stops waiting.
- */
-function settleWaiting(waiting: WaitingReply[], botId: string | undefined, runId: string) {
-  const key = botId ?? "";
-  for (;;) {
-    const index = waiting.findIndex((entry) => waitsOnBot(entry, botId));
-    const entry = waiting[index];
-    if (!entry) return;
-    const first = entry.runs.get(key);
-    if (!first) {
-      entry.runs.set(key, runId);
-      return;
-    }
-    if (first === runId) return;
-    if (entry.bots && botId && entry.bots.size > 1) entry.bots.delete(botId);
-    else waiting.splice(index, 1);
-  }
-}
-
-/**
  * Every helper in a chat, newest first. A running helper's live card and the saved message that
- * replaces it have different ids, so the agent id is what ties them together.
- *
- * In a chat with several bots each task is its bot's: `members` lets the replies be told apart.
- * A user message that replies to a helper's card belongs to its thread, and so do the messages of
- * the run that answers it: the first run of a bot that message woke, whatever else came between.
+ * replaces it have different ids, so the agent id is what ties them together. A user message that
+ * replies to a helper's card is a reply in its thread.
  */
-export function collectTaskThreads(
-  messages: readonly ThreadMessage[],
-  members: readonly TaskBot[] = [],
-): TaskThread[] {
-  const byId = new Map(messages.map((message) => [message.id, message]));
+export function collectTaskThreads(messages: readonly ThreadMessage[]): TaskThread[] {
   const byAgent = new Map<string, TaskThread>();
-  // The user message that could have started each bot's next helper, and the runs that bot has
-  // posted from since: a helper started from a second run came from something else, like a routine.
-  const lastUser = new Map<string | undefined, { message: ThreadMessage; runs: Set<string> }>();
-  const anyBot = members.length < 2;
+  // The user message that could have started a helper, and the runs each bot has posted from
+  // since: a helper started from a bot's second run came from something else, like a routine.
+  let lastUser: ThreadMessage | undefined;
+  const runsSince = new Map<string, Set<string>>();
   for (const message of messages) {
     if (message.role === "user") {
-      const woken = wokenBots(message, members, byId);
-      const keys = anyBot ? [undefined] : woken ? [...woken] : members.map((m) => m.id);
-      for (const key of keys) lastUser.set(key, { message, runs: new Set() });
+      lastUser = message;
+      runsSince.clear();
       continue;
     }
-    if (message.runId) lastUser.get(anyBot ? undefined : message.botId)?.runs.add(message.runId);
+    const botKey = message.botId ?? "";
+    const runs = runsSince.get(botKey) ?? new Set<string>();
+    runsSince.set(botKey, runs);
+    if (message.runId) runs.add(message.runId);
     for (const block of message.blocks) {
       if (block.kind !== "subagent") continue;
       const previous = byAgent.get(block.agentId);
-      const start = lastUser.get(anyBot ? undefined : message.botId);
       byAgent.delete(block.agentId);
       byAgent.set(block.agentId, {
         agentId: block.agentId,
@@ -185,9 +109,8 @@ export function collectTaskThreads(
           : (previous?.messageId ?? message.id),
         botId: message.botId ?? previous?.botId,
         run: taskThreadState(block),
-        root: previous ? previous.root : start && start.runs.size < 2 ? start.message : undefined,
+        root: previous ? previous.root : runs.size < 2 ? lastUser : undefined,
         replies: [],
-        outputs: [],
         createdAt: previous?.createdAt ?? message.createdAt,
         cardAt: message.createdAt,
         updatedAt: message.createdAt,
@@ -196,7 +119,15 @@ export function collectTaskThreads(
   }
   const byMessage = new Map<string, TaskThread>();
   for (const task of byAgent.values()) if (task.messageId) byMessage.set(task.messageId, task);
-  // A helper asks from a run that posts nothing else here, so its messages never answer a reply.
+  for (const message of messages) {
+    const parent = message.replyToMessageId ? byMessage.get(message.replyToMessageId) : undefined;
+    if (message.role !== "user" || !parent) continue;
+    parent.replies.push(message);
+    if (message.createdAt > parent.updatedAt) parent.updatedAt = message.createdAt;
+  }
+  // A helper asks from its own run, which posts nothing else to this chat, so an open question
+  // from a run with no other message here is a helper's. It is matched only while exactly one of
+  // that bot's helpers was working when it came, since the question does not say which asked.
   const turnRuns = new Set(
     messages.flatMap((message) =>
       message.runId && !message.blocks.every((block) => block.kind === "ask")
@@ -204,55 +135,6 @@ export function collectTaskThreads(
         : [],
     ),
   );
-  // Replies waiting for their answer, oldest first, and the runs that answered one.
-  const waiting: WaitingReply[] = [];
-  const answering = new Map<string, TaskThread>();
-  for (const message of messages) {
-    if (message.role === "user") {
-      const parent = message.replyToMessageId ? byMessage.get(message.replyToMessageId) : undefined;
-      if (!parent) continue;
-      parent.replies.push(message);
-      const named = wokenBots(message, members, byId);
-      waiting.push({
-        task: parent,
-        bots: named ?? (parent.botId && !anyBot ? new Set([parent.botId]) : null),
-        runs: new Map(),
-      });
-      continue;
-    }
-    if (message.role !== "bot") continue;
-    if (message.runId && turnRuns.has(message.runId) && !answering.has(message.runId)) {
-      settleWaiting(waiting, message.botId, message.runId);
-    }
-    // Cards the thread cannot draw stay in the chat, whole, for the next message to answer.
-    if (message.blocks.some(isChatOnly)) continue;
-    const handoff = message.blocks.find(isHandoff);
-    if (!handoff && !hasText(message) && !message.blocks.some(isOutput)) continue;
-    let task = message.runId ? answering.get(message.runId) : undefined;
-    if (!task) {
-      const index = waiting.findIndex((entry) => waitsOnBot(entry, message.botId));
-      const entry = waiting[index];
-      if (!entry) continue;
-      task = entry.task;
-      if (message.runId) answering.set(message.runId, task);
-      // A reply that woke several bots waits for each of them.
-      if (entry.bots && message.botId && entry.bots.size > 1) entry.bots.delete(message.botId);
-      else waiting.splice(index, 1);
-    }
-    task.replies.push(message);
-    // A bot that hands the reply on to another bot in the group leaves the answer to that bot.
-    if (handoff) waiting.push({ task, bots: new Set([handoff.toBotId]), runs: new Map() });
-  }
-  for (const task of byAgent.values()) {
-    const last = task.replies.at(-1);
-    if (last && last.createdAt > task.updatedAt) task.updatedAt = last.createdAt;
-    task.outputs = task.replies.flatMap((reply) =>
-      reply.role === "bot" ? reply.blocks.filter(isOutput) : [],
-    );
-  }
-  // A helper asks from its own run, which posts nothing else to this chat, so an open question
-  // from a run with no other message here is a helper's. It is matched only while exactly one of
-  // that bot's helpers was working when it came, since the question does not say which asked.
   for (const message of messages) {
     if (message.role !== "bot" || !message.runId || turnRuns.has(message.runId)) continue;
     if (!hasPendingAsk(message)) continue;
@@ -360,11 +242,6 @@ export function withoutTaskMessages<
   };
 }
 
-/** Messages that live in a task's thread rather than in the chat. */
-export function taskThreadReplyIds(tasks: readonly TaskThread[]): Set<string> {
-  return new Set(tasks.flatMap((task) => task.replies.map((reply) => reply.id)));
-}
-
 function plainLines(text: string) {
   return text
     .split("\n")
@@ -376,15 +253,6 @@ function plainLines(text: string) {
         .trim(),
     )
     .filter(Boolean);
-}
-
-/** The current step: the latest progress while working, else the result's first line. */
-export function taskStatusLine(block: HelperBlock): string {
-  const line =
-    block.status === "running"
-      ? taskSteps(block).at(-1)?.text
-      : plainLines(helperCardState(block).body)[0];
-  return line ?? block.task;
 }
 
 export type TaskStep = { text: string; state: "done" | "current" | "next"; note?: string };
@@ -408,16 +276,6 @@ export function taskSteps(block: HelperBlock): TaskStep[] {
     const state = last && run === "working" ? "current" : last && run !== "done" ? "next" : "done";
     return notes.length ? { text, state, note: notes.join(" ") } : { text, state };
   });
-}
-
-/** The result's opening paragraph, which the chat shows under the thread's row. */
-export function taskResultLead(block: HelperBlock): string {
-  if (taskThreadState(block) !== "done") return "";
-  return (
-    helperCardState(block)
-      .body.trim()
-      .split(/\n\s*\n/)[0] ?? ""
-  );
 }
 
 const RESOLVED_KEY = "rakazo:resolved-tasks";

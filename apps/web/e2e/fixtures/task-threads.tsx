@@ -19,7 +19,6 @@ import {
   collectTaskThreads,
   needsYouCount,
   TaskThreadsContext,
-  taskThreadReplyIds,
   useResolvedTasks,
 } from "../../src/pages/shell/chat/tasks/task-model";
 import { TaskThreadsPanel } from "../../src/pages/shell/chat/tasks/task-threads-panel";
@@ -426,17 +425,16 @@ function TaskThreadsShot() {
   const findInputRef = useRef<HTMLInputElement>(null);
   const [panel, setPanel] = useState<Panel>(params.get("panel") === "tasks" ? "tasks" : null);
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(params.get("task"));
-  const tasks = useMemo(() => collectTaskThreads(messages, members), []);
+  const tasks = useMemo(() => collectTaskThreads(messages), []);
   const taskById = useMemo(() => new Map(tasks.map((task) => [task.agentId, task])), [tasks]);
   const layout = useMemo(() => chatTaskLayout(messages, tasks), [tasks]);
   const transcript = useMemo(() => {
-    const inThreads = baseline ? new Set<string>() : taskThreadReplyIds(tasks);
-    if (!baseline) for (const id of layout.hidden) inThreads.add(id);
+    const hidden = baseline ? new Set<string>() : layout.hidden;
     return foldPeerReplies(
-      messages.filter((item) => !inThreads.has(item.id)),
+      messages.filter((item) => !hidden.has(item.id)),
       { includePeerReceipts: true },
     );
-  }, [tasks, layout]);
+  }, [layout]);
   const [resolvedTasks, toggleResolved] = useResolvedTasks();
   const taskThreads = useMemo(
     () => ({

@@ -6,7 +6,6 @@ import {
   chatTaskLayout,
   collectTaskThreads,
   needsYouCount,
-  taskThreadReplyIds,
   useResolvedTasks,
   withoutTaskMessages,
 } from "./task-model";
@@ -44,7 +43,7 @@ export function useShellTasks<
     );
     return groupTaskBots(group, owners, [...bots, ...archivedBots]);
   }, [messages, group, bots, archivedBots]);
-  const tasks = useMemo(() => collectTaskThreads(messages ?? [], taskBots), [messages, taskBots]);
+  const tasks = useMemo(() => collectTaskThreads(messages ?? []), [messages]);
   const taskById = useMemo(() => new Map(tasks.map((task) => [task.agentId, task])), [tasks]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [resolved, toggleResolved] = useResolvedTasks();
@@ -62,13 +61,11 @@ export function useShellTasks<
     }),
     [panel, selectedId, setPanel, resolved, taskById, layout],
   );
-  // Replies to a helper live in its thread, and a task shares its line with the others its
-  // message started, so the chat leaves those messages out.
-  const chatTranscript = useMemo(() => {
-    const inThreads = taskThreadReplyIds(tasks);
-    for (const id of layout.hidden) inThreads.add(id);
-    return withoutTaskMessages(transcript, inThreads);
-  }, [tasks, layout, transcript]);
+  // A task shares its line with the others its message started, so the chat leaves those cards out.
+  const chatTranscript = useMemo(
+    () => withoutTaskMessages(transcript, layout.hidden),
+    [layout, transcript],
+  );
   return {
     tasks,
     taskBots,

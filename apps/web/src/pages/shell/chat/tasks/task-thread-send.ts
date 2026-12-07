@@ -1,3 +1,4 @@
+import { t } from "@lingui/core/macro";
 import type { Bot, Group } from "@rakazo/contracts";
 import { inferAttachmentMimeType, newClientId } from "@rakazo/core";
 import { prepareImage } from "../../../../lib/composer/prepare-image";
@@ -20,19 +21,25 @@ const chatKey = (target: Target) => ("groupId" in target ? target.groupId : targ
 const uploadIds = new WeakMap<File, string>();
 
 /**
- * Sends a message from the tasks panel: its files go up first, as the chat's composer sends
- * them, then the words with them, as a reply to a task's card when one is given.
+ * Sends a reply from a task's thread: its files go up first, as the chat's composer sends them,
+ * then the words with them, as the answer to the task's open question or else a reply to its card.
  */
 export async function sendTaskMessage(
   rpc: RpcClient,
   target: Target,
-  input: { text: string; files: readonly File[]; replyToMessageId?: string; clientNonce: string },
+  input: {
+    text: string;
+    files: readonly File[];
+    task: Pick<TaskThread, "messageId" | "ask">;
+    clientNonce: string;
+  },
   spaceId: string | null,
 ) {
+  const replyToMessageId = input.task.ask?.id ?? input.task.messageId;
   const artifactIds: string[] = [];
   for (const picked of input.files) {
     const mimeType = inferAttachmentMimeType(picked.name, picked.type);
-    if (!mimeType) throw new Error(`Unsupported file type: ${picked.name}`);
+    if (!mimeType) throw new Error(t`Unsupported file type: ${picked.name}`);
     const file = await prepareImage(picked);
     const uploadId = uploadIds.get(picked) ?? newClientId();
     uploadIds.set(picked, uploadId);
@@ -48,7 +55,9 @@ export async function sendTaskMessage(
     ...target,
     text: input.text,
     ...(artifactIds.length ? { artifactIds } : {}),
-    ...(input.replyToMessageId ? { replyToMessageId: input.replyToMessageId } : {}),
+    ...(replyToMessageId ? { replyToMessageId } : {}),
+    // As from the composer: a recipient that cannot read an image refuses it before it is sent.
+    imageHandling: "confirm",
     clientNonce: input.clientNonce,
   });
 }

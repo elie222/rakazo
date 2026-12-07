@@ -6,6 +6,7 @@ vi.mock("../../../../lib/composer/prepare-image", () => ({
 const uploadArtifactFile = vi.hoisted(() => vi.fn(async () => ({ id: "artifact-1" })));
 vi.mock("../../../../lib/pages/artifact-open", () => ({ uploadArtifactFile }));
 
+import type { ThreadMessage } from "@rakazo/contracts";
 import type { RpcClient } from "../../../../lib/query/rpc";
 import { groupTaskBots, sendTaskMessage, taskTarget } from "./task-thread-send";
 
@@ -41,7 +42,7 @@ describe("sendTaskMessage", () => {
       {
         text: "Here's the receipt",
         files: [new File(["abc"], "receipt.pdf", { type: "application/pdf" })],
-        replyToMessageId: "card-1",
+        task: { messageId: "card-1" },
         clientNonce: "draft-1",
       },
       "space-1",
@@ -58,9 +59,23 @@ describe("sendTaskMessage", () => {
         text: "Here's the receipt",
         artifactIds: ["artifact-1"],
         replyToMessageId: "card-1",
+        imageHandling: "confirm",
         clientNonce: "draft-1",
       }),
     );
+  });
+
+  it("answers the task's open question rather than its card", async () => {
+    const send = vi.fn(async (_input: object) => ({ ok: true }));
+    const rpc = { threads: { send } } as unknown as RpcClient;
+    const ask = { id: "question-1" } as ThreadMessage;
+    await sendTaskMessage(
+      rpc,
+      { botId: "b" },
+      { text: "Window, please", files: [], task: { messageId: "card-1", ask }, clientNonce: "d" },
+      null,
+    );
+    expect(send.mock.calls[0]?.[0]).toMatchObject({ replyToMessageId: "question-1" });
   });
 
   it("sends words alone without asking for an upload", async () => {
@@ -70,7 +85,7 @@ describe("sendTaskMessage", () => {
     await sendTaskMessage(
       rpc,
       { botId: "b" },
-      { text: "Book it", files: [], clientNonce: "draft-2" },
+      { text: "Book it", files: [], task: {}, clientNonce: "draft-2" },
       null,
     );
     expect(uploadArtifactFile).not.toHaveBeenCalled();
@@ -100,14 +115,14 @@ describe("sendTaskMessage retries", () => {
       sendTaskMessage(
         rpc,
         { botId: "b" },
-        { text: "Here", files: [file], clientNonce: "draft-3" },
+        { text: "Here", files: [file], task: {}, clientNonce: "draft-3" },
         null,
       ),
     ).rejects.toThrow("offline");
     await sendTaskMessage(
       rpc,
       { botId: "b" },
-      { text: "Here", files: [file], clientNonce: "draft-3" },
+      { text: "Here", files: [file], task: {}, clientNonce: "draft-3" },
       null,
     );
     const nonces = uploadArtifactFile.mock.calls.map((call) => (call as unknown[])[2]);

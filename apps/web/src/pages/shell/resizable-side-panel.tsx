@@ -38,7 +38,6 @@ export function ResizableSidePanel({
   onCoversChat,
   onOverlays,
   onEscape,
-  fullOnPhone = false,
 }: {
   open: boolean;
   panel: string;
@@ -48,8 +47,6 @@ export function ResizableSidePanel({
   onOverlays?: (overlays: boolean) => void;
   /** Closes the panel on Escape; left out for panels that may hold unsaved input. */
   onEscape?: () => void;
-  /** Fills the whole screen below the md breakpoint, like a pushed page, instead of a 384px sheet. */
-  fullOnPhone?: boolean;
   children: ReactNode;
 }) {
   const reservedLeadingPx = useBotsSidebarWidth();
@@ -76,11 +73,7 @@ export function ResizableSidePanel({
 
   const belowMd = viewportWidth < MD_BREAKPOINT;
   const chatWidth = belowMd ? viewportWidth : viewportWidth - reservedLeadingPx;
-  const panelWidth = belowMd
-    ? fullOnPhone
-      ? viewportWidth
-      : Math.min(viewportWidth, MOBILE_PANEL_MAX_WIDTH)
-    : width;
+  const panelWidth = belowMd ? Math.min(viewportWidth, MOBILE_PANEL_MAX_WIDTH) : width;
   const opener = useRef<Element | null>(null);
   useEffect(() => {
     if (open) {
@@ -145,7 +138,7 @@ export function ResizableSidePanel({
       data-panel={panel}
       data-overlay={overlay || undefined}
       style={{ "--panel-width": `${width}px` } as CSSProperties}
-      className={`absolute inset-y-0 end-0 z-20 flex min-h-0 shrink-0 flex-col overflow-hidden bg-background focus:outline-none ${overlay ? "md:absolute" : "md:relative"} ${dragging ? "" : "transition-[width] duration-150 ease-out motion-reduce:transition-none"} ${open ? `w-full md:w-(--panel-width) md:max-w-none md:border-s md:border-sidebar-border ${fullOnPhone ? "" : "max-w-[384px] border-s border-sidebar-border"}` : "pointer-events-none w-0"}`}
+      className={`absolute inset-y-0 end-0 z-20 flex min-h-0 shrink-0 flex-col overflow-hidden bg-background focus:outline-none ${overlay ? "md:absolute" : "md:relative"} ${dragging ? "" : "transition-[width] duration-150 ease-out motion-reduce:transition-none"} ${open ? "w-full max-w-[384px] border-s border-sidebar-border md:w-(--panel-width) md:max-w-none" : "pointer-events-none w-0"}`}
     >
       {open ? (
         <hr

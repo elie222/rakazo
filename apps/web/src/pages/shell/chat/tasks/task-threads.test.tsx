@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import type { ThreadMessage } from "@rakazo/contracts";
+import { deferred } from "@rakazo/core/test-async";
 import type { ReactNode } from "react";
 import { act } from "react";
 import { flushSync } from "react-dom";
@@ -30,7 +31,6 @@ vi.mock("@rakazo/chat-ui/web", () => ({
 }));
 
 import { SubagentCard } from "../../../../components/messages/SubagentCard";
-import { PagesProvider } from "../../../../lib/pages/pages";
 import type { TaskBot, TaskThread } from "./task-model";
 import {
   chatTaskLayout,
@@ -38,9 +38,7 @@ import {
   displayState,
   needsYouCount,
   TaskThreadsContext,
-  taskStatusLine,
   taskSteps,
-  taskThreadReplyIds,
   withoutTaskMessages,
 } from "./task-model";
 import { TaskThreadsPanel } from "./task-threads-panel";
@@ -172,23 +170,12 @@ describe("collectTaskThreads", () => {
     // The helper with the latest activity comes first.
     expect(tasks.map((task) => task.agentId)).toEqual(["agent-1", "agent-2"]);
     expect(tasks[0]?.root?.id).toBe("ask");
-    expect(tasks[0]?.replies.map((reply) => reply.id)).toEqual(["r1", "a1"]);
-    expect(tasks[0]?.updatedAt).toBe("2027-03-02T09:20:30.000Z");
-    expect([...taskThreadReplyIds(tasks)]).toEqual(["r1", "a1"]);
+    expect(tasks[0]?.replies.map((reply) => reply.id)).toEqual(["r1"]);
+    expect(tasks[0]?.updatedAt).toBe("2027-03-02T09:20:00.000Z");
   });
 });
 
-describe("taskStatusLine and taskSteps", () => {
-  it("shows the latest progress while working and the result's first line after", () => {
-    expect(taskStatusLine(helper())).toBe("Checking the connection");
-    expect(
-      taskStatusLine(
-        helper({ status: "completed", result: "**Casa do Largo** fits best\n\n- Other" }),
-      ),
-    ).toBe("Casa do Largo fits best");
-    expect(taskStatusLine(helper({ progress: undefined }))).toBe("Find flights to Lisbon");
-  });
-
+describe("taskSteps", () => {
   it("marks every progress line done except the one under way", () => {
     expect(taskSteps(helper())).toEqual([
       { text: "Compared 14 fares", state: "done" },
@@ -436,148 +423,44 @@ const user = (id: string, text: string, replyToMessageId?: string): ThreadMessag
 const words = (text: string) => [{ kind: "text" as const, text }];
 const card = (bot: TaskBot, id: string, agentId: string, overrides: Partial<HelperBlock> = {}) =>
   from(bot, undefined, [helper({ agentId, name: agentId, ...overrides })], id);
-const replyIds = (task: TaskThread | undefined) => task?.replies.map((reply) => reply.id);
 
 describe("task threads with several bots", () => {
-  it("keeps each task with the bot that started it and its own user message", () => {
-    const tasks = collectTaskThreads(
-      [
-        user("ask", "@Chief book flights, @Scout find dinner"),
-        from(chief, "r1", words("On flights")),
-        card(chief, "c-flights", "flights"),
-        user("other", "@Scout also the museum"),
-        from(scout, "r2", words("On dinner")),
-        card(scout, "c-dinner", "dinner"),
-      ],
-      members,
-    );
+  it("keeps each task with the bot that started it and the user message before it", () => {
+    const tasks = collectTaskThreads([
+      user("ask", "@Chief book flights, @Scout find dinner"),
+      from(chief, "r1", words("On flights")),
+      card(chief, "c-flights", "flights"),
+      user("other", "@Scout also the museum"),
+      from(scout, "r2", words("On dinner")),
+      card(scout, "c-dinner", "dinner"),
+    ]);
     const byId = new Map(tasks.map((task) => [task.agentId, task]));
     expect(byId.get("flights")?.botId).toBe("chief");
     expect(byId.get("flights")?.root?.id).toBe("ask");
-    // The second message named only Scout, so Scout's task started from it, Chief's did not.
+    // Scout's task started after the second message, Chief's before it.
     expect(byId.get("dinner")?.botId).toBe("scout");
     expect(byId.get("dinner")?.root?.id).toBe("other");
   });
 
-  it("takes a reply's answer from the task's own bot, not another bot speaking meanwhile", () => {
-    const tasks = collectTaskThreads(
-      [
-        user("ask", "Plan Lisbon"),
-        card(chief, "c-flights", "flights"),
-        user("reply", "Mornings only", "c-flights"),
-        from(scout, "r9", words("Unrelated news from Scout"), "scout-chat"),
-        from(chief, "r2", words("Got it, mornings only"), "chief-answer"),
-        from(
-          chief,
-          "r2",
-          [
-            {
-              kind: "file",
-              artifactId: "a1",
-              mimeType: "application/pdf",
-              name: "Fares.pdf",
-              size: 10,
-            },
-          ],
-          "chief-file",
-        ),
-        from(chief, "r3", words("A later chat message"), "chief-later"),
-      ],
-      members,
-    );
-    const flights = tasks.find((task) => task.agentId === "flights");
-    expect(replyIds(flights)).toEqual(["reply", "chief-answer", "chief-file"]);
-    expect(flights?.outputs.map((output) => output.kind)).toEqual(["file"]);
-    expect(taskThreadReplyIds(tasks).has("scout-chat")).toBe(false);
-    expect(taskThreadReplyIds(tasks).has("chief-later")).toBe(false);
-  });
-
-  it("brings another bot into a thread when the reply names it", () => {
-    const tasks = collectTaskThreads(
-      [
-        user("ask", "Plan Lisbon"),
-        card(chief, "c-hotel", "hotel", { status: "completed", result: "Casa do Largo" }),
-        user("reply", "@Scout any dinner near it?", "c-hotel"),
-        from(chief, "r5", words("Chief speaking in the chat"), "chief-chat"),
-        from(scout, "r6", words("Taberna da Rua, four minutes away"), "scout-answer"),
-      ],
-      members,
-    );
-    expect(replyIds(tasks.find((task) => task.agentId === "hotel"))).toEqual([
-      "reply",
-      "scout-answer",
-    ]);
-  });
-
-  it("follows a hand-off from the task's bot to the bot it hands to", () => {
-    const tasks = collectTaskThreads(
-      [
-        user("ask", "Plan Lisbon"),
-        card(chief, "c-hotel", "hotel", { status: "completed", result: "Casa do Largo" }),
-        user("reply", "Find dinner nearby", "c-hotel"),
-        from(
-          chief,
-          "r5",
-          [
-            {
-              kind: "handoff",
-              fromBotId: "chief",
-              toBotId: "scout",
-              text: "Dinner near Casa do Largo",
-            },
-          ],
-          "handoff",
-        ),
-        from(scout, "r6", words("Taberna da Rua"), "scout-answer"),
-      ],
-      members,
-    );
-    expect(replyIds(tasks[0])).toEqual(["reply", "handoff", "scout-answer"]);
-  });
-
-  it("answers two open replies in order when two bots work at once", () => {
-    const tasks = collectTaskThreads(
-      [
-        user("ask", "Plan Lisbon"),
-        card(chief, "c-flights", "flights"),
-        card(scout, "c-dinner", "dinner"),
-        user("to-chief", "Mornings only", "c-flights"),
-        user("to-scout", "Fish, please", "c-dinner"),
-        from(scout, "rs", words("Fish it is"), "scout-answer"),
-        from(chief, "rc", words("Mornings only"), "chief-answer"),
-      ],
-      members,
-    );
-    const byId = new Map(tasks.map((task) => [task.agentId, task]));
-    expect(replyIds(byId.get("flights"))).toEqual(["to-chief", "chief-answer"]);
-    expect(replyIds(byId.get("dinner"))).toEqual(["to-scout", "scout-answer"]);
-  });
-
   it("gives a task started by a later run, like a routine, no user message to start from", () => {
-    const tasks = collectTaskThreads(
-      [
-        user("ask", "Morning"),
-        from(chief, "r1", words("Good morning")),
-        from(chief, "routine", words("Your daily check")),
-        card(chief, "c-check", "check"),
-      ],
-      members,
-    );
+    const tasks = collectTaskThreads([
+      user("ask", "Morning"),
+      from(chief, "r1", words("Good morning")),
+      from(chief, "routine", words("Your daily check")),
+      card(chief, "c-check", "check"),
+    ]);
     expect(tasks[0]?.root).toBeUndefined();
   });
 
   it("matches a helper's open question only to that bot's one working task", () => {
     const ask = (bot: TaskBot) =>
       from(bot, `helper-${bot.id}`, [{ kind: "ask", text: "Counter seat ok?", status: "pending" }]);
-    const both = collectTaskThreads(
-      [
-        user("ask", "Plan Lisbon"),
-        card(chief, "c-flights", "flights"),
-        card(scout, "c-dinner", "dinner"),
-        ask(scout),
-      ],
-      members,
-    );
+    const both = collectTaskThreads([
+      user("ask", "Plan Lisbon"),
+      card(chief, "c-flights", "flights"),
+      card(scout, "c-dinner", "dinner"),
+      ask(scout),
+    ]);
     const byId = new Map(both.map((task) => [task.agentId, task]));
     expect(byId.get("dinner")?.ask).toBeDefined();
     expect(byId.get("flights")?.ask).toBeUndefined();
@@ -621,24 +504,21 @@ describe("task steps", () => {
 
 describe("TaskThreadsPanel with several bots", () => {
   const removed: TaskBot = { id: "atlas", name: "Atlas", color: "orange", removed: true };
-  const tasks = collectTaskThreads(
-    [
-      user("ask", "Plan Lisbon"),
-      card(chief, "c-flights", "flights", { name: "Flights" }),
-      card(scout, "c-dinner", "dinner", { name: "Dinner" }),
-      card(removed, "c-weather", "weather", {
-        name: "Weather",
-        status: "completed",
-        result: "Mild",
-      }),
-      card(chief, "c-packing", "packing", {
-        name: "Packing",
-        status: "completed",
-        result: "Layers",
-      }),
-    ],
-    [...members, removed],
-  );
+  const tasks = collectTaskThreads([
+    user("ask", "Plan Lisbon"),
+    card(chief, "c-flights", "flights", { name: "Flights" }),
+    card(scout, "c-dinner", "dinner", { name: "Dinner" }),
+    card(removed, "c-weather", "weather", {
+      name: "Weather",
+      status: "completed",
+      result: "Mild",
+    }),
+    card(chief, "c-packing", "packing", {
+      name: "Packing",
+      status: "completed",
+      result: "Layers",
+    }),
+  ]);
   const now = new Date("2027-03-02T10:00:00.000Z");
 
   it("marks each task's bot and filters by bot", async () => {
@@ -721,18 +601,15 @@ describe("TaskThreadsPanel with several bots", () => {
 
   it("points a task that waits on the user to its question in the chat", () => {
     const onShowInChat = vi.fn();
-    const waiting = collectTaskThreads(
-      [
-        card(scout, "c-dinner", "dinner"),
-        from(
-          scout,
-          "helper-run",
-          [{ kind: "ask", text: "Counter seat ok?", status: "pending" }],
-          "q",
-        ),
-      ],
-      members,
-    );
+    const waiting = collectTaskThreads([
+      card(scout, "c-dinner", "dinner"),
+      from(
+        scout,
+        "helper-run",
+        [{ kind: "ask", text: "Counter seat ok?", status: "pending" }],
+        "q",
+      ),
+    ]);
     const view = mount(
       <TaskThreadsPanel
         {...panel}
@@ -869,56 +746,7 @@ describe("a task's cards and replies", () => {
     view.unmount();
   });
 
-  it("does not take a later unrelated answer into the thread once the reply was answered elsewhere", () => {
-    const answered = (
-      id: string,
-      runId: string,
-      blocks: ThreadMessage["blocks"],
-      createdAt: string,
-    ) => ({
-      ...said(id, "bot", "", createdAt),
-      runId,
-      blocks,
-    });
-    const tasks = collectTaskThreads([
-      running,
-      said("reply", "user", "Mornings only", "2027-03-02T09:01:00.000Z", "msg-1"),
-      answered(
-        "card-2",
-        "run-1",
-        [helper({ agentId: "b", name: "Hotel" })],
-        "2027-03-02T09:02:00.000Z",
-      ),
-      said("later", "user", "What's the weather?", "2027-03-02T10:00:00.000Z"),
-      answered("weather", "run-2", [{ kind: "text", text: "Sunny" }], "2027-03-02T10:01:00.000Z"),
-    ]);
-    expect(tasks.find((task) => task.agentId === "a")?.replies.map((reply) => reply.id)).toEqual([
-      "reply",
-    ]);
-  });
-
-  it("keeps a reply's answer that comes after a card from the same run", () => {
-    const tasks = collectTaskThreads([
-      running,
-      said("reply", "user", "Mornings only", "2027-03-02T09:01:00.000Z", "msg-1"),
-      {
-        ...said("card-2", "bot", "", "2027-03-02T09:02:00.000Z"),
-        runId: "run-1",
-        blocks: [helper({ agentId: "b", name: "Hotel" })],
-      },
-      {
-        ...said("answer", "bot", "Got it", "2027-03-02T09:03:00.000Z"),
-        runId: "run-1",
-      },
-    ]);
-    expect(tasks.find((task) => task.agentId === "a")?.replies.map((reply) => reply.id)).toEqual([
-      "reply",
-      "answer",
-    ]);
-  });
-
-  it("shows the files a reader attached and opens a page a task made", () => {
-    const open = vi.fn();
+  it("shows the files a reader attached", () => {
     const messages: ThreadMessage[] = [
       running,
       {
@@ -933,29 +761,21 @@ describe("a task's cards and replies", () => {
           },
         ],
       },
-      {
-        ...said("answer", "bot", "", "2027-03-02T09:02:00.000Z"),
-        blocks: [{ kind: "page", pageId: "p1", version: 1, title: "Itinerary" }],
-      },
     ];
     const view = mount(
-      <PagesProvider value={{ open, session: {} as never }}>
-        <TaskThreadsPanel
-          {...panel}
-          tasks={collectTaskThreads(messages)}
-          selectedId="a"
-          artifactTarget={{ botId: "bot-1" }}
-        />
-      </PagesProvider>,
+      <TaskThreadsPanel
+        {...panel}
+        tasks={collectTaskThreads(messages)}
+        selectedId="a"
+        artifactTarget={{ botId: "bot-1" }}
+      />,
     );
     const rows = [
       ...view.container.querySelectorAll<HTMLButtonElement>(
         '[data-testid="task-thread-outputs"] button',
       ),
     ];
-    expect(rows.map((row) => row.textContent)).toEqual(["receipt.pdf", "Itinerary"]);
-    flushSync(() => rows[1]?.click());
-    expect(open).toHaveBeenCalledExactlyOnceWith("p1");
+    expect(rows.map((row) => row.textContent)).toEqual(["receipt.pdf"]);
     view.unmount();
   });
 
@@ -1074,7 +894,7 @@ describe("a task's cards and replies", () => {
     view.unmount();
   });
 
-  it("takes a task's replies out of folded groups as well as the chat", () => {
+  it("takes hidden task messages out of folded groups as well as the chat", () => {
     const chatOnly = said("keep", "bot", "Stays", "2027-03-02T09:03:00.000Z");
     const reply = said("reply", "user", "Mornings only", "2027-03-02T09:01:00.000Z", "msg-1");
     const transcript = {
@@ -1131,36 +951,24 @@ describe("a task's cards and replies", () => {
     again.unmount();
   });
 
-  it("shows what a handoff told the next bot", () => {
-    const tasks = collectTaskThreads([
-      running,
-      said("reply", "user", "Over to Scout", "2027-03-02T09:01:00.000Z", "msg-1"),
-      {
-        ...said("hand", "bot", "", "2027-03-02T09:02:00.000Z"),
-        blocks: [
-          { kind: "handoff", fromBotId: "bot-1", toBotId: "bot-2", text: "Book the museum" },
-        ],
-      },
-    ]);
-    const view = mount(<TaskThreadsPanel {...panel} tasks={tasks} selectedId="a" />);
-    expect(view.get("task-thread-detail")?.textContent).toContain("Book the museum");
-    view.unmount();
-  });
-
-  it("does not let a helper's question take a reply's answer", () => {
-    const tasks = collectTaskThreads([
-      running,
-      said("reply", "user", "Mornings only", "2027-03-02T09:01:00.000Z", "msg-1"),
-      {
-        ...said("ask", "bot", "", "2027-03-02T09:02:00.000Z"),
-        runId: "helper-run",
-        blocks: [{ kind: "ask", text: "Window seat?", status: "pending" }],
-      },
-      { ...said("answer", "bot", "Got it", "2027-03-02T09:03:00.000Z"), runId: "run-1" },
-    ]);
-    expect(tasks.find((task) => task.agentId === "a")?.replies.map((reply) => reply.id)).toEqual([
-      "reply",
-      "answer",
-    ]);
+  it("does not bring back a reply that was sent after its thread closed", async () => {
+    const sent = deferred<void>();
+    const tasks = collectTaskThreads([running]);
+    const open = () =>
+      mount(
+        <TaskThreadsPanel {...panel} tasks={tasks} selectedId="a" onReply={() => sent.promise} />,
+      );
+    const first = open();
+    const field = first.container.querySelector("textarea");
+    if (!field) throw new Error("no reply box");
+    type(field, "Mornings only");
+    flushSync(() =>
+      first.container.querySelector<HTMLButtonElement>('button[aria-label="Send"]')?.click(),
+    );
+    first.unmount();
+    await act(async () => sent.resolve());
+    const again = open();
+    expect(again.container.querySelector("textarea")?.value).toBe("");
+    again.unmount();
   });
 });

@@ -43,12 +43,7 @@ export function ShellTasksPanel({
       onReply={async (task, text, files, clientNonce) => {
         const target = taskTarget(chat, task);
         if (!target) return;
-        await sendTaskMessage(
-          rpc,
-          target,
-          { text, files, replyToMessageId: task.messageId, clientNonce },
-          spaceId,
-        );
+        await sendTaskMessage(rpc, target, { text, files, task, clientNonce }, spaceId);
         await bestEffort("refresh the chat after a task reply", onRefresh());
       }}
       voice={phoneCalls ? { transcribe: voiceStatus?.transcribe } : null}

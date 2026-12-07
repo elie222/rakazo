@@ -6,7 +6,8 @@ import { useEffect, useRef, useState } from "react";
 import { errorText } from "../../../../lib/query/user-error";
 import { HoldToTalkControls, HoldToTalkStrip, useHoldToTalk } from "../../composer/hold-to-talk";
 
-const drafts = new Map<string, { text: string; files: File[] }>();
+/** Unsent replies by thread, with the send name each one keeps until it is edited. */
+const drafts = new Map<string, { text: string; files: File[]; nonce: string }>();
 
 /** Hold-to-talk is offered where the account can dictate; transcribe picks the server's recognizer. */
 export type TaskVoice = { transcribe?: boolean };
@@ -32,14 +33,15 @@ export function ReplyBox({
   attachFiles?: boolean;
 }) {
   const { t } = useLingui();
-  const [text, setText] = useState(() => (draftKey && drafts.get(draftKey)?.text) || "");
-  const [files, setFiles] = useState<File[]>(() => (draftKey && drafts.get(draftKey)?.files) || []);
+  const [saved] = useState(() => (draftKey ? drafts.get(draftKey) : undefined));
+  const [text, setText] = useState(saved?.text ?? "");
+  const [files, setFiles] = useState<File[]>(saved?.files ?? []);
   const [sending, setSending] = useState(false);
   // One send per draft: retrying the same draft asks the server for the message it may already hold.
-  const draftNonce = useRef(newClientId());
+  const draftNonce = useRef(saved?.nonce ?? newClientId());
   useEffect(() => {
     if (!draftKey) return;
-    if (text || files.length) drafts.set(draftKey, { text, files });
+    if (text || files.length) drafts.set(draftKey, { text, files, nonce: draftNonce.current });
     else drafts.delete(draftKey);
   }, [draftKey, text, files]);
   // An edited draft is a different message, so it gets its own send name.
@@ -65,7 +67,10 @@ export function ReplyBox({
     if ((!value && files.length === 0) || !onSend || sending) return;
     setSending(true);
     try {
-      await onSend(value, files, draftNonce.current);
+      const nonce = draftNonce.current;
+      await onSend(value, files, nonce);
+      // The box may have closed while it sent, so the sent draft is dropped here, not by the effect.
+      if (draftKey && drafts.get(draftKey)?.nonce === nonce) drafts.delete(draftKey);
       draftNonce.current = newClientId();
       setText("");
       setFiles([]);

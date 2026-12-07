@@ -21,7 +21,7 @@ import { errorText } from "../../../../lib/query/user-error";
 import { useNearViewport } from "../../../../lib/use-near-viewport";
 import { Checklist, TypingDots } from "./task-checklist";
 import type { TaskOutput, TaskThread } from "./task-model";
-import { displayState, isHandoff, isOutput, messageText, taskSteps } from "./task-model";
+import { displayState, isOutput, messageText, taskSteps } from "./task-model";
 import {
   BotBubble,
   BotMark,
@@ -182,63 +182,18 @@ export function TaskThreadView({
     const previous = task.replies[i - 1];
     const gap =
       new Date(reply.createdAt).getTime() - new Date(previous?.createdAt ?? task.cardAt).getTime();
-    // In a chat with several bots, a reply from a bot other than the task's own says whose it is.
-    const replier =
-      reply.role === "bot" && owner && reply.botId !== owner.id
-        ? members?.find((member) => member.id === reply.botId)
-        : undefined;
     const text = messageText(reply);
     const made = reply.blocks.filter(isOutput);
-    const handoff = reply.blocks.find(isHandoff);
-    const handedTo = handoff ? members?.find((member) => member.id === handoff.toBotId) : undefined;
     return (
       <div key={reply.id} className="flex flex-col gap-2">
-        {reply.role === "user" && (!previous || gap > 5 * 60_000) ? (
+        {!previous || gap > 5 * 60_000 ? (
           <p className="pt-2 text-center text-label text-faint-foreground">
             {formatTimeSeparator(reply.createdAt, locale, labels)}
           </p>
         ) : null}
-        {replier ? (
-          <BotMark bot={replier} className="ps-1 text-body-sm text-muted-foreground" />
-        ) : null}
-        {handoff ? (
-          <>
-            <p
-              data-testid="task-thread-handoff"
-              className="flex items-center justify-center gap-1.5 py-1 text-body-sm text-muted-foreground"
-            >
-              {handedTo ? (
-                <Trans>
-                  Handed to <BotMark bot={handedTo} />
-                </Trans>
-              ) : (
-                <Trans>Handed to another bot</Trans>
-              )}
-            </p>
-            {handoff.text ? (
-              <p
-                className="px-6 text-center text-body-sm text-faint-foreground wrap-anywhere"
-                dir="auto"
-              >
-                {handoff.text}
-              </p>
-            ) : null}
-          </>
-        ) : reply.role === "user" ? (
-          text ? (
-            <UserBubble>{text}</UserBubble>
-          ) : null
-        ) : text ? (
-          <BotBubble>
-            <ChatMarkdown onOpenPage={openPage}>{text}</ChatMarkdown>
-          </BotBubble>
-        ) : null}
+        {text ? <UserBubble>{text}</UserBubble> : null}
         {made.length ? (
-          <OutputTiles
-            outputs={made}
-            target={artifactTarget}
-            className={reply.role === "user" ? "items-end" : undefined}
-          />
+          <OutputTiles outputs={made} target={artifactTarget} className="items-end" />
         ) : null}
       </div>
     );
