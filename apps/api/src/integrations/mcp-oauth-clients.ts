@@ -496,7 +496,7 @@ export async function prepareMcpOAuthClient(
 }
 
 /** Saves a prepared client; run it inside `persistPreparedSecret` so a refusal drops its secret. */
-export async function insertMcpOAuthClient(
+async function insertMcpOAuthClient(
   tx: Prisma.TransactionClient,
   actor: Actor,
   prepared: PreparedMcpOAuthClient,
