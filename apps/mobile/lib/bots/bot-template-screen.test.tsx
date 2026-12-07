@@ -15,7 +15,6 @@ const mocks = vi.hoisted(() => ({
   router: { push: vi.fn() },
   addToSearchInbox: vi.fn(),
   openFromSettingsSheet: vi.fn(),
-  templatesChanged: undefined as (() => unknown) | undefined,
 }));
 vi.mock("../layout/side-insets", () => ({ useSideInsets: () => ({}) }));
 vi.mock("../native/native", () => ({
@@ -44,22 +43,21 @@ vi.mock("../search/search-inbox", () => ({
 vi.mock("../settings/settings-sheet", () => ({
   openFromSettingsSheet: mocks.openFromSettingsSheet,
 }));
-vi.mock("../api/roster-signals", () => ({
-  useSpaceChanges: (kind: string, onChange: () => unknown) => {
-    if (kind === "botTemplates") mocks.templatesChanged = onChange;
-  },
-}));
 vi.mock("expo-router", () => ({
-  useIsFocused: () => mocks.focused,
   useFocusEffect: (effect: () => undefined | (() => void)) =>
     useEffect(() => (mocks.focused ? effect() : undefined), [effect, mocks.focused]),
   useLocalSearchParams: () => ({ id: "standup" }),
   useNavigation: () => ({ isFocused: () => mocks.focused }),
   useRouter: () => mocks.router,
 }));
-vi.mock("@rakazo/chat-ui/native", () => ({
-  ChatMarkdown: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
-}));
+vi.mock("@rakazo/chat-ui/native", async () => {
+  const { createContext } = await import("react");
+  return {
+    ChatMarkdown: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
+    LinkFaviconsContext: createContext<unknown>(null),
+    RemoteImagesContext: createContext(false),
+  };
+});
 vi.mock("../../components/bots/bot-template-icon", () => ({ BotTemplateIcon: () => null }));
 vi.mock("../../components/integrations/connector-icon", () => ({ ConnectorIcon: () => null }));
 vi.mock("../../components/native/native-symbol", () => ({ NativeSymbol: () => null }));
@@ -214,19 +212,6 @@ it("creates the template's bot as previewed, busy meanwhile, then opens its chat
   expectOpened();
   expect(action().getAttribute("aria-busy")).toBe("false");
   expect(mocks.alert).not.toHaveBeenCalled();
-});
-
-it("shows that a template was withdrawn while its page is open", async () => {
-  mocks.rpc.mockResolvedValueOnce([{ ...template }]).mockResolvedValueOnce([]);
-  await render();
-  expect(container.textContent).toContain("Standup");
-
-  await act(async () => {
-    await mocks.templatesChanged?.();
-  });
-  await settle();
-
-  expect(container.textContent).toContain("This template is no longer available.");
 });
 
 it("opens the bot an earlier create made", async () => {

@@ -34,7 +34,6 @@ export function ShareBotTemplateDialog({ botId, onClose }: { botId: string; onCl
     ...queries.bots.templateSharing.queryOptions({ input: { botId } }),
     staleTime: 0,
   });
-  const latest = sharing.data?.latest;
   // Someone else's bot, or one deleted since, stays refused however often it is read again.
   const refused = ["FORBIDDEN", "NOT_FOUND"].includes(String(errorCode(sharing.error)));
 
@@ -100,7 +99,6 @@ function ShareForm({
         botId,
         fingerprint,
         ...listing,
-        apps: latest?.template.apps ?? [],
       }),
     stale,
     // The bot may have changed since it was shown; read what it shares now before sending again.

@@ -14,7 +14,6 @@ import {
 import type { Actor } from "@rakazo/contracts";
 import { openScreenCapability } from "@rakazo/core/node/screen-capability";
 import type { PrismaClient } from "@rakazo/db";
-import { botTemplatesChangesScope } from "@rakazo/db";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { RouterDeps } from "../router.js";
 import { appHandler, createRouter, handle } from "../router-test-support.js";
@@ -1036,7 +1035,7 @@ describe("quarantined computer stop", () => {
 });
 
 describe("bot restore computer quota", () => {
-  function fixture(archivedBot: { archivedAt: Date | null } | null, inUse = 0, listed = false) {
+  function fixture(archivedBot: { archivedAt: Date | null } | null, inUse = 0) {
     const bot = archivedBot
       ? {
           ...archivedBot,
@@ -1058,19 +1057,13 @@ describe("bot restore computer quota", () => {
       bot: botApi,
       computer,
       routine: { findMany: vi.fn(async () => []) },
-      botTemplateShare: { count: vi.fn(async () => (listed ? 1 : 0)) },
       $queryRaw,
       $transaction: vi.fn(async (callback: (tx: unknown) => Promise<unknown>) =>
         callback({ $queryRaw, computer, bot: botApi }),
       ),
     };
-    const publishSpaceChange = vi.fn(async () => {});
     const handler = new RPCHandler(
-      createRouter({
-        prisma,
-        env: { sandboxProvider: "fake" },
-        events: { publishSpaceChange },
-      } as unknown as RouterDeps),
+      createRouter({ prisma, env: { sandboxProvider: "fake" } } as unknown as RouterDeps),
       {
         // As the app does, so a domain error answers with its own status.
         clientInterceptors: [onError((error, { path }) => handleRpcError(error, path))],
@@ -1096,7 +1089,7 @@ describe("bot restore computer quota", () => {
           },
         },
       );
-    return { prisma, publishSpaceChange, call };
+    return { prisma, call };
   }
 
   it("archives, creates, then restores is refused when the restore would exceed the cap", async () => {
@@ -1116,21 +1109,6 @@ describe("bot restore computer quota", () => {
       where: { id: "bot-archived" },
       data: { archivedAt: null },
     });
-  });
-
-  it("tells clients to read the templates again when the restored bot was listed as one", async () => {
-    const listed = fixture({ archivedAt: new Date() }, 0, true);
-    expect((await listed.call()).status).toBe(200);
-    expect(listed.publishSpaceChange).toHaveBeenCalledWith(
-      botTemplatesChangesScope,
-      "botTemplates",
-    );
-    const unlisted = fixture({ archivedAt: new Date() }, 0, false);
-    expect((await unlisted.call()).status).toBe(200);
-    expect(unlisted.publishSpaceChange).not.toHaveBeenCalledWith(
-      botTemplatesChangesScope,
-      "botTemplates",
-    );
   });
 
   it("does not enforce anything when the cap is unset", async () => {

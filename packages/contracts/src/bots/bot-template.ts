@@ -117,7 +117,6 @@ export const ShareBotTemplateInput = z.strictObject({
   fingerprint: z.string(),
   summary: z.string().trim().min(1).max(120),
   sample: z.string().trim().min(1).max(2000),
-  apps: BotTemplateSchema.shape.apps.default([]),
 });
 
 export const ReviewBotTemplateShareInput = z.discriminatedUnion("decision", [

@@ -1,6 +1,6 @@
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
-import { ChatMarkdown } from "@rakazo/chat-ui/native";
+import { ChatMarkdown, LinkFaviconsContext, RemoteImagesContext } from "@rakazo/chat-ui/native";
 import type { BotTemplate } from "@rakazo/contracts";
 import {
   botTemplateApps,
@@ -86,9 +86,13 @@ export function BotTemplateAdds({
             ...(open
               ? [
                   <View key={`${row.key}:body`} style={styles.body}>
-                    <ChatMarkdown palette={tokens} colorScheme={colorScheme}>
-                      {row.body}
-                    </ChatMarkdown>
+                    <LinkFaviconsContext.Provider value={null}>
+                      <RemoteImagesContext.Provider value={false}>
+                        <ChatMarkdown palette={tokens} colorScheme={colorScheme}>
+                          {row.body}
+                        </ChatMarkdown>
+                      </RemoteImagesContext.Provider>
+                    </LinkFaviconsContext.Provider>
                   </View>,
                 ]
               : []),

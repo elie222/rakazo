@@ -2,14 +2,13 @@ import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import type { BotTemplateSharing } from "@rakazo/contracts";
 import { errorCode } from "@rakazo/core";
-import { useIsFocused, useLocalSearchParams, useRouter } from "expo-router";
+import { useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect, useState } from "react";
 import { ActivityIndicator, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { BotTemplateAdds } from "../../components/bots/bot-template-adds";
 import { NativeActionButton } from "../../components/native/native-action-button";
 import { SettingsGroup } from "../../components/settings/settings-group";
-import { useSpaceChanges } from "../../lib/api/roster-signals";
 import { errorText } from "../../lib/api/user-error";
 import { mobileTokens } from "../../lib/appearance/appearance";
 import { useSideInsets } from "../../lib/layout/side-insets";
@@ -29,8 +28,6 @@ export default function ShareBotTemplateScreen() {
   const sharing = useScreenQuery(formRead(rpcQuery("bots/templateSharing", { botId })));
   // Someone else's bot, or one deleted since, stays refused however often it is read again.
   const refused = ["FORBIDDEN", "NOT_FOUND"].includes(String(errorCode(sharing.error)));
-  // An admin's decision changes what this screen says about the request.
-  useSpaceChanges("botTemplates", () => sharing.refetch(), useIsFocused());
 
   return (
     <SafeAreaView edges={["bottom"]} style={styles.screen}>
@@ -80,7 +77,6 @@ function ShareForm({ botId, sharing }: { botId: string; sharing: BotTemplateShar
         botId,
         fingerprint,
         ...listing,
-        apps: latest?.template.apps ?? [],
       }),
     stale,
     // The bot may have changed since it was shown; read what it shares now before sending again.

@@ -1,11 +1,6 @@
 import { createRouterClient } from "@orpc/server";
 import type { Actor } from "@rakazo/contracts";
-import {
-  accountPreferencesChangesScope,
-  botTemplatesChangesScope,
-  pageChangesScope,
-  vaultChangesScope,
-} from "@rakazo/db";
+import { accountPreferencesChangesScope, pageChangesScope, vaultChangesScope } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
 import type { RouterDeps } from "../router.js";
 import { createRouter } from "../router.js";
@@ -86,30 +81,6 @@ describe("notifications.subscribe space change signals", () => {
       }
     },
   );
-
-  it("delivers bot template signals from the server-wide topic", async () => {
-    const controller = new AbortController();
-    const followSpaceChanges = vi.fn(async function* (scope: string) {
-      if (scope === botTemplatesChangesScope) yield "botTemplates" as const;
-    });
-    const client = createRouterClient(
-      createRouter({
-        prisma: { space: unpausedSpace },
-        events: { followChatAlerts, followSpaceChanges },
-      } as unknown as RouterDeps),
-      { context: { actor, signal: controller.signal } },
-    );
-    try {
-      const iterator = (await client.notifications.subscribe())[Symbol.asyncIterator]();
-      expect((await iterator.next()).value).toEqual({ type: "botTemplates" });
-      expect(followSpaceChanges).toHaveBeenCalledWith(
-        botTemplatesChangesScope,
-        expect.any(AbortSignal),
-      );
-    } finally {
-      controller.abort();
-    }
-  });
 
   it("ends the stream half a minute after space change signals fail", async () => {
     vi.useFakeTimers();

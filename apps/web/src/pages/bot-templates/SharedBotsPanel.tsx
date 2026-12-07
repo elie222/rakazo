@@ -1,9 +1,12 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type {
+  BotTemplateContent,
   BotTemplateShare,
   BotTemplateShareStatus,
   ReviewBotTemplateShare,
 } from "@rakazo/contracts";
+import { botTemplateInstructionsText, botTemplateSkillText, formatCron } from "@rakazo/core";
+import { cronLabels } from "@rakazo/i18n/cron";
 import {
   Button,
   Dialog,
@@ -23,10 +26,74 @@ import {
 import { useQuery } from "@tanstack/react-query";
 import type { FormEvent } from "react";
 import { useState } from "react";
-import { Sample, TemplateContents } from "../../components/bot-templates/bot-templates-dialog";
 import { ErrorNotice } from "../../components/ErrorNotice";
 import { useSave, useSpaceQueries } from "../../lib/query/query";
 import { errorDetails, errorText } from "../../lib/query/user-error";
+
+/** Verbatim plain text for admin review so raw HTML, links, and images cannot hide or phone out. */
+function SharedTemplateContents({ template }: { template: BotTemplateContent }) {
+  const { t, i18n } = useLingui();
+  const schedule = (crons: string[]) =>
+    crons.map((cron) => formatCron(cron, cronLabels(i18n.locale))).join(", ");
+  const items = [
+    {
+      key: "bot",
+      title: template.name,
+      detail: t`Instructions`,
+      body: botTemplateInstructionsText(template),
+    },
+    ...template.skills.map((skill) => ({
+      key: `skill:${skill.name}`,
+      title: skill.name,
+      detail: t`Skill`,
+      body: botTemplateSkillText(skill),
+    })),
+    ...template.routines.map((routine, index) => ({
+      key: `routine:${index}`,
+      title: routine.name,
+      detail: t`${schedule(routine.crons)}, paused until you turn it on`,
+      body: routine.prompt,
+    })),
+  ];
+
+  return (
+    <>
+      <section className="space-y-2">
+        <SectionHeading className="px-1">
+          <Trans>Adds</Trans>
+        </SectionHeading>
+        <ul className="divide-y divide-border/60 rounded-xl border border-border/70">
+          {items.map((item) => (
+            <li key={item.key} className="space-y-2 px-4 py-3">
+              <div>
+                <div className="break-words text-body-lg font-medium" dir="auto">
+                  {item.title}
+                </div>
+                <div className="text-body-sm text-muted-foreground">{item.detail}</div>
+              </div>
+              <p
+                className="rounded-lg bg-background px-3.5 py-2.5 whitespace-pre-wrap break-words text-body-sm"
+                dir="auto"
+              >
+                {item.body}
+              </p>
+            </li>
+          ))}
+        </ul>
+      </section>
+      {template.apps.length ? (
+        <section className="space-y-2">
+          <SectionHeading className="px-1">
+            <Trans>Works with</Trans>
+          </SectionHeading>
+          <p className="rounded-xl border border-border/70 px-4 py-3 text-body-sm break-words">
+            {template.apps.join(", ")}
+          </p>
+        </section>
+      ) : null}
+    </>
+  );
+}
 
 /** Bots people on this server shared as templates, to approve or turn down. */
 export function SharedBotsPanel() {
@@ -102,10 +169,10 @@ export function SharedBotsPanel() {
             >
               <div className="flex items-start gap-3">
                 <div className="min-w-0 flex-1">
-                  <SectionHeading className="truncate" dir="auto">
+                  <SectionHeading className="break-words" dir="auto">
                     {share.template.name}
                   </SectionHeading>
-                  <p className="truncate text-body-sm text-muted-foreground" dir="auto">
+                  <p className="break-words text-body-sm text-muted-foreground" dir="auto">
                     {share.template.summary}
                   </p>
                 </div>
@@ -143,8 +210,12 @@ export function SharedBotsPanel() {
                 summaryClassName="text-body-sm text-muted-foreground"
               >
                 <div className="mt-3 space-y-4">
-                  <Sample text={share.template.sample} />
-                  <TemplateContents name={share.template.name} template={share.template} />
+                  <div className="rounded-xl border border-border/60 bg-background px-4 py-3 text-body">
+                    <p className="whitespace-pre-wrap break-words" dir="auto">
+                      {share.template.sample}
+                    </p>
+                  </div>
+                  <SharedTemplateContents template={share.template} />
                 </div>
               </Disclosure>
               {share.reason ? (

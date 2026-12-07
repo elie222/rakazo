@@ -2,6 +2,7 @@ import type { Actor } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import { expect, it, vi } from "vitest";
 import {
+  botTemplateDraft,
   botTemplateSharing,
   listBotTemplateShares,
   reviewBotTemplateShare,
@@ -51,7 +52,7 @@ function fakeDb(instructions: string, onLock: () => string = () => instructions)
   return { db: db as unknown as PrismaClient, tx };
 }
 
-const listing = { summary: "A digest", sample: "Friday", apps: [] };
+const listing = { summary: "A digest", sample: "Friday" };
 const adminEmails = ["admin@rakazo.test"];
 
 it("refuses to share a bot that changed after its owner reviewed it, even while the send waits", async () => {
@@ -70,6 +71,54 @@ it("refuses to share a bot that changed after its owner reviewed it, even while 
   expect(tx.botTemplateShare.create).not.toHaveBeenCalled();
 });
 
+it("lets the current bot owner view and withdraw a share submitted by a previous owner", async () => {
+  const withdrawn = vi.fn(async () => ({ count: 1 }));
+  const shareRow = {
+    id: "share-1",
+    templateId: "shared-1",
+    botId: "bot-1",
+    userId: "user-old",
+    status: "approved",
+    reason: null,
+    version: 1,
+    template: {
+      name: "Digest bot",
+      summary: "A digest",
+      sample: "Friday",
+      description: "",
+      instructions: "Hi.",
+      skills: [],
+      routines: [],
+      apps: [],
+    },
+    createdAt: new Date("2027-01-01T00:00:00.000Z"),
+  };
+  const db = {
+    bot: { findFirst: async () => bot("Hi.") },
+    routine: { findMany: async () => [] },
+    agentSkill: { findMany: async () => [] },
+    botTemplateShare: {
+      findMany: vi.fn(async ({ where }: { where: { botId: string; userId?: string } }) =>
+        where.userId ? [] : [shareRow],
+      ),
+      deleteMany: withdrawn,
+    },
+    $transaction: async (work: (client: unknown) => Promise<unknown>) =>
+      work({
+        $executeRaw: async () => 0,
+        bot: { findFirst: async () => bot("Hi.") },
+        botTemplateShare: { deleteMany: withdrawn },
+      }),
+  } as unknown as PrismaClient;
+
+  const sharing = await botTemplateSharing(db, actor, "bot-1");
+  expect(sharing.listed).toBe(true);
+  expect(sharing.latest?.id).toBe("share-1");
+
+  await unshareBotTemplate(db, actor, "bot-1");
+  expect(withdrawn).toHaveBeenCalledWith({ where: { botId: "bot-1" } });
+});
+
 it("lets the owner stop sharing an archived bot", async () => {
   const withdrawn = vi.fn(async () => ({ count: 1 }));
   const db = {
@@ -79,7 +128,11 @@ it("lets the owner stop sharing an archived bot", async () => {
         where.archivedAt === null ? null : bot("Hi."),
     },
     $transaction: async (work: (client: unknown) => Promise<unknown>) =>
-      work({ $executeRaw: async () => 0, botTemplateShare: { deleteMany: withdrawn } }),
+      work({
+        $executeRaw: async () => 0,
+        bot: { findFirst: async () => bot("Hi.") },
+        botTemplateShare: { deleteMany: withdrawn },
+      }),
   } as unknown as PrismaClient;
 
   await unshareBotTemplate(db, actor, "bot-1");
@@ -134,7 +187,7 @@ it("lets an admin take a listed request off the list, and not turn down one alre
   await expect(review("rejected").result).rejects.toMatchObject({ kind: "CONFLICT" });
 });
 
-it("lists every approved request so an admin can reach the oldest listing", async () => {
+it("caps admin share queue listings at 200 items", async () => {
   const template = {
     name: "Digest",
     summary: "A digest",
@@ -152,11 +205,11 @@ it("lists every approved request so an admin can reach the oldest listing", asyn
     template,
     createdAt: new Date("2027-01-01T00:00:00.000Z"),
   }));
-  const db = {
-    botTemplateShare: { findMany: async ({ take }: { take?: number }) => rows.slice(0, take) },
-  } as unknown as PrismaClient;
+  const findMany = vi.fn(async ({ take }: { take?: number }) => rows.slice(0, take));
+  const db = { botTemplateShare: { findMany } } as unknown as PrismaClient;
 
-  expect(await listBotTemplateShares(db, "approved")).toHaveLength(250);
+  expect(await listBotTemplateShares(db, "approved")).toHaveLength(200);
+  expect(findMany).toHaveBeenCalledWith(expect.objectContaining({ take: 200 }));
 });
 
 it("lists a request again under a new id once its earlier listing was taken down", async () => {
@@ -217,7 +270,6 @@ it("refuses to share text holding a token the log redactor does not recognize", 
     fingerprint,
     summary: "A digest",
     sample: `Use ghp_${"a1B2c3D4e5".repeat(4)} to post it`,
-    apps: [],
   });
 
   await expect(refused).rejects.toMatchObject({
@@ -265,4 +317,54 @@ it("locks the bot before the request when reviewing, as sharing and withdrawing 
   await reviewBotTemplateShare(db, { id: "share-1", decision: "reject", reason: "No." });
 
   expect(locked).toEqual(["bot", "request"]);
+});
+
+it("resolves forced skills, skips shorter personal matches for longer visible skills, and deduplicates user skills", async () => {
+  const skillMd = (name: string, description: string, body: string) =>
+    `---\nname: ${name}\ndescription: ${description}\n---\n${body}`;
+  const db = {
+    bot: { findFirst: async () => bot("Run @Deploy staging") },
+    routine: {
+      findMany: async () => [
+        { name: "Slash", prompt: "/Standup\ncheck team", crons: ["0 9 * * *"] },
+        { name: "Forced", prompt: "Use skill: Weekly digest\n\nSend it.", crons: ["0 10 * * *"] },
+      ],
+    },
+    agentSkill: {
+      findMany: async () => [
+        {
+          name: "Deploy staging",
+          source: "plugin",
+          content: skillMd("Deploy staging", "Plugin deploy", "Plugin steps"),
+        },
+        {
+          name: "Deploy",
+          source: "user",
+          content: skillMd("Deploy", "Personal deploy", "Secret personal steps"),
+        },
+        {
+          name: "Standup",
+          source: "user",
+          content: skillMd("Standup", "Daily standup", "Ask three questions."),
+        },
+        {
+          name: "Weekly digest",
+          source: "user",
+          content: skillMd("Weekly digest", "Space digest", "First copy."),
+        },
+        {
+          name: "Weekly digest",
+          source: "user",
+          content: skillMd("Weekly digest", "Account digest", "Duplicate copy."),
+        },
+      ],
+    },
+  } as unknown as PrismaClient;
+
+  const draft = await botTemplateDraft(db, actor, "bot-1");
+
+  expect(draft.skills).toEqual([
+    { name: "Standup", description: "Daily standup", body: "Ask three questions." },
+    { name: "Weekly digest", description: "Space digest", body: "First copy." },
+  ]);
 });

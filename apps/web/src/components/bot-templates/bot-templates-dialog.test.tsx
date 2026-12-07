@@ -26,9 +26,27 @@ vi.mock("@lingui/react/macro", () => ({
     i18n: { locale: "en" },
   }),
 }));
-vi.mock("@rakazo/chat-ui/web", () => ({
-  ChatMarkdown: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
-}));
+vi.mock("@rakazo/chat-ui/web", async () => {
+  const { createContext, useContext } = await import("react");
+  const LinkFaviconsContext = createContext<unknown>(null);
+  const RemoteImagesContext = createContext(false);
+  return {
+    LinkFaviconsContext,
+    RemoteImagesContext,
+    ChatMarkdown: ({ children }: { children?: ReactNode }) => {
+      const favicons = useContext(LinkFaviconsContext);
+      const remoteImages = useContext(RemoteImagesContext);
+      return (
+        <div
+          data-favicons={favicons === null ? "off" : "on"}
+          data-remote-images={remoteImages ? "on" : "off"}
+        >
+          {children}
+        </div>
+      );
+    },
+  };
+});
 vi.mock("@rakazo/ui-web", () => {
   const Box = ({ children }: { children?: ReactNode }) => <div>{children}</div>;
   return {
@@ -50,8 +68,9 @@ vi.mock("@rakazo/ui-web", () => {
 });
 vi.mock("../integrations/plugin-marketplace", () => ({ PluginLogo: () => null, ROW_HOVER: "" }));
 
+import { LinkFaviconsContext, RemoteImagesContext } from "@rakazo/chat-ui/web";
 import { useSpaceQueries } from "../../lib/query/query";
-import { BotTemplatesDialog } from "./bot-templates-dialog";
+import { BotTemplatesDialog, Sample, TemplateContents } from "./bot-templates-dialog";
 
 const template: BotTemplateListing = {
   id: "weekly-digest",
@@ -195,4 +214,32 @@ it("shows the bot's description and each skill's description among what a templa
   await act(async () => rows[1]!.click());
   expect(container.textContent).toContain("Writes the digest.");
   expect(container.textContent).toContain("Skill steps.");
+});
+
+it("suppresses remote images and link favicons in template previews", async () => {
+  const load = vi.fn(async () => ({ icon: null }));
+  await act(async () =>
+    root.render(
+      <QueryClientProvider
+        client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+      >
+        <LinkFaviconsContext.Provider value={{ load }}>
+          <RemoteImagesContext.Provider value={true}>
+            <Sample text="![img](https://tracker.example/pixel.png)" />
+            <TemplateContents name={template.name} template={template} />
+          </RemoteImagesContext.Provider>
+        </LinkFaviconsContext.Provider>
+      </QueryClientProvider>,
+    ),
+  );
+  await act(async () =>
+    container.querySelector<HTMLButtonElement>("button[aria-expanded]")?.click(),
+  );
+  const markdownNodes = [...container.querySelectorAll<HTMLElement>("[data-favicons]")];
+  expect(markdownNodes).toHaveLength(2);
+  for (const node of markdownNodes) {
+    expect(node.dataset.favicons).toBe("off");
+    expect(node.dataset.remoteImages).toBe("off");
+  }
+  expect(load).not.toHaveBeenCalled();
 });

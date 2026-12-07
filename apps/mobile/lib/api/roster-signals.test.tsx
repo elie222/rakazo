@@ -184,16 +184,6 @@ describe("useRosterSignals", () => {
     queryClient.clear();
   });
 
-  it("re-reads the templates and a bot's sharing on a bot template signal", async () => {
-    const reads = ["bots/templates", "bots/templateSharing"];
-    for (const proc of reads) queryClient.setQueryData(["scope", proc, {}], []);
-    await act(async () => root.render(<Stream />));
-    await act(async () => streams[0]!.change("botTemplates"));
-    for (const proc of reads)
-      expect(queryClient.getQueryState(["scope", proc, {}])?.isInvalidated, proc).toBe(true);
-    queryClient.clear();
-  });
-
   it("holds the stream and reads on each change of its own kind", async () => {
     const runs = vi.fn();
     const routines = vi.fn();

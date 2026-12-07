@@ -1,4 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
+import { BUILTIN_AGENT_SKILLS } from "@rakazo/adapters";
 import type {
   Actor,
   BotTemplate,
@@ -15,6 +16,7 @@ import {
 } from "@rakazo/contracts";
 import {
   ClientError,
+  extractForcedSkillName,
   extractRoutineSkillMentions,
   looksLikeCredential,
   parseSkillMd,
@@ -69,8 +71,9 @@ async function ownBot(
 
 /**
  * What sharing the bot would list: its name, description and instructions, its scheduled
- * routines, and the person's own skills those mention by `@Name`. Memory, chats, files,
- * connections, keys, models and approvals have no place in a template.
+ * routines, and the person's own skills those mention by `@Name` or force at the start of a
+ * routine prompt. Memory, chats, files, connections, keys, models and approvals have no place in a
+ * template.
  */
 export async function botTemplateDraft(
   prisma: DraftDb,
@@ -90,23 +93,34 @@ export async function botTemplateDraft(
       return parsed.success ? [parsed.data] : [];
     })
     .slice(0, MAX_ROUTINES);
+  // Match against every visible skill first so a longer plugin, org, or built-in name does not
+  // fall back to a shorter personal skill, then keep only the user's own skills.
   const skillRows = await prisma.agentSkill.findMany({
-    where: { AND: [availableInSpace(actor), { source: "user" }] },
-    select: { name: true, content: true },
+    where: availableInSpace(actor),
+    select: { name: true, content: true, source: true },
     orderBy: { createdAt: "asc" },
   });
-  const mentioned = new Set(
-    [bot.instructions, ...routines.map((routine) => routine.prompt)]
-      .flatMap((text) =>
-        extractRoutineSkillMentions(
-          text,
-          skillRows.map((skill) => skill.name),
-        ),
-      )
+  const knownSkillNames = [
+    ...BUILTIN_AGENT_SKILLS.map((skill) => skill.name),
+    ...skillRows.map((skill) => skill.name),
+  ];
+  const mentioned = new Set([
+    ...[bot.instructions, ...routines.map((routine) => routine.prompt)]
+      .flatMap((text) => extractRoutineSkillMentions(text, knownSkillNames))
       .map((name) => name.toLowerCase()),
-  );
+    ...routines.flatMap((routine) => {
+      const forced = extractForcedSkillName(routine.prompt);
+      return forced ? [forced.name.toLowerCase()] : [];
+    }),
+  ]);
+  const seenSkills = new Set<string>();
   const skills = skillRows
-    .filter((skill) => mentioned.has(skill.name.toLowerCase()))
+    .filter((skill) => {
+      const key = skill.name.toLowerCase();
+      if (skill.source !== "user" || !mentioned.has(key) || seenSkills.has(key)) return false;
+      seenSkills.add(key);
+      return true;
+    })
     .flatMap((skill) => {
       const parsed = parseSkillMd(skill.content);
       if ("error" in parsed) return [];
@@ -195,8 +209,9 @@ export async function botTemplateSharing(
   botId: string,
 ): Promise<BotTemplateSharing> {
   const draft = await botTemplateDraft(prisma, actor, botId);
+  // Look up by botId so a Space owner who inherited a bot still sees its listing and requests.
   const rows = await prisma.botTemplateShare.findMany({
-    where: { botId, userId: actor.userId },
+    where: { botId },
     orderBy: { createdAt: "desc" },
   });
   return {
@@ -214,7 +229,7 @@ export async function botTemplateSharing(
 export async function shareBotTemplate(
   deps: { prisma: PrismaClient; adminEmails: readonly string[] },
   actor: Actor,
-  input: { botId: string; fingerprint: string; summary: string; sample: string; apps: string[] },
+  input: { botId: string; fingerprint: string; summary: string; sample: string },
 ): Promise<BotTemplateShare> {
   if (deps.adminEmails.length === 0) {
     throw new ClientError("CONFLICT", "This server has no admins to review shared bots.");
@@ -243,7 +258,7 @@ export async function shareBotTemplate(
       ...draft,
       summary: input.summary,
       sample: input.sample,
-      apps: [...new Set(input.apps)],
+      apps: [],
     });
     assertNothingPersonal(template);
     await tx.botTemplateShare.deleteMany({
@@ -273,14 +288,10 @@ export async function unshareBotTemplate(prisma: PrismaClient, actor: Actor, bot
   await prisma.$transaction(async (tx) => {
     // Waits for a request being sent, which would otherwise be added under the listing's id.
     await tx.$executeRaw`SELECT id FROM bots WHERE id = ${botId} FOR UPDATE`;
-    await tx.botTemplateShare.deleteMany({ where: { botId, userId: actor.userId } });
+    await ownBot(tx, actor, botId, { archived: true });
+    await tx.botTemplateShare.deleteMany({ where: { botId } });
   });
   return { ok: true as const };
-}
-
-/** Whether an approved version of the bot's template is listed, archived or not. */
-export async function botIsListed(prisma: PrismaClient, botId: string): Promise<boolean> {
-  return (await prisma.botTemplateShare.count({ where: { botId, status: "approved" } })) > 0;
 }
 
 export async function listBotTemplateShares(
@@ -289,9 +300,9 @@ export async function listBotTemplateShares(
 ): Promise<BotTemplateShare[]> {
   const rows = await prisma.botTemplateShare.findMany({
     where: { status },
-    // The oldest request first while waiting; the latest decision first after. Every listed
-    // request can be turned down, so none is left off.
+    // The oldest request first while waiting; the latest decision first after.
     orderBy: status === "pending" ? { createdAt: "asc" } : { reviewedAt: "desc" },
+    take: 200,
   });
   return rows.map(shareDto);
 }
@@ -304,51 +315,54 @@ export async function reviewBotTemplateShare(
   prisma: PrismaClient,
   input: ReviewBotTemplateShare,
 ): Promise<BotTemplateShare> {
-  const row = await prisma.$transaction(async (tx) => {
-    // The bot first, then the request, as sending and withdrawing take them, so none wait on each other.
-    const named = await tx.botTemplateShare.findUnique({
-      where: { id: input.id },
-      select: { botId: true },
-    });
-    if (!named) throw new ClientError("NOT_FOUND", "That request was withdrawn.");
-    await tx.$executeRaw`SELECT id FROM bots WHERE id = ${named.botId} FOR UPDATE`;
-    // Held until the decision commits, so a second review or a new request waits for it.
-    await tx.$executeRaw`SELECT id FROM bot_template_shares WHERE id = ${input.id} FOR UPDATE`;
-    const share = await tx.botTemplateShare.findUnique({ where: { id: input.id } });
-    if (!share) throw new ClientError("NOT_FOUND", "That request was withdrawn.");
-    // A listed request can still be turned down, which takes it off the list.
-    if (
-      share.status === "rejected" ||
-      (input.decision === "approve" && share.status !== "pending")
-    ) {
-      throw new ClientError("CONFLICT", "That request was already reviewed.");
-    }
-    if (input.decision === "reject") {
-      return tx.botTemplateShare.update({
-        where: { id: share.id, status: share.status },
-        data: { status: "rejected", reason: input.reason, reviewedAt: new Date() },
+  // Admins review across Spaces, so run the transaction as system to lock the source bot row too.
+  const row = await runAsSystem("review shared bot template across Spaces", () =>
+    prisma.$transaction(async (tx) => {
+      // The bot first, then the request, as sending and withdrawing take them, so none wait on each other.
+      const named = await tx.botTemplateShare.findUnique({
+        where: { id: input.id },
+        select: { botId: true },
       });
-    }
-    const listed = await tx.botTemplateShare.findFirst({
-      where: { templateId: share.templateId, status: "approved" },
-      select: { version: true },
-    });
-    await tx.botTemplateShare.deleteMany({
-      where: { templateId: share.templateId, status: "approved" },
-    });
-    return tx.botTemplateShare.update({
-      where: { id: share.id, status: "pending" },
-      data: {
-        // Listed again after being taken down, it starts over under a new id, so a preview of the
-        // listing that was taken down never matches it.
-        templateId: listed ? share.templateId : newSharedTemplateId(),
-        status: "approved",
-        reason: null,
-        version: (listed?.version ?? 0) + 1,
-        reviewedAt: new Date(),
-      },
-    });
-  });
+      if (!named) throw new ClientError("NOT_FOUND", "That request was withdrawn.");
+      await tx.$executeRaw`SELECT id FROM bots WHERE id = ${named.botId} FOR UPDATE`;
+      // Held until the decision commits, so a second review or a new request waits for it.
+      await tx.$executeRaw`SELECT id FROM bot_template_shares WHERE id = ${input.id} FOR UPDATE`;
+      const share = await tx.botTemplateShare.findUnique({ where: { id: input.id } });
+      if (!share) throw new ClientError("NOT_FOUND", "That request was withdrawn.");
+      // A listed request can still be turned down, which takes it off the list.
+      if (
+        share.status === "rejected" ||
+        (input.decision === "approve" && share.status !== "pending")
+      ) {
+        throw new ClientError("CONFLICT", "That request was already reviewed.");
+      }
+      if (input.decision === "reject") {
+        return tx.botTemplateShare.update({
+          where: { id: share.id, status: share.status },
+          data: { status: "rejected", reason: input.reason, reviewedAt: new Date() },
+        });
+      }
+      const listed = await tx.botTemplateShare.findFirst({
+        where: { templateId: share.templateId, status: "approved" },
+        select: { version: true },
+      });
+      await tx.botTemplateShare.deleteMany({
+        where: { templateId: share.templateId, status: "approved" },
+      });
+      return tx.botTemplateShare.update({
+        where: { id: share.id, status: "pending" },
+        data: {
+          // Listed again after being taken down, it starts over under a new id, so a preview of the
+          // listing that was taken down never matches it.
+          templateId: listed ? share.templateId : newSharedTemplateId(),
+          status: "approved",
+          reason: null,
+          version: (listed?.version ?? 0) + 1,
+          reviewedAt: new Date(),
+        },
+      });
+    }),
+  );
   return shareDto(row);
 }
 

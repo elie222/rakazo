@@ -1,5 +1,5 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import { ChatMarkdown } from "@rakazo/chat-ui/web";
+import { ChatMarkdown, LinkFaviconsContext, RemoteImagesContext } from "@rakazo/chat-ui/web";
 import type {
   Bot,
   BotTemplate,
@@ -71,7 +71,11 @@ function TemplateIcon({ id, large = false }: { id: string; large?: boolean }) {
 export function Sample({ text }: { text: string }) {
   return (
     <div className="rounded-xl border border-border/60 bg-background px-4 py-3 text-body">
-      <ChatMarkdown>{text}</ChatMarkdown>
+      <LinkFaviconsContext.Provider value={null}>
+        <RemoteImagesContext.Provider value={false}>
+          <ChatMarkdown>{text}</ChatMarkdown>
+        </RemoteImagesContext.Provider>
+      </LinkFaviconsContext.Provider>
     </div>
   );
 }
@@ -378,7 +382,11 @@ export function TemplateContents({
                 </button>
                 {isOpen && row.body ? (
                   <div className="mx-4 mb-3 rounded-lg bg-background px-3.5 py-2.5 text-body-sm">
-                    <ChatMarkdown>{row.body}</ChatMarkdown>
+                    <LinkFaviconsContext.Provider value={null}>
+                      <RemoteImagesContext.Provider value={false}>
+                        <ChatMarkdown>{row.body}</ChatMarkdown>
+                      </RemoteImagesContext.Provider>
+                    </LinkFaviconsContext.Provider>
                   </div>
                 ) : null}
               </li>

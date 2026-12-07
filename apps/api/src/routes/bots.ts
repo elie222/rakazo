@@ -87,7 +87,7 @@ import { resumeRoutinesAfterRestore } from "../routines/routine-resume.js";
 import { changedBotSettings } from "../telemetry/bot-setting-analytics.js";
 import { purgeClearedThreadMemory } from "../threads/thread-memory.js";
 import { loadMessagePage } from "../threads/thread-message-pages.js";
-import { botTemplateRoutes, signalBotTemplatesIfListed } from "./bot-templates.js";
+import { botTemplateRoutes } from "./bot-templates.js";
 import type { RouterContext } from "./context.js";
 import { computerContext, modelSetup, THREAD_MESSAGE_PAGE_SIZE } from "./shared.js";
 
@@ -585,20 +585,18 @@ export function botsRoutes(ctx: RouterContext) {
       }),
       archive: authed.bots.archive.handler(async ({ context, input }) => {
         const bot = await repos.getBot(context.actor, input.botId, { includeArchived: true });
-        await signalBotTemplatesIfListed(deps, bot.id, () =>
-          archiveBot(
-            {
-              prisma: deps.prisma,
-              sandbox: deps.sandbox,
-              home: deps.home,
-              jobs: deps.jobs,
-              events: deps.events,
-              artifacts: deps.artifacts,
-              dataDir: deps.dataDir,
-            },
-            bot,
-            computerContext(context.actor, bot.id, "archive"),
-          ),
+        await archiveBot(
+          {
+            prisma: deps.prisma,
+            sandbox: deps.sandbox,
+            home: deps.home,
+            jobs: deps.jobs,
+            events: deps.events,
+            artifacts: deps.artifacts,
+            dataDir: deps.dataDir,
+          },
+          bot,
+          computerContext(context.actor, bot.id, "archive"),
         );
         return { ok: true as const };
       }),
@@ -609,25 +607,23 @@ export function botsRoutes(ctx: RouterContext) {
           await resumeRoutinesAfterRestore(deps, context.actor.userId, [bot.id]);
           return { ok: true as const };
         }
-        await signalBotTemplatesIfListed(deps, bot.id, async () => {
-          if (bot.computer) {
-            // The limit is the computer's owner's: a shared Team Computer is the space owner's.
-            await restoreBotUnderComputerQuota(deps.prisma, {
-              userId: bot.computer.userId,
-              botId: bot.id,
-              computerId: bot.computer.id,
-            });
-          } else {
-            await deps.prisma.bot.update({ where: { id: bot.id }, data: { archivedAt: null } });
-          }
-        });
+        if (bot.computer) {
+          // The limit is the computer's owner's: a shared Team Computer is the space owner's.
+          await restoreBotUnderComputerQuota(deps.prisma, {
+            userId: bot.computer.userId,
+            botId: bot.id,
+            computerId: bot.computer.id,
+          });
+        } else {
+          await deps.prisma.bot.update({ where: { id: bot.id }, data: { archivedAt: null } });
+        }
         await resumeRoutinesAfterRestore(deps, context.actor.userId, [bot.id]);
         return { ok: true as const };
       }),
       remove: authed.bots.remove.handler(async ({ context, input }) => {
-        const result = await signalBotTemplatesIfListed(deps, input.botId, () =>
-          removeBot(context.actor, input.botId, { deleteMemories: input.deleteMemories }),
-        );
+        const result = await removeBot(context.actor, input.botId, {
+          deleteMemories: input.deleteMemories,
+        });
         return { ok: true as const, ...result };
       }),
       removePreview: authed.bots.removePreview.handler(async ({ context, input }) => {

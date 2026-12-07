@@ -303,7 +303,6 @@ describeIntegration("bot templates", () => {
       fingerprint: sharing.fingerprint,
       summary: "A calm Friday digest.",
       sample: "**This week:** 2 decisions.",
-      apps: [],
     };
     // Nothing personal goes into a listing.
     const leaky = await raw(app, cookie, "bots/shareTemplate", {

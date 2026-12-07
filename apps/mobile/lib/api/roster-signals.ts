@@ -79,10 +79,6 @@ async function follow(signal: AbortSignal) {
             void refreshRpcQueries("credentialProviders/status");
             void refreshRpcQueries("credentialProviders/logins");
           }
-          if (kind === "botTemplates") {
-            void refreshRpcQueries("bots/templates");
-            void refreshRpcQueries("bots/templateSharing");
-          }
           if (kind === "deploymentModel") {
             void refreshRpcQueries("me");
             void refreshRpcQueries("models/role");
