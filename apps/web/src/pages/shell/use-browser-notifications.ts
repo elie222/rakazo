@@ -125,17 +125,18 @@ export function useBrowserNotifications(
           : !activeGroupId.current && alert.botId === activeBotId.current);
       const desktop = Boolean(desktopBridge());
       const playSound = desktop && soundEnabled.current && chatAlertNeedsAttention(alert.kind);
-      // Leave the open chat to its thread stream, except for takeovers and opted-in sounds
-      // while the window is in the background. Only the server alert can request a sound.
+      // Leave the open chat to its thread stream, except for takeovers, mentions (which mute and
+      // snooze do not hold back) and opted-in sounds while the window is in the background. Only
+      // the server alert can request a sound.
       if (
         isOpen &&
-        (!(alert.kind === "takeover" || playSound) ||
+        (!(alert.kind === "takeover" || alert.kind === "mention" || playSound) ||
           (document.visibilityState === "visible" && document.hasFocus()))
       )
         return;
       // Reuse the thread stream's tag where both paths show this alert.
       const tag =
-        isOpen && playSound && alert.kind === "failure"
+        isOpen && (alert.kind === "mention" || (playSound && alert.kind === "failure"))
           ? alert.threadId
           : `${alert.threadId}:${isOpen && playSound && alert.kind === "help" ? "ask" : alert.kind}`;
       try {

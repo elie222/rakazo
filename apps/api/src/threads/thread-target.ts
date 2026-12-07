@@ -404,9 +404,10 @@ export function sendTargetBotIds(
     | { kind: "group"; members: Array<{ botId: string; name: string }> },
   input: { text?: string; mentions?: MentionTargetInput[] },
   replied?: string,
+  peopleNames?: string[],
 ): string[] {
   if (target.kind === "bot") return [target.botId];
-  return groupSendTargets(target.members, input, replied).botIds;
+  return groupSendTargets(target.members, input, replied, peopleNames).botIds;
 }
 
 export async function resolveThreadTarget(
@@ -713,7 +714,11 @@ export async function sendThreadMessage(
             routine: { select: { inChat: true } },
           },
         });
-        if (input.imageHandling === "confirm") {
+        // A message for people alone reaches no bot, so no bot's model has to read its images.
+        const forPeople =
+          peopleNames.length > 0 &&
+          sendsOnlyToPeople(input, peopleNames, { names: [target.bot.name], inGroup: false });
+        if (input.imageHandling === "confirm" && !forPeople) {
           await assertImageRecipients(tx, actor, target, text, attachmentBlocks, {
             botId: target.botId,
             runs: activeRuns,
@@ -737,10 +742,7 @@ export async function sendThreadMessage(
           nativeCalendarSessionId: input.nativeCalendarSessionId,
           nativeCalendarDeviceDigest: input.nativeCalendarDeviceDigest,
         });
-        if (
-          peopleNames.length > 0 &&
-          sendsOnlyToPeople(input, peopleNames, { names: [target.bot.name], inGroup: false })
-        ) {
+        if (forPeople) {
           const event = await appendEventInTransaction(tx, {
             spaceId: actor.spaceId,
             threadId: target.threadId,
@@ -1001,7 +1003,14 @@ export async function sendThreadMessage(
         namesNobody = false;
         activeRuns = activeRuns.filter((run) => run.botId === asking.botId);
       }
-      if (input.imageHandling === "confirm") {
+      const firstMember = members[0];
+      const forPeople =
+        Boolean(firstMember) &&
+        sendsOnlyToPeople(input, peopleNames, {
+          names: members.map((member) => member.name),
+          inGroup: true,
+        });
+      if (input.imageHandling === "confirm" && !forPeople) {
         for (const botId of targetBotIds) {
           await assertImageRecipients(tx, actor, target, text, attachmentBlocks, {
             botId,
@@ -1025,14 +1034,7 @@ export async function sendThreadMessage(
         replyQuotes,
         clientNonce: input.clientNonce,
       });
-      const firstMember = members[0];
-      if (
-        firstMember &&
-        sendsOnlyToPeople(input, peopleNames, {
-          names: members.map((member) => member.name),
-          inGroup: true,
-        })
-      ) {
+      if (firstMember && forPeople) {
         await touchGroupUpdatedAt(tx, target.groupId);
         const event = await appendEventInTransaction(tx, {
           spaceId: actor.spaceId,

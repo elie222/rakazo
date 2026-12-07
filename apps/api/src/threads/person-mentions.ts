@@ -1,5 +1,5 @@
 import type { Actor, ThreadSnapshot } from "@rakazo/contracts";
-import { namesOnlyPeople } from "@rakazo/core";
+import { namesOnlyPeople, personMentionName } from "@rakazo/core";
 import type { Prisma } from "@rakazo/db";
 import { otherSpaceMembers } from "@rakazo/db";
 
@@ -32,11 +32,11 @@ export async function mentionedPeopleNames(
   const ids = personMentionIds(mentions);
   if (!ids.length) return [];
   const people = await otherSpaceMembers(db, { ...actor, among: ids });
-  return people.map((person) => person.name);
+  return people.map((person) => personMentionName(person.name));
 }
 
 /** Whether every chip a send carries names a person, so it may be for people alone. */
-export function chipsNameOnlyPeople(mentions: readonly MentionInput[] | undefined): boolean {
+function chipsNameOnlyPeople(mentions: readonly MentionInput[] | undefined): boolean {
   return Boolean(
     mentions?.length &&
       mentions.every((mention) => typeof mention !== "string" && mention.kind === "person"),

@@ -337,6 +337,8 @@ describe("mentionedGroupBotIds", () => {
     const named = { members: [...members, { id: "j", name: "Joe" }], peopleNames: ["Joe Smith"] };
     expect(mentionedGroupBotIds({ ...named, text: "@Joe Smith look at this" })).toEqual([]);
     expect(mentionedGroupBotIds({ ...named, text: "@Joe Smith and @Joe" })).toEqual(["j"]);
+    const everyone = { members, peopleNames: ["Everyone"] };
+    expect(mentionedGroupBotIds({ ...everyone, text: "@Everyone and @BotA" })).toEqual(["a"]);
   });
 
   it("reads @all as a member named All, and @everyone still as everyone", () => {
@@ -536,5 +538,6 @@ describe("namesOnlyPeople", () => {
 
   it("is not without a person named", () => {
     expect(namesOnlyPeople({ ...people, peopleNames: [], text: "hello" })).toBe(false);
+    expect(namesOnlyPeople({ ...people, text: "" })).toBe(false);
   });
 });

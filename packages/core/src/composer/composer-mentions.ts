@@ -56,6 +56,11 @@ export type MentionPickerRoutine = {
 };
 /** Someone else in the Space, from the thread's `people`. */
 export type MentionPickerPerson = { id: string; name: string; image: string | null };
+
+/** The name a person's `@` chip carries, which the server matches against the text. */
+export function personMentionName(name: string): string {
+  return displayName(name, "Someone");
+}
 export type MentionPickerConnector = {
   id: string;
   name: string;
@@ -463,7 +468,7 @@ export function buildComposerMentionOptions(input: {
   for (const bot of otherBots) options.push(bot);
 
   for (const person of input.people ?? []) {
-    const name = displayName(person.name, "Someone");
+    const name = personMentionName(person.name);
     if (!matches(name)) continue;
     options.push({ kind: "person", id: person.id, name, subtitle: "Person", image: person.image });
   }

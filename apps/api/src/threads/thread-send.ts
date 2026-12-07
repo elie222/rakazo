@@ -7,7 +7,7 @@ import type { PrismaClient } from "@rakazo/db";
 import { assertTeachingSendAllowed } from "../bots/taught-skills.js";
 import type { RouterDeps } from "../router.js";
 import { botsRunOwnModels, modelSetup } from "../routes/shared.js";
-import { chipsNameOnlyPeople } from "./person-mentions.js";
+import { mentionedPeopleNames, sendsOnlyToPeople } from "./person-mentions.js";
 import { isStopMessage } from "./thread-stop.js";
 import { takeoverReleaser } from "./thread-takeover.js";
 import {
@@ -39,11 +39,19 @@ export async function sendAsUser(
   // A bot with its own runnable model needs no main model, and stopping work needs none.
   const replied =
     target.kind === "group" ? await replyParentBotId(deps.prisma, target, input) : undefined;
+  const peopleNames = await mentionedPeopleNames(deps.prisma, actor, input.mentions);
   const noModel =
     setup.needsModel &&
-    !(await botsRunOwnModels(deps, actor, sendTargetBotIds(target, input, replied)));
-  // A message for people alone needs no model either; the send refuses it if it wakes a bot.
-  if (noModel && !isStopMessage(input) && !chipsNameOnlyPeople(input.mentions)) {
+    !(await botsRunOwnModels(deps, actor, sendTargetBotIds(target, input, replied, peopleNames)));
+  // A message for people alone wakes no bot, so it needs no model either.
+  const forPeople = sendsOnlyToPeople(
+    input,
+    peopleNames,
+    target.kind === "group"
+      ? { names: target.members.map((member) => member.name), inGroup: true }
+      : { names: [target.bot.name], inGroup: false },
+  );
+  if (noModel && !isStopMessage(input) && !forPeople) {
     throw new ORPCError("BAD_REQUEST", { message: MODEL_REQUIRED_SEND_ERROR });
   }
   if (target.kind === "bot") {

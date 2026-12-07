@@ -190,7 +190,9 @@ export function mentionedGroupBotIds(input: GroupTargetInput): string[] {
     return mentions.some((mention) => exactName.test(mention));
   };
 
-  if (everyone.some(isMentioned)) {
+  // A person's chip named like a word for everyone names that person, not every member.
+  const personWords = new Set((input.peopleNames ?? []).map((name) => name.trim().toLowerCase()));
+  if (everyone.some((word) => isMentioned(word) && !personWords.has(word))) {
     for (const member of input.members) targetIds.add(member.id);
   } else {
     for (const member of input.members) {
@@ -206,8 +208,8 @@ export function mentionedGroupBotIds(input: GroupTargetInput): string[] {
 }
 
 /**
- * Whether a message is for people alone: its chips name `peopleNames`, and its text names none
- * of `botNames`, nor everyone in a group. Such a message alerts them and wakes no bot.
+ * Whether a message is for people alone: its chips name `peopleNames`, its text names them, and
+ * it names none of `botNames`, nor everyone in a group. Such a message alerts them and wakes no bot.
  */
 export function namesOnlyPeople(input: {
   text: string;
@@ -221,7 +223,7 @@ export function namesOnlyPeople(input: {
   const named = input.inGroup
     ? groupMentionNames(input.text, names)
     : mentionSpans(input.text, names).map((span) => span.name);
-  return named.every((name) => people.has(name.toLowerCase()));
+  return named.length > 0 && named.every((name) => people.has(name.toLowerCase()));
 }
 
 /** Named members wake; a message that names nobody reaches every member. */
