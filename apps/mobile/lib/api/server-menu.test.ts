@@ -10,6 +10,7 @@ import {
   serverMenuEntries,
   serverMenuTarget,
   showsServerTitle,
+  signedInToDefaultServer,
 } from "./server-menu";
 import type { ParkedAccount } from "./server-sessions";
 
@@ -29,7 +30,9 @@ describe("server menu", () => {
   });
 
   it("lists a current server that is not saved yet", () => {
-    const entries = serverMenuEntries("https://new.example.org", saved, { "x-b": "2" });
+    const entries = serverMenuEntries("https://new.example.org", saved, {
+      currentHeaders: { "x-b": "2" },
+    });
     expect(entries[0]).toEqual({ apiBase: "https://new.example.org", headers: { "x-b": "2" } });
     expect(entries).toHaveLength(4);
   });
@@ -112,6 +115,28 @@ describe("server menu", () => {
     }));
     expect(accountToDropForNew(many.slice(0, 8))).toBeUndefined();
     expect(accountToDropForNew(many)).toBe(many[8]);
+  });
+
+  it("leaves out the default server for a self-hoster who never signed in there", () => {
+    const listsDefault = signedInToDefaultServer([], () => false);
+    const listed = (current: string) =>
+      serverMenuEntries(current, saved, { listsDefault }).map((entry) => entry.apiBase);
+    expect(listsDefault).toBe(false);
+    expect(listed("https://other.example.net")).toEqual([
+      "https://other.example.net",
+      "https://rakazo.example.com",
+    ]);
+    expect(listed(defaultApiBase())).toEqual([
+      defaultApiBase(),
+      "https://rakazo.example.com",
+      "https://other.example.net",
+    ]);
+  });
+
+  it("offers the default server once the device keeps a session there", () => {
+    expect(signedInToDefaultServer([], (apiBase) => apiBase === defaultApiBase())).toBe(true);
+    expect(signedInToDefaultServer(parked.slice(0, 1), () => false)).toBe(true);
+    expect(signedInToDefaultServer(parked.slice(1), () => false)).toBe(false);
   });
 
   it("resolves the default server as a switch target without stored headers", () => {

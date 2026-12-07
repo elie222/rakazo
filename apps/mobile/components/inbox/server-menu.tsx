@@ -13,6 +13,7 @@ import {
   serverMenuActions,
   serverMenuEntries,
   serverMenuTarget,
+  signedInToDefaultServer,
 } from "../../lib/api/server-menu";
 import type { ParkedAccount, SignedInAccount } from "../../lib/api/server-sessions";
 import { hasPerServerSession } from "../../lib/api/server-sessions";
@@ -82,7 +83,9 @@ export function ServerTitleMenu({
       busy={switching}
       actions={serverMenuActions(
         current,
-        serverMenuEntries(current, servers),
+        serverMenuEntries(current, servers, {
+          listsDefault: signedInToDefaultServer(parked, hasPerServerSession),
+        }),
         organizationSwitchActions(organizations),
         { addServer: t`Add server…`, addAccount: t`Add account…` },
         { current: account, others, hasPerServerSession },
