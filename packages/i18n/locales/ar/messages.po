@@ -5818,7 +5818,6 @@ msgstr "بوت محذوف"
 msgid "Deleted routine \"{name}\""
 msgstr "تم حذف الروتين \"{name}\""
 
-#: apps/mobile/components/bots/bot-deletion-progress.tsx
 #: apps/web/src/components/account/PasskeySettings.tsx
 #: apps/web/src/components/settings/ApiKeysSettings.tsx
 #: apps/web/src/pages/settings/OrganizationSettingsPanel.tsx
@@ -6986,8 +6985,8 @@ msgid "Groups"
 msgstr "المجموعات"
 
 #: packages/i18n/src/bot-removal.ts
-msgid "Groups left with fewer than two active bots are deleted too, including their messages, files, and pages."
-msgstr "تُحذف أيضًا المجموعات التي يتبقى فيها أقل من بوتين نشطين، بما في ذلك رسائلها وملفاتها وصفحاتها."
+msgid "Groups left with fewer than two bots are deleted too, including their messages, files, and pages."
+msgstr "تُحذف أيضًا المجموعات التي يتبقى فيها أقل من بوتين، بما في ذلك رسائلها وملفاتها وصفحاتها."
 
 #: apps/mobile/app/computer.tsx
 #: apps/web/src/pages/shell/computers/computer-release-actions.tsx

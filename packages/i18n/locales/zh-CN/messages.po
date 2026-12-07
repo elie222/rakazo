@@ -5818,7 +5818,6 @@ msgstr "已删除的 Bot"
 msgid "Deleted routine \"{name}\""
 msgstr "已删除例行任务“{name}”"
 
-#: apps/mobile/components/bots/bot-deletion-progress.tsx
 #: apps/web/src/components/account/PasskeySettings.tsx
 #: apps/web/src/components/settings/ApiKeysSettings.tsx
 #: apps/web/src/pages/settings/OrganizationSettingsPanel.tsx
@@ -6986,8 +6985,8 @@ msgid "Groups"
 msgstr "群组"
 
 #: packages/i18n/src/bot-removal.ts
-msgid "Groups left with fewer than two active bots are deleted too, including their messages, files, and pages."
-msgstr "如果群组中剩余未归档的 Bot 不足两个，该群组及其消息、文件和页面也会被删除。"
+msgid "Groups left with fewer than two bots are deleted too, including their messages, files, and pages."
+msgstr "Bot 少于两个的群组也会被删除，包括其中的消息、文件和页面。"
 
 #: apps/mobile/app/computer.tsx
 #: apps/web/src/pages/shell/computers/computer-release-actions.tsx

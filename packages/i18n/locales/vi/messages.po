@@ -5818,7 +5818,6 @@ msgstr "Trợ lý đã xoá"
 msgid "Deleted routine \"{name}\""
 msgstr "Đã xoá tác vụ định kỳ \"{name}\""
 
-#: apps/mobile/components/bots/bot-deletion-progress.tsx
 #: apps/web/src/components/account/PasskeySettings.tsx
 #: apps/web/src/components/settings/ApiKeysSettings.tsx
 #: apps/web/src/pages/settings/OrganizationSettingsPanel.tsx
@@ -6986,8 +6985,8 @@ msgid "Groups"
 msgstr "Nhóm"
 
 #: packages/i18n/src/bot-removal.ts
-msgid "Groups left with fewer than two active bots are deleted too, including their messages, files, and pages."
-msgstr "Các nhóm còn ít hơn hai trợ lý chưa được lưu trữ cũng bị xoá, kèm tin nhắn, tệp và trang của chúng."
+msgid "Groups left with fewer than two bots are deleted too, including their messages, files, and pages."
+msgstr "Các nhóm còn ít hơn hai trợ lý cũng bị xoá, kèm tin nhắn, tệp và trang của chúng."
 
 #: apps/mobile/app/computer.tsx
 #: apps/web/src/pages/shell/computers/computer-release-actions.tsx

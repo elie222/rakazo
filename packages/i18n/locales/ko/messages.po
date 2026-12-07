@@ -5818,7 +5818,6 @@ msgstr "삭제된 봇"
 msgid "Deleted routine \"{name}\""
 msgstr "\"{name}\" 자동 실행을 삭제했습니다"
 
-#: apps/mobile/components/bots/bot-deletion-progress.tsx
 #: apps/web/src/components/account/PasskeySettings.tsx
 #: apps/web/src/components/settings/ApiKeysSettings.tsx
 #: apps/web/src/pages/settings/OrganizationSettingsPanel.tsx
@@ -6986,8 +6985,8 @@ msgid "Groups"
 msgstr "그룹"
 
 #: packages/i18n/src/bot-removal.ts
-msgid "Groups left with fewer than two active bots are deleted too, including their messages, files, and pages."
-msgstr "보관되지 않은 봇이 2개 미만으로 남는 그룹도 메시지, 파일, 페이지와 함께 삭제됩니다."
+msgid "Groups left with fewer than two bots are deleted too, including their messages, files, and pages."
+msgstr "봇이 2개 미만으로 남는 그룹도 메시지, 파일, 페이지와 함께 삭제됩니다."
 
 #: apps/mobile/app/computer.tsx
 #: apps/web/src/pages/shell/computers/computer-release-actions.tsx
