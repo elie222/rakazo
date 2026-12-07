@@ -227,6 +227,7 @@ async function runLoop(
         historyCompactedUpToSeq: null,
         nextMessageSeq: 2,
       })),
+      update: vi.fn(async () => ({})),
     },
     message: {
       findMany: vi.fn(async () => [

@@ -43,6 +43,12 @@ const EMPTY_TABLE: Record<string, () => Promise<unknown>> = {
   deleteMany: async () => ({ count: 0 }),
 };
 
+// A single-row write to a table the test left empty fails, as the real client does.
+const missingRow = (model: string, method: string) => async (): Promise<never> => {
+  throw new Error(`fakePrisma: ${model}.${method} found no row; give the test an implementation`);
+};
+const MISSING_ROW: Record<string, typeof missingRow> = { update: missingRow, delete: missingRow };
+
 /**
  * A fake Prisma client from the models a test cares about. Models and methods it leaves out
  * behave as empty tables, `$transaction` runs its work against the same fake, and raw queries
@@ -53,9 +59,10 @@ export function fakePrisma<T extends object>(models: T, { calls }: { calls?: unk
     new Proxy(model, {
       get: (target, method) => {
         if (typeof method !== "string") return Reflect.get(target, method);
-        const impl = (target[method] ?? EMPTY_TABLE[method] ?? (async () => ({}))) as (
-          ...args: unknown[]
-        ) => unknown;
+        const impl = (target[method] ??
+          EMPTY_TABLE[method] ??
+          MISSING_ROW[method]?.(name, method) ??
+          (async () => ({}))) as (...args: unknown[]) => unknown;
         if (!calls) return impl;
         return async (...args: unknown[]) => {
           calls.push([name, method, args]);
