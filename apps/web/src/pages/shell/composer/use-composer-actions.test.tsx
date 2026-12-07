@@ -847,6 +847,63 @@ it("leaves an open jumpedWindow immediately on send and resolves Page cards insi
   await act(async () => void (await sent));
 });
 
+it("keeps a jumpedWindow opened while a send RPC is in flight", async () => {
+  const liveSnap: ThreadSnapshot = {
+    threadId: "thread-1",
+    botId: "bot-1",
+    cursor: 20,
+    olderCursor: 20,
+    run: null,
+    activeRuns: [],
+    messages: [
+      {
+        id: "m-20",
+        threadId: "thread-1",
+        seq: 20,
+        role: "bot",
+        blocks: [{ kind: "text", text: "latest" }],
+        createdAt: "2026-01-01T00:00:00.000Z",
+      },
+    ],
+  };
+  const jumpedMsg: ThreadMessage = {
+    id: "m-5",
+    threadId: "thread-1",
+    seq: 5,
+    role: "bot",
+    blocks: [{ kind: "text", text: "earlier" }],
+    createdAt: "2026-01-01T00:00:00.000Z",
+  };
+  activeSnapshot = liveSnap;
+  activeView = createThreadView(liveSnap, "live");
+  updateViewHandler = (updater) => {
+    activeView = updater(activeView);
+  };
+  act(() => root.render(<Harness />));
+
+  const reply = deferred<{ runId: string; taskId: string; seq: number }>();
+  rpc.threads.send.mockReturnValue(reply.promise);
+  let sent!: Promise<boolean>;
+  act(() => {
+    sent = latest.sendMessage("still in flight", [], "nonce-flight");
+  });
+
+  // User jumps to an older message while rpc.threads.send is still pending
+  activeView = openJumpedWindow(
+    activeView!,
+    { threadId: "thread-1", messages: [jumpedMsg], olderCursor: null, coveredThroughSeq: 5 },
+    5,
+  );
+  const inFlightWindow = activeView.jumpedWindow;
+  expect(inFlightWindow).not.toBeNull();
+
+  reply.resolve({ runId: "run-1", taskId: "task-1", seq: 21 });
+  await act(async () => void (await sent));
+
+  expect(activeView?.jumpedWindow).toBe(inFlightWindow);
+  expect(activeView?.live.run?.id).toBe("run-1");
+});
+
 it("reads updated jumpedWindow pages in sendMessage when view.live stays reference-equal", async () => {
   const liveSnap: ThreadSnapshot = {
     threadId: "thread-1",

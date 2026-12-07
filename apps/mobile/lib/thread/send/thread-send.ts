@@ -354,7 +354,6 @@ export function useThreadSend({
         const next = applySendReceiptToThreadView(shown, receipt, history.terminalRunIds.current);
         if (next !== shown) history.commitView(next);
       }
-      if (history.pinnedScrollTarget.current || history.viewRef.current?.jumpedWindow) showLatest();
       void refresh().catch(() => undefined);
     }
   }

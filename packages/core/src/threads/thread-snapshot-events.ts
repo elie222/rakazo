@@ -738,7 +738,7 @@ export function applyEventToThreadView<S extends LiveThreadSnapshot>(
   return { ...view, live: nextLive, jumpedWindow: nextWindow };
 }
 
-/** Reflect a committed send receipt on `live`, preserving `expandedHistory` and closing any `jumpedWindow`. */
+/** Reflect a committed send receipt on `live`, preserving any open `jumpedWindow` and `expandedHistory`. */
 export function applySendReceiptToThreadView<S extends LiveThreadSnapshot>(
   view: ThreadView<S, S["messages"][number]> | null,
   receipt: { botId: string; runId: string; taskId: string; createdAt?: string },
@@ -746,8 +746,8 @@ export function applySendReceiptToThreadView<S extends LiveThreadSnapshot>(
 ): ThreadView<S, S["messages"][number]> | null {
   if (!view) return null;
   const nextLive = applyThreadSendReceipt(view.live, receipt, terminalRunIds) ?? view.live;
-  if (nextLive === view.live && view.jumpedWindow === null) return view;
-  return { ...view, live: nextLive, jumpedWindow: null };
+  if (nextLive === view.live) return view;
+  return { ...view, live: nextLive };
 }
 
 /** Reconcile a `threads.get` refresh into a `ThreadView` together with computer/takeover state. */

@@ -792,7 +792,13 @@ function step(state: SimState, action: Action) {
       return;
     }
     case "send": {
-      const next = applySendReceiptToThreadView(before, oracle.nextReceipt(threadId))!;
+      const receipt = oracle.nextReceipt(threadId);
+      // Receipt itself preserves any in-flight jumpedWindow & expandedHistory
+      const receiptOnly = applySendReceiptToThreadView(before, receipt)!;
+      expect(receiptOnly.jumpedWindow).toBe(before.jumpedWindow);
+      expect(receiptOnly.expandedHistory).toBe(before.expandedHistory);
+      // Full client send leaves at send start, then applies receipt to live
+      const next = applySendReceiptToThreadView(leaveJumpedWindow(before), receipt)!;
       state.view = next;
       expect(next.jumpedWindow).toBeNull();
       if (!before.jumpedWindow) expect(next.expandedHistory).toBe(before.expandedHistory);

@@ -653,24 +653,18 @@ export function useComposerActions({
           : await rpc.threads.send(payload);
         accepted = true;
         settlePendingSend(sent?.seq);
-        if (botTarget && activeBotId.current === botTarget) {
+        if (botTarget && activeBotId.current === botTarget && sent) {
           updateView((current) =>
-            sent
-              ? applySendReceiptToThreadView(
-                  current,
-                  {
-                    botId: botTarget,
-                    runId: sent.runId,
-                    taskId: sent.taskId,
-                  },
-                  terminalRunReceipts.current,
-                )
-              : current
-                ? leaveJumpedWindow(current)
-                : current,
+            applySendReceiptToThreadView(
+              current,
+              {
+                botId: botTarget,
+                runId: sent.runId,
+                taskId: sent.taskId,
+              },
+              terminalRunReceipts.current,
+            ),
           );
-        } else if (groupTarget && activeGroupId.current === groupTarget) {
-          updateView((current) => (current ? leaveJumpedWindow(current) : current));
         }
         uploadedSendArtifacts.current.delete(clientNonce);
         dropDelayedSetup();
