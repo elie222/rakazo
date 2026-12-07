@@ -17,8 +17,11 @@ import {
   mcpServerToolKeys,
   personalOrOrganizationItemIn,
   runAsSystemInTransaction,
+  serverSecretIn,
   spaceAvailability,
 } from "@rakazo/db";
+import type { McpSecretMaterial } from "../integrations/mcp-material.js";
+import { legacyMcpArgs } from "../integrations/mcp-material.js";
 import { withNewMcpOAuthClient } from "../integrations/mcp-oauth-clients.js";
 import type { RouterContext } from "./context.js";
 
@@ -91,10 +94,35 @@ async function copyToolRules(
   await tx.userActionApprovalRule.createMany({ data: renamed(accountRules), skipDuplicates: true });
 }
 
-/** Another account of the member's own remote server: the same address, Spaces and bots, with
- * its own OAuth client, headers and sign-in. Its name gives its tools names of their own. */
+/** Another account of the member's own server: the same address, or command and arguments, and
+ * the same Spaces and bots, with its own OAuth client and sign-in. A remote account sends its own
+ * headers; a local server's environment and credential files hold its credentials, so the account
+ * brings its own, and its own arguments when the server's carry one. Its name gives its tools names of their own. An organization's server is left
+ * out: the organization keeps one server per address, signed in once for every member, so no
+ * account there would be one member's own. */
 export function mcpServerAccountRoutes(ctx: RouterContext) {
   const { deps, authed, prepareMcpServer, insertMcpServer, announceMcpServer } = ctx;
+
+  /** The arguments a local server launches with, which may carry tokens and stay encrypted. */
+  async function storedArgs(
+    actor: Actor,
+    server: { secretId: string | null; args: unknown },
+  ): Promise<string[]> {
+    const secret = server.secretId
+      ? await deps.prisma.secret.findFirst({
+          where: { id: server.secretId, ...serverSecretIn(actor) },
+          select: { id: true, ciphertext: true },
+        })
+      : null;
+    // Gone since the server was read: its arguments may have moved into it, so the plaintext
+    // ones would launch the account without them.
+    if (server.secretId && !secret)
+      throw new ClientError("CONFLICT", "This MCP server changed. Try again.");
+    const material: McpSecretMaterial = secret
+      ? JSON.parse(await deps.secrets.load(secret.ciphertext, secret.id))
+      : {};
+    return material.args ?? legacyMcpArgs(server.args);
+  }
 
   async function addAccount(actor: Actor, input: McpServerAccountInput) {
     const ownParent = {
@@ -104,9 +132,23 @@ export function mcpServerAccountRoutes(ctx: RouterContext) {
     };
     const parent = await deps.prisma.mcpServer.findFirst({ where: ownParent });
     if (!parent) throw new IsolationError();
+    const launch =
+      parent.transport === "stdio" && parent.command
+        ? {
+            transport: "stdio",
+            command: parent.command,
+            args: input.args ?? (await storedArgs(actor, parent)),
+            env: input.env,
+            files: input.files,
+          }
+        : parent.transport !== "stdio" && parent.endpoint
+          ? { transport: parent.transport, endpoint: parent.endpoint, headers: input.headers }
+          : null;
     // A plugin's server is removed and placed with the plugin, which knows nothing of accounts.
-    if (parent.transport === "stdio" || !parent.endpoint || parent.accountOfId || parent.installId)
+    if (!launch || parent.accountOfId || parent.installId)
       throw new ClientError("BAD_REQUEST", "This MCP server cannot have other accounts.");
+    if (launch.transport === "stdio" && input.oauthClient && !input.oauthClient.authorizationServer)
+      throw new ClientError("BAD_REQUEST", "Add the OAuth client's authorization server.");
     // Kept in the parent's Space, so a Space transfer never splits an account from its server.
     if (parent.spaceId !== actor.spaceId)
       throw new ClientError(
@@ -118,14 +160,14 @@ export function mcpServerAccountRoutes(ctx: RouterContext) {
         slug: accountSlug(server.slug, input.name),
         name: `${server.name.slice(0, 117 - input.name.length).trim()} (${input.name})`,
         description: server.description,
-        transport: server.transport,
-        endpoint: server.endpoint,
+        ...launch,
         verbatimResults: server.verbatimResults,
         // An account of a disabled server stays off until the user turns it on.
         enabled: server.enabled,
-        headers: input.headers,
         oauthClient: input.oauthClient,
         oauthClientRefId: input.oauthClientRefId,
+        // Checked with the account's command, then saved in the add's own transaction.
+        newOAuthClient: input.newOAuthClient,
       });
     const config = accountConfig(parent);
     // A refused save drops the credentials stored for it, a new saved client's included.
@@ -148,15 +190,22 @@ export function mcpServerAccountRoutes(ctx: RouterContext) {
             current.spaceId !== parent.spaceId ||
             current.slug !== parent.slug ||
             current.transport !== parent.transport ||
-            current.endpoint !== parent.endpoint
+            current.endpoint !== parent.endpoint ||
+            current.command !== parent.command ||
+            // Arguments change only the revision and the secret they are kept in.
+            current.revision !== parent.revision ||
+            current.secretId !== parent.secretId
           )
             throw new ClientError("CONFLICT", "This MCP server changed. Try again.");
           const oauthClientRefId = await link(tx);
-          const locked = accountConfig(current);
           const row = await insertMcpServer(
             tx,
             actor,
-            oauthClientRefId ? { ...locked, oauthClientRefId } : locked,
+            {
+              ...accountConfig(current),
+              newOAuthClient: undefined,
+              ...(oauthClientRefId ? { oauthClientRefId } : {}),
+            },
             stored,
             {
               // The account is where its parent is and keeps the parent's bots and tool limits.

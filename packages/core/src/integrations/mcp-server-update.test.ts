@@ -7,6 +7,7 @@ import {
   mcpSavedOAuthClientToCreate,
   mcpSavedOAuthClientUpdate,
   mcpSavedOAuthClientValid,
+  mcpServerAccountInput,
   mcpServerHeaders,
   mcpServerTakesAccounts,
   remoteMcpServerChanged,
@@ -127,13 +128,57 @@ describe("saved OAuth client form helpers", () => {
     updatedAt: "2026-11-01T00:00:00.000Z",
   };
 
-  it("offers other accounts only on a remote server the member added themselves", () => {
-    expect(mcpServerTakesAccounts(baseServer, "space-1")).toBe(true);
-    expect(mcpServerTakesAccounts(baseServer, "space-2")).toBe(false);
+  it("adds accounts to the member's own servers in their Space, local ones where they may add them", () => {
+    const local = { ...baseServer, transport: "stdio" as const, endpoint: null, command: "npx" };
+    expect(mcpServerTakesAccounts(baseServer, "space-1", false)).toBe(true);
+    expect(mcpServerTakesAccounts(local, "space-1", true)).toBe(true);
+    expect(mcpServerTakesAccounts(local, "space-1", false)).toBe(false);
+    expect(mcpServerTakesAccounts(baseServer, "space-2", true)).toBe(false);
     // A plugin's server comes and goes with the plugin.
-    expect(mcpServerTakesAccounts({ ...baseServer, installId: "install-1" }, "space-1")).toBe(
+    expect(mcpServerTakesAccounts({ ...baseServer, installId: "install-1" }, "space-1", true)).toBe(
       false,
     );
+    expect(mcpServerTakesAccounts({ ...baseServer, accountOfId: "srv-0" }, "space-1", true)).toBe(
+      false,
+    );
+    // An organization's server is signed in once for every member.
+    expect(
+      mcpServerTakesAccounts(
+        { ...baseServer, organization: true, manageable: true },
+        "space-1",
+        true,
+      ),
+    ).toBe(false);
+  });
+
+  it("sends a local server's account its own environment and authorization server, no header", () => {
+    const draft = {
+      name: " Work ",
+      headerName: "X-Api-Key",
+      headerValue: "ignored",
+      oauthClientRefId: null,
+      oauthClientId: "work-client",
+      oauthClientSecret: "",
+      oauthScope: "",
+      oauthParams: "",
+      saveOAuthClient: false,
+      oauthClientName: "",
+    };
+    expect(
+      mcpServerAccountInput("srv-1", draft, {
+        authorizationServer: "https://auth.example.test",
+        args: " ",
+        env: { TOKEN: "{{oauth.access_token}}" },
+        files: {},
+      }),
+    ).toEqual({
+      id: "srv-1",
+      name: "Work",
+      headers: {},
+      oauthClient: { clientId: "work-client", authorizationServer: "https://auth.example.test" },
+      env: { TOKEN: "{{oauth.access_token}}" },
+      files: {},
+    });
   });
 
   it("tracks saved client attachment, switching, detaching, and creating", () => {

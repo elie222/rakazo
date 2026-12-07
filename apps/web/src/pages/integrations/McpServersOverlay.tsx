@@ -59,6 +59,7 @@ import {
   duplicateEnvNames,
   emptyMcpServerDraft,
   McpServerForm,
+  mcpEnvInput,
   mcpServerConfig,
   mcpServerDraftFor,
 } from "./McpServerForm";
@@ -321,25 +322,45 @@ export function McpServersOverlay({
   function startAddingAccount(server: McpServer) {
     resetForm();
     clearError();
-    // The form follows its server's transport, and the account sends its own value under the
-    // header name its server uses.
-    setDraft((current) => ({
-      ...current,
-      transport: server.transport,
+    // A remote account sends its own value, under the header name its server uses.
+    setDraft({
+      ...emptyMcpServerDraft(server.transport),
       ...(server.headerKeys[0] ? { headerName: server.headerKeys[0] } : {}),
-    }));
+    });
     setAccountOf(server);
   }
 
   async function saveAccount(server: McpServer) {
     clearError();
+    const stdio = server.transport === "stdio";
+    if (
+      stdio &&
+      !draft.oauthClientRefId &&
+      draft.oauthClientId.trim() &&
+      !draft.oauthAuthorizationServer.trim()
+    ) {
+      setError(errorDetails(t`Add the OAuth client's authorization server.`));
+      return;
+    }
     if (!mcpSavedOAuthClientValid(draft)) {
       setError(errorDetails(t`Add a name for this OAuth client.`));
       return;
     }
     setSaving(true);
     try {
-      await rpc.mcp.servers.addAccount(mcpServerAccountInput(server.id, draft));
+      await rpc.mcp.servers.addAccount(
+        mcpServerAccountInput(
+          server.id,
+          draft,
+          stdio
+            ? {
+                authorizationServer: draft.oauthAuthorizationServer,
+                args: draft.args,
+                ...mcpEnvInput(draft.envRows),
+              }
+            : undefined,
+        ),
+      );
       await refresh();
       resetForm();
     } catch (err) {
@@ -571,7 +592,7 @@ export function McpServersOverlay({
                 <DropdownMenuItem onClick={() => startEditing(server)}>
                   <Trans>Edit</Trans>
                 </DropdownMenuItem>
-                {mcpServerTakesAccounts(server, actingSpaceId) ? (
+                {mcpServerTakesAccounts(server, actingSpaceId, stdioEnabled) ? (
                   <DropdownMenuItem onClick={() => startAddingAccount(server)}>
                     <Trans>Add account</Trans>
                   </DropdownMenuItem>

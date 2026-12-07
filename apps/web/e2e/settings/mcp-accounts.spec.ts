@@ -1,3 +1,4 @@
+import type { Route } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 import type { McpOAuthClientSummary, McpServer } from "@rakazo/contracts";
 import {
@@ -88,4 +89,50 @@ test("lists a server's accounts under it and adds one with a saved OAuth client"
   await chooseOption(page.getByLabel("Saved OAuth client", { exact: true }), "Google (Personal)");
   await expect(page.getByLabel("OAuth client ID (optional)")).toBeHidden();
   await captureScreenshot(page, testInfo, "mcp-server-add-account");
+});
+
+// Only members who may add local servers see "Add account" on one, so the account reads as such.
+async function asLocalAdmin(route: Route, path: "me" | "bootstrap") {
+  const response = await route.fetch();
+  const body = (await response.json()) as { json?: Record<string, unknown> };
+  const me = path === "me" ? body.json : (body.json?.me as Record<string, unknown> | undefined);
+  if (me) Object.assign(me, { isAdmin: true, mcpStdioEnabled: true });
+  await route.fulfill({ response, json: body });
+}
+
+test("adds an account of a local server with its own environment", async ({ page }, testInfo) => {
+  await page.context().route("**/rpc/me", (route) => asLocalAdmin(route, "me"));
+  await page.context().route("**/rpc/bootstrap", (route) => asLocalAdmin(route, "bootstrap"));
+  await signup(page, `mcp-stdio-accounts-${Date.now()}@rakazo.test`, "password12", "MCP Local");
+  await completeOnboarding(page);
+
+  const me = await page.request.post("/rpc/me", { data: {} });
+  const { spaceId } = (await me.json()).json as { spaceId: string };
+  const drive: McpServer = {
+    ...gmail(spaceId, "drive", "Drive"),
+    transport: "stdio",
+    endpoint: null,
+    command: "drive-mcp",
+    hasArgs: true,
+    envKeys: ["DRIVE_TOKEN"],
+  };
+  const stub = (path: string, json: unknown) =>
+    page
+      .context()
+      .route(`**/rpc/${path}`, (route) =>
+        route.fulfill({ contentType: "application/json", body: JSON.stringify({ json }) }),
+      );
+  await stub("mcp/servers/list", [drive]);
+  await stub("mcp/assignments/all", []);
+  await stub("mcp/oauthClients/list", []);
+
+  await page.getByRole("button", { name: "Connect apps", exact: true }).click();
+  await openIntegrationsAdd(page, "Manage MCP servers");
+  await page.getByRole("button", { name: "Actions for Drive", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Add account", exact: true }).click();
+  await page.getByLabel("Account name", { exact: true }).fill("Work");
+  await page.getByLabel("Name", { exact: true }).fill("DRIVE_TOKEN");
+  await page.getByLabel("OAuth client ID (optional)").fill("work-client.apps.example.test");
+  await expect(page.getByLabel("Authorization server")).toBeVisible();
+  await captureScreenshot(page, testInfo, "mcp-server-add-local-account");
 });

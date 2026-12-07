@@ -13,10 +13,15 @@ import {
 import { ChevronLeft } from "lucide-react";
 import type { Dispatch, SetStateAction } from "react";
 import type { McpServerDraft } from "./McpServerForm";
-import { McpHeaderFields, McpOAuthClientFields } from "./McpServerForm";
+import {
+  duplicateEnvNames,
+  McpEnvFields,
+  McpHeaderFields,
+  McpOAuthClientFields,
+} from "./McpServerForm";
 
-/** Another account of `server`: a name that tells it apart, its own header and the OAuth client it
- * signs in with. */
+/** Another account of `server`: a name that tells it apart and the OAuth client it signs in with,
+ * with a remote server's own header or a local server's own arguments and environment variables. */
 export function McpServerAccountForm({
   server,
   draft,
@@ -38,6 +43,13 @@ export function McpServerAccountForm({
   function update(patch: Partial<McpServerDraft>) {
     setDraft((current) => ({ ...current, ...patch }));
   }
+  const stdio = server.transport === "stdio";
+  // A local server's client names its authorization server, so only such saved clients fit.
+  const clients = stdio
+    ? savedClients.filter(
+        (client) => Boolean(client.authorizationServer) || client.id === draft.oauthClientRefId,
+      )
+    : savedClients;
   return (
     <div className="space-y-5">
       <div className="flex items-center gap-2">
@@ -70,17 +82,35 @@ export function McpServerAccountForm({
             placeholder={t`e.g. Work`}
           />
         </Field>
-        <Field>
-          <FieldTitle>
-            <Trans>Header</Trans>
-          </FieldTitle>
-          <McpHeaderFields draft={draft} update={update} />
-        </Field>
+        {stdio ? (
+          <>
+            <Field>
+              <FieldLabel htmlFor="mcp-account-args">
+                <Trans>Arguments</Trans>
+              </FieldLabel>
+              <Input
+                id="mcp-account-args"
+                autoComplete="off"
+                value={draft.args}
+                onChange={(e) => update({ args: e.target.value })}
+                placeholder={t`Same as the server's`}
+              />
+            </Field>
+            <McpEnvFields draft={draft} setDraft={setDraft} />
+          </>
+        ) : (
+          <Field>
+            <FieldTitle>
+              <Trans>Header</Trans>
+            </FieldTitle>
+            <McpHeaderFields draft={draft} update={update} />
+          </Field>
+        )}
         <McpOAuthClientFields
           draft={draft}
           update={update}
           canSaveClient
-          savedClients={savedClients}
+          savedClients={clients}
           redirectUri={server.oauthRedirectUri}
           authorizationServer={server.oauthAuthorizationServer ?? draft.oauthAuthorizationServer}
         />
@@ -88,7 +118,12 @@ export function McpServerAccountForm({
       <Button
         type="button"
         className="w-full"
-        disabled={saving || !draft.name.trim() || !mcpSavedOAuthClientValid(draft)}
+        disabled={
+          saving ||
+          !draft.name.trim() ||
+          !mcpSavedOAuthClientValid(draft) ||
+          (stdio && duplicateEnvNames(draft.envRows).size > 0)
+        }
         onClick={onSave}
       >
         {saving ? <Trans>Adding…</Trans> : <Trans>Add account</Trans>}

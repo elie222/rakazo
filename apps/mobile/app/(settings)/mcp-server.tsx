@@ -118,7 +118,8 @@ function McpServerScreen({ id }: { id: string }) {
     draft.oauthClientRefId = liveSavedClientRef(edits.oauthClientRefId, oauthClientsQuery.data);
   const remote = server ? server.transport !== "stdio" : false;
   const accounts = (servers.data ?? []).filter((item) => item.accountOfId === id);
-  const takesAccounts = Boolean(server && mcpServerTakesAccounts(server, selectedSpaceId()));
+  // Mobile does not edit a local server's environment, which its accounts need.
+  const takesAccounts = Boolean(server && mcpServerTakesAccounts(server, selectedSpaceId(), false));
   const configChanged = Boolean(server && remote && remoteMcpServerChanged(server, draft));
   const accessChanged = !sameMcpServerAccess(draft.access, savedAccess);
 

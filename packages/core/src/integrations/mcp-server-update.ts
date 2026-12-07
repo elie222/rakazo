@@ -109,52 +109,68 @@ export function mcpOAuthClientInput(
   return authorizationServer === undefined ? client : { ...client, authorizationServer };
 }
 
-/** Whether the member can add another account to `server` from `spaceId`: it needs an address to
- * sign in at and a client of the member's own, and is added in the server's own Space so the two
- * move together. A plugin's server comes and goes with the plugin, so it takes none. An older API
- * leaves `manageable` out for the member's own servers. */
+/** Whether the member can add another account to `server` from `spaceId`: one of their own
+ * servers, added in its own Space so the two move together. An organization's server is signed in
+ * once for every member, and a plugin's comes and goes with the plugin, so neither has accounts.
+ * A local server's account runs a command, so it also needs `localAccounts`: this member may add
+ * local servers here. An older API leaves `manageable` out for the member's own servers. */
 export function mcpServerTakesAccounts(
   server: McpServer,
   spaceId: string | null | undefined,
+  localAccounts: boolean,
 ): boolean {
   return (
+    (server.transport !== "stdio" || localAccounts) &&
     server.spaceId === spaceId &&
     server.manageable !== false &&
     !server.organization &&
     !server.accountOfId &&
-    !server.installId &&
-    server.transport !== "stdio"
+    !server.installId
   );
 }
 
-/** Adds another account to `serverId` with its own header and the saved client chosen, the one
- * typed in, or that one saved for reuse in the same request. */
+/** Adds another account to `serverId` with the saved client chosen, the one typed in, or that one
+ * saved for reuse in the same request. A remote server's account sends its own header; a local
+ * server's its own environment and credential files, its client's authorization server, and its
+ * own arguments when any are typed, as none keeps the server's. */
 export function mcpServerAccountInput(
   serverId: string,
   draft: McpSavedOAuthClientDraft & { name: string; headerName: string; headerValue: string },
+  stdio?: {
+    authorizationServer: string;
+    args: string;
+    env: Record<string, string>;
+    files: Record<string, string>;
+  },
 ): McpServerAccountInput {
-  const headers = mcpServerHeaders({
-    storedKeys: [],
-    name: draft.headerName,
-    value: draft.headerValue,
+  const args = stdio?.args.split(/\s+/).filter(Boolean) ?? [];
+  const newOAuthClient = mcpSavedOAuthClientToCreate({
+    ...draft,
+    authorizationServer: stdio?.authorizationServer,
   });
-  const newOAuthClient = mcpSavedOAuthClientToCreate(draft);
+  const edit = {
+    clientId: draft.oauthClientId,
+    clientSecret: draft.oauthClientSecret,
+    scope: draft.oauthScope,
+    params: draft.oauthParams,
+  };
   return {
     id: serverId,
     name: draft.name.trim(),
-    headers,
+    headers: stdio
+      ? {}
+      : mcpServerHeaders({ storedKeys: [], name: draft.headerName, value: draft.headerValue }),
     ...(draft.oauthClientRefId
       ? { oauthClientRefId: draft.oauthClientRefId }
       : newOAuthClient
         ? { newOAuthClient }
         : {
-            oauthClient: mcpOAuthClientInput({
-              clientId: draft.oauthClientId,
-              clientSecret: draft.oauthClientSecret,
-              scope: draft.oauthScope,
-              params: draft.oauthParams,
-            }),
+            oauthClient: stdio
+              ? mcpOAuthClientInput({ ...edit, authorizationServer: stdio.authorizationServer })
+              : mcpOAuthClientInput(edit),
           }),
+    ...(stdio ? { env: stdio.env, files: stdio.files } : {}),
+    ...(args.length > 0 ? { args } : {}),
   };
 }
 

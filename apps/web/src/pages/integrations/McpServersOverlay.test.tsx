@@ -1549,8 +1549,16 @@ it("adds an account to a remote server with a remote form after editing a stdio 
     await act(async () => root.render(overlay("local")));
     await vi.waitFor(() => expect(button("Back")).toBeDefined());
     await act(async () => button("Back")?.click());
-    await vi.waitFor(() => expect(button("Add account")).toBeDefined());
-    await act(async () => button("Add account")?.click());
+    const addGmailAccount = () => {
+      const row = Array.from(host.querySelectorAll('[data-testid="mcp-server"]')).find((item) =>
+        item.textContent?.includes("Gmail"),
+      );
+      return Array.from(row?.querySelectorAll("button") ?? []).find(
+        (item) => item.textContent === "Add account",
+      );
+    };
+    await vi.waitFor(() => expect(addGmailAccount()).toBeDefined());
+    await act(async () => addGmailAccount()?.click());
     await act(async () => {
       const input = host.querySelector<HTMLInputElement>("#mcp-oauth-client-id")!;
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
@@ -1562,6 +1570,72 @@ it("adds an account to a remote server with a remote form after editing a stdio 
     expect(host.querySelector("#mcp-oauth-client-id")).not.toBeNull();
     // The authorization server is asked for a stdio client only; a remote one discovers it.
     expect(host.querySelector("#mcp-oauth-authorization-server")).toBeNull();
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
+it("offers accounts of a local server only to a member who may add local servers", async () => {
+  const local = { ...server("Local", "ok"), slug: "local", spaceId: "space_1" } as McpServer;
+  mocks.list.mockReset().mockResolvedValue([local, { ...oauthServer("gmail"), name: "Gmail" }]);
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  const addAccount = (name: string) => {
+    const row = Array.from(host.querySelectorAll('[data-testid="mcp-server"]')).find((item) =>
+      item.textContent?.includes(name),
+    );
+    return Array.from(row?.querySelectorAll("button") ?? []).find(
+      (item) => item.textContent === "Add account",
+    );
+  };
+  try {
+    await act(async () => root.render(overlay(undefined, false)));
+    await vi.waitFor(() => expect(addAccount("Gmail")).toBeDefined());
+    expect(addAccount("Local")).toBeUndefined();
+
+    await act(async () => root.render(overlay(undefined, true)));
+    await vi.waitFor(() => expect(addAccount("Local")).toBeDefined());
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
+it("adds a local server's account with its own arguments, never showing the server's", async () => {
+  const local = {
+    ...server("Local", "ok"),
+    slug: "local",
+    spaceId: "space_1",
+    command: "npx",
+    hasArgs: true,
+    envKeys: [],
+    fileKeys: [],
+    headerKeys: [],
+  } as unknown as McpServer;
+  mocks.list.mockReset().mockResolvedValue([local]);
+  mocks.addAccount.mockReset().mockResolvedValue({ ...local, id: "local-work" });
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  const button = (label: string) =>
+    Array.from(host.querySelectorAll("button")).find((item) => item.textContent === label);
+  const type = async (input: HTMLInputElement, value: string) =>
+    act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  try {
+    await act(async () => root.render(overlay()));
+    await vi.waitFor(() => expect(button("Add account")).toBeDefined());
+    await act(async () => button("Add account")?.click());
+    const args = host.querySelector<HTMLInputElement>("#mcp-account-args")!;
+    expect(args.value).toBe("");
+    await type(host.querySelector<HTMLInputElement>("#mcp-account-name")!, "Work");
+    await type(args, " --profile  work ");
+    await act(async () => button("Add account")?.click());
+    await vi.waitFor(() =>
+      expect(mocks.addAccount).toHaveBeenCalledWith(
+        expect.objectContaining({ id: "Local", name: "Work", args: ["--profile", "work"] }),
+      ),
+    );
   } finally {
     await act(async () => root.unmount());
   }

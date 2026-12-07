@@ -155,6 +155,15 @@ export function duplicateEnvNames(envRows: EnvRow[]): Set<string> {
   );
 }
 
+/** The environment variables and credential files a local server's rows save. */
+export function mcpEnvInput(envRows: EnvRow[]) {
+  const entries = (file: boolean) =>
+    Object.fromEntries(
+      envRows.filter((row) => row.name && row.file === file).map((row) => [row.name, row.value]),
+    );
+  return { env: entries(false), files: entries(true) };
+}
+
 /** The server config a draft saves, with the header and OAuth client rules mobile shares. */
 export function mcpServerConfig(draft: McpServerDraft, editing: McpServer | null) {
   const slug = deriveMcpSlug(draft.name);
@@ -181,12 +190,6 @@ export function mcpServerConfig(draft: McpServerDraft, editing: McpServer | null
     params: draft.oauthParams,
     stored: editing,
   };
-  const envEntries = (file: boolean) =>
-    Object.fromEntries(
-      draft.envRows
-        .filter((row) => row.name && row.file === file)
-        .map((row) => [row.name, row.value]),
-    );
   return draft.transport === "stdio"
     ? {
         slug,
@@ -194,8 +197,7 @@ export function mcpServerConfig(draft: McpServerDraft, editing: McpServer | null
         transport: draft.transport,
         command: draft.command.trim(),
         args: draft.args.split(/\s+/).filter(Boolean),
-        env: envEntries(false),
-        files: envEntries(true),
+        ...mcpEnvInput(draft.envRows),
         secret: draft.secret || undefined,
         ...(nextRefId
           ? { oauthClientRefId: nextRefId }
@@ -277,14 +279,6 @@ export function McpServerForm({
 
   function update(patch: Partial<McpServerDraft>) {
     setDraft((current) => ({ ...current, ...patch }));
-  }
-
-  function setEnvRows(change: (rows: EnvRow[]) => EnvRow[]) {
-    setDraft((current) => ({ ...current, envRows: change(current.envRows) }));
-  }
-
-  function updateEnvRow(id: number, patch: Partial<EnvRow>) {
-    setEnvRows((rows) => rows.map((row) => (row.id === id ? { ...row, ...patch } : row)));
   }
 
   return (
@@ -425,106 +419,7 @@ export function McpServerForm({
               />
             </Field>
             {draft.transport === "stdio" ? (
-              <Field>
-                <FieldTitle>
-                  <Trans>Environment variables</Trans>
-                </FieldTitle>
-                {draft.envRows.map((row) => (
-                  <Field
-                    key={row.id}
-                    orientation="horizontal"
-                    data-invalid={duplicateNames.has(row.name) || undefined}
-                    className="grid grid-cols-[.7fr_1fr_auto_auto] items-start gap-2"
-                  >
-                    <Input
-                      aria-label={t`Name`}
-                      aria-invalid={duplicateNames.has(row.name) || undefined}
-                      aria-describedby={
-                        duplicateNames.has(row.name) ? `mcp-env-error-${row.id}` : undefined
-                      }
-                      autoComplete="off"
-                      className={row.file ? "col-span-2" : undefined}
-                      value={row.name}
-                      onChange={(e) =>
-                        updateEnvRow(row.id, {
-                          name: envName(e.target.value),
-                        })
-                      }
-                      placeholder="API_KEY"
-                    />
-                    {row.file ? null : (
-                      <Input
-                        aria-label={t`Value`}
-                        type={row.value.includes("{{oauth.") ? "text" : "password"}
-                        autoComplete={row.value.includes("{{oauth.") ? "off" : "new-password"}
-                        value={row.value}
-                        onChange={(e) =>
-                          updateEnvRow(row.id, {
-                            value: e.target.value,
-                          })
-                        }
-                        placeholder={t`Stored encrypted`}
-                      />
-                    )}
-                    <Toggle
-                      variant="outline"
-                      size="sm"
-                      pressed={row.file}
-                      onPressedChange={(file) => updateEnvRow(row.id, { file })}
-                    >
-                      <Trans>File</Trans>
-                    </Toggle>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon-sm"
-                      aria-label={t`Remove`}
-                      onClick={() =>
-                        setEnvRows((rows) =>
-                          rows.length > 1
-                            ? rows.filter((item) => item.id !== row.id)
-                            : [emptyEnvRow()],
-                        )
-                      }
-                    >
-                      <X />
-                    </Button>
-                    {row.file ? (
-                      <Textarea
-                        aria-label={t`Value`}
-                        autoComplete="off"
-                        spellCheck={false}
-                        className="col-span-full min-h-24 font-mono text-label"
-                        value={row.value}
-                        onChange={(e) =>
-                          updateEnvRow(row.id, {
-                            value: e.target.value,
-                          })
-                        }
-                      />
-                    ) : null}
-                    {duplicateNames.has(row.name) ? (
-                      <FieldError id={`mcp-env-error-${row.id}`} className="col-span-full">
-                        <Trans>Each name can be used once.</Trans>
-                      </FieldError>
-                    ) : null}
-                  </Field>
-                ))}
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="xs"
-                  className="self-start"
-                  onClick={() => setEnvRows((rows) => [...rows, emptyEnvRow()])}
-                >
-                  <Trans>Add</Trans>
-                </Button>
-                {draft.oauthClientRefId || draft.oauthClientId.trim() ? (
-                  <p className="text-label text-muted-foreground">
-                    <Trans>Use {oauthEnvReference} for the access token.</Trans>
-                  </p>
-                ) : null}
-              </Field>
+              <McpEnvFields draft={draft} setDraft={setDraft} />
             ) : (
               <McpHeaderFields draft={draft} update={update} />
             )}
@@ -613,6 +508,125 @@ export function McpHeaderFields({
         placeholder={t`Optional header value`}
       />
     </div>
+  );
+}
+
+/** A local server's environment variables and credential files, whose values are stored encrypted. */
+export function McpEnvFields({
+  draft,
+  setDraft,
+}: {
+  draft: McpServerDraft;
+  setDraft: Dispatch<SetStateAction<McpServerDraft>>;
+}) {
+  const { t } = useLingui();
+  const duplicateNames = duplicateEnvNames(draft.envRows);
+
+  function setEnvRows(change: (rows: EnvRow[]) => EnvRow[]) {
+    setDraft((current) => ({ ...current, envRows: change(current.envRows) }));
+  }
+
+  function updateEnvRow(id: number, patch: Partial<EnvRow>) {
+    setEnvRows((rows) => rows.map((row) => (row.id === id ? { ...row, ...patch } : row)));
+  }
+
+  return (
+    <Field>
+      <FieldTitle>
+        <Trans>Environment variables</Trans>
+      </FieldTitle>
+      {draft.envRows.map((row) => (
+        <Field
+          key={row.id}
+          orientation="horizontal"
+          data-invalid={duplicateNames.has(row.name) || undefined}
+          className="grid grid-cols-[.7fr_1fr_auto_auto] items-start gap-2"
+        >
+          <Input
+            aria-label={t`Name`}
+            aria-invalid={duplicateNames.has(row.name) || undefined}
+            aria-describedby={duplicateNames.has(row.name) ? `mcp-env-error-${row.id}` : undefined}
+            autoComplete="off"
+            className={row.file ? "col-span-2" : undefined}
+            value={row.name}
+            onChange={(e) =>
+              updateEnvRow(row.id, {
+                name: envName(e.target.value),
+              })
+            }
+            placeholder="API_KEY"
+          />
+          {row.file ? null : (
+            <Input
+              aria-label={t`Value`}
+              type={row.value.includes("{{oauth.") ? "text" : "password"}
+              autoComplete={row.value.includes("{{oauth.") ? "off" : "new-password"}
+              value={row.value}
+              onChange={(e) =>
+                updateEnvRow(row.id, {
+                  value: e.target.value,
+                })
+              }
+              placeholder={t`Stored encrypted`}
+            />
+          )}
+          <Toggle
+            variant="outline"
+            size="sm"
+            pressed={row.file}
+            onPressedChange={(file) => updateEnvRow(row.id, { file })}
+          >
+            <Trans>File</Trans>
+          </Toggle>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            aria-label={t`Remove`}
+            onClick={() =>
+              setEnvRows((rows) =>
+                rows.length > 1 ? rows.filter((item) => item.id !== row.id) : [emptyEnvRow()],
+              )
+            }
+          >
+            <X />
+          </Button>
+          {row.file ? (
+            <Textarea
+              aria-label={t`Value`}
+              autoComplete="off"
+              spellCheck={false}
+              className="col-span-full min-h-24 font-mono text-label"
+              value={row.value}
+              onChange={(e) =>
+                updateEnvRow(row.id, {
+                  value: e.target.value,
+                })
+              }
+            />
+          ) : null}
+          {duplicateNames.has(row.name) ? (
+            <FieldError id={`mcp-env-error-${row.id}`} className="col-span-full">
+              <Trans>Each name can be used once.</Trans>
+            </FieldError>
+          ) : null}
+        </Field>
+      ))}
+      <Button
+        type="button"
+        variant="outline"
+        size="xs"
+        className="self-start"
+        onClick={() => setEnvRows((rows) => [...rows, emptyEnvRow()])}
+      >
+        <Trans>Add</Trans>
+      </Button>
+      {draft.oauthClientRefId || draft.oauthClientId.trim() ? (
+        <p className="text-label text-muted-foreground">
+          <Trans>Use {oauthEnvReference} for the access token.</Trans>
+        </p>
+      ) : null}
+    </Field>
   );
 }
 
