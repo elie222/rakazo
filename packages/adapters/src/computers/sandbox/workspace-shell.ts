@@ -6,7 +6,7 @@ import { shellQuote } from "../screens/computer-support.js";
  */
 export const FIND_ENTRY_FORMAT = "%P\\0%y\\0%s\\0%m\\0";
 
-export interface FoundEntry {
+interface FoundEntry {
   /** `find`'s `%y`: `f` file, `d` directory, `l` link and so on. */
   type: string;
   size: number;
