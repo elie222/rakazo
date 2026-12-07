@@ -196,6 +196,14 @@ export function collectTaskThreads(
   }
   const byMessage = new Map<string, TaskThread>();
   for (const task of byAgent.values()) if (task.messageId) byMessage.set(task.messageId, task);
+  // A helper asks from a run that posts nothing else here, so its messages never answer a reply.
+  const turnRuns = new Set(
+    messages.flatMap((message) =>
+      message.runId && !message.blocks.every((block) => block.kind === "ask")
+        ? [message.runId]
+        : [],
+    ),
+  );
   // Replies waiting for their answer, oldest first, and the runs that answered one.
   const waiting: WaitingReply[] = [];
   const answering = new Map<string, TaskThread>();
@@ -213,7 +221,7 @@ export function collectTaskThreads(
       continue;
     }
     if (message.role !== "bot") continue;
-    if (message.runId && !answering.has(message.runId)) {
+    if (message.runId && turnRuns.has(message.runId) && !answering.has(message.runId)) {
       settleWaiting(waiting, message.botId, message.runId);
     }
     // Cards the thread cannot draw stay in the chat, whole, for the next message to answer.
@@ -245,13 +253,6 @@ export function collectTaskThreads(
   // A helper asks from its own run, which posts nothing else to this chat, so an open question
   // from a run with no other message here is a helper's. It is matched only while exactly one of
   // that bot's helpers was working when it came, since the question does not say which asked.
-  const turnRuns = new Set(
-    messages.flatMap((message) =>
-      message.runId && !message.blocks.every((block) => block.kind === "ask")
-        ? [message.runId]
-        : [],
-    ),
-  );
   for (const message of messages) {
     if (message.role !== "bot" || !message.runId || turnRuns.has(message.runId)) continue;
     if (!hasPendingAsk(message)) continue;

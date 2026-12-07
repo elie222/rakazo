@@ -122,6 +122,7 @@ export function TaskThreadView({
   members,
 }: PanelProps & { task: TaskThread }) {
   const { t, i18n } = useLingui();
+  const openPage = useOpenPage();
   const [stopping, setStopping] = useState(false);
   const state = displayState(task, resolved);
   const working = task.run === "working";
@@ -172,7 +173,7 @@ export function TaskThreadView({
         <p className="ps-1 text-body-sm text-faint-foreground">{time(task.cardAt)}</p>
         <BotBubble>
           <div data-testid="task-thread-body">
-            <ChatMarkdown>{body}</ChatMarkdown>
+            <ChatMarkdown onOpenPage={openPage}>{body}</ChatMarkdown>
           </div>
         </BotBubble>
       </div>
@@ -201,25 +202,35 @@ export function TaskThreadView({
           <BotMark bot={replier} className="ps-1 text-body-sm text-muted-foreground" />
         ) : null}
         {handoff ? (
-          <p
-            data-testid="task-thread-handoff"
-            className="flex items-center justify-center gap-1.5 py-1 text-body-sm text-muted-foreground"
-          >
-            {handedTo ? (
-              <Trans>
-                Handed to <BotMark bot={handedTo} />
-              </Trans>
-            ) : (
-              <Trans>Handed to another bot</Trans>
-            )}
-          </p>
+          <>
+            <p
+              data-testid="task-thread-handoff"
+              className="flex items-center justify-center gap-1.5 py-1 text-body-sm text-muted-foreground"
+            >
+              {handedTo ? (
+                <Trans>
+                  Handed to <BotMark bot={handedTo} />
+                </Trans>
+              ) : (
+                <Trans>Handed to another bot</Trans>
+              )}
+            </p>
+            {handoff.text ? (
+              <p
+                className="px-6 text-center text-body-sm text-faint-foreground wrap-anywhere"
+                dir="auto"
+              >
+                {handoff.text}
+              </p>
+            ) : null}
+          </>
         ) : reply.role === "user" ? (
           text ? (
             <UserBubble>{text}</UserBubble>
           ) : null
         ) : text ? (
           <BotBubble>
-            <ChatMarkdown>{text}</ChatMarkdown>
+            <ChatMarkdown onOpenPage={openPage}>{text}</ChatMarkdown>
           </BotBubble>
         ) : null}
         {made.length ? (
@@ -340,6 +351,7 @@ export function TaskThreadView({
       </div>
       <div className="sticky bottom-0 -mx-5 bg-background px-4 pt-2 pb-4">
         <ReplyBox
+          draftKey={task.agentId}
           testId="task-thread-reply"
           placeholder={owner?.removed ? t`This bot isn't in this chat anymore` : t`Add a reply`}
           voice={voice}

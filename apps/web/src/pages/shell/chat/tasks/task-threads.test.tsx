@@ -1085,4 +1085,82 @@ describe("a task's cards and replies", () => {
     expect(shown.messages.map((item) => item.id)).toEqual(["msg-1", "keep"]);
     expect(shown.folded.get("marker")?.map((item) => item.id)).toEqual(["keep"]);
   });
+
+  it("gives an edited draft its own send name after a failed send", async () => {
+    toastError.mockClear();
+    const onReply = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockResolvedValue(undefined);
+    const view = mount(
+      <TaskThreadsPanel
+        {...panel}
+        tasks={collectTaskThreads([running])}
+        selectedId="a"
+        onReply={onReply}
+      />,
+    );
+    const field = view.container.querySelector("textarea");
+    if (!field) throw new Error("no reply box");
+    const send = () =>
+      flushSync(() =>
+        view.container.querySelector<HTMLButtonElement>('button[aria-label="Send"]')?.click(),
+      );
+    type(field, "Mornings only");
+    send();
+    await vi.waitFor(() => expect(toastError).toHaveBeenCalled());
+    await act(async () => {});
+    type(field, "Evenings only");
+    send();
+    await vi.waitFor(() => expect(onReply).toHaveBeenCalledTimes(2));
+    expect(onReply.mock.calls[1]?.[3]).not.toBe(onReply.mock.calls[0]?.[3]);
+    view.unmount();
+  });
+
+  it("keeps an unsent reply while another thread is open", () => {
+    const tasks = collectTaskThreads([running]);
+    const open = () =>
+      mount(<TaskThreadsPanel {...panel} tasks={tasks} selectedId="a" onReply={async () => {}} />);
+    const first = open();
+    const field = first.container.querySelector("textarea");
+    if (!field) throw new Error("no reply box");
+    type(field, "Mornings only");
+    first.unmount();
+    const again = open();
+    expect(again.container.querySelector("textarea")?.value).toBe("Mornings only");
+    again.unmount();
+  });
+
+  it("shows what a handoff told the next bot", () => {
+    const tasks = collectTaskThreads([
+      running,
+      said("reply", "user", "Over to Scout", "2027-03-02T09:01:00.000Z", "msg-1"),
+      {
+        ...said("hand", "bot", "", "2027-03-02T09:02:00.000Z"),
+        blocks: [
+          { kind: "handoff", fromBotId: "bot-1", toBotId: "bot-2", text: "Book the museum" },
+        ],
+      },
+    ]);
+    const view = mount(<TaskThreadsPanel {...panel} tasks={tasks} selectedId="a" />);
+    expect(view.get("task-thread-detail")?.textContent).toContain("Book the museum");
+    view.unmount();
+  });
+
+  it("does not let a helper's question take a reply's answer", () => {
+    const tasks = collectTaskThreads([
+      running,
+      said("reply", "user", "Mornings only", "2027-03-02T09:01:00.000Z", "msg-1"),
+      {
+        ...said("ask", "bot", "", "2027-03-02T09:02:00.000Z"),
+        runId: "helper-run",
+        blocks: [{ kind: "ask", text: "Window seat?", status: "pending" }],
+      },
+      { ...said("answer", "bot", "Got it", "2027-03-02T09:03:00.000Z"), runId: "run-1" },
+    ]);
+    expect(tasks.find((task) => task.agentId === "a")?.replies.map((reply) => reply.id)).toEqual([
+      "reply",
+      "answer",
+    ]);
+  });
 });

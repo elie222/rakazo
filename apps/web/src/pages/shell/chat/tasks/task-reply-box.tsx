@@ -2,9 +2,11 @@ import { useLingui } from "@lingui/react/macro";
 import { newClientId } from "@rakazo/core";
 import { toast } from "@rakazo/ui-web";
 import { CornerDownLeft, Paperclip, Plus, X } from "lucide-react";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { errorText } from "../../../../lib/query/user-error";
 import { HoldToTalkControls, HoldToTalkStrip, useHoldToTalk } from "../../composer/hold-to-talk";
+
+const drafts = new Map<string, { text: string; files: File[] }>();
 
 /** Hold-to-talk is offered where the account can dictate; transcribe picks the server's recognizer. */
 export type TaskVoice = { transcribe?: boolean };
@@ -17,21 +19,33 @@ export function ReplyBox({
   placeholder,
   onSend,
   testId,
+  draftKey,
   voice,
   attachFiles = false,
 }: {
   placeholder: string;
   onSend?: (text: string, files: File[], clientNonce: string) => Promise<unknown>;
   testId: string;
+  /** Keeps the draft while another thread is open. */
+  draftKey?: string;
   voice?: TaskVoice | null;
   attachFiles?: boolean;
 }) {
   const { t } = useLingui();
-  const [text, setText] = useState("");
-  const [files, setFiles] = useState<File[]>([]);
+  const [text, setText] = useState(() => (draftKey && drafts.get(draftKey)?.text) || "");
+  const [files, setFiles] = useState<File[]>(() => (draftKey && drafts.get(draftKey)?.files) || []);
   const [sending, setSending] = useState(false);
   // One send per draft: retrying the same draft asks the server for the message it may already hold.
   const draftNonce = useRef(newClientId());
+  useEffect(() => {
+    if (!draftKey) return;
+    if (text || files.length) drafts.set(draftKey, { text, files });
+    else drafts.delete(draftKey);
+  }, [draftKey, text, files]);
+  // An edited draft is a different message, so it gets its own send name.
+  const edited = () => {
+    draftNonce.current = newClientId();
+  };
   const fileInput = useRef<HTMLInputElement>(null);
   const field = useRef<HTMLTextAreaElement>(null);
   const disabled = !onSend;
@@ -40,6 +54,7 @@ export function ReplyBox({
     disabled: disabled || sending || !voice,
     // Dictated words join the draft for the reader to check and send.
     onText: (heard) => {
+      edited();
       setText((current) => (current.trim() ? `${current.trimEnd()} ${heard}` : heard));
       field.current?.focus();
     },
@@ -83,7 +98,10 @@ export function ReplyBox({
                 <button
                   type="button"
                   aria-label={t`Remove ${file.name}`}
-                  onClick={() => setFiles((current) => current.filter((_, i) => i !== index))}
+                  onClick={() => {
+                    edited();
+                    setFiles((current) => current.filter((_, i) => i !== index));
+                  }}
                   className="flex size-5 shrink-0 cursor-pointer items-center justify-center rounded-full text-muted-foreground hover:bg-accent hover:text-foreground"
                 >
                   <X aria-hidden size={12} strokeWidth={2} />
@@ -111,7 +129,10 @@ export function ReplyBox({
                 hidden
                 onChange={(event) => {
                   const picked = [...(event.target.files ?? [])];
-                  if (picked.length) setFiles((current) => [...current, ...picked]);
+                  if (picked.length) {
+                    edited();
+                    setFiles((current) => [...current, ...picked]);
+                  }
                   event.target.value = "";
                 }}
               />
@@ -131,7 +152,10 @@ export function ReplyBox({
               disabled={disabled || sending}
               aria-label={placeholder}
               placeholder={placeholder}
-              onChange={(event) => setText(event.target.value)}
+              onChange={(event) => {
+                edited();
+                setText(event.target.value);
+              }}
               onKeyDown={(event) => {
                 if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
                   event.preventDefault();
