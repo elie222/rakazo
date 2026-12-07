@@ -70,7 +70,7 @@ export function combineTranscript(prefix: string, speechText: string): string {
   const start = overlapStart(carried, normalizedTail);
   if (start !== undefined) return carried.slice(0, start) + normalizedTail;
   // A full stop the earlier session added at its end may be missing from the replay.
-  const head = carried.replace(/[.!?。！？]+$/u, "");
+  const head = withoutEndMarks(carried);
   if (head && head !== carried) {
     const bare = overlapStart(head, normalizedTail);
     if (bare !== undefined) {
@@ -80,6 +80,15 @@ export function combineTranscript(prefix: string, speechText: string): string {
     }
   }
   return joinTranscript(carried, normalizedTail);
+}
+
+const END_MARKS = new Set([".", "!", "?", "。", "！", "？"]);
+
+/** Drops trailing sentence marks with a scan, not a regex that backtracks on long runs of them. */
+function withoutEndMarks(text: string): string {
+  let end = text.length;
+  while (end > 0 && END_MARKS.has(text.charAt(end - 1))) end--;
+  return text.slice(0, end);
 }
 
 /** Where the longest whole-word suffix of `head` that `tail` starts with begins. */
