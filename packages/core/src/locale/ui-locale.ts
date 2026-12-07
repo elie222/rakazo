@@ -42,8 +42,9 @@ function uiLocaleCandidate(raw: string | null | undefined): string {
   const normalized = raw.trim().toLowerCase().replace(/_/g, "-");
   if (normalized === "pt" || normalized.startsWith("pt-")) return "pt-BR";
   if (normalized === "es" || normalized.startsWith("es-")) return "es";
-  // `iw` is the legacy ISO 639 code for Hebrew that some browsers and Android still report.
+  // `iw` (Hebrew) and `in` (Indonesian) are legacy ISO 639 codes that some browsers and Android still report.
   if (normalized === "iw" || normalized.startsWith("iw-")) return "he";
+  if (normalized === "in" || normalized.startsWith("in-")) return "id";
   // Explicit script takes precedence over region (for example zh-Hans-TW).
   const [language, scriptOrRegion] = normalized.split("-");
   if (
