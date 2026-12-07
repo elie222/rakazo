@@ -1258,6 +1258,16 @@ describe("bot model auth on save", () => {
     expect(botUpdate).toHaveBeenCalledWith(
       expect.objectContaining({ data: expect.objectContaining({ name: "Ada renamed" }) }),
     );
+    expect(botUpdate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.not.objectContaining({ modelProvider: "openai-compatible" }),
+      }),
+    );
+    expect(botUpdate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.not.objectContaining({ modelCredentialId: "pinned" }),
+      }),
+    );
     expect(credentialFindFirst).not.toHaveBeenCalled();
     expect(secretFindFirst).not.toHaveBeenCalled();
   });
@@ -1356,8 +1366,11 @@ describe("bot model auth on save", () => {
     expect(secretFindFirst).not.toHaveBeenCalled();
     expect(botUpdate).toHaveBeenCalledWith(
       expect.objectContaining({
-        data: expect.objectContaining({ name: "Ada renamed", modelId: spark }),
+        data: expect.objectContaining({ name: "Ada renamed" }),
       }),
+    );
+    expect(botUpdate).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.not.objectContaining({ modelId: spark }) }),
     );
   });
 

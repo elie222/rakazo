@@ -1,8 +1,14 @@
-import { ORPCError } from "@orpc/server";
 import { validateBotModelChange } from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
+import { ClientError } from "@rakazo/core";
 import type { Bot } from "@rakazo/db";
 import { botModelCredentialAfter } from "@rakazo/db";
+
+class InvalidBotModelSettingsError extends ClientError {
+  constructor(message: string) {
+    super("BAD_REQUEST", message);
+  }
+}
 
 type ModelSettings = Pick<Bot, "modelProvider" | "modelId" | "modelCredentialId" | "thinkingLevel">;
 
@@ -39,6 +45,11 @@ export async function validateBotModelUpdate(
     credentialId,
     current: { provider: modelProvider, model: modelId, credentialId: savedConnection },
   });
-  if (!result.ok) throw new ORPCError("BAD_REQUEST", { message: result.error });
-  return { provider, model, thinkingLevel: level };
+  if (!result.ok) throw new InvalidBotModelSettingsError(result.error);
+  return {
+    modelPatch: sameModel
+      ? undefined
+      : { modelProvider: provider, modelId: model, modelCredentialId: credentialId },
+    thinkingLevel: level,
+  };
 }

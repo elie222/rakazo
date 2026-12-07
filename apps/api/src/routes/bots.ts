@@ -453,7 +453,7 @@ export function botsRoutes(ctx: RouterContext) {
           });
           if (!section) throw new IsolationError();
         }
-        const { provider, model, thinkingLevel } = await validateBotModelUpdate(
+        const { modelPatch, thinkingLevel } = await validateBotModelUpdate(
           botModelValidation(context.actor),
           context.actor,
           existing,
@@ -472,13 +472,14 @@ export function botsRoutes(ctx: RouterContext) {
           : input.avatarSet;
         const compareAvatar =
           input.expectedColor !== undefined || input.expectedAvatarSet !== undefined;
-        const expectedModel = thinkingLevel
-          ? {
-              modelProvider: existing.modelProvider,
-              modelId: existing.modelId,
-              modelCredentialId: existing.modelCredentialId ?? null,
-            }
-          : undefined;
+        const expectedModel =
+          modelPatch || thinkingLevel
+            ? {
+                modelProvider: existing.modelProvider,
+                modelId: existing.modelId,
+                modelCredentialId: existing.modelCredentialId ?? null,
+              }
+            : undefined;
         const updated = await commitBotUpdate({
           prisma: deps.prisma,
           notify: (threadId, seq) => deps.events.notify(threadId, seq),
@@ -514,15 +515,7 @@ export function botsRoutes(ctx: RouterContext) {
             sectionId: input.sectionId,
             voiceId: input.voiceId,
             autoSpeak: input.autoSpeak,
-            ...(input.modelProvider !== undefined || input.modelCredentialId !== undefined
-              ? {
-                  modelProvider: provider,
-                  modelId: model,
-                  ...(input.modelCredentialId !== undefined
-                    ? { modelCredentialId: input.modelCredentialId }
-                    : {}),
-                }
-              : {}),
+            ...modelPatch,
             thinkingLevel,
             ...(input.teamChatAmbientEnabled !== undefined
               ? { teamChatAmbientEnabled: input.teamChatAmbientEnabled }
