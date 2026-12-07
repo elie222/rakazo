@@ -45,7 +45,11 @@ const EMPTY_TABLE: Record<string, () => Promise<unknown>> = {
 
 // A single-row write to a table the test left empty fails, as the real client does.
 const missingRow = (model: string, method: string) => async (): Promise<never> => {
-  throw new Error(`fakePrisma: ${model}.${method} found no row; give the test an implementation`);
+  // P2025 is the code Prisma gives a must-exist read or write that found no row.
+  throw Object.assign(
+    new Error(`fakePrisma: ${model}.${method} found no row; give the test an implementation`),
+    { code: "P2025" },
+  );
 };
 const MISSING_ROW: Record<string, typeof missingRow> = {
   update: missingRow,
