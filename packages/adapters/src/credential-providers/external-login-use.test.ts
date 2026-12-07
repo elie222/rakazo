@@ -1091,7 +1091,10 @@ describe("review fixes", () => {
         { label: "pin", hidden: true },
       ],
     };
-    expect(parseProviderCatalog(JSON.stringify({ items: [item, colliding] }))).toEqual([item]);
+    expect(parseProviderCatalog(JSON.stringify({ items: [item, colliding] }))).toEqual({
+      items: [item],
+      saves: false,
+    });
     expect(() => parseProviderCatalog("{}")).toThrow();
   });
 });

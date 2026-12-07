@@ -4,6 +4,7 @@
 
 import {
   createCipheriv,
+  createDecipheriv,
   createHash,
   createHmac,
   hkdfSync,
@@ -51,6 +52,7 @@ const { positionals, values: options } = parseArgs({
     pairing: { type: "string", default: path.join(import.meta.dirname, "pairing.json") },
     host: { type: "string", default: "127.0.0.1" },
     port: { type: "string", default: "8787" },
+    saves: { type: "boolean", default: false },
   },
 });
 
@@ -79,6 +81,25 @@ function seal(key: Buffer, aad: string[], nonce: Buffer, plaintext: string): str
   cipher.setAAD(Buffer.from(aad.join("\n")));
   const sealed = Buffer.concat([cipher.update(plaintext, "utf8"), cipher.final()]);
   return Buffer.concat([iv, sealed, cipher.getAuthTag()]).toString("base64url");
+}
+
+/** Opens a new login a client sealed for this request alone; undefined when it does not open. */
+function openSaved(key: Buffer, aad: string[], nonce: Buffer, sealed: string): string | undefined {
+  const bytes = decodeBase64Url(sealed);
+  if (!bytes || bytes.length < 12 + 16) return undefined;
+  try {
+    const decipher = createDecipheriv(
+      "aes-256-gcm",
+      hkdf(key, nonce, "ecp1 save"),
+      bytes.subarray(0, 12),
+    );
+    decipher.setAAD(Buffer.from(aad.join("\n")));
+    decipher.setAuthTag(bytes.subarray(bytes.length - 16));
+    const plain = [decipher.update(bytes.subarray(12, bytes.length - 16)), decipher.final()];
+    return Buffer.concat(plain).toString("utf8");
+  } catch {
+    return undefined;
+  }
 }
 
 /** RFC 6238 with SHA-1, 30-second steps and 6 digits, as most sites set up. */
@@ -162,7 +183,7 @@ function catalog(file: LoginsFile) {
 function fitting<T>(items: T[], envelopeBytes: number): T[] {
   // The payload is base64url(12-byte IV ‖ ciphertext ‖ 16-byte tag) of {"items":[...]}.
   const payloadBytes = (plaintext: number) => Math.ceil(((plaintext + 28) * 4) / 3);
-  let plaintext = JSON.stringify({ items: [] }).length;
+  let plaintext = JSON.stringify({ items: [], ...(options.saves && { saves: true }) }).length;
   let count = 0;
   for (const item of items.slice(0, CATALOG_MAX_ITEMS)) {
     const next = plaintext + Buffer.byteLength(JSON.stringify(item)) + (count ? 1 : 0);
@@ -230,6 +251,55 @@ function parseFillRequest(body: Buffer): FillRequest | undefined {
   return fill;
 }
 
+type SaveRequest = Record<"botId" | "login" | "origin" | "requestId" | "runId" | "userId", string>;
+
+function parseSaveRequest(body: Buffer): SaveRequest | undefined {
+  let value: unknown;
+  try {
+    value = JSON.parse(body.toString("utf8"));
+  } catch {
+    return undefined;
+  }
+  const keys = ["botId", "login", "origin", "requestId", "runId", "userId"];
+  if (typeof value !== "object" || value === null) return undefined;
+  const entries = Object.entries(value);
+  if (entries.length !== keys.length || entries.some(([k, v]) => !keys.includes(k) || !v))
+    return undefined;
+  const save = value as SaveRequest;
+  if (
+    [save.requestId, save.userId, save.botId].some((id) => typeof id !== "string" || !ID.test(id))
+  )
+    return undefined;
+  if (typeof save.runId !== "string" || !RUN_ID.test(save.runId)) return undefined;
+  if (typeof save.login !== "string") return undefined;
+  if (typeof save.origin !== "string" || !save.origin.startsWith("https://")) return undefined;
+  return siteOrigin(save.origin) === save.origin ? save : undefined;
+}
+
+/** The title and fields of a sealed new login, or undefined for any other shape. */
+function parseSavedLogin(text: string): Pick<Login, "title" | "fields"> | undefined {
+  let value: unknown;
+  try {
+    value = JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+  const { title, fields } = (value ?? {}) as Record<string, unknown>;
+  if (typeof title !== "string" || !Array.isArray(fields) || !fields.length || fields.length > 8)
+    return undefined;
+  const valid = fields.every((field: Record<string, unknown>) => {
+    const { label, value: typed, hidden } = field ?? {};
+    return typeof label === "string" && typeof typed === "string" && typeof hidden === "boolean";
+  });
+  if (!valid) return undefined;
+  const kept = (fields as Field[]).map(({ label, value: typed, hidden }) => ({
+    label,
+    value: typed,
+    hidden,
+  }));
+  return { title, fields: kept };
+}
+
 function answer(
   pathname: string,
   method: string | undefined,
@@ -264,10 +334,37 @@ function answer(
       auth.key,
       ["catalog", pairing.connectionId, "", "", auth.nonce],
       nonce,
-      JSON.stringify({ items }),
+      JSON.stringify({ items, ...(options.saves && { saves: true }) }),
     );
     const omitted = all.length - items.length;
     return ok(sealed, { items: items.length, ...(omitted && { omitted }) });
+  }
+  if (route === "POST /v1/save" && options.saves) {
+    const save = parseSaveRequest(body);
+    if (!save || save.userId !== pairing.userId) return fail(400);
+    const audit = { origin: save.origin, bot: save.botId, run: save.runId };
+    const opened = openSaved(
+      auth.key,
+      ["save-req", pairing.connectionId, save.origin, save.requestId],
+      nonce,
+      save.login,
+    );
+    const login = opened && parseSavedLogin(opened);
+    if (!login) return fail(400, audit);
+    const file = readLogins();
+    const id = `saved-${randomBytes(9).toString("base64url")}`;
+    file.logins.push({ id, ...login });
+    file.allow.push({ login: id, sites: [save.origin], bots: [save.botId] });
+    writeFileSync(options.logins, `${JSON.stringify(file, null, 2)}\n`, { mode: 0o600 });
+    return ok(
+      seal(
+        auth.key,
+        ["save", pairing.connectionId, "", save.origin, auth.nonce],
+        nonce,
+        JSON.stringify({ itemId: id, requestId: save.requestId }),
+      ),
+      { ...audit, item: id },
+    );
   }
   if (route !== "POST /v1/fill" && route !== "POST /v1/code") return fail(404);
   const kind = pathname === "/v1/fill" ? "fill" : "code";
@@ -419,4 +516,7 @@ const commands: Record<string, () => unknown> = {
 };
 const command = commands[positionals[0] ?? ""];
 if (command) await command();
-else console.error("Usage: node gateway.ts pair | serve | unpair [--port 8787] [--logins file]");
+else
+  console.error(
+    "Usage: node gateway.ts pair | serve | unpair [--port 8787] [--logins file] [--saves]",
+  );

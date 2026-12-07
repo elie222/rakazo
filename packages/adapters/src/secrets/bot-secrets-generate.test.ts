@@ -1,5 +1,13 @@
-import { GENERATED_SECRET_SYMBOLS, GeneratedSecretRules } from "@rakazo/contracts";
+import {
+  encodeExternalLoginReference,
+  GENERATED_SECRET_SYMBOLS,
+  GeneratedSecretRules,
+} from "@rakazo/contracts";
 import { describe, expect, it, vi } from "vitest";
+import { PROVIDER_SAVE_FAILED } from "../credential-providers/external-login.prompt.js";
+import { findProviderLogin } from "../credential-providers/external-login-use.js";
+import { providerDatabase } from "../credential-providers/external-login-use.test-support.js";
+import type { NewProviderLogin } from "../credential-providers/provider-login-save.js";
 import { generateBotSecret, loadCommandVariables, resolveLoginFill } from "./bot-secrets.js";
 import { fakeDatabase } from "./bot-secrets.test-support.js";
 import { generateSecretValue } from "./secret-generator.js";
@@ -115,6 +123,45 @@ describe("generate_secret", () => {
         field: "username",
       }),
     ).toMatchObject({ text: "person@example.test" });
+  });
+
+  it("keeps a login in the person's password manager when it takes new logins", async () => {
+    const db = providerDatabase();
+    const sent: NewProviderLogin[] = [];
+    const saveLogin = async (login: NewProviderLogin) => {
+      sent.push(login);
+      return encodeExternalLoginReference({
+        v: 1,
+        connection: "conn1",
+        item: "item-1",
+        fields: login.fields.map(({ label, hidden }) => ({ label, hidden })),
+      });
+    };
+    const { result, redactions } = await generateBotSecret({
+      prisma: db.prisma,
+      secretStore,
+      scope,
+      args: signup,
+      saveLogin,
+    });
+    expect(result).toMatchObject({ saved: true, name: "example_account" });
+    const [login] = sent;
+    expect(login).toMatchObject({ origin: "https://www.example.test", title: "example_account" });
+    const password = login!.fields.find((field) => field.hidden)!.value;
+    expect(redactions).toContain(password);
+    const saved = await findProviderLogin({ prisma: db.prisma, secretStore }, scope, signup.name);
+    expect(saved?.reference).toMatchObject({ connection: "conn1", item: "item-1" });
+  });
+
+  it("saves nothing when the password manager can't save the login", async () => {
+    const db = fakeDatabase();
+    const saveLogin = vi.fn(async () => {
+      throw new Error("unavailable");
+    });
+    expect(
+      await generateBotSecret({ prisma: db.prisma, secretStore, scope, args: signup, saveLogin }),
+    ).toEqual({ result: { error: PROVIDER_SAVE_FAILED } });
+    expect(db.rows()).toEqual([]);
   });
 
   it("never replaces a saved login", async () => {

@@ -21,10 +21,12 @@ import {
   TransactionConflictError,
   withTransactionRetry,
 } from "@rakazo/db";
+import { PROVIDER_SAVE_FAILED } from "../../credential-providers/external-login.prompt.js";
 import {
   canonicalProviderLoginValue,
   refuseProviderLoginOverwrite,
 } from "../../credential-providers/external-login-value.js";
+import type { SaveProviderLogin } from "../../credential-providers/provider-login-save.js";
 import {
   botSecretToolView,
   canonicalSecretValue,
@@ -373,13 +375,15 @@ async function storeLoginWithCommand(
  * Generate a random value and save it as a new login (with its username, for one site) or a
  * command variable. A login can also save its password as a command variable, for a CLI. Only its redaction forms are returned, for the run to hide; the model sees
  * the saved name, never the value. An existing credential is never overwritten: a site or
- * service may already use its value.
+ * service may already use its value. With `saveLogin`, a login's values go to the person's
+ * password manager and the vault keeps only a reference; when it can't save, nothing is saved.
  */
 export async function generateBotSecret(input: {
   prisma: PrismaClient;
   secretStore: SecretStore;
   scope: BotSecretScope;
   args: unknown;
+  saveLogin?: SaveProviderLogin;
 }): Promise<{ result: Record<string, unknown>; redactions?: string[] }> {
   const parsed = GenerateSecretInput.safeParse(input.args);
   if (!parsed.success) {
@@ -432,7 +436,7 @@ export async function generateBotSecret(input: {
     createOnly: true,
   };
   const [usernameLabel, passwordLabel] = DEFAULT_LOGIN_FIELD_LABELS;
-  const plaintext = username
+  const typed = username
     ? encodeLoginSecret({
         fields: [
           { label: usernameLabel, value: username, hidden: false },
@@ -440,13 +444,26 @@ export async function generateBotSecret(input: {
         ],
       })
     : value;
+  let plaintext = typed;
+  if (type === "login" && input.saveLogin) {
+    try {
+      plaintext = await input.saveLogin({
+        origin: destination.origin,
+        title: name,
+        fields: decodeLoginSecret(typed).fields,
+      });
+    } catch {
+      return { result: { error: PROVIDER_SAVE_FAILED } };
+    }
+  }
+  const credentialProvider = plaintext !== typed;
   try {
     if (command) {
       await storeLoginWithCommand(
-        { ...save, destination, plaintext },
+        { ...save, destination, plaintext, credentialProvider },
         { ...save, destination: command, plaintext: value },
       );
-    } else await storeBotSecret({ ...save, destination, plaintext });
+    } else await storeBotSecret({ ...save, destination, plaintext, credentialProvider });
     return {
       result: {
         saved: true,

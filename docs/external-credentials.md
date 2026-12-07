@@ -69,6 +69,19 @@ vault was last mirrored; a read that finds it in step opens none of its logins. 
 last mirrored from is kept as one more encrypted account-level row beside the catalogs (see
 Storage), so it needs no column of its own.
 
+## A bot's new logins
+
+When a paired provider's catalog says it takes new logins (`saves: true`), a login a bot creates
+with `generate_secret` goes to that provider instead of the vault. The provider stores it and
+answers with its new item; the vault keeps a provider login pointing at that item, as it does for
+any other, and Rakazo keeps no copy of the values. With more than one such provider, the first
+paired one is used. The call is approved like any other `generate_secret` call; the provider
+decides which bots may use the login afterwards.
+
+If the provider can't save it, nothing is saved and the bot is told not to create the account
+with it. A login a bot saves from a login card, and a password also kept as a command variable,
+still go to the vault: the person typed the one and the bot's shell needs the other.
+
 ## When a provider login fills
 
 Before the call is gated and again at the fill, all of these must hold:
@@ -155,13 +168,14 @@ A `200` answer is accepted only if
 and its JSON echoes `v: 1`, the connection, the user, the nonce and `status: "ok"`. Its `payload` is
 `base64url(IV ‖ AES-256-GCM(Kenc, JSON) ‖ tag)` with a random 12-byte IV and
 `AAD = kind "\n" connectionId "\n" itemId "\n" origin "\n" nonce`, where `kind` is `catalog`
-(with an empty item and origin), `fill` or `code`. Everything else, every non-200
+(with an empty item and origin), `fill`, `code` or `save` (with an empty item). Everything else, every non-200
 included, is a failure. The client sends no redirect-following request, reads at most 64 KB and
 waits at most 10 seconds.
 
 - `GET /v1/catalog`: payload
   `{"items":[{"id","title","urls","fields":[{"label","hidden"}],"revision","code"?}]}`, with
-  `code: true` when the provider makes the item's authenticator codes. At most 500 items, and the
+  `code: true` when the provider makes the item's authenticator codes, and `"saves": true` beside
+  `items` when it takes new logins. At most 500 items, and the
   answer must fit the 64 KB read, so a provider with more lists only those that fit. An item id is
   opaque to the client: 1 to 128 letters, digits, `_` or `-`, in the provider's own form.
 - `POST /v1/fill` with `{"requestId","userId","botId","runId","itemId","origin"}`: payload
@@ -172,7 +186,16 @@ waits at most 10 seconds.
   a 6 to 8 digit code and the Unix millisecond time it stops being valid. The client types nothing
   unless the item, site and request match and the code is still valid.
 
-Test vectors: `packages/adapters/src/credential-providers/ecp1-vectors.json`.
+- `POST /v1/save`, only when the catalog says `saves`, with
+  `{"botId","login","origin","requestId","runId","userId"}`: payload `{"itemId","requestId","code"?}`.
+  `login` is `base64url(IV ‖ AES-256-GCM(Ksave, JSON) ‖ tag)` of
+  `{"fields":[{"label","value","hidden"}],"title"}`, with a random 12-byte IV, `Ksave` derived
+  like `Kenc` with info `ecp1 save`, and `AAD = "save-req\n" connectionId "\n" origin "\n" requestId`.
+  The provider keeps the login for that site and answers with its item id, which its catalog lists
+  from then on; the client saves nothing unless the request id matches.
+
+Test vectors: `packages/adapters/src/credential-providers/ecp1-vectors.json`. Saving is checked
+against the example gateway.
 
 ## Storage
 

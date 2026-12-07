@@ -9,6 +9,7 @@ import {
   settleUncertainEffect,
   uncertainEffectResult,
 } from "../../approvals/approval-effect.js";
+import { providerLoginSaver } from "../../credential-providers/provider-login-save.js";
 import { refreshProviderLogins } from "../../credential-providers/provider-logins-sync.js";
 import { reportBotMessageWait } from "../../messaging/bot-messages.js";
 import {
@@ -92,11 +93,20 @@ export const secretTools: ToolHandlers = {
         error: "This run holds a login under this name that wasn't saved. Use another name.",
       });
     }
+    const saveLogin =
+      call.args.type === "login"
+        ? await providerLoginSaver(
+            deps,
+            { id: run.id, userId: run.userId, botId: run.botId },
+            ctx.context.signal,
+          )
+        : undefined;
     const { result, redactions } = await generateBotSecret({
       prisma: deps.prisma,
       secretStore: deps.secretStore,
       scope: run,
       args: call.args,
+      saveLogin,
     });
     if (redactions) addRunSecrets(ctx, redactions);
     return call.finish(result);
