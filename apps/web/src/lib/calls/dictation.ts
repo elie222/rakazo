@@ -2,6 +2,7 @@ import { t } from "@lingui/core/macro";
 import {
   cancelResponseBody,
   combineTranscript,
+  isAbortError,
   MAX_TRANSCRIPTION_RESPONSE_BYTES,
   normalizedTranscript,
   readJsonObjectWithin,
@@ -666,7 +667,7 @@ export class Dictation {
       // means the deadline timer fired. Browsers may reject fetch as AbortError
       // instead of signal.reason; surface the timeout either way.
       if (this.token !== mine) return;
-      if (abort.signal.aborted || (error instanceof Error && error.name === "AbortError")) {
+      if (abort.signal.aborted || isAbortError(error)) {
         this.failListening(mine, timedOutMessage);
         return;
       }

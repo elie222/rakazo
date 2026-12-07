@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, test } from "node:test";
+import { count as countDeadlineJoins } from "./ratchets/async/no-inline-deadline-signal.mjs";
 import { count as countFileLines } from "./ratchets/max-file-lines.mjs";
 import {
   formatBaseline,
@@ -27,6 +28,27 @@ test("counts source files above 1,000 lines", () => {
       { line: 1001, text: "1001 lines, limit 1000" },
     ]);
   }
+});
+
+test("flags a signal join that passes a timeout made earlier in the file", () => {
+  const text = [
+    "const timeout = AbortSignal.timeout(1000);",
+    "const signal = parent ? AbortSignal.any([parent, timeout]) : timeout;",
+    "const other = AbortSignal.any([parent, controller.signal]);",
+    "const property = AbortSignal.any([parent, options.timeout]);",
+    "const maybe = ms ? AbortSignal.timeout(ms) : undefined;",
+    "const joined = AbortSignal.any([parent, maybe]);",
+    "const typed: AbortSignal = AbortSignal.timeout(1000);",
+    "const withTyped = AbortSignal.any([parent, typed]);",
+    "const run = async () => {",
+    "  const inner = AbortSignal.timeout(1000);",
+    "  return AbortSignal.any([parent, inner]);",
+    "};",
+  ].join("\n");
+  assert.deepEqual(
+    countDeadlineJoins(text).map((hit) => hit.line),
+    [2, 6, 8, 11],
+  );
 });
 
 test("exempts tests and evals from the file line limit", () => {
