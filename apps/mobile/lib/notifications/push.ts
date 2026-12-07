@@ -59,10 +59,6 @@ export async function registerPushToken() {
   }
 }
 
-export async function unregisterPushToken() {
-  await rpc("notifications/unregisterPush").catch(() => undefined);
-}
-
 let callTokens: { expoToken?: string; voipToken?: string } = {};
 let tokenGeneration = -1;
 let registeredKey: string | undefined;

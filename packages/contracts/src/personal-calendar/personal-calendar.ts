@@ -146,9 +146,6 @@ export const CalendarResults = {
   create_reminder: z.object({ id: key, list: ReminderList }),
   complete_reminder: z.object({ id: key, list: ReminderList }),
 };
-export type CalendarResult<Action extends keyof typeof CalendarActions> = z.infer<
-  (typeof CalendarResults)[Action]
->;
 export type CalendarRef = z.infer<typeof CalendarRef>;
 export type CalendarInfo = z.infer<typeof CalendarInfo>;
 export type CalendarEvent = z.infer<typeof Occurrence>;

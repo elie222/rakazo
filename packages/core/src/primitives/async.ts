@@ -49,9 +49,10 @@ export function deadlineSignal(ms: number, parent?: AbortSignal): AbortSignal {
  */
 export function withAbort<T>(
   promise: Promise<T>,
-  signal: AbortSignal,
+  signal: AbortSignal | undefined,
   abortedMessage = "Request aborted.",
 ): Promise<T> {
+  if (!signal) return promise;
   const reason = () => signal.reason ?? new Error(abortedMessage);
   if (signal.aborted) {
     promise.catch(() => undefined);
