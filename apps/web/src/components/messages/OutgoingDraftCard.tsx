@@ -142,13 +142,15 @@ export function OutgoingDraftCard({
           </>
         ) : (
           <div className="text-body-sm text-muted-foreground">
-            {status === "expired"
-              ? t`Expired`
-              : status === "discarded"
-                ? t`Discarded`
-                : status === "approved"
-                  ? t`Approved`
-                  : t`No longer active`}
+            {status === "superseded"
+              ? t`Closed by your new message`
+              : status === "expired"
+                ? t`Expired`
+                : status === "discarded"
+                  ? t`Discarded`
+                  : status === "approved"
+                    ? t`Approved`
+                    : t`No longer active`}
           </div>
         )}
       </div>
