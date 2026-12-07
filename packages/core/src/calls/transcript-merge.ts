@@ -93,8 +93,11 @@ function withoutEndMarks(text: string): string {
 
 /** Where the longest whole-word suffix of `head` that `tail` starts with begins. */
 function overlapStart(head: string, tail: string): number | undefined {
-  for (let start = 0; start < head.length; start += 1) {
-    const before = lastCharacter(head.slice(0, start));
+  // The overlap is a prefix of `tail`, so only the end of `head` can hold it. Lowercasing can
+  // double a character's length ("İ"), hence the margin. This keeps the work bounded by the new
+  // session's text instead of the whole transcript carried so far.
+  for (let start = Math.max(0, head.length - 2 * tail.length); start < head.length; start += 1) {
+    const before = lastCharacter(head.slice(Math.max(0, start - 2), start));
     const overlap = head.slice(start);
     if (start > 0 && !/\s/u.test(before ?? "")) {
       // No spaces to mark a word start: a short overlap there may be coincidence
