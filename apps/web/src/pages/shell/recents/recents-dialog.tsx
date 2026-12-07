@@ -194,7 +194,11 @@ export function RecentsDialog({
           data-recents-body
           className="rk-scroll scroll-fade-y scroll-fade-12 min-h-0 flex-1 overflow-y-auto px-5 pb-5"
         >
-          {view === "list" ? (
+          {view === "list" && chats.length === 0 ? (
+            <p className="py-2 text-body-sm text-faint-foreground">
+              <Trans>No chats</Trans>
+            </p>
+          ) : view === "list" ? (
             <ul className="-mx-2.5 flex flex-col">
               {chats.map((chat) => (
                 <li key={chatKey(chat.kind, chat.chat.id)}>

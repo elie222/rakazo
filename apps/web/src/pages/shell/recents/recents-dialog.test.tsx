@@ -94,6 +94,11 @@ it("moves the pick to the new day when today was picked at midnight", () => {
   expect(dayCell("2026-12-08").getAttribute("aria-pressed")).toBe("true");
 });
 
+it("says there are no chats when the list is empty", () => {
+  render("list");
+  expect(document.body.textContent).toContain("No chats");
+});
+
 it("names the year of the week it shows", () => {
   vi.setSystemTime(new Date(2026, 11, 7, 12, 0));
   render("week");
