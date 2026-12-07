@@ -15,8 +15,8 @@ export type AuthFlowState<C> = {
   capabilities: AuthCapabilityState<C>;
   /** Bumped by a retry so the screen fetches the capabilities again. */
   attempt: number;
-  /** Where "Back to sign in" returns from a sent email: the form it came from, on that server. */
-  sentFrom: "start" | "email";
+  /** Where Back leaves a code or a sent email for: the form the caller was on when it arrived. */
+  returnTo: "start" | "email";
 };
 
 export type AuthFlowEvent<C> =
@@ -37,7 +37,7 @@ export function initialAuthFlow<C>(mode: AuthMode): AuthFlowState<C> {
     step: "start",
     capabilities: { status: "loading" },
     attempt: 0,
-    sentFrom: "start",
+    returnTo: "start",
   };
 }
 
@@ -48,7 +48,7 @@ export function authFlow<C>(state: AuthFlowState<C>, event: AuthFlowEvent<C>): A
       return {
         ...state,
         step: state.step === "sent" ? "sent" : "start",
-        sentFrom: "start",
+        returnTo: "start",
         capabilities: { status: "loading" },
       };
     case "loaded":
@@ -64,19 +64,20 @@ export function authFlow<C>(state: AuthFlowState<C>, event: AuthFlowEvent<C>): A
     case "chooseEmail":
       return state.step === "start" ? { ...state, step: "email" } : state;
     case "back":
-      // With providers, a code is only ever requested from the email form, so that is where it returns.
       return state.step === "code"
-        ? { ...state, step: "email" }
+        ? { ...state, step: state.returnTo }
         : state.step === "email"
           ? { ...state, step: "start" }
           : state;
     case "codeSent":
       // A code that lands after the caller moved on to a password reset is not shown.
-      return state.mode === "forgot" ? state : { ...state, step: "code" };
+      return state.mode === "forgot"
+        ? state
+        : { ...state, step: "code", returnTo: state.step === "email" ? "email" : "start" };
     case "emailSent":
-      return { ...state, step: "sent", sentFrom: state.step === "email" ? "email" : "start" };
+      return { ...state, step: "sent", returnTo: state.step === "email" ? "email" : "start" };
     case "backToSignIn":
-      return { ...state, mode: "in", step: state.sentFrom };
+      return { ...state, mode: "in", step: state.returnTo };
   }
 }
 

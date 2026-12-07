@@ -29,6 +29,12 @@ describe("authFlow", () => {
     expect(run([{ type: "back" }, { type: "back" }], code).step).toBe("start");
   });
 
+  it("returns from a code that arrived after the caller went back to the chooser", () => {
+    const late = run([{ type: "chooseEmail" }, { type: "back" }, { type: "codeSent" }]);
+    expect(late.step).toBe("code");
+    expect(run([{ type: "back" }], late).step).toBe("start");
+  });
+
   it("drops a code or email step when capabilities reload, but keeps a sent email", () => {
     expect(run([{ type: "chooseEmail" }, { type: "codeSent" }, { type: "load" }]).step).toBe(
       "start",
