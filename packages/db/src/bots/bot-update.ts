@@ -103,8 +103,9 @@ export async function commitBotUpdate(
       if (owner?.botAvatarSet !== options.expectedUserAvatarSet.botAvatarSet) return null;
     }
     // Event appends also lock the thread; all writers take it before the bot row.
-    const [thread] = await tx.$queryRaw<Array<{ id: string; nextMessageSeq: number }>>`
+    const locked = await tx.$queryRaw<Array<{ id: string; nextMessageSeq: number }>>`
       SELECT id, "nextMessageSeq" FROM threads WHERE id = ${options.threadId} FOR UPDATE`;
+    const nextMessageSeq = Array.isArray(locked) ? locked[0]?.nextMessageSeq : undefined;
     if (typeof instructions === "string" || options.instructionRestore) {
       await writeBotInstructions(tx, {
         botId: options.botId,
@@ -129,7 +130,7 @@ export async function commitBotUpdate(
           threadId: options.threadId,
           spaceId: options.spaceId,
           userId: options.ownNotify.userId,
-          lastReadSeq: (thread?.nextMessageSeq ?? 1) - 1,
+          lastReadSeq: (nextMessageSeq ?? 1) - 1,
           muted,
         },
         update: { muted },
