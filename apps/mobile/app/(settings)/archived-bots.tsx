@@ -38,7 +38,6 @@ export default function ArchivedBots() {
   const [bots, setBots] = useState<MobileBot[] | null>(null);
   const [groups, setGroups] = useState<MobileGroup[]>([]);
   const [pending, setPending] = useState(false);
-  const [deletingBotId, setDeletingBotId] = useState<string | null>(null);
   const deletions = useSyncExternalStore(subscribeBotDeletion, pendingBotDeletions);
   // Each list's load error stays until that list loads; restoring or deleting doesn't clear it.
   const [loadErrors, setLoadErrors] = useState<{ bots?: string; groups?: string }>({});
@@ -73,7 +72,6 @@ export default function ArchivedBots() {
         focused.current = false;
         focusGeneration.current += 1;
         setPending(false);
-        setDeletingBotId(null);
         listRequest.current?.abort();
       };
     }, [loadChats]),
@@ -117,6 +115,7 @@ export default function ArchivedBots() {
   }
 
   function restoreGroup(group: MobileGroup) {
+    if (groupHasDeletingBot(group, pendingBotDeletions())) return;
     void mutate(
       async () => {
         return rpc("groups/restore", { groupId: group.id }, await requestOptions(group.spaceId));
@@ -130,12 +129,8 @@ export default function ArchivedBots() {
     return () => setBots((current) => current?.filter((item) => item.id !== botId) ?? null);
   }
 
-  function isDeleting(botId: string) {
-    return deletingBotId === botId || deletions?.has(botId) === true;
-  }
-
   function restore(bot: MobileBot) {
-    if (isDeleting(bot.id) || pendingBotDeletions()?.has(bot.id)) return;
+    if (pendingBotDeletions()?.has(bot.id)) return;
     void mutate(
       async () => {
         await rpc("bots/restore", { botId: bot.id }, await requestOptions(bot.spaceId));
@@ -150,35 +145,30 @@ export default function ArchivedBots() {
     const confirmation = beginDelete();
     if (!confirmation) return;
     const generation = focusGeneration.current;
-    setDeletingBotId(bot.id);
-    const finished = () => {
-      confirmation.finish();
-      if (generation === focusGeneration.current) setDeletingBotId(null);
-    };
     let options: Awaited<ReturnType<typeof requestOptions>>;
     try {
       options = await requestOptions(bot.spaceId);
     } catch (cause) {
       if (confirmation.current())
         Alert.alert(t`Could not delete bot`, errorText(cause, t`Try again.`));
-      finished();
+      confirmation.finish();
       return;
     }
     if (!confirmation.current()) {
-      finished();
+      confirmation.finish();
       return;
     }
     void confirmDeleteBot(
       bot,
       () => removed(generation, withoutBot(bot.id)),
-      () => confirmation.current() && generation === focusGeneration.current,
+      confirmation.current,
       options.requestContext,
-      finished,
+      confirmation.finish,
     );
   }
 
   async function open(bot: MobileBot) {
-    if (pending || isDeleting(bot.id) || pendingBotDeletions()?.has(bot.id)) return;
+    if (pending || pendingBotDeletions()?.has(bot.id)) return;
     setPending(true);
     const generation = focusGeneration.current;
     const askedIn = searchInboxSession();
@@ -243,8 +233,8 @@ export default function ArchivedBots() {
         bots={bots ?? []}
         groups={groups}
         pending={pending}
-        isDeleting={isDeleting}
-        deletePending={deletingBotId !== null}
+        isDeleting={(botId) => deletions?.has(botId) === true}
+        isGroupRestoreBlocked={(group) => groupHasDeletingBot(group, deletions)}
         onOpen={(bot) => void open(bot)}
         onRestore={restore}
         onDelete={remove}
@@ -252,4 +242,11 @@ export default function ArchivedBots() {
       />
     </>
   );
+}
+
+function groupHasDeletingBot(
+  group: MobileGroup,
+  deletions: ReturnType<typeof pendingBotDeletions>,
+) {
+  return Boolean(deletions && group.members.some(({ botId }) => deletions.has(botId)));
 }

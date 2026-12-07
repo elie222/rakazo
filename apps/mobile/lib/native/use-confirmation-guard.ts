@@ -22,7 +22,7 @@ export function useConfirmationGuard(active?: boolean) {
     const request = {};
     pending.current = request;
     return {
-      current: () => visit.current === startedIn && pending.current === request,
+      current: () => visit.current === startedIn,
       finish: () => {
         if (pending.current === request) pending.current = null;
       },

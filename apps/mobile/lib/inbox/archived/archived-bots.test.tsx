@@ -29,7 +29,18 @@ const { rpc, groupRpc, alert, push, closeSettingsSheet, navigation, focus, selec
     focus: { current: undefined as (() => (() => void) | undefined) | undefined },
   }));
 const bot = { id: "bot-fixture", name: "Fixture", spaceId: "space-a" } as MobileBot;
-const group = { id: "group-fixture", name: "Crew", spaceId: "space-a" } as MobileGroup;
+const group: MobileGroup = {
+  id: "group-fixture",
+  name: "Crew",
+  spaceId: "space-a",
+  members: [],
+  pinned: false,
+  sectionId: null,
+  archivedAt: "2026-01-01T00:00:00.000Z",
+  updatedAt: "2026-01-01T00:00:00.000Z",
+  preview: "",
+  unread: false,
+};
 vi.mock("../../layout/side-insets", () => ({ useSideInsets: () => ({}) }));
 vi.mock("../../api/api", () => ({
   captureApiRequestContext: async () => ({ apiBase: "https://example.test", headers: {} }),
@@ -81,7 +92,7 @@ vi.mock("../../../components/inbox/archived-bot-list", () => ({
     groups,
     pending,
     isDeleting,
-    deletePending,
+    isGroupRestoreBlocked,
     onOpen,
     onRestore,
     onDelete,
@@ -93,7 +104,12 @@ vi.mock("../../../components/inbox/archived-bot-list", () => ({
       ...groups.map((item) =>
         createElement(
           "button",
-          { key: item.id, type: "button", disabled: pending, onClick: () => onRestoreGroup(item) },
+          {
+            key: item.id,
+            type: "button",
+            disabled: pending || isGroupRestoreBlocked?.(item),
+            onClick: () => onRestoreGroup(item),
+          },
           `Restore ${item.name}`,
         ),
       ),
@@ -114,7 +130,7 @@ vi.mock("../../../components/inbox/archived-bot-list", () => ({
           ),
           createElement(
             "button",
-            { type: "button", disabled: disabled || deletePending, onClick: () => onDelete(item) },
+            { type: "button", disabled, onClick: () => onDelete(item) },
             "Delete",
           ),
         );
@@ -373,6 +389,12 @@ describe("archived chat read failures", () => {
 
   it("keeps other rows usable while a bot deletion is in flight and refreshes a reopened list", async () => {
     const other = { ...bot, id: "other-bot", name: "Other" };
+    const affectedGroup = {
+      ...group,
+      id: "affected-group",
+      name: "Affected",
+      members: [{ botId: bot.id, name: bot.name, color: "blue" }],
+    };
     let archived = [bot, other];
     const removal = deferred<{ ok: true }>();
     rpc.mockImplementation(async (procedure) => {
@@ -380,7 +402,7 @@ describe("archived chat read failures", () => {
       if (procedure === "bots/remove") return removal.promise;
       return [];
     });
-    groupRpc.mockResolvedValueOnce([group]);
+    groupRpc.mockResolvedValueOnce([group, affectedGroup]);
     await act(async () => {
       focus.current!();
     });
@@ -390,6 +412,11 @@ describe("archived chat read failures", () => {
     try {
       expect(row(bot.id).querySelector("button")!.disabled).toBe(true);
       expect(row(other.id).querySelector("button")!.disabled).toBe(false);
+      expect(row(other.id).querySelectorAll("button")[2]!.disabled).toBe(false);
+      const restoreAffected = [...container.querySelectorAll("button")].find(
+        (button) => button.textContent === "Restore Affected",
+      )!;
+      expect(restoreAffected.disabled).toBe(true);
       const restoreGroup = [...container.querySelectorAll("button")].find(
         (button) => button.textContent === "Restore Crew",
       )!;

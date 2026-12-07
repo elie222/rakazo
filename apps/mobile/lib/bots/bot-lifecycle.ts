@@ -13,7 +13,7 @@ import { notifyConversationCleared } from "../thread/conversation-cleared";
 // Deletion waits for computer teardown and storage cleanup as well as the database write.
 const BOT_DELETE_TIMEOUT_MS = 120_000;
 type BotDeleted = (removedGroupIds: readonly string[], recoveryContext?: ApiRequestContext) => void;
-type DeletionVisit = { current: () => boolean; finished: () => void; onDeleted: BotDeleted };
+type DeletionVisit = { current: () => boolean; onDeleted: BotDeleted };
 const pendingDeletions = new Map<number, ReadonlyMap<string, Set<DeletionVisit>>>();
 const deletionListeners = new Set<() => void>();
 
@@ -38,13 +38,13 @@ export async function confirmDeleteBot(
   // False once the screen that asked has gone, so a late failure doesn't alert elsewhere.
   current: () => boolean = () => true,
   requestContext?: ApiRequestContext,
-  finished: () => void = () => {},
+  onConfirmationClosed: () => void = () => {},
 ) {
   try {
     requestContext ??= await captureApiRequestContext();
   } catch (error) {
     if (current()) Alert.alert(t`Could not delete bot`, errorText(error, t`Try again.`));
-    finished();
+    onConfirmationClosed();
     return;
   }
   const session = currentSessionGeneration();
@@ -52,16 +52,17 @@ export async function confirmDeleteBot(
     session === currentSessionGeneration() &&
     (requestContext.sessionGeneration === undefined ||
       requestContext.sessionGeneration === session);
-  const visit = { current, finished, onDeleted };
+  const visit = { current, onDeleted };
   function canStartDeletion() {
     if (!current() || !contextCurrent()) {
-      finished();
+      onConfirmationClosed();
       return false;
     }
     // A reopened screen can update from the outcome of the in-flight delete.
     const visits = pendingDeletions.get(session)?.get(bot.id);
     if (!visits) return true;
     visits.add(visit);
+    onConfirmationClosed();
     return false;
   }
   if (!canStartDeletion()) return;
@@ -87,6 +88,8 @@ export async function confirmDeleteBot(
     const visits = new Set([visit]);
     pending.set(bot.id, visits);
     pendingDeletions.set(session, pending);
+    // The dialog has closed. The request is now guarded by the bot ID.
+    onConfirmationClosed();
     for (const listener of deletionListeners) listener();
     try {
       const result = await rpc(
@@ -112,7 +115,6 @@ export async function confirmDeleteBot(
       if (remaining.size) pendingDeletions.set(session, remaining);
       else pendingDeletions.delete(session);
       for (const listener of deletionListeners) listener();
-      for (const visit of visits) visit.finished();
     }
   };
 
@@ -125,7 +127,7 @@ export async function confirmDeleteBot(
       .filter(Boolean)
       .join("\n\n"),
     [
-      { text: t`Cancel`, style: "cancel", onPress: finished },
+      { text: t`Cancel`, style: "cancel", onPress: onConfirmationClosed },
       { text: t`Keep memories`, style: "destructive", onPress: () => void remove(false) },
       {
         text: t`Delete memories too`,
@@ -133,7 +135,7 @@ export async function confirmDeleteBot(
         onPress: () => void remove(true),
       },
     ],
-    { onDismiss: finished },
+    { onDismiss: onConfirmationClosed },
   );
 }
 

@@ -32,6 +32,7 @@ it("invalidates a previous visit, without letting its completion unlock the next
   expect(second.current()).toBe(true);
   expect(begin()).toBeUndefined();
   second.finish();
+  expect(second.current()).toBe(true);
   expect(begin()).toBeDefined();
   await act(async () => root.unmount());
   expect(second.current()).toBe(false);

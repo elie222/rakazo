@@ -98,6 +98,7 @@ it.each(["succeeded", "failed"] as const)(
     rpc.mockResolvedValueOnce([]).mockReturnValueOnce(removal.promise);
     await confirmDeleteBot(bot, firstDeleted, () => firstCurrent, undefined, firstFinished);
     alert.mock.calls[0]![2][1].onPress();
+    expect(firstFinished).toHaveBeenCalledOnce();
     firstCurrent = false;
 
     try {
@@ -108,7 +109,7 @@ it.each(["succeeded", "failed"] as const)(
         "bots/remove",
       ]);
       expect(hasPendingBotDeletion()).toBe(true);
-      expect(reopenedFinished).not.toHaveBeenCalled();
+      expect(reopenedFinished).toHaveBeenCalledOnce();
     } finally {
       if (outcome === "failed") removal.reject(new Error("offline"));
       else removal.resolve(result);

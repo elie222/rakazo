@@ -8,6 +8,8 @@ import {
   Text,
   View,
 } from "react-native";
+import { useKeyboardContext } from "react-native-keyboard-controller";
+import Animated, { useAnimatedStyle } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { FullWindowOverlay } from "react-native-screens";
 import { currentSessionGeneration, subscribeSessionGeneration } from "../../lib/api/session";
@@ -18,6 +20,15 @@ export function BotDeletionProgress({ bottomControlsHeight }: { bottomControlsHe
   const { t } = useLingui();
   const tokens = useMobileTokens();
   const { bottom } = useSafeAreaInsets();
+  const {
+    reanimated: { height: keyboardHeight },
+  } = useKeyboardContext();
+  const isIOS = Platform.OS === "ios";
+  const position = useAnimatedStyle(() => ({
+    bottom:
+      Math.max(bottom + 64, bottomControlsHeight + 12) +
+      (isIOS ? Math.max(0, -keyboardHeight.value - bottom) : 0),
+  }));
   useSyncExternalStore(subscribeSessionGeneration, currentSessionGeneration);
   const pending = useSyncExternalStore(subscribeBotDeletion, hasPendingBotDeletion);
   const label = t`Deleting…`;
@@ -27,17 +38,14 @@ export function BotDeletionProgress({ bottomControlsHeight }: { bottomControlsHe
   if (!pending) return null;
 
   const status = (
-    <View
-      pointerEvents="none"
-      style={[styles.position, { bottom: Math.max(bottom + 64, bottomControlsHeight + 12) }]}
-    >
+    <Animated.View pointerEvents="none" style={[styles.position, position]}>
       <View style={[styles.pill, { backgroundColor: tokens.card, borderColor: tokens.border }]}>
         <ActivityIndicator color={tokens.foreground} accessible={false} />
         <Text accessibilityLiveRegion="polite" style={{ color: tokens.foreground }}>
           {label}
         </Text>
       </View>
-    </View>
+    </Animated.View>
   );
   // The Archived chats screen can be presented in a native settings sheet.
   return Platform.OS === "ios" ? (

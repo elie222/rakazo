@@ -31,7 +31,7 @@ export function ArchivedBotList({
   groups,
   pending,
   isDeleting,
-  deletePending,
+  isGroupRestoreBlocked,
   onOpen,
   onRestore,
   onDelete,
@@ -60,10 +60,7 @@ export function ArchivedBotList({
           // The swipe button is red by its tint, not the destructive role: SwiftUI removes a row
           // as soon as a destructive swipe button is tapped, even when the confirmation is cancelled.
           role={swipe ? undefined : "destructive"}
-          modifiers={[
-            ...(swipe ? swipeDeleteTint : []),
-            ...(deletePending ? [disabled(true)] : []),
-          ]}
+          modifiers={swipe ? swipeDeleteTint : undefined}
           onPress={() => onDelete(bot)}
         />
       </>
@@ -109,7 +106,10 @@ export function ArchivedBotList({
             </SwipeActions>
           ))}
           {groups.map((group) => (
-            <SwipeActions key={`group-${group.id}`} modifiers={[disabled(pending)]}>
+            <SwipeActions
+              key={`group-${group.id}`}
+              modifiers={[disabled(pending || isGroupRestoreBlocked?.(group) === true)]}
+            >
               <ContextMenu modifiers={[contentShape(shapes.rectangle())]}>
                 <ContextMenu.Trigger>
                   <HStack
