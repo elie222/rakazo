@@ -9,6 +9,7 @@ export const exclude = [
   "packages/core/src/computers/computer-state.ts",
 ];
 
-// A hand-rolled release clears the holder's person; a hand-rolled stop writes the state in `data`.
+// A hand-rolled release clears the holder's person; a hand-rolled stop writes the state in `data`,
+// on one line or several.
 export const pattern =
-  /^\s*controlUserId: null,$|\bdata: \{ state: "stopped"|\bstate: "stopped",\s*(?:providerRef|runningSince|controlHolder|\.\.\.RELEASED_CONTROL)\b/gm;
+  /^\s*controlUserId: null,$|\bdata:\s*\{[^{}]*?\bstate:\s*"stopped"|\bstate: "stopped",\s*(?:providerRef|runningSince|controlHolder|\.\.\.RELEASED_CONTROL)\b/gm;
