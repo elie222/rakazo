@@ -33,11 +33,19 @@ function setup(approvedRows: (typeof approved)[] = [], pluginRepoFetcher?: Plugi
   });
   const router = createRouter({
     prisma: {
+      space: { findUnique: async () => null },
       pluginSubmission: { findMany: async () => approvedRows },
       user: { findUnique: async () => ({ email: actor.email, emailVerified: true }) },
     } as never,
     pluginMarketplaceRead: read,
     pluginRepoFetcher,
+    // Plugin servers are not reachable offline.
+    mcpOAuth: {
+      inspectOAuthRequirements: async () => ({
+        oauthClientRequired: false,
+        authorizationServer: null,
+      }),
+    } as never,
     env: {
       webOrigin: "http://localhost:5173",
       defaultProvider: "fake",

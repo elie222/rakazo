@@ -1,4 +1,4 @@
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { PrismaClient } from "@rakazo/db";
@@ -22,9 +22,10 @@ describe.skipIf(!hasDb)("artifacts.listSpace made by bots", () => {
   let app: App;
   let prisma: PrismaClient;
   let stop: () => Promise<void>;
-  const dataDir = mkdtempSync(path.join(tmpdir(), "rakazo-artifacts-list-"));
+  let dataDir = "";
 
   beforeAll(async () => {
+    dataDir = mkdtempSync(path.join(tmpdir(), "rakazo-artifacts-list-"));
     const { createApp } = await import("@rakazo/api/app");
     const handles = await createApp({
       databaseUrl: process.env.DATABASE_URL!,
@@ -38,7 +39,11 @@ describe.skipIf(!hasDb)("artifacts.listSpace made by bots", () => {
   });
 
   afterAll(async () => {
-    await stop?.();
+    try {
+      await stop?.();
+    } finally {
+      if (dataDir) rmSync(dataDir, { recursive: true, force: true });
+    }
   });
 
   it("keeps files whose newest version a bot made, page by page", async () => {

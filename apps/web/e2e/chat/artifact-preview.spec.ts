@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { expect, test } from "@playwright/test";
 import { captureScreenshot, completeOnboarding, signup } from "../helpers/helpers";
 
@@ -41,7 +42,7 @@ test("agent-attached files appear as cards with previews and downloads", async (
   const previewReady = new Promise<void>((resolve) => {
     releasePreview = resolve;
   });
-  await page.route("**/rpc/artifacts/get", async (route) => {
+  await page.route("**/api/artifacts/*", async (route) => {
     await previewReady;
     await route.continue();
   });
@@ -126,13 +127,13 @@ test("audio attachments can retry a failed preview without leaving the card", as
   await composer.press("Enter");
   const play = page.getByRole("button", { name: "Play clip.wav", exact: true });
   await expect(play).toBeVisible({ timeout: 30_000 });
-  await page.route("**/rpc/artifacts/get", (route) => route.abort("failed"));
+  await page.route("**/api/artifacts/*", (route) => route.abort("failed"));
   await play.click();
   await expect(page.getByRole("alert")).toContainText("Could not load this file.");
   await expect(play).toBeEnabled();
   await expect(page.getByRole("button", { name: "Download clip.wav", exact: true })).toBeVisible();
   await captureScreenshot(page, testInfo, "audio-preview-failure-retry");
-  await page.unroute("**/rpc/artifacts/get");
+  await page.unroute("**/api/artifacts/*");
   await play.click();
   const audio = page.locator('audio[aria-label="clip.wav"]');
   await expect(audio).toBeVisible();
@@ -140,4 +141,44 @@ test("audio attachments can retry a failed preview without leaving the card", as
   await expect(play).toHaveCount(0);
   await expect(page.getByText("Could not load this file.", { exact: true })).toHaveCount(0);
   await captureScreenshot(page, testInfo, "audio-preview-recovered");
+});
+
+test("MP4 attachments play inside the transcript", async ({ page }, testInfo) => {
+  await signup(page, `inline-video-${Date.now()}@rakazo.test`, "password12", "Inline Video");
+  await completeOnboarding(page);
+  const name = "demo.mp4";
+  await page.locator('input[type="file"]').setInputFiles({
+    name,
+    mimeType: "video/mp4",
+    buffer: readFileSync(new URL("../fixtures/inline-video.mp4", import.meta.url)),
+  });
+  const composer = page.getByRole("combobox", { name: /Message/ });
+  await composer.fill("Here is the video");
+
+  const transcript = page.getByTestId("transcript");
+  let artifactReads = 0;
+  page.on("request", (request) => {
+    if (new URL(request.url()).pathname.startsWith("/api/artifacts/")) artifactReads++;
+  });
+  await composer.press("Enter");
+
+  const video = transcript.locator(`video[aria-label="${name}"]`);
+  await expect(video).toBeVisible();
+  await expect
+    .poll(() => video.evaluate((element: HTMLVideoElement) => element.readyState))
+    .toBeGreaterThanOrEqual(2);
+  expect(await video.evaluate((element: HTMLVideoElement) => element.paused)).toBe(true);
+  await captureScreenshot(page, testInfo, "inline-video-thumbnail");
+
+  await transcript.getByRole("button", { name: `Play ${name}` }).click();
+  await expect(video).toHaveAttribute("controls", "");
+  await expect
+    .poll(() => video.evaluate((element: HTMLVideoElement) => element.currentTime))
+    .toBeGreaterThan(0);
+  await expect(page.getByRole("dialog", { name })).toHaveCount(0);
+  await captureScreenshot(page, testInfo, "inline-video-player");
+  const downloadPromise = page.waitForEvent("download");
+  await transcript.getByRole("button", { name: `Download ${name}` }).click();
+  expect((await downloadPromise).suggestedFilename()).toBe(name);
+  expect(artifactReads).toBe(1);
 });

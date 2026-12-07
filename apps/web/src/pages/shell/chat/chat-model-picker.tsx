@@ -112,7 +112,7 @@ export function ChatModelPicker({
     >
       <ModelMarkIcon mark={mark} className="size-3.5 shrink-0 text-foreground" />
       <span className="min-w-0 truncate text-foreground">{model}</span>
-      {detail ? <span className="shrink-0">{detail}</span> : null}
+      {detail ? <span className="min-w-0 truncate">{detail}</span> : null}
       {textOnly ? <TextOnlyMark /> : null}
       <ChevronDownIcon className="size-3.5 shrink-0" aria-hidden="true" />
     </PopoverTrigger>
@@ -138,7 +138,9 @@ export function ChatModelPicker({
           aria-describedby={textOnly ? imagesHintId : undefined}
           className="flex min-h-12 w-full items-center justify-between gap-3 text-start text-body text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
-          <Trans>Model</Trans>
+          <span className="shrink-0 whitespace-nowrap">
+            <Trans>Model</Trans>
+          </span>
           <span className="flex min-w-0 items-center gap-2 text-muted-foreground">
             <span className="min-w-0 truncate">{model}</span>
             {textOnly ? <TextOnlyMark /> : null}

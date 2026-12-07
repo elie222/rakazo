@@ -22,7 +22,8 @@ import {
  *           files add: mode u16 (permission bits) | size u64 | bytes
  *   end:    kind u8 0
  *
- * Paths are relative, use "/", and have no empty, "." or ".." segments. Unpacking checks all of
+ * Paths are relative, use "/", and have no empty, "." or ".." segments (on Windows, "\\" also
+ * separates, see isArchivePath). Unpacking checks all of
  * this again, plus duplicate entries, sizes and counts, because file names and contents are
  * written by bots.
  */
@@ -213,17 +214,22 @@ function countEntry(
   if (counts.bytes > limits.maxBytes) throw new WorkspaceTooLargeError("bytes");
 }
 
-/** A relative path made only of ordinary segments. */
-function isArchivePath(relative: string) {
+/**
+ * A relative path made only of ordinary segments. Windows also separates on "\\" and drops
+ * trailing dots and spaces from a name, so there a segment made only of those reads as "." or
+ * "..". `windows` is a parameter so both rules are testable on any host.
+ */
+export function isArchivePath(relative: string, windows = path.sep === "\\") {
   const bytes = Buffer.byteLength(relative, "utf8");
   if (bytes === 0 || bytes > MAX_PATH_BYTES || relative.includes("\0")) return false;
   return relative
-    .split("/")
+    .split(windows ? /[/\\]/ : "/")
     .every(
       (segment) =>
         segment !== "" &&
         segment !== "." &&
         segment !== ".." &&
+        !(windows && /^[. ]+$/.test(segment)) &&
         Buffer.byteLength(segment, "utf8") <= MAX_SEGMENT_BYTES,
     );
 }

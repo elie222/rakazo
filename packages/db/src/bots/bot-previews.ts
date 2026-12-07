@@ -19,7 +19,7 @@ interface OutlineRow {
   replyToMessageId: string | null;
   createdAt: Date;
   kinds: string[];
-  /** Only for peer receipts, whose sealed `intent` decides visibility. */
+  /** Present when sealed peer metadata is needed to decide visibility. */
   blocks: Prisma.JsonValue | null;
 }
 
@@ -37,9 +37,8 @@ interface ScannedMessage {
 }
 
 /**
- * The newest page of messages per thread, before `beforeSeq` when given. Visibility reads only
- * block kinds (stored in the clear beside sealed content) and a peer receipt's intent, so other
- * messages come back without their content.
+ * The newest page of messages per thread, before `beforeSeq` when given. Most visibility decisions
+ * need only block kinds. Use the sealed blocks for peer receipts and inline peer answers.
  */
 async function messageOutlines(
   prisma: PrismaClient,
@@ -51,7 +50,9 @@ async function messageOutlines(
       : await prisma.$queryRaw<OutlineRow[]>(Prisma.sql`
           SELECT m.id, m."threadId", m.seq, m.role, m."runId", m."replyToMessageId", m."createdAt",
             jsonb_path_query_array(m.blocks, '$[*].kind') AS kinds,
-            CASE WHEN m.blocks @> '[{"kind":"bot_message_received"}]' THEN m.blocks END AS blocks
+            CASE WHEN m.blocks @> '[{"kind":"bot_message_received"}]'
+                   OR m.blocks @> '[{"kind":"text","peerInline":true}]'
+                 THEN m.blocks END AS blocks
           FROM unnest(
             ${pages.map((page) => page.threadId)}::text[],
             ${pages.map((page) => page.beforeSeq)}::int[]
@@ -65,8 +66,8 @@ async function messageOutlines(
           ) m
           ORDER BY m."threadId", m.seq DESC
         `);
-  const receipts = rows.filter((row) => row.blocks !== null);
-  await contentEncryptionOf(prisma)?.openRows("Message", receipts);
+  const visibilityRows = rows.filter((row) => row.blocks !== null);
+  await contentEncryptionOf(prisma)?.openRows("Message", visibilityRows);
   const byThread = new Map<string, ScannedMessage[]>();
   for (const row of rows) {
     const message: ScannedMessage = {

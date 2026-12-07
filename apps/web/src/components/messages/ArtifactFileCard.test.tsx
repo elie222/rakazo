@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { AttachmentPlaybackPausedContext } from "../../lib/pages/attachment-playback-context";
 
 const mocks = vi.hoisted(() => ({
   fetch: vi.fn(),
@@ -30,7 +31,6 @@ vi.mock("./PdfViewer", () => ({ PdfViewer: () => null }));
 vi.mock("@rakazo/chat-ui/web", () => ({
   ChatMarkdown: ({ children }: { children: ReactNode }) => <p>{children}</p>,
 }));
-vi.mock("./SandboxedHtmlViewer", () => ({ SandboxedHtmlViewer: () => <iframe title="HTML" /> }));
 
 import { ArtifactFileCard } from "./ArtifactFileCard";
 
@@ -98,7 +98,7 @@ it.each(["audio/mpeg", "audio/wav", "audio/ogg", "audio/mp4"])(
     );
     expect(download).not.toBeNull();
     await act(async () => download?.click());
-    expect(mocks.download).toHaveBeenCalledWith({ botId: "bot-1" }, "audio-1", "clip", mimeType);
+    expect(mocks.download).toHaveBeenCalledWith({ botId: "bot-1" }, "audio-1", "clip");
     await act(async () => root?.unmount());
     root = undefined;
     expect(mocks.revoke).toHaveBeenCalledExactlyOnceWith("blob:audio-preview");
@@ -127,12 +127,7 @@ it("retains the download control when playback bytes fail to load", async () => 
   await act(async () =>
     container.querySelector<HTMLButtonElement>('button[aria-label="Download clip"]')?.click(),
   );
-  expect(mocks.download).toHaveBeenCalledWith(
-    { groupId: "group-1" },
-    "audio-1",
-    "clip",
-    "audio/mpeg",
-  );
+  expect(mocks.download).toHaveBeenCalledWith({ groupId: "group-1" }, "audio-1", "clip");
 });
 
 function renderClip(artifactId = "audio-1") {
@@ -394,14 +389,81 @@ it("offers the source to copy by hand when the browser refuses", async () => {
   );
 });
 
-it.each(["text/html", "application/pdf", "video/mp4"])(
-  "does not offer copy for %s",
-  async (mimeType) => {
-    mocks.fetch.mockResolvedValue(new TextEncoder().encode("<h1>Notes</h1>"));
-    const dialog = await openFilePreview(mimeType);
-    expect(dialog.querySelector('button[aria-label^="Copy"]')).toBeNull();
-  },
-);
+it.each(["text/html", "application/pdf"])("does not offer copy for %s", async (mimeType) => {
+  mocks.fetch.mockResolvedValue(new TextEncoder().encode("<h1>Notes</h1>"));
+  const dialog = await openFilePreview(mimeType);
+  expect(dialog.querySelector('button[aria-label^="Copy"]')).toBeNull();
+});
+
+it("keeps a video downloadable and offers to retry when its codec cannot play", async () => {
+  await act(async () =>
+    root?.render(
+      <ArtifactFileCard
+        target={{ groupId: "group-1" }}
+        artifactId="video-1"
+        name="clip.mp4"
+        mimeType="video/mp4"
+        size={3}
+      />,
+    ),
+  );
+  await act(async () =>
+    container.querySelector<HTMLButtonElement>('button[aria-label="Play clip.mp4"]')!.click(),
+  );
+  const video = container.querySelector("video")!;
+  await act(async () => video.dispatchEvent(new Event("error")));
+  expect(container.querySelector('[role="alert"]')?.textContent).toBe("Could not play that clip.");
+  expect(container.querySelector('button[aria-label="Play clip.mp4"]')).not.toBeNull();
+  expect(container.querySelector('button[aria-label="Download clip.mp4"]')).not.toBeNull();
+  expect(mocks.revoke).toHaveBeenCalledExactlyOnceWith("blob:audio-preview");
+});
+
+it("uses the in-flight thumbnail request when play is pressed before it finishes", async () => {
+  const bytes = deferred<Uint8Array>();
+  mocks.fetch.mockReturnValueOnce(bytes.promise);
+  await act(async () =>
+    root?.render(
+      <ArtifactFileCard
+        target={{ botId: "bot-1" }}
+        artifactId="video-1"
+        name="clip.mp4"
+        mimeType="video/mp4"
+        size={3}
+      />,
+    ),
+  );
+  expect(mocks.fetch).toHaveBeenCalledTimes(1);
+  await act(async () =>
+    container.querySelector<HTMLButtonElement>('button[aria-label="Play clip.mp4"]')!.click(),
+  );
+  await act(async () => bytes.resolve(new Uint8Array([1, 2, 3])));
+  expect(mocks.fetch).toHaveBeenCalledTimes(1);
+  expect(container.querySelector("video")?.controls).toBe(true);
+  expect(HTMLMediaElement.prototype.play).toHaveBeenCalledTimes(1);
+});
+
+it("pauses a video when the chat is covered and leaves it paused when uncovered", async () => {
+  const renderVideo = (covered: boolean) =>
+    root?.render(
+      <AttachmentPlaybackPausedContext value={covered}>
+        <ArtifactFileCard
+          target={{ botId: "bot-1" }}
+          artifactId="video-1"
+          name="clip.mp4"
+          mimeType="video/mp4"
+          size={3}
+        />
+      </AttachmentPlaybackPausedContext>,
+    );
+  await act(async () => renderVideo(false));
+  await act(async () =>
+    container.querySelector<HTMLButtonElement>('button[aria-label="Play clip.mp4"]')!.click(),
+  );
+  await act(async () => renderVideo(true));
+  expect(HTMLMediaElement.prototype.pause).toHaveBeenCalledTimes(1);
+  await act(async () => renderVideo(false));
+  expect(HTMLMediaElement.prototype.play).toHaveBeenCalledTimes(1);
+});
 
 it.each(["metaKey", "ctrlKey"])(
   "scopes %s+A from the dialog header to the file body",
@@ -443,3 +505,35 @@ it.each(["input", "textarea", "contenteditable"])(
     expect(event.defaultPrevented).toBe(false);
   },
 );
+
+it("closes the HTML preview dialog when Escape comes from the sandboxed viewer", async () => {
+  mocks.fetch.mockResolvedValue(new TextEncoder().encode("<p>Hello</p>"));
+  await act(async () =>
+    root?.render(
+      <ArtifactFileCard
+        target={{ botId: "bot-1" }}
+        artifactId="html-1"
+        name="report.html"
+        mimeType="text/html"
+        size={12}
+      />,
+    ),
+  );
+  await act(async () =>
+    container.querySelector<HTMLButtonElement>('button[aria-label="Preview report.html"]')?.click(),
+  );
+  const dialog = document.querySelector('[role="dialog"]');
+  expect(dialog).not.toBeNull();
+  const iframe = dialog?.querySelector("iframe");
+  expect(iframe).not.toBeNull();
+  iframe?.focus();
+  await act(async () => {
+    window.dispatchEvent(
+      new MessageEvent("message", {
+        source: iframe?.contentWindow ?? null,
+        data: { type: "rakazo-page:escape" },
+      }),
+    );
+  });
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+});

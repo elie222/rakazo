@@ -41,6 +41,7 @@ x-app-environment: &app-environment # Runtime
   OBJECT_STORAGE_CLIENT_ID:
   OBJECT_STORAGE_CERTIFICATE:
   OBJECT_STORAGE_FEDERATED_TOKEN_FILE:
+  HOME_STORAGE:
   WAKEUP_DRIVER: graphile
   AGENT_RUNTIME: pi
   API_URL:
@@ -52,6 +53,7 @@ x-app-environment: &app-environment # Runtime
   AUTH_RATE_LIMIT_ENABLED:
   USER_DEVICES_ENABLED:
   RAKAZO_MESSAGE_USER_MAX_CHARS:
+  RAKAZO_BOT_MEMORY_MAX_KB:
   TEACH_RECORDING_TTL_MS:
   STUCK_WORK_NOTIFY_AFTER_MS:
   STUCK_WORK_EXPIRE_AFTER_MS:
@@ -109,6 +111,7 @@ x-app-environment: &app-environment # Runtime
   OTEL_EXPORTER_OTLP_TRACES_PROTOCOL:
   OTEL_SERVICE_NAME:
   OTEL_CAPTURE_CONTENT:
+  EXPERIMENTS:
   ANALYTICS_PROVIDER:
   ANALYTICS_HOST:
   ANALYTICS_KEY:
@@ -146,6 +149,7 @@ x-app-environment: &app-environment # Runtime
   RAKAZO_AUTO_REVIEW_MODEL:
   RAKAZO_AUTO_REVIEW_MIN_CONFIDENCE:
   RAKAZO_AUTO_REVIEW_TIMEOUT_MS:
+  RAKAZO_CREDENTIAL_PROVIDER_ORIGINS:
   RELEASE_WATCH_EVAL_MODEL:
   FISH_TTS_MODEL:
   FISH_ASR_MODEL:
@@ -175,6 +179,15 @@ x-app-environment: &app-environment # Runtime
   MEETING_CALENDAR_CLIENT_ID:
   MEETING_CALENDAR_CLIENT_SECRET:
   MEETING_CALENDAR_WEBHOOK_SECRET:
+  TELEPHONY_PROVIDER:
+  TELEPHONY_ACCOUNT_ID:
+  TELEPHONY_API_KEY:
+  TELEPHONY_API_SECRET:
+  TELEPHONY_WEBHOOK_SECRET:
+  TELEPHONY_SPACE_IDS:
+  TELEPHONY_MAX_NUMBERS:
+  TELEPHONY_DAILY_CALLS:
+  TELEPHONY_MAX_CALL_MINUTES:
   PAID_SERVICES_PROVIDER:
   PAID_SERVICES_API_KEY:
   PAID_SERVICES_BASE_URL:
@@ -266,6 +279,7 @@ x-app-environment: &app-environment # Runtime
   BOXD_API_KEY:
   BOXD_ORG:
   INSTABOX_API_KEY:
+  DIGITALOCEAN_TOKEN:
   RAILWAY_API_TOKEN:
   RAILWAY_ENVIRONMENT_ID:
   RAILWAY_SANDBOX_REGION:
@@ -287,6 +301,11 @@ x-app-environment: &app-environment # Runtime
   INCUS_SANDBOX_CPU_LIMIT:
   INCUS_SANDBOX_MEMORY_LIMIT:
   INCUS_SANDBOX_PROCESS_LIMIT:
+  EXE_SANDBOX_KEY:
+  EXE_SANDBOX_TAG:
+  EXE_SANDBOX_COMPUTER_IMAGE:
+  EXE_SANDBOX_CPUS:
+  EXE_SANDBOX_MEMORY:
   CREATEOS_SANDBOX_API_KEY:
   CREATEOS_SANDBOX_BASE_URL:
   CREATEOS_SANDBOX_ROOTFS:
@@ -298,6 +317,8 @@ x-app-environment: &app-environment # Runtime
   CURSOR_API_KEY: ${CURSOR_API_KEY:-}
   # Tools and integrations
   WEB_PROVIDER:
+  WEB_SEARCH_API_KEY:
+  WEB_SEARCH_URL:
   KEENABLE_API_KEY:
   PARALLEL_API_KEY:
   COMPOSIO_API_KEY:
@@ -306,6 +327,7 @@ x-app-environment: &app-environment # Runtime
   PIPEDREAM_CLIENT_SECRET:
   PIPEDREAM_PROJECT_ID:
   PIPEDREAM_ENVIRONMENT:
+  DIGITALOCEAN_ACTION_GATEWAY_TOKEN:
   MCP_STDIO_ENABLED:
   MCP_STDIO_ALLOWED_COMMANDS:
   MCP_STDIO_INSTALL_TIMEOUT_MS:
@@ -316,6 +338,7 @@ x-app-environment: &app-environment # Runtime
   MCP_MAX_PAGES:
   MCP_PACKAGES_DIR:
   MCP_ALLOW_PRIVATE_ENDPOINT:
+  MCP_OAUTH_DEFAULT_CLIENTS:
   # Messaging (outbound delivery runs in the worker)
   MESSAGING_OPEN_SIGNUP:
   SENDBLUE_API_KEY_ID:
@@ -388,12 +411,17 @@ services:
       - random_page_cost=1.1
       - -c
       - effective_io_concurrency=200
+      # Hybrid post-quantum key exchange first for clients that offer it (Postgres 18 defaults to X25519).
+      - -c
+      - ssl_groups=X25519MLKEM768:X25519:prime256v1
     restart: unless-stopped
     logging: *logging
     security_opt:
       - no-new-privileges:true
     pids_limit: 200
     mem_limit: ${POSTGRES_MEMORY_LIMIT:-2560m}
+    # No swap: at the cap the kernel would swap shared_buffers out and stall queries holding locks.
+    memswap_limit: ${POSTGRES_MEMORY_LIMIT:-2560m}
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-rakazo}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
@@ -529,6 +557,8 @@ services:
     # Chat runs execute in the API that receives them, so it gets the worker's headroom.
     pids_limit: 512
     mem_limit: ${RAKAZO_API_MEMORY_LIMIT:-2g}
+    # No swap: a garbage collection over a swapped heap freezes every request for minutes.
+    memswap_limit: ${RAKAZO_API_MEMORY_LIMIT:-2g}
     deploy:
       replicas: ${RAKAZO_API_REPLICAS:-1}
     environment:
@@ -567,6 +597,7 @@ services:
       APPLE_PRIVATE_KEY_FILE: ${APPLE_PRIVATE_KEY_FILE:-}
       SCIM_BEARER_TOKEN: ${SCIM_BEARER_TOKEN:-}
       SIGNUPS_ENABLED:
+      RAKAZO_FIRST_ACCOUNT_SETUP:
       SIGNUP_ALLOWLIST:
       SCREEN_PROXY_SECRET: ${SCREEN_PROXY_SECRET:?Set SCREEN_PROXY_SECRET in .env}
       RAKAZO_DESKTOP_STACK_TOKEN:
@@ -574,7 +605,6 @@ services:
       SENTRY_BROWSER_DSN: ${SENTRY_BROWSER_DSN:-}
       PRIVACY_POLICY_URL:
       INBOUND_EMAIL_SECRET:
-      EXPERIMENTS:
       STRIPE_SECRET_KEY:
       STRIPE_WEBHOOK_SECRET:
       STRIPE_PRICE_ID:
@@ -590,6 +620,8 @@ services:
       CREDIT_CODES:
       DEPLOYMENT_VOICE:
       VOICE_SUMMARY_MIN_CHARS:
+      MAX_API_KEYS_PER_ACCOUNT:
+      API_KEY_REQUESTS_PER_MINUTE:
     expose:
       - "3100"
     volumes:
@@ -649,6 +681,7 @@ services:
       - ALL
     pids_limit: 512
     mem_limit: ${RAKAZO_WORKER_MEMORY_LIMIT:-2g}
+    memswap_limit: ${RAKAZO_WORKER_MEMORY_LIMIT:-2g}
     deploy:
       replicas: ${RAKAZO_WORKER_REPLICAS:-1}
     environment:

@@ -5,27 +5,35 @@ messaging, cloud coding agents and payments.
 
 ## Web search and page reading
 
-Builtin `web_search` and `web_fetch` use keyless HTTP search (DuckDuckGo HTML) and local
-Readability extraction by default. To choose [Parallel Search MCP](https://docs.parallel.ai/integrations/mcp/search-mcp),
-set `WEB_PROVIDER=parallel` in `.env` and restart both the API and worker. The same bot tools
-then return search excerpts and extracted page markdown through HTTPS MCP at
-`https://search.parallel.ai/mcp`. Search uses Fast mode without an account or API key.
+Builtin `web_search` and `web_fetch` use DuckDuckGo HTML search and local Readability
+extraction by default. To opt into another provider, configure the API and worker and
+restart both.
 
-This option sends search queries and requested page URLs to Parallel, which retrieves pages
-on its servers. Conversation accounting uses an HMAC of internal IDs keyed by
-`ENCRYPTION_KEY` (shared by the API and worker), so deployments with distinct secrets send
-distinct session IDs. Rotating that secret resets the session IDs; the existing development-only
-encryption-key fallback also applies here. Anonymous access has service limits; set `PARALLEL_API_KEY` on the API and worker to send a Bearer token and lift those limits. Rate-limit and provider errors are returned
-to the bot without switching providers. Per-bot disabled web tools remain disabled. Set
-`WEB_PROVIDER=keyless-http` (or remove the setting) to return to the default.
+| `WEB_PROVIDER` | Search configuration                                                                                                                                                                 | Page reading      |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------- |
+| `keyless-http` | Default. No key required.                                                                                                                                                            | Local Readability |
+| `parallel`     | [Parallel MCP](https://docs.parallel.ai/integrations/mcp/quickstart) in Fast mode. Set `PARALLEL_API_KEY` for account rate limits and billing. Anonymous requests have lower limits. | Parallel          |
+| `keenable`     | [Keenable MCP](https://docs.keenable.ai). Set `KEENABLE_API_KEY` for higher limits.                                                                                                  | Keenable          |
+| `brave`        | [Brave LLM Context](https://api-dashboard.search.brave.com/documentation/services/llm-context). Set `WEB_SEARCH_API_KEY` to a Brave key.                                             | Local Readability |
+| `exa`          | [Exa Search](https://exa.ai/docs/reference/search). Set `WEB_SEARCH_API_KEY` to an Exa key.                                                                                          | Local Readability |
+| `octen`        | [Octen Search](https://docs.octen.ai/introduction/getting-started/quickstart). Set `WEB_SEARCH_API_KEY` to an Octen key.                                                             | Local Readability |
+| `searxng`      | [SearXNG](https://docs.searxng.org/dev/search_api.html). Set `WEB_SEARCH_URL` to the instance's exact `/search` URL and enable the JSON response format in SearXNG.                  | Local Readability |
 
-To choose [Keenable](https://docs.keenable.ai) instead, set `WEB_PROVIDER=keenable` and restart
-both the API and worker. The same bot tools then return search snippets and extracted page
-markdown through HTTPS MCP at `https://api.keenable.ai/mcp`, without an account or API key. This
-option sends search queries and requested page URLs to Keenable, which retrieves pages on its
-servers. Anonymous access is rate limited per IP address; set `KEENABLE_API_KEY` on the API and
-worker to send a key and lift those limits. Errors, per-bot disabled tools and the way back to
-the default work as described for Parallel.
+Use a comma-separated list to try backups in order. For example, set
+`WEB_PROVIDER=parallel,brave,keyless-http` and configure a Brave key in `WEB_SEARCH_API_KEY`.
+Search moves to the next provider after rate limits, temporary HTTP errors, or provider timeouts.
+Page reading follows the configured readers in the same order, with local Readability available
+as a final fallback. Brave uses local Readability for page reading. Each list can include only
+one of Brave, Exa, or Octen because those providers use the same key setting.
+
+Each attempted search service receives the query. Each attempted remote page reader receives
+the URL. A successful empty result ends the search, as do cancellation and permanent errors.
+Bots keep their disabled-tool settings. Remove `WEB_PROVIDER` to restore the default.
+
+To try cited research and other tools exposed by [Parallel MCP](https://docs.parallel.ai/integrations/mcp/quickstart),
+add it in [Integrations](./integrations.md#add-your-own-tools) and choose which bots can
+use it. Parallel offers separate authenticated [Shopping](https://docs.parallel.ai/shopping-search/shopping-search-quickstart)
+and [Flights](https://docs.parallel.ai/flight-search/flight-search-quickstart) APIs.
 
 ## Self-hosted memory
 
@@ -65,13 +73,44 @@ lets bots send [saved credentials](./bot-secrets.md) to HTTPS origins on private
 metadata addresses stay blocked. Leave the flag unset on public installs.
 
 Remote MCP servers that use OAuth normally register Rakazo with their provider on the first
-**Connect OAuth**. Some providers only accept a client you create in their console. For those,
-enter the client ID (and secret, for a confidential client) under **Advanced** when adding the
-server, and add the **Redirect URI** shown there (`<your web origin>/mcp/oauth/callback`) to the
-client's allowed redirect URIs. The client is stored encrypted with the server's other
-credentials and survives **Disconnect**; switching to a different client drops the current grant.
-On first use the client is bound to the authorization server the MCP server pointed to, and Rakazo
-refuses to send it anywhere else afterwards. Replacing the client clears the binding.
+**Connect OAuth**. Some providers only accept a client you create in their console. When no
+deployment default client covers the server, plugin and MCP server setup surfaces prompt for the
+client ID (and secret, for a confidential client), show the **Redirect URI**
+(`<your web origin>/mcp/oauth/callback`) to add to the client's allowed redirect URIs, and apply
+required authorization parameters for known issuers. You can also enter or update the client under
+**Advanced** when adding or editing the server. The client is stored encrypted with the server's
+other credentials and survives **Disconnect**; switching to a different client drops the current
+grant. On first use the client is bound to the authorization server the MCP server pointed to, and
+Rakazo refuses to send it anywhere else afterwards. Replacing the client clears the binding.
+
+To avoid entering the same client for every user, an admin adds it once under **Admin → Server
+defaults → MCP OAuth clients**: the authorization server's HTTPS issuer URL, the MCP servers that
+may use the client, its client ID and, optionally, its secret, scopes and extra authorization
+parameters. The secret is stored encrypted like the other deployment credentials and is never
+shown again. Register `<your web origin>/mcp/oauth/callback` as a redirect URI on the client.
+
+Only the listed MCP servers (matched by origin, with no wildcards) use the client, and only when
+the authorization server they point to is exactly the one it is saved for. Anyone can add an MCP
+server, so without this list a server that points at the same authorization server could sign in
+with the operator's client. A client entered on the server wins, and so does a client the
+authorization server already registered. Everyone on the deployment can sign in through it, so
+create it with only the access you accept for all of them. The client is read on every sign-in and
+refresh, so a change applies to everyone without a restart. Stdio servers still need their own
+client.
+
+Before an admin saves one, the API and worker can read the same clients from
+`MCP_OAUTH_DEFAULT_CLIENTS`, a JSON object keyed by the issuer URL. Once any client is saved in
+Settings, the environment's clients no longer apply; removing the last one goes back to them. A
+malformed value stops the API and worker from starting.
+
+```bash
+MCP_OAUTH_DEFAULT_CLIENTS='{"https://issuer.example.com":{"client_id":"your-client-id","client_secret":"your-client-secret","servers":["https://mcp.example.com"],"scope":"read write","authorization_params":"access_type=offline"}}'
+```
+
+A server that may use a default client discovers its authorization server directly: Rakazo does
+not fall back to metadata served by the MCP server itself, so the issuer's metadata must be
+reachable from the API and worker. That is what keeps the client secret at the issuer the entry is
+keyed by.
 
 Other providers register clients themselves but only for redirect addresses they know, plus the
 loopback addresses desktop apps use, and refuse `<your web origin>/mcp/oauth/callback` with
@@ -149,8 +188,10 @@ space or owner mismatch that keeps the server's tools from that bot.
 To offer a larger managed app catalog in Integrations, set a [Composio](https://composio.dev)
 Platform project key as `COMPOSIO_API_KEY` on the API and worker. Pipedream is another managed
 connector provider. Set `PIPEDREAM_CLIENT_ID`, `PIPEDREAM_CLIENT_SECRET`, `PIPEDREAM_PROJECT_ID`
-and `PIPEDREAM_ENVIRONMENT` (`development` or `production`) on both services. Recreate the
-services with the updated environment. People authorize their individual apps from Integrations.
+and `PIPEDREAM_ENVIRONMENT` (`development` or `production`) on both services. DigitalOcean Action
+Gateway is a third: set `DIGITALOCEAN_ACTION_GATEWAY_TOKEN` to a DigitalOcean API token with the
+Action Gateway scopes on both services. Apps that need your own OAuth app appear once you register
+one for them in Action Gateway. Recreate the services with the updated environment. People authorize their individual apps from Integrations.
 
 People can also bring a personal tool gateway as an MCP connection. The built-in **Executor**
 option uses browser sign-in and exposes the apps the person has configured in their Executor
@@ -301,8 +342,11 @@ settings so other workspaces can install it. Enable Slack Events API delivery to
 message/history, channel/user lookup, file read and write, and reaction-write scopes it uses;
 reinstall the Slack app after changing scopes. Socket Mode is not used.
 
-In Messaging settings, select **Connect** on the Slack row. The workspace answers as
-the first bot in your default space, whichever space is open. Each Slack workspace
+In Messaging settings, select **Connect** on the Slack row and pick the bot that answers
+in the workspace from the open space. **Change bot** in the workspace's menu moves it,
+channels and their settings included, to another of your bots in that space. A channel's own
+**Bot** setting gives that channel a different bot; **Change bot** moves only the channels
+answering as the workspace's current bot. Each Slack workspace
 belongs to one Rakazo space and one installation owner; installing it from another
 space is rejected. To DM that bot, use **Link DMs** and send the code in a DM to the
 Slack app. Teammates in the same space can link their own bots the same way.

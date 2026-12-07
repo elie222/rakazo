@@ -45,6 +45,13 @@ in a preview and can be downloaded. Every file a bot has sent is also listed und
 the account menu. Bots can find files you sent them long ago, so "the lease I sent you" works
 without sending it again.
 
+For shopping questions, bots can show up to ten products in the chat, each with at least one photo
+and with prices, ratings, stores and links when available. Products appear as cards that scroll
+sideways, and if a product's photos fail to load, its card shows the store's letter instead. On the
+web, you can flip through up to five photos on each card. The mobile app shows the first photo that
+loads. Photos follow **Load web images automatically**: while it is off, cards show the store's
+letter and a **Show photos** button loads the photos that are waiting.
+
 When something is left open until a known time ("I'll send the contract on Friday"), the bot may
 set itself a follow-up for then. It stays quiet if the item is already done.
 
@@ -75,12 +82,17 @@ Under **Advanced**:
   **Instruction history** lets you restore an earlier version.
 - **How other bots see it**: a short description other bots read when deciding whom to ask.
 - **Tools**: **Disable a tool** the bot should never use.
-- **Export** downloads the bot's setup as a file. **Clear conversation** empties the chat.
+- **Export** downloads the bot's setup as a file, which [Import an agent](./import-an-agent.md#from-rakazo)
+  can read; a space's settings export several bots as one `.zip`. **Clear conversation** empties
+  the chat.
 
 ## Organize the sidebar
 
 Right-click a bot in the sidebar to **Pin** it, **Move to** a section, **Mark as Unread**,
-**Duplicate**, **Archive** or **Delete** it. Archived bots can be restored later.
+**Duplicate**, **Archive** or **Delete** it. Archived bots can be restored later. **Export chat**
+(web and desktop, bots and groups) downloads the conversation as a Markdown file: who said what and
+when, with attached file names. Tool activity and cards are left out. Export chat isn't available
+on mobile yet.
 
 ## Find things
 

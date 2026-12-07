@@ -28,6 +28,7 @@ const routine: Routine = {
   githubEnabled: false,
   messageProvider: null,
   emailSenders: null,
+  eventFilters: {},
   modelProvider: null,
   modelId: null,
   thinkingLevel: null,
@@ -44,6 +45,7 @@ let editor: ReturnType<typeof useRoutineEditor>;
 let finishUpdate: Deferred<Routine>;
 const update = vi.fn();
 const create = vi.fn();
+const ensureWebhookSecret = vi.fn();
 const rotateWebhookSecret = vi.fn();
 const testRun = vi.fn();
 const openGroup = vi.fn();
@@ -55,7 +57,7 @@ function Harness() {
   editor = useRoutineEditor({
     rpc: {
       routines: { update, create, testRun },
-      bots: { rotateWebhookSecret },
+      bots: { ensureWebhookSecret, rotateWebhookSecret },
     } as unknown as ReturnType<typeof createSpaceRpc>,
     active: activeBot,
     activeBotId,
@@ -184,10 +186,10 @@ it("never sends Use my computer for a routine that doesn't offer it", async () =
 });
 
 it("shows a revealed webhook secret only for the bot it belongs to", async () => {
-  let finishRotate!: Deferred<{ secret: string }>;
-  rotateWebhookSecret.mockImplementation(() => {
-    finishRotate = deferred();
-    return finishRotate.promise;
+  let finishEnsure!: Deferred<{ secret: string }>;
+  ensureWebhookSecret.mockImplementation(() => {
+    finishEnsure = deferred();
+    return finishEnsure.promise;
   });
   let ensuring!: Promise<void>;
   act(() => {
@@ -197,7 +199,7 @@ it("shows a revealed webhook secret only for the bot it belongs to", async () =>
   activeBot = { id: "bot-2", webhookConfigured: false } as Bot;
   act(() => root.render(<Harness />));
   await act(async () => {
-    finishRotate.resolve({ secret: "secret-1" });
+    finishEnsure.resolve({ secret: "secret-1" });
     await ensuring;
   });
   expect(editor.editorProps!.webhook.secret).toBeNull();
@@ -208,9 +210,12 @@ it("shows a revealed webhook secret only for the bot it belongs to", async () =>
   expect(editor.editorProps!.webhook.secret).toBe("secret-1");
 });
 
-it("keeps each bot's revealed secret when rotations overlap", async () => {
-  const finishers: ((result: { secret: string }) => void)[] = [];
-  rotateWebhookSecret.mockImplementation(() => new Promise((resolve) => finishers.push(resolve)));
+it("keeps each bot's revealed secret when key requests overlap", async () => {
+  const finishFirst = deferred<{ secret: string }>();
+  const finishSecond = deferred<{ secret: string }>();
+  ensureWebhookSecret
+    .mockReturnValueOnce(finishFirst.promise)
+    .mockReturnValueOnce(finishSecond.promise);
   let first!: Promise<void>;
   act(() => {
     first = editor.editorProps!.onEnsureWebhook() as Promise<void>;
@@ -222,8 +227,8 @@ it("keeps each bot's revealed secret when rotations overlap", async () => {
     second = editor.editorProps!.onEnsureWebhook() as Promise<void>;
   });
   await act(async () => {
-    finishers[0]!({ secret: "secret-1" });
-    finishers[1]!({ secret: "secret-2" });
+    finishFirst.resolve({ secret: "secret-1" });
+    finishSecond.resolve({ secret: "secret-2" });
     await Promise.all([first, second]);
   });
   expect(editor.editorProps!.webhook.secret).toBe("secret-2");
@@ -233,8 +238,44 @@ it("keeps each bot's revealed secret when rotations overlap", async () => {
   expect(editor.editorProps!.webhook.secret).toBe("secret-1");
 });
 
+it("shows no key when the bot already had one", async () => {
+  ensureWebhookSecret.mockResolvedValue({ path: "/hooks/bot-1", webhookConfigured: true });
+  await act(async () => {
+    await editor.editorProps!.onEnsureWebhook();
+  });
+  expect(editor.editorProps!.webhook.secret).toBeNull();
+  expect(editor.editorProps!.error).toBeNull();
+});
+
+it("replaces the key when asked to rotate it", async () => {
+  rotateWebhookSecret.mockResolvedValue({ secret: "secret-new" });
+  await act(async () => {
+    await editor.editorProps!.onRotateWebhook();
+  });
+  expect(ensureWebhookSecret).not.toHaveBeenCalled();
+  expect(editor.editorProps!.webhook.secret).toBe("secret-new");
+});
+
+it("never shows a made key once a later rotation has landed", async () => {
+  const made = deferred<{ secret: string }>();
+  ensureWebhookSecret.mockReturnValue(made.promise);
+  rotateWebhookSecret.mockResolvedValue({ secret: "secret-rotated" });
+  let ensuring!: Promise<void>;
+  act(() => {
+    ensuring = editor.editorProps!.onEnsureWebhook() as Promise<void>;
+  });
+  await act(async () => {
+    await editor.editorProps!.onRotateWebhook();
+  });
+  await act(async () => {
+    made.resolve({ secret: "secret-revoked" });
+    await ensuring;
+  });
+  expect(editor.editorProps!.webhook.secret).toBe("secret-rotated");
+});
+
 it("shows why a key cannot be set instead of leaving the rejection unhandled", async () => {
-  rotateWebhookSecret.mockRejectedValue(
+  ensureWebhookSecret.mockRejectedValue(
     Object.assign(new Error("Forbidden"), { code: "FORBIDDEN", status: 403 }),
   );
   await act(async () => {
@@ -245,7 +286,7 @@ it("shows why a key cannot be set instead of leaving the rejection unhandled", a
 
 it("drops a key failure that arrives after switching to another bot", async () => {
   let fail!: Deferred<{ secret: string }>;
-  rotateWebhookSecret.mockImplementation(() => {
+  ensureWebhookSecret.mockImplementation(() => {
     fail = deferred();
     return fail.promise;
   });
@@ -290,4 +331,72 @@ it("refreshes the bot's chat when Run now ran there", async () => {
   });
   expect(refreshThread).toHaveBeenCalledWith("bot-1");
   expect(openGroup).not.toHaveBeenCalled();
+});
+
+it("sends the words that limit events only when they were edited", async () => {
+  // Set in chat, where a phrase may hold the comma this field splits on.
+  const chat = {
+    ...routine,
+    crons: [],
+    messageProvider: "slack",
+    eventFilters: { chat: { contains: ["Hello, world"] } },
+  };
+  update.mockResolvedValue(chat);
+  act(() => editor.editRoutine(chat));
+  act(() => editor.editorProps!.onChange({ ...editor.editorProps!.draft, name: "Renamed" }));
+  await act(async () => {
+    await editor.editorProps!.onSave();
+  });
+  expect(update.mock.calls[0]![0]).not.toHaveProperty("eventFilters");
+
+  act(() =>
+    editor.editorProps!.onChange({
+      ...editor.editorProps!.draft,
+      eventContains: { chat: "invoice, receipt" },
+    }),
+  );
+  await act(async () => {
+    await editor.editorProps!.onSave();
+  });
+  expect(update.mock.calls[1]![0]).toMatchObject({
+    eventFilters: { chat: { contains: ["invoice", "receipt"] } },
+  });
+});
+
+it("saves none of the typed words for a trigger the routine no longer has", async () => {
+  create.mockResolvedValue({ ...routine, id: "routine-2", active: false });
+  act(() => editor.editRoutine(routine));
+  act(() => editor.editorProps!.onCopy());
+  // Left behind by a trigger since removed; the field is hidden, so it can't be corrected.
+  act(() =>
+    editor.editorProps!.onChange({
+      ...editor.editorProps!.draft,
+      eventContains: { webhook: "x".repeat(201) },
+    }),
+  );
+  await act(async () => {
+    await editor.editorProps!.onSave();
+  });
+  expect(create).toHaveBeenCalledWith(expect.objectContaining({ eventFilters: {} }));
+});
+
+it("keeps whole the words set in chat when another field is saved or the routine copied", async () => {
+  const contains = ["Hello, world", ...Array.from({ length: 9 }, (_, index) => `word ${index}`)];
+  const eventFilters = { chat: { contains } };
+  const chat = { ...routine, crons: [], messageProvider: "slack", eventFilters };
+  update.mockResolvedValue(chat);
+  create.mockResolvedValue({ ...chat, id: "routine-2", active: false });
+  act(() => editor.editRoutine(chat));
+  act(() => editor.editorProps!.onChange({ ...editor.editorProps!.draft, name: "Renamed" }));
+  await act(async () => {
+    await editor.editorProps!.onSave();
+  });
+  expect(editor.editorProps!.error).toBeNull();
+  expect(update).toHaveBeenCalledTimes(1);
+
+  act(() => editor.editorProps!.onCopy());
+  await act(async () => {
+    await editor.editorProps!.onSave();
+  });
+  expect(create).toHaveBeenCalledWith(expect.objectContaining({ eventFilters }));
 });

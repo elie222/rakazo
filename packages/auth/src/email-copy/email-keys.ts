@@ -23,17 +23,26 @@ export const EMAIL_COPY_KEYS = {
     afterLink: [],
     signature: [],
   },
-  "model-connection": {
+  "model-credit": {
     subject: [],
     intro: [],
-    connect: ["subscriptions"],
     button: [],
+    connect: [],
   },
   "agent-import": {
     subject: [],
     intro: ["assistants"],
     other: [],
     button: [],
+  },
+  "plugin-approved": {
+    subject: ["plugin_name"],
+    thanks: ["plugin_name"],
+    about: [],
+    request: [],
+    placement: [],
+    promptIntro: [],
+    prompt: ["plugin_name", "rakazo_integration_url"],
   },
 } as const satisfies Record<string, Record<string, readonly string[]>>;
 
@@ -45,6 +54,8 @@ export const EMAIL_LOCALES = [
   "fr",
   "he",
   "hi",
+  "id",
+  "it",
   "ja",
   "ko",
   "nl",
@@ -52,6 +63,7 @@ export const EMAIL_LOCALES = [
   "pt-BR",
   "ru",
   "tr",
+  "uk",
   "zh-CN",
   "zh-TW",
 ] as const;

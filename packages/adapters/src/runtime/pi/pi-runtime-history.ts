@@ -10,6 +10,7 @@ import {
 import { USE_TOOL } from "../../tools/builtin.tool-definition.js";
 import {
   CONVERSATION_START,
+  earlierImagesNote,
   imageNotKeptNote,
   REPLAYED_SCREENSHOT_LEAD,
   toolNotAvailableNote,
@@ -30,7 +31,7 @@ export function toPiImages(images: AgentRunRequest["currentTurnImages"]) {
  * Bump when the shape of replayed history changes (roles, labels, tool steps, images), so runs
  * record which replay format they used. Part of the prompt version.
  */
-export const HISTORY_FORMAT_VERSION = 4;
+export const HISTORY_FORMAT_VERSION = 5;
 
 /**
  * Provider, api and model stamped on replayed own replies. None matches a real model, so Pi
@@ -373,12 +374,14 @@ export function toHistory(
     // step's calls and results, and the reply.
     if (turn) {
       // The prompt keeps its message's id, so history lookups still list what the person said;
-      // the rest of the turn belongs to the reply.
+      // the rest of the turn belongs to the reply. Recorded usage measured that turn's whole
+      // request, not this one, and Pi sizes the output budget from the last usage it finds.
       const { prompt } = turn;
       return turn.messages.map(
         (message, at) =>
           ({
             ...message,
+            ...(message.role === "assistant" ? { usage: NO_USAGE } : {}),
             ...common,
             ...(prompt && at === prompt.at ? { rakazoMessageId: prompt.id } : {}),
           }) as HistoryMessage,
@@ -413,7 +416,19 @@ export function toHistory(
     return [
       {
         role: "user" as const,
-        content: images.length ? [{ type: "text" as const, text }, ...images] : text,
+        content: images.length
+          ? [
+              ...(text.trim() ? [{ type: "text" as const, text }] : []),
+              {
+                type: "text" as const,
+                text: earlierImagesNote(
+                  images.length,
+                  Number.isNaN(created) ? undefined : new Date(created),
+                ),
+              },
+              ...images,
+            ]
+          : text,
         ...common,
       },
     ];

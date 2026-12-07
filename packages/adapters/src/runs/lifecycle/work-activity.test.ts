@@ -380,10 +380,10 @@ describe("live status card of the user's bots at work", () => {
   });
 
   it("ends a card once the session that registered it ends, and follows a replacement", async () => {
-    const { activities, cards, send, sessions } = await registered();
+    const { activities, cards, send } = await registered();
     await activities.endSession("user-1", "session-1", "session-2");
     expect([...cards.values()][0]!.sessionId).toBe("session-2");
-    sessions.delete("session-2");
+    // Still a live session, as when the phone switched to another server.
     await activities.endSession("user-1", "session-2");
     await vi.waitFor(() => expect(cards.size).toBe(0));
     // It leaves at once; nothing about the work reaches the signed-out phone.
