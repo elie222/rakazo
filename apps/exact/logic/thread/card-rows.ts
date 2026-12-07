@@ -78,6 +78,10 @@ export function draftRow(block: AskBlock, canAnswer: boolean): CardRow | null {
       shown.kind === "post" && shown.replyTo ? `${draft.source} reply` : `${draft.source} draft`,
     detail: open ? (block.detail ?? "") : "",
     state: open ? "open" : status,
+    link: shown.kind === "post" ? (draft.replyLink ?? "") : "",
+    options: open
+      ? [option(SEND, block.actions?.find(({ id }) => id === "allow")?.label ?? "Send")]
+      : [],
     note: open
       ? ""
       : status === "expired"
