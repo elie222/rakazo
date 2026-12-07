@@ -120,24 +120,28 @@ export default function ArchivedBots() {
     return deletePreview?.botId === botId || pendingDeletions?.has(botId) === true;
   }
 
-  function blockedRestoreBotIds(pendingDeletions: ReturnType<typeof pendingBotDeletions>) {
+  function restoreBlockers(pendingDeletions: ReturnType<typeof pendingBotDeletions>) {
     const blocked = new Set(pendingDeletions?.keys());
     if (deletePreview) blocked.add(deletePreview.botId);
-    if (!blocked.size) return blocked;
-    // Restoring a member can change whether its group is removed with the deleting bot.
-    const archivedIds = bots && !loadErrors.bots ? new Set(bots.map(({ id }) => id)) : undefined;
-    for (const { members } of groups) {
-      if (!members.some(({ botId }) => isDeleting(botId, pendingDeletions))) continue;
-      for (const { botId } of members) {
-        if (!archivedIds || archivedIds.has(botId)) blocked.add(botId);
+    const all = Boolean(blocked.size && loadErrors.groups);
+    if (blocked.size && !all) {
+      // Restoring a member can change whether its group is removed with the deleting bot.
+      const archivedIds = bots && !loadErrors.bots ? new Set(bots.map(({ id }) => id)) : undefined;
+      for (const { members } of groups) {
+        if (!members.some(({ botId }) => isDeleting(botId, pendingDeletions))) continue;
+        for (const { botId } of members) {
+          if (!archivedIds || archivedIds.has(botId)) blocked.add(botId);
+        }
       }
     }
-    return blocked;
+    return {
+      bot: (botId: string) => all || blocked.has(botId),
+      group: (group: MobileGroup) => all || group.members.some(({ botId }) => blocked.has(botId)),
+    };
   }
 
   function restoreGroup(group: MobileGroup) {
-    const blocked = blockedRestoreBotIds(pendingBotDeletions());
-    if (group.members.some(({ botId }) => blocked.has(botId))) return;
+    if (restoreBlockers(pendingBotDeletions()).group(group)) return;
     void mutate(
       async () => {
         return rpc("groups/restore", { groupId: group.id }, await requestOptions(group.spaceId));
@@ -152,7 +156,7 @@ export default function ArchivedBots() {
   }
 
   function restore(bot: MobileBot) {
-    if (blockedRestoreBotIds(pendingBotDeletions()).has(bot.id)) return;
+    if (restoreBlockers(pendingBotDeletions()).bot(bot.id)) return;
     void mutate(
       async () => {
         await rpc("bots/restore", { botId: bot.id }, await requestOptions(bot.spaceId));
@@ -253,7 +257,7 @@ export default function ArchivedBots() {
           ))}
       </ScrollView>
     );
-  const blockedRestores = blockedRestoreBotIds(deletions);
+  const blockedRestores = restoreBlockers(deletions);
   return (
     <>
       {failure ? (
@@ -267,10 +271,8 @@ export default function ArchivedBots() {
         pending={pending}
         isDeleting={(botId) => isDeleting(botId, deletions)}
         deleteConfirmationPending={deletePreview !== null}
-        isBotRestoreBlocked={(botId) => blockedRestores.has(botId)}
-        isGroupRestoreBlocked={(group) =>
-          group.members.some(({ botId }) => blockedRestores.has(botId))
-        }
+        isBotRestoreBlocked={blockedRestores.bot}
+        isGroupRestoreBlocked={blockedRestores.group}
         onOpen={(bot) => void open(bot)}
         onRestore={restore}
         onDelete={remove}

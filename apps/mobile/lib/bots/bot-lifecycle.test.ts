@@ -261,6 +261,40 @@ describe("bot deletion preview", () => {
     );
   });
 
+  it("warns in the affected Space after a timed-out deletion until a retry succeeds", async () => {
+    const first = { id: "first-bot", name: "First" };
+    const second = { id: "second-bot", name: "Second" };
+    const warning = "Groups left with fewer than two bots";
+    const chooseKeep = () => alert.mock.lastCall?.[2][1].onPress();
+
+    await confirmDeleteBot(first, vi.fn());
+    rpc.mockRejectedValueOnce(
+      Object.assign(new Error("Request timed out"), { name: "TimeoutError" }),
+    );
+    chooseKeep();
+    await Promise.resolve();
+    expect(hasPendingBotDeletion()).toBe(false);
+    expect(alert).toHaveBeenLastCalledWith("Could not delete bot", "Try again.");
+
+    const otherSpace = {
+      apiBase: "https://example.test",
+      headers: { "x-rakazo-space-id": "space-b" },
+    };
+    await confirmDeleteBot(second, vi.fn(), () => true, otherSpace);
+    expect(alert.mock.lastCall?.[1]).not.toContain(warning);
+    await confirmDeleteBot(second, vi.fn());
+    expect(alert.mock.lastCall?.[1]).toContain(warning);
+
+    const deleted = vi.fn();
+    await confirmDeleteBot(first, deleted);
+    rpc.mockResolvedValueOnce({ ok: true });
+    chooseKeep();
+    await Promise.resolve();
+    expect(deleted).toHaveBeenCalledOnce();
+    await confirmDeleteBot(second, vi.fn());
+    expect(alert.mock.lastCall?.[1]).not.toContain(warning);
+  });
+
   it("waits for the preview before offering destructive choices", async () => {
     let held!: Deferred<unknown[]>;
     rpc.mockImplementationOnce(() => {

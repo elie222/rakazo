@@ -463,6 +463,51 @@ describe("archived chat read failures", () => {
     expect(row(other.id).querySelector("button")!.disabled).toBe(false);
   });
 
+  it("pauses restores during a deletion when the archived group list could not refresh", async () => {
+    const other = { ...bot, id: "other-bot", name: "Other" };
+    const preview = deferred<[]>();
+    const removal = deferred<{ ok: true }>();
+    rpc.mockImplementation(async (procedure) => {
+      if (procedure === "bots/listArchived") return [bot, other];
+      if (procedure === "bots/removePreview") return preview.promise;
+      if (procedure === "bots/remove") return removal.promise;
+      return [];
+    });
+    groupRpc.mockResolvedValueOnce([group]);
+    await act(async () => {
+      focus.current!();
+    });
+    groupRpc.mockRejectedValueOnce(new Error("offline"));
+    await act(async () => {
+      focus.current!();
+    });
+    const row = (id: string) => [
+      ...container.querySelectorAll<HTMLButtonElement>(`[data-bot="${id}"] button`),
+    ];
+    const restoreGroup = [...container.querySelectorAll("button")].find(
+      (button) => button.textContent === "Restore Crew",
+    )!;
+    const restoreOther = row(other.id)[1]!;
+    expect(restoreOther.disabled).toBe(false);
+    expect(restoreGroup.disabled).toBe(false);
+    try {
+      await act(async () => row(bot.id)[2]!.click());
+      expect(restoreOther.disabled).toBe(true);
+      expect(restoreGroup.disabled).toBe(true);
+      expect(row(other.id)[0]!.disabled).toBe(false);
+      await act(async () => preview.resolve([]));
+      await act(async () => alert.mock.lastCall?.[2][1].onPress());
+      expect(restoreOther.disabled).toBe(true);
+      expect(restoreGroup.disabled).toBe(true);
+    } finally {
+      preview.resolve([]);
+      groupRpc.mockResolvedValueOnce([group]);
+      await act(async () => removal.resolve({ ok: true }));
+    }
+    expect(restoreOther.disabled).toBe(false);
+    expect(restoreGroup.disabled).toBe(false);
+  });
+
   it("updates the inbox's archived count after a restore or delete, not after a failure", async () => {
     const changed = vi.fn();
     const stop = onArchivedChatsChanged(changed);
