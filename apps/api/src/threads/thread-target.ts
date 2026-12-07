@@ -268,20 +268,22 @@ export async function cancelSupersededQueuedRuns(
       OR: [{ trigger: "user", sourceMessage: { role: "user" } }, { trigger: "reaction" }],
       id: { notIn: input.keepRunIds },
     },
-    select: { id: true, taskId: true },
+    select: { id: true },
   });
   if (superseded.length === 0) return;
-  const now = new Date();
-  await tx.run.updateMany({
-    where: { id: { in: superseded.map((run) => run.id) } },
-    data: { status: "cancelled", completedAt: now },
+  // A worker may have claimed one since the read: that run keeps going.
+  const cancelled = await tx.run.updateManyAndReturn({
+    where: { id: { in: superseded.map((run) => run.id) }, status: "queued" },
+    data: { status: "cancelled", completedAt: new Date() },
+    select: { id: true, taskId: true },
   });
+  if (cancelled.length === 0) return;
   await clearEndedRunState(
     tx,
-    superseded.map((run) => run.id),
+    cancelled.map((run) => run.id),
   );
   await tx.task.updateMany({
-    where: { id: { in: superseded.map((run) => run.taskId) } },
+    where: { id: { in: cancelled.map((run) => run.taskId) } },
     data: { status: "cancelled" },
   });
 }

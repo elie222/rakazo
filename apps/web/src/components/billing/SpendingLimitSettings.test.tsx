@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { i18n } from "@lingui/core";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ComponentProps, ReactNode } from "react";
 import { act } from "react";
@@ -16,17 +17,6 @@ vi.mock("../../lib/query/rpc", () => ({
   selectedSpaceId: () => null,
 }));
 vi.mock("../../lib/locale/relative-time", () => ({ formatRelativeTime: () => "2h ago" }));
-vi.mock("@lingui/react/macro", () => {
-  const t = (parts: TemplateStringsArray, ...values: unknown[]) =>
-    parts.reduce(
-      (text, part, index) => text + part + (index < values.length ? values[index] : ""),
-      "",
-    );
-  return {
-    useLingui: () => ({ t, i18n: { locale: "en-US" } }),
-    Trans: ({ children }: { children: ReactNode }) => children,
-  };
-});
 const toast = vi.hoisted(() => ({ error: vi.fn() }));
 vi.mock("@rakazo/ui-web", async () => {
   const { createContext, useContext } = await import("react");
@@ -74,6 +64,7 @@ vi.mock("@rakazo/ui-web", async () => {
 import { SpendingLimitSettings } from "./SpendingLimitSettings";
 
 beforeEach(() => {
+  i18n.loadAndActivate({ locale: "en-US", messages: {} });
   vi.resetAllMocks();
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   rpcMock.spendingLimit.payments.mockResolvedValue([]);

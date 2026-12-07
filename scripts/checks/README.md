@@ -8,15 +8,15 @@ A ratchet lets a rule land before the old code is clean. Each rule freezes today
 
 ### Add a rule
 
-Add two files under `ratchets/`. Nothing else needs editing: rules are discovered from the directory, and the file name is the rule name.
+Add two files under `ratchets/`, in the topic folder that fits (`ui`, `tests`, `state`, `async`) or at its top level. Nothing else needs editing: rules are discovered from the directory and its topic folders, and the file name is the rule name.
 
-`ratchets/<rule-name>.mjs` exports:
+`<rule-name>.mjs` exports:
 
 - `message`: what to do instead, written for whoever just tripped the rule. Name the fix, not only the ban.
 - `include`, and optionally `exclude`: globs over repo-relative paths (`**`, `*`, `?`, `{a,b}`).
 - `pattern`, a RegExp counted per file, or `count(text, path)` for what a regex cannot express. `count` returns its hits as a list of `{ line, text }`, so a failure can point at each one.
 
-`ratchets/<rule-name>.baseline.json` is written by:
+`<rule-name>.baseline.json`, next to it, is written by:
 
 ```
 node scripts/checks/ratchets.mjs --freeze <rule-name>
