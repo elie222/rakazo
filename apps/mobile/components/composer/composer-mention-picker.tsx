@@ -63,7 +63,11 @@ export function ComposerMentionPicker({
           ) : null}
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={t`@${ph({ name: mention.name })}`}
+            accessibilityLabel={
+              mention.kind === "person"
+                ? t`@${ph({ name: mention.name })}, person`
+                : t`@${ph({ name: mention.name })}`
+            }
             accessibilityState={{ selected: index === highlightedIndex }}
             onPress={() => onPick(mention)}
             style={{
