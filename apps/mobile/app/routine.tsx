@@ -655,6 +655,16 @@ function RoutineEditor({
           onRemove={() => update({ emailSenders: null })}
         />
       ) : null}
+      {!(draft.useComputer ?? base?.useComputer) ? (
+        <SettingsGroup>
+          <SettingsSwitch
+            key="remember-items"
+            label={t`Remember reported and skipped items`}
+            value={Boolean(draft.rememberItems)}
+            onChange={(rememberItems) => update({ rememberItems })}
+          />
+        </SettingsGroup>
+      ) : null}
       {/* Only the owner, with a computer paired, sees it; a watch's runs never get the computer. */}
       {base?.useComputer !== undefined &&
       !base.inChat &&

@@ -11,7 +11,7 @@ import type {
   CacheCapabilities,
 } from "@rakazo/adapter-kit";
 import type { AutoReviewJudgeDecision } from "@rakazo/core";
-import { redactSecrets } from "@rakazo/core";
+import { isTimeoutError, redactSecrets } from "@rakazo/core";
 import { sitesInText } from "@rakazo/core/egress";
 import { z } from "zod";
 import { resolveDeploymentModel } from "../models/deployment-model.js";
@@ -538,9 +538,7 @@ export async function runAutoReviewJudge(
     } catch (error) {
       const timedOut =
         timeoutSignal.aborted ||
-        (input.signal?.aborted === true &&
-          (input.signal.reason instanceof DOMException || input.signal.reason instanceof Error) &&
-          input.signal.reason.name === "TimeoutError");
+        (input.signal?.aborted === true && isTimeoutError(input.signal.reason));
       const secrets = secretValuesToRedact({
         kind: "openai_compatible",
         baseUrl: input.baseUrl ?? "",

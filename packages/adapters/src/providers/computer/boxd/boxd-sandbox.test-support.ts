@@ -11,6 +11,7 @@ import type {
 import { ConflictError, FilesystemError, NotFoundError } from "@boxd-sh/sdk";
 import { deferred } from "@rakazo/core/test-async";
 import { parse } from "shell-quote";
+import { findEntryRecord } from "../../../computers/sandbox/workspace-shell.test-support.js";
 import {
   desktopCommandResponder,
   simpleCommand,
@@ -290,7 +291,7 @@ export class FakeBoxd {
     for (const [filePath, file] of [...machine.files].sort(([a], [b]) => a.localeCompare(b))) {
       if (!filePath.startsWith(`${BOXD_WORKSPACE}/`)) continue;
       const relative = filePath.slice(BOXD_WORKSPACE.length + 1);
-      stdout += `${relative}\0${(file.mode & 0o777).toString(8)}\0${file.content.byteLength}\0`;
+      stdout += findEntryRecord("f", file.content.byteLength, file.mode & 0o777, relative);
     }
     return { stdout };
   }

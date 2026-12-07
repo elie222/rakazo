@@ -1,7 +1,6 @@
 import type {
   CredentialProviderConnection,
   CredentialProvidersStatus,
-  LoginBotStatus,
   ProviderLogin,
   SettingsScope,
 } from "@rakazo/contracts";
@@ -30,11 +29,6 @@ function useProviderQueries() {
         queryKey: [...root, "logins", scope],
         queryFn: (): Promise<ProviderLogin[]> => rpc.credentialProviders.logins({ scope }),
       }),
-    loginBot: (botId: string) =>
-      queryOptions({
-        queryKey: [...root, "login-bot", botId],
-        queryFn: (): Promise<LoginBotStatus> => rpc.credentialProviders.loginBot({ botId }),
-      }),
   };
 }
 
@@ -49,12 +43,7 @@ export function useProviderLogins(scope: SettingsScope) {
   return useQuery({ ...useProviderQueries().logins(scope), enabled: available });
 }
 
-/** Whether a bot is a login bot now. */
-export function useLoginBot(botId: string, enabled: boolean) {
-  return useQuery({ ...useProviderQueries().loginBot(botId), enabled });
-}
-
-/** Keeps the cached providers, logins and login bots in step with what a change returned. */
+/** Keeps the cached providers and logins in step with what a change returned. */
 export function useProviderCache(scope?: SettingsScope) {
   const keys = useProviderQueries();
   const queryClient = useQueryClient();
@@ -78,8 +67,6 @@ export function useProviderCache(scope?: SettingsScope) {
           : [...prev, next],
       );
     },
-    loginBot: (next: LoginBotStatus) =>
-      writeSaved(queryClient, keys.loginBot(next.botId).queryKey, () => next),
     /** Every provider read, for a save to name as out of date. */
     root: keys.root,
     reload: () => queryClient.invalidateQueries({ queryKey: keys.root }),

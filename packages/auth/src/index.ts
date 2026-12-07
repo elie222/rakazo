@@ -57,6 +57,7 @@ import {
   sessionForAuthHook,
   signedBearer,
 } from "./account-security.js";
+import { accountSwitching } from "./account-switching.js";
 import { API_KEY_RATE_LIMIT, apiKeyMethods, apiKeys, syncApiKeyRateLimit } from "./api-keys.js";
 import { createAppleClientSecretCache } from "./apple-client-secret.js";
 import { breachedPasswordCheck } from "./breached-password.js";
@@ -530,6 +531,7 @@ export function createAuth(prisma: PrismaClient, env: AuthEnv) {
       signedBearer,
       expo(),
       exactSignIn(),
+      accountSwitching(),
       accountSecurity(
         env.email,
         emailLocaleOf,

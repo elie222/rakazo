@@ -167,7 +167,6 @@ export function IncomingCall({
     const target = { botId: bot.id, callId: call.callId };
     const context = { spaceId: selectedSpaceId() };
     try {
-      const autoLanguage = callAutoLanguage.get();
       const answered = await respondToIncomingCall(call, () =>
         rpc.threads.answerCall(target, { context }),
       );
@@ -185,7 +184,7 @@ export function IncomingCall({
         botColor: bot.color,
         botAvatarSet: bot.avatarSet,
         transcribe,
-        autoLanguage,
+        autoLanguage: callAutoLanguage.get(),
         answered: { callId: call.callId, opening: answered.opening },
       });
       onAnswered(bot.id);

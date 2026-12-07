@@ -25,12 +25,12 @@ import {
   SHUTDOWN_HANDOFF_MARGIN_MS,
 } from "./intake/limits.js";
 import type { MessagingInboundDeps } from "./messaging-inbound.js";
+import { createMessagingInboundHandler } from "./messaging-inbound.js";
+import type { MessagingReceipts } from "./messaging-receipts.js";
 import {
-  createMessagingInboundHandler,
   teamChatSenderCanWakeMessageRoutines,
   wakeMessageRoutines,
-} from "./messaging-inbound.js";
-import type { MessagingReceipts } from "./messaging-receipts.js";
+} from "./messaging-routine-wakes.js";
 
 /** The sender's jobs ahead of a message, due until `until`; `own` when it has a job itself. */
 function ahead(until: Date | null, own = false): QueuedAhead {
@@ -4440,12 +4440,13 @@ describe("createMessagingInboundHandler linking", () => {
     const deps = createDeps({ identity: null, linkCode: { ...liveCode } });
     (deps as unknown as { openSignup: boolean }).openSignup = false;
     const handle = createMessagingInboundHandler(deps);
-    await handle({ ...dmEvent, content: "abcd-2345" });
+    await handle({ ...dmEvent, content: "abcd-2345", fromLabel: "Ada Lovelace" });
 
     expect(deps.createdIdentities).toEqual([
       expect.objectContaining({
         provider: "sendblue",
         address: "+15551111111",
+        displayName: "Ada Lovelace",
         dmThreadId: "sendblue:dm-1",
         userId: "user-web",
         spaceId: "ws-web",

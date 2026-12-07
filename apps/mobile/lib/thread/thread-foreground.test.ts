@@ -31,7 +31,6 @@ vi.mock("../api/user-error", () => ({ errorText: String }));
 // The member status test runs the real reducer; keep its native imports out of jsdom.
 vi.mock("../settings/ai-consent", () => ({}));
 vi.mock("../notifications/live-notifications", () => ({}));
-vi.mock("expo-secure-store", () => ({}));
 vi.mock("../native/haptics", () => ({ getHapticsEnabled: () => true, hapticSuccess: vi.fn() }));
 vi.mock("../platform/store-review", () => ({ noteRunCompleted: vi.fn() }));
 

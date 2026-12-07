@@ -151,6 +151,11 @@ const BLOCK_MARKDOWN: { [K in MessageBlock["kind"]]: (block: Block<K>) => string
       ? ""
       : `📞 ${formatCompactDuration(block.durationSeconds * 1000)}`,
   ],
+  // A call to a business: who, what for, and the agent's summary once it ended.
+  phone_call: (block) => [
+    `📞 ${oneLine(block.toLabel)}: ${oneLine(block.goal)}`,
+    block.outcome ?? "",
+  ],
   mcp_approval: (block) => [titled("🔌", block.name, block.status)],
   app_connect: (block) => [titled("🔌", block.name, block.status)],
   connect: (block) => [titled("🔌", block.name, block.status)],

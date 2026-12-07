@@ -272,6 +272,42 @@ describe("Telegram authenticated linking destination", () => {
   });
 });
 
+describe("Telegram deep link start", () => {
+  it("delivers a /start link code as a message instead of a dropped command", async () => {
+    const { surface } = createSurface();
+    const inbound: MessagingInboundEvent[] = [];
+    surface.onInbound(async (event) => {
+      inbound.push(event);
+    });
+    await surface.initialize();
+    const text = "/start ABCD2345";
+    const response = await surface.handleWebhook(
+      "telegram",
+      new Request("https://rakazo.test/api/v1/messaging/webhook/telegram", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "x-telegram-bot-api-secret-token": "test-webhook-secret",
+        },
+        body: JSON.stringify({
+          update_id: 1,
+          message: {
+            message_id: 7,
+            date: 1_700_000_000,
+            chat: { id: 123, type: "private", first_name: "Ada" },
+            from: { id: 123, is_bot: false, first_name: "Ada" },
+            text,
+            entities: [{ type: "bot_command", offset: 0, length: 6 }],
+          },
+        }),
+      }),
+    );
+    expect(response?.status).toBe(200);
+    expect(inbound).toMatchObject([{ provider: "telegram", from: "123", content: text }]);
+    await surface.shutdown();
+  });
+});
+
 describe("Telegram messaging Markdown", () => {
   it.each([
     ["a".repeat(9000), "a".repeat(9000)],

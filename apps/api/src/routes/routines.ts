@@ -21,6 +21,7 @@ import {
   routineEndInZone,
   runBeforeEnd,
   stableStringify,
+  validateMcpRoutineEvent,
   validateRoutineWatch,
   wakeRun,
 } from "@rakazo/adapters";
@@ -93,10 +94,7 @@ export function routinesRoutes(ctx: RouterContext) {
     bot: { id: string; computer?: { scope: string } | null },
   ) {
     if (watch.kind !== "mcp") return assertRoutineWatch(watch, actor, bot);
-    const { mcpEvents } = deps;
-    const event = watch.mcpEvent;
-    if (!event || !mcpEvents) throw new ClientError("BAD_REQUEST", "MCP events are unavailable.");
-    return readMcpEvents(() => mcpEvents.validate({ ...actor, botId: bot.id }, event));
+    return readMcpEvents(() => validateMcpRoutineEvent(deps, { ...actor, botId: bot.id }, watch));
   }
 
   /**
@@ -547,6 +545,7 @@ export function routinesRoutes(ctx: RouterContext) {
               ...(input.active !== undefined ? { resumeOnRestore: false } : {}),
               notify: input.notify,
               inChat,
+              rememberItems: input.rememberItems,
               // Changing the prompt without this clears it (see the routines table's trigger).
               ...(computerPromptHash === undefined ? {} : { computerPromptHash }),
               webhookEnabled: input.webhookEnabled,
