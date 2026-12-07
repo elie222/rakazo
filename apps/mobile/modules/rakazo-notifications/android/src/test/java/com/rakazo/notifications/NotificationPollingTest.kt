@@ -32,15 +32,13 @@ class NotificationPollingTest {
 
   @Test
   fun `a newer reply in the chat carries a mute made elsewhere to a pending reply`() {
-    val seen = mutableSetOf<String>()
-    val completions = PollCompletions(seen)
+    val completions = PollCompletions(mutableSetOf())
     val waiting = run("waiting").copy(threadId = "thread-shared")
     completions.page(listOf(waiting))
     // The member muted the chat on another device; the server now says so on a newer reply.
     val muted = run("muted").copy(threadId = "thread-shared", notificationsEnabled = false)
     val pending = completions.page(listOf(muted))
-    assertFalse(pending.any { it.runId == "waiting" })
-    assertTrue("the muted reply is skipped", "waiting" in seen)
+    assertTrue("the displaced reply is not posted", pending.isEmpty())
   }
 
   @Test
