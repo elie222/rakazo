@@ -16,6 +16,7 @@ import { ImageMarkup } from "./image-markup";
 export type GalleryImage = {
   artifactId: string;
   name: string;
+  /** Known where the picture is part of a chat that can be marked up. */
   mimeType?: string;
   target: ArtifactTarget;
 };
@@ -257,7 +258,7 @@ export function ImageLightbox({
             marking={marking}
             onMarked={(sent) => (sent ? onClose() : setMarking(false))}
           />
-          {marking || !isMarkableImageMimeType(current.mimeType ?? "") ? null : (
+          {marking || !current.mimeType || !isMarkableImageMimeType(current.mimeType) ? null : (
             <Button
               variant="floating"
               size="icon-sm"
