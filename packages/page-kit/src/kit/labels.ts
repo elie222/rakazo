@@ -102,6 +102,7 @@ export function pageLocaleOf(tag: string | undefined): PageLocale {
   }
   if (language === "pt") return "pt-BR";
   if (language === "iw") return "he";
+  if (language === "in") return "id";
   return PAGE_LOCALES.find((locale) => locale === language) ?? "en";
 }
 

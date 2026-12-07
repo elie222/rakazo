@@ -33,6 +33,9 @@ describe("matchUiLocale", () => {
     expect(matchUiLocale(" UK_ua ", ALL)).toBe("uk");
     expect(matchUiLocale("id-ID", ALL)).toBe("id");
     expect(matchUiLocale(" ID_id ", ALL)).toBe("id");
+    expect(matchUiLocale("in", ALL)).toBe("id");
+    expect(matchUiLocale("in-ID", ALL)).toBe("id");
+    expect(matchUiLocale(" IN_id ", ALL)).toBe("id");
     expect(matchUiLocale("it-IT", ALL)).toBe("it");
     expect(matchUiLocale(" IT_it ", ALL)).toBe("it");
     expect(matchUiLocale("vi-VN", ALL)).toBe("vi");
