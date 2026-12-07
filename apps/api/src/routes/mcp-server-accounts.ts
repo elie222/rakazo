@@ -227,7 +227,7 @@ const isRecord = (value: unknown): value is object =>
 type McpServerRow = Awaited<ReturnType<Prisma.TransactionClient["mcpServer"]["update"]>>;
 
 /** One account's move to its server's new address, prepared before the transaction. */
-export type McpAccountMove = {
+type McpAccountMove = {
   id: string;
   revision: number;
   secretId: string | null;
