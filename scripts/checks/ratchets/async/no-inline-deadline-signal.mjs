@@ -15,7 +15,8 @@ export const exclude = [
 const JOIN = /\b(?:AbortSignal\.any|anySignal)\(/g;
 const TIMEOUT = "AbortSignal.timeout(";
 // A declaration whose initializer creates a timeout, directly or in one branch of a condition.
-const TIMEOUT_VARIABLE = /\b(?:const|let|var)\s+(\w+)\s*(?::[^=;]+)?=[^;]*?AbortSignal\.timeout\(/g;
+const TIMEOUT_VARIABLE =
+  /\b(?:const|let|var)\s+(\w+)\s*(?::[^=;{}]+)?=[^;{}]*?AbortSignal\.timeout\(/g;
 
 /**
  * A signal join whose own arguments, on however many lines, create the timeout or pass a variable
