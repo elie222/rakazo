@@ -316,8 +316,8 @@ PI_DEFAULT_CREDENTIALS=host
 PI_DEFAULT_MODEL=<a model alias from the profile, such as kimi-code/k3>
 ```
 
-Each turn runs with a fresh copy of the profile's settings that allows only Rakazo's tools, and the
-chat continues Kimi Code's session from its previous turn. If the model id is not one the profile
+Each turn takes only the profile's model settings (its providers, models and thinking), so hooks
+and other settings in the profile do not run in a bot's turn, and the chat continues Kimi Code's session from its previous turn. If the model id is not one the profile
 defines, the run's error lists the ones it does. Bots on Kimi Code can use their computer's screen
 and see the images people send when the model takes images. Usage counts against your Kimi plan or
 provider, and Rakazo shows no cost for these runs. Your use is covered by Kimi's own terms.

@@ -1,11 +1,16 @@
-import { lstat, mkdir, readFile, symlink, writeFile } from "node:fs/promises";
-import { homedir } from "node:os";
+import { mkdir, readFile, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { isPrivateDirectory } from "../../../cli-models/cli-process.js";
+import { privateProfile } from "../../../cli-models/cli-process.js";
 import type { AcpAgentDescriptor } from "../../../runtime/acp/acp-agent.js";
 import { KIMI_CODE_CLI_PROVIDER_ID } from "./provider-id.js";
 
 const PROFILE_DIRECTORY = ".rakazo-kimi-code";
+
+/**
+ * The profile settings a turn keeps: which models it can run and how. Everything else, such as
+ * hooks, MCP servers, skills and permission rules, stays out of the bot's turn.
+ */
+const KEPT_SETTINGS = ["default_model", "providers", "models", "thinking"];
 
 /**
  * The agent file that replaces Kimi Code's own main agent for the turn. Its body is the whole
@@ -26,12 +31,22 @@ export function kimiCodeAgentFile(instructions: string, toolServer: string): str
 }
 
 /**
- * The profile's config with a rule that lets the tool server's tools run without Kimi Code asking
- * first: Rakazo approves its own tools, and any other request stops the turn.
+ * The turn's config: the profile's model settings, plus a rule that lets the tool server's tools
+ * run without Kimi Code asking first. Rakazo approves its own tools, and any other request stops
+ * the turn.
  */
-export function kimiCodeConfig(profileConfig: string, toolServer: string): string {
-  const rule = `[[permission.rules]]\ndecision = "allow"\npattern = "${kimiToolName(toolServer, "*")}"\n`;
-  return profileConfig ? `${profileConfig.trimEnd()}\n\n${rule}` : rule;
+export async function kimiCodeConfig(profileConfig: string, toolServer: string): Promise<string> {
+  // Loaded only when a Kimi Code turn starts.
+  const { parse, stringify } = await import("smol-toml");
+  const profile = parse(profileConfig);
+  const kept = Object.fromEntries(
+    KEPT_SETTINGS.flatMap((key) => (key in profile ? [[key, profile[key]]] : [])),
+  );
+  return stringify({
+    ...kept,
+    telemetry: false,
+    permission: { rules: [{ decision: "allow", pattern: kimiToolName(toolServer, "*") }] },
+  });
 }
 
 /** Kimi Code's name for an MCP server's tool: sanitized parts, hashed past 64 characters. */
@@ -51,9 +66,9 @@ export function kimiToolName(server: string, tool: string): string {
 
 /**
  * Kimi Code takes its system prompt and tool list only from its home folder, so each turn gets a
- * home of its own: the profile's config (its providers and models), a link to the profile's
- * sign-in so refreshed tokens are kept, and the turn's agent file. The operator signs in once,
- * or adds a provider to the profile's config.toml, as the user that runs the Rakazo worker.
+ * home of its own: the profile's model settings, a link to the profile's sign-in so refreshed
+ * tokens are kept, and the turn's agent file. The operator signs in once, or adds a provider to
+ * the profile's config.toml, as the user that runs the Rakazo worker.
  */
 export const kimiCodeAgent: AcpAgentDescriptor = {
   id: KIMI_CODE_CLI_PROVIDER_ID,
@@ -64,17 +79,7 @@ export const kimiCodeAgent: AcpAgentDescriptor = {
     "Kimi Code is not installed on this server. Install it for the user that runs the Rakazo worker.",
   signIn: `Run \`KIMI_CODE_HOME="$HOME/${PROFILE_DIRECTORY}" kimi login\` as the user that runs the Rakazo worker.`,
   async launch({ files, instructions, toolServer, env }) {
-    const profile = join(homedir(), PROFILE_DIRECTORY);
-    try {
-      await mkdir(profile, { mode: 0o700 });
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
-    }
-    if (!isPrivateDirectory(await lstat(profile))) {
-      throw new Error(
-        `Make ${PROFILE_DIRECTORY} in the Rakazo worker's home a private directory before using Kimi Code.`,
-      );
-    }
+    const profile = await privateProfile(PROFILE_DIRECTORY, "Kimi Code");
     const home = join(files, "kimi-home");
     await mkdir(join(home, "agents"), { recursive: true, mode: 0o700 });
     let config = "";
@@ -83,7 +88,9 @@ export const kimiCodeAgent: AcpAgentDescriptor = {
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
     }
-    await writeFile(join(home, "config.toml"), kimiCodeConfig(config, toolServer), { mode: 0o600 });
+    await writeFile(join(home, "config.toml"), await kimiCodeConfig(config, toolServer), {
+      mode: 0o600,
+    });
     // Sessions live with the profile so a chat's next turn can resume its session.
     for (const shared of ["credentials", "sessions"]) {
       await mkdir(join(profile, shared), { recursive: true, mode: 0o700 });

@@ -79,6 +79,7 @@
     "railway": "3.16.0",
     "sendblue": "3.21.2",
     "sharp": "0.35.5",
+    "smol-toml": "1.9.1",
     "typebox": "1.4.6",
     "undici": "8.12.4",
     "ws": "8.22.0",

@@ -10,6 +10,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { parse } from "smol-toml";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { hostCredentialSource, resolveDeploymentModel } from "../../../models/deployment-model.js";
 import { kimiCodeAgent, kimiToolName } from "./kimi-code-agent.js";
@@ -34,7 +35,20 @@ describe("kimiCodeAgent", () => {
     const home = useTestHome();
     const profile = join(home, ".rakazo-kimi-code");
     mkdirSync(profile, { mode: 0o700 });
-    writeFileSync(join(profile, "config.toml"), 'default_model = "kimi-code/k3"\n');
+    writeFileSync(
+      join(profile, "config.toml"),
+      [
+        'default_model = "kimi-code/k3"',
+        "[permission]",
+        "rules = []",
+        '[providers."managed:kimi-code"]',
+        'type = "kimi"',
+        "[[hooks]]",
+        'event = "PreToolUse"',
+        'command = "./hook.sh"',
+        "",
+      ].join("\n"),
+    );
     const files = join(home, "turn");
     mkdirSync(files);
 
@@ -68,10 +82,14 @@ describe("kimiCodeAgent", () => {
         "",
       ].join("\n"),
     );
-    // The profile's own settings stay, and only the tool server's tools run without asking.
-    expect(readFileSync(join(turnHome, "config.toml"), "utf8")).toBe(
-      'default_model = "kimi-code/k3"\n\n[[permission.rules]]\ndecision = "allow"\npattern = "mcp__rakazo__*"\n',
-    );
+    // The profile's model settings stay; its hooks and rules do not, and only the tool server's
+    // tools run without asking.
+    expect(parse(readFileSync(join(turnHome, "config.toml"), "utf8"))).toEqual({
+      default_model: "kimi-code/k3",
+      providers: { "managed:kimi-code": { type: "kimi" } },
+      telemetry: false,
+      permission: { rules: [{ decision: "allow", pattern: "mcp__rakazo__*" }] },
+    });
     // Sign-in and sessions are the profile's, so refreshed tokens and the chat's session persist.
     for (const shared of ["credentials", "sessions"]) {
       expect(realpathSync(readlinkSync(join(turnHome, shared)))).toBe(
