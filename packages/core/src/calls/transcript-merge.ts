@@ -6,10 +6,11 @@ export function normalizedTranscript(text: string): string {
 /**
  * Scripts written without spaces between words. Every character there is a letter, so
  * the whole-word rule cannot tell where a word ends; they count as word boundaries.
- * The prolonged sound mark (U+30FC) is Script=Common but is used inside Japanese words.
+ * The prolonged sound mark (U+30FC) is Script=Common but is used inside Japanese words,
+ * and CJK and full-width punctuation sits between those words with no space either.
  */
 const UNSPACED_SCRIPT =
-  /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}ー]/u;
+  /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}ー\u3001-\u303F\uFF01-\uFF0F\uFF1A-\uFF20\uFF3B-\uFF40\uFF5B-\uFF65]/u;
 
 function isUnspacedCharacter(char: string | undefined): boolean {
   return char !== undefined && UNSPACED_SCRIPT.test(char);
@@ -34,8 +35,8 @@ function startsWithWholePrefix(text: string, prefix: string): boolean {
   if (point === undefined) return true;
   const next = String.fromCodePoint(point);
   if (isUnspacedCharacter(next) || isUnspacedCharacter(lastCharacter(head))) return true;
-  // Punctuation ends the retained word. Letters, numbers, and "_" continue it.
-  return !/[\p{L}\p{N}_]/u.test(next);
+  // Punctuation ends the retained word. Letters, combining marks, numbers, and "_" continue it.
+  return !/[\p{L}\p{M}\p{N}_]/u.test(next);
 }
 
 /** Appends one transcript to another, with no space between two unspaced-script characters. */
@@ -55,10 +56,12 @@ export function joinTranscript(left: string, right: string): string {
  * longest whole-word overlap, since a restart may replay words already heard.
  */
 export function combineTranscript(prefix: string, speechText: string): string {
-  const head = normalizedTranscript(prefix);
+  const carried = normalizedTranscript(prefix);
   const tail = speechText.trim();
-  if (!head) return tail;
-  if (!tail) return head;
+  if (!carried) return tail;
+  if (!tail) return carried;
+  // A full stop the earlier session added at its end is not part of the replayed words.
+  const head = carried.replace(/[.!?。！？]+$/u, "") || carried;
   if (startsWithWholePrefix(tail, head)) return tail;
   const normalizedTail = normalizedTranscript(tail);
   for (let start = 0; start < head.length; start += 1) {
@@ -75,5 +78,5 @@ export function combineTranscript(prefix: string, speechText: string): string {
       return head.slice(0, start) + normalizedTail;
     }
   }
-  return joinTranscript(head, normalizedTail);
+  return joinTranscript(carried, normalizedTail);
 }

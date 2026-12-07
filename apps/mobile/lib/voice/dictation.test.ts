@@ -376,6 +376,19 @@ describe("mobile dictation", () => {
     expect(onFinal).toHaveBeenCalledWith("no no, call me later");
   });
 
+  it("keeps words spoken after the replay once a restarted session finalises it", async () => {
+    const onFinal = vi.fn();
+    await listen({ onFinal });
+    fake.hear("tell me go go");
+    fake.end();
+    vi.advanceTimersByTime(250);
+
+    fake.hear("go", true);
+    fake.hear("go now", true);
+    vi.advanceTimersByTime(ENDPOINT_SILENCE_MS);
+    expect(onFinal).toHaveBeenCalledWith("tell me go go go now");
+  });
+
   it("joins unspaced-script phrases without a space", async () => {
     const onFinal = vi.fn();
     await listen({ onFinal });
@@ -383,6 +396,15 @@ describe("mobile dictation", () => {
     fake.hear("天気");
     vi.advanceTimersByTime(ENDPOINT_SILENCE_MS);
     expect(onFinal).toHaveBeenCalledWith("今日は天気");
+  });
+
+  it("joins punctuated unspaced-script phrases without a space", async () => {
+    const onFinal = vi.fn();
+    await listen({ onFinal });
+    fake.hear("今日は雨。", true);
+    fake.hear("明日は晴れ", true);
+    vi.advanceTimersByTime(ENDPOINT_SILENCE_MS);
+    expect(onFinal).toHaveBeenCalledWith("今日は雨。明日は晴れ");
   });
 
   it("gives up after restarts that hear nothing", async () => {

@@ -31,6 +31,7 @@ describe("combineTranscript", () => {
     expect(combineTranscript("na", "naïve")).toBe("na naïve");
     expect(combineTranscript("a", "a𐐀")).toBe("a a𐐀");
     expect(combineTranscript("a𐐀", "a𐐀 more")).toBe("a𐐀 more");
+    expect(combineTranscript("a", "a\u0301gua")).toBe("a a\u0301gua");
   });
 
   it("does not repeat carried Japanese text in the restarted session", () => {
@@ -57,6 +58,12 @@ describe("combineTranscript", () => {
     expect(combineTranscript("昨日は雨。今日", "今日は天気")).toBe("昨日は雨。今日は天気");
   });
 
+  it("ignores the earlier session's closing punctuation when matching a replay", () => {
+    expect(combineTranscript("please call me.", "call me later")).toBe("please call me later");
+    expect(combineTranscript("call me.", "call me later")).toBe("call me later");
+    expect(combineTranscript("call me.", "goodbye")).toBe("call me. goodbye");
+  });
+
   it("still requires a whole Latin word before merging into an unspaced script", () => {
     expect(combineTranscript("cat", "category")).toBe("cat category");
   });
@@ -67,5 +74,7 @@ describe("joinTranscript", () => {
     expect(joinTranscript("no ", "  no")).toBe("no no");
     expect(joinTranscript("今日は", "天気")).toBe("今日は天気");
     expect(joinTranscript("今日は", "OK")).toBe("今日は OK");
+    expect(joinTranscript("今日は雨。", "明日は晴れ")).toBe("今日は雨。明日は晴れ");
+    expect(joinTranscript("你好，", "世界")).toBe("你好，世界");
   });
 });
