@@ -190,4 +190,8 @@ it("shows the space of each chat when there are several", () => {
 
   expect(rows.some((text) => text?.includes("Personal"))).toBe(true);
   expect(rows.some((text) => text?.includes("Work"))).toBe(true);
+  const names = [...document.querySelectorAll("[data-testid='recents-chat'] span.truncate")].map(
+    (name) => name.textContent,
+  );
+  expect(names.filter((name) => name === "Research")).toHaveLength(2);
 });

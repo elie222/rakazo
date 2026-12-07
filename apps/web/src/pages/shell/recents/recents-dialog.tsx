@@ -386,10 +386,12 @@ function ChatRow({
       ) : (
         <GroupAvatar members={chat.chat.members} size={24} />
       )}
-      <span className="min-w-0 flex-1 truncate text-body">
-        {chat.chat.name}
-        {space ? <span className="ms-2 text-caption text-muted-foreground">{space}</span> : null}
-      </span>
+      <span className="min-w-0 flex-1 truncate text-body">{chat.chat.name}</span>
+      {space ? (
+        <span className="max-w-[40%] shrink-0 truncate text-caption text-muted-foreground">
+          {space}
+        </span>
+      ) : null}
       <span className="shrink-0 text-caption tabular-nums text-muted-foreground">{time}</span>
     </button>
   );

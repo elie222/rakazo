@@ -9,7 +9,10 @@ export type RecentsChat =
   | { kind: "bot"; chat: SpaceBot & Archivable }
   | { kind: "group"; chat: SpaceGroup & Archivable };
 
-/** The open space's live roster, plus every other space's chats as the space list holds them. */
+/**
+ * The open space's live roster, plus the chats of the other spaces as the space list holds them.
+ * A chat the live roster has wins over its copy in the space list.
+ */
 export function recentsRoster(
   spaces: readonly Space[],
   openSpaceId: string | undefined,
@@ -17,9 +20,25 @@ export function recentsRoster(
   groups: readonly Group[],
 ) {
   const others = spaces.filter((space) => space.id !== openSpaceId);
+  const unseen = <T extends { id: string }>(live: readonly T[], listed: readonly T[]) => {
+    const ids = new Set(live.map((chat) => chat.id));
+    return listed.filter((chat) => !ids.has(chat.id));
+  };
   return {
-    bots: [...bots, ...others.flatMap((space) => space.bots)],
-    groups: [...groups, ...others.flatMap((space) => space.groups)],
+    bots: [
+      ...bots,
+      ...unseen(
+        bots,
+        others.flatMap((space) => space.bots),
+      ),
+    ],
+    groups: [
+      ...groups,
+      ...unseen(
+        groups,
+        others.flatMap((space) => space.groups),
+      ),
+    ],
   };
 }
 

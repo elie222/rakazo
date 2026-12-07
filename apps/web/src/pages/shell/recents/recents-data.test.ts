@@ -33,3 +33,23 @@ it("lists the chats of every space once, taking the open space from the live ros
     "team",
   ]);
 });
+
+it("counts a chat once when the open space is not known", () => {
+  const space = {
+    id: "open",
+    bots: [spaceBot("same", "open")],
+    groups: [spaceGroup("team", "open")],
+  } as unknown as Space;
+
+  const roster = recentsRoster(
+    [space],
+    undefined,
+    [spaceBot("same", "open") as Bot],
+    [spaceGroup("team", "open") as Group],
+  );
+
+  expect(recentsChats(roster.bots, roster.groups).map(({ chat }) => chat.id)).toEqual([
+    "same",
+    "team",
+  ]);
+});
