@@ -3,8 +3,8 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, test } from "node:test";
-import { count as countFileLines } from "./ratchets/max-file-lines.mjs";
 import { count as countDeadlineJoins } from "./ratchets/async/no-inline-deadline-signal.mjs";
+import { count as countFileLines } from "./ratchets/max-file-lines.mjs";
 import {
   formatBaseline,
   loadRules,
