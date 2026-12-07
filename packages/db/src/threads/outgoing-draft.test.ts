@@ -116,7 +116,7 @@ describe("editOutgoingDraft", () => {
     });
     expect(
       editOutgoingDraft(effect, card, outgoingDraftAnswer({ ...reply, replyTo: "191" })),
-    ).toBeUndefined();
+    ).toEqual({ values: reply, request: { text: "Thanks", reply_to: "190" } });
     const fresh = {
       source: "X",
       keys: { body: "text" },
@@ -128,7 +128,7 @@ describe("editOutgoingDraft", () => {
         fresh,
         outgoingDraftAnswer({ ...fresh.values, replyTo: "190" }),
       ),
-    ).toBeUndefined();
+    ).toEqual({ values: fresh.values, request: { text: "Hi" } });
   });
 
   it("rejects an unreviewed request, invalid destination or extra arguments", () => {

@@ -41,15 +41,10 @@ export function editOutgoingDraft(
   } catch {
     return undefined;
   }
-  const values = DraftAnswer.safeParse(decoded).data?.outgoingDraft;
-  if (!values || values.kind !== draft.values.kind) return undefined;
+  const answered = DraftAnswer.safeParse(decoded).data?.outgoingDraft;
+  if (!answered || answered.kind !== draft.values.kind) return undefined;
   // The card edits a post's words, never which post it answers.
-  if (
-    values.kind === "post" &&
-    draft.values.kind === "post" &&
-    values.replyTo !== draft.values.replyTo
-  )
-    return undefined;
+  const values = answered.kind === "post" ? { ...draft.values, body: answered.body } : answered;
   const fields = fieldValues(draft, draft.values);
   const edited = fieldValues(draft, values);
   const edit = (args: Record<string, unknown>): Record<string, unknown> | undefined => {
