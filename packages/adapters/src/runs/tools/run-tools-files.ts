@@ -145,7 +145,15 @@ async function attachedSourceImages(ctx: RunContext): Promise<MediaSourceImage[]
     runId: run.id,
     sourceMessageId: run.sourceMessageId,
   });
-  const ids = messages
+  // A helper's files were copied to a message of its own thread, which no source message names.
+  const taken = messages.length
+    ? messages
+    : await deps.prisma.message.findMany({
+        where: { threadId: thread.id, runId: run.id, role: "user" },
+        select: { id: true, blocks: true },
+        orderBy: { seq: "asc" },
+      });
+  const ids = taken
     .map((message) => attachedImageArtifactIds(storedMessageBlocks(message)))
     .findLast((attached) => attached.length);
   const images: MediaSourceImage[] = [];
@@ -163,12 +171,22 @@ async function attachedSourceImages(ctx: RunContext): Promise<MediaSourceImage[]
   return images;
 }
 
-/** Image models edit PNG, JPEG and WebP; a GIF goes as its first frame in PNG. */
+/**
+ * Image models edit PNG, JPEG and WebP, turned upright as the marked copy is; a GIF goes as its
+ * first frame in PNG.
+ */
 async function editableImage(bytes: Uint8Array, mimeType: string): Promise<MediaSourceImage> {
-  if (GENERATED_IMAGE_MIME_TYPES.has(mimeType)) return { bytes, mimeType };
-  // sharp is a native addon; load it only when a picture needs converting.
+  // sharp is a native addon; load it only when a picture needs reading or converting.
   const { default: sharp } = await import("sharp");
-  return { bytes: await sharp(bytes, { animated: false }).png().toBuffer(), mimeType: "image/png" };
+  if (!GENERATED_IMAGE_MIME_TYPES.has(mimeType))
+    return {
+      bytes: await sharp(bytes, { animated: false }).png().toBuffer(),
+      mimeType: "image/png",
+    };
+  const { orientation = 1 } = await sharp(bytes).metadata();
+  return orientation === 1
+    ? { bytes, mimeType }
+    : { bytes: await sharp(bytes).rotate().toBuffer(), mimeType };
 }
 
 /** Generate an image or video, or with recoverOnly, only resume a job an earlier attempt started. */

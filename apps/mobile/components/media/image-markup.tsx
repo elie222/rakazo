@@ -5,6 +5,7 @@ import {
   finishedImageMark,
   IMAGE_MARK_COLOR,
   IMAGE_MARK_EDGE_COLOR,
+  IMAGE_MARK_LAYERS,
   IMAGE_MARK_NOTE_MAX_LENGTH,
   IMAGE_MARKS_MAX,
   imageMarkAnchor,
@@ -36,12 +37,6 @@ import { NativeActionButton } from "../native/native-action-button";
 import { NativeSegmentedControl } from "../native/native-segmented-control";
 
 type Tool = ImageMark["kind"];
-
-// A white edge under the red line keeps marks visible on any picture.
-const MARK_LAYERS = [
-  [IMAGE_MARK_EDGE_COLOR, 6],
-  [IMAGE_MARK_COLOR, 3],
-] as const;
 
 const clamp = (value: number) => Math.min(1, Math.max(0, value));
 
@@ -179,7 +174,7 @@ export function ImageMarkup({
             <View style={size}>
               <Image source={{ uri }} style={size} accessibilityIgnoresInvertColors />
               <Svg style={StyleSheet.absoluteFill} pointerEvents="none">
-                {MARK_LAYERS.map(([color, width]) => (
+                {IMAGE_MARK_LAYERS.map(([color, width]) => (
                   <G
                     key={color}
                     fill="none"

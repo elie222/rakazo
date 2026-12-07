@@ -10,12 +10,29 @@ vi.mock("../../media/media-generation-tools.js", async (importOriginal) => ({
   generateMediaFromTool: vi.fn().mockResolvedValue({ status: "completed", artifactId: "made" }),
 }));
 
+const pictures = new Map<string, Promise<Uint8Array>>();
+/** A real 2 by 2 picture for a storage key, in the format of the row that names it. */
+function picture(key: string) {
+  if (!pictures.has(key))
+    pictures.set(
+      key,
+      import("sharp").then(async ({ default: sharp }) => {
+        const base = sharp({ create: { width: 2, height: 2, channels: 3, background: "#808080" } });
+        return key === "key-marked" ? base.png().toBuffer() : base.jpeg().toBuffer();
+      }),
+    );
+  return pictures.get(key)!;
+}
+
 function setup(
   options: {
     blocks?: unknown[];
     imageEdits?: boolean;
     threadId?: string;
     gif?: Uint8Array;
+    photo?: Uint8Array;
+    /** A background helper: its files sit in a message of its own thread that no source names. */
+    helper?: boolean;
     /** Messages the run took in after its source, as a reply to its question or while working. */
     steered?: Record<string, unknown[]>;
   } = {},
@@ -28,9 +45,15 @@ function setup(
     notes: { mimeType: "application/pdf", storageKey: "key-notes" },
     animation: { mimeType: "image/gif", storageKey: "key-animation" },
   };
-  const messages = [
+  const messages: {
+    id: string;
+    threadId: string;
+    runId?: string;
+    blocks: unknown[];
+  }[] = [
     {
       id: "message",
+      ...(options.helper ? { runId: "run" } : {}),
       threadId: options.threadId ?? "thread",
       blocks: options.blocks ?? [
         { kind: "text", text: "1. make it blue" },
@@ -46,17 +69,26 @@ function setup(
     })),
   ];
   const get = vi.fn(async (key: string) =>
-    key === "key-animation" && options.gif ? options.gif : new TextEncoder().encode(key),
+    key === "key-animation" && options.gif
+      ? options.gif
+      : key === "key-original" && options.photo
+        ? options.photo
+        : await picture(key),
   );
   const ctx = {
     deps: {
       prisma: {
         message: {
           findMany: vi.fn(
-            async ({ where }: { where: { threadId: string; id: { in: string[] } } }) =>
+            async ({
+              where,
+            }: {
+              where: { threadId: string; runId?: string; id?: { in: string[] } };
+            }) =>
               messages.filter(
                 (message) =>
-                  message.threadId === where.threadId && where.id.in.includes(message.id),
+                  message.threadId === where.threadId &&
+                  (where.id ? where.id.in.includes(message.id) : message.runId === where.runId),
               ),
           ),
         },
@@ -78,7 +110,7 @@ function setup(
       botId: "bot",
       threadId: "thread",
       trigger: "user",
-      sourceMessageId: "message",
+      sourceMessageId: options.helper ? "card" : "message",
     },
     thread: { id: "thread", groupId: null, historyCompactionGeneration: 0 },
     source: {},
@@ -99,8 +131,8 @@ describe("generate_image with attached pictures", () => {
     const { call } = setup();
     await call({ prompt: "make 1 blue", use_attached_images: true });
     expect(vi.mocked(generateMediaFromTool).mock.lastCall?.[0].images).toEqual([
-      { bytes: new TextEncoder().encode("key-original"), mimeType: "image/jpeg" },
-      { bytes: new TextEncoder().encode("key-marked"), mimeType: "image/png" },
+      { bytes: await picture("key-original"), mimeType: "image/jpeg" },
+      { bytes: await picture("key-marked"), mimeType: "image/png" },
     ]);
   });
   it("sends a GIF as a PNG, which image models can edit", async () => {
@@ -137,9 +169,31 @@ describe("generate_image with attached pictures", () => {
     });
     await call({ prompt: "make the ears bigger", use_attached_images: true });
     expect(vi.mocked(generateMediaFromTool).mock.lastCall?.[0].images).toEqual([
-      { bytes: new TextEncoder().encode("key-original"), mimeType: "image/jpeg" },
-      { bytes: new TextEncoder().encode("key-marked"), mimeType: "image/png" },
+      { bytes: await picture("key-original"), mimeType: "image/jpeg" },
+      { bytes: await picture("key-marked"), mimeType: "image/png" },
     ]);
+  });
+  it("edits the pictures a background helper was given in its own thread", async () => {
+    const { call } = setup({ helper: true });
+    await call({ prompt: "make 1 blue", use_attached_images: true });
+    expect(vi.mocked(generateMediaFromTool).mock.lastCall?.[0].images).toHaveLength(2);
+  });
+  it("sends a photo turned upright, as the marked copy is", async () => {
+    const { default: sharp } = await import("sharp");
+    // Stored 2 wide and 2 tall would hide a turn, so the photo is made 4 by 2 and turned to 2 by 4.
+    const photo = await sharp({
+      create: { width: 4, height: 2, channels: 3, background: "#808080" },
+    })
+      .jpeg()
+      .withMetadata({ orientation: 6 })
+      .toBuffer();
+    const { call } = setup({
+      blocks: [{ kind: "image", artifactId: "original", name: "photo.jpg" }],
+      photo,
+    });
+    await call({ prompt: "fix", use_attached_images: true });
+    const [image] = vi.mocked(generateMediaFromTool).mock.lastCall?.[0].images ?? [];
+    expect(await sharp(image!.bytes).metadata()).toMatchObject({ width: 2, height: 4 });
   });
   it("refuses before generating when nothing can be edited", async () => {
     vi.mocked(generateMediaFromTool).mockClear();

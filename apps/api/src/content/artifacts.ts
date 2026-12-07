@@ -21,6 +21,7 @@ import {
 } from "@rakazo/contracts";
 import {
   AttachmentValidationError,
+  attachmentExtensionForMimeType,
   attachmentStoredName,
   ClientError,
   decodeAttachmentBase64,
@@ -128,8 +129,6 @@ export async function createOwnedArtifactStream(
   );
 }
 
-const MARKED_EXTENSIONS = { "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp" };
-
 /**
  * A copy of a picture in this chat with the marks drawn on it, stored as a file of its own so the
  * original stays as it was. A retry with the same nonce returns the copy it made.
@@ -175,9 +174,8 @@ export async function markUpArtifact(
       throw error;
     },
   );
-  const extension = MARKED_EXTENSIONS[marked.mimeType];
   const stem = original.name.replace(/\.[^.]+$/, "") || "picture";
-  const suffix = `-marked.${extension}`;
+  const suffix = `-marked${attachmentExtensionForMimeType(marked.mimeType)}`;
   return storeOwnedArtifact(deps, actor, {
     botId: input.botId,
     groupId: input.groupId,

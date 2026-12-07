@@ -8,6 +8,8 @@ import {
 import type Sharp from "sharp";
 
 const MAX_INPUT_PIXELS = 100_000_000;
+/** The most pixels held decoded at once while a copy is encoded as a JPEG. */
+const RAW_PIXELS_MAX = 25_000_000;
 const JPEG_QUALITIES = [90, 80, 70];
 /** Each size tried in turn, as a share of the picture's own, until the copy fits. */
 const JPEG_SCALES = [1, 0.7, 0.5, 0.35];
@@ -153,6 +155,7 @@ async function renderMarked(
       } as const;
   }
   for (const scale of JPEG_SCALES) {
+    if (uprightWidth * uprightHeight * scale * scale > RAW_PIXELS_MAX) continue;
     // Drawn once per size, then only encoded for each quality.
     const { data, info } = await marked(scale)
       .flatten({ background: "#ffffff" })

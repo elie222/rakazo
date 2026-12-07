@@ -11,6 +11,11 @@ export const IMAGE_MARK_NOTE_MAX_LENGTH = 500;
 /** Marks are drawn into the picture, so they keep one colour whatever the app's theme. */
 export const IMAGE_MARK_COLOR = "#ff3b30";
 export const IMAGE_MARK_EDGE_COLOR = "#ffffff";
+/** A white edge under the red line keeps marks visible on any picture, as stroke widths in pixels. */
+export const IMAGE_MARK_LAYERS = [
+  [IMAGE_MARK_EDGE_COLOR, 6],
+  [IMAGE_MARK_COLOR, 3],
+] as const;
 
 /** A line drawn by hand, a region, or a pin; each is drawn with its number on the marked copy. */
 export const ImageMarkSchema = z.discriminatedUnion("kind", [
