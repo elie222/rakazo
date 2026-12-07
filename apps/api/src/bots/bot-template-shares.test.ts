@@ -187,7 +187,7 @@ it("lets an admin take a listed request off the list, and not turn down one alre
   await expect(review("rejected").result).rejects.toMatchObject({ kind: "CONFLICT" });
 });
 
-it("caps admin share queue listings at 200 items", async () => {
+it("caps the review queue at 200 requests but keeps every listing in reach of a takedown", async () => {
   const template = {
     name: "Digest",
     summary: "A digest",
@@ -208,8 +208,51 @@ it("caps admin share queue listings at 200 items", async () => {
   const findMany = vi.fn(async ({ take }: { take?: number }) => rows.slice(0, take));
   const db = { botTemplateShare: { findMany } } as unknown as PrismaClient;
 
-  expect(await listBotTemplateShares(db, "approved")).toHaveLength(200);
-  expect(findMany).toHaveBeenCalledWith(expect.objectContaining({ take: 200 }));
+  expect(await listBotTemplateShares(db, "pending")).toHaveLength(200);
+  expect(await listBotTemplateShares(db, "approved")).toHaveLength(250);
+});
+
+it("leaves out a request whose stored template can no longer be read, and lists the rest", async () => {
+  const row = (id: string, template: unknown) => ({
+    id,
+    status: "pending",
+    reason: null,
+    template,
+    createdAt: new Date("2027-01-01T00:00:00.000Z"),
+  });
+  const findMany = async () => [
+    row("share-1", { name: "Unreadable" }),
+    row("share-2", {
+      name: "Digest",
+      summary: "A digest",
+      sample: "Friday",
+      description: "",
+      instructions: "Hi.",
+      skills: [],
+      routines: [],
+      apps: [],
+    }),
+  ];
+  const db = { botTemplateShare: { findMany } } as unknown as PrismaClient;
+
+  expect((await listBotTemplateShares(db, "pending")).map((share) => share.id)).toEqual([
+    "share-2",
+  ]);
+});
+
+it("leaves one-time routines out of what a bot shares", async () => {
+  const routines = [
+    { name: "Digest", prompt: "Write the digest.", crons: ["0 9 * * 5"] },
+    { name: "Reminder", prompt: "Remind me.", crons: ["@once"] },
+  ];
+  const db = {
+    bot: { findFirst: async () => bot("Write calm digests.") },
+    routine: { findMany: async () => routines },
+    agentSkill: { findMany: async () => [] },
+  } as unknown as PrismaClient;
+
+  const draft = await botTemplateDraft(db, actor, "bot-1");
+  expect(draft.routines.map((routine) => routine.name)).toEqual(["Digest"]);
 });
 
 it("lists a request again under a new id once its earlier listing was taken down", async () => {

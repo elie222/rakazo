@@ -18,6 +18,7 @@ import {
   ClientError,
   extractForcedSkillName,
   extractRoutineSkillMentions,
+  isOneShotRoutineCron,
   looksLikeCredential,
   parseSkillMd,
 } from "@rakazo/core";
@@ -86,9 +87,11 @@ export async function botTemplateDraft(
     select: { name: true, prompt: true, crons: true },
     orderBy: { createdAt: "asc" },
   });
-  // Routines started by an email, webhook or other event depend on the owner's accounts.
+  // Routines started by an email, webhook or other event depend on the owner's accounts, and a
+  // one-time run belongs to the owner's own calendar.
   const routines = routineRows
     .flatMap((routine) => {
+      if (routine.crons.some(isOneShotRoutineCron)) return [];
       const parsed = ROUTINE.safeParse(routine);
       return parsed.success ? [parsed.data] : [];
     })
@@ -185,22 +188,26 @@ function shareDto(row: BotTemplateShareRow): BotTemplateShare {
   };
 }
 
-/**
- * A listed request as the template people create bots from, named by its stable id. One that can
- * no longer be read is left out so the other templates still list.
- */
-function listedTemplate(row: BotTemplateShareRow): BotTemplate | undefined {
-  try {
-    return BotTemplateSchema.parse({
-      ...storedContent(row),
-      id: row.templateId,
-      version: row.version,
-    });
-  } catch (error) {
-    if (!(error instanceof JsonColumnMismatchError)) throw error;
-    reportJsonColumnOnce("A shared bot template cannot be read; it is not listed", error.row);
-    return undefined;
-  }
+/** Requests whose stored template can no longer be read are left out, so the others still list. */
+function readable<T>(rows: BotTemplateShareRow[], read: (row: BotTemplateShareRow) => T): T[] {
+  return rows.flatMap((row) => {
+    try {
+      return [read(row)];
+    } catch (error) {
+      if (!(error instanceof JsonColumnMismatchError)) throw error;
+      reportJsonColumnOnce("A shared bot template cannot be read; it is left out", error.row);
+      return [];
+    }
+  });
+}
+
+/** A listed request as the template people create bots from, named by its stable id. */
+function listedTemplate(row: BotTemplateShareRow): BotTemplate {
+  return BotTemplateSchema.parse({
+    ...storedContent(row),
+    id: row.templateId,
+    version: row.version,
+  });
 }
 
 export async function botTemplateSharing(
@@ -217,7 +224,7 @@ export async function botTemplateSharing(
   return {
     draft,
     fingerprint: draftFingerprint(draft),
-    latest: rows[0] ? shareDto(rows[0]) : null,
+    latest: readable(rows.slice(0, 1), shareDto)[0] ?? null,
     listed: rows.some((row) => row.status === "approved"),
   };
 }
@@ -302,9 +309,10 @@ export async function listBotTemplateShares(
     where: { status },
     // The oldest request first while waiting; the latest decision first after.
     orderBy: status === "pending" ? { createdAt: "asc" } : { reviewedAt: "desc" },
-    take: 200,
+    // Every listing stays in reach so admins can take any of it down; only their approvals add one.
+    take: status === "approved" ? undefined : 200,
   });
-  return rows.map(shareDto);
+  return readable(rows, shareDto);
 }
 
 /**
@@ -376,7 +384,7 @@ export async function approvedBotTemplates(prisma: PrismaClient): Promise<BotTem
   const rows = await runAsSystem(LISTED_READ, () =>
     prisma.botTemplateShare.findMany({ where: LISTED, orderBy: { reviewedAt: "desc" } }),
   );
-  return rows.flatMap((row) => listedTemplate(row) ?? []);
+  return readable(rows, listedTemplate);
 }
 
 export async function findApprovedBotTemplate(
@@ -387,5 +395,5 @@ export async function findApprovedBotTemplate(
   const row = await runAsSystem(LISTED_READ, () =>
     prisma.botTemplateShare.findFirst({ where: { ...LISTED, templateId } }),
   );
-  return row ? listedTemplate(row) : undefined;
+  return row ? readable([row], listedTemplate)[0] : undefined;
 }

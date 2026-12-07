@@ -57,41 +57,29 @@ function SharedTemplateContents({ template }: { template: BotTemplateContent }) 
   ];
 
   return (
-    <>
-      <section className="space-y-2">
-        <SectionHeading className="px-1">
-          <Trans>Adds</Trans>
-        </SectionHeading>
-        <ul className="divide-y divide-border/60 rounded-xl border border-border/70">
-          {items.map((item) => (
-            <li key={item.key} className="space-y-2 px-4 py-3">
-              <div>
-                <div className="break-words text-body-lg font-medium" dir="auto">
-                  {item.title}
-                </div>
-                <div className="text-body-sm text-muted-foreground">{item.detail}</div>
+    <section className="space-y-2">
+      <SectionHeading className="px-1">
+        <Trans>Adds</Trans>
+      </SectionHeading>
+      <ul className="divide-y divide-border/60 rounded-xl border border-border/70">
+        {items.map((item) => (
+          <li key={item.key} className="space-y-2 px-4 py-3">
+            <div>
+              <div className="break-words text-body-lg font-medium" dir="auto">
+                {item.title}
               </div>
-              <p
-                className="rounded-lg bg-background px-3.5 py-2.5 whitespace-pre-wrap break-words text-body-sm"
-                dir="auto"
-              >
-                {item.body}
-              </p>
-            </li>
-          ))}
-        </ul>
-      </section>
-      {template.apps.length ? (
-        <section className="space-y-2">
-          <SectionHeading className="px-1">
-            <Trans>Works with</Trans>
-          </SectionHeading>
-          <p className="rounded-xl border border-border/70 px-4 py-3 text-body-sm break-words">
-            {template.apps.join(", ")}
-          </p>
-        </section>
-      ) : null}
-    </>
+              <div className="text-body-sm text-muted-foreground">{item.detail}</div>
+            </div>
+            <p
+              className="rounded-lg bg-background px-3.5 py-2.5 whitespace-pre-wrap break-words text-body-sm"
+              dir="auto"
+            >
+              {item.body}
+            </p>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 

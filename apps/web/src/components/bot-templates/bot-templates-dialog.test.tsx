@@ -70,7 +70,7 @@ vi.mock("../integrations/plugin-marketplace", () => ({ PluginLogo: () => null, R
 
 import { LinkFaviconsContext, RemoteImagesContext } from "@rakazo/chat-ui/web";
 import { useSpaceQueries } from "../../lib/query/query";
-import { BotTemplatesDialog, Sample, TemplateContents } from "./bot-templates-dialog";
+import { BotTemplatesDialog } from "./bot-templates-dialog";
 
 const template: BotTemplateListing = {
   id: "weekly-digest",
@@ -216,8 +216,11 @@ it("shows the bot's description and each skill's description among what a templa
   expect(container.textContent).toContain("Skill steps.");
 });
 
-it("suppresses remote images and link favicons in template previews", async () => {
+it("suppresses remote images and link favicons on gallery cards and template previews", async () => {
   const load = vi.fn(async () => ({ icon: null }));
+  bots.templates.mockResolvedValue([
+    { ...template, sample: "![img](https://tracker.example/pixel.png)", community: true },
+  ]);
   await act(async () =>
     root.render(
       <QueryClientProvider
@@ -225,19 +228,24 @@ it("suppresses remote images and link favicons in template previews", async () =
       >
         <LinkFaviconsContext.Provider value={{ load }}>
           <RemoteImagesContext.Provider value={true}>
-            <Sample text="![img](https://tracker.example/pixel.png)" />
-            <TemplateContents name={template.name} template={template} />
+            <BotTemplatesDialog onClose={() => undefined} onOpenBot={onOpenBot} />
           </RemoteImagesContext.Provider>
         </LinkFaviconsContext.Provider>
       </QueryClientProvider>,
     ),
   );
+  const markdown = () => [...container.querySelectorAll<HTMLElement>("[data-favicons]")];
+  await vi.waitFor(() => expect(markdown()).toHaveLength(1));
+  const seen = markdown();
+  await act(async () =>
+    container.querySelector<HTMLButtonElement>('[data-testid="bot-template-card"]')!.click(),
+  );
   await act(async () =>
     container.querySelector<HTMLButtonElement>("button[aria-expanded]")?.click(),
   );
-  const markdownNodes = [...container.querySelectorAll<HTMLElement>("[data-favicons]")];
-  expect(markdownNodes).toHaveLength(2);
-  for (const node of markdownNodes) {
+  seen.push(...markdown());
+  expect(seen).toHaveLength(3);
+  for (const node of seen) {
     expect(node.dataset.favicons).toBe("off");
     expect(node.dataset.remoteImages).toBe("off");
   }

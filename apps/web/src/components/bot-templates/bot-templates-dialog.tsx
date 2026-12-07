@@ -68,14 +68,21 @@ function TemplateIcon({ id, large = false }: { id: string; large?: boolean }) {
   );
 }
 
-export function Sample({ text }: { text: string }) {
+/** Template text can come from anyone on this server, so it loads no remote images or site icons. */
+function TemplateMarkdown({ text }: { text: string }) {
+  return (
+    <LinkFaviconsContext.Provider value={null}>
+      <RemoteImagesContext.Provider value={false}>
+        <ChatMarkdown>{text}</ChatMarkdown>
+      </RemoteImagesContext.Provider>
+    </LinkFaviconsContext.Provider>
+  );
+}
+
+function Sample({ text }: { text: string }) {
   return (
     <div className="rounded-xl border border-border/60 bg-background px-4 py-3 text-body">
-      <LinkFaviconsContext.Provider value={null}>
-        <RemoteImagesContext.Provider value={false}>
-          <ChatMarkdown>{text}</ChatMarkdown>
-        </RemoteImagesContext.Provider>
-      </LinkFaviconsContext.Provider>
+      <TemplateMarkdown text={text} />
     </div>
   );
 }
@@ -158,7 +165,7 @@ export function BotTemplatesDialog({
               </span>
               {/* A glimpse of the example; the template's page shows all of it. */}
               <span className="block h-40 overflow-hidden rounded-xl border border-border/60 bg-background px-3.5 py-2.5 text-body-sm mask-b-from-60%">
-                <ChatMarkdown>{sample}</ChatMarkdown>
+                <TemplateMarkdown text={sample} />
               </span>
             </button>
           );
@@ -382,11 +389,7 @@ export function TemplateContents({
                 </button>
                 {isOpen && row.body ? (
                   <div className="mx-4 mb-3 rounded-lg bg-background px-3.5 py-2.5 text-body-sm">
-                    <LinkFaviconsContext.Provider value={null}>
-                      <RemoteImagesContext.Provider value={false}>
-                        <ChatMarkdown>{row.body}</ChatMarkdown>
-                      </RemoteImagesContext.Provider>
-                    </LinkFaviconsContext.Provider>
+                    <TemplateMarkdown text={row.body} />
                   </div>
                 ) : null}
               </li>
