@@ -144,6 +144,7 @@ export * from "./messaging/messaging-composition.js";
 export * from "./messaging/messaging-context.js";
 export * from "./messaging/messaging-delivery.js";
 export * from "./messaging/messaging-installations.js";
+export * from "./messaging/messaging-outbound-queue.js";
 export * from "./messaging/messaging-platforms.js";
 export * from "./messaging/team-chat/messaging-team-chat-emulator.js";
 export * from "./messaging/team-chat/team-chat.js";
