@@ -373,10 +373,17 @@ export function mcpRoutes(ctx: RouterContext) {
           : undefined;
       const stored =
         update.action === "store" && Object.keys(update.material).length > 0
-          ? await deps.secrets.put(
-              JSON.stringify(update.material),
-              computerContext(actor, "mcp", "mcp.update"),
-            )
+          ? await deps.secrets
+              .put(JSON.stringify(update.material), computerContext(actor, "mcp", "mcp.update"))
+              // A failed write drops the new saved client's secret already stored for this save.
+              .catch((error: unknown) =>
+                persistPreparedSecret(
+                  deps.prisma,
+                  deps.secrets,
+                  newClient?.stored ?? undefined,
+                  () => Promise.reject(error),
+                ),
+              )
           : null;
       const clearing = update.action === "store" && Object.keys(update.material).length === 0;
       // A refused or retried save drops what it stored, a new saved client's secret included.
