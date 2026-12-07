@@ -1224,8 +1224,7 @@ describePostgres("texted codes from a paired relay (PostgreSQL)", () => {
       },
       // Two pages: the call that typed the password completes the login.
       twoPages: { loginSteps: ["fill_secret", "click"] },
-      // Enter on its own, as models often submit: alone, then before a click; written as "Enter"
-      // too, which the page browser records the same way.
+      // Enter on its own (a typed line break), as models often submit: alone, then before a click.
       enter: { loginSteps: [...fill2, "enter"] },
       // Between the login's own fields: at most two presses.
       pressBetweenFields: { loginSteps: ["fill_secret", "click", "fill_secret", "click"] },

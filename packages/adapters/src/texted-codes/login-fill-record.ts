@@ -16,8 +16,8 @@ import { bestEffort } from "@rakazo/logging";
 /** Longer than any card can follow a login: older records are deleted when the next is made. */
 const LOGIN_RECORD_RETENTION_MS = 60 * 60_000;
 
-/** A `type` step that is only the Enter key, however the bot wrote it. */
-const ENTER_ONLY = new Set(["\n", "\r\n", "\r", "Enter"]);
+/** A `type` step that is only a line break, which the page takes as pressing Enter. */
+const ENTER_ONLY = new Set(["\n", "\r\n", "\r"]);
 
 /** A step as the adjacency check reads it: its kind, or `enter` for a step that only presses Enter. */
 function stepKind(step: unknown): string {

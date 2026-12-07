@@ -116,17 +116,19 @@ describe("recordLoginFills", () => {
           { kind: "fill_secret", target: "password" },
           { kind: "type", text: "\n" },
           { kind: "type", text: "an amount" },
+          // The word, typed as letters, is not a key press.
+          { kind: "type", text: "Enter" },
         ],
         executionId: "exec-1",
         filledAt: new Date(),
       },
       [step(0, "Username"), step(1, "Password")],
-      { completed: 4 },
+      { completed: 5 },
     );
     expect(acts).toEqual([
       expect.objectContaining({
         executionId: "exec-1",
-        kinds: ["fill_secret", "fill_secret", "enter", "type"],
+        kinds: ["fill_secret", "fill_secret", "enter", "type", "type"],
       }),
     ]);
     expect(JSON.stringify(acts)).not.toContain("an amount");
