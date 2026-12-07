@@ -280,6 +280,8 @@ class RakazoNotificationService : Service() {
         putString("rakazo.spaceId", run.spaceId)
         putString("rakazo.botId", run.botId)
         putString("rakazo.threadId", run.threadId)
+        // Muting keeps a failure; the app reads this to tell it from a finished reply.
+        putString("kind", if (run.status == "failed") "failure" else "completion")
       })
       .setAutoCancel(true)
       .setCategory(Notification.CATEGORY_MESSAGE)

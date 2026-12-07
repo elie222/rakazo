@@ -241,8 +241,9 @@ export async function afterChatNotifyChange(
     spaceId,
     change.notify ? undefined : change.botId,
   ).catch(() => undefined);
-  if (!change.notify && change.threadId) {
-    await dismissThreadNotifications({ threadId: change.threadId }, { keepAttention: true }).catch(
+  if (!change.notify && change.botId) {
+    // The bot's connected conversations inherit its mute, so their replies leave the tray too.
+    await dismissThreadNotifications({ botId: change.botId }, { keepAttention: true }).catch(
       () => undefined,
     );
   }

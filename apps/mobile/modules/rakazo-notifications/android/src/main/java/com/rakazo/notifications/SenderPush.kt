@@ -109,6 +109,8 @@ internal object SenderPush {
       .addExtras(Bundle().apply {
         putString("rakazo.botId", botId)
         putString("rakazo.threadId", threadId)
+        // Muting keeps a question, takeover or failure; the app reads this to tell them apart.
+        data.optString("kind").takeIf(String::isNotBlank)?.let { putString("kind", it) }
         data.optString("runId").takeIf(String::isNotBlank)?.let { putString(RakazoNotificationService.EXTRA_RUN_ID, it) }
         data.optString("groupId").takeIf(String::isNotBlank)?.let { putString("rakazo.groupId", it) }
       })
