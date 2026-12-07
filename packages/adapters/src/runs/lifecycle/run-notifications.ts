@@ -108,11 +108,16 @@ export async function notifyRun(
   if (!notice || notice.routineNotify === false) return;
   // A failed read leaves the fallback out rather than stopping the notification, retention and
   // compaction that follow it.
+  let botThreadReadFailed = false;
   const botThreadId = await botThreadIdFor(deps.prisma, notice).catch((error) => {
     if (options.retryOnFailure) throw error;
     getLogger().error("bot thread lookup", error);
+    botThreadReadFailed = true;
     return undefined;
   });
+  // A reply to a member who muted the bot's chat must not slip past that mute because the read
+  // failed; the owner's own attention alerts still go out, since only they can answer.
+  if (botThreadReadFailed && message.kind === "completion") return;
   // A question, takeover or failure needs the person whose run it is. A chat they muted still
   // reaches them here, since only they can answer; a bot silent by its own switch stays silent
   // until they choose.

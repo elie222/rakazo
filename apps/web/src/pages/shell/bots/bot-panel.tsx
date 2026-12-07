@@ -300,10 +300,14 @@ export function BotSettings({
   };
   const reconcileMemberNotifyRef = useRef(reconcileMemberNotify);
   reconcileMemberNotifyRef.current = reconcileMemberNotify;
+  const pendingMemberNotify = useRef<boolean | null>(null);
   useEffect(() => {
     // A save in flight sets the accepted value when it lands; a mute that arrived meanwhile is
     // applied by that save's completion instead.
-    if (pendingSavesRef.current > 0) return;
+    if (pendingSavesRef.current > 0) {
+      pendingMemberNotify.current = memberNotify;
+      return;
+    }
     reconcileMemberNotifyRef.current();
   }, [memberNotify]);
 
@@ -472,8 +476,18 @@ export function BotSettings({
       if (
         patchOverrides?.notifyOnFinish !== undefined &&
         revisions?.notifyOnFinish === automaticRevision.current.notifyOnFinish
-      )
+      ) {
         setNotifyOnFinish(acceptedAutomatic.current.notifyOnFinish);
+        // A mute another device made while this request ran is newer than what it restored.
+        if (pendingMemberNotify.current !== null) {
+          acceptedAutomatic.current = {
+            ...acceptedAutomatic.current,
+            notifyOnFinish: pendingMemberNotify.current,
+          };
+          setNotifyOnFinish(pendingMemberNotify.current);
+          pendingMemberNotify.current = null;
+        }
+      }
       if (patchOverrides?.crossSpaceCommunication !== undefined)
         setCrossSpaceCommunication(!patchOverrides.crossSpaceCommunication);
       if (patchOverrides?.dailyCheckIns !== undefined)

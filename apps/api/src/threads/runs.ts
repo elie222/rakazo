@@ -91,6 +91,35 @@ export function activityNotificationsEnabled(
   return !mutedFor(thread, bot);
 }
 
+/** The run states the server alerts only the owner about. */
+function needsAttention(status: string): boolean {
+  return isRunWaitingOnUser(status) || status === "failed";
+}
+
+/**
+ * Whether open apps should alert for this run, as the server pushes: only the owner hears a
+ * question, takeover or failure, a routine that opted out stays quiet about its failures, and a
+ * mute of the bot covers its connected conversations while a snooze does not.
+ */
+function activityAlertsEnabled(
+  row: {
+    userId: string;
+    status: string;
+    thread: { groupId: string | null; reads: Array<{ muted: boolean | null }> };
+    bot: { notifyOnFinish: boolean; thread: { reads: Array<{ muted: boolean | null }> } | null };
+    routine: { notify: boolean } | null;
+  },
+  viewerId: string,
+): boolean {
+  const mutedChoice = row.thread.reads[0]?.muted ?? row.bot.thread?.reads[0]?.muted ?? null;
+  const mutedByDefault = chatMutedByDefault(row.bot, row.thread.groupId);
+  if (!needsAttention(row.status)) return !(mutedChoice ?? mutedByDefault);
+  if (row.userId !== viewerId) return false;
+  // A routine's own switch decides on its failures, as it does for the push.
+  if (row.status === "failed" && row.routine?.notify === false) return false;
+  return ownerHearsChat(mutedChoice, mutedByDefault);
+}
+
 export async function listSpaceRuns(
   prisma: PrismaClient,
   actor: Actor,
@@ -120,7 +149,17 @@ export async function listSpaceRuns(
           : {}),
     },
     include: {
-      bot: { select: { name: true, archivedAt: true, notifyOnFinish: true } },
+      bot: {
+        select: {
+          name: true,
+          archivedAt: true,
+          notifyOnFinish: true,
+          // A member's mute of the bot covers its connected conversations too.
+          thread: {
+            select: { reads: { where: { userId: actor.userId }, select: { muted: true } } },
+          },
+        },
+      },
       task: { select: { prompt: true } },
       routine: { select: { notify: true } },
       sourceMessage: { select: { blocks: true } },
@@ -147,10 +186,7 @@ export async function listSpaceRuns(
     threadId: row.threadId,
     status: row.status as RunActivityRow["status"],
     trigger: row.trigger as RunActivityRow["trigger"],
-    notificationsEnabled:
-      // A routine that turned its own notices off stays quiet in the poller too.
-      row.routine?.notify !== false &&
-      activityNotificationsEnabled(row.thread, row.bot, runNeedsOwner(row, actor.userId)),
+    notificationsEnabled: activityAlertsEnabled(row, actor.userId),
     ...activityPreview({
       trigger: row.trigger,
       prompt: row.task.prompt,
