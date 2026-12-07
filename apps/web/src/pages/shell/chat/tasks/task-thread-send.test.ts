@@ -7,7 +7,7 @@ const uploadArtifactFile = vi.hoisted(() => vi.fn(async () => ({ id: "artifact-1
 vi.mock("../../../../lib/pages/artifact-open", () => ({ uploadArtifactFile }));
 
 import type { RpcClient } from "../../../../lib/query/rpc";
-import { groupTaskBots, sendTaskMessage } from "./task-thread-send";
+import { groupTaskBots, sendTaskMessage, taskTarget } from "./task-thread-send";
 
 const member = (botId: string, name: string) => ({ botId, name, color: "blue" });
 
@@ -68,5 +68,32 @@ describe("sendTaskMessage", () => {
     await sendTaskMessage(rpc, { botId: "b" }, { text: "Book it", files: [] }, null);
     expect(uploadArtifactFile).not.toHaveBeenCalled();
     expect(send.mock.calls[0]?.[0]).not.toHaveProperty("artifactIds");
+  });
+});
+
+describe("taskTarget", () => {
+  it("sends a group's tasks to the group and a bot's tasks to its bot", () => {
+    expect(taskTarget({ groupId: "g" }, { botId: "b" })).toEqual({ groupId: "g" });
+    expect(taskTarget({ botId: "open" }, { botId: "b" })).toEqual({ botId: "b" });
+    expect(taskTarget({ botId: "open" }, {})).toEqual({ botId: "open" });
+    expect(taskTarget(undefined, {})).toBeUndefined();
+  });
+});
+
+describe("sendTaskMessage retries", () => {
+  it("does not upload a file again when the reply failed after it went up", async () => {
+    uploadArtifactFile.mockClear();
+    const send = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockResolvedValueOnce({ ok: true });
+    const rpc = { threads: { send } } as unknown as RpcClient;
+    const file = new File(["abc"], "receipt.pdf", { type: "application/pdf" });
+    await expect(
+      sendTaskMessage(rpc, { botId: "b" }, { text: "Here", files: [file] }, null),
+    ).rejects.toThrow("offline");
+    await sendTaskMessage(rpc, { botId: "b" }, { text: "Here", files: [file] }, null);
+    expect(uploadArtifactFile).toHaveBeenCalledOnce();
+    expect(send).toHaveBeenLastCalledWith(expect.objectContaining({ artifactIds: ["artifact-1"] }));
   });
 });

@@ -34,7 +34,7 @@ test("a finished helper is a task row that opens its task in the side panel", as
   await captureScreenshot(page, testInfo, "task-thread-open");
   await detail.getByRole("button", { name: "All tasks" }).click();
   await expect(page.getByTestId("task-thread-list-item")).toHaveCount(1);
-  await page.keyboard.press("Escape");
+  await page.getByTestId("task-threads-panel").getByRole("button", { name: "Close panel" }).click();
   await expect(page.getByTestId("task-threads-panel")).toBeHidden();
 
   await page.setViewportSize({ width: 375, height: 812 });

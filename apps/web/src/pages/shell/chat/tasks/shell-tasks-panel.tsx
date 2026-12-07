@@ -1,7 +1,7 @@
 import { bestEffort } from "@rakazo/logging/best-effort";
 import type { ArtifactTarget } from "../../../../lib/pages/artifact-open";
 import { useBoundSpaceId, useSpaceRpc } from "../../../../lib/query/space-rpc";
-import { sendTaskMessage } from "./task-thread-send";
+import { sendTaskMessage, taskTarget } from "./task-thread-send";
 import { TaskThreadsPanel } from "./task-threads-panel";
 import type { ShellTasks } from "./use-shell-tasks";
 
@@ -33,14 +33,15 @@ export function ShellTasksPanel({
       onClose={state.close}
       resolved={state.resolved}
       onToggleResolved={state.toggleResolved}
-      onStop={(task) =>
-        task.botId && task.messageId
-          ? rpc.threads.stopHelper({ botId: task.botId, messageId: task.messageId })
-          : Promise.resolve()
-      }
+      onStop={(task) => {
+        const target = taskTarget(chat, task);
+        return target && task.messageId
+          ? rpc.threads.stopHelper({ ...target, messageId: task.messageId })
+          : Promise.resolve();
+      }}
       onReply={async (task, text, files) => {
-        const target =
-          chat && "groupId" in chat ? chat : { botId: task.botId ?? chat?.botId ?? "" };
+        const target = taskTarget(chat, task);
+        if (!target) return;
         await sendTaskMessage(
           rpc,
           target,

@@ -30,6 +30,7 @@ vi.mock("@rakazo/chat-ui/web", () => ({
 }));
 
 import { SubagentCard } from "../../../../components/messages/SubagentCard";
+import { PagesProvider } from "../../../../lib/pages/pages";
 import type { TaskBot, TaskThread } from "./task-model";
 import {
   chatTaskLayout,
@@ -740,6 +741,7 @@ describe("TaskThreadsPanel with several bots", () => {
       />,
     );
     expect(view.get("task-thread-state")?.textContent).toBe("Needs input");
+    expect(view.get("task-thread-ask")?.textContent).toContain("Counter seat ok?");
     const answer = view.get("task-thread-ask")?.querySelector("button");
     flushSync(() => answer?.click());
     expect(onShowInChat).toHaveBeenCalledExactlyOnceWith("q");
@@ -830,6 +832,128 @@ describe("chat layout", () => {
     // A curved line runs from the message to the summary, and from the summary to each task.
     expect(view.container.querySelectorAll('[data-testid="task-elbow"]')).toHaveLength(4);
     expect(view.container.textContent).not.toContain("Weather");
+    view.unmount();
+  });
+});
+
+describe("a task's cards and replies", () => {
+  const running = message("msg-1", helper({ agentId: "a" }), "2027-03-02T09:00:00.000Z");
+  const finished = message(
+    "msg-2",
+    helper({ agentId: "a", status: "completed", result: "Booked" }),
+    "2027-03-02T09:05:00.000Z",
+  );
+
+  it("leaves its later cards out of the chat", () => {
+    const messages = [running, finished];
+    const layout = chatTaskLayout(messages, collectTaskThreads(messages));
+    expect([...layout.hidden]).toEqual(["msg-2"]);
+  });
+
+  it("shows the latest state on the line, whichever card it sits on", () => {
+    const tasks = collectTaskThreads([running, finished]);
+    const context = {
+      selectedId: null,
+      open: () => {},
+      resolved: none,
+      tasks: new Map(tasks.map((task) => [task.agentId, task])),
+    };
+    const view = mount(
+      <TaskThreadsContext value={context}>
+        <SubagentCard block={helper({ agentId: "a" })} />
+      </TaskThreadsContext>,
+    );
+    expect(view.get("task-thread-state")?.textContent).toBe("Ready for review");
+    view.unmount();
+  });
+
+  it("does not take a later unrelated answer into the thread once the reply was answered elsewhere", () => {
+    const answered = (
+      id: string,
+      runId: string,
+      blocks: ThreadMessage["blocks"],
+      createdAt: string,
+    ) => ({
+      ...said(id, "bot", "", createdAt),
+      runId,
+      blocks,
+    });
+    const tasks = collectTaskThreads([
+      running,
+      said("reply", "user", "Mornings only", "2027-03-02T09:01:00.000Z", "msg-1"),
+      answered(
+        "card-2",
+        "run-1",
+        [helper({ agentId: "b", name: "Hotel" })],
+        "2027-03-02T09:02:00.000Z",
+      ),
+      said("later", "user", "What's the weather?", "2027-03-02T10:00:00.000Z"),
+      answered("weather", "run-2", [{ kind: "text", text: "Sunny" }], "2027-03-02T10:01:00.000Z"),
+    ]);
+    expect(tasks.find((task) => task.agentId === "a")?.replies.map((reply) => reply.id)).toEqual([
+      "reply",
+    ]);
+  });
+
+  it("keeps a reply's answer that comes after a card from the same run", () => {
+    const tasks = collectTaskThreads([
+      running,
+      said("reply", "user", "Mornings only", "2027-03-02T09:01:00.000Z", "msg-1"),
+      {
+        ...said("card-2", "bot", "", "2027-03-02T09:02:00.000Z"),
+        runId: "run-1",
+        blocks: [helper({ agentId: "b", name: "Hotel" })],
+      },
+      {
+        ...said("answer", "bot", "Got it", "2027-03-02T09:03:00.000Z"),
+        runId: "run-1",
+      },
+    ]);
+    expect(tasks.find((task) => task.agentId === "a")?.replies.map((reply) => reply.id)).toEqual([
+      "reply",
+      "answer",
+    ]);
+  });
+
+  it("shows the files a reader attached and opens a page a task made", () => {
+    const open = vi.fn();
+    const messages: ThreadMessage[] = [
+      running,
+      {
+        ...said("reply", "user", "", "2027-03-02T09:01:00.000Z", "msg-1"),
+        blocks: [
+          {
+            kind: "file",
+            artifactId: "f1",
+            name: "receipt.pdf",
+            mimeType: "application/pdf",
+            size: 3,
+          },
+        ],
+      },
+      {
+        ...said("answer", "bot", "", "2027-03-02T09:02:00.000Z"),
+        blocks: [{ kind: "page", pageId: "p1", version: 1, title: "Itinerary" }],
+      },
+    ];
+    const view = mount(
+      <PagesProvider value={{ open, session: {} as never }}>
+        <TaskThreadsPanel
+          {...panel}
+          tasks={collectTaskThreads(messages)}
+          selectedId="a"
+          artifactTarget={{ botId: "bot-1" }}
+        />
+      </PagesProvider>,
+    );
+    const rows = [
+      ...view.container.querySelectorAll<HTMLButtonElement>(
+        '[data-testid="task-thread-outputs"] button',
+      ),
+    ];
+    expect(rows.map((row) => row.textContent)).toEqual(["receipt.pdf", "Itinerary"]);
+    flushSync(() => rows[1]?.click());
+    expect(open).toHaveBeenCalledExactlyOnceWith("p1");
     view.unmount();
   });
 });

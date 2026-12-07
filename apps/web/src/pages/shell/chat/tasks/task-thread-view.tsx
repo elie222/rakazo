@@ -8,12 +8,16 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
   SectionHeading,
+  toast,
 } from "@rakazo/ui-web";
 import { cn } from "@rakazo/ui-web/lib/utils";
 import { ChevronLeft, Ellipsis, FileText, ImageIcon, NotebookText, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { ArtifactTarget } from "../../../../lib/pages/artifact-open";
+import { downloadArtifact } from "../../../../lib/pages/artifact-open";
+import { useOpenPage } from "../../../../lib/pages/pages";
 import { useArtifactImage } from "../../../../lib/pages/use-artifact-image";
+import { errorText } from "../../../../lib/query/user-error";
 import { useNearViewport } from "../../../../lib/use-near-viewport";
 import { Checklist, TypingDots } from "./task-checklist";
 import type { TaskOutput, TaskThread } from "./task-model";
@@ -62,29 +66,41 @@ function OutputTiles({
   target?: ArtifactTarget;
   className?: string;
 }) {
+  const openPage = useOpenPage();
+  const { t } = useLingui();
+  const open = (output: TaskOutput) => {
+    if (output.kind === "page") return openPage(output.pageId);
+    if (!target) return;
+    downloadArtifact(target, output.artifactId, output.name).catch((error: unknown) =>
+      toast.error(errorText(error, t`Couldn't open the file`)),
+    );
+  };
   return (
     <ul data-testid="task-thread-outputs" className={cn("flex flex-col gap-1", className)}>
       {outputs.map((output, index) => {
         const label = output.kind === "page" ? output.title : output.name;
         return (
-          <li
-            key={`${index}:${label}`}
-            className="flex w-fit max-w-full items-center gap-2.5 rounded-xl bg-muted/50 py-2 ps-2.5 pe-3.5"
-          >
-            <span className="flex size-5 shrink-0 items-center justify-center overflow-hidden rounded-sm text-muted-foreground">
-              {output.kind === "image" && target ? (
-                <ImageThumb target={target} output={output} />
-              ) : output.kind === "image" ? (
-                <ImageIcon aria-hidden size={16} strokeWidth={1.6} />
-              ) : output.kind === "page" ? (
-                <NotebookText aria-hidden size={16} strokeWidth={1.6} />
-              ) : (
-                <FileText aria-hidden size={16} strokeWidth={1.6} />
-              )}
-            </span>
-            <span className="min-w-0 truncate text-body text-foreground" dir="auto">
-              {label}
-            </span>
+          <li key={`${index}:${label}`} className="flex">
+            <button
+              type="button"
+              onClick={() => open(output)}
+              className="flex w-fit max-w-full cursor-pointer items-center gap-2.5 rounded-xl bg-muted/50 py-2 ps-2.5 pe-3.5 text-start outline-none transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none"
+            >
+              <span className="flex size-5 shrink-0 items-center justify-center overflow-hidden rounded-sm text-muted-foreground">
+                {output.kind === "image" && target ? (
+                  <ImageThumb target={target} output={output} />
+                ) : output.kind === "image" ? (
+                  <ImageIcon aria-hidden size={16} strokeWidth={1.6} />
+                ) : output.kind === "page" ? (
+                  <NotebookText aria-hidden size={16} strokeWidth={1.6} />
+                ) : (
+                  <FileText aria-hidden size={16} strokeWidth={1.6} />
+                )}
+              </span>
+              <span className="min-w-0 truncate text-body text-foreground" dir="auto">
+                {label}
+              </span>
+            </button>
           </li>
         );
       })}
@@ -129,16 +145,15 @@ export function TaskThreadView({
   const time = (at: string) =>
     new Intl.DateTimeFormat(locale, { hour: "numeric", minute: "2-digit" }).format(new Date(at));
   const checklist = steps.length ? <Checklist steps={steps} defaultOpen={working} /> : null;
+  const question = task.ask?.blocks.find((block) => block.kind === "ask")?.text;
   const ask =
     state === "input" && task.ask ? (
-      <div
-        data-testid="task-thread-ask"
-        className="flex items-center gap-2.5 text-body text-muted-foreground"
-      >
-        <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-warning" />
-        <span className="min-w-0 flex-1" dir="auto">
-          <Trans>Waiting for your answer in the chat.</Trans>
-        </span>
+      <div data-testid="task-thread-ask" className="flex flex-col items-start gap-2">
+        {question ? (
+          <BotBubble>
+            <ChatMarkdown>{question}</ChatMarkdown>
+          </BotBubble>
+        ) : null}
         {onShowInChat ? (
           <Button
             variant="secondary"
@@ -172,7 +187,7 @@ export function TaskThreadView({
         ? members?.find((member) => member.id === reply.botId)
         : undefined;
     const text = messageText(reply);
-    const made = reply.role === "bot" ? reply.blocks.filter(isOutput) : [];
+    const made = reply.blocks.filter(isOutput);
     const handoff = reply.blocks.find(isHandoff);
     const handedTo = handoff ? members?.find((member) => member.id === handoff.toBotId) : undefined;
     return (
@@ -199,13 +214,21 @@ export function TaskThreadView({
             )}
           </p>
         ) : reply.role === "user" ? (
-          <UserBubble>{text}</UserBubble>
+          text ? (
+            <UserBubble>{text}</UserBubble>
+          ) : null
         ) : text ? (
           <BotBubble>
             <ChatMarkdown>{text}</ChatMarkdown>
           </BotBubble>
         ) : null}
-        {made.length ? <OutputTiles outputs={made} target={artifactTarget} /> : null}
+        {made.length ? (
+          <OutputTiles
+            outputs={made}
+            target={artifactTarget}
+            className={reply.role === "user" ? "items-end" : undefined}
+          />
+        ) : null}
       </div>
     );
   });

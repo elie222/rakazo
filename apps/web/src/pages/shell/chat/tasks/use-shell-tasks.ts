@@ -39,11 +39,7 @@ export function useShellTasks<Transcript extends { messages: ThreadMessage[] }>(
     return groupTaskBots(group, owners, [...bots, ...archivedBots]);
   }, [messages, group, bots, archivedBots]);
   const tasks = useMemo(() => collectTaskThreads(messages ?? [], taskBots), [messages, taskBots]);
-  const needsInput = useMemo(
-    () =>
-      new Set(tasks.flatMap((task) => (task.run === "working" && task.ask ? [task.agentId] : []))),
-    [tasks],
-  );
+  const taskById = useMemo(() => new Map(tasks.map((task) => [task.agentId, task])), [tasks]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [resolved, toggleResolved] = useResolvedTasks();
   const layout = useMemo(() => chatTaskLayout(messages ?? [], tasks), [messages, tasks]);
@@ -55,10 +51,10 @@ export function useShellTasks<Transcript extends { messages: ThreadMessage[] }>(
         setPanel("tasks");
       },
       resolved,
-      needsInput,
+      tasks: taskById,
       layout,
     }),
-    [panel, selectedId, setPanel, resolved, needsInput, layout],
+    [panel, selectedId, setPanel, resolved, taskById, layout],
   );
   // Replies to a helper live in its thread, and a task shares its line with the others its
   // message started, so the chat leaves those messages out.

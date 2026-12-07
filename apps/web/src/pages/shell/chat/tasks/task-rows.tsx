@@ -4,13 +4,16 @@ import { ChevronDown } from "lucide-react";
 import type { ReactNode } from "react";
 import { useState } from "react";
 import type { HelperBlock, TaskThread, TaskThreadState } from "./task-model";
-import { taskThreadState, useTaskThreads } from "./task-model";
+import { displayState, taskThreadState, useTaskThreads } from "./task-model";
 import { StateLabel, stateTone } from "./task-parts";
 
+/** The task's latest state, whichever of its cards this line sits on. */
 function rowState(block: HelperBlock, threads: ReturnType<typeof useTaskThreads>): TaskThreadState {
-  const run = taskThreadState(block);
-  if (run === "done") return threads?.resolved.has(block.agentId) ? "done" : "review";
-  return run === "working" && threads?.needsInput?.has(block.agentId) ? "input" : run;
+  const task = threads?.tasks?.get(block.agentId);
+  return displayState(
+    task ?? { agentId: block.agentId, run: taskThreadState(block) },
+    new Set(threads?.resolved),
+  );
 }
 
 // A shared line remembers it was opened while its cards are replaced by their saved messages.
@@ -26,7 +29,8 @@ export function TaskThreadRow({ block }: { block: HelperBlock }) {
   const threads = useTaskThreads();
   const lead = threads?.layout?.lead.get(block.agentId);
   const cluster = threads?.layout?.clusters.get(block.agentId);
-  if (threads && taskThreadState(block) === "stopped") return null;
+  if (threads && (threads.tasks?.get(block.agentId)?.run ?? taskThreadState(block)) === "stopped")
+    return null;
   if (lead && lead !== block.agentId) return null;
   if (cluster) return <TaskCluster lead={block.agentId} tasks={cluster} />;
   return <TaskLine block={block} />;

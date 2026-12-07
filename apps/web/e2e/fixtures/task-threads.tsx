@@ -427,11 +427,7 @@ function TaskThreadsShot() {
   const [panel, setPanel] = useState<Panel>(params.get("panel") === "tasks" ? "tasks" : null);
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(params.get("task"));
   const tasks = useMemo(() => collectTaskThreads(messages, members), []);
-  const needsInput = useMemo(
-    () =>
-      new Set(tasks.flatMap((task) => (task.run === "working" && task.ask ? [task.agentId] : []))),
-    [tasks],
-  );
+  const taskById = useMemo(() => new Map(tasks.map((task) => [task.agentId, task])), [tasks]);
   const layout = useMemo(() => chatTaskLayout(messages, tasks), [tasks]);
   const transcript = useMemo(() => {
     const inThreads = baseline ? new Set<string>() : taskThreadReplyIds(tasks);
@@ -450,10 +446,10 @@ function TaskThreadsShot() {
         setPanel("tasks");
       },
       resolved: resolvedTasks,
-      needsInput,
+      tasks: taskById,
       layout,
     }),
-    [panel, selectedTaskId, resolvedTasks, needsInput, layout],
+    [panel, selectedTaskId, resolvedTasks, taskById, layout],
   );
   return (
     <div className="flex h-dvh overflow-hidden bg-background text-foreground">

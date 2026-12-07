@@ -71,7 +71,7 @@ describe("right panel preferences", () => {
     expect(panelClosesOnEscape("settings", false)).toBe(true);
     expect(panelClosesOnEscape("pages", false)).toBe(true);
     expect(panelClosesOnEscape("routines", false)).toBe(true);
-    expect(panelClosesOnEscape("tasks", false)).toBe(true);
+    expect(panelClosesOnEscape("tasks", false)).toBe(false);
     expect(panelClosesOnEscape("pages", true)).toBe(false);
     expect(panelClosesOnEscape("routine", false)).toBe(false);
     expect(panelClosesOnEscape("create-group", false)).toBe(false);

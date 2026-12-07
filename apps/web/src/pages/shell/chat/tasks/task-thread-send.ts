@@ -3,9 +3,19 @@ import { inferAttachmentMimeType, newClientId } from "@rakazo/core";
 import { prepareImage } from "../../../../lib/composer/prepare-image";
 import { uploadArtifactFile } from "../../../../lib/pages/artifact-open";
 import type { RpcClient } from "../../../../lib/query/rpc";
-import type { TaskBot } from "./task-model";
+import type { TaskBot, TaskThread } from "./task-model";
 
 type Target = { botId: string } | { groupId: string };
+
+/** Where a task's calls go: a group's tasks live in the group's thread, a bot's in its own. */
+export function taskTarget(chat: Target | undefined, task: Pick<TaskThread, "botId">) {
+  if (chat && "groupId" in chat) return chat;
+  const botId = task.botId ?? chat?.botId;
+  return botId ? { botId } : undefined;
+}
+
+/** What each file already uploaded to, so a reply that failed after its uploads reuses them. */
+const uploaded = new WeakMap<File, { chat: string; artifactId: string }>();
 
 /**
  * Sends a message from the tasks panel: its files go up first, as the chat's composer sends
@@ -19,6 +29,12 @@ export async function sendTaskMessage(
 ) {
   const artifactIds: string[] = [];
   for (const picked of input.files) {
+    const chat = JSON.stringify(target);
+    const done = uploaded.get(picked);
+    if (done?.chat === chat) {
+      artifactIds.push(done.artifactId);
+      continue;
+    }
     const mimeType = inferAttachmentMimeType(picked.name, picked.type);
     if (!mimeType) throw new Error(`Unsupported file type: ${picked.name}`);
     const file = await prepareImage(picked);
@@ -28,6 +44,7 @@ export async function sendTaskMessage(
       { name: picked.name, mimeType, clientNonce: newClientId() },
       spaceId,
     );
+    uploaded.set(picked, { chat, artifactId: artifact.id });
     artifactIds.push(artifact.id);
   }
   await rpc.threads.send({

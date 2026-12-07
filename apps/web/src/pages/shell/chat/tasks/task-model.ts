@@ -47,7 +47,10 @@ export function taskThreadState(block: HelperBlock): TaskRunState {
 }
 
 /** What a thread shows: a finished helper reads as ready for review until it is resolved. */
-export function displayState(task: TaskThread, resolved: ReadonlySet<string>): TaskThreadState {
+export function displayState(
+  task: Pick<TaskThread, "agentId" | "run" | "ask">,
+  resolved: ReadonlySet<string>,
+): TaskThreadState {
   if (task.run === "working" && task.ask) return "input";
   if (task.run !== "done") return task.run;
   return resolved.has(task.agentId) ? "done" : "review";
@@ -105,6 +108,39 @@ function wokenBots(
   return null;
 }
 
+/** A user's reply to a task, waiting for the bot's answer. */
+type WaitingReply = {
+  task: TaskThread;
+  bots: Set<string> | null;
+  /** The run each bot answered from first. */
+  runs: Map<string, string>;
+};
+
+function waitsOnBot(entry: WaitingReply, botId: string | undefined) {
+  return !entry.bots || !botId || entry.bots.has(botId);
+}
+
+/**
+ * A reply is answered by the first run its bot answers it from: that run's messages are the
+ * answer, and a later run of the same bot answers something else, so the reply stops waiting.
+ */
+function settleWaiting(waiting: WaitingReply[], botId: string | undefined, runId: string) {
+  const key = botId ?? "";
+  for (;;) {
+    const index = waiting.findIndex((entry) => waitsOnBot(entry, botId));
+    const entry = waiting[index];
+    if (!entry) return;
+    const first = entry.runs.get(key);
+    if (!first) {
+      entry.runs.set(key, runId);
+      return;
+    }
+    if (first === runId) return;
+    if (entry.bots && botId && entry.bots.size > 1) entry.bots.delete(botId);
+    else waiting.splice(index, 1);
+  }
+}
+
 /**
  * Every helper in a chat, newest first. A running helper's live card and the saved message that
  * replaces it have different ids, so the agent id is what ties them together.
@@ -156,7 +192,7 @@ export function collectTaskThreads(
   const byMessage = new Map<string, TaskThread>();
   for (const task of byAgent.values()) if (task.messageId) byMessage.set(task.messageId, task);
   // Replies waiting for their answer, oldest first, and the runs that answered one.
-  const waiting: { task: TaskThread; bots: Set<string> | null }[] = [];
+  const waiting: WaitingReply[] = [];
   const answering = new Map<string, TaskThread>();
   for (const message of messages) {
     if (message.role === "user") {
@@ -167,17 +203,19 @@ export function collectTaskThreads(
       waiting.push({
         task: parent,
         bots: named ?? (parent.botId && !anyBot ? new Set([parent.botId]) : null),
+        runs: new Map(),
       });
       continue;
     }
     if (message.role !== "bot") continue;
+    if (message.runId && !answering.has(message.runId)) {
+      settleWaiting(waiting, message.botId, message.runId);
+    }
     const handoff = message.blocks.find(isHandoff);
     if (!handoff && !hasText(message) && !message.blocks.some(isOutput)) continue;
     let task = message.runId ? answering.get(message.runId) : undefined;
     if (!task) {
-      const index = waiting.findIndex(
-        ({ bots }) => !bots || !message.botId || bots.has(message.botId),
-      );
+      const index = waiting.findIndex((entry) => waitsOnBot(entry, message.botId));
       const entry = waiting[index];
       if (!entry) continue;
       task = entry.task;
@@ -188,7 +226,7 @@ export function collectTaskThreads(
     }
     task.replies.push(message);
     // A bot that hands the reply on to another bot in the group leaves the answer to that bot.
-    if (handoff) waiting.push({ task, bots: new Set([handoff.toBotId]) });
+    if (handoff) waiting.push({ task, bots: new Set([handoff.toBotId]), runs: new Map() });
   }
   for (const task of byAgent.values()) {
     const last = task.replies.at(-1);
@@ -232,7 +270,7 @@ export function needsYouCount(tasks: readonly TaskThread[], resolved: ReadonlySe
 
 /** Where each task sits in the chat. */
 export type ChatTaskLayout = {
-  /** Helper messages the chat leaves out: stopped tasks, and tasks folded into another's line. */
+  /** Helper messages the chat leaves out: stopped tasks, tasks folded into another's line, and later cards of a task. */
   hidden: ReadonlySet<string>;
   /** The task each one's line is under: itself, or the first task its message started. */
   lead: ReadonlyMap<string, string>;
@@ -250,11 +288,11 @@ export function chatTaskLayout(
 ): ChatTaskLayout {
   const byAgent = new Map(tasks.map((task) => [task.agentId, task]));
   const groups = new Map<string, string[]>();
-  const seen = new Set<string>();
+  const firstCard = new Map<string, string>();
   for (const message of messages) {
     for (const block of message.blocks) {
-      if (block.kind !== "subagent" || seen.has(block.agentId)) continue;
-      seen.add(block.agentId);
+      if (block.kind !== "subagent" || firstCard.has(block.agentId)) continue;
+      firstCard.set(block.agentId, message.id);
       const task = byAgent.get(block.agentId);
       if (!task || task.run === "stopped") continue;
       // Each bot's tasks stay under that bot's own message, so a line never mixes whose they are.
@@ -286,7 +324,10 @@ export function chatTaskLayout(
     if (!helpers.length || helpers.length !== message.blocks.length) continue;
     if (
       helpers.every(
-        (block) => byAgent.has(block.agentId) && lead.get(block.agentId) !== block.agentId,
+        (block) =>
+          byAgent.has(block.agentId) &&
+          (lead.get(block.agentId) !== block.agentId ||
+            firstCard.get(block.agentId) !== message.id),
       )
     )
       hidden.add(message.id);
@@ -389,8 +430,8 @@ export type TaskThreadsValue = {
   selectedId: string | null;
   open: (agentId: string) => void;
   resolved: ReadonlySet<string>;
-  /** Working tasks whose question waits in the chat. */
-  needsInput?: ReadonlySet<string>;
+  /** Every task by agent id, so a line shows the task's latest state whichever card it sits on. */
+  tasks?: ReadonlyMap<string, TaskThread>;
   /** Which tasks share a line in the chat, and which stay out of it. */
   layout?: ChatTaskLayout;
 };
