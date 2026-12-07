@@ -40,6 +40,10 @@ const ARMED_TIMEOUT_MS = 40_000;
 const RETRY_MS = 5_000;
 /** Tries to send one text's code, a few seconds apart, well within the card's ten minutes. */
 const DELIVERY_ATTEMPTS = 3;
+/** One try that gets no answer in this time is given up, so the texts after it are not held. */
+const DELIVERY_TIMEOUT_MS = 15_000;
+/** The server takes a relay whose clock is this far off, and reads a text's time on its own. */
+const CLOCK_SLACK_MS = 120_000;
 /** A card takes a code for ten minutes, so a text older than that fits none that opens later. */
 const UNMATCHED_MS = 10 * 60_000;
 const ANSWER_MAX_BYTES = 64 * 1024;
@@ -96,11 +100,18 @@ function cardFor(
   read: NonNullable<ReturnType<typeof readText>>,
 ): Window | undefined {
   const at = Date.parse(text.at);
-  if (read.method === "origin_bound")
-    return windows.find((window) => new URL(window.origin).hostname === read.boundHost);
-  return windows
-    .filter((window) => Date.parse(window.since) <= at && at <= Date.parse(window.until))
-    .sort((a, b) => Date.parse(b.since) - Date.parse(a.since))[0];
+  // The newest card open when the text came, for a site-bound code on its host only.
+  const newest = (slack: number) =>
+    windows
+      .filter(
+        (window) =>
+          (read.method !== "origin_bound" || new URL(window.origin).hostname === read.boundHost) &&
+          Date.parse(window.since) - slack <= at &&
+          at <= Date.parse(window.until) + slack,
+      )
+      .sort((a, b) => Date.parse(b.since) - Date.parse(a.since))[0];
+  // On this device's clock first, then allowing for it being off from the server's.
+  return newest(0) ?? newest(CLOCK_SLACK_MS);
 }
 
 // Talking to the server.
@@ -147,6 +158,7 @@ async function signedRequest(
 let windows: Window[] = [];
 /** Texts with a code that no open card fitted yet, tried again whenever the cards change. */
 let unmatched: Text[] = [];
+const stillFits = (text: Text) => Date.now() - Date.parse(text.at) < UNMATCHED_MS;
 
 async function watchCards(config: Config, onChange: () => void): Promise<never> {
   for (;;) {
@@ -185,7 +197,7 @@ async function deliver(config: Config, text: Text) {
   const card = cardFor(windows, text, read);
   if (!card) {
     // The site may text the code before the bot's card opens, or before the relay has the cards.
-    unmatched.push(text);
+    unmatched = [...unmatched.filter(stillFits), text];
     return console.log(`text from ${text.sender}: no open code card for it yet`);
   }
   const refKey = Buffer.from(config.refKey, "base64url");
@@ -206,7 +218,13 @@ async function deliver(config: Config, text: Text) {
   // a signed answer or a refusal is final. A repeat of a code that did arrive is refused as used.
   for (let attempt = 1; attempt <= DELIVERY_ATTEMPTS; attempt++) {
     try {
-      answer = await signedRequest(config, "POST", CODES, body);
+      answer = await signedRequest(
+        config,
+        "POST",
+        CODES,
+        body,
+        AbortSignal.timeout(DELIVERY_TIMEOUT_MS),
+      );
       if (answer.status !== 429 && answer.status < 500) break;
     } catch (error) {
       if (error instanceof Error && error.message.includes("not signed")) throw error;
@@ -259,6 +277,10 @@ function ask(question: string): Promise<string> {
 async function pair() {
   const server = positionals[1];
   if (!server || !URL.canParse(server)) throw new Error("Usage: node relay.ts pair <server URL>");
+  // Codes travel in the request body: only over HTTPS, or to this machine for a local server.
+  const { protocol, hostname } = new URL(server);
+  if (protocol !== "https:" && !["localhost", "127.0.0.1", "[::1]"].includes(hostname))
+    throw new Error("The server URL must start with https://.");
   // Read from the terminal, so the key stays out of the shell's history.
   const parts = (await ask("Pairing string: ")).split(".");
   const [version, relayId, requestKey, serverKey] = parts;
@@ -294,7 +316,7 @@ async function serve() {
   followInbox(handle);
   console.log(`Reading texts added to ${options.inbox}.`);
   await watchCards(config, () => {
-    const again = unmatched.filter((text) => Date.now() - Date.parse(text.at) < UNMATCHED_MS);
+    const again = unmatched.filter(stillFits);
     unmatched = [];
     for (const text of again) handle(text);
   });

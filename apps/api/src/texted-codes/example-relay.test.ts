@@ -32,9 +32,11 @@ function relay(args: string[]) {
   const child = spawn(process.execPath, [path.join(example, "relay.ts"), ...args]);
   cleanups.push(() => child.kill());
   let output = "";
-  child.stdout.on("data", (chunk: Buffer) => {
+  const read = (chunk: Buffer) => {
     output += chunk.toString();
-  });
+  };
+  child.stdout.on("data", read);
+  child.stderr.on("data", read);
   return { child, output: () => output };
 }
 
@@ -49,86 +51,129 @@ describe.skipIf(process.platform === "win32")("the example relay's inbox", () =>
   });
 });
 
+type Window = { cardId: string; origin: string; since: string; until: string };
+
+/** A relay serving against a local server whose first card list waits for `release`. */
+async function serving(windows: Window[]) {
+  const { publicKey, privateKey } = generateKeyPairSync("ed25519");
+  const relayId = "relay-test";
+  const asked = deferred();
+  const delivered = deferred<Record<string, unknown>>();
+  let releaseCards: (() => void) | undefined;
+  const answer = (res: ServerResponse, nonce: string, json: Record<string, unknown>) => {
+    const body = JSON.stringify({ relayId, ...json });
+    const digest = createHash("sha256").update(body).digest("hex");
+    const signature = sign(null, Buffer.from(`tcr1 res\n${nonce}\n${digest}`), privateKey);
+    res.writeHead(200, {
+      "content-type": "application/json",
+      "x-tcr-sig": signature.toString("base64url"),
+    });
+    res.end(body);
+  };
+  const server = createServer((req, res) => {
+    const nonce = String(req.headers["x-tcr-nonce"]);
+    let body = "";
+    req.on("data", (chunk: Buffer) => {
+      body += chunk.toString();
+    });
+    req.on("end", () => {
+      if (req.url?.startsWith("/api/v1/texted-codes/codes")) {
+        delivered.resolve(JSON.parse(body));
+        return answer(res, nonce, { status: "filled" });
+      }
+      // The first ask for the cards is answered once the test lets it; later ones are held.
+      if (releaseCards) return;
+      releaseCards = () => answer(res, nonce, { enabled: true, windows });
+      asked.resolve();
+    });
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  cleanups.push(() => {
+    server.closeAllConnections();
+    server.close();
+  });
+  const { config, inbox } = scratch();
+  writeFileSync(
+    config,
+    JSON.stringify({
+      server: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
+      relayId,
+      requestKey: randomBytes(32).toString("base64url"),
+      serverKey: publicKey
+        .export({ format: "der", type: "spki" })
+        .subarray(12)
+        .toString("base64url"),
+      refKey: randomBytes(32).toString("base64url"),
+    }),
+  );
+  const { output } = relay(["serve", "--config", config, "--inbox", inbox]);
+  await asked.promise;
+  return {
+    output,
+    delivered: delivered.promise,
+    release: () => releaseCards?.(),
+    text: (text: string) =>
+      appendFileSync(
+        inbox,
+        `${JSON.stringify({ sender: "ExampleBank", text, at: new Date().toISOString() })}\n`,
+      ),
+  };
+}
+
+/** A card on `origin` whose code window runs from `since` to `until` from now. */
+const card = (cardId: string, origin: string, since: number, until: number): Window => ({
+  cardId,
+  origin,
+  since: new Date(Date.now() + since).toISOString(),
+  until: new Date(Date.now() + until).toISOString(),
+});
+const MINUTE = 60_000;
+
+describe("the example relay pairing", () => {
+  it("pairs only with a server over HTTPS, or on this machine", async () => {
+    const { config } = scratch();
+    const { child, output } = relay(["pair", "--config", config, "http://example.test"]);
+    expect((await once(child, "exit"))[0]).toBe(1);
+    expect(output()).toContain("must start with https://");
+  });
+});
+
 describe("the example relay serving", () => {
   it("delivers a text that came before it had the open cards", async () => {
-    const { publicKey, privateKey } = generateKeyPairSync("ed25519");
-    const relayId = "relay-test";
-    const asked = deferred();
-    const delivered = deferred<Record<string, unknown>>();
-    let releaseCards: (() => void) | undefined;
-    const answer = (res: ServerResponse, nonce: string, json: Record<string, unknown>) => {
-      const body = JSON.stringify({ relayId, ...json });
-      const digest = createHash("sha256").update(body).digest("hex");
-      const signature = sign(null, Buffer.from(`tcr1 res\n${nonce}\n${digest}`), privateKey);
-      res.writeHead(200, {
-        "content-type": "application/json",
-        "x-tcr-sig": signature.toString("base64url"),
-      });
-      res.end(body);
-    };
-    const server = createServer((req, res) => {
-      const nonce = String(req.headers["x-tcr-nonce"]);
-      let body = "";
-      req.on("data", (chunk: Buffer) => {
-        body += chunk.toString();
-      });
-      req.on("end", () => {
-        if (req.url?.startsWith("/api/v1/texted-codes/codes")) {
-          delivered.resolve(JSON.parse(body));
-          return answer(res, nonce, { status: "filled" });
-        }
-        // The first ask for the cards is answered once the test lets it; later ones are held.
-        if (releaseCards) return;
-        releaseCards = () =>
-          answer(res, nonce, {
-            enabled: true,
-            windows: [
-              {
-                cardId: "card-1",
-                origin: "https://login.example.test",
-                since: new Date(Date.now() - 60_000).toISOString(),
-                until: new Date(Date.now() + 600_000).toISOString(),
-              },
-            ],
-          });
-        asked.resolve();
-      });
-    });
-    server.listen(0, "127.0.0.1");
-    await once(server, "listening");
-    cleanups.push(() => {
-      server.closeAllConnections();
-      server.close();
-    });
-    const { config, inbox } = scratch();
-    writeFileSync(
-      config,
-      JSON.stringify({
-        server: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
-        relayId,
-        requestKey: randomBytes(32).toString("base64url"),
-        serverKey: publicKey
-          .export({ format: "der", type: "spki" })
-          .subarray(12)
-          .toString("base64url"),
-        refKey: randomBytes(32).toString("base64url"),
-      }),
-    );
-    const { output } = relay(["serve", "--config", config, "--inbox", inbox]);
-    await asked.promise;
-    const text = {
-      sender: "ExampleBank",
-      text: "Your sign-in code is 482913",
-      at: new Date().toISOString(),
-    };
+    const relay = await serving([
+      card("card-1", "https://login.example.test", -MINUTE, 10 * MINUTE),
+    ]);
     // A text that could approve a payment stays on the device: it is never sent, then or later.
-    const payment = { ...text, text: "Approve the payment of 20.00 with code 735102" };
-    appendFileSync(inbox, `${JSON.stringify(payment)}\n`);
-    await vi.waitFor(() => expect(output()).toContain("kept for you to read"), { timeout: 10_000 });
-    appendFileSync(inbox, `${JSON.stringify(text)}\n`);
-    await vi.waitFor(() => expect(output()).toContain("no open code card"), { timeout: 10_000 });
-    releaseCards?.();
-    expect(await delivered.promise).toMatchObject({ cardId: "card-1", code: "482913" });
+    relay.text("Approve the payment of 20.00 with code 735102");
+    await vi.waitFor(() => expect(relay.output()).toContain("kept for you to read"), {
+      timeout: 10_000,
+    });
+    relay.text("Your sign-in code is 482913");
+    await vi.waitFor(() => expect(relay.output()).toContain("no open code card"), {
+      timeout: 10_000,
+    });
+    relay.release();
+    expect(await relay.delivered).toMatchObject({ cardId: "card-1", code: "482913" });
+  }, 20_000);
+
+  it("sends a site-bound code to the newest card on its host that was open for the text", async () => {
+    const relay = await serving([
+      card("card-older", "https://login.example.test", -14 * MINUTE, -4 * MINUTE),
+      card("card-1", "https://login.example.test", -MINUTE, 10 * MINUTE),
+    ]);
+    relay.release();
+    relay.text(["Your code is 482913", "", "@login.example.test #482913"].join("\n"));
+    expect(await relay.delivered).toMatchObject({ cardId: "card-1", method: "origin_bound" });
+  }, 20_000);
+
+  it("sends a code for a card that opened just after the text on this device's slower clock", async () => {
+    const relay = await serving([
+      card("card-1", "https://login.example.test", MINUTE, 11 * MINUTE),
+    ]);
+    relay.release();
+    relay.text("Your sign-in code is 482913");
+    expect(await relay.delivered).toMatchObject({ cardId: "card-1", code: "482913" });
   }, 20_000);
 });
 
