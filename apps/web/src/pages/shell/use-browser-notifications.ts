@@ -122,12 +122,14 @@ export function useBrowserNotifications(
   useEffect(() => {
     const show = (alert: ChatAlert) => {
       if (typeof Notification === "undefined" || Notification.permission !== "granted") return;
-      // A team-chat conversation's thread is never the chat on screen.
-      const isOpen =
-        !alert.externalConversationId &&
-        (alert.groupId
-          ? alert.groupId === activeGroupId.current
-          : !activeGroupId.current && alert.botId === activeBotId.current);
+      // The chat on screen is the one whose thread the page follows; a connected conversation's
+      // alert has its own thread and still shows.
+      const openThreadId = botsRef.current.find((bot) => bot.id === activeBotId.current)?.threadId;
+      const isOpen = alert.groupId
+        ? alert.groupId === activeGroupId.current
+        : !activeGroupId.current &&
+          alert.botId === activeBotId.current &&
+          alert.threadId === openThreadId;
       const desktop = Boolean(desktopBridge());
       const playSound = desktop && soundEnabled.current && chatAlertNeedsAttention(alert.kind);
       // Leave the open chat to its thread stream, except for takeovers and opted-in sounds

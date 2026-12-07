@@ -78,7 +78,7 @@ const rpc = {
 } as unknown as Pick<RpcClient, "notifications">;
 
 const noBots: Bot[] = [];
-const bots = [{ id: "bot-b", name: "Scout", notifyOnFinish: true } as Bot];
+const bots = [{ id: "bot-b", name: "Scout", threadId: "thread-b", notifyOnFinish: true } as Bot];
 const groups: Array<{ id: string; snoozedUntil?: string | null; muted?: boolean }> = [
   { id: "group-g" },
 ];
@@ -151,7 +151,7 @@ beforeEach(() => {
   vi.stubGlobal("Notification", FakeNotification);
   FakeNotification.permission = "granted";
   FakeNotification.shown = [];
-  bots[0] = { id: "bot-b", name: "Scout", notifyOnFinish: true } as Bot;
+  bots[0] = { id: "bot-b", name: "Scout", threadId: "thread-b", notifyOnFinish: true } as Bot;
   groups[0] = { id: "group-g" };
   streams = [];
   signals = [];
@@ -232,6 +232,15 @@ describe("useBrowserNotifications chat alerts", () => {
     await send({ kind: "failure" });
     await send({ kind: "help" });
     expect(shown()).toEqual([]);
+  });
+
+  it("treats a connected conversation's alert as another chat", async () => {
+    await open({ botId: "bot-b" });
+    // The open bot chat follows thread-b; the conversation's reply is its own thread.
+    await send({ kind: "completion", threadId: "thread-connected" });
+    expect(shown()).toHaveLength(1);
+    await send({ kind: "completion" });
+    expect(shown()).toHaveLength(1);
   });
 
   it("treats a bot's alert from a group as another chat", async () => {
@@ -413,7 +422,7 @@ describe("useBrowserNotifications chat alerts", () => {
         4,
         true,
         "Scout",
-        true,
+        false,
         undefined,
       ),
     );
@@ -424,7 +433,7 @@ describe("useBrowserNotifications chat alerts", () => {
         4,
         true,
         "Scout",
-        true,
+        false,
         "group-g",
       ),
     );
@@ -436,7 +445,7 @@ describe("useBrowserNotifications chat alerts", () => {
         4,
         true,
         "Scout",
-        true,
+        false,
         undefined,
       ),
     );
@@ -447,7 +456,7 @@ describe("useBrowserNotifications chat alerts", () => {
         4,
         true,
         "Scout",
-        true,
+        false,
         "group-g",
       ),
     );
@@ -516,7 +525,7 @@ describe("useBrowserNotifications chat alerts", () => {
         4,
         true,
         "Scout",
-        true,
+        false,
         "group-g",
       ),
     );
@@ -538,7 +547,7 @@ describe("useBrowserNotifications chat alerts", () => {
         4,
         true,
         "Scout",
-        true,
+        false,
         undefined,
       ),
     );
