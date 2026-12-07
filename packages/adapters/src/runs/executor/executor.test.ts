@@ -64,6 +64,7 @@ import {
   toolCompletionFromResult,
 } from "../turn/tool-completion-audit.js";
 import { createRunExecutor as createExecutor } from "./executor.js";
+import { executorDeps, fakeRuntime } from "./executor.test-support.js";
 
 const createRunExecutor = (deps: Parameters<typeof createExecutor>[0]) =>
   createExecutor({ ...deps, prisma: withModelRoles(deps.prisma) });
@@ -2661,93 +2662,15 @@ describe("createRunExecutor", () => {
     expect(enqueue).not.toHaveBeenCalled();
   });
 
-  it("wakes a tool-created group routine into the group thread, not the bot DM", async () => {
+  it.each([
+    { routine: "group routine into the group thread, not the bot DM", threadId: "group-thread-1" },
+    { routine: "1:1 routine into the bot DM thread", threadId: "dm-thread-1" },
+  ])("wakes a tool-created $routine", async ({ threadId }) => {
     const scheduledAt = new Date(Date.now() - 1_000);
     const taskCreate = vi.fn(async () => ({ id: "task-1" }));
     const runCreate = vi.fn(async () => ({ id: "run-1" }));
     const append = vi.fn(async () => undefined);
-    const findFirst = vi.fn(async () => ({ id: "group-thread-1" }));
-    const prisma = {
-      user: { findUnique: vi.fn(async () => null) },
-      routine: {
-        findUnique: vi.fn(async () => ({
-          id: "routine-1",
-          spaceId: "ws-1",
-          botId: "bot-1",
-          userId: "user-1",
-          prompt: "remind the group",
-          crons: [ONCE_ROUTINE_CRON],
-          timezone: "UTC",
-          active: true,
-          nextRunAt: scheduledAt,
-          threadId: "group-thread-1",
-        })),
-      },
-      bot: {
-        findUnique: vi.fn(async () => ({
-          id: "bot-1",
-          thread: { id: "dm-thread-1" },
-        })),
-      },
-      thread: { findFirst },
-      space: { findFirst: vi.fn(async () => null) },
-      agentSkill: { findMany: vi.fn(async () => []) },
-      $transaction: vi.fn(async (callback: (tx: unknown) => Promise<unknown>) =>
-        callback({
-          $queryRaw: vi.fn(async () => []),
-          space: { findUnique: vi.fn(async () => null), findFirst: vi.fn(async () => null) },
-          routine: {
-            updateMany: vi.fn(async () => ({ count: 1 })),
-            findUnique: vi.fn(async () => ({
-              prompt: "remind the group",
-              modelProvider: null,
-              modelId: null,
-              thinkingLevel: null,
-            })),
-          },
-          task: { create: taskCreate },
-          run: {
-            create: runCreate,
-            findMany: vi.fn(async () => []),
-            findUnique: vi.fn(async () => null),
-          },
-        }),
-      ),
-    } as unknown as PrismaClient;
-    const executor = createRunExecutor({
-      prisma,
-      jobs: {
-        enqueue: vi.fn(async () => undefined),
-        cancel: vi.fn(async () => undefined),
-        close: vi.fn(async () => undefined),
-      },
-      events: { append },
-    } as unknown as Parameters<typeof createRunExecutor>[0]);
-
-    await executor.wakeRoutine("routine-1", scheduledAt.toISOString());
-
-    expect(findFirst).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: expect.objectContaining({ id: "group-thread-1", spaceId: "ws-1" }),
-      }),
-    );
-    expect(taskCreate).toHaveBeenCalledWith(
-      expect.objectContaining({ data: expect.objectContaining({ threadId: "group-thread-1" }) }),
-    );
-    expect(runCreate).toHaveBeenCalledWith(
-      expect.objectContaining({ data: expect.objectContaining({ threadId: "group-thread-1" }) }),
-    );
-    expect(append).toHaveBeenCalledWith(
-      expect.objectContaining({ type: "routine.fired", threadId: "group-thread-1" }),
-    );
-  });
-
-  it("wakes a tool-created 1:1 routine into the bot DM thread", async () => {
-    const scheduledAt = new Date(Date.now() - 1_000);
-    const taskCreate = vi.fn(async () => ({ id: "task-1" }));
-    const runCreate = vi.fn(async () => ({ id: "run-1" }));
-    const append = vi.fn(async () => undefined);
-    const findFirst = vi.fn(async () => ({ id: "dm-thread-1" }));
+    const findFirst = vi.fn(async () => ({ id: threadId }));
     const prisma = {
       user: { findUnique: vi.fn(async () => null) },
       routine: {
@@ -2761,7 +2684,7 @@ describe("createRunExecutor", () => {
           timezone: "UTC",
           active: true,
           nextRunAt: scheduledAt,
-          threadId: "dm-thread-1",
+          threadId,
         })),
       },
       bot: {
@@ -2809,17 +2732,17 @@ describe("createRunExecutor", () => {
 
     expect(findFirst).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: expect.objectContaining({ id: "dm-thread-1", spaceId: "ws-1" }),
+        where: expect.objectContaining({ id: threadId, spaceId: "ws-1" }),
       }),
     );
     expect(taskCreate).toHaveBeenCalledWith(
-      expect.objectContaining({ data: expect.objectContaining({ threadId: "dm-thread-1" }) }),
+      expect.objectContaining({ data: expect.objectContaining({ threadId }) }),
     );
     expect(runCreate).toHaveBeenCalledWith(
-      expect.objectContaining({ data: expect.objectContaining({ threadId: "dm-thread-1" }) }),
+      expect.objectContaining({ data: expect.objectContaining({ threadId }) }),
     );
     expect(append).toHaveBeenCalledWith(
-      expect.objectContaining({ type: "routine.fired", threadId: "dm-thread-1" }),
+      expect.objectContaining({ type: "routine.fired", threadId }),
     );
   });
 
@@ -3522,21 +3445,18 @@ description: Prepare standup notes
         scratchpadItem: { findMany: vi.fn(async () => []), count: vi.fn(async () => 0) },
       } as unknown as PrismaClient;
       if (stored) withSpaceMain(prisma, "openrouter", "openai/gpt-6-luna");
-      const executor = createRunExecutor({
-        prisma,
-        billingEnabled: false,
-        deploymentModelKey: deploymentKey,
-        secretStore: { load: vi.fn(async () => plaintext), put: vi.fn() },
-        runtime: {
-          describe: () => ({ capabilities: { scripted: false } }),
-          run: runtimeRun,
-        },
-        memoryProviders: { resolve: vi.fn(async () => null) },
-        memory: { read: vi.fn(async () => ({ documents: [] })) },
-        events: { append: vi.fn(async () => undefined), finalizeRun },
-        jobs: { enqueue: vi.fn(async () => undefined) },
-        secrets: [],
-      } as unknown as Parameters<typeof createRunExecutor>[0]);
+      const executor = createRunExecutor(
+        executorDeps({
+          prisma,
+          billingEnabled: false,
+          deploymentModelKey: deploymentKey,
+          secretStore: { load: vi.fn(async () => plaintext), put: vi.fn() },
+          runtime: fakeRuntime(runtimeRun),
+          memoryProviders: { resolve: vi.fn(async () => null) },
+          memory: { read: vi.fn(async () => ({ documents: [] })) },
+          events: { append: vi.fn(async () => undefined), finalizeRun },
+        }),
+      );
 
       await expect(
         executor.resolveModel({ userId: run.userId, spaceId: run.spaceId }),
@@ -3642,18 +3562,15 @@ description: Prepare standup notes
       scratchpadItem: { findMany: vi.fn(async () => []), count: vi.fn(async () => 0) },
     } as unknown as PrismaClient;
     withSpaceMain(prisma, "openrouter", "deepseek/deepseek-v4-flash-0731");
-    const executor = createRunExecutor({
-      prisma,
-      runtime: {
-        describe: () => ({ capabilities: { scripted: false } }),
-        run: runtimeRun,
-      },
-      memoryProviders: { resolve: vi.fn(async () => null) },
-      memory: { read: vi.fn(async () => ({ documents: [] })) },
-      events: { append: vi.fn(async () => undefined), finalizeRun },
-      jobs: { enqueue: vi.fn(async () => undefined) },
-      secrets: [],
-    } as unknown as Parameters<typeof createRunExecutor>[0]);
+    const executor = createRunExecutor(
+      executorDeps({
+        prisma,
+        runtime: fakeRuntime(runtimeRun),
+        memoryProviders: { resolve: vi.fn(async () => null) },
+        memory: { read: vi.fn(async () => ({ documents: [] })) },
+        events: { append: vi.fn(async () => undefined), finalizeRun },
+      }),
+    );
 
     await executor.continueRun("run-1", "worker-1");
 
@@ -3783,19 +3700,16 @@ description: Prepare standup notes
       scratchpadItem: { findMany: vi.fn(async () => []), count: vi.fn(async () => 0) },
     } as unknown as PrismaClient;
     withSpaceMain(prisma, "openrouter", "deepseek/deepseek-v4-flash-0731");
-    const executor = createRunExecutor({
-      prisma,
-      billingEnabled: true,
-      runtime: {
-        describe: () => ({ capabilities: { scripted: false } }),
-        run: runtimeRun,
-      },
-      memoryProviders: { resolve: vi.fn(async () => null) },
-      memory: { read: vi.fn(async () => ({ documents: [] })) },
-      events: { append: vi.fn(async () => undefined), finalizeRun },
-      jobs: { enqueue: vi.fn(async () => undefined) },
-      secrets: [],
-    } as unknown as Parameters<typeof createRunExecutor>[0]);
+    const executor = createRunExecutor(
+      executorDeps({
+        prisma,
+        billingEnabled: true,
+        runtime: fakeRuntime(runtimeRun),
+        memoryProviders: { resolve: vi.fn(async () => null) },
+        memory: { read: vi.fn(async () => ({ documents: [] })) },
+        events: { append: vi.fn(async () => undefined), finalizeRun },
+      }),
+    );
 
     await executor.continueRun("run-1", "worker-1");
 

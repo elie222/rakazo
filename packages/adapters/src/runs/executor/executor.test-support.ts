@@ -1,0 +1,112 @@
+import { vi } from "vitest";
+import type * as ComputerLifecycle from "../../computers/computer-lifecycle.js";
+import type { ExecutorDeps } from "./executor-deps.js";
+
+type Lease = { computerId: string; botId: string; runId: string };
+
+/** A lease the fake grants, at fence 7. */
+const fenced = async (_prisma: unknown, input: Lease) => ({ ...input, fence: 7 });
+
+/**
+ * Stands in for `computers/computer-lifecycle.js`, whose leases run real SQL. By default no
+ * computer or screen lease is held and provisioning returns a desktop; `fenced` grants the screen
+ * lease, and the run's computer lease, at fence 7. vi.mock is hoisted, so load this module inside
+ * the factory:
+ *
+ *   vi.mock("../../computers/computer-lifecycle.js", async (importOriginal) =>
+ *     (await import("./executor.test-support.js")).fakeComputerLifecycle(importOriginal));
+ */
+export async function fakeComputerLifecycle(
+  importOriginal: () => Promise<unknown>,
+  {
+    fenced: fence = [],
+    ...overrides
+  }: { fenced?: Array<"screen" | "run"> } & Partial<typeof ComputerLifecycle> = {},
+) {
+  return {
+    ...(await (importOriginal as () => Promise<typeof ComputerLifecycle>)()),
+    acquireComputerExecutionLease: async () => null,
+    waitForRunComputerLease: fence.includes("run") ? fenced : async () => null,
+    acquireDedicatedScreenLeaseFence: fence.includes("screen") ? fenced : async () => null,
+    provisionComputer: async () => ({ id: "computer-1", kind: "desktop" }),
+    ...overrides,
+  };
+}
+
+const EMPTY_TABLE: Record<string, () => Promise<unknown>> = {
+  findMany: async () => [],
+  findFirst: async () => null,
+  findUnique: async () => null,
+  count: async () => 0,
+  updateMany: async () => ({ count: 0 }),
+  createMany: async () => ({ count: 0 }),
+  deleteMany: async () => ({ count: 0 }),
+};
+
+/**
+ * A fake Prisma client from the models a test cares about. Models and methods it leaves out
+ * behave as empty tables, `$transaction` runs its work against the same fake, and raw queries
+ * return no rows. Passing `calls` records every model call as `[model, method, args]`.
+ */
+export function fakePrisma<T extends object>(models: T, { calls }: { calls?: unknown[] } = {}): T {
+  const table = (name: string, model: Record<string, unknown>) =>
+    new Proxy(model, {
+      get: (target, method) => {
+        if (typeof method !== "string") return Reflect.get(target, method);
+        const impl = (target[method] ?? EMPTY_TABLE[method] ?? (async () => ({}))) as (
+          ...args: unknown[]
+        ) => unknown;
+        if (!calls) return impl;
+        return async (...args: unknown[]) => {
+          calls.push([name, method, args]);
+          return impl(...args);
+        };
+      },
+    });
+  const prisma: T = new Proxy(models, {
+    get: (target, key) => {
+      if (typeof key !== "string") return Reflect.get(target, key);
+      const model = (target as Record<string, unknown>)[key];
+      if (key === "$transaction" && model === undefined) {
+        return async (work: unknown) =>
+          typeof work === "function" ? work(prisma) : Promise.all(work as unknown[]);
+      }
+      if (key.startsWith("$")) return model ?? (async () => []);
+      return table(key, (model ?? {}) as Record<string, unknown>);
+    },
+  });
+  return prisma;
+}
+
+/** A runtime that answers each attempt with `run`. */
+export function fakeRuntime(run: (...args: never[]) => AsyncIterable<unknown>) {
+  return { describe: () => ({ capabilities: { scripted: false } }), run };
+}
+
+/**
+ * Executor dependencies with the defaults every executor test repeats: a headless computer, no
+ * memory, a home that commits, and history that accepts every write. `overrides` replaces whole
+ * entries.
+ */
+export function executorDeps(overrides: Record<string, unknown>): ExecutorDeps {
+  return {
+    sandbox: {
+      describe: () => ({ capabilities: { graphical: false } }),
+      async *exportWorkspace() {
+        yield* [];
+      },
+    },
+    home: { commit: vi.fn(async () => "fixture-revision") },
+    memory: { read: async () => ({ documents: [] }) },
+    memoryProviders: { resolve: async () => null },
+    events: {
+      append: vi.fn(async () => undefined),
+      finalizeRun: vi.fn(async () => ({ continuationRunId: null })),
+      pauseRunForTakeover: vi.fn(async () => false),
+      notify: vi.fn(async () => undefined),
+    },
+    jobs: { enqueue: vi.fn(async () => undefined) },
+    secrets: [],
+    ...overrides,
+  } as unknown as ExecutorDeps;
+}
