@@ -1,5 +1,6 @@
 import { setTimeout as delay } from "node:timers/promises";
 import { SandboxRateLimitError } from "@rakazo/adapter-kit";
+import { isTimeoutError } from "@rakazo/core";
 import { sandboxIdleMs } from "../../../computers/computer-idle.js";
 import type {
   CommandResult,
@@ -116,7 +117,7 @@ export class NovitaSandboxProvider extends RemoteDesktopSandboxProvider {
       apiKey: options.apiKey,
       template: options.template?.trim() || NOVITA_COMPUTER_TEMPLATE,
       sdk: sdk ?? novitaSdk(options.apiKey, options.onUnsafeStop),
-      isTimeoutError: (error) => isNamed(error, "TimeoutError"),
+      isTimeoutError,
     });
   }
 }
