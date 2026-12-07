@@ -10,8 +10,8 @@ afterEach(() => {
 // Stand-ins for native modules (aliased in vitest.config.ts) start each test from their defaults.
 const stubResets = Symbol.for("rakazo.test-stub-resets");
 beforeEach(() => {
-  const resets = (globalThis as { [stubResets]?: Map<string, () => void> })[stubResets];
-  for (const reset of resets?.values() ?? []) reset();
+  const resets = (globalThis as { [stubResets]?: Set<() => void> })[stubResets];
+  for (const reset of resets ?? []) reset();
 });
 afterAll(() => {
   vi.restoreAllMocks();

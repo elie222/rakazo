@@ -70,8 +70,9 @@ const fakes = [
 
 // pin-test-env.ts runs every registered reset before each test.
 const resets = Symbol.for("rakazo.test-stub-resets");
-const registry = globalThis as { [resets]?: Map<string, () => void> };
-registry[resets] ??= new Map();
-registry[resets].set("expo-router", () => {
+// A Set, so a copy loaded again after vi.resetModules() adds its reset instead of replacing one.
+const registry = globalThis as { [resets]?: Set<() => void> };
+registry[resets] ??= new Set();
+registry[resets].add(() => {
   for (const fake of fakes) fake.mockReset();
 });
