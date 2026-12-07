@@ -363,6 +363,28 @@ describe("mobile dictation", () => {
     expect(onFinal).toHaveBeenCalledWith("hello there friend");
   });
 
+  it("merges words a restarted session replays, but keeps a repeat within one session", async () => {
+    const onFinal = vi.fn();
+    await listen({ onFinal });
+    fake.hear("no", true);
+    fake.hear("no, call me");
+    fake.end();
+    vi.advanceTimersByTime(250);
+
+    fake.hear("call me later");
+    vi.advanceTimersByTime(ENDPOINT_SILENCE_MS);
+    expect(onFinal).toHaveBeenCalledWith("no no, call me later");
+  });
+
+  it("joins unspaced-script phrases without a space", async () => {
+    const onFinal = vi.fn();
+    await listen({ onFinal });
+    fake.hear("今日は", true);
+    fake.hear("天気");
+    vi.advanceTimersByTime(ENDPOINT_SILENCE_MS);
+    expect(onFinal).toHaveBeenCalledWith("今日は天気");
+  });
+
   it("gives up after restarts that hear nothing", async () => {
     const onFinal = vi.fn();
     await listen({ onFinal });

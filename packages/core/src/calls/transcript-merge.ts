@@ -1,0 +1,79 @@
+/** Trims and collapses whitespace runs to one space. */
+export function normalizedTranscript(text: string): string {
+  return text.trim().replace(/\s+/g, " ");
+}
+
+/**
+ * Scripts written without spaces between words. Every character there is a letter, so
+ * the whole-word rule cannot tell where a word ends; they count as word boundaries.
+ * The prolonged sound mark (U+30FC) is Script=Common but is used inside Japanese words.
+ */
+const UNSPACED_SCRIPT =
+  /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}ー]/u;
+
+function isUnspacedCharacter(char: string | undefined): boolean {
+  return char !== undefined && UNSPACED_SCRIPT.test(char);
+}
+
+/** Last code point of a string, read from its last two UTF-16 units only. */
+function lastCharacter(text: string): string | undefined {
+  return Array.from(text.slice(-2)).at(-1);
+}
+
+function firstCharacter(text: string): string {
+  return String.fromCodePoint(text.codePointAt(0) ?? 0);
+}
+
+function startsWithWholePrefix(text: string, prefix: string): boolean {
+  const head = prefix.toLowerCase();
+  const tail = text.toLowerCase();
+  if (!tail.startsWith(head)) return false;
+  // Index by code point. A supplementary-plane letter is two UTF-16 units, and
+  // the first half alone is not a letter.
+  const point = tail.codePointAt(head.length);
+  if (point === undefined) return true;
+  const next = String.fromCodePoint(point);
+  if (isUnspacedCharacter(next) || isUnspacedCharacter(lastCharacter(head))) return true;
+  // Punctuation ends the retained word. Letters, numbers, and "_" continue it.
+  return !/[\p{L}\p{N}_]/u.test(next);
+}
+
+/** Appends one transcript to another, with no space between two unspaced-script characters. */
+export function joinTranscript(left: string, right: string): string {
+  const head = normalizedTranscript(left);
+  const tail = normalizedTranscript(right);
+  if (!head) return tail;
+  if (!tail) return head;
+  if (isUnspacedCharacter(lastCharacter(head)) && isUnspacedCharacter(firstCharacter(tail))) {
+    return head + tail;
+  }
+  return `${head} ${tail}`;
+}
+
+/**
+ * Joins text carried from an earlier recognizer session with a restarted one at their
+ * longest whole-word overlap, since a restart may replay words already heard.
+ */
+export function combineTranscript(prefix: string, speechText: string): string {
+  const head = normalizedTranscript(prefix);
+  const tail = speechText.trim();
+  if (!head) return tail;
+  if (!tail) return head;
+  if (startsWithWholePrefix(tail, head)) return tail;
+  const normalizedTail = normalizedTranscript(tail);
+  for (let start = 0; start < head.length; start += 1) {
+    const before = lastCharacter(head.slice(0, start));
+    const overlap = head.slice(start);
+    if (start > 0 && !/\s/u.test(before ?? "")) {
+      // No spaces to mark a word start: a short overlap there may be coincidence
+      // ("今日" then "日本" is not "今日本"), so it needs a clause break or 3+ characters.
+      const unspaced = isUnspacedCharacter(before) || isUnspacedCharacter(firstCharacter(overlap));
+      if (!unspaced) continue;
+      if (!/[。、！？，!?,.]/u.test(before ?? "") && Array.from(overlap).length < 3) continue;
+    }
+    if (startsWithWholePrefix(normalizedTail, overlap)) {
+      return head.slice(0, start) + normalizedTail;
+    }
+  }
+  return joinTranscript(head, normalizedTail);
+}

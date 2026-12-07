@@ -5,7 +5,7 @@
  * Its end of speech together with its final words is stronger, so that shortens the gap.
  */
 
-import { supportedSpeechTag } from "@rakazo/core";
+import { combineTranscript, joinTranscript, supportedSpeechTag } from "@rakazo/core";
 import { Platform } from "react-native";
 import { reportMobileError } from "../platform/monitoring";
 
@@ -86,7 +86,9 @@ type Session = {
   subs: { remove: () => void }[];
   /** Text from earlier recognizer sessions of the same utterance. */
   carried: string;
-  /** Text of the recognizer session running now. */
+  /** Phrases the running recognizer session has finalised. */
+  phrases: string;
+  /** Live words of the running recognizer session. */
   heard: string;
   /** The recognizer reported the end of speech, and has not heard the caller start again. */
   speechEnded: boolean;
@@ -208,6 +210,7 @@ export async function listen(opts: {
     reported: "",
     subs: [],
     carried: "",
+    phrases: "",
     heard: "",
     speechEnded: false,
     finalized: false,
@@ -266,7 +269,7 @@ function armSilence(session: Session): void {
  */
 function armGrace(session: Session): void {
   if (session.ownEndpoint || !session.speechEnded || !session.finalized) return;
-  if (!join(session.carried, session.heard)) return;
+  if (!transcript(session)) return;
   clearTimeout(session.grace);
   session.grace = setTimeout(() => finish(session, "idle"), END_OF_SPEECH_GRACE_MS);
 }
@@ -319,13 +322,13 @@ function onResult(session: Session, event: ResultEvent): void {
   // of speech and the final are the recognizer catching up on the same phrase.
   if (heard.trim() && session.finalized) cancelGrace(session);
   if (event.isFinal) {
-    session.carried = join(session.carried, heard);
+    session.phrases = joinTranscript(session.phrases, heard);
     session.heard = "";
     session.finalized = true;
   } else {
     session.heard = heard;
   }
-  const text = join(session.carried, session.heard);
+  const text = transcript(session);
   if (!text) return;
   // With the caller's own pause limit, only new words count as being heard.
   if (session.ownEndpoint && text === session.reported) return;
@@ -344,7 +347,8 @@ function onEnd(session: Session): void {
   cancelGrace(session);
   // iOS ends a session on its own — on a pause, an interruption, or its own cap — and that
   // says nothing about whether the caller finished. Pick the microphone straight back up.
-  session.carried = join(session.carried, session.heard);
+  session.carried = transcript(session);
+  session.phrases = "";
   session.heard = "";
   session.deadRestarts += 1;
   if (session.deadRestarts > MAX_DEAD_RESTARTS) {
@@ -388,13 +392,17 @@ function giveUp(session: Session, reason: DictationGiveUp, code: string): void {
 
 function finish(session: Session, reason?: DictationGiveUp): void {
   if (active !== session) return;
-  const text = join(session.carried, session.heard).trim();
+  const text = transcript(session);
   const { onFinal } = session;
   stop();
   if (text) onFinal(text);
   else if (reason) session.onGiveUp?.(reason);
 }
 
-function join(left: string, right: string): string {
-  return `${left} ${right}`.replace(/\s+/g, " ").trim();
+/**
+ * A restarted recognizer may replay words it already reported, so only text across a restart
+ * is merged at its overlap. Within one session a repeated word is the caller repeating it.
+ */
+function transcript(session: Session): string {
+  return combineTranscript(session.carried, joinTranscript(session.phrases, session.heard));
 }
