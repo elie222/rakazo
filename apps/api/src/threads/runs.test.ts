@@ -185,6 +185,10 @@ describe("run activity notification preference", () => {
         "user-1",
       ),
     ).toBe(true);
+    // Its switch decides failures alone: a question still reaches the owner.
+    expect(
+      activityAlertsEnabled(row({ status: "waiting_input", routine: { notify: false } }), "user-1"),
+    ).toBe(true);
   });
 
   it("inherits the bot chat's mute for a connected conversation only", () => {

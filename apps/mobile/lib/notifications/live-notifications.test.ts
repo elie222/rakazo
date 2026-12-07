@@ -134,6 +134,10 @@ describe("after a chat's notifications change", () => {
   it("clears that chat's delivered notifications only when they are turned off", async () => {
     vi.mocked(Notifications.getPresentedNotificationsAsync).mockResolvedValue([
       { request: { identifier: "a", content: { data: { threadId: "thread-1" } } } },
+      // A question still reaches its owner through a mute, so muting must not take it away.
+      {
+        request: { identifier: "ask", content: { data: { threadId: "thread-1", kind: "help" } } },
+      },
       { request: { identifier: "b", content: { data: { threadId: "thread-2" } } } },
     ] as never);
 

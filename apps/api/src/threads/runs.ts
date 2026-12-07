@@ -105,10 +105,11 @@ export function activityAlertsEnabled(
   const mutedByDefault = chatMutedByDefault(row.bot, row.thread.groupId);
   if (!needsAttention(row.status)) return !(mutedChoice ?? mutedByDefault);
   if (row.userId !== viewerId) return false;
+  // A routine's own switch decides its failures alone, as it does for the push.
   return runAttentionHears({
     muted: mutedChoice,
     mutedByDefault,
-    routineNotify: row.routine?.notify ?? null,
+    routineNotify: row.status === "failed" ? (row.routine?.notify ?? null) : null,
   });
 }
 

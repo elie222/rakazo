@@ -205,17 +205,26 @@ export async function setOpenNotificationThread(
   }
 }
 
-export async function dismissThreadNotifications(target: NotificationThreadTarget): Promise<void> {
+export async function dismissThreadNotifications(
+  target: NotificationThreadTarget,
+  /** A question, takeover or failure still reaches its owner through a mute. */
+  options: { keepAttention?: boolean } = {},
+): Promise<void> {
   if (!target.botId && !target.threadId && !target.groupId) return;
   const presented = await Notifications.getPresentedNotificationsAsync();
   await Promise.all(
     presented
       .filter(({ request }) => {
         const data = request.content.data ?? {};
-        return notificationTargetsThread(data, target);
+        if (!notificationTargetsThread(data, target)) return false;
+        return !(options.keepAttention && notificationAsksOwner(data.kind));
       })
       .map(({ request }) => Notifications.dismissNotificationAsync(request.identifier)),
   );
+}
+
+function notificationAsksOwner(kind: unknown): boolean {
+  return kind === "help" || kind === "takeover" || kind === "failure";
 }
 
 /** Brings this device in line after a chat's notifications were turned on or off. */
@@ -233,7 +242,9 @@ export async function afterChatNotifyChange(
     change.notify ? undefined : change.botId,
   ).catch(() => undefined);
   if (!change.notify && change.threadId) {
-    await dismissThreadNotifications({ threadId: change.threadId }).catch(() => undefined);
+    await dismissThreadNotifications({ threadId: change.threadId }, { keepAttention: true }).catch(
+      () => undefined,
+    );
   }
 }
 
