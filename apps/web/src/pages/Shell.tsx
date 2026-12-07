@@ -1,7 +1,7 @@
 import { Trans } from "@lingui/react/macro";
 import type { Bot } from "@rakazo/contracts";
 import { hasLab } from "@rakazo/contracts";
-import { chatWoke, newClientId } from "@rakazo/core";
+import { chatWoke } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import { Button } from "@rakazo/ui-web";
 import { useIsMobile } from "@rakazo/ui-web/hooks/use-mobile";
@@ -107,6 +107,7 @@ import { useShellShortcutActions } from "./shell/use-shell-shortcut-actions";
 import { useShellStatus } from "./shell/use-shell-status";
 import { useSpaceActions } from "./shell/use-space-actions";
 import { useOpenSpaceChat } from "./shell/use-space-switch";
+import { groupTaskBots, sendTaskMessage } from "./shell/chat/task-thread-send";
 
 export function ShellPage() {
   // Reset the Space's shell while keeping the scroll position of the shared roster.
@@ -425,9 +426,22 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
   });
   const { activeSnapshot, transcript, composerRunning } = view;
   // Background helpers show as task threads: a row in the chat that opens in the side panel.
+  // In a group, each task is one bot's: its members, and any bot that left, mark whose.
+  const taskBots = useMemo(() => {
+    const messages = activeSnapshot?.messages ?? [];
+    const owners = messages.flatMap((message) =>
+      message.blocks.some((block) => block.kind === "subagent") ? [message.botId] : [],
+    );
+    return groupTaskBots(inGroup ? activeGroup : null, owners, [...bots, ...archivedBots]);
+  }, [activeSnapshot?.messages, inGroup, activeGroup, bots, archivedBots]);
   const tasks = useMemo(
-    () => collectTaskThreads(activeSnapshot?.messages ?? []),
-    [activeSnapshot?.messages],
+    () => collectTaskThreads(activeSnapshot?.messages ?? [], taskBots),
+    [activeSnapshot?.messages, taskBots],
+  );
+  const needsInput = useMemo(
+    () =>
+      new Set(tasks.flatMap((task) => (task.run === "working" && task.ask ? [task.agentId] : []))),
+    [tasks],
   );
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
   const [resolvedTasks, toggleResolvedTask] = useResolvedTasks();
@@ -439,8 +453,9 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
         setPanel("tasks");
       },
       resolved: resolvedTasks,
+      needsInput,
     }),
-    [panel, selectedTaskId, setPanel, resolvedTasks],
+    [panel, selectedTaskId, setPanel, resolvedTasks, needsInput],
   );
   // Replies to a helper live in its thread, so the chat leaves them out.
   const chatTranscript = useMemo(() => {
@@ -808,6 +823,7 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
             tasks={{
               total: tasks.length,
               working: tasks.filter((task) => task.run === "working").length,
+              needsInput: needsInput.size,
               open: panel === "tasks",
               onToggle: () => {
                 setSelectedTaskId(null);
@@ -938,27 +954,37 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
                 ? rpc.threads.stopHelper({ botId: task.botId, messageId: task.messageId })
                 : Promise.resolve()
             }
-            onReply={async (task, text) => {
-              await rpc.threads.send({
-                ...(groupId ? { groupId } : { botId: active?.id }),
-                text,
-                replyToMessageId: task.messageId,
-                clientNonce: newClientId(),
-              });
+            onReply={async (task, text, files) => {
+              await sendTaskMessage(
+                rpc,
+                groupId ? { groupId } : { botId: task.botId ?? active?.id ?? "" },
+                {
+                  text,
+                  files,
+                  replyToMessageId: task.messageId,
+                },
+              );
               await refreshActiveThread().catch(() => undefined);
             }}
             onAddTask={
-              active || groupId
-                ? async (text) => {
-                    await rpc.threads.send({
-                      ...(groupId ? { groupId } : { botId: active?.id }),
-                      text,
-                      clientNonce: newClientId(),
-                    });
+              groupId || active
+                ? async (text, files) => {
+                    await sendTaskMessage(
+                      rpc,
+                      groupId ? { groupId } : { botId: active?.id ?? "" },
+                      { text, files },
+                    );
                     await refreshActiveThread().catch(() => undefined);
                   }
                 : undefined
             }
+            voice={
+              bootstrapMe?.phoneCallsEnabled
+                ? { transcribe: voiceStatus ? Boolean(voiceStatus.transcribe) : undefined }
+                : null
+            }
+            artifactTarget={groupId ? { groupId } : active ? { botId: active.id } : undefined}
+            members={taskBots}
             onShowInChat={(messageId) => {
               if (panelCoversChat) setPanel(null);
               jumpToReplyMessage(messageId);

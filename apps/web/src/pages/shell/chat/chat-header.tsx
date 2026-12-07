@@ -44,7 +44,14 @@ export function ChatHeader({
   onTogglePanel: () => void;
   onCall: (bot: Bot) => void;
   /** The chat's task threads: how many there are and run now, and whether their panel is open. */
-  tasks?: { total: number; working: number; open: boolean; onToggle: () => void };
+  tasks?: {
+    total: number;
+    working: number;
+    /** Working tasks whose question waits in the chat. */
+    needsInput?: number;
+    open: boolean;
+    onToggle: () => void;
+  };
 }) {
   const { t } = useLingui();
   const referral = useBilling().status?.referral;
@@ -110,14 +117,26 @@ export function ChatHeader({
               variant="floating"
               size="icon-lg"
               data-testid="tasks-button"
-              aria-label={tasks.working ? t`Tasks, ${tasks.working} working` : t`Tasks`}
+              aria-label={
+                tasks.needsInput
+                  ? t`Tasks, ${tasks.needsInput} need your input`
+                  : tasks.working
+                    ? t`Tasks, ${tasks.working} working`
+                    : t`Tasks`
+              }
               aria-expanded={tasks.open}
               data-active={tasks.open ? "" : undefined}
               onClick={tasks.onToggle}
               className="app-no-drag relative"
             >
               <ListChecks strokeWidth={1.75} className="size-4.5" />
-              {tasks.working ? (
+              {tasks.needsInput ? (
+                <span
+                  aria-hidden="true"
+                  data-testid="tasks-needs-input"
+                  className="absolute top-0.5 end-0.5 size-2.5 rounded-full bg-warning ring-2 ring-background"
+                />
+              ) : tasks.working ? (
                 <span
                   aria-hidden="true"
                   className="absolute -top-0.5 -end-0.5 flex min-w-4 items-center justify-center rounded-full bg-status-working px-1 text-caption font-medium text-white tabular-nums"

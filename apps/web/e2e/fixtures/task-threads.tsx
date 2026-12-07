@@ -1,5 +1,5 @@
 import { I18nProvider } from "@lingui/react";
-import type { Bot, ThreadMessage } from "@rakazo/contracts";
+import type { Bot, Group, ThreadMessage } from "@rakazo/contracts";
 import { foldPeerReplies } from "@rakazo/core";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { createRef, useMemo, useRef, useState } from "react";
@@ -12,6 +12,7 @@ import { queryClient } from "../../src/lib/query/query";
 import { rpc } from "../../src/lib/query/rpc";
 import { ChatColumn } from "../../src/pages/shell/chat/chat-column";
 import { ChatHeader } from "../../src/pages/shell/chat/chat-header";
+import type { TaskBot } from "../../src/pages/shell/chat/task-threads";
 import {
   collectTaskThreads,
   TaskThreadsContext,
@@ -89,6 +90,29 @@ const bot: Bot = {
   disabledBuiltinTools: [],
 };
 
+// ?chat=group shows a group chat with two bots, Chief and Scout, and a third that has left.
+const inGroupChat = params.get("chat") === "group";
+const scout: Bot = { ...bot, id: "bot-2", name: "Scout", color: "green", threadId: "thread-2" };
+const atlas: Bot = { ...bot, id: "bot-3", name: "Atlas", color: "orange", threadId: "thread-3" };
+const group: Group = {
+  id: "group-1",
+  spaceId: "space-demo",
+  name: "Lisbon trip",
+  pinned: false,
+  sectionId: null,
+  archivedAt: null,
+  members: [bot, scout].map((member) => ({
+    botId: member.id,
+    name: member.name,
+    color: member.color,
+  })),
+  threadId: "thread-g",
+  preview: "",
+  unread: false,
+  updatedAt: "2027-03-02T09:00:00.000Z",
+  createdAt: "2027-03-01T09:00:00.000Z",
+};
+
 let seq = 0;
 // Times count back from when the page opens, so the sample reads as today's chat.
 const opened = Date.now();
@@ -96,35 +120,41 @@ function message(
   role: ThreadMessage["role"],
   blocks: ThreadMessage["blocks"],
   minutesAgo: number,
-  replyToMessageId?: string,
+  options: { replyTo?: string; from?: Bot; runId?: string } = {},
 ): ThreadMessage {
   seq += 1;
   return {
     id: `msg-${seq}`,
-    threadId: "thread-1",
+    threadId: inGroupChat ? group.threadId : "thread-1",
     seq,
     role,
     blocks,
-    botId: role === "bot" ? bot.id : undefined,
-    ...(replyToMessageId ? { replyToMessageId } : {}),
+    botId: role === "bot" ? (options.from ?? bot).id : undefined,
+    ...(options.replyTo ? { replyToMessageId: options.replyTo } : {}),
+    ...(options.runId ? { runId: options.runId } : {}),
     createdAt: new Date(opened - minutesAgo * 60_000).toISOString(),
   };
 }
 const text = (value: string) => ({ kind: "text" as const, text: value });
+// In the group the dinner and museum tasks are Scout's; in the plain chat everything is Chief's.
+const second = inGroupChat ? scout : bot;
 
 const ask = message(
   "user",
   [
     text(
-      "Plan my Lisbon trip for March 12 to 16: flights, a hotel near Alfama, and somewhere good for dinner on the Friday.",
+      inGroupChat
+        ? "@Chief sort flights and the hotel, @Scout find Friday dinner and museum tickets. Lisbon, March 12 to 16."
+        : "Plan my Lisbon trip for March 12 to 16: flights, a hotel near Alfama, and somewhere good for dinner on the Friday.",
     ),
   ],
   32,
 );
 const split = message(
   "bot",
-  [text("On it. I've split this into three tasks so we can keep talking while they run.")],
+  [text("On it. I've split this into tasks so we can keep talking while they run.")],
   31,
+  { runId: "run-1" },
 );
 const flights = message(
   "bot",
@@ -136,7 +166,7 @@ const flights = message(
       task: "Find round-trip flights from Bengaluru to Lisbon, out March 12 and back March 16. Prefer one stop and a morning arrival.",
       status: "running",
       progress:
-        "Listed fares from Bengaluru for March 12 and 16.\nCompared 14 fares across four airlines.\nChecking whether the Frankfurt connection leaves enough time.",
+        "Listed fares from Bengaluru for March 12 and 16.\n  14 fares across four airlines.\nDropped arrivals after noon.\nChecking whether the Frankfurt connection leaves enough time.",
     },
   ],
   31,
@@ -151,13 +181,21 @@ const hotel = message(
       task: "Shortlist hotels within a ten-minute walk of Alfama for March 12 to 16, under 200 euros a night, with good reviews for quiet rooms.",
       status: "completed",
       progress:
-        "Searched hotels within a ten-minute walk of Alfama.\nRead recent reviews for quiet rooms.\nChecked prices for March 12 to 16.",
+        "Searched hotels within a ten-minute walk of Alfama.\nRead recent reviews for quiet rooms.\n  Three stood out.\nChecked prices for March 12 to 16.",
       result:
         "**Casa do Largo** fits best: 186 euros a night, a six-minute walk to the 28 tram, and recent reviews call the rooms quiet.\n\n- **Pátio Azul:** 172 euros, but rooms face a busy street.\n- **Miradouro House:** 199 euros, with a rooftop and no lift.",
     },
   ],
   31,
 );
+const scoutTurn = inGroupChat
+  ? [
+      message("bot", [text("I'll take dinner and the museum.")], 31, {
+        from: scout,
+        runId: "run-2",
+      }),
+    ]
+  : [];
 const dinner = message(
   "bot",
   [
@@ -171,6 +209,39 @@ const dinner = message(
     },
   ],
   31,
+  { from: second },
+);
+const museum = message(
+  "bot",
+  [
+    {
+      kind: "subagent",
+      agentId: "museum",
+      name: "Tile museum tickets",
+      task: "Check opening hours and ticket prices for the National Tile Museum on March 13.",
+      status: "completed",
+      progress: "Read the museum's hours for March 13.\nCompared ticket options.",
+      result:
+        "**Open 10 AM to 6 PM** on Thursday, March 13. Tickets are 8 euros, and it's quietest before noon.",
+    },
+  ],
+  30,
+  { from: second },
+);
+const packing = message(
+  "bot",
+  [
+    {
+      kind: "subagent",
+      agentId: "packing",
+      name: "Packing list",
+      task: "Draft a packing list for four days in Lisbon in March.",
+      status: "completed",
+      progress: "Checked the forecast.\nWrote the list.",
+      result: "Light layers, a rain jacket and shoes that grip on wet cobbles.",
+    },
+  ],
+  30,
 );
 const weather = message(
   "bot",
@@ -185,23 +256,73 @@ const weather = message(
     },
   ],
   31,
+  { from: inGroupChat ? atlas : bot },
 );
 
 // Replies to a helper's card stay in its thread, so the chat itself stays quiet.
+const dinnerQuestion = message(
+  "bot",
+  [
+    {
+      kind: "ask",
+      text: "Two places have a table at 8:30 on Friday. Is a counter seat fine, or should I hold out for a table?",
+      status: "pending",
+    },
+  ],
+  2,
+  { from: second, runId: "helper-run-dinner" },
+);
+
 const messages: ThreadMessage[] = [
   ask,
   split,
   flights,
   hotel,
+  ...scoutTurn,
   dinner,
+  museum,
+  packing,
   weather,
-  message("user", [text("Keep the hotel under 200 a night, please.")], 10, hotel.id),
+  message("user", [text("Keep the hotel under 200 a night, please.")], 12, { replyTo: hotel.id }),
   message(
     "bot",
     [text("Already done. Casa do Largo is 186 euros a night, and all three picks are under 200.")],
-    10,
+    12,
+    { runId: "run-3" },
   ),
-  message("user", [text("Only morning arrivals, please.")], 3, flights.id),
+  message(
+    "bot",
+    [
+      {
+        kind: "file",
+        artifactId: "artifact-hotels",
+        mimeType: "application/pdf",
+        name: "Alfama hotels.pdf",
+        size: 182_000,
+      },
+      { kind: "page", pageId: "page-1", version: 1, title: "Hotel shortlist" },
+    ],
+    12,
+    { runId: "run-3" },
+  ),
+  ...(inGroupChat
+    ? [
+        message("user", [text("@Scout is there a good dinner place near Casa do Largo?")], 6, {
+          replyTo: hotel.id,
+        }),
+        message(
+          "bot",
+          [
+            text(
+              "Yes. **Taberna da Rua** is a four-minute walk from Casa do Largo and has a table at 8:30 on Friday.",
+            ),
+          ],
+          5,
+          { from: scout, runId: "run-4" },
+        ),
+      ]
+    : []),
+  message("user", [text("Only morning arrivals, please.")], 3, { replyTo: flights.id }),
   message(
     "bot",
     [
@@ -210,12 +331,23 @@ const messages: ThreadMessage[] = [
       ),
     ],
     3,
+    { runId: "run-5" },
   ),
+  // The dinner helper asks from its own run, so the question waits in the chat.
+  dinnerQuestion,
 ];
+const members: TaskBot[] = inGroupChat
+  ? [
+      ...[bot, scout].map((member) => ({ id: member.id, name: member.name, color: member.color })),
+      { id: atlas.id, name: atlas.name, color: atlas.color, removed: true },
+    ]
+  : [];
 
 // A wider panel, as on a laptop with the thread open beside the chat.
 try {
   localStorage.setItem("rakazo:right-panel-width", "540");
+  // The packing list is marked done, so it folds to one quiet line.
+  localStorage.setItem("rakazo:resolved-tasks", JSON.stringify(["packing"]));
 } catch {
   /* Storage may be disabled. */
 }
@@ -229,7 +361,12 @@ function TaskThreadsShot() {
   const findInputRef = useRef<HTMLInputElement>(null);
   const [panel, setPanel] = useState<Panel>(params.get("panel") === "tasks" ? "tasks" : null);
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(params.get("task"));
-  const tasks = useMemo(() => collectTaskThreads(messages), []);
+  const tasks = useMemo(() => collectTaskThreads(messages, members), []);
+  const needsInput = useMemo(
+    () =>
+      new Set(tasks.flatMap((task) => (task.run === "working" && task.ask ? [task.agentId] : []))),
+    [tasks],
+  );
   const transcript = useMemo(() => {
     const inThreads = taskThreadReplyIds(tasks);
     return foldPeerReplies(
@@ -246,8 +383,9 @@ function TaskThreadsShot() {
         setPanel("tasks");
       },
       resolved: resolvedTasks,
+      needsInput,
     }),
-    [panel, selectedTaskId, resolvedTasks],
+    [panel, selectedTaskId, resolvedTasks, needsInput],
   );
   return (
     <div className="flex h-dvh overflow-hidden bg-background text-foreground">
@@ -260,9 +398,9 @@ function TaskThreadsShot() {
           onCloseFind={noop}
           header={
             <ChatHeader
-              inGroup={false}
-              active={bot}
-              activeGroup={undefined}
+              inGroup={inGroupChat}
+              active={inGroupChat ? undefined : bot}
+              activeGroup={inGroupChat ? group : undefined}
               activeSnapshot={null}
               phoneCallsEnabled
               voiceReady
@@ -274,6 +412,7 @@ function TaskThreadsShot() {
               tasks={{
                 total: tasks.length,
                 working: tasks.filter((task) => task.run === "working").length,
+                needsInput: needsInput.size,
                 open: panel === "tasks",
                 onToggle: () => {
                   setSelectedTaskId(null);
@@ -286,7 +425,7 @@ function TaskThreadsShot() {
             <div className="pointer-events-none relative z-30 -mt-7">
               <Composer
                 artifactTarget={{ botId: bot.id }}
-                activeName={bot.name}
+                activeName={inGroupChat ? group.name : bot.name}
                 running={false}
                 pendingAttachments={[]}
                 attachmentNotice={null}
@@ -325,7 +464,7 @@ function TaskThreadsShot() {
             olderCursor={null}
             unreadAfterSeq={null}
             loadingOlder={false}
-            answerableAskIds={new Set()}
+            answerableAskIds={new Set([dinnerQuestion.id])}
             dismissableAskIds={new Set()}
             running={false}
             workingBots={[]}
@@ -338,8 +477,13 @@ function TaskThreadsShot() {
             onReact={resolved}
             onJumpToMessage={noop}
             onOpenPeerMessages={noop}
-            memberName={() => bot.name}
-            peerBot={() => ({ botId: bot.id, name: bot.name, color: bot.color })}
+            memberName={(id) =>
+              [bot, scout, atlas].find((item) => item.id === id)?.name ?? bot.name
+            }
+            peerBot={(id) => {
+              const item = [bot, scout, atlas].find((candidate) => candidate.id === id) ?? bot;
+              return { botId: item.id, name: item.name, color: item.color };
+            }}
             onRefresh={resolved}
             onBotChanged={resolved}
             onAddRoutine={noop}
@@ -383,6 +527,8 @@ function TaskThreadsShot() {
             onReply={done}
             onAddTask={done}
             onShowInChat={noop}
+            voice={{}}
+            members={members}
           />
         }
         routineList={{} as never}

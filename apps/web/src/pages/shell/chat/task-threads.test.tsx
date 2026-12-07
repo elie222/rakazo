@@ -22,7 +22,7 @@ vi.mock("@rakazo/chat-ui/web", () => ({
 }));
 
 import { SubagentCard } from "../../../components/messages/SubagentCard";
-import type { TaskThread } from "./task-threads";
+import type { TaskBot, TaskThread } from "./task-threads";
 import {
   collectTaskThreads,
   displayState,
@@ -34,6 +34,15 @@ import {
 } from "./task-threads";
 
 type HelperBlock = Extract<ThreadMessage["blocks"][number], { kind: "subagent" }>;
+
+// Bot faces read the reader's motion setting, which jsdom does not have.
+window.matchMedia ??= ((query: string) =>
+  ({
+    matches: false,
+    media: query,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  }) as unknown as MediaQueryList) as typeof window.matchMedia;
 
 const helper = (overrides: Partial<HelperBlock> = {}): HelperBlock => ({
   kind: "subagent",
@@ -316,6 +325,7 @@ describe("TaskThreadsPanel", () => {
     expect(onReply).toHaveBeenCalledExactlyOnceWith(
       tasks.find((task) => task.agentId === "agent-1"),
       "Mornings only",
+      [],
     );
     const back = view.container.querySelector<HTMLButtonElement>('button[aria-label="All tasks"]');
     flushSync(() => back?.click());
@@ -334,7 +344,11 @@ describe("TaskThreadsPanel", () => {
       />,
     );
     expect(view.get("task-thread-body")?.textContent).toBe("Casa do Largo");
-    expect(view.get("task-thread-steps")?.textContent).toBe("2 of 2 steps done");
+    // A finished thread folds its steps away, leaving the count.
+    const steps = view.get("task-thread-steps");
+    expect(steps?.querySelector("button")?.textContent).toBe("2 of 2 steps done");
+    expect(steps?.querySelector("button")?.getAttribute("aria-expanded")).toBe("false");
+    expect(steps?.querySelector("[inert]")).not.toBeNull();
     const resolve = view.get("task-thread-resolve");
     flushSync(() => resolve?.click());
     expect(onToggleResolved).toHaveBeenCalledExactlyOnceWith("agent-2");
@@ -346,6 +360,338 @@ describe("TaskThreadsPanel", () => {
   it("says what shows up here when the chat has no helpers", () => {
     const view = mount(<TaskThreadsPanel {...panel} tasks={[]} selectedId={null} />);
     expect(view.get("task-threads-panel")?.textContent).toContain("shows up here");
+    view.unmount();
+  });
+});
+
+// A group chat with two bots: Chief and Scout. Each message says which bot wrote it and from
+// which run, as the server stores them.
+const chief: TaskBot = { id: "chief", name: "Chief", color: "blue" };
+const scout: TaskBot = { id: "scout", name: "Scout", color: "green" };
+const members = [chief, scout];
+let at = 0;
+const tick = () => new Date(Date.UTC(2027, 2, 2, 9, 0, at++)).toISOString();
+const from = (
+  bot: TaskBot,
+  runId: string | undefined,
+  blocks: ThreadMessage["blocks"],
+  id = `m${at}`,
+): ThreadMessage => ({
+  id,
+  threadId: "thread-g",
+  seq: at,
+  role: "bot",
+  blocks,
+  botId: bot.id,
+  ...(runId ? { runId } : {}),
+  createdAt: tick(),
+});
+const user = (id: string, text: string, replyToMessageId?: string): ThreadMessage => ({
+  id,
+  threadId: "thread-g",
+  seq: at,
+  role: "user",
+  blocks: [{ kind: "text", text }],
+  ...(replyToMessageId ? { replyToMessageId } : {}),
+  createdAt: tick(),
+});
+const words = (text: string) => [{ kind: "text" as const, text }];
+const card = (bot: TaskBot, id: string, agentId: string, overrides: Partial<HelperBlock> = {}) =>
+  from(bot, undefined, [helper({ agentId, name: agentId, ...overrides })], id);
+const replyIds = (task: TaskThread | undefined) => task?.replies.map((reply) => reply.id);
+
+describe("task threads with several bots", () => {
+  it("keeps each task with the bot that started it and its own user message", () => {
+    const tasks = collectTaskThreads(
+      [
+        user("ask", "@Chief book flights, @Scout find dinner"),
+        from(chief, "r1", words("On flights")),
+        card(chief, "c-flights", "flights"),
+        user("other", "@Scout also the museum"),
+        from(scout, "r2", words("On dinner")),
+        card(scout, "c-dinner", "dinner"),
+      ],
+      members,
+    );
+    const byId = new Map(tasks.map((task) => [task.agentId, task]));
+    expect(byId.get("flights")?.botId).toBe("chief");
+    expect(byId.get("flights")?.root?.id).toBe("ask");
+    // The second message named only Scout, so Scout's task started from it, Chief's did not.
+    expect(byId.get("dinner")?.botId).toBe("scout");
+    expect(byId.get("dinner")?.root?.id).toBe("other");
+  });
+
+  it("takes a reply's answer from the task's own bot, not another bot speaking meanwhile", () => {
+    const tasks = collectTaskThreads(
+      [
+        user("ask", "Plan Lisbon"),
+        card(chief, "c-flights", "flights"),
+        user("reply", "Mornings only", "c-flights"),
+        from(scout, "r9", words("Unrelated news from Scout"), "scout-chat"),
+        from(chief, "r2", words("Got it, mornings only"), "chief-answer"),
+        from(
+          chief,
+          "r2",
+          [
+            {
+              kind: "file",
+              artifactId: "a1",
+              mimeType: "application/pdf",
+              name: "Fares.pdf",
+              size: 10,
+            },
+          ],
+          "chief-file",
+        ),
+        from(chief, "r3", words("A later chat message"), "chief-later"),
+      ],
+      members,
+    );
+    const flights = tasks.find((task) => task.agentId === "flights");
+    expect(replyIds(flights)).toEqual(["reply", "chief-answer", "chief-file"]);
+    expect(flights?.outputs.map((output) => output.kind)).toEqual(["file"]);
+    expect(taskThreadReplyIds(tasks).has("scout-chat")).toBe(false);
+    expect(taskThreadReplyIds(tasks).has("chief-later")).toBe(false);
+  });
+
+  it("brings another bot into a thread when the reply names it", () => {
+    const tasks = collectTaskThreads(
+      [
+        user("ask", "Plan Lisbon"),
+        card(chief, "c-hotel", "hotel", { status: "completed", result: "Casa do Largo" }),
+        user("reply", "@Scout any dinner near it?", "c-hotel"),
+        from(chief, "r5", words("Chief speaking in the chat"), "chief-chat"),
+        from(scout, "r6", words("Taberna da Rua, four minutes away"), "scout-answer"),
+      ],
+      members,
+    );
+    expect(replyIds(tasks.find((task) => task.agentId === "hotel"))).toEqual([
+      "reply",
+      "scout-answer",
+    ]);
+  });
+
+  it("follows a hand-off from the task's bot to the bot it hands to", () => {
+    const tasks = collectTaskThreads(
+      [
+        user("ask", "Plan Lisbon"),
+        card(chief, "c-hotel", "hotel", { status: "completed", result: "Casa do Largo" }),
+        user("reply", "Find dinner nearby", "c-hotel"),
+        from(
+          chief,
+          "r5",
+          [
+            {
+              kind: "handoff",
+              fromBotId: "chief",
+              toBotId: "scout",
+              text: "Dinner near Casa do Largo",
+            },
+          ],
+          "handoff",
+        ),
+        from(scout, "r6", words("Taberna da Rua"), "scout-answer"),
+      ],
+      members,
+    );
+    expect(replyIds(tasks[0])).toEqual(["reply", "handoff", "scout-answer"]);
+  });
+
+  it("answers two open replies in order when two bots work at once", () => {
+    const tasks = collectTaskThreads(
+      [
+        user("ask", "Plan Lisbon"),
+        card(chief, "c-flights", "flights"),
+        card(scout, "c-dinner", "dinner"),
+        user("to-chief", "Mornings only", "c-flights"),
+        user("to-scout", "Fish, please", "c-dinner"),
+        from(scout, "rs", words("Fish it is"), "scout-answer"),
+        from(chief, "rc", words("Mornings only"), "chief-answer"),
+      ],
+      members,
+    );
+    const byId = new Map(tasks.map((task) => [task.agentId, task]));
+    expect(replyIds(byId.get("flights"))).toEqual(["to-chief", "chief-answer"]);
+    expect(replyIds(byId.get("dinner"))).toEqual(["to-scout", "scout-answer"]);
+  });
+
+  it("gives a task started by a later run, like a routine, no user message to start from", () => {
+    const tasks = collectTaskThreads(
+      [
+        user("ask", "Morning"),
+        from(chief, "r1", words("Good morning")),
+        from(chief, "routine", words("Your daily check")),
+        card(chief, "c-check", "check"),
+      ],
+      members,
+    );
+    expect(tasks[0]?.root).toBeUndefined();
+  });
+
+  it("matches a helper's open question only to that bot's one working task", () => {
+    const ask = (bot: TaskBot) =>
+      from(bot, `helper-${bot.id}`, [{ kind: "ask", text: "Counter seat ok?", status: "pending" }]);
+    const both = collectTaskThreads(
+      [
+        user("ask", "Plan Lisbon"),
+        card(chief, "c-flights", "flights"),
+        card(scout, "c-dinner", "dinner"),
+        ask(scout),
+      ],
+      members,
+    );
+    const byId = new Map(both.map((task) => [task.agentId, task]));
+    expect(byId.get("dinner")?.ask).toBeDefined();
+    expect(byId.get("flights")?.ask).toBeUndefined();
+    expect(displayState(byId.get("dinner") as TaskThread, none)).toBe("input");
+    const crowded = collectTaskThreads([
+      card(chief, "c-1", "one"),
+      card(chief, "c-2", "two"),
+      ask(chief),
+    ]);
+    expect(crowded.every((task) => !task.ask)).toBe(true);
+  });
+});
+
+describe("task steps", () => {
+  it("keeps a number that opens a line and drops list marks", () => {
+    expect(
+      taskSteps(
+        helper({ progress: "1. Listed fares\n  14 fares across four airlines\n- Checking" }),
+      ),
+    ).toEqual([
+      { text: "Listed fares", state: "done", note: "14 fares across four airlines" },
+      { text: "Checking", state: "current" },
+    ]);
+  });
+
+  it("reads an indented line as the step's note and leaves a stopped step undone", () => {
+    expect(
+      taskSteps(
+        helper({
+          status: "failed",
+          result: "stopped",
+          progress: "Searched\n  Three stood out\nBooking",
+        }),
+      ),
+    ).toEqual([
+      { text: "Searched", state: "done", note: "Three stood out" },
+      { text: "Booking", state: "next" },
+    ]);
+  });
+});
+
+describe("TaskThreadsPanel with several bots", () => {
+  const removed: TaskBot = { id: "atlas", name: "Atlas", color: "orange", removed: true };
+  const tasks = collectTaskThreads(
+    [
+      user("ask", "Plan Lisbon"),
+      card(chief, "c-flights", "flights", { name: "Flights" }),
+      card(scout, "c-dinner", "dinner", { name: "Dinner" }),
+      card(removed, "c-weather", "weather", {
+        name: "Weather",
+        status: "completed",
+        result: "Mild",
+      }),
+      card(chief, "c-packing", "packing", {
+        name: "Packing",
+        status: "completed",
+        result: "Layers",
+      }),
+    ],
+    [...members, removed],
+  );
+  const now = new Date("2027-03-02T10:00:00.000Z");
+
+  it("marks each task's bot and filters by bot", () => {
+    const view = mount(
+      <TaskThreadsPanel
+        {...panel}
+        tasks={tasks}
+        selectedId={null}
+        members={[...members, removed]}
+        resolved={new Set(["packing"])}
+        now={now}
+      />,
+    );
+    const names = () =>
+      [
+        ...view.container.querySelectorAll<HTMLButtonElement>(
+          '[data-testid="task-thread-list-item"]',
+        ),
+      ].map((item) => item.querySelector("[dir]")?.textContent ?? item.textContent);
+    expect(view.get("task-bot-filter")?.textContent).toBe("All botsChiefScoutAtlas");
+    const scoutChip = [
+      ...view.container.querySelectorAll<HTMLButtonElement>(
+        '[data-testid="task-bot-filter"] button',
+      ),
+    ].find((chip) => chip.textContent === "Scout");
+    flushSync(() => scoutChip?.click());
+    expect(names()).toEqual(["Dinner"]);
+    expect(scoutChip?.getAttribute("aria-pressed")).toBe("true");
+    flushSync(() => scoutChip?.click());
+    expect(names()).toHaveLength(4);
+    // A task marked done folds to one line, with no state or bot under it.
+    const packing = view.container.querySelector('[data-resolved=""]');
+    expect(packing?.textContent).toContain("Packing");
+    expect(packing?.querySelector('[data-testid="task-thread-bot"]')).toBeNull();
+    view.unmount();
+  });
+
+  it("shows no bot marks or filter in a chat with one bot", () => {
+    const view = mount(
+      <TaskThreadsPanel {...panel} tasks={tasks} selectedId={null} now={now} members={[chief]} />,
+    );
+    expect(view.get("task-bot-filter")).toBeNull();
+    expect(view.get("task-thread-bot")).toBeNull();
+    view.unmount();
+  });
+
+  it("keeps a removed bot's task readable but takes no reply to it", () => {
+    const view = mount(
+      <TaskThreadsPanel
+        {...panel}
+        tasks={tasks}
+        selectedId="weather"
+        members={[...members, removed]}
+        onReply={async () => {}}
+      />,
+    );
+    expect(view.get("task-thread-body")?.textContent).toBe("Mild");
+    expect(view.get("task-thread-bot")?.textContent).toBe("Atlas");
+    const field = view.container.querySelector("textarea");
+    expect(field?.disabled).toBe(true);
+    expect(field?.placeholder).toBe("This bot isn't in this chat anymore");
+    view.unmount();
+  });
+
+  it("points a task that waits on the user to its question in the chat", () => {
+    const onShowInChat = vi.fn();
+    const waiting = collectTaskThreads(
+      [
+        card(scout, "c-dinner", "dinner"),
+        from(
+          scout,
+          "helper-run",
+          [{ kind: "ask", text: "Counter seat ok?", status: "pending" }],
+          "q",
+        ),
+      ],
+      members,
+    );
+    const view = mount(
+      <TaskThreadsPanel
+        {...panel}
+        tasks={waiting}
+        selectedId="dinner"
+        members={members}
+        onShowInChat={onShowInChat}
+      />,
+    );
+    expect(view.get("task-thread-state")?.textContent).toBe("Needs input");
+    const answer = view.get("task-thread-ask")?.querySelector("button");
+    flushSync(() => answer?.click());
+    expect(onShowInChat).toHaveBeenCalledExactlyOnceWith("q");
     view.unmount();
   });
 });

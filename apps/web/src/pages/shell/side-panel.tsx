@@ -88,6 +88,7 @@ export function ShellSidePanel({
       onCoversChat={onCoversChat}
       onOverlays={onOverlays}
       onEscape={panelClosesOnEscape(panel, computerOpen) ? () => setPanel(null) : undefined}
+      fullOnPhone={panel === "tasks"}
     >
       {open ? (
         <div className="rk-scroll h-full w-full scroll-pt-15.5 overflow-y-auto px-5 pb-[17px]">
