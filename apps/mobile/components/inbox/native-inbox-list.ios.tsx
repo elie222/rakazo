@@ -123,13 +123,12 @@ export function NativeInboxList<Item>({
   const openSwipe = useRef<OpenSwipe | null>(null);
   const floatingHeader = useFloatingHeaderInset() > 0;
   const headerInset = useTopBarInset();
-  const { bottom, left, right } = useSafeAreaInsets();
+  const { bottom } = useSafeAreaInsets();
   const visibility = useVisibleRows(avatarViewport);
-  // Hosted content sizes its row, so it is given the width the list gives a row: the width of
-  // the last spacer, which fills its row. That spacer reports only while it is on screen, so a
-  // resize after it scrolls away (dragging the split divider) moves the measured width by the
-  // change in the room the rows get.
-  const room = width - left - right - gutters.left - gutters.right;
+  // The last spacer measures the native row width while it is visible. When it scrolls out of
+  // view, use the change in the inbox column's usable width. A status bar on the chat side can
+  // change the window's safe area during rotation without taking space from this pane.
+  const room = width - column.left - column.right;
   const [measured, setMeasured] = useState<{ row: number; room: number }>();
   const rowWidth = measured && measured.row + room - measured.room;
   const rowInsets = listRowInsets({

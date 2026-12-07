@@ -13,6 +13,7 @@ type Modifier = { name: string; value: unknown };
 
 const swift = vi.hoisted(() => ({
   geometry: [] as Array<(frame: { width: number }) => void>,
+  safeArea: { bottom: 0, left: 0, right: 0 },
   openSwipe: null as { current: OpenSwipe | null } | null,
   scrolls: [] as Array<[number | null, number]>,
   overlay: null as null | {
@@ -77,7 +78,7 @@ vi.mock("react-native", () => ({
   ),
 }));
 vi.mock("react-native-safe-area-context", () => ({
-  useSafeAreaInsets: () => ({ bottom: 0, left: 0, right: 0 }),
+  useSafeAreaInsets: () => swift.safeArea,
 }));
 vi.mock("../../lib/layout/floating-header", () => ({
   useFloatingHeaderInset: () => 0,
@@ -123,6 +124,7 @@ let container: HTMLDivElement;
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   swift.geometry = [];
+  swift.safeArea = { bottom: 0, left: 0, right: 0 };
   container = document.createElement("div");
 });
 afterEach(() => vi.unstubAllGlobals());
@@ -201,25 +203,33 @@ it("gives hosted content the row width the list measures", () => {
   act(() => root.unmount());
 });
 
-it("follows a resize once the measured spacer has scrolled out of view", () => {
+it.each([
+  { resize: "divider drag", before: 378, after: 578, gutter: 8, chatInset: 0 },
+  { resize: "rotation with a side status area", before: 317, after: 309, gutter: 0, chatInset: 72 },
+])("fits the sidebar after $resize with the measured spacer offscreen", (scenario) => {
+  const { before, after, gutter, chatInset } = scenario;
   const props = {
     data: [{ key: "bot:1", swipe: true }],
     keyExtractor: (item: Item) => item.key,
     renderItem: ({ item }: { item: Item }) => <Row item={item} />,
     isNativeRow: (item: Item) => item.swipe,
-    gutters: { left: 8, right: 8 },
-    column: { left: 8, right: 8 },
+    gutters: { left: gutter, right: gutter },
+    column: { left: gutter, right: gutter },
     avatarViewport: { update: vi.fn(), subscribe: () => () => {}, has: () => false } as never,
     onRefresh: async () => undefined,
     signals: [],
     showJumpPills: false,
   };
   const root = createRoot(container);
-  act(() => root.render(<NativeInboxList<Item> {...props} width={378} />));
-  act(() => swift.geometry.at(-1)?.({ width: 362 }));
-  // The divider is dragged wider while the spacer is off screen, so it reports nothing.
-  act(() => root.render(<NativeInboxList<Item> {...props} width={578} />));
-  expect(container.querySelector<HTMLElement>('[data-row="bot:1"]')?.dataset.width).toBe("562");
+  swift.safeArea.right = chatInset;
+  act(() => root.render(<NativeInboxList<Item> {...props} width={before} />));
+  act(() => swift.geometry.at(-1)?.({ width: before - 2 * gutter }));
+
+  swift.safeArea.right = 0;
+  act(() => root.render(<NativeInboxList<Item> {...props} width={after} />));
+  expect(container.querySelector<HTMLElement>('[data-row="bot:1"]')?.dataset.width).toBe(
+    String(after - 2 * gutter),
+  );
   act(() => root.unmount());
 });
 
