@@ -824,4 +824,41 @@ describe("McpOAuthBroker with saved reusable OAuth clients", () => {
     );
     expect(tokenRequests).toHaveLength(0);
   });
+  it("sends no secret when the server is removed during sign-in", async () => {
+    const h = createSavedClientHarness();
+    h.seedSavedClient({
+      id: "saved-google",
+      name: "Google",
+      clientId: "google-cid",
+      clientSecret: "google-secret-value",
+    });
+    h.seedServer({
+      id: "srv-gmail",
+      endpoint: "https://gmail.example.test/mcp",
+      oauthClientRefId: "saved-google",
+    });
+    const { tokenRequests } = stubOAuthServers({
+      "https://gmail.example.test/mcp": { issuer: "https://accounts.google.example.test" },
+    });
+    const broker = new McpOAuthBroker(h.prisma as never, h.store as never, TEST_NETWORK);
+    const started = await broker.begin({
+      serverId: "srv-gmail",
+      spaceId: "space-1",
+      userId: "user-1",
+      redirectUri: "https://app.example.test/mcp/oauth/callback",
+    });
+    if (started.status !== "authorization_required") throw new Error("expected auth");
+    h.servers.delete("srv-gmail");
+
+    await expect(
+      broker.complete({
+        sessionId: started.sessionId,
+        code: "code",
+        state: started.sessionId,
+        spaceId: "space-1",
+        userId: "user-1",
+      }),
+    ).rejects.toBeInstanceOf(McpOAuthRefusedError);
+    expect(tokenRequests).toHaveLength(0);
+  });
 });

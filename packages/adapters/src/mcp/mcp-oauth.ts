@@ -1566,24 +1566,24 @@ export class McpOAuthBroker {
       where: { id: pending.serverId, ...personalOrOrganizationItemIn(input) },
       select: { id: true, endpoint: true, secretId: true, oauthClientRefId: true },
     });
-    if (current) {
-      if ((current.oauthClientRefId ?? null) !== pending.oauthClientRefId) {
-        throw new McpOAuthRefusedError(
-          "MCP OAuth client changed during authorization; reconnect this server",
-        );
-      }
-      const stored = await this.loadMaterial(current, input);
-      // A saved client rotated since this flow began must not send its old credentials.
-      if (pending.oauthClientRefId && !pending.provider.holdsClient(stored.material.oauthClient)) {
-        throw new McpOAuthRefusedError(
-          "MCP OAuth client changed during authorization; reconnect this server",
-        );
-      }
-      if (!pending.provider.adoptClientBinding(stored.material.oauthClient))
-        throw new McpOAuthServerMismatchError();
-      if (pending.oauthClientRefId)
-        await this.bindSavedClient(pending.oauthClientRefId, input.userId, pending.provider);
+    // A server removed meanwhile has no binding left to check the secret against.
+    if (!current) throw new McpOAuthRefusedError(SESSION_INVALID);
+    if ((current.oauthClientRefId ?? null) !== pending.oauthClientRefId) {
+      throw new McpOAuthRefusedError(
+        "MCP OAuth client changed during authorization; reconnect this server",
+      );
     }
+    const stored = await this.loadMaterial(current, input);
+    // A saved client rotated since this flow began must not send its old credentials.
+    if (pending.oauthClientRefId && !pending.provider.holdsClient(stored.material.oauthClient)) {
+      throw new McpOAuthRefusedError(
+        "MCP OAuth client changed during authorization; reconnect this server",
+      );
+    }
+    if (!pending.provider.adoptClientBinding(stored.material.oauthClient))
+      throw new McpOAuthServerMismatchError();
+    if (pending.oauthClientRefId)
+      await this.bindSavedClient(pending.oauthClientRefId, input.userId, pending.provider);
     const networkFetch = oauthFetch(
       pending.endpoint,
       this.network,
