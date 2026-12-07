@@ -272,6 +272,13 @@ describePostgres("Space policies (PostgreSQL)", () => {
       thinkingLevel: "high",
     });
     expect(renamed.status).toBe(200);
+    const pinned = await call(owner, "bots/update", {
+      botId: created.json.id,
+      modelProvider: locked.provider,
+      modelId: locked.modelId,
+      modelCredentialId: randomUUID(),
+    });
+    expect(pinned.status).toBe(403);
 
     const bot = await system.bot.create({
       data: { userId: member.userId, spaceId, name: "Older", color: "#000000" },
