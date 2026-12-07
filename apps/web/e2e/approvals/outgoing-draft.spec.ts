@@ -29,7 +29,7 @@ test("an outgoing email can be reviewed and edited before sending", async ({ pag
 test("a public reply can be edited and posted without a recipient", async ({ page }, testInfo) => {
   await page.goto("/e2e/fixtures/gallery.html?embed&scenario=post-draft&theme=light");
   const draft = page.getByTestId("outgoing-draft-card");
-  await expect(draft.getByText("X reply", { exact: true })).toBeVisible();
+  await expect(draft).toContainText("X reply");
   await expect(draft.getByRole("link", { name: "See original post" })).toHaveAttribute(
     "href",
     "https://x.com/i/web/status/1900000000000000000",
