@@ -44,8 +44,26 @@ describe("authFlow", () => {
     expect(run([{ type: "codeSent" }, { type: "switchMode", mode: "up" }]).mode).toBe("in");
   });
 
-  it("goes back to the sign-in form after a reset email", () => {
-    const sent = run([{ type: "switchMode", mode: "forgot" }, { type: "emailSent" }]);
+  it("goes back to the form the reset email was sent from, or the start on a new server", () => {
+    const sent = run([
+      { type: "chooseEmail" },
+      { type: "switchMode", mode: "forgot" },
+      { type: "emailSent" },
+    ]);
     expect(run([{ type: "backToSignIn" }], sent)).toMatchObject({ mode: "in", step: "email" });
+    expect(run([{ type: "load" }, { type: "backToSignIn" }], sent)).toMatchObject({
+      mode: "in",
+      step: "start",
+    });
+  });
+
+  it("ignores a sign-in code that lands after the caller opened a password reset", () => {
+    const reset = run([
+      { type: "chooseEmail" },
+      { type: "switchMode", mode: "forgot" },
+      { type: "codeSent" },
+    ]);
+    expect(reset.step).toBe("email");
+    expect(run([{ type: "switchMode", mode: "in" }], reset).mode).toBe("in");
   });
 });

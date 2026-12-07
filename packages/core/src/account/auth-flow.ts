@@ -15,6 +15,8 @@ export type AuthFlowState<C> = {
   capabilities: AuthCapabilityState<C>;
   /** Bumped by a retry so the screen fetches the capabilities again. */
   attempt: number;
+  /** Where "Back to sign in" returns from a sent email: the form it came from, on that server. */
+  sentFrom: "start" | "email";
 };
 
 export type AuthFlowEvent<C> =
@@ -30,7 +32,13 @@ export type AuthFlowEvent<C> =
   | { type: "backToSignIn" };
 
 export function initialAuthFlow<C>(mode: AuthMode): AuthFlowState<C> {
-  return { mode, step: "start", capabilities: { status: "loading" }, attempt: 0 };
+  return {
+    mode,
+    step: "start",
+    capabilities: { status: "loading" },
+    attempt: 0,
+    sentFrom: "start",
+  };
 }
 
 export function authFlow<C>(state: AuthFlowState<C>, event: AuthFlowEvent<C>): AuthFlowState<C> {
@@ -40,6 +48,7 @@ export function authFlow<C>(state: AuthFlowState<C>, event: AuthFlowEvent<C>): A
       return {
         ...state,
         step: state.step === "sent" ? "sent" : "start",
+        sentFrom: "start",
         capabilities: { status: "loading" },
       };
     case "loaded":
@@ -62,12 +71,12 @@ export function authFlow<C>(state: AuthFlowState<C>, event: AuthFlowEvent<C>): A
           ? { ...state, step: "start" }
           : state;
     case "codeSent":
-      return { ...state, step: "code" };
+      // A code that lands after the caller moved on to a password reset is not shown.
+      return state.mode === "forgot" ? state : { ...state, step: "code" };
     case "emailSent":
-      return { ...state, step: "sent" };
+      return { ...state, step: "sent", sentFrom: state.step === "email" ? "email" : "start" };
     case "backToSignIn":
-      // The reset and sign-up forms that send email sit on the email step whenever providers exist.
-      return { ...state, mode: "in", step: "email" };
+      return { ...state, mode: "in", step: state.sentFrom };
   }
 }
 
