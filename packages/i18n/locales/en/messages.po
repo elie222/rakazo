@@ -395,6 +395,14 @@ msgstr "{count}h ago"
 msgid "{count}m ago"
 msgstr "{count}m ago"
 
+#: apps/web/src/pages/shell/recents/recents-calendar.tsx
+msgid "{date}, {count, plural, one {# chat} other {# chats}}"
+msgstr "{date}, {count, plural, one {# chat} other {# chats}}"
+
+#: apps/web/src/pages/shell/recents/recents-calendar.tsx
+msgid "{date}, no chats"
+msgstr "{date}, no chats"
+
 #: apps/mobile/app/paywall.tsx
 msgid "{days} days free"
 msgstr "{days} days free"
@@ -578,6 +586,10 @@ msgstr "{name} stopped"
 #: packages/i18n/src/image-skip.ts
 msgid "{name} will be skipped in future turns"
 msgstr "{name} will be skipped in future turns"
+
+#: apps/web/src/pages/shell/recents/recents-calendar.tsx
+msgid "{name}, {activeDays, plural, one {# day with chats} other {# days with chats}}"
+msgstr "{name}, {activeDays, plural, one {# day with chats} other {# days with chats}}"
 
 #: apps/mobile/app/(settings)/billing.tsx
 msgid "{name}, {price} / month"
@@ -7855,6 +7867,10 @@ msgstr "Link DMs"
 msgid "Linked to {linkedApp}"
 msgstr "Linked to {linkedApp}"
 
+#: apps/web/src/pages/shell/recents/recents-dialog.tsx
+msgid "List"
+msgstr "List"
+
 #: apps/web/src/pages/space/Artifacts.tsx
 msgid "List view"
 msgstr "List view"
@@ -8569,6 +8585,10 @@ msgstr "Monday"
 msgid "month"
 msgstr "month"
 
+#: apps/web/src/pages/shell/recents/recents-dialog.tsx
+msgid "Month"
+msgstr "Month"
+
 #: apps/mobile/app/(settings)/account.tsx
 #: apps/mobile/app/(settings)/billing.tsx
 #: apps/mobile/app/(settings)/spending-limit.tsx
@@ -8944,6 +8964,10 @@ msgstr "Next image"
 msgid "Next match"
 msgstr "Next match"
 
+#: apps/web/src/pages/shell/recents/recents-dialog.tsx
+msgid "Next month"
+msgstr "Next month"
+
 #: apps/web/src/pages/shell/keyboard-shortcuts-dialog.tsx
 msgid "Next or previous bot"
 msgstr "Next or previous bot"
@@ -8975,8 +8999,13 @@ msgstr "Next thinking level"
 
 #: apps/mobile/lib/inbox/inbox-swipe.ts
 #: apps/web/src/pages/shell/chat/bot-context-menu.tsx
+#: apps/web/src/pages/shell/recents/recents-dialog.tsx
 msgid "Next week"
 msgstr "Next week"
+
+#: apps/web/src/pages/shell/recents/recents-dialog.tsx
+msgid "Next year"
+msgstr "Next year"
 
 #: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
 msgid "No"
@@ -9026,6 +9055,10 @@ msgstr "No bots"
 #: apps/web/src/pages/space/GroupPanel.tsx
 msgid "No bots match"
 msgstr "No bots match"
+
+#: apps/web/src/pages/shell/recents/recents-dialog.tsx
+msgid "No chats"
+msgstr "No chats"
 
 #: apps/mobile/lib/pages/page-review-comments.tsx
 msgid "No comments yet."
@@ -10254,6 +10287,10 @@ msgstr "Previous instructions"
 msgid "Previous match"
 msgstr "Previous match"
 
+#: apps/web/src/pages/shell/recents/recents-dialog.tsx
+msgid "Previous month"
+msgstr "Previous month"
+
 #: apps/web/src/components/messages/markdown-copy.tsx
 msgid "Previous page"
 msgstr "Previous page"
@@ -10269,6 +10306,14 @@ msgstr "Previous products"
 #: apps/web/src/pages/settings/SettingsOverlay.tsx
 msgid "Previous settings sections"
 msgstr "Previous settings sections"
+
+#: apps/web/src/pages/shell/recents/recents-dialog.tsx
+msgid "Previous week"
+msgstr "Previous week"
+
+#: apps/web/src/pages/shell/recents/recents-dialog.tsx
+msgid "Previous year"
+msgstr "Previous year"
 
 #: packages/i18n/src/routine-approval.ts
 msgid "Previously: {value}"
@@ -10556,6 +10601,11 @@ msgstr "Recent payments"
 #: apps/mobile/app/server.tsx
 msgid "Recent servers"
 msgstr "Recent servers"
+
+#: apps/web/src/pages/shell/recents/recents-dialog.tsx
+#: apps/web/src/pages/shell/sidebar/sidebar-header.tsx
+msgid "Recents"
+msgstr "Recents"
 
 #: apps/web/src/pages/plugins/plugin-browse.tsx
 msgid "Recommended"
@@ -14525,6 +14575,10 @@ msgstr "Via {0}"
 msgid "Video model"
 msgstr "Video model"
 
+#: apps/web/src/pages/shell/recents/recents-dialog.tsx
+msgid "View"
+msgstr "View"
+
 #: apps/mobile/components/integrations/integration-plugins.tsx
 #: apps/web/src/pages/plugins/plugin-browse.tsx
 msgid "View all"
@@ -14649,6 +14703,10 @@ msgstr "Wednesday"
 #: packages/i18n/src/billing.ts
 msgid "week"
 msgstr "week"
+
+#: apps/web/src/pages/shell/recents/recents-dialog.tsx
+msgid "Week"
+msgstr "Week"
 
 #: apps/mobile/components/routines/routine-schedule-editor.tsx
 #: apps/web/src/lib/routines/cron.ts
@@ -14882,6 +14940,10 @@ msgstr "Write what this routine should do."
 #: packages/i18n/src/billing.ts
 msgid "year"
 msgstr "year"
+
+#: apps/web/src/pages/shell/recents/recents-dialog.tsx
+msgid "Year"
+msgstr "Year"
 
 #: apps/mobile/app/(settings)/billing.tsx
 #: apps/web/src/components/billing/PlanControls.tsx

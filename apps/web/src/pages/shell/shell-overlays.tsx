@@ -1,10 +1,11 @@
-import type { Bot, BotAvatarSet, LabFeature, Me, Space } from "@rakazo/contracts";
+import type { Bot, BotAvatarSet, Group, LabFeature, Me, Space } from "@rakazo/contracts";
 import { parseLabs } from "@rakazo/contracts";
 import type { connectedAppMarks } from "@rakazo/core";
 import type { RefObject } from "react";
 import { lazyOverlay } from "../../components/ErrorBoundary";
 import { setLabs } from "../../lib/bootstrap";
 import { invalidateVoiceConsent } from "../../lib/calls/voice-consent";
+import { recentsViewPreference } from "../../lib/preferences/recents-view";
 import type { SpaceQueries } from "../../lib/query/query";
 import { queryClient } from "../../lib/query/query";
 import type { createSpaceRpc, RpcClient } from "../../lib/query/rpc";
@@ -31,11 +32,14 @@ const BotTemplatesDialog = lazyOverlay(() =>
 const AgentImportDialog = lazyOverlay(() =>
   import("./bots/agent-import-dialog").then((module) => module.AgentImportDialog),
 );
+const RecentsOverlay = lazyOverlay(() =>
+  import("./recents/recents-overlay").then((module) => module.RecentsOverlay),
+);
 const McpServersOverlay = lazyOverlay(() =>
   import("../integrations/McpServersOverlay").then((module) => module.McpServersOverlay),
 );
 
-/** The integrations, skills, bot templates, import and MCP overlays the URL opens. */
+/** The integrations, skills, bot templates, import, MCP and Recents overlays the URL opens. */
 export function AppOverlays({
   overlay,
   setOverlay,
@@ -44,6 +48,7 @@ export function AppOverlays({
   messagingEnabled,
   onConnectedAppsChange,
   onOpenBot,
+  recents,
 }: {
   overlay: ShellOverlay;
   setOverlay: (next: ShellOverlay) => void;
@@ -53,6 +58,12 @@ export function AppOverlays({
   messagingEnabled: boolean;
   onConnectedAppsChange: (apps: ReturnType<typeof connectedAppMarks>) => void;
   onOpenBot: (bot: Bot) => void;
+  /** The chats Recents lists, and how to open one. */
+  recents: {
+    bots: Bot[];
+    groups: Group[];
+    openSpaceChat: (spaceId: string, path: string) => void;
+  };
 }) {
   const openTemplates = () => setOverlay({ kind: "templates" });
   return (
@@ -96,6 +107,25 @@ export function AppOverlays({
         <McpServersOverlay
           editServerId={overlay.serverId}
           stdioEnabled={stdioEnabled}
+          onClose={() => setOverlay(null)}
+        />
+      ) : null}
+      {overlay?.kind === "recents" ? (
+        <RecentsOverlay
+          view={overlay.view}
+          bots={recents.bots}
+          groups={recents.groups}
+          onViewChange={(view) => {
+            recentsViewPreference.set(view);
+            setOverlay({ kind: "recents", view });
+          }}
+          onOpenChat={({ kind, chat }) => {
+            setOverlay(null);
+            recents.openSpaceChat(
+              chat.spaceId,
+              kind === "bot" ? `/app/${chat.id}` : `/app/g/${chat.id}`,
+            );
+          }}
           onClose={() => setOverlay(null)}
         />
       ) : null}

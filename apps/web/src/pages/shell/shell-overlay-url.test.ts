@@ -40,6 +40,12 @@ describe("readShellOverlay", () => {
     expect(read("?mcp=srv_1")).toEqual({ kind: "mcp", serverId: "srv_1" });
   });
 
+  it("opens Recents in the linked view, Month when the view is missing or unknown", () => {
+    expect(read("?recents=year")).toEqual({ kind: "recents", view: "year" });
+    expect(read("?recents")).toEqual({ kind: "recents", view: "month" });
+    expect(read("?recents=decade")).toEqual({ kind: "recents", view: "month" });
+  });
+
   it("opens Messaging settings from the old messaging link", () => {
     expect(read("?messaging")).toEqual({ kind: "settings", section: "messaging", spaceId: null });
   });

@@ -1,7 +1,7 @@
 import { useLingui } from "@lingui/react/macro";
 import type { Bot } from "@rakazo/contracts";
 import { Button, Popover, PopoverContent, PopoverTrigger } from "@rakazo/ui-web";
-import { Bell, PanelLeft, PanelLeftClose, Plus, Search } from "lucide-react";
+import { Bell, CalendarDays, PanelLeft, PanelLeftClose, Plus, Search } from "lucide-react";
 import { IconTooltip } from "../../../components/IconTooltip";
 import { WindowChrome } from "../../../components/WindowChrome";
 import { desktopBridge, windowChromeKind } from "../../../lib/platform/desktop";
@@ -22,6 +22,7 @@ export function SidebarHeader({
   toggleActivityMode,
   searchOpen = false,
   onSearch,
+  onRecents,
   setBotsSidebarCollapsedPref,
   bots,
   setMobileSidebarOpen,
@@ -38,6 +39,7 @@ export function SidebarHeader({
   toggleActivityMode: () => void;
   searchOpen?: boolean;
   onSearch?: () => void;
+  onRecents?: () => void;
   setBotsSidebarCollapsedPref: (collapsed: boolean) => void;
   bots: Bot[];
   setMobileSidebarOpen: (open: boolean) => void;
@@ -100,6 +102,20 @@ export function SidebarHeader({
               className="app-no-drag"
             >
               <Search className={ICON} strokeWidth={STROKE} aria-hidden="true" />
+            </Button>
+          </IconTooltip>
+        ) : null}
+        {onRecents && !mini ? (
+          <IconTooltip label={t`Recents`} side={labelSide}>
+            <Button
+              variant="floating"
+              size="icon-lg"
+              aria-label={t`Recents`}
+              data-testid="sidebar-recents-trigger"
+              onClick={onRecents}
+              className="app-no-drag"
+            >
+              <CalendarDays className={ICON} strokeWidth={STROKE} aria-hidden="true" />
             </Button>
           </IconTooltip>
         ) : null}

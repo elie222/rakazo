@@ -1,4 +1,6 @@
 import { carryPlanSelection } from "../../lib/billing/plan-selection";
+import type { RecentsView } from "../../lib/preferences/recents-view";
+import { isRecentsView } from "../../lib/preferences/recents-view";
 
 const SETTINGS_SECTIONS = [
   "general",
@@ -29,6 +31,7 @@ export type ShellOverlay =
   | { kind: "templates" }
   | { kind: "import" }
   | { kind: "mcp"; serverId?: string }
+  | { kind: "recents"; view: RecentsView }
   | null;
 
 const OVERLAY_KEYS = [
@@ -40,6 +43,7 @@ const OVERLAY_KEYS = [
   "import",
   "mcp",
   "messaging",
+  "recents",
 ] as const;
 
 function isSettingsSection(value: string): value is SettingsSection {
@@ -63,6 +67,10 @@ export function readShellOverlay(params: URLSearchParams): ShellOverlay {
     const serverId = params.get("mcp");
     return serverId ? { kind: "mcp", serverId } : { kind: "mcp" };
   }
+  if (params.has("recents")) {
+    const view = params.get("recents");
+    return { kind: "recents", view: isRecentsView(view) ? view : "month" };
+  }
   // Links from before Messaging moved into settings.
   if (params.has("messaging")) return { kind: "settings", section: "messaging", spaceId: null };
   return null;
@@ -75,6 +83,8 @@ export function withShellOverlay(params: URLSearchParams, overlay: ShellOverlay)
   if (overlay?.kind === "settings") {
     next.set("settings", overlay.section);
     if (overlay.spaceId) next.set("space", overlay.spaceId);
+  } else if (overlay?.kind === "recents") {
+    next.set("recents", overlay.view);
   } else if (overlay?.kind === "mcp") {
     next.set("mcp", overlay.serverId ?? "");
   } else if (overlay) {

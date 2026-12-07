@@ -390,6 +390,14 @@ msgstr "{count} год тому"
 msgid "{count}m ago"
 msgstr "{count} хв тому"
 
+#: apps/web/src/pages/shell/recents/recents-calendar.tsx
+msgid "{date}, {count, plural, one {# chat} other {# chats}}"
+msgstr ""
+
+#: apps/web/src/pages/shell/recents/recents-calendar.tsx
+msgid "{date}, no chats"
+msgstr ""
+
 #: apps/mobile/app/paywall.tsx
 msgid "{days} days free"
 msgstr "{days} днів безплатно"
@@ -573,6 +581,10 @@ msgstr "{name} зупинився"
 #: packages/i18n/src/image-skip.ts
 msgid "{name} will be skipped in future turns"
 msgstr "{name} буде пропущено в наступних кроках"
+
+#: apps/web/src/pages/shell/recents/recents-calendar.tsx
+msgid "{name}, {activeDays, plural, one {# day with chats} other {# days with chats}}"
+msgstr ""
 
 #: apps/mobile/app/(settings)/billing.tsx
 msgid "{name}, {price} / month"
@@ -7850,6 +7862,10 @@ msgstr "Пов'язати особисті повідомлення"
 msgid "Linked to {linkedApp}"
 msgstr "Пов'язано з {linkedApp}"
 
+#: apps/web/src/pages/shell/recents/recents-dialog.tsx
+msgid "List"
+msgstr ""
+
 #: apps/web/src/pages/space/Artifacts.tsx
 msgid "List view"
 msgstr "Вигляд списку"
@@ -8564,6 +8580,10 @@ msgstr "Понеділок"
 msgid "month"
 msgstr "місяць"
 
+#: apps/web/src/pages/shell/recents/recents-dialog.tsx
+msgid "Month"
+msgstr ""
+
 #: apps/mobile/app/(settings)/account.tsx
 #: apps/mobile/app/(settings)/billing.tsx
 #: apps/mobile/app/(settings)/spending-limit.tsx
@@ -8939,6 +8959,10 @@ msgstr "Наступне зображення"
 msgid "Next match"
 msgstr "Наступний збіг"
 
+#: apps/web/src/pages/shell/recents/recents-dialog.tsx
+msgid "Next month"
+msgstr ""
+
 #: apps/web/src/pages/shell/keyboard-shortcuts-dialog.tsx
 msgid "Next or previous bot"
 msgstr "Наступний або попередній бот"
@@ -8970,8 +8994,13 @@ msgstr "Наступний рівень обдумування"
 
 #: apps/mobile/lib/inbox/inbox-swipe.ts
 #: apps/web/src/pages/shell/chat/bot-context-menu.tsx
+#: apps/web/src/pages/shell/recents/recents-dialog.tsx
 msgid "Next week"
 msgstr "Наступного тижня"
+
+#: apps/web/src/pages/shell/recents/recents-dialog.tsx
+msgid "Next year"
+msgstr ""
 
 #: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
 msgid "No"
@@ -9021,6 +9050,10 @@ msgstr "Немає ботів"
 #: apps/web/src/pages/space/GroupPanel.tsx
 msgid "No bots match"
 msgstr "Немає відповідних ботів"
+
+#: apps/web/src/pages/shell/recents/recents-dialog.tsx
+msgid "No chats"
+msgstr ""
 
 #: apps/mobile/lib/pages/page-review-comments.tsx
 msgid "No comments yet."
@@ -10249,6 +10282,10 @@ msgstr "Попередні інструкції"
 msgid "Previous match"
 msgstr "Попередній збіг"
 
+#: apps/web/src/pages/shell/recents/recents-dialog.tsx
+msgid "Previous month"
+msgstr ""
+
 #: apps/web/src/components/messages/markdown-copy.tsx
 msgid "Previous page"
 msgstr "Попередня сторінка"
@@ -10264,6 +10301,14 @@ msgstr "Попередні продукти"
 #: apps/web/src/pages/settings/SettingsOverlay.tsx
 msgid "Previous settings sections"
 msgstr "Попередні розділи налаштувань"
+
+#: apps/web/src/pages/shell/recents/recents-dialog.tsx
+msgid "Previous week"
+msgstr ""
+
+#: apps/web/src/pages/shell/recents/recents-dialog.tsx
+msgid "Previous year"
+msgstr ""
 
 #: packages/i18n/src/routine-approval.ts
 msgid "Previously: {value}"
@@ -10551,6 +10596,11 @@ msgstr "Недавні платежі"
 #: apps/mobile/app/server.tsx
 msgid "Recent servers"
 msgstr "Недавні сервери"
+
+#: apps/web/src/pages/shell/recents/recents-dialog.tsx
+#: apps/web/src/pages/shell/sidebar/sidebar-header.tsx
+msgid "Recents"
+msgstr ""
 
 #: apps/web/src/pages/plugins/plugin-browse.tsx
 msgid "Recommended"
@@ -14520,6 +14570,10 @@ msgstr "Через {0}"
 msgid "Video model"
 msgstr "Модель відео"
 
+#: apps/web/src/pages/shell/recents/recents-dialog.tsx
+msgid "View"
+msgstr ""
+
 #: apps/mobile/components/integrations/integration-plugins.tsx
 #: apps/web/src/pages/plugins/plugin-browse.tsx
 msgid "View all"
@@ -14644,6 +14698,10 @@ msgstr "Середа"
 #: packages/i18n/src/billing.ts
 msgid "week"
 msgstr "тиждень"
+
+#: apps/web/src/pages/shell/recents/recents-dialog.tsx
+msgid "Week"
+msgstr ""
 
 #: apps/mobile/components/routines/routine-schedule-editor.tsx
 #: apps/web/src/lib/routines/cron.ts
@@ -14877,6 +14935,10 @@ msgstr "Напишіть, що має робити ця рутина."
 #: packages/i18n/src/billing.ts
 msgid "year"
 msgstr "рік"
+
+#: apps/web/src/pages/shell/recents/recents-dialog.tsx
+msgid "Year"
+msgstr ""
 
 #: apps/mobile/app/(settings)/billing.tsx
 #: apps/web/src/components/billing/PlanControls.tsx

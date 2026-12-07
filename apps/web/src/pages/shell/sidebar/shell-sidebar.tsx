@@ -28,6 +28,7 @@ import {
 import { useSignOut } from "../../../lib/auth/sign-out";
 import { desktopBridge } from "../../../lib/platform/desktop";
 import type { BotsSidebarDensity } from "../../../lib/preferences/bots-sidebar-density-pref";
+import { recentsViewPreference } from "../../../lib/preferences/recents-view";
 import { useQueryUserId } from "../../../lib/query/query";
 import { switchOrganization, useOrganizations } from "../../../lib/spaces/organizations";
 import { ActivityList } from "../../space/ActivityList";
@@ -35,7 +36,7 @@ import { SpaceSearchResults } from "../../space/SpaceSearch";
 import { useAppRail } from "../app-rail";
 import type { ChatMenuState } from "../chat/chat-context-menu";
 import type { Panel } from "../right-panel-state";
-import type { SettingsSection } from "../shell-overlay-url";
+import type { SettingsSection, ShellOverlay } from "../shell-overlay-url";
 import { SidebarFooter } from "./sidebar-footer";
 import { SidebarHeader } from "./sidebar-header";
 import type { SidebarSearch } from "./use-sidebar-search";
@@ -84,7 +85,6 @@ export function ShellSidebar({
   setPanel,
   navigate,
   setNewSpaceOpen,
-  openAgentImport,
   setCreateBotOpen,
   chatMenu,
   roster,
@@ -94,8 +94,7 @@ export function ShellSidebar({
   boardEnabled,
   navLinks,
   openSettings,
-  openIntegrations,
-  openSkills,
+  openOverlay,
   openSpaceChat,
 }: {
   scrollRef: Ref<HTMLDivElement>;
@@ -116,7 +115,6 @@ export function ShellSidebar({
   setPanel: (panel: Panel) => void;
   navigate: (path: string) => void;
   setNewSpaceOpen: (open: boolean) => void;
-  openAgentImport: () => void;
   setCreateBotOpen: (open: boolean) => void;
   chatMenu: ChatMenuState;
   roster: ReactNode;
@@ -126,11 +124,14 @@ export function ShellSidebar({
   boardEnabled: boolean;
   navLinks: NavLink[];
   openSettings: (section: SettingsSection) => void;
-  openIntegrations: () => void;
-  openSkills: () => void;
+  /** Opens Integrations, Skills, agent import or Recents over the shell. */
+  openOverlay: (overlay: ShellOverlay) => void;
   openSpaceChat: (spaceId: string, path: string) => void;
 }) {
   const { t } = useLingui();
+  const openIntegrations = () => openOverlay({ kind: "integrations" });
+  const openSkills = () => openOverlay({ kind: "skills" });
+  const openAgentImport = () => openOverlay({ kind: "import" });
   const rail = useAppRail();
   const {
     query,
@@ -197,6 +198,10 @@ export function ShellSidebar({
             }
             setSearchOpen(true);
             focusSidebarSearch();
+          }}
+          onRecents={() => {
+            setMobileOpen(false);
+            openOverlay({ kind: "recents", view: recentsViewPreference.get() });
           }}
           setBotsSidebarCollapsedPref={setCollapsedPref}
           bots={bots}
