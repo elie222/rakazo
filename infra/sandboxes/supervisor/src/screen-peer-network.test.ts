@@ -1,6 +1,7 @@
 import type * as NodeHttp from "node:http";
 import { Readable } from "node:stream";
 import { resolveSupervisorToken } from "@rakazo/core/node/secrets-guard";
+import { deferred, flush } from "@rakazo/core/test-async";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
@@ -8,6 +9,7 @@ const mocks = vi.hoisted(() => ({
   getContainer: vi.fn(),
   listContainers: vi.fn(),
   getNetwork: vi.fn(),
+  getEvents: vi.fn(),
 }));
 vi.mock("dockerode", () => ({
   default: class {
@@ -15,6 +17,7 @@ vi.mock("dockerode", () => ({
     getContainer = mocks.getContainer;
     listContainers = mocks.listContainers;
     getNetwork = mocks.getNetwork;
+    getEvents = mocks.getEvents;
   },
 }));
 vi.mock("node:http", async (original) => {
@@ -52,15 +55,18 @@ function fixture() {
   const connect = vi.fn(async (options: { Container: string }) => {
     members.add(options.Container);
   });
+  const disconnect = vi.fn(async (options: { Container: string }) => {
+    members.delete(options.Container);
+  });
   const container = {
     inspect: vi.fn().mockResolvedValue({
       Id: "computer",
       Config: {
         Labels: { "rakazo.managed": "true", "rakazo.botId": "bot", "rakazo.spaceId": "space" },
       },
-      HostConfig: { NetworkMode: "bot-network" },
+      HostConfig: { NetworkMode: "rakazo-computer-bot" },
       State: { Running: true },
-      NetworkSettings: { Networks: { "bot-network": { IPAddress: "172.28.0.2" } } },
+      NetworkSettings: { Networks: { "rakazo-computer-bot": { IPAddress: "172.28.0.2" } } },
     }),
     exec: vi.fn(async (options: { Cmd: string[] }) => ({
       start: async () => Readable.from(options.Cmd[1] === "-lc" ? ["GEOM 1 1\nIMAGE AQID\n"] : []),
@@ -73,8 +79,21 @@ function fixture() {
       Config: { Labels: { "com.docker.compose.project": "example" } },
     }),
   };
+  const web = {
+    inspect: vi.fn(async () => ({
+      Id: "web-peer",
+      State: { Running: true },
+      NetworkSettings: {
+        Networks: {
+          example_default: {},
+          ...(members.has("web-peer") ? { "rakazo-computer-bot": {} } : {}),
+        },
+      },
+    })),
+    restart: vi.fn(async () => {}),
+  };
   mocks.getContainer.mockImplementation((id: string) =>
-    id === "supervisor-host" ? supervisor : container,
+    id === "supervisor-host" ? supervisor : id === "web-peer" ? web : container,
   );
   mocks.listContainers.mockResolvedValue([{ Id: "web-peer" }]);
   mocks.getNetwork.mockReturnValue({
@@ -82,8 +101,9 @@ function fixture() {
       Containers: Object.fromEntries([...members].map((id) => [id, {}])),
     })),
     connect,
+    disconnect,
   });
-  return { connect, members };
+  return { connect, disconnect, members, web };
 }
 
 async function observe() {
@@ -186,5 +206,71 @@ describe("isolated screen peer gateway priority through the supervisor route", (
       Container: "supervisor-peer",
       EndpointConfig: { GwPriority: -1 },
     });
+  });
+});
+
+describe("web container started on a computer network", () => {
+  const webLabels = ["com.docker.compose.project=example", "com.docker.compose.service=web"];
+  const startEvent = `${JSON.stringify({ Action: "start", Actor: { ID: "web-peer" } })}\n`;
+
+  it("leaves the computer network and restarts once", async () => {
+    const { disconnect, members, web } = fixture();
+    members.add("web-peer");
+    const { restartWebPeerOffComputerNetworks } = await import("./networks.js");
+
+    await restartWebPeerOffComputerNetworks("web-peer");
+    // The start the restart causes finds only the Compose network.
+    await restartWebPeerOffComputerNetworks("web-peer");
+
+    expect(disconnect).toHaveBeenCalledExactlyOnceWith({ Container: "web-peer" });
+    expect(web.restart).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps screens from rejoining the web container until its restart finishes", async () => {
+    const { connect, members, web } = fixture();
+    mocks.version.mockResolvedValue({ ApiVersion: "1.45" });
+    members.add("web-peer");
+    const restarted = deferred();
+    web.restart.mockReturnValue(restarted.promise);
+    const { restartWebPeerOffComputerNetworks } = await import("./networks.js");
+
+    const moving = restartWebPeerOffComputerNetworks("web-peer");
+    await flush();
+    expect((await openScreen()).status).toBe(200);
+    expect(connect).toHaveBeenCalledWith({ Container: "supervisor-peer" });
+    expect(connect).not.toHaveBeenCalledWith({ Container: "web-peer" });
+
+    restarted.resolve();
+    await moving;
+    expect((await openScreen()).status).toBe(200);
+    expect(connect).toHaveBeenCalledWith({ Container: "web-peer" });
+  });
+
+  it("restarts a web container whose start event shows it on a computer network", async () => {
+    const { members, web } = fixture();
+    members.add("web-peer");
+    mocks.listContainers.mockResolvedValue([]);
+    mocks.getEvents.mockResolvedValue(Readable.from([startEvent]));
+    const { followWebPeerStarts } = await import("./networks.js");
+
+    await followWebPeerStarts(webLabels);
+    await flush();
+
+    expect(mocks.getEvents).toHaveBeenCalledWith({
+      filters: { type: ["container"], event: ["start"], label: webLabels },
+    });
+    expect(web.restart).toHaveBeenCalledTimes(1);
+  });
+
+  it("checks running web containers when it subscribes, for starts nobody watched", async () => {
+    const { members, web } = fixture();
+    members.add("web-peer");
+    mocks.getEvents.mockResolvedValue(Readable.from([]));
+    const { followWebPeerStarts } = await import("./networks.js");
+
+    await followWebPeerStarts(webLabels);
+
+    expect(mocks.listContainers).toHaveBeenCalledWith({ filters: { label: webLabels } });
+    expect(web.restart).toHaveBeenCalledTimes(1);
   });
 });

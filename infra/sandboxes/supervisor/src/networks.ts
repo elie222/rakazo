@@ -1,8 +1,10 @@
-import { retry } from "@rakazo/core";
+import { createInterface } from "node:readline";
+import { abortableDelay, retry, retryDelayMs } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
 import type Docker from "dockerode";
 import {
   ADDRESS_POOL_EXHAUSTED_MESSAGE,
+  COMPUTER_NETWORK_PREFIX,
   computerBridgeNameFor,
   computerNetworkCreateOptions,
   computerNetworkNameFor,
@@ -56,19 +58,84 @@ export function computerNetworkName(botId: string, info: Docker.ContainerInspect
   return computerNetworkNameFor(botId);
 }
 
+function composeWebLabels(info: Docker.ContainerInspectInfo) {
+  const project = info.Config.Labels?.["com.docker.compose.project"];
+  return project
+    ? [`com.docker.compose.project=${project}`, "com.docker.compose.service=web"]
+    : undefined;
+}
+
 async function composeScreenPeerIds(info: Docker.ContainerInspectInfo) {
   const peerIds = new Set([info.Id]);
-  const project = info.Config.Labels?.["com.docker.compose.project"];
-  if (project) {
-    const webContainers = await docker.listContainers({
-      all: true,
-      filters: {
-        label: [`com.docker.compose.project=${project}`, "com.docker.compose.service=web"],
-      },
-    });
+  const label = composeWebLabels(info);
+  if (label) {
+    const webContainers = await docker.listContainers({ all: true, filters: { label } });
     for (const container of webContainers) peerIds.add(container.Id);
   }
   return peerIds;
+}
+
+// Docker Desktop publishes the web port to the address the web container has
+// when it starts, which can be its address on a computer network it is still
+// attached to. Removing that network later leaves the published port dead
+// (#8115). So the web container never keeps computer networks across a start:
+// it leaves them and restarts once, and screens rejoin it lazily.
+const restartingWebPeers = new Set<string>();
+
+export async function restartWebPeerOffComputerNetworks(containerId: string) {
+  if (restartingWebPeers.has(containerId)) return;
+  restartingWebPeers.add(containerId);
+  try {
+    const container = docker.getContainer(containerId);
+    const info = await container.inspect();
+    const computerNetworks = Object.keys(info.NetworkSettings.Networks ?? {}).filter((name) =>
+      name.startsWith(COMPUTER_NETWORK_PREFIX),
+    );
+    if (!info.State.Running || computerNetworks.length === 0) return;
+    for (const name of computerNetworks) {
+      await docker
+        .getNetwork(name)
+        .disconnect({ Container: containerId })
+        .catch(ignoreNotConnected);
+    }
+    await container.restart();
+  } finally {
+    restartingWebPeers.delete(containerId);
+  }
+}
+
+// Follows web container starts until Docker ends the stream. Each subscription
+// first checks the running web containers, which covers starts while no
+// supervisor was watching (a host or daemon restart).
+export async function followWebPeerStarts(label: string[]) {
+  const correct = (containerId: string) =>
+    restartWebPeerOffComputerNetworks(containerId).catch((error) => {
+      getLogger().error("web container network repair failed", error);
+    });
+  const events = await docker.getEvents({
+    filters: { type: ["container"], event: ["start"], label },
+  });
+  const running = await docker.listContainers({ filters: { label } });
+  await Promise.all(running.map((container) => correct(container.Id)));
+  for await (const line of createInterface({ input: events })) {
+    const containerId = (JSON.parse(line) as { Actor?: { ID?: string } }).Actor?.ID;
+    if (containerId) void correct(containerId);
+  }
+}
+
+export async function watchWebPeerStarts() {
+  if (screenNetworkMode !== "isolated") return;
+  const runtime = supervisorInfo ?? (await inspectSupervisorContainer());
+  const label = runtime && composeWebLabels(runtime);
+  if (!label) return;
+  for (;;) {
+    const error = await followWebPeerStarts(label).then(
+      () => undefined,
+      (failure: unknown) => failure,
+    );
+    if (error) getLogger().error("web container start watch failed", error);
+    await abortableDelay(retryDelayMs(error, 5_000));
+  }
 }
 
 export async function connectComposeScreenPeers(
@@ -79,7 +146,9 @@ export async function connectComposeScreenPeers(
   const network = docker.getNetwork(networkName);
   const networkInfo = await network.inspect();
   const connectedIds = new Set(Object.keys(networkInfo.Containers ?? {}));
-  const missingPeerIds = [...peerIds].filter((containerId) => !connectedIds.has(containerId));
+  const missingPeerIds = [...peerIds].filter(
+    (containerId) => !connectedIds.has(containerId) && !restartingWebPeers.has(containerId),
+  );
   if (missingPeerIds.length === 0) return;
   let apiVersion = dockerApiVersion;
   if (!apiVersion) {
@@ -114,6 +183,11 @@ export async function inspectNetworkIfPresent(name: string) {
     });
 }
 
+function ignoreNotConnected(error: unknown) {
+  const status = (error as { statusCode?: number })?.statusCode;
+  if (status !== 404 && !/not connected|not found|no such/i.test(String(error))) throw error;
+}
+
 // Rejoins a stopped computer to its network, recreating the network if a stop
 // gave it back. Docker errors surface like any provision failure, so a brief
 // outage cannot cost the computer its container. False means Docker refuses to
@@ -127,12 +201,9 @@ export async function reconnectBotComputer(
   await ensureBotNetwork(botId, owner);
   const network = docker.getNetwork(computerNetworkNameFor(botId));
   if (staleEndpoint) {
-    await network.disconnect({ Container: container.id, Force: true }).catch((error) => {
-      // Already gone is fine. Anything else fails the provision: a stale endpoint
-      // left in place would make the connect below look unattachable.
-      const status = (error as { statusCode?: number })?.statusCode;
-      if (status !== 404 && !/not connected|not found|no such/i.test(String(error))) throw error;
-    });
+    // Anything but already gone fails the provision: a stale endpoint left in
+    // place would make the connect below look unattachable.
+    await network.disconnect({ Container: container.id, Force: true }).catch(ignoreNotConnected);
   }
   return network.connect({ Container: container.id }).then(
     () => true,
