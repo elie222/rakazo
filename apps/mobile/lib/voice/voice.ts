@@ -165,7 +165,7 @@ function changeAudioMode(change: () => Promise<void>): Promise<void> {
 function enterReadAloudAudio(): Promise<void> {
   return changeAudioMode(async () => {
     await activateAudio();
-    if (!onCall) await setAudioModeAsync(READ_ALOUD_AUDIO);
+    if (!onCall && !dictating) await setAudioModeAsync(READ_ALOUD_AUDIO);
   });
 }
 

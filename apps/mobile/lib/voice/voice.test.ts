@@ -1205,6 +1205,15 @@ describe("call audio", () => {
     await setCallAudio(false);
   });
 
+  it("keeps a dictation recording when a reply is read aloud during it", async () => {
+    vi.mocked(Speech.speak).mockImplementation((_text, options) => options?.onDone?.());
+    await setDictationAudio(true);
+    vi.mocked(setAudioModeAsync).mockClear();
+    await speakWithDeviceVoice("Hello");
+    expect(setAudioModeAsync).not.toHaveBeenCalled();
+    await setDictationAudio(false);
+  });
+
   it("keeps a dictation recording when a call ends under it, then releases audio after it", async () => {
     vi.mocked(setIsAudioActiveAsync).mockClear();
     await setDictationAudio(true);
