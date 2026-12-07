@@ -611,6 +611,27 @@ describe("BotSettings description saves", () => {
     expect(notify().getAttribute("aria-checked")).toBe("false");
   });
 
+  it("does not accept a mute a profile save did not send", async () => {
+    await render("Billing", { muted: true });
+    const notify = () =>
+      container.querySelector<HTMLButtonElement>('button[id$="-notify-finish"]')!;
+    const hold = deferred<undefined>();
+    onSave.mockReturnValueOnce(hold.promise);
+    // A description save is already running.
+    await setDescription("Invoices");
+    await act(async () =>
+      descriptionField().dispatchEvent(new FocusEvent("focusout", { bubbles: true })),
+    );
+    // The member unmutes while that save is out; the mute's own save queues behind it and fails.
+    onSave.mockRejectedValueOnce(new Error("offline"));
+    await act(async () => notify().click());
+    expect(notify().getAttribute("aria-checked")).toBe("true");
+    hold.resolve(undefined);
+    await act(flush);
+    // The server still holds the mute the profile save never sent.
+    expect(notify().getAttribute("aria-checked")).toBe("false");
+  });
+
   it("follows a mute made in the chat menu, which leaves the bot's updatedAt alone", async () => {
     await render();
     const notify = () =>

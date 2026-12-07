@@ -472,7 +472,11 @@ export function BotSettings({
       acceptedAutomatic.current = {
         color: nextColor,
         avatarSet: nextAvatarSet,
-        notifyOnFinish: nextNotify,
+        // Only a save that sent the switch makes the shown value the server's.
+        notifyOnFinish:
+          patchOverrides?.notifyOnFinish !== undefined
+            ? nextNotify
+            : acceptedAutomatic.current.notifyOnFinish,
       };
       if (nextName) savedNameRef.current = nextName;
       savedDescriptionRef.current = nextDescription;
