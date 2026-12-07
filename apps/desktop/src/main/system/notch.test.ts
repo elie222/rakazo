@@ -83,6 +83,9 @@ it("keeps a photo thumbnail and a shape, and refuses a photo that is too big", (
   const color = (value: string) => [{ ...row, avatar: { ...avatar, color: value } }];
   expect(parseNotchState({ count: 1, waiting: 0, rows: color(photo) })).not.toBeNull();
   expect(parseNotchState({ count: 1, waiting: 0, rows: color("#A97EFE::shape_3") })).not.toBeNull();
+  expect(
+    parseNotchState({ count: 1, waiting: 0, rows: color("#A97EFE::shape_1234") }),
+  ).not.toBeNull();
   const big = `data:image/webp;base64,${"A".repeat(40_001)}`;
   expect(parseNotchState({ count: 1, waiting: 0, rows: color(big) })).toBeNull();
 });
@@ -170,7 +173,7 @@ it("closes the Notch with the app window that macOS keeps warm, and brings it ba
   const set = mocks.handlers.get("desktop.notch.set");
   const appWindow = Object.assign(new EventEmitter(), { isVisible: () => true });
   const sender = Object.assign(new EventEmitter(), { isDestroyed: () => false, appWindow });
-  const state = { count: 1, waiting: 0, rows: [row] };
+  const state = { count: 1, waiting: 1, rows: [row], alert: "bot:a" };
   const first = mocks.windows.length;
   set?.({ sender }, state);
   expect(mocks.windows).toHaveLength(first + 1);
@@ -188,8 +191,34 @@ it("closes the Notch with the app window that macOS keeps warm, and brings it ba
     webContents: EventEmitter & { send: Mock };
   };
   shown.webContents.emit("did-finish-load");
-  expect(shown.webContents.send).toHaveBeenCalledWith(
-    "desktop.notch.state",
-    expect.objectContaining({ count: 2 }),
-  );
+  const [, sent] =
+    shown.webContents.send.mock.calls.find(([channel]) => channel === "desktop.notch.state") ?? [];
+  // The rows come back; the alert, which was for then, does not.
+  expect(sent).toMatchObject({ count: 2 });
+  expect(sent).not.toHaveProperty("alert");
+});
+
+it("waits a moment before closing on a null, so a Space switch does not blink it", () => {
+  vi.useFakeTimers();
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  const platform = process.platform;
+  Object.defineProperty(process, "platform", { value: "darwin", configurable: true });
+  onTestFinished(() => {
+    Object.defineProperty(process, "platform", { value: platform });
+  });
+  registerDesktopNotch(() => undefined);
+  const set = mocks.handlers.get("desktop.notch.set");
+  const sender = Object.assign(new EventEmitter(), { isDestroyed: () => false });
+  const state = { count: 1, waiting: 0, rows: [row] };
+  const first = mocks.windows.length;
+  set?.({ sender }, state);
+  set?.({ sender }, null);
+  set?.({ sender }, state);
+  vi.advanceTimersByTime(5000);
+  expect(mocks.windows[first]?.destroy).not.toHaveBeenCalled();
+  set?.({ sender }, null);
+  vi.advanceTimersByTime(5000);
+  expect(mocks.windows[first]?.destroy).toHaveBeenCalledTimes(1);
 });

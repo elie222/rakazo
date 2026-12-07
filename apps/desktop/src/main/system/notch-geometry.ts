@@ -1,14 +1,10 @@
+import type { DesktopNotchEdge } from "@rakazo/contracts";
+
 /** A screen's rectangle in points, as Electron reports it. */
 export type Bounds = { x: number; y: number; width: number; height: number };
 
 /** The physical notch of a Mac display, in points. */
-export type NotchSize = { width: number; height: number };
-
-/** The kind of top edge the Notch hangs from: a physical notch, a plain screen edge, or the Windows taskbar side. */
-export type NotchEdge =
-  | { kind: "notch"; notch: NotchSize }
-  | { kind: "plain" }
-  | { kind: "windows" };
+type NotchSize = Extract<DesktopNotchEdge, { kind: "notch" }>["notch"];
 
 /**
  * The notch probe: one line of JavaScript for macOS's own `osascript`, printing JSON with every
@@ -59,7 +55,11 @@ export function notchFrom(output: string, bounds: Bounds): NotchSize | null {
 }
 
 /** The edge on a display: Windows and Linux never read a notch; a Mac without one is plain. */
-export function edgeFor(platform: NodeJS.Platform, output: string, bounds: Bounds): NotchEdge {
+export function edgeFor(
+  platform: NodeJS.Platform,
+  output: string,
+  bounds: Bounds,
+): DesktopNotchEdge {
   if (platform === "win32") return { kind: "windows" };
   const notch = platform === "darwin" ? notchFrom(output, bounds) : null;
   return notch ? { kind: "notch", notch } : { kind: "plain" };

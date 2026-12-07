@@ -34,16 +34,18 @@ export function useDesktopNotch({
   const enabled = Boolean(notch && userId && spaceId && turnedOn);
   // The Activity page reads the same query, so realtime already keeps it fresh.
   const queries = useSpaceQueries();
-  const { data, isPending } = useQuery({
+  const { data, isPending, isError } = useQuery({
     ...queries.runs.list.queryOptions({ input: { filter: "active" } }),
     enabled,
   });
   // A Pose or a photo thumbnail arriving later is a new state.
   const [revision, refresh] = useReducer((count: number) => count + 1, 0);
-  // Every chat that needed the user in the last state, the rows past the eighth too.
-  const previous = useRef<ReadonlySet<string> | null>(null);
+  // Every chat that needed the user in the last state, the rows past the eighth too, and the open
+  // Space it was read with: another Space reads its chats differently, so it is no baseline.
+  const previous = useRef<{ spaceId: string; waiting: ReadonlySet<string> } | null>(null);
   const composed = useMemo(() => {
-    if (!enabled || !data || !spaceId) return null;
+    // When the open Space's list cannot be read, the other Spaces still show, and nothing alerts.
+    if (!enabled || !spaceId || (!data && !isError)) return null;
     const known = new Map<
       string,
       { color: string; avatarSet?: Bot["avatarSet"]; status: string }
@@ -61,7 +63,7 @@ export function useDesktopNotch({
     }
     const watched = new Map<string, { status: string; pose: string }>();
     const { state, waiting } = notchState({
-      active: data.runs,
+      active: data?.runs ?? [],
       bots,
       groups,
       spaceId,
@@ -82,11 +84,15 @@ export function useDesktopNotch({
           pose,
         };
       },
-      previous: previous.current,
+      previous: data && previous.current?.spaceId === spaceId ? previous.current.waiting : null,
     });
-    return { state: { ...state, locale: i18n.locale }, waiting, watched };
+    return {
+      state: { ...state, locale: i18n.locale },
+      baseline: data ? { spaceId, waiting } : null,
+      watched,
+    };
     // `revision` stands for the thumbnails that were not ready the last time.
-  }, [enabled, data, bots, groups, spaceId, spaces, now, t, i18n.locale, revision]);
+  }, [enabled, data, isError, bots, groups, spaceId, spaces, now, t, i18n.locale, revision]);
   // The Pose of a bot in the Notch changes without the lists changing.
   const watched = useRef(composed?.watched);
   watched.current = composed?.watched;
@@ -113,7 +119,8 @@ export function useDesktopNotch({
   }, [notch]);
   useEffect(() => {
     // What the next state is compared with: nothing before the first, so none alerts.
-    previous.current = composed?.waiting ?? null;
+    if (composed === null) previous.current = null;
+    else if (composed.baseline) previous.current = composed.baseline;
     const key = JSON.stringify(state);
     if (!notch || loading || sent.current === key) return;
     sent.current = key;

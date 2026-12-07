@@ -1,24 +1,25 @@
 import { execFile } from "node:child_process";
 import path from "node:path";
-import type { DesktopNotchAvatar, DesktopNotchState } from "@rakazo/contracts";
+import type { DesktopNotchAvatar, DesktopNotchEdge, DesktopNotchState } from "@rakazo/contracts";
 import { bestEffort } from "@rakazo/logging";
 import type { WebContents } from "electron";
 import { app, BrowserWindow, screen } from "electron";
 import { desktop } from "../desktop-state.js";
 import { handleIpc } from "../ipc/ipc.js";
-import type { NotchEdge } from "./notch-geometry.js";
 import { edgeFor, NOTCH_PROBE, pickDisplayId, topCenter } from "./notch-geometry.js";
 
 // Room for the open list, its ears and its shadow; the shape is drawn inside it.
 const SIZE = { width: 520, height: 480 };
 const FOLLOW_DELAY_MS = 150;
+// A Space switch remounts the page's shell, which says null before the next Space says its state.
+const HIDE_DELAY_MS = 2000;
 const MAX_ROWS = 8;
 const MAX_MEMBERS = 3;
 const MAX_TEXT = 200;
 // A photo arrives as a thumbnail of a few KB; this keeps a malformed one from filling the page.
 const MAX_AVATAR_COLOR = 40_000;
 const AVATAR_COLOR =
-  /^(?:#(?:[0-9a-f]{3}|[0-9a-f]{6})(?:::shape_\d{1,3})?|data:image\/(?:png|jpeg|webp|gif);base64,[A-Za-z0-9+/]+={0,2})?$/i;
+  /^(?:#(?:[0-9a-f]{3}|[0-9a-f]{6})(?:::shape_\d+)?|data:image\/(?:png|jpeg|webp|gif);base64,[A-Za-z0-9+/]+={0,2})?$/i;
 
 const isCount = (value: unknown): value is number =>
   typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= 9999;
@@ -136,11 +137,11 @@ function createNotchWindow() {
   return win;
 }
 
-/** What `osascript` says of the screens; empty when it fails, which reads as no notch. */
+/** What `osascript` says of the screens. */
 function probeNotch(): Promise<string> {
-  return new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
     execFile("osascript", NOTCH_PROBE, { timeout: 3000 }, (error, stdout) =>
-      resolve(error ? "" : stdout.trim()),
+      error ? reject(error) : resolve(stdout.trim()),
     );
   });
 }
@@ -157,7 +158,7 @@ export function registerDesktopNotch(reveal: () => void) {
   // The display the Notch is on, the last notch probe, and the edge the page was told about.
   let displayId: number | null = null;
   let probed = "";
-  let edge: NotchEdge = { kind: process.platform === "win32" ? "windows" : "plain" };
+  let edge: DesktopNotchEdge = { kind: process.platform === "win32" ? "windows" : "plain" };
 
   // Puts the window at the top center of the app window's display and tells the page its edge.
   const place = () => {
@@ -187,9 +188,16 @@ export function registerDesktopNotch(reveal: () => void) {
     if (loaded) win.webContents.send("desktop.notch.edge", edge);
   };
 
+  // A probe that fails is logged by its caller and reads as no notch.
   const reprobe = async () => {
-    if (process.platform === "darwin") probed = await probeNotch();
-    place();
+    try {
+      if (process.platform === "darwin") {
+        probed = "";
+        probed = await probeNotch();
+      }
+    } finally {
+      place();
+    }
   };
 
   // Followed only while a Notch window exists: the app window's display is read again once it
@@ -238,7 +246,9 @@ export function registerDesktopNotch(reveal: () => void) {
     win = null;
     desktop.notchWindow = null;
   };
+  let hiding: NodeJS.Timeout | undefined;
   const hide = () => {
+    clearTimeout(hiding);
     latest = null;
     close();
   };
@@ -308,7 +318,11 @@ export function registerDesktopNotch(reveal: () => void) {
       };
       const shown = () => {
         away = false;
-        if (latest !== null) present(latest);
+        if (latest === null) return;
+        // The alert was for then: the window back shows the rows, it does not alert again.
+        const { alert: _alert, ...rows } = latest;
+        latest = rows;
+        present(latest);
       };
       away = appWindow?.isVisible() === false;
       appWindow?.on("close", closed);
@@ -323,9 +337,12 @@ export function registerDesktopNotch(reveal: () => void) {
       };
     }
     if (state === null) {
-      hide();
+      clearTimeout(hiding);
+      if (raw !== null) hide();
+      else hiding = setTimeout(hide, HIDE_DELAY_MS);
       return raw === null;
     }
+    clearTimeout(hiding);
     latest = state;
     if (!away) present(state);
     return true;

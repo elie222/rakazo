@@ -16,7 +16,7 @@ type NotchRow = DesktopNotchState["rows"][number];
  * The Notch lists the chats the Activity page calls Working or Needs attention, across every Space:
  * one row per chat, snoozed chats left out, Needs you first and then the newest work.
  * The open Space comes from `active` (runs.list, which already leaves out background work, and a
- * group is one row, "<bot>: <prompt>"). Other Spaces come from their bots' status, which cannot
+ * group is one row, "<bot>: <prompt>"). Other Spaces come from their bots' direct chat status, which cannot
  * tell background work apart, has no group status and no run time; their rows carry `spaceName`
  * and, while working, the Space name as the line, and keep the sidebar's order after the open
  * Space's. `waitingLine` and `lineOf` supply the page's own wording, `avatarOf` each bot's avatar
@@ -47,6 +47,7 @@ export function notchState({
     bots: readonly (SpaceChat & {
       name: string;
       status: string;
+      threadStatus?: string;
     })[];
   }[];
   now: number;
@@ -77,10 +78,13 @@ export function notchState({
       since: run.updatedAt,
     };
   });
+  // A bot's own `status` counts its group work too; the row opens its direct chat, so that
+  // chat's status alone counts.
   const other = spaces
     .filter((space) => space.id !== spaceId)
     .flatMap((space) =>
       space.bots
+        .map((bot) => ({ ...bot, status: bot.threadStatus ?? "idle" }))
         .filter(
           (bot) =>
             (isRunWorking(bot.status) || isRunWaitingOnUser(bot.status)) && !chatSnoozed(bot, now),

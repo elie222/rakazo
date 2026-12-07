@@ -24,6 +24,7 @@ const away = (id: string, status: string, updatedAt = new Date(now).toISOString(
   id,
   name: `Away ${id}`,
   status,
+  threadStatus: status,
   updatedAt,
   unread: false,
   ...extra,
@@ -209,4 +210,13 @@ it("cuts a long group prompt so the desktop app accepts the row", () => {
   const [row] = notch([long]).rows;
   expect(row?.prompt).toHaveLength(160);
   expect(row?.line).toBe(row?.prompt);
+});
+
+it("leaves out a bot in another Space whose work is in a group, not in its own chat", () => {
+  const state = notch(
+    [],
+    [],
+    elsewhere(away("grouped", "waiting_input", undefined, { threadStatus: "idle" })),
+  );
+  expect(state.rows).toEqual([]);
 });

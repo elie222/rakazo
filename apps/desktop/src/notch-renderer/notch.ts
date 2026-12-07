@@ -151,7 +151,6 @@ function alertView(row: Row) {
   const text = make("div");
   text.append(title, make("div", "line", row.prompt ?? ""));
   if (row.spaceName) text.append(make("div", "space", row.spaceName));
-  root.onclick = () => open(row);
   root.append(avatar(row, 48, true), text);
   return root;
 }
@@ -166,7 +165,14 @@ function render() {
     return;
   }
   const alertRow =
-    alerting === null ? undefined : state.rows.find((row) => row.chatKey === alerting);
+    alerting === null
+      ? undefined
+      : state.rows.find((row) => row.chatKey === alerting && row.status === "waiting");
+  // The chat no longer needs the user (answered, or gone): its alert ends early.
+  if (alerting !== null && !alertRow) {
+    alerting = null;
+    clearTimeout(alertTimer);
+  }
   const next: NotchView = hovered ? "list" : alertRow ? "alert" : "compact";
   const shape = notchShape(edge, next);
   used = new Set();
