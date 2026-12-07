@@ -102,7 +102,11 @@ export function activityAlertsEnabled(
     ? row.bot.thread?.reads[0]?.muted
     : undefined;
   const mutedChoice = row.thread.reads[0]?.muted ?? botChatChoice ?? null;
-  const mutedByDefault = chatMutedByDefault(row.bot, row.thread.groupId);
+  // A routine's own switch decides its failures: opted in, it speaks even on a silent bot.
+  const mutedByDefault =
+    row.status === "failed" && row.routine?.notify === true
+      ? false
+      : chatMutedByDefault(row.bot, row.thread.groupId);
   if (!needsAttention(row.status)) return !(mutedChoice ?? mutedByDefault);
   if (row.userId !== viewerId) return false;
   // A routine's own switch decides on its failures, as it does for the push.

@@ -178,6 +178,13 @@ describe("run activity notification preference", () => {
     expect(
       activityAlertsEnabled(row({ status: "completed", routine: { notify: false } }), "user-1"),
     ).toBe(true);
+    // Opted in, a routine's failure speaks even on a bot that is silent by default.
+    expect(
+      activityAlertsEnabled(
+        row({ status: "failed", routine: { notify: true }, bot: off }),
+        "user-1",
+      ),
+    ).toBe(true);
   });
 
   it("inherits the bot chat's mute for a connected conversation only", () => {
