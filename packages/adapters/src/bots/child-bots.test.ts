@@ -607,7 +607,7 @@ describe("destroyBot", () => {
 
   it("deletes the waiting one-time answer of a run it cancels", async () => {
     const deleteSecrets = vi.fn().mockResolvedValue({ count: 1 });
-    const transaction = vi.fn(async (callback: (tx: unknown) => Promise<void>) =>
+    const deletion = async (callback: (tx: unknown) => Promise<void>) =>
       callback({
         $queryRaw: vi.fn().mockResolvedValue([{ id: "bot-1" }]),
         chatGroup: {
@@ -635,8 +635,12 @@ describe("destroyBot", () => {
         $executeRaw: vi.fn().mockResolvedValue(1),
         botDeletion: { create: vi.fn().mockResolvedValue({}) },
         bot: { delete: vi.fn().mockResolvedValue({}) },
-      }),
-    );
+      });
+    // The first transaction cancels the bot's runs on the root client; the second deletes the bot.
+    const transaction = vi
+      .fn()
+      .mockImplementationOnce(async (callback: (tx: unknown) => Promise<void>) => callback(prisma))
+      .mockImplementation(deletion);
     const prisma = {
       computer: { findUnique: vi.fn().mockResolvedValue(null) },
       run: {

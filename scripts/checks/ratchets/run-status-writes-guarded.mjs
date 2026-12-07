@@ -22,8 +22,9 @@ export function count(text) {
     const data = objectAfter(args, "data");
     if (!data || !/(?:^|[{,\s])status\s*[:,}]/.test(data)) continue;
     const where = objectAfter(args, "where");
-    // A `where` built elsewhere is not read here.
-    if (where === undefined || /(?:^|[{,\s])status\b/.test(where)) continue;
+    // A `where` built elsewhere is not read here, but a write with no `where` at all is a hit.
+    if (where === undefined && /(?:^|[{,\s])where\b/.test(args)) continue;
+    if (where !== undefined && /(?:^|[{,\s])status\b/.test(where)) continue;
     hits.push(hitAt(text, match.index));
   }
   return hits;
