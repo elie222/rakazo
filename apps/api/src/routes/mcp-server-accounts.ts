@@ -232,6 +232,8 @@ export type McpAccountMove = {
   revision: number;
   secretId: string | null;
   ciphertext: string | null;
+  /** The address it moves to. */
+  endpoint: string | null;
   data: Prisma.McpServerUncheckedUpdateInput;
   stored: { id: string; ciphertext: string } | null;
   clearing: boolean;
@@ -256,14 +258,27 @@ const ownAccountSecret = (actor: Actor, id: string) => ({
   organizationId: null,
 });
 
+const ACCOUNT_ADDRESS_CHANGED = "This server's address changed. Reopen the account and try again.";
+
 /** An account's save keeps the address its server gives it: a form opened before the server moved
- * still sends the old one, which is no attempt to change it. */
+ * still sends the old one, which is no attempt to change it. Credentials typed into that form were
+ * meant for the old address, so they are refused rather than sent to the new one. */
 export function withAccountAddress<Config extends McpServerConfigInput>(
-  existing: Pick<McpServerRow, "accountOfId" | "transport" | "endpoint">,
+  existing: Pick<McpServerRow, "accountOfId" | "transport" | "endpoint" | "oauthClientRefId">,
   config: Config,
 ): Config {
   if (!existing.accountOfId || !existing.endpoint || config.transport === "stdio") return config;
   const transport = existing.transport as "streamable_http" | "sse";
+  const moved =
+    config.transport !== transport ||
+    !URL.canParse(config.endpoint) ||
+    new URL(config.endpoint).href !== new URL(existing.endpoint).href;
+  const credentials =
+    Object.values(config.headers ?? {}).some(Boolean) ||
+    Boolean(config.oauthClient) ||
+    Boolean(config.newOAuthClient) ||
+    Boolean(config.oauthClientRefId && config.oauthClientRefId !== existing.oauthClientRefId);
+  if (moved && credentials) throw new ClientError("CONFLICT", ACCOUNT_ADDRESS_CHANGED);
   return { ...config, transport, endpoint: existing.endpoint };
 }
 
@@ -363,6 +378,7 @@ export async function prepareMoves(
         revision: account.revision,
         secretId: account.secretId,
         ciphertext: account.secret?.ciphertext ?? null,
+        endpoint: next.endpoint,
         stored,
         clearing: store && !stored,
         data: {
@@ -501,6 +517,24 @@ async function moveAccounts(
       );
     });
   if (!unchanged) return null;
+  // A saved client no sign-in has bound yet would bind to the new address's issuer, which never
+  // issued it, so a move detaches it as it drops an unbound typed-in client.
+  const linked = current.flatMap((account) => {
+    const move = moves.find((candidate) => candidate.id === account.id)!;
+    return account.oauthClientRefId && !sameAddress(account.endpoint, move.endpoint)
+      ? [account.oauthClientRefId]
+      : [];
+  });
+  const unbound = new Set(
+    linked.length
+      ? (
+          await tx.mcpOAuthClient.findMany({
+            where: { id: { in: linked }, authorizationServer: null },
+            select: { id: true },
+          })
+        ).map((client) => client.id)
+      : [],
+  );
   const moved: McpServerRow[] = [];
   for (const move of moves) {
     const account = current.find((candidate) => candidate.id === move.id)!;
@@ -522,6 +556,9 @@ async function moveAccounts(
         data: {
           ...move.data,
           ...(move.stored ? { secretId: move.stored.id } : move.clearing ? { secretId: null } : {}),
+          ...(account.oauthClientRefId && unbound.has(account.oauthClientRefId)
+            ? { oauthClientRefId: null }
+            : {}),
         },
       }),
     );
@@ -529,4 +566,10 @@ async function moveAccounts(
       await tx.secret.deleteMany({ where: ownAccountSecret(actor, move.secretId) });
   }
   return moved;
+}
+
+function sameAddress(current: string | null, next: string | null): boolean {
+  return current && next && URL.canParse(current) && URL.canParse(next)
+    ? new URL(current).href === new URL(next).href
+    : current === next;
 }

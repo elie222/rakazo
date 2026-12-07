@@ -783,6 +783,11 @@ describe.skipIf(!enabled)("MCP server accounts (PostgreSQL)", () => {
         name: "Work",
         oauthClient: { clientId: "work-client" },
       });
+      const home = await rpc.mcp.servers.addAccount({
+        id: drive.id,
+        name: "Home",
+        newOAuthClient: { name: "Home client", clientId: "home-client" },
+      });
       // The account signed in: its client is bound to the authorization server that issued it.
       const stored = await secrets.put(
         JSON.stringify({
@@ -830,8 +835,22 @@ describe.skipIf(!enabled)("MCP server accounts (PostgreSQL)", () => {
         },
       });
       expect(await prisma.secret.count({ where: { id: stored.id } })).toBe(0);
+      // A saved client no sign-in has bound would meet the new address's issuer first: the account
+      // lets go of it, and the client stays for the member's other servers.
+      expect(await prisma.mcpServer.findUniqueOrThrow({ where: { id: home.id } })).toMatchObject({
+        endpoint: "https://files.example.test/mcp",
+        oauthClientRefId: null,
+      });
+      expect(await prisma.mcpOAuthClient.count({ where: { name: "Home client" } })).toBe(1);
 
-      // A form opened before the move still sends the old address; the account keeps its server's.
+      // Credentials typed into a form opened before the move were meant for the old address.
+      await expect(
+        rpc.mcp.servers.update({
+          id: work.id,
+          config: { ...config, slug: work.slug, headers: { Authorization: "Bearer old" } },
+        }),
+      ).rejects.toMatchObject({ code: "CONFLICT" });
+      // Without any, such a form still saves; the account keeps its server's address.
       const renamed = await rpc.mcp.servers.update({
         id: work.id,
         config: { ...config, slug: work.slug, name: "Drive (Office)" },
