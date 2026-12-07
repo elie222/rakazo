@@ -29,9 +29,6 @@ export function mountAuthCapabilities(
 ) {
   const setupAvailability = cacheFirstAccountAvailability(() => firstAccountAvailable(prisma));
   app.get("/api/auth/capabilities", async (c) => {
-    const registrationOpen = env.desktopStackToken
-      ? auth.registrationOpen(c.req.raw.headers)
-      : undefined;
     return c.json({
       sso: env.oidc
         ? { name: env.oidc.name, availability: auth.ssoAvailability() ?? "checking" }
@@ -42,7 +39,7 @@ export function mountAuthCapabilities(
       resetUrl:
         env.passwordAuth !== false && email ? new URL("/reset-password", env.webOrigin).href : null,
       emailCode: auth.emailCodeSignIn,
-      registrationOpen: env.firstAccountSetup ? false : registrationOpen,
+      registrationOpen: env.firstAccountSetup ? false : auth.registrationOpen(c.req.raw.headers),
       firstAccountSetup: env.firstAccountSetup ? await setupAvailability.read() : undefined,
       billing: Boolean(billing),
       passkeyRpId: auth.passkeyRpId,
