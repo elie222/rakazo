@@ -14,8 +14,10 @@ export function taskTarget(chat: Target | undefined, task: Pick<TaskThread, "bot
   return botId ? { botId } : undefined;
 }
 
-/** What each file already uploaded to, so a reply that failed after its uploads reuses them. */
-const uploaded = new WeakMap<File, { chat: string; artifactId: string }>();
+const chatKey = (target: Target) => ("groupId" in target ? target.groupId : target.botId);
+
+/** Names each file's upload, so a retried reply asks the server for the artifact it already made. */
+const uploadIds = new WeakMap<File, string>();
 
 /**
  * Sends a message from the tasks panel: its files go up first, as the chat's composer sends
@@ -29,22 +31,17 @@ export async function sendTaskMessage(
 ) {
   const artifactIds: string[] = [];
   for (const picked of input.files) {
-    const chat = JSON.stringify(target);
-    const done = uploaded.get(picked);
-    if (done?.chat === chat) {
-      artifactIds.push(done.artifactId);
-      continue;
-    }
     const mimeType = inferAttachmentMimeType(picked.name, picked.type);
     if (!mimeType) throw new Error(`Unsupported file type: ${picked.name}`);
     const file = await prepareImage(picked);
+    const uploadId = uploadIds.get(picked) ?? newClientId();
+    uploadIds.set(picked, uploadId);
     const artifact = await uploadArtifactFile(
       target,
       file,
-      { name: picked.name, mimeType, clientNonce: newClientId() },
+      { name: picked.name, mimeType, clientNonce: `task-reply:${chatKey(target)}:${uploadId}` },
       spaceId,
     );
-    uploaded.set(picked, { chat, artifactId: artifact.id });
     artifactIds.push(artifact.id);
   }
   await rpc.threads.send({

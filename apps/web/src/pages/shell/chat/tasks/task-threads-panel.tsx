@@ -1,4 +1,5 @@
 import { Plural, Trans, useLingui } from "@lingui/react/macro";
+import { useNow } from "@rakazo/chat-ui/hooks";
 import { BotAvatar, OptionSelect, SectionHeading } from "@rakazo/ui-web";
 import { cn } from "@rakazo/ui-web/lib/utils";
 import { ChevronDown, Search, X } from "lucide-react";
@@ -103,7 +104,8 @@ function TaskThreadList({
   const [query, setQuery] = useState("");
   const [botId, setBotId] = useState("");
   const [showFinished, setShowFinished] = useState(false);
-  const now = useMemo(() => fixedNow ?? new Date(), [fixedNow]);
+  const clock = useNow(fixedNow ? null : 60_000);
+  const now = useMemo(() => fixedNow ?? new Date(clock), [fixedNow, clock]);
   const locale = i18n.locale || "en";
   const needle = query.trim().toLocaleLowerCase(locale);
   // Only bots that have tasks here are offered, in the chat's own order.

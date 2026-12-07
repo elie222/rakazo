@@ -967,4 +967,28 @@ describe("a task's cards and replies", () => {
     expect(view.get("task-thread-resolve")?.textContent).toBe("Mark done");
     view.unmount();
   });
+
+  it("tells the reader in a toast when stopping a task fails", async () => {
+    toastError.mockClear();
+    const onStop = vi.fn(async () => {
+      throw new Error("offline");
+    });
+    const view = mount(
+      <TaskThreadsPanel
+        {...panel}
+        tasks={collectTaskThreads([running])}
+        selectedId="a"
+        onStop={onStop}
+      />,
+    );
+    flushSync(() =>
+      view.container.querySelector<HTMLButtonElement>('button[aria-label="More"]')?.click(),
+    );
+    const stop = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
+      (item) => item.textContent === "Stop task",
+    );
+    flushSync(() => stop?.click());
+    await vi.waitFor(() => expect(toastError).toHaveBeenCalledOnce());
+    view.unmount();
+  });
 });

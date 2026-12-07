@@ -81,7 +81,7 @@ describe("taskTarget", () => {
 });
 
 describe("sendTaskMessage retries", () => {
-  it("does not upload a file again when the reply failed after it went up", async () => {
+  it("asks for the same upload again when a reply is retried, so the server returns the artifact it made", async () => {
     uploadArtifactFile.mockClear();
     const send = vi
       .fn()
@@ -93,7 +93,9 @@ describe("sendTaskMessage retries", () => {
       sendTaskMessage(rpc, { botId: "b" }, { text: "Here", files: [file] }, null),
     ).rejects.toThrow("offline");
     await sendTaskMessage(rpc, { botId: "b" }, { text: "Here", files: [file] }, null);
-    expect(uploadArtifactFile).toHaveBeenCalledOnce();
+    const nonces = uploadArtifactFile.mock.calls.map((call) => (call as unknown[])[2]);
+    expect(nonces).toHaveLength(2);
+    expect(nonces[0]).toEqual(nonces[1]);
     expect(send).toHaveBeenLastCalledWith(expect.objectContaining({ artifactIds: ["artifact-1"] }));
   });
 });

@@ -300,7 +300,10 @@ export function TaskThreadView({
                 disabled={stopping}
                 onClick={() => {
                   setStopping(true);
-                  onStop(task).catch(() => setStopping(false));
+                  onStop(task).catch((error: unknown) => {
+                    setStopping(false);
+                    toast.error(errorText(error, t`Couldn't stop the task`));
+                  });
                 }}
               >
                 <Trans>Stop task</Trans>
