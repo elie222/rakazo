@@ -1,4 +1,5 @@
 import { t } from "@lingui/core/macro";
+import type { RakazoDesktop } from "@rakazo/contracts";
 import { newClientId } from "@rakazo/core";
 import { desktopBridge } from "../platform/desktop";
 
@@ -6,6 +7,7 @@ type SsoResult = {
   data: { url?: string } | null;
   error: { message?: string; code?: string } | null;
 };
+type Begin = (disableRedirect: boolean, callbackURL: (url: string) => string) => Promise<SsoResult>;
 
 export const SSO_CALLBACK_PATH = "/sso/callback";
 const SSO_CHANNEL = "rakazo-sso-oauth";
@@ -40,19 +42,55 @@ export function completeSsoCallback(): boolean {
   return true;
 }
 
-/** Stops a desktop sign-in popup still open, so it cannot finish after the page moved on. */
+/** Stops a desktop sign-in still open, so it cannot finish after the page moved on. */
 export function cancelSsoFlow(): void {
   cancelActiveAttempt?.();
 }
 
-/** Named Electron popups share the app session; normal browsers use Better Auth's redirect. */
+/** The provider's authorization page; only an HTTPS provider may host one. */
+function authorizationTarget(result: SsoResult): URL {
+  let target: URL;
+  try {
+    target = new URL(result.data?.url ?? "");
+  } catch {
+    throw new Error(t`Could not continue`);
+  }
+  if (target.protocol !== "https:" && target.origin !== window.location.origin)
+    throw new Error(t`Could not continue`);
+  return target;
+}
+
+/** The app page a finished sign-in names, when it is one this flow may end on. */
+function returnedTarget(href: string, callbacks: readonly URL[]): URL | null {
+  let returned: URL;
+  try {
+    returned = new URL(href);
+  } catch {
+    return null;
+  }
+  if (returned.origin !== window.location.origin) return null;
+  return callbacks.some(
+    (callback) => callback.origin === returned.origin && callback.pathname === returned.pathname,
+  )
+    ? returned
+    : null;
+}
+
+/**
+ * Desktop runs the provider's page in the user's browser, where its passkey prompt can complete;
+ * older desktop releases use a named popup that shares the app session. Normal browsers use
+ * Better Auth's redirect.
+ */
 export async function runSsoFlow(
-  begin: (disableRedirect: boolean, callbackURL: (url: string) => string) => Promise<SsoResult>,
+  begin: Begin,
   callbackURLs: readonly string[],
 ): Promise<SsoResult> {
-  if (!desktopBridge()) return begin(false, (url) => url);
+  const desktop = desktopBridge();
+  if (!desktop) return begin(false, (url) => url);
   const nonce = newClientId();
   const callbacks = callbackURLs.map((url) => new URL(url, window.location.href));
+  if (desktop.sso) return signInThroughBrowser(desktop.sso, begin, nonce, callbacks);
+  // compat-shim(after v0.22.0): desktop releases without the sso bridge sign in through an in-app popup.
   const callbackURL = (url: string) => {
     const callback = new URL(SSO_CALLBACK_PATH, window.location.origin);
     callback.searchParams.set("nonce", nonce);
@@ -86,14 +124,7 @@ export async function runSsoFlow(
     });
     const result = await Promise.race([begin(true, callbackURL), cancellation, timeout]);
     if (result.error) return result;
-    let target: URL;
-    try {
-      target = new URL(result.data?.url ?? "");
-    } catch {
-      throw new Error(t`Could not continue`);
-    }
-    if (target.protocol !== "https:" && target.origin !== window.location.origin)
-      throw new Error(t`Could not continue`);
+    const target = authorizationTarget(result);
     popup.location.href = target.href;
     // COOP can sever the handle while authentication continues. Retrying
     // cancels this wait; a closed handle is never a success signal.
@@ -110,20 +141,8 @@ export async function runSsoFlow(
             typeof message.url !== "string"
           )
             return;
-          let returned: URL;
-          try {
-            returned = new URL(message.url);
-          } catch {
-            return;
-          }
-          if (
-            returned.origin !== window.location.origin ||
-            !callbacks.some(
-              (callback) =>
-                callback.origin === returned.origin && callback.pathname === returned.pathname,
-            )
-          )
-            return;
+          const returned = returnedTarget(message.url, callbacks);
+          if (!returned) return;
           window.location.assign(returned.href);
           resolve();
         };
@@ -141,5 +160,65 @@ export async function runSsoFlow(
     channel.onmessage = null;
     channel.close();
     if (!cancelled) popup?.close();
+  }
+}
+
+/**
+ * The desktop app sets the session the browser was given, then hands back the page to open.
+ * Only a return for this attempt counts, so a late one from another cannot sign this page in.
+ */
+async function signInThroughBrowser(
+  sso: NonNullable<RakazoDesktop["sso"]>,
+  begin: Begin,
+  nonce: string,
+  callbacks: readonly URL[],
+): Promise<SsoResult> {
+  const callbackURL = (url: string) => {
+    const callback = new URL("rakazo://sso");
+    callback.searchParams.set("nonce", nonce);
+    callback.searchParams.set("returnTo", new URL(url, window.location.href).href);
+    return callback.href;
+  };
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let cancelled = false;
+  let rejectCancellation: (error: Error) => void = () => undefined;
+  const cancellation = new Promise<never>((_resolve, reject) => {
+    rejectCancellation = reject;
+  });
+  const cancel = () => {
+    cancelled = true;
+    rejectCancellation(new Error("SSO attempt replaced"));
+  };
+  cancelActiveAttempt?.();
+  cancelActiveAttempt = cancel;
+  // Subscribe before the browser opens, as the return can arrive at any time.
+  let release: (() => void) | undefined;
+  const returned = new Promise<URL>((resolve) => {
+    release = sso.onComplete((result) => {
+      if (result.nonce !== nonce) return;
+      const page = returnedTarget(result.url, callbacks);
+      if (page) resolve(page);
+    });
+  });
+  try {
+    const timeout = new Promise<never>((_resolve, reject) => {
+      timer = setTimeout(() => reject(new Error(t`Could not continue`)), SSO_TIMEOUT_MS);
+    });
+    const result = await Promise.race([begin(true, callbackURL), cancellation, timeout]);
+    if (result.error) return result;
+    const target = authorizationTarget(result);
+    await Promise.race([sso.open(target.href, nonce), cancellation, timeout]);
+    const page = await Promise.race([returned, cancellation, timeout]);
+    window.location.assign(page.href);
+    return result;
+  } catch (error) {
+    if (cancelled) return { data: null, error: null };
+    throw error;
+  } finally {
+    if (cancelActiveAttempt === cancel) cancelActiveAttempt = undefined;
+    clearTimeout(timer);
+    release?.();
+    // After success the app holds no attempt any more; after anything else, none may linger.
+    void sso.cancel(nonce);
   }
 }

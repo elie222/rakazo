@@ -40,6 +40,13 @@ export interface RakazoDesktopOAuthCallback {
   state?: string;
 }
 
+/** Where a single sign-in the app started in the browser ended: an app page, `error` included. */
+export interface RakazoDesktopSsoResult {
+  nonce: string;
+  /** Same origin as the page that started the sign-in. */
+  url: string;
+}
+
 /**
  * A per-server MCP sign-in window is named this prefix plus its server id, so
  * the desktop shell can give it that server's own browser session.
@@ -246,6 +253,19 @@ export interface RakazoDesktop {
      * Returns an unsubscribe function.
      */
     onCallback: (listener: (callback: RakazoDesktopOAuthCallback) => void) => () => void;
+  };
+  /**
+   * Single sign-on through the user's browser, where an identity provider's passkey prompt can
+   * complete: the in-app popup cannot serve a passkey for a domain other than Rakazo's own.
+   * Absent on older desktop releases, which sign in through the popup.
+   */
+  sso?: {
+    /** Opens the provider's sign-in in the default browser. The result arrives through `onComplete`. */
+    open: (authorizationUrl: string, nonce: string) => Promise<void>;
+    /** Ends the attempt, so a return that arrives afterwards is ignored. */
+    cancel: (nonce: string) => Promise<void>;
+    /** The browser returned to the app with the finished sign-in. Returns an unsubscribe function. */
+    onComplete: (listener: (result: RakazoDesktopSsoResult) => void) => () => void;
   };
 }
 

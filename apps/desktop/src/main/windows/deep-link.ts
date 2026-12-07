@@ -14,6 +14,17 @@ export type ParsedDeepLink = {
   hash: string;
 };
 
+/** A single sign-in the browser finished: the page to open, and the session cookie to set first. */
+export type ParsedSsoLink = {
+  nonce: string;
+  returnTo: string;
+  error: string | null;
+  cookie: string | null;
+};
+
+const SSO_LINK = /^rakazo:\/\/sso(?:[?#].*)?$/i;
+const SSO_NONCE = /^[a-zA-Z0-9_-]{1,64}$/;
+
 /** Match the raw address before URL parsing can normalize path segments. */
 export function parseDeepLink(raw: string): ParsedDeepLink | null {
   if (CONTROL_OR_WHITESPACE.test(raw)) return null;
@@ -26,10 +37,34 @@ export function parseDeepLink(raw: string): ParsedDeepLink | null {
 
 /** Extracts the last valid `rakazo://` deep link from process/second-instance arguments. */
 export function extractDeepLinkFromArgv(argv: readonly string[]): ParsedDeepLink | null {
+  return lastLink(argv, parseDeepLink);
+}
+
+/** Match the raw address before URL parsing can normalize path segments. */
+export function parseSsoLink(raw: string): ParsedSsoLink | null {
+  if (CONTROL_OR_WHITESPACE.test(raw) || !SSO_LINK.test(raw)) return null;
+  const { searchParams } = new URL(raw);
+  const nonce = searchParams.get("nonce");
+  const returnTo = searchParams.get("returnTo");
+  if (!nonce || !SSO_NONCE.test(nonce) || !returnTo) return null;
+  return {
+    nonce,
+    returnTo,
+    error: searchParams.get("error"),
+    cookie: searchParams.get("cookie"),
+  };
+}
+
+/** Extracts the last valid `rakazo://sso` return from process/second-instance arguments. */
+export function extractSsoLinkFromArgv(argv: readonly string[]): ParsedSsoLink | null {
+  return lastLink(argv, parseSsoLink);
+}
+
+function lastLink<T>(argv: readonly string[], parse: (raw: string) => T | null): T | null {
   for (let i = argv.length - 1; i >= 0; i--) {
     const arg = argv[i];
     if (arg === undefined) continue;
-    const parsed = parseDeepLink(arg);
+    const parsed = parse(arg);
     if (parsed !== null) return parsed;
   }
   return null;

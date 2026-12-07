@@ -26,7 +26,7 @@ import {
   shell,
   systemPreferences,
 } from "electron";
-import { createBrowserAuthHandlers } from "./auth/browser-auth.js";
+import { registerBrowserSignIns } from "./auth/browser-sign-ins.js";
 import { chooseLinuxKeyring, deviceTokenCipher } from "./auth/device-token-cipher.js";
 import { associatedPasskeyRpIds } from "./auth/passkeys.js";
 import { installSessionPermissions } from "./auth/session-permissions.js";
@@ -566,11 +566,13 @@ function reopenAppWindow(focusComposer = false, afterOpen?: (win: BrowserWindow)
 }
 // A duplicate launch could overwrite host-computer pairing and restart the running app's stack.
 const hasSingleInstanceLock = app.requestSingleInstanceLock();
+const sso = registerBrowserSignIns(app, (target) => shell.openExternal(target));
 const deepLinks = hasSingleInstanceLock
   ? registerDeepLinkHandlers(app, {
       initialArgv: process.argv,
       isOpening: () => appOpener.busy() || isSetupSaveInProgress(),
       reopen: reopenAppWindow,
+      onSsoLink: (link) => void bestEffort("desktop SSO return", sso.onSsoReturn(link)),
     })
   : undefined;
 if (!hasSingleInstanceLock) app.quit();
@@ -827,10 +829,6 @@ app.whenReady().then(async () => {
   }
   await startAppIcon(userDataDir);
   installApplicationMenu();
-  const browserAuth = createBrowserAuthHandlers((target) => shell.openExternal(target));
-  app.on("before-quit", browserAuth.cancelAll);
-  handleIpc("desktop.oauth.open", browserAuth.open);
-  handleIpc("desktop.oauth.cancel", browserAuth.cancel);
   // Signing an MCP server in again with another account starts from an empty
   // browser: no cookies, no cached login pages, no stored site data.
   handleIpc("desktop.mcpBrowser.clear", async (_event, serverId) => {
