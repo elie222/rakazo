@@ -120,7 +120,7 @@ component BotSettings
   // A pick that saves what the bot already stores is no change. The Space default's model and the
   // model's default level save as none, so the bot follows the default.
   action pickModel(key: string)
-    if not modelBusy and key != model.savedKey and (key == model.defaultKey ? "" : key) != model.savedKey
+    if not modelBusy and key != model.pinnedRowKey and (key == model.defaultKey ? "" : key) != model.savedKey
       send modelSaved = saveBotModel(botId, key, model.defaultKey)
   action pickThinking(level: string)
     if not modelBusy and (level == model.defaultThinking ? "" : level) != model.savedThinking

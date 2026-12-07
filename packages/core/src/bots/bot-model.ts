@@ -131,11 +131,20 @@ export function botModelState({
   const thinkingLevels: ThinkingLevel[] =
     onLevels.length && defaultThinkingLevel === "off" ? ["off", ...onLevels] : onLevels;
 
+  const selectedRow = connected.find((choice) => choice.key === selectedRowKey);
+  const pinnedRowKey =
+    selectedModel?.credentialId &&
+    selectedRow &&
+    connectionForModelChoice(credentials, selectedRow)?.id === selectedModel.credentialId
+      ? shownKey
+      : "";
+
   const savedModelKey = (key: string) => (key === defaultModelKey ? "" : key);
 
   return {
     selectedModel,
     selectedModelKey,
+    pinnedRowKey,
     shownKey,
     defaultEntry,
     choices,
@@ -143,7 +152,7 @@ export function botModelState({
     savedModelKey,
     /** Re-selecting an explicit pin is a no-op, even if its row is also the Space default. */
     pickedModelKey: (key: string) => {
-      if (key === selectedModelKey) return;
+      if (key === pinnedRowKey) return;
       const saved = savedModelKey(key);
       if (saved !== selectedModelKey) return saved;
     },

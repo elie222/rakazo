@@ -190,6 +190,24 @@ describe("botModelState", () => {
     expect(botModelState({ ...options, modelKey: "" }).pickedModelKey(a)).toBeUndefined();
   });
 
+  it.each([
+    ["acme@a::fast", undefined],
+    ["acme@removed::fast", ""],
+    ["acme::fast", ""],
+  ])(
+    "handles reselecting the Space default's sole catalog row with saved key %s",
+    (modelKey, expected) => {
+      const state = botModelState({
+        credentials: [{ id: "a", provider: "acme", label: "A" }] as ModelCredential[],
+        catalog,
+        me: { ...me, defaultCredentialId: "a" },
+        modelKey,
+      });
+      expect(state.shownKey).toBe("acme::fast");
+      expect(state.pickedModelKey(state.shownKey)).toBe(expected);
+    },
+  );
+
   it("shows a saved model on a connection that lists it when the usual one does not", () => {
     const state = botModelState({
       credentials: [
