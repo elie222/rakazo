@@ -676,7 +676,11 @@ export async function gateToolCall(
     passedByReview = judged.decision === "allow";
   };
 
-  if (applied && plan === "judge" && (injectedReview || checker)) {
+  if (
+    applied &&
+    plan === "judge" &&
+    (injectedReview || checker || reviewSettings?.backups.length)
+  ) {
     if (!applied.duplicate) {
       await runAutoReview();
     } else {

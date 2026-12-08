@@ -856,9 +856,9 @@ export function planActionGate(input: {
   if (input.resolved.source === "always_allow") return "allow";
   if (input.consequential) return review;
   if (input.reviewOnly && review === "judge") return "judge";
-  // Auto without a reviewer has no one to check a save outside content may have steered, so the
-  // owner decides rather than letting the text persist unreviewed.
-  if (input.savedContextWrite && input.mode === "auto") return "ask";
+  // Without a reviewer, nothing checks a save outside content may have steered, so the owner
+  // decides in Ask and Auto rather than letting the text persist unreviewed.
+  if (input.savedContextWrite) return "ask";
   return "allow";
 }
 

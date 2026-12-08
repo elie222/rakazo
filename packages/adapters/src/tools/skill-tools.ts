@@ -30,7 +30,7 @@ export const SKILL_TOOL_NAMES = new Set([
 ]);
 
 /** Match CreateAgentSkillInput / UpdateAgentSkillInput / parseSkillMd bounds. */
-const MAX_SKILL_CONTENT_CHARS = 100_000;
+export const MAX_SKILL_CONTENT_CHARS = 100_000;
 const MAX_SKILL_NAME_CHARS = 80;
 const MAX_SKILL_DESCRIPTION_CHARS = 2000;
 

@@ -477,6 +477,8 @@ export class PiAgentRuntime implements AgentRuntime {
         let activeStreamTarget = host.activeModel;
         // A tool result that ended the turn carries the reply the user must still see.
         let terminatedReply: string | undefined;
+        // A bot that archived itself gets this turn's reply and no further tools.
+        let selfArchived = false;
         // Whether ending now would leave the user nothing: no text shown, no tools run, and the run
         // may not stay silent. Such a run answers with the empty-response text, so an empty model
         // reply is repeated first.
@@ -896,6 +898,7 @@ export class PiAgentRuntime implements AgentRuntime {
           }
           if (event.type === "tool_execution_end") {
             nudges.ended(event.toolCallId, event.isError, event.result);
+            if (event.toolName === "archive_bot" && !event.isError) selfArchived = true;
           }
           if (
             event.type === "tool_execution_end" &&
@@ -1029,6 +1032,7 @@ export class PiAgentRuntime implements AgentRuntime {
               !turnSignal?.aborted &&
               !joinCutReply &&
               !request.allowSilentEmpty &&
+              !selfArchived &&
               !providerFailureText(event.message) &&
               !isTurnEndingAfterToolBatch({
                 pausePending: host.pausePending,

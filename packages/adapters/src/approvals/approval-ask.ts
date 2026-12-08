@@ -24,6 +24,7 @@ import {
   USER_COMPUTER_SCREEN_TOOLS,
   userComputerAppName,
 } from "../computers/host/user-computer-tools.js";
+import { MAX_SKILL_CONTENT_CHARS } from "../tools/skill-tools.js";
 
 export const MAX_APPROVAL_SUMMARY_LENGTH = 500;
 export const MAX_APPROVAL_DETAIL_LENGTH = 4_000;
@@ -51,6 +52,9 @@ export function approvalDetailLength(toolName: string): number {
   if (toolName === "set_child_instructions")
     return BOT_INSTRUCTIONS_MAX_LENGTH + MAX_APPROVAL_SUMMARY_LENGTH;
   if (toolName === "update_bot") return TEAM_CHAT_RULES_MAX_LENGTH + MAX_APPROVAL_DETAIL_LENGTH;
+  // A skill save is approved with the text it will persist, not a truncated preview.
+  if (toolName === "skill_create" || toolName === "skill_update")
+    return MAX_SKILL_CONTENT_CHARS + MAX_APPROVAL_SUMMARY_LENGTH;
   return MAX_APPROVAL_DETAIL_LENGTH;
 }
 
@@ -255,7 +259,7 @@ export function buildApprovalAskBlock(
     scopePreview,
   );
   const safeDetail = detail
-    ? truncate(redactSecrets(detail, secrets), MAX_APPROVAL_DETAIL_LENGTH)
+    ? truncate(redactSecrets(detail, secrets), approvalDetailLength(toolName))
     : undefined;
   const fullScopeShown = !scopePreview || safeDetail?.startsWith(scopePreview);
   return {
