@@ -466,3 +466,38 @@ it("leaves no empty action row above a form that has no header actions", async (
   expect(close.parentElement!.querySelector(":scope > div:empty")).toBeNull();
   expect(host.querySelector('button[aria-label="Add custom"]')).toBeNull();
 });
+
+it("sends the MCP server item of the + menu to the MCP servers form, which can limit the bots", async () => {
+  const onAddMcp = vi.fn();
+  await act(async () =>
+    root.render(
+      <QueryClientProvider client={client}>
+        <PluginsOverlay onClose={() => {}} onAddMcp={onAddMcp} />
+      </QueryClientProvider>,
+    ),
+  );
+  await vi.waitFor(() => expect(searchBox().disabled).toBe(false));
+  const item = () =>
+    [...host.querySelectorAll('[role="menuitem"]')].find(
+      (entry) => entry.textContent === "MCP server",
+    ) as HTMLElement;
+  await act(async () => item().click());
+  expect(onAddMcp).toHaveBeenCalledOnce();
+  expect(host.querySelector('[data-testid="integrations-source-form"]')).toBeNull();
+});
+
+it("still opens the tool source form for the MCP server item where the form cannot be offered", async () => {
+  await act(async () =>
+    root.render(
+      <QueryClientProvider client={client}>
+        <PluginsOverlay onClose={() => {}} />
+      </QueryClientProvider>,
+    ),
+  );
+  await vi.waitFor(() => expect(searchBox().disabled).toBe(false));
+  const item = [...host.querySelectorAll('[role="menuitem"]')].find(
+    (entry) => entry.textContent === "MCP server",
+  ) as HTMLElement;
+  await act(async () => item.click());
+  expect(host.querySelector('[data-testid="integrations-source-form"]')).not.toBeNull();
+});

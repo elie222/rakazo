@@ -79,18 +79,21 @@ export function McpServersOverlay({
   onClose,
   editServerId,
   stdioEnabled,
+  startAdding = false,
 }: {
   onClose: () => void;
   /** Opens with this server's form, as an import's setup checklist does. */
   editServerId?: string;
   /** Whether this deployment runs stdio servers. */
   stdioEnabled: boolean;
+  /** Opens with the add form, as the + menu's MCP server item does. */
+  startAdding?: boolean;
 }) {
   const { t } = useLingui();
   const [editing, setEditing] = useState<McpServer | null>(null);
   const [toolView, setToolView] = useState<{ serverId: string; open: boolean } | null>(null);
   const toolViewFocus = useRef<HTMLButtonElement>(null);
-  const [adding, setAdding] = useState(false);
+  const [adding, setAdding] = useState(startAdding);
   const [deleting, setDeleting] = useState<McpServer | null>(null);
   const [draft, setDraft] = useState(() => emptyMcpServerDraft("streamable_http"));
   const [focusOAuthClient, setFocusOAuthClient] = useState(false);

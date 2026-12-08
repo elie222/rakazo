@@ -63,6 +63,7 @@ export function AppOverlays({
           activeBotId={activeBotId}
           onClose={() => setOverlay(null)}
           onOpenMcp={() => setOverlay({ kind: "mcp" })}
+          onAddMcp={() => setOverlay({ kind: "mcp", adding: true })}
           onOpenTemplates={openTemplates}
           onOpenMessaging={
             messagingEnabled
@@ -95,6 +96,7 @@ export function AppOverlays({
       {overlay?.kind === "mcp" ? (
         <McpServersOverlay
           editServerId={overlay.serverId}
+          startAdding={overlay.adding}
           stdioEnabled={stdioEnabled}
           onClose={() => setOverlay(null)}
         />

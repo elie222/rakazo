@@ -43,7 +43,8 @@ to see public directory results alongside the other matches.
 
 The **+** in **Integrations** adds tools that aren't in the catalog:
 
-- **MCP server**: any remote MCP server at an HTTPS address. **Browse MCP servers** searches a public
+- **MCP server**: any remote MCP server at an HTTPS address. It opens the **Manage MCP servers** form,
+  where you also choose which bots can use it. **Browse MCP servers** searches a public
   directory of them. A self-hosted server can also run local (stdio) MCP servers, which an admin
   adds; see [Tools and integrations](./self-host-integrations.md).
 - **OpenAPI** and **GraphQL**: point at an API's description and the bot can call it.

@@ -68,6 +68,7 @@ export function PluginsOverlay({
   onConnectedAppsChange,
   onClose,
   onOpenMcp,
+  onAddMcp,
   onOpenTemplates,
   onOpenMessaging,
   activeBotId,
@@ -75,6 +76,7 @@ export function PluginsOverlay({
   onConnectedAppsChange?: (apps: ReturnType<typeof connectedAppMarks>) => void;
   onClose: () => void;
   onOpenMcp?: () => void;
+  onAddMcp?: () => void;
   onOpenTemplates?: () => void;
   onOpenMessaging?: () => void;
   activeBotId?: string;
@@ -499,6 +501,7 @@ export function PluginsOverlay({
                 onBrowseMcp={() => openAddView("browseMcp")}
                 onDomainSearch={catalogFeedEnabled ? () => openAddView("domain") : undefined}
                 onOpenMcp={onOpenMcp}
+                onAddMcp={onAddMcp}
               />
             </div>
           ) : null}
