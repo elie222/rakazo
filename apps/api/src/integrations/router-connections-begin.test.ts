@@ -917,7 +917,6 @@ describe("connection tool listing", () => {
               providerRef: "account-1",
             },
           ],
-          connectedProviders: ["example"],
         }),
       );
     }

@@ -56,6 +56,7 @@ import {
   assertMcpStdioAdmin,
   assertMcpStdioCommand,
   assertNotInOrganization,
+  filterValidMcpServerDtos,
   MCP_OAUTH_PENDING_MESSAGE,
   mcpAssignmentDto,
   mcpOAuthCallbackUri,
@@ -547,16 +548,18 @@ export function mcpRoutes(ctx: RouterContext) {
               })
             : [];
           const ciphertextById = new Map(secrets.map((secret) => [secret.id, secret.ciphertext]));
-          return Promise.all(
-            rows.map(async (row) =>
-              mcpServerDto(
-                row,
-                await mcpOAuth.summaryForCiphertext(
-                  row.secretId ? ciphertextById.get(row.secretId) : undefined,
-                  row.secretId ?? undefined,
-                  row.endpoint,
+          return filterValidMcpServerDtos(
+            await Promise.all(
+              rows.map(async (row) =>
+                mcpServerDto(
+                  row,
+                  await mcpOAuth.summaryForCiphertext(
+                    row.secretId ? ciphertextById.get(row.secretId) : undefined,
+                    row.secretId ?? undefined,
+                    row.endpoint,
+                  ),
+                  viewer,
                 ),
-                viewer,
               ),
             ),
           );

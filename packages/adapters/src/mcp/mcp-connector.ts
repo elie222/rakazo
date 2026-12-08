@@ -64,14 +64,13 @@ import {
   unavailableTool,
 } from "./mcp-connector.tool-definition.js";
 import type { McpOAuthBroker, OAuthMaterial } from "./mcp-oauth.js";
+import { accessTokenExpiresAt, TOKEN_REFRESH_SKEW_MS } from "./mcp-oauth.js";
+import { McpReauthorizationRequiredError } from "./mcp-oauth-errors.js";
 import {
-  accessTokenExpiresAt,
   launchArgSecrets,
   looksLikeSecretValue,
-  McpReauthorizationRequiredError,
   oauthMaterialSecrets,
-  TOKEN_REFRESH_SKEW_MS,
-} from "./mcp-oauth.js";
+} from "./mcp-oauth-secrets.js";
 import type { InstalledMcpBin } from "./mcp-package-installer.js";
 import {
   DEFAULT_MCP_INSTALL_TIMEOUT_MS,

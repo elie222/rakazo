@@ -27,7 +27,13 @@ import {
 } from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
 import { spaceToolKey } from "@rakazo/contracts";
-import { ClientError, connectionLabelFrom, matchFeaturedConnectorId } from "@rakazo/core";
+import {
+  ClientError,
+  connectionLabelFrom,
+  isAbortError,
+  isTimeoutError,
+  matchFeaturedConnectorId,
+} from "@rakazo/core";
 import { normalizedHttpUrl } from "@rakazo/core/egress";
 import type { Prisma } from "@rakazo/db";
 import {
@@ -52,8 +58,7 @@ import { recordToolConnected } from "./tool-connect-analytics.js";
 
 function isAmbiguousRemoteRevokeFailure(error: unknown): boolean {
   if (!error || typeof error !== "object") return false;
-  const name = "name" in error && typeof error.name === "string" ? error.name : "";
-  if (name === "TimeoutError" || name === "AbortError") return true;
+  if (isTimeoutError(error) || isAbortError(error)) return true;
   const message = error instanceof Error ? error.message : String(error);
   return /timeout|timed out|aborted|network|ECONNRESET|ECONNREFUSED|fetch failed/i.test(message);
 }

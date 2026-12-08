@@ -1,48 +1,65 @@
-import { ORPCError } from "@orpc/server";
-import type { BotModelChangeDeps } from "@rakazo/adapters";
 import { validateBotModelChange } from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
-import type { PrismaClient } from "@rakazo/db";
+import { ClientError } from "@rakazo/core";
+import type { Bot, PrismaClient } from "@rakazo/db";
 import { botModelCredentialAfter, readSpacePolicy } from "@rakazo/db";
 
-type BotModel = {
-  modelProvider: string | null;
-  modelId: string | null;
-  modelCredentialId?: string | null;
-};
+class InvalidBotModelSettingsError extends ClientError {
+  constructor(message: string) {
+    super("BAD_REQUEST", message);
+  }
+}
 
-/** The model a bot update leaves the bot on; refuses one, or a thinking level, the member cannot run. */
-export async function checkedBotModelUpdate(
+type ModelSettings = Pick<Bot, "modelProvider" | "modelId" | "modelCredentialId" | "thinkingLevel">;
+
+/** Validate only the model settings a bot update actually changes, refusing what the member cannot run. */
+export async function validateBotModelUpdate(
   prisma: Pick<PrismaClient, "spacePolicy">,
-  deps: BotModelChangeDeps,
+  deps: Parameters<typeof validateBotModelChange>[0],
   actor: Pick<Actor, "userId" | "spaceId">,
-  existing: BotModel,
-  input: Partial<BotModel> & { thinkingLevel?: string | null },
-): Promise<{ provider: string | null; model: string | null }> {
-  const provider = input.modelProvider !== undefined ? input.modelProvider : existing.modelProvider;
-  const model = input.modelId !== undefined ? input.modelId : existing.modelId;
-  const modelCredentialId = botModelCredentialAfter(
-    { ...existing, modelCredentialId: existing.modelCredentialId ?? null },
-    { modelProvider: provider, modelId: model, modelCredentialId: input.modelCredentialId },
+  existing: ModelSettings,
+  input: Partial<ModelSettings>,
+) {
+  const { modelProvider, modelId, thinkingLevel } = existing;
+  const savedConnection = existing.modelCredentialId ?? null;
+  const provider = input.modelProvider === undefined ? modelProvider : input.modelProvider;
+  const model = input.modelId === undefined ? modelId : input.modelId;
+  const credentialId = botModelCredentialAfter(
+    { ...existing, modelCredentialId: savedConnection },
+    {
+      modelProvider: provider,
+      modelId: model,
+      modelCredentialId: input.modelCredentialId,
+    },
   );
-  // Under a lock a thinking level is checked against the model the Space runs.
+  const sameModel =
+    provider === modelProvider && model === modelId && credentialId === savedConnection;
+  // Profile forms can resend the saved level. An unchanged override needs neither
+  // a credential lookup nor another write.
+  const level =
+    sameModel && input.thinkingLevel === thinkingLevel ? undefined : input.thinkingLevel;
+  // Under a lock the Space already runs its locked model, so only a level is checked against it.
   const locked = (await readSpacePolicy(prisma, actor.spaceId)).model;
-  const modelChange = await validateBotModelChange(deps, {
-    userId: actor.userId,
-    spaceId: actor.spaceId,
-    provider: locked?.provider ?? provider,
-    model: locked?.modelId ?? model,
-    thinkingLevel: input.thinkingLevel,
-    credentialId: locked ? null : modelCredentialId,
-    // The Space already runs its locked model, so only a level is checked, never the model.
-    current: locked
-      ? { provider: locked.provider, model: locked.modelId, credentialId: null }
-      : {
-          provider: existing.modelProvider,
-          model: existing.modelId,
-          credentialId: existing.modelCredentialId,
-        },
+  const lockedModel = locked && {
+    provider: locked.provider,
+    model: locked.modelId,
+    credentialId: null,
+  };
+  const result = await validateBotModelChange(deps, {
+    ...actor,
+    ...(lockedModel ?? { provider, model, credentialId }),
+    thinkingLevel: level,
+    current: lockedModel ?? {
+      provider: modelProvider,
+      model: modelId,
+      credentialId: savedConnection,
+    },
   });
-  if (!modelChange.ok) throw new ORPCError("BAD_REQUEST", { message: modelChange.error });
-  return { provider, model };
+  if (!result.ok) throw new InvalidBotModelSettingsError(result.error);
+  return {
+    modelPatch: sameModel
+      ? undefined
+      : { modelProvider: provider, modelId: model, modelCredentialId: credentialId },
+    thinkingLevel: level,
+  };
 }

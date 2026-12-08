@@ -2190,7 +2190,6 @@ it("loads authorized connection context for discovery, creation validation and c
           providerRef: "fake-account",
         },
       ],
-      connectedProviders: [],
     });
   }
   rules.push({ effect: "require_approval", matchKind: "connector", matchValue: "google_drive" });

@@ -1,6 +1,5 @@
 // @vitest-environment jsdom
 
-import type { ReactNode } from "react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
@@ -9,17 +8,6 @@ const rpcMock = vi.hoisted(() => ({
   skills: { updateDraft: vi.fn(), save: vi.fn(), testRun: vi.fn() },
 }));
 vi.mock("../../lib/query/rpc", () => ({ rpc: rpcMock }));
-vi.mock("@lingui/react/macro", () => {
-  const t = (parts: TemplateStringsArray, ...values: unknown[]) =>
-    String.raw({ raw: parts }, ...values);
-  const Plural = ({ value, one, other }: { value: number; one: string; other: string }) =>
-    (value === 1 ? one : other).replace("#", String(value));
-  return {
-    useLingui: () => ({ t }),
-    Trans: ({ children }: { children: ReactNode }) => children,
-    Plural,
-  };
-});
 
 import { SkillDraftCard } from "./SkillDraftCard";
 

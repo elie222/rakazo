@@ -14,12 +14,11 @@ import {
   BOT_INSTRUCTIONS_MAX_LENGTH,
   GROUP_MEMBER_MIN,
 } from "@rakazo/contracts";
-import { ACTIVE_RUN_STATUSES, retry } from "@rakazo/core";
+import { ACTIVE_RUN_STATUSES, RELEASED_CONTROL, retry, stoppedComputer } from "@rakazo/core";
 import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   BotCreationLockedError,
   cancelRunsInTransaction,
-  clearEndedRunState,
   computerScopeKey,
   createRepos,
   createThreadMessageInTransaction,
@@ -358,7 +357,7 @@ export async function archiveBot(
     });
     await tx.computer.updateMany({
       where: { controlBotId: bot.id },
-      data: releasedComputerLease(),
+      data: RELEASED_CONTROL,
     });
     for (const { spaceId, controlLeaseId } of held) {
       await draftRecordingsOfLeaseInTransaction(tx, { spaceId, leaseId: controlLeaseId! });
@@ -366,7 +365,8 @@ export async function archiveBot(
     if (dedicated) {
       await tx.computer.updateMany({
         where: { id: dedicated.id, state: { notIn: ["running", "quarantined"] } },
-        data: { state: "stopped" },
+        // Control was released just above.
+        data: stoppedComputer({ machine: "kept", control: "keep" }),
       });
     }
     await tx.bot.update({
@@ -395,7 +395,7 @@ export async function archiveBot(
         state: "running",
         providerRef: currentDedicated.providerRef,
       },
-      data: { state: "stopped" },
+      data: stoppedComputer({ machine: "kept", control: "keep" }),
     });
     await recordComputerRunEnd(deps.prisma, currentDedicated, "stopped");
   }
@@ -426,16 +426,17 @@ export async function destroyBot(
     }),
     deps.prisma.run.findMany({
       where: { botId: bot.id, status: { in: [...ACTIVE_RUN_STATUSES] } },
-      select: { id: true },
+      select: { id: true, taskId: true, userId: true, spaceId: true },
     }),
     deps.prisma.routine.findMany({ where: { botId: bot.id }, select: { id: true } }),
   ]);
-  const runIds = activeRuns.map((run) => run.id);
-  await deps.prisma.run.updateMany({
-    where: { id: { in: runIds } },
-    data: { status: "cancelled", completedAt: new Date() },
-  });
-  await clearEndedRunState(deps.prisma, runIds);
+  // One transaction, so a failed attempt or task write leaves the run active for the retry to find.
+  if (activeRuns.length > 0)
+    await deps.prisma.$transaction(
+      (tx) => cancelRunsInTransaction(tx, activeRuns, new Date()),
+      // A run row another lifecycle write holds can outlast the default five seconds.
+      THREAD_LOCK_TRANSACTION_OPTIONS,
+    );
   await Promise.allSettled([
     ...activeRuns.map((run) => deps.jobs.cancel(runJobKey(run.id))),
     ...routines.map((routine) => deps.jobs.cancel(routineJobKey(routine.id))),
@@ -500,7 +501,7 @@ export async function destroyBot(
           ...(dedicated ? { id: { not: dedicated.id } } : {}),
           controlBotId: bot.id,
         },
-        data: releasedComputerLease(),
+        data: RELEASED_CONTROL,
       });
       if (!deleteMemories) {
         const directory = archivedMemoryDirectory(bot.name, bot.id);
@@ -791,16 +792,6 @@ async function removeStoredArtifacts(
 function archivedMemoryDirectory(name: string, botId: string) {
   const safeName = name.replace(/[\\/]/g, "-").trim() || "Bot";
   return `Archived bots/${safeName} (${botId})`;
-}
-
-function releasedComputerLease() {
-  return {
-    controlHolder: "none" as const,
-    controlLeaseId: null,
-    controlUserId: null,
-    controlLeaseExpiresAt: null,
-    controlBotId: null,
-  };
 }
 
 async function releaseTeamComputerScreen(

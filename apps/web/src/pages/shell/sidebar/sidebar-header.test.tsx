@@ -7,10 +7,6 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { SidebarHeader } from "./sidebar-header";
 
-vi.mock("@lingui/react/macro", () => ({
-  useLingui: () => ({ t: (parts: TemplateStringsArray) => parts.join("") }),
-  Trans: ({ children }: { children: ReactNode }) => children,
-}));
 vi.mock("../../../components/IconTooltip", () => ({
   IconTooltip: ({ children }: { children: ReactNode }) => children,
 }));

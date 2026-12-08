@@ -1,12 +1,12 @@
 import type { ComputerRef } from "@rakazo/adapter-kit";
 import { runCodeKind } from "@rakazo/db";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type * as ComputerLifecycleModule from "../../computers/computer-lifecycle.js";
 import { encodeRunCode } from "../../secrets/bot-secrets.js";
 import { EncryptedSecretStore } from "../../secrets/secrets.js";
 import { builtinAgentTools } from "../../tools/builtin.tool-definition.js";
 import type * as RunNotificationsModule from "../lifecycle/run-notifications.js";
 import { createRunExecutor } from "./executor.js";
+import { executorDeps, fakePrisma, fakeRuntime } from "./executor.test-support.js";
 
 const COMPUTER: ComputerRef = {
   id: "sandbox-1",
@@ -15,13 +15,11 @@ const COMPUTER: ComputerRef = {
   providerRef: "sandbox-1",
 };
 
-vi.mock("../../computers/computer-lifecycle.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof ComputerLifecycleModule>()),
-  acquireComputerExecutionLease: async () => null,
-  waitForRunComputerLease: async () => null,
-  acquireDedicatedScreenLeaseFence: async () => null,
-  provisionComputer: async () => COMPUTER,
-}));
+vi.mock("../../computers/computer-lifecycle.js", async (importOriginal) =>
+  (await import("./executor.test-support.js")).fakeComputerLifecycle(importOriginal, {
+    provisionComputer: async () => COMPUTER,
+  }),
+);
 
 const notified = vi.hoisted(() => [] as unknown[]);
 vi.mock("../lifecycle/run-notifications.js", async (importOriginal) => ({
@@ -46,42 +44,6 @@ const requestCode = (extra: Record<string, unknown> = {}) => ({
   name: "request_secret",
   args: { label: "Code", purpose: "otp", oneTimeCode: { origin: ORIGIN }, ...extra },
 });
-
-function recordingPrisma(models: Record<string, Record<string, unknown>>, calls: unknown[]) {
-  const fallback: Record<string, (...args: unknown[]) => unknown> = {
-    findMany: async () => [],
-    findFirst: async () => null,
-    findUnique: async () => null,
-    count: async () => 0,
-    updateMany: async () => ({ count: 0 }),
-  };
-  const prisma: Record<string, unknown> = new Proxy(
-    {},
-    {
-      get: (_target, model: string) => {
-        if (model === "$transaction") {
-          return async (fn: (tx: unknown) => unknown) => fn(prisma);
-        }
-        if (model === "$queryRaw") return async () => [{ locked: 1 }];
-        const methods =
-          models[model] ??
-          (model === "spaceMember" ? { findUnique: () => ({ id: "member-1" }) } : {});
-        return new Proxy(methods, {
-          get: (target, method: string) => {
-            const impl = (target[method] ?? fallback[method]) as
-              | ((...args: unknown[]) => unknown)
-              | undefined;
-            return async (...args: unknown[]) => {
-              calls.push([model, method, args]);
-              return impl ? impl(...args) : null;
-            };
-          },
-        });
-      },
-    },
-  );
-  return prisma;
-}
 
 /**
  * One run whose database outlives several attempts, as it does across the pauses of a real run.
@@ -135,8 +97,11 @@ function world(printed = "") {
       }
       yield { type: "done" as const, text: "" };
     });
-    const prisma = recordingPrisma(
+    const prisma = fakePrisma(
       {
+        // The membership lock a vault write takes before it writes.
+        $queryRaw: async () => [{ locked: 1 }],
+        spaceMember: { findUnique: async () => ({ id: "member-1" }) },
         run: {
           findUnique: async () => run,
           findUniqueOrThrow: async () => run,
@@ -222,44 +187,41 @@ function world(printed = "") {
           },
         },
       },
-      calls,
+      { calls },
     );
-    const executor = createRunExecutor({
-      prisma,
-      deploymentModelKey: "fake-deployment-key",
-      runtime: { describe: () => ({ capabilities: { scripted: false } }), run: runtimeRun },
-      sandbox: {
-        describe: () => ({ id: "e2b", capabilities: { graphical: true } }),
-        releaseScreen: vi.fn(async () => undefined),
-        execute: vi.fn(async function* () {
-          if (printed) yield { type: "stdout" as const, data: printed };
-          yield { type: "exit" as const, code: 0 };
-        }),
-        async *exportWorkspace() {
-          yield* [];
+    const executor = createRunExecutor(
+      executorDeps({
+        prisma,
+        deploymentModelKey: "fake-deployment-key",
+        runtime: fakeRuntime(runtimeRun),
+        sandbox: {
+          describe: () => ({ id: "e2b", capabilities: { graphical: true } }),
+          releaseScreen: vi.fn(async () => undefined),
+          execute: vi.fn(async function* () {
+            if (printed) yield { type: "stdout" as const, data: printed };
+            yield { type: "exit" as const, code: 0 };
+          }),
+          async *exportWorkspace() {
+            yield* [];
+          },
         },
-      },
-      secretStore,
-      home: { commit: vi.fn(async () => "fixture-revision") },
-      memory: { read: async () => ({ documents: [] }) },
-      memoryProviders: { resolve: async () => null },
-      artifacts: { get: vi.fn() },
-      events: {
-        append: vi.fn(async (event: unknown) => {
-          appended.push(event);
-        }),
-        finalizeRun: vi.fn(async () => ({ continuationRunId: null })),
-        pauseRunForTakeover: vi.fn(async () => false),
-        pauseRunForInput: vi.fn(async (input: { blocks: Array<Record<string, unknown>> }) => {
-          asked.push(input);
-          return true;
-        }),
-        notify: vi.fn(async () => undefined),
-      },
-      jobs: { enqueue: vi.fn(async () => undefined) },
-      notifications: { send: vi.fn(async () => undefined) },
-      secrets: [],
-    } as unknown as Parameters<typeof createRunExecutor>[0]);
+        secretStore,
+        artifacts: { get: vi.fn() },
+        events: {
+          append: vi.fn(async (event: unknown) => {
+            appended.push(event);
+          }),
+          finalizeRun: vi.fn(async () => ({ continuationRunId: null })),
+          pauseRunForTakeover: vi.fn(async () => false),
+          pauseRunForInput: vi.fn(async (input: { blocks: Array<Record<string, unknown>> }) => {
+            asked.push(input);
+            return true;
+          }),
+          notify: vi.fn(async () => undefined),
+        },
+        notifications: { send: vi.fn(async () => undefined) },
+      }),
+    );
     run.status = "queued";
     await executor.continueRun(run.id, "worker-1");
     return results;

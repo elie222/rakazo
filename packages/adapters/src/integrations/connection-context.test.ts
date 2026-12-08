@@ -166,12 +166,10 @@ it("drops apps the Space stopped allowing from a call's connections", async () =
   const context = {
     spaceId: "space",
     connectedConnections: [connection("GitHub"), connection("slack")],
-    connectedProviders: ["GitHub", "slack"],
   };
   await expect(withAllowedConnections(prisma, context)).resolves.toEqual({
     spaceId: "space",
     connectedConnections: [connection("GitHub")],
-    connectedProviders: ["GitHub"],
   });
   policy.restrictTools = false;
   await expect(withAllowedConnections(prisma, context)).resolves.toBe(context);

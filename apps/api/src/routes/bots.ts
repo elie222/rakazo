@@ -74,7 +74,7 @@ import {
   previewAgentImport,
 } from "../bots/agent-import.js";
 import { deleteAgentSecret, listAgentSecrets, putAgentSecret } from "../bots/agent-secrets.js";
-import { checkedBotModelUpdate } from "../bots/bot-model-update.js";
+import { validateBotModelUpdate } from "../bots/bot-model-update.js";
 import { loadBotForRemoval } from "../bots/bot-removal.js";
 import { createBotFromTemplate, listBotTemplates } from "../bots/bot-templates.js";
 import { botIntroPrompt } from "../bots/hidden-turns.prompt.js";
@@ -453,7 +453,7 @@ export function botsRoutes(ctx: RouterContext) {
           });
           if (!section) throw new IsolationError();
         }
-        const { provider, model } = await checkedBotModelUpdate(
+        const { modelPatch, thinkingLevel } = await validateBotModelUpdate(
           deps.prisma,
           botModelValidation(context.actor),
           context.actor,
@@ -473,6 +473,15 @@ export function botsRoutes(ctx: RouterContext) {
           : input.avatarSet;
         const compareAvatar =
           input.expectedColor !== undefined || input.expectedAvatarSet !== undefined;
+        const expectedModel =
+          modelPatch || thinkingLevel !== undefined
+            ? {
+                modelProvider: existing.modelProvider,
+                modelId: existing.modelId,
+                modelCredentialId: existing.modelCredentialId ?? null,
+                thinkingLevel: existing.thinkingLevel,
+              }
+            : undefined;
         const updated = await commitBotUpdate({
           prisma: deps.prisma,
           notify: (threadId, seq) => deps.events.notify(threadId, seq),
@@ -485,6 +494,7 @@ export function botsRoutes(ctx: RouterContext) {
             input.dailyCheckIns !== undefined ||
             input.replyMode !== undefined,
           expectedInstructions: input.expectedInstructions,
+          expectedModel,
           expectedSettings: {
             ...input.expectedSettings,
             color: input.expectedColor,
@@ -507,16 +517,8 @@ export function botsRoutes(ctx: RouterContext) {
             sectionId: input.sectionId,
             voiceId: input.voiceId,
             autoSpeak: input.autoSpeak,
-            ...(input.modelProvider !== undefined || input.modelCredentialId !== undefined
-              ? {
-                  modelProvider: provider,
-                  modelId: model,
-                  ...(input.modelCredentialId !== undefined
-                    ? { modelCredentialId: input.modelCredentialId }
-                    : {}),
-                }
-              : {}),
-            thinkingLevel: input.thinkingLevel,
+            ...modelPatch,
+            thinkingLevel,
             ...(input.teamChatAmbientEnabled !== undefined
               ? { teamChatAmbientEnabled: input.teamChatAmbientEnabled }
               : {}),
@@ -543,6 +545,8 @@ export function botsRoutes(ctx: RouterContext) {
               "CONFLICT",
               "Settings changed; review the current settings first.",
             );
+          if (expectedModel && isRecordNotFound(error))
+            throw new ClientError("CONFLICT", "Model settings changed. Try again.");
           throw error;
         });
         if (!updated) throw new ClientError("CONFLICT", "Avatar changed. Open the editor again.");

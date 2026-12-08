@@ -36,14 +36,6 @@ vi.mock("../../components/integrations/space-availability", () => ({
   reachesOtherSpaces: () => false,
   useOwnSpaces: () => [],
 }));
-vi.mock("@lingui/react/macro", () => ({
-  Plural: () => null,
-  Trans: ({ children }: { children: ReactNode }) => children,
-  useLingui: () => ({
-    t: (parts: TemplateStringsArray, ...values: unknown[]) =>
-      parts.reduce((text, part, i) => text + (i ? String(values[i - 1]) : "") + part, ""),
-  }),
-}));
 vi.mock("@rakazo/ui-web", async () => {
   const { createElement } = await import("react");
   const container = ({ children }: { children?: ReactNode }) =>

@@ -70,7 +70,7 @@ export async function lockSpacePolicy(tx: LockDb, spaceId: string, change = fals
 }
 
 /** The MCP servers runs in the Space may use, for an `AND`; everything when it allows every tool. */
-export async function allowedMcpServerWhere(
+async function allowedMcpServerWhere(
   db: PolicyDb,
   spaceId: string,
 ): Promise<Prisma.McpServerWhereInput> {

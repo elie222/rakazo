@@ -3,10 +3,7 @@ import { spaceToolAllowed, spaceToolKey } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import { readSpacePolicy } from "@rakazo/db";
 import type { PluginConnectionRow } from "../providers/integration/composio/composio-connector.js";
-import {
-  personalComposioConnections,
-  planLiveConnectionSync,
-} from "../providers/integration/composio/composio-connector.js";
+import { planLiveConnectionSync } from "../providers/integration/composio/composio-connector.js";
 import type { ExecutorDeps } from "../runs/executor/executor-deps.js";
 
 export function selectRunConnections<
@@ -49,7 +46,7 @@ export function connectedContext(
     providerRef: string | null;
     organizationId?: string | null;
   }>,
-): Pick<AdapterContext, "connectedConnections" | "connectedProviders"> {
+): Pick<AdapterContext, "connectedConnections"> {
   return {
     connectedConnections: [...rows]
       .sort((a, b) => Number(Boolean(a.organizationId)) - Number(Boolean(b.organizationId)))
@@ -61,13 +58,12 @@ export function connectedContext(
         providerRef: row.providerRef ?? undefined,
         ...(row.organizationId ? { organizationId: row.organizationId } : {}),
       })),
-    connectedProviders: personalComposioConnections(rows).map((row) => row.provider),
   };
 }
 
 /** The context with only the app connections its Space allows now, read again for each call. */
 export async function withAllowedConnections<
-  C extends Pick<AdapterContext, "spaceId" | "connectedConnections" | "connectedProviders">,
+  C extends Pick<AdapterContext, "spaceId" | "connectedConnections">,
 >(prisma: Pick<PrismaClient, "spacePolicy">, context: C): Promise<C> {
   const { allowedTools } = await readSpacePolicy(prisma, context.spaceId);
   if (!allowedTools) return context;
@@ -75,7 +71,6 @@ export async function withAllowedConnections<
   return {
     ...context,
     connectedConnections: context.connectedConnections?.filter((row) => allowed(row.externalId)),
-    connectedProviders: context.connectedProviders?.filter(allowed),
   };
 }
 

@@ -1,18 +1,13 @@
 import type { AgentRunRequest, MemoryReadRequest } from "@rakazo/adapter-kit";
 import { describe, expect, it, vi } from "vitest";
-import type * as ComputerLifecycleModule from "../../computers/computer-lifecycle.js";
 import { createRunExecutor } from "./executor.js";
+import { executorDeps, fakeRuntime } from "./executor.test-support.js";
 
-vi.mock("../../computers/computer-lifecycle.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof ComputerLifecycleModule>()),
-  acquireComputerExecutionLease: async () => null,
-  waitForRunComputerLease: async () => null,
-  acquireDedicatedScreenLeaseFence: async (
-    _prisma: unknown,
-    input: { computerId: string; botId: string; runId: string },
-  ) => ({ ...input, fence: 7 }),
-  provisionComputer: async () => ({ id: "computer-1", kind: "desktop" }),
-}));
+vi.mock("../../computers/computer-lifecycle.js", async (importOriginal) =>
+  (await import("./executor.test-support.js")).fakeComputerLifecycle(importOriginal, {
+    fenced: ["screen"],
+  }),
+);
 
 const OWNER_MEMORY = "Owner's door code is 4821";
 const OWNER_NOTE = "Plan the owner's surprise party";
@@ -371,39 +366,38 @@ async function teamChatRun(input: {
     request = next;
     yield { type: "done" as const, text: "Done" };
   });
-  const executor = createRunExecutor({
-    deploymentModelKey: "fixture-model-key",
-    prisma: {
-      ...prisma,
-      $transaction: async (work: (tx: typeof prisma) => Promise<unknown>) => work(prisma),
-    },
-    runtime: { describe: () => ({ capabilities: { scripted: false } }), run: runtimeRun },
-    connector: {
-      discoverTools: async () => [],
-      resolveCall: async () => undefined,
-      execute: async function* () {},
-    },
-    sandbox: { describe: () => ({ capabilities: { graphical: false } }) },
-    memory: {
-      describe: () => ({ capabilities: {} }),
-      read: async (_request: MemoryReadRequest) => ({
-        documents: [{ path: "MEMORY.md", content: OWNER_MEMORY, revision: "rev-1" }],
-      }),
-      search: async () => [],
-      commit: vi.fn(async () => ({ revision: "rev-2" })),
-      remove: vi.fn(async () => ({ removed: false })),
-      exportMarkdown: async function* () {},
-    },
-    memoryProviders: { resolve: async () => null },
-    events: {
-      append: vi.fn(async () => undefined),
-      notify: vi.fn(async () => undefined),
-      pauseRunForInput: vi.fn(async () => true),
-      finalizeRun: vi.fn(async () => ({ continuationRunId: null })),
-    },
-    jobs: { enqueue: vi.fn(async () => undefined) },
-    secrets: [],
-  } as unknown as Parameters<typeof createRunExecutor>[0]);
+  const executor = createRunExecutor(
+    executorDeps({
+      deploymentModelKey: "fixture-model-key",
+      prisma: {
+        ...prisma,
+        $transaction: async (work: (tx: typeof prisma) => Promise<unknown>) => work(prisma),
+      },
+      runtime: fakeRuntime(runtimeRun),
+      connector: {
+        discoverTools: async () => [],
+        resolveCall: async () => undefined,
+        execute: async function* () {},
+      },
+      sandbox: { describe: () => ({ capabilities: { graphical: false } }) },
+      memory: {
+        describe: () => ({ capabilities: {} }),
+        read: async (_request: MemoryReadRequest) => ({
+          documents: [{ path: "MEMORY.md", content: OWNER_MEMORY, revision: "rev-1" }],
+        }),
+        search: async () => [],
+        commit: vi.fn(async () => ({ revision: "rev-2" })),
+        remove: vi.fn(async () => ({ removed: false })),
+        exportMarkdown: async function* () {},
+      },
+      events: {
+        append: vi.fn(async () => undefined),
+        notify: vi.fn(async () => undefined),
+        pauseRunForInput: vi.fn(async () => true),
+        finalizeRun: vi.fn(async () => ({ continuationRunId: null })),
+      },
+    }),
+  );
   await executor.continueRun(run.id, "worker-1");
   if (!request) throw new Error("the run never reached the model");
   const tools = request.tools.map((tool) => tool.name);

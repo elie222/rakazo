@@ -4,10 +4,10 @@ import * as z from "zod";
  * A tool a Space can allow: an app by its slug, so each member connects their own account of
  * it, or one MCP server or installed capability by its id.
  */
-export const SpaceToolKindSchema = z.enum(["app", "mcp", "capability"]);
+const SpaceToolKindSchema = z.enum(["app", "mcp", "capability"]);
 export type SpaceToolKind = z.infer<typeof SpaceToolKindSchema>;
 
-export const SpaceToolKeySchema = z
+const SpaceToolKeySchema = z
   .string()
   .max(240)
   .regex(/^(app|mcp|capability):\S+$/);

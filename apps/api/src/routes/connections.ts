@@ -1,4 +1,4 @@
-import type { ConnectorCatalogItem } from "@rakazo/adapter-kit";
+import type { AdapterContext, ConnectorCatalogItem } from "@rakazo/adapter-kit";
 import {
   connectedContext,
   isLazyCatalogControlRoute,
@@ -347,10 +347,9 @@ export function connectionsRoutes(ctx: RouterContext) {
         });
         if (rows.length === 0) return [];
         try {
-          const adapterContext = {
+          const adapterContext: AdapterContext = {
             ...connectionContext(context.actor, "connections.tools", context.signal),
             ...connectedContext(rows),
-            connectedProviders: [input.provider],
           };
           adapterContext.signal.throwIfAborted();
           const tools = connector.listAppTools

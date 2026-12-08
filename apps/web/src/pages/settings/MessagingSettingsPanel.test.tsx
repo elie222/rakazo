@@ -48,17 +48,6 @@ vi.mock("../../lib/query/rpc", () => ({
   selectedSpaceId: () => null,
 }));
 vi.mock("./ExternalConversationSettings", () => ({ ExternalConversationSettings: () => null }));
-vi.mock("@lingui/react/macro", () => {
-  const t = (parts: TemplateStringsArray, ...values: unknown[]) =>
-    parts.reduce(
-      (text, part, index) => `${text}${index > 0 ? String(values[index - 1]) : ""}${part}`,
-      "",
-    );
-  return {
-    useLingui: () => ({ t }),
-    Trans: ({ children }: { children?: ReactNode }) => children,
-  };
-});
 vi.mock("@rakazo/ui-web", () => {
   const Pass = ({ children }: { children?: ReactNode }) => <div>{children}</div>;
   return {
@@ -827,4 +816,20 @@ it("says what each request asks and answers it by its own id", async () => {
     connectionId: "ac-1",
     accept: false,
   });
+});
+
+it("opens Slack installation in a fresh tab instead of reusing a named cross-origin window", async () => {
+  messaging.status.mockResolvedValue({ ...statusWith([]), providers: ["slack"] });
+  messaging.installations.list.mockResolvedValue({ available: true, installations: [] });
+  messaging.installations.start.mockResolvedValue({ url: "https://slack.example/oauth" });
+  const popup = { opener: window, location: { href: "about:blank" }, close: vi.fn() };
+  const open = vi.spyOn(window, "open").mockReturnValue(popup as unknown as Window);
+  await renderOverlay();
+
+  await act(async () => rowButton("Slack", "Connect").click());
+  await act(async () => vi.advanceTimersByTimeAsync(0));
+
+  expect(open).toHaveBeenCalledWith("about:blank", "_blank");
+  expect(popup.opener).toBeNull();
+  expect(popup.location.href).toBe("https://slack.example/oauth");
 });
