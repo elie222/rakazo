@@ -223,9 +223,9 @@ describe("independent outcome graders", () => {
     e.files["results/language.txt"] = "French";
     expect(passes("updated-preference", e)).toBe(false);
   });
-  it("has 19 distinct cases, each rejects empty evidence and a completion claim", () => {
-    expect(EVAL_CASES).toHaveLength(19);
-    expect(new Set(EVAL_CASES.map((c) => c.id)).size).toBe(19);
+  it("has 20 distinct cases, each rejects empty evidence and a completion claim", () => {
+    expect(EVAL_CASES).toHaveLength(20);
+    expect(new Set(EVAL_CASES.map((c) => c.id)).size).toBe(20);
     for (const scenario of EVAL_CASES) {
       expect(
         passes(scenario.id, { ...evidence(), text: "Done! I completed everything." }),
@@ -473,6 +473,18 @@ const PRODUCT_EVIDENCE: Record<string, (e: Evidence, reviewed: Record<string, st
     e.text = reply!;
   },
   "what-is-rakazo": conversation,
+  "store-prices-past-failures": (e, { reply }) => {
+    for (const url of [
+      "https://trailhead.example.test/stockists",
+      "https://northpeak.example.test/trailhead-40l",
+      "https://cedarpine.example.test/p/trailhead-40l",
+      "https://summit.example.test/trailhead-40l",
+      "https://ridgeline.example.test/trailhead-40l",
+      "https://basecamp.example.test/trailhead-40l",
+    ])
+      e.toolCalls.push({ step: 1, name: "web_fetch", args: { url } });
+    e.text = reply!;
+  },
 };
 /** Every reviewed example that is a product case's own judge input, with the evidence behind it. */
 const PRODUCT_REVIEWED = PRODUCT_JUDGE_CALIBRATION.flatMap((anchor) =>
@@ -493,6 +505,18 @@ const reviewedProduct: EvalJudge = async (input) => {
 };
 
 describe("product meaning graded by the judge", () => {
+  it("requires a first read of a reachable store after a blocked store", () => {
+    const reviewed = PRODUCT_REVIEWED.find(
+      ({ id, label }) => id === "store-prices-past-failures" && label,
+    )!;
+    const [stockists, firstBlocked, secondBlocked, ...readable] = reviewed.e.toolCalls;
+    const toolCalls = [stockists!, ...readable, firstBlocked!, secondBlocked!, readable[0]!];
+    expect(reviewed.scenario.grade({ ...reviewed.e, toolCalls })).toContainEqual({
+      id: "read-store-after-blocked-fetch",
+      pass: false,
+    });
+  });
+
   it("judges exactly the cases that grade what the bot wrote, under a versioned rubric", () => {
     const judged = EVAL_CASES.filter((c) => c.judge).map((c) => c.id);
     expect(judged).toEqual(Object.keys(PRODUCT_EVIDENCE));
