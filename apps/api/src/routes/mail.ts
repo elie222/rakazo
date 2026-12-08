@@ -47,30 +47,27 @@ function parseDetailFields(detail: string): {
   const fieldRe = /^(To|Cc|Subject|In reply to|Text|Body):\s*(.*)$/i;
 
   for (const line of lines) {
+    if (bodyLines !== null) {
+      bodyLines.push(line);
+      continue;
+    }
     const match = fieldRe.exec(line);
     if (match) {
       const key = match[1]!.toLowerCase();
       const value = match[2]!.trim();
       matchedAnyField = true;
       if (key === "to") {
-        bodyLines = null;
         to = splitRecipients(value);
       } else if (key === "cc") {
-        bodyLines = null;
         cc = splitRecipients(value);
       } else if (key === "subject") {
-        bodyLines = null;
         subject = value;
       } else if (key === "in reply to") {
-        bodyLines = null;
         inReplyToMessageId = value || undefined;
       } else if (key === "text" || key === "body") {
         bodyLines = [match[2]!];
       }
       continue;
-    }
-    if (bodyLines !== null) {
-      bodyLines.push(line);
     }
   }
 

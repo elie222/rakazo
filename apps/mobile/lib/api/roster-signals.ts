@@ -54,7 +54,10 @@ async function follow(signal: AbortSignal) {
         (kind) => {
           if (connection.signal.aborted) return;
           if (kind === "capabilities") refreshCapabilities();
-          if (kind === "runs") invalidateWatchChat();
+          if (kind === "runs") {
+            invalidateWatchChat();
+            void refreshRpcQueries("mail/threads");
+          }
           if (kind === "memory") {
             void refreshRpcQueries("memory/list");
             void refreshRpcQueries("memory/budget");

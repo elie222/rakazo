@@ -58,6 +58,10 @@ ALTER TABLE "bot_email_message_labels" ENABLE ROW LEVEL SECURITY;
 CREATE POLICY "bot_email_message_labels_tenant" ON "bot_email_message_labels"
     USING (EXISTS (
       SELECT 1 FROM "bot_email_messages" m
+      INNER JOIN "email_labels" l
+        ON l."id" = "bot_email_message_labels"."labelId"
+       AND l."spaceId" = m."spaceId"
+       AND l."botId" = m."botId"
       WHERE m."id" = "bot_email_message_labels"."messageId"
         AND m."spaceId" = NULLIF(current_setting('app.space_id', true), '')
     ));

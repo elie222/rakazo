@@ -44,6 +44,7 @@ const READS: Record<ReadChangeKind, readonly Procedure[]> = {
     ["runs", "list"],
     ["routines", "history"],
     ["usage", "breakdown"],
+    ["mail", "threads"],
   ],
   routines: [
     ["routines", "list"],
