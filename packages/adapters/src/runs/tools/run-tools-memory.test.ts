@@ -324,6 +324,15 @@ describe("remembering in another private memory document", () => {
     });
   });
 
+  it("ranks closest entries by their visible wording, not hidden values", async () => {
+    const { result } = remember(
+      { operations: [{ action: "remove", old_text: "orchid tulip lily" }] },
+      [{ path: "MEMORY.md", content: "Key orchid-tulip-lily\nGarden tulip notes\n", revision: 1 }],
+      ["orchid-tulip-lily"],
+    );
+    await expect(result).resolves.toMatchObject({ entries: ["Garden tulip notes"] });
+  });
+
   it("refuses to edit the archive, which only people see", async () => {
     const { memory, result } = remember(
       { path: "ARCHIVE.md", operations: [{ action: "add", content: "Likes tea" }] },

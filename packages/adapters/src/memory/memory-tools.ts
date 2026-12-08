@@ -213,8 +213,9 @@ function normalized(text: string): string {
 function closestEntries(lines: string[], target: string, show: ShowLines): string[] {
   const words = (text: string) => new Set(text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []);
   const wanted = words(target);
+  // Scored as shown, so hidden words neither rank an entry nor reveal themselves by its rank.
   const shown = show(lines);
-  return lines
+  return shown
     .map((line, i) => ({ i, score: [...words(line)].filter((w) => wanted.has(w)).length }))
     .filter(({ i, score }) => score > 0 && lines[i]!.trim())
     .sort((a, b) => b.score - a.score)
