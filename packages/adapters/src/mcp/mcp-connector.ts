@@ -1193,6 +1193,7 @@ export class McpConnector implements ConnectorProvider {
     if (existing) await this.evict(sessionKey);
 
     let connected: SessionEntry | undefined;
+    let adoptedNewRef = false;
     const promise = this.connectSession(
       server,
       context,
@@ -1200,8 +1201,11 @@ export class McpConnector implements ConnectorProvider {
         const entry = this.connecting.get(sessionKey);
         if (entry?.promise === promise) {
           // Adopting a newer secret supersedes an invalidation of the ref it replaced;
-          // a later external change to the new ref still invalidates this connection.
-          if (ref !== entry.ref) entry.invalidated = false;
+          // we re-verify revision and secretId against Postgres before caching the session.
+          if (entry.ref !== undefined && ref !== entry.ref) {
+            adoptedNewRef = true;
+            entry.invalidated = false;
+          }
           entry.ref = ref;
         }
         const live = this.sessions.get(sessionKey);
@@ -1226,6 +1230,17 @@ export class McpConnector implements ConnectorProvider {
         if (this.connecting.get(sessionKey)?.invalidated) {
           await closeEntry({ session, credentialDir });
           throw new McpSecretChangedError();
+        }
+        if (adoptedNewRef) {
+          const current = await this.readCurrentSecretPointer(server, context);
+          if (
+            !current ||
+            (current.secretId ?? undefined) !== recordId ||
+            this.connecting.get(sessionKey)?.invalidated
+          ) {
+            await closeEntry({ session, credentialDir });
+            throw new McpSecretChangedError();
+          }
         }
         connected = {
           session,
