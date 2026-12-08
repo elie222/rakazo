@@ -158,13 +158,17 @@ describe("the vault list's subtitle, shared by web and mobile", () => {
     expect(vaultItemSubtitle(item({ auth: null }), words)).toBe("");
   });
 
-  it("says a card has expired once the month on it is over", () => {
+  it("says a card has expired once the month on it is over in UTC", () => {
     const card = item({
       auth: { type: "card" },
       preview: { card: { brand: "Visa", last4: "4242", expMonth: 3, expYear: 2026 } },
     });
-    expect(vaultItemSubtitle(card, words, new Date(2026, 2, 31))).toBe("Expires 03/26");
-    expect(vaultItemSubtitle(card, words, new Date(2026, 3, 1))).toBe("Expired 03/26");
+    expect(vaultItemSubtitle(card, words, new Date(Date.UTC(2026, 2, 31, 23, 59, 59)))).toBe(
+      "Expires 03/26",
+    );
+    expect(vaultItemSubtitle(card, words, new Date(Date.UTC(2026, 3, 1, 0, 0, 0)))).toBe(
+      "Expired 03/26",
+    );
   });
 });
 

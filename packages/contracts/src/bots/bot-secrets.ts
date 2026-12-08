@@ -659,10 +659,10 @@ export function cardSummary(card: CardSecretValue): CardSummary {
   };
 }
 
-/** Whether a card is past its expiry: it is good through the last day of its month. */
+/** Whether a card is past its expiry: it is good through the last day of its month (UTC). */
 export function cardExpired(card: Pick<CardSummary, "expMonth" | "expYear">, now: Date): boolean {
-  const year = now.getFullYear();
-  return card.expYear < year || (card.expYear === year && card.expMonth < now.getMonth() + 1);
+  const year = now.getUTCFullYear();
+  return card.expYear < year || (card.expYear === year && card.expMonth < now.getUTCMonth() + 1);
 }
 
 /** MM/YY, as checkouts and card faces show an expiry. */
