@@ -585,6 +585,37 @@ describe.skipIf(!enabled)("MCP server accounts (PostgreSQL)", () => {
       expect(team).toMatchObject({ accountOfId: drive.id, enabled: false });
     }));
 
+  it("refuses a member an account in a Space that limits tools, as it would a new server", async () => {
+    const notes = await runAsTenant(actor, () =>
+      client().mcp.servers.create({
+        slug: "notes",
+        name: "Notes",
+        transport: "streamable_http",
+        endpoint: "https://notes.example.test/mcp",
+        headers: {},
+      }),
+    );
+    // The Space allows the server by its id; the account would be another one.
+    await runAsSystem("limit the Space's tools", () =>
+      prisma.spacePolicy.create({
+        data: { spaceId: actor.spaceId, restrictTools: true, allowedTools: [`mcp:${notes.id}`] },
+      }),
+    );
+    try {
+      await expect(
+        runAsTenant(actor, () => client().mcp.servers.addAccount({ id: notes.id, name: "Team" })),
+      ).rejects.toThrow("This Space's owner hasn't allowed this tool");
+      const accounts = await runAsSystem("count accounts", () =>
+        prisma.mcpServer.count({ where: { accountOfId: notes.id } }),
+      );
+      expect(accounts).toBe(0);
+    } finally {
+      await runAsSystem("lift the Space's limit", () =>
+        prisma.spacePolicy.delete({ where: { spaceId: actor.spaceId } }),
+      );
+    }
+  });
+
   it("brings the member's bots and stricter rules from every Space, never a standing allow", async () => {
     const otherSpaceId = `mcp-accounts-other-space-${suffix}`;
     const calendar = await runAsTenant(actor, () =>

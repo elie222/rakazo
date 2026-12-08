@@ -10,9 +10,11 @@ import { ClientError, deriveMcpSlug } from "@rakazo/core";
 import type { Prisma } from "@rakazo/db";
 import {
   AVAILABILITY_SELECT,
+  allowConnectedTool,
   IsolationError,
   isUniqueViolation,
   lockOwner,
+  mcpServerToolKeys,
   personalOrOrganizationItemIn,
   runAsSystemInTransaction,
   spaceAvailability,
@@ -163,6 +165,8 @@ export function mcpServerAccountRoutes(ctx: RouterContext) {
               accountOfId: current.id,
             },
           );
+          // A Space allows a server by its id, so an account is a new tool there, like a new server.
+          await allowConnectedTool(tx, actor, mcpServerToolKeys(row));
           // The account reaches every Space its parent does, so the member's own bots and
           // rules there come along, not just the ones this Space's row security shows.
           await runAsSystemInTransaction(tx, ACCOUNT_COPY_REASON, async () => {
