@@ -157,6 +157,14 @@ export async function restoreComputerWorkspace(
   computer: ComputerRef,
   context: AdapterContext,
 ): Promise<void> {
+  // Server-mounted homes (Docker) backed by a remote disk were already hydrated atomically into
+  // DATA_DIR/homes/<homeKey> before provision; importing again would not remove stale files.
+  if (
+    home instanceof RemoteDiskAgentHomeStore &&
+    sandboxKindCapabilities(computer.kind).serverHomeMount === "always"
+  ) {
+    return;
+  }
   if (await homeIsMounted(home, sandbox, computer, context)) return;
   await sandbox.importWorkspace(computer, home.exportHome(homeKey, context), context);
 }

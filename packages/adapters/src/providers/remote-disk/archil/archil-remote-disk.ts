@@ -24,7 +24,7 @@ import { normalizeWorkspacePath, shellQuote } from "../../../computers/screens/c
 import { shouldSkipPortableWorkspaceFile } from "../../../storage/workspace-save-policy.js";
 
 const DEFAULT_ARCHIL_REGION = "aws-us-east-1";
-const ARCHIL_DISK_NAME_PREFIX = "rakazo-";
+const DEFAULT_DISK_PREFIX = "rakazo-";
 const ARCHIL_REQUEST_TIMEOUT_SECONDS = 60;
 const VALID_DISK_NAME = /^[A-Za-z0-9_-]+$/;
 const VALID_REGION = /^[a-z0-9-]+$/;
@@ -32,6 +32,7 @@ const VALID_REGION = /^[a-z0-9-]+$/;
 interface ArchilRemoteDiskConfig {
   apiKey: string;
   region: string;
+  prefix: string;
   baseUrl?: string;
   s3BaseUrl?: string;
 }
@@ -67,22 +68,22 @@ export interface ArchilDiskClient {
   listDiskPages(): AsyncIterable<Pick<DiskListPage, "disks">>;
 }
 
-/** Reads Archil disk settings from the environment when `REMOTE_DISK_PROVIDER=archil`. */
+/** Reads shared remote-disk connection settings for Archil from the environment. */
 export function archilRemoteDiskConfigFromEnv(
   env: NodeJS.ProcessEnv = process.env,
 ): ArchilRemoteDiskConfig {
-  const apiKey = env.ARCHIL_API_KEY?.trim();
-  if (!apiKey) throw new Error("ARCHIL_API_KEY is required when REMOTE_DISK_PROVIDER=archil");
-  const region = env.ARCHIL_REGION?.trim() || DEFAULT_ARCHIL_REGION;
+  const apiKey = env.REMOTE_DISK_API_KEY?.trim();
+  if (!apiKey) throw new Error("REMOTE_DISK_API_KEY is required when REMOTE_DISK_PROVIDER=archil");
+  const region = env.REMOTE_DISK_REGION?.trim() || DEFAULT_ARCHIL_REGION;
   if (!VALID_REGION.test(region))
-    throw new Error("ARCHIL_REGION may use only lower-case letters, digits and dashes");
-  const baseUrl = env.ARCHIL_BASE_URL?.trim() || undefined;
-  if (baseUrl && !/^https?:\/\//.test(baseUrl))
-    throw new Error("ARCHIL_BASE_URL must be an http(s) URL");
-  const s3BaseUrl = env.ARCHIL_S3_BASE_URL?.trim() || undefined;
-  if (s3BaseUrl && !/^https?:\/\//.test(s3BaseUrl))
-    throw new Error("ARCHIL_S3_BASE_URL must be an http(s) URL");
-  return { apiKey, region, baseUrl, s3BaseUrl };
+    throw new Error("REMOTE_DISK_REGION may use only lower-case letters, digits and dashes");
+  const prefix = normalizeDiskPrefix(env.REMOTE_DISK_PREFIX);
+  const baseUrl = parseEndpointUrl(env.REMOTE_DISK_ENDPOINT, "REMOTE_DISK_ENDPOINT");
+  const s3BaseUrl = parseEndpointUrl(
+    env.REMOTE_DISK_OBJECT_ENDPOINT,
+    "REMOTE_DISK_OBJECT_ENDPOINT",
+  );
+  return { apiKey, region, prefix, baseUrl, s3BaseUrl };
 }
 
 /** Loads the Archil SDK only when Archil remote disks are configured. */
@@ -139,18 +140,27 @@ export class ArchilRemoteDiskProvider implements RemoteDiskProvider {
   ): Promise<{ diskId: string }> {
     context.signal.throwIfAborted();
     const client = await this.client();
-    const name = `${ARCHIL_DISK_NAME_PREFIX}${randomUUID().replace(/-/g, "").slice(0, 16)}`;
-    const created = await withAbort(
-      client.createDisk({
-        name,
-        rootAttrs: {
-          uid: request.uid ?? 1000,
-          gid: request.gid ?? 1000,
-          mode: 0o755,
-        },
-      }),
-      context.signal,
-    );
+    const prefix = this.config.prefix || DEFAULT_DISK_PREFIX;
+    const name = `${prefix}${randomUUID().replace(/-/g, "").slice(0, 16)}`;
+    const createPromise = client.createDisk({
+      name,
+      rootAttrs: {
+        uid: request.uid ?? 1000,
+        gid: request.gid ?? 1000,
+        mode: 0o755,
+      },
+    });
+    let created: { disk: ArchilDiskHandle; tokenIdentifier: string | null };
+    try {
+      created = await withAbort(createPromise, context.signal);
+    } catch (error) {
+      // If the caller aborted while creation was in flight, delete any disk that finishes late.
+      void bestEffort(
+        "delete archil disk created after abort",
+        createPromise.then((late) => late.disk.delete()),
+      );
+      throw error;
+    }
     // Do not keep the unused creation-time token active; each sandbox mount mints its own.
     if (created.tokenIdentifier) {
       await bestEffort(
@@ -187,7 +197,18 @@ export class ArchilRemoteDiskProvider implements RemoteDiskProvider {
     const sessionSlug =
       request.sessionId.replace(/[^A-Za-z0-9_-]/g, "").slice(0, 48) ||
       randomUUID().replace(/-/g, "").slice(0, 12);
-    const issued = await withAbort(disk.createToken(`rakazo-${sessionSlug}`), context.signal);
+    const tokenPromise = disk.createToken(`rakazo-${sessionSlug}`);
+    let issued: { token: string; identifier: string };
+    try {
+      issued = await withAbort(tokenPromise, context.signal);
+    } catch (error) {
+      // If cancellation raced with token creation, revoke the token if the server still minted it.
+      void bestEffort(
+        "revoke archil mount token created after abort",
+        tokenPromise.then((late) => disk.removeTokenUser(late.identifier)),
+      );
+      throw error;
+    }
     return {
       diskId: disk.id,
       tokenId: issued.identifier,
@@ -358,8 +379,16 @@ export class ArchilRemoteDiskProvider implements RemoteDiskProvider {
           : normalized;
         if (!relative) continue;
         if (options?.skipHidden && relative.split("/")[0]?.startsWith(".")) continue;
+        if (options?.maxFileBytes !== undefined && obj.size > options.maxFileBytes) {
+          options.onOversizedFile?.(obj.size);
+          continue;
+        }
         try {
           const content = await withAbort(disk.getObject(normalized), context.signal);
+          if (options?.maxFileBytes !== undefined && content.byteLength > options.maxFileBytes) {
+            options.onOversizedFile?.(content.byteLength);
+            continue;
+          }
           yield { path: relative, content };
         } catch (error) {
           if (isNotFoundError(error)) {
@@ -378,10 +407,11 @@ export class ArchilRemoteDiskProvider implements RemoteDiskProvider {
   ): AsyncIterable<{ diskId: string; createdAt?: Date }> {
     context.signal.throwIfAborted();
     const client = await this.client();
+    const prefix = this.config.prefix || DEFAULT_DISK_PREFIX;
     for await (const page of client.listDiskPages()) {
       context.signal.throwIfAborted();
       for (const disk of page.disks) {
-        if (!disk.name.startsWith(ARCHIL_DISK_NAME_PREFIX)) continue;
+        if (!disk.name.startsWith(prefix)) continue;
         const parsed = disk.createdAt ? new Date(disk.createdAt) : undefined;
         yield {
           diskId: disk.id,
@@ -399,25 +429,17 @@ function archilMountScript(diskName: string, region: string): string {
     'target="$1"',
     '[ -n "$target" ] || { echo "missing mount target" >&2; exit 1; }',
     'export PATH="$PATH:/usr/local/bin:$HOME/.local/bin"',
-    "is_mounted() {",
-    "  if command -v mountpoint >/dev/null 2>&1; then",
-    '    mountpoint -q "$1"',
-    "  else",
-    "    awk -v p=\"$1\" '$2 == p { found=1 } END { exit(found ? 0 : 1) }' /proc/mounts",
-    "  fi",
+    "is_archil_mounted() {",
+    "  awk -v p=\"$1\" '$2 == p && ($3 ~ /^fuse/ || $1 ~ /archil/) { found=1 } END { exit(found ? 0 : 1) }' /proc/mounts",
     "}",
     'uid="$(id -u)"',
     'gid="$(id -g)"',
-    'if is_mounted "$target"; then',
+    'if is_archil_mounted "$target"; then',
     '  if [ "$uid" -ne 0 ] && [ ! -w "$target" ]; then sudo -n chown "$uid:$gid" "$target"; fi',
     "  exit 0",
     "fi",
     '[ -e /dev/fuse ] || { echo "Archil remote disk mount requires /dev/fuse in this sandbox" >&2; exit 1; }',
-    "if ! command -v archil >/dev/null 2>&1; then",
-    "  curl -fsSL https://archil.com/install | sh",
-    '  export PATH="$PATH:/usr/local/bin:$HOME/.local/bin"',
-    "fi",
-    'command -v archil >/dev/null 2>&1 || { echo "archil CLI not found after install" >&2; exit 1; }',
+    'command -v archil >/dev/null 2>&1 || { echo "archil CLI must be pre-installed in the sandbox image" >&2; exit 1; }',
     'mkdir -p "$target"',
     'if [ "$uid" -eq 0 ]; then',
     `  archil mount ${quotedDisk} "$target" --region ${quotedRegion}`,
@@ -435,14 +457,10 @@ export const ARCHIL_UNMOUNT_SCRIPT = [
   'target="$1"',
   '[ -n "$target" ] || { echo "missing mount target" >&2; exit 1; }',
   'export PATH="$PATH:/usr/local/bin:$HOME/.local/bin"',
-  "is_mounted() {",
-  "  if command -v mountpoint >/dev/null 2>&1; then",
-  '    mountpoint -q "$1"',
-  "  else",
-  "    awk -v p=\"$1\" '$2 == p { found=1 } END { exit(found ? 0 : 1) }' /proc/mounts",
-  "  fi",
+  "is_archil_mounted() {",
+  "  awk -v p=\"$1\" '$2 == p && ($3 ~ /^fuse/ || $1 ~ /archil/) { found=1 } END { exit(found ? 0 : 1) }' /proc/mounts",
   "}",
-  'if ! is_mounted "$target"; then exit 0; fi',
+  'if ! is_archil_mounted "$target"; then exit 0; fi',
   'command -v archil >/dev/null 2>&1 || { echo "archil CLI not found for unmount" >&2; exit 1; }',
   'if [ "$(id -u)" -eq 0 ]; then',
   '  archil unmount "$target"',
@@ -450,6 +468,34 @@ export const ARCHIL_UNMOUNT_SCRIPT = [
   '  sudo -n archil unmount "$target"',
   "fi",
 ].join("\n");
+
+function normalizeDiskPrefix(value: string | undefined): string {
+  const trimmed = value?.trim();
+  if (!trimmed) return DEFAULT_DISK_PREFIX;
+  if (!VALID_DISK_NAME.test(trimmed))
+    throw new Error("REMOTE_DISK_PREFIX may use only letters, digits, dashes and underscores");
+  return trimmed.endsWith("-") ? trimmed : `${trimmed}-`;
+}
+
+function parseEndpointUrl(value: string | undefined, name: string): string | undefined {
+  const trimmed = value?.trim();
+  if (!trimmed) return undefined;
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    throw new Error(`${name} must be an HTTPS URL`);
+  }
+  const host = parsed.hostname.replace(/^\[|\]$/g, "").toLowerCase();
+  const isLoopback = host === "localhost" || host === "127.0.0.1" || host === "::1";
+  if (parsed.protocol !== "https:" && !(parsed.protocol === "http:" && isLoopback)) {
+    throw new Error(`${name} must use https:// (http:// is allowed only for loopback addresses)`);
+  }
+  if (parsed.username || parsed.password || parsed.hash) {
+    throw new Error(`${name} must not include credentials or a fragment`);
+  }
+  return trimmed;
+}
 
 function assertSafeDiskName(name: string): string {
   const trimmed = name.trim();

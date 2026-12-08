@@ -1,5 +1,6 @@
 import type { AdapterContext } from "@rakazo/adapter-kit";
 import { SandboxFileTooLargeError } from "@rakazo/adapter-kit";
+import { deferred, flush } from "@rakazo/core/test-async";
 import type { Delegation, ListObjectsOptions, ListObjectsResult, PutObjectOptions } from "disk";
 import { describe, expect, it } from "vitest";
 import { createRemoteDiskProvider } from "../../../storage/create-remote-disk.js";
@@ -10,13 +11,13 @@ import {
   archilRemoteDiskConfigFromEnv,
 } from "./archil-remote-disk.js";
 
-function ctx(): AdapterContext {
+function ctx(signal = new AbortController().signal): AdapterContext {
   return {
     operationId: "op-test",
     traceId: "trace-test",
     spaceId: "space-test",
     userId: "user-test",
-    signal: new AbortController().signal,
+    signal,
   };
 }
 
@@ -27,6 +28,7 @@ class FakeArchilDisk implements ArchilDiskHandle {
   delegations: Delegation[] = [];
   readonly revokedDelegations: Array<{ clientId: string; inodeId: number }> = [];
   deleted = false;
+  getObjectCalls = 0;
   private tokenSeq = 0;
 
   constructor(
@@ -67,6 +69,7 @@ class FakeArchilDisk implements ArchilDiskHandle {
   }
 
   async getObject(key: string) {
+    this.getObjectCalls += 1;
     const entry = this.files.get(key);
     if (!entry) throw Object.assign(new Error("NoSuchKey"), { statusCode: 404, code: "NoSuchKey" });
     return entry.body;
@@ -159,55 +162,82 @@ describe("archilRemoteDiskConfigFromEnv & createRemoteDiskProvider", () => {
     expect(createRemoteDiskProvider({ REMOTE_DISK_PROVIDER: "none" })).toBeUndefined();
   });
 
-  it("rejects unknown providers or invalid archil config", () => {
+  it("rejects unknown providers, missing keys, bad prefixes, and non-loopback http endpoints", () => {
     expect(() => createRemoteDiskProvider({ REMOTE_DISK_PROVIDER: "other" })).toThrow(
       'REMOTE_DISK_PROVIDER must be "none" or "archil"',
     );
-    expect(() => archilRemoteDiskConfigFromEnv({})).toThrow("ARCHIL_API_KEY is required");
+    expect(() => archilRemoteDiskConfigFromEnv({})).toThrow("REMOTE_DISK_API_KEY is required");
     expect(() =>
-      archilRemoteDiskConfigFromEnv({ ARCHIL_API_KEY: "key", ARCHIL_REGION: "bad region!" }),
-    ).toThrow("ARCHIL_REGION");
+      archilRemoteDiskConfigFromEnv({
+        REMOTE_DISK_API_KEY: "key",
+        REMOTE_DISK_REGION: "bad region!",
+      }),
+    ).toThrow("REMOTE_DISK_REGION");
     expect(() =>
-      archilRemoteDiskConfigFromEnv({ ARCHIL_API_KEY: "key", ARCHIL_BASE_URL: "ftp://bad" }),
-    ).toThrow("ARCHIL_BASE_URL");
+      archilRemoteDiskConfigFromEnv({
+        REMOTE_DISK_API_KEY: "key",
+        REMOTE_DISK_PREFIX: "bad/prefix",
+      }),
+    ).toThrow("REMOTE_DISK_PREFIX");
+    expect(() =>
+      archilRemoteDiskConfigFromEnv({
+        REMOTE_DISK_API_KEY: "key",
+        REMOTE_DISK_ENDPOINT: "http://remote.example.com",
+      }),
+    ).toThrow("REMOTE_DISK_ENDPOINT must use https://");
+    expect(() =>
+      archilRemoteDiskConfigFromEnv({
+        REMOTE_DISK_API_KEY: "key",
+        REMOTE_DISK_OBJECT_ENDPOINT: "http://remote.example.com",
+      }),
+    ).toThrow("REMOTE_DISK_OBJECT_ENDPOINT must use https://");
+    expect(
+      archilRemoteDiskConfigFromEnv({
+        REMOTE_DISK_API_KEY: "key",
+        REMOTE_DISK_ENDPOINT: "http://127.0.0.1:9000",
+      }).baseUrl,
+    ).toBe("http://127.0.0.1:9000");
   });
 
-  it("reads valid archil configuration with default region", () => {
-    expect(archilRemoteDiskConfigFromEnv({ ARCHIL_API_KEY: "arc_test" })).toEqual({
+  it("reads shared remote disk configuration with defaults and custom prefix", () => {
+    expect(archilRemoteDiskConfigFromEnv({ REMOTE_DISK_API_KEY: "arc_test" })).toEqual({
       apiKey: "arc_test",
       region: "aws-us-east-1",
+      prefix: "rakazo-",
       baseUrl: undefined,
       s3BaseUrl: undefined,
     });
     const provider = createRemoteDiskProvider({
       REMOTE_DISK_PROVIDER: "archil",
-      ARCHIL_API_KEY: "arc_test",
-      ARCHIL_REGION: "aws-us-west-2",
+      REMOTE_DISK_API_KEY: "arc_test",
+      REMOTE_DISK_REGION: "aws-us-west-2",
+      REMOTE_DISK_PREFIX: "staging",
+      REMOTE_DISK_ENDPOINT: "https://control.example.com",
     });
     expect(provider?.describe().id).toBe("archil");
   });
 });
 
 describe("ArchilRemoteDiskProvider", () => {
-  it("creates a rakazo-prefixed disk with uid/gid 1000 and revokes the unused initial token", async () => {
+  it("creates a prefixed disk with uid/gid 1000 and revokes the unused initial token", async () => {
     const client = new FakeArchilClient();
     const provider = new ArchilRemoteDiskProvider(
-      { apiKey: "arc_test", region: "aws-us-east-1" },
+      { apiKey: "arc_test", region: "aws-us-east-1", prefix: "prod-" },
       async () => client,
     );
 
     const { diskId } = await provider.createDisk({ homeKey: "home-1" }, ctx());
     const disk = client.disks.get(diskId)!;
-    expect(disk.name).toMatch(/^rakazo-[0-9a-f]{16}$/);
+    expect(disk.name).toMatch(/^prod-[0-9a-f]{16}$/);
     expect(client.createdRequests[0]?.rootAttrs).toEqual({ uid: 1000, gid: 1000, mode: 0o755 });
     expect(disk.tokens.size).toBe(0);
     expect(disk.revokedTokens).toEqual(["tok-1"]);
   });
 
-  it("reclaims orphaned delegations and issues per-session disk-scoped mount tokens", async () => {
+  it("reclaims orphaned delegations, requires pre-installed CLI, and issues per-session tokens", async () => {
     const client = new FakeArchilClient();
     const provider = new ArchilRemoteDiskProvider(
-      { apiKey: "arc_test", region: "aws-us-east-1" },
+      { apiKey: "arc_test", region: "aws-us-east-1", prefix: "rakazo-" },
       async () => client,
     );
 
@@ -222,24 +252,89 @@ describe("ArchilRemoteDiskProvider", () => {
     expect(disk.revokedDelegations).toEqual([{ clientId: "dead-vm", inodeId: 10 }]);
     expect(mount.diskId).toBe(diskId);
     expect(mount.env.ARCHIL_MOUNT_TOKEN).toBe(`secret-${diskId}-${mount.tokenId}`);
-    // Secret must never appear inside the shell script itself.
+    // Secret must never appear in script text, and no unpinned remote installer may run.
     expect(mount.mountScript).not.toContain(mount.env.ARCHIL_MOUNT_TOKEN);
+    expect(mount.mountScript).not.toContain("archil.com/install");
     expect(mount.mountScript).toContain(
       `archil mount '${disk.name}' "$target" --region 'aws-us-east-1'`,
     );
     expect(mount.unmountScript).toBe(ARCHIL_UNMOUNT_SCRIPT);
-    expect(mount.unmountScript).toContain('archil unmount "$target"');
 
     await provider.revokeMount(diskId, mount.tokenId, ctx());
     expect(disk.tokens.has(mount.tokenId)).toBe(false);
-    // Revoking an already-removed token is idempotent.
     await expect(provider.revokeMount(diskId, mount.tokenId, ctx())).resolves.toBeUndefined();
   });
 
-  it("reads, writes, lists, exports, and deletes files directly via the disk API", async () => {
+  it("revokes late-created tokens when issueMount is aborted in flight", async () => {
     const client = new FakeArchilClient();
     const provider = new ArchilRemoteDiskProvider(
-      { apiKey: "arc_test", region: "aws-us-east-1" },
+      { apiKey: "arc_test", region: "aws-us-east-1", prefix: "rakazo-" },
+      async () => client,
+    );
+    const { diskId } = await provider.createDisk({ homeKey: "home-1" }, ctx());
+    const disk = client.disks.get(diskId)!;
+
+    const tokenEntered = deferred<void>();
+    const tokenGate = deferred<void>();
+    const origCreateToken = disk.createToken.bind(disk);
+    disk.createToken = async (nickname) => {
+      tokenEntered.resolve();
+      await tokenGate.promise;
+      return origCreateToken(nickname);
+    };
+
+    const controller = new AbortController();
+    const pending = provider.issueMount(diskId, { sessionId: "race" }, ctx(controller.signal));
+    await tokenEntered.promise;
+    controller.abort(new Error("cancelled"));
+    await expect(pending).rejects.toThrow("cancelled");
+
+    tokenGate.resolve();
+    await flush();
+    expect(disk.tokens.size).toBe(0);
+    expect(disk.revokedTokens).toContain("tok-2");
+  });
+
+  it("honors maxFileBytes and onOversizedFile before downloading objects during export", async () => {
+    const client = new FakeArchilClient();
+    const provider = new ArchilRemoteDiskProvider(
+      { apiKey: "arc_test", region: "aws-us-east-1", prefix: "rakazo-" },
+      async () => client,
+    );
+    const { diskId } = await provider.createDisk({ homeKey: "home-1" }, ctx());
+    const disk = client.disks.get(diskId)!;
+
+    await provider.writeFile(
+      diskId,
+      { path: "shared/small.txt", content: Buffer.from("ok") },
+      ctx(),
+    );
+    await provider.writeFile(
+      diskId,
+      { path: "shared/huge.bin", content: Buffer.alloc(1024, 1) },
+      ctx(),
+    );
+    disk.getObjectCalls = 0;
+
+    const oversized: number[] = [];
+    const exported: string[] = [];
+    for await (const file of provider.exportFiles(diskId, ctx(), {
+      maxFileBytes: 100,
+      onOversizedFile: (bytes) => oversized.push(bytes),
+    })) {
+      exported.push(file.path);
+    }
+
+    expect(exported).toEqual(["shared/small.txt"]);
+    expect(oversized).toEqual([1024]);
+    // Oversized object was skipped using listing metadata without fetching its body.
+    expect(disk.getObjectCalls).toBe(1);
+  });
+
+  it("reads, writes, lists, and deletes files directly via the disk API", async () => {
+    const client = new FakeArchilClient();
+    const provider = new ArchilRemoteDiskProvider(
+      { apiKey: "arc_test", region: "aws-us-east-1", prefix: "rakazo-" },
       async () => client,
     );
     const { diskId } = await provider.createDisk({ homeKey: "home-1" }, ctx());
@@ -264,11 +359,6 @@ describe("ArchilRemoteDiskProvider", () => {
     expect(disk.files.get("bin/run.sh")?.opts).toEqual({ uid: 1000, gid: 1000, mode: 0o755 });
     expect(disk.files.get("shared/hello.txt")?.opts).toEqual({ uid: 1000, gid: 1000, mode: 0o644 });
 
-    expect(await provider.listFiles(diskId, "", ctx())).toEqual([
-      { path: "bin", kind: "dir", size: 0 },
-      { path: "node_modules", kind: "dir", size: 0 },
-      { path: "shared", kind: "dir", size: 0 },
-    ]);
     expect(await provider.listFiles(diskId, "shared", ctx())).toEqual([
       { path: "shared/hello.txt", kind: "file", size: 11 },
     ]);
@@ -279,29 +369,26 @@ describe("ArchilRemoteDiskProvider", () => {
     await expect(
       provider.readFile(diskId, "shared/hello.txt", ctx(), { maxBytes: 5 }),
     ).rejects.toBeInstanceOf(SandboxFileTooLargeError);
-
     await expect(provider.readFile(diskId, "missing.txt", ctx())).rejects.toMatchObject({
       code: "ENOENT",
     });
-
-    const exported: string[] = [];
-    for await (const file of provider.exportFiles(diskId, ctx())) {
-      exported.push(file.path);
-    }
-    expect(exported.sort()).toEqual(["bin/run.sh", "shared/hello.txt"]);
 
     await provider.deleteFiles(diskId, ["bin/run.sh"], ctx());
     expect(await provider.listAllFilePaths(diskId, "bin", ctx())).toEqual([]);
   });
 
-  it("lists only rakazo-prefixed disks during ownership sweep and deletes idempotently", async () => {
+  it("lists only disks matching the configured deployment prefix and deletes idempotently", async () => {
     const client = new FakeArchilClient();
     client.disks.set(
       "dsk-user",
       new FakeArchilDisk("dsk-user", "my-personal-data", "aws-us-east-1"),
     );
+    client.disks.set(
+      "dsk-other-deploy",
+      new FakeArchilDisk("dsk-other-deploy", "rakazo-abcdef0123456789", "aws-us-east-1"),
+    );
     const provider = new ArchilRemoteDiskProvider(
-      { apiKey: "arc_test", region: "aws-us-east-1" },
+      { apiKey: "arc_test", region: "aws-us-east-1", prefix: "staging-" },
       async () => client,
     );
     const { diskId } = await provider.createDisk({ homeKey: "home-1" }, ctx());

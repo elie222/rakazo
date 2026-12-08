@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type {
@@ -34,11 +34,12 @@ class MemoryRemoteDiskProvider implements RemoteDiskProvider {
     {
       files: Map<string, { content: Uint8Array; executable?: boolean }>;
       tokens: Set<string>;
-      createdAt: Date;
+      createdAt?: Date;
     }
   >();
   readonly revoked: Array<{ diskId: string; tokenId: string }> = [];
   readonly deleted: string[] = [];
+  failNextRevoke = false;
   private seq = 0;
 
   describe() {
@@ -76,6 +77,10 @@ class MemoryRemoteDiskProvider implements RemoteDiskProvider {
   }
 
   async revokeMount(diskId: string, tokenId: string) {
+    if (this.failNextRevoke) {
+      this.failNextRevoke = false;
+      throw new Error("transient revoke failure");
+    }
     this.disks.get(diskId)?.tokens.delete(tokenId);
     this.revoked.push({ diskId, tokenId });
   }
@@ -164,6 +169,7 @@ class MemoryRemoteDiskProvider implements RemoteDiskProvider {
 class MemoryDiskRecords implements RemoteDiskHomeRecords {
   readonly rows = new Map<string, RemoteDiskHomeRecord>();
   failNextAttach = false;
+  failNextSetMountToken = false;
 
   async load(homeKey: string) {
     return this.rows.get(homeKey);
@@ -180,8 +186,14 @@ class MemoryDiskRecords implements RemoteDiskHomeRecords {
   }
 
   async setMountToken(homeKey: string, diskId: string, tokenId: string | null) {
+    if (this.failNextSetMountToken) {
+      this.failNextSetMountToken = false;
+      return false;
+    }
     const row = this.rows.get(homeKey);
-    if (row && row.diskId === diskId) row.mountTokenId = tokenId;
+    if (!row || row.diskId !== diskId) return false;
+    row.mountTokenId = tokenId;
+    return true;
   }
 
   async clearMountToken(homeKey: string, tokenId: string) {
@@ -248,7 +260,7 @@ describe("RemoteDiskAgentHomeStore", () => {
     expect(disk.deleted).toEqual(["dsk-1"]);
   });
 
-  it("revokes prior session tokens on new mount and enforces CAS on clear", async () => {
+  it("fails closed when prior token revocation or token recording fails", async () => {
     const root = await makeTempDir();
     const disk = new MemoryRemoteDiskProvider();
     const records = new MemoryDiskRecords();
@@ -256,18 +268,38 @@ describe("RemoteDiskAgentHomeStore", () => {
 
     const diskId = await store.ensureDisk("home-1", ctx());
     const first = await store.issueMount("home-1", diskId, "boat-1", ctx());
-    const second = await store.issueMount("home-1", diskId, "daytona-2", ctx());
 
-    expect(disk.revoked).toEqual([{ diskId, tokenId: first.tokenId }]);
-    expect(records.rows.get("home-1")?.mountTokenId).toBe(second.tokenId);
+    // Failing to revoke the previous token must abort before minting a replacement.
+    disk.failNextRevoke = true;
+    await expect(store.issueMount("home-1", diskId, "daytona-2", ctx())).rejects.toThrow(
+      "transient revoke failure",
+    );
+    expect(records.rows.get("home-1")?.mountTokenId).toBe(first.tokenId);
 
-    // Clearing with a stale token id leaves the active token intact.
-    await records.clearMountToken("home-1", first.tokenId);
-    expect(records.rows.get("home-1")?.mountTokenId).toBe(second.tokenId);
+    // If the computer row vanished before setMountToken, the minted token is immediately revoked.
+    records.failNextSetMountToken = true;
+    await expect(store.issueMount("home-1", diskId, "daytona-3", ctx())).rejects.toThrow(
+      "Computer no longer owns this remote disk",
+    );
+    expect(disk.disks.get(diskId)?.tokens.size).toBe(0);
+  });
 
-    await store.revokeActiveMountToken("home-1", ctx());
-    expect(records.rows.get("home-1")?.mountTokenId).toBeNull();
-    expect(disk.revoked).toContainEqual({ diskId, tokenId: second.tokenId });
+  it("atomically hydrates server-mounted local cache and removes stale files", async () => {
+    const root = await makeTempDir();
+    const disk = new MemoryRemoteDiskProvider();
+    const records = new MemoryDiskRecords();
+    const store = new RemoteDiskAgentHomeStore(root, disk, records);
+
+    await store.writeFile("home-1", "shared/current.txt", "fresh", ctx());
+    const localDir = store.pathFor("home-1");
+    await mkdir(path.join(localDir, "shared"), { recursive: true });
+    await writeFile(path.join(localDir, "shared/deleted.txt"), "stale");
+
+    await store.hydrate("home-1", ctx());
+    expect(await readFile(path.join(localDir, "shared/current.txt"), "utf8")).toBe("fresh");
+    await expect(readFile(path.join(localDir, "shared/deleted.txt"), "utf8")).rejects.toMatchObject(
+      { code: "ENOENT" },
+    );
   });
 
   it("commits staged files for non-FUSE sandboxes and removes stale files and deleted bot folders", async () => {
@@ -298,7 +330,7 @@ describe("RemoteDiskAgentHomeStore", () => {
     expect(await store.list("home-1", "bots", ctx())).toEqual([]);
   });
 
-  it("sweeps only stale unowned disks and removes disk on computer deletion", async () => {
+  it("sweeps only stale unowned disks with known age and leaves remote disk intact until DB row is gone", async () => {
     const root = await makeTempDir();
     const disk = new MemoryRemoteDiskProvider();
     const records = new MemoryDiskRecords();
@@ -307,24 +339,28 @@ describe("RemoteDiskAgentHomeStore", () => {
     const ownedDiskId = await store.ensureDisk("home-1", ctx());
     const orphanOld = await disk.createDisk();
     const orphanFresh = await disk.createDisk();
+    const orphanUnknownAge = await disk.createDisk();
     const now = Date.now();
     disk.disks.get(orphanOld.diskId)!.createdAt = new Date(now - 48 * 60 * 60_000);
     disk.disks.get(orphanFresh.diskId)!.createdAt = new Date(now - 60_000);
+    disk.disks.get(orphanUnknownAge.diskId)!.createdAt = undefined;
 
     expect(await store.sweep(now, ctx())).toBe(1);
     expect(disk.disks.has(orphanOld.diskId)).toBe(false);
     expect(disk.disks.has(orphanFresh.diskId)).toBe(true);
+    expect(disk.disks.has(orphanUnknownAge.diskId)).toBe(true);
     expect(disk.disks.has(ownedDiskId)).toBe(true);
 
+    // remove() clears local cache only; the remote disk stays until the DB row deletion commits.
     await store.remove("home-1");
-    expect(disk.disks.has(ownedDiskId)).toBe(false);
+    expect(disk.disks.has(ownedDiskId)).toBe(true);
   });
 
   it("wires RemoteDiskAgentHomeStore from createAgentHomeStore when REMOTE_DISK_PROVIDER=archil", async () => {
     const root = await makeTempDir();
     const store = createAgentHomeStore(root, {} as PrismaClient, {
       REMOTE_DISK_PROVIDER: "archil",
-      ARCHIL_API_KEY: "arc_test",
+      REMOTE_DISK_API_KEY: "arc_test",
     });
     expect(store).toBeInstanceOf(RemoteDiskAgentHomeStore);
     expect(store.describe().id).toBe("remote-disk:archil");
@@ -332,7 +368,7 @@ describe("RemoteDiskAgentHomeStore", () => {
     const localOverride = createAgentHomeStore(root, {} as PrismaClient, {
       HOME_STORAGE: "local",
       REMOTE_DISK_PROVIDER: "archil",
-      ARCHIL_API_KEY: "arc_test",
+      REMOTE_DISK_API_KEY: "arc_test",
     });
     expect(localOverride).not.toBeInstanceOf(RemoteDiskAgentHomeStore);
   });

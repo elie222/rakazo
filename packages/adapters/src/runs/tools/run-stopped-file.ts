@@ -12,12 +12,12 @@ import type { RunContext } from "../assembly/run-context.js";
 export async function readStoppedRunFile(ctx: RunContext, storedPath: string, maxBytes: number) {
   const { bot, computer, context, deps, run } = ctx;
   const stored = computer.stored;
+  const remoteDiskHome = deps.home instanceof RemoteDiskAgentHomeStore ? deps.home : undefined;
   if (
     computer.lazy.ready ||
     computer.kind !== stored.kind ||
-    (!sandboxKindCapabilities(stored.kind).readStoppedFiles &&
-      !(deps.home instanceof RemoteDiskAgentHomeStore)) ||
-    !deps.sandbox.readStoppedFile
+    (!sandboxKindCapabilities(stored.kind).readStoppedFiles && !remoteDiskHome) ||
+    (!remoteDiskHome && !deps.sandbox.readStoppedFile)
   )
     return undefined;
 
@@ -38,8 +38,8 @@ export async function readStoppedRunFile(ctx: RunContext, storedPath: string, ma
     spaceId: run.spaceId,
     scope: stored.scope,
     kind: stored.kind,
-    state: "suspended",
-    providerRef: { not: null },
+    state: remoteDiskHome ? { in: ["suspended", "stopped"] } : "suspended",
+    ...(remoteDiskHome ? {} : { providerRef: { not: null } }),
     restorePending: false,
     maintenanceId: null,
     controlLeaseId: null,
@@ -56,23 +56,24 @@ export async function readStoppedRunFile(ctx: RunContext, storedPath: string, ma
       homeRevisionAt: true,
     },
   });
-  if (!suspended?.providerRef) return undefined;
+  if (!suspended || (!remoteDiskHome && !suspended.providerRef)) return undefined;
 
   const result = await getLogger().withContext({ "computer.id": stored.id }, () =>
     bestEffort(
       "read stopped computer file",
-      deps.sandbox
-        .readStoppedFile?.(toComputerRef(suspended), path, context, {
-          maxBytes,
-          savedAt:
-            suspended.homeRevision === "empty"
-              ? undefined
-              : (suspended.homeRevisionAt ?? undefined),
-        })
-        .catch((error: unknown) => {
-          if (error instanceof SandboxFileTooLargeError) return error;
-          throw error;
-        }),
+      (remoteDiskHome
+        ? remoteDiskHome.readStoppedFile(suspended.homeKey, path, context, { maxBytes })
+        : deps.sandbox.readStoppedFile?.(toComputerRef(suspended), path, context, {
+            maxBytes,
+            savedAt:
+              suspended.homeRevision === "empty"
+                ? undefined
+                : (suspended.homeRevisionAt ?? undefined),
+          })
+      )?.catch((error: unknown) => {
+        if (error instanceof SandboxFileTooLargeError) return error;
+        throw error;
+      }),
     ),
   );
   context.signal.throwIfAborted();

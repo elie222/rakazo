@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import {
+  access,
   chmod,
   lstat,
   mkdir,
@@ -40,7 +41,8 @@ export interface RemoteDiskHomeRecords {
   load(homeKey: string): Promise<RemoteDiskHomeRecord | undefined>;
   /** Attaches a newly created disk only if the computer has none yet. */
   attach(homeKey: string, provider: string, diskId: string): Promise<boolean>;
-  setMountToken(homeKey: string, diskId: string, tokenId: string | null): Promise<void>;
+  /** Records the active mount token only if the computer still points at `diskId`. */
+  setMountToken(homeKey: string, diskId: string, tokenId: string | null): Promise<boolean>;
   /** Clears the stored mount token only if it still matches `tokenId`. */
   clearMountToken(homeKey: string, tokenId: string): Promise<void>;
   /** Returns the subset of `diskIds` still referenced by a Computer row. */
@@ -79,13 +81,14 @@ export class PrismaRemoteDiskHomeRecords implements RemoteDiskHomeRecords {
     return updated.count === 1;
   }
 
-  async setMountToken(homeKey: string, diskId: string, tokenId: string | null): Promise<void> {
-    await runAsSystem("record computer remote disk mount token", () =>
+  async setMountToken(homeKey: string, diskId: string, tokenId: string | null): Promise<boolean> {
+    const updated = await runAsSystem("record computer remote disk mount token", () =>
       this.prisma.computer.updateMany({
         where: { homeKey, homeDiskId: diskId },
         data: { homeDiskMountTokenId: tokenId },
       }),
     );
+    return updated.count === 1;
   }
 
   async clearMountToken(homeKey: string, tokenId: string): Promise<void> {
@@ -157,7 +160,7 @@ export class RemoteDiskAgentHomeStore extends LocalAgentHomeStore {
 
   /**
    * Ensures a remote disk exists for `homeKey`. When migrating an existing computer that already
-   * had a saved home in `migrationSource`, copies its files into the new disk once before
+   * had a saved home in `migrationSource`, streams its files into the new disk once before
    * attaching it to the computer row.
    */
   async ensureDisk(homeKey: string, context: AdapterContext): Promise<string> {
@@ -189,6 +192,38 @@ export class RemoteDiskAgentHomeStore extends LocalAgentHomeStore {
     return winner.diskId;
   }
 
+  /**
+   * Brings the host's bind-mounted home cache (`DATA_DIR/homes/<homeKey>`) into sync with the
+   * remote disk for server-mounted providers like Docker, atomically replacing stale files.
+   */
+  async hydrate(
+    homeKey: string,
+    context: AdapterContext,
+    options?: { keepLiveCache?: boolean },
+  ): Promise<void> {
+    await this.withBotWrite(homeKey, async () => {
+      if (options?.keepLiveCache && (await directoryExists(this.pathFor(homeKey)))) return;
+      const record = await this.loadDisk(homeKey);
+      if (!record) {
+        if (this.migrationSource && "hydrate" in this.migrationSource) {
+          const hydrator = this.migrationSource as {
+            hydrate?: (key: string, opts?: { keepLiveCache?: boolean }) => Promise<void>;
+          };
+          await hydrator.hydrate?.(homeKey, options);
+        }
+        return;
+      }
+      await this.replaceHome(homeKey, async (staging) => {
+        for await (const file of this.diskProvider.exportFiles(record.diskId, context)) {
+          const target = path.join(staging, file.path);
+          await mkdir(path.dirname(target), { recursive: true });
+          await writeFsFile(target, file.content);
+          if (file.executable) await chmod(target, 0o755);
+        }
+      });
+    });
+  }
+
   /** Mints a fresh per-session mount credential after revoking any prior session's token. */
   async issueMount(
     homeKey: string,
@@ -198,20 +233,27 @@ export class RemoteDiskAgentHomeStore extends LocalAgentHomeStore {
   ): Promise<RemoteDiskMount> {
     const current = await this.loadDisk(homeKey);
     if (current?.mountTokenId) {
-      await bestEffort(
-        "revoke previous remote disk mount token",
-        this.diskProvider.revokeMount(current.diskId, current.mountTokenId, context),
-      );
+      // Fail closed if revoking the previous token fails so stale credentials are never orphaned.
+      await this.diskProvider.revokeMount(current.diskId, current.mountTokenId, context);
+      await this.records.clearMountToken(homeKey, current.mountTokenId);
     }
     const mount = await this.diskProvider.issueMount(diskId, { sessionId }, context);
+    let recorded = false;
     try {
-      await this.records.setMountToken(homeKey, diskId, mount.tokenId);
+      recorded = await this.records.setMountToken(homeKey, diskId, mount.tokenId);
     } catch (error) {
       await bestEffort(
         "revoke unrecorded remote disk mount token",
         this.diskProvider.revokeMount(diskId, mount.tokenId, backgroundContext(context)),
       );
       throw error;
+    }
+    if (!recorded) {
+      await bestEffort(
+        "revoke remote disk mount token for missing computer",
+        this.diskProvider.revokeMount(diskId, mount.tokenId, backgroundContext(context)),
+      );
+      throw new Error("Computer no longer owns this remote disk");
     }
     return mount;
   }
@@ -262,12 +304,18 @@ export class RemoteDiskAgentHomeStore extends LocalAgentHomeStore {
   override async commit(botId: string, src: string, context: AdapterContext): Promise<string> {
     return this.withBotWrite(botId, async () => {
       const diskId = await this.ensureDisk(botId, context);
-      const stagedFiles = await collectStagedFiles(src, src);
-      const desired = new Set(stagedFiles.map((file) => file.path));
+      const stagedEntries = await collectStagedFilePaths(src, src);
+      const desired = new Set(stagedEntries.map((entry) => entry.rel));
 
-      await runWithConcurrency(stagedFiles, UPLOAD_CONCURRENCY, async (file) => {
+      // Stream one file from disk per worker slot instead of buffering the whole home in memory.
+      await runWithConcurrency(stagedEntries, UPLOAD_CONCURRENCY, async (entry) => {
         context.signal.throwIfAborted();
-        await this.diskProvider.writeFile(diskId, file, context);
+        const content = await readFsFile(entry.full);
+        await this.diskProvider.writeFile(
+          diskId,
+          { path: entry.rel, content, executable: entry.executable },
+          context,
+        );
       });
 
       const existing = await this.diskProvider.listAllFilePaths(diskId, "", context);
@@ -363,18 +411,11 @@ export class RemoteDiskAgentHomeStore extends LocalAgentHomeStore {
     return true;
   }
 
+  /**
+   * Only removes this host's local cache copy; never deletes the remote disk before the computer's
+   * database deletion commits. Once the computer row is gone, `sweep()` deletes the unowned disk.
+   */
   override async remove(botId: string): Promise<void> {
-    const context = defaultContext();
-    const record = await this.loadDisk(botId);
-    if (record) {
-      if (record.mountTokenId) {
-        await bestEffort(
-          "revoke remote disk mount token before delete",
-          this.diskProvider.revokeMount(record.diskId, record.mountTokenId, context),
-        );
-      }
-      await this.diskProvider.deleteDisk(record.diskId, context);
-    }
     await this.migrationSource?.remove(botId);
     await super.remove(botId);
   }
@@ -384,7 +425,8 @@ export class RemoteDiskAgentHomeStore extends LocalAgentHomeStore {
     if (!this.diskProvider.listOwnedDiskIds) return 0;
     const candidates: string[] = [];
     for await (const entry of this.diskProvider.listOwnedDiskIds(context)) {
-      if (entry.createdAt && now - entry.createdAt.getTime() < STALE_REMOTE_DISK_MS) continue;
+      // Never delete a disk whose age cannot be verified or that is still within the grace window.
+      if (!entry.createdAt || now - entry.createdAt.getTime() < STALE_REMOTE_DISK_MS) continue;
       candidates.push(entry.diskId);
     }
     if (!candidates.length) return 0;
@@ -405,24 +447,34 @@ export class RemoteDiskAgentHomeStore extends LocalAgentHomeStore {
     context: AdapterContext,
   ): Promise<void> {
     if (!this.migrationSource) return;
-    const files: PortableFile[] = [];
+    // Stream directly with bounded in-flight uploads instead of buffering the entire home in RAM.
+    const inFlight = new Set<Promise<void>>();
     for await (const file of this.migrationSource.exportHome(homeKey, context)) {
-      files.push(file);
-    }
-    if (!files.length) return;
-    await runWithConcurrency(files, UPLOAD_CONCURRENCY, async (file) => {
       context.signal.throwIfAborted();
-      await this.diskProvider.writeFile(diskId, file, context);
-    });
+      const upload = this.diskProvider.writeFile(diskId, file, context).finally(() => {
+        inFlight.delete(upload);
+      });
+      inFlight.add(upload);
+      if (inFlight.size >= UPLOAD_CONCURRENCY) {
+        await Promise.race(inFlight);
+      }
+    }
+    await Promise.all(inFlight);
   }
 }
 
-async function collectStagedFiles(root: string, current: string): Promise<PortableFile[]> {
+interface StagedFileRef {
+  rel: string;
+  full: string;
+  executable: boolean;
+}
+
+async function collectStagedFilePaths(root: string, current: string): Promise<StagedFileRef[]> {
   const entries = await readdir(current, { withFileTypes: true }).catch((error: unknown) => {
     if (isMissingFileError(error)) return [];
     throw error;
   });
-  const collected: PortableFile[] = [];
+  const collected: StagedFileRef[] = [];
   for (const entry of entries) {
     const full = path.join(current, entry.name);
     const rel = path.relative(root, full).split(path.sep).join("/");
@@ -430,10 +482,9 @@ async function collectStagedFiles(root: string, current: string): Promise<Portab
     const info = await lstat(full);
     if (info.isSymbolicLink()) continue;
     if (info.isDirectory()) {
-      collected.push(...(await collectStagedFiles(root, full)));
+      collected.push(...(await collectStagedFilePaths(root, full)));
     } else if (info.isFile()) {
-      const content = await readFsFile(full);
-      collected.push({ path: rel, content, executable: (info.mode & 0o111) !== 0 });
+      collected.push({ rel, full, executable: (info.mode & 0o111) !== 0 });
     }
   }
   return collected;
@@ -453,6 +504,13 @@ async function runWithConcurrency<T>(
     }
   });
   await Promise.all(workers);
+}
+
+async function directoryExists(dir: string): Promise<boolean> {
+  return access(dir).then(
+    () => true,
+    () => false,
+  );
 }
 
 function defaultContext(): AdapterContext {
