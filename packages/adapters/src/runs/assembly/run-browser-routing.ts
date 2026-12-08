@@ -9,10 +9,12 @@ import type { RunHold } from "../lifecycle/run-attempt.js";
 import type { RunRecords } from "./run-assembly-records.js";
 
 export class BrowserEgressUnavailableError extends ClientError {
-  constructor() {
+  constructor(cause?: unknown) {
     super(
       "SERVICE_UNAVAILABLE",
       "The paired computer is unavailable for this run’s browser route. Reconnect it or select Use cloud only in Browser routing.",
+      undefined,
+      { cause },
     );
   }
 }
@@ -68,11 +70,16 @@ export function runBrowserRouting(
       route.hosts.every((host) => current.hosts.includes(host)) &&
       deps.sandbox.configureBrowserEgress
     ) {
-      context.browserEgressActive =
-        (await bestEffort(
-          "configure the bot browser's desktop route",
-          deps.sandbox.configureBrowserEgress(computer, route, context),
-        )) === true;
+      try {
+        context.browserEgressActive = await deps.sandbox.configureBrowserEgress(
+          computer,
+          route,
+          context,
+        );
+      } catch (error) {
+        context.signal.throwIfAborted();
+        throw new BrowserEgressUnavailableError(error);
+      }
     }
     if (
       usedDesktop &&

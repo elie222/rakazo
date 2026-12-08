@@ -45,7 +45,15 @@ export function browserEgressRouteIssuer(
     if (!setting || !BROWSER_EGRESS_RUN_TRIGGERS.includes(run.trigger)) return undefined;
     const eligible = await runAsSystem("check browser route ownership", () =>
       prisma.bot.findFirst({
-        where: { id: run.botId, ...browserEgressBotScope(run.userId) },
+        where: {
+          id: run.botId,
+          ...browserEgressBotScope(run.userId),
+          ...(run.trigger === "follow_up" && {
+            runs: {
+              some: { id: run.id, sourceMessage: { role: "user", authorUserId: run.userId } },
+            },
+          }),
+        },
         select: { id: true },
       }),
     );

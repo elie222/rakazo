@@ -16,11 +16,21 @@ function runWithRouting(options: {
   currentSetting?: typeof setting | null;
   initialRun?: boolean;
   route?: BrowserEgressRoute;
+  lostSetupResponse?: boolean;
 }) {
-  const { browserEgress, currentSetting = browserEgress, initialRun, route } = options;
+  const {
+    browserEgress,
+    currentSetting = browserEgress,
+    initialRun,
+    route,
+    lostSetupResponse,
+  } = options;
   const selectRoute = vi.fn(async () => route);
   const updateMany = vi.fn(async () => ({ count: 1 }));
-  const configureBrowserEgress = vi.fn(async () => true);
+  const configureBrowserEgress = vi.fn(async () => {
+    if (lostSetupResponse) throw new Error("The provider did not return the command result.");
+    return true;
+  });
   const hold = {
     runId: "run-example",
     fence: 2,
@@ -99,4 +109,15 @@ it("uses the cloud when desktop approval was revoked during startup", async () =
       data: { browserEgressRoute: "cloud", browserEgressDeviceId: null },
     }),
   );
+});
+
+it("reports a lost setup response without recording cloud fallback", async () => {
+  const run = runWithRouting({
+    browserEgress: setting,
+    initialRun: true,
+    route: { relay: "wss://app.example.test/egress", ticket: "test-ticket", hosts: setting.hosts },
+    lostSetupResponse: true,
+  });
+  await expect(run.prepare()).rejects.toBeInstanceOf(BrowserEgressUnavailableError);
+  expect(run.updateMany).not.toHaveBeenCalled();
 });

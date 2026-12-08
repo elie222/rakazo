@@ -356,7 +356,10 @@ export class LinuxDesktop {
       60_000,
       context,
     );
-    return result.code === 0;
+    if (result.code === 78) return false;
+    if (result.code !== 0)
+      throw new Error("Could not confirm the desktop browser route was installed.");
+    return true;
   }
 
   async releaseScreen(computer: ComputerRef, context: AdapterContext) {

@@ -42,6 +42,8 @@ export async function appUserDevices(
               status: "running",
               leaseFence: grant.fence,
               leaseExpiresAt: { gt: new Date() },
+              browserEgressRoute: "desktop",
+              browserEgressDeviceId: grant.deviceId,
               bot: browserEgressBotScope(grant.userId),
             },
             select: { leaseExpiresAt: true, bot: { select: { browserEgress: true } } },

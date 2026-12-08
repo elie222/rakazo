@@ -1,5 +1,5 @@
 import type { PrismaClient } from "@rakazo/db";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { browserEgressTickets } from "../devices/transport/browser-egress-ticket.js";
 import { browserEgressRouteIssuer } from "./browser-egress-run.js";
 import { userDeviceForwardSecret } from "./host/user-device-gateway.js";
@@ -20,7 +20,7 @@ const prisma = {
   bot: { findFirst: async () => ({ id: run.botId }) },
 } as unknown as PrismaClient;
 
-function routing(connected: boolean, approved: string[]) {
+function routing(connected: boolean, approved: string[], db = prisma) {
   const gateway: UserDeviceGateway = {
     connected: async () =>
       connected ? { deviceId: setting.deviceId, name: "Test computer", platform: "linux" } : null,
@@ -33,7 +33,7 @@ function routing(connected: boolean, approved: string[]) {
       yield approved as T;
     },
   };
-  return browserEgressRouteIssuer(prisma, gateway, origin, secret)!;
+  return browserEgressRouteIssuer(db, gateway, origin, secret)!;
 }
 
 it("keeps a scheduled run on cloud routing if the selected desktop is offline", async () => {
@@ -42,6 +42,20 @@ it("keeps a scheduled run on cloud routing if the selected desktop is offline", 
 
 it("requires the selected desktop to have already approved every requested site", async () => {
   await expect(routing(true, ["other.example.com"])(input)).resolves.toBeUndefined();
+});
+
+it("requires a message from the owner on a follow-up run", async () => {
+  const findFirst = vi.fn(async () => null);
+  const db = { bot: { findFirst } } as unknown as PrismaClient;
+  const followUp = { ...input, run: { ...run, trigger: "follow_up" } };
+  await expect(routing(true, setting.hosts, db)(followUp)).resolves.toBeUndefined();
+  expect(findFirst).toHaveBeenCalledWith(
+    expect.objectContaining({
+      where: expect.objectContaining({
+        runs: { some: { id: run.id, sourceMessage: { role: "user", authorUserId: run.userId } } },
+      }),
+    }),
+  );
 });
 
 it("ties a routine's desktop credential to the run, attempt and approved sites", async () => {
