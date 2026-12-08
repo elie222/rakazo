@@ -2401,7 +2401,7 @@ msgstr "Bot 只看不操作"
 #: apps/mobile/components/bots/bot-context-cards.tsx
 #: apps/web/src/pages/space/KnowledgeSection.tsx
 msgid "Bot memory"
-msgstr ""
+msgstr "Bot 记忆"
 
 #: apps/mobile/components/settings/space-bots-model.tsx
 msgid "Bot models"
@@ -6199,7 +6199,7 @@ msgstr "复制"
 #: apps/mobile/app/bot-settings.tsx
 #: apps/web/src/pages/shell/bots/bot-settings-sections.tsx
 msgid "Each member gets their own chat and computer."
-msgstr ""
+msgstr "每位成员都会拥有自己的聊天和电脑。"
 
 #: apps/web/src/pages/integrations/McpServerForm.tsx
 msgid "Each name can be used once."
@@ -6261,7 +6261,7 @@ msgstr "编辑例行任务"
 #: apps/mobile/components/bots/memory-suggestions.tsx
 #: apps/web/src/pages/shell/bots/memory-suggestions-section.tsx
 msgid "Edit suggestion"
-msgstr ""
+msgstr "编辑建议"
 
 #: apps/mobile/app/(settings)/organization/members.tsx
 #: apps/mobile/app/bot-profile.tsx
@@ -7012,7 +7012,7 @@ msgstr "群组"
 
 #: packages/i18n/src/bot-removal.ts
 msgid "Groups left with fewer than two active bots are deleted too, including their messages, files, and pages."
-msgstr ""
+msgstr "剩余活跃 Bot 少于两个的群组也会被一并删除，包括其消息、文件和页面。"
 
 #: apps/mobile/app/computer.tsx
 #: apps/web/src/pages/shell/computers/computer-release-actions.tsx
@@ -7852,7 +7852,7 @@ msgstr "限额"
 #: apps/mobile/components/settings/space-policy-group.tsx
 #: apps/web/src/pages/settings/SpacePolicySettings.tsx
 msgid "Limit tools"
-msgstr ""
+msgstr "限制工具"
 
 #: packages/i18n/src/phone-call.ts
 msgid "Line busy"
@@ -8135,12 +8135,12 @@ msgstr "设为管理员"
 #: apps/mobile/app/bot-settings.tsx
 #: apps/web/src/pages/shell/bots/bot-settings-sections.tsx
 msgid "Make chats private?"
-msgstr ""
+msgstr "将聊天设为私有？"
 
 #: apps/mobile/app/bot-settings.tsx
 #: apps/web/src/pages/shell/bots/bot-settings-sections.tsx
 msgid "Make chats shared?"
-msgstr ""
+msgstr "将聊天设为共享？"
 
 #: apps/web/src/pages/shell/bots/bot-panel.tsx
 msgid "Make four options for your profile picture, all at once, and show them to me. Base them on what you do. When I pick one, set it as your picture."
@@ -8154,12 +8154,12 @@ msgstr "设为成员"
 #: apps/mobile/app/bot-settings.tsx
 #: apps/web/src/pages/shell/bots/bot-settings-sections.tsx
 msgid "Make private"
-msgstr ""
+msgstr "设为私有"
 
 #: apps/mobile/app/bot-settings.tsx
 #: apps/web/src/pages/shell/bots/bot-settings-sections.tsx
 msgid "Make shared"
-msgstr ""
+msgstr "设为共享"
 
 #: apps/web/src/pages/settings/BillingSettingsPanel.tsx
 msgid "Manage"
@@ -8359,7 +8359,7 @@ msgstr "成员（{count}）"
 #: apps/mobile/components/settings/space-policy-group.tsx
 #: apps/web/src/pages/settings/SpacePolicySettings.tsx
 msgid "Members can create bots"
-msgstr ""
+msgstr "成员可创建 Bot"
 
 #: apps/mobile/app/(settings)/_layout.tsx
 #: apps/mobile/app/(settings)/account.tsx
@@ -10250,7 +10250,7 @@ msgstr "将其来源指向新的 Webhook"
 #: apps/mobile/components/settings/space-policy-group.tsx
 #: apps/web/src/pages/settings/SpacePolicySettings.tsx
 msgid "Policies"
-msgstr ""
+msgstr "策略"
 
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Post a chat message when a check finds no changes. The routine won't run."
@@ -10365,7 +10365,7 @@ msgstr "私有"
 #: apps/mobile/app/bot-settings.tsx
 #: apps/web/src/pages/shell/bots/bot-settings-sections.tsx
 msgid "Private chats stay private."
-msgstr ""
+msgstr "私有聊天保持私有。"
 
 #: packages/i18n/src/computer-usage.ts
 msgid "Private Computer"
@@ -10374,7 +10374,7 @@ msgstr "私有电脑"
 #: apps/mobile/app/bot-settings.tsx
 #: apps/web/src/pages/shell/bots/bot-settings-sections.tsx
 msgid "Private per member"
-msgstr ""
+msgstr "按成员私有"
 
 #: apps/web/src/pages/shell/bots/bot-picker.tsx
 msgid "Private workspace with its own bots and groups."
@@ -11575,7 +11575,7 @@ msgstr "与你的相同"
 #: apps/mobile/components/settings/space-policy-group.tsx
 #: apps/web/src/pages/settings/SpacePolicySettings.tsx
 msgid "Same model for every bot"
-msgstr ""
+msgstr "所有 Bot 使用同一模型"
 
 #: apps/web/src/pages/shell/host-computer-prompt.tsx
 msgid "Sandbox"
@@ -13003,7 +13003,7 @@ msgstr "需要订阅"
 #: apps/mobile/components/bots/memory-suggestions.tsx
 #: apps/web/src/pages/shell/bots/memory-suggestions-section.tsx
 msgid "Suggestions"
-msgstr ""
+msgstr "建议"
 
 #: apps/web/src/components/models/ProviderSettingsForm.tsx
 msgid "Summaries"
@@ -15168,7 +15168,7 @@ msgstr "你的方案不包含此规格。"
 #: apps/mobile/components/bots/bot-context-cards.tsx
 #: apps/web/src/pages/space/KnowledgeSection.tsx
 msgid "Your private memory"
-msgstr ""
+msgstr "你的私有记忆"
 
 #: apps/mobile/components/vault/credential-provider-sheets.tsx
 #: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx

@@ -2395,7 +2395,7 @@ msgstr "Bot sedang memantau, tidak bertindak"
 #: apps/mobile/components/bots/bot-context-cards.tsx
 #: apps/web/src/pages/space/KnowledgeSection.tsx
 msgid "Bot memory"
-msgstr ""
+msgstr "Memori bot"
 
 #: apps/mobile/components/settings/space-bots-model.tsx
 msgid "Bot models"
@@ -6193,7 +6193,7 @@ msgstr "Duplikat"
 #: apps/mobile/app/bot-settings.tsx
 #: apps/web/src/pages/shell/bots/bot-settings-sections.tsx
 msgid "Each member gets their own chat and computer."
-msgstr ""
+msgstr "Setiap anggota mendapatkan obrolan dan komputernya sendiri."
 
 #: apps/web/src/pages/integrations/McpServerForm.tsx
 msgid "Each name can be used once."
@@ -6255,7 +6255,7 @@ msgstr "Edit rutinitas"
 #: apps/mobile/components/bots/memory-suggestions.tsx
 #: apps/web/src/pages/shell/bots/memory-suggestions-section.tsx
 msgid "Edit suggestion"
-msgstr ""
+msgstr "Edit saran"
 
 #: apps/mobile/app/(settings)/organization/members.tsx
 #: apps/mobile/app/bot-profile.tsx
@@ -7006,7 +7006,7 @@ msgstr "Grup"
 
 #: packages/i18n/src/bot-removal.ts
 msgid "Groups left with fewer than two active bots are deleted too, including their messages, files, and pages."
-msgstr ""
+msgstr "Grup yang tersisa dengan kurang dari dua bot aktif juga akan dihapus, termasuk pesan, file, dan halamannya."
 
 #: apps/mobile/app/computer.tsx
 #: apps/web/src/pages/shell/computers/computer-release-actions.tsx
@@ -7846,7 +7846,7 @@ msgstr "Batas"
 #: apps/mobile/components/settings/space-policy-group.tsx
 #: apps/web/src/pages/settings/SpacePolicySettings.tsx
 msgid "Limit tools"
-msgstr ""
+msgstr "Batasi alat"
 
 #: packages/i18n/src/phone-call.ts
 msgid "Line busy"
@@ -8129,12 +8129,12 @@ msgstr "Jadikan admin"
 #: apps/mobile/app/bot-settings.tsx
 #: apps/web/src/pages/shell/bots/bot-settings-sections.tsx
 msgid "Make chats private?"
-msgstr ""
+msgstr "Jadikan obrolan pribadi?"
 
 #: apps/mobile/app/bot-settings.tsx
 #: apps/web/src/pages/shell/bots/bot-settings-sections.tsx
 msgid "Make chats shared?"
-msgstr ""
+msgstr "Jadikan obrolan dibagikan?"
 
 #: apps/web/src/pages/shell/bots/bot-panel.tsx
 msgid "Make four options for your profile picture, all at once, and show them to me. Base them on what you do. When I pick one, set it as your picture."
@@ -8148,12 +8148,12 @@ msgstr "Jadikan anggota"
 #: apps/mobile/app/bot-settings.tsx
 #: apps/web/src/pages/shell/bots/bot-settings-sections.tsx
 msgid "Make private"
-msgstr ""
+msgstr "Jadikan pribadi"
 
 #: apps/mobile/app/bot-settings.tsx
 #: apps/web/src/pages/shell/bots/bot-settings-sections.tsx
 msgid "Make shared"
-msgstr ""
+msgstr "Jadikan dibagikan"
 
 #: apps/web/src/pages/settings/BillingSettingsPanel.tsx
 msgid "Manage"
@@ -8353,7 +8353,7 @@ msgstr "Anggota ({count})"
 #: apps/mobile/components/settings/space-policy-group.tsx
 #: apps/web/src/pages/settings/SpacePolicySettings.tsx
 msgid "Members can create bots"
-msgstr ""
+msgstr "Anggota dapat membuat bot"
 
 #: apps/mobile/app/(settings)/_layout.tsx
 #: apps/mobile/app/(settings)/account.tsx
@@ -10244,7 +10244,7 @@ msgstr "Arahkan sumbernya ke webhook baru"
 #: apps/mobile/components/settings/space-policy-group.tsx
 #: apps/web/src/pages/settings/SpacePolicySettings.tsx
 msgid "Policies"
-msgstr ""
+msgstr "Kebijakan"
 
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Post a chat message when a check finds no changes. The routine won't run."
@@ -10359,7 +10359,7 @@ msgstr "Pribadi"
 #: apps/mobile/app/bot-settings.tsx
 #: apps/web/src/pages/shell/bots/bot-settings-sections.tsx
 msgid "Private chats stay private."
-msgstr ""
+msgstr "Obrolan pribadi tetap bersifat pribadi."
 
 #: packages/i18n/src/computer-usage.ts
 msgid "Private Computer"
@@ -10368,7 +10368,7 @@ msgstr "Komputer Pribadi"
 #: apps/mobile/app/bot-settings.tsx
 #: apps/web/src/pages/shell/bots/bot-settings-sections.tsx
 msgid "Private per member"
-msgstr ""
+msgstr "Pribadi per anggota"
 
 #: apps/web/src/pages/shell/bots/bot-picker.tsx
 msgid "Private workspace with its own bots and groups."
@@ -11569,7 +11569,7 @@ msgstr "Sama seperti milik Anda"
 #: apps/mobile/components/settings/space-policy-group.tsx
 #: apps/web/src/pages/settings/SpacePolicySettings.tsx
 msgid "Same model for every bot"
-msgstr ""
+msgstr "Model yang sama untuk setiap bot"
 
 #: apps/web/src/pages/shell/host-computer-prompt.tsx
 msgid "Sandbox"
@@ -12997,7 +12997,7 @@ msgstr "Langganan diperlukan"
 #: apps/mobile/components/bots/memory-suggestions.tsx
 #: apps/web/src/pages/shell/bots/memory-suggestions-section.tsx
 msgid "Suggestions"
-msgstr ""
+msgstr "Saran"
 
 #: apps/web/src/components/models/ProviderSettingsForm.tsx
 msgid "Summaries"
@@ -15162,7 +15162,7 @@ msgstr "Paket Anda tidak mencakup ukuran ini."
 #: apps/mobile/components/bots/bot-context-cards.tsx
 #: apps/web/src/pages/space/KnowledgeSection.tsx
 msgid "Your private memory"
-msgstr ""
+msgstr "Memori pribadi Anda"
 
 #: apps/mobile/components/vault/credential-provider-sheets.tsx
 #: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
