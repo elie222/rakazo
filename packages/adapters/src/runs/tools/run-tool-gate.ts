@@ -190,12 +190,13 @@ export async function gateToolCall(
     : [approvalName, ...(attachesScreenshot ? ["computer_observe"] : [])];
   const explicitApproval =
     toolRequiresExplicitApproval(name) || connectorTool?.explicitApproval === true;
-  // Search and load return a list or a schema. They never call the connector.
+  // Search and load return a list or a schema. They never read or change user data.
   const catalogControlRead =
     !connectorCall.route?.connectionId &&
     !connectorCall.route?.resourceId &&
     (connectorCall.route?.toolName === CATALOG_SEARCH ||
       connectorCall.route?.toolName === CATALOG_LOAD);
+  const toolDiscoveryRead = catalogControlRead || connectorTool?.toolDiscovery === true;
   // A batch tool declared as a write makes each of its actions one.
   const declaredReadOnlyFor = (toolName: string) =>
     approvalScope
@@ -255,12 +256,12 @@ export async function gateToolCall(
         connectorProviders,
       )
     : viaConnector &&
+        !toolDiscoveryRead &&
         !unidentifiedAction &&
         !explicitApproval &&
-        (catalogControlRead ||
-          approvalToolNames.every(
-            (toolName) => !connectorToolRequiresApproval(toolName, declaredReadOnlyFor(toolName)),
-          ))
+        approvalToolNames.every(
+          (toolName) => !connectorToolRequiresApproval(toolName, declaredReadOnlyFor(toolName)),
+        )
       ? connectorTrusts
       : undefined;
   const connectorReadGated =
@@ -355,7 +356,7 @@ export async function gateToolCall(
     routineWrittenAfterOutside ||
     siteGate === "new" ||
     unidentifiedAction ||
-    (!catalogControlRead &&
+    (!toolDiscoveryRead &&
       approvalToolNames.some(
         (toolName) =>
           toolRequiresApproval(toolName, viaConnector, declaredReadOnlyFor(toolName)) ||
@@ -801,7 +802,7 @@ export async function gateToolCall(
   // what that URL carries) trusts nothing beyond itself: the site's next URL is judged again.
   if (fetchSite && siteGate === "new" && !passedByReview)
     (await ctx.trust.loadTrustedSites()).add(fetchSite);
-  if (viaConnector) {
+  if (viaConnector && !toolDiscoveryRead) {
     const trusted = await ctx.trust.loadTrustedConnectors();
     for (const trust of connectorTrusts) trusted.add(trust);
   }
