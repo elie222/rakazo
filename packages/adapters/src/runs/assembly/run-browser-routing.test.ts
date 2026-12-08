@@ -1,4 +1,5 @@
 import type { AdapterContext, BrowserEgressRoute, ComputerRef } from "@rakazo/adapter-kit";
+import { SandboxDamagedError } from "@rakazo/adapter-kit";
 import { expect, it, vi } from "vitest";
 import type { RunHold } from "../lifecycle/run-attempt.js";
 import { runBrowserRouting } from "./run-browser-routing.js";
@@ -21,22 +22,14 @@ function runWithRouting(options: {
   currentSetting?: typeof setting | null;
   initialRun?: boolean;
   route?: BrowserEgressRoute;
-  lostSetupResponse?: boolean;
   revoked?: boolean;
   revokeDuringSetup?: boolean;
 }) {
-  const {
-    browserEgress,
-    currentSetting = browserEgress,
-    initialRun,
-    route,
-    lostSetupResponse,
-  } = options;
+  const { browserEgress, currentSetting = browserEgress, initialRun, route } = options;
   const selectRoute = vi.fn(async () => route);
   const updateMany = vi.fn(async () => ({ count: 1 }));
   let revoked = Boolean(options.revoked);
   const configureBrowserEgress = vi.fn(async () => {
-    if (lostSetupResponse) throw new Error("The provider did not return the command result.");
     if (options.revokeDuringSetup) revoked = true;
     return true;
   });
@@ -68,12 +61,14 @@ function runWithRouting(options: {
     },
   } as unknown as RunHold;
   const records = { bot: { browserEgress, userId: "user-example" }, nonOwnerChatRun: false };
+  const controller = new AbortController();
   const context: AdapterContext = {
     userId: "user-example",
     spaceId: "space-example",
     operationId: "operation-example",
     traceId: "trace-example",
-    signal: new AbortController().signal,
+    screenLeaseId: "run-example:2",
+    signal: controller.signal,
   };
   const prepare = runBrowserRouting(
     hold,
@@ -86,6 +81,7 @@ function runWithRouting(options: {
     selectRoute,
     updateMany,
     configureBrowserEgress,
+    abort: () => controller.abort(),
     releaseScreen,
   };
 }
@@ -219,16 +215,53 @@ it("refreshes the ticket when the paired computer's approved sites change during
   expect(run.releaseScreen).not.toHaveBeenCalled();
 });
 
-it("reports a lost setup response without recording cloud fallback", async () => {
+it("retires a route after losing the setup response without recording cloud fallback", async () => {
   const run = runWithRouting({
     browserEgress: setting,
     initialRun: true,
     route: { relay: "wss://app.example.test/egress", ticket: "test-ticket", hosts: setting.hosts },
-    lostSetupResponse: true,
   });
+  run.configureBrowserEgress.mockRejectedValueOnce(new Error("Lost the command result"));
   await expect(run.prepare()).rejects.toMatchObject({
     message: expect.stringContaining("The bot’s computer could not set up browser routing"),
     cause: expect.any(Error),
   });
+  expect(run.releaseScreen).toHaveBeenCalledExactlyOnceWith(
+    computer,
+    expect.objectContaining({ screenLeaseId: "run-example:2", browserEgressActive: true }),
+  );
+  expect(run.updateMany).not.toHaveBeenCalled();
+});
+
+it("retires a partially installed route when the run is aborted during setup", async () => {
+  const run = runWithRouting({
+    browserEgress: setting,
+    initialRun: true,
+    route: { relay: "wss://app.example.test/egress", ticket: "test-ticket", hosts: setting.hosts },
+  });
+  run.configureBrowserEgress.mockImplementationOnce(async () => {
+    run.abort();
+    throw new Error("Lost the command result");
+  });
+  await expect(run.prepare()).rejects.toMatchObject({ name: "AbortError" });
+  expect(run.releaseScreen).toHaveBeenCalledExactlyOnceWith(
+    computer,
+    expect.objectContaining({
+      screenLeaseId: "run-example:2",
+      signal: expect.objectContaining({ aborted: false }),
+    }),
+  );
+  expect(run.updateMany).not.toHaveBeenCalled();
+});
+
+it("preserves the recovery error if the provider detects a damaged computer", async () => {
+  const run = runWithRouting({
+    browserEgress: setting,
+    initialRun: true,
+    route: { relay: "wss://app.example.test/egress", ticket: "test-ticket", hosts: setting.hosts },
+  });
+  const damage = new SandboxDamagedError();
+  run.configureBrowserEgress.mockRejectedValueOnce(damage);
+  await expect(run.prepare()).rejects.toBe(damage);
   expect(run.updateMany).not.toHaveBeenCalled();
 });

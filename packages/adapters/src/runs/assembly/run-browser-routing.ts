@@ -1,6 +1,6 @@
 import type { AdapterContext, ComputerRef } from "@rakazo/adapter-kit";
 import type { ComputerMode } from "@rakazo/contracts";
-import { ClientError } from "@rakazo/core";
+import { ClientError, deadlineSignal, withAbort } from "@rakazo/core";
 import { runAsSystem, runAsSystemInTransaction } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
 import {
@@ -12,6 +12,9 @@ import {
 } from "../../computers/browser-egress-access.js";
 import type { RunHold } from "../lifecycle/run-attempt.js";
 import type { RunRecords } from "./run-assembly-records.js";
+import { computerNeedsRecovery } from "./run-computer.js";
+
+const BROWSER_EGRESS_CLEANUP_TIMEOUT_MS = 60_000;
 
 export class BrowserEgressUnavailableError extends ClientError {
   constructor(cause?: unknown) {
@@ -108,7 +111,18 @@ export function runBrowserRouting(
           context,
         );
       } catch (error) {
+        // The sandbox may have installed the proxy before we lost the reply.
+        if (context.screenLeaseId && deps.sandbox.releaseScreen) {
+          const signal = deadlineSignal(BROWSER_EGRESS_CLEANUP_TIMEOUT_MS);
+          const cleanup = deps.sandbox.releaseScreen(computer, {
+            ...context,
+            signal,
+            browserEgressActive: true,
+          });
+          await bestEffort("retire unconfirmed browser route", withAbort(cleanup, signal));
+        }
         context.signal.throwIfAborted();
+        if (computerNeedsRecovery(error)) throw error;
         throw new BrowserEgressUnavailableError(error);
       }
     }
@@ -152,6 +166,7 @@ export function runBrowserRouting(
         await deps.sandbox.releaseScreen(computer, context);
       } catch (error) {
         context.signal.throwIfAborted();
+        if (computerNeedsRecovery(error)) throw error;
         throw new BrowserEgressUnavailableError(error);
       }
       context.browserEgressActive = false;
