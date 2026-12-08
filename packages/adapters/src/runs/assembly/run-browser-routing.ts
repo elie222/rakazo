@@ -49,14 +49,32 @@ export function runBrowserRouting(
     if (!requested && !usedDesktop) return;
     const route = await planned;
     context.signal.throwIfAborted();
-    if (route && deps.sandbox.configureBrowserEgress) {
+    const current =
+      route || usedDesktop
+        ? browserEgressSetting(
+            (
+              await deps.prisma.bot.findUnique({
+                where: { id: run.botId, userId: run.userId },
+                select: { browserEgress: true },
+              })
+            )?.browserEgress,
+          )
+        : null;
+    context.signal.throwIfAborted();
+    if (
+      route &&
+      current &&
+      current.deviceId === setting?.deviceId &&
+      route.hosts.every((host) => current.hosts.includes(host)) &&
+      deps.sandbox.configureBrowserEgress
+    ) {
       context.browserEgressActive =
         (await bestEffort(
           "configure the bot browser's desktop route",
           deps.sandbox.configureBrowserEgress(computer, route, context),
         )) === true;
     }
-    if (usedDesktop && setting && !context.browserEgressActive)
+    if (usedDesktop && current && !context.browserEgressActive)
       throw new BrowserEgressUnavailableError();
     const saved = await deps.prisma.run.updateMany({
       where: { id: runId, status: "running", leaseOwner: workerId, leaseFence: fence },

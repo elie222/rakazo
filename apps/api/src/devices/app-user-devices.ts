@@ -59,7 +59,11 @@ export async function appUserDevices(
           }
         };
         const membership = async () => {
-          for await (const _ of events.followRosterChanges?.(grant.userId, cancelled) ?? [])
+          for await (const _ of events.followSpaceRosterChanges?.(
+            grant.spaceId,
+            grant.userId,
+            cancelled,
+          ) ?? [])
             changed();
         };
         return Promise.all([space(), membership()]);

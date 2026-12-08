@@ -1,4 +1,4 @@
-import type { AdapterContext, ComputerRef } from "@rakazo/adapter-kit";
+import type { AdapterContext, BrowserEgressRoute, ComputerRef } from "@rakazo/adapter-kit";
 import { expect, it, vi } from "vitest";
 import type { RunHold } from "../lifecycle/run-attempt.js";
 import { BrowserEgressUnavailableError, runBrowserRouting } from "./run-browser-routing.js";
@@ -11,22 +11,33 @@ const computer: ComputerRef = {
   providerRef: "sandbox-example",
 };
 
-function resumedRun(browserEgress: typeof setting | null) {
-  const selectRoute = vi.fn(async () => undefined);
+function runWithRouting(options: {
+  browserEgress: typeof setting | null;
+  currentSetting?: typeof setting | null;
+  initialRun?: boolean;
+  route?: BrowserEgressRoute;
+}) {
+  const { browserEgress, currentSetting = browserEgress, initialRun, route } = options;
+  const selectRoute = vi.fn(async () => route);
   const updateMany = vi.fn(async () => ({ count: 1 }));
+  const configureBrowserEgress = vi.fn(async () => true);
   const hold = {
     runId: "run-example",
     fence: 2,
     workerId: "worker-example",
     run: {
+      botId: computer.botId,
       userId: "user-example",
       spaceId: "space-example",
-      browserEgressRoute: "desktop",
+      browserEgressRoute: initialRun ? null : "desktop",
       browserEgressDeviceId: setting.deviceId,
     },
     deps: {
-      prisma: { run: { updateMany } },
-      sandbox: { async *execute() {} },
+      prisma: {
+        bot: { findUnique: async () => ({ browserEgress: currentSetting }) },
+        run: { updateMany },
+      },
+      sandbox: { async *execute() {}, configureBrowserEgress },
       jobs: { enqueue: async () => undefined },
       events: {},
       browserEgress: selectRoute,
@@ -46,11 +57,16 @@ function resumedRun(browserEgress: typeof setting | null) {
     context,
     "dedicated",
   );
-  return { prepare: () => prepare(computer, computer.id), selectRoute, updateMany };
+  return {
+    prepare: () => prepare(computer, computer.id),
+    selectRoute,
+    updateMany,
+    configureBrowserEgress,
+  };
 }
 
 it("resumes on the cloud when the owner turned off desktop routing", async () => {
-  const run = resumedRun(null);
+  const run = runWithRouting({ browserEgress: null });
   await run.prepare();
   expect(run.selectRoute).not.toHaveBeenCalled();
   expect(run.updateMany).toHaveBeenCalledWith({
@@ -60,7 +76,24 @@ it("resumes on the cloud when the owner turned off desktop routing", async () =>
 });
 
 it("reports an unavailable desktop without switching a still-approved route", async () => {
-  const run = resumedRun(setting);
+  const run = runWithRouting({ browserEgress: setting });
   await expect(run.prepare()).rejects.toBeInstanceOf(BrowserEgressUnavailableError);
   expect(run.updateMany).not.toHaveBeenCalled();
+});
+
+it("uses the cloud when desktop approval was revoked during startup", async () => {
+  const run = runWithRouting({
+    browserEgress: setting,
+    currentSetting: null,
+    initialRun: true,
+    route: { relay: "wss://app.example.test/egress", ticket: "test-ticket", hosts: setting.hosts },
+  });
+  await run.prepare();
+  expect(run.selectRoute).toHaveBeenCalledOnce();
+  expect(run.configureBrowserEgress).not.toHaveBeenCalled();
+  expect(run.updateMany).toHaveBeenCalledWith(
+    expect.objectContaining({
+      data: { browserEgressRoute: "cloud", browserEgressDeviceId: null },
+    }),
+  );
 });

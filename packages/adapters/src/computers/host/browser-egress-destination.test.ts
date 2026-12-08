@@ -28,9 +28,25 @@ describe("paired-browser destinations", () => {
         new Set(["www.example.com"]),
         new AbortController().signal,
         async () => [
-          { address: "203.0.113.12", family: 4 },
+          { address: "8.8.8.8", family: 4 },
           { address: "::ffff:7f00:1", family: 6 },
         ],
+      ),
+    ).rejects.toThrow("Site address is not public");
+  });
+
+  it.each([
+    { address: "192.0.2.1", family: 4 },
+    { address: "::ffff:203.0.113.12", family: 6 },
+    { address: "2001:db8::1", family: 6 },
+    { address: "3fff:fff::1", family: 6 },
+  ])("rejects documentation address $address before dialing", async (address) => {
+    await expect(
+      connectBrowserEgressDestination(
+        "www.example.com",
+        new Set(["www.example.com"]),
+        new AbortController().signal,
+        async () => [address],
       ),
     ).rejects.toThrow("Site address is not public");
   });

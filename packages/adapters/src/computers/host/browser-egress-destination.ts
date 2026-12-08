@@ -2,6 +2,7 @@ import { lookup } from "node:dns/promises";
 import { once } from "node:events";
 import { connect } from "node:net";
 import { BrowserEgressHost } from "@rakazo/contracts";
+import { isDocumentationAddress } from "@rakazo/contracts/network-host";
 import { deadlineSignal, withAbort } from "@rakazo/core";
 import { allowsPublicAddresses } from "../../network/public-addresses.js";
 
@@ -22,7 +23,11 @@ export async function connectBrowserEgressDestination(
   if (!hostname || !approvedHosts.has(hostname)) throw new Error("Site is not approved");
 
   const addresses = await withAbort(resolve(hostname), deadlineSignal(DNS_DEADLINE_MS, signal));
-  if (!allowsPublicAddresses(addresses)) throw new Error("Site address is not public");
+  if (
+    addresses.some(({ address }) => isDocumentationAddress(address)) ||
+    !allowsPublicAddresses(addresses)
+  )
+    throw new Error("Site address is not public");
 
   const deadline = deadlineSignal(CONNECT_DEADLINE_MS, signal);
   deadline.throwIfAborted();

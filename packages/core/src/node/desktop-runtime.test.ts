@@ -145,6 +145,9 @@ describe("shared Linux desktop lifecycle", () => {
 
     expect(f.ensure("a", "old:1").status).toBe(75);
     expect(f.release("a", "old:1").status).toBe(75);
+    const viewer = managedDesktopCommand("a", undefined, env, "view-a");
+    expect(f.run(viewer).status).toBe(0);
+    expect(readFileSync(marker, "utf8")).toBe("new:2\n");
     expect(f.ensure("a", "new:2").status).toBe(0);
     expect(readFileSync(marker, "utf8")).toBe("new:2\n");
     expect(f.release("a", "new:2").status).toBe(0);

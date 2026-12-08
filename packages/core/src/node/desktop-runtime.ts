@@ -1115,10 +1115,14 @@ print(index)
     'printf "%s\\n%s\\n%s\\n" "$index" "$incoming" "$view_token" >"$slot.next"',
     'mv "$slot.next" "$slot"',
     "flock -u 9; exec 9>&-",
-    `if [ -f ${shellQuote(browserEgressPath(screenId))} ] && [ "$(sed -n '1p' ${shellQuote(browserEgressPath(screenId))})" != "$incoming" ]; then`,
-    stopBrowserCommand(screenId, env),
-    clearBrowserEgressCommand(screenId),
-    "fi",
+    ...(leaseId
+      ? [
+          `if [ "$(${readBrowserEgressLease(screenId)} 2>/dev/null || true)" != "$incoming" ] && [ -f ${shellQuote(browserEgressPath(screenId))} ]; then`,
+          stopBrowserCommand(screenId, env),
+          clearBrowserEgressCommand(screenId),
+          "fi",
+        ]
+      : []),
     `bash -eu -c ${shellQuote(renderEnsureScreenCommand(undefined, screenId, TOKEN_PLACEHOLDER, env).replace(shellQuote(TOKEN_PLACEHOLDER), '"$2"'))} desktop "$index" "$view_token"`,
     'printf "RAKAZO_DESKTOP=%s:%s\\n" "$index" "$view_token"',
   ].join("\n");
