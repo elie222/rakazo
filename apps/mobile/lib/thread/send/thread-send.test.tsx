@@ -73,6 +73,7 @@ async function chat(
   let sender!: Sender;
   let draft = "";
   const snapRef = { current: { messages, ...shown } as object };
+  let attachmentKey = "bot:bot-1";
   const feedback = {
     setError: () => undefined,
     sendAttempt: (payload: unknown) => {
@@ -94,6 +95,7 @@ async function chat(
       scroll: { follow: () => undefined, behavior: { current: { onOwnSend: () => undefined } } },
       feedback,
       attachments: {
+        attachmentKey,
         pendingAttachments: [],
         setPendingAttachments: () => undefined,
         setAttachmentNotice: () => undefined,
@@ -146,6 +148,11 @@ async function chat(
     sent,
     snapRef,
     payloads,
+    moveChat: (key: string) =>
+      act(async () => {
+        attachmentKey = key;
+        root.render(createElement(Harness));
+      }),
     tapOnPage: (pageId: string, title: string, text: string) =>
       act(async () => {
         offerPageReply("bot-1", { text, page: { id: pageId, title } });
@@ -332,6 +339,16 @@ it("forgets the page once the user clears its reply from the composer", async ()
   await act(async () => cleared.sender().composerRef.current?.addReply("now"));
   expect(await cleared.sent()).toMatchObject({ replyToMessageId: "m1", fromPage: true });
   await act(async () => cleared.root.unmount());
+});
+
+it("drops a picked reply and quotes when the bot moves this person to its other chat", async () => {
+  const view = await chat([said("m1", "private words"), said("m2", "more")]);
+  await act(async () => view.sender().replyToMessage(said("m1", "private words") as never));
+  await act(async () => view.sender().addQuote(said("m2", "more") as never, "more"));
+  await view.moveChat("bot:bot-1:thread-shared");
+  expect(view.sender().replyTarget).toBeNull();
+  expect(view.sender().replyQuotes).toEqual([]);
+  await act(async () => view.root.unmount());
 });
 
 it("stacks picked passages and sends them alone, each with its comment", async () => {

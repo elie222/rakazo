@@ -1,5 +1,5 @@
 import type { Prisma, PrismaClient } from "@rakazo/db";
-import { ensureMemberThread, isPrivateBot } from "@rakazo/db";
+import { ChatMovedError, ensureMemberThread, isPrivateBot } from "@rakazo/db";
 
 /**
  * The chat a person's own outside messages reach on their bot: its shared chat, or their own
@@ -34,11 +34,9 @@ export async function ownerChatThreadId(
 }
 
 /** The owner's chat on a bot moved after it was read: its mode changed or the owner left. */
-export class OwnerChatMovedError extends Error {
+/** A caller's refusal, like any chat move, not a server failure. */
+export class OwnerChatMovedError extends ChatMovedError {
   override readonly name = "OwnerChatMovedError";
-  constructor() {
-    super("The owner's chat on this bot changed");
-  }
 }
 
 type ChatTx = Pick<Prisma.TransactionClient, "thread" | "spaceMember" | "$queryRaw">;

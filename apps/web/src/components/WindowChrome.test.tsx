@@ -6,10 +6,6 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { WindowChrome } from "./WindowChrome";
 
-vi.mock("@lingui/react/macro", () => ({
-  useLingui: () => ({ t: (parts: TemplateStringsArray) => parts.join("") }),
-}));
-
 let host: HTMLDivElement;
 let root: ReturnType<typeof createRoot>;
 

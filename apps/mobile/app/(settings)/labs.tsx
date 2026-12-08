@@ -24,8 +24,8 @@ export default function Labs() {
   const copy: Record<LabFeature, { title: string; detail: string }> = {
     board: { title: t`Board`, detail: t`A kanban board of tickets your bots can work on` },
     brief_updates: {
-      title: t`Brief updates`,
-      detail: t`A bot setting that keeps its working out of chat apart from short updates`,
+      title: t`Short texts`,
+      detail: t`A bot setting to reply in a few short messages, like texting, with its working kept out of the chat`,
     },
   };
   const meRead = accountRpcQuery("me");

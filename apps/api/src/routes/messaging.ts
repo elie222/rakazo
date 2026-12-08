@@ -24,11 +24,11 @@ export function messagingRoutes(ctx: RouterContext) {
         list: authed.messaging.installations.list.handler(async ({ context }) => {
           if (!deps.messagingInstallations)
             return { available: false, installations: [], personalLinkAvailable: false };
-          const [installations, personalLinkAvailable] = await Promise.all([
+          const [{ installations, bots }, personalLinkAvailable] = await Promise.all([
             deps.messagingInstallations.list(context.actor),
             deps.messagingInstallations.canLinkPersonalMessages(context.actor),
           ]);
-          return { available: true, installations, personalLinkAvailable };
+          return { available: true, installations, bots, personalLinkAvailable };
         }),
         start: authed.messaging.installations.start.handler(async ({ context, input }) => {
           if (!deps.messagingInstallations) throw new ORPCError("BAD_REQUEST");
@@ -48,6 +48,11 @@ export function messagingRoutes(ctx: RouterContext) {
         remove: authed.messaging.installations.remove.handler(async ({ context, input }) => {
           if (!deps.messagingInstallations) throw new ORPCError("BAD_REQUEST");
           await deps.messagingInstallations.remove(context.actor, input.id);
+          return { ok: true as const };
+        }),
+        setBot: authed.messaging.installations.setBot.handler(async ({ context, input }) => {
+          if (!deps.messagingInstallations) throw new ORPCError("BAD_REQUEST");
+          await deps.messagingInstallations.setBot(context.actor, input.id, input.botId);
           return { ok: true as const };
         }),
       },
@@ -75,9 +80,14 @@ export function messagingRoutes(ctx: RouterContext) {
             )
           : undefined;
         const linked = new Set(identities.map((identity) => identity.botId));
+        const providers =
+          (await deps.messaging?.resolveProviders?.()) ?? deps.messaging?.providers ?? [];
+        const enabled = deps.messaging?.resolveProviders
+          ? providers.length > 0 || Boolean(deps.messagingInstallations)
+          : (deps.messaging?.enabled ?? false);
         return {
-          enabled: deps.messaging?.enabled ?? false,
-          providers: deps.messaging?.providers ?? [],
+          enabled,
+          providers,
           addresses:
             (await deps.messaging?.resolveAddresses?.(context.signal)) ??
             deps.messaging?.addresses ??
@@ -297,6 +307,20 @@ export function messagingRoutes(ctx: RouterContext) {
               })
             : null;
           if (!connection) throw new ORPCError("NOT_FOUND");
+          // Resolve reply-only eligibility before acquiring the interactive transaction row lock.
+          let preloadedRequesterProvider: string | null = null;
+          let preloadedAllowsRequesterDm = true;
+          if (input.accept && deps.messagingDelivery?.allowsUnsolicitedDirect) {
+            const requesterPreview = await acrossChatIdentities(() =>
+              sharedBotMessagingIdentity(deps.prisma, connection.requesterBotId),
+            );
+            if (requesterPreview) {
+              preloadedRequesterProvider = requesterPreview.provider;
+              preloadedAllowsRequesterDm = await deps.messagingDelivery.allowsUnsolicitedDirect(
+                requesterPreview.provider,
+              );
+            }
+          }
           const { updated, requesterToNotify } = await acrossChatIdentities(() =>
             deps.prisma.$transaction(async (tx) => {
               // The claim holds the connection row lock through commit, so a
@@ -332,6 +356,14 @@ export function messagingRoutes(ctx: RouterContext) {
               if (!requesterIdentity) return { updated: row, requesterToNotify: null };
               const delivery = deps.messagingDelivery;
               if (!delivery) return { updated: row, requesterToNotify: null };
+              const allowsDm =
+                requesterIdentity.provider === preloadedRequesterProvider
+                  ? preloadedAllowsRequesterDm
+                  : (await delivery.allowsUnsolicitedDirect?.(requesterIdentity.provider)) !==
+                    false;
+              if (!allowsDm) {
+                return { updated: row, requesterToNotify: null };
+              }
               // A re-approved pair starts a fresh cycle; the stale row would swallow the
               // new confirmation.
               await delivery.recordIn(
@@ -451,6 +483,7 @@ async function messagingIdentityDto(
     id: string;
     provider: string;
     address: string;
+    displayName: string | null;
     botId: string;
     installationId: string | null;
     spaceId: string;
@@ -466,6 +499,7 @@ async function messagingIdentityDto(
     id: identity.id,
     provider: identity.provider,
     address: identity.address,
+    ...(identity.displayName && { displayName: identity.displayName }),
     botId: identity.botId,
     botName: bot?.name ?? "",
     ...(identity.installationId && { workspaceSpaceId: identity.spaceId }),

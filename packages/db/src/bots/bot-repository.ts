@@ -29,6 +29,13 @@ import type { Prisma, PrismaClient } from "../database/client.js";
 import { isUniqueViolation } from "../database/prisma-errors.js";
 import { BotSectionNameConflictError, IsolationError } from "../database/scope.js";
 import { withTransactionRetry } from "../database/transaction-retry.js";
+import { isSpaceOwner } from "../spaces/space-members.js";
+import {
+  BotCreationLockedError,
+  lockSpacePolicy,
+  mayCreateBots,
+  readSpacePolicy,
+} from "../spaces/space-policy.js";
 import { lockSpaceForContentCreation } from "../spaces/spaces.js";
 import { createThreadMessageInTransaction } from "../threads/messages.js";
 import { withNewestThreadMessages } from "../threads/preview-messages.js";
@@ -48,7 +55,6 @@ import {
   ensureMemberThread,
   ensureMemberThreads,
   isPrivateBot,
-  isSpaceOwner,
   memberVisibleWhere,
 } from "./member-threads.js";
 
@@ -219,6 +225,25 @@ async function ensureViewerMemberThreads(
   }
 }
 
+/**
+ * Reads bots after giving the viewer their private chats, and once more when a bot switched to
+ * private between the two, so the list always has a chat for every bot.
+ */
+async function readWithViewerThreads<
+  Row extends { conversationMode?: string | null; memberThreads: unknown[] },
+>(
+  prisma: PrismaClient,
+  where: Prisma.BotWhereInput,
+  userId: string,
+  read: () => Promise<Row[]>,
+): Promise<Row[]> {
+  await ensureViewerMemberThreads(prisma, where, userId);
+  const rows = await read();
+  if (!rows.some((row) => isPrivateBot(row) && row.memberThreads.length === 0)) return rows;
+  await ensureViewerMemberThreads(prisma, where, userId);
+  return read();
+}
+
 function botHistory(bot: { instructionHistory?: unknown }) {
   return {
     instructionHistory: InstructionVersionSchema.array().parse(bot.instructionHistory ?? []),
@@ -250,31 +275,31 @@ export function createRepos(
   async function listSpaceBotsForSpaces(spaceIds: string[], userId: string): Promise<SpaceBot[]> {
     if (spaceIds.length === 0) return [];
     const where = { spaceId: { in: spaceIds }, archivedAt: null } satisfies Prisma.BotWhereInput;
-    await ensureViewerMemberThreads(prisma, where, userId);
-    const listed = await prisma.bot.findMany({
-      where,
-      select: {
-        id: true,
-        spaceId: true,
-        name: true,
-        color: true,
-        avatarSet: true,
-        notifyOnFinish: true,
-        pinned: true,
-        sectionId: true,
-        updatedAt: true,
-        parentBotId: true,
-        conversationMode: true,
-        thread: { select: { id: true, reads: readStateFor(userId) } },
-        memberThreads: {
-          where: { memberUserId: userId },
-          select: { id: true, reads: readStateFor(userId) },
+    const read = () =>
+      prisma.bot.findMany({
+        where,
+        select: {
+          id: true,
+          spaceId: true,
+          name: true,
+          color: true,
+          avatarSet: true,
+          notifyOnFinish: true,
+          pinned: true,
+          sectionId: true,
+          updatedAt: true,
+          parentBotId: true,
+          conversationMode: true,
+          thread: { select: { id: true, reads: readStateFor(userId) } },
+          memberThreads: {
+            where: { memberUserId: userId },
+            select: { id: true, reads: readStateFor(userId) },
+          },
+          runs: viewerActiveRuns(userId),
         },
-        runs: viewerActiveRuns(userId),
-      },
-      orderBy: [{ pinned: "desc" }, { position: "asc" }, { createdAt: "asc" }],
-    });
-    const rows = listed.map(withViewerThread);
+        orderBy: [{ pinned: "desc" }, { position: "asc" }, { createdAt: "asc" }],
+      });
+    const rows = (await readWithViewerThreads(prisma, where, userId, read)).map(withViewerThread);
     const bots = await withNewestThreadMessages(prisma, await withLatestBotRuns(prisma, rows), 1);
     return bots.map((bot) => {
       if (!bot.thread) throw new IsolationError("Bot is missing its thread");
@@ -311,21 +336,22 @@ export function createRepos(
       spaceId: actor.spaceId,
       archivedAt: options.archived ? { not: null } : null,
     } satisfies Prisma.BotWhereInput;
-    await ensureViewerMemberThreads(prisma, where, actor.userId);
-    const rows = await prisma.bot.findMany({
-      where,
-      omit: { instructionHistory: options.botId === undefined },
-      include: {
-        thread: { include: { reads: readStateFor(actor.userId) } },
-        memberThreads: {
-          where: { memberUserId: actor.userId },
-          include: { reads: readStateFor(actor.userId) },
+    const read = () =>
+      prisma.bot.findMany({
+        where,
+        omit: { instructionHistory: options.botId === undefined },
+        include: {
+          thread: { include: { reads: readStateFor(actor.userId) } },
+          memberThreads: {
+            where: { memberUserId: actor.userId },
+            include: { reads: readStateFor(actor.userId) },
+          },
+          runs: viewerActiveRuns(actor.userId),
+          computer: { select: { scope: true } },
         },
-        runs: viewerActiveRuns(actor.userId),
-        computer: { select: { scope: true } },
-      },
-      orderBy: [{ pinned: "desc" }, { position: "asc" }, { createdAt: "asc" }],
-    });
+        orderBy: [{ pinned: "desc" }, { position: "asc" }, { createdAt: "asc" }],
+      });
+    const rows = await readWithViewerThreads(prisma, where, actor.userId, read);
     const bots = await withLatestBotRuns(prisma, rows.map(withViewerThread));
     const spaceOwner =
       bots.some((bot) => bot.userId !== actor.userId) && (await isSpaceOwner(prisma, actor));
@@ -621,6 +647,13 @@ export function createRepos(
             spaceId: actor.spaceId,
             userId: actor.userId,
           });
+          await lockSpacePolicy(tx, actor.spaceId);
+          const policy = await readSpacePolicy(tx, actor.spaceId);
+          if (!(await mayCreateBots(tx, actor))) {
+            throw new BotCreationLockedError();
+          }
+          // A locked model is the Space's, so the bot follows the default once it is lifted.
+          const modelLocked = Boolean(policy.model);
           const positions = await tx.bot.aggregate({
             where: { spaceId: actor.spaceId },
             _max: { position: true },
@@ -681,10 +714,14 @@ export function createRepos(
               parentBotId: input.parentBotId ?? null,
               computerId: computer.id,
               spawnKey,
-              modelProvider,
-              modelId,
-              modelCredentialId,
-              thinkingLevel,
+              ...(modelLocked
+                ? {
+                    modelProvider: null,
+                    modelId: null,
+                    modelCredentialId: null,
+                    thinkingLevel: null,
+                  }
+                : { modelProvider, modelId, modelCredentialId, thinkingLevel }),
               disabledBuiltinTools,
             },
           });

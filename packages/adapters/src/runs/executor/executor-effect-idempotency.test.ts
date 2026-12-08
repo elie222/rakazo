@@ -16,20 +16,15 @@ import {
 } from "@rakazo/core/node/approval-effect-key";
 import { describe, expect, it, vi } from "vitest";
 import type * as AutoReviewModule from "../../approvals/auto-review.js";
-import type * as ComputerLifecycleModule from "../../computers/computer-lifecycle.js";
 import { FakeMediaGenerationProvider } from "../../media/media-generation-provider.js";
 import { createRunExecutor } from "./executor.js";
+import { executorDeps, fakeRuntime } from "./executor.test-support.js";
 
-vi.mock("../../computers/computer-lifecycle.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof ComputerLifecycleModule>()),
-  acquireComputerExecutionLease: async () => null,
-  waitForRunComputerLease: async () => null,
-  acquireDedicatedScreenLeaseFence: async (
-    _prisma: unknown,
-    input: { computerId: string; botId: string; runId: string },
-  ) => ({ ...input, fence: 7 }),
-  provisionComputer: async () => ({ id: "computer-1", kind: "desktop" }),
-}));
+vi.mock("../../computers/computer-lifecycle.js", async (importOriginal) =>
+  (await import("./executor.test-support.js")).fakeComputerLifecycle(importOriginal, {
+    fenced: ["screen"],
+  }),
+);
 
 vi.mock("../../approvals/auto-review.js", async (importOriginal) => ({
   ...(await importOriginal<typeof AutoReviewModule>()),
@@ -218,6 +213,7 @@ function fixture(runId = "run-1") {
         defaultModelId: "fixture-model",
       })),
     },
+    spacePolicy: { findUnique: async () => null },
     taughtSkill: { findMany: vi.fn(async () => []) },
     secret: { findMany: vi.fn(async () => []) },
     vaultCredential: { findMany: vi.fn(async () => []) },
@@ -273,42 +269,42 @@ function fixture(runId = "run-1") {
     if (modelError) throw modelError;
     yield { type: "done" as const, text: "Done" };
   });
-  const executor = createRunExecutor({
-    deploymentModelKey: "fixture-model-key",
-    now: () => new Date("2026-03-05T12:00:00.000Z"),
-    prisma: {
-      ...prisma,
-      $transaction: async (work: (tx: typeof prisma) => Promise<unknown>) => work(prisma),
-    },
-    mediaGeneration: media,
-    artifacts: { put: artifactPut, get: vi.fn() },
-    runtime: { describe: () => ({ capabilities: { scripted: false } }), run: runtimeRun },
-    connector: {
-      discoverTools: async () => [],
-      resolveCall: async () => undefined,
-      execute: async function* () {},
-    },
-    sandbox: { describe: () => ({ capabilities: { graphical: false } }) },
-    memory: {
-      describe: () => ({ capabilities: {} }),
-      read: async (request: MemoryReadRequest) => ({
-        documents: memoryDocuments.filter((doc) => !request.path || doc.path === request.path),
-      }),
-      search: async () => [],
-      commit: memoryCommit,
-      remove: vi.fn(async () => ({ removed: false })),
-      exportMarkdown: async function* () {},
-    },
-    memoryProviders: { resolve: async () => null },
-    events: {
-      append: vi.fn(async () => undefined),
-      notify: vi.fn(async () => undefined),
-      pauseRunForInput,
-      finalizeRun,
-    },
-    jobs: { enqueue },
-    secrets: [],
-  } as unknown as Parameters<typeof createRunExecutor>[0]);
+  const executor = createRunExecutor(
+    executorDeps({
+      deploymentModelKey: "fixture-model-key",
+      now: () => new Date("2026-03-05T12:00:00.000Z"),
+      prisma: {
+        ...prisma,
+        $transaction: async (work: (tx: typeof prisma) => Promise<unknown>) => work(prisma),
+      },
+      mediaGeneration: media,
+      artifacts: { put: artifactPut, get: vi.fn() },
+      runtime: fakeRuntime(runtimeRun),
+      connector: {
+        discoverTools: async () => [],
+        resolveCall: async () => undefined,
+        execute: async function* () {},
+      },
+      sandbox: { describe: () => ({ capabilities: { graphical: false } }) },
+      memory: {
+        describe: () => ({ capabilities: {} }),
+        read: async (request: MemoryReadRequest) => ({
+          documents: memoryDocuments.filter((doc) => !request.path || doc.path === request.path),
+        }),
+        search: async () => [],
+        commit: memoryCommit,
+        remove: vi.fn(async () => ({ removed: false })),
+        exportMarkdown: async function* () {},
+      },
+      events: {
+        append: vi.fn(async () => undefined),
+        notify: vi.fn(async () => undefined),
+        pauseRunForInput,
+        finalizeRun,
+      },
+      jobs: { enqueue },
+    }),
+  );
 
   return {
     effects,
@@ -709,71 +705,33 @@ describe("mutating tool effect idempotency keys", () => {
     expect(second.results[0]).toEqual({ ok: true });
   });
 
-  it("replays a true retry of the same effect without re-executing", async () => {
-    const f = fixture("run-retry");
-    f.setCalls([
-      {
-        name: "remember",
-        args: { path: "MEMORY.md", operations: [{ action: "add", content: "durable fact" }] },
-        executionId: "call_0",
-      },
-    ]);
-    await f.run();
-    expect(f.memoryCommit).toHaveBeenCalledOnce();
-    expect(f.effects).toHaveLength(1);
+  it.each([
+    { retry: "a true retry of the same call", runId: "run-retry", first: "call_0", next: "call_0" },
+    {
+      retry: "a restart that assigns a new tool-call id",
+      runId: "run-replay-id",
+      first: "toolu_abc",
+      next: "toolu_xyz",
+    },
+  ])(
+    "replays the same logical effect on $retry without re-executing",
+    async ({ runId, first, next }) => {
+      const args = { path: "MEMORY.md", operations: [{ action: "add", content: "durable fact" }] };
+      const f = fixture(runId);
+      f.setCalls([{ name: "remember", args, executionId: first }]);
+      await f.run();
+      expect(f.memoryCommit).toHaveBeenCalledOnce();
+      expect(f.effects).toHaveLength(1);
 
-    f.setCalls([
-      {
-        name: "remember",
-        args: { path: "MEMORY.md", operations: [{ action: "add", content: "durable fact" }] },
-        executionId: "call_0",
-      },
-    ]);
-    await f.run();
+      f.setCalls([{ name: "remember", args, executionId: next }]);
+      await f.run();
 
-    expect(f.memoryCommit).toHaveBeenCalledOnce();
-    expect(f.effects).toHaveLength(1);
-    expect(f.effects[0]?.idempotencyKey).toBe(
-      toolEffectIdempotencyKey("run-retry", "remember", {
-        path: "MEMORY.md",
-        operations: [{ action: "add", content: "durable fact" }],
-      }),
-    );
-    expect(f.results[1]).toEqual({ ok: true });
-  });
-
-  it("replays the same logical effect when restart assigns a new tool-call id", async () => {
-    const f = fixture("run-replay-id");
-    f.setCalls([
-      {
-        name: "remember",
-        args: { path: "MEMORY.md", operations: [{ action: "add", content: "durable fact" }] },
-        executionId: "toolu_abc",
-      },
-    ]);
-    await f.run();
-    expect(f.memoryCommit).toHaveBeenCalledOnce();
-    expect(f.effects).toHaveLength(1);
-
-    f.setCalls([
-      {
-        name: "remember",
-        args: { path: "MEMORY.md", operations: [{ action: "add", content: "durable fact" }] },
-        executionId: "toolu_xyz",
-      },
-    ]);
-    await f.run();
-
-    expect(f.memoryCommit).toHaveBeenCalledOnce();
-    expect(f.effects).toHaveLength(1);
-    expect(f.effects[0]?.idempotencyKey).toBe(
-      toolEffectIdempotencyKey("run-replay-id", "remember", {
-        path: "MEMORY.md",
-        operations: [{ action: "add", content: "durable fact" }],
-      }),
-    );
-    expect(f.results[1]).toEqual({ ok: true });
-  });
+      expect(f.memoryCommit).toHaveBeenCalledOnce();
+      expect(f.effects).toHaveLength(1);
+      expect(f.effects[0]?.idempotencyKey).toBe(toolEffectIdempotencyKey(runId, "remember", args));
+      expect(f.results[1]).toEqual({ ok: true });
+    },
+  );
 
   it("executes the same tool twice in one run when args differ but the provider id is reused", async () => {
     const f = fixture("run-args");
@@ -825,41 +783,46 @@ describe("mutating tool effect idempotency keys", () => {
     expect(f.results[0]).toEqual({ ok: true, legacy: true });
   });
 
-  it("replays a legacy scoped key that included the provider tool-call id", async () => {
-    const args = {
-      path: "MEMORY.md",
-      operations: [{ action: "add", content: "legacy scoped fact" }],
-    };
-    const f = fixture("run-legacy-scoped");
-    f.effects.push({
-      id: "legacy-scoped-1",
-      spaceId: "space-1",
+  it.each([
+    {
+      retry: "the same tool-call id",
       runId: "run-legacy-scoped",
-      kind: "remember",
-      idempotencyKey: legacyScopedToolEffectIdempotencyKey(
-        "run-legacy-scoped",
-        "remember",
-        "call_0",
-        args,
-      ),
-      status: "completed",
-      request: args,
-      result: { ok: true, legacy: true },
-    });
-    f.setCalls([
-      {
-        name: "remember",
-        args,
-        executionId: "call_0",
-      },
-    ]);
+      stored: "call_0",
+      next: "call_0",
+    },
+    {
+      retry: "a new tool-call id after a restart",
+      runId: "run-legacy-new-id",
+      stored: "call_old",
+      next: "call_new",
+    },
+  ])(
+    "replays a legacy scoped key that included the provider tool-call id on $retry",
+    async ({ runId, stored, next }) => {
+      const args = {
+        path: "MEMORY.md",
+        operations: [{ action: "add", content: "legacy scoped fact" }],
+      };
+      const f = fixture(runId);
+      f.effects.push({
+        id: "legacy-scoped-1",
+        spaceId: "space-1",
+        runId,
+        kind: "remember",
+        idempotencyKey: legacyScopedToolEffectIdempotencyKey(runId, "remember", stored, args),
+        status: "completed",
+        request: args,
+        result: { ok: true, legacy: true },
+      });
+      f.setCalls([{ name: "remember", args, executionId: next }]);
 
-    await f.run();
+      await f.run();
 
-    expect(f.memoryCommit).not.toHaveBeenCalled();
-    expect(f.effects).toHaveLength(1);
-    expect(f.results[0]).toEqual({ ok: true, legacy: true });
-  });
+      expect(f.memoryCommit).not.toHaveBeenCalled();
+      expect(f.effects).toHaveLength(1);
+      expect(f.results[0]).toEqual({ ok: true, legacy: true });
+    },
+  );
 
   it("does not reuse an incomplete legacy effect when the request differs", async () => {
     const f = fixture("run-legacy-mismatch");
@@ -912,42 +875,6 @@ describe("mutating tool effect idempotency keys", () => {
       toolEffectIdempotencyKey("run-live-repeat", "remember", args, 1),
     );
     expect(f.results).toEqual([{ ok: true }, { ok: true }]);
-  });
-
-  it("replays a legacy scoped key when restart assigns a new tool-call id", async () => {
-    const args = {
-      path: "MEMORY.md",
-      operations: [{ action: "add", content: "legacy scoped fact" }],
-    };
-    const f = fixture("run-legacy-new-id");
-    f.effects.push({
-      id: "legacy-scoped-old-id",
-      spaceId: "space-1",
-      runId: "run-legacy-new-id",
-      kind: "remember",
-      idempotencyKey: legacyScopedToolEffectIdempotencyKey(
-        "run-legacy-new-id",
-        "remember",
-        "call_old",
-        args,
-      ),
-      status: "completed",
-      request: args,
-      result: { ok: true, legacy: true },
-    });
-    f.setCalls([
-      {
-        name: "remember",
-        args,
-        executionId: "call_new",
-      },
-    ]);
-
-    await f.run();
-
-    expect(f.memoryCommit).not.toHaveBeenCalled();
-    expect(f.effects).toHaveLength(1);
-    expect(f.results[0]).toEqual({ ok: true, legacy: true });
   });
 });
 

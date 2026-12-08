@@ -92,6 +92,7 @@ export const DATAVIZ_CSS = `
 .rk-tip-swatch{flex:none;width:7px;height:7px;border-radius:50%}
 .rk-crosshair{stroke:var(--rk-line);stroke-width:1;shape-rendering:crispEdges}
 .rk-focus-ring:focus-visible{outline:2px solid var(--ring);outline-offset:4px;border-radius:6px}
+.rk-chart [data-comparison]{fill-opacity:.45}
 .rk-chart [data-dim]{opacity:.45;transition:opacity .14s}
 @media (prefers-reduced-motion:no-preference){
 .rk-draw{stroke-dasharray:1;stroke-dashoffset:1;animation:rk-draw .7s cubic-bezier(.16,1,.3,1) forwards}

@@ -30,12 +30,12 @@ import {
   SHUTDOWN_HANDOFF_MARGIN_MS,
 } from "./intake/limits.js";
 import type { MessagingInboundDeps } from "./messaging-inbound.js";
+import { createMessagingInboundHandler } from "./messaging-inbound.js";
+import type { MessagingReceipts } from "./messaging-receipts.js";
 import {
-  createMessagingInboundHandler,
   teamChatSenderCanWakeMessageRoutines,
   wakeMessageRoutines,
-} from "./messaging-inbound.js";
-import type { MessagingReceipts } from "./messaging-receipts.js";
+} from "./messaging-routine-wakes.js";
 
 /** The sender's jobs ahead of a message, due until `until`; `own` when it has a job itself. */
 function ahead(until: Date | null, own = false): QueuedAhead {
@@ -220,6 +220,7 @@ function createDeps(
       findMany: vi.fn(async ({ where }: { where: { runId: string } }) =>
         botReplies.filter((reply) => reply.runId === where.runId).map(({ id }) => ({ id })),
       ),
+      findFirst: vi.fn(async () => null),
     },
     routine: {
       findMany: vi.fn(async () =>
@@ -1964,6 +1965,7 @@ describe("createMessagingInboundHandler DM routing", () => {
       address: "+15551111111",
       dmThreadId: "sendblue:dm-1",
       displayName: null,
+      inboundAt: expect.any(Date),
     });
     expect(deps.sendUserMessage).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -4494,12 +4496,13 @@ describe("createMessagingInboundHandler linking", () => {
     const deps = createDeps({ identity: null, linkCode: { ...liveCode } });
     (deps as unknown as { openSignup: boolean }).openSignup = false;
     const handle = createMessagingInboundHandler(deps);
-    await handle({ ...dmEvent, content: "abcd-2345" });
+    await handle({ ...dmEvent, content: "abcd-2345", fromLabel: "Ada Lovelace" });
 
     expect(deps.createdIdentities).toEqual([
       expect.objectContaining({
         provider: "sendblue",
         address: "+15551111111",
+        displayName: "Ada Lovelace",
         dmThreadId: "sendblue:dm-1",
         userId: "user-web",
         spaceId: "ws-web",
@@ -4810,5 +4813,47 @@ describe("teamChatSenderCanWakeMessageRoutines", () => {
         senderIsBot: true,
       }),
     ).resolves.toBe(false);
+  });
+
+  it("advances lastInboundAt monotonically from provider sentAt so delayed replays cannot reopen an expired window", async () => {
+    const expiredAt = new Date(Date.now() - 25 * 60 * 60 * 1000);
+    const deps = createDeps({
+      identity: {
+        id: "mi-1",
+        provider: "sendblue",
+        address: "+15551111111",
+        userId: "user-1",
+        spaceId: "ws-1",
+        botId: "bot-1",
+        lastInboundAt: expiredAt,
+      },
+    });
+    const handler = createMessagingInboundHandler(deps);
+
+    // Delayed replay of an even older message must NOT move lastInboundAt forward.
+    const olderSentAt = new Date(expiredAt.getTime() - 60_000);
+    await handler({
+      ...dmEvent,
+      handle: "delayed-old",
+      sentAt: olderSentAt,
+      content: "delayed replay",
+    });
+    const replayCalls = (deps.prisma.messagingIdentity.update as ReturnType<typeof vi.fn>).mock
+      .calls;
+    expect(replayCalls.some((call) => "lastInboundAt" in (call[0]?.data ?? {}))).toBe(false);
+
+    // A fresh customer message reopens the window to its provider timestamp.
+    const freshSentAt = new Date(Date.now() - 5_000);
+    await handler({
+      ...dmEvent,
+      handle: "fresh-msg",
+      sentAt: freshSentAt,
+      content: "new message",
+    });
+    expect(deps.prisma.messagingIdentity.update).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ lastInboundAt: freshSentAt }),
+      }),
+    );
   });
 });

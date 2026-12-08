@@ -82,6 +82,12 @@ export const ENCRYPTED_MODELS: Record<string, ModelSpec> = {
     space: { column: "spaceId" },
     ownerRelation: "thread",
   },
+  RoutineItem: {
+    table: "routine_items",
+    fields: { itemKey: { hidden: true } },
+    space: { column: "spaceId" },
+    ownerRelation: "routine",
+  },
   NativeCalendarRequest: {
     table: "native_calendar_requests",
     fields: {

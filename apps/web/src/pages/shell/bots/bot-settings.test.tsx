@@ -24,6 +24,14 @@ vi.mock("../../../lib/query/rpc", () => {
       list: vi.fn(async () => []),
     },
     me: vi.fn(async () => ({})),
+    spacePolicy: {
+      get: vi.fn(async () => ({
+        model: null,
+        membersCreateBots: true,
+        allowedTools: null,
+        canEdit: true,
+      })),
+    },
     // This server receives no email, so the panel offers no address.
     bots: { emailAddress: vi.fn(async () => null), get: vi.fn(async () => bot) },
   };
@@ -33,11 +41,6 @@ vi.mock("../../../lib/query/rpc", () => {
     createSpaceRpc: () => rpc,
     selectedSpaceId: () => null,
   };
-});
-vi.mock("@lingui/react/macro", () => {
-  const t = (parts: TemplateStringsArray, ...values: unknown[]) =>
-    parts.reduce((text, part, index) => `${text}${index > 0 ? values[index - 1] : ""}${part}`, "");
-  return { useLingui: () => ({ t }), Trans: ({ children }: { children: ReactNode }) => children };
 });
 vi.mock("@rakazo/ui-web", async (importOriginal) => ({
   OptionSelect: (await importOriginal<typeof UiWeb>()).OptionSelect,
@@ -237,7 +240,7 @@ describe("BotSettings rarely changed settings", () => {
     }
   });
 
-  it("offers brief updates as soon as the account turns that lab on", async () => {
+  it("offers short texts as soon as the account turns that lab on", async () => {
     const onSave = vi.fn<(patch: SavePatch) => Promise<void>>(async () => undefined);
     await renderSettings(onSave);
     expect(container.querySelector('[id$="-brief-updates"]')).toBeNull();

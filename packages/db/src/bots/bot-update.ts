@@ -3,6 +3,7 @@ import { displayName } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
 import type { Bot, Prisma, PrismaClient } from "../database/client.js";
 import { currentDbContext, runAsSystemInTransaction } from "../database/row-security.js";
+import { refuseLockedModelChange } from "../spaces/space-policy.js";
 import { appendEventInTransaction, THREAD_LOCK_TRANSACTION_OPTIONS } from "../threads/events.js";
 import { writeBotInstructions } from "./bot-instructions.js";
 import { assertBotIdleForModeSwitch, assertCanChangeLockedBot } from "./member-threads.js";
@@ -26,6 +27,7 @@ export async function commitBotUpdate(
     emitBotUpdated: boolean;
     expectedInstructions?: string;
     expectedDisabledBuiltinTools?: string[];
+    expectedModel?: Pick<Bot, "modelProvider" | "modelId" | "modelCredentialId" | "thinkingLevel">;
     /** Write only while these settings hold; otherwise Prisma throws P2025. */
     expectedSettings?: Partial<
       Pick<
@@ -52,6 +54,11 @@ export async function commitBotUpdate(
   },
   appendEvent: AppendEvent = appendEventInTransaction,
 ): Promise<{ id: string; name: string; description: string } | null> {
+  const setsModel = options.data.modelProvider != null || options.data.modelId != null;
+  const refuseLockedModel = (tx: Prisma.TransactionClient) =>
+    setsModel
+      ? refuseLockedModelChange(tx, options.spaceId, options.botId, options.data)
+      : undefined;
   if (options.data.modelProvider !== undefined && options.data.modelCredentialId === undefined) {
     const current = await options.prisma.bot.findUnique({
       where: { id: options.botId },
@@ -75,6 +82,7 @@ export async function commitBotUpdate(
   const where: Prisma.BotWhereUniqueInput = {
     id: options.botId,
     ...options.expectedSettings,
+    ...(options.expectedModel ? { AND: options.expectedModel } : {}),
     ...(options.expectedDisabledBuiltinTools
       ? { disabledBuiltinTools: { equals: options.expectedDisabledBuiltinTools } }
       : {}),
@@ -85,19 +93,19 @@ export async function commitBotUpdate(
     options.data.instructions === undefined &&
     !options.instructionRestore
   ) {
-    const update = (db: Pick<PrismaClient, "bot">) =>
+    const write = (db: Pick<PrismaClient, "bot">) =>
       db.bot.update({
         where,
         data: options.data,
         select: { id: true, name: true, description: true },
       });
     const { actor } = options;
-    return actor
-      ? options.prisma.$transaction(async (tx) => {
-          await assertCanChangeLockedBot(tx, actor, options.botId);
-          return update(tx);
-        })
-      : update(options.prisma);
+    if (!actor && !setsModel) return write(options.prisma);
+    return options.prisma.$transaction(async (tx) => {
+      if (actor) await assertCanChangeLockedBot(tx, actor, options.botId);
+      if (setsModel) await refuseLockedModel(tx);
+      return write(tx);
+    });
   }
 
   const { instructions, ...data } = options.data;
@@ -138,6 +146,7 @@ export async function commitBotUpdate(
         data.conversationMode !== undefined,
       );
     if (data.conversationMode !== undefined) await assertBotIdleForModeSwitch(tx, options.botId);
+    await refuseLockedModel(tx);
     if (typeof instructions === "string" || options.instructionRestore) {
       await writeBotInstructions(tx, {
         botId: options.botId,

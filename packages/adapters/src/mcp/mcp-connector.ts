@@ -29,7 +29,7 @@ import {
   resolveMcpOAuthFileTemplate,
 } from "@rakazo/contracts";
 import type { McpServer, PrismaClient, ThreadEvents } from "@rakazo/db";
-import { personalOrOrganizationItemIn, serverSecretIn } from "@rakazo/db";
+import { personalOrOrganizationItemIn, serverSecretIn, usableMcpServerIn } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { sanitizedError } from "@rakazo/logging/monitoring";
 import { catalogToolPrefix } from "../approvals/approval-effect.js";
@@ -64,14 +64,13 @@ import {
   unavailableTool,
 } from "./mcp-connector.tool-definition.js";
 import type { McpOAuthBroker, OAuthMaterial } from "./mcp-oauth.js";
+import { accessTokenExpiresAt, TOKEN_REFRESH_SKEW_MS } from "./mcp-oauth.js";
+import { McpReauthorizationRequiredError } from "./mcp-oauth-errors.js";
 import {
-  accessTokenExpiresAt,
   launchArgSecrets,
   looksLikeSecretValue,
-  McpReauthorizationRequiredError,
   oauthMaterialSecrets,
-  TOKEN_REFRESH_SKEW_MS,
-} from "./mcp-oauth.js";
+} from "./mcp-oauth-secrets.js";
 import type { InstalledMcpBin } from "./mcp-package-installer.js";
 import {
   DEFAULT_MCP_INSTALL_TIMEOUT_MS,
@@ -479,7 +478,7 @@ export class McpConnector implements ConnectorProvider {
     refresh: (serverId: string, slug: string) => boolean = () => false,
   ): Promise<ConnectorTool[]> {
     if (!context.botId) return [];
-    const usable = { enabled: true, ...personalOrOrganizationItemIn(context) };
+    const usable = await usableMcpServerIn(this.prisma, context);
     const [assigned, shared] = await Promise.all([
       this.prisma.botMcpServer.findMany({
         where: {

@@ -41,6 +41,13 @@ code step works only with that site's own authenticator key.
 To see a refusal, set the practice login's `bots` to `["some-other-bot"]` in `logins.json` and
 ask again: the login is still listed, but the gateway refuses the fill and nothing is typed.
 
+## Save new logins
+
+Start it with `node gateway.ts serve --saves` and choose **Refresh items** in Rakazo. Logins a bot
+then creates with `generate_secret` are added to `logins.json`, with a rule that lets that bot use
+them on that site, instead of being saved in the vault. They are kept in plain text like every
+other login here, so try this only with throwaway accounts.
+
 ## The logins file
 
 - `logins`: each has an `id`, a `title`, its `fields` (`label`, `value`, `hidden` for password

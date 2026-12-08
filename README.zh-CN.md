@@ -126,6 +126,12 @@ bash install-images.sh
 
 ## 在服务器上运行
 
+选择一种一键部署方式。
+
+- [部署到 DigitalOcean](https://marketplace.digitalocean.com/apps/rakazo?refcode=de7fd0239eb7&action=deploy)（推荐链接）
+- [部署到 Railway](https://railway.com/new/template/rakazo-template)（[设置指南](./infra/railway/README.md)）
+- [部署到 Render](https://render.com/deploy?repo=https://github.com/elie222/rakazo)（[设置指南](./infra/render/README.md)）
+
 后端在服务器上运行时，机器人可以持续在线。在 2 vCPU、4 GB 内存的 VPS 上使用同一个安装脚本，
 然后通过桌面应用、移动应用或浏览器连接。
 
@@ -137,9 +143,6 @@ bash install-images.sh
 
 为 5173 端口配置 HTTPS 入口。[docs/self-host-production.md](./docs/self-host-production.md#public-single-vm-deployment)
 介绍了 Caddy 配置和主机加固方法。在桌面应用中选择 **Existing instance**（现有实例），填写 `https://` 地址。
-
-也可以[部署到 Railway](https://railway.com/new/template/rakazo-template)（[设置指南](./infra/railway/README.md)）
-或[部署到 Render](https://render.com/deploy?repo=https://github.com/elie222/rakazo)（[设置指南](./infra/render/README.md)）。
 
 ## 本地开发（从源码运行）
 

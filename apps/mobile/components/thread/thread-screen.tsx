@@ -20,7 +20,7 @@ import { imageSkipFailedLabel } from "@rakazo/i18n/image-skip";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import { Stack, useFocusEffect, useIsFocused, useLocalSearchParams, useRouter } from "expo-router";
 import { useHeaderHeight } from "expo-router/react-navigation";
-import { useCallback, useContext, useMemo, useRef, useState } from "react";
+import { useCallback, useContext, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Alert, I18nManager, Platform, View } from "react-native";
 import { KeyboardAvoidingView, useKeyboardContext } from "react-native-keyboard-controller";
 import Animated, { useAnimatedStyle } from "react-native-reanimated";
@@ -35,7 +35,10 @@ import { composerDraftScope } from "../../lib/composer/composer-draft";
 import { useComposerModel } from "../../lib/composer/composer-model";
 import { useUiLocale } from "../../lib/i18n/i18n";
 import { readableGutters } from "../../lib/layout/adaptive-layout";
-import { useContentBottomInset } from "../../lib/layout/content-bottom-inset";
+import {
+  ThreadDockHeightContext,
+  useContentBottomInset,
+} from "../../lib/layout/content-bottom-inset";
 import { useSplitView } from "../../lib/layout/split-view";
 import { useThemedStyles } from "../../lib/native/native";
 import { NewestPageCards } from "../../lib/pages/page-card";
@@ -161,6 +164,14 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
   // The composer floats over the list, which scrolls underneath; this keeps the newest message
   // clear of it. A read-only chat has no composer.
   const [dockHeight, setDockHeight] = useState(0);
+  const activeDockHeight = useContext(ThreadDockHeightContext);
+  useLayoutEffect(() => {
+    if (!focused || !activeDockHeight) return;
+    activeDockHeight.value = dockHeight;
+    return () => {
+      activeDockHeight.value = 0;
+    };
+  }, [activeDockHeight, dockHeight, focused]);
   const keyboard = useThreadKeyboard();
   const avoidKeyboard = !rootAvoidsKeyboard && keyboard.avoiding;
   const isAndroid = Platform.OS === "android";
@@ -756,7 +767,8 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
               )}
               botId={botId}
               onCall={onCall}
-              sending={attachments.shareImporting}
+              // Until the bot's chat is known, a send could land in a chat a mode switch replaced.
+              sending={attachments.shareImporting || Boolean(botId && !shownThreadId)}
               styles={styles}
               attachActions={attachments.attachActions}
               attachFrom={attachments.attachFrom}

@@ -50,7 +50,11 @@ const SHAPED: { [K in PageKitComponentName]?: { [P in keyof Props<K>]?: readonly
   LinkCards: { links: ["title", "href", "site", "date", "icon"] },
   Legend: { names: [], comparison: [] },
   Columns: { points: ["label", "value", "display"] },
-  ColumnSeries: { labels: [], series: ["name", "values"], reference: ["value", "label"] },
+  ColumnSeries: {
+    labels: [],
+    series: ["name", "values", "comparison"],
+    reference: ["value", "label"],
+  },
   StackedBars: { series: [], bars: ["label", "values", "display"] },
   Scatter: {
     points: ["x", "y", "size", "label", "series"],

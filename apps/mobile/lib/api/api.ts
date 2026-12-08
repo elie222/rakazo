@@ -30,7 +30,7 @@ import { clearUnsentSends } from "../thread/send/thread-feedback";
 import type { EndpointResult } from "./endpoint";
 import { defaultApiBase, normalizeApiBase } from "./endpoint";
 import { fetchServer } from "./server-headers";
-import { forgetServerSession } from "./server-sessions";
+import { forgetServerSession, noteSessionAccount } from "./server-sessions";
 import {
   clearSessionToken,
   currentSessionGeneration,
@@ -900,12 +900,13 @@ async function request(
         { data: error?.data },
       );
     }
-    const verifiedUser = parsed.json as { userId?: unknown; spaceId?: unknown } | null;
+    const verifiedUser = parsed.json as Record<string, unknown> | null;
     if (
       proc === "me" &&
       typeof verifiedUser?.userId === "string" &&
       typeof verifiedUser.spaceId === "string"
     ) {
+      noteSessionAccount(requestSessionGeneration, requestApiBase, verifiedUser);
       await saveVerifiedScope(requestSessionGeneration, {
         apiBase: requestApiBase,
         userId: verifiedUser.userId,

@@ -1,6 +1,5 @@
 // @vitest-environment jsdom
 
-import type { ReactNode } from "react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
@@ -8,10 +7,6 @@ import type { RoutineDraftState } from "../../../lib/routines/routine-draft";
 import { emptyRoutineDraftState, emptyWatchDraft } from "../../../lib/routines/routine-draft";
 import { RoutineModelSettings } from "./model-settings";
 
-vi.mock("@lingui/react/macro", () => ({
-  useLingui: () => ({ t: String.raw }),
-  Trans: ({ children }: { children: ReactNode }) => children,
-}));
 vi.mock("../../../lib/query/rpc", () => ({
   rpc: { models: { credentials: async () => [], list: async () => [] } },
 }));

@@ -1,16 +1,11 @@
 // @vitest-environment jsdom
 
-import type { ReactNode } from "react";
 import { act, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
 import { PublicPageShell } from "./PublicPageShell";
 
 const copy = vi.hoisted(() => ({ failed: false }));
-vi.mock("@lingui/react/macro", () => ({
-  useLingui: () => ({ t: String.raw }),
-  Trans: ({ children }: { children: ReactNode }) => children,
-}));
 vi.mock("../../lib/copy-text", () => ({ useCopyText: () => [false, () => {}, copy.failed] }));
 vi.mock("./PageFrame", () => ({
   PageFrame: ({ onHeight }: { onHeight: (height: number) => void }) => {

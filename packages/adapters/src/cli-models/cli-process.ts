@@ -1,7 +1,8 @@
 import type { ChildProcess } from "node:child_process";
 import type { Stats } from "node:fs";
 import { lstatSync, mkdirSync, mkdtempSync, readdirSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { lstat, mkdir } from "node:fs/promises";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { getLogger } from "@rakazo/logging";
 
@@ -102,11 +103,30 @@ export function stopProcessTree(child: ChildProcess): void {
 }
 
 /** Checks lstat results. On Windows the user's profile or temp directory provides access control. */
-export function isPrivateDirectory(info: Stats): boolean {
+function isPrivateDirectory(info: Stats): boolean {
   const uid = process.getuid?.();
   return (
     info.isDirectory() && (uid === undefined || (info.uid === uid && (info.mode & 0o077) === 0))
   );
+}
+
+/**
+ * A CLI's own profile in this OS user's home, created private when missing. One that someone else
+ * can open, or that redirects elsewhere, is refused, since it holds the CLI's sign-in.
+ */
+export async function privateProfile(name: string, label: string): Promise<string> {
+  const profile = join(homedir(), name);
+  try {
+    await mkdir(profile, { mode: 0o700 });
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+  }
+  if (!isPrivateDirectory(await lstat(profile))) {
+    throw new Error(
+      `Make ${name} in the Rakazo worker's home a private directory before using ${label}.`,
+    );
+  }
+  return profile;
 }
 
 /**
