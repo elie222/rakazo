@@ -284,7 +284,10 @@ export function ImageLightbox({
             marking={marking}
             onMarked={(sent) => (sent ? onClose() : setMarking(false))}
           />
-          {marking || !current.mimeType || !isMarkableImageMimeType(current.mimeType) ? null : (
+          {marking ||
+          !current.mimeType ||
+          !isMarkableImageMimeType(current.mimeType) ||
+          current.messageId?.startsWith("progress:") ? null : (
             <Button
               variant="floating"
               size="icon-sm"

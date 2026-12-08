@@ -67,6 +67,9 @@ export function ImageMarkup({
   const { t } = useLingui();
   const markup = useImageMarkup(image);
   const { marks, notes, shown } = markup;
+  // The source the browser last decoded; marks on a picture it cannot show cannot be checked.
+  const [decodedSrc, setDecodedSrc] = useState<string | null>(null);
+  const decoded = decodedSrc === src;
   // The pointer drawing the mark under way.
   const drawer = useRef<{ pointerId: number } | null>(null);
   const fields = useRef<(HTMLInputElement | null)[]>([]);
@@ -85,7 +88,7 @@ export function ImageMarkup({
   // Where a key press drops a pin, moved by the arrow keys, for those who cannot point.
   const [cursor, setCursor] = useState<ImageMarkPoint | null>(null);
   const press = (event: KeyboardEvent<SVGSVGElement>) => {
-    if (markup.full || send.pending) return;
+    if (!decoded || markup.full || send.pending) return;
     const step = ARROW_STEPS[event.key];
     if (step) {
       event.preventDefault();
@@ -102,7 +105,7 @@ export function ImageMarkup({
   const focusNote = (position: number) =>
     requestAnimationFrame(() => fields.current[position]?.focus());
   const start = (event: PointerEvent<SVGSVGElement>) => {
-    if (markup.full || send.pending || event.button !== 0 || drawer.current) return;
+    if (!decoded || markup.full || send.pending || event.button !== 0 || drawer.current) return;
     const at = pointAt(event);
     if (markup.tool === "pin") {
       markup.add({ kind: "pin", at });
@@ -134,6 +137,8 @@ export function ImageMarkup({
             src={src}
             alt={image.name}
             draggable={false}
+            onLoad={(event) => setDecodedSrc(event.currentTarget.naturalWidth > 0 ? src : null)}
+            onError={() => setDecodedSrc(null)}
             className="block max-h-[min(calc(88vh-14rem),36rem)] max-w-full select-none rounded-xl"
           />
           <svg
@@ -249,7 +254,7 @@ export function ImageMarkup({
           </Button>
           <Button
             size="sm"
-            disabled={!markup.message || send.pending}
+            disabled={!decoded || !markup.message || send.pending}
             onClick={() => send.run(markup.sendNonce())}
           >
             {t`Send`}

@@ -61,9 +61,14 @@ beforeEach(async () => {
 
 const overlay = () => document.querySelector<SVGSVGElement>('svg[role="application"]')!;
 /** The picture is shown 200 by 100 pixels at the page's top left corner. */
-function showPicture() {
+function showPicture(decodes = true) {
   overlay().getBoundingClientRect = () =>
     ({ left: 0, top: 0, width: 200, height: 100, right: 200, bottom: 100 }) as DOMRect;
+  const picture = overlay().parentElement!.querySelector("img")!;
+  Object.defineProperty(picture, "naturalWidth", { value: decodes ? 200 : 0, configurable: true });
+  act(() => {
+    picture.dispatchEvent(new Event(decodes ? "load" : "error"));
+  });
 }
 
 afterEach(() => {
@@ -189,6 +194,17 @@ it("replies to the message a picture was opened from when an earlier message has
   await type("Note 1", "remove this");
   await act(async () => button("Send").click());
   expect(send.mock.lastCall?.[0].replyToMessageId).toBe("again");
+});
+
+it("takes no mark and offers no Send for a picture the browser could not decode", async () => {
+  showPicture(false);
+  await act(async () => button("Pin").click());
+  await pointer("pointerdown", 50, 50);
+  expect(document.querySelector('[aria-label="Note 1"]')).toBeNull();
+  expect(button("Send").disabled).toBe(true);
+  showPicture();
+  await pointer("pointerdown", 50, 50);
+  expect(document.querySelector('[aria-label="Note 1"]')).not.toBeNull();
 });
 
 it("keeps one marked copy and one message when a send is tried again with the same marks", async () => {

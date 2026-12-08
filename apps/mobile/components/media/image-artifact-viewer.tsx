@@ -336,7 +336,9 @@ export function ImageArtifactViewer({
         ) : null}
         <View style={[styles.headerActions, marking && styles.hidden]}>
           {/* A markup is a reply to the picture's message, so only a chat's pictures offer it. */}
-          {messageId && isMarkableImageMimeType(current.mimeType) ? (
+          {messageId &&
+          !messageId.startsWith("progress:") &&
+          isMarkableImageMimeType(current.mimeType) ? (
             <GlassIconButton
               accessibilityLabel={t`Mark up`}
               ios="pencil"

@@ -99,22 +99,23 @@ export class OpenRouterMediaGenerationProvider implements MediaGenerationProvide
       video: VIDEO_MICROS.has(options.videoModel ?? ""),
     };
   }
-  generateImage(input: MediaGenerationInput, context: AdapterContext): Promise<GeneratedMedia> {
+  /**
+   * A model whose public listing says it takes no picture in cannot edit one; an unlisted one is
+   * tried, and so is any model on a custom server, which the public listing does not describe.
+   */
+  async acceptsImageEdits(): Promise<boolean> {
     const model = this.options.imageModel;
-    if (!model) return Promise.reject(new MediaGenerationError("unsupported"));
-    return this.canTake(input, model).then(() => this.requestImage(input, model, context));
-  }
-  /** A model whose listing says it takes no picture in cannot edit one; an unlisted one is tried. */
-  private async canTake(input: MediaGenerationInput, model: string) {
-    if (!input.images?.length) return;
+    if (!model) return false;
+    if (this.options.baseUrl) return true;
     const listed = await bestEffort(
       "read the image model catalog",
       openRouterMediaModels("images", this.options.fetch),
     );
-    if (listed?.find((entry) => entry.id === model)?.acceptsImages === false)
-      throw new MediaGenerationError("unsupported");
+    return listed?.find((entry) => entry.id === model)?.acceptsImages !== false;
   }
-  private requestImage(input: MediaGenerationInput, model: string, context: AdapterContext) {
+  generateImage(input: MediaGenerationInput, context: AdapterContext): Promise<GeneratedMedia> {
+    const model = this.options.imageModel;
+    if (!model) return Promise.reject(new MediaGenerationError("unsupported"));
     return requestImagesApiImage(
       {
         ...this.options,

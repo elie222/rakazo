@@ -233,12 +233,15 @@ export async function mediaRecipientDeclined(
   prisma: PrismaClient,
   scope: { userId: string; spaceId: string },
   source: MediaSourceRecord,
+  hostedProvider: string,
 ): Promise<boolean> {
-  if (source.kind !== "connection") return false;
-  const connection = await prisma.userModelCredential.findFirst({
-    where: { id: source.connectionId, userId: scope.userId },
-    select: { provider: true },
-  });
+  const connection =
+    source.kind === "connection"
+      ? await prisma.userModelCredential.findFirst({
+          where: { id: source.connectionId, userId: scope.userId },
+          select: { provider: true },
+        })
+      : { provider: hostedProvider };
   const recipient = connection && aiRecipient({ provider: connection.provider, use: "model" });
   return recipient ? (await declinedAiRecipientKeys(prisma, scope)).has(recipient.key) : false;
 }

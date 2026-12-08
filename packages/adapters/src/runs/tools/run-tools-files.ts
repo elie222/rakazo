@@ -289,7 +289,7 @@ export async function callMediaTool(ctx: RunContext, call: ToolCall, recoverOnly
   if (name === "generate_image" && args.use_attached_images === true && !recoverOnly) {
     if (!mediaGeneration.capabilities.imageEdits) return { error: IMAGE_EDITS_UNAVAILABLE };
     // Admission comes first: no picture is read for a service declined or a balance that cannot pay.
-    if (await mediaRecipientDeclined(deps.prisma, run, source.record))
+    if (await mediaRecipientDeclined(deps.prisma, run, source.record, mediaGeneration.id))
       return { error: MEDIA_UNAVAILABLE };
     const pictureIds = await attachedPictureIds(ctx);
     if (!pictureIds.length) return { error: "No picture is attached to this message." };

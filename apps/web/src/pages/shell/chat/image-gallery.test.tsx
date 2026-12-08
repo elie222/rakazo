@@ -125,6 +125,8 @@ it("offers to mark up a chat picture, but not a GIF or one shown outside a chat"
   expect(document.querySelector('[aria-label="Mark up"]')).toBeNull();
   await open(images[0]!);
   expect(document.querySelector('[aria-label="Mark up"]')).toBeNull();
+  await open({ ...images[0]!, mimeType: "image/png", messageId: "progress:run" });
+  expect(document.querySelector('[aria-label="Mark up"]')).toBeNull();
 });
 
 it("closes when the empty surface beside the picture is clicked", async () => {

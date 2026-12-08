@@ -101,6 +101,9 @@ export async function generateMediaFromTool(options: {
     return { error: MEDIA_UNAVAILABLE };
   const images = video ? [] : (options.images ?? []);
   if (images.length && !provider.capabilities.imageEdits) return { error: IMAGE_EDITS_UNAVAILABLE };
+  // Before any submission slot is taken, so a refused edit leaves the run's slots whole.
+  if (images.length && !((await provider.acceptsImageEdits?.()) ?? true))
+    return { error: IMAGE_EDITS_UNAVAILABLE };
   try {
     if (
       args.jobId !== undefined &&
@@ -333,7 +336,9 @@ export async function generateMediaFromTool(options: {
                   costMicros:
                     output.output.costMicros ??
                     (provider.pricesListed?.[video ? "video" : "image"]
-                      ? provider.prices[video ? "videoMicros" : "imageMicros"]
+                      ? video
+                        ? provider.prices.videoMicros
+                        : provider.prices.imageMicros * (1 + images.length)
                       : undefined),
                   estimated: output.output.costMicros === undefined,
                 },

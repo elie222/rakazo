@@ -34,6 +34,8 @@ export interface MediaGenerationProvider {
   readonly prices: { imageMicros: number; videoMicros: number };
   /** Which of `prices` are the model's published price; the others stand in for a model it does not list. */
   readonly pricesListed?: { image: boolean; video: boolean };
+  /** Whether the configured image model takes pictures in; absent means it is tried. */
+  acceptsImageEdits?(): Promise<boolean>;
   generateImage(input: MediaGenerationInput, context: AdapterContext): Promise<GeneratedMedia>;
   generateVideo(input: MediaGenerationInput, context: AdapterContext): Promise<MediaVideoJob>;
   pollVideo(id: string, context: AdapterContext): Promise<MediaVideoJob>;

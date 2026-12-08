@@ -36,6 +36,8 @@ function setup(
     helper?: boolean;
     /** The member declined the service the pictures would go to. */
     declined?: boolean;
+    /** The pictures go to the deployment's own service, not a connection of the member's. */
+    hosted?: boolean;
   } = {},
 ) {
   const provider = new FakeMediaGenerationProvider();
@@ -113,7 +115,14 @@ function setup(
         aiDataDecline: {
           findMany: vi.fn(async () =>
             options.declined
-              ? [{ recipientKey: aiRecipient({ provider: "openai", use: "model" })!.key }]
+              ? [
+                  {
+                    recipientKey: aiRecipient({
+                      provider: options.hosted ? provider.id : "openai",
+                      use: "model",
+                    })!.key,
+                  },
+                ]
               : [],
           ),
         },
@@ -142,7 +151,9 @@ function setup(
       media: {
         image: async () => ({
           provider,
-          record: { kind: "connection", connectionId: "connection", model: "m" },
+          record: options.hosted
+            ? { kind: "hosted" }
+            : { kind: "connection", connectionId: "connection", model: "m" },
         }),
       },
     },
@@ -320,6 +331,11 @@ describe("generate_image with attached pictures", () => {
   });
   it("reads no picture for a service the member declined", async () => {
     const { call, get } = setup({ declined: true });
+    expect(await call({ prompt: "fix", use_attached_images: true })).toHaveProperty("error");
+    expect(get).not.toHaveBeenCalled();
+  });
+  it("reads no picture for a declined service the deployment falls back to", async () => {
+    const { call, get } = setup({ declined: true, hosted: true });
     expect(await call({ prompt: "fix", use_attached_images: true })).toHaveProperty("error");
     expect(get).not.toHaveBeenCalled();
   });

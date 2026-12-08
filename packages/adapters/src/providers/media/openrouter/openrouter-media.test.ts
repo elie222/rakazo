@@ -61,23 +61,23 @@ describe("OpenRouter media generation", () => {
       n: 1,
     });
   });
-  it("refuses to edit with a model whose listing takes no picture in, without sending it", async () => {
+  it("says a model whose listing takes no picture in cannot edit, and tries an unlisted or custom one", async () => {
     clearOpenRouterMediaModelsForTest();
-    const { fetch, provider } = setup(both, listing(["text"]));
-    await expect(
-      provider.generateImage(
-        { prompt: "fix 1", images: [{ bytes: new Uint8Array(PNG), mimeType: "image/png" }] },
-        context,
-      ),
-    ).rejects.toMatchObject({ code: "unsupported" });
-    expect(fetch).toHaveBeenCalledTimes(1);
+    const { provider } = setup(both, listing(["text"]));
+    expect(await provider.acceptsImageEdits()).toBe(false);
+    clearOpenRouterMediaModelsForTest();
+    const custom = new OpenRouterMediaGenerationProvider({
+      apiKey: "fake-key",
+      ...both,
+      baseUrl: "https://images.example.test/v1",
+      fetch: vi.fn<typeof globalThis.fetch>().mockResolvedValue(listing(["text"])),
+    });
+    expect(await custom.acceptsImageEdits()).toBe(true);
     clearOpenRouterMediaModelsForTest();
   });
   it("sends attached pictures to edit as input references", async () => {
-    clearOpenRouterMediaModelsForTest();
     const { fetch, provider } = setup(
       both,
-      listing(["text", "image"]),
       json({ data: [{ b64_json: Buffer.from(PNG).toString("base64"), media_type: "image/png" }] }),
     );
     expect(provider.capabilities.imageEdits).toBe(true);
@@ -85,7 +85,7 @@ describe("OpenRouter media generation", () => {
       { prompt: "fix 1", images: [{ bytes: new Uint8Array(PNG), mimeType: "image/png" }] },
       context,
     );
-    expect(JSON.parse(fetch.mock.calls[1]![1]?.body as string)).toEqual({
+    expect(JSON.parse(fetch.mock.calls[0]![1]?.body as string)).toEqual({
       model: "image/model",
       prompt: "fix 1",
       n: 1,

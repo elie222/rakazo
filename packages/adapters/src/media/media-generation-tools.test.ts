@@ -97,6 +97,15 @@ describe("bot media tools", () => {
     });
     expect(plain.options.prisma.externalEffect.create).not.toHaveBeenCalled();
   });
+  it("takes no submission slot for an edit the model cannot take", async () => {
+    const { options, provider } = setup();
+    Object.assign(provider, { acceptsImageEdits: async () => false });
+    const images = [{ bytes: new Uint8Array([1]), mimeType: "image/png" }];
+    expect(await generateMediaFromTool({ ...options, images })).toEqual({
+      error: IMAGE_EDITS_UNAVAILABLE,
+    });
+    expect(options.prisma.externalEffect.create).not.toHaveBeenCalled();
+  });
   it("reserves before generation and posts stored attachments", async () => {
     const { options, provider, attach, publish, externalEffect } = setup();
     const generate = vi.spyOn(provider, "generateImage");
@@ -191,6 +200,23 @@ describe("bot media tools", () => {
       source: { kind: "connection", connectionId: "connection", model: "lab/draw" },
     });
     expect(attach.mock.calls[0]![2].spend).toMatchObject({ costMicros: 52_000, estimated: true });
+  });
+  it("counts an own-key edit's listed estimate with each picture sent in, as hosted pricing does", async () => {
+    const { options, provider, attach } = setup();
+    Object.assign(provider, {
+      prices: { imageMicros: 52_000, videoMicros: 0 },
+      pricesListed: { image: true, video: false },
+    });
+    const images = [
+      { bytes: new Uint8Array([1]), mimeType: "image/png" },
+      { bytes: new Uint8Array([2]), mimeType: "image/png" },
+    ];
+    await generateMediaFromTool({
+      ...options,
+      images,
+      source: { kind: "connection", connectionId: "connection", model: "lab/draw" },
+    });
+    expect(attach.mock.calls[0]![2].spend).toMatchObject({ costMicros: 156_000, estimated: true });
   });
   it("leaves an own-key image's cost unknown when neither the response nor a listed price says", async () => {
     const { options, provider, attach } = setup();
