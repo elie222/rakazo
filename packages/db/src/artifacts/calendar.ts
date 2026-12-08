@@ -181,6 +181,7 @@ function createRoutinesCalendarSource(prisma: PrismaClient): CalendarSource {
           active: true,
           nextRunAt: true,
           endsAt: true,
+          createdAt: true,
         },
       });
 
@@ -217,12 +218,14 @@ function createMeetingsCalendarSource(prisma: PrismaClient): CalendarSource {
   return {
     id: "meetings",
     async listEntries(query: CalendarRangeQuery): Promise<CalendarEntry[]> {
+      if (query.spaceOnly) return [];
       const [sessions, bookings] = await Promise.all([
         prisma.meetingSession.findMany({
           where: {
             spaceId: query.spaceId,
             userId: query.userId,
             scheduledFor: { gte: query.from, lt: query.to },
+            status: { notIn: ["pending", "reserved"] },
           },
           select: {
             id: true,

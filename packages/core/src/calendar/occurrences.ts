@@ -11,6 +11,7 @@ interface CalendarRoutineInput {
   active: boolean;
   nextRunAt: Date | null;
   endsAt: Date | null;
+  createdAt?: Date | null;
 }
 
 interface CalendarRoutineOccurrence {
@@ -71,8 +72,11 @@ export function calendarOccurrences(
   if (!crons.every(isAtMostOncePerDayCron)) return [];
 
   const timezone = validTimezoneOrUtc(routine.timezone);
+  const effectiveFromMs = routine.createdAt
+    ? Math.max(from.getTime(), routine.createdAt.getTime())
+    : from.getTime();
   const limitMs = endsAtMs !== null ? Math.min(to.getTime(), endsAtMs + 1) : to.getTime();
-  if (limitMs <= from.getTime()) return [];
+  if (limitMs <= effectiveFromMs) return [];
 
   const dates: Date[] = [];
   const seenDays = new Set<string>();
@@ -85,14 +89,14 @@ export function calendarOccurrences(
     } catch {
       continue;
     }
-    // Start 1ms before `from` so an occurrence landing exactly on `from` is included.
-    let cursor = new Date(from.getTime() - 1);
+    // Start 1ms before `effectiveFrom` so an occurrence landing exactly on it is included.
+    let cursor = new Date(effectiveFromMs - 1);
     while (dates.length < cap) {
       const next = job.nextRun(cursor);
       if (!next) break;
       const ms = next.getTime();
       if (ms >= limitMs) break;
-      if (ms >= from.getTime() && !seenInstants.has(ms)) {
+      if (ms >= effectiveFromMs && !seenInstants.has(ms)) {
         const key = dayKey(next, timezone);
         if (seenDays.has(key)) {
           // Multiple runs on the same local day across combined crons -> exclude routine.
