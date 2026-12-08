@@ -1,14 +1,17 @@
+import { realpathSync } from "node:fs";
 import { stdin, stdout } from "node:process";
 import { createInterface } from "node:readline/promises";
+import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import type { PublicTask } from "@rakazo/contracts";
+import { ClientError } from "@rakazo/core";
 import { ApiError, createClient } from "./client.js";
 import { loadConfig, saveConfig } from "./config.js";
 import { waitFor } from "./wait.js";
 
 const USAGE = `Usage: rakazo <command>
 
-  login [--url <server>] [--key <api key>]   Save the server and API key
+  login [--url <server>]                     Save the server and API key
   bots                                       List the bots you can use
   chat <bot> <message>                       Send a message and print the reply as it arrives
   task create <bot> <message> [--wait] [--callback <https url>]
@@ -69,8 +72,16 @@ export async function main(argv: string[]): Promise<number> {
   }
 
   if (command === "login") {
+    // A key typed on the command line stays in the shell history and is readable from the
+    // process list by anyone on the machine, so it is refused rather than quietly saved. The
+    // prompt below, and RAKAZO_URL with RAKAZO_API_KEY for scripts, keep the secret out of argv.
+    if (values.key !== undefined)
+      throw new ClientError(
+        "BAD_REQUEST",
+        "Do not pass an API key on the command line: it stays in your shell history and other processes can read it. Run `rakazo login` and paste the key at the prompt, or set RAKAZO_URL and RAKAZO_API_KEY, which the CLI reads on its own.",
+      );
     const url = values.url ?? (await ask("Rakazo URL: "));
-    const key = values.key ?? (await ask("API key: ", true));
+    const key = await ask("API key: ", true);
     if (!url || !key) throw new Error("Both a URL and an API key are needed");
     const config = { url: url.replace(/\/+$/, ""), key };
     const bots = await createClient(config).bots();
@@ -139,18 +150,38 @@ export async function main(argv: string[]): Promise<number> {
   return 1;
 }
 
-main(process.argv.slice(2)).then(
-  (code) => {
-    process.exitCode = code;
-  },
-  (error: unknown) => {
-    const message =
-      error instanceof ApiError
-        ? `${error.message} (${error.status})`
-        : error instanceof Error
-          ? error.message
-          : String(error);
-    process.stderr.write(`rakazo: ${message}\n`);
-    process.exitCode = 1;
-  },
-);
+/**
+ * Whether this file is the program that was started, so importing it for a test prints nothing
+ * and leaves the test worker's exit code alone. `import.meta.main` says this in one line, but it
+ * arrived in Node 24.2 and the published package supports Node 24 from 24.0, where it is
+ * undefined and every command would exit silently. Real paths, because a package manager's bin
+ * entry is a symlink to this file.
+ */
+function isProgram(): boolean {
+  const entry = process.argv[1];
+  if (!entry) return false;
+  try {
+    return realpathSync(entry) === realpathSync(fileURLToPath(import.meta.url));
+  } catch {
+    // A path that cannot be resolved is not this file.
+    return false;
+  }
+}
+
+if (isProgram()) {
+  main(process.argv.slice(2)).then(
+    (code) => {
+      process.exitCode = code;
+    },
+    (error: unknown) => {
+      const message =
+        error instanceof ApiError
+          ? `${error.message} (${error.status})`
+          : error instanceof Error
+            ? error.message
+            : String(error);
+      process.stderr.write(`rakazo: ${message}\n`);
+      process.exitCode = 1;
+    },
+  );
+}
