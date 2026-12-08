@@ -665,6 +665,75 @@ describe("quiet teammate updates", () => {
     expect(peerUpdateEndsQuietly).not.toHaveBeenCalled();
   });
 
+  it.each(["result", "status", "fyi"] as const)(
+    "ends a %s answering the bot's own request silently on exact NO_RESPONSE without marking unread or notifying",
+    async (intent) => {
+      vi.mocked(notifyRun).mockClear();
+      const result = await runTurn("", true, [], [], intent, {
+        trigger: "bot_message",
+        ownThread: true,
+        repliesToRequest: true,
+        runtimeEvents: [
+          ...[..."NO_RESPONSE"].map((text): AgentRuntimeEvent => ({ type: "text", text })),
+          { type: "done", text: "NO_RESPONSE" },
+        ],
+      });
+      expect(savedBlocks(result.finalizeRun)).toEqual([]);
+      expect(result.finalizeRun.mock.calls[0]![0].markUnread).toBe(false);
+      expect(
+        result.append.mock.calls.filter(([event]) => event.type === "thread.progress"),
+      ).toEqual([]);
+      expect(notifyRun).not.toHaveBeenCalled();
+    },
+  );
+
+  it("keeps the visible fallback when a result for the bot's own request finishes empty instead of NO_RESPONSE", async () => {
+    const { finalizeRun } = await runTurn("", true, [], [], "result", {
+      trigger: "bot_message",
+      ownThread: true,
+      repliesToRequest: true,
+    });
+    expect(savedBlocks(finalizeRun)).toEqual([
+      { kind: "text", text: "Update from Caller: Look again" },
+    ]);
+    expect(finalizeRun.mock.calls[0]![0].markUnread).toBe(true);
+  });
+
+  it("keeps current behavior when a result for the bot's own request did tool work before NO_RESPONSE", async () => {
+    const { finalizeRun } = await runTurn("NO_RESPONSE", true, "I will check.", [], "result", {
+      trigger: "bot_message",
+      ownThread: true,
+      repliesToRequest: true,
+    });
+    const blocks = savedBlocks(finalizeRun);
+    expect(blocks.some((block) => block.kind === "steps")).toBe(true);
+    expect(blocks.some((block) => block.kind === "text")).toBe(true);
+    expect(finalizeRun.mock.calls[0]![0].markUnread).toBe(true);
+  });
+
+  it("keeps current behavior when a result for the bot's own request already posted a bot message before NO_RESPONSE", async () => {
+    const { finalizeRun } = await runTurn("NO_RESPONSE", true, [], [], "result", {
+      trigger: "bot_message",
+      ownThread: true,
+      repliesToRequest: true,
+      priorBotMessage: true,
+    });
+    expect(savedBlocks(finalizeRun)).toEqual([
+      { kind: "text", text: "Update from Caller: Look again" },
+    ]);
+    expect(finalizeRun.mock.calls[0]![0].markUnread).toBe(true);
+  });
+
+  it("still turns NO_RESPONSE into a visible answer for a peer question answering the bot's request", async () => {
+    const { finalizeRun } = await runTurn("NO_RESPONSE", true, [], [], "question", {
+      trigger: "bot_message",
+      ownThread: true,
+      repliesToRequest: true,
+    });
+    expect(savedBlocks(finalizeRun)).toEqual([{ kind: "text", text: "Nothing new to add." }]);
+    expect(finalizeRun.mock.calls[0]![0].markUnread).toBe(true);
+  });
+
   it("shows the reply when the turn turned to the user", async () => {
     vi.mocked(peerUpdateEndsQuietly).mockResolvedValueOnce(false);
     const { finalizeRun } = await update("status");
