@@ -4,49 +4,45 @@ export const collectionToolDefinitions: ConnectorTool[] = [
   {
     name: "collections",
     description:
-      "List collections in this Space, or get one collection's schema and views by collection_id.",
+      "List collections in this Space, or get one collection's schema, views, and records by collection_id.",
     inputSchema: {
       type: "object",
       properties: {
         collection_id: {
           type: "string",
-          description: "Optional collection id to fetch a single collection.",
+          description: "Optional collection id to fetch its schema, views, and records.",
+        },
+        query: {
+          type: "string",
+          description:
+            "Optional search text matching record field values or keys (with collection_id).",
         },
         include_archived: {
           type: "boolean",
-          description: "Include archived collections when listing.",
+          description: "Include archived collections or records.",
+        },
+        limit: {
+          type: "integer",
+          minimum: 1,
+          maximum: 500,
+          description: "Maximum records to return when collection_id is provided.",
         },
       },
-    },
-    readOnly: true,
-  },
-  {
-    name: "collection_records",
-    description: "List or search records in a collection.",
-    inputSchema: {
-      type: "object",
-      properties: {
-        collection_id: { type: "string", description: "Target collection id." },
-        query: {
-          type: "string",
-          description: "Optional search text matching field values or keys.",
-        },
-        include_archived: { type: "boolean", description: "Include archived records." },
-        limit: { type: "integer", minimum: 1, maximum: 500 },
-      },
-      required: ["collection_id"],
     },
     readOnly: true,
   },
   {
     name: "save_collection",
     description:
-      "Create a new collection or update an existing collection's name, fields, or views.",
+      "Create or update a collection's schema/views and/or upsert or archive its records in one call. Matching normalized keys updates and unarchives an existing record.",
     inputSchema: {
       type: "object",
       properties: {
-        collection_id: { type: "string", description: "Existing collection id to update." },
-        name: { type: "string", description: "Collection name." },
+        collection_id: {
+          type: "string",
+          description: "Existing collection id to update or add records to.",
+        },
+        name: { type: "string", description: "Collection name (required when creating)." },
         icon: { type: "string", description: "Optional Lucide icon name." },
         fields: {
           type: "array",
@@ -104,21 +100,11 @@ export const collectionToolDefinitions: ConnectorTool[] = [
             required: ["id", "name", "type"],
           },
         },
-      },
-    },
-  },
-  {
-    name: "save_collection_records",
-    description:
-      "Create or update one or more records in a collection. Matching normalized keys updates and unarchives the existing record.",
-    inputSchema: {
-      type: "object",
-      properties: {
-        collection_id: { type: "string", description: "Target collection id." },
         records: {
           type: "array",
           minItems: 1,
           maxItems: 50,
+          description: "Optional records to create, update, or archive in this collection.",
           items: {
             type: "object",
             properties: {
@@ -150,7 +136,6 @@ export const collectionToolDefinitions: ConnectorTool[] = [
           },
         },
       },
-      required: ["collection_id", "records"],
     },
   },
   {
