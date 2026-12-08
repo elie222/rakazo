@@ -38,6 +38,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Tool-discovery calls, such as searching for available tools, no longer ask for approval.
 - Asking a bot to create several bots at once creates all of them.
 - **Connect** next to Slack in Messaging settings lists your bots from every Space you belong to, each labeled with its Space.
+- Slack channels in Messaging settings show their channel name (such as `#general`) instead of "External conversation".
 
 ### Fixed
 
@@ -54,6 +55,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Bots find editors in long conversations on Windows even when the window search times out.
 - Commands sent while a Boat computer is still starting or restoring wait and retry instead of failing.
 - Desktop setup on a computer that stopped mid-install finishes the interrupted package setup first.
+- Turning a Labs feature on or off no longer resets Labs settings saved from another device, such as an older mobile build.
 
 ### Self-host upgrade notes
 
