@@ -118,26 +118,13 @@ export const memoryTools: ToolHandlers = {
     const { args } = call;
     const parsed = RememberInputSchema.safeParse(args);
     if (!parsed.success) return call.finish({ error: argsError(parsed.error) });
-    const member = ctx.privateMemberUserId;
-    // A private bot's own memory reaches every member's private chat, so from a group or a
-    // channel only the people who may edit it in its settings save there.
-    if (
-      !parsed.data.shared &&
-      !member &&
-      isPrivateBot(bot) &&
-      !(await canManageBotConversationMode(
-        deps.prisma,
-        { spaceId: run.spaceId, userId: run.userId },
-        bot,
-      ))
-    )
-      return call.finish({ error: PRIVATE_BOT_MEMORY_REFUSAL });
     const today = await userMemoryDate(deps.prisma, run.userId, deps.now?.() ?? new Date());
     const operations = parsed.data.operations.map((operation) =>
       operation.action !== "remove" && operation.content?.trim()
         ? { ...operation, content: stampMemoryEntry(operation.content, today, operation.until) }
         : operation,
     );
+    const member = ctx.privateMemberUserId;
     // In a private chat, shared memory reaches every member: only a Space owner writes it there.
     if (
       parsed.data.shared &&
@@ -145,6 +132,14 @@ export const memoryTools: ToolHandlers = {
       !(await isSpaceOwner(deps.prisma, { spaceId: run.spaceId, userId: member }))
     )
       return call.finish({ error: PRIVATE_CHAT_SHARED_MEMORY_REFUSAL });
+    // A private bot's memory reaches every member's chat, so only those who edit it in settings write it.
+    if (
+      !parsed.data.shared &&
+      !member &&
+      isPrivateBot(bot) &&
+      !(await canManageBotConversationMode(deps.prisma, run, bot))
+    )
+      return call.finish({ error: PRIVATE_BOT_MEMORY_REFUSAL });
     const owner = parsed.data.shared
       ? { scope: "user" as const }
       : member

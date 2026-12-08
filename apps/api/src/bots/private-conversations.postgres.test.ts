@@ -6,22 +6,31 @@ import {
   updateScheduleFromTool,
 } from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
-import { callRequestClientNonce } from "@rakazo/core";
+import { callRequestClientNonce, messageBlockForArtifact } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import {
   asSystem,
   assertCanChangeBot,
+  ChatMovedError,
   commitBotUpdate,
   createDb,
+  createRepos,
   createThreadEvents,
   createThreadMessageInTransaction,
+  IsolationError,
   removeSpaceMember,
   runAsTenant,
 } from "@rakazo/db";
 import { MarkdownMemoryStore } from "@rakazo/memory";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import {
+  createOwnedArtifact,
+  resolveGroupSendAttachments,
+  resolveSendAttachments,
+} from "../content/artifacts.js";
 import type { RouterDeps } from "../router.js";
 import { createRouter } from "../router.js";
+import { createRoutineTestRun, routineTestTarget } from "../routines/routines.js";
 import { deliverWebhookEvent, inboundRoutineOwnerWhere } from "../webhooks/webhook-inbound.js";
 import { requireBotThread } from "./bot-thread.js";
 
@@ -83,13 +92,18 @@ describe.skipIf(!enabled)("private chats per member (API, PostgreSQL)", () => {
     );
   const chatOf = async (userId: string) =>
     (await as(userId).bots.list()).find((bot) => bot.id === botId)?.threadId;
-  const say = (threadId: string, userId: string, text: string) =>
+  const say = (
+    threadId: string,
+    userId: string,
+    text: string,
+    attached?: Parameters<typeof messageBlockForArtifact>[0],
+  ) =>
     system.$transaction((tx) =>
       createThreadMessageInTransaction(tx, {
         threadId,
         role: "user",
         authorUserId: userId,
-        blocks: [{ kind: "text", text }],
+        blocks: [{ kind: "text", text }, ...(attached ? [messageBlockForArtifact(attached)] : [])],
       }),
     );
   const texts = async (userId: string) => {
@@ -104,6 +118,20 @@ describe.skipIf(!enabled)("private chats per member (API, PostgreSQL)", () => {
     as(userId).bots.update({ botId: id, conversationMode });
   const setMode = (userId: string, conversationMode: "shared" | "private") =>
     setModeOf(userId, botId, conversationMode);
+  const fileRow = (name: string, userId: string, memberUserId: string | null, fileBotId = botId) =>
+    system.artifact.create({
+      data: {
+        spaceId,
+        botId: fileBotId,
+        userId,
+        memberUserId,
+        name,
+        mimeType: "application/pdf",
+        size: 1,
+        hash: "fake-hash",
+        storageKey: `fake/${suffix}/${name}`,
+      },
+    });
 
   beforeAll(async () => {
     owner = createDb(migrationUrl!);
@@ -305,6 +333,12 @@ describe.skipIf(!enabled)("private chats per member (API, PostgreSQL)", () => {
         data: { threadId: bobChat, status: "running" },
       });
       await expect(setMode(alice, "shared")).rejects.toMatchObject({ code: "CONFLICT" });
+      // A card left unanswered there waits for that chat instead of holding the switch.
+      await system.run.update({ where: { id: run.id }, data: { status: "waiting_input" } });
+      await setMode(alice, "shared");
+      // In the shared chat, where the switcher sees it, a waiting card still holds the switch.
+      await system.run.update({ where: { id: run.id }, data: { threadId: sharedThreadId } });
+      await expect(setMode(alice, "private")).rejects.toMatchObject({ code: "CONFLICT" });
       await system.run.update({ where: { id: run.id }, data: { status: "completed" } });
     } finally {
       await setMode(alice, "shared");
@@ -353,6 +387,106 @@ describe.skipIf(!enabled)("private chats per member (API, PostgreSQL)", () => {
     await as(bob).routines.remove({ routineId: dormant.id });
     expect(await notices()).toEqual([]);
     expect(await sharedEvents()).toBe(before);
+  });
+
+  it("runs a routine from the shared days now in the caller's own chat once the bot is private", async () => {
+    const routine = await system.routine.create({
+      data: {
+        spaceId,
+        botId,
+        userId: alice,
+        threadId: sharedThreadId,
+        name: "Older",
+        prompt: "Check in",
+        crons: [],
+      },
+    });
+    await setMode(alice, "private");
+    try {
+      const { runId } = await as(alice).routines.testRun({ routineId: routine.id });
+      const run = await system.run.findUniqueOrThrow({ where: { id: runId } });
+      expect(run.threadId).toBe(await chatOf(alice));
+      expect(run.threadId).not.toBe(sharedThreadId);
+    } finally {
+      await system.run.updateMany({
+        where: { routineId: routine.id },
+        data: { status: "cancelled" },
+      });
+      await setMode(alice, "shared");
+      await system.routine.delete({ where: { id: routine.id } });
+    }
+  });
+
+  it("refuses a routine try read before the bot switched chats", async () => {
+    await setMode(alice, "private");
+    const routine = await as(bob).routines.create({
+      botId,
+      name: "Mine",
+      prompt: "Mine only",
+      crons: ["0 9 * * *"],
+    });
+    const target = await runAsTenant(actor(bob), () =>
+      routineTestTarget(db, createRepos(db), actor(bob), routine.id),
+    );
+    expect(target.threadId).toBe(await chatOf(bob));
+    await setMode(alice, "shared");
+    try {
+      await expect(
+        runAsTenant(actor(bob), () =>
+          db.$transaction((tx) =>
+            createRoutineTestRun(tx, actor(bob), target, "Mine only", undefined),
+          ),
+        ),
+      ).rejects.toBeInstanceOf(ChatMovedError);
+      expect(await system.run.count({ where: { routineId: routine.id } })).toBe(0);
+    } finally {
+      await system.routine.delete({ where: { id: routine.id } });
+    }
+  });
+
+  it("moves a shared message routine's delivery read before a switch to the chat that is current", async () => {
+    const routines = [
+      {
+        memberUserId: null,
+        name: "Team",
+        prompt: "Team triage",
+        modelProvider: null,
+        modelId: null,
+        thinkingLevel: null,
+      },
+    ];
+    const deliver = (threadId: string, memberUserId: string | null, key: string) =>
+      deliverWebhookEvent(
+        { prisma: system, events: createThreadEvents(system), jobs },
+        { bot: { id: botId, spaceId, userId: alice }, threadId, memberUserId },
+        { prompt: "Inbound message", routines, source: "messaging", idempotencyKey: key },
+      );
+    const landedIn = async (sent: { messageId?: string }) =>
+      (
+        await system.message.findUniqueOrThrow({
+          where: { id: sent.messageId },
+          select: { threadId: true },
+        })
+      ).threadId;
+    const finishRuns = () =>
+      system.run.updateMany({ where: { botId }, data: { status: "completed" } });
+
+    await setMode(alice, "private");
+    const privateChat = (await chatOf(alice))!;
+    await setMode(alice, "shared");
+    expect(await landedIn(await deliver(privateChat, alice, `to-shared-${suffix}`))).toBe(
+      sharedThreadId,
+    );
+    await finishRuns();
+    await setMode(alice, "private");
+    try {
+      expect(await landedIn(await deliver(sharedThreadId, null, `to-private-${suffix}`))).toBe(
+        privateChat,
+      );
+    } finally {
+      await finishRuns();
+      await setMode(alice, "shared");
+    }
   });
 
   it("protects shared scratchpad items after switching to private while members keep their own", async () => {
@@ -417,6 +551,35 @@ describe.skipIf(!enabled)("private chats per member (API, PostgreSQL)", () => {
     expect(await finds(bob, "webhookcargo")).toBe(false);
     // The delivered turn's run finishes before the bot switches back.
     await system.run.updateMany({ where: { botId }, data: { status: "completed" } });
+    await setMode(alice, "shared");
+  });
+
+  it("never runs a webhook retry again in the chat a switch moved its creator to", async () => {
+    const deps = { prisma: db, events: createThreadEvents(db), jobs };
+    const idempotencyKey = `retry-${randomBytes(4).toString("hex")}`;
+    const deliver = (threadId: string) =>
+      runAsTenant(actor(alice), () =>
+        deliverWebhookEvent(
+          deps,
+          { bot: { id: botId, spaceId, userId: alice }, threadId },
+          {
+            prompt: "retriedcargo",
+            routines: [],
+            source: "webhook",
+            idempotencyKey,
+            ownerChat: true,
+          },
+        ),
+      );
+    const first = await deliver(sharedThreadId);
+    expect(first).toMatchObject({ ok: true, messageId: expect.any(String) });
+    await system.run.updateMany({ where: { botId }, data: { status: "completed" } });
+    await setMode(alice, "private");
+    const ownChat = (await chatOf(alice))!;
+    const before = await system.message.count({ where: { threadId: ownChat } });
+
+    await expect(deliver(ownChat)).resolves.toEqual({ ok: true, ignored: true });
+    expect(await system.message.count({ where: { threadId: ownChat } })).toBe(before);
     await setMode(alice, "shared");
   });
 
@@ -531,6 +694,40 @@ describe.skipIf(!enabled)("private chats per member (API, PostgreSQL)", () => {
     },
   );
 
+  it("shows nobody a private bot's shared computer, from its chats or its status", async () => {
+    const computerBotId = `private-computer-bot-${suffix}`;
+    const computer = await system.computer.create({
+      data: {
+        spaceId,
+        userId: alice,
+        scopeKey: `private-computer-${suffix}`,
+        homeKey: `private-computer-${suffix}`,
+        kind: "fake",
+        state: "running",
+      },
+    });
+    await system.bot.create({
+      data: {
+        id: computerBotId,
+        spaceId,
+        userId: alice,
+        name: "Driver",
+        color: "#000",
+        computerId: computer.id,
+        conversationMode: "private",
+      },
+    });
+    await system.thread.create({ data: { spaceId, botId: computerBotId, userId: alice } });
+    for (const userId of [alice, bob]) {
+      const { computer: status } = await as(userId).threads.get({ botId: computerBotId });
+      expect(status).toMatchObject({ state: "stopped", screenAvailable: false });
+      expect(status?.computerId).toBeUndefined();
+      await expect(as(userId).computer.status({ botId: computerBotId })).rejects.toMatchObject({
+        code: "BAD_REQUEST",
+      });
+    }
+  });
+
   it("finds a member's own chat with a private bot, as an app connection does", async () => {
     await setMode(alice, "private");
     try {
@@ -546,19 +743,7 @@ describe.skipIf(!enabled)("private chats per member (API, PostgreSQL)", () => {
   });
 
   it("lists a member's private files only to that member", async () => {
-    await system.artifact.create({
-      data: {
-        spaceId,
-        botId,
-        userId: bob,
-        memberUserId: bob,
-        name: "bob-report.pdf",
-        mimeType: "application/pdf",
-        size: 1,
-        hash: "fake-hash",
-        storageKey: `fake/${suffix}/bob-report.pdf`,
-      },
-    });
+    await fileRow("bob-report.pdf", bob, bob);
     const names = async (userId: string) =>
       (await as(userId).artifacts.listSpace({})).items.map((item) => item.name);
     expect(await names(bob)).toContain("bob-report.pdf");
@@ -578,7 +763,7 @@ describe.skipIf(!enabled)("private chats per member (API, PostgreSQL)", () => {
     expect(await texts(alice)).toContain("shared kickoff");
   });
 
-  it("refuses a send, call turn or upload from a private chat the bot has since left for shared", async () => {
+  it("refuses a send, call turn, card answer or upload from a private chat the bot has since left for shared", async () => {
     await setMode(alice, "private");
     const privateChat = (await chatOf(bob))!;
     await setMode(alice, "shared");
@@ -590,6 +775,15 @@ describe.skipIf(!enabled)("private chats per member (API, PostgreSQL)", () => {
       as(bob).threads.followUp({ botId, text: "said on a call", expectedThreadId: privateChat }),
     ).rejects.toMatchObject(moved);
     await expect(
+      as(bob).threads.answer({
+        botId,
+        runId: `run-${suffix}`,
+        messageId: `message-${suffix}`,
+        answer: "yes",
+        expectedThreadId: privateChat,
+      }),
+    ).rejects.toMatchObject(moved);
+    await expect(
       as(bob).artifacts.create({
         botId,
         name: "private.txt",
@@ -598,6 +792,12 @@ describe.skipIf(!enabled)("private chats per member (API, PostgreSQL)", () => {
         expectedThreadId: privateChat,
       }),
     ).rejects.toMatchObject(moved);
+    await expect(
+      as(bob).scratchpad.create({ botId, title: "private plan", conversationMode: "private" }),
+    ).rejects.toMatchObject(moved);
+    expect(await as(carol).scratchpad.list({ botId })).not.toContainEqual(
+      expect.objectContaining({ title: "private plan" }),
+    );
     expect(await texts(bob)).not.toContain("meant privately");
   });
 
@@ -624,6 +824,25 @@ describe.skipIf(!enabled)("private chats per member (API, PostgreSQL)", () => {
     ).resolves.toBe(0);
   });
 
+  it("refuses an upload checked against a private chat once the bot has turned shared", async () => {
+    await setMode(alice, "private");
+    const bobChat = await chatOf(bob);
+    await setMode(alice, "shared");
+    store.remove.mockClear();
+    await expect(
+      runAsTenant(actor(bob), () =>
+        createOwnedArtifact({ prisma: db, artifacts: store as never }, actor(bob), {
+          botId,
+          name: "after-check.txt",
+          mimeType: "text/plain",
+          contentBase64: "aGk=",
+          expectedThreadId: bobChat,
+        }),
+      ),
+    ).rejects.toBeInstanceOf(ChatMovedError);
+    expect(store.remove).toHaveBeenCalledWith(`stored-${suffix}`, expect.anything());
+  });
+
   it("keeps a routine's runs from its creator's private chat out of others' history", async () => {
     const routine = await system.routine.create({
       data: {
@@ -648,7 +867,7 @@ describe.skipIf(!enabled)("private chats per member (API, PostgreSQL)", () => {
         status: "completed",
       },
     });
-    await system.run.create({
+    const run = await system.run.create({
       data: {
         spaceId,
         userId: alice,
@@ -665,6 +884,16 @@ describe.skipIf(!enabled)("private chats per member (API, PostgreSQL)", () => {
       (await as(userId).routines.history({ routineId: routine.id })).runs.length;
     expect(await runs(alice)).toBe(1);
     expect(await runs(bob)).toBe(0);
+
+    // Still waiting on its creator's answer in their private chat: nobody else sees it running.
+    await system.run.update({ where: { id: run.id }, data: { status: "waiting_input" } });
+    const activeRunOf = async (userId: string) =>
+      (await as(userId).routines.list({ botId, includeActiveRuns: true })).find(
+        (row) => row.id === routine.id,
+      )?.activeRunId;
+    expect(await activeRunOf(alice)).toBe(run.id);
+    expect(await activeRunOf(bob)).toBeUndefined();
+    await system.run.update({ where: { id: run.id }, data: { status: "cancelled" } });
   });
 
   it("deletes every member's private files with the bot", async () => {
@@ -675,20 +904,8 @@ describe.skipIf(!enabled)("private chats per member (API, PostgreSQL)", () => {
     await system.thread.create({ data: { spaceId, botId: removedBotId, userId: alice } });
     await setModeOf(alice, removedBotId, "private");
     const keys = [bob, carol].map((member) => `fake/${suffix}/${member}-temp.pdf`);
-    for (const [index, member] of [bob, carol].entries())
-      await system.artifact.create({
-        data: {
-          spaceId,
-          botId: removedBotId,
-          userId: member,
-          memberUserId: member,
-          name: `${member}-temp.pdf`,
-          mimeType: "application/pdf",
-          size: 1,
-          hash: "fake-hash",
-          storageKey: keys[index]!,
-        },
-      });
+    for (const member of [bob, carol])
+      await fileRow(`${member}-temp.pdf`, member, member, removedBotId);
     await as(alice).bots.remove({ botId: removedBotId });
     expect(await system.artifact.count({ where: { storageKey: { in: keys } } })).toBe(0);
   });
@@ -713,5 +930,50 @@ describe.skipIf(!enabled)("private chats per member (API, PostgreSQL)", () => {
     expect(await texts(alice)).not.toContain("bobdeparting notes");
     const aliceMemory = await as(alice).memory.list({ botId, scope: "member" });
     expect(aliceMemory.map((doc) => doc.content).join("\n")).not.toContain("bobmemory");
+  });
+
+  it("attaches a member's private file only in their own private chat", async () => {
+    await setMode(alice, "private");
+    const file = await fileRow("bob-attach.pdf", bob, bob);
+    const attach = () =>
+      runAsTenant(actor(bob), async () => {
+        const bot = await createRepos(db).getBot(actor(bob), botId);
+        return resolveSendAttachments(
+          { prisma: db },
+          actor(bob),
+          botId,
+          [file.id],
+          bot.thread?.memberUserId ?? null,
+        );
+      });
+    await expect(attach()).resolves.toMatchObject({ artifacts: [{ id: file.id }] });
+    await setMode(alice, "shared");
+    await expect(attach()).rejects.toBeInstanceOf(IsolationError);
+    await expect(
+      runAsTenant(actor(bob), () =>
+        resolveGroupSendAttachments(
+          { prisma: db },
+          actor(bob),
+          `no-group-${suffix}`,
+          [botId],
+          [file.id],
+        ),
+      ),
+    ).rejects.toBeInstanceOf(IsolationError);
+  });
+
+  it("links a file search hit to a message in the chat the member sees now", async () => {
+    await setMode(alice, "shared");
+    const file = await fileRow("zebrafile.pdf", alice, null);
+    const shared = await say(sharedThreadId, alice, "shared copy", file);
+    await setMode(alice, "private");
+    const aliceChat = (await chatOf(alice))!;
+    const own = await say(aliceChat, alice, "private copy", file);
+    const hit = async () =>
+      (await as(alice).search.query({ q: "zebrafile" })).hits.find((found) => found.kind === "file")
+        ?.messageId;
+    expect(await hit()).toBe(own.id);
+    await setMode(alice, "shared");
+    expect(await hit()).toBe(shared.id);
   });
 });

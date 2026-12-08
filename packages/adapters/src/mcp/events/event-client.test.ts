@@ -67,6 +67,7 @@ function fixture(
   const prisma = {
     bot: { findFirst: vi.fn(async () => ({ id: scope.botId })) },
     mcpServer: { findFirst },
+    spacePolicy: { findUnique: async () => null },
     secret: { findFirst: vi.fn(async () => ({ id: "secret-1", ciphertext: "fake-cipher" })) },
   } as unknown as PrismaClient;
   const secretStore = {
@@ -392,9 +393,11 @@ describe("MCP Events over Streamable HTTP", () => {
     expect(findFirst).toHaveBeenCalledWith({
       where: expect.objectContaining({
         id: server.id,
-        enabled: true,
         transport: "streamable_http",
-        AND: [expect.any(Object), { OR: [{ allBots: true }, { assignments: { some: scope } }] }],
+        AND: [
+          expect.objectContaining({ enabled: true }),
+          { OR: [{ allBots: true }, { assignments: { some: scope } }] },
+        ],
       }),
     });
   });

@@ -27,7 +27,13 @@ import {
   routineScheduleDelayed,
 } from "@rakazo/core";
 import type { Prisma, PrismaClient } from "@rakazo/db";
-import { IsolationError, isPrivateBot, readJsonColumn, routineActorVisibleWhere } from "@rakazo/db";
+import {
+  assertBotChatOpen,
+  IsolationError,
+  isPrivateBot,
+  readJsonColumn,
+  routineActorVisibleWhere,
+} from "@rakazo/db";
 import type { RouterDeps } from "../router.js";
 import type { RouterContext } from "../routes/context.js";
 
@@ -74,6 +80,7 @@ export function routineRowData(
     notify: input.notify,
     // What a watch read is not the owner's words, so it never runs as a turn in the chat.
     inChat: input.inChat && !input.watch,
+    rememberItems: input.rememberItems,
     active: input.active,
     webhookEnabled: input.webhookEnabled,
     githubEnabled: input.githubEnabled,
@@ -111,6 +118,7 @@ export function mapRoutine(row: {
   active: boolean;
   notify: boolean;
   inChat: boolean;
+  rememberItems?: boolean;
   webhookEnabled: boolean;
   githubEnabled: boolean;
   messageProvider: string | null;
@@ -136,6 +144,7 @@ export function mapRoutine(row: {
     active: row.active,
     notify: row.notify,
     inChat: row.inChat,
+    rememberItems: row.rememberItems ?? false,
     webhookEnabled: row.webhookEnabled,
     githubEnabled: row.githubEnabled,
     messageProvider: row.messageProvider,
@@ -356,7 +365,7 @@ export async function routineTestTarget(
   // A private routine runs only in its member's own chat with a private bot.
   if (routine.memberUserId && !isPrivateBot(bot)) throw new IsolationError();
   if (!bot.thread) throw new IsolationError();
-  return { routine, botId: bot.id, threadId: bot.thread.id };
+  return { routine, botId: bot.id, threadId: bot.thread.id, privateBot: isPrivateBot(bot) };
 }
 
 /**
@@ -370,7 +379,12 @@ export async function routineRunNowTarget(
   routineId: string,
 ) {
   const target = await routineTestTarget(prisma, repos, actor, routineId);
-  const groupThreadId = await routineGroupThreadId(prisma, target.routine, target.botId);
+  const groupThreadId = await routineGroupThreadId(
+    prisma,
+    target.routine,
+    target.botId,
+    target.privateBot,
+  );
   return groupThreadId ? { ...target, threadId: groupThreadId } : target;
 }
 
@@ -427,6 +441,8 @@ export async function createRoutineTestRun(
       status: "queued",
     },
   });
+  // The bot may have switched chats since the target was read.
+  await assertBotChatOpen(tx, threadId);
   const currentModel = await tx.routine.findUnique({
     where: { id: routine.id },
     select: { modelProvider: true, modelId: true, thinkingLevel: true },

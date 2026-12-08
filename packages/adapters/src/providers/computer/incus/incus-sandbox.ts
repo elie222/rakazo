@@ -27,7 +27,7 @@ import {
   deleteUnreferencedMachine,
   recordUnreferencedMachine,
 } from "../../../computers/sandbox/sandbox-cleanup.js";
-import { sandboxNotFoundError } from "../../../computers/sandbox/sandbox-errors.js";
+import { computerGoneError } from "../../../computers/sandbox/sandbox-errors.js";
 
 const DEFAULT_PROJECT = "default";
 // Pin a release tag or digest with INCUS_SANDBOX_COMPUTER_IMAGE in production.
@@ -448,7 +448,7 @@ export class IncusSandboxProvider extends ImageComputerSandbox {
   protected async screenAddress(computer: ComputerRef, { signal }: AdapterContext) {
     const name = instanceName(computer);
     const instance = await this.instance(name, signal);
-    if (!instance) throw sandboxGone(name);
+    if (!instance) throw computerGoneError("Incus", name);
     const address = instanceAddress(instance);
     if (!address) throw new Error("Incus computer has no network address");
     return address;
@@ -462,7 +462,7 @@ export class IncusSandboxProvider extends ImageComputerSandbox {
     } catch {
       return error;
     }
-    return instance?.status === "Running" ? error : sandboxGone(name, error);
+    return instance?.status === "Running" ? error : computerGoneError("Incus", name, error);
   }
 
   private request(
@@ -820,10 +820,6 @@ function instanceAddress(instance: IncusInstance): string | undefined {
 
 function isIncusStatus(error: unknown, status: number): boolean {
   return error instanceof IncusError && error.status === status;
-}
-
-function sandboxGone(name: string, cause?: unknown): Error {
-  return sandboxNotFoundError(`Incus computer ${name} no longer exists`, { cause });
 }
 
 function toBuffer(data: WebSocket.RawData): Buffer {

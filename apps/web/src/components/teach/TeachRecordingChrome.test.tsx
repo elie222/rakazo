@@ -2,7 +2,7 @@
 
 import type { TaughtSkill } from "@rakazo/contracts";
 import { deferred } from "@rakazo/core/test-async";
-import type { ComponentProps, ReactNode } from "react";
+import type { ComponentProps } from "react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { beforeEach, expect, it, vi } from "vitest";
@@ -12,10 +12,6 @@ const computerInput = vi.hoisted(() => vi.fn());
 vi.mock("../../lib/query/rpc", () => ({
   rpc: { computer: { input: computerInput } },
 }));
-vi.mock("@lingui/react/macro", () => {
-  const t = (parts: TemplateStringsArray) => parts.join("");
-  return { useLingui: () => ({ t }), Trans: ({ children }: { children: ReactNode }) => children };
-});
 vi.mock("@rakazo/ui-web", () => ({
   Button: ({
     variant: _variant,

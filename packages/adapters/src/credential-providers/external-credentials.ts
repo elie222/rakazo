@@ -31,7 +31,7 @@ export type ProviderPairing = {
 };
 
 export type PayloadScope = {
-  kind: "catalog" | "fill" | "code";
+  kind: "catalog" | "fill" | "code" | "save";
   connectionId: string;
   itemId: string;
   origin: string;
@@ -57,10 +57,11 @@ export function decodeBase64Url(text: string): Buffer | undefined {
   return bytes.toString("base64url") === text ? bytes : undefined;
 }
 
-function providerPayloadKey(key: Buffer, nonce: string): Buffer {
+/** A key for one request, salted with its nonce: "ecp1 enc" for answers, "ecp1 save" for a new login. */
+function requestKey(key: Buffer, nonce: string, info: "ecp1 enc" | "ecp1 save"): Buffer {
   const salt = decodeBase64Url(nonce);
   if (salt?.length !== 16) throw new Error("bad nonce");
-  return hkdf(key, salt, "ecp1 enc");
+  return hkdf(key, salt, info);
 }
 
 function sha256Hex(body: string | Buffer): string {
@@ -98,6 +99,26 @@ function payloadAad(scope: PayloadScope): Buffer {
   );
 }
 
+/** What binds a sealed login to its save request. */
+export type SaveScope = { connectionId: string; origin: string; requestId: string; nonce: string };
+
+function saveLoginAad(scope: SaveScope): Buffer {
+  return Buffer.from(["save-req", scope.connectionId, scope.origin, scope.requestId].join("\n"));
+}
+
+/** Encrypts a new login's values for one save request, under a key only that request's nonce opens. */
+export function sealSaveLogin(
+  key: Buffer,
+  scope: SaveScope,
+  plaintext: string,
+  iv: Buffer = randomBytes(12),
+): string {
+  const cipher = createCipheriv("aes-256-gcm", requestKey(key, scope.nonce, "ecp1 save"), iv);
+  cipher.setAAD(saveLoginAad(scope));
+  const sealed = Buffer.concat([cipher.update(plaintext, "utf8"), cipher.final()]);
+  return Buffer.concat([iv, sealed, cipher.getAuthTag()]).toString("base64url");
+}
+
 /** Encrypts a payload as a provider does; the client only opens them (and tests seal them). */
 export function sealProviderPayload(
   key: Buffer,
@@ -105,7 +126,7 @@ export function sealProviderPayload(
   plaintext: string,
   iv: Buffer = randomBytes(12),
 ): string {
-  const cipher = createCipheriv("aes-256-gcm", providerPayloadKey(key, scope.nonce), iv);
+  const cipher = createCipheriv("aes-256-gcm", requestKey(key, scope.nonce, "ecp1 enc"), iv);
   cipher.setAAD(payloadAad(scope));
   const sealed = Buffer.concat([cipher.update(plaintext, "utf8"), cipher.final()]);
   return Buffer.concat([iv, sealed, cipher.getAuthTag()]).toString("base64url");
@@ -116,7 +137,7 @@ export function openProviderPayload(key: Buffer, scope: PayloadScope, payload: s
   if (!bytes || bytes.length < 12 + 16) throw new Error("bad payload");
   const decipher = createDecipheriv(
     "aes-256-gcm",
-    providerPayloadKey(key, scope.nonce),
+    requestKey(key, scope.nonce, "ecp1 enc"),
     bytes.subarray(0, 12),
   );
   decipher.setAAD(payloadAad(scope));
@@ -225,15 +246,16 @@ export async function callCredentialProvider(
   pairing: ProviderPairing,
   request: {
     method: "GET" | "POST";
-    path: "/v1/health" | "/v1/catalog" | "/v1/fill" | "/v1/code";
-    body?: string;
+    path: "/v1/health" | "/v1/catalog" | "/v1/fill" | "/v1/code" | "/v1/save";
+    /** A body made from the request's nonce, for a value sealed to this request alone. */
+    body?: string | ((nonce: string) => string);
     payload?: Omit<PayloadScope, "connectionId" | "nonce">;
   },
   options: { fetch?: typeof fetch; signal?: AbortSignal; now?: () => number } = {},
 ): Promise<string | undefined> {
   const started = performance.now();
-  const body = request.body ?? "";
   const nonce = randomBytes(16).toString("base64url");
+  const body = (typeof request.body === "function" ? request.body(nonce) : request.body) ?? "";
   const ts = String((options.now ?? Date.now)());
   const headers: Record<string, string> = {
     "x-ecp-connection": pairing.connectionId,

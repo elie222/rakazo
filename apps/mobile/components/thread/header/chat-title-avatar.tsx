@@ -22,7 +22,10 @@ function createChatTitleAvatarStyles() {
 
 /**
  * The bot's avatar in a chat title. While the bot isn't known yet a plain circle holds the
- * avatar's place, so the capsule has its final width from the first frame of the push.
+ * avatar's place, so the capsule has its final width from the first frame of the push. The
+ * avatar is lazy: a picture at rest, moving while its bot works. While the bot writes its reply
+ * the chat already shows that, so the avatar is static then, whatever its set: a picture, with
+ * no working dot and no typing dots.
  */
 export function ChatTitleAvatar({
   bot,
@@ -49,8 +52,9 @@ export function ChatTitleAvatar({
       avatarSet={bot.avatarSet}
       identity={bot.id}
       size={CHAT_TITLE_AVATAR_SIZE}
-      status={status}
+      status={composing ? undefined : status}
       composing={composing}
+      motion={composing ? "static" : "lazy"}
       muted={bot.notifyOnFinish === false}
     />
   );

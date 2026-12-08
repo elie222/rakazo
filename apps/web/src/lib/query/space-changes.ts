@@ -1,6 +1,6 @@
 import type { SpaceChangeKind } from "@rakazo/contracts";
 import { CAPABILITY_READ_PATHS } from "@rakazo/contracts";
-import { refreshQueriesAfterSignal } from "@rakazo/core";
+import { refreshQueriesAfterInFlight, refreshQueriesAfterSignal } from "@rakazo/core";
 import type { QueryFilters } from "@tanstack/react-query";
 import { queryClient } from "./query";
 import type { RpcClient } from "./rpc";
@@ -98,6 +98,8 @@ export async function spaceChanged(kind: ReadChangeKind, client = queryClient): 
       return procedures.includes(path.slice(-2).join("."));
     },
   };
-  await refreshQueriesAfterSignal(client, filters);
+  // Every open chat reads the Space's limits, so a capabilities change lets a read in flight finish.
+  if (kind === "capabilities") await refreshQueriesAfterInFlight(client, filters);
+  else await refreshQueriesAfterSignal(client, filters);
   if (kind === "preferences") preferencesChanges.dispatchEvent(new Event("change"));
 }

@@ -3,6 +3,7 @@ import { FLEET_TOOL_NAMES } from "@rakazo/contracts";
 import { phoneAppUsageTool } from "../devices/tools/phone-app-usage.tool-definition.js";
 import { meetingTranscriptTool } from "../meetings/meeting-chat.tool-definition.js";
 import { personalCalendarTools } from "../personal-calendar/personal-calendar.tool-definition.js";
+import { routineItemsTool } from "../routines/items/routine-items.tool-definition.js";
 import { computerTools } from "./builtin-computer.tool-definition.js";
 import { conversationTools } from "./builtin-conversation.tool-definition.js";
 import { fleetTools } from "./builtin-fleet.tool-definition.js";
@@ -23,6 +24,7 @@ export const builtinAgentTools: ConnectorTool[] = [
   ...computerTools,
   ...conversationTools,
   meetingTranscriptTool,
+  routineItemsTool,
   ...serviceTools,
   ...memoryTools,
   ...workTools,

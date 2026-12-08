@@ -20,7 +20,7 @@ import { captureApiRequestContext, currentApiBase, httpError, noteServerReachabl
 import { fetchServer } from "./server-headers";
 import { currentSessionGeneration } from "./session";
 
-export type ThreadEvent = {
+type ThreadEvent = {
   id?: string;
   createdAt?: string;
   botId?: string;

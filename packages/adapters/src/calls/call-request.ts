@@ -362,7 +362,12 @@ export function incomingCallThreadWhere(userId: string): Prisma.ThreadWhereInput
     externalConversationId: null,
     OR: [
       { bot: { userId, archivedAt: null, conversationMode: "shared" } },
-      { memberUserId: userId, memberBot: { archivedAt: null, conversationMode: "private" } },
+      // Only while they are still in the bot's Space: a removed member's call stops reaching them.
+      {
+        memberUserId: userId,
+        memberBot: { archivedAt: null, conversationMode: "private" },
+        space: { memberships: { some: { userId } } },
+      },
     ],
   };
 }

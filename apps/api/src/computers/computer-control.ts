@@ -24,7 +24,7 @@ import {
 } from "@rakazo/adapters";
 import type { Actor, ComputerStatus } from "@rakazo/contracts";
 import { COMPUTER_CONTROL_ALREADY_HELD } from "@rakazo/contracts";
-import { ACTIVE_RUN_STATUSES, ClientError } from "@rakazo/core";
+import { ACTIVE_RUN_STATUSES, ClientError, RELEASED_CONTROL, stoppedComputer } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import {
   createRepos,
@@ -104,6 +104,7 @@ export async function computerStatus(
 ): Promise<ComputerStatus> {
   const repos = createRepos(deps.prisma);
   let bot = await repos.getBot(actor, botId);
+  if (isPrivateBot(bot)) throw new PrivateChatComputerOffError();
   if (await expireStaleComputerControl(deps, bot.computer)) {
     bot = await repos.getBot(actor, botId);
   }
@@ -408,7 +409,7 @@ export async function clearGoneSandbox(
   getLogger().warn(`computer ${computer.id} sandbox ${computer.providerRef} is gone`, { error });
   const cleared = await deps.prisma.computer.updateMany({
     where: { id: computer.id, providerRef: computer.providerRef },
-    data: { state: "stopped", providerRef: null },
+    data: stoppedComputer({ machine: "gone", control: "keep" }),
   });
   if (cleared.count === 1) await recordComputerRunEnd(deps.prisma, computer, "gone");
   return null;
@@ -522,13 +523,7 @@ export async function takeComputerControl(
   } catch (error) {
     await deps.prisma.computer.updateMany({
       where: { id: computerId, controlLeaseId: leaseId },
-      data: {
-        controlHolder: "none",
-        controlLeaseId: null,
-        controlUserId: null,
-        controlLeaseExpiresAt: null,
-        controlBotId: null,
-      },
+      data: RELEASED_CONTROL,
     });
     throw error;
   }

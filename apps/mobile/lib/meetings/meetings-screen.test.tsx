@@ -31,9 +31,6 @@ const mocks = vi.hoisted(() => ({
   actions: new Map<string, () => void>(),
 }));
 
-vi.mock("@lingui/react/macro", () => ({
-  useLingui: () => ({ t: (text: TemplateStringsArray) => text[0] }),
-}));
 vi.mock("@rakazo/contracts", () => ({ canLeaveMeeting: () => false }));
 vi.mock("@rakazo/core", () => ({ showCalendarStatusRetry: () => mocks.calendarRetry }));
 vi.mock("@rakazo/i18n/meeting", () => ({

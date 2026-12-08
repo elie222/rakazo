@@ -93,8 +93,18 @@ export async function listSpaceRuns(
     where: {
       spaceId: actor.spaceId,
       bot: { archivedAt: null },
-      // Another member's private chat never shows up in anyone else's activity.
+      // Another member's private chat never shows up in anyone else's activity, nor a direct
+      // chat the bot's current mode hides.
       thread: memberVisibleWhere(actor.userId),
+      AND: [
+        {
+          OR: [
+            { thread: { groupId: { not: null } } },
+            { thread: { memberUserId: null }, bot: { conversationMode: { not: "private" } } },
+            { thread: { memberUserId: actor.userId }, bot: { conversationMode: "private" } },
+          ],
+        },
+      ],
       trigger: { notIn: [...ACTIVITY_HIDDEN_TRIGGERS] },
       status: { in: statuses },
       ...(filter === "recent"
@@ -162,7 +172,11 @@ async function latestFinishedRunPerChat(
       JOIN bots b ON b.id = r."botId"
       WHERE r."spaceId" = ${actor.spaceId}
         AND b."archivedAt" IS NULL
-        AND (t."memberUserId" IS NULL OR t."memberUserId" = ${actor.userId})
+        AND (
+          t."groupId" IS NOT NULL
+          OR (t."memberUserId" IS NULL AND b."conversationMode" <> 'private')
+          OR (t."memberUserId" = ${actor.userId} AND b."conversationMode" = 'private')
+        )
         AND r.trigger NOT IN (${Prisma.join([...ACTIVITY_HIDDEN_TRIGGERS])})
         AND r.status IN (${Prisma.join(statuses)})
         ${chats ? Prisma.sql`AND ((t."groupId" IS NULL AND r."botId" = ANY(${chats.bots}::text[])) OR t."groupId" = ANY(${chats.groups}::text[]))` : Prisma.empty}

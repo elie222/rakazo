@@ -222,6 +222,7 @@ export function routinesRoutes(ctx: RouterContext) {
             botId: bot.id,
             routineId: { in: routines.map(({ id }) => id) },
             status: { in: [...ACTIVE_RUN_STATUSES] },
+            thread: memberVisibleWhere(actor.userId),
           },
           orderBy: [{ createdAt: "desc" }, { id: "desc" }],
           distinct: ["routineId"],
@@ -563,6 +564,7 @@ export function routinesRoutes(ctx: RouterContext) {
               ...(input.active !== undefined ? { resumeOnRestore: false } : {}),
               notify: input.notify,
               inChat,
+              rememberItems: input.rememberItems,
               // Changing the prompt without this clears it (see the routines table's trigger).
               ...(computerPromptHash === undefined ? {} : { computerPromptHash }),
               webhookEnabled: input.webhookEnabled,

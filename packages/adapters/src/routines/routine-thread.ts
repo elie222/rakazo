@@ -4,19 +4,22 @@ import { ensureMemberThread, isPrivateBot } from "@rakazo/db";
 /**
  * The thread a routine runs in when it is not the bot's own chat: the group chat it was made in,
  * while that group is not archived and the bot is still a member. Null means the bot's own thread.
- * A scheduled tick and Run now both ask this, so they always pick the same chat.
+ * A scheduled tick and Run now both ask this, so they always pick the same chat. A private bot's
+ * shared chat is hidden, so for one only a group counts.
  */
 export async function routineGroupThreadId(
   prisma: Pick<PrismaClient, "thread">,
   routine: { threadId: string | null; spaceId: string },
   botId: string,
+  privateBot = false,
 ): Promise<string | null> {
   if (!routine.threadId) return null;
+  const group = { group: { archivedAt: null, members: { some: { botId } } } };
   const thread = await prisma.thread.findFirst({
     where: {
       id: routine.threadId,
       spaceId: routine.spaceId,
-      OR: [{ botId }, { group: { archivedAt: null, members: { some: { botId } } } }],
+      OR: privateBot ? [group] : [{ botId }, group],
     },
     select: { id: true },
   });
@@ -50,18 +53,8 @@ export async function routineHomeThreadId(
       : botOrId;
   if (!bot) return null;
   if (isPrivateBot(bot)) {
-    const group = routine.threadId
-      ? await prisma.thread.findFirst({
-          where: {
-            id: routine.threadId,
-            spaceId: routine.spaceId,
-            group: { archivedAt: null, members: { some: { botId } } },
-          },
-          select: { id: true },
-        })
-      : null;
     return (
-      group?.id ??
+      (await routineGroupThreadId(prisma, routine, botId, true)) ??
       ensureMemberThread(prisma, {
         spaceId: routine.spaceId,
         userId: routine.memberUserId ?? routine.userId,

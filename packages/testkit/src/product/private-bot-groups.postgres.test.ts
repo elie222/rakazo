@@ -286,7 +286,7 @@ describeWithDatabase("a private bot in a group chat", () => {
     );
     expect(fromBob.results).toEqual([
       {
-        error: "Only this bot's creator or a Space owner can change its memory. Nothing was saved.",
+        error: "Only this bot's creator or a Space owner can change its memory.",
       },
     ]);
     const sharedFromBob = await send(

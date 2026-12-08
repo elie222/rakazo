@@ -7,7 +7,12 @@ import {
   isNonPublicAddress,
   normalizeHost,
 } from "@rakazo/contracts";
-import { parseRetryAfter, ResponseTooLargeError, readBoundedResponseBytes } from "@rakazo/core";
+import {
+  parseRetryAfter,
+  ResponseTooLargeError,
+  readBoundedResponseBytes,
+  withAbort,
+} from "@rakazo/core";
 import type { Dispatcher } from "undici";
 import type { ResolvedAddress, ResolveHostname } from "../network/network-address.js";
 import { egressRefused } from "../network/network-address.js";
@@ -421,26 +426,6 @@ function assertPublicAddresses(addresses: ResolvedAddress[]): void {
 
 function abortError(signal: AbortSignal): Error {
   return signal.reason instanceof Error ? signal.reason : new Error("Request timed out");
-}
-
-/** Race a promise against an AbortSignal so stalled work cannot outlive the deadline. */
-export function withAbort<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> {
-  if (!signal) return promise;
-  if (signal.aborted) return Promise.reject(abortError(signal));
-  return new Promise<T>((resolve, reject) => {
-    const onAbort = () => reject(abortError(signal));
-    signal.addEventListener("abort", onAbort, { once: true });
-    promise.then(
-      (value) => {
-        signal.removeEventListener("abort", onAbort);
-        resolve(value);
-      },
-      (error) => {
-        signal.removeEventListener("abort", onAbort);
-        reject(error);
-      },
-    );
-  });
 }
 
 function combineSignals(...signals: Array<AbortSignal | undefined>): AbortSignal {
