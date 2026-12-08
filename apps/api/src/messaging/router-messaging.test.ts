@@ -30,6 +30,8 @@ function messagingDeps(
     memberships?: Array<Record<string, unknown>>;
     connection?: Record<string, unknown> | null;
     connections?: Array<Record<string, unknown>>;
+    providers?: string[];
+    channelBot?: { botId: string; carries: (provider: string) => boolean };
   } = {},
 ) {
   const resolvedIdentity = overrides.identity === undefined ? identity : overrides.identity;
@@ -307,10 +309,11 @@ function messagingDeps(
     },
     messaging: {
       enabled: overrides.enabled ?? true,
-      providers: ["sendblue"],
+      providers: overrides.providers ?? ["sendblue"],
       addresses: { sendblue: "+15550001111" },
       resolveAddresses: overrides.resolveAddresses,
       openSignup: false,
+      channelBot: overrides.channelBot,
     },
     dataDir: "/tmp/rakazo-router-test",
   } as unknown as RouterDeps;
@@ -394,6 +397,20 @@ describe("messaging.status", () => {
         identities: [],
       },
     });
+  });
+
+  it("names the caller's channel bot once per chat app whose channels it answers", async () => {
+    const { handler, actor, prisma } = messagingDeps({
+      providers: ["sendblue", "teamchat"],
+      channelBot: { botId: "bot-3", carries: (provider) => provider === "teamchat" },
+    });
+    const response = await call(handler, actor, "messaging/status");
+    expect((await response.json()).json.channelBots).toEqual([
+      { botId: "bot-3", provider: "teamchat" },
+    ]);
+    expect(prisma.bot.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: "bot-3", userId: actor.userId, archivedAt: null } }),
+    );
   });
 
   it("offers only the caller's unlinked bots and private bots in Spaces they belong to", async () => {

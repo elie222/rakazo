@@ -25,7 +25,7 @@ export class WebhookKeyForbiddenError extends Error {
 
 /**
  * The editor's draft. A web-only trigger is left out until the person changes it here: a draft
- * turns any of them off, and can turn a webhook on.
+ * turns any of them off, and can turn a webhook or a chat app on.
  */
 export type MobileRoutineDraft = RoutineDraft &
   Partial<Pick<Routine, RoutineWebTrigger>> & {
@@ -42,7 +42,7 @@ export function routineWithDraftTriggers<R extends Pick<Routine, RoutineWebTrigg
     ...routine,
     ...(draft.webhookEnabled !== undefined ? { webhookEnabled: draft.webhookEnabled } : {}),
     ...(draft.githubEnabled === false ? { githubEnabled: false } : {}),
-    ...(draft.messageProvider === null ? { messageProvider: null } : {}),
+    ...(draft.messageProvider !== undefined ? { messageProvider: draft.messageProvider } : {}),
     ...(draft.watch === null ? { watch: null } : {}),
   };
 }
@@ -60,6 +60,14 @@ export function draftWebTriggers(
   draft: MobileRoutineDraft,
 ): Pick<Routine, RoutineWebTrigger> {
   return routineWithDraftTriggers(source ?? NO_WEB_TRIGGERS, draft);
+}
+
+/**
+ * Whether the draft can take a chat app. A condition saved for a chat app, such as its senders,
+ * goes only once its removal is saved, so it never carries over to another app's messages.
+ */
+export function draftCanAddChatApp(source: Routine | null, draft: MobileRoutineDraft): boolean {
+  return !draftWebTriggers(source, draft).messageProvider && !source?.eventFilters.chat;
 }
 
 /** Whether something outside starts the routine the draft would save. */
@@ -103,7 +111,9 @@ function routineChanges(draft: MobileRoutineDraft, routine: Routine) {
       ? { webhookEnabled: draft.webhookEnabled }
       : {}),
     ...(draft.githubEnabled === false && routine.githubEnabled ? { githubEnabled: false } : {}),
-    ...(draft.messageProvider === null && routine.messageProvider ? { messageProvider: null } : {}),
+    ...(draft.messageProvider !== undefined && draft.messageProvider !== routine.messageProvider
+      ? { messageProvider: draft.messageProvider }
+      : {}),
     ...(draft.watch === null && routine.watch ? { watch: null } : {}),
     ...routineEndUpdate(
       routine,
@@ -131,7 +141,8 @@ export function routineDraftChanged(draft: MobileRoutineDraft, routine: Routine 
         draft.prompt.trim() ||
         draft.schedules.length ||
         draft.emailSenders ||
-        draft.webhookEnabled,
+        draft.webhookEnabled ||
+        draft.messageProvider,
     );
   }
   return Object.keys(routineChanges(draft, routine)).length > 0;
@@ -201,9 +212,10 @@ export function routineSaveRequest(
                 routineEventTriggers({ ...kept, emailSenders: draft.emailSenders }),
               ),
             }
-          : draft.webhookEnabled
-            ? { webhookEnabled: true }
-            : {}),
+          : {
+              ...(draft.webhookEnabled ? { webhookEnabled: true } : {}),
+              ...(draft.messageProvider ? { messageProvider: draft.messageProvider } : {}),
+            }),
       },
     };
   }

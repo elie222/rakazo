@@ -127,16 +127,19 @@ vi.mock("expo-router", () => ({
       options?.headerRight?.() ?? null,
   },
   useLocalSearchParams: () => state.params,
-  useFocusEffect: (effect: () => () => void) =>
+  // Screen reads refetch on focus too; only the effect that cleans up on blur is kept.
+  useFocusEffect: (effect: () => (() => void) | undefined) =>
     useEffect(() => {
-      state.blur = effect();
-      return state.blur;
+      const blur = effect();
+      if (blur) state.blur = blur;
+      return blur;
     }, [effect]),
   useRouter: () => ({ push: vi.fn(), back: state.back }),
 }));
 vi.mock("react-native", () => ({
   ActivityIndicator: () => null,
   Alert: { alert: state.alert },
+  AppState: { currentState: "active", addEventListener: () => ({ remove: vi.fn() }) },
   BackHandler: {
     addEventListener: (_: string, handler: () => boolean) => {
       state.hardwareBack = handler;
@@ -158,6 +161,7 @@ const routine = {
   active: true,
   nextRunAt: "2026-11-05T09:00:00.000Z",
   scheduleDelayed: true,
+  eventFilters: {},
 };
 
 beforeEach(async () => {

@@ -1,7 +1,7 @@
 import type { Routine } from "@rakazo/contracts";
 import { defaultCronPreset, draftFromRoutine, emptyRoutineDraft, routineCopy } from "@rakazo/core";
 import { describe, expect, it } from "vitest";
-import { routineDraftChanged, routineSaveRequest } from "./routine-draft";
+import { draftCanAddChatApp, routineDraftChanged, routineSaveRequest } from "./routine-draft";
 
 const routine: Routine = {
   id: "routine-1",
@@ -237,6 +237,41 @@ describe("routineSaveRequest", () => {
     });
   });
 
+  it("creates a routine whose only trigger is a chat app added here", () => {
+    const draft = {
+      ...emptyRoutineDraft(),
+      name: "Standup",
+      prompt: "Reply.",
+      messageProvider: "teams",
+    };
+    expect(routineDraftChanged({ ...emptyRoutineDraft(), messageProvider: "teams" }, null)).toBe(
+      true,
+    );
+    expect(routineSaveRequest(draft, null, "bot-1", "UTC")).toEqual({
+      create: {
+        botId: "bot-1",
+        name: "Standup",
+        prompt: "Reply.",
+        crons: [],
+        timezone: "UTC",
+        active: true,
+        notify: true,
+        messageProvider: "teams",
+      },
+    });
+  });
+
+  it("adds a chat app trigger to a routine and removes it again", () => {
+    const opened = draftFromRoutine(routine);
+    expect(
+      routineSaveRequest({ ...opened, messageProvider: "slack" }, routine, "bot-1", "UTC"),
+    ).toEqual({ update: { routineId: "routine-1", messageProvider: "slack" } });
+    const chatted = { ...routine, messageProvider: "slack" };
+    expect(
+      routineSaveRequest({ ...opened, messageProvider: null }, chatted, "bot-1", "UTC"),
+    ).toEqual({ update: { routineId: "routine-1", messageProvider: null } });
+  });
+
   it("asks for a name, an instruction and a trigger before saving", () => {
     const named = { ...emptyRoutineDraft(), name: "Inbox" };
     expect(routineSaveRequest(emptyRoutineDraft(), null, "bot-1", "UTC")).toEqual({
@@ -340,5 +375,23 @@ describe("routineDraftChanged", () => {
   it("counts a new routine as changed once anything is filled in", () => {
     expect(routineDraftChanged(emptyRoutineDraft(), null)).toBe(false);
     expect(routineDraftChanged({ ...emptyRoutineDraft(), prompt: "Go." }, null)).toBe(true);
+  });
+});
+
+describe("draftCanAddChatApp", () => {
+  it("offers a chat app only once no chat trigger or saved chat condition remains", () => {
+    const opened = draftFromRoutine(routine);
+    expect(draftCanAddChatApp(routine, opened)).toBe(true);
+    const chatted: Routine = {
+      ...routine,
+      messageProvider: "slack",
+      eventFilters: { chat: { where: { from: ["U123"] } } },
+    };
+    expect(draftCanAddChatApp(chatted, draftFromRoutine(chatted))).toBe(false);
+    // Removed but not yet saved: the sender condition must not carry over to another app.
+    expect(
+      draftCanAddChatApp(chatted, { ...draftFromRoutine(chatted), messageProvider: null }),
+    ).toBe(false);
+    expect(draftCanAddChatApp(null, emptyRoutineDraft())).toBe(true);
   });
 });

@@ -1,6 +1,7 @@
 import type { AgentSkillCatalogEntry, VoiceStatus } from "@rakazo/contracts";
+import type { BotChatConnection } from "@rakazo/core/messaging-providers";
 import { useQuery } from "@tanstack/react-query";
-import { useCallback } from "react";
+import { useCallback, useMemo } from "react";
 import type { SpaceQueries } from "../../lib/query/query";
 import { queryClient } from "../../lib/query/query";
 
@@ -17,6 +18,19 @@ export function useShellStatus(queries: SpaceQueries, signedIn: boolean) {
     ...queries.messaging.status.queryOptions(),
     enabled: signedIn,
   }).data;
+  // Workspaces answer as one of the person's bots too, so their messages can start its routines.
+  const installations = useQuery({
+    ...queries.messaging.installations.list.queryOptions(),
+    enabled: signedIn && Boolean(messagingStatus?.enabled),
+  }).data?.installations;
+  const chatConnections = useMemo<BotChatConnection[]>(
+    () => [
+      ...(messagingStatus?.identities ?? []),
+      ...(installations ?? []),
+      ...(messagingStatus?.channelBots ?? []),
+    ],
+    [messagingStatus?.identities, messagingStatus?.channelBots, installations],
+  );
   const voiceStatus: VoiceStatus | null =
     useQuery(queries.voice.status.queryOptions()).data ?? null;
   return {
@@ -24,6 +38,7 @@ export function useShellStatus(queries: SpaceQueries, signedIn: boolean) {
     refreshAgentSkills,
     messagingEnabled: messagingStatus?.enabled ?? false,
     messagingProviders: messagingStatus?.providers ?? NO_PROVIDERS,
+    chatConnections,
     voiceStatus,
   };
 }

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   availableChatApps,
+  botChatApps,
   isAvailableChatApp,
   messagingChatApps,
   messagingConnectOptions,
@@ -94,6 +95,36 @@ describe("messaging chat apps", () => {
     });
     expect(apps).toMatchObject({ installProviders: [], linkProviders: ["telegram"] });
     expect(apps.otherIdentities).toEqual([{ provider: "slack" }]);
+  });
+});
+
+describe("botChatApps", () => {
+  it("offers only the chat apps connected to this bot, each name once", () => {
+    expect(
+      botChatApps(
+        "bot-1",
+        [
+          { botId: "bot-2", provider: "telegram" },
+          { botId: "bot-1", provider: "sendblue" },
+          { botId: "bot-1", provider: "slack" },
+          { botId: "bot-1", provider: "linq" },
+        ],
+        ["telegram", "sendblue", "slack", "linq"],
+      ),
+    ).toEqual(["sendblue", "slack"]);
+  });
+
+  it("leaves out a connected chat app this server no longer receives", () => {
+    expect(
+      botChatApps(
+        "bot-1",
+        [
+          { botId: "bot-1", provider: "telegram" },
+          { botId: "bot-1", provider: "slack" },
+        ],
+        ["slack"],
+      ),
+    ).toEqual(["slack"]);
   });
 });
 

@@ -3,6 +3,7 @@ import { useLingui } from "@lingui/react/macro";
 import type { Routine } from "@rakazo/contracts";
 import { ROUTINE_NAME_MAX_LENGTH } from "@rakazo/contracts";
 import {
+  botChatApps,
   cronFromPreset,
   defaultCronPreset,
   defaultRoutineEndDay,
@@ -14,6 +15,7 @@ import {
   routineCopy,
   wallClock,
 } from "@rakazo/core";
+import { routineMessageTriggerLabel } from "@rakazo/i18n/routine-event";
 import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, Alert, BackHandler, ScrollView, Text, View } from "react-native";
@@ -39,10 +41,12 @@ import { useDateLocale } from "../lib/i18n/i18n";
 import { useSideInsets } from "../lib/layout/side-insets";
 import { native, useMobileTokens } from "../lib/native/native";
 import { iosAtLeast } from "../lib/native/native-controls";
-import { useSave } from "../lib/query/query";
+import { rpcQuery, useSave } from "../lib/query/query";
+import { useScreenQuery } from "../lib/query/screen-query";
 import { deviceTimeZone, routineTriggerRows, routineWebTriggers } from "../lib/routines/routine";
 import type { MobileRoutineDraft } from "../lib/routines/routine-draft";
 import {
+  draftCanAddChatApp,
   draftWebTriggers,
   routineDraftChanged,
   routineDraftEventTriggered,
@@ -376,6 +380,18 @@ function RoutineEditor({
   const [saveError, setSaveError] = useState<string | null>(null);
   const busy = useRef(false);
   const email = useBotEmail(botId);
+  // Messages in a chat app connected to this bot, directly or through a workspace, can start it.
+  const messaging = useScreenQuery(rpcQuery("messaging/status")).data;
+  const installations = useScreenQuery(rpcQuery("messaging/installations/list")).data;
+  const chatApps = botChatApps(
+    botId,
+    [
+      ...(messaging?.identities ?? []),
+      ...(installations?.installations ?? []),
+      ...(messaging?.channelBots ?? []),
+    ],
+    messaging?.providers ?? [],
+  );
   const dirty = routineDraftChanged(draft, base);
   const locked = routineScheduleLocked(base);
   // Triggers set up on web stay listed here so the person sees them and can remove them.
@@ -476,6 +492,12 @@ function RoutineEditor({
     ...(email.address && !draft.emailSenders
       ? [{ key: "email", label: t({ message: "Email", context: "routine trigger" }) }]
       : []),
+    ...(draftCanAddChatApp(source, draft)
+      ? chatApps.map((provider) => ({
+          key: `chat:${provider}`,
+          label: routineMessageTriggerLabel(provider),
+        }))
+      : []),
     ...(kept.webhookEnabled ? [] : [{ key: "webhook", label: t`Webhook` }]),
   ];
   function addTrigger(key: string) {
@@ -484,6 +506,9 @@ function RoutineEditor({
     // Turned off, not left unset, so the save revokes the approval as web does.
     if (key === "email") update({ emailSenders: "owner", useComputer: false });
     if (key === "webhook") update({ webhookEnabled: true, useComputer: false });
+    if (key.startsWith("chat:")) {
+      update({ messageProvider: key.slice("chat:".length), useComputer: false });
+    }
   }
   return (
     <>

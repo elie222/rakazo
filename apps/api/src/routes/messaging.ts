@@ -82,6 +82,22 @@ export function messagingRoutes(ctx: RouterContext) {
         const linked = new Set(identities.map((identity) => identity.botId));
         const providers =
           (await deps.messaging?.resolveProviders?.()) ?? deps.messaging?.providers ?? [];
+        // Only a bot's creator starts its routines from chat, so only they learn it answers channels.
+        const channelBot = deps.messaging?.channelBot;
+        const ownsChannelBot =
+          channelBot &&
+          (await runAsSystem("find the caller's channel bot", () =>
+            deps.prisma.bot.findFirst({
+              where: { id: channelBot.botId, userId, archivedAt: null },
+              select: { id: true },
+            }),
+          ));
+        const channelBots = ownsChannelBot
+          ? providers.filter(channelBot.carries).map((provider) => ({
+              botId: channelBot.botId,
+              provider,
+            }))
+          : [];
         const enabled = deps.messaging?.resolveProviders
           ? providers.length > 0 || Boolean(deps.messagingInstallations)
           : (deps.messaging?.enabled ?? false);
@@ -110,6 +126,7 @@ export function messagingRoutes(ctx: RouterContext) {
               (bot) => bot.spaceId === context.actor.spaceId && bot.userId === userId,
             ),
           }),
+          ...(channelBots.length > 0 && { channelBots }),
         };
       }),
       link: {
