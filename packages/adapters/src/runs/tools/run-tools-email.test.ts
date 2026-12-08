@@ -733,6 +733,33 @@ describe("send_email", () => {
     expect(String(send.mock.calls[0]?.[0].html)).not.toContain("hunter2-secret");
   });
 
+  it("keeps a secret spelled with character references out of the HTML part", async () => {
+    const { call, send } = sendRun();
+
+    await call({
+      to: ["a@shop.test"],
+      subject: "Key",
+      text: "Key: &#104;unter2-secret, [site](https://shop.test/?k=&#104;unter2-secret)\n\n```&#104;unter2-secret\nx\n```",
+      markdown: true,
+    });
+
+    expect(String(send.mock.calls[0]?.[0].html)).not.toContain("hunter2-secret");
+  });
+
+  it("refuses formatted email that reference links make too long", async () => {
+    const { call, send } = sendRun();
+
+    const result = await call({
+      to: ["a@shop.test"],
+      subject: "Links",
+      text: `${"[a] ".repeat(3_000)}\n\n[a]: https://shop.test/${"x".repeat(5_000)}`,
+      markdown: true,
+    });
+
+    expect(result).toEqual({ error: "The formatted email is too long. Shorten it." });
+    expect(send).not.toHaveBeenCalled();
+  });
+
   it("keeps a reply's subject within the limit", async () => {
     const { call, send } = sendRun({
       original: { subject: "s".repeat(500), messageId: "<t@shop.test>", references: [] },

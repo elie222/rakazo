@@ -1,4 +1,4 @@
-import type { ElementContent, Root, RootContent } from "hast";
+import type { ElementContent, Properties, Root, RootContent } from "hast";
 import { toHtml } from "hast-util-to-html";
 import { toHast } from "mdast-util-to-hast";
 import remarkBreaks from "remark-breaks";
@@ -19,16 +19,31 @@ const STYLES: Record<string, string> = {
   pre: "background: #f6f8fa; padding: 8px 12px; overflow-x: auto",
 };
 
-function emailSafe(nodes: readonly RootContent[]): ElementContent[] {
+type Redact = (value: string) => string;
+
+function redactProperties(properties: Properties, redact: Redact): Properties {
+  return Object.fromEntries(
+    Object.entries(properties).map(([name, value]) => [
+      name,
+      typeof value === "string"
+        ? redact(value)
+        : Array.isArray(value)
+          ? value.map((item) => (typeof item === "string" ? redact(item) : item))
+          : value,
+    ]),
+  );
+}
+
+function emailSafe(nodes: readonly RootContent[], redact: Redact): ElementContent[] {
   return nodes.flatMap((node): ElementContent[] => {
-    if (node.type === "text") return [node];
+    if (node.type === "text") return [{ type: "text", value: redact(node.value) }];
     if (node.type !== "element") return [];
     // A remote image loads when the email is opened, telling its host who read it and when.
     if (node.tagName === "img") {
-      const alt = String(node.properties.alt ?? "");
+      const alt = redact(String(node.properties.alt ?? ""));
       return alt ? [{ type: "text", value: alt }] : [];
     }
-    const children = emailSafe(node.children);
+    const children = emailSafe(node.children, redact);
     if (node.tagName === "a" && !LINK_PROTOCOL.test(String(node.properties.href ?? ""))) {
       return children;
     }
@@ -39,7 +54,7 @@ function emailSafe(nodes: readonly RootContent[]): ElementContent[] {
         properties: {
           // Browsers center a header cell the column left unaligned.
           ...(node.tagName === "th" ? { align: "left" } : {}),
-          ...node.properties,
+          ...redactProperties(node.properties, redact),
           ...(style ? { style } : {}),
         },
         children,
@@ -51,11 +66,12 @@ function emailSafe(nodes: readonly RootContent[]): ElementContent[] {
 /**
  * The HTML part of an email whose text is Markdown, drawn as the chat draws a bot's message.
  * Raw HTML, images and links other than web and mailto addresses stay out, so the email shows
- * only what its plain-text part says.
+ * only what its plain-text part says. `redact` sees every decoded value, since a character
+ * reference in the text spells out what the text itself does not.
  */
-export function emailHtmlFromMarkdown(markdown: string): string {
+export function emailHtmlFromMarkdown(markdown: string, redact: Redact): string {
   const mdast = markdownParser.runSync(markdownParser.parse(markdown));
   const root = toHast(mdast as Parameters<typeof toHast>[0]) as Root;
-  const body = toHtml({ type: "root", children: emailSafe(root.children) });
+  const body = toHtml({ type: "root", children: emailSafe(root.children, redact) });
   return `<!doctype html><html><head><meta charset="utf-8"></head><body style="font-family: Arial, sans-serif; font-size: 14px; line-height: 1.5; color: #1f2328">${body}</body></html>`;
 }

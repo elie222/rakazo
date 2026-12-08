@@ -270,6 +270,8 @@ async function claimEmailAddress(ctx: RunContext, call: ToolCall) {
 
 const SEND_RECIPIENTS_MAX = 10;
 const SEND_TEXT_MAX_CHARS = 20_000;
+/** Reference links repeat their address wherever they are used, so the HTML has its own limit. */
+const SEND_HTML_MAX_CHARS = 500_000;
 const SUBJECT_MAX_CHARS = 500;
 const MAX_REFERENCES = 20;
 
@@ -352,6 +354,12 @@ async function sendEmail(ctx: RunContext, call: ToolCall) {
   if (text.length > SEND_TEXT_MAX_CHARS) {
     return call.finish({ error: "The email is too long once secrets are removed. Shorten it." });
   }
+  const html = input.markdown
+    ? emailHtmlFromMarkdown(text, (value) => redactSecrets(value, ctx.secrets))
+    : undefined;
+  if (html && html.length > SEND_HTML_MAX_CHARS) {
+    return call.finish({ error: "The formatted email is too long. Shorten it." });
+  }
   // A reply to mail the bot sent answers what that one answered: its own ID is the provider's.
   const parent = original?.messageId ?? original?.references.at(-1);
   const references = original?.messageId
@@ -427,7 +435,7 @@ async function sendEmail(ctx: RunContext, call: ToolCall) {
       ...(cc.length ? { cc } : {}),
       subject,
       text,
-      ...(input.markdown ? { html: emailHtmlFromMarkdown(text) } : {}),
+      ...(html ? { html } : {}),
       ...(parent ? { headers: { "In-Reply-To": parent, References: references.join(" ") } } : {}),
     });
   } catch (error) {
