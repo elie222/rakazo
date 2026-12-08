@@ -1390,7 +1390,9 @@ raise SystemExit(1)
     context: AdapterContext,
     timeoutMs: number,
   ): Promise<CreateOSExecResponse> {
-    const cwd = workspaceCwd(CREATEOS_WORKSPACE, request.cwd, ["/home/desktop"]);
+    const cwd = request.outsideWorkspace
+      ? "/tmp"
+      : workspaceCwd(CREATEOS_WORKSPACE, request.cwd, ["/home/desktop"]);
     // Exec's env field only takes names declared when the sandbox was created, and command text
     // shows in `ps`, so the env travels on stdin. Loading it leaves `argv` with an empty stdin.
     const environment = shellExportScript(request.env ?? {});

@@ -29,6 +29,7 @@ import {
 import { getLogger } from "@rakazo/logging";
 import { activeCodingAgent } from "../cloud-agents/coding-agent-activity.js";
 import { HomeSaveConflictError } from "../storage/home-object-store.js";
+import { RemoteDiskAgentHomeStore } from "../storage/home-remote-disk.js";
 import { diskUpdate, measureComputerDisk } from "./computer-disk.js";
 import { EXECUTION_LEASE_MS, screenLeaseIdForRun, toComputerRef } from "./computer-lifecycle.js";
 import { postComputerNote, reportStuckComputer } from "./computer-notes.js";
@@ -769,6 +770,7 @@ async function suspendStoppedComputer(
   deps: {
     prisma: PrismaClient;
     sandbox: SandboxProvider;
+    home: AgentHomeStore;
     events: ThreadEvents;
     jobs: JobPublisher;
   },
@@ -780,6 +782,13 @@ async function suspendStoppedComputer(
   if (!deps.sandbox.isStopped || !savedAt) return false;
   if (!(await deps.sandbox.isStopped(ref, ctx).catch(() => false))) return false;
   if (await changedSinceSave(deps.prisma, computer, savedAt)) return false;
+  const remoteDiskHome = deps.home instanceof RemoteDiskAgentHomeStore ? deps.home : undefined;
+  // A provider-stopped VM that still holds an active remote-disk mount token never ran
+  // `archil unmount`; skip the fast path so idle stop wakes it, flushes buffered writes,
+  // unmounts cleanly, and revokes the token.
+  if (remoteDiskHome && (await remoteDiskHome.loadDisk(computer.homeKey))?.mountTokenId) {
+    return false;
+  }
   const suspended = await deps.prisma.computer.updateMany({
     where: {
       id: computer.id,

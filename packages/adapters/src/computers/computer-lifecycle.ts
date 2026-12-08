@@ -48,7 +48,8 @@ import {
 } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { resolveAgentHomePath } from "../storage/home.js";
-import { ObjectAgentHomeStore } from "../storage/home-object-store.js";
+import { ObjectAgentHomeStore, unwrapObjectAgentHomeStore } from "../storage/home-object-store.js";
+import { RemoteDiskAgentHomeStore } from "../storage/home-remote-disk.js";
 import { announceComputerStatus } from "./computer-status-events.js";
 import {
   checkpointComputerWorkspace,
@@ -487,19 +488,22 @@ export async function provisionComputer(
     // produce; any other computer downloads the revision only if a replacement restores it below.
     // Only the reconnect of a computer that mounts it may find its live copy there.
     const cache = deps.home instanceof ObjectAgentHomeStore ? deps.home : undefined;
+    const remoteDisk = deps.home instanceof RemoteDiskAgentHomeStore ? deps.home : undefined;
+    const objectCache = unwrapObjectAgentHomeStore(deps.home);
     // Once this start holds the claim and before anything recreates the folder, so a deleted
     // cache comes back downloaded, never as an empty folder taken for the stored revision.
-    await cache?.forgetMissingCache(existing.homeKey);
+    await objectCache?.forgetMissingCache(existing.homeKey);
     const hydrated =
-      cache !== undefined &&
+      (cache !== undefined || remoteDisk !== undefined) &&
       sandboxKindCapabilities(
         (await deps.sandbox.provisionKind?.(existing.homeKey)) ?? deps.sandbox.describe().id,
       ).serverHomeMount === "always";
-    if (hydrated)
-      await cache.hydrate(existing.homeKey, {
-        keepLiveCache:
-          reconnecting && sandboxKindCapabilities(existing.kind).serverHomeMount === "always",
-      });
+    if (hydrated) {
+      const keepLiveCache =
+        reconnecting && sandboxKindCapabilities(existing.kind).serverHomeMount === "always";
+      if (cache) await cache.hydrate(existing.homeKey, { keepLiveCache });
+      else if (remoteDisk) await remoteDisk.hydrate(existing.homeKey, context, { keepLiveCache });
+    }
     await mkdir(homePath, { recursive: true });
     await onProgress?.("recreating");
     const owner = await computerOwnerLocale(deps.prisma, existing.userId);
@@ -567,7 +571,11 @@ export async function provisionComputer(
       // Provision chooses its kind again, so a host change since the check above can mount a
       // cache that was not brought up to date. Failing rolls this computer back; the next start
       // downloads.
-      if (cache && !hydrated && sandboxKindCapabilities(current.kind).serverHomeMount === "always")
+      if (
+        (cache || remoteDisk) &&
+        !hydrated &&
+        sandboxKindCapabilities(current.kind).serverHomeMount === "always"
+      )
         throw new Error("Computer host changed while it was starting");
       const restores = replaces(current);
       if (restores) {
@@ -613,7 +621,7 @@ export async function provisionComputer(
       try {
         // A computer this call just created holds nothing yet; make another rather than leave
         // it behind while starting again would create a second one.
-        if (ref.fresh) await deps.sandbox.destroy(ref, context);
+        if (ref.fresh) await deps.sandbox.destroy(ref, context, { discardUnsaved: true });
         else await deps.sandbox.stop(ref, context, { discardUnsaved: true });
         ref = await provision();
         provisioned = ref;
@@ -912,7 +920,11 @@ async function rollbackProvisionedComputer(
   try {
     await sandbox.releaseScreen?.(computer, cleanupContext).catch(() => undefined);
     if (computer.fresh) {
-      await sandbox.destroy(computer, cleanupContext);
+      if (isSandboxDamagedError(cause)) {
+        await sandbox.destroy(computer, cleanupContext, { discardUnsaved: true });
+      } else {
+        await sandbox.destroy(computer, cleanupContext);
+      }
     } else if (cause instanceof ComputerBusyError) {
       try {
         await sandbox.stop(computer, cleanupContext);
@@ -1639,7 +1651,9 @@ export async function replaceComputer(
     if (oldRef) {
       await deps.sandbox.releaseScreen?.(oldRef, context).catch(() => undefined);
       try {
-        await deps.sandbox.destroy(oldRef, context);
+        await (mode === "recover"
+          ? deps.sandbox.destroy(oldRef, context, { discardUnsaved: true })
+          : deps.sandbox.destroy(oldRef, context));
       } catch (error) {
         // Recover too: dropping the reference would orphan a sandbox that may still run.
         if (!isSandboxGoneError(error)) throw error;
