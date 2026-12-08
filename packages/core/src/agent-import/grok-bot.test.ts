@@ -1044,5 +1044,23 @@ describe("Grok Bot groups and workspace files", () => {
     expect(() =>
       readGrokBotArchive(largeZip, { ...AGENT_IMPORT_ARCHIVE_LIMITS, archiveBytes: 100 }),
     ).toThrow(AgentImportArchiveError);
+
+    // Folder names with spaces or punctuation match the bot's slug.
+    const spacedZip = zipSync({
+      "grok-bot-export.json": encoder.encode(
+        JSON.stringify({
+          format: "grok-bot-export",
+          version: 1,
+          bots: [
+            { name: "Research Bot", instructions: "Research." },
+            { name: "Other Bot", instructions: "Other." },
+          ],
+        }),
+      ),
+      "workspace/Research Bot/notes.md": encoder.encode("Findings.\n"),
+    });
+    const spaced = readGrokBotArchive(spacedZip);
+    expect(spaced.bots[0]?.workspaceFiles).toEqual([{ path: "notes.md", content: "Findings.\n" }]);
+    expect(spaced.bots[1]?.workspaceFiles).toBeUndefined();
   });
 });

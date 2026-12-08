@@ -131,6 +131,7 @@ export default function AgentImportScreen() {
   }
 
   function resetBatch() {
+    importKeys.current.clear();
     setGrokBots([]);
     setGrokGroups([]);
     setUnpickedBots(new Set());
@@ -452,7 +453,17 @@ export default function AgentImportScreen() {
         )
         .map((group) => group.key),
     );
-    if (sendableBots.length === 0 && pickedGroupKeys.size === 0) return;
+    if (pickedBots.length === 0 && pickedGroupKeys.size === 0) return;
+    if (sendableBots.length === 0 && pickedGroupKeys.size === 0) {
+      setBotReasons((current) => {
+        const next = new Map(current);
+        for (const row of pickedBots) {
+          next.set(row.id, grokExportErrorText("too_large"));
+        }
+        return next;
+      });
+      return;
+    }
     setError(null);
     batchSave.run({ pickedBots, sendableBots, pickedGroupKeys });
   }

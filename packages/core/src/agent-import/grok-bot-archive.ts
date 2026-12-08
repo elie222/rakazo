@@ -234,7 +234,7 @@ export function readGrokBotArchive(
     }
   });
   const matchBotFolder = (folder: string): number | undefined =>
-    exportIdCounts.has(folder) ? botByExportId.get(folder) : botBySlug.get(folder.toLowerCase());
+    exportIdCounts.has(folder) ? botByExportId.get(folder) : botBySlug.get(slug(folder));
 
   const resolvedPerBot = bots.map(() => new Map<string, GrokBotWorkspaceFile>());
   const workspaceBytesPerBot = bots.map(() => 0);
