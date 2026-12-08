@@ -40,6 +40,7 @@ import {
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { CliConnectionSection } from "../../components/models/cli-connection-section";
 import { CompatibleEndpointForm } from "../../components/models/compatible-endpoint-form";
 import { ConnectionModelList } from "../../components/models/connection-model-list";
 import { DisclosureRow } from "../../components/models/model-connection-fields";
@@ -319,7 +320,16 @@ export default function ModelConnection() {
     id: (id) => id,
     selectedIds: [modelId, ...enabledModelIds],
   });
-  const acceptsKey = selected?.auth !== "oauth";
+  const acceptsKey = selected?.auth !== "oauth" && selected?.auth !== "cli";
+  const isCli = selected?.auth === "cli";
+  const onCliModelsLoaded = useCallback((ids: string[], defaultModelId?: string) => {
+    setEnabledModelIds(ids);
+    setModelId((current) =>
+      current.trim() && ids.includes(current.trim())
+        ? current.trim()
+        : (defaultModelId ?? ids[0] ?? ""),
+    );
+  }, []);
   const subscriptionSignIn = selected?.signIn !== undefined;
   const busy = pending !== null || oauthPending;
   const openAiCompatibleReady = compatibleConnectionReady({
@@ -798,6 +808,22 @@ export default function ModelConnection() {
               style={{ marginTop: 12 }}
             />
           </View>
+        ) : null}
+        {isCli ? (
+          <CliConnectionSection
+            provider={provider}
+            signInCommand={selected.cliSetup?.signInCommand}
+            modelId={modelId}
+            hasCredential={Boolean(credential)}
+            busy={busy}
+            saving={pending === "connect" && feedbackAnchor === "connection"}
+            onModelsLoaded={onCliModelsLoaded}
+            onSelectModel={(id) => {
+              setModelId(id);
+              setThinkingLevel(null);
+            }}
+            onConnect={() => void connectKey()}
+          />
         ) : null}
         {selected.auth === "oauth" && !subscriptionSignIn ? (
           <Text style={styles.secondary}>

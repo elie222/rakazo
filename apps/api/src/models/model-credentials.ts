@@ -8,6 +8,7 @@ import {
   codexLiveListsModel,
   compatibleEndpointPreset,
   compatibleThinkingLevels,
+  connectablePersonalCli,
   dataRetentionForConnect,
   defaultCatalogModelId,
   enabledOpenAiCompatibleModelIds,
@@ -18,6 +19,7 @@ import {
   parseModelSecret,
   prepareAllowedThinkingLevels as prepareModelThinkingLevels,
   probeOpenAiCompatibleModelDetails,
+  probePersonalCliModels,
   providerCatalogCache,
   releaseRoutineBackoffs,
   resolveCodexOAuthDefaultModel,
@@ -483,7 +485,20 @@ export function createModelConnector(deps: RouterDeps, codexCatalog: CodexLiveCa
     // Refused before the checks below, whose catch would turn it into a code-less error.
     dataRetentionForConnect(input);
     const credential = await modelConnectionTarget(deps, actor, input.provider, input.credentialId);
+    const cliInfo = connectablePersonalCli(input.provider);
+    if (input.cli === true && !cliInfo) {
+      throw new ORPCError("BAD_REQUEST", {
+        message: "This provider does not support local CLI connections.",
+      });
+    }
+    if (cliInfo && input.cli !== true && !credential) {
+      throw new ORPCError("BAD_REQUEST", {
+        message: "This provider connects through the local CLI.",
+      });
+    }
     let plaintext: string;
+    let resolvedModelId = input.modelId;
+    let resolvedLabel = input.label;
     let expectedSecret: ModelCredentialInput["expectedSecret"];
     // What the request carries, then the saved key and headers it may reuse, once they are read.
     const attempted: ConnectionCredentials[] = [input];
@@ -512,7 +527,38 @@ export function createModelConnector(deps: RouterDeps, codexCatalog: CodexLiveCa
         }
       }
       const options = { omitVisionModelIds, allowPrivateEndpoint: mayUsePrivateEndpoint(deps) };
-      plaintext = buildModelConnectPlaintext(input, previousPlaintext, options);
+      if (cliInfo && (input.cli === true || previousPlaintext === undefined)) {
+        const probed = await probePersonalCliModels(
+          input.provider,
+          {
+            prisma: deps.prisma,
+            billingEnabled: deps.billing?.modelCreditsEnabled,
+            ...deps.personalCli,
+          },
+          signal,
+        );
+        const offeredIds = probed.models.map((model) => model.id);
+        const requested = usableModelId(input.modelId);
+        if (requested && !offeredIds.includes(requested)) {
+          throw new Error(
+            `${cliInfo.descriptor.label} on this server has no model "${requested}".`,
+          );
+        }
+        resolvedModelId = requested ?? probed.defaultModelId ?? offeredIds[0];
+        resolvedLabel = input.label ?? cliInfo.connection.displayName;
+        plaintext = buildModelConnectPlaintext(
+          {
+            ...input,
+            cli: true,
+            modelId: resolvedModelId,
+            enabledModelIds: offeredIds,
+          },
+          previousPlaintext,
+          options,
+        );
+      } else {
+        plaintext = buildModelConnectPlaintext(input, previousPlaintext, options);
+      }
       if (input.provider === OPENAI_COMPATIBLE_PROVIDER_ID) {
         const saved = parseModelSecret(plaintext);
         if (saved.kind === "openai_compatible") {
@@ -587,14 +633,20 @@ export function createModelConnector(deps: RouterDeps, codexCatalog: CodexLiveCa
       if (credential)
         await assertNoDanglingModelPins(deps, actor, credential, saved, input.modelId ?? "");
     }
-    return { plaintext, credential, expectedSecret };
+    return {
+      plaintext,
+      credential,
+      expectedSecret,
+      modelId: resolvedModelId,
+      label: resolvedLabel,
+    };
   };
   const connectModelCredential = async (
     actor: Actor,
     input: ModelConnectInput,
     signal: AbortSignal | undefined,
   ) => {
-    const { plaintext, credential, expectedSecret } = await verifyModelConnection(
+    const { plaintext, credential, expectedSecret, modelId, label } = await verifyModelConnection(
       actor,
       input,
       signal,
@@ -607,8 +659,8 @@ export function createModelConnector(deps: RouterDeps, codexCatalog: CodexLiveCa
         credentialId: credential?.id ?? null,
         plaintext,
         expectedSecret,
-        label: input.label,
-        modelId: input.modelId,
+        label,
+        modelId,
         // openai-compatible keeps its effort inside the stored endpoint
         // secret; catalog providers store it on the space preference.
         thinkingLevel:

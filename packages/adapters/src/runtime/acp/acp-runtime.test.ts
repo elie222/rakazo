@@ -9,6 +9,7 @@ import type {
   AgentRuntimeEvent,
   ConnectorTool,
 } from "@rakazo/adapter-kit";
+import { ConnectionSetupError } from "@rakazo/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   approvalPausedToolResult,
@@ -17,6 +18,7 @@ import {
 import { antigravityAgent } from "../../providers/agent-cli/antigravity/antigravity-agent.js";
 import { buildApprovalContinuation } from "../../runs/lifecycle/run-effects.js";
 import type { AcpAgentDescriptor } from "./acp-agent.js";
+import { probeAcpAgent } from "./acp-probe.js";
 import { acpAgentRuntime } from "./acp-runtime.js";
 
 const FAKE_AGENT = fileURLToPath(new URL("./fake-acp-agent.test-support.mjs", import.meta.url));
@@ -850,5 +852,45 @@ describe("acpAgentRuntime", () => {
 
     expect(text).toBe("from the fallback");
     expect(recorded()).toHaveLength(0);
+  });
+});
+
+describe("probeAcpAgent", () => {
+  it("lists models from session/new without sending a prompt or enabling tools", async () => {
+    const result = await probeAcpAgent(descriptor());
+
+    expect(result).toEqual({
+      models: [
+        { id: "fake/default", label: "Default" },
+        { id: "fake/large", label: "Large" },
+      ],
+      defaultModelId: "fake/default",
+    });
+    expect(requests("initialize")).toHaveLength(1);
+    expect(requests("session/new")).toHaveLength(1);
+    expect(requests("session/prompt")).toHaveLength(0);
+  });
+
+  it("reports a missing binary with the descriptor's install message", async () => {
+    await expect(
+      probeAcpAgent(
+        descriptor({
+          command: "rakazo-definitely-not-installed-cli-binary",
+          notInstalled: "Install Fake CLI first.",
+        }),
+      ),
+    ).rejects.toThrow("Install Fake CLI first.");
+  });
+
+  it("reports an unauthenticated CLI with the descriptor's sign-in instructions", async () => {
+    const err = await probeAcpAgent(
+      descriptor({
+        signIn: "Run `fake-cli login` first.",
+        sessionMeta: () => ({ fake: { signedOut: true } }),
+      }),
+    ).catch((error: unknown) => error);
+
+    expect(err).toBeInstanceOf(ConnectionSetupError);
+    expect((err as Error).message).toContain("Run `fake-cli login` first.");
   });
 });

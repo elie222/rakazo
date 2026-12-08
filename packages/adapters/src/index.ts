@@ -42,6 +42,7 @@ export {
   loadUserIncomingCalls,
   settleCallRequest,
 } from "./calls/call-request.js";
+export * from "./cli-models/personal-cli-connections.js";
 export * from "./cloud-agents/cloud-agent-emulator.js";
 export * from "./cloud-agents/cloud-agent-factory.js";
 export * from "./cloud-agents/cloud-agent-poll.js";

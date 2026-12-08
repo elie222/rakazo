@@ -33,6 +33,7 @@ import {
   modelProviderAllowed,
   modelProviderAllowlist,
   offeredCatalog,
+  personalCliCatalogEntries,
   providerCatalogCache,
   providerLiveCatalogsForSpace,
   runsOnHostedCredits,
@@ -237,11 +238,20 @@ export function createRouterContext(deps: RouterDeps) {
     let selected = providerLive.size
       ? await savedCatalogSelections(deps.prisma, actor.userId)
       : undefined;
+    const personalCliEntries =
+      role === "main" || role === "computer"
+        ? await personalCliCatalogEntries({
+            prisma: deps.prisma,
+            billingEnabled: deps.billing?.modelCreditsEnabled,
+            hostEligible: deps.personalCli?.hostEligible,
+          })
+        : [];
     const merged: ModelCatalogEntry[] = [
       ...withLiveModelSettings(
         auth,
         applyProviderLiveCatalog(codexMerged, auth, providerLive, selected),
       ),
+      ...personalCliEntries,
       ...(role === "approval"
         ? decisionModelCatalog().filter((entry) =>
             modelProviderAllowed(modelProviderAllowlist(), entry.provider),

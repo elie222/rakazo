@@ -23,6 +23,7 @@ type CatalogModel = Pick<
   ModelCatalogEntry,
   | "provider"
   | "id"
+  | "auth"
   | "recommended"
   | "thinkingLevels"
   | "routingFields"
@@ -58,7 +59,12 @@ export function connectionFormModelId(input: {
   current?: string;
 }): string {
   const { catalog, provider, credential, defaults, current } = input;
-  if (provider === OPENAI_COMPATIBLE_PROVIDER_ID) return credential?.modelId ?? "";
+  if (
+    provider === OPENAI_COMPATIBLE_PROVIDER_ID ||
+    catalog.some((entry) => entry.provider === provider && entry.auth === "cli")
+  ) {
+    return credential?.modelId ?? "";
+  }
   return (
     catalog.find((entry) => entry.provider === provider && entry.id === current)?.id ??
     pickCatalogModelId(
@@ -190,7 +196,13 @@ export function modelConnectRequest(input: {
   form: ConnectionFormDraft;
   selected: Pick<
     ModelCatalogEntry,
-    "provider" | "providerName" | "id" | "thinkingLevels" | "routingFields" | "dataRetentionControl"
+    | "provider"
+    | "providerName"
+    | "id"
+    | "auth"
+    | "thinkingLevels"
+    | "routingFields"
+    | "dataRetentionControl"
   >;
   credential?: Pick<ModelCredential, "modelId" | "thinkingLevel" | "projectId" | "region">;
   credentialId: string | null;
@@ -201,6 +213,24 @@ export function modelConnectRequest(input: {
   const compatible = selected.provider === OPENAI_COMPATIBLE_PROVIDER_ID;
   const baseUrl = form.baseUrl.trim();
   const modelId = form.modelId.trim();
+  const label = selected.providerName ?? selected.provider;
+  if (selected.auth === "cli") {
+    if (!modelId) return { status: "incomplete" };
+    return {
+      status: "ready",
+      savingWithoutKey: true,
+      activeModelId: modelId,
+      input: {
+        provider: selected.provider,
+        cli: true,
+        modelId,
+        enabledModelIds: form.enabledModelIds.length ? [...form.enabledModelIds] : [modelId],
+        ...makeDefault,
+        label,
+        credentialId,
+      },
+    };
+  }
   const newKey = settingsOnly ? "" : form.apiKey.trim();
   const savingWithoutKey = !compatible && !newKey;
   const activeModelId = compatible ? modelId : selected.id;
@@ -217,7 +247,6 @@ export function modelConnectRequest(input: {
     form.thinkingLevel,
     selected.thinkingLevels,
   ) as ThinkingLevel | null;
-  const label = selected.providerName ?? selected.provider;
   if (compatible) {
     return {
       status: "ready",

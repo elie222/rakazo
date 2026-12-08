@@ -19,7 +19,7 @@ import {
   sanitizeModelConnectionError,
   savedCompatibleModelIds,
 } from "@rakazo/core";
-import { useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ModelCatalogEntry } from "../../lib/models/model-auth";
 import type { RpcClient } from "../../lib/query/rpc";
 import { errorText } from "../../lib/query/user-error";
@@ -64,6 +64,44 @@ export function useModelConnectionForm({
   );
   const selected = modelsForProvider.find((entry) => entry.id === modelId) ?? modelsForProvider[0];
   const isOpenAiCompatible = provider === OPENAI_COMPATIBLE_PROVIDER_ID;
+  const isCli = selected?.auth === "cli";
+  const [cliModels, setCliModels] = useState<Array<{ id: string; label: string }>>([]);
+  const [cliProbing, setCliProbing] = useState(false);
+  const [cliProbeError, setCliProbeError] = useState<string | null>(null);
+  const cliProbeRevisionRef = useRef(0);
+  const probeCli = useCallback(
+    async (targetProvider = provider) => {
+      if (!targetProvider) return;
+      const revision = ++cliProbeRevisionRef.current;
+      setCliProbing(true);
+      setCliProbeError(null);
+      try {
+        const result = await rpc.models.probeCli({ provider: targetProvider });
+        if (revision !== cliProbeRevisionRef.current) return;
+        setCliModels(result.models);
+        const ids = result.models.map((entry) => entry.id);
+        setEnabledModelIds(ids);
+        const current = modelIdRef.current.trim();
+        const nextModel =
+          current && ids.includes(current) ? current : (result.defaultModelId ?? ids[0] ?? "");
+        setModelId(nextModel);
+      } catch (err) {
+        if (revision !== cliProbeRevisionRef.current) return;
+        setCliModels([]);
+        setCliProbeError(errorText(err, t`Could not verify local CLI`));
+      } finally {
+        if (revision === cliProbeRevisionRef.current) setCliProbing(false);
+      }
+    },
+    [provider, rpc, t],
+  );
+  useEffect(() => {
+    if (!isCli || !provider) return;
+    void probeCli(provider);
+    return () => {
+      cliProbeRevisionRef.current += 1;
+    };
+  }, [isCli, provider, probeCli]);
   // The catalog names the IDs a provider needs besides its key.
   const { needsRouting, needsGateway, needsProject, routingReady } = modelRoutingForm(
     selected?.routingFields,
@@ -102,6 +140,10 @@ export function useModelConnectionForm({
     setApiKey("");
     setHeaderRows(null);
     resetOpenAiCompatibleProbe();
+    cliProbeRevisionRef.current += 1;
+    setCliModels([]);
+    setCliProbing(false);
+    setCliProbeError(null);
     setError(null);
   }
 
@@ -182,6 +224,11 @@ export function useModelConnectionForm({
     needsRouting,
     needsGateway,
     needsProject,
+    isCli,
+    cliModels,
+    cliProbing,
+    cliProbeError,
+    probeCli,
     isOpenAiCompatible,
     modelId,
     modelsForProvider,

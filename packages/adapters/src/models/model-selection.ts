@@ -1072,7 +1072,8 @@ async function validateSelectedModelChoice(
   // Compatible catalog entries are placeholders, not evidence that this
   // connection enables that id. Only legacy connections keep that exception.
   if (provider !== OPENAI_COMPATIBLE_PROVIDER_ID) {
-    return isCatalogModelChoice(provider, modelId) ||
+    if (
+      isCatalogModelChoice(provider, modelId) ||
       (await credentialLiveListsModel(
         prisma,
         secretStore,
@@ -1083,8 +1084,27 @@ async function validateSelectedModelChoice(
         resolution.codexCatalog,
         resolution.reads,
       ))
-      ? undefined
-      : UNKNOWN_PROVIDER_MODEL;
+    ) {
+      return undefined;
+    }
+    const secret = await loadModelSecret(
+      prisma,
+      secretStore,
+      actor.userId,
+      credential.secretId,
+      resolution.reads,
+    );
+    if (secret?.kind === "cli") {
+      const enabled = [
+        ...new Set(
+          [credential.defaultModel, ...(secret.enabledModelIds ?? [])]
+            .map((id) => usableModelId(id))
+            .filter((id): id is string => id !== null),
+        ),
+      ];
+      return enabled.includes(modelId.trim()) ? undefined : UNKNOWN_PROVIDER_MODEL;
+    }
+    return UNKNOWN_PROVIDER_MODEL;
   }
   const savedChoice = await prisma.userModelPreference.findFirst({
     where: {

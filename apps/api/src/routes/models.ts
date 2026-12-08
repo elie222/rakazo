@@ -16,6 +16,7 @@ import {
   prepareStoredModelAuth,
   probeCatalogProviderModels,
   probeOpenAiCompatibleModels,
+  probePersonalCliModels,
   providerCatalogCache,
   selectDefaultCredentialId,
   serializeModelSecret,
@@ -422,6 +423,21 @@ export function modelsRoutes(ctx: RouterContext) {
           return { models };
         } catch (error) {
           throw probeRefusal(error, input);
+        }
+      }),
+      probeCli: authed.models.probeCli.handler(async ({ context, input }) => {
+        try {
+          return await probePersonalCliModels(
+            input.provider,
+            {
+              prisma: deps.prisma,
+              billingEnabled: deps.billing?.modelCreditsEnabled,
+              ...deps.personalCli,
+            },
+            context.signal,
+          );
+        } catch (error) {
+          throw probeRefusal(error, {});
         }
       }),
       beginOAuth: authed.models.beginOAuth.handler(async ({ context, input }) => {
