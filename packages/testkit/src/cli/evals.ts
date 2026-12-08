@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { parseArgs } from "node:util";
 import type { AgentContextStrategy, AgentRunRequest } from "@rakazo/adapter-kit";
+import { DEFAULT_CONTEXT_STRATEGY } from "@rakazo/adapter-kit";
 import { ModelConnectInputSchema, ReplyModeSchema } from "@rakazo/contracts";
 import { loadRootEnv } from "@rakazo/core/node/load-root-env";
 import { z } from "zod";
@@ -212,6 +213,8 @@ async function main() {
       cases: EvalCase[];
       fixtureVersion: string;
       judge?: { version: string; calibration: Array<{ input: JudgeInput; pass: boolean }> };
+      /** Run when no --strategy is given; history cases recall what a summary omits only by retrieval. */
+      strategy?: AgentContextStrategy;
     }
   > = {
     product: {
@@ -228,6 +231,7 @@ async function main() {
       cases: HISTORY_EVAL_CASES,
       fixtureVersion: HISTORY_FIXTURE_VERSION,
       judge: { version: HISTORY_JUDGE_VERSION, calibration: HISTORY_JUDGE_CALIBRATION },
+      strategy: DEFAULT_CONTEXT_STRATEGY,
     },
     silence: {
       cases: SILENCE_EVAL_CASES,
@@ -316,7 +320,9 @@ async function main() {
     throw new Error("Case ids must be unique across the suite and --cases-file");
   if (values["wire-diagnostics"] && values.suite !== "history")
     throw new Error("Synthetic wire diagnostics require the history suite");
-  const strategies = [...new Set(values.strategy?.length ? values.strategy : ["current"])];
+  const strategies = [
+    ...new Set(values.strategy?.length ? values.strategy : [suite.strategy ?? "current"]),
+  ];
   if (
     strategies.some(
       (strategy) => !["current", "retrieval", "snapshots", "cache-aware"].includes(strategy),
