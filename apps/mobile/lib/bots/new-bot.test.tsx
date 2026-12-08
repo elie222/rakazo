@@ -142,7 +142,7 @@ beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   container = document.createElement("div");
   root = createRoot(container);
-  rpc.mockResolvedValue({ botAvatarSet: "organic" });
+  rpc.mockImplementation(async (path: string) => answer(path));
   askForModelBeforeFirstBot.mockResolvedValue(false);
   creating = deferred<string>();
   createInboxBot.mockImplementation(() => creating.promise);
@@ -152,6 +152,13 @@ afterEach(async () => {
   container.remove();
   vi.unstubAllGlobals();
 });
+
+// A Space without limits, and the account settings every other read is answered with.
+function answer(path: string) {
+  return path === "spacePolicy/get"
+    ? { model: null, membersCreateBots: true, allowedTools: null, canEdit: false }
+    : { botAvatarSet: "organic" };
+}
 
 function button(label: string) {
   return [...container.querySelectorAll("button")].find((item) => item.textContent === label);
@@ -175,7 +182,7 @@ it("offers the account's spaces and creates in the chosen one", async () => {
             { id: "space-b", name: "Beta" },
           ],
         }
-      : { botAvatarSet: "organic" },
+      : answer(path),
   );
   await start();
   const picker = container.querySelector('[aria-label="Space"]')!;

@@ -109,17 +109,6 @@ export async function spaceIsShared(
   return (await db.spaceMember.count({ where: { spaceId }, take: 2 })) > 1;
 }
 
-async function isSpaceOwner(
-  db: Pick<PrismaClient, "spaceMember">,
-  input: SpaceRef,
-): Promise<boolean> {
-  const membership = await db.spaceMember.findUnique({
-    where: { spaceId_userId: { spaceId: input.spaceId, userId: input.userId } },
-    select: { role: true },
-  });
-  return Boolean(membership && isOwnerRole(membership.role));
-}
-
 export async function requireSpaceOwner(
   db: Pick<PrismaClient, "spaceMember">,
   input: SpaceRef,
@@ -127,21 +116,32 @@ export async function requireSpaceOwner(
   if (!(await isSpaceOwner(db, input))) throw new SpaceOwnerRequiredError();
 }
 
+export async function isSpaceOwner(
+  db: Pick<PrismaClient, "spaceMember">,
+  ref: SpaceRef,
+): Promise<boolean> {
+  const membership = await db.spaceMember.findUnique({
+    where: { spaceId_userId: { spaceId: ref.spaceId, userId: ref.userId } },
+    select: { role: true },
+  });
+  return Boolean(membership && isOwnerRole(membership.role));
+}
+
 /** Every member uses a bot; only its creator or the space owner changes what it does. */
 export async function canManageBot(
   db: Pick<PrismaClient, "spaceMember">,
-  input: SpaceRef,
+  ref: SpaceRef,
   bot: { userId: string },
 ): Promise<boolean> {
-  return bot.userId === input.userId || isSpaceOwner(db, input);
+  return bot.userId === ref.userId || isSpaceOwner(db, ref);
 }
 
 export async function requireBotManager(
   db: Pick<PrismaClient, "spaceMember">,
-  input: SpaceRef,
+  ref: SpaceRef,
   bot: { userId: string },
 ): Promise<void> {
-  if (!(await canManageBot(db, input, bot))) throw new BotManagerRequiredError();
+  if (!(await canManageBot(db, ref, bot))) throw new BotManagerRequiredError();
 }
 
 function hashInviteToken(token: string): string {

@@ -33,7 +33,8 @@ export interface MessagingInboundDeps {
    */
   jobs: Pick<JobPublisher, "enqueue" | "enqueueIn" | "cancelIn"> & JobQueueOrder;
   /** Records the replies this line sends, and sends them straight away. */
-  delivery: Pick<MessagingDelivery, "recordIn" | "send">;
+  delivery: Pick<MessagingDelivery, "recordIn" | "send"> &
+    Partial<Pick<MessagingDelivery, "allowsUnsolicitedDirect">>;
   sandbox: SandboxProvider;
   provision: (request: MessagingIdentityRequest) => Promise<ProvisionedMessagingIdentity>;
   /**

@@ -2,12 +2,16 @@ import type { ConnectionCatalogItem } from "@rakazo/contracts";
 
 export interface ConnectorTool {
   name: string;
+  /** Former name retained for matching saved approval rules. */
+  previousName?: string;
   description: string;
   inputSchema: Record<string, unknown>;
   /** Editable, fully previewable outgoing arguments selected by the adapter. */
   outgoingDraft?: OutgoingDraftDescriptor;
   /** Declared effect. `false` forces approval; `true` never relaxes the name-based gate. */
   readOnly?: boolean;
+  /** Set for adapter-owned tool-discovery / schema-lookup helpers that neither read nor change user data. */
+  toolDiscovery?: boolean;
   /** Set when each call confirms a distinct underlying action and cannot be auto-reviewed or always allowed. */
   explicitApproval?: boolean;
   /** Set when the tool runs other actions named in its arguments; see ToolBatch. */
