@@ -48,7 +48,7 @@ export async function sendAsUser(
     throw new ORPCError("BAD_REQUEST", { message: MODEL_REQUIRED_SEND_ERROR });
   }
   if (target.kind === "bot") {
-    await assertTeachingSendAllowed(deps.prisma, actor.spaceId, target.botId);
+    await assertTeachingSendAllowed(deps.prisma, actor, target.botId);
   }
   const confirmingImages = input.imageHandling === "confirm" && Boolean(input.artifactIds?.length);
   // Reuse the funding modelSetup resolved; a send never asks billing twice.

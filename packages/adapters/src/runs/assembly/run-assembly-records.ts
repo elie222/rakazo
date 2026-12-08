@@ -5,6 +5,7 @@ import {
   connectionListIn,
   effectiveMemoryScope,
   expireRunToolQuestions,
+  isPrivateBot,
   loadRunHistoryMessages,
   loadRunTurnState,
   ModelLockedError,
@@ -21,6 +22,7 @@ import {
   isLostPinnedModel,
   PINNED_COMPUTER_MODEL_LOST_RUN_ERROR,
 } from "../../computers/computer-model-settings.js";
+import { privateChatComputer } from "../../computers/member-computers.js";
 import { formatAgentEnvironmentInstruction } from "../../computers/sandbox/agent-environment.prompt.js";
 import {
   connectedContext,
@@ -394,8 +396,13 @@ export async function loadRunRecords(
         )
       : null;
   const privateMemberUserId = await privateMemberOfRun(deps.prisma, run, thread);
+  const memberComputer = privateMemberUserId
+    ? await privateChatComputer(deps.prisma, bot, privateMemberUserId)
+    : undefined;
   return {
     privateMemberUserId,
+    // A private bot's shared computer is off for every chat; a private chat's run gets its member's own.
+    computerOff: !memberComputer && (Boolean(privateMemberUserId) || isPrivateBot(bot)),
     historyReach,
     ownerComputerRoutine,
     routineItems,
@@ -406,7 +413,7 @@ export async function loadRunRecords(
     channelId,
     messagingChannelRun,
     unknownChannelSourceId,
-    bot,
+    bot: memberComputer ? { ...bot, computerId: memberComputer.id, computer: memberComputer } : bot,
     thread,
     messages,
     peerMessage,
@@ -417,7 +424,10 @@ export async function loadRunRecords(
     main,
     settings,
     configuredMemory,
-    savedSkills,
+    // A member's private skills reach only their own private chat.
+    savedSkills: savedSkills.filter(
+      (skill) => !skill.memberUserId || skill.memberUserId === privateMemberUserId,
+    ),
     agentSkills,
     nonOwnerChatRun,
     replaysToolHistory,

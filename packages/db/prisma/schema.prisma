@@ -1377,6 +1377,7 @@ model Bot {
   /// "shared": one chat every member sees. "private": each member gets their own chat and memory.
   conversationMode       String  @default("shared")
   memberThreads     Thread[]          @relation("BotMemberThreads")
+  memberComputers   Computer[]        @relation("BotMemberComputers")
   memberMemoryDocuments MemberMemoryDocument[]
   memorySuggestions     MemorySuggestion[]
   routines          Routine[]
@@ -2138,6 +2139,8 @@ model TaughtSkill {
   botId     String
   bot       Bot       @relation(fields: [botId], references: [id], onDelete: Cascade)
   userId    String
+  /// Set on skills taught on a member's own computer with a private bot; only that member sees them.
+  memberUserId String?
   name      String    @default("")
   goal      String
   status    String
@@ -2151,8 +2154,8 @@ model TaughtSkill {
 
   @@index([spaceId, botId])
   @@index([spaceId, botId, status])
-  // Partial unique index taught_skills_botId_recording_key is created in SQL:
-  // one recording session per bot.
+  // Partial unique index taught_skills_bot_member_recording_key is created in SQL:
+  // one recording session per bot, or per member on their own computer.
   @@map("taught_skills")
 }
 
@@ -2445,9 +2448,13 @@ model Computer {
   updates                 ComputerUpdate[]
   homeDeletionNotice      HomeDeletionNotice?
   homeVersions            ComputerHomeVersion[]
+  /// Scope "member": a private bot's computer for one member's chats with it, kept for that member.
+  memberBotId             String?
+  memberBot               Bot?                     @relation("BotMemberComputers", fields: [memberBotId], references: [id], onDelete: SetNull)
 
   @@index([spaceId, scope])
   @@index([userId])
+  @@index([memberBotId])
   @@map("computers")
 }
 

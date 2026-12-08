@@ -3,7 +3,6 @@ import { createAdapterContext, runJobKey } from "@rakazo/adapter-kit";
 import {
   claimNativeCalendar,
   finishNativeCalendar,
-  getActiveTeachingSession,
   nativeCalendarDeviceDigest,
   pendingNativeCalendar,
   settleCallRequest,
@@ -34,7 +33,7 @@ import {
   withTransactionRetry,
 } from "@rakazo/db";
 import { HANG_UP_PROMPT } from "../bots/hidden-turns.prompt.js";
-import { assertTeachingSendAllowed } from "../bots/taught-skills.js";
+import { assertTeachingSendAllowed, teachingHoldsChat } from "../bots/taught-skills.js";
 import {
   createRoutineTestRun,
   routineTestRunNonce,
@@ -321,7 +320,7 @@ export function threadsRoutes(ctx: RouterContext) {
               await reactedBotId(target, input.messageId),
             ]))) &&
           (target.kind !== "bot" ||
-            !(await getActiveTeachingSession(deps.prisma, context.actor.spaceId, target.botId)));
+            !(await teachingHoldsChat(deps.prisma, context.actor, target.botId)));
         const result = await reactToThreadMessage(
           deps,
           context.actor,
@@ -393,7 +392,7 @@ export function threadsRoutes(ctx: RouterContext) {
         const target = await resolveThreadTarget(deps.prisma, context.actor, input);
         assertShownThread(target, input.expectedThreadId);
         if (target.kind === "bot") {
-          await assertTeachingSendAllowed(deps.prisma, context.actor.spaceId, target.botId);
+          await assertTeachingSendAllowed(deps.prisma, context.actor, target.botId);
           const sent = await deps.events.sendUserMessage({
             spaceId: context.actor.spaceId,
             threadId: target.threadId,
@@ -574,7 +573,7 @@ export function threadsRoutes(ctx: RouterContext) {
       endCall: callsEnabled.threads.endCall.handler(async ({ context, input }) => {
         const target = await resolveThreadTarget(deps.prisma, context.actor, input);
         if (target.kind !== "bot") throw new IsolationError();
-        await assertTeachingSendAllowed(deps.prisma, context.actor.spaceId, target.botId);
+        await assertTeachingSendAllowed(deps.prisma, context.actor, target.botId);
         const { botId, threadId } = target;
         // The bot's own call: its card keeps how long the user stayed on.
         await settleCallRequest(deps, {

@@ -651,8 +651,7 @@ export function BotSettings({
           ) : null}
         </div>
         <div className="space-y-6">
-          {/* Off in private chats, so the panel shows no computer to wake. */}
-          {computer && bot.conversationMode !== "private" ? (
+          {computer ? (
             <PanelSection label={<Trans>Computer</Trans>}>{computer}</PanelSection>
           ) : null}
           {routines ? (

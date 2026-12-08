@@ -20,7 +20,12 @@ import {
 import { COMPUTER_ALLOWANCE_USED_ERROR } from "@rakazo/contracts";
 import { RELEASED_CONTROL, stoppedComputer, withAbort } from "@rakazo/core";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
-import { createGroupRepos, recordComputerRunEnd, recordComputerRunSeen } from "@rakazo/db";
+import {
+  createGroupRepos,
+  recordComputerRunEnd,
+  recordComputerRunSeen,
+  runsOnComputer,
+} from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { activeCodingAgent } from "../cloud-agents/coding-agent-activity.js";
 import { HomeSaveConflictError } from "../storage/home-object-store.js";
@@ -85,7 +90,7 @@ export const BACKGROUND_WORK_LAUNCH = [
 // --sweep removes only unheld markers after a successful scan, before returning holders.
 const LINUX_BACKGROUND_HOLDERS = [
   "linux_background_holders() {",
-  '  python3 - "$prefix" "$@" <<\'PY\'',
+  '  python3 -I - "$prefix" "$@" <<\'PY\'',
   "import errno",
   "import os",
   "import sys",
@@ -477,16 +482,13 @@ export async function sleepComputerIfIdle(
   // the computer up. A person's control holds an idle computer up, but never past those limits;
   // stopping the computer then ends the control and any recording under it.
   const activeControl = hasActiveComputerControl(computer);
+  const holder = computer;
   const allowanceUsed = await sandboxAllowanceUsedUp(deps, computer);
   const limitReached =
     allowanceUsed || activeLimitReached(deps.sandbox, ref, computer.runningSince);
   const runHold = async (): Promise<SleepHold | undefined> => {
     if (allowanceUsed) return;
-    const run = await findComputerHoldingRun(
-      deps.prisma,
-      computerId,
-      activeControl && !limitReached,
-    );
+    const run = await findComputerHoldingRun(deps.prisma, holder, activeControl && !limitReached);
     if (run) return run.status === "waiting_takeover" ? "takeover" : "computer_run";
   };
   const backgroundHold = async (): Promise<SleepHold | undefined> => {
@@ -500,7 +502,7 @@ export async function sleepComputerIfIdle(
   const graceEndsAt = () =>
     allowanceUsed || activeControl || deps.sandbox.billsWhileRunning?.(ref) === true
       ? Promise.resolve(null)
-      : takeoverGraceEndsAt(deps.prisma, computerId);
+      : takeoverGraceEndsAt(deps.prisma, holder);
   const logHold = (reason: SleepHold, phase: "before_checkpoint" | "after_checkpoint") => {
     getLogger().info("computer.sleep_held", {
       "computer.id": computerId,
@@ -811,18 +813,33 @@ async function suspendStoppedComputer(
  */
 async function changedSinceSave(
   prisma: PrismaClient,
-  computer: { id: string; spaceId: string; controlHolder: string },
+  computer: {
+    id: string;
+    spaceId: string;
+    scope: string;
+    userId: string;
+    memberBotId: string | null;
+    controlHolder: string;
+  },
   savedAt: Date,
 ): Promise<boolean> {
   if (computer.controlHolder === "user") return true;
-  const bots = await prisma.bot.findMany({
-    where: { computerId: computer.id },
-    select: { id: true },
-  });
-  const botIds = bots.map((bot) => bot.id);
+  const takeovers =
+    computer.scope === "member"
+      ? { botId: computer.memberBotId ?? "", thread: { memberUserId: computer.userId } }
+      : {
+          botId: {
+            in: (
+              await prisma.bot.findMany({
+                where: { computerId: computer.id },
+                select: { id: true },
+              })
+            ).map((bot) => bot.id),
+          },
+        };
   const [run, takeover] = await Promise.all([
     prisma.run.findFirst({
-      where: { botId: { in: botIds }, updatedAt: { gt: savedAt } },
+      where: { updatedAt: { gt: savedAt }, AND: [runsOnComputer(computer)] },
       select: { id: true },
     }),
     prisma.event.findFirst({
@@ -830,7 +847,7 @@ async function changedSinceSave(
         spaceId: computer.spaceId,
         createdAt: { gt: savedAt },
         type: "computer.takeover.granted",
-        botId: { in: botIds },
+        ...takeovers,
       },
       select: { id: true },
     }),
@@ -996,6 +1013,7 @@ function loadComputer(prisma: PrismaClient, computerId: string) {
       state: true,
       spaceId: true,
       userId: true,
+      memberBotId: true,
       controlHolder: true,
       controlLeaseId: true,
       controlLeaseExpiresAt: true,
@@ -1009,14 +1027,14 @@ function loadComputer(prisma: PrismaClient, computerId: string) {
 
 async function findComputerHoldingRun(
   prisma: PrismaClient,
-  computerId: string,
+  computer: Parameters<typeof runsOnComputer>[0],
   controlledTakeover: boolean,
 ) {
   const now = new Date();
-  const leases = await liveComputerExecutionLeases(prisma, computerId, now);
+  const leases = await liveComputerExecutionLeases(prisma, computer.id, now);
   return prisma.run.findFirst({
     where: {
-      bot: { computerId },
+      AND: [runsOnComputer(computer)],
       OR: [
         {
           id: { in: leases.map((lease) => lease.runId) },
@@ -1063,9 +1081,12 @@ async function noBlockingExecutionLease(prisma: PrismaClient, computerId: string
 }
 
 /** When the newest takeover request of a run still waiting on this computer stops holding it. */
-async function takeoverGraceEndsAt(prisma: PrismaClient, computerId: string): Promise<Date | null> {
+async function takeoverGraceEndsAt(
+  prisma: PrismaClient,
+  computer: Parameters<typeof runsOnComputer>[0],
+): Promise<Date | null> {
   const waiting = await prisma.run.findMany({
-    where: { bot: { computerId }, status: "waiting_takeover" },
+    where: { AND: [runsOnComputer(computer)], status: "waiting_takeover" },
     select: { id: true },
   });
   if (waiting.length === 0) return null;
