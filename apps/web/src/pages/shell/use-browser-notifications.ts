@@ -127,7 +127,10 @@ export function useBrowserNotifications(
       if (typeof Notification === "undefined") return;
       if (Notification.permission === "denied") return;
       if (Notification.permission !== "granted") {
-        pendingAlerts.current.set(`${alert.threadId}:${alert.kind}`, alert);
+        const key = `${alert.threadId}:${alert.kind}`;
+        // Refreshing a held alert moves it to the back, so eviction keeps the newest.
+        pendingAlerts.current.delete(key);
+        pendingAlerts.current.set(key, alert);
         if (pendingAlerts.current.size > PENDING_ALERT_LIMIT) {
           const oldest = pendingAlerts.current.keys().next().value;
           if (oldest !== undefined) pendingAlerts.current.delete(oldest);

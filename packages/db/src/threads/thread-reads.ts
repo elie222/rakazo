@@ -294,10 +294,12 @@ export async function setThreadMuteFor(
       select: {
         groupId: true,
         bot: { select: { notifyOnFinish: true } },
+        memberBot: { select: { notifyOnFinish: true } },
         reads: { where: { userId: reader.userId }, select: { muted: true } },
       },
     });
-    return !current || mutedFor(current, current.bot) === muted;
+    // A member's private chat follows its own bot, not the shared one.
+    return !current || mutedFor(current, current.memberBot ?? current.bot) === muted;
   });
 }
 
@@ -379,14 +381,34 @@ export async function chatHoldsFor(
   return holds;
 }
 
+/**
+ * The chat a person hears a bot in: their own private chat when the bot has one, else the bot's
+ * shared chat.
+ */
+async function botChatThreadId(
+  prisma: PrismaClient,
+  botId: string,
+  userId: string,
+): Promise<string | undefined> {
+  const member = await prisma.thread.findUnique({
+    where: { memberBotId_memberUserId: { memberBotId: botId, memberUserId: userId } },
+    select: { id: true },
+  });
+  if (member) return member.id;
+  const shared = await prisma.thread.findUnique({ where: { botId }, select: { id: true } });
+  return shared?.id;
+}
+
 /** Whether this person muted a bot's own chat, its own setting deciding until they choose. */
 export async function botChatMutedFor(
   prisma: PrismaClient,
   input: { botId: string; userId: string },
   bot: { notifyOnFinish: boolean },
 ): Promise<boolean> {
+  const threadId = await botChatThreadId(prisma, input.botId, input.userId);
+  if (!threadId) return mutedFor({ reads: [] }, bot);
   const read = await prisma.threadRead.findFirst({
-    where: { userId: input.userId, thread: { botId: input.botId } },
+    where: { threadId, userId: input.userId },
     select: { muted: true },
   });
   return mutedFor({ reads: read ? [read] : [] }, bot);
@@ -410,14 +432,11 @@ export async function setBotNotifyFor(
   input: { botId: string; spaceId: string; userId: string },
   notify: boolean,
 ): Promise<boolean> {
-  const thread = await prisma.thread.findUnique({
-    where: { botId: input.botId },
-    select: { id: true },
-  });
-  if (!thread) return false;
+  const threadId = await botChatThreadId(prisma, input.botId, input.userId);
+  if (!threadId) return false;
   await setThreadMuteFor(
     prisma,
-    { threadId: thread.id, spaceId: input.spaceId, userId: input.userId },
+    { threadId, spaceId: input.spaceId, userId: input.userId },
     !notify,
   );
   return true;

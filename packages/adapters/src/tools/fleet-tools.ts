@@ -1474,10 +1474,15 @@ export async function updateOwnBotFromTool(
   if (profileChanged) {
     // The profile and the member's mute land together, so a failed mute cannot leave a shared
     // edit behind. They land on the bot's own chat, not the thread this run happens in.
-    const botThread = await deps.prisma.thread.findUnique({
-      where: { botId: bot.id },
-      select: { id: true },
-    });
+    // A private bot's chat for this member is theirs alone; the shared one is the fallback.
+    const botThread =
+      (await deps.prisma.thread.findUnique({
+        where: {
+          memberBotId_memberUserId: { memberBotId: bot.id, memberUserId: run.userId },
+        },
+        select: { id: true },
+      })) ??
+      (await deps.prisma.thread.findUnique({ where: { botId: bot.id }, select: { id: true } }));
     if (!botThread) return { error: "That bot is no longer available." };
     committed = await commitBotUpdate({
       prisma: deps.prisma,

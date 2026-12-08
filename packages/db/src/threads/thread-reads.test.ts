@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 import type { PrismaClient } from "../database/client.js";
-import { chatHoldsFor, chatMutedByDefault, mutedFor, ownerHearsChat } from "./thread-reads.js";
+import {
+  botChatMutedFor,
+  chatHoldsFor,
+  chatMutedByDefault,
+  mutedFor,
+  ownerHearsChat,
+} from "./thread-reads.js";
 
 describe("a chat's mute", () => {
   it("follows the bot's own switch until the member chooses", () => {
@@ -52,5 +58,23 @@ describe("a connected conversation's hold", () => {
       { threadId: "bot-chat", snoozedUntil: null, muted: false },
     ]);
     expect(result.get("user-1")).toEqual({ snoozed: false, muted: true });
+  });
+});
+
+describe("a private bot's mute", () => {
+  it("reads the member's own chat rather than the shared one", async () => {
+    const prisma = {
+      thread: {
+        findUnique: async ({ where }: { where: Record<string, unknown> }) =>
+          "memberBotId_memberUserId" in where ? { id: "member-thread" } : { id: "shared-thread" },
+      },
+      threadRead: {
+        findFirst: async ({ where }: { where: { threadId: string } }) =>
+          where.threadId === "member-thread" ? { muted: true } : null,
+      },
+    } as unknown as PrismaClient;
+    await expect(
+      botChatMutedFor(prisma, { botId: "bot-1", userId: "user-1" }, { notifyOnFinish: true }),
+    ).resolves.toBe(true);
   });
 });

@@ -82,6 +82,7 @@ import { deleteAgentSecret, listAgentSecrets, putAgentSecret } from "../bots/age
 import { validateBotModelUpdate } from "../bots/bot-model-update.js";
 import { loadBotForRemoval } from "../bots/bot-removal.js";
 import { createBotFromTemplate, listBotTemplates } from "../bots/bot-templates.js";
+import { botUpdateAccess } from "../bots/bot-update-access.js";
 import { botUpdateData, expectedModelFor, ownMuteWrite } from "../bots/bot-update-data.js";
 import { botIntroPrompt } from "../bots/hidden-turns.prompt.js";
 import {
@@ -440,10 +441,7 @@ export function botsRoutes(ctx: RouterContext) {
       }),
       update: authed.bots.update.handler(async ({ context, input }) => {
         const existing = await repos.getBot(context.actor, input.botId);
-        const modeChange =
-          input.conversationMode !== undefined &&
-          input.conversationMode !== conversationModeOf(existing);
-        await assertCanChangeBot(deps.prisma, context.actor, existing, { modeChange });
+        const modeChange = await botUpdateAccess(deps.prisma, context.actor, existing, input);
         const expectedTools = input.expectedDisabledBuiltinTools;
         if (expectedTools) {
           const current = disabledBuiltinToolSet(existing.disabledBuiltinTools);
