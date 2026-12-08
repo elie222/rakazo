@@ -99,6 +99,34 @@ function formatEntryTime(entry: CalendarEntry): string {
   return `${startLabel} - ${endLabel}`;
 }
 
+function entryPillClasses(entry: CalendarEntry): string {
+  if (entry.status === "cancelled" || entry.status === "done") {
+    return "border-s-2 border-muted-foreground/40 bg-muted/60 text-muted-foreground line-through hover:bg-muted";
+  }
+  switch (entry.source) {
+    case "routine":
+      return "border-s-2 border-violet-500 bg-violet-500/12 text-violet-700 hover:bg-violet-500/20 dark:text-violet-300";
+    case "meeting":
+    case "meeting_booking":
+      return "border-s-2 border-emerald-500 bg-emerald-500/12 text-emerald-700 hover:bg-emerald-500/20 dark:text-emerald-300";
+    default:
+      return "border-s-2 border-blue-500 bg-blue-500/12 text-blue-700 hover:bg-blue-500/20 dark:text-blue-300";
+  }
+}
+
+function entryDotClasses(entry: CalendarEntry): string {
+  if (entry.status === "cancelled" || entry.status === "done") return "bg-muted-foreground/40";
+  switch (entry.source) {
+    case "routine":
+      return "bg-violet-500";
+    case "meeting":
+    case "meeting_booking":
+      return "bg-emerald-500";
+    default:
+      return "bg-blue-500";
+  }
+}
+
 export function CalendarPage() {
   const { t } = useLingui();
   const rail = useAppRail();
@@ -252,23 +280,31 @@ export function CalendarPage() {
         </div>
       </header>
 
-      <main className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-6">
+      <main
+        className={
+          mode === "month"
+            ? "flex min-h-0 flex-1 flex-col overflow-hidden"
+            : "min-h-0 flex-1 overflow-y-auto p-4 sm:p-6"
+        }
+      >
         {rangeQuery.error ? (
-          <Notice tone="error">{errorText(rangeQuery.error)}</Notice>
+          <div className={mode === "month" ? "p-4 sm:p-6" : ""}>
+            <Notice tone="error">{errorText(rangeQuery.error)}</Notice>
+          </div>
         ) : rangeQuery.isPending ? (
-          <div className="flex justify-center py-12">
+          <div className="flex flex-1 items-center justify-center py-12">
             <Spinner />
           </div>
         ) : mode === "month" ? (
-          <div className="overflow-hidden rounded-xl border border-border bg-card">
-            <div className="grid grid-cols-7 border-b border-border bg-muted/40">
+          <div className="flex min-h-0 flex-1 flex-col bg-background">
+            <div className="grid shrink-0 grid-cols-7 border-b border-border bg-muted/30">
               {WEEKDAY_LABELS.map((day) => (
                 <div key={day} className="px-2.5 py-2 text-label font-medium text-muted-foreground">
                   {day}
                 </div>
               ))}
             </div>
-            <div className="grid grid-cols-7 divide-x divide-y divide-border">
+            <div className="grid min-h-0 flex-1 grid-cols-7 grid-rows-6 divide-x divide-y divide-border overflow-y-auto">
               {range.days.map((day) => {
                 const key = localDateKey(day);
                 const inMonth = day.getMonth() === anchor.getMonth();
@@ -277,7 +313,7 @@ export function CalendarPage() {
                 return (
                   <div
                     key={key}
-                    className={`min-h-28 p-2 ${inMonth ? "bg-card" : "bg-muted/20 text-muted-foreground"}`}
+                    className={`min-h-24 p-1.5 ${inMonth ? "bg-background" : "bg-muted/20 text-muted-foreground"}`}
                   >
                     <div className="mb-1 flex items-center justify-end">
                       <span
@@ -296,7 +332,7 @@ export function CalendarPage() {
                           key={entry.id}
                           type="button"
                           onClick={() => setSelectedEntry(entry)}
-                          className="flex items-center gap-1 truncate rounded-md bg-muted px-1.5 py-0.5 text-start text-caption font-medium text-foreground transition-colors hover:bg-accent"
+                          className={`flex items-center gap-1 truncate rounded-sm px-1.5 py-0.5 text-start text-caption font-medium transition-colors ${entryPillClasses(entry)}`}
                         >
                           <span className="truncate">{entry.title}</span>
                         </button>
@@ -351,15 +387,21 @@ export function CalendarPage() {
                         onClick={() => setSelectedEntry(entry)}
                         className="flex w-full items-center justify-between gap-4 px-4 py-3 text-start transition-colors hover:bg-accent/50"
                       >
-                        <div className="min-w-0">
-                          <div className="truncate text-body font-medium text-foreground">
-                            {entry.title}
-                          </div>
-                          {entry.notes ? (
-                            <div className="truncate text-body-sm text-muted-foreground">
-                              {entry.notes}
+                        <div className="flex min-w-0 items-center gap-2.5">
+                          <span
+                            aria-hidden="true"
+                            className={`size-2 shrink-0 rounded-full ${entryDotClasses(entry)}`}
+                          />
+                          <div className="min-w-0">
+                            <div className="truncate text-body font-medium text-foreground">
+                              {entry.title}
                             </div>
-                          ) : null}
+                            {entry.notes ? (
+                              <div className="truncate text-body-sm text-muted-foreground">
+                                {entry.notes}
+                              </div>
+                            ) : null}
+                          </div>
                         </div>
                         <div className="flex shrink-0 items-center gap-2">
                           <Badge variant="secondary">
