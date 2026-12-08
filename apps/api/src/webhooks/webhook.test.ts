@@ -133,7 +133,7 @@ function createDeps(
 
 function mount(deps: WebhookDeps) {
   const app = new Hono();
-  mountWebhookHttpRoutes(app, deps);
+  mountWebhookHttpRoutes(app, deps, () => "127.0.0.1");
   return app;
 }
 
@@ -1206,7 +1206,7 @@ describe("deliveries to a Space that is being deleted", () => {
       const sink = createTestSink();
       const app = new Hono();
       app.use("*", requestLogging(createLogger({ service: "rakazo-api", sinks: [sink] })));
-      mountWebhookHttpRoutes(app, deps);
+      mountWebhookHttpRoutes(app, deps, () => "127.0.0.1");
 
       const res =
         route === "webhook"
@@ -1742,5 +1742,30 @@ describe("webhook secret cache", () => {
     expect(load).toHaveBeenCalledTimes(1_001);
     await loadWebhookTarget(deps, cache, "bot-1");
     expect(load).toHaveBeenCalledTimes(1_002);
+  });
+});
+
+describe("webhook flood", () => {
+  it("refuses a caller that floods either route, before the body is read", async () => {
+    const deps = createDeps();
+    const app = mount(deps);
+    const post = (path: string, body: string) =>
+      app.request(path, {
+        method: "POST",
+        headers: { authorization: `Bearer ${SECRET}`, "content-type": "application/json" },
+        body,
+      });
+    for (let request = 0; request < 600; request++) {
+      expect(
+        (await post("/api/v1/bots/bot-1/webhook", JSON.stringify({ event: "ping" }))).status,
+      ).toBe(200);
+    }
+    // A body the route cannot parse still answers 429, so the count happens before the read.
+    const refused = await post("/api/v1/bots/bot-1/webhook", "not json");
+    expect(refused.status).toBe(429);
+    expect(refused.headers.get("retry-after")).toBe("60");
+    // Both routes share the budget, and the GitHub route answers before it checks a signature
+    // that this request does not carry.
+    expect((await post("/api/v1/bots/bot-1/github", "not json")).status).toBe(429);
   });
 });

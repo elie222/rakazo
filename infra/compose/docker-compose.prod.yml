@@ -590,6 +590,7 @@ services:
       PASSKEY_ANDROID_CERT_SHA256:
       COMPUTER_SETTINGS_ENABLED:
       # The hop in front of the API whose X-Forwarded-For is believed; see docs/self-host-production.md#client-addresses.
+      # The bundled tailscale-ingress is a second one: docs/self-host-webhooks.md has the value to add.
       TRUSTED_PROXIES: ${TRUSTED_PROXIES:-caddy}
       CLIENT_IP_HEADER:
       OIDC_ISSUER: ${OIDC_ISSUER:-}
