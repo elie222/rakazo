@@ -443,6 +443,7 @@ export function BotSettings({
       };
       const requestedTools = patchOverrides?.disabledBuiltinTools;
       const baseTools = patchOverrides?.baseDisabledBuiltinTools ?? [];
+      let saved: Awaited<ReturnType<typeof onSave>>;
       // Preserve this edit's additions/removals against any refreshed server list.
       // Retry if a refresh arrives while the request is in flight.
       for (;;) {
@@ -460,7 +461,7 @@ export function BotSettings({
                 ),
               ];
         // Unrelated saves omit the list, preserving changes from other sessions.
-        await onSave({
+        saved = await onSave({
           ...patch,
           ...(nextTools !== undefined ? { disabledBuiltinTools: nextTools } : {}),
         });
@@ -473,15 +474,20 @@ export function BotSettings({
         persistedDisabledToolsRef.current = nextTools;
         break;
       }
+      const sentNotify = patchOverrides?.notifyOnFinish !== undefined;
+      const effectiveNotify = saved ? saved.notifyOnFinish : nextNotify;
       acceptedAutomatic.current = {
         color: nextColor,
         avatarSet: nextAvatarSet,
         // Only a save that sent the switch makes the shown value the server's.
-        notifyOnFinish:
-          patchOverrides?.notifyOnFinish !== undefined
-            ? nextNotify
-            : acceptedAutomatic.current.notifyOnFinish,
+        notifyOnFinish: sentNotify ? effectiveNotify : acceptedAutomatic.current.notifyOnFinish,
       };
+      if (
+        sentNotify &&
+        (revisions === undefined ||
+          revisions.notifyOnFinish === automaticRevision.current.notifyOnFinish)
+      )
+        setNotifyOnFinish(effectiveNotify);
       if (nextName) savedNameRef.current = nextName;
       savedDescriptionRef.current = nextDescription;
       setSavedAdvanced(JSON.stringify([modelKey, thinkingLevel, computerMode, autoSpeak, voiceId]));

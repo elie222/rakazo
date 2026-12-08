@@ -42,6 +42,20 @@ class NotificationPollingTest {
   }
 
   @Test
+  fun `another bot's newer reply in a group carries a mute made elsewhere to a pending reply`() {
+    val completions = PollCompletions(mutableSetOf())
+    val waiting = run("waiting").copy(groupId = "group-1", threadId = "thread-a")
+    completions.page(listOf(waiting))
+    val muted = run("muted").copy(
+      botId = "bot-2",
+      groupId = "group-1",
+      threadId = "thread-b",
+      notificationsEnabled = false,
+    )
+    assertTrue(completions.page(listOf(muted)).isEmpty())
+  }
+
+  @Test
   fun `a failed run in the chat does not decide a pending reply`() {
     val completions = PollCompletions(mutableSetOf())
     val waiting = run("waiting").copy(threadId = "thread-shared")

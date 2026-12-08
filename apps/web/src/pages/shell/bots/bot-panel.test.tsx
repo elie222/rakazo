@@ -651,6 +651,22 @@ describe("BotSettings description saves", () => {
     expect(notify().getAttribute("aria-checked")).toBe("false");
   });
 
+  it("shows the mute the server holds after a save that also edits the profile", async () => {
+    await render("Billing", { muted: true });
+    const notify = () =>
+      container.querySelector<HTMLButtonElement>('button[id$="-notify-finish"]')!;
+    await setDescription("Invoices");
+    // A concurrent change left the mute in place, and the server answers with it.
+    onSave.mockResolvedValueOnce(bot("Billing", { muted: true, notifyOnFinish: false }));
+    await act(async () => notify().click());
+    expect(onSave.mock.lastCall?.[0]).toMatchObject({
+      description: "Invoices",
+      notifyOnFinish: true,
+    });
+    await act(flush);
+    expect(notify().getAttribute("aria-checked")).toBe("false");
+  });
+
   it("does not accept a mute a profile save did not send", async () => {
     await render("Billing", { muted: true });
     const notify = () =>

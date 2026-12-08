@@ -547,6 +547,20 @@ describe("useBrowserNotifications chat alerts", () => {
     expect(shown()).toEqual([]);
   });
 
+  it("drops a live alert for a muted chat that is not on screen", async () => {
+    visible = false;
+    bots[0] = {
+      id: "bot-b",
+      name: "Scout",
+      threadId: "thread-b",
+      notifyOnFinish: false,
+      muted: true,
+    } as Bot;
+    await open({ botId: "bot-b" });
+    await send({ kind: "completion", threadId: "thread-connected" });
+    expect(shown()).toEqual([]);
+  });
+
   it("keeps a held connected reply when the bot's own chat is snoozed", async () => {
     const later = new Date(Date.now() + 60 * 60 * 1000).toISOString();
     FakeNotification.permission = "default";

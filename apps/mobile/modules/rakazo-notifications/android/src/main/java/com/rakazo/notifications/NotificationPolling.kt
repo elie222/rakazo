@@ -53,7 +53,11 @@ internal class PollCompletions(private val seen: MutableSet<String>) {
       if (run.status != "completed") continue
       for (key in pending.keys.toList()) {
         val record = pending[key] ?: continue
-        if (record.botId == run.botId && record.threadId == run.threadId)
+        // A group's mute covers every bot in it, so any newer reply in the group decides.
+        val sameChat =
+          if (record.groupId != null) record.groupId == run.groupId
+          else record.botId == run.botId && record.threadId == run.threadId
+        if (sameChat)
           pending[key] = record.copy(notificationsEnabled = run.notificationsEnabled)
       }
     }

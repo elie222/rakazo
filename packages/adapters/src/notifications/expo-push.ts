@@ -324,7 +324,7 @@ export class ExpoPushProvider implements NotificationProvider {
    */
   async deliver(message: NotificationMessage, context: AdapterContext): Promise<ExpoPushDelivery> {
     const registrations = await this.deliverableTokens(context.userId);
-    const urgent = chatAlertNeedsAttention(message.kind);
+    const urgent = chatAlertNeedsAttention(message.kind) && message.attention !== false;
     const sound =
       urgent &&
       registrations.length > 0 &&

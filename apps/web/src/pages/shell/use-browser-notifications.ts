@@ -126,6 +126,16 @@ export function useBrowserNotifications(
     const show = (alert: ChatAlert, replay = false) => {
       if (typeof Notification === "undefined") return;
       if (Notification.permission === "denied") return;
+      const asksOwner = chatAlertNeedsAttention(alert.kind) && alert.attention !== false;
+      // A muted chat stays silent unless the alert asks its owner to act.
+      const alertChat = alert.groupId
+        ? groupsRef?.current?.find((group) => group.id === alert.groupId)
+        : botsRef.current.find((bot) => bot.id === alert.botId);
+      const chatMuted =
+        alert.groupId !== undefined
+          ? Boolean(alertChat?.muted)
+          : alertChat !== undefined && memberMuted(alertChat);
+      if (chatMuted && !asksOwner) return;
       // The chat on screen is the one whose thread the page follows; a connected conversation's
       // alert has its own thread and still shows.
       const openBot = botsRef.current.find((bot) => bot.id === activeBotId.current);
@@ -135,22 +145,15 @@ export function useBrowserNotifications(
         : !activeGroupId.current &&
           alert.botId === activeBotId.current &&
           alert.threadId === openThreadId;
-      // A muted open chat gets no thread-stream notification, so the server's owner-only alert
-      // is the one that reaches it.
-      const mutedOpenChat =
-        alert.groupId !== undefined
-          ? Boolean(groupsRef?.current?.find((group) => group.id === alert.groupId)?.muted)
-          : openBot !== undefined && memberMuted(openBot);
-      const asksOwner = chatAlertNeedsAttention(alert.kind) && alert.attention !== false;
       const desktop = Boolean(desktopBridge());
-      const playSound = desktop && soundEnabled.current && chatAlertNeedsAttention(alert.kind);
+      const playSound = desktop && soundEnabled.current && asksOwner;
       const hidden = document.visibilityState !== "visible" || !document.hasFocus();
       // Leave the open chat to its thread stream, except for takeovers and opted-in sounds
       // while the window is in the background. Only the server alert can request a sound. A
       // muted chat has no thread-stream notification, so its owner-only alert stands in.
       const threadHandles =
         isOpen &&
-        !(mutedOpenChat && asksOwner && hidden) &&
+        !(chatMuted && asksOwner && hidden) &&
         (!(alert.kind === "takeover" || playSound) || !hidden);
       if (Notification.permission !== "granted") {
         // The open thread will show it, so holding it only replays a duplicate after a grant.
@@ -271,15 +274,11 @@ export function useBrowserNotifications(
     // A dismissed prompt keeps them for the next grant.
     if (typeof Notification !== "undefined" && Notification.permission === "granted")
       for (const alert of pendingAlerts.current.values()) {
-        // A chat muted or snoozed after the alert was held keeps it silent, as a queued event.
+        // A chat snoozed after the alert was held keeps it silent, as a queued event; `show`
+        // drops one whose chat was muted since.
         const chat = alert.groupId
           ? groupsRef?.current?.find((group) => group.id === alert.groupId)
           : botsRef.current.find((bot) => bot.id === alert.botId);
-        const muted =
-          alert.groupId !== undefined
-            ? Boolean(chat?.muted)
-            : chat !== undefined && memberMuted(chat);
-        if (muted && !(chatAlertNeedsAttention(alert.kind) && alert.attention !== false)) continue;
         // A bot's snooze belongs to its own chat; a connected conversation inherits only its
         // mute.
         const primaryChat =
