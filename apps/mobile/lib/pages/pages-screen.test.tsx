@@ -239,6 +239,15 @@ it("mutes and unmutes a page's updates in the chat from its menu", async () => {
   await act(async () => root.unmount());
 });
 
+it("offers no chat updates item when the server sends no such setting", async () => {
+  const { root } = await library();
+  host.server = host.server.map(({ chatUpdates: _, ...row }) => row as Summary);
+  await act(async () => host.focus?.());
+  expect(actions("Plan")).not.toContain("chatUpdates");
+  expect(actions("Plan")).toContain("pin");
+  await act(async () => root.unmount());
+});
+
 it("says a list that could not load in the user's words, and Try again reads it again", async () => {
   host.listFails = true;
   const { container, root } = await library();

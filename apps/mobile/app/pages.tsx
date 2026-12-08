@@ -121,10 +121,15 @@ export default function PagesScreen() {
           { id: "share", title: t`Share` },
           ...(page.visibility === "link" ? [{ id: "copy", title: t`Copy link` }] : []),
           { id: "pin", title: page.pinned ? t`Unpin` : t`Pin` },
-          {
-            id: "chatUpdates",
-            title: page.chatUpdates ? t`Mute updates in chat` : t`Show updates in chat`,
-          },
+          // A server from before chat updates could be muted sends none and has no way to mute.
+          ...(typeof page.chatUpdates === "boolean"
+            ? [
+                {
+                  id: "chatUpdates",
+                  title: page.chatUpdates ? t`Mute updates in chat` : t`Show updates in chat`,
+                },
+              ]
+            : []),
           { id: "delete", title: t`Delete`, attributes: { destructive: true } },
         ]}
         onPressAction={(event) => act(page, event.nativeEvent.event)}

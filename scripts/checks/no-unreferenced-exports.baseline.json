@@ -72,7 +72,6 @@
   "apps/desktop/src/main/devices/user-device.ts:SavedConsent",
   "apps/desktop/src/main/i18n.ts:DesktopLocale",
   "apps/desktop/src/main/page-apps/bundle-builder.ts:ICON_FILE",
-  "apps/desktop/src/main/page-apps/page-app-api.ts:readPageAppView",
   "apps/desktop/src/main/page-apps/registry.ts:writeRegistry",
   "apps/desktop/src/main/setup/setup-config.ts:StartupTarget",
   "apps/desktop/src/main/this-computer/docker-cli.ts:DockerApp",
