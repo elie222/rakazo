@@ -137,7 +137,6 @@ describe("PhonePairingSettings", () => {
       reachableOrigin: null,
       lanOrigin: "http://192.168.1.25:45173",
       httpsOrigin: null,
-      suggestedHttpsOrigin: "https://mac-mini.tail1234.ts.net",
       localPort: 45173,
     };
     const update = vi.fn(async (config) => {

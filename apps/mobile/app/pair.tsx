@@ -95,10 +95,7 @@ export default function PairScreen() {
       } finally {
         if (pairingAbort.current === controller) pairingAbort.current = null;
       }
-      return true;
-    },
-    onSaved: (connected) => {
-      if (!connected || !active.current) return;
+      if (!active.current) return;
       active.current = false;
       router.replace("/");
     },

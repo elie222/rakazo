@@ -1,4 +1,3 @@
-import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import os from "node:os";
 import path from "node:path";
@@ -12,14 +11,6 @@ import { isManagedComputerRequest } from "./computer-access.js";
 
 const STACK_PHONE_ACCESS_FILE = ".desktop-phone-access.json";
 const MAX_PHONE_ACCESS_BYTES = 1024;
-const TAILSCALE_TIMEOUT_MS = 1_500;
-const TAILSCALE_CANDIDATES = [
-  "tailscale",
-  "/Applications/Tailscale.app/Contents/MacOS/Tailscale",
-  "/usr/local/bin/tailscale",
-  "/opt/homebrew/bin/tailscale",
-  "/usr/bin/tailscale",
-];
 
 export const DEFAULT_PHONE_ACCESS: DesktopPhoneAccessConfig = { mode: "off" };
 
@@ -27,6 +18,7 @@ interface PhoneAccessStackEnv {
   webBind: "127.0.0.1" | "0.0.0.0";
   extraAuthOrigins: string[];
   allowedHosts: string[];
+  pairingEnabled: boolean;
 }
 
 export function parsePhoneAccessConfig(value: unknown): DesktopPhoneAccessConfig | null {
@@ -102,42 +94,6 @@ export function detectLanIpv4(
   return fallback;
 }
 
-/**
- * Best-effort detection of a running Tailscale node's MagicDNS HTTPS origin.
- * Never required — any HTTPS reverse proxy or tunnel works with `mode: "https"`.
- */
-export async function detectTailscaleHttpsOrigin(
-  runCommand: (binary: string, args: string[]) => Promise<string | null> = runTailscaleStatus,
-): Promise<string | null> {
-  for (const candidate of TAILSCALE_CANDIDATES) {
-    const stdout = await runCommand(candidate, ["status", "--json"]);
-    if (!stdout) continue;
-    try {
-      const parsed = JSON.parse(stdout) as {
-        BackendState?: unknown;
-        Self?: { DNSName?: unknown };
-      };
-      if (parsed.BackendState !== "Running") return null;
-      const dnsName = typeof parsed.Self?.DNSName === "string" ? parsed.Self.DNSName.trim() : "";
-      const host = dnsName.replace(/\.+$/, "").toLowerCase();
-      if (!host.endsWith(".ts.net")) return null;
-      return normalizeHttpsOrigin(`https://${host}`);
-    } catch {
-      return null;
-    }
-  }
-  return null;
-}
-
-function runTailscaleStatus(binary: string, args: string[]): Promise<string | null> {
-  return new Promise((resolve) => {
-    execFile(binary, args, { timeout: TAILSCALE_TIMEOUT_MS, maxBuffer: 256 * 1024 }, (err, out) => {
-      if (err || !out) resolve(null);
-      else resolve(out);
-    });
-  });
-}
-
 function portOf(localWebUrl: string): number {
   const url = new URL(localWebUrl);
   if (url.port) return Number(url.port);
@@ -160,6 +116,7 @@ export function phoneAccessStackEnv(
       webBind: "0.0.0.0",
       extraAuthOrigins: [`http://${lanIp}:${port}`],
       allowedHosts: [],
+      pairingEnabled: true,
     };
   }
   if (config.mode === "https") {
@@ -168,12 +125,14 @@ export function phoneAccessStackEnv(
       webBind: "127.0.0.1",
       extraAuthOrigins: [config.origin],
       allowedHosts: [host],
+      pairingEnabled: true,
     };
   }
   return {
     webBind: "127.0.0.1",
     extraAuthOrigins: [],
     allowedHosts: [],
+    pairingEnabled: false,
   };
 }
 
@@ -181,7 +140,6 @@ export function buildPhoneAccessState(input: {
   config: DesktopPhoneAccessConfig;
   localWebUrl: string;
   lanIp: string | null;
-  suggestedHttpsOrigin: string | null;
 }): DesktopPhoneAccessState {
   const localPort = portOf(input.localWebUrl);
   const lanOrigin = input.lanIp ? `http://${input.lanIp}:${localPort}` : null;
@@ -193,7 +151,6 @@ export function buildPhoneAccessState(input: {
     reachableOrigin,
     lanOrigin,
     httpsOrigin,
-    suggestedHttpsOrigin: input.suggestedHttpsOrigin,
     localPort,
   };
 }
@@ -232,39 +189,48 @@ export async function resolveNativePhoneAccessEnv(
   deps: { stackDir: string; detectLanIp?: () => string | null },
   localWebUrl: string,
   stackEnv: Map<string, string>,
-): Promise<{ apiEnv: Record<string, string>; webEnv: Record<string, string> }> {
-  const phoneNet = phoneAccessStackEnv(
-    await readPhoneAccessConfig(deps.stackDir),
-    localWebUrl,
-    (deps.detectLanIp ?? detectLanIpv4)(),
-  );
+): Promise<{ apiEnv: Record<string, string>; webEnv: Record<string, string>; identity: string }> {
+  const config = await readPhoneAccessConfig(deps.stackDir);
+  const lanIp = (deps.detectLanIp ?? detectLanIpv4)();
+  const phoneNet = phoneAccessStackEnv(config, localWebUrl, lanIp);
   const extraAuthOrigins = mergeCommaList(
     stackEnv.get("RAKAZO_EXTRA_AUTH_ORIGINS"),
     phoneNet.extraAuthOrigins,
   );
   const allowedHosts = mergeCommaList(stackEnv.get("RAKAZO_ALLOWED_HOSTS"), phoneNet.allowedHosts);
   return {
-    apiEnv: extraAuthOrigins ? { RAKAZO_EXTRA_AUTH_ORIGINS: extraAuthOrigins } : {},
+    apiEnv: {
+      RAKAZO_DESKTOP_PHONE_PAIRING: phoneNet.pairingEnabled ? "true" : "false",
+      ...(extraAuthOrigins ? { RAKAZO_EXTRA_AUTH_ORIGINS: extraAuthOrigins } : {}),
+    },
     webEnv: {
       WEB_HOST: phoneNet.webBind,
       ...(allowedHosts ? { RAKAZO_ALLOWED_HOSTS: allowedHosts } : {}),
     },
+    identity: phoneAccessStackIdentity(config, localWebUrl, lanIp),
   };
+}
+
+export async function nativePhoneAccessMatches(
+  deps: { stackDir: string; detectLanIp?: () => string | null },
+  localWebUrl: string,
+  appliedIdentity: string | null,
+): Promise<boolean> {
+  if (appliedIdentity === null) return false;
+  const config = await readPhoneAccessConfig(deps.stackDir);
+  const lanIp = (deps.detectLanIp ?? detectLanIpv4)();
+  return appliedIdentity === phoneAccessStackIdentity(config, localWebUrl, lanIp);
 }
 
 export function registerPhoneAccessIpc(stackDir: string) {
   let pendingUpdate: Promise<unknown> = Promise.resolve();
   const readState = async () => {
-    const [config, suggestedHttpsOrigin] = await Promise.all([
-      readPhoneAccessConfig(stackDir),
-      detectTailscaleHttpsOrigin(),
-    ]);
+    const config = await readPhoneAccessConfig(stackDir);
     const lanIp = detectLanIpv4();
     const state = buildPhoneAccessState({
       config,
       localWebUrl: desktop.localStack.webUrl(),
       lanIp,
-      suggestedHttpsOrigin,
     });
     // If LAN mode started before a Wi-Fi/Ethernet IP existed, the listener is still loopback-only.
     if (

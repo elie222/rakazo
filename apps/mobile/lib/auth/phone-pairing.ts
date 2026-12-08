@@ -11,7 +11,12 @@ import {
 import { saveApiBase } from "../api/api-server";
 import { normalizeApiBase, probeApiBase } from "../api/endpoint";
 import { serverHeaders } from "../api/server-headers";
-import { currentSessionGeneration, saveSessionToken, tokenFromAuthResponse } from "../api/session";
+import {
+  currentSessionGeneration,
+  saveSessionToken,
+  snapshotSessionToken,
+  tokenFromAuthResponse,
+} from "../api/session";
 import { authResponseErrorText, sessionSaveErrorText } from "../api/user-error";
 
 async function revokeStrandedToken(apiBase: string, token: string): Promise<void> {
@@ -80,11 +85,21 @@ export async function pairWithDesktopServer(input: {
 
   const previousApiBase = currentApiBase();
   const previousHeaders = serverHeaders(previousApiBase);
+  const previousToken = await snapshotSessionToken();
   const switched = await saveApiBase(probed.url, {}, null);
   if (!switched.ok) {
     await revokeStrandedToken(probed.url, token);
     throw new Error(switched.error);
   }
+
+  const restorePreviousSession = async () => {
+    if (currentApiBase() !== probed.url) return;
+    if (previousApiBase !== probed.url) {
+      await saveApiBase(previousApiBase, previousHeaders);
+    } else if (previousToken.ok && previousToken.value) {
+      await saveSessionToken(previousToken.value);
+    }
+  };
 
   const generation = currentSessionGeneration();
   const stillOwnsEndpoint = () =>
@@ -103,17 +118,13 @@ export async function pairWithDesktopServer(input: {
         currentSessionGeneration() === generation + 1;
     } catch (error) {
       await revokeStrandedToken(probed.url, token);
-      if (currentApiBase() === probed.url && previousApiBase !== probed.url) {
-        await saveApiBase(previousApiBase, previousHeaders);
-      }
+      await restorePreviousSession();
       throw new Error(sessionSaveErrorText(error));
     }
   }
   if (!saved) {
     await revokeStrandedToken(probed.url, token);
-    if (currentApiBase() === probed.url && previousApiBase !== probed.url) {
-      await saveApiBase(previousApiBase, previousHeaders);
-    }
+    await restorePreviousSession();
     throw new Error(t`Could not continue`);
   }
 

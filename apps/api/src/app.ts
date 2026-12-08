@@ -483,7 +483,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     signupsEnabled: env.signupsEnabled,
     signupAllowlist: env.signupAllowlist,
     admitsSignup: env.desktopStackToken ? localSignupAdmitter(env.desktopStackToken) : undefined,
-    phonePairingEnabled: !env.desktopStackToken || env.extraAuthOrigins.length > 0,
+    phonePairingEnabled: !env.desktopStackToken || env.desktopPhonePairing === true,
     email,
     logger: authLibraryLogger("auth.request.failed"),
     onEmailError,

@@ -86,16 +86,15 @@ export function PhonePairingSettings() {
   const [copiedLink, copyLink] = useCopyText();
 
   const effectiveMode: DesktopPhoneAccessMode = selectedMode ?? access?.mode ?? "off";
-  const effectiveHttpsDraft =
-    httpsDraft ?? access?.httpsOrigin ?? access?.suggestedHttpsOrigin ?? "";
+  const effectiveHttpsDraft = httpsDraft ?? access?.httpsOrigin ?? "";
 
   const updateAccess = useSave({
     save: async (config: DesktopPhoneAccessConfig) => {
       if (!bridge) return;
+      await bridge.update(config);
       if (config.mode === "off") {
         await revokeAllPairedPhones();
       }
-      await bridge.update(config);
       setSelectedMode(null);
       setHttpsError(null);
     },
@@ -218,7 +217,7 @@ export function PhonePairingSettings() {
                   size="default"
                   type="url"
                   aria-label={t`HTTPS server address`}
-                  placeholder={access.suggestedHttpsOrigin ?? "https://mac.tail1234.ts.net"}
+                  placeholder="https://mac.tail1234.ts.net"
                   value={effectiveHttpsDraft}
                   disabled={busy}
                   onChange={(event) => {
@@ -235,12 +234,31 @@ export function PhonePairingSettings() {
           ) : null}
         </SettingsRow>
 
-        {access.mode === "lan" && !access.lanOrigin ? (
+        {access.mode === "lan" && !access.reachableOrigin ? (
           <div className="px-4 py-3">
             <Notice tone="warning">
-              <Trans>
-                No local network IP was found. Connect this computer to Wi-Fi or Ethernet.
-              </Trans>
+              {access.lanOrigin ? (
+                <div className="flex items-center justify-between gap-3">
+                  <span>
+                    <Trans>
+                      Your computer joined a local network. Restart the local server to allow
+                      phones.
+                    </Trans>
+                  </span>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    disabled={busy}
+                    onClick={() => updateAccess.run({ mode: "lan" })}
+                  >
+                    <Trans>Restart server</Trans>
+                  </Button>
+                </div>
+              ) : (
+                <Trans>
+                  No local network IP was found. Connect this computer to Wi-Fi or Ethernet.
+                </Trans>
+              )}
             </Notice>
           </div>
         ) : null}

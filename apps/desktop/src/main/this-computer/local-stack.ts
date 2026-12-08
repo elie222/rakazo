@@ -873,6 +873,7 @@ export class LocalStackController extends StackLifecycle {
           ? {}
           : { RAKAZO_DESKTOP_STACK_TOKEN: this.currentStackToken }),
         RAKAZO_WEB_BIND: phoneNet.webBind,
+        RAKAZO_DESKTOP_PHONE_PAIRING: phoneNet.pairingEnabled ? "true" : "false",
         ...(phoneNet.extraAuthOrigins.length > 0
           ? { RAKAZO_EXTRA_AUTH_ORIGINS: phoneNet.extraAuthOrigins.join(",") }
           : {}),

@@ -6,7 +6,6 @@ import {
   buildPhoneAccessState,
   DEFAULT_PHONE_ACCESS,
   detectLanIpv4,
-  detectTailscaleHttpsOrigin,
   mergeCommaList,
   parsePhoneAccessConfig,
   phoneAccessStackEnv,
@@ -51,12 +50,14 @@ describe("desktop phone access config", () => {
       webBind: "127.0.0.1",
       extraAuthOrigins: [],
       allowedHosts: [],
+      pairingEnabled: false,
     });
 
     expect(phoneAccessStackEnv({ mode: "lan" }, "http://127.0.0.1:45173", "192.168.1.20")).toEqual({
       webBind: "0.0.0.0",
       extraAuthOrigins: ["http://192.168.1.20:45173"],
       allowedHosts: [],
+      pairingEnabled: true,
     });
 
     // Without a detected private LAN IP, LAN mode stays loopback-only.
@@ -64,6 +65,7 @@ describe("desktop phone access config", () => {
       webBind: "127.0.0.1",
       extraAuthOrigins: [],
       allowedHosts: [],
+      pairingEnabled: false,
     });
 
     expect(
@@ -76,6 +78,7 @@ describe("desktop phone access config", () => {
       webBind: "127.0.0.1",
       extraAuthOrigins: ["https://mac-mini.tail1234.ts.net"],
       allowedHosts: ["mac-mini.tail1234.ts.net"],
+      pairingEnabled: true,
     });
   });
 
@@ -92,32 +95,18 @@ describe("desktop phone access config", () => {
     ).toBe("192.168.1.42");
   });
 
-  it("detects running Tailscale MagicDNS origin when present", async () => {
-    const origin = await detectTailscaleHttpsOrigin(async () =>
-      JSON.stringify({ BackendState: "Running", Self: { DNSName: "mac-mini.tail1234.ts.net." } }),
-    );
-    expect(origin).toBe("https://mac-mini.tail1234.ts.net");
-
-    const stopped = await detectTailscaleHttpsOrigin(async () =>
-      JSON.stringify({ BackendState: "Stopped", Self: { DNSName: "mac-mini.tail1234.ts.net." } }),
-    );
-    expect(stopped).toBeNull();
-  });
-
   it("builds state accurately for each mode and merges comma lists", () => {
     expect(
       buildPhoneAccessState({
         config: { mode: "off" },
         localWebUrl: "http://127.0.0.1:45173",
         lanIp: "192.168.1.42",
-        suggestedHttpsOrigin: "https://mac-mini.tail1234.ts.net",
       }),
     ).toEqual({
       mode: "off",
       reachableOrigin: null,
       lanOrigin: "http://192.168.1.42:45173",
       httpsOrigin: null,
-      suggestedHttpsOrigin: "https://mac-mini.tail1234.ts.net",
       localPort: 45173,
     });
 

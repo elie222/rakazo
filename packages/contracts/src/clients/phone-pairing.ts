@@ -18,9 +18,7 @@ export interface DesktopPhoneAccessState {
   lanOrigin: string | null;
   /** Saved HTTPS origin when configured for away-from-home access. */
   httpsOrigin: string | null;
-  /** Best-effort Tailscale MagicDNS HTTPS origin detected on this host, if any. */
-  suggestedHttpsOrigin: string | null;
-  /** Loopback port the managed web server listens on, for `tailscale serve` or an HTTPS reverse proxy. */
+  /** Loopback port the managed web server listens on, for an HTTPS reverse proxy or tunnel. */
   localPort: number;
 }
 
