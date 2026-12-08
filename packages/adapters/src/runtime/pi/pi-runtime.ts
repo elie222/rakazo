@@ -1077,6 +1077,9 @@ export class PiAgentRuntime implements AgentRuntime {
             // still enforces canonical approved arguments, routes and idempotency.
             // A terminating result ends the resumed turn like the live one.
             let replayTerminated = false;
+            // Whether this resume answers a human pause (ask_user / takeover);
+            // the choice-reminder tail below only applies to those interactions.
+            let resumedAnsweredInteraction = false;
             const unresolved = new Set(unresolvedTurnCheckpointCalls(history as Message[]));
             if (restored.executionMode !== "sequential") {
               for (const message of [...history]) {
@@ -1114,6 +1117,7 @@ export class PiAgentRuntime implements AgentRuntime {
                 if (!tool) throw new Error("Pending checkpoint tool is no longer available");
                 const interaction =
                   call.id === restored.pendingToolCallId && ANSWERED_ON_RESUME.has(call.name);
+                if (interaction) resumedAnsweredInteraction = true;
                 let result: AgentToolResult<JsonValue | undefined>;
                 try {
                   signal.throwIfAborted();
@@ -1185,7 +1189,23 @@ export class PiAgentRuntime implements AgentRuntime {
                 deferredToolNames,
               );
               for (const id of runToolCallIds(replayed as Message[]).used) toolCallIds.used.add(id);
-              agent.state.messages.push(...replayed);
+              // A checkpoint saved by a run that loaded no thread history (for
+              // example a routine strategic-initiative check-in) owns only its
+              // own pause turn, so the history loaded on resume predates that
+              // turn. Appending it after the answered ask_user toolResult and
+              // then popping trailing historical replies leaves an already
+              // answered older user message as the final turn; the model then
+              // re-answers that stale message instead of the card choice
+              // (elie222/rakazo#8232). Put that pre-checkpoint history before
+              // the restored pause turn. Checkpoints that already represented
+              // the thread history keep the append path for intervening turns.
+              const historyPredatesCheckpoint =
+                (restored.historyMessageIds?.length ?? 0) === 0 && replayed.length > 0;
+              if (historyPredatesCheckpoint) {
+                agent.state.messages.unshift(...replayed);
+              } else {
+                agent.state.messages.push(...replayed);
+              }
               for (const message of addedHistory)
                 if (message.id) representedHistoryIds.add(message.id);
               for (const item of initialSteering) {
@@ -1204,10 +1224,38 @@ export class PiAgentRuntime implements AgentRuntime {
               }
               // A run cannot continue from an assistant message. What trails here is this
               // bot's own earlier reply, which the restored transcript already carries; a
-              // continue from its tool results would extend that old reply.
+              // continue from its tool results would extend that old reply. The unshift
+              // branch above keeps the answered choice toolResult at the tail; the push
+              // branch can still expose a historical user turn after this cleanup.
               for (let last = agent.state.messages.at(-1); isHistoryReply(last); ) {
                 agent.state.messages.pop();
                 last = agent.state.messages.at(-1);
+              }
+              // Alternative rakazo#8232 trigger: a regular card whose checkpoint already
+              // represented the earlier history replays turns that arrived while the card
+              // waited. After popping trailing historical replies, an intervening user
+              // message can be left as the final turn, so the model answers that newer
+              // message instead of the card choice. When the tail is not the answered
+              // ask_user result, carry the same choice text as the final user turn.
+              if (resumedAnsweredInteraction && !historyPredatesCheckpoint && replayed.length > 0) {
+                const tail = agent.state.messages.at(-1);
+                const endsOnAnsweredResult =
+                  tail?.role === "toolResult" &&
+                  typeof tail.toolName === "string" &&
+                  ANSWERED_ON_RESUME.has(tail.toolName);
+                if (!endsOnAnsweredResult) {
+                  const choiceText = (request.resumeToolResult?.content ?? [])
+                    .map((part) => part.text)
+                    .join("\n")
+                    .trim();
+                  if (choiceText) {
+                    agent.state.messages.push({
+                      role: "user",
+                      content: choiceText,
+                      timestamp: Date.now(),
+                    });
+                  }
+                }
               }
               toolWorkPendingFinal = true;
               await agent.continue();
