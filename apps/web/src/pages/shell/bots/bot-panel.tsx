@@ -49,6 +49,7 @@ import {
   VoiceRow,
 } from "./bot-settings-sections";
 import { InstructionSettings } from "./instruction-settings";
+import { MemorySuggestionsSection } from "./memory-suggestions-section";
 import { useMemberNotify } from "./use-member-notify";
 
 const ScratchpadSection = lazyComponent(() =>
@@ -740,6 +741,7 @@ export function BotSettings({
             <ScratchpadSection botId={bot.id} conversationMode={bot.conversationMode} />
           </Suspense>
         </ErrorBoundary>
+        <MemorySuggestionsSection key={bot.id} botId={bot.id} />
         <div className="mt-6" data-testid="bot-settings-advanced">
           <SectionHeading variant="label" className="flex min-h-6 items-center">
             <button

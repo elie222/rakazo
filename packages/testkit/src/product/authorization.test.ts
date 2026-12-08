@@ -594,6 +594,8 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["memory/update", { documentId: "missing-memory", content: "Nope" }],
       ["memory/exportMarkdown", {}],
       ["memory/remove"],
+      ["memory/suggestions", { botId: "missing-bot" }],
+      ["memory/reviewSuggestion", { suggestionId: "missing-suggestion", decision: "reject" }],
       ["memory/providerConfig"],
       ["memory/providers"],
       ["memory/connectProvider"],
