@@ -16,6 +16,7 @@ import {
   messageBypassesTakeoverWait,
   messageSteersRun,
   QUEUE_HOLDING_RUN_STATUSES,
+  runStatusSources,
   STOPPED_HELPER_RESULT,
   WAITING_ON_USER_RUN_STATUSES,
   WORKING_RUN_STATUSES,
@@ -122,6 +123,10 @@ describe("run state machine", () => {
     expect(isBackgroundRunTrigger("user")).toBe(false);
     expect(isBackgroundRunTrigger("routine")).toBe(false);
     expect(isBackgroundRunTrigger(null)).toBe(false);
+  });
+
+  it("lets every active run, and no finished one, be cancelled", () => {
+    expect(runStatusSources("cancelled").in).toEqual([...ACTIVE_RUN_STATUSES]);
   });
 
   it("rejects rewriting a completed run", () => {

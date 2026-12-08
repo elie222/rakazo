@@ -27,11 +27,6 @@ vi.mock("expo-audio", () => ({
   createAudioPlayer: vi.fn(),
   setAudioModeAsync: vi.fn(async () => undefined),
 }));
-vi.mock("expo-secure-store", () => ({
-  getItemAsync: vi.fn(),
-  setItemAsync: vi.fn(),
-  deleteItemAsync: vi.fn(),
-}));
 vi.mock("expo-speech", () => ({
   speak: vi.fn(),
   stop: vi.fn(async () => undefined),

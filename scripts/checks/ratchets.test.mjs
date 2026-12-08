@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, test } from "node:test";
+import { count as countDeadlineJoins } from "./ratchets/async/no-inline-deadline-signal.mjs";
 import { count as countFileLines } from "./ratchets/max-file-lines.mjs";
 import {
   formatBaseline,
@@ -11,12 +12,14 @@ import {
   repoFiles,
   report,
   scan,
+  slack,
   tighten,
   violations,
 } from "./ratchets.mjs";
 
 const rules = await loadRules();
-const found = scan(rules, repoFiles());
+const files = repoFiles();
+const found = scan(rules, files);
 
 test("counts source files above 1,000 lines", () => {
   const text = "line\n".repeat(1000);
@@ -26,6 +29,27 @@ test("counts source files above 1,000 lines", () => {
       { line: 1001, text: "1001 lines, limit 1000" },
     ]);
   }
+});
+
+test("flags a signal join that passes a timeout made earlier in the file", () => {
+  const text = [
+    "const timeout = AbortSignal.timeout(1000);",
+    "const signal = parent ? AbortSignal.any([parent, timeout]) : timeout;",
+    "const other = AbortSignal.any([parent, controller.signal]);",
+    "const property = AbortSignal.any([parent, options.timeout]);",
+    "const maybe = ms ? AbortSignal.timeout(ms) : undefined;",
+    "const joined = AbortSignal.any([parent, maybe]);",
+    "const typed: AbortSignal = AbortSignal.timeout(1000);",
+    "const withTyped = AbortSignal.any([parent, typed]);",
+    "const run = async () => {",
+    "  const inner = AbortSignal.timeout(1000);",
+    "  return AbortSignal.any([parent, inner]);",
+    "};",
+  ].join("\n");
+  assert.deepEqual(
+    countDeadlineJoins(text).map((hit) => hit.line),
+    [2, 6, 8, 11],
+  );
 });
 
 test("exempts tests and evals from the file line limit", () => {
@@ -52,6 +76,22 @@ for (const rule of rules) {
     throw failure;
   });
 
+  // A fixed violation left in the baseline would let a new one back in unnoticed.
+  test(`${rule.name}: baseline allows no more than the code has`, () => {
+    const loose = slack(readBaseline(rule), found.get(rule.name));
+    if (loose.length === 0) return;
+    const failure = new Error(
+      [
+        `${rule.name}: these baseline entries allow more than the code has. Run node scripts/checks/ratchets.mjs --tighten ${rule.name}`,
+        ...loose.map(
+          ({ file, allowed, current }) => `  ${file}: ${current} found, ${allowed} allowed`,
+        ),
+      ].join("\n"),
+    );
+    failure.stack = failure.message;
+    throw failure;
+  });
+
   test(`${rule.name}: baseline is sorted with one entry per line`, () => {
     const baseline = readBaseline(rule);
     for (const [file, allowed] of Object.entries(baseline)) {
@@ -65,6 +105,15 @@ for (const rule of rules) {
       readFileSync(rule.baselinePath, "utf8"),
       formatBaseline(baseline),
       "Run node scripts/checks/ratchets.mjs --tighten to rewrite it",
+    );
+  });
+
+  // A glob that matches nothing turns the rule off and reads as a clean run, so a typo in
+  // `include` has to fail here rather than pass for years.
+  test(`${rule.name}: include still matches a tracked file`, () => {
+    assert.ok(
+      files.some((file) => rule.matches(file)),
+      "no tracked file matches this rule's include globs any more",
     );
   });
 }
@@ -145,6 +194,21 @@ test("tighten lowers counts and drops clean or missing files, and never raises o
     { "src/old.ts": 2, "src/new.ts": 1 },
   );
   assert.deepEqual(tighten({ "src/old.ts": 1 }, hits.get("no-sleep")), { "src/old.ts": 1 });
+});
+
+test("slack lists entries above the current count, including gone and clean files", async () => {
+  const { hits } = await scanFixture();
+  assert.deepEqual(
+    slack(
+      { "src/old.ts": 3, "src/new.ts": 1, "src/clean.ts": 2, "src/gone.ts": 1 },
+      hits.get("no-sleep"),
+    ),
+    [
+      { file: "src/old.ts", allowed: 3, current: 2 },
+      { file: "src/clean.ts", allowed: 2, current: 0 },
+      { file: "src/gone.ts", allowed: 1, current: 0 },
+    ],
+  );
 });
 
 test("baselines are written with sorted keys, one entry per line", () => {

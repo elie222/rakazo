@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { count } from "./ratchets/no-rpc-error-in-catch.mjs";
+import { count } from "./ratchets/async/no-rpc-error-in-catch.mjs";
 
 const lines = (text) => count(text).map((hit) => hit.line);
 

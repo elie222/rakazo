@@ -1,5 +1,6 @@
 import type { MeetingCalendarService } from "@rakazo/adapters";
 import {
+  EXACT_MEETING_CALENDAR_CALLBACK_URL,
   MEETING_CALENDAR_CALLBACK_PATH,
   MOBILE_MEETING_CALENDAR_CALLBACK_URL,
 } from "@rakazo/contracts";
@@ -48,4 +49,11 @@ describe("mobile calendar authorization callback", () => {
     params.append("state", "mobile-other-state");
     expect((await fixture()(params)).status).toBe(400);
   });
+});
+
+it("hands Exact calendar authorization back to the registered app scheme", async () => {
+  const params = new URLSearchParams({ state: "exact-fixture-state", code: "fixture-code" });
+  const response = await fixture()(params);
+  expect(response.status).toBe(303);
+  expect(response.headers.get("location")).toBe(`${EXACT_MEETING_CALENDAR_CALLBACK_URL}?${params}`);
 });

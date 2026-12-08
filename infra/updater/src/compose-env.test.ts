@@ -213,7 +213,7 @@ function piEnvKeys(): string[] {
   return names.map((match) => match[1] ?? "");
 }
 
-function expectedKeys(service: "api" | "worker"): string[] {
+function expectedKeys(service: "api" | "worker", production = false): string[] {
   const keys = new Set([
     ...scanEnvReads(SOURCES[service]),
     ...piEnvKeys(),
@@ -222,6 +222,7 @@ function expectedKeys(service: "api" | "worker"): string[] {
   ]);
   for (const key of Object.keys(NOT_PASSED)) keys.delete(key);
   for (const key of DENIED[service]) keys.delete(key);
+  if (!production) keys.delete("USER_DEVICE_FORWARD_ORIGIN");
   return [...keys].sort();
 }
 
@@ -275,7 +276,8 @@ describe("api and worker environment allowlists", () => {
       for (const service of ["api", "worker"] as const) {
         for (const file of files) expect(loadServices(file)[service]?.env_file).toBeUndefined();
         const keys = Object.keys(stackEnvironment(files, service)).sort();
-        expect({ service, keys }).toEqual({ service, keys: expectedKeys(service) });
+        const expected = expectedKeys(service, files.includes("docker-compose.prod.yml"));
+        expect({ service, keys }).toEqual({ service, keys: expected });
       }
     },
   );

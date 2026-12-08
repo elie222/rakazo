@@ -7,17 +7,7 @@ import { act } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { createQueryRoot as createRoot } from "../../lib/query/query-root.test-support";
 
-vi.mock("@lingui/react/macro", () => {
-  const t = (strings: TemplateStringsArray, ...values: unknown[]) =>
-    strings.flatMap((part, index) => [part, values[index] ?? ""]).join("");
-  return {
-    useLingui: () => ({ t, i18n: { locale: "en" } }),
-    Trans: ({ children }: { children?: ReactNode }) => children,
-    Plural: ({ value, one, other }: { value: number; one: string; other: string }) => (
-      <>{value === 1 ? one : other}</>
-    ),
-  };
-});
+const toastError = vi.hoisted(() => vi.fn());
 vi.mock("@rakazo/ui-web", () => {
   const Button = ({
     variant: _variant,
@@ -29,6 +19,8 @@ vi.mock("@rakazo/ui-web", () => {
   const Container = ({ children }: { children?: ReactNode }) => <div>{children}</div>;
   return {
     Button,
+    cn: (...classes: unknown[]) => classes.filter(Boolean).join(" "),
+    toast: { error: toastError },
     Skeleton: (props: ComponentProps<"div">) => <div {...props} />,
     SectionHeading: Container,
     Card: Container,
@@ -248,7 +240,7 @@ it("opens the billing portal of the window's space, and says so when it cannot",
     button(container, "Manage").click();
     await flush();
   });
-  expect(container.querySelector('[role="alert"]')?.textContent).toBe("Could not open billing");
+  expect(toastError).toHaveBeenCalledExactlyOnceWith("Could not open billing");
   expect(button(container, "Manage").disabled).toBe(false);
 
   portalFails = false;
@@ -257,7 +249,7 @@ it("opens the billing portal of the window's space, and says so when it cannot",
     await flush();
   });
   expect(assign).toHaveBeenCalledExactlyOnceWith("about:blank#portal");
-  expect(container.querySelector('[role="alert"]')).toBeNull();
+  expect(toastError).toHaveBeenCalledOnce();
   expect(requests.filter(({ url }) => url.endsWith("/billing/portal"))).toEqual([
     expect.objectContaining({ spaceId: "space-a" }),
     expect.objectContaining({ spaceId: "space-a" }),

@@ -1,17 +1,31 @@
 import { createHash } from "node:crypto";
 import type { MessagingInboundAttachment } from "@rakazo/adapter-kit";
 import type { InboundEmail } from "@rakazo/adapters";
-import { INBOUND_EMAIL_MAX_BYTES, readInboundEmail } from "@rakazo/adapters";
+import {
+  INBOUND_EMAIL_MAX_BYTES,
+  ownerChatThreadId,
+  readInboundEmail,
+  storedRoutinesStartedBy,
+} from "@rakazo/adapters";
 import type { RoutineEmailSenders } from "@rakazo/contracts";
 import { ATTACHMENT_MAX_COUNT } from "@rakazo/contracts";
-import { AttachmentValidationError, sanitizeMessagingLabel } from "@rakazo/core";
+import type { EventFieldValue, RoutineEvent } from "@rakazo/core";
+import {
+  AttachmentValidationError,
+  INBOUND_ROUTINE_MAX,
+  sanitizeMessagingLabel,
+} from "@rakazo/core";
 import { hasValidBearerToken } from "@rakazo/core/node/secrets-guard";
 import type { EmailAttachment, ThreadEvents } from "@rakazo/db";
 import {
   appendEventInTransaction,
+  assertBotChatOpen,
+  ChatMovedError,
   createThreadMessageInTransaction,
+  isPrivateBot,
   isUniqueViolation,
   SpaceDeletionInProgressError,
+  spacePaused,
   storedEmailAttachments,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
@@ -22,7 +36,7 @@ import {
   ownerEmailPrompt,
 } from "../messaging/inbound-delivery.prompt.js";
 import type { WebhookDeps } from "../webhooks/webhook-inbound.js";
-import { deliverWebhookEvent } from "../webhooks/webhook-inbound.js";
+import { deliverWebhookEvent, inboundRoutineOwnerWhere } from "../webhooks/webhook-inbound.js";
 
 export const INBOUND_EMAIL_PATH = "/api/v1/email/inbound";
 
@@ -43,10 +57,28 @@ export type EmailInboundDeps = Pick<WebhookDeps, "prisma" | "jobs"> & {
   readEmail?: (raw: Uint8Array) => Promise<InboundEmail>;
 };
 
+/** A mail as a routine's condition reads it, with the fields `ROUTINE_EVENT_FIELDS.email` names. */
+function emailRoutineEvent(email: InboundEmail, from: string, address: string): RoutineEvent {
+  const fields: Record<string, EventFieldValue | EventFieldValue[]> = {
+    // A whole address or a whole domain, as `emailSenders` tells the owner from their domain.
+    from: [address, domainOf(address)],
+    subject: email.subject,
+    // In-Reply-To and References both count: either says which message it answers.
+    reply: email.references.length > 0,
+    authenticated: email.authenticated,
+    attachments: email.attachments.some((file) => !file.inline),
+  };
+  return {
+    text: `${from}\n${email.subject}\n${email.text}`,
+    field: (name) => (Object.hasOwn(fields, name) ? fields[name] : undefined),
+  };
+}
+
 /**
  * A mail relay posts each message raw, once per envelope recipient, with the
  * recipient in `?to=`. Mail for a bot is saved to its inbox; anything else is
- * accepted and dropped, so the relay never retries or bounces it.
+ * accepted and dropped, so the relay never retries or bounces it. Mail for a paused
+ * Space is the exception: the relay keeps it and tries again once the Space resumes.
  */
 export function mountEmailInboundRoute(app: Hono, deps: EmailInboundDeps) {
   app.post(INBOUND_EMAIL_PATH, async (c) => {
@@ -70,6 +102,12 @@ export async function receiveBotEmail(deps: EmailInboundDeps, recipient: string,
     getLogger().info("inbound email dropped", { reason, ...dropped });
     return { ok: true as const, ignored: reason };
   };
+  // A pause is temporary (a Space moving between servers, an operator's hold), so its mail waits
+  // with the relay rather than being lost.
+  const paused = () => {
+    getLogger().info("inbound email deferred", { reason: "space paused", ...dropped });
+    return { retry: true as const };
+  };
   const target = recipientName(recipient, deps.domain);
   if (!target) return ignored("not this server's domain");
 
@@ -82,14 +120,19 @@ export async function receiveBotEmail(deps: EmailInboundDeps, recipient: string,
           spaceId: true,
           userId: true,
           archivedAt: true,
+          conversationMode: true,
           thread: { select: { id: true } },
+          space: { select: { pausedAt: true } },
         },
       },
     },
   });
   const bot = claimed?.bot;
   if (!bot || bot.archivedAt || !bot.thread) return ignored("no such bot");
+  // On a bot that gives each member a private chat, the owner's mail reaches their own one.
+  const thread = { id: await ownerChatThreadId(deps.prisma, { ...bot, thread: bot.thread }) };
   dropped.botId = bot.id;
+  if (bot.space.pausedAt) return paused();
   // A routine takes the owner's address as given: it starts only that owner's own bot, and servers
   // without email verify no one. Mail that starts the bot with no routine needs it confirmed.
   const owner = await deps.prisma.user.findUnique({
@@ -148,37 +191,56 @@ export async function receiveBotEmail(deps: EmailInboundDeps, recipient: string,
           ? ["domain"]
           : [];
   // Filtered in the query, so routines this sender cannot start never crowd out ones it can.
-  const matched = allowed.length
+  const candidates = allowed.length
     ? await deps.prisma.routine.findMany({
         where: {
           botId: bot.id,
           spaceId: bot.spaceId,
           // The run acts as the bot's owner, so only their own routines may ride on it.
-          userId: bot.userId,
+          ...inboundRoutineOwnerWhere(bot.userId, thread.id),
           active: true,
           emailSenders: { in: allowed },
         },
         select: {
+          id: true,
           name: true,
           prompt: true,
           modelProvider: true,
           modelId: true,
           thinkingLevel: true,
+          eventFilters: true,
+          memberUserId: true,
         },
         orderBy: { updatedAt: "desc" },
-        take: 5,
       })
     : [];
+  // A routine that asks for certain words starts only on mail that has them: narrowed before the
+  // cap for the same reason.
+  const matched = storedRoutinesStartedBy(
+    candidates,
+    "email",
+    emailRoutineEvent(email, `${email.from.name} <${sender}>`, sender),
+    INBOUND_ROUTINE_MAX,
+  );
+  // Mail a routine was waiting for, but without what it asks for: it starts nothing at all, or a
+  // mailbox rule that forwards everything would still start the bot on every message.
+  const noWords = candidates.length > 0 && matched.length === 0;
   // Without a routine, the owner's own mail to the bot starts it, as a chat message would: only
   // from an address they confirmed, and only sent to the bot, not copied on mail for someone else.
   const ownerMessage =
-    !notOwnerWords && sender === ownerEmail && owner?.emailVerified === true && named(email.to);
+    candidates.length === 0 &&
+    !notOwnerWords &&
+    sender === ownerEmail &&
+    owner?.emailVerified === true &&
+    named(email.to);
   const starts = matched.length > 0 || ownerMessage;
 
   // Every message is saved, whoever sent it: sign-up codes and receipts come from strangers. The
-  // daily cap stops only a flood of mail that starts nothing, never the owner's own.
+  // daily cap stops only a flood of mail that starts nothing, never mail that starts the bot.
   // A signed message replayed or BCC'd to the bot is real mail, but not mail for this bot: its
   // codes and links could be someone else's, so it is saved as unverified.
+  // Reading the mail takes a while; a pause that landed meanwhile still defers it.
+  if (await spacePaused(deps.prisma, bot.spaceId)) return paused();
   const saved = await saveToInbox(deps, bot, email, email.from, {
     capped: !starts,
     verified: email.authenticated && addressed,
@@ -191,14 +253,17 @@ export async function receiveBotEmail(deps: EmailInboundDeps, recipient: string,
   if (!saved) return ignored("inbox full");
   if (!starts) {
     // BCC'd mail never starts anything whatever its signature, so it never earns a note either.
-    if (!email.authenticated && sender === ownerEmail && addressed) {
+    // Neither does mail that only lacked a routine's words: its signature kept nothing from starting.
+    if (!noWords && !email.authenticated && sender === ownerEmail && addressed) {
       await noteUnverifiedOwnerMail(
         deps,
-        { id: bot.id, spaceId: bot.spaceId, threadId: bot.thread.id },
+        { id: bot.id, spaceId: bot.spaceId, threadId: thread.id },
         target,
       );
     }
-    const reason = (sender === ownerEmail ? notOwnerWords : ineligible) ?? "sender not allowed";
+    const reason = noWords
+      ? "no routine words"
+      : ((sender === ownerEmail ? notOwnerWords : ineligible) ?? "sender not allowed");
     getLogger().info("inbound email saved without a run", {
       reason,
       ...(email.unauthenticatedReason
@@ -235,7 +300,11 @@ export async function receiveBotEmail(deps: EmailInboundDeps, recipient: string,
 
   return deliverWebhookEvent(
     deps,
-    { bot: { id: bot.id, spaceId: bot.spaceId, userId: bot.userId }, threadId: bot.thread.id },
+    {
+      bot: { id: bot.id, spaceId: bot.spaceId, userId: bot.userId },
+      threadId: thread.id,
+      memberUserId: isPrivateBot(bot) ? bot.userId : null,
+    },
     {
       prompt,
       attachmentBlocks: artifacts.map(({ id, name, mimeType, size }) => ({
@@ -248,6 +317,7 @@ export async function receiveBotEmail(deps: EmailInboundDeps, recipient: string,
       routines: matched,
       source: "email",
       idempotencyKey: email.key,
+      ownerChat: true,
     },
   ).catch((error: unknown) => {
     if (error instanceof SpaceDeletionInProgressError) return ignored("space being deleted");
@@ -272,10 +342,39 @@ async function saveToInbox(
   options: { capped: boolean; verified: boolean; keepFiles: boolean; standalone: boolean },
 ): Promise<{ id: string; files: InboxFile[] } | null> {
   const where = { botId_key: { botId: bot.id, key: email.key } };
-  const select = { id: true, attachments: true } as const;
+  const select = {
+    id: true,
+    attachments: true,
+    fromAddress: true,
+    fromName: true,
+    subject: true,
+    text: true,
+  } as const;
+  type Saved = { id: string; attachments: unknown } & Record<
+    "fromAddress" | "fromName" | "subject" | "text",
+    string
+  >;
   const found = await deps.prisma.botEmailMessage.findUnique({ where, select });
   // A copy that did not name the bot is saved without its files; one that has earned them adds them.
-  const saved = async (row: { id: string; attachments: unknown }, stored?: InboxFile[]) => {
+  const saved = async (row: Saved, stored?: InboxFile[]) => {
+    // A copy that has earned the whole body replaces the cut one an earlier copy saved. The
+    // searched fields are sealed and indexed together, so they are written together.
+    if (
+      options.keepFiles &&
+      email.wholeText !== row.text &&
+      (row.text === email.text ||
+        (email.previousText !== undefined && row.text === email.previousText))
+    ) {
+      await deps.prisma.botEmailMessage.update({
+        where: { id: row.id },
+        data: {
+          fromAddress: row.fromAddress,
+          fromName: row.fromName,
+          subject: row.subject,
+          text: email.wholeText,
+        },
+      });
+    }
     const files = storedEmailAttachments(row);
     // Inline-only mail can have a saved empty list. An unreadable list cannot be replaced.
     const emptyList = Array.isArray(row.attachments) && row.attachments.length === 0;
@@ -322,7 +421,8 @@ async function saveToInbox(
         to: email.to.slice(0, LIST_STORED_MAX),
         cc: email.cc.slice(0, LIST_STORED_MAX),
         subject: email.subject.slice(0, HEADER_MAX_CHARS),
-        text: email.text,
+        // Storage the owner pays for, as files are: kept whole for the same senders.
+        text: options.keepFiles ? email.wholeText : email.text,
         attachments: files,
       },
       select,
@@ -406,34 +506,41 @@ async function noteUnverifiedOwnerMail(
   const due = new Date(Date.now() - UNVERIFIED_NOTICE_INTERVAL_MS);
   const blocks = [{ kind: "meta" as const, text: UNVERIFIED_OWNER_MAIL_NOTE }];
   // The claim and the note commit together: instances receiving copies at once post one note,
-  // and a note that fails to save leaves the day's slot free for the next message.
-  const seq = await deps.prisma.$transaction(async (tx) => {
-    const claimed = await tx.botEmailAddress.updateMany({
-      where: {
-        name,
+  // and a note that fails to save, or whose chat the bot's mode just hid, leaves the day's slot
+  // free for the next message.
+  const seq = await deps.prisma
+    .$transaction(async (tx) => {
+      const claimed = await tx.botEmailAddress.updateMany({
+        where: {
+          name,
+          botId: bot.id,
+          OR: [{ unverifiedNoticeAt: null }, { unverifiedNoticeAt: { lt: due } }],
+        },
+        data: { unverifiedNoticeAt: new Date() },
+      });
+      if (claimed.count !== 1) return undefined;
+      const message = await createThreadMessageInTransaction(tx, {
+        threadId: bot.threadId,
         botId: bot.id,
-        OR: [{ unverifiedNoticeAt: null }, { unverifiedNoticeAt: { lt: due } }],
-      },
-      data: { unverifiedNoticeAt: new Date() },
+        role: "system",
+        blocks,
+        // The owner should see it even while away from the bot's chat.
+        markUnread: true,
+      });
+      await assertBotChatOpen(tx, bot.threadId);
+      const event = await appendEventInTransaction(tx, {
+        spaceId: bot.spaceId,
+        threadId: bot.threadId,
+        botId: bot.id,
+        type: "thread.message.created",
+        payload: { messageId: message.id, role: "system", blocks },
+      });
+      return event.seq;
+    })
+    .catch((error: unknown) => {
+      if (error instanceof ChatMovedError) return undefined;
+      throw error;
     });
-    if (claimed.count !== 1) return undefined;
-    const message = await createThreadMessageInTransaction(tx, {
-      threadId: bot.threadId,
-      botId: bot.id,
-      role: "system",
-      blocks,
-      // The owner should see it even while away from the bot's chat.
-      markUnread: true,
-    });
-    const event = await appendEventInTransaction(tx, {
-      spaceId: bot.spaceId,
-      threadId: bot.threadId,
-      botId: bot.id,
-      type: "thread.message.created",
-      payload: { messageId: message.id, role: "system", blocks },
-    });
-    return event.seq;
-  });
   if (seq !== undefined) await deps.events.notify(bot.threadId, seq);
 }
 

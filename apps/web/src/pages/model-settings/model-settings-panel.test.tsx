@@ -9,11 +9,9 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { useSpaceQueries } from "../../lib/query/query";
 import { createQueryRoot } from "../../lib/query/query-root.test-support";
 
-vi.mock("@lingui/react/macro", () => ({
-  useLingui: () => ({ t: (strings: TemplateStringsArray) => strings.join("") }),
-  Trans: ({ children }: { children: ReactNode }) => children,
-}));
+const toast = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn() }));
 vi.mock("@rakazo/ui-web", () => ({
+  toast,
   Button: ({ children, onClick }: { children: ReactNode; onClick?: () => void }) => (
     <button type="button" onClick={onClick}>
       {children}
@@ -96,7 +94,7 @@ it("keeps showing what was saved when reading the connections again fails", asyn
   await vi.waitFor(() => expect(button("Edit")).toBeDefined());
   await act(async () => button("Edit")?.click());
   await act(async () => button("Save")?.click());
-  await vi.waitFor(() => expect(host.querySelector('[role="status"]')?.textContent).toBe("Saved."));
+  await vi.waitFor(() => expect(toast.success).toHaveBeenCalledWith("Saved"));
 
   expect(client.models.saveModelSettings).toHaveBeenCalledWith({
     credentialId: "connection-1",

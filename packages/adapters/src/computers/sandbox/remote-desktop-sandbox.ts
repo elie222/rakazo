@@ -47,6 +47,13 @@ import {
   isSandboxUnsafeStopError,
   sandboxNotFoundError,
 } from "./sandbox-errors.js";
+import {
+  ARCHIVE_TOLERATED_ERRORS,
+  FIND_ENTRY_FORMAT,
+  grepLineEndings,
+  parseFindEntries,
+  VANISHED_ENTRY_ERROR,
+} from "./workspace-shell.js";
 
 const DISPLAY_START = 20;
 /** The page tools are optional, so a stalled download gives up as Boat's and Daytona's do. */
@@ -86,6 +93,8 @@ export interface RemoteDesktop {
   readSize?(): Promise<ComputerSize | undefined>;
   setTimeout(timeoutMs: number): Promise<void>;
   getHost(port: number): string;
+  /** For a provider that publishes no host: the proxy reaches each screen port through this. */
+  tunnel?: { url(port: number): string; headers: Record<string, string> };
   commands: {
     run(
       command: string,
@@ -101,6 +110,39 @@ export interface RemoteDesktop {
       files: Array<{ path: string; data: ArrayBuffer }>,
       options: { signal?: AbortSignal },
     ): Promise<unknown>;
+  };
+}
+
+/** Lists a folder with `find` for a provider whose API has no file listing. */
+export async function listRemoteEntries(
+  run: (command: string) => Promise<CommandResult>,
+  path: string,
+): Promise<EntryInfo[]> {
+  const result = await run(
+    `find ${shellQuote(path)} -mindepth 1 -maxdepth 1 -printf '${FIND_ENTRY_FORMAT}'`,
+  );
+  if (result.exitCode !== 0) throw new Error(result.stderr.trim() || `cannot list ${path}`);
+  return parseFindEntries(result.stdout).map((entry) => ({
+    name: entry.path,
+    type: entry.type === "f" ? "file" : entry.type === "d" ? "dir" : "other",
+    size: entry.size,
+    mode: entry.mode,
+  }));
+}
+
+/** A file's size and mode from `stat`, for a provider whose API has no file info. */
+export async function remoteEntryInfo(
+  run: (command: string) => Promise<CommandResult>,
+  path: string,
+): Promise<EntryInfo> {
+  const result = await run(`stat -L -c '%s %a' -- ${shellQuote(path)}`);
+  if (result.exitCode !== 0) throw new Error(result.stderr.trim() || `no such file: ${path}`);
+  const [size, mode] = result.stdout.trim().split(" ");
+  return {
+    name: path.split("/").at(-1) ?? path,
+    type: "file",
+    size: Number(size),
+    mode: Number.parseInt(mode ?? "0", 8),
   };
 }
 
@@ -188,8 +230,13 @@ export class RemoteDesktopSandboxProvider extends LinuxDesktopSandbox implements
     },
     runWithInput: (computer, command, input, timeoutMs, context) =>
       this.runWithPrivateInput(computer, command, input, timeoutMs, context),
-    screenUrl: async (computer, port) =>
-      `https://${(await this.box(computer)).getHost(port)}/vnc.html`,
+    screenUrl: async (computer, port) => {
+      const box = await this.box(computer);
+      // The host only names the screen inside the tunnel; without one it reaches nothing.
+      return box.tunnel
+        ? `http://screen.invalid:${port}/vnc.html`
+        : `https://${box.getHost(port)}/vnc.html`;
+    },
   });
   private readonly boxes = new Map<string, RemoteDesktop>();
   private readonly connections = new Map<string, Promise<RemoteDesktop>>();
@@ -528,7 +575,9 @@ export class RemoteDesktopSandboxProvider extends LinuxDesktopSandbox implements
   ): AsyncIterable<ProcessEvent> {
     const request = onBotScreen(requested, context, DISPLAY_START);
     const result = await this.run(computer, sandboxCommandArgv(request).map(shellQuote).join(" "), {
-      cwd: workspaceCwd(REMOTE_WORKSPACE, request.cwd, ["/home/user"]),
+      cwd: request.outsideWorkspace
+        ? "/tmp"
+        : workspaceCwd(REMOTE_WORKSPACE, request.cwd, ["/home/user"]),
       envs: request.env,
       signal: context.signal,
       timeoutMs: boundedSandboxCommandTimeoutMs(request.timeoutMs),
@@ -562,7 +611,12 @@ export class RemoteDesktopSandboxProvider extends LinuxDesktopSandbox implements
   private withTrafficAccess<T extends { url: string | null }>(
     computer: ComputerRef,
     session: T,
-  ): T & { headers?: Record<string, string> } {
+  ): T & { headers?: Record<string, string>; tunnel?: string } {
+    const tunnel = this.boxes.get(sandboxId(computer))?.tunnel;
+    if (tunnel && session.url) {
+      const port = Number(new URL(session.url).port);
+      return { ...session, tunnel: tunnel.url(port), headers: tunnel.headers };
+    }
     const header = this.config.trafficAccessHeader;
     if (!header) return session;
     const token = this.boxes.get(sandboxId(computer))?.trafficAccessToken;
@@ -861,14 +915,6 @@ function extendEveryMs(): number {
   return Math.min(60_000, sandboxIdleMs() / 3);
 }
 
-/** tar reports these for a file that vanished or changed while it was archived. */
-const ARCHIVE_TOLERATED_ERRORS = [
-  "No such file or directory",
-  "File removed before we read it",
-  "file changed as we read it",
-  "Exiting with failure status due to previous errors",
-];
-
 /**
  * Writes the files a save keeps as a gzipped pax tar split into numbered parts beside `archive`,
  * and prints how many parts there are. tar stores hard links as files and never selects a
@@ -879,16 +925,14 @@ export function archiveRemoteWorkspaceCommand(
   archive: string,
   workspace = REMOTE_WORKSPACE,
 ): string {
-  const tolerated = ARCHIVE_TOLERATED_ERRORS.map((error) => `-e ${shellQuote(`${error}$`)}`).join(
-    " ",
-  );
+  const tolerated = grepLineEndings(ARCHIVE_TOLERATED_ERRORS);
   return [
     `archive=${archive}`,
     // Archives an interrupted export left behind.
     `find /tmp -maxdepth 1 -name '${path.posix.basename(REMOTE_ARCHIVE_PREFIX)}*' -mmin +60 -delete 2>/dev/null`,
     `cd ${shellQuote(workspace)} || exit 2`,
     // An entry that vanishes mid-walk, as a bot's own command can remove one, is left out.
-    `${workspaceSaveFindCommand()} -print0 > "$archive.list" 2> "$archive.find-errors" || { [ $? -eq 1 ] && ! grep -qv -e ${shellQuote("No such file or directory$")} "$archive.find-errors"; } || exit 2`,
+    `${workspaceSaveFindCommand()} -print0 > "$archive.list" 2> "$archive.find-errors" || { [ $? -eq 1 ] && ! grep -qv ${grepLineEndings([VANISHED_ENTRY_ERROR])} "$archive.find-errors"; } || exit 2`,
     "set -o pipefail",
     // tar's own status tells a vanished file (1, or 2 with only tolerated errors) from a failure.
     `{ tar --create --format=pax --null --no-recursion --hard-dereference --files-from="$archive.list" --file=- 2> "$archive.errors"; echo $? > "$archive.status"; } | gzip -1 | split -b ${REMOTE_ARCHIVE_PART_BYTES} -d -a 4 - "$archive.part." || exit 1`,

@@ -110,7 +110,7 @@ export function pagesRoutes(ctx: RouterContext) {
         ),
       ),
       pin: authed.pages.pin.handler(({ context, input }) =>
-        pinPage(deps.prisma, context.actor, input.pageId, input.pinned),
+        pinPage(deps.prisma, context.actor, input.pageId, input.pinned, deps.events),
       ),
       setChatUpdates: authed.pages.setChatUpdates.handler(({ context, input }) =>
         setPageChatUpdates(deps.prisma, context.actor, input.pageId, input.chatUpdates),

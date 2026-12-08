@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { i18n } from "@lingui/core";
 import type { UsageBreakdown, UsageDateRange } from "@rakazo/contracts";
 import { deferred, flush } from "@rakazo/core/test-async";
 import type * as UiWeb from "@rakazo/ui-web";
@@ -7,17 +8,8 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type * as QueryModule from "../../lib/query/query";
-
-vi.mock("@lingui/react/macro", () => ({
-  useLingui: () => ({
-    t: (strings: TemplateStringsArray, ...values: unknown[]) =>
-      strings.reduce((text, part, index) => `${text}${values[index - 1] ?? ""}${part}`),
-    i18n: { locale: "en" },
-  }),
-  Trans: ({ children }: { children: ReactNode }) => children,
-}));
 
 vi.mock("@rakazo/ui-web", async (importOriginal) => ({
   Field: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
@@ -29,9 +21,12 @@ vi.mock("@rakazo/ui-web", async (importOriginal) => ({
   SectionHeading: (await importOriginal<typeof UiWeb>()).SectionHeading,
   ToggleGroup: (await importOriginal<typeof UiWeb>()).ToggleGroup,
   ToggleGroupItem: (await importOriginal<typeof UiWeb>()).ToggleGroupItem,
+  Spinner: (await importOriginal<typeof UiWeb>()).Spinner,
+  cn: (await importOriginal<typeof UiWeb>()).cn,
 }));
 
 const breakdown = vi.hoisted(() => ({ fetch: vi.fn() }));
+const ownSpaces = vi.hoisted(() => ({ list: [{ id: "space-a", name: "Home" }] }));
 const catalog = vi.hoisted(() => ({
   entries: [] as { provider: string; id: string; label: string; providerName?: string }[] | Error,
   imageModels: [] as Array<{ provider: string; modelId: string; label: string }>,
@@ -40,6 +35,14 @@ const catalog = vi.hoisted(() => ({
 vi.mock("../../lib/query/query", async (importOriginal) => ({
   ...(await importOriginal<typeof QueryModule>()),
   useSpaceQueries: () => ({
+    spaces: {
+      list: {
+        queryOptions: () => ({
+          queryKey: ["spaces-list"],
+          queryFn: async () => ({ spaces: ownSpaces.list }),
+        }),
+      },
+    },
     models: {
       list: {
         queryOptions: () => ({
@@ -80,7 +83,13 @@ vi.mock("../../lib/query/query", async (importOriginal) => ({
 
 import { UsageSettingsPanel } from "./UsageSettingsPanel";
 
-type Input = { botId?: string; provider?: string; model?: string; range: UsageDateRange };
+type Input = {
+  spaceId?: string;
+  botId?: string;
+  provider?: string;
+  model?: string;
+  range: UsageDateRange;
+};
 
 const point = (modelCalls: number, totalTokens: number, costUsd: number | null) => ({
   modelCalls,
@@ -185,6 +194,11 @@ async function renderPanel(
   };
 }
 
+beforeEach(() => {
+  i18n.loadAndActivate({ locale: "en", messages: {} });
+  i18n.loadAndActivate({ locale: "en", messages: {} });
+});
+
 afterEach(() => {
   document.body.replaceChildren();
 });
@@ -263,6 +277,28 @@ it("shows every bot's usage first, then narrows it by bot, model and date range"
   }
 });
 
+it("breaks the account's usage down by Space only once there are two", async () => {
+  const single = await renderPanel();
+  try {
+    expect(single.container.querySelector('[aria-label="Space"]')).toBeNull();
+  } finally {
+    await single.unmount();
+  }
+  ownSpaces.list = [
+    { id: "space-a", name: "Home" },
+    { id: "space-b", name: "Acme team" },
+  ];
+  const panel = await renderPanel();
+  try {
+    expect(breakdown.fetch).toHaveBeenLastCalledWith({ range: "30d" });
+    await panel.choose("Space", "Acme team");
+    expect(breakdown.fetch).toHaveBeenLastCalledWith({ range: "30d", spaceId: "space-b" });
+  } finally {
+    ownSpaces.list = [{ id: "space-a", name: "Home" }];
+    await panel.unmount();
+  }
+});
+
 it("goes back to all bots when the chosen bot has no usage in the new range", async () => {
   const panel = await renderPanel();
   try {
@@ -288,7 +324,7 @@ it("does not show the previous selection's numbers while the next one loads", as
     breakdown.fetch.mockImplementation(() => pending.promise);
     await panel.pick("Today");
     expect(panel.totals()).toEqual(["—", "—", "—"]);
-    expect(panel.container.textContent).toContain("Loading usage…");
+    expect(panel.container.querySelector('[aria-label="Loading usage…"]')).not.toBeNull();
     // The filters stay usable from the last result.
     expect(await panel.options("Bot")).toEqual(["All bots", "Alpha", "Old bot (deleted)"]);
     await act(async () => pending.resolve(usageFor({ range: "today" })));

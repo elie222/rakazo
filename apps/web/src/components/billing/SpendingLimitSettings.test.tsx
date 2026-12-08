@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { i18n } from "@lingui/core";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ComponentProps, ReactNode } from "react";
 import { act } from "react";
@@ -16,17 +17,7 @@ vi.mock("../../lib/query/rpc", () => ({
   selectedSpaceId: () => null,
 }));
 vi.mock("../../lib/locale/relative-time", () => ({ formatRelativeTime: () => "2h ago" }));
-vi.mock("@lingui/react/macro", () => {
-  const t = (parts: TemplateStringsArray, ...values: unknown[]) =>
-    parts.reduce(
-      (text, part, index) => text + part + (index < values.length ? values[index] : ""),
-      "",
-    );
-  return {
-    useLingui: () => ({ t, i18n: { locale: "en-US" } }),
-    Trans: ({ children }: { children: ReactNode }) => children,
-  };
-});
+const toast = vi.hoisted(() => ({ error: vi.fn() }));
 vi.mock("@rakazo/ui-web", async () => {
   const { createContext, useContext } = await import("react");
   type Choice = {
@@ -36,6 +27,7 @@ vi.mock("@rakazo/ui-web", async () => {
   };
   const Choices = createContext<Choice | null>(null);
   return {
+    toast,
     Input: (props: ComponentProps<"input">) => <input {...props} />,
     Button: ({
       variant: _variant,
@@ -72,6 +64,7 @@ vi.mock("@rakazo/ui-web", async () => {
 import { SpendingLimitSettings } from "./SpendingLimitSettings";
 
 beforeEach(() => {
+  i18n.loadAndActivate({ locale: "en-US", messages: {} });
   vi.resetAllMocks();
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   rpcMock.spendingLimit.payments.mockResolvedValue([]);
@@ -142,8 +135,7 @@ it("removes a limit, and keeps the form when a save fails", async () => {
   await act(async () => button(container, "Edit").click());
   rpcMock.spendingLimit.set.mockRejectedValueOnce(new TypeError("Failed to fetch"));
   await act(async () => button(container, "Remove").click());
-  expect(container.textContent).toContain("Could not reach the server");
-  expect(container.querySelector('[role="alert"]')?.textContent).toBe("Could not reach the server");
+  expect(toast.error).toHaveBeenCalledWith("Could not reach the server");
   expect(container.querySelector('input[aria-label="Amount"]')).not.toBeNull();
   rpcMock.spendingLimit.set.mockResolvedValue({ limit: null, spent: 0, shown: true });
   await act(async () => button(container, "Remove").click());

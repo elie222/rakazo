@@ -5,8 +5,15 @@ import type {
   ProductAnalytics,
   TransactionalEmailProvider,
 } from "@rakazo/adapter-kit";
-import { LAST_SIGN_IN_COOKIE, PartnerClickId, SignupAttribution } from "@rakazo/contracts";
 import {
+  AnalyticsVisitorId,
+  EXACT_SIGN_IN_CALLBACK_URL,
+  LAST_SIGN_IN_COOKIE,
+  PartnerClickId,
+  SignupAttribution,
+} from "@rakazo/contracts";
+import {
+  analyticsVisitorIdFromHeaders,
   displayName,
   emailAllowed,
   isMessagingEmail,
@@ -40,8 +47,11 @@ import { parseSetCookieHeader } from "better-auth/cookies";
 import { emailOTP, lastLoginMethod, organization } from "better-auth/plugins";
 import {
   ACCOUNT_EXPORT_TOKEN_PREFIX,
+  BOTS_EXPORT_TOKEN_PREFIX,
   consumeAccountExportToken,
   issueAccountExportToken,
+  readAccountExportToken,
+  spendAccountExportToken,
 } from "./account-export-token.js";
 import {
   accountSecurity,
@@ -49,12 +59,14 @@ import {
   sessionForAuthHook,
   signedBearer,
 } from "./account-security.js";
-import { apiKeyMethods, apiKeys } from "./api-keys.js";
+import { accountSwitching } from "./account-switching.js";
+import { API_KEY_RATE_LIMIT, apiKeyMethods, apiKeys, syncApiKeyRateLimit } from "./api-keys.js";
 import { createAppleClientSecretCache } from "./apple-client-secret.js";
 import { breachedPasswordCheck } from "./breached-password.js";
 import { DEACTIVATED_AT_FIELD } from "./directory.js";
 import type { EmailLocaleOf } from "./email.js";
 import { emailLocale, passwordResetEmail, signInCodeEmail, verificationEmail } from "./email.js";
+import { EXACT_SIGN_IN_CODE_PREFIX, exactSignIn } from "./exact-sign-in.js";
 import { hasRecentIdentityConfirmation, identityConfirmation } from "./identity-confirmation.js";
 import type { mcpOAuthPlugins } from "./mcp-oauth.js";
 import type { OidcConfig } from "./oidc.js";
@@ -74,7 +86,8 @@ import { encryptStoredOAuthTokens, openIdToken, sealIdToken } from "./token-stor
 
 export { agentImportEmail } from "./agent-import-email.js";
 export type { VerifiedApiKey } from "./api-keys.js";
-export { API_KEY_PREFIX } from "./api-keys.js";
+export { API_KEY_PREFIX, API_KEY_RATE_LIMIT } from "./api-keys.js";
+export { checkBreachedPassword } from "./breached-password.js";
 export type { DirectoryAccountChange } from "./directory.js";
 export { createDirectory } from "./directory.js";
 export {
@@ -86,7 +99,7 @@ export {
 export { emailCopyAvailable } from "./email-copy/deployment-copy.js";
 export type { HomeDeletionReason } from "./home-deletion-email.js";
 export { homeDeletionEmail } from "./home-deletion-email.js";
-export { modelConnectionEmail } from "./model-connection-email.js";
+export { modelCreditEmail } from "./model-connection-email.js";
 export type { OidcConfig } from "./oidc.js";
 export { oidcAuthorizationParams } from "./oidc.js";
 export {
@@ -139,6 +152,8 @@ export interface AuthEnv {
   afterSignIn?: (userId: string, headers?: Headers) => Promise<void>;
   /** The operator provisions accounts from a directory over SCIM (see `createDirectory`). */
   directoryProvisioning?: boolean;
+  /** Requests one API key may make per minute; defaults to `API_KEY_RATE_LIMIT.maxRequests`. */
+  apiKeyRequestsPerMinute?: number;
 }
 
 type AuthSession = { id: string; userId: string };
@@ -304,6 +319,7 @@ export function createAuth(prisma: PrismaClient, env: AuthEnv) {
         extraOrigins: env.extraOrigins,
       }),
       APP_SCHEME_ORIGIN,
+      EXACT_SCHEME_ORIGIN,
       ...socialTrustedOrigins(env.social, request),
     ],
     account: {
@@ -319,6 +335,8 @@ export function createAuth(prisma: PrismaClient, env: AuthEnv) {
           "reset-password:": "hashed",
           "delete-account-": "hashed",
           [ACCOUNT_EXPORT_TOKEN_PREFIX]: "hashed",
+          [BOTS_EXPORT_TOKEN_PREFIX]: "hashed",
+          [EXACT_SIGN_IN_CODE_PREFIX]: "hashed",
         },
       },
     },
@@ -514,6 +532,8 @@ export function createAuth(prisma: PrismaClient, env: AuthEnv) {
       socialCallbackProtection(),
       signedBearer,
       expo(),
+      exactSignIn(),
+      accountSwitching(),
       accountSecurity(
         env.email,
         emailLocaleOf,
@@ -554,7 +574,7 @@ export function createAuth(prisma: PrismaClient, env: AuthEnv) {
             }) as BetterAuthPlugin,
           ]
         : []),
-      apiKeys(),
+      apiKeys(env.apiKeyRequestsPerMinute),
       // Marks the method on the sign-in page; written only alongside a new session cookie.
       lastLoginMethod({ cookieName: LAST_SIGN_IN_COOKIE }),
       organization({
@@ -577,6 +597,7 @@ export function createAuth(prisma: PrismaClient, env: AuthEnv) {
           await addOAuthServerContext({
             signupAttribution: signupAttributionFromHeaders(ctx.headers),
             partnerClickId: partnerClickFromHeaders(ctx.headers),
+            analyticsVisitorId: analyticsVisitorIdFromHeaders(ctx.headers),
           });
         }
         if (
@@ -945,6 +966,15 @@ export function createAuth(prisma: PrismaClient, env: AuthEnv) {
               { name: "account_created", ...(attribution.success ? attribution.data : {}) },
               { id: user.id, at: user.createdAt },
             );
+            const callbackVisitor = AnalyticsVisitorId.safeParse(
+              ctx?.path === "/callback/:id"
+                ? (await getOAuthState())?.serverContext?.analyticsVisitorId
+                : undefined,
+            );
+            const analyticsVisitorId = callbackVisitor.success
+              ? callbackVisitor.data
+              : analyticsVisitorIdFromHeaders(ctx?.headers);
+            if (analyticsVisitorId) env.analytics?.aliasVisitor?.(user.id, analyticsVisitorId);
             await recordSecurityEvent({
               type: "auth.sign_up",
               userId: user.id,
@@ -1021,14 +1051,32 @@ export function createAuth(prisma: PrismaClient, env: AuthEnv) {
     registrationOpen: (headers: Headers) => admission(headers).enabled,
     /** Encrypts OAuth tokens stored before encryption was enabled. Safe to rerun. */
     encryptStoredOAuthTokens: async () => encryptStoredOAuthTokens(prisma, await tokenKey()),
+    /** Updates existing API keys to the deployment's configured per-minute request limit. */
+    syncApiKeyRateLimit: async () =>
+      syncApiKeyRateLimit(prisma, env.apiKeyRequestsPerMinute ?? API_KEY_RATE_LIMIT.maxRequests),
     ssoAvailability: () => discovery?.availability(),
     passkeyRpId: relyingParty?.rpID ?? null,
     hasRecentIdentityConfirmation: async (session: { sessionId: string; userId: string }) =>
       hasRecentIdentityConfirmation((await auth.$context).internalAdapter, session),
     issueAccountExportToken: async (userId: string) =>
       issueAccountExportToken((await auth.$context).internalAdapter, userId),
-    consumeAccountExportToken: async (token: string) =>
-      consumeAccountExportToken((await auth.$context).internalAdapter, token),
+    readAccountExportToken: async (token: string) =>
+      readAccountExportToken((await auth.$context).internalAdapter, token),
+    spendAccountExportToken: async (token: string) =>
+      spendAccountExportToken((await auth.$context).internalAdapter, token),
+    /** For a download of chosen bots, holding whose and which as text. */
+    issueBotsExportToken: async (grant: string) =>
+      issueAccountExportToken(
+        (await auth.$context).internalAdapter,
+        grant,
+        BOTS_EXPORT_TOKEN_PREFIX,
+      ),
+    consumeBotsExportToken: async (token: string) =>
+      consumeAccountExportToken(
+        (await auth.$context).internalAdapter,
+        token,
+        BOTS_EXPORT_TOKEN_PREFIX,
+      ),
     ...apiKeyMethods(auth.api),
     disposeOidcDiscovery: () => {
       discovery?.dispose();
@@ -1149,6 +1197,7 @@ export function buildTrustedOrigins({
 }
 
 const APP_SCHEME_ORIGIN = "rakazo://";
+const EXACT_SCHEME_ORIGIN = `${new URL(EXACT_SIGN_IN_CALLBACK_URL).protocol}//`;
 
 function requestOriginVariants(origin: string): string[] {
   const variants = loopbackTwinOrigins(origin);

@@ -6,7 +6,9 @@ import {
   buildSkillMd,
   deadlineSignal,
   findSkillByName,
+  isAbortError,
   isRecord,
+  isTimeoutError,
   parseSkillMd,
 } from "@rakazo/core";
 import { z } from "zod";
@@ -53,7 +55,7 @@ export type PluginSkippedEntry = {
   reason: string;
 };
 export type ParsedPlugin = {
-  format: "agent-plugins" | "agent-skills" | "cursor" | "grok";
+  format: "agent-plugins" | "agent-skills" | "cursor" | "grok" | "claude" | "codex";
   name: string;
   version: string | null;
   description: string;
@@ -89,7 +91,14 @@ const SCHEMAS = new Set([
   "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "https://agent-plugins.org/schemas/1.1.0/plugin.schema.json",
 ]);
-const MANIFESTS = ["plugin.json", ".cursor-plugin/plugin.json", ".grok-plugin/plugin.json"];
+/** Legacy manifests by the app that defines them; the first one a plugin has is the one read. */
+const LEGACY_MANIFESTS = {
+  ".cursor-plugin/plugin.json": "cursor",
+  ".grok-plugin/plugin.json": "grok",
+  ".claude-plugin/plugin.json": "claude",
+  ".codex-plugin/plugin.json": "codex",
+} as const satisfies Record<string, ParsedPlugin["format"]>;
+const MANIFESTS = ["plugin.json", ...Object.keys(LEGACY_MANIFESTS)];
 /** Parts that only run inside an editor or execute the plugin's own code on the host. */
 const UNSUPPORTED_DIRS = new Set(["rules", "hooks", "automations"]);
 const UNSUPPORTED_FILES = new Set([".lsp.json"]);
@@ -227,6 +236,14 @@ export function pluginSourceHeaders(
 
 export const readPublicPluginText: PluginTextReader = async (url, maxBytes, signal) =>
   (await fetchSafeWebText(url, { maxBytes, signal, headers: pluginSourceHeaders(url) })).body;
+
+/** An unauthenticated caller may only preview repositories that GitHub serves anonymously. */
+export const fetchAnonymousGitHubRepo: PluginRepoFetcher = (ref, signal) =>
+  fetchGitHubRepo(
+    ref,
+    signal,
+    async (url, maxBytes, signal) => (await fetchSafeWebText(url, { maxBytes, signal })).body,
+  );
 
 export async function fetchGitHubRepo(
   ref: PluginSourceRef,
@@ -481,7 +498,6 @@ function collectSkills(
       continue;
     }
     if (names.has(parsed.name.toLowerCase())) {
-      if (!agentSkillBundle) throw new Error("Plugin contains duplicate skill names");
       skipped.push({
         kind: "skill_invalid",
         name: parsed.name,
@@ -645,37 +661,26 @@ function collectMcpServers(
   } catch {
     doc = null;
   }
-  if (
-    !isRecord(doc) ||
-    !isRecord(doc.mcpServers) ||
-    (schema &&
-      (doc.$schema !== schema.replace("plugin.schema.json", "mcp.schema.json") ||
-        Object.keys(doc).some((key) => !["$schema", "mcpServers"].includes(key))))
-  ) {
-    skipped.push({
-      kind: "mcp_invalid",
-      name: path,
-      reason: "Invalid or mismatched MCP configuration",
-    });
+  // Some plugins list their servers without the `mcpServers` wrapper.
+  const servers = isRecord(doc) ? (isRecord(doc.mcpServers) ? doc.mcpServers : doc) : null;
+  if (!servers) {
+    skipped.push({ kind: "mcp_invalid", name: path, reason: "Invalid MCP configuration" });
     return [];
   }
   const out: PluginMcpServerEntry[] = [];
-  for (const [name, entry] of Object.entries(doc.mcpServers)) {
+  for (const [name, entry] of Object.entries(servers)) {
+    if (name === "$schema") continue;
     if (!isRecord(entry)) {
       skipped.push({ kind: "mcp_invalid", name, reason: "Server must be an object" });
       continue;
     }
-    const type = entry.type ?? (!schema && entry.command ? "stdio" : undefined);
+    const type = entry.type ?? (entry.command ? "stdio" : entry.url ? "http" : undefined);
     if (type === "stdio") {
       skipped.push({ kind: "mcp_stdio", name, reason: "Local MCP execution is disabled" });
       continue;
     }
-    if (!["streamable-http", "sse", ...(!schema ? ["http"] : [])].includes(String(type))) {
+    if (!["streamable-http", "http", "sse"].includes(String(type))) {
       skipped.push({ kind: "unsupported_transport", name, reason: "Unsupported MCP transport" });
-      continue;
-    }
-    if (schema && Object.keys(entry).some((key) => !["type", "url", "headers"].includes(key))) {
-      skipped.push({ kind: "mcp_invalid", name, reason: "Unknown MCP server field" });
       continue;
     }
     const transport = type === "sse" ? "sse" : "streamable_http";
@@ -764,9 +769,7 @@ export function parsePluginDirectory(input: {
     format =
       manifestPath === "plugin.json"
         ? "agent-plugins"
-        : manifestPath.startsWith(".cursor")
-          ? "cursor"
-          : "grok";
+        : LEGACY_MANIFESTS[manifestPath as keyof typeof LEGACY_MANIFESTS];
     const schemaValue = format === "agent-plugins" ? raw.$schema : undefined;
     if (
       format === "agent-plugins" &&
@@ -860,6 +863,12 @@ function unsupportedParts(paths: string[]): string[] {
   return [...parts].sort();
 }
 
+/** Editor-only parts and unknown manifest fields never ran here, so leaving them out loses nothing. */
+const IGNORABLE_SKIPS = new Set<PluginSkippedEntry["kind"]>(["unsupported_field", "editor_only"]);
+export function installsInPart(plugin: Pick<ParsedPlugin, "skipped">): boolean {
+  return plugin.skipped.some((part) => !IGNORABLE_SKIPS.has(part.kind));
+}
+
 export type PluginCompleteness = { hasConnector: boolean; skillCount: number };
 
 /** Classify manifest-backed plugin directories and manifestless Agent Skills catalogs. */
@@ -897,7 +906,6 @@ export function classifyPluginFiles(
       return "incomplete";
     return { hasConnector: false, skillCount: validSkills.length };
   }
-  if (unsupportedParts(paths).length) return "incomplete";
   // The same totals a preview enforces, so browse never offers a plugin it would refuse.
   const fetched = paths.filter(isFetchedComponent);
   if (
@@ -968,7 +976,7 @@ export async function previewPluginInstall(options: {
 /** Timeouts, aborts, rate limits and server errors say nothing about the plugin itself. */
 export function isTransientFetchError(error: unknown): boolean {
   if (!(error instanceof Error)) return false;
-  if (error.name === "AbortError" || error.name === "TimeoutError") return true;
+  if (isAbortError(error) || isTimeoutError(error)) return true;
   return /HTTP (408|429|5\d\d)|fetch failed|timed? ?out|aborted|ECONN|ENOTFOUND|EAI_AGAIN/i.test(
     error.message,
   );

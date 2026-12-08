@@ -67,6 +67,7 @@ vi.mock("./models/pi-openai-compatible-provider.js", () => ({
   registerOpenAiCompatibleRuntime: (models: unknown) => models,
 }));
 
+import { internalAgentToolResult } from "../../approvals/approval-effect.js";
 import { sharedTokenPacer } from "../../models/endpoints/token-pacer.js";
 import { estimateModelContextTokens } from "../../models/model-context.js";
 import { IMAGE_RETURNING_COMPUTER_TOOLS } from "../../models/model-vision.js";
@@ -274,6 +275,42 @@ describe("Pi runtime transient model retries", () => {
     expect(contexts[2]).toContainEqual(
       expect.objectContaining({ role: "toolResult", toolCallId: "saved" }),
     );
+  });
+
+  it("regenerates a malformed tool call reported only by the provider's message", async () => {
+    const input = request();
+    const call = {
+      type: "toolCall" as const,
+      id: "saved",
+      name: "write_effect",
+      arguments: { value: "once" },
+    };
+    const failure = message(
+      primary,
+      [],
+      "error",
+      "Model returned invalid JSON arguments for function: shell",
+    );
+    providerState.stream
+      .mockImplementationOnce(() => stream(primary, message(primary, [call], "toolUse")))
+      .mockImplementationOnce(() => stream(primary, failure))
+      .mockImplementation(() =>
+        stream(primary, message(primary, [{ type: "text", text: "Done." }], "stop")),
+      );
+
+    const events = await run(input);
+    expect(events.at(-1)).toEqual({ type: "done", text: "Done." });
+    expect(input.executeTool).toHaveBeenCalledTimes(1);
+    expect(providerState.stream).toHaveBeenCalledTimes(3);
+  });
+
+  it("retries a malformed tool call reported only by its message once", async () => {
+    const details = "400: Model returned invalid JSON arguments for function: shell";
+    providerState.stream.mockImplementation(() =>
+      stream(primary, message(primary, [], "error", details)),
+    );
+    await expect(run(request())).rejects.toThrow(details);
+    expect(providerState.stream).toHaveBeenCalledTimes(2);
   });
 
   it.each([
@@ -1347,11 +1384,13 @@ describe("Pi runtime ordered model fallback", () => {
         readOnly: true,
       },
     ];
-    input.executeTool = vi.fn(async () => ({
-      kind: "agent_tool_result",
-      content: [{ type: "image", data: "iVBORw0KGgo=", mimeType: "image/png" }],
-      details: { frameId: "test-frame" },
-    }));
+    input.executeTool = vi.fn(async () =>
+      internalAgentToolResult({
+        kind: "agent_tool_result",
+        content: [{ type: "image", data: "iVBORw0KGgo=", mimeType: "image/png" }],
+        details: { frameId: "test-frame" },
+      }),
+    );
     let calls = 0;
     const counts: number[] = [];
     providerState.stream.mockImplementation(
@@ -1516,11 +1555,11 @@ describe("Pi runtime ordered model fallback", () => {
     let shots = 0;
     input.executeTool = vi.fn(async () => {
       shots += 1;
-      return {
+      return internalAgentToolResult({
         kind: "agent_tool_result" as const,
         content: [{ type: "image" as const, data: "iVBORw0KGgo=", mimeType: "image/png" as const }],
         details: { frameId: `frame-${shots}` },
-      };
+      });
     });
     let primaryCalls = 0;
     const backupImageCounts: number[] = [];
@@ -1570,14 +1609,14 @@ describe("Pi runtime ordered model fallback", () => {
     let shots = 0;
     input.executeTool = vi.fn(async () => {
       shots += 1;
-      return {
+      return internalAgentToolResult({
         kind: "agent_tool_result" as const,
         content: [
           { type: "text" as const, text: `frame ${shots}` },
           { type: "image" as const, data: "iVBORw0KGgo=", mimeType: "image/png" as const },
         ],
         details: { frameId: `frame-${shots}` },
-      };
+      });
     });
     const backupImageCounts: number[] = [];
     let backupCalls = 0;

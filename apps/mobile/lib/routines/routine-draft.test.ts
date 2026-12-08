@@ -17,6 +17,7 @@ const routine: Routine = {
   githubEnabled: false,
   messageProvider: null,
   emailSenders: null,
+  eventFilters: {},
   modelProvider: null,
   modelId: null,
   thinkingLevel: null,
@@ -136,6 +137,7 @@ describe("routineSaveRequest", () => {
       ...routine,
       crons: [],
       webhookEnabled: true,
+      eventFilters: { webhook: { contains: ["invoice"] } },
       inChat: true,
       notify: false,
       modelProvider: "openai-compatible",
@@ -148,6 +150,7 @@ describe("routineSaveRequest", () => {
         active: false,
         crons: [],
         webhookEnabled: true,
+        eventFilters: { webhook: { contains: ["invoice"] } },
         inChat: true,
         notify: false,
       }),
@@ -160,6 +163,29 @@ describe("routineSaveRequest", () => {
     expect(routineSaveRequest(unhooked, null, "bot-1", "UTC", copy)).toEqual({ error: "trigger" });
     // A one-time routine is only set up from chat, so it has no copy.
     expect(routineCopy({ ...routine, crons: ["@once"] }, "Once (copy)")).toBeNull();
+  });
+
+  it("strips creator-only triggers when copying another member's scheduled routine", () => {
+    const shared: Routine = {
+      ...routine,
+      editable: false,
+      crons: ["0 9 * * *"],
+      webhookEnabled: true,
+      githubEnabled: true,
+      emailSenders: "owner",
+    };
+    const copy = routineCopy(shared, "Inbox (copy)")!;
+    expect(routineSaveRequest(draftFromRoutine(copy), null, "bot-1", "UTC", copy)).toEqual({
+      create: expect.objectContaining({
+        name: "Inbox (copy)",
+        crons: ["0 9 * * *"],
+        webhookEnabled: false,
+        githubEnabled: false,
+      }),
+    });
+    expect(
+      routineSaveRequest(draftFromRoutine(copy), null, "bot-1", "UTC", copy),
+    ).not.toHaveProperty("create.emailSenders");
   });
 
   it("creates a copy in the zone of the routine it copies, not the device's", () => {

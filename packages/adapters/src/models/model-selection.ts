@@ -526,7 +526,11 @@ export function withLiveModelSettings(
     const secretId =
       auth.secretIdByModel[entry.provider]?.[entry.id] ?? auth.secretIdByProvider[entry.provider];
     const settings = secretId ? auth.modelSettingsBySecretId?.[secretId]?.[entry.id] : undefined;
-    const described = liveCatalogEntry(entry.provider, entry.id, settings);
+    const described = liveCatalogEntry(entry.provider, entry.id, {
+      ...settings,
+      images: settings?.images ?? entry.images,
+      reasoning: settings?.reasoning ?? entry.reasoning,
+    });
     return described
       ? {
           ...entry,
@@ -648,6 +652,8 @@ async function loadModelSecret(
 export type ConnectedModelResolution = {
   /** The connection a role row is pinned to; nothing else may serve it. */
   credentialId?: string | null;
+  /** A bot's connection: it serves the model when the member owns it, else selection runs as usual. */
+  preferredCredentialId?: string | null;
   hostedProvider?: string;
   codexCatalog?: CodexLiveCatalog;
   reads?: CatalogReads;
@@ -666,6 +672,15 @@ export async function findConnectedModelCredential(
 ): Promise<ModelCredential> {
   if (resolution.credentialId)
     return findModelCredentialById(prisma, actor, resolution.credentialId, provider);
+  if (resolution.preferredCredentialId) {
+    const preferred = await findModelCredentialById(
+      prisma,
+      actor,
+      resolution.preferredCredentialId,
+      provider,
+    );
+    if (preferred) return preferred;
+  }
   let selected = await findModelCredential(prisma, actor, provider, modelId);
   const replacement = resolution.replacement;
   if (
@@ -786,7 +801,11 @@ export type BotModelChangeDeps = {
     provider: string,
   ) => void;
   /** The space's default model, used for the thinking-level check when the bot has none. */
-  defaultModel: () => Promise<{ provider: string | null; model: string | null }>;
+  defaultModel: () => Promise<{
+    provider: string | null;
+    model: string | null;
+    credentialId?: string | null;
+  }>;
 };
 
 export type BotModelChangeResult =
@@ -806,21 +825,31 @@ export async function validateBotModelChange(
     provider: string | null;
     model: string | null;
     thinkingLevel?: string | null;
-    current?: { provider: string | null; model: string | null };
+    /** The member's own connection to run the model on. */
+    credentialId?: string | null;
+    current?: { provider: string | null; model: string | null; credentialId?: string | null };
   },
 ): Promise<BotModelChangeResult> {
   const scope = { userId: input.userId, spaceId: input.spaceId };
   const { provider, model } = input;
-  const changing = provider !== input.current?.provider || model !== input.current?.model;
+  const credentialId = input.credentialId ?? null;
+  const changing =
+    provider !== input.current?.provider ||
+    model !== input.current?.model ||
+    credentialId !== (input.current?.credentialId ?? null);
   if (changing && provider && model) {
     if (!modelProviderAllowed(modelProviderAllowlist(), provider)) {
       return { ok: false, error: MODEL_PROVIDER_NOT_ALLOWED_ERROR };
     }
     const hosted =
-      Boolean(deps.hostedProvider) && (await hasHostedModelCredits(deps.prisma, scope, provider));
+      !credentialId &&
+      Boolean(deps.hostedProvider) &&
+      (await hasHostedModelCredits(deps.prisma, scope, provider));
     const credential = hosted
       ? null
-      : await findConnectedModelCredential(deps.prisma, deps.secretStore, scope, provider, model);
+      : await findConnectedModelCredential(deps.prisma, deps.secretStore, scope, provider, model, {
+          credentialId,
+        });
     if (!credential) {
       if (
         hosted &&
@@ -861,6 +890,7 @@ export async function validateBotModelChange(
         scope,
         provider,
         model,
+        { credentialId },
       );
       if (error) return { ok: false, error };
     } else if (!inCatalog && credential.defaultModel !== model) {
@@ -888,11 +918,16 @@ export async function validateBotModelChange(
     const effectiveProvider = provider ?? defaults?.provider;
     const effectiveModelId = model ?? defaults?.model;
     if (effectiveProvider && effectiveModelId) {
+      const resolution =
+        defaults || changing
+          ? { credentialId: defaults ? defaults.credentialId : credentialId }
+          : { preferredCredentialId: credentialId };
       const { allowed } = await prepareAllowedThinkingLevels(
         deps,
         scope,
         effectiveProvider,
         effectiveModelId,
+        resolution,
       );
       if (allowed && !allowed.includes(thinkingLevel)) {
         return { ok: false, error: `Thinking level must be one of: ${allowed.join(", ")}` };
@@ -1078,6 +1113,8 @@ export type ModelChoice = {
   modelProvider: string | null;
   modelId: string | null;
   thinkingLevel: string | null;
+  /** The bot's preferred connection for its model. */
+  modelCredentialId?: string | null;
 };
 
 /**
@@ -1100,6 +1137,7 @@ export function runModelChoice(
     modelProvider: bot.modelProvider,
     modelId: bot.modelId,
     thinkingLevel: bot.thinkingLevel,
+    ...(bot.modelCredentialId ? { modelCredentialId: bot.modelCredentialId } : {}),
   };
 }
 

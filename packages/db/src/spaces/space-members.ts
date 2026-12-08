@@ -1,7 +1,13 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
+import type { JobPublisher } from "@rakazo/adapter-kit";
 import { ClientError, displayName } from "@rakazo/core";
 import { GUEST_ROLE, isOwnerRole } from "../billing/billing.js";
-import { computerScopeKey, userControlHeldBy } from "../computers/computers.js";
+import type { RetiredMemberComputer } from "../computers/computers.js";
+import {
+  computerScopeKey,
+  retireMemberComputers,
+  userControlHeldBy,
+} from "../computers/computers.js";
 import type { PrismaClient } from "../database/client.js";
 import { Prisma } from "../database/client.js";
 import { runAsSystem } from "../database/row-security.js";
@@ -26,6 +32,7 @@ import {
   rehomeSharedItems,
   SpaceLimitError,
   SpaceNotFoundError,
+  SpacePausedError,
 } from "./spaces.js";
 
 export const SPACE_INVITE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
@@ -78,6 +85,9 @@ export class SpaceOwnerCannotLeaveError extends ClientError {
 
 type SpaceRef = { spaceId: string; userId: string };
 
+/** A departure records the backup jobs for the departing member's own computers as it commits. */
+type DepartureDeps = { prisma: PrismaClient; jobs: Pick<JobPublisher, "enqueueManyIn"> };
+
 /**
  * What a departure stopped. The caller cancels the runs' jobs, tears down their
  * screens, then expires their leases, as after archiving a group.
@@ -91,6 +101,8 @@ export type SpaceDeparture = {
   heldControls: Array<{ computerId: string; leaseId: string }>;
   /** Newest run.cancelled seq per thread, for realtime fanout. */
   events: Array<{ threadId: string; seq: number }>;
+  /** Their own computers with private bots, retired, to delete now; each has a backup job. */
+  memberComputers: RetiredMemberComputer[];
 };
 
 /** Whether other people belong to the Space, so they share its chats, computers and browser. */
@@ -105,11 +117,18 @@ export async function requireSpaceOwner(
   db: Pick<PrismaClient, "spaceMember">,
   input: SpaceRef,
 ): Promise<void> {
+  if (!(await isSpaceOwner(db, input))) throw new SpaceOwnerRequiredError();
+}
+
+export async function isSpaceOwner(
+  db: Pick<PrismaClient, "spaceMember">,
+  ref: SpaceRef,
+): Promise<boolean> {
   const membership = await db.spaceMember.findUnique({
-    where: { spaceId_userId: { spaceId: input.spaceId, userId: input.userId } },
+    where: { spaceId_userId: { spaceId: ref.spaceId, userId: ref.userId } },
     select: { role: true },
   });
-  if (!membership || !isOwnerRole(membership.role)) throw new SpaceOwnerRequiredError();
+  return Boolean(membership && isOwnerRole(membership.role));
 }
 
 function hashInviteToken(token: string): string {
@@ -406,9 +425,10 @@ export async function acceptSpaceInvite(
         });
         const space = await tx.space.findUnique({
           where: { id: invite.spaceId },
-          select: { deletingAt: true },
+          select: { deletingAt: true, pausedAt: true },
         });
         if (claimed.count !== 1 || !space || space.deletingAt) throw new SpaceInviteNotFoundError();
+        if (space.pausedAt) throw new SpacePausedError();
 
         const organizationId = invite.space.organizationId;
         const existing = await tx.member.findUnique({
@@ -456,9 +476,10 @@ export async function acceptSpaceInvite(
 
 /** Owner only. The removed person's bots, chats and routines stay with the space. */
 export async function removeSpaceMember(
-  prisma: PrismaClient,
+  deps: DepartureDeps,
   input: SpaceRef & { memberUserId: string },
 ): Promise<SpaceDeparture> {
+  const { prisma } = deps;
   await requireSpaceOwner(prisma, input);
   const target = await prisma.spaceMember.findUnique({
     where: { spaceId_userId: { spaceId: input.spaceId, userId: input.memberUserId } },
@@ -468,7 +489,7 @@ export async function removeSpaceMember(
   if (input.memberUserId === input.userId || isOwnerRole(target.role)) {
     throw new CannotRemoveSpaceOwnerError();
   }
-  return departSpace(prisma, {
+  return departSpace(deps, {
     spaceId: input.spaceId,
     userId: input.memberUserId,
     removedBy: input.userId,
@@ -476,14 +497,15 @@ export async function removeSpaceMember(
 }
 
 /** Members only; an owner deletes the space instead. */
-export async function leaveSpace(prisma: PrismaClient, input: SpaceRef): Promise<SpaceDeparture> {
+export async function leaveSpace(deps: DepartureDeps, input: SpaceRef): Promise<SpaceDeparture> {
+  const { prisma } = deps;
   const membership = await prisma.spaceMember.findUnique({
     where: { spaceId_userId: { spaceId: input.spaceId, userId: input.userId } },
     select: { role: true },
   });
   if (!membership) throw new SpaceNotFoundError();
   if (isOwnerRole(membership.role)) throw new SpaceOwnerCannotLeaveError();
-  return departSpace(prisma, { ...input, leaving: true });
+  return departSpace(deps, { ...input, leaving: true });
 }
 
 /** A deactivated account was turned back on while it was leaving its invited Spaces. */
@@ -497,12 +519,13 @@ class AccountReactivatedError extends Error {}
  * and stops leaving once it is active again.
  */
 export async function leaveInvitedSpaces(
-  prisma: PrismaClient,
+  deps: DepartureDeps,
   userId: string,
   /** Runs after each departure commits, so a later failure loses no earlier follow-up. */
   onDeparture: (departure: SpaceDeparture & { spaceId: string }) => Promise<void>,
   { deactivated = false }: { deactivated?: boolean } = {},
 ): Promise<Array<SpaceDeparture & { spaceId: string }>> {
+  const { prisma } = deps;
   const owned = new Set(await personalOrganizationIds(prisma, userId));
   const memberships = await prisma.spaceMember.findMany({
     where: { userId },
@@ -517,7 +540,7 @@ export async function leaveInvitedSpaces(
     // Someone who left or was removed meanwhile has already departed: nothing is left to do. A
     // deactivated account made owner meanwhile keeps the Space. A deleted owner that cannot hand
     // it over stays, so its things there go with the account.
-    const departure = await departSpace(prisma, {
+    const departure = await departSpace(deps, {
       spaceId,
       userId,
       ...(deactivated ? { leaving: true, deactivated } : { handOver: true }),
@@ -603,10 +626,11 @@ async function handOwnership(
  * departure's follow-up runs once it commits, so a later failure loses no earlier one.
  */
 export async function leaveOrganizationSpaces(
-  prisma: PrismaClient,
+  deps: DepartureDeps,
   input: { organizationId: string; userId: string; removedBy: string },
   onDeparture: (departure: SpaceDeparture & { spaceId: string }) => Promise<void>,
 ): Promise<Array<SpaceDeparture & { spaceId: string }>> {
+  const { prisma } = deps;
   const memberships = await prisma.spaceMember.findMany({
     where: { organizationId: input.organizationId, userId: input.userId },
     select: { spaceId: true },
@@ -614,7 +638,7 @@ export async function leaveOrganizationSpaces(
   });
   const departures: Array<SpaceDeparture & { spaceId: string }> = [];
   for (const { spaceId } of memberships) {
-    const departure = await departSpace(prisma, {
+    const departure = await departSpace(deps, {
       spaceId,
       userId: input.userId,
       handOver: true,
@@ -640,7 +664,7 @@ export async function leaveOrganizationSpaces(
  * Their unfinished runs there are cancelled: those run with their accounts.
  */
 async function departSpace(
-  prisma: PrismaClient,
+  { prisma, jobs }: DepartureDeps,
   input: SpaceRef & {
     removedBy?: string;
     leaving?: boolean;
@@ -761,7 +785,11 @@ async function departSpace(
           await moveSections(tx, { spaceId, fromUserId: userId, toUserId: ownerId });
           const reassign = { where: { spaceId, userId }, data: { userId: ownerId } };
           await tx.bot.updateMany(reassign);
-          await tx.thread.updateMany(reassign);
+          // Their private chats stay theirs, unread by anyone, and are never handed over.
+          await tx.thread.updateMany({
+            ...reassign,
+            where: { ...reassign.where, memberUserId: null },
+          });
           await tx.chatGroup.updateMany(reassign);
           // A screen they hold is no one's to release now: end the lease so others can take it.
           // Found before their computers change hands, so a lease from before holders were
@@ -780,8 +808,14 @@ async function departSpace(
               data: { controlLeaseExpiresAt: new Date(), controlUserId: userId },
             });
           }
+          // Their own computers for private bots are never handed over: they are deleted right
+          // after this commits, and the backup jobs recorded with it delete them if that fails.
+          const memberComputers = await retireMemberComputers(tx, jobs, { spaceId, userId });
           // Their computers go with the bots, so the computer limit counts them for the owner.
-          await tx.computer.updateMany(reassign);
+          await tx.computer.updateMany({
+            ...reassign,
+            where: { ...reassign.where, scope: { not: "member" } },
+          });
           // A team computer is found by its person. A departing owner's is the Space's one Team
           // Computer, so it is found by the next owner's key from now on; any other is retired
           // so someone who rejoins starts fresh. The home key, and with it the files, stays.
@@ -803,9 +837,14 @@ async function departSpace(
               data: { scopeKey: keepsSpaceComputer ? ownerKey : `transferred:${teamComputer.id}` },
             });
           }
+          // Routines from their private chats stop, stay theirs and are never handed over.
+          await tx.routine.updateMany({
+            where: { spaceId, memberUserId: userId },
+            data: { active: false, nextRunAt: null, resumeOnRestore: false },
+          });
           // Paused: the owner's accounts must not start running someone else's prompt unasked.
           await tx.routine.updateMany({
-            where: { spaceId, userId },
+            where: { spaceId, userId, memberUserId: null },
             // A watch restarts from the owner's accounts, not the departed person's results.
             // Backoff earned on their accounts does not hold the owner back either.
             data: {
@@ -874,6 +913,7 @@ async function departSpace(
                 : [],
             ),
             events: [...latestSeq].map(([threadId, seq]) => ({ threadId, seq })),
+            memberComputers,
           };
         },
         { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },

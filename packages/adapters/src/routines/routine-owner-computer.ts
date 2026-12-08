@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import type { SkillRecord } from "@rakazo/core";
 import { expandSkillReferencesInPrompt } from "@rakazo/core";
 import type { Prisma, PrismaClient } from "@rakazo/db";
+import { runAsSystem } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { advisoryLock } from "../locks/advisory-lock.js";
 
@@ -38,7 +39,7 @@ export function lockOwnerComputerApproval(tx: Prisma.TransactionClient, userId: 
  * Those runs can leave text the bot's later runs read, so while any is on, no routine of that bot
  * gets its owner's computer.
  */
-export function botEventRoutines(botIds: string[]) {
+function botEventRoutines(botIds: string[]) {
   return {
     botId: { in: botIds },
     OR: [
@@ -48,6 +49,28 @@ export function botEventRoutines(botIds: string[]) {
       { emailSenders: { not: null } },
     ],
   };
+}
+
+/**
+ * Which of these bots have a routine that outside events start, apart from `exceptRoutineId`.
+ * Members' private routines count too, though the caller cannot see them: they feed the same bot.
+ */
+export async function botsWithEventRoutines(
+  prisma: PrismaClient,
+  botIds: string[],
+  exceptRoutineId?: string,
+): Promise<Set<string>> {
+  const rows = await runAsSystem("bots with event routines", () =>
+    prisma.routine.findMany({
+      where: {
+        ...botEventRoutines(botIds),
+        ...(exceptRoutineId ? { id: { not: exceptRoutineId } } : {}),
+      },
+      select: { botId: true },
+      distinct: ["botId"],
+    }),
+  );
+  return new Set(rows.map((row) => row.botId));
 }
 
 /** Why a routine can't use its owner's computer. */
@@ -121,7 +144,7 @@ export async function routineRunUsesOwnerComputer(
   if (!routine?.computerPromptHash) return false;
   const [task, eventRoutines, thread] = await Promise.all([
     prisma.task.findUnique({ where: { id: run.taskId }, select: { prompt: true } }),
-    prisma.routine.count({ where: botEventRoutines([run.botId]) }),
+    botsWithEventRoutines(prisma, [run.botId]),
     prisma.thread.findUnique({ where: { id: run.threadId }, select: { groupId: true } }),
   ]);
   const refused =
@@ -134,7 +157,7 @@ export async function routineRunUsesOwnerComputer(
           inChat: routine.inChat,
           watch: routine.watch,
           groupThread: !thread || thread.groupId !== null,
-          botEventRoutines: eventRoutines > 0,
+          botEventRoutines: eventRoutines.size > 0,
           approved: routine.computerPromptHash,
           current: task ? promptFingerprint(task.prompt) : null,
         });

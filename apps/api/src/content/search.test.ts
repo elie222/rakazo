@@ -51,11 +51,13 @@ describe("artifact search batching", () => {
     expect(prisma.$queryRaw).toHaveBeenCalledTimes(5);
     const direct = prisma.$queryRaw.mock.calls[1]?.[0];
     const group = prisma.$queryRaw.mock.calls[2]?.[0];
-    expect(direct.text).toContain('t."botId" = candidate."targetId"');
+    expect(direct.text).toContain(`COALESCE(t."botId", t."memberBotId") = candidate."targetId"`);
+    expect(direct.text).toContain(`b."conversationMode" = 'private'`);
     expect(group.text).toContain('t."groupId" = candidate."targetId"');
     for (const query of [direct, group]) {
       expect(query.values).toContain(actor.spaceId);
-      expect(query.values).not.toContain(actor.userId);
+      // Files are found in any shared chat of the Space, whoever sent them.
+      expect(query.text).not.toContain('"userId"');
       expect(query.text).toContain('ORDER BY m."createdAt" DESC');
     }
   });
@@ -303,4 +305,12 @@ it("finds text stored beside entries that are not blocks, in a bot chat and in a
     { kind: "message", botId: "bot-1", messageId: "message-1", seq: 3 },
     { kind: "message", groupId: "g-1", messageId: "message-2", seq: 4 },
   ]);
+});
+
+it("returns no hits without querying Postgres when the query contains a NUL byte", async () => {
+  const { prisma } = fixture(0);
+
+  await expect(querySpaceSearch(prisma as never, actor, "report\u0000term")).resolves.toEqual([]);
+  expect(prisma.bot.findMany).not.toHaveBeenCalled();
+  expect(prisma.$queryRaw).not.toHaveBeenCalled();
 });

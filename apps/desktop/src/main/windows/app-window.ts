@@ -4,6 +4,7 @@ import path from "node:path";
 import type { AppIcon } from "@rakazo/contracts";
 import { DEFAULT_APP_ICON } from "@rakazo/contracts";
 import { requestDeadline, withAbort } from "@rakazo/core";
+import { bestEffort } from "@rakazo/logging";
 import type { Session } from "electron";
 import { app, BrowserWindow, Menu, nativeTheme, net, screen, session, shell } from "electron";
 import {
@@ -328,7 +329,8 @@ export function createWindow(url: string, partition: string | null) {
           y: saved.y,
           width: saved.width,
           height: saved.height,
-          fullscreen: saved.fullScreen,
+          // On macOS, passing fullscreen: false also disables the native full-screen control.
+          ...(saved.fullScreen ? { fullscreen: true } : {}),
         }),
     ...(icon ? { icon } : {}),
     webPreferences: {
@@ -380,7 +382,7 @@ export function createWindow(url: string, partition: string | null) {
       };
     }
     const external = safeExternalUrl(childUrl);
-    if (external !== null) void shell.openExternal(external);
+    if (external !== null) void bestEffort("open external link", shell.openExternal(external));
     return { action: "deny" };
   });
   // Signing in lands on a new page; pair then instead of waiting for the next launch.
@@ -395,7 +397,7 @@ export function createWindow(url: string, partition: string | null) {
     if (targetOrigin !== null && safeOrigin(event.url) === targetOrigin) return;
     event.preventDefault();
     const external = safeExternalUrl(event.url);
-    if (external !== null) void shell.openExternal(external);
+    if (external !== null) void bestEffort("open external link", shell.openExternal(external));
   };
   win.webContents.on("context-menu", (_event, params) => {
     Menu.buildFromTemplate(contextMenuTemplate(params)).popup({ window: win });

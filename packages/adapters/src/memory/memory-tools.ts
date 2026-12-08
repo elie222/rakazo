@@ -1,8 +1,16 @@
 import type { ConnectorTool } from "@rakazo/adapter-kit";
-import { BOT_MEMORY_MAX_BYTES } from "@rakazo/contracts";
-import { byteLength, unescapePromptData } from "@rakazo/core";
+import { byteLength, truncateUtf8, unescapePromptData } from "@rakazo/core";
+import { botMemoryMaxBytes } from "@rakazo/core/node/bot-memory-limit";
 import type { z } from "zod";
 import type { RememberInputSchema } from "../tools/builtin-conversation.tool-definition.js";
+import {
+  ARCHIVE_EMPTY_NOTE,
+  ARCHIVE_INACTIVE_NOTE,
+  ARCHIVE_NARROW_TRUNCATED_NOTE,
+  ARCHIVE_NO_MATCH_NOTE,
+  ARCHIVE_SCOPE_LABELS,
+  ARCHIVE_TRUNCATED_NOTE,
+} from "./memory-context.prompt.js";
 import { withoutSavedDate } from "./memory-expiry.js";
 
 const SEMANTIC_MEMORY_TOOL_NAMES = new Set([
@@ -45,7 +53,10 @@ export function appendMemoryFact(existing: string, fact: string): string {
 }
 
 type MemoryOperation = z.infer<typeof RememberInputSchema>["operations"][number];
-export type MemoryEdit = { content: string } | { error: string; entries: string[] };
+/** `alreadySaved` lists added facts memory already held, which were left as they were. */
+export type MemoryEdit =
+  | { content: string; alreadySaved?: string[] }
+  | { error: string; entries: string[] };
 type EntryRange = { start: number; end: number };
 
 /**
@@ -55,15 +66,17 @@ type EntryRange = { start: number; end: number };
 export function editMemory(
   existing: string,
   operations: readonly MemoryOperation[],
-  maxBytes = BOT_MEMORY_MAX_BYTES,
+  maxBytes = botMemoryMaxBytes(),
 ): MemoryEdit {
   let content = existing;
+  const alreadySaved: string[] = [];
   for (const [index, operation] of operations.entries()) {
     const result = applyOperation(content, operation);
     if ("error" in result) {
       const which = operations.length > 1 ? `Operation ${index + 1}: ` : "";
       return { ...result, error: `${which}${result.error} Nothing was saved.` };
     }
+    alreadySaved.push(...(result.alreadySaved ?? []));
     content = result.content;
   }
   const bytes = byteLength(content);
@@ -74,24 +87,57 @@ export function editMemory(
       entries: entriesOf(existing),
     };
   }
-  return { content };
+  // A later operation may have removed or replaced the entry an add found.
+  const stillSaved = [
+    ...new Set(
+      alreadySaved
+        .filter((fact) => appendMemoryFact(content, fact) === content)
+        .map(withoutSavedDate),
+    ),
+  ];
+  return stillSaved.length ? { content, alreadySaved: stillSaved } : { content };
+}
+
+/** Quoted wording, such as an approved title or subject line, that `before` held and `after` does not. */
+export function droppedQuotes(before: string, after: string): string[] {
+  const kept = after.split("\n");
+  // A "(saved …)" stamp is not wording the entry holds.
+  const entries = kept.map((line) => normalized(withoutSavedDate(line.trim())).toLowerCase());
+  const unchanged = new Set(kept);
+  // Only lines the edit removed or changed can have lost wording. Single quotes are left out:
+  // they double as apostrophes.
+  const quotes = before
+    .split("\n")
+    .filter((line) => !unchanged.has(line))
+    // A straight quote after a letter or digit is an inch mark or the like, not an opening.
+    .flatMap((line) => line.match(/(?<![\p{L}\p{N}])"[^"]*"|„[^“]*“|“[^”]*”/gu) ?? []);
+  return [...new Set(quotes)].filter((quote) => {
+    const words = normalized(quote.slice(1, -1)).toLowerCase();
+    return words !== "" && !entries.some((entry) => holdsWords(entry, words));
+  });
+}
+
+/** Whether `words` appears in `text` as whole words, so "art" is not found in "partial". */
+function holdsWords(text: string, words: string): boolean {
+  const wordChar = (char = "") => /[\p{L}\p{M}\p{N}]/u.test(char);
+  for (let at = text.indexOf(words); at !== -1; at = text.indexOf(words, at + 1))
+    if (!wordChar(text[at - 1]) && !wordChar(text[at + words.length])) return true;
+  return false;
 }
 
 function applyOperation(current: string, operation: MemoryOperation): MemoryEdit {
   // The prompt shows memory escaped, so a model copying from it sends the escaped text.
-  const fact = unescapePromptData(operation.content ?? "")
+  const fact = unescapePromptData(operation.action === "remove" ? "" : operation.content)
     .trim()
     .replace(/\r\n/g, "\n");
   if (operation.action === "add") {
-    return fact
-      ? { content: appendMemoryFact(current, fact) }
-      : { error: "add needs content.", entries: [] };
+    if (!fact) return { error: "add needs content.", entries: [] };
+    const content = appendMemoryFact(current, fact);
+    return content === current ? { content, alreadySaved: [fact] } : { content };
   }
   if (operation.action === "replace" && !fact)
     return { error: "replace needs content. Use remove to drop an entry.", entries: [] };
-  const target = unescapePromptData(operation.old_text ?? "")
-    .trim()
-    .replace(/\r\n/g, "\n");
+  const target = unescapePromptData(operation.old_text).trim().replace(/\r\n/g, "\n");
   if (!target) return { error: `${operation.action} needs old_text.`, entries: [] };
   const lines = current.replace(/\r\n/g, "\n").split("\n");
   const found = findEntries(lines, target);
@@ -182,4 +228,106 @@ function entriesOf(content: string): string[] {
     .replace(/\r\n/g, "\n")
     .split("\n")
     .filter((line) => line.trim());
+}
+
+const MEMORY_ARCHIVE_MAX_BYTES = 8_000;
+const MARKDOWN_HEADING = /^#{1,6}\s/;
+const CJK_CHAR = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u;
+
+type MemoryArchiveDocument = {
+  scope: "member" | "bot" | "user";
+  content: string;
+};
+
+function archiveQueryTokens(query: string): string[] {
+  const tokens: string[] = [];
+  const runs =
+    query
+      .toLowerCase()
+      .match(/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]+|[\p{L}\p{N}]+/gu) ?? [];
+  for (const run of runs) {
+    if (CJK_CHAR.test(run) && run.length > 1) {
+      for (let i = 0; i < run.length - 1; i += 1) tokens.push(run.slice(i, i + 2));
+    } else {
+      tokens.push(run);
+    }
+  }
+  return [...new Set(tokens)];
+}
+
+/**
+ * Formats archived memory entries for read_memory_archive, optionally filtered by keywords.
+ * Archived entries are kept out of the prompt so they are never mistaken for active rules.
+ */
+export function readMemoryArchiveEntries(
+  archives: readonly MemoryArchiveDocument[],
+  query?: string,
+  maxBytes = MEMORY_ARCHIVE_MAX_BYTES,
+): { content: string; truncated?: boolean; note: string } {
+  const nonEmpty = archives
+    .map((doc) => ({ scope: doc.scope, content: doc.content.trim() }))
+    .filter((doc) => doc.content.length > 0);
+  if (!nonEmpty.length) {
+    return { content: "", note: ARCHIVE_EMPTY_NOTE };
+  }
+  const tokens = archiveQueryTokens(query ?? "");
+  if (!tokens.length) {
+    const full = nonEmpty
+      .map((doc) => `## ${ARCHIVE_SCOPE_LABELS[doc.scope]}\n${doc.content}`)
+      .join("\n\n");
+    const clipped = truncateUtf8(full, maxBytes, "start");
+    return clipped === full
+      ? { content: full, note: ARCHIVE_INACTIVE_NOTE }
+      : { content: clipped, truncated: true, note: ARCHIVE_TRUNCATED_NOTE };
+  }
+  const scored: Array<{
+    scope: MemoryArchiveDocument["scope"];
+    heading: string;
+    entry: string;
+    score: number;
+  }> = [];
+  for (const doc of nonEmpty) {
+    let heading = "";
+    for (const rawLine of doc.content.replace(/\r\n/g, "\n").split("\n")) {
+      const line = rawLine.trim();
+      if (!line) {
+        heading = "";
+        continue;
+      }
+      if (MARKDOWN_HEADING.test(line)) {
+        heading = line;
+        continue;
+      }
+      const haystack = `${heading}\n${line}`.toLowerCase();
+      const score = tokens.filter((token) => haystack.includes(token)).length;
+      if (score > 0) scored.push({ scope: doc.scope, heading, entry: line, score });
+    }
+  }
+  if (!scored.length) {
+    return { content: "", note: ARCHIVE_NO_MATCH_NOTE };
+  }
+  const exact = scored.filter((item) => item.score === tokens.length);
+  const chosen = exact.length ? exact : scored.sort((a, b) => b.score - a.score);
+  const grouped = new Map<MemoryArchiveDocument["scope"], Map<string, string[]>>();
+  for (const item of chosen) {
+    const sections = grouped.get(item.scope) ?? new Map<string, string[]>();
+    const list = sections.get(item.heading) ?? [];
+    list.push(item.entry);
+    sections.set(item.heading, list);
+    grouped.set(item.scope, sections);
+  }
+  const full = [...grouped.entries()]
+    .map(([scope, sections]) => {
+      const body = [...sections.entries()]
+        .map(([heading, entries]) =>
+          heading ? `${heading}\n${entries.join("\n")}` : entries.join("\n"),
+        )
+        .join("\n\n");
+      return `## ${ARCHIVE_SCOPE_LABELS[scope]}\n${body}`;
+    })
+    .join("\n\n");
+  const clipped = truncateUtf8(full, maxBytes, "start");
+  return clipped === full
+    ? { content: full, note: ARCHIVE_INACTIVE_NOTE }
+    : { content: clipped, truncated: true, note: ARCHIVE_NARROW_TRUNCATED_NOTE };
 }

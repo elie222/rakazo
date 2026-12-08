@@ -42,21 +42,13 @@ vi.mock("../../lib/query/rpc", () => ({
   createSpaceRpc: () => ({ voice, models }),
   selectedSpaceId: () => null,
 }));
-vi.mock("@lingui/react/macro", () => {
-  const t = (parts: TemplateStringsArray, ...values: unknown[]) =>
-    parts.reduce((text, part, index) => text + String(values[index - 1]) + part);
-  return {
-    useLingui: () => ({ t }),
-    Trans: ({ children }: { children: ReactNode }) => children,
-    Plural: ({ one, other, value }: { one: string; other: string; value: number }) =>
-      (value === 1 ? one : other).replace("#", String(value)),
-  };
-});
+const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
 vi.mock("@rakazo/ui-web", async (importOriginal) => {
-  const { buttonVariants, Disclosure, OptionSelect, Stepper, Switch, useCopyText } =
+  const { buttonVariants, Disclosure, Label, OptionSelect, Stepper, Switch, useCopyText } =
     await importOriginal<typeof UiWeb>();
   const Container = ({ children }: { children?: ReactNode }) => <div>{children}</div>;
   return {
+    toast,
     Spinner: (props: ComponentProps<"svg">) => <svg role="status" {...props} />,
     Button: ({
       variant: _variant,
@@ -77,6 +69,7 @@ vi.mock("@rakazo/ui-web", async (importOriginal) => {
     OptionSelect,
     Stepper,
     Switch,
+    Label,
     useCopyText,
   };
 });
@@ -175,7 +168,7 @@ describe("a provider the account's model connection can authenticate", () => {
           modelCredentialId: "cred-model-1",
         }),
       );
-      await vi.waitFor(() => expect(container.textContent).toContain("Connected xAI."));
+      await vi.waitFor(() => expect(toast.success).toHaveBeenCalledWith("Connected xAI"));
       // Linked: the connection is all there is; no key to show or replace.
       expect(button(container, "Use SuperGrok")).toBeUndefined();
       expect(button(container, "Disconnect")).toBeTruthy();
@@ -249,7 +242,7 @@ describe("a provider the account's model connection can authenticate", () => {
         { loginId: "login-1" },
         expect.anything(),
       );
-      await vi.waitFor(() => expect(container.textContent).toContain("Connected xAI."));
+      await vi.waitFor(() => expect(toast.success).toHaveBeenCalledWith("Connected xAI"));
       expect(button(container, "Sign in with Subscription")).toBeUndefined();
       expect(button(container, "Disconnect")).toBeTruthy();
     } finally {

@@ -26,20 +26,34 @@ const WRITE_KEYS = ["data", "create", "update"] as const;
  */
 const NAME_KEY = /(names?|label|title)$/i;
 
+/**
+ * What a written string becomes in its column, by the name of the field it is written to. A raw
+ * query or a lookup by that value uses it too, so it agrees with the row the write stored.
+ */
+export function storedText(value: string, field?: string): string {
+  const repaired = sanitizeUtf16ForJson(value);
+  return field !== undefined && NAME_KEY.test(field)
+    ? stripDirectionalControls(repaired)
+    : repaired;
+}
+
 /** Copy-on-change: untouched values keep their identity. Dates, bytes, and decimals pass through. */
 function sanitizeValue(value: unknown, key?: string): unknown {
-  if (typeof value === "string") {
-    const repaired = sanitizeUtf16ForJson(value);
-    return key !== undefined && NAME_KEY.test(key) ? stripDirectionalControls(repaired) : repaired;
-  }
+  if (typeof value === "string") return storedText(value, key);
   if (Array.isArray(value)) {
     const items = value.map((item) => sanitizeValue(item, key));
     return items.some((item, index) => item !== value[index]) ? items : value;
   }
   if (!isPlainObject(value)) return value;
   const keys = Object.keys(value);
-  // Only JSON can carry such a key (Prisma field names cannot); keep colliding keys apart.
-  if (keys.some((key) => sanitizeUtf16ForJson(key) !== key)) return sanitizeJsonValue(value);
+  // Only JSON can carry such a key (Prisma field names cannot); keep colliding keys apart,
+  // then still sanitize entries so sibling name fields do not skip directional-control stripping.
+  if (keys.some((entryKey) => sanitizeUtf16ForJson(entryKey) !== entryKey)) {
+    const repaired = sanitizeJsonValue(value);
+    return isPlainObject(repaired)
+      ? sanitizeEntries(repaired, Object.keys(repaired), key)
+      : repaired;
+  }
   return sanitizeEntries(value, keys, key);
 }
 
@@ -53,7 +67,16 @@ function sanitizeEntries(value: Record<string, unknown>, keys: readonly string[]
     const next = sanitizeValue(value[key], FIELD_OPERATIONS.has(key) && field ? field : key);
     if (next === value[key]) continue;
     out ??= { ...value };
-    out[key] = next;
+    if (key === "__proto__") {
+      Object.defineProperty(out, key, {
+        value: next,
+        enumerable: true,
+        writable: true,
+        configurable: true,
+      });
+    } else {
+      out[key] = next;
+    }
   }
   return out ?? value;
 }

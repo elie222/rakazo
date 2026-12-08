@@ -1,5 +1,7 @@
 const PROVIDER_NAMES: Record<string, string> = {
   sendblue: "iMessage",
+  linq: "iMessage",
+  "linq-whatsapp": "WhatsApp",
   slack: "Slack",
   whatsapp: "WhatsApp",
   telegram: "Telegram",
@@ -17,6 +19,49 @@ export function messagingProviderName(provider: string): string {
   const photonProject = /^photon-(.+)$/.exec(provider)?.[1];
   if (photonProject) return `iMessage (${photonProject})`;
   return PROVIDER_NAMES[provider] ?? provider;
+}
+
+/** Whether a provider id belongs to Telegram (including named extra bots like `telegram-work`). */
+export function isTelegramProvider(provider: string): boolean {
+  return provider === "telegram" || provider.startsWith("telegram-");
+}
+
+const E164_LINK_PATTERN = /^\+[1-9]\d{6,14}$/;
+
+function normalizeLinkPhone(address: string): string | null {
+  const normalized = address.trim().replace(/[\s()-]/g, "");
+  return E164_LINK_PATTERN.test(normalized) ? normalized : null;
+}
+
+/**
+ * A link that opens the chat app with the code ready to send, when the app supports one.
+ * Telegram passes `start` to the bot as "/start <code>" when the person taps Start;
+ * WhatsApp and iMessage/SMS prefill the code as the message body so the person only taps Send.
+ */
+export function messagingLinkUrl(provider: string, address: string, code: string): string | null {
+  const trimmedCode = code.trim();
+  if (!trimmedCode) return null;
+  if (isTelegramProvider(provider)) {
+    const username = /^@([a-zA-Z][a-zA-Z0-9_]{4,31})$/.exec(address)?.[1];
+    return username
+      ? `https://t.me/${username}?start=${trimmedCode.replace(/[^A-Za-z0-9]/g, "")}`
+      : null;
+  }
+  if (provider === "whatsapp" || provider === "linq-whatsapp") {
+    const phone = normalizeLinkPhone(address);
+    return phone ? `https://wa.me/${phone.slice(1)}?text=${encodeURIComponent(trimmedCode)}` : null;
+  }
+  if (
+    provider === "linq" ||
+    provider === "sendblue" ||
+    provider === "photon" ||
+    provider.startsWith("photon-")
+  ) {
+    const phone = normalizeLinkPhone(address);
+    // `?&body=` satisfies both standard query parsers (Android/RFC 5724) and Apple's `&body=` parser.
+    return phone ? `sms:${phone}?&body=${encodeURIComponent(trimmedCode)}` : null;
+  }
+  return null;
 }
 
 /** The provider among `providers` a user names by its id or its name ("Slack"); null for none. */
@@ -39,8 +84,10 @@ export function isAvailableChatApp(
 ): boolean {
   const appNames = new Set(
     chatApps.flatMap((provider) => {
-      // A named extra line mounts as "<id>-<name>" and is still that app.
-      const base = Object.keys(PROVIDER_NAMES).find((id) => provider.startsWith(`${id}-`));
+      // A named extra line mounts as "<id>-<name>" and is still that app, unless the full id is its own provider.
+      const base = Object.hasOwn(PROVIDER_NAMES, provider)
+        ? provider
+        : Object.keys(PROVIDER_NAMES).find((id) => provider.startsWith(`${id}-`));
       return [provider, base ?? provider].flatMap((id) => [
         id.toLowerCase(),
         messagingProviderName(id).toLowerCase(),
@@ -50,10 +97,12 @@ export function isAvailableChatApp(
   return [app.name, app.slug].some((name) => appNames.has(name.trim().toLowerCase()));
 }
 
+const RECOGNIZED_TRANSPORTS = new Set(["iMessage", "SMS", "RCS"]);
+
 /** Per-message provider label, narrowed to a recognized transport when available. */
 export function messagingProviderLabel(provider: string, transport?: string): string {
-  if (provider === "sendblue" && ["iMessage", "SMS", "RCS"].includes(transport ?? "")) {
-    return transport!;
+  if (transport && RECOGNIZED_TRANSPORTS.has(transport)) {
+    return transport;
   }
   return messagingProviderName(provider);
 }

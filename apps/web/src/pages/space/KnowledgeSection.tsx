@@ -1,7 +1,16 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import { ORPCError } from "@orpc/client";
-import type { AgentSkill, AgentSkillCatalogEntry, MemoryDocument } from "@rakazo/contracts";
-import { isDeletableMemoryDocument, isEmptyBotMemory } from "@rakazo/contracts";
+import type {
+  AgentSkill,
+  AgentSkillCatalogEntry,
+  MemoryDocument,
+  MemoryScope,
+} from "@rakazo/contracts";
+import {
+  isDeletableMemoryDocument,
+  isEmptyBotMemory,
+  omittedMemoryKilobytes,
+} from "@rakazo/contracts/bot-memory";
 import { activeOrganizationForSpace, canShareWithOrganization } from "@rakazo/core";
 import { fetchFresh, writeSaved } from "@rakazo/core/query";
 import {
@@ -17,6 +26,7 @@ import {
 import { Tooltip, TooltipContent, TooltipTrigger } from "@rakazo/ui-web/components/ui/tooltip";
 import { skipToken, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Download, Plus } from "lucide-react";
+import type { ReactNode } from "react";
 import { useEffect, useId, useRef, useState } from "react";
 import {
   AvailabilityControl,
@@ -26,7 +36,7 @@ import {
 } from "../../components/integrations/space-availability";
 import { downloadArtifactBytes } from "../../lib/pages/artifact-open";
 import { useSave, useSpaceQueries } from "../../lib/query/query";
-import { useSpaceRpc } from "../../lib/query/space-rpc";
+import { SpaceRpcProvider, useSpaceRpc } from "../../lib/query/space-rpc";
 import { useOrganizations } from "../../lib/spaces/organizations";
 
 const NO_DOCS: MemoryDocument[] = [];
@@ -42,31 +52,65 @@ function rowClass(open: boolean): string {
  * Bot memory. Skills belong to the person in a space, not to one bot, so they live in
  * the Skills dialog; memory shared across bots lives in the Memory settings overlay.
  */
-export function KnowledgeSection({ botId }: { botId: string }) {
+export function KnowledgeSection({
+  botId,
+  privateChats = false,
+  canEditBotMemory = true,
+}: {
+  botId: string;
+  privateChats?: boolean;
+  canEditBotMemory?: boolean;
+}) {
   return (
-    <MemoryDocumentList
-      key={botId}
-      input={{ botId, scope: "bot" }}
-      testId="bot-knowledge-memory"
-      compact
-    />
+    <>
+      {privateChats ? (
+        <MemoryDocumentList
+          key={`${botId}-member`}
+          input={{ botId, scope: "member" }}
+          testId="bot-member-memory"
+          label={<Trans>Your private memory</Trans>}
+          compact
+        />
+      ) : null}
+      <MemoryDocumentList
+        key={botId}
+        input={{ botId, scope: "bot" }}
+        testId="bot-knowledge-memory"
+        label={privateChats ? <Trans>Bot memory</Trans> : undefined}
+        readOnly={!canEditBotMemory}
+        compact
+      />
+    </>
   );
 }
 
-/** The space's shared memory documents, mounted in the Memory settings overlay. */
-export function SpaceMemorySection() {
+/**
+ * Each Space's shared memory documents, in Settings › Memory. Notes are Space content, so every
+ * Space keeps its own, under its name when there is more than one.
+ */
+export function SharedNotesSettings() {
+  const spaces = useOwnSpaces();
+  if (spaces.length === 0) return null;
   return (
     <section className="space-y-3" data-testid="space-memory-documents">
-      {/* Inset like the card's rows, so the heading starts where their text does. */}
-      <div className="px-4">
+      <div>
         <SectionHeading variant="heading">
-          <Trans>Shared memory</Trans>
+          <Trans>Shared notes</Trans>
         </SectionHeading>
         <p className="mt-1 text-body-sm text-muted-foreground">
-          <Trans>Every bot in this space reads these notes and keeps them up to date.</Trans>
+          <Trans>Every bot in a space reads its notes and keeps them up to date.</Trans>
         </p>
       </div>
-      <MemoryDocumentList input={{ scope: "user" }} testId="space-memory-list" />
+      {spaces.map((space) => (
+        <SpaceRpcProvider key={space.id} spaceId={space.id}>
+          <div className="space-y-2" data-testid={`space-memory-${space.id}`}>
+            {spaces.length > 1 ? (
+              <SectionHeading variant="label">{space.name}</SectionHeading>
+            ) : null}
+            <MemoryDocumentList input={{ scope: "user" }} testId="space-memory-list" />
+          </div>
+        </SpaceRpcProvider>
+      ))}
     </section>
   );
 }
@@ -80,11 +124,15 @@ function isConflict(error: unknown): boolean {
 function MemoryDocumentList({
   input,
   testId,
+  label,
   compact = false,
+  readOnly = false,
 }: {
-  input: { botId?: string; scope: "bot" | "user" };
+  input: { botId?: string; scope: MemoryScope };
   testId: string;
+  label?: ReactNode;
   compact?: boolean;
+  readOnly?: boolean;
 }) {
   const { t } = useLingui();
   const queries = useSpaceQueries();
@@ -102,11 +150,7 @@ function MemoryDocumentList({
     budgetOptions ?? { queryKey: ["memory-budget", "none"], queryFn: skipToken },
   );
   const budget = budgetInput && budgetQuery.data ? budgetQuery.data : null;
-  const bytesLeftOut = budget
-    ? budget.omitted.reduce((sum, entry) => sum + entry.totalBytes, 0) +
-      budget.documents.reduce((sum, entry) => sum + entry.totalBytes - entry.includedBytes, 0)
-    : 0;
-  const kb = Math.ceil(bytesLeftOut / 1024);
+  const kb = budget ? omittedMemoryKilobytes(budget) : 0;
   const [showAll, setShowAll] = useState(false);
   // Once shown, memory stays visible while the panel is open, even if emptied.
   const [memoryShown, setMemoryShown] = useState(false);
@@ -201,7 +245,7 @@ function MemoryDocumentList({
     <section className={compact ? "mt-6" : undefined}>
       {compact ? (
         <SectionHeading variant="label" className="mb-2">
-          <Trans>Memory</Trans>
+          {label ?? <Trans>Memory</Trans>}
         </SectionHeading>
       ) : null}
       <div
@@ -262,44 +306,47 @@ function MemoryDocumentList({
                   <Textarea
                     aria-label={doc.path}
                     disabled={busy}
+                    readOnly={readOnly}
                     value={draft}
                     onChange={(event) => setDraft(event.target.value)}
                     rows={Math.min(16, Math.max(4, draft.split("\n").length + 1))}
                     className={fieldClass}
                     dir="auto"
                   />
-                  <div className="mt-2 flex gap-2">
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      type="button"
-                      disabled={busy || conflicted || draft === doc.content}
-                      onClick={() => change.run({ kind: "save", doc })}
-                    >
-                      <Trans>Save</Trans>
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      type="button"
-                      disabled={busy}
-                      onClick={closeDoc}
-                      size="sm"
-                    >
-                      <Trans>Cancel</Trans>
-                    </Button>
-                    {isDeletableMemoryDocument(doc.path) ? (
+                  {readOnly ? null : (
+                    <div className="mt-2 flex gap-2">
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        type="button"
+                        disabled={busy || conflicted || draft === doc.content}
+                        onClick={() => change.run({ kind: "save", doc })}
+                      >
+                        <Trans>Save</Trans>
+                      </Button>
                       <Button
                         variant="ghost"
                         type="button"
                         disabled={busy}
-                        onClick={() => remove(doc)}
+                        onClick={closeDoc}
                         size="sm"
-                        className="ml-auto text-destructive"
                       >
-                        {confirmingDelete ? <Trans>Confirm delete</Trans> : <Trans>Delete</Trans>}
+                        <Trans>Cancel</Trans>
                       </Button>
-                    ) : null}
-                  </div>
+                      {isDeletableMemoryDocument(doc.path) ? (
+                        <Button
+                          variant="ghost"
+                          type="button"
+                          disabled={busy}
+                          onClick={() => remove(doc)}
+                          size="sm"
+                          className="ml-auto text-destructive"
+                        >
+                          {confirmingDelete ? <Trans>Confirm delete</Trans> : <Trans>Delete</Trans>}
+                        </Button>
+                      ) : null}
+                    </div>
+                  )}
                 </div>
               ) : null}
             </div>

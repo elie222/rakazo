@@ -1,6 +1,6 @@
 import { eventIterator, oc } from "@orpc/contract";
 import * as z from "zod";
-import { Id } from "../ids.js";
+import { hasNoNulByte, Id, NO_NUL_MESSAGE } from "../ids.js";
 import { botId } from "../rpc/inputs.js";
 import {
   ARTIFACT_DESCRIPTION_MAX_LENGTH,
@@ -44,6 +44,7 @@ import {
   PageTitleSchema,
   PageVisibilitySchema,
 } from "./pages.js";
+import { SidebarPinSchema } from "./sidebar-pins.js";
 
 export const artifactsRpc = {
   boards: {
@@ -93,7 +94,9 @@ export const artifactsRpc = {
             mimeType: z.string().min(1),
             contentBase64: z.string().min(1),
             /** Unique per upload; a retry with the same nonce returns the artifact it created. */
-            clientNonce: z.string().min(1).max(200).optional(),
+            clientNonce: z.string().min(1).max(200).refine(hasNoNulByte, NO_NUL_MESSAGE).optional(),
+            /** The chat the client shows; refused when the bot's chat for this person moved. */
+            expectedThreadId: Id.optional(),
           }),
         ),
       )
@@ -205,5 +208,14 @@ export const artifactsRpc = {
     /** Issues the app's token, which the response carries once. */
     install: oc.input(PageAppInstallInputSchema).output(PageAppInstallSchema),
     remove: oc.input(z.strictObject({ appId: Id })).output(z.object({ ok: z.literal(true) })),
+  },
+  /** Pinned pages in the caller's sidebar for this Space. */
+  pins: {
+    list: oc.output(z.array(SidebarPinSchema)),
+    pin: oc.input(z.strictObject({ pageId: Id })).output(SidebarPinSchema),
+    unpin: oc.input(z.strictObject({ pageId: Id })).output(z.object({ ok: z.literal(true) })),
+    reorder: oc
+      .input(z.strictObject({ pinIds: z.array(Id).min(1).max(200) }))
+      .output(z.array(SidebarPinSchema)),
   },
 };

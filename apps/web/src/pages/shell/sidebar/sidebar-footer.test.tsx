@@ -1,20 +1,13 @@
 // @vitest-environment jsdom
-import type { DesktopUpdateState } from "@rakazo/contracts";
+import type { DesktopUpdateState, WorkspaceAppDescriptor } from "@rakazo/contracts";
+import { WORKSPACE_APPS } from "@rakazo/contracts";
 import { Toaster } from "@rakazo/ui-web";
-import type { ReactNode } from "react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { DesktopUpdatesProvider } from "../../../components/DesktopUpdates";
 import { SidebarFooter, sidebarMarkCount } from "./sidebar-footer";
 
-vi.mock("@lingui/react/macro", () => ({
-  useLingui: () => ({
-    t: (strings: TemplateStringsArray, ...values: unknown[]) =>
-      strings.reduce((text, part, index) => text + part + (values[index] ?? ""), ""),
-  }),
-  Trans: ({ children }: { children: ReactNode }) => children,
-}));
 let host: HTMLDivElement;
 let root: ReturnType<typeof createRoot>;
 beforeEach(() => {
@@ -32,7 +25,7 @@ async function render(
   name = "Demo User",
   image?: string,
   onIntegrations = vi.fn(),
-  onBoard?: () => void,
+  workspaceApps?: readonly WorkspaceAppDescriptor[],
   logos?: Array<{ name: string; logo?: string }>,
 ) {
   const email = "account@rakazo.test";
@@ -54,7 +47,8 @@ async function render(
           onOpenChange={() => {}}
           onIntegrations={onIntegrations}
           onSkills={vi.fn()}
-          onBoard={onBoard}
+          workspaceApps={workspaceApps}
+          onWorkspaceApp={workspaceApps ? vi.fn() : undefined}
           onArtifacts={() => {}}
           onSettings={() => {}}
           onLogOut={() => {}}
@@ -132,7 +126,7 @@ it("shows the account image and falls back to the initial after a load error", a
 
 it("opens integrations and keeps the existing account actions and links", async () => {
   const onIntegrations = vi.fn();
-  await render("Demo User", undefined, onIntegrations, vi.fn());
+  await render("Demo User", undefined, onIntegrations, WORKSPACE_APPS);
   const connect = [...host.querySelectorAll("button")].find((button) =>
     button.textContent?.includes("Connect apps"),
   )!;
@@ -321,4 +315,86 @@ it("lists organizations in a submenu with the active one checked, then New organ
   expect(onSwitch).toHaveBeenCalledWith(work);
   await act(async () => items[2]!.click());
   expect(onCreate).toHaveBeenCalled();
+});
+
+it("switches to another signed-in account or adds one from the account row", async () => {
+  const other = { id: "user-other", name: "Other", email: "other@rakazo.test", image: null };
+  const onSwitchAccount = vi.fn();
+  const onAddAccount = vi.fn();
+  await act(async () =>
+    root.render(
+      <DesktopUpdatesProvider>
+        <SidebarFooter
+          name="Demo User"
+          initials="DU"
+          email="account@rakazo.test"
+          open
+          onOpenChange={() => {}}
+          onIntegrations={() => {}}
+          onSkills={() => {}}
+          onArtifacts={() => {}}
+          onSettings={() => {}}
+          onLogOut={() => {}}
+          signingOut={false}
+          logOutError={null}
+          accounts={[other]}
+          onSwitchAccount={onSwitchAccount}
+          onAddAccount={onAddAccount}
+        />
+      </DesktopUpdatesProvider>,
+    ),
+  );
+  expect(document.body.textContent).toContain("Log out of all accounts");
+  await act(async () =>
+    (document.querySelector('[data-testid="account-menu-header"]') as HTMLElement).click(),
+  );
+  const menus = document.querySelectorAll('[data-slot="popover-content"]');
+  const items = [...menus[menus.length - 1]!.querySelectorAll("button")];
+  expect(items.map((item) => item.textContent)).toEqual([
+    "Demo Useraccount@rakazo.test",
+    "Otherother@rakazo.test",
+    "Add another account",
+  ]);
+  expect(items[0]!.getAttribute("aria-current")).toBe("true");
+  await act(async () => items[1]!.click());
+  expect(onSwitchAccount).toHaveBeenCalledWith(other);
+  await act(async () => items[2]!.click());
+  expect(onAddAccount).toHaveBeenCalled();
+});
+
+it("lists the desktop app's other servers even where accounts cannot be switched", async () => {
+  const onSwitchServer = vi.fn();
+  await act(async () =>
+    root.render(
+      <DesktopUpdatesProvider>
+        <SidebarFooter
+          name="Demo User"
+          initials="DU"
+          email="account@rakazo.test"
+          open
+          onOpenChange={() => {}}
+          onIntegrations={() => {}}
+          onSkills={() => {}}
+          onArtifacts={() => {}}
+          onSettings={() => {}}
+          onLogOut={() => {}}
+          signingOut={false}
+          logOutError={null}
+          servers={["https://rakazo.example.test"]}
+          onSwitchServer={onSwitchServer}
+        />
+      </DesktopUpdatesProvider>,
+    ),
+  );
+  await act(async () =>
+    (document.querySelector('[data-testid="account-menu-header"]') as HTMLElement).click(),
+  );
+  const menus = document.querySelectorAll('[data-slot="popover-content"]');
+  const items = [...menus[menus.length - 1]!.querySelectorAll("button")];
+  expect(items.map((item) => item.textContent)).toEqual([
+    "Demo Useraccount@rakazo.test",
+    "rakazo.example.test",
+  ]);
+  await act(async () => items[1]!.click());
+  expect(onSwitchServer).toHaveBeenCalledWith("https://rakazo.example.test");
 });

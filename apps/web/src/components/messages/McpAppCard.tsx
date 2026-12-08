@@ -3,11 +3,17 @@ import { useTimeout } from "@rakazo/chat-ui/hooks";
 import { useExternalLinkOpener } from "@rakazo/chat-ui/web";
 import type { MessageBlock } from "@rakazo/contracts";
 import { MCP_APP_VIEWER_PATH } from "@rakazo/contracts/content-security-policy";
-import { createMcpAppHost, mcpAppCsp, mcpAppDocument } from "@rakazo/core";
+import {
+  composerDraftKey,
+  createMcpAppHost,
+  mcpAppCardHeight,
+  mcpAppCsp,
+  mcpAppDocument,
+} from "@rakazo/core";
 import { cn } from "@rakazo/ui-web";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { composerDraftKey, offerComposerText } from "../../lib/composer/composer-draft";
+import { offerComposerText } from "../../lib/composer/composer-draft";
 import type { ArtifactTarget } from "../../lib/pages/artifact-open";
 import { fetchArtifactBytes } from "../../lib/pages/artifact-open";
 import { useAppTheme, useMedia } from "../../lib/pages/pages";
@@ -40,6 +46,7 @@ export function McpAppCard({ block, target }: { block: AppBlock; target: Artifac
   const box = useRef<HTMLDivElement>(null);
   const [near, setNear] = useState(false);
   const [height, setHeight] = useState(0);
+  const [empty, setEmpty] = useState(false);
   const [started, setStarted] = useState(false);
   const [failed, setFailed] = useState(false);
   const html = useQuery({
@@ -119,8 +126,13 @@ export function McpAppCard({ block, target }: { block: AppBlock; target: Artifac
       },
       openLink: (url) => openRef.current(url),
       offerMessage: (text) => offerComposerText(draftKey.current, text),
-      onHeight: (next) =>
-        setHeight(Math.min(Math.max(Math.ceil(next), MIN_HEIGHT), MCP_APP_MAX_HEIGHT)),
+      // An app with nothing to show asks for no height: its card folds away but keeps running, in
+      // case the app grows again.
+      onHeight: (next) => {
+        const shown = mcpAppCardHeight(next, MIN_HEIGHT, MCP_APP_MAX_HEIGHT);
+        setEmpty(shown === null);
+        if (shown !== null) setHeight(shown);
+      },
     });
     return { ...created, usedGesture };
   }, [appDocument, csp]);
@@ -152,7 +164,12 @@ export function McpAppCard({ block, target }: { block: AppBlock; target: Artifac
   if (html.isError || failed) return null;
   const bordered = block.prefersBorder !== false;
   return (
-    <div ref={box} className="w-[552px] max-w-full" data-testid="mcp-app">
+    <div
+      ref={box}
+      className={cn("w-[552px] max-w-full", empty && "h-0 overflow-hidden")}
+      inert={empty}
+      data-testid="mcp-app"
+    >
       <div className="mb-1.5 px-1 text-label text-muted-foreground" dir="auto">
         {block.server}
       </div>

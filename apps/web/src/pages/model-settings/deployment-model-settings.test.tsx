@@ -9,15 +9,9 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { DeploymentModelSettings } from "./deployment-model-settings";
 
-vi.mock("@lingui/react/macro", () => {
-  const t = (strings: TemplateStringsArray, ...values: unknown[]) =>
-    strings.reduce((text, part, index) => text + part + (values[index] ?? ""), "");
-  return {
-    useLingui: () => ({ t }),
-    Trans: ({ children }: { children: ReactNode }) => children,
-  };
-});
+const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
 vi.mock("@rakazo/ui-web", async (importOriginal) => ({
+  toast,
   Button: ({ size: _size, ...props }: ComponentProps<"button"> & { size?: string }) => (
     <button {...props} />
   ),
@@ -207,5 +201,5 @@ it("says why the settings were not saved", async () => {
   await render();
   await choose("Model", "Large");
   await act(async () => host.querySelector("form")?.requestSubmit());
-  expect(host.querySelector('[role="alert"]')?.textContent).toBe("Could not save model settings");
+  expect(toast.error).toHaveBeenCalledWith("Could not save model settings");
 });

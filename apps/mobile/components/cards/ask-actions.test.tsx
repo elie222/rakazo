@@ -104,5 +104,19 @@ it("lists a question's options as rows and marks the chosen one", async () => {
       />,
     ),
   );
-  expect(rows().map((row) => row.getAttribute("aria-pressed"))).toEqual(["false", "true"]);
+  expect(rows().map((row) => row.getAttribute("aria-label"))).toEqual(["Draft emails"]);
+  expect(rows().map((row) => row.getAttribute("aria-pressed"))).toEqual(["true"]);
+
+  await act(async () =>
+    root.render(
+      <AskActions
+        actions={actions}
+        approval={false}
+        disabled
+        selectedAnswer="something typed in the chat"
+        onAnswer={onAnswer}
+      />,
+    ),
+  );
+  expect(rows().map((row) => row.getAttribute("aria-pressed"))).toEqual(["false", "false"]);
 });

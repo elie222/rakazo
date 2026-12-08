@@ -37,13 +37,6 @@ vi.mock("../../lib/query/user-error", () => ({
     error instanceof Error ? error.message : fallback,
 }));
 vi.mock("../../components/integrations/plugin-marketplace", () => ({ PluginLogo: () => null }));
-vi.mock("@lingui/react/macro", () => ({
-  useLingui: () => ({
-    t: (strings: TemplateStringsArray, ...values: unknown[]) =>
-      strings.reduce((text, part, index) => `${text}${values[index - 1] ?? ""}${part}`),
-  }),
-  Trans: ({ children }: { children: ReactNode }) => children,
-}));
 vi.mock("@rakazo/ui-web", () => {
   const Pass = ({ children }: { children?: ReactNode }) => <div>{children}</div>;
   return {

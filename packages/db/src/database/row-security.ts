@@ -117,13 +117,19 @@ export const ROW_SECURITY_MODELS: ReadonlySet<string> = new Set([
   "Event",
   "MemoryDocument",
   "MeetingSession",
+  "PhoneLine",
+  "PhoneCall",
   "MeetingAllowanceUse",
   "MeetingCalendarAuthorization",
   "MeetingCalendarBooking",
   "MeetingCalendarConnection",
   "MeetingCalendarRule",
   "NativeCalendarRequest",
+  "DeviceInvocation",
   "MemoryRevision",
+  "MemberMemoryDocument",
+  "MemberMemoryRevision",
+  "MemorySuggestion",
   "Artifact",
   "Secret",
   "BotSecret",
@@ -153,6 +159,7 @@ export const ROW_SECURITY_MODELS: ReadonlySet<string> = new Set([
   "Task",
   "TaskCallback",
   "Routine",
+  "RoutineItem",
   "Connection",
   "McpServer",
   "McpServerSpace",
@@ -170,6 +177,7 @@ export const ROW_SECURITY_MODELS: ReadonlySet<string> = new Set([
   "MessagingInstallation",
   "MessagingInstallSession",
   "MessagingOutbound",
+  "MessagingDeliveryReceipt",
   "ExternalConversation",
   "ExternalMessage",
   "SteeringMessage",
@@ -180,6 +188,7 @@ export const ROW_SECURITY_MODELS: ReadonlySet<string> = new Set([
   "BotEmailSend",
   "ActionApprovalRule",
   "SpaceModelRoleChoice",
+  "SpacePolicy",
   "SpaceSettingOverride",
   "UserModelRoleChoice",
   "UserModelPreference",
@@ -196,6 +205,7 @@ export const ROW_SECURITY_MODELS: ReadonlySet<string> = new Set([
   "PageReaderState",
   "PageApp",
   "PageRevisionRequest",
+  "SidebarPin",
 ]);
 
 /**
@@ -258,7 +268,15 @@ async function applySettings(client: PoolClient, settings: Settings): Promise<vo
  * connection only gets a round trip when its settings change, and a checkout
  * with no context clears what an earlier one left behind.
  */
-export function installDbContext(pool: Pool): void {
+export function installDbContext(
+  pool: Pool,
+  onCheckout?: (
+    startedAt: number,
+    result:
+      | { acquiredAt: number; client: PoolClient; sessionFailed: boolean }
+      | { acquireError: unknown },
+  ) => void,
+): void {
   const { connectionString } = pool.options;
   const bypassKey = rlsBypassKey(connectionString);
   if (bypassKey) bypassKeys.set(credentials(connectionString).user, bypassKey);
@@ -276,20 +294,41 @@ export function installDbContext(pool: Pool): void {
   function connect(callback: ConnectCallback): void;
   function connect(callback?: ConnectCallback): Promise<PoolClient> | undefined {
     const settings = settingsFor(storage.getStore(), bypassKey);
-    if (!callback) {
-      return originalConnect().then(async (client) => {
-        try {
-          await applySettings(client, settings);
-          return client;
-        } catch (error) {
-          client.release(error as Error);
+    const startedAt = onCheckout ? performance.now() : 0;
+    const applyContext = (client: PoolClient) => {
+      if (!onCheckout) return applySettings(client, settings);
+      const acquiredAt = performance.now();
+      return applySettings(client, settings).then(
+        () => onCheckout(startedAt, { acquiredAt, client, sessionFailed: false }),
+        (error: unknown) => {
+          onCheckout(startedAt, { acquiredAt, client, sessionFailed: true });
           throw error;
-        }
-      });
+        },
+      );
+    };
+    if (!callback) {
+      return originalConnect().then(
+        async (client) => {
+          try {
+            await applyContext(client);
+            return client;
+          } catch (error) {
+            client.release(error as Error);
+            throw error;
+          }
+        },
+        (error: unknown) => {
+          onCheckout?.(startedAt, { acquireError: error });
+          throw error;
+        },
+      );
     }
     originalConnect((err, client, done) => {
-      if (err || !client) return callback(err, client, done);
-      applySettings(client, settings).then(
+      if (err || !client) {
+        onCheckout?.(startedAt, { acquireError: err });
+        return callback(err, client, done);
+      }
+      applyContext(client).then(
         () => callback(undefined, client, done),
         (error: Error) => {
           done(error);

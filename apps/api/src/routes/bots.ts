@@ -1,5 +1,6 @@
 import { ORPCError } from "@orpc/server";
 import {
+  accountVaultSpaces,
   archiveBot,
   carriedBotModelPin,
   defaultVaultItemTitle,
@@ -14,6 +15,7 @@ import {
   newVaultItemName,
   normalizeSecretDestination,
   pageUrlOrigin,
+  refreshProviderLogins,
   relabelVaultItem,
   revealBotSecret,
   SpaceVaultNotInUseError,
@@ -24,7 +26,6 @@ import {
   VaultFullError,
   VaultItemRefusedError,
   VaultRetryError,
-  validateBotModelChange,
   wakeRun,
 } from "@rakazo/adapters";
 import type {
@@ -38,9 +39,11 @@ import type {
   VaultPutInput,
 } from "@rakazo/contracts";
 import {
+  BotAvatarSetSchema,
   BotSecretAuth,
   botInboundPath,
   botInboundUrl,
+  disabledBuiltinToolSet,
   noneSkipped,
   resolveBotAvatarSet,
   VaultPolicy,
@@ -50,16 +53,18 @@ import {
 import { ClientError, displayName } from "@rakazo/core";
 import type { Prisma } from "@rakazo/db";
 import {
+  assertCanChangeBot,
   botProfileLabelsChanged,
   commitBotUpdate,
+  conversationModeOf,
   IsolationError,
   isRecordNotFound,
   recordSecurityEvent,
-  restoreBotUnderComputerQuota,
+  runAsSystem,
   settingsTarget,
   THREAD_LOCK_TRANSACTION_OPTIONS,
 } from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
+import { bestEffort, getLogger } from "@rakazo/logging";
 import { managedAppCatalog } from "../account/onboarding.js";
 import { requireIdentityConfirmation } from "../auth/identity-confirmation.js";
 import type { AgentImportServices } from "../bots/agent-import.js";
@@ -70,7 +75,8 @@ import {
   previewAgentImport,
 } from "../bots/agent-import.js";
 import { deleteAgentSecret, listAgentSecrets, putAgentSecret } from "../bots/agent-secrets.js";
-import { loadBotForRemoval } from "../bots/bot-removal.js";
+import { validateBotModelUpdate } from "../bots/bot-model-update.js";
+import { loadBotForRemoval, memberComputersOnModeSwitch } from "../bots/bot-removal.js";
 import { createBotFromTemplate, listBotTemplates } from "../bots/bot-templates.js";
 import { botIntroPrompt } from "../bots/hidden-turns.prompt.js";
 import {
@@ -79,15 +85,20 @@ import {
   claimBotEmailAddress,
 } from "../email/bot-email-address.js";
 import type { RouterDeps } from "../router.js";
-import { resumeRoutinesAfterRestore } from "../routines/routine-resume.js";
+import { restoreBotAndRoutines, resumeRoutinesAfterRestore } from "../routines/routine-resume.js";
 import { changedBotSettings } from "../telemetry/bot-setting-analytics.js";
 import { purgeClearedThreadMemory } from "../threads/thread-memory.js";
 import { loadMessagePage } from "../threads/thread-message-pages.js";
 import type { RouterContext } from "./context.js";
 import { computerContext, modelSetup, THREAD_MESSAGE_PAGE_SIZE } from "./shared.js";
 
-function vaultScope(actor: Actor, vault?: SettingsScope) {
-  return { userId: actor.userId, spaceId: actor.spaceId, vault };
+function vaultScope(actor: Actor, vault?: SettingsScope, everySpace?: boolean) {
+  return {
+    userId: actor.userId,
+    spaceId: actor.spaceId,
+    vault,
+    ...(everySpace ? { everySpace } : {}),
+  };
 }
 
 /**
@@ -395,6 +406,7 @@ export function botsRoutes(ctx: RouterContext) {
           ...carriedBotModelPin(source),
           disabledBuiltinTools: source.disabledBuiltinTools,
           replyMode: source.replyMode,
+          conversationMode: conversationModeOf(source),
         });
         const assignments = await deps.prisma.botMcpServer.findMany({
           where: {
@@ -418,11 +430,25 @@ export function botsRoutes(ctx: RouterContext) {
         return duplicate;
       }),
       reorder: authed.bots.reorder.handler(async ({ context, input }) => {
-        await repos.reorderBots(context.actor, input.botIds);
+        await repos.reorderBots(context.actor, input.botIds, input.expectedBotIds);
         return { ok: true as const };
       }),
       update: authed.bots.update.handler(async ({ context, input }) => {
         const existing = await repos.getBot(context.actor, input.botId);
+        const modeChange =
+          input.conversationMode !== undefined &&
+          input.conversationMode !== conversationModeOf(existing);
+        await assertCanChangeBot(deps.prisma, context.actor, existing, { modeChange });
+        const expectedTools = input.expectedDisabledBuiltinTools;
+        if (expectedTools) {
+          const current = disabledBuiltinToolSet(existing.disabledBuiltinTools);
+          if (
+            expectedTools.length !== current.size ||
+            expectedTools.some((tool) => !current.has(tool))
+          ) {
+            throw new ClientError("CONFLICT", "Tool settings changed. Try again.");
+          }
+        }
         if (input.sectionId) {
           const section = await deps.prisma.botSection.findFirst({
             where: {
@@ -433,58 +459,75 @@ export function botsRoutes(ctx: RouterContext) {
           });
           if (!section) throw new IsolationError();
         }
-        const modelChange = await validateBotModelChange(botModelValidation(context.actor), {
-          userId: context.actor.userId,
-          spaceId: context.actor.spaceId,
-          provider:
-            input.modelProvider !== undefined ? input.modelProvider : existing.modelProvider,
-          model: input.modelId !== undefined ? input.modelId : existing.modelId,
-          thinkingLevel: input.thinkingLevel,
-          current: { provider: existing.modelProvider, model: existing.modelId },
-        });
-        if (!modelChange.ok) throw new ORPCError("BAD_REQUEST", { message: modelChange.error });
-        const thinkingLevel = input.thinkingLevel;
+        const { modelPatch, thinkingLevel } = await validateBotModelUpdate(
+          deps.prisma,
+          botModelValidation(context.actor),
+          context.actor,
+          existing,
+          input,
+        );
         if (!existing.thread) throw new IsolationError();
-        // Picking a set on one bot pins it unless it is the owner's default, which unpins it.
-        const avatarSetPinned =
-          input.avatarSet === undefined
-            ? undefined
-            : await deps.prisma.user
-                .findUniqueOrThrow({
-                  where: { id: context.actor.userId },
-                  select: { botAvatarSet: true },
-                })
-                .then((user) => input.avatarSet !== resolveBotAvatarSet(user.botAvatarSet));
-        await commitBotUpdate({
+        const owner =
+          input.avatarSet || input.followDefaultAvatarSet
+            ? await deps.prisma.user.findUniqueOrThrow({
+                where: { id: existing.userId },
+                select: { botAvatarSet: true },
+              })
+            : undefined;
+        const avatarSet = input.followDefaultAvatarSet
+          ? resolveBotAvatarSet(owner?.botAvatarSet)
+          : input.avatarSet;
+        const compareAvatar =
+          input.expectedColor !== undefined || input.expectedAvatarSet !== undefined;
+        const expectedModel =
+          modelPatch || thinkingLevel !== undefined
+            ? {
+                modelProvider: existing.modelProvider,
+                modelId: existing.modelId,
+                modelCredentialId: existing.modelCredentialId ?? null,
+                thinkingLevel: existing.thinkingLevel,
+              }
+            : undefined;
+        const updated = await commitBotUpdate({
+          onModeSwitch: memberComputersOnModeSwitch(deps, context.actor, input),
+          actor: context.actor,
           prisma: deps.prisma,
           notify: (threadId, seq) => deps.events.notify(threadId, seq),
           spaceId: context.actor.spaceId,
           threadId: existing.thread.id,
           botId: input.botId,
           emitBotUpdated:
-            botProfileLabelsChanged(input) ||
+            botProfileLabelsChanged({ ...input, avatarSet }) ||
             input.expectedSettings !== undefined ||
             input.dailyCheckIns !== undefined ||
-            input.replyMode !== undefined,
+            input.replyMode !== undefined ||
+            modeChange,
           expectedInstructions: input.expectedInstructions,
-          expectedSettings: input.expectedSettings,
+          expectedModel,
+          expectedSettings: {
+            ...input.expectedSettings,
+            color: input.expectedColor,
+            avatarSet: input.expectedAvatarSet,
+          },
+          expectedUserAvatarSet: owner
+            ? { userId: existing.userId, botAvatarSet: owner.botAvatarSet }
+            : undefined,
+          expectedDisabledBuiltinTools: expectedTools ? existing.disabledBuiltinTools : undefined,
           data: {
             name: input.name,
             description: input.description,
             instructions: input.instructions,
             notifyOnFinish: input.notifyOnFinish,
             color: input.color,
-            avatarSet: input.avatarSet,
-            avatarSetPinned,
+            avatarSet,
+            avatarSetPinned: owner && avatarSet !== resolveBotAvatarSet(owner.botAvatarSet),
             pinned: input.pinned,
             memoryScope: input.memoryScope,
             sectionId: input.sectionId,
             voiceId: input.voiceId,
             autoSpeak: input.autoSpeak,
-            ...(input.modelProvider !== undefined
-              ? { modelProvider: input.modelProvider, modelId: input.modelId ?? null }
-              : {}),
-            ...(input.thinkingLevel !== undefined ? { thinkingLevel } : {}),
+            ...modelPatch,
+            thinkingLevel,
             ...(input.teamChatAmbientEnabled !== undefined
               ? { teamChatAmbientEnabled: input.teamChatAmbientEnabled }
               : {}),
@@ -497,18 +540,26 @@ export function botsRoutes(ctx: RouterContext) {
               ? { fleetManagement: input.fleetManagement }
               : {}),
             ...(input.replyMode !== undefined ? { replyMode: input.replyMode } : {}),
+            ...(modeChange ? { conversationMode: input.conversationMode } : {}),
             ...(input.disabledBuiltinTools !== undefined
               ? { disabledBuiltinTools: input.disabledBuiltinTools }
               : {}),
           },
         }).catch((error) => {
+          if (expectedTools && isRecordNotFound(error))
+            throw new ClientError("CONFLICT", "Tool settings changed. Try again.");
+          if (compareAvatar && isRecordNotFound(error))
+            throw new ClientError("CONFLICT", "Avatar changed. Open the editor again.");
           if (input.expectedSettings && isRecordNotFound(error))
             throw new ClientError(
               "CONFLICT",
               "Settings changed; review the current settings first.",
             );
+          if (expectedModel && isRecordNotFound(error))
+            throw new ClientError("CONFLICT", "Model settings changed. Try again.");
           throw error;
         });
+        if (!updated) throw new ClientError("CONFLICT", "Avatar changed. Open the editor again.");
         for (const setting of changedBotSettings(existing, input)) {
           deps.analytics?.capture(context.actor.userId, { name: "bot_setting_changed", setting });
         }
@@ -516,8 +567,10 @@ export function botsRoutes(ctx: RouterContext) {
       }),
       restoreInstructions: authed.bots.restoreInstructions.handler(async ({ context, input }) => {
         const bot = await repos.getBot(context.actor, input.botId);
+        await assertCanChangeBot(deps.prisma, context.actor, bot);
         if (!bot.thread) throw new IsolationError();
         await commitBotUpdate({
+          actor: context.actor,
           prisma: deps.prisma,
           notify: (threadId, seq) => deps.events.notify(threadId, seq),
           spaceId: context.actor.spaceId,
@@ -546,6 +599,7 @@ export function botsRoutes(ctx: RouterContext) {
       }),
       archive: authed.bots.archive.handler(async ({ context, input }) => {
         const bot = await repos.getBot(context.actor, input.botId, { includeArchived: true });
+        await assertCanChangeBot(deps.prisma, context.actor, bot);
         await archiveBot(
           {
             prisma: deps.prisma,
@@ -558,27 +612,14 @@ export function botsRoutes(ctx: RouterContext) {
           },
           bot,
           computerContext(context.actor, bot.id, "archive"),
+          { actor: context.actor },
         );
         return { ok: true as const };
       }),
       restore: authed.bots.restore.handler(async ({ context, input }) => {
         const bot = await repos.getBot(context.actor, input.botId, { includeArchived: true });
-        if (!bot.archivedAt) {
-          // Finishes a restore that brought the bot back but stopped before its routines.
-          await resumeRoutinesAfterRestore(deps, context.actor.userId, [bot.id]);
-          return { ok: true as const };
-        }
-        if (bot.computer) {
-          // The limit is the computer's owner's: a shared Team Computer is the space owner's.
-          await restoreBotUnderComputerQuota(deps.prisma, {
-            userId: bot.computer.userId,
-            botId: bot.id,
-            computerId: bot.computer.id,
-          });
-        } else {
-          await deps.prisma.bot.update({ where: { id: bot.id }, data: { archivedAt: null } });
-        }
-        await resumeRoutinesAfterRestore(deps, context.actor.userId, [bot.id]);
+        await assertCanChangeBot(deps.prisma, context.actor, bot);
+        await restoreBotAndRoutines(deps, context.actor, bot);
         return { ok: true as const };
       }),
       remove: authed.bots.remove.handler(async ({ context, input }) => {
@@ -846,15 +887,33 @@ export function botsRoutes(ctx: RouterContext) {
     },
     vault: {
       list: authed.vault.list.handler(async ({ context, input }) => {
-        const rows = await listVaultItems(
-          deps.prisma,
-          deps.secrets,
-          vaultScope(context.actor, input?.scope),
+        const scope = vaultScope(context.actor, input?.scope, input?.everySpace);
+        // The providers' items are mirrored as logins before the vault is shown.
+        await bestEffort(
+          "refresh provider logins",
+          refreshProviderLogins(
+            { prisma: deps.prisma, secretStore: deps.secrets, events: deps.events },
+            scope,
+          ),
         );
+        const rows = await listVaultItems(deps.prisma, deps.secrets, scope);
         return rows.map(botSecretMetadataDto);
       }),
+      bots: authed.vault.bots.handler(async ({ context }) => {
+        // Limited to the Spaces the caller belongs to that use their account vault.
+        const spaces = await runAsSystem("the bots an account vault item can be limited to", () =>
+          accountVaultSpaces(deps.prisma, context.actor.userId),
+        );
+        return spaces.flatMap((space) =>
+          space.bots.map((bot) => ({
+            ...bot,
+            avatarSet: BotAvatarSetSchema.safeParse(bot.avatarSet).data,
+            spaceName: space.name,
+          })),
+        );
+      }),
       put: authed.vault.put.handler(({ context, input }) =>
-        saveVaultCredential(deps, vaultScope(context.actor, input.scope), input),
+        saveVaultCredential(deps, vaultScope(context.actor, input.scope, input.everySpace), input),
       ),
       reveal: authed.vault.reveal.handler(async ({ context, input }) => {
         await requireIdentityConfirmation(deps.auth, context);

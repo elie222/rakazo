@@ -111,7 +111,7 @@ export function ManageView({
                   data-testid="registered-mcp-server"
                   className="flex min-w-0 items-center gap-3 rounded-xl px-2.5 py-2"
                 >
-                  <ConnectorIcon name={server.name} />
+                  <ConnectorIcon name={server.name} logo={server.logo} />
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-body-lg font-medium">{server.name}</span>
                     <ConnectionStatus server={server} />

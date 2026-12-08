@@ -8,6 +8,7 @@ import {
   UserDevices,
   userDeviceForwardSecret,
 } from "@rakazo/adapters";
+import { PAIRING_KEY_TAKEN } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import { installSecurityEventStore } from "@rakazo/db";
 import { Hono } from "hono";
@@ -20,6 +21,7 @@ interface Row {
   name: string;
   platform: string;
   tokenHash: string;
+  kind?: string;
   sessionId: string | null;
   createdAt: Date;
   lastSeenAt: Date | null;
@@ -38,7 +40,10 @@ function fakePrisma() {
     sessions.get(id) ?? (id.endsWith("-ended") ? null : new Date(Date.now() + 60_000));
   type Where = Partial<Row> & { OR?: Partial<Row>[] };
   const matches = (row: Row, { OR, ...where }: Where): boolean =>
-    Object.entries(where).every(([key, value]) => row[key as keyof Row] === value) &&
+    Object.entries(where).every(
+      ([key, value]) =>
+        (key === "kind" ? (row.kind ?? "computer") : row[key as keyof Row]) === value,
+    ) &&
     (!OR || OR.some((option) => matches(row, option)));
   const prisma = {
     userDevice: {
@@ -79,8 +84,8 @@ function fakePrisma() {
                 after && heartbeatAt && heartbeatAt > after ? [{ deviceId: row.id }] : [],
             };
           }),
-      findUnique: async ({ where }: { where: { tokenHash: string } }) =>
-        rows.find((row) => row.tokenHash === where.tokenHash) ?? null,
+      findUnique: async ({ where }: { where: { tokenHash: string; kind?: string } }) =>
+        rows.find((row) => matches(row, where)) ?? null,
       update: async () => ({}),
       updateMany: async ({ where, data }: { where: Partial<Row>; data: Partial<Row> }) => {
         const hit = rows.filter((row) => matches(row, where));
@@ -203,6 +208,19 @@ afterEach(async () => {
 });
 
 describe("device pairing", () => {
+  it("keeps the computer pairing limit apart from phones, which the owner can remove", async () => {
+    const { app, pair, rows } = setup();
+    expect((await pair("user-1")).status).toBe(201);
+    rows[0]!.kind = "mobile";
+    for (let index = 0; index < 10; index += 1) expect((await pair("user-1")).status).toBe(201);
+    expect((await pair("user-1")).status).toBe(409);
+    const remove = await app.request(`/api/devices/${rows[0]!.id}`, {
+      method: "DELETE",
+      headers: { "x-test-user": "user-1" },
+    });
+    expect(remove.status).toBe(204);
+    expect(rows[0]!.revokedAt).not.toBeNull();
+  });
   it("recovers a lost response without adding devices or repeating security events", async () => {
     const { pair, rows, events } = setup();
     const body = { name: "Laptop", platform: "darwin", pairingKey: "a".repeat(64) };
@@ -232,6 +250,15 @@ describe("device pairing", () => {
     rows[0]!.revokedAt = new Date();
     expect((await pair("user-1", { body, session: "desktop" })).status).toBe(409);
     expect(new Set(rows.map((row) => row.tokenHash)).size).toBe(3);
+  });
+
+  it("answers a phone's taken retry key with a code, not a rejected sign-in", async () => {
+    const { pair } = setup();
+    const body = { name: "Pixel", platform: "android", pairingKey: "d".repeat(64) };
+    expect((await pair("user-1", { body, session: "phone" })).status).toBe(201);
+    const taken = await pair("user-1", { body, session: "other" });
+    expect(taken.status).toBe(409);
+    expect(await taken.json()).toMatchObject({ code: PAIRING_KEY_TAKEN });
   });
 
   it.each([1, 10])(
@@ -532,6 +559,16 @@ describe("device sessions", () => {
     });
     expect(response.status).toBe(204);
     expect(socket.sent).toContainEqual({ type: "revoked", reason: "session-ended" });
+  });
+
+  it("reports when the forwarded disconnect reaches a process without the socket", async () => {
+    const { app } = setup();
+    const response = await app.request(USER_DEVICE_DISCONNECT_PATH, {
+      method: "POST",
+      headers: { authorization: `Bearer ${secret}`, "content-type": "application/json" },
+      body: JSON.stringify({ deviceId: "device-9" }),
+    });
+    expect(response.status).toBe(409);
   });
 });
 

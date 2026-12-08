@@ -131,17 +131,13 @@ vi.mock("../api/session", () => ({
 }));
 vi.mock("../notifications/live-notifications", { spy: true });
 vi.mock("expo-modules-core", () => ({ requireNativeModule: vi.fn() }));
-vi.mock("expo-secure-store", () => ({
-  getItemAsync: async () => null,
-  setItemAsync: async () => undefined,
-  deleteItemAsync: async () => undefined,
-}));
 vi.mock("expo-notifications", () => ({
   getPresentedNotificationsAsync: vi.fn(async () => []),
   dismissNotificationAsync: vi.fn(async () => undefined),
 }));
 vi.mock("expo-router", () => ({
   Stack: { Screen: () => null },
+  useNavigation: () => ({}),
   useRouter: () => ({ back: mocks.back, push: mocks.push }),
   useLocalSearchParams: () => ({ botId: "bot-fixture", focus: mocks.focus }),
   useFocusEffect: (effect: () => (() => void) | undefined) => useEffect(effect, [effect]),
@@ -502,6 +498,7 @@ describe("bot settings device voice menu", () => {
     expect(mocks.rpc).toHaveBeenCalledWith("scratchpad/create", {
       botId: "bot-fixture",
       title: "New task",
+      conversationMode: "shared",
     });
     const complete = container.querySelector<HTMLButtonElement>(
       '[aria-label="Complete New task"]',

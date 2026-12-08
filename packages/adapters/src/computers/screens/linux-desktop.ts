@@ -504,7 +504,7 @@ function focusOrLaunchActionCommand(
   // up must not hold the command open, and one that exits at once with an error still fails.
   const launch = browser
     ? `nohup ${browserLauncherPath(layout.displayNumber)} ${shellQuote(action.uri ?? "about:blank")} </dev/null >/tmp/rakazo/browser-open-${layout.displayNumber}.log 2>&1 &`
-    : `DISPLAY=${layout.display} python3 -c ${shellQuote(FOCUS_LAUNCH_PROBE)} ${quotedApp}${quotedArg} || exit $?`;
+    : `DISPLAY=${layout.display} python3 -I -c ${shellQuote(FOCUS_LAUNCH_PROBE)} ${quotedApp}${quotedArg} || exit $?`;
   if (!browser && !binary) return launch;
   const classCase = browser ? CHROME_WM_CLASSES : binary.toLowerCase();
   return [
@@ -592,6 +592,14 @@ const BROWSER_POLICY_DIRS = [
  */
 const APT = "apt-get -o DPkg::Lock::Timeout=60";
 
+/**
+ * Bot scripts often call the unversioned `python`, which images that ship only python3 lack.
+ * `root` prefixes the link when the setup is not already running as root.
+ */
+export function linkPythonCommand(root = ""): string {
+  return `command -v python >/dev/null 2>&1 || ${root}ln -s "$(command -v python3)" /usr/local/bin/python || echo "could not link python to python3" >&2`;
+}
+
 export const PREPARE_LINUX_DESKTOP = [
   "set -eu",
   // Two processes can prepare the same computer at once, and their package installs would
@@ -621,8 +629,10 @@ export const PREPARE_LINUX_DESKTOP = [
   // The dependency owns the executable. Reinstalling websockify alone leaves it missing.
   '  case "$missing " in *" websockify "*) packages="$packages python3-websockify" ;; esac',
   `  if ! $root env DEBIAN_FRONTEND=noninteractive ${APT} install -y -qq --reinstall --no-remove $packages; then`,
-  // Provider images can arrive with unrelated, unfinished package dependencies. Let APT
-  // solve those without specifying the desktop packages, and never remove existing tools.
+  // Provider images can arrive with an interrupted dpkg state or unrelated, unfinished package
+  // dependencies. Finish any interrupted configure (best-effort so APT can still repair missing
+  // dependencies that kept dpkg from configuring) and let APT repair without removing tools.
+  "    if command -v dpkg >/dev/null 2>&1; then $root env DEBIAN_FRONTEND=noninteractive dpkg --configure -a || true; fi",
   `    $root env DEBIAN_FRONTEND=noninteractive ${APT} install -y -qq --fix-broken --no-remove`,
   `    $root env DEBIAN_FRONTEND=noninteractive ${APT} install -y -qq --reinstall --no-remove $packages`,
   "  fi",
@@ -630,6 +640,7 @@ export const PREPARE_LINUX_DESKTOP = [
   ...FIND_MISSING_DESKTOP_TOOLS.map((line) => `  ${line}`),
   '  if [ -n "$missing" ]; then echo "desktop tools still missing after install:$missing" >&2; exit 1; fi',
   "fi",
+  linkPythonCommand("$root "),
   // Bots read pages visually; without a color emoji font every emoji is an empty box. The
   // desktop works without it, so an image whose package manager is broken still runs.
   "if [ ! -e /usr/share/fonts/truetype/noto/NotoColorEmoji.ttf ]; then",

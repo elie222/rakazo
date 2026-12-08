@@ -5,7 +5,8 @@ import path from "node:path";
 import type { AdapterContext } from "@rakazo/adapter-kit";
 import type { DataKey, PrismaClient } from "@rakazo/db";
 import { isSealedArtifact } from "@rakazo/db";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { MEETING_TRANSCRIPT_STORAGE_PREFIX } from "../meetings/meeting-transcript.js";
 import {
   createArtifactStore,
   DeploymentArtifactStore,
@@ -105,6 +106,21 @@ describe("object artifacts", () => {
     await expect(local.get(old.id, context())).rejects.toThrow();
   });
 
+  it("does not fall back to an unbounded object or derived artifact read", async () => {
+    const root = await mkdtemp(path.join(tmpdir(), "artifact-routing-"));
+    dirs.push(root);
+    const local = new LocalArtifactStore(root);
+    const { store: remote } = setup();
+    const defaultRead = vi.spyOn(remote, "get");
+    const router = new DeploymentArtifactStore(local, remote);
+    const saved = await router.put(artifact(), context());
+    await expect(router.getBounded(saved.id, context(), 32)).rejects.toThrow("bounded reads");
+    await expect(
+      router.getBounded(`${MEETING_TRANSCRIPT_STORAGE_PREFIX}fixture`, context(), 32),
+    ).rejects.toThrow("Derived artifacts");
+    expect(defaultRead).not.toHaveBeenCalled();
+  });
+
   it("keeps local storage optional and refuses unencrypted object storage", () => {
     const db = {} as PrismaClient;
     expect(createArtifactStore("unused", db, {}).describe().id).toBe("local-artifacts");
@@ -115,5 +131,25 @@ describe("object artifacts", () => {
         OBJECT_STORAGE_SECRET_ACCESS_KEY: "fixture",
       }),
     ).toThrow("content encryption keys");
+  });
+
+  it("streams sealed artifacts through ObjectArtifactStore and DeploymentArtifactStore", async () => {
+    const root = await mkdtemp(path.join(tmpdir(), "artifact-stream-routing-"));
+    dirs.push(root);
+    const local = new LocalArtifactStore(root);
+    const { store: remote } = setup();
+    const router = new DeploymentArtifactStore(local, remote);
+    const chunks = async function* () {
+      yield new TextEncoder().encode("chunk-one-");
+      yield new TextEncoder().encode("chunk-two");
+    };
+    const saved = await router.putStream(
+      { name: "audio.m4a", mimeType: "audio/mp4", bytes: chunks() },
+      context(),
+    );
+    expect(saved.id.startsWith("object:")).toBe(true);
+    const out: Uint8Array[] = [];
+    for await (const chunk of router.getStream(saved.id, context())) out.push(chunk);
+    expect(Buffer.concat(out).toString()).toBe("chunk-one-chunk-two");
   });
 });

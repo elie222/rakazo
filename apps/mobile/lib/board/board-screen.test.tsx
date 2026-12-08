@@ -2,16 +2,22 @@
 
 import type { Ticket } from "@rakazo/contracts";
 import { deferred, flush } from "@rakazo/core/test-async";
-import type { EffectCallback, ReactNode } from "react";
-import { act, createElement, useEffect } from "react";
+import type { ReactNode } from "react";
+import { act, createElement } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import BoardScreen from "../../app/board";
 import { queryClient } from "../query/query";
 
-const state = vi.hoisted(() => ({ rpc: vi.fn(), foreground: true }));
-const { rpc } = state;
+const state = vi.hoisted(() => ({
+  rpc: vi.fn(),
+  foreground: true,
+  header: vi.fn(),
+  alert: vi.fn(),
+  boardChanged: undefined as (() => unknown) | undefined,
+}));
+const { rpc, header, alert } = state;
 vi.mock("../api/api", () => ({
   rpc: state.rpc,
   currentApiBase: () => "http://api.test",
@@ -23,14 +29,18 @@ vi.mock("../api/api", () => ({
   }),
 }));
 vi.mock("../api/session", () => ({ currentSessionGeneration: () => 1 }));
+vi.mock("../navigation/screen-header", () => ({ useScreenHeader: state.header }));
 vi.mock("../platform/app-foreground", () => ({ useAppForeground: () => state.foreground }));
-vi.mock("../settings/back-to-settings", () => ({ useBackToSettings: () => undefined }));
-vi.mock("expo-router", () => ({
-  useFocusEffect: (effect: EffectCallback) => useEffect(effect, [effect]),
+vi.mock("../api/roster-signals", () => ({
+  useSpaceChanges: (kind: string, onChange: () => unknown) => {
+    if (kind === "board") state.boardChanged = onChange;
+  },
 }));
+vi.mock("../settings/back-to-settings", () => ({ useBackToSettings: () => undefined }));
 vi.mock("react-native", () => ({
   ActivityIndicator: () => createElement("div", { role: "progressbar" }),
-  Alert: { alert: vi.fn() },
+  Alert: { alert: state.alert },
+  Platform: { OS: "android" },
   StyleSheet: { create: <T,>(styles: T) => styles },
   Text: ({ children }: { children?: ReactNode }) => createElement("span", null, children),
   View: ({ children }: { children?: ReactNode }) => createElement("div", null, children),
@@ -105,6 +115,8 @@ beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   state.foreground = true;
   rpc.mockReset();
+  header.mockReset();
+  alert.mockReset();
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
@@ -120,6 +132,19 @@ const button = (label: string) =>
     (element) => (element.getAttribute("aria-label") ?? element.textContent) === label,
   );
 const render = () => act(async () => root.render(createElement(BoardScreen)));
+
+it("keeps an older server's board tickets out of the archive view", async () => {
+  rpc.mockResolvedValue({ tickets: [ticket] });
+  await render();
+  await vi.waitFor(() => expect(host.textContent).toContain("Example ticket"));
+
+  header.mock.lastCall?.[0].action.onPress();
+  const choices = alert.mock.lastCall?.[2] as { text: string; onPress: () => void }[];
+  await act(async () => choices.find((choice) => choice.text === "Archived")?.onPress());
+
+  await vi.waitFor(() => expect(host.textContent).toContain("No matching tickets"));
+  expect(host.textContent).not.toContain("Example ticket");
+});
 
 it("retries a failed first load without leaving the screen", async () => {
   const retry = deferred<{ tickets: Ticket[] }>();
@@ -298,4 +323,14 @@ it("offers no other move while one is saving", async () => {
   expect(button("Move")?.disabled).toBe(true);
   await act(async () => first.resolve({ ...ticket, status: "done" }));
   await vi.waitFor(() => expect(button("Move")?.disabled).toBe(false));
+});
+
+it("reads the board again when the server signals a ticket change", async () => {
+  rpc
+    .mockResolvedValueOnce({ tickets: [ticket] })
+    .mockResolvedValueOnce({ tickets: [{ ...ticket, title: "Renamed ticket" }] });
+  await render();
+  await vi.waitFor(() => expect(host.textContent).toContain("Example ticket"));
+  await act(async () => void state.boardChanged?.());
+  await vi.waitFor(() => expect(host.textContent).toContain("Renamed ticket"));
 });

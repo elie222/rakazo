@@ -9,22 +9,22 @@ import type { MessageBlock } from "@rakazo/contracts";
 import { COMPUTER_DAMAGED_ERROR, COMPUTER_START_FAILED_ERROR } from "@rakazo/contracts";
 import { createLogger, createTestSink, installLogger } from "@rakazo/logging";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type * as ComputerLifecycleModule from "../../computers/computer-lifecycle.js";
+import { NoneSandboxProvider } from "../../providers/computer/none/none-sandbox.js";
 import { VaultKeyUnavailableError } from "../../secrets/bot-secrets.js";
 import * as runMessages from "../assembly/run-messages.js";
+import { COMPUTER_TOOL_NAMES } from "../tools/run-tool-selection.js";
 import { createRunExecutor } from "./executor.js";
+import { executorDeps, fakePrisma, fakeRuntime } from "./executor.test-support.js";
 
 const sink = createTestSink();
 
 const provisionComputer = vi.hoisted(() => vi.fn());
 
-vi.mock("../../computers/computer-lifecycle.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof ComputerLifecycleModule>()),
-  acquireComputerExecutionLease: async () => null,
-  waitForRunComputerLease: async () => null,
-  acquireDedicatedScreenLeaseFence: async () => null,
-  provisionComputer,
-}));
+vi.mock("../../computers/computer-lifecycle.js", async (importOriginal) =>
+  (await import("./executor.test-support.js")).fakeComputerLifecycle(importOriginal, {
+    provisionComputer,
+  }),
+);
 
 const COMPUTER: ComputerRef = {
   id: "sandbox-1",
@@ -41,6 +41,7 @@ async function runRoutine(
     takeoverReleased?: boolean;
     native?: boolean;
     nativeUnavailable?: boolean;
+    noSandbox?: boolean;
     toolFailure?: "abort" | "recover";
     attachments?: "file" | "image";
     steering?: boolean;
@@ -119,7 +120,7 @@ async function runRoutine(
   const prisma = {
     $transaction: vi.fn(async (fn: (tx: unknown) => unknown) => fn(prisma)),
     $queryRaw: vi.fn(async () => []),
-    space: { findUnique: vi.fn(async () => null) },
+    space: { findUnique: vi.fn(async () => null), findFirst: vi.fn(async () => null) },
     spaceMember: { findUnique: vi.fn(async () => ({ id: "member-1" })) },
     run: {
       findUnique: vi.fn(async () => run),
@@ -282,13 +283,11 @@ async function runRoutine(
       options.takeoverReleased ? { continuationRunId: run.id } : false,
     ),
   };
-  const executorInput = {
-    prisma: withEmptyModels(prisma),
+  const executorInput = executorDeps({
+    prisma: fakePrisma(prisma),
     deploymentModelKey: "fake-deployment-key",
-    runtime: { describe: () => ({ capabilities: { scripted: false } }), run: runtimeRun },
-    sandbox,
-    home: { commit: vi.fn(async () => "fixture-revision") },
-    memory: { read: async () => ({ documents: [] }) },
+    runtime: fakeRuntime(runtimeRun),
+    sandbox: options.noSandbox ? new NoneSandboxProvider() : sandbox,
     memoryProviders: {
       resolve: async () => {
         if (options.setupError) throw options.setupError;
@@ -299,14 +298,11 @@ async function runRoutine(
     events,
     jobs: { enqueue },
     notifications: { send: vi.fn(async () => undefined) },
-    secrets: [],
     shutdownSignal: options.shutdownSignal
       ? AbortSignal.any([options.shutdownSignal, shutdownRelay.signal])
       : undefined,
-  };
-  const executor = createRunExecutor(
-    executorInput as unknown as Parameters<typeof createRunExecutor>[0],
-  );
+  });
+  const executor = createRunExecutor(executorInput);
 
   await executor.continueRun(
     run.id,
@@ -328,8 +324,8 @@ async function runRoutine(
     });
     const resumedFinalize = vi.fn(async () => ({ continuationRunId: null }));
     const resumed = createRunExecutor({
-      ...(executorInput as object),
-      runtime: { describe: () => ({ capabilities: { scripted: false } }), run: resumedRuntime },
+      ...executorInput,
+      runtime: fakeRuntime(resumedRuntime),
       events: { ...events, finalizeRun: resumedFinalize },
       shutdownSignal: undefined,
     } as unknown as Parameters<typeof createRunExecutor>[0]);
@@ -858,24 +854,37 @@ describe("run computer provisioning", () => {
     expect(run.status).toBe("cancelled");
     expect(continueJobs(enqueue)).toEqual([]);
   });
+
+  it("hides computer tools and prompts when the deployment uses NoneSandboxProvider", async () => {
+    const { finalizeRun, runtimeRun, toolResults } = await runRoutine(
+      [
+        { name: "shell", args: { command: "pwd" } },
+        { name: "render_plot", args: { spec: {} } },
+      ],
+      { noSandbox: true, attachments: "file" },
+    );
+
+    expect(provisionComputer).not.toHaveBeenCalled();
+    expect(finalizeRun).toHaveBeenCalledWith(expect.objectContaining({ outcome: "completed" }));
+    expect(toolResults).toEqual([
+      { error: "shell is not available because no computer is configured for this bot." },
+      { error: "render_plot is not available because no computer is configured for this bot." },
+    ]);
+    const request = runtimeRun.mock.calls[0]?.[0] as AgentRunRequest;
+    const offeredNames = request.tools.map((tool) => tool.name);
+    for (const name of COMPUTER_TOOL_NAMES) expect(offeredNames).not.toContain(name);
+    expect(request.instructions).not.toContain("You have a persistent");
+    expect(request.instructions).not.toContain("Use the computer");
+    expect(request.instructions).not.toContain("private home");
+    expect(request.instructions).not.toContain("request_takeover");
+    expect(request.instructions).not.toContain("render_plot");
+    expect(request.instructions).not.toContain("When your shell commands need a secret value");
+    expect(request.prompt).not.toContain("Attachments will be copied");
+  });
 });
 
 function continueJobs(enqueue: { mock: { calls: unknown[][] } }) {
   return enqueue.mock.calls
     .map((call) => call[0] as { name?: string })
     .filter((job) => job?.name === "run.continue");
-}
-
-/** Models the run reads but these tests do not care about behave as empty tables. */
-function withEmptyModels<T extends object>(prisma: T): T {
-  const empty = {
-    findMany: async () => [],
-    findFirst: async () => null,
-    findUnique: async () => null,
-    count: async () => 0,
-    updateMany: async () => ({ count: 0 }),
-  };
-  return new Proxy(prisma, {
-    get: (target, key) => (key in target ? target[key as keyof T] : empty),
-  });
 }

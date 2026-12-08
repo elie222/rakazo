@@ -7,7 +7,9 @@ import {
   BillingClientSchema,
   BillingStatusSchema,
   ByokIntervalSchema,
+  ByokPlanQuoteSchema,
   ByokTierSchema,
+  HeldCreditAmountSchema,
   ModelCreditAmountSchema,
 } from "./billing.js";
 import {
@@ -17,6 +19,7 @@ import {
   SpendingStatusSchema,
 } from "./payments.js";
 import {
+  PlanLimitsInputSchema,
   PlanLimitsSchema,
   UsageBreakdownInputSchema,
   UsageBreakdownSchema,
@@ -70,7 +73,12 @@ export const billingRpc = {
       )
       .output(z.object({ url: z.string().url() })),
     setMonthlyCredits: oc
-      .input(z.object({ amountCents: ModelCreditAmountSchema }))
+      .input(
+        z.object({
+          amountCents: ModelCreditAmountSchema,
+          expectedAmountCents: HeldCreditAmountSchema.optional(),
+        }),
+      )
       .output(z.object({ ok: z.literal(true) })),
     checkout: oc
       .input(
@@ -90,12 +98,22 @@ export const billingRpc = {
     /** Owners only: ends the running trial and bills the first period now. */
     endTrial: oc.output(BillingStatusSchema),
     /** Owners only: moves a monthly own-key plan to yearly, charging the difference now. */
-    switchToYearly: oc.output(BillingStatusSchema),
+    switchToYearly: oc
+      .input(z.object({ quote: ByokPlanQuoteSchema.optional() }).optional())
+      .output(BillingStatusSchema),
     /** Owners only: moves the own-key plan to another tier at the same interval, billing the difference now. */
-    changeTier: oc.input(z.object({ tier: ByokTierSchema })).output(BillingStatusSchema),
+    changeTier: oc
+      .input(z.object({ tier: ByokTierSchema, quote: ByokPlanQuoteSchema.optional() }))
+      .output(BillingStatusSchema),
     /** Owners only: keeps a trial that was set to cancel, on the chosen own-key plan, billed when the trial ends. */
     renewTrial: oc
-      .input(z.object({ tier: ByokTierSchema, interval: ByokIntervalSchema }))
+      .input(
+        z.object({
+          tier: ByokTierSchema,
+          interval: ByokIntervalSchema,
+          quote: ByokPlanQuoteSchema.optional(),
+        }),
+      )
       .output(BillingStatusSchema),
     /** Records who invited this organization; ignored once it has subscribed. */
     claimReferral: oc
@@ -116,8 +134,8 @@ export const billingRpc = {
     list: oc.output(z.array(UsageRecordSchema)),
     summary: oc.output(UsageSummarySchema),
     breakdown: oc.input(UsageBreakdownInputSchema).output(UsageBreakdownSchema),
-    /** Subscription sign-ins whose allowance could be read; others are left out. */
-    limits: oc.output(z.array(PlanLimitsSchema)),
+    /** Eligible subscription sign-ins and their allowance status; pass `refresh` to re-check. */
+    limits: oc.input(PlanLimitsInputSchema).output(z.array(PlanLimitsSchema)),
   },
   /** The account's spending limit for payments its bots make. */
   spendingLimit: {

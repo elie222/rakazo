@@ -15,7 +15,7 @@ const { organizations, wrote, toast, copy } = vi.hoisted(() => ({
     members: { list: vi.fn(), setRole: vi.fn(), remove: vi.fn() },
     invitations: { create: vi.fn(), cancel: vi.fn() },
   },
-  toast: vi.fn(),
+  toast: Object.assign(vi.fn(), { error: vi.fn() }),
   copy: vi.fn(async () => true),
   /** The space each rename named. */
   wrote: [] as (string | null)[],
@@ -44,19 +44,16 @@ vi.mock("../../lib/query/rpc", async (original) => {
     selectedSpaceId: () => "space-work",
   };
 });
-vi.mock("@lingui/react/macro", () => {
-  const t = (parts: TemplateStringsArray, ...values: unknown[]) =>
-    parts.reduce((text, part, index) => `${text}${index > 0 ? values[index - 1] : ""}${part}`, "");
-  return {
-    useLingui: () => ({ t }),
-    Trans: ({ children }: { children: ReactNode }) => children,
-  };
-});
 vi.mock("@rakazo/ui-web", () => {
   const Box = ({ children }: { children?: ReactNode }) => <div>{children}</div>;
   return {
     Button: (props: ComponentProps<"button">) => <button type="button" {...props} />,
     Input: (props: ComponentProps<"input">) => <input {...props} />,
+    Label: ({ children, htmlFor }: ComponentProps<"label">) => (
+      <label htmlFor={htmlFor}>{children}</label>
+    ),
+    cn: (...classes: unknown[]) => classes.filter(Boolean).join(" "),
+    Spinner: () => null,
     Dialog: ({ open, children }: { open: boolean; children?: ReactNode }) =>
       open ? <div>{children}</div> : null,
     DialogContent: Box,
@@ -64,7 +61,7 @@ vi.mock("@rakazo/ui-web", () => {
     DialogHeader: Box,
     DialogTitle: Box,
     Field: Box,
-    SectionHeading: Box,
+    SectionHeading: (props: ComponentProps<"h3">) => <h3 {...props} />,
     FieldGroup: Box,
     FieldError: Box,
     FieldLabel: ({ children, htmlFor }: ComponentProps<"label">) => (
@@ -208,7 +205,6 @@ describe("renaming the organization", () => {
   }
   const nameInput = () => container.querySelector("input")!;
   const names = () => [...container.querySelectorAll("li")].map((item) => item.textContent);
-  const alert = () => container.querySelector('[role="alert"]')?.textContent ?? null;
   const commit = () => nameInput().dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
 
   beforeEach(() => {
@@ -216,6 +212,7 @@ describe("renaming the organization", () => {
     queryClient.setDefaultOptions({ queries: { retry: false } });
     wrote.length = 0;
     onBusyChange.mockReset();
+    toast.error.mockReset();
     organizations.rename.mockReset().mockResolvedValue({ id: "org-work", name: "Team" });
     organizations.list.mockReset().mockResolvedValue(listed("Work"));
   });
@@ -244,7 +241,7 @@ describe("renaming the organization", () => {
     expect(nameInput().disabled).toBe(false);
     expect(nameInput().value).toBe("Team");
     expect(onBusyChange).toHaveBeenLastCalledWith(false);
-    expect(alert()).toBeNull();
+    expect(toast.error).not.toHaveBeenCalled();
   });
 
   it("keeps a rename when reading the list again fails", async () => {
@@ -254,35 +251,28 @@ describe("renaming the organization", () => {
     await act(async () => commit());
     await settle();
     expect(organizations.list).toHaveBeenCalledTimes(2);
-    expect(alert()).toBeNull();
+    expect(toast.error).not.toHaveBeenCalled();
     expect(nameInput().disabled).toBe(false);
     expect(nameInput().value).toBe("Team");
     expect(onBusyChange).toHaveBeenLastCalledWith(false);
   });
 
-  it("shows why a rename failed, keeps the draft, and forgets the failure once the name changes", async () => {
+  it("says why a rename failed and keeps the draft", async () => {
     organizations.rename.mockRejectedValue(new TypeError("Failed to fetch"));
     await render();
     await type(nameInput(), "Team");
     await act(async () => commit());
     await settle();
-    expect(alert()).toBe("Could not reach the server");
+    expect(toast.error).toHaveBeenCalledExactlyOnceWith("Could not reach the server");
     expect(nameInput().disabled).toBe(false);
     expect(nameInput().value).toBe("Team");
     expect(organizations.list).toHaveBeenCalledTimes(1);
 
-    await type(nameInput(), "Team 2");
-    expect(alert()).toBeNull();
-
-    await act(async () => commit());
-    await settle();
-    expect(alert()).toBe("Could not reach the server");
     // An emptied name goes back to the current one without a request.
     await type(nameInput(), " ");
     await act(async () => commit());
-    expect(alert()).toBeNull();
     expect(nameInput().value).toBe("Work");
-    expect(organizations.rename).toHaveBeenCalledTimes(2);
+    expect(organizations.rename).toHaveBeenCalledTimes(1);
   });
 
   it("still shows the new name elsewhere when the panel has gone before the rename ends", async () => {
