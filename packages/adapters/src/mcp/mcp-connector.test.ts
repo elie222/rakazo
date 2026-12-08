@@ -298,6 +298,7 @@ describe("MCP connector session cache", () => {
       const assignment = { ...ASSIGNMENT, server: { ...SERVER, secretId: "secret-1" } };
       const connector = new McpConnector(
         {
+          spacePolicy: { findUnique: async () => null },
           mcpServer: { ...NO_SHARED_SERVERS, findFirst: async () => ({ secretId: "secret-1" }) },
           spacePolicy: { findUnique: async () => null },
           botMcpServer: { findMany: async () => [assignment], findFirst: async () => assignment },
@@ -436,6 +437,7 @@ describe("MCP connector session cache", () => {
       };
       const connector = new McpConnector(
         {
+          spacePolicy: { findUnique: async () => null },
           mcpServer: {
             ...NO_SHARED_SERVERS,
             findFirst: async () => ({ secretId: currentSecretId }),
@@ -2389,6 +2391,7 @@ describe("MCP connector session cache", () => {
       );
       const connector = new McpConnector(
         {
+          spacePolicy: { findUnique: async () => null },
           mcpServer: { ...NO_SHARED_SERVERS, updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
           spacePolicy: { findUnique: async () => null },
           botMcpServer: {
@@ -2455,6 +2458,7 @@ describe("MCP connector session cache", () => {
       );
       const connector = new McpConnector(
         {
+          spacePolicy: { findUnique: async () => null },
           mcpServer: { ...NO_SHARED_SERVERS, updateMany: vi.fn(async () => ({ count: 1 })) },
           spacePolicy: { findUnique: async () => null },
           botMcpServer: { findMany: vi.fn().mockResolvedValue([ASSIGNMENT]) },
