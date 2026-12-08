@@ -14,7 +14,7 @@ import {
   zonedDateTime,
 } from "@rakazo/core";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
-import { Prisma, runAsSystemInTransaction } from "@rakazo/db";
+import { Prisma, runAsSystem, runAsSystemInTransaction } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import type { McpEventClient } from "../mcp/events/event-client.js";
 import { mcpEventToolError, validateMcpRoutineEvent } from "../mcp/events/event-client.js";
@@ -609,10 +609,13 @@ async function activeRoutineConflict(
     name: string;
   },
 ): Promise<string | undefined> {
-  const active = await prisma.routine.findMany({
-    where: { spaceId: input.spaceId, botId: input.botId, active: true },
-    select: { id: true, name: true, threadId: true, memberUserId: true },
-  });
+  // The limit is the bot's, so members' private routines count though the caller can't see them.
+  const active = await runAsSystem("bot active routine limit", () =>
+    prisma.routine.findMany({
+      where: { spaceId: input.spaceId, botId: input.botId, active: true },
+      select: { id: true, name: true, threadId: true, memberUserId: true },
+    }),
+  );
   const sameName = active.find((row) => {
     const sameScope = input.memberUserId
       ? row.memberUserId === input.memberUserId

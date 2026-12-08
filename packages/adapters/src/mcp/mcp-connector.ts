@@ -1457,7 +1457,7 @@ export class McpConnector implements ConnectorProvider {
           endpoint.protocol === "http:" && isLocalhostOrLoopbackIp(endpoint.hostname);
         const allowPrivateEndpoint = this.options.allowPrivateEndpoint === true;
         const authProvider =
-          !localHttp && this.oauth
+          (!localHttp || allowPrivateEndpoint) && this.oauth
             ? await this.oauth.providerFor(server, context, loaded, onPersisted)
             : undefined;
         const staticToken = material.secret

@@ -23,6 +23,7 @@ const APPROVAL_EXEMPT_TOOLS = new Set([
   "open_path",
   "launch_app",
   "remember",
+  "suggest_team_learning",
   "request_takeover",
   "request_secret",
   "generate_secret",
@@ -331,6 +332,7 @@ const OWN_STATE_RESULT_TOOLS = new Set([
   "save_memory",
   "save_page",
   "delete_shared_memory",
+  "suggest_team_learning",
   "schedule_cancel",
   "schedule_create",
   "schedule_list",
@@ -367,7 +369,7 @@ export function connectorReadRequiresApproval(input: {
   return input.tainted && !input.connectorTrusted;
 }
 
-const MEMORY_WRITE_TOOLS = new Set(["remember", "save_memory"]);
+const MEMORY_WRITE_TOOLS = new Set(["remember", "save_memory", "suggest_team_learning"]);
 const SKILL_WRITE_TOOLS = new Set(["skill_create", "skill_update"]);
 
 /**

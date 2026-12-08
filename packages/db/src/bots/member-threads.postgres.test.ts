@@ -293,6 +293,65 @@ describePostgres("private member chats (PostgreSQL)", () => {
     });
   });
 
+  it("shows a member's private routines, scratchpad items and pages to no other member", async () => {
+    const name = `rls-${suffix}`;
+    for (const memberUserId of [alice, null]) {
+      const userId = memberUserId ?? bob;
+      await system.routine.create({
+        data: { spaceId, botId, userId, memberUserId, name, prompt: "p", crons: [] },
+      });
+      await system.scratchpadItem.create({
+        data: { spaceId, botId, userId, memberUserId, title: name },
+      });
+    }
+    await system.page.create({
+      data: {
+        spaceId,
+        botId,
+        userId: alice,
+        memberUserId: alice,
+        title: name,
+        versions: { create: { version: 1, title: name, source: "<p>private</p>", code: "" } },
+      },
+    });
+    const counts = (userId: string) =>
+      runAsTenant({ spaceId, userId }, () =>
+        db.$transaction(async (tx) => {
+          const [row] = await tx.$queryRaw<Array<Record<string, number>>>`
+            SELECT
+              (SELECT count(*)::int FROM routines WHERE name = ${name}) AS routines,
+              (SELECT count(*)::int FROM scratchpad_items WHERE title = ${name}) AS scratchpad,
+              (SELECT count(*)::int FROM pages WHERE title = ${name}) AS pages,
+              (SELECT count(*)::int FROM page_versions WHERE title = ${name}) AS "pageVersions"`;
+          return row;
+        }),
+      );
+    await expect(counts(alice)).resolves.toEqual({
+      routines: 2,
+      scratchpad: 2,
+      pages: 1,
+      pageVersions: 1,
+    });
+    await expect(counts(bob)).resolves.toEqual({
+      routines: 1,
+      scratchpad: 1,
+      pages: 0,
+      pageVersions: 0,
+    });
+    await expect(
+      runAsTenant({ spaceId, userId: bob }, () =>
+        db.routine.updateMany({ where: { name, memberUserId: alice }, data: { prompt: "x" } }),
+      ),
+    ).resolves.toEqual({ count: 0 });
+    await expect(
+      runAsTenant({ spaceId, userId: bob }, () =>
+        db.scratchpadItem.create({
+          data: { spaceId, botId, userId: bob, memberUserId: alice, title: "planted" },
+        }),
+      ),
+    ).rejects.toThrow(/row-level security/);
+  });
+
   it("keeps private helper threads isolated from other members and out of account exports", async () => {
     await system.member.upsert({
       where: { organizationId_userId: { organizationId, userId: alice } },

@@ -32,9 +32,12 @@ import type {
   ComputerInput,
   ComputerObservation,
   ComputerRef,
+  ConfigureBrowserEgress,
   ControlLeaseRef,
   PortableFile,
   ProcessEvent,
+  RemoteDiskCapabilities,
+  RemoteDiskMount,
   SandboxCapabilities,
   ScreenRequest,
   ScreenSession,
@@ -122,12 +125,6 @@ import type {
   WebSearchHit,
   WebSearchRequest,
 } from "./web.js";
-
-export interface BrowserEgressRoute {
-  relay: string;
-  ticket: string;
-  hosts: readonly string[];
-}
 
 export interface SandboxProvider {
   /** Providers tied to one external desktop reject references belonging to another connection. */
@@ -288,12 +285,7 @@ export interface SandboxProvider {
   keepAlive?(computer: ComputerRef): Promise<void>;
   /** Drop a single-screen graphical claim for this bot so another Team bot can use the display. */
   releaseScreen?(computer: ComputerRef, context: AdapterContext): Promise<void>;
-  /** Installs the run's browser-only route on an image that supports it. */
-  configureBrowserEgress?(
-    computer: ComputerRef,
-    route: BrowserEgressRoute,
-    context: AdapterContext,
-  ): Promise<boolean>;
+  configureBrowserEgress?: ConfigureBrowserEgress;
   /**
    * Stops the computer, keeping its disk where the provider can. `discardUnsaved` says nothing on
    * the computer can be read anymore: a provider that refuses to stop because it cannot save the
@@ -304,7 +296,11 @@ export interface SandboxProvider {
     context: AdapterContext,
     options?: { discardUnsaved?: boolean },
   ): Promise<void>;
-  destroy(computer: ComputerRef, context: AdapterContext): Promise<void>;
+  destroy(
+    computer: ComputerRef,
+    context: AdapterContext,
+    options?: { discardUnsaved?: boolean },
+  ): Promise<void>;
   /**
    * Deletes a machine no stored computer points at, from its id alone. Resolves once it is gone,
    * which includes never having existed; rejects when the provider could not be asked.
@@ -585,6 +581,56 @@ export interface AgentHomeStore {
     path: string,
     context: AdapterContext,
   ): Promise<Array<{ path: string; kind: "file" | "dir"; size: number }>>;
+}
+
+/**
+ * Provider-neutral durable remote disk for bot computer homes (e.g. Archil).
+ * Compatible Linux sandboxes mount the disk directly at their workspace root so files persist
+ * across stops, recoveries and provider switches without copying tar archives; non-FUSE
+ * providers and stopped-computer file reads access the same disk through its direct file API.
+ */
+export interface RemoteDiskProvider {
+  describe(): AdapterDescriptor<RemoteDiskCapabilities>;
+  createDisk(
+    request: { homeKey: string; uid?: number; gid?: number },
+    context: AdapterContext,
+  ): Promise<{ diskId: string }>;
+  issueMount(
+    diskId: string,
+    request: { sessionId: string },
+    context: AdapterContext,
+  ): Promise<RemoteDiskMount>;
+  /** Stateless Linux shell script that exits 0 when the guest supports mounting this provider. */
+  preflightScript(): string;
+  /** Stateless Linux shell script that exits 0 when `$1` is mounted by this provider, 1 otherwise. */
+  checkMountedScript(): string;
+  /** Stateless Linux shell script that flushes and unmounts `$1` (usable from any process). */
+  unmountScript(): string;
+  revokeMount(diskId: string, tokenId: string, context: AdapterContext): Promise<void>;
+  deleteDisk(diskId: string, context: AdapterContext): Promise<void>;
+  listFiles(
+    diskId: string,
+    directory: string,
+    context: AdapterContext,
+  ): Promise<ComputerFileEntry[]>;
+  /** Lists every file path recursively under `prefix` without downloading file contents. */
+  listAllFilePaths(diskId: string, prefix: string, context: AdapterContext): Promise<string[]>;
+  /** Throws `SandboxFileTooLargeError` when the file exceeds `options.maxBytes`. */
+  readFile(
+    diskId: string,
+    filePath: string,
+    context: AdapterContext,
+    options?: { maxBytes?: number },
+  ): Promise<Uint8Array>;
+  writeFile(diskId: string, file: PortableFile, context: AdapterContext): Promise<void>;
+  deleteFiles(diskId: string, paths: readonly string[], context: AdapterContext): Promise<void>;
+  exportFiles(
+    diskId: string,
+    context: AdapterContext,
+    options?: HomeExportOptions,
+  ): AsyncIterable<PortableFile>;
+  /** Lists disks created by Rakazo so the worker reconciler can sweep orphaned disks. */
+  listOwnedDiskIds?(context: AdapterContext): AsyncIterable<{ diskId: string; createdAt?: Date }>;
 }
 
 /**

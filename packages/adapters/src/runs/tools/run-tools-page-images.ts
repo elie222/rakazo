@@ -64,6 +64,7 @@ function reachableFiles(ctx: RunContext, ids: string[]) {
       userId: run.userId,
       botId: bot.id,
       groupId: conversationGroupId(ctx),
+      memberUserId: ctx.privateMemberUserId,
     }),
   };
 }

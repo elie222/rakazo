@@ -216,8 +216,11 @@ export async function wakeRoutine(deps: ExecutorDeps, routineId: string, schedul
           {
             threadId: thread.id,
             botId: bot.id,
-            // A private bot's shared computer is off for every chat, its groups' included.
-            privateChat: isPrivateBot(bot) || (await isMemberChat(deps, thread.id)),
+            // A private bot's shared computer is off for every chat, its groups' included; a
+            // member's own routine checks their own computer instead.
+            sharedComputerOff: isPrivateBot(bot)
+              ? !routine.memberUserId
+              : await isMemberChat(deps, thread.id),
           },
           scheduledAt,
         );
