@@ -545,7 +545,7 @@ describe("user device gateway in the holding process", () => {
     });
 
     const finished = vi.fn();
-    const removal = devices.disconnect(device.id).then(finished);
+    const removal = devices.disconnect(device.id, "session-ended").then(finished);
     await started.promise;
     await Promise.resolve();
     expect(finished).not.toHaveBeenCalled();
@@ -567,7 +567,7 @@ describe("user device gateway in the holding process", () => {
     });
     const devices = new UserDevices({ prisma, forwardSecret: secret, fetch });
 
-    await devices.disconnect(device.id, "session-ended");
+    await devices.disconnect(device.id, "session-ended", { background: true });
 
     expect(fetch).toHaveBeenCalledOnce();
     expect(socket.closed).toBeUndefined();

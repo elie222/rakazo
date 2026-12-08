@@ -413,7 +413,7 @@ export class UserDevices implements UserDeviceGateway {
     );
     // A phone holds no socket; revoking it is enough.
     for (const id of await revokeSignedOut(this.deps.prisma, devices))
-      if (computers.has(id)) await this.disconnect(id, "session-ended");
+      if (computers.has(id)) await this.disconnect(id, "session-ended", { background: true });
   }
 
   /** The user's paired devices, newest first, each with its own live connection. */
@@ -477,7 +477,11 @@ export class UserDevices implements UserDeviceGateway {
   }
 
   /** Closes a local socket immediately and forwards a device-level revocation if needed. */
-  async disconnect(deviceId: string, reason?: UserDeviceRevokeReason): Promise<void> {
+  async disconnect(
+    deviceId: string,
+    reason?: UserDeviceRevokeReason,
+    options?: { background?: boolean },
+  ): Promise<void> {
     const closedConnectionId = this.deps.hub?.disconnect(deviceId, reason);
     const connection = await runAsSystem("find a user device connection", () =>
       this.deps.prisma.userDeviceConnection.findUnique({ where: { deviceId } }),
@@ -487,9 +491,7 @@ export class UserDevices implements UserDeviceGateway {
       "forward desktop disconnect",
       this.forwarder.disconnect(connection.address, deviceId, reason),
     );
-    // The settings removal waits for delivery. Sign-out already invalidated the pairing and can
-    // finish while delivery is in flight, even when a stale heartbeat belongs to a live socket.
-    if (reason !== "session-ended") await forwarding;
+    if (!options?.background) await forwarding;
   }
 
   private async route(userId: string, deviceId?: string) {
