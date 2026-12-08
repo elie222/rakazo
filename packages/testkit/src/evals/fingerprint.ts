@@ -88,13 +88,16 @@ export function modelSettings(connection: ModelConnectInput) {
 }
 
 /**
- * The packages a bot run executes: what its tools do and return, how their arguments are read, and
- * how history and context are built. Apps, the eval harness and other packages are left out, so a
- * web or mobile change keeps stored trials.
+ * The packages a bot run executes, with the database schema: what its tools do and return, how
+ * their arguments are read, and how history and context are built. Apps, the eval harness and
+ * other packages are left out, so a web or mobile change keeps stored trials.
  */
-const RUNTIME_SOURCE_GLOBS = ["adapters", "adapter-kit", "contracts", "core", "db", "memory"].map(
-  (pkg) => `packages/${pkg}/src/**/*`,
-);
+const RUNTIME_SOURCE_GLOBS = [
+  ...["adapters", "adapter-kit", "contracts", "core", "db", "memory"].map(
+    (pkg) => `packages/${pkg}/src/**/*`,
+  ),
+  "packages/db/prisma/**/*",
+];
 const TEST_FILE = /[.-](?:test|test-support)(?:\.[a-z]+)*$/;
 
 /** Hashes the runtime source, so a change to a tool's handler invalidates stored trials. */

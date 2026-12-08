@@ -185,9 +185,6 @@ async function main() {
   });
   const storeDir = values.store ?? process.env.EVAL_RUN_STORE;
   const store = storeDir ? new RunStore(path.resolve(storeDir)) : undefined;
-  const runtimeSource = runtimeSourceVersion(
-    fileURLToPath(new URL("../../../../", import.meta.url)),
-  );
   if (values.import) {
     if (!store) throw new Error("--import needs --store or EVAL_RUN_STORE");
     const entry = store.save(JSON.parse(readFileSync(values.import, "utf8")), {
@@ -838,6 +835,9 @@ async function main() {
         origin: source.origin?.kind === "reused" ? source.origin : origin,
       };
     };
+    const runtimeSource = runtimeSourceVersion(
+      fileURLToPath(new URL("../../../../", import.meta.url)),
+    );
     for (let i = 0; i < trials.length; i++) {
       if (heldBack.has(trials[i]!.caseId)) continue;
       if (stopRequested) {

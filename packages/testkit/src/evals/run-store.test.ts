@@ -143,6 +143,7 @@ describe("run fingerprint", () => {
         ["packages/memory/src/index.ts", "remember();"],
         ["packages/contracts/src/files.ts", "maxBytes: 10;"],
         ["packages/db/src/history/search.ts", "orderBy: 'asc';"],
+        ["packages/db/prisma/migrations/1_learning/migration.sql", "ALTER TABLE x;"],
       ] as const) {
         const before = runtimeSourceVersion(root);
         write(file, text);
