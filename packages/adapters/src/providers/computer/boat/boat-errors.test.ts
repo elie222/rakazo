@@ -530,4 +530,19 @@ describe("Boat API errors", () => {
       expect(error).toMatchObject({ code, retryable: true, retryAfterMs });
     },
   );
+
+  it("falls back to the Retry-After header when a body retryAfter number is invalid", async () => {
+    const error = await boatResponseError(
+      Response.json(
+        { code: "sandbox_restoring", message: "Restoring disk", retryAfter: -5 },
+        { status: 409, headers: { "Retry-After": "7" } },
+      ),
+      "fake-key",
+    );
+    expect(error).toMatchObject({
+      code: "sandbox_restoring",
+      retryable: true,
+      retryAfterMs: 7_000,
+    });
+  });
 });

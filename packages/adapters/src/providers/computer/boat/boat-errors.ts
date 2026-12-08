@@ -298,14 +298,15 @@ function retryAfterMs(
   body: Record<string, unknown> | undefined,
   detail: string,
 ): number | undefined {
-  let ms =
-    typeof body?.retryAfter === "number"
+  const bodyMs =
+    typeof body?.retryAfter === "number" && Number.isFinite(body.retryAfter) && body.retryAfter > 0
       ? Math.ceil(body.retryAfter * 1_000)
-      : (parseRetryAfter(response.headers.get("Retry-After")) ?? 0);
-  if (ms <= 0 && response.status === 409) {
-    const match = /\btry again in (\d+(?:\.\d+)?)\s*s\b/i.exec(detail);
-    if (match) ms = Math.ceil(Number(match[1]) * 1_000);
-  }
+      : 0;
+  const headerMs = Math.max(parseRetryAfter(response.headers.get("Retry-After")) ?? 0, 0);
+  const detailMatch =
+    response.status === 409 ? /\btry again in (\d+(?:\.\d+)?)\s*s\b/i.exec(detail) : null;
+  const detailMs = detailMatch ? Math.max(Math.ceil(Number(detailMatch[1]) * 1_000), 0) : 0;
+  const ms = bodyMs || headerMs || detailMs;
   if (ms > 0 && Number.isFinite(ms)) return Math.min(ms, BOAT_MAX_RETRY_AFTER_MS);
   if (response.status !== 429) return undefined;
   return body?.code === BOAT_IP_RATE_LIMIT || body?.window === "minute"

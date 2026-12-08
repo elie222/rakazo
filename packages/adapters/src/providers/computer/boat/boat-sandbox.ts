@@ -937,15 +937,28 @@ export class BoatSandboxProvider extends LinuxDesktopSandbox implements SandboxP
     call: () => Promise<Result>,
   ): Promise<Result> {
     const deadline = Date.now() + BOAT_READY_TIMEOUT_MS;
-    const send = () =>
-      retry(call, {
-        attempts: Number.POSITIVE_INFINITY,
-        delayMs: (_attempt, error) => restoreRetryDelayMs(error, deadline),
-        delay: (ms, waitSignal) => delay(ms, undefined, { signal: waitSignal }),
-        signal,
-        retryable: (error) =>
-          !notRunning(error) && boatRetryableRefusal(error) && Date.now() < deadline,
-      });
+    const send = () => {
+      let tried = false;
+      let lastRefusal: unknown;
+      return retry(
+        () => {
+          if (tried && Date.now() >= deadline) throw lastRefusal;
+          tried = true;
+          return call();
+        },
+        {
+          attempts: Number.POSITIVE_INFINITY,
+          delayMs: (_attempt, error) => restoreRetryDelayMs(error),
+          delay: waitWithSignal,
+          signal,
+          retryable: (error) => {
+            if (notRunning(error) || !boatRetryableRefusal(error)) return false;
+            lastRefusal = error;
+            return Date.now() + restoreRetryDelayMs(error) < deadline;
+          },
+        },
+      );
+    };
     try {
       return await send();
     } catch (error) {
@@ -1681,10 +1694,19 @@ function notRunning(error: unknown): error is BoatApiError {
   return error instanceof BoatApiError && BOAT_NOT_RUNNING_CODES.has(error.code ?? "");
 }
 
-function restoreRetryDelayMs(error: unknown, deadline: number): number {
-  const remaining = Math.max(0, deadline - Date.now());
-  const suggested = boatRetryAfterMs(error) ?? BOAT_RESTORE_RETRY_MS;
-  return Math.min(suggested, BOAT_RECOVER_POLL_MAX_MS, remaining);
+function restoreRetryDelayMs(error: unknown): number {
+  return boatRetryAfterMs(error) ?? BOAT_RESTORE_RETRY_MS;
+}
+
+/** Preserves the caller's exact abort reason instead of Node's generic AbortError wrapper. */
+async function waitWithSignal(ms: number, signal?: AbortSignal): Promise<void> {
+  signal?.throwIfAborted();
+  try {
+    await delay(ms, undefined, { signal });
+  } catch (error) {
+    if (signal?.aborted) throw signal.reason;
+    throw error;
+  }
 }
 
 function boatSizeError(error: unknown): unknown {
