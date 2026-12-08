@@ -148,12 +148,18 @@ export async function provisionMessagingIdentity(
     });
   } catch (error) {
     if (!isUniqueViolation(error)) throw error;
-    // A concurrent first-inbound won the (provider, address) race; report its result.
+    // A concurrent first-inbound won the (provider, address) race; advance its window if newer.
     const winner = await prisma.messagingIdentity.findUnique({ where });
     if (!winner) {
       // Same reason as the invalid-address throw above: provider only, never the address.
       throw new Error(`messaging identity for ${provider} vanished after create failed`);
     }
+    await advanceLastInboundAt(
+      prisma,
+      winner.id,
+      winner.lastInboundAt,
+      request.inboundAt ?? new Date(),
+    );
     // The winner's bot can differ from the bot this attempt found or
     // created; pair the result with the winning bot's own thread.
     const winnerThread =
@@ -179,7 +185,7 @@ function titleCase(value: string): string {
 }
 
 /** Advances `lastInboundAt` monotonically without a read-modify-write regression under concurrency. */
-async function advanceLastInboundAt(
+export async function advanceLastInboundAt(
   db: Pick<PrismaClient, "messagingIdentity">,
   id: string,
   observedExisting: Date | null,

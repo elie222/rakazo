@@ -237,6 +237,7 @@ async function findProviderOutboundRows(
   provider: string,
   handle: string,
 ) {
+  // compat-shim(after v0.20.0): match outbox rows written before `provider` was recorded.
   const candidates = await tx.messagingOutbound.findMany({
     where: {
       providerHandle: handle,

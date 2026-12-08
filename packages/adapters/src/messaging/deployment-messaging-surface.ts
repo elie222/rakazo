@@ -35,6 +35,7 @@ export class DeploymentMessagingSurface implements MessagingSurface {
   private readonly paused = new Map<string, MessagingPlatformDescriptor>();
   private sink: ((event: MessagingInboundEvent) => Promise<void>) | undefined;
   private initialized = false;
+  private stopping = false;
 
   constructor(
     private readonly settings: DeploymentMessagingSettings,
@@ -66,7 +67,7 @@ export class DeploymentMessagingSurface implements MessagingSurface {
     for (const [provider, entry] of loaded) {
       const result = this.reconcileProvider(provider, entry);
       if (result.retired) retired.push(result.retired);
-      if (result.mounted && this.initialized) {
+      if (result.mounted && this.initialized && !this.stopping) {
         await bestEffort("initialize deployment messaging surface", result.mounted.initialize());
       }
     }
@@ -136,6 +137,7 @@ export class DeploymentMessagingSurface implements MessagingSurface {
   }
 
   async stopReceiving(): Promise<void> {
+    this.stopping = true;
     await this.fallback?.stopReceiving?.();
     await Promise.all(
       [...this.cached.values()].map((entry) =>
@@ -145,6 +147,7 @@ export class DeploymentMessagingSurface implements MessagingSurface {
   }
 
   async shutdown(): Promise<void> {
+    this.stopping = true;
     const surfaces = [...this.cached.values()].map((entry) => entry.surface);
     this.cached.clear();
     this.paused.clear();
@@ -255,7 +258,7 @@ export class DeploymentMessagingSurface implements MessagingSurface {
     if (retired) {
       await bestEffort("shut down replaced messaging surface", retired.shutdown());
     }
-    if (mounted && this.initialized) {
+    if (mounted && this.initialized && !this.stopping) {
       await bestEffort("initialize deployment messaging surface", mounted.initialize());
     }
     if (loaded.state === "paused") return { kind: "paused" };
