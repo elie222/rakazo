@@ -282,10 +282,7 @@ export class NativeStackController extends StackLifecycle {
       this.services.every((service) => service.alive);
     if (!live()) return false;
     const token = await readStackToken(this.deps.stackDir);
-    if (
-      token === null ||
-      !(await nativePhoneAccessMatches(this.deps, this.currentWebUrl, this.appliedPhoneAccess))
-    )
+    if (token === null || !(await nativePhoneAccessMatches(this.deps, this.appliedPhoneAccess)))
       return false;
     try {
       const probed = await this.deps.probe(this.currentWebUrl, AbortSignal.timeout(2_000), token);

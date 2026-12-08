@@ -155,20 +155,20 @@ export function buildPhoneAccessState(input: {
   };
 }
 
-export function phoneAccessStackIdentity(
-  config: DesktopPhoneAccessConfig,
-  _localWebUrl: string,
-  lanIp: string | null,
-): string {
-  // Hash bind capability (boundLan) rather than the transient DHCP IP so a Wi-Fi lease change
-  // never invalidates a healthy running stack, while starting without a LAN IP (127.0.0.1) vs
-  // with one (0.0.0.0) stays distinct.
+const appliedLanBind = new Map<string, boolean>();
+
+export function recordAppliedLanBind(stackDir: string, bound: boolean) {
+  appliedLanBind.set(stackDir, bound);
+}
+
+export function phoneAccessStackIdentity(config: DesktopPhoneAccessConfig): string {
+  // Hash only the saved mode and HTTPS origin so transient Wi-Fi/DHCP changes never mark a
+  // healthy running stack as foreign.
   return createHash("sha256")
     .update(
       JSON.stringify({
         mode: config.mode,
         origin: config.mode === "https" ? config.origin : null,
-        boundLan: config.mode === "lan" && lanIp !== null,
       }),
     )
     .digest("hex");
@@ -198,6 +198,7 @@ export async function resolveNativePhoneAccessEnv(
     phoneNet.extraAuthOrigins,
   );
   const allowedHosts = mergeCommaList(stackEnv.get("RAKAZO_ALLOWED_HOSTS"), phoneNet.allowedHosts);
+  recordAppliedLanBind(deps.stackDir, phoneNet.webBind === "0.0.0.0");
   return {
     apiEnv: {
       RAKAZO_DESKTOP_PHONE_PAIRING: phoneNet.pairingEnabled ? "true" : "false",
@@ -207,19 +208,16 @@ export async function resolveNativePhoneAccessEnv(
       WEB_HOST: phoneNet.webBind,
       ...(allowedHosts ? { RAKAZO_ALLOWED_HOSTS: allowedHosts } : {}),
     },
-    identity: phoneAccessStackIdentity(config, localWebUrl, lanIp),
+    identity: phoneAccessStackIdentity(config),
   };
 }
 
 export async function nativePhoneAccessMatches(
-  deps: { stackDir: string; detectLanIp?: () => string | null },
-  localWebUrl: string,
+  deps: { stackDir: string },
   appliedIdentity: string | null,
 ): Promise<boolean> {
   if (appliedIdentity === null) return false;
-  const config = await readPhoneAccessConfig(deps.stackDir);
-  const lanIp = (deps.detectLanIp ?? detectLanIpv4)();
-  return appliedIdentity === phoneAccessStackIdentity(config, localWebUrl, lanIp);
+  return appliedIdentity === phoneAccessStackIdentity(await readPhoneAccessConfig(deps.stackDir));
 }
 
 export function registerPhoneAccessIpc(stackDir: string) {
@@ -233,11 +231,7 @@ export function registerPhoneAccessIpc(stackDir: string) {
       lanIp,
     });
     // If LAN mode started before a Wi-Fi/Ethernet IP existed, the listener is still loopback-only.
-    if (
-      config.mode === "lan" &&
-      state.lanOrigin &&
-      !(await desktop.localStack.matchesDesiredStack())
-    ) {
+    if (config.mode === "lan" && state.lanOrigin && appliedLanBind.get(stackDir) === false) {
       return { ...state, reachableOrigin: null };
     }
     return state;

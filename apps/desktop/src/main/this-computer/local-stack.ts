@@ -15,9 +15,11 @@ import {
 import {
   DEFAULT_PHONE_ACCESS,
   detectLanIpv4,
+  mergeCommaList,
   phoneAccessStackEnv,
   phoneAccessStackIdentity,
   readPhoneAccessConfig,
+  recordAppliedLanBind,
 } from "./phone-access.js";
 
 export const STACK_DIR_NAME = "stack";
@@ -558,6 +560,7 @@ export class LocalStackController extends StackLifecycle {
   private currentStackToken: string | null = null;
   private currentPhoneAccess: DesktopPhoneAccessConfig = DEFAULT_PHONE_ACCESS;
   private currentLanIp: string | null = null;
+  private currentStackEnv = new Map<string, string>();
   /** Set once setup has tried to start the Docker app, so a re-check never reopens it on top of the person's work. */
   private dockerAppLaunch: { app: string | null; at: number } | undefined;
   /** True once `compose up` may have left containers running, or a launch probe confirmed
@@ -597,14 +600,13 @@ export class LocalStackController extends StackLifecycle {
     )
       return false;
     const phoneAccess = await readPhoneAccessConfig(this.deps.stackDir);
-    const lanIp = (this.deps.detectLanIp ?? detectLanIpv4)();
     const appliedPhoneAccess = await readPrivateFile(
       path.join(this.deps.stackDir, STACK_PHONE_ACCESS_APPLIED_FILE),
       256,
     );
     if (
       (phoneAccess.mode !== "off" || appliedPhoneAccess !== null) &&
-      appliedPhoneAccess !== phoneAccessStackIdentity(phoneAccess, url, lanIp)
+      appliedPhoneAccess !== phoneAccessStackIdentity(phoneAccess)
     )
       return false;
     const token = await readStackToken(this.deps.stackDir);
@@ -742,6 +744,9 @@ export class LocalStackController extends StackLifecycle {
     await ensureStackEnv(this.deps.stackDir, template, this.deps.randomHex);
     const stackToken = await ensureStackToken(this.deps.stackDir, this.deps.randomHex);
     this.currentStackToken = stackToken;
+    this.currentStackEnv = parseStackEnv(
+      await readFile(path.join(this.deps.stackDir, STACK_ENV_FILE), "utf8"),
+    );
     this.currentPhoneAccess = await readPhoneAccessConfig(this.deps.stackDir);
     this.currentLanIp = (this.deps.detectLanIp ?? detectLanIpv4)();
 
@@ -802,9 +807,14 @@ export class LocalStackController extends StackLifecycle {
             path.join(this.deps.stackDir, STACK_HOST_CONFIG_FILE),
             this.hostConfigIdentity(),
           );
+        recordAppliedLanBind(
+          this.deps.stackDir,
+          phoneAccessStackEnv(this.currentPhoneAccess, this.currentWebUrl, this.currentLanIp)
+            .webBind === "0.0.0.0",
+        );
         await writePrivateFile(
           path.join(this.deps.stackDir, STACK_PHONE_ACCESS_APPLIED_FILE),
-          phoneAccessStackIdentity(this.currentPhoneAccess, this.currentWebUrl, this.currentLanIp),
+          phoneAccessStackIdentity(this.currentPhoneAccess),
         );
         this.push({ type: "ready" });
         return;
@@ -852,6 +862,14 @@ export class LocalStackController extends StackLifecycle {
       this.currentWebUrl,
       this.currentLanIp,
     );
+    const extraAuthOrigins = mergeCommaList(
+      this.currentStackEnv.get("RAKAZO_EXTRA_AUTH_ORIGINS"),
+      phoneNet.extraAuthOrigins,
+    );
+    const allowedHosts = mergeCommaList(
+      this.currentStackEnv.get("RAKAZO_ALLOWED_HOSTS"),
+      phoneNet.allowedHosts,
+    );
     return this.deps.run(binary, args, {
       cwd: this.deps.stackDir,
       env: dockerSpawnEnv(this.deps.platform, this.deps.env, binary, {
@@ -874,12 +892,8 @@ export class LocalStackController extends StackLifecycle {
           : { RAKAZO_DESKTOP_STACK_TOKEN: this.currentStackToken }),
         RAKAZO_WEB_BIND: phoneNet.webBind,
         RAKAZO_DESKTOP_PHONE_PAIRING: phoneNet.pairingEnabled ? "true" : "false",
-        ...(phoneNet.extraAuthOrigins.length > 0
-          ? { RAKAZO_EXTRA_AUTH_ORIGINS: phoneNet.extraAuthOrigins.join(",") }
-          : {}),
-        ...(phoneNet.allowedHosts.length > 0
-          ? { RAKAZO_ALLOWED_HOSTS: phoneNet.allowedHosts.join(",") }
-          : {}),
+        ...(extraAuthOrigins ? { RAKAZO_EXTRA_AUTH_ORIGINS: extraAuthOrigins } : {}),
+        ...(allowedHosts ? { RAKAZO_ALLOWED_HOSTS: allowedHosts } : {}),
         RAKAZO_WEB_PORT: new URL(this.currentWebUrl).port || "80",
         // Only web needs a stable host address. Docker allocates the API host port.
         RAKAZO_API_PORT: "0",

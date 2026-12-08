@@ -281,6 +281,21 @@ export function PhonePairingSettings() {
           />
         ) : null}
 
+        {phonesRead.isError ? (
+          <div className="px-4 py-3">
+            <Notice tone="warning">
+              <div className="flex items-center justify-between gap-3">
+                <span>
+                  <Trans>Could not load paired phones.</Trans>
+                </span>
+                <Button variant="secondary" size="sm" onClick={() => void phonesRead.refetch()}>
+                  <Trans>Retry</Trans>
+                </Button>
+              </div>
+            </Notice>
+          </div>
+        ) : null}
+
         {phones.map((phone) => (
           <SettingsRow
             key={phone.sessionId}

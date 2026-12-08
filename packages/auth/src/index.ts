@@ -546,7 +546,7 @@ export function createAuth(prisma: PrismaClient, env: AuthEnv) {
       exactSignIn(),
       // SSO-only deployments keep the identity provider as the only way in.
       ...(env.passwordAuth !== false
-        ? [phonePairing(prisma, { enabled: env.phonePairingEnabled })]
+        ? [phonePairing(prisma, { enabled: env.phonePairingEnabled === true })]
         : []),
       accountSwitching(),
       accountSecurity(

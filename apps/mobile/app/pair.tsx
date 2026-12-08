@@ -92,15 +92,15 @@ export default function PairScreen() {
           deviceName: defaultPhoneDeviceName(),
           signal: controller.signal,
         });
+      } catch (err) {
+        if (active.current) fail(errorText(err, t`Could not pair with that computer`));
+        return;
       } finally {
         if (pairingAbort.current === controller) pairingAbort.current = null;
       }
       if (!active.current) return;
       active.current = false;
       router.replace("/");
-    },
-    onFailed: (err) => {
-      if (active.current) fail(errorText(err, t`Could not pair with that computer`));
     },
   });
   const busy = connect.pending;

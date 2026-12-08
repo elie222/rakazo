@@ -43,10 +43,13 @@ export async function pairWithDesktopServer(input: {
   }
   if (input.signal?.aborted) throw new Error(t`Could not continue`);
 
-  const probed = await probeApiBase(normalized.url, fetch);
+  const targetHeaders = serverHeaders(normalized.url);
+  const probed = await probeApiBase(normalized.url, fetch, targetHeaders);
   if (!probed.ok) throw new Error(probed.error);
   if (input.signal?.aborted) throw new Error(t`Could not continue`);
 
+  const exchangeHeaders =
+    Object.keys(serverHeaders(probed.url)).length > 0 ? serverHeaders(probed.url) : targetHeaders;
   const { response, body, invalidJson } = await fetchMobileJson<unknown>(
     `${probed.url}/api/auth/phone-pairing/exchange`,
     {
@@ -63,7 +66,7 @@ export async function pairWithDesktopServer(input: {
         deviceName: input.deviceName ?? "Phone",
       }),
     },
-    {},
+    exchangeHeaders,
   );
   if (!response.ok || invalidJson) {
     throw new Error(
@@ -86,14 +89,21 @@ export async function pairWithDesktopServer(input: {
   const previousApiBase = currentApiBase();
   const previousHeaders = serverHeaders(previousApiBase);
   const previousToken = await snapshotSessionToken();
-  const switched = await saveApiBase(probed.url, {}, null);
+  const switched = await saveApiBase(probed.url, exchangeHeaders, null);
   if (!switched.ok) {
     await revokeStrandedToken(probed.url, token);
     throw new Error(switched.error);
   }
 
+  const generation = currentSessionGeneration();
   const restorePreviousSession = async () => {
-    if (currentApiBase() !== probed.url) return;
+    if (
+      endpointChangeInProgress() ||
+      currentApiBase() !== probed.url ||
+      currentSessionGeneration() !== generation
+    ) {
+      return;
+    }
     if (previousApiBase !== probed.url) {
       await saveApiBase(previousApiBase, previousHeaders);
     } else if (previousToken.ok && previousToken.value) {
@@ -101,7 +111,6 @@ export async function pairWithDesktopServer(input: {
     }
   };
 
-  const generation = currentSessionGeneration();
   const stillOwnsEndpoint = () =>
     !input.signal?.aborted &&
     currentApiBase() === probed.url &&
