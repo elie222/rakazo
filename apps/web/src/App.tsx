@@ -52,7 +52,7 @@ import { lazyComponent } from "./lib/platform/preload-recovery";
 import { remoteImagesPreference } from "./lib/preferences/remote-images-preference";
 import { QueryUserProvider, setQueryUser } from "./lib/query/query";
 import { rpc } from "./lib/query/rpc";
-import { useLab } from "./lib/use-lab";
+import { useWorkspaceApps } from "./lib/use-lab";
 import { IntegrationCallbackPage } from "./pages/integrations/IntegrationCallback";
 import { IntegrationSetupPage } from "./pages/integrations/IntegrationSetup";
 import { McpOAuthCallbackPage } from "./pages/integrations/McpOAuthCallback";
@@ -175,7 +175,8 @@ export function App() {
 function SessionApp() {
   const [searchParams] = useSearchParams();
   const next = signInNext(searchParams.get("next"));
-  const boardEnabled = useLab("board");
+  const workspaceApps = useWorkspaceApps();
+  const boardEnabled = workspaceApps.some((app) => app.id === "board");
   const session = authClient.useSession();
   const { pathname, search } = useLocation();
   const screen = analyticsScreen(pathname);
@@ -508,7 +509,7 @@ function SessionApp() {
                   )
                 }
               >
-                <Route element={<AppRailLayout boardEnabled={boardEnabled} />}>
+                <Route element={<AppRailLayout apps={workspaceApps} />}>
                   <Route path="/app" element={<ShellPage />} />
                   <Route path="/app/g/:groupId" element={<ShellPage />} />
                   <Route path="/app/:botId" element={<ShellPage />} />

@@ -354,5 +354,18 @@ describe("builtin tools", () => {
         disabledBuiltinTools: ["read_meeting_transcript"],
       }).map((tool) => tool.name),
     ).not.toContain("read_meeting_transcript");
+    expect(enabled).not.toContain("read_memory_archive");
+    expect(
+      selectBuiltinToolsForRun({ ...options, memoryArchiveAvailable: true }).map(
+        (tool) => tool.name,
+      ),
+    ).toContain("read_memory_archive");
+    expect(
+      selectBuiltinToolsForRun({
+        ...options,
+        memoryArchiveAvailable: true,
+        disabledBuiltinTools: ["read_memory_archive"],
+      }).map((tool) => tool.name),
+    ).not.toContain("read_memory_archive");
   });
 });

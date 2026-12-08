@@ -3,7 +3,7 @@ import { HistoryReadInputSchema, HistorySearchInputSchema } from "@rakazo/contra
 import { describe, expect, it, vi } from "vitest";
 import { RememberInputSchema } from "../../tools/builtin-conversation.tool-definition.js";
 import { memoryTools, withoutBlankFields } from "./run-tools-memory.js";
-import { PRIVATE_BOT_MEMORY_REFUSAL } from "./run-tools-memory.prompt.js";
+import { ARCHIVE_EDIT_REFUSAL, PRIVATE_BOT_MEMORY_REFUSAL } from "./run-tools-memory.prompt.js";
 
 describe("history tool arguments", () => {
   it("treats blank and null optional fields as not given", () => {
@@ -112,13 +112,80 @@ describe("deleting a shared memory document", () => {
   });
 });
 
+describe("reading the memory archive", () => {
+  it("reads member, bot, and shared archives and redacts secrets", async () => {
+    const memory = {
+      read: vi.fn(async ({ scope }: { scope: string }) => ({
+        documents:
+          scope === "bot"
+            ? [{ content: "Old broker Vega Freight (VF-2026-Q3) secret-token-123." }]
+            : scope === "user"
+              ? [{ content: "Ended shared rule." }]
+              : [{ content: "Ended private note." }],
+      })),
+    };
+    const ctx = {
+      bot: { id: "bot-1" },
+      context: { spaceId: "space-1" },
+      deps: { memory },
+      privateMemberUserId: "member-1",
+      secrets: ["secret-token-123"],
+    };
+    const result = await memoryTools.read_memory_archive!(
+      ctx as never,
+      { args: {}, finish: (value: unknown) => value } as never,
+    );
+    expect(result).toMatchObject({
+      content: expect.stringContaining("VF-2026-Q3"),
+    });
+    expect((result as { content: string }).content).toContain("Ended private note.");
+    expect((result as { content: string }).content).toContain("Ended shared rule.");
+    expect((result as { content: string }).content).not.toContain("secret-token-123");
+  });
+
+  it("redacts secrets before truncating oversized archives and rejects oversized queries", async () => {
+    const secret = "SECRET-BOUNDARY-TOKEN-99999999";
+    const padded = `${"a".repeat(7975)}${secret}${"b".repeat(200)}`;
+    const memory = {
+      read: vi.fn(async ({ scope }: { scope: string }) => ({
+        documents: scope === "bot" ? [{ content: padded }] : [],
+      })),
+    };
+    const ctx = {
+      bot: { id: "bot-1" },
+      context: { spaceId: "space-1" },
+      deps: { memory },
+      secrets: [secret],
+    };
+    const truncated = (await memoryTools.read_memory_archive!(
+      ctx as never,
+      { args: {}, finish: (value: unknown) => value } as never,
+    )) as { content: string; truncated?: boolean };
+    expect(truncated.truncated).toBe(true);
+    expect(truncated.content).not.toContain("SECRET-BOUNDARY");
+
+    memory.read.mockClear();
+    const rejected = await memoryTools.read_memory_archive!(
+      ctx as never,
+      { args: { query: "x".repeat(501) }, finish: (value: unknown) => value } as never,
+    );
+    expect(rejected).toMatchObject({ error: expect.stringContaining("500") });
+    expect(memory.read).not.toHaveBeenCalled();
+  });
+});
+
 describe("remembering in another private memory document", () => {
-  const remember = (args: Record<string, unknown>, documents: unknown[]) => {
+  const remember = (
+    args: Record<string, unknown>,
+    documents: unknown[],
+    secrets: string[] = [],
+  ) => {
     const memory = {
       read: vi.fn(async () => ({ documents })),
       commit: vi.fn(async () => ({})),
     };
     const ctx = {
+      secrets,
       runId: "run-1",
       run: { userId: "user-1" },
       bot: { id: "bot-1" },
@@ -157,6 +224,45 @@ describe("remembering in another private memory document", () => {
       }),
       {},
     );
+  });
+
+  it("returns dropped wording escaped as memory is shown", async () => {
+    const { result } = remember({ operations: [{ action: "remove", old_text: "Banner" }] }, [
+      { path: "MEMORY.md", content: 'Banner "Save <10% & more".\nKeep.\n', revision: 1 },
+    ]);
+    await expect(result).resolves.toMatchObject({ dropped: ['"Save &lt;10% &amp; more"'] });
+  });
+
+  it("offers no dropped wording that holds a hidden value", async () => {
+    const secret = '{"key":"cred-7731"}';
+    const { result } = remember(
+      {
+        operations: [
+          { action: "remove", old_text: "Token" },
+          { action: "remove", old_text: "Subject" },
+        ],
+      },
+      [
+        {
+          path: "MEMORY.md",
+          content: `Token ${secret} for "Northwind".\nSubject "Pay cred-7731 now".\nKeep.\n`,
+          revision: 1,
+        },
+      ],
+      [secret, "cred-7731"],
+    );
+    const { dropped } = (await result) as { dropped: string[] };
+    expect(dropped).toEqual(['"Northwind"']);
+  });
+
+  it("refuses to edit the archive, which only people see", async () => {
+    const { memory, result } = remember(
+      { path: "ARCHIVE.md", operations: [{ action: "add", content: "Likes tea" }] },
+      [{ path: "ARCHIVE.md", content: "Old entry\n", revision: 1 }],
+    );
+    await expect(result).resolves.toEqual({ error: ARCHIVE_EDIT_REFUSAL });
+    expect(memory.read).not.toHaveBeenCalled();
+    expect(memory.commit).not.toHaveBeenCalled();
   });
 
   it("edits the Space's shared memory again after a concurrent save", async () => {
@@ -226,6 +332,7 @@ describe("remembering for a private bot outside a private chat", () => {
       commit: vi.fn(async () => ({})),
     };
     const ctx = {
+      secrets: [],
       runId: "run-1",
       run: { spaceId: "space-1", userId: runUserId },
       bot: { id: "bot-1", userId: "creator", conversationMode: "private" },

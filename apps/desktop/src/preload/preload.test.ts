@@ -67,6 +67,7 @@ describe("desktop preload bridge", () => {
       "nativeWindowFrame",
       "oauth",
       "passkeys",
+      "phoneAccess",
       "platform",
       "server",
       "settings",

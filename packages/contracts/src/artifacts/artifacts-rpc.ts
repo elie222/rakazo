@@ -9,7 +9,6 @@ import {
 import { threadTarget } from "../threads/thread-send.js";
 import { ArtifactSchema, ArtifactVersionSchema, ArtifactWithContentSchema } from "./artifacts.js";
 import {
-  BoardEventSchema,
   BoardSchema,
   CommentTicketInput,
   CreateTicketInput,
@@ -44,13 +43,13 @@ import {
   PageTitleSchema,
   PageVisibilitySchema,
 } from "./pages.js";
+import { SidebarPinSchema } from "./sidebar-pins.js";
 
 export const artifactsRpc = {
   boards: {
     list: oc.output(z.array(BoardSchema)),
     get: oc.output(BoardSchema),
     rename: oc.input(RenameBoardInput).output(BoardSchema),
-    subscribe: oc.output(eventIterator(BoardEventSchema)),
   },
   tickets: {
     list: oc.input(ListTicketsInput).output(ListTicketsOutput),
@@ -204,5 +203,14 @@ export const artifactsRpc = {
     /** Issues the app's token, which the response carries once. */
     install: oc.input(PageAppInstallInputSchema).output(PageAppInstallSchema),
     remove: oc.input(z.strictObject({ appId: Id })).output(z.object({ ok: z.literal(true) })),
+  },
+  /** Pinned pages in the caller's sidebar for this Space. */
+  pins: {
+    list: oc.output(z.array(SidebarPinSchema)),
+    pin: oc.input(z.strictObject({ pageId: Id })).output(SidebarPinSchema),
+    unpin: oc.input(z.strictObject({ pageId: Id })).output(z.object({ ok: z.literal(true) })),
+    reorder: oc
+      .input(z.strictObject({ pinIds: z.array(Id).min(1).max(200) }))
+      .output(z.array(SidebarPinSchema)),
   },
 };
