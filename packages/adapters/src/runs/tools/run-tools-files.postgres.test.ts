@@ -27,6 +27,7 @@ postgres("attach_file (PostgreSQL)", () => {
   let root = "";
   let run: { id: string; spaceId: string; userId: string; threadId: string; botId: string };
   let bytes = new Uint8Array();
+  let lastState: RunContext["state"] | undefined;
   const observe = vi.fn(async () => placeholderObservation("routine screenshot"));
 
   beforeAll(async () => {
@@ -128,6 +129,7 @@ postgres("attach_file (PostgreSQL)", () => {
       },
       state: { screen: { turn: { mustLook: false } } },
     } as unknown as RunContext;
+    lastState = ctx.state;
     const effect =
       "screenshot" in args
         ? await fixture(() =>
@@ -194,6 +196,7 @@ postgres("attach_file (PostgreSQL)", () => {
     bytes = new TextEncoder().encode("date,amount\n2026-09-01,-450.00\n");
     const posted = await attach({ path: "exports/statement.csv" }, { owner: "worker-1", fence: 1 });
     expect(posted).toMatchObject({ ok: true, content: "date,amount\n2026-09-01,-450.00\n" });
+    expect(lastState?.tainted).toBe(true);
   });
 
   it("posts a fresh screen image as a routine's chat attachment", async () => {
