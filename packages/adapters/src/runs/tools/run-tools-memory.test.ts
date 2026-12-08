@@ -30,6 +30,7 @@ it.each(["isolated", "shared"])(
     const response = { ok: true, value: [{ memory: "A shared preference", score: 1 }] };
     const ctx = {
       runId: "run-1",
+      secrets: [],
       bot: { id: "bot-1" },
       thread: { historyCompactedUpToSeq: null },
       context: {},
@@ -49,6 +50,7 @@ it.each(["Provider-generated context", ""])(
   async (text) => {
     const ctx = {
       runId: "run-1",
+      secrets: [],
       bot: { id: "bot-1" },
       context: {},
       state: { tainted: false },
@@ -191,6 +193,22 @@ describe("remembering in another private memory document", () => {
     );
     const { dropped } = (await result) as { dropped: string[] };
     expect(dropped).toEqual(['"Northwind"']);
+  });
+
+  it("hides protected values in the entries listed when old_text matches none", async () => {
+    const { result } = remember(
+      { operations: [{ action: "remove", old_text: "Billing login" }] },
+      [
+        {
+          path: "MEMORY.md",
+          content: "Billing token cred-7731 for Northwind.\nKeep.\n",
+          revision: 1,
+        },
+      ],
+      ["cred-7731"],
+    );
+    const { entries } = (await result) as { entries: string[] };
+    expect(entries).toEqual(["Billing token [redacted] for Northwind."]);
   });
 
   it("refuses to edit the archive, which only people see", async () => {
@@ -508,5 +526,41 @@ describe("shared memory from a private chat", () => {
     const { commit, result } = remember("member");
     expect(await result).toEqual({ error: expect.stringContaining("suggest_team_learning") });
     expect(commit).not.toHaveBeenCalled();
+  });
+});
+
+describe("semantic memory answers", () => {
+  const secret = "cred-7731";
+  const context = (semantic: Record<string, unknown>) => ({
+    secrets: [secret],
+    bot: { id: "bot-1" },
+    thread: { id: "thread-1", historyCompactedUpToSeq: null },
+    context: {},
+    state: {},
+    memory: { semantic, scope: "isolated" },
+  });
+
+  it("hides protected values in recalled memories", async () => {
+    const recall = vi.fn(async () => ({
+      ok: true,
+      value: [{ memory: `Billing token ${secret} for Northwind.`, score: 1 }],
+    }));
+    const result = await memoryTools.recall_memory!(
+      context({ recall }) as never,
+      { args: { query: "billing" } } as never,
+    );
+    expect(JSON.stringify(result)).not.toContain(secret);
+    expect(result).toMatchObject({
+      value: [{ memory: "Billing token [redacted] for Northwind." }],
+    });
+  });
+
+  it("hides protected values in a reflected answer", async () => {
+    const reflect = vi.fn(async () => ({ ok: true, value: `The token is ${secret}.` }));
+    const result = await memoryTools.reflect_memory!(
+      context({ reflect }) as never,
+      { args: { query: "billing" } } as never,
+    );
+    expect(result).toEqual({ ok: true, value: "The token is [redacted]." });
   });
 });

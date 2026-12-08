@@ -129,6 +129,11 @@ async function readHistoryTool(ctx: RunContext, call: ToolCall) {
   return call.finish(redacted);
 }
 
+/** Memory text hidden as the memory prompt shows it, so a tool result never reveals a protected value. */
+function hideProtected(ctx: RunContext, result: unknown): unknown {
+  return redactConnectorPayload(result, ctx.secrets);
+}
+
 /** Memory documents, semantic memory and thread history. */
 export const memoryTools: ToolHandlers = {
   async remember(ctx, call) {
@@ -177,7 +182,7 @@ export const memoryTools: ToolHandlers = {
       const existing = snapshot.documents[0];
       const path = existing?.path ?? MEMORY_INDEX_PATH;
       const edit = editMemory(existing?.content ?? "", operations);
-      if ("error" in edit) return call.finish(edit);
+      if ("error" in edit) return call.finish(hideProtected(ctx, edit));
       const { content, alreadySaved } = edit;
       // Compared after hiding protected values, as the memory prompt shows them, so no part of
       // one can come back as dropped wording.
@@ -299,7 +304,7 @@ export const memoryTools: ToolHandlers = {
     if (response.ok && response.value.length > 0) {
       await markReadOutsideContent(ctx, response.value);
     }
-    return response;
+    return hideProtected(ctx, response);
   },
   async reflect_memory(ctx, call) {
     const { bot, context } = ctx;
@@ -315,7 +320,7 @@ export const memoryTools: ToolHandlers = {
     const text = response.value.trim();
     // Reflection is provider-generated prose; it cannot attest that its answer is clean.
     if (text) await markReadOutsideContent(ctx, text);
-    return { ok: true, value: text || "No relevant memories." };
+    return hideProtected(ctx, { ok: true, value: text || "No relevant memories." });
   },
   search_history: readHistoryTool,
   read_history: readHistoryTool,
