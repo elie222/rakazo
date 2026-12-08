@@ -10,7 +10,7 @@ import type { AgentImportServices } from "./agent-import.js";
  * most 10 distinct bots in the actor's space; one refused group does not stop the others.
  */
 export async function createImportedGroups(
-  services: Pick<AgentImportServices, "createGroup">,
+  services: Pick<AgentImportServices, "createGroup" | "listGroups">,
   actor: Actor,
   input: AgentImportGroupsInput,
   signal?: AbortSignal,
@@ -18,6 +18,9 @@ export async function createImportedGroups(
   if (!services.createGroup) {
     throw new ORPCError("NOT_IMPLEMENTED", { message: "Group import is not available." });
   }
+  const existing = services.listGroups ? await services.listGroups(actor) : [];
+  const sameMembers = (left: readonly string[], right: readonly string[]) =>
+    left.length === right.length && left.every((id) => right.includes(id));
   const results: ({ group: Group } | { error: string; data?: Record<string, unknown> })[] = [];
   for (const item of input.groups) {
     signal?.throwIfAborted();
@@ -36,8 +39,21 @@ export async function createImportedGroups(
       });
       continue;
     }
+    const already = existing.find(
+      (group) =>
+        group.name.trim().toLowerCase() === item.name.trim().toLowerCase() &&
+        sameMembers(
+          group.members.map((member) => member.botId),
+          botIds,
+        ),
+    );
+    if (already) {
+      results.push({ group: already });
+      continue;
+    }
     try {
       const group = await services.createGroup(actor, { name: item.name, botIds });
+      existing.push(group);
       results.push({ group });
     } catch (error) {
       const refusal =

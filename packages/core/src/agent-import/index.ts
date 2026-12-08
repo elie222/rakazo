@@ -78,6 +78,7 @@ export {
   grokBotExportJson,
   grokRoutineTrigger,
   grokSkillNames,
+  mergeGrokGroups,
   NO_OPTIONAL_ROUTINE_TRIGGERS,
   parseGrokBotBundle,
   parseGrokBotExport,
@@ -90,6 +91,7 @@ export {
   isSafeWorkspaceImportPath,
   readGrokBotArchive,
   resolveGrokBotGroups,
+  restoreGrokBotGroups,
 } from "./grok-bot-archive.js";
 export { bundledSkillNames } from "./hermes.js";
 export type { RakazoBotArchiveEntry } from "./rakazo-bot.js";

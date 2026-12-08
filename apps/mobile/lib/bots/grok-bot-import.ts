@@ -7,6 +7,7 @@ import {
   GROK_BOT_REPLY_MAX_LENGTH,
   GrokBotExportError,
   grokBotExportJson,
+  mergeGrokGroups,
   parseGrokBotBundle,
   readGrokBotArchive,
 } from "@rakazo/core";
@@ -37,9 +38,9 @@ export async function pickGrokBotExportFiles(): Promise<GrokBotExportBundle | nu
   const groups: GrokBotExportBundle["groups"] = [];
   let totalBytes = 0;
 
-  for (const asset of assets) {
-    const file = new File(asset.uri);
-    try {
+  try {
+    for (const asset of assets) {
+      const file = new File(asset.uri);
       const name = (asset.name ?? "").toLowerCase();
       const isZip = name.endsWith(".zip");
       const size = file.size;
@@ -51,6 +52,9 @@ export async function pickGrokBotExportFiles(): Promise<GrokBotExportBundle | nu
           : new GrokBotExportError("too_large");
       }
       totalBytes += size;
+      if (totalBytes > AGENT_IMPORT_ARCHIVE_LIMITS.archiveBytes) {
+        throw new AgentImportArchiveError("too_large");
+      }
       if (!isZip && totalBytes > GROK_BOT_REPLY_MAX_LENGTH * 4) {
         throw new GrokBotExportError("too_large");
       }
@@ -65,9 +69,12 @@ export async function pickGrokBotExportFiles(): Promise<GrokBotExportBundle | nu
         bots.push(...bundle.bots);
         groups.push(...bundle.groups);
       }
-    } finally {
+    }
+  } finally {
+    // Delete every cached picker copy even if an earlier asset fails validation or parsing.
+    for (const asset of assets) {
       try {
-        file.delete();
+        new File(asset.uri).delete();
       } catch {
         // Already gone; the cache is the system's to clear.
       }
@@ -75,11 +82,12 @@ export async function pickGrokBotExportFiles(): Promise<GrokBotExportBundle | nu
   }
 
   if (bots.length === 0) throw new GrokBotExportError("not_export");
-  // Re-merge split bot parts across multiple chosen files using the shared parser.
+  // Re-merge split bot parts and deduplicate groups across multiple chosen files.
   const merged = parseGrokBotBundle(bots.map(grokBotExportJson).join("\n\n"));
+  const mergedGroups = mergeGrokGroups(groups);
   return {
     bots: merged.bots,
-    groups: groups.length > 0 ? groups : merged.groups,
+    groups: mergedGroups.length > 0 ? mergedGroups : merged.groups,
   };
 }
 

@@ -1,4 +1,6 @@
+import type { Group } from "@rakazo/contracts";
 import {
+  AGENT_IMPORT_MAX_BATCH,
   AGENT_IMPORT_MAX_FILE_LENGTH,
   AGENT_IMPORT_MAX_PATH_LENGTH,
   AGENT_IMPORT_MAX_WORKSPACE_FILE_BYTES,
@@ -8,7 +10,12 @@ import {
   GROUP_MEMBER_MIN,
 } from "@rakazo/contracts";
 import type { AgentImportArchiveLimits } from "./archive.js";
-import { AGENT_IMPORT_ARCHIVE_LIMITS, openAgentImportArchive, safeArchivePath } from "./archive.js";
+import {
+  AGENT_IMPORT_ARCHIVE_LIMITS,
+  AgentImportArchiveError,
+  openAgentImportArchive,
+  safeArchivePath,
+} from "./archive.js";
 import { GrokBotExportError } from "./bot-export-error.js";
 import { looksLikeCredential } from "./credentials.js";
 import type {
@@ -43,6 +50,7 @@ const SYSTEM_DOT_SEGMENTS = new Set([
   ".config",
   ".credentials",
   ".secrets",
+  ".browser-profiles",
   ".ds_store",
   "__macosx",
 ]);
@@ -66,6 +74,8 @@ export function isSafeWorkspaceImportPath(raw: string): string | null {
   if (segments.some((segment) => segment === "" || segment === "." || segment === "..")) {
     return null;
   }
+  // Root dotfiles/dot-directories hold computer and browser state, never portable workspace files.
+  if (segments[0]!.startsWith(".")) return null;
   for (const segment of segments) {
     const lower = segment.toLowerCase();
     if (SYSTEM_DOT_SEGMENTS.has(lower) || lower.startsWith(".env.")) return null;
@@ -111,7 +121,13 @@ function readSafeArchiveWorkspaceText(
   targetPath: string,
 ): string | null {
   const safeTarget = isSafeWorkspaceImportPath(targetPath);
-  if (!safeTarget || isCredentialWorkspacePath(safeTarget)) return null;
+  if (
+    !safeTarget ||
+    isCredentialWorkspacePath(safeTarget) ||
+    isCredentialWorkspacePath(archivePath)
+  ) {
+    return null;
+  }
   const size = archive.size(archivePath);
   if (size === undefined || size > AGENT_IMPORT_MAX_WORKSPACE_FILE_BYTES) return null;
   let bytes: Uint8Array;
@@ -130,6 +146,18 @@ function readSafeArchiveWorkspaceText(
   if (text.includes("\0") || text.length > AGENT_IMPORT_MAX_FILE_LENGTH) return null;
   if (looksLikeCredential(text)) return null;
   return text;
+}
+
+const MAX_BOT_ARCHIVE_WORKSPACE_BYTES = 512 * 1024;
+
+function isWorkspaceJsonPath(path: string): boolean {
+  const segments = path.split("/");
+  const head = (segments[0] ?? "").toLowerCase();
+  const name = (segments.at(-1) ?? "").toLowerCase();
+  if (name.startsWith("grok-bot-export")) return false;
+  if (head === "workspace" || head === "files") return true;
+  if (head === "bots" && (segments[2] ?? "").toLowerCase() === "workspace") return true;
+  return false;
 }
 
 /**
@@ -154,13 +182,16 @@ export function readGrokBotArchive(
   const rawGroups: GrokBotGroup[] = [];
   for (const path of archive.paths) {
     const name = path.split("/").at(-1) ?? "";
+    const lowerName = name.toLowerCase();
     if (
-      !name.toLowerCase().endsWith(".json") ||
+      !lowerName.endsWith(".json") ||
       name.startsWith(".") ||
-      path.includes("__MACOSX/")
+      path.includes("__MACOSX/") ||
+      isWorkspaceJsonPath(path)
     ) {
       continue;
     }
+    const namedExport = lowerName.startsWith("grok-bot-export");
     try {
       const bundle = parseGrokBotBundle(archive.read(path), { requireBots: false });
       if (bundle.bots.length > 0 || bundle.groups.length > 0) {
@@ -169,7 +200,11 @@ export function readGrokBotArchive(
         rawGroups.push(...bundle.groups);
       }
     } catch (err) {
-      if (err instanceof GrokBotExportError && err.code === "not_export") continue;
+      if (err instanceof GrokBotExportError) {
+        if (err.code === "not_export") continue;
+        if (!namedExport && (err.code === "cut_off" || err.code === "too_large")) continue;
+      }
+      if (!namedExport && err instanceof AgentImportArchiveError) continue;
       throw err;
     }
   }
@@ -193,6 +228,7 @@ export function readGrokBotArchive(
   });
 
   const resolvedPerBot = bots.map(() => new Map<string, GrokBotWorkspaceFile>());
+  const workspaceBytesPerBot = bots.map(() => 0);
   const addWorkspaceFile = (botIndex: number, targetPath: string, content: string) => {
     const map = resolvedPerBot[botIndex]!;
     if (map.size >= AGENT_IMPORT_MAX_WORKSPACE_FILES) return;
@@ -200,8 +236,13 @@ export function readGrokBotArchive(
     if (!safeTarget || isCredentialWorkspacePath(safeTarget) || looksLikeCredential(content)) {
       return;
     }
+    const bytes = utf8ByteLength(content);
+    if (workspaceBytesPerBot[botIndex]! + bytes > MAX_BOT_ARCHIVE_WORKSPACE_BYTES) return;
     const key = safeTarget.toLowerCase();
-    if (!map.has(key)) map.set(key, { path: safeTarget, content });
+    if (!map.has(key)) {
+      map.set(key, { path: safeTarget, content });
+      workspaceBytesPerBot[botIndex] = workspaceBytesPerBot[botIndex]! + bytes;
+    }
   };
 
   bots.forEach((bot, index) => {
@@ -345,4 +386,76 @@ export function resolveGrokBotGroups(
       status,
     };
   });
+}
+
+type GroupRestoreRpcResult = { group: Group } | { error: string; data?: Record<string, unknown> };
+
+/**
+ * Shared client helper for web and mobile: resolves selected groups against created bots,
+ * chunks `importGroups` calls to `AGENT_IMPORT_MAX_BATCH`, and reports created groups,
+ * per-group failures, and whether any group had partial membership.
+ */
+export async function restoreGrokBotGroups(options: {
+  groups: readonly GrokBotGroup[];
+  bots: readonly { id: string; exportId?: string; name: string }[];
+  createdBots: ReadonlyMap<string, { id: string; name: string }>;
+  existingCreatedGroups: ReadonlyMap<string, Group>;
+  selectedGroupKeys: ReadonlySet<string>;
+  importGroups: (groups: { name: string; botIds: string[] }[]) => Promise<GroupRestoreRpcResult[]>;
+}): Promise<{
+  resolvedGroups: ResolvedGrokBotGroup[];
+  createdGroups: Map<string, Group>;
+  failedGroups: Map<
+    string,
+    {
+      kind: "too_few" | "too_many" | "rpc";
+      result?: { error: string; data?: Record<string, unknown> };
+    }
+  >;
+  hadPartialGroup: boolean;
+}> {
+  const resolvedGroups = resolveGrokBotGroups(
+    options.groups,
+    options.bots,
+    options.createdBots,
+  ).filter(
+    (group) =>
+      options.selectedGroupKeys.has(group.key) && !options.existingCreatedGroups.has(group.key),
+  );
+  const createdGroups = new Map<string, Group>();
+  const failedGroups = new Map<
+    string,
+    {
+      kind: "too_few" | "too_many" | "rpc";
+      result?: { error: string; data?: Record<string, unknown> };
+    }
+  >();
+  for (const group of resolvedGroups) {
+    if (group.status === "too_few_members") failedGroups.set(group.key, { kind: "too_few" });
+    else if (group.status === "too_many_members") failedGroups.set(group.key, { kind: "too_many" });
+  }
+  const readyGroups = resolvedGroups.filter((group) => group.status === "ready");
+  let hadPartialGroup = false;
+  for (let start = 0; start < readyGroups.length; start += AGENT_IMPORT_MAX_BATCH) {
+    const chunk = readyGroups.slice(start, start + AGENT_IMPORT_MAX_BATCH);
+    const results = await options.importGroups(
+      chunk.map((group) => ({ name: group.name, botIds: group.importedBotIds })),
+    );
+    results.forEach((result, index) => {
+      const group = chunk[index]!;
+      if ("group" in result) {
+        createdGroups.set(group.key, result.group);
+        if (
+          group.notImportedNames.length > 0 ||
+          group.missingMembers.length > 0 ||
+          group.ambiguousMembers.length > 0
+        ) {
+          hadPartialGroup = true;
+        }
+      } else {
+        failedGroups.set(group.key, { kind: "rpc", result });
+      }
+    });
+  }
+  return { resolvedGroups, createdGroups, failedGroups, hadPartialGroup };
 }

@@ -169,7 +169,7 @@ export function createAgentImportServices({
         // Strictly confine imported files to this bot's own workspace directory.
         const storedPath =
           computerMode === "team" ? `${teamBotWorkspaceDirectory(bot.id)}/${safe}` : safe;
-        await deps.home.writeFile(bot.computer.homeKey, storedPath, file.content, ctx);
+        // Write to a running sandbox before stored home so a concurrent checkpoint sees the file.
         if (runningRef) {
           await deps.sandbox.writeFile(
             runningRef,
@@ -177,9 +177,15 @@ export function createAgentImportServices({
             ctx,
           );
         }
+        await deps.home.writeFile(bot.computer.homeKey, storedPath, file.content, ctx);
       }
     },
-    ...(groupRepos ? { createGroup: (actor, input) => groupRepos.createGroup(actor, input) } : {}),
+    ...(groupRepos
+      ? {
+          createGroup: (actor, input) => groupRepos.createGroup(actor, input),
+          listGroups: (actor) => groupRepos.listGroups(actor),
+        }
+      : {}),
   };
   return agentImportServices;
 }

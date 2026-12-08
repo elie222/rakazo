@@ -149,6 +149,8 @@ export type AgentImportServices<PreparedKey = unknown> = {
   ) => Promise<void>;
   /** Creates a group in the actor's space using the existing group creation path. */
   createGroup?: (actor: Actor, input: { name: string; botIds: string[] }) => Promise<Group>;
+  /** Lists active groups in the actor's space so retried restores avoid duplicating groups. */
+  listGroups?: (actor: Actor) => Promise<Group[]>;
 };
 
 const BLOCKING: ReadonlySet<AgentImportWarning> = new Set(["unsupported_command"]);

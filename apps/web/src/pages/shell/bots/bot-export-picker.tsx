@@ -7,7 +7,12 @@ import {
   RAKAZO_BOT_EXPORT_PATH,
 } from "@rakazo/contracts";
 import type { GrokBotGroup, ResolvedGrokBotGroup } from "@rakazo/core";
-import { AGENT_IMPORT_NOT_FOUND, newClientId, resolveGrokBotGroups } from "@rakazo/core";
+import {
+  AGENT_IMPORT_NOT_FOUND,
+  newClientId,
+  resolveGrokBotGroups,
+  restoreGrokBotGroups,
+} from "@rakazo/core";
 import { Button, Checkbox, FieldError, Label, SectionHeading } from "@rakazo/ui-web";
 import { Check, ChevronRight } from "lucide-react";
 import type { Dispatch, RefObject, SetStateAction } from "react";
@@ -97,17 +102,7 @@ export function BotExportPicker({
     return key;
   };
   const importBots = useSave({
-    save: async (
-      request: { sent: ExportedBot[]; selectedGroupKeys: Set<string> },
-      client,
-    ): Promise<{
-      botResults: ({ bot: Bot } | { error: string; data?: Record<string, unknown> })[];
-      groupResults: {
-        key: string;
-        result: { group: Group } | { error: string; data?: Record<string, unknown> };
-      }[];
-      resolvedGroups: ResolvedGrokBotGroup[];
-    }> => {
+    save: async (request: { sent: ExportedBot[]; selectedGroupKeys: Set<string> }, client) => {
       const botResults = request.sent.length
         ? await client.bots.importMany({
             agents: request.sent.map(({ id, content }) => ({
@@ -121,30 +116,36 @@ export function BotExportPicker({
         if ("bot" in result) created.set(request.sent[index]!.id, result.bot);
       });
       if (groups.length === 0 || request.selectedGroupKeys.size === 0) {
-        return { botResults, groupResults: [], resolvedGroups: [] };
+        return {
+          botResults,
+          groupOutcome: {
+            resolvedGroups: [] as ResolvedGrokBotGroup[],
+            createdGroups: new Map<string, Group>(),
+            failedGroups: new Map<
+              string,
+              {
+                kind: "too_few" | "too_many" | "rpc";
+                result?: { error: string; data?: Record<string, unknown> };
+              }
+            >(),
+            hadPartialGroup: false,
+          },
+        };
       }
       const createdSummary = new Map(
         [...created.entries()].map(([rowId, bot]) => [rowId, { id: bot.id, name: bot.name }]),
       );
-      const resolvedGroups = resolveGrokBotGroups(groups, bots, createdSummary).filter(
-        (group) => request.selectedGroupKeys.has(group.key) && !batch.createdGroups.has(group.key),
-      );
-      const readyGroups = resolvedGroups.filter((group) => group.status === "ready");
-      const rawGroupResults = readyGroups.length
-        ? await client.bots.importGroups({
-            groups: readyGroups.map((group) => ({
-              name: group.name,
-              botIds: group.importedBotIds,
-            })),
-          })
-        : [];
-      const groupResults = readyGroups.map((group, index) => ({
-        key: group.key,
-        result: rawGroupResults[index]!,
-      }));
-      return { botResults, groupResults, resolvedGroups };
+      const groupOutcome = await restoreGrokBotGroups({
+        groups,
+        bots,
+        createdBots: createdSummary,
+        existingCreatedGroups: batch.createdGroups,
+        selectedGroupKeys: request.selectedGroupKeys,
+        importGroups: (chunk) => client.bots.importGroups({ groups: chunk }),
+      });
+      return { botResults, groupOutcome };
     },
-    onSaved: ({ botResults, groupResults, resolvedGroups }, request) => {
+    onSaved: ({ botResults, groupOutcome }, request) => {
       onCreatingChange(false);
       const created = new Map(batch.created);
       // Bots of this export not in this request keep why they were refused before.
@@ -163,36 +164,18 @@ export function BotExportPicker({
         else reasons.set(id, refusalText(result));
       });
       const createdGroups = new Map(batch.createdGroups);
+      for (const [key, group] of groupOutcome.createdGroups) createdGroups.set(key, group);
       const groupReasons = new Map(
         [...batch.groupReasons].filter(
           ([key]) =>
-            groups.some((_, i) => previewGroups[i]?.key === key) &&
-            !request.selectedGroupKeys.has(key),
+            previewGroups.some((group) => group.key === key) && !request.selectedGroupKeys.has(key),
         ),
       );
-      for (const group of resolvedGroups) {
-        if (group.status === "too_few_members") {
-          groupReasons.set(group.key, t`Needs at least 2 imported bots.`);
-        } else if (group.status === "too_many_members") {
-          groupReasons.set(group.key, t`Groups can have at most 10 bots.`);
-        }
-      }
-      let hadPartialGroup = false;
-      for (const { key, result } of groupResults) {
-        if ("group" in result) {
-          createdGroups.set(key, result.group);
-          const resolved = resolvedGroups.find((item) => item.key === key);
-          if (
-            resolved &&
-            (resolved.notImportedNames.length > 0 ||
-              resolved.missingMembers.length > 0 ||
-              resolved.ambiguousMembers.length > 0)
-          ) {
-            hadPartialGroup = true;
-          }
-        } else {
-          groupReasons.set(key, refusalText(result));
-        }
+      for (const [key, failure] of groupOutcome.failedGroups) {
+        if (failure.kind === "too_few") groupReasons.set(key, t`Needs at least 2 imported bots.`);
+        else if (failure.kind === "too_many")
+          groupReasons.set(key, t`Groups can have at most 10 bots.`);
+        else if (failure.result) groupReasons.set(key, refusalText(failure.result));
       }
       setBatch((current) => ({ ...current, created, reasons, createdGroups, groupReasons }));
       const made = bots.map(({ id }) => created.get(id)).find(Boolean);
@@ -201,7 +184,7 @@ export function BotExportPicker({
         made &&
         reasons.size === 0 &&
         groupReasons.size === 0 &&
-        !hadPartialGroup &&
+        !groupOutcome.hadPartialGroup &&
         (!rakazo || !left)
       ) {
         onImported(made);
@@ -292,13 +275,16 @@ export function BotExportPicker({
           </SectionHeading>
           <ul className="divide-y divide-border/60">
             {previewGroups.map((group) => {
-              const done = batch.createdGroups.has(group.key);
+              const createdGroup = batch.createdGroups.get(group.key);
+              const done = createdGroup !== undefined;
               const reason = batch.groupReasons.get(group.key);
               const note = groupPartialNote(group);
-              const memberNames = group.importedBotIds
-                .map((rowId) => botNameByRowId.get(rowId))
-                .filter(Boolean)
-                .join(", ");
+              const memberNames = createdGroup
+                ? createdGroup.members.map((member) => member.name).join(", ")
+                : group.importedBotIds
+                    .map((rowId) => botNameByRowId.get(rowId))
+                    .filter(Boolean)
+                    .join(", ");
               const selectable = group.status === "ready";
               return (
                 <li key={group.key} className="flex items-center gap-3 py-1">

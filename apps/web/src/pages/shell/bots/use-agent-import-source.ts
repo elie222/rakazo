@@ -29,6 +29,7 @@ import {
   grokBotExportJson,
   hasAgentImportSecrets,
   importedInstructions,
+  mergeGrokGroups,
   newClientId,
   openAgentImportArchive,
   parseGrokBotBundle,
@@ -142,6 +143,12 @@ export function useAgentImportSource() {
     setGrokBots([]);
     setGrokGroups([]);
     setRakazoBots([]);
+    setExportBatch((current) => ({
+      ...current,
+      unpickedGroups: new Set(),
+      createdGroups: new Map(),
+      groupReasons: new Map(),
+    }));
   }
 
   function failure(err: unknown, fallback: string) {
@@ -521,7 +528,7 @@ export function useAgentImportSource() {
       const bundles = await Promise.all(chosen.map(grokExportBundle));
       if (read !== latestRead.current) return;
       const bots = bundles.flatMap((bundle) => bundle.bots);
-      const groups = bundles.flatMap((bundle) => bundle.groups);
+      const groups = mergeGrokGroups(bundles.flatMap((bundle) => bundle.groups));
       if (bots.length === 0) throw new GrokBotExportError("not_export");
       const parts = bots.map(grokBotExportJson);
       await previewGrokReply(parts.join("\n\n"), read, groups);

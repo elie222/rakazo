@@ -299,10 +299,8 @@ function readGroup(group: Json): GrokBotGroup | null {
       ? first(entry.export_id, entry.exportId, entry.bot_id, entry.botId, entry.id, entry.name)
       : text(entry);
     const cleaned = oneLine(ref);
-    if (!cleaned) continue;
-    const key = cleaned.toLowerCase();
-    if (seen.has(key)) continue;
-    seen.add(key);
+    if (!cleaned || seen.has(cleaned)) continue;
+    seen.add(cleaned);
     members.push(cleaned);
   }
   return {
@@ -321,12 +319,11 @@ export function mergeGrokGroups(groups: readonly GrokBotGroup[]): GrokBotGroup[]
       merged.set(key, { ...group, members: [...group.members] });
       continue;
     }
-    const seen = new Set(existing.members.map((member) => member.toLowerCase()));
+    const seen = new Set(existing.members);
     const members = [...existing.members];
     for (const member of group.members) {
-      const memberKey = member.toLowerCase();
-      if (!seen.has(memberKey)) {
-        seen.add(memberKey);
+      if (!seen.has(member)) {
+        seen.add(member);
         members.push(member);
       }
     }
@@ -481,7 +478,6 @@ function mergeBots(bots: readonly GrokBot[]): GrokBot[] {
     // become one document each: their size is checked once all parts are joined.
     if (
       [current.skills, current.apps, current.routines].some((items) => items.length > 100) ||
-      (current.workspaceFiles?.length ?? 0) > AGENT_IMPORT_MAX_WORKSPACE_FILES ||
       [current.memories, current.userFacts].some((items) => items.length > MEMORY_ENTRY_LIMIT)
     )
       throw new GrokBotExportError("too_large");
@@ -511,9 +507,6 @@ function bundleIn(documents: readonly Json[], { requireBots = true } = {}): Grok
       (bot) =>
         [bot.skills, bot.apps, bot.plugins, bot.integrations, bot.routines].some(
           (items) => Array.isArray(items) && items.length > 100,
-        ) ||
-        [bot.workspace_files, bot.workspaceFiles, bot.files].some(
-          (items) => Array.isArray(items) && items.length > AGENT_IMPORT_MAX_WORKSPACE_FILES,
         ) ||
         [bot.memories, bot.user_facts, bot.userFacts].some(
           (items) => Array.isArray(items) && items.length > MEMORY_ENTRY_LIMIT,

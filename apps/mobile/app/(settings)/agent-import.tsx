@@ -19,6 +19,7 @@ import {
   newClientId,
   parseGrokBotBundle,
   resolveGrokBotGroups,
+  restoreGrokBotGroups,
 } from "@rakazo/core";
 import * as Clipboard from "expo-clipboard";
 import { useRouter } from "expo-router";
@@ -235,7 +236,21 @@ export default function AgentImportScreen() {
         if ("bot" in result) nextCreatedBots.set(request.sendableBots[index]!.id, result.bot);
       });
       if (grokGroups.length === 0 || request.pickedGroupKeys.size === 0) {
-        return { botResults, groupResults: [], resolvedGroups: [] as ResolvedGrokBotGroup[] };
+        return {
+          botResults,
+          groupOutcome: {
+            resolvedGroups: [] as ResolvedGrokBotGroup[],
+            createdGroups: new Map<string, Group>(),
+            failedGroups: new Map<
+              string,
+              {
+                kind: "too_few" | "too_many" | "rpc";
+                result?: { error: string; data?: Record<string, unknown> };
+              }
+            >(),
+            hadPartialGroup: false,
+          },
+        };
       }
       const createdSummary = new Map(
         [...nextCreatedBots.entries()].map(([rowId, bot]) => [
@@ -243,28 +258,17 @@ export default function AgentImportScreen() {
           { id: bot.id, name: bot.name },
         ]),
       );
-      const resolvedGroups = resolveGrokBotGroups(grokGroups, botRows, createdSummary).filter(
-        (group) => request.pickedGroupKeys.has(group.key) && !createdGroups.has(group.key),
-      );
-      const readyGroups = resolvedGroups.filter((group) => group.status === "ready");
-      const rawGroupResults = readyGroups.length
-        ? await send("bots/importGroups", {
-            groups: readyGroups.map((group) => ({
-              name: group.name,
-              botIds: group.importedBotIds,
-            })),
-          })
-        : [];
-      return {
-        botResults,
-        groupResults: readyGroups.map((group, index) => ({
-          key: group.key,
-          result: rawGroupResults[index]!,
-        })),
-        resolvedGroups,
-      };
+      const groupOutcome = await restoreGrokBotGroups({
+        groups: grokGroups,
+        bots: botRows,
+        createdBots: createdSummary,
+        existingCreatedGroups: createdGroups,
+        selectedGroupKeys: request.pickedGroupKeys,
+        importGroups: (chunk) => send("bots/importGroups", { groups: chunk }),
+      });
+      return { botResults, groupOutcome };
     },
-    onSaved: ({ botResults, groupResults, resolvedGroups }, request) => {
+    onSaved: ({ botResults, groupOutcome }, request) => {
       const nextCreatedBots = new Map(createdBots);
       const nextBotReasons = new Map(botReasons);
       for (const row of request.pickedBots) {
@@ -289,29 +293,20 @@ export default function AgentImportScreen() {
 
       const nextCreatedGroups = new Map(createdGroups);
       const nextGroupReasons = new Map(groupReasons);
-      let hadPartialGroup = false;
-      for (const group of resolvedGroups) {
-        if (group.status === "too_few_members") {
-          nextGroupReasons.set(group.key, t`Needs at least 2 imported bots.`);
-        } else if (group.status === "too_many_members") {
-          nextGroupReasons.set(group.key, t`Groups can have at most 10 bots.`);
-        }
+      for (const [key, group] of groupOutcome.createdGroups) {
+        nextCreatedGroups.set(key, group);
+        nextGroupReasons.delete(key);
       }
-      for (const { key, result } of groupResults) {
-        if ("group" in result) {
-          nextCreatedGroups.set(key, result.group);
-          nextGroupReasons.delete(key);
-          const group = resolvedGroups.find((item) => item.key === key);
-          if (
-            group &&
-            (group.notImportedNames.length > 0 ||
-              group.missingMembers.length > 0 ||
-              group.ambiguousMembers.length > 0)
-          ) {
-            hadPartialGroup = true;
-          }
-        } else {
-          nextGroupReasons.set(key, grokImportArchiveErrorText(result) ?? result.error);
+      for (const [key, failure] of groupOutcome.failedGroups) {
+        if (failure.kind === "too_few")
+          nextGroupReasons.set(key, t`Needs at least 2 imported bots.`);
+        else if (failure.kind === "too_many")
+          nextGroupReasons.set(key, t`Groups can have at most 10 bots.`);
+        else if (failure.result) {
+          nextGroupReasons.set(
+            key,
+            grokImportArchiveErrorText(failure.result) ?? failure.result.error,
+          );
         }
       }
       setCreatedBots(nextCreatedBots);
@@ -324,7 +319,7 @@ export default function AgentImportScreen() {
         firstMade &&
         nextBotReasons.size === 0 &&
         nextGroupReasons.size === 0 &&
-        !hadPartialGroup
+        !groupOutcome.hadPartialGroup
       ) {
         openBot(firstMade);
       }
@@ -702,12 +697,15 @@ export default function AgentImportScreen() {
           {previewGroups.length > 0 ? (
             <SettingsGroup label={t`Groups`}>
               {previewGroups.map((group) => {
-                const done = createdGroups.has(group.key);
+                const createdGroup = createdGroups.get(group.key);
+                const done = createdGroup !== undefined;
                 const reason = groupReasons.get(group.key);
-                const memberNames = group.importedBotIds
-                  .map((rowId) => botNameByRowId.get(rowId))
-                  .filter(Boolean)
-                  .join(", ");
+                const memberNames = createdGroup
+                  ? createdGroup.members.map((member) => member.name).join(", ")
+                  : group.importedBotIds
+                      .map((rowId) => botNameByRowId.get(rowId))
+                      .filter(Boolean)
+                      .join(", ");
                 const note = reason ?? groupNote(group);
                 const detail = [memberNames, note].filter(Boolean).join("\n");
                 if (done) {
