@@ -424,7 +424,6 @@ async function expireOne(
   },
   run: StuckCandidate<ExpirableWaitStatus>,
 ) {
-  const hears = await noticesEnabled(deps.prisma, run, true);
   const expired = await withTransactionRetry(() =>
     deps.prisma.$transaction(
       (tx) =>
@@ -442,6 +441,9 @@ async function expireOne(
   await deps.events?.notify(run.threadId, expired.seq);
   await deps.events?.publishSpaceChange?.(run.spaceId, "runs");
   if (expired.continuationRunId) await wakeRun(deps.jobs, expired.continuationRunId);
+  // Expiring the run comes first: a slow mute lookup must not hold a secret-holding wait open.
+  // Only a run that asked the member to act bypasses their mute; a queued run is ordinary news.
+  const hears = await noticesEnabled(deps.prisma, run, run.status !== "queued");
   if (!hears) return;
   const stopped = stuckWorkStoppedNotification(run.status, run.bot.name);
   const message = {

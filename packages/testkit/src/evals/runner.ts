@@ -703,6 +703,7 @@ export async function runTrial(
           instructions: true,
           color: true,
           notifyOnFinish: true,
+          conversationMode: true,
           autoSpeak: true,
           voiceId: true,
           modelProvider: true,
@@ -711,12 +712,19 @@ export async function runTrial(
           memoryScope: true,
         },
       });
-      const { userId, notifyOnFinish, ...botSettings } = bot;
+      const { userId, notifyOnFinish, conversationMode, ...botSettings } = bot;
       // A mute is each member's own, so the bot's shared switch only decides until they choose.
-      const botChat = await prisma.thread.findUnique({
-        where: { botId },
-        select: { reads: { where: { userId }, select: { muted: true } } },
-      });
+      // A private bot keeps the member's choice on their own chat, not the shared one.
+      const botChat =
+        conversationMode === "private"
+          ? await prisma.thread.findUnique({
+              where: { memberBotId_memberUserId: { memberBotId: botId, memberUserId: userId } },
+              select: { reads: { where: { userId }, select: { muted: true } } },
+            })
+          : await prisma.thread.findUnique({
+              where: { botId },
+              select: { reads: { where: { userId }, select: { muted: true } } },
+            });
       const memberMute = botChat?.reads[0]?.muted;
       const user = await prisma.user.findUniqueOrThrow({
         where: { id: userId },

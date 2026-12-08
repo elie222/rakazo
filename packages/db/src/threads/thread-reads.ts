@@ -530,5 +530,5 @@ export async function setBotNotifyFor(
       { nextMessageSeq: thread.nextMessageSeq },
     );
     return true;
-  });
+  }, THREAD_LOCK_TRANSACTION_OPTIONS);
 }
