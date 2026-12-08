@@ -13,7 +13,12 @@ export const MessagingLinkedIdentitySchema = z.object({
   workspaceSpaceId: Id.optional(),
 });
 
-const MessagingBotChoiceSchema = z.object({ id: Id, name: z.string() });
+const MessagingBotChoiceSchema = z.object({
+  id: Id,
+  name: z.string(),
+  /** Named when the choices span several Spaces. */
+  spaceName: z.string().optional(),
+});
 
 export const MessagingInstallationSummarySchema = z.object({
   id: Id,
@@ -30,7 +35,7 @@ export const MessagingInstallationsStatusSchema = z.object({
   /** A teammate's workspace in this space accepts the user's personal DM link. */
   personalLinkAvailable: z.boolean().optional(),
   installations: z.array(MessagingInstallationSummarySchema),
-  /** The caller's own bots in the current Space, one of which answers in a workspace connected here. */
+  /** The caller's own bots across their Spaces; a workspace connects to the Space of the one picked. */
   bots: z.array(MessagingBotChoiceSchema).optional(),
 });
 export type MessagingInstallationsStatus = z.infer<typeof MessagingInstallationsStatusSchema>;

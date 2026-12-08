@@ -183,6 +183,22 @@ it("requires an owned, active bot before creating an install URL", async () => {
   await expect(f.manager.start(actor, "bot-b")).rejects.toBeInstanceOf(IsolationError);
   expect(f.prisma.messagingInstallSession.create).not.toHaveBeenCalled();
 });
+it("connects the workspace to the chosen bot's space, not the current one", async () => {
+  const f = fixture();
+  f.prisma.bot.findFirst.mockResolvedValueOnce({ id: "bot-b", spaceId: "space-b" } as never);
+  await f.manager.start(actor, "bot-b");
+  expect(f.prisma.bot.findFirst).toHaveBeenCalledWith(
+    expect.objectContaining({
+      where: {
+        id: "bot-b",
+        userId: "user-a",
+        archivedAt: null,
+        space: { memberships: { some: { userId: "user-a" } } },
+      },
+    }),
+  );
+  expect(f.getSession()).toMatchObject({ botId: "bot-b", spaceId: "space-b" });
+});
 it("connects the user's first bot in the current space when no bot is chosen", async () => {
   const f = fixture();
   f.prisma.bot.findFirst.mockResolvedValueOnce({ id: "bot-work", spaceId: "space-work" } as never);

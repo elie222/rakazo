@@ -19,7 +19,16 @@ import {
 } from "../secrets/secret-cleanup.js";
 import { installationSenderAddress } from "./installed-messaging-surface.js";
 
-type BotChoice = { id: string; name: string };
+type BotChoice = { id: string; name: string; spaceName?: string };
+
+/** The user's own active bots in the spaces they still belong to. */
+function ownBotsWhere(userId: string) {
+  return {
+    userId,
+    archivedAt: null,
+    space: { memberships: { some: { userId } } },
+  } satisfies Prisma.BotWhereInput;
+}
 
 /** OAuth state is short-lived, single-use and tied to a user, space and bot. */
 export class MessagingInstallations implements MessagingInstallationStore {
@@ -34,13 +43,18 @@ export class MessagingInstallations implements MessagingInstallationStore {
     return { prisma: this.prisma, secrets: this.secrets, jobs: this.cleanupJobs };
   }
 
-  /** Without a chosen bot, the workspace answers as the user's first bot in the current space. */
+  /**
+   * The workspace connects to the chosen bot's space, any the user belongs to. Without a chosen
+   * bot it answers as the user's first bot in the current space.
+   */
   async start(actor: Actor, botId?: string): Promise<string> {
     const bot = botId
-      ? await this.prisma.bot.findFirst({
-          where: { id: botId, spaceId: actor.spaceId, userId: actor.userId, archivedAt: null },
-          select: { id: true, spaceId: true },
-        })
+      ? await runAsSystem("find a bot to connect a messaging workspace", () =>
+          this.prisma.bot.findFirst({
+            where: { id: botId, ...ownBotsWhere(actor.userId) },
+            select: { id: true, spaceId: true },
+          }),
+        )
       : await this.defaultBot(actor);
     if (!bot) throw new IsolationError("Bot not found");
     const state = randomBytes(32).toString("base64url");
@@ -197,8 +211,8 @@ export class MessagingInstallations implements MessagingInstallationStore {
 
   /**
    * A user's workspaces from every space they belong to: the connection is theirs, not the space's.
-   * `bots` are the user's own bots in the current space, which a workspace connected here can use;
-   * a shared space also lists teammates' bots, which a workspace never answers as.
+   * `bots` are the user's own bots in every space, each named with its space when there are
+   * several; a workspace connects to the space of the one picked. Teammates' bots are never listed.
    */
   async list(
     actor: Actor,
@@ -221,23 +235,24 @@ export class MessagingInstallations implements MessagingInstallationStore {
         orderBy: { createdAt: "asc" },
       });
       const bots = await this.prisma.bot.findMany({
-        where: {
-          userId: actor.userId,
-          archivedAt: null,
-          spaceId: { in: [actor.spaceId, ...rows.map((row) => row.spaceId)] },
-        },
-        select: { id: true, name: true, spaceId: true },
+        where: ownBotsWhere(actor.userId),
+        select: { id: true, name: true, spaceId: true, space: { select: { name: true } } },
         orderBy: [{ name: "asc" }, { id: "asc" }],
       });
       const botsIn = (spaceId: string) =>
         bots.filter((bot) => bot.spaceId === spaceId).map(({ id, name }) => ({ id, name }));
+      const severalSpaces = new Set(bots.map((bot) => bot.spaceId)).size > 1;
       return {
         installations: rows.map(({ bot, spaceId, ...row }) => ({
           ...row,
           botName: bot.name,
           bots: botsIn(spaceId),
         })),
-        bots: botsIn(actor.spaceId),
+        bots: bots.map(({ id, name, space }) => ({
+          id,
+          name,
+          ...(severalSpaces ? { spaceName: space.name } : {}),
+        })),
       };
     });
   }
