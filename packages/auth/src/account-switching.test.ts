@@ -3,6 +3,7 @@ import { betterAuth } from "better-auth";
 import { memoryAdapter } from "better-auth/adapters/memory";
 import { parseSetCookieHeader } from "better-auth/cookies";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { signedBearer } from "./account-security.js";
 import { accountSwitching } from "./account-switching.js";
 
 const origin = "https://app.example.test";
@@ -151,5 +152,91 @@ describe("account switching", () => {
 
     expect(await signedInEmail()).toBeUndefined();
     expect((await call("/account-switching/switch", { userId: first.user.id })).status).toBe(401);
+  });
+
+  it("keeps another account's browser cookies when a signed bearer token signs out", async () => {
+    const auth = betterAuth({
+      baseURL: origin,
+      secret: "offline-auth-secret-at-least-32-characters",
+      database: memoryAdapter({ user: [], session: [], account: [], verification: [] }),
+      emailAndPassword: { enabled: true },
+      plugins: [signedBearer, accountSwitching()],
+    });
+    const jar = new Map<string, string>();
+    const cookieHeader = () => [...jar].map(([name, value]) => `${name}=${value}`).join("; ");
+    const applyCookies = (response: Response) => {
+      for (const [name, cookie] of parseSetCookieHeader(response.headers.get("set-cookie") ?? "")) {
+        if (cookie["max-age"] === 0) jar.delete(name);
+        else jar.set(name, cookie.value);
+      }
+    };
+    const browserCall = async (path: string, body?: unknown, extra?: Record<string, string>) => {
+      const response = await auth.handler(
+        new Request(`${origin}/api/auth${path}`, {
+          method: body === undefined ? "GET" : "POST",
+          headers: {
+            origin,
+            "content-type": "application/json",
+            cookie: cookieHeader(),
+            ...extra,
+          },
+          body: body === undefined ? undefined : JSON.stringify(body),
+        }),
+      );
+      applyCookies(response);
+      return response;
+    };
+    const signUpBearer = async (email: string) => {
+      const response = await auth.handler(
+        new Request(`${origin}/api/auth/sign-up/email`, {
+          method: "POST",
+          headers: { origin, "content-type": "application/json" },
+          body: JSON.stringify({ email, password: "a-long-test-password", name: email }),
+        }),
+      );
+      return response.headers.get("set-auth-token");
+    };
+    const sessionEmail = async (headers: Record<string, string>) => {
+      const response = await auth.handler(
+        new Request(`${origin}/api/auth/get-session`, { headers: { origin, ...headers } }),
+      );
+      return ((await response.json()) as { user?: { email: string } } | null)?.user?.email;
+    };
+
+    const first = (await (
+      await browserCall("/sign-up/email", {
+        email: "remembered-owner@example.test",
+        password: "a-long-test-password",
+        name: "remembered-owner@example.test",
+      })
+    ).json()) as { user: { id: string } };
+    await browserCall("/sign-up/email", {
+      email: "cookie-owner@example.test",
+      password: "a-long-test-password",
+      name: "cookie-owner@example.test",
+    });
+    const bearer = await signUpBearer("bearer-caller@example.test");
+    expect(bearer).toBeTruthy();
+
+    const signOut = await browserCall("/sign-out", {}, { authorization: `Bearer ${bearer}` });
+    expect(signOut.status).toBe(200);
+    expect(signOut.headers.getSetCookie()).toEqual([]);
+    expect(await sessionEmail({ authorization: `Bearer ${bearer}` })).toBeUndefined();
+    expect(await sessionEmail({ cookie: cookieHeader() })).toBe("cookie-owner@example.test");
+    expect(await (await browserCall("/account-switching/accounts")).json()).toEqual([
+      expect.objectContaining({ id: first.user.id, email: "remembered-owner@example.test" }),
+    ]);
+
+    // An invalid bearer falls back to the browser cookies and signs every kept account out.
+    const cookieSignOut = await browserCall(
+      "/sign-out",
+      {},
+      { authorization: "Bearer forged.signature" },
+    );
+    expect(cookieSignOut.status).toBe(200);
+    expect(await sessionEmail({ cookie: cookieHeader() })).toBeUndefined();
+    expect((await browserCall("/account-switching/switch", { userId: first.user.id })).status).toBe(
+      401,
+    );
   });
 });
