@@ -51,7 +51,9 @@ const LinqConnectionConfigSchema = z.object({
     .string()
     .trim()
     .url()
-    .refine((value) => value.startsWith("https://") || value.startsWith("http://"))
+    .refine((value) => value.startsWith("https://"), {
+      message: "baseUrl must use https://",
+    })
     .optional(),
 });
 
@@ -134,6 +136,17 @@ export function createLinqPlatform(
     throw new Error("Linq phoneNumber must be a valid E.164 phone number");
   }
   const baseURL = options.linqTransport?.baseURL ?? config.baseUrl;
+  if (baseURL !== undefined) {
+    let parsed: URL;
+    try {
+      parsed = new URL(baseURL);
+    } catch {
+      throw new Error("Linq baseUrl must be a valid https:// URL");
+    }
+    if (parsed.protocol !== "https:") {
+      throw new Error("Linq baseUrl must use https://");
+    }
+  }
   let loadedAdapter: LinqConcreteAdapter | undefined;
 
   const adapter = lazyChatAdapter(

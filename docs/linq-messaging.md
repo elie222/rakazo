@@ -52,11 +52,13 @@ If you do not store deployment messaging settings in Postgres, set:
 - `LINQ_API_KEY`
 - `LINQ_SIGNING_SECRET`
 - `LINQ_PHONE_NUMBER` (strict E.164, e.g. `+15550008888`)
-- `LINQ_API_URL` (optional override for testing/emulators)
+- `LINQ_API_URL` (optional `https://` override for testing/emulators; plaintext `http://` is rejected)
 
 If both environment variables and encrypted deployment settings exist for `linq`, the encrypted deployment row takes precedence so live pause/re-enable and credential rotation apply without restarting processes.
 
 ### Pause, re-enable, and remove
+
+These commands toggle the encrypted deployment connection row in Postgres. On an environment-only setup without a saved deployment row, unset the `LINQ_*` variables and restart (or save a paused deployment row with `"enabled": false` via `admin.js messaging set linq`, which overrides the environment fallback):
 
 ```bash
 node apps/api/dist/cli/admin.js messaging pause linq

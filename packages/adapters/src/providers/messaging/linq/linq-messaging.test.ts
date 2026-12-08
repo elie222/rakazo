@@ -133,6 +133,25 @@ describe("Linq texting helpers", () => {
     expect(extParts.join("")).toBe(extHeavy);
     expect(extParts.every((part) => gsm7SeptetLength(part) <= LINQ_GSM7_LIMIT)).toBe(true);
 
+    // Literal Markdown characters are preserved verbatim without escaping or dropping definitions.
+    const literal = `[ref][1]\n\n${"a".repeat(LINQ_GSM7_LIMIT)}\n\n[1]: https://example.test`;
+    const literalParts = splitOutboundBody(linqOutbound, literal);
+    expect(literalParts.length).toBeGreaterThan(1);
+    expect(literalParts.some((part) => part.includes("[1]: https://example.test"))).toBe(true);
+    expect(literalParts.some((part) => part.includes("[ref][1]"))).toBe(true);
+
+    // Plaintext http:// baseUrl overrides are rejected to keep the Linq API key encrypted in transit.
+    expect(() =>
+      linqDeploymentCodec.parse({
+        provider: "linq",
+        enabled: true,
+        apiKey: "linq-api-key",
+        signingSecret: SIGNING_SECRET,
+        phoneNumber: LINE_NUMBER,
+        baseUrl: "http://insecure.example.test",
+      }),
+    ).toThrow(/https/);
+
     const unicode = `${"a".repeat(LINQ_UCS2_LIMIT - 1)}😀${"b".repeat(LINQ_UCS2_LIMIT)}`;
     expect(isGsm7Text(unicode)).toBe(false);
     const unicodeParts = splitOutboundBody(linqOutbound, unicode);
