@@ -276,6 +276,36 @@ describe("remote computer access", () => {
     ).toBe(false);
   });
 
+  it("keeps the prior browser approval and live connections when activation fails", async () => {
+    await savePairedDevice(
+      userData,
+      origin,
+      { token: "device-token", deviceId: "device-example", userId: "user-example" },
+      cipher,
+    );
+    let status = 204;
+    const { access, clients } = setup({
+      confirmBrowserEgress: async () => true,
+      fetch: async (url, init) => {
+        if (!url.includes("/browser-egress/bots/")) return new Response(null, { status: 204 });
+        if (init.method === "POST") return new Response(null, { status });
+        return Response.json({ name: "Test bot", revision: null });
+      },
+    });
+    await access.select(origin);
+    const approval = clients[0]!.browserEgress!;
+    const hosts = ["www.example.com"];
+    await access.setBrowserEgress(origin, "bot-example", hosts);
+    const active = await approval("bot-example");
+    expect(active?.hosts).toEqual(new Set(hosts));
+    status = 409;
+    await expect(
+      access.setBrowserEgress(origin, "bot-example", ["other.example.com"]),
+    ).rejects.toThrow("Browser routing changed");
+    expect(active?.signal.aborted).toBe(false);
+    expect((await approval("bot-example"))?.hosts).toEqual(new Set(hosts));
+  });
+
   it("pairs with the window session on its own and connects without granting anything", async () => {
     const confirm = vi.fn(async () => true);
     const { access, requests, clients } = setup({ confirm });

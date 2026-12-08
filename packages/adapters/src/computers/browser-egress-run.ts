@@ -3,6 +3,7 @@ import { BROWSER_EGRESS_BROWSER_PATH, BrowserEgressHosts } from "@rakazo/contrac
 import { deadlineSignal } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { runAsSystem } from "@rakazo/db";
+import { getLogger } from "@rakazo/logging";
 import { browserEgressTickets } from "../devices/transport/browser-egress-ticket.js";
 import {
   BROWSER_EGRESS_RUN_TRIGGERS,
@@ -74,6 +75,7 @@ export function browserEgressRouteIssuer(
       if (!approved || !setting.hosts.every((host) => approved.includes(host))) return undefined;
     } catch {
       signal.throwIfAborted();
+      getLogger().warn("browser_routing.preflight_failed", { stage: "desktop approval" });
       return undefined;
     }
     return {

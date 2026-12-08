@@ -86,6 +86,10 @@ it.each([null, { ...setting, deviceId: "replacement-device" }])(
     const run = runWithRouting({ browserEgress });
     await run.prepare();
     expect(run.selectRoute).not.toHaveBeenCalled();
+    expect(run.releaseScreen).toHaveBeenCalledOnce();
+    expect(run.releaseScreen.mock.invocationCallOrder[0]).toBeLessThan(
+      run.updateMany.mock.invocationCallOrder[0]!,
+    );
     expect(run.updateMany).toHaveBeenCalledWith({
       where: { id: "run-example", status: "running", leaseOwner: "worker-example", leaseFence: 2 },
       data: { browserEgressRoute: "cloud", browserEgressDeviceId: null },

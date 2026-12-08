@@ -8,6 +8,7 @@ import {
   BrowserEgressHost,
 } from "@rakazo/contracts";
 import { deadlineSignal, withAbort } from "@rakazo/core";
+import { getLogger } from "@rakazo/logging";
 import { createWebSocketStream, WebSocket, WebSocketServer } from "ws";
 import type { UserDeviceGateway } from "../../computers/host/user-device-protocol.js";
 import type { BrowserEgressTicket } from "./browser-egress-ticket.js";
@@ -158,6 +159,12 @@ export function createBrowserEgressRelay(deps: {
     let checking = false;
     let changedDuringCheck = false;
 
+    function fail(stage: string) {
+      if (signal.aborted) return;
+      getLogger().warn("browser_routing.tunnel_failed", { stage });
+      controller.abort();
+    }
+
     function schedule(lease: number) {
       authorizedUntil = lease;
       clearTimeout(leaseTimer);
@@ -192,16 +199,18 @@ export function createBrowserEgressRelay(deps: {
             schedule(lease);
           }
         },
-        () => controller.abort(),
+        () => fail("reauthorization"),
       );
     }
     const setup = deadlineSignal(BROWSER_EGRESS_SETUP_MS, signal);
+    let stage = "authorization";
     try {
       const lease = await withAbort(deps.authorize(grant, host), setup);
       if (!lease || lease <= Date.now()) return refuse(upgrade.socket, "403 Forbidden");
       signal.throwIfAborted();
       schedule(lease);
-      void deps.followChanges?.(grant, recheck, signal).catch(() => controller.abort());
+      void deps.followChanges?.(grant, recheck, signal).catch(() => fail("approval updates"));
+      stage = "desktop connection";
       const ready = new Promise<WebSocket>((resolve) => {
         invites.set(id, (socket) => {
           if (setup.aborted) socket.terminate();
@@ -237,16 +246,20 @@ export function createBrowserEgressRelay(deps: {
         () => {
           if (!joined) controller.abort();
         },
-        () => controller.abort(),
+        () => fail("desktop request"),
       );
       peer = await withAbort(ready, setup);
       signal.throwIfAborted();
+      stage = "browser upgrade";
       const browser = await accept(wss, upgrade);
       await bridgeBrowserEgressStreams(
         createWebSocketStream(browser),
         createWebSocketStream(peer),
         signal,
       );
+    } catch (error) {
+      fail(stage);
+      throw error;
     } finally {
       controller.abort();
       clearTimeout(leaseTimer);
@@ -283,7 +296,10 @@ export function createBrowserEgressRelay(deps: {
       if (!task) refuse(socket, "403 Forbidden");
       else
         void task.catch(() => {
-          if (!socket.destroyed) socket.destroy();
+          if (socket.destroyed) return;
+          if (path !== BROWSER_EGRESS_BROWSER_PATH && !shutdown.signal.aborted)
+            getLogger().warn("browser_routing.tunnel_failed", { stage: "desktop upgrade" });
+          socket.destroy();
         });
       return true;
     },

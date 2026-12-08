@@ -110,6 +110,8 @@ export function runBrowserRouting(
         await deps.events.publishSpaceChange?.(run.spaceId, "runs");
         return;
       }
+    }
+    if (usedDesktop || context.browserEgressActive) {
       context.signal.throwIfAborted();
       try {
         if (!deps.sandbox.releaseScreen) throw new Error("Browser route cleanup is unavailable.");

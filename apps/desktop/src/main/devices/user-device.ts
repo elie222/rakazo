@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
-import { mkdir, rm } from "node:fs/promises";
+import { mkdir, rename, rm } from "node:fs/promises";
 import { hostname } from "node:os";
 import path from "node:path";
 import type { UserDeviceClientOptions } from "@rakazo/adapters/user-device-client";
@@ -578,20 +578,26 @@ export function createUserDeviceAccess(deps: {
         throw new ClientError("FORBIDDEN", "Allow bot access in Computers settings first.");
       if (!canActivate() || generation !== egressChanges.get(file)) return null;
       egressChanges.set(file, generation + 1);
-      egressControllers.get(file)?.abort();
-      egressControllers.delete(file);
       const previous = egressSaves.get(file);
       const save = (async () => {
         if (previous) await bestEffort("previous browser route approval", previous);
         if (hosts && approval) {
           if (!canActivate()) return false;
           await mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
-          await writePrivateFile(file, JSON.stringify(hosts));
-          if (!canActivate()) return false;
-          await approval.activate(hosts);
+          const pending = `${file}.pending`;
+          try {
+            await writePrivateFile(pending, JSON.stringify(hosts));
+            if (!canActivate()) return false;
+            await approval.activate(hosts);
+            await rename(pending, file);
+          } finally {
+            await bestEffort("remove uncommitted browser approval", rm(pending, { force: true }));
+          }
         } else {
           await rm(file, { force: true });
         }
+        egressControllers.get(file)?.abort();
+        egressControllers.delete(file);
         return true;
       })();
       egressSaves.set(file, save);
