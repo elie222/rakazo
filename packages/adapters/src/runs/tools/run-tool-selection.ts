@@ -271,8 +271,9 @@ export function selectBuiltinToolsForRun(options: {
       (options.mediaImagesEnabled || tool.name !== "generate_image") &&
       (options.mediaVideoEnabled || tool.name !== "generate_video") &&
       (options.paidServicesEnabled || tool.name !== "service_call") &&
-      // Whoever approves the sign-up picks where this bot's calls go, so only the owner sees its code.
-      ((Boolean(options.credentialProxy) && ownChatRun) ||
+      // Whoever approves the sign-up picks where this bot's calls go, so only the owner sees its
+      // code, in a chat they are in: a routine's narration is not shown while it waits.
+      ((Boolean(options.credentialProxy) && ownChatRun && options.trigger !== "routine") ||
         tool.name !== CONNECT_CREDENTIAL_PROXY) &&
       // Alone in its Space a bot has nobody to message. A bot it creates gets its first task
       // from spawn_bot, and its reply starts a run that offers message_bot.

@@ -337,6 +337,7 @@ describe("builtin tools", () => {
       { groupId: "group-1" },
       { messagingChannelRun: true },
       { trigger: "webhook" },
+      { trigger: "routine" },
     ]) {
       expect(proxyTool({ credentialProxy: "Fake Proxy", ...elsewhere })).toBeUndefined();
     }

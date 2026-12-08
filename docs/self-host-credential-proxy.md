@@ -56,7 +56,10 @@ checks that watch a command, a person's own computer, and computers with a nativ
 
 ## Trust
 
-While it is connected, every HTTPS call from the bot's shell goes through OneCLI, which reads it
-to add keys and enforce its rules. The bot can read its credential, as with any command variable,
+While it is connected, the HTTPS calls a bot's shell makes with clients that follow the proxy
+settings go through OneCLI, which reads them to add keys and enforce its rules. It is not an egress
+control: a client that ignores the settings, or a host in `NO_PROXY`, goes direct and OneCLI
+neither sees nor records it. The setup downloads OneCLI's install script from the OneCLI API and
+runs it on the computer. The bot can read its credential, as with any command variable,
 but the credential works only through OneCLI and only under that vault's rules, and OneCLI can
 revoke it. Give each Space, or each limited item, the smallest OneCLI vault it needs.

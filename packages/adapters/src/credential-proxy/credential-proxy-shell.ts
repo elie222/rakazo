@@ -39,7 +39,7 @@ async function setUp(ctx: RunContext, computer: ComputerRef, session: Credential
  * The environment of one shell command on a Linux computer, sent through the credential proxy
  * when the vault gives this bot a credential for it. The credential is a command variable, so its
  * value is already in `env` and in the run's redactions. An attempt opens one session per
- * credential and sets each computer up once. When the proxy can't be used, the command keeps its
+ * credential and sets each computer up once per boot. When the proxy can't be used, the command keeps its
  * own environment and the notice tells the bot why.
  */
 export async function credentialProxyEnvironment(
@@ -70,8 +70,15 @@ export async function credentialProxyEnvironment(
   } catch (error) {
     return skipped(error instanceof CredentialProxyRefused ? "refused" : "unavailable", error);
   }
+  // A started or replaced computer lost what the setup wrote; otherwise a failed setup is not
+  // retried, since it can take a minute before every command.
+  let setUpDone = state.setUp.get(computer.id);
+  if (!setUpDone || computer.fresh || computer.started) {
+    setUpDone = setUp(ctx, computer, session);
+    state.setUp.set(computer.id, setUpDone);
+  }
   try {
-    await remember(state.setUp, computer.id, () => setUp(ctx, computer, session));
+    await setUpDone;
   } catch (error) {
     return skipped("setup", error);
   }
