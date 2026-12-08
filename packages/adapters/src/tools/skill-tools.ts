@@ -355,7 +355,8 @@ export async function skillReadFromTool(
     // Only exact stored paths resolve, so no path can reach outside the skill.
     const text = Object.hasOwn(files, wanted) ? files[wanted] : undefined;
     if (text === undefined) return { error: `No file "${wanted}" in this skill.`, files: paths };
-    return { name: skill.name, file: wanted, content: text };
+    // The source travels with the file, so a plugin's text still taints the run.
+    return { name: skill.name, source: skill.source, file: wanted, content: text };
   }
   return {
     name: skill.name,
@@ -474,6 +475,8 @@ async function skillUpdateInTransaction(
     description?: string;
     body?: string;
     content?: string;
+    /** Save the document as given, so comments and formatting a patch kept survive. */
+    verbatim?: boolean;
   },
   changedSpaces?: Set<string>,
   existingOverride?: SkillRecord & { id: string },
@@ -511,7 +514,8 @@ async function skillUpdateInTransaction(
     }
     nextName = parsed.name;
     nextDescription = parsed.description;
-    nextContent = buildSkillMd(parsed);
+    // A patch returns the member's own document; rebuilding it would drop comments.
+    nextContent = input.verbatim ? input.content : buildSkillMd(parsed);
   } else {
     const prior = parseSkillMd(existing.content);
     if ("error" in prior) return { error: prior.error };
@@ -608,6 +612,8 @@ export async function skillUpdateFromTool(
     description?: string;
     body?: string;
     content?: string;
+    /** Save the document as given, so comments and formatting a patch kept survive. */
+    verbatim?: boolean;
   },
   events?: Pick<ThreadEvents, "publishSpaceChange">,
 ): Promise<Record<string, unknown>> {
@@ -646,7 +652,7 @@ export async function skillDeleteFromTool(
   return { ok: true, name: existing.name };
 }
 
-type SkillManageOperation =
+type SkillManageOperation = { skillId?: string } & (
   | { action: "create"; name: string; content: string; category?: string }
   | {
       action: "patch";
@@ -658,7 +664,8 @@ type SkillManageOperation =
       content?: string;
     }
   | { action: "write_file"; name: string; file_path: string; file_content: string }
-  | { action: "remove_file"; name: string; file_path: string };
+  | { action: "remove_file"; name: string; file_path: string }
+);
 
 class SkillManageError extends ClientError {
   constructor(message: string) {
@@ -666,8 +673,8 @@ class SkillManageError extends ClientError {
   }
 }
 
-async function findOwnedSkillRow(
-  prisma: Prisma.TransactionClient,
+export async function findOwnedSkillRow(
+  prisma: Pick<Prisma.TransactionClient, "agentSkill">,
   owner: SkillOwner,
   input: SkillLookup,
 ): Promise<AgentSkillRow | undefined> {
@@ -731,6 +738,7 @@ function parseSkillOperation(raw: unknown): SkillManageOperation | { error: stri
   }
   const action = optionalText(record.action) ?? "";
   const name = (optionalText(record.name) ?? "").trim();
+  const skillId = optionalText(record.skillId)?.trim();
   if (!name) return { error: "Every operation needs a skill name." };
   // Only a create takes a category; a patch would otherwise accept one and ignore it.
   if (action !== "create" && record.category != null) {
@@ -747,7 +755,13 @@ function parseSkillOperation(raw: unknown): SkillManageOperation | { error: stri
       const content = optionalText(record.content) ?? "";
       if (!content.trim()) return { error: "create needs full SKILL.md content." };
       const category = optionalText(record.category)?.trim();
-      return { action, name, content, ...(category ? { category } : {}) };
+      return {
+        action,
+        name,
+        content,
+        ...(category ? { category } : {}),
+        ...(skillId ? { skillId } : {}),
+      };
     }
     case "patch": {
       for (const key of ["content", "old_string", "new_string"] as const) {
@@ -790,6 +804,7 @@ function parseSkillOperation(raw: unknown): SkillManageOperation | { error: stri
           : { old_string: oldString!, new_string: newString! }),
         ...(record.replace_all === true ? { replace_all: true } : {}),
         ...(filePath ? { file_path: filePath } : {}),
+        ...(skillId ? { skillId } : {}),
       };
     }
     case "write_file": {
@@ -798,12 +813,18 @@ function parseSkillOperation(raw: unknown): SkillManageOperation | { error: stri
       if (typeof record.file_content !== "string") {
         return { error: "write_file needs file_content." };
       }
-      return { action, name, file_path: filePath, file_content: record.file_content };
+      return {
+        action,
+        name,
+        file_path: filePath,
+        file_content: record.file_content,
+        ...(skillId ? { skillId } : {}),
+      };
     }
     case "remove_file": {
       const filePath = (optionalText(record.file_path) ?? "").trim();
       if (!filePath) return { error: "remove_file needs file_path." };
-      return { action, name, file_path: filePath };
+      return { action, name, file_path: filePath, ...(skillId ? { skillId } : {}) };
     }
     default:
       return { error: "Unknown skill action." };
@@ -824,7 +845,11 @@ async function applySkillOperation(
     });
   }
 
-  const row = await findOwnedSkillRow(prisma, owner, { name: operation.name });
+  const row = await findOwnedSkillRow(
+    prisma,
+    owner,
+    operation.skillId ? { skillId: operation.skillId } : { name: operation.name },
+  );
   if (!row) return { error: "Skill not found." };
   if (row.source !== "user" || row.id.startsWith("builtin:")) {
     return { error: "Builtin and plugin skills are read-only." };
@@ -837,7 +862,7 @@ async function applySkillOperation(
     return skillUpdateInTransaction(
       prisma,
       owner,
-      { skillId: row.id, content: operation.content },
+      { skillId: row.id, content: operation.content, verbatim: true },
       changedSpaces,
       toRecord(row),
     );
@@ -857,12 +882,13 @@ async function applySkillOperation(
         operation.old_string!,
         operation.new_string!,
         operation.replace_all === true,
+        { unit: "chars", value: MAX_SKILL_CONTENT_CHARS },
       );
       if (next === undefined) return { error: "old_string was not found in SKILL.md." };
       return skillUpdateInTransaction(
         prisma,
         owner,
-        { skillId: row.id, content: next },
+        { skillId: row.id, content: next, verbatim: true },
         changedSpaces,
         toRecord(row),
       );

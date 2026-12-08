@@ -109,6 +109,11 @@ export function replaceInText(
   oldString: string,
   newString: string,
   replaceAll: boolean,
+  /** SKILL.md is bounded in characters; a supporting file in UTF-8 bytes. */
+  limit: { unit: "chars" | "bytes"; value: number } = {
+    unit: "bytes",
+    value: MAX_SKILL_FILE_BYTES,
+  },
 ): string | undefined {
   if (!oldString) return undefined;
   if (!text.includes(oldString)) return undefined;
@@ -117,11 +122,10 @@ export function replaceInText(
     // Refuse an expansion that cannot fit before building it: a short match can repeat enough
     // times to exhaust the worker long before the size check sees it.
     const encoder = new TextEncoder();
-    const bytes =
-      encoder.encode(text).byteLength +
-      (parts.length - 1) *
-        (encoder.encode(newString).byteLength - encoder.encode(oldString).byteLength);
-    if (bytes > MAX_SKILL_FILE_BYTES) return "x".repeat(MAX_SKILL_FILE_BYTES + 1);
+    const size = (value: string) =>
+      limit.unit === "chars" ? value.length : encoder.encode(value).byteLength;
+    const total = size(text) + (parts.length - 1) * (size(newString) - size(oldString));
+    if (total > limit.value) return "x".repeat(limit.value + 1);
     return parts.join(newString);
   }
   const at = text.indexOf(oldString);

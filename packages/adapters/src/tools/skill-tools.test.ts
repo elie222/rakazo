@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { builtinAgentTools } from "./builtin.tool-definition.js";
 import { BUILTIN_AGENT_SKILLS } from "./builtin-skills.prompt.js";
 import { skillsListFromTool } from "./skill-catalog.js";
-import { updateSkillFiles } from "./skill-file-operations.js";
+import { replaceInText, updateSkillFiles } from "./skill-file-operations.js";
 import {
   listAgentSkillRecords,
   skillCreateFromTool,
@@ -307,6 +307,25 @@ describe("skill tools", () => {
       },
     ]);
     expect((await skillsListFromTool(prisma as never, owner, "legal")).skills).toEqual([]);
+  });
+
+  it("filters a category the way the saved label is normalized", async () => {
+    await skillManageFromTool(prisma as never, owner, [
+      {
+        action: "create",
+        name: "Spaced",
+        content: '---\nname: Spaced\ndescription: Reports\ncategory: "finance  ops"\n---\n\nBody.',
+      },
+    ]);
+    const listed = await skillsListFromTool(prisma as never, owner, "finance ops");
+    expect(listed.skills.map((skill) => skill.name)).toContain("Spaced");
+  });
+
+  it("bounds a SKILL.md patch by characters, not file bytes", () => {
+    const text = "é".repeat(60_000);
+    // 120k UTF-8 bytes but 60k characters: a document patch must still fit.
+    expect(replaceInText(text, "é", "é", true)).toHaveLength(100_001);
+    expect(replaceInText(text, "é", "é", true, { unit: "chars", value: 100_000 })).toBe(text);
   });
 
   it("writes, patches, reads and removes a reference file", async () => {
@@ -712,7 +731,12 @@ describe("skill tools", () => {
         name: "billing",
         file: "./references/rates.md",
       }),
-    ).toEqual({ name: "billing", file: "references/rates.md", content: "Rates table" });
+    ).toEqual({
+      name: "billing",
+      source: "plugin",
+      file: "references/rates.md",
+      content: "Rates table",
+    });
     expect(
       await skillReadFromTool(prisma as never, owner, { name: "billing", file: "../secrets.md" }),
     ).toMatchObject({ error: expect.stringContaining("No file") });

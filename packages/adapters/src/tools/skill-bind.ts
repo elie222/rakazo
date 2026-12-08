@@ -1,0 +1,47 @@
+import type { Prisma } from "@rakazo/db";
+import { refusal } from "../runs/turn/tool-refusal.js";
+import type { SkillOwner } from "./skill-tools.js";
+import { findOwnedSkillRow } from "./skill-tools.js";
+
+/**
+ * Binds each operation to the skill it names now, so an approval answered after a rename or a
+ * replacement still edits the skill the card described.
+ */
+async function bindSkillManageOperations(
+  prisma: Pick<Prisma.TransactionClient, "agentSkill">,
+  owner: SkillOwner,
+  operations: unknown,
+): Promise<{ operations: unknown } | { error: string }> {
+  if (!Array.isArray(operations)) return { operations };
+  const bound: unknown[] = [];
+  for (const raw of operations) {
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+      bound.push(raw);
+      continue;
+    }
+    const record = raw as Record<string, unknown>;
+    const name = typeof record.name === "string" ? record.name.trim() : "";
+    if (record.action === "create" || !name) {
+      bound.push(raw);
+      continue;
+    }
+    const row = await findOwnedSkillRow(prisma, owner, { name });
+    if (!row) return { error: `No skill named "${name}".` };
+    bound.push({ ...record, skillId: row.id });
+  }
+  return { operations: bound };
+}
+
+/** Binds a skill_manage request's operations in place; a refusal names the skill that is gone. */
+export async function bindSkillManageRequest(
+  prisma: Pick<Prisma.TransactionClient, "agentSkill">,
+  run: SkillOwner,
+  request: { name: string; nextApprovedTool?: string; args: Record<string, unknown> },
+): Promise<{ error: string } | undefined> {
+  if (request.name !== "skill_manage" || request.nextApprovedTool === request.name)
+    return undefined;
+  const bound = await bindSkillManageOperations(prisma, run, request.args.operations);
+  if ("error" in bound) return refusal("skill_management_request_invalid", bound.error);
+  request.args = { ...request.args, operations: bound.operations };
+  return undefined;
+}
