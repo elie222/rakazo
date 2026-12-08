@@ -98,8 +98,6 @@ async function reconcileConnections(
   const updates = [
     ...sync.connectIds.map((id) => async (tx: Prisma.TransactionClient) => {
       const row = rows.find((candidate) => candidate.id === id);
-      // The row before the Space policy, in the order a sign-in's begin takes them.
-      await tx.$queryRaw`SELECT id FROM connections WHERE id = ${id} FOR UPDATE`;
       try {
         if (row) await allowConnectedTool(tx, owner, [spaceToolKey("app", row.provider)]);
       } catch (error) {
@@ -147,6 +145,9 @@ async function reconcileConnections(
   // Interactive rather than a batch: a batch cannot carry the request's database context.
   if (updates.length > 0)
     await prisma.$transaction(async (tx) => {
+      // Every row before the Space policy, in the order a sign-in's begin takes them.
+      if (sync.connectIds.length > 0)
+        await tx.$queryRaw`SELECT id FROM connections WHERE id = ANY(${sync.connectIds}::text[]) ORDER BY id FOR UPDATE`;
       for (const update of updates) await update(tx);
     });
   for (const id of connectedIds) {
