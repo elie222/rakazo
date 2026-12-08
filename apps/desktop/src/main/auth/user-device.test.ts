@@ -144,7 +144,7 @@ describe("remote computer access", () => {
         requests.push({ url, init });
         if (url.endsWith("/api/devices/pair"))
           return Response.json({ deviceId: "device-1", token: "device-token" });
-        if (url.endsWith("/api/devices/browser-egress/bots/bot-example") && init?.method !== "POST")
+        if (url.includes("/api/devices/browser-egress/bots/") && init?.method !== "POST")
           return Response.json({ name: "Test bot", revision: null });
         return new Response(null, { status: 204 });
       },
@@ -228,6 +228,10 @@ describe("remote computer access", () => {
     const active = await approval("bot-example");
     expect(active?.hosts).toEqual(new Set(hosts));
     expect(await approval("another-bot")).toBeUndefined();
+    confirmBrowserEgress.mockResolvedValueOnce(false);
+    const reading = approval("bot-example");
+    expect(await access.setBrowserEgress(origin, "another-bot", hosts)).toBeNull();
+    expect(await reading).toBeDefined();
     await access.setAllowed(origin, false);
     expect(await approval("bot-example")).toBeUndefined();
     const reenabling = access.setAllowed(origin, true);

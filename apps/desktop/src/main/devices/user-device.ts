@@ -196,7 +196,7 @@ export function createUserDeviceAccess(deps: {
   const removals = new Map<string, Promise<void>>();
   const egressControllers = new Map<string, AbortController>();
   const egressSaves = new Map<string, Promise<boolean>>();
-  let egressChange = 0;
+  const egressChanges = new Map<string, number>();
 
   function egressFile(origin: string, userId: string, deviceId: string, botId: string) {
     const scope = createHash("sha256")
@@ -208,7 +208,7 @@ export function createUserDeviceAccess(deps: {
   function disconnect() {
     client?.close();
     client = undefined;
-    ++egressChange;
+    egressChanges.clear();
     for (const controller of egressControllers.values()) controller.abort();
     egressControllers.clear();
   }
@@ -258,13 +258,14 @@ export function createUserDeviceAccess(deps: {
           consent.get(origin)?.consent === "declined"
         )
           return undefined;
-        const generation = egressChange;
         const file = egressFile(origin, device.userId, device.deviceId, botId);
+        const generation = egressChanges.get(file);
         await egressSaves.get(file);
         const raw = await readPrivateFile(file, MAX_DEVICE_FILE_BYTES);
         if (
           raw === null ||
-          generation !== egressChange ||
+          client !== active ||
+          generation !== egressChanges.get(file) ||
           paired.get(origin) !== device ||
           consent.get(origin)?.consent === "declined"
         )
@@ -551,7 +552,8 @@ export function createUserDeviceAccess(deps: {
         throw new ClientError("BAD_REQUEST", "Pair this computer in Computers settings first.");
       }
       const file = egressFile(origin, device.userId, device.deviceId, botId);
-      const generation = ++egressChange;
+      const generation = (egressChanges.get(file) ?? 0) + 1;
+      egressChanges.set(file, generation);
       const connection = client;
       const consentChange = changes.get(origin);
       const canActivate = () =>
@@ -563,7 +565,7 @@ export function createUserDeviceAccess(deps: {
         throw new ClientError("FORBIDDEN", "Allow bot access in Computers settings first.");
       const approval = hosts ? await browserEgressConsent(origin, botId) : null;
       if (hosts) {
-        if (generation !== egressChange) return null;
+        if (!canActivate() || generation !== egressChanges.get(file)) return null;
         if (!approval)
           throw new ClientError(
             "BAD_REQUEST",
@@ -572,11 +574,10 @@ export function createUserDeviceAccess(deps: {
         if (!(await deps.confirmBrowserEgress?.(new URL(origin).host, approval.name, hosts)))
           return null;
       }
-      if (generation !== egressChange || paired.get(origin) !== device || origin !== current)
-        return null;
       if (hosts && consent.get(origin)?.consent === "declined")
         throw new ClientError("FORBIDDEN", "Allow bot access in Computers settings first.");
-      ++egressChange;
+      if (!canActivate() || generation !== egressChanges.get(file)) return null;
+      egressChanges.set(file, generation + 1);
       egressControllers.get(file)?.abort();
       egressControllers.delete(file);
       const previous = egressSaves.get(file);

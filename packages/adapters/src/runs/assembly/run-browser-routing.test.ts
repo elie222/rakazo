@@ -45,7 +45,7 @@ function runWithRouting(options: {
     },
     deps: {
       prisma: {
-        bot: { findUnique: async () => ({ browserEgress: currentSetting }) },
+        bot: { findFirst: async () => ({ browserEgress: currentSetting }) },
         run: { updateMany },
       },
       sandbox: { async *execute() {}, configureBrowserEgress, releaseScreen },
@@ -124,7 +124,12 @@ it("removes the installed route when approval changes before the run records it"
   expect(run.updateMany).toHaveBeenNthCalledWith(
     1,
     expect.objectContaining({
-      where: expect.objectContaining({ bot: { browserEgress: { equals: setting } } }),
+      where: expect.objectContaining({
+        bot: expect.objectContaining({
+          browserEgress: { equals: setting },
+          space: { memberships: { none: { userId: { not: "user-example" } } } },
+        }),
+      }),
       data: { browserEgressRoute: "desktop", browserEgressDeviceId: setting.deviceId },
     }),
   );
