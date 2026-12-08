@@ -18,7 +18,7 @@ import {
   McpOAuthUnavailableError,
   McpReauthorizationRequiredError,
 } from "./mcp-oauth-errors.js";
-import { launchArgSecrets, oauthMaterialSecrets } from "./mcp-oauth-secrets.js";
+import { oauthMaterialSecrets } from "./mcp-oauth-secrets.js";
 import { needsMcpOAuthClient, recordMcpServerHealth } from "./mcp-server-health.js";
 import { MAX_AUTHORIZATION_URL_LENGTH, McpSession } from "./mcp-transport.js";
 
