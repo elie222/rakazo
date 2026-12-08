@@ -110,6 +110,7 @@ describe("recurring routine catch-up", () => {
       where: {
         routineId: "routine-1",
         userId: "user-1",
+        threadId: "thread-1",
         trigger: "routine",
         status: { in: ["queued", "leased", "running", "waiting_input", "waiting_takeover"] },
         clientNonce: { startsWith: "routine-timer:routine-1:" },

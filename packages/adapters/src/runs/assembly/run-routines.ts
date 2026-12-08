@@ -301,6 +301,8 @@ export async function wakeRoutine(deps: ExecutorDeps, routineId: string, schedul
         where: {
           routineId: routine.id,
           userId: routine.userId,
+          // A tick waiting in a chat a mode switch hid can't be answered, so it holds no timer.
+          threadId: thread.id,
           trigger: "routine",
           status: { in: [...ACTIVE_RUN_STATUSES] },
           clientNonce: { startsWith: routineTimerNonce(routine.id, "") },
