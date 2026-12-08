@@ -1029,6 +1029,7 @@ describe("schedule_create with a watch", () => {
           {
             space: { findFirst: vi.fn(async () => null) },
             connection: { findMany: vi.fn(async () => []) },
+            spacePolicy: { findUnique: async () => null },
             bot: { findFirst: vi.fn(async () => ({ computer: null })) },
             routine: { create, findMany: noRoutines },
           },

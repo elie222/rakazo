@@ -15,7 +15,7 @@ import {
 } from "@rakazo/contracts";
 import { cancelResponseBody, deadlineSignal, isConnectionFailure, withAbort } from "@rakazo/core";
 import type { McpServer, Prisma, PrismaClient } from "@rakazo/db";
-import { personalOrOrganizationItemIn, serverSecretIn } from "@rakazo/db";
+import { serverSecretIn, usableMcpServerIn } from "@rakazo/db";
 import type { z } from "zod";
 import { redactConnectorPayload } from "../../integrations/connector-safety.js";
 import { isEgressRefused } from "../../network/network-address.js";
@@ -44,20 +44,19 @@ import {
 export { McpEventRequestError } from "./event-protocol.js";
 
 type Scope = { spaceId: string; userId: string; botId: string };
-type ServerDb = Pick<Prisma.TransactionClient, "bot" | "mcpServer">;
+type ServerDb = Pick<Prisma.TransactionClient, "bot" | "mcpServer" | "spacePolicy">;
 type EventType = z.infer<typeof eventList>["events"][number];
 type EventState = { revision: number; cursor: string | null };
 const TIMEOUT_MS = 20_000;
 const DAY_MS = 24 * 60 * 60_000;
 const MAX_REPLAY_AGE_MS = 2 * DAY_MS;
 
-function availableServers(scope: Scope): Prisma.McpServerWhereInput {
+async function availableServers(db: ServerDb, scope: Scope): Promise<Prisma.McpServerWhereInput> {
   const assignment = { botId: scope.botId, spaceId: scope.spaceId, userId: scope.userId };
   return {
-    enabled: true,
     transport: "streamable_http",
     AND: [
-      personalOrOrganizationItemIn(scope),
+      await usableMcpServerIn(db, scope),
       { OR: [{ allBots: true }, { assignments: { some: assignment } }] },
     ],
   };
@@ -147,7 +146,7 @@ export class McpEventClient {
   async servers(scope: Scope) {
     if (!(await botInScope(this.prisma, scope))) return [];
     return this.prisma.mcpServer.findMany({
-      where: availableServers(scope),
+      where: await availableServers(this.prisma, scope),
       select: { id: true, name: true },
       orderBy: [{ name: "asc" }, { id: "asc" }],
     });
@@ -264,7 +263,7 @@ export class McpEventClient {
     if (!(await botInScope(tx, scope))) return false;
     return Boolean(
       await tx.mcpServer.findFirst({
-        where: { ...availableServers(scope), id: serverId, revision },
+        where: { ...(await availableServers(tx, scope)), id: serverId, revision },
         select: { id: true },
       }),
     );
@@ -274,7 +273,7 @@ export class McpEventClient {
     const server =
       (await botInScope(this.prisma, scope)) &&
       (await this.prisma.mcpServer.findFirst({
-        where: { ...availableServers(scope), id: serverId },
+        where: { ...(await availableServers(this.prisma, scope)), id: serverId },
       }));
     if (!server?.endpoint)
       throw new McpEventRequestError("This MCP server is unavailable to the bot.");

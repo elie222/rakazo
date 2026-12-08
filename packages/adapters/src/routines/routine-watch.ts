@@ -28,6 +28,7 @@ import {
 } from "@rakazo/core";
 import type { ComputerMode, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
+  allowedConnections,
   appendEventInTransaction,
   connectionListIn,
   createThreadMessageInTransaction,
@@ -347,7 +348,8 @@ async function toolContext(
       status: true,
     },
   });
-  return { ...context(routine), ...connectedContext(selectRunConnections(rows, [])) };
+  const allowed = await allowedConnections(prisma, routine.spaceId, rows);
+  return { ...context(routine), ...connectedContext(selectRunConnections(allowed, [])) };
 }
 
 // Lists every file under each path as "path<TAB>size<TAB>mtime". A path that

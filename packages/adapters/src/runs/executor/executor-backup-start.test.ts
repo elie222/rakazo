@@ -264,6 +264,7 @@ async function runTurn({
         findUnique: vi.fn(async () => ({ mode: "credits" })),
       },
       modelCreditLot: { findFirst: vi.fn(async () => null) },
+      spacePolicy: { findUnique: async () => null },
       taughtSkill: { findMany: vi.fn(async () => []) },
       vaultCredential: { findMany: vi.fn(async () => []) },
       agentSkill: { findMany: vi.fn(async () => []) },

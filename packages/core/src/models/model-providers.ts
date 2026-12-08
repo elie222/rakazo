@@ -1,4 +1,11 @@
-import type { Bot, ModelApiProtocol, ModelCatalogEntry, ModelSettings } from "@rakazo/contracts";
+import type {
+  Bot,
+  ModelApiProtocol,
+  ModelCatalogEntry,
+  ModelSettings,
+  SpacePolicy,
+  SpacePolicyView,
+} from "@rakazo/contracts";
 import {
   canonicalPiProviderId,
   modelConnectionNames,
@@ -460,6 +467,72 @@ export function connectedModelChoices(
       unique,
     ),
   ];
+}
+
+/**
+ * The models a Space's owner can run every bot on: those the deployment serves for any member, so
+ * no member's run needs a connection of their own. Locking starts on the owner's default if listed.
+ */
+export function spaceModelChoices(
+  catalog: readonly CatalogModelRef[],
+  lockedKey: string,
+  preferred: { provider?: string | null; modelId?: string | null } | undefined,
+) {
+  const choices = chatModelChoices(connectedModelChoices([], catalog), lockedKey);
+  const preferredKey =
+    preferred?.provider && preferred.modelId
+      ? modelOptionKey(preferred.provider, preferred.modelId)
+      : null;
+  const first = choices.find((choice) => choice.key === preferredKey) ?? choices[0];
+  return {
+    choices,
+    first:
+      first?.provider && first.modelId
+        ? { provider: first.provider, modelId: first.modelId }
+        : null,
+  };
+}
+
+/**
+ * What a Space's Policies settings show its owner, or null while they stay hidden: until someone
+ * else belongs to the Space or a limit is set. Each change returns the whole policy to save.
+ */
+export function spacePolicySettings(
+  view: SpacePolicyView | null | undefined,
+  memberCount: number,
+  catalog: readonly CatalogModelRef[],
+  preferred: { provider?: string | null; modelId?: string | null } | undefined,
+) {
+  if (!view?.canEdit) return null;
+  const policy: SpacePolicy = {
+    model: view.model,
+    membersCreateBots: view.membersCreateBots,
+    allowedTools: view.allowedTools,
+  };
+  if (!policy.model && policy.membersCreateBots && !policy.allowedTools && memberCount < 2)
+    return null;
+  const modelKey = policy.model ? modelOptionKey(policy.model.provider, policy.model.modelId) : "";
+  const { choices, first } = spaceModelChoices(catalog, modelKey, preferred);
+  const allowed = policy.allowedTools ?? [];
+  const tools = view.tools ?? [];
+  return {
+    policy,
+    modelKey,
+    modelChoices: choices,
+    firstModel: first,
+    tools,
+    toolAllowed: (key: string) => allowed.includes(key),
+    change: (patch: Partial<SpacePolicy>): SpacePolicy => ({ ...policy, ...patch }),
+    // Limiting starts from what is connected now, so nothing in use stops at once.
+    limitTools: (on: boolean): SpacePolicy => ({
+      ...policy,
+      allowedTools: on ? tools.map((tool) => tool.key) : null,
+    }),
+    allowTool: (key: string, on: boolean): SpacePolicy => ({
+      ...policy,
+      allowedTools: on ? [...allowed, key] : allowed.filter((other) => other !== key),
+    }),
+  };
 }
 
 export type ChatModelChoice = {

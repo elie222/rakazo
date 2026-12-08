@@ -528,6 +528,7 @@ function fixture({
         defaultModelId: "fixture-model",
       })),
     },
+    spacePolicy: { findUnique: async () => null },
     taughtSkill: { findMany: vi.fn(async () => []), findFirst: vi.fn(async () => null) },
     computer: {
       findUnique: vi.fn(async () => null),

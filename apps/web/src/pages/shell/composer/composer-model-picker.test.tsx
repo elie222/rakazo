@@ -22,6 +22,7 @@ vi.mock("../../../lib/query/rpc", () => {
       ]),
     },
     me: vi.fn(async () => ({ defaultProvider: "acme", defaultModel: "fast" })),
+    spacePolicy: { get: vi.fn(async () => null) },
   };
   return {
     rpc,
@@ -99,6 +100,26 @@ describe("ComposerModelPicker", () => {
       const option = document.querySelector('[role="option"][aria-label^="Fast"]');
       expect(option?.getAttribute("aria-label")).toBe(`Fast (${name})`);
     });
+  });
+
+  it("shows no picker while the Space locks the model", async () => {
+    vi.mocked(rpc.spacePolicy.get).mockResolvedValueOnce({
+      canEdit: false,
+      model: { provider: "acme", modelId: "smart" },
+      membersCreateBots: true,
+      allowedTools: null,
+    } as never);
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    act(() =>
+      root.render(
+        <QueryClientProvider client={client}>
+          <ComposerModelPicker bot={bot} onSaved={vi.fn()} onConnect={vi.fn()} />
+        </QueryClientProvider>,
+      ),
+    );
+    await vi.waitFor(() => expect(rpc.spacePolicy.get).toHaveBeenCalled());
+    await act(async () => {});
+    expect(container.querySelector("button")).toBeNull();
   });
 
   it("names the Space default's model and saves a pick to the bot", async () => {

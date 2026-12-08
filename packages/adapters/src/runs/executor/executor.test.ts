@@ -1313,6 +1313,7 @@ function compatiblePrismaParts(modelId: string, plaintext: string) {
         findMany: vi.fn(async () => []),
         findFirst: vi.fn(async () => null),
       },
+      spacePolicy: { findUnique: async () => null },
       deploymentSettings: { findUnique: vi.fn(async () => null) },
       secret: {
         findMany: vi.fn(async () => []),
@@ -1398,6 +1399,7 @@ function pinnedRoutineRunPrisma(modelId: string, trigger = "routine") {
     message: { findMany: vi.fn(async () => []) },
     task: { findUniqueOrThrow: vi.fn(async () => ({ id: "task-1", prompt: "hello" })) },
     connection: { findMany: vi.fn(async () => []) },
+    spacePolicy: { findUnique: async () => null },
     taughtSkill: { findMany: vi.fn(async () => []) },
     secret: { findMany: vi.fn(async () => []) },
     vaultCredential: { findMany: vi.fn(async () => []) },
@@ -3439,6 +3441,7 @@ description: Prepare standup notes
               : null,
           ),
         },
+        spacePolicy: { findUnique: async () => null },
         taughtSkill: { findMany: vi.fn(async () => []) },
         vaultCredential: { findMany: vi.fn(async () => []) },
         agentSkill: { findMany: vi.fn(async () => []) },
@@ -3555,6 +3558,7 @@ description: Prepare standup notes
       },
       userModelCredential: { findMany: vi.fn(async () => []), findFirst: vi.fn(async () => null) },
       deploymentSettings: { findUnique: vi.fn(async () => null) },
+      spacePolicy: { findUnique: async () => null },
       taughtSkill: { findMany: vi.fn(async () => []) },
       secret: { findMany: vi.fn(async () => []) },
       vaultCredential: { findMany: vi.fn(async () => []) },
@@ -3693,6 +3697,7 @@ description: Prepare standup notes
       },
       userModelCredential: { findMany: vi.fn(async () => []), findFirst: vi.fn(async () => null) },
       deploymentSettings: { findUnique: vi.fn(async () => null) },
+      spacePolicy: { findUnique: async () => null },
       taughtSkill: { findMany: vi.fn(async () => []) },
       secret: { findMany: vi.fn(async () => []) },
       vaultCredential: { findMany: vi.fn(async () => []) },
@@ -3751,6 +3756,7 @@ description: Prepare standup notes
       },
       userModelPreference: { findFirst },
       userModelCredential: { findMany: vi.fn(async () => []), findFirst: vi.fn(async () => null) },
+      spacePolicy: { findUnique: async () => null },
       deploymentSettings: { findUnique: vi.fn(async () => null) },
       secret: {
         findMany: vi.fn(async () => []),
@@ -3797,6 +3803,7 @@ description: Prepare standup notes
     );
     const prisma = {
       user: { findUnique: vi.fn(async () => null) },
+      spacePolicy: { findUnique: async () => null },
       deploymentSettings: { findUnique: vi.fn(async () => null) },
       userModelPreference: { findFirst },
       userModelCredential: { findMany: vi.fn(async () => []), findFirst: vi.fn(async () => null) },
@@ -3936,6 +3943,7 @@ description: Prepare standup notes
             thinkingLevel: null,
           })),
         },
+        spacePolicy: { findUnique: async () => null },
         deploymentSettings: { findUnique: vi.fn(async () => null) },
       };
       const secretStore = { load: vi.fn(async (value: string) => value), put: vi.fn() };
@@ -4334,6 +4342,7 @@ description: Prepare standup notes
         ),
       },
       userModelCredential: { findMany: vi.fn(async () => []), findFirst: vi.fn(async () => null) },
+      spacePolicy: { findUnique: async () => null },
       deploymentSettings: { findUnique: vi.fn(async () => null) },
       secret: {
         findFirst: vi.fn(async () => ({ id: "secret-codex", ciphertext: plaintext })),
@@ -4379,6 +4388,7 @@ description: Prepare standup notes
         ),
       },
       userModelCredential: { findMany: vi.fn(async () => []), findFirst: vi.fn(async () => null) },
+      spacePolicy: { findUnique: async () => null },
       deploymentSettings: { findUnique: vi.fn(async () => null) },
       secret: {
         findFirst: vi.fn(async () => ({ id: "secret-codex", ciphertext: plaintext })),
@@ -4448,6 +4458,7 @@ description: Prepare standup notes
           findMany: vi.fn(async () => []),
           findFirst: vi.fn(async () => null),
         },
+        spacePolicy: { findUnique: async () => null },
         deploymentSettings: { findUnique: vi.fn(async () => null) },
         secret: {
           findFirst: vi.fn(async () => ({ id: "secret-codex", ciphertext: plaintext })),
@@ -4536,6 +4547,7 @@ description: Prepare standup notes
           findMany: vi.fn(async () => []),
           findFirst: vi.fn(async () => null),
         },
+        spacePolicy: { findUnique: async () => null },
         deploymentSettings: { findUnique: vi.fn(async () => null) },
         secret: {
           findFirst: vi.fn(async () => ({ id: "secret-codex", ciphertext: plaintext })),
@@ -4612,6 +4624,7 @@ description: Prepare standup notes
         ),
       },
       userModelCredential: { findMany: vi.fn(async () => []), findFirst: vi.fn(async () => null) },
+      spacePolicy: { findUnique: async () => null },
       deploymentSettings: { findUnique: vi.fn(async () => null) },
       secret: {
         findFirst: vi.fn(async () => ({ id: "secret-codex", ciphertext: plaintext })),
@@ -4654,6 +4667,7 @@ description: Prepare standup notes
       },
       userModelPreference: { findFirst },
       userModelCredential: { findMany: vi.fn(async () => []), findFirst: vi.fn(async () => null) },
+      spacePolicy: { findUnique: async () => null },
       deploymentSettings: { findUnique: vi.fn(async () => null) },
       secret: {
         findFirst: vi.fn(async () => ({ id: "secret-scripted", ciphertext: plaintext })),
@@ -4704,6 +4718,7 @@ description: Prepare standup notes
       bot: { findFirst: vi.fn(async () => bot) },
       userModelPreference: { findFirst },
       userModelCredential: { findMany: vi.fn(async () => []), findFirst: vi.fn(async () => null) },
+      spacePolicy: { findUnique: async () => null },
       deploymentSettings: { findUnique: vi.fn(async () => null) },
       secret: {
         findFirst: vi.fn(async () => ({
@@ -4762,6 +4777,7 @@ description: Prepare standup notes
       },
       userModelPreference: { findFirst },
       userModelCredential: { findMany: vi.fn(async () => []), findFirst: vi.fn(async () => null) },
+      spacePolicy: { findUnique: async () => null },
       deploymentSettings: { findUnique: vi.fn(async () => null) },
       secret: { findFirst: vi.fn(async () => null), findUnique: vi.fn(async () => null) },
     } as unknown as PrismaClient;
@@ -4805,6 +4821,7 @@ description: Prepare standup notes
           prisma: {
             userModelPreference: { findFirst: async () => null },
             userModelCredential: { findFirst: async () => null },
+            spacePolicy: { findUnique: async () => null },
             deploymentSettings: {
               findUnique: async () => ({
                 defaultModelProvider: provider,
@@ -4830,6 +4847,7 @@ description: Prepare standup notes
       bot: { findFirst: vi.fn(async () => null) },
       userModelPreference: { findFirst: vi.fn(async () => null) },
       userModelCredential: { findMany: vi.fn(async () => []), findFirst: vi.fn(async () => null) },
+      spacePolicy: { findUnique: async () => null },
       deploymentSettings: {
         findUnique: vi.fn(async () => ({
           defaultModelProvider: "anthropic",
@@ -4870,6 +4888,7 @@ description: Prepare standup notes
       },
       userModelPreference: { findFirst },
       userModelCredential: { findMany: vi.fn(async () => []), findFirst: vi.fn(async () => null) },
+      spacePolicy: { findUnique: async () => null },
       deploymentSettings: { findUnique: vi.fn(async () => null) },
       secret: {
         findFirst: vi.fn(async () => ({ id: "fixture-secret", ciphertext: "fixture-ciphertext" })),

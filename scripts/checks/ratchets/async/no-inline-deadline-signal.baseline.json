@@ -26,7 +26,6 @@
   "packages/adapters/src/providers/paid-service/treg/treg-paid-services.ts": 2,
   "packages/adapters/src/providers/secret-store/infisical/infisical-secret-store.ts": 1,
   "packages/adapters/src/providers/voice/macos/macos-voice.ts": 1,
-  "packages/adapters/src/runs/assembly/run-assembly-capabilities.ts": 1,
   "packages/adapters/src/runtime/pi/models/pi-anthropic-oauth.ts": 1,
   "packages/adapters/src/runtime/pi/models/pi-models.ts": 1,
   "packages/adapters/src/runtime/pi/models/pi-openai-compatible-provider.ts": 1
