@@ -66,6 +66,24 @@ describe("request_secret parameters", () => {
     expect(origin?.description).toContain("Required unless auth is command, card or contact");
   });
 
+  it.each([
+    { type: "header", details: { name: "X-API-Key" } },
+    { type: "basic", details: { username: "test-user" } },
+  ])("requires the $type credential metadata in the model-facing schema", ({ type, details }) => {
+    const args = { label: "Credential", purpose: "api_key", credential: sampleCredential };
+    const auth = { type, ...details };
+    const schema = parametersFor(toolNamed("request_secret"));
+    expect(() =>
+      parseConnectorToolArgs(schema, {
+        ...args,
+        credential: { ...args.credential, auth: { type } },
+      }),
+    ).toThrow();
+    expect(
+      parseConnectorToolArgs(schema, { ...args, credential: { ...args.credential, auth } }),
+    ).toMatchObject({ credential: { auth } });
+  });
+
   it("exposes connectionId on the mutually exclusive alternative branch", () => {
     const connectionBranch = oneOfBranches(requestSecretSchema()).find((branch) =>
       (branch.required ?? []).includes("connectionId"),

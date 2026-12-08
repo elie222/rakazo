@@ -1,7 +1,7 @@
 import type { ConnectorTool } from "@rakazo/adapter-kit";
 import {
-  BotSecretAuth,
   BotSecretName,
+  botSecretDestinationSchema,
   GenerateSecretInput,
   LOGIN_FIELD_LIMIT,
   MEMORY_INDEX_PATH,
@@ -67,8 +67,6 @@ export const RememberInputSchema = z.object({
     ),
 });
 
-const BOT_SECRET_AUTH_TYPES = BotSecretAuth.options.map((option) => option.shape.type.value);
-
 // The owner flag can land in process.env after static imports run (loadRootEnv
 // parses .env once the entry module is already executing), so the model-facing
 // surface is built lazily on first tool access instead of at module scope.
@@ -85,7 +83,7 @@ function secretAskToolSurface() {
       allowPrivateHttpOrigins
         ? "HTTPS origin, or an HTTP origin on a private LAN host"
         : "HTTPS origin"
-    }; connectionId collects a one-use connector code. Names start with a lowercase letter and use lowercase letters, digits, hyphens or underscores (max 64). A website login the user wants saved, including one without a password such as ID number and Phone: auth {type:"login"}, the origin of the sign-in form's page or frame, and fields with the labels the site uses (default Username and Password); browser_act fill_secret types each by its label. Fields labeled ID, phone, email or username start visible and the rest hidden, and the user decides which are hidden; a hidden field is typed only into a password field, so if one is refused there, ask again with replace true. If the result says saved false, the login lasts only this run: never say it was saved. A value shell commands need: auth {type:"command"}, no origin, exported as the name in upper case with hyphens as underscores (netbird-setup-key becomes $NETBIRD_SETUP_KEY); fill_secret cannot type it. auth {type:"card"} is a payment card you see only as brand, last four and expiry; {type:"contact"} is an address, phone or email named for who or where (home, mom); neither has an origin. Saved credentials and logins are reused unless replace is true. A code the site sent where you cannot read it: oneTimeCode {origin}; you never see it, browser_act fill_code types it, and a new code needs a new request. Never ask for credentials or codes in chat or on the screen; CAPTCHA, passkeys and other live-desktop steps need request_takeover.`,
+    }; connectionId collects a one-use connector code. Names start with a lowercase letter and use lowercase letters, digits, hyphens or underscores (max 64). A website login the user wants saved, including one without a password such as ID number and Phone: auth {type:"login"}, the origin of the sign-in form's page or frame, and fields with the labels the site uses (default Username and Password); browser_act fill_secret types each by its label. Fields labeled ID, phone, email or username start visible and the rest hidden, and the user decides which are hidden; a hidden field is typed only into a password field. If a text input refuses it, ask again with replace true and tell the user which field to mark visible. If the result says saved false, the login lasts only this run: never say it was saved. A value shell commands need: auth {type:"command"}, no origin, exported as the name in upper case with hyphens as underscores (netbird-setup-key becomes $NETBIRD_SETUP_KEY); fill_secret cannot type it. auth {type:"card"} is a payment card you see only as brand, last four and expiry; {type:"contact"} is an address, phone or email named for who or where (home, mom); neither has an origin. Saved credentials and logins are reused unless replace is true. A code the site sent where you cannot read it: oneTimeCode {origin}; you never see it, browser_act fill_code types it, and a new code needs a new request. Never ask for credentials or codes in chat or on the screen; CAPTCHA, passkeys and other live-desktop steps need request_takeover.`,
     inputSchema: {
       oneOf: [
         {
@@ -93,28 +91,11 @@ function secretAskToolSurface() {
           properties: {
             label: { type: "string" },
             purpose: { type: "string", enum: SecretAskPurpose.options },
-            // The executor validates the whole destination, so the model sees one compact shape.
-            credential: {
-              type: "object",
-              properties: {
-                name: { type: "string" },
-                origin: {
-                  type: "string",
-                  description:
-                    "Required unless auth is command, card or contact. Logins require HTTPS.",
-                },
-                auth: {
-                  type: "object",
-                  properties: {
-                    type: { type: "string", enum: BOT_SECRET_AUTH_TYPES },
-                    name: { type: "string", description: "Header name, required for header." },
-                    username: { type: "string", description: "Required for basic." },
-                  },
-                  required: ["type"],
-                },
-              },
-              required: ["name", "auth"],
-            },
+            // The input schema leaves origin optional for credentials that have no site.
+            credential: z.toJSONSchema(
+              botSecretDestinationSchema({ allowPrivateHttpOrigin: allowPrivateHttpOrigins }),
+              { io: "input" },
+            ),
             replace: {
               type: "boolean",
               description: "Ask the user to replace a saved value or a login's site.",
@@ -148,7 +129,12 @@ function secretAskToolSurface() {
             purpose: { type: "string", enum: SecretAskPurpose.options },
             oneTimeCode: {
               type: "object",
-              properties: { origin: { type: "string" } },
+              properties: {
+                origin: {
+                  type: "string",
+                  description: "HTTPS origin of the page or frame asking for the code.",
+                },
+              },
               required: ["origin"],
               additionalProperties: false,
             },
