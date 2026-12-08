@@ -15,6 +15,9 @@ export const TEAM_LEARNING_TOO_MANY_PENDING =
 
 export const TEAM_LEARNING_CONTENT_REQUIRED = "content is required";
 
+export const TEAM_LEARNING_CONTAINS_CREDENTIALS =
+  "A suggestion cannot contain credentials. Leave the secret out.";
+
 export function teamLearningTooLong(maxLength: number): string {
   return `Keep it under ${maxLength} characters: one short fact.`;
 }

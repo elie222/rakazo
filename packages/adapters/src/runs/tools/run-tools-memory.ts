@@ -6,6 +6,7 @@ import {
   MEMORY_INDEX_PATH,
   MEMORY_SUGGESTION_MAX_LENGTH,
 } from "@rakazo/contracts";
+import { redactSecrets } from "@rakazo/core";
 import {
   canManageBotConversationMode,
   createMemorySuggestion,
@@ -20,6 +21,7 @@ import { stampMemoryEntry, userMemoryDate } from "../../memory/memory-expiry.js"
 import { reportRecallFailure } from "../../memory/memory-failures.js";
 import {
   TEAM_LEARNING_ALREADY_SUGGESTED_NOTE,
+  TEAM_LEARNING_CONTAINS_CREDENTIALS,
   TEAM_LEARNING_CONTENT_REQUIRED,
   TEAM_LEARNING_OUTSIDE_PRIVATE_CHAT,
   TEAM_LEARNING_SUGGESTED_NOTE,
@@ -231,6 +233,9 @@ export const memoryTools: ToolHandlers = {
     if (!content) return call.finish({ error: TEAM_LEARNING_CONTENT_REQUIRED });
     if (content.length > MEMORY_SUGGESTION_MAX_LENGTH)
       return call.finish({ error: teamLearningTooLong(MEMORY_SUGGESTION_MAX_LENGTH) });
+    // Reviewers read the draft before anyone approves it, so a protected value never goes in.
+    if (redactSecrets(content, ctx.secrets) !== content)
+      return call.finish({ error: TEAM_LEARNING_CONTAINS_CREDENTIALS });
     const { status } = await createMemorySuggestion(deps.prisma, {
       spaceId: run.spaceId,
       botId: bot.id,

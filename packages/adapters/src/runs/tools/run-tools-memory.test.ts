@@ -325,7 +325,11 @@ describe("remember arguments", () => {
 describe("suggesting a team learning from a private chat", () => {
   const suggest = (
     content: unknown,
-    options: { privateMemberUserId?: string | null; pending?: Array<{ content: string }> } = {},
+    options: {
+      privateMemberUserId?: string | null;
+      pending?: Array<{ content: string }>;
+      secrets?: string[];
+    } = {},
   ) => {
     const create = vi.fn(async ({ data }: { data: { content: string } }) => ({
       id: "suggestion-1",
@@ -337,6 +341,7 @@ describe("suggesting a team learning from a private chat", () => {
       bot: { id: "bot-1" },
       thread: { id: "thread-1" },
       run: { spaceId: "space-1" },
+      secrets: options.secrets ?? [],
       privateMemberUserId:
         options.privateMemberUserId === undefined ? "member-1" : options.privateMemberUserId,
       deps: {
@@ -373,6 +378,14 @@ describe("suggesting a team learning from a private chat", () => {
       select: expect.any(Object),
     });
     expect(publishSpaceChange).toHaveBeenCalledWith("space-1", "memory");
+  });
+
+  it("refuses a draft carrying a protected value, before any reviewer sees it", async () => {
+    const { create, result } = suggest("The staging token is sk-fixture-secret-123.", {
+      secrets: ["sk-fixture-secret-123"],
+    });
+    expect(await result).toEqual({ error: expect.stringContaining("cannot contain credentials") });
+    expect(create).not.toHaveBeenCalled();
   });
 
   it("refuses outside a private chat, where remember already reaches the team", async () => {
