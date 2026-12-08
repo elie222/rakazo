@@ -2,6 +2,7 @@ import {
   BROWSER_EGRESS_RUN_TRIGGERS,
   browserEgressApproval,
   browserEgressBotScope,
+  browserEgressDeviceScope,
   createBrowserEgressRelay,
   matchesBrowserEgressApproval,
   UserDeviceHub,
@@ -32,27 +33,34 @@ export async function appUserDevices(
       address,
       devices: userDevices,
       async authorize(grant, host) {
-        const run = await runAsSystem("check an active browser route", () =>
-          prisma.run.findFirst({
-            where: {
-              id: grant.runId,
-              botId: grant.botId,
-              userId: grant.userId,
-              spaceId: grant.spaceId,
-              trigger: { in: BROWSER_EGRESS_RUN_TRIGGERS },
-              status: "running",
-              leaseFence: grant.fence,
-              leaseExpiresAt: { gt: new Date() },
-              browserEgressRoute: "desktop",
-              browserEgressDeviceId: grant.deviceId,
-              bot: browserEgressBotScope(grant.userId),
-            },
-            select: { leaseExpiresAt: true, bot: { select: { browserEgress: true } } },
-          }),
+        const [run, pairing] = await runAsSystem("check an active browser route", () =>
+          Promise.all([
+            prisma.run.findFirst({
+              where: {
+                id: grant.runId,
+                botId: grant.botId,
+                userId: grant.userId,
+                spaceId: grant.spaceId,
+                trigger: { in: BROWSER_EGRESS_RUN_TRIGGERS },
+                status: "running",
+                leaseFence: grant.fence,
+                leaseExpiresAt: { gt: new Date() },
+                browserEgressRoute: "desktop",
+                browserEgressDeviceId: grant.deviceId,
+                bot: browserEgressBotScope(grant.userId),
+              },
+              select: { leaseExpiresAt: true, bot: { select: { browserEgress: true } } },
+            }),
+            prisma.userDevice.findFirst({
+              where: browserEgressDeviceScope(grant.deviceId, grant.userId),
+              select: { id: true },
+            }),
+          ]),
         );
-        const approval = browserEgressApproval(run?.bot.browserEgress);
+        if (!run || !pairing) return null;
+        const approval = browserEgressApproval(run.bot.browserEgress);
         return matchesBrowserEgressApproval(approval, grant, [host])
-          ? (run?.leaseExpiresAt?.getTime() ?? null)
+          ? (run.leaseExpiresAt?.getTime() ?? null)
           : null;
       },
       followChanges(grant, changed, cancelled) {
