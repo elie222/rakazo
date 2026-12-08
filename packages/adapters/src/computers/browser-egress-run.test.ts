@@ -20,7 +20,7 @@ function routing(connected: boolean, approved: string[]) {
       connected ? { deviceId: setting.deviceId, name: "Test computer", platform: "linux" } : null,
     list: async () => [],
     pairedSince: async () => null,
-    async *request<T>(userId, request, _signal, deviceId) {
+    async *request<T>(...[userId, request, , deviceId]: Parameters<UserDeviceGateway["request"]>) {
       expect(userId).toBe(run.userId);
       expect(deviceId).toBe(setting.deviceId);
       expect(request.method).toBe("browserEgressStatus");

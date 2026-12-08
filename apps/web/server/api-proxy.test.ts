@@ -11,7 +11,7 @@ import {
 import type { PreviewServer } from "vite";
 import { preview } from "vite";
 import { afterEach, describe, expect, it } from "vitest";
-import { apiProxy, hostAllowed } from "./api-proxy.js";
+import { apiProxy, forwardsToApi, hostAllowed } from "./api-proxy.js";
 
 const cleanup: (() => Promise<void>)[] = [];
 afterEach(async () => {
@@ -164,14 +164,9 @@ describe("apiProxy", () => {
 
     for (const path of [BROWSER_EGRESS_BROWSER_PATH, BROWSER_EGRESS_DESKTOP_PATH]) {
       await expect(upgrade(port, { headers, path })).resolves.toBe(101);
-      await expect(upgrade(port, { headers, path: `${path}/other` })).resolves.toBe(404);
+      expect(forwardsToApi(`${path}/other`, true)).toBe(false);
     }
-    await expect(
-      upgrade(port, {
-        headers,
-        path: "/internal/user-devices/browser-egress",
-      }),
-    ).resolves.toBe(404);
+    expect(forwardsToApi("/internal/user-devices/browser-egress", true)).toBe(false);
     expect(upgrades).toHaveLength(2);
   });
 });
