@@ -13,7 +13,7 @@ import {
   hostComputerDeadlineMs,
   hostComputerFileTooLargeMessage,
   hostComputerRequest,
-  isBrowserEgressRequest,
+  hostComputerRequestPool,
 } from "./host-computer-protocol.js";
 
 /** Where one request's frames go. A write may wait for the transport to drain. */
@@ -54,7 +54,10 @@ export function createHostComputerRunner(options: {
     AbortController,
     { botId: string; runId?: string; method: string } | undefined
   >();
-  const browserConnections = new Set<AbortController>();
+  const browserRequests = {
+    browserEgress: { active: new Set<AbortController>(), limit: 32 },
+    browserEgressStatus: { active: new Set<AbortController>(), limit: 4 },
+  };
   const provider = new DesktopSandboxProvider({
     root: options.root,
     hostRoots: [homedir()],
@@ -175,7 +178,9 @@ export function createHostComputerRunner(options: {
 
   function abortAll() {
     for (const controller of active.keys()) controller.abort();
-    for (const controller of browserConnections) controller.abort();
+    for (const pool of Object.values(browserRequests)) {
+      for (const controller of pool.active) controller.abort();
+    }
     provider.cancelAllCommands();
   }
 
@@ -190,11 +195,12 @@ export function createHostComputerRunner(options: {
       abortAll();
     },
     /** Reserves a slot before the request body arrives, or null when execution capacity is full. */
-    begin(browser = false): HostComputerCall | null {
+    begin(pool: ReturnType<typeof hostComputerRequestPool> = "command"): HostComputerCall | null {
+      const browser = pool === "command" ? undefined : browserRequests[pool];
       // Keep four bounded slots for cancellation and shutdown when commands fill execution capacity.
-      if (browser ? browserConnections.size >= 32 : active.size >= 20) return null;
+      if (browser ? browser.active.size >= browser.limit : active.size >= 20) return null;
       const controller = new AbortController();
-      if (browser) browserConnections.add(controller);
+      if (browser) browser.active.add(controller);
       else active.set(controller, undefined);
       const signal = controller.signal;
       const abort = () => controller.abort();
@@ -202,12 +208,12 @@ export function createHostComputerRunner(options: {
         signal,
         abort,
         end: () => {
-          if (browser) browserConnections.delete(controller);
+          if (browser) browser.active.delete(controller);
           else active.delete(controller);
         },
         async run(input, sink) {
           const parsed = hostComputerRequest.safeParse(input);
-          if (!parsed.success || browser !== isBrowserEgressRequest(parsed.data)) return "invalid";
+          if (!parsed.success || pool !== hostComputerRequestPool(parsed.data)) return "invalid";
           if (!enabled || signal.aborted) return "disabled";
           const lifecycle =
             parsed.data.method === "cancelRunWork" ||

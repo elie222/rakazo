@@ -87,8 +87,14 @@ export const hostComputerRequest = z.discriminatedUnion("method", [
 ]);
 export type HostComputerRequest = z.infer<typeof hostComputerRequest>;
 
-export function isBrowserEgressRequest(request: HostComputerRequest): boolean {
-  return request.method === "browserEgress" || request.method === "browserEgressStatus";
+export function hostComputerRequestPool(request: HostComputerRequest) {
+  switch (request.method) {
+    case "browserEgress":
+    case "browserEgressStatus":
+      return request.method;
+    default:
+      return "command";
+  }
 }
 export interface HostComputerEnvironment {
   platform: string;
