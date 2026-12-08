@@ -210,11 +210,13 @@ describe("account switching", () => {
         name: "remembered-owner@example.test",
       })
     ).json()) as { user: { id: string } };
+    const firstCookies = cookieHeader();
     await browserCall("/sign-up/email", {
       email: "cookie-owner@example.test",
       password: "a-long-test-password",
       name: "cookie-owner@example.test",
     });
+    const secondCookies = cookieHeader();
     const bearer = await signUpBearer("bearer-caller@example.test");
     expect(bearer).toBeTruthy();
 
@@ -234,7 +236,9 @@ describe("account switching", () => {
       { authorization: "Bearer forged.signature" },
     );
     expect(cookieSignOut.status).toBe(200);
-    expect(await sessionEmail({ cookie: cookieHeader() })).toBeUndefined();
+    expect(jar.size).toBe(0);
+    expect(await sessionEmail({ cookie: secondCookies })).toBeUndefined();
+    expect(await sessionEmail({ cookie: firstCookies })).toBeUndefined();
     expect((await browserCall("/account-switching/switch", { userId: first.user.id })).status).toBe(
       401,
     );
