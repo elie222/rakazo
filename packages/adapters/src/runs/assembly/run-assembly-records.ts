@@ -153,6 +153,23 @@ export function runHistoryReach(run: {
   return run.routine.inChat ? "all" : "recent";
 }
 
+/** A routine tracks items only in its bot's own chat: the shared one or a member's private one. */
+export function tracksRoutineItemsIn(
+  thread: {
+    botId: string | null;
+    memberBotId: string | null;
+    groupId: string | null;
+    externalConversationId: string | null;
+  },
+  botId: string,
+): boolean {
+  return (
+    !thread.groupId &&
+    !thread.externalConversationId &&
+    (thread.botId ?? thread.memberBotId) === botId
+  );
+}
+
 export async function loadRunRecords(
   services: RunExecutorServices,
   hold: RunHold,
@@ -312,9 +329,7 @@ export async function loadRunRecords(
     !run.routine.computerPromptHash &&
     !ownerComputerRoutine &&
     !nonOwnerChatRun &&
-    !conversationThread.groupId &&
-    !conversationThread.externalConversationId &&
-    conversationThread.botId === run.botId
+    tracksRoutineItemsIn(conversationThread, run.botId)
       ? { routineId: run.routineId, spaceId: run.spaceId, botId: run.botId, userId: run.userId }
       : undefined;
   const replaysToolHistory = runReplaysToolHistory(run.trigger, {
