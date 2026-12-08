@@ -3,6 +3,7 @@ import type { ComputerFile } from "@rakazo/adapter-kit";
 import {
   isSandboxProviderOutage,
   SandboxFileTooLargeError,
+  SandboxProviderAccountError,
   SecretStoreUnavailableError,
 } from "@rakazo/adapter-kit";
 import type { MessageBlock } from "@rakazo/contracts";
@@ -419,6 +420,7 @@ export const fileTools: ToolHandlers = {
 /** Read a file from this bot's computer that can become an attachment, without saving it. */
 export const FILE_NOT_READABLE = "file not found or unreadable";
 export const FILE_TOO_LARGE = "file is too large to attach";
+const COMPUTER_UNREACHABLE = "the computer could not be reached to read the file; try again later";
 
 export async function readWorkspaceFile(
   ctx: RunContext,
@@ -437,7 +439,9 @@ export async function readWorkspaceFile(
       { maxBytes: deps.maxUploadSizeBytes ?? ATTACHMENT_MAX_BYTES },
     );
   } catch (error) {
-    if (isSandboxProviderOutage(error)) throw error;
+    if (isSandboxProviderOutage(error) || error instanceof SandboxProviderAccountError) {
+      return { error: COMPUTER_UNREACHABLE };
+    }
     if (error instanceof SandboxFileTooLargeError) return { error: FILE_TOO_LARGE };
     return { error: FILE_NOT_READABLE };
   }
