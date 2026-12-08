@@ -84,7 +84,6 @@ export * from "./credential-providers/external-credentials.js";
 export * from "./credential-providers/external-login-use.js";
 export * from "./credential-providers/external-login-value.js";
 export * from "./credential-providers/provider-logins-sync.js";
-export * from "./credential-providers/strict-login-bot.js";
 export {
   claimDeviceWork,
   deviceWorkScope,
@@ -116,6 +115,8 @@ export * from "./mcp/mcp-connector.js";
 export * from "./mcp/mcp-emulator.js";
 export * from "./mcp/mcp-oauth.js";
 export * from "./mcp/mcp-oauth-default-clients.js";
+export * from "./mcp/mcp-oauth-errors.js";
+export * from "./mcp/mcp-oauth-secrets.js";
 export * from "./mcp/mcp-server-health.js";
 export * from "./mcp/mcp-server-removal.js";
 export * from "./mcp/mcp-server-tool.js";
@@ -139,12 +140,16 @@ export { latestEndedDate } from "./memory/memory-expiry.js";
 export * from "./memory/memory-provider-factory.js";
 export * from "./messaging/bot-messages.js";
 export * from "./messaging/chat-sdk-surface.js";
+export * from "./messaging/deployment-messaging-settings.js";
+export * from "./messaging/deployment-messaging-surface.js";
 export * from "./messaging/installed-messaging-surface.js";
 export * from "./messaging/intake/settle-inbound.js";
 export * from "./messaging/messaging-composition.js";
 export * from "./messaging/messaging-context.js";
 export * from "./messaging/messaging-delivery.js";
+export * from "./messaging/messaging-delivery-status.js";
 export * from "./messaging/messaging-installations.js";
+export * from "./messaging/messaging-outbound-queue.js";
 export * from "./messaging/messaging-platforms.js";
 export * from "./messaging/team-chat/messaging-team-chat-emulator.js";
 export * from "./messaging/team-chat/team-chat.js";
@@ -188,6 +193,13 @@ export * from "./payments/payment-wallets.js";
 export * from "./payments/purchase-poll.js";
 export * from "./payments/purchase-service.js";
 export * from "./personal-calendar/native-calendar.js";
+export * from "./phone-calls/phone-call-bridge.js";
+export {
+  PHONE_CALL_ROUTES,
+  PHONE_LINE_INBOUND_MESSAGE,
+  PhoneCallService,
+} from "./phone-calls/phone-call-service.js";
+export { configuredPhoneCalls } from "./phone-calls/telephony-provider.js";
 export * from "./providers/billing/stripe/stripe-billing.js";
 export * from "./providers/cloud-agent/cursor/cursor-cloud-agent.js";
 export { T3CodeConnections } from "./providers/cloud-agent/t3code/t3code-connections.js";

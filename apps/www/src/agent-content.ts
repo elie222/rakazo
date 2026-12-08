@@ -29,6 +29,10 @@ ${HOME_CHANNELS.map((channel) => `- ${channel.name}${channel.selfHosted ? ` (${h
 
 ${HOME_FEATURE_KINDS.map((kind) => `- **${home.features.items[kind].title}:** ${home.features.items[kind].body}`).join("\n")}
 
+## ${home.security.heading}
+
+${home.security.items.map((item) => `- **${item.title}:** ${item.body}`).join("\n")}
+
 ## ${home.testimonials.heading}
 
 ${home.testimonials.items.map((item) => `> ${item.quote}\n>\n> — ${item.attribution}`).join("\n\n")}
@@ -37,9 +41,7 @@ ${home.testimonials.items.map((item) => `> ${item.quote}\n>\n> — ${item.attrib
 
 ${home.selfHost.copy}
 
-${home.selfHost.features.map((feature) => `- **${feature.title}:** ${feature.body}`).join("\n")}
-
-${home.selfHost.worksWith}: ${HOME_MODEL_PROVIDERS.join(", ")}.
+${home.models.heading}: ${HOME_MODEL_PROVIDERS.join(", ")}.
 
 ## ${home.openSource.heading}
 
@@ -78,7 +80,7 @@ ${home.cta.copy}
 - [Grok Bot alternatives](https://rakazo.com/grok-bot-alternative/)
 - [Pricing](https://rakazo.com/pricing/): free to self-host, or hosted with your own model or Rakazo credits.
 - [Enterprise](https://rakazo.com/enterprise/): SSO, SCIM, audit log, encryption at rest, and approval rules on your own infrastructure.
-- [Download](https://rakazo.com/download/): desktop, mobile, and web apps.
+- [Download](https://rakazo.com/download/): web, macOS, Windows, Linux, iOS (with Apple Watch), and Android apps.
 - [About](https://rakazo.com/about/)
 - [Brand](https://rakazo.com/brand/)
 - [Support](https://rakazo.com/support/)

@@ -47,8 +47,10 @@ import {
   assertMcpStdioAdmin,
   assertMcpStdioCommand,
   assertNotInOrganization,
+  filterValidMcpServerDtos,
   MCP_OAUTH_PENDING_MESSAGE,
   mcpAssignmentDto,
+  mcpOAuthCallbackUri,
   mcpServerDto,
   mcpViewer,
 } from "../integrations/mcp-servers.js";
@@ -208,7 +210,7 @@ export function mcpRoutes(ctx: RouterContext) {
       | { id: string; secret: string },
     access?: { allBots: boolean; botIds: string[] },
   ) {
-    const viewer = await mcpViewer(deps.prisma, actor);
+    const viewer = await mcpViewer(deps.prisma, actor, deps.env.webOrigin);
     const managed = personalOrManagedOrganizationItemIn(actor, viewer.managedOrganizationId);
     const expectedRevision = "config" in input ? input.expectedRevision : undefined;
     for (let attempt = 0; attempt < 5; attempt++) {
@@ -466,7 +468,7 @@ export function mcpRoutes(ctx: RouterContext) {
       redirectUri?: string;
     },
   ) {
-    const expectedRedirect = new URL("/mcp/oauth/callback", deps.env.webOrigin).toString();
+    const expectedRedirect = mcpOAuthCallbackUri(deps.env.webOrigin);
     // Native clients omit the redirect; the registered web callback is always used.
     if (input.redirectUri && new URL(input.redirectUri).toString() !== expectedRedirect) {
       throw new ClientError(
@@ -519,7 +521,7 @@ export function mcpRoutes(ctx: RouterContext) {
             include: { availableIn: AVAILABILITY_SELECT },
             orderBy: [{ name: "asc" }, { createdAt: "asc" }],
           });
-          const viewer = await mcpViewer(deps.prisma, context.actor);
+          const viewer = await mcpViewer(deps.prisma, context.actor, deps.env.webOrigin);
           const secretIds = rows.flatMap((row) => (row.secretId ? [row.secretId] : []));
           const secrets = secretIds.length
             ? await deps.prisma.secret.findMany({
@@ -531,16 +533,18 @@ export function mcpRoutes(ctx: RouterContext) {
               })
             : [];
           const ciphertextById = new Map(secrets.map((secret) => [secret.id, secret.ciphertext]));
-          return Promise.all(
-            rows.map(async (row) =>
-              mcpServerDto(
-                row,
-                await mcpOAuth.summaryForCiphertext(
-                  row.secretId ? ciphertextById.get(row.secretId) : undefined,
-                  row.secretId ?? undefined,
-                  row.endpoint,
+          return filterValidMcpServerDtos(
+            await Promise.all(
+              rows.map(async (row) =>
+                mcpServerDto(
+                  row,
+                  await mcpOAuth.summaryForCiphertext(
+                    row.secretId ? ciphertextById.get(row.secretId) : undefined,
+                    row.secretId ?? undefined,
+                    row.endpoint,
+                  ),
+                  viewer,
                 ),
-                viewer,
               ),
             ),
           );
@@ -595,7 +599,7 @@ export function mcpRoutes(ctx: RouterContext) {
             : mcpServerDto(
                 row,
                 await mcpOAuth.summaryFor(row, actor),
-                await mcpViewer(deps.prisma, actor),
+                await mcpViewer(deps.prisma, actor, deps.env.webOrigin),
               );
           const serverId = row.id;
           const signIn = await beginMcpOAuth(actor, {
@@ -636,7 +640,7 @@ export function mcpRoutes(ctx: RouterContext) {
           } else if (await mcpAwaitsOAuth(server, actor, oauth)) {
             healthUpdate = { status: "unknown", message: MCP_OAUTH_PENDING_MESSAGE };
           } else {
-            healthUpdate = await probeMcpServer(server, actor, { recordHealth: false });
+            healthUpdate = await probeMcpServer(server, actor, { recordHealth: false, oauth });
           }
           const observedAt = new Date();
           // Management access may have changed during the probe. Hold it through the write.
@@ -659,6 +663,7 @@ export function mcpRoutes(ctx: RouterContext) {
               return mcpServerDto(row, oauth, {
                 spaceId: actor.spaceId,
                 managedOrganizationId: organizationId,
+                oauthRedirectUri: mcpOAuthCallbackUri(deps.env.webOrigin),
               });
             });
           try {
@@ -730,7 +735,11 @@ export function mcpRoutes(ctx: RouterContext) {
           for (const event of seqs) await deps.events.notify(event.threadId, event.seq);
           const oauth = await mcpOAuth.summaryFor(server, context.actor);
           return {
-            server: mcpServerDto(server, oauth, await mcpViewer(deps.prisma, context.actor)),
+            server: mcpServerDto(
+              server,
+              oauth,
+              await mcpViewer(deps.prisma, context.actor, deps.env.webOrigin),
+            ),
             assignments: assignments.map(mcpAssignmentDto),
           };
         }),

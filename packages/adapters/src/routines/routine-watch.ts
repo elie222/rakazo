@@ -21,6 +21,8 @@ import {
   connectorKindFromToolName,
   connectorToolApprovalIdentity,
   isAbandonedRequest,
+  isAbortError,
+  isTimeoutError,
   redactSecrets,
   watchToolRefusal,
 } from "@rakazo/core";
@@ -434,10 +436,7 @@ async function readComputer(
       }),
     );
   } catch (error) {
-    if (
-      error instanceof ComputerBusyError ||
-      (error instanceof Error && ["AbortError", "TimeoutError"].includes(error.name))
-    ) {
+    if (error instanceof ComputerBusyError || isAbortError(error) || isTimeoutError(error)) {
       throw new RoutineWatchRetry();
     }
     throw new RoutineWatchError(`Could not start the bot's computer: ${errorText(error)}`);
@@ -599,7 +598,11 @@ async function readTool(
   if (!resolved) {
     throw new RoutineWatchToolFailure(`No connected integration has a tool named ${toolName}.`);
   }
-  const approval = connectorToolApprovalIdentity(resolved.tool.name, resolved.tool.route);
+  const approval = connectorToolApprovalIdentity(
+    resolved.tool.name,
+    resolved.tool.route,
+    resolved.tool.previousName,
+  );
   const refusal = watchToolRefusal({
     toolName: approval.name,
     toolAliases: approval.aliases,

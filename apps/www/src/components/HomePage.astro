@@ -2,16 +2,13 @@
 import { ANDROID_APP_STORE_URL } from "@rakazo/contracts/client-build";
 import Button from "./Button.astro";
 import Footer from "./Footer.astro";
-import ProductHuntBadge from "./ProductHuntBadge.astro";
 import GetStartedActions from "./GetStartedActions.astro";
 import Header from "./Header.astro";
 import { LandingBotAvatar } from "./LandingBotAvatar";
 import PhoneMockup from "./PhoneMockup.astro";
 import { ProductDemo } from "./ProductDemo";
 import { demoMessages, getDemoBots } from "../i18n/demo";
-import FeatureIllustration from "./FeatureIllustration.astro";
 import CapabilityIllustration from "./CapabilityIllustration.astro";
-import RepoCard from "./RepoCard.astro";
 import RosterBotAvatar from "./RosterBotAvatar.astro";
 import type { Locale } from "../i18n/locales";
 import chatgptLogo from "./provider-logos/chatgpt.svg?raw";
@@ -30,6 +27,7 @@ import jocoLogo from "./brand-logos/joco.svg?raw";
 import inboxZeroLogo from "./brand-logos/inboxzero.svg?raw";
 import screenshotOneLogo from "./brand-logos/screenshotone.svg?raw";
 import waybLogo from "./brand-logos/wayb.svg?raw";
+import githubLogo from "./brand-logos/github.svg?raw";
 import draftFantasyLogo from "./brand-logos/draftfantasy.png";
 import {
   HOME_CHANNELS,
@@ -47,7 +45,6 @@ import {
 import {
   DESKTOP_PLATFORMS,
   desktopDownloadHref,
-  fetchRecentChanges,
   githubStarsLabel,
 } from "../github";
 import BaseLayout from "../layouts/BaseLayout.astro";
@@ -56,7 +53,6 @@ import {
   APP_URL,
   GITHUB_URL,
   IOS_APP_URL,
-  SELF_HOST_GUIDE_PATH,
   SETUP_PROMPT_URL,
   SITE_URL,
 } from "../site";
@@ -72,13 +68,24 @@ const availableLanguages = LOCALES.map((supportedLocale) =>
   getHomeCopy(supportedLocale).availableLanguage
 );
 const homeHref = localeHomePath(locale);
-const [starsLabel, recentChanges] = await Promise.all([
-  githubStarsLabel(),
-  fetchRecentChanges(5),
-]);
+const starsLabel = await githubStarsLabel();
 const setupAgentPrompt = `Set up Rakazo for me. Follow the setup prompt at ${SETUP_PROMPT_URL}`;
 const desktopPlatforms = DESKTOP_PLATFORMS;
 const PLATFORM_NAMES = { mac: "macOS", windows: "Windows", linux: "Linux" } as const;
+const APPLE_ICON_PATH =
+  "M18.71 19.5c-.83 1.24-1.71 2.45-3.05 2.47-1.34.03-1.77-.79-3.29-.79-1.53 0-2 .77-3.27.82-1.31.05-2.3-1.32-3.14-2.53C4.25 17 2.94 12.45 4.7 9.39c.87-1.52 2.43-2.48 4.12-2.51 1.28-.02 2.5.87 3.29.87.78 0 2.26-1.07 3.81-.91.65.03 2.47.26 3.64 1.98-.09.06-2.17 1.28-2.15 3.81.03 3.02 2.65 4.03 2.68 4.04-.03.07-.42 1.44-1.38 2.83M15.96 6.32c.69-.84 1.16-2 1.03-3.16-1 .04-2.21.67-2.92 1.5-.63.73-1.19 1.92-1.04 3.05 1.11.09 2.25-.56 2.93-1.39";
+// Official mark colors; the rest are black marks and follow the ink color.
+const PROVIDER_COLORS: Record<string, string> = { Claude: "#d97757", OpenRouter: "#6566f1" };
+// One hue per card, with no similar hues side by side, including where the marquee loops.
+const TESTIMONIAL_HUES = [
+  { avatar: "#6A6BF5", tint: "var(--indigo-soft)" },
+  { avatar: "#F5A03C", tint: "var(--amber-soft)" },
+  { avatar: "#3EC5A8", tint: "var(--teal-soft)" },
+  { avatar: "#D9508A", tint: "var(--rose-soft)" },
+  { avatar: "#3BAA45", tint: "var(--green-soft)" },
+  { avatar: "#F2622A", tint: "var(--coral-soft)" },
+];
+const CTA_BOTS = ["sales-outbound", "inbox-manager", "talent-scout", "coding-agent", "paid-media"];
 const PROVIDER_LOGOS: Record<string, string> = {
   Claude: claudeLogo,
   ChatGPT: chatgptLogo,
@@ -148,7 +155,51 @@ const structuredData = homeStructuredData({
       </script>
 
       <section class="hero">
-        <ProductHuntBadge class="hero__badge" />
+        <a class="hero__platforms" href="#platforms">
+          <span class="hero__platforms-label">{copy.platforms.availableOn}</span>
+          <span class="hero__platform-item">
+            <svg class="hero__platform-icon hero__platform-icon--stroke" viewBox="0 0 24 24" aria-hidden="true">
+              <circle cx="12" cy="12" r="9" />
+              <path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18" />
+            </svg>
+            <span class="hero__platform-name">{copy.platforms.web}</span>
+          </span>
+          <span class="hero__platforms-dot" aria-hidden="true">·</span>
+          <span class="hero__platform-item">
+            <svg class="hero__platform-icon" viewBox="0 0 24 24" aria-hidden="true">
+              <path d={APPLE_ICON_PATH} />
+            </svg>
+            <bdi class="hero__platform-name">macOS</bdi>
+          </span>
+          <span class="hero__platforms-dot" aria-hidden="true">·</span>
+          <span class="hero__platform-item">
+            <svg class="hero__platform-icon" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M3 5.55 10.6 4.5v7.15H3V5.55Zm8.5-1.18L21 3v8.65h-9.5V4.37ZM3 12.5h7.6v7.15L3 18.6V12.5Zm8.5 0H21V21l-9.5-1.37V12.5Z" />
+            </svg>
+            <bdi class="hero__platform-name">Windows</bdi>
+          </span>
+          <span class="hero__platforms-dot" aria-hidden="true">·</span>
+          <span class="hero__platform-item">
+            <svg class="hero__platform-icon" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M12.5 2c-2.5 0-4.2 1.8-4.2 4.6 0 1 .2 2 .5 2.9-1.2 1.3-2.5 3.1-3.1 5-.4 1.3-.1 2.5.6 3.3-.6.3-1.1.9-1.1 1.6 0 1.1 1.1 1.9 2.8 1.9 1.2 0 2.2-.4 2.8-.9.5.2 1.1.3 1.7.3s1.2-.1 1.7-.3c.6.5 1.6.9 2.8.9 1.7 0 2.8-.8 2.8-1.9 0-.7-.5-1.3-1.1-1.6.7-.8 1-2 .6-3.3-.6-1.9-1.9-3.7-3.1-5 .3-.9.5-1.9.5-2.9C16.7 3.8 15 2 12.5 2Zm-1.5 4.2a.8.8 0 1 1 0 1.6.8.8 0 0 1 0-1.6Zm3 0a.8.8 0 1 1 0 1.6.8.8 0 0 1 0-1.6Zm-1.5 2c.9 0 1.7.4 1.7.9s-.8 1.1-1.7 1.1-1.7-.6-1.7-1.1.8-.9 1.7-.9Zm0 3.2c1.9 0 3.4 2.2 3.4 4.8 0 1.6-.8 2.7-2 3.1-.4-.3-.9-.5-1.4-.5s-1 .2-1.4.5c-1.2-.4-2-1.5-2-3.1 0-2.6 1.5-4.8 3.4-4.8Z" />
+            </svg>
+            <bdi class="hero__platform-name">Linux</bdi>
+          </span>
+          <span class="hero__platforms-divider" aria-hidden="true"></span>
+          <span class="hero__platform-item hero__platform-item--dup-icon">
+            <svg class="hero__platform-icon" viewBox="0 0 24 24" aria-hidden="true">
+              <path d={APPLE_ICON_PATH} />
+            </svg>
+            <bdi class="hero__platform-name">iOS</bdi>
+          </span>
+          <span class="hero__platforms-dot" aria-hidden="true">·</span>
+          <span class="hero__platform-item">
+            <svg class="hero__platform-icon" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M17.53 14.2c-.55 0-1-.45-1-1s.45-1 1-1 1 .45 1 1-.45 1-1 1m-11.06 0c-.55 0-1-.45-1-1s.45-1 1-1 1 .45 1 1-.45 1-1 1m11.41-6.02 1.99-3.45a.416.416 0 0 0-.15-.57.416.416 0 0 0-.57.15l-2.02 3.5A12.1 12.1 0 0 0 12 6.75c-1.84 0-3.58.38-5.13 1.06l-2.02-3.5a.416.416 0 0 0-.57-.15.416.416 0 0 0-.15.57l1.99 3.45C2.73 10.03.42 13.42 0 17.5h24c-.42-4.08-2.73-7.47-6.12-9.32" />
+            </svg>
+            <bdi class="hero__platform-name">Android</bdi>
+          </span>
+        </a>
         <h1>{copy.hero.heading}</h1>
         <p class="lead">
           {copy.hero.lead}
@@ -226,6 +277,35 @@ const structuredData = homeStructuredData({
         </div>
       </section>
 
+      <section id="features" class="section">
+        <div class="section-intro">
+          <h2 class="section-heading">{copy.features.heading}</h2>
+        </div>
+        <div class="card-grid-3 capability-grid">
+          {
+            HOME_FEATURE_KINDS.map((kind) => (
+              <article class="feature-card">
+                <CapabilityIllustration kind={kind} labels={copy.features.mock} />
+                <h3>{copy.features.items[kind].title}</h3>
+                <p>{copy.features.items[kind].body}</p>
+              </article>
+            ))
+          }
+        </div>
+      </section>
+
+      <section class="models" aria-labelledby="models-heading">
+        <h2 id="models-heading" class="models__heading">{copy.models.heading}</h2>
+        <ul class="models__list">
+          {HOME_MODEL_PROVIDERS.map((name) => (
+            <li class="model-logo" style={PROVIDER_COLORS[name] && `--brand: ${PROVIDER_COLORS[name]}`}>
+              <Fragment set:html={PROVIDER_LOGOS[name]} />
+              {name}
+            </li>
+          ))}
+        </ul>
+      </section>
+
       <section id="channels" class="section channels">
         <div class="channels__intro">
           <h2 class="section-heading">{copy.channels.heading}</h2>
@@ -263,20 +343,78 @@ const structuredData = homeStructuredData({
         </div>
       </section>
 
-      <section id="features" class="section">
-        <div class="section-intro">
-          <h2 class="section-heading">{copy.features.heading}</h2>
-        </div>
-        <div class="card-grid-3 capability-grid">
+      <section id="security" class="section split">
+        <h2 class="section-heading">{copy.security.heading}</h2>
+        <div class="control-list">
           {
-            HOME_FEATURE_KINDS.map((kind) => (
-              <article class="feature-card">
-                <CapabilityIllustration kind={kind} labels={copy.features.mock} />
-                <h3>{copy.features.items[kind].title}</h3>
-                <p>{copy.features.items[kind].body}</p>
+            copy.security.items.map((item, index) => (
+              <article class="control-item">
+                <span class="control-item__icon" aria-hidden="true">
+                  {index === 0 ? (
+                    <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="13" rx="2" /><path d="M8 21h8M12 17v4" /></svg>
+                  ) : index === 1 ? (
+                    <svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2" /><path d="M8 11V7a4 4 0 0 1 8 0v4" /></svg>
+                  ) : (
+                    <svg viewBox="0 0 24 24"><path d="M12 3 4 6v6c0 4.5 3.4 8.3 8 9 4.6-.7 8-4.5 8-9V6z" /><path d="m8.5 12 2.5 2.5 4.5-5" /></svg>
+                  )}
+                </span>
+                <div>
+                  <h3>{item.title}</h3>
+                  <p>{item.body}</p>
+                </div>
               </article>
             ))
           }
+        </div>
+      </section>
+
+      <section id="platforms" class="section">
+        <div class="platforms">
+          <div class="platforms__intro">
+            <h2 class="section-heading">{copy.platforms.heading}</h2>
+            <ul class="platform-rows">
+              <li class="platform-row platform-row--web">
+                <span class="platform-row__icon" aria-hidden="true">
+                  <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2.5" /><path d="M3 9h18" /></svg>
+                </span>
+                <h3>{copy.platforms.web}</h3>
+                <div class="platform-row__links">
+                  <a href={APP_URL}>{copy.platforms.openWeb}</a>
+                </div>
+              </li>
+              <li class="platform-row platform-row--desktop">
+                <span class="platform-row__icon" aria-hidden="true">
+                  <svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="11" rx="1.5" /><path d="M2 19h20" /></svg>
+                </span>
+                <h3>{copy.platforms.desktop}</h3>
+                <div class="platform-row__links">
+                  {desktopPlatforms.map((platform) => (
+                    <a href={desktopDownloadHref(platform)}>
+                      <svg class="platform-row__download" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m0 0-4.5-4.5M12 15l4.5-4.5M5 19.5h14" /></svg>
+                      {PLATFORM_NAMES[platform]}
+                    </a>
+                  ))}
+                </div>
+              </li>
+              <li class="platform-row platform-row--mobile">
+                <span class="platform-row__icon" aria-hidden="true">
+                  <svg viewBox="0 0 24 24"><rect x="6.5" y="2.5" width="11" height="19" rx="2.5" /><path d="M10.5 5.5h3" /></svg>
+                </span>
+                <h3>{copy.platforms.mobile}</h3>
+                <div class="platform-row__links platform-row__badges" lang="en">
+                  <a href={IOS_APP_URL}>
+                    <img src="/graphics/badges/app-store.svg" width="120" height="40" alt="Download on the App Store" loading="lazy" />
+                  </a>
+                  <a href={ANDROID_APP_STORE_URL}>
+                    <img src="/graphics/badges/google-play.png" width="134" height="40" alt="Get it on Google Play" loading="lazy" />
+                  </a>
+                </div>
+              </li>
+            </ul>
+          </div>
+          <div class="platforms__stage">
+            <PhoneMockup locale={locale} />
+          </div>
         </div>
       </section>
 
@@ -313,14 +451,18 @@ const structuredData = homeStructuredData({
                   data-testimonial-clone={clone ? "" : undefined}
                 >
                   {copy.testimonials.items.map((item, index) => (
-                    <figure class="testimonial-card" lang="en">
+                    <figure
+                      class:list={["testimonial-card", item.quote.length < 90 && "testimonial-card--short"]}
+                      lang="en"
+                      style={`--tint: ${TESTIMONIAL_HUES[index % TESTIMONIAL_HUES.length].tint}`}
+                    >
                       <blockquote>
                         <p>{item.quote}</p>
                       </blockquote>
                       <figcaption>
                         <LandingBotAvatar
-                          color={copy.roster.bots[index % copy.roster.bots.length].color}
-                          size={32}
+                          color={TESTIMONIAL_HUES[index % TESTIMONIAL_HUES.length].avatar}
+                          size={40}
                           className="testimonial-avatar"
                         />
                         <span>{item.attribution}</span>
@@ -334,109 +476,24 @@ const structuredData = homeStructuredData({
         </div>
       </section>
 
-      <section id="selfhost" class="section">
-        <div class="selfhost__intro">
-          <div class="section-intro">
-            <h2 class="section-heading"><a href={SELF_HOST_GUIDE_PATH}>{copy.selfHost.heading}</a></h2>
-            <p class="section-copy">
-              {copy.selfHost.copy}
-            </p>
+      <section id="open-source" class="section">
+        <div class="oss-row">
+          <span class="oss-row__mark" aria-hidden="true"><Fragment set:html={githubLogo} /></span>
+          <div class="oss-row__text">
+            <h2>{copy.openSource.heading}</h2>
+            <p>{copy.openSource.copy}</p>
           </div>
-          <div class="selfhost__actions">
-            <Button href={GITHUB_URL} external data-attr="selfhost-github">{copy.hero.viewOnGithub}</Button>
-            <Button href="/docs/self-host/" variant="secondary">{copy.openSource.readTheDocs}</Button>
-          </div>
-        </div>
-        <div class="card-grid-3">
-          {
-            copy.selfHost.features.map((feature, index) => (
-              <article class="feature-card">
-                <FeatureIllustration kind={index === 0 ? "model" : index === 1 ? "schedule" : "approval"} labels={copy.selfHost.mock} />
-                <h3>{feature.title}</h3>
-                <p>{feature.body}</p>
-              </article>
-            ))
-          }
-        </div>
-        <div class="works-with">
-          <span>{copy.selfHost.worksWith}</span>
-          {HOME_MODEL_PROVIDERS.map((name) => (
-            <span class="provider-chip">
-              <Fragment set:html={PROVIDER_LOGOS[name]} />
-              {name}
-            </span>
-          ))}
+          <a class="button button--secondary button--small" href="/docs/self-host/">{copy.openSource.readTheDocs}</a>
+          <a class="button button--secondary button--small oss-row__star" href={GITHUB_URL} target="_blank" rel="noopener" data-attr="open-source-github">
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 .9l2.2 4.5 4.9.7-3.6 3.5.9 4.9L8 12.2l-4.4 2.3.9-4.9L.9 6.1l4.9-.7z" /></svg>
+            {copy.openSource.starOnGithub}
+            <span class="oss-row__count">{starsLabel}</span>
+          </a>
         </div>
       </section>
 
-      <section id="platforms" class="section platforms">
-        <div class="section-intro">
-          <h2 class="section-heading">{copy.platforms.heading}</h2>
-          <div class="platforms__cards">
-            <article class="platform-card">
-              <svg class="platform-card__icon" viewBox="0 0 48 48" aria-hidden="true">
-                <rect x="5" y="9" width="38" height="30" rx="4" />
-                <path d="M5 17h38" />
-                <circle cx="10.5" cy="13" r="1" />
-                <circle cx="14.5" cy="13" r="1" />
-                <circle cx="18.5" cy="13" r="1" />
-              </svg>
-              <h3>{copy.platforms.web}</h3>
-              <div class="platform-card__links">
-                <a href={APP_URL}>{copy.hero.getStarted}</a>
-              </div>
-            </article>
-            <article class="platform-card">
-              <svg class="platform-card__icon" viewBox="0 0 48 48" aria-hidden="true">
-                <rect x="9" y="10" width="30" height="21" rx="3" />
-                <path d="M4 36h40l-3 3H7z" />
-              </svg>
-              <h3>{copy.platforms.desktop}</h3>
-              <div class="platform-card__links">
-                {desktopPlatforms.map((platform) => (
-                  <a href={desktopDownloadHref(platform)}>{PLATFORM_NAMES[platform]}</a>
-                ))}
-              </div>
-            </article>
-            <article class="platform-card">
-              <svg class="platform-card__icon" viewBox="0 0 48 48" aria-hidden="true">
-                <rect x="14" y="5" width="20" height="38" rx="5" />
-                <path d="M21 9.5h6" />
-              </svg>
-              <h3>{copy.platforms.mobile}</h3>
-              <div class="platform-card__links">
-                <a href={IOS_APP_URL}>iPhone and iPad</a>
-                <a href={ANDROID_APP_STORE_URL}>Android</a>
-              </div>
-            </article>
-          </div>
-        </div>
-        <PhoneMockup locale={locale} />
-      </section>
-
-      <section id="open-source" class:list={["section", recentChanges.length > 0 && "open-source"]}>
-        <div>
-          <h2 class="section-heading">{copy.openSource.heading}</h2>
-          <p class="section-copy">
-            {copy.openSource.copy}
-          </p>
-          <div class="source-links">
-            <Button href={GITHUB_URL} external data-attr="open-source-github">
-              {copy.openSource.starOnGithub}
-            </Button>
-          </div>
-        </div>
-        {
-          recentChanges.length > 0 && (
-            <RepoCard locale={locale} starsLabel={starsLabel} changes={recentChanges} />
-          )
-        }
-      </section>
-
-      <section id="faq" class="section" aria-labelledby="faq-heading">
-        <div class="section-intro">
-          <h2 id="faq-heading" class="section-heading">{copy.faq.heading}</h2>
-        </div>
+      <section id="faq" class="section split" aria-labelledby="faq-heading">
+        <h2 id="faq-heading" class="section-heading">{copy.faq.heading}</h2>
         <div class="home-faq">
           {
             copy.faq.items.map((item) => (
@@ -449,35 +506,15 @@ const structuredData = homeStructuredData({
         </div>
       </section>
 
-      <section class="stats-band">
-        <div>
-          <h2>{copy.cta.heading}</h2>
-          <p>{copy.cta.copy}</p>
-          <GetStartedActions
-            class="cta-actions"
-            copy={copy.hero}
-            desktop
-            placement="cta"
-          />
+      <section class="cta">
+        <div class="cta__bots" aria-hidden="true">
+          {CTA_BOTS.map((bot) => (
+            <img src={`/brand/job-bots/${bot}.webp`} alt="" width="72" height="72" loading="lazy" />
+          ))}
         </div>
-        <div class="stats-grid">
-          {
-            copy.cta.stats.map((stat) => (
-              <div>
-                <div class="stat-value">
-                  {stat.value === "stars"
-                    ? starsLabel
-                    : stat.value === "license"
-                      ? "Apache-2.0"
-                      : stat.value === "openSource"
-                        ? copy.cta.openSourceValue
-                        : copy.cta.selfHostValue}
-                </div>
-                <div class="stat-label">{stat.label}</div>
-              </div>
-            ))
-          }
-        </div>
+        <h2>{copy.cta.heading}</h2>
+        <p>{copy.cta.copy}</p>
+        <GetStartedActions class="cta-actions" copy={copy.hero} desktop placement="cta" />
       </section>
     </main>
 
@@ -604,10 +641,16 @@ const structuredData = homeStructuredData({
     });
     marquee.addEventListener("keydown", (event) => {
       if (event.key !== "ArrowRight" && event.key !== "ArrowLeft") return;
-      const card = marquee.querySelector<HTMLElement>(".testimonial-card");
-      const step = (card?.offsetWidth ?? 280) + 16;
+      const left = marquee.getBoundingClientRect().left;
+      const offsets = [...marquee.querySelectorAll<HTMLElement>(".testimonial-card")].map(
+        (card) => card.getBoundingClientRect().left - left,
+      );
+      const step =
+        event.key === "ArrowRight"
+          ? Math.min(...offsets.filter((delta) => delta > 1))
+          : Math.max(...offsets.filter((delta) => delta < -1));
       event.preventDefault();
-      marquee.scrollLeft += event.key === "ArrowRight" ? step : -step;
+      if (Number.isFinite(step)) marquee.scrollLeft += step;
       offset = normalize(marquee.scrollLeft);
     });
     marquee.addEventListener("focusin", () => {

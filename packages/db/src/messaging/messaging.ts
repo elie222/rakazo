@@ -17,6 +17,8 @@ export interface MessagingIdentityRequest {
   dmThreadId?: string | null;
   /** Platform display name; seeds the synthetic user's name when present. */
   displayName?: string | null;
+  /** Provider-reported inbound timestamp when opening the identity on first contact. */
+  inboundAt?: Date;
 }
 
 export interface ProvisionedMessagingIdentity {
@@ -136,7 +138,9 @@ export async function provisionMessagingIdentity(
       data: {
         provider,
         address,
+        displayName: request.displayName ?? null,
         dmThreadId: request.dmThreadId ?? null,
+        lastInboundAt: request.inboundAt ?? new Date(),
         userId: user.id,
         spaceId,
         botId,
@@ -144,12 +148,18 @@ export async function provisionMessagingIdentity(
     });
   } catch (error) {
     if (!isUniqueViolation(error)) throw error;
-    // A concurrent first-inbound won the (provider, address) race; report its result.
+    // A concurrent first-inbound won the (provider, address) race; advance its window if newer.
     const winner = await prisma.messagingIdentity.findUnique({ where });
     if (!winner) {
       // Same reason as the invalid-address throw above: provider only, never the address.
       throw new Error(`messaging identity for ${provider} vanished after create failed`);
     }
+    await advanceLastInboundAt(
+      prisma,
+      winner.id,
+      winner.lastInboundAt,
+      request.inboundAt ?? new Date(),
+    );
     // The winner's bot can differ from the bot this attempt found or
     // created; pair the result with the winning bot's own thread.
     const winnerThread =
@@ -174,6 +184,31 @@ function titleCase(value: string): string {
   return value ? value[0]!.toUpperCase() + value.slice(1) : value;
 }
 
+/** Advances `lastInboundAt` monotonically without a read-modify-write regression under concurrency. */
+export async function advanceLastInboundAt(
+  db: Pick<PrismaClient, "messagingIdentity">,
+  id: string,
+  observedExisting: Date | null,
+  inboundAt: Date,
+): Promise<void> {
+  if (typeof db.messagingIdentity.updateMany === "function") {
+    await db.messagingIdentity.updateMany({
+      where: {
+        id,
+        OR: [{ lastInboundAt: null }, { lastInboundAt: { lt: inboundAt } }],
+      },
+      data: { lastInboundAt: inboundAt },
+    });
+    return;
+  }
+  if (!observedExisting || inboundAt > observedExisting) {
+    await db.messagingIdentity.update({
+      where: { id },
+      data: { lastInboundAt: inboundAt },
+    });
+  }
+}
+
 export const MESSAGING_LINK_CODE_TTL_MS = 10 * 60 * 1000;
 
 /** No ambiguous glyphs (0/O, 1/I/L, U/V) — the code is typed on a phone. */
@@ -189,7 +224,11 @@ export function formatMessagingLinkCode(code: string): string {
  * attempt; anything else is an ordinary message. Returns the canonical form.
  */
 export function normalizeMessagingLinkCode(text: string): string | null {
-  const normalized = text.toUpperCase().replace(/[\s-]/g, "");
+  // Telegram deep links deliver the code as "/start <code>".
+  const normalized = text
+    .replace(/^\/start(@\w+)?\s+/i, "")
+    .toUpperCase()
+    .replace(/[\s-]/g, "");
   return /^[A-Z0-9]{8}$/.test(normalized) ? normalized : null;
 }
 
@@ -242,7 +281,9 @@ export async function redeemMessagingLinkCode(
     code: string;
     provider: string;
     address: string;
+    displayName?: string | null;
     dmThreadId: string | null;
+    inboundAt?: Date;
     spaceId?: string;
     installationId?: string;
   },
@@ -256,6 +297,7 @@ export async function redeemMessagingLinkCode(
     (await spacePaused(prisma, row.spaceId))
   )
     return null;
+  const inboundAt = request.inboundAt ?? new Date();
   try {
     return await prisma.$transaction(async (tx) => {
       // Single-use: the delete is the claim; a concurrent redemption loses.
@@ -276,15 +318,19 @@ export async function redeemMessagingLinkCode(
             spaceId: row.spaceId,
             dmThreadId: request.dmThreadId,
             installationId: request.installationId ?? null,
+            ...(request.displayName && { displayName: request.displayName }),
           },
         });
+        await advanceLastInboundAt(tx, existing.id, existing.lastInboundAt, inboundAt);
         identityId = existing.id;
       } else {
         const identity = await tx.messagingIdentity.create({
           data: {
             provider: request.provider,
             address: request.address,
+            displayName: request.displayName ?? null,
             dmThreadId: request.dmThreadId,
+            lastInboundAt: inboundAt,
             installationId: request.installationId,
             userId: row.userId,
             spaceId: row.spaceId,
