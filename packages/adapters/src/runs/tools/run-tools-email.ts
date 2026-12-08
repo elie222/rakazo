@@ -271,7 +271,7 @@ async function claimEmailAddress(ctx: RunContext, call: ToolCall) {
 const SEND_RECIPIENTS_MAX = 10;
 const SEND_TEXT_MAX_CHARS = 20_000;
 /** Reference links repeat their address wherever they are used, so the HTML has its own limit. */
-const SEND_HTML_MAX_CHARS = 500_000;
+const SEND_HTML_MAX_CONTENT_CHARS = 500_000;
 const SUBJECT_MAX_CHARS = 500;
 const MAX_REFERENCES = 20;
 
@@ -358,16 +358,19 @@ async function sendEmail(ctx: RunContext, call: ToolCall) {
   if (input.markdown) {
     let formatted: ReturnType<typeof emailHtmlFromMarkdown>;
     try {
-      formatted = emailHtmlFromMarkdown(text, (value) => redactSecrets(value, ctx.secrets));
+      formatted = emailHtmlFromMarkdown(text, {
+        redact: (value) => redactSecrets(value, ctx.secrets),
+        maxChars: SEND_HTML_MAX_CONTENT_CHARS,
+      });
     } catch {
       // Markdown nested deeply enough overflows the renderer's stack.
       return call.finish({ error: "This email can't be formatted. Simplify its Markdown." });
     }
+    if (!formatted) {
+      return call.finish({ error: "The formatted email is too long. Shorten it." });
+    }
     if (redactSecrets(formatted.visibleText, ctx.secrets) !== formatted.visibleText) {
       return call.finish({ error: "The formatted email would show a secret. Don't send it." });
-    }
-    if (formatted.html.length > SEND_HTML_MAX_CHARS) {
-      return call.finish({ error: "The formatted email is too long. Shorten it." });
     }
     html = formatted.html;
   }

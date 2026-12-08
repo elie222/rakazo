@@ -45,7 +45,8 @@ function emailSafe(nodes: readonly RootContent[], redact: Redact): ElementConten
       return alt ? [{ type: "text", value: alt }] : [];
     }
     const children = emailSafe(node.children, redact);
-    if (node.tagName === "a" && !LINK_PROTOCOL.test(String(node.properties.href ?? ""))) {
+    const properties = redactProperties(node.properties, redact);
+    if (node.tagName === "a" && !LINK_PROTOCOL.test(String(properties.href ?? ""))) {
       return children;
     }
     const style = STYLES[node.tagName];
@@ -55,7 +56,7 @@ function emailSafe(nodes: readonly RootContent[], redact: Redact): ElementConten
         properties: {
           // Browsers center a header cell the column left unaligned.
           ...(node.tagName === "th" ? { align: "left" } : {}),
-          ...redactProperties(node.properties, redact),
+          ...properties,
           ...(style ? { style } : {}),
         },
         children,
@@ -64,19 +65,37 @@ function emailSafe(nodes: readonly RootContent[], redact: Redact): ElementConten
   });
 }
 
+/** Text and attribute characters: a reference link's address counts at every use. */
+function contentLength(nodes: readonly RootContent[]): number {
+  let length = 0;
+  for (const node of nodes) {
+    if (node.type === "text") length += node.value.length;
+    if (node.type !== "element") continue;
+    for (const value of Object.values(node.properties)) {
+      for (const item of Array.isArray(value) ? value : [value]) {
+        if (typeof item === "string") length += item.length;
+      }
+    }
+    length += contentLength(node.children);
+  }
+  return length;
+}
+
 /**
  * The HTML part of an email whose text is Markdown, drawn as the chat draws a bot's message.
  * Raw HTML, images and links other than web and mailto addresses stay out, so the email shows
  * only what its plain-text part says. `redact` sees every decoded value, since a character
  * reference spells out what the text itself does not; `visibleText` is what a reader sees, so
- * the caller can check a value that formatting splits across elements.
+ * the caller can check a value that formatting splits across elements. Undefined past
+ * `maxChars` of content, measured before anything is copied out.
  */
 export function emailHtmlFromMarkdown(
   markdown: string,
-  redact: Redact,
-): { html: string; visibleText: string } {
+  { redact, maxChars }: { redact: Redact; maxChars: number },
+): { html: string; visibleText: string } | undefined {
   const mdast = markdownParser.runSync(markdownParser.parse(markdown));
   const root = toHast(mdast as Parameters<typeof toHast>[0]) as Root;
+  if (contentLength(root.children) > maxChars) return undefined;
   const safe: Root = { type: "root", children: emailSafe(root.children, redact) };
   return {
     html: `<!doctype html><html><head><meta charset="utf-8"></head><body style="font-family: Arial, sans-serif; font-size: 14px; line-height: 1.5; color: #1f2328">${toHtml(safe)}</body></html>`,

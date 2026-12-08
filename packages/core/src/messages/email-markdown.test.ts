@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { emailHtmlFromMarkdown as render } from "./email-markdown.js";
 
-const emailHtmlFromMarkdown = (markdown: string) => render(markdown, (value) => value).html;
+const emailHtmlFromMarkdown = (markdown: string) =>
+  render(markdown, { redact: (value) => value, maxChars: 100_000 })?.html ?? "";
 
 describe("emailHtmlFromMarkdown", () => {
   it("draws tables with inline styles and keeps line breaks", () => {

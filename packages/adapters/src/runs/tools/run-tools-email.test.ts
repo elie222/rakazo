@@ -746,6 +746,19 @@ describe("send_email", () => {
     expect(String(send.mock.calls[0]?.[0].html)).not.toContain("hunter2-secret");
   });
 
+  it("drops a link that redaction leaves without a web or mail address", async () => {
+    const { call, send } = sendRun({ secrets: ["https://shop.test/k"] });
+
+    await call({
+      to: ["a@shop.test"],
+      subject: "Link",
+      text: "[site](&#104;ttps://shop.test/k)",
+      markdown: true,
+    });
+
+    expect(String(send.mock.calls[0]?.[0].html)).not.toContain("<a ");
+  });
+
   it("refuses formatted email that would show a secret split by formatting", async () => {
     const { call, send } = sendRun();
 
