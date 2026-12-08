@@ -4,7 +4,6 @@ import {
   GraphileJobPublisher,
   registeredDeploymentMessagingCodecs,
 } from "@rakazo/adapters";
-import { ClientError } from "@rakazo/core";
 import type { AdminCommand, AdminContext, AdminResult } from "./admin-command.js";
 import { AdminCommandError } from "./admin-command.js";
 
@@ -71,11 +70,6 @@ function adminAdapterContext(operationId: string, signal: AbortSignal): AdapterC
     userId: "operator",
     signal,
   };
-}
-
-function asCommandError(error: unknown): never {
-  if (error instanceof ClientError) throw new AdminCommandError(error.message);
-  throw error;
 }
 
 async function readStdinJson(): Promise<unknown> {
@@ -147,14 +141,12 @@ export async function messagingSet(
   }
   const ownedJobs = options.jobs ? undefined : jobsFor(context);
   try {
-    const summary = await settings
-      .save(
-        provider,
-        payload,
-        adminAdapterContext(`admin.messaging.set:${provider}`, context.signal),
-        options.jobs ?? ownedJobs!.jobs,
-      )
-      .catch(asCommandError);
+    const summary = await settings.save(
+      provider,
+      payload,
+      adminAdapterContext(`admin.messaging.set:${provider}`, context.signal),
+      options.jobs ?? ownedJobs!.jobs,
+    );
     return {
       text: `Saved ${formatSummary(summary)}`,
       json: { connection: summary },
@@ -176,17 +168,15 @@ export async function messagingToggle(
   const settings = options.settings ?? settingsFor(context);
   const ownedJobs = options.jobs ? undefined : jobsFor(context);
   try {
-    const result = await settings
-      .setEnabled(
-        provider,
-        enabled,
-        adminAdapterContext(
-          `admin.messaging.${enabled ? "enable" : "pause"}:${provider}`,
-          context.signal,
-        ),
-        options.jobs ?? ownedJobs!.jobs,
-      )
-      .catch(asCommandError);
+    const result = await settings.setEnabled(
+      provider,
+      enabled,
+      adminAdapterContext(
+        `admin.messaging.${enabled ? "enable" : "pause"}:${provider}`,
+        context.signal,
+      ),
+      options.jobs ?? ownedJobs!.jobs,
+    );
     const note = enabled
       ? "API webhooks and worker outbound sends are active on this line."
       : "API webhooks now refuse traffic and worker pending sends stay held until re-enabled.";
@@ -210,9 +200,7 @@ export async function messagingRemove(
   const settings = options.settings ?? settingsFor(context);
   const ownedJobs = options.jobs ? undefined : jobsFor(context);
   try {
-    const removed = await settings
-      .remove(provider, options.jobs ?? ownedJobs!.jobs)
-      .catch(asCommandError);
+    const removed = await settings.remove(provider, options.jobs ?? ownedJobs!.jobs);
     return {
       text: removed
         ? `Removed deployment messaging configuration for ${provider}.`
