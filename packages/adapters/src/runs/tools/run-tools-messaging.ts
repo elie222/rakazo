@@ -38,9 +38,14 @@ import {
 } from "../lifecycle/user-progress.js";
 import type { ToolCall, ToolHandlers } from "./run-tool-gate.js";
 import type { AttachmentBlock } from "./run-tools-files.js";
-import { FILE_NOT_READABLE, readWorkspaceFile, saveWorkspaceFile } from "./run-tools-files.js";
+import {
+  FILE_NOT_READABLE,
+  FILE_TOO_LARGE,
+  readWorkspaceFile,
+  saveWorkspaceFile,
+} from "./run-tools-files.js";
 
-const ZIP_HELPS = new Set([FILE_NOT_READABLE, "unsupported attachment type"]);
+const ZIP_HELPS = new Set([FILE_NOT_READABLE, FILE_TOO_LARGE, "unsupported attachment type"]);
 
 /** `recipientId` is the bot the files were prepared for; delivery must go to that same bot. */
 type SentFiles = { files: AttachmentBlock[]; sharedPaths: string[]; recipientId?: string };

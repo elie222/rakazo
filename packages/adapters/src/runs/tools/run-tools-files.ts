@@ -1,6 +1,10 @@
 import path from "node:path";
 import type { ComputerFile } from "@rakazo/adapter-kit";
-import { SandboxFileTooLargeError, SecretStoreUnavailableError } from "@rakazo/adapter-kit";
+import {
+  isSandboxProviderOutage,
+  SandboxFileTooLargeError,
+  SecretStoreUnavailableError,
+} from "@rakazo/adapter-kit";
 import type { MessageBlock } from "@rakazo/contracts";
 import { ATTACHMENT_MAX_BYTES, ProductItemSchema, ProductsInputSchema } from "@rakazo/contracts";
 import {
@@ -414,6 +418,7 @@ export const fileTools: ToolHandlers = {
 
 /** Read a file from this bot's computer that can become an attachment, without saving it. */
 export const FILE_NOT_READABLE = "file not found or unreadable";
+export const FILE_TOO_LARGE = "file is too large to attach";
 
 export async function readWorkspaceFile(
   ctx: RunContext,
@@ -432,7 +437,8 @@ export async function readWorkspaceFile(
       { maxBytes: deps.maxUploadSizeBytes ?? ATTACHMENT_MAX_BYTES },
     );
   } catch (error) {
-    if (error instanceof SandboxFileTooLargeError) return { error: "file is too large to attach" };
+    if (isSandboxProviderOutage(error)) throw error;
+    if (error instanceof SandboxFileTooLargeError) return { error: FILE_TOO_LARGE };
     return { error: FILE_NOT_READABLE };
   }
   if (!inferAttachmentMimeType(filePath)) return { error: "unsupported attachment type" };
