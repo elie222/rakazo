@@ -340,6 +340,26 @@ export async function unshareBotTemplate(prisma: PrismaClient, actor: Actor, bot
 const LIST_SHARES_PAGE_SIZE = 200;
 const LIST_SHARES_MAX_BATCHES = 10;
 
+type ShareKeysetCursor = { ts: Date; id: string };
+
+function encodeShareCursor(row: BotTemplateShareRow, status: BotTemplateShareStatus): string {
+  const ts = status === "pending" ? row.createdAt : (row.reviewedAt ?? row.createdAt);
+  return `${ts.toISOString()}|${row.id}`;
+}
+
+function decodeShareCursor(cursor: string): ShareKeysetCursor {
+  const sep = cursor.indexOf("|");
+  if (sep <= 0 || sep === cursor.length - 1) {
+    throw new ClientError("BAD_REQUEST", "Invalid pagination cursor.");
+  }
+  const ts = new Date(cursor.slice(0, sep));
+  const id = cursor.slice(sep + 1);
+  if (Number.isNaN(ts.getTime()) || !id) {
+    throw new ClientError("BAD_REQUEST", "Invalid pagination cursor.");
+  }
+  return { ts, id };
+}
+
 export async function listBotTemplateShares(
   prisma: PrismaClient,
   status: BotTemplateShareStatus,
@@ -350,24 +370,40 @@ export async function listBotTemplateShares(
       ? [{ createdAt: "asc" as const }, { id: "asc" as const }]
       : [{ reviewedAt: "desc" as const }, { id: "asc" as const }];
   const results: BotTemplateShare[] = [];
-  let cursorId = cursor;
+  let keyset = cursor ? decodeShareCursor(cursor) : undefined;
+  let lastCursor: string | null = null;
   let hasMore = false;
   for (
     let batch = 0;
     batch < LIST_SHARES_MAX_BATCHES && results.length < LIST_SHARES_PAGE_SIZE;
     batch += 1
   ) {
+    const cursorWhere = keyset
+      ? status === "pending"
+        ? {
+            OR: [{ createdAt: { gt: keyset.ts } }, { createdAt: keyset.ts, id: { gt: keyset.id } }],
+          }
+        : {
+            OR: [
+              { reviewedAt: { lt: keyset.ts } },
+              { reviewedAt: keyset.ts, id: { gt: keyset.id } },
+            ],
+          }
+      : {};
     const rows = await prisma.botTemplateShare.findMany({
-      where: { status },
+      where: { status, ...cursorWhere },
       orderBy,
       take: LIST_SHARES_PAGE_SIZE + 1,
-      ...(cursorId ? { cursor: { id: cursorId }, skip: 1 } : {}),
     });
     const pageHasMore = rows.length > LIST_SHARES_PAGE_SIZE;
     const pageRows = pageHasMore ? rows.slice(0, LIST_SHARES_PAGE_SIZE) : rows;
     for (const row of pageRows) {
       const parsed = readable([row], shareDto)[0];
-      cursorId = row.id;
+      lastCursor = encodeShareCursor(row, status);
+      keyset = {
+        ts: status === "pending" ? row.createdAt : (row.reviewedAt ?? row.createdAt),
+        id: row.id,
+      };
       if (parsed) {
         results.push(parsed);
         if (results.length >= LIST_SHARES_PAGE_SIZE) {
@@ -385,7 +421,7 @@ export async function listBotTemplateShares(
   }
   return {
     items: results,
-    nextCursor: hasMore && cursorId ? cursorId : null,
+    nextCursor: hasMore ? lastCursor : null,
   };
 }
 

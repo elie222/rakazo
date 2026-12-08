@@ -100,13 +100,13 @@ export const botsRpc = {
       .input(
         z.object({
           status: BotTemplateShareStatusSchema.default("pending"),
-          cursor: Id.optional(),
+          cursor: z.string().min(1).max(200).optional(),
         }),
       )
       .output(
         z.object({
           items: z.array(BotTemplateShareSchema),
-          nextCursor: Id.nullable(),
+          nextCursor: z.string().min(1).max(200).nullable(),
         }),
       ),
     /** Admins only. */
