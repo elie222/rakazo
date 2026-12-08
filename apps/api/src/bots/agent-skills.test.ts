@@ -349,6 +349,7 @@ describe("personal skill attachments", () => {
     expect(await read()).toMatchObject({ files: [file.path, "references/keep.txt"].sort() });
     expect(await read(file.path)).toEqual({
       name: "Review",
+      source: "user",
       file: file.path,
       content: file.content,
     });
