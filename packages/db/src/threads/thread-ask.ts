@@ -523,7 +523,6 @@ async function commitAnswerRunInput(
       }
     }
   } else if (dismissed) {
-    // Nothing is stored and a held texted code goes; request_secret returns the dismissal.
     await tx.secret.deleteMany({ where: { kind: runCodeOfferKind(input.runId) } });
     await tx.externalEffect.updateMany({
       where: secretRequest,
