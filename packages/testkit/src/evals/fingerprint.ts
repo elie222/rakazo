@@ -88,17 +88,23 @@ export function modelSettings(connection: ModelConnectInput) {
 }
 
 /**
- * The packages a bot run executes: what its tools do and return, and how its history and context
- * are built. Apps and other packages are left out, so a web or mobile change keeps stored trials.
+ * The packages a bot run executes: what its tools do and return, how their arguments are read, and
+ * how history and context are built. Apps, the eval harness and other packages are left out, so a
+ * web or mobile change keeps stored trials.
  */
-const RUNTIME_SOURCE_GLOBS = ["adapters", "adapter-kit", "core", "memory"].map(
+const RUNTIME_SOURCE_GLOBS = ["adapters", "adapter-kit", "contracts", "core", "db", "memory"].map(
   (pkg) => `packages/${pkg}/src/**/*`,
 );
-const TEST_FILE = /\.(?:test|test-support)(?:\.[a-z]+)*$/;
+const TEST_FILE = /[.-](?:test|test-support)(?:\.[a-z]+)*$/;
 
 /** Hashes the runtime source, so a change to a tool's handler invalidates stored trials. */
 export function runtimeSourceVersion(root: string): string {
-  const files = globSync(RUNTIME_SOURCE_GLOBS, { cwd: root, withFileTypes: true })
+  const files = globSync(RUNTIME_SOURCE_GLOBS, {
+    cwd: root,
+    withFileTypes: true,
+    // The generated database client is rebuilt from the schema, which the database code follows.
+    exclude: (entry) => entry.name === "generated",
+  })
     .filter((entry) => entry.isFile() && !TEST_FILE.test(entry.name))
     .map((entry) => path.relative(root, path.join(entry.parentPath, entry.name)))
     .map((file) => file.split(path.sep).join("/"))

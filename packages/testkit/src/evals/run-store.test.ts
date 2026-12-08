@@ -131,6 +131,8 @@ describe("run fingerprint", () => {
         "packages/adapters/src/runs/tools/run-tools-files.test.ts",
         "packages/adapters/src/runs/tools/run-tools-files.postgres.test.ts",
         "packages/core/src/primitives/async.test-support.ts",
+        "packages/adapters/src/computers/sandbox/sandbox-test-support.ts",
+        "packages/db/src/generated/client.ts",
       ])
         write(file, "changed");
       expect(runtimeSourceVersion(root)).toBe(base);
@@ -139,6 +141,8 @@ describe("run fingerprint", () => {
         ["packages/adapters/src/runs/tools/run-tools-files.prompt.ts", "Attach any file."],
         ["packages/core/src/runs/action-approval.ts", "deny();"],
         ["packages/memory/src/index.ts", "remember();"],
+        ["packages/contracts/src/files.ts", "maxBytes: 10;"],
+        ["packages/db/src/history/search.ts", "orderBy: 'asc';"],
       ] as const) {
         const before = runtimeSourceVersion(root);
         write(file, text);
