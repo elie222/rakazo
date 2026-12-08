@@ -116,7 +116,7 @@ function createDeps(
           where,
         }: {
           where: {
-            botId?: string;
+            botId_userId?: { botId: string };
             id?: string;
             provider_address?: { provider: string; address: string };
           };
@@ -129,8 +129,9 @@ function createDeps(
             if (where.provider_address.address === "+15551111111") return requesterIdentity;
             return null;
           }
-          if (where.botId === "bot-2" || where.id === "mi-2") return targetIdentity;
-          if (where.botId === "bot-1" || where.id === "mi-1") return requesterIdentity;
+          const botId = where.botId_userId?.botId;
+          if (botId === "bot-2" || where.id === "mi-2") return targetIdentity;
+          if (botId === "bot-1" || where.id === "mi-1") return requesterIdentity;
           return null;
         },
       ),
@@ -421,12 +422,16 @@ describe("messageConnectedAgent", () => {
     const refused = { ok: false, error: "that agent is not available" };
 
     const already = createDeps({ connection });
-    const target = await already.prisma.bot.findUnique({ where: { id: "bot-2" } });
-    already.prisma.bot.findUnique.mockResolvedValue({
-      ...target!,
-      conversationMode: "private",
-    } as never);
-    expect(await messageConnectedAgent(already, run, sender, input)).toEqual(refused);
+    const findBot = already.prisma.bot.findUnique.getMockImplementation()!;
+    already.prisma.bot.findUnique.mockImplementation((async (args: { where: { id: string } }) => {
+      const bot = await findBot(args as never);
+      return args.where.id === "bot-2" ? { ...bot!, conversationMode: "private" } : bot;
+    }) as never);
+    // An already private target is refused before anything is read about the connection.
+    expect(await messageConnectedAgent(already, run, sender, input)).toEqual({
+      ok: false,
+      error: "no agent can be reached at that address",
+    });
 
     const switched = createDeps({ connection, targetModeInsideTx: "private" });
     expect(await messageConnectedAgent(switched, run, sender, input)).toEqual(refused);

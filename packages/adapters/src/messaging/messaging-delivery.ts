@@ -20,12 +20,14 @@ import {
   CrossSpaceCommunicationBlockedError,
   createThreadMessageInTransaction,
   crossSpaceCommunicationAllowed,
+  isPrivateBot,
   JsonColumnMismatchError,
   readJsonColumn,
   readMessageBlocks,
   reportJsonColumnOnce,
   runAsSystem,
   SpaceDeletionInProgressError,
+  sharedBotMessagingIdentity,
   storedMessageBlocks,
   THREAD_LOCK_TRANSACTION_OPTIONS,
 } from "@rakazo/db";
@@ -81,7 +83,7 @@ export class MessagingDelivery extends MessagingOutboundQueue {
         where: { id: runId },
         include: {
           sourceMessage: true,
-          bot: { select: { name: true } },
+          bot: { select: { name: true, conversationMode: true } },
           thread: {
             select: { memberUserId: true, externalConversation: { select: { botId: true } } },
           },
@@ -243,21 +245,22 @@ export class MessagingDelivery extends MessagingOutboundQueue {
       botId: string;
       userId: string;
       status: string;
-      thread?: { memberUserId?: string | null } | null;
+      bot: { conversationMode: string };
+      thread: { memberUserId: string | null };
     },
     progress: boolean,
     onlyAsks = false,
     unsolicited = false,
   ): Promise<OutboundLane | undefined> {
+    // The linked DM is one person's chat: the owner's for a shared chat, the member's for their
+    // private chat. Another member's run on this bot, such as a reply to their message_bot, stays
+    // in the app instead of reaching that person's chat app.
+    const member = run.thread.memberUserId;
+    if (!member && isPrivateBot(run.bot)) return undefined;
     const identity = await this.deps.prisma.messagingIdentity.findUnique({
-      where: { botId: run.botId },
+      where: { botId_userId: { botId: run.botId, userId: member ?? run.userId } },
     });
-    // The linked DM is one person's chat. In a shared Space another member's run on this bot, such
-    // as a reply to their message_bot, stays in the app instead of reaching that person's chat app.
     if (!identity || identity.userId !== run.userId) return undefined;
-    // Another member's private chat with the bot never reaches the linked person's chat app.
-    const member = run.thread?.memberUserId;
-    if (member && member !== identity.userId) return undefined;
     const platform = await this.resolvePlatform(identity.provider);
     if (unsolicited && platform?.capabilities.replyOnly) return undefined;
     const messages = await this.deps.prisma.message.findMany({
@@ -347,7 +350,7 @@ export class MessagingDelivery extends MessagingOutboundQueue {
     channelBlock: Extract<MessageBlock, { kind: "channel_message" }>,
   ): Promise<OutboundLane | undefined> {
     const { prisma } = this.deps;
-    const identity = await prisma.messagingIdentity.findUnique({ where: { botId: run.botId } });
+    const identity = await sharedBotMessagingIdentity(prisma, run.botId);
     // A deactivated person's bot neither posts to the group nor reaches its other bots.
     if (!identity || (await accountDeactivated(prisma, identity.userId))) return undefined;
     const channel = await prisma.messagingChannel.findUnique({
@@ -440,6 +443,12 @@ export class MessagingDelivery extends MessagingOutboundQueue {
           where: { id: peer.identityId! },
         });
         if (!peerIdentity || (await accountDeactivated(prisma, peerIdentity.userId))) continue;
+        const peerBot = await prisma.bot.findUnique({
+          where: { id: peerIdentity.botId },
+          select: { name: true, userId: true },
+        });
+        // Group posts reach the bot's owner alone; a member's link reaches only their own chat.
+        if (peerBot?.userId !== peerIdentity.userId) continue;
         if (!(await crossSpaceCommunicationAllowed(prisma, identity.botId, peerIdentity.botId)))
           continue;
         // A private bot takes the post in its linked owner's own chat, as a direct message.
@@ -450,10 +459,6 @@ export class MessagingDelivery extends MessagingOutboundQueue {
         };
         const firstThread = await linkedChatThread(prisma, linked);
         if (!firstThread) continue;
-        const peerBot = await prisma.bot.findUnique({
-          where: { id: peerIdentity.botId },
-          select: { name: true },
-        });
         const block: MessageBlock = {
           kind: "channel_message",
           provider: identity.provider,
@@ -465,15 +470,18 @@ export class MessagingDelivery extends MessagingOutboundQueue {
           hop,
         };
         const clientNonce = `messaging-peer:${message.id}:${peerIdentity.botId}`;
-        const mentioned = peerBot?.name
-          ? new RegExp(`@${escapeRegExp(peerBot.name)}\\b`, "i").test(text)
-          : false;
+        const mentioned = new RegExp(`@${escapeRegExp(peerBot.name)}\\b`, "i").test(text);
         const stillLinked = async (tx: Prisma.TransactionClient, threadId: string) => {
           if (!(await isLinkedChat(tx, { ...linked, threadId }))) throw new OwnerChatMovedError();
         };
-        const deliver = async (peerThreadId: string, allowRetry: boolean): Promise<void> => {
+        const deliver = async (
+          peerThread: { id: string; memberUserId: string | null },
+          allowRetry: boolean,
+        ): Promise<void> => {
+          const peerThreadId = peerThread.id;
           try {
-            if (mentioned && !botMessageHopExhausted(hop)) {
+            // A private chat's answer stays in the app, never the group, so a mention is context.
+            if (mentioned && !peerThread.memberUserId && !botMessageHopExhausted(hop)) {
               const sent = await events
                 .sendUserMessage({
                   spaceId: peerIdentity.spaceId,
@@ -537,10 +545,10 @@ export class MessagingDelivery extends MessagingOutboundQueue {
             // Moved again during the retry: fail so the job delivers it once the chat settles.
             if (!(error instanceof OwnerChatMovedError) || !allowRetry) throw error;
             const moved = await linkedChatThread(prisma, linked);
-            if (moved) await deliver(moved.id, false);
+            if (moved) await deliver(moved, false);
           }
         };
-        await deliver(firstThread.id, true);
+        await deliver(firstThread, true);
       }
     }
   }
