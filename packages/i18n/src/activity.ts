@@ -37,15 +37,8 @@ export function runStatusLabel(status: RunActivityRow["status"]): string {
 
 /** What a run is about: its prompt, or who sent the agent message that started it. */
 export function activityPreview(run: RunActivityRow): string {
-  const text = activityPreviewText(
+  return activityPreviewText(
     run,
     i18n.locale ? (message, values) => i18n._({ ...message, values }) : undefined,
   );
-  const route =
-    run.browserEgressRoute === "desktop"
-      ? t`Approved sites via paired computer`
-      : run.browserEgressRoute === "cloud"
-        ? t`Browsing through cloud`
-        : "";
-  return [route, text].filter(Boolean).join(" · ");
 }

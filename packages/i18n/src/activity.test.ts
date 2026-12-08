@@ -8,6 +8,7 @@ import {
   routineRunLateLabel,
   runStatusLabel,
 } from "./activity";
+import { activityPreviewText } from "./activity-preview.js";
 
 function german() {
   i18n.load("de", germanMessages);
@@ -102,6 +103,19 @@ describe("activityPreview", () => {
     expect(activityPreview({ ...run, promptSnippet: "" })).toBe("");
     expect(activityPreview({ ...run, trigger: "user", agentMessage: null })).toBe(
       "Maya asked: Ready",
+    );
+  });
+
+  it("gives the shared preview the selected route, including for Exact", () => {
+    const run = {
+      trigger: "routine",
+      agentMessage: null,
+      promptSnippet: "Check listings",
+      browserEgressRoute: "desktop",
+    } as const;
+    expect(activityPreviewText(run)).toBe("Approved sites via paired computer · Check listings");
+    expect(activityPreviewText({ ...run, promptSnippet: "", browserEgressRoute: "cloud" })).toBe(
+      "Browsing through cloud",
     );
   });
 });

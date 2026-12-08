@@ -10,7 +10,7 @@ const CONNECT_DEADLINE_MS = 5_000;
 
 type Address = { address: string; family: number };
 
-/** Resolves once and dials the checked address. TLS stays between Chromium and the site. */
+/** Resolves once and dials only checked addresses. TLS stays between Chromium and the site. */
 export async function connectBrowserEgressDestination(
   requested: string,
   approvedHosts: ReadonlySet<string>,
@@ -24,10 +24,19 @@ export async function connectBrowserEgressDestination(
   const addresses = await withAbort(resolve(hostname), deadlineSignal(DNS_DEADLINE_MS, signal));
   if (!allowsPublicAddresses(addresses)) throw new Error("Site address is not public");
 
-  const address = addresses.find(({ family }) => family === 4) ?? addresses[0]!;
   const deadline = deadlineSignal(CONNECT_DEADLINE_MS, signal);
   deadline.throwIfAborted();
-  const socket = connect({ host: address.address, port: 443, family: address.family });
+  const first = addresses[0]!;
+  const socket = connect({
+    host: hostname,
+    port: 443,
+    autoSelectFamily: true,
+    // Node can try each address, and the lookup cannot resolve the hostname a second time.
+    lookup: (_host, options, callback) => {
+      if (options.all) callback(null, addresses);
+      else callback(null, first.address, first.family);
+    },
+  });
   try {
     await once(socket, "connect", { signal: deadline });
     return socket;

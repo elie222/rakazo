@@ -14,6 +14,8 @@ const messages = {
   },
   request: /* i18n */ { id: "SFTQZK", message: "{name} asked" },
   requestWithText: /* i18n */ { id: "hQPzc7", message: "{name} asked: {text}" },
+  desktopRoute: /* i18n */ { id: "FrKJfi", message: "Approved sites via paired computer" },
+  cloudRoute: /* i18n */ { id: "x0qTMJ", message: "Browsing through cloud" },
 };
 
 type PreviewMessage = { id: string; message: string };
@@ -25,9 +27,22 @@ const englishPreview: TranslatePreview = ({ message }, values) =>
 
 /** The same preview feeds the run row and its text filter on every client. */
 export function activityPreviewText(
-  run: Pick<RunActivityRow, "trigger" | "promptSnippet" | "agentMessage">,
+  run: Pick<RunActivityRow, "trigger" | "promptSnippet" | "agentMessage" | "browserEgressRoute">,
   translate = englishPreview,
 ): string {
+  const prompt = promptPreview(run, translate);
+  if (!run.browserEgressRoute) return prompt;
+  const route = translate(
+    run.browserEgressRoute === "desktop" ? messages.desktopRoute : messages.cloudRoute,
+    {},
+  );
+  return prompt ? `${route} · ${prompt}` : route;
+}
+
+function promptPreview(
+  run: Pick<RunActivityRow, "trigger" | "promptSnippet" | "agentMessage">,
+  translate: TranslatePreview,
+) {
   if (run.trigger !== "bot_message" || !run.agentMessage) return run.promptSnippet;
   if (run.agentMessage.kind === "unknown") return translate(messages.unknown, {});
   const name = run.agentMessage.fromBotName.trim() || translate(messages.fallbackName, {});

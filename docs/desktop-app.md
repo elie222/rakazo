@@ -57,7 +57,7 @@ In the desktop app, open the bot’s **Settings** and choose **Browser routing**
 available for a bot with **Own computer** in a private Space on an HTTPS server with paired
 devices. Enter the exact website hostnames to approve and confirm them in the native prompt.
 
-The bot and its browser still run on the bot’s computer. Approved HTTPS sites use the paired
+The bot and its browser still run on the bot’s computer. Approved HTTPS sites on port 443 use the paired
 computer’s network connection when the computer is online at the start of a run and the browser
 image supports routing. If the paired computer is unavailable at startup, the browser uses its
 usual cloud connection. Activity shows the selected browser route. If the connection drops

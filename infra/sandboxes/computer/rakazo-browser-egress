@@ -117,7 +117,8 @@ def launch(config, marker):
         route = json.loads(config)
         pac = (
             "function FindProxyForURL(url, host) {"
-            f"if (/^(https|wss):/.test(url) && {json.dumps(route['hosts'])}.indexOf(host) >= 0)"
+            r"if (/^(https|wss):\/\/[^/:]+(:443)?(\/|$)/.test(url)"
+            f" && {json.dumps(route['hosts'])}.indexOf(host) >= 0)"
             f"return 'PROXY 127.0.0.1:{int(port)}';"
             "return 'DIRECT';}"
         )
