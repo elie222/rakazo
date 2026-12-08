@@ -109,6 +109,42 @@ describe("read_file with a suspended computer", () => {
   });
 });
 
+describe("attach_file with a path it cannot read", () => {
+  const attach = (path: string, mode = "personal") =>
+    fileTools.attach_file!(
+      {
+        bot: { id: "bot-1" },
+        run: { id: "run-1", spaceId: "space-1", trigger: "user" },
+        thread: { id: "thread-1" },
+        computer: { mode, get: async () => ({}) },
+        context: { signal: new AbortController().signal },
+        deps: {
+          artifacts: {},
+          events: { append: async () => undefined },
+          sandbox: {
+            readFile: async () => {
+              throw new Error("missing");
+            },
+          },
+        },
+        secrets: [],
+      } as unknown as RunContext,
+      { name: "attach_file", args: { path }, finish: async (result: unknown) => result } as never,
+    );
+
+  it("says an absolute path outside the home cannot be attached", async () => {
+    await expect(attach("/tmp/report.pdf")).resolves.toMatchObject({
+      error: expect.stringContaining("is outside your home (/home/rakazo)"),
+    });
+  });
+
+  it("says a missing relative path starts at the bot's own home", async () => {
+    await expect(attach("out/report.pdf", "team")).resolves.toMatchObject({
+      error: expect.stringContaining("not found in your home (/home/rakazo/bots/bot-1)"),
+    });
+  });
+});
+
 vi.mock("../assembly/run-messages.js", async (original) => ({
   ...(await original<typeof RunMessagesModule>()),
   publishMessage: vi.fn(),

@@ -47,6 +47,7 @@ vi.mock("../../bots/group-post.js", () => ({
   postToGroup: mocks.postToGroup,
 }));
 vi.mock("./run-tools-files.js", () => ({
+  FILE_NOT_READABLE: "file not found or unreadable",
   readWorkspaceFile: mocks.readWorkspaceFile,
   saveWorkspaceFile: mocks.saveWorkspaceFile,
 }));

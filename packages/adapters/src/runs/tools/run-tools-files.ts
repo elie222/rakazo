@@ -23,7 +23,12 @@ import {
   resolveDuplicateEffectGate,
   uncertainEffectResult,
 } from "../../approvals/approval-effect.js";
-import { resolveBotWorkspacePath } from "../../computers/screens/computer-support.js";
+import { COMPUTER_IMAGE_WORKSPACE } from "../../computers/sandbox/exec-computer.js";
+import {
+  outsideWorkspaceHome,
+  resolveBotWorkspacePath,
+  teamBotWorkspaceDirectory,
+} from "../../computers/screens/computer-support.js";
 import {
   generateMediaFromTool,
   MEDIA_JOB_KIND,
@@ -52,6 +57,7 @@ import { textContentArg } from "../turn/tool-text.js";
 import { readStoppedRunFile } from "./run-stopped-file.js";
 import type { ToolCall, ToolHandlers } from "./run-tool-gate.js";
 import { captureBotScreen, recordComputerAction } from "./run-tools-computer.js";
+import { attachFileNotFoundError, attachFileOutsideHomeError } from "./run-tools-files.prompt.js";
 
 export type AttachmentBlock = Extract<MessageBlock, { kind: "image" | "file" }>;
 
@@ -343,7 +349,11 @@ export const fileTools: ToolHandlers = {
         bytes = observation.image;
       } else {
         const read = await readWorkspaceFile(ctx, call, filePath);
-        if ("error" in read) return fail(read.error);
+        if ("error" in read) {
+          return fail(
+            read.error === FILE_NOT_READABLE ? attachableHomeError(ctx, filePath) : read.error,
+          );
+        }
         bytes = read.bytes;
       }
       // Background runs post no message (publishMessage drops attachment blocks).
@@ -404,6 +414,8 @@ export const fileTools: ToolHandlers = {
 };
 
 /** Read a file from this bot's computer that can become an attachment, without saving it. */
+export const FILE_NOT_READABLE = "file not found or unreadable";
+
 export async function readWorkspaceFile(
   ctx: RunContext,
   call: ToolCall,
@@ -421,7 +433,7 @@ export async function readWorkspaceFile(
       { maxBytes: deps.maxUploadSizeBytes ?? ATTACHMENT_MAX_BYTES },
     );
   } catch {
-    return { error: "file not found or unreadable" };
+    return { error: FILE_NOT_READABLE };
   }
   if (!inferAttachmentMimeType(filePath)) return { error: "unsupported attachment type" };
   return { bytes };
@@ -492,4 +504,16 @@ export async function saveWorkspaceFile(
       onAttached,
     },
   );
+}
+
+function attachableHomeError(ctx: RunContext, filePath: string): string {
+  const host = ctx.computer.hostEnvironment;
+  if (host) return attachFileNotFoundError(filePath, host.home);
+  const home =
+    ctx.computer.mode === "team"
+      ? path.posix.join(COMPUTER_IMAGE_WORKSPACE, teamBotWorkspaceDirectory(ctx.bot.id))
+      : COMPUTER_IMAGE_WORKSPACE;
+  return outsideWorkspaceHome(filePath)
+    ? attachFileOutsideHomeError(filePath, home)
+    : attachFileNotFoundError(filePath, home);
 }
