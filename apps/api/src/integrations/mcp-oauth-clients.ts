@@ -479,7 +479,7 @@ type PreparedMcpOAuthClient = {
 };
 
 /** Checks a new saved client and writes its secret, ahead of the transaction that saves its row. */
-async function prepareMcpOAuthClient(
+export async function prepareMcpOAuthClient(
   deps: Pick<RouterDeps, "secrets" | "remoteConnectors" | "env">,
   actor: Actor,
   draft: McpOAuthClientCreateInput,

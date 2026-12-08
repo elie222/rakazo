@@ -867,6 +867,40 @@ describe.skipIf(!enabled)("MCP server accounts (PostgreSQL)", () => {
         endpoint: "https://files.example.test/mcp",
       });
     }));
+  it("refuses moving a server whose account a Space the member doesn't own allows", async () => {
+    const config = {
+      slug: "maps",
+      name: "Maps",
+      transport: "streamable_http" as const,
+      endpoint: "https://maps.example.test/mcp",
+      headers: {},
+    };
+    const { maps, team } = await runAsTenant(actor, async () => {
+      const maps = await client().mcp.servers.create(config);
+      return { maps, team: await client().mcp.servers.addAccount({ id: maps.id, name: "Team" }) };
+    });
+    // Only the account is allowed there, and it would move with its server.
+    await runAsSystem("limit the other Space's tools", () =>
+      prisma.spacePolicy.create({
+        data: { spaceId: otherSpaceId, restrictTools: true, allowedTools: [`mcp:${team.id}`] },
+      }),
+    );
+    try {
+      const moved = { ...config, endpoint: "https://elsewhere.example.test/mcp" };
+      await expect(
+        runAsTenant(actor, () => client().mcp.servers.update({ id: maps.id, config: moved })),
+      ).rejects.toThrow("This Space's owner hasn't allowed this tool");
+      const kept = await runAsSystem("read the account", () =>
+        prisma.mcpServer.findUniqueOrThrow({ where: { id: team.id } }),
+      );
+      expect(kept.endpoint).toBe(config.endpoint);
+    } finally {
+      await runAsSystem("lift the other Space's limit", () =>
+        prisma.spacePolicy.delete({ where: { spaceId: otherSpaceId } }),
+      );
+    }
+  });
+
   it("keeps an account's credential when it cannot be read, and moves an account added since", () =>
     runAsTenant(actor, async () => {
       const rpc = client();
