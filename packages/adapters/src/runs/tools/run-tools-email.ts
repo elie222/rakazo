@@ -5,6 +5,7 @@ import {
   BotEmailRecipientSchema,
 } from "@rakazo/contracts";
 import { attachmentComputerPath, matchesSearchQuery, redactSecrets } from "@rakazo/core";
+import { emailHtmlFromMarkdown } from "@rakazo/core/email-markdown";
 import {
   claimBotEmailName,
   contentEncryptionOf,
@@ -269,6 +270,8 @@ async function claimEmailAddress(ctx: RunContext, call: ToolCall) {
 
 const SEND_RECIPIENTS_MAX = 10;
 const SEND_TEXT_MAX_CHARS = 20_000;
+/** Reference links repeat their address wherever they are used, so the HTML has its own limit. */
+const SEND_HTML_MAX_CONTENT_CHARS = 500_000;
 const SUBJECT_MAX_CHARS = 500;
 const MAX_REFERENCES = 20;
 
@@ -281,6 +284,7 @@ const SendEmailSchema = z
     cc: Recipients.optional(),
     subject: z.string().trim().max(SUBJECT_MAX_CHARS).optional(),
     text: z.string().trim().min(1).max(SEND_TEXT_MAX_CHARS),
+    markdown: z.boolean().optional(),
     inReplyTo: z.string().trim().min(1).max(100).optional(),
   })
   .strict();
@@ -349,6 +353,27 @@ async function sendEmail(ctx: RunContext, call: ToolCall) {
   const text = redactSecrets(input.text, ctx.secrets);
   if (text.length > SEND_TEXT_MAX_CHARS) {
     return call.finish({ error: "The email is too long once secrets are removed. Shorten it." });
+  }
+  let html: string | undefined;
+  if (input.markdown) {
+    let formatted: ReturnType<typeof emailHtmlFromMarkdown>;
+    try {
+      formatted = emailHtmlFromMarkdown(text, {
+        redact: (value) => redactSecrets(value, ctx.secrets),
+        maxChars: SEND_HTML_MAX_CONTENT_CHARS,
+      });
+    } catch (error) {
+      // Markdown nested deeply enough overflows the renderer's stack.
+      if (!(error instanceof RangeError)) throw error;
+      return call.finish({ error: "This email can't be formatted. Simplify its Markdown." });
+    }
+    if (!formatted) {
+      return call.finish({ error: "The formatted email is too long. Shorten it." });
+    }
+    if (redactSecrets(formatted.visibleText, ctx.secrets) !== formatted.visibleText) {
+      return call.finish({ error: "The formatted email would show a secret. Don't send it." });
+    }
+    html = formatted.html;
   }
   // A reply to mail the bot sent answers what that one answered: its own ID is the provider's.
   const parent = original?.messageId ?? original?.references.at(-1);
@@ -425,6 +450,7 @@ async function sendEmail(ctx: RunContext, call: ToolCall) {
       ...(cc.length ? { cc } : {}),
       subject,
       text,
+      ...(html ? { html } : {}),
       ...(parent ? { headers: { "In-Reply-To": parent, References: references.join(" ") } } : {}),
     });
   } catch (error) {
