@@ -963,7 +963,9 @@ export class BoatSandboxProvider extends LinuxDesktopSandbox implements SandboxP
       return await send();
     } catch (error) {
       if (!notRunning(error)) {
-        if (boatRetryableRefusal(error)) throw new SandboxUnavailableError({ cause: error });
+        if (error instanceof BoatApiError && error.retryable) {
+          throw new SandboxUnavailableError({ cause: error });
+        }
         throw error;
       }
       await this.wake(sandbox, signal);
@@ -971,7 +973,10 @@ export class BoatSandboxProvider extends LinuxDesktopSandbox implements SandboxP
         return await send();
       } catch (retryError) {
         // Boat reported the machine up, then refused again; a later attempt finds it settled.
-        if (notRunning(retryError) || boatRetryableRefusal(retryError)) {
+        if (
+          notRunning(retryError) ||
+          (retryError instanceof BoatApiError && retryError.retryable)
+        ) {
           throw new SandboxUnavailableError({ cause: retryError });
         }
         throw retryError;

@@ -2523,6 +2523,29 @@ describe("BoatSandboxProvider", () => {
     expect(fetchMock).toHaveBeenCalledOnce();
   });
 
+  it("falls back to a signed download when the artifact route exhausts retryable 502s", async () => {
+    const read = FakeBoatApi.prototype.artifactRaw;
+    const artifactRaw = vi.spyOn(FakeBoatApi.prototype, "artifactRaw");
+    const { api, provider, computer } = await boat();
+    api.files(computer.id).set("/home/user/rakazo-home/report.pdf", {
+      content: Buffer.from("slow but small"),
+      executable: false,
+    });
+    artifactRaw.mockImplementation(async function (this: FakeBoatApi, request) {
+      if (request.path.endsWith("/report.pdf")) {
+        throw boatError(502, "sandbox_direct_failed", "sandbox_restoring", { retryable: true });
+      }
+      return read.call(this, request);
+    });
+    const fetchMock = vi.mocked(globalThis.fetch);
+
+    const content = await provider.readFile(computer, "report.pdf", context);
+
+    expect(Buffer.from(content).toString()).toBe("slow but small");
+    expect(artifactRaw.mock.calls.length).toBeGreaterThan(1);
+    expect(fetchMock).toHaveBeenCalledOnce();
+  });
+
   it("reports a command Boat's proxy timed out as an unresponsive sandbox without resending it", async () => {
     const run = vi.spyOn(FakeBoatApi.prototype, "command");
     const { provider, computer } = await boat();
