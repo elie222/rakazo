@@ -10,6 +10,7 @@ import {
 } from "../api/api";
 import { saveApiBase } from "../api/api-server";
 import { normalizeApiBase, probeApiBase } from "../api/endpoint";
+import { savedServers } from "../api/saved-servers";
 import { serverHeaders } from "../api/server-headers";
 import {
   currentSessionGeneration,
@@ -19,11 +20,21 @@ import {
 } from "../api/session";
 import { authResponseErrorText, sessionSaveErrorText } from "../api/user-error";
 
-async function revokeStrandedToken(apiBase: string, token: string): Promise<void> {
+function headersForServer(apiBase: string): Record<string, string> {
+  const active = serverHeaders(apiBase);
+  if (Object.keys(active).length > 0) return active;
+  return savedServers().find((entry) => entry.apiBase === apiBase)?.headers ?? {};
+}
+
+async function revokeStrandedToken(
+  apiBase: string,
+  token: string,
+  headers: Record<string, string> = {},
+): Promise<void> {
   const revocation: PendingSignOut = {
     apiBase,
     token,
-    headers: {},
+    headers,
     recordedAt: Date.now(),
   };
   void deliverSignOutRecord(revocation, await savePendingSignOut(revocation));
@@ -43,13 +54,13 @@ export async function pairWithDesktopServer(input: {
   }
   if (input.signal?.aborted) throw new Error(t`Could not continue`);
 
-  const targetHeaders = serverHeaders(normalized.url);
+  const targetHeaders = headersForServer(normalized.url);
   const probed = await probeApiBase(normalized.url, fetch, targetHeaders);
   if (!probed.ok) throw new Error(probed.error);
   if (input.signal?.aborted) throw new Error(t`Could not continue`);
 
-  const exchangeHeaders =
-    Object.keys(serverHeaders(probed.url)).length > 0 ? serverHeaders(probed.url) : targetHeaders;
+  const probedHeaders = headersForServer(probed.url);
+  const exchangeHeaders = Object.keys(probedHeaders).length > 0 ? probedHeaders : targetHeaders;
   const { response, body, invalidJson } = await fetchMobileJson<unknown>(
     `${probed.url}/api/auth/phone-pairing/exchange`,
     {
@@ -58,6 +69,7 @@ export async function pairWithDesktopServer(input: {
       redirect: "error",
       signal: input.signal,
       headers: {
+        ...exchangeHeaders,
         "content-type": "application/json",
         origin: "rakazo://",
       },
@@ -66,8 +78,15 @@ export async function pairWithDesktopServer(input: {
         deviceName: input.deviceName ?? "Phone",
       }),
     },
-    exchangeHeaders,
+    {},
+    probed.url,
   );
+  if (
+    response.redirected ||
+    (response.url && new URL(response.url).origin !== new URL(probed.url).origin)
+  ) {
+    throw new Error(t`Could not pair with that computer`);
+  }
   if (!response.ok || invalidJson) {
     throw new Error(
       authResponseErrorText(
@@ -82,7 +101,7 @@ export async function pairWithDesktopServer(input: {
   if (!token) throw new Error(t`Pairing did not return a session`);
 
   if (input.signal?.aborted) {
-    await revokeStrandedToken(probed.url, token);
+    await revokeStrandedToken(probed.url, token, exchangeHeaders);
     throw new Error(t`Could not continue`);
   }
 
@@ -91,16 +110,16 @@ export async function pairWithDesktopServer(input: {
   const previousToken = await snapshotSessionToken();
   const switched = await saveApiBase(probed.url, exchangeHeaders, null);
   if (!switched.ok) {
-    await revokeStrandedToken(probed.url, token);
+    await revokeStrandedToken(probed.url, token, exchangeHeaders);
     throw new Error(switched.error);
   }
 
   const generation = currentSessionGeneration();
-  const restorePreviousSession = async () => {
+  const restorePreviousSession = async (expectedGeneration: number) => {
     if (
       endpointChangeInProgress() ||
       currentApiBase() !== probed.url ||
-      currentSessionGeneration() !== generation
+      currentSessionGeneration() !== expectedGeneration
     ) {
       return;
     }
@@ -118,7 +137,9 @@ export async function pairWithDesktopServer(input: {
     !endpointChangeInProgress();
 
   let saved = false;
+  let saveAttempted = false;
   if (stillOwnsEndpoint()) {
+    saveAttempted = true;
     try {
       await saveSessionToken(token);
       saved =
@@ -126,14 +147,14 @@ export async function pairWithDesktopServer(input: {
         currentApiBase() === probed.url &&
         currentSessionGeneration() === generation + 1;
     } catch (error) {
-      await revokeStrandedToken(probed.url, token);
-      await restorePreviousSession();
+      await revokeStrandedToken(probed.url, token, exchangeHeaders);
+      await restorePreviousSession(generation + 1);
       throw new Error(sessionSaveErrorText(error));
     }
   }
   if (!saved) {
-    await revokeStrandedToken(probed.url, token);
-    await restorePreviousSession();
+    await revokeStrandedToken(probed.url, token, exchangeHeaders);
+    await restorePreviousSession(saveAttempted ? generation + 1 : generation);
     throw new Error(t`Could not continue`);
   }
 
