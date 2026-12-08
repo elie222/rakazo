@@ -100,12 +100,13 @@ export function editMemory(
 
 /** Quoted wording, such as an approved title or subject line, that `before` held and `after` does not. */
 function droppedQuotes(before: string, after: string): string[] {
-  const kept = normalized(after).toLowerCase();
+  const entries = after.split("\n").map((line) => normalized(line).toLowerCase());
   // Single quotes are left out: they double as apostrophes.
   const quotes = before.split("\n").flatMap((line) => line.match(/["“][^"“”]+["”]/g) ?? []);
-  return [...new Set(quotes)].filter(
-    (quote) => !holdsWords(kept, normalized(quote.slice(1, -1)).toLowerCase()),
-  );
+  return [...new Set(quotes)].filter((quote) => {
+    const words = normalized(quote.slice(1, -1)).toLowerCase();
+    return words !== "" && !entries.some((entry) => holdsWords(entry, words));
+  });
 }
 
 /** Whether `words` appears in `text` as whole words, so "art" is not found in "partial". */

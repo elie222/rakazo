@@ -159,6 +159,19 @@ describe("remembering in another private memory document", () => {
     );
   });
 
+  it("never reads the archive, which only people see, and saves to the index instead", async () => {
+    const { memory } = remember(
+      { path: "ARCHIVE.md", operations: [{ action: "add", content: "Likes tea" }] },
+      [{ path: "MEMORY.md", content: "", revision: 1 }],
+    );
+    await vi.waitFor(() => expect(memory.commit).toHaveBeenCalled());
+    expect(memory.read).not.toHaveBeenCalledWith(
+      expect.objectContaining({ path: "ARCHIVE.md" }),
+      expect.anything(),
+    );
+    expect(memory.commit).toHaveBeenCalledWith(expect.objectContaining({ path: "MEMORY.md" }), {});
+  });
+
   it("edits the Space's shared memory again after a concurrent save", async () => {
     const { memory, result } = remember(
       { shared: true, operations: [{ action: "add", content: "Invoices go to Dana." }] },

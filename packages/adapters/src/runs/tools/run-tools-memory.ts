@@ -3,6 +3,7 @@ import {
   HistoryReadInputSchema,
   HistorySearchInputSchema,
   isDeletableMemoryDocument,
+  MEMORY_ARCHIVE_PATH,
   MEMORY_INDEX_PATH,
   MEMORY_SUGGESTION_MAX_LENGTH,
 } from "@rakazo/contracts";
@@ -37,6 +38,7 @@ import { notifyMemorySuggestion } from "../lifecycle/run-notifications.js";
 import { argsError } from "../turn/tool-args.js";
 import type { ToolCall, ToolHandlers } from "./run-tool-gate.js";
 import {
+  DROPPED_WORDING_NOTE,
   PRIVATE_BOT_MEMORY_REFUSAL,
   PRIVATE_CHAT_SHARED_MEMORY_REFUSAL,
 } from "./run-tools-memory.prompt.js";
@@ -162,7 +164,9 @@ export const memoryTools: ToolHandlers = {
     // A save may edit any document the memory already has, such as an imported one. A path it
     // does not have means the index: a save never creates a document, so models cannot
     // invent file names to get past the size cap.
-    const requested = parsed.data.path?.trim() || MEMORY_INDEX_PATH;
+    // The archive is for people only, so a save never reads or edits it.
+    const named = parsed.data.path?.trim();
+    const requested = named && named !== MEMORY_ARCHIVE_PATH ? named : MEMORY_INDEX_PATH;
     const read = (path: string) => deps.memory.read({ ...owner, path }, context);
     // A concurrent save changes the revision, so re-read and apply the edit again.
     for (let attempt = 1; ; attempt += 1) {
@@ -184,8 +188,7 @@ export const memoryTools: ToolHandlers = {
         // Trimming a log can delete the only record of a choice still in effect.
         ...(dropped && {
           dropped,
-          droppedNote:
-            "This document no longer holds this quoted wording. If any of it still holds and is not kept elsewhere, save it again as it now stands.",
+          droppedNote: DROPPED_WORDING_NOTE,
         }),
       };
       if (content === (existing?.content ?? "")) return call.finish(result);

@@ -3,3 +3,6 @@ export const PRIVATE_CHAT_SHARED_MEMORY_REFUSAL =
 
 export const PRIVATE_BOT_MEMORY_REFUSAL =
   "Only this bot's creator or a Space owner can change its memory.";
+
+export const DROPPED_WORDING_NOTE =
+  "This document no longer holds this quoted wording. If any of it still holds and is not kept elsewhere, save it again as it now stands.";

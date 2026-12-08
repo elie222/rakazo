@@ -335,6 +335,20 @@ describe("editMemory", () => {
     });
   });
 
+  it("finds kept wording only inside one entry, not across two", () => {
+    const log = 'Subject "Ready in one click".\nShips in one\nclick to buy.\n';
+    expect(editMemory(log, [remove("Subject")])).toEqual({
+      content: "Ships in one\nclick to buy.\n",
+      dropped: ['"Ready in one click"'],
+    });
+  });
+
+  it("finishes and names nothing for a quote of only spaces", () => {
+    expect(editMemory('Columns split on " ".\nKeep.\n', [remove("Columns")])).toEqual({
+      content: "Keep.\n",
+    });
+  });
+
   it("applies every operation or none", () => {
     const result = editMemory(memory, [add("Works at Combient."), remove("Paris")]);
     expect(result).toMatchObject({
