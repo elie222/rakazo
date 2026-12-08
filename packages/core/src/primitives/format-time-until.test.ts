@@ -14,3 +14,8 @@ it("is empty for an unknown time and never counts below a minute", () => {
   expect(formatTimeUntil(null, "en", now)).toBe("");
   expect(formatTimeUntil(at(-5), "en", now)).toBe("1m");
 });
+
+it("omits a zero second unit on exact hours and days", () => {
+  expect(formatTimeUntil(at(120), "en", now)).toBe("2h");
+  expect(formatTimeUntil(at(24 * 60), "en", now)).toBe("1d");
+});
