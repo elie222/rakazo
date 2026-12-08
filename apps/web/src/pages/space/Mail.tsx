@@ -310,7 +310,7 @@ export function MailPage() {
         const openDetail = selectedThreadId ? threadDetailQuery.data : null;
         if (openDetail) {
           const lastMsg = openDetail.messages[openDetail.messages.length - 1];
-          const isArchived = openDetail.messages.some((m) => Boolean(m.archivedAt));
+          const isArchived = openDetail.messages.every((m) => Boolean(m.archivedAt));
           event.preventDefault();
           stateMutation.run({
             mailboxId: openDetail.mailboxId,
@@ -349,6 +349,13 @@ export function MailPage() {
       }
 
       if (event.key === "Enter" || event.key === "o") {
+        if (
+          event.key === "Enter" &&
+          event.target instanceof HTMLElement &&
+          event.target.closest("button, a, [role='button'], [role='menuitem']")
+        ) {
+          return;
+        }
         if (clampedFocusIndex < 0) return;
         event.preventDefault();
         const item = threads[clampedFocusIndex];

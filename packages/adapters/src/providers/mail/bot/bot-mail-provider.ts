@@ -778,6 +778,9 @@ export class BotMailProvider implements MailProvider {
       idempotencyKey: draft.idempotencyKey,
     });
     if (!outcome.ok) {
+      if (outcome.code === "send_failed") {
+        throw new Error(outcome.message);
+      }
       const status =
         outcome.code === "forbidden"
           ? "FORBIDDEN"

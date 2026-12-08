@@ -50,7 +50,14 @@ END $$;
 
 ALTER TABLE "email_labels" ENABLE ROW LEVEL SECURITY;
 CREATE POLICY "email_labels_tenant" ON "email_labels"
-    USING ("spaceId" = NULLIF(current_setting('app.space_id', true), ''));
+    USING (
+      "spaceId" = NULLIF(current_setting('app.space_id', true), '')
+      AND EXISTS (
+        SELECT 1 FROM "bots" b
+        WHERE b."id" = "email_labels"."botId"
+          AND b."spaceId" = "email_labels"."spaceId"
+      )
+    );
 CREATE POLICY "email_labels_system" ON "email_labels"
     USING ((SELECT app_rls_bypass()));
 

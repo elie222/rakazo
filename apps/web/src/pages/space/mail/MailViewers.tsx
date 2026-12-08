@@ -89,7 +89,16 @@ export function ThreadViewer({
   const [replyText, setReplyText] = useState("");
   const latest = detail.messages.at(-1);
   const lastInbound = [...detail.messages].reverse().find((m) => !m.sent);
-  const replyToAddress = lastInbound?.fromAddress ?? latest?.to[0] ?? "";
+  const defaultReplyTarget = {
+    address: lastInbound?.fromAddress ?? latest?.to[0] ?? "",
+    inReplyToMessageId: lastInbound?.id ?? latest?.id,
+  };
+  const [lockedTarget, setLockedTarget] = useState<{
+    address: string;
+    inReplyToMessageId: string | undefined;
+  } | null>(null);
+  const activeReplyTarget = lockedTarget ?? defaultReplyTarget;
+  const replyToAddress = activeReplyTarget.address;
   const isArchived = detail.messages.every((m) => m.archivedAt !== null);
   const hasUnread = detail.messages.some((m) => !m.sent && m.readAt === null);
   const currentLabelIds = new Set(detail.labels.map((l) => l.id));
@@ -98,13 +107,14 @@ export function ThreadViewer({
     save: (text: string, client) =>
       client.mail.send({
         mailboxId: detail.mailboxId,
-        to: [replyToAddress],
+        to: [activeReplyTarget.address],
         text,
-        inReplyToMessageId: lastInbound?.id ?? latest?.id,
+        inReplyToMessageId: activeReplyTarget.inReplyToMessageId,
       }),
     failed: t`Couldn't send reply`,
     onSaved: () => {
       setReplyText("");
+      setLockedTarget(null);
       toast.success(t`Reply sent`);
       onSent();
     },
@@ -221,12 +231,17 @@ export function ThreadViewer({
           >
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0">
-                <p className="truncate text-body font-medium text-foreground">
-                  {message.fromName || message.fromAddress}
+                <p className="flex flex-wrap items-center gap-1.5 text-body font-medium text-foreground">
+                  <span className="truncate">{message.fromName || message.fromAddress}</span>
                   {message.fromName ? (
-                    <span className="ms-1.5 text-label font-normal text-muted-foreground">
+                    <span className="truncate text-label font-normal text-muted-foreground">
                       {message.fromAddress}
                     </span>
+                  ) : null}
+                  {!message.sent && !message.verified ? (
+                    <Badge variant="outline">
+                      <Trans>Unverified</Trans>
+                    </Badge>
                   ) : null}
                 </p>
                 <p className="truncate text-caption text-muted-foreground">
@@ -272,7 +287,15 @@ export function ThreadViewer({
               ref={replyInputRef}
               rows={3}
               value={replyText}
-              onChange={(event) => setReplyText(event.target.value)}
+              onChange={(event) => {
+                const next = event.target.value;
+                setReplyText(next);
+                if (!next) {
+                  setLockedTarget(null);
+                } else if (!lockedTarget) {
+                  setLockedTarget(defaultReplyTarget);
+                }
+              }}
               placeholder={t`Reply to ${replyToAddress}…`}
             />
             <div className="flex justify-end">
