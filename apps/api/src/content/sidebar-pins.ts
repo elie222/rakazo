@@ -5,6 +5,13 @@ import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
 import { isUniqueViolation, signalPage } from "@rakazo/db";
 
 const POSITION_STEP = 1024;
+export const MAX_SIDEBAR_PINS = 200;
+
+export class SidebarPinLimitError extends ClientError {
+  constructor() {
+    super("BAD_REQUEST", `At most ${MAX_SIDEBAR_PINS} sidebar pins are allowed`);
+  }
+}
 
 const pinSelect = {
   id: true,
@@ -93,13 +100,15 @@ export async function pinSidebarPage(
   events?: ThreadEvents,
 ): Promise<SidebarPin> {
   await requireSpaceMembership(prisma, actor);
-  const page = await prisma.page.findFirst({
-    where: { id: pageId, spaceId: actor.spaceId, userId: actor.userId },
-    select: { id: true, pinnedAt: true },
-  });
-  if (!page) throw new SidebarPinNotFoundError();
 
   const created = await prisma.$transaction(async (tx) => {
+    const [page] = await tx.$queryRaw<Array<{ id: string; pinnedAt: Date | null }>>`
+      SELECT "id", "pinnedAt" FROM "pages"
+      WHERE "id" = ${pageId} AND "spaceId" = ${actor.spaceId} AND "userId" = ${actor.userId}
+      FOR UPDATE
+    `;
+    if (!page) throw new SidebarPinNotFoundError();
+
     const existing = await tx.sidebarPin.findUnique({
       where: { userId_pageId: { userId: actor.userId, pageId: page.id } },
       select: pinSelect,
@@ -111,6 +120,10 @@ export async function pinSidebarPage(
       }
       return existing;
     }
+    const count = await tx.sidebarPin.count({
+      where: { spaceId: actor.spaceId, userId: actor.userId },
+    });
+    if (count >= MAX_SIDEBAR_PINS) throw new SidebarPinLimitError();
     const last = await tx.sidebarPin.findFirst({
       where: { spaceId: actor.spaceId, userId: actor.userId },
       orderBy: { position: "desc" },
@@ -142,7 +155,7 @@ export async function pinSidebarPage(
     return row;
   });
 
-  await publishPinsChanged(prisma, events, actor, page.id);
+  await publishPinsChanged(prisma, events, actor, pageId);
   const pin = toSidebarPin(created);
   if (!pin) throw new SidebarPinNotFoundError();
   return pin;
@@ -156,6 +169,11 @@ export async function unpinSidebarPage(
 ): Promise<{ ok: true }> {
   await requireSpaceMembership(prisma, actor);
   const removed = await prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`
+      SELECT "id" FROM "pages"
+      WHERE "id" = ${pageId} AND "spaceId" = ${actor.spaceId} AND "userId" = ${actor.userId}
+      FOR UPDATE
+    `;
     const deleted = await tx.sidebarPin.deleteMany({
       where: { spaceId: actor.spaceId, userId: actor.userId, pageId },
     });

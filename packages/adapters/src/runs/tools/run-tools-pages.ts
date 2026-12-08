@@ -247,6 +247,9 @@ export async function holdSharedPageSave(
     ...(parsedTitle
       ? [`Title: ${redactSecrets(parsedTitle.data, ctx.secrets).slice(0, PAGE_TITLE_MAX_LENGTH)}`]
       : []),
+    ...(typeof args.pin === "boolean"
+      ? [args.pin ? "Sidebar: pin page" : "Sidebar: unpin page"]
+      : []),
     ...changedLines(current, proposed.source),
     ...Object.entries(
       await pageImageSourceLabels(ctx, pageImagesNamedIn(sources, proposed.source)),
@@ -296,6 +299,7 @@ async function savePage(ctx: RunContext, call: ToolCall) {
   }
   const appIcon = parseAppIcon(args);
   if (typeof appIcon === "string") return { error: appIcon, unchanged: true };
+  const pin = typeof args.pin === "boolean" ? args.pin : undefined;
 
   const page = pageId
     ? await deps.prisma.page.findFirst({
@@ -318,11 +322,59 @@ async function savePage(ctx: RunContext, call: ToolCall) {
   const current = currentVersion?.source ?? "";
   const previousImages = currentVersion ? pageVersionImages(currentVersion, "reject") : {};
 
-  if (page && !hasSource && !hasEdits && !title && !hasImages && Object.keys(appIcon).length) {
-    await deps.prisma.page.update({ where: { id: page.id }, data: appIcon });
-    if (deps.events?.publishSpaceChange)
-      await bestEffort("signal page icon", signalPage(deps.prisma, deps.events, page.id));
-    return { pageId: page.id, ...appIcon };
+  if (
+    page &&
+    !hasSource &&
+    !hasEdits &&
+    !title &&
+    !hasImages &&
+    (Object.keys(appIcon).length > 0 || pin !== undefined)
+  ) {
+    await deps.prisma.$transaction(async (tx) => {
+      await tx.page.update({
+        where: { id: page.id },
+        data: {
+          ...appIcon,
+          // compat-shim(after v0.21.0): dual-write Page.pinnedAt alongside SidebarPin.
+          ...(pin === undefined ? {} : { pinnedAt: pin ? new Date() : null }),
+        },
+      });
+      if (pin === true) {
+        const existingPin = await tx.sidebarPin.findUnique({
+          where: { userId_pageId: { userId: run.userId, pageId: page.id } },
+          select: { id: true },
+        });
+        if (!existingPin) {
+          const last = await tx.sidebarPin.findFirst({
+            where: { spaceId: run.spaceId, userId: run.userId },
+            orderBy: { position: "desc" },
+            select: { position: true },
+          });
+          await tx.sidebarPin.create({
+            data: {
+              spaceId: run.spaceId,
+              userId: run.userId,
+              pageId: page.id,
+              position: (last?.position ?? 0) + 1024,
+            },
+          });
+        }
+      } else if (pin === false) {
+        await tx.sidebarPin.deleteMany({
+          where: { spaceId: run.spaceId, userId: run.userId, pageId: page.id },
+        });
+      }
+    });
+    if (deps.events?.publishSpaceChange) {
+      await bestEffort("signal page update", signalPage(deps.prisma, deps.events, page.id));
+      if (pin !== undefined) {
+        await bestEffort(
+          "signal sidebar pins",
+          deps.events.publishSpaceChange(run.spaceId, "pins"),
+        );
+      }
+    }
+    return { pageId: page.id, ...appIcon, ...(pin === undefined ? {} : { pinned: pin }) };
   }
   if (page && !hasSource && !hasEdits && !title && !hasImages) {
     // The stored source may hold outside text an earlier run put in the page, so reading it
@@ -387,7 +439,6 @@ async function savePage(ctx: RunContext, call: ToolCall) {
     return { error: "File storage is unavailable, so pictures cannot be saved.", unchanged: true };
   const { staged, discard } = await stagePageImages(ctx, page?.id, prepared.images);
 
-  const pin = typeof args.pin === "boolean" ? args.pin : undefined;
   const unapproved =
     page !== null &&
     !call.bypassApproval &&

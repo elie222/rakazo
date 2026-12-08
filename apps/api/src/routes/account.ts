@@ -310,10 +310,15 @@ export function accountRoutes(ctx: RouterContext) {
         };
         if (input.timezone !== undefined) {
           // The routines that took the account zone keep their local schedule in the new
-          // one, and the other fields commit in the same save. The move's row lock still
-          // waits for any bot creation holding the user row, so no new bot is missed below.
-          await changeUserTimezone(deps, userId, input.timezone, baseData);
-          if (updatingLabs) await updateUserLabs();
+          // one, and the other fields (including labs) commit in the same save. The move's
+          // row lock still waits for any bot creation holding the user row, so no new bot is missed below.
+          await changeUserTimezone(
+            deps,
+            userId,
+            input.timezone,
+            baseData,
+            updatingLabs ? computeNextLabs : undefined,
+          );
         } else if (updatingLabs) {
           await updateUserLabs();
         } else {

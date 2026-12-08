@@ -51,7 +51,7 @@ import { useUnreadJumpPills } from "../components/inbox/unread-jump-overlay";
 import { currentApiBase } from "../lib/api/api";
 import { selectSpace } from "../lib/api/api-server";
 import type { MobileBot, MobileGroup } from "../lib/api/mobile-types";
-import { useRosterSignals } from "../lib/api/roster-signals";
+import { useRosterSignals, useSpaceChanges } from "../lib/api/roster-signals";
 import { savedServers } from "../lib/api/saved-servers";
 import { otherAccounts, showsServerTitle } from "../lib/api/server-menu";
 import {
@@ -302,6 +302,7 @@ function Home({ embedded, onSelectSpace, onShareSelect }: InboxPaneProps & { emb
   // the chat route owns focus.
   const inboxShown = hasSession && (embedded || isFocused);
   useRosterSignals(loadBots, inboxShown);
+  useSpaceChanges("preferences", loadBots, inboxShown);
   useEffect(() => onInboxChanged(() => void refreshBots().catch(() => undefined)), [refreshBots]);
 
   const archivedCount = useArchivedCount(me?.spaceId, hasSession);
@@ -819,7 +820,7 @@ function Home({ embedded, onSelectSpace, onShareSelect }: InboxPaneProps & { emb
   // Folds are saved per account, so wait for it before offering them.
   const activityView = !onShareSelect && activityMode && Boolean(userId);
   const showActivity = activityView && !showLoadFailure;
-  const showPins = !activityView && !showLoadFailure && hasPinnedPages;
+  const showPins = !onShareSelect && !activityView && !showLoadFailure && hasPinnedPages;
   const rows = activityView || showLoadFailure ? [] : listData;
   const hasListHeader = Boolean(inlineError || spaceRecoveryId || showActivity || showPins);
   const listHeader = (

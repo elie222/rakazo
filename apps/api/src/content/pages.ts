@@ -41,6 +41,7 @@ import {
   signalPageUsers,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
+import { MAX_SIDEBAR_PINS, SidebarPinLimitError } from "./sidebar-pins.js";
 
 const PAGE_SHARE_SECRET_KIND = "page_share";
 const DEFAULT_LIST_LIMIT = 30;
@@ -287,51 +288,68 @@ export async function pinPage(
   pinned: boolean,
   events?: ThreadEvents,
 ) {
-  const row = await requirePage(prisma, actor, pageId);
-  if ((row.pinnedAt !== null) === pinned) return pageSummary(row);
-  const updated = pageSummary(
-    await stillThere(
-      prisma.$transaction(async (tx) => {
-        // compat-shim(after v0.21.0): dual-write Page.pinnedAt alongside SidebarPin.
-        const nextPage = await tx.page.update({
-          where: { id: pageId },
-          data: { pinnedAt: pinned ? new Date() : null },
-          select: summarySelect,
+  await requirePage(prisma, actor, pageId);
+  const {
+    page: nextPage,
+    pageChanged,
+    pinsChanged,
+  } = await stillThere(
+    prisma.$transaction(async (tx) => {
+      const current = await tx.page.findUniqueOrThrow({
+        where: { id: pageId },
+        select: summarySelect,
+      });
+      const needsPageUpdate = (current.pinnedAt !== null) !== pinned;
+      // compat-shim(after v0.21.0): dual-write Page.pinnedAt alongside SidebarPin.
+      const savedPage = needsPageUpdate
+        ? await tx.page.update({
+            where: { id: pageId },
+            data: { pinnedAt: pinned ? new Date() : null },
+            select: summarySelect,
+          })
+        : current;
+      let pinMutated = false;
+      if (pinned) {
+        const existing = await tx.sidebarPin.findUnique({
+          where: { userId_pageId: { userId: actor.userId, pageId } },
+          select: { id: true },
         });
-        if (pinned) {
-          const existing = await tx.sidebarPin.findUnique({
-            where: { userId_pageId: { userId: actor.userId, pageId } },
-            select: { id: true },
+        if (!existing) {
+          const count = await tx.sidebarPin.count({
+            where: { spaceId: actor.spaceId, userId: actor.userId },
           });
-          if (!existing) {
-            const last = await tx.sidebarPin.findFirst({
-              where: { spaceId: actor.spaceId, userId: actor.userId },
-              orderBy: { position: "desc" },
-              select: { position: true },
-            });
-            await tx.sidebarPin.create({
-              data: {
-                spaceId: actor.spaceId,
-                userId: actor.userId,
-                pageId,
-                position: (last?.position ?? 0) + 1024,
-              },
-            });
+          if (count >= MAX_SIDEBAR_PINS) {
+            throw new SidebarPinLimitError();
           }
-        } else {
-          await tx.sidebarPin.deleteMany({
-            where: { spaceId: actor.spaceId, userId: actor.userId, pageId },
+          const last = await tx.sidebarPin.findFirst({
+            where: { spaceId: actor.spaceId, userId: actor.userId },
+            orderBy: { position: "desc" },
+            select: { position: true },
           });
+          await tx.sidebarPin.create({
+            data: {
+              spaceId: actor.spaceId,
+              userId: actor.userId,
+              pageId,
+              position: (last?.position ?? 0) + 1024,
+            },
+          });
+          pinMutated = true;
         }
-        return nextPage;
-      }),
-    ),
+      } else {
+        const deleted = await tx.sidebarPin.deleteMany({
+          where: { spaceId: actor.spaceId, userId: actor.userId, pageId },
+        });
+        pinMutated = deleted.count > 0;
+      }
+      return { page: savedPage, pageChanged: needsPageUpdate, pinsChanged: pinMutated };
+    }),
   );
   if (events) {
-    await signalPage(prisma, events, pageId);
-    await events.publishSpaceChange?.(actor.spaceId, "pins");
+    if (pageChanged) await signalPage(prisma, events, pageId);
+    if (pinsChanged) await events.publishSpaceChange?.(actor.spaceId, "pins");
   }
-  return updated;
+  return pageSummary(nextPage);
 }
 
 export class PageShareConflictError extends ClientError {

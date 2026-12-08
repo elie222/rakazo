@@ -26,10 +26,12 @@ describe("pinPage realtime signal", () => {
     };
     const tx = {
       page: {
+        findUniqueOrThrow: vi.fn(async () => row),
         update: vi.fn(async () => ({ ...row, pinnedAt: new Date(1000) })),
       },
       sidebarPin: {
         findUnique: vi.fn(async () => null),
+        count: vi.fn(async () => 0),
         findFirst: vi.fn(async () => null),
         create: vi.fn(async () => ({ id: "pin-1" })),
         deleteMany: vi.fn(async () => ({ count: 0 })),

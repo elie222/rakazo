@@ -9,7 +9,7 @@ import {
 } from "@rakazo/ui-web";
 import { useQuery } from "@tanstack/react-query";
 import { FileText, PinOff } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { IconTooltip } from "../../../components/IconTooltip";
 import { PAGE_PARAM } from "../../../lib/pages/pages";
 import type { SpaceQueries } from "../../../lib/query/query";
@@ -36,6 +36,7 @@ export function SidebarPins({
   const { t } = useLingui();
   const [draggedId, setDraggedId] = useState<string | null>(null);
   const [dropId, setDropId] = useState<string | null>(null);
+  const editVersionRef = useRef(0);
   const query = useQuery({ ...queries.pins.list.queryOptions(), enabled });
   const pins = query.data ?? [];
 
@@ -53,12 +54,17 @@ export function SidebarPins({
 
   const onUnpin = (pageId: string) => {
     const key = queries.pins.list.queryKey();
+    const version = ++editVersionRef.current;
     const previous = queryClient.getQueryData(key);
     queryClient.setQueryData(key, (current) => current?.filter((pin) => pin.pageId !== pageId));
     void bestEffort(
       "unpin sidebar page",
       rpc.pins.unpin({ pageId }).catch((error) => {
-        queryClient.setQueryData(key, previous);
+        if (editVersionRef.current === version) {
+          queryClient.setQueryData(key, previous);
+        } else {
+          void queryClient.invalidateQueries({ queryKey: key });
+        }
         throw error;
       }),
     );
@@ -66,6 +72,7 @@ export function SidebarPins({
 
   const onReorder = (pinIds: string[]) => {
     const key = queries.pins.list.queryKey();
+    const version = ++editVersionRef.current;
     const previous = queryClient.getQueryData(key);
     if (previous) {
       const byId = new Map(previous.map((pin) => [pin.id, pin]));
@@ -79,9 +86,15 @@ export function SidebarPins({
       "reorder sidebar pins",
       rpc.pins
         .reorder({ pinIds })
-        .then((next) => queryClient.setQueryData(key, next))
+        .then((next) => {
+          if (editVersionRef.current === version) queryClient.setQueryData(key, next);
+        })
         .catch((error) => {
-          queryClient.setQueryData(key, previous);
+          if (editVersionRef.current === version) {
+            queryClient.setQueryData(key, previous);
+          } else {
+            void queryClient.invalidateQueries({ queryKey: key });
+          }
           throw error;
         }),
     );
