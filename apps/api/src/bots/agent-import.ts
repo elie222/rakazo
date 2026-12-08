@@ -57,9 +57,11 @@ import {
   appendEventInTransaction,
   assertToolAllowed,
   availableInSpace,
+  BotCreationLockedError,
   createThreadMessageInTransaction,
   isUniqueViolation,
   JsonColumnMismatchError,
+  mayCreateBots,
   mcpServerToolKeys,
   readJsonColumn,
   reportJsonColumnOnce,
@@ -559,6 +561,8 @@ export async function writeImportedBot<PreparedKey>(
     services.routineNextRunAt(routine);
   }
 
+  // A Space that bars members from creating bots refuses before any key or secret is stored.
+  if (!(await mayCreateBots(services.prisma, actor))) throw new BotCreationLockedError();
   // A key for the chosen model's provider is checked against that model too.
   const preparedKeys: PreparedKey[] = [];
   for (const key of keys) {

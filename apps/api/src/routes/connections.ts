@@ -98,6 +98,8 @@ async function reconcileConnections(
   const updates = [
     ...sync.connectIds.map((id) => async (tx: Prisma.TransactionClient) => {
       const row = rows.find((candidate) => candidate.id === id);
+      // The row before the Space policy, in the order a sign-in's begin takes them.
+      await tx.$queryRaw`SELECT id FROM connections WHERE id = ${id} FOR UPDATE`;
       try {
         if (row) await allowConnectedTool(tx, owner, [spaceToolKey("app", row.provider)]);
       } catch (error) {
