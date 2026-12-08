@@ -2892,6 +2892,10 @@ model McpServer {
   headers       Json              @default("{}")
   secretId      String?
   secret        Secret?           @relation(fields: [secretId], references: [id], onDelete: SetNull)
+  /// Another account of `accountOf`: its own credentials and sign-in at the same address.
+  accountOfId   String?
+  accountOf     McpServer?        @relation("McpServerAccounts", fields: [accountOfId], references: [id], onDelete: SetNull)
+  accounts      McpServer[]       @relation("McpServerAccounts")
   installId     String?
   install       CapabilityInstall? @relation(fields: [installId], references: [id], onDelete: Cascade)
   enabled       Boolean           @default(true)
@@ -2915,6 +2919,7 @@ model McpServer {
   @@unique([organizationId, slug])
   @@index([spaceId, userId])
   @@index([installId])
+  @@index([accountOfId])
   @@map("mcp_servers")
 }
 

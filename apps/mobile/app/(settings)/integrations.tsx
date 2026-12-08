@@ -286,7 +286,11 @@ export default function Integrations() {
   );
   const pluginMatches = filterPlugins(plugins, query, category || null, pluginCategoryLabel);
   const installedSources = new Set(pluginInstalls.map((install) => install.source));
-  const standaloneServers = mcpServers.filter((server) => !server.installId);
+  const serverIds = new Set(mcpServers.map((server) => server.id));
+  // A server's other accounts are listed on its own screen.
+  const standaloneServers = mcpServers.filter(
+    (server) => !server.installId && !(server.accountOfId && serverIds.has(server.accountOfId)),
+  );
   const savedServerMatches =
     query.trim() && !category
       ? standaloneServers.filter((server) =>

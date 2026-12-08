@@ -1172,13 +1172,24 @@ it("shows subscription allowances and credits only for members who have them", a
       credentialId: "c1",
       name: "Claude",
       label: "Claude",
+      status: "ok",
+      fetchedAt: "2026-11-10T12:00:00.000Z",
       windows: [{ period: "session", usedPercent: 37.6, resetsAt: null }],
+    },
+    {
+      credentialId: "c2",
+      name: "ChatGPT",
+      label: "work@example.com",
+      status: "unavailable",
+      fetchedAt: null,
+      windows: [],
     },
   ];
   account.billing = { funding: "credits", balanceUsd: 12.5 };
   view = await renderAccount();
   titles = Array.from(view.screen.querySelectorAll("[data-row]"), (row) => row.textContent);
   expect(titles).toContain("Session");
-  expect(view.button("Session")!.dataset.value).toBe("38% used");
+  expect(titles).toContain("Allowance unavailable right now.");
+  expect(view.button("Session")!.dataset.value).toBe("62% left");
   expect(view.button("Credits")!.dataset.value).toBe("$12.50 left");
 });
