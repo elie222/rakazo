@@ -336,6 +336,7 @@ export function selectBuiltinToolsForRun(options: {
       (!options.messagingChannelRun ||
         (!SCHEDULE_TOOL_NAMES.has(tool.name) &&
           !SKILL_TOOL_NAMES.has(tool.name) &&
+          !COLLECTION_TOOL_NAMES.has(tool.name) &&
           ![
             "remember",
             "read_memory_archive",
@@ -348,6 +349,7 @@ export function selectBuiltinToolsForRun(options: {
             "reflect_memory",
             "task_catalog",
             "board_tickets",
+            "workspace_calendar",
           ].includes(tool.name) &&
           !tool.name.startsWith("scratchpad_") &&
           !tool.name.startsWith("ticket_"))),
