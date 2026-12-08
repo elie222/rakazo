@@ -75,12 +75,16 @@ export async function markUpArtifact(
     throw new ChatMovedError();
   if (!isAttachmentImageMimeType(original.mimeType))
     throw new ClientError("BAD_REQUEST", "Only a picture can be marked up.");
-  const bytes = await deps.artifacts.get(
-    original.storageKey,
-    createAdapterContext(actor, input.botId, `artifact-get:${original.id}`),
-  );
-  const marked = await withMarkupRenderSlot(() =>
-    renderImageMarkup(bytes, input.marks, deps.maxUploadSizeBytes),
+  // The picture is read once a slot is held, so the calls waiting for one hold no picture.
+  const marked = await withMarkupRenderSlot(async () =>
+    renderImageMarkup(
+      await deps.artifacts.get(
+        original.storageKey,
+        createAdapterContext(actor, input.botId, `artifact-get:${original.id}`),
+      ),
+      input.marks,
+      deps.maxUploadSizeBytes,
+    ),
   ).catch((error: unknown) => {
     if (error instanceof ImageMarkupError) throw new ClientError("BAD_REQUEST", error.message);
     throw error;

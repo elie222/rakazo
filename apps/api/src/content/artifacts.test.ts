@@ -433,6 +433,11 @@ describe("markUpArtifact", () => {
     mimeType: "image/png",
     storageKey: "blob-photo",
   };
+  // A white 1x1 PNG.
+  const picture = Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4//8/AAX+Av4N70a4AAAAAElFTkSuQmCC",
+    "base64",
+  );
   function setup(
     row: object | null,
     maxUploadSizeBytes?: number,
@@ -440,13 +445,7 @@ describe("markUpArtifact", () => {
   ) {
     const reachedStorage = new Error("reached storage");
     const findFirst = vi.fn().mockResolvedValueOnce(null).mockResolvedValueOnce(row);
-    // A white 1x1 PNG.
-    const get = vi.fn(async () =>
-      Buffer.from(
-        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4//8/AAX+Av4N70a4AAAAAElFTkSuQmCC",
-        "base64",
-      ),
-    );
+    const get = vi.fn(async () => picture);
     const put = vi.fn().mockRejectedValue(reachedStorage);
     const deps = {
       prisma: {
@@ -464,7 +463,7 @@ describe("markUpArtifact", () => {
         marks: [{ kind: "pin", at: [0.5, 0.5] }],
         clientNonce: "nonce",
       });
-    return { markUp, findFirst, put, reachedStorage };
+    return { markUp, findFirst, get, put, reachedStorage };
   }
   it("stores a marked copy beside the picture in this chat, which stays as it was", async () => {
     const { markUp, findFirst, put, reachedStorage } = setup(original);
@@ -499,6 +498,21 @@ describe("markUpArtifact", () => {
     const single = setup(original, undefined, 1);
     await expect(single.markUp()).rejects.toThrow("one attachment per message");
     expect(single.put).not.toHaveBeenCalled();
+  });
+  it("reads a picture only when its turn to be drawn comes, so those waiting hold none", async () => {
+    // Four are drawn at a time; these four are still reading theirs.
+    const read = deferred<typeof picture>();
+    const drawing = Array.from({ length: 4 }, () => setup(original));
+    for (const call of drawing) call.get.mockReturnValueOnce(read.promise);
+    const waiting = setup(original);
+    const calls = [...drawing, waiting].map((call) => call.markUp().catch(() => undefined));
+    await flush();
+    for (const call of drawing) expect(call.get).toHaveBeenCalledTimes(1);
+    expect(waiting.get).not.toHaveBeenCalled();
+    read.resolve(picture);
+    await Promise.all(calls);
+    expect(waiting.get).toHaveBeenCalledTimes(1);
+    expect(waiting.put).toHaveBeenCalled();
   });
 });
 

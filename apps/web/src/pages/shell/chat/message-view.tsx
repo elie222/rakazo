@@ -626,6 +626,8 @@ export const MessageView = memo(function MessageView({
               name: next.name,
               mimeType: next.mimeType,
               target: artifactTarget,
+              threadId: message.threadId,
+              messageId: message.id,
             }));
             return (
               <div
@@ -640,6 +642,8 @@ export const MessageView = memo(function MessageView({
                     target={artifactTarget}
                     artifactId={block.artifactId}
                     name={block.name}
+                    threadId={message.threadId}
+                    messageId={message.id}
                   />
                 ) : (
                   <MessageImageRow images={pictures} />

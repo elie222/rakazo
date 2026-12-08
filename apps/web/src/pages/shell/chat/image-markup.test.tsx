@@ -3,6 +3,7 @@ import { deferred } from "@rakazo/core/test-async";
 import { act } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { createQueryRoot as createRoot } from "../../../lib/query/query-root.test-support";
+import { ImageGalleryProvider, MessageImageRow } from "./image-gallery";
 import { ImageMarkup } from "./image-markup";
 
 // What the server answers each procedure the editor calls through the app's own client.
@@ -12,7 +13,10 @@ const procedures: Record<string, (input: unknown) => unknown> = {
   "/rpc/artifacts/markUp": markUp,
   "/rpc/threads/send": send,
 };
-async function server(request: Request) {
+async function server(request: Request | string) {
+  // The lightbox downloads the picture it shows.
+  if (typeof request === "string")
+    return new Response("picture", { headers: { "content-type": "image/png" } });
   const answer = procedures[new URL(request.url).pathname];
   if (!answer) return Response.json({ json: { code: "NOT_FOUND", status: 404 } }, { status: 404 });
   const { json: input } = await request.json();
@@ -50,11 +54,15 @@ beforeEach(async () => {
       />,
     ),
   );
-  const overlay = container.querySelector("svg")!;
-  // The picture is shown 200 by 100 pixels at the page's top left corner.
-  overlay.getBoundingClientRect = () =>
-    ({ left: 0, top: 0, width: 200, height: 100, right: 200, bottom: 100 }) as DOMRect;
+  showPicture();
 });
+
+const overlay = () => document.querySelector<SVGSVGElement>('svg[role="presentation"]')!;
+/** The picture is shown 200 by 100 pixels at the page's top left corner. */
+function showPicture() {
+  overlay().getBoundingClientRect = () =>
+    ({ left: 0, top: 0, width: 200, height: 100, right: 200, bottom: 100 }) as DOMRect;
+}
 
 afterEach(() => {
   act(() => root.unmount());
@@ -68,15 +76,16 @@ afterEach(() => {
 function pointer(type: string, x: number, y: number) {
   const event = new MouseEvent(type, { bubbles: true, clientX: x, clientY: y, button: 0 });
   return act(async () => {
-    container.querySelector("svg")!.dispatchEvent(event);
+    overlay().dispatchEvent(event);
   });
 }
+// The lightbox draws outside the container, over the page.
 const button = (label: string) =>
-  [...container.querySelectorAll("button")].find(
+  [...document.querySelectorAll("button")].find(
     (element) => element.textContent === label || element.getAttribute("aria-label") === label,
   )!;
 async function type(label: string, value: string) {
-  const field = container.querySelector<HTMLInputElement>(`[aria-label="${label}"]`)!;
+  const field = document.querySelector<HTMLInputElement>(`[aria-label="${label}"]`)!;
   await act(async () => {
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(field, value);
     field.dispatchEvent(new Event("input", { bubbles: true }));
@@ -147,6 +156,36 @@ it("sends to the chat the picture is shown in, as a reply to the picture's messa
     expectedThreadId: "thread",
     replyToMessageId: "message",
   });
+});
+
+it("replies to the message a picture was opened from when an earlier message has it too", async () => {
+  markUp.mockResolvedValue({ id: "marked" });
+  send.mockResolvedValue({ taskId: "task" });
+  URL.createObjectURL = () => "blob:photo";
+  URL.revokeObjectURL = () => undefined;
+  const picture = {
+    artifactId: "photo",
+    name: "photo.png",
+    mimeType: "image/png",
+    target: { botId: "bot" },
+    threadId: "thread",
+  };
+  // The chat's pictures list each one once, under the first message with it.
+  await act(async () =>
+    root.render(
+      <ImageGalleryProvider images={[{ ...picture, messageId: "first" }]}>
+        <MessageImageRow images={[{ ...picture, messageId: "again" }]} />
+      </ImageGalleryProvider>,
+    ),
+  );
+  await act(async () => button("Show photo.png").click());
+  await act(async () => button("Mark up").click());
+  showPicture();
+  await act(async () => button("Pin").click());
+  await pointer("pointerdown", 50, 50);
+  await type("Note 1", "remove this");
+  await act(async () => button("Send").click());
+  expect(send.mock.lastCall?.[0].replyToMessageId).toBe("again");
 });
 
 it("keeps one marked copy and one message when a send is tried again with the same marks", async () => {

@@ -61,6 +61,30 @@ it("keeps a PNG a PNG with every mark numbered", async () => {
   expect(data[at]).toBeGreaterThan(200);
 });
 
+it("keeps a mark's number over a later mark's line that crosses it", async () => {
+  const { default: sharp } = await import("sharp");
+  const picture = await sharp({
+    create: { width: 300, height: 300, channels: 3, background: "#ffffff" },
+  })
+    .png()
+    .toBuffer();
+  const marked = await renderImageMarkup(picture, [
+    { kind: "pin", at: [0.5, 0.5] },
+    {
+      kind: "stroke",
+      points: [
+        [0.2, 0.5],
+        [0.8, 0.5],
+      ],
+    },
+  ]);
+  // Inside the pin's badge and left of its digit, where the line's white edge would run.
+  const [red, green, blue] = await pixel(marked.bytes, 143, 152);
+  expect(red).toBeGreaterThan(200);
+  expect(green).toBeLessThan(120);
+  expect(blue).toBeLessThan(120);
+});
+
 it("shrinks a picture that stays over the limit as a JPEG at full size", async () => {
   const { default: sharp } = await import("sharp");
   const noise = Buffer.alloc(800 * 800 * 3);

@@ -4,7 +4,15 @@ import { isMarkableImageMimeType } from "@rakazo/contracts";
 import { Button, cn, Dialog, DialogClose, DialogContent, DialogTitle } from "@rakazo/ui-web";
 import { ChevronLeft, ChevronRight, Pencil, X } from "lucide-react";
 import type { ReactNode } from "react";
-import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import type { ArtifactTarget } from "../../../lib/pages/artifact-open";
 import type { ArtifactImageKeeper } from "../../../lib/pages/use-artifact-image";
 import { useArtifactImage, useArtifactImageKeeper } from "../../../lib/pages/use-artifact-image";
@@ -110,7 +118,22 @@ export function ImageGalleryProvider({
   children: ReactNode;
 }) {
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
-  const open = useCallback((image: GalleryImage) => setSelectedKey(galleryImageKey(image)), []);
+  // The list holds a picture once, under the first message with it, so the tile it was opened
+  // from says which message a markup of it answers.
+  const [opened, setOpened] = useState<GalleryImage | null>(null);
+  const open = useCallback((image: GalleryImage) => {
+    setOpened(image);
+    setSelectedKey(galleryImageKey(image));
+  }, []);
+  const shown = useMemo(() => {
+    if (!opened?.messageId) return images;
+    const key = galleryImageKey(opened);
+    return images.map((image) =>
+      galleryImageKey(image) === key
+        ? { ...image, threadId: opened.threadId, messageId: opened.messageId }
+        : image,
+    );
+  }, [images, opened]);
   const selectedAt = selectedKey
     ? images.findIndex((image) => galleryImageKey(image) === selectedKey)
     : -1;
@@ -122,7 +145,7 @@ export function ImageGalleryProvider({
       {children}
       {selectedKey && selectedAt !== -1 ? (
         <ImageLightbox
-          images={images}
+          images={shown}
           selectedKey={selectedKey}
           onSelect={setSelectedKey}
           onClose={() => setSelectedKey(null)}
