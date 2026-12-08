@@ -21,7 +21,7 @@ import type { ResolvedAppearance } from "../appearance/appearance";
 import { useSideInsets } from "../layout/side-insets";
 import { native, useResolvedAppearance, useThemedStyles } from "../native/native";
 import type { BoardSection } from "./board";
-import { boardRefreshFailure, ticketStatusLabel } from "./board";
+import { boardRefreshFailure, ticketRefLine, ticketStatusLabel } from "./board";
 
 export type BoardListProps = {
   sections: BoardSection[];
@@ -31,19 +31,25 @@ export type BoardListProps = {
   refreshFailures: number;
   /** A move is saving: no other is offered until it ends. */
   moving?: boolean;
+  /** The ticket's field values as one line, empty when it has none to show. */
+  summary: (ticket: Ticket) => string;
   onMove: (ticket: Ticket, status: TicketStatus) => void;
   onArchive: (ticket: Ticket) => void;
+  /** Absent when the board has no fields to edit. */
+  onEditFields?: (ticket: Ticket) => void;
   onRefresh: () => Promise<void>;
 };
 
-/** Settings-style groups, one per column; iOS renders the same groups as a SwiftUI list. */
+/** Settings-style groups, one per column or lane; iOS renders the same groups as a SwiftUI list. */
 export function BoardList({
   sections,
   error,
   refreshFailures,
   moving = false,
+  summary,
   onMove,
   onArchive,
+  onEditFields,
   onRefresh,
 }: BoardListProps) {
   const styles = useThemedStyles(createStyles);
@@ -76,15 +82,19 @@ export function BoardList({
         </Text>
       ) : null}
       {sections.map((section) => (
-        <SettingsGroup key={section.status} label={ticketStatusLabel(section.status)}>
+        <SettingsGroup key={section.key} label={section.title}>
           {section.tickets.map((ticket) => (
             <TicketMoveRow
               key={ticket.id}
               ticket={ticket}
+              detail={[ticketRefLine(ticket, section.showStatus), summary(ticket)]
+                .filter(Boolean)
+                .join("\n")}
               colorScheme={colorScheme}
               moving={moving}
               onMove={onMove}
               onArchive={onArchive}
+              onEditFields={onEditFields}
             />
           ))}
         </SettingsGroup>
@@ -95,12 +105,15 @@ export function BoardList({
 
 function TicketMoveRow({
   ticket,
+  detail,
   colorScheme,
   moving,
   onMove,
   onArchive,
-}: Pick<BoardListProps, "onMove" | "onArchive"> & {
+  onEditFields,
+}: Pick<BoardListProps, "onMove" | "onArchive" | "onEditFields"> & {
   ticket: Ticket;
+  detail: string;
   colorScheme: ResolvedAppearance;
   moving: boolean;
 }) {
@@ -115,17 +128,21 @@ function TicketMoveRow({
     ticket.archivedAt !== undefined
       ? [{ id: "archive", title: ticket.archivedAt ? t`Restore ticket` : t`Archive ticket` }]
       : [];
-  if (moving) return <SettingsRow title={ticket.title} detail={ticket.ref} disabled dimmed />;
+  const editFields =
+    onEditFields && !ticket.archivedAt ? [{ id: "fields", title: t`Edit fields` }] : [];
+  if (moving) return <SettingsRow title={ticket.title} detail={detail} disabled dimmed />;
   return (
     <MenuView
       ref={menu}
       actions={[
         ...statuses.map((status) => ({ id: status, title: ticketStatusLabel(status) })),
+        ...editFields,
         ...archive,
       ]}
       colorScheme={colorScheme}
       onPressAction={({ nativeEvent }) => {
         if (nativeEvent.event === "archive") onArchive(ticket);
+        else if (nativeEvent.event === "fields") onEditFields?.(ticket);
         else {
           const status = TicketStatusSchema.safeParse(nativeEvent.event);
           if (status.success) onMove(ticket, status.data);
@@ -136,7 +153,7 @@ function TicketMoveRow({
       <SettingsRow
         accessibilityRole="button"
         title={ticket.title}
-        detail={ticket.ref}
+        detail={detail}
         onPress={openMenu}
       />
     </MenuView>

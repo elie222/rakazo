@@ -14,7 +14,7 @@ type Item = {
   tintColor?: string;
   disabled: boolean;
   onPress: () => void;
-  menu?: { items: { label: string; onPress: () => void }[] };
+  menu?: { items: { label: string; state?: string; onPress: () => void }[] };
 };
 type Options = {
   title?: string;
@@ -206,6 +206,26 @@ it("dispatches an existing native menu item to the latest selection handler", ()
   expect(state.setOptions).toHaveBeenCalledTimes(1);
   expect(first).not.toHaveBeenCalled();
   expect(latest).toHaveBeenCalledExactlyOnceWith("source");
+});
+
+it("marks the selected native menu items and leaves the others without a state", () => {
+  state.ios26 = true;
+  render({
+    action: {
+      kind: "menu",
+      label: "View",
+      symbol: "plus",
+      items: [
+        { id: "a", label: "A", selected: true },
+        { id: "b", label: "B", selected: false },
+        { id: "c", label: "C" },
+      ],
+      onSelect: vi.fn(),
+      Fallback: () => null,
+    },
+  });
+
+  expect(item()?.menu?.items.map((entry) => entry.state)).toEqual(["on", "off", undefined]);
 });
 
 it.each([

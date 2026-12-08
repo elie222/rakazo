@@ -3,12 +3,13 @@ import type { LabFeature } from "@rakazo/contracts";
 import type { BoardEvents, PrismaClient } from "@rakazo/db";
 import { wakeTicketAssignee } from "./ticket-wake.js";
 
+/** Without a `ticketId` the change is to the board itself, such as its fields. */
 export type TicketChange = {
   spaceId: string;
   boardId: string;
-  ticketId: string;
-  assigneeBotId: string | null;
-  wakeAssignee: boolean;
+  ticketId?: string;
+  assigneeBotId?: string | null;
+  wakeAssignee?: boolean;
 };
 export type TicketChangeNotifier = (change: TicketChange) => Promise<void>;
 
@@ -23,7 +24,7 @@ export function createTicketChangeNotifier(deps: {
       boardId: change.boardId,
       ticketId: change.ticketId,
     });
-    if (change.wakeAssignee && change.assigneeBotId) {
+    if (change.wakeAssignee && change.assigneeBotId && change.ticketId) {
       await wakeTicketAssignee(deps, {
         spaceId: change.spaceId,
         ticketId: change.ticketId,
