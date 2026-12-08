@@ -422,13 +422,11 @@ export const memoryTools: ToolHandlers = {
       reportRecallFailure(response);
       return response;
     }
+    // Ids and entities stay as the provider gave them: forget_memory sends them back.
+    const shown = response.value.map((recalled) => shownRecalledMemory(recalled, ctx.secrets));
     // All recalled knowledge is derived data; an omitted provider marker cannot certify it.
-    if (response.value.length > 0) await markReadOutsideContent(ctx, response.value);
-    return {
-      ...response,
-      // Ids and entities stay as the provider gave them: forget_memory sends them back.
-      value: response.value.map((recalled) => shownRecalledMemory(recalled, ctx.secrets)),
-    };
+    if (shown.length > 0) await markReadOutsideContent(ctx, shown);
+    return { ...response, value: shown };
   },
   async reflect_memory(ctx, call) {
     const { bot, context } = ctx;
