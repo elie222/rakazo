@@ -74,7 +74,7 @@ export function buildAgentMemoryPrompt(
   if (maxBytes <= fixedBytes) {
     const text = truncateUtf8(`${PREAMBLE}${CLOSING}`, maxBytes);
     plan.usedBytes = byteLength(text);
-    plan.omitted = documents.map((document) => leaveOut(document, hide));
+    plan.omitted = documents.map((document) => leaveOut(document));
     return { text, plan };
   }
 
@@ -83,7 +83,7 @@ export function buildAgentMemoryPrompt(
   let ranOut = false;
   for (const document of documents) {
     if (ranOut) {
-      plan.omitted.push(leaveOut(document, hide));
+      plan.omitted.push(leaveOut(document));
       continue;
     }
     const usage =
@@ -92,7 +92,7 @@ export function buildAgentMemoryPrompt(
     const headingBytes = byteLength(heading);
     if (headingBytes > remainingBytes) {
       ranOut = true;
-      plan.omitted.push(leaveOut(document, hide));
+      plan.omitted.push(leaveOut(document));
       continue;
     }
     sections.push(heading);
@@ -125,15 +125,12 @@ export function buildAgentMemoryPrompt(
   return { text, plan };
 }
 
-function leaveOut(
-  document: MemoryPromptDocument,
-  hide: (content: string) => string,
-): MemoryPromptDocumentUse {
+function leaveOut(document: MemoryPromptDocument): MemoryPromptDocumentUse {
   return {
     scope: document.scope,
     path: document.path,
     revision: document.revision,
-    totalBytes: byteLength(escapePromptData(hide(document.content))),
+    totalBytes: byteLength(escapePromptData(document.content)),
     includedBytes: 0,
     truncated: false,
   };
