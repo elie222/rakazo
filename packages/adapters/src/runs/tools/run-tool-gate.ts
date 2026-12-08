@@ -182,6 +182,7 @@ export async function gateToolCall(
   const { name: approvalName, aliases: approvalAliases } = connectorToolApprovalIdentity(
     name,
     connectorCall.route,
+    connectorTool?.previousName,
   );
   const attachesScreenshot = name === "attach_file" && args.screenshot === true;
   const approvalToolNames = batch?.actions.length
