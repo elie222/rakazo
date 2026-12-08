@@ -4,15 +4,19 @@ import {
   BotEmailNameSchema,
   BotEmailRecipientSchema,
 } from "@rakazo/contracts";
-import { attachmentComputerPath, matchesSearchQuery, redactSecrets } from "@rakazo/core";
-import {
-  claimBotEmailName,
-  contentEncryptionOf,
-  reserveBotEmailSend,
-  storedEmailAttachments,
-} from "@rakazo/db";
+import { attachmentComputerPath, redactSecrets } from "@rakazo/core";
+import { claimBotEmailName, storedEmailAttachments } from "@rakazo/db";
 import { z } from "zod";
 import { redactConnectorPayload } from "../../integrations/connector-safety.js";
+import {
+  BOT_EMAIL_SEND_RECIPIENTS_MAX,
+  BOT_EMAIL_SEND_TEXT_MAX_CHARS,
+  BOT_EMAIL_SUBJECT_MAX_CHARS,
+  botEmailMatchesQuery,
+  buildBotEmailSearchQuery,
+  deleteBotEmailMessagesCore,
+  sendBotEmailCore,
+} from "../../providers/mail/bot/index.js";
 import type { RunContext } from "../assembly/run-context.js";
 import { argsError } from "../turn/tool-args.js";
 import type { ToolCall, ToolHandlers } from "./run-tool-gate.js";
@@ -27,7 +31,6 @@ const POLL_MS = 3_000;
 const DELETE_EMAIL_MAX_IDS = 50;
 /** Emails a search fetches to check once decrypted, as blind-index matches can be false. */
 const SEARCH_CANDIDATES = 100;
-const SEARCHED_FIELDS = ["fromAddress", "fromName", "subject", "text"] as const;
 
 const ReadEmailSchema = z
   .object({
@@ -49,28 +52,6 @@ const DeleteEmailSchema = z
 
 function sender(email: { fromName: string; fromAddress: string }): string {
   return email.fromName ? `${email.fromName} <${email.fromAddress}>` : email.fromAddress;
-}
-
-/**
- * Plaintext mail matches the query inside any field. Encrypted mail matches on blind-index
- * prefix tokens and is checked against its decrypted fields afterwards (`check`), so text inside
- * a word only matches mail that is still plaintext, as in Space search.
- */
-async function emailQuery(ctx: RunContext, query: string) {
-  const plaintext = SEARCHED_FIELDS.map((field) => ({
-    [field]: { contains: query, mode: "insensitive" as const },
-  }));
-  const encryption = contentEncryptionOf(ctx.deps.prisma);
-  const keyTokens = encryption
-    ? await encryption.messageSearchTokens(ctx.bot.spaceId, query, "prefix")
-    : [];
-  // No keys: nothing in the Space was ever encrypted.
-  if (!keyTokens.length) return { where: { OR: plaintext }, check: false };
-  const tokenSets = keyTokens.filter((tokens) => tokens.length);
-  // No term long enough to be indexed: check the newest mail.
-  if (!tokenSets.length) return { where: {}, check: true };
-  const encrypted = tokenSets.map((tokens) => ({ searchTokens: { hasEvery: tokens } }));
-  return { where: { OR: [...encrypted, ...plaintext] }, check: true };
 }
 
 async function readEmail(ctx: RunContext, call: ToolCall) {
@@ -160,7 +141,9 @@ async function readEmail(ctx: RunContext, call: ToolCall) {
   let checkedTo: Date | undefined;
   // Asked again on every look: a Space's first key can appear while the bot waits.
   const list = async () => {
-    const search = input.query ? await emailQuery(ctx, input.query) : undefined;
+    const search = input.query
+      ? await buildBotEmailSearchQuery(deps.prisma, bot.spaceId, input.query)
+      : undefined;
     const found = await deps.prisma.botEmailMessage.findMany({
       where: {
         ...where,
@@ -183,9 +166,7 @@ async function readEmail(ctx: RunContext, call: ToolCall) {
       },
     });
     if (!search?.check) return found;
-    const matches = found.filter((email) =>
-      matchesSearchQuery(input.query!, ...SEARCHED_FIELDS.map((field) => email[field])),
-    );
+    const matches = found.filter((email) => botEmailMatchesQuery(email, input.query!));
     if (input.since)
       checkedTo =
         (matches.length >= limit ? matches[limit - 1] : found.at(-1))?.receivedAt ?? checkedTo;
@@ -235,9 +216,7 @@ async function deleteEmail(ctx: RunContext, call: ToolCall) {
   const { deps, bot, run } = ctx;
   if (run.userId !== bot.userId) return call.finish({ error: "Only the bot's owner can do that." });
   // Only mail it received: the bot's own sent mail stays as its record of what went out.
-  const { count } = await deps.prisma.botEmailMessage.deleteMany({
-    where: { id: { in: [...new Set(parsed.data.ids)] }, botId: bot.id, sent: false },
-  });
+  const count = await deleteBotEmailMessagesCore(deps.prisma, bot.id, parsed.data.ids);
   return call.finish({ deleted: count });
 }
 
@@ -267,11 +246,6 @@ async function claimEmailAddress(ctx: RunContext, call: ToolCall) {
   return call.finish({ address: `${parsed.data}@${domain}` });
 }
 
-const SEND_RECIPIENTS_MAX = 10;
-const SEND_TEXT_MAX_CHARS = 20_000;
-const SUBJECT_MAX_CHARS = 500;
-const MAX_REFERENCES = 20;
-
 const Recipients = z
   .union([BotEmailRecipientSchema, z.array(BotEmailRecipientSchema)])
   .transform((value) => (Array.isArray(value) ? value : [value]));
@@ -279,8 +253,8 @@ const SendEmailSchema = z
   .object({
     to: Recipients.refine((list) => list.length > 0, "Name at least one recipient."),
     cc: Recipients.optional(),
-    subject: z.string().trim().max(SUBJECT_MAX_CHARS).optional(),
-    text: z.string().trim().min(1).max(SEND_TEXT_MAX_CHARS),
+    subject: z.string().trim().max(BOT_EMAIL_SUBJECT_MAX_CHARS).optional(),
+    text: z.string().trim().min(1).max(BOT_EMAIL_SEND_TEXT_MAX_CHARS),
     inReplyTo: z.string().trim().min(1).max(100).optional(),
   })
   .strict();
@@ -295,8 +269,10 @@ async function sendEmail(ctx: RunContext, call: ToolCall) {
   if (!parsed.success) return call.finish({ error: argsError(parsed.error) });
   const input = parsed.data;
   const cc = input.cc ?? [];
-  if (input.to.length + cc.length > SEND_RECIPIENTS_MAX) {
-    return call.finish({ error: `Send to at most ${SEND_RECIPIENTS_MAX} people at once.` });
+  if (input.to.length + cc.length > BOT_EMAIL_SEND_RECIPIENTS_MAX) {
+    return call.finish({
+      error: `Send to at most ${BOT_EMAIL_SEND_RECIPIENTS_MAX} people at once.`,
+    });
   }
   // An address can carry a secret out as surely as the body, and can't be redacted into another.
   // Compared lowercased, so a change of case can't slip a secret past.
@@ -308,134 +284,40 @@ async function sendEmail(ctx: RunContext, call: ToolCall) {
   ) {
     return call.finish({ error: "A recipient's address contains a secret. Don't send it." });
   }
-  const name = await deps.prisma.botEmailAddress.findUnique({
-    where: { botId: bot.id },
-    select: { name: true },
-  });
-  if (!name) return call.finish({ error: "You don't have an email address yet." });
-  const address = `${name.name}@${domain}`;
-
-  const original = input.inReplyTo
-    ? await deps.prisma.botEmailMessage.findFirst({
-        where: { id: input.inReplyTo, botId: bot.id },
-        select: {
-          subject: true,
-          messageId: true,
-          references: true,
-          fromAddress: true,
-          verified: true,
-          sent: true,
-          receivedAt: true,
-        },
-      })
-    : null;
-  if (input.inReplyTo && !original) {
-    return call.finish({ error: "No email with that id in your inbox." });
-  }
-  // Redacted before lines are joined, so a secret that spans lines still matches.
-  const subject = redactSecrets(
-    input.subject ||
-      (original
-        ? /^re:/i.test(original.subject)
-          ? original.subject
-          : `Re: ${original.subject}`
-        : ""),
-    ctx.secrets,
-  )
-    .replace(/[\r\n]+/g, " ")
-    .slice(0, SUBJECT_MAX_CHARS);
-  if (!subject) return call.finish({ error: "Give the email a subject." });
   // Secrets this run has used never leave in an email, whatever the bot was asked to write.
   const text = redactSecrets(input.text, ctx.secrets);
-  if (text.length > SEND_TEXT_MAX_CHARS) {
+  if (text.length > BOT_EMAIL_SEND_TEXT_MAX_CHARS) {
     return call.finish({ error: "The email is too long once secrets are removed. Shorten it." });
   }
-  // A reply to mail the bot sent answers what that one answered: its own ID is the provider's.
-  const parent = original?.messageId ?? original?.references.at(-1);
-  const references = original?.messageId
-    ? [...original.references, original.messageId].slice(-MAX_REFERENCES)
-    : (original?.references ?? []);
+  const subject = input.subject ? redactSecrets(input.subject, ctx.secrets) : undefined;
 
-  const key = `sent:${call.effectKey}`;
-  // Only what the bot chose: a reply's subject repeats what the sender wrote, outside text that
-  // this result, counted as the bot's own, must not carry.
-  const done = (id: string) =>
-    call.finish({ sent: true, id, from: address, to: input.to, ...(cc.length ? { cc } : {}) });
-  const earlier = await deps.prisma.botEmailMessage.findUnique({
-    where: { botId_key: { botId: bot.id, key } },
-    select: { id: true },
-  });
-  // A finished send is replayed by the gate, so a row found here is an attempt cut off midway.
-  if (earlier) {
-    return call.finish({
-      error:
-        "An earlier attempt to send this email was interrupted and may or may not have gone out. Tell your owner instead of sending it again.",
-      id: earlier.id,
-    });
-  }
-  // Only a recent, authenticated incoming message authorizes a reply recipient.
-  // A sent copy, forged message, or caller-supplied address can never grant that permission.
-  const verifiedReplySender =
-    original?.verified &&
-    !original.sent &&
-    original.receivedAt.getTime() >= Date.now() - 30 * 24 * 60 * 60 * 1000 &&
-    original.fromAddress.split("@").at(-1)?.toLowerCase() !== domain.toLowerCase()
-      ? original.fromAddress
-      : undefined;
-  const reserved = await reserveBotEmailSend(deps.prisma, {
-    userId: bot.userId,
-    botId: bot.id,
-    recipients: [...input.to, ...cc],
-    verifiedReplySender,
-  });
-  if (typeof reserved === "string") {
-    const errors = {
-      limit: "Your account has reached its email allowance for the last 24 hours. Try again later.",
-      too_many:
-        "This email has more recipients than your account's allowance. Send to fewer recipients.",
-      disabled: "Email sending is paused for this account.",
-      unverified: "Verify your account email before sending.",
-      recipient: "This recipient isn't approved for this account.",
-    };
-    return call.finish({ error: errors[reserved] });
-  }
-  // Saved before it goes: a retry after a crash finds it and never sends the email twice.
-  const row = await deps.prisma.botEmailMessage.create({
-    data: {
-      spaceId: bot.spaceId,
-      botId: bot.id,
-      key,
-      references,
-      fromAddress: address,
-      fromName: bot.name,
-      verified: true,
-      sent: true,
+  const outcome = await sendBotEmailCore(
+    { prisma: deps.prisma, email: deps.email, inboundEmailDomain: domain },
+    {
+      actor: { spaceId: bot.spaceId, userId: run.userId },
+      bot,
       to: input.to,
       cc,
       subject,
       text,
+      inReplyToMessageId: input.inReplyTo,
+      idempotencyKey: call.effectKey,
     },
-    select: { id: true },
-  });
-  try {
-    await deps.email.send({
-      from: `"${bot.name.replace(/["\\\r\n]/g, "")}" <${address}>`,
-      replyTo: address,
-      to: input.to,
-      ...(cc.length ? { cc } : {}),
-      subject,
-      text,
-      ...(parent ? { headers: { "In-Reply-To": parent, References: references.join(" ") } } : {}),
-    });
-  } catch (error) {
-    await deps.prisma.botEmailMessage.delete({ where: { id: row.id } }).catch(() => undefined);
-    // Most failures are refusals, but one can come after the provider took the email, so the
-    // reserved send keeps counting toward the daily limits either way.
+  );
+  if (!outcome.ok) {
     return call.finish({
-      error: `Sending failed (${error instanceof Error ? error.message : String(error)}). It most likely did not go out.`,
+      error: outcome.message,
+      ...(outcome.existingId ? { id: outcome.existingId } : {}),
     });
   }
-  return done(row.id);
+  const { id, from, to } = outcome.result;
+  return call.finish({
+    sent: true,
+    id,
+    from,
+    to,
+    ...(outcome.result.cc.length ? { cc: outcome.result.cc } : {}),
+  });
 }
 
 /** The bot's own address and inbox: mail anyone sent to it, and mail it sends. */

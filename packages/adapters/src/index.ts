@@ -233,6 +233,7 @@ export * from "./providers/integration/composio/composio-fake.js";
 export * from "./providers/integration/digitalocean/digitalocean-connector.js";
 export * from "./providers/integration/pipedream/pipedream-connector.js";
 export * from "./providers/key/aws-kms/aws-kms-key-provider.js";
+export * from "./providers/mail/bot/index.js";
 export { HindsightMemoryProvider } from "./providers/memory/hindsight/hindsight-memory-provider.js";
 export { HonchoMemoryProvider } from "./providers/memory/honcho/honcho-memory-provider.js";
 export { MnemoverseMemoryProvider } from "./providers/memory/mnemoverse/mnemoverse-memory-provider.js";

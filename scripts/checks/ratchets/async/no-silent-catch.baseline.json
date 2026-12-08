@@ -222,7 +222,6 @@
   "packages/adapters/src/runs/lifecycle/run-fail.ts": 2,
   "packages/adapters/src/runs/lifecycle/run-lifecycle.ts": 2,
   "packages/adapters/src/runs/tools/run-tool-gate.ts": 1,
-  "packages/adapters/src/runs/tools/run-tools-email.ts": 1,
   "packages/adapters/src/runs/tools/run-tools-messaging.ts": 1,
   "packages/adapters/src/runs/tools/run-tools-user-computer.ts": 1,
   "packages/adapters/src/runs/turn/run-model-turn.ts": 1,

@@ -137,6 +137,7 @@ it("opens integrations and keeps the existing account actions and links", async 
     "Settings",
     "Skills",
     "Artifacts",
+    "Mail",
     "Calendar",
     "Board",
     "Collections",

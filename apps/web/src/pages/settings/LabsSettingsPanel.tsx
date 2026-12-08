@@ -21,6 +21,10 @@ export function LabsSettingsPanel({
     failed: t`Couldn't update Labs`,
   });
   const copy: Record<LabFeature, { title: string; description: string }> = {
+    mail: {
+      title: t`Mail`,
+      description: t`Read, reply to, and approve your bots' email conversations`,
+    },
     calendar: {
       title: t`Calendar`,
       description: t`A unified calendar of dated records, routines, and meetings`,

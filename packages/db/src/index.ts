@@ -43,6 +43,7 @@ export * from "./database/deferred-migrations.js";
 export * from "./database/json-column.js";
 export * from "./database/leases.js";
 export * from "./database/prisma-errors.js";
+export * from "./database/row-id.js";
 export * from "./database/row-security.js";
 export * from "./database/scope.js";
 export * from "./database/transaction-retry.js";

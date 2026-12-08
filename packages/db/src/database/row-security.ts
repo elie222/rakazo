@@ -185,6 +185,8 @@ export const ROW_SECURITY_MODELS: ReadonlySet<string> = new Set([
   "SpeechCost",
   "ScratchpadItem",
   "BotEmailMessage",
+  "EmailLabel",
+  "BotEmailMessageLabel",
   "BotEmailSend",
   "ActionApprovalRule",
   "SpaceModelRoleChoice",

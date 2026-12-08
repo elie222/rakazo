@@ -996,6 +996,7 @@ model Space {
   routines                    Routine[]
   scratchpadItems             ScratchpadItem[]
   botEmailMessages            BotEmailMessage[]
+  emailLabels                 EmailLabel[]
   taughtSkills                TaughtSkill[]
   agentSkills                 AgentSkill[]
   agentImports                AgentImport[]
@@ -1414,6 +1415,7 @@ model Bot {
   externalConversations ExternalConversation[]
   emailAddress      BotEmailAddress?
   emailMessages     BotEmailMessage[]
+  emailLabels       EmailLabel[]
   phoneCalls        PhoneCall[]
 
   @@unique([spaceId, spawnKey])
@@ -2099,10 +2101,46 @@ model BotEmailMessage {
   attachments Json      @default("[]")
   receivedAt  DateTime  @default(now())
   searchTokens Int[]
+  threadId     String?
+  readAt       DateTime?
+  archivedAt   DateTime?
+  handledRunId String?
+  labels       BotEmailMessageLabel[]
 
   @@unique([botId, key])
   @@index([botId, receivedAt])
+  @@index([botId, threadId, receivedAt])
+  @@index([botId, messageId])
   @@map("bot_email_messages")
+}
+
+model EmailLabel {
+  id        String                 @id @default(cuid())
+  spaceId   String
+  space     Space                  @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  botId     String
+  bot       Bot                    @relation(fields: [botId], references: [id], onDelete: Cascade)
+  name      String
+  color     String?
+  createdAt DateTime               @default(now())
+  messages  BotEmailMessageLabel[]
+
+  @@unique([botId, name])
+  @@index([spaceId, botId])
+  @@map("email_labels")
+}
+
+model BotEmailMessageLabel {
+  messageId String
+  message   BotEmailMessage @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  labelId   String
+  label     EmailLabel      @relation(fields: [labelId], references: [id], onDelete: Cascade)
+  runId     String?
+  createdAt DateTime        @default(now())
+
+  @@id([messageId, labelId])
+  @@index([labelId])
+  @@map("bot_email_message_labels")
 }
 
 /// One email a bot sent, for the daily send limits. Kept apart from the bot and its Space, so
