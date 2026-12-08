@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { globSync, readFileSync } from "node:fs";
 import path from "node:path";
 import type { ModelConnectInput } from "@rakazo/contracts";
 import type { EvalCase } from "./cases.js";
@@ -88,12 +88,37 @@ export function modelSettings(connection: ModelConnectInput) {
 }
 
 /**
- * One case and strategy's fingerprint: its first model request as sent, the model and its settings,
- * the case's fixture version and data, and the trial controls the product reads. The judge is kept
- * out, so a new rubric regrades stored replies instead of rerunning the bot.
+ * The packages a bot run executes: what its tools do and return, and how its history and context
+ * are built. Apps and other packages are left out, so a web or mobile change keeps stored trials.
+ */
+const RUNTIME_SOURCE_GLOBS = ["adapters", "adapter-kit", "core", "memory"].map(
+  (pkg) => `packages/${pkg}/src/**/*`,
+);
+const TEST_FILE = /\.(?:test|test-support)(?:\.[a-z]+)*$/;
+
+/** Hashes the runtime source, so a change to a tool's handler invalidates stored trials. */
+export function runtimeSourceVersion(root: string): string {
+  const files = globSync(RUNTIME_SOURCE_GLOBS, { cwd: root, withFileTypes: true })
+    .filter((entry) => entry.isFile() && !TEST_FILE.test(entry.name))
+    .map((entry) => path.relative(root, path.join(entry.parentPath, entry.name)))
+    .map((file) => file.split(path.sep).join("/"))
+    .sort();
+  if (!files.length) throw new Error("No runtime source found");
+  const hash = createHash("sha256");
+  for (const file of files)
+    hash.update(JSON.stringify([file, readFileSync(path.join(root, file), "utf8")]));
+  return hash.digest("hex");
+}
+
+/**
+ * One case and strategy's fingerprint: its first model request as sent, the runtime source that
+ * runs its tools and builds its history, the model and its settings, the case's fixture version and
+ * data, and the trial controls the product reads. The judge is kept out, so a new rubric regrades
+ * stored replies instead of rerunning the bot.
  */
 export function caseFingerprint(input: {
   request: string;
+  runtimeSource: string;
   connection: ModelConnectInput;
   caseVersion: string;
   scenario: EvalCase;
@@ -106,6 +131,7 @@ export function caseFingerprint(input: {
       {
         v: 1,
         request: canonicalModelRequest(input.request),
+        runtimeSource: input.runtimeSource,
         model: modelSettings(input.connection),
         caseVersion: input.caseVersion,
         // Functions drop out; the steps, files and scripts a case feeds the bot later stay.
