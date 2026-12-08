@@ -370,24 +370,25 @@ describe("remote computer access", () => {
     );
     const hosts = ["www.example.com"];
     let proof: BrowserEgressConsentProof | undefined;
-    const revision = "24686078-c41e-4994-bdaa-5dd3721869bd";
+    const requests: string[] = [];
     const { access } = setup({
       confirmBrowserEgress: async () => true,
       fetch: async (url, init) => {
         if (!url.includes("/browser-egress/bots/")) return new Response(null, { status: 204 });
         if (init.method === "POST") {
-          proof = BrowserEgressConsentProof.parse(JSON.parse(String(init.body)));
-          throw new Error("The response was lost");
+          requests.push(String(init.body));
+          if (requests.length === 1) {
+            proof = BrowserEgressConsentProof.parse(JSON.parse(String(init.body)));
+            throw new Error("The response was lost");
+          }
+          return new Response(null, { status: 204 });
         }
-        return Response.json({
-          name: "Test bot",
-          revision: proof ? revision : null,
-          setting: proof ? { deviceId, hosts, revision, consent: proof } : null,
-        });
+        return Response.json({ name: "Test bot", revision: null });
       },
     });
     await access.select(origin);
     expect(await access.setBrowserEgress(origin, "bot-example", hosts)).toBe(deviceId);
+    expect(requests).toEqual([requests[0], requests[0]]);
     access.close();
 
     const restarted = setup();

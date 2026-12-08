@@ -257,6 +257,9 @@ it("requires fresh desktop confirmation to activate browser routing after revoca
   expect(await (await app.request(path, { headers })).json()).toMatchObject({
     setting: { deviceId, hosts },
   });
+  const saved = bot.browserEgress;
+  expect((await activate(headers)).status).toBe(204);
+  expect(bot.browserEgress).toEqual(saved);
   const cleared = { revision: "24686078-c41e-4994-bdaa-5dd3721869bd" };
   bot.browserEgress = cleared;
   expect((await activate(headers)).status).toBe(409);

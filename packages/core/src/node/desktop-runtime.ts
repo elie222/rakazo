@@ -1153,13 +1153,20 @@ export function releaseDesktopCommand(
   screenId: string,
   leaseId: string | undefined,
   env: DesktopEnvironment,
+  options?: { keepView: boolean },
 ) {
+  const retireRoute = [
+    clearBrowserEgressCommand(screenId, true),
+    stopBrowserCommand(screenId, env),
+    clearBrowserEgressCommand(screenId),
+  ];
   return [
     ...registryLockCommand(screenId),
     'if [ ! -f "$slot" ]; then',
-    `  if [ "$(${readBrowserEgressLease(screenId)} 2>/dev/null)" = ${shellQuote(leaseId ?? "")} ]; then`,
-    clearBrowserEgressCommand(screenId),
-    "  fi",
+    ...acceptLeaseCommand(leaseId, true, readBrowserEgressLease(screenId)),
+    '  [ -n "$incoming" ] && [ -n "$current" ] || exit 0',
+    "  flock -u 9; exec 9>&-",
+    ...retireRoute,
     "  exit 0",
     "fi",
     ...acceptLeaseCommand(leaseId, true, readBrowserEgressLease(screenId)),
@@ -1169,17 +1176,18 @@ export function releaseDesktopCommand(
     ...acceptLeaseCommand(leaseId, true),
     'index=$(sed -n "1p" "$slot")',
     "flock -u 9; exec 9>&-",
-    clearBrowserEgressCommand(screenId, true),
-    `bash -eu -c ${shellQuote(renderStopExtraScreenCommand(undefined, screenId, env))} desktop "$index"`,
-    clearBrowserEgressCommand(screenId),
-    // Chromium has stopped. Publish that before clearing the slot so a later
-    // lock or removal failure is not read as a browser that is still running.
-    // set -e leaves that failure non-zero, and the slot is removed only while
-    // the shared registry lock is held.
-    'printf "RAKAZO_DESKTOP_RELEASED=%s\\n" "$index"',
-    'exec 9>"$dir/.lock"',
-    "flock -w 120 9",
-    'rm -f -- "$slot"',
+    ...(options?.keepView
+      ? [desktopControlForIndex(env, false), ...retireRoute]
+      : [
+          clearBrowserEgressCommand(screenId, true),
+          `bash -eu -c ${shellQuote(renderStopExtraScreenCommand(undefined, screenId, env))} desktop "$index"`,
+          clearBrowserEgressCommand(screenId),
+          // Report Chromium stopped even if clearing the slot fails.
+          'printf "RAKAZO_DESKTOP_RELEASED=%s\\n" "$index"',
+          'exec 9>"$dir/.lock"',
+          "flock -w 120 9",
+          'rm -f -- "$slot"',
+        ]),
   ].join("\n");
 }
 
@@ -1201,8 +1209,13 @@ export function desktopControlCommand(
     ...acceptLeaseCommand(leaseId, !interactive),
     'index=$(sed -n "1p" "$slot")',
     "flock -u 9; exec 9>&-",
-    `bash -eu -c ${shellQuote([...layoutVariables(undefined, env), interactiveScreenCommand(interactive, token, commandLayout(undefined, env))].join("\n"))} desktop "$index"`,
+    desktopControlForIndex(env, interactive, token),
   ].join("\n");
+}
+
+function desktopControlForIndex(env: DesktopEnvironment, interactive: boolean, token?: string) {
+  const control = interactiveScreenCommand(interactive, token, commandLayout(undefined, env));
+  return `bash -eu -c ${shellQuote([...layoutVariables(undefined, env), control].join("\n"))} desktop "$index"`;
 }
 
 /** Open a terminal on this bot's assigned display; it requires the display's current control token. */

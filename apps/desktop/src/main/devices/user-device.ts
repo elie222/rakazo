@@ -25,6 +25,7 @@ import {
   isRetryableError,
   parseRetryAfter,
   readBoundedJsonResponse,
+  retry,
 } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging";
 import { readPrivateFile, writePrivateFile } from "../setup/setup-store.js";
@@ -560,36 +561,32 @@ export function createUserDeviceAccess(deps: {
       name,
       revision: bot.revision,
       async activate(hosts: string[], proof: BrowserEgressConsentProof) {
-        try {
-          const result = await deps.fetch(url, {
-            method: "POST",
-            credentials: "include",
-            headers: {
-              ...deps.serverHeaders(url),
-              authorization: `Bearer ${connection.token}`,
-              "content-type": "application/json",
-            },
-            body: JSON.stringify({ hosts, ...proof }),
-            redirect: "error",
-            signal: AbortSignal.any([connection.signal, AbortSignal.timeout(5_000)]),
-          });
-          await result.body?.cancel();
-          if (result.status === 409)
-            throw new ClientError("CONFLICT", "Browser routing changed. Try again.");
-          if (result.status === 403)
-            throw new ClientError("FORBIDDEN", "Confirm browser routing on the paired computer.");
-          if (!result.ok) throw new Error("Could not activate browser routing.");
-        } catch (error) {
-          if (error instanceof ClientError || connection.signal.aborted) throw error;
-          const saved = await bestEffort("confirm browser route activation", readConsent());
-          if (
-            !saved?.setting ||
-            saved.revision === bot.revision ||
-            browserApprovalKey(saved.setting.hosts, saved.setting.consent) !==
-              browserApprovalKey(hosts, proof)
-          )
-            throw error;
-        }
+        const body = JSON.stringify({ hosts, ...proof });
+        const status = await retry(
+          async () => {
+            const result = await deps.fetch(url, {
+              method: "POST",
+              credentials: "include",
+              headers: {
+                ...deps.serverHeaders(url),
+                authorization: `Bearer ${connection.token}`,
+                "content-type": "application/json",
+              },
+              body,
+              redirect: "error",
+              signal: AbortSignal.any([connection.signal, AbortSignal.timeout(5_000)]),
+            });
+            await result.body?.cancel();
+            if (result.status >= 500) throw new Error("Could not activate browser routing.");
+            return result.status;
+          },
+          { attempts: 2, delayMs: 0, retryable: () => true, signal: connection.signal },
+        );
+        if (status === 409)
+          throw new ClientError("CONFLICT", "Browser routing changed. Try again.");
+        if (status === 403)
+          throw new ClientError("FORBIDDEN", "Confirm browser routing on the paired computer.");
+        if (status < 200 || status >= 300) throw new Error("Could not activate browser routing.");
       },
     };
   }

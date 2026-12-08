@@ -287,11 +287,21 @@ export function mountUserDeviceRoutes(app: Hono, deps: UserDeviceRouteDeps) {
     const spaceId = await runAsSystem("activate native desktop browser approval", async () => {
       const botId = c.req.param("botId");
       const where = { id: botId, ...browserEgressBotScope(device.userId) };
-      const bot = await prisma.bot.findFirst({
-        where,
-        select: { spaceId: true, browserEgress: true },
-      });
+      const readBot = () =>
+        prisma.bot.findFirst({ where, select: { spaceId: true, browserEgress: true } });
+      const alreadySaved = (value: Prisma.JsonValue) => {
+        const approval = browserEgressApproval(value);
+        return (
+          approval?.deviceId === device.id &&
+          approval.consent.nonce === consent.nonce &&
+          approval.consent.expectedRevision === consent.expectedRevision &&
+          approval.hosts.length === hosts.length &&
+          approval.hosts.every((host, index) => host === hosts[index])
+        );
+      };
+      const bot = await readBot();
       if (!bot) return null;
+      if (alreadySaved(bot.browserEgress)) return bot.spaceId;
       if (browserConsentRevision(bot.browserEgress) !== consent.expectedRevision) return false;
       const signal = deadlineSignal(3_000, c.req.raw.signal);
       const approved = await bestEffort(
@@ -312,7 +322,9 @@ export function mountUserDeviceRoutes(app: Hono, deps: UserDeviceRouteDeps) {
           browserEgress: { deviceId: device.id, hosts, consent, revision: randomUUID() },
         },
       });
-      return saved.count ? bot.spaceId : false;
+      if (saved.count) return bot.spaceId;
+      const current = await readBot();
+      return current && alreadySaved(current.browserEgress) ? current.spaceId : false;
     });
     if (spaceId === null) return c.json({ error: "Not Found" }, 404);
     if (spaceId === false) return c.json({ error: "Browser routing changed. Try again." }, 409);

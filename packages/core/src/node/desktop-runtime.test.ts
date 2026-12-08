@@ -164,6 +164,33 @@ describe("shared Linux desktop lifecycle", () => {
     expect(existsSync(marker)).toBe(false);
     expect(readFileSync(path.join(f.root, name), "utf8").split("\n")[1]).toBe("old:1");
   });
+  it("allows recovery of the same run to retire a proxy before a display has been allocated", () => {
+    const f = fixture();
+    expect(f.ensure("a", "run:2").status).toBe(0);
+    const name = readdirSync(f.root).find((entry) => entry.endsWith(".slot"))!;
+    unlinkSync(path.join(f.root, name));
+    const marker = path.join(f.root, `browser-egress-${name.slice(0, -5)}`);
+    writeFileSync(marker, "run:2\n0\nhttps://example.com/proxy.pac\n");
+
+    expect(f.release("a", "run:1").status).toBe(75);
+    expect(f.release("a", "other:3").status).toBe(75);
+    expect(f.run(releaseDesktopCommand("a", undefined, env)).status).toBe(0);
+    expect(existsSync(marker)).toBe(true);
+    expect(f.release("a", "run:3").status).toBe(0);
+    expect(existsSync(marker)).toBe(false);
+  });
+  it("retires a completed run's browser route while keeping its viewer slot", () => {
+    const f = fixture();
+    expect(f.ensure("a").status).toBe(0);
+    const name = readdirSync(f.root).find((entry) => entry.endsWith(".slot"))!;
+    const marker = path.join(f.root, `browser-egress-${name.slice(0, -5)}`);
+    writeFileSync(marker, "run:1\n0\nhttps://example.com/proxy.pac\n");
+
+    const warmRelease = releaseDesktopCommand("a", "run:1", env, { keepView: true });
+    expect(f.run(warmRelease).status).toBe(0);
+    expect(existsSync(marker)).toBe(false);
+    expect(readFileSync(path.join(f.root, name), "utf8")).toBe("0\nrun:1\nview-a\n");
+  });
   it("clears the proxy and retains the screen slot when teardown fails", () => {
     const f = fixture();
     expect(f.ensure("a").status).toBe(0);

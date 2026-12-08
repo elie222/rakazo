@@ -365,18 +365,14 @@ export class LinuxDesktop {
   async releaseScreen(computer: ComputerRef, context: AdapterContext) {
     const env = await this.host.environment(computer, context);
     const key = screenSessionKey(context);
-    if (
-      context.keepScreenWarm &&
-      !context.browserEgressActive &&
-      !context.cancelRunWork &&
-      !context.signal.aborted
-    ) {
-      // Revoke the run's control and keep the display and browser for this bot's next run.
+    if (context.keepScreenWarm && !context.cancelRunWork && !context.signal.aborted) {
+      // Keep the display. A routed browser must stop before the next run can reuse its profile.
       // A stale fence (75) is already someone else's screen. If revocation is uncertain,
       // fall through to full teardown rather than retaining control.
-      const control = await this.host
-        .run(computer, desktopControlCommand(key, context.screenLeaseId, env, false), context)
-        .catch(() => undefined);
+      const command = context.browserEgressActive
+        ? releaseDesktopCommand(key, context.screenLeaseId, env, { keepView: true })
+        : desktopControlCommand(key, context.screenLeaseId, env, false);
+      const control = await this.host.run(computer, command, context).catch(() => undefined);
       if (control?.code === 0 || control?.code === 75) return;
     }
     // A stale release is a successful no-op. A failed stop must retain the slot
