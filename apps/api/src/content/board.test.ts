@@ -138,7 +138,7 @@ function meDeps(labs: string[], deploymentLabs: string[] = []) {
     spaceSettingOverride: { findUnique: vi.fn(async () => null) },
     userModelRoleChoice: { findMany: vi.fn(async () => []) },
     deploymentSettings: { findUnique: vi.fn(async () => null) },
-    textedCodeRelay: { updateMany: vi.fn(async () => ({ count: 0 })) },
+    textedCodeRelay: { count: vi.fn(async () => 0) },
   };
   const deps = {
     prisma,

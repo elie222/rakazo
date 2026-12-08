@@ -53,7 +53,7 @@ describe("preferences realtime signals", () => {
           user: {
             update: vi.fn(async () => ({ id: actor.userId })),
           },
-          textedCodeRelay: { updateMany: vi.fn(async () => ({ count: 0 })) },
+          textedCodeRelay: { count: vi.fn(async () => 0) },
         },
         events: { publishSpaceChange },
       } as unknown as RouterDeps),
