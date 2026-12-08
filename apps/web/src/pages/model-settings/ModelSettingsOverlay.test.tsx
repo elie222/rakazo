@@ -2135,7 +2135,10 @@ it("probes, verifies, and connects a personal local CLI provider without asking 
     await choose("Gemini (Antigravity CLI)");
     await act(flush);
 
-    expect(models.probeCli).toHaveBeenCalledWith({ provider: "antigravity-cli" });
+    expect(models.probeCli).toHaveBeenCalledWith(
+      { provider: "antigravity-cli" },
+      { signal: expect.any(AbortSignal) },
+    );
     expect(view.container.textContent).toContain("Antigravity is not signed in.");
     expect(view.container.textContent).toContain(
       'agy acp --gemini-dir "$HOME/.rakazo-antigravity" --login',

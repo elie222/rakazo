@@ -11,7 +11,7 @@ import type { ModelProviderDefinition } from "../models/model-provider-registry.
 import { modelProviderDefinition } from "../models/model-provider-registry.js";
 import type { AcpAgentDescriptor } from "../runtime/acp/acp-agent.js";
 import type { ProbedCliModels } from "../runtime/acp/acp-probe.js";
-import { probeAcpAgent } from "../runtime/acp/acp-probe.js";
+import { probeAcpAgent, raceAbort } from "../runtime/acp/acp-probe.js";
 import { agentCli, connectableAgentClis } from "./agent-clis.js";
 import { personalCliAccessCheck } from "./personal-access.js";
 
@@ -89,6 +89,42 @@ export async function personalCliCatalogEntries(deps: {
   return entries;
 }
 
+type InFlightProbe = {
+  promise: Promise<ProbedCliModels>;
+  controller: AbortController;
+  waiters: number;
+};
+
+const inFlightPersonalCliProbes = new Map<string, InFlightProbe>();
+
+/**
+ * Verifies that `provider` is an eligible personal local CLI on this install (allowed by the
+ * allowlist, single-user, non-billing, and running on an eligible host).
+ */
+export async function assertPersonalCliAvailable(
+  provider: string,
+  deps: {
+    prisma: PrismaClient;
+    billingEnabled?: boolean;
+    hostEligible?: PersonalCliHostCheck;
+  },
+): Promise<PersonalCliConnectionInfo> {
+  assertModelProviderAllowed(provider);
+  const info = connectablePersonalCli(provider);
+  if (!info) {
+    throw new ConnectionSetupError("This provider does not support local CLI connections.");
+  }
+  const refusal = await personalCliAccessCheck(deps)();
+  if (refusal) throw new ConnectionSetupError(refusal);
+  const hostEligible = deps.hostEligible ?? isPersonalCliHostEligible;
+  if (!hostEligible(info.descriptor)) {
+    throw new ConnectionSetupError(
+      `${info.descriptor.label} is only available on a personal local install running directly on this computer.`,
+    );
+  }
+  return info;
+}
+
 /**
  * Verifies eligibility, host availability, and local CLI sign-in, then returns the models the CLI
  * offers for this personal account.
@@ -103,19 +139,37 @@ export async function probePersonalCliModels(
   },
   signal?: AbortSignal,
 ): Promise<ProbedCliModels> {
-  assertModelProviderAllowed(provider);
-  const info = connectablePersonalCli(provider);
-  if (!info) {
-    throw new ConnectionSetupError("This provider does not support local CLI connections.");
+  const info = await assertPersonalCliAvailable(provider, deps);
+  if (deps.probe) {
+    return deps.probe(info.descriptor, { signal });
   }
-  const refusal = await personalCliAccessCheck(deps)();
-  if (refusal) throw new ConnectionSetupError(refusal);
-  const hostEligible = deps.hostEligible ?? isPersonalCliHostEligible;
-  if (!hostEligible(info.descriptor)) {
-    throw new ConnectionSetupError(
-      `${info.descriptor.label} is only available on a personal local install running directly on this computer.`,
+  if (signal?.aborted) {
+    throw new ConnectionSetupError(`Cancelled checking ${info.descriptor.label}.`);
+  }
+  let entry = inFlightPersonalCliProbes.get(info.descriptor.id);
+  if (!entry) {
+    const controller = new AbortController();
+    const promise = probeAcpAgent(info.descriptor, { signal: controller.signal }).finally(() => {
+      if (inFlightPersonalCliProbes.get(info.descriptor.id)?.promise === promise) {
+        inFlightPersonalCliProbes.delete(info.descriptor.id);
+      }
+    });
+    entry = { promise, controller, waiters: 0 };
+    inFlightPersonalCliProbes.set(info.descriptor.id, entry);
+  }
+  entry.waiters += 1;
+  const active = entry;
+  try {
+    if (!signal) return await active.promise;
+    return await raceAbort(
+      active.promise,
+      signal,
+      () => new ConnectionSetupError(`Cancelled checking ${info.descriptor.label}.`),
     );
+  } finally {
+    active.waiters -= 1;
+    if (active.waiters === 0) {
+      active.controller.abort();
+    }
   }
-  const probe = deps.probe ?? probeAcpAgent;
-  return probe(info.descriptor, { signal });
 }

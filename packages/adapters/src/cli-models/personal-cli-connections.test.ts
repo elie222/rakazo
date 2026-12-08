@@ -3,7 +3,13 @@ import { ConnectionSetupError } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { buildModelConnectPlaintext, modelCredentialDto } from "../models/model-connect.js";
-import { modelBilling, parseModelSecret, secretValuesToRedact } from "../models/model-secret.js";
+import {
+  modelBilling,
+  parseModelSecret,
+  secretValuesToRedact,
+  serializeModelSecret,
+} from "../models/model-secret.js";
+import { validateModelAuthAvailability } from "../models/model-selection.js";
 import { ANTIGRAVITY_CLI_PROVIDER_ID } from "../providers/agent-cli/antigravity/provider-id.js";
 import { PERSONAL_CLI_BILLING_REFUSAL, PERSONAL_CLI_SHARED_REFUSAL } from "./personal-access.js";
 import {
@@ -253,5 +259,18 @@ describe("cliModelRuntime", () => {
       { prisma: fakePrisma(1), billingEnabled: true },
     );
     expect(hosted).toBe(fallback);
+  });
+
+  it("rejects CLI models absent from the stored enabledModelIds snapshot", () => {
+    const plaintext = serializeModelSecret({
+      kind: "cli",
+      enabledModelIds: ["gemini-3-pro"],
+    });
+    expect(
+      validateModelAuthAvailability(ANTIGRAVITY_CLI_PROVIDER_ID, "gemini-3-pro", plaintext),
+    ).toBeUndefined();
+    expect(
+      validateModelAuthAvailability(ANTIGRAVITY_CLI_PROVIDER_ID, "gemini-old", plaintext),
+    ).toBe("Choose a model offered by this local CLI connection.");
   });
 });

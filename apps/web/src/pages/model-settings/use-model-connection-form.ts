@@ -14,6 +14,7 @@ import {
 } from "@rakazo/contracts";
 import type { ConnectionFormFields } from "@rakazo/core";
 import {
+  deadlineSignal,
   modelConnectionFormSecrets,
   pickCliModelId,
   sameCompatibleModelEndpoint,
@@ -71,14 +72,19 @@ export function useModelConnectionForm({
   const [cliProbeError, setCliProbeError] = useState<string | null>(null);
   const [cliProbeGeneration, setCliProbeGeneration] = useState(0);
   const cliProbeRevisionRef = useRef(0);
+  const cliProbeAbortRef = useRef<AbortController | null>(null);
   const probeCli = useCallback(
     async (targetProvider = provider) => {
       if (!targetProvider) return;
+      cliProbeAbortRef.current?.abort();
+      const controller = new AbortController();
+      cliProbeAbortRef.current = controller;
+      const signal = deadlineSignal(25_000, controller.signal);
       const revision = ++cliProbeRevisionRef.current;
       setCliProbing(true);
       setCliProbeError(null);
       try {
-        const result = await rpc.models.probeCli({ provider: targetProvider });
+        const result = await rpc.models.probeCli({ provider: targetProvider }, { signal });
         if (revision !== cliProbeRevisionRef.current) return;
         setCliModels(result.models);
         const ids = result.models.map((entry) => entry.id);
@@ -89,6 +95,7 @@ export function useModelConnectionForm({
         setCliModels([]);
         setCliProbeError(errorText(err, t`Could not verify local CLI`));
       } finally {
+        if (cliProbeAbortRef.current === controller) cliProbeAbortRef.current = null;
         if (revision === cliProbeRevisionRef.current) setCliProbing(false);
       }
     },
@@ -98,6 +105,8 @@ export function useModelConnectionForm({
     if (!isCli || !provider) return;
     void probeCli(provider);
     return () => {
+      cliProbeAbortRef.current?.abort();
+      cliProbeAbortRef.current = null;
       cliProbeRevisionRef.current += 1;
     };
   }, [isCli, provider, cliProbeGeneration, probeCli]);
@@ -139,6 +148,8 @@ export function useModelConnectionForm({
     setApiKey("");
     setHeaderRows(null);
     resetOpenAiCompatibleProbe();
+    cliProbeAbortRef.current?.abort();
+    cliProbeAbortRef.current = null;
     cliProbeRevisionRef.current += 1;
     setCliModels([]);
     setCliProbing(false);

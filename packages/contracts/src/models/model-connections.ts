@@ -427,10 +427,10 @@ export const OrganizationModelConnectInputSchema = ModelConnectInputSchema.safeE
 
 export type OrganizationModelConnectInput = z.input<typeof OrganizationModelConnectInputSchema>;
 
-export function organizationModelProviders<T extends { id: string; baseUrl?: string }>(
-  providers: readonly T[],
-): T[] {
-  return providers.filter((provider) => !provider.baseUrl);
+export function organizationModelProviders<
+  T extends { id: string; baseUrl?: string; auth?: string },
+>(providers: readonly T[]): T[] {
+  return providers.filter((provider) => !provider.baseUrl && provider.auth !== "cli");
 }
 
 export const ModelOAuthSignInModeSchema = z.enum(["device-code", "auth-url"]);

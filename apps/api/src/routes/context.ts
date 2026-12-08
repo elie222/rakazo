@@ -8,6 +8,7 @@ import {
   approvedModelCreditCatalogEntry,
   approvedModelCreditSeesImages,
   assertModelProviderAllowed,
+  assertPersonalCliAvailable,
   availableModelCreditOfferings,
   CHATGPT_OAUTH_PROVIDER,
   CodexCatalogCache,
@@ -548,6 +549,13 @@ export function createRouterContext(deps: RouterDeps) {
             role === "main"
               ? "Local CLI connections can only be used as the main model, not as a backup model."
               : "Local CLI connections can only be used as the main model.",
+        });
+      }
+      if (isPersonalCli) {
+        await assertPersonalCliAvailable(choice.provider, {
+          prisma: deps.prisma,
+          billingEnabled: deps.billing?.modelCreditsEnabled,
+          ...deps.personalCli,
         });
       }
       const entry = catalog.find(

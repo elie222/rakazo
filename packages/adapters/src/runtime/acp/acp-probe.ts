@@ -132,15 +132,14 @@ export async function probeAcpAgent(
       throw new ConnectionSetupError(`${descriptor.label} did not start a session.`);
     }
     try {
-      const result = extractModels(opened, descriptor);
+      return extractModels(opened, descriptor);
+    } finally {
       if (endSession) {
         await Promise.race([
           bestEffort("close ACP probe session", agent.request(endSession, { sessionId })),
           bestEffort("wait for ACP probe session close", abortableDelay(500, signal)),
         ]);
       }
-      return result;
-    } finally {
       agent.stop();
     }
   } catch (error) {
@@ -206,7 +205,7 @@ function flattenModelOptions(options: unknown): ProbedCliModel[] {
   return models;
 }
 
-function raceAbort<T>(
+export function raceAbort<T>(
   promise: Promise<T>,
   signal: AbortSignal,
   onAbortError: () => Error,

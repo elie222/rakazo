@@ -400,6 +400,14 @@ export function validateModelAuthAvailability(
   credentialPlaintext?: string,
 ): string | undefined {
   if (!credentialPlaintext) return undefined;
+  const parsed = parseModelSecret(credentialPlaintext);
+  if (parsed.kind === "cli") {
+    const requested = usableModelId(modelId);
+    if (!requested || !(parsed.enabledModelIds ?? []).includes(requested)) {
+      return "Choose a model offered by this local CLI connection.";
+    }
+    return undefined;
+  }
   const authKind = modelCredentialAuthKindFromPlaintext(credentialPlaintext);
   const catalogEntry = listPiCatalog().find(
     (item) => item.provider === canonicalPiProviderId(provider) && item.id === modelId,

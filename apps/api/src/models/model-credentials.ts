@@ -295,11 +295,19 @@ async function writeModelCredential(
   const target = await modelRoleTarget(tx, actor, input.scope);
   const mainRole = await getModelRole(tx, target, "main");
   const runsMain = mainRole.primary?.credentialId === credential.id;
-  // Only an explicit main-model connect changes a role. Omitted means yes for older apps.
+  const savedSecret = parseModelSecret(input.plaintext);
+  const repairingDroppedCliMain =
+    runsMain &&
+    savedSecret.kind === "cli" &&
+    Boolean(
+      mainRole.primary && !(savedSecret.enabledModelIds ?? []).includes(mainRole.primary.modelId),
+    );
+  // Only an explicit main-model connect changes a role, unless refreshing a CLI connection
+  // that already runs chat and whose previous model is no longer offered.
   const becomesMain =
-    input.makeDefault !== false &&
+    (input.makeDefault !== false || repairingDroppedCliMain) &&
     Boolean(defaultModel) &&
-    (!input.keepExistingDefault || !mainRole.primary);
+    (!input.keepExistingDefault || !mainRole.primary || repairingDroppedCliMain);
   // A main-model connect keeps the effort its model already had.
   const ownThinking = becomesMain
     ? ((
@@ -632,13 +640,19 @@ export function createModelConnector(deps: RouterDeps, codexCatalog: CodexLiveCa
       // the same connection are rejected when their source secret changes.
       const saved = parseModelSecret(plaintext);
       if (credential) {
+        const target = await modelRoleTarget(deps.prisma, actor, input.scope);
+        const mainRole =
+          input.makeDefault === false && saved.kind === "cli"
+            ? await getModelRole(deps.prisma, target, "main")
+            : undefined;
+        const repairingDroppedCliMain =
+          mainRole?.primary?.credentialId === credential.id &&
+          saved.kind === "cli" &&
+          !(saved.enabledModelIds ?? []).includes(mainRole.primary.modelId);
         const replacingMainDefault =
-          input.makeDefault !== false
+          input.makeDefault !== false || repairingDroppedCliMain
             ? {
-                spaceId:
-                  (await modelRoleTarget(deps.prisma, actor, input.scope)).scope === "space"
-                    ? actor.spaceId
-                    : null,
+                spaceId: target.scope === "space" ? actor.spaceId : null,
               }
             : undefined;
         await assertNoDanglingModelPins(

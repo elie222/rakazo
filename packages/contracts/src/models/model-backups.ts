@@ -188,6 +188,13 @@ export function connectedBackupOptions(
     const isCompatible = credential.provider === OPENAI_COMPATIBLE_PROVIDER_ID;
     const isCli = credential.authKind === "cli";
     if (!isCompatible && (!isCli || !includeCli || computerUse)) continue;
+    if (
+      isCli &&
+      !catalog.some(
+        (candidate) => candidate.provider === credential.provider && candidate.auth === "cli",
+      )
+    )
+      continue;
     const seen = new Set<string>();
     for (const raw of credential.enabledModelIds ?? [credential.modelId ?? ""]) {
       const modelId = raw.trim();
