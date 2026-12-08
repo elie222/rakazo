@@ -40,7 +40,10 @@ function mapOneTool(item: unknown): ConnectorTool | undefined {
     name,
     description: String(raw.description ?? name),
     inputSchema: inputSchema(
-      asObject(raw.inputParameters) ?? asObject(raw.inputSchema) ?? asObject(raw.parameters),
+      asObject(raw.inputParameters) ??
+        asObject(raw.input_parameters) ??
+        asObject(raw.inputSchema) ??
+        asObject(raw.parameters),
     ),
     batch: composioSessionToolBatch(name),
     outgoingDraft: composioOutgoingDraft(name),
