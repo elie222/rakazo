@@ -201,6 +201,15 @@ describe("show_products", () => {
     });
   });
 
+  it("omits hotelClass when the rendered star label matches a protected secret", async () => {
+    const hotel = { title: "Harbor Hotel", images, hotelClass: 4 };
+    expect(await show([hotel], ["4-star hotel"])).toEqual({ shown: 1 });
+    expect(vi.mocked(publishMessage).mock.calls[0]?.[3][0]).toEqual({
+      kind: "products",
+      items: [{ title: "Harbor Hotel", images }],
+    });
+  });
+
   it("keeps the good products when another is left unusable by cleaning", async () => {
     const mug = { title: "Mug", images };
     const longPath = `https://images.example.test/${"é".repeat(700)}`;
