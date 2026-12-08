@@ -229,8 +229,6 @@ async function addServerRows(
   shared: boolean,
 ) {
   const installId = install.id;
-  if (install.organizationId && prepared.length)
-    await lockOwner(tx, install.organizationId, "mcp-endpoints");
   for (const { server, stored, index, oauth } of prepared) {
     if (install.organizationId) await assertNotInOrganization(tx, actor, server.endpoint);
     if (stored)
@@ -283,6 +281,17 @@ async function addServerRows(
       })),
     });
   }
+}
+
+/** Before the Space policy's lock, the order an organization's MCP server create or move takes them. */
+function lockOrganizationEndpoints(
+  tx: Prisma.TransactionClient,
+  organizationId: string | null | undefined,
+  servers: unknown[],
+) {
+  return organizationId && servers.length
+    ? lockOwner(tx, organizationId, "mcp-endpoints")
+    : undefined;
 }
 
 export function lockPluginInstalls(
@@ -405,6 +414,7 @@ export async function installPlugin(
       const row = await deps.prisma.$transaction(
         async (tx) => {
           await lockPluginInstalls(tx, actor, organizationId);
+          await lockOrganizationEndpoints(tx, organizationId, servers);
           if (
             organizationId &&
             (await requireManagedOrganizationId(tx, actor)) !== organizationId
@@ -522,6 +532,7 @@ export async function setPluginParts(
       const row = await deps.prisma.$transaction(
         async (tx) => {
           await lockPluginInstalls(tx, actor, existing.organizationId);
+          await lockOrganizationEndpoints(tx, existing.organizationId, servers);
           const managedId = existing.organizationId
             ? await requireManagedOrganizationId(tx, actor)
             : null;

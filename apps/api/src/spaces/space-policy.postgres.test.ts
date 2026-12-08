@@ -629,4 +629,58 @@ describePostgres("Space policies (PostgreSQL)", () => {
     });
     await expect(system.mcpServer.count({ where: { installId } })).resolves.toBe(0);
   });
+
+  it("adds an organization plugin's servers without holding the Space policy while they wait", async () => {
+    const { spaceId, owner } = await team();
+    const { organizationId } = await system.space.findUniqueOrThrow({ where: { id: spaceId } });
+    const creating = await db.pool.connect();
+    const saving = await db.pool.connect();
+    try {
+      // An organization MCP server create holds this, then takes the Space policy's lock.
+      await creating.query("BEGIN");
+      await creating.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [
+        `mcp-endpoints:${organizationId}`,
+      ]);
+      const { pid } = (await creating.query<{ pid: number }>("SELECT pg_backend_pid() AS pid"))
+        .rows[0]!;
+      const installed = call(owner, "capabilities/install", {
+        kind: "plugin",
+        source: pluginSource,
+        name: "Policy plugin",
+        config: {},
+        organization: true,
+        pluginDigest: (await previewPluginInstall({ source: pluginSource, fetcher: pluginFetcher }))
+          .digest,
+        pluginParts: ["skills", "connector"],
+      });
+      await vi.waitFor(
+        async () => {
+          const { rowCount } = await saving.query(
+            "SELECT 1 FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid))",
+            [pid],
+          );
+          expect(rowCount).toBe(1);
+        },
+        { timeout: 10_000 },
+      );
+      // A policy save, which the create would wait behind, still gets the lock.
+      const { free } = (
+        await saving.query<{ free: boolean }>(
+          "SELECT pg_try_advisory_lock(hashtextextended($1, 0)) AS free",
+          [`space-policy:${spaceId}`],
+        )
+      ).rows[0]!;
+      if (free)
+        await saving.query("SELECT pg_advisory_unlock(hashtextextended($1, 0))", [
+          `space-policy:${spaceId}`,
+        ]);
+      await creating.query("COMMIT");
+      expect(free).toBe(true);
+      expect((await installed).status).toBe(200);
+    } finally {
+      await creating.query("ROLLBACK").catch(() => undefined);
+      creating.release();
+      saving.release();
+    }
+  });
 });
