@@ -1141,19 +1141,19 @@ describeIntegration("run executor lifecycle", () => {
   });
 
   it("leaves a booting computer alone while its worker still holds the lease", async () => {
-    const seeded = await seedRun("live-boot", "write a file that says waited");
+    const seeded = await seedRun("live-boot", "write a file that says waited", {
+      status: "running",
+      leaseOwner: "worker-live-boot",
+      leaseFence: 1,
+      leaseExpiresAt: new Date(Date.now() + 60_000),
+    });
     const bot = await db.bot.findUniqueOrThrow({ where: { id: seeded.bot.id } });
     const computerId = bot.computerId!;
+    const booter = { computerId, botId: "another-bot", runId: "run-still-booting", fence: 1 };
 
     await db.computerExecutionLease.deleteMany({ where: { computerId } });
     await db.computerExecutionLease.create({
-      data: {
-        computerId,
-        botId: "another-bot",
-        runId: "run-still-booting",
-        fence: 1,
-        expiresAt: new Date(Date.now() + 5 * 60_000),
-      },
+      data: { ...booter, expiresAt: new Date(Date.now() + 5 * 60_000) },
     });
     // Age past BOOT_CLAIM_STALE_MS so only the live foreign lease keeps the boot claimed.
     const booting = {
@@ -1165,19 +1165,21 @@ describeIntegration("run executor lifecycle", () => {
 
     try {
       // A run waits for this lease before it provisions, so being refused it leaves the boot alone.
-      await expect(
+      const acquire = () =>
         acquireComputerExecutionLease(db, {
           computerId,
           botId: seeded.bot.id,
           runId: seeded.run.id,
           workerId: "worker-live-boot",
           runFence: 1,
-        }),
-      ).rejects.toBeInstanceOf(ComputerBusyError);
-
+        });
+      await expect(acquire()).rejects.toBeInstanceOf(ComputerBusyError);
       expect(await db.computer.findUniqueOrThrow({ where: { id: computerId } })).toMatchObject(
         booting,
       );
+
+      await releaseComputerExecutionLease(db, booter);
+      await expect(acquire()).resolves.toMatchObject({ computerId, runId: seeded.run.id });
     } finally {
       // Shared Postgres journeys reuse one database. Leave this run terminal and the computer
       // unblocked so later suites' reconcilers do not keep retrying a wedged boot forever.
