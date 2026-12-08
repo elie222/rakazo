@@ -31,6 +31,7 @@ function runWithRouting(options: {
     if (lostSetupResponse) throw new Error("The provider did not return the command result.");
     return true;
   });
+  const releaseScreen = vi.fn(async () => undefined);
   const hold = {
     runId: "run-example",
     fence: 2,
@@ -47,7 +48,7 @@ function runWithRouting(options: {
         bot: { findUnique: async () => ({ browserEgress: currentSetting }) },
         run: { updateMany },
       },
-      sandbox: { async *execute() {}, configureBrowserEgress },
+      sandbox: { async *execute() {}, configureBrowserEgress, releaseScreen },
       jobs: { enqueue: async () => undefined },
       events: {},
       browserEgress: selectRoute,
@@ -72,6 +73,7 @@ function runWithRouting(options: {
     selectRoute,
     updateMany,
     configureBrowserEgress,
+    releaseScreen,
   };
 }
 
@@ -108,6 +110,28 @@ it("uses the cloud when desktop approval was revoked during startup", async () =
     expect.objectContaining({
       data: { browserEgressRoute: "cloud", browserEgressDeviceId: null },
     }),
+  );
+});
+
+it("removes the installed route when approval changes before the run records it", async () => {
+  const run = runWithRouting({
+    browserEgress: setting,
+    initialRun: true,
+    route: { relay: "wss://app.example.test/egress", ticket: "test-ticket", hosts: setting.hosts },
+  });
+  run.updateMany.mockResolvedValueOnce({ count: 0 });
+  await run.prepare();
+  expect(run.updateMany).toHaveBeenNthCalledWith(
+    1,
+    expect.objectContaining({
+      where: expect.objectContaining({ bot: { browserEgress: { equals: setting } } }),
+      data: { browserEgressRoute: "desktop", browserEgressDeviceId: setting.deviceId },
+    }),
+  );
+  expect(run.releaseScreen).toHaveBeenCalledOnce();
+  expect(run.updateMany).toHaveBeenNthCalledWith(
+    2,
+    expect.objectContaining({ data: { browserEgressRoute: "cloud", browserEgressDeviceId: null } }),
   );
 });
 

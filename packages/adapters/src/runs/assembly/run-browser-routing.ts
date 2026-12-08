@@ -53,17 +53,14 @@ export function runBrowserRouting(
     if (!requested && !usedDesktop) return;
     const route = await planned;
     context.signal.throwIfAborted();
-    const current =
+    const approval =
       route || usedDesktop
-        ? browserEgressSetting(
-            (
-              await deps.prisma.bot.findUnique({
-                where: { id: run.botId, userId: run.userId },
-                select: { browserEgress: true },
-              })
-            )?.browserEgress,
-          )
+        ? await deps.prisma.bot.findUnique({
+            where: { id: run.botId, userId: run.userId },
+            select: { browserEgress: true },
+          })
         : null;
+    const current = browserEgressSetting(approval?.browserEgress);
     context.signal.throwIfAborted();
     if (
       route &&
@@ -89,12 +86,34 @@ export function runBrowserRouting(
       !context.browserEgressActive
     )
       throw new BrowserEgressUnavailableError();
+    const lease = {
+      id: runId,
+      status: "running",
+      leaseOwner: workerId,
+      leaseFence: fence,
+    } as const;
+    if (context.browserEgressActive && current && approval?.browserEgress != null) {
+      const saved = await deps.prisma.run.updateMany({
+        where: { ...lease, bot: { browserEgress: { equals: approval.browserEgress } } },
+        data: { browserEgressRoute: "desktop", browserEgressDeviceId: current.deviceId },
+      });
+      if (saved.count) {
+        await deps.events.publishSpaceChange?.(run.spaceId, "runs");
+        return;
+      }
+      context.signal.throwIfAborted();
+      try {
+        if (!deps.sandbox.releaseScreen) throw new Error("Browser route cleanup is unavailable.");
+        await deps.sandbox.releaseScreen(computer, context);
+      } catch (error) {
+        context.signal.throwIfAborted();
+        throw new BrowserEgressUnavailableError(error);
+      }
+      context.browserEgressActive = false;
+    }
     const saved = await deps.prisma.run.updateMany({
-      where: { id: runId, status: "running", leaseOwner: workerId, leaseFence: fence },
-      data: {
-        browserEgressRoute: context.browserEgressActive ? "desktop" : "cloud",
-        browserEgressDeviceId: context.browserEgressActive ? setting?.deviceId : null,
-      },
+      where: lease,
+      data: { browserEgressRoute: "cloud", browserEgressDeviceId: null },
     });
     if (saved.count) await deps.events.publishSpaceChange?.(run.spaceId, "runs");
   };

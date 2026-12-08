@@ -129,7 +129,6 @@ export async function failRun(
       throw new RunComputerFailedError(computerError);
     error = refusal ?? computerError;
     if (refusal && refusal !== computerError) startFailure = computerError;
-    else if (error instanceof BrowserEgressUnavailableError) startFailure = error.cause;
     computerFailed = !(error instanceof BrowserEgressUnavailableError);
   }
   if (!ctx.state.terminalCheckpointComplete) {
@@ -183,7 +182,7 @@ export async function failRun(
   if (!failed) return;
   if (
     (computerFailed && !(error instanceof SandboxProviderAccountError)) ||
-    error instanceof BrowserEgressUnavailableError ||
+    (error instanceof BrowserEgressUnavailableError && error.cause === undefined) ||
     error instanceof TransientModelError ||
     error instanceof ModelAccountError ||
     error instanceof ModelOutputError ||

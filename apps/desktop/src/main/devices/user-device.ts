@@ -176,7 +176,9 @@ export function createUserDeviceAccess(deps: {
 }) {
   let current: string | null = null;
   let generation = 0;
-  let client: { origin: string; token: string; close(): void; cancelAll(): void } | undefined;
+  let client:
+    | { origin: string; token: string; signal: AbortSignal; close(): void; cancelAll(): void }
+    | undefined;
   const paired = new Map<string, Omit<PairedDevice, "token">>();
   const consent = new Map<string, SavedConsent | null>();
   /** Bumped on every consent change, so a prompt answered after one is ignored. */
@@ -193,7 +195,7 @@ export function createUserDeviceAccess(deps: {
   /** A revoked token's file deletion, which a new pairing's save must follow. */
   const removals = new Map<string, Promise<void>>();
   const egressControllers = new Map<string, AbortController>();
-  const egressSaves = new Map<string, Promise<void>>();
+  const egressSaves = new Map<string, Promise<boolean>>();
   let egressChange = 0;
 
   function egressFile(origin: string, userId: string, deviceId: string, botId: string) {
@@ -213,15 +215,21 @@ export function createUserDeviceAccess(deps: {
 
   function start(origin: string, token: string) {
     disconnect();
+    const lifetime = new AbortController();
     const active = {
       origin,
       token,
-      close: () => connection.close(),
+      signal: lifetime.signal,
+      close() {
+        lifetime.abort();
+        connection.close();
+      },
       cancelAll: () => connection.cancelAll(),
     };
     const connection = deps.connect(origin, token, {
       serverHeaders: deps.serverHeaders,
       onRevoked: (reason) => {
+        lifetime.abort();
         if (client === active) client = undefined;
         paired.delete(origin);
         untied.delete(origin);
@@ -491,7 +499,7 @@ export function createUserDeviceAccess(deps: {
     const connection = client;
     if (connection?.origin !== origin) return null;
     const url = new URL(`${BROWSER_EGRESS_BOTS_PATH}/${encodeURIComponent(botId)}`, origin).href;
-    const signal = AbortSignal.timeout(5_000);
+    const signal = AbortSignal.any([connection.signal, AbortSignal.timeout(5_000)]);
     const response = await deps.fetch(url, {
       credentials: "omit",
       headers: { ...deps.serverHeaders(url), authorization: `Bearer ${connection.token}` },
@@ -525,7 +533,7 @@ export function createUserDeviceAccess(deps: {
           },
           body: JSON.stringify({ hosts, expectedRevision: bot.revision }),
           redirect: "error",
-          signal: AbortSignal.timeout(5_000),
+          signal: AbortSignal.any([connection.signal, AbortSignal.timeout(5_000)]),
         });
         await result.body?.cancel();
         if (result.status === 409)
@@ -544,6 +552,13 @@ export function createUserDeviceAccess(deps: {
       }
       const file = egressFile(origin, device.userId, device.deviceId, botId);
       const generation = ++egressChange;
+      const connection = client;
+      const consentChange = changes.get(origin);
+      const canActivate = () =>
+        client === connection &&
+        paired.get(origin) === device &&
+        current === origin &&
+        changes.get(origin) === consentChange;
       if (hosts && consent.get(origin)?.consent === "declined")
         throw new ClientError("FORBIDDEN", "Allow bot access in Computers settings first.");
       const approval = hosts ? await browserEgressConsent(origin, botId) : null;
@@ -568,20 +583,22 @@ export function createUserDeviceAccess(deps: {
       const save = (async () => {
         if (previous) await bestEffort("previous browser route approval", previous);
         if (hosts && approval) {
+          if (!canActivate()) return false;
           await mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
           await writePrivateFile(file, JSON.stringify(hosts));
+          if (!canActivate()) return false;
           await approval.activate(hosts);
         } else {
           await rm(file, { force: true });
         }
+        return true;
       })();
       egressSaves.set(file, save);
       try {
-        await save;
+        return (await save) ? device.deviceId : null;
       } finally {
         if (egressSaves.get(file) === save) egressSaves.delete(file);
       }
-      return device.deviceId;
     },
     /** Switches to a server origin (or none), connecting or pairing unless this computer declined it. */
     async select(origin: string | null) {

@@ -245,6 +245,33 @@ describe("remote computer access", () => {
     expect(await approval("bot-example")).toBeUndefined();
   });
 
+  it("does not activate a browser approval if the desktop disconnects during the local save", async () => {
+    await savePairedDevice(
+      userData,
+      origin,
+      { token: "device-token", deviceId: "device-example", userId: "user-example" },
+      cipher,
+    );
+    const { access, requests } = setup({ confirmBrowserEgress: async () => true });
+    await access.select(origin);
+    const writing = deferred();
+    const finishWrite = deferred();
+    vi.mocked(setupStore.writePrivateFile).mockImplementationOnce(async () => {
+      writing.resolve();
+      await finishWrite.promise;
+    });
+    const save = access.setBrowserEgress(origin, "bot-example", ["www.example.com"]);
+    await writing.promise;
+    access.close();
+    finishWrite.resolve();
+    expect(await save).toBeNull();
+    expect(
+      requests.some(
+        ({ url, init }) => url.includes("/browser-egress/bots/") && init.method === "POST",
+      ),
+    ).toBe(false);
+  });
+
   it("pairs with the window session on its own and connects without granting anything", async () => {
     const confirm = vi.fn(async () => true);
     const { access, requests, clients } = setup({ confirm });
