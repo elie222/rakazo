@@ -62,7 +62,8 @@ async function revokeDevice(
   if (!count) return false;
   await recordSecurityEvent({ type: "device.revoked", userId, metadata: { deviceId, by } });
   const reason: UserDeviceRevokeReason | undefined = by === "session" ? "session-ended" : undefined;
-  await devices.disconnect(deviceId, reason, { background });
+  if (background) await devices.disconnect(deviceId, reason, { background: true });
+  else await devices.disconnect(deviceId, reason);
   return true;
 }
 
