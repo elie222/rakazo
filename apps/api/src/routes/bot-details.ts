@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { browserEgressBotScope } from "@rakazo/adapters";
-import { BrowserEgressSettings } from "@rakazo/contracts";
+import { BrowserEgressSettings, PAIRED_DEVICE_KIND } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
+import { runAsSystem } from "@rakazo/db";
 import type { RouterContext } from "./context.js";
 
 export function botDetailsRoutes({ authed, deps, repos }: RouterContext) {
@@ -22,10 +23,20 @@ export function botDetailsRoutes({ authed, deps, repos }: RouterContext) {
             select: { id: true },
           }),
         );
-      return {
-        available,
-        setting: BrowserEgressSettings.safeParse(bot.browserEgress).data ?? null,
-      };
+      const setting = BrowserEgressSettings.safeParse(bot.browserEgress).data;
+      if (!setting) return { available, setting: null };
+      const paired = await runAsSystem("check the bot owner's browser routing pairing", () =>
+        deps.prisma.userDevice.findFirst({
+          where: {
+            id: setting.deviceId,
+            userId: bot.userId,
+            kind: PAIRED_DEVICE_KIND.computer,
+            revokedAt: null,
+          },
+          select: { id: true },
+        }),
+      );
+      return { available, setting: paired ? setting : null };
     }),
     clearBrowserEgress: authed.bots.clearBrowserEgress.handler(async ({ context, input }) => {
       const { userId, spaceId } = context.actor;

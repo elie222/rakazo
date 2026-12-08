@@ -462,6 +462,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
   const deviceSessions = {
     prisma,
     devices: userDevices ?? new UserDevices({ prisma, forwardSecret: userDeviceSecret }),
+    publishSpaceChange: events.publishSpaceChange,
   };
   const directory = await scimDirectory(prisma, env);
   const mcpAuth = await prepareMcpAuthorization(env, prisma);

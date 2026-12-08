@@ -42,7 +42,7 @@ export interface UserDeviceRouteDeps {
   trustedOrigin: (origin: string) => boolean;
 }
 
-export type DeviceStore = { prisma: PrismaClient; devices: UserDevices };
+export type DeviceStore = Pick<UserDeviceRouteDeps, "prisma" | "devices" | "publishSpaceChange">;
 
 function browserConsentRevision(setting: Prisma.JsonValue) {
   if (!setting || typeof setting !== "object" || Array.isArray(setting)) return null;
@@ -50,7 +50,7 @@ function browserConsentRevision(setting: Prisma.JsonValue) {
 }
 
 async function revokeDevice(
-  { prisma, devices }: DeviceStore,
+  { prisma, devices, publishSpaceChange }: DeviceStore,
   deviceId: string,
   userId: string,
   by: "owner" | "device" | "session",
@@ -77,8 +77,24 @@ async function revokeDevice(
   if (!count) return false;
   await recordSecurityEvent({ type: "device.revoked", userId, metadata: { deviceId, by } });
   const reason: UserDeviceRevokeReason | undefined = by === "session" ? "session-ended" : undefined;
-  if (background) await devices.disconnect(deviceId, reason, { background: true });
-  else await devices.disconnect(deviceId, reason);
+  const disconnected = background
+    ? devices.disconnect(deviceId, reason, { background: true })
+    : devices.disconnect(deviceId, reason);
+  const routingChanged = async () => {
+    if (!publishSpaceChange) return;
+    const spaces = await runAsSystem("find browser routes for a revoked device", () =>
+      prisma.bot.findMany({
+        where: { userId, browserEgress: { path: ["deviceId"], equals: deviceId } },
+        select: { spaceId: true },
+        distinct: ["spaceId"],
+      }),
+    );
+    await Promise.all(spaces.map(({ spaceId }) => publishSpaceChange(spaceId, "browserRouting")));
+  };
+  await Promise.all([
+    disconnected,
+    bestEffort("refresh browser routing after unpairing", routingChanged()),
+  ]);
   return true;
 }
 

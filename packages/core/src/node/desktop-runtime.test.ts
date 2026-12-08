@@ -39,6 +39,7 @@ import {
   screenDisplayArgv,
   screenPorts,
   shellQuote,
+  stopBrowserCommand,
   stopBrowserProfileCommand,
   stopExtraScreenCommand,
   TERMINAL_MENU_COMMAND,
@@ -158,7 +159,15 @@ describe("shared Linux desktop lifecycle", () => {
     expect(f.ensure("a", "old:1").status).toBe(0);
     const name = readdirSync(f.root).find((entry) => entry.endsWith(".slot"))!;
     const marker = path.join(f.root, `browser-egress-${name.slice(0, -5)}`);
-    writeFileSync(marker, "new:2\n");
+    writeFileSync(marker, "new:2\n0\nhttps://example.com/proxy.pac\n");
+    expect(f.run(managedDesktopCommand("a", undefined, env, "view-a")).status).toBe(0);
+
+    const failingStop = releaseDesktopCommand("a", "new:2", env).replaceAll(
+      stopBrowserCommand("a", env),
+      `exit ${BROWSER_STILL_RUNNING_EXIT}`,
+    );
+    expect(f.run(failingStop).status).toBe(BROWSER_STILL_RUNNING_EXIT);
+    expect(readFileSync(marker, "utf8")).toBe("new:2\n");
 
     expect(f.release("a", "new:2").status).toBe(75);
     expect(existsSync(marker)).toBe(false);
