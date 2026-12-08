@@ -84,7 +84,7 @@ export default function MessagingSettings() {
   const reload = () => {
     for (const read of reads) void read.refetch();
   };
-  const [openError, setOpenError] = useState<string | null>(null);
+  const [openError, setOpenError] = useState<{ code: string; message: string } | null>(null);
   const [link, setLink] = useState<{
     code: string;
     expiresAt: string;
@@ -129,7 +129,8 @@ export default function MessagingSettings() {
   // A code request that was superseded keeps its failure to itself.
   const issueError = issue.error && issue.input?.request.isCurrent() ? issue.error : null;
   const failed = change.error ?? issueError;
-  const error = openError ?? (failed ? errorText(failed) : null);
+  const activeOpenError = openError && openError.code === link?.code ? openError.message : null;
+  const error = activeOpenError ?? (failed ? errorText(failed) : null);
   useFocusEffect(
     useCallback(
       () => () => {
@@ -396,11 +397,15 @@ export default function MessagingSettings() {
           size="compact"
           fill={false}
           onPress={() => {
+            const launchedCode = link.code;
             setOpenError(null);
             void Promise.resolve()
               .then(() => Linking.openURL(url))
               .catch(() => {
-                setOpenError(t`Couldn't open ${app}. Send the code manually.`);
+                setOpenError({
+                  code: launchedCode,
+                  message: t`Couldn't open ${app}. Send the code manually.`,
+                });
               });
           }}
         />
