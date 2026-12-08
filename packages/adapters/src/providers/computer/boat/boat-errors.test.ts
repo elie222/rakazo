@@ -9,7 +9,13 @@ import {
 import { COMPUTER_PROVIDER_UNAVAILABLE_ERROR } from "@rakazo/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { isSandboxGoneError } from "../../../computers/sandbox/sandbox-errors.js";
-import { BoatApiError, BoatRequestGate, boatResponseError, wrapBoatCall } from "./boat-errors.js";
+import {
+  BoatApiError,
+  BoatRequestGate,
+  boatCwdMissing,
+  boatResponseError,
+  wrapBoatCall,
+} from "./boat-errors.js";
 import { BoatSandboxProvider } from "./boat-sandbox.js";
 
 // Waits run on the global timer, so a test on fake timers passes Boat's minute at once. An abort
@@ -80,6 +86,16 @@ describe("Boat API errors", () => {
     ).rejects.toThrow(
       "Boat API request failed (HTTP 400, sandbox_direct_failed): File is too large for read_file. Use artifact download instead. (request req_example)",
     );
+  });
+
+  it("recognizes a command refused for a working directory that does not exist", async () => {
+    const refusal = (message: string) =>
+      boatResponseError(
+        Response.json({ code: "invalid_request", message }, { status: 400 }),
+        "fake-boat-key",
+      );
+    expect(boatCwdMissing(await refusal("cwd must be an existing directory"))).toBe(true);
+    expect(boatCwdMissing(await refusal("command is required"))).toBe(false);
   });
 
   it("reports a sandbox that no longer exists as gone, but not a missing file", async () => {

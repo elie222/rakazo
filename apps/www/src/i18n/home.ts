@@ -70,7 +70,6 @@ export type HomeCopy = {
   };
   platforms: {
     heading: string;
-    availableOn: string;
     web: string;
     desktop: string;
     mobile: string;
@@ -998,7 +997,6 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     },
     platforms: {
       heading: "Gdziekolwiek jesteś",
-      availableOn: "Dostępne na",
       web: "Przeglądarka",
       desktop: "Komputer",
       mobile: "Telefon",
@@ -1183,7 +1181,6 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     },
     platforms: {
       heading: "Wherever you are",
-      availableOn: "Available on",
       web: "Web",
       desktop: "Desktop",
       mobile: "Mobile",
@@ -1366,7 +1363,6 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     },
     platforms: {
       heading: "Überall, wo du bist",
-      availableOn: "Verfügbar für",
       web: "Web",
       desktop: "Desktop",
       mobile: "Mobil",
@@ -1552,7 +1548,6 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     },
     platforms: {
       heading: "어디서든",
-      availableOn: "지원 플랫폼",
       web: "웹",
       desktop: "데스크톱",
       mobile: "모바일",
@@ -1738,7 +1733,6 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     },
     platforms: {
       heading: "随时随地",
-      availableOn: "支持平台",
       web: "网页版",
       desktop: "桌面端",
       mobile: "移动端",
@@ -1915,7 +1909,6 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     },
     platforms: {
       heading: "どこにいても",
-      availableOn: "対応環境",
       web: "Web",
       desktop: "デスクトップ",
       mobile: "モバイル",
@@ -2102,7 +2095,6 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     },
     platforms: {
       heading: "Dondequiera que estés",
-      availableOn: "Disponible en",
       web: "Web",
       desktop: "Escritorio",
       mobile: "Móvil",
@@ -2289,7 +2281,6 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     },
     platforms: {
       heading: "Où que vous soyez",
-      availableOn: "Disponible sur",
       web: "Web",
       desktop: "Ordinateur",
       mobile: "Mobile",
@@ -2476,7 +2467,6 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     },
     platforms: {
       heading: "Onde você estiver",
-      availableOn: "Disponível em",
       web: "Web",
       desktop: "Desktop",
       mobile: "Celular",
@@ -2663,7 +2653,6 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     },
     platforms: {
       heading: "Waar je ook bent",
-      availableOn: "Beschikbaar voor",
       web: "Web",
       desktop: "Desktop",
       mobile: "Mobiel",
@@ -2850,7 +2839,6 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     },
     platforms: {
       heading: "Где бы вы ни были",
-      availableOn: "Доступно на",
       web: "Веб",
       desktop: "Компьютер",
       mobile: "Телефон",
@@ -3038,7 +3026,6 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     },
     platforms: {
       heading: "Nerede olursanız olun",
-      availableOn: "Platformlar",
       web: "Web",
       desktop: "Masaüstü",
       mobile: "Mobil",
@@ -3224,7 +3211,6 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     },
     platforms: {
       heading: "בכל מקום",
-      availableOn: "זמין ב-",
       web: "ווב",
       desktop: "דסקטופ",
       mobile: "מובייל",
@@ -3407,7 +3393,6 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     },
     platforms: {
       heading: "आप जहां भी हों",
-      availableOn: "उपलब्ध",
       web: "वेब",
       desktop: "डेस्कटॉप",
       mobile: "मोबाइल",
@@ -3590,7 +3575,6 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     },
     platforms: {
       heading: "隨時隨地",
-      availableOn: "支援平台",
       web: "網頁版",
       desktop: "桌面版",
       mobile: "行動版",

@@ -30,6 +30,7 @@ import type {
   WorkspaceExportLimits,
 } from "@rakazo/adapter-kit";
 import {
+  SandboxCwdMissingError,
   SandboxDamagedError,
   SandboxDiskTooLargeError,
   SandboxFileTooLargeError,
@@ -104,6 +105,7 @@ import {
 import { BOAT_MACHINE_TYPES, boatComputer, boatComputerSize } from "./boat-computer.js";
 import {
   BoatApiError,
+  boatCwdMissing,
   boatResumeInProgress,
   boatRetryAfterMs,
   boatRetryableRefusal,
@@ -549,6 +551,7 @@ export class BoatSandboxProvider extends LinuxDesktopSandbox implements SandboxP
         yield* abortedCommandEvents();
         return;
       }
+      if (boatCwdMissing(error)) throw new SandboxCwdMissingError({ cause: error });
       throw error;
     } finally {
       // The command removes the file as it starts; this covers a command that never did.
