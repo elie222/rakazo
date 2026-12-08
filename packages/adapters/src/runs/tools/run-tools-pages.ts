@@ -38,7 +38,7 @@ import { TOOL_RESULT_TEXT_LIMIT } from "../../runtime/pi/pi-runtime-limits.js";
 import { editText } from "../../tools/text-edits.js";
 import type { RunContext } from "../assembly/run-context.js";
 import {
-  chatPageScope,
+  chatResourceScope,
   conversationGroupId,
   markReadOutsideContent,
   neverAsks,
@@ -63,7 +63,7 @@ import {
  */
 function reachablePages(ctx: RunContext) {
   const { run, bot } = ctx;
-  return chatPageScope({
+  return chatResourceScope({
     spaceId: run.spaceId,
     userId: run.userId,
     botId: bot.id,

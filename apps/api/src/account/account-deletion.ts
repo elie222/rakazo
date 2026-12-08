@@ -173,6 +173,9 @@ export async function deleteAccountContent(
       await tx.routine.deleteMany({ where: privateRows });
       await tx.scratchpadItem.deleteMany({ where: privateRows });
       await tx.memberMemoryDocument.deleteMany({ where: privateRows });
+      await tx.memorySuggestion.deleteMany({
+        where: { proposerUserId: userId, spaceId: { notIn: spaceIds } },
+      });
       await tx.thread.deleteMany({ where: privateRows });
     });
 

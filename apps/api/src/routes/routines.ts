@@ -1,7 +1,7 @@
 import { ORPCError } from "@orpc/server";
 import { routineJobKey, routineWakeupJob } from "@rakazo/adapter-kit";
 import {
-  botEventRoutines,
+  botsWithEventRoutines,
   eventFiltersAfterUpdate,
   firstWatchCheck,
   hasRoutineEvents,
@@ -127,9 +127,7 @@ export function routinesRoutes(ctx: RouterContext) {
       throw new ClientError("BAD_REQUEST", "This routine can't use your computer.");
     }
     const [otherEventRoutines, thread, skills] = await Promise.all([
-      deps.prisma.routine.count({
-        where: { ...botEventRoutines([routine.botId]), id: { not: routine.id } },
-      }),
+      botsWithEventRoutines(deps.prisma, [routine.botId], routine.id),
       routine.threadId
         ? deps.prisma.thread.findUnique({
             where: { id: routine.threadId },
@@ -146,7 +144,7 @@ export function routinesRoutes(ctx: RouterContext) {
       inChat: routine.inChat,
       watch: routine.watch,
       groupThread: Boolean(thread?.groupId),
-      botEventRoutines: routine.eventTriggered || otherEventRoutines > 0,
+      botEventRoutines: routine.eventTriggered || otherEventRoutines.size > 0,
       current: fingerprint,
     });
     if (refused === "event_routines") {

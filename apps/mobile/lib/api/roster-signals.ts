@@ -58,6 +58,7 @@ async function follow(signal: AbortSignal) {
           if (kind === "memory") {
             void refreshRpcQueries("memory/list");
             void refreshRpcQueries("memory/budget");
+            void refreshRpcQueries("memory/suggestions");
           }
           if (kind === "preferences") {
             void refreshRpcQueries("me");

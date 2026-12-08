@@ -141,6 +141,13 @@ export const ENCRYPTED_MODELS: Record<string, ModelSpec> = {
     space: { parent: "member_memory_documents" },
     ownerRelation: "document",
   },
+  /** Written from a member's private chat, so it is sealed like their private memory. */
+  MemorySuggestion: {
+    table: "memory_suggestions",
+    fields: { content: {} },
+    space: { column: "spaceId" },
+    ownerRelation: "bot",
+  },
   /** The compacted summary of older history is derived message content. */
   Thread: {
     table: "threads",

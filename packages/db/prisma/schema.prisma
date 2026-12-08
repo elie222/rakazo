@@ -1000,6 +1000,7 @@ model Space {
   capabilities                CapabilityInstall[]
   memoryDocuments             MemoryDocument[]
   memberMemoryDocuments       MemberMemoryDocument[]
+  memorySuggestions           MemorySuggestion[]
   agentHomes                  AgentHome[]
   browserProfiles             BrowserProfile[]
   artifacts                   Artifact[]
@@ -1377,6 +1378,7 @@ model Bot {
   conversationMode       String  @default("shared")
   memberThreads     Thread[]          @relation("BotMemberThreads")
   memberMemoryDocuments MemberMemoryDocument[]
+  memorySuggestions     MemorySuggestion[]
   routines          Routine[]
   scratchpadItems   ScratchpadItem[]
   taughtSkills      TaughtSkill[]
@@ -2321,6 +2323,30 @@ model MemberMemoryRevision {
   @@map("member_memory_revisions")
 }
 
+/// Team know-how a private bot proposed from one member's chat. Its creator or a Space owner
+/// approves it into the bot's memory; until then only they and the proposer see it.
+model MemorySuggestion {
+  id             String    @id @default(cuid())
+  spaceId        String
+  space          Space     @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  botId          String
+  bot            Bot       @relation(fields: [botId], references: [id], onDelete: Cascade)
+  proposerUserId String
+  sourceRunId    String?
+  sourceThreadId String?
+  content        String
+  /// "pending", "approved" or "rejected".
+  status         String    @default("pending")
+  reviewerUserId String?
+  reviewedAt     DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  @@index([spaceId, botId, status])
+  @@index([spaceId, proposerUserId])
+  @@map("memory_suggestions")
+}
+
 model AgentHome {
   id        String   @id @default(cuid())
   spaceId   String
@@ -2936,7 +2962,8 @@ model MessagingIdentity {
   userId               String
   spaceId              String
   space                Space     @relation(fields: [spaceId], references: [id], onDelete: Cascade)
-  botId                String    @unique
+  /// One per bot, its owner's; a private bot keeps one per member, reaching their own chat.
+  botId                String
   verifiedAt           DateTime?
   lastInboundAt        DateTime?
   outboundSinceInbound Int       @default(0)
@@ -2947,6 +2974,7 @@ model MessagingIdentity {
   updatedAt            DateTime  @updatedAt
 
   @@unique([provider, address])
+  @@unique([botId, userId])
   @@index([userId])
   @@index([installationId])
   @@map("messaging_identities")

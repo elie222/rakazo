@@ -205,7 +205,14 @@ function createDeps(
         pausedAt: overrides.pausedSpaces?.includes(where.id) ? new Date() : null,
       })),
     },
-    bot: { findUnique: vi.fn(async () => ({ name: "Chief" })) },
+    // Shared bots, each owned by the user its fixture number names (bot-2 by user-2).
+    bot: {
+      findUnique: vi.fn(async ({ where }: { where: { id: string } }) => ({
+        name: "Chief",
+        userId: where.id.replace(/^bot-/, "user-"),
+        conversationMode: "shared",
+      })),
+    },
     run: {
       findUnique: vi.fn(async ({ where }: { where: { id: string } }) => runs.get(where.id) ?? null),
     },
@@ -372,13 +379,21 @@ function createDeps(
     $transaction: vi.fn(async (fn: (tx: unknown) => Promise<unknown>) =>
       fn({
         ...txMock,
-        $queryRaw: vi.fn(async () =>
-          ["bot-1", "bot-9"].map((id) => ({
-            id,
-            spaceId: id,
-            crossSpaceCommunication: true,
-            archivedAt: null,
-          })),
+        $queryRaw: vi.fn(async (query: TemplateStringsArray) =>
+          // A link code's bot is its issuer's own unless the test names another owner.
+          query.join("").includes('"conversationMode"')
+            ? [
+                {
+                  userId: linkCodes[0]?.botOwnerId ?? linkCodes[0]?.userId,
+                  conversationMode: "shared",
+                },
+              ]
+            : ["bot-1", "bot-9"].map((id) => ({
+                id,
+                spaceId: id,
+                crossSpaceCommunication: true,
+                archivedAt: null,
+              })),
         ),
         agentConnection: prisma.agentConnection,
         space: prisma.space,
@@ -2483,9 +2498,12 @@ describe("createMessagingInboundHandler owner commands", () => {
         async ({
           where,
         }: {
-          where: { provider_address?: { provider: string; address: string }; botId?: string };
+          where: {
+            provider_address?: { provider: string; address: string };
+            botId_userId?: { botId: string };
+          };
         }) => {
-          if (where.botId === "bot-9") {
+          if (where.botId_userId?.botId === "bot-9") {
             return {
               id: "mi-9",
               provider: "sendblue",
@@ -3041,7 +3059,14 @@ describe("createMessagingInboundHandler channel routing", () => {
           const address = where.provider_address?.address;
           const id = address ? linked[address] : undefined;
           return id
-            ? { id, provider: "sendblue", address, userId: "user-1", spaceId: "ws-1", botId: id }
+            ? {
+                id,
+                provider: "sendblue",
+                address,
+                userId: id.replace("mi-", "user-"),
+                spaceId: "ws-1",
+                botId: id.replace("mi-", "bot-"),
+              }
             : null;
         },
       ),
@@ -4318,8 +4343,8 @@ describe("createMessagingInboundHandler confirmation atomicity", () => {
       },
     });
     Object.assign(deps.prisma.messagingIdentity, {
-      findUnique: vi.fn(async ({ where }: { where: { botId?: string } }) =>
-        where.botId === "bot-9"
+      findUnique: vi.fn(async ({ where }: { where: { botId_userId?: { botId: string } } }) =>
+        where.botId_userId?.botId === "bot-9"
           ? {
               id: "mi-0",
               provider: "sendblue",
@@ -4495,6 +4520,32 @@ describe("createMessagingInboundHandler linking", () => {
       }),
     ]);
     expect(deps.send).toHaveBeenCalledWith([{ identityId: "mi-linked" }]);
+  });
+
+  it("never signs up an open-line sender whose real code could not link", async () => {
+    const deps = createDeps({ identity: null, linkCode: { ...liveCode } });
+    // The person already links another address to that bot.
+    vi.mocked(deps.prisma.messagingIdentity.create).mockRejectedValueOnce(
+      Object.assign(new Error("Unique constraint failed"), { code: "P2002" }),
+    );
+    await createMessagingInboundHandler(deps)({ ...dmEvent, content: "abcd-2345" });
+
+    expect(deps.provision).not.toHaveBeenCalled();
+    expect(deps.sendUserMessage).not.toHaveBeenCalled();
+    expect(deps.outboundRows).toEqual([]);
+  });
+
+  it("never signs up an open-line sender whose code the bot no longer accepts", async () => {
+    // The bot went back to one shared chat, its owner's, after the member's code was issued.
+    const deps = createDeps({
+      identity: null,
+      linkCode: { ...liveCode, botOwnerId: "user-owner" },
+    });
+    await createMessagingInboundHandler(deps)({ ...dmEvent, content: "abcd-2345" });
+
+    expect(deps.createdIdentities).toEqual([]);
+    expect(deps.provision).not.toHaveBeenCalled();
+    expect(deps.sendUserMessage).not.toHaveBeenCalled();
   });
 
   it("links a shared deployment bot to the code owner's account and refuses token reuse", async () => {
