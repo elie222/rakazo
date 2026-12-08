@@ -1,4 +1,5 @@
 import type { SkillCatalogEntry } from "./agent-skill.js";
+import { MAX_SKILL_CATEGORY_CHARS } from "./agent-skill.js";
 
 /** The prompt carries a short index; skills_list is the full list. */
 export const MAX_SKILL_CATALOG_ENTRIES = 50;
@@ -6,7 +7,7 @@ export const MAX_SKILL_CATALOG_ENTRIES = 50;
 export function skillCatalogLine(
   entry: Pick<SkillCatalogEntry, "name" | "description" | "category">,
 ): string {
-  const category = entry.category?.replace(/[\r\n]+/g, " ").trim();
+  const category = entry.category?.replace(/\s+/g, " ").trim().slice(0, MAX_SKILL_CATEGORY_CHARS);
   return `- ${category ? `[${category}] ` : ""}${entry.name}: ${entry.description}`;
 }
 

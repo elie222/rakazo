@@ -63,13 +63,18 @@ const ROUTINE_SKILL_MENTION = new RegExp(
   "g",
 );
 
-/** The optional category a SKILL.md declares in its frontmatter. */
+/** Upper bound for a category label, which lands in the prompt as data. */
+export const MAX_SKILL_CATEGORY_CHARS = 80;
+
+/** The optional category a SKILL.md declares in its frontmatter, as one bounded line. */
 export function skillCategory(content: string | null | undefined): string | undefined {
   if (typeof content !== "string") return undefined;
   const parsed = parseSkillMd(content);
   if ("error" in parsed) return undefined;
   const category = parsed.frontmatter.category;
-  return typeof category === "string" && category.trim() ? category.trim() : undefined;
+  if (typeof category !== "string" || !category.trim()) return undefined;
+  // Plugin content is not ours, so the label is flattened and bounded before it reaches a prompt.
+  return category.replace(/\s+/g, " ").trim().slice(0, MAX_SKILL_CATEGORY_CHARS);
 }
 
 export function isSkillReadOnly(source: SkillSource): boolean {
