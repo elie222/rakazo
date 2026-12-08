@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import type { BrowserProvider, ComputerObservation, SandboxProvider } from "@rakazo/adapter-kit";
 import { SandboxCwdMissingError } from "@rakazo/adapter-kit";
@@ -723,7 +724,7 @@ export const computerTools: ToolHandlers = {
       if (error instanceof SandboxCwdMissingError) {
         const home =
           ctx.computer.mode === "team"
-            ? teamBotWorkspaceDirectory(bot.id)
+            ? path.posix.join(COMPUTER_IMAGE_WORKSPACE, teamBotWorkspaceDirectory(bot.id))
             : COMPUTER_IMAGE_WORKSPACE;
         return call.finish({ error: shellCwdMissingError(String(args.cwd ?? "."), home) });
       }
