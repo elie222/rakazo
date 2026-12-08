@@ -1,12 +1,11 @@
 import { useLingui } from "@lingui/react/macro";
-import { buildPhonePairingUrl, parsePhonePairingUrl } from "@rakazo/contracts";
+import { parsePhonePairingParams, parsePhonePairingUrl } from "@rakazo/contracts";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useContext, useEffect, useRef, useState } from "react";
 import { KeyboardAvoidingView, Platform, ScrollView, Text, TextInput, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { NativeActionButton } from "../components/native/native-action-button";
 import { cancelHeaderOptions } from "../components/native/sheet-header";
-import { currentApiBase } from "../lib/api/api";
 import { displaySavedServer } from "../lib/api/endpoint";
 import { errorText } from "../lib/api/user-error";
 import { pairWithDesktopServer } from "../lib/auth/phone-pairing";
@@ -63,11 +62,11 @@ export default function PairScreen() {
     announceToScreenReader(message);
   }
 
-  const candidateUrl = fromLink
-    ? (buildPhonePairingUrl(linkServer, linkCode) ??
-      `rakazo://pair?server=${encodeURIComponent(linkServer)}&code=${encodeURIComponent(linkCode)}`)
-    : pastedLink;
-  const parsed = candidateUrl.trim() ? parsePhonePairingUrl(candidateUrl) : null;
+  const parsed = fromLink
+    ? parsePhonePairingParams(linkServer, linkCode)
+    : pastedLink.trim()
+      ? parsePhonePairingUrl(pastedLink)
+      : null;
   const parsedReasonError =
     parsed && !parsed.ok
       ? parsed.reason === "insecure-http"
@@ -80,7 +79,7 @@ export default function PairScreen() {
   const connect = useSave({
     save: async (target: { server: string; code: string }) => {
       setError(null);
-      if (target.server !== currentApiBase() && !(await confirmUnsentSendLoss("server-switch"))) {
+      if (!(await confirmUnsentSendLoss("server-switch"))) {
         return false;
       }
       if (!active.current) return false;

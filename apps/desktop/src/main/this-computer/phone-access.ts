@@ -76,22 +76,30 @@ function isRfc1918Ipv4(address: string): boolean {
   return a === 10 || (a === 192 && b === 168) || (a === 172 && b >= 16 && b <= 31);
 }
 
+const VIRTUAL_INTERFACE =
+  /^(?:docker|br-|veth|virbr|vboxnet|vmnet|utun|tun|tap|wg|tailscale|bridge|awdl|llw|anpi|lo)/i;
+const PREFERRED_LAN_INTERFACE = /^(?:en\d|eth\d|wlan\d|wl[a-z0-9]|wi-fi|ethernet)/i;
+
 /**
- * Picks the host's private LAN IPv4 address (RFC1918), ignoring loopback, link-local,
- * and Tailscale CGNAT addresses (Tailscale should use HTTPS MagicDNS, not plain HTTP).
+ * Picks the host's private LAN IPv4 address (RFC1918), skipping loopback, link-local,
+ * Tailscale CGNAT, and virtual/container bridges (Docker, VMware, utun, etc.), and preferring
+ * primary Wi-Fi/Ethernet interfaces.
  */
 export function detectLanIpv4(
   interfaces: NodeJS.Dict<os.NetworkInterfaceInfo[]> = os.networkInterfaces(),
 ): string | null {
-  for (const entries of Object.values(interfaces)) {
-    if (!entries) continue;
+  let fallback: string | null = null;
+  for (const [name, entries] of Object.entries(interfaces)) {
+    if (!entries || VIRTUAL_INTERFACE.test(name)) continue;
     for (const entry of entries) {
       if (entry.internal) continue;
       if (entry.family !== "IPv4") continue;
-      if (isRfc1918Ipv4(entry.address)) return entry.address;
+      if (!isRfc1918Ipv4(entry.address)) continue;
+      if (PREFERRED_LAN_INTERFACE.test(name)) return entry.address;
+      fallback ??= entry.address;
     }
   }
-  return null;
+  return fallback;
 }
 
 /**
@@ -192,11 +200,20 @@ export function buildPhoneAccessState(input: {
 
 export function phoneAccessStackIdentity(
   config: DesktopPhoneAccessConfig,
-  localWebUrl: string,
+  _localWebUrl: string,
   lanIp: string | null,
 ): string {
+  // Hash bind capability (boundLan) rather than the transient DHCP IP so a Wi-Fi lease change
+  // never invalidates a healthy running stack, while starting without a LAN IP (127.0.0.1) vs
+  // with one (0.0.0.0) stays distinct.
   return createHash("sha256")
-    .update(JSON.stringify(phoneAccessStackEnv(config, localWebUrl, lanIp)))
+    .update(
+      JSON.stringify({
+        mode: config.mode,
+        origin: config.mode === "https" ? config.origin : null,
+        boundLan: config.mode === "lan" && lanIp !== null,
+      }),
+    )
     .digest("hex");
 }
 
@@ -236,35 +253,59 @@ export async function resolveNativePhoneAccessEnv(
 }
 
 export function registerPhoneAccessIpc(stackDir: string) {
+  let pendingUpdate: Promise<unknown> = Promise.resolve();
   const readState = async () => {
     const [config, suggestedHttpsOrigin] = await Promise.all([
       readPhoneAccessConfig(stackDir),
       detectTailscaleHttpsOrigin(),
     ]);
-    return buildPhoneAccessState({
+    const lanIp = detectLanIpv4();
+    const state = buildPhoneAccessState({
       config,
       localWebUrl: desktop.localStack.webUrl(),
-      lanIp: detectLanIpv4(),
+      lanIp,
       suggestedHttpsOrigin,
     });
+    // If LAN mode started before a Wi-Fi/Ethernet IP existed, the listener is still loopback-only.
+    if (
+      config.mode === "lan" &&
+      state.lanOrigin &&
+      !(await desktop.localStack.matchesDesiredStack())
+    ) {
+      return { ...state, reachableOrigin: null };
+    }
+    return state;
+  };
+  const applyStart = async () => {
+    let started = await desktop.localStack.start();
+    // If start() joined an earlier attempt that read the previous config, start once more.
+    if (started.phase === "ready" && !(await desktop.localStack.matchesDesiredStack())) {
+      started = await desktop.localStack.start();
+    }
+    return started;
   };
   handleIpc("desktop.phoneAccess.state", async (event) =>
     isManagedComputerRequest(event) ? readState() : null,
   );
-  handleIpc("desktop.phoneAccess.update", async (event, rawConfig) => {
-    if (!isManagedComputerRequest(event)) return null;
-    const parsed = parsePhoneAccessConfig(rawConfig);
-    if (!parsed) throw new Error("Invalid phone access settings.");
-    const previous = await readPhoneAccessConfig(stackDir);
-    await writePhoneAccessConfig(stackDir, parsed);
-    const started = await desktop.localStack.start();
-    if (started.phase !== "ready") {
-      await bestEffort(
-        "restore previous phone access config",
-        writePhoneAccessConfig(stackDir, previous).then(() => desktop.localStack.start()),
-      );
-      throw new Error(started.message ?? "Could not restart the local server.");
-    }
-    return readState();
+  handleIpc("desktop.phoneAccess.update", (event, rawConfig) => {
+    if (!isManagedComputerRequest(event)) return Promise.resolve(null);
+    const runUpdate = async () => {
+      const parsed = parsePhoneAccessConfig(rawConfig);
+      if (!parsed) throw new Error("Invalid phone access settings.");
+      const previous = await readPhoneAccessConfig(stackDir);
+      await writePhoneAccessConfig(stackDir, parsed);
+      const started = await applyStart();
+      if (started.phase !== "ready") {
+        await bestEffort(
+          "restore previous phone access config",
+          writePhoneAccessConfig(stackDir, previous).then(() => applyStart()),
+        );
+        throw new Error(started.message ?? "Could not restart the local server.");
+      }
+      return readState();
+    };
+    const run = pendingUpdate.then(runUpdate, runUpdate);
+    pendingUpdate = run;
+    return run;
   });
 }

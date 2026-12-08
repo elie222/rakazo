@@ -37,7 +37,7 @@ function formatPairedPhoneUserAgent(deviceName: unknown): string {
 }
 
 function parsePairedPhoneDeviceName(userAgent: string | null | undefined): string | null {
-  if (!userAgent || !userAgent.startsWith(PAIRED_PHONE_USER_AGENT_PREFIX)) return null;
+  if (!userAgent?.startsWith(PAIRED_PHONE_USER_AGENT_PREFIX)) return null;
   const name = userAgent.slice(PAIRED_PHONE_USER_AGENT_PREFIX.length).trim();
   return name || "Phone";
 }
@@ -48,14 +48,36 @@ const invalidPairingCode = () =>
     code: "INVALID_PAIRING_CODE",
   });
 
+const phonePairingDisabled = () =>
+  new APIError("FORBIDDEN", {
+    message: "Phone access is turned off on this computer.",
+    code: "PHONE_PAIRING_DISABLED",
+  });
+
 /**
  * Authenticated, single-use, revocable phone pairing for Rakazo servers (including desktop
  * `This computer` hosts). Pairing codes are hashed at rest, expire in 5 minutes, are consumed
  * atomically on exchange, require the issuing desktop session to remain active, and only issue
  * a session for the existing signed-in account.
  */
-export function phonePairing(prisma: PrismaClient): BetterAuthPlugin {
+export function phonePairing(
+  prisma: PrismaClient,
+  options: { enabled?: boolean } = {},
+): BetterAuthPlugin {
+  const enabled = options.enabled !== false;
   const revokedAtIdentifier = (userId: string) => `${REVOKED_AT_PREFIX}${userId}`;
+
+  async function issuerSessionActive(sessionId: string, userId: string): Promise<boolean> {
+    const row = await prisma.session.findFirst({
+      where: {
+        id: sessionId,
+        userId,
+        expiresAt: { gt: new Date() },
+      },
+      select: { id: true },
+    });
+    return row !== null;
+  }
 
   async function wasRevokedSince(
     findVerification: (identifier: string) => Promise<{ value: string; expiresAt: Date } | null>,
@@ -76,6 +98,7 @@ export function phonePairing(prisma: PrismaClient): BetterAuthPlugin {
         { method: "POST", use: [sessionMiddleware] },
         async (ctx) => {
           ctx.setHeader("cache-control", "no-store");
+          if (!enabled) throw phonePairingDisabled();
           const current = ctx.context.session;
           // Paired phones cannot mint new pairing codes; only a desktop/web session may pair phones.
           if (parsePairedPhoneDeviceName(current.session.userAgent) !== null) {
@@ -106,6 +129,7 @@ export function phonePairing(prisma: PrismaClient): BetterAuthPlugin {
         { method: "POST" },
         async (ctx) => {
           ctx.setHeader("cache-control", "no-store");
+          if (!enabled) throw phonePairingDisabled();
           const requestOrigin = ctx.headers?.get("origin")?.trim() ?? "";
           if (!requestOrigin || !(await ctx.context.isTrustedOrigin(requestOrigin))) {
             throw new APIError("FORBIDDEN", {
@@ -134,8 +158,7 @@ export function phonePairing(prisma: PrismaClient): BetterAuthPlugin {
             throw invalidPairingCode();
           }
           if (
-            !payload ||
-            payload.kind !== "phone-pairing" ||
+            payload?.kind !== "phone-pairing" ||
             typeof payload.userId !== "string" ||
             !payload.userId ||
             typeof payload.issuedBySessionId !== "string" ||
@@ -150,15 +173,7 @@ export function phonePairing(prisma: PrismaClient): BetterAuthPlugin {
             throw invalidPairingCode();
           }
           // The issuing desktop session must still be active; logout or password reset invalidates codes.
-          const issuingSession = await prisma.session.findFirst({
-            where: {
-              id: payload.issuedBySessionId,
-              userId: payload.userId,
-              expiresAt: { gt: new Date() },
-            },
-            select: { id: true },
-          });
-          if (!issuingSession) {
+          if (!(await issuerSessionActive(payload.issuedBySessionId, payload.userId))) {
             throw invalidPairingCode();
           }
           const user = await prisma.user.findUnique({
@@ -180,8 +195,12 @@ export function phonePairing(prisma: PrismaClient): BetterAuthPlugin {
           const session = await ctx.context.internalAdapter.createSession(user.id, false, {
             userAgent: formatPairedPhoneUserAgent(deviceName),
           });
-          // Re-check revocation after creating the session so a concurrent revoke-all never leaks a live session.
-          if (await wasRevokedSince(findVerification, payload.userId, payload.issuedAt)) {
+          // Re-check revocation and issuer session after creating the session so a concurrent
+          // sign-out, password reset, or revoke-all never leaks a live paired session.
+          if (
+            (await wasRevokedSince(findVerification, payload.userId, payload.issuedAt)) ||
+            !(await issuerSessionActive(payload.issuedBySessionId, payload.userId))
+          ) {
             await ctx.context.internalAdapter.deleteSession(session.token);
             throw invalidPairingCode();
           }

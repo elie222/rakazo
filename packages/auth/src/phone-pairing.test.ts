@@ -21,7 +21,7 @@ type MemoryDb = Record<string, Array<Record<string, unknown>>> & {
   verification: Array<Record<string, unknown>>;
 };
 
-function createHarness() {
+function createHarness(options: { enabled?: boolean } = {}) {
   const db: MemoryDb = { user: [], session: [], account: [], verification: [] };
   const deletedSessions: string[] = [];
 
@@ -115,7 +115,7 @@ function createHarness() {
         },
       },
     },
-    plugins: [signedBearer, phonePairing(prisma as never)],
+    plugins: [signedBearer, phonePairing(prisma as never, options)],
   });
 
   const desktopJar = new Map<string, string>();
@@ -483,5 +483,28 @@ describe("phone pairing auth plugin", () => {
     } finally {
       server.close();
     }
+  });
+
+  it("refuses create and exchange when phone pairing is disabled", async () => {
+    const { desktopCall, mobileCall } = createHarness({ enabled: false });
+    await desktopCall("/sign-up/email", {
+      email: "owner@example.test",
+      password: "a-long-test-password",
+      name: "Owner",
+    });
+
+    const created = await desktopCall("/phone-pairing/create", {});
+    expect(created.status).toBe(403);
+    expect(created.body).toMatchObject({ code: "PHONE_PAIRING_DISABLED" });
+
+    const exchanged = await mobileCall("/phone-pairing/exchange", {
+      body: { code: "a".repeat(43), deviceName: "iPhone" },
+    });
+    expect(exchanged.status).toBe(403);
+    expect(exchanged.body).toMatchObject({ code: "PHONE_PAIRING_DISABLED" });
+
+    // Listing and revoking remain available so users can inspect or revoke existing sessions.
+    expect((await desktopCall("/phone-pairing/list")).status).toBe(200);
+    expect((await desktopCall("/phone-pairing/revoke", { all: true })).status).toBe(200);
   });
 });

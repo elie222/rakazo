@@ -78,21 +78,13 @@ export function buildPhonePairingUrl(serverOrigin: string, code: string): string
   return `rakazo://pair?${params.toString()}`;
 }
 
-/** Parses and validates a `rakazo://pair?server=...&code=...` deep link or pasted pairing link. */
-export function parsePhonePairingUrl(input: string): ParsedPhonePairingUrl {
-  const trimmed = input.trim();
-  if (!trimmed) return { ok: false, reason: "invalid-url" };
-  let parsed: URL;
-  try {
-    parsed = new URL(trimmed);
-  } catch {
-    return { ok: false, reason: "invalid-url" };
-  }
-  if (parsed.protocol !== "rakazo:" || parsed.hostname.toLowerCase() !== "pair") {
-    return { ok: false, reason: "invalid-url" };
-  }
-  const rawServer = parsed.searchParams.get("server")?.trim() ?? "";
-  const code = parsed.searchParams.get("code")?.trim() ?? "";
+/** Validates raw `server` and `code` pairing parameters from a deep link or URL. */
+export function parsePhonePairingParams(
+  rawServerInput: string,
+  rawCodeInput: string,
+): ParsedPhonePairingUrl {
+  const rawServer = rawServerInput.trim();
+  const code = rawCodeInput.trim();
   if (!rawServer) return { ok: false, reason: "invalid-url" };
 
   let serverUrl: URL;
@@ -121,4 +113,23 @@ export function parsePhonePairingUrl(input: string): ParsedPhonePairingUrl {
     return { ok: false, reason: "invalid-code" };
   }
   return { ok: true, server: serverUrl.origin, code };
+}
+
+/** Parses and validates a `rakazo://pair?server=...&code=...` deep link or pasted pairing link. */
+export function parsePhonePairingUrl(input: string): ParsedPhonePairingUrl {
+  const trimmed = input.trim();
+  if (!trimmed) return { ok: false, reason: "invalid-url" };
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return { ok: false, reason: "invalid-url" };
+  }
+  if (parsed.protocol !== "rakazo:" || parsed.hostname.toLowerCase() !== "pair") {
+    return { ok: false, reason: "invalid-url" };
+  }
+  return parsePhonePairingParams(
+    parsed.searchParams.get("server") ?? "",
+    parsed.searchParams.get("code") ?? "",
+  );
 }

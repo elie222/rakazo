@@ -79,10 +79,12 @@ describe("desktop phone access config", () => {
     });
   });
 
-  it("detects RFC1918 LAN IPv4 while ignoring loopback, link-local, and Tailscale CGNAT", () => {
+  it("detects RFC1918 LAN IPv4 while ignoring loopback, link-local, virtual bridges, and Tailscale CGNAT", () => {
     expect(
       detectLanIpv4({
         lo0: [{ address: "127.0.0.1", family: "IPv4", internal: true } as never],
+        docker0: [{ address: "172.17.0.1", family: "IPv4", internal: false } as never],
+        "br-abc123": [{ address: "172.18.0.1", family: "IPv4", internal: false } as never],
         utun4: [{ address: "100.88.1.2", family: "IPv4", internal: false } as never],
         awdl0: [{ address: "169.254.10.2", family: "IPv4", internal: false } as never],
         en0: [{ address: "192.168.1.42", family: "IPv4", internal: false } as never],

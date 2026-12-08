@@ -8,8 +8,9 @@ import {
   fetchMobileJson,
   savePendingSignOut,
 } from "../api/api";
-import { clearSpace, saveApiBase } from "../api/api-server";
+import { saveApiBase } from "../api/api-server";
 import { normalizeApiBase, probeApiBase } from "../api/endpoint";
+import { serverHeaders } from "../api/server-headers";
 import { currentSessionGeneration, saveSessionToken, tokenFromAuthResponse } from "../api/session";
 import { authResponseErrorText, sessionSaveErrorText } from "../api/user-error";
 
@@ -77,6 +78,8 @@ export async function pairWithDesktopServer(input: {
     throw new Error(t`Could not continue`);
   }
 
+  const previousApiBase = currentApiBase();
+  const previousHeaders = serverHeaders(previousApiBase);
   const switched = await saveApiBase(probed.url, {}, null);
   if (!switched.ok) {
     await revokeStrandedToken(probed.url, token);
@@ -93,23 +96,24 @@ export async function pairWithDesktopServer(input: {
   let saved = false;
   if (stillOwnsEndpoint()) {
     try {
-      if (!(await clearSpace())) {
-        throw new Error(t`Could not save your sign-in on this device. Try again.`);
-      }
-      if (stillOwnsEndpoint()) {
-        await saveSessionToken(token);
-        saved =
-          !input.signal?.aborted &&
-          currentApiBase() === probed.url &&
-          currentSessionGeneration() === generation + 1;
-      }
+      await saveSessionToken(token);
+      saved =
+        !input.signal?.aborted &&
+        currentApiBase() === probed.url &&
+        currentSessionGeneration() === generation + 1;
     } catch (error) {
       await revokeStrandedToken(probed.url, token);
+      if (currentApiBase() === probed.url && previousApiBase !== probed.url) {
+        await saveApiBase(previousApiBase, previousHeaders);
+      }
       throw new Error(sessionSaveErrorText(error));
     }
   }
   if (!saved) {
     await revokeStrandedToken(probed.url, token);
+    if (currentApiBase() === probed.url && previousApiBase !== probed.url) {
+      await saveApiBase(previousApiBase, previousHeaders);
+    }
     throw new Error(t`Could not continue`);
   }
 
