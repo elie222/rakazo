@@ -580,12 +580,14 @@ export function mcpRoutes(ctx: RouterContext) {
               deps.prisma.$transaction(async (tx) => {
                 // Two connects to the same new address share one server.
                 await lockOwner(tx, actor.userId, "mcp-connect");
-                // The organization's server at this address counts as added.
+                // The organization's server at this address counts as added; an account never
+                // stands in for the server the member chose.
                 const rows = await tx.mcpServer.findMany({
                   where: {
                     ...personalOrOrganizationItemIn(actor),
                     enabled: true,
                     endpoint: { not: null },
+                    accountOfId: null,
                   },
                   include: { availableIn: AVAILABILITY_SELECT },
                   orderBy: { createdAt: "asc" },
