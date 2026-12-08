@@ -35,6 +35,8 @@ import type {
   ControlLeaseRef,
   PortableFile,
   ProcessEvent,
+  RemoteDiskCapabilities,
+  RemoteDiskMount,
   SandboxCapabilities,
   ScreenRequest,
   ScreenSession,
@@ -572,6 +574,52 @@ export interface AgentHomeStore {
     path: string,
     context: AdapterContext,
   ): Promise<Array<{ path: string; kind: "file" | "dir"; size: number }>>;
+}
+
+/**
+ * Provider-neutral durable remote disk for bot computer homes (e.g. Archil).
+ * Compatible Linux sandboxes mount the disk directly at their workspace root so files persist
+ * across stops, recoveries and provider switches without copying tar archives; non-FUSE
+ * providers and stopped-computer file reads access the same disk through its direct file API.
+ */
+export interface RemoteDiskProvider {
+  describe(): AdapterDescriptor<RemoteDiskCapabilities>;
+  createDisk(
+    request: { homeKey: string; uid?: number; gid?: number },
+    context: AdapterContext,
+  ): Promise<{ diskId: string }>;
+  issueMount(
+    diskId: string,
+    request: { sessionId: string },
+    context: AdapterContext,
+  ): Promise<RemoteDiskMount>;
+  /** Stateless Linux shell script that flushes and unmounts `$1` (usable from any process). */
+  unmountScript(): string;
+  revokeMount(diskId: string, tokenId: string, context: AdapterContext): Promise<void>;
+  deleteDisk(diskId: string, context: AdapterContext): Promise<void>;
+  listFiles(
+    diskId: string,
+    directory: string,
+    context: AdapterContext,
+  ): Promise<ComputerFileEntry[]>;
+  /** Lists every file path recursively under `prefix` without downloading file contents. */
+  listAllFilePaths(diskId: string, prefix: string, context: AdapterContext): Promise<string[]>;
+  /** Throws `SandboxFileTooLargeError` when the file exceeds `options.maxBytes`. */
+  readFile(
+    diskId: string,
+    filePath: string,
+    context: AdapterContext,
+    options?: { maxBytes?: number },
+  ): Promise<Uint8Array>;
+  writeFile(diskId: string, file: PortableFile, context: AdapterContext): Promise<void>;
+  deleteFiles(diskId: string, paths: readonly string[], context: AdapterContext): Promise<void>;
+  exportFiles(
+    diskId: string,
+    context: AdapterContext,
+    options?: HomeExportOptions,
+  ): AsyncIterable<PortableFile>;
+  /** Lists disks created by Rakazo so the worker reconciler can sweep orphaned disks. */
+  listOwnedDiskIds?(context: AdapterContext): AsyncIterable<{ diskId: string; createdAt?: Date }>;
 }
 
 /**

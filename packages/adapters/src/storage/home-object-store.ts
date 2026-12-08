@@ -27,6 +27,7 @@ import {
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { sandboxKindCapabilities } from "../computers/sandbox/sandbox-kind-capabilities.js";
 import { createObjectStorage } from "./create-object-storage.js";
+import { createRemoteDiskProvider } from "./create-remote-disk.js";
 import { LocalAgentHomeStore, newRevision } from "./home.js";
 import type { HomeArchiveLimits } from "./home-archive.js";
 import {
@@ -35,6 +36,7 @@ import {
   packHome,
   unpackHome,
 } from "./home-archive.js";
+import { PrismaRemoteDiskHomeRecords, RemoteDiskAgentHomeStore } from "./home-remote-disk.js";
 import type { HomeVersion, HomeVersions } from "./home-versions.js";
 import {
   HomeVersionNotFoundError,
@@ -854,7 +856,8 @@ export function homeStorageMode(env: NodeJS.ProcessEnv = process.env): "local" |
 }
 
 /**
- * The home store for this deployment: object storage when `OBJECT_STORAGE_BUCKET` is set and
+ * The home store for this deployment: remote POSIX disk when `REMOTE_DISK_PROVIDER` is configured
+ * (and `HOME_STORAGE` is not `local`), object storage when `OBJECT_STORAGE_BUCKET` is set and
  * `HOME_STORAGE` is not `local`, otherwise homes stay on local disk under `DATA_DIR`.
  */
 export function createAgentHomeStore(
@@ -864,22 +867,36 @@ export function createAgentHomeStore(
   /** Read once at startup; defaults to the environment's `WORKSPACE_SAVE_MAX_GB`. */
   saveLimits: WorkspaceExportLimits = workspaceSaveLimits(env),
 ): LocalAgentHomeStore {
-  const storage = homeStorageMode(env) === "local" ? undefined : createObjectStorage(env);
-  if (!storage) return new LocalAgentHomeStore(dataDir, saveLimits);
-  const ring = contentEncryptionOf(prisma)?.ring;
-  if (!ring) throw new Error("Storing homes in object storage needs content encryption keys");
-  return new ObjectAgentHomeStore(
+  const localOnly = homeStorageMode(env) === "local";
+  const storage = localOnly ? undefined : createObjectStorage(env);
+  let base: LocalAgentHomeStore;
+  if (!storage) {
+    base = new LocalAgentHomeStore(dataDir, saveLimits);
+  } else {
+    const ring = contentEncryptionOf(prisma)?.ring;
+    if (!ring) throw new Error("Storing homes in object storage needs content encryption keys");
+    base = new ObjectAgentHomeStore(
+      dataDir,
+      storage,
+      new PrismaAgentHomeRecords(prisma, ring),
+      DEFAULT_HOME_ARCHIVE_LIMITS,
+      saveLimits,
+    );
+  }
+  const remoteDisk = localOnly ? undefined : createRemoteDiskProvider(env);
+  if (!remoteDisk) return base;
+  return new RemoteDiskAgentHomeStore(
     dataDir,
-    storage,
-    new PrismaAgentHomeRecords(prisma, ring),
-    DEFAULT_HOME_ARCHIVE_LIMITS,
+    remoteDisk,
+    new PrismaRemoteDiskHomeRecords(prisma),
+    base,
     saveLimits,
   );
 }
 
 /**
  * Home cleanup for the worker's reconciler: staging left by killed processes and idle cached
- * copies every ten minutes, and unowned objects hourly when homes are in object storage.
+ * copies every ten minutes, and unowned objects or remote disks hourly.
  */
 export function homeStorageSweeper(home: AgentHomeStore): (() => Promise<void>) | undefined {
   if (!(home instanceof LocalAgentHomeStore)) return undefined;
@@ -897,11 +914,19 @@ export function homeStorageSweeper(home: AgentHomeStore): (() => Promise<void>) 
           "home.cache.evicted": cached,
         });
     }
-    if (!(home instanceof ObjectAgentHomeStore)) return;
+    if (!(home instanceof ObjectAgentHomeStore) && !(home instanceof RemoteDiskAgentHomeStore))
+      return;
     if (lastObjects !== undefined && now - lastObjects < SWEEP_INTERVAL_MS) return;
     lastObjects = now;
     const removed = await home.sweep(now);
-    if (removed) getLogger().info("home.storage.swept", { "home.objects.removed": removed });
+    if (removed) {
+      getLogger().info(
+        "home.storage.swept",
+        home instanceof RemoteDiskAgentHomeStore
+          ? { "home.disks.removed": removed }
+          : { "home.objects.removed": removed },
+      );
+    }
   };
 }
 

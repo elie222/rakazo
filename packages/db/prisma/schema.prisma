@@ -2318,6 +2318,11 @@ model Computer {
   homeStorageId           String?                  @unique
   homeStorageKey          String?
   homeStorageRevision     String?
+  /// Remote disk storage (e.g. Archil): provider id, durable disk id, and the active mount
+  /// session's revocation handle (never the mount secret itself).
+  homeDiskProvider        String?
+  homeDiskId              String?                  @unique
+  homeDiskMountTokenId    String?
   kind                    String
   providerRef             String?
   state                   String                   @default("stopped")

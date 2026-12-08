@@ -1,0 +1,498 @@
+import { randomUUID } from "node:crypto";
+import type {
+  AdapterContext,
+  ComputerFileEntry,
+  HomeExportOptions,
+  PortableFile,
+  RemoteDiskMount,
+  RemoteDiskProvider,
+} from "@rakazo/adapter-kit";
+import { SandboxFileTooLargeError } from "@rakazo/adapter-kit";
+import { withAbort } from "@rakazo/core";
+import { bestEffort, getLogger } from "@rakazo/logging";
+import type {
+  ArchilOptions,
+  CreateDiskRequest,
+  Delegation,
+  DiskListPage,
+  ListObjectsOptions,
+  ListObjectsResult,
+  ObjectMetadata,
+  PutObjectOptions,
+} from "disk";
+import { normalizeWorkspacePath, shellQuote } from "../../../computers/screens/computer-support.js";
+import { shouldSkipPortableWorkspaceFile } from "../../../storage/workspace-save-policy.js";
+
+const DEFAULT_ARCHIL_REGION = "aws-us-east-1";
+const ARCHIL_DISK_NAME_PREFIX = "rakazo-";
+const ARCHIL_REQUEST_TIMEOUT_SECONDS = 60;
+const VALID_DISK_NAME = /^[A-Za-z0-9_-]+$/;
+const VALID_REGION = /^[a-z0-9-]+$/;
+
+interface ArchilRemoteDiskConfig {
+  apiKey: string;
+  region: string;
+  baseUrl?: string;
+  s3BaseUrl?: string;
+}
+
+/** The subset of an Archil `Disk` handle this provider uses; tests pass an in-memory stand-in. */
+export interface ArchilDiskHandle {
+  readonly id: string;
+  readonly name: string;
+  readonly region: string;
+  readonly createdAt?: string;
+  createToken(nickname: string): Promise<{ token: string; identifier: string }>;
+  removeTokenUser(identifier: string): Promise<void>;
+  listDelegations(): Promise<Delegation[]>;
+  revokeDelegation(delegation: Pick<Delegation, "clientId" | "inodeId">): Promise<void>;
+  delete(): Promise<void>;
+  getObject(key: string): Promise<Uint8Array>;
+  headObject(key: string): Promise<ObjectMetadata | null>;
+  putObject(
+    key: string,
+    body: string | Uint8Array | ArrayBuffer,
+    options?: string | PutObjectOptions,
+  ): Promise<unknown>;
+  deleteObjects(keys: string[]): Promise<unknown>;
+  listObjectsPages(prefix?: string, opts?: ListObjectsOptions): AsyncIterable<ListObjectsResult>;
+}
+
+/** The Archil SDK calls this provider makes; tests pass an in-memory stand-in. */
+export interface ArchilDiskClient {
+  createDisk(
+    request: CreateDiskRequest,
+  ): Promise<{ disk: ArchilDiskHandle; tokenIdentifier: string | null }>;
+  getDisk(diskId: string): Promise<ArchilDiskHandle>;
+  listDiskPages(): AsyncIterable<Pick<DiskListPage, "disks">>;
+}
+
+/** Reads Archil disk settings from the environment when `REMOTE_DISK_PROVIDER=archil`. */
+export function archilRemoteDiskConfigFromEnv(
+  env: NodeJS.ProcessEnv = process.env,
+): ArchilRemoteDiskConfig {
+  const apiKey = env.ARCHIL_API_KEY?.trim();
+  if (!apiKey) throw new Error("ARCHIL_API_KEY is required when REMOTE_DISK_PROVIDER=archil");
+  const region = env.ARCHIL_REGION?.trim() || DEFAULT_ARCHIL_REGION;
+  if (!VALID_REGION.test(region))
+    throw new Error("ARCHIL_REGION may use only lower-case letters, digits and dashes");
+  const baseUrl = env.ARCHIL_BASE_URL?.trim() || undefined;
+  if (baseUrl && !/^https?:\/\//.test(baseUrl))
+    throw new Error("ARCHIL_BASE_URL must be an http(s) URL");
+  const s3BaseUrl = env.ARCHIL_S3_BASE_URL?.trim() || undefined;
+  if (s3BaseUrl && !/^https?:\/\//.test(s3BaseUrl))
+    throw new Error("ARCHIL_S3_BASE_URL must be an http(s) URL");
+  return { apiKey, region, baseUrl, s3BaseUrl };
+}
+
+/** Loads the Archil SDK only when Archil remote disks are configured. */
+async function nativeArchilClient(config: ArchilRemoteDiskConfig): Promise<ArchilDiskClient> {
+  const { Archil } = await import("disk");
+  const options: ArchilOptions = {
+    apiKey: config.apiKey,
+    region: config.region,
+    ...(config.baseUrl ? { baseUrl: config.baseUrl } : {}),
+    ...(config.s3BaseUrl ? { s3BaseUrl: config.s3BaseUrl } : {}),
+    timeout: ARCHIL_REQUEST_TIMEOUT_SECONDS,
+  };
+  const client = new Archil(options);
+  return {
+    createDisk: (request) => client.disks.create(request),
+    getDisk: (diskId) => client.disks.get(diskId),
+    listDiskPages: () => client.disks.listPages(),
+  };
+}
+
+/**
+ * Durable remote computer homes backed by Archil POSIX disks.
+ * Sandboxes with FUSE mount the disk directly at their workspace root using a per-session
+ * disk-scoped token; non-FUSE sandboxes and stopped-computer reads use the disk's S3 object API.
+ */
+export class ArchilRemoteDiskProvider implements RemoteDiskProvider {
+  private loaded: Promise<ArchilDiskClient> | undefined;
+
+  constructor(
+    private readonly config: ArchilRemoteDiskConfig,
+    private readonly loadClient: () => Promise<ArchilDiskClient> = () => nativeArchilClient(config),
+  ) {}
+
+  describe() {
+    return {
+      id: "archil",
+      contractVersion: "1" as const,
+      adapterVersion: "0.1.0",
+      capabilities: {
+        readStoppedFiles: true,
+        crossProviderMount: true,
+      },
+    };
+  }
+
+  private client() {
+    if (!this.loaded) this.loaded = this.loadClient();
+    return this.loaded;
+  }
+
+  async createDisk(
+    request: { homeKey: string; uid?: number; gid?: number },
+    context: AdapterContext,
+  ): Promise<{ diskId: string }> {
+    context.signal.throwIfAborted();
+    const client = await this.client();
+    const name = `${ARCHIL_DISK_NAME_PREFIX}${randomUUID().replace(/-/g, "").slice(0, 16)}`;
+    const created = await withAbort(
+      client.createDisk({
+        name,
+        rootAttrs: {
+          uid: request.uid ?? 1000,
+          gid: request.gid ?? 1000,
+          mode: 0o755,
+        },
+      }),
+      context.signal,
+    );
+    // Do not keep the unused creation-time token active; each sandbox mount mints its own.
+    if (created.tokenIdentifier) {
+      await bestEffort(
+        "revoke initial archil disk token",
+        created.disk.removeTokenUser(created.tokenIdentifier),
+      );
+    }
+    return { diskId: created.disk.id };
+  }
+
+  async issueMount(
+    diskId: string,
+    request: { sessionId: string },
+    context: AdapterContext,
+  ): Promise<RemoteDiskMount> {
+    context.signal.throwIfAborted();
+    const client = await this.client();
+    const disk = await withAbort(client.getDisk(diskId), context.signal);
+    const diskName = assertSafeDiskName(disk.name);
+    const region = assertSafeRegion(disk.region || this.config.region);
+
+    // Reclaim orphaned delegations from a crashed or killed VM before the replacement mounts.
+    await bestEffort(
+      "reclaim orphaned archil delegations",
+      (async () => {
+        const delegations = await withAbort(disk.listDelegations(), context.signal);
+        for (const delegation of delegations) {
+          if (!delegation.isOrphaned) continue;
+          await withAbort(disk.revokeDelegation(delegation), context.signal);
+        }
+      })(),
+    );
+
+    const sessionSlug =
+      request.sessionId.replace(/[^A-Za-z0-9_-]/g, "").slice(0, 48) ||
+      randomUUID().replace(/-/g, "").slice(0, 12);
+    const issued = await withAbort(disk.createToken(`rakazo-${sessionSlug}`), context.signal);
+    return {
+      diskId: disk.id,
+      tokenId: issued.identifier,
+      env: { ARCHIL_MOUNT_TOKEN: issued.token },
+      mountScript: archilMountScript(diskName, region),
+      unmountScript: ARCHIL_UNMOUNT_SCRIPT,
+    };
+  }
+
+  unmountScript(): string {
+    return ARCHIL_UNMOUNT_SCRIPT;
+  }
+
+  async revokeMount(diskId: string, tokenId: string, context: AdapterContext): Promise<void> {
+    context.signal.throwIfAborted();
+    const client = await this.client();
+    try {
+      const disk = await withAbort(client.getDisk(diskId), context.signal);
+      await withAbort(disk.removeTokenUser(tokenId), context.signal);
+    } catch (error) {
+      if (isNotFoundError(error)) return;
+      throw error;
+    }
+  }
+
+  async deleteDisk(diskId: string, context: AdapterContext): Promise<void> {
+    context.signal.throwIfAborted();
+    const client = await this.client();
+    try {
+      const disk = await withAbort(client.getDisk(diskId), context.signal);
+      await withAbort(disk.delete(), context.signal);
+    } catch (error) {
+      if (isNotFoundError(error)) return;
+      throw error;
+    }
+  }
+
+  async listFiles(
+    diskId: string,
+    directory: string,
+    context: AdapterContext,
+  ): Promise<ComputerFileEntry[]> {
+    context.signal.throwIfAborted();
+    const rel = normalizeDirectory(directory);
+    const prefix = rel ? `${rel}/` : "";
+    const client = await this.client();
+    const disk = await withAbort(client.getDisk(diskId), context.signal);
+    const entries = new Map<string, ComputerFileEntry>();
+    for await (const page of disk.listObjectsPages(prefix || undefined, { recursive: false })) {
+      context.signal.throwIfAborted();
+      for (const dirPrefix of page.commonPrefixes) {
+        const clean = dirPrefix.replace(/\/+$/, "");
+        if (!clean || clean === rel) continue;
+        entries.set(clean, { path: clean, kind: "dir", size: 0 });
+      }
+      for (const obj of page.objects) {
+        if (!obj.key || obj.key.endsWith("/")) continue;
+        const clean = normalizeWorkspacePath(obj.key);
+        if (!clean || clean === rel) continue;
+        entries.set(clean, { path: clean, kind: "file", size: obj.size });
+      }
+    }
+    return [...entries.values()].sort((a, b) => a.path.localeCompare(b.path));
+  }
+
+  async listAllFilePaths(
+    diskId: string,
+    prefix: string,
+    context: AdapterContext,
+  ): Promise<string[]> {
+    context.signal.throwIfAborted();
+    const rel = normalizeDirectory(prefix);
+    const listPrefix = rel ? `${rel}/` : undefined;
+    const client = await this.client();
+    const disk = await withAbort(client.getDisk(diskId), context.signal);
+    const paths: string[] = [];
+    for await (const page of disk.listObjectsPages(listPrefix, { recursive: true })) {
+      context.signal.throwIfAborted();
+      for (const obj of page.objects) {
+        if (!obj.key || obj.key.endsWith("/")) continue;
+        const normalized = normalizeWorkspacePath(obj.key);
+        if (normalized) paths.push(normalized);
+      }
+    }
+    return paths;
+  }
+
+  async readFile(
+    diskId: string,
+    filePath: string,
+    context: AdapterContext,
+    options?: { maxBytes?: number },
+  ): Promise<Uint8Array> {
+    context.signal.throwIfAborted();
+    const key = normalizeFileKey(filePath);
+    const client = await this.client();
+    const disk = await withAbort(client.getDisk(diskId), context.signal);
+    if (options?.maxBytes !== undefined) {
+      const meta = await withAbort(disk.headObject(key), context.signal);
+      if (!meta) throw notFoundError(key);
+      if (meta.size > options.maxBytes) throw new SandboxFileTooLargeError(options.maxBytes);
+    }
+    let bytes: Uint8Array;
+    try {
+      bytes = await withAbort(disk.getObject(key), context.signal);
+    } catch (error) {
+      if (isNotFoundError(error)) throw notFoundError(key);
+      throw error;
+    }
+    if (options?.maxBytes !== undefined && bytes.byteLength > options.maxBytes) {
+      throw new SandboxFileTooLargeError(options.maxBytes);
+    }
+    return bytes;
+  }
+
+  async writeFile(diskId: string, file: PortableFile, context: AdapterContext): Promise<void> {
+    context.signal.throwIfAborted();
+    const key = normalizeFileKey(file.path);
+    const client = await this.client();
+    const disk = await withAbort(client.getDisk(diskId), context.signal);
+    await withAbort(
+      disk.putObject(key, file.content, {
+        uid: 1000,
+        gid: 1000,
+        mode: file.executable ? 0o755 : 0o644,
+      }),
+      context.signal,
+    );
+  }
+
+  async deleteFiles(
+    diskId: string,
+    paths: readonly string[],
+    context: AdapterContext,
+  ): Promise<void> {
+    context.signal.throwIfAborted();
+    const keys = paths
+      .map((entry) => normalizeWorkspacePath(entry))
+      .filter((entry): entry is string => Boolean(entry));
+    if (!keys.length) return;
+    const client = await this.client();
+    const disk = await withAbort(client.getDisk(diskId), context.signal);
+    await withAbort(disk.deleteObjects(keys), context.signal);
+  }
+
+  async *exportFiles(
+    diskId: string,
+    context: AdapterContext,
+    options?: HomeExportOptions,
+  ): AsyncIterable<PortableFile> {
+    context.signal.throwIfAborted();
+    const baseDir = normalizeDirectory(options?.directory ?? "");
+    const prefix = baseDir ? `${baseDir}/` : "";
+    const client = await this.client();
+    const disk = await withAbort(client.getDisk(diskId), context.signal);
+    for await (const page of disk.listObjectsPages(prefix || undefined, { recursive: true })) {
+      context.signal.throwIfAborted();
+      for (const obj of page.objects) {
+        context.signal.throwIfAborted();
+        if (!obj.key || obj.key.endsWith("/")) continue;
+        const normalized = normalizeWorkspacePath(obj.key);
+        if (!normalized) continue;
+        if (shouldSkipPortableWorkspaceFile(normalized)) continue;
+        const relative = baseDir
+          ? normalized.startsWith(prefix)
+            ? normalized.slice(prefix.length)
+            : ""
+          : normalized;
+        if (!relative) continue;
+        if (options?.skipHidden && relative.split("/")[0]?.startsWith(".")) continue;
+        try {
+          const content = await withAbort(disk.getObject(normalized), context.signal);
+          yield { path: relative, content };
+        } catch (error) {
+          if (isNotFoundError(error)) {
+            // File vanished while exporting; skip like local workspace walks do.
+            getLogger().debug("archil.export_vanished", { diskId, key: normalized });
+            continue;
+          }
+          throw error;
+        }
+      }
+    }
+  }
+
+  async *listOwnedDiskIds(
+    context: AdapterContext,
+  ): AsyncIterable<{ diskId: string; createdAt?: Date }> {
+    context.signal.throwIfAborted();
+    const client = await this.client();
+    for await (const page of client.listDiskPages()) {
+      context.signal.throwIfAborted();
+      for (const disk of page.disks) {
+        if (!disk.name.startsWith(ARCHIL_DISK_NAME_PREFIX)) continue;
+        const parsed = disk.createdAt ? new Date(disk.createdAt) : undefined;
+        yield {
+          diskId: disk.id,
+          createdAt: parsed && !Number.isNaN(parsed.getTime()) ? parsed : undefined,
+        };
+      }
+    }
+  }
+}
+
+function archilMountScript(diskName: string, region: string): string {
+  const quotedDisk = shellQuote(assertSafeDiskName(diskName));
+  const quotedRegion = shellQuote(assertSafeRegion(region));
+  return [
+    'target="$1"',
+    '[ -n "$target" ] || { echo "missing mount target" >&2; exit 1; }',
+    'export PATH="$PATH:/usr/local/bin:$HOME/.local/bin"',
+    "is_mounted() {",
+    "  if command -v mountpoint >/dev/null 2>&1; then",
+    '    mountpoint -q "$1"',
+    "  else",
+    "    awk -v p=\"$1\" '$2 == p { found=1 } END { exit(found ? 0 : 1) }' /proc/mounts",
+    "  fi",
+    "}",
+    'uid="$(id -u)"',
+    'gid="$(id -g)"',
+    'if is_mounted "$target"; then',
+    '  if [ "$uid" -ne 0 ] && [ ! -w "$target" ]; then sudo -n chown "$uid:$gid" "$target"; fi',
+    "  exit 0",
+    "fi",
+    '[ -e /dev/fuse ] || { echo "Archil remote disk mount requires /dev/fuse in this sandbox" >&2; exit 1; }',
+    "if ! command -v archil >/dev/null 2>&1; then",
+    "  curl -fsSL https://archil.com/install | sh",
+    '  export PATH="$PATH:/usr/local/bin:$HOME/.local/bin"',
+    "fi",
+    'command -v archil >/dev/null 2>&1 || { echo "archil CLI not found after install" >&2; exit 1; }',
+    'mkdir -p "$target"',
+    'if [ "$uid" -eq 0 ]; then',
+    `  archil mount ${quotedDisk} "$target" --region ${quotedRegion}`,
+    "else",
+    `  sudo -n --preserve-env=ARCHIL_MOUNT_TOKEN archil mount ${quotedDisk} "$target" --region ${quotedRegion}`,
+    "fi",
+    'if [ "$uid" -ne 0 ] && [ ! -w "$target" ]; then',
+    '  sudo -n chown "$uid:$gid" "$target"',
+    "fi",
+  ].join("\n");
+}
+
+/** Always use `archil unmount` (never `umount` or `--force`) so buffered writes flush and delegations release. */
+export const ARCHIL_UNMOUNT_SCRIPT = [
+  'target="$1"',
+  '[ -n "$target" ] || { echo "missing mount target" >&2; exit 1; }',
+  'export PATH="$PATH:/usr/local/bin:$HOME/.local/bin"',
+  "is_mounted() {",
+  "  if command -v mountpoint >/dev/null 2>&1; then",
+  '    mountpoint -q "$1"',
+  "  else",
+  "    awk -v p=\"$1\" '$2 == p { found=1 } END { exit(found ? 0 : 1) }' /proc/mounts",
+  "  fi",
+  "}",
+  'if ! is_mounted "$target"; then exit 0; fi',
+  'command -v archil >/dev/null 2>&1 || { echo "archil CLI not found for unmount" >&2; exit 1; }',
+  'if [ "$(id -u)" -eq 0 ]; then',
+  '  archil unmount "$target"',
+  "else",
+  '  sudo -n archil unmount "$target"',
+  "fi",
+].join("\n");
+
+function assertSafeDiskName(name: string): string {
+  const trimmed = name.trim();
+  if (!VALID_DISK_NAME.test(trimmed)) {
+    throw new Error(`Unexpected Archil disk name: ${JSON.stringify(name)}`);
+  }
+  return trimmed;
+}
+
+function assertSafeRegion(region: string): string {
+  const trimmed = region.trim();
+  if (!VALID_REGION.test(trimmed)) {
+    throw new Error(`Unexpected Archil region: ${JSON.stringify(region)}`);
+  }
+  return trimmed;
+}
+
+function normalizeDirectory(directory: string): string {
+  const trimmed = directory.trim().replace(/^\/+|\/+$/g, "");
+  if (!trimmed || trimmed === ".") return "";
+  const normalized = normalizeWorkspacePath(trimmed);
+  if (!normalized) throw new Error(`Invalid workspace path: ${directory}`);
+  return normalized;
+}
+
+function normalizeFileKey(filePath: string): string {
+  const normalized = normalizeWorkspacePath(filePath);
+  if (!normalized) throw new Error(`Invalid workspace path: ${filePath}`);
+  return normalized;
+}
+
+function notFoundError(key: string): NodeJS.ErrnoException {
+  return Object.assign(new Error(`ENOENT: no such file: ${key}`), { code: "ENOENT" });
+}
+
+function isNotFoundError(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  const candidate = error as { status?: number; statusCode?: number; code?: string };
+  return (
+    candidate.status === 404 ||
+    candidate.statusCode === 404 ||
+    candidate.code === "NoSuchKey" ||
+    candidate.code === "NotFound" ||
+    candidate.code === "ENOENT"
+  );
+}

@@ -305,6 +305,23 @@ Restart API and worker processes after both commands finish. A schema-only rollb
 compatible with the previous release, but the old code does not read database registrations
 or object-backed artifacts.
 
+## Remote home disks
+
+Set `REMOTE_DISK_PROVIDER=archil` and `ARCHIL_API_KEY` on the API and worker to back each bot computer's home with an Archil POSIX disk. Leave `REMOTE_DISK_PROVIDER` unset or `none` to keep local or object storage homes.
+
+```env
+REMOTE_DISK_PROVIDER=archil
+ARCHIL_API_KEY=replace-me
+# Optional: defaults to aws-us-east-1.
+ARCHIL_REGION=aws-us-east-1
+```
+
+On FUSE-capable Linux VM providers (`boat`, `daytona`, `e2b`, `novita`, `boxd`, `instabox`, `createos`), Rakazo mounts the computer's disk directly at the workspace root during startup using a per-session disk-scoped mount token, skips tar export and import on start and checkpoint, flushes and unmounts cleanly (`archil unmount`) before stopping, and revokes the session token. Switching a computer between supported providers or recovering a failed VM attaches the same disk without copying workspace archives.
+
+Non-FUSE providers (such as `docker`, `railway`, and `digitalocean`) and stopped-computer file reads access the same disk through its direct object API. Existing computers with a saved local or object-storage home copy their files into the new disk once when it is first attached. Set `HOME_STORAGE=local` to keep homes on local disk even when `REMOTE_DISK_PROVIDER` is configured.
+
+**Encryption.** Unlike object-storage home archives, files written through a live FUSE mount are stored as readable POSIX files on the remote disk (protected by the disk provider's transport and at-rest encryption, not Rakazo's `ENCRYPTION_KEY`). Only the API and worker hold `ARCHIL_API_KEY`; sandboxes receive only a single-disk mount token revoked on stop.
+
 ## Upload size
 
 `MAX_UPLOAD_SIZE_MB` sets the per-file chat attachment and computer file transfer limit

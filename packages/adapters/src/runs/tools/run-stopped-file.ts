@@ -6,6 +6,7 @@ import {
   teamBotWorkspaceDirectory,
   toComputerRef,
 } from "../../computers/screens/computer-support.js";
+import { RemoteDiskAgentHomeStore } from "../../storage/home-remote-disk.js";
 import type { RunContext } from "../assembly/run-context.js";
 
 export async function readStoppedRunFile(ctx: RunContext, storedPath: string, maxBytes: number) {
@@ -14,7 +15,8 @@ export async function readStoppedRunFile(ctx: RunContext, storedPath: string, ma
   if (
     computer.lazy.ready ||
     computer.kind !== stored.kind ||
-    !sandboxKindCapabilities(stored.kind).readStoppedFiles ||
+    (!sandboxKindCapabilities(stored.kind).readStoppedFiles &&
+      !(deps.home instanceof RemoteDiskAgentHomeStore)) ||
     !deps.sandbox.readStoppedFile
   )
     return undefined;
