@@ -637,7 +637,9 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
   // Self-hosted deployments without billing keep every saved home.
   const onRetentionError = emailErrorLogger("saved home retention failed");
   const stopHomeRetention =
-    email && billing && unwrapObjectAgentHomeStore(home)
+    email &&
+    billing &&
+    (unwrapObjectAgentHomeStore(home) || home instanceof RemoteDiskAgentHomeStore)
       ? startHourlySweep(
           homeRetentionSweep({
             prisma,

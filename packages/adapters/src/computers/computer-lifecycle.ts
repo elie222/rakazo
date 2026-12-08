@@ -1623,7 +1623,9 @@ export async function replaceComputer(
     if (oldRef) {
       await deps.sandbox.releaseScreen?.(oldRef, context).catch(() => undefined);
       try {
-        await deps.sandbox.destroy(oldRef, context);
+        await (mode === "recover"
+          ? deps.sandbox.destroy(oldRef, context, { discardUnsaved: true })
+          : deps.sandbox.destroy(oldRef, context));
       } catch (error) {
         // Recover too: dropping the reference would orphan a sandbox that may still run.
         if (!isSandboxGoneError(error)) throw error;

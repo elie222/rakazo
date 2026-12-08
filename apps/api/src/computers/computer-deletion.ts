@@ -31,7 +31,8 @@ export async function deleteUnusedComputer(
   lease?: Pick<HeldLease, "key" | "fence">,
 ): Promise<boolean> {
   if (computer.bots.length) return false;
-  if (computer.providerRef) await deps.sandbox.destroy(toComputerRef(computer), context);
+  if (computer.providerRef)
+    await deps.sandbox.destroy(toComputerRef(computer), context, { discardUnsaved: true });
   // An interrupted stop can leave a run open on a computer that no longer has a sandbox.
   await recordComputerRunEnd(deps.prisma, computer, "deleted");
   await removeAgentHome(deps.home, computer.homeKey, deps.dataDir);

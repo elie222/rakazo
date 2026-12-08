@@ -18,7 +18,7 @@ import type {
   WorkspaceExportLimits,
 } from "@rakazo/adapter-kit";
 import { SandboxFileTooLargeError } from "@rakazo/adapter-kit";
-import { mapConcurrent } from "@rakazo/core";
+import { mapConcurrent, retry } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { runAsSystem } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
@@ -58,6 +58,46 @@ export interface RemoteDiskHomeRecords {
 export class PrismaRemoteDiskHomeRecords implements RemoteDiskHomeRecords {
   constructor(private readonly prisma: PrismaClient) {}
 
+  /**
+   * Lifecycle claims (booting, suspending) fence on `Computer.updatedAt`, so recording remote disk
+   * metadata must leave `updatedAt` unchanged. Matches `PrismaAgentHomeRecords.updateKeepingClaim`.
+   */
+  private async updateKeepingClaim(
+    reason: string,
+    homeKey: string,
+    where: Record<string, unknown>,
+    data: Record<string, unknown>,
+  ): Promise<boolean> {
+    const readRow = () =>
+      runAsSystem("read computer claim stamp", () =>
+        this.prisma.computer.findUnique({
+          where: { homeKey },
+          select: { id: true, updatedAt: true },
+        }),
+      );
+    const claimMoved = Symbol("claimMoved");
+    return retry(
+      async () => {
+        const row = await readRow();
+        if (!row) return false;
+        const updated = await runAsSystem(reason, () =>
+          this.prisma.computer.updateMany({
+            where: { ...where, id: row.id, updatedAt: row.updatedAt },
+            data: { ...data, updatedAt: row.updatedAt },
+          }),
+        );
+        if (updated.count === 1) return true;
+        const current = await readRow();
+        if (!current || current.updatedAt.getTime() === row.updatedAt.getTime()) return false;
+        throw claimMoved;
+      },
+      { attempts: 5, delayMs: 0, retryable: (error) => error === claimMoved },
+    ).catch((error: unknown) => {
+      if (error === claimMoved) return false;
+      throw error;
+    });
+  }
+
   async load(homeKey: string): Promise<RemoteDiskHomeRecord | undefined> {
     const row = await runAsSystem("read computer remote disk record", () =>
       this.prisma.computer.findUnique({
@@ -78,13 +118,12 @@ export class PrismaRemoteDiskHomeRecords implements RemoteDiskHomeRecords {
   }
 
   async attach(homeKey: string, provider: string, diskId: string): Promise<boolean> {
-    const updated = await runAsSystem("attach computer remote disk", () =>
-      this.prisma.computer.updateMany({
-        where: { homeKey, homeDiskId: null },
-        data: { homeDiskProvider: provider, homeDiskId: diskId },
-      }),
+    return this.updateKeepingClaim(
+      "attach computer remote disk",
+      homeKey,
+      { homeDiskId: null },
+      { homeDiskProvider: provider, homeDiskId: diskId },
     );
-    return updated.count === 1;
   }
 
   async setMountToken(
@@ -93,21 +132,20 @@ export class PrismaRemoteDiskHomeRecords implements RemoteDiskHomeRecords {
     expectedTokenId: string | null,
     tokenId: string | null,
   ): Promise<boolean> {
-    const updated = await runAsSystem("record computer remote disk mount token", () =>
-      this.prisma.computer.updateMany({
-        where: { homeKey, homeDiskId: diskId, homeDiskMountTokenId: expectedTokenId },
-        data: { homeDiskMountTokenId: tokenId },
-      }),
+    return this.updateKeepingClaim(
+      "record computer remote disk mount token",
+      homeKey,
+      { homeDiskId: diskId, homeDiskMountTokenId: expectedTokenId },
+      { homeDiskMountTokenId: tokenId },
     );
-    return updated.count === 1;
   }
 
   async clearMountToken(homeKey: string, tokenId: string): Promise<void> {
-    await runAsSystem("clear computer remote disk mount token", () =>
-      this.prisma.computer.updateMany({
-        where: { homeKey, homeDiskMountTokenId: tokenId },
-        data: { homeDiskMountTokenId: null },
-      }),
+    await this.updateKeepingClaim(
+      "clear computer remote disk mount token",
+      homeKey,
+      { homeDiskMountTokenId: tokenId },
+      { homeDiskMountTokenId: null },
     );
   }
 
@@ -322,15 +360,42 @@ export class RemoteDiskAgentHomeStore extends LocalAgentHomeStore {
       const desired = new Set(stagedEntries.map((entry) => entry.rel));
 
       // Stream one file from disk per worker slot instead of buffering the whole home in memory.
-      await mapConcurrent(stagedEntries, UPLOAD_CONCURRENCY, async (entry) => {
-        context.signal.throwIfAborted();
-        const content = await readFsFile(entry.full);
-        await this.diskProvider.writeFile(
-          diskId,
-          { path: entry.rel, content, executable: entry.executable },
-          context,
-        );
-      });
+      // Catch per-file errors inside mapConcurrent so every in-flight upload settles (and is
+      // aborted) before withBotWrite releases its lock, preventing stale writes from racing a
+      // later save.
+      const uploadAbort = new AbortController();
+      const onParentAbort = () => uploadAbort.abort(context.signal.reason);
+      if (context.signal.aborted) {
+        uploadAbort.abort(context.signal.reason);
+      } else {
+        context.signal.addEventListener("abort", onParentAbort, { once: true });
+      }
+      const uploadContext: AdapterContext = { ...context, signal: uploadAbort.signal };
+      let firstError: unknown;
+      let hasError = false;
+      try {
+        await mapConcurrent(stagedEntries, UPLOAD_CONCURRENCY, async (entry) => {
+          if (hasError) return;
+          try {
+            uploadContext.signal.throwIfAborted();
+            const content = await readFsFile(entry.full);
+            await this.diskProvider.writeFile(
+              diskId,
+              { path: entry.rel, content, executable: entry.executable },
+              uploadContext,
+            );
+          } catch (error) {
+            if (!hasError) {
+              hasError = true;
+              firstError = error;
+              uploadAbort.abort(error);
+            }
+          }
+        });
+      } finally {
+        context.signal.removeEventListener("abort", onParentAbort);
+      }
+      if (hasError) throw firstError;
 
       const existing = await this.diskProvider.listAllFilePaths(diskId, "", context);
       const stale = existing.filter(
@@ -418,7 +483,7 @@ export class RemoteDiskAgentHomeStore extends LocalAgentHomeStore {
       const normalized = normalizeWorkspacePath(`${parent}/${name}`);
       if (!normalized) continue;
       const found = await this.diskProvider.listAllFilePaths(record.diskId, normalized, context);
-      keys.push(...found);
+      for (const key of found) keys.push(key);
     }
     if (!keys.length) return false;
     await this.diskProvider.deleteFiles(record.diskId, keys, context);
@@ -498,12 +563,15 @@ interface StagedFileRef {
   executable: boolean;
 }
 
-async function collectStagedFilePaths(root: string, current: string): Promise<StagedFileRef[]> {
+async function collectStagedFilePaths(
+  root: string,
+  current: string,
+  collected: StagedFileRef[] = [],
+): Promise<StagedFileRef[]> {
   const entries = await readdir(current, { withFileTypes: true }).catch((error: unknown) => {
     if (isMissingFileError(error)) return [];
     throw error;
   });
-  const collected: StagedFileRef[] = [];
   for (const entry of entries) {
     const full = path.join(current, entry.name);
     const rel = path.relative(root, full).split(path.sep).join("/");
@@ -511,7 +579,7 @@ async function collectStagedFilePaths(root: string, current: string): Promise<St
     const info = await lstat(full);
     if (info.isSymbolicLink()) continue;
     if (info.isDirectory()) {
-      collected.push(...(await collectStagedFilePaths(root, full)));
+      await collectStagedFilePaths(root, full, collected);
     } else if (info.isFile()) {
       collected.push({ rel, full, executable: (info.mode & 0o111) !== 0 });
     }

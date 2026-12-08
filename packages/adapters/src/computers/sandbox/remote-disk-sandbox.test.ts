@@ -405,9 +405,17 @@ describe("RemoteDiskSandbox", () => {
     await expect(wrappedBusy.destroy(ref, ctx())).rejects.toThrow("device is busy");
     expect(busy.destroy).not.toHaveBeenCalled();
 
+    // Forced destroy (recovery/deletion) still destroys a wedged VM and revokes its token.
+    const wedged = makeInnerSandbox({ kind: "boat", mounted: true, failProbe: true });
+    const wrappedWedged = new RemoteDiskSandbox(wedged.inner, home);
+    await wrappedWedged.destroy(ref, ctx(), { discardUnsaved: true });
+    expect(wedged.destroy).toHaveBeenCalledTimes(1);
+
     // A slow or failing mount probe must throw rather than reporting a mounted home as unmounted.
     const slow = makeInnerSandbox({ kind: "boat", mounted: true, failProbe: true });
     const wrappedSlow = new RemoteDiskSandbox(slow.inner, home);
+    await wrappedSlow.prepare({ ...ref, fresh: true }, ctx()).catch(() => undefined);
+    await home.issueMount("home-1", "dsk-1", "slow", ctx());
     await expect(wrappedSlow.hasMountedHome(ref, ctx())).rejects.toThrow("probe timed out");
   });
 

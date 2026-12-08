@@ -27,12 +27,13 @@ const UNMOUNT_TIMEOUT_MS = 90_000;
 const CLEANUP_TIMEOUT_MS = 30_000;
 
 /**
- * Checks whether an unmounted workspace already has live files (for example when remote disks are
- * enabled on an already-running VM) so we do not shadow unsaved guest-local files with a mount.
+ * Checks whether an unmounted workspace already holds real user files (ignoring empty directories
+ * such as `.browser-profiles` created by provider `prepare`) so we do not shadow unsaved
+ * guest-local files while still mounting cleanly when a VM resumes after a clean unmount.
  */
 const CHECK_WORKSPACE_HAS_FILES = [
   'workspace="$(pwd -P)"',
-  'find "$workspace" -mindepth 1 -maxdepth 1 -print -quit | grep -q .',
+  'find "$workspace" -mindepth 1 -not -path "$workspace/.browser-profiles" -not -path "$workspace/.browser-profiles/*" -type f -print -quit | grep -q .',
 ].join("\n");
 
 /**
@@ -394,23 +395,48 @@ export class RemoteDiskSandbox implements SandboxProvider {
     }
   }
 
-  async destroy(computer: ComputerRef, context: AdapterContext): Promise<void> {
+  async destroy(
+    computer: ComputerRef,
+    context: AdapterContext,
+    options?: { discardUnsaved?: boolean },
+  ): Promise<void> {
     const inGuest = canMountInGuest(computer.kind);
     const record = inGuest ? await this.home.loadDisk(computer.botId) : undefined;
     const tokenToRevoke = record?.mountTokenId ?? undefined;
     let unmounted = false;
 
     if (inGuest && tokenToRevoke && (await this.isSandboxAwake(computer, context))) {
-      if (await this.isMountedForTeardown(computer, context)) {
+      if (options?.discardUnsaved) {
+        // Recovery and deletion must still destroy a wedged VM, while still trying to flush
+        // writes on a responsive VM before tearing it down.
+        await bestEffort(
+          "unmount remote disk before forced destroy",
+          (async () => {
+            const mounted = await this.isMountedForTeardown(computer, {
+              ...context,
+              signal: AbortSignal.timeout(PROBE_TIMEOUT_MS),
+            });
+            if (!mounted) return;
+            await this.unmountWorkspace(
+              computer,
+              { ...context, signal: AbortSignal.timeout(CLEANUP_TIMEOUT_MS) },
+              true,
+            );
+            unmounted = true;
+          })(),
+        );
+      } else if (await this.isMountedForTeardown(computer, context)) {
         // Propagate unmount failures on awake mounted VMs (while ignoring gone sandboxes) so
-        // update/recovery never destroys a VM with unflushed writes.
+        // update never destroys a healthy VM with unflushed writes.
         await this.unmountWorkspace(computer, context, false);
         unmounted = true;
       }
     }
 
     try {
-      await this.inner.destroy(computer, context);
+      await (options
+        ? this.inner.destroy(computer, context, options)
+        : this.inner.destroy(computer, context));
     } catch (error) {
       if (unmounted && record && !isSandboxGoneError(error)) {
         await bestEffort(

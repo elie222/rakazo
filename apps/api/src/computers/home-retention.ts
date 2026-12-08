@@ -68,7 +68,7 @@ function planIsLive({ billing, modelCredits }: Account, now: Date) {
 }
 
 const candidate = {
-  homeStorageId: { not: null },
+  OR: [{ homeStorageId: { not: null } }, { homeDiskId: { not: null } }],
   // These work in a copy on a host the user or the server runs; the stored home only backs it up.
   kind: { notIn: sandboxKindsWhere((capabilities) => capabilities.storedHomeIsBackup) },
 } satisfies Prisma.ComputerWhereInput;
@@ -374,6 +374,9 @@ async function removeHome(prisma: PrismaClient, computerId: string) {
         homeStorageId: null,
         homeStorageKey: null,
         homeStorageRevision: null,
+        homeDiskProvider: null,
+        homeDiskId: null,
+        homeDiskMountTokenId: null,
         homeRevision: "empty",
         homeRevisionAt: null,
       },

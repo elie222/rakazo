@@ -293,7 +293,11 @@ export interface SandboxProvider {
     context: AdapterContext,
     options?: { discardUnsaved?: boolean },
   ): Promise<void>;
-  destroy(computer: ComputerRef, context: AdapterContext): Promise<void>;
+  destroy(
+    computer: ComputerRef,
+    context: AdapterContext,
+    options?: { discardUnsaved?: boolean },
+  ): Promise<void>;
   /**
    * Deletes a machine no stored computer points at, from its id alone. Resolves once it is gone,
    * which includes never having existed; rejects when the provider could not be asked.

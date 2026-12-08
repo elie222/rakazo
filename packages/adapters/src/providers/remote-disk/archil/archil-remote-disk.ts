@@ -478,6 +478,7 @@ function archilMountScript(diskName: string, region: string): string {
     'if [ "$uid" -ne 0 ] && [ ! -w "$target" ]; then',
     '  sudo -n chown "$uid:$gid" "$target"',
     "fi",
+    'mkdir -p "$target/.browser-profiles"',
   ].join("\n");
 }
 

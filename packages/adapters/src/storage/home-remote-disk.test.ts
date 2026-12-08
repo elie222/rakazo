@@ -9,13 +9,14 @@ import type {
   RemoteDiskProvider,
 } from "@rakazo/adapter-kit";
 import { SandboxFileTooLargeError } from "@rakazo/adapter-kit";
+import { deferred } from "@rakazo/core/test-async";
 import type { PrismaClient } from "@rakazo/db";
 import { afterEach, describe, expect, it } from "vitest";
 import { normalizeWorkspacePath } from "../computers/screens/computer-support.js";
 import { LocalAgentHomeStore } from "./home.js";
 import { createAgentHomeStore } from "./home-object-store.js";
 import type { RemoteDiskHomeRecord, RemoteDiskHomeRecords } from "./home-remote-disk.js";
-import { RemoteDiskAgentHomeStore } from "./home-remote-disk.js";
+import { PrismaRemoteDiskHomeRecords, RemoteDiskAgentHomeStore } from "./home-remote-disk.js";
 import { shouldSkipPortableWorkspaceFile } from "./workspace-save-policy.js";
 
 function ctx(): AdapterContext {
@@ -375,6 +376,76 @@ describe("RemoteDiskAgentHomeStore", () => {
     await store.writeFile("home-1", "bots/bot-b/secret.txt", "bye", ctx());
     await store.removeFolders("home-1", "bots", ["bot-b"]);
     expect(await store.list("home-1", "bots", ctx())).toEqual([]);
+  });
+
+  it("waits for in-flight uploads to settle on a failed commit before a later commit writes", async () => {
+    const root = await makeTempDir();
+    const disk = new MemoryRemoteDiskProvider();
+    const records = new MemoryDiskRecords();
+    const store = new RemoteDiskAgentHomeStore(root, disk, records);
+
+    const staging1 = await makeTempDir();
+    await writeFile(path.join(staging1, "a.txt"), "fail-me");
+    await writeFile(path.join(staging1, "b.txt"), "stale-bytes");
+
+    const slowEntered = deferred<void>();
+    const releaseSlow = deferred<void>();
+    let slowSettled = false;
+    const origWrite = disk.writeFile.bind(disk);
+    disk.writeFile = async (diskId, file) => {
+      if (file.path === "a.txt") throw new Error("first upload failed");
+      if (file.path === "b.txt" && Buffer.from(file.content).toString("utf8") === "stale-bytes") {
+        slowEntered.resolve();
+        await releaseSlow.promise;
+        slowSettled = true;
+      }
+      return origWrite(diskId, file);
+    };
+
+    const firstCommit = store.commit("home-1", staging1, ctx());
+    await slowEntered.promise;
+    releaseSlow.resolve();
+    await expect(firstCommit).rejects.toThrow("first upload failed");
+    expect(slowSettled).toBe(true);
+  });
+
+  it("preserves Computer.updatedAt in PrismaRemoteDiskHomeRecords so lifecycle claims stay valid", async () => {
+    const claimStamp = new Date("2026-01-01T00:00:00.000Z");
+    const row = {
+      id: "comp-1",
+      homeKey: "home-1",
+      updatedAt: claimStamp,
+      homeDiskProvider: null as string | null,
+      homeDiskId: null as string | null,
+      homeDiskMountTokenId: null as string | null,
+    };
+    const updateCalls: Array<{ where: Record<string, unknown>; data: Record<string, unknown> }> =
+      [];
+    const fakePrisma = {
+      computer: {
+        findUnique: async () => ({ ...row }),
+        updateMany: async (args: {
+          where: Record<string, unknown>;
+          data: Record<string, unknown>;
+        }) => {
+          updateCalls.push(args);
+          if (args.where.updatedAt !== row.updatedAt) return { count: 0 };
+          Object.assign(row, args.data);
+          return { count: 1 };
+        },
+      },
+    } as unknown as PrismaClient;
+
+    const records = new PrismaRemoteDiskHomeRecords(fakePrisma);
+    expect(await records.attach("home-1", "archil", "dsk-1")).toBe(true);
+    expect(await records.setMountToken("home-1", "dsk-1", null, "tok-1")).toBe(true);
+    await records.clearMountToken("home-1", "tok-1");
+    expect(updateCalls).toHaveLength(3);
+    for (const call of updateCalls) {
+      expect(call.where.updatedAt).toBe(claimStamp);
+      expect(call.data.updatedAt).toBe(claimStamp);
+    }
+    expect(row.updatedAt).toBe(claimStamp);
   });
 
   it("sweeps only stale unowned disks with known age and leaves remote disk intact until DB row is gone", async () => {

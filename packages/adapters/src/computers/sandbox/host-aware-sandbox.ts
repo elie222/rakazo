@@ -355,7 +355,10 @@ export class HostAwareSandbox implements SandboxProvider {
     return this.route(computer).stop(computer, context, options);
   }
 
-  destroy(computer: ComputerRef, context: AdapterContext) {
-    return this.route(computer).destroy(computer, context);
+  destroy(computer: ComputerRef, context: AdapterContext, options?: { discardUnsaved?: boolean }) {
+    const provider = this.route(computer);
+    return options
+      ? provider.destroy(computer, context, options)
+      : provider.destroy(computer, context);
   }
 }
