@@ -134,6 +134,7 @@ export function ConnectionControls({
             onPasteCodeChange={setPasteCode}
             onSubmitCode={() => void submitOAuthCode()}
             onPageOpened={() => reportSignInStep("page_opened")}
+            endAligned
           />
         </div>
       ) : null}
