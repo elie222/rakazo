@@ -368,6 +368,17 @@ describe("acpAgentRuntime", () => {
     expect(error?.message).toContain("tried to use its own tools (bash)");
   });
 
+  it("approves permission requests for Rakazo's own MCP tools", async () => {
+    const runtime = acpAgentRuntime(fallback, descriptor(), { accessCheck: allowed });
+
+    const { text, error } = await collect(runtime, request({ prompt: "own-permission" }));
+
+    expect(error).toBeUndefined();
+    expect(JSON.parse(text)).toEqual({
+      outcome: { outcome: "selected", optionId: "once" },
+    });
+  });
+
   it("runs a helper request in its own session and deletes it", async () => {
     const runtime = acpAgentRuntime(fallback, descriptor(), { accessCheck: allowed });
     const threadId = `thread-${randomUUID()}`;

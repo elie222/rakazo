@@ -98,6 +98,21 @@ async function prompt(params) {
     });
     await new Promise(() => {});
   }
+  if (text.includes("own-permission")) {
+    const decision = await ask("session/request_permission", {
+      sessionId,
+      toolCall: { toolCallId: "call-7", title: "rakazo_get_weather" },
+      options: [
+        { optionId: "once", kind: "allow_once", name: "Allow" },
+        { optionId: "no", kind: "reject_once", name: "Reject" },
+      ],
+    });
+    update(sessionId, {
+      sessionUpdate: "agent_message_chunk",
+      content: { type: "text", text: JSON.stringify(decision) },
+    });
+    return { stopReason: "end_turn" };
+  }
   if (text.includes("permission")) {
     await ask("session/request_permission", {
       sessionId,

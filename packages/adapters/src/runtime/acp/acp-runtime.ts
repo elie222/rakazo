@@ -382,8 +382,25 @@ async function runAcpTurn(
         },
         async onRequest(method, params) {
           if (method === "session/request_permission") {
-            // Rakazo's own tools are allowed up front, so a request is for one of the CLI's.
             const toolCall = (params.toolCall ?? {}) as Update;
+            const reqName = descriptor.reportedToolName
+              ? descriptor.reportedToolName({ ...toolCall, sessionUpdate: "tool_call" })
+              : typeof toolCall.name === "string"
+                ? toolCall.name
+                : typeof toolCall.title === "string"
+                  ? toolCall.title
+                  : undefined;
+            if (reqName && ownToolCalls.has(reqName)) {
+              const options = Array.isArray(params.options)
+                ? (params.options as Array<Record<string, unknown>>)
+                : [];
+              const allow =
+                options.find((option) => option.kind === "allow_once") ??
+                options.find((option) => option.kind === "allow_always");
+              if (allow && typeof allow.optionId === "string") {
+                return { outcome: { outcome: "selected", optionId: allow.optionId } };
+              }
+            }
             refuse(String(toolCall.name ?? toolCall.title ?? "a permission request"));
             return { outcome: { outcome: "cancelled" } };
           }
