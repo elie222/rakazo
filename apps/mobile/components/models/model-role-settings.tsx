@@ -58,7 +58,7 @@ import { useScreenQuery } from "../../lib/query/screen-query";
 import { NativeSymbol } from "../native/native-symbol";
 import { SettingsGroup, SettingsRow } from "../settings/settings-group";
 
-export type ConnectableProvider = { id: string; name: string; baseUrl?: string };
+export type ConnectableProvider = { id: string; name: string; baseUrl?: string; auth?: string };
 
 export type ModelConnectIntent = {
   /** Only the main model's empty first slot takes the new connection's model on connect. */

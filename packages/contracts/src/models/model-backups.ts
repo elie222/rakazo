@@ -220,7 +220,7 @@ export function connectedBackupOptions(
   return options;
 }
 
-export function filterRoleConnectProviders<T extends { id: string }>(
+export function filterRoleConnectProviders<T extends { id: string; auth?: string }>(
   providers: readonly T[],
   catalog: readonly ModelCatalogEntry[],
   includeCli: boolean,
@@ -229,7 +229,7 @@ export function filterRoleConnectProviders<T extends { id: string }>(
   const cliProviders = new Set(
     catalog.filter((entry) => entry.auth === "cli").map((entry) => entry.provider),
   );
-  return providers.filter((provider) => !cliProviders.has(provider.id));
+  return providers.filter((provider) => provider.auth !== "cli" && !cliProviders.has(provider.id));
 }
 
 /** Whether moving a role row to `target` keeps any CLI choice in the primary (index 0) slot. */

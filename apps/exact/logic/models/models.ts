@@ -126,7 +126,7 @@ async function readRole(
   return {
     view,
     catalog,
-    options: connectedBackupOptions(catalog, credentials, role === "computer", role === "main"),
+    options: connectedBackupOptions(catalog, credentials, role === "computer"),
   };
 }
 

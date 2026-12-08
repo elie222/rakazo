@@ -17,7 +17,10 @@ import {
   modelCredentialProviderFilter,
   organizationForMember,
 } from "@rakazo/db";
-import { connectablePersonalCli } from "../cli-models/personal-cli-connections.js";
+import {
+  assertPersonalCliAvailable,
+  connectablePersonalCli,
+} from "../cli-models/personal-cli-connections.js";
 import { approvedModelCreditOffering, modelCreditOfferings } from "../model-credits/offerings.js";
 import { availableModelCreditOfferings } from "../model-credits/routing.js";
 import type { ModelCredentialAuthKind } from "../runtime/pi/models/pi-catalog-availability.js";
@@ -892,7 +895,19 @@ export async function validateBotModelChange(
         model,
         deps.codexCatalog,
       ));
-    if (provider === OPENAI_COMPATIBLE_PROVIDER_ID || connectablePersonalCli(provider)) {
+    const isPersonalCli = connectablePersonalCli(provider) !== undefined;
+    if (isPersonalCli) {
+      try {
+        await assertPersonalCliAvailable(provider, {
+          prisma: deps.prisma,
+          billingEnabled: Boolean(deps.hostedProvider),
+        });
+      } catch (error) {
+        if (error instanceof ConnectionSetupError) return { ok: false, error: error.message };
+        throw error;
+      }
+    }
+    if (provider === OPENAI_COMPATIBLE_PROVIDER_ID || isPersonalCli) {
       const error = await validateConnectedModelChoice(
         deps.prisma,
         deps.secretStore,
