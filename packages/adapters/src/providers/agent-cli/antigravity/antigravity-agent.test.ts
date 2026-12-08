@@ -1,6 +1,6 @@
 import { chmodSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { hostCredentialSource, resolveDeploymentModel } from "../../../models/deployment-model.js";
 import { antigravityAgent } from "./antigravity-agent.js";
@@ -59,9 +59,10 @@ describe("antigravityAgent", () => {
       env,
     });
     const profile = join(operatorHome, ".rakazo-antigravity");
+    const cliBinDir = join(operatorHome, ".antigravity", "antigravity", "bin");
     expect(launch).toEqual({
       args: ["acp", "--gemini-dir", profile, "--process-per-session"],
-      env,
+      env: { PATH: `/usr/bin${delimiter}${cliBinDir}`, HOME: operatorHome },
     });
     expect(readdirSync(profile)).toEqual([]);
   });

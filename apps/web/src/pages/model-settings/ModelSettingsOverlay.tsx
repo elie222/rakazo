@@ -117,7 +117,11 @@ export function ModelSettingsOverlay({
   // Adding another account is open to every provider, connected or not.
   const allProviders = popularModelProvidersFirst<ConnectableProvider>(
     [
-      ...groups.map((group) => ({ id: group.id, name: group.name })),
+      ...groups.map((group) => ({
+        id: group.id,
+        name: group.name,
+        ...(group.entries[0]?.auth ? { auth: group.entries[0].auth } : {}),
+      })),
       ...(groups.some((group) => group.id === OPENAI_COMPATIBLE_PROVIDER_ID)
         ? endpointPresets.map((preset) => ({
             id: OPENAI_COMPATIBLE_PROVIDER_ID,
