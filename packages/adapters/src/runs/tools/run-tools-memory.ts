@@ -7,7 +7,7 @@ import {
   MEMORY_INDEX_PATH,
   MEMORY_SUGGESTION_MAX_LENGTH,
 } from "@rakazo/contracts";
-import { escapePromptData, REDACTED_MARKER, redactSecrets } from "@rakazo/core";
+import { escapePromptData, REDACTED_MARKER, redactedRanges, redactSecrets } from "@rakazo/core";
 import {
   canManageBotConversationMode,
   createMemorySuggestion,
@@ -130,6 +130,83 @@ async function readHistoryTool(ctx: RunContext, call: ToolCall) {
   return call.finish(redacted);
 }
 
+/**
+ * Lines with every stretch a protected value covers in the whole document replaced, as the
+ * memory prompt hides it, so a value spanning lines is hidden on each line it touches.
+ */
+function hideLines(secrets: string[], lines: string[]): string[] {
+  const starts: number[] = [];
+  let offset = 0;
+  for (const line of lines) {
+    starts.push(offset);
+    offset += line.length + 1;
+  }
+  const lineAt = (at: number) => {
+    let low = 0;
+    let high = starts.length - 1;
+    while (low < high) {
+      const mid = Math.ceil((low + high) / 2);
+      if (starts[mid]! <= at) low = mid;
+      else high = mid - 1;
+    }
+    return low;
+  };
+  const spans = new Map<number, Array<[number, number]>>();
+  for (const [start, end] of redactedRanges(lines.join("\n"), secrets)) {
+    for (let line = lineAt(start); line <= lineAt(end - 1); line += 1) {
+      const from = Math.max(start - starts[line]!, 0);
+      const to = Math.min(end - starts[line]!, lines[line]!.length);
+      if (to <= from) continue;
+      const covered = spans.get(line);
+      if (covered) covered.push([from, to]);
+      else spans.set(line, [[from, to]]);
+    }
+  }
+  return lines.map((line, i) => {
+    let shown = "";
+    let at = 0;
+    for (const [from, to] of spans.get(i) ?? []) {
+      shown += `${line.slice(at, from)}${REDACTED_MARKER}`;
+      at = to;
+    }
+    return shown + line.slice(at);
+  });
+}
+
+/**
+ * Hides memory lines an edit error lists. A line that held part of a value in the stored
+ * document stays hidden after an earlier operation in the batch splits that value, since the
+ * batch is not saved and the stored value is intact.
+ */
+function errorLines(ctx: RunContext, stored: string): (lines: string[]) => string[] {
+  // editMemory drops the "\r" of each "\r\n", so a value is matched in that form too.
+  const secrets = [
+    ...ctx.secrets,
+    ...ctx.secrets.map((secret) => secret.replace(/\r(?=\n|$)/g, "")),
+  ];
+  const storedLines = stored.replace(/\r\n/g, "\n").split("\n");
+  return (lines) => {
+    const shown = hideLines(secrets, lines);
+    if (lines.join("\n") === storedLines.join("\n")) return shown;
+    const storedShown = hideLines(secrets, storedLines);
+    // A line every stored copy hid the same way keeps that form; copies hidden differently are
+    // hidden whole, so none reveals what another hid.
+    const hiddenBefore = new Map<string, string>();
+    storedLines.forEach((line, i) => {
+      if (storedShown[i] === line) return;
+      const seen = hiddenBefore.get(line);
+      hiddenBefore.set(
+        line,
+        seen === undefined || seen === storedShown[i] ? storedShown[i]! : REDACTED_MARKER,
+      );
+    });
+    return shown.map((now, i) => {
+      const before = hiddenBefore.get(lines[i]!);
+      return before === undefined || before === now ? now : REDACTED_MARKER;
+    });
+  };
+}
+
 /** Memory documents, semantic memory and thread history. */
 export const memoryTools: ToolHandlers = {
   async remember(ctx, call) {
@@ -177,7 +254,12 @@ export const memoryTools: ToolHandlers = {
         snapshot = await read(MEMORY_INDEX_PATH);
       const existing = snapshot.documents[0];
       const path = existing?.path ?? MEMORY_INDEX_PATH;
-      const edit = editMemory(existing?.content ?? "", operations);
+      const edit = editMemory(
+        existing?.content ?? "",
+        operations,
+        undefined,
+        errorLines(ctx, existing?.content ?? ""),
+      );
       if ("error" in edit) return call.finish(edit);
       const { content, alreadySaved } = edit;
       // Compared after hiding protected values, as the memory prompt shows them, so no part of
@@ -335,12 +417,23 @@ export const memoryTools: ToolHandlers = {
       },
       context,
     );
-    if (!response.ok) reportRecallFailure(response);
-    // All recalled knowledge is derived data; an omitted provider marker cannot certify it.
-    if (response.ok && response.value.length > 0) {
-      await markReadOutsideContent(ctx, response.value);
+    if (!response.ok) {
+      reportRecallFailure(response);
+      return response;
     }
-    return response;
+    // All recalled knowledge is derived data; an omitted provider marker cannot certify it.
+    if (response.value.length > 0) await markReadOutsideContent(ctx, response.value);
+    return {
+      ...response,
+      // Ids and entities stay as the provider gave them: forget_memory sends them back.
+      value: response.value.map((recalled) => ({
+        ...recalled,
+        memory: redactSecrets(recalled.memory, ctx.secrets),
+        ...(recalled.provenance && {
+          provenance: redactSecrets(recalled.provenance, ctx.secrets),
+        }),
+      })),
+    };
   },
   async reflect_memory(ctx, call) {
     const { bot, context } = ctx;
@@ -356,7 +449,9 @@ export const memoryTools: ToolHandlers = {
     const text = response.value.trim();
     // Reflection is provider-generated prose; it cannot attest that its answer is clean.
     if (text) await markReadOutsideContent(ctx, text);
-    return { ok: true, value: text || "No relevant memories." };
+    // Hidden before trimming, so a value with edge whitespace is still matched whole.
+    const shown = redactSecrets(response.value, ctx.secrets).trim();
+    return { ok: true, value: shown || "No relevant memories." };
   },
   search_history: readHistoryTool,
   read_history: readHistoryTool,
