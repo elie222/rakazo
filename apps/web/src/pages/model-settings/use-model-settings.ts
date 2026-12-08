@@ -182,6 +182,9 @@ export function useModelSettings(onClose: () => void, scope: SettingsScope) {
       fetchFresh(queryClient, credentialsQuery, { reuse }),
       fetchFresh(queryClient, meQuery, { reuse }),
     ]);
+    if (!reuse) {
+      void queryClient.invalidateQueries({ queryKey: queries.usage.limits.key() });
+    }
     if (refreshRevision !== refreshRevisionRef.current) return undefined;
     applyLoaded(nextCatalog, nextCredentials, nextMe, selectionRevision, savedModelId);
     return nextCredentials;
