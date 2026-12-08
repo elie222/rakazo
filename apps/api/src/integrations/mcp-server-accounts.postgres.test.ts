@@ -613,15 +613,27 @@ describe.skipIf(!enabled)("MCP server accounts (PostgreSQL)", () => {
     // The Space allows the server by its id; the account would be another one. Only an owner
     // may add a tool there, so the member is no owner for this check.
     const membership = { spaceId_userId: { spaceId: actor.spaceId, userId: actor.userId } };
-    const ownerRole = await runAsSystem("read the member's role", async () => {
-      const found = await prisma.spaceMember.findUniqueOrThrow({ where: membership });
-      await prisma.spaceMember.update({ where: membership, data: { role: "member" } });
-      await prisma.spacePolicy.create({
-        data: { spaceId: actor.spaceId, restrictTools: true, allowedTools: [`mcp:${notes.id}`] },
-      });
-      return found.role;
-    });
+    const before = await runAsSystem("read the member's role", () =>
+      prisma.spaceMember.findUnique({ where: membership }),
+    );
     try {
+      await runAsSystem("limit the Space's tools", async () => {
+        await prisma.spaceMember.upsert({
+          where: membership,
+          update: { role: "member" },
+          create: {
+            id: `${actor.userId}-${actor.spaceId}`,
+            organizationId,
+            spaceId: actor.spaceId,
+            userId: actor.userId,
+            role: "member",
+            createdAt: new Date(),
+          },
+        });
+        await prisma.spacePolicy.create({
+          data: { spaceId: actor.spaceId, restrictTools: true, allowedTools: [`mcp:${notes.id}`] },
+        });
+      });
       await expect(
         runAsTenant(actor, () => client().mcp.servers.addAccount({ id: notes.id, name: "Team" })),
       ).rejects.toThrow("This Space's owner hasn't allowed this tool");
@@ -631,8 +643,13 @@ describe.skipIf(!enabled)("MCP server accounts (PostgreSQL)", () => {
       expect(accounts).toBe(0);
     } finally {
       await runAsSystem("lift the Space's limit", async () => {
-        await prisma.spacePolicy.delete({ where: { spaceId: actor.spaceId } });
-        await prisma.spaceMember.update({ where: membership, data: { role: ownerRole } });
+        await prisma.spacePolicy.deleteMany({ where: { spaceId: actor.spaceId } });
+        if (before)
+          await prisma.spaceMember.update({ where: membership, data: { role: before.role } });
+        else
+          await prisma.spaceMember.deleteMany({
+            where: { spaceId: actor.spaceId, userId: actor.userId },
+          });
       });
     }
   });
