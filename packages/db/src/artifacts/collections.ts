@@ -33,6 +33,7 @@ export interface CollectionActor {
   spaceId: string;
   userId: string;
   botId?: string | null;
+  spaceOnly?: boolean;
 }
 
 export const CALENDAR_COLLECTION_KIND = "calendar";
@@ -84,7 +85,9 @@ function normalizeCollectionRecordKey(kind: CollectionRecordKeyKind, raw: string
 function collectionVisibilityWhere(actor: CollectionActor): Prisma.CollectionWhereInput {
   return {
     spaceId: actor.spaceId,
-    OR: [{ memberUserId: null }, { memberUserId: actor.userId }],
+    ...(actor.spaceOnly
+      ? { memberUserId: null }
+      : { OR: [{ memberUserId: null }, { memberUserId: actor.userId }] }),
   };
 }
 
@@ -322,7 +325,7 @@ export async function createCollection(
   events?: ThreadEvents,
 ): Promise<Collection> {
   const views = input.views && input.views.length > 0 ? input.views : defaultViewsForFields(input.fields);
-  const memberUserId = input.memberOnly ? actor.userId : null;
+  const memberUserId = input.memberOnly && !actor.spaceOnly ? actor.userId : null;
   try {
     const row = await prisma.collection.create({
       data: {
@@ -742,7 +745,8 @@ export async function listCollectionRecordRelations(
     if (
       target.archivedAt ||
       target.collection.archivedAt ||
-      (target.collection.memberUserId && target.collection.memberUserId !== actor.userId)
+      (target.collection.memberUserId !== null &&
+        (actor.spaceOnly || target.collection.memberUserId !== actor.userId))
     ) {
       continue;
     }
@@ -761,7 +765,8 @@ export async function listCollectionRecordRelations(
     if (
       source.archivedAt ||
       source.collection.archivedAt ||
-      (source.collection.memberUserId && source.collection.memberUserId !== actor.userId)
+      (source.collection.memberUserId !== null &&
+        (actor.spaceOnly || source.collection.memberUserId !== actor.userId))
     ) {
       continue;
     }
@@ -795,7 +800,9 @@ export async function listCollectionRecordActivities(
     where: {
       spaceId: actor.spaceId,
       recordId: record.id,
-      OR: [{ memberUserId: null }, { memberUserId: actor.userId }],
+      ...(actor.spaceOnly
+        ? { memberUserId: null }
+        : { OR: [{ memberUserId: null }, { memberUserId: actor.userId }] }),
     },
     orderBy: [{ occurredAt: "desc" }],
     take: 100,

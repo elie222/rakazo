@@ -20,6 +20,16 @@ import {
   recordDisplayTitle,
 } from "./collections.js";
 
+const MAX_CALENDAR_RANGE_MS = 186 * 24 * 60 * 60 * 1000;
+const MAX_CALENDAR_ROUTINES = 200;
+const MAX_ROUTINE_OCCURRENCES = 500;
+
+function memberVisibilityFilter(actor: { userId: string; spaceOnly?: boolean }) {
+  return actor.spaceOnly
+    ? { memberUserId: null }
+    : { OR: [{ memberUserId: null }, { memberUserId: actor.userId }] };
+}
+
 function parseEntryStatus(raw: unknown): CalendarEntryStatus | null {
   const parsed = CalendarEntryStatusSchema.safeParse(raw);
   return parsed.success ? parsed.data : null;
@@ -73,7 +83,7 @@ function createCollectionRecordsCalendarSource(prisma: PrismaClient): CalendarSo
           ],
           collection: {
             archivedAt: null,
-            OR: [{ memberUserId: null }, { memberUserId: query.userId }],
+            ...memberVisibilityFilter(query),
           },
         },
         include: {
@@ -109,8 +119,9 @@ function createRoutinesCalendarSource(prisma: PrismaClient): CalendarSource {
           spaceId: query.spaceId,
           active: true,
           crons: { isEmpty: false },
-          OR: [{ memberUserId: null }, { memberUserId: query.userId }],
+          ...memberVisibilityFilter(query),
         },
+        take: MAX_CALENDAR_ROUTINES,
         select: {
           id: true,
           botId: true,
@@ -125,7 +136,9 @@ function createRoutinesCalendarSource(prisma: PrismaClient): CalendarSource {
 
       const entries: CalendarEntry[] = [];
       for (const routine of routines) {
-        const occurrences = calendarOccurrences(routine, query.from, query.to);
+        const remaining = MAX_ROUTINE_OCCURRENCES - entries.length;
+        if (remaining <= 0) break;
+        const occurrences = calendarOccurrences(routine, query.from, query.to, remaining);
         for (const occ of occurrences) {
           entries.push({
             id: `routine:${occ.routineId}:${occ.startsAt.toISOString()}`,
@@ -261,8 +274,12 @@ export async function listWorkspaceCalendarRange(
   input: { from: Date; to: Date; includeCancelled?: boolean },
   extraSources: readonly CalendarSource[] = [],
 ): Promise<CalendarEntry[]> {
-  if (input.to.getTime() <= input.from.getTime()) {
+  const span = input.to.getTime() - input.from.getTime();
+  if (span <= 0) {
     throw new ClientError("BAD_REQUEST", "Calendar range end must be after start");
+  }
+  if (span > MAX_CALENDAR_RANGE_MS) {
+    throw new ClientError("BAD_REQUEST", "Calendar range must be at most 186 days");
   }
   const sources: CalendarSource[] = [
     createCollectionRecordsCalendarSource(prisma),
@@ -273,6 +290,7 @@ export async function listWorkspaceCalendarRange(
   return mergeCalendarSources(sources, {
     spaceId: actor.spaceId,
     userId: actor.userId,
+    spaceOnly: actor.spaceOnly,
     from: input.from,
     to: input.to,
     includeCancelled: input.includeCancelled,
@@ -336,7 +354,7 @@ export async function updateWorkspaceCalendarEntry(
       archivedAt: null,
       collection: {
         archivedAt: null,
-        OR: [{ memberUserId: null }, { memberUserId: actor.userId }],
+        ...memberVisibilityFilter(actor),
       },
     },
     include: {
@@ -390,7 +408,7 @@ export async function deleteWorkspaceCalendarEntry(
       archivedAt: null,
       collection: {
         archivedAt: null,
-        OR: [{ memberUserId: null }, { memberUserId: actor.userId }],
+        ...memberVisibilityFilter(actor),
       },
     },
     select: { id: true },

@@ -24,11 +24,21 @@ export const CalendarEntrySchema = z.object({
 });
 export type CalendarEntry = z.infer<typeof CalendarEntrySchema>;
 
-export const CalendarRangeInput = z.object({
-  from: IsoDate,
-  to: IsoDate,
-  includeCancelled: z.boolean().optional(),
-});
+const MAX_CALENDAR_RANGE_MS = 186 * 24 * 60 * 60 * 1000;
+
+export const CalendarRangeInput = z
+  .object({
+    from: IsoDate,
+    to: IsoDate,
+    includeCancelled: z.boolean().optional(),
+  })
+  .refine(
+    (value) => {
+      const span = new Date(value.to).getTime() - new Date(value.from).getTime();
+      return span > 0 && span <= MAX_CALENDAR_RANGE_MS;
+    },
+    { message: "Calendar range must be positive and at most 186 days" },
+  );
 export type CalendarRangeInput = z.infer<typeof CalendarRangeInput>;
 
 export const CreateCalendarEntryInput = z.object({

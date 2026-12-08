@@ -31,6 +31,7 @@ function actorOf(ctx: RunContext) {
     spaceId: ctx.run.spaceId,
     userId: ctx.privateMemberUserId ?? ctx.run.userId,
     botId: ctx.bot.id,
+    spaceOnly: ctx.privateMemberUserId === null,
   };
 }
 

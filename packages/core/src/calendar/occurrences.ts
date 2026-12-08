@@ -48,8 +48,10 @@ export function calendarOccurrences(
   routine: CalendarRoutineInput,
   from: Date,
   to: Date,
+  maxOccurrences = MAX_OCCURRENCES_PER_ROUTINE,
 ): CalendarRoutineOccurrence[] {
-  if (!routine.active) return [];
+  const cap = Math.min(Math.max(0, maxOccurrences), MAX_OCCURRENCES_PER_ROUTINE);
+  if (cap === 0 || !routine.active) return [];
   if (to.getTime() <= from.getTime()) return [];
 
   const crons = routine.crons.map((c) => c.trim()).filter(Boolean);
@@ -85,7 +87,7 @@ export function calendarOccurrences(
     }
     // Start 1ms before `from` so an occurrence landing exactly on `from` is included.
     let cursor = new Date(from.getTime() - 1);
-    while (dates.length < MAX_OCCURRENCES_PER_ROUTINE) {
+    while (dates.length < cap) {
       const next = job.nextRun(cursor);
       if (!next) break;
       const ms = next.getTime();
