@@ -329,6 +329,10 @@ export function createUserDeviceAccess(deps: {
     const saved = { consent: choice, userId: paired.get(origin)?.userId ?? null };
     consent.set(origin, saved);
     changes.set(origin, (changes.get(origin) ?? 0) + 1);
+    if (choice === "declined" && origin === current) {
+      for (const activation of egressActivations.values()) activation.abort();
+      abortBrowserApprovals();
+    }
     const save = (consentSaves.get(origin) ?? Promise.resolve()).then(() =>
       saveDeviceConsent(deps.userDataDir, origin, saved).catch(async (error) => {
         if (choice === "allowed" && consent.get(origin) === saved) {
@@ -738,8 +742,6 @@ export function createUserDeviceAccess(deps: {
       if (origin !== current) return;
       if (!allowed) {
         const saving = decide(origin, "declined");
-        for (const activation of egressActivations.values()) activation.abort();
-        abortBrowserApprovals();
         if (client?.origin === origin) client.cancelAll();
         await saving;
         return;

@@ -376,6 +376,22 @@ it.each(["before", "after"])(
     bot.browserEgress = newer;
     expect((await request("DELETE", proof)).status).toBe(204);
     expect(bot.browserEgress).toEqual(newer);
+
+    const replacement = await (await pair("user-1")).json();
+    const pending = { expectedRevision: newer.revision, nonce: proof.nonce };
+    const replacementRequest = (method: "POST" | "DELETE", body: object) =>
+      app.request(`${BROWSER_EGRESS_BOTS_PATH}/bot-example`, {
+        method,
+        headers: {
+          authorization: `Bearer ${replacement.token}`,
+          "x-test-user": "user-1",
+          "content-type": "application/json",
+        },
+        body: JSON.stringify(body),
+      });
+    expect((await replacementRequest("DELETE", pending)).status).toBe(204);
+    expect(bot.browserEgress).toEqual({ ...newer, activationRevision: expect.any(String) });
+    expect((await replacementRequest("POST", { ...pending, hosts })).status).toBe(409);
   },
 );
 

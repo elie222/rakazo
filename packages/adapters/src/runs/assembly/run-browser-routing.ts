@@ -1,12 +1,13 @@
 import type { AdapterContext, ComputerRef } from "@rakazo/adapter-kit";
 import type { ComputerMode } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
-import { runAsSystem } from "@rakazo/db";
+import { runAsSystem, runAsSystemInTransaction } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
 import {
   browserEgressApproval,
   browserEgressBotScope,
   browserEgressDeviceScope,
+  lockBrowserEgressPairing,
   matchesBrowserEgressApproval,
 } from "../../computers/browser-egress-access.js";
 import type { RunHold } from "../lifecycle/run-attempt.js";
@@ -124,17 +125,22 @@ export function runBrowserRouting(
       leaseOwner: workerId,
       leaseFence: fence,
     } as const;
-    if (context.browserEgressActive && current && approval != null) {
-      const saved = await runAsSystem("record the active browser route", () =>
-        deps.prisma.run.updateMany({
-          where: {
-            ...lease,
-            bot: { ...botScope, browserEgress: { equals: approval } },
-          },
-          data: { browserEgressRoute: "desktop", browserEgressDeviceId: current.deviceId },
+    if (context.browserEgressActive && current) {
+      const { deviceId, revision } = current;
+      const saved = await deps.prisma.$transaction((tx) =>
+        runAsSystemInTransaction(tx, "record the active browser route", async () => {
+          if (!(await lockBrowserEgressPairing(tx, deviceId, run.userId))) return false;
+          const result = await tx.run.updateMany({
+            where: {
+              ...lease,
+              bot: { ...botScope, browserEgress: { path: ["revision"], equals: revision } },
+            },
+            data: { browserEgressRoute: "desktop", browserEgressDeviceId: deviceId },
+          });
+          return result.count > 0;
         }),
       );
-      if (saved.count) {
+      if (saved) {
         await deps.events.publishSpaceChange?.(run.spaceId, "runs");
         return;
       }

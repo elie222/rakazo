@@ -19,6 +19,20 @@ export function browserEgressDeviceScope(deviceId: string, userId: string) {
   return { id: deviceId, userId, kind: PAIRED_DEVICE_KIND.computer, revokedAt: null };
 }
 
+/** Unpairing updates this row. Hold it through writes that depend on the active pairing. */
+export async function lockBrowserEgressPairing(
+  tx: Prisma.TransactionClient,
+  deviceId: string,
+  userId: string,
+) {
+  const [paired] = await tx.$queryRaw<Array<{ id: string }>>`
+    SELECT id FROM user_devices
+    WHERE id = ${deviceId} AND "userId" = ${userId}
+      AND kind = ${PAIRED_DEVICE_KIND.computer} AND "revokedAt" IS NULL
+    FOR SHARE`;
+  return Boolean(paired);
+}
+
 export function browserEgressApproval(value: unknown) {
   return BrowserEgressApproval.safeParse(value).data ?? null;
 }

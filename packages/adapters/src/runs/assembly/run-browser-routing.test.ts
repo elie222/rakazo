@@ -23,6 +23,7 @@ function runWithRouting(options: {
   route?: BrowserEgressRoute;
   lostSetupResponse?: boolean;
   revoked?: boolean;
+  revokeDuringSetup?: boolean;
 }) {
   const {
     browserEgress,
@@ -33,11 +34,21 @@ function runWithRouting(options: {
   } = options;
   const selectRoute = vi.fn(async () => route);
   const updateMany = vi.fn(async () => ({ count: 1 }));
+  let revoked = Boolean(options.revoked);
   const configureBrowserEgress = vi.fn(async () => {
     if (lostSetupResponse) throw new Error("The provider did not return the command result.");
+    if (options.revokeDuringSetup) revoked = true;
     return true;
   });
   const releaseScreen = vi.fn(async () => undefined);
+  const prisma = {
+    bot: { findFirst: async () => ({ browserEgress: currentSetting }) },
+    userDevice: { findFirst: async () => (revoked ? null : { id: setting.deviceId }) },
+    run: { updateMany },
+    $queryRaw: async (query: TemplateStringsArray) =>
+      query.join("").includes("FROM user_devices") && !revoked ? [{ id: setting.deviceId }] : [],
+    $transaction: (run: (tx: unknown) => Promise<unknown>) => run(prisma),
+  };
   const hold = {
     runId: "run-example",
     fence: 2,
@@ -50,11 +61,7 @@ function runWithRouting(options: {
       browserEgressDeviceId: setting.deviceId,
     },
     deps: {
-      prisma: {
-        bot: { findFirst: async () => ({ browserEgress: currentSetting }) },
-        userDevice: { findFirst: async () => (options.revoked ? null : { id: setting.deviceId }) },
-        run: { updateMany },
-      },
+      prisma,
       sandbox: { async *execute() {}, configureBrowserEgress, releaseScreen },
       events: {},
       browserEgress: selectRoute,
@@ -162,7 +169,7 @@ it("removes the installed route when approval changes before the run records it"
     expect.objectContaining({
       where: expect.objectContaining({
         bot: expect.objectContaining({
-          browserEgress: { equals: setting },
+          browserEgress: { path: ["revision"], equals: setting.revision },
           space: { memberships: { none: { userId: { not: "user-example" } } } },
         }),
       }),
@@ -172,6 +179,22 @@ it("removes the installed route when approval changes before the run records it"
   expect(run.releaseScreen).toHaveBeenCalledOnce();
   expect(run.updateMany).toHaveBeenNthCalledWith(
     2,
+    expect.objectContaining({ data: { browserEgressRoute: "cloud", browserEgressDeviceId: null } }),
+  );
+});
+
+it("falls back to cloud if the pairing is revoked during browser setup", async () => {
+  const run = runWithRouting({
+    browserEgress: setting,
+    initialRun: true,
+    revokeDuringSetup: true,
+    route: { relay: "wss://app.example.test/egress", ticket: "test-ticket", hosts: setting.hosts },
+  });
+  await run.prepare();
+  expect(run.configureBrowserEgress).toHaveBeenCalledOnce();
+  expect(run.releaseScreen).toHaveBeenCalledOnce();
+  expect(run.updateMany).toHaveBeenCalledOnce();
+  expect(run.updateMany).toHaveBeenCalledWith(
     expect.objectContaining({ data: { browserEgressRoute: "cloud", browserEgressDeviceId: null } }),
   );
 });

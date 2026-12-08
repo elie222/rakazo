@@ -7,6 +7,7 @@ import {
   desktopHasBrowserApproval,
   hashUserDeviceToken,
   listPhones,
+  lockBrowserEgressPairing,
   USER_DEVICE_LIMIT,
 } from "@rakazo/adapters";
 import type { UserDeviceList, UserDevicePairResponse } from "@rakazo/contracts";
@@ -53,7 +54,10 @@ export type DeviceStore = Pick<UserDeviceRouteDeps, "prisma" | "devices" | "publ
 
 function browserConsentRevision(setting: Prisma.JsonValue) {
   if (!setting || typeof setting !== "object" || Array.isArray(setting)) return null;
-  return BrowserEgressConsent.shape.revision.safeParse(setting.revision).data ?? null;
+  return (
+    BrowserEgressConsent.shape.revision.safeParse(setting.activationRevision ?? setting.revision)
+      .data ?? null
+  );
 }
 
 async function revokeDevice(
@@ -343,13 +347,7 @@ export function mountUserDeviceRoutes(app: Hono, deps: UserDeviceRouteDeps) {
       }
       return prisma.$transaction((tx) =>
         runAsSystemInTransaction(tx, "save the paired computer's browser approval", async () => {
-          // Unpairing updates this row. Hold it through the bot setting write.
-          const [paired] = await tx.$queryRaw<Array<{ id: string }>>`
-            SELECT id FROM user_devices
-            WHERE id = ${device.id} AND "userId" = ${device.userId}
-              AND kind = ${PAIRED_DEVICE_KIND.computer} AND "revokedAt" IS NULL
-            FOR SHARE`;
-          if (!paired) return unconfirmed;
+          if (!(await lockBrowserEgressPairing(tx, device.id, device.userId))) return unconfirmed;
           const current = await readBot(tx);
           if (!current) return null;
           if (alreadySaved(current.browserEgress)) return current.spaceId;
@@ -406,8 +404,13 @@ export function mountUserDeviceRoutes(app: Hono, deps: UserDeviceRouteDeps) {
           return null;
         await tx.bot.updateMany({
           where,
-          // Fence an in-flight save while preserving the previous grant if it is still current.
-          data: { browserEgress: { ...(withdrawn ? null : approval), revision: randomUUID() } },
+          data: {
+            // Fence future saves independently of the grant that open tunnels still use.
+            browserEgress:
+              withdrawn || !approval
+                ? { revision: randomUUID() }
+                : { ...approval, activationRevision: randomUUID() },
+          },
         });
         return bot.spaceId;
       }),

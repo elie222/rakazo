@@ -388,6 +388,33 @@ describe("remote computer access", () => {
     expect((await approval("bot-example", hosts, proof!))?.hosts).toEqual(new Set(hosts));
   });
 
+  it("closes an approved browser connection when the general computer prompt is declined", async () => {
+    await savePairedDevice(
+      userData,
+      origin,
+      { token: "device-token", deviceId: "device-example", userId: "user-example" },
+      cipher,
+    );
+    const { access, clients, requests } = setup({
+      confirm: async () => false,
+      confirmBrowserEgress: async () => true,
+    });
+    await access.select(origin);
+    const hosts = ["www.example.com"];
+    await access.setBrowserEgress(origin, "bot-example", hosts);
+    const saved = requests.find(
+      ({ url, init }) => url.includes("/browser-egress/bots/") && init.method === "POST",
+    );
+    const proof = BrowserEgressConsentProof.parse(JSON.parse(String(saved?.init.body)));
+    const desktop = clients[0]!;
+    const active = await desktop.browserEgress!("bot-example", hosts, proof);
+    expect(active?.signal.aborted).toBe(false);
+
+    expect(await desktop.authorize()).toBe(false);
+    expect(active?.signal.aborted).toBe(true);
+    expect(await desktop.browserEgress!("bot-example", hosts, proof)).toBeUndefined();
+  });
+
   it("keeps new browser connections open when a successful save retires the prior proof", async () => {
     await savePairedDevice(
       userData,
