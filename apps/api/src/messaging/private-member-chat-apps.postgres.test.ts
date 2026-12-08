@@ -360,7 +360,10 @@ describe.skipIf(!enabled)("chat apps on a private bot (API, PostgreSQL)", () => 
         const [{ pid }] = await tx.$queryRaw<[{ pid: number }]>`SELECT pg_backend_pid() AS pid`;
         let settled = false;
         removal = runAsTenant(actor(alice), () =>
-          removeSpaceMember(db, { spaceId, userId: alice, memberUserId: carol }),
+          removeSpaceMember(
+            { prisma: db, jobs: { enqueueManyIn: async () => undefined } },
+            { spaceId, userId: alice, memberUserId: carol },
+          ),
         ).finally(() => {
           settled = true;
         });

@@ -88,10 +88,16 @@ beforeEach(() => {
 });
 
 describe("computer boot", () => {
-  it("refuses computer routes for a private bot before touching the shared computer", async () => {
+  it("refuses a private chat's computer routes when the bot's computer is on someone's own machine", async () => {
     const thread = { id: "member-chat", memberBotId: stoppedBot.id };
     const prisma = {
-      bot: { findFirst: vi.fn().mockResolvedValue({ ...stoppedBot, conversationMode: "private" }) },
+      bot: {
+        findFirst: vi.fn().mockResolvedValue({
+          ...stoppedBot,
+          conversationMode: "private",
+          computer: { ...stoppedBot.computer, kind: "desktop" },
+        }),
+      },
       thread: {
         findMany: vi.fn().mockResolvedValue([thread]),
         findUniqueOrThrow: vi.fn().mockResolvedValue(thread),
@@ -101,9 +107,6 @@ describe("computer boot", () => {
       clientInterceptors: [onError((error, { path }) => handleRpcError(error, path))],
     });
     for (const route of [
-      "status",
-      "homeVersions",
-      "dismissDiskWarning",
       "boot",
       "stop",
       "recover",

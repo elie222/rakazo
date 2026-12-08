@@ -164,7 +164,10 @@ function formatObservation(
  */
 async function screenBlocked(ctx: RunContext, look = false): Promise<string | undefined> {
   if (ctx.computer.heldForTakeover) return DESKTOP_HELD_FOR_TAKEOVER_MESSAGE;
-  if (await getActiveTeachingSession(ctx.deps.prisma, ctx.run.spaceId, ctx.run.botId)) {
+  // A member's own computer is held only by that member's lesson.
+  const { stored } = ctx.computer;
+  const teacher = stored.scope === "member" ? stored.userId : null;
+  if (await getActiveTeachingSession(ctx.deps.prisma, ctx.run.spaceId, ctx.run.botId, teacher)) {
     return "Teaching is in progress. Stop teaching before using the computer.";
   }
   const { signal } = ctx.context;

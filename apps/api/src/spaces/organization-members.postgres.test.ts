@@ -182,7 +182,11 @@ describePostgres("organization members and invitations (PostgreSQL)", () => {
       organizationLoginBrowser: { launch, encryption },
       billing: { syncSeats },
       email,
-      jobs: { cancel: vi.fn(async () => undefined), enqueue: vi.fn(async () => undefined) },
+      jobs: {
+        cancel: vi.fn(async () => undefined),
+        enqueue: vi.fn(async () => undefined),
+        enqueueManyIn: vi.fn(async () => undefined),
+      },
       events: {
         ...createThreadEvents(prisma),
         notify: vi.fn(async () => undefined),
@@ -1172,7 +1176,7 @@ describePostgres("organization members and invitations (PostgreSQL)", () => {
     });
     await expect(
       leaveOrganizationSpaces(
-        prisma,
+        { prisma, jobs: { enqueueManyIn: async () => undefined } },
         { organizationId, userId: member.id, removedBy: admin.id },
         async () => undefined,
       ),
@@ -1263,7 +1267,7 @@ describePostgres("organization members and invitations (PostgreSQL)", () => {
     });
     await expect(
       leaveOrganizationSpaces(
-        system,
+        { prisma: system, jobs: { enqueueManyIn: async () => undefined } },
         { organizationId, userId: member.id, removedBy: owner.id },
         async () => undefined,
       ),
