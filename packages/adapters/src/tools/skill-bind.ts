@@ -14,6 +14,8 @@ async function bindSkillManageOperations(
 ): Promise<{ operations: unknown } | { error: string }> {
   if (!Array.isArray(operations)) return { operations };
   const bound: unknown[] = [];
+  // A later operation may add files to a skill this batch creates, which has no id yet.
+  const created = new Set<string>();
   for (const raw of operations) {
     if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
       bound.push(raw);
@@ -21,7 +23,12 @@ async function bindSkillManageOperations(
     }
     const record = raw as Record<string, unknown>;
     const name = typeof record.name === "string" ? record.name.trim() : "";
-    if (record.action === "create" || !name) {
+    if (record.action === "create") {
+      if (name) created.add(name.toLowerCase());
+      bound.push(raw);
+      continue;
+    }
+    if (!name || created.has(name.toLowerCase())) {
       bound.push(raw);
       continue;
     }
