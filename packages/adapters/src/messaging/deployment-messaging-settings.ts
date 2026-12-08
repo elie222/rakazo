@@ -1,5 +1,5 @@
 import type { AdapterContext, SecretStore } from "@rakazo/adapter-kit";
-import { ClientError } from "@rakazo/core";
+import { ClientError, retry } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { Prisma, withTransactionRetry } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
@@ -74,6 +74,9 @@ export type LoadedDeploymentMessaging<
       summary: DeploymentMessagingSummary;
     };
 
+/** Sentinel thrown inside `save()` when a concurrent write moved the ciphertext under `setEnabled()`. */
+class ConcurrentConfigChangeError extends Error {}
+
 /**
  * Resolves deployment-owned messaging connections stored encrypted in `integration_provider_configs`.
  * Both API and worker read through this class so pause, re-enable and credential rotations apply
@@ -120,6 +123,28 @@ export class DeploymentMessagingSettings {
       this.cache.delete(provider);
       return { state: "absent" };
     }
+    const cached = this.cache.get(provider);
+    if (cached && cached.ciphertext === row.ciphertext) {
+      const summary: DeploymentMessagingSummary = {
+        ...codec.summarize(cached.config),
+        configured: true,
+      };
+      return cached.config.enabled
+        ? {
+            state: "enabled",
+            ciphertext: row.ciphertext,
+            digest: cached.digest,
+            config: cached.config,
+            summary,
+          }
+        : {
+            state: "paused",
+            ciphertext: row.ciphertext,
+            digest: cached.digest,
+            config: cached.config,
+            summary,
+          };
+    }
     let invalidated = false;
     const unsubscribe =
       this.secrets.onChange?.((ref) => {
@@ -132,26 +157,21 @@ export class DeploymentMessagingSettings {
       );
       if (invalidated) return await this.load(provider);
       const digest = credentialDigest(plaintext);
-      const cached = this.cache.get(provider);
       let config: DeploymentMessagingConfig;
-      if (cached?.ciphertext === row.ciphertext && cached.digest === digest) {
-        config = cached.config;
-      } else {
-        try {
-          config = codec.parse(JSON.parse(plaintext));
-        } catch (error) {
-          getLogger().warn("deployment messaging configuration unreadable", {
-            provider,
-            reason: error instanceof Error ? error.name : typeof error,
-          });
-          return { state: "absent" };
-        }
-        if (config.provider !== provider) {
-          getLogger().warn("deployment messaging configuration provider mismatch", { provider });
-          return { state: "absent" };
-        }
-        this.cache.set(provider, { ciphertext: row.ciphertext, digest, config });
+      try {
+        config = codec.parse(JSON.parse(plaintext));
+      } catch (error) {
+        getLogger().warn("deployment messaging configuration unreadable", {
+          provider,
+          reason: error instanceof Error ? error.name : typeof error,
+        });
+        return { state: "absent" };
       }
+      if (config.provider !== provider) {
+        getLogger().warn("deployment messaging configuration provider mismatch", { provider });
+        return { state: "absent" };
+      }
+      this.cache.set(provider, { ciphertext: row.ciphertext, digest, config });
       const summary: DeploymentMessagingSummary = {
         ...codec.summarize(config),
         configured: true,
@@ -187,6 +207,7 @@ export class DeploymentMessagingSettings {
     submitted: unknown,
     context: AdapterContext,
     jobs: SecretCleanupDeps["jobs"],
+    options: { expectedCiphertext?: string } = {},
   ): Promise<DeploymentMessagingSummary> {
     const codec = this.codecs.get(provider);
     if (!codec) throw new ClientError("BAD_REQUEST", `Unknown messaging provider: ${provider}`);
@@ -213,6 +234,12 @@ export class DeploymentMessagingSettings {
       this.prisma.$transaction(
         async (tx) => {
           const current = await tx.integrationProviderConfig.findUnique({ where: { id: rowId } });
+          if (
+            options.expectedCiphertext !== undefined &&
+            current?.ciphertext !== options.expectedCiphertext
+          ) {
+            throw new ConcurrentConfigChangeError();
+          }
           await tx.integrationProviderConfig.upsert({
             where: { id: rowId },
             create: { id: rowId, ciphertext: stored.ciphertext },
@@ -253,15 +280,43 @@ export class DeploymentMessagingSettings {
     context: AdapterContext,
     jobs: SecretCleanupDeps["jobs"],
   ): Promise<{ changed: boolean; summary: DeploymentMessagingSummary }> {
-    const current = await this.load(provider);
-    if (current.state === "absent") {
-      throw new ClientError("NOT_FOUND", `Messaging provider ${provider} is not configured`);
+    try {
+      return await retry(
+        async () => {
+          const current = await this.load(provider);
+          if (current.state === "absent") {
+            throw new ClientError("NOT_FOUND", `Messaging provider ${provider} is not configured`);
+          }
+          if (current.config.enabled === enabled) {
+            return { changed: false, summary: current.summary };
+          }
+          const summary = await this.save(provider, { ...current.config, enabled }, context, jobs, {
+            expectedCiphertext: current.ciphertext,
+          });
+          return { changed: true, summary };
+        },
+        {
+          attempts: 3,
+          delayMs: () => 0,
+          retryable: (error) => {
+            if (error instanceof ConcurrentConfigChangeError) {
+              this.cache.delete(provider);
+              return true;
+            }
+            return false;
+          },
+          signal: context.signal,
+        },
+      );
+    } catch (error) {
+      if (error instanceof ConcurrentConfigChangeError) {
+        throw new ClientError(
+          "CONFLICT",
+          `Messaging provider ${provider} changed concurrently; retry the command`,
+        );
+      }
+      throw error;
     }
-    if (current.config.enabled === enabled) {
-      return { changed: false, summary: current.summary };
-    }
-    const summary = await this.save(provider, { ...current.config, enabled }, context, jobs);
-    return { changed: true, summary };
   }
 
   async remove(provider: string, jobs: SecretCleanupDeps["jobs"]): Promise<boolean> {

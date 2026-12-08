@@ -231,6 +231,9 @@ async function prepareDirectEvent(
   // Space drops what reaches it, so nothing waits to replay when it resumes.
   if (existing && (await accountDeactivated(deps.prisma, existing.userId))) return null;
   if (existing && (await spacePaused(deps.prisma, existing.spaceId))) return null;
+  const observedInboundAt = event.sentAt
+    ? new Date(Math.min(event.sentAt.getTime(), Date.now()))
+    : new Date();
   if (existing) {
     const command = parseMessagingCommand(event.content);
     const releasesHeld = existing.outboundSinceInbound >= MESSAGING_DM_OUTBOUND_CAP;
@@ -244,24 +247,31 @@ async function prepareDirectEvent(
     // Any reply — even a content-free reaction — ends the consecutive-
     // outbound streak, but only real text wakes the bot. The conversation
     // id is refreshed from the webhook so outbound always has a thread.
-    // Provider timestamps advance monotonically so delayed replays never extend a reply window.
-    const observedInboundAt = event.sentAt
-      ? new Date(Math.min(event.sentAt.getTime(), Date.now()))
-      : new Date();
-    const nextInboundAt =
-      !existing.lastInboundAt || observedInboundAt > existing.lastInboundAt
-        ? observedInboundAt
-        : existing.lastInboundAt;
+    // Provider timestamps advance monotonically via a conditional write so concurrent
+    // callbacks or delayed replays never regress a reply window.
     await deps.prisma.messagingIdentity.update({
       where: { id: existing.id },
       data: {
         outboundSinceInbound: 0,
-        lastInboundAt: nextInboundAt,
         dmThreadId: event.threadId,
         displayName: senderName(event) ?? undefined,
         ...(releasesHeld ? { capReleaseHandle: event.handle } : {}),
       },
     });
+    if (typeof deps.prisma.messagingIdentity.updateMany === "function") {
+      await deps.prisma.messagingIdentity.updateMany({
+        where: {
+          id: existing.id,
+          OR: [{ lastInboundAt: null }, { lastInboundAt: { lt: observedInboundAt } }],
+        },
+        data: { lastInboundAt: observedInboundAt },
+      });
+    } else if (!existing.lastInboundAt || observedInboundAt > existing.lastInboundAt) {
+      await deps.prisma.messagingIdentity.update({
+        where: { id: existing.id },
+        data: { lastInboundAt: observedInboundAt },
+      });
+    }
     // Replies held behind the consecutive-outbound cap can go now.
     if (releasesHeld) await deps.delivery.send([{ identityId: existing.id }]);
     if (!text && attachments.length === 0) return null;
@@ -309,6 +319,7 @@ async function prepareDirectEvent(
       address: event.from,
       dmThreadId: event.threadId,
       displayName: senderName(event),
+      inboundAt: observedInboundAt,
     });
   }
 

@@ -32,8 +32,9 @@ type CachedProviderSurface = {
  */
 export class DeploymentMessagingSurface implements MessagingSurface {
   private readonly cached = new Map<string, CachedProviderSurface>();
-  private readonly paused = new Set<string>();
+  private readonly paused = new Map<string, MessagingPlatformDescriptor>();
   private sink: ((event: MessagingInboundEvent) => Promise<void>) | undefined;
+  private initialized = false;
 
   constructor(
     private readonly settings: DeploymentMessagingSettings,
@@ -51,7 +52,7 @@ export class DeploymentMessagingSurface implements MessagingSurface {
   }
 
   platforms(): MessagingPlatformDescriptor[] {
-    const overridden = new Set([...this.cached.keys(), ...this.paused]);
+    const overridden = new Set([...this.cached.keys(), ...this.paused.keys()]);
     return [
       ...(this.fallback?.platforms().filter((platform) => !overridden.has(platform.provider)) ??
         []),
@@ -65,13 +66,16 @@ export class DeploymentMessagingSurface implements MessagingSurface {
     for (const [provider, entry] of loaded) {
       const result = this.reconcileProvider(provider, entry);
       if (result.retired) retired.push(result.retired);
+      if (result.mounted && this.initialized) {
+        await bestEffort("initialize deployment messaging surface", result.mounted.initialize());
+      }
     }
     await Promise.all(
       retired.map((surface) =>
         bestEffort("shut down replaced messaging surface", surface.shutdown()),
       ),
     );
-    const overridden = new Set([...this.cached.keys(), ...this.paused]);
+    const overridden = new Set([...this.cached.keys(), ...this.paused.keys()]);
     const fallbackPlatforms =
       (await this.fallback?.resolvePlatforms?.()) ?? this.fallback?.platforms() ?? [];
     return [
@@ -80,9 +84,20 @@ export class DeploymentMessagingSurface implements MessagingSurface {
     ];
   }
 
+  async describePlatform(provider: string): Promise<MessagingPlatformDescriptor | undefined> {
+    if (this.settings.has(provider)) {
+      const resolved = await this.resolveProviderSurface(provider);
+      if (resolved.kind === "managed") return this.cached.get(provider)?.descriptor;
+      if (resolved.kind === "paused") return this.paused.get(provider);
+    }
+    if (this.fallback?.describePlatform) return await this.fallback.describePlatform(provider);
+    const base = (await this.fallback?.resolvePlatforms?.()) ?? this.fallback?.platforms() ?? [];
+    return base.find((platform) => platform.provider === provider);
+  }
+
   async resolveAddresses(signal?: AbortSignal): Promise<Record<string, string>> {
     await this.resolvePlatforms();
-    const overridden = new Set([...this.cached.keys(), ...this.paused]);
+    const overridden = new Set([...this.cached.keys(), ...this.paused.keys()]);
     const fallbackAddresses =
       (await this.fallback?.resolveAddresses?.(signal)) ??
       messagingAddresses(this.fallback?.platforms() ?? []);
@@ -99,12 +114,24 @@ export class DeploymentMessagingSurface implements MessagingSurface {
 
   onInbound(sink: (event: MessagingInboundEvent) => Promise<void>): void {
     this.sink = sink;
-    this.fallback?.onInbound(sink);
+    this.fallback?.onInbound(async (event) => {
+      if (this.settings.has(event.provider)) {
+        const resolved = await this.resolveProviderSurface(event.provider);
+        if (resolved.kind !== "fallback") return;
+      }
+      await sink(event);
+    });
     for (const entry of this.cached.values()) entry.surface.onInbound(sink);
   }
 
   async initialize(): Promise<void> {
+    this.initialized = true;
     await this.resolvePlatforms();
+    await Promise.all(
+      [...this.cached.values()].map((entry) =>
+        bestEffort("initialize deployment messaging surface", entry.surface.initialize()),
+      ),
+    );
     await this.fallback?.initialize?.();
   }
 
@@ -224,9 +251,12 @@ export class DeploymentMessagingSurface implements MessagingSurface {
   > {
     if (!this.settings.has(provider)) return { kind: "fallback" };
     const loaded = await this.settings.load(provider);
-    const { retired } = this.reconcileProvider(provider, loaded);
+    const { retired, mounted } = this.reconcileProvider(provider, loaded);
     if (retired) {
       await bestEffort("shut down replaced messaging surface", retired.shutdown());
+    }
+    if (mounted && this.initialized) {
+      await bestEffort("initialize deployment messaging surface", mounted.initialize());
     }
     if (loaded.state === "paused") return { kind: "paused" };
     if (loaded.state === "absent") return { kind: "fallback" };
@@ -237,7 +267,7 @@ export class DeploymentMessagingSurface implements MessagingSurface {
   private reconcileProvider(
     provider: string,
     loaded: LoadedDeploymentMessaging,
-  ): { retired?: ChatSdkMessagingSurface } {
+  ): { retired?: ChatSdkMessagingSurface; mounted?: ChatSdkMessagingSurface } {
     const existing = this.cached.get(provider);
     if (loaded.state === "absent") {
       this.paused.delete(provider);
@@ -245,7 +275,8 @@ export class DeploymentMessagingSurface implements MessagingSurface {
       return existing ? { retired: existing.surface } : {};
     }
     if (loaded.state === "paused") {
-      this.paused.add(provider);
+      const descriptor = existing?.descriptor ?? this.descriptorFromCodec(provider, loaded.config);
+      if (descriptor) this.paused.set(provider, descriptor);
       this.cached.delete(provider);
       return existing ? { retired: existing.surface } : {};
     }
@@ -269,6 +300,21 @@ export class DeploymentMessagingSurface implements MessagingSurface {
       descriptor: descriptor!,
       surface,
     });
-    return existing ? { retired: existing.surface } : {};
+    return { ...(existing ? { retired: existing.surface } : {}), mounted: surface };
+  }
+
+  private descriptorFromCodec(
+    provider: string,
+    config: Parameters<NonNullable<ReturnType<DeploymentMessagingSettings["codec"]>>["mount"]>[0],
+  ): MessagingPlatformDescriptor | undefined {
+    const codec = this.settings.codec(provider);
+    if (!codec) return undefined;
+    const platform = codec.mount(config, this.context);
+    return {
+      provider: platform.provider,
+      capabilities: platform.capabilities,
+      ...(platform.outbound ? { outbound: platform.outbound } : {}),
+      address: platform.address,
+    };
   }
 }

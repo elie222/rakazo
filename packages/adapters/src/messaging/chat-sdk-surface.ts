@@ -282,6 +282,18 @@ export class ChatSdkMessagingSurface implements MessagingSurface {
     }));
   }
 
+  describePlatform(provider: string): MessagingPlatformDescriptor | undefined {
+    const mounted = this.byProvider.get(provider);
+    if (!mounted) return undefined;
+    const { platform } = mounted;
+    return {
+      provider: platform.provider,
+      capabilities: platform.capabilities,
+      ...(platform.outbound ? { outbound: platform.outbound } : {}),
+      address: platform.address,
+    };
+  }
+
   async resolveAddresses(signal?: AbortSignal): Promise<Record<string, string>> {
     const platforms = await Promise.all(
       [...this.byProvider.values()].map(async ({ platform }) => {
