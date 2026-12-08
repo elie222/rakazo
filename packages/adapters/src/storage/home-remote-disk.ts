@@ -25,14 +25,18 @@ import { runAsSystem } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
 import { normalizeWorkspacePath } from "../computers/screens/computer-support.js";
 import { LocalAgentHomeStore, newRevision } from "./home.js";
-import { shouldSkipPortableWorkspaceFile, WORKSPACE_SAVE_LIMITS } from "./workspace-save-policy.js";
+import {
+  CACHE_DIRECTORY_SIGNATURE,
+  isInsideDirectorySet,
+  MAX_CACHE_DIRECTORY_TAG_BYTES,
+  shouldSkipPortableWorkspaceFile,
+  WORKSPACE_SAVE_LIMITS,
+} from "./workspace-save-policy.js";
 
 /** Orphaned disks older than this are swept by the worker reconciler. */
 const STALE_REMOTE_DISK_MS = 24 * 60 * 60_000;
 /** Only sweep stale mount tokens on stopped/suspended rows untouched for at least 5 minutes. */
 const STALE_MOUNT_TOKEN_GRACE_MS = 5 * 60_000;
-const CACHE_DIRECTORY_SIGNATURE = "Signature: 8a477f597d28d172789f06886806bc55";
-const MAX_CACHE_DIRECTORY_TAG_BYTES = 1024;
 const HYDRATE_DISK_RESERVE_BYTES = 256 * 1024 * 1024;
 const FREE_DISK_CHECK_BYTES = 16 * 1024 * 1024;
 const SWEEP_LOOKUP_BATCH = 500;
@@ -42,6 +46,7 @@ export interface RemoteDiskHomeRecord {
   provider: string;
   diskId: string;
   mountTokenId: string | null;
+  homeRevision?: string | null;
 }
 
 /** Database persistence for a computer's remote home disk and active mount revocation token. */
@@ -118,6 +123,7 @@ export class PrismaRemoteDiskHomeRecords implements RemoteDiskHomeRecords {
           homeDiskProvider: true,
           homeDiskId: true,
           homeDiskMountTokenId: true,
+          homeRevision: true,
         },
       }),
     );
@@ -126,6 +132,7 @@ export class PrismaRemoteDiskHomeRecords implements RemoteDiskHomeRecords {
       provider: row.homeDiskProvider,
       diskId: row.homeDiskId,
       mountTokenId: row.homeDiskMountTokenId,
+      homeRevision: row.homeRevision,
     };
   }
 
@@ -296,7 +303,8 @@ export class RemoteDiskAgentHomeStore extends LocalAgentHomeStore {
     options?: { keepLiveCache?: boolean },
   ): Promise<void> {
     await this.withBotWrite(homeKey, async () => {
-      if (options?.keepLiveCache && (await directoryExists(this.pathFor(homeKey)))) return;
+      const hasCache = await directoryExists(this.pathFor(homeKey));
+      if (options?.keepLiveCache && hasCache) return;
       const record = await this.loadDisk(homeKey);
       if (!record) {
         if (this.migrationSource && "hydrate" in this.migrationSource) {
@@ -305,6 +313,17 @@ export class RemoteDiskAgentHomeStore extends LocalAgentHomeStore {
           };
           await hydrator.hydrate?.(homeKey, options);
         }
+        return;
+      }
+      // If this host's bind-mounted directory already holds the computer's latest recorded
+      // revision (e.g. Docker restart after a skipped oversized checkpoint), keep it intact.
+      if (
+        hasCache &&
+        record.homeRevision &&
+        record.homeRevision !== "empty" &&
+        (await this.localRevision(homeKey)) === record.homeRevision
+      ) {
+        await this.touchRevision(homeKey);
         return;
       }
       await this.replaceHome(homeKey, async (staging) => {
@@ -330,6 +349,9 @@ export class RemoteDiskAgentHomeStore extends LocalAgentHomeStore {
           if (file.executable) await chmod(target, 0o755);
         }
       });
+      if (record.homeRevision && record.homeRevision !== "empty") {
+        await this.writeRevision(homeKey, record.homeRevision);
+      }
     });
   }
 
@@ -442,7 +464,7 @@ export class RemoteDiskAgentHomeStore extends LocalAgentHomeStore {
       if (hasError) throw firstError;
 
       const existing = await this.diskProvider.listAllFilePaths(diskId, "", context);
-      const cacheDirPrefixes: string[] = [];
+      const cacheDirs = new Set<string>();
       for (const key of existing) {
         if (!key.endsWith("/CACHEDIR.TAG")) continue;
         try {
@@ -450,7 +472,7 @@ export class RemoteDiskAgentHomeStore extends LocalAgentHomeStore {
             maxBytes: MAX_CACHE_DIRECTORY_TAG_BYTES,
           });
           if (Buffer.from(bytes).toString("utf8").startsWith(CACHE_DIRECTORY_SIGNATURE)) {
-            cacheDirPrefixes.push(key.slice(0, key.length - "CACHEDIR.TAG".length));
+            cacheDirs.add(key.slice(0, key.length - "/CACHEDIR.TAG".length));
           }
         } catch (error) {
           if (error instanceof SandboxFileTooLargeError || isMissingFileError(error)) continue;
@@ -461,7 +483,7 @@ export class RemoteDiskAgentHomeStore extends LocalAgentHomeStore {
         (key) =>
           !desired.has(key) &&
           !shouldSkipPortableWorkspaceFile(key) &&
-          !cacheDirPrefixes.some((prefix) => key.startsWith(prefix)),
+          !isInsideDirectorySet(key, cacheDirs),
       );
       if (stale.length) {
         await this.diskProvider.deleteFiles(diskId, stale, context);

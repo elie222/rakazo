@@ -25,7 +25,12 @@ import {
   shellQuote,
   WorkspacePathError,
 } from "../../../computers/screens/computer-support.js";
-import { shouldSkipPortableWorkspaceFile } from "../../../storage/workspace-save-policy.js";
+import {
+  CACHE_DIRECTORY_SIGNATURE,
+  isInsideDirectorySet,
+  MAX_CACHE_DIRECTORY_TAG_BYTES,
+  shouldSkipPortableWorkspaceFile,
+} from "../../../storage/workspace-save-policy.js";
 
 const DEFAULT_ARCHIL_REGION = "aws-us-east-1";
 const DEFAULT_DISK_PREFIX = "rakazo-";
@@ -387,40 +392,69 @@ export class ArchilRemoteDiskProvider implements RemoteDiskProvider {
       }
       throw new SandboxFileTooLargeError(effectiveMaxFileBytes);
     };
+    const listed: Array<{ rawKey: string; normalized: string; size: number }> = [];
+    const cacheTagKeys: Array<{ rawKey: string; dir: string; size: number }> = [];
     for await (const page of disk.listObjectsPages(prefix || undefined, { recursive: true })) {
       context.signal.throwIfAborted();
       for (const obj of page.objects) {
-        context.signal.throwIfAborted();
         if (!obj.key || obj.key.endsWith("/")) continue;
         const normalized = normalizePosixObjectKey(obj.key);
-        if (!normalized) continue;
-        if (shouldSkipPortableWorkspaceFile(normalized)) continue;
-        const relative = baseDir
-          ? normalized.startsWith(prefix)
-            ? normalized.slice(prefix.length)
-            : ""
-          : normalized;
-        if (!relative) continue;
-        if (options?.skipHidden && relative.split("/")[0]?.startsWith(".")) continue;
-        if (obj.size > effectiveMaxFileBytes) {
-          onOversized(obj.size);
+        if (!normalized || shouldSkipPortableWorkspaceFile(normalized)) continue;
+        if (normalized.endsWith("/CACHEDIR.TAG")) {
+          cacheTagKeys.push({
+            rawKey: obj.key,
+            dir: normalized.slice(0, normalized.length - "/CACHEDIR.TAG".length),
+            size: obj.size,
+          });
+        }
+        listed.push({ rawKey: obj.key, normalized, size: obj.size });
+      }
+    }
+    const cacheDirs = new Set<string>();
+    for (const tag of cacheTagKeys) {
+      context.signal.throwIfAborted();
+      if (tag.size > MAX_CACHE_DIRECTORY_TAG_BYTES) continue;
+      try {
+        const bytes = await withAbort(disk.getObject(tag.rawKey), context.signal);
+        if (
+          bytes.byteLength <= MAX_CACHE_DIRECTORY_TAG_BYTES &&
+          Buffer.from(bytes).toString("utf8").startsWith(CACHE_DIRECTORY_SIGNATURE)
+        ) {
+          cacheDirs.add(tag.dir);
+        }
+      } catch (error) {
+        if (isNotFoundError(error)) continue;
+        throw error;
+      }
+    }
+    for (const obj of listed) {
+      context.signal.throwIfAborted();
+      if (isInsideDirectorySet(obj.normalized, cacheDirs)) continue;
+      const relative = baseDir
+        ? obj.normalized.startsWith(prefix)
+          ? obj.normalized.slice(prefix.length)
+          : ""
+        : obj.normalized;
+      if (!relative) continue;
+      if (options?.skipHidden && relative.split("/")[0]?.startsWith(".")) continue;
+      if (obj.size > effectiveMaxFileBytes) {
+        onOversized(obj.size);
+        continue;
+      }
+      try {
+        const content = await withAbort(disk.getObject(obj.rawKey), context.signal);
+        if (content.byteLength > effectiveMaxFileBytes) {
+          onOversized(content.byteLength);
           continue;
         }
-        try {
-          const content = await withAbort(disk.getObject(obj.key), context.signal);
-          if (content.byteLength > effectiveMaxFileBytes) {
-            onOversized(content.byteLength);
-            continue;
-          }
-          yield { path: relative, content };
-        } catch (error) {
-          if (isNotFoundError(error)) {
-            // File vanished while exporting; skip like local workspace walks do.
-            getLogger().debug("archil.export_vanished", { diskId, key: obj.key });
-            continue;
-          }
-          throw error;
+        yield { path: relative, content };
+      } catch (error) {
+        if (isNotFoundError(error)) {
+          // File vanished while exporting; skip like local workspace walks do.
+          getLogger().debug("archil.export_vanished", { diskId, key: obj.rawKey });
+          continue;
         }
+        throw error;
       }
     }
   }
