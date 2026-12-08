@@ -118,6 +118,7 @@ export function contentRoutes(ctx: RouterContext) {
           },
           context.actor,
           { ...input, botId },
+          context.signal,
         );
       }),
       getById: authed.artifacts.getById.handler(async ({ context, input }) => {

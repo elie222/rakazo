@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { FakeMediaGenerationProvider } from "../../media/media-generation-provider.js";
 import { IMAGE_EDITS_UNAVAILABLE } from "../../media/media-generation-tools.js";
+import { aiRecipient } from "../../models/ai-consent.js";
 import type { RunContext } from "../assembly/run-context.js";
 import type { ToolCall } from "./run-tool-gate.js";
 import { attachedSourceImages, callMediaTool } from "./run-tools-files.js";
@@ -33,6 +34,8 @@ function setup(
     waiting?: unknown[];
     /** A helper's run: its source is a card in its parent's chat and its pictures came with it. */
     helper?: boolean;
+    /** The member declined the service the pictures would go to. */
+    declined?: boolean;
   } = {},
 ) {
   const provider = new FakeMediaGenerationProvider();
@@ -106,6 +109,14 @@ function setup(
           ),
         },
         externalEffect: { findFirst: vi.fn(async () => null) },
+        userModelCredential: { findFirst: vi.fn(async () => ({ provider: "openai" })) },
+        aiDataDecline: {
+          findMany: vi.fn(async () =>
+            options.declined
+              ? [{ recipientKey: aiRecipient({ provider: "openai", use: "model" })!.key }]
+              : [],
+          ),
+        },
         artifact: {
           // As in Prisma, an undefined id filters nothing, so any file matches.
           findFirst: vi.fn(async ({ where }: { where: { id?: string } }) =>
@@ -127,7 +138,14 @@ function setup(
     thread: { id: "thread", groupId: null, historyCompactionGeneration: 0 },
     source: {},
     context: { signal: new AbortController().signal },
-    providers: { media: { image: async () => ({ provider, record: { kind: "connection" } }) } },
+    providers: {
+      media: {
+        image: async () => ({
+          provider,
+          record: { kind: "connection", connectionId: "connection", model: "m" },
+        }),
+      },
+    },
   } as unknown as RunContext;
   const call = (args: Record<string, unknown>, recoverOnly = false) =>
     callMediaTool(
@@ -299,6 +317,11 @@ describe("generate_image with attached pictures", () => {
     expect(
       await setup({ imageEdits: false }).call({ prompt: "fix", use_attached_images: true }),
     ).toEqual({ error: IMAGE_EDITS_UNAVAILABLE });
+  });
+  it("reads no picture for a service the member declined", async () => {
+    const { call, get } = setup({ declined: true });
+    expect(await call({ prompt: "fix", use_attached_images: true })).toHaveProperty("error");
+    expect(get).not.toHaveBeenCalled();
   });
   it("reads no pictures to recover an earlier attempt", async () => {
     const { call, get } = setup();

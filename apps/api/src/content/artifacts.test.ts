@@ -8,7 +8,7 @@ import { describe, expect, it, vi } from "vitest";
 import { InboundAttachmentUnavailableError } from "../messaging/inbound-attachments.js";
 import type { DownloadBudget } from "../messaging/intake/download-budget.js";
 import { createDownloadBudget } from "../messaging/intake/download-budget.js";
-import { markUpArtifact } from "./artifact-markup.js";
+import { markUpArtifact, withMarkupRenderSlot } from "./artifact-markup.js";
 import {
   ArtifactListCursorError,
   createOwnedArtifact,
@@ -425,6 +425,27 @@ describe("deleteArtifactFamily", () => {
 const sharedBotPrisma = {
   bot: { findFirst: async () => ({ conversationMode: "shared" }) },
 } as unknown as PrismaClient;
+
+describe("withMarkupRenderSlot", () => {
+  it("lets an aborted waiter leave the queue without taking or losing a slot", async () => {
+    const release: Array<() => void> = [];
+    const held = Array.from({ length: 4 }, () =>
+      withMarkupRenderSlot(() => new Promise<void>((resolve) => release.push(resolve))),
+    );
+    const abort = new AbortController();
+    const ran = vi.fn();
+    const abandoned = withMarkupRenderSlot(async () => ran(), abort.signal);
+    const waiting = withMarkupRenderSlot(async () => "next");
+    abort.abort(new Error("gone"));
+    await expect(abandoned).rejects.toThrow("gone");
+    release[0]!();
+    await expect(waiting).resolves.toBe("next");
+    expect(ran).not.toHaveBeenCalled();
+    for (const done of release.slice(1)) done();
+    await Promise.all(held);
+    await expect(withMarkupRenderSlot(async () => "free")).resolves.toBe("free");
+  });
+});
 
 describe("markUpArtifact", () => {
   const original = {

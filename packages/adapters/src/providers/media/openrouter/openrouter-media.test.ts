@@ -2,6 +2,7 @@ import type { AdapterContext } from "@rakazo/adapter-kit";
 import { ATTACHMENT_MAX_BYTES } from "@rakazo/contracts";
 import { describe, expect, it, vi } from "vitest";
 import { OpenRouterMediaGenerationProvider } from "./openrouter-media.js";
+import { clearOpenRouterMediaModelsForTest } from "./openrouter-media-models.js";
 
 const context: AdapterContext = {
   spaceId: "space",
@@ -29,6 +30,16 @@ function setup(
     provider: new OpenRouterMediaGenerationProvider({ apiKey: "fake-key", ...models, fetch }),
   };
 }
+const listing = (input: string[]) =>
+  json({
+    data: [
+      {
+        id: "image/model",
+        name: "Image",
+        architecture: { input_modalities: input, output_modalities: ["image"] },
+      },
+    ],
+  });
 const both = { imageModel: "image/model", videoModel: "video/model" };
 
 describe("OpenRouter media generation", () => {
@@ -50,9 +61,23 @@ describe("OpenRouter media generation", () => {
       n: 1,
     });
   });
+  it("refuses to edit with a model whose listing takes no picture in, without sending it", async () => {
+    clearOpenRouterMediaModelsForTest();
+    const { fetch, provider } = setup(both, listing(["text"]));
+    await expect(
+      provider.generateImage(
+        { prompt: "fix 1", images: [{ bytes: new Uint8Array(PNG), mimeType: "image/png" }] },
+        context,
+      ),
+    ).rejects.toMatchObject({ code: "unsupported" });
+    expect(fetch).toHaveBeenCalledTimes(1);
+    clearOpenRouterMediaModelsForTest();
+  });
   it("sends attached pictures to edit as input references", async () => {
+    clearOpenRouterMediaModelsForTest();
     const { fetch, provider } = setup(
       both,
+      listing(["text", "image"]),
       json({ data: [{ b64_json: Buffer.from(PNG).toString("base64"), media_type: "image/png" }] }),
     );
     expect(provider.capabilities.imageEdits).toBe(true);
@@ -60,7 +85,7 @@ describe("OpenRouter media generation", () => {
       { prompt: "fix 1", images: [{ bytes: new Uint8Array(PNG), mimeType: "image/png" }] },
       context,
     );
-    expect(JSON.parse(fetch.mock.calls[0]![1]?.body as string)).toEqual({
+    expect(JSON.parse(fetch.mock.calls[1]![1]?.body as string)).toEqual({
       model: "image/model",
       prompt: "fix 1",
       n: 1,

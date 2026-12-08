@@ -22,10 +22,29 @@ const MAX_CONCURRENT_MARKUP_RENDERS = 4;
 let activeMarkupRenders = 0;
 const markupRenderWaiters: Array<() => void> = [];
 
-async function withMarkupRenderSlot<T>(fn: () => Promise<T>): Promise<T> {
+export async function withMarkupRenderSlot<T>(
+  fn: () => Promise<T>,
+  signal?: AbortSignal,
+): Promise<T> {
+  signal?.throwIfAborted();
   if (activeMarkupRenders < MAX_CONCURRENT_MARKUP_RENDERS) activeMarkupRenders += 1;
-  else await new Promise<void>((resolve) => markupRenderWaiters.push(resolve));
+  else {
+    await new Promise<void>((resolve, reject) => {
+      const waiter = () => {
+        signal?.removeEventListener("abort", onAbort);
+        resolve();
+      };
+      const onAbort = () => {
+        const at = markupRenderWaiters.indexOf(waiter);
+        if (at >= 0) markupRenderWaiters.splice(at, 1);
+        reject(signal?.reason);
+      };
+      markupRenderWaiters.push(waiter);
+      signal?.addEventListener("abort", onAbort, { once: true });
+    });
+  }
   try {
+    signal?.throwIfAborted();
     return await fn();
   } finally {
     // The slot goes straight to the longest waiter, still counted, so a newcomer cannot take it.
@@ -56,6 +75,7 @@ export async function markUpArtifact(
     /** The chat the client shows; refused unless the copy lands in that chat's audience. */
     expectedThreadId?: string;
   },
+  signal?: AbortSignal,
 ) {
   const expectedMemberUserId = input.groupId
     ? null
@@ -76,15 +96,17 @@ export async function markUpArtifact(
   if (!isAttachmentImageMimeType(original.mimeType))
     throw new ClientError("BAD_REQUEST", "Only a picture can be marked up.");
   // The picture is read once a slot is held, so the calls waiting for one hold no picture.
-  const marked = await withMarkupRenderSlot(async () =>
-    renderImageMarkup(
-      await deps.artifacts.get(
-        original.storageKey,
-        createAdapterContext(actor, input.botId, `artifact-get:${original.id}`),
+  const marked = await withMarkupRenderSlot(
+    async () =>
+      renderImageMarkup(
+        await deps.artifacts.get(
+          original.storageKey,
+          createAdapterContext(actor, input.botId, `artifact-get:${original.id}`),
+        ),
+        input.marks,
+        deps.maxUploadSizeBytes,
       ),
-      input.marks,
-      deps.maxUploadSizeBytes,
-    ),
+    signal,
   ).catch((error: unknown) => {
     if (error instanceof ImageMarkupError) throw new ClientError("BAD_REQUEST", error.message);
     throw error;

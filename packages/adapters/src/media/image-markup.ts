@@ -68,7 +68,7 @@ function badge(number: number, x: number, y: number, radius: number): string {
  * The marks as an SVG the size of the picture: each line and region in red with a white edge, and
  * every mark's number in a badge, at its start, its top left corner, or where it was pinned.
  */
-function imageMarkupSvg(marks: readonly ImageMark[], width: number, height: number) {
+export function imageMarkupSvg(marks: readonly ImageMark[], width: number, height: number) {
   const line = Math.max(3, Math.round(Math.min(width, height) / 150));
   const radius = line * 4;
   const at = ([x, y]: ImageMarkPoint): [number, number] => [x * width, y * height];
@@ -78,6 +78,22 @@ function imageMarkupSvg(marks: readonly ImageMark[], width: number, height: numb
   ];
   const shapes: string[] = [];
   const badges: string[] = [];
+  const dots: string[] = [];
+  const placed: Array<[number, number]> = [];
+  // A badge that would cover an earlier one steps right (then down at the edge) until it is clear.
+  const clear = (start: [number, number]): [number, number] => {
+    let [x, y] = start;
+    for (let tries = 0; tries < 2 * placed.length + 1; tries++) {
+      if (!placed.some(([px, py]) => Math.hypot(px - x, py - y) < radius * 1.6)) break;
+      x += radius * 1.8;
+      if (x > width - radius) {
+        x = radius;
+        y += radius * 1.8;
+      }
+      [x, y] = inside([x, y]);
+    }
+    return [x, y];
+  };
   marks.forEach((mark, index) => {
     if (mark.kind === "stroke")
       shapes.push(
@@ -92,11 +108,26 @@ function imageMarkupSvg(marks: readonly ImageMark[], width: number, height: numb
         `<rect x="${round(box.x * width)}" y="${round(box.y * height)}" width="${round(box.width * width)}" height="${round(box.height * height)}"/>`,
       );
     }
-    badges.push(badge(index + 1, ...inside(at(imageMarkAnchor(mark))), radius));
+    const anchor = at(imageMarkAnchor(mark));
+    const centre = clear(inside(anchor));
+    placed.push(centre);
+    if (mark.kind === "pin")
+      dots.push(
+        `<circle cx="${round(anchor[0])}" cy="${round(anchor[1])}" r="${round(line * 1.2)}" fill="${IMAGE_MARK_COLOR}" stroke="${IMAGE_MARK_EDGE_COLOR}" stroke-width="${round(line * 0.5)}"/>`,
+      );
+    badges.push(badge(index + 1, ...centre, radius));
   });
   const group = (color: string, strokeWidth: number) =>
     `<g fill="none" stroke="${color}" stroke-width="${strokeWidth}" stroke-linecap="round" stroke-linejoin="round">${shapes.join("")}</g>`;
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">${group(IMAGE_MARK_EDGE_COLOR, line * 2)}${group(IMAGE_MARK_COLOR, line)}${badges.join("")}</svg>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">${group(IMAGE_MARK_EDGE_COLOR, line * 2)}${group(IMAGE_MARK_COLOR, line)}${dots.join("")}${badges.join("")}</svg>`;
+}
+
+/** Sharp's messages for bytes it cannot read; any other failure is ours and is not the picture's fault. */
+const DECODE_FAILURE =
+  /\binput (?:buffer|file|image)\b|unsupported image format|pixel limit|vips(?:jpeg|png|webp|gif|foreign)|corrupt|truncated|bad seek|premature end/i;
+
+function isDecodeFailure(error: unknown) {
+  return error instanceof Error && DECODE_FAILURE.test(error.message);
 }
 
 /** A picture that cannot be marked up, whose message is fit to show the person who tried. */
@@ -118,7 +149,7 @@ export async function renderImageMarkup(
   try {
     return await renderMarked(sharp, bytes, marks, maxBytes);
   } catch (error) {
-    if (error instanceof ImageMarkupError) throw error;
+    if (error instanceof ImageMarkupError || !isDecodeFailure(error)) throw error;
     throw new ImageMarkupError("This picture can't be marked up.", { cause: error });
   }
 }

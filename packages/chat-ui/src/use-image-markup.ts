@@ -6,6 +6,7 @@ import {
   imageMarkupMessage,
 } from "@rakazo/contracts";
 import { newClientId } from "@rakazo/core";
+import { bestEffort } from "@rakazo/logging/best-effort";
 import { useEffect, useRef, useState } from "react";
 
 /** The picture being marked up and where it is shown. */
@@ -103,9 +104,11 @@ export function useImageMarkup(source: ImageMarkupSource) {
       request: {
         markUp: (input: RpcInput<"artifacts/markUp">) => Promise<{ id: string }>;
         send: (input: RpcInput<"threads/send">) => Promise<unknown>;
+        remove: (input: RpcInput<"artifacts/remove">) => Promise<unknown>;
       },
     ) {
       markedNonce.current ??= newClientId();
+      const message = imageMarkupMessage(notes);
       // As a composer send: a bot that has since switched between shared and private chats refuses it.
       const shown = {
         ...source.target,
@@ -119,11 +122,17 @@ export function useImageMarkup(source: ImageMarkupSource) {
         marks,
         clientNonce: `${markedNonce.current}:marked`,
       });
-      if (!open.current) return;
+      if (!open.current) {
+        // Nothing was posted, so the copy made for it is not left in Files.
+        markedNonce.current = null;
+        await bestEffort("remove an unsent marked copy", request.remove({ artifactId: marked.id }));
+        return;
+      }
       await request.send({
         ...shown,
         artifactIds: [source.artifactId, marked.id],
-        text: imageMarkupMessage(notes),
+        // A note is the person's words for the edit, so an @name in it must not wake a group member.
+        text: "groupId" in source.target ? message.replaceAll("@", "@\u200b") : message,
         imageHandling: "confirm",
         clientNonce,
         // A reply to the picture's message, so a group sends it to the bot that made the picture. A

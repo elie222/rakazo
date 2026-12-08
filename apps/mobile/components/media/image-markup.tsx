@@ -82,6 +82,7 @@ export function ImageMarkup({
       markup.send(clientNonce, {
         markUp: (input) => send("artifacts/markUp", input),
         send: (input) => send("threads/send", input),
+        remove: (input) => send("artifacts/remove", input),
       }),
     onSaved: onSent,
     onFailed: (error) => Alert.alert(t`Could not send`, errorText(error, t`Try again.`)),
@@ -211,6 +212,7 @@ export function ImageMarkup({
             prominence="secondary"
             fill
             style={styles.action}
+            disabled={sending.pending}
             onPress={onCancel}
           />
           <NativeActionButton

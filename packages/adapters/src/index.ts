@@ -131,6 +131,7 @@ export * from "./media/image-markup.js";
 export * from "./media/media-generation-factory.js";
 export * from "./media/media-generation-provider.js";
 export * from "./media/media-model-choices.js";
+export { imageConnectionProvider } from "./media/media-sources.js";
 export * from "./media/media-usage.js";
 export * from "./media/media-video-poll.js";
 export * from "./meetings/calendar/calendar-notifications.js";

@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { ImageMarkupError, renderImageMarkup } from "./image-markup.js";
+import { ImageMarkupError, imageMarkupSvg, renderImageMarkup } from "./image-markup.js";
 
 async function pixel(bytes: Uint8Array, x: number, y: number) {
   const { default: sharp } = await import("sharp");
@@ -126,4 +126,16 @@ it("refuses bytes that are not a picture as the caller's mistake", async () => {
   await expect(
     renderImageMarkup(Buffer.from("not a picture"), [{ kind: "pin", at: [0.5, 0.5] }]),
   ).rejects.toBeInstanceOf(ImageMarkupError);
+});
+
+it("keeps the numbers of marks placed at one spot all visible, and a pin's true point marked", () => {
+  const same = { kind: "pin" as const, at: [0.5, 0.5] as [number, number] };
+  const svg = imageMarkupSvg([same, same], 300, 300);
+  const centres = [...svg.matchAll(/<circle cx="([\d.]+)" cy="([\d.]+)" r="([\d.]+)" fill/g)];
+  // Two true-point dots at the pin, then two badges that do not cover each other.
+  expect(centres).toHaveLength(4);
+  const [badgeA, badgeB] = centres.slice(2).map((m) => [Number(m[1]), Number(m[2]), Number(m[3])]);
+  expect(Math.hypot(badgeA![0]! - badgeB![0]!, badgeA![1]! - badgeB![1]!)).toBeGreaterThan(
+    badgeA![2]! * 1.6,
+  );
 });

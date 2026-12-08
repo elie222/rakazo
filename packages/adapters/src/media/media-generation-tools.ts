@@ -92,6 +92,7 @@ export async function generateMediaFromTool(options: {
   price?: (
     kind: "image" | "video",
     heldBy?: HeldImage,
+    inputImages?: number,
   ) => Promise<{ charge: MediaCharge | null } | { error: string }>;
 }) {
   const { provider, prisma, context, run, args } = options;
@@ -166,7 +167,7 @@ export async function generateMediaFromTool(options: {
         const input = mediaPromptSchema.safeParse(args);
         if (!input.success) return { error: "A prompt of 1–4000 characters is required." };
         const priced = options.price
-          ? await options.price(video ? "video" : "image")
+          ? await options.price(video ? "video" : "image", undefined, images.length)
           : { charge: null };
         if ("error" in priced) return { error: priced.error };
         // A unique slot makes the per-run cap durable even across concurrent calls/restarts.
@@ -203,10 +204,12 @@ export async function generateMediaFromTool(options: {
         if (!video && priced.charge && options.price) {
           const held = reservation;
           const release = () => prisma.externalEffect.delete({ where: { id: held.id } });
-          const confirmed = await options.price("image", held).catch(async (error: unknown) => {
-            await release();
-            throw error;
-          });
+          const confirmed = await options
+            .price("image", held, images.length)
+            .catch(async (error: unknown) => {
+              await release();
+              throw error;
+            });
           if ("error" in confirmed) {
             await release();
             return { error: confirmed.error };

@@ -24,6 +24,7 @@ import {
 } from "../../../media/media-generation-provider.js";
 import type { ResolveHostname } from "../../../web/web-ssrf.js";
 import { readBodyCapped } from "../../../web/web-ssrf.js";
+import { openRouterMediaModels } from "./openrouter-media-models.js";
 
 const API = "https://openrouter.ai/api/v1";
 const REQUEST_TIMEOUT_MS = 30_000;
@@ -101,6 +102,19 @@ export class OpenRouterMediaGenerationProvider implements MediaGenerationProvide
   generateImage(input: MediaGenerationInput, context: AdapterContext): Promise<GeneratedMedia> {
     const model = this.options.imageModel;
     if (!model) return Promise.reject(new MediaGenerationError("unsupported"));
+    return this.canTake(input, model).then(() => this.requestImage(input, model, context));
+  }
+  /** A model whose listing says it takes no picture in cannot edit one; an unlisted one is tried. */
+  private async canTake(input: MediaGenerationInput, model: string) {
+    if (!input.images?.length) return;
+    const listed = await bestEffort(
+      "read the image model catalog",
+      openRouterMediaModels("images", this.options.fetch),
+    );
+    if (listed?.find((entry) => entry.id === model)?.acceptsImages === false)
+      throw new MediaGenerationError("unsupported");
+  }
+  private requestImage(input: MediaGenerationInput, model: string, context: AdapterContext) {
     return requestImagesApiImage(
       {
         ...this.options,

@@ -9,9 +9,11 @@ import { ImageMarkup } from "./image-markup";
 // What the server answers each procedure the editor calls through the app's own client.
 const markUp = vi.fn();
 const send = vi.fn();
+const remove = vi.fn();
 const procedures: Record<string, (input: unknown) => unknown> = {
   "/rpc/artifacts/markUp": markUp,
   "/rpc/threads/send": send,
+  "/rpc/artifacts/remove": remove,
 };
 async function server(request: Request | string) {
   // The lightbox downloads the picture it shows.
@@ -57,7 +59,7 @@ beforeEach(async () => {
   showPicture();
 });
 
-const overlay = () => document.querySelector<SVGSVGElement>('svg[role="presentation"]')!;
+const overlay = () => document.querySelector<SVGSVGElement>('svg[role="application"]')!;
 /** The picture is shown 200 by 100 pixels at the page's top left corner. */
 function showPicture() {
   overlay().getBoundingClientRect = () =>
@@ -69,6 +71,7 @@ afterEach(() => {
   container.remove();
   markUp.mockReset();
   send.mockReset();
+  remove.mockReset();
   onSent.mockReset();
   vi.unstubAllGlobals();
 });
@@ -274,6 +277,60 @@ it("does not post a markup request whose editor was left while its copy was made
   await type("Note 1", "remove this");
   await act(async () => button("Send").click());
   await act(async () => root.unmount());
+  remove.mockResolvedValue({ ok: true });
   await act(async () => marked.resolve({ id: "marked" }));
   expect(send).not.toHaveBeenCalled();
+  expect(remove).toHaveBeenCalledWith({ artifactId: "marked" });
+});
+
+it("keeps Cancel off while a send is under way, so a posted request is never cancelled", async () => {
+  const sent = deferred<unknown>();
+  markUp.mockResolvedValue({ id: "marked" });
+  send.mockReturnValue(sent.promise);
+  await act(async () => button("Pin").click());
+  await pointer("pointerdown", 50, 50);
+  await type("Note 1", "remove this");
+  await act(async () => button("Send").click());
+  expect(button("Cancel").disabled).toBe(true);
+  await act(async () => sent.resolve({ taskId: "task" }));
+});
+
+it("sends a group note without letting an @name in it wake another member", async () => {
+  await act(async () =>
+    root.render(
+      <ImageMarkup
+        image={{ artifactId: "photo", name: "photo.jpg", target: { groupId: "group" } }}
+        src="blob:photo"
+        onCancel={onCancel}
+        onSent={onSent}
+      />,
+    ),
+  );
+  showPicture();
+  markUp.mockResolvedValue({ id: "marked" });
+  send.mockResolvedValue({ taskId: "task" });
+  await act(async () => button("Pin").click());
+  await pointer("pointerdown", 50, 50);
+  await type("Note 1", "ask @everyone");
+  await act(async () => button("Send").click());
+  const { text } = send.mock.lastCall![0];
+  expect(text).not.toContain("@everyone");
+  expect(text.replaceAll("\u200b", "")).toBe("1. ask @everyone");
+});
+
+it("drops a pin with the keyboard at the spot the arrow keys moved to", async () => {
+  const key = (name: string) =>
+    act(async () => {
+      overlay().dispatchEvent(new KeyboardEvent("keydown", { key: name, bubbles: true }));
+    });
+  await key("ArrowRight");
+  await key("ArrowDown");
+  await key("Enter");
+  expect(container.querySelector('[aria-label="Note 1"]')).not.toBeNull();
+  markUp.mockResolvedValue({ id: "marked" });
+  send.mockResolvedValue({ taskId: "task" });
+  await type("Note 1", "move this");
+  await act(async () => button("Send").click());
+  const [point] = markUp.mock.lastCall![0].marks[0].at;
+  expect(point).toBeCloseTo(0.55);
 });

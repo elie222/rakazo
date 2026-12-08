@@ -12,8 +12,8 @@ import {
 } from "@rakazo/contracts";
 import { Button, Input, ToggleGroup, ToggleGroupItem } from "@rakazo/ui-web";
 import { Undo2 } from "lucide-react";
-import type { PointerEvent } from "react";
-import { useRef } from "react";
+import type { KeyboardEvent, PointerEvent } from "react";
+import { useRef, useState } from "react";
 import { useSave } from "../../../lib/query/query";
 import type { GalleryImage } from "./image-gallery";
 
@@ -41,6 +41,14 @@ function MarkShape({ mark }: { mark: ImageMark }) {
   return null;
 }
 
+const ARROW_STEPS: Record<string, [number, number] | undefined> = {
+  ArrowLeft: [-0.05, 0],
+  ArrowRight: [0.05, 0],
+  ArrowUp: [0, -0.05],
+  ArrowDown: [0, 0.05],
+};
+const clamp = (value: number) => Math.min(1, Math.max(0, value));
+
 /**
  * Marks drawn over a chat picture, each with a note, sent back to the chat as the picture and a
  * marked copy with the notes numbered to match, so a bot can make the change.
@@ -67,11 +75,28 @@ export function ImageMarkup({
       markup.send(clientNonce, {
         markUp: (input) => rpc.artifacts.markUp(input),
         send: (input) => rpc.threads.send(input),
+        remove: (input) => rpc.artifacts.remove(input),
       }),
     onSaved: onSent,
     failed: t`Could not send`,
     closesScreen: true,
   });
+
+  // Where a key press drops a pin, moved by the arrow keys, for those who cannot point.
+  const [cursor, setCursor] = useState<ImageMarkPoint | null>(null);
+  const press = (event: KeyboardEvent<SVGSVGElement>) => {
+    if (markup.full || send.pending) return;
+    const step = ARROW_STEPS[event.key];
+    if (step) {
+      event.preventDefault();
+      const [x, y] = cursor ?? [0.5, 0.5];
+      setCursor([clamp(x + step[0]), clamp(y + step[1])]);
+    } else if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      markup.add({ kind: "pin", at: cursor ?? [0.5, 0.5] });
+      focusNote(marks.length);
+    }
+  };
 
   // The note field mounts with the mark at `position`; focus it once it has.
   const focusNote = (position: number) =>
@@ -112,7 +137,12 @@ export function ImageMarkup({
             className="block max-h-[min(calc(88vh-14rem),36rem)] max-w-full select-none rounded-xl"
           />
           <svg
-            role="presentation"
+            role="application"
+            aria-label={t`Mark a spot`}
+            // biome-ignore lint/a11y/noNoninteractiveTabindex: the picture is the keyboard target for placing a pin.
+            tabIndex={0}
+            onKeyDown={press}
+            onBlur={() => setCursor(null)}
             viewBox="0 0 1 1"
             preserveAspectRatio="none"
             className="absolute inset-0 size-full touch-none cursor-crosshair"
@@ -135,6 +165,17 @@ export function ImageMarkup({
                 ))}
               </g>
             ))}
+            {cursor ? (
+              <circle
+                cx={cursor[0]}
+                cy={cursor[1]}
+                r={0.012}
+                fill="none"
+                stroke={IMAGE_MARK_COLOR}
+                strokeWidth={2}
+                vectorEffect="non-scaling-stroke"
+              />
+            ) : null}
           </svg>
           {shown.map((mark, index) => {
             const [x, y] = imageMarkAnchor(mark);
@@ -203,7 +244,7 @@ export function ImageMarkup({
             <Undo2 strokeWidth={1.8} />
           </Button>
           <span className="flex-1" />
-          <Button variant="ghost" size="sm" onClick={onCancel}>
+          <Button variant="ghost" size="sm" disabled={send.pending} onClick={onCancel}>
             {t`Cancel`}
           </Button>
           <Button

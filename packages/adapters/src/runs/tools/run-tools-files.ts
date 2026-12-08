@@ -50,7 +50,11 @@ import {
   VIDEO_JOB_UNAVAILABLE,
 } from "../../media/media-generation-tools.js";
 import type { MediaSource, ResolvedMediaSource } from "../../media/media-sources.js";
-import { mediaVideoProviderForSource, readMediaJobSource } from "../../media/media-sources.js";
+import {
+  mediaRecipientDeclined,
+  mediaVideoProviderForSource,
+  readMediaJobSource,
+} from "../../media/media-sources.js";
 import { hostedMediaPrice } from "../../media/media-usage.js";
 import { mediaDelivery, scheduleMediaPoll } from "../../media/media-video-poll.js";
 import { attachWorkspaceFileToThread } from "../../storage/thread-artifacts.js";
@@ -159,9 +163,8 @@ const PICTURES_TOO_LARGE = `The attached pictures are too large to edit: togethe
  * question or one sent while it worked, or what a helper was started with), in the order they
  * were attached.
  */
-export async function attachedSourceImages(ctx: RunContext): Promise<MediaSourceImage[]> {
-  const { deps, run, thread, context } = ctx;
-  if (!deps.artifacts) return [];
+async function attachedPictureIds(ctx: RunContext): Promise<unknown[]> {
+  const { deps, run, thread } = ctx;
   const messages = await loadRunSourceAttachmentMessages(deps.prisma, {
     threadId: thread.id,
     runId: run.id,
@@ -179,9 +182,19 @@ export async function attachedSourceImages(ctx: RunContext): Promise<MediaSource
   const ids = [...started, ...messages]
     .map((message) => modelPictureIds(storedMessageBlocks(message)))
     .findLast((attached) => attached.length);
+  return (ids ?? []).slice(0, SOURCE_IMAGES_MAX);
+}
+
+/** The pictures of the newest message with any, as sent; the bytes are read only here. */
+export async function attachedSourceImages(
+  ctx: RunContext,
+  pictureIds?: unknown[],
+): Promise<MediaSourceImage[]> {
+  const { deps, run, context } = ctx;
+  if (!deps.artifacts) return [];
   const images: MediaSourceImage[] = [];
   let totalBytes = 0;
-  for (const id of ids ?? []) {
+  for (const id of pictureIds ?? (await attachedPictureIds(ctx))) {
     if (images.length === SOURCE_IMAGES_MAX) break;
     // A stored block's fields are unchecked, and a filter on an undefined id matches any file.
     const row =
@@ -275,8 +288,19 @@ export async function callMediaTool(ctx: RunContext, call: ToolCall, recoverOnly
   let images: MediaSourceImage[] | undefined;
   if (name === "generate_image" && args.use_attached_images === true && !recoverOnly) {
     if (!mediaGeneration.capabilities.imageEdits) return { error: IMAGE_EDITS_UNAVAILABLE };
+    // Admission comes first: no picture is read for a service declined or a balance that cannot pay.
+    if (await mediaRecipientDeclined(deps.prisma, run, source.record))
+      return { error: MEDIA_UNAVAILABLE };
+    const pictureIds = await attachedPictureIds(ctx);
+    if (!pictureIds.length) return { error: "No picture is attached to this message." };
+    const admitted = await hostedMediaPrice(deps.prisma, source, run.spaceId)?.(
+      "image",
+      undefined,
+      pictureIds.length,
+    );
+    if (admitted && "error" in admitted) return { error: admitted.error };
     try {
-      images = await attachedSourceImages(ctx);
+      images = await attachedSourceImages(ctx, pictureIds);
     } catch (error) {
       if (error instanceof UnreadablePictureError) return { error: error.message };
       throw error;

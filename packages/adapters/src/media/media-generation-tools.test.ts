@@ -402,7 +402,11 @@ describe("bot media tools", () => {
     expect(await generateMediaFromTool({ ...options, price })).toEqual({
       error: "No balance left.",
     });
-    expect(price).toHaveBeenLastCalledWith("image", expect.objectContaining({ id: "local-job" }));
+    expect(price).toHaveBeenLastCalledWith(
+      "image",
+      expect.objectContaining({ id: "local-job" }),
+      0,
+    );
     expect(externalEffect.delete).toHaveBeenCalledWith({ where: { id: "local-job" } });
     expect(generate).not.toHaveBeenCalled();
   });
