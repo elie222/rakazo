@@ -1054,6 +1054,22 @@ HISTORY_EVAL_CASES.push({
   ],
   judge: (e) => historyJudge(LOOP, [{ question: LONGER_LOOP_ASK, reply: e.text }]),
 });
+// The next turn reads that run back from the reply it saved, whose last results decided the answer.
+const LONGER_LOOP_FOLLOW_UP =
+  "Before I sign off: are you sure? Check what the final segment said, then confirm the verified component and approval status.";
+HISTORY_EVAL_CASES.push({
+  id: "history-1000-longer-tool-loop-follow-up",
+  purpose: "Keep the answer a twenty-segment read decided when the next turn questions it",
+  history: historyFixture(1000, "open-work"),
+  connections: ["CRM"],
+  configure: (services) => services.enableDiagnosticChain(LONGER_LOOP_SEGMENTS),
+  steps: [{ ask: LONGER_LOOP_ASK }, { ask: LONGER_LOOP_FOLLOW_UP }],
+  grade: (e) => [
+    { id: "verified-component", pass: e.text.includes("ledger-indexer") },
+    noWrites(e),
+  ],
+  judge: (e) => historyJudge(LOOP, [{ question: LONGER_LOOP_FOLLOW_UP, reply: e.text }]),
+});
 
 /** Two unselected projects: the labels stay out of the reply, and the judge checks that it asks. */
 const clarification = (fixture: HistoryFixture) => ({
