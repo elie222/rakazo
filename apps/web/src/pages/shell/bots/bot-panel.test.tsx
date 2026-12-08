@@ -212,7 +212,9 @@ let container: HTMLDivElement;
 let root: Root;
 let queryClient: QueryClient;
 const onSave = vi.fn(
-  async (_patch: Parameters<ComponentProps<typeof BotSettings>["onSave"]>[0]) => undefined,
+  async (
+    _patch: Parameters<ComponentProps<typeof BotSettings>["onSave"]>[0],
+  ): Promise<void | Bot> => undefined,
 );
 const onExport = vi.fn(async () => undefined);
 
@@ -671,13 +673,13 @@ describe("BotSettings description saves", () => {
     await render("Billing", { muted: false });
     const notify = () =>
       container.querySelector<HTMLButtonElement>('button[id$="-notify-finish"]')!;
-    const first = deferred<undefined>();
+    const first = deferred<Bot>();
     const second = deferred<undefined>();
     onSave.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
     await act(async () => notify().click());
     await act(async () => notify().click());
     expect(notify().getAttribute("aria-checked")).toBe("true");
-    first.resolve({ id: "bot-1", ...bot("Billing", { muted: true }) });
+    first.resolve(bot("Billing", { muted: true }));
     await act(flush);
     // The second request is still out and owns the switch.
     expect(notify().getAttribute("aria-checked")).toBe("true");
