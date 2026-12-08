@@ -194,6 +194,8 @@ export function selectBuiltinToolsForRun(options: {
   /** Built-in names this bot turned off. Unknown names are ignored. */
   disabledBuiltinTools?: readonly string[];
   fleetManagement?: boolean;
+  /** False when the Space's policy keeps the run's user from creating bots. */
+  createBotsAllowed?: boolean;
   /** False when the Space has no other bot to message. */
   hasTeammates?: boolean;
   /** The bot belongs to a group other than the one this run is in. */
@@ -267,6 +269,7 @@ export function selectBuiltinToolsForRun(options: {
         (Boolean(options.fleetManagement) &&
           (ownerStartedRun || approvalCardExpires(options.trigger)))) &&
       (ownerStartedRun || (tool.name !== "update_preferences" && tool.name !== "feedback")) &&
+      (options.createBotsAllowed !== false || tool.name !== "spawn_bot") &&
       (options.paymentWalletEnabled || !PURCHASE_TOOL_NAMES.has(tool.name)) &&
       (options.mediaImagesEnabled || tool.name !== "generate_image") &&
       (options.mediaVideoEnabled || tool.name !== "generate_video") &&

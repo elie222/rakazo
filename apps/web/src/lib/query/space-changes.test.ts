@@ -100,6 +100,31 @@ it("re-reads a completed run when its signal arrives during the first Activity r
   }
 });
 
+it("lets a Space policy read in flight finish, then reads the policy again", async () => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const first = deferred<{ model: null }>();
+  const read = vi
+    .fn()
+    .mockImplementationOnce(() => first.promise)
+    .mockResolvedValue({ model: "locked" });
+  const queryKey = key("spacePolicy", "get");
+  const observer = new QueryObserver(client, { queryKey, queryFn: read });
+  const stop = observer.subscribe(() => {});
+  try {
+    await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(1));
+    const signal = read.mock.calls[0]?.[0]?.signal as AbortSignal;
+    const changed = spaceChanged("capabilities", client);
+    first.resolve({ model: null });
+    await changed;
+    await vi.waitFor(() => expect(client.getQueryData(queryKey)).toEqual({ model: "locked" }));
+    expect(signal.aborted).toBe(false);
+    expect(read).toHaveBeenCalledTimes(2);
+  } finally {
+    stop();
+    client.clear();
+  }
+});
+
 it("keeps a saved page edit when cancelling an older read and the refresh fails", async () => {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const first = deferred<{ title: string }>();

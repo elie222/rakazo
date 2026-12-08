@@ -130,6 +130,12 @@ For an agent-assisted install, use [SETUP_PROMPT.md](./SETUP_PROMPT.md).
 
 ## Run on a server
 
+Choose a one-click deployment option.
+
+- [Deploy on DigitalOcean](https://marketplace.digitalocean.com/apps/rakazo?refcode=de7fd0239eb7&action=deploy) (referral link)
+- [Deploy on Railway](https://railway.com/new/template/rakazo-template) ([setup guide](./infra/railway/README.md))
+- [Deploy on Render](https://render.com/deploy?repo=https://github.com/elie222/rakazo) ([setup guide](./infra/render/README.md))
+
 Bots stay on when the backend runs on a server. Use the same installer on a VPS with 2 vCPUs and
 4 GB of RAM, then connect from the desktop app, the mobile app, or a browser.
 
@@ -142,9 +148,6 @@ bash install-images.sh
 Put HTTPS in front of port 5173; [docs/self-host-production.md](./docs/self-host-production.md#public-single-vm-deployment)
 covers the Caddy setup and host hardening. In the desktop app choose **Existing instance** and enter
 the `https://` address.
-
-Or [deploy on Railway](https://railway.com/new/template/rakazo-template) ([setup guide](./infra/railway/README.md))
-or [deploy to Render](https://render.com/deploy?repo=https://github.com/elie222/rakazo) ([setup guide](./infra/render/README.md)).
 
 ## Local development (source checkout)
 

@@ -1,5 +1,11 @@
 import type { SemanticMemoryProvider } from "@rakazo/adapter-kit";
-import { commandVariableName, hasLab, resolveLabs } from "@rakazo/contracts";
+import {
+  commandVariableName,
+  hasLab,
+  resolveLabs,
+  spaceToolAllowed,
+  spaceToolKey,
+} from "@rakazo/contracts";
 import { BACKGROUND_HELPER_TRIGGER, isMessagingChannelRun, messagingChannelId } from "@rakazo/core";
 import {
   connectionListIn,
@@ -7,7 +13,9 @@ import {
   expireRunToolQuestions,
   loadRunHistoryMessages,
   loadRunTurnState,
+  ModelLockedError,
   readMessageBlocks,
+  readSpacePolicy,
   teamChatRunFromOwner,
 } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
@@ -354,8 +362,22 @@ export async function loadRunRecords(
     initialBotCommandEnvironment[commandVariableName(credentialProxy.credentialName)]
       ? credentialProxyInstruction(credentialProxy.displayName)
       : undefined;
-  // modelPinned distinguishes the captured choice from an attempt's recorded model.
-  const modelChoice = runModelChoice(run, bot);
+  const policy = await readSpacePolicy(deps.prisma, run.spaceId);
+  // modelPinned distinguishes the captured choice from an attempt's recorded model. A model the
+  // Space locks wins over both, keeping the bot's thinking level unless it was for another model.
+  const ownChoice = runModelChoice(run, bot);
+  const modelChoice = policy.model
+    ? {
+        modelProvider: policy.model.provider,
+        modelId: policy.model.modelId,
+        thinkingLevel:
+          !ownChoice.modelProvider ||
+          (ownChoice.modelProvider === policy.model.provider &&
+            ownChoice.modelId === policy.model.modelId)
+            ? ownChoice.thinkingLevel
+            : null,
+      }
+    : ownChoice;
   const hasModelOverride = Boolean(modelChoice.modelProvider && modelChoice.modelId);
   const overrideCredential =
     !pinnedComputerModels && hasModelOverride && modelChoice.modelProvider
@@ -384,7 +406,9 @@ export async function loadRunRecords(
     messages,
     peerMessage,
     task,
-    storedConnections,
+    storedConnections: storedConnections.filter((row) =>
+      spaceToolAllowed(policy.allowedTools, [spaceToolKey("app", row.provider)]),
+    ),
     main,
     settings,
     configuredMemory,
@@ -397,6 +421,15 @@ export async function loadRunRecords(
     agentEnvironmentInstruction,
     shellProxyInstruction,
     modelChoice,
+    modelLocked: Boolean(policy.model),
+    // A saved turn can't switch models midway, so a lock set since it started ends it.
+    lockedTurnError:
+      policy.model &&
+      pinnedComputerModels &&
+      (pinnedComputerModels.main.provider !== policy.model.provider ||
+        pinnedComputerModels.main.id !== policy.model.modelId)
+        ? new ModelLockedError().message
+        : undefined,
     overrideCredential,
   };
 }

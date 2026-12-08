@@ -5,6 +5,7 @@ import { parseMarkdown } from "chat";
 import { inboundOrigin } from "../ingress/ingress-factory.js";
 import { larkMessaging } from "../providers/messaging/lark/lark-messaging.js";
 import { linqMessaging } from "../providers/messaging/linq/linq-messaging.js";
+import { linqWhatsappMessaging } from "../providers/messaging/linq-whatsapp/linq-whatsapp-messaging.js";
 import { photonMessaging } from "../providers/messaging/photon/photon-messaging.js";
 import { sendblueMessaging } from "../providers/messaging/sendblue/sendblue-messaging.js";
 import { slackMessaging } from "../providers/messaging/slack/slack-messaging.js";
@@ -28,6 +29,7 @@ export const messagingPlatforms = {
   telegram: telegramMessaging,
   lark: larkMessaging,
   linq: linqMessaging,
+  "linq-whatsapp": linqWhatsappMessaging,
   photon: photonMessaging,
 };
 
