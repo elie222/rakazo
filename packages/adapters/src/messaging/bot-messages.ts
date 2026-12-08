@@ -1,5 +1,6 @@
 import type { BotMessageIntent, MessageBlock } from "@rakazo/contracts";
 import {
+  BOT_MESSAGE_MAX_HOPS,
   BOT_MESSAGE_MAX_LENGTH,
   BOT_MESSAGE_TOO_LONG,
   botMessageContext,
@@ -93,6 +94,53 @@ export async function loadBotMessageContext(
   return { ...context, repliesToRequest, repliesToOwnRequest };
 }
 
+/**
+ * The team-chat message a bot-to-bot chain started from, followed back from each request to the
+ * turn that sent it and from each answer to its request. Every turn in the chain answers the
+ * people that message came from. Undefined when the chain started anywhere else or breaks.
+ */
+export async function teamChatChainSource(
+  prisma: Pick<PrismaClient, "message" | "run">,
+  sourceMessageId: string | null | undefined,
+): Promise<{ externalConversationId: string; clientNonce: string | null } | undefined> {
+  let messageId = sourceMessageId;
+  for (let hop = 0; messageId && hop <= BOT_MESSAGE_MAX_HOPS; hop += 1) {
+    const source = await prisma.message.findUnique({
+      where: { id: messageId },
+      select: { blocks: true, replyToMessageId: true },
+    });
+    const context =
+      source && botMessageContext(storedMessageBlocks({ id: messageId, blocks: source.blocks }));
+    if (!context) return undefined;
+    const asksSomething =
+      context.intent === undefined || context.intent === "request" || context.intent === "question";
+    const sentId = asksSomething ? context.returnToMessageId : source.replyToMessageId;
+    const sent = sentId
+      ? await prisma.message.findUnique({ where: { id: sentId }, select: { runId: true } })
+      : null;
+    const asking = sent?.runId
+      ? await prisma.run.findUnique({
+          where: { id: sent.runId },
+          select: {
+            trigger: true,
+            sourceMessageId: true,
+            sourceMessage: { select: { clientNonce: true } },
+            thread: { select: { externalConversationId: true } },
+          },
+        })
+      : null;
+    if (!asking) return undefined;
+    if (asking.trigger !== "bot_message") {
+      const externalConversationId = asking.thread.externalConversationId;
+      return asking.trigger === "messaging" && externalConversationId
+        ? { externalConversationId, clientNonce: asking.sourceMessage?.clientNonce ?? null }
+        : undefined;
+    }
+    messageId = asking.sourceMessageId;
+  }
+  return undefined;
+}
+
 /** How many peer receipts to decrypt while holding the thread's delivery lock. */
 const OPEN_REQUEST_LOOKBACK = 100;
 type OpenRequest = { id: string } | "none" | "unknown";
@@ -177,14 +225,14 @@ export function unresolvedBotError(
 /**
  * The chat a bot's message lands in. A member's private chat reaches only the same member's
  * private chat with another private bot, so neither side's conversation leaks to the other.
- * A reply to a request the target sent from a team-chat conversation goes back to that
+ * The answer to a request the target sent from a team-chat conversation goes back to that
  * conversation, where the target's next turn is relayed to the people who asked.
  */
 async function botMessageRoute(
   prisma: Pick<PrismaClient, "thread" | "message">,
   run: { spaceId: string; threadId: string; sourceMessageId?: string | null },
   target: { id: string; name: string; conversationMode: string; thread: { id: string } | null },
-  replyToMessageId: string | undefined,
+  requestMessageId: string | undefined,
 ): Promise<{ error: string } | { threadId: string; memberUserId: string | null }> {
   const source = await prisma.thread.findUnique({
     where: { id: run.threadId },
@@ -208,15 +256,13 @@ async function botMessageRoute(
     });
     return { threadId, memberUserId: member };
   }
-  if (replyToMessageId) {
+  if (requestMessageId) {
+    // The request's own thread, which never changes, so a retried delivery finds its receipt.
     const request = await prisma.message.findUnique({
-      where: { id: replyToMessageId },
-      select: {
-        threadId: true,
-        thread: { select: { externalConversation: { select: { botId: true } } } },
-      },
+      where: { id: requestMessageId },
+      select: { threadId: true, thread: { select: { externalConversationId: true } } },
     });
-    if (request?.thread.externalConversation?.botId === target.id)
+    if (request?.thread.externalConversationId)
       return { threadId: request.threadId, memberUserId: null };
   }
   if (!target.thread) return { error: `${target.name} has no chat to deliver to` };
@@ -276,7 +322,17 @@ export async function messageBot(
     sourceContext?.fromBotId === target.id && intent !== "fyi"
       ? sourceContext.returnToMessageId
       : undefined;
-  const route = await botMessageRoute(deps.prisma, run, target, replyToPeer);
+  const answersRequest =
+    replyToPeer !== undefined &&
+    (sourceContext?.intent === undefined ||
+      sourceContext.intent === "request" ||
+      sourceContext.intent === "question");
+  const route = await botMessageRoute(
+    deps.prisma,
+    run,
+    target,
+    answersRequest ? replyToPeer : undefined,
+  );
   if ("error" in route) return { ok: false as const, error: route.error };
   const returnFrom = options?.returnFrom;
   const returnsToSender =
@@ -412,18 +468,13 @@ export async function messageBot(
           returnToMessageId: outbound.id,
         };
         // An interim update's link must not mask the original request the result answers.
-        const repliesToRequest =
-          replyToPeer !== undefined &&
-          (sourceContext?.intent === undefined ||
-            sourceContext.intent === "request" ||
-            sourceContext.intent === "question");
         const openRequest =
-          !repliesToRequest && (intent === "result" || intent === "status")
+          !answersRequest && (intent === "result" || intent === "status")
             ? await findOpenRequestTo(tx, targetThreadId, sender.id)
             : "none";
         const inferredRequestId = typeof openRequest === "object" ? openRequest.id : undefined;
         const inReplyTo =
-          repliesToRequest || inferredRequestId ? "request" : replyToPeer ? "message" : undefined;
+          answersRequest || inferredRequestId ? "request" : replyToPeer ? "message" : undefined;
         const wakePrompt = buildBotMessageWakePrompt({
           from: sender,
           text: message,

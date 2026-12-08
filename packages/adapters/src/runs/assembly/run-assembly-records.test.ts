@@ -1,6 +1,5 @@
-import type { PrismaClient } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
-import { connectRun, teamChatRequestNonce, tracksRoutineItemsIn } from "./run-assembly-records.js";
+import { connectRun, tracksRoutineItemsIn } from "./run-assembly-records.js";
 
 type ConnectRunInput = Parameters<typeof connectRun>;
 
@@ -63,38 +62,5 @@ describe("where a routine tracks items", () => {
         "bot-1",
       ),
     ).toBe(false);
-  });
-});
-
-describe("the team-chat message behind a teammate's answer", () => {
-  function prisma(asking: { trigger: string; clientNonce: string | null } | null) {
-    return {
-      message: {
-        findUnique: vi.fn().mockResolvedValue({ replyTo: asking ? { runId: "run-asking" } : null }),
-      },
-      run: {
-        findUnique: vi.fn().mockResolvedValue(
-          asking && {
-            trigger: asking.trigger,
-            sourceMessage: { clientNonce: asking.clientNonce },
-          },
-        ),
-      },
-    } as unknown as Pick<PrismaClient, "message" | "run">;
-  }
-
-  // The owner check traces it to the people the answer reaches; with none, it gets a channel's limits.
-  it("is the one that woke the run that asked", async () => {
-    await expect(
-      teamChatRequestNonce(prisma({ trigger: "messaging", clientNonce: "team:event-1" }), "m-1"),
-    ).resolves.toBe("team:event-1");
-  });
-
-  it("is none when a teammate's answer asked, or the answer links to nothing", async () => {
-    await expect(
-      teamChatRequestNonce(prisma({ trigger: "bot_message", clientNonce: null }), "m-1"),
-    ).resolves.toBeUndefined();
-    await expect(teamChatRequestNonce(prisma(null), "m-1")).resolves.toBeUndefined();
-    await expect(teamChatRequestNonce(prisma(null), null)).resolves.toBeUndefined();
   });
 });

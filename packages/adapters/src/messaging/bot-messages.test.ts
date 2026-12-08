@@ -11,6 +11,7 @@ import {
   reportBotMessageWait,
   returnBotMessageOutcome,
   returnDelegatedReplyQuietly,
+  teamChatChainSource,
 } from "./bot-messages.js";
 
 const run = {
@@ -41,8 +42,8 @@ function deps(
     sourceMember?: string;
     /** Whether the target is private now, when the delivery commits. */
     targetPrivateAtCommit?: boolean;
-    /** The team-chat conversation thread the replied-to request was sent from, and its bot. */
-    requestConversation?: { threadId: string; botId: string };
+    /** The team-chat conversation thread the replied-to request was sent from. */
+    requestThread?: string;
   } = {},
 ) {
   const enqueue = vi.fn().mockResolvedValue(undefined);
@@ -53,14 +54,14 @@ function deps(
       async (args: { where?: { id?: string; threadId_clientNonce?: unknown } }) =>
         args?.where?.threadId_clientNonce
           ? (options.alreadyDelivered ?? null)
-          : args?.where?.id === "message-request" && options.requestConversation
+          : args?.where?.id === "message-request" && options.requestThread
             ? {
-                threadId: options.requestConversation.threadId,
-                thread: { externalConversation: { botId: options.requestConversation.botId } },
+                threadId: options.requestThread,
+                thread: { externalConversationId: "conversation-1" },
               }
             : {
                 threadId: "thread-target",
-                thread: { externalConversation: null },
+                thread: { externalConversationId: null },
                 blocks: options.hopBlocks ?? [],
                 ...(options.replyToBlocks
                   ? { replyTo: { id: "message-request", blocks: options.replyToBlocks } }
@@ -1624,15 +1625,15 @@ describe("automatic outcome return", () => {
   });
 
   describe("from a request sent in a team-chat conversation", () => {
-    const request = {
+    const fromTarget = (intent: string) => ({
       kind: "bot_message_received",
       fromBotId: "bot-target",
       fromBotName: "Coordinator",
       text: "research this",
       hop: 1,
-      intent: "request",
+      intent,
       returnToMessageId: "message-request",
-    };
+    });
     const threadsWritten = (harness: ReturnType<typeof deps>) => ({
       message: harness.tx.message.create.mock.calls.map(
         ([args]) => (args as { data: { threadId: string } }).data.threadId,
@@ -1645,8 +1646,8 @@ describe("automatic outcome return", () => {
     // does not reach the people who asked.
     it("returns the answer to that conversation, where the requester relays it", async () => {
       const harness = deps({
-        hopBlocks: [request],
-        requestConversation: { threadId: "thread-team-chat", botId: "bot-target" },
+        hopBlocks: [fromTarget("request")],
+        requestThread: "thread-team-chat",
       });
       await returnBotMessageOutcome(
         harness.deps,
@@ -1661,32 +1662,19 @@ describe("automatic outcome return", () => {
       expect(harness.notify).toHaveBeenCalledWith("thread-team-chat", 7);
     });
 
-    it("returns it to the requester's own chat once that conversation moved to another bot", async () => {
+    it.each([
+      ["an FYI to the requester", "request", "fyi"],
+      ["a reply to the requester's update", "status", "result"],
+      ["a new request after the requester's FYI", "fyi", "request"],
+    ])("sends %s to the requester's own chat", async (_label, received, sent) => {
       const harness = deps({
-        hopBlocks: [request],
-        requestConversation: { threadId: "thread-team-chat", botId: "bot-other" },
-      });
-      await returnBotMessageOutcome(
-        harness.deps,
-        { ...run, sourceMessageId: "message-source" },
-        sender,
-        "The answer is 42.",
-      );
-      expect(threadsWritten(harness)).toEqual({
-        message: ["thread-sender", "thread-target"],
-        run: "thread-target",
-      });
-    });
-
-    it("starts a new exchange in the requester's own chat, not that conversation", async () => {
-      const harness = deps({
-        hopBlocks: [request],
-        requestConversation: { threadId: "thread-team-chat", botId: "bot-target" },
+        hopBlocks: [fromTarget(received)],
+        requestThread: "thread-team-chat",
       });
       await messageBot(harness.deps, { ...run, sourceMessageId: "message-source" }, sender, {
         bot_id: "bot-target",
         message: "for your records",
-        intent: "fyi",
+        intent: sent as "fyi" | "result" | "request",
       });
       expect(threadsWritten(harness).run).toBe("thread-target");
     });
@@ -1869,5 +1857,91 @@ describe("waiting on the user", () => {
     await reportBotMessageWait(harness.deps, delegated, sender, "Which city?", "attempt-2");
 
     expect(harness.tx.run.create).not.toHaveBeenCalled();
+  });
+});
+
+describe("the team-chat message a bot-to-bot chain started from", () => {
+  type Message = { blocks?: unknown[]; replyToMessageId?: string; runId?: string };
+  type Run = {
+    trigger: string;
+    sourceMessageId?: string;
+    clientNonce?: string;
+    externalConversationId?: string;
+  };
+  function chain(messages: Record<string, Message>, runs: Record<string, Run>) {
+    return {
+      message: {
+        findUnique: vi.fn(async ({ where }: { where: { id: string } }) => {
+          const message = messages[where.id];
+          return message
+            ? {
+                blocks: message.blocks ?? [],
+                replyToMessageId: message.replyToMessageId ?? null,
+                runId: message.runId ?? null,
+              }
+            : null;
+        }),
+      },
+      run: {
+        findUnique: vi.fn(async ({ where }: { where: { id: string } }) => {
+          const found = runs[where.id];
+          return found
+            ? {
+                trigger: found.trigger,
+                sourceMessageId: found.sourceMessageId ?? null,
+                sourceMessage: { clientNonce: found.clientNonce ?? null },
+                thread: { externalConversationId: found.externalConversationId ?? null },
+              }
+            : null;
+        }),
+      },
+    } as unknown as PrismaClient;
+  }
+  const received = (intent: string, returnToMessageId: string) => ({
+    kind: "bot_message_received",
+    fromBotId: "bot-x",
+    fromBotName: "Bot",
+    text: "work",
+    hop: 1,
+    intent,
+    returnToMessageId,
+  });
+  // A Slack mention woke run-slack, which asked a teammate (run-teammate), which asked a third bot.
+  const runs: Record<string, Run> = {
+    "run-slack": {
+      trigger: "messaging",
+      clientNonce: "team:event-1",
+      externalConversationId: "conversation-1",
+    },
+    "run-teammate": { trigger: "bot_message", sourceMessageId: "teammate-asked" },
+    "run-owner": { trigger: "user" },
+  };
+  const messages: Record<string, Message> = {
+    "slack-sent": { runId: "run-slack" },
+    "teammate-asked": { blocks: [received("request", "slack-sent")] },
+    "teammate-sent": { runId: "run-teammate" },
+    "third-asked": { blocks: [received("question", "teammate-sent")] },
+    "answer-back": {
+      blocks: [received("result", "teammate-sent")],
+      replyToMessageId: "slack-sent",
+    },
+    "owner-sent": { runId: "run-owner" },
+    "owner-asked": { blocks: [received("request", "owner-sent")] },
+    "fyi-back": { blocks: [received("fyi", "teammate-sent")] },
+  };
+  const source = { externalConversationId: "conversation-1", clientNonce: "team:event-1" };
+
+  it("is found from a request, a request further down the chain, and the answer back", async () => {
+    const prisma = chain(messages, runs);
+    await expect(teamChatChainSource(prisma, "teammate-asked")).resolves.toEqual(source);
+    await expect(teamChatChainSource(prisma, "third-asked")).resolves.toEqual(source);
+    await expect(teamChatChainSource(prisma, "answer-back")).resolves.toEqual(source);
+  });
+
+  it("is none for a chain a person started in the app, or one that breaks", async () => {
+    const prisma = chain(messages, runs);
+    await expect(teamChatChainSource(prisma, "owner-asked")).resolves.toBeUndefined();
+    await expect(teamChatChainSource(prisma, "fyi-back")).resolves.toBeUndefined();
+    await expect(teamChatChainSource(prisma, null)).resolves.toBeUndefined();
   });
 });
