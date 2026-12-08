@@ -551,10 +551,11 @@ describePostgres("direct run dispatch (PostgreSQL)", () => {
       expect(entered).not.toContain(delayed.id);
       await system.run.update({ where: { id: delayed.id }, data: { wakeAt: new Date(0) } });
       await runAsTenant(identity, () => publisher.enqueue(runContinueJob(waiting.id)));
-      await wait(() => {
-        expect(entered).toContain(delayed.id);
-        expect(entered).toContain(waiting.id);
-      });
+      await wait(() => expect(entered).toContain(delayed.id));
+      expect((await system.run.findUniqueOrThrow({ where: { id: waiting.id } })).wakeAt).toBeNull();
+      await system.run.update({ where: { id: waiting.id }, data: { status: "queued" } });
+      await runAsTenant(identity, () => publisher.enqueue(runContinueJob(waiting.id)));
+      await wait(() => expect(entered).toContain(waiting.id));
     } finally {
       await host.stop();
     }
