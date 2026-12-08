@@ -22,6 +22,7 @@ function runWithRouting(options: {
   initialRun?: boolean;
   route?: BrowserEgressRoute;
   lostSetupResponse?: boolean;
+  revoked?: boolean;
 }) {
   const {
     browserEgress,
@@ -51,6 +52,7 @@ function runWithRouting(options: {
     deps: {
       prisma: {
         bot: { findFirst: async () => ({ browserEgress: currentSetting }) },
+        userDevice: { findFirst: async () => (options.revoked ? null : { id: setting.deviceId }) },
         run: { updateMany },
       },
       sandbox: { async *execute() {}, configureBrowserEgress, releaseScreen },
@@ -102,6 +104,25 @@ it("reports an unavailable desktop without switching a still-approved route", as
   const run = runWithRouting({ browserEgress: setting });
   await expect(run.prepare()).rejects.toThrow("The paired computer is unavailable");
   expect(run.updateMany).not.toHaveBeenCalled();
+});
+
+it("retires a paused run's proxy and resumes in the cloud after unpairing", async () => {
+  const run = runWithRouting({
+    browserEgress: setting,
+    revoked: true,
+    route: {
+      relay: "wss://app.example.test/egress",
+      ticket: "test-ticket",
+      hosts: setting.hosts,
+    },
+  });
+  await run.prepare();
+  expect(run.configureBrowserEgress).not.toHaveBeenCalled();
+  expect(run.releaseScreen).toHaveBeenCalledOnce();
+  expect(run.updateMany).toHaveBeenCalledWith({
+    where: { id: "run-example", status: "running", leaseOwner: "worker-example", leaseFence: 2 },
+    data: { browserEgressRoute: "cloud", browserEgressDeviceId: null },
+  });
 });
 
 it.each([null, { ...setting, revision: "dce9a7d9-001e-4fc9-bce5-b751e367917c" }])(

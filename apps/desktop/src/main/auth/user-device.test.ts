@@ -281,6 +281,35 @@ describe("remote computer access", () => {
     ).toBe(false);
   });
 
+  it("does not send a superseded browser approval after its local write finishes", async () => {
+    await savePairedDevice(
+      userData,
+      origin,
+      { token: "device-token", deviceId: "device-example", userId: "user-example" },
+      cipher,
+    );
+    const { access, requests } = setup({ confirmBrowserEgress: async () => true });
+    await access.select(origin);
+    const writing = deferred();
+    const finishWrite = deferred();
+    vi.mocked(setupStore.writePrivateFile).mockImplementationOnce(async () => {
+      writing.resolve();
+      await finishWrite.promise;
+    });
+    const oldSave = access.setBrowserEgress(origin, "bot-example", ["www.example.com"]);
+    await writing.promise;
+    const newHosts = ["other.example.com"];
+    const newSave = access.setBrowserEgress(origin, "bot-example", newHosts);
+    finishWrite.resolve();
+
+    expect(await oldSave).toBeNull();
+    expect(await newSave).toBe("device-example");
+    const postedHosts = requests
+      .filter(({ url, init }) => url.includes("/browser-egress/bots/") && init.method === "POST")
+      .map(({ init }) => JSON.parse(String(init.body)).hosts);
+    expect(postedHosts).toEqual([newHosts]);
+  });
+
   it("keeps the prior browser approval and live connections when activation fails", async () => {
     await savePairedDevice(
       userData,

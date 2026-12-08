@@ -606,11 +606,12 @@ export function createUserDeviceAccess(deps: {
         client === connection &&
         paired.get(origin) === device &&
         current === origin &&
+        egressChanges.get(file) === generation &&
         changes.get(origin) === consentChange;
       if (consent.get(origin)?.consent === "declined")
         throw new ClientError("FORBIDDEN", "Allow bot access in Computers settings first.");
       const approval = await browserEgressConsent(origin, botId);
-      if (!canActivate() || generation !== egressChanges.get(file)) return null;
+      if (!canActivate()) return null;
       if (!approval)
         throw new ClientError(
           "BAD_REQUEST",
@@ -620,8 +621,7 @@ export function createUserDeviceAccess(deps: {
         return null;
       if (consent.get(origin)?.consent === "declined")
         throw new ClientError("FORBIDDEN", "Allow bot access in Computers settings first.");
-      if (!canActivate() || generation !== egressChanges.get(file)) return null;
-      egressChanges.set(file, generation + 1);
+      if (!canActivate()) return null;
       const previous = egressSaves.get(file);
       const save = (async () => {
         if (previous) await bestEffort("previous browser route approval", previous);

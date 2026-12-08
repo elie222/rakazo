@@ -38,7 +38,8 @@ export function BrowserRoutingSetting({ botId }: { botId: string }) {
     },
   });
 
-  const available = Boolean(device?.setBrowserEgress && setting.data?.available);
+  const eligible = setting.data?.available === true;
+  const available = Boolean(device?.setBrowserEgress && eligible);
   const saved = setting.data?.setting;
   if (!available && !saved) return null;
   return (
@@ -54,7 +55,7 @@ export function BrowserRoutingSetting({ botId }: { botId: string }) {
           setOpen(true);
         }}
       >
-        {saved ? <Trans>Paired computer</Trans> : <Trans>Cloud</Trans>}
+        {saved && eligible ? <Trans>Paired computer</Trans> : <Trans>Cloud</Trans>}
       </Button>
       <ConfirmDialog
         open={open}

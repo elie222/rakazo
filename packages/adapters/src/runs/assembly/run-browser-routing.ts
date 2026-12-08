@@ -6,6 +6,7 @@ import { bestEffort } from "@rakazo/logging";
 import {
   browserEgressApproval,
   browserEgressBotScope,
+  browserEgressDeviceScope,
   matchesBrowserEgressApproval,
 } from "../../computers/browser-egress-access.js";
 import type { RunHold } from "../lifecycle/run-attempt.js";
@@ -65,7 +66,17 @@ export function runBrowserRouting(
           )
         : null;
     const approval = approvalRow?.browserEgress;
-    const current = browserEgressApproval(approval);
+    let current = browserEgressApproval(approval);
+    if (current) {
+      const { deviceId } = current;
+      const paired = await runAsSystem("check the run's desktop pairing", () =>
+        deps.prisma.userDevice.findFirst({
+          where: browserEgressDeviceScope(deviceId, run.userId),
+          select: { id: true },
+        }),
+      );
+      if (!paired) current = null;
+    }
     context.signal.throwIfAborted();
     let selectedApproval = setting;
     if (
@@ -102,7 +113,8 @@ export function runBrowserRouting(
     }
     if (
       usedDesktop &&
-      current?.deviceId === run.browserEgressDeviceId &&
+      current &&
+      current.deviceId === run.browserEgressDeviceId &&
       !context.browserEgressActive
     )
       throw new BrowserEgressUnavailableError();

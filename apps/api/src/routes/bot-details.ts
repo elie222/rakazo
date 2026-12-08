@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { browserEgressBotScope } from "@rakazo/adapters";
-import { BrowserEgressSettings, PAIRED_DEVICE_KIND } from "@rakazo/contracts";
+import { browserEgressBotScope, browserEgressDeviceScope } from "@rakazo/adapters";
+import { BrowserEgressSettings } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
 import { runAsSystem } from "@rakazo/db";
 import type { RouterContext } from "./context.js";
@@ -27,12 +27,7 @@ export function botDetailsRoutes({ authed, deps, repos }: RouterContext) {
       if (!setting) return { available, setting: null };
       const paired = await runAsSystem("check the bot owner's browser routing pairing", () =>
         deps.prisma.userDevice.findFirst({
-          where: {
-            id: setting.deviceId,
-            userId: bot.userId,
-            kind: PAIRED_DEVICE_KIND.computer,
-            revokedAt: null,
-          },
+          where: browserEgressDeviceScope(setting.deviceId, bot.userId),
           select: { id: true },
         }),
       );

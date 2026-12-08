@@ -24,7 +24,13 @@ import {
 } from "@rakazo/contracts";
 import { deadlineSignal, withAbort } from "@rakazo/core";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
-import { lockOwner, Prisma, recordSecurityEvent, runAsSystem } from "@rakazo/db";
+import {
+  lockOwner,
+  Prisma,
+  recordSecurityEvent,
+  runAsSystem,
+  runAsSystemInTransaction,
+} from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
 import type { Hono } from "hono";
 import { mountUserDeviceForwardingRoutes } from "../devices/desktop-forwarding.js";
@@ -303,8 +309,8 @@ export function mountUserDeviceRoutes(app: Hono, deps: UserDeviceRouteDeps) {
     const spaceId = await runAsSystem("activate native desktop browser approval", async () => {
       const botId = c.req.param("botId");
       const where = { id: botId, ...browserEgressBotScope(device.userId) };
-      const readBot = () =>
-        prisma.bot.findFirst({ where, select: { spaceId: true, browserEgress: true } });
+      const readBot = (db: Pick<Prisma.TransactionClient, "bot">) =>
+        db.bot.findFirst({ where, select: { spaceId: true, browserEgress: true } });
       const alreadySaved = (value: Prisma.JsonValue) => {
         const approval = browserEgressApproval(value);
         return (
@@ -315,32 +321,50 @@ export function mountUserDeviceRoutes(app: Hono, deps: UserDeviceRouteDeps) {
           approval.hosts.every((host, index) => host === hosts[index])
         );
       };
-      const bot = await readBot();
+      const bot = await readBot(prisma);
       if (!bot) return null;
-      if (alreadySaved(bot.browserEgress)) return bot.spaceId;
-      if (browserConsentRevision(bot.browserEgress) !== consent.expectedRevision) return false;
-      const signal = deadlineSignal(3_000, c.req.raw.signal);
-      const approved = await bestEffort(
-        "verify native browser approval",
-        withAbort(
-          desktopHasBrowserApproval(
-            deps.devices,
-            { botId, deviceId: device.id, userId: device.userId, hosts, consent },
+      const replay = alreadySaved(bot.browserEgress);
+      if (!replay) {
+        if (browserConsentRevision(bot.browserEgress) !== consent.expectedRevision) return false;
+        const signal = deadlineSignal(3_000, c.req.raw.signal);
+        const approved = await bestEffort(
+          "verify native browser approval",
+          withAbort(
+            desktopHasBrowserApproval(
+              deps.devices,
+              { botId, deviceId: device.id, userId: device.userId, hosts, consent },
+              signal,
+            ),
             signal,
           ),
-          signal,
-        ),
+        );
+        if (!approved) return unconfirmed;
+      }
+      return prisma.$transaction((tx) =>
+        runAsSystemInTransaction(tx, "save the paired computer's browser approval", async () => {
+          // Unpairing updates this row. Hold it through the bot setting write.
+          const [paired] = await tx.$queryRaw<Array<{ id: string }>>`
+            SELECT id FROM user_devices
+            WHERE id = ${device.id} AND "userId" = ${device.userId}
+              AND kind = ${PAIRED_DEVICE_KIND.computer} AND "revokedAt" IS NULL
+            FOR SHARE`;
+          if (!paired) return unconfirmed;
+          const current = await readBot(tx);
+          if (!current) return null;
+          if (alreadySaved(current.browserEgress)) return current.spaceId;
+          if (replay || browserConsentRevision(current.browserEgress) !== consent.expectedRevision)
+            return false;
+          const saved = await tx.bot.updateMany({
+            where: { ...where, browserEgress: { equals: current.browserEgress ?? Prisma.AnyNull } },
+            data: {
+              browserEgress: { deviceId: device.id, hosts, consent, revision: randomUUID() },
+            },
+          });
+          if (saved.count) return current.spaceId;
+          const concurrent = await readBot(tx);
+          return concurrent && alreadySaved(concurrent.browserEgress) ? concurrent.spaceId : false;
+        }),
       );
-      if (!approved) return unconfirmed;
-      const saved = await prisma.bot.updateMany({
-        where: { ...where, browserEgress: { equals: bot.browserEgress ?? Prisma.AnyNull } },
-        data: {
-          browserEgress: { deviceId: device.id, hosts, consent, revision: randomUUID() },
-        },
-      });
-      if (saved.count) return bot.spaceId;
-      const current = await readBot();
-      return current && alreadySaved(current.browserEgress) ? current.spaceId : false;
     });
     if (spaceId === null) return c.json({ error: "Not Found" }, 404);
     if (spaceId === false) return c.json({ error: "Browser routing changed. Try again." }, 409);

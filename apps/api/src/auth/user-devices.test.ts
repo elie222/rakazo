@@ -128,6 +128,11 @@ function fakePrisma() {
       create: async ({ data }: { data: (typeof events)[number] }) => events.push(data),
     },
     $executeRaw: async () => 1,
+    $queryRaw: async (query: TemplateStringsArray, ...params: string[]) => {
+      if (!query.join("").includes("FROM user_devices")) return [];
+      const [id, userId, kind] = params;
+      return rows.filter((row) => matches(row, { id, userId, kind, revokedAt: null }));
+    },
     $transaction: (run: (tx: unknown) => Promise<unknown>) => run(prisma),
   };
   return {
@@ -279,6 +284,46 @@ it("authenticates desktop activation before checking whether routing is enabled"
     headers: { authorization: `Bearer ${token}`, "x-test-user": "user-1" },
   });
   expect(response.status).toBe(400);
+});
+
+it("preserves the working route if the replacement computer is revoked during approval", async () => {
+  const { app, pair, prisma, rows, store } = setup();
+  const original = await (await pair("user-1")).json();
+  const replacement = await (await pair("user-1")).json();
+  const hosts = ["www.example.com"];
+  const working = {
+    deviceId: original.deviceId,
+    hosts,
+    revision: "24686078-c41e-4994-bdaa-5dd3721869bd",
+    consent: { expectedRevision: null, nonce: "4e951aa7-1a45-4389-acf7-979ff67be227" },
+  };
+  const updateMany = vi.fn(async () => ({ count: 1 }));
+  Object.assign(prisma, {
+    bot: {
+      findFirst: async () => ({ browserEgress: working, spaceId: "space-example" }),
+      updateMany,
+    },
+  });
+  vi.spyOn(store.devices, "request").mockImplementation(async function* <T>() {
+    rows.find(({ id }) => id === replacement.deviceId)!.revokedAt = new Date();
+    yield hosts as T;
+  });
+
+  const response = await app.request(`${BROWSER_EGRESS_BOTS_PATH}/bot-example`, {
+    method: "POST",
+    headers: {
+      authorization: `Bearer ${replacement.token}`,
+      "x-test-user": "user-1",
+      "content-type": "application/json",
+    },
+    body: JSON.stringify({
+      hosts,
+      expectedRevision: working.revision,
+      nonce: working.consent.nonce,
+    }),
+  });
+  expect(response.status).toBe(403);
+  expect(updateMany).not.toHaveBeenCalled();
 });
 
 describe("device pairing", () => {

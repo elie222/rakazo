@@ -342,17 +342,21 @@ it("shows the profile and folds the settings away", async () => {
   ).toEqual(["Model", "Notifications", "Own computer"]);
 });
 
-it("lets the owner turn off browser routing from the web", async () => {
+it.each([
+  [true, "Paired computer"],
+  [false, "Cloud"],
+])("lets the owner clear a saved browser route with eligibility %s", async (available, label) => {
   vi.mocked(rpc.bots.browserEgress).mockResolvedValueOnce({
-    available: true,
+    available,
     setting: { deviceId: "device-example", hosts: ["www.example.com"] },
   });
   await render();
   await openSettings();
   await act(flush);
   const route = [...container.querySelectorAll("button")].find(
-    (button) => button.textContent === "Paired computer",
+    (button) => button.textContent === label,
   );
+  expect(route).toBeDefined();
   await act(async () => route?.click());
   const clear = [...document.querySelectorAll("button")].find(
     (button) => button.textContent === "Use cloud only",
