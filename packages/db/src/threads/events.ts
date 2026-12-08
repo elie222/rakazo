@@ -153,7 +153,9 @@ export interface ThreadEvents {
   /** Tells followers about a committed event. Never rejects: failures are only logged. */
   notify(threadId: string, seq: number, firstResponseRunId?: string): Promise<void>;
   pauseRunForInput(input: PauseRunForInput): Promise<FinalizeRunResult | false>;
-  pauseRunForTakeover(input: PauseRunForTakeover): Promise<boolean | { continuationRunId: string }>;
+  pauseRunForTakeover(
+    input: PauseRunForTakeover,
+  ): Promise<boolean | { continuationRunId: string; waiting?: true }>;
   sendUserMessage(input: SendUserMessageInput): Promise<SendUserMessageResult>;
   follow(threadId: string, cursor: number, signal?: AbortSignal): AsyncGenerator<ProductEvent>;
 }
@@ -542,6 +544,7 @@ export async function sendUserMessage(
                 trigger: true,
                 status: true,
                 userId: true,
+                leaseFence: true,
                 sourceMessage: { select: { id: true, blocks: true } },
               },
             })
@@ -628,6 +631,19 @@ export async function sendUserMessage(
               : {}),
           },
         });
+        if (!held && input.trigger === "messaging" && busy.status === "waiting_takeover") {
+          // A fresh same-conversation chat reply can run a screen-restricted turn while the user
+          // still holds the screen; preserve any existing retry delay and never answer takeover.
+          await tx.run.updateMany({
+            where: {
+              id: busy.id,
+              status: "waiting_takeover",
+              leaseFence: busy.leaseFence,
+              wakeAt: null,
+            },
+            data: { wakeAt: new Date() },
+          });
+        }
         await tx.message.update({ where: { id: message.id }, data: { runId: busy.id } });
       }
       if (

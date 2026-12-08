@@ -33,6 +33,13 @@ export class BoatApiError extends Error implements ResponseError {
   }
 }
 
+/** Boat refused a command because its working directory does not exist. */
+export function boatCwdMissing(error: unknown): boolean {
+  return (
+    error instanceof BoatApiError && /\bcwd must be an existing directory\b/i.test(error.message)
+  );
+}
+
 export function boatResumeInProgress(error: unknown): boolean {
   return (
     error instanceof BoatApiError &&
