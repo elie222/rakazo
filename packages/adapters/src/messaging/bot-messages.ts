@@ -177,11 +177,14 @@ export function unresolvedBotError(
 /**
  * The chat a bot's message lands in. A member's private chat reaches only the same member's
  * private chat with another private bot, so neither side's conversation leaks to the other.
+ * A reply to a request the target sent from a team-chat conversation goes back to that
+ * conversation, where the target's next turn is relayed to the people who asked.
  */
 async function botMessageRoute(
   prisma: Pick<PrismaClient, "thread" | "message">,
   run: { spaceId: string; threadId: string; sourceMessageId?: string | null },
   target: { id: string; name: string; conversationMode: string; thread: { id: string } | null },
+  replyToMessageId: string | undefined,
 ): Promise<{ error: string } | { threadId: string; memberUserId: string | null }> {
   const source = await prisma.thread.findUnique({
     where: { id: run.threadId },
@@ -204,6 +207,17 @@ async function botMessageRoute(
       botId: target.id,
     });
     return { threadId, memberUserId: member };
+  }
+  if (replyToMessageId) {
+    const request = await prisma.message.findUnique({
+      where: { id: replyToMessageId },
+      select: {
+        threadId: true,
+        thread: { select: { externalConversation: { select: { botId: true } } } },
+      },
+    });
+    if (request?.thread.externalConversation?.botId === target.id)
+      return { threadId: request.threadId, memberUserId: null };
   }
   if (!target.thread) return { error: `${target.name} has no chat to deliver to` };
   return { threadId: target.thread.id, memberUserId: null };
@@ -258,7 +272,11 @@ export async function messageBot(
     return { ok: false as const, error: unresolvedBotError(candidates, sender.id) };
   }
   if (target.id === sender.id) return { ok: false as const, error: "a bot cannot message itself" };
-  const route = await botMessageRoute(deps.prisma, run, target);
+  const replyToPeer =
+    sourceContext?.fromBotId === target.id && intent !== "fyi"
+      ? sourceContext.returnToMessageId
+      : undefined;
+  const route = await botMessageRoute(deps.prisma, run, target, replyToPeer);
   if ("error" in route) return { ok: false as const, error: route.error };
   const returnFrom = options?.returnFrom;
   const returnsToSender =
@@ -291,10 +309,6 @@ export async function messageBot(
       note: `Already sent to ${target.name} in this turn; it was not sent again.`,
     }) as const;
 
-  const replyToPeer =
-    sourceContext?.fromBotId === target.id && intent !== "fyi"
-      ? sourceContext.returnToMessageId
-      : undefined;
   const outboundBlock: MessageBlock = {
     kind: "bot_message_sent",
     toBotId: target.id,

@@ -7,6 +7,7 @@ import {
   spaceToolKey,
 } from "@rakazo/contracts";
 import { BACKGROUND_HELPER_TRIGGER, isMessagingChannelRun, messagingChannelId } from "@rakazo/core";
+import type { PrismaClient } from "@rakazo/db";
 import {
   connectionListIn,
   effectiveMemoryScope,
@@ -181,6 +182,28 @@ export function tracksRoutineItemsIn(
   );
 }
 
+/**
+ * The team-chat message behind a teammate's answer that lands in that conversation: the one that
+ * woke the run that asked. A longer chain has no single message to trace, so it finds none.
+ */
+export async function teamChatRequestNonce(
+  prisma: Pick<PrismaClient, "message" | "run">,
+  sourceMessageId: string | null,
+): Promise<string | null | undefined> {
+  if (!sourceMessageId) return undefined;
+  const answer = await prisma.message.findUnique({
+    where: { id: sourceMessageId },
+    select: { replyTo: { select: { runId: true } } },
+  });
+  const askingRunId = answer?.replyTo?.runId;
+  if (!askingRunId) return undefined;
+  const asking = await prisma.run.findUnique({
+    where: { id: askingRunId },
+    select: { trigger: true, sourceMessage: { select: { clientNonce: true } } },
+  });
+  return asking?.trigger === "messaging" ? asking.sourceMessage?.clientNonce : undefined;
+}
+
 export async function loadRunRecords(
   services: RunExecutorServices,
   hold: RunHold,
@@ -320,17 +343,23 @@ export async function loadRunRecords(
     loadRunLoginRedactions(deps.prisma, deps.secretStore, run, run.id),
     loadRunCodeRedactions(deps.prisma, deps.secretStore, run, run.id),
   ]);
-  // Team chat reaches people besides the owner, so their runs get a group channel's limits.
+  // Team chat reaches people besides the owner, so their runs get a group channel's limits. A
+  // teammate's answer there is relayed to the same people the request came from.
   const conversationThread = origin?.thread ?? thread;
   const teamChatConversationId =
-    conversationRun.trigger === "messaging" ? conversationThread.externalConversationId : null;
+    conversationRun.trigger === "messaging" || run.trigger === "bot_message"
+      ? conversationThread.externalConversationId
+      : null;
   const nonOwnerChatRun =
     (isDelegatedRun(run.trigger) && !origin) ||
     messagingChannelRun ||
     (teamChatConversationId
       ? !(await teamChatRunFromOwner(deps.prisma, {
           externalConversationId: teamChatConversationId,
-          sourceClientNonce: messagingSource?.clientNonce,
+          sourceClientNonce:
+            conversationRun.trigger === "messaging"
+              ? messagingSource?.clientNonce
+              : await teamChatRequestNonce(deps.prisma, run.sourceMessageId ?? null),
         }))
       : false);
   const routineItems =

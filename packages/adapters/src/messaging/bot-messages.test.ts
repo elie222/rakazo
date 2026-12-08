@@ -41,21 +41,31 @@ function deps(
     sourceMember?: string;
     /** Whether the target is private now, when the delivery commits. */
     targetPrivateAtCommit?: boolean;
+    /** The team-chat conversation thread the replied-to request was sent from, and its bot. */
+    requestConversation?: { threadId: string; botId: string };
   } = {},
 ) {
   const enqueue = vi.fn().mockResolvedValue(undefined);
   const notify = vi.fn().mockResolvedValue(undefined);
   const messageFindUnique = vi
     .fn()
-    .mockImplementation(async (args: { where?: { threadId_clientNonce?: unknown } }) =>
-      args?.where?.threadId_clientNonce
-        ? (options.alreadyDelivered ?? null)
-        : {
-            blocks: options.hopBlocks ?? [],
-            ...(options.replyToBlocks
-              ? { replyTo: { id: "message-request", blocks: options.replyToBlocks } }
-              : {}),
-          },
+    .mockImplementation(
+      async (args: { where?: { id?: string; threadId_clientNonce?: unknown } }) =>
+        args?.where?.threadId_clientNonce
+          ? (options.alreadyDelivered ?? null)
+          : args?.where?.id === "message-request" && options.requestConversation
+            ? {
+                threadId: options.requestConversation.threadId,
+                thread: { externalConversation: { botId: options.requestConversation.botId } },
+              }
+            : {
+                threadId: "thread-target",
+                thread: { externalConversation: null },
+                blocks: options.hopBlocks ?? [],
+                ...(options.replyToBlocks
+                  ? { replyTo: { id: "message-request", blocks: options.replyToBlocks } }
+                  : {}),
+              },
     );
   const messageFindMany = vi.fn().mockResolvedValue([]);
   const tx = {
@@ -1610,6 +1620,75 @@ describe("automatic outcome return", () => {
         botOutcomeReturnedAt: null,
       },
       data: { botOutcomeReturnedAt: expect.any(Date) },
+    });
+  });
+
+  describe("from a request sent in a team-chat conversation", () => {
+    const request = {
+      kind: "bot_message_received",
+      fromBotId: "bot-target",
+      fromBotName: "Coordinator",
+      text: "research this",
+      hop: 1,
+      intent: "request",
+      returnToMessageId: "message-request",
+    };
+    const threadsWritten = (harness: ReturnType<typeof deps>) => ({
+      message: harness.tx.message.create.mock.calls.map(
+        ([args]) => (args as { data: { threadId: string } }).data.threadId,
+      ),
+      run: (harness.tx.run.create.mock.calls[0]![0] as { data: { threadId: string } }).data
+        .threadId,
+    });
+
+    // That conversation's thread relays the requester's next turn to the chat app; its main chat
+    // does not reach the people who asked.
+    it("returns the answer to that conversation, where the requester relays it", async () => {
+      const harness = deps({
+        hopBlocks: [request],
+        requestConversation: { threadId: "thread-team-chat", botId: "bot-target" },
+      });
+      await returnBotMessageOutcome(
+        harness.deps,
+        { ...run, sourceMessageId: "message-source" },
+        sender,
+        "The answer is 42.",
+      );
+      expect(threadsWritten(harness)).toEqual({
+        message: ["thread-sender", "thread-team-chat"],
+        run: "thread-team-chat",
+      });
+      expect(harness.notify).toHaveBeenCalledWith("thread-team-chat", 7);
+    });
+
+    it("returns it to the requester's own chat once that conversation moved to another bot", async () => {
+      const harness = deps({
+        hopBlocks: [request],
+        requestConversation: { threadId: "thread-team-chat", botId: "bot-other" },
+      });
+      await returnBotMessageOutcome(
+        harness.deps,
+        { ...run, sourceMessageId: "message-source" },
+        sender,
+        "The answer is 42.",
+      );
+      expect(threadsWritten(harness)).toEqual({
+        message: ["thread-sender", "thread-target"],
+        run: "thread-target",
+      });
+    });
+
+    it("starts a new exchange in the requester's own chat, not that conversation", async () => {
+      const harness = deps({
+        hopBlocks: [request],
+        requestConversation: { threadId: "thread-team-chat", botId: "bot-target" },
+      });
+      await messageBot(harness.deps, { ...run, sourceMessageId: "message-source" }, sender, {
+        bot_id: "bot-target",
+        message: "for your records",
+        intent: "fyi",
+      });
+      expect(threadsWritten(harness).run).toBe("thread-target");
     });
   });
 
