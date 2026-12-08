@@ -39,6 +39,13 @@ prop only (`control-size.ts`), so controls side by side line up:
 One `default` button per view. Destructive actions go in menus or the bottom of an edit form,
 not repeated per row.
 
+**The buttons that end a form or a record go in `FormActions`.** Its `destructive` slot holds
+Remove, Delete, Disconnect or Leave alone at the start, away from the rest. Every other button
+sits at the end with the primary last, as in a dialog footer: `[Delete] … [Cancel] [Save]`, or
+just `… [Cancel] [Save]`. In an inline confirmation ("Remove this login?") the confirming button
+is that step's primary, so it goes last with Cancel before it. Dialogs keep `DialogFooter`, which
+already orders them this way.
+
 **Destructive actions stay neutral until you reach for them.** A page lined with red text reads
 as an alarm. On ordinary pages:
 
