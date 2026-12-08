@@ -730,7 +730,9 @@ describe("send_email", () => {
       text: expect.stringContaining("| Tea |"),
       html: expect.stringContaining("<td"),
     });
-    expect(String(send.mock.calls[0]?.[0].html)).not.toContain("hunter2-secret");
+    const html = send.mock.calls[0]?.[0].html;
+    expect(html).toContain("</body>");
+    expect(html).not.toContain("hunter2-secret");
   });
 
   it("keeps a secret spelled with character references out of the HTML part", async () => {
@@ -743,7 +745,9 @@ describe("send_email", () => {
       markdown: true,
     });
 
-    expect(String(send.mock.calls[0]?.[0].html)).not.toContain("hunter2-secret");
+    const html = send.mock.calls[0]?.[0].html;
+    expect(html).toContain("</body>");
+    expect(html).not.toContain("hunter2-secret");
   });
 
   it("drops a link that redaction leaves without a web or mail address", async () => {
@@ -756,7 +760,9 @@ describe("send_email", () => {
       markdown: true,
     });
 
-    expect(String(send.mock.calls[0]?.[0].html)).not.toContain("<a ");
+    const html = send.mock.calls[0]?.[0].html;
+    expect(html).toContain("site");
+    expect(html).not.toContain("<a ");
   });
 
   it("refuses formatted email that would show a secret split by formatting", async () => {

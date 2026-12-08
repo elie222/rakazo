@@ -362,8 +362,9 @@ async function sendEmail(ctx: RunContext, call: ToolCall) {
         redact: (value) => redactSecrets(value, ctx.secrets),
         maxChars: SEND_HTML_MAX_CONTENT_CHARS,
       });
-    } catch {
+    } catch (error) {
       // Markdown nested deeply enough overflows the renderer's stack.
+      if (!(error instanceof RangeError)) throw error;
       return call.finish({ error: "This email can't be formatted. Simplify its Markdown." });
     }
     if (!formatted) {
