@@ -112,6 +112,38 @@ describe("deleting a shared memory document", () => {
   });
 });
 
+describe("reading the memory archive", () => {
+  it("reads member, bot, and shared archives and redacts secrets", async () => {
+    const memory = {
+      read: vi.fn(async ({ scope }: { scope: string }) => ({
+        documents:
+          scope === "bot"
+            ? [{ content: "Old broker Vega Freight (VF-2026-Q3) secret-token-123." }]
+            : scope === "user"
+              ? [{ content: "Ended shared rule." }]
+              : [{ content: "Ended private note." }],
+      })),
+    };
+    const ctx = {
+      bot: { id: "bot-1" },
+      context: { spaceId: "space-1" },
+      deps: { memory },
+      privateMemberUserId: "member-1",
+      secrets: ["secret-token-123"],
+    };
+    const result = await memoryTools.read_memory_archive!(
+      ctx as never,
+      { args: {}, finish: (value: unknown) => value } as never,
+    );
+    expect(result).toMatchObject({
+      content: expect.stringContaining("VF-2026-Q3"),
+    });
+    expect((result as { content: string }).content).toContain("Ended private note.");
+    expect((result as { content: string }).content).toContain("Ended shared rule.");
+    expect((result as { content: string }).content).not.toContain("secret-token-123");
+  });
+});
+
 describe("remembering in another private memory document", () => {
   const remember = (args: Record<string, unknown>, documents: unknown[]) => {
     const memory = {

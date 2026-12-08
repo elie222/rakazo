@@ -207,6 +207,21 @@ export const memoryTools: ConnectorTool[] = [
       required: ["messageId"],
     },
   },
+  {
+    name: "read_memory_archive",
+    description:
+      "Read ended or archived memory entries (past arrangements, expired rules, old records) when the user asks about the past. Archived entries are no longer active; never treat them as current rules. Pass query to filter by keywords, or omit it to read the archive.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        query: {
+          type: "string",
+          maxLength: 500,
+          description: "Optional keywords to filter archived entries.",
+        },
+      },
+    },
+  },
   // Semantic-memory tools: exposed by selectMemoryTools() only when a
   // Space memory provider is configured (`remember` stays), and
   // forget_memory/reflect_memory only when that provider can forget/reflect.

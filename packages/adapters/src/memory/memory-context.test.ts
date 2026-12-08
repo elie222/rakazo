@@ -1,6 +1,6 @@
 import type { AdapterContext, MemorySnapshot, MemoryStore } from "@rakazo/adapter-kit";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { loadAgentMemoryContext } from "./memory-context.js";
+import { loadAgentMemory, loadAgentMemoryContext } from "./memory-context.js";
 import { agentMemoryMaxBytes, buildAgentMemoryPrompt } from "./memory-context.prompt.js";
 
 const context: AdapterContext = {
@@ -222,6 +222,50 @@ describe("agent memory context", () => {
     await expect(
       loadAgentMemoryContext(storeWith(read), "bot-1", context),
     ).resolves.toBeUndefined();
+  });
+
+  it("reports hasArchive when an archive already exists or an entry is archived during load", async () => {
+    const empty = storeWith(vi.fn(async () => snapshot([])));
+    await expect(
+      loadAgentMemory(empty, "bot-1", context, { today: "2026-03-20" }),
+    ).resolves.toEqual({
+      text: undefined,
+      hasArchive: false,
+    });
+
+    const withExisting = storeWith(
+      vi.fn(async ({ scope }: { scope: string }) =>
+        snapshot(
+          scope === "bot"
+            ? [document("arch", "ARCHIVE.md", "Ended rule.\n", 1, "2026-03-01T00:00:00.000Z")]
+            : [],
+        ),
+      ),
+    );
+    await expect(
+      loadAgentMemory(withExisting, "bot-1", context, { today: "2026-03-20" }),
+    ).resolves.toEqual({ text: undefined, hasArchive: true });
+
+    const archivingNow = storeWith(
+      vi.fn(async ({ scope }: { scope: string }) =>
+        snapshot(
+          scope === "bot"
+            ? [
+                document(
+                  "mem",
+                  "MEMORY.md",
+                  "Pause sends. (saved 2026-03-01, ends 2026-03-10)\n",
+                  1,
+                  "2026-03-01T00:00:00.000Z",
+                ),
+              ]
+            : [],
+        ),
+      ),
+    );
+    await expect(
+      loadAgentMemory(archivingNow, "bot-1", context, { today: "2026-03-20" }),
+    ).resolves.toMatchObject({ hasArchive: true });
   });
 });
 

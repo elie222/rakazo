@@ -3,6 +3,7 @@ import {
   HistoryReadInputSchema,
   HistorySearchInputSchema,
   isDeletableMemoryDocument,
+  MEMORY_ARCHIVE_PATH,
   MEMORY_INDEX_PATH,
   MEMORY_SUGGESTION_MAX_LENGTH,
 } from "@rakazo/contracts";
@@ -28,7 +29,7 @@ import {
   TEAM_LEARNING_TOO_MANY_PENDING,
   teamLearningTooLong,
 } from "../../memory/memory-suggestions.prompt.js";
-import { editMemory } from "../../memory/memory-tools.js";
+import { editMemory, readMemoryArchiveEntries } from "../../memory/memory-tools.js";
 import { MAX_RECALLED_MEMORIES } from "../../runtime/context/history-compaction.prompt.js";
 import { RememberInputSchema } from "../../tools/builtin-conversation.tool-definition.js";
 import type { RunContext } from "../assembly/run-context.js";
@@ -220,6 +221,36 @@ export const memoryTools: ToolHandlers = {
     );
     if (!removed) return call.finish({ error: `${path} was already deleted.` });
     return call.finish({ ok: true, path: doc.path });
+  },
+  async read_memory_archive(ctx, call) {
+    const { deps, bot, context } = ctx;
+    const query = typeof call.args.query === "string" ? call.args.query.trim() : undefined;
+    const member = ctx.privateMemberUserId;
+    const [memberArchive, botArchive, sharedArchive] = await Promise.all([
+      member
+        ? deps.memory.read(
+            { scope: "member", botId: bot.id, memberUserId: member, path: MEMORY_ARCHIVE_PATH },
+            context,
+          )
+        : { documents: [] },
+      deps.memory.read({ scope: "bot", botId: bot.id, path: MEMORY_ARCHIVE_PATH }, context),
+      deps.memory.read({ scope: "user", path: MEMORY_ARCHIVE_PATH }, context),
+    ]);
+    const result = readMemoryArchiveEntries(
+      [
+        ...(memberArchive.documents[0]
+          ? [{ scope: "member" as const, content: memberArchive.documents[0].content }]
+          : []),
+        ...(botArchive.documents[0]
+          ? [{ scope: "bot" as const, content: botArchive.documents[0].content }]
+          : []),
+        ...(sharedArchive.documents[0]
+          ? [{ scope: "user" as const, content: sharedArchive.documents[0].content }]
+          : []),
+      ],
+      query,
+    );
+    return call.finish(redactConnectorPayload(result, ctx.secrets));
   },
   /**
    * Shared memory stays closed to a private chat's member; general know-how they teach waits here

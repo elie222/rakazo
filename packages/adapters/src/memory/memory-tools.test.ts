@@ -4,7 +4,12 @@ import type { RunContext } from "../runs/assembly/run-context.js";
 import type { ToolCall } from "../runs/tools/run-tool-gate.js";
 import { memoryTools } from "../runs/tools/run-tools-memory.js";
 import { builtinAgentTools } from "../tools/builtin.tool-definition.js";
-import { appendMemoryFact, editMemory, selectMemoryTools } from "./memory-tools.js";
+import {
+  appendMemoryFact,
+  editMemory,
+  readMemoryArchiveEntries,
+  selectMemoryTools,
+} from "./memory-tools.js";
 
 function tool(name: string): ConnectorTool {
   return { name, description: name, inputSchema: { type: "object", properties: {} } };
@@ -370,5 +375,51 @@ describe("editMemory", () => {
         error: expect.stringContaining("over the 4096-byte limit"),
       });
     });
+  });
+});
+
+describe("readMemoryArchiveEntries", () => {
+  const botArchive = [
+    "# Archive",
+    "",
+    "## Q3 Customs",
+    "2026-07-01 to 2026-09-30: temporary broker Vega Freight Iberia under VF-2026-Q3.",
+    "2026-08-05: port pass at Algeciras ended 2026-09-15.",
+  ].join("\n");
+
+  it("returns all non-empty archives when query is omitted", () => {
+    const result = readMemoryArchiveEntries([
+      { scope: "bot", content: botArchive },
+      { scope: "user", content: "Old shared rule." },
+    ]);
+    expect(result.truncated).toBeUndefined();
+    expect(result.content).toContain("## Your archive");
+    expect(result.content).toContain("VF-2026-Q3");
+    expect(result.content).toContain("## Shared archive\nOld shared rule.");
+  });
+
+  it("filters entries by keywords and matches section headings", () => {
+    const result = readMemoryArchiveEntries(
+      [{ scope: "bot", content: botArchive }],
+      "customs VF-2026-Q3",
+    );
+    expect(result.content).toContain("Vega Freight Iberia");
+    expect(result.content).not.toContain("Algeciras");
+  });
+
+  it("tells the caller to retry without a query when nothing matches", () => {
+    const result = readMemoryArchiveEntries([{ scope: "bot", content: botArchive }], "unmatched");
+    expect(result.content).toBe("");
+    expect(result.note).toContain("without a query");
+  });
+
+  it("truncates oversized archives and marks them truncated", () => {
+    const result = readMemoryArchiveEntries(
+      [{ scope: "bot", content: "x".repeat(500) }],
+      undefined,
+      100,
+    );
+    expect(result.truncated).toBe(true);
+    expect(Buffer.byteLength(result.content, "utf8")).toBeLessThanOrEqual(100);
   });
 });

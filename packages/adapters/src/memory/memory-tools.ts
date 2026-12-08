@@ -1,5 +1,5 @@
 import type { ConnectorTool } from "@rakazo/adapter-kit";
-import { byteLength, unescapePromptData } from "@rakazo/core";
+import { byteLength, truncateUtf8, unescapePromptData } from "@rakazo/core";
 import { botMemoryMaxBytes } from "@rakazo/core/node/bot-memory-limit";
 import type { z } from "zod";
 import type { RememberInputSchema } from "../tools/builtin-conversation.tool-definition.js";
@@ -193,4 +193,88 @@ function entriesOf(content: string): string[] {
     .replace(/\r\n/g, "\n")
     .split("\n")
     .filter((line) => line.trim());
+}
+
+const ARCHIVE_SCOPE_LABELS = {
+  member: "Private archive with this member",
+  bot: "Your archive",
+  user: "Shared archive",
+} as const;
+const MEMORY_ARCHIVE_MAX_BYTES = 8_000;
+const ARCHIVE_INACTIVE_NOTE = "These entries are archived/ended and no longer active.";
+
+type MemoryArchiveDocument = {
+  scope: "member" | "bot" | "user";
+  content: string;
+};
+
+/**
+ * Formats archived memory entries for read_memory_archive, optionally filtered by keywords.
+ * Archived entries are kept out of the prompt so they are never mistaken for active rules.
+ */
+export function readMemoryArchiveEntries(
+  archives: readonly MemoryArchiveDocument[],
+  query?: string,
+  maxBytes = MEMORY_ARCHIVE_MAX_BYTES,
+): { content: string; truncated?: boolean; note: string } {
+  const nonEmpty = archives
+    .map((doc) => ({ scope: doc.scope, content: doc.content.trim() }))
+    .filter((doc) => doc.content.length > 0);
+  if (!nonEmpty.length) {
+    return { content: "", note: "The memory archive is empty." };
+  }
+  const tokens = [...new Set((query ?? "").toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [])];
+  if (!tokens.length) {
+    const full = nonEmpty
+      .map((doc) => `## ${ARCHIVE_SCOPE_LABELS[doc.scope]}\n${doc.content}`)
+      .join("\n\n");
+    const clipped = truncateUtf8(full, maxBytes, "end");
+    return clipped === full
+      ? { content: full, note: ARCHIVE_INACTIVE_NOTE }
+      : {
+          content: clipped,
+          truncated: true,
+          note: `${ARCHIVE_INACTIVE_NOTE} Results were truncated; pass a query to narrow them.`,
+        };
+  }
+  const scored: Array<{ scope: MemoryArchiveDocument["scope"]; entry: string; score: number }> = [];
+  for (const doc of nonEmpty) {
+    let heading = "";
+    for (const rawLine of doc.content.replace(/\r\n/g, "\n").split("\n")) {
+      const line = rawLine.trim();
+      if (!line) continue;
+      if (line.startsWith("#")) {
+        heading = line;
+        continue;
+      }
+      const haystack = `${heading}\n${line}`.toLowerCase();
+      const score = tokens.filter((token) => haystack.includes(token)).length;
+      if (score > 0) scored.push({ scope: doc.scope, entry: line, score });
+    }
+  }
+  if (!scored.length) {
+    return {
+      content: "",
+      note: "No archived entries matched that query. Call read_memory_archive without a query to read the archive.",
+    };
+  }
+  const exact = scored.filter((item) => item.score === tokens.length);
+  const chosen = exact.length ? exact : scored.sort((a, b) => b.score - a.score);
+  const grouped = new Map<MemoryArchiveDocument["scope"], string[]>();
+  for (const item of chosen) {
+    const list = grouped.get(item.scope) ?? [];
+    list.push(item.entry);
+    grouped.set(item.scope, list);
+  }
+  const full = [...grouped.entries()]
+    .map(([scope, entries]) => `## ${ARCHIVE_SCOPE_LABELS[scope]}\n${entries.join("\n")}`)
+    .join("\n\n");
+  const clipped = truncateUtf8(full, maxBytes, "end");
+  return clipped === full
+    ? { content: full, note: ARCHIVE_INACTIVE_NOTE }
+    : {
+        content: clipped,
+        truncated: true,
+        note: `${ARCHIVE_INACTIVE_NOTE} Results were truncated; pass a narrower query.`,
+      };
 }
