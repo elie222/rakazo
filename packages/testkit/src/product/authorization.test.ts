@@ -737,15 +737,6 @@ describeWithDatabase("API authorization and resource isolation", () => {
         "mail/labels/setOnThread",
         { mailboxId: "missing-bot", threadId: "missing-thread", labelIds: [] },
       ],
-      [
-        "mail/respondApproval",
-        {
-          runId: "missing-run",
-          threadId: "missing-thread",
-          messageId: "missing-message",
-          decision: "deny",
-        },
-      ],
       ["pages/ask"],
       ["usage/list"],
       ["usage/summary"],

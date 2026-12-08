@@ -1,6 +1,6 @@
 import { MenuView } from "@expo/ui/community/menu";
 import { useLingui } from "@lingui/react/macro";
-import type { MailApprovalItemDto, MailFolderView, MailThreadSummaryDto } from "@rakazo/contracts";
+import type { MailFolderView, MailThreadSummaryDto } from "@rakazo/contracts";
 import { MAIL_FOLDERS } from "@rakazo/contracts";
 import { Stack, useIsFocused } from "expo-router";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -146,20 +146,8 @@ export default function MailScreen() {
     onFailed: (cause) => Alert.alert(t`Mail`, errorText(cause, t`Could not send reply`)),
   });
 
-  const respondApproval = useSave({
-    save: async (
-      input: { runId: string; threadId: string; messageId: string; decision: "allow" | "deny" },
-      send,
-    ) => {
-      await send("mail/respondApproval", input);
-    },
-    stale: [threadsRead.queryKey],
-    onFailed: (cause) => Alert.alert(t`Mail`, errorText(cause, t`Could not update approval`)),
-  });
-
   const folderLabels: Record<MailFolderView, string> = {
     inbox: t`Inbox`,
-    needs_approval: t`Needs approval`,
     unread: t`Unread`,
     sent: t`Sent`,
     archived: t`Archived`,
@@ -291,39 +279,6 @@ export default function MailScreen() {
     }
   }
 
-  function openApproval(item: MailApprovalItemDto) {
-    if (!item.messageId) return;
-    const messageId = item.messageId;
-    const headers = [
-      `${t`To:`} ${item.to.join(", ")}`,
-      ...(item.cc.length > 0 ? [`${t`Cc:`} ${item.cc.join(", ")}`] : []),
-    ].join("\n");
-    Alert.alert(item.subject || t`(No subject)`, `${headers}\n\n${item.text}`, [
-      {
-        text: t`Discard`,
-        style: "destructive",
-        onPress: () =>
-          respondApproval.run({
-            runId: item.runId,
-            threadId: item.threadId,
-            messageId,
-            decision: "deny",
-          }),
-      },
-      {
-        text: t`Send`,
-        onPress: () =>
-          respondApproval.run({
-            runId: item.runId,
-            threadId: item.threadId,
-            messageId,
-            decision: "allow",
-          }),
-      },
-      { text: t`Cancel`, style: "cancel" },
-    ]);
-  }
-
   if (mailboxesQuery.isPending && !mailboxesQuery.data) {
     return (
       <View style={styles.center}>
@@ -427,8 +382,6 @@ export default function MailScreen() {
   }
 
   const threads = threadsQuery.data?.threads ?? [];
-  const approvals = threadsQuery.data?.approvals ?? [];
-
   return (
     <View style={[styles.screen, sideInsets]}>
       {readerHeaderBack}
@@ -440,35 +393,6 @@ export default function MailScreen() {
         <LoadFailure
           message={errorText(threadsQuery.error, t`Couldn't load mail`)}
           onRetry={() => void threadsQuery.refetch()}
-        />
-      ) : folder === "needs_approval" ? (
-        <FlatList
-          data={approvals}
-          keyExtractor={(item) => item.effectId}
-          refreshControl={
-            <RefreshControl refreshing={refreshing} onRefresh={() => void handleRefresh()} />
-          }
-          ListEmptyComponent={
-            <View style={styles.emptyList}>
-              <Text style={styles.emptyTitle}>{t`Nothing waiting for approval`}</Text>
-            </View>
-          }
-          renderItem={({ item }) => (
-            <Pressable onPress={() => openApproval(item)} style={styles.threadRow}>
-              <View style={styles.rowBetween}>
-                <Text style={styles.senderName} numberOfLines={1}>
-                  {item.to.join(", ") || item.botName}
-                </Text>
-                <Text style={styles.timestamp}>{formatMailTime(item.createdAt)}</Text>
-              </View>
-              <Text style={styles.subjectLine} numberOfLines={1}>
-                {item.subject || t`(No subject)`}
-              </Text>
-              <Text style={styles.snippet} numberOfLines={2}>
-                {item.text}
-              </Text>
-            </Pressable>
-          )}
         />
       ) : (
         <FlatList

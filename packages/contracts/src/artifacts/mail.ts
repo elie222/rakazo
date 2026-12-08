@@ -2,7 +2,7 @@ import * as z from "zod";
 import { BotEmailRecipientSchema } from "../bots/bot-email.js";
 import { Id } from "../ids.js";
 
-export const MAIL_FOLDERS = ["inbox", "needs_approval", "unread", "sent", "archived"] as const;
+export const MAIL_FOLDERS = ["inbox", "unread", "sent", "archived"] as const;
 const MailFolderSchema = z.enum(MAIL_FOLDERS);
 export type MailFolderView = z.infer<typeof MailFolderSchema>;
 
@@ -85,24 +85,6 @@ export const MailThreadDetailSchema = z.object({
 });
 export type MailThreadDetailDto = z.infer<typeof MailThreadDetailSchema>;
 
-const MailApprovalItemSchema = z.object({
-  effectId: Id,
-  runId: Id,
-  threadId: Id,
-  messageId: Id.nullable(),
-  mailboxId: Id,
-  botName: z.string(),
-  botColor: z.string().optional(),
-  botAvatarSet: z.string().optional(),
-  to: z.array(z.string()),
-  cc: z.array(z.string()),
-  subject: z.string(),
-  text: z.string(),
-  inReplyToMessageId: z.string().optional(),
-  createdAt: z.string(),
-});
-export type MailApprovalItemDto = z.infer<typeof MailApprovalItemSchema>;
-
 export const ListMailThreadsInput = z.object({
   mailboxId: Id.optional(),
   folder: MailFolderSchema.default("inbox"),
@@ -114,7 +96,6 @@ export type ListMailThreadsInput = z.infer<typeof ListMailThreadsInput>;
 
 export const ListMailThreadsOutput = z.object({
   threads: z.array(MailThreadSummarySchema),
-  approvals: z.array(MailApprovalItemSchema),
 });
 export type ListMailThreadsOutput = z.infer<typeof ListMailThreadsOutput>;
 
@@ -176,11 +157,3 @@ export const SetMailThreadLabelsInput = z.object({
   labelIds: z.array(Id).max(50),
 });
 export type SetMailThreadLabelsInput = z.infer<typeof SetMailThreadLabelsInput>;
-
-export const RespondMailApprovalInput = z.object({
-  runId: Id,
-  threadId: Id,
-  messageId: Id,
-  decision: z.enum(["allow", "deny"]),
-});
-export type RespondMailApprovalInput = z.infer<typeof RespondMailApprovalInput>;

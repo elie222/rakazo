@@ -27,13 +27,11 @@ import {
   OptionSelect,
   SectionHeading,
   Spinner,
-  toast,
 } from "@rakazo/ui-web";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Archive,
   Check,
-  Clock,
   Columns2,
   Inbox,
   Mail as MailIcon,
@@ -61,7 +59,7 @@ import { useEventListener } from "../../lib/use-event-listener";
 import { useAppRail } from "../shell/app-rail";
 import type { MailLayoutMode } from "./mail/MailThreadList";
 import { MailThreadList } from "./mail/MailThreadList";
-import { ApprovalViewer, ComposeMailDialog, ThreadViewer } from "./mail/MailViewers";
+import { ComposeMailDialog, ThreadViewer } from "./mail/MailViewers";
 
 const MAIL_LAYOUT_STORAGE_KEY = "rakazo:mail:layout";
 const MAIL_SIDEBAR_STORAGE_KEY = "rakazo:mail:sidebar-collapsed";
@@ -100,7 +98,6 @@ export function MailPage() {
   const [search, setSearch] = useState("");
   const [selectedThreadId, setSelectedThreadId] = useState<string | null>(null);
   const [selectedThreadMailboxId, setSelectedThreadMailboxId] = useState<string | null>(null);
-  const [selectedApprovalId, setSelectedApprovalId] = useState<string | null>(null);
   const [focusedIndex, setFocusedIndex] = useState(0);
   const [layoutMode, setLayoutMode] = useState<MailLayoutMode>(readStoredLayout);
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(readStoredSidebarCollapsed);
@@ -159,7 +156,7 @@ export function MailPage() {
       input: {
         ...(activeMailboxId ? { mailboxId: activeMailboxId } : {}),
         folder,
-        ...(selectedLabelId && folder !== "needs_approval" ? { labelId: selectedLabelId } : {}),
+        ...(selectedLabelId ? { labelId: selectedLabelId } : {}),
         ...(search.trim() ? { search: search.trim() } : {}),
       },
     }),
@@ -167,7 +164,6 @@ export function MailPage() {
   });
 
   const threads = threadsQuery.data?.threads ?? [];
-  const approvals = threadsQuery.data?.approvals ?? [];
 
   const activeThreadMailboxId = selectedThreadMailboxId ?? activeMailboxId;
   const threadDetailQuery = useQuery({
@@ -177,14 +173,8 @@ export function MailPage() {
         threadId: selectedThreadId ?? "",
       },
     }),
-    enabled:
-      Boolean(activeThreadMailboxId) && Boolean(selectedThreadId) && folder !== "needs_approval",
+    enabled: Boolean(activeThreadMailboxId) && Boolean(selectedThreadId),
   });
-
-  const selectedApproval =
-    folder === "needs_approval" && selectedApprovalId
-      ? (approvals.find((a) => a.effectId === selectedApprovalId) ?? null)
-      : null;
 
   useEffect(
     () =>
@@ -244,19 +234,6 @@ export function MailPage() {
     onSaved: () => invalidateMail(),
   });
 
-  const approvalRespond = useSave({
-    save: (
-      input: { runId: string; threadId: string; messageId: string; decision: "allow" | "deny" },
-      client,
-    ) => client.mail.respondApproval(input),
-    failed: t`Couldn't update approval`,
-    onSaved: (_, input) => {
-      toast.success(input.decision === "allow" ? t`Email approved` : t`Email discarded`);
-      setSelectedApprovalId(null);
-      invalidateMail();
-    },
-  });
-
   const selectThread = (summary: MailThreadSummaryDto) => {
     setSelectedThreadId(summary.id);
     setSelectedThreadMailboxId(summary.mailboxId);
@@ -274,16 +251,13 @@ export function MailPage() {
     setFolder(next);
     setSelectedLabelId(null);
     setSelectedThreadId(null);
-    setSelectedApprovalId(null);
     setFocusedIndex(0);
   };
 
-  const listCount = folder === "needs_approval" ? approvals.length : threads.length;
+  const listCount = threads.length;
   const clampedFocusIndex = listCount > 0 ? Math.min(focusedIndex, listCount - 1) : -1;
 
-  const hasSelection =
-    (folder === "needs_approval" && Boolean(selectedApproval)) ||
-    (folder !== "needs_approval" && Boolean(selectedThreadId));
+  const hasSelection = Boolean(selectedThreadId);
 
   const showDetailFullScreen = layoutMode === "list" && hasSelection;
 
@@ -322,18 +296,17 @@ export function MailPage() {
         if (hasSelection) {
           event.preventDefault();
           setSelectedThreadId(null);
-          setSelectedApprovalId(null);
         }
         return;
       }
 
-      if (event.key === "r" && selectedThreadId && folder !== "needs_approval") {
+      if (event.key === "r" && selectedThreadId) {
         event.preventDefault();
         replyInputRef.current?.focus();
         return;
       }
 
-      if (event.key === "e" && folder !== "needs_approval") {
+      if (event.key === "e") {
         const openDetail = selectedThreadId ? threadDetailQuery.data : null;
         if (openDetail) {
           const lastMsg = openDetail.messages[openDetail.messages.length - 1];
@@ -378,13 +351,8 @@ export function MailPage() {
       if (event.key === "Enter" || event.key === "o") {
         if (clampedFocusIndex < 0) return;
         event.preventDefault();
-        if (folder === "needs_approval") {
-          const item = approvals[clampedFocusIndex];
-          if (item) setSelectedApprovalId(item.effectId);
-        } else {
-          const item = threads[clampedFocusIndex];
-          if (item) selectThread(item);
-        }
+        const item = threads[clampedFocusIndex];
+        if (item) selectThread(item);
       }
     },
   );
@@ -395,11 +363,6 @@ export function MailPage() {
         label: t`Inbox`,
         icon: Inbox,
         badge: activeMailbox?.unreadCount || undefined,
-      },
-      needs_approval: {
-        label: t`Needs approval`,
-        icon: Clock,
-        badge: approvals.length || undefined,
       },
       unread: { label: t`Unread`, icon: MailOpen },
       sent: { label: t`Sent`, icon: Send },
@@ -550,7 +513,6 @@ export function MailPage() {
                       <button
                         type="button"
                         onClick={() => {
-                          if (folder === "needs_approval") setFolder("inbox");
                           setSelectedLabelId(active ? null : label.id);
                           setSelectedThreadId(null);
                           setFocusedIndex(0);
@@ -709,24 +671,17 @@ export function MailPage() {
 
               <div className="flex-1 overflow-y-auto">
                 <MailThreadList
-                  folder={folder}
                   layoutMode={layoutMode}
                   isPending={threadsQuery.isPending}
                   isError={threadsQuery.isError}
                   error={threadsQuery.error}
                   threads={threads}
-                  approvals={approvals}
                   labelById={labelById}
                   selectedThreadId={selectedThreadId}
-                  selectedApprovalId={selectedApproval?.effectId ?? null}
                   focusedIndex={clampedFocusIndex}
                   onSelectThread={(thread, idx) => {
                     setFocusedIndex(idx);
                     selectThread(thread);
-                  }}
-                  onSelectApproval={(approval, idx) => {
-                    setFocusedIndex(idx);
-                    setSelectedApprovalId(approval.effectId);
                   }}
                   onToggleArchive={(item) => {
                     stateMutation.run({
@@ -755,28 +710,7 @@ export function MailPage() {
                 hasSelection ? "flex" : "hidden md:flex"
               }`}
             >
-              {folder === "needs_approval" ? (
-                selectedApproval ? (
-                  <ApprovalViewer
-                    approval={selectedApproval}
-                    pending={approvalRespond.pending}
-                    onBack={() => setSelectedApprovalId(null)}
-                    onDecision={(decision) => {
-                      if (!selectedApproval.messageId) return;
-                      approvalRespond.run({
-                        runId: selectedApproval.runId,
-                        threadId: selectedApproval.threadId,
-                        messageId: selectedApproval.messageId,
-                        decision,
-                      });
-                    }}
-                  />
-                ) : (
-                  <div className="flex flex-1 items-center justify-center p-6 text-body-sm text-muted-foreground">
-                    <Trans>Select an email to review</Trans>
-                  </div>
-                )
-              ) : selectedThreadId && threadDetailQuery.isPending ? (
+              {selectedThreadId && threadDetailQuery.isPending ? (
                 <div className="flex flex-1 items-center justify-center">
                   <Spinner />
                 </div>

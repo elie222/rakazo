@@ -1,10 +1,5 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import type {
-  MailApprovalItemDto,
-  MailFolderView,
-  MailLabelDto,
-  MailThreadSummaryDto,
-} from "@rakazo/contracts";
+import type { MailLabelDto, MailThreadSummaryDto } from "@rakazo/contracts";
 import {
   Badge,
   Button,
@@ -15,14 +10,7 @@ import {
   EmptyTitle,
   Spinner,
 } from "@rakazo/ui-web";
-import {
-  Archive,
-  ArchiveRestore,
-  Clock,
-  Mail as MailIcon,
-  MailOpen,
-  Paperclip,
-} from "lucide-react";
+import { Archive, ArchiveRestore, Mail as MailIcon, MailOpen, Paperclip } from "lucide-react";
 import { IconTooltip } from "../../../components/IconTooltip";
 import { Notice } from "../../../components/Notice";
 import { errorText } from "../../../lib/query/user-error";
@@ -31,35 +19,27 @@ import { formatMailTimestamp } from "./MailViewers";
 export type MailLayoutMode = "list" | "split";
 
 export function MailThreadList({
-  folder,
   layoutMode,
   isPending,
   isError,
   error,
   threads,
-  approvals,
   labelById,
   selectedThreadId,
-  selectedApprovalId,
   focusedIndex,
   onSelectThread,
-  onSelectApproval,
   onToggleArchive,
   onToggleRead,
 }: {
-  folder: MailFolderView;
   layoutMode: MailLayoutMode;
   isPending: boolean;
   isError: boolean;
   error: unknown;
   threads: MailThreadSummaryDto[];
-  approvals: MailApprovalItemDto[];
   labelById: Map<string, MailLabelDto>;
   selectedThreadId: string | null;
-  selectedApprovalId: string | null;
   focusedIndex: number;
   onSelectThread: (thread: MailThreadSummaryDto, index: number) => void;
-  onSelectApproval: (approval: MailApprovalItemDto, index: number) => void;
   onToggleArchive: (thread: MailThreadSummaryDto) => void;
   onToggleRead: (thread: MailThreadSummaryDto) => void;
 }) {
@@ -78,85 +58,6 @@ export function MailThreadList({
       <div className="p-4">
         <Notice tone="error">{errorText(error, t`Couldn't load mail`)}</Notice>
       </div>
-    );
-  }
-
-  if (folder === "needs_approval") {
-    if (approvals.length === 0) {
-      return (
-        <div className="p-6">
-          <Empty>
-            <EmptyHeader>
-              <EmptyMedia variant="icon">
-                <Clock className="size-5" />
-              </EmptyMedia>
-              <EmptyTitle>
-                <Trans>Nothing waiting for approval</Trans>
-              </EmptyTitle>
-              <EmptyDescription>
-                <Trans>Outgoing emails that require your approval appear here.</Trans>
-              </EmptyDescription>
-            </EmptyHeader>
-          </Empty>
-        </div>
-      );
-    }
-
-    return (
-      <ul className="divide-y divide-border">
-        {approvals.map((item, idx) => {
-          const selected = selectedApprovalId === item.effectId;
-          const focused = focusedIndex === idx;
-          return (
-            <li key={item.effectId}>
-              <button
-                type="button"
-                onClick={() => onSelectApproval(item, idx)}
-                className={`flex w-full text-start transition-colors duration-150 ${
-                  layoutMode === "list"
-                    ? "items-center gap-4 px-4 py-2.5"
-                    : "flex-col gap-1 px-4 py-3"
-                } ${selected ? "bg-accent" : focused ? "bg-accent/60" : "hover:bg-accent/50"}`}
-              >
-                {layoutMode === "list" ? (
-                  <>
-                    <span className="w-44 shrink-0 truncate text-body-sm font-medium text-foreground">
-                      {item.to.join(", ") || item.botName}
-                    </span>
-                    <div className="flex min-w-0 flex-1 items-baseline gap-2">
-                      <span className="shrink-0 truncate text-body-sm font-medium text-foreground">
-                        {item.subject || t`(No subject)`}
-                      </span>
-                      <span className="min-w-0 truncate text-body-sm text-muted-foreground">
-                        — {item.text}
-                      </span>
-                    </div>
-                    <Badge variant="secondary">{item.botName}</Badge>
-                    <span className="shrink-0 text-caption tabular-nums text-muted-foreground">
-                      {formatMailTimestamp(item.createdAt)}
-                    </span>
-                  </>
-                ) : (
-                  <>
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="truncate text-body-sm font-medium text-foreground">
-                        {item.to.join(", ") || item.botName}
-                      </span>
-                      <span className="shrink-0 text-caption tabular-nums text-muted-foreground">
-                        {formatMailTimestamp(item.createdAt)}
-                      </span>
-                    </div>
-                    <p className="truncate text-body-sm text-foreground">
-                      {item.subject || t`(No subject)`}
-                    </p>
-                    <p className="line-clamp-2 text-label text-muted-foreground">{item.text}</p>
-                  </>
-                )}
-              </button>
-            </li>
-          );
-        })}
-      </ul>
     );
   }
 

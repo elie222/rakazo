@@ -1,10 +1,5 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import type {
-  MailApprovalItemDto,
-  MailLabelDto,
-  MailMailboxDto,
-  MailThreadDetailDto,
-} from "@rakazo/contracts";
+import type { MailLabelDto, MailMailboxDto, MailThreadDetailDto } from "@rakazo/contracts";
 import {
   Badge,
   Button,
@@ -34,7 +29,6 @@ import {
   Paperclip,
   Send,
   Tag,
-  X,
 } from "lucide-react";
 import type { RefObject } from "react";
 import { useEffect, useState } from "react";
@@ -66,84 +60,6 @@ function parseRecipientInput(raw: string): string[] {
     .split(/[,;\s]+/)
     .map((entry) => entry.trim())
     .filter(Boolean);
-}
-
-export function ApprovalViewer({
-  approval,
-  pending,
-  onBack,
-  onDecision,
-}: {
-  approval: MailApprovalItemDto;
-  pending: boolean;
-  onBack: () => void;
-  onDecision: (decision: "allow" | "deny") => void;
-}) {
-  const { t } = useLingui();
-  return (
-    <div className="flex h-full flex-col">
-      <header className="flex items-center justify-between gap-3 border-b border-border px-6 py-4">
-        <div className="flex min-w-0 items-center gap-2">
-          <IconTooltip label={t`Back (Esc)`}>
-            <Button variant="ghost" size="icon" aria-label={t`Back`} onClick={onBack}>
-              <ArrowLeft className="size-4" />
-            </Button>
-          </IconTooltip>
-          <SectionHeading variant="heading" className="truncate">
-            {approval.subject || t`(No subject)`}
-          </SectionHeading>
-        </div>
-        <div className="flex shrink-0 items-center gap-2">
-          <Button
-            variant="destructive-secondary"
-            size="sm"
-            disabled={pending || !approval.messageId}
-            onClick={() => onDecision("deny")}
-          >
-            <X className="size-3.5" data-icon="inline-start" />
-            <Trans>Discard</Trans>
-          </Button>
-          <Button
-            size="sm"
-            disabled={pending || !approval.messageId}
-            onClick={() => onDecision("allow")}
-          >
-            <Send className="size-3.5" data-icon="inline-start" />
-            <Trans>Send</Trans>
-          </Button>
-        </div>
-      </header>
-      <div className="flex-1 overflow-y-auto p-6">
-        <div className="mx-auto max-w-2xl space-y-4 rounded-xl border border-border bg-card p-5">
-          <div className="space-y-1 text-body-sm text-muted-foreground">
-            <p>
-              <span className="font-medium text-foreground">
-                <Trans>From:</Trans>
-              </span>{" "}
-              {approval.botName}
-            </p>
-            <p>
-              <span className="font-medium text-foreground">
-                <Trans>To:</Trans>
-              </span>{" "}
-              {approval.to.join(", ")}
-            </p>
-            {approval.cc.length > 0 ? (
-              <p>
-                <span className="font-medium text-foreground">
-                  <Trans>Cc:</Trans>
-                </span>{" "}
-                {approval.cc.join(", ")}
-              </p>
-            ) : null}
-          </div>
-          <div className="border-t border-border pt-4">
-            <EmailBodyFrame text={approval.text} title={approval.subject || t`Email preview`} />
-          </div>
-        </div>
-      </div>
-    </div>
-  );
 }
 
 export function ThreadViewer({

@@ -48,7 +48,6 @@ import {
   MailLabelSchema,
   MailMailboxSchema,
   MailThreadDetailSchema,
-  RespondMailApprovalInput,
   SendMailInput,
   SendMailOutput,
   SetMailThreadLabelsInput,
@@ -293,6 +292,5 @@ export const artifactsRpc = {
       delete: oc.input(DeleteMailLabelInput).output(z.object({ ok: z.literal(true) })),
       setOnThread: oc.input(SetMailThreadLabelsInput).output(z.array(MailLabelSchema)),
     },
-    respondApproval: oc.input(RespondMailApprovalInput).output(z.object({ ok: z.literal(true) })),
   },
 };
