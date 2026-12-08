@@ -151,6 +151,32 @@ export async function deleteAccountContent(
       if (result.status === "rejected") getLogger().error("page picture cleanup", result.reason);
     if (deps.secrets) await forgetPageShareSecrets(deps.secrets, removedPages.secrets);
 
+    // Private chats in Spaces that stay belong to nobody else, so they go with the account.
+    const privateRows = { memberUserId: userId, spaceId: { notIn: spaceIds } };
+    const privateFiles = await deps.prisma.$transaction(async (tx) => {
+      await assertLeaseHeld(tx, lease);
+      const files = await tx.artifact.findMany({
+        where: privateRows,
+        select: { spaceId: true, storageKey: true },
+      });
+      await tx.artifact.deleteMany({ where: privateRows });
+      await tx.routine.deleteMany({ where: privateRows });
+      await tx.scratchpadItem.deleteMany({ where: privateRows });
+      await tx.memberMemoryDocument.deleteMany({ where: privateRows });
+      await tx.thread.deleteMany({ where: privateRows });
+      return files;
+    });
+    const fileCleanup = await Promise.allSettled(
+      privateFiles.map(({ spaceId, storageKey }) =>
+        deps.artifacts.remove(
+          storageKey,
+          adapterContext(`account-delete:${userId}`, userId, spaceId),
+        ),
+      ),
+    );
+    for (const result of fileCleanup)
+      if (result.status === "rejected") getLogger().error("private file cleanup", result.reason);
+
     // Bot deletion cleans these best-effort; here a failure fails the account deletion, and the
     // retry finds the ids again in bot_deletions.
     const deletions = await deps.prisma.botDeletion.findMany({

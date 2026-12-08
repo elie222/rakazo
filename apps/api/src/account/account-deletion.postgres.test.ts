@@ -327,6 +327,45 @@ describePostgres("account deletion on bot computers (PostgreSQL)", () => {
     );
   });
 
+  it("deletes the account's private chats in Spaces that stay, and only those", async () => {
+    const privateChat = await system.thread.create({
+      data: {
+        spaceId: ids.sharedSpace,
+        userId: ids.leaver,
+        memberBotId: ids.stayerBot,
+        memberUserId: ids.leaver,
+      },
+    });
+    const stayerChat = await system.thread.create({
+      data: {
+        spaceId: ids.sharedSpace,
+        userId: ids.stayer,
+        memberBotId: ids.stayerBot,
+        memberUserId: ids.stayer,
+      },
+    });
+    await system.memberMemoryDocument.create({
+      data: {
+        spaceId: ids.sharedSpace,
+        botId: ids.stayerBot,
+        memberUserId: ids.leaver,
+        path: "MEMORY.md",
+        content: "private note",
+      },
+    });
+
+    await deleteAccount(ids.leaver);
+
+    expect(
+      (
+        await system.thread.findMany({ where: { id: { in: [privateChat.id, stayerChat.id] } } })
+      ).map(({ id }) => id),
+    ).toEqual([stayerChat.id]);
+    expect(await system.memberMemoryDocument.count({ where: { memberUserId: ids.leaver } })).toBe(
+      0,
+    );
+  });
+
   it("finishes on a retry after a provider fails, and a third run changes nothing", async () => {
     sandbox.failDestroy.add(`sb-dedicated-${suffix}`);
     await expect(deleteAccount(ids.leaver)).rejects.toThrow("provider unavailable");
