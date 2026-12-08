@@ -185,7 +185,7 @@ export const memoryTools: ToolHandlers = {
         ...(dropped && {
           dropped,
           droppedNote:
-            "Memory no longer holds this quoted wording. If any of it still holds, save it again as it now stands.",
+            "This document no longer holds this quoted wording. If any of it still holds and is not kept elsewhere, save it again as it now stands.",
         }),
       };
       if (content === (existing?.content ?? "")) return call.finish(result);

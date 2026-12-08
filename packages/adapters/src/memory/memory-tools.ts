@@ -101,8 +101,19 @@ export function editMemory(
 /** Quoted wording, such as an approved title or subject line, that `before` held and `after` does not. */
 function droppedQuotes(before: string, after: string): string[] {
   const kept = normalized(after).toLowerCase();
-  const quotes = before.split("\n").flatMap((line) => normalized(line).match(/"[^"]+"/g) ?? []);
-  return [...new Set(quotes)].filter((quote) => !kept.includes(quote.slice(1, -1).toLowerCase()));
+  // Single quotes are left out: they double as apostrophes.
+  const quotes = before.split("\n").flatMap((line) => line.match(/["“][^"“”]+["”]/g) ?? []);
+  return [...new Set(quotes)].filter(
+    (quote) => !holdsWords(kept, normalized(quote.slice(1, -1)).toLowerCase()),
+  );
+}
+
+/** Whether `words` appears in `text` as whole words, so "art" is not found in "partial". */
+function holdsWords(text: string, words: string): boolean {
+  const wordChar = (char = "") => /[\p{L}\p{N}]/u.test(char);
+  for (let at = text.indexOf(words); at !== -1; at = text.indexOf(words, at + 1))
+    if (!wordChar(text[at - 1]) && !wordChar(text[at + words.length])) return true;
+  return false;
 }
 
 function applyOperation(current: string, operation: MemoryOperation): MemoryEdit {

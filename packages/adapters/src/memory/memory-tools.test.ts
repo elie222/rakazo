@@ -327,6 +327,14 @@ describe("editMemory", () => {
     });
   });
 
+  it("names dropped wording as it was written, matching only whole words", () => {
+    const log = 'Title “Ready — set”.\nTitle "Art".\nA partial list.\n';
+    expect(editMemory(log, [remove("Ready"), remove('"Art"')])).toEqual({
+      content: "A partial list.\n",
+      dropped: ["“Ready — set”", '"Art"'],
+    });
+  });
+
   it("applies every operation or none", () => {
     const result = editMemory(memory, [add("Works at Combient."), remove("Paris")]);
     expect(result).toMatchObject({
