@@ -791,6 +791,13 @@ export interface MessagingSurface {
   platforms(): MessagingPlatformDescriptor[];
   /** Refresh enabled platforms on demand when deployment connections change at runtime. */
   resolvePlatforms?(): Promise<MessagingPlatformDescriptor[]>;
+  /**
+   * Look up one provider's descriptor (including while paused, so reply-only, splitting, and
+   * window rules still apply without loading unrelated providers).
+   */
+  describePlatform?(
+    provider: string,
+  ): Promise<MessagingPlatformDescriptor | undefined> | MessagingPlatformDescriptor | undefined;
   /** Resolve public linking destinations on demand, including recovery after a startup outage. */
   resolveAddresses?(signal?: AbortSignal): Promise<Record<string, string>>;
   /**

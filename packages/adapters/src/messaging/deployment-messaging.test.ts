@@ -183,11 +183,21 @@ describe("DeploymentMessagingSettings and DeploymentMessagingSurface", () => {
     await surface.sendToThread({ threadId: "demo:chat-1", body: "hello" }, context);
     expect(sent).toEqual([{ apiKey: "secret-key-1", body: "hello" }]);
 
-    // Pause: webhook refuses with 404, hidden from settings, sends throw paused error so outbox holds them.
+    // Pause: webhook refuses with 404, hidden from settings, sends throw paused error so outbox holds them,
+    // while describePlatform still exposes reply-only/outbound rules for recording and retries.
     const paused = await settings.setEnabled("demo", false, context, store.jobs);
     expect(paused.changed).toBe(true);
     expect(await surface.resolvePlatforms()).toEqual([]);
     expect(await surface.resolveAddresses()).toEqual({});
+    expect(await surface.describePlatform("demo")).toMatchObject({
+      provider: "demo",
+      capabilities: { replyOnly: true },
+    });
+    const loadCallsBefore = (store.secrets.load as ReturnType<typeof vi.fn>).mock.calls.length;
+    expect(await surface.describePlatform("demo")).toMatchObject({ provider: "demo" });
+    expect((store.secrets.load as ReturnType<typeof vi.fn>).mock.calls.length).toBe(
+      loadCallsBefore,
+    );
     const pausedHook = await surface.handleWebhook(
       "demo",
       new Request("https://api.example.test/api/v1/messaging/webhook/demo", { method: "POST" }),

@@ -17,6 +17,8 @@ export interface MessagingIdentityRequest {
   dmThreadId?: string | null;
   /** Platform display name; seeds the synthetic user's name when present. */
   displayName?: string | null;
+  /** Provider-reported inbound timestamp when opening the identity on first contact. */
+  inboundAt?: Date;
 }
 
 export interface ProvisionedMessagingIdentity {
@@ -138,6 +140,7 @@ export async function provisionMessagingIdentity(
         address,
         displayName: request.displayName ?? null,
         dmThreadId: request.dmThreadId ?? null,
+        lastInboundAt: request.inboundAt ?? new Date(),
         userId: user.id,
         spaceId,
         botId,
@@ -173,6 +176,31 @@ export async function provisionMessagingIdentity(
 
 function titleCase(value: string): string {
   return value ? value[0]!.toUpperCase() + value.slice(1) : value;
+}
+
+/** Advances `lastInboundAt` monotonically without a read-modify-write regression under concurrency. */
+async function advanceLastInboundAt(
+  db: Pick<PrismaClient, "messagingIdentity">,
+  id: string,
+  observedExisting: Date | null,
+  inboundAt: Date,
+): Promise<void> {
+  if (typeof db.messagingIdentity.updateMany === "function") {
+    await db.messagingIdentity.updateMany({
+      where: {
+        id,
+        OR: [{ lastInboundAt: null }, { lastInboundAt: { lt: inboundAt } }],
+      },
+      data: { lastInboundAt: inboundAt },
+    });
+    return;
+  }
+  if (!observedExisting || inboundAt > observedExisting) {
+    await db.messagingIdentity.update({
+      where: { id },
+      data: { lastInboundAt: inboundAt },
+    });
+  }
 }
 
 export const MESSAGING_LINK_CODE_TTL_MS = 10 * 60 * 1000;
@@ -275,10 +303,6 @@ export async function redeemMessagingLinkCode(
       let identityId: string;
       if (existing) {
         if (existing.userId !== row.userId) return null;
-        const nextInboundAt =
-          !existing.lastInboundAt || inboundAt > existing.lastInboundAt
-            ? inboundAt
-            : existing.lastInboundAt;
         await tx.messagingIdentity.update({
           where: { id: existing.id },
           // The identity must follow the bot's space: runs resolve
@@ -287,11 +311,11 @@ export async function redeemMessagingLinkCode(
             botId: row.botId,
             spaceId: row.spaceId,
             dmThreadId: request.dmThreadId,
-            lastInboundAt: nextInboundAt,
             installationId: request.installationId ?? null,
             ...(request.displayName && { displayName: request.displayName }),
           },
         });
+        await advanceLastInboundAt(tx, existing.id, existing.lastInboundAt, inboundAt);
         identityId = existing.id;
       } else {
         const identity = await tx.messagingIdentity.create({

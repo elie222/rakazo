@@ -32,8 +32,8 @@ export function normalizeDeliveryStatus(
 
 /**
  * Monotonic merge so out-of-order or duplicate callbacks never downgrade a newer delivery state.
- * `failed` is terminal once observed (except after handset `read`), so a delayed `sent` cannot
- * mask a delivery failure.
+ * `failed` is terminal over `accepted` and `sent`, while confirmed handset `delivered` and `read`
+ * are never overwritten by a delayed failure callback.
  */
 export function mergeDeliveryStatus(
   current: string | null | undefined,
@@ -42,7 +42,9 @@ export function mergeDeliveryStatus(
   if (!current || !isDeliveryState(current)) return incoming;
   if (current === incoming) return current;
   if (current === "failed") return "failed";
-  if (incoming === "failed") return current === "read" ? "read" : "failed";
+  if (incoming === "failed") {
+    return current === "delivered" || current === "read" ? current : "failed";
+  }
   return PROGRESS_RANK[incoming] >= PROGRESS_RANK[current] ? incoming : current;
 }
 
@@ -71,6 +73,19 @@ function deliveredTimestamp(
 }
 
 /**
+ * Serializes delivery-status callbacks and outbox `finish()` writes for one `(provider, handle)`
+ * pair so concurrent callbacks or early-receipt races cannot lose or regress delivery state.
+ */
+export async function lockDeliveryHandle(
+  tx: Prisma.TransactionClient,
+  provider: string,
+  handle: string,
+): Promise<void> {
+  if (typeof tx.$executeRaw !== "function") return;
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`messaging_delivery:${provider}:${handle}`}, 0))`;
+}
+
+/**
  * Applies a signed provider delivery-status callback, scoped to `event.provider` and `event.handle`.
  * If the callback arrives before the send response commits `providerHandle`, it is buffered in
  * `messaging_delivery_receipts` and reconciled when `finish()` records the handle.
@@ -84,6 +99,7 @@ export async function applyMessagingOutboundStatus(
   const now = new Date();
   const apply = () =>
     prisma.$transaction(async (tx) => {
+      await lockDeliveryHandle(tx, event.provider, event.handle);
       const rows = await findProviderOutboundRows(tx, event.provider, event.handle);
       if (rows.length > 0) {
         for (const row of rows) {
@@ -142,13 +158,14 @@ export async function applyMessagingOutboundStatus(
 }
 
 /**
- * Reconciles a send's API acceptance with any early signed receipt that arrived before `finish()`
- * persisted `providerHandle`. Runs inside `finish()`'s transaction.
+ * Peeks any buffered early receipt for `(provider, handle)` without deleting it yet, so `finish()`
+ * can confirm it still owns the send claim before deleting the receipt.
  */
-export async function consumeEarlyDeliveryReceipt(
+export async function peekEarlyDeliveryReceipt(
   tx: Prisma.TransactionClient,
   input: { provider: string; handle: string; transport?: string | null },
 ): Promise<{
+  receiptId: string | null;
   status: "sent" | "failed";
   deliveryStatus: MessagingDeliveryState;
   deliveryTransport: string | null;
@@ -162,6 +179,7 @@ export async function consumeEarlyDeliveryReceipt(
     : null;
   if (!receipt) {
     return {
+      receiptId: null,
       status: "sent",
       deliveryStatus: "accepted",
       deliveryTransport: input.transport ?? null,
@@ -169,10 +187,10 @@ export async function consumeEarlyDeliveryReceipt(
       deliveredAt: null,
     };
   }
-  await tx.messagingDeliveryReceipt.delete({ where: { id: receipt.id } });
   const normalized = normalizeDeliveryStatus(receipt.status);
   const deliveryStatus = normalized ? mergeDeliveryStatus("accepted", normalized) : "accepted";
   return {
+    receiptId: receipt.id,
     status: outboxStatusForDelivery(deliveryStatus),
     deliveryStatus,
     deliveryTransport: receipt.transport ?? input.transport ?? null,
@@ -180,6 +198,27 @@ export async function consumeEarlyDeliveryReceipt(
     deliveredAt:
       deliveryStatus === "delivered" || deliveryStatus === "read" ? receipt.occurredAt : null,
   };
+}
+
+/**
+ * Reconciles a send's API acceptance with any early signed receipt that arrived before `finish()`
+ * persisted `providerHandle`, deleting the consumed receipt.
+ */
+export async function consumeEarlyDeliveryReceipt(
+  tx: Prisma.TransactionClient,
+  input: { provider: string; handle: string; transport?: string | null },
+): Promise<{
+  status: "sent" | "failed";
+  deliveryStatus: MessagingDeliveryState;
+  deliveryTransport: string | null;
+  deliveryErrorCode: string | null;
+  deliveredAt: Date | null;
+}> {
+  const { receiptId, ...merged } = await peekEarlyDeliveryReceipt(tx, input);
+  if (receiptId) {
+    await tx.messagingDeliveryReceipt.delete({ where: { id: receiptId } });
+  }
+  return merged;
 }
 
 /** Deletes orphaned early receipts whose sends never matched within the retention window. */
@@ -199,7 +238,10 @@ async function findProviderOutboundRows(
   handle: string,
 ) {
   const candidates = await tx.messagingOutbound.findMany({
-    where: { providerHandle: handle },
+    where: {
+      providerHandle: handle,
+      OR: [{ provider }, { provider: null }],
+    },
     select: {
       id: true,
       provider: true,

@@ -128,6 +128,7 @@ describe("delivery status transitions", () => {
     expect(mergeDeliveryStatus("delivered", "read")).toBe("read");
     // Out-of-order callbacks never downgrade.
     expect(mergeDeliveryStatus("delivered", "sent")).toBe("delivered");
+    expect(mergeDeliveryStatus("delivered", "failed")).toBe("delivered");
     expect(mergeDeliveryStatus("read", "delivered")).toBe("read");
     expect(mergeDeliveryStatus("read", "failed")).toBe("read");
     // Failure overrides accepted/sent and cannot be undone by delayed sent.

@@ -1943,6 +1943,7 @@ describe("createMessagingInboundHandler DM routing", () => {
       address: "+15551111111",
       dmThreadId: "sendblue:dm-1",
       displayName: null,
+      inboundAt: expect.any(Date),
     });
     expect(deps.sendUserMessage).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -4756,11 +4757,9 @@ describe("teamChatSenderCanWakeMessageRoutines", () => {
       sentAt: olderSentAt,
       content: "delayed replay",
     });
-    expect(deps.prisma.messagingIdentity.update).toHaveBeenLastCalledWith(
-      expect.objectContaining({
-        data: expect.objectContaining({ lastInboundAt: expiredAt }),
-      }),
-    );
+    const replayCalls = (deps.prisma.messagingIdentity.update as ReturnType<typeof vi.fn>).mock
+      .calls;
+    expect(replayCalls.some((call) => "lastInboundAt" in (call[0]?.data ?? {}))).toBe(false);
 
     // A fresh customer message reopens the window to its provider timestamp.
     const freshSentAt = new Date(Date.now() - 5_000);
