@@ -6,6 +6,7 @@ import {
   chatMutedByDefault,
   mutedFor,
   ownerHearsChat,
+  setBotNotifyFor,
 } from "./thread-reads.js";
 
 describe("a chat's mute", () => {
@@ -58,6 +59,48 @@ describe("a connected conversation's hold", () => {
       { threadId: "bot-chat", snoozedUntil: null, muted: false },
     ]);
     expect(result.get("user-1")).toEqual({ snoozed: false, muted: true });
+  });
+});
+
+describe("a private bot's mute write", () => {
+  it("records it on the caller's own chat, creating that chat when it is missing", async () => {
+    let created = false;
+    const saved: Array<{ threadId: string; muted?: boolean }> = [];
+    const prisma = {
+      bot: { findUnique: async () => ({ conversationMode: "private" }) },
+      thread: {
+        findUnique: async ({ where }: { where: Record<string, unknown> }) => {
+          if ("memberBotId_memberUserId" in where) return created ? { id: "member-thread" } : null;
+          return {
+            groupId: null,
+            bot: { notifyOnFinish: true },
+            memberBot: { notifyOnFinish: true },
+            reads: [],
+          };
+        },
+        createMany: async () => {
+          created = true;
+        },
+      },
+      $transaction: async (work: (tx: unknown) => unknown) => work(prisma),
+      $queryRaw: async () => [{ nextMessageSeq: 3 }],
+      threadRead: {
+        upsert: async (args: {
+          where: { threadId_userId: { threadId: string } };
+          create: { muted?: boolean };
+        }) =>
+          saved.push({
+            threadId: args.where.threadId_userId.threadId,
+            muted: args.create.muted,
+          }),
+      },
+    } as unknown as PrismaClient;
+
+    await expect(
+      setBotNotifyFor(prisma, { botId: "bot-1", spaceId: "space-1", userId: "user-1" }, false),
+    ).resolves.toBe(true);
+    expect(created).toBe(true);
+    expect(saved).toEqual([{ threadId: "member-thread", muted: true }]);
   });
 });
 

@@ -33,6 +33,7 @@ import {
 import {
   createChildRoutine,
   createFleetGroup,
+  isMuteOnlyToolChange,
   listFleet,
   organizeBot,
   setChildBotModel,
@@ -286,7 +287,9 @@ export const fleetTools: ToolHandlers = {
     // A private bot's instructions and settings reach every member: only its creator or a Space
     // owner changes them, from a private chat or a group chat alike.
     const member = ctx.privateMemberUserId;
+    // A member's own mute is theirs to change, as the API treats it.
     if (
+      !isMuteOnlyToolChange(args) &&
       (member || isPrivateBot(bot)) &&
       !(await canManageBotConversationMode(
         deps.prisma,

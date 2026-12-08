@@ -1146,6 +1146,18 @@ export function actorOf(run: FleetRun): Actor {
 }
 
 /** The private-bot manager rule as a tool refusal: only its creator or a Space owner changes it. */
+/** A tool call that only changes the caller's own mute of the bot, which every member may set. */
+export function isMuteOnlyToolChange(args: Record<string, unknown>): boolean {
+  if (!argumentGiven(args.notifyOnFinish) && !argumentGiven(args.notify_on_finish)) return false;
+  return Object.entries(args).every(
+    ([key, value]) =>
+      key === "notifyOnFinish" ||
+      key === "notify_on_finish" ||
+      key === "bot_id" ||
+      !argumentGiven(value),
+  );
+}
+
 export async function unmanagedBotRefusal(
   prisma: Pick<PrismaClient, "spaceMember">,
   run: FleetRun,

@@ -1,7 +1,7 @@
 import type { NotificationMessage } from "@rakazo/adapter-kit";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ExecutorDeps } from "../executor/executor-deps.js";
-import { notifyMemberMessage, notifyRun } from "./run-notifications.js";
+import { notifyMemberMessage, notifyMemorySuggestion, notifyRun } from "./run-notifications.js";
 
 vi.mock("../../notifications/notification-identity.js", () => ({
   notificationIdentity: async () => undefined,
@@ -17,6 +17,8 @@ vi.mock("@rakazo/db", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@rakazo/db")>()),
   countUnreadInboxChats: async (_: unknown, { userId }: { userId: string }) =>
     userId === "user-1" ? 2 : 5,
+  ensureMemberThread: async () => "member-thread",
+  memorySuggestionReviewerIds: async () => ["user-1"],
   chatHoldsFor: async (_: unknown, _threadId: string, userIds: string[]) =>
     new Map(
       userIds.flatMap((userId) => {
@@ -25,6 +27,34 @@ vi.mock("@rakazo/db", async (importOriginal) => ({
       }),
     ),
 }));
+
+it("tells a reviewer about a memory suggestion even when they muted the bot", async () => {
+  muted.set("user-1", true);
+  const { value, send } = deps();
+  (value.prisma as unknown as { bot: unknown }).bot = {
+    findFirst: async () => ({
+      id: "bot-1",
+      name: "Scout",
+      color: "#000000",
+      avatarSet: "",
+      userId: "user-2",
+      conversationMode: "private",
+      notifyOnFinish: false,
+    }),
+  };
+
+  await notifyMemorySuggestion(value, {
+    spaceId: "space-1",
+    botId: "bot-1",
+    proposerUserId: "user-2",
+    content: "A reusable procedure.",
+  });
+
+  expect(send).toHaveBeenCalledWith(
+    expect.objectContaining({ kind: "help", threadId: "member-thread" }),
+    expect.anything(),
+  );
+});
 
 const run = {
   spaceId: "space-1",

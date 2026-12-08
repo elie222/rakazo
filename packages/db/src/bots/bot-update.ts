@@ -203,76 +203,60 @@ export async function commitBotUpdate(
         conversationMode: true,
       },
     });
-    if (options.ownNotify) {
-      // A private bot keeps each member's mute on their own chat, whatever thread the profile
-      // edit came from; switching to private creates that chat if it is not there yet.
-      const muteThreadId =
-        updated.conversationMode === "private"
-          ? await ensureMemberThread(tx, {
-              spaceId: options.spaceId,
-              userId: options.ownNotify.userId,
-              botId: options.botId,
-            })
-          : options.threadId;
+    // The bot's shared chat, which options.threadId may not be: a private bot's own chat is the
+    // caller's member thread, so a switch to shared must write and migrate onto this one.
+    const sharedChatId = async () =>
+      (await tx.thread.findUnique({ where: { botId: options.botId }, select: { id: true } }))?.id ??
+      options.threadId;
+    const chatFor = async (mode: string, userId: string) =>
+      mode === "private"
+        ? ensureMemberThread(tx, { spaceId: options.spaceId, userId, botId: options.botId })
+        : sharedChatId();
+    const writeMute = async (threadId: string, userId: string, muted: boolean) => {
       // The chat's own sequence: a just-created private chat starts at zero, not the shared
       // chat's position.
-      const muteThread = await tx.thread.findUnique({
-        where: { id: muteThreadId },
+      const thread = await tx.thread.findUnique({
+        where: { id: threadId },
         select: { nextMessageSeq: true },
       });
       await upsertReadStateIn(
         tx,
-        { threadId: muteThreadId, spaceId: options.spaceId, userId: options.ownNotify.userId },
-        { muted: !options.ownNotify.notify },
-        { nextMessageSeq: muteThread?.nextMessageSeq ?? 0 },
+        { threadId, spaceId: options.spaceId, userId },
+        { muted },
+        { nextMessageSeq: thread?.nextMessageSeq ?? 0 },
       );
-    }
-    // A mode change moves the chat, so the member's explicit choice goes with it.
-    if (
-      options.actor &&
-      !options.ownNotify &&
-      previousMode !== undefined &&
-      previousMode !== updated.conversationMode
-    ) {
-      const actor = options.actor.userId;
-      const fromThreadId =
+    };
+    // A mode change moves every member's explicit choice to the chat the new mode uses.
+    if (options.actor && previousMode !== undefined && previousMode !== updated.conversationMode) {
+      const choices =
         previousMode === "private"
-          ? (
-              await tx.thread.findUnique({
-                where: {
-                  memberBotId_memberUserId: { memberBotId: options.botId, memberUserId: actor },
-                },
-                select: { id: true },
-              })
-            )?.id
-          : options.threadId;
-      const toThreadId =
-        updated.conversationMode === "private"
-          ? await ensureMemberThread(tx, {
-              spaceId: options.spaceId,
-              userId: actor,
-              botId: options.botId,
+          ? await tx.threadRead.findMany({
+              where: {
+                thread: { memberBotId: options.botId },
+                muted: { not: null },
+                ...(options.ownNotify ? { userId: { not: options.ownNotify.userId } } : {}),
+              },
+              select: { userId: true, muted: true },
             })
-          : options.threadId;
-      const chosen =
-        fromThreadId && fromThreadId !== toThreadId
-          ? await tx.threadRead.findFirst({
-              where: { threadId: fromThreadId, userId: actor },
-              select: { muted: true },
-            })
-          : undefined;
-      if (chosen?.muted !== null && chosen?.muted !== undefined) {
-        const toThread = await tx.thread.findUnique({
-          where: { id: toThreadId },
-          select: { nextMessageSeq: true },
-        });
-        await upsertReadStateIn(
-          tx,
-          { threadId: toThreadId, spaceId: options.spaceId, userId: actor },
-          { muted: chosen.muted },
-          { nextMessageSeq: toThread?.nextMessageSeq ?? 0 },
-        );
+          : await tx.threadRead.findMany({
+              where: {
+                threadId: await sharedChatId(),
+                muted: { not: null },
+                ...(options.ownNotify ? { userId: { not: options.ownNotify.userId } } : {}),
+              },
+              select: { userId: true, muted: true },
+            });
+      for (const choice of choices) {
+        if (choice.muted === null) continue;
+        const target = await chatFor(updated.conversationMode, choice.userId);
+        await writeMute(target, choice.userId, choice.muted);
       }
+    }
+    if (options.ownNotify) {
+      // A private bot keeps each member's mute on their own chat, whatever thread the profile
+      // edit came from; switching to private creates that chat if it is not there yet.
+      const muteThreadId = await chatFor(updated.conversationMode, options.ownNotify.userId);
+      await writeMute(muteThreadId, options.ownNotify.userId, !options.ownNotify.notify);
     }
     // A shared bot's chat reaches only its owner's chat app, so members' links end with their
     // private chats.

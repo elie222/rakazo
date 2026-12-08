@@ -16,6 +16,7 @@ import {
   cardName,
   credentialField,
   invisibleField,
+  isMuteOnlyToolChange,
   NOT_FOUND,
   resolveBot,
   spaceImageLoader,
@@ -251,7 +252,10 @@ export async function updateChildBot(
     return { error: child.error };
   }
   if (!child.thread) return { error: NOT_FOUND };
-  const unmanaged = await unmanagedBotRefusal(deps.prisma, run, child);
+  // A mute-only change is the caller's own and needs no shared-settings permission.
+  const unmanaged = isMuteOnlyToolChange(args)
+    ? undefined
+    : await unmanagedBotRefusal(deps.prisma, run, child);
   if (unmanaged) return unmanaged;
 
   let patch: UpdateBotPatch = {};

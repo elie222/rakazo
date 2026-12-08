@@ -388,6 +388,25 @@ describe("useBrowserNotifications chat alerts", () => {
     expect(shown().map((notification) => notification[2])).toEqual(["thread-b:ask", "thread-b"]);
   });
 
+  it("keeps a queued-run reminder from replacing a held question", async () => {
+    FakeNotification.permission = "default";
+    visible = false;
+    await open({ botId: "bot-b" });
+    await send({ kind: "help", title: "Scout asks", body: "Which repo?", attention: true });
+    await send({
+      kind: "help",
+      title: "Still waiting",
+      body: "The work is queued.",
+      attention: false,
+    });
+    FakeNotification.permission = "granted";
+    act(() => hook.flushPendingBrowserNotifications());
+    expect(shown().map((notification) => notification[1])).toEqual([
+      "Which repo?",
+      "The work is queued.",
+    ]);
+  });
+
   it("drops a notification held for permission when the shell unmounts first", async () => {
     FakeNotification.permission = "default";
     visible = false;

@@ -127,7 +127,9 @@ export function useBrowserNotifications(
       if (typeof Notification === "undefined") return;
       if (Notification.permission === "denied") return;
       if (Notification.permission !== "granted") {
-        const key = `${alert.threadId}:${alert.kind}`;
+        // A queued-run reminder and an actionable question share the help kind; they must not
+        // replace each other while permission is pending.
+        const key = `${alert.threadId}:${alert.kind}:${alert.attention === false ? "news" : "ask"}`;
         // Refreshing a held alert moves it to the back, so eviction keeps the newest.
         pendingAlerts.current.delete(key);
         pendingAlerts.current.set(key, alert);

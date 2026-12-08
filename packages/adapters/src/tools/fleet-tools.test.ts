@@ -16,6 +16,7 @@ import type { FleetDeps, FleetPrepareDeps, FleetRun } from "./fleet-tools.js";
 import {
   createChildRoutine,
   instructionsVersionOf,
+  isMuteOnlyToolChange,
   listFleet,
   organizeBot,
   prepareFleetRequest,
@@ -2275,5 +2276,14 @@ describe("a private bot's instructions and model", () => {
       updateChild(writeDeps(prisma), run, { bot_id: "bot-private", name: "Renamed" }),
     ).rejects.toThrow("write reached");
     expect(update).toHaveBeenCalled();
+  });
+});
+
+describe("isMuteOnlyToolChange", () => {
+  it("counts a notification field alone as the caller's own mute", () => {
+    expect(isMuteOnlyToolChange({ notifyOnFinish: false })).toBe(true);
+    expect(isMuteOnlyToolChange({ notify_on_finish: true, bot_id: "bot-1" })).toBe(true);
+    expect(isMuteOnlyToolChange({ notifyOnFinish: false, name: "Ada" })).toBe(false);
+    expect(isMuteOnlyToolChange({ name: "Ada" })).toBe(false);
   });
 });

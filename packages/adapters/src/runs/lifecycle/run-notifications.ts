@@ -314,7 +314,8 @@ export async function notifyMemorySuggestion(
         spaceId: input.spaceId,
         recipients: [userId],
         message: {
-          kind: "completion",
+          // Reviewers are the only ones who can approve it, so a mute must not hide the request.
+          kind: "help",
           title: displayName(bot.name, "Bot"),
           body: completionNotificationPreview(memorySuggestionNotice(input.content)),
           botId: bot.id,
@@ -322,7 +323,7 @@ export async function notifyMemorySuggestion(
         },
         groupId: null,
         bot,
-        mutedByDefault: chatMutedByDefault(bot),
+        mutedByDefault: false,
       });
     };
     await Promise.all(

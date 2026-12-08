@@ -456,6 +456,29 @@ export async function botAsSeenBy<Bot extends { notifyOnFinish: boolean }>(
   return { ...bot, notifyOnFinish: !(await botChatMutedFor(prisma, input, bot)) };
 }
 
+async function ensureOwnMemberChat(
+  prisma: Pick<PrismaClient, "thread">,
+  input: { botId: string; spaceId: string; userId: string },
+): Promise<string | undefined> {
+  const where = {
+    memberBotId_memberUserId: { memberBotId: input.botId, memberUserId: input.userId },
+  };
+  const existing = await prisma.thread.findUnique({ where, select: { id: true } });
+  if (existing) return existing.id;
+  await prisma.thread.createMany({
+    data: [
+      {
+        spaceId: input.spaceId,
+        memberBotId: input.botId,
+        memberUserId: input.userId,
+        userId: input.userId,
+      },
+    ],
+    skipDuplicates: true,
+  });
+  return (await prisma.thread.findUnique({ where, select: { id: true } }))?.id;
+}
+
 /**
  * A bot's `notifyOnFinish` as API callers and agents still set it: the caller's own mute of the
  * bot's chat. False when the bot has no chat to mute, such as after a concurrent delete.
@@ -465,7 +488,17 @@ export async function setBotNotifyFor(
   input: { botId: string; spaceId: string; userId: string },
   notify: boolean,
 ): Promise<boolean> {
-  const threadId = await botChatThreadId(prisma, input.botId, input.userId);
+  const bot = await prisma.bot.findUnique({
+    where: { id: input.botId },
+    select: { conversationMode: true },
+  });
+  if (!bot) return false;
+  // A private bot's mute belongs on the caller's own chat, which the write creates if the caller
+  // has not opened the bot yet; the shared chat would leave it unset for that later chat.
+  const threadId =
+    bot.conversationMode === "private"
+      ? await ensureOwnMemberChat(prisma, input)
+      : await botChatThreadId(prisma, input.botId, input.userId);
   if (!threadId) return false;
   await setThreadMuteFor(
     prisma,

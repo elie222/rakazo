@@ -405,3 +405,79 @@ it("fans out bot.updated to the bot's shared thread and every member's private t
     ["thread-bob", 3],
   ]);
 });
+
+describe("a bot that becomes shared", () => {
+  it("moves every member's mute from their private chat to the shared one", async () => {
+    const writes: Array<{ threadId: string; userId: string; muted?: boolean }> = [];
+    const tx = {
+      $queryRaw: vi.fn(async (strings: TemplateStringsArray) => {
+        const sql = strings.join("");
+        if (sql.includes("computerSwitching")) return [{ computerSwitching: false }];
+        if (sql.includes("taught_skills") || sql.includes("count(*)")) return [];
+        if (sql.includes("FROM bots")) return [{ userId: "user-1", conversationMode: "private" }];
+        return [{ id: "thread-alice", nextMessageSeq: 2 }];
+      }),
+      bot: {
+        findUnique: vi.fn(async () => ({ conversationMode: "private" })),
+        update: vi.fn(async () => ({
+          id: "bot-1",
+          name: "Chief",
+          description: "",
+          color: "",
+          userId: "user-1",
+          notifyOnFinish: true,
+          dailyCheckIns: false,
+          conversationMode: "shared",
+        })),
+      },
+      thread: {
+        findUnique: vi.fn(async ({ where }: { where: Record<string, unknown> }) =>
+          "botId" in where ? { id: "thread-shared" } : { nextMessageSeq: 5 },
+        ),
+      },
+      threadRead: {
+        findMany: vi.fn(async () => [
+          { userId: "user-2", muted: true },
+          { userId: "user-3", muted: false },
+        ]),
+        upsert: vi.fn(
+          async (args: {
+            where: { threadId_userId: { threadId: string; userId: string } };
+            create: { muted?: boolean };
+          }) =>
+            writes.push({
+              threadId: args.where.threadId_userId.threadId,
+              userId: args.where.threadId_userId.userId,
+              muted: args.create.muted,
+            }),
+        ),
+      },
+      messagingLinkCode: { deleteMany: vi.fn(async () => ({ count: 0 })) },
+      messagingIdentity: { deleteMany: vi.fn(async () => ({ count: 0 })) },
+    };
+
+    await expect(
+      commitBotUpdate(
+        {
+          actor: { spaceId: "space-1", userId: "user-1" },
+          prisma: {
+            $transaction: async (work: (client: typeof tx) => Promise<unknown>) => work(tx),
+          } as never,
+          notify: vi.fn(async () => undefined),
+          spaceId: "space-1",
+          // The caller's member chat, as a private bot's settings screen sees it.
+          threadId: "thread-alice",
+          botId: "bot-1",
+          data: { conversationMode: "shared" },
+          emitBotUpdated: true,
+        },
+        vi.fn(async () => ({ seq: 1 })),
+      ),
+    ).resolves.toMatchObject({ id: "bot-1" });
+
+    expect(writes).toEqual([
+      { threadId: "thread-shared", userId: "user-2", muted: true },
+      { threadId: "thread-shared", userId: "user-3", muted: false },
+    ]);
+  });
+});
