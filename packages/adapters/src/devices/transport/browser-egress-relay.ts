@@ -17,7 +17,8 @@ import {
 } from "./browser-egress-ticket.js";
 
 const MAX_FRAME_BYTES = 128 * 1024;
-const SOCKET_IDLE_MS = 60_000;
+const LEASE_RECHECK_MARGIN_MS = 10_000;
+const LEASE_RECHECK_MIN_DELAY_MS = 1_000;
 const TUNNELS_PER_RUN = 32;
 const BROWSER_EGRESS_HOST_HEADER = "x-rakazo-egress-host";
 
@@ -43,18 +44,14 @@ function refuse(socket: Duplex, status: string) {
 export function bridgeBrowserEgressStreams(left: Duplex, right: Duplex, signal: AbortSignal) {
   return new Promise<void>((resolve) => {
     const close = () => {
-      clearTimeout(idle);
       signal.removeEventListener("abort", close);
       left.destroy();
       right.destroy();
       resolve();
     };
-    const idle = setTimeout(close, SOCKET_IDLE_MS);
-    idle.unref();
     for (const stream of [left, right]) {
       stream.on("error", close);
       stream.once("close", close);
-      stream.on("data", () => idle.refresh());
     }
     signal.addEventListener("abort", close, { once: true });
     if (signal.aborted) close();
@@ -147,14 +144,24 @@ export function createBrowserEgressRelay(deps: {
     upgrade.socket.once("close", () => controller.abort());
     const id = randomUUID();
     let peer: WebSocket | undefined;
+    let authorizedUntil = 0;
     let leaseTimer: ReturnType<typeof setTimeout> | undefined;
+    let recheckTimer: ReturnType<typeof setTimeout> | undefined;
     let checking = false;
     let changedDuringCheck = false;
 
     function schedule(lease: number) {
+      authorizedUntil = lease;
       clearTimeout(leaseTimer);
-      leaseTimer = setTimeout(recheck, Math.max(0, lease - Date.now()));
+      clearTimeout(recheckTimer);
+      const remaining = lease - Date.now();
+      leaseTimer = setTimeout(() => controller.abort(), remaining);
       leaseTimer.unref();
+      recheckTimer = setTimeout(
+        recheck,
+        Math.max(LEASE_RECHECK_MIN_DELAY_MS, remaining - LEASE_RECHECK_MARGIN_MS),
+      );
+      recheckTimer.unref();
     }
 
     function recheck() {
@@ -168,7 +175,7 @@ export function createBrowserEgressRelay(deps: {
         (lease) => {
           checking = false;
           if (signal.aborted) return;
-          if (!lease || lease <= Date.now()) {
+          if (!lease || Math.min(lease, authorizedUntil) <= Date.now()) {
             controller.abort();
           } else if (changedDuringCheck) {
             changedDuringCheck = false;
@@ -230,6 +237,7 @@ export function createBrowserEgressRelay(deps: {
     } finally {
       controller.abort();
       clearTimeout(leaseTimer);
+      clearTimeout(recheckTimer);
       invites.delete(id);
       peer?.terminate();
       const remaining = (active.get(grant.runId) ?? 1) - 1;

@@ -1,11 +1,21 @@
 import type { AdapterContext, ComputerRef } from "@rakazo/adapter-kit";
 import type { ComputerMode } from "@rakazo/contracts";
+import { ClientError } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging";
 import { browserEgressSetting } from "../../computers/browser-egress-access.js";
 import { recordComputerDisk } from "../../computers/computer-disk.js";
 import { scheduleComputerSleep } from "../../computers/computer-idle.js";
 import type { RunHold } from "../lifecycle/run-attempt.js";
 import type { RunRecords } from "./run-assembly-records.js";
+
+export class BrowserEgressUnavailableError extends ClientError {
+  constructor() {
+    super(
+      "SERVICE_UNAVAILABLE",
+      "The paired computer is unavailable for this run’s browser route. Reconnect it or select Use cloud only in Browser routing.",
+    );
+  }
+}
 
 export function runBrowserRouting(
   hold: RunHold,
@@ -46,9 +56,8 @@ export function runBrowserRouting(
           deps.sandbox.configureBrowserEgress(computer, route, context),
         )) === true;
     }
-    if (usedDesktop && !context.browserEgressActive) {
-      throw new Error("The paired computer is unavailable for this run’s browser route.");
-    }
+    if (usedDesktop && setting && !context.browserEgressActive)
+      throw new BrowserEgressUnavailableError();
     const saved = await deps.prisma.run.updateMany({
       where: { id: runId, status: "running", leaseOwner: workerId, leaseFence: fence },
       data: {

@@ -28,6 +28,7 @@ import { pauseRoutineAfterRepeatedFailures } from "../../routines/routine-failur
 import { isStrategicInitiativeRun } from "../../routines/strategic-initiative.js";
 import { rejectedRequestsOf } from "../../runtime/provider-request-shape.js";
 import { returnHelperOutcome } from "../../tasks/background-helpers.js";
+import { BrowserEgressUnavailableError } from "../assembly/run-browser-routing.js";
 import {
   computerNeedsRecovery,
   computerRunError,
@@ -119,6 +120,7 @@ export async function failRun(
       ...(computerError instanceof AggregateError ? computerError.errors : []),
     ].find(
       (cause) =>
+        cause instanceof BrowserEgressUnavailableError ||
         cause instanceof SandboxRateLimitError ||
         cause instanceof SandboxAllowanceUsedError ||
         cause instanceof SandboxProviderAccountError,
@@ -127,7 +129,7 @@ export async function failRun(
       throw new RunComputerFailedError(computerError);
     error = refusal ?? computerError;
     if (refusal && refusal !== computerError) startFailure = computerError;
-    computerFailed = true;
+    computerFailed = !(error instanceof BrowserEgressUnavailableError);
   }
   if (!ctx.state.terminalCheckpointComplete) {
     await ctx.computer.checkpoint.flush().catch(() => undefined);
@@ -180,6 +182,7 @@ export async function failRun(
   if (!failed) return;
   if (
     (computerFailed && !(error instanceof SandboxProviderAccountError)) ||
+    error instanceof BrowserEgressUnavailableError ||
     error instanceof TransientModelError ||
     error instanceof ModelAccountError ||
     error instanceof ModelOutputError ||

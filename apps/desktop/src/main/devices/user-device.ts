@@ -18,7 +18,12 @@ import {
   USER_DEVICE_SESSION_PATH,
 } from "@rakazo/contracts";
 import { secureHttpOrigin } from "@rakazo/contracts/network-host";
-import { isRetryableError, parseRetryAfter, readBoundedJsonResponse } from "@rakazo/core";
+import {
+  ClientError,
+  isRetryableError,
+  parseRetryAfter,
+  readBoundedJsonResponse,
+} from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging";
 import { readPrivateFile, writePrivateFile } from "../setup/setup-store.js";
 
@@ -507,18 +512,28 @@ export function createUserDeviceAccess(deps: {
   return {
     async setBrowserEgress(origin: string, botId: string, hosts: string[] | null) {
       const device = paired.get(origin);
-      if (origin !== current || !device?.userId || !device.deviceId) return null;
+      if (origin !== current || !device?.userId || !device.deviceId) {
+        if (!hosts) return null;
+        throw new ClientError("BAD_REQUEST", "Pair this computer in Computers settings first.");
+      }
       const file = egressFile(origin, device.userId, device.deviceId, botId);
       const generation = ++egressChange;
       if (hosts) {
-        if (consent.get(origin)?.consent === "declined") return null;
+        if (consent.get(origin)?.consent === "declined")
+          throw new ClientError("FORBIDDEN", "Allow bot access in Computers settings first.");
         const botName = await browserEgressBotName(origin, botId);
-        if (!botName || generation !== egressChange) return null;
+        if (generation !== egressChange) return null;
+        if (!botName)
+          throw new ClientError(
+            "BAD_REQUEST",
+            "This computer could not verify the bot for browser routing.",
+          );
         if (!(await deps.confirmBrowserEgress?.(new URL(origin).host, botName, hosts))) return null;
       }
       if (generation !== egressChange || paired.get(origin) !== device || origin !== current)
         return null;
-      if (hosts && consent.get(origin)?.consent === "declined") return null;
+      if (hosts && consent.get(origin)?.consent === "declined")
+        throw new ClientError("FORBIDDEN", "Allow bot access in Computers settings first.");
       ++egressChange;
       egressControllers.get(file)?.abort();
       egressControllers.delete(file);

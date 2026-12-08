@@ -45,6 +45,7 @@ export function BrowserRoutingSetting({ botId }: { botId: string }) {
 
   if (!device?.setBrowserEgress || (!setting.data?.available && !setting.data?.setting))
     return null;
+  const available = setting.data.available;
   const saved = setting.data.setting;
   return (
     <div className="flex min-h-12 items-center justify-between gap-3 text-body">
@@ -72,10 +73,10 @@ export function BrowserRoutingSetting({ botId }: { botId: string }) {
         }
         variant="default"
         busy={save.pending}
-        confirmDisabled={!sites.success}
+        confirmDisabled={!available || !sites.success}
         confirmLabel={<Trans>Save</Trans>}
         onConfirm={() => {
-          if (sites.success) save.run([...new Set(sites.data)]);
+          if (available && sites.success) save.run([...new Set(sites.data)]);
         }}
       >
         <div className="space-y-2">
@@ -87,7 +88,7 @@ export function BrowserRoutingSetting({ botId }: { botId: string }) {
             value={hosts}
             onChange={(event) => setHosts(event.target.value)}
             placeholder="www.example.com"
-            disabled={save.pending}
+            disabled={!available || save.pending}
             aria-invalid={invalid || undefined}
             aria-describedby={invalid ? errorId : undefined}
           />

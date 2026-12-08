@@ -1037,6 +1037,10 @@ function acceptLeaseCommand(
   ];
 }
 
+function readBrowserEgressLease(screenId: string) {
+  return `sed -n '1p' ${shellQuote(browserEgressPath(screenId))}`;
+}
+
 export function configureBrowserEgressCommand(
   screenId: string,
   leaseId: string,
@@ -1046,7 +1050,7 @@ export function configureBrowserEgressCommand(
   return [
     ...registryLockCommand(screenId),
     ...acceptLeaseCommand(leaseId),
-    ...acceptLeaseCommand(leaseId, false, `sed -n '1p' ${marker}`),
+    ...acceptLeaseCommand(leaseId, false, readBrowserEgressLease(screenId)),
     "flock -u 9; exec 9>&-",
     "command -v rakazo-browser >/dev/null && command -v rakazo-browser-egress >/dev/null || exit 78",
     'if [[ -v RAKAZO_BROWSER_PROXY_PAC_URL && -n "$RAKAZO_BROWSER_PROXY_PAC_URL" ]]; then exit 78; fi',
@@ -1083,6 +1087,7 @@ export function managedDesktopCommand(
 ) {
   return [
     ...registryLockCommand(screenId),
+    ...acceptLeaseCommand(leaseId, false, readBrowserEgressLease(screenId)),
     ...acceptLeaseCommand(leaseId),
     'index=$(sed -n "1p" "$slot" 2>/dev/null || true)',
     'view_token=$(sed -n "3p" "$slot" 2>/dev/null || true)',
@@ -1142,11 +1147,12 @@ export function releaseDesktopCommand(
   return [
     ...registryLockCommand(screenId),
     'if [ ! -f "$slot" ]; then',
-    `  if [ "$(sed -n '1p' ${shellQuote(browserEgressPath(screenId))} 2>/dev/null)" = ${shellQuote(leaseId ?? "")} ]; then`,
+    `  if [ "$(${readBrowserEgressLease(screenId)} 2>/dev/null)" = ${shellQuote(leaseId ?? "")} ]; then`,
     clearBrowserEgressCommand(screenId),
     "  fi",
     "  exit 0",
     "fi",
+    ...acceptLeaseCommand(leaseId, true, readBrowserEgressLease(screenId)),
     ...acceptLeaseCommand(leaseId, true),
     'index=$(sed -n "1p" "$slot")',
     "flock -u 9; exec 9>&-",

@@ -2,7 +2,8 @@ import { once } from "node:events";
 import { createServer } from "node:http";
 import { Duplex } from "node:stream";
 import { BROWSER_EGRESS_BROWSER_PATH, BROWSER_EGRESS_DESKTOP_PATH } from "@rakazo/contracts";
-import { expect, it } from "vitest";
+import { deferred } from "@rakazo/core/test-async";
+import { afterEach, expect, it, vi } from "vitest";
 import { createWebSocketStream, WebSocket } from "ws";
 import type { UserDeviceGateway } from "../../computers/host/user-device-protocol.js";
 import {
@@ -56,64 +57,90 @@ async function listen(
 
 const token = () => browserEgressTickets(secret).sign({ ...grant, hosts: [...grant.hosts] });
 
-it("bridges the selected desktop across API processes and closes on a policy change", async () => {
-  let allowed = true;
-  let changed: (() => void) | undefined;
-  const joinServer = await listen({
-    request() {
-      throw new Error("Unexpected local control request");
-    },
-  });
-  const browserServer = await listen(
-    {
-      async *request(userId, request, signal, deviceId) {
-        expect(userId).toBe(grant.userId);
-        expect(deviceId).toBe(grant.deviceId);
-        expect(request.method).toBe("browserEgress");
-        if (request.method !== "browserEgress") throw new Error("Wrong method");
-        expect(request.host).toBe(host);
-        const join = await openBrowserEgressSocket(
-          joinServer.url(BROWSER_EGRESS_DESKTOP_PATH),
-          request.ticket,
-          signal,
-        );
-        const echo = new Duplex({
-          read() {},
-          write(data, _encoding, callback) {
-            this.push(data);
-            callback();
-          },
-        });
-        await bridgeBrowserEgressStreams(echo, createWebSocketStream(join), signal);
-        yield* [];
+afterEach(() => vi.useRealTimers());
+
+it.each(["revocation", "unverified expiry"])(
+  "bridges the selected desktop and closes on %s",
+  async (reason) => {
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    let allowed = true;
+    const renewal = deferred<number | null>();
+    let changed: (() => void) | undefined;
+    const expiry = Date.now() + 10_000;
+    const joinServer = await listen({
+      request() {
+        throw new Error("Unexpected local control request");
       },
-    },
-    {
-      authorize: async () => (allowed ? Date.now() + 10_000 : null),
-      async followChanges(_grant, check) {
-        changed = check;
+    });
+    const browserServer = await listen(
+      {
+        async *request(userId, request, signal, deviceId) {
+          expect(userId).toBe(grant.userId);
+          expect(deviceId).toBe(grant.deviceId);
+          expect(request.method).toBe("browserEgress");
+          if (request.method !== "browserEgress") throw new Error("Wrong method");
+          expect(request.host).toBe(host);
+          const join = await openBrowserEgressSocket(
+            joinServer.url(BROWSER_EGRESS_DESKTOP_PATH),
+            request.ticket,
+            signal,
+          );
+          const echo = new Duplex({
+            read() {},
+            write(data, _encoding, callback) {
+              this.push(data);
+              callback();
+            },
+          });
+          await bridgeBrowserEgressStreams(echo, createWebSocketStream(join), signal);
+          yield* [];
+        },
       },
-    },
-  );
-  const browser = new WebSocket(browserServer.url(BROWSER_EGRESS_BROWSER_PATH), {
-    headers: {
-      authorization: `Bearer ${token()}`,
-      [BROWSER_EGRESS_HOST_HEADER]: host,
-    },
-  });
-  try {
-    await once(browser, "open");
-    const received = once(browser, "message");
-    browser.send(Buffer.from("opaque browser data"));
-    expect((await received)[0]).toEqual(Buffer.from("opaque browser data"));
-    const closed = once(browser, "close");
-    allowed = false;
-    changed?.();
-    await closed;
-  } finally {
-    browser.terminate();
-    await Promise.all([browserServer.close(), joinServer.close()]);
-  }
+      {
+        authorize: async () =>
+          allowed ? expiry : reason === "revocation" ? null : renewal.promise,
+        async followChanges(_grant, check) {
+          changed = check;
+        },
+      },
+    );
+    const browser = new WebSocket(browserServer.url(BROWSER_EGRESS_BROWSER_PATH), {
+      headers: {
+        authorization: `Bearer ${token()}`,
+        [BROWSER_EGRESS_HOST_HEADER]: host,
+      },
+    });
+    try {
+      await once(browser, "open");
+      const received = once(browser, "message");
+      browser.send(Buffer.from("opaque browser data"));
+      expect((await received)[0]).toEqual(Buffer.from("opaque browser data"));
+      const closed = once(browser, "close");
+      allowed = false;
+      changed?.();
+      if (reason === "unverified expiry") await vi.advanceTimersByTimeAsync(10_000);
+      await closed;
+    } finally {
+      renewal.resolve(null);
+      browser.terminate();
+      await Promise.all([browserServer.close(), joinServer.close()]);
+    }
+  },
+);
+
+it("keeps a quiet tunnel open while its owner is active", async () => {
+  vi.useFakeTimers();
+  const abort = new AbortController();
+  const left = new Duplex({ read() {} });
+  const right = new Duplex({ read() {} });
+  const closed = bridgeBrowserEgressStreams(left, right, abort.signal);
+
+  await vi.advanceTimersByTimeAsync(65_000);
+  expect(left.destroyed).toBe(false);
+  expect(right.destroyed).toBe(false);
+
+  abort.abort();
+  await closed;
 });
 
 it("rejects invalid credentials and unapproved hosts before reaching a device", async () => {

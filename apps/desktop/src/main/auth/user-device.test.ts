@@ -216,6 +216,9 @@ describe("remote computer access", () => {
     expect(await approval("another-bot")).toBeUndefined();
     await access.setAllowed(origin, false);
     expect(await approval("bot-example")).toBeUndefined();
+    await expect(access.setBrowserEgress(origin, "bot-example", hosts)).rejects.toThrow(
+      "Allow bot access in Computers settings first.",
+    );
     await access.setBrowserEgress(origin, "bot-example", null);
     expect(active?.signal.aborted).toBe(true);
     expect(await approval("bot-example")).toBeUndefined();

@@ -752,9 +752,7 @@ export function BotSettings({
               />
               {/* Read only once the settings are open: listing versions reads object storage. */}
               {settingsOpen ? <ComputerHomeVersions botId={bot.id} /> : null}
-              {settingsOpen &&
-              bot.computerMode === "dedicated" &&
-              desktopBridge()?.device?.setBrowserEgress ? (
+              {settingsOpen && desktopBridge()?.device?.setBrowserEgress ? (
                 <BrowserRoutingSetting key={bot.id} botId={bot.id} />
               ) : null}
               {changed.readAloud ? (

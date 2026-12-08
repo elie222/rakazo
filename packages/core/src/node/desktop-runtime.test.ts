@@ -136,6 +136,20 @@ describe("shared Linux desktop lifecycle", () => {
     expect(f.run(stale).status).toBe(75);
     expect(readFileSync(marker, "utf8")).toBe("new:2\n");
   });
+  it("protects a new browser route before its screen moves to the new lease", () => {
+    const f = fixture();
+    expect(f.ensure("a", "old:1").status).toBe(0);
+    const name = readdirSync(f.root).find((entry) => entry.endsWith(".slot"))!;
+    const marker = path.join(f.root, `browser-egress-${name.slice(0, -5)}`);
+    writeFileSync(marker, "new:2\n");
+
+    expect(f.ensure("a", "old:1").status).toBe(75);
+    expect(f.release("a", "old:1").status).toBe(75);
+    expect(f.ensure("a", "new:2").status).toBe(0);
+    expect(readFileSync(marker, "utf8")).toBe("new:2\n");
+    expect(f.release("a", "new:2").status).toBe(0);
+    expect(existsSync(marker)).toBe(false);
+  });
   it("runs work on the matching assignment without changing its lease and preserves stdin", () => {
     const f = fixture();
     expect(f.ensure("a").status).toBe(0);
