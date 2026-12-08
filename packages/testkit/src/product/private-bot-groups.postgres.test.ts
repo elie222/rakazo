@@ -24,7 +24,7 @@ const describeWithDatabase = hasDb ? describe : describe.skip;
 const SECRET = /ORCHID-PRIVATE|locker code/i;
 
 /** What one run was sent, and what each tool it called answered. */
-type Seen = { botId?: string; request: string; results: unknown[] };
+type Seen = { botId?: string; request: string; prompt: string; results: unknown[] };
 
 /**
  * Records everything each run was given. A run whose prompt is addressed `[to:BOT_ID]` to its
@@ -40,7 +40,12 @@ class RecordingRuntime extends ScriptedAgentRuntime {
     request: AgentRunRequest,
     context?: Partial<AdapterContext>,
   ): AsyncIterable<AgentRuntimeEvent> {
-    const seen: Seen = { botId: context?.botId, request: JSON.stringify(request), results: [] };
+    const seen: Seen = {
+      botId: context?.botId,
+      request: JSON.stringify(request),
+      prompt: request.prompt,
+      results: [],
+    };
     this.runs.set(request.runId, seen);
     const addressed = request.prompt.includes(`[to:${context?.botId}]`);
     const calls = addressed ? [...request.prompt.matchAll(/tool (\w+) (\{.*\})/g)] : [];
@@ -350,8 +355,10 @@ describeWithDatabase("a private bot in a group chat", () => {
     expect(privateMemory.map((doc) => doc.content).join()).not.toMatch(/ALICE-FACT|TEAM-FACT/);
 
     const later = await send(cookies.bob, bob, { groupId: group }, "What do you know?");
-    expect(later.request).toContain("ALICE-FACT");
-    expect(later.request).toContain("TEAM-FACT");
+    // The facts were also typed in the group, so check the turn, where saved memory loads.
+    expect(later.prompt).toContain("ALICE-FACT");
+    expect(later.prompt).toContain("TEAM-FACT");
+    expect(later.prompt).not.toContain("BOB-FACT");
     expect(later.request).not.toMatch(SECRET);
   });
 });
