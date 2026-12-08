@@ -214,6 +214,13 @@ function titleCaseSegment(raw: string): string {
     .join(" ");
 }
 
+function parseMcpToolName(value: string): [string, string] | null {
+  if (!value.startsWith("mcp__")) return null;
+  const sep = value.indexOf("__", 5);
+  if (sep <= 5 || sep >= value.length - 2) return null;
+  return [value.slice(5, sep), value.slice(sep + 2)];
+}
+
 /**
  * Turns a raw tool identifier into a crisp, human-readable label:
  * - `draft_tweet` -> `"Draft Tweet"`
@@ -223,9 +230,9 @@ function titleCaseSegment(raw: string): string {
 export function formatToolDisplayName(rawName: string): string {
   const trimmed = rawName.trim();
   if (!trimmed) return "";
-  const mcpMatch = trimmed.match(/^mcp__(.+?)__(.+)$/);
-  if (mcpMatch) {
-    return `${titleCaseSegment(mcpMatch[1]!)}: ${titleCaseSegment(mcpMatch[2]!)}`;
+  const mcpParts = parseMcpToolName(trimmed);
+  if (mcpParts) {
+    return `${titleCaseSegment(mcpParts[0])}: ${titleCaseSegment(mcpParts[1])}`;
   }
   const colonIndex = trimmed.indexOf(":");
   if (colonIndex > 0 && colonIndex < trimmed.length - 1) {
@@ -432,14 +439,19 @@ export function formatActivityPresentation(label: string): ToolActivityPresentat
     }
   }
   // Plain snake_case step labels (e.g. "draft_tweet" in ToolSteps).
-  if (/^[a-z0-9]+(?:_[a-z0-9]+)+$/i.test(trimmed) || /^mcp__.+__.+$/.test(trimmed)) {
+  if (/^[a-z0-9]+(?:_[a-z0-9]+)+$/i.test(trimmed) || parseMcpToolName(trimmed) !== null) {
     return {
       icon: toolIconForName(trimmed),
       text: formatToolDisplayName(trimmed),
     };
   }
   // Routine run status ("Running Morning Brief…") has no tool icon; other tool labels get keyword matching.
-  if (/^Running\s+.+…$/.test(trimmed)) {
+  if (
+    trimmed.startsWith("Running") &&
+    /\s/.test(trimmed[7] ?? "") &&
+    trimmed.endsWith("…") &&
+    trimmed.slice(8, -1).trim().length > 0
+  ) {
     return { icon: null, text: trimmed };
   }
   return { icon: toolIconForName(trimmed), text: trimmed };
