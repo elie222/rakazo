@@ -53,7 +53,14 @@ import { preferencesChanges } from "../../lib/query/space-changes";
 import { useBoundSpaceId, useSpaceRpc } from "../../lib/query/space-rpc";
 import { errorText } from "../../lib/query/user-error";
 import { useEventListener } from "../../lib/use-event-listener";
+import { isComposingKey } from "../shell/shell-shortcuts";
 import { VoiceModelConnectionActions } from "./voice-model-connection-actions";
+
+function blurOnEnter(event: React.KeyboardEvent<HTMLInputElement>) {
+  if (event.key !== "Enter" || isComposingKey(event.nativeEvent)) return;
+  event.preventDefault();
+  event.currentTarget.blur();
+}
 
 export function VoiceSettingsOverlay({
   onClose,
@@ -844,11 +851,7 @@ export function VoiceSettingsOverlay({
                             const next = voiceId.trim();
                             if (next && next !== credential?.voiceId) void chooseVoice(next);
                           }}
-                          onKeyDown={(event) => {
-                            if (event.key !== "Enter") return;
-                            event.preventDefault();
-                            event.currentTarget.blur();
-                          }}
+                          onKeyDown={blurOnEnter}
                         />
                         <datalist id={`${voiceSelectId}-list`}>
                           {voiceOptions.map((voice) => (
@@ -929,11 +932,7 @@ export function VoiceSettingsOverlay({
                         setSpeechModel(event.target.value);
                       }}
                       onBlur={() => void saveSpeechModel()}
-                      onKeyDown={(event) => {
-                        if (event.key !== "Enter") return;
-                        event.preventDefault();
-                        event.currentTarget.blur();
-                      }}
+                      onKeyDown={blurOnEnter}
                     />
                   )}
                 </div>

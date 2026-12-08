@@ -37,8 +37,9 @@ const NO_PREFERENCES: Preferences = {
 const LAB_COPY: Partial<Record<LabFeature, { title: string; detail: string }>> = {
   board: { title: "Board", detail: "A kanban board of tickets your bots can work on" },
   brief_updates: {
-    title: "Brief updates",
-    detail: "A bot setting that keeps its working out of chat apart from short updates",
+    title: "Short texts",
+    detail:
+      "A bot setting to reply in a few short messages, like texting, with its working kept out of the chat",
   },
 };
 

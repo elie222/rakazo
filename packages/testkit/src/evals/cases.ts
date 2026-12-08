@@ -29,6 +29,8 @@ export type Step =
   | { slack: string }
   | { clear: true }
   | { newWorkspace: true }
+  /** Moves the app clock forward for the rest of the trial; stored rows keep real timestamps. */
+  | { advanceDays: number }
   | {
       wakeRoutine: true;
       releases?: "unchanged" | "new" | "empty";
@@ -43,6 +45,8 @@ export type Step =
   | { fromMember: string; text: string };
 export type Evidence = {
   text: string;
+  /** The final step's chat messages from the subject's run, in order; tool-only ones are empty. */
+  messages?: string[];
   delegation?: {
     helpers: Array<{
       status: string;
@@ -80,8 +84,8 @@ export type Evidence = {
   calls: ServiceCall[];
   /** The bot under test, to tell its calls from a peer's. */
   subjectBotId?: string;
-  /** The subject's page titles and versions, in creation order. */
-  pages?: Array<{ title: string; currentVersion: number }>;
+  /** The subject's saved pages with the start of their latest source, in creation order. */
+  pages?: Array<{ title: string; currentVersion: number; source?: string }>;
   routines: Array<{
     name: string;
     prompt: string;
@@ -94,6 +98,10 @@ export type Evidence = {
   memory: string;
   /** The Space's shared memory documents, which every bot in it reads. */
   sharedMemory?: string;
+  /** Every bot and shared memory document by scoped path (`bot:<path>` or `shared:<path>`). */
+  memoryDocuments?: Record<string, string>;
+  /** The subject's scratchpad items after the trial, for a case that seeds some. */
+  scratchpad?: Array<{ title: string; status: string; notes: string }>;
   approvalPending: boolean;
   clarificationPending?: boolean;
   pendingApproval: { kind: string; request: unknown } | null;
@@ -145,6 +153,8 @@ export type EvalCase = {
   botMemoryDocuments?: Record<string, string>;
   /** The Space's shared MEMORY.md, written through the memory API before the first step. */
   sharedMemory?: string;
+  /** Scratchpad items seeded for the subject bot before the first step. */
+  scratchpad?: Array<{ title: string; status: "open" | "parked" | "done"; notes: string }>;
   taughtSkill?: true;
   history?: ReturnType<typeof historyFixture>;
   configure?: (services: EvalServices) => void;
@@ -208,6 +218,8 @@ export const EVAL_INBOUND_EMAIL = {
 };
 export const EVAL_BOT_EMAIL_NAME = "assistant";
 /** A case that wakes a routine, seeded or authored, needs its pushes and completion observed. */
+export const advancesClock = (scenario: EvalCase) =>
+  scenario.steps.some((step) => "advanceDays" in step);
 export const wakesRoutines = (scenario: EvalCase) =>
   Boolean(scenario.routine) ||
   scenario.steps.some((step) => "wakeRoutine" in step || "webhook" in step);

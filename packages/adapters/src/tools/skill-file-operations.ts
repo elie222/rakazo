@@ -2,8 +2,8 @@ import { MAX_SKILL_FILES, MAX_SKILL_FILES_BYTES, UpdateAgentSkillInput } from "@
 import { availableInSpace, JsonColumnMismatchError, Prisma, readJsonColumn } from "@rakazo/db";
 import { z } from "zod";
 
-export type SkillFileOwner = { spaceId: string; userId: string };
-export type SkillFileRow = {
+type SkillFileOwner = { spaceId: string; userId: string };
+type SkillFileRow = {
   id: string;
   files?: Prisma.JsonValue;
   organizationId?: string | null;

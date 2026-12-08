@@ -36,19 +36,22 @@ import {
   ClientError,
   computerUsingRuns,
   formatSkillRunPrompt,
+  runStatusSources,
   teachRecordingTtlMs,
 } from "@rakazo/core";
 import type { createRepos, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
+  assertCanChangeBot,
   changeMessageBlocks,
   clearEndedRunState,
   expireComputerExecutionLeases,
   IsolationError,
+  isPrivateBot,
   isUniqueViolation,
   storedMessageBlocks,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
-import { takeComputerControl } from "../computers/computer-control.js";
+import { PrivateChatComputerOffError, takeComputerControl } from "../computers/computer-control.js";
 
 export interface TaughtSkillsDeps {
   prisma: PrismaClient;
@@ -80,6 +83,20 @@ async function getOwnedSkill(
   return skill;
 }
 
+/** A private bot's saved skills reach every member's private chat, so only its setup's editors change them. */
+async function assertCanChangeSkill(
+  deps: TaughtSkillsDeps,
+  actor: Actor,
+  skill: Pick<TaughtSkillRow, "botId">,
+): Promise<void> {
+  const bot = await deps.prisma.bot.findFirst({
+    where: { id: skill.botId, spaceId: actor.spaceId },
+    select: { userId: true, conversationMode: true },
+  });
+  if (!bot) throw new IsolationError();
+  await assertCanChangeBot(deps.prisma, actor, bot);
+}
+
 export async function assertTeachingSendAllowed(
   prisma: Pick<PrismaClient, "taughtSkill">,
   spaceId: string,
@@ -104,7 +121,7 @@ async function cancelActiveRuns(
     where: {
       botId,
       userId: actor.userId,
-      status: { in: [...ACTIVE_RUN_STATUSES] },
+      status: runStatusSources("cancelled"),
       ...computerUsingRuns(),
     },
     data: { status: "cancelled", completedAt: new Date() },
@@ -343,6 +360,7 @@ export function createTaughtSkillsService(deps: TaughtSkillsDeps) {
       });
       // An archived bot is not found: archiving cancelled its runs and paused its routines.
       if (!bot || bot.archivedAt) throw new IsolationError();
+      if (isPrivateBot(bot)) throw new PrivateChatComputerOffError();
       const alreadyRecording = await deps.prisma.taughtSkill.findFirst({
         where: { botId, status: "recording" },
         select: { id: true },
@@ -452,6 +470,7 @@ export function createTaughtSkillsService(deps: TaughtSkillsDeps) {
       if (skill.status !== "draft" && skill.status !== "saved") {
         throw new ORPCError("BAD_REQUEST", { message: "Skill is not editable yet" });
       }
+      await assertCanChangeSkill(deps, actor, skill);
       const row = await deps.prisma.taughtSkill.update({
         where: { id: skill.id },
         // The editor owns the playbook now, so routines run it only on the editor's accounts.
@@ -476,6 +495,7 @@ export function createTaughtSkillsService(deps: TaughtSkillsDeps) {
       if (skill.status !== "draft" && skill.status !== "saved") {
         throw new ORPCError("BAD_REQUEST", { message: "Finish recording before saving" });
       }
+      await assertCanChangeSkill(deps, actor, skill);
       const row = await deps.prisma.taughtSkill.update({
         where: { id: skill.id },
         data: {
@@ -516,6 +536,8 @@ export function createTaughtSkillsService(deps: TaughtSkillsDeps) {
         include: { thread: true },
       });
       if (!bot?.thread || bot.archivedAt) throw new IsolationError();
+      // A test run would use the shared computer and write into the bot's hidden shared chat.
+      if (isPrivateBot(bot)) throw new PrivateChatComputerOffError();
       const playbook = parsePlaybook(skill.playbook);
       const taskPrompt =
         prompt ?? formatSkillRunPrompt(skill.name || skill.goal.slice(0, 80), playbook, true);
@@ -550,6 +572,7 @@ export function createTaughtSkillsService(deps: TaughtSkillsDeps) {
       if (skill.status === "recording" && skill.userId !== actor.userId) {
         throw new ORPCError("CONFLICT", { message: "Someone else is teaching this skill" });
       }
+      if (skill.status !== "recording") await assertCanChangeSkill(deps, actor, skill);
       await deps.prisma.taughtSkill.delete({ where: { id: skill.id } });
       if (skill.status === "recording") {
         await deps.jobs.cancel(skillTeachingExpireJobKey(skill.id));

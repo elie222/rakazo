@@ -1,15 +1,13 @@
-import { truncateUtf8 } from "@rakazo/core";
-import { bestEffort } from "@rakazo/logging";
+import { sliceWellFormed, truncateUtf8 } from "@rakazo/core";
+import { memoryHttpRequest } from "../../../memory/memory-http.js";
 import type { LocalServiceConnection } from "../../../network/local-service-endpoint.js";
 import { fetchLocalService } from "../../../network/local-service-endpoint.js";
-import { readBodyCapped } from "../../../web/web-ssrf.js";
 
 export const HONCHO_CLOUD_BASE_URL = "https://api.honcho.dev";
 
 const HONCHO_TIMEOUT_MS = 15_000;
 /** Peer chat runs Honcho's dialectic agent, which reasons over memory before answering. */
 const HONCHO_CHAT_TIMEOUT_MS = 60_000;
-const MAX_HONCHO_RESPONSE_BYTES = 1024 * 1024;
 
 /**
  * Honcho rejects conclusions over its 8192-token embedding limit. Every o200k token is at least
@@ -17,7 +15,10 @@ const MAX_HONCHO_RESPONSE_BYTES = 1024 * 1024;
  */
 export const MAX_HONCHO_CONCLUSION_BYTES = 8192;
 
-/** Honcho rejects dialectic queries longer than this. */
+/**
+ * Honcho rejects dialectic queries longer than this many code points. A UTF-16 length is never
+ * smaller, so a cut at this many UTF-16 units stays under it.
+ */
 const MAX_HONCHO_CHAT_QUERY_CHARS = 10_000;
 
 export const HONCHO_REASONING_LEVELS = ["minimal", "low", "medium", "high", "max"] as const;
@@ -49,11 +50,6 @@ export function honchoResourceId(value: string): string {
   return value.replace(/[^A-Za-z0-9_-]/g, "_").slice(0, 512);
 }
 
-function requestSignal(timeoutMs: number, signal?: AbortSignal): AbortSignal {
-  const timeout = AbortSignal.timeout(timeoutMs);
-  return signal ? AbortSignal.any([signal, timeout]) : timeout;
-}
-
 async function honchoRequest(
   config: HonchoConnectionConfig,
   path: string,
@@ -67,47 +63,32 @@ async function honchoRequest(
     allowNotFound?: boolean;
   } = {},
 ): Promise<HonchoResponse<unknown>> {
-  const signal = requestSignal(options.timeoutMs ?? HONCHO_TIMEOUT_MS, options.signal);
-  const url = `${config.baseUrl.replace(/\/+$/, "")}${path}`;
   const method = options.method ?? "POST";
-  const init: RequestInit = {
+  const result = await memoryHttpRequest({
+    url: `${config.baseUrl.replace(/\/+$/, "")}${path}`,
     method,
-    headers: {
-      Authorization: `Bearer ${config.apiKey}`,
-      ...(method === "POST" ? { "Content-Type": "application/json" } : {}),
-    },
-    ...(method === "POST" ? { body: JSON.stringify(body) } : {}),
-    redirect: "error",
-    signal,
-  };
-  let response: Response;
-  try {
-    response =
+    apiKey: config.apiKey,
+    body: method === "POST" ? body : undefined,
+    timeoutMs: options.timeoutMs ?? HONCHO_TIMEOUT_MS,
+    signal: options.signal,
+    readJson: options.readJson,
+    service: "Honcho",
+    fetch: (url, init) =>
       config.baseUrl === HONCHO_CLOUD_BASE_URL
-        ? await (config.fetch ?? fetch)(url, init)
-        : await fetchLocalService(config, url, init);
-  } catch {
+        ? (config.fetch ?? fetch)(url, init)
+        : fetchLocalService(config, url, init),
+  });
+  if (result.ok) return { ok: true, value: result.data };
+  if (result.status === undefined) {
     return {
       ok: false,
-      error: "Honcho is unreachable or the request timed out.",
+      error: result.read
+        ? "Honcho returned an unreadable response."
+        : "Honcho is unreachable or the request timed out.",
     };
   }
-  if (!response.ok || !options.readJson) {
-    await bestEffort("cancel unread response body", response.body?.cancel());
-    if (response.status === 404 && options.allowNotFound) return { ok: true, value: null };
-    return response.ok
-      ? { ok: true, value: undefined }
-      : { ok: false, error: `Honcho request failed: ${response.status}` };
-  }
-  try {
-    const bytes = await readBodyCapped(response, MAX_HONCHO_RESPONSE_BYTES, signal);
-    return { ok: true, value: JSON.parse(new TextDecoder().decode(bytes)) };
-  } catch {
-    return {
-      ok: false,
-      error: "Honcho returned an unreadable response.",
-    };
-  }
+  if (result.status === 404 && options.allowNotFound) return { ok: true, value: null };
+  return { ok: false, error: `Honcho request failed: ${result.status}` };
 }
 
 function workspacePath(workspaceId: string): string {
@@ -268,7 +249,7 @@ export async function honchoPeerChat(
     config,
     `${workspacePath(workspaceId)}/peers/${encodeURIComponent(request.peerId)}/chat`,
     {
-      query: truncateChars(request.query, MAX_HONCHO_CHAT_QUERY_CHARS),
+      query: sliceWellFormed(request.query, MAX_HONCHO_CHAT_QUERY_CHARS),
       reasoning_level: config.reasoningLevel,
       stream: false,
       ...(request.target ? { target: request.target } : {}),
@@ -283,11 +264,4 @@ export async function honchoPeerChat(
     return { ok: false, error: "Honcho returned an invalid chat response." };
   }
   return { ok: true, value: content.trim() };
-}
-
-/** Python counts code points; UTF-16 length is never smaller, so this stays under the limit. */
-function truncateChars(value: string, maxChars: number): string {
-  if (value.length <= maxChars) return value;
-  const end = /[\uD800-\uDBFF]/.test(value.charAt(maxChars - 1)) ? maxChars - 1 : maxChars;
-  return value.slice(0, end);
 }

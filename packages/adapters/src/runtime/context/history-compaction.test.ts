@@ -273,6 +273,9 @@ function compactionHarness(
       spaceId: string;
       botId?: string;
     }) => Promise<AgentRunRequest["model"]>;
+    botId?: string | null;
+    memberBotId?: string | null;
+    memberUserId?: string | null;
     withMemoryProvider?: boolean;
     memoryConfig?: {
       defaultMemoryScope: string;
@@ -288,9 +291,11 @@ function compactionHarness(
     }));
   const thread = {
     id: "thread-1",
-    botId: "bot-1",
+    botId: options.botId === undefined ? "bot-1" : options.botId,
+    memberBotId: options.memberBotId ?? null,
+    memberUserId: options.memberUserId ?? null,
     spaceId: "workspace-1",
-    userId: "user-1",
+    userId: options.memberUserId ?? "user-1",
     nextEventSeq: 0,
     nextMessageSeq: options.nextMessageSeq ?? messages.length,
     historyCompactedUpToSeq: options.historyCompactedUpToSeq ?? (null as number | null),
@@ -1543,5 +1548,35 @@ describe("compactHistory", () => {
     await compactHistory(harness.deps, "thread-1");
 
     expect(harness.jobs.enqueue).not.toHaveBeenCalled();
+  });
+
+  it("compacts a private member chat locally without writing to external semantic memory", async () => {
+    const resolveModel = vi.fn(async () => ({
+      provider: "openrouter",
+      id: "summary-model",
+      apiKey: "member-key",
+    }));
+    const harness = compactionHarness({
+      botId: null,
+      memberBotId: "bot-1",
+      memberUserId: "member-2",
+      resolveModel,
+      withMemoryProvider: true,
+    });
+
+    await compactHistory(harness.deps, "thread-1", "member-2");
+
+    expect(resolveModel).toHaveBeenCalledWith({
+      userId: "member-2",
+      spaceId: "workspace-1",
+      botId: "bot-1",
+    });
+    expect(harness.runtime.run).toHaveBeenCalledWith(
+      expect.objectContaining({ botId: "bot-1", threadId: "thread-1" }),
+      expect.objectContaining({ userId: "member-2" }),
+    );
+    expect(harness.thread.historyCompactedUpToSeq).toBe(49);
+    expect(harness.thread.historyCompactionSummary).toBe("Summary of 50 messages.");
+    expect(harness.saveMemory).not.toHaveBeenCalled();
   });
 });

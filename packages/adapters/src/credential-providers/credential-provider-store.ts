@@ -47,6 +47,8 @@ const StoredCatalog = z.object({
   /** When the provider was last asked, answered or not. */
   triedAt: z.string(),
   items: z.array(CatalogItemSchema),
+  /** The provider takes new logins (POST /v1/save). */
+  saves: z.literal(true).optional(),
 });
 export type StoredCatalog = z.infer<typeof StoredCatalog>;
 
@@ -254,9 +256,16 @@ export async function saveCatalog(
   connection: StoredConnection,
   items: ProviderCatalogItem[],
   lease: ProviderLease,
+  saves = false,
 ): Promise<StoredCatalog> {
   const now = new Date().toISOString();
-  const catalog = { keyId: catalogKeyId(connection), syncedAt: now, triedAt: now, items };
+  const catalog: StoredCatalog = {
+    keyId: catalogKeyId(connection),
+    syncedAt: now,
+    triedAt: now,
+    items,
+    ...(saves && { saves: true as const }),
+  };
   await writeRow(deps, scope, catalogKind(connection.id), catalog, { lease });
   return catalog;
 }
@@ -278,6 +287,7 @@ export async function saveCatalogFailure(
       syncedAt: saved?.syncedAt ?? null,
       triedAt: new Date().toISOString(),
       items: saved?.items ?? [],
+      ...(saved?.saves && { saves: true as const }),
     },
     { lease },
   );

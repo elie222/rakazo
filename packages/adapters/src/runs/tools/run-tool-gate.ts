@@ -1,5 +1,6 @@
 import type { AgentToolExecutionObserver, ConnectorCall } from "@rakazo/adapter-kit";
 import {
+  approvalEffectStatusSources,
   approvalModeFromPreference,
   approvalRuleLabel,
   batchActions,
@@ -181,6 +182,7 @@ export async function gateToolCall(
   const { name: approvalName, aliases: approvalAliases } = connectorToolApprovalIdentity(
     name,
     connectorCall.route,
+    connectorTool?.previousName,
   );
   const attachesScreenshot = name === "attach_file" && args.screenshot === true;
   const approvalToolNames = batch?.actions.length
@@ -188,7 +190,7 @@ export async function gateToolCall(
     : [approvalName, ...(attachesScreenshot ? ["computer_observe"] : [])];
   const explicitApproval =
     toolRequiresExplicitApproval(name) || connectorTool?.explicitApproval === true;
-  // Search and load return a list or a schema. They never call the connector.
+  // Search and load return a list or a schema. They never read or change user data.
   const catalogControlRead =
     !connectorCall.route?.connectionId &&
     !connectorCall.route?.resourceId &&
@@ -201,6 +203,9 @@ export async function gateToolCall(
       : toolName === approvalName || toolName === name || declaredReadOnly === false
         ? declaredReadOnly
         : ctx.tools.connector.get(toolName)?.readOnly;
+  const toolDiscoveryRead =
+    catalogControlRead ||
+    (connectorTool?.toolDiscovery === true && declaredReadOnly !== false && !batch);
   const connectorProviders = ctx.tools.connectedPlugins.map((plugin) => plugin.provider);
   const connectorKind = connectorKindFromToolName(approvalName, connectorProviders);
   const watch = name === "schedule_create" ? watchFromTool(args.watch) : undefined;
@@ -253,12 +258,12 @@ export async function gateToolCall(
         connectorProviders,
       )
     : viaConnector &&
+        !toolDiscoveryRead &&
         !unidentifiedAction &&
         !explicitApproval &&
-        (catalogControlRead ||
-          approvalToolNames.every(
-            (toolName) => !connectorToolRequiresApproval(toolName, declaredReadOnlyFor(toolName)),
-          ))
+        approvalToolNames.every(
+          (toolName) => !connectorToolRequiresApproval(toolName, declaredReadOnlyFor(toolName)),
+        )
       ? connectorTrusts
       : undefined;
   const connectorReadGated =
@@ -353,7 +358,7 @@ export async function gateToolCall(
     routineWrittenAfterOutside ||
     siteGate === "new" ||
     unidentifiedAction ||
-    (!catalogControlRead &&
+    (!toolDiscoveryRead &&
       approvalToolNames.some(
         (toolName) =>
           toolRequiresApproval(toolName, viaConnector, declaredReadOnlyFor(toolName)) ||
@@ -543,7 +548,7 @@ export async function gateToolCall(
   // Connector read-only hints must not bypass approval, review, or replay decisions.
   // A fetch to a new site is gated like any action, so it needs an effect to approve.
   const applied =
-    READ_ONLY_AGENT_TOOLS.has(name) &&
+    (READ_ONLY_AGENT_TOOLS.has(name) || toolDiscoveryRead) &&
     plan === "allow" &&
     siteGate !== "new" &&
     nextApprovedTool !== name &&
@@ -628,7 +633,7 @@ export async function gateToolCall(
     repeatsDeniedAction({ toolName: replayEffectToolName, args, denied: deniedEarlier })
   ) {
     await deps.prisma.externalEffect.updateMany({
-      where: { id: applied.effect.id, status: "intended" },
+      where: { id: applied.effect.id, status: approvalEffectStatusSources("denied") },
       data: { status: "denied", result: { refused: "repeat" } },
     });
     return { result: refusal("action_denied_repeat", DENIED_ACTION_ERROR) };
@@ -799,7 +804,7 @@ export async function gateToolCall(
   // what that URL carries) trusts nothing beyond itself: the site's next URL is judged again.
   if (fetchSite && siteGate === "new" && !passedByReview)
     (await ctx.trust.loadTrustedSites()).add(fetchSite);
-  if (viaConnector) {
+  if (viaConnector && !toolDiscoveryRead) {
     const trusted = await ctx.trust.loadTrustedConnectors();
     for (const trust of connectorTrusts) trusted.add(trust);
   }

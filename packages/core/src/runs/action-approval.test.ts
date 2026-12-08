@@ -1238,6 +1238,8 @@ describe("toolResultTaintsRun", () => {
       "computer_observe",
       "shell",
       "read_file",
+      // Returns the text of the file it attached.
+      "attach_file",
       "run_subagent",
       "gmail_list_messages",
       "some_future_tool",

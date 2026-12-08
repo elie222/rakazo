@@ -18,11 +18,14 @@ interface TableSpec {
     | "event"
     | "memoryDocument"
     | "memoryRevision"
+    | "memberMemoryDocument"
+    | "memberMemoryRevision"
     | "thread"
     | "botEmailMessage"
     | "meetingSession"
     | "phoneCall"
     | "nativeCalendarRequest"
+    | "routineItem"
     | "pageReaderState"
     | "task";
   /** Scans return them in this order as `values`. */
@@ -43,6 +46,17 @@ interface ScannedRow {
 }
 
 const TABLES: TableSpec[] = [
+  {
+    model: "RoutineItem",
+    delegate: "routineItem",
+    columns: ["itemKey"],
+    json: false,
+    scan: (cursor, limit) => Prisma.sql`
+      SELECT id, jsonb_build_array("itemKey") AS values, "spaceId", "routineId" AS owner
+      FROM routine_items WHERE id > ${cursor} ORDER BY id LIMIT ${limit}`,
+    writePlaintext: (id, row) => Prisma.sql`
+      UPDATE routine_items SET "itemKey" = ${row.itemKey as string} WHERE id = ${id}`,
+  },
   {
     model: "NativeCalendarRequest",
     delegate: "nativeCalendarRequest",
@@ -170,6 +184,30 @@ const TABLES: TableSpec[] = [
       WHERE r.id > ${cursor} ORDER BY r.id LIMIT ${limit}`,
     writePlaintext: (id, row) =>
       Prisma.sql`UPDATE memory_revisions SET content = ${row.content as string} WHERE id = ${id}`,
+  },
+  {
+    model: "MemberMemoryDocument",
+    delegate: "memberMemoryDocument",
+    columns: ["content"],
+    json: false,
+    updatedAt: true,
+    scan: (cursor, limit) => Prisma.sql`
+      SELECT id, jsonb_build_array(content) AS values, "spaceId", "botId" AS owner FROM member_memory_documents
+      WHERE id > ${cursor} ORDER BY id LIMIT ${limit}`,
+    writePlaintext: (id, row) =>
+      Prisma.sql`UPDATE member_memory_documents SET content = ${row.content as string} WHERE id = ${id}`,
+  },
+  {
+    model: "MemberMemoryRevision",
+    delegate: "memberMemoryRevision",
+    columns: ["content"],
+    json: false,
+    scan: (cursor, limit) => Prisma.sql`
+      SELECT r.id, jsonb_build_array(r.content) AS values, d."spaceId", r."documentId" AS owner
+      FROM member_memory_revisions r JOIN member_memory_documents d ON d.id = r."documentId"
+      WHERE r.id > ${cursor} ORDER BY r.id LIMIT ${limit}`,
+    writePlaintext: (id, row) =>
+      Prisma.sql`UPDATE member_memory_revisions SET content = ${row.content as string} WHERE id = ${id}`,
   },
   {
     model: "Thread",
@@ -444,6 +482,10 @@ export async function contentEncryptionStatus(
     UNION ALL
     SELECT 'memory_revisions', count(*), count(*) FILTER (WHERE content NOT LIKE 'rkz1:%') FROM memory_revisions
     UNION ALL
+    SELECT 'member_memory_documents', count(*), count(*) FILTER (WHERE content NOT LIKE 'rkz1:%') FROM member_memory_documents
+    UNION ALL
+    SELECT 'member_memory_revisions', count(*), count(*) FILTER (WHERE content NOT LIKE 'rkz1:%') FROM member_memory_revisions
+    UNION ALL
     SELECT 'threads', count(*) FILTER (WHERE "historyCompactionSummary" IS NOT NULL),
       count(*) FILTER (WHERE "historyCompactionSummary" NOT LIKE 'rkz1:%') FROM threads
     UNION ALL
@@ -460,6 +502,8 @@ export async function contentEncryptionStatus(
     SELECT 'native_calendar_requests', count(*) FILTER (WHERE operation IS NOT NULL OR result IS NOT NULL),
       count(*) FILTER (WHERE NOT jsonb_exists(operation, '$sealed') OR NOT jsonb_exists(result, '$sealed'))
       FROM native_calendar_requests
+    UNION ALL
+    SELECT 'routine_items', count(*), count(*) FILTER (WHERE "itemKey" NOT LIKE 'rkz1:%') FROM routine_items
     UNION ALL
     SELECT 'page_reader_states', count(*), count(*) FILTER (WHERE jsonb_array_length("values") > 0
       AND NOT jsonb_exists("values"->0, '$sealed'))

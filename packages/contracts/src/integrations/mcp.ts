@@ -232,7 +232,6 @@ export const McpDefaultOAuthClientSchema = z.object({
   scope: z.string().nullable(),
   authorizationParams: z.string().nullable(),
 });
-export type McpDefaultOAuthClient = z.infer<typeof McpDefaultOAuthClientSchema>;
 export const McpDefaultOAuthClientsSchema = z.object({
   clients: z.array(McpDefaultOAuthClientSchema),
   /** Nothing is saved here, so clients set in the server's environment apply. */
@@ -332,6 +331,8 @@ export const McpServerSchema = z.object({
   oauthClientId: z.string().nullable(),
   /** The authorization server that client is bound to, once it is. */
   oauthAuthorizationServer: z.string().nullable().optional(),
+  /** The canonical OAuth callback URL this deployment accepts for pre-registered clients. */
+  oauthRedirectUri: z.string().url().optional(),
   health: McpServerHealthSchema,
   enabled: z.boolean(),
   /** Keep this server's tool results whole instead of cutting them to fit context. */

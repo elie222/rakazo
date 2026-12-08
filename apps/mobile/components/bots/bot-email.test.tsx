@@ -4,7 +4,7 @@ import type { Deferred } from "@rakazo/core/test-async";
 import { deferred } from "@rakazo/core/test-async";
 import { notifyManager } from "@tanstack/react-query";
 import type { ReactNode } from "react";
-import { act, useEffect } from "react";
+import { act } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -26,9 +26,6 @@ vi.mock("../../lib/api/session", () => ({ currentSessionGeneration: () => 1 }));
 vi.mock("../../lib/platform/app-foreground", () => ({ useAppForeground: () => true }));
 vi.mock("../../lib/native/native", () => ({ native: {}, useMobileTokens: () => ({}) }));
 vi.mock("expo-clipboard", () => ({ setStringAsync: vi.fn(async () => true) }));
-vi.mock("expo-router", () => ({
-  useFocusEffect: (effect: () => (() => void) | undefined) => useEffect(effect, [effect]),
-}));
 vi.mock("react-native", () => ({
   Text: ({ children }: { children?: ReactNode }) => <p role="alert">{children}</p>,
 }));

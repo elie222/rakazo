@@ -138,7 +138,7 @@ export async function pauseForTakeover(ctx: RunContext, event: RuntimeEvent<"tak
     reason: safeReason,
   });
   if (!paused) return;
-  if (typeof paused === "object") {
+  if (typeof paused === "object" && !paused.waiting) {
     await wakeRun(deps.jobs, paused.continuationRunId);
     return;
   }
@@ -150,4 +150,7 @@ export async function pauseForTakeover(ctx: RunContext, event: RuntimeEvent<"tak
     botId: bot.id,
     threadId: thread.id,
   });
+  if (typeof paused === "object") {
+    await wakeRun(deps.jobs, paused.continuationRunId);
+  }
 }
