@@ -35,6 +35,7 @@ export interface CollectionActor {
   userId: string;
   botId?: string | null;
   spaceOnly?: boolean;
+  privateWritesOnly?: boolean;
 }
 
 export const CALENDAR_COLLECTION_KIND = "calendar";
@@ -68,12 +69,14 @@ function normalizeCollectionRecordKey(kind: CollectionRecordKeyKind, raw: string
   switch (kind) {
     case "email":
       return trimmed.toLowerCase();
-    case "domain":
-      return trimmed
+    case "domain": {
+      const lower = trimmed
         .toLowerCase()
         .replace(/^https?:\/\//, "")
-        .replace(/^www\./, "")
-        .replace(/\/.*$/, "");
+        .replace(/^www\./, "");
+      const slash = lower.indexOf("/");
+      return slash === -1 ? lower : lower.slice(0, slash);
+    }
     case "handle":
       return trimmed.toLowerCase().replace(/^@+/, "");
     case "phone":
@@ -243,6 +246,7 @@ async function requireVisibleCollection(
   prisma: PrismaClient,
   actor: CollectionActor,
   collectionId: string,
+  options?: { allowArchived?: boolean; forWrite?: boolean },
 ) {
   const row = await prisma.collection.findFirst({
     where: {
@@ -251,6 +255,12 @@ async function requireVisibleCollection(
     },
   });
   if (!row) throw new ClientError("NOT_FOUND", "Collection not found");
+  if (!options?.allowArchived && row.archivedAt !== null) {
+    throw new ClientError("BAD_REQUEST", "Collection is archived");
+  }
+  if (options?.forWrite && actor.privateWritesOnly && row.memberUserId === null) {
+    throw new ClientError("FORBIDDEN", "Private chats can only modify private collections");
+  }
   return row;
 }
 
@@ -274,14 +284,16 @@ export async function listCollections(
       },
       orderBy: [{ updatedAt: "desc" }],
     }),
-    prisma.sidebarPin.findMany({
-      where: {
-        spaceId: actor.spaceId,
-        userId: actor.userId,
-        collectionId: { not: null },
-      },
-      select: { collectionId: true },
-    }),
+    actor.spaceOnly
+      ? Promise.resolve([])
+      : prisma.sidebarPin.findMany({
+          where: {
+            spaceId: actor.spaceId,
+            userId: actor.userId,
+            collectionId: { not: null },
+          },
+          select: { collectionId: true },
+        }),
   ]);
   const pinnedIds = new Set(pins.map((p) => p.collectionId).filter((id): id is string => Boolean(id)));
   return rows.map((row) => toCollectionDto(row, pinnedIds.has(row.id)));
@@ -306,14 +318,16 @@ export async function getCollection(
         },
       },
     }),
-    prisma.sidebarPin.findFirst({
-      where: {
-        spaceId: actor.spaceId,
-        userId: actor.userId,
-        collectionId,
-      },
-      select: { id: true },
-    }),
+    actor.spaceOnly
+      ? Promise.resolve(null)
+      : prisma.sidebarPin.findFirst({
+          where: {
+            spaceId: actor.spaceId,
+            userId: actor.userId,
+            collectionId,
+          },
+          select: { id: true },
+        }),
   ]);
   if (!row) throw new ClientError("NOT_FOUND", "Collection not found");
   return toCollectionDto(row, Boolean(pin));
@@ -326,7 +340,8 @@ export async function createCollection(
   events?: ThreadEvents,
 ): Promise<Collection> {
   const views = input.views && input.views.length > 0 ? input.views : defaultViewsForFields(input.fields);
-  const memberUserId = input.memberOnly && !actor.spaceOnly ? actor.userId : null;
+  const memberUserId =
+    (input.memberOnly || actor.privateWritesOnly) && !actor.spaceOnly ? actor.userId : null;
   try {
     const row = await prisma.collection.create({
       data: {
@@ -567,14 +582,19 @@ export async function saveCollectionRecord(
   input: SaveCollectionRecordInput,
   events?: ThreadEvents,
 ): Promise<CollectionRecord> {
-  const collection = await requireVisibleCollection(prisma, actor, input.collectionId);
+  const collection = await requireVisibleCollection(prisma, actor, input.collectionId, {
+    forWrite: true,
+  });
   const fields = readCollectionFields(collection.id, collection.fields);
   const sanitizedValues = stripDisallowedRecordValues(fields, input.values);
 
-  const normalizedKeys = (input.keys ?? []).map((k) => ({
-    kind: k.kind,
-    value: normalizeCollectionRecordKey(k.kind, k.value),
-  }));
+  const normalizedKeys = (input.keys ?? []).map((k) => {
+    const value = normalizeCollectionRecordKey(k.kind, k.value);
+    if (!value) {
+      throw new ClientError("BAD_REQUEST", `Invalid ${k.kind} key value`);
+    }
+    return { kind: k.kind, value };
+  });
   const dedupedKeys = Array.from(
     new Map(normalizedKeys.map((k) => [`${k.kind}\0${k.value}`, k])).values(),
   );
@@ -614,6 +634,11 @@ export async function saveCollectionRecord(
     };
 
     if (targetRecordId) {
+      await tx.$queryRaw`
+        SELECT "id" FROM "collection_records"
+        WHERE "id" = ${targetRecordId} AND "spaceId" = ${actor.spaceId} AND "collectionId" = ${collection.id}
+        FOR UPDATE
+      `;
       const existing = await tx.collectionRecord.findFirst({
         where: {
           id: targetRecordId,
@@ -622,6 +647,21 @@ export async function saveCollectionRecord(
         },
       });
       if (!existing) throw new ClientError("NOT_FOUND", "Record not found");
+      const nextStartsAt =
+        input.startsAt !== undefined
+          ? input.startsAt
+            ? new Date(input.startsAt)
+            : null
+          : existing.startsAt;
+      const nextEndsAt =
+        input.endsAt !== undefined
+          ? input.endsAt
+            ? new Date(input.endsAt)
+            : null
+          : existing.endsAt;
+      if (nextStartsAt && nextEndsAt && nextEndsAt.getTime() < nextStartsAt.getTime()) {
+        throw new ClientError("BAD_REQUEST", "End date must not precede start date");
+      }
       const mergedValues = {
         ...readRecordValues(existing.id, existing.values),
         ...sanitizedValues,
@@ -630,24 +670,25 @@ export async function saveCollectionRecord(
         where: { id: existing.id },
         data: {
           values: mergedValues as Prisma.InputJsonValue,
-          ...(input.startsAt !== undefined
-            ? { startsAt: input.startsAt ? new Date(input.startsAt) : null }
-            : {}),
-          ...(input.endsAt !== undefined
-            ? { endsAt: input.endsAt ? new Date(input.endsAt) : null }
-            : {}),
+          ...(input.startsAt !== undefined ? { startsAt: nextStartsAt } : {}),
+          ...(input.endsAt !== undefined ? { endsAt: nextEndsAt } : {}),
           ...(input.allDay !== undefined ? { allDay: input.allDay } : {}),
           ...(matchedByKey || input.unarchive ? { archivedAt: null } : {}),
         },
       });
     } else {
+      const nextStartsAt = input.startsAt ? new Date(input.startsAt) : null;
+      const nextEndsAt = input.endsAt ? new Date(input.endsAt) : null;
+      if (nextStartsAt && nextEndsAt && nextEndsAt.getTime() < nextStartsAt.getTime()) {
+        throw new ClientError("BAD_REQUEST", "End date must not precede start date");
+      }
       recordRow = await tx.collectionRecord.create({
         data: {
           spaceId: actor.spaceId,
           collectionId: collection.id,
           values: sanitizedValues as Prisma.InputJsonValue,
-          startsAt: input.startsAt ? new Date(input.startsAt) : null,
-          endsAt: input.endsAt ? new Date(input.endsAt) : null,
+          startsAt: nextStartsAt,
+          endsAt: nextEndsAt,
           allDay: input.allDay ?? false,
           createdByBotId: actor.botId ?? null,
           createdByUserId: actor.botId ? null : actor.userId,

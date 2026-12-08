@@ -168,10 +168,12 @@ export function createRouterContext(deps: RouterDeps) {
       };
     },
   });
+  const groupRepos = createGroupRepos(deps.prisma);
   const removeBot = createBotRemoval(deps, repos);
   const agentImportServices = createAgentImportServices({
     deps,
     repos,
+    groupRepos,
     codexCatalog,
     verifyModelConnection,
     botModelValidation,
@@ -629,7 +631,6 @@ export function createRouterContext(deps: RouterDeps) {
         });
     }
   };
-  const groupRepos = createGroupRepos(deps.prisma);
   const taughtSkills = createTaughtSkillsService({
     prisma: deps.prisma,
     events: deps.events,

@@ -846,7 +846,6 @@
   "packages/db/src/account/account-export.ts:AccountExportSpace",
   "packages/db/src/account/audit-events.ts:DEFAULT_AUDIT_EVENT_RETENTION_DAYS",
   "packages/db/src/account/security-events.ts:DEFAULT_SECURITY_EVENT_RETENTION_DAYS",
-  "packages/db/src/artifacts/board-live.ts:boardEventTopic",
   "packages/db/src/billing/billing.ts:ByokTrialCheckoutHold",
   "packages/db/src/billing/model-credit-grant.ts:ModelCreditGrant",
   "packages/db/src/billing/model-credit-lots.ts:CreditAllocation",
