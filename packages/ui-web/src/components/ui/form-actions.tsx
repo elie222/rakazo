@@ -18,7 +18,9 @@ function FormActions({
       {...props}
     >
       {destructive}
-      <div className="ms-auto flex flex-wrap items-center justify-end gap-2">{children}</div>
+      <div className="ms-auto flex min-w-0 flex-wrap items-center justify-end gap-2">
+        {children}
+      </div>
     </div>
   );
 }

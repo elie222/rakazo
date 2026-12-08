@@ -141,19 +141,23 @@ export function ModelSettingsPanel({
         thinkingLabel={t`Thinking`}
       />
       {dirty || customized ? (
-        <FormActions className="mt-4">
-          {customized ? (
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              className="text-muted-foreground"
-              disabled={pending}
-              onClick={() => run({})}
-            >
-              <Trans>Reset to defaults</Trans>
-            </Button>
-          ) : null}
+        <FormActions
+          className="mt-4"
+          destructive={
+            customized ? (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="text-muted-foreground"
+                disabled={pending}
+                onClick={() => run({})}
+              >
+                <Trans>Reset to defaults</Trans>
+              </Button>
+            ) : null
+          }
+        >
           {dirty ? (
             <Button type="button" variant="secondary" size="sm" disabled={pending} onClick={save}>
               {pending ? <Trans>Saving…</Trans> : <Trans>Save</Trans>}

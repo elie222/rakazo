@@ -40,11 +40,13 @@ One `default` button per view. Destructive actions go in menus or the bottom of 
 not repeated per row.
 
 **The buttons that end a form or a record go in `FormActions`.** Its `destructive` slot holds
-Remove, Delete, Disconnect or Leave alone at the start, away from the rest. Every other button
-sits at the end with the primary last, as in a dialog footer: `[Delete] … [Cancel] [Save]`, or
-just `… [Cancel] [Save]`. In an inline confirmation ("Remove this login?") the confirming button
-is that step's primary, so it goes last with Cancel before it. Dialogs keep `DialogFooter`, which
-already orders them this way.
+Remove, Delete, Disconnect, Leave or Reset alone at the start, away from the rest. Every other
+button sits at the end with the primary last, as in a dialog footer:
+`[Delete] … [Cancel] [Save]`, or just `… [Cancel] [Save]`. In an inline confirmation ("Remove
+this login?") the confirming button is that step's primary, so it goes last with Cancel before
+it. A button that asks for a second click in place ("Confirm delete") stays where it is, so the
+second click lands where the first did. Dialogs keep `DialogFooter`, which already orders them
+this way.
 
 **Destructive actions stay neutral until you reach for them.** A page lined with red text reads
 as an alarm. On ordinary pages:
