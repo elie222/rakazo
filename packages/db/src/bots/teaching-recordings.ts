@@ -10,6 +10,25 @@ import { createThreadMessageInTransaction } from "../threads/messages.js";
 type TaughtSkillRow = Prisma.TaughtSkillGetPayload<Record<string, never>>;
 
 /**
+ * The chat a lesson's cards go to. One taught on a member's own computer always reports to their
+ * own chat, whatever the bot's mode is by then, never the bot's shared one.
+ */
+export async function taughtSkillChatId(
+  db: Pick<Prisma.TransactionClient, "thread">,
+  skill: { botId: string; memberUserId: string | null },
+): Promise<string | null> {
+  const thread = skill.memberUserId
+    ? await db.thread.findUnique({
+        where: {
+          memberBotId_memberUserId: { memberBotId: skill.botId, memberUserId: skill.memberUserId },
+        },
+        select: { id: true },
+      })
+    : await db.thread.findUnique({ where: { botId: skill.botId }, select: { id: true } });
+  return thread?.id ?? null;
+}
+
+/**
  * Save a teaching recording as a draft, as stopping it does: its playbook is built from what was
  * recorded, and the stopped event and the draft card commit with it. The caller holds the row
  * lock.
@@ -48,17 +67,8 @@ export async function draftTeachingRecordingInTransaction(
   });
   // The stopped event must commit with the status flip; appended afterwards it is lost for
   // good when the process dies in between, because retries see a draft and skip it.
-  // A lesson on a member's own computer reports to their own chat, never the bot's shared one.
-  const thread = skill.memberUserId
-    ? await tx.thread.findUnique({
-        where: {
-          memberBotId_memberUserId: { memberBotId: skill.botId, memberUserId: skill.memberUserId },
-        },
-        select: { id: true },
-      })
-    : await tx.thread.findUnique({ where: { botId: skill.botId }, select: { id: true } });
-  if (!thread) return { skill: updated, stopped: null };
-  const threadId = thread.id;
+  const threadId = await taughtSkillChatId(tx, skill);
+  if (!threadId) return { skill: updated, stopped: null };
   await appendEventInTransaction(tx, {
     spaceId: input.spaceId,
     threadId,

@@ -551,6 +551,22 @@ describe.skipIf(!enabled)("each member's own computer with a private bot (Postgr
     await system.run.delete({ where: { id: waiting.id } });
     // Its private skills wait unseen, even by their teacher, rather than reach the shared chat.
     expect(await as(bob).skills.list({ botId })).toEqual([]);
+    // A lesson Bob drafted before the switch still reports only to his own chat.
+    const drafted = await system.taughtSkill.create({
+      data: { spaceId, botId, userId: bob, memberUserId: bob, goal: "Drafted", status: "draft" },
+    });
+    const handlers = createBackgroundJobHandlers({
+      ...deps(),
+    } as unknown as Parameters<typeof createBackgroundJobHandlers>[0]);
+    await handlers["skill.teaching-expire"]({ skillId: drafted.id });
+    const cards = async (threadId: string) =>
+      (await system.message.findMany({ where: { threadId }, select: { blocks: true } })).filter(
+        (message) => JSON.stringify(message.blocks).includes(drafted.id),
+      ).length;
+    const sharedChat = await system.thread.findUniqueOrThrow({ where: { botId } });
+    expect(await cards(bobChat.id)).toBe(1);
+    expect(await cards(sharedChat.id)).toBe(0);
+    await system.taughtSkill.delete({ where: { id: drafted.id } });
     await expect(as(bob).skills.testRun({ skillId: lesson.id })).rejects.toThrow();
     await system.taughtSkill.delete({ where: { id: lesson.id } });
     expect(await system.computer.count({ where: { scope: "member", memberBotId: botId } })).toBe(0);

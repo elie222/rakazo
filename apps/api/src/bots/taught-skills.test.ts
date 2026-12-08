@@ -195,11 +195,9 @@ it("treats a blank or whitespace-only skill name as no name", async () => {
   });
   const prisma = {
     taughtSkill: { findFirst: vi.fn(async () => skill), update },
-    // No bot thread, so there is no draft card or saved event to update.
-    bot: {
-      findUnique: vi.fn(async () => null),
-      findFirst: vi.fn(async () => ({ userId: "user-1", conversationMode: "shared" })),
-    },
+    // No chat, so there is no draft card or saved event to update.
+    thread: { findUnique: vi.fn(async () => null) },
+    bot: { findFirst: vi.fn(async () => ({ userId: "user-1", conversationMode: "shared" })) },
   };
   const skills = createTaughtSkillsService({ prisma } as unknown as TaughtSkillsDeps);
 

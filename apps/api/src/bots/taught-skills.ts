@@ -50,6 +50,7 @@ import {
   isPrivateBot,
   isUniqueViolation,
   storedMessageBlocks,
+  taughtSkillChatId,
   taughtSkillVisibleWhere,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
@@ -260,11 +261,11 @@ async function updateSkillDraftMessage(
     status?: "draft" | "saved";
   },
 ): Promise<void> {
-  const bot = await botForMember(deps.prisma, skill.botId, actor.userId);
-  if (!bot?.thread) return;
+  const threadId = await taughtSkillChatId(deps.prisma, skill);
+  if (!threadId) return;
 
   const messages = await deps.prisma.message.findMany({
-    where: { threadId: bot.thread.id, role: "bot" },
+    where: { threadId, role: "bot" },
     orderBy: { seq: "desc" },
     take: 100,
   });
@@ -291,8 +292,8 @@ async function updateSkillDraftMessage(
     });
     await deps.events.append({
       spaceId: actor.spaceId,
-      threadId: bot.thread.id,
-      botId: bot.id,
+      threadId,
+      botId: skill.botId,
       type: "thread.message.updated",
       payload: { messageId: message.id, role: "bot", blocks: next.blocks },
     });
@@ -519,17 +520,17 @@ export function createTaughtSkillsService(deps: TaughtSkillsDeps) {
           name: givenName(name) ?? (skill.name.trim() || skill.goal.trim().slice(0, 80)),
         },
       });
-      const bot = await botForMember(deps.prisma, row.botId, actor.userId);
       await updateSkillDraftMessage(deps, actor, row, {
         name: row.name,
         playbook: parsePlaybook(row.playbook),
         status: "saved",
       });
-      if (bot?.thread) {
+      const threadId = await taughtSkillChatId(deps.prisma, row);
+      if (threadId) {
         await deps.events.append({
           spaceId: actor.spaceId,
-          threadId: bot.thread.id,
-          botId: bot.id,
+          threadId,
+          botId: row.botId,
           type: "skill.saved",
           payload: { skillId: row.id, name: row.name },
         });

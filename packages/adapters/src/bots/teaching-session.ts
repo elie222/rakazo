@@ -20,6 +20,7 @@ import {
   draftTeachingRecordingInTransaction,
   IsolationError,
   storedMessageBlocks,
+  taughtSkillChatId,
 } from "@rakazo/db";
 import { scheduleComputerSleep } from "../computers/computer-idle.js";
 import { wakeableComputerRef } from "../computers/computer-wake.js";
@@ -359,10 +360,10 @@ async function emitSkillDraftMessages(
   deps: TeachingSessionDeps,
   actor: Actor,
   skill: TaughtSkillRow,
-  bot: { id: string; thread: { id: string } | null },
 ): Promise<void> {
-  if (skill.status !== "draft" || !bot.thread) return;
-  const threadId = bot.thread.id;
+  if (skill.status !== "draft") return;
+  const threadId = await taughtSkillChatId(deps.prisma, skill);
+  if (!threadId) return;
   const published = await deps.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
     await tx.$executeRaw`SELECT id FROM taught_skills WHERE id = ${skill.id} FOR UPDATE`;
     let created = await findSkillDraftMessage(tx, threadId, skill.id);
@@ -379,14 +380,14 @@ async function emitSkillDraftMessages(
     await appendEventInTransaction(tx, {
       spaceId: actor.spaceId,
       threadId,
-      botId: bot.id,
+      botId: skill.botId,
       type: "thread.message.created",
       payload: { messageId: created.id, role: "bot", blocks: created.blocks },
     });
     const draftEvent = await appendEventInTransaction(tx, {
       spaceId: actor.spaceId,
       threadId,
-      botId: bot.id,
+      botId: skill.botId,
       type: "skill.draft.created",
       payload: { skillId: skill.id, name: skill.name || skill.goal.slice(0, 80) },
     });
@@ -418,7 +419,7 @@ export async function completeTeachingSession(
     parseRecording(finalized.recording).controlLeaseId,
   );
   if (finalized.status === "draft") {
-    await emitSkillDraftMessages(deps, actor, finalized, bot);
+    await emitSkillDraftMessages(deps, actor, finalized);
   }
   if (stopped) await deps.events.notify(stopped.threadId, stopped.seq);
   return finalized;
@@ -434,10 +435,7 @@ export async function expireTaughtSkillTeaching(
   if (skill.status !== "recording") {
     const leaseId = parseRecording(skill.recording).controlLeaseId;
     if (leaseId) await releaseTeachingComputerControlForBot(deps, actor, skill.botId, leaseId);
-    if (skill.status === "draft") {
-      const bot = await botForMember(deps.prisma, skill.botId, actor.userId);
-      if (bot) await emitSkillDraftMessages(deps, actor, skill, bot);
-    }
+    if (skill.status === "draft") await emitSkillDraftMessages(deps, actor, skill);
     return skill;
   }
   if (!skill.expiresAt || skill.expiresAt.getTime() > Date.now()) {
