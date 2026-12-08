@@ -285,6 +285,7 @@ export function selectBuiltinToolsForRun(options: {
       (options.hasTeammates !== false || tool.name !== "message_bot") &&
       (options.hasGroups === true || tool.name !== "post_to_group") &&
       (!options.privateChat || !PRIVATE_CHAT_HIDDEN_TOOLS.has(tool.name)) &&
+      (options.privateChat || tool.name !== "suggest_team_learning") &&
       (options.ticketBoardEnabled ||
         (tool.name !== "board_tickets" && !tool.name.startsWith("ticket_"))) &&
       (!isBackgroundRunTrigger(options.trigger) || !BACKGROUND_DROPPED_TOOL_NAMES.has(tool.name)) &&
@@ -316,6 +317,7 @@ export function selectBuiltinToolsForRun(options: {
           ![
             "remember",
             "delete_shared_memory",
+            "suggest_team_learning",
             "remove_mcp_server",
             "save_memory",
             "recall_memory",
