@@ -54,6 +54,7 @@ vi.mock("../../messaging/bot-messages.js", () => ({
     intent: "fyi",
     hop: 1,
     repliesToRequest: false,
+    confirmedRequestReply: false,
   })),
   returnBotMessageOutcome: vi.fn(async () => undefined),
   reportBotMessageWait: vi.fn(async () => undefined),
@@ -100,6 +101,8 @@ async function runTurn(
     directChat?: boolean;
     /** The peer message answers a request this bot sent, so the user reads the reply. */
     repliesToRequest?: boolean;
+    /** Whether a request match is confirmed rather than an inconclusive receipt lookup. */
+    confirmedRequestReply?: boolean;
     /** The run is in the bot's own chat, where a delegated request's answer can stay quiet. */
     ownThread?: boolean;
   } = {},
@@ -113,6 +116,7 @@ async function runTurn(
     hop: 1,
     repliesToRequest: options.repliesToRequest ?? false,
     repliesToOwnRequest: options.repliesToRequest ?? false,
+    confirmedRequestReply: options.confirmedRequestReply ?? options.repliesToRequest ?? false,
   });
   const run = {
     id: "run-1",
@@ -731,6 +735,19 @@ describe("quiet teammate updates", () => {
       repliesToRequest: true,
     });
     expect(savedBlocks(finalizeRun)).toEqual([{ kind: "text", text: "Nothing new to add." }]);
+    expect(finalizeRun.mock.calls[0]![0].markUnread).toBe(true);
+  });
+
+  it("keeps the visible fallback on NO_RESPONSE when request history is inconclusive", async () => {
+    const { finalizeRun } = await runTurn("NO_RESPONSE", true, [], [], "result", {
+      trigger: "bot_message",
+      ownThread: true,
+      repliesToRequest: true,
+      confirmedRequestReply: false,
+    });
+    expect(savedBlocks(finalizeRun)).toEqual([
+      { kind: "text", text: "Update from Caller: Look again" },
+    ]);
     expect(finalizeRun.mock.calls[0]![0].markUnread).toBe(true);
   });
 

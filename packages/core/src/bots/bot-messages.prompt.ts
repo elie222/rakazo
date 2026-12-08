@@ -155,7 +155,11 @@ export function buildBotMessageWakePrompt(args: {
   const answersOwnRequest = args.inReplyTo === "request";
   const action =
     (intent === "result" || intent === "status") && (answersOwnRequest || args.alwaysShown)
-      ? `This is a ${intent}${answersOwnRequest ? " for work you delegated" : ""}. Relay it to the user now, and include the actual substance — the real names, dates, numbers, and details ${safeName} sent — not just a note that a ${intent} arrived. A reply like "the summary came through" or "it's done" without repeating what it says is not acceptable. Do not stay silent and do not merely acknowledge it.`
+      ? `This is a ${intent}${answersOwnRequest ? " for work you delegated" : ""}. Relay it to the user now, and include the actual substance — the real names, dates, numbers, and details ${safeName} sent — not just a note that a ${intent} arrived. A reply like "the summary came through" or "it's done" without repeating what it says is not acceptable. ${
+          answersOwnRequest && !args.alwaysShown
+            ? "If your instructions say not to surface this update to the user, reply exactly NO_RESPONSE with no tool calls; otherwise do not stay silent and do not merely acknowledge it."
+            : "Do not stay silent and do not merely acknowledge it."
+        }`
       : intent === "result" || intent === "status" || intent === "fyi"
         ? `This is ${intent === "fyi" ? "an FYI" : `a ${intent}`} you did not ask for, so it ends quietly. Act on it if it needs action. Your written reply does not reach ${safeName}: if it needs the outcome, send it with message_bot to bot_id ${safeId}. ${keepsShown} If there is nothing to do, reply exactly NO_RESPONSE. Do not send an acknowledgement.`
         : delegatedAnswerAction(

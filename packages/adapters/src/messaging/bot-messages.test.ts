@@ -1060,14 +1060,27 @@ describe("hop lookup", () => {
       );
     await expect(
       context([{ id: "message-status", blocks: [received("status")] }, sentRequest]),
-    ).resolves.toMatchObject({ repliesToRequest: true, repliesToOwnRequest: false });
+    ).resolves.toMatchObject({
+      repliesToRequest: true,
+      repliesToOwnRequest: false,
+      confirmedRequestReply: true,
+    });
     await expect(
       context([{ id: "message-result", blocks: [received("result")] }, sentRequest]),
-    ).resolves.toMatchObject({ repliesToRequest: false });
-    await expect(context([])).resolves.toMatchObject({ repliesToRequest: false });
+    ).resolves.toMatchObject({ repliesToRequest: false, confirmedRequestReply: false });
+    await expect(context([])).resolves.toMatchObject({
+      repliesToRequest: false,
+      confirmedRequestReply: false,
+    });
     await expect(context([sentRequest], true)).resolves.toMatchObject({
       repliesToRequest: true,
       repliesToOwnRequest: false,
+      confirmedRequestReply: true,
+    });
+    await expect(context([{ id: "corrupt", blocks: "not-an-array" }])).resolves.toMatchObject({
+      repliesToRequest: true,
+      repliesToOwnRequest: false,
+      confirmedRequestReply: false,
     });
   });
 
@@ -1145,6 +1158,7 @@ describe("hop lookup", () => {
 
     await expect(loadBotMessageContext(prisma, "message-source")).resolves.toMatchObject({
       repliesToRequest: expected,
+      confirmedRequestReply: expected,
       // Any intent that links to the bot's own request replies to it.
       repliesToOwnRequest: true,
     });

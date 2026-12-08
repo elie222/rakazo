@@ -81,16 +81,20 @@ export async function loadBotMessageContext(
     (repliedTo.intent === undefined ||
       repliedTo.intent === "request" ||
       repliedTo.intent === "question");
+  const openRequest =
+    !repliesToOwnRequest &&
+    (context.intent === "result" || context.intent === "status") &&
+    source !== null
+      ? await findOpenRequestTo(prisma, source.threadId, context.fromBotId, source.seq)
+      : "none";
   const reportUpdate =
     (context.intent === "result" || context.intent === "status") &&
-    (repliesToOwnRequest ||
-      // A late result may have no link or reply to an interim update. Keep it visible if
-      // it answers a request or when the available receipts cannot rule one out.
-      (source !== null &&
-        (await findOpenRequestTo(prisma, source.threadId, context.fromBotId, source.seq)) !==
-          "none"));
+    (repliesToOwnRequest || openRequest !== "none");
   const repliesToRequest = reportUpdate || (context.intent === "fyi" && repliesToOwnRequest);
-  return { ...context, repliesToRequest, repliesToOwnRequest };
+  // Conservative visibility treats an inconclusive receipt lookup ("unknown") as reportable,
+  // whereas explicit NO_RESPONSE silence only applies when a request match is confirmed.
+  const confirmedRequestReply = repliesToRequest && openRequest !== "unknown";
+  return { ...context, repliesToRequest, repliesToOwnRequest, confirmedRequestReply };
 }
 
 /** How many peer receipts to decrypt while holding the thread's delivery lock. */

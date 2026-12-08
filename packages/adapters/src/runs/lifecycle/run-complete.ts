@@ -399,7 +399,7 @@ async function finalReply(ctx: RunContext) {
     run.trigger === "bot_message" &&
     !ctx.allowSilentEmptyRun &&
     !ctx.groupReplyOptional &&
-    peer?.repliesToRequest === true &&
+    peer?.confirmedRequestReply === true &&
     isQuietPeerUpdate(peer.intent, false) &&
     isNoResponseReply(reply.assembled, reply.messageSegments) &&
     !reply.publishedMidTurnUserMessage &&

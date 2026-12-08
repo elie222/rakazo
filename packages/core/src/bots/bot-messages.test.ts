@@ -559,7 +559,18 @@ describe("inbound wake prompt", () => {
         inReplyTo: "request",
       });
       expect(wake).toContain("Relay it to the user now");
+      expect(wake).toContain("reply exactly NO_RESPONSE with no tool calls");
       expect(wake).not.toContain(quietNote);
+
+      const unverified = buildBotMessageWakePrompt({
+        from: bots[0]!,
+        text: "PR #12 is open.",
+        intent,
+        alwaysShown: true,
+      });
+      expect(unverified).toContain("Relay it to the user now");
+      expect(unverified).toContain("Do not stay silent and do not merely acknowledge it.");
+      expect(unverified).not.toContain("NO_RESPONSE");
     }
   });
 
