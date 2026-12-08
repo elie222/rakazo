@@ -188,6 +188,8 @@ export function accountSwitching(): BetterAuthPlugin {
         {
           matcher: (ctx) => ctx.path === "/sign-out",
           handler: createAuthMiddleware(async (ctx) => {
+            // A bearer sign-out ends that app's own session, never accounts kept in the browser.
+            if (/^bearer /i.test(ctx.headers?.get("authorization") ?? "")) return;
             await endRemembered(ctx);
           }),
         },
