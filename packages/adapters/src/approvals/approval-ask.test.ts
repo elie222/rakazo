@@ -327,6 +327,19 @@ describe("bot management approval cards", () => {
     );
   });
 
+  it("shows a skill save's full SKILL.md, not the body it ignores", () => {
+    const content = `---\nname: Deploy\ndescription: Ship it\n---\n${"s".repeat(90_000)}\nLAST STEP`;
+    const block = buildApprovalAskBlock(
+      "effect-1",
+      "skill_create",
+      { body: "b".repeat(90_000), content },
+      [],
+    );
+    if (block.kind !== "ask") throw new Error("expected ask block");
+    expect(block.detail).toContain("LAST STEP");
+    expect(block.detail).not.toContain("bbb");
+  });
+
   it("carries a payment's receipt with secrets redacted", () => {
     const block = buildApprovalAskBlock("effect-1", "browser_act", {}, ["fake-token"], {
       summary: {

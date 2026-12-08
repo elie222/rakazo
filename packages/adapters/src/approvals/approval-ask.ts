@@ -385,9 +385,8 @@ function formatApprovalDetail(
       secrets,
       toolName === "attach_file" && args.screenshot === true
         ? ["name", "description"]
-        : SITE_SENDING_TOOLS.has(toolName)
-          ? ["url", "method", "headers", "body"]
-          : undefined,
+        : (skillSaveKeys(toolName, args) ??
+            (SITE_SENDING_TOOLS.has(toolName) ? ["url", "method", "headers", "body"] : undefined)),
     );
   const value = batch ? args[batch.items] : undefined;
   const items = Array.isArray(value) ? value : batch?.acceptsSingle ? [value] : undefined;
@@ -450,6 +449,20 @@ function formatApprovalDetail(
   }
   if (lines.length === 0) return undefined;
   return lines.join("\n");
+}
+
+/**
+ * Only the arguments a skill save reads, so text it ignores cannot push what it persists past the
+ * card's length limit: a full SKILL.md replaces the separate name, description and body.
+ */
+function skillSaveKeys(toolName: string, args: Record<string, unknown>): string[] | undefined {
+  const full = typeof args.content === "string" && args.content.trim() !== "";
+  if (toolName === "skill_create") return full ? ["content"] : ["name", "description", "body"];
+  if (toolName === "skill_update")
+    return full
+      ? ["skillId", "name", "content"]
+      : ["skillId", "name", "newName", "description", "body"];
+  return undefined;
 }
 
 /** Longer text goes below the short values, so recipients and places always come first. */
