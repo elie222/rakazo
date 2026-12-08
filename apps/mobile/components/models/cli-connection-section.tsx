@@ -1,6 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { ActivityIndicator, Text, View } from "react-native";
 import { errorText } from "../../lib/api/user-error";
 import { MODEL_CONNECT_TIMEOUT_MS } from "../../lib/models/model-connection-request";
@@ -40,13 +40,15 @@ export function CliConnectionSection({
     gcTime: 0,
   });
 
+  const lastAppliedProbeRef = useRef<typeof probe.data>(undefined);
   useEffect(() => {
     if (!probe.data) return;
-    onModelsLoaded(
-      probe.data.models.map((entry) => entry.id),
-      probe.data.defaultModelId,
-    );
-  }, [probe.data, onModelsLoaded]);
+    const ids = probe.data.models.map((entry) => entry.id);
+    if (lastAppliedProbeRef.current !== probe.data || !modelId || !ids.includes(modelId)) {
+      lastAppliedProbeRef.current = probe.data;
+      onModelsLoaded(ids, probe.data.defaultModelId);
+    }
+  }, [probe.data, modelId, onModelsLoaded]);
 
   const models = probe.data?.models ?? [];
   const probing = probe.isFetching;

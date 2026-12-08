@@ -15,7 +15,9 @@ import type {
 } from "@rakazo/contracts";
 import {
   backupChoiceKey,
+  canMoveModelRoleRow,
   connectedBackupOptions,
+  filterRoleConnectProviders,
   MAX_MODEL_BACKUPS,
   modelConnectionNames,
   modelRoleChoiceKey,
@@ -355,19 +357,11 @@ export function ModelRoleSettings({
       ],
       connectChoices: narrowed
         ? undefined
-        : providers
-            .filter(
-              (provider) =>
-                includeCli ||
-                !state.catalog.some(
-                  (entry) => entry.provider === provider.id && entry.auth === "cli",
-                ),
-            )
-            .map((provider) => ({
-              key: connectKey(provider),
-              label: provider.name,
-              modelLabel: provider.name,
-            })),
+        : filterRoleConnectProviders(providers, state.catalog, includeCli).map((provider) => ({
+            key: connectKey(provider),
+            label: provider.name,
+            modelLabel: provider.name,
+          })),
       continueTo: (choice) => {
         const provider = providers.find((entry) => connectKey(entry) === choice.key);
         if (!provider) return undefined;
@@ -509,10 +503,16 @@ export function ModelRoleSettings({
             ]
           : [];
         const connection = connectionFor(choice);
+        const isCliChoice = (row: ModelRoleChoice) =>
+          connectionFor(row)?.authKind === "cli" || entryFor(row)?.auth === "cli";
         const actions: MenuAction[] = [
           ...thinkingMenu,
-          ...(index > hiddenPrimaryCount ? [{ id: "moveUp", title: t`Move up` }] : []),
-          ...(index < rows.length - 1 ? [{ id: "moveDown", title: t`Move down` }] : []),
+          ...(canMoveModelRoleRow(rows, index, index - 1, hiddenPrimaryCount, isCliChoice)
+            ? [{ id: "moveUp", title: t`Move up` }]
+            : []),
+          ...(canMoveModelRoleRow(rows, index, index + 1, hiddenPrimaryCount, isCliChoice)
+            ? [{ id: "moveDown", title: t`Move down` }]
+            : []),
           ...(connection && modelSettingsEditable(connection, entryFor(choice), choice.modelId)
             ? [{ id: "manageModel", title: t`Manage model` }]
             : []),

@@ -4,15 +4,17 @@ import type { RunRuntimeEnv } from "../runs/assembly/run-runtime.js";
 import { acpAgentRuntime } from "../runtime/acp/acp-runtime.js";
 import { connectableAgentClis } from "./agent-clis.js";
 import { personalCliAccessCheck } from "./personal-access.js";
+import type { PersonalCliHostCheck } from "./personal-cli-connections.js";
 import { isPersonalCliHostEligible, personalCliHostRefusal } from "./personal-cli-connections.js";
 import { personalCliRuntime } from "./personal-cli-runtime.js";
 
 export function cliModelRuntime(
   env: Pick<RunRuntimeEnv, "defaultProvider" | "defaultModel" | "deploymentModelConfigured">,
   runtime: AgentRuntime,
-  deps: { prisma: PrismaClient; billingEnabled?: boolean },
+  deps: { prisma: PrismaClient; billingEnabled?: boolean; hostEligible?: PersonalCliHostCheck },
 ): AgentRuntime {
   const accessCheck = personalCliAccessCheck(deps);
+  const hostEligible = deps.hostEligible ?? isPersonalCliHostEligible;
   let wrapped = runtime;
   let wrappedDeploymentProvider: string | undefined;
   if (env.deploymentModelConfigured) {
@@ -27,7 +29,7 @@ export function cliModelRuntime(
       if (descriptor.id === wrappedDeploymentProvider) continue;
       wrapped = acpAgentRuntime(wrapped, descriptor, {
         accessCheck: async () => {
-          if (!isPersonalCliHostEligible(descriptor)) {
+          if (!hostEligible(descriptor)) {
             return personalCliHostRefusal(descriptor);
           }
           return accessCheck();

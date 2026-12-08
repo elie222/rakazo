@@ -34,7 +34,7 @@ async function dynamicModelPins(
       Promise.all([
         deps.prisma.bot.findMany({
           where: { ...where, archivedAt: null, modelProvider: provider },
-          select: { ...pin, name: true },
+          select: { ...pin, name: true, modelCredentialId: true },
         }),
         deps.prisma.routine.findMany({
           where: { ...where, modelProvider: provider, bot: { archivedAt: null } },
@@ -52,7 +52,10 @@ async function dynamicModelPins(
       ]),
   );
   return {
-    named: [...bots, ...routines],
+    named: [
+      ...bots.map(({ modelCredentialId, ...bot }) => ({ ...bot, credentialId: modelCredentialId })),
+      ...routines,
+    ],
     backups: [...accountRoles.map((row) => ({ ...row, spaceId: null })), ...spaceRoles],
   };
 }

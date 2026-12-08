@@ -220,6 +220,34 @@ export function connectedBackupOptions(
   return options;
 }
 
+export function filterRoleConnectProviders<T extends { id: string }>(
+  providers: readonly T[],
+  catalog: readonly ModelCatalogEntry[],
+  includeCli: boolean,
+): T[] {
+  if (includeCli) return [...providers];
+  const cliProviders = new Set(
+    catalog.filter((entry) => entry.auth === "cli").map((entry) => entry.provider),
+  );
+  return providers.filter((provider) => !cliProviders.has(provider.id));
+}
+
+/** Whether moving a role row to `target` keeps any CLI choice in the primary (index 0) slot. */
+export function canMoveModelRoleRow<T>(
+  rows: readonly T[],
+  index: number,
+  target: number,
+  hiddenPrimaryCount: number,
+  isCliRow: (row: T) => boolean,
+): boolean {
+  if (target < hiddenPrimaryCount || target >= rows.length || target === index) return false;
+  const moving = rows[index];
+  if (!moving) return false;
+  if (isCliRow(moving) && target > 0) return false;
+  if (target === 0 && index > 0 && rows[0] && isCliRow(rows[0])) return false;
+  return true;
+}
+
 export function moveBackupChoice(
   choices: ModelBackupChoice[],
   index: number,

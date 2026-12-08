@@ -241,7 +241,7 @@ describe("cliModelRuntime", () => {
         deploymentModelConfigured: true,
       },
       fallback,
-      { prisma: fakePrisma(2), billingEnabled: false },
+      { prisma: fakePrisma(2), billingEnabled: false, hostEligible: () => true },
     );
     await expect(async () => {
       for await (const _ of personal.run(sampleRequest(ANTIGRAVITY_CLI_PROVIDER_ID), {})) {

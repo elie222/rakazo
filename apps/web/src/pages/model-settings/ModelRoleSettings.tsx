@@ -9,7 +9,9 @@ import type {
   ThinkingLevel,
 } from "@rakazo/contracts";
 import {
+  canMoveModelRoleRow,
   connectedBackupOptions,
+  filterRoleConnectProviders,
   MAX_MODEL_BACKUPS,
   modelConnectionNames,
   modelRoleChoiceKey,
@@ -263,11 +265,8 @@ export function ModelRoleSettings({
     credentialId: organizationChoiceKey(connection.id),
   }));
   const primaryOptions = [...options, ...cliPrimaryOptions, ...organizationOptions];
-  const cliProviders = new Set(
-    state.catalog.filter((entry) => entry.auth === "cli").map((entry) => entry.provider),
-  );
-  const backupProviders = providers.filter((entry) => !cliProviders.has(entry.id));
-  const primaryProviders = role === "main" ? providers : backupProviders;
+  const backupProviders = filterRoleConnectProviders(providers, state.catalog, false);
+  const primaryProviders = filterRoleConnectProviders(providers, state.catalog, role === "main");
   const selectOrganization = useSave({
     failed: t`Could not save organization model`,
     save: (id: string | null, client) => client.models.organizationConnections.select({ id }),
@@ -326,8 +325,10 @@ export function ModelRoleSettings({
   // goes, the next fallback takes over, or the deployment's default runs.
   const commit = (next: ModelRoleChoice[]) => save((current) => modelRoleListPatch(current, next));
   const hiddenPrimaryCount = organizationId && primary ? 1 : 0;
+  const isCliChoice = (choice: ModelRoleChoice) =>
+    connectionFor(choice)?.authKind === "cli" || entryFor(choice)?.auth === "cli";
   const canMove = (index: number, target: number) =>
-    target >= hiddenPrimaryCount && target < rows.length && target !== index;
+    canMoveModelRoleRow(rows, index, target, hiddenPrimaryCount, isCliChoice);
   // A replaced row is found by its model in the loaded list, since a reload may reorder it.
   const place = (slot: ModelRoleChoice | "add", choice: ModelRoleChoice) =>
     save((current) => {
@@ -368,7 +369,9 @@ export function ModelRoleSettings({
     if (!drag || modelRoleChoiceKey(target) === drag.key) return;
     const order = drag.order.filter((item) => modelRoleChoiceKey(item) !== drag.key);
     const dragged = drag.order.find((item) => modelRoleChoiceKey(item) === drag.key)!;
-    order.splice(order.indexOf(target) + (after ? 1 : 0), 0, dragged);
+    const insertAt = order.indexOf(target) + (after ? 1 : 0);
+    order.splice(insertAt, 0, dragged);
+    if (order.some((item, index) => index > 0 && isCliChoice(item))) return;
     if (order.some((item, index) => item !== drag.order[index])) setDrag({ ...drag, order });
   };
   // A drop over a list that reloaded mid-drag is dropped rather than saving the old rows.
