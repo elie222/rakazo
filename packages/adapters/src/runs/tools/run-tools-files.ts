@@ -42,7 +42,7 @@ import {
   renderPlotFromTool,
 } from "../../tools/workspace-file-tools.js";
 import type { RunContext } from "../assembly/run-context.js";
-import { conversationGroupId, markReadOutsideContent } from "../assembly/run-context.js";
+import { conversationGroupId } from "../assembly/run-context.js";
 import {
   persistMessageInTransaction,
   publishMessage,
@@ -347,9 +347,6 @@ export const fileTools: ToolHandlers = {
         if ("error" in read) return fail(read.error);
         bytes = read.bytes;
         shown = attachedText(filePath, bytes, ctx.secrets);
-        const text = shown.content ?? shown.contentStart;
-        // The file can hold text someone else wrote, like any file read_file returns.
-        if (text !== undefined) await markReadOutsideContent(ctx, text);
       }
       // Background runs post no message (publishMessage drops attachment blocks).
       const background = isBackgroundRunTrigger(run.trigger);
@@ -419,21 +416,15 @@ function attachedText(
 ): { content?: string; contentStart?: string } {
   const mimeType = inferAttachmentMimeType(filePath);
   if (!mimeType?.startsWith("text/") && mimeType !== "application/json") return {};
-  // Enough bytes for the shown characters plus any secret that starts inside them.
-  const longestSecret = Math.max(0, ...secrets.map((secret) => secret.length));
-  const window = bytes.subarray(0, 4 * (ATTACHED_TEXT_SHOWN_CHARS + longestSecret) + 4);
   let text: string;
   try {
-    text = new TextDecoder("utf-8", { fatal: true }).decode(window, {
-      stream: window.byteLength < bytes.byteLength,
-    });
+    text = redactSecrets(new TextDecoder("utf-8", { fatal: true }).decode(bytes), secrets);
   } catch {
     return {};
   }
-  const shown = redactSecrets(text, secrets);
-  return window.byteLength === bytes.byteLength && shown.length <= ATTACHED_TEXT_SHOWN_CHARS
-    ? { content: shown }
-    : { contentStart: shown.slice(0, ATTACHED_TEXT_SHOWN_CHARS) };
+  return text.length <= ATTACHED_TEXT_SHOWN_CHARS
+    ? { content: text }
+    : { contentStart: text.slice(0, ATTACHED_TEXT_SHOWN_CHARS) };
 }
 
 export async function readWorkspaceFile(
