@@ -18,7 +18,7 @@ import {
   parseWhatsAppAllowedMarkets,
   parseWhatsAppAllowedRecipients,
 } from "./linq-whatsapp-eligibility.js";
-import { parseLinqWhatsAppStatuses } from "./linq-whatsapp-webhook.js";
+import { decodeStandardWebhookSecret, parseLinqWhatsAppStatuses } from "./linq-whatsapp-webhook.js";
 
 interface LinqWhatsAppConnectionConfig {
   provider: "linq-whatsapp";
@@ -36,8 +36,23 @@ const LinqWhatsAppConnectionConfigSchema = z.object({
   provider: z.literal("linq-whatsapp"),
   enabled: z.boolean().default(true),
   apiKey: z.string().trim().min(1).max(16_384),
-  signingSecret: z.string().trim().min(1).max(16_384),
-  previousSigningSecret: z.string().trim().min(1).max(16_384).optional(),
+  signingSecret: z
+    .string()
+    .trim()
+    .min(1)
+    .max(16_384)
+    .refine((value) => decodeStandardWebhookSecret(value) !== null, {
+      message: "signingSecret must be a valid Standard Webhooks base64 secret",
+    }),
+  previousSigningSecret: z
+    .string()
+    .trim()
+    .min(1)
+    .max(16_384)
+    .refine((value) => decodeStandardWebhookSecret(value) !== null, {
+      message: "previousSigningSecret must be a valid Standard Webhooks base64 secret",
+    })
+    .optional(),
   phoneNumber: z
     .string()
     .trim()
@@ -181,6 +196,12 @@ export function createLinqWhatsAppPlatform(
   const signingSecrets = [config.signingSecret, config.previousSigningSecret].filter(
     (secret): secret is string => Boolean(secret),
   );
+  if (
+    signingSecrets.length === 0 ||
+    signingSecrets.some((secret) => decodeStandardWebhookSecret(secret) === null)
+  ) {
+    throw new Error("Linq WhatsApp signing secrets must be valid Standard Webhooks base64 secrets");
+  }
   const adapter = new LinqWhatsAppAdapter({
     apiKey: config.apiKey,
     signingSecrets,

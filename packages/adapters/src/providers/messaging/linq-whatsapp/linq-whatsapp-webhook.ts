@@ -6,11 +6,14 @@ import { normalizeWhatsAppE164 } from "./linq-whatsapp-eligibility.js";
 /** Standard Webhooks replay window (5 minutes). */
 const WEBHOOK_TOLERANCE_SECONDS = 300;
 
-function decodeStandardWebhookSecret(secret: string): Buffer | null {
+const STANDARD_WEBHOOK_BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;
+
+/** Decodes a Standard Webhooks signing secret (`whsec_<base64>` or raw base64), or null if malformed. */
+export function decodeStandardWebhookSecret(secret: string): Buffer | null {
   const trimmed = secret.trim();
   if (!trimmed) return null;
   const body = trimmed.startsWith("whsec_") ? trimmed.slice("whsec_".length) : trimmed;
-  if (!body) return null;
+  if (!body || body.length % 4 === 1 || !STANDARD_WEBHOOK_BASE64.test(body)) return null;
   const decoded = Buffer.from(body, "base64");
   return decoded.byteLength > 0 ? decoded : null;
 }

@@ -246,6 +246,19 @@ describe("Linq WhatsApp eligibility & policy enforcement", () => {
         baseUrl: "http://insecure.example.test/v1",
       }),
     ).toThrow(/https/);
+    // Vatican City shares +39 06 698 with Italy and is outside the EEA.
+    expect(inferPermittedWhatsAppMarket("+390669812345")).toBeNull();
+    expect(inferPermittedWhatsAppMarket("+390612345678")).toBe("IT");
+    expect(() =>
+      linqWhatsappDeploymentCodec.parse({
+        provider: "linq-whatsapp",
+        enabled: true,
+        apiKey: "sk_live_test",
+        signingSecret: "whsec_not!base64",
+        phoneNumber: SHARED_LINE,
+        allowedMarkets: ["EEA"],
+      }),
+    ).toThrow(/base64/);
   });
 
   it("splits long plain-text replies verbatim at 4,096 characters without breaking emoji", () => {

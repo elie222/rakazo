@@ -151,6 +151,8 @@ export function parseWhatsAppAllowedRecipients(
 export function inferPermittedWhatsAppMarket(customer: string): string | null {
   const digits = normalizeWhatsAppPhoneDigits(customer);
   if (!digits) return null;
+  // Vatican City shares Italy's +39 calling code under +39 06 698 and is outside the EEA.
+  if (digits.startsWith("3906698")) return null;
   for (const [prefix, market] of PERMITTED_CALLING_CODES) {
     if (digits.startsWith(prefix)) return market;
   }

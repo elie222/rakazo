@@ -9,7 +9,14 @@ import type {
   ThreadInfo,
   WebhookOptions,
 } from "chat";
-import { Message, NotImplementedError, parseMarkdown, stringifyMarkdown } from "chat";
+import {
+  Message,
+  NotImplementedError,
+  paragraph,
+  root,
+  stringifyMarkdown,
+  text as textNode,
+} from "chat";
 import {
   asRecord,
   MESSAGING_SEND_TIMEOUT_MS,
@@ -241,7 +248,7 @@ export class LinqWhatsAppAdapter implements Adapter<LinqWhatsAppThreadId, unknow
       id: messageId,
       threadId,
       text,
-      formatted: parseMarkdown(text),
+      formatted: root(text ? [paragraph([textNode(text)])] : []),
       raw: event,
       author: {
         userId: canonicalCustomer,
