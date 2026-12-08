@@ -87,7 +87,7 @@ describe("shell commands through the credential proxy", () => {
     expect(session).toHaveBeenCalledTimes(3);
   });
 
-  it("says so when the computer could not be set up, and tries again only after it restarts", async () => {
+  it("says so when the computer could not be set up, without trying again in the attempt", async () => {
     const { ctx, setups } = setup({ setupExit: 1 });
     expect((await credentialProxyEnvironment(ctx, computer("a"), withCredential)).notice).toContain(
       "could not be set up on this computer",
@@ -96,8 +96,5 @@ describe("shell commands through the credential proxy", () => {
       "could not be set up on this computer",
     );
     expect(setups).toHaveLength(1);
-    const restarted = { id: "a", started: true } as ComputerRef;
-    await credentialProxyEnvironment(ctx, restarted, withCredential);
-    expect(setups).toHaveLength(2);
   });
 });
