@@ -19,7 +19,7 @@ import {
   readAccountExport,
   runAsSystem,
 } from "@rakazo/db";
-import { unzipSync } from "fflate";
+import { unzipSync, zipSync } from "fflate";
 import { Hono } from "hono";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { mountAccountExportRoute } from "./account-export.js";
@@ -752,8 +752,8 @@ describePostgres("account export (PostgreSQL)", () => {
 
     const root = await mkdtemp(path.join(tmpdir(), "rakazo-account-private-"));
     const noop = new Proxy({}, { get: () => async () => undefined });
-    try {
-      const result = await importAccount(
+    const importArchive = (bytes: Uint8Array) =>
+      importAccount(
         {
           prisma,
           artifacts: { put: async () => ({ id: "", hash: "" }), remove: async () => {} } as never,
@@ -771,9 +771,11 @@ describePostgres("account export (PostgreSQL)", () => {
           isDeploymentOwner: false,
         },
         (async function* () {
-          yield archive;
+          yield bytes;
         })(),
       );
+    try {
+      const result = await importArchive(archive);
       const importedSpace = result.spaces[0]!.id;
       // The own bot's chat and memory come back as the importer's; the team bot's stay behind.
       const restored = await runAsSystem("test check", () =>
@@ -796,6 +798,43 @@ describePostgres("account export (PostgreSQL)", () => {
       const again = recordsOf(await download(importer), importedSpace);
       for (const word of ["Own bot hears AMBER", "Own note AMBER"]) expect(again).toContain(word);
       expect(again).not.toContain("COBALT");
+
+      // A left-out chat still claims its ids, and naming another owner cannot shed its privacy.
+      const files = unzipSync(archive);
+      const tampered = (change: (records: AccountExportRecord[]) => void) => {
+        const rows = text
+          .trimEnd()
+          .split("\n")
+          .map((line) => JSON.parse(line) as AccountExportRecord);
+        change(rows);
+        const lines = `${rows.map((row) => JSON.stringify(row)).join("\n")}\n`;
+        return zipSync({
+          ...files,
+          [accountExportPaths.records(space)]: new TextEncoder().encode(lines),
+        });
+      };
+      const leftOutChat = (rows: AccountExportRecord[]) =>
+        rows.find(
+          (row): row is Extract<AccountExportRecord, { type: "thread" }> =>
+            row.type === "thread" && row.memberBotId === teamBot,
+        )!;
+      const ownBotRecord = records.find((row) => row.type === "bot" && row.name === ownBot)!;
+      await expect(
+        importArchive(
+          tampered((rows) => {
+            leftOutChat(rows).helperBotId = ownBotRecord.id;
+          }),
+        ),
+      ).rejects.toThrow();
+      await expect(
+        importArchive(
+          tampered((rows) => {
+            const chat = leftOutChat(rows);
+            const message = rows.find((row) => row.type === "message" && row.threadId === chat.id)!;
+            message.id = chat.id;
+          }),
+        ),
+      ).rejects.toThrow();
     } finally {
       await rm(root, { recursive: true, force: true });
       await runAsSystem("test fixture", async () => {

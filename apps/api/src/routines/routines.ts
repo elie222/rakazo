@@ -2,7 +2,7 @@ import { ORPCError } from "@orpc/server";
 import { routineWakeupJob } from "@rakazo/adapter-kit";
 import type { OwnerComputerRefusal } from "@rakazo/adapters";
 import {
-  botEventRoutines,
+  botsWithEventRoutines,
   firstWatchCheck,
   listAgentSkillRecords,
   ownerComputerRefusal,
@@ -201,14 +201,14 @@ async function computerSwitches(
   const botIds = [...new Set(own.map((row) => row.botId))];
   const missingBotIds = botIds.filter((id) => !knownBotOwners.has(id));
   const threadIds = [...new Set(own.flatMap((row) => (row.threadId ? [row.threadId] : [])))];
-  const [bots, eventRoutines, groupThreads, pairedSince] = await Promise.all([
+  const [bots, eventBots, groupThreads, pairedSince] = await Promise.all([
     missingBotIds.length > 0
       ? deps.prisma.bot.findMany({
           where: { id: { in: missingBotIds } },
           select: { id: true, userId: true },
         })
       : Promise.resolve([]),
-    deps.prisma.routine.findMany({ where: botEventRoutines(botIds), select: { botId: true } }),
+    botsWithEventRoutines(deps.prisma, botIds),
     deps.prisma.thread.findMany({
       where: { id: { in: threadIds }, groupId: { not: null } },
       select: { id: true },
@@ -218,7 +218,6 @@ async function computerSwitches(
   if (!pairedSince) return new Map();
   const botOwners = new Map(knownBotOwners);
   for (const bot of bots) botOwners.set(bot.id, bot.userId);
-  const eventBots = new Set(eventRoutines.map((routine) => routine.botId));
   const groups = new Set(groupThreads.map((thread) => thread.id));
   const skills = own.some((row) => row.computerPromptHash)
     ? await listAgentSkillRecords(deps.prisma, actor)

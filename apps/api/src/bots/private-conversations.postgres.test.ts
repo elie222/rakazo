@@ -2,8 +2,12 @@ import { randomBytes } from "node:crypto";
 import { createRouterClient } from "@orpc/server";
 import { routineJobKey } from "@rakazo/adapter-kit";
 import {
+  botsWithEventRoutines,
   cancelScheduleFromTool,
   loadUserIncomingCalls,
+  MAX_ACTIVE_ROUTINES_PER_BOT,
+  scheduleCreateError,
+  scheduleCreateFields,
   updateScheduleFromTool,
 } from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
@@ -956,6 +960,46 @@ describe.skipIf(!enabled)("private chats per member (API, PostgreSQL)", () => {
     await as(alice).bots.remove({ botId: archivedBotId });
     for (const id of [own, ...others]) expect(jobs.cancel).toHaveBeenCalledWith(routineJobKey(id));
     expect(await system.routine.count({ where: { botId: archivedBotId } })).toBe(0);
+  });
+
+  it("counts members' hidden private routines toward bot-wide routine rules", async () => {
+    const limitBotId = `private-limit-${suffix}`;
+    await system.bot.create({
+      data: { id: limitBotId, spaceId, userId: alice, name: "Limits", color: "#000" },
+    });
+    const thread = await system.thread.create({
+      data: { spaceId, botId: limitBotId, userId: alice },
+    });
+    await system.routine.createMany({
+      data: Array.from({ length: MAX_ACTIVE_ROUTINES_PER_BOT }, (_, index) => ({
+        spaceId,
+        botId: limitBotId,
+        userId: bob,
+        memberUserId: bob,
+        name: `bob ${index}`,
+        prompt: "p",
+        crons: ["0 9 * * *"],
+        active: true,
+        webhookEnabled: index === 0,
+      })),
+    });
+
+    await runAsTenant(actor(alice), async () => {
+      expect(await db.routine.count({ where: { botId: limitBotId } })).toBe(0);
+      expect(await botsWithEventRoutines(db, [limitBotId])).toEqual(new Set([limitBotId]));
+      expect(
+        await scheduleCreateError(
+          { prisma: db },
+          {
+            spaceId,
+            botId: limitBotId,
+            userId: alice,
+            threadId: thread.id,
+            ...scheduleCreateFields({ name: "alice daily", prompt: "p", cron: "0 9 * * *" }),
+          },
+        ),
+      ).toContain(`${MAX_ACTIVE_ROUTINES_PER_BOT} active routines`);
+    });
   });
 
   it("hands none of a removed member's private chat or memory to the owner", async () => {

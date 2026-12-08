@@ -462,7 +462,8 @@ async function* spaceRecords(
       };
       for (let revision = -1; ; ) {
         const revisions = await prisma.memberMemoryRevision.findMany({
-          where: { documentId: document.id, revision: { gt: revision } },
+          // A save after the document was read must not leave history newer than its text.
+          where: { documentId: document.id, revision: { gt: revision, lte: document.revision } },
           orderBy: { revision: "asc" },
           take: PAGE,
         });
