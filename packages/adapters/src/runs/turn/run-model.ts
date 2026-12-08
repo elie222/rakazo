@@ -800,6 +800,9 @@ export async function resolveRunModel(
     id ??= runtimeFallback?.id ?? null;
   }
   if (!provider || !id) throw new Error(MISSING_MODEL_RUN_ERROR);
+  // Under a lock, work the locked model can't run fails rather than reaching another provider.
+  if (locked && (provider !== locked.provider || id !== locked.modelId))
+    throw new Error(MISSING_MODEL_RUN_ERROR);
   // The key is resolved for the provider that won above, not before it is known.
   const resolved = await resolveModelKey(
     deps,

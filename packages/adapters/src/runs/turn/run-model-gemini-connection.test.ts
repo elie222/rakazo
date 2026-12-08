@@ -104,3 +104,21 @@ it("keeps an invited member on their own Gemini key, never the bot owner's", asy
     { id: "connection-member", userId: member.userId, spaceId: null },
   ]);
 });
+
+it("fails rather than reach another provider when the Space's locked model can't run", async () => {
+  vi.stubEnv("PI_DEFAULT_PROVIDER", provider);
+  vi.stubEnv("PI_DEFAULT_MODEL", modelId);
+  vi.stubEnv("MODEL_CREDIT_OFFERINGS", undefined);
+  const { deps } = fixture();
+  Object.assign(deps, { deploymentModelConfigured: true });
+  const prisma = (deps as unknown as { prisma: Record<string, unknown> }).prisma;
+  prisma.spacePolicy = {
+    findUnique: async () => ({
+      modelProvider: "fixture-unconnected-provider",
+      modelId: "fixture-locked-model",
+      membersCreateBots: true,
+      allowedTools: null,
+    }),
+  };
+  await expect(resolveRunModel(deps, { ...owner, botId: "bot-a" })).rejects.toThrow();
+});
