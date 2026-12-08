@@ -2,6 +2,7 @@ import { redactSecrets, sliceWellFormed } from "@rakazo/core";
 
 /** The longest recalled memory a run is shown, whichever provider recalled it. */
 export const MAX_RECALLED_MEMORY_CHARS = 10_000;
+const MAX_RECALLED_PROVENANCE_CHARS = 500;
 
 /**
  * A recalled memory as a run may see it. Protected values are hidden in the whole text before
@@ -14,6 +15,11 @@ export function shownRecalledMemory<T extends { memory: string; provenance?: str
   return {
     ...recalled,
     memory: sliceWellFormed(redactSecrets(recalled.memory, secrets), MAX_RECALLED_MEMORY_CHARS),
-    ...(recalled.provenance && { provenance: redactSecrets(recalled.provenance, secrets) }),
+    ...(recalled.provenance && {
+      provenance: sliceWellFormed(
+        redactSecrets(recalled.provenance, secrets),
+        MAX_RECALLED_PROVENANCE_CHARS,
+      ),
+    }),
   };
 }
