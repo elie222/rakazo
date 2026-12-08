@@ -305,6 +305,21 @@ async function streamProgress(ctx: RunContext, event: RuntimeEvent<"progress">) 
   });
 }
 
+/** Drops exact silent-sentinel narration before a steering boundary can merge it into later text. */
+function consumeSilentNarration(ctx: RunContext) {
+  const { reply } = ctx.state;
+  const before = extractNarrationText(reply.messageSegments, reply.currentTextSegment);
+  const text = redactSecretsAfter(reply.narrationSoFar, before.text, ctx.secrets).trim();
+  if (!text || !isSilentEnding(ctx, text)) return;
+  reply.narrationSoFar += before.text;
+  reply.messageSegments = before.remaining;
+  reply.currentTextSegment = "";
+  reply.assembled = "";
+  reply.hasStreamedText = false;
+  reply.pendingProgress = "";
+  reply.redactor.skip();
+}
+
 /**
  * The run's person wrote while the bot worked: the next note may answer them at once, each time.
  * The budget restart for unprompted updates stays capped. Webhooks, external chats and other
@@ -312,6 +327,7 @@ async function streamProgress(ctx: RunContext, event: RuntimeEvent<"progress">) 
  */
 async function onSteered(ctx: RunContext, event: RuntimeEvent<"steered">) {
   const { reply } = ctx.state;
+  consumeSilentNarration(ctx);
   reply.assistantTurnBreakPending = true;
   if (ctx.replyMode === "messages") {
     await flushProgress(ctx);
@@ -328,11 +344,7 @@ async function onSteered(ctx: RunContext, event: RuntimeEvent<"steered">) {
     await flushProgress(ctx);
     const before = extractNarrationText(reply.messageSegments, reply.currentTextSegment).text;
     const text = redactSecretsAfter(reply.narrationSoFar, before, ctx.secrets).trim();
-    if (
-      text.length <= USER_PROGRESS_MESSAGE_MAX_LENGTH &&
-      canPublishDurableNarration(ctx) &&
-      !isSilentEnding(ctx, text)
-    )
+    if (text && text.length <= USER_PROGRESS_MESSAGE_MAX_LENGTH && canPublishDurableNarration(ctx))
       await publishMidTurnNarration(ctx);
     reply.steeringReplyPending = true;
     return;
@@ -342,7 +354,7 @@ async function onSteered(ctx: RunContext, event: RuntimeEvent<"steered">) {
   await flushProgress(ctx);
   const before = extractNarrationText(reply.messageSegments, reply.currentTextSegment);
   const text = redactSecretsAfter(reply.narrationSoFar, before.text, ctx.secrets).trim();
-  if (text && narrationBecomesMessages(ctx) && !isSilentEnding(ctx, text)) {
+  if (text && narrationBecomesMessages(ctx)) {
     reply.narrationSoFar += before.text;
     reply.messageSegments = before.remaining;
     reply.currentTextSegment = "";

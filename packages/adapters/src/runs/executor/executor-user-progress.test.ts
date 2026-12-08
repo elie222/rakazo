@@ -2108,6 +2108,30 @@ describe("a stray NO_RESPONSE on runs that must reply", () => {
     expect(messages).toEqual([expect.objectContaining({ blocks: [{ kind: "text", text: "NO" }] })]);
     expect(savedText(finalizeRun)).toBe("Let me explain why.");
   });
+
+  it("consumes bare NO_RESPONSE on steering so it does not leak into live progress or later interim messages", async () => {
+    let now = Date.now();
+    const clock = vi.spyOn(Date, "now").mockImplementation(() => (now += 10_000));
+    const { savedEvents, messages, finalizeRun } = await runTurn("", false, undefined, [], "fyi", {
+      runtimeEvents: [
+        { type: "text", text: "NO_RESPONSE" },
+        { type: "steered", fromRunUser: true },
+        { type: "text", text: "First real answer." },
+        { type: "steered", fromRunUser: true },
+        { type: "text", text: "Second real answer." },
+        { type: "done", text: "Second real answer." },
+      ],
+    }).finally(() => clock.mockRestore());
+
+    const progressTexts = savedEvents
+      .filter((event) => event.type === "thread.progress")
+      .map((event) => JSON.stringify(event.payload));
+    expect(progressTexts.some((payload) => payload.includes("NO_RESPONSE"))).toBe(false);
+    expect(messages).toEqual([
+      expect.objectContaining({ blocks: [{ kind: "text", text: "First real answer." }] }),
+    ]);
+    expect(savedText(finalizeRun)).toBe("Second real answer.");
+  });
 });
 
 describe("helper settlement", () => {
