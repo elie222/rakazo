@@ -42,6 +42,7 @@ function dispatchContext(tainted: boolean) {
   return {
     deps: {
       prisma: {
+        spacePolicy: { findUnique: async () => null },
         bot: { findUnique: async () => null },
         user: {
           findUniqueOrThrow: async () => ({

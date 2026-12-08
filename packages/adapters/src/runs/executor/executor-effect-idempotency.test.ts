@@ -213,6 +213,7 @@ function fixture(runId = "run-1") {
         defaultModelId: "fixture-model",
       })),
     },
+    spacePolicy: { findUnique: async () => null },
     taughtSkill: { findMany: vi.fn(async () => []) },
     secret: { findMany: vi.fn(async () => []) },
     vaultCredential: { findMany: vi.fn(async () => []) },

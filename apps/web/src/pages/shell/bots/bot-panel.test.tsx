@@ -32,6 +32,14 @@ vi.mock("../../../lib/query/rpc", () => {
       list: vi.fn().mockResolvedValue([]),
     },
     me: vi.fn().mockResolvedValue(null),
+    spacePolicy: {
+      get: vi.fn(async () => ({
+        model: null,
+        membersCreateBots: true,
+        allowedTools: null,
+        canEdit: true,
+      })),
+    },
   };
   return {
     rpc,

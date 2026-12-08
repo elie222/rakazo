@@ -5,10 +5,11 @@ import { withResolvedArtifactVersion } from "../artifacts/artifact-versions.js";
 import type { PrismaClient } from "../database/client.js";
 import { createDb } from "../database/client.js";
 import { asSystem, runAsTenant } from "../database/row-security.js";
+import { isSpaceOwner } from "../spaces/space-members.js";
 import { appendEventInTransaction } from "../threads/events.js";
 import { createThreadMessageInTransaction } from "../threads/messages.js";
 import { commitBotUpdate } from "./bot-update.js";
-import { ensureMemberThread, isSpaceOwner } from "./member-threads.js";
+import { ensureMemberThread } from "./member-threads.js";
 
 // Needs DATABASE_URL as the runtime login and DATABASE_MIGRATION_URL as the owner, as
 // `pnpm test:integration` provides after `pnpm db:migrate`.

@@ -131,6 +131,7 @@ describe("MCP connector managed stdio launch", () => {
       server,
     });
     const prisma = {
+      spacePolicy: { findUnique: async () => null },
       botMcpServer: {
         findMany: vi.fn(async ({ where }: { where: { botId: string } }) => [
           assignment(where.botId),

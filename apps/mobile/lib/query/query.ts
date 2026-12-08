@@ -1,6 +1,6 @@
 import { t } from "@lingui/core/macro";
 import type { RpcInput, RpcOutput, RpcPath } from "@rakazo/contracts";
-import { refreshQueriesAfterSignal } from "@rakazo/core";
+import { refreshQueriesAfterInFlight, refreshQueriesAfterSignal } from "@rakazo/core";
 import type { DataTag, QueryFilters, QueryFunction, QueryKey } from "@tanstack/react-query";
 import { QueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -298,6 +298,12 @@ export function resetRpcQueries(proc: RpcPath): Promise<void> {
 export function refreshRpcQueries(proc: RpcPath): Promise<void> {
   const filters: QueryFilters = { predicate: (query) => query.queryKey.includes(proc) };
   return refreshQueriesAfterSignal(queryClient, filters);
+}
+
+/** Reads `proc` again once any read of it in flight finishes, which open screens may be waiting on. */
+export function refreshRpcQueriesAfterInFlight(proc: RpcPath): Promise<void> {
+  const filters: QueryFilters = { predicate: (query) => query.queryKey.includes(proc) };
+  return refreshQueriesAfterInFlight(queryClient, filters);
 }
 
 /** Forgets the reads sent to these Spaces, as when leaving their organization. */

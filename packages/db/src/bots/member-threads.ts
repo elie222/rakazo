@@ -1,8 +1,8 @@
 import type { Actor, ConversationMode } from "@rakazo/contracts";
 import { ClientError, WAITING_ON_USER_RUN_STATUSES, WORKING_RUN_STATUSES } from "@rakazo/core";
-import { isOwnerRole } from "../billing/billing.js";
 import type { Prisma, PrismaClient } from "../database/client.js";
 import { IsolationError } from "../database/scope.js";
+import { isSpaceOwner } from "../spaces/space-members.js";
 import { ChatMovedError } from "../threads/messages.js";
 
 type ThreadClient = Pick<PrismaClient, "thread">;
@@ -270,16 +270,4 @@ export async function assertBotChatOpen(
     (thread?.memberBot && !isPrivateBot(thread.memberBot))
   )
     throw new ChatMovedError();
-}
-
-/** The Space's own role decides, as for removing members: an organization role does not. */
-export async function isSpaceOwner(
-  prisma: Pick<PrismaClient, "spaceMember">,
-  actor: Pick<Actor, "spaceId" | "userId">,
-): Promise<boolean> {
-  const membership = await prisma.spaceMember.findUnique({
-    where: { spaceId_userId: { spaceId: actor.spaceId, userId: actor.userId } },
-    select: { role: true },
-  });
-  return membership ? isOwnerRole(membership.role) : false;
 }

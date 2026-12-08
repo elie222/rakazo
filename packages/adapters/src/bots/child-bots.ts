@@ -25,6 +25,7 @@ import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   assertCanChangeBot,
   assertCanChangeLockedBot,
+  BotCreationLockedError,
   cancelRunsInTransaction,
   computerScopeKey,
   createRepos,
@@ -128,7 +129,10 @@ export async function spawnBot(
       },
       include: { thread: true },
     });
-    if (!existing) throw error;
+    if (!existing) {
+      if (error instanceof BotCreationLockedError) return { error: error.message };
+      throw error;
+    }
     if (!existing.thread) throw new Error(`Spawned bot ${existing.id} is missing its thread`);
     duplicate = true;
     created = {
