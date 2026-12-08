@@ -340,7 +340,9 @@ async function main() {
   if (!selected.length || values.case?.some((id) => !cases.some((c) => c.id === id)))
     throw new Error("Unknown eval case; use --list");
   const trials = planTrials(selected, strategies, controls.trials);
-  const trialStrategies = [...new Set(trials.map((t) => t.strategy))];
+  const trialStrategies = [...new Set([...strategies, ...trials.map((t) => t.strategy!)])].filter(
+    (strategy) => trials.some((t) => t.strategy === strategy),
+  );
   const output = path.resolve(values.output!);
   let budget: SpendBudget | undefined;
   let probeTotals: { costUsd: number | null; modelCalls: number } | undefined;
@@ -704,6 +706,8 @@ async function main() {
     probeTotals = probe;
     Object.assign(report, {
       kind: "cache-prefix-probe",
+      strategy: "current",
+      strategies: ["current"],
       fixtureVersion: probe.fixtureVersion,
       caseFixtureVersions: {},
       modelLimits: probe.modelLimits,
