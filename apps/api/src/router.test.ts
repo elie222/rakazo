@@ -819,8 +819,8 @@ describe("billing", () => {
     await client.onboarding.signupSurvey({
       use: "work",
       teamSize: "2-10",
-      reason: "Automate inbox for founder@example.test and ana@bücher.de",
-      source: "A friend (pal@example.test)",
+      reason: "Automate inbox for mailto:founder@example.test—and ana@bücher.de.",
+      source: "A friend (pal@example.test/other@example.test)",
     });
     await client.onboarding.signupSurvey({});
     await billingDeps(false, undefined, null, analytics).onboarding.signupSurvey({
@@ -835,8 +835,8 @@ describe("billing", () => {
           skipped: false,
           use: "work",
           teamSize: "2-10",
-          reason: "Automate inbox for [redacted-email] and [redacted-email]",
-          surveySource: "A friend ([redacted-email])",
+          reason: "Automate inbox for mailto:[redacted-email]—and [redacted-email].",
+          surveySource: "A friend ([redacted-email]/[redacted-email])",
         },
       ],
       ["user-1", { name: "signup_survey_answered", skipped: true }],
@@ -845,8 +845,8 @@ describe("billing", () => {
       [
         "user-1",
         {
-          signupSurveyReason: "Automate inbox for [redacted-email] and [redacted-email]",
-          signupSurveySource: "A friend ([redacted-email])",
+          signupSurveyReason: "Automate inbox for mailto:[redacted-email]—and [redacted-email].",
+          signupSurveySource: "A friend ([redacted-email]/[redacted-email])",
         },
       ],
     ]);

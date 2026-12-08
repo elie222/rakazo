@@ -1,6 +1,6 @@
 import type { ProductAnalytics } from "@rakazo/adapter-kit";
 import { createProductAnalytics } from "@rakazo/adapters";
-import { signupSurveyAnalyticsText } from "@rakazo/contracts";
+import { signupSurveyPersonProperties } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import type { AdminCommand, AdminResult } from "./admin-command.js";
 import { AdminCommandError } from "./admin-command.js";
@@ -45,13 +45,10 @@ export async function backfillSignupSurveyAnalytics(
     });
     for (const survey of page) {
       surveys += 1;
-      const text = signupSurveyAnalyticsText(survey);
-      if (!text.reason && !text.surveySource) continue;
+      const properties = signupSurveyPersonProperties(survey);
+      if (!properties) continue;
       set += 1;
-      analytics?.setPersonProperties(survey.userId, {
-        ...(text.reason ? { signupSurveyReason: text.reason } : {}),
-        ...(text.surveySource ? { signupSurveySource: text.surveySource } : {}),
-      });
+      analytics?.setPersonProperties(survey.userId, properties);
     }
     await analytics?.flush();
     if (page.length < PAGE_SIZE) break;

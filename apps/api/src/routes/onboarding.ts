@@ -1,6 +1,10 @@
 import { ORPCError } from "@orpc/server";
 import type { Actor, Bot } from "@rakazo/contracts";
-import { signupSurveyAnalyticsText, signupSurveyAsksTeamSize } from "@rakazo/contracts";
+import {
+  signupSurveyAnalyticsText,
+  signupSurveyAsksTeamSize,
+  signupSurveyPersonProperties,
+} from "@rakazo/contracts";
 import { assertThreadVisible } from "@rakazo/db";
 import { ensureFirstBot } from "../account/first-bot.js";
 import {
@@ -49,11 +53,9 @@ export function onboardingRoutes(ctx: RouterContext) {
             // The first save's time keeps a resubmission a duplicate of the same event.
             { id: context.actor.userId, at: saved.createdAt },
           );
-          if (text.reason || text.surveySource) {
-            deps.analytics?.setPersonProperties(context.actor.userId, {
-              ...(text.reason ? { signupSurveyReason: text.reason } : {}),
-              ...(text.surveySource ? { signupSurveySource: text.surveySource } : {}),
-            });
+          const personProperties = signupSurveyPersonProperties(answers);
+          if (personProperties) {
+            deps.analytics?.setPersonProperties(context.actor.userId, personProperties);
           }
         }
         return { ok: true as const };

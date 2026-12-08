@@ -32,17 +32,14 @@ export const SIGNUP_SURVEY_TEAM_SIZE_CHOICES = SIGNUP_SURVEY_TEAM_SIZES.map((key
 }));
 
 const EMAIL_TOKEN = /^[\p{L}\p{N}._%+-]+@(?:[\p{L}\p{N}-]+\.)+\p{L}{2,}$/u;
-const LEADING_PUNCTUATION = new Set(["(", "[", "{", "<", '"', "'"]);
-const TRAILING_PUNCTUATION = new Set([")", "]", "}", ">", '"', "'", ".", ",", ";", ":", "!", "?"]);
+const NON_EMAIL_RUN = /([^\p{L}\p{N}._%+@-]+)/u;
 
-function redactEmailToken(token: string): string {
-  let start = 0;
-  let end = token.length;
-  while (start < end && LEADING_PUNCTUATION.has(token[start]!)) start += 1;
-  while (end > start && TRAILING_PUNCTUATION.has(token[end - 1]!)) end -= 1;
-  const core = token.slice(start, end);
-  if (!EMAIL_TOKEN.test(core)) return token;
-  return `${token.slice(0, start)}[redacted-email]${token.slice(end)}`;
+function redactEmailPart(part: string): string {
+  if (!part.includes("@")) return part;
+  let end = part.length;
+  while (end > 0 && part[end - 1] === ".") end -= 1;
+  const core = part.slice(0, end);
+  return EMAIL_TOKEN.test(core) ? `[redacted-email]${part.slice(end)}` : part;
 }
 
 function sanitizeSurveyAnalyticsText(
@@ -51,11 +48,7 @@ function sanitizeSurveyAnalyticsText(
 ): string | undefined {
   const trimmed = value?.trim();
   if (!trimmed) return undefined;
-  return trimmed
-    .split(/(\s+)/)
-    .map((part) => (part.includes("@") ? redactEmailToken(part) : part))
-    .join("")
-    .slice(0, maxLength);
+  return trimmed.split(NON_EMAIL_RUN).map(redactEmailPart).join("").slice(0, maxLength);
 }
 
 /** Redacts email addresses from free-text signup survey answers before analytics export. */
@@ -68,6 +61,19 @@ export function signupSurveyAnalyticsText(answers: {
   return {
     ...(reason ? { reason } : {}),
     ...(surveySource ? { surveySource } : {}),
+  };
+}
+
+/** Redacted signup survey text mapped to analytics person properties, or undefined when blank. */
+export function signupSurveyPersonProperties(answers: {
+  reason?: string | null;
+  source?: string | null;
+}): { signupSurveyReason?: string; signupSurveySource?: string } | undefined {
+  const text = signupSurveyAnalyticsText(answers);
+  if (!text.reason && !text.surveySource) return undefined;
+  return {
+    ...(text.reason ? { signupSurveyReason: text.reason } : {}),
+    ...(text.surveySource ? { signupSurveySource: text.surveySource } : {}),
   };
 }
 
