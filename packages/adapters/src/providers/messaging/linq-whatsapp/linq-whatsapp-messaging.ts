@@ -4,6 +4,7 @@ import type { MessagingPlatform } from "../../../messaging/chat-sdk-surface.js";
 import type { DeploymentMessagingProviderCodec } from "../../../messaging/deployment-messaging-settings.js";
 import type { MessagingMountContext } from "../../../messaging/messaging-platform-descriptor.js";
 import { defineMessagingPlatform } from "../../../messaging/messaging-platform-descriptor.js";
+import { splitPlainText } from "../../../messaging/plain-text-split.js";
 import {
   isPermanentLinqWhatsAppSendError,
   LINQ_WHATSAPP_TEXT_LIMIT,
@@ -84,39 +85,8 @@ const LinqWhatsAppConnectionConfigSchema = z.object({
     .optional(),
 });
 
-const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
-
-/** Splits plain text into verbatim chunks within `limit` UTF-16 code units without breaking emoji. */
 function splitLinqWhatsAppReply(body: string): string[] {
-  if (!body.trim()) return [];
-  if (body.length <= LINQ_WHATSAPP_TEXT_LIMIT) return [body];
-  const parts: string[] = [];
-  let remaining = body;
-  while (remaining.length > LINQ_WHATSAPP_TEXT_LIMIT) {
-    const window = remaining.slice(0, LINQ_WHATSAPP_TEXT_LIMIT);
-    let cut = Math.max(window.lastIndexOf("\n\n"), window.lastIndexOf("\n"));
-    if (cut < Math.floor(LINQ_WHATSAPP_TEXT_LIMIT * 0.5)) {
-      const space = window.lastIndexOf(" ");
-      if (space >= Math.floor(LINQ_WHATSAPP_TEXT_LIMIT * 0.5)) cut = space;
-    }
-    if (cut <= 0) {
-      // Fall back to the last complete grapheme boundary fitting within the UTF-16 limit.
-      let len = 0;
-      for (const { segment } of graphemes.segment(remaining)) {
-        if (len + segment.length > LINQ_WHATSAPP_TEXT_LIMIT) break;
-        len += segment.length;
-      }
-      cut = len > 0 ? len : LINQ_WHATSAPP_TEXT_LIMIT;
-      parts.push(remaining.slice(0, cut));
-      remaining = remaining.slice(cut);
-      continue;
-    }
-    const separator = remaining.startsWith("\n\n", cut) ? 2 : 1;
-    parts.push(remaining.slice(0, cut));
-    remaining = remaining.slice(cut + separator);
-  }
-  if (remaining.length > 0) parts.push(remaining);
-  return parts;
+  return splitPlainText(body, LINQ_WHATSAPP_TEXT_LIMIT);
 }
 
 export const linqWhatsappOutbound: MessagingOutbound = {

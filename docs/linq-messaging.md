@@ -159,4 +159,4 @@ rm -f linq-whatsapp-config.json
 ### Signing secret rotation and independent rollback
 
 - During webhook secret rotation, set `signingSecret` to the new secret and `previousSigningSecret` to the outgoing secret. Rakazo verifies Standard Webhooks signatures against both until you remove `previousSigningSecret`.
-- Pausing `linq-whatsapp` (`node apps/api/dist/cli/admin.js messaging pause linq-whatsapp`) stops WhatsApp intake (`404`) and holds pending WhatsApp sends while leaving `linq` texting completely operational on the same phone number.
+- Pausing `linq-whatsapp` (`node apps/api/dist/cli/admin.js messaging pause linq-whatsapp`) toggles the encrypted deployment connection row, stopping WhatsApp intake (`404`) and holding pending WhatsApp sends while leaving `linq` texting completely operational on the same phone number. On an environment-only setup without a saved deployment row, unset the `LINQ_WHATSAPP_*` variables and restart (or save a paused deployment row with `"enabled": false` via `admin.js messaging set linq-whatsapp`, which overrides the environment fallback).
