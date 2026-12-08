@@ -140,7 +140,9 @@ it("formats elapsed time once an activity crosses 5s and 20s, and resets on key 
 it("pauses the elapsed interval when inactive", () => {
   vi.setSystemTime(20_000);
   const seen: Array<string | null> = [];
-  act(() => root.render(<ActivityElapsed activityKey="Running: build" active={false} seen={seen} />));
+  act(() =>
+    root.render(<ActivityElapsed activityKey="Running: build" active={false} seen={seen} />),
+  );
   expect(vi.getTimerCount()).toBe(0);
   expect(seen.at(-1)).toBeNull();
 });
