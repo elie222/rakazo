@@ -15,7 +15,7 @@ import { isOwnerRole } from "../billing/billing.js";
 import type { Prisma, PrismaClient } from "../database/client.js";
 import { runAsSystemInTransaction } from "../database/row-security.js";
 import { personalOrOrganizationItemIn } from "./organization-items.js";
-import { requireSpaceOwner } from "./space-members.js";
+import { isSpaceOwner, requireSpaceOwner } from "./space-members.js";
 
 type SpaceRef = { spaceId: string; userId: string };
 type PolicyDb = Pick<PrismaClient, "spacePolicy">;
@@ -134,17 +134,6 @@ export async function refuseLockedModelChange(
   const changes = (key: "modelProvider" | "modelId") =>
     data[key] !== undefined && data[key] !== null && data[key] !== bot?.[key];
   if (changes("modelProvider") || changes("modelId")) throw new ModelLockedError();
-}
-
-export async function isSpaceOwner(
-  db: Pick<PrismaClient, "spaceMember">,
-  ref: SpaceRef,
-): Promise<boolean> {
-  const membership = await db.spaceMember.findUnique({
-    where: { spaceId_userId: { spaceId: ref.spaceId, userId: ref.userId } },
-    select: { role: true },
-  });
-  return Boolean(membership && isOwnerRole(membership.role));
 }
 
 /** Whether this person may create bots in the Space: its owner always, a member unless barred. */
