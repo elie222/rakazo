@@ -108,13 +108,22 @@ const COPY_ICONS =
 
   const copyPage = document.querySelector<HTMLButtonElement>(".docs-copy-page");
   copyPage?.addEventListener("click", async () => {
-    const blob = fetch(copyPage.dataset.markdown ?? "").then(async (response) => {
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      return new Blob([await response.text()], { type: "text/plain" });
-    });
-    await navigator.clipboard.write([new ClipboardItem({ "text/plain": blob })]);
-    copyPage.dataset.copied = "";
-    setTimeout(() => delete copyPage.dataset.copied, 1500);
+    const markdownUrl = copyPage.dataset.markdown ?? "/changelog.md";
+    if (!navigator.clipboard?.write || typeof ClipboardItem === "undefined") {
+      window.location.assign(markdownUrl);
+      return;
+    }
+    try {
+      const blob = fetch(markdownUrl).then(async (response) => {
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        return new Blob([await response.text()], { type: "text/plain" });
+      });
+      await navigator.clipboard.write([new ClipboardItem({ "text/plain": blob })]);
+      copyPage.dataset.copied = "";
+      setTimeout(() => delete copyPage.dataset.copied, 1500);
+    } catch {
+      window.location.assign(markdownUrl);
+    }
   });
 
   const olderDetails = document.querySelector<HTMLDetailsElement>("#older-releases");
