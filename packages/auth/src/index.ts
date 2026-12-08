@@ -952,15 +952,6 @@ export function createAuth(prisma: PrismaClient, env: AuthEnv) {
       user: {
         create: {
           after: async (user, ctx) => {
-            const callbackVisitor = AnalyticsVisitorId.safeParse(
-              ctx?.path === "/callback/:id"
-                ? (await getOAuthState())?.serverContext?.analyticsVisitorId
-                : undefined,
-            );
-            const analyticsVisitorId = callbackVisitor.success
-              ? callbackVisitor.data
-              : analyticsVisitorIdFromHeaders(ctx?.headers);
-            if (analyticsVisitorId) env.analytics?.aliasVisitor?.(user.id, analyticsVisitorId);
             const attribution = SignupAttribution.safeParse({
               surface: user.signupSurface ?? undefined,
               utmSource: user.signupUtmSource ?? undefined,
@@ -975,6 +966,15 @@ export function createAuth(prisma: PrismaClient, env: AuthEnv) {
               { name: "account_created", ...(attribution.success ? attribution.data : {}) },
               { id: user.id, at: user.createdAt },
             );
+            const callbackVisitor = AnalyticsVisitorId.safeParse(
+              ctx?.path === "/callback/:id"
+                ? (await getOAuthState())?.serverContext?.analyticsVisitorId
+                : undefined,
+            );
+            const analyticsVisitorId = callbackVisitor.success
+              ? callbackVisitor.data
+              : analyticsVisitorIdFromHeaders(ctx?.headers);
+            if (analyticsVisitorId) env.analytics?.aliasVisitor?.(user.id, analyticsVisitorId);
             await recordSecurityEvent({
               type: "auth.sign_up",
               userId: user.id,

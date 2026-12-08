@@ -10,6 +10,17 @@ import {
 import { getDomain } from "tldts";
 import { signupAttributionFromCookie } from "./signup-attribution.js";
 
+function writeSiteCookie(
+  browser: { location: { href: string }; document: { cookie: string } },
+  name: string,
+  value: string,
+  maxAgeSeconds: number,
+): void {
+  const url = new URL(browser.location.href);
+  const domain = getDomain(url.hostname, { allowPrivateDomains: true });
+  browser.document.cookie = `${name}=${value}; Path=/; Max-Age=${maxAgeSeconds}; SameSite=Lax${url.protocol === "https:" ? "; Secure" : ""}${domain ? `; Domain=${domain}` : ""}`;
+}
+
 /** First acquisition touch survives navigation and the hosted marketing → app handoff. */
 export function rememberSignupAttribution(browser: {
   location: { href: string };
@@ -40,8 +51,12 @@ export function rememberSignupAttribution(browser: {
       }
     }
     if (!Object.keys(next).length) return;
-    const domain = getDomain(url.hostname, { allowPrivateDomains: true });
-    document.cookie = `${SIGNUP_ATTRIBUTION_COOKIE}=${encodeURIComponent(JSON.stringify(next))}; Path=/; Max-Age=2592000; SameSite=Lax${url.protocol === "https:" ? "; Secure" : ""}${domain ? `; Domain=${domain}` : ""}`;
+    writeSiteCookie(
+      browser,
+      SIGNUP_ATTRIBUTION_COOKIE,
+      encodeURIComponent(JSON.stringify(next)),
+      2592000,
+    );
   } catch {
     // Optional measurement must not prevent navigation or authentication when cookies are blocked.
   }
@@ -55,9 +70,7 @@ export function rememberAnalyticsVisitorId(
   try {
     const visitor = AnalyticsVisitorId.safeParse(visitorId);
     if (!visitor.success) return;
-    const url = new URL(browser.location.href);
-    const domain = getDomain(url.hostname, { allowPrivateDomains: true });
-    browser.document.cookie = `${ANALYTICS_VISITOR_COOKIE}=${visitor.data}; Path=/; Max-Age=2592000; SameSite=Lax${url.protocol === "https:" ? "; Secure" : ""}${domain ? `; Domain=${domain}` : ""}`;
+    writeSiteCookie(browser, ANALYTICS_VISITOR_COOKIE, visitor.data, 2592000);
   } catch {
     // Optional measurement must not prevent navigation or authentication when cookies are blocked.
   }
@@ -82,9 +95,7 @@ export function rememberPartnerClickId(
   try {
     const click = PartnerClickId.safeParse(clickId);
     if (!click.success) return;
-    const url = new URL(browser.location.href);
-    const domain = getDomain(url.hostname, { allowPrivateDomains: true });
-    browser.document.cookie = `${PARTNER_CLICK_COOKIE}=${click.data}; Path=/; Max-Age=7776000; SameSite=Lax${url.protocol === "https:" ? "; Secure" : ""}${domain ? `; Domain=${domain}` : ""}`;
+    writeSiteCookie(browser, PARTNER_CLICK_COOKIE, click.data, 7776000);
   } catch {
     // Optional measurement must not prevent navigation when cookies are blocked.
   }

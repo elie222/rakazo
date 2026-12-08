@@ -10,12 +10,16 @@ import {
   SignupSurface,
 } from "@rakazo/contracts";
 
-export function signupAttributionFromCookie(cookie: string): Attribution {
-  const encoded = cookie
+function readCookie(cookie: string, name: string): string | undefined {
+  return cookie
     .split(";")
     .map((part) => part.trim())
-    .find((part) => part.startsWith(`${SIGNUP_ATTRIBUTION_COOKIE}=`))
-    ?.slice(SIGNUP_ATTRIBUTION_COOKIE.length + 1);
+    .find((part) => part.startsWith(`${name}=`))
+    ?.slice(name.length + 1);
+}
+
+export function signupAttributionFromCookie(cookie: string): Attribution {
+  const encoded = readCookie(cookie, SIGNUP_ATTRIBUTION_COOKIE);
   if (!encoded || encoded.length > 3000) return {};
   try {
     return SignupAttribution.parse(JSON.parse(decodeURIComponent(encoded)));
@@ -31,21 +35,15 @@ export function signupAttributionFromHeaders(headers?: Headers): Attribution {
 }
 
 export function partnerClickFromHeaders(headers?: Headers): string | undefined {
-  const value = (headers?.get("cookie") ?? "")
-    .split(";")
-    .map((part) => part.trim())
-    .find((part) => part.startsWith(`${PARTNER_CLICK_COOKIE}=`))
-    ?.slice(PARTNER_CLICK_COOKIE.length + 1);
-  const click = PartnerClickId.safeParse(value);
+  const click = PartnerClickId.safeParse(
+    readCookie(headers?.get("cookie") ?? "", PARTNER_CLICK_COOKIE),
+  );
   return click.success ? click.data : undefined;
 }
 
 export function analyticsVisitorIdFromHeaders(headers?: Headers): string | undefined {
-  const value = (headers?.get("cookie") ?? "")
-    .split(";")
-    .map((part) => part.trim())
-    .find((part) => part.startsWith(`${ANALYTICS_VISITOR_COOKIE}=`))
-    ?.slice(ANALYTICS_VISITOR_COOKIE.length + 1);
-  const visitor = AnalyticsVisitorId.safeParse(value);
+  const visitor = AnalyticsVisitorId.safeParse(
+    readCookie(headers?.get("cookie") ?? "", ANALYTICS_VISITOR_COOKIE),
+  );
   return visitor.success ? visitor.data : undefined;
 }
