@@ -2193,6 +2193,56 @@ describe("a stray NO_RESPONSE on runs that must reply", () => {
     expect(savedText(finalizeRun)).toBe("");
     expect(JSON.stringify(finalizeRun.mock.calls)).not.toContain("NO_RESPONSE");
   });
+
+  it("drops a bare NO_RESPONSE turn between two real answers and before steering", async () => {
+    let now = Date.now();
+    const clock = vi.spyOn(Date, "now").mockImplementation(() => (now += 10_000));
+    const { savedEvents, messages, finalizeRun } = await runTurn("", false, undefined, [], "fyi", {
+      runtimeEvents: [
+        { type: "text", text: "First answer." },
+        { type: "turn" },
+        { type: "text", text: "NO_RESPONSE" },
+        { type: "turn" },
+        { type: "text", text: "Second answer." },
+        { type: "turn" },
+        { type: "text", text: "NO_RESPONSE" },
+        { type: "steered", fromRunUser: true },
+        { type: "text", text: "Follow-up answer." },
+        { type: "done", text: "Follow-up answer." },
+      ],
+    }).finally(() => clock.mockRestore());
+
+    const progressTexts = savedEvents
+      .filter((event) => event.type === "thread.progress")
+      .map((event) => JSON.stringify(event.payload));
+    expect(progressTexts.some((payload) => payload.includes("NO_RESPONSE"))).toBe(false);
+    expect(messages).toEqual([
+      expect.objectContaining({
+        blocks: [{ kind: "text", text: "First answer.\n\nSecond answer." }],
+      }),
+    ]);
+    expect(savedText(finalizeRun)).toBe("Follow-up answer.");
+  });
+
+  it("records explicitNoResponse when consuming NO_RESPONSE at a turn boundary so routines do not post stale held notes", async () => {
+    const { finalizeRun } = await runTurn("", false, undefined, [], "fyi", {
+      trigger: "routine",
+      runtimeEvents: [
+        { type: "text", text: "Checking data" },
+        {
+          type: "tool",
+          name: "read_file",
+          args: { path: "notes.md" },
+          executionId: "tool-1",
+        },
+        { type: "text", text: "NO_RESPONSE" },
+        { type: "turn" },
+        { type: "done", text: "Checking dataNO_RESPONSE" },
+      ],
+    });
+    expect(savedText(finalizeRun)).toBe("");
+    expect(JSON.stringify(finalizeRun.mock.calls)).not.toContain("Checking data");
+  });
 });
 
 describe("helper settlement", () => {

@@ -233,14 +233,11 @@ export function tryFlushPendingTools(reply: ReplyState) {
  */
 export function progressHeldForSilence(ctx: RunContext) {
   const { reply } = ctx.state;
-  return (
-    (!reply.hasStreamedText && mayBeSilentEnding(ctx, reply.pendingProgress)) ||
-    (reply.assistantTurnText.length > 0 && mayBeSilentEnding(ctx, reply.assistantTurnText))
-  );
+  return !reply.hasStreamedText && mayBeSilentEnding(ctx, reply.pendingProgress);
 }
 
 /** Live streamed prefix that may still become a silent sentinel or an allowed group placeholder. */
-function mayBeSilentEnding(
+export function mayBeSilentEnding(
   ctx: Pick<RunContext, "groupReplyOptional" | "allowSilentEmptyRun">,
   text: string,
 ) {
