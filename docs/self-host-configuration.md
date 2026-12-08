@@ -113,13 +113,15 @@ callbacks.
 
 ## Feature switches
 
-| Variable                  | Default          | Effect                                                                                                                                                  |
-| ------------------------- | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `TICKET_BOARD_ENABLED`    | `false`          | Turns the ticket board on for every account. Otherwise each person turns it on in **Settings → Labs**. Set it on the API and worker.                    |
-| `USER_DEVICES_ENABLED`    | on               | `false` stops signed-in desktop apps from letting bots run commands on the user's own computer. Set it on the API and worker.                           |
-| `PI_SESSION_RECORDING`    | off              | `true` records agent sessions as JSONL under `DATA_DIR/pi-sessions`. The files are not encrypted, so do not use it on a shared or multi-tenant install. |
-| `PRIVACY_POLICY_URL`      | Rakazo's policy  | The privacy policy linked from the AI data-sharing notice. Set it on the API.                                                                           |
-| `AUTH_RATE_LIMIT_ENABLED` | on in production | Rate-limits sign-in and other credential routes. `true` turns it on for an install that runs without `NODE_ENV=production`. Set it on the API.          |
+| Variable                      | Default          | Effect                                                                                                                                                                               |
+| ----------------------------- | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `TICKET_BOARD_ENABLED`        | `false`          | Turns the ticket board on for every account. Otherwise each person turns it on in **Settings → Labs**. Set it on the API and worker.                                                 |
+| `USER_DEVICES_ENABLED`        | on               | `false` stops signed-in desktop apps from letting bots run commands on the user's own computer. Set it on the API and worker.                                                        |
+| `PI_SESSION_RECORDING`        | off              | `true` records agent sessions as JSONL under `DATA_DIR/pi-sessions`. The files are not encrypted, so do not use it on a shared or multi-tenant install.                              |
+| `PRIVACY_POLICY_URL`          | Rakazo's policy  | The privacy policy linked from the AI data-sharing notice. Set it on the API.                                                                                                        |
+| `AUTH_RATE_LIMIT_ENABLED`     | on in production | Rate-limits sign-in and other credential routes. `true` turns it on for an install that runs without `NODE_ENV=production`. Set it on the API.                                       |
+| `MAX_API_KEYS_PER_ACCOUNT`    | `50`             | Maximum number of API keys one account may hold (positive integer). Set it on the API.                                                                                               |
+| `API_KEY_REQUESTS_PER_MINUTE` | `60`             | Requests each API key or MCP OAuth client may make per minute (positive integer). Reported in `/api/v1/openapi.json` and applied to existing keys on API restart. Set it on the API. |
 
 ## Chat history retention
 
@@ -246,6 +248,10 @@ When another API instance or worker reaches the socket-owning API through a sepa
 listener, set `USER_DEVICE_FORWARD_ORIGIN` on that API to the listener's HTTP(S) origin.
 Set it in that instance's process environment, such as a Compose override for a dedicated API
 service. Each configured address must reach exactly one API instance, which holds the WebSocket.
+In production Compose, set this shared value only when the API service runs on a single instance.
+During a rolling replacement, the private listener must wait until it can reach a single instance.
+Forwarding sends a server credential and desktop command data. Use HTTPS across hosts unless the
+listener is reached entirely through an authenticated, encrypted tunnel such as Tailscale.
 
 The published-images stack publishes the web app on `127.0.0.1:5173` and the API on
 `127.0.0.1:3100`; set `RAKAZO_WEB_PORT` or `RAKAZO_API_PORT` to use other host ports.

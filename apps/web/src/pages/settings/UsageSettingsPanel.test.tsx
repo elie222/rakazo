@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { i18n } from "@lingui/core";
 import type { UsageBreakdown, UsageDateRange } from "@rakazo/contracts";
 import { deferred, flush } from "@rakazo/core/test-async";
 import type * as UiWeb from "@rakazo/ui-web";
@@ -7,17 +8,8 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type * as QueryModule from "../../lib/query/query";
-
-vi.mock("@lingui/react/macro", () => ({
-  useLingui: () => ({
-    t: (strings: TemplateStringsArray, ...values: unknown[]) =>
-      strings.reduce((text, part, index) => `${text}${values[index - 1] ?? ""}${part}`),
-    i18n: { locale: "en" },
-  }),
-  Trans: ({ children }: { children: ReactNode }) => children,
-}));
 
 vi.mock("@rakazo/ui-web", async (importOriginal) => ({
   Field: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
@@ -201,6 +193,11 @@ async function renderPanel(
     },
   };
 }
+
+beforeEach(() => {
+  i18n.loadAndActivate({ locale: "en", messages: {} });
+  i18n.loadAndActivate({ locale: "en", messages: {} });
+});
 
 afterEach(() => {
   document.body.replaceChildren();

@@ -275,14 +275,21 @@ export async function readComputerUsage(
         take: 1,
         select: { name: true },
       },
+      memberBot: { select: { name: true } },
     },
   });
-  const computers = visible.map(({ id, scope, bots }) => {
+  const computers = visible.map(({ id, scope, bots, memberBot }) => {
     const hours = hoursByComputer.get(id) ?? 0;
     hoursByComputer.delete(id);
-    return scope === "dedicated"
-      ? { id, scope: "dedicated" as const, botName: bots[0]?.name ?? null, hours }
-      : { id, scope: "team" as const, botName: null, hours };
+    // A member's own computer for a private bot is one bot's, like a dedicated one.
+    return scope === "team"
+      ? { id, scope: "team" as const, botName: null, hours }
+      : {
+          id,
+          scope: "dedicated" as const,
+          botName: (memberBot ?? bots[0])?.name ?? null,
+          hours,
+        };
   });
   // The allowance spans the organization. Only name computers in the current Space.
   return {

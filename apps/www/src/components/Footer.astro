@@ -70,22 +70,27 @@ const openSourceAgentsLink: FooterLink[] =
     ? [{ href: OPEN_SOURCE_AGENTS_PATH, label: "Open source AI agents" }]
     : [];
 
-const columns: Array<{ heading: string; links: FooterLink[] }> = [
+const [product, resources, alternatives, company, marketplaces]: Array<{ heading: string; links: FooterLink[] }> = [
   {
     heading: linkLabels.product,
     links: [
       { href: "/download/", label: linkLabels.download },
       { href: "/docs/", label: linkLabels.docs },
+      { href: PLUGIN_SUBMIT_PATH, label: linkLabels.submitPlugin },
       { href: SELF_HOST_GUIDE_PATH, label: localeCopy.selfHost.heading },
       { href: "/enterprise/", label: linkLabels.enterprise },
+      { href: CHANGELOG_URL, label: linkLabels.changelog, external: true },
+      { href: GITHUB_URL, label: "GitHub", external: true },
+    ],
+  },
+  {
+    heading: linkLabels.resources,
+    links: [
       { href: "/sandboxes/", label: linkLabels.sandboxes },
       { href: "/integration-platforms/", label: linkLabels.integrationPlatforms },
       { href: "/voice-providers/", label: linkLabels.voiceProviders },
       { href: "/ai-agent-cost-calculator/", label: linkLabels.costCalculator },
-      { href: PLUGIN_SUBMIT_PATH, label: linkLabels.submitPlugin },
-      { href: CHANGELOG_URL, label: linkLabels.changelog, external: true },
-      { href: GITHUB_URL, label: "GitHub", external: true },
-      { href: "/black-friday/", label: "Black Friday" },
+      ...openSourceAgentsLink,
     ],
   },
   {
@@ -99,7 +104,6 @@ const columns: Array<{ heading: string; links: FooterLink[] }> = [
     heading: linkLabels.company,
     links: [
       { href: "/blog/", label: linkLabels.blog },
-      ...openSourceAgentsLink,
       { href: "/about/", label: linkLabels.about },
       { href: "/brand/", label: linkLabels.brand },
       { href: AFFILIATE_PROGRAM_URL, label: linkLabels.affiliates, external: true },
@@ -107,6 +111,7 @@ const columns: Array<{ heading: string; links: FooterLink[] }> = [
       { href: "/support/", label: linkLabels.support },
       { href: "/privacy/", label: linkLabels.privacy },
       { href: "/terms/", label: linkLabels.terms },
+      { href: "/dpa/", label: "DPA" },
     ],
   },
   {
@@ -114,22 +119,23 @@ const columns: Array<{ heading: string; links: FooterLink[] }> = [
     links: [
       {
         href: "https://aws.amazon.com/marketplace/pp/prodview-ppn277acbcj4g",
-        label: `AWS Marketplace · ${linkLabels.marketplaceSelfHosted}`,
+        label: "AWS",
         external: true,
       },
       {
         href: "https://marketplace.microsoft.com/en-us/product/inbox-zero.rakazo-hosted?tab=Overview",
-        label: `Microsoft Marketplace · ${linkLabels.marketplaceHosted}`,
+        label: "Microsoft",
         external: true,
       },
       {
         href: "https://marketplace.digitalocean.com/apps/rakazo",
-        label: `DigitalOcean Marketplace · ${linkLabels.marketplaceSelfHosted}`,
+        label: "DigitalOcean",
         external: true,
       },
     ],
   },
 ];
+const columns = [[product, resources], [alternatives], [company, marketplaces]];
 ---
 
 <footer class="site-footer">
@@ -173,8 +179,8 @@ const columns: Array<{ heading: string; links: FooterLink[] }> = [
       <a href={ANDROID_APP_STORE_URL}>
         <img
           src="/graphics/badges/google-play.png"
-          width="155"
-          height="60"
+          width="134"
+          height="40"
           alt="Get it on Google Play"
           loading="lazy"
         />
@@ -188,26 +194,30 @@ const columns: Array<{ heading: string; links: FooterLink[] }> = [
   </div>
   <nav class="site-footer__columns" aria-label={navLabel}>
     {
-      columns.map((column) => (
+      columns.map((sections) => (
         <div class="site-footer__column">
-          <h2>{column.heading}</h2>
-          <ul>
-            {column.links.map((link) => (
-              <li>
-                <a
-                  href={link.external ? link.href : localizedHref(link.href, currentLocale)}
-                  aria-current={
-                    !link.external && isCurrentPage(localizedHref(link.href, currentLocale))
-                      ? "page"
-                      : undefined
-                  }
-                  {...(link.external ? { target: "_blank", rel: "noopener" } : {})}
-                >
-                  {link.label}
-                </a>
-              </li>
-            ))}
-          </ul>
+          {sections.map((section) => (
+            <div>
+              <h2>{section.heading}</h2>
+              <ul>
+                {section.links.map((link) => (
+                  <li>
+                    <a
+                      href={link.external ? link.href : localizedHref(link.href, currentLocale)}
+                      aria-current={
+                        !link.external && isCurrentPage(localizedHref(link.href, currentLocale))
+                          ? "page"
+                          : undefined
+                      }
+                      {...(link.external ? { target: "_blank", rel: "noopener" } : {})}
+                    >
+                      {link.label}
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
         </div>
       ))
     }

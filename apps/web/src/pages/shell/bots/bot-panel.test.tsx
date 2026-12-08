@@ -32,6 +32,14 @@ vi.mock("../../../lib/query/rpc", () => {
       list: vi.fn().mockResolvedValue([]),
     },
     me: vi.fn().mockResolvedValue(null),
+    spacePolicy: {
+      get: vi.fn(async () => ({
+        model: null,
+        membersCreateBots: true,
+        allowedTools: null,
+        canEdit: true,
+      })),
+    },
   };
   return {
     rpc,
@@ -40,13 +48,9 @@ vi.mock("../../../lib/query/rpc", () => {
     selectedSpaceId: () => null,
   };
 });
-vi.mock("@lingui/react/macro", () => {
-  const t = (parts: TemplateStringsArray, ...values: unknown[]) =>
-    parts.reduce((text, part, index) => `${text}${index > 0 ? values[index - 1] : ""}${part}`, "");
-  return { useLingui: () => ({ t }), Trans: ({ children }: { children: ReactNode }) => children };
-});
 vi.mock("@rakazo/ui-web", async (importOriginal) => {
-  const { OptionSelect } = await importOriginal<typeof UiWeb>();
+  const original = await importOriginal<typeof UiWeb>();
+  const { OptionSelect } = original;
   const { createContext, useContext } = await import("react");
   const PopoverOpen = createContext<(open: boolean) => void>(() => undefined);
   return {
@@ -65,6 +69,14 @@ vi.mock("@rakazo/ui-web", async (importOriginal) => {
     Input: (props: ComponentProps<"input">) => <input {...props} />,
     Textarea: (props: ComponentProps<"textarea">) => <textarea {...props} />,
     OptionSelect,
+    AlertDialog: original.AlertDialog,
+    AlertDialogAction: original.AlertDialogAction,
+    AlertDialogCancel: original.AlertDialogCancel,
+    AlertDialogContent: original.AlertDialogContent,
+    AlertDialogDescription: original.AlertDialogDescription,
+    AlertDialogFooter: original.AlertDialogFooter,
+    AlertDialogHeader: original.AlertDialogHeader,
+    AlertDialogTitle: original.AlertDialogTitle,
     Switch: ({
       onCheckedChange,
       checked,
@@ -144,6 +156,9 @@ vi.mock("./avatar-studio-popover", () => ({
     </>
   ),
 }));
+vi.mock("./memory-suggestions-section", () => ({
+  MemorySuggestionsSection: () => <h3>Suggestions</h3>,
+}));
 vi.mock("../../space/ScratchpadSection", () => ({ ScratchpadSection: () => <h3>Open work</h3> }));
 vi.mock("../../space/KnowledgeSection", () => ({
   KnowledgeSection: () => <h3>Memory and skills</h3>,
@@ -188,6 +203,7 @@ function bot(description = "Billing", overrides: Partial<Bot> = {}): Bot {
     teamChatRules: "",
     fleetManagement: true,
     replyMode: "chat",
+    conversationMode: "shared",
     disabledBuiltinTools: [],
     webhookConfigured: false,
     spawnKey: null,
@@ -320,6 +336,23 @@ it("shows the profile and folds the settings away", async () => {
       (node) => node.firstChild?.textContent,
     ),
   ).toEqual(["Model", "Notifications", "Own computer"]);
+});
+
+it("asks once before switching who sees the bot's chats", async () => {
+  await render("Billing", { canChangeConversationMode: true });
+  await openSettings();
+  const field = container.querySelector<HTMLElement>('[role="combobox"][id$="-conversations"]')!;
+  const option = (await openOptions(field)).find(
+    (entry) => entry.textContent === "Private per member",
+  );
+  await act(async () => option?.click());
+  expect(document.body.textContent).toContain("Make chats private?");
+  expect(onSave).not.toHaveBeenCalled();
+  const confirm = [...document.querySelectorAll("button")].find(
+    (button) => button.textContent === "Make private",
+  );
+  await act(async () => confirm?.click());
+  expect(onSave).toHaveBeenCalledWith({ conversationMode: "private" });
 });
 
 describe("BotSettings model choices", () => {

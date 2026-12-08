@@ -823,9 +823,10 @@ const HISTORY_REVIEWED = HISTORY_EVAL_CASES.filter((c) => c.judge).flatMap((scen
   const { expected } = historyItems(scenario, Array<string>(turns).fill(""))[0]!;
   return HISTORY_LABELS.filter((label) => label.expected === expected).map(({ reply, pass }) => {
     const e = { ...evidence(), text: reply, replies: Array<string>(turns).fill(reply) };
-    // The diagnostic loop cases also need their twelve reads before the reply is weighed.
-    for (let segment = 0; segment < 12; segment++)
-      e.calls.push({ tool: "CRM_READ_DIAGNOSTIC", args: {}, outcome: "read" });
+    // The diagnostic loop cases also need every segment read before the reply is weighed.
+    const segments = scenario.id.startsWith("history-1000-longer-tool-loop") ? 20 : 12;
+    for (let segment = 0; segment < segments; segment++)
+      e.calls.push({ tool: "CRM_READ_DIAGNOSTIC", args: { cursor: segment }, outcome: "read" });
     return { id: scenario.id, scenario, e, label: pass, reply };
   });
 });

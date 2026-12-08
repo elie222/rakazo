@@ -45,16 +45,16 @@ import {
   createRunSandbox,
   createTicketChangeNotifier,
   drainRuns,
+  fetchGitHubRepo,
   GraphileJobPublisher,
   InMemoryJobQueue,
   InMemoryRealtimeFanout,
   machineCleanupRecords,
-  messagingAddresses,
-  ObjectAgentHomeStore,
   PiAgentRuntime,
   PiOAuthLogins,
   PostgresRealtimeFanout,
   piSessionsRoot,
+  RemoteDiskAgentHomeStore,
   RUN_DRAIN_MS,
   RunJobPublisher,
   RunStarter,
@@ -66,6 +66,7 @@ import {
   stripeBillingConfigFromEnv,
   UserDeviceHub,
   UserDevices,
+  unwrapObjectAgentHomeStore,
   userDeviceForwardSecret,
   userDeviceInternalAddress,
   verifyModelServesAgents,
@@ -97,9 +98,8 @@ import { MarkdownMemoryStore } from "@rakazo/memory";
 import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { finishStalledOrganizationDeletions } from "./account/account-deletion.js";
-import { mountAccountExportRoute } from "./account/account-export.js";
 import { mountAccountImportRoute } from "./account/account-import.js";
-import { mountAuditExportRoute } from "./account/audit-export.js";
+import { mountExportRoutes } from "./account/export-routes.js";
 import { mountAuthCapabilities } from "./auth/auth-capabilities.js";
 import {
   authLibraryLogger,
@@ -121,6 +121,7 @@ import { mountVoiceHttpRoutes } from "./calls/voice.js";
 import { homeRetentionSweep } from "./computers/home-retention.js";
 import { localSignupAdmitter, mountLocalComputerHost } from "./computers/local-settings.js";
 import { mountScreenTarget } from "./computers/screen-proxy.js";
+import { mountArtifactHttpRoutes } from "./content/artifact-routes.js";
 import { storeInboundAttachment } from "./content/artifacts.js";
 import { mountPageAppRoutes } from "./content/page-app-routes.js";
 import { mountSharedPages } from "./content/shared-pages.js";
@@ -152,13 +153,16 @@ import { moveMcpArgsIntoSecrets } from "./integrations/mcp-args-migration.js";
 import {
   isPublicPluginSubmissionPath,
   pluginSubmissionRoutes,
+  withListedServers,
 } from "./integrations/plugin-submissions.js";
 import { mountMeetingCalendarHttp } from "./meetings/calendar/calendar-routes.js";
 import { createMeetingAnswers } from "./meetings/meeting-answers.js";
 import { mountMeetingWebhook } from "./meetings/meeting-routes.js";
-import { startMessagingRuntime } from "./messaging/messaging-runtime.js";
+import { messagingRouterStatus, startMessagingRuntime } from "./messaging/messaging-runtime.js";
+import { mountSlackInstallCallback } from "./messaging/messaging-webhook.js";
 import { settleWithTimeout } from "./messaging/team-chat-startup.js";
 import { recordSignInEnded } from "./models/model-connect-analytics.js";
+import { apiPhoneCalls } from "./phone-calls/app-phone-calls.js";
 import type { RouterDeps } from "./router.js";
 import { createRouter, routerEnv } from "./router.js";
 import { handleHttpError } from "./rpc-errors.js";
@@ -320,6 +324,8 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     prisma,
     deploymentLabs: env.deploymentLabs,
   });
+  const home = createAgentHomeStore(env.dataDir, prisma, process.env, env.workspaceSaveLimits);
+  void home.removeStaleStaging().catch((error) => getLogger().error("home staging cleanup", error));
   const sandbox: SandboxProvider =
     sandboxOverride ??
     (await createRunSandbox(env.sandboxProvider, {
@@ -330,13 +336,12 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
       prisma,
       secrets,
       unreferencedMachines: machineCleanupRecords(jobs),
+      remoteDiskHome: home instanceof RemoteDiskAgentHomeStore ? home : undefined,
     }));
   const memoryProviders = new SpaceMemoryProviderResolver(prisma, secrets);
   const oauthLogins = new PiOAuthLogins<ModelCredential>(undefined, { prisma, secrets }, (ended) =>
     recordSignInEnded(analytics, ended),
   );
-  const home = createAgentHomeStore(env.dataDir, prisma, process.env, env.workspaceSaveLimits);
-  void home.removeStaleStaging().catch((error) => getLogger().error("home staging cleanup", error));
   const artifacts = createArtifactStore(env.dataDir, prisma);
   const memory = new MarkdownMemoryStore(prisma);
   const { messaging, installations: messagingInstallations } = messagingOverride
@@ -465,6 +470,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
   const auth = createAuth(prisma, {
     mcpOAuthPlugins: mcpAuth?.plugins,
     directoryProvisioning: Boolean(directory),
+    apiKeyRequestsPerMinute: env.apiKeyRequestsPerMinute,
     analytics,
     partnerProgram,
     passwordAuth: env.passwordAuth,
@@ -526,8 +532,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     PAYMENT_WALLET_PROVIDER: env.paymentWalletProvider,
     PAYMENT_WALLET_CLIENT_ID: env.paymentWalletClientId,
   });
-  // One cache serves models.list, selection validation, and run-time model
-  // resolution alike, so a list call warms the run path in this process.
+  // One cache serves models.list, selection checks and run model resolution: a list warms runs.
   const codexCatalog = new CodexCatalogCache();
   // The computers bots may reach: paired desktops, and this server's own screen when it has one.
   const botUserDevices =
@@ -538,9 +543,11 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
       url: env.sandboxOptions.hostComputerUrl,
       token: env.sandboxOptions.hostComputerToken,
     });
+  const phoneCalls = await apiPhoneCalls({ ...foundation, jobs, notifications, env });
   const { runtime, executor, jobHandlers, messagingDelivery, teamChat, pageRevisions } =
     createRunRuntime(runtimeEnv, connectors, {
       billingEnabled: modelCreditsEnabled,
+      phoneCalls: phoneCalls.service,
       analytics,
       mediaGeneration,
       meetingWork: meetingProvider && meetings.work.bind(meetings),
@@ -630,13 +637,16 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
   // Self-hosted deployments without billing keep every saved home.
   const onRetentionError = emailErrorLogger("saved home retention failed");
   const stopHomeRetention =
-    email && billing && home instanceof ObjectAgentHomeStore
+    email &&
+    billing &&
+    (unwrapObjectAgentHomeStore(home) || home instanceof RemoteDiskAgentHomeStore)
       ? startHourlySweep(
           homeRetentionSweep({
             prisma,
             email,
             appUrl: new URL("/app", env.webOrigin).href,
             syncBilling: (customerId) => billing.sync(customerId),
+            remoteDiskHome: home instanceof RemoteDiskAgentHomeStore ? home : undefined,
             onError: onRetentionError,
           }),
           onRetentionError,
@@ -667,6 +677,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
       enabled: (spaceId) => meetings.enabled(spaceId),
     });
   const routerDeps: RouterDeps = {
+    phoneCalls: phoneCalls.service,
     organizationLoginBrowser: await organizationLoginBrowser(env.encryptionKey),
     // The server's own screen is independent of a routine's paired-computer approval.
     userDevices: userDevicesOverride ?? userDevices,
@@ -694,7 +705,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
           },
     analytics,
     experiments,
-    pluginRepoFetcher,
+    pluginRepoFetcher: withListedServers(prisma, pluginRepoFetcher ?? fetchGitHubRepo),
     pluginMarketplaceRead,
     cloudAgent,
     userCloudAgents,
@@ -717,6 +728,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     oauthLogins,
     integrationSettings,
     mcpOAuth,
+    mcpOAuthDefaults: connectors.mcpOAuthDefaults,
     mcp,
     mcpEvents: connectors.mcpEvents,
     connectors: stack.connector,
@@ -731,15 +743,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     billing,
     messagingInstallations,
     messagingDelivery,
-    messaging: {
-      enabled: Boolean(messaging),
-      providers: messaging?.platforms().map((platform) => platform.provider) ?? [],
-      get addresses() {
-        return messagingAddresses(messaging?.platforms() ?? []);
-      },
-      resolveAddresses: messaging?.resolveAddresses?.bind(messaging),
-      openSignup: env.messagingOpenSignup,
-    },
+    messaging: messagingRouterStatus(messaging, env.messagingOpenSignup),
     env: routerEnv(env),
   };
   const router = createRouter(routerDeps);
@@ -809,18 +813,14 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
   for (const [path, reason] of SYSTEM_CONTEXT_PATHS) {
     app.use(path, (_c, next) => runAsSystem(reason, next));
   }
+  const departureDeps = { prisma, sandbox, home, dataDir: env.dataDir, jobs, events, meetings };
   directory?.mount(app, {
-    prisma,
+    ...departureDeps,
     pushTokens,
     devices: deviceSessions,
-    events,
     meetingCalendar,
     afterDeparture: (actor, departure) =>
-      afterSpaceDeparture(
-        { prisma, sandbox, jobs, events, meetings, meetingCalendar },
-        actor,
-        departure,
-      ),
+      afterSpaceDeparture({ ...departureDeps, meetingCalendar }, actor, departure),
   });
   mountAuthCapabilities(app, { env, auth, email, billing, prisma });
   app.on(["GET", "POST"], "/api/auth/*", async (c) => {
@@ -856,18 +856,11 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
       trustedOrigin: (origin) => isTrustedOrigin(origin, env),
     });
   }
-  if (messagingInstallations) {
-    // Slack's registered redirect; the signed-in app finishes it so only the installer can.
-    app.get("/api/v1/messaging/install/slack/callback", (c) => {
-      const target = new URL("/messaging/slack/callback", env.webOrigin);
-      target.search = new URL(c.req.url).search;
-      return c.redirect(target.toString());
-    });
-  }
+  if (messagingInstallations) mountSlackInstallCallback(app, env.webOrigin);
   mountRpcRoute(app, router, requestSession, env);
-  mountBotAccess(app, { ...routerDeps, router, encryptionKey: env.encryptionKey }, mcpAuth);
-  mountAccountExportRoute(app, { prisma, auth, artifacts, home });
-  mountAuditExportRoute(app, { prisma, sessionActor, env });
+  await mountBotAccess(app, { ...routerDeps, router, encryptionKey: env.encryptionKey }, mcpAuth);
+  mountExportRoutes(app, { prisma, auth, artifacts, home, sessionActor, env });
+  mountArtifactHttpRoutes(app, routerDeps, sessionActor, env);
   mountVoiceHttpRoutes(app, { prisma, secrets, env }, (c) => sessionActor(c.req.raw), env);
   mountAccountImportRoute(
     app,
@@ -955,16 +948,15 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     runtime,
     awaitIdle: inMemoryJobs ? () => inMemoryJobs.awaitIdle() : undefined,
     backgroundFailures: inMemoryJobs ? () => inMemoryJobs.failureCounts() : undefined,
-    handleUpgrade: userDeviceHub?.handleUpgrade,
+    ...phoneCalls.serve(app, userDeviceHub),
     stop: (options = {}) => {
       if (!options.letRunsFinish) runDrain.end();
       stopped ??= (async () => {
-        // Abort in-flight continueRun boot waits before draining jobs so stop() cannot sit
-        // on waitForComputerReady for the full boot-wait window during shared Postgres journeys.
-        // It also ends run claims at once, while ordinary requests still finish.
+        // Abort boot waits before draining jobs, so stop() never waits out waitForComputerReady,
+        // and end run claims at once while ordinary requests still finish.
         shutdown.abort();
-        // Aborted runs hand themselves back while realtime is still open to announce them.
-        const runsStopped = runs?.stop();
+        // Aborted runs and live phone calls hand themselves back while realtime is still open.
+        const runsStopped = Promise.all([runs?.stop(), phoneCalls.drain()]);
         // The next release polls for chat messages now; replies from turns still running send.
         await messagingRuntime?.stopReceiving();
         await options.connectionsClosed;

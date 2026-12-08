@@ -289,12 +289,14 @@ export async function loadTurnContext(
         ? Promise.resolve("")
         : loadAgentMemoryContext(deps.memory, bot.id, context, {
             today: latestEndedDate(deps.now?.() ?? new Date()),
+            memberUserId: parts.records.privateMemberUserId,
           }),
       savedContextHidden
         ? Promise.resolve("")
         : loadAgentScratchpadContext(deps, {
             spaceId: run.spaceId,
             botId: bot.id,
+            memberUserId: parts.records.privateMemberUserId,
           }),
       savedContextHidden || !ticketBoardEnabled
         ? Promise.resolve(undefined)
@@ -343,9 +345,6 @@ export async function loadTurnContext(
     ticketContext,
     semanticMemoryEnabled,
     recalledMemory,
-    loadsSavedContext: Boolean(
-      memoryContext || scratchpadContext || ticketContext || recalledMemory,
-    ),
   };
 }
 

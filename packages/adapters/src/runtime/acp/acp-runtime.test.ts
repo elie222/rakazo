@@ -10,7 +10,11 @@ import type {
   ConnectorTool,
 } from "@rakazo/adapter-kit";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { approvalPausedToolResult } from "../../approvals/approval-effect.js";
+import {
+  approvalPausedToolResult,
+  internalAgentToolResult,
+} from "../../approvals/approval-effect.js";
+import { antigravityAgent } from "../../providers/agent-cli/antigravity/antigravity-agent.js";
 import { buildApprovalContinuation } from "../../runs/lifecycle/run-effects.js";
 import type { AcpAgentDescriptor } from "./acp-agent.js";
 import { acpAgentRuntime } from "./acp-runtime.js";
@@ -365,6 +369,46 @@ describe("acpAgentRuntime", () => {
     expect(error?.message).toContain("tried to use its own tools (bash)");
   });
 
+  it("approves permission requests for Rakazo's own MCP tools", async () => {
+    const runtime = acpAgentRuntime(fallback, descriptor(), { accessCheck: allowed });
+
+    const { text, error } = await collect(runtime, request({ prompt: "own-permission" }));
+
+    expect(error).toBeUndefined();
+    expect(JSON.parse(text)).toEqual({
+      outcome: { outcome: "selected", optionId: "once" },
+    });
+  });
+
+  it("normalizes prefixed permission titles via reportedToolName and skips malformed options", async () => {
+    const runtime = acpAgentRuntime(
+      fallback,
+      descriptor({
+        toolCallName: antigravityAgent.toolCallName,
+        reportedToolName: antigravityAgent.reportedToolName,
+      }),
+      { accessCheck: allowed },
+    );
+
+    const { text, error } = await collect(runtime, request({ prompt: "own-permission-prefixed" }));
+
+    expect(error).toBeUndefined();
+    expect(JSON.parse(text)).toEqual({
+      outcome: { outcome: "selected", optionId: "always" },
+    });
+  });
+
+  it("cancels permission requests for a mismatched session without aborting the active turn", async () => {
+    const runtime = acpAgentRuntime(fallback, descriptor(), { accessCheck: allowed });
+
+    const { text, error } = await collect(runtime, request({ prompt: "wrong-session-permission" }));
+
+    expect(error).toBeUndefined();
+    expect(JSON.parse(text)).toEqual({
+      outcome: { outcome: "cancelled" },
+    });
+  });
+
   it("runs a helper request in its own session and deletes it", async () => {
     const runtime = acpAgentRuntime(fallback, descriptor(), { accessCheck: allowed });
     const threadId = `thread-${randomUUID()}`;
@@ -521,13 +565,14 @@ describe("acpAgentRuntime", () => {
         inputSchema: { type: "object", properties: { reason: { type: "string" } } },
       },
     ];
-    const screenshot = {
+    const screenshot = internalAgentToolResult({
       kind: "agent_tool_result",
       content: [
         { type: "text", text: "The screen." },
         { type: "image", data: "aW1hZ2U=", mimeType: "image/png" },
       ],
-    };
+      details: {},
+    });
 
     it("offers the screen tools and returns screenshots as images", async () => {
       const runtime = acpAgentRuntime(fallback, descriptor({ acceptsImages: true }), {

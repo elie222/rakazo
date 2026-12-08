@@ -1,4 +1,4 @@
-import type { ConnectorCatalogItem } from "@rakazo/adapter-kit";
+import type { AdapterContext, ConnectorCatalogItem } from "@rakazo/adapter-kit";
 import {
   connectedContext,
   isLazyCatalogControlRoute,
@@ -7,6 +7,7 @@ import {
   sanitizeIntegrationError,
 } from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
+import { spaceToolKey } from "@rakazo/contracts";
 import type { AppPermissionTool } from "@rakazo/core";
 import {
   appToolApprovalKey,
@@ -17,11 +18,13 @@ import {
 } from "@rakazo/core";
 import type { Prisma } from "@rakazo/db";
 import {
+  allowConnectedTool,
   connectionIn,
   connectionListIn,
   IsolationError,
   managedOrganizationId,
   recordSecurityEvent,
+  ToolNotAllowedError,
 } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { connectionCreatedEvent } from "../auth/security-audit.js";
@@ -94,6 +97,14 @@ async function reconcileConnections(
   const connectedIds: string[] = [];
   const updates = [
     ...sync.connectIds.map((id) => async (tx: Prisma.TransactionClient) => {
+      const row = rows.find((candidate) => candidate.id === id);
+      try {
+        if (row) await allowConnectedTool(tx, owner, [spaceToolKey("app", row.provider)]);
+      } catch (error) {
+        // A blocked app stays pending; completing the sign-in ends it and removes the account.
+        if (error instanceof ToolNotAllowedError) return;
+        throw error;
+      }
       const updated = await tx.connection.updateMany({
         where: { id, spaceId: owner.spaceId, userId: owner.userId, status: "pending" },
         data: { status: "connected" },
@@ -134,6 +145,9 @@ async function reconcileConnections(
   // Interactive rather than a batch: a batch cannot carry the request's database context.
   if (updates.length > 0)
     await prisma.$transaction(async (tx) => {
+      // Every row before the Space policy, in the order a sign-in's begin takes them.
+      if (sync.connectIds.length > 0)
+        await tx.$queryRaw`SELECT id FROM connections WHERE id = ANY(${sync.connectIds}::text[]) ORDER BY id FOR UPDATE`;
       for (const update of updates) await update(tx);
     });
   for (const id of connectedIds) {
@@ -336,10 +350,9 @@ export function connectionsRoutes(ctx: RouterContext) {
         });
         if (rows.length === 0) return [];
         try {
-          const adapterContext = {
+          const adapterContext: AdapterContext = {
             ...connectionContext(context.actor, "connections.tools", context.signal),
             ...connectedContext(rows),
-            connectedProviders: [input.provider],
           };
           adapterContext.signal.throwIfAborted();
           const tools = connector.listAppTools

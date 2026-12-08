@@ -449,12 +449,11 @@ export async function claimRun(
           where: {
             id: run.id,
             ...continueRunClaimFence(run),
-            AND: [
-              { OR: [{ wakeAt: null }, { wakeAt: { lte: now } }] },
-              ...(waitsForChat ? [claimWaitsForChat(run, now)] : []),
-            ],
+            ...(waitsForChat ? { AND: [claimWaitsForChat(run, now)] } : {}),
             OR: [
-              { status: { in: ["queued", "waiting_input", "waiting_takeover"] } },
+              { status: "queued", OR: [{ wakeAt: null }, { wakeAt: { lte: now } }] },
+              // Human waits only resume on an explicit wake (answer or due retry), never a stale continue.
+              { status: { in: ["waiting_input", "waiting_takeover"] }, wakeAt: { lte: now } },
               {
                 status: { in: ["leased", "running"] },
                 leaseExpiresAt: { lte: now },

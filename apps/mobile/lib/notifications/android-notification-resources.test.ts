@@ -37,12 +37,16 @@ const resourceDirectories = {
   es: "values-es",
   pl: "values-pl",
   fr: "values-fr",
+  ar: "values-ar",
   he: "values-iw",
   hi: "values-hi",
+  id: "values-in",
+  it: "values-it",
   ko: "values-ko",
   "pt-BR": "values-pt-rBR",
   th: "values-th",
   tr: "values-tr",
+  uk: "values-uk",
   vi: "values-vi",
 } as const satisfies Record<(typeof UI_LOCALES)[number], string>;
 

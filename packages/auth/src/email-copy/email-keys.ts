@@ -35,16 +35,28 @@ export const EMAIL_COPY_KEYS = {
     other: [],
     button: [],
   },
+  "plugin-approved": {
+    subject: ["plugin_name"],
+    thanks: ["plugin_name"],
+    about: [],
+    request: [],
+    placement: [],
+    promptIntro: [],
+    prompt: ["plugin_name", "rakazo_integration_url"],
+  },
 } as const satisfies Record<string, Record<string, readonly string[]>>;
 
 /** The app languages emails are written in; email.tsx has a catalog for each one but English. */
 export const EMAIL_LOCALES = [
   "en",
+  "ar",
   "de",
   "es",
   "fr",
   "he",
   "hi",
+  "id",
+  "it",
   "ja",
   "ko",
   "nl",
@@ -52,6 +64,7 @@ export const EMAIL_LOCALES = [
   "pt-BR",
   "ru",
   "tr",
+  "uk",
   "zh-CN",
   "zh-TW",
 ] as const;

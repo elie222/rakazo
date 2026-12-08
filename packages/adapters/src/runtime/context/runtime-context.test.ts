@@ -94,8 +94,8 @@ function connectorPages() {
 }
 
 describe("runtime context policy", () => {
-  it.each([200_000, 80_000])(
-    "retains connector pages newest-first within a %i context budget",
+  it.each([1_000_000, 200_000, 80_000])(
+    "keeps used connector pages whole newest-first, within the cap, at a %i window",
     (contextWindow) => {
       const { request, context, bodies } = connectorPages();
       const policy = createRuntimeContextPolicy({ ...request, contextStrategy: "retrieval" });
@@ -110,17 +110,13 @@ describe("runtime context policy", () => {
           JSON.stringify(message.content) ===
           JSON.stringify([{ type: "text", text: bodies[index] }]),
       );
-      if (contextWindow === 200_000) expect(whole).toEqual(bodies.map(() => true));
-      else {
-        const firstWhole = whole.indexOf(true);
-        expect(firstWhole).toBeGreaterThan(0);
-        expect(firstWhole).toBeLessThan(10);
-        expect(whole).toEqual(whole.map((_, index) => index >= firstWhole));
-        for (const page of pages.slice(0, firstWhole))
-          expect(JSON.stringify(page.content)).toContain(
-            "Earlier result shortened after you read it",
-          );
-      }
+      const firstWhole = whole.indexOf(true);
+      expect(firstWhole).toBeGreaterThan(0);
+      expect(whole).toEqual(whole.map((_, index) => index >= firstWhole));
+      for (const page of pages.slice(0, firstWhole))
+        expect(JSON.stringify(page.content)).toContain(
+          "Earlier result shortened after you read it",
+        );
       expect(policy.getDecision()!.estimatedInputTokens).toBeLessThanOrEqual(contextWindow - 4096);
     },
   );
