@@ -22,11 +22,15 @@ const PREVIEW_BYTES = 2048;
 
 type SaveTo = { path: string; overwrite: boolean };
 
-/** Adds the reserved `saveTo` argument to a tool, unless the tool takes its own `saveTo`. */
+/**
+ * Adds the reserved `saveTo` argument to a tool, unless its schema names a `saveTo` of its own
+ * anywhere, nested or composed schemas included.
+ */
 export function withSaveToArgument(tool: ConnectorTool): ConnectorTool {
   const { properties } = tool.inputSchema;
   const own = properties && typeof properties === "object" ? properties : {};
-  if (Object.hasOwn(own, SAVE_TO_ARGUMENT) || !tool.route) return tool;
+  if (JSON.stringify(tool.inputSchema).includes(`"${SAVE_TO_ARGUMENT}"`) || !tool.route)
+    return tool;
   return {
     ...tool,
     inputSchema: {
@@ -89,7 +93,7 @@ export async function saveMcpResult(
   const size = Buffer.byteLength(text, "utf8");
   if (size > MAX_MCP_SAVED_RESULT_BYTES)
     return { error: saveToTooLarge(size, MAX_MCP_SAVED_RESULT_BYTES) };
-  let saved: { path: string; bytes: number; sha256: string };
+  let saved: Awaited<ReturnType<NonNullable<AdapterContext["writeComputerFile"]>>>;
   try {
     saved = await context.writeComputerFile(saveTo.path, text, { overwrite: saveTo.overwrite });
   } catch (error) {
@@ -104,7 +108,10 @@ export async function saveMcpResult(
         format,
         ...(skipped ? { skippedBinaryParts: skipped } : {}),
       },
-      preview: new TextDecoder().decode(new TextEncoder().encode(text).subarray(0, PREVIEW_BYTES)),
+      // From the file as written, so a run secret cut at the boundary is already gone.
+      preview: new TextDecoder().decode(
+        new TextEncoder().encode(saved.text).subarray(0, PREVIEW_BYTES),
+      ),
     },
   };
 }

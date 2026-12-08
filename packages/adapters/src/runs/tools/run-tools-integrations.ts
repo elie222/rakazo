@@ -140,9 +140,14 @@ async function showConnectorApp(
         tool: (call.connectorCall.route?.toolName ?? call.name).slice(0, 200),
         // Secrets revealed earlier in the run stay out of the card, as they do from replies.
         toolArguments: mcpAppViewArguments(
-          redactConnectorPayload(call.args, ctx.secrets) as Record<string, unknown>,
+          redactConnectorPayload(app.view?.args ?? call.args, ctx.secrets) as Record<
+            string,
+            unknown
+          >,
         ),
-        toolResult: mcpAppViewResult(redactConnectorPayload(result, ctx.secrets)),
+        toolResult: mcpAppViewResult(
+          redactConnectorPayload(app.view ? app.view.result : result, ctx.secrets),
+        ),
         ...(app.csp.connectDomains || app.csp.resourceDomains ? { csp: app.csp } : {}),
         ...(app.prefersBorder !== undefined ? { prefersBorder: app.prefersBorder } : {}),
       },

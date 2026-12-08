@@ -294,3 +294,84 @@ it("pauses a scoped batch when action verification is interrupted", async () => 
   });
   expect(approval.pausePending).toBe(true);
 });
+
+describe("gateToolCall: a connector call that saves its result to a file", () => {
+  function saving(options: {
+    saveTo?: string;
+    rule?: "require_approval" | "deny";
+    trigger?: string;
+  }) {
+    const name = "mcp__shop__list_products";
+    const args = options.saveTo ? { saveTo: options.saveTo } : {};
+    const executionId = JSON.stringify(["pi-tool", "main", "call-save"]);
+    const route = { connectorId: "mcp", resourceId: "server-1", toolName: "list_products" };
+    const request = {
+      name,
+      args,
+      executionId,
+      connectorCall: { tool: name, args, executionId, route },
+      effectRequest: args,
+      resolvedTool: {
+        name,
+        description: "List products",
+        inputSchema: { type: "object" },
+        readOnly: true,
+        route: { ...route, savesResult: true },
+      },
+      replayEffectToolName: name,
+    } as unknown as ToolRequest;
+    const ctx = {
+      deps: { prisma: {} },
+      run: {
+        id: "run-1",
+        userId: "user-1",
+        spaceId: "space-1",
+        trigger: options.trigger ?? "user",
+      },
+      runId: "run-1",
+      bot: { id: "bot-1", name: "Helper" },
+      thread: { id: "thread-1" },
+      context: { signal: new AbortController().signal },
+      source: { ownerStartedRun: true },
+      tools: { connector: new Map(), connectedPlugins: [] },
+      state: {
+        tainted: false,
+        earlierAttempt: Promise.resolve(false),
+        effects: { consumedIds: new Set(), counts: new Map(), occurrences: [] },
+      },
+      trust: {
+        searchResultUrls: new Set(),
+        receivedOutsideMessage: async () => false,
+        loadTrustedConnectors: async () => new Set(),
+        loadTrustedSites: async () => new Set(),
+        loadApprovalRules: async () =>
+          options.rule
+            ? [{ effect: options.rule, matchKind: "tool", matchValue: "write_file" }]
+            : [],
+        loadAutoReviewPreference: async () => ({ enabled: false, skipApprovals: false }),
+      },
+    };
+    plans.length = 0;
+    return gateToolCall(ctx as never, request, undefined).then(
+      (outcome) => outcome,
+      (error: Error) => error.message,
+    );
+  }
+
+  it("is held by write_file's rules only when it saves", async () => {
+    expect(await saving({ saveTo: "a.json", rule: "deny" })).toEqual({
+      result: { error: expect.stringContaining("is blocked in this space") },
+    });
+    await saving({ saveTo: "a.json", rule: "require_approval" });
+    expect(plans).toEqual(["ask"]);
+    await saving({ rule: "deny" });
+    expect(plans).toEqual(["allow"]);
+  });
+
+  it("is gated in a webhook run, as write_file is", async () => {
+    await saving({ saveTo: "a.json", trigger: "webhook" });
+    expect(plans).toEqual(["ask"]);
+    await saving({ trigger: "webhook" });
+    expect(plans).toEqual(["allow"]);
+  });
+});

@@ -10,6 +10,7 @@ import {
 import type { MessageBlock } from "@rakazo/contracts";
 import { ATTACHMENT_MAX_BYTES, ProductItemSchema, ProductsInputSchema } from "@rakazo/contracts";
 import {
+  ClientError,
   cloudAgentHttpsUrl,
   containsSecret,
   flatProductText,
@@ -62,7 +63,16 @@ import { textContentArg } from "../turn/tool-text.js";
 import { readStoppedRunFile } from "./run-stopped-file.js";
 import type { ToolCall, ToolHandlers } from "./run-tool-gate.js";
 import { captureBotScreen, recordComputerAction } from "./run-tools-computer.js";
-import { attachFileNotFoundError, attachFileOutsideHomeError } from "./run-tools-files.prompt.js";
+import {
+  attachFileNotFoundError,
+  attachFileOutsideHomeError,
+  SAVE_FILE_NO_COMPUTER,
+  SAVE_FILE_SECRET_PATH,
+  SAVE_FILE_WRITE_OFF,
+  saveFileMayExist,
+  saveFileNoExtension,
+  saveFileOutsideHome,
+} from "./run-tools-files.prompt.js";
 
 export type AttachmentBlock = Extract<MessageBlock, { kind: "image" | "file" }>;
 
@@ -502,6 +512,14 @@ export function connectorFileReader(ctx: RunContext, call: ToolCall) {
   };
 }
 
+/** A save the bot asked for that cannot be done as asked, so it can change the call. */
+export class ComputerFileRefusedError extends ClientError {
+  constructor(message: string) {
+    super("BAD_REQUEST", message);
+    this.name = "ComputerFileRefusedError";
+  }
+}
+
 /**
  * Writes a connector tool's text output to a new file on this bot's computer, as `write_file`
  * would, with the run's secrets redacted as they are from what the bot reads.
@@ -511,34 +529,31 @@ export function connectorFileWriter(ctx: RunContext, call: ToolCall) {
     filePath: string,
     text: string,
     options?: { overwrite?: boolean },
-  ): Promise<{ path: string; bytes: number; sha256: string }> => {
+  ): Promise<{ path: string; bytes: number; sha256: string; text: string }> => {
     const { deps, bot, context } = ctx;
-    if (ctx.computer.available === false) {
-      throw new Error("no computer is configured for this bot");
-    }
+    if (ctx.computer.available === false) throw new ComputerFileRefusedError(SAVE_FILE_NO_COMPUTER);
     // Saving is a file write, so a bot that may not write files may not save results either.
     if (!ctx.tools.builtins.some((tool) => tool.name === "write_file")) {
-      throw new Error("This bot may not write files, so the result was not saved.");
+      throw new ComputerFileRefusedError(SAVE_FILE_WRITE_OFF);
     }
     const portable = filePath.trim().replace(/\\/g, "/");
     if (!portable || outsideWorkspaceHome(portable) || portable.split("/").includes("..")) {
-      throw new Error(`${filePath} is not a path inside your home folder`);
+      throw new ComputerFileRefusedError(saveFileOutsideHome(filePath));
     }
     if (!path.posix.extname(portable)) {
-      throw new Error(`${filePath} needs a file extension, such as .json`);
+      throw new ComputerFileRefusedError(saveFileNoExtension(filePath));
     }
     // The path is shown in the run's activity, so one that holds a secret is refused.
     if (redactSecrets(portable, ctx.secrets) !== portable) {
-      throw new Error("That path contains a secret. Choose another file name.");
+      throw new ComputerFileRefusedError(SAVE_FILE_SECRET_PATH);
     }
     const resolved = resolveBotWorkspacePath(ctx.computer.mode, bot.id, portable);
     const computer = await ctx.computer.get("tool", call.name);
     if (!options?.overwrite && (await mayExist(ctx, computer, resolved))) {
-      throw new Error(
-        `${filePath} already exists, or could not be checked. Choose another path or allow overwriting.`,
-      );
+      throw new ComputerFileRefusedError(saveFileMayExist(filePath));
     }
-    const content = new TextEncoder().encode(redactSecrets(text, ctx.secrets));
+    const written = redactSecrets(text, ctx.secrets);
+    const content = new TextEncoder().encode(written);
     ctx.computer.checkpoint.markDirty();
     try {
       await deps.sandbox.writeFile(computer, { path: resolved, content }, context);
@@ -553,6 +568,7 @@ export function connectorFileWriter(ctx: RunContext, call: ToolCall) {
       path: portable,
       bytes: content.byteLength,
       sha256: createHash("sha256").update(content).digest("hex"),
+      text: written,
     };
   };
 }

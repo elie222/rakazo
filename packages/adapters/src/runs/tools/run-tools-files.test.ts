@@ -7,6 +7,7 @@ import type * as RunMessagesModule from "../assembly/run-messages.js";
 import { publishMessage } from "../assembly/run-messages.js";
 import type { ToolCall } from "./run-tool-gate.js";
 import {
+  ComputerFileRefusedError,
   connectorFileReader,
   connectorFileWriter,
   fileTools,
@@ -525,6 +526,7 @@ describe("connectorFileWriter", () => {
       path: "results/page-1.json",
       bytes: content.byteLength,
       sha256: createHash("sha256").update(content).digest("hex"),
+      text: '["[redacted]"]',
     });
     expect(markDirty).toHaveBeenCalledOnce();
     expect(writeFile).toHaveBeenCalledWith(
@@ -559,6 +561,7 @@ describe("connectorFileWriter", () => {
   ])("refuses %j", async (path, message) => {
     const { write, writeFile } = writer();
     await expect(write(path, "[]")).rejects.toThrow(message);
+    await expect(write(path, "[]")).rejects.toBeInstanceOf(ComputerFileRefusedError);
     expect(writeFile).not.toHaveBeenCalled();
   });
 

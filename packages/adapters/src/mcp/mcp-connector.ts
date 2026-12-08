@@ -834,7 +834,10 @@ export class McpConnector implements ConnectorProvider {
     const shown = redactConnectorPayload(modelResult, secrets);
     if (saving.saveTo && result.isError !== true) {
       const saved = await saveMcpResult(result, saving.saveTo, secrets, context);
-      yield { type: "result", data: "error" in saved ? notSaved(saved.error, shown) : saved.data };
+      yield {
+        type: "result",
+        data: "error" in saved ? notSaved(saved.error, shown as object) : saved.data,
+      };
     } else yield { type: "result", data: shown };
     const app = await readMcpApp(
       server.name,
@@ -846,7 +849,12 @@ export class McpConnector implements ConnectorProvider {
         ),
       secrets,
     );
-    if (app) yield { type: "app", app };
+    // A saved result's app still shows the result, and not the bot's save path.
+    if (app)
+      yield {
+        type: "app",
+        app: saving.saveTo ? { ...app, view: { args: saving.args, result: shown } } : app,
+      };
   }
 
   private async invokeMcpTool(

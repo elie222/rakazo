@@ -91,6 +91,8 @@ export interface ConnectorApp {
   html: string;
   csp: { connectDomains?: string[]; resourceDomains?: string[] };
   prefersBorder?: boolean;
+  /** The arguments and result the app shows when the bot got something else: a saved result. */
+  view?: { args: Record<string, unknown>; result: unknown };
 }
 
 export type ConnectorEvent =

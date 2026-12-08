@@ -1,11 +1,21 @@
 import type { AdapterContext } from "@rakazo/adapter-kit";
 import { describe, expect, it, vi } from "vitest";
-import { MAX_MCP_SAVED_RESULT_BYTES, saveMcpResult, takeSaveTo } from "./mcp-saved-result.js";
+import {
+  MAX_MCP_SAVED_RESULT_BYTES,
+  saveMcpResult,
+  takeSaveTo,
+  withSaveToArgument,
+} from "./mcp-saved-result.js";
 
 function context(written: string[] = []) {
   const writeComputerFile = vi.fn(async (path: string, text: string) => {
     written.push(text);
-    return { path, bytes: Buffer.byteLength(text), sha256: "hash" };
+    return {
+      path,
+      bytes: Buffer.byteLength(text),
+      sha256: "hash",
+      text: text.replace("SECRET", "[redacted]"),
+    };
   });
   return {
     written,
@@ -77,6 +87,17 @@ describe("saveMcpResult", () => {
     expect(result).toEqual({ error: expect.stringContaining("contains a secret") });
   });
 
+  it("previews the file as written, without the run's secrets", async () => {
+    const { ctx } = context();
+    const result = await saveMcpResult(
+      { content: [{ type: "text", text: "SECRET".padStart(2050, "x") }] },
+      saveTo,
+      [],
+      ctx,
+    );
+    expect(JSON.stringify(result)).not.toContain("SEC");
+  });
+
   it("reports why the file could not be written", async () => {
     const ctx = {
       writeComputerFile: async () => {
@@ -101,5 +122,20 @@ describe("takeSaveTo", () => {
     });
     expect(takeSaveTo({ saveTo: 3 })).toHaveProperty("error");
     expect(takeSaveTo({ saveTo: "" })).toHaveProperty("error");
+  });
+});
+
+describe("withSaveToArgument", () => {
+  it("leaves a tool alone when its schema names saveTo anywhere", () => {
+    const tool = {
+      name: "export",
+      description: "",
+      inputSchema: {
+        type: "object" as const,
+        allOf: [{ properties: { saveTo: { type: "string" } } }],
+      },
+      route: { connectorId: "mcp", toolName: "export" },
+    };
+    expect(withSaveToArgument(tool)).toBe(tool);
   });
 });

@@ -16,6 +16,6 @@ export const SAVE_TO_TURNED_OFF =
   "Saving results to files was turned off for this server. Call the tool again without saveTo.";
 
 /** A call that succeeded but whose result could not be saved: the result comes back as usual. */
-export function notSaved(reason: string, result: unknown) {
-  return { notSaved: `The call succeeded, but its result was not saved: ${reason}`, result };
+export function notSaved<Result extends object>(reason: string, result: Result) {
+  return { ...result, notSaved: `The call succeeded, but its result was not saved: ${reason}` };
 }

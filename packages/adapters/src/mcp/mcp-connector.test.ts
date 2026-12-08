@@ -5304,6 +5304,7 @@ describe("MCP connector saved results", () => {
         path,
         bytes: Buffer.byteLength(text),
         sha256: createHash("sha256").update(text).digest("hex"),
+        text,
       };
     };
   }
@@ -5420,8 +5421,8 @@ describe("MCP connector saved results", () => {
       {
         type: "result",
         data: {
+          content: [{ type: "text", text: "ok" }],
           notSaved: expect.stringContaining("The call succeeded"),
-          result: { content: [{ type: "text", text: "ok" }] },
         },
       },
     ]);

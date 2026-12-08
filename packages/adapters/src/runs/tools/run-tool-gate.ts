@@ -16,6 +16,7 @@ import {
   ownComputerActionNeedsReview,
   planActionGate,
   repeatsDeniedAction,
+  resolveActionApprovalDetail,
   resolveActionApprovalForTools,
   SITE_SENDING_TOOLS,
   savedContextWriteNeedsReview,
@@ -188,6 +189,8 @@ export async function gateToolCall(
   const approvalToolNames = batch?.actions.length
     ? batch.actions
     : [approvalName, ...(attachesScreenshot ? ["computer_observe"] : [])];
+  // Saving the result writes a file, so write_file's rules and its webhook gate apply as well.
+  const savesFile = connectorTool?.route?.savesResult === true && args.saveTo != null;
   const explicitApproval =
     toolRequiresExplicitApproval(name) || connectorTool?.explicitApproval === true;
   // Search and load return a list or a schema. They never read or change user data.
@@ -358,6 +361,7 @@ export async function gateToolCall(
     routineWrittenAfterOutside ||
     siteGate === "new" ||
     unidentifiedAction ||
+    (savesFile && outsideRunToolRequiresApproval(run.trigger, "write_file")) ||
     (!toolDiscoveryRead &&
       approvalToolNames.some(
         (toolName) =>
@@ -401,12 +405,25 @@ export async function gateToolCall(
     site: fetchSite,
     rules: await ctx.trust.loadApprovalRules(),
   });
+  // A write_file rule that blocks or asks holds a save too; an allow there never loosens the call.
+  const savedFileRules = savesFile
+    ? resolveActionApprovalDetail({
+        toolName: "write_file",
+        rules: await ctx.trust.loadApprovalRules(),
+      })
+    : undefined;
+  const ruledRules =
+    savedFileRules &&
+    (savedFileRules.decision === "deny" ||
+      (savedFileRules.decision === "ask" && resolvedRules.decision === "allow"))
+      ? savedFileRules
+      : resolvedRules;
   const approvalResolved =
-    unidentifiedAction && resolvedRules.decision === "allow"
-      ? { ...resolvedRules, decision: "ask" as const }
-      : ignoresAllowRules && resolvedRules.source === "always_allow"
-        ? { ...resolvedRules, source: "default" as const }
-        : resolvedRules;
+    unidentifiedAction && ruledRules.decision === "allow"
+      ? { ...ruledRules, decision: "ask" as const }
+      : ignoresAllowRules && ruledRules.source === "always_allow"
+        ? { ...ruledRules, source: "default" as const }
+        : ruledRules;
   const reviewable = mode === "auto" && !mandatoryInAnyRun;
   const injectedReview = reviewable ? deps.autoReview : undefined;
   const reviewSettings = !reviewable || injectedReview ? null : await ctx.trust.loadApprovalModel();
