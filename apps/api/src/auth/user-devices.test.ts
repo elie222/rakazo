@@ -128,7 +128,15 @@ function fakePrisma() {
       create: async ({ data }: { data: (typeof events)[number] }) => events.push(data),
     },
     $executeRaw: async () => 1,
-    $queryRaw: async (query: TemplateStringsArray, ...params: string[]) => {
+    $queryRaw: async (query: TemplateStringsArray, ...params: string[]): Promise<unknown[]> => {
+      if (query.join("").includes("FROM bots")) {
+        const [id, userId] = params;
+        const bot = await (prisma as unknown as PrismaClient).bot.findFirst({
+          where: { id, userId },
+          select: { spaceId: true, browserEgress: true },
+        });
+        return bot ? [bot] : [];
+      }
       if (!query.join("").includes("FROM user_devices")) return [];
       const [id, userId, kind] = params;
       return rows.filter((row) => matches(row, { id, userId, kind, revokedAt: null }));
@@ -325,6 +333,51 @@ it("preserves the working route if the replacement computer is revoked during ap
   expect(response.status).toBe(403);
   expect(updateMany).not.toHaveBeenCalled();
 });
+
+it.each(["before", "after"])(
+  "withdraws an approval %s its write without clearing newer approvals",
+  async (when) => {
+    const { app, pair, prisma, store } = setup();
+    const { token, deviceId } = await (await pair("user-1")).json();
+    const bot = { spaceId: "space-example", browserEgress: null as object | null };
+    const updateMany = vi.fn(async ({ data }: { data: { browserEgress: object } }) => {
+      bot.browserEgress = data.browserEgress;
+      return { count: 1 };
+    });
+    Object.assign(prisma, { bot: { findFirst: async () => bot, updateMany } });
+    const hosts = ["www.example.com"];
+    const proof = { expectedRevision: null, nonce: "4e951aa7-1a45-4389-acf7-979ff67be227" };
+    const request = (method: "POST" | "DELETE", body: object) =>
+      app.request(`${BROWSER_EGRESS_BOTS_PATH}/bot-example`, {
+        method,
+        headers: {
+          authorization: `Bearer ${token}`,
+          "x-test-user": "user-1",
+          "content-type": "application/json",
+        },
+        body: JSON.stringify(body),
+      });
+    vi.spyOn(store.devices, "request").mockImplementation(async function* <T>() {
+      if (when === "before") expect((await request("DELETE", proof)).status).toBe(204);
+      yield hosts as T;
+    });
+
+    expect((await request("POST", { ...proof, hosts })).status).toBe(when === "before" ? 409 : 204);
+    if (when === "after") expect((await request("DELETE", proof)).status).toBe(204);
+    expect(bot.browserEgress).toEqual({ revision: expect.any(String) });
+    expect((await request("POST", { ...proof, hosts })).status).toBe(409);
+
+    const newer = {
+      deviceId,
+      hosts,
+      revision: "24686078-c41e-4994-bdaa-5dd3721869bd",
+      consent: { expectedRevision: null, nonce: "34686078-c41e-4994-bdaa-5dd3721869bd" },
+    };
+    bot.browserEgress = newer;
+    expect((await request("DELETE", proof)).status).toBe(204);
+    expect(bot.browserEgress).toEqual(newer);
+  },
+);
 
 describe("device pairing", () => {
   it("keeps the computer pairing limit apart from phones, which the owner can remove", async () => {

@@ -14,6 +14,7 @@ import {
   BROWSER_EGRESS_BOTS_PATH,
   BrowserEgressActivation,
   BrowserEgressConsent,
+  BrowserEgressConsentProof,
   PAIRED_DEVICE_KIND,
   PAIRING_KEY_TAKEN,
   USER_DEVICE_CONNECT_PATH,
@@ -354,6 +355,7 @@ export function mountUserDeviceRoutes(app: Hono, deps: UserDeviceRouteDeps) {
           if (alreadySaved(current.browserEgress)) return current.spaceId;
           if (replay || browserConsentRevision(current.browserEgress) !== consent.expectedRevision)
             return false;
+          if (c.req.raw.signal.aborted) return unconfirmed;
           const saved = await tx.bot.updateMany({
             where: { ...where, browserEgress: { equals: current.browserEgress ?? Prisma.AnyNull } },
             data: {
@@ -371,6 +373,46 @@ export function mountUserDeviceRoutes(app: Hono, deps: UserDeviceRouteDeps) {
     if (spaceId === unconfirmed)
       return c.json({ error: "Confirm browser routing on the paired computer." }, 403);
     await deps.publishSpaceChange?.(spaceId, "browserRouting");
+    return c.body(null, 204);
+  });
+
+  app.delete(`${BROWSER_EGRESS_BOTS_PATH}/:botId`, async (c) => {
+    const device = await deps.hub.authenticate(c.req.header("authorization"));
+    const session = await deps.session(c.req.raw);
+    if (!device || !session) return c.json({ error: "Unauthorized" }, 401);
+    if (session.userId !== device.userId) return c.json({ error: "Forbidden" }, 403);
+    const body = await readBoundedBody(c.req.raw, 8_192);
+    if (body === null) return c.json({ error: "Request too large" }, 413);
+    const proof = BrowserEgressConsentProof.safeParse(parseJson(body));
+    if (!proof.success) return c.json({ error: "Invalid browser routing approval" }, 400);
+    const { expectedRevision, nonce } = proof.data;
+    const where = { id: c.req.param("botId"), userId: device.userId };
+    const spaceId = await prisma.$transaction((tx) =>
+      runAsSystemInTransaction(tx, "withdraw a pending desktop browser approval", async () => {
+        // Read the setting with its row locked so an activation cannot commit between read and write.
+        const [bot] = await tx.$queryRaw<
+          Array<{ spaceId: string; browserEgress: Prisma.JsonValue }>
+        >`
+          SELECT "spaceId", "browserEgress" FROM bots
+          WHERE id = ${where.id} AND "userId" = ${where.userId}
+          FOR UPDATE`;
+        if (!bot) return null;
+        const approval = browserEgressApproval(bot.browserEgress);
+        const withdrawn =
+          approval?.deviceId === device.id &&
+          approval.consent.expectedRevision === expectedRevision &&
+          approval.consent.nonce === nonce;
+        if (!withdrawn && browserConsentRevision(bot.browserEgress) !== expectedRevision)
+          return null;
+        await tx.bot.updateMany({
+          where,
+          // Fence an in-flight save while preserving the previous grant if it is still current.
+          data: { browserEgress: { ...(withdrawn ? null : approval), revision: randomUUID() } },
+        });
+        return bot.spaceId;
+      }),
+    );
+    if (spaceId) await deps.publishSpaceChange?.(spaceId, "browserRouting");
     return c.body(null, 204);
   });
 

@@ -310,6 +310,49 @@ describe("remote computer access", () => {
     expect(postedHosts).toEqual([newHosts]);
   });
 
+  it("withdraws the in-flight browser approval when computer access is disabled", async () => {
+    await savePairedDevice(
+      userData,
+      origin,
+      { token: "device-token", deviceId: "device-example", userId: "user-example" },
+      cipher,
+    );
+    const posted = deferred<{ signal: AbortSignal; proof: BrowserEgressConsentProof }>();
+    const finish = deferred();
+    const withdrawn = vi.fn();
+    const { access, clients } = setup({
+      confirmBrowserEgress: async () => true,
+      fetch: async (url, init) => {
+        if (!url.includes("/browser-egress/bots/")) return new Response(null, { status: 204 });
+        if (init.method === "POST") {
+          posted.resolve({
+            signal: init.signal!,
+            proof: BrowserEgressConsentProof.parse(JSON.parse(String(init.body))),
+          });
+          await finish.promise;
+          return new Response(null, { status: 204 });
+        }
+        if (init.method === "DELETE") {
+          withdrawn(JSON.parse(String(init.body)));
+          return new Response(null, { status: 204 });
+        }
+        return Response.json({ name: "Test bot", revision: null });
+      },
+    });
+    await access.select(origin);
+    const hosts = ["www.example.com"];
+    const save = access.setBrowserEgress(origin, "bot-example", hosts);
+    const { signal, proof } = await posted.promise;
+    expect(await clients[0]!.browserEgress!("bot-example", hosts, proof)).toBeDefined();
+    await access.setAllowed(origin, false);
+    expect(signal.aborted).toBe(true);
+    finish.resolve();
+
+    expect(await save).toBeNull();
+    expect(withdrawn).toHaveBeenCalledExactlyOnceWith(proof);
+    expect(await clients[0]!.browserEgress!("bot-example", hosts, proof)).toBeUndefined();
+  });
+
   it("keeps the prior browser approval and live connections when activation fails", async () => {
     await savePairedDevice(
       userData,
