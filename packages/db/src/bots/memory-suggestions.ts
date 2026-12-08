@@ -24,9 +24,13 @@ const SUGGESTION_SELECT = {
   createdAt: true,
 } as const;
 
+/** Each push reaches every reviewer, so one private chat cannot queue more than this. */
+const PENDING_SUGGESTIONS_PER_MEMBER = 10;
+
 /**
- * Records a suggestion, or returns the member's identical one still waiting for review. Calls
- * for one member and bot take turns, so two at once cannot both record the same learning.
+ * Records a suggestion, or finds the member's identical one still waiting for review, or refuses
+ * once the member has too many waiting. Calls for one member and bot take turns, so two at once
+ * cannot both record the same learning.
  */
 export async function createMemorySuggestion(
   prisma: Pick<PrismaClient, "$transaction">,
@@ -38,7 +42,9 @@ export async function createMemorySuggestion(
     sourceRunId?: string;
     sourceThreadId?: string;
   },
-): Promise<{ suggestion: MemorySuggestionRow; created: boolean }> {
+): Promise<
+  { status: "created" | "duplicate"; suggestion: MemorySuggestionRow } | { status: "full" }
+> {
   return prisma.$transaction(async (tx) => {
     await tx.$queryRaw`
       SELECT pg_advisory_xact_lock(hashtextextended(${`memory-suggestion:${input.botId}:${input.proposerUserId}`}, 0))::text AS "lock"`;
@@ -52,12 +58,13 @@ export async function createMemorySuggestion(
       select: SUGGESTION_SELECT,
     });
     const same = pending.find((row) => row.content.trim() === input.content.trim());
-    if (same) return { suggestion: same, created: false };
+    if (same) return { status: "duplicate" as const, suggestion: same };
+    if (pending.length >= PENDING_SUGGESTIONS_PER_MEMBER) return { status: "full" as const };
     const suggestion = await tx.memorySuggestion.create({
       data: { ...input, status: "pending" },
       select: SUGGESTION_SELECT,
     });
-    return { suggestion, created: true };
+    return { status: "created" as const, suggestion };
   });
 }
 

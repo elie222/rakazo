@@ -58,7 +58,7 @@ describe.skipIf(!enabled)("team learnings suggested from private chats (API, Pos
   const suggestFrom = (userId: string, content: string) =>
     runAsTenant({ spaceId, userId }, () =>
       createMemorySuggestion(db, { spaceId, botId, proposerUserId: userId, content }),
-    ).then((result) => result.suggestion.id);
+    ).then((result) => ("suggestion" in result ? result.suggestion.id : ""));
   const pendingFor = async (userId: string) =>
     (await as(userId).memory.suggestions({ botId })).suggestions.map((s) => s.content);
   const rawRowsFor = (userId: string) =>

@@ -18,7 +18,7 @@ import {
   memorySuggestionReviewerIds,
   runAsSystem,
 } from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
+import { bestEffort, getLogger } from "@rakazo/logging";
 import { memorySuggestionNotice } from "../../memory/memory-suggestions.prompt.js";
 import { notificationIdentity } from "../../notifications/notification-identity.js";
 import { messageBlocksText } from "../assembly/run-replies.prompt.js";
@@ -217,7 +217,8 @@ export async function notifyMemorySuggestion(
       spaceId: input.spaceId,
       botCreatorId: bot.userId,
     });
-    for (const userId of reviewers.filter((id) => id !== input.proposerUserId)) {
+    // One reviewer's failed delivery must not cost the others theirs.
+    const deliver = async (userId: string) => {
       const threadId = await ensureMemberThread(deps.prisma, {
         spaceId: input.spaceId,
         userId,
@@ -236,7 +237,12 @@ export async function notifyMemorySuggestion(
         groupId: null,
         bot,
       });
-    }
+    };
+    await Promise.all(
+      reviewers
+        .filter((id) => id !== input.proposerUserId)
+        .map((userId) => bestEffort("notify a reviewer of a memory suggestion", deliver(userId))),
+    );
   });
 }
 

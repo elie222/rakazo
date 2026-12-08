@@ -14,7 +14,7 @@ export function MemorySuggestions({ botId }: { botId: string }) {
   const { t } = useLingui();
   const tokens = useMobileTokens();
   const { canReview, suggestions, failure, pending, review } = useMemorySuggestions(botId);
-  const edit = useTextEditDialog(t`Edit`, MEMORY_SUGGESTION_MAX_LENGTH);
+  const edit = useTextEditDialog(t`Edit suggestion`, MEMORY_SUGGESTION_MAX_LENGTH, t`Approve`);
 
   function act(suggestion: MemorySuggestion, action: string) {
     if (action === "edit") {
@@ -35,7 +35,7 @@ export function MemorySuggestions({ botId }: { botId: string }) {
           canReview ? (
             <MenuPickerMenu
               key={suggestion.id}
-              label=""
+              label={suggestion.content}
               value=""
               disabled={pending}
               choices={[

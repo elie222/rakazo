@@ -391,6 +391,14 @@ describe("suggesting a team learning from a private chat", () => {
     expect(create).not.toHaveBeenCalled();
   });
 
+  it("refuses once the member has many suggestions waiting", async () => {
+    const { create, result } = suggest("Deploys go out on Tuesdays.", {
+      pending: Array.from({ length: 10 }, (_, index) => ({ content: `Fact ${index}.` })),
+    });
+    expect(await result).toEqual({ error: expect.stringContaining("waiting for review") });
+    expect(create).not.toHaveBeenCalled();
+  });
+
   it.each([[""], ["   "], [42], ["x".repeat(1_001)]])("refuses content %#", async (content) => {
     const { create, result } = suggest(content);
     expect(await result).toEqual({ error: expect.any(String) });
