@@ -237,7 +237,7 @@ export function progressHeldForSilence(ctx: RunContext) {
 }
 
 /** Live streamed prefix that may still become a silent sentinel or an allowed group placeholder. */
-export function mayBeSilentEnding(
+function mayBeSilentEnding(
   ctx: Pick<RunContext, "groupReplyOptional" | "allowSilentEmptyRun">,
   text: string,
 ) {
