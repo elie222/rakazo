@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import path from "node:path";
 import type { ComputerFile } from "@rakazo/adapter-kit";
 import {
@@ -501,16 +502,23 @@ export function connectorFileReader(ctx: RunContext, call: ToolCall) {
   };
 }
 
-/** Writes a connector tool's output to a new file on this bot's computer, as `write_file` would. */
+/**
+ * Writes a connector tool's text output to a new file on this bot's computer, as `write_file`
+ * would, with the run's secrets redacted as they are from what the bot reads.
+ */
 export function connectorFileWriter(ctx: RunContext, call: ToolCall) {
   return async (
     filePath: string,
-    content: Uint8Array,
+    text: string,
     options?: { overwrite?: boolean },
-  ): Promise<{ path: string; bytes: number }> => {
+  ): Promise<{ path: string; bytes: number; sha256: string }> => {
     const { deps, bot, context } = ctx;
     if (ctx.computer.available === false) {
       throw new Error("no computer is configured for this bot");
+    }
+    // Saving is a file write, so a bot that may not write files may not save results either.
+    if (!ctx.tools.builtins.some((tool) => tool.name === "write_file")) {
+      throw new Error("This bot may not write files, so the result was not saved.");
     }
     const portable = filePath.trim().replace(/\\/g, "/");
     if (!portable || outsideWorkspaceHome(portable) || portable.split("/").includes("..")) {
@@ -525,24 +533,12 @@ export function connectorFileWriter(ctx: RunContext, call: ToolCall) {
     }
     const resolved = resolveBotWorkspacePath(ctx.computer.mode, bot.id, portable);
     const computer = await ctx.computer.get("tool", call.name);
-    if (!options?.overwrite) {
-      const directory = path.posix.dirname(resolved);
-      let entries: Awaited<ReturnType<typeof deps.sandbox.listFiles>> = [];
-      try {
-        entries = await deps.sandbox.listFiles(
-          computer,
-          directory === "." ? "" : directory,
-          context,
-        );
-      } catch {
-        // Listing a folder that does not exist yet fails; the write below creates it. A computer
-        // that cannot be reached fails that write too.
-      }
-      const name = path.posix.basename(resolved);
-      if (entries.some((entry) => path.posix.basename(entry.path) === name)) {
-        throw new Error(`${filePath} already exists. Choose another path or allow overwriting.`);
-      }
+    if (!options?.overwrite && (await mayExist(ctx, computer, resolved))) {
+      throw new Error(
+        `${filePath} already exists, or could not be checked. Choose another path or allow overwriting.`,
+      );
     }
+    const content = new TextEncoder().encode(redactSecrets(text, ctx.secrets));
     ctx.computer.checkpoint.markDirty();
     try {
       await deps.sandbox.writeFile(computer, { path: resolved, content }, context);
@@ -553,8 +549,38 @@ export function connectorFileWriter(ctx: RunContext, call: ToolCall) {
       throw error;
     }
     await recordComputerAction(ctx, call, "write_file", portable, { bytes: content.byteLength });
-    return { path: portable, bytes: content.byteLength };
+    return {
+      path: portable,
+      bytes: content.byteLength,
+      sha256: createHash("sha256").update(content).digest("hex"),
+    };
   };
+}
+
+/**
+ * Whether a file may be at `resolved`. Listing a folder that does not exist yet fails, so a failed
+ * listing moves up to the nearest folder that lists: the file is absent only when that folder
+ * lacks the next step of the path. A computer that cannot list anything counts as "may exist".
+ */
+async function mayExist(
+  ctx: RunContext,
+  computer: Awaited<ReturnType<RunContext["computer"]["get"]>>,
+  resolved: string,
+): Promise<boolean> {
+  let child = resolved;
+  while (true) {
+    const parent = path.posix.dirname(child);
+    const directory = parent === "." || parent === "/" ? "" : parent;
+    try {
+      const entries = await ctx.deps.sandbox.listFiles(computer, directory, ctx.context);
+      const name = path.posix.basename(child);
+      return entries.some((entry) => path.posix.basename(entry.path) === name);
+    } catch {
+      // This folder may not exist yet; its parent's listing says whether it does.
+      if (!directory) return true;
+      child = parent;
+    }
+  }
 }
 
 /**

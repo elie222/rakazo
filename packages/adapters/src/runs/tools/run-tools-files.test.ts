@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { SandboxFileTooLargeError, SandboxProviderAccountError } from "@rakazo/adapter-kit";
 import { productTextLines } from "@rakazo/core";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -480,13 +481,18 @@ describe("computer file helpers without a computer", () => {
 });
 
 describe("connectorFileWriter", () => {
-  function writer(existing: string[] = []) {
+  function writer(existing: string[] = [], { writeOffered = true, listable = true } = {}) {
     const writeFile = vi.fn().mockResolvedValue(undefined);
-    const listFiles = vi.fn(async (_computer: unknown, directory: string) =>
-      existing
-        .filter((path) => path.startsWith(`${directory}/`))
-        .map((path) => ({ path, kind: "file", size: 1 })),
-    );
+    // Like a computer, listing a folder that holds nothing fails.
+    const listFiles = vi.fn(async (_computer: unknown, directory: string) => {
+      if (!listable) throw new Error("computer unreachable");
+      const prefix = directory ? `${directory}/` : "";
+      const names = existing
+        .filter((path) => path.startsWith(prefix))
+        .map((path) => path.slice(prefix.length).split("/")[0]!);
+      if (directory && !names.length) throw new Error("no such directory");
+      return [...new Set(names)].map((name) => ({ path: prefix + name, kind: "file", size: 1 }));
+    });
     const append = vi.fn().mockResolvedValue(undefined);
     const markDirty = vi.fn();
     const ctx = {
@@ -501,6 +507,7 @@ describe("connectorFileWriter", () => {
       },
       context: { signal: new AbortController().signal },
       deps: { sandbox: { writeFile, listFiles }, events: { append } },
+      tools: { builtins: writeOffered ? [{ name: "write_file" }] : [] },
       secrets: ["SECRET"],
     } as unknown as RunContext;
     const write = connectorFileWriter(ctx, {
@@ -510,12 +517,14 @@ describe("connectorFileWriter", () => {
     return { write, writeFile, append, markDirty };
   }
 
-  it("writes the bytes where write_file would and records the action", async () => {
-    const { write, writeFile, append, markDirty } = writer();
-    const content = new TextEncoder().encode("[1,2,3]");
-    await expect(write("results/page-1.json", content)).resolves.toEqual({
+  it("writes the text where write_file would, without the run's secrets, and records it", async () => {
+    const { write, writeFile, append, markDirty } = writer(["bots/bot-1/notes.txt"]);
+    const saved = await write("results/page-1.json", '["SECRET"]');
+    const content = new TextEncoder().encode('["[redacted]"]');
+    expect(saved).toEqual({
       path: "results/page-1.json",
-      bytes: 7,
+      bytes: content.byteLength,
+      sha256: createHash("sha256").update(content).digest("hex"),
     });
     expect(markDirty).toHaveBeenCalledOnce();
     expect(writeFile).toHaveBeenCalledWith(
@@ -526,14 +535,14 @@ describe("connectorFileWriter", () => {
     expect(append).toHaveBeenCalledWith(
       expect.objectContaining({
         type: "computer.command",
-        payload: expect.objectContaining({ kind: "write_file", bytes: 7 }),
+        payload: expect.objectContaining({ kind: "write_file", bytes: content.byteLength }),
       }),
     );
   });
 
   it("resolves shared/ paths to the Team Computer's shared folder", async () => {
     const { write, writeFile } = writer();
-    await write("shared/catalog.json", new Uint8Array([1]));
+    await write("shared/catalog.json", "[]");
     expect(writeFile).toHaveBeenCalledWith(
       expect.anything(),
       expect.objectContaining({ path: "shared/catalog.json" }),
@@ -549,18 +558,30 @@ describe("connectorFileWriter", () => {
     ["results/SECRET.json", "contains a secret"],
   ])("refuses %j", async (path, message) => {
     const { write, writeFile } = writer();
-    await expect(write(path, new Uint8Array([1]))).rejects.toThrow(message);
+    await expect(write(path, "[]")).rejects.toThrow(message);
+    expect(writeFile).not.toHaveBeenCalled();
+  });
+
+  it("refuses to write for a bot that may not write files", async () => {
+    const { write, writeFile } = writer([], { writeOffered: false });
+    await expect(write("a.json", "[]")).rejects.toThrow("may not write files");
     expect(writeFile).not.toHaveBeenCalled();
   });
 
   it("refuses an existing file unless asked to overwrite it", async () => {
     const { write, writeFile } = writer(["bots/bot-1/results/page-1.json"]);
-    await expect(write("results/page-1.json", new Uint8Array([1]))).rejects.toThrow(
+    await expect(write("results/page-1.json", "[]")).rejects.toThrow(
       "results/page-1.json already exists",
     );
     expect(writeFile).not.toHaveBeenCalled();
-    await write("results/page-1.json", new Uint8Array([1]), { overwrite: true });
+    await write("results/page-1.json", "[]", { overwrite: true });
     expect(writeFile).toHaveBeenCalledOnce();
+  });
+
+  it("refuses a new file when it cannot check that the file is absent", async () => {
+    const { write, writeFile } = writer([], { listable: false });
+    await expect(write("results/page-1.json", "[]")).rejects.toThrow("could not be checked");
+    expect(writeFile).not.toHaveBeenCalled();
   });
 
   it("fails without starting a computer when none is configured", async () => {
@@ -573,9 +594,7 @@ describe("connectorFileWriter", () => {
       secrets: [],
     } as unknown as RunContext;
     const write = connectorFileWriter(ctx, { name: "mcp__shop__x" } as unknown as ToolCall);
-    await expect(write("a.json", new Uint8Array([1]))).rejects.toThrow(
-      "no computer is configured for this bot",
-    );
+    await expect(write("a.json", "[]")).rejects.toThrow("no computer is configured for this bot");
     expect(get).not.toHaveBeenCalled();
   });
 });

@@ -2,10 +2,10 @@ import type { AdapterContext } from "@rakazo/adapter-kit";
 import { describe, expect, it, vi } from "vitest";
 import { MAX_MCP_SAVED_RESULT_BYTES, saveMcpResult, takeSaveTo } from "./mcp-saved-result.js";
 
-function context(written: Uint8Array[] = []) {
-  const writeComputerFile = vi.fn(async (path: string, content: Uint8Array) => {
-    written.push(content);
-    return { path, bytes: content.byteLength };
+function context(written: string[] = []) {
+  const writeComputerFile = vi.fn(async (path: string, text: string) => {
+    written.push(text);
+    return { path, bytes: Buffer.byteLength(text), sha256: "hash" };
   });
   return {
     written,
@@ -29,8 +29,7 @@ describe("saveMcpResult", () => {
       ctx,
     );
     expect(result).toHaveProperty("data");
-    const text = new TextDecoder().decode(written[0]);
-    expect(text).not.toContain("fake-token-0123456789");
+    expect(written[0]).not.toContain("fake-token-0123456789");
     expect(JSON.stringify(result)).not.toContain("fake-token-0123456789");
   });
 
@@ -60,10 +59,22 @@ describe("saveMcpResult", () => {
       [],
       ctx,
     );
-    expect(new TextDecoder().decode(written[0])).toBe("line one\nline two");
+    expect(written[0]).toBe("line one\nline two");
     expect(result).toMatchObject({
       data: { saved: { format: "text", skippedBinaryParts: 1 } },
     });
+  });
+
+  it("refuses a path that holds a credential, since the path is echoed back", async () => {
+    const { ctx, writeComputerFile } = context();
+    const result = await saveMcpResult(
+      { content: [{ type: "text", text: "[]" }] },
+      { path: "fake-token-0123456789.json", overwrite: false },
+      ["fake-token-0123456789"],
+      ctx,
+    );
+    expect(writeComputerFile).not.toHaveBeenCalled();
+    expect(result).toEqual({ error: expect.stringContaining("contains a secret") });
   });
 
   it("reports why the file could not be written", async () => {

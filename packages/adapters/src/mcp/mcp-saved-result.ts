@@ -1,6 +1,6 @@
-import { createHash } from "node:crypto";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import type { AdapterContext, ConnectorTool } from "@rakazo/adapter-kit";
+import { redactSecrets } from "@rakazo/core";
 import {
   redactConnectorPayload,
   sanitizeConnectorError,
@@ -10,6 +10,7 @@ import { MAX_MCP_RESPONSE_BYTES } from "./mcp-response-limit.js";
 import {
   SAVE_TO_INVALID,
   SAVE_TO_NOTHING,
+  SAVE_TO_SECRET_PATH,
   SAVE_TO_UNAVAILABLE,
   saveToTooLarge,
 } from "./mcp-saved-result.prompt.js";
@@ -79,16 +80,18 @@ export async function saveMcpResult(
   context: AdapterContext,
 ): Promise<{ data: unknown } | { error: string }> {
   if (!context.writeComputerFile) return { error: SAVE_TO_UNAVAILABLE };
+  // The path is echoed in the receipt and the run's activity.
+  if (redactSecrets(saveTo.path, secrets) !== saveTo.path) return { error: SAVE_TO_SECRET_PATH };
   const { text, format, skipped } = savedContent(
     redactConnectorPayload(result, secrets) as CallToolResult,
   );
   if (!text) return { error: SAVE_TO_NOTHING };
-  const bytes = new TextEncoder().encode(text);
-  if (bytes.byteLength > MAX_MCP_SAVED_RESULT_BYTES)
-    return { error: saveToTooLarge(bytes.byteLength, MAX_MCP_SAVED_RESULT_BYTES) };
-  let saved: { path: string; bytes: number };
+  const size = Buffer.byteLength(text, "utf8");
+  if (size > MAX_MCP_SAVED_RESULT_BYTES)
+    return { error: saveToTooLarge(size, MAX_MCP_SAVED_RESULT_BYTES) };
+  let saved: { path: string; bytes: number; sha256: string };
   try {
-    saved = await context.writeComputerFile(saveTo.path, bytes, { overwrite: saveTo.overwrite });
+    saved = await context.writeComputerFile(saveTo.path, text, { overwrite: saveTo.overwrite });
   } catch (error) {
     return { error: sanitizeConnectorError(error, secrets) };
   }
@@ -97,11 +100,11 @@ export async function saveMcpResult(
       saved: {
         path: saved.path,
         bytes: saved.bytes,
-        sha256: createHash("sha256").update(bytes).digest("hex"),
+        sha256: saved.sha256,
         format,
         ...(skipped ? { skippedBinaryParts: skipped } : {}),
       },
-      preview: new TextDecoder().decode(bytes.subarray(0, PREVIEW_BYTES)),
+      preview: new TextDecoder().decode(new TextEncoder().encode(text).subarray(0, PREVIEW_BYTES)),
     },
   };
 }

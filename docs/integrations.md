@@ -75,10 +75,11 @@ Turn on **Let bots save results to files** under a server's advanced settings wh
 exact copy of what its tools return, such as a large catalogue read page by page. Each of that
 server's tools then takes an optional `saveTo` path. The call writes the whole result (JSON, or
 the text parts) to that new file in the bot's home on its computer, up to 16 MB, and the bot gets
-the path, size, SHA-256 and a short preview instead of the result. Credentials are removed first,
-as they are from results the bot reads. An existing file is kept unless the call asks to overwrite
-it, and a failed call saves nothing. The setting is off by default, and the server never receives
-`saveTo`.
+the path, size, SHA-256 and a short preview instead of the result. Credentials and the run's
+secrets are removed first, as they are from results the bot reads. A bot that may not write files
+cannot save. An existing file is kept unless the call asks to overwrite it, and a failed call
+saves nothing. On a Team Computer, the other bots on that computer can read the file, as they can
+any file a bot writes there. The setting is off by default, and the server never receives `saveTo`.
 
 Executor asks the bot to resume a step that needs approval; a pause is lost if Executor restarts.
 To connect with an Executor access token instead of signing in, add it as an **MCP server** with a

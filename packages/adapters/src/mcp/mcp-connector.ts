@@ -81,6 +81,7 @@ import {
 } from "./mcp-package-installer.js";
 import { reportExpiredMcpSignIn } from "./mcp-reconnect-card.js";
 import { saveMcpResult, takeSaveTo, withSaveToArgument } from "./mcp-saved-result.js";
+import { notSaved, SAVE_TO_TURNED_OFF, SAVE_TO_UNAVAILABLE } from "./mcp-saved-result.prompt.js";
 import type { McpServerHealthUpdate } from "./mcp-server-health.js";
 import { needsMcpOAuthClient, recordMcpServerHealth } from "./mcp-server-health.js";
 import { withoutDuplicatedStructuredText } from "./mcp-structured-text.js";
@@ -771,11 +772,22 @@ export class McpConnector implements ConnectorProvider {
     }
     const { server } = assignment;
     const { toolName, appResourceUri } = call.route;
-    // Only a server that still allows it reserves `saveTo`; otherwise it reaches the server as-is.
-    const saving =
-      call.route.savesResult && server.persistResults ? takeSaveTo(call.args) : { args: call.args };
+    // `saveTo` is ours on a tool that was offered it, even if saving was turned off since.
+    const saving = call.route.savesResult ? takeSaveTo(call.args) : { args: call.args };
     if ("error" in saving) {
       yield { type: "error", message: saving.error };
+      return;
+    }
+    // Refused before the call, so the tool does not run for a result that cannot be saved.
+    const refusal = !saving.saveTo
+      ? undefined
+      : !server.persistResults
+        ? SAVE_TO_TURNED_OFF
+        : !context.writeComputerFile
+          ? SAVE_TO_UNAVAILABLE
+          : undefined;
+    if (refusal) {
+      yield { type: "error", message: refusal };
       return;
     }
     const outcome = await this.invokeMcpTool(
@@ -807,13 +819,6 @@ export class McpConnector implements ConnectorProvider {
       return;
     }
     const { result, secrets } = outcome;
-    if (saving.saveTo && result.isError !== true) {
-      const saved = await saveMcpResult(result, saving.saveTo, secrets, context);
-      yield "error" in saved
-        ? { type: "error", message: saved.error }
-        : { type: "result", data: saved.data };
-      return;
-    }
     const deduplicatedContent = withoutDuplicatedStructuredText(
       result.content,
       result.structuredContent,
@@ -826,7 +831,11 @@ export class McpConnector implements ConnectorProvider {
         deduplicatedContent.length === result.content.length)
         ? result
         : { ...result, content: deduplicatedContent };
-    yield { type: "result", data: redactConnectorPayload(modelResult, secrets) };
+    const shown = redactConnectorPayload(modelResult, secrets);
+    if (saving.saveTo && result.isError !== true) {
+      const saved = await saveMcpResult(result, saving.saveTo, secrets, context);
+      yield { type: "result", data: "error" in saved ? notSaved(saved.error, shown) : saved.data };
+    } else yield { type: "result", data: shown };
     const app = await readMcpApp(
       server.name,
       call.withApp ? appResourceUri : undefined,
