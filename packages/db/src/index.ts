@@ -90,6 +90,7 @@ export {
   followThreadEvents,
   notifyRealtime,
   observeThreadChanges,
+  publishEphemeralThreadProgress,
 } from "./threads/event-stream.js";
 export * from "./threads/events.js";
 export * from "./threads/message-blocks.js";

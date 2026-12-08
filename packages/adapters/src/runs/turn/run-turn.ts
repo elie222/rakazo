@@ -1,6 +1,11 @@
 import type { AgentRuntimeEvent } from "@rakazo/adapter-kit";
 import { isBackgroundRunTrigger, redactSecrets, redactSecretsAfter } from "@rakazo/core";
-import { RunHistoryWriteError, recordUsage, runLeaseTopic } from "@rakazo/db";
+import {
+  publishEphemeralThreadProgress,
+  RunHistoryWriteError,
+  recordUsage,
+  runLeaseTopic,
+} from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
 import { isStrategicInitiativeRun } from "../../routines/strategic-initiative.js";
 import { withRuntimeCleanup } from "../../runtime/runtime-stream.js";
@@ -316,6 +321,10 @@ function settleHeldTurn(ctx: RunContext, held: HeldSilentTurn, stripFromReply: b
   releaseHeldTurn(reply, held);
 }
 
+const EPHEMERAL_PROGRESS_INTERVAL_MS = 40;
+const DURABLE_PROGRESS_INTERVAL_MS = 1_000;
+const lastEphemeralProgressAt = new WeakMap<RunContext["state"]["reply"], number>();
+
 async function streamText(ctx: RunContext, event: RuntimeEvent<"text">, held: HeldSilentTurn) {
   const { reply } = ctx.state;
   reply.assistantTurnText += event.text;
@@ -343,9 +352,33 @@ async function streamText(ctx: RunContext, event: RuntimeEvent<"text">, held: He
     if (separator) reply.pendingProgress += reply.redactor.push(separator);
     reply.pendingProgress += reply.redactor.push(event.text);
   }
+  if (ctx.scripted || !reply.pendingProgress) return;
   const now = Date.now();
-  if (!ctx.scripted && reply.pendingProgress && now - reply.lastProgressAt >= 250) {
+  // Persist the first chunk immediately (records firstResponseAt & seeds cross-replica catch-up),
+  // then checkpoint durably every 1s while pushing live ephemeral updates every 40ms with zero DB I/O.
+  if (!reply.hasStreamedText || now - reply.lastProgressAt >= DURABLE_PROGRESS_INTERVAL_MS) {
     await flushProgress(ctx);
+    lastEphemeralProgressAt.set(reply, now);
+    return;
+  }
+  const lastEphemeral = lastEphemeralProgressAt.get(reply) ?? 0;
+  if (
+    now - lastEphemeral >= EPHEMERAL_PROGRESS_INTERVAL_MS &&
+    !holdsTransientProgress(ctx) &&
+    !progressHeldForSilence(ctx)
+  ) {
+    lastEphemeralProgressAt.set(reply, now);
+    publishEphemeralThreadProgress({
+      spaceId: ctx.run.spaceId,
+      threadId: ctx.thread.id,
+      botId: ctx.bot.id,
+      runId: ctx.runId,
+      payload: {
+        text: redactSecrets(reply.assembled, ctx.secrets),
+        streaming: true,
+        ...shownProgress(ctx),
+      },
+    });
   }
 }
 

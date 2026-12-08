@@ -102,9 +102,34 @@ export function onBotScreen(
   };
 }
 
+const WARM_SCREEN_TTL_MS = 60_000;
+
+interface WarmScreen {
+  env: DesktopEnvironment;
+  key: string;
+  layout: Omit<ReturnType<typeof screenPorts>, "viewPort" | "controlPort"> & {
+    viewPort: number;
+    controlPort: number;
+  };
+  verifiedAt: number;
+}
+
 /** Provider SDKs supply only command execution, workspace paths, and protected port URLs. */
 export class LinuxDesktop {
+  private readonly warmScreens = new Map<string, WarmScreen>();
+
   constructor(private readonly host: LinuxDesktopHost) {}
+
+  private warmScreenKey(computer: ComputerRef, key: string, context: AdapterContext): string {
+    return `${computer.id}\0${key}\0${context.screenLeaseId ?? ""}`;
+  }
+
+  private invalidateWarmScreens(computerId: string, key?: string): void {
+    const prefix = key ? `${computerId}\0${key}\0` : `${computerId}\0`;
+    for (const entryKey of this.warmScreens.keys()) {
+      if (entryKey.startsWith(prefix)) this.warmScreens.delete(entryKey);
+    }
+  }
 
   private async run(
     computer: ComputerRef,
@@ -162,6 +187,12 @@ export class LinuxDesktop {
       viewPort: Number(ports.viewPort),
       controlPort: Number(ports.controlPort),
     };
+    this.warmScreens.set(this.warmScreenKey(computer, key, context), {
+      env,
+      key,
+      layout,
+      verifiedAt: Date.now(),
+    });
     return { env, key, layout, token: match[2]! };
   }
 
@@ -287,31 +318,50 @@ export class LinuxDesktop {
     context: AdapterContext,
   ): Promise<PageBrowserResult> {
     if (!this.host.runWithInput) throw new Error("This computer has no page browser.");
-    const { layout, env, key } = await this.ensure(computer, context);
-    const result = await this.host.runWithInput(
-      computer,
-      desktopWorkCommand(
-        key,
-        context.screenLeaseId,
-        layout.displayNumber - env.displayStart,
-        [
-          `DISPLAY=${layout.display}`,
-          `RAKAZO_CDP_PORT=${layout.debugPort}`,
-          // Uploads are confined to the bot's home, which is the workspace here.
-          `HOME=${shellQuote(env.workspaceDir)}`,
-          "RAKAZO_BROWSER_ARGS_STDIN=1",
-          ...(request.command !== "purchase_check" && this.host.browserVmMemory
-            ? ["RAKAZO_BROWSER_VM_MEMORY=1"]
-            : []),
-          "/usr/local/bin/rakazo-page-browser",
-          request.command,
-        ].join(" "),
-      ),
-      // Origin-bound fills carry saved logins and cards.
-      `${JSON.stringify(request)}\n`,
-      PAGE_BROWSER_TIMEOUT_MS,
-      context,
-    );
+    const key = screenSessionKey(context);
+    const cacheKey = this.warmScreenKey(computer, key, context);
+    const cached = this.warmScreens.get(cacheKey);
+    const useWarm = cached !== undefined && Date.now() - cached.verifiedAt < WARM_SCREEN_TTL_MS;
+    const screen = useWarm ? cached : await this.ensure(computer, context);
+    const runPageBrowser = (target: Pick<WarmScreen, "env" | "key" | "layout">) =>
+      this.host.runWithInput!(
+        computer,
+        desktopWorkCommand(
+          target.key,
+          context.screenLeaseId,
+          target.layout.displayNumber - target.env.displayStart,
+          [
+            `DISPLAY=${target.layout.display}`,
+            `RAKAZO_CDP_PORT=${target.layout.debugPort}`,
+            // Uploads are confined to the bot's home, which is the workspace here.
+            `HOME=${shellQuote(target.env.workspaceDir)}`,
+            "RAKAZO_BROWSER_ARGS_STDIN=1",
+            ...(request.command !== "purchase_check" && this.host.browserVmMemory
+              ? ["RAKAZO_BROWSER_VM_MEMORY=1"]
+              : []),
+            "/usr/local/bin/rakazo-page-browser",
+            request.command,
+          ].join(" "),
+        ),
+        // Origin-bound fills carry saved logins and cards.
+        `${JSON.stringify(request)}\n`,
+        PAGE_BROWSER_TIMEOUT_MS,
+        context,
+      );
+    let result = await runPageBrowser(screen);
+    if (
+      useWarm &&
+      result.code !== 0 &&
+      result.code !== 2 &&
+      result.code !== 75 &&
+      result.code !== 124
+    ) {
+      // The screen or browser may have restarted since the warm entry was cached; re-verify once.
+      this.warmScreens.delete(cacheKey);
+      result = await runPageBrowser(await this.ensure(computer, context));
+    } else if (result.code === 0 && useWarm) {
+      cached.verifiedAt = Date.now();
+    }
     if (result.code === 124) {
       throw new Error(
         `${PAGE_BROWSER_TIMED_OUT}; the page may be busy or blocked by a dialog. ${
@@ -335,6 +385,7 @@ export class LinuxDesktop {
   }
 
   async stopBrowsers(computer: ComputerRef, context: AdapterContext) {
+    this.invalidateWarmScreens(computer.id);
     const env = await this.host.environment(computer, context);
     await this.run(computer, stopAllDesktopBrowsersCommand(env), context);
   }
@@ -342,6 +393,7 @@ export class LinuxDesktop {
   async releaseScreen(computer: ComputerRef, context: AdapterContext) {
     const env = await this.host.environment(computer, context);
     const key = screenSessionKey(context);
+    this.invalidateWarmScreens(computer.id, key);
     if (context.keepScreenWarm && !context.cancelRunWork && !context.signal.aborted) {
       // Revoke the run's control and keep the display and browser for this bot's next run.
       // A stale fence (75) is already someone else's screen. If revocation is uncertain,

@@ -335,33 +335,33 @@ export async function prepareRunComputer(
         copyingTurnFiles = copyingTurnFiles
           .catch(() => undefined)
           .then(async () => {
-            while (artifacts && pendingTurnFiles.length) {
-              const files = await materializeCurrentTurnFiles(
-                { ...deps, artifacts },
-                pendingTurnFiles[0],
-                {
-                  context,
-                  computer: async () => computer,
-                  computerMode,
-                  markWorkspaceDirty: workspaceCheckpoint.markDirty,
-                },
-              );
-              workspaceCheckpoint.markFiles(files);
-              pendingTurnFiles.shift();
-            }
-            const earlier = earlierFiles.take();
-            if (artifacts && earlier.length) {
-              earlierFiles.copiedTo(
-                earlier,
-                // Saved with the run's checkpoint, so a resumed attempt still has them.
-                await materializeEarlierFiles({ ...deps, artifacts }, earlier, {
-                  context,
-                  computer: async () => computer,
-                  computerMode,
-                  markWorkspaceDirty: workspaceCheckpoint.markDirty,
-                }),
-              );
-            }
+            const earlier = artifacts ? earlierFiles.take() : [];
+            const copyOpts = {
+              context,
+              computer: async () => computer,
+              computerMode,
+              markWorkspaceDirty: workspaceCheckpoint.markDirty,
+            };
+            await Promise.all([
+              (async () => {
+                while (artifacts && pendingTurnFiles.length) {
+                  const files = await materializeCurrentTurnFiles(
+                    { ...deps, artifacts },
+                    pendingTurnFiles[0],
+                    copyOpts,
+                  );
+                  workspaceCheckpoint.markFiles(files);
+                  pendingTurnFiles.shift();
+                }
+              })(),
+              earlier.length
+                ? materializeEarlierFiles(
+                    { ...deps, artifacts: artifacts! },
+                    earlier,
+                    copyOpts,
+                  ).then((copied) => earlierFiles.copiedTo(earlier, copied))
+                : Promise.resolve(),
+            ]);
           });
         await copyingTurnFiles;
         return computer;
@@ -372,13 +372,10 @@ export async function prepareRunComputer(
   let recentThreadFiles: Awaited<ReturnType<typeof listRecentThreadFiles>> = [];
   try {
     if (artifacts && computerAvailable) {
-      currentTurnFiles = await listCurrentTurnFiles(deps, turnBlocks, context);
-      recentThreadFiles = await listRecentThreadFiles(
-        deps,
-        history,
-        historyMessages,
-        recentFilesInput,
-      );
+      [currentTurnFiles, recentThreadFiles] = await Promise.all([
+        listCurrentTurnFiles(deps, turnBlocks, context),
+        listRecentThreadFiles(deps, history, historyMessages, recentFilesInput),
+      ]);
     }
   } catch (error) {
     await workspaceCheckpoint.flush().catch(() => undefined);

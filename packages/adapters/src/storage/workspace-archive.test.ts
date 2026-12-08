@@ -6,7 +6,7 @@ import { gzipSync } from "node:zlib";
 import type { PortableFile } from "@rakazo/adapter-kit";
 import { WorkspaceTooLargeError } from "@rakazo/adapter-kit";
 import { afterEach, describe, expect, it } from "vitest";
-import { readWorkspaceArchive } from "./workspace-archive.js";
+import { readWorkspaceArchive, writeWorkspaceArchive } from "./workspace-archive.js";
 import type { TarEntry } from "./workspace-archive.test-support.js";
 import { paxRecord, tarBytes, workspaceArchive } from "./workspace-archive.test-support.js";
 
@@ -266,5 +266,27 @@ describe("readWorkspaceArchive", () => {
     for await (const _file of readWorkspaceArchive(source())) break;
     await new Promise((resolve) => setImmediate(resolve));
     expect(cancelled).toBe(true);
+  });
+
+  it("roundtrips files, executable bits, and long paths through writeWorkspaceArchive", async () => {
+    const longPath = `deep/${"segment/".repeat(16)}long-name.txt`;
+    const packed = writeWorkspaceArchive([
+      { path: "notes/hello.txt", content: Buffer.from("hello world") },
+      { path: "bin/run.sh", content: Buffer.from("#!/bin/sh\necho hi\n"), executable: true },
+      { path: longPath, content: Buffer.from("long path body") },
+    ]);
+    const restored = (await read(packed)).map((entry) => ({
+      path: entry.path,
+      text: Buffer.from(entry.content).toString("utf8"),
+      executable: Boolean(entry.executable),
+    }));
+    expect(restored).toEqual([
+      { path: "notes/hello.txt", text: "hello world", executable: false },
+      { path: "bin/run.sh", text: "#!/bin/sh\necho hi\n", executable: true },
+      { path: longPath, text: "long path body", executable: false },
+    ]);
+    expect(() =>
+      writeWorkspaceArchive([{ path: "../escape.txt", content: Buffer.from("nope") }]),
+    ).toThrow();
   });
 });

@@ -42,9 +42,9 @@ import {
   WorkspaceTooLargeError,
 } from "@rakazo/adapter-kit";
 import type { ComputerSize } from "@rakazo/contracts";
-import { retry } from "@rakazo/core";
+import { deadlineSignal, retry } from "@rakazo/core";
 import { boundedSandboxCommandTimeoutMs } from "@rakazo/core/node/sandbox-command";
-import { getLogger } from "@rakazo/logging";
+import { bestEffort, getLogger } from "@rakazo/logging";
 import {
   installAgentBrowserCommand,
   installPageBrowserCommand,
@@ -54,7 +54,6 @@ import {
   BaseSnapshotCache,
   computerSnapshotName,
 } from "../../../computers/computer-base-snapshot.js";
-import { writePortableFilesInBatches } from "../../../computers/computer-workspace.js";
 import {
   deleteUnreferencedMachine,
   recordUnreferencedMachine,
@@ -90,7 +89,7 @@ import {
   PREPARE_LINUX_DESKTOP,
   VERIFY_LINUX_DESKTOP,
 } from "../../../computers/screens/linux-desktop.js";
-import { readWorkspaceArchive } from "../../../storage/workspace-archive.js";
+import { readWorkspaceArchive, writeWorkspaceArchive } from "../../../storage/workspace-archive.js";
 import {
   shouldSkipPortableWorkspaceFile,
   workspaceSaveFindCommand,
@@ -150,6 +149,16 @@ const BOAT_RECOVER_WAIT_CODES = new Set([
   "recover_unsupported",
   "reset_failed",
 ]);
+
+/** Maximum age of an unclaimed standby sandbox before it is discarded and replaced. */
+const BOAT_STANDBY_MAX_AGE_MS = 45 * 60_000;
+const BOAT_STANDBY_MAX_POOL_SIZE = 4;
+
+interface StandbySandbox {
+  id: string;
+  size: ComputerSize;
+  createdAt: number;
+}
 
 /** A sandbox a call works on, with what that call wakes it at if it finds it stopped. */
 type BoatTarget = Pick<ComputerRef, "startSize"> & { id: string };
@@ -245,6 +254,11 @@ export class BoatSandboxProvider extends LinuxDesktopSandbox implements SandboxP
   });
 
   private readonly machines: UnreferencedMachineRecords | undefined;
+  private readonly standbyPoolTarget: number;
+  /** Clean, tenant-free, already-prepared standbys. Claimed once and never returned to the pool. */
+  private readonly standbyPool: StandbySandbox[] = [];
+  private standbyWarming = 0;
+  private standbyClosed = false;
 
   constructor(
     config: {
@@ -252,12 +266,145 @@ export class BoatSandboxProvider extends LinuxDesktopSandbox implements SandboxP
       apiUrl?: string;
       publicUrlsOnly?: boolean;
       unreferencedMachines?: UnreferencedMachineRecords;
+      /** Optional pre-warmed clean standby count (0 = disabled, max 4). */
+      standbyPoolSize?: number;
     },
     api?: BoatSandboxSdk,
   ) {
     super();
     this.machines = config.unreferencedMachines;
     this.client = createBoatClient(config, api);
+    this.standbyPoolTarget = Math.max(
+      0,
+      Math.min(BOAT_STANDBY_MAX_POOL_SIZE, Math.floor(config.standbyPoolSize ?? 0)),
+    );
+  }
+
+  /** Pre-warms clean standbys up to `standbyPoolSize` so the next tenant boot skips create+prepare. */
+  async warmStandbyPool(signal?: AbortSignal): Promise<void> {
+    if (this.standbyClosed || this.standbyPoolTarget <= 0) return;
+    const needed = this.standbyPoolTarget - (this.standbyPool.length + this.standbyWarming);
+    if (needed <= 0) return;
+    await Promise.all(Array.from({ length: needed }, () => this.warmOneStandby(signal)));
+  }
+
+  /** Permanently deletes all unclaimed standbys (call on graceful shutdown). */
+  async drainStandbyPool(signal = AbortSignal.timeout(30_000)): Promise<void> {
+    this.standbyClosed = true;
+    const unclaimed = this.standbyPool.splice(0, this.standbyPool.length);
+    await Promise.all(
+      unclaimed.map((entry) =>
+        bestEffort(
+          "delete unclaimed Boat standby sandbox",
+          deleteUnreferencedMachine(
+            this.machines,
+            { provider: "boat", machineId: entry.id },
+            (deleteSignal) =>
+              this.deleteMachine(
+                { provider: "boat", machineId: entry.id },
+                deadlineSignal(30_000, signal ?? deleteSignal),
+              ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  private claimStandby(requestedSize: ComputerSize | undefined): StandbySandbox | undefined {
+    const targetSize: ComputerSize = requestedSize ?? "standard";
+    const now = Date.now();
+    while (this.standbyPool.length > 0) {
+      const candidate = this.standbyPool.shift()!;
+      if (now - candidate.createdAt > BOAT_STANDBY_MAX_AGE_MS) {
+        // Stale standby: destroy asynchronously and try the next one.
+        void bestEffort(
+          "delete expired Boat standby sandbox",
+          deleteUnreferencedMachine(
+            this.machines,
+            { provider: "boat", machineId: candidate.id },
+            (signal) => this.deleteMachine({ provider: "boat", machineId: candidate.id }, signal),
+          ),
+        );
+        continue;
+      }
+      if (candidate.size === targetSize) {
+        this.replenishStandbyPool();
+        return candidate;
+      }
+      // Put back if size differs (pool currently warms standard size).
+      this.standbyPool.unshift(candidate);
+      return undefined;
+    }
+    this.replenishStandbyPool();
+    return undefined;
+  }
+
+  private replenishStandbyPool(): void {
+    if (this.standbyClosed || this.standbyPoolTarget <= 0) return;
+    const needed = this.standbyPoolTarget - (this.standbyPool.length + this.standbyWarming);
+    for (let i = 0; i < needed; i++) {
+      void bestEffort("warm Boat standby sandbox", this.warmOneStandby());
+    }
+  }
+
+  private async warmOneStandby(parentSignal?: AbortSignal): Promise<void> {
+    if (
+      this.standbyClosed ||
+      this.standbyPool.length + this.standbyWarming >= this.standbyPoolTarget
+    )
+      return;
+    this.standbyWarming += 1;
+    const signal = parentSignal
+      ? deadlineSignal(180_000, parentSignal)
+      : AbortSignal.timeout(180_000);
+    let machine: { provider: "boat"; machineId: string } | undefined;
+    try {
+      const from = await this.computerSnapshot(signal);
+      const { sandbox } = await this.client.create(
+        {
+          createSandboxRequest: {
+            ttlSeconds: BOAT_TTL_SECONDS,
+            noEnv: true,
+            // Clean standby: zero tenant or bot identifiers until claimed.
+            env: { RAKAZO_SANDBOX: "computer" },
+            ...(from ? { from } : {}),
+          },
+        },
+        { signal },
+      );
+      machine = { provider: "boat", machineId: sandbox.id };
+      await recordUnreferencedMachine(this.machines, machine, BOAT_TTL_SECONDS * 1000);
+      const ref = this.ref(sandbox.id, "standby", true);
+      await this.prepare(ref, {
+        spaceId: "standby",
+        userId: "standby",
+        botId: "standby",
+        signal,
+      } as AdapterContext);
+      if (this.standbyClosed) {
+        await deleteUnreferencedMachine(this.machines, machine, (deleteSignal) =>
+          this.deleteMachine(machine!, deleteSignal),
+        );
+        return;
+      }
+      this.standbyPool.push({
+        id: sandbox.id,
+        size: boatComputerSize(sandbox.type) ?? "standard",
+        createdAt: Date.now(),
+      });
+    } catch (error) {
+      if (machine) {
+        await bestEffort(
+          "delete failed Boat standby sandbox",
+          deleteUnreferencedMachine(this.machines, machine, (deleteSignal) =>
+            this.deleteMachine(machine!, deleteSignal),
+          ),
+        );
+      }
+      throw error;
+    } finally {
+      this.standbyWarming -= 1;
+    }
   }
 
   describe() {
@@ -321,6 +468,16 @@ export class BoatSandboxProvider extends LinuxDesktopSandbox implements SandboxP
         if (!isSandboxGoneError(error)) throw error;
         this.forget(request.providerRef);
       }
+    }
+
+    // Fast path: claim a pre-warmed, tenant-free, already-prepared standby if available.
+    // Once claimed it is permanently removed from the pool and never shared or returned.
+    const claimed = this.claimStandby(request.size);
+    if (claimed) {
+      return {
+        ...this.ref(claimed.id, request.botId, true),
+        size: claimed.size,
+      };
     }
 
     const create = (from?: string) =>
@@ -464,26 +621,17 @@ export class BoatSandboxProvider extends LinuxDesktopSandbox implements SandboxP
       if (result.exitCode !== 0) {
         throw new Error(`could not prepare Boat workspace (${commandFailure(result)})`);
       }
-      const runtime = await this.runCommand(
-        sandbox,
-        PREPARE_LINUX_DESKTOP,
-        undefined,
-        180_000,
-        context.signal,
-      );
+      // Desktop tools and page-browser files touch disjoint paths, so run them concurrently.
+      const [runtime, pageBrowser] = await Promise.all([
+        this.runCommand(sandbox, PREPARE_LINUX_DESKTOP, undefined, 180_000, context.signal),
+        this.runCommand(sandbox, installPageBrowserCommand(), undefined, 120_000, context.signal),
+      ]);
       if (runtime.timedOut)
         throw new SandboxUnresponsiveError("could not prepare computer desktop tools (timed out)");
       if (runtime.exitCode !== 0)
         throw new Error("could not prepare computer desktop tools", {
           cause: new Error(commandFailure(runtime)),
         });
-      const pageBrowser = await this.runCommand(
-        sandbox,
-        installPageBrowserCommand(),
-        undefined,
-        120_000,
-        context.signal,
-      );
       // Without it the page tools fall back to the desktop tools, which still work.
       if (pageBrowser.exitCode !== 0 || pageBrowser.timedOut)
         getLogger().warn("sandbox.page_browser", {
@@ -654,7 +802,15 @@ export class BoatSandboxProvider extends LinuxDesktopSandbox implements SandboxP
   }
 
   async writeFile(computer: ComputerRef, file: PortableFile, context: AdapterContext) {
-    await this.writeFiles(this.target(computer), [file], context);
+    const sandbox = this.target(computer);
+    await this.uploadFileBatch(sandbox, [file], context);
+    const fullPath = workspacePath(BOAT_WORKSPACE, file.path);
+    await this.applyFileModes(
+      sandbox,
+      file.executable ? [] : [fullPath],
+      file.executable ? [fullPath] : [],
+      context.signal,
+    );
   }
 
   async *exportWorkspace(
@@ -716,25 +872,118 @@ export class BoatSandboxProvider extends LinuxDesktopSandbox implements SandboxP
     context: AdapterContext,
   ): Promise<void> {
     const sandbox = this.target(computer);
-    await this.desktops.stopBrowsers(computer, context);
-    // A restore can land on a computer that kept its disk, which can hold read-only files such as
-    // git packs, and Boat's file API cannot replace a read-only file.
-    const writable = await this.runCommand(
-      sandbox,
-      BOAT_WRITABLE_WORKSPACE_COMMAND,
-      undefined,
-      60_000,
-      context.signal,
-    );
+    // Stop any running browser and make read-only files (such as git packs) writable in parallel.
+    const [, writable] = await Promise.all([
+      this.desktops.stopBrowsers(computer, context),
+      this.runCommand(sandbox, BOAT_WRITABLE_WORKSPACE_COMMAND, undefined, 60_000, context.signal),
+    ]);
     if (writable.timedOut)
       throw new Error("could not prepare Boat workspace for restore (timed out)");
-    await writePortableFilesInBatches(
-      files,
-      8,
-      (batch) => this.writeFiles(sandbox, batch, context),
-      context.signal,
-    );
+
+    // Buffer up to 16 files: small restores use direct parallel uploads, while larger workspaces
+    // stream gzipped tar archives (up to 16 MiB each) to cut API calls from O(N) to O(1).
+    const ARCHIVE_THRESHOLD = 16;
+    const ARCHIVE_CHUNK_BYTES = 16 * 1024 * 1024;
+    const iterator = files[Symbol.asyncIterator]();
+    const initial: PortableFile[] = [];
+    let initialBytes = 0;
+    let done = false;
+    while (initial.length < ARCHIVE_THRESHOLD && initialBytes < ARCHIVE_CHUNK_BYTES) {
+      context.signal.throwIfAborted();
+      const next = await iterator.next();
+      if (next.done) {
+        done = true;
+        break;
+      }
+      initial.push(next.value);
+      initialBytes += next.value.content.byteLength;
+    }
+
+    if (done && initial.length < ARCHIVE_THRESHOLD) {
+      const executablePaths: string[] = [];
+      const regularPaths: string[] = [];
+      await this.uploadFileBatch(sandbox, initial, context);
+      for (const file of initial) {
+        const fullPath = workspacePath(BOAT_WORKSPACE, file.path);
+        if (file.executable) executablePaths.push(fullPath);
+        else regularPaths.push(fullPath);
+      }
+      await this.applyFileModes(sandbox, regularPaths, executablePaths, context.signal);
+      return;
+    }
+
+    let chunk = initial;
+    let chunkBytes = initialBytes;
+    while (chunk.length > 0) {
+      while (!done && chunkBytes < ARCHIVE_CHUNK_BYTES) {
+        context.signal.throwIfAborted();
+        const next = await iterator.next();
+        if (next.done) {
+          done = true;
+          break;
+        }
+        chunk.push(next.value);
+        chunkBytes += next.value.content.byteLength;
+      }
+      await this.extractWorkspaceArchiveChunk(sandbox, chunk, context);
+      chunk = [];
+      chunkBytes = 0;
+      if (!done) {
+        context.signal.throwIfAborted();
+        const next = await iterator.next();
+        if (next.done) {
+          done = true;
+        } else {
+          chunk.push(next.value);
+          chunkBytes = next.value.content.byteLength;
+        }
+      }
+    }
     // Browser profiles are imported without opening a shared browser.
+  }
+
+  private async extractWorkspaceArchiveChunk(
+    sandbox: BoatTarget,
+    files: readonly PortableFile[],
+    context: AdapterContext,
+  ): Promise<void> {
+    const archiveBytes = writeWorkspaceArchive(files);
+    const archivePath = `/tmp/rakazo-workspace-restore-${randomUUID()}.tar.gz`;
+    try {
+      if (archiveBytes.byteLength <= BOAT_INLINE_FILE_MAX_BYTES) {
+        await this.whenRunnable(sandbox, context.signal, () =>
+          this.client.writeFile(
+            {
+              sandboxId: sandbox.id,
+              fileWriteRequest: {
+                path: archivePath,
+                content: archiveBytes.toString("base64"),
+                encoding: "base64",
+              },
+            },
+            { signal: context.signal },
+          ),
+        );
+      } else {
+        await this.uploadBytesToPath(sandbox, archivePath, archiveBytes, context);
+      }
+      const result = await this.runCommand(
+        sandbox,
+        `tar -xzf ${shellQuote(archivePath)} -C ${shellQuote(BOAT_WORKSPACE)} --no-same-owner --no-overwrite-dir`,
+        undefined,
+        BOAT_ARCHIVE_TRANSFER_TIMEOUT_MS,
+        context.signal,
+      );
+      if (result.timedOut) throw new Error("could not extract Boat workspace archive (timed out)");
+      if (result.exitCode !== 0) {
+        throw new Error(`could not extract Boat workspace archive (${commandFailure(result)})`);
+      }
+    } finally {
+      await bestEffort(
+        "remove temporary Boat restore archive",
+        this.rawCommand(sandbox.id, `rm -f -- ${shellQuote(archivePath)}`, 10),
+      );
+    }
   }
 
   async keepAlive(computer: ComputerRef): Promise<void> {
@@ -1125,7 +1374,7 @@ export class BoatSandboxProvider extends LinuxDesktopSandbox implements SandboxP
     );
   }
 
-  private async writeFiles(
+  private async uploadFileBatch(
     sandbox: BoatTarget,
     files: readonly PortableFile[],
     context: AdapterContext,
@@ -1150,17 +1399,29 @@ export class BoatSandboxProvider extends LinuxDesktopSandbox implements SandboxP
             ),
       ),
     );
-    const executable = files.map(
-      (file) =>
-        `${file.executable ? "700" : "600"} ${shellQuote(workspacePath(BOAT_WORKSPACE, file.path))}`,
-    );
-    const result = await this.runCommand(
-      sandbox,
-      executable.map((entry) => `chmod ${entry}`).join(" && "),
-      undefined,
-      60_000,
-      context.signal,
-    );
+  }
+
+  private async applyFileModes(
+    sandbox: BoatTarget,
+    regularPaths: readonly string[],
+    executablePaths: readonly string[],
+    signal: AbortSignal,
+  ): Promise<void> {
+    const commands: string[] = [];
+    for (const [mode, paths] of [
+      ["600", regularPaths],
+      ["700", executablePaths],
+    ] as const) {
+      for (let i = 0; i < paths.length; i += 100) {
+        const chunk = paths
+          .slice(i, i + 100)
+          .map(shellQuote)
+          .join(" ");
+        commands.push(`chmod ${mode} -- ${chunk}`);
+      }
+    }
+    if (!commands.length) return;
+    const result = await this.runCommand(sandbox, commands.join(" && "), undefined, 60_000, signal);
     if (result.exitCode !== 0) {
       throw new Error(`could not set Boat file permissions (${commandFailure(result)})`);
     }
@@ -1171,8 +1432,21 @@ export class BoatSandboxProvider extends LinuxDesktopSandbox implements SandboxP
     file: PortableFile,
     context: AdapterContext,
   ): Promise<void> {
+    await this.uploadBytesToPath(
+      sandbox,
+      workspacePath(BOAT_WORKSPACE, file.path),
+      file.content,
+      context,
+    );
+  }
+
+  private async uploadBytesToPath(
+    sandbox: BoatTarget,
+    filePath: string,
+    content: Uint8Array,
+    context: AdapterContext,
+  ): Promise<void> {
     context.signal.throwIfAborted();
-    const filePath = workspacePath(BOAT_WORKSPACE, file.path);
     const signed = await this.whenRunnable(sandbox, context.signal, () =>
       this.client.createUploadUrl(
         { sandboxId: sandbox.id, fileUrlRequest: { path: filePath } },
@@ -1180,13 +1454,13 @@ export class BoatSandboxProvider extends LinuxDesktopSandbox implements SandboxP
       ),
     );
     const url = signedFileUrl(signed, "upload", filePath);
-    const signal = AbortSignal.any([context.signal, AbortSignal.timeout(BOAT_TRANSFER_TIMEOUT_MS)]);
+    const signal = deadlineSignal(BOAT_TRANSFER_TIMEOUT_MS, context.signal);
     let response: Response;
     try {
       response = await fetch(url, {
         method: "PUT",
         // A view, not a copy: a large file is held in memory once.
-        body: file.content as Uint8Array<ArrayBuffer>,
+        body: content as Uint8Array<ArrayBuffer>,
         headers: { "Content-Type": "application/octet-stream" },
         credentials: "omit",
         redirect: "error",

@@ -220,7 +220,8 @@ export async function loadRunRecords(
     nonOwnerChat: (isDelegatedRun(run.trigger) && !origin) || messagingChannelRun,
   });
   const [
-    { bot, ownerLabs },
+    bot,
+    runUser,
     thread,
     messages,
     peerMessage,
@@ -237,20 +238,14 @@ export async function loadRunRecords(
     runLoginRedactions,
     runCodeRedactions,
   ] = await Promise.all([
-    deps.prisma.bot
-      .findUniqueOrThrow({
-        where: { id: run.botId },
-        include: { computer: true },
-      })
-      .then(async (bot) => ({
-        bot,
-        ownerLabs: (
-          await deps.prisma.user.findUnique({
-            where: { id: bot.userId },
-            select: { labs: true },
-          })
-        )?.labs,
-      })),
+    deps.prisma.bot.findUniqueOrThrow({
+      where: { id: run.botId },
+      include: { computer: true },
+    }),
+    deps.prisma.user.findUnique({
+      where: { id: run.userId },
+      select: { labs: true },
+    }),
     deps.prisma.thread.findUniqueOrThrow({
       where: { id: run.threadId },
       // Two members are enough to tell a shared Space from a personal one.
@@ -347,6 +342,15 @@ export async function loadRunRecords(
     fromUser: messages.find((message) => message.id === run.sourceMessageId)?.role === "user",
     nonOwnerChat: nonOwnerChatRun,
   });
+  const ownerLabs =
+    bot.userId === run.userId
+      ? runUser?.labs
+      : (
+          await deps.prisma.user.findUnique({
+            where: { id: bot.userId },
+            select: { labs: true },
+          })
+        )?.labs;
   const ticketBoardEnabled = hasLab(resolveLabs(ownerLabs, deps.deploymentLabs), "board");
   const historySearchBeforeSeq =
     contextStrategy !== "current" && conversationRun.sourceMessageId

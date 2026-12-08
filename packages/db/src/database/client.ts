@@ -34,7 +34,7 @@ export interface DbClientOptions {
   encryptContent?: boolean;
 }
 
-const DEFAULT_POOL_MAX = 4;
+const DEFAULT_POOL_MAX = 12;
 const CHECKOUT_TIMEOUT_MS = 10_000;
 const CONNECT_RETRY_ATTEMPTS = 8;
 const SLOW_CHECKOUT_MS = 1_000;

@@ -504,10 +504,17 @@ export async function checkpointComputerWorkspace(
       await writePortableFile(staging.path, file, count);
     }
     record?.onExported?.();
-    if ((await lifecycle())?.screenGeneration !== before?.screenGeneration) return undefined;
-    const excluded = record && (await deletedTeamBotFolders(record.prisma, record.computer));
-    for (const folder of excluded ?? []) {
-      await rm(path.join(staging.path, folder), { recursive: true, force: true });
+    const [after, excluded] = await Promise.all([
+      lifecycle(),
+      record ? deletedTeamBotFolders(record.prisma, record.computer) : Promise.resolve(undefined),
+    ]);
+    if (after?.screenGeneration !== before?.screenGeneration) return undefined;
+    if (excluded?.size) {
+      await Promise.all(
+        [...excluded].map((folder) =>
+          rm(path.join(staging.path, folder), { recursive: true, force: true }),
+        ),
+      );
     }
     revision = await home.commit(homeKey, staging.path, context);
     if (
