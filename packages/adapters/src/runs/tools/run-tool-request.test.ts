@@ -73,6 +73,18 @@ describe("prepareToolRequest: update_bot owner settings after outside content", 
     expect(prepared.settingsChange).toBe(true);
   });
 
+  it("refuses the change in the chat of a member who neither made the bot nor owns the space", async () => {
+    const { ctx, request } = ownBotUpdateCall();
+    Object.assign(ctx.run, { spaceId: "space-1", userId: "member-1" });
+    Object.assign(ctx.bot, { userId: "creator-1" });
+    Object.assign(ctx.deps.prisma, {
+      spaceMember: { findUnique: async () => ({ role: "member" }) },
+    });
+    await expect(prepareToolRequest(ctx as never, request())).resolves.toMatchObject({
+      error: "Only your creator or the space owner can change that.",
+    });
+  });
+
   it("keeps preparing the change while the run is untainted", async () => {
     const { ctx, request } = ownBotUpdateCall();
     ctx.state.tainted = false;

@@ -441,9 +441,10 @@ function fixture({
             ? (condition as { in: unknown[] }).in.includes(value)
             : value === condition);
         if (where?.id === undefined && where?.name === undefined) return [];
-        return fleetBots.filter(
-          (row) => matches(row.id, where.id) && matches(row.name, where.name),
-        );
+        // The run's own member made them, so the run may change what they do.
+        return fleetBots
+          .filter((row) => matches(row.id, where.id) && matches(row.name, where.name))
+          .map((row) => ({ userId: "user-1", ...row }));
       }),
       findUnique: vi.fn(async () => ({ ...liveBot })),
     },

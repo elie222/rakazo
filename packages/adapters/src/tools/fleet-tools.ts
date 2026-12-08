@@ -22,6 +22,7 @@ import {
 } from "@rakazo/core";
 import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
+  canManageBot,
   commitBotUpdate,
   createGroupRepos,
   createRepos,
@@ -279,7 +280,7 @@ async function prepareChildModel(
     return refuse(`Thinking level must be one of: ${ThinkingLevelSchema.options.join(", ")}`);
   }
 
-  const child = await resolveBot(deps.prisma, run, args);
+  const child = await resolveManagedBot(deps.prisma, run, args);
   if ("error" in child) return child;
   const previous = {
     provider: child.modelProvider,
@@ -456,7 +457,7 @@ async function prepareChildInstructions(
   if (credential) return refuse(credential);
   const hidden = invisibleField({ instructions });
   if (hidden) return refuse(hidden);
-  const child = await resolveBot(deps.prisma, run, args);
+  const child = await resolveManagedBot(deps.prisma, run, args);
   if ("error" in child) return child;
   if (!child.thread) return refuse(NOT_FOUND);
   const current = await deps.prisma.bot.findUniqueOrThrow({
@@ -885,7 +886,7 @@ export async function setChildInstructions(
     typeof canonical.instructions === "string" ? canonical.instructions : undefined;
   const expectedVersion = text(canonical.expectedVersion);
   if (!instructions || !expectedVersion) return { error: "The approved change is incomplete." };
-  const child = await resolveBot(deps.prisma, run, { bot_id: canonical.botId });
+  const child = await resolveManagedBot(deps.prisma, run, { bot_id: canonical.botId });
   if ("error" in child) return { error: child.error };
   if (!child.thread) return { error: NOT_FOUND };
   const current = await deps.prisma.bot.findUniqueOrThrow({
@@ -932,7 +933,7 @@ export async function setChildBotModel(
     }
   | { error: string }
 > {
-  const child = await resolveBot(deps.prisma, run, { bot_id: canonical.botId });
+  const child = await resolveManagedBot(deps.prisma, run, { bot_id: canonical.botId });
   if ("error" in child) return { error: child.error };
   if (!child.thread) return { error: NOT_FOUND };
   const previous = asRecord(canonical.previous);
@@ -1207,6 +1208,19 @@ export async function resolveBot(
       ? `No bot with id "${id}". Call list_fleet for ids.`
       : `No bot named "${name}". Call list_fleet and pass bot_id.`,
   );
+}
+
+export const NOT_BOT_MANAGER = "Only that bot's creator or the space owner can change this.";
+
+/** A bot whose instructions, model and settings the member this run acts for may change. */
+async function resolveManagedBot(
+  prisma: PrismaClient,
+  run: FleetRun,
+  args: Record<string, unknown>,
+) {
+  const bot = await resolveBot(prisma, run, args);
+  if ("error" in bot || (await canManageBot(prisma, run, bot))) return bot;
+  return refuse(NOT_BOT_MANAGER);
 }
 
 /** One active group of the space, by `group_id` or exact `group_name`. Groups have no creator. */

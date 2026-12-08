@@ -9,6 +9,7 @@ import {
   IsolationError,
   isRecordNotFound,
   recordComputerRunEnd,
+  requireBotManager,
 } from "@rakazo/db";
 import { toComputerRef } from "./computer-lifecycle.js";
 import { checkpointAndStopComputer } from "./computer-workspace.js";
@@ -34,6 +35,7 @@ export async function switchBotComputer(
   mode: ComputerMode,
 ): Promise<{ bot: Bot; switched: boolean }> {
   const bot = await deps.repos.getBot(actor, botId);
+  await requireBotManager(deps.prisma, actor, bot);
   if (!bot.computer) throw new IsolationError();
   const currentMode = bot.computer.scope === "dedicated" ? "dedicated" : "team";
   if (currentMode === mode) {

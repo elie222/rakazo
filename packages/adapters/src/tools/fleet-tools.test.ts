@@ -83,6 +83,7 @@ function fakeFleet(input: {
   effects?: Array<{ request: unknown; result: unknown }>;
   routines?: Array<Record<string, unknown>>;
   timezone?: string;
+  spaceOwner?: string;
 }) {
   const bots = (input.bots ?? []).map((bot) => ({
     spaceId: "space-1",
@@ -118,6 +119,11 @@ function fakeFleet(input: {
       update: vi.fn(),
     },
     user: { findUnique: vi.fn(async () => ({ timezone: input.timezone ?? null })) },
+    spaceMember: {
+      findUnique: vi.fn(async ({ where }: { where: { spaceId_userId: { userId: string } } }) => ({
+        role: where.spaceId_userId.userId === input.spaceOwner ? "owner" : "member",
+      })),
+    },
     $transaction: vi.fn(),
     externalEffect: { findMany: vi.fn(async () => input.effects ?? []) },
     routine: {
@@ -1593,6 +1599,19 @@ describe("prepareFleetRequest set_child_instructions", () => {
       ok: false,
       error: 'No bot with id "bot-ops". Call list_fleet for ids.',
     });
+  });
+
+  it("leaves another member's bot to its creator and the space owner", async () => {
+    const theirs = bots.map((bot) => (bot.id === "bot-child" ? { ...bot, userId: "user-2" } : bot));
+    const member = fakeFleet({ bots: theirs });
+    expect(await prepareFleetRequest(member.deps, run, "set_child_instructions", edit)).toEqual({
+      ok: false,
+      error: "Only that bot's creator or the space owner can change this.",
+    });
+    const owner = fakeFleet({ bots: theirs, spaceOwner: run.userId });
+    expect(
+      await prepareFleetRequest(owner.deps, run, "set_child_instructions", edit),
+    ).toMatchObject({ ok: true });
   });
 });
 

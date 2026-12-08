@@ -1,8 +1,8 @@
 import { destroyBot } from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
 import type { createRepos } from "@rakazo/db";
+import { requireBotManager } from "@rakazo/db";
 import type { RouterDeps } from "../router.js";
-import { requireBotManager } from "./bot-managers.js";
 
 /** A bot this actor may remove: theirs or the owner's, in this space, archived included. */
 export async function loadBotForRemoval(

@@ -56,7 +56,10 @@ set the new bot up again there.
 ### What everyone shares
 
 - **Bots, chats, memory and routines.** Everyone sees and can change them, including chats that come
-  in through a chat app a member linked.
+  in through a chat app a member linked. A bot is the exception: anyone can rename it, change its
+  picture, or move, pin and archive it, but only the person who made it or the space owner changes
+  what it does (its instructions, model, voice, tools and other settings, and its computer) or
+  deletes it for good. That holds when the change is asked for in a chat too.
 - **The computer and its browser.** A shared space has one Team Computer. A site someone signs in to
   there stays signed in for everyone, and the computer says so while you control it and on login
   requests. One person drives the screen at a time; everyone else watches until they're done.

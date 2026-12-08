@@ -19,14 +19,14 @@ type Current = {
   autoSpeak?: boolean;
 };
 
-function deps(current: Current) {
+function deps(current: Current, creator = run.userId) {
   const child = {
     id: "bot-child",
     name: "Child",
     modelProvider: null,
     modelId: null,
     thinkingLevel: null,
-    userId: "user-1",
+    userId: creator,
     thread: { id: "thread-child" },
   };
   const prisma = {
@@ -34,6 +34,7 @@ function deps(current: Current) {
       findMany: vi.fn(async ({ where }: { where: { id: string } }) => [{ ...child, id: where.id }]),
       findUniqueOrThrow: vi.fn(async () => current),
     },
+    spaceMember: { findUnique: vi.fn(async () => ({ role: "member" })) },
   };
   return {
     prisma: prisma as unknown as PrismaClient,
@@ -49,6 +50,19 @@ const prepare = (
 ) => prepareChildBotUpdate(deps(current), run, { bot_id: "bot-child", ...args }, secrets);
 
 describe("prepareChildBotUpdate", () => {
+  it("lets a member rename another member's bot but not change its settings", async () => {
+    const theirs = deps(
+      { disabledBuiltinTools: [], computer: { scope: "team" }, replyMode: "chat" },
+      "user-2",
+    );
+    const update = (args: Record<string, unknown>) =>
+      prepareChildBotUpdate(theirs, run, { bot_id: "bot-child", ...args }, []);
+    expect(await update({ name: "Scout", replyMode: "chat" })).toMatchObject({ ok: true });
+    expect(await update({ name: "Scout", replyMode: "messages" })).toEqual({
+      error: "Only that bot's creator or the space owner can change this.",
+    });
+  });
+
   it("only treats settings, not the profile, as needing it", () => {
     expect(childSettingsGiven({ bot_id: "b", name: "New" })).toBe(false);
     expect(childSettingsGiven({ bot_id: "b", computer: "dedicated" })).toBe(true);
