@@ -528,6 +528,36 @@ describe("useBrowserNotifications chat alerts", () => {
     expect(shown()).toEqual([]);
   });
 
+  it("keeps a held connected reply when the bot's own chat is snoozed", async () => {
+    const later = new Date(Date.now() + 60 * 60 * 1000).toISOString();
+    FakeNotification.permission = "default";
+    visible = false;
+    await open({ botId: "bot-b" });
+    await send({ kind: "completion", threadId: "thread-connected" });
+    bots[0] = {
+      id: "bot-b",
+      name: "Scout",
+      threadId: "thread-b",
+      notifyOnFinish: true,
+      snoozedUntil: later,
+    } as Bot;
+    FakeNotification.permission = "granted";
+    act(() => hook.flushPendingBrowserNotifications());
+    expect(shown()).toHaveLength(1);
+  });
+
+  it("keeps held alerts when the permission answer is still default", async () => {
+    FakeNotification.permission = "default";
+    visible = false;
+    await open({ botId: "bot-b" });
+    await send({ kind: "help", threadId: "thread-connected" });
+    act(() => hook.flushPendingBrowserNotifications());
+    expect(shown()).toEqual([]);
+    FakeNotification.permission = "granted";
+    act(() => hook.flushPendingBrowserNotifications());
+    expect(shown()).toHaveLength(1);
+  });
+
   it("stays quiet for a muted open chat while it is on screen", async () => {
     visible = true;
     bots[0] = {

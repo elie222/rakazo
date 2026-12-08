@@ -577,7 +577,11 @@ export async function listFleet(
       description: row.description,
       model,
       thinkingLevel: row.thinkingLevel ?? "default",
-      notifyOnFinish: row.notifyOnFinish,
+      notifyOnFinish: !(await botChatMutedFor(
+        prisma,
+        { botId: child.id, userId: run.userId },
+        row,
+      )),
       dailyCheckIns: row.dailyCheckIns,
       readAloud: row.autoSpeak,
       replyMode: row.replyMode,
@@ -1440,12 +1444,17 @@ export async function updateOwnBotFromTool(
   let committed: Awaited<ReturnType<typeof commitBotUpdate>> = null;
   if (profileChanged) {
     // The profile and the member's mute land together, so a failed mute cannot leave a shared
-    // edit behind.
+    // edit behind. They land on the bot's own chat, not the thread this run happens in.
+    const botThread = await deps.prisma.thread.findUnique({
+      where: { botId: bot.id },
+      select: { id: true },
+    });
+    if (!botThread) return { error: "That bot is no longer available." };
     committed = await commitBotUpdate({
       prisma: deps.prisma,
       notify: (changedThreadId, seq) => deps.events.notify(changedThreadId, seq),
       spaceId: run.spaceId,
-      threadId,
+      threadId: botThread.id,
       botId: bot.id,
       emitBotUpdated: true,
       ownNotify:

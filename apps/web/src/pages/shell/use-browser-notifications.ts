@@ -260,20 +260,36 @@ export function useBrowserNotifications(
         pendingBrowserNotifications.current.delete(threadId);
       }
     }
-    for (const alert of pendingAlerts.current.values()) {
-      // A chat muted or snoozed after the alert was held keeps it silent, as a queued event.
-      const chat = alert.groupId
-        ? groupsRef?.current?.find((group) => group.id === alert.groupId)
-        : botsRef.current.find((bot) => bot.id === alert.botId);
-      const muted =
-        alert.groupId !== undefined
-          ? Boolean(chat?.muted)
-          : chat !== undefined && memberMuted(chat);
-      if (muted && !chatAlertNeedsAttention(alert.kind)) continue;
-      if (alert.kind === "completion" && chat && chatSnoozed(chat, Date.now())) continue;
-      showAlertRef.current?.(alert);
-    }
-    pendingAlerts.current.clear();
+    // A dismissed prompt keeps them for the next grant.
+    if (typeof Notification !== "undefined" && Notification.permission === "granted")
+      for (const alert of pendingAlerts.current.values()) {
+        // A chat muted or snoozed after the alert was held keeps it silent, as a queued event.
+        const chat = alert.groupId
+          ? groupsRef?.current?.find((group) => group.id === alert.groupId)
+          : botsRef.current.find((bot) => bot.id === alert.botId);
+        const muted =
+          alert.groupId !== undefined
+            ? Boolean(chat?.muted)
+            : chat !== undefined && memberMuted(chat);
+        if (muted && !chatAlertNeedsAttention(alert.kind)) continue;
+        // A bot's snooze belongs to its own chat; a connected conversation inherits only its
+        // mute.
+        const primaryChat =
+          alert.groupId === undefined &&
+          chat !== undefined &&
+          "threadId" in chat &&
+          chat.threadId === alert.threadId;
+        if (
+          alert.kind === "completion" &&
+          (alert.groupId !== undefined || primaryChat) &&
+          chat &&
+          chatSnoozed(chat, Date.now())
+        )
+          continue;
+        showAlertRef.current?.(alert);
+      }
+    if (typeof Notification === "undefined" || Notification.permission === "granted")
+      pendingAlerts.current.clear();
   }, [deliverBrowserNotification]);
   const notifyBrowserForEvent = useCallback(
     (

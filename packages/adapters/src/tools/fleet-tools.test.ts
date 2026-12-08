@@ -134,6 +134,7 @@ function fakeFleet(input: {
     },
     user: { findUnique: vi.fn(async () => ({ timezone: input.timezone ?? null })) },
     thread: { findUnique: vi.fn(async (): Promise<unknown> => null) },
+    threadRead: { findFirst: vi.fn(async () => null) },
     $transaction: vi.fn(),
     externalEffect: { findMany: vi.fn(async () => input.effects ?? []) },
     routine: {
