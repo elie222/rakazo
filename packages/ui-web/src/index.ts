@@ -51,6 +51,7 @@ export * from "./components/ui/tabs.js";
 export * from "./components/ui/textarea.js";
 export * from "./components/ui/toggle.js";
 export * from "./components/ui/toggle-group.js";
+export * from "./components/ui/tool-activity-chip.js";
 export * from "./components/ui/tooltip.js";
 export { useCopyText, writeClipboard } from "./copy-text";
 export { CopyTextFallback } from "./copy-text-fallback";

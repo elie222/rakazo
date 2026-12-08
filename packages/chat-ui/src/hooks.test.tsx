@@ -3,7 +3,7 @@ import { act } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { useNow, useTimeout } from "./hooks";
+import { useActivityElapsed, useNow, useTimeout } from "./hooks";
 
 let root: Root;
 let container: HTMLDivElement;
@@ -98,4 +98,49 @@ it("stops ticking after unmount", () => {
   act(() => vi.advanceTimersByTime(1_000));
   expect(seen).toHaveLength(renders);
   root = createRoot(container);
+});
+
+function ActivityElapsed({
+  activityKey,
+  active = true,
+  seen,
+}: {
+  activityKey: string | undefined;
+  active?: boolean;
+  seen: Array<string | null>;
+}) {
+  seen.push(useActivityElapsed(activityKey, active));
+  return null;
+}
+
+it("formats elapsed time once an activity crosses 5s and 20s, and resets on key change", () => {
+  vi.setSystemTime(10_000);
+  const seen: Array<string | null> = [];
+  act(() => root.render(<ActivityElapsed activityKey="Running: ls" seen={seen} />));
+  expect(seen.at(-1)).toBeNull();
+  act(() => vi.advanceTimersByTime(4_000));
+  expect(seen.at(-1)).toBeNull();
+  act(() => vi.advanceTimersByTime(1_000));
+  expect(seen.at(-1)).toBe("5s");
+  act(() => vi.advanceTimersByTime(15_000));
+  expect(seen.at(-1)).toBe("Still working (20s)");
+
+  // Switching to a new activity key resets the timer back to null.
+  act(() => root.render(<ActivityElapsed activityKey="Reading notes/plan.md" seen={seen} />));
+  expect(seen.at(-1)).toBeNull();
+  act(() => vi.advanceTimersByTime(5_000));
+  expect(seen.at(-1)).toBe("5s");
+
+  // Clearing the key stops the interval and returns null.
+  act(() => root.render(<ActivityElapsed activityKey={undefined} seen={seen} />));
+  expect(seen.at(-1)).toBeNull();
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+it("pauses the elapsed interval when inactive", () => {
+  vi.setSystemTime(20_000);
+  const seen: Array<string | null> = [];
+  act(() => root.render(<ActivityElapsed activityKey="Running: build" active={false} seen={seen} />));
+  expect(vi.getTimerCount()).toBe(0);
+  expect(seen.at(-1)).toBeNull();
 });

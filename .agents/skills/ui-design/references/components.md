@@ -144,3 +144,10 @@ media variant sits on `bg-muted`.
 Bots carry the only hue in app chrome, from `botColors`. Use the avatar components in
 `packages/ui-web/src` (`bot-avatar`, `group-avatar`, `logo-avatar`, `notification-avatar`).
 Never tint other UI with a bot colour.
+
+### Tool activity chips
+
+Use `ToolActivityChip` and `ToolIcon` from `@rakazo/ui-web` (`packages/ui-web/src/components/ui/tool-activity-chip.tsx`)
+for live tool activity pills and tool step rows, paired with `formatActivityPresentation` from `@rakazo/core`
+and `useActivityElapsed` from `@rakazo/chat-ui/hooks`. Plain non-tool states (`icon === null`, such as
+`"Thinking…"`) render as unadorned shimmering text rather than a pill.

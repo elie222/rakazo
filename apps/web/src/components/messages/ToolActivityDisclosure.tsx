@@ -1,7 +1,8 @@
 import { Plural, Trans } from "@lingui/react/macro";
 import { ChatMarkdown } from "@rakazo/chat-ui/web";
 import type { ThreadMessage } from "@rakazo/contracts";
-import { formatCompactDuration } from "@rakazo/core";
+import { formatActivityPresentation, formatCompactDuration } from "@rakazo/core";
+import { ToolIcon } from "@rakazo/ui-web";
 import {
   Collapsible,
   CollapsibleContent,
@@ -39,6 +40,7 @@ export function ToolSteps({
       {shown.map((step, offset) => {
         const index = hidden + offset;
         const isCurrent = index === currentIndex;
+        const { icon, text } = formatActivityPresentation(step.label);
         return (
           <Fragment key={index}>
             {step.note ? (
@@ -56,13 +58,16 @@ export function ToolSteps({
               >
                 {isCurrent ? "◷" : "✓"}
               </span>
+              {icon ? (
+                <ToolIcon name={icon} size={13} className="shrink-0 text-muted-foreground" />
+              ) : null}
               <span
                 className={`min-w-0 flex-1 truncate text-body-sm ${
                   isCurrent ? "text-foreground" : "text-muted-foreground"
                 }`}
-                title={step.label}
+                title={text}
               >
-                {step.label}
+                {text}
                 {step.count > 1 ? ` ×${step.count}` : ""}
               </span>
             </div>

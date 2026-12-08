@@ -1,5 +1,5 @@
 import type { ListSearchOptions } from "@rakazo/core";
-import { listSearch } from "@rakazo/core";
+import { formatActivityElapsed, listSearch } from "@rakazo/core";
 import { useEffect, useEffectEvent, useState } from "react";
 
 /**
@@ -39,4 +39,22 @@ export function useSecondsSince(key: unknown, running: boolean): number {
 export function useListSearch<T>(items: readonly T[], options: ListSearchOptions<T>) {
   const [query, setQuery] = useState("");
   return { query, setQuery, ...listSearch(items, query, options) };
+}
+
+/**
+ * Tracks elapsed time for the current live tool activity (`activityKey`) and returns a
+ * formatted progress cue once it runs longer than 5s (e.g. "12s", then "Still working (34s)").
+ * Resets whenever `activityKey` changes, and pauses its interval when `active` is false.
+ */
+export function useActivityElapsed(activityKey: string | undefined, active = true): string | null {
+  const [started, setStarted] = useState<{ key: string | undefined; at: number }>(() => ({
+    key: activityKey,
+    at: Date.now(),
+  }));
+  useEffect(() => {
+    setStarted({ key: activityKey, at: Date.now() });
+  }, [activityKey]);
+  const now = useNow(active && activityKey ? 1000 : null);
+  if (!activityKey || started.key !== activityKey) return null;
+  return formatActivityElapsed(Math.max(0, now - started.at));
 }
