@@ -12,7 +12,7 @@ import { ApiError, Refusal, rethrowBake, rpc, serverBase } from "../api/client.t
 import { keepMadeFile, toBytes } from "./attachments.ts";
 import { rowBlock } from "./thread-rows.ts";
 import type { OpenThread } from "./thread-store.ts";
-import { openThread, threadTarget } from "./thread-store.ts";
+import { openThread, threadAllMessages, threadTarget } from "./thread-store.ts";
 
 type AppBlock = Extract<MessageBlock, { kind: "app" }>;
 type AppFrames = Result<"mcpAppFrames">;
@@ -207,7 +207,7 @@ export const mcpAppFrameSources: Pick<
     const chat = `${kind}:${id}`;
     if (!rows.length) return { chat, items: [] };
     const context = contextFor(theme, zone, platform, touch);
-    const messages = new Map(thread.snapshot?.messages.map((message) => [message.id, message]));
+    const messages = new Map(threadAllMessages(thread).map((message) => [message.id, message]));
     const items = await Promise.all(
       rows.map(async (rowId): Promise<AppFrames["items"][number]> => {
         const { messageId, index } = rowBlock(rowId);

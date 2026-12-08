@@ -6,7 +6,7 @@ export type PageBlock = Extract<MessageBlock, { kind: "page" }>;
 /** Page-only bot messages fold under the same bot's next reply, which introduces them. */
 export function projectPageCards<
   Message extends { id: string; role: string; botId?: string; blocks: MessageBlock[] },
->(messages: readonly Message[]) {
+>(messages: readonly Message[], newerMessages: readonly Message[] = []) {
   const pages = new Map<string, PageBlock[]>();
   const foldedInto = new Map<string, string>();
   messages.forEach((message, index) => {
@@ -24,7 +24,10 @@ export function projectPageCards<
       return;
     }
   });
-  const lastCard = newestPageCards(messages, (id) => foldedInto.get(id) ?? id);
+  const lastCard = newestPageCards(
+    newerMessages.length > 0 ? [...messages, ...newerMessages] : messages,
+    (id) => foldedInto.get(id) ?? id,
+  );
   return {
     visibleMessages: messages.filter((message) => !foldedInto.has(message.id)),
     pages,

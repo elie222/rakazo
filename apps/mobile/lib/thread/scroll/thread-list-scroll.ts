@@ -15,7 +15,7 @@ import { KeyboardController } from "react-native-keyboard-controller";
 import { useReducedMotion } from "react-native-reanimated";
 import type { MobileMessage } from "../../api/mobile-types";
 import { helperHeaderOffset, helperOpenTarget } from "../../layout/helper-header-offset";
-import type { ThreadHistory } from "../thread-history";
+import type { MobileThreadView, ThreadHistory } from "../thread-history";
 import { KeyboardScrollBack } from "./keyboard-scroll-back";
 import type { ThreadRowKey, ThreadScrollAction, ThreadScrollState } from "./thread-scroll";
 import { ThreadScrollBehavior } from "./thread-scroll";
@@ -48,9 +48,9 @@ export function useThreadListScroll({
   latestRowKey: ThreadRowKey;
 }) {
   const {
-    snap,
-    expandedHistoryThread,
-    pinnedAroundRef,
+    view,
+    viewRef,
+    pinnedScrollTarget,
     jumpScrollTarget,
     jumpAnchor,
     joinPinnedAfterLayout,
@@ -78,8 +78,7 @@ export function useThreadListScroll({
 
   useLayoutEffect(() => {
     behavior.current.openThread(threadKey ?? "");
-    expandedHistoryThread.current = null;
-    pinnedAroundRef.current = null;
+    pinnedScrollTarget.current = null;
     jumpScrollTarget.current = null;
     jumpAnchor.current.release();
     joinPinnedAfterLayout.current = null;
@@ -95,14 +94,27 @@ export function useThreadListScroll({
     publish(behavior.current.state());
   }, [threadKey, publish]);
 
-  const pinnedTarget = pinnedAroundRef.current;
+  const viewMatchesTarget = (target: MobileThreadView | null) =>
+    Boolean(
+      target &&
+        ((groupId && target.live.groupId === groupId) ||
+          (!groupId && botId && target.live.botId === botId)),
+    );
+  const pinnedTarget = pinnedScrollTarget.current;
+  const pinnedTargetMatches = Boolean(
+    pinnedTarget &&
+      ((pinnedTarget.botId && pinnedTarget.botId === botId) ||
+        (pinnedTarget.groupId && pinnedTarget.groupId === groupId)),
+  );
+  const currentViewMatches = viewMatchesTarget(view);
   const showPinnedPage = Boolean(
     jumpScrollTarget.current ||
-      (pinnedTarget &&
-        ((pinnedTarget.botId && pinnedTarget.botId === botId) ||
-          (pinnedTarget.groupId && pinnedTarget.groupId === groupId))),
+      (currentViewMatches && view?.jumpedWindow != null) ||
+      pinnedTargetMatches,
   );
-  const pinnedNewerCursor = showPinnedPage ? (pinnedTarget?.newerCursor ?? null) : null;
+  const hasJumpedWindow = Boolean(
+    showPinnedPage && currentViewMatches && view?.jumpedWindow != null,
+  );
 
   function performScroll(action: ThreadScrollAction) {
     if (!action || showPinnedPage) return;
@@ -272,12 +284,16 @@ export function useThreadListScroll({
         loadingOlderContent.current = false;
         return;
       }
+      const current = viewRef.current;
+      const currentMatches = viewMatchesTarget(current);
       const blocked = Boolean(
         jumpScrollTarget.current ||
-          (pinnedAroundRef.current &&
-            ((pinnedAroundRef.current.botId && pinnedAroundRef.current.botId === botId) ||
-              (pinnedAroundRef.current.groupId && pinnedAroundRef.current.groupId === groupId))) ||
-          expandedHistoryThread.current === snap?.threadId,
+          (currentMatches && current?.jumpedWindow != null) ||
+          (pinnedScrollTarget.current &&
+            ((pinnedScrollTarget.current.botId && pinnedScrollTarget.current.botId === botId) ||
+              (pinnedScrollTarget.current.groupId &&
+                pinnedScrollTarget.current.groupId === groupId))) ||
+          (currentMatches && current?.expandedHistory),
       );
       follow(behavior.current.onContentChanged(blocked, latestRowKey));
     },
@@ -295,7 +311,7 @@ export function useThreadListScroll({
     showPinnedPage,
     jumpTarget: jumpScrollTarget.current,
     pinnedTarget,
-    pinnedNewerCursor,
+    hasJumpedWindow,
     highlightedMessageId: highlight?.messageId ?? null,
     performScroll,
     follow,

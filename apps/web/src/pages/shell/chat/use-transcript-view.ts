@@ -1,11 +1,14 @@
-import type { Bot, Group, ThreadSnapshot } from "@rakazo/contracts";
+import type { Bot, Group } from "@rakazo/contracts";
 import {
   activeThreadRuns,
+  allThreadViewMessages,
   answerableAskMessageIds,
   dismissableAskMessageIds,
   foldPeerReplies,
   isActive,
   isRunWorking,
+  visibleThreadMessages,
+  visibleThreadOlderCursor,
   workingRoutineName,
 } from "@rakazo/core";
 import type { GroupAvatarMember } from "@rakazo/ui-web";
@@ -13,10 +16,11 @@ import { useCallback, useMemo } from "react";
 import type { ArtifactTarget } from "../../../lib/pages/artifact-open";
 import { FALLBACK_BOT_COLOR } from "./chat-shared";
 import { resolveTranscriptMemberName as groupTranscriptMemberName } from "./transcript-member-name";
+import type { ThreadState } from "./use-thread-state";
 
-/** What the open chat's transcript shows: its snapshot, the runs working in it, and who is who. */
+/** What the open chat's transcript shows: its view, the runs working in it, and who is who. */
 export function useTranscriptView({
-  snapshot,
+  thread,
   inGroup,
   groupId,
   active,
@@ -25,7 +29,7 @@ export function useTranscriptView({
   archivedBots,
   meId,
 }: {
-  snapshot: ThreadSnapshot | null;
+  thread: Pick<ThreadState, "view" | "leaveHistory">;
   inGroup: boolean;
   groupId: string | undefined;
   active: Bot | undefined;
@@ -34,26 +38,38 @@ export function useTranscriptView({
   archivedBots: Bot[];
   meId: string | undefined;
 }) {
-  const activeSnapshot = inGroup
-    ? snapshot?.groupId === groupId
-      ? snapshot
+  const { view, leaveHistory } = thread;
+  const activeView = inGroup
+    ? view?.live.groupId === groupId
+      ? view
       : null
-    : snapshot?.botId === active?.id
-      ? snapshot
+    : view?.live.botId === active?.id
+      ? view
       : null;
+  const activeSnapshot = activeView?.live ?? null;
+  const viewingHistory = Boolean(activeView?.jumpedWindow);
   const currentRuns = activeThreadRuns(activeSnapshot);
+  const displayedMessages = useMemo(() => visibleThreadMessages(activeView), [activeView]);
+  const allMessages = useMemo(() => allThreadViewMessages(activeView), [activeView]);
+  const askSnapshot = useMemo(
+    () =>
+      activeSnapshot && viewingHistory
+        ? { ...activeSnapshot, messages: [...allMessages] }
+        : activeSnapshot,
+    [activeSnapshot, allMessages, viewingHistory],
+  );
   const answerableAskIds = useMemo(
-    () => answerableAskMessageIds(activeSnapshot, meId),
-    [activeSnapshot, meId],
+    () => answerableAskMessageIds(askSnapshot, meId),
+    [askSnapshot, meId],
   );
   const dismissableAskIds = useMemo(
-    () => dismissableAskMessageIds(activeSnapshot, meId),
-    [activeSnapshot, meId],
+    () => dismissableAskMessageIds(askSnapshot, meId),
+    [askSnapshot, meId],
   );
   const workingRuns = currentRuns.filter((run) => isRunWorking(run.status));
   const transcript = useMemo(
-    () => foldPeerReplies(activeSnapshot?.messages ?? [], { includePeerReceipts: true }),
-    [activeSnapshot?.messages],
+    () => foldPeerReplies(displayedMessages, { includePeerReceipts: true }),
+    [displayedMessages],
   );
   const artifactTarget = useMemo<ArtifactTarget>(
     () => (inGroup ? { groupId: groupId ?? "" } : { botId: active?.id ?? "" }),
@@ -89,17 +105,21 @@ export function useTranscriptView({
     [archivedBots, bots, transcriptMembers],
   );
   return {
+    activeView,
     activeSnapshot,
     transcript,
     artifactTarget,
     composerRunning: currentRuns.some((run) => isActive(run.status)),
     resolveBot,
     resolveMemberName,
-    /** What the transcript draws from the open chat's snapshot. */
+    /** What the transcript draws from the open chat's view. */
     transcriptProps: {
       transcript,
       artifactTarget,
-      olderCursor: activeSnapshot?.olderCursor ?? null,
+      olderCursor: visibleThreadOlderCursor(activeView),
+      viewingHistory,
+      newerMessages: viewingHistory ? activeView?.live.messages : undefined,
+      onLeaveHistory: leaveHistory,
       answerableAskIds,
       dismissableAskIds,
       running: workingRuns.length > 0,

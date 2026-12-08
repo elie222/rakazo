@@ -78,7 +78,7 @@ export async function answerCard(card: Card, optionId: string, values: readonly 
       store,
       "computer/release",
       { botId, runId: message.runId, reason: optionId },
-      { space: thread.snapshot?.spaceId },
+      { space: thread.view?.live.spaceId },
     );
     thread.settled.set(rowId, takeoverComputerSettledState(optionId));
     return true;
@@ -124,7 +124,7 @@ export async function answerCard(card: Card, optionId: string, values: readonly 
       threadId: card.threadId,
       messageId: message.id,
     };
-    const options = { space: thread.snapshot?.spaceId };
+    const options = { space: thread.view?.live.spaceId };
     if (optionId === APPROVE) await rpc(store, "mcp/assignments/approve", decision, options);
     else await rpc(store, "mcp/assignments/dismiss", decision, options);
     thread.settled.set(rowId, optionId === APPROVE ? "connected" : "dismissed");
@@ -161,7 +161,7 @@ export async function beginCardSignIn(
     const botId = message.botId ?? (card.kind === "bot" ? card.id : "");
     if (!botId) throw new Refusal("This server cannot be assigned without a bot.");
     const approval = { botId, threadId: card.threadId, messageId: message.id };
-    const space = card.thread.snapshot?.spaceId ?? store.get(KEPT.space) ?? "";
+    const space = card.thread.view?.live.spaceId ?? store.get(KEPT.space) ?? "";
     const request = mcpSignInRequest(store, space);
     const begun = await rpc(
       store,

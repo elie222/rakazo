@@ -1,5 +1,4 @@
 import type { ThreadItem } from "@rakazo/core";
-import { threadWindowMessages } from "@rakazo/core";
 import type { ReactElement, ReactNode } from "react";
 import { useMemo } from "react";
 import type { ListRenderItem } from "react-native";
@@ -73,7 +72,7 @@ export function ThreadMessageList({
   showLatest: () => void;
 }) {
   const tokens = mobileTokens();
-  const { showPinnedPage, pinnedTarget, pinnedNewerCursor, behavior, state } = scroll;
+  const { showPinnedPage, pinnedTarget, hasJumpedWindow, behavior, state } = scroll;
   const { jumpTarget } = scroll;
   const { helperViewport } = scroll;
   const mediaViewport = useMemo(
@@ -136,12 +135,12 @@ export function ThreadMessageList({
               {...mediaHandlers}
             >
               {loadEarlierControl}
-              {threadWindowMessages(visibleMessages, pinnedNewerCursor).map((message, index) =>
+              {visibleMessages.map((message, index) =>
                 renderMessageRow(message, { enableJump: true, index }),
               )}
-              {pinnedNewerCursor === null ? failedSendBubbles : null}
+              {!hasJumpedWindow ? failedSendBubbles : null}
               {errorNotice}
-              {pinnedNewerCursor === null ? (
+              {!hasJumpedWindow ? (
                 workingFooter
               ) : loadingNewer ? (
                 <ActivityIndicator color={tokens.mutedForeground} style={{ marginVertical: 12 }} />

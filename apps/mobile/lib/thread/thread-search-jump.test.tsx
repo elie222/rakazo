@@ -1,17 +1,19 @@
 // @vitest-environment jsdom
 
 import type { ThreadScrollState } from "@rakazo/core";
-import { openThreadWindow, withLiveStreamingProgress } from "@rakazo/core";
+import { createThreadView, openJumpedWindow, withLiveStreamingProgress } from "@rakazo/core";
+import { deferred, flush } from "@rakazo/core/test-async";
 import { act, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { describe, expect, it, vi } from "vitest";
 import { rpc } from "../api/api";
 import type { MobileSnapshot } from "../api/mobile-types";
 import { ThreadScrollBehavior } from "./scroll/thread-scroll";
+import type { MobileThreadView } from "./thread-history";
 import { ThreadJumpAnchor } from "./thread-jump";
 import { reconcileVisibleThreadSnapshot } from "./thread-snapshot";
-import type { PinnedThreadWindow } from "./thread-window";
-import { applyThreadMessageJump } from "./thread-window";
+import type { PinnedScrollTarget } from "./thread-window";
+import { applyThreadMessageJump, showLatestThread } from "./thread-window";
 
 vi.mock("../api/api", () => ({ rpc: vi.fn() }));
 vi.mock("../api/verified-scope", () => ({ isVerifiedScopeCurrent: () => true }));
@@ -25,13 +27,16 @@ function mountJumpProbe(latest: MobileSnapshot, page: unknown, targetKey: "botId
   );
   const probe = {
     jump: undefined as unknown as (target: JumpTarget) => Promise<void>,
+    showLatest: undefined as unknown as () => void,
+    view: null as MobileThreadView | null,
     snapshot: null as MobileSnapshot | null,
     expandedPeerMarkers: new Set<string>() as ReadonlySet<string>,
     anchor: new ThreadJumpAnchor(),
   };
 
   function Probe() {
-    const [snap, setSnap] = useState<MobileSnapshot | null>(latest);
+    const initialView = createThreadView(latest, "live");
+    const [view, setView] = useState<MobileThreadView | null>(initialView);
     const [expandedPeerMarkers, setExpandedPeerMarkers] = useState<ReadonlySet<string>>(
       () => new Set(),
     );
@@ -39,40 +44,59 @@ function mountJumpProbe(latest: MobileSnapshot, page: unknown, targetKey: "botId
       detached: false,
       unread: false,
     });
-    const pinnedAroundRef = useRef<PinnedThreadWindow | null>(null);
+    const pinnedScrollTarget = useRef<PinnedScrollTarget | null>(null);
     const jumpScrollTarget = useRef<string | null>(null);
-    const snapRef = useRef<MobileSnapshot | null>(latest);
+    const viewRef = useRef<MobileThreadView | null>(initialView);
+    const historyEpoch = useRef(0);
+    const jumpGeneration = useRef(0);
     const jump = {
-      pinnedAroundRef,
+      pinnedScrollTarget,
       jumpScrollTarget,
       jumpAnchor: useRef(probe.anchor),
       joinPinnedAfterLayout: useRef<number | null>(null),
-      expandedHistoryThread: useRef<string | null>(null),
       scrollBehavior: useRef(new ThreadScrollBehavior()),
-      snapRef,
+      viewRef,
       setThreadScrollState,
       // As the screen commits: an equal snapshot keeps the one already on screen.
-      commitSnap: (next: MobileSnapshot | null) => {
-        snapRef.current = next;
-        const visible = withLiveStreamingProgress(next, false);
-        setSnap((previous) => reconcileVisibleThreadSnapshot(previous, visible));
+      commitView: (next: MobileThreadView | null) => {
+        viewRef.current = next;
+        if (!next) {
+          setView(null);
+          return;
+        }
+        const visible = withLiveStreamingProgress(next.live, false) ?? next.live;
+        setView((previous) => {
+          const reconciled =
+            reconcileVisibleThreadSnapshot(previous?.live ?? null, visible) ?? visible;
+          if (
+            previous &&
+            previous.live === reconciled &&
+            previous.source === next.source &&
+            previous.expandedHistory === next.expandedHistory &&
+            previous.jumpedWindow === next.jumpedWindow
+          ) {
+            return previous;
+          }
+          return { ...next, live: reconciled };
+        });
       },
-      historyEpoch: useRef(0),
-      jumpGeneration: useRef(0),
+      historyEpoch,
+      jumpGeneration,
       activeBotId: useRef(targetKey === "botId" ? "target-1" : undefined),
       activeGroupId: useRef(targetKey === "groupId" ? "target-1" : undefined),
       newerLoadFailed: useRef(false),
       pinnedScrollMetrics: useRef({ offset: 0, viewport: 0, content: 0 }),
       snapshotOrigin: useRef(null),
       setExpandedPeerMarkers,
-      setShowingSaved: vi.fn(),
     };
     probe.jump = (target) => applyThreadMessageJump(jump, target);
-    probe.snapshot = snap;
+    probe.showLatest = () => showLatestThread(jump);
+    probe.view = view;
+    probe.snapshot = view?.live ?? null;
     probe.expandedPeerMarkers = expandedPeerMarkers;
     return (
       <div
-        data-list={pinnedAroundRef.current ? "pinned" : "live"}
+        data-list={pinnedScrollTarget.current ? "pinned" : "live"}
         data-target={jumpScrollTarget.current}
       />
     );
@@ -113,9 +137,9 @@ describe("mobile search jump", () => {
         olderCursor: latest.olderCursor,
         messages: structuredClone(latest.messages),
       };
-      const opened = openThreadWindow(latest, page);
-      expect(opened.newerCursor).toBeNull();
-      expect(reconcileVisibleThreadSnapshot(latest, opened.snapshot)).toBe(latest);
+      const opened = openJumpedWindow(createThreadView(latest, "live"), page);
+      expect(opened.jumpedWindow).toBeNull();
+      expect(reconcileVisibleThreadSnapshot(latest, opened.live)).toBe(latest);
       const { probe, container, unmount } = mountJumpProbe(latest, page, targetKey);
       try {
         expect(container.querySelector('[data-list="live"]')).not.toBeNull();
@@ -179,6 +203,122 @@ describe("mobile search jump", () => {
       );
     } finally {
       unmount();
+    }
+  });
+
+  it("preserves newer live state on stale get and lets showLatestThread cancel an in-flight jump", async () => {
+    const newerLive: MobileSnapshot = {
+      threadId: "thread-1",
+      cursor: 8,
+      olderCursor: 10,
+      run: null,
+      messages: [
+        { id: "m10", seq: 10, role: "user", blocks: [{ kind: "text", text: "10" }] },
+        { id: "m11", seq: 11, role: "bot", blocks: [{ kind: "text", text: "11" }] },
+      ],
+    };
+    const staleSnap: MobileSnapshot = {
+      ...newerLive,
+      cursor: 4,
+      messages: [newerLive.messages[0]!],
+    };
+    const jumpedPage = {
+      threadId: "thread-1",
+      olderCursor: 1,
+      coveredThroughSeq: 3,
+      messages: [{ id: "m2", seq: 2, role: "user", blocks: [{ kind: "text", text: "2" }] }],
+    };
+    const { probe, container, unmount } = mountJumpProbe(newerLive, jumpedPage, "botId");
+    try {
+      vi.mocked(rpc).mockImplementation(
+        async (method) => (method === "threads/get" ? staleSnap : jumpedPage) as never,
+      );
+      await act(() => probe.jump({ botId: "target-1", messageId: "m2" }));
+      expect(probe.snapshot).toBe(newerLive);
+      expect(probe.view?.jumpedWindow?.messages.map((m) => m.id)).toEqual(["m2"]);
+
+      // Leaving to latest resets the jumped window and cancels any in-flight jump.
+      act(() => probe.showLatest());
+      expect(container.querySelector('[data-list="live"]')).not.toBeNull();
+      const pendingPage = deferred<unknown>();
+      vi.mocked(rpc).mockImplementation(
+        async (method) => (method === "threads/get" ? staleSnap : pendingPage.promise) as never,
+      );
+      let inFlight!: Promise<void>;
+      act(() => {
+        inFlight = probe.jump({ botId: "target-1", messageId: "m2" });
+      });
+      await act(flush);
+      act(() => probe.showLatest());
+      pendingPage.resolve(jumpedPage);
+      await act(() => inFlight);
+      expect(container.querySelector('[data-list="live"]')).not.toBeNull();
+      expect(probe.view?.jumpedWindow).toBeNull();
+    } finally {
+      unmount();
+    }
+  });
+
+  it("retries snapshot read once when around page is ahead of snapshot, and avoids pinning if still missing", async () => {
+    const olderSnap: MobileSnapshot = {
+      threadId: "thread-1",
+      cursor: 2,
+      olderCursor: null,
+      run: null,
+      messages: [
+        { id: "m1", seq: 1, role: "user", blocks: [{ kind: "text", text: "1" }] },
+        { id: "m2", seq: 2, role: "bot", blocks: [{ kind: "text", text: "2" }] },
+      ],
+    };
+    const caughtUpSnap: MobileSnapshot = {
+      threadId: "thread-1",
+      cursor: 12,
+      olderCursor: 10,
+      run: null,
+      messages: [
+        { id: "m10", seq: 10, role: "user", blocks: [{ kind: "text", text: "10" }] },
+        { id: "m11", seq: 11, role: "bot", blocks: [{ kind: "text", text: "11" }] },
+      ],
+    };
+    const aheadPage = {
+      threadId: "thread-1",
+      olderCursor: 10,
+      coveredThroughSeq: 11,
+      messages: [{ id: "m10", seq: 10, role: "user", blocks: [{ kind: "text", text: "10" }] }],
+    };
+
+    const first = mountJumpProbe(olderSnap, aheadPage, "botId");
+    try {
+      let getCount = 0;
+      vi.mocked(rpc).mockImplementation(async (method) => {
+        if (method === "threads/get") return (getCount++ === 0 ? olderSnap : caughtUpSnap) as never;
+        return aheadPage as never;
+      });
+      await act(() => first.probe.jump({ botId: "target-1", messageId: "m10" }));
+      expect(getCount).toBe(2);
+      expect(
+        first.container.querySelector('[data-list="pinned"]')?.getAttribute("data-target"),
+      ).toBe("m10");
+    } finally {
+      first.unmount();
+    }
+
+    const second = mountJumpProbe(olderSnap, aheadPage, "botId");
+    try {
+      let getCount = 0;
+      vi.mocked(rpc).mockImplementation(async (method) => {
+        if (method === "threads/get") {
+          getCount += 1;
+          return olderSnap as never;
+        }
+        return aheadPage as never;
+      });
+      await act(() => second.probe.jump({ botId: "target-1", messageId: "m10" }));
+      expect(getCount).toBe(2);
+      expect(second.container.querySelector('[data-list="live"]')).not.toBeNull();
+      expect(second.container.querySelector('[data-list="pinned"]')).toBeNull();
+    } finally {
+      second.unmount();
     }
   });
 });

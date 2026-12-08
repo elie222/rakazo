@@ -1,20 +1,31 @@
 import type {
   ComputerStatus,
   ProductEvent,
+  RunTrigger,
   ThreadMessage,
   ThreadSnapshot,
 } from "@rakazo/contracts";
 import { describe, expect, it } from "vitest";
 import { answerableAskMessageIds, dismissableAskMessageIds } from "../asks/answerable-ask.js";
 import { projectMessages, withLiveStreamingProgress } from "../messages/events.js";
-import { prependThreadHistoryPage, recordThreadImageSkips } from "../messages/message-pages.js";
+import {
+  applyCachedSnapshot,
+  createThreadView,
+  openJumpedWindow,
+  prependJumpedOlderPage,
+  prependThreadHistoryPage,
+  recordThreadImageSkips,
+} from "../messages/message-pages.js";
+import { BACKGROUND_HELPER_TRIGGER } from "../runs/run-state.js";
 import type { LiveThreadMessage, LiveThreadSnapshot } from "./thread-snapshot-events.js";
 import {
   activeThreadRuns,
+  applyEventToThreadView,
   applyThreadSendReceipt,
   isThreadSnapshotEvent,
   mergeThreadSnapshot,
   reconcileRefreshedThread,
+  reconcileRefreshedThreadView,
   reduceThreadSnapshot,
 } from "./thread-snapshot-events.js";
 
@@ -2540,6 +2551,103 @@ describe("thread event reduction from sparse live events", () => {
       } as never,
     );
     expect(view?.messages[0]?.threadId).toBe("chat");
+  });
+
+  it("preserves active progress and settles background helper runs on non-live thread.message.updated", () => {
+    const helperRun = {
+      id: "helper-run",
+      botId: "bot-1",
+      threadId: "thread-1",
+      taskId: "helper-run",
+      status: "waiting_input" as const,
+      trigger: BACKGROUND_HELPER_TRIGGER as RunTrigger,
+    };
+    const live = {
+      ...liveSnapshot(
+        [
+          liveMessage("m-20", [{ kind: "text", text: "latest" }], 20),
+          {
+            ...liveMessage("progress:run-1", [{ kind: "progress", text: "streaming" }]),
+            runId: "run-1",
+          },
+        ],
+        20,
+      ),
+      cursor: 20,
+      run: helperRun,
+      activeRuns: [helperRun],
+    };
+    const jumped = openJumpedWindow(
+      createThreadView(live, "live"),
+      {
+        threadId: "thread-1",
+        olderCursor: null,
+        messages: [
+          {
+            ...liveMessage("m-5", [{ kind: "ask", text: "Allow?", status: "pending" }], 5),
+            runId: "helper-run",
+          },
+        ],
+      },
+      5,
+    );
+    // Same-runId progress must NOT be stripped by an update to a non-live message
+    const afterUpdate = applyEventToThreadView(jumped, {
+      type: "thread.message.updated",
+      threadId: "thread-1",
+      seq: 21,
+      runId: "run-1",
+      payload: {
+        messageId: "m-5",
+        role: "bot",
+        blocks: [{ kind: "text", text: "updated card" }],
+      },
+    });
+    expect(afterUpdate.live.messages.map((m) => m.id)).toEqual(["m-20", "progress:run-1"]);
+    expect(afterUpdate.jumpedWindow?.messages[0]?.blocks).toEqual([
+      { kind: "text", text: "updated card" },
+    ]);
+
+    // Answering the helper ask in jumpedWindow without event.runId settles the helper run
+    const afterAnswer = applyEventToThreadView(jumped, {
+      type: "thread.message.updated",
+      threadId: "thread-1",
+      seq: 22,
+      payload: {
+        messageId: "m-5",
+        role: "bot",
+        blocks: [{ kind: "ask", text: "Allow?", status: "answered" }],
+      },
+    });
+    expect(afterAnswer.live.messages.map((m) => m.id)).toEqual(["m-20", "progress:run-1"]);
+    expect(afterAnswer.live.run).toBeNull();
+    expect(afterAnswer.live.activeRuns).toEqual([]);
+  });
+
+  it("preserves expanded history when reconcileRefreshedThreadView promotes a cached view to live", () => {
+    const cached = applyCachedSnapshot(
+      null,
+      liveSnapshot([liveMessage("m-10", [{ kind: "text", text: "ten" }], 10)], 10),
+    );
+    const expanded = prependJumpedOlderPage(cached, {
+      threadId: "thread-1",
+      messages: [liveMessage("m-9", [{ kind: "text", text: "nine" }], 9)],
+      olderCursor: null,
+    });
+    const fresh = {
+      ...liveSnapshot(
+        [
+          liveMessage("m-10", [{ kind: "text", text: "ten" }], 10),
+          liveMessage("m-11", [{ kind: "text", text: "eleven" }], 11),
+        ],
+        10,
+      ),
+      cursor: 1,
+    };
+    const reconciled = reconcileRefreshedThreadView(expanded, fresh, null, true);
+    expect(reconciled.view.source).toBe("live");
+    expect(reconciled.view.expandedHistory).toBe(true);
+    expect(reconciled.view.live.messages.map((m) => m.id)).toEqual(["m-9", "m-10", "m-11"]);
   });
 });
 

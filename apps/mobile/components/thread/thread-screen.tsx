@@ -2,6 +2,7 @@ import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import type { AgentSkillCatalogEntry } from "@rakazo/contracts";
 import {
+  allThreadViewMessages,
   buildComposerMentionOptions,
   chatUserBubbleColors,
   isRunWaitingOnUser,
@@ -12,6 +13,8 @@ import {
   newClientId,
   newestPageCards,
   displayName as safeDisplayName,
+  visibleThreadMessages,
+  visibleThreadOlderCursor,
   workingRoutineName,
 } from "@rakazo/core";
 import { cronLabels } from "@rakazo/i18n/cron";
@@ -207,7 +210,7 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
   // Refresh chat preferences and model availability on focus and when the app returns.
   const uploadConfig = useScreenQuery(rpcQuery("me")).data;
   const history = useThreadSnapshot(uploadConfig?.chatPreferences?.streamReplies);
-  const { snap, composingBots, showingSaved } = history;
+  const { view, snap, composingBots, showingSaved } = history;
   const needsModel = uploadConfig?.needsModel;
 
   const {
@@ -250,11 +253,18 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
   const feedback = useThreadFeedback(threadKey, newClientId, echoed);
   const { error, setError } = feedback;
   const [selectableText, setSelectableText] = useState<string | null>(null);
-  const transcript = useThreadTranscript(snap?.messages, inGroup);
+  const displayedMessages = useMemo(() => visibleThreadMessages(view), [view]);
+  const allMessages = useMemo(() => allThreadViewMessages(view), [view]);
+  const olderCursor = visibleThreadOlderCursor(view);
+  const transcript = useThreadTranscript(
+    displayedMessages,
+    inGroup,
+    view?.jumpedWindow ? allMessages : undefined,
+  );
   const { reactionView, peerTranscript, setExpandedPeerMarkers } = transcript;
   const visibleMessages = transcript.visibleMessages;
   const selection = useThreadSelection({ threadKey, focused, messages: visibleMessages });
-  const newestPages = useMemo(() => newestPageCards(visibleMessages), [visibleMessages]);
+  const newestPages = useMemo(() => newestPageCards(allMessages), [allMessages]);
   const latestMessage = latestArrivalMessage(reactionView.visibleMessages, peerTranscript.markerOf);
   // The group's members in its order, once the chat or its group list has loaded them; the
   // title seats the inbox's copy until then.
@@ -312,7 +322,7 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
       ? snap.run?.status
       : (titleBot?.threadStatus ?? snap?.run?.status);
   // Only reply text being written replaces the footer; earlier sentences above a tool call don't.
-  const hasLiveProgress = visibleMessages.some(
+  const hasLiveProgress = (snap?.messages ?? []).some(
     (message) => message.id.startsWith("progress:") && liveMessageComposing(message.blocks),
   );
   const activityLine = liveActivityLine(snap?.messages ?? []);
@@ -563,6 +573,8 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
 
   const { liveItems, renderMessageRow, renderItem } = useThreadRows({
     snap,
+    allMessages,
+    olderCursor,
     userId,
     transcript,
     rowActions,
@@ -619,7 +631,7 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
   );
 
   const loadEarlierControl =
-    snap?.olderCursor != null ? (
+    olderCursor != null ? (
       <LoadEarlierButton
         loading={paging.loadingOlder}
         onPress={() => void paging.loadOlderMessages()}
@@ -638,7 +650,7 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
   ));
 
   // Fetch failures stay visible at either paging edge; provider recovery belongs to the live end.
-  const visibleRunError = liveEndRunError(normalizedRunError, scroll.pinnedNewerCursor);
+  const visibleRunError = liveEndRunError(normalizedRunError, scroll.hasJumpedWindow);
   const visibleRetry = visibleRunError && !readOnly ? retry : null;
   const errorNotice = (
     <ThreadErrorNotice

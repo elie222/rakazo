@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { createThreadView } from "@rakazo/core";
 import { deferred } from "@rakazo/core/test-async";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -12,9 +13,6 @@ import { useThreadPaging } from "./thread-paging";
 
 vi.mock("../api/api", () => ({
   rpc: vi.fn(),
-}));
-vi.mock("../api/mobile-types", () => ({
-  prependMobileMessagePage: vi.fn(),
 }));
 vi.mock("../api/user-error", () => ({
   errorText: (_error: unknown, fallback: string) => fallback,
@@ -43,7 +41,7 @@ function mount() {
     const history = useThreadSnapshot();
     const paging = useThreadPaging({
       history,
-      scroll: {} as ThreadListScroll,
+      scroll: { hasJumpedWindow: false } as ThreadListScroll,
       botId,
       visibleMessages: [],
       anchor: 0,
@@ -57,7 +55,7 @@ function mount() {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const root = createRoot(document.createElement("div"));
   act(() => root.render(<Probe />));
-  act(() => probe.history.commitSnap(snapshot));
+  act(() => probe.history.commitView(createThreadView(snapshot, "live")));
   return {
     probe,
     setError,
@@ -66,7 +64,7 @@ function mount() {
         botId = "bot-2";
         // The live thread switch invalidates pending history before committing its snapshot.
         probe.history.historyEpoch.current += 1;
-        probe.history.commitSnap({ ...snapshot, threadId: "thread-2" });
+        probe.history.commitView(createThreadView({ ...snapshot, threadId: "thread-2" }, "live"));
         root.render(<Probe />);
       });
     },
@@ -102,7 +100,7 @@ describe("mobile older message paging", () => {
       expect(probe.paging.loadingOlder).toBe(false);
       expect(probe.history.loadingOlderContent.current).toBe(false);
 
-      act(() => probe.history.commitSnap(snapshot));
+      act(() => probe.history.commitView(createThreadView(snapshot, "live")));
       act(() => {
         pending = probe.paging.loadOlderMessages();
       });
@@ -149,10 +147,9 @@ describe("mobile older message paging", () => {
         pending = probe.paging.loadOlderMessages();
       });
       act(() => {
-        probe.history.pinnedAroundRef.current = {
+        probe.history.pinnedScrollTarget.current = {
           messageId: "other",
           threadId: "thread-1",
-          newerCursor: null,
         };
       });
       await act(async () => {
