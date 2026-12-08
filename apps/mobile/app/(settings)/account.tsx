@@ -8,6 +8,7 @@ import type {
   WorkspaceAppId,
 } from "@rakazo/contracts";
 import {
+  CHANGELOG_URL,
   enabledWorkspaceApps,
   modelCreditsUsd,
   parseLabs,
@@ -54,6 +55,7 @@ import { dateLocaleForUi, useUiLocale } from "../../lib/i18n/i18n";
 import { useSideInsets } from "../../lib/layout/side-insets";
 import { native, useMobileTokens, useThemedStyles } from "../../lib/native/native";
 import { formatUpdateLabel, getAppVersionInfo } from "../../lib/platform/app-version";
+import { openExternalUrl } from "../../lib/platform/open-url";
 import { openWriteReview, writeReviewUrl } from "../../lib/platform/store-review";
 import { openStoreListing, useStoreUpdateAvailable } from "../../lib/platform/store-update";
 import { useSave } from "../../lib/query/query";
@@ -530,26 +532,30 @@ export default function Account() {
           </SettingsGroup>
         ) : null}
 
-        {writeReviewUrl() || selfHosted() ? (
-          <SettingsGroup>
-            {selfHosted() ? (
-              <SettingsRow
-                accessibilityRole="button"
-                leading={icon({ ios: "heart", android: "heart-outline" })}
-                title={t`Support Rakazo`}
-                onPress={showSelfHostedSupport}
-              />
-            ) : null}
-            {writeReviewUrl() ? (
-              <SettingsRow
-                accessibilityRole="button"
-                leading={icon({ ios: "star", android: "star-outline" })}
-                title={t`Rate Rakazo`}
-                onPress={openWriteReview}
-              />
-            ) : null}
-          </SettingsGroup>
-        ) : null}
+        <SettingsGroup>
+          <SettingsRow
+            accessibilityRole="button"
+            leading={icon({ ios: "clock.arrow.circlepath", android: "time-outline" })}
+            title={t`Changelog`}
+            onPress={() => void openExternalUrl(CHANGELOG_URL)}
+          />
+          {selfHosted() ? (
+            <SettingsRow
+              accessibilityRole="button"
+              leading={icon({ ios: "heart", android: "heart-outline" })}
+              title={t`Support Rakazo`}
+              onPress={showSelfHostedSupport}
+            />
+          ) : null}
+          {writeReviewUrl() ? (
+            <SettingsRow
+              accessibilityRole="button"
+              leading={icon({ ios: "star", android: "star-outline" })}
+              title={t`Rate Rakazo`}
+              onPress={openWriteReview}
+            />
+          ) : null}
+        </SettingsGroup>
 
         <View style={styles.section}>
           <NativeActionButton
