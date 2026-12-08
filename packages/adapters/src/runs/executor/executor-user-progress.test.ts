@@ -2062,14 +2062,38 @@ describe("a stray NO_RESPONSE on runs that must reply", () => {
     },
   );
 
-  it("leaves a sentinel-only user reply as it is today", async () => {
-    const { finalizeRun } = await runTurn("", false, undefined, [], "fyi", {
+  it.each(["user", "follow_up", "helper_result"] as const)(
+    "never persists or streams a bare NO_RESPONSE sentinel on %s runs",
+    async (trigger) => {
+      const { finalizeRun, append } = await runTurn("", false, undefined, [], "fyi", {
+        trigger,
+        runtimeEvents: [
+          { type: "text", text: "NO_RESPONSE" },
+          { type: "done", text: "NO_RESPONSE" },
+        ],
+      });
+      expect(savedText(finalizeRun)).not.toContain("NO_RESPONSE");
+      expect(
+        append.mock.calls.filter(
+          ([event]) =>
+            event.type === "thread.progress" && JSON.stringify(event).includes("NO_RESPONSE"),
+        ),
+      ).toEqual([]);
+    },
+  );
+
+  it("drops a trailing bare NO_RESPONSE with no extra bubble after a mid-turn message", async () => {
+    const { finalizeRun } = await runTurn("", false, "", [], "fyi", {
+      trigger: "helper_result",
+      priorProgressText: "All three summaries are ready.",
       runtimeEvents: [
         { type: "text", text: "NO_RESPONSE" },
         { type: "done", text: "NO_RESPONSE" },
       ],
     });
-    expect(savedText(finalizeRun)).toBe("NO_RESPONSE");
+    expect(finalizeRun).toHaveBeenCalledWith(
+      expect.objectContaining({ outcome: "completed", blocks: [] }),
+    );
   });
 });
 
