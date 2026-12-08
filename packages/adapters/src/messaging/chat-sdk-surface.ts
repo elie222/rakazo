@@ -143,6 +143,11 @@ export interface MessagingPlatform extends MessagingPlatformDescriptor {
   departures?: (raw: unknown) => { addresses: string[]; botLeft: boolean } | undefined;
   channelName?: (raw: unknown) => string | null;
   /**
+   * Looks up a group conversation's name when its raw payload carries none (Slack events name
+   * only the channel id). `threadId` is the adapter's own.
+   */
+  fetchChannelName?: (threadId: string) => Promise<string | null>;
+  /**
    * Group-shaped raw payloads this platform still refuses (Telegram broadcast
    * channel posts, which are not group conversations). Omitted by platforms
    * that take every group message.
@@ -241,8 +246,12 @@ export class ChatSdkMessagingSurface implements MessagingSurface {
           }
         }
         await fillAttachmentSizes(platform, message);
-        const event = this.toInbound(mounted, thread.id, thread.isDM, message);
-        if (!event) return;
+        const inbound = this.toInbound(mounted, thread.id, thread.isDM, message);
+        if (!inbound) return;
+        const event =
+          inbound.isDirect || inbound.channelName
+            ? inbound
+            : { ...inbound, channelName: await lookUpChannelName(platform, thread.id) };
         try {
           await this.sink?.(event);
         } catch (error) {
@@ -627,6 +636,24 @@ function attachmentMessage(
     };
   }
   return { markdown: body, files: [{ data, filename: file.name, mimeType: file.mimeType }] };
+}
+
+/** Time the platform has to name a group conversation, within its webhook. */
+const CHANNEL_NAME_LOOKUP_MS = 1_000;
+
+/** A group conversation's name from the platform, or null when it is slow, fails or has none. */
+async function lookUpChannelName(
+  platform: MessagingPlatform,
+  threadId: string,
+): Promise<string | null> {
+  const lookup = platform.fetchChannelName;
+  if (!lookup) return null;
+  const signal = deadlineSignal(CHANNEL_NAME_LOOKUP_MS);
+  const name = await bestEffort(
+    "look up a group conversation's name",
+    withAbort(lookup(threadId), signal),
+  );
+  return name ?? null;
 }
 
 /** Time the platform has to tell a message's file sizes, within its webhook. */
