@@ -834,6 +834,8 @@ export function planActionGate(input: {
    * computer). Only the approval model checks it.
    */
   reviewOnly?: boolean;
+  /** A memory or skill save that outside content may have steered. */
+  savedContextWrite?: boolean;
   checkerConfigured: boolean;
   /** A fetch to a site the run was not given (see outboundSiteGate). */
   newDestination?: boolean;
@@ -853,7 +855,11 @@ export function planActionGate(input: {
   if (input.newDestination) return review;
   if (input.resolved.source === "always_allow") return "allow";
   if (input.consequential) return review;
-  return input.reviewOnly && review === "judge" ? "judge" : "allow";
+  if (input.reviewOnly && review === "judge") return "judge";
+  // Auto without a reviewer has no one to check a save outside content may have steered, so the
+  // owner decides rather than letting the text persist unreviewed.
+  if (input.savedContextWrite && input.mode === "auto") return "ask";
+  return "allow";
 }
 
 /** Map a judge outcome onto ask/allow. Errors fail closed on consequential tools. */

@@ -521,6 +521,25 @@ describe("planActionGate", () => {
     }
   });
 
+  it("asks in Auto without a reviewer before a save outside content may have steered", () => {
+    expect(
+      gate("auto", {
+        reviewOnly: true,
+        savedContextWrite: true,
+        checkerConfigured: false,
+        consequential: false,
+      }),
+    ).toBe("ask");
+    expect(
+      gate("auto", {
+        reviewOnly: true,
+        savedContextWrite: true,
+        checkerConfigured: true,
+        consequential: false,
+      }),
+    ).toBe("judge");
+  });
+
   it("refuses a blocked action in every mode, even one a person must approve", () => {
     for (const mode of ["never", "auto", "ask"] as const) {
       expect(gate(mode, { resolved: blocked })).toBe("deny");

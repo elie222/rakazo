@@ -453,6 +453,7 @@ export async function gateToolCall(
               (!ctx.source.ownerStartedRun || (await isRunTainted(ctx))))),
         consequential: requiresApprovalByDefault,
         reviewOnly,
+        savedContextWrite: savedContextWriteReviewed,
         checkerConfigured,
         newDestination: siteGate === "new",
         purchase: paying,
