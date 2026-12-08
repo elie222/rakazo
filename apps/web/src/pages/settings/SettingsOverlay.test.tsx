@@ -6,14 +6,6 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
 
-vi.mock("@lingui/react/macro", () => ({
-  useLingui: () => ({
-    t: (strings: TemplateStringsArray, ...values: unknown[]) =>
-      strings.reduce((text, part, index) => `${text}${values[index - 1] ?? ""}${part}`),
-    i18n: { locale: "en" },
-  }),
-}));
-
 vi.mock("@rakazo/ui-web", () => ({
   Button: ({ children, ...props }: React.ComponentProps<"button">) => (
     <button type="button" {...props}>
@@ -38,7 +30,6 @@ vi.mock("@rakazo/ui-web", () => ({
 vi.mock("./AccountSettingsOverlay", () => ({
   ComputerSettingsPanel: ({ children }: { children?: ReactNode }) => <>{children}</>,
   GeneralSettingsPanels: () => null,
-  UpdatesSettingsPanel: () => null,
 }));
 
 vi.mock("./UsageSettingsPanel", () => ({ UsageSettingsPanel: () => null }));

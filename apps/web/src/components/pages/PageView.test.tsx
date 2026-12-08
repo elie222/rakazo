@@ -1,6 +1,5 @@
 // @vitest-environment jsdom
 
-import type { ReactNode } from "react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
@@ -8,10 +7,6 @@ import { PageView } from "./PageView";
 
 const frame = vi.hoisted(() => ({ drawn: undefined as (() => void) | undefined }));
 
-vi.mock("@lingui/react/macro", () => ({
-  useLingui: () => ({ i18n: { locale: "en" }, t: String.raw }),
-  Trans: ({ children }: { children: ReactNode }) => children,
-}));
 vi.mock("./PageFrame", () => ({
   PageFrame: ({ onHeight }: { onHeight: () => void }) => {
     frame.drawn = onHeight;

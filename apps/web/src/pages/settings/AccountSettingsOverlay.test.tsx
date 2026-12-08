@@ -11,14 +11,6 @@ import { MemoryRouter } from "react-router-dom";
 import { afterEach, expect, it, vi } from "vitest";
 import { createQueryRoot as createRoot } from "../../lib/query/query-root.test-support";
 
-vi.mock("@lingui/react/macro", () => ({
-  useLingui: () => ({
-    t: (strings: TemplateStringsArray) => strings.join(""),
-    i18n: { locale: "en" },
-  }),
-  Trans: ({ children }: { children: ReactNode }) => children,
-}));
-
 vi.mock("@rakazo/ui-web", async (importOriginal) => ({
   BotAvatar: () => null,
   Button: ({ children, ...props }: React.ComponentProps<"button">) => (
@@ -141,10 +133,6 @@ vi.mock("../../lib/auth/auth", () => ({
 vi.mock("../../lib/locale/i18n", () => ({
   getActiveUiLocale: () => "en",
   setUiLocale: (locale: string) => Promise.resolve(locale),
-}));
-vi.mock("../../lib/preferences/ui-appearance", () => ({
-  getUiAppearancePreference: () => "system",
-  setUiAppearance: vi.fn(),
 }));
 
 import { authClient } from "../../lib/auth/auth";

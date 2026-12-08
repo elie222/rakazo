@@ -1,7 +1,10 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { IntegrationCatalogSurface, McpSourcePreset } from "@rakazo/contracts";
 import { Button, Field, FieldDescription, FieldLabel, Input, OptionSelect } from "@rakazo/ui-web";
+import { Disclosure } from "@rakazo/ui-web/components/ui/disclosure";
 import { useState } from "react";
+import { McpRedirectUriField } from "../../components/integrations/McpOAuthClientSetup";
+import { mcpOAuthRedirectUri } from "../../lib/integrations/mcp-connect";
 import { ViewTitle } from "./parts";
 
 export type SourceKind = "mcp" | "api" | "graphql";
@@ -20,6 +23,9 @@ export function useSourceForm() {
   const [credential, setCredential] = useState("");
   const [authType, setAuthType] = useState<SourceAuth>("bearer");
   const [authName, setAuthName] = useState("x-api-key");
+  const [oauthClientId, setOauthClientId] = useState("");
+  const [oauthClientSecret, setOauthClientSecret] = useState("");
+  const [oauthClientOpen, setOauthClientOpen] = useState(false);
   const [sourceHint, setSourceHint] = useState<string | null>(null);
   const [unreviewed, setUnreviewed] = useState(false);
 
@@ -33,6 +39,9 @@ export function useSourceForm() {
     setCredential("");
     setAuthType(preset?.signIn ? "oauth" : preset ? "bearer" : "none");
     setAuthName("x-api-key");
+    setOauthClientId("");
+    setOauthClientSecret("");
+    setOauthClientOpen(false);
   }
 
   /** A domain search result prefills the form with what it found. */
@@ -49,6 +58,9 @@ export function useSourceForm() {
     setCredential("");
     setAuthType(auth?.type ?? "none");
     setAuthName(auth?.headerName ?? "x-api-key");
+    setOauthClientId("");
+    setOauthClientSecret("");
+    setOauthClientOpen(false);
     setSourceHint(auth?.note ?? null);
     setUnreviewed(true);
   }
@@ -56,6 +68,9 @@ export function useSourceForm() {
   function close() {
     setSourceKind(null);
     setSourceHint(null);
+    setOauthClientId("");
+    setOauthClientSecret("");
+    setOauthClientOpen(false);
   }
 
   return {
@@ -72,6 +87,12 @@ export function useSourceForm() {
     setAuthType,
     authName,
     setAuthName,
+    oauthClientId,
+    setOauthClientId,
+    oauthClientSecret,
+    setOauthClientSecret,
+    oauthClientOpen,
+    setOauthClientOpen,
     sourceHint,
     unreviewed,
     start,
@@ -107,6 +128,12 @@ export function SourceFormView({
     setAuthType,
     authName,
     setAuthName,
+    oauthClientId,
+    setOauthClientId,
+    oauthClientSecret,
+    setOauthClientSecret,
+    oauthClientOpen,
+    setOauthClientOpen,
     sourceHint,
     unreviewed,
   } = form;
@@ -248,6 +275,42 @@ export function SourceFormView({
               )}
             </FieldDescription>
           </Field>
+        ) : null}
+        {custom && sourceKind === "mcp" && oauth ? (
+          <Disclosure
+            open={oauthClientOpen}
+            onOpenChange={setOauthClientOpen}
+            className="group rounded-xl border border-border"
+            summary={<Trans>OAuth client (optional)</Trans>}
+            summaryClassName="w-full flex items-center justify-between px-3 py-2.5 text-body text-foreground"
+          >
+            <div className="space-y-3 border-t border-border p-3">
+              <McpRedirectUriField id="source-oauth-redirect-uri" value={mcpOAuthRedirectUri()} />
+              <Field>
+                <FieldLabel htmlFor="source-oauth-client-id">
+                  <Trans>Client ID</Trans>
+                </FieldLabel>
+                <Input
+                  id="source-oauth-client-id"
+                  autoComplete="off"
+                  value={oauthClientId}
+                  onChange={(event) => setOauthClientId(event.target.value)}
+                />
+              </Field>
+              <Field>
+                <FieldLabel htmlFor="source-oauth-client-secret">
+                  <Trans>Client secret (optional)</Trans>
+                </FieldLabel>
+                <Input
+                  id="source-oauth-client-secret"
+                  type="password"
+                  autoComplete="new-password"
+                  value={oauthClientSecret}
+                  onChange={(event) => setOauthClientSecret(event.target.value)}
+                />
+              </Field>
+            </div>
+          </Disclosure>
         ) : null}
         {sourceHint ? <p className="text-body text-muted-foreground">{sourceHint}</p> : null}
         {sourceError ? (

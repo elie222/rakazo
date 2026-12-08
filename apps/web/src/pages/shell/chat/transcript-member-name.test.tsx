@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import type { ThreadMessage } from "@rakazo/contracts";
 import { foldPeerReplies } from "@rakazo/core";
-import type { ComponentProps, ReactNode, RefObject } from "react";
+import type { ComponentProps, RefObject } from "react";
 import { act } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
@@ -9,14 +9,6 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { rpc } from "../../../lib/query/rpc";
 import { Transcript } from "./transcript";
 import { resolveTranscriptMemberName } from "./transcript-member-name";
-
-const stableT = (strings: TemplateStringsArray, ...values: unknown[]) =>
-  String.raw(strings, ...values);
-
-vi.mock("@lingui/react/macro", () => ({
-  Trans: ({ children }: { children: ReactNode }) => children,
-  useLingui: () => ({ t: stableT }),
-}));
 
 vi.mock("../../../lib/query/rpc", () => ({ rpc: {} }));
 

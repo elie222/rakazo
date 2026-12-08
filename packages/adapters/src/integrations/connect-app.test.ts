@@ -25,6 +25,7 @@ const entry: ConnectionCatalogItem = {
 };
 function fixture(items = [entry]) {
   const tx = {
+    spacePolicy: { findUnique: async () => null },
     $executeRaw: vi.fn(),
     message: {
       findMany: vi.fn(async ({ where }: { where: { runId: string } }) =>
@@ -37,7 +38,10 @@ function fixture(items = [entry]) {
     },
   };
   const deps = {
-    prisma: { $transaction: vi.fn(async (fn) => fn(tx)) },
+    prisma: {
+      spacePolicy: { findUnique: async () => null },
+      $transaction: vi.fn(async (fn) => fn(tx)),
+    },
     events: { notify: vi.fn() },
   } as unknown as Parameters<typeof connectApp>[0];
   const catalog = vi.fn(async () => items);

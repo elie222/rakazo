@@ -636,7 +636,7 @@ describe("approval card arguments", () => {
     expect(block.detail?.split("\n")).toEqual(["…", "ID: 1"]);
   });
 
-  it("keeps entries apart when their unreadable arguments differ", () => {
+  it("shows unreadable batch arguments as written, keeping differing entries apart", () => {
     const block = buildApprovalAskBlock(
       "effect-1",
       "MULTI_EXECUTE",
@@ -644,13 +644,85 @@ describe("approval card arguments", () => {
         tools: [
           { tool_slug: "SEND_NOTE", arguments: "not json" },
           { tool_slug: "SEND_NOTE", arguments: "[1]" },
+          { tool_slug: "SEND_NOTE", arguments: 7 },
         ],
       },
       [],
       { batch: { items: "tools", action: "tool_slug", arguments: "arguments" } },
     );
     if (block.kind !== "ask") throw new Error("expected ask block");
-    expect(block.detail).toBe("Send note\n\nSend note");
+    expect(block.detail?.split("\n\n")).toEqual([
+      "Send note\nArguments (unreadable): not json",
+      "Send note\nArguments (unreadable): [1]",
+      "Send note\nArguments (unreadable): 7",
+    ]);
+  });
+
+  it("shows a batch entry that is not an object as written", () => {
+    const block = buildApprovalAskBlock(
+      "effect-1",
+      "MULTI_EXECUTE",
+      { tools: ["SEND_NOTE to=a@example.test"] },
+      [],
+      { batch: { items: "tools", action: "tool_slug", arguments: "arguments" } },
+    );
+    if (block.kind !== "ask") throw new Error("expected ask block");
+    expect(block.detail?.split("\n")).toEqual([
+      "…",
+      "Arguments (unreadable): SEND_NOTE to=a@example.test",
+    ]);
+  });
+
+  it("treats empty or object batch arguments as readable", () => {
+    const block = buildApprovalAskBlock(
+      "effect-1",
+      "MULTI_EXECUTE",
+      {
+        tools: [
+          { tool_slug: "LIST_NOTES", arguments: "" },
+          { tool_slug: "LIST_NOTES", arguments: "{}" },
+          { tool_slug: "LIST_NOTES", arguments: [] },
+          { tool_slug: "GET_NOTE", arguments: '{"id":"1"}' },
+        ],
+      },
+      [],
+      { batch: { items: "tools", action: "tool_slug", arguments: "arguments" } },
+    );
+    if (block.kind !== "ask") throw new Error("expected ask block");
+    expect(block.detail).not.toContain("unreadable");
+    expect(block.detail).toContain("ID: 1");
+  });
+
+  it.each([
+    ["as written", 'p"ss/word', 'token=p"ss/word'],
+    ["JSON-escaped", 'p"ss/word', '{"token":"p\\"ss/word"'],
+    ["JSON-escaped with escaped slashes", 'p"ss/word', '{"token":"p\\"ss\\/word"'],
+  ])("redacts a secret %s in unreadable batch arguments", (_form, secret, written) => {
+    const block = buildApprovalAskBlock(
+      "effect-1",
+      "MULTI_EXECUTE",
+      { tools: [{ tool_slug: "CALL_API", arguments: written }] },
+      [secret],
+      { batch: { items: "tools", action: "tool_slug", arguments: "arguments" } },
+    );
+    if (block.kind !== "ask") throw new Error("expected ask block");
+    expect(block.detail).toContain("Arguments (unreadable):");
+    expect(block.detail).not.toContain("ss");
+  });
+
+  it("shows the headers a site-sending call will send", () => {
+    const detail = detailOf("paid_request", {
+      url: "https://api.example.test/v1/items",
+      method: "POST",
+      headers: { "x-account": "other-account" },
+      body: "{}",
+    });
+    expect(detail.split("\n")).toEqual([
+      "URL: https://api.example.test/v1/items",
+      "Method: POST",
+      'Headers: {"x-account":"other-account"}',
+      "Body: {}",
+    ]);
   });
 
   it("redacts a secret in a tool name or argument key before rewording it", () => {

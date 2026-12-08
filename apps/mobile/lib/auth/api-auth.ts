@@ -21,9 +21,9 @@ import {
   savePendingSignOut,
   selectedSpaceId,
 } from "../api/api";
-import { clearSpace, revokeServerSession } from "../api/api-server";
+import { clearSpace, revokeParkedSessions, revokeServerSession } from "../api/api-server";
 import { serverHeaders } from "../api/server-headers";
-import { forgetServerSession } from "../api/server-sessions";
+import { currentSessionAccount, forgetServerSession, parkedAccounts } from "../api/server-sessions";
 import {
   clearSessionToken,
   currentSessionGeneration,
@@ -256,11 +256,20 @@ async function replaceSessionAfterPasswordChange(
   }
   await maybeResume();
 }
-export async function signOut() {
+/** `allAccounts` also signs out of every account parked on this device, on every server. */
+export async function signOut(options: { allAccounts?: boolean } = {}) {
   const apiBase = currentApiBase();
   // A save still running reads as no session, and the clear would delete its token once it lands
   // with no record to revoke it: as in a server switch, the sign-out stops and the user retries.
   if (sessionSaveInProgress()) throw new Error(t`Could not clear the local session`);
+  // First, so a failure leaves the session in use signed in, and the person can try again.
+  if (options.allAccounts && !(await revokeParkedSessions()))
+    throw new Error(t`Could not sign out of every account`);
+  // A copy kept for this same account, before a later sign-in to it, is signed out with it.
+  const account = currentSessionAccount(apiBase);
+  const keptCopy = parkedAccounts().some(
+    (entry) => entry.apiBase === apiBase && entry.userId === account?.userId,
+  );
   const generation = currentSessionGeneration();
   const tokenSnapshot = await snapshotSessionToken();
   if (!tokenSnapshot.ok) throw new Error(t`Could not clear the local session`);
@@ -297,12 +306,15 @@ export async function signOut() {
   // A switch that rolled back can leave a copy kept for this server, which launch would sign in with.
   if (!(await revokeServerSession(apiBase, revocation.headers)))
     throw new Error(t`Could not clear the local session`);
+  if (keptCopy && !(await revokeServerSession(apiBase, revocation.headers, account?.userId)))
+    throw new Error(t`Could not clear the local session`);
 }
 export async function deleteAccount(password?: string, token?: string) {
   // No push unregistration: deleting the user removes the registrations on the server,
   // and unregistering first would silently end this device's notifications and calls
   // whenever the deletion is refused (wrong password, throttling, server error).
   const apiBase = currentApiBase();
+  const account = currentSessionAccount(apiBase);
   const { response, body, invalidJson } = await fetchMobileJson<unknown>(
     `${apiBase}/api/auth/delete-user`,
     {
@@ -324,6 +336,8 @@ export async function deleteAccount(password?: string, token?: string) {
   await clearSessionToken();
   await clearSpace();
   await forgetServerSession(apiBase);
+  // A copy kept from an earlier sign-in to the deleted user is dead too.
+  if (account) await forgetServerSession(apiBase, account.userId);
 }
 export async function fetchAccountSecurity(): Promise<AccountSecurity> {
   const { response, body } = await fetchMobileJson<unknown>(

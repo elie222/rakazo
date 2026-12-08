@@ -184,24 +184,29 @@ it("reports a pinned turn whose pending tool is offline as unavailable, not inco
   expect(restoreTurnCheckpointEffects(fixture(), checkpoint("desktop_run"), model)).toBeUndefined();
 });
 
-it("keeps the sites each page tool call read across a pause", async () => {
+it("keeps this routine's staged decisions when the run resumes", async () => {
+  const routineItems = { routineId: "routine", spaceId: "space", botId: "bot", userId: "user" };
   const paused = Object.assign(fixture([tool("browser_act")]), { deps: {}, run: {} });
-  paused.state.resultOrigins = new Map([["call-1", new Set(["https://site.example.test"])]]);
+  paused.tools.routineItems = routineItems;
+  paused.state.routineItemNotes = [{ key: "feed/123", decision: "skipped" }];
   await saveTurnCheckpoint(paused, checkpoint("browser_act"));
+
   const resumed = fixture([tool("browser_act")]);
+  resumed.tools.routineItems = routineItems;
   expect(restoreTurnCheckpointEffects(resumed, saved.blob, model)).toBe(saved.blob);
-  expect(resumed.state.resultOrigins).toEqual(paused.state.resultOrigins);
-  expect(resumed.state.markedOutsideContent).toBe(false);
+  expect(resumed.state.routineItemNotes).toEqual(paused.state.routineItemNotes);
 });
 
-it("keeps across a pause that a tool marked outside content, and counts it on an older save", async () => {
+it("drops a checkpoint that used item tracking once item tracking is turned off", async () => {
   const paused = Object.assign(fixture([tool("browser_act")]), { deps: {}, run: {} });
-  paused.state.markedOutsideContent = true;
+  paused.tools.routineItems = {
+    routineId: "routine",
+    spaceId: "space",
+    botId: "bot",
+    userId: "user",
+  };
   await saveTurnCheckpoint(paused, checkpoint("browser_act"));
+
   const resumed = fixture([tool("browser_act")]);
-  restoreTurnCheckpointEffects(resumed, saved.blob, model);
-  expect(resumed.state.markedOutsideContent).toBe(true);
-  const older = fixture([tool("browser_act")]);
-  restoreTurnCheckpointEffects(older, checkpoint("browser_act"), model);
-  expect(older.state.markedOutsideContent).toBe(true);
+  expect(restoreTurnCheckpointEffects(resumed, saved.blob, model)).toBeUndefined();
 });

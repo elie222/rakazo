@@ -26,6 +26,7 @@ import {
   createChatHistoryPruner,
   createRetentionPruner,
   createSecurityEventPruner,
+  pruneRoutineItems,
   securityEventRetentionDays,
 } from "@rakazo/db";
 import { cliModelRuntime } from "../../cli-models/runtime.js";
@@ -406,6 +407,7 @@ export function createRunRuntime(
     prisma: deps.prisma,
     sandbox: deps.sandbox,
     home: deps.home,
+    dataDir: env.dataDir,
     artifacts: deps.artifacts,
     jobs: deps.jobs,
     events: deps.events,
@@ -424,6 +426,7 @@ export function createRunRuntime(
     userCloudAgents: connectors.userCloudAgents,
     paymentWallet: deps.paymentWallet,
     mediaGeneration: deps.mediaGeneration,
+    phoneCalls: deps.phoneCalls,
     maxUploadSizeBytes: env.maxUploadSizeBytes,
     lifecycleEmail,
     meetingWork,
@@ -502,6 +505,11 @@ export function createRunReconciler(
     reconcileNativeCalendarRetention: createRetentionPruner(
       "native_calendar_requests",
       (now) => pruneExpiredNativeCalendarRequests(prisma, now),
+      { intervalMs: 60_000 },
+    ),
+    reconcileRoutineItemRetention: createRetentionPruner(
+      "routine_items",
+      (now) => pruneRoutineItems(prisma, now),
       { intervalMs: 60_000 },
     ),
     reconcileIdleComputers: createIdleComputerSweeper({ prisma, jobs }),

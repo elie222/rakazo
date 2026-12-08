@@ -37,6 +37,10 @@ function deps(
     uniqueConflictOnCommit?: boolean;
     transactionConflictOnce?: boolean;
     deletingSpace?: boolean;
+    /** The member whose private chat the sending run is in. */
+    sourceMember?: string;
+    /** Whether the target is private now, when the delivery commits. */
+    targetPrivateAtCommit?: boolean;
   } = {},
 ) {
   const enqueue = vi.fn().mockResolvedValue(undefined);
@@ -71,7 +75,14 @@ function deps(
       updateMany: vi.fn().mockResolvedValue({ count: 1 }),
     },
     bot: {
-      findFirst: vi.fn().mockResolvedValue(options.targetArchived ? null : { id: "bot-target" }),
+      findFirst: vi.fn().mockResolvedValue(
+        options.targetArchived
+          ? null
+          : {
+              id: "bot-target",
+              conversationMode: options.targetPrivateAtCommit ? "private" : "shared",
+            },
+      ),
     },
     task: { create: vi.fn().mockResolvedValue({ id: "task-1" }) },
     message: {
@@ -101,6 +112,12 @@ function deps(
         ),
     },
     message: { findUnique: messageFindUnique, findMany: messageFindMany },
+    thread: {
+      findUnique: vi
+        .fn()
+        .mockResolvedValue({ memberUserId: options.sourceMember ?? null, helperBotId: null }),
+      findMany: vi.fn().mockResolvedValue([{ id: "thread-member", memberBotId: "bot-target" }]),
+    },
     run: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
     steeringMessage: { count: vi.fn().mockResolvedValue(0) },
     $transaction: vi.fn(async (fn: (client: unknown) => unknown) => {
@@ -127,6 +144,70 @@ function deps(
 }
 
 describe("messaging another bot", () => {
+  const privateTarget = [
+    {
+      id: "bot-target",
+      name: "Analyst",
+      title: "",
+      conversationMode: "private",
+      thread: { id: "thread-target" },
+    },
+  ];
+
+  it("refuses to carry a member's private chat to a bot that shares one chat", async () => {
+    const harness = deps({ sourceMember: "user-1" });
+    const sent = await messageBot(harness.deps, run, sender, {
+      bot_id: "bot-target",
+      message: "here is what I told you privately",
+    });
+    expect(sent).toMatchObject({
+      ok: false,
+      error: expect.stringContaining("this chat is private"),
+    });
+    expect(harness.tx.message.create).not.toHaveBeenCalled();
+  });
+
+  it("refuses a shared chat's message to a bot that keeps a private chat per member", async () => {
+    const harness = deps({ bots: privateTarget });
+    const sent = await messageBot(harness.deps, run, sender, {
+      bot_id: "bot-target",
+      message: "chart the q3 numbers",
+    });
+    expect(sent).toMatchObject({ ok: false, error: expect.stringContaining("private chat") });
+    expect(harness.tx.message.create).not.toHaveBeenCalled();
+  });
+
+  it("delivers a member's private message into the same member's private chat with the target", async () => {
+    const harness = deps({
+      bots: privateTarget,
+      sourceMember: "user-1",
+      targetPrivateAtCommit: true,
+    });
+    const sent = await messageBot(harness.deps, run, sender, {
+      bot_id: "bot-target",
+      message: "chart the q3 numbers",
+    });
+    expect(sent).toMatchObject({ ok: true });
+    expect(harness.tx.message.create).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ threadId: "thread-member" }) }),
+    );
+    expect(harness.tx.message.create).not.toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ threadId: "thread-target" }) }),
+    );
+  });
+
+  it("refuses a private delivery when the target stopped keeping private chats before it commits", async () => {
+    const harness = deps({ bots: privateTarget, sourceMember: "user-1" });
+    const sent = await messageBot(harness.deps, run, sender, {
+      bot_id: "bot-target",
+      message: "chart the q3 numbers",
+    });
+    expect(sent).toMatchObject({
+      ok: false,
+      error: expect.stringContaining("changed how it keeps chats"),
+    });
+  });
+
   it("starts no run for the target while the Space is being deleted", async () => {
     const harness = deps({ deletingSpace: true });
     const sent = await messageBot(harness.deps, run, sender, {

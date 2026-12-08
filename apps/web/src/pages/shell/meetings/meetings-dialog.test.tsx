@@ -10,10 +10,6 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import MeetingsDialog from "./meetings-dialog";
 
 const { list } = vi.hoisted(() => ({ list: vi.fn() }));
-vi.mock("@lingui/react/macro", () => ({
-  Trans: ({ children }: { children: ReactNode }) => children,
-  useLingui: () => ({ t: String.raw }),
-}));
 vi.mock("../../../lib/query/query", () => ({
   useSpaceQueries: () => ({
     meetings: {

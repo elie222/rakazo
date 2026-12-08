@@ -218,6 +218,14 @@ class TelegramAdapterWithLinkAddresses extends TelegramAdapter {
     return signal ? withAbort(this.addressLookup, signal) : this.addressLookup;
   }
 
+  /** A deep link's "/start <code>" reaches linking as a message; Rakazo handles no commands. */
+  protected override parseSlashCommand(
+    message: Parameters<TelegramAdapter["parseSlashCommand"]>[0],
+  ): ReturnType<TelegramAdapter["parseSlashCommand"]> {
+    const command = super.parseSlashCommand(message);
+    return command?.command === "/start" && command.text ? null : command;
+  }
+
   protected override async telegramFetch<TResult>(
     method: string,
     payload?: Record<string, unknown> | FormData,

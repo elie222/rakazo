@@ -80,6 +80,7 @@ import { fleetPrepareDeps } from "../turn/run-model.js";
 import { refusal } from "../turn/tool-refusal.js";
 import { BUILTIN_AGENT_TOOL_NAMES, FLEET_WRITE_TOOL_NAMES_SET } from "./run-tool-selection.js";
 import { holdSharedPageSave } from "./run-tools-pages.js";
+import { preparePlaceCall } from "./run-tools-phone-calls.js";
 import { scheduleCreateRefusal, scheduleUpdatePreview } from "./run-tools-tasks.js";
 import { USER_COMPUTER_TOOLS } from "./run-tools-user-computer.js";
 
@@ -527,6 +528,11 @@ export async function prepareToolRequest(
     args = rest;
   }
   const managedRoutines = reachesManagedRoutines(name, args);
+  if (
+    ctx.privateMemberUserId &&
+    (managedRoutines || (name === "update_bot" && argumentGiven(args.bot_id)))
+  )
+    return refusal("private_chat_other_bot", "A private chat reaches only this bot.");
   const fleetWrite =
     FLEET_WRITE_TOOL_NAMES_SET.has(name) ||
     name === "archive_bot" ||
@@ -611,6 +617,11 @@ export async function prepareToolRequest(
         }
       }
     }
+  }
+  if (name === "place_call" && nextApprovedTool !== name) {
+    const prepared = await preparePlaceCall(ctx, args);
+    if ("error" in prepared) return prepared;
+    ({ args, summary: request.fleetSummary } = prepared);
   }
   if (name === "update_preferences") request.settingsChange = true;
   if (name === "save_page") {
@@ -768,6 +779,7 @@ export async function prepareToolRequest(
     name === "update_bot" ||
     name === "schedule_create" ||
     name === "schedule_update" ||
+    name === "place_call" ||
     isFleetApprovalTool(name)
   )
     request.effectRequest = args;

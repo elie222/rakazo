@@ -26,7 +26,9 @@ describe("commitBotUpdate", () => {
     ["drops the connection when the model changes", "smart", { modelCredentialId: null }],
   ])("%s", async (_, modelId, connection) => {
     const update = vi.fn().mockResolvedValue({ id: "bot-1", name: "Ada", description: "" });
-    const prisma = {
+    const prisma: Record<string, unknown> = {
+      $queryRaw: vi.fn().mockResolvedValue([]),
+      spacePolicy: { findUnique: vi.fn().mockResolvedValue(null) },
       bot: {
         findUnique: vi.fn().mockResolvedValue({
           modelProvider: "acme",
@@ -36,6 +38,7 @@ describe("commitBotUpdate", () => {
         update,
       },
     };
+    prisma.$transaction = (fn: (tx: unknown) => unknown) => fn(prisma);
     await commitBotUpdate({
       prisma: prisma as never,
       notify: vi.fn(),
@@ -359,4 +362,46 @@ it("preserves readable numbered bot names on writes", async () => {
   expect(update).toHaveBeenCalledWith(
     expect.objectContaining({ data: { name: "CustomerSupportBot2026" } }),
   );
+});
+
+it("fans out bot.updated to the bot's shared thread and every member's private thread", async () => {
+  const tx = {
+    $queryRaw: vi
+      .fn()
+      .mockResolvedValueOnce([
+        { id: "thread-shared" },
+        { id: "thread-alice" },
+        { id: "thread-bob" },
+      ]),
+    bot: { update: vi.fn().mockResolvedValue({ id: "bot-1", name: "Renamed", description: "" }) },
+  };
+  let seq = 0;
+  const appendEvent = vi.fn().mockImplementation(async () => ({ seq: ++seq }));
+  const notify = vi.fn().mockResolvedValue(undefined);
+
+  await commitBotUpdate(
+    {
+      prisma: {
+        $transaction: async (run: (client: typeof tx) => Promise<unknown>) => run(tx),
+      } as never,
+      notify,
+      spaceId: "space-1",
+      threadId: "thread-alice",
+      botId: "bot-1",
+      data: { name: "Renamed" },
+      emitBotUpdated: true,
+    },
+    appendEvent,
+  );
+
+  expect(appendEvent.mock.calls.map(([, input]) => input.threadId)).toEqual([
+    "thread-shared",
+    "thread-alice",
+    "thread-bob",
+  ]);
+  expect(notify.mock.calls).toEqual([
+    ["thread-shared", 1],
+    ["thread-alice", 2],
+    ["thread-bob", 3],
+  ]);
 });

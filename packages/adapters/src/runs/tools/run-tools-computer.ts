@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto";
+import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import type { BrowserProvider, ComputerObservation, SandboxProvider } from "@rakazo/adapter-kit";
+import { SandboxCwdMissingError } from "@rakazo/adapter-kit";
 import type { ComputerCommand } from "@rakazo/contracts";
 import { COMPUTER_COMMAND_OUTPUT_MAX_CHARS } from "@rakazo/contracts";
 import { redactSecrets } from "@rakazo/core";
@@ -76,7 +78,7 @@ import { settleMsArg } from "../turn/tool-text.js";
 import { auditToolCall } from "./run-tool-audit.js";
 import type { ToolCall, ToolHandlers } from "./run-tool-gate.js";
 import { screenOpeningTool } from "./run-tool-selection.js";
-import { shellNoDisplayNotice } from "./run-tools-computer.prompt.js";
+import { shellCwdMissingError, shellNoDisplayNotice } from "./run-tools-computer.prompt.js";
 
 function appendComputerCommand(ctx: RunContext, payload: ComputerCommand) {
   const { deps, run, runId, bot, thread } = ctx;
@@ -162,7 +164,10 @@ function formatObservation(
  */
 async function screenBlocked(ctx: RunContext, look = false): Promise<string | undefined> {
   if (ctx.computer.heldForTakeover) return DESKTOP_HELD_FOR_TAKEOVER_MESSAGE;
-  if (await getActiveTeachingSession(ctx.deps.prisma, ctx.run.spaceId, ctx.run.botId)) {
+  // A member's own computer is held only by that member's lesson.
+  const { stored } = ctx.computer;
+  const teacher = stored.scope === "member" ? stored.userId : null;
+  if (await getActiveTeachingSession(ctx.deps.prisma, ctx.run.spaceId, ctx.run.botId, teacher)) {
     return "Teaching is in progress. Stop teaching before using the computer.";
   }
   const { signal } = ctx.context;
@@ -254,24 +259,15 @@ export async function pageBrowserTool(ctx: RunContext, call: ToolCall) {
   // Where the page is, from the browser's own result: page text the run hides is never a URL to match.
   // A refused step reports no address, which leaves the last one the run saw.
   const raw = ctx.providers.browser;
-  const origins = new Set<string>();
-  ctx.state.resultOrigins ??= new Map();
-  ctx.state.resultOrigins.set(call.executionId, origins);
   const seen = <T extends { url?: string; ok?: boolean; uncertain?: boolean; error?: string }>(
     result: T,
   ) => {
-    // What a step shows without naming its page, and what a failed one shows (such as a dialog's
-    // message), may come from the page shown before it: an unknown site when the run never saw it.
-    const before = ctx.state.pageUrlUncertain ? "" : (ctx.state.pageUrl ?? "");
     // A failed or unsure step may have moved the page, and reports the page it asked for, not the
     // one the browser shows; only a step that went through says where the page now is.
     const unsure = result.ok === false || result.uncertain === true;
     if (result.url) ctx.state.pageUrl = result.url;
     if (unsure) ctx.state.pageUrlUncertain = true;
     else if (result.url) ctx.state.pageUrlUncertain = false;
-    const failed = unsure || result.error !== undefined;
-    for (const page of [result.url || before, ...(failed ? [before] : [])])
-      if (page !== "about:blank") origins.add(URL.canParse(page) ? new URL(page).origin : "");
     return result;
   };
   const pageUrlTrackingBrowser: BrowserProvider = {
@@ -727,6 +723,14 @@ export const computerTools: ToolHandlers = {
       );
     } catch (error) {
       await recordFailure(error);
+      if (error instanceof SandboxCwdMissingError) {
+        const home =
+          ctx.computer.mode === "team"
+            ? path.posix.join(error.workspace, teamBotWorkspaceDirectory(bot.id))
+            : error.workspace;
+        const requested = redactSecrets(String(args.cwd ?? "."), ctx.secrets);
+        return call.finish({ error: shellCwdMissingError(requested, home) });
+      }
       throw error;
     }
   },

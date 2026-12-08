@@ -1,16 +1,10 @@
 // @vitest-environment jsdom
 
 import type { ModelHeaderRow } from "@rakazo/contracts";
-import type { ReactNode } from "react";
 import { act } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-
-vi.mock("@lingui/react/macro", () => ({
-  Trans: ({ children }: { children: ReactNode }) => children,
-  useLingui: () => ({ t: (parts: TemplateStringsArray) => parts.join("") }),
-}));
 
 import { ModelHeadersEditor } from "./ModelHeadersEditor";
 

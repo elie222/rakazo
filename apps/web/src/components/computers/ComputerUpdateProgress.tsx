@@ -179,7 +179,7 @@ export function ComputerUpdateProgress({ onCompleted }: { onCompleted: () => voi
                       .finally(() => setRecovering(false));
                   }}
                 >
-                  <Trans>Recover computer</Trans>
+                  <Trans>Restore last save</Trans>
                 </Button>
               ) : null}
             </div>

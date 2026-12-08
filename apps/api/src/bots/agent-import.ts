@@ -40,7 +40,9 @@ import {
   agentImportUncheckedByDefault,
   ClientError,
   importedInstructions,
+  isAbortError,
   isRecord,
+  isTimeoutError,
   looksLikeCredential,
   mapConcurrent,
   messagingProviderName,
@@ -51,11 +53,16 @@ import {
 } from "@rakazo/core";
 import type { McpServer as McpServerRow, Prisma, PrismaClient, Routine } from "@rakazo/db";
 import {
+  allowConnectedTool,
   appendEventInTransaction,
+  assertToolAllowed,
   availableInSpace,
+  BotCreationLockedError,
   createThreadMessageInTransaction,
   isUniqueViolation,
   JsonColumnMismatchError,
+  mayCreateBots,
+  mcpServerToolKeys,
   readJsonColumn,
   reportJsonColumnOnce,
 } from "@rakazo/db";
@@ -554,6 +561,8 @@ export async function writeImportedBot<PreparedKey>(
     services.routineNextRunAt(routine);
   }
 
+  // A Space that bars members from creating bots refuses before any key or secret is stored.
+  if (!(await mayCreateBots(services.prisma, actor))) throw new BotCreationLockedError();
   // A key for the chosen model's provider is checked against that model too.
   const preparedKeys: PreparedKey[] = [];
   for (const key of keys) {
@@ -576,6 +585,8 @@ export async function writeImportedBot<PreparedKey>(
         }),
     );
   }
+  // A Space that limits tools refuses a member's chosen servers before storing their secrets.
+  if (servers.length > 0) await assertToolAllowed(services.prisma, actor);
   const preparedServers: { id: string; config: McpServerConfigInput; stored: Stored }[] = [];
   for (const server of servers) {
     // A server renamed to avoid a clash keeps one name everywhere: its name is the new slug.
@@ -688,6 +699,7 @@ export async function writeImportedBot<PreparedKey>(
         (row) => row.slug,
       ),
     );
+    if (preparedServers.length > 0) await assertToolAllowed(tx, actor);
     for (const prepared of preparedServers) {
       const slug = freeSlug(prepared.config.slug, slugs);
       const config = {
@@ -698,6 +710,7 @@ export async function writeImportedBot<PreparedKey>(
       const row = await services
         .insertMcpServer(tx, actor, config, prepared.stored)
         .catch(conflict("An MCP server with that name was just added. Try again."));
+      await allowConnectedTool(tx, actor, mcpServerToolKeys(row));
       const card: MessageBlock[] = [
         {
           kind: "mcp_approval",
@@ -947,7 +960,7 @@ function keyCheckFailure(error: unknown, providerName: string) {
 }
 
 function signalAborted(error: unknown): boolean {
-  return error instanceof Error && (error.name === "AbortError" || error.name === "TimeoutError");
+  return isAbortError(error) || isTimeoutError(error);
 }
 
 function refused(

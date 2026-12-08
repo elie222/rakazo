@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import type { ComponentProps, ReactNode } from "react";
+import type { ComponentProps } from "react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
@@ -9,9 +9,6 @@ const complete = vi.hoisted(() => vi.fn());
 
 vi.mock("../../lib/query/rpc", () => ({ rpc: { messaging: { installations: { complete } } } }));
 vi.mock("../../components/PageLoading", () => ({ PageLoading: () => <div>Loading</div> }));
-vi.mock("@lingui/react/macro", () => ({
-  Trans: ({ children }: { children: ReactNode }) => children,
-}));
 vi.mock("@rakazo/ui-web", () => ({
   Button: (props: ComponentProps<"button">) => <button type="button" {...props} />,
 }));

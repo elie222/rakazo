@@ -180,6 +180,10 @@ export interface RakazoDesktop {
   server?: {
     /** Opens the desktop setup window to pick another Rakazo server. */
     change: () => Promise<void>;
+    /** Origins of the other servers this app has used, most recent first. Absent on older releases. */
+    saved?: () => Promise<string[]>;
+    /** Opens one of `saved`; any other address is refused. Absent on older releases. */
+    switch?: (serverUrl: string) => Promise<void>;
   };
   /** Absent on older desktop releases, which have no Settings… menu item. */
   settings?: {

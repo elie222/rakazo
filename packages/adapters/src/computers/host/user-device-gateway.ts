@@ -5,7 +5,7 @@ import type { UserDeviceSummary } from "@rakazo/contracts";
 import { PAIRED_DEVICE_KIND, USER_DEVICE_CONNECT_PATH } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import { runAsSystem } from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
+import { bestEffort, getLogger } from "@rakazo/logging";
 import { WebSocketServer } from "ws";
 import { revokeSignedOut } from "../../devices/registry/paired-device-session-revocation.js";
 import {
@@ -48,7 +48,7 @@ export {
 const REVOKED_MESSAGE = "This computer was disconnected from Rakazo.";
 export const USER_DEVICE_LIMIT = 10;
 const PING_INTERVAL_MS = 25_000;
-/** A connection row older than this has lost its holding process. */
+/** Command routing treats a connection past this cutoff as offline. */
 const STALE_AFTER_MS = 3 * PING_INTERVAL_MS;
 
 export function createUserDeviceToken(): string {
@@ -277,7 +277,7 @@ export class UserDeviceHub {
   }
 
   /** Closes this process's socket for a device and fails its in-flight requests. */
-  disconnect(deviceId: string, reason?: UserDeviceRevokeReason): void {
+  disconnect(deviceId: string, reason?: UserDeviceRevokeReason): string | undefined {
     const entry = this.live.get(deviceId);
     if (!entry) return;
     try {
@@ -286,6 +286,7 @@ export class UserDeviceHub {
       // Closing anyway.
     }
     this.drop(entry, REVOKED_MESSAGE, [4001, "Revoked"]);
+    return entry.connectionId;
   }
 
   async close(): Promise<void> {
@@ -354,6 +355,12 @@ export class UserDeviceHub {
         live.map((entry) => ({ deviceId: entry.device.id, connectionId: entry.connectionId })),
         now,
       );
+      // Account deletion can remove the device row before the next heartbeat observes revocation.
+      const present = new Set(devices.map((device) => device.id));
+      for (const entry of live) {
+        if (!present.has(entry.device.id) && this.live.get(entry.device.id) === entry)
+          this.disconnect(entry.device.id, "session-ended");
+      }
       // A revoke whose direct disconnect did not reach this process still closes here.
       for (const device of devices.filter((device) => device.revokedAt))
         this.disconnect(device.id, revokeReason(device.revokedBy));
@@ -406,7 +413,7 @@ export class UserDevices implements UserDeviceGateway {
     );
     // A phone holds no socket; revoking it is enough.
     for (const id of await revokeSignedOut(this.deps.prisma, devices))
-      if (computers.has(id)) await this.disconnect(id, "session-ended");
+      if (computers.has(id)) await this.disconnect(id, "session-ended", { background: true });
   }
 
   /** The user's paired devices, newest first, each with its own live connection. */
@@ -469,14 +476,22 @@ export class UserDevices implements UserDeviceGateway {
     yield* framesToValues<T>(frames, deadline);
   }
 
-  /** Closes the device's socket wherever it is held. Best effort; heartbeats close it otherwise. */
-  async disconnect(deviceId: string, reason?: UserDeviceRevokeReason): Promise<void> {
-    this.deps.hub?.disconnect(deviceId, reason);
+  /** Closes a local socket immediately and forwards a device-level revocation if needed. */
+  async disconnect(
+    deviceId: string,
+    reason?: UserDeviceRevokeReason,
+    options?: { background?: boolean },
+  ): Promise<void> {
+    const closedConnectionId = this.deps.hub?.disconnect(deviceId, reason);
     const connection = await runAsSystem("find a user device connection", () =>
       this.deps.prisma.userDeviceConnection.findUnique({ where: { deviceId } }),
     );
-    if (!connection || connection.address === this.deps.hub?.address) return;
-    await this.forwarder.disconnect(connection.address, deviceId, reason);
+    if (!connection || connection.connectionId === closedConnectionId) return;
+    const forwarding = bestEffort(
+      "forward desktop disconnect",
+      this.forwarder.disconnect(connection.address, deviceId, reason),
+    );
+    if (!options?.background) await forwarding;
   }
 
   private async route(userId: string, deviceId?: string) {

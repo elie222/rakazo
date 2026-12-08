@@ -19,7 +19,7 @@ import {
   deleteUnreferencedMachine,
   recordUnreferencedMachine,
 } from "../../../computers/sandbox/sandbox-cleanup.js";
-import { sandboxNotFoundError } from "../../../computers/sandbox/sandbox-errors.js";
+import { computerGoneError } from "../../../computers/sandbox/sandbox-errors.js";
 import { BOOT_SCRIPT, EXEC_WRAPPER } from "./exe-boot.js";
 import type { ExeClient, ExeVm } from "./exe-client.js";
 
@@ -353,7 +353,7 @@ export class ExeSandboxProvider extends ImageComputerSandbox {
     const known = this.hosts.get(name);
     if (known) return known;
     const vm = await this.vm(name, signal);
-    if (!vm) throw sandboxGone(name);
+    if (!vm) throw computerGoneError("exe.dev", name);
     return vm.host;
   }
 
@@ -389,14 +389,10 @@ export class ExeSandboxProvider extends ImageComputerSandbox {
     } catch {
       return error;
     }
-    return vm?.status === "running" ? error : sandboxGone(name, error);
+    return vm?.status === "running" ? error : computerGoneError("exe.dev", name, error);
   }
 }
 
 function vmName(computer: ComputerRef): string {
   return computer.providerRef || computer.id;
-}
-
-function sandboxGone(name: string, cause?: unknown): Error {
-  return sandboxNotFoundError(`exe.dev computer ${name} no longer exists`, { cause });
 }
