@@ -344,6 +344,7 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["models/setBackups"],
       ["models/probeOpenAiCompatible"],
       ["models/probeCatalog"],
+      ["models/probeCli"],
       ["models/rename"],
       ["models/saveModelSettings"],
       ["models/disconnectPreview"],

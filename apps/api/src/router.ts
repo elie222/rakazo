@@ -31,6 +31,8 @@ import type {
   MemoryProviderResolver,
   MessagingDelivery,
   MessagingInstallations,
+  PersonalCliHostCheck,
+  PersonalCliProber,
   PhoneCallService,
   PiOAuthLogins,
   PlanLimitsReader,
@@ -126,6 +128,11 @@ export interface RouterDeps {
   memoryProviders: MemoryProviderResolver;
   home: AgentHomeStore;
   secrets: SecretStore;
+  /** Optional overrides for personal local CLI availability and model probing in tests. */
+  personalCli?: {
+    hostEligible?: PersonalCliHostCheck;
+    probe?: PersonalCliProber;
+  };
   /** The deployment's image and video provider, when one is configured. */
   mediaGeneration?: MediaGenerationProvider;
   organizationLoginBrowser?: {

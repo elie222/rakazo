@@ -146,7 +146,7 @@ export async function resolveInboundThread(
     }
   }
 
-  const refIds = [...new Set(input.references.filter(Boolean))];
+  const refIds = [...new Set(input.references.filter(Boolean))].slice(-32);
   const conditions: Array<Record<string, unknown>> = [];
   if (refIds.length > 0) {
     conditions.push({ messageId: { in: refIds } });
@@ -162,6 +162,8 @@ export async function resolveInboundThread(
       OR: conditions,
     },
     select: { id: true, threadId: true, messageId: true, receivedAt: true },
+    orderBy: { receivedAt: "desc" },
+    take: 64,
   });
 
   return pickBestMatchingThread(matches, refIds);

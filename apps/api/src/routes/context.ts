@@ -8,10 +8,12 @@ import {
   approvedModelCreditCatalogEntry,
   approvedModelCreditSeesImages,
   assertModelProviderAllowed,
+  assertPersonalCliAvailable,
   availableModelCreditOfferings,
   CHATGPT_OAUTH_PROVIDER,
   CodexCatalogCache,
   codexLiveCatalogsForSpace,
+  connectablePersonalCli,
   connectedModelSeesImages,
   connectionServesModel,
   createFaviconResolver,
@@ -33,6 +35,7 @@ import {
   modelProviderAllowed,
   modelProviderAllowlist,
   offeredCatalog,
+  personalCliCatalogEntries,
   providerCatalogCache,
   providerLiveCatalogsForSpace,
   runsOnHostedCredits,
@@ -240,11 +243,20 @@ export function createRouterContext(deps: RouterDeps) {
     let selected = providerLive.size
       ? await savedCatalogSelections(deps.prisma, actor.userId)
       : undefined;
+    const personalCliEntries =
+      role === "main"
+        ? await personalCliCatalogEntries({
+            prisma: deps.prisma,
+            billingEnabled: deps.billing?.modelCreditsEnabled === true,
+            hostEligible: deps.personalCli?.hostEligible,
+          })
+        : [];
     const merged: ModelCatalogEntry[] = [
       ...withLiveModelSettings(
         auth,
         applyProviderLiveCatalog(codexMerged, auth, providerLive, selected),
       ),
+      ...personalCliEntries,
       ...(role === "approval"
         ? decisionModelCatalog().filter((entry) =>
             modelProviderAllowed(modelProviderAllowlist(), entry.provider),
@@ -527,11 +539,28 @@ export function createRouterContext(deps: RouterDeps) {
     role: ModelRole,
     choices: ModelRoleChoice[],
     reads: CatalogReads = new Map(),
+    options: { allowCli?: boolean } = {},
   ): Promise<void> => {
     if (choices.length === 0) return;
     const catalog = await modelRoleCatalog(actor, role, reads);
     for (const choice of choices) {
       assertModelProviderAllowed(choice.provider);
+      const isPersonalCli = connectablePersonalCli(choice.provider) !== undefined;
+      if (isPersonalCli && (role !== "main" || options.allowCli === false)) {
+        throw new ORPCError("BAD_REQUEST", {
+          message:
+            role === "main"
+              ? "Local CLI connections can only be used as the main model, not as a backup model."
+              : "Local CLI connections can only be used as the main model.",
+        });
+      }
+      if (isPersonalCli) {
+        await assertPersonalCliAvailable(choice.provider, {
+          prisma: deps.prisma,
+          billingEnabled: deps.billing?.modelCreditsEnabled,
+          ...deps.personalCli,
+        });
+      }
       const entry = catalog.find(
         (entry) =>
           entry.provider === canonicalPiProviderId(choice.provider) && entry.id === choice.modelId,
@@ -625,7 +654,7 @@ export function createRouterContext(deps: RouterDeps) {
         choice.modelId,
         resolution,
       );
-      if (error || choice.provider !== OPENAI_COMPATIBLE_PROVIDER_ID)
+      if (error || (choice.provider !== OPENAI_COMPATIBLE_PROVIDER_ID && !isPersonalCli))
         throw new ORPCError("BAD_REQUEST", {
           message: error ?? "That model is not available for this connection",
         });
