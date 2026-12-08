@@ -419,6 +419,8 @@ export async function deletedTeamBotFolders(
   return folders;
 }
 
+const SLOW_CHECKPOINT_WARN_MS = 15_000;
+
 export async function checkpointComputerWorkspace(
   home: AgentHomeStore,
   sandbox: SandboxProvider,
@@ -446,6 +448,7 @@ export async function checkpointComputerWorkspace(
     });
   const before = await lifecycle();
   if (before?.restorePending || before?.state === "booting") return undefined;
+  const startedAt = Date.now();
   if (
     home instanceof LocalAgentHomeStore &&
     (await homeIsMounted(home, sandbox, computer, context))

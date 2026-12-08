@@ -131,9 +131,6 @@ export async function completeRun(ctx: RunContext) {
 
   await applyScriptedTurns(ctx);
 
-  await ctx.computer.checkpoint.flush();
-  ctx.state.terminalCheckpointComplete = true;
-
   const { blocks: replyBlocks, text, groupSilentEnd } = await finalReply(ctx);
   if (!(await renewRunLease(deps, runId, ctx.workerId, ctx.fence))) return;
   const botMessageOutcome =
@@ -250,6 +247,14 @@ export async function completeRun(ctx: RunContext) {
   }
   await enqueueConversationRetention(ctx, answeredMessageIds);
   await enqueueHistoryCompaction(ctx);
+  // Checkpoint after the reply is published so large workspaces do not stall delivery.
+  // The run is already finalized, so any flush error or abort here must not fail it.
+  ctx.state.terminalCheckpointComplete = true;
+  try {
+    await ctx.computer.checkpoint.flush();
+  } catch {
+    // Non-fatal: the computer stays warm and idle sleep checkpoints it again before stopping.
+  }
 }
 
 /**
