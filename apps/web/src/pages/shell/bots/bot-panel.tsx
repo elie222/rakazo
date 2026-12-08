@@ -677,7 +677,7 @@ export function BotSettings({
         </div>
         <ErrorBoundary fallback={<SectionLoadFailed />}>
           <Suspense fallback={null}>
-            <ScratchpadSection botId={bot.id} />
+            <ScratchpadSection botId={bot.id} conversationMode={bot.conversationMode} />
           </Suspense>
         </ErrorBoundary>
         <div className="mt-6" data-testid="bot-settings-advanced">

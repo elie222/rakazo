@@ -65,7 +65,11 @@ export function BotContextCards({
       send,
     ) => {
       if (action.kind === "create") {
-        const item = await send("scratchpad/create", { botId, title: action.title });
+        const item = await send("scratchpad/create", {
+          botId,
+          title: action.title,
+          conversationMode,
+        });
         await writeSaved(queryClient, workRead.queryKey, (items) => [item, ...(items ?? [])]);
       } else if (action.kind === "reopen") {
         const item = await send("scratchpad/update", { itemId: action.itemId, status: "open" });

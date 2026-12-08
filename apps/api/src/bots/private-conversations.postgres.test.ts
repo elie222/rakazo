@@ -792,6 +792,12 @@ describe.skipIf(!enabled)("private chats per member (API, PostgreSQL)", () => {
         expectedThreadId: privateChat,
       }),
     ).rejects.toMatchObject(moved);
+    await expect(
+      as(bob).scratchpad.create({ botId, title: "private plan", conversationMode: "private" }),
+    ).rejects.toMatchObject(moved);
+    expect(await as(carol).scratchpad.list({ botId })).not.toContainEqual(
+      expect.objectContaining({ title: "private plan" }),
+    );
     expect(await texts(bob)).not.toContain("meant privately");
   });
 

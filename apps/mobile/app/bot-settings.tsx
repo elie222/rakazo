@@ -540,7 +540,14 @@ function BotSettings() {
             />
           </SettingsGroup>
         </View>
-        {botId ? <BotContextCards key={`${botId}-work`} botId={botId} section="work" /> : null}
+        {botId ? (
+          <BotContextCards
+            key={`${botId}-work`}
+            botId={botId}
+            section="work"
+            conversationMode={conversationMode.value}
+          />
+        ) : null}
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={t`Advanced`}
