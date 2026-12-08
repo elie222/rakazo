@@ -210,7 +210,6 @@ function zipEntries(data: Uint8Array, limits: AgentImportArchiveLimits, keepUnsu
       };
   const entries: ZipEntry[] = [];
   let at = offset;
-  let totalUncompressed = 0;
   const decoder = new TextDecoder();
   for (let index = 0; index < count; index += 1) {
     if (at + 46 > directoryEnd || view.getUint32(at, true) !== 0x02014b50) throw unreadable();
@@ -242,8 +241,6 @@ function zipEntries(data: Uint8Array, limits: AgentImportArchiveLimits, keepUnsu
       if (keepUnsupported) entries.push({ path, unreadable: true });
       continue;
     }
-    totalUncompressed += uncompressed;
-    if (totalUncompressed > limits.inflatedBytes) throw tooLarge();
     entries.push({ path, method, compressed, size: uncompressed, local, crc, rawName });
   }
   if (at !== directoryEnd) throw unreadable();

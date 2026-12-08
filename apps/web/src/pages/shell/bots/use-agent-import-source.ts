@@ -91,7 +91,9 @@ async function grokExportBundle(file: File): Promise<GrokBotExportBundle> {
   if (!file.name.toLowerCase().endsWith(".zip")) {
     return parseGrokBotBundle(await file.text(), { requireBots: false });
   }
-  return readGrokBotArchive(new Uint8Array(await file.arrayBuffer()));
+  return readGrokBotArchive(new Uint8Array(await file.arrayBuffer()), undefined, {
+    requireBots: false,
+  });
 }
 
 /** An export as its import sends it; one too large to send is refused. */

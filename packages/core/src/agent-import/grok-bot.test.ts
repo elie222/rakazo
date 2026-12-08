@@ -996,6 +996,7 @@ describe("Grok Bot groups and workspace files", () => {
     expect(isSafeWorkspaceImportPath("../escape.md")).toBeNull();
     expect(isSafeWorkspaceImportPath("/etc/passwd")).toBeNull();
     expect(isSafeWorkspaceImportPath(".ssh/id_rsa")).toBeNull();
+    expect(isSafeWorkspaceImportPath(".browser-profiles/chromium/Cookies")).toBeNull();
     expect(isCredentialWorkspacePath("secrets.json")).toBe(true);
     expect(isCredentialWorkspacePath("keys/deploy.pem")).toBe(true);
     expect(isCredentialWorkspacePath("notes/roadmap.md")).toBe(false);
@@ -1030,7 +1031,7 @@ describe("Grok Bot groups and workspace files", () => {
       ]),
     );
 
-    // Expanded size limit check on ZIP archive.
+    // Archive byte limit check on ZIP archive.
     const largeZip = zipSync({
       "grok-bot-export-ada.json": encoder.encode(
         JSON.stringify({
@@ -1041,7 +1042,7 @@ describe("Grok Bot groups and workspace files", () => {
       ),
     });
     expect(() =>
-      readGrokBotArchive(largeZip, { ...AGENT_IMPORT_ARCHIVE_LIMITS, inflatedBytes: 500 }),
+      readGrokBotArchive(largeZip, { ...AGENT_IMPORT_ARCHIVE_LIMITS, archiveBytes: 100 }),
     ).toThrow(AgentImportArchiveError);
   });
 });

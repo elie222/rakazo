@@ -5,7 +5,7 @@ import { BotAvatarSetSchema, BotAvatarValueSchema } from "../bots/bot-avatar.js"
 import { BOT_TEMPLATE_IMPORT_KEY_PREFIX } from "../bots/bot-template.js";
 import { ComputerModeSchema } from "../computers/computer.js";
 import { Id } from "../ids.js";
-import { GROUP_MEMBER_MAX, GROUP_NAME_MAX_LENGTH } from "../spaces/groups.js";
+import { GROUP_NAME_MAX_LENGTH } from "../spaces/groups.js";
 import { AGENT_IMPORT_MAX_FILES } from "./agent-import-limits.js";
 import { AgentImportStatusSchema } from "./agent-import-setup.js";
 
@@ -357,7 +357,7 @@ export type AgentImportManyInput = z.infer<typeof AgentImportManyInput>;
 /** One group restored from an export using only explicit member bot ids. */
 const AgentImportGroupInputSchema = z.strictObject({
   name: z.string().trim().min(1).max(GROUP_NAME_MAX_LENGTH),
-  botIds: z.array(Id).max(GROUP_MEMBER_MAX),
+  botIds: z.array(Id).max(AGENT_IMPORT_MAX_BATCH),
 });
 
 export const AgentImportGroupsInput = z.strictObject({

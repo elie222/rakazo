@@ -428,7 +428,17 @@ export async function createImportedBots<PreparedKey>(
       const name = AgentImportCreateInput.shape.name.safeParse(plan.suggestedName);
       if (!name.success) throw refused("BAD_REQUEST", "name_required", "This bot has no name.");
       const unchecked = new Set(agentImportUncheckedByDefault(plan));
-      for (const id of workspaceFiles ?? []) unchecked.delete(id);
+      const allowedWorkspaceIds = new Set((plan.workspaceFiles ?? []).map((file) => file.id));
+      for (const id of workspaceFiles ?? []) {
+        if (!allowedWorkspaceIds.has(id)) {
+          throw refused(
+            "BAD_REQUEST",
+            "selection_mismatch",
+            "The selection does not match the files.",
+          );
+        }
+        unchecked.delete(id);
+      }
       const written = await writeImportedBot(
         services,
         actor,

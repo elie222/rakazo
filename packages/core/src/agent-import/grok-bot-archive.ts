@@ -167,6 +167,7 @@ function isWorkspaceJsonPath(path: string): boolean {
 export function readGrokBotArchive(
   data: Uint8Array,
   limits: AgentImportArchiveLimits = AGENT_IMPORT_ARCHIVE_LIMITS,
+  { requireBots = true } = {},
 ): GrokBotExportBundle {
   const archive = openAgentImportArchive(
     data,
@@ -210,22 +211,28 @@ export function readGrokBotArchive(
   }
   const bots = mergeGrokBots(rawBots);
   const groups = mergeGrokGroups(rawGroups);
-  if (bots.length === 0) throw new GrokBotExportError("not_export");
+  if (requireBots && bots.length === 0) throw new GrokBotExportError("not_export");
 
   const archivePathSet = new Set(archive.paths);
-  const botByKey = new Map<string, number>();
+  // Match exact export_id first so case-distinct IDs never collide; fall back to unique slug.
+  const botByExportId = new Map<string, number>();
+  const botBySlug = new Map<string, number>();
   const slugCounts = new Map<string, number>();
   for (const bot of bots) {
     const s = slug(bot.name);
     if (s) slugCounts.set(s, (slugCounts.get(s) ?? 0) + 1);
   }
   bots.forEach((bot, index) => {
-    if (bot.exportId) botByKey.set(bot.exportId.toLowerCase(), index);
+    if (bot.exportId && !botByExportId.has(bot.exportId)) {
+      botByExportId.set(bot.exportId, index);
+    }
     const s = slug(bot.name);
-    if (s && slugCounts.get(s) === 1 && !botByKey.has(s)) {
-      botByKey.set(s, index);
+    if (s && slugCounts.get(s) === 1 && !botBySlug.has(s)) {
+      botBySlug.set(s, index);
     }
   });
+  const matchBotFolder = (folder: string): number | undefined =>
+    botByExportId.get(folder) ?? botBySlug.get(folder.toLowerCase());
 
   const resolvedPerBot = bots.map(() => new Map<string, GrokBotWorkspaceFile>());
   const workspaceBytesPerBot = bots.map(() => 0);
@@ -275,7 +282,7 @@ export function readGrokBotArchive(
     let relative: string | null = null;
     if (head === "workspace" || head === "files") {
       if (segments.length >= 3) {
-        const matched = botByKey.get((segments[1] ?? "").toLowerCase());
+        const matched = matchBotFolder(segments[1] ?? "");
         if (matched !== undefined) {
           botIndex = matched;
           relative = segments.slice(2).join("/");
@@ -286,7 +293,7 @@ export function readGrokBotArchive(
         relative = segments.slice(1).join("/");
       }
     } else if (head === "bots" && segments.length >= 3) {
-      const matched = botByKey.get((segments[1] ?? "").toLowerCase());
+      const matched = matchBotFolder(segments[1] ?? "");
       if (matched !== undefined) {
         botIndex = matched;
         const rest = segments.slice(2);

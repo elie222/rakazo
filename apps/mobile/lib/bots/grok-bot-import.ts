@@ -37,6 +37,7 @@ export async function pickGrokBotExportFiles(): Promise<GrokBotExportBundle | nu
   const bots: GrokBotExportBundle["bots"] = [];
   const groups: GrokBotExportBundle["groups"] = [];
   let totalBytes = 0;
+  let totalTextBytes = 0;
 
   try {
     for (const asset of assets) {
@@ -55,15 +56,16 @@ export async function pickGrokBotExportFiles(): Promise<GrokBotExportBundle | nu
       if (totalBytes > AGENT_IMPORT_ARCHIVE_LIMITS.archiveBytes) {
         throw new AgentImportArchiveError("too_large");
       }
-      if (!isZip && totalBytes > GROK_BOT_REPLY_MAX_LENGTH * 4) {
-        throw new GrokBotExportError("too_large");
-      }
       if (isZip) {
         const bytes = await file.bytes();
-        const bundle = readGrokBotArchive(bytes);
+        const bundle = readGrokBotArchive(bytes, undefined, { requireBots: false });
         bots.push(...bundle.bots);
         groups.push(...bundle.groups);
       } else {
+        totalTextBytes += size;
+        if (totalTextBytes > GROK_BOT_REPLY_MAX_LENGTH * 4) {
+          throw new GrokBotExportError("too_large");
+        }
         const text = await file.text();
         const bundle = parseGrokBotBundle(text, { requireBots: false });
         bots.push(...bundle.bots);

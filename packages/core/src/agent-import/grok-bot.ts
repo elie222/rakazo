@@ -311,9 +311,17 @@ function readGroup(group: Json): GrokBotGroup | null {
 }
 
 export function mergeGrokGroups(groups: readonly GrokBotGroup[]): GrokBotGroup[] {
-  const merged = new Map<string, GrokBotGroup>();
+  const merged = new Map<string | symbol, GrokBotGroup>();
+  const seenExact = new Set<string>();
   for (const group of groups) {
-    const key = group.exportId ? `id:${group.exportId}` : `name:${group.name.toLowerCase()}`;
+    if (!group.exportId) {
+      const exactKey = JSON.stringify([group.name.toLowerCase(), group.members]);
+      if (seenExact.has(exactKey)) continue;
+      seenExact.add(exactKey);
+      merged.set(Symbol(), { ...group, members: [...group.members] });
+      continue;
+    }
+    const key = `id:${group.exportId}`;
     const existing = merged.get(key);
     if (!existing) {
       merged.set(key, { ...group, members: [...group.members] });
@@ -328,7 +336,7 @@ export function mergeGrokGroups(groups: readonly GrokBotGroup[]): GrokBotGroup[]
       }
     }
     merged.set(key, {
-      exportId: existing.exportId ?? group.exportId,
+      exportId: existing.exportId,
       name: existing.name || group.name,
       members,
     });
