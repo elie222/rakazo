@@ -5,7 +5,10 @@ import {
   isTerminatingReplyResult,
 } from "../../approvals/approval-effect.js";
 import { argumentGiven } from "../../bots/update-bot-patch.js";
-import { credentialProxyTools } from "../../credential-proxy/credential-proxy-tools.js";
+import {
+  credentialProxySignUpHeld,
+  credentialProxyTools,
+} from "../../credential-proxy/credential-proxy-tools.js";
 import { phoneAppUsage } from "../../devices/tools/phone-app-usage.js";
 import { PHONE_APP_USAGE_TOOL } from "../../devices/tools/phone-app-usage.tool-definition.js";
 import { listChatTranscripts, readChatMeeting } from "../../meetings/meeting-chat.js";
@@ -329,6 +332,10 @@ async function dispatchTool(
   }
   const refused = await prepareToolRequest(ctx, request);
   if (refused) return refuse(refused, request.name);
+  if (await credentialProxySignUpHeld(ctx, request.name)) {
+    request.heldForApproval = true;
+    request.ignoresAllowRules = true;
+  }
   noteComputerTaskStep(ctx.state.reply, request.name);
   const gate = await gateToolCall(ctx, request, observer);
   if ("result" in gate) {
