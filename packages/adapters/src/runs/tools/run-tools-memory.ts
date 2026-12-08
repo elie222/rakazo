@@ -7,7 +7,7 @@ import {
   MEMORY_INDEX_PATH,
   MEMORY_SUGGESTION_MAX_LENGTH,
 } from "@rakazo/contracts";
-import { escapePromptData, redactSecrets } from "@rakazo/core";
+import { escapePromptData, REDACTED_MARKER, redactSecrets } from "@rakazo/core";
 import {
   canManageBotConversationMode,
   createMemorySuggestion,
@@ -182,7 +182,10 @@ export const memoryTools: ToolHandlers = {
       // Compared after hiding protected values, as the memory prompt shows them, so no part of
       // one can come back as dropped wording.
       const hidden = (text: string) => redactSecrets(text, ctx.secrets);
-      const dropped = droppedQuotes(hidden(existing?.content ?? ""), hidden(content));
+      // Wording with a hidden value cannot be saved back as it was, so it is not offered.
+      const dropped = droppedQuotes(hidden(existing?.content ?? ""), hidden(content)).filter(
+        (quote) => !quote.includes(REDACTED_MARKER),
+      );
       // Without this, a model reads the unchanged add as a new copy and deletes the original.
       const result = {
         ok: true,

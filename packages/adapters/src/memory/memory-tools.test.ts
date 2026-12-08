@@ -417,6 +417,12 @@ describe("droppedQuotes", () => {
     expect(droppedQuotes(`Launch date "2026-12-08".\n${after}`, after)).toEqual(['"2026-12-08"']);
   });
 
+  it("does not open a quote at an inch mark", () => {
+    expect(
+      droppedQuotes('Screen 27" display with headline "Ready to ship".\nKeep.\n', "Keep.\n"),
+    ).toEqual(['"Ready to ship"']);
+  });
+
   it("finishes and names nothing for a quote of only spaces", () => {
     expect(droppedQuotes('Columns split on " ".\nKeep.\n', "Keep.\n")).toEqual([]);
   });

@@ -171,27 +171,26 @@ describe("remembering in another private memory document", () => {
     await expect(result).resolves.toMatchObject({ dropped: ['"Save &lt;10% &amp; more"'] });
   });
 
-  it("hides a protected value in dropped wording", async () => {
-    const { result } = remember(
-      { operations: [{ action: "remove", old_text: "Door" }] },
-      [{ path: "MEMORY.md", content: 'Door code "unlock-4471".\nKeep.\n', revision: 1 }],
-      ["unlock-4471"],
-    );
-    const { dropped } = (await result) as { dropped: string[] };
-    expect(dropped).toHaveLength(1);
-    expect(dropped[0]).not.toContain("unlock-4471");
-  });
-
-  it("hides every part of a protected value that holds its own quotes", async () => {
+  it("offers no dropped wording that holds a hidden value", async () => {
     const secret = '{"key":"cred-7731"}';
     const { result } = remember(
-      { operations: [{ action: "remove", old_text: "Token" }] },
-      [{ path: "MEMORY.md", content: `Token ${secret} for "Northwind".\nKeep.\n`, revision: 1 }],
-      [secret],
+      {
+        operations: [
+          { action: "remove", old_text: "Token" },
+          { action: "remove", old_text: "Subject" },
+        ],
+      },
+      [
+        {
+          path: "MEMORY.md",
+          content: `Token ${secret} for "Northwind".\nSubject "Pay cred-7731 now".\nKeep.\n`,
+          revision: 1,
+        },
+      ],
+      [secret, "cred-7731"],
     );
     const { dropped } = (await result) as { dropped: string[] };
-    expect(dropped.join(" ")).not.toContain("cred-7731");
-    expect(dropped).toContain('"Northwind"');
+    expect(dropped).toEqual(['"Northwind"']);
   });
 
   it("refuses to edit the archive, which only people see", async () => {
