@@ -7,6 +7,7 @@ import { refuseLockedModelChange } from "../spaces/space-policy.js";
 import { appendEventInTransaction, THREAD_LOCK_TRANSACTION_OPTIONS } from "../threads/events.js";
 import { upsertReadStateIn } from "../threads/thread-reads.js";
 import { writeBotInstructions } from "./bot-instructions.js";
+import { botSettingsLock } from "./bot-locks.js";
 import {
   assertBotIdleForModeSwitch,
   assertCanChangeLockedBot,
@@ -134,6 +135,10 @@ export async function commitBotUpdate(
 
   const { instructions, ...data } = options.data;
   const committed = await options.prisma.$transaction(async (tx) => {
+    // A member's mute write takes the same lock, so neither can move a choice onto a chat the
+    // other is about to hide.
+    await tx.$queryRaw`
+      SELECT pg_advisory_xact_lock(hashtextextended(${botSettingsLock(options.botId)}, 0))::text AS "lock"`;
     // The owner's share lock comes first: a timezone save holds the user row while it
     // moves routines, and a routine wake inserts a task whose foreign key waits for the
     // thread, so thread → user closes a cycle user → routines → thread around this write.
@@ -226,31 +231,34 @@ export async function commitBotUpdate(
         { nextMessageSeq: thread?.nextMessageSeq ?? 0 },
       );
     };
-    // A mode change moves every member's explicit choice to the chat the new mode uses.
+    // A mode change moves every member's explicit choice to the chat the new mode uses. The
+    // editor's identity cannot see teammates' read rows, so the copy runs across the bot's chats.
     if (options.actor && previousMode !== undefined && previousMode !== updated.conversationMode) {
-      const choices =
-        previousMode === "private"
-          ? await tx.threadRead.findMany({
-              where: {
-                thread: { memberBotId: options.botId },
-                muted: { not: null },
-                ...(options.ownNotify ? { userId: { not: options.ownNotify.userId } } : {}),
-              },
-              select: { userId: true, muted: true },
-            })
-          : await tx.threadRead.findMany({
-              where: {
-                threadId: await sharedChatId(),
-                muted: { not: null },
-                ...(options.ownNotify ? { userId: { not: options.ownNotify.userId } } : {}),
-              },
-              select: { userId: true, muted: true },
-            });
-      for (const choice of choices) {
-        if (choice.muted === null) continue;
-        const target = await chatFor(updated.conversationMode, choice.userId);
-        await writeMute(target, choice.userId, choice.muted);
-      }
+      await forAllBotThreads(async () => {
+        const choices =
+          previousMode === "private"
+            ? await tx.threadRead.findMany({
+                where: {
+                  thread: { memberBotId: options.botId },
+                  muted: { not: null },
+                  ...(options.ownNotify ? { userId: { not: options.ownNotify.userId } } : {}),
+                },
+                select: { userId: true, muted: true },
+              })
+            : await tx.threadRead.findMany({
+                where: {
+                  threadId: await sharedChatId(),
+                  muted: { not: null },
+                  ...(options.ownNotify ? { userId: { not: options.ownNotify.userId } } : {}),
+                },
+                select: { userId: true, muted: true },
+              });
+        for (const choice of choices) {
+          if (choice.muted === null) continue;
+          const target = await chatFor(updated.conversationMode, choice.userId);
+          await writeMute(target, choice.userId, choice.muted);
+        }
+      });
     }
     if (options.ownNotify) {
       // A private bot keeps each member's mute on their own chat, whatever thread the profile

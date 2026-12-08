@@ -170,17 +170,23 @@ export async function notifyRun(
   // A private bot keeps each member's mute on their own chat, so each recipient needs their own
   // fallback for a connected conversation.
   let botThreadIds: Map<string, string> | undefined;
-  if (notice.bot?.conversationMode === "private" && message.kind === "completion") {
-    const memberThreads = await deps.prisma.thread
-      .findMany({
-        where: { memberBotId: notice.bot.id, memberUserId: { in: recipients } },
+  if (
+    notice.bot?.conversationMode === "private" &&
+    notice.externalConversationId &&
+    message.kind === "completion"
+  ) {
+    // Teammates' private chats are not the run owner's to read, so the lookup bypasses row
+    // security; it only stands in for a connected conversation's missing mute.
+    const memberThreads = await runAsSystem("find private bot chats for recipients", () =>
+      deps.prisma.thread.findMany({
+        where: { memberBotId: notice.bot!.id, memberUserId: { in: recipients } },
         select: { id: true, memberUserId: true },
-      })
-      .catch((error) => {
-        if (options.retryOnFailure) throw error;
-        getLogger().error("private bot chat lookup", error);
-        return undefined;
-      });
+      }),
+    ).catch((error) => {
+      if (options.retryOnFailure) throw error;
+      getLogger().error("private bot chat lookup", error);
+      return undefined;
+    });
     // An unknown mute state reaches no one, rather than the shared chat's choice by mistake.
     if (!memberThreads) return;
     botThreadIds = new Map(

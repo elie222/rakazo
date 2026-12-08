@@ -164,7 +164,8 @@ describe("commitBotUpdate", () => {
 
     expect(transaction).toHaveBeenCalledOnce();
     expect(botUpdate).toHaveBeenCalledOnce();
-    expect(tx.$queryRaw).toHaveBeenCalledOnce();
+    expect(tx.$queryRaw).toHaveBeenCalledTimes(2);
+    expect(String(tx.$queryRaw.mock.calls[0]?.[0])).toContain("pg_advisory_xact_lock");
     expect(tx.$queryRaw.mock.invocationCallOrder[0]).toBeLessThan(
       botUpdate.mock.invocationCallOrder[0] ?? 0,
     );
@@ -261,11 +262,12 @@ describe("commitBotUpdate", () => {
     const updated = { id: "bot-1", name: "Chief", description: "" };
     const botUpdate = vi.fn().mockResolvedValue(updated);
     const tx = {
-      $queryRaw: vi.fn(async (strings: TemplateStringsArray) =>
-        strings.join("").includes("FOR SHARE")
-          ? [{ botAvatarSet: "rakazo" }]
-          : ([{ id: "thread-1" }] as Array<unknown>),
-      ),
+      $queryRaw: vi.fn(async (strings: TemplateStringsArray) => {
+        const sql = strings.join("");
+        if (sql.includes("pg_advisory_xact_lock")) return [];
+        if (sql.includes("FOR SHARE")) return [{ botAvatarSet: "rakazo" }];
+        return [{ id: "thread-1" }] as Array<unknown>;
+      }),
       bot: { update: botUpdate },
     };
     const notify = vi.fn().mockResolvedValue(undefined);
@@ -291,8 +293,8 @@ describe("commitBotUpdate", () => {
 
     // The default is read before the thread lock and before the bot row.
     const queries = tx.$queryRaw.mock.calls.map(([strings]) => strings.join(""));
-    expect(queries[0]).toContain("FOR SHARE");
-    expect(queries[1]).toContain("threads");
+    expect(queries.findIndex((query) => query.includes("FOR SHARE"))).toBeGreaterThan(0);
+    expect(queries.find((query) => query.includes("threads"))).toBeDefined();
     expect(botUpdate).toHaveBeenCalledOnce();
     expect(notify).toHaveBeenCalledWith("thread-1", 4);
   });
@@ -366,13 +368,11 @@ it("preserves readable numbered bot names on writes", async () => {
 
 it("fans out bot.updated to the bot's shared thread and every member's private thread", async () => {
   const tx = {
-    $queryRaw: vi
-      .fn()
-      .mockResolvedValueOnce([
-        { id: "thread-shared" },
-        { id: "thread-alice" },
-        { id: "thread-bob" },
-      ]),
+    $queryRaw: vi.fn(async (strings: TemplateStringsArray) =>
+      strings.join("").includes("pg_advisory_xact_lock")
+        ? []
+        : [{ id: "thread-shared" }, { id: "thread-alice" }, { id: "thread-bob" }],
+    ),
     bot: { update: vi.fn().mockResolvedValue({ id: "bot-1", name: "Renamed", description: "" }) },
   };
   let seq = 0;

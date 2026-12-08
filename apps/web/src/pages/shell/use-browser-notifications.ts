@@ -126,19 +126,6 @@ export function useBrowserNotifications(
     const show = (alert: ChatAlert, replay = false) => {
       if (typeof Notification === "undefined") return;
       if (Notification.permission === "denied") return;
-      if (Notification.permission !== "granted") {
-        // A queued-run reminder and an actionable question share the help kind; they must not
-        // replace each other while permission is pending.
-        const key = `${alert.threadId}:${alert.kind}:${alert.attention === false ? "news" : "ask"}`;
-        // Refreshing a held alert moves it to the back, so eviction keeps the newest.
-        pendingAlerts.current.delete(key);
-        pendingAlerts.current.set(key, alert);
-        if (pendingAlerts.current.size > PENDING_ALERT_LIMIT) {
-          const oldest = pendingAlerts.current.keys().next().value;
-          if (oldest !== undefined) pendingAlerts.current.delete(oldest);
-        }
-        return;
-      }
       // The chat on screen is the one whose thread the page follows; a connected conversation's
       // alert has its own thread and still shows.
       const openBot = botsRef.current.find((bot) => bot.id === activeBotId.current);
@@ -161,15 +148,28 @@ export function useBrowserNotifications(
       // Leave the open chat to its thread stream, except for takeovers and opted-in sounds
       // while the window is in the background. Only the server alert can request a sound. A
       // muted chat has no thread-stream notification, so its owner-only alert stands in.
-      // A held alert was the only copy while muted, so a replay is not dropped as a duplicate
-      // of the thread stream.
-      if (
-        !replay &&
+      const threadHandles =
         isOpen &&
         !(mutedOpenChat && asksOwner && hidden) &&
-        (!(alert.kind === "takeover" || playSound) || !hidden)
-      )
+        (!(alert.kind === "takeover" || playSound) || !hidden);
+      if (Notification.permission !== "granted") {
+        // The open thread will show it, so holding it only replays a duplicate after a grant.
+        if (threadHandles) return;
+        // A queued-run reminder and an actionable question share the help kind; they must not
+        // replace each other while permission is pending.
+        const key = `${alert.threadId}:${alert.kind}:${alert.attention === false ? "news" : "ask"}`;
+        // Refreshing a held alert moves it to the back, so eviction keeps the newest.
+        pendingAlerts.current.delete(key);
+        pendingAlerts.current.set(key, alert);
+        if (pendingAlerts.current.size > PENDING_ALERT_LIMIT) {
+          const oldest = pendingAlerts.current.keys().next().value;
+          if (oldest !== undefined) pendingAlerts.current.delete(oldest);
+        }
         return;
+      }
+      // A held alert was the only copy while muted; a replay still yields to the thread stream
+      // when that stream now shows it.
+      if (threadHandles) return;
       // Reuse the thread stream's tag where both paths show this alert.
       const tag =
         isOpen && playSound && alert.kind === "failure"

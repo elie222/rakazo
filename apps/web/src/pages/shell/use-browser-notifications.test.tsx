@@ -391,7 +391,7 @@ describe("useBrowserNotifications chat alerts", () => {
   it("keeps a queued-run reminder from replacing a held question", async () => {
     FakeNotification.permission = "default";
     visible = false;
-    await open({ botId: "bot-b" });
+    await open({ groupId: "group-g" });
     await send({ kind: "help", title: "Scout asks", body: "Which repo?", attention: true });
     await send({
       kind: "help",

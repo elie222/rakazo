@@ -1453,12 +1453,13 @@ describe("updateChildBot", () => {
     prisma.$transaction.mockImplementation(async (write) =>
       write({
         $queryRaw: vi.fn(async () => [{ nextMessageSeq: 5 }]),
+        bot: { findUnique: vi.fn(async () => ({ conversationMode: "shared" })) },
         thread: {
-          findUnique: vi.fn(async () => ({
-            groupId: null,
-            bot: { notifyOnFinish: true },
-            reads: [],
-          })),
+          findUnique: vi.fn(async ({ where }: { where: Record<string, unknown> }) =>
+            "botId" in where
+              ? { id: "thread-bot-child" }
+              : { groupId: null, bot: { notifyOnFinish: true }, reads: [] },
+          ),
         },
         threadRead: { upsert: vi.fn(async () => ({})) },
       }),

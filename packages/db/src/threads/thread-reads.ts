@@ -1,3 +1,4 @@
+import { botSettingsLock } from "../bots/bot-locks.js";
 import type { Prisma, PrismaClient } from "../database/client.js";
 import { runAsSystem, runAsSystemInTransaction } from "../database/row-security.js";
 import {
@@ -488,22 +489,46 @@ export async function setBotNotifyFor(
   input: { botId: string; spaceId: string; userId: string },
   notify: boolean,
 ): Promise<boolean> {
-  const bot = await prisma.bot.findUnique({
-    where: { id: input.botId },
-    select: { conversationMode: true },
+  return prisma.$transaction(async (tx) => {
+    // A mode switch takes the same lock, so the chat chosen here cannot be hidden before the
+    // write that follows.
+    await tx.$queryRaw`
+      SELECT pg_advisory_xact_lock(hashtextextended(${botSettingsLock(input.botId)}, 0))::text AS "lock"`;
+    const bot = await tx.bot.findUnique({
+      where: { id: input.botId },
+      select: { conversationMode: true },
+    });
+    if (!bot) return false;
+    // A private bot's mute belongs on the caller's own chat, which the write creates if the
+    // caller has not opened the bot yet; the shared chat would leave it unset for that chat.
+    const threadId =
+      bot.conversationMode === "private"
+        ? await ensureOwnMemberChat(tx, input)
+        : await botChatThreadId(tx, input.botId, input.userId);
+    if (!threadId) return false;
+    const [thread] = await tx.$queryRaw<Array<{ nextMessageSeq: number }>>`
+      SELECT "nextMessageSeq" FROM threads
+      WHERE id = ${threadId} AND "spaceId" = ${input.spaceId}
+      FOR SHARE`;
+    if (!thread) return false;
+    const current = await tx.thread.findUnique({
+      where: { id: threadId },
+      select: {
+        groupId: true,
+        bot: { select: { notifyOnFinish: true } },
+        memberBot: { select: { notifyOnFinish: true } },
+        reads: { where: { userId: input.userId }, select: { muted: true } },
+      },
+    });
+    const muted = !notify;
+    // An unchanged choice stays implicit, so the member still follows the bot's own switch.
+    if (current && mutedFor(current, current.memberBot ?? current.bot) === muted) return true;
+    await upsertReadStateIn(
+      tx,
+      { threadId, spaceId: input.spaceId, userId: input.userId },
+      { muted },
+      { nextMessageSeq: thread.nextMessageSeq },
+    );
+    return true;
   });
-  if (!bot) return false;
-  // A private bot's mute belongs on the caller's own chat, which the write creates if the caller
-  // has not opened the bot yet; the shared chat would leave it unset for that later chat.
-  const threadId =
-    bot.conversationMode === "private"
-      ? await ensureOwnMemberChat(prisma, input)
-      : await botChatThreadId(prisma, input.botId, input.userId);
-  if (!threadId) return false;
-  await setThreadMuteFor(
-    prisma,
-    { threadId, spaceId: input.spaceId, userId: input.userId },
-    !notify,
-  );
-  return true;
 }
