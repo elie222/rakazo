@@ -137,6 +137,14 @@ describe("admin messaging commands", () => {
     const paused = await messagingToggle(context, "demo", false, { settings, jobs });
     expect(paused.json).toMatchObject({ changed: true, connection: { enabled: false } });
 
+    // Rotating credentials without an explicit enabled flag preserves the paused state.
+    const rotatedWhilePaused = await messagingSet(context, "demo", {
+      input: { apiKey: "rotated-secret-token", phoneNumber: "+15550002222" },
+      settings,
+      jobs,
+    });
+    expect(rotatedWhilePaused.json).toMatchObject({ connection: { enabled: false } });
+
     const enabled = await messagingToggle(context, "demo", true, { settings, jobs });
     expect(enabled.json).toMatchObject({ changed: true, connection: { enabled: true } });
 

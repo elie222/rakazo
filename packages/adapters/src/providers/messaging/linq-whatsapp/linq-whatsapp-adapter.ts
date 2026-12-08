@@ -15,7 +15,11 @@ import {
   MESSAGING_SEND_TIMEOUT_MS,
   stringField,
 } from "../../../messaging/messaging-platform-descriptor.js";
-import { isWhatsAppRecipientEligible, normalizeWhatsAppE164 } from "./linq-whatsapp-eligibility.js";
+import {
+  isWhatsAppRecipientEligible,
+  normalizeWhatsAppE164,
+  normalizeWhatsAppPhoneDigits,
+} from "./linq-whatsapp-eligibility.js";
 import { verifyLinqWhatsAppWebhook } from "./linq-whatsapp-webhook.js";
 
 const DEFAULT_LINQ_WHATSAPP_BASE_URL = "https://whatsapp.messages.api.linqapp.com/v1";
@@ -57,6 +61,7 @@ export class LinqWhatsAppApiError extends Error {
  */
 export function isPermanentLinqWhatsAppSendError(error: unknown): boolean {
   if (!(error instanceof LinqWhatsAppApiError)) return false;
+  if (error.status === 429 || error.status >= 500) return false;
   if (error.code !== undefined) {
     if (error.code === 2036) return true;
     if (error.code >= 1000 && error.code < 3000) return true;
@@ -190,7 +195,13 @@ export class LinqWhatsAppAdapter implements Adapter<LinqWhatsAppThreadId, unknow
     let customerKind = stringField(data, "customer_kind");
 
     if (!customer || !customerKind || !lineFrom) {
-      const chatRecord = await this.fetchChat(chatId);
+      let chatRecord: { customer?: string; customerKind?: string; from?: string } | null;
+      try {
+        chatRecord = await this.fetchChat(chatId);
+      } catch {
+        // Transient lookup failure (429/5xx/network): return 503 so Linq retries delivery.
+        return new Response("Unable to resolve WhatsApp chat", { status: 503 });
+      }
       if (chatRecord) {
         customer ??= chatRecord.customer;
         customerKind ??= chatRecord.customerKind;
@@ -213,12 +224,18 @@ export class LinqWhatsAppAdapter implements Adapter<LinqWhatsAppThreadId, unknow
       return new Response("OK", { status: 200 });
     }
 
-    const text = extractInboundTextParts(message.parts);
-    if (!text) return new Response("OK", { status: 200 });
+    const canonicalCustomer = normalizeWhatsAppPhoneDigits(customer);
+    if (!canonicalCustomer) return new Response("OK", { status: 200 });
 
-    const createdAt = parseIsoDate(
-      stringField(message, "created_at") ?? stringField(envelope!, "timestamp"),
-    );
+    const text = extractInboundTextParts(message.parts);
+    const hasParts = Array.isArray(message.parts) && message.parts.length > 0;
+    // Allow eligible non-text inbound messages through with empty text so direct intake still
+    // advances lastInboundAt (reopening the 24-hour window) without starting a turn or fetching media.
+    if (!text && !hasParts) return new Response("OK", { status: 200 });
+
+    const createdAt =
+      parseIsoDate(stringField(message, "created_at")) ??
+      parseIsoDate(stringField(envelope!, "timestamp"));
     const threadId = this.encodeThreadId({ chatId });
     const parsed = new Message({
       id: messageId,
@@ -227,9 +244,9 @@ export class LinqWhatsAppAdapter implements Adapter<LinqWhatsAppThreadId, unknow
       formatted: parseMarkdown(text),
       raw: event,
       author: {
-        userId: customer,
-        userName: customer,
-        fullName: customer,
+        userId: canonicalCustomer,
+        userName: canonicalCustomer,
+        fullName: canonicalCustomer,
         isBot: false,
         isMe: false,
       },
@@ -352,7 +369,12 @@ export class LinqWhatsAppAdapter implements Adapter<LinqWhatsAppThreadId, unknow
       headers: { authorization: `Bearer ${this.config.apiKey}` },
       signal: AbortSignal.timeout(MESSAGING_SEND_TIMEOUT_MS),
     });
-    if (!response.ok) return null;
+    if (response.status === 404) return null;
+    if (!response.ok) {
+      throw new LinqWhatsAppApiError(`Linq WhatsApp chat lookup failed (${response.status})`, {
+        status: response.status,
+      });
+    }
     const record = asRecord(await readJsonSafe(response));
     if (!record) return null;
     return {
@@ -369,8 +391,9 @@ export function linqWhatsAppSentAt(raw: unknown): Date | null {
   if (!envelope) return null;
   const data = asRecord(envelope.data);
   const message = asRecord(data?.message);
-  return parseIsoDate(
-    stringField(message ?? {}, "created_at") ?? stringField(envelope, "timestamp"),
+  return (
+    parseIsoDate(stringField(message ?? {}, "created_at")) ??
+    parseIsoDate(stringField(envelope, "timestamp"))
   );
 }
 

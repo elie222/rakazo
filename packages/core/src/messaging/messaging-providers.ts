@@ -1,6 +1,6 @@
 const PROVIDER_NAMES: Record<string, string> = {
   sendblue: "iMessage",
-  linq: "iMessage",
+  linq: "iMessage (Linq)",
   "linq-whatsapp": "WhatsApp",
   slack: "Slack",
   whatsapp: "WhatsApp",
@@ -64,13 +64,12 @@ export function isAvailableChatApp(
   return [app.name, app.slug].some((name) => appNames.has(name.trim().toLowerCase()));
 }
 
+const RECOGNIZED_TRANSPORTS = new Set(["iMessage", "SMS", "RCS"]);
+
 /** Per-message provider label, narrowed to a recognized transport when available. */
 export function messagingProviderLabel(provider: string, transport?: string): string {
-  if (
-    (provider === "sendblue" || provider === "linq") &&
-    ["iMessage", "SMS", "RCS"].includes(transport ?? "")
-  ) {
-    return transport!;
+  if (transport && RECOGNIZED_TRANSPORTS.has(transport)) {
+    return transport;
   }
   return messagingProviderName(provider);
 }

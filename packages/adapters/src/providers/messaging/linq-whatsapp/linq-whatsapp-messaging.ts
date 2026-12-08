@@ -2,7 +2,6 @@ import type { MessagingOutbound } from "@rakazo/adapter-kit";
 import { z } from "zod";
 import type { MessagingPlatform } from "../../../messaging/chat-sdk-surface.js";
 import type { DeploymentMessagingProviderCodec } from "../../../messaging/deployment-messaging-settings.js";
-import { splitMarkdown } from "../../../messaging/markdown-split.js";
 import type { MessagingMountContext } from "../../../messaging/messaging-platform-descriptor.js";
 import { defineMessagingPlatform } from "../../../messaging/messaging-platform-descriptor.js";
 import {
@@ -66,8 +65,7 @@ const LinqWhatsAppConnectionConfigSchema = z.object({
     .transform((value, ctx) => {
       if (value === undefined) return undefined;
       try {
-        const parsed = parseWhatsAppAllowedRecipients(value);
-        return parsed.length > 0 ? parsed : undefined;
+        return parseWhatsAppAllowedRecipients(value);
       } catch (error) {
         ctx.addIssue({
           code: "custom",
@@ -80,12 +78,45 @@ const LinqWhatsAppConnectionConfigSchema = z.object({
     .string()
     .trim()
     .url()
-    .refine((value) => value.startsWith("https://") || value.startsWith("http://"))
+    .refine((value) => value.startsWith("https://"), {
+      message: "baseUrl must use https://",
+    })
     .optional(),
 });
 
+const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+
+/** Splits plain text into verbatim chunks within `limit` UTF-16 code units without breaking emoji. */
 function splitLinqWhatsAppReply(body: string): string[] {
-  return splitMarkdown(body, { limit: LINQ_WHATSAPP_TEXT_LIMIT, sent: (part) => [part] });
+  if (!body.trim()) return [];
+  if (body.length <= LINQ_WHATSAPP_TEXT_LIMIT) return [body];
+  const parts: string[] = [];
+  let remaining = body;
+  while (remaining.length > LINQ_WHATSAPP_TEXT_LIMIT) {
+    const window = remaining.slice(0, LINQ_WHATSAPP_TEXT_LIMIT);
+    let cut = Math.max(window.lastIndexOf("\n\n"), window.lastIndexOf("\n"));
+    if (cut < Math.floor(LINQ_WHATSAPP_TEXT_LIMIT * 0.5)) {
+      const space = window.lastIndexOf(" ");
+      if (space >= Math.floor(LINQ_WHATSAPP_TEXT_LIMIT * 0.5)) cut = space;
+    }
+    if (cut <= 0) {
+      // Fall back to the last complete grapheme boundary fitting within the UTF-16 limit.
+      let len = 0;
+      for (const { segment } of graphemes.segment(remaining)) {
+        if (len + segment.length > LINQ_WHATSAPP_TEXT_LIMIT) break;
+        len += segment.length;
+      }
+      cut = len > 0 ? len : LINQ_WHATSAPP_TEXT_LIMIT;
+      parts.push(remaining.slice(0, cut));
+      remaining = remaining.slice(cut);
+      continue;
+    }
+    const separator = remaining.startsWith("\n\n", cut) ? 2 : 1;
+    parts.push(remaining.slice(0, cut));
+    remaining = remaining.slice(cut + separator);
+  }
+  if (remaining.length > 0) parts.push(remaining);
+  return parts;
 }
 
 export const linqWhatsappOutbound: MessagingOutbound = {
@@ -132,7 +163,10 @@ export const linqWhatsappMessaging = defineMessagingPlatform({
       throw new Error("LINQ_WHATSAPP_PHONE_NUMBER must be a valid E.164 phone number");
     }
     const allowedMarkets = parseWhatsAppAllowedMarkets(env.linqWhatsappAllowedMarkets);
-    const allowedRecipients = parseWhatsAppAllowedRecipients(env.linqWhatsappAllowedRecipients);
+    const allowedRecipients =
+      env.linqWhatsappAllowedRecipients !== undefined
+        ? parseWhatsAppAllowedRecipients(env.linqWhatsappAllowedRecipients)
+        : undefined;
     return createLinqWhatsAppPlatform(
       {
         apiKey: env.linqWhatsappApiKey,
@@ -140,7 +174,7 @@ export const linqWhatsappMessaging = defineMessagingPlatform({
         previousSigningSecret: env.linqWhatsappPreviousSigningSecret,
         phoneNumber,
         allowedMarkets,
-        allowedRecipients: allowedRecipients.length > 0 ? allowedRecipients : undefined,
+        allowedRecipients,
         baseUrl: env.linqWhatsappApiUrl,
       },
       options,
@@ -157,9 +191,21 @@ export function createLinqWhatsAppPlatform(
   if (!phoneNumber) {
     throw new Error("Linq WhatsApp phoneNumber must be a valid E.164 phone number");
   }
+  const baseUrl = options.linqWhatsappTransport?.baseURL ?? config.baseUrl;
+  if (baseUrl !== undefined) {
+    let parsed: URL;
+    try {
+      parsed = new URL(baseUrl);
+    } catch {
+      throw new Error("Linq WhatsApp baseUrl must be a valid https:// URL");
+    }
+    if (parsed.protocol !== "https:") {
+      throw new Error("Linq WhatsApp baseUrl must use https://");
+    }
+  }
   const allowedMarkets = new Set(parseWhatsAppAllowedMarkets(config.allowedMarkets));
   const allowedRecipients =
-    config.allowedRecipients && config.allowedRecipients.length > 0
+    config.allowedRecipients !== undefined
       ? new Set(parseWhatsAppAllowedRecipients(config.allowedRecipients))
       : undefined;
   const signingSecrets = [config.signingSecret, config.previousSigningSecret].filter(
@@ -171,7 +217,7 @@ export function createLinqWhatsAppPlatform(
     phoneNumber,
     allowedMarkets,
     allowedRecipients,
-    baseUrl: options.linqWhatsappTransport?.baseURL ?? config.baseUrl,
+    baseUrl,
     fetch: options.linqWhatsappTransport?.fetch,
   });
 

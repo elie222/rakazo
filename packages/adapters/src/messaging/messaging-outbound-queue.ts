@@ -22,7 +22,8 @@ import { getLogger } from "@rakazo/logging";
 import { MessagingSendError, providerOfThreadId } from "./chat-sdk-surface.js";
 import {
   applyMessagingOutboundStatus,
-  consumeEarlyDeliveryReceipt,
+  lockDeliveryHandle,
+  peekEarlyDeliveryReceipt,
   pruneStaleDeliveryReceipts,
 } from "./messaging-delivery-status.js";
 
@@ -162,6 +163,9 @@ export class MessagingOutboundQueue {
   }
 
   protected async resolvePlatform(provider: string) {
+    if (this.deps.messaging.describePlatform) {
+      return await this.deps.messaging.describePlatform(provider);
+    }
     const platforms =
       (await this.deps.messaging.resolvePlatforms?.()) ?? this.deps.messaging.platforms();
     return platforms.find((platform) => platform.provider === provider);
@@ -525,22 +529,28 @@ export class MessagingOutboundQueue {
   ): Promise<boolean> {
     return this.deps.prisma.$transaction(async (tx) => {
       let data: Prisma.MessagingOutboundUpdateManyMutationInput;
+      let consumedReceiptId: string | null = null;
       if (outcome.kind === "sent") {
         const handle = outcome.handle ?? "";
+        if (outcome.provider && handle) {
+          await lockDeliveryHandle(tx, outcome.provider, handle);
+        }
         const receipt =
           outcome.provider && handle && tx.messagingDeliveryReceipt
-            ? await consumeEarlyDeliveryReceipt(tx, {
+            ? await peekEarlyDeliveryReceipt(tx, {
                 provider: outcome.provider,
                 handle,
                 transport: outcome.transport,
               })
             : {
+                receiptId: null,
                 status: "sent" as const,
                 deliveryStatus: "accepted" as const,
                 deliveryTransport: outcome.transport ?? null,
                 deliveryErrorCode: null,
                 deliveredAt: null,
               };
+        consumedReceiptId = receipt.receiptId;
         data = {
           provider: outcome.provider,
           providerHandle: handle,
@@ -559,6 +569,9 @@ export class MessagingOutboundQueue {
         data,
       });
       if (settled.count !== 1) return false;
+      if (consumedReceiptId) {
+        await tx.messagingDeliveryReceipt.delete({ where: { id: consumedReceiptId } });
+      }
       await this.deps.jobs.cancelIn(tx, messagingSendJobKey(row.id));
       if (outcome.kind === "failed" && attachmentName) {
         // The reply's text went out on its own rows; say the file did not follow instead of

@@ -91,7 +91,7 @@ export function normalizeWhatsAppE164(value: string | null | undefined): string 
  * Normalizes a WhatsApp `phone_number` customer value (`33612345678` or `+33 6 12 34 56 78`) into
  * canonical digits-only form (`^[1-9]\d{6,14}$`), returning null for usernames or invalid strings.
  */
-function normalizeWhatsAppPhoneDigits(value: string | null | undefined): string | null {
+export function normalizeWhatsAppPhoneDigits(value: string | null | undefined): string | null {
   if (!value) return null;
   const trimmed = value.trim();
   if (!trimmed) return null;
@@ -174,7 +174,7 @@ export function isWhatsAppRecipientEligible(input: {
   if (!digits) return false;
   const market = inferPermittedWhatsAppMarket(digits);
   if (!market || !input.allowedMarkets.has(market)) return false;
-  if (input.allowedRecipients && input.allowedRecipients.size > 0) {
+  if (input.allowedRecipients !== undefined) {
     return input.allowedRecipients.has(digits);
   }
   return true;

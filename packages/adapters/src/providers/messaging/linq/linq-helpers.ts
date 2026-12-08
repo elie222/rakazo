@@ -45,10 +45,23 @@ export function clampLinqIdempotencyKey(key: string): string {
   return `${key.slice(0, LINQ_IDEMPOTENCY_MAX_LEN - digest.length - 1)}:${digest}`;
 }
 
+/** GSM 03.38 extension-table characters occupy 2 septets on the wire (ESC + code). */
+const GSM7_EXTENSION_PATTERN = /[\^{}\\[~\]|€]/g;
+
+/** Counts true GSM-7 septets (2 for extension-table characters, 1 for basic characters). */
+export function gsm7SeptetLength(text: string): number {
+  return text.replace(GSM7_EXTENSION_PATTERN, "xx").length;
+}
+
 /** Splits long replies at SMS-safe boundaries while keeping Unicode grapheme clusters intact. */
 function splitLinqReply(body: string): string[] {
-  const limit = isGsm7Text(body) ? LINQ_GSM7_LIMIT : LINQ_UCS2_LIMIT;
-  return splitMarkdown(body, { limit, sent: (part) => [part] });
+  if (isGsm7Text(body)) {
+    return splitMarkdown(body, {
+      limit: LINQ_GSM7_LIMIT,
+      sent: (part) => [part.replace(GSM7_EXTENSION_PATTERN, "xx")],
+    });
+  }
+  return splitMarkdown(body, { limit: LINQ_UCS2_LIMIT, sent: (part) => [part] });
 }
 
 export const linqOutbound: MessagingOutbound = {
@@ -131,7 +144,7 @@ export function parseLinqStatuses(
   if (!data) return [];
   if (configuredLineNumber) {
     const owner = linqEventOwnerPhone(data);
-    if (owner && owner !== configuredLineNumber) return [];
+    if (owner !== configuredLineNumber) return [];
   }
   const message = asRecord(data.message);
   const handle =

@@ -13,7 +13,7 @@ import {
 describe("messaging provider labels", () => {
   it("names known providers and falls back to the raw id", () => {
     expect(messagingProviderName("sendblue")).toBe("iMessage");
-    expect(messagingProviderName("linq")).toBe("iMessage");
+    expect(messagingProviderName("linq")).toBe("iMessage (Linq)");
     expect(messagingProviderName("linq-whatsapp")).toBe("WhatsApp");
     expect(messagingProviderName("telegram")).toBe("Telegram");
     expect(messagingProviderName("photon")).toBe("iMessage (Photon)");
@@ -43,7 +43,7 @@ describe("messaging provider labels", () => {
     expect(messagingProviderLabel("sendblue", "fax")).toBe("iMessage");
     expect(messagingProviderLabel("linq", "RCS")).toBe("RCS");
     expect(messagingProviderLabel("linq", "SMS")).toBe("SMS");
-    expect(messagingProviderLabel("linq", "fax")).toBe("iMessage");
+    expect(messagingProviderLabel("linq", "fax")).toBe("iMessage (Linq)");
   });
 });
 

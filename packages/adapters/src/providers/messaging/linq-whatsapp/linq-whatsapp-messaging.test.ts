@@ -5,11 +5,11 @@ import {
   ChatSdkMessagingSurface,
   MessagingSendError,
 } from "../../../messaging/chat-sdk-surface.js";
+import { deploymentMessagingCodecs } from "../../../messaging/deployment-messaging-codecs.js";
 import { DeploymentMessagingSettings } from "../../../messaging/deployment-messaging-settings.js";
 import { DeploymentMessagingSurface } from "../../../messaging/deployment-messaging-surface.js";
 import { MessagingOutboundQueue } from "../../../messaging/messaging-outbound-queue.js";
 import { splitOutboundBody } from "../../../messaging/messaging-platforms.js";
-import { linqDeploymentCodec } from "../linq/linq-messaging.js";
 import {
   formatLinqWhatsAppIdempotencyKey,
   isPermanentLinqWhatsAppSendError,
@@ -65,7 +65,7 @@ function signWhatsAppWebhook(
       return `v1,${sig}`;
     })
     .join(" ");
-  return new Request("https://api.example.test/webhooks/messaging/linq-whatsapp", {
+  return new Request("https://api.example.test/api/v1/messaging/webhook/linq-whatsapp", {
     method: "POST",
     headers: {
       "content-type": "application/json",
@@ -209,7 +209,7 @@ describe("Linq WhatsApp eligibility & policy enforcement", () => {
       }),
     ).toBe(false);
 
-    // Optional pilot allowlist restricts further.
+    // Optional pilot allowlist restricts further, and an explicit empty allowlist blocks everyone.
     const allowlist = new Set(parseWhatsAppAllowedRecipients(["+33 6 12 34 56 78"]));
     expect(
       isWhatsAppRecipientEligible({
@@ -227,13 +227,38 @@ describe("Linq WhatsApp eligibility & policy enforcement", () => {
         allowedRecipients: allowlist,
       }),
     ).toBe(false);
+    expect(
+      isWhatsAppRecipientEligible({
+        customer: FRENCH_USER,
+        customerKind: "phone_number",
+        allowedMarkets,
+        allowedRecipients: new Set<string>(),
+      }),
+    ).toBe(false);
+    expect(() =>
+      linqWhatsappDeploymentCodec.parse({
+        provider: "linq-whatsapp",
+        enabled: true,
+        apiKey: "sk_live_test",
+        signingSecret: SECRET_A,
+        phoneNumber: SHARED_LINE,
+        allowedMarkets: ["EEA"],
+        baseUrl: "http://insecure.example.test/v1",
+      }),
+    ).toThrow(/https/);
   });
 
-  it("splits long plain-text replies at 4,096 characters without breaking emoji", () => {
+  it("splits long plain-text replies verbatim at 4,096 characters without breaking emoji", () => {
     const body = `${"a".repeat(LINQ_WHATSAPP_TEXT_LIMIT - 1)}😀${"b".repeat(LINQ_WHATSAPP_TEXT_LIMIT)}`;
     const parts = splitOutboundBody(linqWhatsappOutbound, body);
     expect(parts.length).toBeGreaterThan(1);
     expect(parts.join("")).toBe(body);
+
+    const literal = `[ref][1]\n\n${"x".repeat(LINQ_WHATSAPP_TEXT_LIMIT)}\n\n[1]: https://example.test`;
+    const literalParts = splitOutboundBody(linqWhatsappOutbound, literal);
+    expect(literalParts.length).toBeGreaterThan(1);
+    expect(literalParts.some((part) => part.includes("[1]: https://example.test"))).toBe(true);
+    expect(literalParts.some((part) => part.includes("[ref][1]"))).toBe(true);
     expect(
       parts.every(
         (part) => part.length <= LINQ_WHATSAPP_TEXT_LIMIT && !/[\uD800-\uDFFF]/u.test(part),
@@ -301,6 +326,9 @@ describe("Linq WhatsApp webhook verification, rotation & intake", () => {
           from: SHARED_LINE,
         });
       }
+      if (url.endsWith("/chats/wchat-outage")) {
+        return new Response("upstream unavailable", { status: 503 });
+      }
       return new Response("not found", { status: 404 });
     });
 
@@ -362,8 +390,54 @@ describe("Linq WhatsApp webhook verification, rotation & intake", () => {
     expect(events).toHaveLength(2);
     expect(events[1]).toMatchObject({ from: BRAZIL_USER, handle: "m-br-legacy" });
 
-    // 3. Blocked cases: US number, TR (outside narrowed allowedMarkets), username_identifier,
-    // wrong sending line, unknown event types, and non-text-only parts.
+    // 3. Eligible media-only inbound message arrives with empty content so direct intake reopens
+    // the 24-hour window without starting a turn or downloading media.
+    expect(
+      (
+        await surface.handleWebhook(
+          "linq-whatsapp",
+          signWhatsAppWebhook(
+            JSON.stringify(
+              inboundWhatsAppEvent({
+                id: "m-sticker",
+                parts: [{ type: "image", url: "https://example.test/x.png" }],
+              }),
+            ),
+          ),
+        )!
+      ).status,
+    ).toBe(200);
+    expect(events).toHaveLength(3);
+    expect(events[2]).toMatchObject({ handle: "m-sticker", content: "", from: FRENCH_USER });
+
+    // 4. Transient GET /chats/{chat} 503 returns HTTP 503 so Linq retries webhook delivery.
+    const outageEvent = {
+      id: "acc-evt-outage",
+      type: "message.received",
+      timestamp: "2026-11-05T10:05:30.000Z",
+      data: {
+        message: {
+          id: "m-outage",
+          chat_id: "wchat-outage",
+          direction: "inbound",
+          from: SHARED_LINE,
+          status: "received",
+          created_at: "2026-11-05T10:05:30.000Z",
+          parts: [{ type: "text", body: "Retry me" }],
+        },
+      },
+    };
+    expect(
+      (
+        await surface.handleWebhook(
+          "linq-whatsapp",
+          signWhatsAppWebhook(JSON.stringify(outageEvent)),
+        )!
+      ).status,
+    ).toBe(503);
+
+    // 5. Blocked cases: US number, TR (outside narrowed allowedMarkets), username_identifier,
+    // wrong sending line, unknown event types, and empty parts.
     const ignored = [
       inboundWhatsAppEvent({ id: "m-us", customer: US_USER, customerKind: "phone_number" }),
       inboundWhatsAppEvent({ id: "m-tr", customer: TURKEY_USER, customerKind: "phone_number" }),
@@ -373,10 +447,7 @@ describe("Linq WhatsApp webhook verification, rotation & intake", () => {
         customerKind: "username_identifier",
       }),
       inboundWhatsAppEvent({ id: "m-wrong-line", from: "+33199999999" }),
-      inboundWhatsAppEvent({
-        id: "m-sticker",
-        parts: [{ type: "image", url: "https://example.test/x.png" }],
-      }),
+      inboundWhatsAppEvent({ id: "m-empty-parts", parts: [] }),
       { id: "evt-win", type: "chat.window.opened", timestamp: "2026-11-05T10:06:00Z", data: {} },
       { id: "evt-tpl", type: "template.updated", timestamp: "2026-11-05T10:06:00Z", data: {} },
       { id: "evt-unk", type: "future.unknown.event", timestamp: "2026-11-05T10:06:00Z", data: {} },
@@ -388,7 +459,7 @@ describe("Linq WhatsApp webhook verification, rotation & intake", () => {
       )!;
       expect(res.status).toBe(200);
     }
-    expect(events).toHaveLength(2);
+    expect(events).toHaveLength(3);
   });
 
   it("parses signed WhatsApp delivery statuses and extracts structured failure.code only", async () => {
@@ -441,7 +512,7 @@ describe("Linq WhatsApp webhook verification, rotation & intake", () => {
       },
     ]);
 
-    // Wrong business line status ignored.
+    // Wrong, missing, or malformed business line status fails closed.
     expect(
       parseLinqWhatsAppStatuses(
         {
@@ -449,6 +520,17 @@ describe("Linq WhatsApp webhook verification, rotation & intake", () => {
           type: "message.delivered",
           timestamp: "2026-11-05T10:01:00Z",
           data: { message: { id: "wout-3", from: "+33199999999", status: "delivered" } },
+        },
+        SHARED_LINE,
+      ),
+    ).toEqual([]);
+    expect(
+      parseLinqWhatsAppStatuses(
+        {
+          id: "e-malformed",
+          type: "message.delivered",
+          timestamp: "2026-11-05T10:01:00Z",
+          data: { message: { id: "wout-4", from: "not-a-phone", status: "delivered" } },
         },
         SHARED_LINE,
       ),
@@ -550,6 +632,12 @@ describe("Linq WhatsApp outbound sends, 24-hour window & error classification", 
     expect(
       isPermanentLinqWhatsAppSendError(new LinqWhatsAppApiError("x", { status: 422, code: 2036 })),
     ).toBe(true);
+    expect(
+      isPermanentLinqWhatsAppSendError(new LinqWhatsAppApiError("x", { status: 429, code: 2001 })),
+    ).toBe(false);
+    expect(
+      isPermanentLinqWhatsAppSendError(new LinqWhatsAppApiError("x", { status: 503, code: 2001 })),
+    ).toBe(false);
     expect(
       isPermanentLinqWhatsAppSendError(new LinqWhatsAppApiError("x", { status: 503, code: 3004 })),
     ).toBe(false);
@@ -807,10 +895,11 @@ describe("Independent pause/resume of linq-whatsapp alongside linq texting on th
     };
     const jobs = { enqueue: vi.fn(async () => {}), deleteByKey: vi.fn(async () => {}) };
 
-    const settings = new DeploymentMessagingSettings(prisma as never, secrets, [
-      linqDeploymentCodec as never,
-      linqWhatsappDeploymentCodec as never,
-    ]);
+    const settings = new DeploymentMessagingSettings(
+      prisma as never,
+      secrets,
+      deploymentMessagingCodecs,
+    );
 
     const textingSummary = await settings.save(
       "linq",

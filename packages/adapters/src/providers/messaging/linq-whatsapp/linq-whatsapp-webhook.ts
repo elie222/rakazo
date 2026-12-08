@@ -88,10 +88,7 @@ export function parseLinqWhatsAppStatuses(
   const message = asRecord(data.message);
   if (configuredPhoneNumber) {
     const rawFrom = stringField(message ?? {}, "from") ?? stringField(data, "from");
-    if (rawFrom) {
-      const normalizedFrom = normalizeWhatsAppE164(rawFrom);
-      if (normalizedFrom && normalizedFrom !== configuredPhoneNumber) return [];
-    }
+    if (normalizeWhatsAppE164(rawFrom) !== configuredPhoneNumber) return [];
   }
 
   const handle = stringField(message ?? {}, "id") ?? stringField(data, "message_id");

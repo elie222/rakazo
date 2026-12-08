@@ -135,10 +135,16 @@ export async function messagingSet(
 ): Promise<AdminResult> {
   const settings = options.settings ?? settingsFor(context);
   const submitted = options.input !== undefined ? options.input : await readStdinJson();
-  const payload =
-    typeof submitted === "object" && submitted !== null && !Array.isArray(submitted)
-      ? { enabled: true, ...submitted, provider }
-      : submitted;
+  let payload = submitted;
+  if (typeof submitted === "object" && submitted !== null && !Array.isArray(submitted)) {
+    const submittedRecord = submitted as Record<string, unknown>;
+    let defaultEnabled = true;
+    if (!("enabled" in submittedRecord)) {
+      const existing = await settings.load(provider);
+      if (existing.state === "paused") defaultEnabled = false;
+    }
+    payload = { enabled: defaultEnabled, ...submittedRecord, provider };
+  }
   const ownedJobs = options.jobs ? undefined : jobsFor(context);
   try {
     const summary = await settings
