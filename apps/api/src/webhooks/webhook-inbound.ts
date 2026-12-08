@@ -431,6 +431,8 @@ export async function deliverWebhookEvent(
   const sent = await send(target.threadId, target.memberUserId).catch(async (error: unknown) => {
     const movedError = error instanceof OwnerChatMovedError || error instanceof ChatMovedError;
     if (!movedError || !deps.prisma) throw error;
+    // Files were stored for the old chat's audience, so they never follow it to another chat.
+    if (input.attachmentBlocks?.length) throw error;
     const moved = await linkedChatThread(deps.prisma, owner);
     if (!moved || moved.id === target.threadId) throw error;
     return send(moved.id, moved.memberUserId);
