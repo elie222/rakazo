@@ -69,7 +69,7 @@ const scheduleTimingSpecs = {
   watch: {
     type: "object",
     description:
-      "Run on change of one resource; quiet checks use no model. everyMinutes 5–1440, default 15; no cron/every/startAt. files: computer paths. command: a shell command in your folder, without per-run approval. tool: a read-only tool with args ({{today}}, {{today+2d}}). http: public HTTPS GET. mcp: find_tool schedule_events for event inputs. Prefer tool/http for network checks. contains/where as for on, per item.",
+      "Run on change of one resource; quiet checks use no model. everyMinutes 5–1440, default 15; no cron/every/startAt. files: computer paths. command: a shell command in your folder, without per-run approval. tool: a read-only tool with args ({{today}}, {{today+2d}}). http: public HTTPS GET at the final URL, without custom headers or redirects. mcp: find_tool schedule_events for event inputs. Prefer tool/http for network checks. contains/where as for on, per item.",
     properties: {
       kind: { type: "string", enum: ["files", "command", "tool", "http", "mcp"] },
       paths: { type: "array", items: { type: "string" } },
@@ -82,7 +82,7 @@ const scheduleTimingSpecs = {
         type: "array",
         items: { type: "string" },
         description:
-          'For JSON lists: the identity field, then the fields whose changes count, e.g. ["id","modifiedTime"].',
+          'For JSON objects or lists: identity field first, then fields to compare, e.g. ["id","modifiedTime"]. Ignore other fields. HTTP reports only that a change occurred.',
       },
       everyMinutes: { type: "number" },
       loud: {
@@ -121,7 +121,7 @@ const startAtSpec = {
 };
 
 const endAtDescription =
-  "ISO date or datetime it stops; a date alone includes that day. Without an offset, read in timezone.";
+  "ISO date or datetime when the routine ends and is deleted. A date alone includes that day. Without an offset, read in timezone.";
 
 const endAtSpec = { type: "string", description: endAtDescription };
 
@@ -415,7 +415,7 @@ export const workTools: ConnectorTool[] = [
         every: scheduleTimingSpecs.every,
         unit: scheduleTimingSpecs.unit,
         startAt: startAtSpec,
-        endAt: { type: "string", description: `${endAtDescription} "none" removes it.` },
+        endAt: { type: "string", description: `${endAtDescription} "none" clears the end date.` },
         runAt: scheduleTimingSpecs.runAt,
         delayMinutes: scheduleTimingSpecs.delayMinutes,
         delaySeconds: scheduleTimingSpecs.delaySeconds,
