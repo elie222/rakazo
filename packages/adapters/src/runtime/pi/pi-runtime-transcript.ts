@@ -85,10 +85,11 @@ export function captureTurnTranscript(
   const promptAt = start;
   if (start > 0 && isRecall(tagged[start - 1]!)) start -= 1;
   // The reminder is guidance for this turn only; replaying it would tell a later run to save a
-  // skill for work it has not done.
-  const messages = [...sent.slice(start).filter((message) => !isSkillNudge(message)), reply].map(
-    sentForm,
-  );
+  // skill for work it has not done. Dropping it from a stored turn would also break the signed
+  // reasoning generated after it, so such a turn is replayed from its stored reply instead.
+  const turn = sent.slice(start);
+  if (turn.some(isSkillNudge)) return undefined;
+  const messages = [...turn, reply].map(sentForm);
   const hasImage = messages.some(
     (message) =>
       typeof message.content !== "string" && message.content.some((part) => part.type === "image"),

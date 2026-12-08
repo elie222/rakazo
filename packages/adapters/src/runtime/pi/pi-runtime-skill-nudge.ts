@@ -27,9 +27,13 @@ function resultDetails(result: unknown): Record<string, unknown> | undefined {
   return details && typeof details === "object" ? (details as Record<string, unknown>) : undefined;
 }
 
-/** A call a pause stopped before it ran. */
-function skipped(result: unknown): boolean {
-  return resultDetails(result)?.skipped === true;
+/** A call that paused or ended the turn before it produced a result to count. */
+function unfinished(result: unknown): boolean {
+  if ((result as { terminate?: unknown } | null | undefined)?.terminate === true) return true;
+  const details = resultDetails(result);
+  return (
+    details?.skipped === true || details?.approval === "paused" || details?.secret === "paused"
+  );
 }
 
 /**
@@ -83,7 +87,7 @@ export class SkillNudgeTracker {
   ended(toolCallId: string, isError: boolean, result: unknown): void {
     const call = this.#calls.get(toolCallId);
     this.#calls.delete(toolCallId);
-    if (!call || skipped(result)) return;
+    if (!call || unfinished(result)) return;
     this.#toolCallsSinceSkill += 1;
     if (!isError) this.#resets(call.name, call.args, result);
   }
@@ -93,7 +97,7 @@ export class SkillNudgeTracker {
    * counts when it ends, so it counts here.
    */
   replayed(name: string, args: unknown, result: unknown, isError: boolean): void {
-    if (skipped(result)) return;
+    if (unfinished(result)) return;
     this.#toolCallsSinceSkill += 1;
     if (!isError) this.#resets(name, args, result);
   }

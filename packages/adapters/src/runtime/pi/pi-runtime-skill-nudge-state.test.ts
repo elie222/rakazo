@@ -73,13 +73,25 @@ describe("skill nudge tracker", () => {
     expect(tracker.due(true)).toBe(false);
   });
 
-  it("keeps counting when a write was skipped or waits on approval", () => {
+  it("does not count a call that paused before it produced a result", () => {
     const tracker = new SkillNudgeTracker({ toolCallsSinceSkill: 8, nudgesSent: 0 });
 
     tracker.started("skipped", "skill_update", { name: "Saved" });
     tracker.ended("skipped", false, { details: { skipped: true }, terminate: true });
     tracker.started("paused", "skill_update", { name: "Saved" });
     tracker.ended("paused", false, { details: { approval: "paused" } });
+    tracker.started("question", "ask_user", {});
+    tracker.ended("question", false, { terminate: true });
+    tracker.started("secret", "request_secret", {});
+    tracker.ended("secret", false, { details: { secret: "paused" } });
+
+    expect(tracker.checkpoint().toolCallsSinceSkill).toBe(8);
+  });
+
+  it("does not count a paused call replayed after a pause", () => {
+    const tracker = new SkillNudgeTracker({ toolCallsSinceSkill: 9, nudgesSent: 0 });
+
+    tracker.replayed("skill_update", { name: "Saved" }, { details: { approval: "paused" } }, false);
 
     expect(tracker.checkpoint().toolCallsSinceSkill).toBe(9);
   });

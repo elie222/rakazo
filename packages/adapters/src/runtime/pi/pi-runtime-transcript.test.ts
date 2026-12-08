@@ -344,7 +344,7 @@ describe("stored turn safety", () => {
 });
 
 describe("the turn transcript", () => {
-  it("does not keep the skill reminder for a later run", () => {
+  it("does not save a turn that carried the skill reminder", () => {
     const prompt = { role: "user", content: "Plan the trip.", timestamp: 0 };
     const nudge = { role: "user", content: SKILL_NUDGE_PROMPT, timestamp: 1 };
     const reply = {
@@ -362,8 +362,6 @@ describe("the turn transcript", () => {
       "message-1",
     ]);
 
-    expect(transcript).toBeDefined();
-    expect(JSON.parse(transcript!).messages).toHaveLength(2);
-    expect(transcript).not.toContain("reusable, generic procedure");
+    expect(transcript).toBeUndefined();
   });
 });
