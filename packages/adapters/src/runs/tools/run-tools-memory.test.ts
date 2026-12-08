@@ -1,6 +1,7 @@
 import { MemoryRevisionConflictError } from "@rakazo/adapter-kit";
 import { HistoryReadInputSchema, HistorySearchInputSchema } from "@rakazo/contracts";
 import { describe, expect, it, vi } from "vitest";
+import { MAX_RECALLED_MEMORY_CHARS } from "../../memory/recalled-memory.js";
 import { RememberInputSchema } from "../../tools/builtin-conversation.tool-definition.js";
 import { memoryTools, withoutBlankFields } from "./run-tools-memory.js";
 import { ARCHIVE_EDIT_REFUSAL, PRIVATE_BOT_MEMORY_REFUSAL } from "./run-tools-memory.prompt.js";
@@ -769,6 +770,18 @@ describe("semantic memory answers", () => {
     expect(result).toMatchObject({
       value: [{ memory: "Billing token [redacted] for Northwind." }],
     });
+  });
+
+  it("hides a protected value that straddles the recalled-memory length limit", async () => {
+    const memory = `${"x".repeat(MAX_RECALLED_MEMORY_CHARS - 4)}${secret} tail`;
+    const recall = vi.fn(async () => ({ ok: true, value: [{ memory, score: 1 }] }));
+    const result = await memoryTools.recall_memory!(
+      context({ recall }) as never,
+      { args: { query: "billing" } } as never,
+    );
+    const shown = (result as { value: Array<{ memory: string }> }).value[0]!.memory;
+    expect(shown).toHaveLength(MAX_RECALLED_MEMORY_CHARS);
+    expect(shown.endsWith("x[red")).toBe(true);
   });
 
   it("hides protected values in a reflected answer", async () => {

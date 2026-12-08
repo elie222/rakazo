@@ -453,7 +453,6 @@
   "packages/adapters/src/providers/memory/mnemoverse/mnemoverse-client.ts:MnemoverseItem",
   "packages/adapters/src/providers/memory/mnemoverse/mnemoverse-client.ts:MnemoverseResponse",
   "packages/adapters/src/providers/memory/mnemoverse/mnemoverse-memory-provider.ts:MNEMOVERSE_PROVIDER_ID",
-  "packages/adapters/src/providers/memory/serenity/serenity-client.ts:MAX_SERENITY_FACT_CHARS",
   "packages/adapters/src/providers/memory/serenity/serenity-client.ts:MAX_SERENITY_PROVENANCE_CHARS",
   "packages/adapters/src/providers/memory/serenity/serenity-client.ts:SerenityForgetResult",
   "packages/adapters/src/providers/memory/serenity/serenity-client.ts:SerenityRecallFact",

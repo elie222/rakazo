@@ -52,11 +52,13 @@ function memoryUsage(used: number) {
 
 /**
  * Renders the durable memory block and reports what reached it, so a caller can
- * tell the user when memory no longer fits instead of dropping it silently.
+ * tell the user when memory no longer fits instead of dropping it silently. `hide` runs on each
+ * whole document before it is escaped or cut, so a cut can never split what it hides.
  */
 export function buildAgentMemoryPrompt(
   input: readonly MemoryPromptDocument[],
   maxBytes = agentMemoryMaxBytes(),
+  hide: (content: string) => string = (content) => content,
 ): { text?: string; plan: MemoryPromptBudget } {
   const plan: MemoryPromptBudget = {
     limitBytes: maxBytes,
@@ -97,7 +99,7 @@ export function buildAgentMemoryPrompt(
     remainingBytes -= headingBytes;
 
     // Memory is data inside the block: a closing tag in it must not end the block.
-    const escaped = escapePromptData(document.content);
+    const escaped = escapePromptData(hide(document.content));
     const content = truncateUtf8(
       escaped,
       remainingBytes,
