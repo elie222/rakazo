@@ -1065,10 +1065,12 @@ describe("releaseUserControl", () => {
       },
       bot: {
         findFirst: vi.fn().mockResolvedValue({ thread: { id: "thread-1" } }),
-        findUnique: vi.fn().mockResolvedValue({ thread: { id: "thread-1" } }),
       },
       computer: { updateMany: vi.fn().mockResolvedValue({ count: cleared }) },
-      thread: { update: vi.fn().mockResolvedValue({ nextEventSeq: 8 }) },
+      thread: {
+        findUnique: vi.fn().mockResolvedValue({ id: "thread-1" }),
+        update: vi.fn().mockResolvedValue({ nextEventSeq: 8 }),
+      },
       event: {
         create: vi.fn(async ({ data }: { data: { seq: number; type: string } }) => ({
           ...event(data.seq),
