@@ -17,7 +17,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - A bot using a named personal model connection stops and asks you to reconnect if that key is removed, instead of falling back to a deployment or backup key.
 - Installing a page app or updating its approvals saves only the abilities declared by the page's current version.
 - The mobile app opens only `http` and `https` links from chat messages, pages, integrations and settings, blocking `javascript:`, `file:`, `intent:` and custom app schemes.
-- Restoring a bot home archive on Windows refuses paths with backslashes or dot-and-space segments (`.. `) that could escape the restore directory.
+- Restoring a bot home archive on Windows rejects unsafe path segments such as `.. `, including when separated by backslashes.
 - Account ZIP64 import rejects offsets and sizes beyond JavaScript's safe integer range as unreadable exports.
 - Agent import flags setup notes and instructions that contain pasted API-key headers so they start unchecked in import review.
 - The systemd backup unit (`infra/systemd/rakazo-backup.service`) enables `NoNewPrivileges`, `PrivateDevices`, `ProtectKernelTunables`, `ProtectKernelModules`, `ProtectControlGroups`, `ProtectHome=read-only` and `RestrictAddressFamilies`, matching sibling units.
@@ -89,10 +89,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - In `infra/compose/docker-compose.prod.yml`, `postgres`, `api` and `worker` no longer use swap (`memswap_limit` matches `mem_limit`) and recreate on deploy. Verify `RAKAZO_API_MEMORY_LIMIT`, `RAKAZO_WORKER_MEMORY_LIMIT` (`2g` default) and `POSTGRES_MEMORY_LIMIT` (`2560m` default) leave room above peak usage. See [API and worker memory](docs/self-host-configuration.md#api-and-worker-memory) and [Postgres memory](docs/self-host-configuration.md#postgres-memory).
 - Cookie-authenticated scripts calling `GET /api/audit-events/export` must send the `x-rakazo-space-id` header (or use a bearer token). See [audit log](docs/self-host-audit-log.md).
-- If you ran `infra/compose/restrict-computer-egress.sh` and open the web UI from the LAN while a bot computer screen is open, re-run `sudo bash infra/compose/restrict-computer-egress.sh` (or restart its systemd unit).
+- If you installed restricted computer egress on the Docker host, re-run `sudo bash infra/compose/restrict-computer-egress.sh` from the updated release to apply the LAN fix and refresh the installed systemd script.
 - If you installed `infra/systemd/rakazo-backup.service` to `/etc/systemd/system/`, update the unit file and run `sudo systemctl daemon-reload` for the new hardening directives.
 - `infra/compose/backup-prod.sh` now decodes escaped characters in double-quoted `.env` values and strips inline `#` comments before trimming whitespace.
-- Switching bot homes between object storage and local disk (`HOME_STORAGE=local`) requires stopping API and worker writers and running `home-storage localize` or `home-storage migrate`. See [keeping homes on local disk](docs/self-host-storage.md#keeping-homes-on-local-disk).
+- Before switching bot homes between object storage and local disk (`HOME_STORAGE=local`), stop the bot computers and wait for their final saves. Then stop the API and worker replicas before running `home-storage localize` or `home-storage migrate`. See [keeping homes on local disk](docs/self-host-storage.md#keeping-homes-on-local-disk).
 
 ## [0.20.0] - 2026-12-03
 
