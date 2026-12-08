@@ -453,7 +453,9 @@ export async function gateToolCall(
               (!ctx.source.ownerStartedRun || (await isRunTainted(ctx))))),
         consequential: requiresApprovalByDefault,
         reviewOnly,
-        savedContextWrite: savedContextWriteReviewed,
+        // Only a run the owner started can wait for the owner to read the save; other runs keep
+        // their review-only path.
+        savedContextWrite: savedContextWriteReviewed && ctx.source.ownerStartedRun,
         checkerConfigured,
         newDestination: siteGate === "new",
         purchase: paying,
