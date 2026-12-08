@@ -34,7 +34,8 @@ import {
   inboundDeliveryClientNonce,
   messagingWakeIdempotencyKey,
 } from "../../webhooks/inbound-delivery.js";
-import type { MessagingDelivery, OutboundRow } from "../messaging-delivery.js";
+import type { MessagingDelivery } from "../messaging-delivery.js";
+import type { OutboundRow } from "../messaging-outbound-queue.js";
 
 /** The user message one inbound chat-app message becomes, so a second delivery of it is a no-op. */
 export function messagingMessageClientNonce(provider: string, handle: string): string {

@@ -336,7 +336,8 @@ export function MessagingSettingsPanel() {
   }
 
   function installSlack(botId: string | undefined) {
-    const popup = window.open("about:blank", "rakazo-slack-install");
+    // Open a fresh tab: reusing a named window that already navigated to Slack throws SecurityError.
+    const popup = window.open("about:blank", "_blank");
     if (popup) popup.opener = null;
     void act(async () => {
       try {
@@ -829,18 +830,27 @@ function ConversationSettings({
   conversation: ExternalConversation;
   onSaved: () => Promise<void>;
 }) {
-  const bots = useQuery(useSpaceQueries().bots.list.queryOptions()).data;
-  const bot = bots?.find((candidate) => candidate.id === conversation.botId);
-  if (!bot) return null;
+  const queries = useSpaceQueries();
+  const bots = useQuery(queries.bots.list.queryOptions()).data;
+  const choices = useQuery(
+    queries.externalConversations.botChoices.queryOptions({
+      input: { externalConversationId: conversation.id },
+    }),
+  );
+  // Without the choices the rest of the room's settings still work; only the picker is hidden.
+  const botChoices = choices.data ?? (choices.isError ? [] : undefined);
+  if (!bots || !botChoices) return null;
   return (
     <SettingsCard className="mt-4">
       <ExternalConversationSettings
         conversation={conversation}
-        bot={bot}
-        onSave={async (policy, client) => {
+        bots={bots}
+        botChoices={botChoices}
+        onSave={async (policy, botId, client) => {
           await client.externalConversations.updatePolicy({
             externalConversationId: conversation.id,
             ...policy,
+            botId,
           });
           await onSaved();
         }}

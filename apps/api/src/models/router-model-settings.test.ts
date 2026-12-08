@@ -1077,12 +1077,19 @@ describe("bot model auth on save", () => {
 
   function saveDeps(options: {
     modelId: string;
+    botSettings?: {
+      modelProvider: string;
+      modelCredentialId: string;
+      thinkingLevel: string | null;
+      userId?: string;
+    };
+    credentials?: Record<string, { secretId: string; reasoning: boolean }>;
     preferences: (args: { where: { modelId?: string; credential?: { provider?: string } } }) => {
       credential: ReturnType<typeof credentialRow>;
       modelId: string;
     } | null;
   }) {
-    const bot = storedBot(options.modelId);
+    const bot = { ...storedBot(options.modelId), ...options.botSettings };
     const preferenceFindFirst = vi.fn(options.preferences);
     const secretFindFirst = vi.fn(async (args: { where: { id?: string } }) => {
       if (args.where.id === "secret-api") {
@@ -1091,8 +1098,23 @@ describe("bot model auth on save", () => {
       if (args.where.id === "secret-oauth") {
         return { id: "secret-oauth", ciphertext: "cipher-oauth" };
       }
+      if (Object.values(options.credentials ?? {}).some((v) => v.secretId === args.where.id)) {
+        return { id: args.where.id, ciphertext: args.where.id };
+      }
       return null;
     });
+    const credentialFindFirst = vi.fn(
+      async ({ where }: { where: { id?: string; userId?: string; provider?: string } }) => {
+        const selected = where.id ? options.credentials?.[where.id] : undefined;
+        return selected && where.userId === actor.userId && where.provider === "openai-compatible"
+          ? {
+              ...credentialRow(where.id!, selected.secretId),
+              provider: "openai-compatible",
+              userPreferences: [{ modelId: options.modelId, thinkingLevel: null }],
+            }
+          : null;
+      },
+    );
     const botUpdate = vi.fn(async () => ({
       id: bot.id,
       name: "Ada renamed",
@@ -1116,14 +1138,29 @@ describe("bot model auth on save", () => {
         update: botUpdate,
       },
       userModelPreference: { findFirst: preferenceFindFirst },
-      userModelCredential: { findFirst: vi.fn(async () => null) },
+      userModelCredential: { findFirst: credentialFindFirst },
       secret: { findFirst: secretFindFirst },
       $transaction: vi.fn(async (fn: (client: typeof tx) => unknown) => fn(tx)),
     };
     const deps = {
       prisma,
       secrets: {
-        load: (ciphertext: string) => (ciphertext === "cipher-oauth" ? oauth : apiKey),
+        load: (ciphertext: string) => {
+          const compatible = Object.values(options.credentials ?? {}).find(
+            (v) => v.secretId === ciphertext,
+          );
+          return compatible
+            ? JSON.stringify({
+                kind: "openai_compatible",
+                baseUrl: "https://fixture.example/v1",
+                key: "fixture-key",
+                enabledModelIds: [options.modelId],
+                reasoning: compatible.reasoning,
+              })
+            : ciphertext === "cipher-oauth"
+              ? oauth
+              : apiKey;
+        },
       },
       events: { notify: vi.fn().mockResolvedValue(undefined) },
       env: {
@@ -1136,11 +1173,171 @@ describe("bot model auth on save", () => {
     } as unknown as RouterDeps;
     return {
       preferenceFindFirst,
+      credentialFindFirst,
       secretFindFirst,
       botUpdate,
       handler: appHandler(deps),
     };
   }
+
+  function pinnedCompatible(options: {
+    pinReasoning: boolean;
+    automaticReasoning: boolean;
+    otherOwner?: boolean;
+    unavailablePin?: boolean;
+  }) {
+    return saveDeps({
+      modelId: "shared-model",
+      botSettings: {
+        modelProvider: "openai-compatible",
+        modelCredentialId: "pinned",
+        thinkingLevel: "low",
+        ...(options.otherOwner ? { userId: "bot-owner" } : {}),
+      },
+      credentials: {
+        ...(!options.unavailablePin
+          ? { pinned: { secretId: "secret-pinned", reasoning: options.pinReasoning } }
+          : {}),
+        automatic: { secretId: "secret-automatic", reasoning: options.automaticReasoning },
+      },
+      preferences: () => ({
+        credential: {
+          ...credentialRow("automatic", "secret-automatic"),
+          provider: "openai-compatible",
+        },
+        modelId: "shared-model",
+      }),
+    });
+  }
+
+  it.each([
+    [true, false, 200],
+    [false, true, 400],
+  ])(
+    "validates a bot thinking change against named connection capability %s, not automatic capability %s",
+    async (pinReasoning, automaticReasoning, status) => {
+      const { handler, botUpdate, secretFindFirst } = pinnedCompatible({
+        pinReasoning,
+        automaticReasoning,
+      });
+      const response = await call(handler, "bots/update", {
+        botId: "bot-1",
+        thinkingLevel: "high",
+      });
+      expect(response.status).toBe(status);
+      expect(secretFindFirst).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({ id: "secret-pinned", userId: actor.userId }),
+        }),
+      );
+      expect(secretFindFirst).not.toHaveBeenCalledWith(
+        expect.objectContaining({ where: expect.objectContaining({ id: "secret-automatic" }) }),
+      );
+      if (status === 200)
+        expect(botUpdate).toHaveBeenCalledWith(
+          expect.objectContaining({ data: expect.objectContaining({ thinkingLevel: "high" }) }),
+        );
+      else expect(botUpdate).not.toHaveBeenCalled();
+    },
+  );
+
+  it("allows a collaborator's rename that resends the unchanged thinking level", async () => {
+    const { handler, botUpdate, credentialFindFirst, secretFindFirst } = pinnedCompatible({
+      pinReasoning: true,
+      automaticReasoning: false,
+      otherOwner: true,
+      unavailablePin: true,
+    });
+    const response = await call(handler, "bots/update", {
+      botId: "bot-1",
+      name: "Ada renamed",
+      modelProvider: "openai-compatible",
+      modelId: "shared-model",
+      modelCredentialId: "pinned",
+      thinkingLevel: "low",
+    });
+    expect(response.status).toBe(200);
+    expect(botUpdate).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ name: "Ada renamed" }) }),
+    );
+    expect(botUpdate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.not.objectContaining({ modelProvider: "openai-compatible" }),
+      }),
+    );
+    expect(botUpdate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.not.objectContaining({ modelCredentialId: "pinned" }),
+      }),
+    );
+    expect(credentialFindFirst).not.toHaveBeenCalled();
+    expect(secretFindFirst).not.toHaveBeenCalled();
+  });
+
+  it("uses the owner's own serving connection when another member set the saved pin", async () => {
+    const { handler, botUpdate, secretFindFirst } = pinnedCompatible({
+      pinReasoning: true,
+      automaticReasoning: true,
+      unavailablePin: true,
+    });
+    const response = await call(handler, "bots/update", { botId: "bot-1", thinkingLevel: "high" });
+    expect(response.status).toBe(200);
+    expect(secretFindFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ id: "secret-automatic", userId: actor.userId }),
+      }),
+    );
+
+    const reset = await call(handler, "bots/update", { botId: "bot-1", thinkingLevel: null });
+    expect(reset.status).toBe(200);
+    expect(botUpdate).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ thinkingLevel: null }) }),
+    );
+  });
+
+  it("still validates a collaborator's intentional level against only their own connection", async () => {
+    const { handler, botUpdate, credentialFindFirst, secretFindFirst } = pinnedCompatible({
+      pinReasoning: false,
+      automaticReasoning: true,
+      otherOwner: true,
+      unavailablePin: true,
+    });
+    const response = await call(handler, "bots/update", { botId: "bot-1", thinkingLevel: "high" });
+    expect(response.status).toBe(200);
+    expect(credentialFindFirst).toHaveBeenCalledWith(
+      expect.objectContaining({ where: expect.objectContaining({ userId: actor.userId }) }),
+    );
+    expect(secretFindFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ id: "secret-automatic", userId: actor.userId }),
+      }),
+    );
+    expect(botUpdate).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ thinkingLevel: "high" }) }),
+    );
+  });
+
+  it.each(["high", null])("rejects a stale thinking update to %s", async (thinkingLevel) => {
+    const { handler, botUpdate } = pinnedCompatible({
+      pinReasoning: true,
+      automaticReasoning: false,
+    });
+    botUpdate.mockRejectedValueOnce({ code: "P2025" });
+    const response = await call(handler, "bots/update", { botId: "bot-1", thinkingLevel });
+    expect(response.status).toBe(409);
+    expect(botUpdate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          AND: {
+            modelProvider: "openai-compatible",
+            modelId: "shared-model",
+            modelCredentialId: "pinned",
+            thinkingLevel: "low",
+          },
+        }),
+      }),
+    );
+  });
 
   it("persists the daily check-in preference through the bot update route", async () => {
     const { botUpdate, handler } = saveDeps({ modelId: spark, preferences: () => null });
@@ -1172,8 +1369,11 @@ describe("bot model auth on save", () => {
     expect(secretFindFirst).not.toHaveBeenCalled();
     expect(botUpdate).toHaveBeenCalledWith(
       expect.objectContaining({
-        data: expect.objectContaining({ name: "Ada renamed", modelId: spark }),
+        data: expect.objectContaining({ name: "Ada renamed" }),
       }),
+    );
+    expect(botUpdate).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.not.objectContaining({ modelId: spark }) }),
     );
   });
 

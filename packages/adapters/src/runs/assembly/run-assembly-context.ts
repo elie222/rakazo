@@ -137,7 +137,6 @@ export async function createRunContext(
     initiallyTainted,
     myChatsAllowed,
     initialOutsideText,
-    replaysOutsideContent,
     searchResultUrls,
     strategicBuiltins,
     tools,
@@ -219,7 +218,6 @@ export async function createRunContext(
       peerMessage,
       userComputerOwner: userComputerOwnerId,
       ownerComputerRoutine: parts.records.ownerComputerRoutine,
-      replaysOutsideContent,
     },
     computer: {
       stored: storedComputer,
@@ -541,8 +539,6 @@ export async function buildTurnPrompt(
     turnCheckpoint,
   };
 }
-
-export type TurnPrompt = Awaited<ReturnType<typeof buildTurnPrompt>>;
 
 /** When the newest message other than this turn's was sent, read before compaction drops it. */
 export function previousMessageAt(

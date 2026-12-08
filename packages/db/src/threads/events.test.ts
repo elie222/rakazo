@@ -2589,6 +2589,7 @@ describe("answerRunInput approvals", () => {
         findFirst: vi
           .fn()
           .mockResolvedValue({ id: "effect-1", kind: "connector_write", status: "intended" }),
+        updateMany: vi.fn().mockResolvedValue({ count: 1 }),
         update: vi.fn().mockResolvedValue({ id: "effect-1" }),
       },
       thread: { update: vi.fn().mockResolvedValue({ nextEventSeq: 10 }) },
@@ -2618,8 +2619,8 @@ describe("answerRunInput approvals", () => {
   it("ends an expired card as a deny the bot is told nobody answered", async () => {
     const { tx, answer } = expiringCard();
     await expect(answer("deny")).resolves.toBe(true);
-    expect(tx.externalEffect.update).toHaveBeenCalledWith({
-      where: { id: "effect-1" },
+    expect(tx.externalEffect.updateMany).toHaveBeenCalledWith({
+      where: { id: "effect-1", status: { in: ["intended"] } },
       data: { status: "denied", result: APPROVAL_EXPIRED_RESULT },
     });
     expect(tx.message.update).toHaveBeenCalledWith({
@@ -2633,7 +2634,7 @@ describe("answerRunInput approvals", () => {
   it("never lets an expiry approve the action", async () => {
     const { tx, answer } = expiringCard();
     await expect(answer("allow")).resolves.toBe(false);
-    expect(tx.externalEffect.update).not.toHaveBeenCalled();
+    expect(tx.externalEffect.updateMany).not.toHaveBeenCalled();
   });
 
   it("approves consequential actions without overwriting the task prompt", async () => {
@@ -2670,6 +2671,7 @@ describe("answerRunInput approvals", () => {
         findFirst: vi
           .fn()
           .mockResolvedValue({ id: "effect-1", kind: "connector_write", status: "intended" }),
+        updateMany: vi.fn().mockResolvedValue({ count: 1 }),
         update: vi.fn().mockResolvedValue({ id: "effect-1" }),
       },
       thread: { update: vi.fn().mockResolvedValue({ nextEventSeq: 10 }) },
@@ -2725,8 +2727,8 @@ describe("answerRunInput approvals", () => {
         status: "intended",
       },
     });
-    expect(tx.externalEffect.update).toHaveBeenCalledWith({
-      where: { id: "effect-1" },
+    expect(tx.externalEffect.updateMany).toHaveBeenCalledWith({
+      where: { id: "effect-1", status: { in: ["intended"] } },
       data: { status: "approved" },
     });
   });
@@ -2758,7 +2760,11 @@ describe("answerRunInput approvals", () => {
           .mockResolvedValue({ botId: "bot-1", userId: "user-1", taskId: "task-1" }),
         updateMany: vi.fn(),
       },
-      externalEffect: { findFirst: vi.fn(), update: vi.fn() },
+      externalEffect: {
+        findFirst: vi.fn(),
+        updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+        update: vi.fn(),
+      },
     };
     const prisma = {
       $transaction: vi.fn(async (callback: (client: typeof tx) => unknown) => callback(tx)),
@@ -2778,7 +2784,7 @@ describe("answerRunInput approvals", () => {
         new TestFanout(),
       ),
     ).resolves.toBe(false);
-    expect(tx.externalEffect.update).not.toHaveBeenCalled();
+    expect(tx.externalEffect.updateMany).not.toHaveBeenCalled();
     expect(tx.run.updateMany).not.toHaveBeenCalled();
   });
 
@@ -2826,7 +2832,11 @@ describe("answerRunInput approvals", () => {
         updateMany: vi.fn(),
       },
       task: { update: vi.fn(), updateMany: vi.fn() },
-      externalEffect: { findFirst: vi.fn().mockResolvedValue(effect), update: vi.fn() },
+      externalEffect: {
+        findFirst: vi.fn().mockResolvedValue(effect),
+        updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+        update: vi.fn(),
+      },
     };
     const prisma = {
       $transaction: vi.fn(async (callback: (client: typeof tx) => unknown) => callback(tx)),
@@ -2849,7 +2859,7 @@ describe("answerRunInput approvals", () => {
         ),
       ).resolves.toBe(false);
     }
-    expect(tx.externalEffect.update).not.toHaveBeenCalled();
+    expect(tx.externalEffect.updateMany).not.toHaveBeenCalled();
     expect(tx.message.update).not.toHaveBeenCalled();
     expect(tx.run.updateMany).not.toHaveBeenCalled();
   });
@@ -2920,6 +2930,7 @@ describe("answerRunInput approvals", () => {
             request,
             batchActions: kind === "COMPOSIO_MULTI_EXECUTE_TOOL" ? ["GMAIL_SEND_EMAIL"] : null,
           }),
+          updateMany: vi.fn().mockResolvedValue({ count: 1 }),
           update: vi.fn().mockResolvedValue({ id: "effect-1" }),
         },
         spaceSettingOverride: {
@@ -2970,8 +2981,8 @@ describe("answerRunInput approvals", () => {
       ).resolves.toBe(true);
 
       expect(tx.task.update).not.toHaveBeenCalled();
-      expect(tx.externalEffect.update).toHaveBeenCalledWith({
-        where: { id: "effect-1" },
+      expect(tx.externalEffect.updateMany).toHaveBeenCalledWith({
+        where: { id: "effect-1", status: { in: ["intended"] } },
         data: { status: "approved" },
       });
       expect(tx.spaceSettingOverride.findUnique).toHaveBeenCalledWith({
@@ -3087,6 +3098,7 @@ describe("answerRunInput approvals", () => {
           request: { tools: [{ tool_slug: "GMAIL_SEND_EMAIL" }] },
           batchActions,
         }),
+        updateMany: vi.fn().mockResolvedValue({ count: 1 }),
         update: vi.fn().mockResolvedValue({ id: "effect-1" }),
       },
       spaceSettingOverride: { findUnique: vi.fn().mockResolvedValue(null) },
@@ -3123,8 +3135,8 @@ describe("answerRunInput approvals", () => {
       ),
     ).resolves.toBe(true);
 
-    expect(tx.externalEffect.update).toHaveBeenCalledWith({
-      where: { id: "effect-1" },
+    expect(tx.externalEffect.updateMany).toHaveBeenCalledWith({
+      where: { id: "effect-1", status: { in: ["intended"] } },
       data: { status: "approved" },
     });
     expect(
@@ -3178,6 +3190,7 @@ describe("answerRunInput approvals", () => {
           request: { executionId: "exec-1" },
           batchActions: null,
         }),
+        updateMany: vi.fn().mockResolvedValue({ count: 1 }),
         update: vi.fn().mockResolvedValue({ id: "effect-1" }),
       },
       spaceSettingOverride: { findUnique: vi.fn().mockResolvedValue(null) },
@@ -3214,8 +3227,8 @@ describe("answerRunInput approvals", () => {
       ),
     ).resolves.toBe(true);
 
-    expect(tx.externalEffect.update).toHaveBeenCalledWith({
-      where: { id: "effect-1" },
+    expect(tx.externalEffect.updateMany).toHaveBeenCalledWith({
+      where: { id: "effect-1", status: { in: ["intended"] } },
       data: { status: "approved" },
     });
     expect(tx.message.update).toHaveBeenCalledWith({
@@ -3625,7 +3638,7 @@ describe("answerRunInput approvals", () => {
         runId: "run-1",
         spaceId: "workspace-1",
         kind: "request_secret",
-        status: "intended",
+        status: { in: ["intended"] },
       },
       data: {
         status: "approved",
@@ -6030,6 +6043,7 @@ describe("held instruction answers", () => {
           request,
         })),
         findUniqueOrThrow: vi.fn(async () => ({ request })),
+        updateMany: vi.fn().mockResolvedValue({ count: 1 }),
         update: vi.fn(),
       },
       task: { update: vi.fn(), updateMany: vi.fn() },
@@ -6072,8 +6086,8 @@ describe("held instruction answers", () => {
         }),
       }),
     );
-    expect(f.tx.externalEffect.update).toHaveBeenCalledWith({
-      where: { id: "effect-1" },
+    expect(f.tx.externalEffect.updateMany).toHaveBeenCalledWith({
+      where: { id: "effect-1", status: { in: ["intended"] } },
       data: { status: "approved" },
     });
     expect(f.tx.task.update).not.toHaveBeenCalled();
@@ -6101,13 +6115,14 @@ describe("held instruction answers", () => {
       expect(await f.answer(value)).toBe(false);
     expect(await f.answer('{"instructions":"new"}', "other-user")).toBe(false);
     expect(f.tx.externalEffect.update).not.toHaveBeenCalled();
+    expect(f.tx.externalEffect.updateMany).not.toHaveBeenCalled();
     expect(f.tx.run.updateMany).not.toHaveBeenCalled();
   });
   it("dismisses the change", async () => {
     const f = fixture();
     expect(await f.answer("deny")).toBe(true);
-    expect(f.tx.externalEffect.update).toHaveBeenCalledWith({
-      where: { id: "effect-1" },
+    expect(f.tx.externalEffect.updateMany).toHaveBeenCalledWith({
+      where: { id: "effect-1", status: { in: ["intended"] } },
       data: { status: "denied" },
     });
   });

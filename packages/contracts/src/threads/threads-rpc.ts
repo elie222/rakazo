@@ -355,6 +355,10 @@ export const threadsRpc = {
     updatePolicy: oc
       .input(UpdateExternalConversationPolicyInput)
       .output(ExternalConversationPolicySchema),
+    /** The bots this conversation can answer as; empty when it cannot change bot. */
+    botChoices: oc
+      .input(externalConversationTarget)
+      .output(z.array(z.object({ id: Id, name: z.string() }))),
     /** What the conversation's runs wait on its linking member for; only that member may read it. */
     asks: oc.input(externalConversationTarget).output(ExternalConversationAsksSchema),
     answer: oc

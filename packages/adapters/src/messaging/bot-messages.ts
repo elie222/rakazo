@@ -178,7 +178,7 @@ export function unresolvedBotError(
  * The chat a bot's message lands in. A member's private chat reaches only the same member's
  * private chat with another private bot, so neither side's conversation leaks to the other.
  */
-export async function botMessageRoute(
+async function botMessageRoute(
   prisma: Pick<PrismaClient, "thread" | "message">,
   run: { spaceId: string; threadId: string; sourceMessageId?: string | null },
   target: { id: string; name: string; conversationMode: string; thread: { id: string } | null },

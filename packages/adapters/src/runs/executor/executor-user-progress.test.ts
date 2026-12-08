@@ -10,7 +10,6 @@ import {
   RunHistoryWriteError,
 } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
-import type * as ComputerLifecycleModule from "../../computers/computer-lifecycle.js";
 import { PARTIAL_REPLY_NOTE } from "../../messaging/automated-messages.prompt.js";
 import {
   loadBotMessageContext,
@@ -30,13 +29,11 @@ import { notifyRun } from "../lifecycle/run-notifications.js";
 import { userProgressClientNonce } from "../lifecycle/user-progress.js";
 import { createJobReconciler } from "../wakeups/job-reconciler.js";
 import { createRunExecutor } from "./executor.js";
+import { executorDeps, fakeRuntime } from "./executor.test-support.js";
 
-vi.mock("../../computers/computer-lifecycle.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof ComputerLifecycleModule>()),
-  acquireComputerExecutionLease: async () => null,
-  waitForRunComputerLease: async () => null,
-  provisionComputer: async () => ({ id: "computer-1", kind: "desktop" }),
-}));
+vi.mock("../../computers/computer-lifecycle.js", async (importOriginal) =>
+  (await import("./executor.test-support.js")).fakeComputerLifecycle(importOriginal),
+);
 
 const vision = vi.hoisted(() => ({ seesImages: false }));
 vi.mock("../../models/model-vision.js", async (importOriginal) => ({
@@ -360,47 +357,43 @@ async function runTurn(
     deliverRun: vi.fn(async (_runId: string, _options?: { progress?: boolean }) => undefined),
   };
   vision.seesImages = options.graphical ?? false;
-  const executor = createRunExecutor({
-    deploymentModelKey: "fixture-model-key",
-    prisma,
-    runtime: {
-      describe: () => ({ capabilities: { scripted: false } }),
-      run: runtimeRun,
-    },
-    sandbox: {
-      describe: () => ({ capabilities: { graphical: options.graphical ?? false } }),
-      observe: async () => ({
-        frameId: "frame-1",
-        width: 1,
-        height: 1,
-        image: new Uint8Array([0]),
-      }),
-      writeFile: vi.fn(async () => undefined),
-      async *exportWorkspace() {
-        yield* [];
+  const executor = createRunExecutor(
+    executorDeps({
+      deploymentModelKey: "fixture-model-key",
+      prisma,
+      runtime: fakeRuntime(runtimeRun),
+      sandbox: {
+        describe: () => ({ capabilities: { graphical: options.graphical ?? false } }),
+        observe: async () => ({
+          frameId: "frame-1",
+          width: 1,
+          height: 1,
+          image: new Uint8Array([0]),
+        }),
+        writeFile: vi.fn(async () => undefined),
+        async *exportWorkspace() {
+          yield* [];
+        },
       },
-    },
-    home: { commit: vi.fn(async () => "fixture-revision") },
-    memory: { read: async () => ({ documents: [] }) },
-    memoryProviders: { resolve: async () => null },
-    events: { append, finalizeRun, pauseRunForInput, notify: vi.fn(async () => undefined) },
-    jobs,
-    messagingDelivery,
-    secrets,
-    ...(options.graphical
-      ? {
-          browser: {
-            describe: () => ({ capabilities: { page: true } }),
-            snapshot: async () => ({
-              url: "https://example.test/",
-              title: "Example",
-              tree: "",
-              elements: [],
-            }),
-          },
-        }
-      : {}),
-  } as unknown as Parameters<typeof createRunExecutor>[0]);
+      events: { append, finalizeRun, pauseRunForInput, notify: vi.fn(async () => undefined) },
+      jobs,
+      messagingDelivery,
+      secrets,
+      ...(options.graphical
+        ? {
+            browser: {
+              describe: () => ({ capabilities: { page: true } }),
+              snapshot: async () => ({
+                url: "https://example.test/",
+                title: "Example",
+                tree: "",
+                elements: [],
+              }),
+            },
+          }
+        : {}),
+    }),
+  );
 
   await executor.continueRun(run.id, "worker-1");
   expect(runtimeRun).toHaveBeenCalled();

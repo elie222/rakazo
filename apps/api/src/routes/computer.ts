@@ -38,7 +38,13 @@ import {
   foldComputerCommands,
 } from "@rakazo/contracts";
 import { COMPUTER_SCREEN_PATH } from "@rakazo/contracts/content-security-policy";
-import { ACTIVE_RUN_STATUSES, ClientError, computerUsingRuns, scrollDirection } from "@rakazo/core";
+import {
+  ACTIVE_RUN_STATUSES,
+  ClientError,
+  computerUsingRuns,
+  scrollDirection,
+  stoppedComputer,
+} from "@rakazo/core";
 import { addScreenProxyCapability } from "@rakazo/core/node/screen-capability";
 import type { ComputerRunEnd } from "@rakazo/db";
 import {
@@ -253,14 +259,7 @@ export function computerRoutes(ctx: RouterContext) {
               providerRef: bot.computer.providerRef,
               kind: bot.computer.kind,
             },
-            data: {
-              state: "stopped",
-              controlHolder: "none",
-              controlLeaseId: null,
-              controlUserId: null,
-              controlLeaseExpiresAt: null,
-              controlBotId: null,
-            },
+            data: stoppedComputer({ machine: "kept", control: "release" }),
           });
           if (stopped.count !== 1) return computerStatus(deps, context.actor, input.botId);
           await recordComputerRunEnd(deps.prisma, bot.computer, end);
@@ -576,9 +575,12 @@ export function computerRoutes(ctx: RouterContext) {
             if (error instanceof SandboxFileTooLargeError) {
               throw new ClientError("BAD_REQUEST", "file is too large to preview");
             }
-            // The file browser can ask for a file deleted since it last listed.
-            if (error instanceof Error && "code" in error && error.code === "ENOENT") {
-              throw new ClientError("NOT_FOUND", "file not found");
+            // The file browser can ask for a file deleted since it last listed, or a folder path.
+            if (error instanceof Error && "code" in error) {
+              if (error.code === "ENOENT") throw new ClientError("NOT_FOUND", "file not found");
+              if (error.code === "EISDIR") {
+                throw new ClientError("BAD_REQUEST", "path is a directory");
+              }
             }
             throw error;
           }

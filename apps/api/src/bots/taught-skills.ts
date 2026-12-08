@@ -36,6 +36,7 @@ import {
   ClientError,
   computerUsingRuns,
   formatSkillRunPrompt,
+  runStatusSources,
   teachRecordingTtlMs,
 } from "@rakazo/core";
 import type { createRepos, PrismaClient, ThreadEvents } from "@rakazo/db";
@@ -120,7 +121,7 @@ async function cancelActiveRuns(
     where: {
       botId,
       userId: actor.userId,
-      status: { in: [...ACTIVE_RUN_STATUSES] },
+      status: runStatusSources("cancelled"),
       ...computerUsingRuns(),
     },
     data: { status: "cancelled", completedAt: new Date() },

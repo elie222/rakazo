@@ -4,7 +4,7 @@
     "slug": "rakazo",
     "owner": "inbox-zero",
     "scheme": "rakazo",
-    "version": "1.0.24",
+    "version": "1.0.25",
     "orientation": "default",
     "userInterfaceStyle": "automatic",
     "icon": "./assets/icon.png",
@@ -113,11 +113,13 @@
       "expo-apple-authentication"
     ],
     "locales": {
+      "ar": "./locales/ar.json",
       "de": "./locales/de.json",
       "es": "./locales/es.json",
       "fr": "./locales/fr.json",
       "he": "./locales/he.json",
       "hi": "./locales/hi.json",
+      "id": "./locales/id.json",
       "it": "./locales/it.json",
       "ja": "./locales/ja.json",
       "ko": "./locales/ko.json",

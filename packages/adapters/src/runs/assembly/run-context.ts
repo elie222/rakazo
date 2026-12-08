@@ -265,18 +265,6 @@ export interface RunState {
   /** Where the page browser last said its page was, which picks a login's site to fill on. */
   pageUrl?: string;
   /**
-   * The origins each page tool call's results came from, by execution id, kept across attempts:
-   * a credential provider fill tells the login's own site from outside content by them. A
-   * find_tool call that found only built-in tools is here with none.
-   */
-  resultOrigins?: Map<string, Set<string>>;
-  /**
-   * Outside content entered beyond what a tool's name says (see toolResultTaintsRun): what a
-   * handler marked itself, such as recalled memory or a saved page's source. A provider fill
-   * counts it, kept across attempts with the paused turn.
-   */
-  markedOutsideContent?: boolean;
-  /**
    * A desktop action ran since the page browser last reported `pageUrl`, so the page may have
    * changed: Auto Review treats what a page action types as going to a site the run was not given.
    */
@@ -328,8 +316,6 @@ export interface RunSource {
   userComputerOwner: string | undefined;
   /** A routine run its owner let use their computer: it may call only the tools it was offered. */
   ownerComputerRoutine: boolean;
-  /** Replayed thread history hands the model outside content (see historyReplaysOutsideContent). */
-  replaysOutsideContent: boolean;
 }
 
 export interface RunTools {
@@ -507,17 +493,15 @@ export async function isRunTaintedBeyondOwnComputer(ctx: RunContext) {
 
 /**
  * Fresh outside input applies the existing action protections for this run, and its text is kept
- * so Auto Review can tell which targets of a later call only it named. Unless it was counted by
- * the tool's name (`byToolName`), it is also recorded as markedOutsideContent.
+ * so Auto Review can tell which targets of a later call only it named.
  */
 export async function markReadOutsideContent(
   ctx: RunContext,
   content?: unknown,
-  from?: { ownComputer: boolean; byToolName?: true },
+  from?: { ownComputer: boolean },
 ) {
   ctx.state.tainted = true;
   if (!from?.ownComputer) ctx.state.taintedBeyondOwnComputer = true;
-  if (!from?.byToolName) ctx.state.markedOutsideContent = true;
   if (content !== undefined)
     ctx.state.outsideText = appendOutsideText(ctx.state.outsideText, content);
 }
@@ -604,9 +588,6 @@ export async function saveTurnCheckpoint(
   const saved = JSON.parse(checkpoint);
   saved.effectOccurrences = effects.occurrences;
   saved.ownInstructionsBaseline = ctx.state.ownInstructionsBaseline;
-  if (ctx.state.resultOrigins)
-    saved.resultOrigins = [...ctx.state.resultOrigins].map(([id, origins]) => [id, [...origins]]);
-  saved.markedOutsideContent = ctx.state.markedOutsideContent === true;
   if (reply) saved.reply = reply;
   if (ctx.tools.routineItems) saved.routineItemsEnabled = true;
   if (ctx.state.routineItemNotes) saved.routineItemNotes = ctx.state.routineItemNotes;
@@ -732,12 +713,6 @@ export function restoreTurnCheckpointEffects(
     // baseline must match it, not the current row. Checkpoints without one (older saves)
     // leave it undefined, which refuses own instruction writes in this attempt.
     ctx.state.ownInstructionsBaseline = saved.ownInstructionsBaseline;
-    if (saved.resultOrigins)
-      ctx.state.resultOrigins = new Map(
-        saved.resultOrigins.map(([id, origins]) => [String(id), new Set(origins.map(String))]),
-      );
-    // A checkpoint that predates the flag cannot say, so it counts.
-    ctx.state.markedOutsideContent = saved.markedOutsideContent !== false;
     restoreReply(ctx.state.reply, saved.reply, ctx.runId);
     if (ctx.tools.routineItems) {
       ctx.state.routineItemNotes = routineItemNotes.safeParse(saved.routineItemNotes).data;

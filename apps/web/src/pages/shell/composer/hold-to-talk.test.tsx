@@ -1,6 +1,5 @@
 // @vitest-environment jsdom
 
-import type { ReactNode } from "react";
 import { act } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
@@ -14,11 +13,6 @@ import {
   TAP_MS,
   useHoldToTalk,
 } from "./hold-to-talk";
-
-vi.mock("@lingui/react/macro", () => {
-  const t = (parts: TemplateStringsArray, ...values: unknown[]) => String.raw(parts, ...values);
-  return { useLingui: () => ({ t }), Trans: ({ children }: { children: ReactNode }) => children };
-});
 
 const watchers = new Set<(snapshot: DictationSnapshot) => void>();
 let onFinal: ((text: string) => void) | null = null;

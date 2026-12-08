@@ -26,6 +26,7 @@ export async function commitBotUpdate(
     emitBotUpdated: boolean;
     expectedInstructions?: string;
     expectedDisabledBuiltinTools?: string[];
+    expectedModel?: Pick<Bot, "modelProvider" | "modelId" | "modelCredentialId" | "thinkingLevel">;
     /** Write only while these settings hold; otherwise Prisma throws P2025. */
     expectedSettings?: Partial<
       Pick<
@@ -75,6 +76,7 @@ export async function commitBotUpdate(
   const where: Prisma.BotWhereUniqueInput = {
     id: options.botId,
     ...options.expectedSettings,
+    ...(options.expectedModel ? { AND: options.expectedModel } : {}),
     ...(options.expectedDisabledBuiltinTools
       ? { disabledBuiltinTools: { equals: options.expectedDisabledBuiltinTools } }
       : {}),

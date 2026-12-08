@@ -34,15 +34,19 @@ import { userProgressClientNonce } from "../runs/lifecycle/user-progress.js";
 import { OwnerChatMovedError } from "../threads/linked-chat-thread.js";
 import { ChatSdkMessagingSurface, MessagingSendError } from "./chat-sdk-surface.js";
 import { InstalledMessagingSurface } from "./installed-messaging-surface.js";
-import type { MessagingDeliveryDeps, OutboundLane, OutboundRow } from "./messaging-delivery.js";
+import { MessagingDelivery } from "./messaging-delivery.js";
+import type {
+  MessagingDeliveryDeps,
+  OutboundLane,
+  OutboundRow,
+} from "./messaging-outbound-queue.js";
 import {
   applyMessagingOutboundStatus,
   MESSAGING_DM_OUTBOUND_CAP,
   MESSAGING_SEND_BACKUP_MS,
   MESSAGING_SEND_STALE_MS,
   MESSAGING_SEND_TIMEOUT_MS,
-  MessagingDelivery,
-} from "./messaging-delivery.js";
+} from "./messaging-outbound-queue.js";
 import { messagingPlatformsFromEnv } from "./messaging-platforms.js";
 
 type Where = Record<string, unknown>;

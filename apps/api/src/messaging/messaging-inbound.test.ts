@@ -30,12 +30,12 @@ import {
   SHUTDOWN_HANDOFF_MARGIN_MS,
 } from "./intake/limits.js";
 import type { MessagingInboundDeps } from "./messaging-inbound.js";
+import { createMessagingInboundHandler } from "./messaging-inbound.js";
+import type { MessagingReceipts } from "./messaging-receipts.js";
 import {
-  createMessagingInboundHandler,
   teamChatSenderCanWakeMessageRoutines,
   wakeMessageRoutines,
-} from "./messaging-inbound.js";
-import type { MessagingReceipts } from "./messaging-receipts.js";
+} from "./messaging-routine-wakes.js";
 
 /** The sender's jobs ahead of a message, due until `until`; `own` when it has a job itself. */
 function ahead(until: Date | null, own = false): QueuedAhead {

@@ -25,7 +25,7 @@ export function isPrivateBot(bot: { conversationMode?: string | null }): boolean
 }
 
 /** A private chat is its member's alone; every other thread follows the Space's own rules. */
-export function canAccessThread(thread: { memberUserId?: string | null }, userId: string): boolean {
+function canAccessThread(thread: { memberUserId?: string | null }, userId: string): boolean {
   return thread.memberUserId == null || thread.memberUserId === userId;
 }
 
@@ -160,7 +160,7 @@ export async function canManageBotConversationMode(
 }
 
 /** Only the bot's creator or a Space owner switches who sees its chats. */
-export async function assertCanChangeConversationMode(
+async function assertCanChangeConversationMode(
   prisma: Pick<PrismaClient, "spaceMember">,
   actor: Pick<Actor, "spaceId" | "userId">,
   bot: { userId: string },

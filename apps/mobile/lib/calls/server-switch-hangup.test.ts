@@ -4,11 +4,6 @@ vi.mock("../native/haptics", () => ({ hapticImpact: vi.fn(), hapticSuccess: vi.f
 vi.mock("../settings/ai-consent", () => ({ promptAiConsent: vi.fn() }));
 // Dictation reads the platform; the rest of react-native stays unloaded.
 vi.mock("react-native", () => ({ Platform: { OS: "ios" } }));
-vi.mock("expo-secure-store", () => ({
-  getItemAsync: vi.fn(async () => null),
-  setItemAsync: vi.fn(async () => undefined),
-  deleteItemAsync: vi.fn(async () => undefined),
-}));
 vi.mock("../notifications/live-notifications", () => ({
   resumeLiveNotifications: vi.fn(async () => undefined),
   stopLiveNotifications: vi.fn(async () => undefined),
