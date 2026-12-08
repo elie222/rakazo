@@ -66,7 +66,9 @@ import { availabilityRoutes } from "./routes/availability.js";
 import { boardsRoutes } from "./routes/boards.js";
 import { botAvatarRoutes } from "./routes/bot-avatars.js";
 import { botsRoutes } from "./routes/bots.js";
+import { calendarRoutes } from "./routes/calendar.js";
 import { capabilitiesRoutes } from "./routes/capabilities.js";
+import { collectionsRoutes } from "./routes/collections.js";
 import { computerRoutes } from "./routes/computer.js";
 import { computerProviderRoutes } from "./routes/computer-provider.js";
 import { connectionsRoutes } from "./routes/connections.js";
@@ -258,6 +260,8 @@ export function createRouter(deps: RouterDeps) {
     ...contentRoutes(ctx),
     ...pagesRoutes(ctx),
     ...pinsRoutes(ctx),
+    ...collectionsRoutes(ctx),
+    ...calendarRoutes(ctx),
     ...paymentWalletRoutes(ctx),
     ...spendingLimitRoutes(ctx),
     ...credentialProviderRoutes(ctx),

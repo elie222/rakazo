@@ -10,6 +10,8 @@ export * from "./account/sessions.js";
 export * from "./artifacts/artifact-versions.js";
 export * from "./artifacts/board.js";
 export * from "./artifacts/board-live.js";
+export * from "./artifacts/calendar.js";
+export * from "./artifacts/collections.js";
 export * from "./artifacts/page-shares.js";
 export * from "./billing/billing.js";
 export * from "./billing/media-charges.js";

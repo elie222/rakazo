@@ -85,7 +85,22 @@ async function follow(signal: AbortSignal) {
             void refreshRpcQueries("models/role");
             void refreshRpcQueries("models/list");
           }
-          if (kind === "pins" || kind === "pages") void refreshRpcQueries("pins/list");
+          if (kind === "pins") {
+            void refreshRpcQueries("pins/list");
+            void refreshRpcQueries("collections/list");
+            void refreshRpcQueries("collections/get");
+          }
+          if (kind === "pages") void refreshRpcQueries("pins/list");
+          if (kind === "collections") {
+            void refreshRpcQueries("collections/list");
+            void refreshRpcQueries("collections/get");
+            void refreshRpcQueries("collections/records/list");
+            void refreshRpcQueries("calendar/range");
+            void refreshRpcQueries("pins/list");
+          }
+          if (kind === "routines" || kind === "meetings" || kind === "meetingCalendar") {
+            void refreshRpcQueries("calendar/range");
+          }
           if (kind === "computerUpdates") computerUpdates.signalled();
           else for (const listener of spaceChangeListeners) listener(kind);
         },

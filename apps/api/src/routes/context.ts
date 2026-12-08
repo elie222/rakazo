@@ -60,6 +60,7 @@ import {
   modelSupportsRole,
   OPENAI_COMPATIBLE_PROVIDER_ID,
 } from "@rakazo/contracts";
+import { ClientError } from "@rakazo/core";
 import {
   assertSpaceNotPaused,
   createGroupRepos,
@@ -702,6 +703,30 @@ export function createRouterContext(deps: RouterDeps) {
     if (!hasLab(user?.labs, "board")) throw new ORPCError("NOT_FOUND");
     return next();
   });
+
+  const calendarEnabled = authed.use(async ({ context, next }) => {
+    if (deps.env?.deploymentLabs?.includes("calendar")) return next();
+    const user = await deps.prisma.user.findUnique({
+      where: { id: context.actor.userId },
+      select: { labs: true },
+    });
+    if (!hasLab(user?.labs, "calendar")) {
+      throw new ClientError("FORBIDDEN", "Calendar is not enabled for this account");
+    }
+    return next();
+  });
+
+  const collectionsEnabled = authed.use(async ({ context, next }) => {
+    if (deps.env?.deploymentLabs?.includes("collections")) return next();
+    const user = await deps.prisma.user.findUnique({
+      where: { id: context.actor.userId },
+      select: { labs: true },
+    });
+    if (!hasLab(user?.labs, "collections")) {
+      throw new ClientError("FORBIDDEN", "Collections is not enabled for this account");
+    }
+    return next();
+  });
   const ticketDeps = {
     prisma: deps.prisma,
     onTicketChange: deps.ticketChanges,
@@ -741,6 +766,8 @@ export function createRouterContext(deps: RouterDeps) {
     authed,
     callsEnabled,
     boardEnabled,
+    calendarEnabled,
+    collectionsEnabled,
     ticketDeps,
   };
 }

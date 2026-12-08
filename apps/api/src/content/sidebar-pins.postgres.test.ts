@@ -106,7 +106,7 @@ describe.skipIf(!enabled)("sidebar pins (PostgreSQL)", () => {
       expect(pinAAgain.id).toBe(pinA.id);
 
       const listed = await listSidebarPins(prisma, actor);
-      expect(listed.map((p) => p.page.title)).toEqual(["Roadmap", "Metrics"]);
+      expect(listed.map((p) => p.page?.title)).toEqual(["Roadmap", "Metrics"]);
 
       // Dual-write compatibility: Page.pinnedAt is set.
       const dbPageA = await prisma.page.findUniqueOrThrow({
@@ -117,7 +117,7 @@ describe.skipIf(!enabled)("sidebar pins (PostgreSQL)", () => {
 
       // Reorder swaps Metrics before Roadmap.
       const reordered = await reorderSidebarPins(prisma, actor, [pinB.id, pinA.id], events);
-      expect(reordered.map((p) => p.page.title)).toEqual(["Metrics", "Roadmap"]);
+      expect(reordered.map((p) => p.page?.title)).toEqual(["Metrics", "Roadmap"]);
 
       // Invalid reorder raises ClientError.
       await expect(reorderSidebarPins(prisma, actor, [pinA.id, pinA.id], events)).rejects.toThrow(
@@ -127,7 +127,7 @@ describe.skipIf(!enabled)("sidebar pins (PostgreSQL)", () => {
       // Unpin removes row and clears Page.pinnedAt.
       await unpinSidebarPage(prisma, actor, pageA.id, events);
       const afterUnpin = await listSidebarPins(prisma, actor);
-      expect(afterUnpin.map((p) => p.page.title)).toEqual(["Metrics"]);
+      expect(afterUnpin.map((p) => p.page?.title)).toEqual(["Metrics"]);
       const dbPageAAfter = await prisma.page.findUniqueOrThrow({
         where: { id: pageA.id },
         select: { pinnedAt: true },
@@ -137,7 +137,7 @@ describe.skipIf(!enabled)("sidebar pins (PostgreSQL)", () => {
       // Legacy pinPage also syncs SidebarPin.
       await pinPage(prisma, actor, pageA.id, true, events);
       const afterLegacyPin = await listSidebarPins(prisma, actor);
-      expect(afterLegacyPin.map((p) => p.page.title)).toEqual(["Metrics", "Roadmap"]);
+      expect(afterLegacyPin.map((p) => p.page?.title)).toEqual(["Metrics", "Roadmap"]);
     });
 
     expect(publishSpaceChange).toHaveBeenCalledWith(owner.spaceId, "pins");

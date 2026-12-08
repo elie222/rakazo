@@ -10,6 +10,8 @@ export * from "./account/signup-attribution.js";
 export * from "./account/space-availability.js";
 export * from "./artifacts/artifacts.js";
 export * from "./artifacts/board.js";
+export * from "./artifacts/calendar.js";
+export * from "./artifacts/collections.js";
 export * from "./artifacts/page-abilities.js";
 export * from "./artifacts/page-apps.js";
 export * from "./artifacts/page-collaboration.js";

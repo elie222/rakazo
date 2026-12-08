@@ -22,7 +22,15 @@ export default function Labs() {
   const styles = useThemedStyles(createSettingsPageStyles);
   const stacked = useStackedSettings();
   const copy: Record<LabFeature, { title: string; detail: string }> = {
+    calendar: {
+      title: t`Calendar`,
+      detail: t`A unified calendar of dated records, routines, and meetings`,
+    },
     board: { title: t`Board`, detail: t`A kanban board of tickets your bots can work on` },
+    collections: {
+      title: t`Collections`,
+      detail: t`Structured tables, boards, and lists your bots can keep up to date`,
+    },
     brief_updates: {
       title: t`Short texts`,
       detail: t`A bot setting to reply in a few short messages, like texting, with its working kept out of the chat`,
