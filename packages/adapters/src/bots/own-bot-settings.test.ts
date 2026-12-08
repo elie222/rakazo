@@ -502,7 +502,10 @@ it("update_bot persists a daily check-in opt-out and returns the saved value", a
         spacePolicy: { findUnique: async () => null },
         $transaction: vi.fn(async (write: (client: typeof tx) => Promise<unknown>) => write(tx)),
         thread: { findUnique: vi.fn(async () => ({ id: "thread-1" })) },
-        bot: { findUniqueOrThrow },
+        bot: {
+          findUniqueOrThrow,
+          findUnique: vi.fn(async () => ({ conversationMode: "shared", notifyOnFinish: true })),
+        },
         threadRead: { findFirst: vi.fn(async () => null) },
       },
       events: { append: vi.fn(), notify: vi.fn(async () => undefined) },

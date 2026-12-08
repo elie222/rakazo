@@ -11,11 +11,14 @@ export function useMemberNotify({
   bot,
   accepted,
   pendingSaves,
+  revisions,
   setNotifyOnFinish,
 }: {
   bot: Bot;
   accepted: MutableRefObject<{ notifyOnFinish: boolean }>;
   pendingSaves: MutableRefObject<number>;
+  /** Bumped by every toggle, so a value older than the newest one can be dropped. */
+  revisions: MutableRefObject<{ notifyOnFinish: number }>;
   setNotifyOnFinish: Dispatch<SetStateAction<boolean>>;
 }) {
   // compat-shim(after v0.20.0): a server that predates `muted` only sends the shared switch.
@@ -31,18 +34,19 @@ export function useMemberNotify({
   };
   const reconcileRef = useRef(reconcile);
   reconcileRef.current = reconcile;
-  const pending = useRef<boolean | null>(null);
+  const pending = useRef<{ value: boolean; revision: number } | null>(null);
   // A mute that arrived during a save is newer than what that save wrote, so it wins once the
-  // save settles, whether it succeeded or not.
+  // save settles, unless a toggle made after it arrived is newer still.
   const applyPending = () => {
-    if (pending.current === null) return;
-    accepted.current = { ...accepted.current, notifyOnFinish: pending.current };
-    setNotifyOnFinish(pending.current);
+    const queued = pending.current;
     pending.current = null;
+    if (!queued || queued.revision !== revisions.current.notifyOnFinish) return;
+    accepted.current = { ...accepted.current, notifyOnFinish: queued.value };
+    setNotifyOnFinish(queued.value);
   };
   useEffect(() => {
     if (pendingSaves.current > 0) {
-      pending.current = memberNotify;
+      pending.current = { value: memberNotify, revision: revisions.current.notifyOnFinish };
       return;
     }
     pending.current = null;

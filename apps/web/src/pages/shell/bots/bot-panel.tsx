@@ -297,6 +297,7 @@ export function BotSettings({
       bot,
       accepted: acceptedAutomatic,
       pendingSaves: pendingSavesRef,
+      revisions: automaticRevision,
       setNotifyOnFinish,
     });
 

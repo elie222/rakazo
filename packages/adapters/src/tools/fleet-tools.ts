@@ -32,6 +32,7 @@ import {
   IsolationError,
   isRecordNotFound,
   ModelLockedError,
+  ownNotifyChangeFor,
   readSpacePolicy,
   SpaceDeletionInProgressError,
   setBotNotifyFor,
@@ -1492,7 +1493,17 @@ export async function updateOwnBotFromTool(
       botId: bot.id,
       emitBotUpdated: true,
       ownNotify:
-        notifyOnFinish === undefined ? undefined : { userId: run.userId, notify: notifyOnFinish },
+        notifyOnFinish === undefined
+          ? undefined
+          : await ownNotifyChangeFor(
+              deps.prisma,
+              { botId: bot.id, userId: run.userId },
+              await deps.prisma.bot.findUniqueOrThrow({
+                where: { id: bot.id },
+                select: { notifyOnFinish: true },
+              }),
+              notifyOnFinish,
+            ),
       data: profile,
     });
     if (!committed) return { error: "That bot is no longer available." };

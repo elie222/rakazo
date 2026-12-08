@@ -14,6 +14,7 @@ import {
 import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   appendEventInTransaction,
+  botChatThreadId,
   chatHoldsFor,
   chatMutedByDefault,
   expireStuckRun,
@@ -23,6 +24,7 @@ import {
   withTransactionRetry,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
+import { bestEffort } from "@rakazo/logging/best-effort";
 import { ExpoPushProvider } from "../../notifications/expo-push.js";
 import { notificationIdentity } from "../../notifications/notification-identity.js";
 import { wakeRun } from "../wakeups/wake-run.js";
@@ -186,7 +188,13 @@ async function noticesEnabled(
   ownerAttention = false,
 ): Promise<boolean> {
   // A connected conversation reads the bot chat's mute, as its push does.
-  const botThreadId = run.thread.externalConversationId ? run.bot.thread?.id : undefined;
+  // A private bot's mute lives on the member's own chat; the shared one is the fallback.
+  const botThreadId = run.thread.externalConversationId
+    ? ((await bestEffort(
+        "private bot chat lookup",
+        botChatThreadId(prisma, run.botId, run.userId),
+      )) ?? run.bot.thread?.id)
+    : undefined;
   const holds = await chatHoldsFor(prisma, run.threadId, [run.userId], botThreadId).catch(
     (error) => {
       getLogger().error("chat hold lookup", error);

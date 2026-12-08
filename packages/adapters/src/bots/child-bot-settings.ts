@@ -3,7 +3,7 @@ import type { VoiceInfo } from "@rakazo/contracts";
 import { ComputerModeSchema } from "@rakazo/contracts";
 import { ClientError, redactSecrets } from "@rakazo/core";
 import type { ThreadEvents } from "@rakazo/db";
-import { commitBotUpdate, createRepos, setBotNotifyFor } from "@rakazo/db";
+import { commitBotUpdate, createRepos, ownNotifyChangeFor, setBotNotifyFor } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import type { FleetCardSummary } from "../approvals/approval-ask.js";
 import { approvalDetailLength, MAX_APPROVAL_SUMMARY_LENGTH } from "../approvals/approval-ask.js";
@@ -310,7 +310,17 @@ export async function updateChildBot(
         botId: child.id,
         emitBotUpdated: true,
         ownNotify:
-          notifyOnFinish === undefined ? undefined : { userId: run.userId, notify: notifyOnFinish },
+          notifyOnFinish === undefined
+            ? undefined
+            : await ownNotifyChangeFor(
+                deps.prisma,
+                { botId: child.id, userId: run.userId },
+                await deps.prisma.bot.findUniqueOrThrow({
+                  where: { id: child.id },
+                  select: { notifyOnFinish: true },
+                }),
+                notifyOnFinish,
+              ),
         data,
       });
     } catch (error) {

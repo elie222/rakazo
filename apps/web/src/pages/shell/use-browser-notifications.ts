@@ -152,7 +152,7 @@ export function useBrowserNotifications(
         alert.groupId !== undefined
           ? Boolean(groupsRef?.current?.find((group) => group.id === alert.groupId)?.muted)
           : openBot !== undefined && memberMuted(openBot);
-      const asksOwner = chatAlertNeedsAttention(alert.kind);
+      const asksOwner = chatAlertNeedsAttention(alert.kind) && alert.attention !== false;
       const desktop = Boolean(desktopBridge());
       const playSound = desktop && soundEnabled.current && chatAlertNeedsAttention(alert.kind);
       const hidden = document.visibilityState !== "visible" || !document.hasFocus();
@@ -274,7 +274,7 @@ export function useBrowserNotifications(
           alert.groupId !== undefined
             ? Boolean(chat?.muted)
             : chat !== undefined && memberMuted(chat);
-        if (muted && !chatAlertNeedsAttention(alert.kind)) continue;
+        if (muted && !(chatAlertNeedsAttention(alert.kind) && alert.attention !== false)) continue;
         // A bot's snooze belongs to its own chat; a connected conversation inherits only its
         // mute.
         const primaryChat =

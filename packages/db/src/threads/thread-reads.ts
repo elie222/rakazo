@@ -385,23 +385,42 @@ export async function chatHoldsFor(
  * The chat a person hears a bot in: their own private chat when the bot has one, else the bot's
  * shared chat.
  */
-async function botChatThreadId(
-  prisma: PrismaClient,
+export async function botChatThreadId(
+  prisma: Pick<PrismaClient, "bot" | "thread">,
   botId: string,
   userId: string,
 ): Promise<string | undefined> {
-  const member = await prisma.thread.findUnique({
-    where: { memberBotId_memberUserId: { memberBotId: botId, memberUserId: userId } },
-    select: { id: true },
+  // A private bot's chat for this member; a shared bot's chat is the bot's own.
+  const bot = await prisma.bot.findUnique({
+    where: { id: botId },
+    select: { conversationMode: true },
   });
-  if (member) return member.id;
+  if (bot?.conversationMode === "private") {
+    const member = await prisma.thread.findUnique({
+      where: { memberBotId_memberUserId: { memberBotId: botId, memberUserId: userId } },
+      select: { id: true },
+    });
+    if (member) return member.id;
+  }
   const shared = await prisma.thread.findUnique({ where: { botId }, select: { id: true } });
   return shared?.id;
 }
 
+/** The mute write a save should record, or undefined when it repeats the caller's choice. */
+export async function ownNotifyChangeFor(
+  prisma: Pick<PrismaClient, "bot" | "thread" | "threadRead">,
+  input: { botId: string; userId: string },
+  bot: { notifyOnFinish: boolean },
+  notify: boolean,
+): Promise<{ userId: string; notify: boolean } | undefined> {
+  return notify === !(await botChatMutedFor(prisma, input, bot))
+    ? undefined
+    : { userId: input.userId, notify };
+}
+
 /** Whether this person muted a bot's own chat, its own setting deciding until they choose. */
 export async function botChatMutedFor(
-  prisma: PrismaClient,
+  prisma: Pick<PrismaClient, "bot" | "thread" | "threadRead">,
   input: { botId: string; userId: string },
   bot: { notifyOnFinish: boolean },
 ): Promise<boolean> {

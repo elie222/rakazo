@@ -116,6 +116,7 @@ describe("reconcileStuckWork", () => {
       spaceId: "space-1",
       botId: "bot-1",
       threadId: "thread-1",
+      attention: false,
     });
     expect(send).toHaveBeenCalledTimes(1);
     expect(send).toHaveBeenCalledWith(

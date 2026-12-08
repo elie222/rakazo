@@ -64,6 +64,7 @@ describe("a connected conversation's hold", () => {
 describe("a private bot's mute", () => {
   it("reads the member's own chat rather than the shared one", async () => {
     const prisma = {
+      bot: { findUnique: async () => ({ conversationMode: "private" }) },
       thread: {
         findUnique: async ({ where }: { where: Record<string, unknown> }) =>
           "memberBotId_memberUserId" in where ? { id: "member-thread" } : { id: "shared-thread" },

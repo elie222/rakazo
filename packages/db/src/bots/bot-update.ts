@@ -7,7 +7,11 @@ import { refuseLockedModelChange } from "../spaces/space-policy.js";
 import { appendEventInTransaction, THREAD_LOCK_TRANSACTION_OPTIONS } from "../threads/events.js";
 import { upsertReadStateIn } from "../threads/thread-reads.js";
 import { writeBotInstructions } from "./bot-instructions.js";
-import { assertBotIdleForModeSwitch, assertCanChangeLockedBot } from "./member-threads.js";
+import {
+  assertBotIdleForModeSwitch,
+  assertCanChangeLockedBot,
+  ensureMemberThread,
+} from "./member-threads.js";
 
 type AppendEvent = typeof appendEventInTransaction;
 
@@ -63,6 +67,7 @@ export async function commitBotUpdate(
   color: string;
   notifyOnFinish: boolean;
   dailyCheckIns: boolean;
+  conversationMode: string;
 } | null> {
   const setsModel = options.data.modelProvider != null || options.data.modelId != null;
   const refuseLockedModel = (tx: Prisma.TransactionClient) =>
@@ -115,6 +120,7 @@ export async function commitBotUpdate(
           color: true,
           notifyOnFinish: true,
           dailyCheckIns: true,
+          conversationMode: true,
         },
       });
     const { actor } = options;
@@ -188,15 +194,32 @@ export async function commitBotUpdate(
         color: true,
         notifyOnFinish: true,
         dailyCheckIns: true,
+        conversationMode: true,
       },
     });
-    if (options.ownNotify)
+    if (options.ownNotify) {
+      // A private bot keeps each member's mute on their own chat, whatever thread the profile
+      // edit came from; switching to private creates that chat if it is not there yet.
+      const muteThreadId =
+        updated.conversationMode === "private"
+          ? await ensureMemberThread(tx, {
+              spaceId: options.spaceId,
+              userId: options.ownNotify.userId,
+              botId: options.botId,
+            })
+          : options.threadId;
       await upsertReadStateIn(
         tx,
-        { threadId: options.threadId, spaceId: options.spaceId, userId: options.ownNotify.userId },
+        { threadId: muteThreadId, spaceId: options.spaceId, userId: options.ownNotify.userId },
         { muted: !options.ownNotify.notify },
-        { nextMessageSeq: nextMessageSeq ?? 1 },
+        {
+          nextMessageSeq:
+            lockedThreads.find((row) => row.id === muteThreadId)?.nextMessageSeq ??
+            nextMessageSeq ??
+            1,
+        },
       );
+    }
     // A shared bot's chat reaches only its owner's chat app, so members' links end with their
     // private chats.
     if (data.conversationMode === "shared") {

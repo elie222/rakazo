@@ -11,6 +11,7 @@ import {
 } from "@rakazo/core";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
+  botChatThreadId,
   chatHoldsFor,
   chatMutedByDefault,
   countUnreadInboxChats,
@@ -112,7 +113,7 @@ export async function notifyRun(
   // A failed read leaves the fallback out rather than stopping the notification, retention and
   // compaction that follow it.
   let botThreadReadFailed = false;
-  const botThreadId = await botThreadIdFor(deps.prisma, notice).catch((error) => {
+  const botThreadId = await botThreadIdFor(deps.prisma, notice, run.userId).catch((error) => {
     if (options.retryOnFailure) throw error;
     getLogger().error("bot thread lookup", error);
     botThreadReadFailed = true;
@@ -231,13 +232,10 @@ export async function notifyMemberMessage(
 async function botThreadIdFor(
   prisma: PrismaClient,
   notice: { externalConversationId?: string | null; bot?: { id: string } },
+  userId: string,
 ): Promise<string | undefined> {
   if (!notice.externalConversationId || !notice.bot) return undefined;
-  const thread = await prisma.thread.findUnique({
-    where: { botId: notice.bot.id },
-    select: { id: true },
-  });
-  return thread?.id;
+  return botChatThreadId(prisma, notice.bot.id, userId);
 }
 
 /** Everyone in the Space. Leaving it ends their notifications from it. */
@@ -364,6 +362,7 @@ export function publishChatAlert(
       ...(groupId ? { groupId } : {}),
       // Only a question goes to that owner-only page: it answers asks.
       ...(externalConversationId && message.kind === "help" ? { externalConversationId } : {}),
+      ...(message.attention === false ? { attention: false } : {}),
     }))().catch((error) => getLogger().error("chat alert publish", error));
 }
 
