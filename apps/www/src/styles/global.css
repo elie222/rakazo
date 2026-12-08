@@ -85,7 +85,7 @@ body {
   position: absolute;
   left: 16px;
   top: -48px;
-  z-index: 20;
+  z-index: 60;
   border-radius: 10px;
   background: #fff;
   padding: 8px 12px;
@@ -5917,12 +5917,12 @@ td:last-child .pricing-hint__tip {
   display: inline-flex;
   align-items: baseline;
   gap: 14px;
-  color: var(--muted);
+  color: var(--muted-2);
   font-size: 14px;
 }
 
 .changelog-release__meta a {
-  color: var(--muted);
+  color: var(--muted-2);
   text-decoration: underline;
   text-decoration-color: var(--line-2);
   text-underline-offset: 3px;
@@ -6002,10 +6002,11 @@ td:last-child .pricing-hint__tip {
   align-items: baseline;
   justify-content: space-between;
   gap: 8px;
+  color: var(--muted-2);
 }
 
 .changelog-toc__date {
-  color: var(--muted);
+  color: var(--muted-2);
   font-family: "Geist Mono", ui-monospace, monospace;
   font-size: 11.5px;
 }
@@ -6017,6 +6018,12 @@ td:last-child .pricing-hint__tip {
   }
 
   .changelog-toc {
+    display: none;
+  }
+}
+
+@media (max-width: 380px) {
+  .changelog-topbar .site-header__section {
     display: none;
   }
 }

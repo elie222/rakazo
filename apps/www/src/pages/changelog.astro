@@ -22,7 +22,7 @@ const COPY_ICONS =
   description="Notable product changes in Rakazo across web, desktop, mobile, and self-hosting."
   markdownAlternate="/changelog.md"
 >
-  <div class="docs-topbar">
+  <div class="docs-topbar changelog-topbar">
     <div class="docs-shell">
       <Header starsLabel={starsLabel} section={{ label: "Changelog", href: CHANGELOG_PATH }} />
     </div>
@@ -37,6 +37,7 @@ const COPY_ICONS =
             <Fragment set:html={COPY_ICONS} />
             <span>Copy Markdown</span>
           </button>
+          <span class="sr-only" role="status" aria-live="polite" data-copy-status></span>
         </div>
         <p>
           Notable product changes across web, desktop, mobile, and self-hosting. Web updates
@@ -107,6 +108,8 @@ const COPY_ICONS =
   }
 
   const copyPage = document.querySelector<HTMLButtonElement>(".docs-copy-page");
+  const copyStatus = document.querySelector<HTMLElement>("[data-copy-status]");
+  let copyTimer: number | undefined;
   copyPage?.addEventListener("click", async () => {
     const markdownUrl = copyPage.dataset.markdown ?? "/changelog.md";
     if (!navigator.clipboard?.write || typeof ClipboardItem === "undefined") {
@@ -120,7 +123,12 @@ const COPY_ICONS =
       });
       await navigator.clipboard.write([new ClipboardItem({ "text/plain": blob })]);
       copyPage.dataset.copied = "";
-      setTimeout(() => delete copyPage.dataset.copied, 1500);
+      if (copyStatus) copyStatus.textContent = "Copied Markdown";
+      window.clearTimeout(copyTimer);
+      copyTimer = window.setTimeout(() => {
+        delete copyPage.dataset.copied;
+        if (copyStatus) copyStatus.textContent = "";
+      }, 1500);
     } catch {
       window.location.assign(markdownUrl);
     }

@@ -174,7 +174,7 @@ export function DesktopUpdateSection() {
       <SectionHeading variant="heading">
         <Trans>Desktop app</Trans>
       </SectionHeading>
-      <div className="mt-3 flex items-center justify-between gap-3">
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-baseline gap-3 text-body text-muted-foreground">
           <span>v{state.currentVersion}</span>
           <a
