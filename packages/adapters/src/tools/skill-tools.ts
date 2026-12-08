@@ -34,6 +34,12 @@ import {
   updateSkillFiles,
   validateSkillFile,
 } from "./skill-file-operations.js";
+import {
+  MAX_SKILL_CONTENT_CHARS,
+  rejectInvalidCategory,
+  rejectInvalidSkillFields,
+  rejectOversizedContent,
+} from "./skill-validation.js";
 
 export { skillFiles } from "./skill-file-operations.js";
 
@@ -45,10 +51,6 @@ export const SKILL_TOOL_NAMES = new Set([
 ]);
 
 /** Match CreateAgentSkillInput / UpdateAgentSkillInput / parseSkillMd bounds. */
-const MAX_SKILL_CONTENT_CHARS = 100_000;
-const MAX_SKILL_NAME_CHARS = 80;
-const MAX_SKILL_DESCRIPTION_CHARS = 2000;
-/** Keeps one batch inside the interactive-transaction timeout. */
 export const MAX_SKILL_OPERATIONS = 25;
 
 export type SkillOwner = {
@@ -94,36 +96,6 @@ export function builtinAgentSkillRecords(): Array<SkillRecord & { id: string }> 
     source: "builtin" as const,
     readOnly: true,
   }));
-}
-
-function rejectOversizedContent(content: string): string | undefined {
-  if (content.length > MAX_SKILL_CONTENT_CHARS) {
-    return `Skill content must be at most ${MAX_SKILL_CONTENT_CHARS} characters.`;
-  }
-  return undefined;
-}
-
-function rejectInvalidCategory(frontmatter: Record<string, unknown>): string | undefined {
-  const category = frontmatter.category;
-  if (category === undefined) return undefined;
-  if (typeof category !== "string" || category.trim().length > 80 || /[\r\n]/.test(category)) {
-    return "Category must be one line of at most 80 characters.";
-  }
-  return undefined;
-}
-
-function rejectInvalidSkillFields(name: string, description: string): string | undefined {
-  if (!name) return "Skill name is required.";
-  if (!description) return "Skill description is required.";
-  // The name is one line on every card and catalog entry, so a break in it would forge another.
-  if (/[\r\n]/.test(name)) return "Skill name must be one line.";
-  if (name.length > MAX_SKILL_NAME_CHARS) {
-    return `Skill name must be at most ${MAX_SKILL_NAME_CHARS} characters.`;
-  }
-  if (description.length > MAX_SKILL_DESCRIPTION_CHARS) {
-    return `Skill description must be at most ${MAX_SKILL_DESCRIPTION_CHARS} characters.`;
-  }
-  return undefined;
 }
 
 /** Repairs references in the same transaction as the skill rename. */
@@ -301,7 +273,9 @@ async function findPersonalSkillName(
     },
     select: { id: true, name: true },
   });
-  if (personal) return personal;
+  // `equals` with `insensitive` is ILIKE, where `_` and `%` are wildcards; only an exact name
+  // match may stand in for the caller's intent.
+  if (personal && findSkillByName([personal], name)) return personal;
   const rows = await prisma.agentSkill.findMany({
     where: { ...availableInSpace(owner), organizationId: null },
     select: { id: true, name: true },
@@ -480,6 +454,12 @@ async function skillUpdateInTransaction(
   changedSpaces?: Set<string>,
   existingOverride?: SkillRecord & { id: string },
 ): Promise<Record<string, unknown>> {
+  // A replace that would overflow returns a placeholder, which is reported as too large before
+  // it is parsed as a document.
+  if (input.content !== undefined) {
+    const oversized = rejectOversizedContent(input.content);
+    if (oversized) return { error: oversized };
+  }
   const existing =
     existingOverride ??
     (await findOwnedSkill(prisma, owner, {
@@ -698,7 +678,7 @@ export async function findOwnedSkillRow(
       organizationId: true,
     },
   });
-  if (row) return row;
+  if (row && (!input.name || findSkillByName([row], input.name))) return row;
   // A loose name match still narrows the read to names first; only the row it names loads text.
   const rows = await prisma.agentSkill.findMany({
     ...visibleSkillQuery(owner),

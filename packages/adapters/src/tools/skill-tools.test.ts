@@ -5,6 +5,7 @@ import { BUILTIN_AGENT_SKILLS } from "./builtin-skills.prompt.js";
 import { skillsListFromTool } from "./skill-catalog.js";
 import { replaceInText, updateSkillFiles } from "./skill-file-operations.js";
 import {
+  findOwnedSkillRow,
   listAgentSkillRecords,
   skillCreateFromTool,
   skillDeleteFromTool,
@@ -1223,5 +1224,34 @@ describe("skill tools", () => {
         newName: longName,
       }),
     ).toEqual({ error: "Skill name must be at most 80 characters." });
+  });
+});
+
+describe("findOwnedSkillRow", () => {
+  it("does not take a name with a wildcard for the skill it names", async () => {
+    const right = {
+      id: "right",
+      name: "100%",
+      description: "",
+      content: "---\nname: 100%\n---\nBody",
+      files: {},
+      source: "user",
+      organizationId: null,
+    };
+    const wrong = { ...right, id: "wrong", name: "100% archived" };
+    const prisma = {
+      agentSkill: {
+        findFirst: async ({ where }: { where: { id?: string } }) =>
+          where.id === right.id ? right : wrong,
+        findMany: async () => [
+          { id: right.id, name: right.name },
+          { id: wrong.id, name: wrong.name },
+        ],
+      },
+    } as never;
+
+    await expect(
+      findOwnedSkillRow(prisma, { spaceId: "space-1", userId: "user-1" }, { name: "100%" }),
+    ).resolves.toMatchObject({ id: "right", name: "100%" });
   });
 });

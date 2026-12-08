@@ -6,6 +6,14 @@ import { listAgentSkillRecords } from "./skill-tools.js";
 /** Keeps a catalog page under the runtime's tool-result text limit, hint included. */
 const SKILL_CATALOG_PAGE_CHARS = 9_000;
 
+/** The catalog saves a category with its internal whitespace collapsed. */
+function normalizeCategory(category: string | null | undefined): string {
+  return String(category ?? "")
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, " ");
+}
+
 export async function skillsListFromTool(
   prisma: Prisma.TransactionClient,
   owner: SkillOwner,
@@ -13,11 +21,9 @@ export async function skillsListFromTool(
   offset?: number,
 ) {
   const records = await listAgentSkillRecords(prisma, owner);
-  const wanted = String(category ?? "")
-    .trim()
-    .toLowerCase();
+  const wanted = normalizeCategory(category);
   const matched = records
-    .filter((skill) => !wanted || (skill.category ?? "").trim().toLowerCase() === wanted)
+    .filter((skill) => !wanted || normalizeCategory(skill.category) === wanted)
     .sort(
       (a, b) => (a.category ?? "").localeCompare(b.category ?? "") || a.name.localeCompare(b.name),
     );
