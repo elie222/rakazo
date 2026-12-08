@@ -34,6 +34,7 @@ type Row = {
   spaceId?: string;
   botId?: string;
   endpoint?: string;
+  revision?: number;
   secretId?: string | null;
   organizationId?: string;
   operationKey?: string;
