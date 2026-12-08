@@ -344,6 +344,10 @@ export async function listBoatStoppedFiles(
     }
 
     const tree = await treeAside.result();
+    if (tree.snapshotId !== snapshot.id || tree.sandboxId !== sandboxId) {
+      outcome = "fallback";
+      return fallBackToLiveRead(report, "unverified_snapshot");
+    }
     if (!tree.treeAvailable) {
       outcome = "fallback";
       return fallBackToLiveRead(report, "tree_unavailable");
@@ -364,6 +368,14 @@ export async function listBoatStoppedFiles(
     const byName = new Map<string, ComputerFileEntry>();
     for (const entry of tree.entries) {
       const cleaned = cleanTreePath(entry.path);
+      if (
+        entry.kind === "symlink" &&
+        (cleaned === targetPrefix ||
+          (cleaned.startsWith(`${workspaceRoot}/`) && targetPrefix.startsWith(`${cleaned}/`)))
+      ) {
+        outcome = "fallback";
+        return fallBackToLiveRead(report, "symlink_entry");
+      }
       if (!cleaned.startsWith(childPrefix)) continue;
       const rest = cleaned.slice(childPrefix.length);
       if (!rest) continue;

@@ -293,7 +293,7 @@ export async function prepareRunComputer(
       scheduleComputerSleep(
         deps.jobs,
         storedComputer.id,
-        run.trigger === "routine" ? routineSleepNotAfter() : undefined,
+        run.trigger === "routine" && computer.started === true ? routineSleepNotAfter() : undefined,
       );
       // Earlier attachments wait for the computer's first use; every start copies them
       // again, so they need no checkpoint, and each copy logs and skips its own failure.

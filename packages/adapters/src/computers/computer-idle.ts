@@ -444,15 +444,16 @@ function activeLimitReached(
   return limit > 0 && runningSince != null && Date.now() - runningSince.getTime() >= limit;
 }
 
-function backgroundWorkLimitReached(
+function backgroundWorkCapEndsAt(
   sandbox: SandboxProvider,
   ref: ComputerRef,
   runningSince: Date | null | undefined,
-): boolean {
-  if (sandboxKindCapabilities(ref.kind).runsOnUserMachine) return false;
-  if (sandbox.billsWhileRunning?.(ref) !== true) return false;
+): Date | undefined {
+  if (sandboxKindCapabilities(ref.kind).runsOnUserMachine) return undefined;
+  if (sandbox.billsWhileRunning?.(ref) !== true) return undefined;
   const limit = backgroundWorkMaxActiveMs();
-  return limit > 0 && runningSince != null && Date.now() - runningSince.getTime() >= limit;
+  if (limit <= 0 || runningSince == null) return undefined;
+  return new Date(runningSince.getTime() + limit);
 }
 
 export async function touchRunningComputer(
@@ -536,8 +537,11 @@ export async function sleepComputerIfIdle(
     const run = await findComputerHoldingRun(deps.prisma, holder, activeControl && !limitReached);
     if (run) return run.status === "waiting_takeover" ? "takeover" : "computer_run";
   };
+  const backgroundWorkCap = activeControl
+    ? undefined
+    : backgroundWorkCapEndsAt(deps.sandbox, ref, computer.runningSince);
   const backgroundWorkLimited =
-    limitReached || backgroundWorkLimitReached(deps.sandbox, ref, computer.runningSince);
+    limitReached || (backgroundWorkCap != null && Date.now() >= backgroundWorkCap.getTime());
   const backgroundHold = async (): Promise<SleepHold | undefined> => {
     if (allowanceUsed) return;
     if (!backgroundWorkLimited) {
@@ -570,8 +574,13 @@ export async function sleepComputerIfIdle(
   const hold = holdingRun ?? (takeoverHeldUntil ? "takeover" : await backgroundHold());
   if (hold) {
     logHold(hold, "before_checkpoint");
-    // Recheck when the takeover grace ends so the computer sleeps on time.
-    scheduleComputerSleep(deps.jobs, computerId, takeoverHeldUntil ?? undefined);
+    // Recheck when the takeover grace or background-work cap ends so the computer sleeps on time.
+    const nextCheckBefore =
+      takeoverHeldUntil ??
+      (hold === "background_work" || hold === "background_work_unknown"
+        ? backgroundWorkCap
+        : undefined);
+    scheduleComputerSleep(deps.jobs, computerId, nextCheckBefore);
     await sendHeldHeartbeat(deps.sandbox, ref);
     return;
   }

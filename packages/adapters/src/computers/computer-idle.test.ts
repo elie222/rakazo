@@ -1613,6 +1613,23 @@ describe("maximum active lifetime", () => {
       expect(backgroundProbes(harness)).toHaveLength(0);
     });
 
+    it("keeps active user control past the 30-minute background-work cap", async () => {
+      const harness = idleHarness({
+        billsWhileRunning: true,
+        runningSince: new Date(now - 31 * 60_000),
+        backgroundWorkProbeCode: 0,
+      });
+      Object.assign(harness.computer, {
+        controlHolder: "user",
+        controlLeaseId: "lease-1",
+        controlLeaseExpiresAt: new Date(now + 10 * 60_000),
+      });
+
+      await sleepComputerIfIdle(harness.deps, harness.computer.id);
+
+      expect(harness.sandbox.stop).not.toHaveBeenCalled();
+    });
+
     it("never caps a native desktop computer", async () => {
       vi.stubEnv("COMPUTER_MAX_ACTIVE_UNBILLED_MS", "60000");
       const harness = idleHarness({

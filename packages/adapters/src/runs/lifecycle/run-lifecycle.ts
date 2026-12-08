@@ -669,7 +669,7 @@ export async function finishRunAttempt(
       "release computer execution lease",
       releaseComputerExecutionLease(deps.prisma, computerLease),
     );
-    if (run.trigger === "routine" && computerLease) {
+    if (run.trigger === "routine" && computerLease && computerUse.screenRelease?.computer.started) {
       scheduleComputerSleep(deps.jobs, computerLease.computerId, routineSleepNotAfter());
     }
     // A stopping process requeues this run instead, and a run handed back after a database

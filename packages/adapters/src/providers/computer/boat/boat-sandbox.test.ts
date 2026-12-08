@@ -129,9 +129,11 @@ describe("stopped workspace files", () => {
     expect(resume).not.toHaveBeenCalled();
     expect(api.state(computer.id)).toBe("archived");
 
-    // Falls back to live listing when the snapshot tree is truncated.
+    // Falls back to live listing when the snapshot tree is truncated or mismatched.
     const realTree = await api.getSnapshotTree({ snapshotId: computer.id });
     getTree.mockResolvedValueOnce({ ...realTree, truncated: true });
+    expect(await provider.listStoppedFiles(computer, "", context)).toBeUndefined();
+    getTree.mockResolvedValueOnce({ ...realTree, snapshotId: "other-snapshot" });
     expect(await provider.listStoppedFiles(computer, "", context)).toBeUndefined();
   });
 

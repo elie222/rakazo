@@ -455,7 +455,11 @@ async function readComputer(
     }
     throw new RoutineWatchError(`Could not start the bot's computer: ${errorText(error)}`);
   }
-  scheduleComputerSleep(deps.jobs, bot.computer.id, routineSleepNotAfter());
+  scheduleComputerSleep(
+    deps.jobs,
+    bot.computer.id,
+    computer.started === true ? routineSleepNotAfter() : undefined,
+  );
   // The check's own time budget starts once the computer is up.
   const botFolder = watchFolder(mode, bot.id);
   const cwd = resolveBotWorkspaceCwd(mode, bot.id, undefined);
