@@ -2,6 +2,7 @@ import { Trans, useLingui } from "@lingui/react/macro";
 import type { PlanLimits, PlanLimitWindow } from "@rakazo/contracts";
 import { planWindowRemainingPercent } from "@rakazo/contracts";
 import { formatFutureTimeUntil } from "@rakazo/core";
+import { writeSaved } from "@rakazo/core/query";
 import { Button, Progress, SectionHeading } from "@rakazo/ui-web";
 import { useQueryClient } from "@tanstack/react-query";
 import { RefreshCw } from "lucide-react";
@@ -46,10 +47,15 @@ export function SubscriptionAllowance({ plan }: { plan: PlanLimits }) {
   const refresh = useSave({
     failed: t`Could not refresh allowance`,
     save: async (_input: undefined, rpc) => {
-      const next = await rpc.usage.limits({ refresh: true, includeUnavailable: true });
-      queryClient.setQueryData(
+      const next = await rpc.usage.limits({
+        refresh: true,
+        credentialId: plan.credentialId,
+        includeUnavailable: true,
+      });
+      await writeSaved(
+        queryClient,
         queries.usage.limits.queryKey({ input: { includeUnavailable: true } }),
-        next,
+        () => next,
       );
     },
   });

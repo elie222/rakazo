@@ -40,7 +40,7 @@ import type { ModelPickerRequest } from "../../lib/models/model-picker-selection
 import { closeModelPicker, openModelPicker } from "../../lib/models/model-picker-selection";
 import { native, useThemedStyles } from "../../lib/native/native";
 import type { SaveSend } from "../../lib/query/query";
-import { queryClient, rpcQuery, useSave } from "../../lib/query/query";
+import { accountRpcQuery, queryClient, rpcQuery, useSave } from "../../lib/query/query";
 import { ACCOUNT_SETTINGS, settingsTarget } from "../../lib/query/settings-target";
 
 const noModels: MobileModel[] = [];
@@ -82,7 +82,7 @@ export default function Models() {
   const planLimits =
     useQuery(
       {
-        ...rpcQuery("usage/limits", { includeUnavailable: true }, spaceId),
+        ...accountRpcQuery("usage/limits", { includeUnavailable: true }),
         enabled: false,
       },
       queryClient,
@@ -131,7 +131,7 @@ export default function Models() {
                   "read provider subscription allowances",
                   fetchFresh(
                     queryClient,
-                    rpcQuery("usage/limits", { includeUnavailable: true }, spaceId),
+                    accountRpcQuery("usage/limits", { includeUnavailable: true }),
                     { reuse },
                   ),
                 ),

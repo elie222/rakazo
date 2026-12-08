@@ -2,6 +2,7 @@ import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { planWindowRemainingPercent } from "@rakazo/contracts";
 import { formatFutureTimeUntil } from "@rakazo/core";
+import { writeSaved } from "@rakazo/core/query";
 import { useQuery } from "@tanstack/react-query";
 import { dateLocaleForUi, useUiLocale } from "../../lib/i18n/i18n";
 import { accountRpcQuery, queryClient, useSave } from "../../lib/query/query";
@@ -17,8 +18,12 @@ export function SubscriptionAllowanceGroup({ credentialId }: { credentialId: str
   const refresh = useSave({
     target: ACCOUNT_SETTINGS,
     save: async (_input: undefined, send) => {
-      const next = await send("usage/limits", { refresh: true, includeUnavailable: true });
-      queryClient.setQueryData(limitsQuery.queryKey, next);
+      const next = await send("usage/limits", {
+        refresh: true,
+        credentialId,
+        includeUnavailable: true,
+      });
+      await writeSaved(queryClient, limitsQuery.queryKey, () => next);
     },
   });
   const plan = plans.find((entry) => entry.credentialId === credentialId);

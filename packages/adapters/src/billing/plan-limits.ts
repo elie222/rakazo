@@ -179,7 +179,7 @@ export async function readMemberPlanLimits(
   userId: string,
   reader: PlanLimitsReader,
   onExpiredToken: (secretId: string, provider: string) => void,
-  opts?: { refresh?: boolean; includeUnavailable?: boolean },
+  opts?: { refresh?: boolean; credentialId?: string; includeUnavailable?: boolean },
 ): Promise<PlanLimits[]> {
   const rows = await prisma.userModelCredential.findMany({
     where: {
@@ -218,7 +218,9 @@ export async function readMemberPlanLimits(
         `${userId}:${row.secretId}`,
         row.provider,
         credential,
-        opts,
+        opts?.refresh && (!opts.credentialId || opts.credentialId === row.id)
+          ? { refresh: true }
+          : undefined,
       );
       if (!reading) return null;
       if (!reading.windows.length && !opts?.includeUnavailable) return null;

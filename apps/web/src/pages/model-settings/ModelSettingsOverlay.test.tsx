@@ -2154,7 +2154,11 @@ it("shows remaining subscription allowance on eligible provider rows and refresh
 
     await click(section.querySelector('button[aria-label="Refresh allowance"]'));
     await vi.waitFor(() => {
-      expect(usage.limits).toHaveBeenCalledWith({ refresh: true, includeUnavailable: true });
+      expect(usage.limits).toHaveBeenCalledWith({
+        refresh: true,
+        credentialId: codexCredential.id,
+        includeUnavailable: true,
+      });
       expect(section.textContent).toContain("60% left");
       expect(section.querySelector('[data-testid="subscription-allowance-stale"]')).not.toBeNull();
     });

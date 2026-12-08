@@ -152,7 +152,11 @@ export function contentRoutes(ctx: RouterContext) {
           deps.planLimits ?? planLimitsReader,
           (secretId, provider) => refreshExpiredCredential(context.actor, secretId, provider),
           input
-            ? { refresh: input.refresh, includeUnavailable: input.includeUnavailable }
+            ? {
+                refresh: input.refresh,
+                credentialId: input.credentialId,
+                includeUnavailable: input.includeUnavailable,
+              }
             : undefined,
         ),
       ),

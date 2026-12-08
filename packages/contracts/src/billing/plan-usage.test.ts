@@ -3,7 +3,6 @@ import type { BillingStatus } from "./billing.js";
 import { modelCreditsUsd } from "./billing.js";
 import {
   PlanLimitsSchema,
-  planNextResetAt,
   planRemainingPercent,
   planUsagePercent,
   planWindowRemainingPercent,
@@ -82,22 +81,6 @@ describe("remaining allowance helpers and schema", () => {
       }),
     ).toBe(36);
     expect(planRemainingPercent({ windows: [] })).toBeNull();
-  });
-
-  it("picks the earliest future reset timestamp", () => {
-    const now = Date.parse("2026-11-10T12:00:00Z");
-    expect(
-      planNextResetAt(
-        {
-          windows: [
-            { period: "session", usedPercent: 40, resetsAt: "2026-11-10T11:00:00Z" },
-            { period: "week", usedPercent: 60, resetsAt: "2026-11-14T00:00:00Z" },
-            { period: "month", usedPercent: 10, resetsAt: "2026-11-11T00:00:00Z" },
-          ],
-        },
-        now,
-      ),
-    ).toBe("2026-11-11T00:00:00Z");
   });
 
   it("requires at least one window unless status is unavailable", () => {

@@ -152,6 +152,8 @@ export type PlanLimits = z.infer<typeof PlanLimitsSchema>;
 export const PlanLimitsInputSchema = z
   .object({
     refresh: z.boolean().optional(),
+    /** Limit `refresh` to one connection; other eligible connections reuse their cache. */
+    credentialId: Id.optional(),
     /** Opt-in for clients that render unavailable states (`windows: []`); omitted keeps only readable plans for older clients. */
     includeUnavailable: z.boolean().optional(),
   })
@@ -169,24 +171,6 @@ export function planWindowRemainingPercent(window: Pick<PlanLimitWindow, "usedPe
 export function planRemainingPercent(plan: Pick<PlanLimits, "windows">): number | null {
   if (!plan.windows.length) return null;
   return Math.min(...plan.windows.map((window) => planWindowRemainingPercent(window)));
-}
-
-/** Earliest future reset time across a subscription's windows, or null when none is known. */
-export function planNextResetAt(
-  plan: Pick<PlanLimits, "windows">,
-  now = Date.now(),
-): string | null {
-  let earliestMs = Number.POSITIVE_INFINITY;
-  let earliestIso: string | null = null;
-  for (const window of plan.windows) {
-    if (!window.resetsAt) continue;
-    const ms = Date.parse(window.resetsAt);
-    if (Number.isFinite(ms) && ms > now && ms < earliestMs) {
-      earliestMs = ms;
-      earliestIso = window.resetsAt;
-    }
-  }
-  return earliestIso;
 }
 
 /**
