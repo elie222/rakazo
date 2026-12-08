@@ -363,13 +363,14 @@ export default function MessagingSettings() {
     const address = status?.addresses?.[link.provider];
     const app = messagingProviderName(link.provider);
     const url = address ? messagingLinkUrl(link.provider, address, link.code) : null;
+    const isTelegram = link.provider === "telegram" || link.provider.startsWith("telegram-");
     const code = (
       <Text
         key={url ? undefined : `code:${row}`}
         selectable
         style={[styles.code, url && { paddingHorizontal: 0 }]}
       >
-        {url && address
+        {url && address && isTelegram
           ? t`Tap Start within 10 minutes, or send ${ph({ code: link.code })} to ${ph({ address })}.`
           : address
             ? t`Send ${ph({ code: link.code })} to ${ph({ address })} from ${ph({ app })} within 10 minutes.`

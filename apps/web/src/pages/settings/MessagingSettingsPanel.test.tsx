@@ -60,6 +60,7 @@ vi.mock("@rakazo/ui-web", () => {
         {children}
       </button>
     ),
+    buttonVariants: () => "",
     Dialog: Pass,
     DialogClose: Pass,
     DialogContent: Pass,
@@ -537,17 +538,31 @@ it("keeps a removed Slack workspace gone when an older read lands after it", asy
   expect(container.textContent).not.toContain("Acme HQ");
 });
 
-it("says which line to send the code to when the app has one", async () => {
+it("says which line to send the code to and shows a one-tap link and QR code", async () => {
   messaging.status.mockResolvedValue({
     ...statusWith([]),
-    providers: ["sendblue"],
-    addresses: { sendblue: "+15550001111" },
+    providers: ["linq", "linq-whatsapp"],
+    addresses: { linq: "+15550001111", "linq-whatsapp": "+33155500001" },
   });
   await renderOverlay();
   await act(async () => rowButton("iMessage", "Connect").click());
   expect(container.querySelector('[data-testid="messaging-link-code"]')?.textContent).toContain(
     "+15550001111",
   );
+  const smsLink = container.querySelector('a[href="sms:+15550001111?&body=ABCD-2345"]');
+  expect(smsLink?.textContent).toBe("Open iMessage");
+  expect(smsLink?.getAttribute("target")).toBeNull();
+  expect(
+    container.querySelector('svg[role="img"][aria-label="QR code to open iMessage"]'),
+  ).not.toBeNull();
+
+  await act(async () => rowButton("WhatsApp", "Connect").click());
+  const waLink = container.querySelector('a[href="https://wa.me/33155500001?text=ABCD-2345"]');
+  expect(waLink?.textContent).toBe("Open WhatsApp");
+  expect(waLink?.getAttribute("target")).toBe("_blank");
+  expect(
+    container.querySelector('svg[role="img"][aria-label="QR code to open WhatsApp"]'),
+  ).not.toBeNull();
 });
 
 it("keeps DM linking available for each connected workspace", async () => {
