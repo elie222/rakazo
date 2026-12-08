@@ -7,6 +7,11 @@ import type {
 } from "@rakazo/contracts";
 import { GOOGLE_KEY_AUTHENTICATION_ERROR, MODEL_KEY_REJECTED_ERROR } from "@rakazo/contracts";
 import { readBoundedJsonResponse, requestDeadline } from "@rakazo/core";
+import type { PlanLimitsProvider } from "../billing/plan-limits-providers.js";
+import {
+  chatGptPlanLimitsProvider,
+  claudePlanLimitsProvider,
+} from "../billing/plan-limits-providers.js";
 import type { MediaModelList } from "../media/media-models.js";
 import {
   ANTIGRAVITY_CLI_CREDENTIAL_SOURCE,
@@ -76,6 +81,8 @@ export interface ModelProviderDefinition {
     /** A setting the account must turn on first, or the provider refuses the sign-in. */
     setup?: ModelCatalogEntry["signInSetup"];
   };
+  /** Trustworthy provider-reported subscription allowance reader for OAuth connections. */
+  planLimits?: PlanLimitsProvider;
   /** Ids each connection supplies to route its requests. */
   routingFields?: ModelRoutingField[];
   /** A connection can ask that requests only reach endpoints that keep no prompts or replies. */
@@ -137,6 +144,7 @@ export const modelProviders = {
         note: "Workspace accounts need an admin to turn this on.",
       },
     },
+    planLimits: chatGptPlanLimitsProvider,
   },
   openai: {
     recommendedModel: "gpt-6-luna",
@@ -184,6 +192,7 @@ export const modelProviders = {
       // Button + "Or paste an API key" already explain the choices; no extra paragraph.
       billing: "",
     },
+    planLimits: claudePlanLimitsProvider,
   },
   google: {
     recommendedModel: "gemini-4-hydrogen",
