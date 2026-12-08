@@ -210,6 +210,40 @@ describe("bot context cards", () => {
     });
   });
 
+  it("lists member memory beside read-only bot memory for non-managers on private bots", async () => {
+    const privateNote = [{ id: "member-a", path: "private.md", content: "Mine" }];
+    rpc.mockImplementation(async (method: string, input?: { scope?: string }) => {
+      if (method !== "memory/list") return [];
+      return input?.scope === "member" ? privateNote : memory;
+    });
+    await act(async () =>
+      root.render(
+        createElement(BotContextCards, {
+          botId: "bot-a",
+          section: "memory",
+          conversationMode: "private",
+          canEditBotMemory: false,
+        }),
+      ),
+    );
+    expect(container.textContent).toContain("Your private memory");
+    expect(container.textContent).toContain("Bot memory");
+    await act(async () =>
+      container.querySelector<HTMLButtonElement>('[aria-label="private.md"]')?.click(),
+    );
+    expect(push).toHaveBeenCalledWith({
+      pathname: "/memory-note",
+      params: { id: "member-a", botId: "bot-a", scope: "member" },
+    });
+    await act(async () =>
+      container.querySelector<HTMLButtonElement>('[aria-label="notes.md"]')?.click(),
+    );
+    expect(push).toHaveBeenCalledWith({
+      pathname: "/memory-note",
+      params: { id: "memory-a", botId: "bot-a", scope: "bot", readOnly: "1" },
+    });
+  });
+
   it("completes an item once on a double tap and drops it, or shows why it could not", async () => {
     const done = deferred<unknown>();
     rpc.mockImplementation((method: string) =>
@@ -326,7 +360,7 @@ it.each(["save", "cancel"])(
     if (action === "save") {
       expect(rpc).toHaveBeenCalledWith(
         "scratchpad/create",
-        { botId: "bot-a", title: "Retained draft" },
+        { botId: "bot-a", title: "Retained draft", conversationMode: "shared" },
         expect.anything(),
       );
       expect(container.textContent).toContain("Retained draft");

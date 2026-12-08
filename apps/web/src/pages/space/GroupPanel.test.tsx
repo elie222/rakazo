@@ -104,6 +104,7 @@ function fakeBot(id: string, name: string): Bot {
     webhookConfigured: false,
     fleetManagement: false,
     replyMode: "chat",
+    conversationMode: "shared",
     spawnKey: null,
   };
 }

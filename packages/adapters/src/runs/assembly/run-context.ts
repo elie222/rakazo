@@ -358,6 +358,8 @@ export interface RunContext {
   attempt: { id: string };
   bot: Bot & { computer: Computer | null };
   thread: Thread;
+  /** The member this chat is private to (a background helper inherits it), or null when shared. */
+  privateMemberUserId: string | null;
   task: Task;
   /** Provider context for this run's calls; aborting the run aborts its signal. */
   context: AdapterContext;
@@ -738,4 +740,18 @@ export function chatResourceScope(owner: {
 }) {
   const { spaceId, userId, botId, groupId } = owner;
   return { spaceId, userId, OR: groupId ? [{ botId }, { groupId }] : [{ botId }] };
+}
+
+/**
+ * The pages a bot reaches in a chat, as `chatResourceScope`, leaving out pages made in another
+ * member's private chat: a page from a private chat is reached only from that chat.
+ */
+export function chatPageScope(
+  owner: Parameters<typeof chatResourceScope>[0] & { memberUserId: string | null },
+) {
+  const member = owner.memberUserId;
+  return {
+    ...chatResourceScope(owner),
+    AND: [{ OR: [{ memberUserId: null }, ...(member ? [{ memberUserId: member }] : [])] }],
+  };
 }

@@ -774,6 +774,34 @@ describe("run tool selection", () => {
     expect(names("routine", true)).toContain("post_to_group");
   });
 
+  it("offers a member's private chat no tool that writes where other members read", () => {
+    const names = (privateChat: boolean) =>
+      selectBuiltinToolsForRun({
+        graphicalToolsAllowed: false,
+        groupId: null,
+        trigger: "user",
+        semanticMemoryEnabled: false,
+        messagingChannelRun: false,
+        hasGroups: true,
+        ticketBoardEnabled: true,
+        fleetManagement: true,
+        privateChat,
+      }).map((tool) => tool.name);
+    const shared = [
+      "spawn_bot",
+      "post_to_group",
+      "handoff_to_bot",
+      "ticket_create",
+      "ticket_comment",
+      "set_child_instructions",
+      "create_child_routine",
+      "create_group",
+    ];
+    expect(names(false)).toEqual(expect.arrayContaining(shared));
+    for (const name of shared) expect(names(true)).not.toContain(name);
+    expect(names(true)).toEqual(expect.arrayContaining(["board_tickets", "remember"]));
+  });
+
   it("keeps schedule tools in group chats and offers creation to routines", () => {
     expect(toolNames("user", "group-1")).toEqual(
       expect.arrayContaining(["schedule_create", "schedule_list", "schedule_cancel"]),
@@ -1527,7 +1555,7 @@ describe("run notification preference", () => {
         bot: {
           select: { id: true, name: true, color: true, avatarSet: true, notifyOnFinish: true },
         },
-        thread: { select: { groupId: true, externalConversationId: true } },
+        thread: { select: { groupId: true, externalConversationId: true, memberUserId: true } },
       },
     });
 
@@ -2385,6 +2413,7 @@ describe("createRunExecutor", () => {
               thinkingLevel: null,
             })),
           },
+          thread: { findUnique: vi.fn(async () => null) },
           task: { create: taskCreate },
           run: {
             create: runCreate,
@@ -2464,6 +2493,7 @@ describe("createRunExecutor", () => {
               thinkingLevel: null,
             })),
           },
+          thread: { findUnique: vi.fn(async () => null) },
           task: { create: taskCreate },
           run: {
             create: runCreate,
@@ -2548,6 +2578,7 @@ describe("createRunExecutor", () => {
               // The claimed row carries the prompt alongside the model.
               findUnique: vi.fn(async () => ({ prompt: "say hi", ...claimedModel })),
             },
+            thread: { findUnique: vi.fn(async () => null) },
             task: { create: taskCreate },
             run: {
               create: runCreate,
@@ -2664,6 +2695,54 @@ describe("createRunExecutor", () => {
     expect(enqueue).not.toHaveBeenCalled();
   });
 
+  it("skips and reschedules a member's routine when its bot is shared", async () => {
+    const due = new Date("2030-01-01T09:00:00Z");
+    const next = new Date("2030-01-02T09:00:00Z");
+    vi.useFakeTimers({ now: due });
+    try {
+      const updateMany = vi.fn().mockResolvedValue({ count: 1 });
+      const enqueue = vi.fn();
+      const executor = createRunExecutor({
+        prisma: {
+          routine: {
+            findUnique: vi.fn().mockResolvedValue({
+              id: "r",
+              userId: "u",
+              botId: "b",
+              memberUserId: "u",
+              active: true,
+              nextRunAt: due,
+              timezone: "UTC",
+              crons: ["0 9 * * *"],
+            }),
+            updateMany,
+          },
+          user: { findUnique: vi.fn().mockResolvedValue({ deactivatedAt: null }) },
+          bot: {
+            findUnique: vi
+              .fn()
+              .mockResolvedValue({ id: "b", conversationMode: "shared", thread: { id: "shared" } }),
+          },
+        },
+        jobs: { enqueue },
+      } as unknown as Parameters<typeof createRunExecutor>[0]);
+      await executor.wakeRoutine("r", due.toISOString());
+      expect(updateMany).toHaveBeenCalledWith({
+        where: { id: "r", active: true, nextRunAt: due },
+        data: { nextRunAt: next },
+      });
+      expect(enqueue).toHaveBeenCalledWith(
+        expect.objectContaining({
+          name: "routine.wakeup",
+          availableAt: next,
+          payload: { routineId: "r", scheduledFor: next.toISOString() },
+        }),
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it.each([
     { routine: "group routine into the group thread, not the bot DM", threadId: "group-thread-1" },
     { routine: "1:1 routine into the bot DM thread", threadId: "dm-thread-1" },
@@ -2711,6 +2790,7 @@ describe("createRunExecutor", () => {
               thinkingLevel: null,
             })),
           },
+          thread: { findUnique: vi.fn(async () => null) },
           task: { create: taskCreate },
           run: {
             create: runCreate,
@@ -2810,6 +2890,7 @@ description: Prepare standup notes
               thinkingLevel: null,
             })),
           },
+          thread: { findUnique: vi.fn(async () => null) },
           task: { create: taskCreate },
           run: { create: vi.fn(async () => ({ id: "run-1" })) },
         }),
@@ -2884,6 +2965,7 @@ description: Prepare standup notes
               thinkingLevel: null,
             })),
           },
+          thread: { findUnique: vi.fn(async () => null) },
           task: { create: vi.fn(async () => ({ id: "task-1" })) },
           run: { create: vi.fn(async () => ({ id: "run-1", taskId: "task-1" })) },
         }),
@@ -2954,6 +3036,7 @@ description: Prepare standup notes
                 thinkingLevel: null,
               })),
             },
+            thread: { findUnique: vi.fn(async () => null) },
             task: { create: vi.fn(async () => ({ id: "task-1" })) },
             run: { create: vi.fn(async () => ({ id: "run-1", taskId: "task-1" })) },
           });

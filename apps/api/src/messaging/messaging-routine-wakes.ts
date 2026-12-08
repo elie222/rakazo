@@ -5,7 +5,7 @@ import type { EventFieldValue, RoutineEvent } from "@rakazo/core";
 import { messageBlockForArtifact, sanitizeMessagingLabel } from "@rakazo/core";
 import type { Prisma, ProvisionedMessagingIdentity } from "@rakazo/db";
 import { accountDeactivated, SendClaimLostError } from "@rakazo/db";
-import { deliverWebhookEvent } from "../webhooks/webhook-inbound.js";
+import { deliverWebhookEvent, inboundRoutineOwnerWhere } from "../webhooks/webhook-inbound.js";
 import { formatMessagingEventPrompt } from "./inbound-delivery.prompt.js";
 import type { MessagingInboundDeps, StoredAttachment } from "./messaging-inbound.js";
 
@@ -50,7 +50,7 @@ export async function wakeMessageRoutines(
       botId: target.botId,
       spaceId: target.spaceId,
       // The wake runs as the identity's person, so only their own routines may ride on it.
-      userId: target.userId,
+      ...inboundRoutineOwnerWhere(target.userId, target.threadId),
       active: true,
       messageProvider: event.provider,
     },
@@ -62,6 +62,7 @@ export async function wakeMessageRoutines(
       modelId: true,
       thinkingLevel: true,
       eventFilters: true,
+      memberUserId: true,
     },
     orderBy: { updatedAt: "desc" },
   });
@@ -101,10 +102,11 @@ export async function wakeMessageRoutines(
   const externalMessageId = options?.externalMessageId;
   try {
     await deliverWebhookEvent(
-      { events: deps.events, jobs: deps.jobs },
+      { events: deps.events, jobs: deps.jobs, prisma: deps.prisma },
       {
         bot: { id: target.botId, spaceId: target.spaceId, userId: target.userId },
         threadId: target.threadId,
+        memberUserId: target.userId,
       },
       {
         prompt,

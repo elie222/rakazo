@@ -8,6 +8,7 @@ import {
   loadRunHistoryMessages,
   loadRunTurnState,
   ModelLockedError,
+  privateMemberOfRun,
   readMessageBlocks,
   readSpacePolicy,
   teamChatRunFromOwner,
@@ -152,6 +153,23 @@ export function runHistoryReach(run: {
   if (run.trigger !== "routine") return "all";
   if (!run.routine) return "none";
   return run.routine.inChat ? "all" : "recent";
+}
+
+/** A routine tracks items only in its bot's own chat: the shared one or a member's private one. */
+export function tracksRoutineItemsIn(
+  thread: {
+    botId: string | null;
+    memberBotId: string | null;
+    groupId: string | null;
+    externalConversationId: string | null;
+  },
+  botId: string,
+): boolean {
+  return (
+    !thread.groupId &&
+    !thread.externalConversationId &&
+    (thread.botId ?? thread.memberBotId) === botId
+  );
 }
 
 export async function loadRunRecords(
@@ -313,9 +331,7 @@ export async function loadRunRecords(
     !run.routine.computerPromptHash &&
     !ownerComputerRoutine &&
     !nonOwnerChatRun &&
-    !conversationThread.groupId &&
-    !conversationThread.externalConversationId &&
-    conversationThread.botId === run.botId
+    tracksRoutineItemsIn(conversationThread, run.botId)
       ? { routineId: run.routineId, spaceId: run.spaceId, botId: run.botId, userId: run.userId }
       : undefined;
   const replaysToolHistory = runReplaysToolHistory(run.trigger, {
@@ -377,7 +393,9 @@ export async function loadRunRecords(
           { preferredCredentialId: modelChoice.modelCredentialId },
         )
       : null;
+  const privateMemberUserId = await privateMemberOfRun(deps.prisma, run, thread);
   return {
+    privateMemberUserId,
     historyReach,
     ownerComputerRoutine,
     routineItems,
@@ -429,7 +447,7 @@ export async function connectRun(
 ) {
   const { executorDeps } = services;
   const { deps, run, runId, fence, computerLease, lease } = hold;
-  const { bot, configuredMemory, storedConnections, thread } = parts.records;
+  const { bot, configuredMemory, privateMemberUserId, storedConnections, thread } = parts.records;
   const runAbortController = new AbortController();
   hold.abort.controller = runAbortController;
   if (!lease.valid) runAbortController.abort();
@@ -468,7 +486,10 @@ export async function connectRun(
   const memoryScope = configuredMemory
     ? effectiveMemoryScope(bot.memoryScope, configuredMemory.defaultScope)
     : null;
-  const semanticMemory: SemanticMemoryProvider | null = configuredMemory?.provider ?? null;
+  // A member's private chat sends nothing to the Space's outside memory connection.
+  const semanticMemory: SemanticMemoryProvider | null = privateMemberUserId
+    ? null
+    : (configuredMemory?.provider ?? null);
 
   await deps.events.append({
     spaceId: run.spaceId,

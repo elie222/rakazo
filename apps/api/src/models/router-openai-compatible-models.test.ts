@@ -710,7 +710,9 @@ describe("openai-compatible enabled models", () => {
     const prisma = {
       spacePolicy: { findUnique: async () => null },
       ...pins,
-      $queryRaw: vi.fn(async () => []),
+      $queryRaw: vi.fn(async (sql: TemplateStringsArray) =>
+        sql[0]?.includes("FROM bots") ? [{ userId: bot.userId, conversationMode: "shared" }] : [],
+      ),
       bot: {
         findFirst: vi.fn(async () => bot),
         findUnique: vi.fn(async () => bot),

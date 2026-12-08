@@ -156,6 +156,31 @@ it("counts a read that settles before the next render against the attachment lim
   expect(attachments.attachmentNotice).toBe("Skipped d2.txt (max 4 attachments)");
 });
 
+it("never lands a file picked in a bot's shared chat in its private chat", async () => {
+  const scope = (threadKey: string) => ({
+    apiBase: "https://example.test",
+    userId: "user-1",
+    threadKey,
+  });
+  const picked = deferred<{
+    attachments: PickedAttachment[];
+    skipped: Array<{ name: string; reason: string }>;
+  }>();
+  vi.mocked(pickDocuments).mockReturnValueOnce(picked.promise);
+  mount(<Probe botId="bot-mode" draftScope={scope("bot:bot-mode:shared")} />);
+  act(() => attachments.attachFrom("file"));
+  // The bot switches to private chats while the picker is open: same bot, another chat.
+  act(() => root.render(<Probe botId="bot-mode" draftScope={scope("bot:bot-mode:private")} />));
+  await act(async () => {
+    picked.resolve({
+      attachments: [{ id: "p1", name: "p1.txt", mimeType: "text/plain", contentBase64: "aGk=" }],
+      skipped: [],
+    });
+  });
+  expect(attachments.pendingAttachments).toEqual([]);
+  expect(attachments.activePendingAttachments).toEqual([]);
+});
+
 it("keeps a chat's unsent attachments when the chat is left and reopened", () => {
   const scope = { apiBase: "https://example.test", userId: "user-1", threadKey: "bot-a" };
   mount(<Probe botId="bot-a" draftScope={scope} />);
