@@ -310,7 +310,6 @@ const OWN_STATE_RESULT_TOOLS = new Set([
   // Only confirms what the bot itself sent.
   "send_email",
   "connect_app",
-  "attach_file",
   // Only confirms the bot's own address.
   "claim_email_address",
   "delete_email",

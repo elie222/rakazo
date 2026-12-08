@@ -113,7 +113,20 @@ export interface MessagingPlatform extends MessagingPlatformDescriptor {
     threadId: string,
     message: string | PostableMarkdown,
     idempotencyKey: string,
-  ) => Promise<{ id: string }>;
+  ) => Promise<{ id: string; transport?: string }>;
+  /**
+   * Send-time eligibility check for a direct recipient (re-run on retries, e.g. market or pilot
+   * allowlist checks). Returning false permanently suppresses the send.
+   */
+  isOutboundAllowed?: (target: {
+    address: string;
+    lastInboundAt: Date | null;
+  }) => boolean | Promise<boolean>;
+  /**
+   * Provider-reported timestamp of an inbound message when trustworthy; avoids letting a delayed
+   * webhook replay extend a customer reply window.
+   */
+  sentAt?: (raw: unknown) => Date | null;
   /** Group roster addresses from the raw inbound payload, excluding our line. */
   participants?: (raw: unknown) => string[];
   /**
@@ -269,6 +282,18 @@ export class ChatSdkMessagingSurface implements MessagingSurface {
     }));
   }
 
+  describePlatform(provider: string): MessagingPlatformDescriptor | undefined {
+    const mounted = this.byProvider.get(provider);
+    if (!mounted) return undefined;
+    const { platform } = mounted;
+    return {
+      provider: platform.provider,
+      capabilities: platform.capabilities,
+      ...(platform.outbound ? { outbound: platform.outbound } : {}),
+      address: platform.address,
+    };
+  }
+
   async resolveAddresses(signal?: AbortSignal): Promise<Record<string, string>> {
     const platforms = await Promise.all(
       [...this.byProvider.values()].map(async ({ platform }) => {
@@ -279,6 +304,14 @@ export class ChatSdkMessagingSurface implements MessagingSurface {
       }),
     );
     return messagingAddresses(platforms);
+  }
+
+  canSendDirect(
+    provider: string,
+    target: { address: string; lastInboundAt: Date | null },
+  ): Promise<boolean> | boolean {
+    const mounted = this.byProvider.get(provider);
+    return mounted?.platform.isOutboundAllowed?.(target) ?? true;
   }
 
   onInbound(sink: (event: MessagingInboundEvent) => Promise<void>): void {
@@ -327,7 +360,9 @@ export class ChatSdkMessagingSurface implements MessagingSurface {
                 attachment ? attachmentMessage(outbound?.photo, request.body, attachment) : text,
               );
       const handle = "id" in sent && typeof sent.id === "string" ? sent.id : "";
-      return { handle };
+      const transport =
+        "transport" in sent && typeof sent.transport === "string" ? sent.transport : undefined;
+      return { handle, ...(transport ? { transport } : {}) };
     } catch (error) {
       throw sendError(mounted.platform, error);
     }
@@ -535,6 +570,7 @@ export class ChatSdkMessagingSurface implements MessagingSurface {
     if (!isDirect && platform.acceptsGroup?.(message.raw) === false) return null;
     const fromLabel = message.author.fullName || message.author.userName || null;
     const transport = platform.transport?.(message.raw) ?? null;
+    const sentAt = platform.sentAt?.(message.raw) ?? null;
     const attachments = inboundAttachments(message);
     const departures = isDirect ? undefined : platform.departures?.(message.raw);
     const rosterAt = isDirect ? undefined : (platform.rosterAt?.(message.raw) ?? undefined);
@@ -543,6 +579,7 @@ export class ChatSdkMessagingSurface implements MessagingSurface {
       provider: platform.provider,
       ...(transport ? { transport } : {}),
       handle: message.id,
+      ...(sentAt && !Number.isNaN(sentAt.getTime()) ? { sentAt } : {}),
       threadId: toProviderThreadId(
         mounted,
         platform.normalizeThreadId?.(threadId, message.raw) ?? threadId,
@@ -788,11 +825,17 @@ export class MessagingSendError extends Error {
   override readonly name = "MessagingSendError";
   readonly permanent: boolean;
   readonly retryAfterMs: number | null;
+  /** True when the provider connection is paused: hold pending sends until re-enabled. */
+  readonly paused: boolean;
 
-  constructor(cause: unknown, options: { permanent: boolean; retryAfterMs: number | null }) {
+  constructor(
+    cause: unknown,
+    options: { permanent: boolean; retryAfterMs: number | null; paused?: boolean },
+  ) {
     super(cause instanceof Error ? cause.message : String(cause), { cause });
     this.permanent = options.permanent;
     this.retryAfterMs = options.retryAfterMs;
+    this.paused = options.paused ?? false;
   }
 }
 

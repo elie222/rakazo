@@ -26,7 +26,9 @@ describe("commitBotUpdate", () => {
     ["drops the connection when the model changes", "smart", { modelCredentialId: null }],
   ])("%s", async (_, modelId, connection) => {
     const update = vi.fn().mockResolvedValue({ id: "bot-1", name: "Ada", description: "" });
-    const prisma = {
+    const prisma: Record<string, unknown> = {
+      $queryRaw: vi.fn().mockResolvedValue([]),
+      spacePolicy: { findUnique: vi.fn().mockResolvedValue(null) },
       bot: {
         findUnique: vi.fn().mockResolvedValue({
           modelProvider: "acme",
@@ -36,6 +38,7 @@ describe("commitBotUpdate", () => {
         update,
       },
     };
+    prisma.$transaction = (fn: (tx: unknown) => unknown) => fn(prisma);
     await commitBotUpdate({
       prisma: prisma as never,
       notify: vi.fn(),

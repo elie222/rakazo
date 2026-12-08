@@ -10,7 +10,7 @@ import type {
 import { ConnectionSetupError } from "@rakazo/contracts";
 import { cancelResponseBody, MCP_SOURCE_PRESETS } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
-import { availableInSpace, itemSecretIn } from "@rakazo/db";
+import { allowedCapabilityInstallWhere, availableInSpace, itemSecretIn } from "@rakazo/db";
 import { parse as parseYaml } from "yaml";
 import { z } from "zod";
 import { readMcpApp } from "../mcp/mcp-app.js";
@@ -223,6 +223,7 @@ export class InstalledConnectorProvider implements ConnectorProvider {
       where: {
         ...availableInSpace(context),
         kind: { in: ["mcp", "api", "graphql"] },
+        AND: [await allowedCapabilityInstallWhere(this.prisma, context.spaceId)],
       },
       orderBy: { createdAt: "asc" },
     });
@@ -341,6 +342,7 @@ export class InstalledConnectorProvider implements ConnectorProvider {
         id: installId,
         ...availableInSpace(context),
         kind: { in: ["mcp", "api", "graphql"] },
+        AND: [await allowedCapabilityInstallWhere(this.prisma, context.spaceId)],
       },
     });
     if (!install) {

@@ -41,9 +41,13 @@ async function revokeDevice(
   deviceId: string,
   userId: string,
   by: "owner" | "device" | "session",
-  /** For a session revoke, the sign-in it was selected under; a device tied since is left alone. */
-  sessionId?: string | null,
+  options: {
+    /** For a session revoke, the sign-in it was selected under; a device tied since is left alone. */
+    sessionId?: string | null;
+    background?: boolean;
+  } = {},
 ) {
+  const { sessionId, background } = options;
   const { count } = await runAsSystem("revoke a user device", () =>
     prisma.userDevice.updateMany({
       where: {
@@ -60,7 +64,8 @@ async function revokeDevice(
   if (!count) return false;
   await recordSecurityEvent({ type: "device.revoked", userId, metadata: { deviceId, by } });
   const reason: UserDeviceRevokeReason | undefined = by === "session" ? "session-ended" : undefined;
-  await devices.disconnect(deviceId, reason);
+  if (background) await devices.disconnect(deviceId, reason, { background: true });
+  else await devices.disconnect(deviceId, reason);
   return true;
 }
 
@@ -103,7 +108,10 @@ export async function endUserDeviceSession(
     }),
   );
   for (const device of devices)
-    await revokeDevice(store, device.id, userId, "session", device.sessionId);
+    await revokeDevice(store, device.id, userId, "session", {
+      sessionId: device.sessionId,
+      background: true,
+    });
 }
 
 /**
@@ -266,7 +274,9 @@ export function mountUserDeviceRoutes(app: Hono, deps: UserDeviceRouteDeps) {
       }),
     );
     if (!live) {
-      await revokeDevice(deps, device.id, device.userId, "session", session.sessionId);
+      await revokeDevice(deps, device.id, device.userId, "session", {
+        sessionId: session.sessionId,
+      });
       return c.json({ error: "Unauthorized" }, 401);
     }
     await recordSecurityEvent({

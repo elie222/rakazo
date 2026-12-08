@@ -117,6 +117,25 @@ describe("content-free product analytics", () => {
     expect(set.properties).not.toHaveProperty("$process_person_profile");
   });
 
+  it("links a validated anonymous visitor id to the same pseudonymous person", async () => {
+    const fetch = vi.fn().mockResolvedValue(new Response(null));
+    const analytics = createProductAnalytics(env, fetch)!;
+    const visitorId = "0196e5a2-3b7c-7f1e-9a4b-1234567890ab";
+    analytics.capture("internal-user-id", { name: "account_created", surface: "web" });
+    analytics.aliasVisitor?.("internal-user-id", visitorId);
+    analytics.aliasVisitor?.("internal-user-id", "person@example.test");
+    analytics.aliasVisitor?.("internal-user-id", "short");
+    await analytics.flush();
+    const [event, identify, ...rest] = JSON.parse(fetch.mock.calls[0]![1].body).batch;
+    expect(rest).toEqual([]);
+    expect(identify).toMatchObject({
+      event: "$identify",
+      distinct_id: event.distinct_id,
+      properties: { $anon_distinct_id: visitorId, source: "product", $geoip_disable: true },
+    });
+    expect(identify.properties).not.toHaveProperty("$process_person_profile");
+  });
+
   it("preserves identities across capture-token rotation without exporting its server secret", async () => {
     const fetch = vi.fn().mockResolvedValue(new Response(null));
     const first = createProductAnalytics(env, fetch)!;

@@ -28,6 +28,12 @@ import type { Prisma, PrismaClient } from "../database/client.js";
 import { isUniqueViolation } from "../database/prisma-errors.js";
 import { BotSectionNameConflictError, IsolationError } from "../database/scope.js";
 import { withTransactionRetry } from "../database/transaction-retry.js";
+import {
+  BotCreationLockedError,
+  lockSpacePolicy,
+  mayCreateBots,
+  readSpacePolicy,
+} from "../spaces/space-policy.js";
 import { lockSpaceForContentCreation } from "../spaces/spaces.js";
 import { createThreadMessageInTransaction } from "../threads/messages.js";
 import { withNewestThreadMessages } from "../threads/preview-messages.js";
@@ -537,6 +543,13 @@ export function createRepos(
             spaceId: actor.spaceId,
             userId: actor.userId,
           });
+          await lockSpacePolicy(tx, actor.spaceId);
+          const policy = await readSpacePolicy(tx, actor.spaceId);
+          if (!(await mayCreateBots(tx, actor))) {
+            throw new BotCreationLockedError();
+          }
+          // A locked model is the Space's, so the bot follows the default once it is lifted.
+          const modelLocked = Boolean(policy.model);
           const positions = await tx.bot.aggregate({
             where: { spaceId: actor.spaceId },
             _max: { position: true },
@@ -596,10 +609,14 @@ export function createRepos(
               parentBotId: input.parentBotId ?? null,
               computerId: computer.id,
               spawnKey,
-              modelProvider,
-              modelId,
-              modelCredentialId,
-              thinkingLevel,
+              ...(modelLocked
+                ? {
+                    modelProvider: null,
+                    modelId: null,
+                    modelCredentialId: null,
+                    thinkingLevel: null,
+                  }
+                : { modelProvider, modelId, modelCredentialId, thinkingLevel }),
               disabledBuiltinTools,
             },
           });

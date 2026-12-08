@@ -48,7 +48,6 @@ import {
   isPlaceholderReply,
   peerReplyWithoutSentinel,
   stripNoResponseReply,
-  stripStrayNoResponse,
 } from "../assembly/silent-reply.js";
 import { keptTurnTranscript, saveLatestStepScreenshot } from "../turn/tool-step-calls.js";
 import { enqueueSteeringContinuation, renewRunLease } from "./run-lifecycle.js";
@@ -388,15 +387,17 @@ async function finalReply(ctx: RunContext) {
     !reply.publishedTerminalSubagent &&
     reply.messageSegments.every((block) => block.kind === "text") &&
     (await groupSilenceStillAllowed(ctx));
+  const peerNeedsAnswer =
+    !ctx.allowSilentEmptyRun &&
+    !ctx.groupReplyOptional &&
+    (ctx.source.peerMessage?.intent === "request" ||
+      ctx.source.peerMessage?.intent === "question") &&
+    !reply.publishedMidTurnUserMessage;
   const silentReply = groupSilentEnd
     ? { assembled: "", blocks: [] }
-    : ctx.allowSilentEmptyRun || ctx.groupReplyOptional
-      ? stripNoResponseReply(reply.assembled, reply.messageSegments)
-      : (ctx.source.peerMessage?.intent === "request" ||
-            ctx.source.peerMessage?.intent === "question") &&
-          !reply.publishedMidTurnUserMessage
-        ? peerReplyWithoutSentinel(reply.assembled, reply.messageSegments)
-        : stripStrayNoResponse(reply.assembled, reply.messageSegments);
+    : peerNeedsAnswer
+      ? peerReplyWithoutSentinel(reply.assembled, reply.messageSegments)
+      : stripNoResponseReply(reply.assembled, reply.messageSegments);
   let completionBlocks = silentReply.blocks;
   if (!silentReply.assembled || isBackgroundRunTrigger(run.trigger)) {
     // Mid-turn progress already posted durable chat messages; skip the empty

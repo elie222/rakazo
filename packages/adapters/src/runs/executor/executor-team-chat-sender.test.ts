@@ -263,6 +263,7 @@ async function teamChatRun(input: {
         defaultModelId: "fixture-model",
       })),
     },
+    spacePolicy: { findUnique: async () => null },
     taughtSkill: {
       findMany: vi.fn(async () => [
         {
