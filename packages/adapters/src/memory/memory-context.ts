@@ -7,7 +7,7 @@ import { splitEndedEntries } from "./memory-expiry.js";
 import { appendMemoryFact } from "./memory-tools.js";
 
 /**
- * Renders the bot's and the Space's memory for a run, first moving entries whose end date has
+ * Reads the bot's and the Space's memory for a run's prompt, first moving entries whose end date has
  * passed to each one's archive. In a member's private chat their private memory comes first.
  */
 export async function loadAgentMemory(
@@ -15,7 +15,7 @@ export async function loadAgentMemory(
   botId: string,
   context: AdapterContext,
   options: { today?: string; maxBytes?: number; memberUserId?: string | null } = {},
-): Promise<{ text?: string; hasArchive: boolean }> {
+): Promise<{ documents: MemoryPromptDocument[]; hasArchive: boolean }> {
   const memberUserId = options.memberUserId ?? undefined;
   const stored = await readStoredMemory(memory, botId, context, memberUserId);
   const { today } = options;
@@ -62,10 +62,7 @@ export async function loadAgentMemory(
     [...stored.member, ...stored.bot, ...stored.user].some(
       (document) => document.path === MEMORY_ARCHIVE_PATH && document.content.trim().length > 0,
     );
-  return {
-    text: buildAgentMemoryPrompt(promptDocuments(stored, options.today), options.maxBytes).text,
-    hasArchive,
-  };
+  return { documents: promptDocuments(stored, options.today), hasArchive };
 }
 
 export async function loadAgentMemoryContext(
@@ -74,7 +71,8 @@ export async function loadAgentMemoryContext(
   context: AdapterContext,
   options: { today?: string; maxBytes?: number; memberUserId?: string | null } = {},
 ): Promise<string | undefined> {
-  return (await loadAgentMemory(memory, botId, context, options)).text;
+  const { documents } = await loadAgentMemory(memory, botId, context, options);
+  return buildAgentMemoryPrompt(documents, options.maxBytes).text;
 }
 
 /**

@@ -297,7 +297,7 @@ export function useModelSettings(onClose: () => void, scope: SettingsScope) {
   );
   // Space still bills the host while this provider matches; model id alone is not credentials.
   const usingServerCredentials = provider === me?.hostCredentialProvider;
-  const acceptsKey = selected?.auth !== "oauth";
+  const acceptsKey = selected?.auth !== "oauth" && selected?.auth !== "cli";
   const subscriptionSignIn = selected?.signIn !== undefined;
   // Effort levels for the staged catalog model — "off" stays out, matching the
   // per-bot Thinking picker.
@@ -423,12 +423,15 @@ export function useModelSettings(onClose: () => void, scope: SettingsScope) {
   }
 
   async function disconnectCredential() {
-    if (!selected || !credential) return;
+    if (!credential) return;
     cancelOAuthAttempt();
     setError(null);
     setPending("disconnect");
     try {
-      await rpc.models.disconnect({ provider: selected.provider, credentialId: credential.id });
+      await rpc.models.disconnect({
+        provider: selected?.provider ?? credential.provider,
+        credentialId: credential.id,
+      });
       setCredentialId(null);
       setApiKey("");
       setThinkingLevel(null);

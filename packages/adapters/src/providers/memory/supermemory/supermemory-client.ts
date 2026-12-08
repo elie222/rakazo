@@ -119,7 +119,7 @@ function parseSearchResults(data: unknown, containerTag: string): SupermemoryRes
     };
     const text =
       typeof row.memory === "string" ? row.memory : typeof row.chunk === "string" ? row.chunk : "";
-    const memory = sliceWellFormed(text.trim(), MAX_MEMORY_CONTENT_CHARS);
+    const memory = text.trim();
     if (!memory) continue;
     parsed.push({
       memory,

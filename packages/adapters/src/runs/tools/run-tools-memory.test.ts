@@ -1,6 +1,7 @@
 import { MemoryRevisionConflictError } from "@rakazo/adapter-kit";
 import { HistoryReadInputSchema, HistorySearchInputSchema } from "@rakazo/contracts";
 import { describe, expect, it, vi } from "vitest";
+import { MAX_RECALLED_MEMORY_CHARS } from "../../memory/recalled-memory.js";
 import { RememberInputSchema } from "../../tools/builtin-conversation.tool-definition.js";
 import { memoryTools, withoutBlankFields } from "./run-tools-memory.js";
 import { ARCHIVE_EDIT_REFUSAL, PRIVATE_BOT_MEMORY_REFUSAL } from "./run-tools-memory.prompt.js";
@@ -30,6 +31,7 @@ it.each(["isolated", "shared"])(
     const response = { ok: true, value: [{ memory: "A shared preference", score: 1 }] };
     const ctx = {
       runId: "run-1",
+      secrets: [],
       bot: { id: "bot-1" },
       thread: { historyCompactedUpToSeq: null },
       context: {},
@@ -49,6 +51,7 @@ it.each(["Provider-generated context", ""])(
   async (text) => {
     const ctx = {
       runId: "run-1",
+      secrets: [],
       bot: { id: "bot-1" },
       context: {},
       state: { tainted: false },
@@ -253,6 +256,176 @@ describe("remembering in another private memory document", () => {
     );
     const { dropped } = (await result) as { dropped: string[] };
     expect(dropped).toEqual(['"Northwind"']);
+  });
+
+  it("hides protected values in the entries listed when old_text matches none", async () => {
+    const { result } = remember(
+      { operations: [{ action: "remove", old_text: "Billing login" }] },
+      [
+        {
+          path: "MEMORY.md",
+          content: "Billing token cred-7731 for Northwind.\nKeep.\n",
+          revision: 1,
+        },
+      ],
+      ["cred-7731"],
+    );
+    const { entries } = (await result) as { entries: string[] };
+    expect(entries).toEqual(["Billing token [redacted] for Northwind."]);
+  });
+
+  it("hides each line of a multi-line protected value in the entries an edit error lists", async () => {
+    const secret = '{\n  "client_email": "svc@example.test",\n  "key_id": "k 4471"\n}';
+    const { result } = remember(
+      { operations: [{ action: "remove", old_text: "client key note" }] },
+      [{ path: "MEMORY.md", content: `Credential:\n${secret}\nKeep.\n`, revision: 1 }],
+      [secret],
+    );
+    const { entries } = (await result) as { entries: string[] };
+    expect(entries.join("\n")).not.toMatch(/svc@example|4471/);
+  });
+
+  it("keeps ordinary wording that matches only a short line of a multi-line value", async () => {
+    const { result } = remember(
+      { operations: [{ action: "remove", old_text: "chart scale" }] },
+      [{ path: "MEMORY.md", content: "Chart uses a log scale.\n", revision: 1 }],
+      ["log\nsk-line-2291-abcdef"],
+    );
+    await expect(result).resolves.toMatchObject({ entries: ["Chart uses a log scale."] });
+  });
+
+  it("hides a code memory holds one character per line in the entries a full memory lists", async () => {
+    const { result } = remember(
+      { operations: [{ action: "add", content: "x".repeat(200_000) }] },
+      [{ path: "MEMORY.md", content: "Code:\n4\n8\n1\n9\n2\n7\nKeep.\n", revision: 1 }],
+      ["4\n8\n1\n9\n2\n7"],
+    );
+    const { entries } = (await result) as { entries: string[] };
+    expect(entries.join("")).not.toMatch(/\d/);
+  });
+
+  it("hides a value an earlier operation in the batch brings onto adjacent lines", async () => {
+    const ambiguous = remember(
+      {
+        operations: [
+          { action: "remove", old_text: "Spacer note" },
+          { action: "remove", old_text: "word" },
+        ],
+      },
+      [{ path: "MEMORY.md", content: "pass word one\nSpacer note\nword two here\n", revision: 1 }],
+      ["pass word one\nword two here"],
+    );
+    const listed = ((await ambiguous.result) as { entries: string[] }).entries;
+    expect(listed.join("\n")).not.toMatch(/one|two/);
+  });
+
+  it("lists the line after a hidden value and a copy of one of its lines elsewhere", async () => {
+    const full = remember(
+      { operations: [{ action: "add", content: "x".repeat(200_000) }] },
+      [{ path: "MEMORY.md", content: "Region eu-west\nsk-77\nRegion eu-west\n", revision: 1 }],
+      ["Region eu-west\nsk-77\n"],
+    );
+    await expect(full.result).resolves.toMatchObject({
+      entries: ["[redacted]", "[redacted]", "Region eu-west"],
+    });
+  });
+
+  it("hides a short value saved with its line break in the entries an edit error lists", async () => {
+    const { result } = remember(
+      { operations: [{ action: "remove", old_text: "login details" }] },
+      [{ path: "MEMORY.md", content: "login hunter22\nKeep.\n", revision: 1 }],
+      ["hunter22\n"],
+    );
+    await expect(result).resolves.toMatchObject({ entries: ["login [redacted]"] });
+  });
+
+  it("keeps a stored value hidden when an earlier operation in the batch splits it", async () => {
+    const { result } = remember(
+      {
+        operations: [
+          { action: "remove", old_text: "alpha bravo" },
+          { action: "remove", old_text: "delta" },
+        ],
+      },
+      [{ path: "MEMORY.md", content: "alpha bravo\ncharlie delta\nKeep delta.\n", revision: 1 }],
+      ["alpha bravo\ncharlie delta"],
+    );
+    const { entries } = (await result) as { entries: string[] };
+    expect(entries.join("\n")).not.toContain("charlie");
+  });
+
+  it("keeps every part of a repeated line hidden when a batch splits the values it holds", async () => {
+    const { result } = remember(
+      {
+        operations: [
+          { action: "remove", old_text: "head one" },
+          { action: "remove", old_text: "tail two" },
+          { action: "remove", old_text: "key gamma" },
+        ],
+      },
+      [
+        {
+          path: "MEMORY.md",
+          content: "head one\nkey-left key-right\nkey-left key-right\ntail two\n",
+          revision: 1,
+        },
+      ],
+      ["head one\nkey-left", "key-right\ntail two"],
+    );
+    const { entries } = (await result) as { entries: string[] };
+    expect(entries.join("\n")).not.toMatch(/key-left|key-right/);
+  });
+
+  it("lists a copy of an ambiguous entry that is not hidden when another copy is", async () => {
+    const { result } = remember(
+      { operations: [{ action: "remove", old_text: "Plan" }] },
+      [{ path: "MEMORY.md", content: "x-key\nPlan A\nPlan A\nPlan B\n", revision: 1 }],
+      ["x-key\nPlan A"],
+    );
+    await expect(result).resolves.toMatchObject({
+      entries: ["[redacted]", "Plan A", "Plan B"],
+    });
+  });
+
+  it("ranks closest entries by their visible wording, not hidden values", async () => {
+    const { result } = remember(
+      { operations: [{ action: "remove", old_text: "orchid tulip lily" }] },
+      [{ path: "MEMORY.md", content: "Key orchid-tulip-lily\nGarden tulip notes\n", revision: 1 }],
+      ["orchid-tulip-lily"],
+    );
+    await expect(result).resolves.toMatchObject({ entries: ["Garden tulip notes"] });
+  });
+
+  it("hides a value ending in a carriage return that memory stores before a line break", async () => {
+    const { result } = remember(
+      { operations: [{ action: "remove", old_text: "pin details" }] },
+      [{ path: "MEMORY.md", content: "pin 55-81-09\r\nKeep.\n", revision: 1 }],
+      ["55-81-09\r"],
+    );
+    await expect(result).resolves.toMatchObject({ entries: ["pin [redacted]"] });
+  });
+
+  it("keeps a hidden line's visible wording when a batch changes only another entry", async () => {
+    const { result } = remember(
+      {
+        operations: [
+          { action: "remove", old_text: "Unrelated" },
+          { action: "remove", old_text: "invoice zebra" },
+        ],
+      },
+      [{ path: "MEMORY.md", content: "Unrelated\ninvoice key tok-5521\n", revision: 1 }],
+      ["tok-5521"],
+    );
+    await expect(result).resolves.toMatchObject({ entries: ["invoice key [redacted]"] });
+  });
+
+  it("does not rank an entry for the redaction marker quoted back", async () => {
+    const { result } = remember(
+      { operations: [{ action: "remove", old_text: "token [redacted]" }] },
+      [{ path: "MEMORY.md", content: "Key tok-5521\nRotate the token monthly\n", revision: 1 }],
+      ["tok-5521"],
+    );
+    await expect(result).resolves.toMatchObject({ entries: ["Rotate the token monthly"] });
   });
 
   it("refuses to edit the archive, which only people see", async () => {
@@ -570,5 +743,62 @@ describe("shared memory from a private chat", () => {
     const { commit, result } = remember("member");
     expect(await result).toEqual({ error: expect.stringContaining("suggest_team_learning") });
     expect(commit).not.toHaveBeenCalled();
+  });
+});
+
+describe("semantic memory answers", () => {
+  const secret = "cred-7731";
+  const context = (semantic: Record<string, unknown>, secrets = [secret]) => ({
+    secrets,
+    bot: { id: "bot-1" },
+    thread: { id: "thread-1", historyCompactedUpToSeq: null },
+    context: {},
+    state: {},
+    memory: { semantic, scope: "isolated" },
+  });
+
+  it("hides protected values in recalled memories", async () => {
+    const recall = vi.fn(async () => ({
+      ok: true,
+      value: [{ memory: `Billing token ${secret} for Northwind.`, score: 1 }],
+    }));
+    const result = await memoryTools.recall_memory!(
+      context({ recall }) as never,
+      { args: { query: "billing" } } as never,
+    );
+    expect(JSON.stringify(result)).not.toContain(secret);
+    expect(result).toMatchObject({
+      value: [{ memory: "Billing token [redacted] for Northwind." }],
+    });
+  });
+
+  it("hides a protected value that straddles the recalled-memory length limit", async () => {
+    const memory = `${"x".repeat(MAX_RECALLED_MEMORY_CHARS - 4)}${secret} tail`;
+    const recall = vi.fn(async () => ({ ok: true, value: [{ memory, score: 1 }] }));
+    const result = await memoryTools.recall_memory!(
+      context({ recall }) as never,
+      { args: { query: "billing" } } as never,
+    );
+    const shown = (result as { value: Array<{ memory: string }> }).value[0]!.memory;
+    expect(shown).toHaveLength(MAX_RECALLED_MEMORY_CHARS);
+    expect(shown.endsWith("x[red")).toBe(true);
+  });
+
+  it("hides protected values in a reflected answer", async () => {
+    const reflect = vi.fn(async () => ({ ok: true, value: `The token is ${secret}.` }));
+    const result = await memoryTools.reflect_memory!(
+      context({ reflect }) as never,
+      { args: { query: "billing" } } as never,
+    );
+    expect(result).toEqual({ ok: true, value: "The token is [redacted]." });
+  });
+
+  it("hides a protected value at the edge of a reflected answer", async () => {
+    const reflect = vi.fn(async () => ({ ok: true, value: "The token is\ntok-88\n" }));
+    const result = await memoryTools.reflect_memory!(
+      context({ reflect }, ["\ntok-88\n"]) as never,
+      { args: { query: "billing" } } as never,
+    );
+    expect(result).toEqual({ ok: true, value: "The token is[redacted]" });
   });
 });
