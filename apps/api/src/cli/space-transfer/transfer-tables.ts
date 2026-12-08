@@ -200,6 +200,7 @@ export const TABLE_PLANS: Readonly<Record<string, TablePlan>> = {
   memory_suggestions: bySpace,
   artifacts: bySpace,
   pages: bySpace,
+  sidebar_pins: bySpace,
   page_versions: { space: `"pageId" IN (${SPACE_PAGES})` },
   page_images: { space: `"pageId" IN (${SPACE_PAGES})` },
   page_grants: { space: `"pageId" IN (${SPACE_PAGES})` },

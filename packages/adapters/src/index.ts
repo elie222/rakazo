@@ -42,6 +42,7 @@ export {
   loadUserIncomingCalls,
   settleCallRequest,
 } from "./calls/call-request.js";
+export * from "./cli-models/personal-cli-connections.js";
 export * from "./cloud-agents/cloud-agent-emulator.js";
 export * from "./cloud-agents/cloud-agent-factory.js";
 export * from "./cloud-agents/cloud-agent-poll.js";
@@ -125,6 +126,7 @@ export * from "./mcp/mcp-oauth-secrets.js";
 export * from "./mcp/mcp-server-health.js";
 export * from "./mcp/mcp-server-removal.js";
 export * from "./mcp/mcp-server-tool.js";
+export { mcpToolName } from "./mcp/mcp-tool-permissions.js";
 export * from "./mcp/mcp-transport.js";
 export * from "./mcp/remote-mcp.js";
 export * from "./media/media-generation-factory.js";

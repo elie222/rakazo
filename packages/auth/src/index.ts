@@ -72,6 +72,7 @@ import type { mcpOAuthPlugins } from "./mcp-oauth.js";
 import type { OidcConfig } from "./oidc.js";
 import { isCurrentOidcAccount, oidcDiscovery } from "./oidc.js";
 import { passkeyRelyingParty } from "./passkey.js";
+import { PHONE_PAIRING_CODE_PREFIX, phonePairing } from "./phone-pairing.js";
 import type { AppleProviderConfig, GoogleProviderConfig, SocialAuthConfig } from "./social.js";
 import {
   appleUserInfo,
@@ -135,6 +136,8 @@ export interface AuthEnv {
   signupAllowlist: string | undefined;
   /** When set, only a request it accepts may create an account, whatever the signup policy. */
   admitsSignup?: (headers: Headers | undefined) => boolean;
+  /** False on desktop `This computer` stacks while phone access is turned off. */
+  phonePairingEnabled?: boolean;
   extraOrigins?: string[];
   /** SHA-256 signing certificate fingerprints of Android apps allowed to use this server's passkeys. */
   androidAppCertFingerprints?: string[];
@@ -188,7 +191,12 @@ function isUnusedEmailCodePath(path: string, body: { type?: unknown } | undefine
 export const CLIENT_IP_HEADER = "x-rakazo-client-ip";
 
 /** Routes that end sessions other than the caller's own sign-out. Recorded per deleted session. */
-const REVOCATION_PATHS = new Set(["/revoke-session", "/revoke-sessions", "/revoke-other-sessions"]);
+const REVOCATION_PATHS = new Set([
+  "/revoke-session",
+  "/revoke-sessions",
+  "/revoke-other-sessions",
+  "/phone-pairing/revoke",
+]);
 
 /**
  * Whether a successful request ends every other sign-in, as someone does after losing a device.
@@ -241,6 +249,8 @@ export function authRateLimitOptions(
       "/passkey/verify-registration": rule,
       // Sign-in pages request a challenge on load for passkey autofill.
       "/passkey/generate-authenticate-options": { window: 60, max: 30 },
+      "/phone-pairing/create": { window: 600, max: 10 },
+      "/phone-pairing/exchange": rule,
     },
   };
 }
@@ -337,6 +347,7 @@ export function createAuth(prisma: PrismaClient, env: AuthEnv) {
           [ACCOUNT_EXPORT_TOKEN_PREFIX]: "hashed",
           [BOTS_EXPORT_TOKEN_PREFIX]: "hashed",
           [EXACT_SIGN_IN_CODE_PREFIX]: "hashed",
+          [PHONE_PAIRING_CODE_PREFIX]: "hashed",
         },
       },
     },
@@ -533,6 +544,10 @@ export function createAuth(prisma: PrismaClient, env: AuthEnv) {
       signedBearer,
       expo(),
       exactSignIn(),
+      // SSO-only deployments keep the identity provider as the only way in.
+      ...(env.passwordAuth !== false
+        ? [phonePairing(prisma, { enabled: env.phonePairingEnabled === true })]
+        : []),
       accountSwitching(),
       accountSecurity(
         env.email,

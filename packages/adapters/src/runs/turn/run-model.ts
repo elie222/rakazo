@@ -233,6 +233,7 @@ export async function resolveModelKey(...args: Parameters<typeof resolveModelKey
   const keyless =
     provider === LOCAL_PROVIDER_ID ||
     (provider === OPENAI_COMPATIBLE_PROVIDER_ID && Boolean(material.baseUrl)) ||
+    material.cliConnection === true ||
     (provider === "scripted" && deps.runtime?.describe().capabilities.scripted) ||
     (!credential && deployment.provider === provider && deployment.hostCredentials);
   // Match Pi's OpenRouter fallback only when no explicit key overrides it.
@@ -295,7 +296,7 @@ export async function resolveOrganizationModelKey(
   const secret = parseModelSecret(plaintext);
   const redact = secretValuesToRedact(secret);
   registerSecrets?.(redact);
-  if (secret.kind === "oauth")
+  if (secret.kind === "oauth" || secret.kind === "cli")
     throw new UnavailableModelForAuthError("The organization model requires an API key.");
   const authError = validateModelAuthAvailability(provider, modelId, plaintext);
   if (authError) throw new UnavailableModelForAuthError(authError);
@@ -419,6 +420,8 @@ async function resolveModelKeyMaterial(
   ) => Promise<boolean | undefined>;
   /** The key is the user's own stored connection, not the deployment's. */
   ownCredential?: true;
+  /** The connection runs through a personal local CLI rather than an API key or OAuth token. */
+  cliConnection?: true;
   billing?: ModelBilling;
   redact: string[];
 }> {
@@ -523,6 +526,7 @@ async function resolveModelKeyMaterial(
           : undefined,
         retireOAuth: retire,
         ownCredential: true,
+        ...(resolved.secret.kind === "cli" ? { cliConnection: true as const } : {}),
         billing: modelBilling({ secret: resolved.secret }),
         redact: [...secretValuesToRedact(resolved.secret), resolved.apiKey].filter(
           (value): value is string => Boolean(value),

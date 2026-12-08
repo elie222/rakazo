@@ -1,9 +1,10 @@
 import { Trans, useLingui } from "@lingui/react/macro";
+import type { WorkspaceAppDescriptor, WorkspaceAppId } from "@rakazo/contracts";
 import { Button, buttonVariants } from "@rakazo/ui-web";
 import { MessagesSquare, SquareKanban } from "lucide-react";
 import type { ReactNode, RefObject } from "react";
 import { createContext, Suspense, use, useLayoutEffect, useMemo, useRef } from "react";
-import { Link, Outlet, useMatch } from "react-router-dom";
+import { Link, matchPath, Outlet, useLocation } from "react-router-dom";
 import { IconTooltip } from "../../components/IconTooltip";
 import { PageLoading } from "../../components/PageLoading";
 import { WindowChrome } from "../../components/WindowChrome";
@@ -37,13 +38,14 @@ export function useRailSpaceSwitch(openSpaceChat: OpenSpaceChat) {
 }
 
 /**
- * Chats and Board share one frame, so switching between them keeps the rail in place. The rail
- * shows with the board, or for someone in more than one organization.
+ * Chats and workspace apps share one frame, so switching between them keeps the rail in place.
+ * The rail shows when at least one workspace app is enabled, or for someone in more than one
+ * organization.
  */
-export function AppRailLayout({ boardEnabled }: { boardEnabled: boolean }) {
+export function AppRailLayout({ apps }: { apps: readonly WorkspaceAppDescriptor[] }) {
   const { organizations, activeOrganizationId } = useOrganizations();
   const showOrganizations = organizations.length > 1;
-  const shown = boardEnabled || showOrganizations;
+  const shown = apps.length > 0 || showOrganizations;
   const openSpaceChat = useRef<OpenSpaceChat | undefined>(undefined);
   const context = useMemo(() => ({ shown, openSpaceChat }), [shown]);
   // The same tree either way, so the rail appearing never remounts the page beside it.
@@ -52,7 +54,7 @@ export function AppRailLayout({ boardEnabled }: { boardEnabled: boolean }) {
       <div className="flex h-full min-w-0">
         {shown ? (
           <AppRail
-            boardEnabled={boardEnabled}
+            apps={apps}
             organizations={showOrganizations ? organizations : []}
             activeOrganizationId={activeOrganizationId}
             openSpaceChat={openSpaceChat}
@@ -71,20 +73,25 @@ export function AppRailLayout({ boardEnabled }: { boardEnabled: boolean }) {
 
 /** As wide as the macOS window controls, which sit at its top on desktop. */
 function AppRail({
-  boardEnabled,
+  apps,
   organizations,
   activeOrganizationId,
   openSpaceChat,
 }: {
-  boardEnabled: boolean;
+  apps: readonly WorkspaceAppDescriptor[];
   organizations: Organization[];
   activeOrganizationId: string | null;
   openSpaceChat: RefObject<OpenSpaceChat | undefined>;
 }) {
   const { t } = useLingui();
   const userId = useQueryUserId();
-  // Matched like the route itself, so a trailing slash still marks the Board.
-  const onBoard = useMatch("/app/board") !== null;
+  const { pathname } = useLocation();
+  const hasApps = apps.length > 0;
+  const appMeta: Record<WorkspaceAppId, { label: string; icon: ReactNode }> = {
+    board: { label: t`Board`, icon: <SquareKanban strokeWidth={1.75} /> },
+  };
+  const activeAppId =
+    apps.find((app) => matchPath({ path: app.webPath, end: false }, pathname) !== null)?.id ?? null;
   return (
     <nav
       data-testid="app-rail"
@@ -100,17 +107,27 @@ function AppRail({
           onSwitch={() => void switchOrganization(userId, organization, openSpaceChat.current)}
         />
       ))}
-      {organizations.length > 0 && boardEnabled ? (
+      {organizations.length > 0 && hasApps ? (
         <div className="my-1 w-8 border-t border-sidebar-border" />
       ) : null}
-      {boardEnabled ? (
+      {hasApps ? (
         <>
-          <RailLink to="/app" label={t`Chats`} active={!onBoard}>
+          <RailLink to="/app" label={t`Chats`} active={activeAppId === null}>
             <MessagesSquare strokeWidth={1.75} />
           </RailLink>
-          <RailLink to="/app/board" label={t`Board`} active={onBoard}>
-            <SquareKanban strokeWidth={1.75} />
-          </RailLink>
+          {apps.map((app) => {
+            const meta = appMeta[app.id as WorkspaceAppId];
+            return (
+              <RailLink
+                key={app.id}
+                to={app.webPath}
+                label={meta.label}
+                active={activeAppId === app.id}
+              >
+                {meta.icon}
+              </RailLink>
+            );
+          })}
         </>
       ) : null}
     </nav>
