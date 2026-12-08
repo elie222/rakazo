@@ -13,6 +13,7 @@ import { FLEET_TOOL_NAMES } from "@rakazo/contracts";
 import { batchActions, humanizeToolName, redactSecrets } from "@rakazo/core";
 import { MAX_APPROVAL_DETAIL_LENGTH } from "../../../approvals/approval-ask.js";
 import {
+  isInternalAgentToolResult,
   isInternalTermination,
   isTerminatingReplyResult,
   isToolPauseResult,
@@ -261,6 +262,7 @@ export function describeToolActivity(
   if (toolName === "create_child_routine") return `Scheduling routine: ${detail(record.name)}`;
   if (toolName === "remember") return "Saving a note to memory";
   if (toolName === "delete_shared_memory") return `Deleting shared memory: ${detail(record.path)}`;
+  if (toolName === "suggest_team_learning") return "Suggesting a team learning";
   if (toolName === "web_search") return `Searching the web: ${detail(record.query)}`;
   if (toolName === "web_fetch") return `Reading page: ${detail(redactActivityUrl(record.url))}`;
   if (toolName === "service_call") return `Using service: ${detail(record.service)}`;
@@ -783,6 +785,7 @@ function isAgentToolExecutionResult(result: unknown): result is AgentToolExecuti
   if (
     !result ||
     typeof result !== "object" ||
+    !isInternalAgentToolResult(result) ||
     (result as { kind?: unknown }).kind !== "agent_tool_result" ||
     (((result as { terminate?: unknown }).terminate === true || isToolPauseResult(result)) &&
       !isInternalTermination(result)) ||

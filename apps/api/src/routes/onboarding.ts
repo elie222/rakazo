@@ -1,6 +1,7 @@
 import { ORPCError } from "@orpc/server";
 import type { Actor, Bot } from "@rakazo/contracts";
 import { signupSurveyAnalyticsText, signupSurveyAsksTeamSize } from "@rakazo/contracts";
+import { assertThreadVisible } from "@rakazo/db";
 import { ensureFirstBot } from "../account/first-bot.js";
 import {
   chooseFocus,
@@ -77,6 +78,7 @@ export function onboardingRoutes(ctx: RouterContext) {
         return { ok: true as const };
       }),
       appConnected: authed.onboarding.appConnected.handler(async ({ context, input }) => {
+        if (input.threadId) await assertThreadVisible(deps.prisma, context.actor, input.threadId);
         await markAppConnected(
           onboardingDeps,
           context.actor,

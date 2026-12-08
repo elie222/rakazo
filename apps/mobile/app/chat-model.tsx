@@ -63,8 +63,8 @@ export default function ChatModelScreen() {
       selectedKey={state?.shownKey ?? ""}
       error={failure && !choices ? errorText(failure, t`Could not load model settings`) : null}
       onSelect={(choice) => {
-        const modelKey = state?.savedModelKey(choice.key);
-        if (!state || modelKey === state.selectedModelKey) return;
+        const modelKey = state?.pickedModelKey(choice.key);
+        if (modelKey === undefined) return;
         // A new model starts on its own default thinking, as it does from the bot's settings.
         save.run({ modelKey, thinkingLevel: null });
       }}

@@ -1168,20 +1168,22 @@ describe("adapter refusals answered by type", () => {
   });
 
   describe("linking a chat identity to a bot", () => {
-    const link = (failure: Error) =>
-      call(
-        {
-          prisma: {
-            messagingIdentity: {
-              findFirst: vi.fn().mockResolvedValue({ id: "identity-1", userId: "user-1" }),
-              update: vi.fn().mockRejectedValue(failure),
-            },
-            bot: { findFirst: vi.fn().mockResolvedValue({ id: "bot-1" }) },
-          },
-        } as unknown as RouterDeps,
-        "messaging/identities/setBot",
-        { identityId: "identity-1", botId: "bot-1" },
-      );
+    const link = (failure: Error) => {
+      const prisma = {
+        messagingIdentity: {
+          findFirst: vi.fn().mockResolvedValue({ id: "identity-1", userId: "user-1" }),
+          update: vi.fn().mockRejectedValue(failure),
+        },
+        bot: { findFirst: vi.fn().mockResolvedValue({ id: "bot-1" }) },
+        // The bot, locked for the move, is the caller's own.
+        $queryRaw: vi.fn().mockResolvedValue([{ userId: "user-1", conversationMode: "shared" }]),
+        $transaction: vi.fn((work: (tx: unknown) => Promise<unknown>) => work(prisma)),
+      };
+      return call({ prisma } as unknown as RouterDeps, "messaging/identities/setBot", {
+        identityId: "identity-1",
+        botId: "bot-1",
+      });
+    };
 
     it("answers a bot already linked elsewhere as a bad request", async () => {
       const response = await link(
@@ -1228,7 +1230,7 @@ describe("export.bot", () => {
   async function exportManifest(
     scope: "team" | "dedicated",
     home: LocalAgentHomeStore,
-    appearance?: { color: string; avatarSet?: "organic" | "rakazo" },
+    botFields?: { color?: string; avatarSet?: "organic" | "rakazo"; conversationMode?: "private" },
   ) {
     const prisma = {
       bot: {
@@ -1238,10 +1240,14 @@ describe("export.bot", () => {
           title: "",
           description: "",
           instructions: "",
-          ...appearance,
+          ...botFields,
           thread: { id: "thread-1" },
           computer: { id: "computer-1", scope, homeKey: "home-1" },
         }),
+      },
+      thread: {
+        findMany: vi.fn().mockResolvedValue([{ id: "member-chat", memberBotId: "bot-1" }]),
+        findUniqueOrThrow: vi.fn().mockResolvedValue({ id: "member-chat" }),
       },
       memoryDocument: { findMany: vi.fn().mockResolvedValue([]) },
       routine: { findMany: vi.fn().mockResolvedValue([]) },
@@ -1265,6 +1271,13 @@ describe("export.bot", () => {
   async function exportFiles(scope: "team" | "dedicated", home: LocalAgentHomeStore) {
     return (await exportManifest(scope, home)).files.sort((a, b) => a.path.localeCompare(b.path));
   }
+
+  it("does not read the shared computer when exporting a private bot", async () => {
+    const home = await homeWith({ "bots/bot-1/shared.txt": "team notes" });
+    const exportHome = vi.spyOn(home, "exportHome");
+    expect((await exportManifest("team", home, { conversationMode: "private" })).files).toEqual([]);
+    expect(exportHome).not.toHaveBeenCalled();
+  });
 
   it.each(["#8B5CF6::shape_3", "data:image/png;base64,aGVsbG8="])(
     "exports the selected set and untouched avatar value (%s)",
@@ -1383,6 +1396,7 @@ describe("memory documents", () => {
     await expect(client.memory.remove({ documentId: "doc-1" })).resolves.toEqual({ ok: true });
     expect(memoryDocument.findFirst).toHaveBeenCalledWith({
       where: { id: "doc-1", spaceId: "space-1" },
+      include: { bot: { select: { userId: true, conversationMode: true } } },
     });
     expect(memory.remove).toHaveBeenCalledWith(
       { id: "doc-1", scope: "bot", botId: "bot-1", path: "projects/retired.md" },

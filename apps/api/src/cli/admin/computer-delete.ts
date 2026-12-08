@@ -36,6 +36,8 @@ export const computerDeleteCommand: AdminCommand = {
         throw new AdminCommandError(
           `${computer.bots.length} bot(s) still use this computer; move them to another first`,
         );
+      if (computer.memberBotId)
+        throw new AdminCommandError("A member's private chat with a bot still uses this computer");
       const summary = `${computer.scope} ${computer.kind} computer in Space ${computer.spaceId}, ${computer.state}`;
       if (!flags.confirm)
         return {

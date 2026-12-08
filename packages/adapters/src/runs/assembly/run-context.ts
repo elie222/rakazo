@@ -358,6 +358,8 @@ export interface RunContext {
   attempt: { id: string };
   bot: Bot & { computer: Computer | null };
   thread: Thread;
+  /** The member this chat is private to (a background helper inherits it), or null when shared. */
+  privateMemberUserId: string | null;
   task: Task;
   /** Provider context for this run's calls; aborting the run aborts its signal. */
   context: AdapterContext;
@@ -729,13 +731,22 @@ export function conversationGroupId(ctx: Pick<RunContext, "fleetRun" | "thread">
   return ctx.fleetRun ? ctx.fleetRun.groupId : ctx.thread.groupId;
 }
 
-/** The pages and files a bot reaches in a chat: its own, and its group's when the chat has one. */
+/**
+ * The pages and files a bot reaches in a chat: its own, and its group's when the chat has one.
+ * One made in a member's private chat is reached only from that private chat.
+ */
 export function chatResourceScope(owner: {
   spaceId: string;
   userId: string;
   botId: string;
   groupId: string | null;
+  memberUserId: string | null;
 }) {
-  const { spaceId, userId, botId, groupId } = owner;
-  return { spaceId, userId, OR: groupId ? [{ botId }, { groupId }] : [{ botId }] };
+  const { spaceId, userId, botId, groupId, memberUserId } = owner;
+  return {
+    spaceId,
+    userId,
+    OR: groupId ? [{ botId }, { groupId }] : [{ botId }],
+    AND: [{ OR: [{ memberUserId: null }, ...(memberUserId ? [{ memberUserId }] : [])] }],
+  };
 }

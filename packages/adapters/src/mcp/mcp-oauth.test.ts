@@ -3371,6 +3371,7 @@ describe("MCP OAuth", () => {
           oauthCiphertext: "session-encrypted",
           createdAt: new Date(),
         });
+        const allowServer = vi.fn(async () => undefined);
 
         await broker.complete({
           sessionId,
@@ -3378,8 +3379,10 @@ describe("MCP OAuth", () => {
           state: sessionId,
           spaceId: "workspace-1",
           userId: "user-1",
+          allowServer,
         });
 
+        expect(allowServer).toHaveBeenCalledWith(expect.anything(), "server-1");
         expect(authorization).toBe(
           `Basic ${Buffer.from("registered-client:registered-secret").toString("base64")}`,
         );
@@ -3444,6 +3447,42 @@ describe("MCP OAuth", () => {
 
         expect(error?.message).toContain("Could not complete MCP OAuth");
         expect(error?.message).not.toContain("registered-secret");
+      });
+
+      it("checks the server before a failed code exchange but allows it only once one succeeds", async () => {
+        nonRegisteringAuthServer(() => Response.json({ error: "invalid_grant" }, { status: 400 }));
+        const sessionId = "c3b2a190-8e7d-4c6b-9a5f-4e3d2c1b0a98";
+        const { broker, prisma } = brokerWithMaterial(
+          {
+            oauthClient: stdioClient,
+            oauth: { redirectUri: begin.redirectUri, codeVerifier: "verifier", discoveryState },
+          },
+          stdio,
+        );
+        prisma.mcpOAuthSession.findFirst.mockResolvedValue({
+          id: sessionId,
+          serverId: "server-1",
+          endpoint: AUTH_SERVER,
+          redirectUri: begin.redirectUri,
+          oauthCiphertext: "session-encrypted",
+          createdAt: new Date(),
+        });
+        const checkServer = vi.fn(async () => undefined);
+        const allowServer = vi.fn(async () => undefined);
+
+        await expect(
+          broker.complete({
+            sessionId,
+            code: "authorization-code",
+            state: sessionId,
+            spaceId: "workspace-1",
+            userId: "user-1",
+            checkServer,
+            allowServer,
+          }),
+        ).rejects.toThrow("Could not complete MCP OAuth");
+        expect(checkServer).toHaveBeenCalledWith("server-1");
+        expect(allowServer).not.toHaveBeenCalled();
       });
 
       it("refreshes an expired grant at the issuer", async () => {

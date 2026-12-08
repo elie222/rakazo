@@ -31,7 +31,19 @@ export const SIGNUP_SURVEY_TEAM_SIZE_CHOICES = SIGNUP_SURVEY_TEAM_SIZES.map((key
   label: signupSurveyTeamSizeLabel(key),
 }));
 
-const EMAIL_IN_TEXT = /[\p{L}\p{N}._%+-]+@(?:[\p{L}\p{N}-]+\.)+\p{L}{2,}/gu;
+const EMAIL_TOKEN = /^[\p{L}\p{N}._%+-]+@(?:[\p{L}\p{N}-]+\.)+\p{L}{2,}$/u;
+const LEADING_PUNCTUATION = new Set(["(", "[", "{", "<", '"', "'"]);
+const TRAILING_PUNCTUATION = new Set([")", "]", "}", ">", '"', "'", ".", ",", ";", ":", "!", "?"]);
+
+function redactEmailToken(token: string): string {
+  let start = 0;
+  let end = token.length;
+  while (start < end && LEADING_PUNCTUATION.has(token[start]!)) start += 1;
+  while (end > start && TRAILING_PUNCTUATION.has(token[end - 1]!)) end -= 1;
+  const core = token.slice(start, end);
+  if (!EMAIL_TOKEN.test(core)) return token;
+  return `${token.slice(0, start)}[redacted-email]${token.slice(end)}`;
+}
 
 function sanitizeSurveyAnalyticsText(
   value: string | null | undefined,
@@ -39,7 +51,11 @@ function sanitizeSurveyAnalyticsText(
 ): string | undefined {
   const trimmed = value?.trim();
   if (!trimmed) return undefined;
-  return trimmed.replace(EMAIL_IN_TEXT, "[redacted-email]").slice(0, maxLength);
+  return trimmed
+    .split(/(\s+)/)
+    .map((part) => (part.includes("@") ? redactEmailToken(part) : part))
+    .join("")
+    .slice(0, maxLength);
 }
 
 /** Redacts email addresses from free-text signup survey answers before analytics export. */

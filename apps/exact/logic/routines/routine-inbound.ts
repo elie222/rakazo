@@ -181,6 +181,7 @@ export const routineInboundSources: Pick<
       shownKey: modelKey,
       defaultKey: "",
       savedKey: modelKey,
+      pinnedRowKey: "",
       groups: [
         { key: "bot", heading: "", choices: [{ key: "", title: "Bot's model" }] },
         ...groups,
