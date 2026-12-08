@@ -32,6 +32,8 @@ export type TaughtSkillRow = {
   spaceId: string;
   botId: string;
   userId: string;
+  /** Set when taught on a member's own computer, which keeps it theirs alone. */
+  memberUserId: string | null;
   name: string;
   goal: string;
   status: string;

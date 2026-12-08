@@ -86,7 +86,7 @@ export class SpaceOwnerCannotLeaveError extends ClientError {
 type SpaceRef = { spaceId: string; userId: string };
 
 /** A departure records the backup jobs for the departing member's own computers as it commits. */
-export type DepartureDeps = { prisma: PrismaClient; jobs: Pick<JobPublisher, "enqueueManyIn"> };
+type DepartureDeps = { prisma: PrismaClient; jobs: Pick<JobPublisher, "enqueueManyIn"> };
 
 /**
  * What a departure stopped. The caller cancels the runs' jobs, tears down their
@@ -117,11 +117,18 @@ export async function requireSpaceOwner(
   db: Pick<PrismaClient, "spaceMember">,
   input: SpaceRef,
 ): Promise<void> {
+  if (!(await isSpaceOwner(db, input))) throw new SpaceOwnerRequiredError();
+}
+
+export async function isSpaceOwner(
+  db: Pick<PrismaClient, "spaceMember">,
+  ref: SpaceRef,
+): Promise<boolean> {
   const membership = await db.spaceMember.findUnique({
-    where: { spaceId_userId: { spaceId: input.spaceId, userId: input.userId } },
+    where: { spaceId_userId: { spaceId: ref.spaceId, userId: ref.userId } },
     select: { role: true },
   });
-  if (!membership || !isOwnerRole(membership.role)) throw new SpaceOwnerRequiredError();
+  return Boolean(membership && isOwnerRole(membership.role));
 }
 
 function hashInviteToken(token: string): string {

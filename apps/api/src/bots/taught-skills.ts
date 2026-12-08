@@ -36,10 +36,12 @@ import {
   ClientError,
   computerUsingRuns,
   formatSkillRunPrompt,
+  runStatusSources,
   teachRecordingTtlMs,
 } from "@rakazo/core";
 import type { createRepos, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
+  assertCanChangeBot,
   changeMessageBlocks,
   clearEndedRunState,
   ensureMemberThread,
@@ -86,6 +88,24 @@ async function getOwnedSkill(
 }
 
 /**
+ * A private bot's shared skills reach every member's private chat, so only its setup's editors
+ * change them. One taught on a member's own computer reaches only them, so it is theirs to change.
+ */
+async function assertCanChangeSkill(
+  deps: TaughtSkillsDeps,
+  actor: Actor,
+  skill: Pick<TaughtSkillRow, "botId" | "memberUserId">,
+): Promise<void> {
+  if (skill.memberUserId === actor.userId) return;
+  const bot = await deps.prisma.bot.findFirst({
+    where: { id: skill.botId, spaceId: actor.spaceId },
+    select: { userId: true, conversationMode: true },
+  });
+  if (!bot) throw new IsolationError();
+  await assertCanChangeBot(deps.prisma, actor, bot);
+}
+
+/**
  * Whether a lesson holds this person's chat with the bot. A lesson holds the computer it records
  * on: on a private bot the teacher's own, so only the teacher waits; on a shared bot everyone.
  */
@@ -129,7 +149,7 @@ async function cancelActiveRuns(
     where: {
       botId,
       userId: actor.userId,
-      status: { in: [...ACTIVE_RUN_STATUSES] },
+      status: runStatusSources("cancelled"),
       ...computerUsingRuns(),
     },
     data: { status: "cancelled", completedAt: new Date() },
@@ -464,6 +484,7 @@ export function createTaughtSkillsService(deps: TaughtSkillsDeps) {
       if (skill.status !== "draft" && skill.status !== "saved") {
         throw new ORPCError("BAD_REQUEST", { message: "Skill is not editable yet" });
       }
+      await assertCanChangeSkill(deps, actor, skill);
       const row = await deps.prisma.taughtSkill.update({
         where: { id: skill.id },
         // The editor owns the playbook now, so routines run it only on the editor's accounts.
@@ -488,6 +509,7 @@ export function createTaughtSkillsService(deps: TaughtSkillsDeps) {
       if (skill.status !== "draft" && skill.status !== "saved") {
         throw new ORPCError("BAD_REQUEST", { message: "Finish recording before saving" });
       }
+      await assertCanChangeSkill(deps, actor, skill);
       const row = await deps.prisma.taughtSkill.update({
         where: { id: skill.id },
         data: {
@@ -563,6 +585,7 @@ export function createTaughtSkillsService(deps: TaughtSkillsDeps) {
       if (skill.status === "recording" && skill.userId !== actor.userId) {
         throw new ORPCError("CONFLICT", { message: "Someone else is teaching this skill" });
       }
+      if (skill.status !== "recording") await assertCanChangeSkill(deps, actor, skill);
       await deps.prisma.taughtSkill.delete({ where: { id: skill.id } });
       if (skill.status === "recording") {
         await deps.jobs.cancel(skillTeachingExpireJobKey(skill.id));

@@ -72,8 +72,8 @@ async function chat(
   const payloads: unknown[] = [];
   let sender!: Sender;
   let draft = "";
-  let attachmentKey = "bot:bot-1";
   const snapRef = { current: { messages, ...shown } as object };
+  let attachmentKey = "bot:bot-1";
   const feedback = {
     setError: () => undefined,
     sendAttempt: (payload: unknown) => {
@@ -148,10 +148,11 @@ async function chat(
     sent,
     snapRef,
     payloads,
-    showThread: (key: string) => {
-      attachmentKey = key;
-      return act(async () => root.render(createElement(Harness)));
-    },
+    moveChat: (key: string) =>
+      act(async () => {
+        attachmentKey = key;
+        root.render(createElement(Harness));
+      }),
     tapOnPage: (pageId: string, title: string, text: string) =>
       act(async () => {
         offerPageReply("bot-1", { text, page: { id: pageId, title } });
@@ -219,17 +220,6 @@ it("drops a send whose chat moved between private and shared while it was prepar
     view.sender().composerRef.current?.addReply("for me only");
     await act(async () => view.sender().send());
     expect(view.payloads).toEqual([]);
-  } finally {
-    await act(async () => view.root.unmount());
-  }
-});
-
-it("drops a reply picked in a bot's private chat when its shared chat replaces it", async () => {
-  const view = await chat([said("m1", "mine")], { botId: "bot-1", threadId: "private-1" });
-  try {
-    await act(async () => view.sender().replyToMessage(said("m1", "mine") as never));
-    await view.showThread("bot:bot-1:shared-1");
-    expect(view.sender().replyTarget).toBeNull();
   } finally {
     await act(async () => view.root.unmount());
   }
@@ -349,6 +339,16 @@ it("forgets the page once the user clears its reply from the composer", async ()
   await act(async () => cleared.sender().composerRef.current?.addReply("now"));
   expect(await cleared.sent()).toMatchObject({ replyToMessageId: "m1", fromPage: true });
   await act(async () => cleared.root.unmount());
+});
+
+it("drops a picked reply and quotes when the bot moves this person to its other chat", async () => {
+  const view = await chat([said("m1", "private words"), said("m2", "more")]);
+  await act(async () => view.sender().replyToMessage(said("m1", "private words") as never));
+  await act(async () => view.sender().addQuote(said("m2", "more") as never, "more"));
+  await view.moveChat("bot:bot-1:thread-shared");
+  expect(view.sender().replyTarget).toBeNull();
+  expect(view.sender().replyQuotes).toEqual([]);
+  await act(async () => view.root.unmount());
 });
 
 it("stacks picked passages and sends them alone, each with its comment", async () => {

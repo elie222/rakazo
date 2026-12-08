@@ -14,7 +14,7 @@ import {
   toComputerRef,
 } from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
-import { ClientError } from "@rakazo/core";
+import { ClientError, stoppedComputer } from "@rakazo/core";
 import type { HeldLease, PrismaClient } from "@rakazo/db";
 import {
   assertLeaseHeld,
@@ -198,7 +198,8 @@ export async function deleteSpaceWithContent(
             providerRef: computer.providerRef,
             space: { deletionClaimId: claim.claimId },
           },
-          data: { state: "stopped", providerRef: null },
+          // Control stays for expireComputerControl to end, as after any lost machine.
+          data: stoppedComputer({ machine: "gone", control: "keep" }),
         });
       });
       await recordComputerRunEnd(deps.prisma, computer, "deleted");

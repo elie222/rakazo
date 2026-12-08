@@ -30,7 +30,16 @@ export function mountScreenTarget(app: Hono, prisma: PrismaClient, secret: strin
       prisma.computer.findFirst({
         where: {
           id: scope.computerId,
-          AND: [computerServesBot(scope.botId, { screenGeneration: scope.botGeneration })],
+          AND: [
+            computerServesBot(scope.botId, { screenGeneration: scope.botGeneration }),
+            // A private bot's shared computer is off, so a link from its shared days stops working.
+            {
+              OR: [
+                { scope: "member" },
+                { bots: { some: { id: scope.botId, conversationMode: { not: "private" } } } },
+              ],
+            },
+          ],
         },
         select: {
           screenGeneration: true,

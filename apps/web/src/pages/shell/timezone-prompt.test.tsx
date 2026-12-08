@@ -1,7 +1,6 @@
 // @vitest-environment jsdom
 
 import type { Me } from "@rakazo/contracts";
-import type { ReactNode } from "react";
 import { act } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { keptTimezones } from "../../lib/locale/kept-timezone";
@@ -25,10 +24,6 @@ vi.mock("../../lib/query/rpc", () => ({
   rpcForSpace: () => rpc,
   createSpaceRpc: () => rpc,
   selectedSpaceId: () => null,
-}));
-vi.mock("@lingui/react/macro", () => ({
-  useLingui: () => ({ t: (parts: TemplateStringsArray) => parts.join("") }),
-  Trans: ({ children }: { children: ReactNode }) => children,
 }));
 
 let root: ReturnType<typeof createQueryRoot>;

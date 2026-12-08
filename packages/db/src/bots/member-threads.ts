@@ -1,8 +1,9 @@
 import type { Actor, ConversationMode } from "@rakazo/contracts";
-import { ACTIVE_RUN_STATUSES, ClientError } from "@rakazo/core";
-import { isOwnerRole } from "../billing/billing.js";
+import { ClientError, WAITING_ON_USER_RUN_STATUSES, WORKING_RUN_STATUSES } from "@rakazo/core";
 import type { Prisma, PrismaClient } from "../database/client.js";
 import { IsolationError } from "../database/scope.js";
+import { isSpaceOwner } from "../spaces/space-members.js";
+import { ChatMovedError } from "../threads/messages.js";
 
 type ThreadClient = Pick<PrismaClient, "thread">;
 
@@ -27,7 +28,7 @@ export function isPrivateBot(bot: { conversationMode?: string | null }): boolean
 }
 
 /** A private chat is its member's alone; every other thread follows the Space's own rules. */
-export function canAccessThread(thread: { memberUserId?: string | null }, userId: string): boolean {
+function canAccessThread(thread: { memberUserId?: string | null }, userId: string): boolean {
   return thread.memberUserId == null || thread.memberUserId === userId;
 }
 
@@ -176,7 +177,7 @@ export async function canManageBotConversationMode(
 }
 
 /** Only the bot's creator or a Space owner switches who sees its chats. */
-export async function assertCanChangeConversationMode(
+async function assertCanChangeConversationMode(
   prisma: Pick<PrismaClient, "spaceMember">,
   actor: Pick<Actor, "spaceId" | "userId">,
   bot: { userId: string },
@@ -229,11 +230,14 @@ export async function assertCanChangeLockedBot(
 }
 
 /**
- * Holds the bot row and refuses a switch while a run is going in one of its own chats: a run
+ * Holds the bot row and refuses a switch while a lesson is recording, since teaching needs the
+ * shared computer, or while a run is going in one of its own chats: a run
  * keeps the chat it started in, so its reply never lands where a member can no longer see it.
  * Group chats stay as they are on a switch, so their runs do not count. Members' private chats
  * are hidden from the actor by row security, so the query leaves group chats out rather than
- * listing the private ones in.
+ * listing the private ones in. A run waiting on its member's answer counts only in the shared
+ * chat, where the switcher can see and stop it; in a private chat it waits until that chat is
+ * shown again rather than blocking the switch with nothing anyone else can clear.
  */
 export async function assertBotIdleForModeSwitch(
   tx: Prisma.TransactionClient,
@@ -246,12 +250,19 @@ export async function assertBotIdleForModeSwitch(
       "CONFLICT",
       "Wait for the computer switch to finish before changing who sees this bot's chats.",
     );
+  const [teaching] = await tx.$queryRaw<Array<{ id: string }>>`
+    SELECT id FROM taught_skills WHERE "botId" = ${botId} AND status = 'recording' LIMIT 1`;
+  if (teaching)
+    throw new ClientError("CONFLICT", "Stop teaching this bot before changing who sees its chats.");
   const [active] = await tx.$queryRaw<Array<{ count: number }>>`
     SELECT count(*)::int AS count FROM runs r
-    WHERE r."botId" = ${botId} AND r.status = ANY(${[...ACTIVE_RUN_STATUSES]})
-      AND NOT EXISTS (
-        SELECT 1 FROM threads t WHERE t.id = r."threadId" AND t."groupId" IS NOT NULL
-      )`;
+    WHERE r."botId" = ${botId}
+      AND ((r.status = ANY(${[...WORKING_RUN_STATUSES]})
+          AND NOT EXISTS (
+            SELECT 1 FROM threads t WHERE t.id = r."threadId" AND t."groupId" IS NOT NULL
+          ))
+        OR (r.status = ANY(${[...WAITING_ON_USER_RUN_STATUSES]})
+          AND EXISTS (SELECT 1 FROM threads t WHERE t.id = r."threadId" AND t."botId" = ${botId})))`;
   if (active?.count)
     throw new ClientError(
       "CONFLICT",
@@ -259,14 +270,26 @@ export async function assertBotIdleForModeSwitch(
     );
 }
 
-/** The Space's own role decides, as for removing members: an organization role does not. */
-export async function isSpaceOwner(
-  prisma: Pick<PrismaClient, "spaceMember">,
-  actor: Pick<Actor, "spaceId" | "userId">,
-): Promise<boolean> {
-  const membership = await prisma.spaceMember.findUnique({
-    where: { spaceId_userId: { spaceId: actor.spaceId, userId: actor.userId } },
-    select: { role: true },
+/**
+ * Refuses work aimed at a bot's chat that its mode now hides from everyone: the shared chat of a
+ * private bot, or a member's chat of a shared one. Callers have already written or referenced the
+ * thread row, and a mode switch locks every chat of its bot before it changes, so a switch either
+ * waits for this work or is already visible here.
+ */
+export async function assertBotChatOpen(
+  tx: Pick<Prisma.TransactionClient, "thread">,
+  threadId: string,
+): Promise<void> {
+  const thread = await tx.thread.findUnique({
+    where: { id: threadId },
+    select: {
+      bot: { select: { conversationMode: true } },
+      memberBot: { select: { conversationMode: true } },
+    },
   });
-  return membership ? isOwnerRole(membership.role) : false;
+  if (
+    (thread?.bot && isPrivateBot(thread.bot)) ||
+    (thread?.memberBot && !isPrivateBot(thread.memberBot))
+  )
+    throw new ChatMovedError();
 }

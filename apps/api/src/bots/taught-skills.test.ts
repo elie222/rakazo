@@ -62,7 +62,50 @@ it("runs a private bot's skill test in the tester's own chat", async () => {
   expect(run).toHaveBeenCalledWith({ data: expect.objectContaining({ threadId: "member-chat" }) });
 });
 
-it("refuses to start a teaching session on an archived bot before touching its computer", async () => {
+it.each([
+  ["a member", "member", null, false],
+  ["a Space owner", "owner", null, true],
+  ["a member", "member", "user-1", true],
+])(
+  "lets %s change a private bot's saved skill only as its setup's editor or its own member (%s)",
+  async (_, role, memberUserId, allowed) => {
+    const savedSkill = {
+      id: "skill-1",
+      botId: "bot-1",
+      userId: "creator",
+      memberUserId,
+      status: "saved",
+      name: "File expenses",
+      goal: "File expenses",
+      playbook: null,
+    };
+    const update = vi.fn();
+    const remove = vi.fn();
+    const prisma = {
+      taughtSkill: { findFirst: vi.fn(async () => savedSkill), update, delete: remove },
+      bot: { findFirst: vi.fn(async () => ({ userId: "creator", conversationMode: "private" })) },
+      spaceMember: { findUnique: vi.fn(async () => ({ role })) },
+    };
+    const skills = createTaughtSkillsService({ prisma } as unknown as TaughtSkillsDeps);
+    const attempts = [
+      () => skills.updateDraft(actor, "skill-1", { playbook: { steps: [] } as never }),
+      () => skills.save(actor, "skill-1"),
+      () => skills.remove(actor, "skill-1"),
+    ];
+
+    for (const attempt of attempts) {
+      const outcome = attempt();
+      if (allowed) await outcome.catch(() => undefined);
+      else await expect(outcome).rejects.toMatchObject({ code: "FORBIDDEN" });
+    }
+
+    expect(update).toHaveBeenCalledTimes(allowed ? 2 : 0);
+    expect(remove).toHaveBeenCalledTimes(allowed ? 1 : 0);
+  },
+);
+
+it("refuses to teach an archived bot before cancelling runs or touching its computer", async () => {
+  const cancel = vi.fn();
   const prisma = {
     bot: {
       findFirst: vi.fn(async ({ where }: { where: { archivedAt?: null } }) =>
@@ -72,15 +115,18 @@ it("refuses to start a teaching session on an archived bot before touching its c
               id: "bot-1",
               spaceId: "space-1",
               thread: { id: "thread-1" },
-              computer: { id: "computer-1" },
+              computer: { id: "computer-1", state: "running", providerRef: "ref-1" },
               archivedAt: new Date(),
             },
       ),
     },
+    taughtSkill: { findFirst: vi.fn(async () => null) },
+    run: { findFirst: vi.fn(async () => null), updateManyAndReturn: cancel },
   };
   const skills = createTaughtSkillsService({ prisma } as unknown as TaughtSkillsDeps);
 
   await expect(skills.start(actor, "bot-1", "File expenses")).rejects.toThrow(IsolationError);
+  expect(cancel).not.toHaveBeenCalled();
 });
 
 it("starts a skill test run even when waking it fails", async () => {
@@ -150,7 +196,10 @@ it("treats a blank or whitespace-only skill name as no name", async () => {
   const prisma = {
     taughtSkill: { findFirst: vi.fn(async () => skill), update },
     // No bot thread, so there is no draft card or saved event to update.
-    bot: { findUnique: vi.fn(async () => null) },
+    bot: {
+      findUnique: vi.fn(async () => null),
+      findFirst: vi.fn(async () => ({ userId: "user-1", conversationMode: "shared" })),
+    },
   };
   const skills = createTaughtSkillsService({ prisma } as unknown as TaughtSkillsDeps);
 

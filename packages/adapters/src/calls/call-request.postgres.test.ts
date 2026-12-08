@@ -184,6 +184,26 @@ postgres("call isolation and cooldown (PostgreSQL)", () => {
           data: { id: organizationId, name: "Call tests", slug: id, createdAt: new Date() },
         });
         await prisma.space.create({ data: { id: spaceId, organizationId, name: "Call tests" } });
+        for (const userId of [alice, bob]) {
+          await prisma.member.create({
+            data: {
+              id: `${userId}-member`,
+              organizationId,
+              userId,
+              role: "member",
+              createdAt: new Date(),
+            },
+          });
+          await prisma.spaceMember.create({
+            data: {
+              id: `${userId}-space-member`,
+              spaceId,
+              organizationId,
+              userId,
+              createdAt: new Date(),
+            },
+          });
+        }
         const bot = await prisma.bot.create({
           data: {
             spaceId,

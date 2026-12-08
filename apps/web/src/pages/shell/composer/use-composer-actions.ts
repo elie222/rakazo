@@ -38,7 +38,6 @@ import { readSeenRunErrorIds, rememberSeenRunErrorId } from "../../../lib/chat/r
 import { setComposerUnsavedWork } from "../../../lib/composer/composer-draft";
 import { scheduleFocusPrompt } from "../../../lib/composer/focus-prompt";
 import {
-  readFileAsBase64,
   revokePendingAttachmentPreviews,
   usePendingAttachmentPreviewCleanup,
 } from "../../../lib/composer/pending-attachments";
@@ -49,10 +48,12 @@ import {
   withPendingSends,
 } from "../../../lib/composer/pending-send";
 import { canPrepareImage, prepareImage } from "../../../lib/composer/prepare-image";
+import { uploadArtifactFile } from "../../../lib/pages/artifact-open";
 import type { PageSession } from "../../../lib/pages/pages";
 import { requestBrowserNotificationPermission } from "../../../lib/platform/browser-notifications";
 import { useSave, useSpaceQueries } from "../../../lib/query/query";
 import type { createSpaceRpc } from "../../../lib/query/rpc";
+import { selectedSpaceId } from "../../../lib/query/rpc";
 import { clearActiveThreadRuns, threadRunError } from "../../../lib/query/thread-events";
 import { errorText } from "../../../lib/query/user-error";
 import { takeFocusPrompt } from "../bots/create-bot-in-space";
@@ -118,6 +119,8 @@ export function useComposerActions({
   flushPendingBrowserNotifications: () => void;
 }) {
   const { t, i18n } = useLingui();
+  // The shell remounts per space and pins `rpc` to it on first render; uploads use the same space.
+  const [spaceId] = useState(selectedSpaceId);
   const [pendingAttachments, setPendingAttachments] = useState<PendingAttachment[]>([]);
   usePendingAttachmentPreviewCleanup(pendingAttachments);
   const [replyTarget, setReplyTarget] = useState<ThreadMessage | null>(null);
@@ -344,8 +347,8 @@ export function useComposerActions({
   useEffect(() => () => cancelFocusPrompt(), []);
 
   // Switching chats keeps other chats' pending attachments with their previews;
-  // only the open chat's files are shown and sent (activePendingAttachments). A bot moving this
-  // person between its shared and private chats changes only attachmentKey.
+  // only the open chat's files are shown and sent (activePendingAttachments). A bot moving
+  // this person between its shared and private chats switches chats too.
   useEffect(() => {
     clearReply();
     setAttachmentNotice(null);
@@ -556,6 +559,7 @@ export function useComposerActions({
       ) {
         const send = {
           threadKey: originThreadKey!,
+          ...(groupTarget ? {} : { threadId: expectedThreadId }),
           clientNonce,
           text: pendingText,
           afterSeq: newestMessageSeq(activeSnapshot?.messages ?? []),
@@ -635,29 +639,21 @@ export function useComposerActions({
             throw new Error(t`Unsupported file type: ${pending.file.name}`);
           }
           const file = await prepareImage(pending.file);
-          const contentBase64 = await readFileAsBase64(file);
           // Stable per pending attachment, so a retry under a new send nonce
           // (an edited draft) gets back the artifact this upload already made.
           // Scoped to the target: a retry rerouted to a group uploads afresh
           // rather than replaying another chat's artifact.
           const uploadNonce = `attachment:${groupTarget ?? botTarget}:${pending.id}`;
-          const artifact = await rpc.artifacts.create(
-            groupTarget
-              ? {
-                  groupId: groupTarget,
-                  name: pending.file.name,
-                  mimeType,
-                  contentBase64,
-                  clientNonce: uploadNonce,
-                }
-              : {
-                  botId: botTarget!,
-                  name: pending.file.name,
-                  mimeType,
-                  contentBase64,
-                  clientNonce: uploadNonce,
-                  expectedThreadId,
-                },
+          const artifact = await uploadArtifactFile(
+            groupTarget ? { groupId: groupTarget } : { botId: botTarget! },
+            file,
+            {
+              name: pending.file.name,
+              mimeType,
+              clientNonce: uploadNonce,
+              ...(groupTarget || !expectedThreadId ? {} : { expectedThreadId }),
+            },
+            spaceId,
           );
           uploaded.set(pending.file, artifact.id);
           artifactIds.push(artifact.id);

@@ -42,6 +42,7 @@ describe("incoming-call stream snapshots", () => {
               {
                 memberUserId: "user-1",
                 memberBot: { archivedAt: null, conversationMode: "private" },
+                space: { memberships: { some: { userId: "user-1" } } },
               },
             ],
           },

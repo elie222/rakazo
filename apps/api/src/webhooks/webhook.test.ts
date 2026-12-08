@@ -118,6 +118,7 @@ function createDeps(
       routine: {
         findMany: findRoutines,
       },
+      message: { findFirst: vi.fn(async () => null) },
     } as unknown as WebhookDeps["prisma"],
     secrets: {
       load: async (ciphertext: string) => (overrides.load ?? (() => SECRET))(ciphertext),

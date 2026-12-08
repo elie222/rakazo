@@ -1,8 +1,15 @@
 import type { McpTransport, MessageBlock } from "@rakazo/contracts";
-import { McpRemoteEndpointSchema, McpTransportSchema } from "@rakazo/contracts";
+import { McpRemoteEndpointSchema, McpTransportSchema, spaceToolKey } from "@rakazo/contracts";
 import { deriveMcpSlug } from "@rakazo/core";
 import type { McpServer } from "@rakazo/db";
-import { availableInSpace, isUniqueViolation, organizationServerAt } from "@rakazo/db";
+import {
+  allowConnectedTool,
+  assertToolAllowed,
+  availableInSpace,
+  isUniqueViolation,
+  organizationServerAt,
+  ToolNotAllowedError,
+} from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { toStringRecord } from "../memory/memory-provider-factory.js";
 import { persistMessageInTransaction, runLeaseFor } from "../runs/assembly/run-messages.js";
@@ -161,6 +168,12 @@ export async function addMcpServerFromTool(
       error: "Secret storage is not available in this deployment.",
     };
   }
+  try {
+    await assertToolAllowed(deps.prisma, run);
+  } catch (error) {
+    if (error instanceof ToolNotAllowedError) return { error: error.message };
+    throw error;
+  }
   const shared = await organizationServerAt(deps.prisma, run, parsed.endpoint);
   if (shared)
     return { error: `Your organization already added this MCP server as "${shared.name}".` };
@@ -207,6 +220,7 @@ export async function addMcpServerFromTool(
           enabled: true,
         },
       });
+      await allowConnectedTool(tx, run, [spaceToolKey("mcp", server.id)]);
       if (!parsed.assignToSelf) return { server };
       const blocks: MessageBlock[] = [
         {
@@ -239,6 +253,7 @@ export async function addMcpServerFromTool(
     approvalEventSeq = created.eventSeq;
     approvalResponseRunId = created.firstResponseRunId;
   } catch (error) {
+    if (error instanceof ToolNotAllowedError) return { error: error.message };
     if (isUniqueViolation(error)) {
       return {
         error: `An MCP server named "${parsed.name}" already exists. Ask the user to remove it first or pick another name.`,

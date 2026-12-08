@@ -19,6 +19,8 @@ import { hasValidBearerToken } from "@rakazo/core/node/secrets-guard";
 import type { EmailAttachment, ThreadEvents } from "@rakazo/db";
 import {
   appendEventInTransaction,
+  assertBotChatOpen,
+  ChatMovedError,
   createThreadMessageInTransaction,
   isPrivateBot,
   isUniqueViolation,
@@ -504,34 +506,41 @@ async function noteUnverifiedOwnerMail(
   const due = new Date(Date.now() - UNVERIFIED_NOTICE_INTERVAL_MS);
   const blocks = [{ kind: "meta" as const, text: UNVERIFIED_OWNER_MAIL_NOTE }];
   // The claim and the note commit together: instances receiving copies at once post one note,
-  // and a note that fails to save leaves the day's slot free for the next message.
-  const seq = await deps.prisma.$transaction(async (tx) => {
-    const claimed = await tx.botEmailAddress.updateMany({
-      where: {
-        name,
+  // and a note that fails to save, or whose chat the bot's mode just hid, leaves the day's slot
+  // free for the next message.
+  const seq = await deps.prisma
+    .$transaction(async (tx) => {
+      const claimed = await tx.botEmailAddress.updateMany({
+        where: {
+          name,
+          botId: bot.id,
+          OR: [{ unverifiedNoticeAt: null }, { unverifiedNoticeAt: { lt: due } }],
+        },
+        data: { unverifiedNoticeAt: new Date() },
+      });
+      if (claimed.count !== 1) return undefined;
+      const message = await createThreadMessageInTransaction(tx, {
+        threadId: bot.threadId,
         botId: bot.id,
-        OR: [{ unverifiedNoticeAt: null }, { unverifiedNoticeAt: { lt: due } }],
-      },
-      data: { unverifiedNoticeAt: new Date() },
+        role: "system",
+        blocks,
+        // The owner should see it even while away from the bot's chat.
+        markUnread: true,
+      });
+      await assertBotChatOpen(tx, bot.threadId);
+      const event = await appendEventInTransaction(tx, {
+        spaceId: bot.spaceId,
+        threadId: bot.threadId,
+        botId: bot.id,
+        type: "thread.message.created",
+        payload: { messageId: message.id, role: "system", blocks },
+      });
+      return event.seq;
+    })
+    .catch((error: unknown) => {
+      if (error instanceof ChatMovedError) return undefined;
+      throw error;
     });
-    if (claimed.count !== 1) return undefined;
-    const message = await createThreadMessageInTransaction(tx, {
-      threadId: bot.threadId,
-      botId: bot.id,
-      role: "system",
-      blocks,
-      // The owner should see it even while away from the bot's chat.
-      markUnread: true,
-    });
-    const event = await appendEventInTransaction(tx, {
-      spaceId: bot.spaceId,
-      threadId: bot.threadId,
-      botId: bot.id,
-      type: "thread.message.created",
-      payload: { messageId: message.id, role: "system", blocks },
-    });
-    return event.seq;
-  });
   if (seq !== undefined) await deps.events.notify(bot.threadId, seq);
 }
 

@@ -47,6 +47,7 @@ export const botModelSources: Pick<Sources, "botModel" | "saveBotModel" | "saveB
       shownKey: state.shownKey,
       defaultKey,
       savedKey: state.selectedModelKey,
+      pinnedRowKey: state.pinnedRowKey,
       groups,
       thinking,
       thinkingTitle: state.thinkingLevels.length ? THINKING_LABELS[thinking] : "",

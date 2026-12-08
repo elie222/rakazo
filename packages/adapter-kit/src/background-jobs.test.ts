@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import type { BackgroundJobHandlers } from "./background-jobs.js";
 import {
   connectionCleanupJob,
   connectionCleanupJobKey,
@@ -23,7 +24,6 @@ import {
   teamChatAmbientJob,
   teamChatEngageJob,
 } from "./background-jobs.js";
-import type { BackgroundJobHandlers } from "./types.js";
 
 function handlers(): BackgroundJobHandlers {
   return {

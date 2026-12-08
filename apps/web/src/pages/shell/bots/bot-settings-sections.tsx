@@ -99,6 +99,7 @@ function humanizeTool(name: string) {
 export function ModelRow({
   ids,
   containerRef,
+  locked,
   choices,
   value,
   onModelChange,
@@ -108,6 +109,8 @@ export function ModelRow({
 }: {
   ids: string;
   containerRef: RefObject<HTMLDivElement | null>;
+  /** The model the Space runs every bot on, shown in place of the bot's own. */
+  locked?: string;
   choices: readonly ChatModelChoice[];
   value: string;
   onModelChange: (key: string) => void;
@@ -125,9 +128,11 @@ export function ModelRow({
           choices={choices}
           value={value}
           onChange={onModelChange}
+          disabled={locked !== undefined}
+          selectedLabel={locked}
         />
       </div>
-      {thinkingOptions.length ? (
+      {thinkingOptions.length && locked === undefined ? (
         <label
           htmlFor={`${ids}-thinking`}
           className="flex min-h-12 items-center justify-between gap-3 text-body text-foreground"

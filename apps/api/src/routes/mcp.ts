@@ -14,14 +14,20 @@ import { ClientError, customMcpServerInput } from "@rakazo/core";
 import type { Prisma } from "@rakazo/db";
 import {
   AVAILABILITY_SELECT,
+  allowConnectedTool,
+  allowSignedInMcpServer,
+  assertMcpServerAllowed,
   assertNameFreeWhereAvailable,
+  assertOwnsSpacesAllowing,
   assertThreadVisible,
+  assertToolAllowed,
   availableInSpace,
   IsolationError,
   isUniqueViolation,
   lockManagedOrganization,
   lockOwner,
   managedOrganizationId,
+  mcpServerToolKeys,
   OrganizationAdminRequiredError,
   personalOrManagedOrganizationItemIn,
   personalOrOrganizationItemIn,
@@ -41,15 +47,21 @@ import {
   removeMcpDefaultClient,
   saveMcpDefaultClient,
 } from "../integrations/mcp-default-clients.js";
-import { buildMcpUpdateMaterial, legacyMcpArgs } from "../integrations/mcp-material.js";
+import {
+  buildMcpUpdateMaterial,
+  legacyMcpArgs,
+  mcpUpdateMoves,
+} from "../integrations/mcp-material.js";
 import {
   assertMcpOAuthTemplates,
   assertMcpRemoteEndpoint,
   assertMcpStdioAdmin,
   assertMcpStdioCommand,
   assertNotInOrganization,
+  filterValidMcpServerDtos,
   MCP_OAUTH_PENDING_MESSAGE,
   mcpAssignmentDto,
+  mcpOAuthCallbackUri,
   mcpServerDto,
   mcpViewer,
 } from "../integrations/mcp-servers.js";
@@ -72,7 +84,6 @@ export function mcpRoutes(ctx: RouterContext) {
     announceMcpServer,
     authed,
   } = ctx;
-  /** Gives the bot the server, closing any card that asked for it. */
   async function approveMcpAssignment(
     actor: Actor,
     input: { botId: string; serverId: string; threadId?: string; messageId?: string },
@@ -175,6 +186,7 @@ export function mcpRoutes(ctx: RouterContext) {
     owner: { botIds?: string[]; organization?: boolean } = {},
   ) {
     const { botIds } = owner;
+    await assertToolAllowed(deps.prisma, actor);
     const organizationId = owner.organization
       ? await managedOrganizationId(deps.prisma, actor)
       : undefined;
@@ -189,6 +201,7 @@ export function mcpRoutes(ctx: RouterContext) {
           allBots: !botIds,
           ...(organizationId ? { organizationId } : {}),
         });
+        await allowConnectedTool(tx, actor, mcpServerToolKeys(row));
         // A new server has no assignments, so choosing reopens no cards.
         if (botIds) await chooseMcpServerBots(tx, actor, row.id, botIds);
         return row;
@@ -210,7 +223,7 @@ export function mcpRoutes(ctx: RouterContext) {
       | { id: string; secret: string },
     access?: { allBots: boolean; botIds: string[] },
   ) {
-    const viewer = await mcpViewer(deps.prisma, actor);
+    const viewer = await mcpViewer(deps.prisma, actor, deps.env.webOrigin);
     const managed = personalOrManagedOrganizationItemIn(actor, viewer.managedOrganizationId);
     const expectedRevision = "config" in input ? input.expectedRevision : undefined;
     for (let attempt = 0; attempt < 5; attempt++) {
@@ -285,6 +298,7 @@ export function mcpRoutes(ctx: RouterContext) {
         URL.canParse(nextEndpoint)
           ? new URL(existing.endpoint).href !== new URL(nextEndpoint).href
           : existing.endpoint !== nextEndpoint;
+      const commandChanged = existing.command !== ("command" in config ? config.command : null);
       if (endpointChanged && nextEndpoint) {
         await assertMcpRemoteEndpoint(nextEndpoint, deps);
         if (!existing.organizationId)
@@ -300,13 +314,14 @@ export function mcpRoutes(ctx: RouterContext) {
       const built = buildMcpUpdateMaterial(existingMaterial, config, {
         clearOAuth: endpointChanged,
         endpointChanged,
-        commandChanged: existing.command !== ("command" in config ? config.command : null),
+        commandChanged,
       });
       // A malformed credential must not stay attached to a new endpoint.
       const update: typeof built =
         malformedSecret && endpointChanged && built.action === "keep"
           ? { action: "store", material: {} }
           : built;
+      const moves = mcpUpdateMoves(existing, existingMaterial, config, update, endpointChanged);
       // Without the stored credential, a move or a new one would lose what it keeps; only
       // clearing it can go ahead.
       if (
@@ -341,6 +356,8 @@ export function mcpRoutes(ctx: RouterContext) {
             await lockOwner(tx, existing.organizationId, "mcp-endpoints");
             await assertNotInOrganization(tx, actor, nextEndpoint, existing.id);
           }
+          // After the owner locks, as a create takes them before the Space policy's.
+          if (moves) await assertOwnsSpacesAllowing(tx, actor.userId, mcpServerToolKeys(existing));
           await lockMcpOAuthMaterial(tx, input.id);
           const current = await tx.mcpServer.findFirst({
             where: { id: input.id, ...managed },
@@ -468,7 +485,7 @@ export function mcpRoutes(ctx: RouterContext) {
       redirectUri?: string;
     },
   ) {
-    const expectedRedirect = new URL("/mcp/oauth/callback", deps.env.webOrigin).toString();
+    const expectedRedirect = mcpOAuthCallbackUri(deps.env.webOrigin);
     // Native clients omit the redirect; the registered web callback is always used.
     if (input.redirectUri && new URL(input.redirectUri).toString() !== expectedRedirect) {
       throw new ClientError(
@@ -481,6 +498,7 @@ export function mcpRoutes(ctx: RouterContext) {
     const server = await deps.prisma.mcpServer.findFirst({
       where: { id: input.serverId, ...personalOrOrganizationItemIn(actor) },
     });
+    if (server) await assertToolAllowed(deps.prisma, actor, mcpServerToolKeys(server));
     if (server?.organizationId && !(await managesServer(actor, server.organizationId))) {
       const { status } = await mcpOAuth.summaryFor(server, actor);
       if (status === "connected") return { status: "already_connected" as const };
@@ -521,7 +539,7 @@ export function mcpRoutes(ctx: RouterContext) {
             include: { availableIn: AVAILABILITY_SELECT },
             orderBy: [{ name: "asc" }, { createdAt: "asc" }],
           });
-          const viewer = await mcpViewer(deps.prisma, context.actor);
+          const viewer = await mcpViewer(deps.prisma, context.actor, deps.env.webOrigin);
           const secretIds = rows.flatMap((row) => (row.secretId ? [row.secretId] : []));
           const secrets = secretIds.length
             ? await deps.prisma.secret.findMany({
@@ -533,16 +551,18 @@ export function mcpRoutes(ctx: RouterContext) {
               })
             : [];
           const ciphertextById = new Map(secrets.map((secret) => [secret.id, secret.ciphertext]));
-          return Promise.all(
-            rows.map(async (row) =>
-              mcpServerDto(
-                row,
-                await mcpOAuth.summaryForCiphertext(
-                  row.secretId ? ciphertextById.get(row.secretId) : undefined,
-                  row.secretId ?? undefined,
-                  row.endpoint,
+          return filterValidMcpServerDtos(
+            await Promise.all(
+              rows.map(async (row) =>
+                mcpServerDto(
+                  row,
+                  await mcpOAuth.summaryForCiphertext(
+                    row.secretId ? ciphertextById.get(row.secretId) : undefined,
+                    row.secretId ?? undefined,
+                    row.endpoint,
+                  ),
+                  viewer,
                 ),
-                viewer,
               ),
             ),
           );
@@ -585,11 +605,11 @@ export function mcpRoutes(ctx: RouterContext) {
                 const existing = rows.find(
                   (row) => URL.canParse(row.endpoint!) && new URL(row.endpoint!).href === endpoint,
                 );
-                if (existing) return { row: existing, created: false };
-                return {
-                  row: await insertMcpServer(tx, actor, config, stored, { everywhere: true }),
-                  created: true,
-                };
+                const row =
+                  existing ??
+                  (await insertMcpServer(tx, actor, config, stored, { everywhere: true }));
+                await allowConnectedTool(tx, actor, mcpServerToolKeys(row));
+                return { row, created: !existing };
               }),
           );
           const server = created
@@ -597,7 +617,7 @@ export function mcpRoutes(ctx: RouterContext) {
             : mcpServerDto(
                 row,
                 await mcpOAuth.summaryFor(row, actor),
-                await mcpViewer(deps.prisma, actor),
+                await mcpViewer(deps.prisma, actor, deps.env.webOrigin),
               );
           const serverId = row.id;
           const signIn = await beginMcpOAuth(actor, {
@@ -628,6 +648,7 @@ export function mcpRoutes(ctx: RouterContext) {
             where: scopeFor(await managedOrganizationId(deps.prisma, actor)),
           });
           if (!server) throw new IsolationError();
+          await assertMcpServerAllowed(deps.prisma, actor, server.id);
           const oauth = await mcpOAuth.summaryFor(server, actor);
           let healthUpdate: McpServerHealthUpdate;
           if (!deps.mcp) {
@@ -638,7 +659,7 @@ export function mcpRoutes(ctx: RouterContext) {
           } else if (await mcpAwaitsOAuth(server, actor, oauth)) {
             healthUpdate = { status: "unknown", message: MCP_OAUTH_PENDING_MESSAGE };
           } else {
-            healthUpdate = await probeMcpServer(server, actor, { recordHealth: false });
+            healthUpdate = await probeMcpServer(server, actor, { recordHealth: false, oauth });
           }
           const observedAt = new Date();
           // Management access may have changed during the probe. Hold it through the write.
@@ -661,6 +682,7 @@ export function mcpRoutes(ctx: RouterContext) {
               return mcpServerDto(row, oauth, {
                 spaceId: actor.spaceId,
                 managedOrganizationId: organizationId,
+                oauthRedirectUri: mcpOAuthCallbackUri(deps.env.webOrigin),
               });
             });
           try {
@@ -685,6 +707,7 @@ export function mcpRoutes(ctx: RouterContext) {
             },
           });
           if (!server) throw new ClientError("NOT_FOUND", "Resource not found");
+          await assertMcpServerAllowed(deps.prisma, actor, server.id);
           if (await mcpAwaitsOAuth(server, actor, await mcpOAuth.summaryFor(server, actor))) {
             throw new ClientError("CONFLICT", MCP_OAUTH_PENDING_MESSAGE);
           }
@@ -732,7 +755,11 @@ export function mcpRoutes(ctx: RouterContext) {
           for (const event of seqs) await deps.events.notify(event.threadId, event.seq);
           const oauth = await mcpOAuth.summaryFor(server, context.actor);
           return {
-            server: mcpServerDto(server, oauth, await mcpViewer(deps.prisma, context.actor)),
+            server: mcpServerDto(
+              server,
+              oauth,
+              await mcpViewer(deps.prisma, context.actor, deps.env.webOrigin),
+            ),
             assignments: assignments.map(mcpAssignmentDto),
           };
         }),
@@ -898,6 +925,8 @@ export function mcpRoutes(ctx: RouterContext) {
             ...input,
             spaceId: context.actor.spaceId,
             userId: context.actor.userId,
+            checkServer: (id) => assertMcpServerAllowed(deps.prisma, context.actor, id),
+            allowServer: (tx, id) => allowSignedInMcpServer(tx, context.actor, id),
           });
           // A dismissed, deleted or inaccessible card no longer authorizes an assignment.
           // A retry after any other failure finds the server connected and can approve again.

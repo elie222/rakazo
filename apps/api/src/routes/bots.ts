@@ -26,7 +26,6 @@ import {
   VaultFullError,
   VaultItemRefusedError,
   VaultRetryError,
-  validateBotModelChange,
   wakeRun,
 } from "@rakazo/adapters";
 import type {
@@ -55,7 +54,6 @@ import { ClientError, displayName } from "@rakazo/core";
 import type { Prisma } from "@rakazo/db";
 import {
   assertCanChangeBot,
-  botModelCredentialAfter,
   botProfileLabelsChanged,
   commitBotUpdate,
   conversationModeOf,
@@ -77,6 +75,7 @@ import {
   previewAgentImport,
 } from "../bots/agent-import.js";
 import { deleteAgentSecret, listAgentSecrets, putAgentSecret } from "../bots/agent-secrets.js";
+import { validateBotModelUpdate } from "../bots/bot-model-update.js";
 import { loadBotForRemoval, memberComputersOnModeSwitch } from "../bots/bot-removal.js";
 import { createBotFromTemplate, listBotTemplates } from "../bots/bot-templates.js";
 import { botIntroPrompt } from "../bots/hidden-turns.prompt.js";
@@ -460,27 +459,13 @@ export function botsRoutes(ctx: RouterContext) {
           });
           if (!section) throw new IsolationError();
         }
-        const provider =
-          input.modelProvider !== undefined ? input.modelProvider : existing.modelProvider;
-        const model = input.modelId !== undefined ? input.modelId : existing.modelId;
-        const modelCredentialId = botModelCredentialAfter(
-          { ...existing, modelCredentialId: existing.modelCredentialId ?? null },
-          { modelProvider: provider, modelId: model, modelCredentialId: input.modelCredentialId },
+        const { modelPatch, thinkingLevel } = await validateBotModelUpdate(
+          deps.prisma,
+          botModelValidation(context.actor),
+          context.actor,
+          existing,
+          input,
         );
-        const modelChange = await validateBotModelChange(botModelValidation(context.actor), {
-          userId: context.actor.userId,
-          spaceId: context.actor.spaceId,
-          provider,
-          model,
-          thinkingLevel: input.thinkingLevel,
-          credentialId: modelCredentialId,
-          current: {
-            provider: existing.modelProvider,
-            model: existing.modelId,
-            credentialId: existing.modelCredentialId,
-          },
-        });
-        if (!modelChange.ok) throw new ORPCError("BAD_REQUEST", { message: modelChange.error });
         if (!existing.thread) throw new IsolationError();
         const owner =
           input.avatarSet || input.followDefaultAvatarSet
@@ -494,6 +479,15 @@ export function botsRoutes(ctx: RouterContext) {
           : input.avatarSet;
         const compareAvatar =
           input.expectedColor !== undefined || input.expectedAvatarSet !== undefined;
+        const expectedModel =
+          modelPatch || thinkingLevel !== undefined
+            ? {
+                modelProvider: existing.modelProvider,
+                modelId: existing.modelId,
+                modelCredentialId: existing.modelCredentialId ?? null,
+                thinkingLevel: existing.thinkingLevel,
+              }
+            : undefined;
         const updated = await commitBotUpdate({
           onModeSwitch: memberComputersOnModeSwitch(deps, context.actor, input),
           actor: context.actor,
@@ -509,6 +503,7 @@ export function botsRoutes(ctx: RouterContext) {
             input.replyMode !== undefined ||
             modeChange,
           expectedInstructions: input.expectedInstructions,
+          expectedModel,
           expectedSettings: {
             ...input.expectedSettings,
             color: input.expectedColor,
@@ -531,16 +526,8 @@ export function botsRoutes(ctx: RouterContext) {
             sectionId: input.sectionId,
             voiceId: input.voiceId,
             autoSpeak: input.autoSpeak,
-            ...(input.modelProvider !== undefined || input.modelCredentialId !== undefined
-              ? {
-                  modelProvider: provider,
-                  modelId: model,
-                  ...(input.modelCredentialId !== undefined
-                    ? { modelCredentialId: input.modelCredentialId }
-                    : {}),
-                }
-              : {}),
-            thinkingLevel: input.thinkingLevel,
+            ...modelPatch,
+            thinkingLevel,
             ...(input.teamChatAmbientEnabled !== undefined
               ? { teamChatAmbientEnabled: input.teamChatAmbientEnabled }
               : {}),
@@ -568,6 +555,8 @@ export function botsRoutes(ctx: RouterContext) {
               "CONFLICT",
               "Settings changed; review the current settings first.",
             );
+          if (expectedModel && isRecordNotFound(error))
+            throw new ClientError("CONFLICT", "Model settings changed. Try again.");
           throw error;
         });
         if (!updated) throw new ClientError("CONFLICT", "Avatar changed. Open the editor again.");

@@ -18,7 +18,7 @@ vi.mock("../../storage/thread-artifacts.js", () => ({
 function setup(events: ConnectorEvent[], artifacts: unknown = {}, secrets: string[] = []) {
   const ctx = {
     deps: {
-      prisma: {},
+      prisma: { spacePolicy: { findUnique: async () => null } },
       artifacts,
       events: { append: vi.fn() },
       connector: {

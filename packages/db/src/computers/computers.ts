@@ -72,7 +72,7 @@ export function parseComputerMode(scope: string): ComputerMode {
  * How a computer is shared: a Space's Team Computer, one bot's dedicated computer, or a private
  * bot's computer for one member, which only that member's private chats with it use.
  */
-export type ComputerScope = ComputerMode | "member";
+type ComputerScope = ComputerMode | "member";
 
 export type ComputerKeyInput = {
   mode: ComputerScope;

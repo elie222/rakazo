@@ -160,7 +160,8 @@ export async function privateChatComputer(
 
 /**
  * The computer a run holds a lease on: its bot's, or in a member's private chat with a private
- * bot, that member's own. Null there until the member's first run makes it.
+ * bot, that member's own. Null there until the member's first run makes it, and in a private
+ * bot's other chats, where its shared computer is off.
  */
 export async function runComputerTarget(
   prisma: PrismaClient,
@@ -186,7 +187,7 @@ export async function runComputerTarget(
     select: { memberUserId: true, helperBotId: true },
   });
   const member = await privateMemberOfRun(prisma, run, thread);
-  if (!member) return botTarget;
+  if (!member) return { computerId: null, computerSwitching: bot.computerSwitching, scope: null };
   const computer = await prisma.computer.findUnique({
     where: { scopeKey: memberComputerScopeKey(run.botId, member) },
     select: { id: true, scope: true },

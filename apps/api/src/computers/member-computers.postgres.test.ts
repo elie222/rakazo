@@ -299,7 +299,7 @@ describe.skipIf(!enabled)("each member's own computer with a private bot (Postgr
     await system.taughtSkill.deleteMany({ where: { id: { in: [lesson.id, shared.id] } } });
   });
 
-  it("works a private chat's run on its member's computer, and a group chat's on the bot's", async () => {
+  it("works a private chat's run on its member's computer, and no other chat's on the bot's", async () => {
     const bobChat = await system.thread.findUniqueOrThrow({
       where: { memberBotId_memberUserId: { memberBotId: botId, memberUserId: bob } },
     });
@@ -362,7 +362,7 @@ describe.skipIf(!enabled)("each member's own computer with a private bot (Postgr
       await runAsTenant(actor(alice), () =>
         runComputerTarget(db, { botId, threadId: shared.id, sourceMessageId: null }),
       ),
-    ).toMatchObject({ computerId: botComputerId, scope: "team" });
+    ).toMatchObject({ computerId: null, scope: null });
   });
 
   it("leases a member's computer to their chat's run, which another member's run never holds up", async () => {
