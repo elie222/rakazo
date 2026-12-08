@@ -85,6 +85,7 @@ async function follow(signal: AbortSignal) {
             void refreshRpcQueries("models/role");
             void refreshRpcQueries("models/list");
           }
+          if (kind === "pins" || kind === "pages") void refreshRpcQueries("pins/list");
           if (kind === "computerUpdates") computerUpdates.signalled();
           else for (const listener of spaceChangeListeners) listener(kind);
         },

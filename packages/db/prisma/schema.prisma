@@ -49,6 +49,7 @@ model User {
   pageComments PageComment[]
   pageReaderStates PageReaderState[]
   pageApps         PageApp[]
+  sidebarPins      SidebarPin[]
   id                          String                       @id
   name                        String
   email                       String
@@ -1005,6 +1006,7 @@ model Space {
   browserProfiles             BrowserProfile[]
   artifacts                   Artifact[]
   pages                       Page[]
+  sidebarPins                 SidebarPin[]
   notificationPreferences     NotificationPreference[]
   computers                   Computer[]
   computerRuns                ComputerRun[]
@@ -2618,11 +2620,28 @@ model Page {
   readerStates   PageReaderState[]
   images         PageImage[]
   apps           PageApp[]
+  sidebarPins    SidebarPin[]
 
   @@index([spaceId, userId, updatedAt])
   @@index([botId])
   @@index([groupId])
   @@map("pages")
+}
+
+model SidebarPin {
+  id        String   @id @default(cuid())
+  spaceId   String
+  space     Space    @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  pageId    String?
+  page      Page?    @relation(fields: [pageId], references: [id], onDelete: Cascade)
+  position  Float
+  createdAt DateTime @default(now())
+
+  @@unique([userId, pageId])
+  @@index([spaceId, userId, position])
+  @@map("sidebar_pins")
 }
 
 model PageVersion {
@@ -2873,6 +2892,10 @@ model McpServer {
   headers       Json              @default("{}")
   secretId      String?
   secret        Secret?           @relation(fields: [secretId], references: [id], onDelete: SetNull)
+  /// Another account of `accountOf`: its own credentials and sign-in at the same address.
+  accountOfId   String?
+  accountOf     McpServer?        @relation("McpServerAccounts", fields: [accountOfId], references: [id], onDelete: SetNull)
+  accounts      McpServer[]       @relation("McpServerAccounts")
   installId     String?
   install       CapabilityInstall? @relation(fields: [installId], references: [id], onDelete: Cascade)
   enabled       Boolean           @default(true)
@@ -2896,6 +2919,7 @@ model McpServer {
   @@unique([organizationId, slug])
   @@index([spaceId, userId])
   @@index([installId])
+  @@index([accountOfId])
   @@map("mcp_servers")
 }
 

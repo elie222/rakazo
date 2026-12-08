@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import type { AgentContextStrategy, AgentRunRequest } from "@rakazo/adapter-kit";
 import { ModelConnectInputSchema, ReplyModeSchema } from "@rakazo/contracts";
@@ -25,6 +26,7 @@ import {
   firstRequestFetch,
   requestBodyFetch,
   runFingerprint,
+  runtimeSourceVersion,
   workingDiffHash,
 } from "../evals/fingerprint.js";
 import { regradeTrial } from "../evals/grading.js";
@@ -378,7 +380,7 @@ async function main() {
     workingDiffHash: workingDiffHash(),
     /**
      * Per case and strategy: a hash of the first model request as sent (ids and dates
-     * normalized), the model settings, the case's fixture version and data, and the trial
+     * normalized), the runtime source, the model settings, the case's fixture version and data, and the trial
      * controls. The run's combines them. The judge is separate, so a new rubric regrades.
      */
     fingerprint: {
@@ -833,6 +835,9 @@ async function main() {
         origin: source.origin?.kind === "reused" ? source.origin : origin,
       };
     };
+    const runtimeSource = runtimeSourceVersion(
+      fileURLToPath(new URL("../../../../", import.meta.url)),
+    );
     for (let i = 0; i < trials.length; i++) {
       if (heldBack.has(trials[i]!.caseId)) continue;
       if (stopRequested) {
@@ -864,6 +869,7 @@ async function main() {
         (body) => {
           const fingerprint = caseFingerprint({
             request: body,
+            runtimeSource,
             connection,
             caseVersion: report.caseFixtureVersions[scenario.id] ?? fixtureVersion,
             scenario,

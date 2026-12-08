@@ -1,8 +1,19 @@
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
-import type { BillingStatus, PlanLimits, UsageSummary } from "@rakazo/contracts";
-import { hasLab, modelCreditsUsd, parseLabs } from "@rakazo/contracts";
-import { accountDisplay, formatTimeUntil } from "@rakazo/core";
+import type {
+  BillingStatus,
+  PlanLimits,
+  UsageSummary,
+  WorkspaceAppDescriptor,
+  WorkspaceAppId,
+} from "@rakazo/contracts";
+import {
+  enabledWorkspaceApps,
+  modelCreditsUsd,
+  parseLabs,
+  planWindowRemainingPercent,
+} from "@rakazo/contracts";
+import { accountDisplay, formatFutureTimeUntil } from "@rakazo/core";
 import type { Href } from "expo-router";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import type { ComponentProps } from "react";
@@ -45,6 +56,7 @@ import { native, useMobileTokens, useThemedStyles } from "../../lib/native/nativ
 import { formatUpdateLabel, getAppVersionInfo } from "../../lib/platform/app-version";
 import { openWriteReview, writeReviewUrl } from "../../lib/platform/store-review";
 import { openStoreListing, useStoreUpdateAvailable } from "../../lib/platform/store-update";
+import { useSave } from "../../lib/query/query";
 import { ACCOUNT_SETTINGS } from "../../lib/query/settings-target";
 import { useApprovalSettings } from "../../lib/settings/approval-settings";
 import { openFromSettings, useRestoreSpaces } from "../../lib/settings/back-to-settings";
@@ -141,7 +153,7 @@ export default function Account() {
     void rpc("usage/summary")
       .then(setUsage)
       .catch(() => undefined);
-    void rpc("usage/limits")
+    void rpc("usage/limits", { includeUnavailable: true })
       .then(setPlans)
       .catch(() => undefined);
     void rpc("billing/status")
@@ -210,26 +222,56 @@ export default function Account() {
       value={t`${ph({ left: usd.format(media.leftCents / 100) })} of ${ph({ limit: usd.format(media.limitCents / 100) })} left`}
     />
   ) : null;
+  const refreshPlan = useSave({
+    target: ACCOUNT_SETTINGS,
+    save: async (credentialId: string, send) => {
+      setPlans(
+        await send("usage/limits", { refresh: true, credentialId, includeUnavailable: true }),
+      );
+    },
+  });
   const period = { session: t`Session`, week: t`Weekly`, month: t`Monthly` };
-  const planGroups = plans.map((plan) => (
-    <SettingsGroup
-      key={plan.credentialId}
-      label={plan.label === plan.name ? plan.name : `${plan.name} · ${plan.label}`}
-    >
-      {plan.windows.map((window) => {
-        const reset = formatTimeUntil(window.resetsAt, dateLocaleForUi(locale));
-        return (
-          <SettingsRow
-            key={window.period}
-            accessible
-            title={period[window.period]}
-            detail={reset ? t`Resets in ${ph({ reset })}` : undefined}
-            value={t`${ph({ used: Math.round(window.usedPercent) })}% used`}
-          />
-        );
-      })}
-    </SettingsGroup>
-  ));
+  const planGroups = plans.map((plan) => {
+    const refreshingThis = refreshPlan.pending && refreshPlan.input === plan.credentialId;
+    const failedThis = Boolean(refreshPlan.error && refreshPlan.input === plan.credentialId);
+    const footer = failedThis
+      ? t`Could not refresh allowance.`
+      : plan.status === "stale"
+        ? t`Showing last reading`
+        : undefined;
+    return (
+      <SettingsGroup
+        key={plan.credentialId}
+        label={plan.label === plan.name ? plan.name : `${plan.name} · ${plan.label}`}
+        footer={footer}
+      >
+        {plan.windows.length ? (
+          plan.windows.map((window) => {
+            const reset = formatFutureTimeUntil(window.resetsAt, dateLocaleForUi(locale));
+            const remaining = Math.round(planWindowRemainingPercent(window));
+            return (
+              <SettingsRow
+                key={window.period}
+                accessible
+                title={period[window.period]}
+                detail={reset ? t`Resets in ${ph({ reset })}` : undefined}
+                value={t`${ph({ remaining })}% left`}
+              />
+            );
+          })
+        ) : (
+          <SettingsRow key="unavailable" accessible title={t`Allowance unavailable right now.`} />
+        )}
+        <SettingsRow
+          key="refresh"
+          accessibilityRole="button"
+          disabled={refreshPlan.pending}
+          title={refreshingThis ? t`Refreshing…` : t`Refresh`}
+          onPress={() => refreshPlan.run(plan.credentialId)}
+        />
+      </SettingsGroup>
+    );
+  });
   const usageModels = usage?.models?.length ? (
     <SettingsGroup>
       {usage.models.map((row) => (
@@ -287,15 +329,14 @@ export default function Account() {
       href: "/shared-pages",
       icon: { ios: "doc.on.doc", android: "documents-outline" },
     },
-    ...(hasLab(me?.labs, "board")
-      ? [
-          {
-            title: t`Board`,
-            href: "/board",
-            icon: { ios: "rectangle.split.3x1", android: "grid-outline" },
-          } as const,
-        ]
-      : []),
+    ...enabledWorkspaceApps(me?.labs).map((app: WorkspaceAppDescriptor) => {
+      const id = app.id as WorkspaceAppId;
+      return {
+        title: id === "board" ? t`Board` : id,
+        href: app.mobilePath as "/board",
+        icon: { ios: "rectangle.split.3x1" as const, android: "grid-outline" as const },
+      };
+    }),
   ];
 
   return (

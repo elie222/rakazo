@@ -1,5 +1,7 @@
 import { MenuView } from "@expo/ui/community/menu";
 import { useLingui } from "@lingui/react/macro";
+import type { WorkspaceAppDescriptor, WorkspaceAppId } from "@rakazo/contracts";
+import type { Href } from "expo-router";
 import { useRouter } from "expo-router";
 import type { ReactNode } from "react";
 import { Platform, Pressable, Text, View } from "react-native";
@@ -27,6 +29,7 @@ export function InboxHeader({
   columnInsets,
   title,
   embedded = false,
+  workspaceApps = [],
 }: {
   initials: string;
   activityMode: boolean;
@@ -35,6 +38,7 @@ export function InboxHeader({
   columnInsets: { left: number; right: number };
   title?: ReactNode;
   embedded?: boolean;
+  workspaceApps?: readonly WorkspaceAppDescriptor[];
 }) {
   const tokens = mobileTokens();
   const appearance = resolveMobileAppearance();
@@ -83,6 +87,38 @@ export function InboxHeader({
       {/* The title gives way to the buttons when the column is narrow. */}
       {title ? <View style={styles.headerTitle}>{title}</View> : null}
       <View style={styles.headerActions}>
+        {workspaceApps.length > 0 ? (
+          <GlassSurface
+            shape="circle"
+            style={styles.headerCircle}
+            fallbackStyle={styles.headerFill}
+          >
+            <MenuView
+              actions={workspaceApps.map((app) => {
+                const id = app.id as WorkspaceAppId;
+                return {
+                  id: app.id,
+                  title: id === "board" ? t`Board` : app.id,
+                  ...(Platform.OS === "ios" ? { image: "rectangle.split.3x1" } : {}),
+                };
+              })}
+              {...(Platform.OS === "android" ? { style: { marginBottom: -CREATE_MENU_GAP } } : {})}
+              colorScheme={appearance}
+              onPressAction={({ nativeEvent }) => {
+                const target = workspaceApps.find((app) => app.id === nativeEvent.event);
+                if (target) router.push(target.mobilePath as Href);
+              }}
+            >
+              <View
+                accessibilityLabel={t`Apps`}
+                accessibilityRole="button"
+                style={[styles.headerButton, Platform.OS === "android" && styles.createMenuAnchor]}
+              >
+                <NativeSymbol ios="square.grid.2x2" android="grid-outline" size={17} />
+              </View>
+            </MenuView>
+          </GlassSurface>
+        ) : null}
         <GlassSurface style={styles.headerGroup} fallbackStyle={styles.headerFill}>
           <HeaderButton
             accessibilityLabel={t`Activity`}

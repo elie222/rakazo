@@ -29,9 +29,10 @@ import {
   TEAM_LEARNING_TOO_MANY_PENDING,
   teamLearningTooLong,
 } from "../../memory/memory-suggestions.prompt.js";
-import { droppedQuotes, editMemory } from "../../memory/memory-tools.js";
+import { droppedQuotes, editMemory, readMemoryArchiveEntries } from "../../memory/memory-tools.js";
 import { MAX_RECALLED_MEMORIES } from "../../runtime/context/history-compaction.prompt.js";
 import { RememberInputSchema } from "../../tools/builtin-conversation.tool-definition.js";
+import { ReadMemoryArchiveInputSchema } from "../../tools/builtin-memory.tool-definition.js";
 import type { RunContext } from "../assembly/run-context.js";
 import { markReadOutsideContent } from "../assembly/run-context.js";
 import { notifyMemorySuggestion } from "../lifecycle/run-notifications.js";
@@ -320,6 +321,46 @@ export const memoryTools: ToolHandlers = {
     );
     if (!removed) return call.finish({ error: `${path} was already deleted.` });
     return call.finish({ ok: true, path: doc.path });
+  },
+  async read_memory_archive(ctx, call) {
+    const { deps, bot, context } = ctx;
+    const parsed = ReadMemoryArchiveInputSchema.safeParse(withoutBlankFields(call.args));
+    if (!parsed.success) return call.finish({ error: argsError(parsed.error) });
+    const query = parsed.data.query?.trim();
+    const member = ctx.privateMemberUserId;
+    const [memberArchive, botArchive, sharedArchive] = await Promise.all([
+      member
+        ? deps.memory.read(
+            { scope: "member", botId: bot.id, memberUserId: member, path: MEMORY_ARCHIVE_PATH },
+            context,
+          )
+        : { documents: [] },
+      deps.memory.read({ scope: "bot", botId: bot.id, path: MEMORY_ARCHIVE_PATH }, context),
+      deps.memory.read({ scope: "user", path: MEMORY_ARCHIVE_PATH }, context),
+    ]);
+    // Redact complete documents before formatting/truncating so clipping cannot split a secret.
+    const redactDoc = (content: string) => redactSecrets(content, ctx.secrets);
+    const docs = [
+      ...(memberArchive.documents[0]
+        ? [{ scope: "member" as const, content: redactDoc(memberArchive.documents[0].content) }]
+        : []),
+      ...(botArchive.documents[0]
+        ? [{ scope: "bot" as const, content: redactDoc(botArchive.documents[0].content) }]
+        : []),
+      ...(sharedArchive.documents[0]
+        ? [{ scope: "user" as const, content: redactDoc(sharedArchive.documents[0].content) }]
+        : []),
+    ];
+    let result = readMemoryArchiveEntries(docs, query);
+    // Keep the serialized JSON (including escaping and envelope) within the runtime's response budget.
+    for (
+      let cap = 6_000;
+      Buffer.byteLength(JSON.stringify(result), "utf8") > 10_000 && cap >= 1_000;
+      cap = Math.floor(cap / 2)
+    ) {
+      result = readMemoryArchiveEntries(docs, query, cap);
+    }
+    return call.finish(redactConnectorPayload(result, ctx.secrets));
   },
   /**
    * Shared memory stays closed to a private chat's member; general know-how they teach waits here

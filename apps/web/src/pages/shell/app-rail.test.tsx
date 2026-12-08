@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
+import type { WorkspaceAppDescriptor } from "@rakazo/contracts";
+import { WORKSPACE_APPS } from "@rakazo/contracts";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
@@ -36,13 +38,13 @@ afterEach(async () => {
   host.remove();
 });
 
-async function render(path: string, boardEnabled: boolean) {
+async function render(path: string, apps: readonly WorkspaceAppDescriptor[]) {
   await act(async () =>
     root.render(
       <I18nProvider i18n={i18n}>
         <MemoryRouter key={path} initialEntries={[path]}>
           <Routes>
-            <Route element={<AppRailLayout boardEnabled={boardEnabled} />}>
+            <Route element={<AppRailLayout apps={apps} />}>
               <Route path="/app" element={<p>chats</p>} />
               <Route path="/app/board" element={<p>board</p>} />
             </Route>
@@ -60,18 +62,18 @@ function current() {
 }
 
 it("marks the section on screen", async () => {
-  await render("/app", true);
+  await render("/app", WORKSPACE_APPS);
   expect(host.textContent).toContain("chats");
   expect(current()).toBe("Chats");
-  await render("/app/board", true);
+  await render("/app/board", WORKSPACE_APPS);
   expect(host.textContent).toContain("board");
   expect(current()).toBe("Board");
-  await render("/app/board/", true);
+  await render("/app/board/", WORKSPACE_APPS);
   expect(current()).toBe("Board");
 });
 
-it("leaves the page alone when the board is off", async () => {
-  await render("/app", false);
+it("leaves the page alone when no workspace app is enabled", async () => {
+  await render("/app", []);
   expect(host.textContent).toContain("chats");
   expect(host.querySelector('[data-testid="app-rail"]')).toBeNull();
 });
@@ -91,7 +93,7 @@ function organization(id: string, name: string, hasUnread: boolean): Organizatio
 
 it("switches between organizations, marking unread chats in the others", async () => {
   organizations.list = [organization("home", "Home", true), organization("work", "Work", true)];
-  await render("/app", false);
+  await render("/app", []);
   const rail = host.querySelector('[data-testid="app-rail"]')!;
   expect(rail.textContent).not.toContain("Chats");
   const [home, work] = [...rail.querySelectorAll("button")];

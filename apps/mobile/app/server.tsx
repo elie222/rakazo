@@ -215,6 +215,16 @@ export default function ServerScreen() {
               {error}
             </Text>
           ) : null}
+          <SettingsGroup>
+            <SettingsRow
+              accessibilityRole="button"
+              title={t`Pair with computer`}
+              disabled={pending}
+              dimmed={pending}
+              chevron="right"
+              onPress={() => router.push("/pair")}
+            />
+          </SettingsGroup>
           <SettingsGroup label={t`Recent servers`}>
             {saved
               .filter((entry) => entry.apiBase !== current)

@@ -27,6 +27,17 @@ const SCOPE_LABELS = {
   bot: "Your memory",
   user: "Shared memory",
 } as const;
+export const ARCHIVE_SCOPE_LABELS = {
+  member: "Private archive with this member",
+  bot: "Your archive",
+  user: "Shared archive",
+} as const;
+export const ARCHIVE_INACTIVE_NOTE = "These entries are archived/ended and no longer active.";
+export const ARCHIVE_EMPTY_NOTE = "The memory archive is empty.";
+export const ARCHIVE_NO_MATCH_NOTE =
+  "No archived entries matched that query. Call read_memory_archive without a query to read the archive.";
+export const ARCHIVE_TRUNCATED_NOTE = `${ARCHIVE_INACTIVE_NOTE} Results were truncated; pass a query to narrow them.`;
+export const ARCHIVE_NARROW_TRUNCATED_NOTE = `${ARCHIVE_INACTIVE_NOTE} Results were truncated; pass a narrower query.`;
 /** About one typical new entry: below this, most adds are refused unless they make room. */
 const NEARLY_FULL_FREE_BYTES = 512;
 
