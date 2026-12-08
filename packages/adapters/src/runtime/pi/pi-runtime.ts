@@ -103,7 +103,12 @@ import {
   sameModelTarget,
   thinkingLevelFor,
 } from "./pi-runtime-models.js";
-import { SkillNudgeTracker, steerSkillNudge } from "./pi-runtime-skill-nudge.js";
+import {
+  endsStage,
+  SkillNudgeTracker,
+  steerSkillNudge,
+  toolCallsRemain,
+} from "./pi-runtime-skill-nudge.js";
 import { captureTurnTranscript } from "./pi-runtime-transcript.js";
 import type { PiSessionHandle, PiSessionRecorder } from "./pi-session.js";
 import { PiJsonlSessionRecorder } from "./pi-session.js";
@@ -477,8 +482,8 @@ export class PiAgentRuntime implements AgentRuntime {
         let activeStreamTarget = host.activeModel;
         // A tool result that ended the turn carries the reply the user must still see.
         let terminatedReply: string | undefined;
-        // A bot that archived itself gets this turn's reply and no further tools.
-        let selfArchived = false;
+        // A bot that archived itself or handed its group stage on gets no further tools.
+        let stageEnded = false;
         // Whether ending now would leave the user nothing: no text shown, no tools run, and the run
         // may not stay silent. Such a run answers with the empty-response text, so an empty model
         // reply is repeated first.
@@ -898,7 +903,7 @@ export class PiAgentRuntime implements AgentRuntime {
           }
           if (event.type === "tool_execution_end") {
             nudges.ended(event.toolCallId, event.isError, event.result);
-            if (event.toolName === "archive_bot" && !event.isError) selfArchived = true;
+            if (!event.isError && endsStage(event.toolName, event.result)) stageEnded = true;
           }
           if (
             event.type === "tool_execution_end" &&
@@ -1032,7 +1037,8 @@ export class PiAgentRuntime implements AgentRuntime {
               !turnSignal?.aborted &&
               !joinCutReply &&
               !request.allowSilentEmpty &&
-              !selfArchived &&
+              !stageEnded &&
+              toolCallsRemain(host.toolCallBudget) &&
               !providerFailureText(event.message) &&
               !isTurnEndingAfterToolBatch({
                 pausePending: host.pausePending,
@@ -1301,7 +1307,7 @@ export class PiAgentRuntime implements AgentRuntime {
               }
               // A restored call resolves without a live tool-result turn, so the reminder
               // has to be queued before the continue that lets the model answer.
-              if (!request.allowSilentEmpty && !host.toolCallBudget.exceeded)
+              if (!request.allowSilentEmpty && toolCallsRemain(host.toolCallBudget))
                 steerSkillNudge(agent, nudges, skillToolsAvailable);
               toolWorkPendingFinal = true;
               await agent.continue();

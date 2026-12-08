@@ -461,7 +461,10 @@ export const messagingTools: ToolHandlers = {
       deliveryKey: effectKey,
       files: stored.files,
     });
-    if ("ok" in result && result.ok && thread.groupId) ctx.state.handedOff = true;
+    if ("ok" in result && result.ok && thread.groupId) {
+      ctx.state.handedOff = true;
+      return call.finish({ ...result, handedOff: true });
+    }
     return call.finish(result);
   },
   async post_to_group(ctx, call) {

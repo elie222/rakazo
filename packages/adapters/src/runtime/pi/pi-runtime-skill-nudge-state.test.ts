@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { SkillNudgeTracker, skillWriteSucceeded } from "./pi-runtime-skill-nudge.js";
+import { SELF_ARCHIVED_NOTE } from "../../runs/tools/run-tools-fleet.prompt.js";
+import {
+  endsStage,
+  SkillNudgeTracker,
+  skillWriteSucceeded,
+  toolCallsRemain,
+} from "./pi-runtime-skill-nudge.js";
 
 describe("skill nudge tracker", () => {
   it("counts a call completed while restoring a paused turn", () => {
@@ -104,5 +110,20 @@ describe("skill write result", () => {
     expect(skillWriteSucceeded({ details: { error: "  " } })).toBe(true);
     expect(skillWriteSucceeded({ details: { ok: true }, terminate: true })).toBe(false);
     expect(skillWriteSucceeded(undefined)).toBe(true);
+  });
+});
+
+describe("when a reminder can still be followed", () => {
+  it("ends the stage only when the bot archived itself or handed its group stage on", () => {
+    expect(endsStage("archive_bot", { details: { note: SELF_ARCHIVED_NOTE } })).toBe(true);
+    expect(endsStage("archive_bot", { details: { ok: true, botId: "child" } })).toBe(false);
+    expect(endsStage("handoff_to_bot", { details: { ok: true, handedOff: true } })).toBe(true);
+    expect(endsStage("handoff_to_bot", { details: { ok: true } })).toBe(false);
+  });
+
+  it("leaves no call for a skill save after the turn's last permitted call", () => {
+    expect(toolCallsRemain({ limit: 10, count: 10, exceeded: false })).toBe(false);
+    expect(toolCallsRemain({ limit: 10, count: 9, exceeded: false })).toBe(true);
+    expect(toolCallsRemain({ limit: 0, count: 50, exceeded: false })).toBe(true);
   });
 });

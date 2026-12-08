@@ -340,6 +340,17 @@ describe("bot management approval cards", () => {
     expect(block.detail).not.toContain("bbb");
   });
 
+  it("says when a skill update clears the body", () => {
+    const block = buildApprovalAskBlock(
+      "effect-1",
+      "skill_update",
+      { name: "Deploy", body: "" },
+      [],
+    );
+    if (block.kind !== "ask") throw new Error("expected ask block");
+    expect(block.detail).toContain("(cleared)");
+  });
+
   it("carries a payment's receipt with secrets redacted", () => {
     const block = buildApprovalAskBlock("effect-1", "browser_act", {}, ["fake-token"], {
       summary: {

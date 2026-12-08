@@ -444,7 +444,10 @@ function formatApprovalDetail(
     }
     if (groups.length) lines.push([...groups, ...later].join("\n\n"));
   } else {
-    const { first, last } = shown(args);
+    // An empty body clears the skill's steps, which an omitted line would hide.
+    const { first, last } = shown(
+      toolName === "skill_update" && args.body === "" ? { ...args, body: "(cleared)" } : args,
+    );
     lines.push(...first, ...last);
   }
   if (lines.length === 0) return undefined;

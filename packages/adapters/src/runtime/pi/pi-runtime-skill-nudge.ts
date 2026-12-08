@@ -1,5 +1,6 @@
 import { isSkillWriteCall, MAX_SKILL_NUDGES_PER_RUN, skillNudgeDue } from "@rakazo/core";
 import { SKILL_NUDGE_PROMPT } from "../../runs/assembly/skill-nudge.prompt.js";
+import { SELF_ARCHIVED_NOTE } from "../../runs/tools/run-tools-fleet.prompt.js";
 
 /** The reminder as the user turn steered into the model's next request. */
 function skillNudgeMessage() {
@@ -34,6 +35,22 @@ function unfinished(result: unknown): boolean {
   return (
     details?.skipped === true || details?.approval === "paused" || details?.secret === "paused"
   );
+}
+
+/**
+ * A call after which this bot may run no more tools: archiving itself, or handing a group stage
+ * to another bot. Archiving another bot, or a refused archive, leaves the run going.
+ */
+export function endsStage(toolName: string, result: unknown): boolean {
+  const details = resultDetails(result);
+  if (toolName === "archive_bot") return details?.note === SELF_ARCHIVED_NOTE;
+  if (toolName === "handoff_to_bot") return details?.handedOff === true;
+  return false;
+}
+
+/** Whether the turn may still run the skill save a reminder asks for. */
+export function toolCallsRemain(budget: { limit: number; count: number; exceeded: boolean }) {
+  return !budget.exceeded && (budget.limit <= 0 || budget.count < budget.limit);
 }
 
 /**
