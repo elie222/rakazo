@@ -264,7 +264,12 @@ async function applySettings(client: PoolClient, settings: Settings): Promise<vo
  */
 export function installDbContext(
   pool: Pool,
-  onCheckout?: (startedAt: number, acquiredAt?: number, client?: PoolClient) => void,
+  onCheckout?: (
+    startedAt: number,
+    result:
+      | { acquiredAt: number; client: PoolClient; sessionFailed: boolean }
+      | { acquireError: unknown },
+  ) => void,
 ): void {
   const { connectionString } = pool.options;
   const bypassKey = rlsBypassKey(connectionString);
@@ -287,8 +292,12 @@ export function installDbContext(
     const applyContext = (client: PoolClient) => {
       if (!onCheckout) return applySettings(client, settings);
       const acquiredAt = performance.now();
-      return applySettings(client, settings).finally(() =>
-        onCheckout(startedAt, acquiredAt, client),
+      return applySettings(client, settings).then(
+        () => onCheckout(startedAt, { acquiredAt, client, sessionFailed: false }),
+        (error: unknown) => {
+          onCheckout(startedAt, { acquiredAt, client, sessionFailed: true });
+          throw error;
+        },
       );
     };
     if (!callback) {
@@ -303,14 +312,14 @@ export function installDbContext(
           }
         },
         (error: unknown) => {
-          onCheckout?.(startedAt);
+          onCheckout?.(startedAt, { acquireError: error });
           throw error;
         },
       );
     }
     originalConnect((err, client, done) => {
       if (err || !client) {
-        onCheckout?.(startedAt);
+        onCheckout?.(startedAt, { acquireError: err });
         return callback(err, client, done);
       }
       applyContext(client).then(

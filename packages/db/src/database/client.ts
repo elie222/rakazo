@@ -117,25 +117,37 @@ export function createDb(
   keyPool.on("error", () => undefined);
   const instance = hostname();
   const reportKeyCheckout = saturationReporter(keyPool, keyPool.options.application_name, Date.now);
-  installDbContext(keyPool, (startedAt, acquiredAt, client) => {
+  installDbContext(keyPool, (startedAt, result) => {
     const finishedAt = performance.now();
-    const acquireMs = (acquiredAt ?? finishedAt) - startedAt;
-    const details = {
-      "db.pool.instance": instance,
-      "db.pool.acquire_ms": Math.round(acquireMs),
-    };
     const waitMs = finishedAt - startedAt;
-    if (!client || acquiredAt === undefined) return reportKeyCheckout(waitMs, details);
+    if ("acquireError" in result) {
+      const { acquireError } = result;
+      const failure = isPoolCheckoutTimeout(acquireError)
+        ? "pool_timeout"
+        : acquireError instanceof Error &&
+            acquireError.message === "Connection terminated due to connection timeout"
+          ? "connect_timeout"
+          : "acquire";
+      return reportKeyCheckout(waitMs, {
+        "db.pool.instance": instance,
+        "db.pool.acquire_ms": Math.round(waitMs),
+        "db.pool.failure": failure,
+      });
+    }
 
+    const { acquiredAt, client, sessionFailed } = result;
+    const acquireMs = acquiredAt - startedAt;
     const openingStartedAt = opening.get(client);
     opening.delete(client);
     const connectMs = openingStartedAt === undefined ? 0 : acquiredAt - openingStartedAt;
     reportKeyCheckout(waitMs, {
-      ...details,
+      "db.pool.instance": instance,
+      "db.pool.acquire_ms": Math.round(acquireMs),
       "db.pool.connection": openingStartedAt === undefined ? "reused" : "new",
       "db.pool.queue_ms": Math.round(Math.max(0, acquireMs - connectMs)),
       "db.pool.connect_ms": Math.round(connectMs),
       "db.pool.session_ms": Math.round(finishedAt - acquiredAt),
+      ...(sessionFailed && { "db.pool.failure": "session" }),
     });
   });
   const end = pool.end.bind(pool) as () => Promise<void>;
