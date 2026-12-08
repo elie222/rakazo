@@ -14,13 +14,13 @@ import {
   Text,
   View,
 } from "react-native";
-import { LoadFailure } from "../components/ui/load-failure";
-import { useSpaceChanges } from "../lib/api/roster-signals";
-import { errorText } from "../lib/api/user-error";
-import { useSideInsets } from "../lib/layout/side-insets";
-import { native, useThemedStyles } from "../lib/native/native";
-import { refreshRpcQueries, rpcQuery, useSave } from "../lib/query/query";
-import { useScreenQuery } from "../lib/query/screen-query";
+import { LoadFailure } from "../../components/ui/load-failure";
+import { useSpaceChanges } from "../../lib/api/roster-signals";
+import { errorText } from "../../lib/api/user-error";
+import { useSideInsets } from "../../lib/layout/side-insets";
+import { native, useThemedStyles } from "../../lib/native/native";
+import { refreshRpcQueries, rpcQuery, useSave } from "../../lib/query/query";
+import { useScreenQuery } from "../../lib/query/screen-query";
 
 function startOfDay(date: Date): Date {
   return new Date(date.getFullYear(), date.getMonth(), date.getDate());

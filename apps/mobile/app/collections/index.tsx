@@ -13,15 +13,15 @@ import {
   Text,
   View,
 } from "react-native";
-import { NativeSymbol } from "../components/native/native-symbol";
-import { LoadFailure } from "../components/ui/load-failure";
-import { useSpaceChanges } from "../lib/api/roster-signals";
-import { errorText } from "../lib/api/user-error";
-import { useSideInsets } from "../lib/layout/side-insets";
-import { native, useThemedStyles } from "../lib/native/native";
-import { useScreenHeader } from "../lib/navigation/screen-header";
-import { refreshRpcQueries, rpcQuery, useSave } from "../lib/query/query";
-import { useScreenQuery } from "../lib/query/screen-query";
+import { NativeSymbol } from "../../components/native/native-symbol";
+import { LoadFailure } from "../../components/ui/load-failure";
+import { useSpaceChanges } from "../../lib/api/roster-signals";
+import { errorText } from "../../lib/api/user-error";
+import { useSideInsets } from "../../lib/layout/side-insets";
+import { native, useThemedStyles } from "../../lib/native/native";
+import { useScreenHeader } from "../../lib/navigation/screen-header";
+import { refreshRpcQueries, rpcQuery, useSave } from "../../lib/query/query";
+import { useScreenQuery } from "../../lib/query/screen-query";
 
 function recordTitle(fields: readonly CollectionField[], record: CollectionRecord): string {
   const primary = fields.find((f) => f.primary);
