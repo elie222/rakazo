@@ -550,6 +550,7 @@ describe("reconcileStuckWork", () => {
       botId: "bot-1",
       threadId: "thread-1",
       groupId: "group-1",
+      attention: false,
     });
   });
 

@@ -443,7 +443,8 @@ async function expireOne(
   if (expired.continuationRunId) await wakeRun(deps.jobs, expired.continuationRunId);
   // Expiring the run comes first: a slow mute lookup must not hold a secret-holding wait open.
   // Only a run that asked the member to act bypasses their mute; a queued run is ordinary news.
-  const hears = await noticesEnabled(deps.prisma, run, run.status !== "queued");
+  const ownerAttention = run.status !== "queued";
+  const hears = await noticesEnabled(deps.prisma, run, ownerAttention);
   if (!hears) return;
   const stopped = stuckWorkStoppedNotification(run.status, run.bot.name);
   const message = {
@@ -452,6 +453,7 @@ async function expireOne(
     body: stopped.body,
     botId: run.botId,
     threadId: run.threadId,
+    ...(ownerAttention ? {} : { attention: false }),
   };
   publishChatAlert(
     deps.events,
