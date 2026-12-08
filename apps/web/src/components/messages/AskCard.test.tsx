@@ -14,12 +14,6 @@ import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-vi.mock("@lingui/react/macro", () => ({
-  Trans: ({ children }: { children: ReactNode }) => children,
-  useLingui: () => ({
-    t: (parts: TemplateStringsArray, ...values: unknown[]) => String.raw(parts, ...values),
-  }),
-}));
 const favicon = vi.hoisted(() => ({ icon: null as string | null, asked: [] as string[] }));
 vi.mock("@rakazo/chat-ui/web", () => ({
   ChatMarkdown: ({ children }: { children: ReactNode }) => <span>{children}</span>,
@@ -392,14 +386,14 @@ it("keeps an accepted question choice answered until the block updates", async (
   await act(async () => button("AParis")!.click());
 
   expect(onAnswer).toHaveBeenCalledWith("paris");
-  expect(container.querySelector(".sr-only")?.textContent).toBe("Answered");
-  expect(button("AParis")!.getAttribute("aria-pressed")).toBe("true");
-  expect(button("BLondon")!.disabled).toBe(true);
+  expect(container.querySelector(".sr-only")?.textContent).toBe("Your answer");
+  expect(button("AParisYour answer")!.getAttribute("aria-pressed")).toBe("true");
+  expect(button("BLondon")).toBeUndefined();
   expect(container.querySelector(".text-destructive")).toBeNull();
 
   await render({ ...block, status: "answered", answer: "london" });
-  expect(button("BLondon")!.getAttribute("aria-pressed")).toBe("true");
-  expect(button("AParis")!.getAttribute("aria-pressed")).toBe("false");
+  expect(button("BLondonYour answer")!.getAttribute("aria-pressed")).toBe("true");
+  expect(button("AParis")).toBeUndefined();
 });
 
 it("opens the agent import from a first bot's opening question instead of answering", async () => {
@@ -442,7 +436,7 @@ it("opens the agent import from a first bot's opening question instead of answer
   expect(button("AParis")).toBeDefined();
 });
 
-it("announces an answered question's state and marks only the chosen option", async () => {
+it("keeps only the chosen option of an answered question, labelled as the answer", async () => {
   await render({
     kind: "ask",
     text: "Which city?",
@@ -453,9 +447,9 @@ it("announces an answered question's state and marks only the chosen option", as
       { id: "london", label: "London" },
     ],
   });
-  expect(container.querySelector(".sr-only")?.textContent).toBe("Answered");
-  expect(button("AParis")!.getAttribute("aria-pressed")).toBe("false");
-  expect(button("BLondon")!.getAttribute("aria-pressed")).toBe("true");
+  expect(container.querySelector(".sr-only")?.textContent).toBe("Your answer");
+  expect(button("AParis")).toBeUndefined();
+  expect(button("BLondonYour answer")!.getAttribute("aria-pressed")).toBe("true");
 });
 
 it("announces an expired question as expired with no option chosen", async () => {
@@ -488,7 +482,7 @@ it("leaves an unanswered question's options as plain actions", async () => {
   expect(container.querySelector(".sr-only")).toBeNull();
 });
 
-it("dims a closed question's options without a status line", async () => {
+it("announces a pending question nobody can answer any more as dismissed", async () => {
   await act(async () =>
     root.render(
       <AskCard
@@ -505,6 +499,7 @@ it("dims a closed question's options without a status line", async () => {
       />,
     ),
   );
+  expect(container.querySelector(".sr-only")?.textContent).toBe("Dismissed");
   expect(button("AParis")!.disabled).toBe(true);
   expect(container.textContent).not.toContain("No longer active");
 });
@@ -911,7 +906,7 @@ it("leaves a typed reply in its message and marks a sent draft", async () => {
   expect(container.textContent).toContain("Sent");
 });
 
-it("dims the options a typed answer did not match", async () => {
+it("dims every option of a question closed without a choice, a typed answer included", async () => {
   await render({
     kind: "ask",
     text: "Which city?",
@@ -926,6 +921,7 @@ it("dims the options a typed answer did not match", async () => {
   expect(container.textContent).not.toContain("Paris");
   expect(button("ABerlin")!.getAttribute("aria-pressed")).toBe("false");
   expect(button("BSeoul")!.getAttribute("aria-pressed")).toBe("false");
+  expect(container.querySelector(".sr-only")?.textContent).toBe("Answered");
 
   await render({
     kind: "ask",
@@ -935,7 +931,7 @@ it("dims the options a typed answer did not match", async () => {
     actions: [{ id: "seoul", label: "Seoul" }],
   });
   expect(container.querySelector('[data-testid="ask-answer"]')).toBeNull();
-  expect(button("ASeoul")!.getAttribute("aria-pressed")).toBe("true");
+  expect(button("ASeoulYour answer")!.getAttribute("aria-pressed")).toBe("true");
 });
 
 it("undoes a settings change from chat while it still holds", async () => {

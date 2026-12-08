@@ -24,6 +24,11 @@ shape NamedUsage
   options: LabeledChoice[]
   models: UsageLine[]
 
+shape UsageHistoryPoint
+  line: UsageLine
+  height: number
+  unknown: bool
+
 shape UsageReport
   selection: string
   loaded: bool
@@ -36,7 +41,7 @@ shape UsageReport
   modelOptions: UsageModelRef[]
   models: UsageModelLine[]
   routines: UsageLine[]
-  history: UsageLine[]
+  history: UsageHistoryPoint[]
 
 shape AllowanceWindow
   key: string
@@ -47,4 +52,5 @@ shape AllowanceWindow
 shape ModelAllowance
   key: string
   title: string
+  label: string
   windows: AllowanceWindow[]

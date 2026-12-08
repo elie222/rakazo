@@ -11,8 +11,8 @@
 
 Rakazo is an open source, self-hosted alternative to Grok Bot.
 
-Persistent AI teammates with their own memory, routines, apps, and computer. Run it on your own
-machine, with your own model.
+Give each AI bot a job. Each one has its own memory, routines, apps, and computer. Run it on your
+own machine, with the model you choose.
 
 Use it on the [web](https://app.rakazo.com), [desktop](https://rakazo.com/download/), [iPhone](https://apps.apple.com/app/rakazo/id6801531099), and
 [Android](https://play.google.com/store/apps/details?id=com.rakazo.app).
@@ -130,6 +130,12 @@ For an agent-assisted install, use [SETUP_PROMPT.md](./SETUP_PROMPT.md).
 
 ## Run on a server
 
+Choose a one-click deployment option.
+
+- [Deploy on DigitalOcean](https://marketplace.digitalocean.com/apps/rakazo?refcode=de7fd0239eb7&action=deploy) (referral link)
+- [Deploy on Railway](https://railway.com/new/template/rakazo-template) ([setup guide](./infra/railway/README.md))
+- [Deploy on Render](https://render.com/deploy?repo=https://github.com/elie222/rakazo) ([setup guide](./infra/render/README.md))
+
 Bots stay on when the backend runs on a server. Use the same installer on a VPS with 2 vCPUs and
 4 GB of RAM, then connect from the desktop app, the mobile app, or a browser.
 
@@ -142,9 +148,6 @@ bash install-images.sh
 Put HTTPS in front of port 5173; [docs/self-host-production.md](./docs/self-host-production.md#public-single-vm-deployment)
 covers the Caddy setup and host hardening. In the desktop app choose **Existing instance** and enter
 the `https://` address.
-
-Or [deploy on Railway](https://railway.com/new/template/rakazo-template) ([setup guide](./infra/railway/README.md))
-or [deploy to Render](https://render.com/deploy?repo=https://github.com/elie222/rakazo) ([setup guide](./infra/render/README.md)).
 
 ## Local development (source checkout)
 
@@ -289,7 +292,12 @@ instance. The Docker stack keeps running after the app quits; the Docker-free se
 **Quit and Stop Bots** in the application menu stops the managed stack and quits; switching to
 another server also stops it.
 
-On Linux the desktop app ships as an AppImage, which needs FUSE 2 (`libfuse.so.2`). Distributions
+On Linux x64, [download the AppImage](https://rakazo.com/download/). It can connect to Rakazo Cloud,
+connect to an existing Rakazo server, or run a server on this computer. If you already use Snap,
+Rakazo is also available in the [Snap Store](https://snapcraft.io/rakazo) for connecting to Rakazo
+Cloud or an existing server.
+
+The AppImage needs FUSE 2 (`libfuse.so.2`). Distributions
 that only include FUSE 3, such as Fedora Silverblue or Ubuntu 24.04, show
 `dlopen(): error loading libfuse.so.2`. Install the FUSE 2 library (`fuse-libs` on Fedora,
 `libfuse2t64` on Ubuntu 24.04, `libfuse2` on older Ubuntu and Debian), or run the AppImage without

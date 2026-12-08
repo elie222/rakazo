@@ -29,6 +29,8 @@ export const PluginPreviewMcpServerSchema = z.object({
   transport: z.enum(["streamable_http", "sse"]),
   endpoint: z.string(),
   staticHeaderKeys: z.array(z.string()),
+  oauthClientRequired: z.boolean().optional(),
+  oauthAuthorizationServer: z.string().url().optional(),
 });
 export const PluginPreviewSkippedSchema = z.object({
   kind: z.enum([
@@ -103,7 +105,8 @@ export const INTEGRATION_CLAIMS_PATH = "/api/v1/integration-claims";
 /** Opened from the email that proves a claimant reads mail at the app's domain. */
 export const INTEGRATION_CLAIM_CONFIRM_PATH = "/api/v1/integration-claims/confirm";
 export const SUBMIT_PLUGIN_URL = "https://rakazo.com/plugins/submit/";
-export const integrationPageUrl = (slug: string) => `https://rakazo.com/integrations/${slug}/`;
+export const INTEGRATIONS_DIRECTORY_URL = "https://rakazo.com/integrations/";
+export const integrationPageUrl = (slug: string) => `${INTEGRATIONS_DIRECTORY_URL}${slug}/`;
 
 /** People type a bare domain like `acme.com`, so a URL without a scheme gets `https://`. */
 const HttpsUrlSchema = z
@@ -131,6 +134,7 @@ export const PluginSubmissionPreviewSchema = z.object({
   name: SubmissionNameSchema,
   description: SubmissionDescriptionSchema.nullable(),
   website: HttpsUrlSchema.nullable(),
+  logo: HttpsUrlSchema.nullable().optional(),
 });
 
 export const PluginSubmissionInputSchema = z.object({

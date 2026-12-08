@@ -3,17 +3,14 @@ import { deferred } from "@rakazo/core/test-async";
 import type { AppendEventInput, Prisma } from "@rakazo/db";
 import { appendEventInTransaction } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
-import type * as ComputerLifecycleModule from "../../computers/computer-lifecycle.js";
 import type { RemoteConnectorDependencies } from "../../integrations/installed-connectors.js";
 import { InstalledConnectorProvider } from "../../integrations/installed-connectors.js";
 import { createRunExecutor } from "./executor.js";
+import { executorDeps, fakeRuntime } from "./executor.test-support.js";
 
-vi.mock("../../computers/computer-lifecycle.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof ComputerLifecycleModule>()),
-  acquireComputerExecutionLease: async () => null,
-  waitForRunComputerLease: async () => null,
-  provisionComputer: async () => ({ id: "computer-1", kind: "desktop" }),
-}));
+vi.mock("../../computers/computer-lifecycle.js", async (importOriginal) =>
+  (await import("./executor.test-support.js")).fakeComputerLifecycle(importOriginal),
+);
 
 const publicResolver = async () => [{ address: "203.0.113.10", family: 4 as const }];
 
@@ -240,6 +237,7 @@ async function executorHarness(server: ReturnType<typeof statefulMcpServer>) {
         defaultModelId: "fixture-model",
       })),
     },
+    spacePolicy: { findUnique: async () => null },
     taughtSkill: { findMany: vi.fn(async () => []) },
     vaultCredential: { findMany: vi.fn(async () => []) },
     agentSkill: { findMany: vi.fn(async () => []) },
@@ -288,35 +286,29 @@ async function executorHarness(server: ReturnType<typeof statefulMcpServer>) {
     run.leaseOwner = null;
     return { continuationRunId: null };
   });
-  const executor = createRunExecutor({
-    deploymentModelKey: "fixture-model-key",
-    prisma,
-    connector,
-    runtime: {
-      describe: () => ({ capabilities: { scripted: false } }),
-      run: runtimeRun,
-    },
-    sandbox: {
-      describe: () => ({ capabilities: { graphical: false } }),
-      writeFile: vi.fn(async () => undefined),
-      async *exportWorkspace() {
-        yield* [];
+  const executor = createRunExecutor(
+    executorDeps({
+      deploymentModelKey: "fixture-model-key",
+      prisma,
+      connector,
+      runtime: fakeRuntime(runtimeRun),
+      sandbox: {
+        describe: () => ({ capabilities: { graphical: false } }),
+        writeFile: vi.fn(async () => undefined),
+        async *exportWorkspace() {
+          yield* [];
+        },
       },
-    },
-    home: { commit: vi.fn(async () => "fixture-revision") },
-    memory: { read: async () => ({ documents: [] }) },
-    memoryProviders: { resolve: async () => null },
-    events: {
-      append: vi.fn(async (event: AppendEventInput) =>
-        appendEventInTransaction(prisma as unknown as Prisma.TransactionClient, event),
-      ),
-      finalizeRun,
-      pauseRunForInput,
-      notify: vi.fn(async () => undefined),
-    },
-    jobs: { enqueue: vi.fn(async () => undefined) },
-    secrets: [],
-  } as unknown as Parameters<typeof createRunExecutor>[0]);
+      events: {
+        append: vi.fn(async (event: AppendEventInput) =>
+          appendEventInTransaction(prisma as unknown as Prisma.TransactionClient, event),
+        ),
+        finalizeRun,
+        pauseRunForInput,
+        notify: vi.fn(async () => undefined),
+      },
+    }),
+  );
   return {
     executor,
     run,

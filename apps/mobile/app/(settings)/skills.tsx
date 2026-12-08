@@ -73,7 +73,7 @@ export default function SkillsScreen() {
 
   const installed = new Set(installs.map((row) => row.source));
   const packs = skillPacks(entries, query);
-  const skillSets = installs.filter((install) => pluginSkillCount(install) > 0);
+  const skillSets = installs.filter((install) => pluginSkillCount(install) !== 0);
   const openSkills = (params: PluginParams) =>
     router.push({ pathname: "/plugin", params: { ...params, skillsOnly: "1" } });
   function setParams(install: CapabilityInstall): PluginParams {
@@ -190,11 +190,13 @@ export default function SkillsScreen() {
                     <Text numberOfLines={1} style={styles.title}>
                       {params.name}
                     </Text>
-                    <Text numberOfLines={1} style={styles.secondary}>
-                      {install.organization
-                        ? t`Organization`
-                        : t`${plural(count, { one: "# skill", other: "# skills" })}`}
-                    </Text>
+                    {install.organization || count !== null ? (
+                      <Text numberOfLines={1} style={styles.secondary}>
+                        {install.organization
+                          ? t`Organization`
+                          : t`${plural(count ?? 0, { one: "# skill", other: "# skills" })}`}
+                      </Text>
+                    ) : null}
                   </View>
                   <Chevron />
                 </Pressable>

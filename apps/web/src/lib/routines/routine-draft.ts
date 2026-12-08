@@ -1,9 +1,19 @@
 import { t } from "@lingui/core/macro";
-import type { Routine, RoutineWatch, RoutineWatchInput } from "@rakazo/contracts";
+import type {
+  Routine,
+  RoutineEventFilters,
+  RoutineEventTrigger,
+  RoutineEventWhere,
+  RoutineWatch,
+  RoutineWatchInput,
+} from "@rakazo/contracts";
 import {
   McpRoutineEventSchema,
+  ROUTINE_EVENT_CONTAINS_MAX,
+  ROUTINE_EVENT_PHRASE_MAX_LENGTH,
   ROUTINE_WATCH_DEFAULT_MINUTES,
   RoutineWatchSchema,
+  routineEventTriggers,
 } from "@rakazo/contracts";
 import type { RoutineDraft } from "@rakazo/core";
 import {
@@ -12,6 +22,7 @@ import {
   routineEventTriggered,
   routineNeedsOneShotArm,
 } from "@rakazo/core";
+import { buildRoutineEventFilters } from "@rakazo/core/routine-presets";
 import { modelOptionKey } from "../models/model-catalog";
 
 /** Core's `ROUTINE_DEFAULT_NAME` and `ROUTINE_DEFAULT_PROMPT`, translated. */
@@ -34,6 +45,12 @@ export type RoutineDraftState = RoutineDraft & {
   webhookEnabled: boolean;
   githubEnabled: boolean;
   messageProvider: string | null;
+  /** Each trigger's comma-separated words or phrases; see Routine.eventFilters. */
+  eventContains: Partial<Record<RoutineEventTrigger, string>>;
+  /** The conditions the draft was opened with, kept whole while a field is untouched. */
+  savedEventFilters: RoutineEventFilters;
+  /** Each trigger's field conditions; set in chat, removed here. */
+  eventWhere: Partial<Record<RoutineEventTrigger, RoutineEventWhere>>;
   runAtLocal: string;
   /** Empty runs this routine on the bot's model. */
   modelKey: string;
@@ -48,6 +65,49 @@ export type RoutineDraftState = RoutineDraft & {
 /** Whether outside events start it (webhook, Git, chat app or email), so it can't use the computer. */
 export function routineDraftEventTriggered(draft: RoutineDraftState): boolean {
   return routineEventTriggered(draft);
+}
+
+/** Which of the draft's triggers can carry a condition; a watch needs tracked fields. */
+export function draftEventTriggers(
+  draft: Pick<
+    RoutineDraftState,
+    "webhookEnabled" | "githubEnabled" | "messageProvider" | "emailSenders" | "watch"
+  >,
+) {
+  const track = draft.watch?.track
+    .split(",")
+    .map((field) => field.trim())
+    .filter(Boolean);
+  return routineEventTriggers({
+    ...draft,
+    watch: draft.watch && { kind: draft.watch.kind, track },
+  });
+}
+
+export function eventFiltersFromDraft(
+  draft: Pick<
+    RoutineDraftState,
+    | "eventContains"
+    | "savedEventFilters"
+    | "eventWhere"
+    | "webhookEnabled"
+    | "githubEnabled"
+    | "messageProvider"
+    | "emailSenders"
+    | "watch"
+  >,
+): { filters: RoutineEventFilters; edited: boolean } | { error: string } {
+  const result = buildRoutineEventFilters({
+    active: draftEventTriggers(draft),
+    saved: draft.savedEventFilters,
+    text: draft.eventContains,
+    fields: draft.eventWhere,
+  });
+  return "invalidPhrases" in result
+    ? {
+        error: t`Use up to ${ROUTINE_EVENT_CONTAINS_MAX} words or phrases of at most ${ROUTINE_EVENT_PHRASE_MAX_LENGTH} characters each.`,
+      }
+    : result;
 }
 
 /** The change trigger as the editor holds it: free text until saved. */
@@ -165,6 +225,9 @@ export function emptyRoutineDraftState(): RoutineDraftState {
     webhookEnabled: false,
     githubEnabled: false,
     messageProvider: null,
+    eventContains: {},
+    savedEventFilters: {},
+    eventWhere: {},
     runAtLocal: "",
     modelKey: "",
     thinkingLevel: "",
@@ -180,6 +243,9 @@ export function draftStateFromRoutine(routine: Routine): RoutineDraftState {
     webhookEnabled: routine.webhookEnabled,
     githubEnabled: routine.githubEnabled,
     messageProvider: routine.messageProvider,
+    eventContains: {},
+    savedEventFilters: routine.eventFilters,
+    eventWhere: {},
     runAtLocal: routineNeedsOneShotArm(routine, routine.crons) ? defaultArmRunAtLocal() : "",
     modelKey:
       routine.modelProvider && routine.modelId

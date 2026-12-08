@@ -1,5 +1,4 @@
 // @vitest-environment jsdom
-import type { ReactNode } from "react";
 import { act, StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -11,13 +10,6 @@ vi.mock("../../lib/query/rpc", () => ({ rpc: api }));
 const connectMcpEndpoint = vi.hoisted(() => vi.fn());
 
 vi.mock("../../lib/integrations/mcp-connect", () => ({ connectMcpEndpoint }));
-vi.mock("@lingui/react/macro", () => ({
-  Trans: ({ children }: { children: ReactNode }) => children,
-  useLingui: () => ({
-    t: (parts: TemplateStringsArray, ...values: unknown[]) =>
-      parts.reduce((text, part, i) => text + (i ? String(values[i - 1]) : "") + part, ""),
-  }),
-}));
 
 let host: HTMLDivElement;
 let root: ReturnType<typeof createRoot>;

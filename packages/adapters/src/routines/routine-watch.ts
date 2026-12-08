@@ -21,16 +21,20 @@ import {
   connectorKindFromToolName,
   connectorToolApprovalIdentity,
   isAbandonedRequest,
+  isAbortError,
+  isTimeoutError,
   redactSecrets,
   watchToolRefusal,
 } from "@rakazo/core";
 import type { ComputerMode, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
+  allowedConnections,
   appendEventInTransaction,
   connectionListIn,
   createThreadMessageInTransaction,
   JsonColumnMismatchError,
   listApprovalRules,
+  PRIVATE_CHAT_COMPUTER_OFF,
   parseComputerMode,
   reportJsonColumnOnce,
 } from "@rakazo/db";
@@ -57,6 +61,7 @@ import { fetchSafeHttpRequest } from "../web/web-ssrf.js";
 import { endWatchPastItsEnd } from "./routine-end.js";
 import type { RoutineMcpEventBatch, RoutineMcpEvents } from "./routine-mcp-watch.js";
 import { checkRoutineMcpWatch, storedMcpWatchState } from "./routine-mcp-watch.js";
+import { storedRoutineFilter } from "./routine-triggers.js";
 import {
   ROUTINE_WATCH_NOTE_START,
   routineMcpEventNote,
@@ -133,6 +138,8 @@ export type RoutineWatchTarget = {
   timezone?: string | null;
   watch: unknown;
   watchState: unknown;
+  /** Its conditions by trigger; the watch's narrows which changes start it. */
+  eventFilters?: unknown;
 };
 
 export type RoutineWatchOutcome = {
@@ -196,8 +203,9 @@ export async function checkRoutineWatch(
 ): Promise<RoutineWatchOutcome> {
   const watch = parseRoutineWatch(routine.watch);
   if (!watch) throw new RoutineWatchError("The change trigger's settings are not valid.");
+  const filter = watchFilter(routine);
   if (watch.kind === "mcp")
-    return checkRoutineMcpWatch(deps.mcpEvents, routine, watch.mcpEvent, now);
+    return checkRoutineMcpWatch(deps.mcpEvents, routine, watch.mcpEvent, now, filter);
   const previous = parseRoutineWatchState(routine.watchState);
   const reading =
     watch.kind === "http"
@@ -205,7 +213,17 @@ export async function checkRoutineWatch(
       : watch.kind === "tool"
         ? await readTool(deps, routine, watch, now)
         : await readComputer(deps, routine, watch);
-  return compareReading(previous, reading, now);
+  return compareReading(previous, reading, now, filter);
+}
+
+/** The watch's condition; one that cannot be read pauses the routine rather than being skipped. */
+function watchFilter(routine: RoutineWatchTarget) {
+  try {
+    return storedRoutineFilter(routine, "watch");
+  } catch (error) {
+    if (!(error instanceof JsonColumnMismatchError)) throw error;
+    throw new RoutineWatchError("The routine's conditions cannot be read.");
+  }
 }
 
 /** A structured public GET, never a shell command or an authenticated server session. */
@@ -331,7 +349,8 @@ async function toolContext(
       status: true,
     },
   });
-  return { ...context(routine), ...connectedContext(selectRunConnections(rows, [])) };
+  const allowed = await allowedConnections(prisma, routine.spaceId, rows);
+  return { ...context(routine), ...connectedContext(selectRunConnections(allowed, [])) };
 }
 
 // Lists every file under each path as "path<TAB>size<TAB>mtime". A path that
@@ -420,10 +439,7 @@ async function readComputer(
       }),
     );
   } catch (error) {
-    if (
-      error instanceof ComputerBusyError ||
-      (error instanceof Error && ["AbortError", "TimeoutError"].includes(error.name))
-    ) {
+    if (error instanceof ComputerBusyError || isAbortError(error) || isTimeoutError(error)) {
       throw new RoutineWatchRetry();
     }
     throw new RoutineWatchError(`Could not start the bot's computer: ${errorText(error)}`);
@@ -585,7 +601,11 @@ async function readTool(
   if (!resolved) {
     throw new RoutineWatchToolFailure(`No connected integration has a tool named ${toolName}.`);
   }
-  const approval = connectorToolApprovalIdentity(resolved.tool.name, resolved.tool.route);
+  const approval = connectorToolApprovalIdentity(
+    resolved.tool.name,
+    resolved.tool.route,
+    resolved.tool.previousName,
+  );
   const refusal = watchToolRefusal({
     toolName: approval.name,
     toolAliases: approval.aliases,
@@ -633,6 +653,7 @@ export type RoutineWatchTickDeps = RoutineWatchDeps & {
 };
 
 type TickRoutine = RoutineWatchTarget & {
+  memberUserId?: string | null;
   name: string;
   threadId?: string | null;
   endsAt?: Date | null;
@@ -659,7 +680,7 @@ export function routineTaskInstructions(taskPrompt: string): string {
 export async function tickRoutineWatch(
   deps: RoutineWatchTickDeps,
   routine: TickRoutine,
-  target: { threadId: string; botId: string },
+  target: { threadId: string; botId: string; privateChat?: boolean },
   scheduledAt: Date,
 ): Promise<RoutineWatchTick> {
   const watch = parseRoutineWatch(routine.watch);
@@ -668,6 +689,8 @@ export async function tickRoutineWatch(
   let outcome: RoutineWatchOutcome;
   try {
     if (!watch) throw new RoutineWatchError("The change trigger's settings are not valid.");
+    if (target.privateChat && (watch.kind === "files" || watch.kind === "command"))
+      throw new RoutineWatchError(PRIVATE_CHAT_COMPUTER_OFF);
     outcome = await checkRoutineWatch(deps, routine, now);
   } catch (error) {
     const corruptState = watch?.kind === "mcp" && error instanceof JsonColumnMismatchError;

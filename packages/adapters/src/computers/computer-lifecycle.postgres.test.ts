@@ -22,6 +22,7 @@ import {
   waitForRunComputerLease,
 } from "./computer-lifecycle.js";
 import {
+  hasComputerRepairConflict,
   performComputerUpdate,
   queueComputerUpdate,
   reconcileComputerUpdates,
@@ -510,6 +511,29 @@ describePostgres("Team Computer takeover recovery (PostgreSQL)", () => {
       await prisma.run.update({ where: { id: run.id }, data: { status: "cancelled" } });
       await prisma.computer.update({ where: { id: computerId }, data: { maintenanceId: null } });
       await rm(dataDir, { recursive: true, force: true });
+    }
+  });
+
+  it("reports a reset conflict when a run waits for input without a lease", async () => {
+    const { spaceId, botId, threadId, userId } = identity;
+    const task = await prisma.task.create({
+      data: { spaceId, botId, threadId, userId, prompt: "fixture", status: "running" },
+    });
+    try {
+      await prisma.run.create({
+        data: {
+          spaceId,
+          botId,
+          threadId,
+          userId,
+          taskId: task.id,
+          status: "waiting_input",
+          trigger: "user",
+        },
+      });
+      await expect(hasComputerRepairConflict(prisma, computerId, botId, false)).resolves.toBe(true);
+    } finally {
+      await prisma.task.delete({ where: { id: task.id } });
     }
   });
 

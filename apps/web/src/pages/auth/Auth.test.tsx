@@ -12,15 +12,6 @@ import { usePasskeysSupported } from "../../lib/auth/passkeys";
 import { clearSpaceSelection } from "../../lib/query/rpc";
 import { AuthPage } from "./Auth";
 
-vi.mock("@lingui/react/macro", () => ({
-  useLingui: () => ({
-    t: (strings: TemplateStringsArray | { message: string }, ...values: unknown[]) =>
-      "message" in strings
-        ? strings.message
-        : strings.reduce((text, part, index) => text + part + (values[index] ?? ""), ""),
-  }),
-  Trans: ({ children }: { children: ReactNode }) => children,
-}));
 vi.mock("@rakazo/ui-web", () => ({
   Button: ({
     children,

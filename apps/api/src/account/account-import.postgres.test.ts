@@ -255,11 +255,16 @@ function sourceRecords(): AccountExportRecord[] {
       active: true,
       notify: true,
       inChat: false,
-      messageProvider: null,
+      messageProvider: "slack",
+      eventFilters: {
+        chat: { contains: ["invoice"] },
+        webhook: { contains: ["deploy"] },
+        watch: { where: { status: ["urgent"] } },
+      },
       modelProvider: null,
       modelId: null,
       thinkingLevel: null,
-      watch: null,
+      watch: { kind: "tool", tool: "list_tickets", args: {}, track: ["id", "status"] },
       endsAt: null,
       createdAt: at,
     },
@@ -564,9 +569,25 @@ describePostgres("account import (PostgreSQL)", () => {
     expect(
       await system.routine.findFirstOrThrow({
         where: { spaceId },
-        select: { active: true, nextRunAt: true, threadId: true, botId: true },
+        select: {
+          active: true,
+          nextRunAt: true,
+          threadId: true,
+          botId: true,
+          messageProvider: true,
+          eventFilters: true,
+        },
       }),
-    ).toEqual({ active: false, nextRunAt: null, threadId: thread.id, botId: child.id });
+    ).toEqual({
+      active: false,
+      nextRunAt: null,
+      threadId: thread.id,
+      botId: child.id,
+      // The chat trigger and the watch come over with their conditions; the webhook it had stays
+      // behind with its own.
+      messageProvider: "slack",
+      eventFilters: { chat: { contains: ["invoice"] }, watch: { where: { status: ["urgent"] } } },
+    });
     expect(await system.agentSkill.findFirstOrThrow({ where: { spaceId } })).toMatchObject({
       name: "triage",
       source: "user",
@@ -582,6 +603,29 @@ describePostgres("account import (PostgreSQL)", () => {
       createdByUserId: userId,
     });
     expect(board.tickets[0]!.comments[0]).toMatchObject({ authorUserId: userId, body: "On it" });
+  });
+
+  it("keeps a private bot private, an archived one too, and an older archive's bot shared", async () => {
+    const records = sourceRecords().map((record) =>
+      record.type !== "bot"
+        ? record
+        : record.id === "src-bot-child"
+          ? { ...record, conversationMode: "private" as const }
+          : { ...record, archivedAt: at, conversationMode: "private" as const },
+    );
+    const result = await runImport(archive(records));
+    const bots = await system.bot.findMany({ where: { spaceId: result.spaces[0]!.id } });
+    const mode = (name: string) => {
+      const bot = bots.find((row) => row.name === name)!;
+      return [bot.conversationMode, bot.archivedAt !== null];
+    };
+    expect(mode("Scout")).toEqual(["private", false]);
+    expect(mode("Chief")).toEqual(["private", true]);
+
+    // The fixture's records carry no mode, as an archive from before private chats.
+    const older = await runImport(archive());
+    const olderBots = await system.bot.findMany({ where: { spaceId: older.spaces[0]!.id } });
+    expect(olderBots.map((bot) => bot.conversationMode)).toEqual(["shared", "shared"]);
   });
 
   it("imports the same archive twice as two independent copies", async () => {

@@ -1,7 +1,4 @@
-import { lstat, mkdir } from "node:fs/promises";
-import { homedir } from "node:os";
-import { join } from "node:path";
-import { isPrivateDirectory } from "../../../cli-models/cli-process.js";
+import { privateProfile } from "../../../cli-models/cli-process.js";
 import type { AcpAgentDescriptor } from "../../../runtime/acp/acp-agent.js";
 import { ANTIGRAVITY_CLI_PROVIDER_ID } from "./provider-id.js";
 
@@ -21,17 +18,7 @@ export const antigravityAgent: AcpAgentDescriptor = {
     "The Antigravity CLI is not installed on this server. Install it for the user that runs the Rakazo worker.",
   signIn: `Run \`agy acp --gemini-dir "$HOME/${PROFILE_DIRECTORY}" --login\` as the user that runs the Rakazo worker.`,
   async launch({ env }) {
-    const profile = join(homedir(), PROFILE_DIRECTORY);
-    try {
-      await mkdir(profile, { mode: 0o700 });
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
-    }
-    if (!isPrivateDirectory(await lstat(profile))) {
-      throw new Error(
-        `Make ${PROFILE_DIRECTORY} in the Rakazo worker's home a private directory before using Antigravity.`,
-      );
-    }
+    const profile = await privateProfile(PROFILE_DIRECTORY, "Antigravity");
     // The CLI advertises HTTP MCP support only with a process per session.
     return { args: ["acp", "--gemini-dir", profile, "--process-per-session"], env };
   },

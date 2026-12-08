@@ -17,6 +17,8 @@ import {
 import type { Prisma } from "@rakazo/db";
 import {
   accountDeactivated,
+  assertBotChatOpen,
+  isPrivateBot,
   isUniqueViolation,
   SpaceDeletionInProgressError,
   spaceTakesWork,
@@ -32,7 +34,7 @@ import {
   endRoutinePastItsEnd,
   runBeforeEnd,
 } from "../../routines/routine-end.js";
-import { routineGroupThreadId } from "../../routines/routine-thread.js";
+import { routineHomeThreadId } from "../../routines/routine-thread.js";
 import {
   nextRoutineWatchAt,
   parseRoutineWatch,
@@ -142,6 +144,14 @@ function nextScheduledRunAt(
     : nextRoutineRunDateAcross(routine.crons, scheduledAt, new Date(Date.now()), routine.timezone);
 }
 
+async function isMemberChat(deps: ExecutorDeps, threadId: string): Promise<boolean> {
+  const thread = await deps.prisma.thread.findUnique({
+    where: { id: threadId },
+    select: { memberUserId: true },
+  });
+  return Boolean(thread?.memberUserId);
+}
+
 export async function wakeRoutine(deps: ExecutorDeps, routineId: string, scheduledFor: string) {
   const scheduledAt = new Date(scheduledFor);
   if (!Number.isFinite(scheduledAt.getTime())) return;
@@ -163,11 +173,7 @@ export async function wakeRoutine(deps: ExecutorDeps, routineId: string, schedul
     await endRoutinePastItsEnd(deps, routine, scheduledAt);
     return;
   }
-  if (await accountDeactivated(deps.prisma, routine.userId)) {
-    // A deactivated owner's routine skips this occurrence without running. A recurring or
-    // watching one keeps its schedule, so it runs again once the owner is back; a one-time
-    // one is spent. A watch that no longer parses keeps the default interval, so the normal
-    // path reports it once the owner is back.
+  const skipOccurrence = async () => {
     const nextRunAt =
       routine.watch == null
         ? nextScheduledRunAt(routine, scheduledAt)
@@ -181,8 +187,8 @@ export async function wakeRoutine(deps: ExecutorDeps, routineId: string, schedul
     });
     if (skipped.count && nextRunAt)
       await deps.jobs.enqueue(routineWakeupJob(routine.id, nextRunAt));
-    return;
-  }
+  };
+  if (await accountDeactivated(deps.prisma, routine.userId)) return skipOccurrence();
   const bot = await deps.prisma.bot.findUnique({
     where: { id: routine.botId },
     include: { thread: true },
@@ -196,8 +202,9 @@ export async function wakeRoutine(deps: ExecutorDeps, routineId: string, schedul
     return;
   }
   if (!bot?.thread) return;
-  const targetThreadId = await routineGroupThreadId(deps.prisma, routine, bot.id);
-  const thread = targetThreadId ? { id: targetThreadId } : bot.thread;
+  const homeThreadId = await routineHomeThreadId(deps.prisma, routine, bot);
+  if (!homeThreadId) return skipOccurrence();
+  const thread = { id: homeThreadId };
   const mcpEvent = parseRoutineWatch(routine.watch)?.mcpEvent;
   // A change trigger checks first, without a model; only news becomes a run.
   const watchTick =
@@ -206,7 +213,12 @@ export async function wakeRoutine(deps: ExecutorDeps, routineId: string, schedul
       : await tickRoutineWatch(
           { ...deps, commandRefusal: protectedComputerLifecycleRefusal },
           routine,
-          { threadId: thread.id, botId: bot.id },
+          {
+            threadId: thread.id,
+            botId: bot.id,
+            // A private bot's shared computer is off for every chat, its groups' included.
+            privateChat: isPrivateBot(bot) || (await isMemberChat(deps, thread.id)),
+          },
           scheduledAt,
         );
   if (watchTick && !watchTick.run) return;
@@ -289,6 +301,8 @@ export async function wakeRoutine(deps: ExecutorDeps, routineId: string, schedul
         where: {
           routineId: routine.id,
           userId: routine.userId,
+          // A tick waiting in a chat a mode switch hid can't be answered, so it holds no timer.
+          threadId: thread.id,
           trigger: "routine",
           status: { in: [...ACTIVE_RUN_STATUSES] },
           clientNonce: { startsWith: routineTimerNonce(routine.id, "") },
@@ -313,6 +327,8 @@ export async function wakeRoutine(deps: ExecutorDeps, routineId: string, schedul
         status: "queued",
       },
     });
+    // The bot may have switched chats since its home chat was read; the retried wakeup reads it again.
+    await assertBotChatOpen(tx, thread.id);
     const run = await tx.run.create({
       data: {
         spaceId: routine.spaceId,

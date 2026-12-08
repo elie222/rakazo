@@ -4,6 +4,7 @@ import { credentialForModel, modelDefaultThinkingLevel, modelThinkingLevels } fr
 import { thinkingLevelLabel } from "@rakazo/i18n/thinking-level";
 import {
   Button,
+  Checkbox,
   OptionSelect,
   Popover,
   PopoverContent,
@@ -141,6 +142,20 @@ export function RoutineModelSettings({
             <Trans>Run in the chat</Trans>
           </label>
         )}
+
+        {!draft.useComputer ? (
+          <label
+            htmlFor={`${fieldId}-remember-items`}
+            className="mt-5 flex items-center gap-2.5 text-body text-muted-foreground"
+          >
+            <Checkbox
+              id={`${fieldId}-remember-items`}
+              checked={Boolean(draft.rememberItems)}
+              onCheckedChange={(rememberItems) => onChange({ ...draft, rememberItems })}
+            />
+            <Trans>Remember reported and skipped items</Trans>
+          </label>
+        ) : null}
 
         {computerOffered && !draft.watch && !draft.inChat && !routineDraftEventTriggered(draft) ? (
           <label

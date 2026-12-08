@@ -24,6 +24,7 @@ const APPROVAL_EXEMPT_TOOLS = new Set([
   "open_path",
   "launch_app",
   "remember",
+  "suggest_team_learning",
   "request_takeover",
   "request_secret",
   "generate_secret",
@@ -31,6 +32,7 @@ const APPROVAL_EXEMPT_TOOLS = new Set([
   "spawn_bot",
   "schedule_create",
   "schedule_list",
+  "schedule_events",
   "schedule_update",
   "schedule_cancel",
   "list_fleet",
@@ -63,6 +65,7 @@ const OUTSIDE_RUN_SAFE_BUILTIN_TOOLS = new Set([
   "request_takeover",
   "run_subagent",
   "schedule_list",
+  "schedule_events",
   "scratchpad_list",
   "search_history",
   "skill_read",
@@ -101,6 +104,8 @@ const APPROVAL_REQUIRED_BUILTIN_TOOLS = new Set([
 const EXPLICIT_APPROVAL_BUILTIN_TOOLS = new Set([
   // Permanent: the owner sees the exact address before it is theirs for good.
   "claim_email_address",
+  // Calls a stranger in the user's name: the owner sees who, why and what it may say, every time.
+  "place_call",
   "respond_agent_connection",
   "set_child_instructions",
 ]);
@@ -307,13 +312,14 @@ const OWN_STATE_RESULT_TOOLS = new Set([
   // Only confirms what the bot itself sent.
   "send_email",
   "connect_app",
-  "attach_file",
   // Only confirms the bot's own address.
   "claim_email_address",
   "delete_email",
   "end_call",
   "feedback",
   "generate_secret",
+  // Only confirms the call was placed; what the other side said comes from read_phone_call.
+  "place_call",
   "list_fleet",
   "list_secrets",
   "message_user",
@@ -327,6 +333,7 @@ const OWN_STATE_RESULT_TOOLS = new Set([
   "save_memory",
   "save_page",
   "delete_shared_memory",
+  "suggest_team_learning",
   "schedule_cancel",
   "schedule_create",
   "schedule_list",
@@ -363,7 +370,7 @@ export function connectorReadRequiresApproval(input: {
   return input.tainted && !input.connectorTrusted;
 }
 
-const MEMORY_WRITE_TOOLS = new Set(["remember", "save_memory"]);
+const MEMORY_WRITE_TOOLS = new Set(["remember", "save_memory", "suggest_team_learning"]);
 
 /**
  * A memory or skill save is checked by the approval model in Auto once outside text entered the

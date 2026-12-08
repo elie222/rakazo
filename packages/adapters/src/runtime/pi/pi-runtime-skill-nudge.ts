@@ -6,7 +6,7 @@ export function skillNudgeMessage() {
   return { role: "user" as const, content: SKILL_NUDGE_PROMPT, timestamp: Date.now() };
 }
 
-export type SkillNudgeState = {
+type SkillNudgeState = {
   toolCallsSinceSkill: number;
   nudgesSent: number;
 };

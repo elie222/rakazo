@@ -10,7 +10,7 @@ import { clampCatalogThinkingLevel } from "@rakazo/core";
 import * as Clipboard from "expo-clipboard";
 import type { RefObject } from "react";
 import { useCallback, useRef, useState } from "react";
-import { Linking } from "react-native";
+import { Linking, Platform } from "react-native";
 import type { rpc as apiRpc } from "../api/api";
 import type { MobileModel, MobileModelCredential } from "../api/mobile-types";
 import { errorText } from "../api/user-error";
@@ -98,7 +98,12 @@ export function useSubscriptionSignIn({
         reportSignInStep("code_copied", loginId);
       }
       error = t`Could not open the sign-in page. Try again.`;
-      await Linking.openURL(login.verificationUri);
+      // Android hands provider links to the provider's own app (auth.openai.com opens the
+      // ChatGPT app), which cannot finish this sign-in, so open a browser tab there.
+      if (Platform.OS === "android") {
+        const browser = await import("expo-web-browser");
+        await browser.openBrowserAsync(login.verificationUri);
+      } else await Linking.openURL(login.verificationUri);
       reportSignInStep("page_opened", loginId);
     } catch {
       if (oauthLoginIdRef.current === loginId) publishFeedback("connection", { error });

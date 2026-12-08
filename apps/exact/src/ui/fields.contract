@@ -54,6 +54,6 @@ component SearchBox
     row min-height="control.lg" padding="0 12px" border-radius="radius.full" border="1px solid border" background-color="transparent"
       align-items="center" gap=8 flex-shrink=0
       image "symbol:search" font="-exact-subheadline" color="muted-foreground" aria-hidden="true"
-      input type="text" value=query input=search placeholder=placeholder aria-label=label autofocus=focus
+      input id=testId type="text" value=query input=search placeholder=placeholder aria-label=label autofocus=focus
         autocapitalize="none" autocorrect="off" spellcheck=false flex=1 min-width=0 border="none" outline="none"
         background-color="transparent" color="foreground" testId=testId

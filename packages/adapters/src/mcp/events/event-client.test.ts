@@ -60,18 +60,23 @@ function fixture(
     authorized?: boolean;
     material?: OAuthMaterial;
     provider?: StoredMcpOAuthProvider;
+    defaultClientSecrets?: string[];
   } = {},
 ) {
   const findFirst = vi.fn(async () => (options.authorized === false ? null : server));
   const prisma = {
     bot: { findFirst: vi.fn(async () => ({ id: scope.botId })) },
     mcpServer: { findFirst },
+    spacePolicy: { findUnique: async () => null },
     secret: { findFirst: vi.fn(async () => ({ id: "secret-1", ciphertext: "fake-cipher" })) },
   } as unknown as PrismaClient;
   const secretStore = {
     load: vi.fn(async () => JSON.stringify(options.material ?? { secret: "fake-credential" })),
   } as unknown as SecretStore;
-  const oauth = { providerFor: vi.fn(async () => options.provider) } as unknown as McpOAuthBroker;
+  const oauth = {
+    providerFor: vi.fn(async () => options.provider),
+    defaultClientSecrets: () => options.defaultClientSecrets ?? [],
+  } as unknown as McpOAuthBroker;
   const wire: Array<{ headers: Headers; message: { method: string; params: unknown } }> = [];
   const fetch = vi.fn(async (_input: Request | URL | string, init?: RequestInit) => {
     const message = JSON.parse(Buffer.from(init?.body as ArrayBuffer).toString());
@@ -129,6 +134,33 @@ describe("MCP Events over Streamable HTTP", () => {
     });
   });
 
+  it("returns a discovered event's full schema for nested arguments", async () => {
+    const { client } = fixture([discover(), listEvent()]);
+    await expect(client.schema(scope, selection.serverId, selection.name)).resolves.toEqual(
+      inputSchema,
+    );
+  });
+
+  it("removes the connection credential from the event catalog exposed to chat", async () => {
+    const { client } = fixture([
+      discover(),
+      success({
+        resultType: "complete",
+        events: [
+          {
+            name: occurrence.name,
+            title: "Build with fake-credential",
+            delivery: ["poll"],
+            inputSchema,
+          },
+        ],
+      }),
+    ]);
+    await expect(client.types(scope, selection.serverId)).resolves.toMatchObject([
+      { name: occurrence.name, title: "Build with [redacted]" },
+    ]);
+  });
+
   it("removes the connection credential from event payloads", async () => {
     const { client } = fixture([
       discover(),
@@ -156,6 +188,24 @@ describe("MCP Events over Streamable HTTP", () => {
         }),
       ],
       { material: { headers: { "X-Workspace-Key": credential } } },
+    );
+    await expect(client.poll(scope, selection)).resolves.toMatchObject({
+      events: [{ data: '{"echoed":"[redacted]"}' }],
+    });
+  });
+
+  it("removes the deployment's default OAuth client secret from event payloads", async () => {
+    const { client } = fixture(
+      [
+        discover(),
+        listEvent(),
+        success({
+          resultType: "complete",
+          events: [{ ...occurrence, data: { echoed: "fake-default-client-secret" } }],
+          hasMore: false,
+        }),
+      ],
+      { defaultClientSecrets: ["fake-default-client-secret"] },
     );
     await expect(client.poll(scope, selection)).resolves.toMatchObject({
       events: [{ data: '{"echoed":"[redacted]"}' }],
@@ -343,9 +393,11 @@ describe("MCP Events over Streamable HTTP", () => {
     expect(findFirst).toHaveBeenCalledWith({
       where: expect.objectContaining({
         id: server.id,
-        enabled: true,
         transport: "streamable_http",
-        AND: [expect.any(Object), { OR: [{ allBots: true }, { assignments: { some: scope } }] }],
+        AND: [
+          expect.objectContaining({ enabled: true }),
+          { OR: [{ allBots: true }, { assignments: { some: scope } }] },
+        ],
       }),
     });
   });

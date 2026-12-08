@@ -23,11 +23,6 @@ const assets = await vi.hoisted(async () => {
   };
   return { require, originalLoader };
 });
-vi.mock("expo-secure-store", () => ({
-  getItemAsync: vi.fn(async () => null),
-  setItemAsync: vi.fn(async () => undefined),
-  deleteItemAsync: vi.fn(async () => undefined),
-}));
 const call = vi.hoisted(() => ({ active: false }));
 vi.mock("../voice/voice", () => ({
   activateVoiceAudio: vi.fn(async () => undefined),

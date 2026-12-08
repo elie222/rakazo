@@ -345,6 +345,7 @@ describe("createBackgroundJobHandlers", () => {
       spaceSettingOverride: { findUnique: vi.fn(async () => null) },
       userModelRoleChoice: { findMany: vi.fn(async () => []) },
       userModelCredential: { findFirst: vi.fn(async () => null) },
+      spacePolicy: { findUnique: async () => null },
       deploymentSettings: { findUnique: vi.fn(async () => null) },
     } as unknown as PrismaClient;
     const executor = createRunExecutor({
@@ -373,6 +374,7 @@ describe("createBackgroundJobHandlers", () => {
       spaceSettingOverride: { findUnique: vi.fn(async () => null) },
       userModelRoleChoice: { findMany: vi.fn(async () => []) },
       userModelCredential: { findFirst: vi.fn(async () => null) },
+      spacePolicy: { findUnique: async () => null },
       deploymentSettings: {
         findUnique: vi.fn(async () => ({
           defaultModelProvider: "local",
