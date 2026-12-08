@@ -87,14 +87,15 @@ describe.skipIf(!hasDb)("connecting a bot to a credential proxy", () => {
   });
 
   it("saves the approved credential, then sends the bot's shell commands through the proxy", async () => {
-    let script: Array<{ name: string; args: Record<string, unknown> }> = [];
+    let script: Array<{ name: string; args: Record<string, unknown> } | { text: string }> = [];
     const instructions: string[] = [];
     const runtime = vi
       .spyOn(ScriptedAgentRuntime.prototype, "run")
       .mockImplementation(async function* (request): AsyncIterable<AgentRuntimeEvent> {
         instructions.push(request.instructions);
         for (const [index, call] of script.entries()) {
-          yield { type: "tool", ...call, executionId: `${request.runId}:${index}` };
+          if ("text" in call) yield { type: "text", text: call.text };
+          else yield { type: "tool", ...call, executionId: `${request.runId}:${index}` };
         }
         yield { type: "done", text: "Done" };
       });
@@ -102,8 +103,9 @@ describe.skipIf(!hasDb)("connecting a bot to a credential proxy", () => {
     const connect = { name: "connect_credential_proxy", args: {} };
     try {
       const { me, bot, thread } = await seedOwner("connect");
-      // The first call starts the sign-up, the second waits for its approval and saves it.
-      script = [connect, connect];
+      // The first call starts the sign-up. Waiting is refused until the bot has shown the code,
+      // then waits for the approval and saves it.
+      script = [connect, connect, { text: "Approve with code ABCD-EFGH." }, connect];
       const first = await finishRun(me, bot.id, thread.id);
       expect(instructions[0]).not.toContain("go through OneCLI");
       const item = await db.vaultCredential.findFirstOrThrow({
@@ -117,6 +119,7 @@ describe.skipIf(!hasDb)("connecting a bot to a credential proxy", () => {
         db.externalEffect.findMany({ where: { runId: first } }),
       ]);
       expect(JSON.stringify(shown)).toContain("ABCD-EFGH");
+      expect(JSON.stringify(shown)).toContain("has not seen the link and code yet");
       expect(JSON.stringify(shown)).not.toContain(CREDENTIAL);
 
       // Connecting again finds it saved; each shell command goes through the proxy, set up once.

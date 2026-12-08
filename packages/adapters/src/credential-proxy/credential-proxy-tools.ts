@@ -1,6 +1,7 @@
 import { CredentialProxySignUpEnded } from "@rakazo/adapter-kit";
 import type { RunContext } from "../runs/assembly/run-context.js";
 import { addRunSecrets, isRunTainted } from "../runs/assembly/run-context.js";
+import { runPromotesMidTurnNarration } from "../runs/assembly/run-replies.prompt.js";
 import { publishNarrationBeforeAsk } from "../runs/lifecycle/run-progress.js";
 import type { ToolHandlers } from "../runs/tools/run-tool-gate.js";
 import {
@@ -12,6 +13,7 @@ import {
 } from "../secrets/bot-secrets.js";
 import { commandRedactionForms } from "../secrets/vault/vault-redaction.js";
 import {
+  CREDENTIAL_PROXY_CODE_NOT_SHOWN,
   CREDENTIAL_PROXY_WAIT_STOPPED,
   credentialProxyAlreadySaved,
   credentialProxyConnected,
@@ -75,6 +77,12 @@ export const credentialProxyTools: ToolHandlers = {
     }
     // The text the bot wrote before this call holds the link and code the person needs.
     await publishNarrationBeforeAsk(ctx);
+    if (
+      runPromotesMidTurnNarration(run.trigger) &&
+      !ctx.state.reply.narrationSoFar.includes(signUp.userCode)
+    ) {
+      return call.finish({ error: CREDENTIAL_PROXY_CODE_NOT_SHOWN });
+    }
     const signal = waitSignal(ctx);
     let credential: string;
     try {
