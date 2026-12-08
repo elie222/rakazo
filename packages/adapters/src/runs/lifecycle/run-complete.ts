@@ -15,7 +15,8 @@ import {
   redactSecrets,
   withoutLastToolStepNotes,
 } from "@rakazo/core";
-import { getLogger } from "@rakazo/logging";
+import { bestEffort, getLogger } from "@rakazo/logging";
+import { renewComputerExecutionLease } from "../../computers/computer-lifecycle.js";
 import { resolveBotWorkspacePath } from "../../computers/screens/computer-support.js";
 import {
   answeredSteeringMessageIds,
@@ -50,6 +51,7 @@ import {
   stripNoResponseReply,
 } from "../assembly/silent-reply.js";
 import { keptTurnTranscript, saveLatestStepScreenshot } from "../turn/tool-step-calls.js";
+import { RUN_HEARTBEAT_MS } from "./run-attempt.js";
 import { enqueueSteeringContinuation, renewRunLease } from "./run-lifecycle.js";
 import {
   completionMarksUnread,
@@ -130,9 +132,6 @@ export async function completeRun(ctx: RunContext) {
   await flushProgress(ctx);
 
   await applyScriptedTurns(ctx);
-
-  await ctx.computer.checkpoint.flush();
-  ctx.state.terminalCheckpointComplete = true;
 
   const { blocks: replyBlocks, text, groupSilentEnd } = await finalReply(ctx);
   if (!(await renewRunLease(deps, runId, ctx.workerId, ctx.fence))) return;
@@ -250,6 +249,27 @@ export async function completeRun(ctx: RunContext) {
   }
   await enqueueConversationRetention(ctx, answeredMessageIds);
   await enqueueHistoryCompaction(ctx);
+  // Checkpoint after the reply is published so large workspaces do not stall delivery.
+  // The run is already finalized, so any flush error or abort here must not fail it.
+  // Keep renewing the computer execution lease while a slow checkpoint runs.
+  ctx.state.terminalCheckpointComplete = true;
+  const computerLease = ctx.computer.lease;
+  const leaseRenewal = computerLease
+    ? setInterval(() => {
+        void bestEffort(
+          "renew computer execution lease",
+          renewComputerExecutionLease(deps.prisma, computerLease),
+        );
+      }, RUN_HEARTBEAT_MS)
+    : undefined;
+  leaseRenewal?.unref?.();
+  try {
+    await ctx.computer.checkpoint.flush();
+  } catch {
+    // Non-fatal: the computer stays warm and idle sleep checkpoints it again before stopping.
+  } finally {
+    if (leaseRenewal) clearInterval(leaseRenewal);
+  }
 }
 
 /**

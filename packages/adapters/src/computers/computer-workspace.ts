@@ -419,6 +419,26 @@ export async function deletedTeamBotFolders(
   return folders;
 }
 
+const SLOW_CHECKPOINT_WARN_MS = 15_000;
+
+function logWorkspaceCheckpoint(
+  startedAt: number,
+  computerId?: string,
+  exported?: { bytes: number; files: number },
+) {
+  const durationMs = Date.now() - startedAt;
+  const fields = {
+    ...(computerId ? { "computer.id": computerId } : {}),
+    durationMs,
+    ...(exported ? { exportedBytes: exported.bytes, exportedFiles: exported.files } : {}),
+  };
+  if (durationMs >= SLOW_CHECKPOINT_WARN_MS) {
+    getLogger().warn("computer.checkpoint_slow", fields);
+  } else {
+    getLogger().info("computer.checkpoint_completed", fields);
+  }
+}
+
 export async function checkpointComputerWorkspace(
   home: AgentHomeStore,
   sandbox: SandboxProvider,
@@ -446,20 +466,24 @@ export async function checkpointComputerWorkspace(
     });
   const before = await lifecycle();
   if (before?.restorePending || before?.state === "booting") return undefined;
+  const startedAt = Date.now();
   if (
     home instanceof LocalAgentHomeStore &&
     (await homeIsMounted(home, sandbox, computer, context))
   ) {
-    return home.revise(homeKey);
+    const revision = await home.revise(homeKey);
+    if (revision !== undefined) logWorkspaceCheckpoint(startedAt, record?.computer.id);
+    return revision;
   }
   // On the data volume, never a container's own disk, and removed later if this process dies.
   const staging =
     home instanceof LocalAgentHomeStore
       ? await home.createStaging()
       : await createStagingDirectory();
+  let revision: string | undefined;
+  const copied = { bytes: 0, files: 0, unchecked: 0 };
   try {
     const limits = await withinFreeDisk(saveLimits, staging.path);
-    const copied = { bytes: 0, files: 0, unchecked: 0 };
     // Other saves share the volume, so free space is checked again as the disk use grows.
     const use = async (diskBytes: number) => {
       copied.unchecked += diskBytes;
@@ -485,17 +509,23 @@ export async function checkpointComputerWorkspace(
     for (const folder of excluded ?? []) {
       await rm(path.join(staging.path, folder), { recursive: true, force: true });
     }
-    const revision = await home.commit(homeKey, staging.path, context);
+    revision = await home.commit(homeKey, staging.path, context);
     if (
       home instanceof RemoteDiskAgentHomeStore &&
       sandboxKindCapabilities(computer.kind).serverHomeMount === "always"
     ) {
       await home.markHostCacheRevision(homeKey, revision);
     }
-    return revision;
   } finally {
     await staging.remove();
   }
+  if (revision !== undefined) {
+    logWorkspaceCheckpoint(startedAt, record?.computer.id, {
+      bytes: copied.bytes,
+      files: copied.files,
+    });
+  }
+  return revision;
 }
 
 /** The save limits, lowered to the disk space left on the volume that stages the files. */
