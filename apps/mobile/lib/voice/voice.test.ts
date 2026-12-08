@@ -8,6 +8,7 @@ import { Platform } from "react-native";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { allowPromptedAiConsent, captureApiRequestContext, currentApiBase, rpc } from "../api/api";
 import { promptAiConsent } from "../settings/ai-consent";
+import { setVoiceForBot } from "./bot-voices";
 import { DEVICE_VOICE_KEY, saveDeviceVoiceEnabled } from "./device-voice";
 import {
   activateVoiceAudio,
@@ -33,24 +34,32 @@ import {
 vi.mock("expo-localization", () => ({ getLocales: () => [{ languageTag: "en-US" }] }));
 
 vi.mock("../settings/ai-consent", () => ({ promptAiConsent: vi.fn() }));
+const storedFiles = vi.hoisted(() => new Map<string, string>());
 vi.mock("expo-file-system", () => ({
   File: class {
     uri = "file:///cache/rakazo-voice.mp3";
+    private readonly key: string;
+    constructor(...parts: string[]) {
+      this.key = parts.join("/");
+    }
+    get exists() {
+      return storedFiles.has(this.key);
+    }
     create() {}
-    writeSync() {}
+    writeSync(content: string) {
+      storedFiles.set(this.key, content);
+    }
+    async text() {
+      return storedFiles.get(this.key) ?? "";
+    }
     delete() {}
   },
-  Paths: { cache: "cache" },
+  Paths: { cache: "cache", document: "document" },
 }));
 vi.mock("expo-audio", () => ({
   createAudioPlayer: vi.fn(),
   setAudioModeAsync: vi.fn(async () => undefined),
   setIsAudioActiveAsync: vi.fn(async () => undefined),
-}));
-vi.mock("expo-secure-store", () => ({
-  getItemAsync: vi.fn(),
-  setItemAsync: vi.fn(),
-  deleteItemAsync: vi.fn(),
 }));
 vi.mock("expo-speech", () => ({
   speak: vi.fn(),
@@ -402,6 +411,40 @@ describe("hosted voice playback controls", () => {
     await expect(queueSpeech("The hotel is close.", { botId: "bot-1", owner })).resolves.toBe(true);
     expect(spokenOnDevice).toEqual(["The hotel is close."]);
     expect(requested).toEqual(["Booked."]);
+  });
+
+  it("speaks a call's later text in the bot's device voice picked mid-call", async () => {
+    vi.mocked(SecureStore.getItemAsync).mockImplementation(async (key) =>
+      key === DEVICE_VOICE_KEY ? "1" : null,
+    );
+    const voices: (string | undefined)[] = [];
+    vi.mocked(Speech.speak).mockImplementation((_text, options) => {
+      voices.push(options?.voice);
+      options?.onDone?.();
+    });
+    vi.mocked(Speech.getAvailableVoicesAsync).mockResolvedValue(
+      ["voice-ada", "voice-grace"].map((identifier) => ({
+        identifier,
+        name: identifier,
+        language: "en-US",
+        quality: "Default" as Speech.VoiceQuality,
+      })),
+    );
+    await setVoiceForBot("bot-1", "voice-ada");
+    const owner = createSpeechOwner();
+    try {
+      await expect(queueSpeech("Booked.", { botId: "bot-1", owner })).resolves.toBe(true);
+
+      await setVoiceForBot("bot-1", "voice-grace");
+      await expect(queueSpeech("The hotel is close.", { botId: "bot-1", owner })).resolves.toBe(
+        true,
+      );
+      expect(voices).toEqual(["voice-ada", "voice-grace"]);
+    } finally {
+      storedFiles.clear();
+      vi.mocked(Speech.getAvailableVoicesAsync).mockResolvedValue([]);
+      vi.mocked(Speech.speak).mockReset();
+    }
   });
 
   it("reports idle with no control before anything is speaking", () => {

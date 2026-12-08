@@ -29,6 +29,7 @@ export const SpaceBotSchema = ListedBotSchema.pick({
   threadStatus: true,
   runErrorId: true,
   updatedAt: true,
+  conversationMode: true,
 });
 export type SpaceBot = z.infer<typeof SpaceBotSchema>;
 
@@ -167,4 +168,5 @@ export const CAPABILITY_READ_PATHS = [
   "agentSkills/list",
   "agentSkills/get",
   "mcp/servers/list",
+  "spacePolicy/get",
 ] as const;

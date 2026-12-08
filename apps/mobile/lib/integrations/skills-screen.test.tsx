@@ -2,7 +2,7 @@
 import type { Deferred } from "@rakazo/core/test-async";
 import { deferred, flush } from "@rakazo/core/test-async";
 import type { ReactNode } from "react";
-import { act, useEffect } from "react";
+import { act } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -28,11 +28,6 @@ vi.mock("../api/api", () => ({
   selectedSpaceId: () => "space-fixture",
   captureApiRequestContext: async () => ({ apiBase: "https://app.example.test", headers: {} }),
   rpc: (method: string) => mocks.rpc(method),
-}));
-vi.mock("expo-router", () => ({
-  useRouter: () => ({ push: vi.fn() }),
-  useNavigation: () => ({ setOptions: vi.fn() }),
-  useFocusEffect: (effect: () => undefined | (() => void)) => useEffect(effect, [effect]),
 }));
 vi.mock("react-native-safe-area-context", () => ({
   SafeAreaView: ({ children }: { children?: ReactNode }) => <div>{children}</div>,

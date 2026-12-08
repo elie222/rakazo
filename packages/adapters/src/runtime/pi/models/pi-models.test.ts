@@ -131,6 +131,24 @@ describe("catalog provider authentication", () => {
     ).rejects.toThrow("API key was rejected by the provider.");
   });
 
+  it("rejects on Google's 401 when the error details stall", async () => {
+    vi.useFakeTimers();
+    try {
+      const cancel = vi.fn();
+      const response = new Response(new ReadableStream({ cancel }), { status: 401 });
+      const check = verifyCatalogProviderApiKey(
+        { provider: "google", apiKey: "AQ.fixture-key" },
+        async () => response,
+      );
+      const rejected = expect(check).rejects.toThrow("API key was rejected by the provider.");
+      await vi.advanceTimersByTimeAsync(1_000);
+      await rejected;
+      expect(cancel).toHaveBeenCalledOnce();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it.each([
     "invalid JSON",
     JSON.stringify({ error: { details: [{ reason: "OTHER_REASON" }] } }),
@@ -144,33 +162,36 @@ describe("catalog provider authentication", () => {
     ).resolves.toBeUndefined();
   });
 
-  it("finishes a Google check safely when cancellation interrupts a partial error body", async () => {
-    const controller = new AbortController();
-    const bodyStarted = deferred();
-    const result = verifyCatalogProviderApiKey(
-      { provider: "google", apiKey: "fixture-key" },
-      async (_url, init) =>
-        new Response(
-          new ReadableStream({
-            start(body) {
-              body.enqueue(new TextEncoder().encode('{"error":'));
-              init?.signal?.addEventListener(
-                "abort",
-                () => body.error(new Error("private fixture-key details")),
-                { once: true },
-              );
-              bodyStarted.resolve();
-            },
-          }),
-          { status: 400 },
-        ),
-      controller.signal,
-    );
-    const assertion = expect(result).rejects.toThrow("Could not verify the API key. Try again.");
-    await bodyStarted.promise;
-    controller.abort();
-    await assertion;
-  });
+  it.each([400, 401])(
+    "reports cancellation while reading a partial Google %i body",
+    async (status) => {
+      const controller = new AbortController();
+      const bodyStarted = deferred();
+      const result = verifyCatalogProviderApiKey(
+        { provider: "google", apiKey: "fixture-key" },
+        async (_url, init) =>
+          new Response(
+            new ReadableStream({
+              start(body) {
+                body.enqueue(new TextEncoder().encode('{"error":'));
+                init?.signal?.addEventListener(
+                  "abort",
+                  () => body.error(new Error("private fixture-key details")),
+                  { once: true },
+                );
+                bodyStarted.resolve();
+              },
+            }),
+            { status },
+          ),
+        controller.signal,
+      );
+      const assertion = expect(result).rejects.toThrow("Could not verify the API key. Try again.");
+      await bodyStarted.promise;
+      controller.abort();
+      await assertion;
+    },
+  );
 
   it("cancels an oversized Google error without waiting for the stream to finish", async () => {
     const cancel = vi.fn();

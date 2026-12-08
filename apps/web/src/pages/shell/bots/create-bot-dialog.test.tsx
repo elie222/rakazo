@@ -7,13 +7,8 @@ import type { ReactNode } from "react";
 import { act } from "react";
 import { createRoot as createReactRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { spaceQueries } from "../../../lib/query/query";
 import type { CreateBotDialogInput } from "./create-bot-dialog";
-
-vi.mock("@lingui/react/macro", () => {
-  const t = (parts: TemplateStringsArray, ...values: unknown[]) =>
-    parts.reduce((text, part, index) => `${text}${index > 0 ? values[index - 1] : ""}${part}`, "");
-  return { useLingui: () => ({ t }), Trans: ({ children }: { children: ReactNode }) => children };
-});
 
 import { CreateBotDialog } from "./create-bot-dialog";
 
@@ -85,6 +80,18 @@ async function click(element: HTMLElement) {
 }
 
 describe("CreateBotDialog", () => {
+  it("keeps a member from creating a bot in a Space where only its owner can", async () => {
+    queryClient.setQueryData(spaceQueries(null, "space-b").spacePolicy.get.queryKey(), {
+      model: null,
+      membersCreateBots: false,
+      allowedTools: null,
+      canEdit: false,
+    });
+    await render(async () => undefined, "organic", twoSpaces, "space-b");
+    await typeName("Scout");
+    expect(button("Create").disabled).toBe(true);
+  });
+
   it("creates only once the name is not blank", async () => {
     const onCreate = vi.fn(async () => undefined);
     await render(onCreate);
@@ -218,10 +225,12 @@ it("retains the preview identity and colour through rerenders and a retry", asyn
   expect(second.color?.toUpperCase()).toBe(colour?.toUpperCase());
 });
 
+let queryClient: QueryClient;
+
 /** Saves need a query client; each root gets its own. */
 function createRoot(container: Element) {
   const root = createReactRoot(container);
-  const queryClient = new QueryClient();
+  queryClient = new QueryClient();
   return {
     render: (node: ReactNode) =>
       root.render(<QueryClientProvider client={queryClient}>{node}</QueryClientProvider>),

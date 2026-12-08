@@ -8,12 +8,14 @@ import { snapshotReply } from "../assembly/reply-snapshot.js";
 import type { RunContext } from "../assembly/run-context.js";
 import { saveTurnCheckpoint } from "../assembly/run-context.js";
 import { publishMessage } from "../assembly/run-messages.js";
+import { isExactNoResponse } from "../assembly/silent-reply.js";
 import { requeueComputerRun, requeueInterruptedRun } from "../lifecycle/run-lifecycle.js";
 import { subagentMarksUnread } from "../lifecycle/run-notifications.js";
 import {
   canPublishDurableNarration,
   flushProgress,
   holdsTransientProgress,
+  isSilentEnding,
   mayBeSilentEnding,
   narrationBecomesMessages,
   progressHeldForSilence,
@@ -51,6 +53,7 @@ export async function consumeRunEvents(
 ): Promise<boolean> {
   const { deps, run, runId, bot } = ctx;
   const { reply } = ctx.state;
+  const heldTurn: HeldSilentTurn = { active: true, separator: "", text: "" };
   let thinking = false;
   const publishThinking = async (active: boolean) => {
     if (thinking === active) return;
@@ -106,24 +109,32 @@ export async function consumeRunEvents(
       // without treating a partial identifier (NO_RESPONSE_POLICY) as silence.
       if (event.type === "tool" || event.type === "takeover") {
         recordExplicitNoResponse(reply, reply.assistantTurnText);
-        reply.assistantTurnText = "";
+        if (event.type === "takeover") reply.assistantTurnText = "";
       }
       if (event.type === "text") {
-        await streamText(ctx, event);
+        await streamText(ctx, event, heldTurn);
       } else if (event.type === "turn") {
+        settleHeldTurn(ctx, heldTurn, true);
+        resetHeldTurn(reply, heldTurn);
         reply.assistantTurnBreakPending = true;
       } else if (event.type === "steered") {
+        settleHeldTurn(ctx, heldTurn, true);
         await onSteered(ctx, event);
+        resetHeldTurn(reply, heldTurn);
       } else if (event.type === "progress") {
         await streamProgress(ctx, event);
       } else if (event.type === "ask") {
+        settleHeldTurn(ctx, heldTurn, true);
         await pauseForAnswer(ctx, event);
         return true;
       } else if (event.type === "takeover") {
+        settleHeldTurn(ctx, heldTurn, true);
         await pauseForTakeover(ctx, event);
         return true;
       } else if (event.type === "tool") {
+        settleHeldTurn(ctx, heldTurn, true);
         if (await onToolCalled(ctx, event)) return true;
+        resetHeldTurn(reply, heldTurn);
       } else if (event.type === "yielded") {
         const ended = await handBackBetweenSteps(ctx, event.checkpoint);
         event.answer(ended);
@@ -140,6 +151,7 @@ export async function consumeRunEvents(
           operationId: runId,
         });
       } else if (event.type === "done") {
+        settleHeldTurn(ctx, heldTurn, false);
         recordExplicitNoResponse(reply, event.text ?? "");
         if (!reply.assembled && event.text) {
           if (reply.publishedMidTurnUserMessage || reply.discardedMidTurnNarration) {
@@ -245,25 +257,92 @@ async function runLeaseLost(ctx: RunContext, active = () => true) {
   return false;
 }
 
-async function streamText(ctx: RunContext, event: RuntimeEvent<"text">) {
+type HeldSilentTurn = {
+  active: boolean;
+  separator: string;
+  text: string;
+};
+
+function resetHeldTurn(reply: RunContext["state"]["reply"], held: HeldSilentTurn) {
+  reply.assistantTurnText = "";
+  held.active = true;
+  held.separator = "";
+  held.text = "";
+}
+
+function releaseHeldTurn(reply: RunContext["state"]["reply"], held: HeldSilentTurn) {
+  if (!held.active) return;
+  held.active = false;
+  if (held.separator) reply.pendingProgress += reply.redactor.push(held.separator);
+  if (held.text) reply.pendingProgress += reply.redactor.push(held.text);
+  held.separator = "";
+  held.text = "";
+}
+
+/**
+ * Resolves a turn that was held out of live progress while it could still become a silent
+ * sentinel. Exact NO_RESPONSE turns never enter the streaming redactor or live progress and are
+ * stripped from the reply buffers at mid-run boundaries; legitimate short answers (like "NO")
+ * release normally.
+ */
+function settleHeldTurn(ctx: RunContext, held: HeldSilentTurn, stripFromReply: boolean) {
+  const { reply } = ctx.state;
+  if (!held.active) return;
+  if (!held.text) {
+    held.separator = "";
+    return;
+  }
+  if (isExactNoResponse(held.text)) {
+    recordExplicitNoResponse(reply, held.text);
+    if (stripFromReply) {
+      const added = held.separator + held.text;
+      if (reply.assembled.endsWith(added)) {
+        reply.assembled = reply.assembled.slice(0, -added.length);
+      }
+      if (reply.currentTextSegment.endsWith(added)) {
+        reply.currentTextSegment = reply.currentTextSegment.slice(0, -added.length);
+      }
+      if (held.separator) reply.assistantTurnBreakPending = true;
+    }
+    held.separator = "";
+    held.text = "";
+    return;
+  }
+  if (isSilentEnding(ctx, held.text)) {
+    held.separator = "";
+    held.text = "";
+    return;
+  }
+  releaseHeldTurn(reply, held);
+}
+
+async function streamText(ctx: RunContext, event: RuntimeEvent<"text">, held: HeldSilentTurn) {
   const { reply } = ctx.state;
   reply.assistantTurnText += event.text;
   if (event.text) reply.narrationStatusShowing = false;
   reply.textSinceLastStep += event.text;
+  let separator = "";
   if (reply.assistantTurnBreakPending && event.text) {
     reply.assistantTurnBreakPending = false;
-    const separator = assistantTurnSeparator(reply.assembled, event.text);
+    separator = assistantTurnSeparator(reply.assembled, event.text);
     if (separator) {
       reply.assembled += separator;
       reply.currentTextSegment += separator;
-      reply.pendingProgress += reply.redactor.push(separator);
     }
   }
   reply.assembled += event.text;
   reply.currentTextSegment += event.text;
   ctx.state.toolCallStreak = { key: undefined, count: 0 };
   tryFlushPendingTools(reply);
-  reply.pendingProgress += reply.redactor.push(event.text);
+  if (held.active) {
+    held.separator += separator;
+    held.text += event.text;
+    if (mayBeSilentEnding(ctx, reply.assistantTurnText)) return;
+    releaseHeldTurn(reply, held);
+  } else {
+    if (separator) reply.pendingProgress += reply.redactor.push(separator);
+    reply.pendingProgress += reply.redactor.push(event.text);
+  }
   const now = Date.now();
   if (!ctx.scripted && reply.pendingProgress && now - reply.lastProgressAt >= 250) {
     await flushProgress(ctx);
@@ -329,9 +408,10 @@ async function onSteered(ctx: RunContext, event: RuntimeEvent<"steered">) {
     const before = extractNarrationText(reply.messageSegments, reply.currentTextSegment).text;
     const text = redactSecretsAfter(reply.narrationSoFar, before, ctx.secrets).trim();
     if (
+      text &&
       text.length <= USER_PROGRESS_MESSAGE_MAX_LENGTH &&
       canPublishDurableNarration(ctx) &&
-      !mayBeSilentEnding(ctx, text)
+      !isSilentEnding(ctx, text)
     )
       await publishMidTurnNarration(ctx);
     reply.steeringReplyPending = true;
@@ -342,7 +422,7 @@ async function onSteered(ctx: RunContext, event: RuntimeEvent<"steered">) {
   await flushProgress(ctx);
   const before = extractNarrationText(reply.messageSegments, reply.currentTextSegment);
   const text = redactSecretsAfter(reply.narrationSoFar, before.text, ctx.secrets).trim();
-  if (text && narrationBecomesMessages(ctx) && !mayBeSilentEnding(ctx, text)) {
+  if (text && narrationBecomesMessages(ctx) && !isSilentEnding(ctx, text)) {
     reply.narrationSoFar += before.text;
     reply.messageSegments = before.remaining;
     reply.currentTextSegment = "";

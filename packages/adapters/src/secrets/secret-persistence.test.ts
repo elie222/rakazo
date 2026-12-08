@@ -986,6 +986,7 @@ describe("MCP OAuth prepared persistence", () => {
         },
       });
       Object.assign(prisma, {
+        spacePolicy: { findUnique: async () => null },
         botMcpServer: { findMany: async () => [assignment()], findFirst: async () => assignment() },
       });
       const broker = new McpOAuthBroker(prisma, store);

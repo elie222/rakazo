@@ -21,16 +21,21 @@ import {
   connectorKindFromToolName,
   connectorToolApprovalIdentity,
   isAbandonedRequest,
+  isAbortError,
+  isTimeoutError,
   redactSecrets,
   watchToolRefusal,
 } from "@rakazo/core";
 import type { ComputerMode, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
+  allowedConnections,
   appendEventInTransaction,
   connectionListIn,
   createThreadMessageInTransaction,
+  isPrivateBot,
   JsonColumnMismatchError,
   listApprovalRules,
+  PRIVATE_CHAT_COMPUTER_OFF,
   parseComputerMode,
   reportJsonColumnOnce,
 } from "@rakazo/db";
@@ -38,6 +43,7 @@ import { getLogger } from "@rakazo/logging";
 import { scheduleComputerSleep } from "../computers/computer-idle.js";
 import { ComputerBusyError, provisionComputer } from "../computers/computer-lifecycle.js";
 import { nativeShellCommandArgv } from "../computers/host/native-shell.js";
+import { privateChatComputer } from "../computers/member-computers.js";
 import { sandboxKindCapabilities } from "../computers/sandbox/sandbox-kind-capabilities.js";
 import {
   resolveBotWorkspaceCwd,
@@ -136,6 +142,8 @@ export type RoutineWatchTarget = {
   watchState: unknown;
   /** Its conditions by trigger; the watch's narrows which changes start it. */
   eventFilters?: unknown;
+  /** Set when it was made in a member's private chat, whose checks use that member's computer. */
+  memberUserId?: string | null;
 };
 
 export type RoutineWatchOutcome = {
@@ -345,7 +353,8 @@ async function toolContext(
       status: true,
     },
   });
-  return { ...context(routine), ...connectedContext(selectRunConnections(rows, [])) };
+  const allowed = await allowedConnections(prisma, routine.spaceId, rows);
+  return { ...context(routine), ...connectedContext(selectRunConnections(allowed, [])) };
 }
 
 // Lists every file under each path as "path<TAB>size<TAB>mtime". A path that
@@ -385,10 +394,17 @@ async function readComputer(
   routine: RoutineWatchTarget,
   watch: RoutineWatch,
 ): Promise<Reading> {
-  const bot = await deps.prisma.bot.findUnique({
+  const linked = await deps.prisma.bot.findUnique({
     where: { id: routine.botId },
     include: { computer: true },
   });
+  const bot =
+    linked && routine.memberUserId && isPrivateBot(linked)
+      ? {
+          ...linked,
+          computer: await privateChatComputer(deps.prisma, linked, routine.memberUserId),
+        }
+      : linked;
   if (!bot?.computer) throw new RoutineWatchError("This bot has no computer to check.");
   const mode = parseComputerMode(bot.computer.scope);
   if (watch.kind === "command") {
@@ -434,10 +450,7 @@ async function readComputer(
       }),
     );
   } catch (error) {
-    if (
-      error instanceof ComputerBusyError ||
-      (error instanceof Error && ["AbortError", "TimeoutError"].includes(error.name))
-    ) {
+    if (error instanceof ComputerBusyError || isAbortError(error) || isTimeoutError(error)) {
       throw new RoutineWatchRetry();
     }
     throw new RoutineWatchError(`Could not start the bot's computer: ${errorText(error)}`);
@@ -599,7 +612,11 @@ async function readTool(
   if (!resolved) {
     throw new RoutineWatchToolFailure(`No connected integration has a tool named ${toolName}.`);
   }
-  const approval = connectorToolApprovalIdentity(resolved.tool.name, resolved.tool.route);
+  const approval = connectorToolApprovalIdentity(
+    resolved.tool.name,
+    resolved.tool.route,
+    resolved.tool.previousName,
+  );
   const refusal = watchToolRefusal({
     toolName: approval.name,
     toolAliases: approval.aliases,
@@ -673,7 +690,7 @@ export function routineTaskInstructions(taskPrompt: string): string {
 export async function tickRoutineWatch(
   deps: RoutineWatchTickDeps,
   routine: TickRoutine,
-  target: { threadId: string; botId: string },
+  target: { threadId: string; botId: string; sharedComputerOff?: boolean },
   scheduledAt: Date,
 ): Promise<RoutineWatchTick> {
   const watch = parseRoutineWatch(routine.watch);
@@ -682,6 +699,8 @@ export async function tickRoutineWatch(
   let outcome: RoutineWatchOutcome;
   try {
     if (!watch) throw new RoutineWatchError("The change trigger's settings are not valid.");
+    if (target.sharedComputerOff && (watch.kind === "files" || watch.kind === "command"))
+      throw new RoutineWatchError(PRIVATE_CHAT_COMPUTER_OFF);
     outcome = await checkRoutineWatch(deps, routine, now);
   } catch (error) {
     const corruptState = watch?.kind === "mcp" && error instanceof JsonColumnMismatchError;

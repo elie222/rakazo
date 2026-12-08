@@ -1,9 +1,11 @@
 import type { AgentHomeStore, SandboxProvider } from "@rakazo/adapter-kit";
 import { createAdapterContext } from "@rakazo/adapter-kit";
 import type { Actor, Bot, ComputerMode } from "@rakazo/contracts";
-import { ACTIVE_RUN_STATUSES, ClientError, computerUsingRuns } from "@rakazo/core";
+import { ACTIVE_RUN_STATUSES, ClientError, computerUsingRuns, stoppedComputer } from "@rakazo/core";
 import type { createRepos, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
+  assertCanChangeBot,
+  assertCanChangeLockedBot,
   expireComputerExecutionLeases,
   hasActiveComputerControl,
   IsolationError,
@@ -34,6 +36,7 @@ export async function switchBotComputer(
   mode: ComputerMode,
 ): Promise<{ bot: Bot; switched: boolean }> {
   const bot = await deps.repos.getBot(actor, botId);
+  await assertCanChangeBot(deps.prisma, actor, bot);
   if (!bot.computer) throw new IsolationError();
   const currentMode = bot.computer.scope === "dedicated" ? "dedicated" : "team";
   if (currentMode === mode) {
@@ -41,6 +44,7 @@ export async function switchBotComputer(
   }
   const claimed = await deps.prisma.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT id FROM computers WHERE id = ${bot.computerId} FOR UPDATE`;
+    await assertCanChangeLockedBot(tx, actor, bot.id);
     return tx.bot.updateMany({
       where: { id: bot.id, computerSwitching: false, computer: { maintenanceId: null } },
       data: { computerSwitching: true },
@@ -69,14 +73,7 @@ export async function switchBotComputer(
       });
       await deps.prisma.computer.update({
         where: { id: bot.computer.id },
-        data: {
-          state: "stopped",
-          controlHolder: "none",
-          controlLeaseId: null,
-          controlUserId: null,
-          controlLeaseExpiresAt: null,
-          controlBotId: null,
-        },
+        data: stoppedComputer({ machine: "kept", control: "release" }),
       });
       await recordComputerRunEnd(deps.prisma, bot.computer, "stopped");
       await endTeachingWithLease(deps, actor.spaceId, bot.computer.controlLeaseId);

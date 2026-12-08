@@ -1,5 +1,6 @@
 import { createLogger, createTestSink, installLogger } from "@rakazo/logging";
 import type { Pool, PoolClient } from "pg";
+import { Client } from "pg";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   createDb,
@@ -10,6 +11,7 @@ import {
   parsePositiveInteger,
   retryOnTooManyConnections,
 } from "./client.js";
+import { runAsTenant } from "./row-security.js";
 
 const pools: Array<{ end: () => Promise<void> }> = [];
 
@@ -39,6 +41,74 @@ describe("createDb", () => {
     const { pool } = createDb("postgres://rakazo:rakazo@127.0.0.1:9/rakazo");
     pools.push(pool);
     expect(pool.options.max).toBe(4);
+  });
+
+  it("logs timings and failures from the key pool's query checkout", async () => {
+    const sink = createTestSink();
+    installLogger(createLogger({ service: "rakazo-api", sinks: [sink], level: "debug" }));
+    const sessionError = new Error("session setup failed");
+    const connectError = new Error("Connection terminated due to connection timeout");
+    let clock = 0;
+    let failSession = false;
+    let failConnect = false;
+    vi.spyOn(Date, "now").mockImplementation(() => clock);
+    vi.spyOn(performance, "now").mockImplementation(() => clock);
+    vi.spyOn(Client.prototype, "connect").mockImplementation(function (this: Client, callback) {
+      clock += 1200;
+      const done = callback as (error: Error | null, client: Client) => void;
+      done(failConnect ? connectError : null, this);
+    });
+    vi.spyOn(Client.prototype, "query").mockImplementation(((...args: unknown[]) => {
+      const callback = args.at(-1);
+      if (typeof callback === "function") return callback(null, { rows: [] });
+      clock += failSession ? 1500 : 50;
+      return failSession ? Promise.reject(sessionError) : Promise.resolve({ rows: [] });
+    }) as Client["query"]);
+    vi.spyOn(Client.prototype, "end").mockImplementation((callback) => (callback as () => void)());
+    const { contentKeys, pool } = createDb("postgres://rakazo:rakazo@127.0.0.1:9/rakazo", {
+      applicationName: "rakazo-api",
+    });
+    try {
+      await contentKeys.all("first-space");
+      clock += 10_000;
+      failSession = true;
+      await expect(
+        runAsTenant({ spaceId: "second-space", userId: "fake-user" }, () =>
+          contentKeys.all("second-space"),
+        ),
+      ).rejects.toBe(sessionError);
+      clock += 10_000;
+      failConnect = true;
+      await expect(contentKeys.all("third-space")).rejects.toBe(connectError);
+
+      const warnings = sink.events.filter((event) => event.message === "db.pool.saturated");
+      expect(warnings).toMatchObject([
+        {
+          "db.pool.name": "rakazo-api-keys",
+          "db.pool.instance": expect.any(String),
+          "db.pool.connection": "new",
+          "db.pool.queue_ms": 0,
+          "db.pool.connect_ms": 1200,
+          "db.pool.session_ms": 50,
+          "db.pool.wait_ms": 1250,
+        },
+        {
+          "db.pool.connection": "reused",
+          "db.pool.connect_ms": 0,
+          "db.pool.session_ms": 1500,
+          "db.pool.failure": "session",
+        },
+        {
+          "db.pool.acquire_ms": 1200,
+          "db.pool.failure": "connect_timeout",
+        },
+      ]);
+      expect(warnings[0]).not.toHaveProperty("db.pool.failure");
+      expect(warnings[2]).not.toHaveProperty("db.pool.session_ms");
+    } finally {
+      await pool.end();
+      vi.restoreAllMocks();
+    }
   });
 
   it("lets a transaction wait for a busy pool past Prisma's 2s default", async () => {

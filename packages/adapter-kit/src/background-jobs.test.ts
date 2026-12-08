@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import type { BackgroundJobHandlers } from "./background-jobs.js";
 import {
   connectionCleanupJob,
   connectionCleanupJobKey,
@@ -23,7 +24,6 @@ import {
   teamChatAmbientJob,
   teamChatEngageJob,
 } from "./background-jobs.js";
-import type { BackgroundJobHandlers } from "./types.js";
 
 function handlers(): BackgroundJobHandlers {
   return {
@@ -54,6 +54,7 @@ function handlers(): BackgroundJobHandlers {
     "connection.hosted-sign-in-cleanup": vi.fn(async () => undefined),
     "connection.organization-cleanup": vi.fn(async () => undefined),
     "computer.machine-cleanup": vi.fn(async () => undefined),
+    "computer.member-cleanup": vi.fn(async () => undefined),
     "team_chat.engage": vi.fn(async () => undefined),
     "team_chat.ambient": vi.fn(async () => undefined),
     "cloud_agent.poll": vi.fn(async () => undefined),

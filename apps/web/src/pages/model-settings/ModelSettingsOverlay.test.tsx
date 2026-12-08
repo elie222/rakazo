@@ -60,19 +60,6 @@ vi.mock("../../lib/models/localized-provider-hint", () => ({
   localizedProviderHint: () => "API key",
   providerRowHint: () => null,
 }));
-vi.mock("@lingui/react/macro", () => {
-  const t = (parts: TemplateStringsArray, ...values: unknown[]) =>
-    parts.reduce(
-      (text, part, index) => `${text}${index > 0 ? String(values[index - 1]) : ""}${part}`,
-      "",
-    );
-  return {
-    useLingui: () => ({ t }),
-    Trans: ({ children }: { children?: ReactNode }) => children,
-    Plural: ({ one, other, value }: { one: string; other: string; value: number }) =>
-      (value === 1 ? one : other).replace("#", String(value)),
-  };
-});
 vi.mock("@rakazo/ui-web", async (importOriginal) => {
   const actual = await importOriginal<UiWebModule>();
   const Pass = ({ children }: { children?: ReactNode }) => <div>{children}</div>;

@@ -50,7 +50,6 @@ import {
   InMemoryJobQueue,
   InMemoryRealtimeFanout,
   machineCleanupRecords,
-  messagingAddresses,
   ObjectAgentHomeStore,
   PiAgentRuntime,
   PiOAuthLogins,
@@ -158,7 +157,7 @@ import {
 import { mountMeetingCalendarHttp } from "./meetings/calendar/calendar-routes.js";
 import { createMeetingAnswers } from "./meetings/meeting-answers.js";
 import { mountMeetingWebhook } from "./meetings/meeting-routes.js";
-import { startMessagingRuntime } from "./messaging/messaging-runtime.js";
+import { messagingRouterStatus, startMessagingRuntime } from "./messaging/messaging-runtime.js";
 import { mountSlackInstallCallback } from "./messaging/messaging-webhook.js";
 import { settleWithTimeout } from "./messaging/team-chat-startup.js";
 import { recordSignInEnded } from "./models/model-connect-analytics.js";
@@ -739,15 +738,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     billing,
     messagingInstallations,
     messagingDelivery,
-    messaging: {
-      enabled: Boolean(messaging),
-      providers: messaging?.platforms().map((platform) => platform.provider) ?? [],
-      get addresses() {
-        return messagingAddresses(messaging?.platforms() ?? []);
-      },
-      resolveAddresses: messaging?.resolveAddresses?.bind(messaging),
-      openSignup: env.messagingOpenSignup,
-    },
+    messaging: messagingRouterStatus(messaging, env.messagingOpenSignup),
     env: routerEnv(env),
   };
   const router = createRouter(routerDeps);
@@ -817,18 +808,14 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
   for (const [path, reason] of SYSTEM_CONTEXT_PATHS) {
     app.use(path, (_c, next) => runAsSystem(reason, next));
   }
+  const departureDeps = { prisma, sandbox, home, dataDir: env.dataDir, jobs, events, meetings };
   directory?.mount(app, {
-    prisma,
+    ...departureDeps,
     pushTokens,
     devices: deviceSessions,
-    events,
     meetingCalendar,
     afterDeparture: (actor, departure) =>
-      afterSpaceDeparture(
-        { prisma, sandbox, jobs, events, meetings, meetingCalendar },
-        actor,
-        departure,
-      ),
+      afterSpaceDeparture({ ...departureDeps, meetingCalendar }, actor, departure),
   });
   mountAuthCapabilities(app, { env, auth, email, billing, prisma });
   app.on(["GET", "POST"], "/api/auth/*", async (c) => {

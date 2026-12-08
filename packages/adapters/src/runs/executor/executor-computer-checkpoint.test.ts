@@ -4,7 +4,6 @@ import { AI_CONSENT_REQUIRED } from "@rakazo/contracts";
 import { createLogger, createTestSink, installLogger } from "@rakazo/logging";
 import { beforeEach, expect, it, vi } from "vitest";
 import type * as AutoReviewModule from "../../approvals/auto-review.js";
-import type * as ComputerLifecycleModule from "../../computers/computer-lifecycle.js";
 import { ComputerBusyError } from "../../computers/computer-lifecycle.js";
 import { PINNED_COMPUTER_MODEL_LOST_RUN_ERROR } from "../../computers/computer-model-settings.js";
 import { aiRecipient } from "../../models/ai-consent.js";
@@ -47,6 +46,7 @@ import {
   resolveConnectedRunModel,
   resolveModelKey,
 } from "../turn/run-model.js";
+import { executorDeps, fakeRuntime } from "./executor.test-support.js";
 
 const fake = vi.hoisted(() => ({ stream: vi.fn(), unavailable: new Set<string>() }));
 const startComputer = vi.hoisted(() => vi.fn());
@@ -111,17 +111,13 @@ vi.mock("../turn/run-model.js", async (importOriginal) => ({
   ),
 }));
 
-vi.mock("../../computers/computer-lifecycle.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof ComputerLifecycleModule>()),
-  acquireComputerExecutionLease: async () => null,
-  waitForRunComputerLease: async () => null,
-  holdComputerExecutionLeaseForTakeover: async () => true,
-  acquireDedicatedScreenLeaseFence: async (
-    _prisma: unknown,
-    input: { computerId: string; botId: string; runId: string },
-  ) => ({ ...input, fence: 7 }),
-  provisionComputer: startComputer,
-}));
+vi.mock("../../computers/computer-lifecycle.js", async (importOriginal) =>
+  (await import("./executor.test-support.js")).fakeComputerLifecycle(importOriginal, {
+    fenced: ["screen"],
+    holdComputerExecutionLeaseForTakeover: async () => true,
+    provisionComputer: startComputer,
+  }),
+);
 
 // Delivery is idempotent per effect key, like the recipient's (threadId, clientNonce) row.
 const delivered = vi.hoisted(() => new Map<string, string>());
@@ -349,6 +345,7 @@ function fixture(runId = "run-1") {
         defaultModelId: choice.modelId,
       })),
     },
+    spacePolicy: { findUnique: async () => null },
     taughtSkill: { findMany: vi.fn(async () => []), findFirst: vi.fn(async () => null) },
     computer: {
       findUnique: vi.fn(async () => null),
@@ -381,41 +378,39 @@ function fixture(runId = "run-1") {
   const browserAct = vi.fn(async () => ({ ok: true }));
   const browserPage = { available: true };
   const shutdown = new AbortController();
-  const executor = createRunExecutor({
-    shutdownSignal: shutdown.signal,
-    deploymentModelKey: "fixture-model-key",
-    prisma: {
-      ...prisma,
-      $transaction: async (work: (tx: typeof prisma) => Promise<unknown>) => work(prisma),
-    },
-    artifacts: { put: artifactPut, get: vi.fn() },
-    runtime: { describe: () => ({ capabilities: { scripted: false } }), run: runtimeRun },
-    connector: {
-      discoverTools: async () => [],
-      resolveCall: async () => undefined,
-      execute: async function* () {},
-    },
-    sandbox: {
-      describe: () => ({ capabilities: { graphical: true } }),
-      releaseScreen: vi.fn(async () => undefined),
-    },
-    browser: {
-      describe: () => ({ capabilities: { page: browserPage.available } }),
-      act: browserAct,
-    },
-    memory: { read: async () => ({ documents: [] }) },
-    memoryProviders: { resolve: async () => null },
-    events: {
-      claimSteering: vi.fn(async () => []),
-      append: vi.fn(async () => undefined),
-      notify: vi.fn(async () => undefined),
-      pauseRunForInput,
-      pauseRunForTakeover,
-      finalizeRun,
-    },
-    jobs: { enqueue: vi.fn(async () => undefined) },
-    secrets: [],
-  } as unknown as Parameters<typeof createRunExecutor>[0]);
+  const executor = createRunExecutor(
+    executorDeps({
+      shutdownSignal: shutdown.signal,
+      deploymentModelKey: "fixture-model-key",
+      prisma: {
+        ...prisma,
+        $transaction: async (work: (tx: typeof prisma) => Promise<unknown>) => work(prisma),
+      },
+      artifacts: { put: artifactPut, get: vi.fn() },
+      runtime: fakeRuntime(runtimeRun),
+      connector: {
+        discoverTools: async () => [],
+        resolveCall: async () => undefined,
+        execute: async function* () {},
+      },
+      sandbox: {
+        describe: () => ({ capabilities: { graphical: true } }),
+        releaseScreen: vi.fn(async () => undefined),
+      },
+      browser: {
+        describe: () => ({ capabilities: { page: browserPage.available } }),
+        act: browserAct,
+      },
+      events: {
+        claimSteering: vi.fn(async () => []),
+        append: vi.fn(async () => undefined),
+        notify: vi.fn(async () => undefined),
+        pauseRunForInput,
+        pauseRunForTakeover,
+        finalizeRun,
+      },
+    }),
+  );
 
   return {
     effects,

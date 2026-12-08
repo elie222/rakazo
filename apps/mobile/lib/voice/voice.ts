@@ -27,7 +27,7 @@ import { fetchServer } from "../api/server-headers";
 import { subscribeSessionGeneration } from "../api/session";
 import { errorText, voiceAccountErrorText } from "../api/user-error";
 import { promptAiConsent } from "../settings/ai-consent";
-import { voiceForBot } from "./bot-voices";
+import { botVoiceChoices, voiceForBot } from "./bot-voices";
 import { loadDeviceVoiceEnabled, subscribeDeviceVoiceChoice } from "./device-voice";
 
 /** Who is speaking, for the dock: it is mounted outside any one thread's bot list. */
@@ -493,7 +493,13 @@ function openQueuedSpeech(opts: SpeechOptions): QueuedSpeech {
     : captureApiRequestContext();
   const session = new HostedSession(startHostedSpeechSession());
   let engine: Promise<{ Speech: typeof ExpoSpeech; voice?: string }> | undefined;
+  let engineChoices = botVoiceChoices();
+  // A voice picked for the bot mid-call speaks from the next utterance on.
   const deviceEngine = () => {
+    if (engineChoices !== botVoiceChoices()) {
+      engineChoices = botVoiceChoices();
+      engine = undefined;
+    }
     engine ??= loadExpoSpeech().then(async (Speech) => ({
       Speech,
       voice: opts.botId ? await voiceForBot(opts.botId).catch(() => undefined) : undefined,
