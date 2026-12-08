@@ -1,10 +1,11 @@
+import { hostname } from "node:os";
 import { PrismaPg } from "@prisma/adapter-pg";
 import type { KeyProvider } from "@rakazo/adapter-kit";
 import { retry } from "@rakazo/core";
 import { resolveContentEncryption } from "@rakazo/core/node/secrets-guard";
 import { bestEffort, getLogger } from "@rakazo/logging";
-import type { PoolClient } from "pg";
-import { Pool } from "pg";
+import type { ClientConfig, PoolClient } from "pg";
+import { Client, Pool } from "pg";
 import { withContentEncryption } from "../encryption/content-encryption.js";
 import {
   ContentKeyRing,
@@ -96,7 +97,15 @@ export function createDb(
       "MASTER_KEY_PROVIDER needs createDb(url, { keyProvider }) from @rakazo/adapters",
     );
   const pool = createPool(connectionString, options);
+  const opening = new WeakMap<object, number>();
+  class KeyClient extends Client {
+    constructor(config?: ClientConfig) {
+      super(config);
+      opening.set(this, performance.now());
+    }
+  }
   const keyPool = new Pool({
+    Client: KeyClient,
     connectionString,
     max: 2,
     connectionTimeoutMillis: CHECKOUT_TIMEOUT_MS,
@@ -106,8 +115,29 @@ export function createDb(
     ...DATABASE_KEEPALIVE,
   });
   keyPool.on("error", () => undefined);
-  installDbContext(keyPool);
-  installSaturationReport(keyPool, keyPool.options.application_name);
+  const instance = hostname();
+  const reportKeyCheckout = saturationReporter(keyPool, keyPool.options.application_name, Date.now);
+  installDbContext(keyPool, (startedAt, acquiredAt, client) => {
+    const finishedAt = performance.now();
+    const acquireMs = (acquiredAt ?? finishedAt) - startedAt;
+    const details = {
+      "db.pool.instance": instance,
+      "db.pool.acquire_ms": Math.round(acquireMs),
+    };
+    const waitMs = finishedAt - startedAt;
+    if (!client || acquiredAt === undefined) return reportKeyCheckout(waitMs, details);
+
+    const openingStartedAt = opening.get(client);
+    opening.delete(client);
+    const connectMs = openingStartedAt === undefined ? 0 : acquiredAt - openingStartedAt;
+    reportKeyCheckout(waitMs, {
+      ...details,
+      "db.pool.connection": openingStartedAt === undefined ? "reused" : "new",
+      "db.pool.queue_ms": Math.round(Math.max(0, acquireMs - connectMs)),
+      "db.pool.connect_ms": Math.round(connectMs),
+      "db.pool.session_ms": Math.round(finishedAt - acquiredAt),
+    });
+  });
   const end = pool.end.bind(pool) as () => Promise<void>;
   pool.end = (async () => {
     await bestEffort("close content key database pool", keyPool.end());
@@ -266,10 +296,25 @@ export function installConnectRetry(pool: Pool): void {
   pool.connect = connect as Pool["connect"];
 }
 
-/**
- * Warn when a checkout waited for a free connection, at most once per interval, so a pool
- * that is running out shows up in the logs before requests start timing out on it.
- */
+function saturationReporter(pool: Pool, name: string | undefined, now: () => number) {
+  let reportedAt = -Infinity;
+  return (waitMs: number, details?: Record<string, string | number>) => {
+    const at = now();
+    if (waitMs < SLOW_CHECKOUT_MS || at - reportedAt < SATURATION_REPORT_INTERVAL_MS) return;
+    reportedAt = at;
+    getLogger().warn("db.pool.saturated", {
+      "db.pool.name": name,
+      "db.pool.max": pool.options.max,
+      "db.pool.total": pool.totalCount,
+      "db.pool.idle": pool.idleCount,
+      "db.pool.waiting": pool.waitingCount,
+      "db.pool.wait_ms": Math.round(waitMs),
+      ...details,
+    });
+  };
+}
+
+/** Warn about slow checkouts at most once per interval. */
 export function installSaturationReport(
   pool: Pool,
   name: string | undefined,
@@ -284,29 +329,15 @@ export function installSaturationReport(
     (): Promise<PoolClient>;
     (callback: ConnectCallback): void;
   };
-  let reportedAt = -Infinity;
-  const report = (startedAt: number) => {
-    const at = now();
-    const waitMs = at - startedAt;
-    if (waitMs < SLOW_CHECKOUT_MS || at - reportedAt < SATURATION_REPORT_INTERVAL_MS) return;
-    reportedAt = at;
-    getLogger().warn("db.pool.saturated", {
-      "db.pool.name": name,
-      "db.pool.max": pool.options.max,
-      "db.pool.total": pool.totalCount,
-      "db.pool.idle": pool.idleCount,
-      "db.pool.waiting": pool.waitingCount,
-      "db.pool.wait_ms": waitMs,
-    });
-  };
+  const report = saturationReporter(pool, name, now);
 
   function connect(): Promise<PoolClient>;
   function connect(callback: ConnectCallback): void;
   function connect(callback?: ConnectCallback): Promise<PoolClient> | undefined {
     const startedAt = now();
-    if (!callback) return originalConnect().finally(() => report(startedAt));
+    if (!callback) return originalConnect().finally(() => report(now() - startedAt));
     originalConnect((err, client, done) => {
-      report(startedAt);
+      report(now() - startedAt);
       callback(err, client, done);
     });
   }
