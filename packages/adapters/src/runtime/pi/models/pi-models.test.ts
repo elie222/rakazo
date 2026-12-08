@@ -162,33 +162,36 @@ describe("catalog provider authentication", () => {
     ).resolves.toBeUndefined();
   });
 
-  it("finishes a Google check safely when cancellation interrupts a partial error body", async () => {
-    const controller = new AbortController();
-    const bodyStarted = deferred();
-    const result = verifyCatalogProviderApiKey(
-      { provider: "google", apiKey: "fixture-key" },
-      async (_url, init) =>
-        new Response(
-          new ReadableStream({
-            start(body) {
-              body.enqueue(new TextEncoder().encode('{"error":'));
-              init?.signal?.addEventListener(
-                "abort",
-                () => body.error(new Error("private fixture-key details")),
-                { once: true },
-              );
-              bodyStarted.resolve();
-            },
-          }),
-          { status: 400 },
-        ),
-      controller.signal,
-    );
-    const assertion = expect(result).rejects.toThrow("Could not verify the API key. Try again.");
-    await bodyStarted.promise;
-    controller.abort();
-    await assertion;
-  });
+  it.each([400, 401])(
+    "reports cancellation while reading a partial Google %i body",
+    async (status) => {
+      const controller = new AbortController();
+      const bodyStarted = deferred();
+      const result = verifyCatalogProviderApiKey(
+        { provider: "google", apiKey: "fixture-key" },
+        async (_url, init) =>
+          new Response(
+            new ReadableStream({
+              start(body) {
+                body.enqueue(new TextEncoder().encode('{"error":'));
+                init?.signal?.addEventListener(
+                  "abort",
+                  () => body.error(new Error("private fixture-key details")),
+                  { once: true },
+                );
+                bodyStarted.resolve();
+              },
+            }),
+            { status },
+          ),
+        controller.signal,
+      );
+      const assertion = expect(result).rejects.toThrow("Could not verify the API key. Try again.");
+      await bodyStarted.promise;
+      controller.abort();
+      await assertion;
+    },
+  );
 
   it("cancels an oversized Google error without waiting for the stream to finish", async () => {
     const cancel = vi.fn();
