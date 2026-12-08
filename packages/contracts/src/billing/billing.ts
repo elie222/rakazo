@@ -106,6 +106,14 @@ export const INVITED_TRIAL_WEEKS = 2;
 export const TRIAL_DAYS = 7;
 export const ByokIntervalSchema = z.enum(["month", "year"]);
 export type ByokInterval = z.infer<typeof ByokIntervalSchema>;
+export const ByokPlanQuoteSchema = z.object({
+  tier: ByokTierSchema,
+  interval: ByokIntervalSchema,
+  state: z.enum(["active", "trialing"]),
+  amountCents: z.number().int().positive(),
+  nextAmountCents: z.number().int().positive(),
+});
+export type ByokPlanQuote = z.infer<typeof ByokPlanQuoteSchema>;
 export const DEFAULT_MONTHLY_CREDIT_AMOUNT = 3000;
 export const ModelCreditAmountSchema = z.union(
   MODEL_CREDIT_AMOUNTS.map((amount) => z.literal(amount)),
@@ -148,6 +156,8 @@ export const BillingStatusSchema = z.object({
   funding: z.enum(["byok", "credits"]).nullable().optional(),
   balanceUsd: z.number().optional(),
   monthlyAmountCents: z.number().int().positive().nullable().optional(),
+  /** The server accepts a quoted amount and checks it before changing a monthly plan. */
+  canChangeMonthlyCredits: z.literal(true).optional(),
   creditPurchasesEnabled: z.boolean().optional(),
   /** Monthly price of the own-key plan, as subscribed when the organization has it; `null` when free. */
   byokPriceCents: z.number().int().positive().nullable().optional(),
@@ -157,6 +167,12 @@ export const BillingStatusSchema = z.object({
   byokAnnualPriceCents: z.number().int().positive().nullable().optional(),
   /** The own-key plan's tier: the subscribed one, else Standard. Absent from older servers. */
   byokTier: ByokTierSchema.optional(),
+  /** The server checks the plan terms the owner confirms before charging for a change. */
+  canChangeByokPlan: z.literal(true).optional(),
+  /** The provider can start paid billing before the trial ends. */
+  canEndTrial: z.literal(true).optional(),
+  /** The server checks the chosen renewal terms before keeping a trial. */
+  canRenewByokTrial: z.literal(true).optional(),
   /** The tiers on offer, in order; absent when the own-key plan is free. */
   byokTiers: z
     .array(
@@ -241,6 +257,18 @@ export function paymentOverdue(status: BillingStatus): boolean {
     !status.access &&
     status.hasCustomer &&
     (status.state === "past_due" || status.state === "unpaid" || status.state === "paused")
+  );
+}
+
+/** An owner whose stopped or unfinished subscription is fixed in the billing portal. */
+export function billingPortalOffered(status: BillingStatus): boolean {
+  return (
+    status.canManage &&
+    status.hasCustomer &&
+    (paymentOverdue(status) ||
+      status.state === "past_due" ||
+      status.state === "incomplete" ||
+      status.state === "canceled")
   );
 }
 

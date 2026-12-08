@@ -23,6 +23,8 @@ import {
 } from "./integration-settings.js";
 import {
   BotMcpServerSchema,
+  McpDefaultOAuthClientInput,
+  McpDefaultOAuthClientsSchema,
   McpRemoteEndpointSchema,
   McpServerConfigInput,
   McpServerSchema,
@@ -69,9 +71,23 @@ const McpServerAccessInput = z.object({
   botIds: z.array(Id).max(500).default([]),
 });
 
+const McpServerEditInput = z.object({
+  id: Id,
+  config: McpServerConfigInput,
+  expectedRevision: z.number().int().nonnegative().optional(),
+});
+
 const approvalWriteInput = settingsScopeInput.extend({
   /** When supplied, edit only if this copy still applies in the same Space. */
   expectedTarget: EffectiveApprovalTargetSchema.optional(),
+});
+
+const AppPermissionToolSchema = z.object({
+  name: z.string(),
+  description: z.string(),
+  /** The provider's own read-only hint; the name decides when it is absent. */
+  readOnly: z.boolean().optional(),
+  approvalKey: z.string().optional(),
 });
 
 const ConnectionBeginInput = z.object({
@@ -172,23 +188,30 @@ export const integrationsRpc = {
         .output(z.object({ server: McpServerSchema, signIn: McpOAuthBeginSchema })),
       update: oc
         .input(
-          z.union([
-            z.object({ id: Id, config: McpServerConfigInput }),
-            z.object({ id: Id, secret: z.string().min(1).max(16384) }),
-          ]),
+          z.union([McpServerEditInput, z.object({ id: Id, secret: z.string().min(1).max(16384) })]),
         )
         .output(McpServerSchema),
       /** `update` with which agents can use the server, saved in one transaction. */
       save: oc
-        .input(z.object({ id: Id, config: McpServerConfigInput, access: McpServerAccessInput }))
+        .input(McpServerEditInput.extend({ access: McpServerAccessInput }))
         .output(McpServerSchema),
       remove: oc.input(z.object({ id: Id })).output(z.object({ ok: z.literal(true) })),
       /** Launch the server once (installing a stdio package if needed), list its tools, close it. */
       test: oc.input(z.object({ id: Id })).output(McpServerSchema),
+      /** The server's tools, listed as `test` does, to set each one's approval. */
+      tools: oc.input(z.object({ id: Id })).output(z.array(AppPermissionToolSchema)),
       /** Which agents can use the server: all of them, or only `botIds`. */
       agents: oc
         .input(z.object({ id: Id }).merge(McpServerAccessInput))
         .output(z.object({ server: McpServerSchema, assignments: z.array(BotMcpServerSchema) })),
+    },
+    /** Admin-only: OAuth clients every user's remote servers can sign in with. */
+    defaultClients: {
+      get: oc.output(McpDefaultOAuthClientsSchema),
+      save: oc.input(McpDefaultOAuthClientInput).output(McpDefaultOAuthClientsSchema),
+      remove: oc
+        .input(z.object({ issuer: z.string().min(1).max(2048) }))
+        .output(McpDefaultOAuthClientsSchema),
     },
     assignments: {
       list: oc.input(botId).output(z.array(BotMcpServerSchema)),
@@ -253,17 +276,9 @@ export const integrationsRpc = {
       .output(ConnectionSchema),
     revoke: oc.input(z.object({ connectionId: Id })).output(z.object({ ok: z.literal(true) })),
     /** Tools the connected provider exposes. Read-only; no per-tool allowlist yet. */
-    tools: oc.input(z.object({ connectorId: z.string(), provider: z.string() })).output(
-      z.array(
-        z.object({
-          name: z.string(),
-          description: z.string(),
-          /** The provider's own read-only hint; the name decides when it is absent. */
-          readOnly: z.boolean().optional(),
-          approvalKey: z.string().optional(),
-        }),
-      ),
-    ),
+    tools: oc
+      .input(z.object({ connectorId: z.string(), provider: z.string() }))
+      .output(z.array(AppPermissionToolSchema)),
   },
   /** External messaging surface: link state, group channels, agent connections. */
   messaging: {
@@ -275,6 +290,8 @@ export const integrationsRpc = {
         .input(z.object({ state: z.string().max(64), code: z.string().max(4096) }))
         .output(z.object({ ok: z.literal(true) })),
       remove: oc.input(z.object({ id: Id })).output(z.object({ ok: z.literal(true) })),
+      /** Answer in the workspace as another of the owner's bots in its Space. */
+      setBot: oc.input(z.object({ id: Id, botId: Id })).output(z.object({ ok: z.literal(true) })),
     },
     status: oc
       .input(z.object({ includeLinkableBots: z.boolean().optional() }).optional())

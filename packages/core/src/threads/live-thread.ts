@@ -9,6 +9,7 @@ export {
   leaveThreadWindow,
   openThreadWindow,
   prependThreadHistoryPage,
+  recordThreadImageSkips,
   threadWindowMessages,
 } from "../messages/message-pages.js";
 export { isActive } from "../runs/run-state.js";

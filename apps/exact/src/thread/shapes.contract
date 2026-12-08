@@ -10,6 +10,24 @@ shape Live
 
 shape ComposerIdentity
   id: string
+  maxQuotes: number
+  maxQuoteComment: number
+
+shape Quote
+  messageId: string
+  text: string
+  comment: string
+
+shape QuoteSelectionResult
+  messageId: string
+  text: string
+  error: string
+
+shape DraftQuote
+  id: string
+  messageId: string
+  text: string
+  comment: string
 
 // One choice of a question or approval. `letter` is "" for an approval's plain buttons.
 shape RowOption
@@ -35,6 +53,38 @@ shape RowStep
   label: string
   state: string
 
+shape PaymentReceiptLine
+  name: string
+  amount: string
+
+shape PaymentReceipt
+  items: PaymentReceiptLine[]
+  more: string
+  total: string
+  amount: string
+  amountLabel: string
+  source: string
+
+shape ImageSkip
+  artifactId: string
+  name: string
+
+shape ProductCardItem
+  id: string
+  title: string
+  price: string
+  store: string
+  badge: string
+  rating: string
+  reviews: string
+  href: string
+  photos: string[]
+
+shape ProductCardsRow
+  id: string
+  photoSet: string
+  items: ProductCardItem[]
+
 // One block of a message. `kind` is "mine", "bot", "note", "working", "day", "ask", "form" (a tool's question),
 // "steps", "image", "file", "table", "page" (a page card: its title, `note` and the page in `artifactId`) or "author", which names the bot the rows under it are from, in a group.
 // The richer cards: "draft" (an email or message to review: `fields` are its values), "helper" (a
@@ -59,11 +109,13 @@ shape Row
   state: string
   options: RowOption[]
   fields: RowField[]
+  receipt: option<PaymentReceipt>
   steps: RowStep[]
   mine: bool
   src: string
   avatar: BotAvatar
   table: RowLine[]
+  products: ProductCardsRow
   messageId: string
   reactable: bool
   pinnable: bool
@@ -71,11 +123,31 @@ shape Row
   voiceBotId: string
   copy: string
   reply: string
+  quoteSource: string
+  quotes: Quote[]
   reactions: string[]
   artifactId: string
+  artifactVersion: number
+  skipModel: bool
+  imageSkips: ImageSkip[]
   video: bool
   body: string
   link: string
+  computerBotId: string
+  webhookBotId: string
+
+shape ChartFrames
+  chat: string
+  items: ChartFrame[]
+
+shape ChartFrame
+  rowId: string
+  file: string
+  failed: bool
+
+shape ComputerRequestPreview
+  rowId: string
+  image: string
 
 // How many pictures this launch has brought onto the device.
 shape Kept
@@ -107,14 +179,26 @@ shape MentionPicker
 
 // A chat's unsent message: its words, the bots picked by name (ids beside their names) and the files
 // attached (paths beside names and types). `visit` is the opening it was read for.
+shape ComposerOffer
+  chat: string
+  scope: string
+  pageId: string
+  title: string
+  text: string
+  revision: number
+
 shape Draft
   visit: number
+  sharedRevision: number
   text: string
+  pageId: string
+  pageTitle: string
   mentioned: string[]
   mentionedNames: string[]
   paths: string[]
   names: string[]
   types: string[]
+  quotes: DraftQuote[]
 
 shape StagedAttachments
   visit: number
@@ -131,15 +215,28 @@ shape KeptFile
   path: string
 
 // A bot-to-bot exchange, read only: who said each message and what.
+shape PeerAttachment
+  id: string
+  kind: string
+  name: string
+
+shape PeerCard
+  id: string
+  name: string
+  products: option<ProductCardsRow>
+
 shape PeerLine
   id: string
   mine: bool
   text: string
+  attachments: PeerAttachment[]
+  cards: PeerCard[]
 
 shape PeerChat
   error: string
   name: string
   lines: PeerLine[]
+  chartHistoryId: string
 
 // A sign-in a card opened in the browser: where, and what to ask about once it is back.
 shape CardSignIn
@@ -161,3 +258,41 @@ shape SetupMarks
   rowId: string
   complete: bool
   done: number[]
+
+shape McpAppFrame
+  rowId: string
+  id: string
+  file: string
+  wire: string
+  failed: bool
+
+shape McpAppFrames
+  chat: string
+  items: McpAppFrame[]
+
+shape McpAppAnswer
+  frame: string
+  rowId: string
+  height: number
+  started: bool
+  failed: bool
+  wire: string
+  link: string
+  text: string
+
+shape McpAppPresentation
+  frame: string
+  height: number
+  started: bool
+  failed: bool
+
+shape McpAppLink
+  rowId: string
+  frame: string
+  url: string
+
+shape McpComposerOffer
+  chat: string
+  rowId: string
+  frame: string
+  text: string

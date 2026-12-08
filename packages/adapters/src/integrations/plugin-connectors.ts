@@ -6,7 +6,9 @@ import {
   buildSkillMd,
   deadlineSignal,
   findSkillByName,
+  isAbortError,
   isRecord,
+  isTimeoutError,
   parseSkillMd,
 } from "@rakazo/core";
 import { z } from "zod";
@@ -53,7 +55,7 @@ export type PluginSkippedEntry = {
   reason: string;
 };
 export type ParsedPlugin = {
-  format: "agent-plugins" | "agent-skills" | "cursor" | "grok";
+  format: "agent-plugins" | "agent-skills" | "cursor" | "grok" | "claude" | "codex";
   name: string;
   version: string | null;
   description: string;
@@ -89,7 +91,14 @@ const SCHEMAS = new Set([
   "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "https://agent-plugins.org/schemas/1.1.0/plugin.schema.json",
 ]);
-const MANIFESTS = ["plugin.json", ".cursor-plugin/plugin.json", ".grok-plugin/plugin.json"];
+/** Legacy manifests by the app that defines them; the first one a plugin has is the one read. */
+const LEGACY_MANIFESTS = {
+  ".cursor-plugin/plugin.json": "cursor",
+  ".grok-plugin/plugin.json": "grok",
+  ".claude-plugin/plugin.json": "claude",
+  ".codex-plugin/plugin.json": "codex",
+} as const satisfies Record<string, ParsedPlugin["format"]>;
+const MANIFESTS = ["plugin.json", ...Object.keys(LEGACY_MANIFESTS)];
 /** Parts that only run inside an editor or execute the plugin's own code on the host. */
 const UNSUPPORTED_DIRS = new Set(["rules", "hooks", "automations"]);
 const UNSUPPORTED_FILES = new Set([".lsp.json"]);
@@ -760,9 +769,7 @@ export function parsePluginDirectory(input: {
     format =
       manifestPath === "plugin.json"
         ? "agent-plugins"
-        : manifestPath.startsWith(".cursor")
-          ? "cursor"
-          : "grok";
+        : LEGACY_MANIFESTS[manifestPath as keyof typeof LEGACY_MANIFESTS];
     const schemaValue = format === "agent-plugins" ? raw.$schema : undefined;
     if (
       format === "agent-plugins" &&
@@ -969,7 +976,7 @@ export async function previewPluginInstall(options: {
 /** Timeouts, aborts, rate limits and server errors say nothing about the plugin itself. */
 export function isTransientFetchError(error: unknown): boolean {
   if (!(error instanceof Error)) return false;
-  if (error.name === "AbortError" || error.name === "TimeoutError") return true;
+  if (isAbortError(error) || isTimeoutError(error)) return true;
   return /HTTP (408|429|5\d\d)|fetch failed|timed? ?out|aborted|ECONN|ENOTFOUND|EAI_AGAIN/i.test(
     error.message,
   );

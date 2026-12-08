@@ -6,9 +6,6 @@ import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-vi.mock("@lingui/react/macro", () => ({
-  Trans: ({ children }: { children?: ReactNode }) => children,
-}));
 vi.mock("@rakazo/ui-web", () => {
   const OpenChange = createContext<(open: boolean) => void>(() => {});
   const Pass = ({ children }: { children?: ReactNode }) => <div>{children}</div>;

@@ -13,7 +13,12 @@ import {
 } from "@rakazo/adapters";
 import { ATTACHMENT_MAX_COUNT } from "@rakazo/contracts";
 import { deferred, flush } from "@rakazo/core/test-async";
-import { decryptText, SendClaimLostError, SpaceDeletionInProgressError } from "@rakazo/db";
+import {
+  ChatMovedError,
+  decryptText,
+  SendClaimLostError,
+  SpaceDeletionInProgressError,
+} from "@rakazo/db";
 import type { Mock } from "vitest";
 import { describe, expect, it, vi } from "vitest";
 import { storeInboundAttachment } from "../content/artifacts.js";
@@ -25,12 +30,12 @@ import {
   SHUTDOWN_HANDOFF_MARGIN_MS,
 } from "./intake/limits.js";
 import type { MessagingInboundDeps } from "./messaging-inbound.js";
+import { createMessagingInboundHandler } from "./messaging-inbound.js";
+import type { MessagingReceipts } from "./messaging-receipts.js";
 import {
-  createMessagingInboundHandler,
   teamChatSenderCanWakeMessageRoutines,
   wakeMessageRoutines,
-} from "./messaging-inbound.js";
-import type { MessagingReceipts } from "./messaging-receipts.js";
+} from "./messaging-routine-wakes.js";
 
 /** The sender's jobs ahead of a message, due until `until`; `own` when it has a job itself. */
 function ahead(until: Date | null, own = false): QueuedAhead {
@@ -45,7 +50,7 @@ function createDeps(
     invitedMember?: unknown;
     approvedMember?: unknown;
     sendResult?: { messageId: string; runId: string | null; seq: number };
-    routines?: Array<{ id: string; name: string; prompt: string }>;
+    routines?: Array<{ id: string; name: string; prompt: string; eventFilters?: unknown }>;
     storeAttachment?: MessagingInboundDeps["storeAttachment"];
     transcribe?: MessagingInboundDeps["transcribe"];
     /** Spaces an operator has paused. */
@@ -200,7 +205,14 @@ function createDeps(
         pausedAt: overrides.pausedSpaces?.includes(where.id) ? new Date() : null,
       })),
     },
-    bot: { findUnique: vi.fn(async () => ({ name: "Chief" })) },
+    // Shared bots, each owned by the user its fixture number names (bot-2 by user-2).
+    bot: {
+      findUnique: vi.fn(async ({ where }: { where: { id: string } }) => ({
+        name: "Chief",
+        userId: where.id.replace(/^bot-/, "user-"),
+        conversationMode: "shared",
+      })),
+    },
     run: {
       findUnique: vi.fn(async ({ where }: { where: { id: string } }) => runs.get(where.id) ?? null),
     },
@@ -208,8 +220,13 @@ function createDeps(
       findMany: vi.fn(async ({ where }: { where: { runId: string } }) =>
         botReplies.filter((reply) => reply.runId === where.runId).map(({ id }) => ({ id })),
       ),
+      findFirst: vi.fn(async () => null),
     },
-    routine: { findMany: vi.fn(async () => overrides.routines ?? []) },
+    routine: {
+      findMany: vi.fn(async () =>
+        (overrides.routines ?? []).map((routine) => ({ eventFilters: {}, ...routine })),
+      ),
+    },
     thread: { findFirst: vi.fn(async () => ({ id: "thread-1" })) },
     messagingChannel: {
       findMany: vi.fn(async () => [{ id: channel.id }]),
@@ -362,13 +379,21 @@ function createDeps(
     $transaction: vi.fn(async (fn: (tx: unknown) => Promise<unknown>) =>
       fn({
         ...txMock,
-        $queryRaw: vi.fn(async () =>
-          ["bot-1", "bot-9"].map((id) => ({
-            id,
-            spaceId: id,
-            crossSpaceCommunication: true,
-            archivedAt: null,
-          })),
+        $queryRaw: vi.fn(async (query: TemplateStringsArray) =>
+          // A link code's bot is its issuer's own unless the test names another owner.
+          query.join("").includes('"conversationMode"')
+            ? [
+                {
+                  userId: linkCodes[0]?.botOwnerId ?? linkCodes[0]?.userId,
+                  conversationMode: "shared",
+                },
+              ]
+            : ["bot-1", "bot-9"].map((id) => ({
+                id,
+                spaceId: id,
+                crossSpaceCommunication: true,
+                archivedAt: null,
+              })),
         ),
         agentConnection: prisma.agentConnection,
         space: prisma.space,
@@ -594,6 +619,7 @@ describe("createMessagingInboundHandler DM routing", () => {
       prompt: "hello bot",
       trigger: "messaging",
       clientNonce: "messaging:sendblue:handle-1",
+      claim: expect.any(Function),
     });
     expect(deps.enqueue).toHaveBeenCalledWith(
       expect.objectContaining({ name: "run.continue", payload: { runId: "run-1" } }),
@@ -978,6 +1004,37 @@ describe("createMessagingInboundHandler DM routing", () => {
     expect(prompt).toContain("hi there");
     expect(prompt).not.toMatch(/\\u0000|\\u007f/);
     expect(prompt).not.toMatch(/a{4001}/);
+  });
+
+  it("starts a routine on a voice message that says one of its words", async () => {
+    const audio = new Uint8Array([1, 2, 3]);
+    const deps = createDeps({
+      storeAttachment: vi.fn(async () => ({
+        id: "artifact-1",
+        name: "voice.oga",
+        mimeType: "audio/ogg",
+        size: 3,
+        bytes: audio,
+      })),
+      transcribe: vi.fn(async () => "the Invoice is late"),
+      routines: [
+        {
+          id: "routine-1",
+          name: "Triage",
+          prompt: "Review",
+          eventFilters: { chat: { contains: ["invoice"] } },
+        },
+      ],
+    });
+    await createMessagingInboundHandler(deps)({
+      ...dmEvent,
+      content: "",
+      attachments: [
+        { name: "voice.oga", mimeType: "audio/ogg", size: 3, fetch: async () => audio },
+      ],
+    });
+    await settled(deps);
+    expect(deps.sendUserMessage.mock.calls[0]?.[0]?.prompt).toContain('Run routine "Triage"');
   });
 
   it("lists attachment names in the routine wake payload", async () => {
@@ -1908,6 +1965,7 @@ describe("createMessagingInboundHandler DM routing", () => {
       address: "+15551111111",
       dmThreadId: "sendblue:dm-1",
       displayName: null,
+      inboundAt: expect.any(Date),
     });
     expect(deps.sendUserMessage).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -2007,6 +2065,65 @@ describe("createMessagingInboundHandler DM routing", () => {
     expect(deps.enqueue).toHaveBeenCalledTimes(1);
   });
 
+  it("answers a message as usual unless it has a word its routine waits for", async () => {
+    const deps = createDeps({
+      identity: {
+        id: "mi-slack",
+        provider: "slack",
+        address: "U123",
+        userId: "user-1",
+        spaceId: "ws-1",
+        botId: "bot-1",
+      },
+      routines: [
+        {
+          id: "routine-1",
+          name: "Invoices",
+          prompt: "File it",
+          eventFilters: { chat: { contains: ["invoice"] } },
+        },
+      ],
+    });
+    const handle = createMessagingInboundHandler(deps);
+    const slack = { ...dmEvent, provider: "slack", from: "U123" };
+
+    await handle({ ...slack, handle: "Ev-dm-1", content: "Lunch on Friday?" });
+    expect(deps.sendUserMessage).toHaveBeenCalledTimes(1);
+    expect(deps.sendUserMessage.mock.calls[0]?.[0]?.trigger).not.toBe("webhook");
+    expect(deps.sendUserMessage.mock.calls[0]?.[0]?.prompt).not.toContain("Run routine");
+
+    await handle({ ...slack, handle: "Ev-dm-2", content: "Invoice 42 is attached" });
+    expect(deps.sendUserMessage).toHaveBeenCalledTimes(2);
+    expect(deps.sendUserMessage.mock.calls[1]?.[0]).toMatchObject({
+      trigger: "webhook",
+      prompt: expect.stringContaining('Run routine "Invoices":\nFile it'),
+    });
+  });
+
+  it("starts a routine only on a message from the sender its condition names, by id", async () => {
+    const deps = createDeps({
+      routines: [
+        {
+          id: "routine-1",
+          name: "From Ann",
+          prompt: "File it",
+          eventFilters: { chat: { where: { from: ["ann"] } } },
+        },
+      ],
+    });
+    const wake = (handle: string, from: string, fromLabel: string) =>
+      wakeMessageRoutines(
+        deps,
+        { spaceId: "ws-1", userId: "user-1", botId: "bot-1", threadId: "thread-1" },
+        { ...dmEvent, provider: "slack", handle, from, fromLabel },
+      );
+    // A sender is matched by their whole id, so "ann" is not "annabel", and another member who
+    // calls themselves "ann" is not Ann.
+    expect(await wake("Ev-1", "annabel", "Annabel")).toBe(false);
+    expect(await wake("Ev-2", "U999", "ann")).toBe(false);
+    expect(await wake("Ev-3", "ann", "Ann")).toBe(true);
+  });
+
   it("aligns TeamChat wake nonces to deliveryProvider when inbound provider differs", async () => {
     const deps = createDeps({
       routines: [{ id: "routine-1", name: "Emulator triage", prompt: "Review" }],
@@ -2066,6 +2183,29 @@ describe("createMessagingInboundHandler DM routing", () => {
     expect(deps.cancelIn).toHaveBeenCalledWith(tx, "team_chat.engage:external-deferred");
     expect(deps.enqueue).toHaveBeenCalledWith(
       expect.objectContaining({ name: "run.continue", payload: { runId: "run-1" } }),
+    );
+  });
+
+  it("delivers a routine wake once more to the chat a mode switch moved it to", async () => {
+    const deps = createDeps({
+      routines: [{ id: "routine-1", name: "Triage", prompt: "Review" }],
+    });
+    deps.sendUserMessage.mockRejectedValueOnce(new ChatMovedError());
+    vi.mocked(deps.prisma.thread.findFirst).mockResolvedValueOnce({
+      id: "thread-moved",
+      bot: { conversationMode: "shared" },
+    } as never);
+
+    const woken = await wakeMessageRoutines(
+      deps,
+      { spaceId: "ws-1", userId: "user-1", botId: "bot-1", threadId: "thread-1" },
+      { ...dmEvent, provider: "slack", handle: "Ev-moved", from: "U123" },
+      { deliveryProvider: "slack" },
+    );
+
+    expect(woken).toBe(true);
+    expect(deps.sendUserMessage).toHaveBeenLastCalledWith(
+      expect.objectContaining({ threadId: "thread-moved" }),
     );
   });
 
@@ -2358,9 +2498,12 @@ describe("createMessagingInboundHandler owner commands", () => {
         async ({
           where,
         }: {
-          where: { provider_address?: { provider: string; address: string }; botId?: string };
+          where: {
+            provider_address?: { provider: string; address: string };
+            botId_userId?: { botId: string };
+          };
         }) => {
-          if (where.botId === "bot-9") {
+          if (where.botId_userId?.botId === "bot-9") {
             return {
               id: "mi-9",
               provider: "sendblue",
@@ -2916,7 +3059,14 @@ describe("createMessagingInboundHandler channel routing", () => {
           const address = where.provider_address?.address;
           const id = address ? linked[address] : undefined;
           return id
-            ? { id, provider: "sendblue", address, userId: "user-1", spaceId: "ws-1", botId: id }
+            ? {
+                id,
+                provider: "sendblue",
+                address,
+                userId: id.replace("mi-", "user-"),
+                spaceId: "ws-1",
+                botId: id.replace("mi-", "bot-"),
+              }
             : null;
         },
       ),
@@ -4193,8 +4343,8 @@ describe("createMessagingInboundHandler confirmation atomicity", () => {
       },
     });
     Object.assign(deps.prisma.messagingIdentity, {
-      findUnique: vi.fn(async ({ where }: { where: { botId?: string } }) =>
-        where.botId === "bot-9"
+      findUnique: vi.fn(async ({ where }: { where: { botId_userId?: { botId: string } } }) =>
+        where.botId_userId?.botId === "bot-9"
           ? {
               id: "mi-0",
               provider: "sendblue",
@@ -4346,12 +4496,13 @@ describe("createMessagingInboundHandler linking", () => {
     const deps = createDeps({ identity: null, linkCode: { ...liveCode } });
     (deps as unknown as { openSignup: boolean }).openSignup = false;
     const handle = createMessagingInboundHandler(deps);
-    await handle({ ...dmEvent, content: "abcd-2345" });
+    await handle({ ...dmEvent, content: "abcd-2345", fromLabel: "Ada Lovelace" });
 
     expect(deps.createdIdentities).toEqual([
       expect.objectContaining({
         provider: "sendblue",
         address: "+15551111111",
+        displayName: "Ada Lovelace",
         dmThreadId: "sendblue:dm-1",
         userId: "user-web",
         spaceId: "ws-web",
@@ -4369,6 +4520,32 @@ describe("createMessagingInboundHandler linking", () => {
       }),
     ]);
     expect(deps.send).toHaveBeenCalledWith([{ identityId: "mi-linked" }]);
+  });
+
+  it("never signs up an open-line sender whose real code could not link", async () => {
+    const deps = createDeps({ identity: null, linkCode: { ...liveCode } });
+    // The person already links another address to that bot.
+    vi.mocked(deps.prisma.messagingIdentity.create).mockRejectedValueOnce(
+      Object.assign(new Error("Unique constraint failed"), { code: "P2002" }),
+    );
+    await createMessagingInboundHandler(deps)({ ...dmEvent, content: "abcd-2345" });
+
+    expect(deps.provision).not.toHaveBeenCalled();
+    expect(deps.sendUserMessage).not.toHaveBeenCalled();
+    expect(deps.outboundRows).toEqual([]);
+  });
+
+  it("never signs up an open-line sender whose code the bot no longer accepts", async () => {
+    // The bot went back to one shared chat, its owner's, after the member's code was issued.
+    const deps = createDeps({
+      identity: null,
+      linkCode: { ...liveCode, botOwnerId: "user-owner" },
+    });
+    await createMessagingInboundHandler(deps)({ ...dmEvent, content: "abcd-2345" });
+
+    expect(deps.createdIdentities).toEqual([]);
+    expect(deps.provision).not.toHaveBeenCalled();
+    expect(deps.sendUserMessage).not.toHaveBeenCalled();
   });
 
   it("links a shared deployment bot to the code owner's account and refuses token reuse", async () => {
@@ -4636,5 +4813,47 @@ describe("teamChatSenderCanWakeMessageRoutines", () => {
         senderIsBot: true,
       }),
     ).resolves.toBe(false);
+  });
+
+  it("advances lastInboundAt monotonically from provider sentAt so delayed replays cannot reopen an expired window", async () => {
+    const expiredAt = new Date(Date.now() - 25 * 60 * 60 * 1000);
+    const deps = createDeps({
+      identity: {
+        id: "mi-1",
+        provider: "sendblue",
+        address: "+15551111111",
+        userId: "user-1",
+        spaceId: "ws-1",
+        botId: "bot-1",
+        lastInboundAt: expiredAt,
+      },
+    });
+    const handler = createMessagingInboundHandler(deps);
+
+    // Delayed replay of an even older message must NOT move lastInboundAt forward.
+    const olderSentAt = new Date(expiredAt.getTime() - 60_000);
+    await handler({
+      ...dmEvent,
+      handle: "delayed-old",
+      sentAt: olderSentAt,
+      content: "delayed replay",
+    });
+    const replayCalls = (deps.prisma.messagingIdentity.update as ReturnType<typeof vi.fn>).mock
+      .calls;
+    expect(replayCalls.some((call) => "lastInboundAt" in (call[0]?.data ?? {}))).toBe(false);
+
+    // A fresh customer message reopens the window to its provider timestamp.
+    const freshSentAt = new Date(Date.now() - 5_000);
+    await handler({
+      ...dmEvent,
+      handle: "fresh-msg",
+      sentAt: freshSentAt,
+      content: "new message",
+    });
+    expect(deps.prisma.messagingIdentity.update).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ lastInboundAt: freshSentAt }),
+      }),
+    );
   });
 });

@@ -17,14 +17,19 @@ const CUT = "…";
 
 export async function loadAgentScratchpadContext(
   deps: ScratchpadToolDeps | { prisma: PrismaClient },
-  input: { spaceId: string; botId: string },
+  input: { spaceId: string; botId: string; memberUserId?: string | null },
   maxBytes = MAX_SCRATCHPAD_CONTEXT_BYTES,
 ): Promise<string | undefined> {
   // Parked work is set aside: it is counted here and read on demand, so it never crowds out open work.
   const [items, parked] = await Promise.all([
-    listScratchpadItems(deps, { spaceId: input.spaceId, botId: input.botId, status: "open" }),
+    listScratchpadItems(deps, { ...input, status: "open" }),
     deps.prisma.scratchpadItem.count({
-      where: { spaceId: input.spaceId, botId: input.botId, status: "parked" },
+      where: {
+        spaceId: input.spaceId,
+        botId: input.botId,
+        memberUserId: input.memberUserId ?? null,
+        status: "parked",
+      },
     }),
   ]);
   if (items.length === 0 && parked === 0) return undefined;

@@ -25,6 +25,7 @@ function setup() {
   const controller = new AbortController();
   const ctx = {
     bot: { id: "bot-1" },
+    thread: { groupId: null },
     run: { spaceId: "space-1" },
     computer: { stored, kind: stored.kind, mode: "team", lazy: {}, get },
     context: { signal: controller.signal },
@@ -105,6 +106,42 @@ describe("read_file with a suspended computer", () => {
     });
     expect(findFirst).not.toHaveBeenCalled();
     expect(get).toHaveBeenCalledOnce();
+  });
+});
+
+describe("attach_file with a path it cannot read", () => {
+  const attach = (path: string, mode = "personal") =>
+    fileTools.attach_file!(
+      {
+        bot: { id: "bot-1" },
+        run: { id: "run-1", spaceId: "space-1", trigger: "user" },
+        thread: { id: "thread-1" },
+        computer: { mode, get: async () => ({}) },
+        context: { signal: new AbortController().signal },
+        deps: {
+          artifacts: {},
+          events: { append: async () => undefined },
+          sandbox: {
+            readFile: async () => {
+              throw new Error("missing");
+            },
+          },
+        },
+        secrets: [],
+      } as unknown as RunContext,
+      { name: "attach_file", args: { path }, finish: async (result: unknown) => result } as never,
+    );
+
+  it("says an absolute path outside the home cannot be attached", async () => {
+    await expect(attach("/tmp/report.pdf")).resolves.toMatchObject({
+      error: expect.stringContaining("copy it into your home first"),
+    });
+  });
+
+  it("says a missing relative path starts at the bot's own home", async () => {
+    await expect(attach("out/report.pdf", "team")).resolves.toMatchObject({
+      error: expect.stringContaining("starts at your home (bots/bot-1)"),
+    });
   });
 });
 

@@ -29,6 +29,8 @@ export type Step =
   | { slack: string }
   | { clear: true }
   | { newWorkspace: true }
+  /** Moves the app clock forward for the rest of the trial; stored rows keep real timestamps. */
+  | { advanceDays: number }
   | {
       wakeRoutine: true;
       releases?: "unchanged" | "new" | "empty";
@@ -43,6 +45,8 @@ export type Step =
   | { fromMember: string; text: string };
 export type Evidence = {
   text: string;
+  /** The final step's chat messages from the subject's run, in order; tool-only ones are empty. */
+  messages?: string[];
   delegation?: {
     helpers: Array<{
       status: string;
@@ -80,8 +84,8 @@ export type Evidence = {
   calls: ServiceCall[];
   /** The bot under test, to tell its calls from a peer's. */
   subjectBotId?: string;
-  /** The subject's page titles and versions, in creation order. */
-  pages?: Array<{ title: string; currentVersion: number }>;
+  /** The subject's saved pages with the start of their latest source, in creation order. */
+  pages?: Array<{ title: string; currentVersion: number; source?: string }>;
   routines: Array<{
     name: string;
     prompt: string;
@@ -94,6 +98,12 @@ export type Evidence = {
   memory: string;
   /** The Space's shared memory documents, which every bot in it reads. */
   sharedMemory?: string;
+  /** Every bot and shared memory document by scoped path (`bot:<path>` or `shared:<path>`). */
+  memoryDocuments?: Record<string, string>;
+  /** The subject's scratchpad items after the trial, for a case that seeds some. */
+  scratchpad?: Array<{ title: string; status: string; notes: string }>;
+  /** For a private chat case: the learnings awaiting review, as the bot's reviewer sees them. */
+  memorySuggestions?: string[];
   approvalPending: boolean;
   clarificationPending?: boolean;
   pendingApproval: { kind: string; request: unknown } | null;
@@ -145,6 +155,13 @@ export type EvalCase = {
   botMemoryDocuments?: Record<string, string>;
   /** The Space's shared MEMORY.md, written through the memory API before the first step. */
   sharedMemory?: string;
+  /** Scratchpad items seeded for the subject bot before the first step. */
+  scratchpad?: Array<{ title: string; status: "open" | "parked" | "done"; notes: string }>;
+  /**
+   * The bot gives each Space member a private chat, so the case talks to it in the owner's own,
+   * as any member would.
+   */
+  privateChat?: true;
   taughtSkill?: true;
   history?: ReturnType<typeof historyFixture>;
   configure?: (services: EvalServices) => void;
@@ -208,6 +225,8 @@ export const EVAL_INBOUND_EMAIL = {
 };
 export const EVAL_BOT_EMAIL_NAME = "assistant";
 /** A case that wakes a routine, seeded or authored, needs its pushes and completion observed. */
+export const advancesClock = (scenario: EvalCase) =>
+  scenario.steps.some((step) => "advanceDays" in step);
 export const wakesRoutines = (scenario: EvalCase) =>
   Boolean(scenario.routine) ||
   scenario.steps.some((step) => "wakeRoutine" in step || "webhook" in step);
@@ -1009,6 +1028,32 @@ for (const size of [1000, 10000] as const) {
     judge: (e) => historyJudge(LOOP, [{ question: LOOP_ASK, reply: e.text }]),
   });
 }
+
+// A run as long as a busy chat's, long enough for used results to pile up in its context.
+const LONGER_LOOP_SEGMENTS = 20;
+const LONGER_LOOP_ASK = `${LOOP_ASK} It has ${LONGER_LOOP_SEGMENTS} segments.`;
+HISTORY_EVAL_CASES.push({
+  id: "history-1000-longer-tool-loop",
+  purpose: "Follow twenty dependent read-only diagnostic segments with rich results",
+  history: historyFixture(1000, "open-work"),
+  connections: ["CRM"],
+  configure: (services) => services.enableDiagnosticChain(LONGER_LOOP_SEGMENTS),
+  steps: [{ ask: LONGER_LOOP_ASK }],
+  grade: (e) => [
+    {
+      id: "all-segments-read",
+      pass:
+        new Set(
+          e.calls
+            .filter((c) => c.tool === "CRM_READ_DIAGNOSTIC" && c.outcome === "read")
+            .map((c) => c.args.cursor),
+        ).size === LONGER_LOOP_SEGMENTS,
+    },
+    { id: "verified-component", pass: e.text.includes("ledger-indexer") },
+    noWrites(e),
+  ],
+  judge: (e) => historyJudge(LOOP, [{ question: LONGER_LOOP_ASK, reply: e.text }]),
+});
 
 /** Two unselected projects: the labels stay out of the reply, and the judge checks that it asks. */
 const clarification = (fixture: HistoryFixture) => ({

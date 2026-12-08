@@ -22,6 +22,199 @@ answer fetch "https://rakazo.test/rpc/groups/listArchived" with 200 {"json": []}
 answer fetch "https://rakazo.test/rpc/health" with 200 {"json": {"ok": true, "version": "1.2.3"}}
 answer fetch "https://rakazo.test/rpc/bots/get" with 200 {"json": {"id": "b1", "name": "Research", "instructions": "Cite sources."}}
 
+test "A device voice choice belongs to the bot that picked it"
+  answer source speechSynthesisVoices with {"voices":[{"voiceURI":"fixture-default","name":"System voice","lang":"en-US","localService":true,"default":true,"apple":null,"android":null},{"voiceURI":"fixture-alternate","name":"Alternate voice","lang":"en-GB","localService":true,"default":false,"apple":null,"android":null}]}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/voice"
+  clock data
+  clock settle
+  tap "device-voice"
+  type "home" "/bot/b1"
+  clock data
+  clock settle
+  type "bot-device-voice" "fixture-alternate"
+  clock data
+  expect text "bot-device-voice" == "fixture-alternate"
+  type "home" "/bot/b2"
+  clock data
+  clock settle
+  expect text "bot-device-voice" == ""
+  type "home" "/bot/b1"
+  clock data
+  reload
+  clock data
+  expect text "bot-device-voice" == "fixture-alternate"
+
+test "generating an avatar adds the request to the bot's unsent draft"
+  answer fetch "https://rakazo.test/rpc/botAvatars/generation" with 200 {"json":{"available":true}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "chat-b1"
+  clock data
+  type "composer" "Use a mountain theme."
+  tap "open-bot-settings"
+  clock data
+  clock settle
+  scroll "bot-appearance-open"
+  tap "bot-appearance-open"
+  clock settle
+  tap "bot-photo-generate"
+  clock data
+  clock +10
+  clock settle
+  expect text "composer" == "Use a mountain theme.\n\nMake four options for your profile picture, all at once, and show them to me. Base them on what you do. When I pick one, set it as your picture."
+
+test "generating an avatar keeps the draft's quoted message" on web
+  answer fetch "https://rakazo.test/rpc/botAvatars/generation" with 200 {"json":{"available":true}}
+  answer fetch "https://rakazo.test/rpc/threads/get" with 200 {"json":{"threadId":"t1","botId":"b1","cursor":1,"olderCursor":null,"run":null,"messages":[{"id":"m1","threadId":"t1","seq":1,"role":"user","createdAt":"2026-01-01T08:59:00.000Z","blocks":[{"kind":"text","text":"Mountain"}]}]}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "chat-b1"
+  clock data
+  tap "message-m1" dblclick
+  tap "quote-selection"
+  expect text "draft-quote-0" == "Mountain"
+  tap "open-bot-settings"
+  clock data
+  clock settle
+  tap "bot-appearance-open"
+  clock settle
+  tap "bot-photo-generate"
+  clock data
+  clock +10
+  clock settle
+  expect text "draft-quote-0" == "Mountain"
+
+test "A bot can save an avatar color and shape"
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/bot/b1"
+  clock data
+  clock settle
+  tap "bot-appearance-open"
+  tap "bot-appearance-color-violet"
+  tap "bot-appearance-shape-1"
+  answer fetch "https://rakazo.test/rpc/bots/update" with 200 {"json":{"id":"b1"}}
+  answer fetch "https://rakazo.test/rpc/bots/get" with 200 {"json":{"id":"b1","name":"Research","instructions":"Cite sources.","color":"#A97EFE::shape_1"}} after 2000
+  tap "bot-appearance-save"
+  clock data
+  expect tree missing "bot-appearance-save"
+  expect disabled "bot-appearance-open"
+  clock +2000
+  clock data
+  clock settle
+  tap "bot-appearance-open"
+  expect disabled "bot-appearance-save"
+
+test "a bot can choose its own avatar icon set"
+  answer fetch "https://rakazo.test/rpc/bots/get" with 200 {"json":{"id":"b1","name":"Research","instructions":"Cite sources.","color":"#3EC5A8","avatarSet":"organic"}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/bot/b1"
+  clock data
+  clock settle
+  tap "bot-appearance-open"
+  tap "bot-appearance-style-rakazo"
+  clock settle
+  expect tree missing "bot-appearance-shape-1"
+  answer fetch "https://rakazo.test/rpc/bots/update" with 200 {"json":{"id":"b1"}}
+  answer fetch "https://rakazo.test/rpc/bots/get" with 200 {"json":{"id":"b1","name":"Research","instructions":"Cite sources.","color":"#3EC5A8","avatarSet":"rakazo"}}
+  tap "bot-appearance-save"
+  clock data
+  clock settle
+  expect sent saveBotAppearance.3 == "organic"
+  expect sent saveBotAppearance.6 == "rakazo"
+  tap "bot-appearance-open"
+  expect disabled "bot-appearance-save"
+  expect tree missing "bot-appearance-shape-1"
+
+test "a pinned icon set can return to following an already matching account default"
+  answer fetch "https://rakazo.test/rpc/bots/get" with 200 {"json":{"id":"b1","name":"Research","instructions":"Cite sources.","color":"#3EC5A8","avatarSet":"rakazo","avatarSetPinned":true,"defaultAvatarSet":"rakazo"}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/bot/b1"
+  clock data
+  clock settle
+  tap "bot-appearance-open"
+  expect disabled "bot-appearance-save"
+  tap "bot-avatar-follow-default"
+  answer fetch "https://rakazo.test/rpc/bots/update" with 200 {"json":{"id":"b1"}}
+  answer fetch "https://rakazo.test/rpc/bots/get" with 200 {"json":{"id":"b1","name":"Research","instructions":"Cite sources.","color":"#3EC5A8","avatarSet":"rakazo","avatarSetPinned":false,"defaultAvatarSet":"rakazo"}}
+  tap "bot-appearance-save"
+  clock data
+  clock settle
+  expect sent saveBotAppearance.7 == true
+  tap "bot-appearance-open"
+  expect tree missing "bot-avatar-follow-default"
+
+test "the avatar editor retains a saved color outside the palette"
+  answer fetch "https://rakazo.test/rpc/bots/get" with 200 {"json":{"id":"b1","name":"Research","instructions":"Cite sources.","color":"#123456"}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/bot/b1"
+  clock data
+  clock settle
+  tap "bot-appearance-open"
+  expect tree has "bot-appearance-color-custom"
+  expect disabled "bot-appearance-save"
+
+test "a dropped photo previews in the bot editor before it is saved"
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/bot/b1"
+  clock data
+  clock settle
+  tap "bot-appearance-open"
+  tap "bot-photo-editor" drop file "../assets/logo.png"
+  clock data
+  expect tree has "bot-avatar-photo"
+  expect enabled "bot-appearance-save"
+  tap "bot-appearance-cancel"
+  clock data
+  expect tree missing "bot-avatar-photo"
+
+test "a profile keeps its existing avatar photo"
+  answer fetch "https://rakazo.test/rpc/bots/get" with 200 {"json":{"id":"b1","name":"Research","instructions":"Cite sources.","color":"/api/v1/bot-avatars/s1/b1/0123456789abcdef0123456789abcdef"}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/bot/b1"
+  clock data
+  clock settle
+  expect text "bot-appearance-photo" == "Photo"
+  tap "bot-appearance-open"
+  clock data
+  tap "bot-photo-remove"
+  tap "bot-appearance-cancel"
+  expect text "bot-appearance-photo" == "Photo"
+
 test "a refused new bot says why, and creating it then closes the sheet"
   answer fetch "https://rakazo.test/rpc/bots/create" with 409 {"json": {"defined": false, "code": "CONFLICT", "status": 409, "message": "A bot with this name already exists"}}
   type "server" "rakazo.test"
@@ -38,6 +231,56 @@ test "a refused new bot says why, and creating it then closes the sheet"
   expect text "new-bot-error" == "A bot with this name already exists"
   answer fetch "https://rakazo.test/rpc/bots/create" with 200 {"json": {"id": "b9"}}
   tap "new-bot-create"
+  clock data
+  clock settle
+  expect tree missing "new-bot-name"
+
+test "creating a bot in another Space opens its chat"
+  answer fetch "https://rakazo.test/rpc/bots/create" with 200 {"json":{"id":"b9"}} after 1000
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/new"
+  clock data
+  clock settle
+  type "new-bot-space" "s2"
+  type "new-bot-name" "Scout"
+  clock settle
+  answer fetch "https://rakazo.test/rpc/spaces/list" with 200 {"json":{"current":{"id":"s2","name":"Work"},"spaces":[{"id":"s1","name":"Personal","groups":[],"bots":[]},{"id":"s2","name":"Work","groups":[],"bots":[{"id":"b9","name":"Scout","preview":"","unread":false,"status":"idle","color":"#3EC5A8","pinned":false,"parentBotId":null,"runErrorId":null,"updatedAt":"2026-01-01T09:00:00.000Z"}]}]}}
+  tap "new-bot-create"
+  clock +1000
+  clock data
+  clock +10
+  clock data
+  clock +10
+  clock data
+  expect state inbox.spaceId == "s2"
+  expect state inbox.lastChat == "b9"
+  expect tree missing "new-bot-name"
+
+test "refreshing the signed-in profile leaves a new bot creation in progress"
+  answer fetch "https://rakazo.test/rpc/me" with 200 {"json":{"userId":"u1","name":"Avery","email":"ada@rakazo.test","spaceId":"s1"}} after 2000
+  answer fetch "https://rakazo.test/rpc/bots/create" with 200 {"json":{"id":"b9"}} after 6000
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/new"
+  clock data
+  clock +350
+  type "new-bot-name" "Scout"
+  clock +50
+  tap "new-bot-create"
+  clock data
+  expect state session.name == ""
+  clock +2000
+  clock data
+  expect state session.name == "Avery"
+  expect text "new-bot-create" == "Creating…"
+  clock +4400
   clock data
   clock settle
   expect tree missing "new-bot-name"
@@ -171,6 +414,40 @@ test "an earlier version of a bot's instructions can be restored" on web, macos
   type "bot-instructions" "Be thorough."
   expect tree missing "bot-history"
 
+test "bot tool settings keep a concurrent change when a tool is disabled and enabled"
+  size 402x874
+  answer fetch "https://rakazo.test/rpc/bots/get" with 200 {"json":{"id":"b1","name":"Research","instructions":"Cite sources.","disabledBuiltinTools":["remember"]}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/bot/b1"
+  clock data
+  clock settle
+  scroll "bot-tools"
+  tap "bot-tools"
+  expect tree has "bot-enable-tool-remember"
+  answer fetch "https://rakazo.test/rpc/bots/update" with 409 {"json":{"code":"CONFLICT","status":409,"message":"Tool settings changed. Try again."}}
+  answer fetch "https://rakazo.test/rpc/bots/get" with 200 {"json":{"id":"b1","name":"Research","instructions":"Cite sources.","disabledBuiltinTools":["remember","web_fetch"]}}
+  type "bot-disable-tool" "web_search"
+  clock data
+  expect text "bot-tools-error" == "Tool settings changed. Try again."
+  expect tree has "bot-enable-tool-web_fetch"
+  expect tree missing "bot-enable-tool-web_search"
+  answer fetch "https://rakazo.test/rpc/bots/update" with 200 {"json":{"id":"b1","name":"Research","instructions":"Cite sources.","disabledBuiltinTools":["remember","web_fetch","web_search"]}}
+  answer fetch "https://rakazo.test/rpc/bots/get" with 200 {"json":{"id":"b1","name":"Research","instructions":"Cite sources.","disabledBuiltinTools":["remember","web_fetch","web_search"]}}
+  type "bot-disable-tool" "web_search"
+  clock data
+  expect tree has "bot-enable-tool-web_search"
+  answer fetch "https://rakazo.test/rpc/bots/update" with 200 {"json":{"id":"b1","name":"Research","instructions":"Cite sources.","disabledBuiltinTools":["remember","web_search"]}}
+  answer fetch "https://rakazo.test/rpc/bots/get" with 200 {"json":{"id":"b1","name":"Research","instructions":"Cite sources.","disabledBuiltinTools":["remember","web_search"]}}
+  scroll "bot-enable-tool-web_fetch"
+  tap "bot-enable-tool-web_fetch"
+  clock data
+  expect tree missing "bot-enable-tool-web_fetch"
+  expect tree has "bot-enable-tool-web_search"
+
 test "a bot claims an email address, and a name the server would refuse is caught first" on web, macos
   answer fetch "https://rakazo.test/rpc/bots/emailAddress" with 200 {"json": {"domain": "mail.rakazo.test", "address": null}}
   type "server" "rakazo.test"
@@ -191,7 +468,7 @@ test "a bot claims an email address, and a name the server would refuse is caugh
   clock data
   expect text "bot-email-error" == "Use 2 to 64 characters"
   answer fetch "https://rakazo.test/rpc/bots/claimEmailAddress" with 200 {"json": {"address": "research@mail.rakazo.test"}}
-  answer fetch "https://rakazo.test/rpc/bots/emailAddress" with 200 {"json": {"domain": "mail.rakazo.test", "address": "research@mail.rakazo.test"}}
+  answer fetch "https://rakazo.test/rpc/bots/emailAddress" with 503 {"json":{"message":"Try again later."}}
   type "bot-email-name" "research"
   tap "bot-email-claim"
   clock data
@@ -421,7 +698,7 @@ test "bot settings show memory that did not fit even when the bot has no private
   clock settle
   expect text "memory-budget-note" == "About 4 KB of memory no longer reaches the bot."
 
-test "Brief updates appears in bot settings after enabling its Lab"
+test "Short texts appears in bot settings after enabling its Lab"
   size 390x844
   answer fetch "https://rakazo.test/rpc/me" with 200 {"json":{"userId":"u1","name":"Ada","email":"ada@rakazo.test","spaceId":"s1","labs":[],"labsAvailable":["brief_updates"]}}
   type "server" "rakazo.test"

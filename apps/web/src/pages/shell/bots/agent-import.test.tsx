@@ -6,22 +6,10 @@ import type * as Core from "@rakazo/core";
 import type { Deferred } from "@rakazo/core/test-async";
 import { deferred } from "@rakazo/core/test-async";
 import { QueryClient } from "@tanstack/react-query";
-import type { ReactNode } from "react";
 import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { AGENT_DOCUMENT_MAX_BYTES } from "../../../lib/bots/agent-document";
 import { createQueryRoot } from "../../../lib/query/query-root.test-support";
-
-vi.mock("@lingui/react/macro", () => {
-  const t = (parts: TemplateStringsArray, ...values: unknown[]) =>
-    parts.reduce((text, part, index) => `${text}${index > 0 ? values[index - 1] : ""}${part}`, "");
-  return {
-    useLingui: () => ({ t }),
-    Trans: ({ children }: { children: ReactNode }) => children,
-    Plural: ({ value, one, other }: { value: number; one: string; other: string }) =>
-      (value === 1 ? one : other).replace("#", String(value)),
-  };
-});
 
 const importPreview = vi.fn();
 const importCreate = vi.fn();
@@ -894,6 +882,17 @@ describe("choosing a Rakazo bot's export", () => {
     await choose(fileOf("big.json", withJournal(1_100_000)));
     expect(container!.textContent).toContain("big.json");
     expect(container!.textContent).toContain("This export is too large to import.");
+    expect(importPreview).not.toHaveBeenCalled();
+  });
+
+  it("lists a single zip too large to read as refused, rather than failing the choice", async () => {
+    await open("Rakazo");
+    const zip = new File(["PK"], "bots.zip", { type: "application/zip", lastModified: 1 });
+    Object.defineProperty(zip, "size", { value: 300 * 1024 * 1024 });
+    await choose(zip);
+    expect(container!.textContent).toContain("bots.zip");
+    expect(container!.textContent).toContain("These files are too large to import.");
+    expect(container!.querySelector('[data-testid="agent-import-error"]')).toBeNull();
     expect(importPreview).not.toHaveBeenCalled();
   });
 

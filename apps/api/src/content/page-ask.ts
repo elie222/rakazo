@@ -3,7 +3,7 @@ import { readPublicTask } from "@rakazo/adapters";
 import type { Actor, PageAskEvent, PageAskInput, PublicTask } from "@rakazo/contracts";
 import { AI_CONSENT_REQUIRED, PAGE_ANSWER_MAX_LENGTH, taskSettled } from "@rakazo/contracts";
 import { ClientError, deadlineSignal, pageReply } from "@rakazo/core";
-import { IsolationError } from "@rakazo/db";
+import { ChatMovedError, IsolationError } from "@rakazo/db";
 import { aiConsentStatus } from "../account/ai-consent.js";
 import { taskAnswer } from "../bot-access/openai-compat.js";
 import type { RouterDeps } from "../router.js";
@@ -35,7 +35,14 @@ export async function* askFromPage(
 ): AsyncGenerator<PageAskEvent> {
   const page = await deps.prisma.page.findFirst({
     where: { id: input.pageId, spaceId: actor.spaceId, userId: actor.userId },
-    select: { id: true, title: true, botId: true, groupId: true, currentVersion: true },
+    select: {
+      id: true,
+      title: true,
+      botId: true,
+      groupId: true,
+      memberUserId: true,
+      currentVersion: true,
+    },
   });
   if (!page) throw new IsolationError();
   const version = await deps.prisma.pageVersion.findUnique({
@@ -49,6 +56,14 @@ export async function* askFromPage(
     throw new ClientError("FORBIDDEN", AI_CONSENT_REQUIRED, "AI_CONSENT_REQUIRED");
 
   const target = await resolveThreadTarget(deps.prisma, actor, chat);
+  // A page made in a private chat asks only there, never in a shared chat its bot moved to.
+  if (page.memberUserId) {
+    const shown = await deps.prisma.thread.findUnique({
+      where: { id: target.threadId },
+      select: { memberUserId: true },
+    });
+    if (shown?.memberUserId !== page.memberUserId) throw new ChatMovedError();
+  }
   // Read before sending, so the follow sees every event the turn writes.
   const { cursor } = await threadHead(deps.prisma, target);
   const clientNonce = `page-ask:${input.clientNonce}`;
@@ -56,6 +71,7 @@ export async function* askFromPage(
     ...chat,
     text: pageReply(input.text, [], page).text,
     clientNonce,
+    expectedThreadId: target.threadId,
     // In a group, the bot that made the page answers for it.
     ...(page.groupId && page.botId ? { mentions: [{ kind: "bot" as const, id: page.botId }] } : {}),
   });

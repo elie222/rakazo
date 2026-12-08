@@ -3,9 +3,12 @@ import { useTimeout } from "@rakazo/chat-ui/hooks";
 import type { LinkFavicons } from "@rakazo/chat-ui/web";
 import { LinkFaviconsContext, RemoteImagesContext } from "@rakazo/chat-ui/web";
 import {
+  ACCOUNT_EXPORT_PAGE_PATH,
+  ACCOUNT_IMPORT_PAGE_PATH,
+  API_KEYS_PAGE_PATH,
   BOT_MCP_CONSENT_PATH,
   COMPUTER_SIGN_IN_CALLBACK_PATH,
-  mobileMcpOAuthReturnUrl,
+  mcpOAuthAppReturnUrl,
   PAGE_WEB_APP_SPACE_PARAM,
 } from "@rakazo/contracts";
 import { analyticsScreen } from "@rakazo/core";
@@ -19,6 +22,7 @@ import { CallLayout } from "./components/call/CallLayout";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { MarkdownLinkPrompt } from "./components/messages/markdown-link-prompt";
 import { PageLoading } from "./components/PageLoading";
+import { isAddingAccount } from "./lib/auth/account-switching";
 import { authClient } from "./lib/auth/auth";
 import { hasSignedInBefore, rememberSignedIn } from "./lib/auth/returning-user";
 import {
@@ -58,6 +62,12 @@ import { ShellPage } from "./pages/Shell";
 import { ComputerSignInCallbackPage } from "./pages/settings/ComputerSignInCallback";
 import { AppRailLayout } from "./pages/shell/app-rail";
 
+const AccountApiKeysPage = lazyComponent(() =>
+  import("./pages/settings/AccountApiKeysPage").then((module) => module.default),
+);
+const AccountDataPage = lazyComponent(() =>
+  import("./pages/settings/AccountDataPage").then((module) => module.default),
+);
 const PageAppPage = lazyComponent(() =>
   import("./pages/PageAppPage").then((module) => module.default),
 );
@@ -246,10 +256,10 @@ function SessionApp() {
                   key={path}
                   path={path}
                   element={
-                    user ? (
+                    user && !isAddingAccount(user.id) ? (
                       <Navigate to={next ?? "/app"} replace />
                     ) : (
-                      <AuthPage key={path} mode="in" />
+                      <AuthPage key={path} mode="in" addingAccount={Boolean(user)} />
                     )
                   }
                 />
@@ -259,10 +269,10 @@ function SessionApp() {
                   key={path}
                   path={path}
                   element={
-                    user ? (
+                    user && !isAddingAccount(user.id) ? (
                       <Navigate to={newAccountDestination(next)} replace />
                     ) : (
-                      <AuthPage key={path} mode="up" />
+                      <AuthPage key={path} mode="up" addingAccount={Boolean(user)} />
                     )
                   }
                 />
@@ -270,12 +280,52 @@ function SessionApp() {
               <Route
                 path="/forgot-password"
                 element={
-                  user ? <Navigate to="/app" replace /> : <AuthPage key="forgot" mode="forgot" />
+                  user && !isAddingAccount(user.id) ? (
+                    <Navigate to="/app" replace />
+                  ) : (
+                    <AuthPage key="forgot" mode="forgot" addingAccount={Boolean(user)} />
+                  )
                 }
               />
               <Route path="/reset-password" element={<PasswordResetPage />} />
+              {(
+                [
+                  ["export", ACCOUNT_EXPORT_PAGE_PATH],
+                  ["import", ACCOUNT_IMPORT_PAGE_PATH],
+                ] as const
+              ).map(([mode, path]) => (
+                <Route
+                  key={path}
+                  path={path}
+                  element={
+                    user ? (
+                      <AccountDataPage email={user.email} mode={mode} />
+                    ) : (
+                      <Navigate to={`/sign-in?next=${encodeURIComponent(path)}`} replace />
+                    )
+                  }
+                />
+              ))}
+              <Route
+                path={API_KEYS_PAGE_PATH}
+                element={
+                  user ? (
+                    <AccountApiKeysPage email={user.email} />
+                  ) : (
+                    <Navigate
+                      to={`/sign-in?next=${encodeURIComponent(API_KEYS_PAGE_PATH)}`}
+                      replace
+                    />
+                  )
+                }
+              />
               <Route path="/p/:slugToken" element={<SharedPagePage />} />
-              {["/page/:pageId", "/page/:pageId/email"].map((path) => (
+              {[
+                "/page/:pageId",
+                "/page/:pageId/email",
+                "/page/:pageId/print",
+                "/page/:pageId/print/email",
+              ].map((path) => (
                 <Route
                   key={path}
                   path={path}
@@ -284,7 +334,7 @@ function SessionApp() {
                       pathname.endsWith("/email") ? (
                         <Navigate to={`${pageAppPath(pathname)}${search}`} replace />
                       ) : (
-                        <PageAppPage />
+                        <PageAppPage printOnly={pathname.endsWith("/print")} />
                       )
                     ) : !signInNext(pageAppNext(pathname, search)) ? (
                       // An address sign-in cannot return to is signed in to the ordinary way.
@@ -325,8 +375,8 @@ function SessionApp() {
               <Route
                 path={MCP_OAUTH_CALLBACK_PATH}
                 element={
-                  // A sign-in the mobile app started goes back to the app, signed in here or not.
-                  user || mobileMcpOAuthReturnUrl(new URLSearchParams(search)) ? (
+                  // A native sign-in returns to the app without needing a web session.
+                  user || mcpOAuthAppReturnUrl(new URLSearchParams(search)) ? (
                     <McpOAuthCallbackPage />
                   ) : (
                     <Navigate

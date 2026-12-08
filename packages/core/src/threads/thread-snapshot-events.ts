@@ -11,7 +11,11 @@ import {
   subagentBlockFromPayload,
 } from "../messages/events.js";
 import type { ThreadHistory } from "../messages/message-pages.js";
-import { mergeThreadHistory, upsertMessageById } from "../messages/message-pages.js";
+import {
+  mergeThreadHistory,
+  recordThreadImageSkips,
+  upsertMessageById,
+} from "../messages/message-pages.js";
 import { payloadAuthor, replyMetadata } from "../messages/message-replies.js";
 import { isMidTurnCardMessage } from "../messages/message-text.js";
 import {
@@ -347,14 +351,15 @@ function reduce(prev: LiveThreadSnapshot, event: ThreadSnapshotEvent): LiveThrea
       const skipped = blocks.flatMap((block) =>
         block.kind === "image" && block.skipModel ? [block.artifactId] : [],
       );
-      return {
-        ...prev,
-        cursor,
-        ...(skipped.length && {
-          skippedImageIds: { ...prev.skippedImageIds, [id]: skipped },
-        }),
-        messages: known ? upsertMessageById(prev.messages, { ...known, blocks }) : prev.messages,
-      };
+      return recordThreadImageSkips(
+        {
+          ...prev,
+          cursor,
+          messages: known ? upsertMessageById(prev.messages, { ...known, blocks }) : prev.messages,
+        },
+        id,
+        skipped,
+      );
     }
     // The message's own seq, which a pending send matches to recognize its echo.
     const seq = typeof payload.seq === "number" ? payload.seq : known?.seq;

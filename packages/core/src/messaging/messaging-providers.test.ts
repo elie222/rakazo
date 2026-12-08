@@ -4,6 +4,7 @@ import {
   isAvailableChatApp,
   messagingChatApps,
   messagingConnectOptions,
+  messagingLinkUrl,
   messagingProviderLabel,
   messagingProviderName,
   messagingProviderNamed,
@@ -12,6 +13,8 @@ import {
 describe("messaging provider labels", () => {
   it("names known providers and falls back to the raw id", () => {
     expect(messagingProviderName("sendblue")).toBe("iMessage");
+    expect(messagingProviderName("linq")).toBe("iMessage (Linq)");
+    expect(messagingProviderName("linq-whatsapp")).toBe("WhatsApp");
     expect(messagingProviderName("telegram")).toBe("Telegram");
     expect(messagingProviderName("photon")).toBe("iMessage (Photon)");
     expect(messagingProviderName("teams")).toBe("Microsoft Teams");
@@ -38,6 +41,9 @@ describe("messaging provider labels", () => {
   it("narrows iMessage to its transport", () => {
     expect(messagingProviderLabel("sendblue", "SMS")).toBe("SMS");
     expect(messagingProviderLabel("sendblue", "fax")).toBe("iMessage");
+    expect(messagingProviderLabel("linq", "RCS")).toBe("RCS");
+    expect(messagingProviderLabel("linq", "SMS")).toBe("SMS");
+    expect(messagingProviderLabel("linq", "fax")).toBe("iMessage (Linq)");
   });
 });
 
@@ -60,6 +66,8 @@ it("recognizes a catalog app that is also a chat app people can connect here", (
   expect(isAvailableChatApp({ name: "Notion", slug: "notion" }, chatApps)).toBe(false);
   expect(isAvailableChatApp({ name: "Slack", slug: "slack" }, [])).toBe(false);
   expect(isAvailableChatApp({ name: "Telegram", slug: "tg" }, ["telegram-work"])).toBe(true);
+  expect(isAvailableChatApp({ name: "WhatsApp", slug: "whatsapp" }, ["linq-whatsapp"])).toBe(true);
+  expect(isAvailableChatApp({ name: "iMessage", slug: "imessage" }, ["linq-whatsapp"])).toBe(false);
 });
 
 describe("messaging chat apps", () => {
@@ -84,5 +92,18 @@ describe("messaging chat apps", () => {
     });
     expect(apps).toMatchObject({ installProviders: [], linkProviders: ["telegram"] });
     expect(apps.otherIdentities).toEqual([{ provider: "slack" }]);
+  });
+});
+
+describe("messagingLinkUrl", () => {
+  it("opens a Telegram bot with the code as its start payload, and nothing else", () => {
+    expect(messagingLinkUrl("telegram", "@RakazoAppBot", "Z9KF-CVBD")).toBe(
+      "https://t.me/RakazoAppBot?start=Z9KFCVBD",
+    );
+    expect(messagingLinkUrl("telegram-work", "@work_bot", "ABCD-2345")).toBe(
+      "https://t.me/work_bot?start=ABCD2345",
+    );
+    expect(messagingLinkUrl("whatsapp", "+15550001111", "ABCD-2345")).toBeNull();
+    expect(messagingLinkUrl("telegram", "RakazoAppBot", "ABCD-2345")).toBeNull();
   });
 });

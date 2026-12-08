@@ -3,7 +3,7 @@
  * and plugins, without loading the rest of core.
  */
 export { reachesOtherSpaces } from "../account/space-availability.js";
-export { appToolLabel } from "../messages/events.js";
+export { appToolLabel, humanizeToolName } from "../messages/events.js";
 export { connectedAppMarks } from "./connected-apps.js";
 export type { CatalogConnectionTarget, ConnectionOwnerChoice } from "./connection-catalog.js";
 export {
@@ -14,6 +14,7 @@ export {
   isCatalogItemConnected,
   nextCatalogAccountLabel,
 } from "./connection-catalog.js";
+export { buildFeaturedConnectorTiles, matchFeaturedConnectorId } from "./featured-connectors.js";
 export type { CatalogMcpServer } from "./integration-catalog.js";
 export {
   addedMcpEndpoints,
@@ -38,7 +39,16 @@ export {
   filterPlugins,
   installedPluginParts,
   installedPluginSelection,
+  installedPluginSkills,
+  matchesPluginBrowse,
+  matchesWordPrefixes,
+  OTHER_PLUGINS,
+  pluginBrands,
+  pluginCategories,
   pluginInstallIsReadOnly,
   pluginInstallScope,
+  pluginSearchText,
+  pluginSkillCount,
   selectPluginInstall,
+  skillPacks,
 } from "./plugin-catalog.js";

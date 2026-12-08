@@ -13,3 +13,14 @@ IOSchedulingPriority=7
 PrivateTmp=true
 ProtectSystem=strict
 ReadWritePaths=/var/backups
+# The other units already refuse privilege gain and kernel/device reach; this one runs as root
+# with the Docker socket, so it should not be the least hardened unit on the host. ProtectHome
+# stays readable rather than hidden: the docker CLI reads its own config from the root home
+# when an operator put one there.
+NoNewPrivileges=true
+ProtectHome=read-only
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX

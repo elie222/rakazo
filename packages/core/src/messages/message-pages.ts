@@ -20,13 +20,33 @@ export function mergeThreadHistory<
 >(previous: TSnapshot | null, recent: TSnapshot, preserveLoadedHistory = false): TSnapshot {
   if (!previous || previous.threadId !== recent.threadId) return recent;
   const skippedImageIds = recent.skippedImageIds ?? previous.skippedImageIds;
-  if (!preserveLoadedHistory) return skippedImageIds ? { ...recent, skippedImageIds } : recent;
+  if (!preserveLoadedHistory) {
+    if (!skippedImageIds) return recent;
+    const merged = { ...recent, skippedImageIds };
+    return { ...merged, messages: applyImageSkips(merged, recent.messages) };
+  }
+  const merged = { ...recent, ...(skippedImageIds && { skippedImageIds }) };
   return {
-    ...recent,
-    ...(skippedImageIds && { skippedImageIds }),
-    messages: mergeMessagePages(previous.messages, recent.messages),
+    ...merged,
+    messages: applyImageSkips(merged, mergeMessagePages(previous.messages, recent.messages)),
     olderCursor: previous.olderCursor,
   };
+}
+
+/** Keep a confirmed skip visible even if a refresh or an older page was already in flight. */
+export function recordThreadImageSkips<
+  TMessage extends MessageIdentity,
+  TSnapshot extends ThreadHistory<TMessage>,
+>(snapshot: TSnapshot, messageId: string, artifactIds: readonly string[]): TSnapshot {
+  const known = snapshot.skippedImageIds;
+  const prior = known && Object.hasOwn(known, messageId) ? (known[messageId] ?? []) : [];
+  const skips = [...new Set([...prior, ...artifactIds])];
+  if (skips.length === 0) return snapshot;
+  const next = {
+    ...snapshot,
+    skippedImageIds: { ...snapshot.skippedImageIds, [messageId]: skips },
+  };
+  return { ...next, messages: applyImageSkips(next, snapshot.messages) };
 }
 
 export function prependThreadHistoryPage<
@@ -224,12 +244,13 @@ function applyImageSkips<T extends MessageIdentity>(
   return messages.map((message) => {
     if (!message.blocks || !Object.hasOwn(skips, message.id)) return message;
     const skipped = new Set(skips[message.id]);
-    const blocks = message.blocks.map((block) =>
-      block.kind === "image" && skipped.has(block.artifactId)
-        ? { ...block, skipModel: true as const }
-        : block,
-    );
-    return { ...message, blocks };
+    let changed = false;
+    const blocks = message.blocks.map((block) => {
+      if (block.kind !== "image" || block.skipModel || !skipped.has(block.artifactId)) return block;
+      changed = true;
+      return { ...block, skipModel: true as const };
+    });
+    return changed ? { ...message, blocks } : message;
   });
 }
 

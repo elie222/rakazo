@@ -132,6 +132,7 @@ export const TABLE_PLANS: Readonly<Record<string, TablePlan>> = {
   space_setting_overrides: bySpace,
   notification_preferences: bySpace,
   space_memory_configs: bySpace,
+  space_policies: bySpace,
 
   // Bots, chats and work
   bots: bySpace,
@@ -163,6 +164,7 @@ export const TABLE_PLANS: Readonly<Record<string, TablePlan>> = {
     space: `"messageId" IN (SELECT m.id FROM messages m WHERE m."threadId" IN (${SPACE_THREADS}))`,
   },
   routines: bySpace,
+  routine_items: bySpace,
   external_effects: bySpace,
   native_calendar_requests: bySpace,
   cloud_agents: bySpace,
@@ -191,6 +193,11 @@ export const TABLE_PLANS: Readonly<Record<string, TablePlan>> = {
   memory_revisions: {
     space: `"documentId" IN (SELECT d.id FROM memory_documents d WHERE d."spaceId" = ANY($1))`,
   },
+  member_memory_documents: bySpace,
+  member_memory_revisions: {
+    space: `"documentId" IN (SELECT d.id FROM member_memory_documents d WHERE d."spaceId" = ANY($1))`,
+  },
+  memory_suggestions: bySpace,
   artifacts: bySpace,
   pages: bySpace,
   page_versions: { space: `"pageId" IN (${SPACE_PAGES})` },
@@ -292,6 +299,9 @@ export const TABLE_PLANS: Readonly<Record<string, TablePlan>> = {
     ...leftWith(`"organizationId" = ANY($3)`),
   },
   space_invites: { skip: "invite links are sent again", ...leftWith(IN_SPACES) },
+  // The numbers belong to the source deployment's phone account, and each call to one of them.
+  phone_lines: { skip: "phone numbers belong to the source deployment", ...leftWith(IN_SPACES) },
+  phone_calls: { skip: "phone numbers belong to the source deployment", ...leftWith(IN_SPACES) },
   mcp_oauth_sessions: { skip: TRANSIENT, ...leftWith(IN_SPACES) },
   model_oauth_sessions: { skip: TRANSIENT, ...leftWith(IN_SPACES) },
   messaging_install_sessions: {
@@ -301,6 +311,7 @@ export const TABLE_PLANS: Readonly<Record<string, TablePlan>> = {
   messaging_link_codes: { skip: TRANSIENT, ...leftWith(IN_SPACES) },
   meeting_calendar_authorizations: { skip: TRANSIENT, ...leftWith(IN_SPACES) },
   messaging_outbound: { skip: QUEUED, ...leftWith(`"threadId" IN (${SPACE_THREADS})`) },
+  messaging_delivery_receipts: { skip: TRANSIENT },
   computer_execution_leases: {
     skip: "a computer's lease ends with the run that held it",
     ...leftWith(`"computerId" IN (${SPACE_COMPUTERS})`),
