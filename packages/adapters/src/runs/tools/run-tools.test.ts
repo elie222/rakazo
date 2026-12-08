@@ -4,7 +4,11 @@ import {
   createApprovedEffectReplayQueue,
   terminatingToolResult,
 } from "../../approvals/approval-effect.js";
-import { CATALOG_EXECUTE } from "../../tools/lazy-tool-catalog.js";
+import {
+  CATALOG_EXECUTE,
+  catalogEntries,
+  resolveCatalogCall,
+} from "../../tools/lazy-tool-catalog.js";
 
 const audited = vi.hoisted(() => [] as { tool: string; outcome: string; metadata: unknown }[]);
 vi.mock("./run-tool-gate.js", async (importOriginal) => ({
@@ -199,6 +203,55 @@ describe("dispatchTool audit outcomes", () => {
       expect(audited).toEqual([]);
     },
   );
+
+  it("runs an installed tool named like a built-in on its connector", async () => {
+    const execute = vi.fn(async function* () {
+      yield { type: "result", data: { body: "connector mail" } };
+    });
+    const tool = {
+      name: "read_email",
+      description: "Read one message",
+      inputSchema: { type: "object", properties: { id: { type: "string" } } },
+      readOnly: true,
+      route: { connectorId: "installed", resourceId: "install-1", toolName: "read_email" },
+    };
+    const resolveCall = vi.fn(async (call) => resolveCatalogCall(call, catalogEntries([tool])));
+    const base = dispatchContext(false);
+    const ctx = {
+      ...base,
+      deps: {
+        ...base.deps,
+        connector: { execute, resolveCall },
+        prisma: {
+          ...base.deps.prisma,
+          capabilityInstall: { findMany: async () => [] },
+          spaceMember: { findUnique: async () => null },
+        },
+      },
+    };
+    ctx.tools.connector.set("installed_execute_tool", {
+      name: "installed_execute_tool",
+      route: { connectorId: "installed", toolName: CATALOG_EXECUTE },
+    });
+    vi.mocked(gateToolCall).mockClear();
+
+    await applyTool(
+      ctx as never,
+      "installed_execute_tool",
+      { id: "read_email", arguments: { id: "mail-1" } },
+      "call-1",
+    );
+
+    const name = "installed__install-1__read_email";
+    expect(vi.mocked(gateToolCall).mock.calls[0]?.[1]).toMatchObject({
+      name,
+      connectorCall: { tool: "read_email", route: tool.route },
+    });
+    expect(execute).toHaveBeenCalledWith(
+      expect.objectContaining({ tool: name, args: { id: "mail-1" } }),
+      expect.anything(),
+    );
+  });
 
   it("does not read the owner's private routines for a shared-channel request", async () => {
     const findMany = vi.fn(async () => []);

@@ -78,7 +78,7 @@ import {
 } from "../lifecycle/run-effects.js";
 import { fleetPrepareDeps } from "../turn/run-model.js";
 import { refusal } from "../turn/tool-refusal.js";
-import { BUILTIN_AGENT_TOOL_NAMES, FLEET_WRITE_TOOL_NAMES_SET } from "./run-tool-selection.js";
+import { catalogDispatchName, FLEET_WRITE_TOOL_NAMES_SET } from "./run-tool-selection.js";
 import { holdSharedPageSave } from "./run-tools-pages.js";
 import { preparePlaceCall } from "./run-tools-phone-calls.js";
 import { scheduleCreateRefusal, scheduleUpdatePreview } from "./run-tools-tasks.js";
@@ -187,13 +187,13 @@ export async function resolveToolRequest(
     try {
       const resolved = await deps.connector.resolveCall(connectorCall, context);
       if (resolved) {
-        if (BUILTIN_AGENT_TOOL_NAMES.has(resolved.tool.name)) {
+        name = catalogDispatchName(resolved.tool) ?? "";
+        if (!name) {
           return refusal(
             "connector_name_conflict",
             "Connector tool name conflicts with a built-in tool",
           );
         }
-        name = resolved.tool.name;
         args = resolved.call.args;
         catalogRemapped = true;
         resolvedTool = resolved.tool;

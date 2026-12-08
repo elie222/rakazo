@@ -1,3 +1,4 @@
+import type { ConnectorTool } from "@rakazo/adapter-kit";
 import {
   disabledBuiltinToolSet,
   FLEET_TOOL_NAMES,
@@ -22,6 +23,7 @@ import {
 } from "../../tools/builtin-computer.tool-definition.js";
 import { searchHistoryThisChat } from "../../tools/builtin-memory.tool-definition.js";
 import { scheduleCreateWithTeammates } from "../../tools/builtin-work.tool-definition.js";
+import { uniquifyInstalledToolName } from "../../tools/lazy-tool-catalog.js";
 import {
   filterBuiltinToolsForRun,
   filterBuiltinToolsForThread,
@@ -92,6 +94,16 @@ const EMAIL_INBOX_TOOL_NAMES = new Set(["read_email", "delete_email"]);
 const PURCHASE_TOOL_NAMES = new Set(["request_purchase", "purchase_status", "paid_request"]);
 
 export const BUILTIN_AGENT_TOOL_NAMES = new Set(builtinAgentTools.map((tool) => tool.name));
+
+/**
+ * The name a catalog call's resolved tool runs under, or undefined when it would reach a
+ * built-in. An installed tool runs by its route, so a colliding one takes the prefixed name.
+ */
+export function catalogDispatchName(tool: ConnectorTool): string | undefined {
+  if (!BUILTIN_AGENT_TOOL_NAMES.has(tool.name)) return tool.name;
+  const installId = tool.route?.connectorId === "installed" ? tool.route.resourceId : undefined;
+  return installId && uniquifyInstalledToolName(installId, tool.name);
+}
 const BUILTIN_REASON_TOOL_NAMES: ReadonlySet<string> = new Set([
   ...BUILTIN_AGENT_TOOL_NAMES,
   ...agentConnectionTools.map((tool) => tool.name),
