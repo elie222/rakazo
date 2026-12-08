@@ -11,6 +11,7 @@ import type {
 } from "@rakazo/contracts";
 import {
   createMessagingLinkGuard,
+  isTelegramProvider,
   messagingChatApps,
   messagingLinkUrl,
   messagingProviderName,
@@ -83,6 +84,7 @@ export default function MessagingSettings() {
   const reload = () => {
     for (const read of reads) void read.refetch();
   };
+  const [openError, setOpenError] = useState<string | null>(null);
   const [link, setLink] = useState<{
     code: string;
     expiresAt: string;
@@ -117,18 +119,22 @@ export default function MessagingSettings() {
       }
     },
     onSaved: (issued, { request, provider, row, botId, knownIdentityBots }) => {
-      if (request.isCurrent()) setLink({ ...issued, botId, provider, row, knownIdentityBots });
+      if (request.isCurrent()) {
+        setOpenError(null);
+        setLink({ ...issued, botId, provider, row, knownIdentityBots });
+      }
     },
   });
   const busy = change.pending;
   // A code request that was superseded keeps its failure to itself.
   const issueError = issue.error && issue.input?.request.isCurrent() ? issue.error : null;
   const failed = change.error ?? issueError;
-  const error = failed ? errorText(failed) : null;
+  const error = openError ?? (failed ? errorText(failed) : null);
   useFocusEffect(
     useCallback(
       () => () => {
         linkGuard.invalidate();
+        setOpenError(null);
         setLink(null);
       },
       [linkGuard],
@@ -157,6 +163,7 @@ export default function MessagingSettings() {
   function act(action: (send: SaveSend) => Promise<unknown>) {
     linkGuard.invalidate();
     issue.reset();
+    setOpenError(null);
     setLink(null);
     change.run(action);
   }
@@ -363,7 +370,7 @@ export default function MessagingSettings() {
     const address = status?.addresses?.[link.provider];
     const app = messagingProviderName(link.provider);
     const url = address ? messagingLinkUrl(link.provider, address, link.code) : null;
-    const isTelegram = link.provider === "telegram" || link.provider.startsWith("telegram-");
+    const isTelegram = isTelegramProvider(link.provider);
     const code = (
       <Text
         key={url ? undefined : `code:${row}`}
@@ -388,7 +395,14 @@ export default function MessagingSettings() {
           prominence="primary"
           size="compact"
           fill={false}
-          onPress={() => void Linking.openURL(url)}
+          onPress={() => {
+            setOpenError(null);
+            void Promise.resolve()
+              .then(() => Linking.openURL(url))
+              .catch(() => {
+                setOpenError(t`Couldn't open ${app}. Send the code manually.`);
+              });
+          }}
         />
         {code}
       </View>

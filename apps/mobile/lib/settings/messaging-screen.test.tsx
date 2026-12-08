@@ -340,6 +340,10 @@ it("says which line to send a link code to and offers a one-tap deep link", asyn
   if (!openButton) throw new Error("Missing Open iMessage button");
   await act(async () => openButton.click());
   expect(Linking.openURL).toHaveBeenCalledWith("sms:+15550001111?&body=ABCD-2345");
+
+  vi.mocked(Linking.openURL).mockRejectedValueOnce(new Error("No handler"));
+  await act(async () => openButton.click());
+  expect(container.textContent).toContain("Couldn't open iMessage. Send the code manually.");
 });
 
 it("asks which bot a chat app links to when there are several", async () => {

@@ -21,6 +21,11 @@ export function messagingProviderName(provider: string): string {
   return PROVIDER_NAMES[provider] ?? provider;
 }
 
+/** Whether a provider id belongs to Telegram (including named extra bots like `telegram-work`). */
+export function isTelegramProvider(provider: string): boolean {
+  return provider === "telegram" || provider.startsWith("telegram-");
+}
+
 const E164_LINK_PATTERN = /^\+[1-9]\d{6,14}$/;
 
 function normalizeLinkPhone(address: string): string | null {
@@ -36,7 +41,7 @@ function normalizeLinkPhone(address: string): string | null {
 export function messagingLinkUrl(provider: string, address: string, code: string): string | null {
   const trimmedCode = code.trim();
   if (!trimmedCode) return null;
-  if (provider === "telegram" || provider.startsWith("telegram-")) {
+  if (isTelegramProvider(provider)) {
     const username = /^@([a-zA-Z][a-zA-Z0-9_]{4,31})$/.exec(address)?.[1];
     return username
       ? `https://t.me/${username}?start=${trimmedCode.replace(/[^A-Za-z0-9]/g, "")}`

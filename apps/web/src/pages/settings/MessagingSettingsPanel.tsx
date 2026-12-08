@@ -12,6 +12,7 @@ import {
   abortableDelay,
   createMessagingLinkGuard,
   isRetryableError,
+  isTelegramProvider,
   messagingChatApps,
   messagingLinkUrl,
   messagingRequests,
@@ -546,8 +547,7 @@ export function MessagingSettingsPanel() {
     const app = providerLabel(linkRequest.provider);
     const address = status?.addresses?.[linkRequest.provider];
     const url = address ? messagingLinkUrl(linkRequest.provider, address, code) : null;
-    const isTelegram =
-      linkRequest.provider === "telegram" || linkRequest.provider.startsWith("telegram-");
+    const isTelegram = isTelegramProvider(linkRequest.provider);
     const openInNewTab = url ? url.startsWith("http://") || url.startsWith("https://") : false;
     return (
       <>

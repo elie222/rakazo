@@ -5,14 +5,14 @@ import { encode } from "uqr";
 export function QrCode({
   value,
   label,
-  size = 112,
+  size = 128,
 }: {
   value: string;
   label: string;
   size?: number;
 }) {
   const qr = useMemo(() => {
-    const { size: modules, data } = encode(value, { ecc: "M", border: 2 });
+    const { size: modules, data } = encode(value, { ecc: "M", border: 4 });
     const parts: string[] = [];
     for (let y = 0; y < data.length; y++) {
       const row = data[y];
