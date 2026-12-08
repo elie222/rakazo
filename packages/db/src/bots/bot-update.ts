@@ -164,11 +164,18 @@ export async function commitBotUpdate(
         ...options.instructionRestore,
       });
     }
-    const updated = await tx.bot.update({
+    const { userId: ownerId, ...updated } = await tx.bot.update({
       where,
       data,
-      select: { id: true, name: true, description: true },
+      select: { id: true, name: true, description: true, userId: true },
     });
+    // A shared bot's chat reaches only its owner's chat app, so members' links end with their
+    // private chats.
+    if (data.conversationMode === "shared") {
+      const members = { botId: options.botId, userId: { not: ownerId } };
+      await tx.messagingLinkCode.deleteMany({ where: members });
+      await tx.messagingIdentity.deleteMany({ where: members });
+    }
     const notified = await forAllBotThreads(async () => {
       const results: Array<{ threadId: string; seq: number }> = [];
       for (const threadId of targetThreadIds) {

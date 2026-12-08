@@ -7,6 +7,7 @@ import {
   crossSpaceCommunicationAllowed,
   normalizeMessagingLinkCode,
   redeemMessagingLinkCode,
+  sharedBotMessagingIdentity,
   THREAD_LOCK_TRANSACTION_OPTIONS,
 } from "@rakazo/db";
 import {
@@ -60,6 +61,8 @@ export async function tryRedeemLinkCode(
     },
   );
   if (!redeemed) return false;
+  // A real code that could not link now: a link attempt still, never an ordinary message.
+  if (redeemed === "refused") return true;
   await Promise.all([
     deps.delivery.send([{ identityId: redeemed.identityId }]),
     deps.events.publishSpaceChange?.(
@@ -222,9 +225,7 @@ export async function applyOwnerCommand(
 
   const connectedKey = `command:connected:${target.connection.id}`;
   const rawRequesterIdentity = approved
-    ? await deps.prisma.messagingIdentity.findUnique({
-        where: { botId: target.connection.requesterBotId },
-      })
+    ? await sharedBotMessagingIdentity(deps.prisma, target.connection.requesterBotId)
     : null;
   const requesterIdentity =
     rawRequesterIdentity &&

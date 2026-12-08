@@ -2005,7 +2005,7 @@ describe("deliverRun to a group", () => {
     }
   });
 
-  it("gives a private peer bot the post in its linked owner's own chat, never the hidden shared one", async () => {
+  it("gives a private peer bot the post in its linked owner's own chat as context, never the hidden shared one", async () => {
     const t = setup();
     Object.assign(t.world.bots.get("bot-2")!, { conversationMode: "private" });
     Object.assign(t.world.threads.find((thread) => thread.id === "thread-2")!, {
@@ -2027,9 +2027,11 @@ describe("deliverRun to a group", () => {
     Object.assign(t.prisma, {
       spaceMember: { findFirst: vi.fn(async () => ({ id: "member-row" })) },
     });
-    groupRun(t.world, [text("m-1", "found it")]);
+    // Mentioned or not: its answer would stay in that private chat, so nothing wakes.
+    groupRun(t.world, [text("m-1", "@Helper found it")]);
     await t.delivery.deliverRun("run-1");
 
+    expect(t.events.sendUserMessage).not.toHaveBeenCalled();
     expect(peerContext(t)).toEqual([]);
     expect(t.world.messages.filter((message) => message.threadId === "member-2")).toEqual([
       expect.objectContaining({ role: "user", clientNonce: "messaging-peer:m-1:bot-2" }),
