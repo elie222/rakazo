@@ -7,6 +7,7 @@ import { DesktopSandboxProvider } from "../../providers/computer/desktop/desktop
 import { WorkspacePathError } from "../screens/computer-support.js";
 import type { HostScreen } from "../screens/host-screen.js";
 import { HostScreenError } from "../screens/host-screen.js";
+import { BrowserEgressRefusedError } from "./browser-egress-destination.js";
 import type { HostComputerFrame, HostComputerRequest } from "./host-computer-protocol.js";
 import {
   HOST_COMPUTER_MAX_FILE_BYTES,
@@ -270,7 +271,8 @@ export function createHostComputerRunner(options: {
 
 /** Only messages that reveal nothing beyond the caller's own request leave this computer. */
 function hostComputerErrorMessage(error: unknown) {
-  if (error instanceof HostScreenError) return error.message;
+  if (error instanceof HostScreenError || error instanceof BrowserEgressRefusedError)
+    return error.message;
   if (error instanceof SandboxFileTooLargeError)
     return hostComputerFileTooLargeMessage(error.maxBytes);
   if (error instanceof WorkspacePathError) return error.message;

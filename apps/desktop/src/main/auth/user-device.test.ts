@@ -250,7 +250,6 @@ describe("remote computer access", () => {
     await expect(access.setBrowserEgress(origin, "bot-example", hosts)).rejects.toThrow(
       "Allow bot access in Computers settings first.",
     );
-    await access.setBrowserEgress(origin, "bot-example", null);
     expect(active?.signal.aborted).toBe(true);
     expect(await approval("bot-example", hosts, proof)).toBeUndefined();
   });
@@ -315,6 +314,50 @@ describe("remote computer access", () => {
     ).rejects.toThrow("Browser routing changed");
     expect(active?.signal.aborted).toBe(false);
     expect((await approval("bot-example", hosts, proof!))?.hosts).toEqual(new Set(hosts));
+  });
+
+  it("keeps new browser connections open when a successful save retires the prior proof", async () => {
+    await savePairedDevice(
+      userData,
+      origin,
+      { token: "device-token", deviceId: "device-example", userId: "user-example" },
+      cipher,
+    );
+    let revision: string | null = null;
+    const activated = deferred<BrowserEgressConsentProof>();
+    const finish = deferred();
+    let priorProof: BrowserEgressConsentProof | undefined;
+    const { access, clients } = setup({
+      confirmBrowserEgress: async () => true,
+      fetch: async (url, init) => {
+        if (!url.includes("/browser-egress/bots/")) return new Response(null, { status: 204 });
+        if (init.method !== "POST") return Response.json({ name: "Test bot", revision });
+        const proof = BrowserEgressConsentProof.parse(JSON.parse(String(init.body)));
+        revision = proof.nonce;
+        if (priorProof) {
+          activated.resolve(proof);
+          await finish.promise;
+        } else {
+          priorProof = proof;
+        }
+        return new Response(null, { status: 204 });
+      },
+    });
+    await access.select(origin);
+    const approval = clients[0]!.browserEgress!;
+    const priorHosts = ["www.example.com"];
+    await access.setBrowserEgress(origin, "bot-example", priorHosts);
+    const prior = await approval("bot-example", priorHosts, priorProof!);
+    const newHosts = ["other.example.com"];
+    const save = access.setBrowserEgress(origin, "bot-example", newHosts);
+    const newProof = await activated.promise;
+    const current = await approval("bot-example", newHosts, newProof);
+    finish.resolve();
+
+    expect(await save).toBe("device-example");
+    expect(prior?.signal.aborted).toBe(true);
+    expect(current?.signal.aborted).toBe(false);
+    expect(await approval("bot-example", priorHosts, priorProof!)).toBeUndefined();
   });
 
   it("recovers an activated site list when the desktop loses the save response", async () => {

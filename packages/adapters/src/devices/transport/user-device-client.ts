@@ -2,7 +2,10 @@ import type { BrowserEgressConsentProof } from "@rakazo/contracts";
 import { BROWSER_EGRESS_DESKTOP_PATH, USER_DEVICE_CONNECT_PATH } from "@rakazo/contracts";
 import { secureHttpOrigin } from "@rakazo/contracts/network-host";
 import WebSocket, { createWebSocketStream } from "ws";
-import { connectBrowserEgressDestination } from "../../computers/host/browser-egress-destination.js";
+import {
+  BrowserEgressRefusedError,
+  connectBrowserEgressDestination,
+} from "../../computers/host/browser-egress-destination.js";
 import type {
   HostComputerFrame,
   HostComputerRequest,
@@ -83,7 +86,8 @@ export function startUserDeviceClient(options: UserDeviceClientOptions) {
         request.approvedHosts,
         request.consent,
       );
-      if (!grant) throw new Error("Browser routing needs approval on your computer");
+      if (!grant)
+        throw new BrowserEgressRefusedError("Browser routing needs approval on your computer");
       const linked = AbortSignal.any([signal, grant.signal]);
       const tcp = await connectBrowserEgressDestination(request.host, grant.hosts, linked);
       const localClosed = new AbortController();

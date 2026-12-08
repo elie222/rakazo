@@ -45,7 +45,7 @@ export function registerUserDeviceIpc() {
   handleIpc("desktop.device.setBrowserEgress", async (event, botId, hosts) => {
     const origin = remoteDeviceOrigin(event);
     const id = Id.safeParse(botId);
-    const approved = BrowserEgressHosts.nullable().safeParse(hosts);
+    const approved = BrowserEgressHosts.safeParse(hosts);
     if (origin === null || !id.success || !approved.success) return null;
     return (await desktop.userDevices?.setBrowserEgress(origin, id.data, approved.data)) ?? null;
   });

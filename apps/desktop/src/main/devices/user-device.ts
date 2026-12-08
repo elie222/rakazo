@@ -195,7 +195,10 @@ export function createUserDeviceAccess(deps: {
   const tying = new Map<string, { again: boolean }>();
   /** A revoked token's file deletion, which a new pairing's save must follow. */
   const removals = new Map<string, Promise<void>>();
-  const egressControllers = new Map<string, AbortController>();
+  const egressLifetimes = new Map<
+    string,
+    { committedKey?: string; controllers: Map<string, AbortController> }
+  >();
   const egressSaves = new Map<string, Promise<boolean>>();
   const egressChanges = new Map<string, number>();
 
@@ -212,12 +215,27 @@ export function createUserDeviceAccess(deps: {
       .digest("hex");
   }
 
+  function browserApprovalLifetimes(file: string) {
+    let lifetimes = egressLifetimes.get(file);
+    if (!lifetimes) {
+      lifetimes = { controllers: new Map() };
+      egressLifetimes.set(file, lifetimes);
+    }
+    return lifetimes;
+  }
+
+  function abortBrowserApprovals() {
+    for (const { controllers } of egressLifetimes.values()) {
+      for (const controller of controllers.values()) controller.abort();
+    }
+    egressLifetimes.clear();
+  }
+
   function disconnect() {
     client?.close();
     client = undefined;
     egressChanges.clear();
-    for (const controller of egressControllers.values()) controller.abort();
-    egressControllers.clear();
+    abortBrowserApprovals();
   }
 
   function start(origin: string, token: string) {
@@ -266,7 +284,8 @@ export function createUserDeviceAccess(deps: {
         )
           return undefined;
         const file = egressFile(origin, device.userId, device.deviceId, botId);
-        const generation = egressChanges.get(file);
+        const consentChange = changes.get(origin);
+        const committedBeforeRead = egressLifetimes.get(file)?.committedKey;
         const key = browserApprovalKey(approvedHosts, proof);
         const raw = await readPrivateFile(
           path.join(`${file}.approvals`, key),
@@ -275,17 +294,20 @@ export function createUserDeviceAccess(deps: {
         if (
           raw === null ||
           client !== active ||
-          generation !== egressChanges.get(file) ||
+          consentChange !== changes.get(origin) ||
           paired.get(origin) !== device ||
           consent.get(origin)?.consent === "declined"
         )
           return undefined;
         const hosts = BrowserEgressHosts.safeParse(JSON.parse(raw)).data;
         if (!hosts || browserApprovalKey(hosts, proof) !== key) return undefined;
-        let controller = egressControllers.get(file);
+        const lifetimes = browserApprovalLifetimes(file);
+        if (lifetimes.committedKey !== committedBeforeRead && lifetimes.committedKey !== key)
+          return undefined;
+        let controller = lifetimes.controllers.get(key);
         if (!controller) {
           controller = new AbortController();
-          egressControllers.set(file, controller);
+          lifetimes.controllers.set(key, controller);
         }
         return { hosts: new Set(hosts), signal: controller.signal };
       },
@@ -573,10 +595,9 @@ export function createUserDeviceAccess(deps: {
   }
 
   return {
-    async setBrowserEgress(origin: string, botId: string, hosts: string[] | null) {
+    async setBrowserEgress(origin: string, botId: string, hosts: string[]) {
       const device = paired.get(origin);
       if (origin !== current || !device?.userId || !device.deviceId) {
-        if (!hosts) return null;
         throw new ClientError("BAD_REQUEST", "Pair this computer in Computers settings first.");
       }
       const file = egressFile(origin, device.userId, device.deviceId, botId);
@@ -589,20 +610,18 @@ export function createUserDeviceAccess(deps: {
         paired.get(origin) === device &&
         current === origin &&
         changes.get(origin) === consentChange;
-      if (hosts && consent.get(origin)?.consent === "declined")
+      if (consent.get(origin)?.consent === "declined")
         throw new ClientError("FORBIDDEN", "Allow bot access in Computers settings first.");
-      const approval = hosts ? await browserEgressConsent(origin, botId) : null;
-      if (hosts) {
-        if (!canActivate() || generation !== egressChanges.get(file)) return null;
-        if (!approval)
-          throw new ClientError(
-            "BAD_REQUEST",
-            "This computer could not verify the bot for browser routing.",
-          );
-        if (!(await deps.confirmBrowserEgress?.(new URL(origin).host, approval.name, hosts)))
-          return null;
-      }
-      if (hosts && consent.get(origin)?.consent === "declined")
+      const approval = await browserEgressConsent(origin, botId);
+      if (!canActivate() || generation !== egressChanges.get(file)) return null;
+      if (!approval)
+        throw new ClientError(
+          "BAD_REQUEST",
+          "This computer could not verify the bot for browser routing.",
+        );
+      if (!(await deps.confirmBrowserEgress?.(new URL(origin).host, approval.name, hosts)))
+        return null;
+      if (consent.get(origin)?.consent === "declined")
         throw new ClientError("FORBIDDEN", "Allow bot access in Computers settings first.");
       if (!canActivate() || generation !== egressChanges.get(file)) return null;
       egressChanges.set(file, generation + 1);
@@ -610,30 +629,32 @@ export function createUserDeviceAccess(deps: {
       const save = (async () => {
         if (previous) await bestEffort("previous browser route approval", previous);
         const directory = `${file}.approvals`;
-        if (hosts && approval) {
-          if (!canActivate()) return false;
-          await mkdir(directory, { recursive: true, mode: 0o700 });
-          const proof = { expectedRevision: approval.revision, nonce: randomUUID() };
-          const key = browserApprovalKey(hosts, proof);
-          await writePrivateFile(path.join(directory, key), JSON.stringify(hosts));
-          if (!canActivate()) return false;
-          await approval.activate(hosts, proof);
-          await bestEffort(
-            "remove earlier browser approvals",
-            (async () => {
-              const earlier = (await readdir(directory)).filter((entry) => entry !== key);
-              await Promise.all(
-                earlier.map((entry) => rm(path.join(directory, entry), { force: true })),
-              );
-              await rm(file, { force: true });
-            })(),
-          );
-        } else {
-          await rm(directory, { recursive: true, force: true });
-          await rm(file, { force: true });
+        if (!canActivate()) return false;
+        await mkdir(directory, { recursive: true, mode: 0o700 });
+        const proof = { expectedRevision: approval.revision, nonce: randomUUID() };
+        const key = browserApprovalKey(hosts, proof);
+        await writePrivateFile(path.join(directory, key), JSON.stringify(hosts));
+        if (!canActivate()) return false;
+        await approval.activate(hosts, proof);
+        await bestEffort(
+          "remove earlier browser approvals",
+          (async () => {
+            const earlier = (await readdir(directory)).filter((entry) => entry !== key);
+            await Promise.all(
+              earlier.map((entry) => rm(path.join(directory, entry), { force: true })),
+            );
+            await rm(file, { force: true });
+          })(),
+        );
+        if (client === connection) {
+          const lifetimes = browserApprovalLifetimes(file);
+          lifetimes.committedKey = key;
+          for (const [prior, controller] of lifetimes.controllers) {
+            if (prior === key) continue;
+            controller.abort();
+            lifetimes.controllers.delete(prior);
+          }
         }
-        egressControllers.get(file)?.abort();
-        egressControllers.delete(file);
         return true;
       })();
       egressSaves.set(file, save);
@@ -681,6 +702,7 @@ export function createUserDeviceAccess(deps: {
       if (origin !== current) return;
       if (!allowed) {
         const saving = decide(origin, "declined");
+        abortBrowserApprovals();
         if (client?.origin === origin) client.cancelAll();
         await saving;
         return;

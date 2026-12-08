@@ -3,13 +3,19 @@ import { once } from "node:events";
 import { connect } from "node:net";
 import { BrowserEgressHost } from "@rakazo/contracts";
 import { isDocumentationAddress } from "@rakazo/contracts/network-host";
-import { deadlineSignal, withAbort } from "@rakazo/core";
+import { ClientError, deadlineSignal, withAbort } from "@rakazo/core";
 import { allowsPublicAddresses } from "../../network/public-addresses.js";
 
 const DNS_DEADLINE_MS = 3_000;
 const CONNECT_DEADLINE_MS = 5_000;
 
 type Address = { address: string; family: number };
+
+export class BrowserEgressRefusedError extends ClientError {
+  constructor(message: string) {
+    super("FORBIDDEN", message);
+  }
+}
 
 /** Resolves once and dials only checked addresses. TLS stays between Chromium and the site. */
 export async function connectBrowserEgressDestination(
@@ -20,14 +26,15 @@ export async function connectBrowserEgressDestination(
 ) {
   signal.throwIfAborted();
   const hostname = BrowserEgressHost.safeParse(requested).data;
-  if (!hostname || !approvedHosts.has(hostname)) throw new Error("Site is not approved");
+  if (!hostname || !approvedHosts.has(hostname))
+    throw new BrowserEgressRefusedError("Site is not approved");
 
   const addresses = await withAbort(resolve(hostname), deadlineSignal(DNS_DEADLINE_MS, signal));
   if (
     addresses.some(({ address }) => isDocumentationAddress(address)) ||
     !allowsPublicAddresses(addresses)
   )
-    throw new Error("Site address is not public");
+    throw new BrowserEgressRefusedError("Site address is not public");
 
   const deadline = deadlineSignal(CONNECT_DEADLINE_MS, signal);
   deadline.throwIfAborted();
