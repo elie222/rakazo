@@ -3,10 +3,11 @@ import {
   HistoryReadInputSchema,
   HistorySearchInputSchema,
   isDeletableMemoryDocument,
+  MEMORY_ARCHIVE_PATH,
   MEMORY_INDEX_PATH,
   MEMORY_SUGGESTION_MAX_LENGTH,
 } from "@rakazo/contracts";
-import { redactSecrets } from "@rakazo/core";
+import { escapePromptData, REDACTED_MARKER, redactSecrets } from "@rakazo/core";
 import {
   canManageBotConversationMode,
   createMemorySuggestion,
@@ -28,7 +29,7 @@ import {
   TEAM_LEARNING_TOO_MANY_PENDING,
   teamLearningTooLong,
 } from "../../memory/memory-suggestions.prompt.js";
-import { editMemory } from "../../memory/memory-tools.js";
+import { droppedQuotes, editMemory } from "../../memory/memory-tools.js";
 import { MAX_RECALLED_MEMORIES } from "../../runtime/context/history-compaction.prompt.js";
 import { RememberInputSchema } from "../../tools/builtin-conversation.tool-definition.js";
 import type { RunContext } from "../assembly/run-context.js";
@@ -37,6 +38,9 @@ import { notifyMemorySuggestion } from "../lifecycle/run-notifications.js";
 import { argsError } from "../turn/tool-args.js";
 import type { ToolCall, ToolHandlers } from "./run-tool-gate.js";
 import {
+  ALREADY_SAVED_NOTE,
+  ARCHIVE_EDIT_REFUSAL,
+  DROPPED_WORDING_NOTE,
   PRIVATE_BOT_MEMORY_REFUSAL,
   PRIVATE_CHAT_SHARED_MEMORY_REFUSAL,
 } from "./run-tools-memory.prompt.js";
@@ -163,6 +167,7 @@ export const memoryTools: ToolHandlers = {
     // does not have means the index: a save never creates a document, so models cannot
     // invent file names to get past the size cap.
     const requested = parsed.data.path?.trim() || MEMORY_INDEX_PATH;
+    if (requested === MEMORY_ARCHIVE_PATH) return call.finish({ error: ARCHIVE_EDIT_REFUSAL });
     const read = (path: string) => deps.memory.read({ ...owner, path }, context);
     // A concurrent save changes the revision, so re-read and apply the edit again.
     for (let attempt = 1; ; attempt += 1) {
@@ -174,14 +179,27 @@ export const memoryTools: ToolHandlers = {
       const edit = editMemory(existing?.content ?? "", operations);
       if ("error" in edit) return call.finish(edit);
       const { content, alreadySaved } = edit;
+      // Compared after hiding protected values, as the memory prompt shows them, so no part of
+      // one can come back as dropped wording.
+      const hidden = (text: string) => redactSecrets(text, ctx.secrets);
+      // Wording with a hidden value cannot be saved back as it was, so it is not offered.
+      const dropped = droppedQuotes(hidden(existing?.content ?? ""), hidden(content)).filter(
+        (quote) => !quote.includes(REDACTED_MARKER),
+      );
       // Without this, a model reads the unchanged add as a new copy and deletes the original.
-      const result = alreadySaved
-        ? {
-            ok: true,
-            alreadySaved,
-            note: "Memory already had these entries, so they were not added again. Keep the existing entries.",
-          }
-        : { ok: true };
+      const result = {
+        ok: true,
+        ...(alreadySaved && {
+          alreadySaved,
+          note: ALREADY_SAVED_NOTE,
+        }),
+        // Trimming a log can delete the only record of a choice still in effect.
+        // Escaped as memory is in the prompt, so wording copied from here saves unchanged.
+        ...(dropped.length > 0 && {
+          dropped: dropped.map(escapePromptData),
+          droppedNote: DROPPED_WORDING_NOTE,
+        }),
+      };
       if (content === (existing?.content ?? "")) return call.finish(result);
       try {
         await deps.memory.commit(
