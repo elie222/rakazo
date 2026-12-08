@@ -6,7 +6,7 @@ import { canManageBotConversationMode } from "./member-threads.js";
 
 type SuggestionClient = Pick<PrismaClient, "memorySuggestion" | "bot" | "spaceMember">;
 
-export type MemorySuggestionRow = {
+type MemorySuggestionRow = {
   id: string;
   botId: string;
   proposerUserId: string;

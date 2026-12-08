@@ -1,5 +1,3 @@
-export const SUGGEST_TEAM_LEARNING_TOOL = "suggest_team_learning";
-
 export const SUGGEST_TEAM_LEARNING_DESCRIPTION =
   "Suggest general know-how from this private chat for your own memory, which every member's chat reads: how the team does something, a fact about a shared tool or process, or a correction to what you know. Your creator or a Space owner reviews it, and it reaches other members only once they approve. Write it as one short, lasting fact that holds for anyone, with nothing about this member or any other person: no names, contact details, health, money, feelings, opinions or private circumstances. Save this member's own details with remember instead. After suggesting, tell the member you suggested it for review.";
 

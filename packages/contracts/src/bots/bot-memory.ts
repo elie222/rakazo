@@ -66,7 +66,7 @@ export function isDeletableMemoryDocument(path: string): boolean {
 export const MEMORY_SUGGESTION_MAX_LENGTH = 1_000;
 
 /** Know-how a private bot suggested from one member's chat, waiting for review. */
-export const MemorySuggestionSchema = z.object({
+const MemorySuggestionSchema = z.object({
   id: Id,
   botId: Id,
   content: z.string(),
