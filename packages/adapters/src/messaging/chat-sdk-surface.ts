@@ -649,9 +649,10 @@ async function lookUpChannelName(
   const lookup = platform.fetchChannelName;
   if (!lookup) return null;
   const signal = deadlineSignal(CHANNEL_NAME_LOOKUP_MS);
+  // Async so a lookup that throws before returning still only leaves the name empty.
   const name = await bestEffort(
     "look up a group conversation's name",
-    withAbort(lookup(threadId), signal),
+    withAbort((async () => lookup(threadId))(), signal),
   );
   return name ?? null;
 }
