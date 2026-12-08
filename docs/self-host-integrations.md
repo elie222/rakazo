@@ -342,6 +342,12 @@ settings so other workspaces can install it. Enable Slack Events API delivery to
 message/history, channel/user lookup, file read and write, and reaction-write scopes it uses;
 reinstall the Slack app after changing scopes. Socket Mode is not used.
 
+Replies post as the Slack app's bot user, so every Rakazo bot answering in a workspace shows
+that one name and icon. Change the name in the app manifest
+(`features.bot_user.display_name`); editing it under App Home does not change what Slack shows.
+The bot's @handle is set when the app is first installed in a workspace and does not follow
+later name changes.
+
 In Messaging settings, select **Connect** on the Slack row and pick the bot that answers
 in the workspace from the open space. **Change bot** in the workspace's menu moves it,
 channels and their settings included, to another of your bots in that space. A channel's own
