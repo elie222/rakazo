@@ -28,6 +28,7 @@ import { ComputerHomeVersions } from "../../../components/computers/ComputerHome
 import { ErrorBoundary, SectionLoadFailed } from "../../../components/ErrorBoundary";
 import { PagesList } from "../../../components/pages/PagesList";
 import { botProfilePatch } from "../../../lib/bots/bot-profile-patch";
+import { memberMuted } from "../../../lib/bots/member-mute";
 import { composerDraftKey, offerComposerText } from "../../../lib/composer/composer-draft";
 import { lazyComponent } from "../../../lib/platform/preload-recovery";
 import { useSpaceQueries } from "../../../lib/query/query";
@@ -289,7 +290,7 @@ export function BotSettings({
   // The chat menu mutes and unmutes too, without touching the bot or its updatedAt, so the switch
   // follows the member's mute whenever it changes, unless they are changing it here.
   // compat-shim(after v0.20.0): a server that predates `muted` only sends the shared switch.
-  const memberNotify = bot.muted === undefined ? (bot.notifyOnFinish ?? true) : !bot.muted;
+  const memberNotify = !memberMuted(bot);
   const memberNotifyRef = useRef(memberNotify);
   memberNotifyRef.current = memberNotify;
   /** Follows a mute the chat menu or another device made, unless a save in flight owns the value. */

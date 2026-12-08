@@ -3,6 +3,7 @@ import { chatAlertNeedsAttention } from "@rakazo/contracts";
 import { chatSnoozed } from "@rakazo/core";
 import type { RefObject } from "react";
 import { useCallback, useEffect, useRef } from "react";
+import { memberMuted } from "../../lib/bots/member-mute";
 import { computerUpdates } from "../../lib/computers/computer-updates";
 import {
   browserNotificationTag,
@@ -114,9 +115,17 @@ export function useBrowserNotifications(
   const rosterRef = useRef(roster);
   rosterRef.current = roster;
   const shown = useRef(new Set<Notification>());
+  // An alert that arrives before the permission answer is held like a thread event.
+  const pendingAlerts = useRef<ChatAlert[]>([]);
+  const showAlertRef = useRef<((alert: ChatAlert) => void) | null>(null);
   useEffect(() => {
     const show = (alert: ChatAlert) => {
-      if (typeof Notification === "undefined" || Notification.permission !== "granted") return;
+      if (typeof Notification === "undefined") return;
+      if (Notification.permission === "denied") return;
+      if (Notification.permission !== "granted") {
+        pendingAlerts.current.push(alert);
+        return;
+      }
       // The chat on screen is the one whose thread the page follows; a connected conversation's
       // alert has its own thread and still shows.
       const openBot = botsRef.current.find((bot) => bot.id === activeBotId.current);
@@ -131,8 +140,7 @@ export function useBrowserNotifications(
       const mutedOpenChat =
         alert.groupId !== undefined
           ? Boolean(groupsRef?.current?.find((group) => group.id === alert.groupId)?.muted)
-          : openBot !== undefined &&
-            (openBot.muted === undefined ? !(openBot.notifyOnFinish ?? true) : openBot.muted);
+          : openBot !== undefined && memberMuted(openBot);
       const asksOwner =
         alert.kind === "help" || alert.kind === "takeover" || alert.kind === "failure";
       const desktop = Boolean(desktopBridge());
@@ -167,6 +175,7 @@ export function useBrowserNotifications(
         // Some browsers only allow notifications from a service worker.
       }
     };
+    showAlertRef.current = show;
     const stop = followStream(
       (signal) => rpc.notifications.subscribe(undefined, { signal }),
       (frame) => {
@@ -184,6 +193,8 @@ export function useBrowserNotifications(
     );
     return () => {
       stop();
+      showAlertRef.current = null;
+      pendingAlerts.current = [];
       for (const notification of shown.current) notification.close();
     };
   }, [rpc]);
@@ -242,6 +253,7 @@ export function useBrowserNotifications(
         pendingBrowserNotifications.current.delete(threadId);
       }
     }
+    for (const alert of pendingAlerts.current.splice(0)) showAlertRef.current?.(alert);
   }, [deliverBrowserNotification]);
   const notifyBrowserForEvent = useCallback(
     (

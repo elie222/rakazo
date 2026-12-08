@@ -493,6 +493,24 @@ describe("useBrowserNotifications chat alerts", () => {
     expect(shown()).toHaveLength(1);
   });
 
+  it("holds a muted open chat's alert until permission is granted", async () => {
+    FakeNotification.permission = "default";
+    visible = false;
+    bots[0] = {
+      id: "bot-b",
+      name: "Scout",
+      threadId: "thread-b",
+      notifyOnFinish: false,
+      muted: true,
+    } as Bot;
+    await open({ botId: "bot-b" });
+    await send({ kind: "help" });
+    expect(shown()).toEqual([]);
+    FakeNotification.permission = "granted";
+    act(() => hook.flushPendingBrowserNotifications());
+    expect(shown()).toHaveLength(1);
+  });
+
   it("stays quiet for a muted open chat while it is on screen", async () => {
     visible = true;
     bots[0] = {
