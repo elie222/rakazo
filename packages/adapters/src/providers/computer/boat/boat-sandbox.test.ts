@@ -1139,7 +1139,7 @@ describe("BoatSandboxProvider", () => {
     ]);
   });
 
-  it("honors an explicit restore retry interval longer than 15 seconds", async () => {
+  it("honors long restore retry hints while keeping a 1-second floor for subsecond hints", async () => {
     const original = FakeBoatApi.prototype.command;
     const run = vi.spyOn(FakeBoatApi.prototype, "command");
     const { provider, computer } = await boat();
@@ -1155,13 +1155,20 @@ describe("BoatSandboxProvider", () => {
           "Sandbox bx_example is restoring its disk. The command did not run. Try again in 25 s.",
         );
       }
+      if (sentAt.length === 2) {
+        throw boatError(
+          409,
+          "sandbox_restoring",
+          "Sandbox bx_example is restoring its disk. The command did not run. Try again in 0.05 s.",
+        );
+      }
       return original.apply(this, args);
     });
     const events = [];
     for await (const event of provider.execute(computer, { argv: ["echo", "awake"] }, context)) {
       events.push(event);
     }
-    expect(sentAt).toEqual([0, 25_000]);
+    expect(sentAt).toEqual([0, 25_000, 26_000]);
     expect(events).toEqual([
       { type: "stdout", data: "awake\n" },
       { type: "exit", code: 0 },

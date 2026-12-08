@@ -1700,7 +1700,7 @@ function notRunning(error: unknown): error is BoatApiError {
 }
 
 function restoreRetryDelayMs(error: unknown): number {
-  return boatRetryAfterMs(error) ?? BOAT_RESTORE_RETRY_MS;
+  return Math.max(boatRetryAfterMs(error) ?? 0, BOAT_RESTORE_RETRY_MS);
 }
 
 /** Preserves the caller's exact abort reason instead of Node's generic AbortError wrapper. */
