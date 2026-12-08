@@ -5,6 +5,7 @@ import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useState } from "react";
 import {
   collectionRecordTitle,
+  entryDayKeys,
   localDateKey,
   monthGridDays,
   startOfDayLocal,
@@ -29,10 +30,11 @@ export function CollectionCalendarView({
   const byDay = new Map<string, CollectionRecord[]>();
   for (const record of records) {
     if (!record.startsAt) continue;
-    const key = localDateKey(new Date(record.startsAt));
-    const bucket = byDay.get(key) ?? [];
-    bucket.push(record);
-    byDay.set(key, bucket);
+    for (const key of entryDayKeys(record.startsAt, record.endsAt, days)) {
+      const bucket = byDay.get(key) ?? [];
+      bucket.push(record);
+      byDay.set(key, bucket);
+    }
   }
 
   const monthLabel = anchor.toLocaleDateString(undefined, { month: "long", year: "numeric" });

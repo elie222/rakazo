@@ -7,6 +7,7 @@ import type {
 } from "@rakazo/contracts";
 import { CalendarEntryStatusSchema } from "@rakazo/contracts";
 import { calendarOccurrences, ClientError } from "@rakazo/core";
+import { routineActorVisibleWhere } from "../bots/member-threads.js";
 import type { Prisma, PrismaClient } from "../generated/prisma/client.js";
 import type { ThreadEvents } from "../threads/events.js";
 import type { CollectionActor } from "./collections.js";
@@ -23,11 +24,37 @@ import {
 const MAX_CALENDAR_RANGE_MS = 186 * 24 * 60 * 60 * 1000;
 const MAX_CALENDAR_ROUTINES = 200;
 const MAX_ROUTINE_OCCURRENCES = 500;
+const MAX_COLLECTION_CALENDAR_ENTRIES = 500;
+const COLLECTION_CALENDAR_BATCH_SIZE = 250;
+const MAX_COLLECTION_CALENDAR_SCANNED_ROWS = 2000;
 
 function memberVisibilityFilter(actor: { userId: string; spaceOnly?: boolean }) {
   return actor.spaceOnly
     ? { memberUserId: null }
     : { OR: [{ memberUserId: null }, { memberUserId: actor.userId }] };
+}
+
+function routineCalendarVisibilityWhere(query: {
+  userId: string;
+  spaceOnly?: boolean;
+}): Prisma.RoutineWhereInput {
+  if (query.spaceOnly) {
+    return {
+      OR: [
+        { memberUserId: null, bot: { conversationMode: "shared" } },
+        { memberUserId: null, thread: { groupId: { not: null } } },
+      ],
+    };
+  }
+  return routineActorVisibleWhere(query.userId);
+}
+
+function meetingSessionCalendarStatus(status: string): CalendarEntryStatus {
+  if (status === "ended" || status === "closed" || status === "processing" || status === "ready") {
+    return "done";
+  }
+  if (status === "failed") return "cancelled";
+  return "planned";
 }
 
 function parseEntryStatus(raw: unknown): CalendarEntryStatus | null {
@@ -45,6 +72,7 @@ function recordToCalendarEntry(
     allDay: boolean;
   },
   collectionFields: unknown,
+  collectionKind: string | null,
 ): CalendarEntry {
   const fields = readCollectionFields(record.collectionId, collectionFields);
   const values = readRecordValues(record.id, record.values);
@@ -59,7 +87,7 @@ function recordToCalendarEntry(
     allDay: record.allDay,
     status,
     notes,
-    editable: true,
+    editable: collectionKind === CALENDAR_COLLECTION_KIND,
     collectionId: record.collectionId,
     recordId: record.id,
     routineId: null,
@@ -72,39 +100,61 @@ function createCollectionRecordsCalendarSource(prisma: PrismaClient): CalendarSo
   return {
     id: "collection_records",
     async listEntries(query: CalendarRangeQuery): Promise<CalendarEntry[]> {
-      const rows = await prisma.collectionRecord.findMany({
-        where: {
-          spaceId: query.spaceId,
-          archivedAt: null,
-          startsAt: { not: null, lt: query.to },
-          OR: [
-            { endsAt: { gte: query.from } },
-            { endsAt: null, startsAt: { gte: query.from } },
-          ],
-          collection: {
-            archivedAt: null,
-            ...memberVisibilityFilter(query),
-          },
-        },
-        include: {
-          collection: {
-            select: { id: true, fields: true },
-          },
-        },
-        orderBy: [{ startsAt: "asc" }],
-        take: 500,
-      });
-
       const entries: CalendarEntry[] = [];
-      for (const row of rows) {
-        if (!row.startsAt) continue;
-        const entry = recordToCalendarEntry(
-          { ...row, startsAt: row.startsAt },
-          row.collection.fields,
+      let cursorId: string | undefined;
+      let scanned = 0;
+
+      while (
+        entries.length < MAX_COLLECTION_CALENDAR_ENTRIES &&
+        scanned < MAX_COLLECTION_CALENDAR_SCANNED_ROWS
+      ) {
+        const batchSize = Math.min(
+          COLLECTION_CALENDAR_BATCH_SIZE,
+          MAX_COLLECTION_CALENDAR_SCANNED_ROWS - scanned,
         );
-        if (!query.includeCancelled && entry.status === "cancelled") continue;
-        entries.push(entry);
+        const rows = await prisma.collectionRecord.findMany({
+          where: {
+            spaceId: query.spaceId,
+            archivedAt: null,
+            startsAt: { not: null, lt: query.to },
+            OR: [
+              { endsAt: { gt: query.from } },
+              { endsAt: null, startsAt: { gte: query.from } },
+            ],
+            collection: {
+              archivedAt: null,
+              ...memberVisibilityFilter(query),
+            },
+          },
+          include: {
+            collection: {
+              select: { id: true, fields: true, kind: true },
+            },
+          },
+          orderBy: [{ startsAt: "asc" }, { id: "asc" }],
+          ...(cursorId ? { cursor: { id: cursorId }, skip: 1 } : {}),
+          take: batchSize,
+        });
+
+        if (rows.length === 0) break;
+        scanned += rows.length;
+        cursorId = rows[rows.length - 1]!.id;
+
+        for (const row of rows) {
+          if (!row.startsAt) continue;
+          const entry = recordToCalendarEntry(
+            { ...row, startsAt: row.startsAt },
+            row.collection.fields,
+            row.collection.kind,
+          );
+          if (!query.includeCancelled && entry.status === "cancelled") continue;
+          entries.push(entry);
+          if (entries.length >= MAX_COLLECTION_CALENDAR_ENTRIES) break;
+        }
+
+        if (rows.length < batchSize) break;
       }
+
       return entries;
     },
   };
@@ -119,7 +169,7 @@ function createRoutinesCalendarSource(prisma: PrismaClient): CalendarSource {
           spaceId: query.spaceId,
           active: true,
           crons: { isEmpty: false },
-          ...memberVisibilityFilter(query),
+          AND: [routineCalendarVisibilityWhere(query)],
         },
         take: MAX_CALENDAR_ROUTINES,
         select: {
@@ -217,7 +267,7 @@ function createMeetingsCalendarSource(prisma: PrismaClient): CalendarSource {
           startsAt: session.scheduledFor.toISOString(),
           endsAt: session.closedAt ? session.closedAt.toISOString() : null,
           allDay: false,
-          status: session.status === "ended" || session.status === "closed" ? "done" : "planned",
+          status: meetingSessionCalendarStatus(session.status),
           notes: null,
           editable: false,
           collectionId: null,
@@ -338,7 +388,11 @@ export async function createWorkspaceCalendarEntry(
   });
 
   await options?.events?.publishSpaceChange?.(actor.spaceId, "collections");
-  return recordToCalendarEntry({ ...row, startsAt }, calendarCollection.fields);
+  return recordToCalendarEntry(
+    { ...row, startsAt },
+    calendarCollection.fields,
+    calendarCollection.kind,
+  );
 }
 
 export async function updateWorkspaceCalendarEntry(
@@ -358,10 +412,13 @@ export async function updateWorkspaceCalendarEntry(
       },
     },
     include: {
-      collection: { select: { id: true, fields: true } },
+      collection: { select: { id: true, fields: true, kind: true } },
     },
   });
   if (!existing) throw new ClientError("NOT_FOUND", "Calendar entry not found");
+  if (existing.collection.kind !== CALENDAR_COLLECTION_KIND) {
+    throw new ClientError("BAD_REQUEST", "Only calendar entries can be edited from the calendar");
+  }
 
   const nextStartsAt = input.startsAt !== undefined ? new Date(input.startsAt) : existing.startsAt;
   const nextEndsAt =
@@ -392,7 +449,11 @@ export async function updateWorkspaceCalendarEntry(
   });
 
   await events?.publishSpaceChange?.(actor.spaceId, "collections");
-  return recordToCalendarEntry({ ...updated, startsAt: nextStartsAt }, existing.collection.fields);
+  return recordToCalendarEntry(
+    { ...updated, startsAt: nextStartsAt },
+    existing.collection.fields,
+    existing.collection.kind,
+  );
 }
 
 export async function deleteWorkspaceCalendarEntry(
@@ -411,9 +472,12 @@ export async function deleteWorkspaceCalendarEntry(
         ...memberVisibilityFilter(actor),
       },
     },
-    select: { id: true },
+    select: { id: true, collection: { select: { kind: true } } },
   });
   if (!existing) throw new ClientError("NOT_FOUND", "Calendar entry not found");
+  if (existing.collection.kind !== CALENDAR_COLLECTION_KIND) {
+    throw new ClientError("BAD_REQUEST", "Only calendar entries can be deleted from the calendar");
+  }
 
   await prisma.collectionRecord.update({
     where: { id: existing.id },

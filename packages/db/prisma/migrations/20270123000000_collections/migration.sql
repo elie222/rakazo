@@ -196,9 +196,11 @@ ALTER TABLE "collection_record_keys" ENABLE ROW LEVEL SECURITY;
 CREATE POLICY "collection_record_keys_tenant" ON "collection_record_keys"
     USING ("spaceId" = NULLIF(current_setting('app.space_id', true), '')
       AND EXISTS (
-        SELECT 1 FROM "collections" c
-        WHERE c."id" = "collection_record_keys"."collectionId"
-          AND c."spaceId" = "collection_record_keys"."spaceId"
+        SELECT 1 FROM "collection_records" r
+        JOIN "collections" c ON c."id" = r."collectionId" AND c."spaceId" = r."spaceId"
+        WHERE r."id" = "collection_record_keys"."recordId"
+          AND r."collectionId" = "collection_record_keys"."collectionId"
+          AND r."spaceId" = "collection_record_keys"."spaceId"
           AND (c."memberUserId" IS NULL
             OR c."memberUserId" = NULLIF(current_setting('app.user_id', true), ''))
       ));
@@ -207,7 +209,23 @@ CREATE POLICY "collection_record_keys_system" ON "collection_record_keys"
 
 ALTER TABLE "collection_record_relations" ENABLE ROW LEVEL SECURITY;
 CREATE POLICY "collection_record_relations_tenant" ON "collection_record_relations"
-    USING ("spaceId" = NULLIF(current_setting('app.space_id', true), ''));
+    USING ("spaceId" = NULLIF(current_setting('app.space_id', true), '')
+      AND EXISTS (
+        SELECT 1 FROM "collection_records" r
+        JOIN "collections" c ON c."id" = r."collectionId" AND c."spaceId" = r."spaceId"
+        WHERE r."id" = "collection_record_relations"."fromRecordId"
+          AND r."spaceId" = "collection_record_relations"."spaceId"
+          AND (c."memberUserId" IS NULL
+            OR c."memberUserId" = NULLIF(current_setting('app.user_id', true), ''))
+      )
+      AND EXISTS (
+        SELECT 1 FROM "collection_records" r
+        JOIN "collections" c ON c."id" = r."collectionId" AND c."spaceId" = r."spaceId"
+        WHERE r."id" = "collection_record_relations"."toRecordId"
+          AND r."spaceId" = "collection_record_relations"."spaceId"
+          AND (c."memberUserId" IS NULL
+            OR c."memberUserId" = NULLIF(current_setting('app.user_id', true), ''))
+      ));
 CREATE POLICY "collection_record_relations_system" ON "collection_record_relations"
     USING ((SELECT app_rls_bypass()));
 
@@ -215,6 +233,14 @@ ALTER TABLE "collection_record_activities" ENABLE ROW LEVEL SECURITY;
 CREATE POLICY "collection_record_activities_tenant" ON "collection_record_activities"
     USING ("spaceId" = NULLIF(current_setting('app.space_id', true), '')
       AND ("memberUserId" IS NULL
-        OR "memberUserId" = NULLIF(current_setting('app.user_id', true), '')));
+        OR "memberUserId" = NULLIF(current_setting('app.user_id', true), ''))
+      AND EXISTS (
+        SELECT 1 FROM "collection_records" r
+        JOIN "collections" c ON c."id" = r."collectionId" AND c."spaceId" = r."spaceId"
+        WHERE r."id" = "collection_record_activities"."recordId"
+          AND r."spaceId" = "collection_record_activities"."spaceId"
+          AND (c."memberUserId" IS NULL
+            OR c."memberUserId" = NULLIF(current_setting('app.user_id', true), ''))
+      ));
 CREATE POLICY "collection_record_activities_system" ON "collection_record_activities"
     USING ((SELECT app_rls_bypass()));

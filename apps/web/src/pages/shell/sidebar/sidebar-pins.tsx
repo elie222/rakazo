@@ -26,6 +26,7 @@ export function SidebarPins({
   rpc,
   queries,
   enabled,
+  includeCollections = false,
   mini = false,
   onNavigate,
   onOpenPage,
@@ -34,6 +35,7 @@ export function SidebarPins({
   rpc: RpcClient;
   queries: SpaceQueries;
   enabled: boolean;
+  includeCollections?: boolean;
   mini?: boolean;
   onNavigate: (path: string) => void;
   onOpenPage: (pageId: string) => void;
@@ -43,8 +45,9 @@ export function SidebarPins({
   const [draggedId, setDraggedId] = useState<string | null>(null);
   const [dropId, setDropId] = useState<string | null>(null);
   const editVersionRef = useRef(0);
-  const query = useQuery({ ...queries.pins.list.queryOptions(), enabled });
-  const pins = query.data ?? [];
+  const listInput = { includeCollections };
+  const query = useQuery({ ...queries.pins.list.queryOptions({ input: listInput }), enabled });
+  const pins = (query.data ?? []).filter((pin) => includeCollections || !pin.collectionId);
 
   if (pins.length === 0) return null;
 
@@ -64,7 +67,7 @@ export function SidebarPins({
   };
 
   const onUnpin = (pin: SidebarPin) => {
-    const key = queries.pins.list.queryKey();
+    const key = queries.pins.list.queryKey({ input: listInput });
     const version = ++editVersionRef.current;
     const previous = queryClient.getQueryData(key);
     queryClient.setQueryData(key, (current) => current?.filter((item) => item.id !== pin.id));
@@ -88,7 +91,7 @@ export function SidebarPins({
   };
 
   const onReorder = (pinIds: string[]) => {
-    const key = queries.pins.list.queryKey();
+    const key = queries.pins.list.queryKey({ input: listInput });
     const version = ++editVersionRef.current;
     const previous = queryClient.getQueryData(key);
     if (previous) {

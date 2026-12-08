@@ -707,6 +707,8 @@ export async function selectRunTools(
     task,
     conversationThread,
     ticketBoardEnabled,
+    calendarEnabled,
+    collectionsEnabled,
     unknownChannelSourceId,
     ownerComputerRoutine,
     privateMemberUserId,
@@ -773,6 +775,8 @@ export async function selectRunTools(
   const builtins = [
     ...selectBuiltinToolsForRun({
       ticketBoardEnabled,
+      calendarEnabled,
+      collectionsEnabled,
       ...(await phoneCallToolAccess(deps, run, parts)),
       historyRetrievalEnabled: contextStrategy !== "current" && !unknownChannelSourceId,
       historyMyChats: myChatsAllowed,

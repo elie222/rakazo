@@ -1,5 +1,6 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { CalendarEntry, CalendarEntryStatus } from "@rakazo/contracts";
+import { ClientError } from "@rakazo/core";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -50,6 +51,7 @@ import { IconTooltip } from "../../components/IconTooltip";
 import { Notice } from "../../components/Notice";
 import {
   addDaysLocal,
+  entryDayKeys,
   localDateKey,
   monthGridDays,
   startOfDayLocal,
@@ -60,6 +62,7 @@ import { followStream } from "../../lib/query/follow-stream";
 import { useSave, useSpaceQueries } from "../../lib/query/query";
 import { spaceChanged } from "../../lib/query/space-changes";
 import { errorText } from "../../lib/query/user-error";
+import { useWorkspaceApps } from "../../lib/use-lab";
 import { useAppRail } from "../shell/app-rail";
 
 type CalendarMode = "month" | "agenda";
@@ -99,6 +102,8 @@ function formatEntryTime(entry: CalendarEntry): string {
 export function CalendarPage() {
   const { t } = useLingui();
   const rail = useAppRail();
+  const workspaceApps = useWorkspaceApps();
+  const collectionsEnabled = workspaceApps.some((app) => app.id === "collections");
   const queries = useSpaceQueries();
   const queryClient = useQueryClient();
   const [mode, setMode] = useState<CalendarMode>("month");
@@ -148,13 +153,14 @@ export function CalendarPage() {
   const entriesByDay = useMemo(() => {
     const map = new Map<string, CalendarEntry[]>();
     for (const entry of entries) {
-      const key = localDateKey(new Date(entry.startsAt));
-      const list = map.get(key) ?? [];
-      list.push(entry);
-      map.set(key, list);
+      for (const key of entryDayKeys(entry.startsAt, entry.endsAt, range.days)) {
+        const list = map.get(key) ?? [];
+        list.push(entry);
+        map.set(key, list);
+      }
     }
     return map;
-  }, [entries]);
+  }, [entries, range.days]);
 
   const todayKey = localDateKey(new Date());
   const headerRangeLabel =
@@ -386,6 +392,7 @@ export function CalendarPage() {
       {selectedEntry ? (
         <CalendarEntryDetailDialog
           entry={selectedEntry}
+          collectionsEnabled={collectionsEnabled}
           onClose={() => setSelectedEntry(null)}
           onChanged={() => {
             setSelectedEntry(null);
@@ -416,8 +423,9 @@ function CreateCalendarEntryDialog({
   const create = useSave({
     save: async (_: undefined, client) => {
       const startIso = parseLocalInputToIso(startsAt, allDay);
-      if (!startIso) throw new Error("Choose a valid start date");
+      if (!startIso) throw new ClientError("BAD_REQUEST", t`Choose a valid start date`);
       const endIso = endsAt ? parseLocalInputToIso(endsAt, allDay) : null;
+      if (endsAt && !endIso) throw new ClientError("BAD_REQUEST", t`Choose a valid end date`);
       await client.calendar.createEntry({
         title: title.trim(),
         startsAt: startIso,
@@ -534,10 +542,12 @@ function CreateCalendarEntryDialog({
 
 function CalendarEntryDetailDialog({
   entry,
+  collectionsEnabled,
   onClose,
   onChanged,
 }: {
   entry: CalendarEntry;
+  collectionsEnabled: boolean;
   onClose: () => void;
   onChanged: () => void;
 }) {
@@ -563,8 +573,9 @@ function CalendarEntryDetailDialog({
     save: async (_: undefined, client) => {
       if (!entry.recordId) return;
       const startIso = parseLocalInputToIso(startsAt, allDay);
-      if (!startIso) throw new Error("Choose a valid start date");
+      if (!startIso) throw new ClientError("BAD_REQUEST", t`Choose a valid start date`);
       const endIso = endsAt ? parseLocalInputToIso(endsAt, allDay) : null;
+      if (endsAt && !endIso) throw new ClientError("BAD_REQUEST", t`Choose a valid end date`);
       await client.calendar.updateEntry({
         recordId: entry.recordId,
         title: title.trim(),
@@ -623,7 +634,7 @@ function CalendarEntryDetailDialog({
 
               <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
                 <div className="flex items-center gap-2">
-                  {entry.collectionId ? (
+                  {entry.collectionId && collectionsEnabled ? (
                     <Link
                       to={`/app/collections/${encodeURIComponent(entry.collectionId)}`}
                       className={buttonVariants({ variant: "secondary", size: "sm" })}

@@ -1,5 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
 import type { SidebarPin } from "@rakazo/contracts";
+import { hasLab } from "@rakazo/contracts";
 import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "expo-router";
 import { Alert, Pressable, StyleSheet, Text, View } from "react-native";
@@ -9,9 +10,14 @@ import { queryClient, rpcQuery, useSave } from "../../lib/query/query";
 import { NativeSymbol } from "../native/native-symbol";
 
 export function usePinnedPages(enabled: boolean) {
-  const listRead = rpcQuery("pins/list");
+  const meQuery = useQuery({ ...rpcQuery("me"), enabled });
+  const includeCollections = hasLab(meQuery.data?.labs, "collections");
+  const listRead = rpcQuery(
+    "pins/list",
+    includeCollections ? { includeCollections: true } : undefined,
+  );
   const query = useQuery({ ...listRead, enabled });
-  return query.data ?? [];
+  return (query.data ?? []).filter((pin) => includeCollections || !pin.collectionId);
 }
 
 function pinTitle(pin: SidebarPin): string {
@@ -24,7 +30,12 @@ export function PinnedPagesSection({ enabled }: { enabled: boolean }) {
   const { t } = useLingui();
   const router = useRouter();
   const styles = useThemedStyles(createStyles);
-  const listRead = rpcQuery("pins/list");
+  const meQuery = useQuery({ ...rpcQuery("me"), enabled });
+  const includeCollections = hasLab(meQuery.data?.labs, "collections");
+  const listRead = rpcQuery(
+    "pins/list",
+    includeCollections ? { includeCollections: true } : undefined,
+  );
   const pins = usePinnedPages(enabled);
   const unpin = useSave({
     save: async (pin: SidebarPin, send) => {

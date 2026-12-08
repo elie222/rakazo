@@ -10,7 +10,11 @@ export function pinsRoutes(ctx: RouterContext) {
   const { deps, authed } = ctx;
   return {
     pins: {
-      list: authed.pins.list.handler(({ context }) => listSidebarPins(deps.prisma, context.actor)),
+      list: authed.pins.list.handler(({ context, input }) =>
+        listSidebarPins(deps.prisma, context.actor, {
+          includeCollections: input?.includeCollections,
+        }),
+      ),
       pin: authed.pins.pin.handler(({ context, input }) =>
         pinSidebarTarget(deps.prisma, context.actor, input, deps.events),
       ),
