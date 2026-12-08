@@ -602,17 +602,16 @@ export class MessagingDelivery extends MessagingOutboundQueue {
         this.platformFor(message.externalConversation.provider)?.outbound,
         body,
       );
-      await this.recordIn(
-        tx,
-        lane,
-        parts.map((part, index) => ({
+      await this.recordIn(tx, lane, [
+        ...parts.map((part, index) => ({
           idempotencyKey: index === 0 ? baseKey : `${baseKey}:${index + 1}`,
           kind: "team",
           threadId: lane.threadId,
           body: part,
           sourceMessageId: reply?.id ?? run.sourceMessageId,
         })),
-      );
+        ...this.teamChatFileRows(reply, message.externalConversation.provider, baseKey, lane),
+      ]);
       return true;
     });
     return recorded ? lane : undefined;
@@ -714,20 +713,39 @@ export class MessagingDelivery extends MessagingOutboundQueue {
         this.platformFor(origin.externalConversation.provider)?.outbound,
         body,
       );
-      await this.recordIn(
-        tx,
-        lane,
-        parts.map((part, index) => ({
+      await this.recordIn(tx, lane, [
+        ...parts.map((part, index) => ({
           idempotencyKey: index === 0 ? baseKey : `${baseKey}:${index + 1}`,
           kind: "team",
           threadId: lane.threadId,
           body: part,
           sourceMessageId: reply?.id ?? run.sourceMessageId,
         })),
-      );
+        ...this.teamChatFileRows(reply, origin.externalConversation.provider, baseKey, lane),
+      ]);
       return true;
     });
     return recorded ? lane : undefined;
+  }
+
+  /**
+   * The files a team-chat reply's run attached, each its own row after the reply's text where the
+   * platform sends files. The key ends in the artifact, which the sender reads it from.
+   */
+  private teamChatFileRows(
+    reply: TeamChatReply | undefined,
+    provider: string,
+    baseKey: string,
+    lane: { threadId: string },
+  ): OutboundRow[] {
+    if (!reply || !this.platformFor(provider)?.capabilities.files) return [];
+    return reply.files.map(({ messageId, artifactId }) => ({
+      idempotencyKey: `${baseKey}:file:${artifactId}`,
+      kind: "team",
+      threadId: lane.threadId,
+      body: "",
+      sourceMessageId: messageId,
+    }));
   }
 
   /**

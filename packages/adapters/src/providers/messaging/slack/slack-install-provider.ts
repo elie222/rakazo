@@ -34,7 +34,7 @@ const SCOPES = [
 
 export class SlackInstallProvider implements MessagingInstallProvider {
   readonly provider = "slack";
-  readonly capabilities = { direct: true, groups: true, receipt: "reaction" as const };
+  readonly capabilities = { direct: true, groups: true, receipt: "reaction" as const, files: true };
   readonly outbound = slackOutbound;
   constructor(
     private readonly config: {

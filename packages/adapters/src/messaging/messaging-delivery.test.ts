@@ -292,7 +292,10 @@ function createPrisma(world: World, jobs: ReturnType<typeof createJobs>) {
     const replyTo = world.messages.find((candidate) => candidate.id === message.replyToMessageId);
     return {
       ...message,
-      thread: { userId: world.threads.find((thread) => thread.id === message.threadId)!.userId },
+      thread: {
+        userId: world.threads.find((thread) => thread.id === message.threadId)!.userId,
+        spaceId: "ws-1",
+      },
       replyTo: replyTo ? { id: replyTo.id, runId: replyTo.runId, blocks: replyTo.blocks } : null,
     };
   };
@@ -620,7 +623,7 @@ const PLATFORMS: MessagingPlatformDescriptor[] = [
   {
     provider: "slack",
     outbound: slackOutbound,
-    capabilities: { direct: true, groups: true, receipt: "reaction" },
+    capabilities: { direct: true, groups: true, receipt: "reaction", files: true },
   },
 ];
 
@@ -2339,6 +2342,55 @@ describe("deliverRun for team chat", () => {
     ]);
   });
 
+  it("sends the files the run attached after the reply, once", async () => {
+    const t = setup();
+    t.world.artifacts.push({
+      id: "art-1",
+      spaceId: "ws-1",
+      userId: "user-1",
+      name: "chart.png",
+      mimeType: "image/png",
+      storageKey: "key-1",
+    });
+    teamChatRun(t.world, {
+      replies: [
+        { id: "m-1", blocks: [{ kind: "image", artifactId: "art-1", name: "chart.png" }] },
+        text("m-2", "Here is the chart."),
+      ],
+    });
+    await t.delivery.deliverRun("run-1");
+    await t.delivery.deliverRun("run-1");
+
+    expect(t.world.outbound.map((row) => [row.idempotencyKey, row.sourceMessageId])).toEqual([
+      ["external-message:em-1", "m-2"],
+      ["external-message:em-1:file:art-1", "m-1"],
+    ]);
+    expect(bodies(t)).toEqual(["Here is the chart.", "file:chart.png"]);
+    expect(requests(t)[1]!.threadId).toBe(teamThread);
+  });
+
+  it("keeps a file from another Space out of the thread", async () => {
+    const t = setup();
+    t.world.artifacts.push({
+      id: "art-1",
+      spaceId: "ws-other",
+      userId: "user-1",
+      name: "chart.png",
+      mimeType: "image/png",
+      storageKey: "key-1",
+    });
+    teamChatRun(t.world, {
+      replies: [
+        { id: "m-1", blocks: [{ kind: "file", artifactId: "art-1", name: "chart.png" }] },
+        text("m-2", "Here is the chart."),
+      ],
+    });
+    await t.delivery.deliverRun("run-1");
+
+    expect(bodies(t)).toEqual(["Here is the chart."]);
+    expect(t.artifacts.get).not.toHaveBeenCalled();
+  });
+
   it("sends a page an ambient reply only shows as a card", async () => {
     const t = setup({ webOrigin: "https://app.example.test" });
     teamChatRun(t.world, {
@@ -2509,6 +2561,36 @@ describe("delegated team-chat replies", () => {
       expect.objectContaining({ kind: "team", sourceMessageId: "c-msg" }),
     );
     expect(t.sendToThread).toHaveBeenCalledTimes(2);
+  });
+
+  it("relays the files the delegated run attached after its answer", async () => {
+    const t = setup();
+    t.world.artifacts.push({
+      id: "art-1",
+      spaceId: "ws-1",
+      userId: "user-1",
+      name: "flights.csv",
+      mimeType: "text/csv",
+      storageKey: "key-1",
+    });
+    delegationChain(t.world, {
+      replies: [
+        { id: "c-file", blocks: [{ kind: "file", artifactId: "art-1", name: "flights.csv" }] },
+        text("c-msg", "Helper found three flights."),
+      ],
+    });
+    t.world.externalMessages[0]!.externalConversation.provider = "slack";
+    await t.delivery.deliverRun("run-c");
+    await t.delivery.deliverRun("run-c");
+
+    expect(
+      requests(t)
+        .filter((request) => request.threadId === "slack:C1:1700.1")
+        .map((request) => [request.idempotencyKey, request.attachment?.name ?? request.body]),
+    ).toEqual([
+      ["team-chat-run:run-c", "Helper found three flights."],
+      ["team-chat-run:run-c:file:art-1", "flights.csv"],
+    ]);
   });
 
   it("relays earlier product cards before the answer, once", async () => {
