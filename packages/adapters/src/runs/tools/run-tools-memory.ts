@@ -130,25 +130,35 @@ async function readHistoryTool(ctx: RunContext, call: ToolCall) {
 }
 
 /**
- * Entries an edit error lists from `content`, hidden as the memory prompt shows it. The prompt
- * hides a value spanning several lines whole, but entries are lines, so every line such a value
- * covers in the document is hidden, whatever part of it the line holds.
+ * Memory lines as the memory prompt shows them. The prompt hides a value spanning several lines
+ * whole, but an edit error lists lines, so every line such a value covers is hidden.
  */
-function hiddenEntries(ctx: RunContext, content: string, entries: string[]): string[] {
-  const lines = content.split("\n");
-  const covered = new Set<string>();
-  for (const [start, end] of redactedRanges(content, ctx.secrets)) {
-    const first = content.slice(0, start).split("\n").length - 1;
-    const last = content.slice(0, end).split("\n").length - 1;
-    if (last > first)
-      for (const line of lines.slice(first, last + 1)) covered.add(line.replace(/\r$/, ""));
+function hiddenLines(ctx: RunContext, lines: string[]): string[] {
+  const starts: number[] = [];
+  let offset = 0;
+  for (const line of lines) {
+    starts.push(offset);
+    offset += line.length + 1;
   }
-  return entries.map((entry) =>
-    entry
-      .split("\n")
-      .map((line) => (covered.has(line) ? REDACTED_MARKER : redactSecrets(line, ctx.secrets)))
-      .join("\n"),
-  );
+  const lineAt = (at: number) => {
+    let low = 0;
+    let high = starts.length - 1;
+    while (low < high) {
+      const mid = Math.ceil((low + high) / 2);
+      if (starts[mid]! <= at) low = mid;
+      else high = mid - 1;
+    }
+    return low;
+  };
+  // Lines are joined with "\n", so a value saved with "\r\n" is matched in that form too.
+  const secrets = [...ctx.secrets, ...ctx.secrets.map((secret) => secret.replace(/\r\n/g, "\n"))];
+  const covered = new Set<number>();
+  for (const [start, end] of redactedRanges(lines.join("\n"), secrets)) {
+    const first = lineAt(start);
+    const last = lineAt(end - 1);
+    if (last > first) for (let line = first; line <= last; line += 1) covered.add(line);
+  }
+  return lines.map((line, i) => (covered.has(i) ? REDACTED_MARKER : redactSecrets(line, secrets)));
 }
 
 /** Memory documents, semantic memory and thread history. */
@@ -198,12 +208,10 @@ export const memoryTools: ToolHandlers = {
         snapshot = await read(MEMORY_INDEX_PATH);
       const existing = snapshot.documents[0];
       const path = existing?.path ?? MEMORY_INDEX_PATH;
-      const edit = editMemory(existing?.content ?? "", operations);
-      if ("error" in edit)
-        return call.finish({
-          ...edit,
-          entries: hiddenEntries(ctx, existing?.content ?? "", edit.entries),
-        });
+      const edit = editMemory(existing?.content ?? "", operations, undefined, (lines) =>
+        hiddenLines(ctx, lines),
+      );
+      if ("error" in edit) return call.finish(edit);
       const { content, alreadySaved } = edit;
       // Compared after hiding protected values, as the memory prompt shows them, so no part of
       // one can come back as dropped wording.

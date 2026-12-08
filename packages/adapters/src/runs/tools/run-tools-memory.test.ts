@@ -241,6 +241,32 @@ describe("remembering in another private memory document", () => {
     expect(entries.join("")).not.toMatch(/\d/);
   });
 
+  it("hides a value an earlier operation in the batch brings onto adjacent lines", async () => {
+    const ambiguous = remember(
+      {
+        operations: [
+          { action: "remove", old_text: "Spacer note" },
+          { action: "remove", old_text: "word" },
+        ],
+      },
+      [{ path: "MEMORY.md", content: "pass word one\nSpacer note\nword two here\n", revision: 1 }],
+      ["pass word one\nword two here"],
+    );
+    const listed = ((await ambiguous.result) as { entries: string[] }).entries;
+    expect(listed.join("\n")).not.toMatch(/one|two/);
+  });
+
+  it("lists the line after a hidden value and a copy of one of its lines elsewhere", async () => {
+    const full = remember(
+      { operations: [{ action: "add", content: "x".repeat(200_000) }] },
+      [{ path: "MEMORY.md", content: "Region eu-west\nsk-77\nRegion eu-west\n", revision: 1 }],
+      ["Region eu-west\nsk-77\n"],
+    );
+    await expect(full.result).resolves.toMatchObject({
+      entries: ["[redacted]", "[redacted]", "Region eu-west"],
+    });
+  });
+
   it("refuses to edit the archive, which only people see", async () => {
     const { memory, result } = remember(
       { path: "ARCHIVE.md", operations: [{ action: "add", content: "Likes tea" }] },

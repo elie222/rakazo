@@ -50,6 +50,8 @@ export type MemoryEdit =
   | { content: string; alreadySaved?: string[] }
   | { error: string; entries: string[] };
 type EntryRange = { start: number; end: number };
+/** How a document's lines read where an error lists them, one shown line for each line. */
+export type ShowLines = (lines: string[]) => string[];
 
 /**
  * Applies every operation in order, or none: one that fails leaves memory as it was.
@@ -59,11 +61,12 @@ export function editMemory(
   existing: string,
   operations: readonly MemoryOperation[],
   maxBytes = botMemoryMaxBytes(),
+  show: ShowLines = (lines) => lines,
 ): MemoryEdit {
   let content = existing;
   const alreadySaved: string[] = [];
   for (const [index, operation] of operations.entries()) {
-    const result = applyOperation(content, operation);
+    const result = applyOperation(content, operation, show);
     if ("error" in result) {
       const which = operations.length > 1 ? `Operation ${index + 1}: ` : "";
       return { ...result, error: `${which}${result.error} Nothing was saved.` };
@@ -76,7 +79,7 @@ export function editMemory(
     const over = bytes - maxBytes;
     return {
       error: `Memory is full: this would be ${over} bytes over the ${maxBytes}-byte limit, so nothing was saved. Send one remember call that makes this change and frees at least ${over} bytes by removing what ended or is outdated, merging duplicates, rewriting dated histories as how things now stand, or moving detail to a file, never by abbreviating.`,
-      entries: entriesOf(existing),
+      entries: entriesOf(existing, show),
     };
   }
   // A later operation may have removed or replaced the entry an add found.
@@ -117,7 +120,7 @@ function holdsWords(text: string, words: string): boolean {
   return false;
 }
 
-function applyOperation(current: string, operation: MemoryOperation): MemoryEdit {
+function applyOperation(current: string, operation: MemoryOperation, show: ShowLines): MemoryEdit {
   // The prompt shows memory escaped, so a model copying from it sends the escaped text.
   const fact = unescapePromptData(operation.action === "remove" ? "" : operation.content)
     .trim()
@@ -132,7 +135,7 @@ function applyOperation(current: string, operation: MemoryOperation): MemoryEdit
   const target = unescapePromptData(operation.old_text).trim().replace(/\r\n/g, "\n");
   if (!target) return { error: `${operation.action} needs old_text.`, entries: [] };
   const lines = current.replace(/\r\n/g, "\n").split("\n");
-  const found = findEntries(lines, target);
+  const found = findEntries(lines, target, show);
   if ("error" in found) return found;
   // Copies of one entry state one fact, so all of them change: the first is replaced, the rest go.
   for (const [index, range] of [...found.entries()].reverse()) {
@@ -150,6 +153,7 @@ function applyOperation(current: string, operation: MemoryOperation): MemoryEdit
 function findEntries(
   lines: string[],
   target: string,
+  show: ShowLines,
 ): EntryRange[] | { error: string; entries: string[] } {
   const tiers = [
     () => lines.flatMap((line, i) => (line.trim() === target ? [{ start: i, end: i }] : [])),
@@ -173,14 +177,20 @@ function findEntries(
       for (const m of matches) if (m.start > (copies.at(-1)?.end ?? -1)) copies.push(m);
       return copies;
     }
+    const shown = show(lines);
+    const listed = new Map<string, EntryRange>();
+    for (const m of matches) {
+      const text = lines.slice(m.start, m.end + 1).join("\n");
+      if (!listed.has(text)) listed.set(text, m);
+    }
     return {
       error: "old_text matches more than one entry. Quote more of the one to change.",
-      entries: [...texts],
+      entries: [...listed.values()].map((m) => shown.slice(m.start, m.end + 1).join("\n")),
     };
   }
   return {
     error: "No entry matches old_text. Quote the entry as it is written; the closest are listed.",
-    entries: closestEntries(lines, target),
+    entries: closestEntries(lines, target, show),
   };
 }
 
@@ -204,20 +214,20 @@ function normalized(text: string): string {
     .trim();
 }
 
-function closestEntries(lines: string[], target: string): string[] {
+function closestEntries(lines: string[], target: string, show: ShowLines): string[] {
   const words = (text: string) => new Set(text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []);
   const wanted = words(target);
-  return entriesOf(lines.join("\n"))
-    .map((entry) => ({ entry, score: [...words(entry)].filter((w) => wanted.has(w)).length }))
-    .filter(({ score }) => score > 0)
+  const shown = show(lines);
+  return lines
+    .map((line, i) => ({ i, score: [...words(line)].filter((w) => wanted.has(w)).length }))
+    .filter(({ i, score }) => score > 0 && lines[i]!.trim())
     .sort((a, b) => b.score - a.score)
     .slice(0, 3)
-    .map(({ entry }) => entry);
+    .map(({ i }) => shown[i]!);
 }
 
-function entriesOf(content: string): string[] {
-  return content
-    .replace(/\r\n/g, "\n")
-    .split("\n")
-    .filter((line) => line.trim());
+function entriesOf(content: string, show: ShowLines): string[] {
+  const lines = content.replace(/\r\n/g, "\n").split("\n");
+  const shown = show(lines);
+  return shown.filter((_, i) => lines[i]!.trim());
 }
