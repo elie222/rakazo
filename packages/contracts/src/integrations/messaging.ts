@@ -51,7 +51,10 @@ export const MessagingStatusSchema = z.object({
     .optional(),
   /** A workspace can be connected using a bot owned by this person in the current Space. */
   hasWorkspaceBot: z.boolean().optional(),
-  /** The caller's bot that answers channels for the whole server, once per chat app it carries. */
+  /**
+   * The caller's bots that answer workspace channels, in this Space or for the whole server, once
+   * per bot and chat app.
+   */
   channelBots: z.array(z.object({ botId: Id, provider: z.string() })).optional(),
 });
 export type MessagingStatus = z.infer<typeof MessagingStatusSchema>;

@@ -92,12 +92,29 @@ export function messagingRoutes(ctx: RouterContext) {
               select: { id: true },
             }),
           ));
-        const channelBots = ownsChannelBot
-          ? providers.filter(channelBot.carries).map((provider) => ({
-              botId: channelBot.botId,
-              provider,
-            }))
-          : [];
+        // A channel can answer as another of its owner's bots than its workspace's own.
+        const rooms = await deps.prisma.externalConversation.findMany({
+          where: { spaceId: context.actor.spaceId, bot: { userId, archivedAt: null } },
+          select: { botId: true, provider: true },
+          distinct: ["botId", "provider"],
+        });
+        const channelBots = [
+          ...(ownsChannelBot
+            ? providers.filter(channelBot.carries).map((provider) => ({
+                botId: channelBot.botId,
+                provider,
+              }))
+            : []),
+          ...rooms.filter(
+            (room) =>
+              providers.includes(room.provider) &&
+              !(
+                ownsChannelBot &&
+                room.botId === channelBot.botId &&
+                channelBot.carries(room.provider)
+              ),
+          ),
+        ];
         const enabled = deps.messaging?.resolveProviders
           ? providers.length > 0 || Boolean(deps.messagingInstallations)
           : (deps.messaging?.enabled ?? false);

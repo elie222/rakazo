@@ -32,6 +32,8 @@ function messagingDeps(
     connections?: Array<Record<string, unknown>>;
     providers?: string[];
     channelBot?: { botId: string; carries: (provider: string) => boolean };
+    /** The caller's bots answering channels in the current Space. */
+    rooms?: Array<{ botId: string; provider: string }>;
   } = {},
 ) {
   const resolvedIdentity = overrides.identity === undefined ? identity : overrides.identity;
@@ -199,6 +201,9 @@ function messagingDeps(
         },
       ),
       findUniqueOrThrow: vi.fn(async () => connectionState),
+    },
+    externalConversation: {
+      findMany: vi.fn(async () => overrides.rooms ?? []),
     },
     bot: {
       findMany: vi.fn(async () => [
@@ -410,6 +415,25 @@ describe("messaging.status", () => {
     ]);
     expect(prisma.bot.findFirst).toHaveBeenCalledWith(
       expect.objectContaining({ where: { id: "bot-3", userId: actor.userId, archivedAt: null } }),
+    );
+  });
+
+  it("names the caller's bots that answer channels in this Space, on chat apps still received", async () => {
+    const { handler, actor, prisma } = messagingDeps({
+      providers: ["sendblue", "teamchat"],
+      rooms: [
+        { botId: "bot-4", provider: "teamchat" },
+        { botId: "bot-5", provider: "gone" },
+      ],
+    });
+    const response = await call(handler, actor, "messaging/status");
+    expect((await response.json()).json.channelBots).toEqual([
+      { botId: "bot-4", provider: "teamchat" },
+    ]);
+    expect(prisma.externalConversation.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { spaceId: actor.spaceId, bot: { userId: actor.userId, archivedAt: null } },
+      }),
     );
   });
 
