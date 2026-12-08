@@ -95,7 +95,8 @@ export class OpenAIMediaGenerationProvider implements MediaGenerationProvider {
             !rates?.outputToken ||
             usage.input_tokens === undefined ||
             usage.output_tokens === undefined ||
-            (images.length && imageTokens === undefined) ||
+            // Pictures sent always count, so none counted is a count left out.
+            (images.length && !imageTokens) ||
             (imageTokens ?? 0) > usage.input_tokens
           )
             return undefined;

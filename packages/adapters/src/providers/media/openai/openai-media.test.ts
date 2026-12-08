@@ -130,10 +130,13 @@ describe("images API media generation", () => {
     });
   });
   it("leaves an edit to its saved price when the usage does not count its pictures", async () => {
+    const usage = { input_tokens: 520, output_tokens: 1_000 };
     const fetch = vi
       .fn<typeof globalThis.fetch>()
+      .mockResolvedValueOnce(json({ ...image(PNG), usage }))
+      // An endpoint that does not meter the pictures it took in reports none.
       .mockResolvedValueOnce(
-        json({ ...image(PNG), usage: { input_tokens: 520, output_tokens: 1_000 } }),
+        json({ ...image(PNG), usage: { ...usage, input_tokens_details: { image_tokens: 0 } } }),
       );
     const provider = new OpenAIMediaGenerationProvider({
       apiKey: "fake-key",
@@ -141,9 +144,15 @@ describe("images API media generation", () => {
       fetch,
     });
     const images = [{ bytes: new Uint8Array(PNG), mimeType: "image/png" }];
-    expect(await provider.generateImage({ prompt: "fix", images }, context)).not.toHaveProperty(
-      "costMicros",
+    for (const _response of [1, 2])
+      expect(await provider.generateImage({ prompt: "fix", images }, context)).not.toHaveProperty(
+        "costMicros",
+      );
+    // A new image takes in no pictures, so none counted is a whole count.
+    fetch.mockResolvedValueOnce(
+      json({ ...image(PNG), usage: { ...usage, input_tokens_details: { image_tokens: 0 } } }),
     );
+    expect(await provider.generateImage({ prompt: "draw" }, context)).toHaveProperty("costMicros");
   });
   it("refuses pictures to edit on a model that cannot take them", async () => {
     const fetch = vi.fn<typeof globalThis.fetch>();

@@ -14,6 +14,7 @@ import {
   ProductsInputSchema,
 } from "@rakazo/contracts";
 import {
+  BACKGROUND_HELPER_TRIGGER,
   cloudAgentHttpsUrl,
   containsSecret,
   flatProductText,
@@ -151,10 +152,12 @@ function modelPictureIds(blocks: MessageBlock[]): string[] {
 const SOURCE_IMAGES_MAX = 4;
 /** The most bytes of pictures, as they are sent, held in worker memory for one edit call. */
 const SOURCE_IMAGES_MAX_BYTES = 20 * 1024 * 1024;
+const PICTURES_TOO_LARGE = `The attached pictures are too large to edit: together they are over ${SOURCE_IMAGES_MAX_BYTES / (1024 * 1024)} MB.`;
 
 /**
- * The pictures of the newest message this run took in with any (its source, or a reply to its
- * question or one sent while it worked), in the order they were attached.
+ * The pictures of the newest message this run took in with any (its source, a reply to its
+ * question or one sent while it worked, or what a helper was started with), in the order they
+ * were attached.
  */
 export async function attachedSourceImages(ctx: RunContext): Promise<MediaSourceImage[]> {
   const { deps, run, thread, context } = ctx;
@@ -164,7 +167,16 @@ export async function attachedSourceImages(ctx: RunContext): Promise<MediaSource
     runId: run.id,
     sourceMessageId: run.sourceMessageId,
   });
-  const ids = messages
+  // A helper's source is a card in its parent's chat; its pictures came on a message of its own.
+  const started =
+    run.trigger === BACKGROUND_HELPER_TRIGGER
+      ? await deps.prisma.message.findMany({
+          where: { threadId: thread.id, role: "user", runId: run.id },
+          select: { id: true, blocks: true },
+          orderBy: { seq: "asc" },
+        })
+      : [];
+  const ids = [...started, ...messages]
     .map((message) => modelPictureIds(storedMessageBlocks(message)))
     .findLast((attached) => attached.length);
   const images: MediaSourceImage[] = [];
@@ -183,16 +195,17 @@ export async function attachedSourceImages(ctx: RunContext): Promise<MediaSource
     if (!row) throw new UnreadablePictureError({});
     if (!isAttachmentImageMimeType(row.mimeType)) continue;
     if (typeof row.size === "number" && totalBytes + row.size > SOURCE_IMAGES_MAX_BYTES)
-      throw new UnreadablePictureError({});
+      throw new UnreadablePictureError({}, PICTURES_TOO_LARGE);
     const bytes = await deps.artifacts.get(row.storageKey, context).catch((cause: unknown) => {
       throw new UnreadablePictureError({ cause });
     });
     if (totalBytes + bytes.byteLength > SOURCE_IMAGES_MAX_BYTES)
-      throw new UnreadablePictureError({});
+      throw new UnreadablePictureError({}, PICTURES_TOO_LARGE);
     // Converting or turning a picture can make it larger, and it is that one that is held and sent.
     const image = await editableImage(bytes, row.mimeType);
     totalBytes += image.bytes.byteLength;
-    if (totalBytes > SOURCE_IMAGES_MAX_BYTES) throw new UnreadablePictureError({});
+    if (totalBytes > SOURCE_IMAGES_MAX_BYTES)
+      throw new UnreadablePictureError({}, PICTURES_TOO_LARGE);
     images.push(image);
   }
   return images;
@@ -223,10 +236,10 @@ async function editableImage(bytes: Uint8Array, mimeType: string): Promise<Media
   }
 }
 
-/** An attached picture that cannot be decoded, so the bot is told rather than the tool failing. */
+/** Attached pictures an edit cannot take, so the bot is told why rather than the tool failing. */
 class UnreadablePictureError extends Error {
-  constructor(options: ErrorOptions) {
-    super("An attached picture could not be read.", options);
+  constructor(options: ErrorOptions, message = "An attached picture could not be read.") {
+    super(message, options);
   }
 }
 

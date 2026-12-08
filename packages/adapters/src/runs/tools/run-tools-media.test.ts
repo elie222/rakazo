@@ -31,6 +31,8 @@ function setup(
     steered?: Record<string, unknown[]>;
     /** A message sent while the run works, linked to it before the bot has taken it in. */
     waiting?: unknown[];
+    /** A helper's run: its source is a card in its parent's chat and its pictures came with it. */
+    helper?: boolean;
   } = {},
 ) {
   const provider = new FakeMediaGenerationProvider();
@@ -52,6 +54,7 @@ function setup(
     {
       id: "message",
       threadId: options.threadId ?? "thread",
+      ...(options.helper ? { runId: "run" } : {}),
       blocks: options.blocks ?? [
         { kind: "text", text: "1. make it blue" },
         { kind: "image", artifactId: "original", name: "photo.jpg" },
@@ -118,8 +121,8 @@ function setup(
       userId: "owner",
       botId: "bot",
       threadId: "thread",
-      trigger: "user",
-      sourceMessageId: "message",
+      trigger: options.helper ? "helper" : "user",
+      sourceMessageId: options.helper ? "card" : "message",
     },
     thread: { id: "thread", groupId: null, historyCompactionGeneration: 0 },
     source: {},
@@ -174,6 +177,13 @@ describe("generate_image with attached pictures", () => {
         ],
       },
     });
+    expect(await images()).toEqual([
+      { bytes: await picture("key-original"), mimeType: "image/jpeg" },
+      { bytes: await picture("key-marked"), mimeType: "image/png" },
+    ]);
+  });
+  it("edits the pictures a helper was started with", async () => {
+    const { images } = setup({ helper: true });
     expect(await images()).toEqual([
       { bytes: await picture("key-original"), mimeType: "image/jpeg" },
       { bytes: await picture("key-marked"), mimeType: "image/png" },
@@ -273,8 +283,9 @@ describe("generate_image with attached pictures", () => {
       .toBuffer();
     expect(sideways.byteLength + marked.byteLength).toBeLessThan(20 * 1024 * 1024);
     expect(await setup({ photo: upright, marked }).images()).toHaveLength(2);
+    // The bot is told the pictures are too large, not that one could not be read.
     await expect(setup({ photo: sideways, marked }).images()).rejects.toThrow(
-      "An attached picture could not be read.",
+      "The attached pictures are too large to edit: together they are over 20 MB.",
     );
   });
   it("refuses before generating when nothing can be edited", async () => {
