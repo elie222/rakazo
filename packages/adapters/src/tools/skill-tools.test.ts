@@ -362,7 +362,8 @@ describe("skill tools", () => {
       name: "Should not apply",
       description: "still original name",
     });
-    expect(mistyped).toMatchObject({ ok: true, name: "Original" });
+    // A name that disagrees with the id is refused rather than ignored or applied.
+    expect(mistyped).toEqual({ error: "Skill not found." });
 
     const renamed = await skillUpdateFromTool(prisma as never, owner, {
       skillId,

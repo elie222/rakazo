@@ -115,10 +115,21 @@ describe("skill write result", () => {
 
 describe("when a reminder can still be followed", () => {
   it("ends the stage only when the bot archived itself or handed its group stage on", () => {
-    expect(endsStage("archive_bot", { details: { note: SELF_ARCHIVED_NOTE } })).toBe(true);
-    expect(endsStage("archive_bot", { details: { ok: true, botId: "child" } })).toBe(false);
-    expect(endsStage("handoff_to_bot", { details: { ok: true, handedOff: true } })).toBe(true);
-    expect(endsStage("handoff_to_bot", { details: { ok: true } })).toBe(false);
+    expect(endsStage("archive_bot", {}, { details: { note: SELF_ARCHIVED_NOTE } })).toBe(true);
+    expect(endsStage("archive_bot", {}, { details: { ok: true, botId: "child" } })).toBe(false);
+    expect(endsStage("handoff_to_bot", {}, { details: { ok: true, handedOff: true } })).toBe(true);
+    expect(endsStage("handoff_to_bot", {}, { details: { ok: true } })).toBe(false);
+  });
+
+  it("stops reminding after a wrapped handoff or a self-archive restored on resume", () => {
+    const wrapped = new SkillNudgeTracker({ toolCallsSinceSkill: 9, nudgesSent: 0 });
+    wrapped.started("call-1", "use_tool", { name: "handoff_to_bot" });
+    wrapped.ended("call-1", false, { details: { ok: true, handedOff: true } });
+    expect(wrapped.take(true)).toBe(false);
+
+    const resumed = new SkillNudgeTracker({ toolCallsSinceSkill: 9, nudgesSent: 0 });
+    resumed.replayed("archive_bot", {}, { details: { note: SELF_ARCHIVED_NOTE } }, false);
+    expect(resumed.take(true)).toBe(false);
   });
 
   it("leaves no call for a skill save after the turn's last permitted call", () => {

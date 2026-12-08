@@ -41,8 +41,10 @@ function unfinished(result: unknown): boolean {
  * A call after which this bot may run no more tools: archiving itself, or handing a group stage
  * to another bot. Archiving another bot, or a refused archive, leaves the run going.
  */
-export function endsStage(toolName: string, result: unknown): boolean {
+export function endsStage(toolName: string, args: unknown, result: unknown): boolean {
   const details = resultDetails(result);
+  const inner = (args as { name?: unknown } | null | undefined)?.name;
+  if (toolName === "use_tool" && typeof inner === "string") toolName = inner;
   if (toolName === "archive_bot") return details?.note === SELF_ARCHIVED_NOTE;
   if (toolName === "handoff_to_bot") return details?.handedOff === true;
   return false;
@@ -82,6 +84,8 @@ export class SkillNudgeTracker {
   #nudgesSent: number;
   /** A reminder steered but not yet seen by a model request, so a handoff cannot lose it. */
   #pending = false;
+  /** The bot archived itself or handed its stage on, so it cannot follow a reminder. */
+  #stageEnded = false;
   readonly #calls = new Map<string, { name: string; args: unknown }>();
 
   constructor(state?: Partial<SkillNudgeState> | null) {
@@ -105,8 +109,7 @@ export class SkillNudgeTracker {
     const call = this.#calls.get(toolCallId);
     this.#calls.delete(toolCallId);
     if (!call || unfinished(result)) return;
-    this.#toolCallsSinceSkill += 1;
-    if (!isError) this.#resets(call.name, call.args, result);
+    this.#counted(call.name, call.args, result, isError);
   }
 
   /**
@@ -115,8 +118,14 @@ export class SkillNudgeTracker {
    */
   replayed(name: string, args: unknown, result: unknown, isError: boolean): void {
     if (unfinished(result)) return;
+    this.#counted(name, args, result, isError);
+  }
+
+  #counted(name: string, args: unknown, result: unknown, isError: boolean): void {
     this.#toolCallsSinceSkill += 1;
-    if (!isError) this.#resets(name, args, result);
+    if (isError) return;
+    if (endsStage(name, args, result)) this.#stageEnded = true;
+    this.#resets(name, args, result);
   }
 
   due(skillToolsAvailable: boolean): boolean {
@@ -132,7 +141,7 @@ export class SkillNudgeTracker {
    * so a handoff before the next model request leaves the interval and cap untouched.
    */
   take(skillToolsAvailable: boolean): boolean {
-    if (this.#pending || !this.due(skillToolsAvailable)) return false;
+    if (this.#pending || this.#stageEnded || !this.due(skillToolsAvailable)) return false;
     this.#pending = true;
     return true;
   }

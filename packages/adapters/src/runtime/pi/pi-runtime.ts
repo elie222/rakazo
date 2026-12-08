@@ -103,12 +103,7 @@ import {
   sameModelTarget,
   thinkingLevelFor,
 } from "./pi-runtime-models.js";
-import {
-  endsStage,
-  SkillNudgeTracker,
-  steerSkillNudge,
-  toolCallsRemain,
-} from "./pi-runtime-skill-nudge.js";
+import { SkillNudgeTracker, steerSkillNudge, toolCallsRemain } from "./pi-runtime-skill-nudge.js";
 import { captureTurnTranscript } from "./pi-runtime-transcript.js";
 import type { PiSessionHandle, PiSessionRecorder } from "./pi-session.js";
 import { PiJsonlSessionRecorder } from "./pi-session.js";
@@ -482,8 +477,6 @@ export class PiAgentRuntime implements AgentRuntime {
         let activeStreamTarget = host.activeModel;
         // A tool result that ended the turn carries the reply the user must still see.
         let terminatedReply: string | undefined;
-        // A bot that archived itself or handed its group stage on gets no further tools.
-        let stageEnded = false;
         // Whether ending now would leave the user nothing: no text shown, no tools run, and the run
         // may not stay silent. Such a run answers with the empty-response text, so an empty model
         // reply is repeated first.
@@ -903,7 +896,6 @@ export class PiAgentRuntime implements AgentRuntime {
           }
           if (event.type === "tool_execution_end") {
             nudges.ended(event.toolCallId, event.isError, event.result);
-            if (!event.isError && endsStage(event.toolName, event.result)) stageEnded = true;
           }
           if (
             event.type === "tool_execution_end" &&
@@ -1037,7 +1029,6 @@ export class PiAgentRuntime implements AgentRuntime {
               !turnSignal?.aborted &&
               !joinCutReply &&
               !request.allowSilentEmpty &&
-              !stageEnded &&
               toolCallsRemain(host.toolCallBudget) &&
               !providerFailureText(event.message) &&
               !isTurnEndingAfterToolBatch({

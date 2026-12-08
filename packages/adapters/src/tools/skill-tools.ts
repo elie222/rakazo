@@ -220,7 +220,13 @@ type SkillKey = Pick<AgentSkillRow, "id" | "name">;
 type SkillLookup = { skillId?: string; name?: string };
 
 function matchSkill<T extends SkillKey>(skills: readonly T[], input: SkillLookup) {
-  if (input.skillId) return skills.find((skill) => skill.id === input.skillId);
+  if (input.skillId) {
+    // A name sent with the id must agree with it, so a card showing that name names the target.
+    const byId = skills.find((skill) => skill.id === input.skillId);
+    if (byId && input.name?.trim() && skillNameInNfc(byId.name) !== skillNameInNfc(input.name))
+      return undefined;
+    return byId;
+  }
   if (!input.name?.trim()) return undefined;
   const match = findSkillByName(skills, input.name);
   if (match) return match;
