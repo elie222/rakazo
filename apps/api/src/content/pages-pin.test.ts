@@ -1,7 +1,7 @@
 import type { Actor } from "@rakazo/contracts";
 import { pageChangesScope } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
-import { pinPage } from "./pages.js";
+import { pinPage, setPageChatUpdates } from "./pages.js";
 
 const actor: Actor = {
   userId: "user-1",
@@ -57,5 +57,47 @@ describe("pinPage realtime signal", () => {
     expect(tx.sidebarPin.create).toHaveBeenCalledOnce();
     expect(publishSpaceChange).toHaveBeenCalledWith(pageChangesScope(actor.userId), "pages");
     expect(publishSpaceChange).toHaveBeenCalledWith(actor.spaceId, "pins");
+  });
+});
+
+describe("setPageChatUpdates realtime signal", () => {
+  const row = {
+    id: "page-1",
+    title: "Plan",
+    botId: "bot-1",
+    groupId: null,
+    visibility: "private",
+    currentVersion: 1,
+    pinnedAt: null,
+    chatUpdates: true,
+    createdAt: new Date(0),
+    updatedAt: new Date(0),
+  };
+  const prismaFor = () => ({
+    page: {
+      findFirst: vi.fn(async () => row),
+      findUnique: vi.fn(async () => ({ userId: actor.userId, grants: [], reviewGrants: [] })),
+      update: vi.fn(async () => ({ ...row, chatUpdates: false })),
+    },
+  });
+
+  it("signals pages subscribers when the setting changes", async () => {
+    const publishSpaceChange = vi.fn(async () => {});
+    const prisma = prismaFor();
+    const result = await setPageChatUpdates(prisma as never, actor, "page-1", false, {
+      publishSpaceChange,
+    } as never);
+    expect(result.chatUpdates).toBe(false);
+    expect(publishSpaceChange).toHaveBeenCalledWith(pageChangesScope(actor.userId), "pages");
+  });
+
+  it("signals nothing when the setting already matches", async () => {
+    const publishSpaceChange = vi.fn(async () => {});
+    const prisma = prismaFor();
+    await setPageChatUpdates(prisma as never, actor, "page-1", true, {
+      publishSpaceChange,
+    } as never);
+    expect(prisma.page.update).not.toHaveBeenCalled();
+    expect(publishSpaceChange).not.toHaveBeenCalled();
   });
 });

@@ -359,14 +359,18 @@ export async function setPageChatUpdates(
   actor: Actor,
   pageId: string,
   chatUpdates: boolean,
+  events?: ThreadEvents,
 ) {
   const row = await requirePage(prisma, actor, pageId);
   if (row.chatUpdates === chatUpdates) return pageSummary(row);
-  return pageSummary(
+  const updated = pageSummary(
     await stillThere(
       prisma.page.update({ where: { id: pageId }, data: { chatUpdates }, select: summarySelect }),
     ),
   );
+  // Other tabs and devices label the menu item from their list row, so they read it again.
+  if (events) await signalPage(prisma, events, pageId);
+  return updated;
 }
 
 export class PageShareConflictError extends ClientError {

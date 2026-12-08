@@ -113,7 +113,13 @@ export function pagesRoutes(ctx: RouterContext) {
         pinPage(deps.prisma, context.actor, input.pageId, input.pinned, deps.events),
       ),
       setChatUpdates: authed.pages.setChatUpdates.handler(({ context, input }) =>
-        setPageChatUpdates(deps.prisma, context.actor, input.pageId, input.chatUpdates),
+        setPageChatUpdates(
+          deps.prisma,
+          context.actor,
+          input.pageId,
+          input.chatUpdates,
+          deps.events,
+        ),
       ),
       remove: authed.pages.remove.handler(({ context, input }) =>
         removePage(pageDeps(), context.actor, input.pageId),
