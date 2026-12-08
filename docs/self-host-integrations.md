@@ -343,8 +343,9 @@ message/history, channel/user lookup, file read and write, and reaction-write sc
 reinstall the Slack app after changing scopes. Socket Mode is not used.
 
 In Messaging settings, select **Connect** on the Slack row and pick the bot that answers
-in the workspace from the open space. **Change bot** in the workspace's menu moves it,
-channels and their settings included, to another of your bots in that space. A channel's own
+in the workspace, from any of your spaces; the workspace belongs to that bot's space.
+**Change bot** in the workspace's menu moves it, channels and their settings included, to
+another of your bots in that space. A channel's own
 **Bot** setting gives that channel a different bot; **Change bot** moves only the channels
 answering as the workspace's current bot. Each Slack workspace
 belongs to one Rakazo space and one installation owner; installing it from another
