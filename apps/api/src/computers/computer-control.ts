@@ -5,6 +5,7 @@ import type { ComputerExecutionLease } from "@rakazo/adapters";
 import {
   acquireComputerExecutionLease,
   anotherPersonHoldsControl,
+  botForMember,
   ComputerBusyError,
   clearInactiveUserComputerControl,
   controlLeaseExpiresAt,
@@ -252,7 +253,9 @@ export async function answerComputerRequest(
 ): Promise<string | null> {
   // Only an answer this person may give ends control; any other reply, or a refused one, leaves
   // it alone.
-  const bot = await getComputerBot(deps, actor, botId);
+  // A read, so a reply in a group never makes the sender a private chat with one of its bots.
+  const bot = await botForMember(deps.prisma, botId, actor.userId);
+  if (!bot || bot.spaceId !== actor.spaceId || bot.archivedAt) return null;
   const waiting = await waitingTakeoverRun(deps, actor.spaceId, botId, bot.computer, runId);
   if (!waiting) return null;
   // Anyone in the Space can take the screen, so holding it never answers for someone else.
