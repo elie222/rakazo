@@ -7,12 +7,12 @@ import {
   FieldLabel,
   FormActions,
   Input,
-  SectionHeading,
   Spinner,
 } from "@rakazo/ui-web";
 import { useQuery } from "@tanstack/react-query";
 import { useId, useRef, useState } from "react";
 import { Notice } from "../../components/Notice";
+import { SettingsPageHeader } from "../../components/settings/SettingsPageHeader";
 import { SettingsGroup } from "../../components/settings/SettingsRows";
 import { passwordManagerIgnore } from "../../components/vault/password-manager-ignore";
 import { useSave, useSpaceQueries } from "../../lib/query/query";
@@ -38,12 +38,7 @@ export function OrganizationVaultSettings({ onBack }: { onBack: () => void }) {
 
   return (
     <div className="space-y-4">
-      <Button variant="ghost" onClick={onBack}>
-        <Trans>Back</Trans>
-      </Button>
-      <SectionHeading variant="heading">
-        <Trans>Shared logins</Trans>
-      </SectionHeading>
+      <SettingsPageHeader title={t`Shared logins`} onBack={onBack} />
       {settings.isError && <Notice tone="error">{errorText(settings.error)}</Notice>}
       {settings.isPending && <Spinner aria-label={t`Loading…`} />}
       {settings.data?.logins.length ? (
