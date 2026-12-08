@@ -27,7 +27,7 @@ export type PinnedScrollTarget = {
 };
 
 /** The chat screen's state that places it on a jumped page or on the live thread. */
-export type ThreadWindow = {
+type ThreadWindow = {
   pinnedScrollTarget: RefObject<PinnedScrollTarget | null>;
   jumpScrollTarget: RefObject<string | null>;
   jumpAnchor: RefObject<ThreadJumpAnchor>;
