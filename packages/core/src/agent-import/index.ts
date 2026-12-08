@@ -438,7 +438,7 @@ export function importedInstructions(
   source: AgentImportSource,
   items: readonly Pick<AgentImportInstruction, "title" | "content" | "role">[],
 ): string {
-  return source === "rakazo"
+  return source === "rakazo" || source === "template"
     ? items.map((item) => item.content).join("")
     : combineImportedInstructions(items);
 }

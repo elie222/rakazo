@@ -31,6 +31,7 @@ const settingsScreens = new Set([
   "organization",
   "plugin",
   "profile",
+  "share-bot-template",
   "signup-survey",
   "skill",
   "skills",

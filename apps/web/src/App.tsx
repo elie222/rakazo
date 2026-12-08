@@ -105,6 +105,11 @@ const AdminPage = lazyComponent(() =>
 const AdminPluginsPage = lazyComponent(() =>
   import("./pages/plugins/AdminPluginsPage").then((module) => module.AdminPluginsPage),
 );
+const AdminBotTemplatesPage = lazyComponent(() =>
+  import("./pages/bot-templates/AdminBotTemplatesPage").then(
+    (module) => module.AdminBotTemplatesPage,
+  ),
+);
 const AdminAccessPage = lazyComponent(() =>
   import("./pages/auth/AdminAccessPage").then((module) => module.AdminAccessPage),
 );
@@ -433,6 +438,16 @@ function SessionApp() {
                     <AdminPluginsPage />
                   ) : (
                     <Navigate to="/sign-in?next=/admin/plugins" replace />
+                  )
+                }
+              />
+              <Route
+                path="/admin/templates"
+                element={
+                  user ? (
+                    <AdminBotTemplatesPage />
+                  ) : (
+                    <Navigate to="/sign-in?next=/admin/templates" replace />
                   )
                 }
               />

@@ -94,6 +94,7 @@ function mapBot(
   bot: {
     id: string;
     spaceId: string;
+    userId?: string;
     name: string;
     description: string;
     instructions: string;
@@ -138,6 +139,7 @@ function mapBot(
   return {
     id: bot.id,
     spaceId: bot.spaceId,
+    ownerId: bot.userId,
     name: bot.name,
     title: "",
     description: bot.description,

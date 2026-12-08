@@ -22,6 +22,10 @@ const SHAPES: { pattern: RegExp; random?: boolean }[] = [
   { pattern: /\bhf_[A-Za-z0-9]{30,}/g },
   // Stripe live secret and restricted keys.
   { pattern: /\b[rs]k_live_[A-Za-z0-9]{20,}/g },
+  // Webhook signing secrets, including the ones this server gives task callbacks.
+  { pattern: /\bwhsec_[A-Za-z0-9+/]{24,}/g },
+  // Rakazo server API keys and page-app tokens.
+  { pattern: /\brk(?:z|pa)_[A-Za-z0-9_-]{20,}/g },
   { pattern: /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----/g },
   { pattern: /\bbearer\s+([A-Za-z0-9._~+/-]{24,}=*)/gi, random: true },
 ];

@@ -51,8 +51,13 @@ import {
 } from "./bot-secrets.js";
 import {
   BotTemplateListingSchema,
+  BotTemplateShareSchema,
+  BotTemplateShareStatusSchema,
+  BotTemplateSharingSchema,
   CreateBotFromTemplateInput,
   CreateBotFromTemplateOutput,
+  ReviewBotTemplateShareInput,
+  ShareBotTemplateInput,
 } from "./bot-template.js";
 import { credentialProvidersContract } from "./external-credentials.js";
 import {
@@ -85,6 +90,17 @@ export const botsRpc = {
     importSetupState: oc.input(AgentImportSetupStateInput).output(AgentImportSetupStateSchema),
     templates: oc.output(z.array(BotTemplateListingSchema)),
     createFromTemplate: oc.input(CreateBotFromTemplateInput).output(CreateBotFromTemplateOutput),
+    templateSharing: oc.input(botId).output(BotTemplateSharingSchema),
+    /** Asks this server's admins to list the bot's configuration as a template. */
+    shareTemplate: oc.input(ShareBotTemplateInput).output(BotTemplateShareSchema),
+    /** Withdraws a request and takes any listed version down; copies already made stay. */
+    unshareTemplate: oc.input(botId).output(z.object({ ok: z.literal(true) })),
+    /** Admins only. */
+    templateShares: oc
+      .input(z.object({ status: BotTemplateShareStatusSchema.default("pending") }))
+      .output(z.array(BotTemplateShareSchema)),
+    /** Admins only. */
+    reviewTemplateShare: oc.input(ReviewBotTemplateShareInput).output(BotTemplateShareSchema),
     duplicate: oc.input(botId).output(BotSchema),
     reorder: oc.input(ReorderBotsInput).output(z.object({ ok: z.literal(true) })),
     update: oc.input(UpdateBotInput).output(BotSchema),

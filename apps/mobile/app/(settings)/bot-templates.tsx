@@ -22,6 +22,15 @@ export default function BotTemplatesScreen() {
   const templates = useQuery(rpcQuery("bots/templates"), queryClient);
   const { refetch } = templates;
   const open = (id: string) => router.push({ pathname: "/bot-template", params: { id } });
+  const list = templates.data ?? [];
+  const groups = [
+    { key: "built-in", label: undefined, templates: list.filter((item) => !item.community) },
+    {
+      key: "shared",
+      label: t`Shared on this server`,
+      templates: list.filter((item) => item.community),
+    },
+  ];
 
   // A bot made from a template, or deleted since, changes what each one opens.
   useFocusEffect(
@@ -53,25 +62,27 @@ export default function BotTemplatesScreen() {
         {templates.isPending ? (
           <ActivityIndicator color={native.secondaryLabel} accessibilityLabel={t`Loading…`} />
         ) : null}
-        {templates.data?.length ? (
-          <SettingsGroup>
-            {templates.data.map((template) => {
-              const { name, summary } = botTemplateCopy(template);
-              return (
-                <SettingsRow
-                  key={template.id}
-                  testID="bot-template-row"
-                  accessibilityRole="button"
-                  title={name}
-                  detail={summary}
-                  leading={<BotTemplateIcon id={template.id} />}
-                  chevron="right"
-                  onPress={() => open(template.id)}
-                />
-              );
-            })}
-          </SettingsGroup>
-        ) : null}
+        {groups.map((group) =>
+          group.templates.length ? (
+            <SettingsGroup key={group.key} label={group.label}>
+              {group.templates.map((template) => {
+                const { name, summary } = botTemplateCopy(template);
+                return (
+                  <SettingsRow
+                    key={template.id}
+                    testID="bot-template-row"
+                    accessibilityRole="button"
+                    title={name}
+                    detail={summary}
+                    leading={<BotTemplateIcon id={template.id} />}
+                    chevron="right"
+                    onPress={() => open(template.id)}
+                  />
+                );
+              })}
+            </SettingsGroup>
+          ) : null,
+        )}
       </ScrollView>
     </SafeAreaView>
   );

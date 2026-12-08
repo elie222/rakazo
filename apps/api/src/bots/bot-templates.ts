@@ -12,6 +12,7 @@ import {
   BOT_TEMPLATE_CHANGED,
   BOT_TEMPLATE_IMPORT_KEY_PREFIX,
   CreateRoutineInput,
+  SHARED_BOT_TEMPLATE_PREFIX,
 } from "@rakazo/contracts";
 import {
   appConnectCard,
@@ -22,10 +23,11 @@ import {
   renameRoutineSkillMentions,
   renameSkillMd,
 } from "@rakazo/core";
-import { availableInSpace, Prisma } from "@rakazo/db";
+import { availableInSpace, Prisma, runAsSystem } from "@rakazo/db";
 import type { AgentImportServices, Built } from "./agent-import.js";
 import { savedTimeZone, writeImportedBot } from "./agent-import.js";
 import { requestDigest } from "./agent-import-digest.js";
+import { approvedBotTemplates, findApprovedBotTemplate } from "./bot-template-shares.js";
 
 /** One bot per template: creating it again returns the bot it made, until that bot is archived or deleted. */
 function importKey(templateId: string): string {
@@ -36,20 +38,24 @@ export async function listBotTemplates(
   services: Pick<AgentImportServices, "prisma">,
   actor: Actor,
 ): Promise<BotTemplateListing[]> {
+  const shared = await approvedBotTemplates(services.prisma);
+  const templates = [...BOT_TEMPLATES, ...shared];
   const made = await services.prisma.agentImport.findMany({
     where: {
       spaceId: actor.spaceId,
       userId: actor.userId,
-      importKey: { in: BOT_TEMPLATES.map((template) => importKey(template.id)) },
+      importKey: { in: templates.map((template) => importKey(template.id)) },
       source: "template",
       bot: { archivedAt: null },
     },
     select: { importKey: true, botId: true },
   });
   const bots = new Map(made.map((row) => [row.importKey, row.botId]));
-  return BOT_TEMPLATES.map((template) => ({
+  const community = new Set(shared.map((template) => template.id));
+  return templates.map((template) => ({
     ...template,
     botId: bots.get(importKey(template.id)) ?? null,
+    community: community.has(template.id),
   }));
 }
 
@@ -139,7 +145,9 @@ export async function createBotFromTemplate<PreparedKey>(
   input: { templateId: string; version: number; name?: string },
   signal?: AbortSignal,
 ) {
-  const template = findBotTemplate(input.templateId);
+  const template =
+    findBotTemplate(input.templateId) ??
+    (await findApprovedBotTemplate(services.prisma, input.templateId));
   if (!template) throw new ORPCError("NOT_FOUND", { message: "No template has that id." });
   // Skills the plan reuses instead of adding, checked again when the bot is written.
   let reusedRows: { id: string; name: string; content: string }[] = [];
@@ -199,6 +207,12 @@ export async function createBotFromTemplate<PreparedKey>(
       }
       built.plan.skills = built.plan.skills.filter((skill) => !reused.has(skill.id));
       request.selection.skills = built.plan.skills.map((skill) => skill.id);
+      if (reused.size > 0) {
+        built.plan.instructions = built.plan.instructions.map((item) => ({
+          ...item,
+          content: renameRoutineSkillMentions(item.content, reused),
+        }));
+      }
       for (const [id, routine] of built.routineInputs) {
         built.routineInputs.set(id, {
           ...routine,
@@ -210,6 +224,25 @@ export async function createBotFromTemplate<PreparedKey>(
     // An archived bot no longer counts as the template's bot: its record makes way for the new
     // one, in the same transaction, so a failed create leaves the archived bot's record in place.
     beforeWrite: async (tx) => {
+      if (template.id.startsWith(SHARED_BOT_TEMPLATE_PREFIX)) {
+        const stillListed = await runAsSystem(
+          "verify shared bot template before creating bot",
+          () =>
+            tx.$queryRaw<Array<{ version: number | null }>>`
+            SELECT s.version FROM bot_template_shares s
+            JOIN bots b ON b.id = s."botId"
+            WHERE s."templateId" = ${template.id}
+              AND s.status = 'approved'
+              AND b."archivedAt" IS NULL
+            FOR SHARE OF s, b`,
+        );
+        if (stillListed[0]?.version !== input.version) {
+          throw new ORPCError("PRECONDITION_FAILED", {
+            message: "This template changed. Look at it again before creating the bot.",
+            data: { reason: BOT_TEMPLATE_CHANGED },
+          });
+        }
+      }
       // A reused skill stays as planned until the bot is written: deleting or editing it waits.
       if (reusedRows.length) {
         const locked = await tx.$queryRaw<{ id: string; name: string; content: string }[]>`
