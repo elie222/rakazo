@@ -7006,7 +7006,7 @@ msgstr "กลุ่ม"
 
 #: packages/i18n/src/bot-removal.ts
 msgid "Groups left with fewer than two active bots are deleted too, including their messages, files, and pages."
-msgstr "กลุ่มที่เหลือบอทที่ใช้งานอยู่น้อยกว่าสองตัวจะถูกลบไปด้วย รวมถึงข้อความ ไฟล์ และหน้าต่าง ๆ ของกลุ่มนั้น"
+msgstr "กลุ่มที่เหลือบอทที่ใช้งานอยู่น้อยกว่าสองตัวจะถูกลบไปด้วย รวมถึงข้อความ ไฟล์ และเพจของกลุ่มนั้น"
 
 #: apps/mobile/app/computer.tsx
 #: apps/web/src/pages/shell/computers/computer-release-actions.tsx
