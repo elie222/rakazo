@@ -35,6 +35,7 @@ export const MCP_SOURCE_PRESETS: SourcePreset[] = [
     signIn: true,
     signInOrigins: ["https://app.rakazo.com"],
   },
+  { id: "shoplist", name: "Shoplist", url: "https://app.shoplist.co/api/mcp", signIn: true },
   // A self-hosted Executor serves the same endpoint at its own origin, so the URL stays editable.
   { id: "executor", name: "Executor", defaultUrl: "https://mcp.executor.sh/mcp", signIn: true },
 ];
