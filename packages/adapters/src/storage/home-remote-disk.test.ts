@@ -294,6 +294,15 @@ describe("RemoteDiskAgentHomeStore", () => {
     const resolved = await store.ensureDisk("home-1", ctx());
     expect(resolved).toBe("dsk-winner");
     expect(disk.deleted).toEqual(["dsk-1"]);
+
+    // If attach throws an ambiguous DB error (commit may have landed), do not delete the disk.
+    records.attach = async () => {
+      throw new Error("connection reset after commit");
+    };
+    await expect(store.ensureDisk("home-2", ctx())).rejects.toThrow(
+      "connection reset after commit",
+    );
+    expect(disk.deleted).toEqual(["dsk-1"]);
   });
 
   it("fails closed when prior token revocation or token recording fails", async () => {

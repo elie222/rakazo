@@ -30,6 +30,8 @@ import { shouldSkipPortableWorkspaceFile } from "../../../storage/workspace-save
 const DEFAULT_ARCHIL_REGION = "aws-us-east-1";
 const DEFAULT_DISK_PREFIX = "rakazo-";
 const ARCHIL_REQUEST_TIMEOUT_SECONDS = 60;
+/** Cap per-file in-memory buffering during direct S3 exports when caller sets no lower limit. */
+const MAX_BUFFERED_EXPORT_FILE_BYTES = 128 * 1024 * 1024;
 const VALID_DISK_NAME = /^[A-Za-z0-9_-]+$/;
 const VALID_REGION = /^[a-z0-9-]+$/;
 
@@ -376,6 +378,14 @@ export class ArchilRemoteDiskProvider implements RemoteDiskProvider {
     const prefix = baseDir ? `${baseDir}/` : "";
     const client = await this.client();
     const disk = await withAbort(client.getDisk(diskId), context.signal);
+    const effectiveMaxFileBytes = options?.maxFileBytes ?? MAX_BUFFERED_EXPORT_FILE_BYTES;
+    const onOversized = (bytes: number) => {
+      if (options?.maxFileBytes !== undefined) {
+        options.onOversizedFile?.(bytes);
+        return;
+      }
+      throw new SandboxFileTooLargeError(effectiveMaxFileBytes);
+    };
     for await (const page of disk.listObjectsPages(prefix || undefined, { recursive: true })) {
       context.signal.throwIfAborted();
       for (const obj of page.objects) {
@@ -391,14 +401,14 @@ export class ArchilRemoteDiskProvider implements RemoteDiskProvider {
           : normalized;
         if (!relative) continue;
         if (options?.skipHidden && relative.split("/")[0]?.startsWith(".")) continue;
-        if (options?.maxFileBytes !== undefined && obj.size > options.maxFileBytes) {
-          options.onOversizedFile?.(obj.size);
+        if (obj.size > effectiveMaxFileBytes) {
+          onOversized(obj.size);
           continue;
         }
         try {
           const content = await withAbort(disk.getObject(obj.key), context.signal);
-          if (options?.maxFileBytes !== undefined && content.byteLength > options.maxFileBytes) {
-            options.onOversizedFile?.(content.byteLength);
+          if (content.byteLength > effectiveMaxFileBytes) {
+            onOversized(content.byteLength);
             continue;
           }
           yield { path: relative, content };
@@ -443,7 +453,14 @@ const ARCHIL_IS_MOUNTED_FN = [
 const ARCHIL_PREFLIGHT_CHECKS = [
   'export PATH="$PATH:/usr/local/bin:$HOME/.local/bin"',
   '[ -e /dev/fuse ] || { echo "Archil remote disk mount requires /dev/fuse in this sandbox" >&2; exit 1; }',
-  'command -v archil >/dev/null 2>&1 || { echo "archil CLI must be pre-installed in the sandbox image" >&2; exit 1; }',
+  'archil_bin="$(command -v archil 2>/dev/null || true)"',
+  '[ -n "$archil_bin" ] || { echo "archil CLI must be pre-installed in the sandbox image" >&2; exit 1; }',
+  'if [ "$(id -u)" -ne 0 ]; then',
+  '  ARCHIL_MOUNT_TOKEN=preflight sudo -n --preserve-env=ARCHIL_MOUNT_TOKEN "$archil_bin" --version >/dev/null 2>&1 || {',
+  '    echo "Archil remote disk mount requires passwordless sudo preserving ARCHIL_MOUNT_TOKEN" >&2',
+  "    exit 1",
+  "  }",
+  "fi",
 ].join("\n");
 
 const ARCHIL_PREFLIGHT_SCRIPT = ARCHIL_PREFLIGHT_CHECKS;
@@ -471,9 +488,9 @@ function archilMountScript(diskName: string, region: string): string {
     ARCHIL_PREFLIGHT_CHECKS,
     'mkdir -p "$target"',
     'if [ "$uid" -eq 0 ]; then',
-    `  archil mount ${quotedDisk} "$target" --region ${quotedRegion}`,
+    `  "$archil_bin" mount ${quotedDisk} "$target" --region ${quotedRegion}`,
     "else",
-    `  sudo -n --preserve-env=ARCHIL_MOUNT_TOKEN archil mount ${quotedDisk} "$target" --region ${quotedRegion}`,
+    `  sudo -n --preserve-env=ARCHIL_MOUNT_TOKEN "$archil_bin" mount ${quotedDisk} "$target" --region ${quotedRegion}`,
     "fi",
     'if [ "$uid" -ne 0 ] && [ ! -w "$target" ]; then',
     '  sudo -n chown "$uid:$gid" "$target"',
@@ -489,11 +506,12 @@ export const ARCHIL_UNMOUNT_SCRIPT = [
   'export PATH="$PATH:/usr/local/bin:$HOME/.local/bin"',
   ARCHIL_IS_MOUNTED_FN,
   'if ! is_archil_mounted "$target"; then exit 0; fi',
-  'command -v archil >/dev/null 2>&1 || { echo "archil CLI not found for unmount" >&2; exit 1; }',
+  'archil_bin="$(command -v archil 2>/dev/null || true)"',
+  '[ -n "$archil_bin" ] || { echo "archil CLI not found for unmount" >&2; exit 1; }',
   'if [ "$(id -u)" -eq 0 ]; then',
-  '  archil unmount "$target"',
+  '  "$archil_bin" unmount "$target"',
   "else",
-  '  sudo -n archil unmount "$target"',
+  '  sudo -n "$archil_bin" unmount "$target"',
   "fi",
 ].join("\n");
 

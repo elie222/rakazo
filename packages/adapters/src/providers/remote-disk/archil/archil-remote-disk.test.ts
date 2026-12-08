@@ -256,7 +256,10 @@ describe("ArchilRemoteDiskProvider", () => {
     expect(mount.mountScript).not.toContain(mount.env.ARCHIL_MOUNT_TOKEN);
     expect(mount.mountScript).not.toContain("archil.com/install");
     expect(mount.mountScript).toContain(
-      `archil mount '${disk.name}' "$target" --region 'aws-us-east-1'`,
+      `"$archil_bin" mount '${disk.name}' "$target" --region 'aws-us-east-1'`,
+    );
+    expect(provider.preflightScript()).toContain(
+      'sudo -n --preserve-env=ARCHIL_MOUNT_TOKEN "$archil_bin" --version',
     );
     expect(mount.unmountScript).toBe(ARCHIL_UNMOUNT_SCRIPT);
 

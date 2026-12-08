@@ -1,4 +1,5 @@
 import type { TransactionalEmailProvider } from "@rakazo/adapter-kit";
+import type { RemoteDiskAgentHomeStore } from "@rakazo/adapters";
 import { sandboxKindsWhere } from "@rakazo/adapters";
 import type { HomeDeletionReason } from "@rakazo/auth";
 import { emailLocale, homeDeletionEmail } from "@rakazo/auth";
@@ -79,6 +80,8 @@ interface HomeRetentionDeps {
   appUrl: string;
   /** Pulls the customer's subscription from the billing provider again. */
   syncBilling: (customerId: string) => Promise<void>;
+  /** Revokes any active remote-disk mount token before retention clears the disk reference. */
+  remoteDiskHome?: RemoteDiskAgentHomeStore;
   onError: (error: unknown) => void;
 }
 
@@ -111,7 +114,7 @@ export function homeRetentionSweep(
           await recheckPayment(deps, organizationId);
           rechecked.add(organizationId);
         }
-        await removeHome(prisma, id);
+        await removeHome(deps, id, signal);
       };
       let cursor: string | undefined;
       while (!signal.aborted) {
@@ -337,14 +340,37 @@ async function recheckPayment(deps: HomeRetentionDeps, organizationId: string) {
  * billing or credit account's foreign key check waits on, so a payment either lands before the
  * read or waits for the deletion to commit.
  */
-async function removeHome(prisma: PrismaClient, computerId: string) {
+async function removeHome(deps: HomeRetentionDeps, computerId: string, signal: AbortSignal) {
+  const { prisma } = deps;
+  // If the computer still holds an unrevoked remote-disk mount token, revoke and clear it before
+  // dropping `homeDiskId`. Leaving the row intact on failure keeps it eligible for retry.
+  const current = await prisma.computer.findUnique({
+    where: { id: computerId },
+    select: { homeKey: true, homeDiskId: true, homeDiskMountTokenId: true },
+  });
+  if (current?.homeDiskId && current.homeDiskMountTokenId) {
+    if (!deps.remoteDiskHome) return;
+    await deps.remoteDiskHome.revokeActiveMountToken(
+      current.homeKey,
+      {
+        operationId: `retention-${current.homeKey}`,
+        traceId: `retention-${current.homeKey}`,
+        spaceId: "system",
+        userId: "system",
+        signal,
+      },
+      current.homeDiskMountTokenId,
+    );
+  }
   const removed = await prisma.$transaction(async (tx) => {
-    const [locked] = await tx.$queryRaw<Array<{ organizationId: string }>>`
-      SELECT s."organizationId" FROM computers c
+    const [locked] = await tx.$queryRaw<
+      Array<{ organizationId: string; homeDiskMountTokenId: string | null }>
+    >`
+      SELECT s."organizationId", c."homeDiskMountTokenId" FROM computers c
       JOIN home_deletion_notices n ON n."computerId" = c.id
       JOIN spaces s ON s.id = c."spaceId"
       WHERE c.id = ${computerId} FOR UPDATE OF c, n`;
-    if (!locked) return false;
+    if (!locked || locked.homeDiskMountTokenId) return false;
     const { organizationId } = locked;
     await tx.$queryRaw`SELECT id FROM organization WHERE id = ${organizationId} FOR UPDATE`;
     await tx.$queryRaw`

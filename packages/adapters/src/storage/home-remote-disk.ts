@@ -253,17 +253,20 @@ export class RemoteDiskAgentHomeStore extends LocalAgentHomeStore {
       if (this.migrationSource) {
         await this.hydrateFromMigrationSource(homeKey, created.diskId, context);
       }
-      const attached = await this.records.attach(homeKey, this.providerId, created.diskId);
-      if (attached) return created.diskId;
     } catch (error) {
       await bestEffort(
-        "delete unattached remote disk after failed setup",
+        "delete unattached remote disk after failed migration",
         this.diskProvider.deleteDisk(created.diskId, backgroundContext(context)),
       );
       throw error;
     }
 
-    // Another caller won the create race (or the computer row was deleted): clean up our duplicate.
+    // Never delete `created.diskId` if `attach` throws: Postgres may have committed before the
+    // client lost the response, and `sweep()` cleans up genuinely unattached orphans later.
+    const attached = await this.records.attach(homeKey, this.providerId, created.diskId);
+    if (attached) return created.diskId;
+
+    // Another caller cleanly won the create race (or the computer row was deleted): delete ours.
     await bestEffort(
       "delete duplicate remote disk after race",
       this.diskProvider.deleteDisk(created.diskId, backgroundContext(context)),
@@ -507,23 +510,25 @@ export class RemoteDiskAgentHomeStore extends LocalAgentHomeStore {
     parent: string,
     names: readonly string[],
   ): Promise<boolean> {
-    const context = defaultContext();
-    const record = await this.loadDisk(botId);
-    if (!record) {
-      return this.migrationSource
-        ? this.migrationSource.removeFolders(botId, parent, names)
-        : false;
-    }
-    const keys: string[] = [];
-    for (const name of names) {
-      const normalized = normalizeWorkspacePath(`${parent}/${name}`);
-      if (!normalized) continue;
-      const found = await this.diskProvider.listAllFilePaths(record.diskId, normalized, context);
-      for (const key of found) keys.push(key);
-    }
-    if (!keys.length) return false;
-    await this.diskProvider.deleteFiles(record.diskId, keys, context);
-    return true;
+    return this.withBotWrite(botId, async () => {
+      const context = defaultContext();
+      const record = await this.loadDisk(botId);
+      if (!record) {
+        return this.migrationSource
+          ? this.migrationSource.removeFolders(botId, parent, names)
+          : false;
+      }
+      const keys: string[] = [];
+      for (const name of names) {
+        const normalized = normalizeWorkspacePath(`${parent}/${name}`);
+        if (!normalized) continue;
+        const found = await this.diskProvider.listAllFilePaths(record.diskId, normalized, context);
+        for (const key of found) keys.push(key);
+      }
+      if (!keys.length) return false;
+      await this.diskProvider.deleteFiles(record.diskId, keys, context);
+      return true;
+    });
   }
 
   /**

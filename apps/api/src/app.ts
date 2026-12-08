@@ -646,6 +646,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
             email,
             appUrl: new URL("/app", env.webOrigin).href,
             syncBilling: (customerId) => billing.sync(customerId),
+            remoteDiskHome: home instanceof RemoteDiskAgentHomeStore ? home : undefined,
             onError: onRetentionError,
           }),
           onRetentionError,
