@@ -181,6 +181,7 @@ class MemoryDiskRecords implements RemoteDiskHomeRecords {
   readonly rows = new Map<string, RemoteDiskHomeRecord>();
   failNextAttach = false;
   failNextSetMountToken = false;
+  hasSavedHome?: (homeKey: string) => Promise<boolean>;
 
   async load(homeKey: string) {
     return this.rows.get(homeKey);
@@ -496,6 +497,73 @@ describe("RemoteDiskAgentHomeStore", () => {
     // remove() clears local cache only; the remote disk stays until the DB row deletion commits.
     await store.remove("home-1");
     expect(disk.disks.has(ownedDiskId)).toBe(true);
+  });
+
+  it("preserves unsaved Docker local cache across restarts after markHostCacheRevision while remote commits still overwrite stale caches", async () => {
+    const root = await makeTempDir();
+    const disk = new MemoryRemoteDiskProvider();
+    const records = new MemoryDiskRecords();
+    const store = new RemoteDiskAgentHomeStore(root, disk, records);
+
+    const staging = await makeTempDir();
+    await writeFile(path.join(staging, "notes.txt"), "saved-v1");
+    const rev1 = await store.commit("home-1", staging, ctx());
+    records.rows.get("home-1")!.homeRevision = rev1;
+    await mkdir(store.pathFor("home-1"), { recursive: true });
+    await writeFile(path.join(store.pathFor("home-1"), "notes.txt"), "unsaved-local");
+    await store.markHostCacheRevision("home-1", rev1);
+
+    // Docker restart with matching revision preserves unsaved local edits.
+    await store.hydrate("home-1", ctx());
+    expect(await readFile(path.join(store.pathFor("home-1"), "notes.txt"), "utf8")).toBe(
+      "unsaved-local",
+    );
+
+    // A remote sandbox commit advances homeRevision without updating this host's marker.
+    const remoteStaging = await makeTempDir();
+    await writeFile(path.join(remoteStaging, "notes.txt"), "remote-v2");
+    const rev2 = await store.commit("home-1", remoteStaging, ctx());
+    records.rows.get("home-1")!.homeRevision = rev2;
+
+    await store.hydrate("home-1", ctx());
+    expect(await readFile(path.join(store.pathFor("home-1"), "notes.txt"), "utf8")).toBe(
+      "remote-v2",
+    );
+  });
+
+  it("does not resurrect retention-cleared local files on ensureDisk, hydrate, or stopped reads", async () => {
+    const root = await makeTempDir();
+    const disk = new MemoryRemoteDiskProvider();
+    const legacy = new LocalAgentHomeStore(root);
+    const records = new MemoryDiskRecords();
+    let hasSaved = false;
+    records.hasSavedHome = async () => hasSaved;
+    const store = new RemoteDiskAgentHomeStore(root, disk, records, legacy);
+
+    // Simulate a previously saved local home whose DB record was cleared by retention (homeRevision = "empty").
+    await mkdir(store.pathFor("home-1"), { recursive: true });
+    await writeFile(path.join(store.pathFor("home-1"), "stale.txt"), "deleted-by-retention");
+    await store.markHostCacheRevision("home-1", "rev-old");
+
+    // Stopped reads and list do not fall back to the stale migration source.
+    expect(await store.list("home-1", "", ctx())).toEqual([]);
+    await expect(store.readFile("home-1", "stale.txt", ctx())).rejects.toMatchObject({
+      code: "ENOENT",
+    });
+
+    // Hydrate clears the previously saved local cache directory before boot.
+    await store.hydrate("home-1", ctx());
+    await expect(
+      readFile(path.join(store.pathFor("home-1"), "stale.txt"), "utf8"),
+    ).rejects.toThrow();
+
+    // ensureDisk creates an empty disk instead of migrating leftover files.
+    await mkdir(store.pathFor("home-1"), { recursive: true });
+    await writeFile(path.join(store.pathFor("home-1"), "stale.txt"), "still-cleared");
+    const diskId = await store.ensureDisk("home-1", ctx());
+    expect(await disk.listAllFilePaths(diskId, "")).toEqual([]);
+    hasSaved = true;
+    expect(await records.hasSavedHome("home-1")).toBe(true);
   });
 
   it("wires RemoteDiskAgentHomeStore from createAgentHomeStore when REMOTE_DISK_PROVIDER=archil", async () => {

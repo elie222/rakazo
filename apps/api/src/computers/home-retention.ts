@@ -13,7 +13,7 @@ import {
   runAsSystem,
   withLease,
 } from "@rakazo/db";
-import { bestEffort, getLogger } from "@rakazo/logging";
+import { getLogger } from "@rakazo/logging";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const PLAN_ENDED_DAYS = 30;
@@ -433,14 +433,6 @@ async function removeHome(deps: HomeRetentionDeps, computerId: string, signal: A
     });
     await tx.computerHomeVersion.deleteMany({ where: { computerId } });
     await tx.homeDeletionNotice.delete({ where: { computerId } });
-    // Clear any local DATA_DIR cache / migration-source copy while holding the computer row lock
-    // so a concurrent start cannot claim and populate the workspace before unlink completes.
-    if (deps.remoteDiskHome) {
-      await bestEffort(
-        "remove local home cache after retention deletion",
-        deps.remoteDiskHome.remove(locked.homeKey),
-      );
-    }
     return locked.homeKey;
   });
   if (removedHomeKey) {

@@ -485,7 +485,14 @@ export async function checkpointComputerWorkspace(
     for (const folder of excluded ?? []) {
       await rm(path.join(staging.path, folder), { recursive: true, force: true });
     }
-    return await home.commit(homeKey, staging.path, context);
+    const revision = await home.commit(homeKey, staging.path, context);
+    if (
+      home instanceof RemoteDiskAgentHomeStore &&
+      sandboxKindCapabilities(computer.kind).serverHomeMount === "always"
+    ) {
+      await home.markHostCacheRevision(homeKey, revision);
+    }
+    return revision;
   } finally {
     await staging.remove();
   }
