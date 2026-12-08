@@ -207,6 +207,7 @@ describe("provider-scoped receipt correlation and early callbacks", () => {
       provider: "linq",
       handle: "msg-early-1",
       status: "SENT",
+      transport: "SMS",
     });
 
     expect(db.receipts).toHaveLength(1);

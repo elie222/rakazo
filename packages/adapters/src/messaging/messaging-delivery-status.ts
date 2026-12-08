@@ -1,6 +1,7 @@
 import type { MessagingOutboundStatus } from "@rakazo/adapter-kit";
 import type { Prisma, PrismaClient } from "@rakazo/db";
 import { isUniqueViolation } from "@rakazo/db";
+import { providerOfThreadId } from "./chat-sdk-surface.js";
 
 /**
  * Distinct delivery lifecycle states stored separately from outbox queue status:
@@ -105,14 +106,17 @@ export async function applyMessagingOutboundStatus(
         for (const row of rows) {
           const nextDelivery = mergeDeliveryStatus(row.deliveryStatus, incoming);
           const nextStatus = outboxStatusForDelivery(nextDelivery);
+          const acceptedIncoming = nextDelivery === incoming;
           await tx.messagingOutbound.update({
             where: { id: row.id },
             data: {
               provider: row.provider ?? event.provider,
               status: nextStatus,
               deliveryStatus: nextDelivery,
-              ...(event.transport ? { deliveryTransport: event.transport } : {}),
-              ...(nextDelivery === "failed" && event.errorCode
+              ...(acceptedIncoming && event.transport
+                ? { deliveryTransport: event.transport }
+                : {}),
+              ...(acceptedIncoming && nextDelivery === "failed" && event.errorCode
                 ? { deliveryErrorCode: event.errorCode }
                 : {}),
               deliveredAt: deliveredTimestamp(row.deliveredAt, nextDelivery, now),
@@ -126,13 +130,22 @@ export async function applyMessagingOutboundStatus(
       });
       if (existing) {
         const merged = mergeDeliveryStatus(existing.status, incoming);
+        const acceptedIncoming = merged === incoming;
+        const alreadyDelivered = existing.status === "delivered" || existing.status === "read";
+        const nextOccurredAt = alreadyDelivered
+          ? existing.occurredAt
+          : merged === "delivered" || merged === "read"
+            ? now
+            : existing.occurredAt;
         await tx.messagingDeliveryReceipt.update({
           where: { id: existing.id },
           data: {
             status: merged,
-            ...(event.transport ? { transport: event.transport } : {}),
-            ...(merged === "failed" && event.errorCode ? { errorCode: event.errorCode } : {}),
-            occurredAt: deliveredTimestamp(existing.occurredAt, merged, now) ?? existing.occurredAt,
+            ...(acceptedIncoming && event.transport ? { transport: event.transport } : {}),
+            ...(acceptedIncoming && merged === "failed" && event.errorCode
+              ? { errorCode: event.errorCode }
+              : {}),
+            occurredAt: nextOccurredAt,
           },
         });
         return;
@@ -271,7 +284,7 @@ async function findProviderOutboundRows(
     if (row.provider !== null) return row.provider === provider;
     if (row.identityId) return identities.get(row.identityId) === provider;
     if (row.threadId) {
-      return row.threadId.startsWith(`${provider}:`) || row.threadId.startsWith(`${provider}~`);
+      return providerOfThreadId(row.threadId) === provider;
     }
     return false;
   });

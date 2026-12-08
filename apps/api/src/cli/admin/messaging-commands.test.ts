@@ -1,11 +1,11 @@
 import type { JobPublisher, SecretStore } from "@rakazo/adapter-kit";
 import type { DeploymentMessagingProviderCodec } from "@rakazo/adapters";
 import { DeploymentMessagingSettings } from "@rakazo/adapters";
+import { ClientError } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import type { AdminContext } from "./admin-command.js";
-import { AdminCommandError } from "./admin-command.js";
 import { parseAdminArgs } from "./commands.js";
 import {
   messagingRemove,
@@ -152,7 +152,7 @@ describe("admin messaging commands", () => {
     expect(removed.json).toEqual({ provider: "demo", removed: true });
 
     await expect(messagingToggle(context, "demo", false, { settings, jobs })).rejects.toThrow(
-      AdminCommandError,
+      ClientError,
     );
   });
 });

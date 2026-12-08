@@ -162,6 +162,25 @@ describe("Linq texting helpers", () => {
         (part) => part.length <= LINQ_UCS2_LIMIT && !/[\uD800-\uDFFF]/u.test(part),
       ),
     ).toBe(true);
+
+    // Long whitespace runs never emit blank chunks.
+    const spaced = `Hello${" ".repeat(LINQ_GSM7_LIMIT * 2)}World`;
+    const spacedParts = splitOutboundBody(linqOutbound, spaced);
+    expect(spacedParts.every((part) => part.trim().length > 0)).toBe(true);
+    expect(spacedParts[0]).toContain("Hello");
+    expect(spacedParts.at(-1)).toContain("World");
+
+    // Spaces/newlines followed by combining marks do not detach the accent mark onto the next part.
+    const combining = `${"a".repeat(500)} \u0301${"b".repeat(300)}`;
+    const combiningParts = splitOutboundBody(linqOutbound, combining);
+    expect(combiningParts.every((part) => !/^\p{M}/u.test(part))).toBe(true);
+
+    // An oversized single grapheme cluster is sliced within budget without splitting surrogates.
+    const giantCluster = `a${"\u0301".repeat(LINQ_UCS2_LIMIT + 50)}`;
+    const clusterParts = splitOutboundBody(linqOutbound, giantCluster);
+    expect(clusterParts.length).toBeGreaterThan(1);
+    expect(clusterParts.every((part) => part.length <= LINQ_UCS2_LIMIT)).toBe(true);
+    expect(clusterParts.join("")).toBe(giantCluster);
   });
 
   it("clamps idempotency keys deterministically to 255 characters", () => {
