@@ -67,8 +67,6 @@ export interface RemoteDiskHomeRecords {
   clearMountToken(homeKey: string, tokenId: string): Promise<void>;
   /** Returns the subset of `diskIds` still referenced by a Computer row. */
   ownedDiskIds(diskIds: readonly string[]): Promise<Set<string>>;
-  /** Returns false when the computer's stored home was explicitly cleared (e.g. by retention). */
-  hasSavedHome?(homeKey: string): Promise<boolean>;
   /** Lists stopped/suspended computers that still hold an unrevoked mount token past grace age. */
   staleMountTokens?(
     provider: string,
@@ -189,16 +187,6 @@ export class PrismaRemoteDiskHomeRecords implements RemoteDiskHomeRecords {
     return owned;
   }
 
-  async hasSavedHome(homeKey: string): Promise<boolean> {
-    const row = await runAsSystem("check computer saved home revision", () =>
-      this.prisma.computer.findUnique({
-        where: { homeKey },
-        select: { homeRevision: true },
-      }),
-    );
-    return Boolean(row && row.homeRevision !== "empty");
-  }
-
   async staleMountTokens(
     provider: string,
     olderThan: Date,
@@ -270,12 +258,6 @@ export class RemoteDiskAgentHomeStore extends LocalAgentHomeStore {
     return record;
   }
 
-  private async canReadMigrationSource(homeKey: string): Promise<boolean> {
-    if (!this.migrationSource) return false;
-    if (!this.records.hasSavedHome) return true;
-    return this.records.hasSavedHome(homeKey);
-  }
-
   /**
    * Ensures a remote disk exists for `homeKey`. When migrating an existing computer that already
    * had a saved home in `migrationSource`, streams its files into the new disk once before
@@ -285,10 +267,9 @@ export class RemoteDiskAgentHomeStore extends LocalAgentHomeStore {
     const existing = await this.loadDisk(homeKey);
     if (existing) return existing.diskId;
 
-    const shouldMigrate = await this.canReadMigrationSource(homeKey);
     const created = await this.diskProvider.createDisk({ homeKey }, context);
     try {
-      if (shouldMigrate) {
+      if (this.migrationSource) {
         await this.hydrateFromMigrationSource(homeKey, created.diskId, context);
       }
     } catch (error) {
@@ -328,16 +309,6 @@ export class RemoteDiskAgentHomeStore extends LocalAgentHomeStore {
       if (options?.keepLiveCache && hasCache) return;
       const record = await this.loadDisk(homeKey);
       if (!record) {
-        if (
-          this.records.hasSavedHome &&
-          !(await this.records.hasSavedHome(homeKey)) &&
-          (await this.localRevision(homeKey))
-        ) {
-          // Retention cleared the stored home without touching disk inside the DB transaction;
-          // remove any leftover local cache from an earlier saved/hydrated revision before boot.
-          await this.removeCopy(homeKey);
-          return;
-        }
         if (this.migrationSource && "hydrate" in this.migrationSource) {
           const hydrator = this.migrationSource as {
             hydrate?: (key: string, opts?: { keepLiveCache?: boolean }) => Promise<void>;
@@ -567,9 +538,7 @@ export class RemoteDiskAgentHomeStore extends LocalAgentHomeStore {
   ): AsyncIterable<PortableFile> {
     const record = await this.loadDisk(botId);
     if (!record) {
-      if (this.migrationSource && (await this.canReadMigrationSource(botId))) {
-        yield* this.migrationSource.exportHome(botId, context, options);
-      }
+      if (this.migrationSource) yield* this.migrationSource.exportHome(botId, context, options);
       return;
     }
     yield* this.diskProvider.exportFiles(record.diskId, context, options);
@@ -583,9 +552,8 @@ export class RemoteDiskAgentHomeStore extends LocalAgentHomeStore {
   ): Promise<string> {
     const record = await this.loadDisk(botId);
     if (!record) {
-      if (this.migrationSource && (await this.canReadMigrationSource(botId))) {
+      if (this.migrationSource)
         return this.migrationSource.readFile(botId, filePath, context, options);
-      }
       throw missingFileError(filePath);
     }
     const bytes = await this.diskProvider.readFile(record.diskId, filePath, context, options);
@@ -611,9 +579,7 @@ export class RemoteDiskAgentHomeStore extends LocalAgentHomeStore {
   override async list(botId: string, dirPath: string, context: AdapterContext) {
     const record = await this.loadDisk(botId);
     if (!record) {
-      if (this.migrationSource && (await this.canReadMigrationSource(botId))) {
-        return this.migrationSource.list(botId, dirPath, context);
-      }
+      if (this.migrationSource) return this.migrationSource.list(botId, dirPath, context);
       return [];
     }
     const entries = await this.diskProvider.listFiles(record.diskId, dirPath, context);
@@ -633,7 +599,7 @@ export class RemoteDiskAgentHomeStore extends LocalAgentHomeStore {
       const context = defaultContext();
       const record = await this.loadDisk(botId);
       if (!record) {
-        return this.migrationSource && (await this.canReadMigrationSource(botId))
+        return this.migrationSource
           ? this.migrationSource.removeFolders(botId, parent, names)
           : false;
       }
@@ -647,6 +613,19 @@ export class RemoteDiskAgentHomeStore extends LocalAgentHomeStore {
       if (!keys.length) return false;
       await this.diskProvider.deleteFiles(record.diskId, keys, context);
       return true;
+    });
+  }
+
+  /**
+   * Evicts this host's local `DATA_DIR/homes/<homeKey>` cache only while the computer still has
+   * an attached remote disk as its authoritative store. Safe to run outside a DB transaction
+   * before retention clears `homeDiskId`: if the transaction aborts, the remote disk still holds
+   * all files; if it commits, no stale local copy remains to resurrect on next boot.
+   */
+  async evictLocalCache(homeKey: string): Promise<void> {
+    await this.withBotWrite(homeKey, async () => {
+      if (!(await this.loadDisk(homeKey))) return;
+      await this.removeCopy(homeKey);
     });
   }
 

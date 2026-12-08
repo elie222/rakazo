@@ -13,7 +13,7 @@ import {
   runAsSystem,
   withLease,
 } from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
+import { bestEffort, getLogger } from "@rakazo/logging";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const PLAN_ENDED_DAYS = 30;
@@ -367,7 +367,6 @@ async function removeHome(deps: HomeRetentionDeps, computerId: string, signal: A
           state: { in: IDLE_STATES },
           maintenanceId: null,
           homeDiskId: { not: null },
-          homeDiskMountTokenId: { not: null },
         },
         select: { homeKey: true, homeDiskMountTokenId: true },
       });
@@ -382,6 +381,15 @@ async function removeHome(deps: HomeRetentionDeps, computerId: string, signal: A
             signal,
           },
           current.homeDiskMountTokenId,
+        );
+      }
+      if (current) {
+        // Evict any local host cache outside the DB transaction while the remote disk is still
+        // attached: if retention aborts, the remote disk keeps all files; if it commits, no stale
+        // local copy remains to resurrect on next boot.
+        await bestEffort(
+          "evict local home cache before retention deletion",
+          deps.remoteDiskHome.evictLocalCache(current.homeKey),
         );
       }
     }
