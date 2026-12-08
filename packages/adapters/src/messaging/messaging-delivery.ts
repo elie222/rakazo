@@ -7,6 +7,7 @@ import {
   botMessageHopExhausted,
   chatAppAskText,
   chatAppTakeoverText,
+  isQuestionAskBlock,
   nextBotMessageHop,
   pageLink,
   pageLinksAsTitles,
@@ -238,6 +239,13 @@ export class MessagingDelivery extends MessagingOutboundQueue {
    * sends anything, such as a card or a file: it waits for the whole reply, and nothing posted
    * after it goes ahead of it.
    */
+  /** The bot's chat in the app, where a chat app sends the person to answer a card. */
+  private botAppUrl(botId: string): string | undefined {
+    return this.deps.webOrigin
+      ? new URL(`/app/${encodeURIComponent(botId)}`, this.deps.webOrigin).href
+      : undefined;
+  }
+
   private async recordDirectRun(
     run: {
       id: string;
@@ -275,9 +283,7 @@ export class MessagingDelivery extends MessagingOutboundQueue {
       const body = extractText(onlyAsks ? askBlocks(message) : message.blocks, linkedPages, {
         asks,
         pageLink: this.pageLink(run.spaceId, platform),
-        appUrl:
-          this.deps.webOrigin &&
-          new URL(`/app/${encodeURIComponent(run.botId)}`, this.deps.webOrigin).href,
+        appUrl: this.botAppUrl(run.botId),
       });
       const parts = body ? splitOutboundBody(platform?.outbound, body) : [];
       return {
@@ -346,7 +352,7 @@ export class MessagingDelivery extends MessagingOutboundQueue {
    * shared bot-message hop budget.
    */
   private async recordChannelRun(
-    run: { id: string; spaceId: string; botId: string },
+    run: { id: string; spaceId: string; botId: string; status: string },
     channelBlock: Extract<MessageBlock, { kind: "channel_message" }>,
   ): Promise<OutboundLane | undefined> {
     const { prisma } = this.deps;
@@ -384,7 +390,19 @@ export class MessagingDelivery extends MessagingOutboundQueue {
     const platform = this.platformFor(identity.provider);
     const pageLink = this.pageLink(run.spaceId, platform);
     const messages = replies
-      .map((message) => ({ message, text: extractText(message.blocks, linkedPages, { pageLink }) }))
+      .map((message) => ({
+        message,
+        // The group sees the question the run waits on, as a 1:1 chat does, but never an approval,
+        // a secret or a screen takeover request: even its title or reason can name an account.
+        text: extractText(
+          storedMessageBlocks(message).filter(
+            (block) =>
+              block.kind !== "computer" && (block.kind !== "ask" || isQuestionAskBlock(block)),
+          ),
+          linkedPages,
+          { pageLink, asks: !TERMINAL_RUN.includes(run.status), appUrl: this.botAppUrl(run.botId) },
+        ),
+      }))
       .filter((entry) => entry.text);
     if (messages.length === 0) return undefined;
     // One row per platform-sized part, like the DM path: the adapter truncates an oversized body

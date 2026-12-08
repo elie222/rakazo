@@ -3,6 +3,7 @@ import {
   answerableAskMessageIds,
   dismissableAskMessageIds,
   resolveAskChoice,
+  resolveChatAppAskChoice,
   selectedAskActionLabel,
 } from "./answerable-ask.js";
 
@@ -110,6 +111,29 @@ describe("resolveAskChoice", () => {
 
   it("leaves unmatched free-text as a custom answer", () => {
     expect(resolveAskChoice("Toronto", actions)).toBeUndefined();
+  });
+});
+
+describe("resolveChatAppAskChoice", () => {
+  const actions = [
+    { id: "choice-1", label: "Berlin" },
+    { id: "choice-2", label: "Seoul" },
+    { id: "choice-3", label: "Lima" },
+    { id: "choice-4", label: "Oslo" },
+  ];
+
+  it("reads a bare number as the option at that position in the numbered list", () => {
+    expect(resolveChatAppAskChoice(" 3 ", actions)).toEqual({ id: "choice-3", label: "Lima" });
+  });
+
+  it("matches a label or id like the composer", () => {
+    expect(resolveChatAppAskChoice("oslo", actions)).toEqual({ id: "choice-4", label: "Oslo" });
+  });
+
+  it("picks nothing for a number off the list or other text", () => {
+    expect(resolveChatAppAskChoice("12", actions)).toBeUndefined();
+    expect(resolveChatAppAskChoice("0", actions)).toBeUndefined();
+    expect(resolveChatAppAskChoice("Toronto", actions)).toBeUndefined();
   });
 });
 
