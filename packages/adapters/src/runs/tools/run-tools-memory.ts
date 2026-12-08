@@ -7,7 +7,7 @@ import {
   MEMORY_INDEX_PATH,
   MEMORY_SUGGESTION_MAX_LENGTH,
 } from "@rakazo/contracts";
-import { escapePromptData, REDACTED_MARKER, redactSecrets } from "@rakazo/core";
+import { escapePromptData, REDACTED_MARKER, redactedRanges, redactSecrets } from "@rakazo/core";
 import {
   canManageBotConversationMode,
   createMemorySuggestion,
@@ -129,21 +129,26 @@ async function readHistoryTool(ctx: RunContext, call: ToolCall) {
   return call.finish(redacted);
 }
 
-/** Shorter lines of a multi-line value are too common in ordinary wording to hide on their own. */
-const MIN_HIDDEN_LINE_LENGTH = 6;
-
 /**
- * Entries an edit error lists, hidden as the memory prompt shows them. The prompt hides a
- * multi-line value whole, but entries are lines, so each line of such a value is hidden too,
- * even one with spaces that redaction alone would leave.
+ * Entries an edit error lists from `content`, hidden as the memory prompt shows it. The prompt
+ * hides a value spanning several lines whole, but entries are lines, so every line such a value
+ * covers in the document is hidden, whatever part of it the line holds.
  */
-function hiddenEntries(ctx: RunContext, entries: string[]): string[] {
-  const lines = ctx.secrets
-    .filter((secret) => /[\r\n]/.test(secret))
-    .flatMap((secret) => secret.split(/\r\n?|\n/).map((line) => line.trim()))
-    .filter((line) => line.length >= MIN_HIDDEN_LINE_LENGTH);
-  const secrets = [...ctx.secrets, ...lines];
-  return entries.map((entry) => redactSecrets(entry, secrets));
+function hiddenEntries(ctx: RunContext, content: string, entries: string[]): string[] {
+  const lines = content.split("\n");
+  const covered = new Set<string>();
+  for (const [start, end] of redactedRanges(content, ctx.secrets)) {
+    const first = content.slice(0, start).split("\n").length - 1;
+    const last = content.slice(0, end).split("\n").length - 1;
+    if (last > first)
+      for (const line of lines.slice(first, last + 1)) covered.add(line.replace(/\r$/, ""));
+  }
+  return entries.map((entry) =>
+    entry
+      .split("\n")
+      .map((line) => (covered.has(line) ? REDACTED_MARKER : redactSecrets(line, ctx.secrets)))
+      .join("\n"),
+  );
 }
 
 /** Memory documents, semantic memory and thread history. */
@@ -195,7 +200,10 @@ export const memoryTools: ToolHandlers = {
       const path = existing?.path ?? MEMORY_INDEX_PATH;
       const edit = editMemory(existing?.content ?? "", operations);
       if ("error" in edit)
-        return call.finish({ ...edit, entries: hiddenEntries(ctx, edit.entries) });
+        return call.finish({
+          ...edit,
+          entries: hiddenEntries(ctx, existing?.content ?? "", edit.entries),
+        });
       const { content, alreadySaved } = edit;
       // Compared after hiding protected values, as the memory prompt shows them, so no part of
       // one can come back as dropped wording.
@@ -323,6 +331,9 @@ export const memoryTools: ToolHandlers = {
       value: response.value.map((recalled) => ({
         ...recalled,
         memory: redactSecrets(recalled.memory, ctx.secrets),
+        ...(recalled.provenance && {
+          provenance: redactSecrets(recalled.provenance, ctx.secrets),
+        }),
       })),
     };
   },

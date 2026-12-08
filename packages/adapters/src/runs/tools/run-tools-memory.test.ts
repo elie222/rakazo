@@ -231,6 +231,16 @@ describe("remembering in another private memory document", () => {
     await expect(result).resolves.toMatchObject({ entries: ["Chart uses a log scale."] });
   });
 
+  it("hides a code memory holds one character per line in the entries a full memory lists", async () => {
+    const { result } = remember(
+      { operations: [{ action: "add", content: "x".repeat(200_000) }] },
+      [{ path: "MEMORY.md", content: "Code:\n4\n8\n1\n9\n2\n7\nKeep.\n", revision: 1 }],
+      ["4\n8\n1\n9\n2\n7"],
+    );
+    const { entries } = (await result) as { entries: string[] };
+    expect(entries.join("")).not.toMatch(/\d/);
+  });
+
   it("refuses to edit the archive, which only people see", async () => {
     const { memory, result } = remember(
       { path: "ARCHIVE.md", operations: [{ action: "add", content: "Likes tea" }] },
