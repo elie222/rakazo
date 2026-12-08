@@ -20,11 +20,7 @@ import type {
   ObjectMetadata,
   PutObjectOptions,
 } from "disk";
-import {
-  normalizeWorkspacePath,
-  shellQuote,
-  WorkspacePathError,
-} from "../../../computers/screens/computer-support.js";
+import { shellQuote, WorkspacePathError } from "../../../computers/screens/computer-support.js";
 import {
   CACHE_DIRECTORY_SIGNATURE,
   isInsideDirectorySet,
@@ -631,9 +627,7 @@ function trimTrailingSlashes(value: string): string {
 }
 
 function normalizeDirectory(directory: string): string {
-  const trimmed = directory.trim();
-  if (!trimmed || trimmed === ".") return "";
-  return normalizeWorkspacePath(trimmed);
+  return normalizePosixObjectKey(directory);
 }
 
 /**

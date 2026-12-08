@@ -77,6 +77,14 @@ async function runHomes<Status extends string>(
 }
 
 async function localize(home: ObjectAgentHomeStore, dryRun: boolean) {
+  const remoteDiskCount = await runAsSystem("count remote-disk homes before localization", () =>
+    prisma.computer.count({ where: { homeDiskId: { not: null } } }),
+  );
+  if (remoteDiskCount > 0) {
+    throw new Error(
+      `Cannot localize from object storage while ${remoteDiskCount} computer(s) use remote disks; export remote-disk homes before switching storage modes`,
+    );
+  }
   const computers = await runAsSystem("list stored homes for localization", () =>
     prisma.computer.findMany({
       where: { homeStorageId: { not: null } },

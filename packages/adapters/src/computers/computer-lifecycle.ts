@@ -619,7 +619,7 @@ export async function provisionComputer(
       try {
         // A computer this call just created holds nothing yet; make another rather than leave
         // it behind while starting again would create a second one.
-        if (ref.fresh) await deps.sandbox.destroy(ref, context);
+        if (ref.fresh) await deps.sandbox.destroy(ref, context, { discardUnsaved: true });
         else await deps.sandbox.stop(ref, context, { discardUnsaved: true });
         ref = await provision();
         provisioned = ref;
@@ -918,7 +918,11 @@ async function rollbackProvisionedComputer(
   try {
     await sandbox.releaseScreen?.(computer, cleanupContext).catch(() => undefined);
     if (computer.fresh) {
-      await sandbox.destroy(computer, cleanupContext);
+      if (isSandboxDamagedError(cause)) {
+        await sandbox.destroy(computer, cleanupContext, { discardUnsaved: true });
+      } else {
+        await sandbox.destroy(computer, cleanupContext);
+      }
     } else if (cause instanceof ComputerBusyError) {
       try {
         await sandbox.stop(computer, cleanupContext);

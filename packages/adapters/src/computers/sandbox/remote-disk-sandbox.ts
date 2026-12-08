@@ -39,6 +39,14 @@ const CHECK_WORKSPACE_HAS_FILES = [
 const RESOLVE_WORKSPACE_PATH = "pwd -P";
 
 /**
+ * Fallback used only when `cwd: "."` fails (e.g., a crashed FUSE daemon returning ENOTCONN on
+ * `chdir`), locating any FUSE mountpoint under `/home/` from `/proc/self/mountinfo` outside the
+ * workspace so `isMounted` and `unmountWorkspace` can still detect and detach it.
+ */
+const FIND_FUSE_WORKSPACE_PATH =
+  "awk '{ sep = 0; for (i = 1; i <= NF; i++) if ($i == \"-\") { sep = i; break } if (sep > 0 && $(sep + 1) ~ /^fuse(\\.|$)/ && $5 ~ /^\\/home\\//) { print $5; exit } }' /proc/self/mountinfo 2>/dev/null || true";
+
+/**
  * Runs a mount/unmount script from `/` with an explicit resolved workspace path (and
  * `outsideWorkspace: true`) so neither the shell nor any provider command wrapper holds the
  * workspace mountpoint open with `EBUSY`.
@@ -274,7 +282,10 @@ export class RemoteDiskSandbox implements SandboxProvider {
   }
 
   inspectBackgroundWork(computer: ComputerRef, markerId: string, context: AdapterContext) {
-    return probeBackgroundWork(this.inner, computer, markerId, context);
+    return (
+      this.inner.inspectBackgroundWork?.(computer, markerId, context) ??
+      probeBackgroundWork(this.inner, computer, markerId, context)
+    );
   }
 
   connectScreen(computer: ComputerRef, request: ScreenRequest, context: AdapterContext) {
@@ -606,19 +617,66 @@ export class RemoteDiskSandbox implements SandboxProvider {
   }
 
   private async isMounted(computer: ComputerRef, context: AdapterContext): Promise<boolean> {
-    const result = await this.runScript(
+    let primaryError: unknown;
+    try {
+      const result = await this.runScript(
+        computer,
+        RUN_FROM_ROOT_FOR_WORKSPACE,
+        [this.home.diskProvider.checkMountedScript()],
+        undefined,
+        PROBE_TIMEOUT_MS,
+        context,
+      );
+      if (result.exitCode === 0) return true;
+      if (result.exitCode === 1) return false;
+      primaryError = new Error(
+        result.stderr.trim() || `remote disk mount probe failed (exit ${result.exitCode})`,
+      );
+    } catch (error) {
+      if (isSandboxGoneError(error)) throw error;
+      primaryError = error;
+    }
+
+    // If entering `cwd: "."` failed (e.g. a crashed FUSE daemon returning ENOTCONN), locate any
+    // FUSE mountpoint from `/proc/self/mountinfo` outside the workspace and re-probe it there.
+    const fallbackPath = await this.findFuseWorkspacePath(computer, context);
+    if (!fallbackPath) throw primaryError;
+    const fallbackResult = await this.runScript(
       computer,
-      RUN_FROM_ROOT_FOR_WORKSPACE,
-      [this.home.diskProvider.checkMountedScript()],
+      RUN_OUTSIDE_FOR_WORKSPACE,
+      [this.home.diskProvider.checkMountedScript(), fallbackPath],
       undefined,
       PROBE_TIMEOUT_MS,
       context,
+      true,
     );
-    if (result.exitCode === 0) return true;
-    if (result.exitCode === 1) return false;
+    if (fallbackResult.exitCode === 0) return true;
+    if (fallbackResult.exitCode === 1) return false;
     throw new Error(
-      result.stderr.trim() || `remote disk mount probe failed (exit ${result.exitCode})`,
+      fallbackResult.stderr.trim() ||
+        `remote disk mount probe failed (exit ${fallbackResult.exitCode})`,
     );
+  }
+
+  private async findFuseWorkspacePath(
+    computer: ComputerRef,
+    context: AdapterContext,
+  ): Promise<string | undefined> {
+    try {
+      const result = await this.runScript(
+        computer,
+        FIND_FUSE_WORKSPACE_PATH,
+        [],
+        undefined,
+        PROBE_TIMEOUT_MS,
+        context,
+        true,
+      );
+      const found = result.stdout.trim();
+      return result.exitCode === 0 && found.startsWith("/") ? found : undefined;
+    } catch {
+      return undefined;
+    }
   }
 
   private async workspaceHasFiles(
@@ -644,21 +702,28 @@ export class RemoteDiskSandbox implements SandboxProvider {
     computer: ComputerRef,
     context: AdapterContext,
   ): Promise<string> {
-    const result = await this.runScript(
-      computer,
-      RESOLVE_WORKSPACE_PATH,
-      [],
-      undefined,
-      PROBE_TIMEOUT_MS,
-      context,
-    );
-    const resolved = result.stdout.trim();
-    if (result.exitCode !== 0 || !resolved.startsWith("/")) {
-      throw new Error(
+    let primaryError: unknown;
+    try {
+      const result = await this.runScript(
+        computer,
+        RESOLVE_WORKSPACE_PATH,
+        [],
+        undefined,
+        PROBE_TIMEOUT_MS,
+        context,
+      );
+      const resolved = result.stdout.trim();
+      if (result.exitCode === 0 && resolved.startsWith("/")) return resolved;
+      primaryError = new Error(
         result.stderr.trim() || `failed to resolve workspace path (exit ${result.exitCode})`,
       );
+    } catch (error) {
+      if (isSandboxGoneError(error)) throw error;
+      primaryError = error;
     }
-    return resolved;
+    const fallbackPath = await this.findFuseWorkspacePath(computer, context);
+    if (fallbackPath) return fallbackPath;
+    throw primaryError;
   }
 
   private async unmountWorkspace(

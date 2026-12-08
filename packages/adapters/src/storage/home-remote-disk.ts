@@ -39,6 +39,7 @@ const STALE_REMOTE_DISK_MS = 24 * 60 * 60_000;
 const STALE_MOUNT_TOKEN_GRACE_MS = 5 * 60_000;
 const HYDRATE_DISK_RESERVE_BYTES = 256 * 1024 * 1024;
 const FREE_DISK_CHECK_BYTES = 16 * 1024 * 1024;
+const FILE_DISK_OVERHEAD_BYTES = 4096;
 const SWEEP_TIMEOUT_MS = 10 * 60_000;
 const SWEEP_OP_TIMEOUT_MS = 60_000;
 const SWEEP_LOOKUP_BATCH = 500;
@@ -331,16 +332,20 @@ export class RemoteDiskAgentHomeStore extends LocalAgentHomeStore {
       await this.replaceHome(homeKey, async (staging) => {
         const limits = this.saveLimits ?? WORKSPACE_SAVE_LIMITS;
         const available = await availableDiskBytes(staging);
-        const maxBytes = Math.min(limits.maxBytes, Math.max(0, available));
         let totalBytes = 0;
+        let diskBytes = 0;
         let totalFiles = 0;
         let uncheckedBytes = 0;
         for await (const file of this.diskProvider.exportFiles(record.diskId, context)) {
           totalFiles += 1;
           if (totalFiles > limits.maxFiles) throw new WorkspaceTooLargeError("files");
           totalBytes += file.content.byteLength;
-          uncheckedBytes += file.content.byteLength;
-          if (totalBytes > maxBytes) throw new WorkspaceTooLargeError("bytes");
+          const fileDiskBytes = file.content.byteLength + FILE_DISK_OVERHEAD_BYTES;
+          diskBytes += fileDiskBytes;
+          uncheckedBytes += fileDiskBytes;
+          if (totalBytes > limits.maxBytes || diskBytes > available) {
+            throw new WorkspaceTooLargeError("bytes");
+          }
           if (uncheckedBytes >= FREE_DISK_CHECK_BYTES) {
             uncheckedBytes = 0;
             if ((await availableDiskBytes(staging)) < 0) throw new WorkspaceTooLargeError("bytes");
@@ -496,15 +501,27 @@ export class RemoteDiskAgentHomeStore extends LocalAgentHomeStore {
       if (hasError) throw firstError;
 
       const existing = await this.diskProvider.listAllFilePaths(diskId, "", context);
+      const desiredDirs = new Set<string>();
+      for (const key of desired) {
+        let slash = key.indexOf("/");
+        while (slash > 0) {
+          desiredDirs.add(key.slice(0, slash));
+          slash = key.indexOf("/", slash + 1);
+        }
+      }
       const cacheDirs = new Set<string>();
       for (const key of existing) {
         if (!key.endsWith("/CACHEDIR.TAG")) continue;
+        const dir = key.slice(0, key.length - "/CACHEDIR.TAG".length);
+        // If the checkpoint staged files in this directory without CACHEDIR.TAG, the folder was
+        // repurposed for ordinary files and the old tag must be deleted rather than kept.
+        if (desiredDirs.has(dir) && !desired.has(key)) continue;
         try {
           const bytes = await this.diskProvider.readFile(diskId, key, context, {
             maxBytes: MAX_CACHE_DIRECTORY_TAG_BYTES,
           });
           if (Buffer.from(bytes).toString("utf8").startsWith(CACHE_DIRECTORY_SIGNATURE)) {
-            cacheDirs.add(key.slice(0, key.length - "/CACHEDIR.TAG".length));
+            cacheDirs.add(dir);
           }
         } catch (error) {
           if (error instanceof SandboxFileTooLargeError || isMissingFileError(error)) continue;
