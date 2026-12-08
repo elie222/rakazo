@@ -289,7 +289,12 @@ instance. The Docker stack keeps running after the app quits; the Docker-free se
 **Quit and Stop Bots** in the application menu stops the managed stack and quits; switching to
 another server also stops it.
 
-On Linux the desktop app ships as an AppImage, which needs FUSE 2 (`libfuse.so.2`). Distributions
+On Linux x64, [download the AppImage](https://rakazo.com/download/). It can connect to Rakazo Cloud,
+connect to an existing Rakazo server, or run a server on this computer. If you already use Snap,
+Rakazo is also available in the [Snap Store](https://snapcraft.io/rakazo) for connecting to Rakazo
+Cloud or an existing server.
+
+The AppImage needs FUSE 2 (`libfuse.so.2`). Distributions
 that only include FUSE 3, such as Fedora Silverblue or Ubuntu 24.04, show
 `dlopen(): error loading libfuse.so.2`. Install the FUSE 2 library (`fuse-libs` on Fedora,
 `libfuse2t64` on Ubuntu 24.04, `libfuse2` on older Ubuntu and Debian), or run the AppImage without

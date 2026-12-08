@@ -1118,9 +1118,17 @@ describe("BoatSandboxProvider", () => {
     const run = vi.spyOn(FakeBoatApi.prototype, "command");
     const { provider, computer } = await boat();
     await provider.prepare(computer, context);
-    run.mockRejectedValueOnce(
-      boatError(502, "sandbox_direct_failed", "sandbox_restoring", { retryable: true }),
-    );
+    run
+      .mockRejectedValueOnce(
+        boatError(502, "sandbox_direct_failed", "sandbox_restoring", { retryable: true }),
+      )
+      .mockRejectedValueOnce(
+        boatError(
+          409,
+          "sandbox_restoring",
+          "Sandbox bx_example is restoring its disk. The command did not run. Try again in 6 s.",
+        ),
+      );
     const events = [];
     for await (const event of provider.execute(computer, { argv: ["echo", "awake"] }, context)) {
       events.push(event);
@@ -1129,6 +1137,66 @@ describe("BoatSandboxProvider", () => {
       { type: "stdout", data: "awake\n" },
       { type: "exit", code: 0 },
     ]);
+  });
+
+  it("honors long restore retry hints while keeping a 1-second floor for subsecond hints", async () => {
+    const original = FakeBoatApi.prototype.command;
+    const run = vi.spyOn(FakeBoatApi.prototype, "command");
+    const { provider, computer } = await boat();
+    await provider.prepare(computer, context);
+    const start = Date.now();
+    const sentAt: number[] = [];
+    run.mockImplementation(async function (this: FakeBoatApi, ...args) {
+      sentAt.push(Date.now() - start);
+      if (sentAt.length === 1) {
+        throw boatError(
+          409,
+          "sandbox_restoring",
+          "Sandbox bx_example is restoring its disk. The command did not run. Try again in 25 s.",
+        );
+      }
+      if (sentAt.length === 2) {
+        throw boatError(
+          409,
+          "sandbox_restoring",
+          "Sandbox bx_example is restoring its disk. The command did not run. Try again in 0.05 s.",
+        );
+      }
+      return original.apply(this, args);
+    });
+    const events = [];
+    for await (const event of provider.execute(computer, { argv: ["echo", "awake"] }, context)) {
+      events.push(event);
+    }
+    expect(sentAt).toEqual([0, 25_000, 26_000]);
+    expect(events).toEqual([
+      { type: "stdout", data: "awake\n" },
+      { type: "exit", code: 0 },
+    ]);
+  });
+
+  it("reports SandboxUnavailableError without sending after the deadline", async () => {
+    const run = vi.spyOn(FakeBoatApi.prototype, "command");
+    const { provider, computer } = await boat();
+    await provider.prepare(computer, context);
+    const start = Date.now();
+    const sentAt: number[] = [];
+    run.mockImplementation(async () => {
+      sentAt.push(Date.now() - start);
+      throw boatError(
+        409,
+        "sandbox_restoring",
+        "Sandbox bx_example is restoring its disk. The command did not run. Try again in 6 s.",
+      );
+    });
+    const error = await (async () => {
+      for await (const _ of provider.execute(computer, { argv: ["true"] }, context)) {
+        // drain
+      }
+    })().catch((failure: unknown) => failure);
+    expect(error).toBeInstanceOf(SandboxUnavailableError);
+    expect(sentAt.length).toBeGreaterThan(1);
+    expect(sentAt.every((elapsed) => elapsed < 5 * 60_000)).toBe(true);
   });
 
   it("retries a Boat server error once for reads but never resends a command", async () => {
@@ -2459,6 +2527,29 @@ describe("BoatSandboxProvider", () => {
     expect(Buffer.from(content).toString()).toBe("slow but small");
     // The sandbox already had the request; resending it would only time out again.
     expect(artifactRaw).toHaveBeenCalledOnce();
+    expect(fetchMock).toHaveBeenCalledOnce();
+  });
+
+  it("falls back to a signed download when the artifact route exhausts retryable 502s", async () => {
+    const read = FakeBoatApi.prototype.artifactRaw;
+    const artifactRaw = vi.spyOn(FakeBoatApi.prototype, "artifactRaw");
+    const { api, provider, computer } = await boat();
+    api.files(computer.id).set("/home/user/rakazo-home/report.pdf", {
+      content: Buffer.from("slow but small"),
+      executable: false,
+    });
+    artifactRaw.mockImplementation(async function (this: FakeBoatApi, request) {
+      if (request.path.endsWith("/report.pdf")) {
+        throw boatError(502, "sandbox_direct_failed", "sandbox_restoring", { retryable: true });
+      }
+      return read.call(this, request);
+    });
+    const fetchMock = vi.mocked(globalThis.fetch);
+
+    const content = await provider.readFile(computer, "report.pdf", context);
+
+    expect(Buffer.from(content).toString()).toBe("slow but small");
+    expect(artifactRaw.mock.calls.length).toBeGreaterThan(1);
     expect(fetchMock).toHaveBeenCalledOnce();
   });
 

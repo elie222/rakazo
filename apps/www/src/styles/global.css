@@ -376,10 +376,6 @@ button.button--secondary:focus-visible {
   display: block;
 }
 
-.hero__badge {
-  margin-bottom: 28px;
-}
-
 .hero__pill {
   display: inline-flex;
   margin-bottom: 30px;
@@ -448,6 +444,119 @@ html[data-platform="web"] [data-show]:not([data-show~="web"]) {
   display: flex;
   justify-content: center;
   margin-top: 14px;
+}
+
+.hero__platforms {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 6px 10px;
+  max-width: 100%;
+  margin-bottom: 28px;
+  padding: 7px 16px;
+  border: 1px solid var(--line-2);
+  border-radius: 999px;
+  background: var(--surface);
+  box-shadow:
+    0 1px 2px rgba(0, 0, 0, 0.04),
+    0 4px 12px -4px rgba(0, 0, 0, 0.06);
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.4;
+  text-decoration: none;
+  transition:
+    border-color 150ms ease,
+    box-shadow 150ms ease;
+}
+
+.hero__platforms:hover,
+.hero__platforms:focus-visible {
+  border-color: var(--muted);
+  box-shadow:
+    0 1px 3px rgba(0, 0, 0, 0.06),
+    0 6px 16px -4px rgba(0, 0, 0, 0.09);
+}
+
+.hero__platforms:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 3px;
+}
+
+.hero__platforms-label {
+  color: var(--muted-2);
+  font-weight: 400;
+  white-space: nowrap;
+}
+
+.hero__platform-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+
+.hero__platforms-dot {
+  color: color-mix(in srgb, var(--muted) 45%, transparent);
+  user-select: none;
+}
+
+.hero__platforms-divider {
+  width: 1px;
+  height: 13px;
+  background: var(--line-2);
+}
+
+.hero__platform-icon {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  fill: currentColor;
+}
+
+.hero__platform-icon--stroke {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+@media (max-width: 640px) {
+  .hero__platforms {
+    flex-wrap: nowrap;
+    gap: 10px;
+    padding: 7px 14px;
+  }
+
+  .hero__platform-name,
+  .hero__platform-item--dup-icon {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .hero__platforms-dot,
+  .hero__platforms-divider {
+    display: none;
+  }
+
+  .hero__platform-icon {
+    width: 15px;
+    height: 15px;
+  }
+}
+
+@media (max-width: 380px) {
+  .hero__platforms {
+    gap: 8px;
+    padding: 6px 12px;
+    font-size: 12px;
+  }
 }
 
 .social-proof {

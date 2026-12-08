@@ -2,6 +2,8 @@ import type { ConnectionCatalogItem } from "@rakazo/contracts";
 
 export interface ConnectorTool {
   name: string;
+  /** Former name retained for matching saved approval rules. */
+  previousName?: string;
   description: string;
   inputSchema: Record<string, unknown>;
   /** Editable, fully previewable outgoing arguments selected by the adapter. */
