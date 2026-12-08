@@ -527,7 +527,7 @@ export function createModelConnector(deps: RouterDeps, codexCatalog: CodexLiveCa
         }
       }
       const options = { omitVisionModelIds, allowPrivateEndpoint: mayUsePrivateEndpoint(deps) };
-      if (cliInfo && (input.cli === true || previousPlaintext === undefined)) {
+      if (cliInfo) {
         const probed = await probePersonalCliModels(
           input.provider,
           {
@@ -625,13 +625,13 @@ export function createModelConnector(deps: RouterDeps, codexCatalog: CodexLiveCa
         message: modelConnectionErrorMessage(error, "Invalid model connection", ...attempted),
       });
     }
-    if (input.provider === OPENAI_COMPATIBLE_PROVIDER_ID) {
+    if (input.provider === OPENAI_COMPATIBLE_PROVIDER_ID || cliInfo) {
       // Known race: this runs before persistModelCredential's transaction, so a pin saved in
       // between can fall outside the stored list and fail at run time. Concurrent saves of
       // the same connection are rejected when their source secret changes.
       const saved = parseModelSecret(plaintext);
       if (credential)
-        await assertNoDanglingModelPins(deps, actor, credential, saved, input.modelId ?? "");
+        await assertNoDanglingModelPins(deps, actor, credential, saved, resolvedModelId ?? "");
     }
     return {
       plaintext,

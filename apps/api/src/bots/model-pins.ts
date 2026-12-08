@@ -18,12 +18,12 @@ import type { RouterDeps } from "../router.js";
  * The actor's active compatible bot, routine and role pins on `modelId`. Role rows come from the
  * account's models (spaceId null) and from the Spaces that override them.
  */
-async function compatibleModelPins(
+async function dynamicModelPins(
   deps: RouterDeps,
   actor: Actor,
   modelId: string | { notIn: string[] },
+  provider = OPENAI_COMPATIBLE_PROVIDER_ID,
 ) {
-  const provider = OPENAI_COMPATIBLE_PROVIDER_ID;
   const where = { userId: actor.userId, modelId };
   const pin = { spaceId: true, modelId: true } as const;
   const role = { modelId: true, role: true, position: true, credentialId: true } as const;
@@ -76,12 +76,16 @@ function refuseModelPins(
 export async function assertNoDanglingModelPins(
   deps: RouterDeps,
   actor: Actor,
-  connection: { id: string },
+  connection: { id: string; provider?: string },
   secret: ReturnType<typeof parseModelSecret>,
   actorDefault: string,
 ) {
-  const stored = secret.kind === "openai_compatible" ? (secret.enabledModelIds ?? []) : [];
-  const pins = await compatibleModelPins(deps, actor, { notIn: stored });
+  const provider = connection.provider ?? OPENAI_COMPATIBLE_PROVIDER_ID;
+  const stored =
+    secret.kind === "openai_compatible" || secret.kind === "cli"
+      ? (secret.enabledModelIds ?? [])
+      : [];
+  const pins = await dynamicModelPins(deps, actor, { notIn: stored }, provider);
   // The connection's own model is the account's, so it stays enabled in every Space.
   const defaultModel = usableModelId(actorDefault);
   const dangling = new Set<ModelPinRow>();
@@ -97,7 +101,7 @@ export async function assertNoDanglingModelPins(
       deps.prisma,
       deps.secrets,
       actor,
-      OPENAI_COMPATIBLE_PROVIDER_ID,
+      provider,
       row.modelId,
       { replacement: { credentialId: connection.id, secret, defaultModel } },
     );
@@ -126,7 +130,7 @@ export async function assertCompatibleDefaultChange(
   const outgoing = enabled.find((id) => id !== requested && !stored?.includes(id));
   if (!outgoing) return;
   const [pins, target] = await Promise.all([
-    compatibleModelPins(deps, actor, outgoing),
+    dynamicModelPins(deps, actor, outgoing),
     modelRoleTarget(deps.prisma, actor),
   ]);
   const replacedSpaceId = target.scope === "space" ? actor.spaceId : null;

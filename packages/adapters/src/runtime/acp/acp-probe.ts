@@ -30,12 +30,21 @@ export async function probeAcpAgent(
   const signal = deadlineSignal(options.timeoutMs ?? PROBE_TIMEOUT_MS, options.signal);
   let stopAgent: (() => void) | undefined;
   try {
-    const launch = await descriptor.launch({
-      files,
-      instructions: "",
-      toolServer: "",
-      env: cliEnv(process.env),
-    });
+    const launch = await raceAbort(
+      descriptor.launch({
+        files,
+        instructions: "",
+        toolServer: "",
+        env: cliEnv(process.env),
+      }),
+      signal,
+      () =>
+        new ConnectionSetupError(
+          !options.signal?.aborted
+            ? `${descriptor.label} did not respond in time. Try again.`
+            : `Could not verify ${descriptor.label}. Try again.`,
+        ),
+    );
     signal.throwIfAborted();
     const agent = startAcpAgent(
       descriptor.command,
@@ -223,4 +232,27 @@ function flattenModelOptions(options: unknown): ProbedCliModel[] {
   };
   visit(options);
   return models;
+}
+
+function raceAbort<T>(
+  promise: Promise<T>,
+  signal: AbortSignal,
+  onAbortError: () => Error,
+): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    let settled = false;
+    const finish = (fn: () => void) => {
+      if (settled) return;
+      settled = true;
+      signal.removeEventListener("abort", onAbort);
+      fn();
+    };
+    const onAbort = () => finish(() => reject(onAbortError()));
+    if (signal.aborted) return onAbort();
+    signal.addEventListener("abort", onAbort, { once: true });
+    void promise.then(
+      (value) => finish(() => resolve(value)),
+      (error: unknown) => finish(() => reject(error)),
+    );
+  });
 }

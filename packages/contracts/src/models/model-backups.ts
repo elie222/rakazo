@@ -183,22 +183,27 @@ export function connectedBackupOptions(
       );
   }
   for (const credential of credentials) {
-    if (credential.provider !== OPENAI_COMPATIBLE_PROVIDER_ID) continue;
+    const isCompatible = credential.provider === OPENAI_COMPATIBLE_PROVIDER_ID;
+    const isCli = credential.authKind === "cli";
+    if (!isCompatible && !isCli) continue;
+    // A CLI-run bot runs on its own model and has no separate computer-use switch model.
+    if (isCli && computerUse) continue;
     const seen = new Set<string>();
     for (const raw of credential.enabledModelIds ?? [credential.modelId ?? ""]) {
       const modelId = raw.trim();
       if (!modelId || seen.has(modelId)) continue;
-      if (computerUse && !credential.visionModelIds?.includes(modelId)) continue;
+      if (isCompatible && computerUse && !credential.visionModelIds?.includes(modelId)) continue;
       seen.add(modelId);
       const entry = catalog.find(
         (candidate) =>
-          candidate.provider === OPENAI_COMPATIBLE_PROVIDER_ID && candidate.id === modelId,
+          candidate.provider === credential.provider &&
+          (candidate.id === modelId || (isCli && candidate.placeholder)),
       );
-      const providerName = entry?.providerName ?? OPENAI_COMPATIBLE_PROVIDER_ID;
+      const providerName = entry?.providerName ?? credential.provider;
       options.push({
-        provider: OPENAI_COMPATIBLE_PROVIDER_ID,
+        provider: credential.provider,
         modelId,
-        label: entry?.label ?? modelId,
+        label: entry && !entry.placeholder ? entry.label : modelId,
         providerName,
         credentialId: credential.id,
         connectionName: connectionDisplayName(credential, providerName),

@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { ActivityIndicator, Text, View } from "react-native";
 import { errorText } from "../../lib/api/user-error";
+import { MODEL_CONNECT_TIMEOUT_MS } from "../../lib/models/model-connection-request";
 import { native, useThemedStyles } from "../../lib/native/native";
 import { accountRpcQuery } from "../../lib/query/query";
 import { NativeActionButton } from "../native/native-action-button";
@@ -33,7 +34,7 @@ export function CliConnectionSection({
   const { t } = useLingui();
   const styles = useThemedStyles(createModelsStyles);
   const probe = useQuery({
-    ...accountRpcQuery("models/probeCli", { provider }),
+    ...accountRpcQuery("models/probeCli", { provider }, { timeoutMs: MODEL_CONNECT_TIMEOUT_MS }),
     enabled: Boolean(provider),
     staleTime: 0,
     gcTime: 0,
@@ -62,14 +63,16 @@ export function CliConnectionSection({
       {probing && models.length === 0 ? <ActivityIndicator color={native.secondaryLabel} /> : null}
       {models.length > 0 ? (
         <>
-          <MenuPicker
-            label={t`Model`}
-            choices={models.map((entry) => ({ key: entry.id, label: entry.label }))}
-            value={modelId}
-            onChange={onSelectModel}
-            disabled={busy || probing}
-            plain
-          />
+          {!hasCredential ? (
+            <MenuPicker
+              label={t`Model`}
+              choices={models.map((entry) => ({ key: entry.id, label: entry.label }))}
+              value={modelId}
+              onChange={onSelectModel}
+              disabled={busy || probing}
+              plain
+            />
+          ) : null}
           <NativeActionButton
             disabled={busy || probing || !modelId}
             label={saving ? t`Saving…` : hasCredential ? t`Save` : t`Connect`}

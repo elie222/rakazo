@@ -12,6 +12,7 @@ import {
   CHATGPT_OAUTH_PROVIDER,
   CodexCatalogCache,
   codexLiveCatalogsForSpace,
+  connectablePersonalCli,
   connectedModelSeesImages,
   connectionServesModel,
   createFaviconResolver,
@@ -239,7 +240,7 @@ export function createRouterContext(deps: RouterDeps) {
       ? await savedCatalogSelections(deps.prisma, actor.userId)
       : undefined;
     const personalCliEntries =
-      role === "main" || role === "computer"
+      role === "main"
         ? await personalCliCatalogEntries({
             prisma: deps.prisma,
             billingEnabled: deps.billing?.modelCreditsEnabled === true,
@@ -534,11 +535,21 @@ export function createRouterContext(deps: RouterDeps) {
     role: ModelRole,
     choices: ModelRoleChoice[],
     reads: CatalogReads = new Map(),
+    options: { allowCli?: boolean } = {},
   ): Promise<void> => {
     if (choices.length === 0) return;
     const catalog = await modelRoleCatalog(actor, role, reads);
     for (const choice of choices) {
       assertModelProviderAllowed(choice.provider);
+      const isPersonalCli = connectablePersonalCli(choice.provider) !== undefined;
+      if (isPersonalCli && (role !== "main" || options.allowCli === false)) {
+        throw new ORPCError("BAD_REQUEST", {
+          message:
+            role === "main"
+              ? "Local CLI connections can only be used as the main model, not as a backup model."
+              : "Local CLI connections can only be used as the main model.",
+        });
+      }
       const entry = catalog.find(
         (entry) =>
           entry.provider === canonicalPiProviderId(choice.provider) && entry.id === choice.modelId,
@@ -632,7 +643,7 @@ export function createRouterContext(deps: RouterDeps) {
         choice.modelId,
         resolution,
       );
-      if (error || choice.provider !== OPENAI_COMPATIBLE_PROVIDER_ID)
+      if (error || (choice.provider !== OPENAI_COMPATIBLE_PROVIDER_ID && !isPersonalCli))
         throw new ORPCError("BAD_REQUEST", {
           message: error ?? "That model is not available for this connection",
         });

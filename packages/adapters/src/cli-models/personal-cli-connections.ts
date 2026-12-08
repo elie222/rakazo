@@ -41,7 +41,7 @@ export function connectablePersonalCli(provider: string): PersonalCliConnectionI
  * Personal local CLI connections run on the user's own host OS (desktop native stack or source
  * checkout), never inside Docker containers that lack the host CLI binary and OS keychain.
  */
-function isPersonalCliHostEligible(
+export function isPersonalCliHostEligible(
   _descriptor: AcpAgentDescriptor,
   env: NodeJS.ProcessEnv = process.env,
 ): boolean {

@@ -68,6 +68,7 @@ export function useModelConnectionForm({
   const [cliModels, setCliModels] = useState<Array<{ id: string; label: string }>>([]);
   const [cliProbing, setCliProbing] = useState(false);
   const [cliProbeError, setCliProbeError] = useState<string | null>(null);
+  const [cliProbeGeneration, setCliProbeGeneration] = useState(0);
   const cliProbeRevisionRef = useRef(0);
   const probeCli = useCallback(
     async (targetProvider = provider) => {
@@ -101,7 +102,7 @@ export function useModelConnectionForm({
     return () => {
       cliProbeRevisionRef.current += 1;
     };
-  }, [isCli, provider, probeCli]);
+  }, [isCli, provider, cliProbeGeneration, probeCli]);
   // The catalog names the IDs a provider needs besides its key.
   const { needsRouting, needsGateway, needsProject, routingReady } = modelRoutingForm(
     selected?.routingFields,
@@ -144,6 +145,7 @@ export function useModelConnectionForm({
     setCliModels([]);
     setCliProbing(false);
     setCliProbeError(null);
+    setCliProbeGeneration((generation) => generation + 1);
     setError(null);
   }
 

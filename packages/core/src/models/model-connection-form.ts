@@ -218,7 +218,7 @@ export function modelConnectRequest(input: {
     if (!modelId) return { status: "incomplete" };
     return {
       status: "ready",
-      savingWithoutKey: true,
+      savingWithoutKey: Boolean(credential),
       activeModelId: modelId,
       input: {
         provider: selected.provider,

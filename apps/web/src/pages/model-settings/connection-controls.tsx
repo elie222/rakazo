@@ -300,7 +300,7 @@ export function ConnectionControls({
               <Trans>Checking local CLI…</Trans>
             </div>
           ) : null}
-          {cliModels.length > 0 ? (
+          {!credential && cliModels.length > 0 ? (
             <label className="block text-body text-muted-foreground" htmlFor="connection-model">
               <Trans>Model</Trans>
               <OptionSelect
