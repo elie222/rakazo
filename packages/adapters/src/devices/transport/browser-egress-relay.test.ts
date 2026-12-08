@@ -11,7 +11,7 @@ import {
   createBrowserEgressRelay,
   openBrowserEgressSocket,
 } from "./browser-egress-relay.js";
-import { browserEgressTickets } from "./browser-egress-ticket.js";
+import { BROWSER_EGRESS_SETUP_MS, browserEgressTickets } from "./browser-egress-ticket.js";
 
 const secret = "test-browser-relay-key";
 const BROWSER_EGRESS_HOST_HEADER = "x-rakazo-egress-host";
@@ -24,6 +24,7 @@ const grant = {
   deviceId: "device-example",
   runId: "run-example",
   hosts: [host],
+  revision: "24686078-c41e-4994-bdaa-5dd3721869bd",
   fence: 8,
 } as const;
 
@@ -141,6 +142,42 @@ it("keeps a quiet tunnel open while its owner is active", async () => {
 
   abort.abort();
   await closed;
+});
+
+it("applies the tunnel setup deadline to the initial authorization", async () => {
+  const authorizing = deferred();
+  const authorization = deferred<number>();
+  const timeout = new AbortController();
+  const server = await listen(
+    {
+      request() {
+        throw new Error("A pending authorization must not reach a desktop");
+      },
+    },
+    {
+      authorize() {
+        authorizing.resolve();
+        return authorization.promise;
+      },
+    },
+  );
+  const deadline = vi.spyOn(AbortSignal, "timeout").mockReturnValueOnce(timeout.signal);
+  const browser = new WebSocket(server.url(BROWSER_EGRESS_BROWSER_PATH), {
+    headers: { authorization: `Bearer ${token()}`, [BROWSER_EGRESS_HOST_HEADER]: host },
+  });
+  browser.on("error", () => undefined);
+  const closed = new Promise<void>((resolve) => browser.once("close", () => resolve()));
+  try {
+    await authorizing.promise;
+    expect(deadline).toHaveBeenCalledWith(BROWSER_EGRESS_SETUP_MS);
+    timeout.abort();
+    await closed;
+  } finally {
+    deadline.mockRestore();
+    authorization.resolve(Date.now() + 10_000);
+    browser.terminate();
+    await server.close();
+  }
 });
 
 it("drains queued response bytes after the sending stream closes normally", async () => {

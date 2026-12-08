@@ -1,8 +1,8 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
-import { BrowserEgressSettings, Id } from "@rakazo/contracts";
+import { BrowserEgressApproval, Id } from "@rakazo/contracts";
 import { z } from "zod";
 
-const browserTicket = BrowserEgressSettings.extend({
+const browserTicket = BrowserEgressApproval.extend({
   kind: z.literal("browser"),
   userId: Id,
   spaceId: Id,

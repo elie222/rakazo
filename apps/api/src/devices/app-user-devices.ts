@@ -1,8 +1,9 @@
 import {
   BROWSER_EGRESS_RUN_TRIGGERS,
+  browserEgressApproval,
   browserEgressBotScope,
-  browserEgressSetting,
   createBrowserEgressRelay,
+  matchesBrowserEgressApproval,
   UserDeviceHub,
   UserDevices,
   userDeviceForwardSecret,
@@ -49,8 +50,8 @@ export async function appUserDevices(
             select: { leaseExpiresAt: true, bot: { select: { browserEgress: true } } },
           }),
         );
-        const setting = browserEgressSetting(run?.bot.browserEgress);
-        return setting?.deviceId === grant.deviceId && setting.hosts.includes(host)
+        const approval = browserEgressApproval(run?.bot.browserEgress);
+        return matchesBrowserEgressApproval(approval, grant, [host])
           ? (run?.leaseExpiresAt?.getTime() ?? null)
           : null;
       },

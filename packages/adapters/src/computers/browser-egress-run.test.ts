@@ -1,13 +1,18 @@
 import type { PrismaClient } from "@rakazo/db";
 import { expect, it, vi } from "vitest";
 import { browserEgressTickets } from "../devices/transport/browser-egress-ticket.js";
+import { matchesBrowserEgressApproval } from "./browser-egress-access.js";
 import { browserEgressRouteIssuer } from "./browser-egress-run.js";
 import { userDeviceForwardSecret } from "./host/user-device-gateway.js";
 import type { UserDeviceGateway } from "./host/user-device-protocol.js";
 
 const secret = "test-browser-routing-key";
 const origin = "https://app.example.test";
-const setting = { deviceId: "device-example", hosts: ["www.example.com"] };
+const setting = {
+  deviceId: "device-example",
+  hosts: ["www.example.com"],
+  revision: "24686078-c41e-4994-bdaa-5dd3721869bd",
+};
 const run = {
   id: "run-example",
   userId: "user-example",
@@ -58,12 +63,13 @@ it("requires a message from the owner on a follow-up run", async () => {
   );
 });
 
-it("ties a routine's desktop credential to the run, attempt and approved sites", async () => {
+it("ties a routine's desktop credential to the run, attempt and approval revision", async () => {
   const route = await routing(true, setting.hosts)(input);
   expect(route?.relay).toBe("wss://app.example.test/api/devices/browser-egress");
-  expect(
-    browserEgressTickets(userDeviceForwardSecret(secret)).verify(`Bearer ${route?.ticket}`),
-  ).toMatchObject({
+  const ticket = browserEgressTickets(userDeviceForwardSecret(secret)).verify(
+    `Bearer ${route?.ticket}`,
+  );
+  expect(ticket).toMatchObject({
     kind: "browser",
     runId: run.id,
     userId: run.userId,
@@ -72,5 +78,10 @@ it("ties a routine's desktop credential to the run, attempt and approved sites",
     deviceId: setting.deviceId,
     fence: input.fence,
     hosts: setting.hosts,
+    revision: setting.revision,
   });
+  if (ticket?.kind !== "browser") throw new Error("Missing browser ticket");
+  expect(matchesBrowserEgressApproval(setting, ticket, setting.hosts)).toBe(true);
+  const reapproved = { ...setting, revision: "dce9a7d9-001e-4fc9-bce5-b751e367917c" };
+  expect(matchesBrowserEgressApproval(reapproved, ticket, setting.hosts)).toBe(false);
 });

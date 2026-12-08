@@ -4,8 +4,9 @@ import { ClientError } from "@rakazo/core";
 import { runAsSystem } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
 import {
+  browserEgressApproval,
   browserEgressBotScope,
-  browserEgressSetting,
+  matchesBrowserEgressApproval,
 } from "../../computers/browser-egress-access.js";
 import { recordComputerDisk } from "../../computers/computer-disk.js";
 import { scheduleComputerSleep } from "../../computers/computer-idle.js";
@@ -32,7 +33,7 @@ export function runBrowserRouting(
   computerMode: ComputerMode,
 ) {
   const { deps, run, runId, fence, workerId } = hold;
-  const setting = browserEgressSetting(bot.browserEgress);
+  const setting = browserEgressApproval(bot.browserEgress);
   const usedDesktop = run.browserEgressRoute === "desktop";
   const usedCloud = run.browserEgressRoute === "cloud";
   const botScope = browserEgressBotScope(run.userId);
@@ -68,13 +69,12 @@ export function runBrowserRouting(
           )
         : null;
     const approval = approvalRow?.browserEgress;
-    const current = browserEgressSetting(approval);
+    const current = browserEgressApproval(approval);
     context.signal.throwIfAborted();
     if (
       route &&
-      current &&
-      current.deviceId === setting?.deviceId &&
-      route.hosts.every((host) => current.hosts.includes(host)) &&
+      setting &&
+      matchesBrowserEgressApproval(current, setting, route.hosts) &&
       deps.sandbox.configureBrowserEgress
     ) {
       try {

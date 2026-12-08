@@ -195,13 +195,13 @@ export function createBrowserEgressRelay(deps: {
         () => controller.abort(),
       );
     }
+    const setup = deadlineSignal(BROWSER_EGRESS_SETUP_MS, signal);
     try {
-      const lease = await deps.authorize(grant, host);
+      const lease = await withAbort(deps.authorize(grant, host), setup);
       if (!lease || lease <= Date.now()) return refuse(upgrade.socket, "403 Forbidden");
       signal.throwIfAborted();
       schedule(lease);
       void deps.followChanges?.(grant, recheck, signal).catch(() => controller.abort());
-      const setup = deadlineSignal(BROWSER_EGRESS_SETUP_MS, signal);
       const ready = new Promise<WebSocket>((resolve) => {
         invites.set(id, (socket) => {
           if (setup.aborted) socket.terminate();

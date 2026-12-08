@@ -3,7 +3,11 @@ import { expect, it, vi } from "vitest";
 import type { RunHold } from "../lifecycle/run-attempt.js";
 import { runBrowserRouting } from "./run-browser-routing.js";
 
-const setting = { deviceId: "device-example", hosts: ["www.example.com"] };
+const setting = {
+  deviceId: "device-example",
+  hosts: ["www.example.com"],
+  revision: "24686078-c41e-4994-bdaa-5dd3721869bd",
+};
 const computer: ComputerRef = {
   id: "computer-example",
   botId: "bot-example",
@@ -96,22 +100,29 @@ it("reports an unavailable desktop without switching a still-approved route", as
   expect(run.updateMany).not.toHaveBeenCalled();
 });
 
-it("uses the cloud when desktop approval was revoked during startup", async () => {
-  const run = runWithRouting({
-    browserEgress: setting,
-    currentSetting: null,
-    initialRun: true,
-    route: { relay: "wss://app.example.test/egress", ticket: "test-ticket", hosts: setting.hosts },
-  });
-  await run.prepare();
-  expect(run.selectRoute).toHaveBeenCalledOnce();
-  expect(run.configureBrowserEgress).not.toHaveBeenCalled();
-  expect(run.updateMany).toHaveBeenCalledWith(
-    expect.objectContaining({
-      data: { browserEgressRoute: "cloud", browserEgressDeviceId: null },
-    }),
-  );
-});
+it.each([null, { ...setting, revision: "dce9a7d9-001e-4fc9-bce5-b751e367917c" }])(
+  "uses the cloud if the original desktop approval changes during startup",
+  async (currentSetting) => {
+    const run = runWithRouting({
+      browserEgress: setting,
+      currentSetting,
+      initialRun: true,
+      route: {
+        relay: "wss://app.example.test/egress",
+        ticket: "test-ticket",
+        hosts: setting.hosts,
+      },
+    });
+    await run.prepare();
+    expect(run.selectRoute).toHaveBeenCalledOnce();
+    expect(run.configureBrowserEgress).not.toHaveBeenCalled();
+    expect(run.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: { browserEgressRoute: "cloud", browserEgressDeviceId: null },
+      }),
+    );
+  },
+);
 
 it("removes the installed route when approval changes before the run records it", async () => {
   const run = runWithRouting({

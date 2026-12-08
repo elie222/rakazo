@@ -1,4 +1,4 @@
-import { BrowserEgressSettings } from "@rakazo/contracts";
+import { BrowserEgressApproval } from "@rakazo/contracts";
 import type { Prisma } from "@rakazo/db";
 
 /** A bot lending this machine's network is confined to its owner's dedicated computer. */
@@ -13,6 +13,18 @@ export function browserEgressBotScope(userId: string) {
 
 export const BROWSER_EGRESS_RUN_TRIGGERS = ["user", "routine", "follow_up"];
 
-export function browserEgressSetting(value: unknown) {
-  return BrowserEgressSettings.safeParse(value).data ?? null;
+export function browserEgressApproval(value: unknown) {
+  return BrowserEgressApproval.safeParse(value).data ?? null;
+}
+
+export function matchesBrowserEgressApproval(
+  current: BrowserEgressApproval | null,
+  expected: Pick<BrowserEgressApproval, "deviceId" | "revision">,
+  hosts: readonly string[],
+) {
+  return (
+    current?.revision === expected.revision &&
+    current.deviceId === expected.deviceId &&
+    hosts.every((host) => current.hosts.includes(host))
+  );
 }

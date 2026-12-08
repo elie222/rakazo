@@ -6,8 +6,8 @@ import { runAsSystem } from "@rakazo/db";
 import { browserEgressTickets } from "../devices/transport/browser-egress-ticket.js";
 import {
   BROWSER_EGRESS_RUN_TRIGGERS,
+  browserEgressApproval,
   browserEgressBotScope,
-  browserEgressSetting,
 } from "./browser-egress-access.js";
 import { userDeviceForwardSecret } from "./host/user-device-gateway.js";
 import type { UserDeviceGateway } from "./host/user-device-protocol.js";
@@ -41,7 +41,7 @@ export function browserEgressRouteIssuer(
   const tickets = browserEgressTickets(userDeviceForwardSecret(encryptionKey));
 
   return async ({ run, fence, setting: raw, signal }) => {
-    const setting = browserEgressSetting(raw);
+    const setting = browserEgressApproval(raw);
     if (!setting || !BROWSER_EGRESS_RUN_TRIGGERS.includes(run.trigger)) return undefined;
     const eligible = await runAsSystem("check browser route ownership", () =>
       prisma.bot.findFirst({

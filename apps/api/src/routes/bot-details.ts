@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { browserEgressBotScope, browserEgressSetting } from "@rakazo/adapters";
+import { browserEgressBotScope } from "@rakazo/adapters";
+import { BrowserEgressSettings } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
 import type { RouterContext } from "./context.js";
 
@@ -21,7 +22,10 @@ export function botDetailsRoutes({ authed, deps, repos }: RouterContext) {
             select: { id: true },
           }),
         );
-      return { available, setting: browserEgressSetting(bot.browserEgress) };
+      return {
+        available,
+        setting: BrowserEgressSettings.safeParse(bot.browserEgress).data ?? null,
+      };
     }),
     clearBrowserEgress: authed.bots.clearBrowserEgress.handler(async ({ context, input }) => {
       const { userId, spaceId } = context.actor;
