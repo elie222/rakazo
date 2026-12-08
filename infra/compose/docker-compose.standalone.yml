@@ -10,7 +10,6 @@ services:
       - no-new-privileges:true
     pids_limit: 200
     mem_limit: ${POSTGRES_MEMORY_LIMIT:-2g}
-    memswap_limit: ${POSTGRES_MEMORY_LIMIT:-2g}
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-rakazo}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-}
@@ -182,7 +181,6 @@ services:
       - ALL
     pids_limit: 256
     mem_limit: ${RAKAZO_API_MEMORY_LIMIT:-1536m}
-    memswap_limit: ${RAKAZO_API_MEMORY_LIMIT:-1536m}
     extra_hosts:
       - host.docker.internal:host-gateway
     environment:
@@ -670,7 +668,6 @@ services:
       - ALL
     pids_limit: 512
     mem_limit: ${RAKAZO_WORKER_MEMORY_LIMIT:-2g}
-    memswap_limit: ${RAKAZO_WORKER_MEMORY_LIMIT:-2g}
     extra_hosts:
       - host.docker.internal:host-gateway
     environment:

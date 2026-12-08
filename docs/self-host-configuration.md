@@ -213,7 +213,7 @@ background runs execute in the worker, so both hold live agent turns. In the pro
 file, `RAKAZO_API_MEMORY_LIMIT` and `RAKAZO_WORKER_MEMORY_LIMIT` cap them (Compose sizes such as
 `2g` or `3072m`, default `2g` each); the published images Compose file reads the same variables
 (defaults `1536m` and `2g`). Raise them on a larger host. Deploys briefly run the old and
-new container of each side by side, so leave room for both. The containers never swap: a process
+new container of each side by side, so leave room for both. The production Compose file disables swap for both containers: a process
 that outgrows its cap restarts instead of stalling every request, so give it room above its
 usual peak.
 
@@ -239,8 +239,8 @@ container (default `2560m`), `POSTGRES_SHARED_BUFFERS` sets its cache (default `
 against that cap) and `POSTGRES_EFFECTIVE_CACHE_SIZE` tells the planner how much data stays cached
 (default `2GB`). The published images Compose file reads `POSTGRES_MEMORY_LIMIT` too (default
 `2g`), but not the other two. On a smaller host, lower them along with the API and worker caps
-above. Changing them restarts Postgres. Postgres never swaps, so leave room under the cap beyond `shared_buffers` for
-its connections and some file cache.
+above. Changing them restarts Postgres. The production Compose file disables swap for Postgres, so leave
+room under the cap beyond `shared_buffers` for its connections and some file cache.
 
 ## Listening addresses
 
