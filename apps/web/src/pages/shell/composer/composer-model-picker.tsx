@@ -8,6 +8,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 import { useSave, useSpaceQueries } from "../../../lib/query/query";
 import { errorText } from "../../../lib/query/user-error";
+import { useMemberLimits } from "../../../lib/spaces/space-policy";
 import { ChatModelPicker } from "../chat/chat-model-picker";
 import { chordKeys, chordLabel, isApplePlatform } from "../shell-shortcuts";
 
@@ -49,6 +50,8 @@ export function ComposerModelPicker({
   const credentials = useQuery(queries.models.credentials.queryOptions()).data;
   const catalog = useQuery(queries.models.list.queryOptions()).data;
   const me = useQuery(queries.me.queryOptions()).data;
+  // A model the Space locks is not the chat's to change.
+  const locked = Boolean(useMemberLimits().model);
   const onFailed = (error: Error) => toast.error(errorText(error, t`Could not change the model`));
   const saveModel = useSave({
     save: (key: string, client) => client.bots.update({ botId: bot.id, ...botModelPick(key) }),
@@ -67,7 +70,7 @@ export function ComposerModelPicker({
   // The shell's key press calls the latest step, which reads this render's levels.
   const thinkingStep = useRef<(() => boolean) | null>(null);
   const saving = useRef(false);
-  const ready = Boolean(credentials && catalog && me) && !disabled;
+  const ready = Boolean(credentials && catalog && me) && !disabled && !locked;
   useEffect(() => {
     if (!ready) return;
     onKeysChange?.({
@@ -77,7 +80,7 @@ export function ComposerModelPicker({
     return () => onKeysChange?.(null);
   }, [onKeysChange, ready]);
 
-  if (!credentials || !catalog || !me) {
+  if (!credentials || !catalog || !me || locked) {
     thinkingStep.current = null;
     return null;
   }
@@ -85,14 +88,13 @@ export function ComposerModelPicker({
   const pendingModel = saveModel.pending ? saveModel.input : undefined;
   const modelPending = pendingModel !== undefined;
   const {
-    selectedModelKey,
     shownKey,
     selectedName,
     selectedMark,
     choices,
     thinkingLevels,
     defaultThinkingLevel,
-    savedModelKey,
+    pickedModelKey,
     savedThinkingLevel,
     nothingConnected,
   } = botModelState({
@@ -157,8 +159,8 @@ export function ComposerModelPicker({
         </>
       }
       onChange={(key) => {
-        const saved = savedModelKey(key);
-        if (saved !== selectedModelKey) saveModel.run(saved);
+        const saved = pickedModelKey(key);
+        if (saved !== undefined) saveModel.run(saved);
       }}
       // A model with thinking levels keeps the panel open, so its level can be set next.
       // With no provider connected there is nothing to switch to, so the list offers a connection.

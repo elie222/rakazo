@@ -2,7 +2,12 @@ import { createHash } from "node:crypto";
 import type { AdapterContext } from "@rakazo/adapter-kit";
 import { createLogger, createTestSink, installLogger } from "@rakazo/logging";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type * as MnemosyneClientModule from "./mnemosyne-client.js";
+import type {
+  forgetMnemosyne,
+  probeMnemosyne,
+  recallMnemosyne,
+  rememberMnemosyne,
+} from "./mnemosyne-client.js";
 import { mnemosyneMemory } from "./mnemosyne-memory.js";
 import {
   createMnemosyneProvider,
@@ -23,39 +28,25 @@ const context: AdapterContext = {
 const BOT = "rakazo-bot-bot-1";
 const SPACE = "rakazo-space-space-1";
 
-vi.mock("./mnemosyne-client.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof MnemosyneClientModule>();
-  return {
-    ...actual,
-    probeMnemosyne: vi.fn(),
-    recallMnemosyne: vi.fn(),
-    rememberMnemosyne: vi.fn(),
-    forgetMnemosyne: vi.fn(),
-  };
-});
-
-import {
-  forgetMnemosyne,
-  probeMnemosyne,
-  recallMnemosyne,
-  rememberMnemosyne,
-} from "./mnemosyne-client.js";
-
-const probe = vi.mocked(probeMnemosyne);
-const recall = vi.mocked(recallMnemosyne);
-const remember = vi.mocked(rememberMnemosyne);
-const forget = vi.mocked(forgetMnemosyne);
+const probe = vi.fn<typeof probeMnemosyne>();
+const recall = vi.fn<typeof recallMnemosyne>();
+const remember = vi.fn<typeof rememberMnemosyne>();
+const forget = vi.fn<typeof forgetMnemosyne>();
+const client = { probe, recall, remember, forget };
 
 afterEach(() => {
   vi.clearAllMocks();
 });
 
 function provider(recallBanks: string[] = []) {
-  return new MnemosyneMemoryProvider({
-    endpoint: "http://127.0.0.1:8080/mcp",
-    token: "mnemosyne-test-token",
-    recallBanks,
-  });
+  return new MnemosyneMemoryProvider(
+    {
+      endpoint: "http://127.0.0.1:8080/mcp",
+      token: "mnemosyne-test-token",
+      recallBanks,
+    },
+    client,
+  );
 }
 
 /** What recall asked, as [bank, query] pairs. */
@@ -247,6 +238,9 @@ describe("Mnemosyne connection", () => {
     const prepared = await prepareMnemosyneConnection(
       { endpoint: "https://127.0.0.1:8080", recallBanks: "team, docs" },
       { token: "mnemosyne-test-token" },
+      undefined,
+      undefined,
+      client,
     );
     expect(prepared).toEqual({
       settings: {
@@ -261,7 +255,13 @@ describe("Mnemosyne connection", () => {
 
   it("works without a token for a server that needs none", async () => {
     probe.mockResolvedValue({ ok: true, value: undefined });
-    const prepared = await prepareMnemosyneConnection({ endpoint: "http://127.0.0.1:8080" }, {});
+    const prepared = await prepareMnemosyneConnection(
+      { endpoint: "http://127.0.0.1:8080" },
+      {},
+      undefined,
+      undefined,
+      client,
+    );
     expect(prepared.credentials).toEqual({});
   });
 

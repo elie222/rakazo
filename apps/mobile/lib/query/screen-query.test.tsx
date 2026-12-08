@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { flush } from "@rakazo/core/test-async";
-import { act, useEffect } from "react";
+import { act } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -16,9 +16,6 @@ vi.mock("../api/api", () => ({
 }));
 vi.mock("../api/session", () => ({ currentSessionGeneration: () => 1 }));
 vi.mock("../platform/app-foreground", () => ({ useAppForeground: () => state.foreground }));
-vi.mock("expo-router", () => ({
-  useFocusEffect: (effect: () => void) => useEffect(effect, [effect]),
-}));
 
 type Options = { enabled?: boolean; onForeground?: boolean };
 function Screen({ focused, ...options }: { focused: boolean } & Options) {

@@ -189,7 +189,11 @@ describe("resolveComputerWork", () => {
           findUnique: async () => (runStatus ? { status: runStatus } : null),
         },
       } as unknown as Parameters<typeof resolveComputerWork>[0],
-      { computerId: "computer-1", botId: "bot-1", botName: "Writer" },
+      {
+        computer: { id: "computer-1", scope: "team", userId: "user-1" },
+        botId: "bot-1",
+        botName: "Writer",
+      },
     );
 
   it.each(["queued", "running"])(

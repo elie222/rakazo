@@ -24,6 +24,8 @@ function spaceWithPhotoAvatars(pausedAt: Date | null = null) {
     id: `bot-${index}`,
     name: `Bot ${index}`,
     spaceId: actor.spaceId,
+    userId: actor.userId,
+    conversationMode: "shared",
     description: "",
     instructions: "Current instructions",
     instructionHistory,
@@ -37,11 +39,16 @@ function spaceWithPhotoAvatars(pausedAt: Date | null = null) {
     createdAt,
     updatedAt: createdAt,
     thread: { id: `thread-${index}`, reads: [] },
+    memberThreads: [],
     runs: [],
     computer: null,
   }));
-  const findMany = vi.fn(async ({ where }: { where: { id?: string } }) =>
-    where.id ? bots.filter((bot) => bot.id === where.id) : bots,
+  const findMany = vi.fn(async ({ where }: { where: { id?: string; conversationMode?: string } }) =>
+    bots.filter(
+      (bot) =>
+        (!where.id || bot.id === where.id) &&
+        (!where.conversationMode || bot.conversationMode === where.conversationMode),
+    ),
   );
   const deps = {
     env: {},

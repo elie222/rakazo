@@ -9,24 +9,22 @@ import type { MessageBlock } from "@rakazo/contracts";
 import { COMPUTER_DAMAGED_ERROR, COMPUTER_START_FAILED_ERROR } from "@rakazo/contracts";
 import { createLogger, createTestSink, installLogger } from "@rakazo/logging";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type * as ComputerLifecycleModule from "../../computers/computer-lifecycle.js";
 import { NoneSandboxProvider } from "../../providers/computer/none/none-sandbox.js";
 import { VaultKeyUnavailableError } from "../../secrets/bot-secrets.js";
 import * as runMessages from "../assembly/run-messages.js";
 import { COMPUTER_TOOL_NAMES } from "../tools/run-tool-selection.js";
 import { createRunExecutor } from "./executor.js";
+import { executorDeps, fakePrisma, fakeRuntime } from "./executor.test-support.js";
 
 const sink = createTestSink();
 
 const provisionComputer = vi.hoisted(() => vi.fn());
 
-vi.mock("../../computers/computer-lifecycle.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof ComputerLifecycleModule>()),
-  acquireComputerExecutionLease: async () => null,
-  waitForRunComputerLease: async () => null,
-  acquireDedicatedScreenLeaseFence: async () => null,
-  provisionComputer,
-}));
+vi.mock("../../computers/computer-lifecycle.js", async (importOriginal) =>
+  (await import("./executor.test-support.js")).fakeComputerLifecycle(importOriginal, {
+    provisionComputer,
+  }),
+);
 
 const COMPUTER: ComputerRef = {
   id: "sandbox-1",
@@ -285,13 +283,11 @@ async function runRoutine(
       options.takeoverReleased ? { continuationRunId: run.id } : false,
     ),
   };
-  const executorInput = {
-    prisma: withEmptyModels(prisma),
+  const executorInput = executorDeps({
+    prisma: fakePrisma(prisma),
     deploymentModelKey: "fake-deployment-key",
-    runtime: { describe: () => ({ capabilities: { scripted: false } }), run: runtimeRun },
+    runtime: fakeRuntime(runtimeRun),
     sandbox: options.noSandbox ? new NoneSandboxProvider() : sandbox,
-    home: { commit: vi.fn(async () => "fixture-revision") },
-    memory: { read: async () => ({ documents: [] }) },
     memoryProviders: {
       resolve: async () => {
         if (options.setupError) throw options.setupError;
@@ -302,14 +298,11 @@ async function runRoutine(
     events,
     jobs: { enqueue },
     notifications: { send: vi.fn(async () => undefined) },
-    secrets: [],
     shutdownSignal: options.shutdownSignal
       ? AbortSignal.any([options.shutdownSignal, shutdownRelay.signal])
       : undefined,
-  };
-  const executor = createRunExecutor(
-    executorInput as unknown as Parameters<typeof createRunExecutor>[0],
-  );
+  });
+  const executor = createRunExecutor(executorInput);
 
   await executor.continueRun(
     run.id,
@@ -331,8 +324,8 @@ async function runRoutine(
     });
     const resumedFinalize = vi.fn(async () => ({ continuationRunId: null }));
     const resumed = createRunExecutor({
-      ...(executorInput as object),
-      runtime: { describe: () => ({ capabilities: { scripted: false } }), run: resumedRuntime },
+      ...executorInput,
+      runtime: fakeRuntime(resumedRuntime),
       events: { ...events, finalizeRun: resumedFinalize },
       shutdownSignal: undefined,
     } as unknown as Parameters<typeof createRunExecutor>[0]);
@@ -894,18 +887,4 @@ function continueJobs(enqueue: { mock: { calls: unknown[][] } }) {
   return enqueue.mock.calls
     .map((call) => call[0] as { name?: string })
     .filter((job) => job?.name === "run.continue");
-}
-
-/** Models the run reads but these tests do not care about behave as empty tables. */
-function withEmptyModels<T extends object>(prisma: T): T {
-  const empty = {
-    findMany: async () => [],
-    findFirst: async () => null,
-    findUnique: async () => null,
-    count: async () => 0,
-    updateMany: async () => ({ count: 0 }),
-  };
-  return new Proxy(prisma, {
-    get: (target, key) => (key in target ? target[key as keyof T] : empty),
-  });
 }

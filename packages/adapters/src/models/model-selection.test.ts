@@ -1531,6 +1531,40 @@ describe("bot model change validation", () => {
     ).resolves.toEqual({ ok: true, provider: "xai", model: "grok-4.6", thinkingLevel: "high" });
   });
 
+  it("validates inherited thinking against the main role connection", async () => {
+    const provider = "openai-compatible";
+    const modelId = "shared-model";
+    const main = { ...credential(provider, modelId), id: "main-connection" };
+    const deps = changeDeps({});
+    const prisma = {
+      ...deps.prisma,
+      userModelCredential: {
+        findFirst: async ({ where }: { where: { id?: string; userId: string } }) =>
+          where.id === main.id && where.userId === scope.userId
+            ? { ...main, userPreferences: [{ modelId, thinkingLevel: null }] }
+            : null,
+      },
+    } as unknown as PrismaClient;
+    const result = await validateBotModelChange(
+      {
+        ...deps,
+        prisma,
+        defaultModel: async () => ({ provider, model: modelId, credentialId: main.id }),
+        secretStore: {
+          load: async () =>
+            serializeModelSecret({
+              kind: "openai_compatible",
+              baseUrl: "https://fixture.example/v1",
+              enabledModelIds: [modelId],
+              reasoning: true,
+            }),
+        },
+      },
+      { ...scope, provider: null, model: null, thinkingLevel: "high" },
+    );
+    expect(result).toEqual({ ok: true, provider: null, model: null, thinkingLevel: "high" });
+  });
+
   it("uses canonical catalog thinking levels for a saved Azure provider alias", async () => {
     const entry = listPiCatalog().find(
       (item) => item.provider === "azure" && item.thinkingLevels?.length,

@@ -48,6 +48,8 @@ export type SendPayload = {
   replyQuotes?: ReplyQuoteInput[];
   /** A reply to a page's card, sent from the page: it quotes nothing. */
   fromPage?: true;
+  /** The chat on screen: a bot that has since switched between shared and private chats refuses it. */
+  expectedThreadId?: string;
 };
 
 export type SendAttempt = {
@@ -78,7 +80,9 @@ export async function deliverSend(
   foregroundCalendarDeviceKey?: () => string | undefined,
 ): Promise<number | undefined> {
   const { plan, groupTarget, botTarget, reroutedToGroup, attachments } = payload;
-  const target = groupTarget ? { groupId: groupTarget } : { botId: botTarget! };
+  const target = groupTarget
+    ? { groupId: groupTarget }
+    : { botId: botTarget!, expectedThreadId: payload.expectedThreadId };
   if (!plan.shouldSend) {
     if (plan.shouldRunRoutines)
       await request("threads/sendWithRoutines", {

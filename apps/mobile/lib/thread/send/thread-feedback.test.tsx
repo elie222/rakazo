@@ -70,8 +70,6 @@ vi.mock("react-native", () => ({
   Alert: { alert: vi.fn() },
 }));
 vi.mock("../../native/ios-action-sheet", () => ({ showIOSActionSheet: vi.fn() }));
-vi.mock("expo-router", () => ({ router: { push: vi.fn() } }));
-vi.mock("expo-secure-store", () => ({}));
 vi.mock("../../notifications/live-notifications", () => ({ resumeLiveNotifications: vi.fn() }));
 vi.mock("../../api/network-cache", () => ({ clearNetworkCache: vi.fn() }));
 vi.mock("../../../components/native/native-symbol", () => ({ NativeSymbol: () => null }));

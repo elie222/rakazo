@@ -1,3 +1,4 @@
+import type { JobPublisher } from "@rakazo/adapter-kit";
 import type { MeetingCalendarService, PushTokenStore } from "@rakazo/adapters";
 import type { DirectoryAccountChange } from "@rakazo/auth";
 import type { PrismaClient, SpaceDeparture, ThreadEvents } from "@rakazo/db";
@@ -12,6 +13,8 @@ import { revokeUserDevices } from "../auth/user-devices.js";
 
 export interface AccountStatusDeps {
   prisma: PrismaClient;
+  /** Records each departure's backup jobs for the member's own computers with private bots. */
+  jobs: Pick<JobPublisher, "enqueueManyIn">;
   pushTokens: Pick<PushTokenStore, "remove">;
   devices: DeviceStore;
   events: Pick<ThreadEvents, "notify">;
@@ -135,7 +138,7 @@ export async function endDeactivatedAccess(deps: AccountStatusDeps, userId: stri
     // the teammates' follow-ups that waited behind them.
     () =>
       leaveInvitedSpaces(
-        prisma,
+        deps,
         userId,
         (departure) => deps.afterDeparture({ spaceId: departure.spaceId, userId }, departure),
         { deactivated: true },

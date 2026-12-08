@@ -211,8 +211,6 @@ export function modelChoiceListSchema<T extends z.ZodType<ModelBackupChoice>>(ch
       }
     });
 }
-export const ModelBackupListSchema = modelChoiceListSchema(ModelBackupChoiceSchema);
-
 export const OPENAI_COMPATIBLE_PROVIDER_ID = "openai-compatible";
 
 export const MAX_ENABLED_MODEL_IDS = 500;

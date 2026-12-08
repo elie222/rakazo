@@ -49,7 +49,6 @@ members App
     case some(voice) => voice.voiceURI, case none => ""
   }
   derive deviceVoiceId = pickedVoice != "" ? pickedVoice : match systemVoice { case some(voice) => voice.voiceURI, case none => "" }
-  derive deviceVoiceAvailable = deviceVoiceId != ""
   derive deviceVoiceSettings = DeviceVoiceSettings(enabled=deviceVoiceEnabled, picked=pickedVoice,
     defaultName=match systemVoice { case some(voice) => voice.name, case none => "" },
     defaultLanguage=match first(defaultVoices) { case some(voice) => voiceLanguage(voice.lang), case none => "" },
@@ -57,7 +56,7 @@ members App
   derive localVoiceIds = localVoices.map(voice => voice.voiceURI)
   derive accountDeviceBotVoices = session.signedIn and savedDeviceBotVoices.account == session.email and savedDeviceBotVoices.server == session.server ? savedDeviceBotVoices.voices.filter(voice => localVoiceIds.includes(voice.voiceId)) : []
   derive activeDeviceBotVoiceSave = match deviceBotVoiceSaved { case some(result) => result.account == session.email and result.server == session.server ? deviceBotVoiceSaved : none, case none => none }
-  derive readingVoice = match first(accountDeviceBotVoices.filter(voice => voice.botId == readingBot)) { case some(voice) => voice.voiceId, case none => deviceVoiceId }
+  derive readingVoice = match readPlan { case some(plan) => plan.version == readingVersion ? plan.voice : "", case none => "" }
   derive canSpeakOnDevice = readingCurrent and readingOnDevice and readingMessage != "" and deviceSpeechText != "" and not pending(deviceSpeechStarted) and not pending(deviceSpeechStopped)
   task playDeviceSpeech when canSpeakOnDevice key=`${readingVersion}:${readingParts.length}`
     after(1, sayDevicePart)
@@ -82,7 +81,7 @@ members App
       send deviceBotVoiceSaved = saveDeviceBotVoice(session.server, session.email, botId, id)
   action sayDevicePart
     if canSpeakOnDevice
-      if deviceVoiceAvailable
+      if readingVoice != "" and localVoiceIds.includes(readingVoice)
         deviceSpeechVersion = readingVersion
         send deviceSpeechStarted = speak(text=deviceSpeechText, voice=readingVoice, audioSessionType="transient")
         deviceSpeechText = ""

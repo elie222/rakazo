@@ -1,7 +1,7 @@
 import type { Tool } from "@modelcontextprotocol/sdk/types.js";
 import type { AdapterContext } from "@rakazo/adapter-kit";
 import type { PrismaClient } from "@rakazo/db";
-import { personalOrOrganizationItemIn } from "@rakazo/db";
+import { usableMcpServerIn } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { mcpToolFields } from "../integrations/mcp-tool-metadata.js";
 
@@ -22,12 +22,12 @@ export function sharedMcpAssignment<Server extends { id: string }>(server: Serve
 }
 
 export async function currentMcpAssignment(
-  prisma: Pick<PrismaClient, "botMcpServer" | "mcpServer">,
+  prisma: Pick<PrismaClient, "botMcpServer" | "mcpServer" | "spacePolicy">,
   serverId: string,
   context: AdapterContext,
 ) {
   if (!context.botId) return null;
-  const usable = { enabled: true, ...personalOrOrganizationItemIn(context) };
+  const usable = await usableMcpServerIn(prisma, context);
   return (
     (await prisma.botMcpServer.findFirst({
       where: {

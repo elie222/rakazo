@@ -125,7 +125,7 @@ body{font-size:1rem}
 .rk-table-scroll[data-fade-start]{--rk-fade-start:transparent}
 .rk-table-scroll[data-fade-end]{--rk-fade-end:transparent}
 .rk-table-scroll[data-long]{max-height:34rem;overflow-y:auto}
-@media (pointer:coarse){.rk-table-scroll[data-long]{max-height:none;overflow-y:visible}}
+@media (pointer:coarse){.rk-table-scroll[data-long]{max-height:none}}
 .rk-table-box:has(.rk-table-scroll:focus-visible){outline:2px solid var(--ring);outline-offset:2px}
 .rk-table-scroll:focus-visible{outline:0}
 .rk-table{width:100%;border-collapse:separate;border-spacing:0;font-size:.9375rem;line-height:1.375rem;letter-spacing:.006em}

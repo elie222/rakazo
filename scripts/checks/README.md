@@ -8,15 +8,15 @@ A ratchet lets a rule land before the old code is clean. Each rule freezes today
 
 ### Add a rule
 
-Add two files under `ratchets/`. Nothing else needs editing: rules are discovered from the directory, and the file name is the rule name.
+Add two files under `ratchets/`, in the topic folder that fits (`ui`, `tests`, `state`, `async`) or at its top level. Nothing else needs editing: rules are discovered from the directory and its topic folders, and the file name is the rule name.
 
-`ratchets/<rule-name>.mjs` exports:
+`<rule-name>.mjs` exports:
 
 - `message`: what to do instead, written for whoever just tripped the rule. Name the fix, not only the ban.
 - `include`, and optionally `exclude`: globs over repo-relative paths (`**`, `*`, `?`, `{a,b}`).
 - `pattern`, a RegExp counted per file, or `count(text, path)` for what a regex cannot express. `count` returns its hits as a list of `{ line, text }`, so a failure can point at each one.
 
-`ratchets/<rule-name>.baseline.json` is written by:
+`<rule-name>.baseline.json`, next to it, is written by:
 
 ```
 node scripts/checks/ratchets.mjs --freeze <rule-name>
@@ -26,7 +26,7 @@ Read a sample of the frozen hits before committing, and tighten the pattern unti
 
 ### Clean up
 
-Fixing a violation needs no baseline edit: a count below the baseline passes. To lock in the gains, run:
+A fix must also tighten that rule's baseline, or the freed allowance would let a new violation back in. The check fails on any entry above the current count and names the command:
 
 ```
 node scripts/checks/ratchets.mjs --tighten <rule-name>
@@ -37,6 +37,10 @@ It lowers that rule's counts to the current ones and drops files that are gone o
 ### Raising a baseline
 
 Raising a count or adding a file is a hand edit that review will see. It is fine when the violations only moved: a file was renamed or split, so the total does not grow. Otherwise fix the code, or fix the rule if the hit is a false positive.
+
+## Unreferenced exports
+
+`no-unreferenced-exports.test.mjs` fails when an export in `apps/*` or `packages/*` is named in no other tracked file: delete the code, or drop `export` when only its own file uses it. Its baseline lists today's leftovers as `path:name`; the check also fails on a line that is already fixed, so run `node scripts/checks/no-unreferenced-exports.mjs --tighten` after a cleanup to drop it. Tightening never adds lines; adding one is a hand edit that review will see.
 
 ## Compatibility shims
 

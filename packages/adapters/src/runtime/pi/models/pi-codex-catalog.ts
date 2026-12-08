@@ -2,7 +2,7 @@ import type { OAuthCredential } from "@earendil-works/pi-ai";
 import type { SecretStore } from "@rakazo/adapter-kit";
 import type { ThinkingLevel } from "@rakazo/contracts";
 import { ThinkingLevelSchema } from "@rakazo/contracts";
-import { readResponseWithin } from "@rakazo/core";
+import { isTimeoutError, readResponseWithin } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import type { StoredModelSecret } from "../../../models/model-secret.js";
 import { parseModelSecret } from "../../../models/model-secret.js";
@@ -104,8 +104,7 @@ export async function fetchCodexCatalog(
       signal: AbortSignal.timeout(CODEX_CATALOG_TIMEOUT_MS),
     });
   } catch (error) {
-    const name = error instanceof Error ? error.name : "";
-    return { status: "error", reason: name === "TimeoutError" ? "timeout" : "transport" };
+    return { status: "error", reason: isTimeoutError(error) ? "timeout" : "transport" };
   }
   if (!response.ok) {
     await response.body?.cancel().catch(() => undefined);

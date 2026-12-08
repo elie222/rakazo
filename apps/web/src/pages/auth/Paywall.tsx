@@ -1,6 +1,6 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { BillingStatus, ByokInterval, ByokTier } from "@rakazo/contracts";
-import { paymentOverdue } from "@rakazo/contracts";
+import { billingPortalOffered, paymentOverdue } from "@rakazo/contracts";
 import { formatBillingPrice } from "@rakazo/i18n/billing";
 import { Button } from "@rakazo/ui-web";
 import { Check } from "lucide-react";
@@ -49,13 +49,7 @@ function LegacyPaywallPage({ status, client }: { status: BillingStatus; client: 
   // An overdue subscription resumes from the portal; a new checkout would bill twice.
   const resumable = paymentOverdue(status);
   const showCheckout = status.canManage && !resumable;
-  const showPortal =
-    status.canManage &&
-    status.hasCustomer &&
-    (resumable ||
-      status.state === "past_due" ||
-      status.state === "incomplete" ||
-      status.state === "canceled");
+  const showPortal = billingPortalOffered(status);
 
   async function open(target: "checkout" | "portal") {
     if (pending || signingOut) return;

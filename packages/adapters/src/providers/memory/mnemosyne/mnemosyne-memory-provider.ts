@@ -26,7 +26,7 @@ import {
   rememberMnemosyne,
 } from "./mnemosyne-client.js";
 
-export const MNEMOSYNE_PROVIDER_ID = "mnemosyne";
+const MNEMOSYNE_PROVIDER_ID = "mnemosyne";
 
 /** The longest bank name sent; a longer or unusual id is hashed instead. */
 const MAX_BANK_CHARS = 100;
@@ -67,11 +67,20 @@ function parseConnection(
   };
 }
 
+const defaultClient = {
+  probe: probeMnemosyne,
+  recall: recallMnemosyne,
+  remember: rememberMnemosyne,
+  forget: forgetMnemosyne,
+};
+type MnemosyneClient = typeof defaultClient;
+
 export async function prepareMnemosyneConnection(
   settings: Record<string, string>,
   credentials: Record<string, string>,
   network?: MnemosyneNetwork,
   options?: { allowPrivateEndpoint?: boolean },
+  client: MnemosyneClient = defaultClient,
 ): Promise<{ settings: Record<string, string>; credentials: Record<string, string> }> {
   const classified = await classifySerenityConnectionSettings(settings, network);
   // Reclassification can flip public to private between the API owner check and this probe.
@@ -82,7 +91,7 @@ export async function prepareMnemosyneConnection(
     );
   }
   const connection = parseConnection(classified, credentials);
-  const probe = await probeMnemosyne(connection, undefined, network);
+  const probe = await client.probe(connection, undefined, network);
   if (!probe.ok) throw new Error(probe.error);
   return {
     settings: {
@@ -102,7 +111,10 @@ export function createMnemosyneProvider(
 }
 
 export class MnemosyneMemoryProvider implements SemanticMemoryProvider {
-  constructor(private readonly connection: MnemosyneConnection) {}
+  constructor(
+    private readonly connection: MnemosyneConnection,
+    private readonly client: MnemosyneClient = defaultClient,
+  ) {}
 
   describe() {
     return {
@@ -132,7 +144,7 @@ export class MnemosyneMemoryProvider implements SemanticMemoryProvider {
     const banks = [...own, ...extra];
     const answers = await Promise.all(
       banks.map((bank) =>
-        recallMnemosyne(this.connection, query, bank, request.limit, { signal: context.signal }),
+        this.client.recall(this.connection, query, bank, request.limit, { signal: context.signal }),
       ),
     );
     const failed: Array<{ bank: string; error: string }> = [];
@@ -178,7 +190,7 @@ export class MnemosyneMemoryProvider implements SemanticMemoryProvider {
       request.scope === "shared"
         ? mnemosyneBank("space", context.spaceId)
         : mnemosyneBank("bot", request.botId);
-    return rememberMnemosyne(this.connection, request.content, bank, { signal: context.signal });
+    return this.client.remember(this.connection, request.content, bank, { signal: context.signal });
   }
 
   async purgeHistory(
@@ -202,7 +214,9 @@ export class MnemosyneMemoryProvider implements SemanticMemoryProvider {
       return { ok: false, error: "That memory belongs to another bot, Space or bank." };
     }
     for (const bank of request.entity ? [request.entity] : allowed) {
-      const removed = await forgetMnemosyne(this.connection, id, bank, { signal: context.signal });
+      const removed = await this.client.forget(this.connection, id, bank, {
+        signal: context.signal,
+      });
       if (!removed.ok) return removed;
       if (removed.value.deleted) break;
     }

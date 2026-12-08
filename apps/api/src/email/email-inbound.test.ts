@@ -115,6 +115,7 @@ function setup(
       ),
     },
     space: { findUnique: vi.fn(async () => bot?.space ?? null) },
+    message: { findFirst: vi.fn(async () => null) },
   };
   prisma.$transaction = (run: (tx: unknown) => unknown) => run(prisma);
   const deps: EmailInboundDeps = {

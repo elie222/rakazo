@@ -10,14 +10,14 @@ import {
 } from "../../../memory/mcp-memory-endpoint.js";
 
 const MNEMOSYNE_TIMEOUT_MS = 15_000;
-const MAX_RECALL_LIMIT = 100;
+const MAX_BANK_RECALL = 100;
 
 /** A Mnemosyne MCP server is reached like any streamable-HTTP MCP endpoint; the token may be empty. */
 export type MnemosyneConnectionConfig = SerenityConnectionConfig;
 export type MnemosyneNetwork = SerenityNetworkDependencies;
-export type MnemosyneResult<T> = { ok: true; value: T } | { ok: false; error: string };
+type MnemosyneResult<T> = { ok: true; value: T } | { ok: false; error: string };
 
-export interface MnemosyneHit {
+interface MnemosyneHit {
   id: string;
   content: string;
   score: number;
@@ -107,7 +107,7 @@ export async function recallMnemosyne(
     const payload = await callTool(
       config,
       "mnemosyne_recall",
-      { query, bank, limit: Math.min(Math.max(Math.trunc(limit) || 1, 1), MAX_RECALL_LIMIT) },
+      { query, bank, limit: Math.min(Math.max(Math.trunc(limit) || 1, 1), MAX_BANK_RECALL) },
       options,
     );
     const rows = (payload as { results?: unknown } | undefined)?.results;
