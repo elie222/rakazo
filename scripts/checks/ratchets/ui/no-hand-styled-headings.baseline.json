@@ -22,6 +22,5 @@
   "apps/web/src/pages/shell/bots/agent-import.tsx": 1,
   "apps/web/src/pages/shell/chat/chat-context.tsx": 1,
   "apps/web/src/pages/space/Artifacts.tsx": 2,
-  "apps/web/src/pages/space/Board.tsx": 1,
-  "apps/web/src/pages/space/board-views.tsx": 1
+  "apps/web/src/pages/space/Board.tsx": 1
 }

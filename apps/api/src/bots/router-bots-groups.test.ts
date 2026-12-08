@@ -802,6 +802,7 @@ describe("boards.tickets.list", () => {
         })),
       },
       ticket: { findMany },
+      ticketField: { findMany: vi.fn(async () => []) },
       user: { findUnique: vi.fn(async () => ({ labs: ["board"] })) },
     } as unknown as PrismaClient;
     const deps = { prisma, env: {} } as unknown as RouterDeps;
