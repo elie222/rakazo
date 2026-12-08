@@ -474,14 +474,32 @@ export function matchesArtifactDateFilter(
 }
 
 // Runtimes without locale week data still need the week start of each app language.
-const MONDAY_FIRST_LOCALES = new Set(["de", "es", "fr", "nl", "pl", "ru", "tr", "uk", "zh-CN"]);
+const MONDAY_FIRST_LOCALES = new Set([
+  "de",
+  "es",
+  "fr",
+  "it",
+  "nl",
+  "pl",
+  "ru",
+  "tr",
+  "uk",
+  "vi",
+  "zh-CN",
+]);
+const SATURDAY_FIRST_LOCALES = new Set(["ar"]);
+
+function fallbackFirstDayOfWeek(name: string): number {
+  const base = name.split("-")[0] ?? "";
+  if (SATURDAY_FIRST_LOCALES.has(name) || SATURDAY_FIRST_LOCALES.has(base)) return 6;
+  if (MONDAY_FIRST_LOCALES.has(name) || MONDAY_FIRST_LOCALES.has(base)) return 1;
+  return 0;
+}
 
 /** The day a locale's week starts on, 0 for Sunday. */
 export function firstDayOfWeek(locale: string): number {
   const tag = locale || "en";
-  const mondayFirst = (name: string) =>
-    MONDAY_FIRST_LOCALES.has(name) || MONDAY_FIRST_LOCALES.has(name.split("-")[0] ?? "");
-  if (typeof Intl.Locale !== "function") return mondayFirst(tag) ? 1 : 0;
+  if (typeof Intl.Locale !== "function") return fallbackFirstDayOfWeek(tag);
   const regional = new Intl.Locale(tag) as Intl.Locale & {
     getWeekInfo?: () => { firstDay: number };
     weekInfo?: { firstDay: number };
@@ -489,7 +507,7 @@ export function firstDayOfWeek(locale: string): number {
   const firstDay = (regional.getWeekInfo?.() ?? regional.weekInfo)?.firstDay;
   // Intl uses 7 for Sunday; Date.getDay() uses 0.
   if (firstDay !== undefined) return firstDay % 7;
-  return mondayFirst(regional.baseName) ? 1 : 0;
+  return fallbackFirstDayOfWeek(regional.baseName);
 }
 
 export function inferAttachmentMimeType(

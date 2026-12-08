@@ -86,9 +86,10 @@ export function RecentsDialog({
       setAnchor(today);
     }
   }
-  // Following midnight into a new week or month removes the focused day, so focus the new one.
+  // Following midnight advances selection to today; keep focus on the active day cell.
   useLayoutEffect(() => {
-    if (document.activeElement !== document.body) return;
+    const active = document.activeElement;
+    if (active !== document.body && !active?.matches("[data-recents-body] [data-day]")) return;
     document.querySelector<HTMLElement>('[data-recents-body] [data-day][tabindex="0"]')?.focus();
   }, [today]);
   const counts = useMemo(() => chatsPerDay(activity), [activity]);
@@ -96,6 +97,13 @@ export function RecentsDialog({
     () => new Map(chats.map((chat) => [chatKey(chat.kind, chat.chat.id), chat])),
     [chats],
   );
+
+  const periodStart = (target: Exclude<RecentsView, "list">, day: IsoDay): IsoDay =>
+    target === "week"
+      ? startOfWeek(day, weekStartsOn)
+      : target === "month"
+        ? addMonths(day, 0)
+        : `${day.slice(0, 4)}-01-01`;
 
   const period =
     view === "week"
@@ -107,7 +115,7 @@ export function RecentsDialog({
           previous: t`Previous week`,
           next: t`Next week`,
           shift: (by: number) => addDays(anchor, by * 7),
-          starts: (day: IsoDay) => startOfWeek(day, weekStartsOn),
+          starts: (day: IsoDay) => periodStart("week", day),
         }
       : view === "month"
         ? {
@@ -115,7 +123,7 @@ export function RecentsDialog({
             previous: t`Previous month`,
             next: t`Next month`,
             shift: (by: number) => addMonths(anchor, by),
-            starts: (day: IsoDay) => addMonths(day, 0),
+            starts: (day: IsoDay) => periodStart("month", day),
           }
         : view === "year"
           ? {
@@ -123,7 +131,7 @@ export function RecentsDialog({
               previous: t`Previous year`,
               next: t`Next year`,
               shift: (by: number) => addMonths(anchor, by * 12),
-              starts: (day: IsoDay) => `${day.slice(0, 4)}-01-01`,
+              starts: (day: IsoDay) => periodStart("year", day),
             }
           : null;
 
@@ -174,11 +182,12 @@ export function RecentsDialog({
               if (!isRecentsView(next ?? null) || next === view) return;
               onViewChange(next as RecentsView);
               if (next === "month" || next === "week") {
-                const starts = (day: IsoDay) =>
-                  next === "month" ? addMonths(day, 0) : startOfWeek(day, weekStartsOn);
                 const focus = selected ?? anchor;
                 setAnchor(focus);
-                setSelected(selected ?? (starts(focus) === starts(today) ? today : null));
+                setSelected(
+                  selected ??
+                    (periodStart(next, focus) === periodStart(next, today) ? today : null),
+                );
               }
             }}
           >

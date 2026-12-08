@@ -1,6 +1,7 @@
 import type { Bot, Group, Space } from "@rakazo/contracts";
-import { useMemo } from "react";
+import { useEffect, useMemo } from "react";
 import type { RecentsView } from "../../../lib/preferences/recents-view";
+import { recentsViewPreference } from "../../../lib/preferences/recents-view";
 import type { RecentsChat } from "./recents-data";
 import { recentsChats, recentsRoster, rosterActivity } from "./recents-data";
 import { RecentsDialog } from "./recents-dialog";
@@ -33,6 +34,9 @@ export function RecentsOverlay({
     () => new Map(spaces.map((space) => [space.id, space.name])),
     [spaces],
   );
+  useEffect(() => {
+    recentsViewPreference.set(view);
+  }, [view]);
   const activity = useMemo(() => rosterActivity(chats), [chats]);
   return (
     <RecentsDialog

@@ -40,6 +40,7 @@ function bot(id: string, name: string, color: string, weight: number): Bot & { w
     color,
     notifyOnFinish: true,
     pinned: false,
+    conversationMode: "shared",
     sectionId: null,
     archivedAt: null,
     unread: false,

@@ -868,6 +868,9 @@ describe("firstDayOfWeek", () => {
     try {
       expect(firstDayOfWeek("uk")).toBe(1);
       expect(firstDayOfWeek("uk-UA")).toBe(1);
+      expect(firstDayOfWeek("it")).toBe(1);
+      expect(firstDayOfWeek("vi")).toBe(1);
+      expect(firstDayOfWeek("ar")).toBe(6);
     } finally {
       Object.defineProperty(Intl, "Locale", { value: Locale, configurable: true });
     }

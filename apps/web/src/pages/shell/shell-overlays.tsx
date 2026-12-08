@@ -5,7 +5,6 @@ import type { RefObject } from "react";
 import { lazyOverlay } from "../../components/ErrorBoundary";
 import { setLabs } from "../../lib/bootstrap";
 import { invalidateVoiceConsent } from "../../lib/calls/voice-consent";
-import { recentsViewPreference } from "../../lib/preferences/recents-view";
 import type { SpaceQueries } from "../../lib/query/query";
 import { queryClient } from "../../lib/query/query";
 import type { createSpaceRpc, RpcClient } from "../../lib/query/rpc";
@@ -119,10 +118,7 @@ export function AppOverlays({
           groups={recents.groups}
           spaces={recents.spaces}
           openSpaceId={recents.openSpaceId}
-          onViewChange={(view) => {
-            recentsViewPreference.set(view);
-            setOverlay({ kind: "recents", view });
-          }}
+          onViewChange={(view) => setOverlay({ kind: "recents", view })}
           onOpenChat={({ kind, chat }) => {
             setOverlay(null);
             recents.openSpaceChat(
