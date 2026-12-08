@@ -186,7 +186,17 @@ export class DeploymentMessagingSettings {
 
   async loadAll(): Promise<Map<string, LoadedDeploymentMessaging>> {
     const entries = await Promise.all(
-      this.providers().map(async (provider) => [provider, await this.load(provider)] as const),
+      this.providers().map(async (provider) => {
+        try {
+          return [provider, await this.load(provider)] as const;
+        } catch (error) {
+          getLogger().warn("deployment messaging configuration load failed", {
+            provider,
+            reason: error instanceof Error ? error.name : typeof error,
+          });
+          return [provider, { state: "absent" as const }] as const;
+        }
+      }),
     );
     return new Map(entries);
   }
