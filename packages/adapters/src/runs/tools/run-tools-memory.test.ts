@@ -333,6 +333,15 @@ describe("remembering in another private memory document", () => {
     await expect(result).resolves.toMatchObject({ entries: ["Garden tulip notes"] });
   });
 
+  it("hides a value ending in a carriage return that memory stores before a line break", async () => {
+    const { result } = remember(
+      { operations: [{ action: "remove", old_text: "pin details" }] },
+      [{ path: "MEMORY.md", content: "pin 55-81-09\r\nKeep.\n", revision: 1 }],
+      ["55-81-09\r"],
+    );
+    await expect(result).resolves.toMatchObject({ entries: ["pin [redacted]"] });
+  });
+
   it("refuses to edit the archive, which only people see", async () => {
     const { memory, result } = remember(
       { path: "ARCHIVE.md", operations: [{ action: "add", content: "Likes tea" }] },

@@ -178,8 +178,11 @@ function hideLines(secrets: string[], lines: string[]): string[] {
  * batch is not saved and the stored value is intact.
  */
 function errorLines(ctx: RunContext, stored: string): (lines: string[]) => string[] {
-  // editMemory joins lines with "\n", so a value saved with "\r\n" is matched in that form too.
-  const secrets = [...ctx.secrets, ...ctx.secrets.map((secret) => secret.replace(/\r\n/g, "\n"))];
+  // editMemory drops the "\r" of each "\r\n", so a value is matched in that form too.
+  const secrets = [
+    ...ctx.secrets,
+    ...ctx.secrets.map((secret) => secret.replace(/\r(?=\n|$)/g, "")),
+  ];
   const storedLines = stored.replace(/\r\n/g, "\n").split("\n");
   return (lines) => {
     const shown = hideLines(secrets, lines);
