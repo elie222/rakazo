@@ -971,6 +971,7 @@ describe("MCP OAuth prepared persistence", () => {
         id: "server",
         endpoint: "https://mcp.example.test/mcp",
         secretId: initial.id,
+        revision: 1,
         spaceId: "space",
         userId: "user",
       });
