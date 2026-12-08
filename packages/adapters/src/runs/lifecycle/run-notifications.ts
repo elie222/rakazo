@@ -320,8 +320,8 @@ export async function notifyMemorySuggestion(
         spaceId: input.spaceId,
         recipients: [userId],
         message: {
-          // Reviewers are the only ones who can approve it, so a mute must not hide the request.
-          kind: "help",
+          // News that waits in the reviewer's chat: their snooze or mute holds it.
+          kind: "completion",
           title: displayName(bot.name, "Bot"),
           body: completionNotificationPreview(memorySuggestionNotice(input.content)),
           botId: bot.id,
