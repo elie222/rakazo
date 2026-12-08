@@ -293,6 +293,18 @@ export const McpServerConfigInput = z.discriminatedUnion("transport", [
 ]);
 export type McpServerConfigInput = z.infer<typeof McpServerConfigInput>;
 
+/** Another account at a remote server's address, signed in with its own OAuth client. */
+export const McpServerAccountInput = z.object({
+  /** The server to add an account to. */
+  id: Id,
+  /** What tells this account apart, e.g. "Work". */
+  name: z.string().trim().min(1).max(60),
+  /** The account's own headers, e.g. its API key; the parent's are never copied. */
+  headers: McpHeadersSchema.default({}),
+  oauthClient: McpOAuthClientInput,
+});
+export type McpServerAccountInput = z.infer<typeof McpServerAccountInput>;
+
 /**
  * Last observed launch/discovery outcome of an MCP server. `installing` covers a stdio
  * package being prepared; `unknown` means nothing has tried to reach the server yet.
@@ -333,6 +345,8 @@ export const McpServerSchema = z.object({
   oauthAuthorizationServer: z.string().nullable().optional(),
   /** The canonical OAuth callback URL this deployment accepts for pre-registered clients. */
   oauthRedirectUri: z.string().url().optional(),
+  /** The server this one is another account of: same address, its own sign-in. */
+  accountOfId: Id.nullable().optional(),
   health: McpServerHealthSchema,
   enabled: z.boolean(),
   /** Keep this server's tool results whole instead of cutting them to fit context. */

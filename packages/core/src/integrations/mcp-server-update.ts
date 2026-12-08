@@ -1,4 +1,4 @@
-import type { McpServer, McpServerConfigInput } from "@rakazo/contracts";
+import type { McpServer, McpServerAccountInput, McpServerConfigInput } from "@rakazo/contracts";
 
 /**
  * The save rules web and mobile share for a remote MCP server's form. A form edits one header,
@@ -97,6 +97,56 @@ export function mcpOAuthClientInput(
       authorizationServer === (input.stored?.oauthAuthorizationServer ?? ""));
   if (unchanged) return undefined;
   return authorizationServer === undefined ? client : { ...client, authorizationServer };
+}
+
+/** Whether the member can add another account to `server` from `spaceId`: it needs an address to
+ * sign in at and a client of the member's own, and is added in the server's own Space so the two
+ * move together. A plugin's server comes and goes with the plugin, so it takes none. An older API
+ * leaves `manageable` out for the member's own servers. */
+export function mcpServerTakesAccounts(
+  server: McpServer,
+  spaceId: string | null | undefined,
+): boolean {
+  return (
+    server.spaceId === spaceId &&
+    server.manageable !== false &&
+    !server.organization &&
+    !server.accountOfId &&
+    !server.installId &&
+    server.transport !== "stdio"
+  );
+}
+
+type McpServerAccountDraft = {
+  name: string;
+  headerName: string;
+  headerValue: string;
+  oauthClientId: string;
+  oauthClientSecret: string;
+  oauthScope: string;
+  oauthParams: string;
+};
+
+/** Adds another account to `serverId` with its own header and optional OAuth client. */
+export function mcpServerAccountInput(
+  serverId: string,
+  draft: McpServerAccountDraft,
+): McpServerAccountInput {
+  return {
+    id: serverId,
+    name: draft.name.trim(),
+    headers: mcpServerHeaders({
+      storedKeys: [],
+      name: draft.headerName,
+      value: draft.headerValue,
+    }),
+    oauthClient: mcpOAuthClientInput({
+      clientId: draft.oauthClientId,
+      clientSecret: draft.oauthClientSecret,
+      scope: draft.oauthScope,
+      params: draft.oauthParams,
+    }),
+  };
 }
 
 /** What the edit screen can change on a remote server; secrets start blank and blank keeps them. */
