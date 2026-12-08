@@ -258,20 +258,26 @@ export const memoryTools: ToolHandlers = {
     ]);
     // Redact complete documents before formatting/truncating so clipping cannot split a secret.
     const redactDoc = (content: string) => redactSecrets(content, ctx.secrets);
-    const result = readMemoryArchiveEntries(
-      [
-        ...(memberArchive.documents[0]
-          ? [{ scope: "member" as const, content: redactDoc(memberArchive.documents[0].content) }]
-          : []),
-        ...(botArchive.documents[0]
-          ? [{ scope: "bot" as const, content: redactDoc(botArchive.documents[0].content) }]
-          : []),
-        ...(sharedArchive.documents[0]
-          ? [{ scope: "user" as const, content: redactDoc(sharedArchive.documents[0].content) }]
-          : []),
-      ],
-      query,
-    );
+    const docs = [
+      ...(memberArchive.documents[0]
+        ? [{ scope: "member" as const, content: redactDoc(memberArchive.documents[0].content) }]
+        : []),
+      ...(botArchive.documents[0]
+        ? [{ scope: "bot" as const, content: redactDoc(botArchive.documents[0].content) }]
+        : []),
+      ...(sharedArchive.documents[0]
+        ? [{ scope: "user" as const, content: redactDoc(sharedArchive.documents[0].content) }]
+        : []),
+    ];
+    let result = readMemoryArchiveEntries(docs, query);
+    // Keep the serialized JSON (including escaping and envelope) within the runtime's response budget.
+    for (
+      let cap = 6_000;
+      Buffer.byteLength(JSON.stringify(result), "utf8") > 10_000 && cap >= 1_000;
+      cap = Math.floor(cap / 2)
+    ) {
+      result = readMemoryArchiveEntries(docs, query, cap);
+    }
     return call.finish(redactConnectorPayload(result, ctx.secrets));
   },
   /**

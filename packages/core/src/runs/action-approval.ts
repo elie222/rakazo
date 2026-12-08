@@ -325,7 +325,6 @@ const OWN_STATE_RESULT_TOOLS = new Set([
   "list_secrets",
   "message_user",
   "read_history",
-  "read_memory_archive",
   "recall_memory",
   "reflect_memory",
   "remember",

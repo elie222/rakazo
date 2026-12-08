@@ -290,7 +290,10 @@ export function readMemoryArchiveEntries(
     let heading = "";
     for (const rawLine of doc.content.replace(/\r\n/g, "\n").split("\n")) {
       const line = rawLine.trim();
-      if (!line) continue;
+      if (!line) {
+        heading = "";
+        continue;
+      }
       if (MARKDOWN_HEADING.test(line)) {
         heading = line;
         continue;
