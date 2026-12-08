@@ -134,6 +134,18 @@ function hideProtected(ctx: RunContext, result: unknown): unknown {
   return redactConnectorPayload(result, ctx.secrets);
 }
 
+/**
+ * The prompt hides a multi-line value whole, but an edit error lists memory line by line, so each
+ * line of such a value is hidden too, even one with spaces that redaction alone would leave.
+ */
+function hideProtectedEntries(ctx: RunContext, result: unknown): unknown {
+  const lines = ctx.secrets
+    .filter((secret) => /[\r\n]/.test(secret))
+    .flatMap((secret) => secret.split(/\r\n?|\n/).map((line) => line.trim()))
+    .filter((line) => /[\p{L}\p{N}]/u.test(line));
+  return redactConnectorPayload(result, [...ctx.secrets, ...lines]);
+}
+
 /** Memory documents, semantic memory and thread history. */
 export const memoryTools: ToolHandlers = {
   async remember(ctx, call) {
@@ -182,7 +194,7 @@ export const memoryTools: ToolHandlers = {
       const existing = snapshot.documents[0];
       const path = existing?.path ?? MEMORY_INDEX_PATH;
       const edit = editMemory(existing?.content ?? "", operations);
-      if ("error" in edit) return call.finish(hideProtected(ctx, edit));
+      if ("error" in edit) return call.finish(hideProtectedEntries(ctx, edit));
       const { content, alreadySaved } = edit;
       // Compared after hiding protected values, as the memory prompt shows them, so no part of
       // one can come back as dropped wording.
@@ -317,10 +329,11 @@ export const memoryTools: ToolHandlers = {
       context,
     );
     if (!response.ok) return response;
-    const text = response.value.trim();
+    // Hidden before trimming, so a value with edge whitespace is still matched whole.
+    const text = redactSecrets(response.value, ctx.secrets).trim();
     // Reflection is provider-generated prose; it cannot attest that its answer is clean.
     if (text) await markReadOutsideContent(ctx, text);
-    return hideProtected(ctx, { ok: true, value: text || "No relevant memories." });
+    return { ok: true, value: text || "No relevant memories." };
   },
   search_history: readHistoryTool,
   read_history: readHistoryTool,

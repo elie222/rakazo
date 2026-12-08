@@ -211,6 +211,17 @@ describe("remembering in another private memory document", () => {
     expect(entries).toEqual(["Billing token [redacted] for Northwind."]);
   });
 
+  it("hides each line of a multi-line protected value in the entries an edit error lists", async () => {
+    const secret = '{\n  "client_email": "svc@example.test",\n  "key_id": "k 4471"\n}';
+    const { result } = remember(
+      { operations: [{ action: "remove", old_text: "client key note" }] },
+      [{ path: "MEMORY.md", content: `Credential:\n${secret}\nKeep.\n`, revision: 1 }],
+      [secret],
+    );
+    const { entries } = (await result) as { entries: string[] };
+    expect(entries.join("\n")).not.toMatch(/svc@example|4471/);
+  });
+
   it("refuses to edit the archive, which only people see", async () => {
     const { memory, result } = remember(
       { path: "ARCHIVE.md", operations: [{ action: "add", content: "Likes tea" }] },
@@ -531,8 +542,8 @@ describe("shared memory from a private chat", () => {
 
 describe("semantic memory answers", () => {
   const secret = "cred-7731";
-  const context = (semantic: Record<string, unknown>) => ({
-    secrets: [secret],
+  const context = (semantic: Record<string, unknown>, secrets = [secret]) => ({
+    secrets,
     bot: { id: "bot-1" },
     thread: { id: "thread-1", historyCompactedUpToSeq: null },
     context: {},
@@ -562,5 +573,14 @@ describe("semantic memory answers", () => {
       { args: { query: "billing" } } as never,
     );
     expect(result).toEqual({ ok: true, value: "The token is [redacted]." });
+  });
+
+  it("hides a protected value at the edge of a reflected answer", async () => {
+    const reflect = vi.fn(async () => ({ ok: true, value: "The token is\ntok-88\n" }));
+    const result = await memoryTools.reflect_memory!(
+      context({ reflect }, ["\ntok-88\n"]) as never,
+      { args: { query: "billing" } } as never,
+    );
+    expect(result).toEqual({ ok: true, value: "The token is[redacted]" });
   });
 });
