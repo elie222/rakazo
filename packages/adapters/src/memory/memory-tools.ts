@@ -51,7 +51,7 @@ export type MemoryEdit =
   | { error: string; entries: string[] };
 type EntryRange = { start: number; end: number };
 /** How a document's lines read where an error lists them, one shown line for each line. */
-export type ShowLines = (lines: string[]) => string[];
+type ShowLines = (lines: string[]) => string[];
 
 /**
  * Applies every operation in order, or none: one that fails leaves memory as it was.
