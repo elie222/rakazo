@@ -14,6 +14,7 @@ import {
   approvalPausedToolResult,
   internalAgentToolResult,
 } from "../../approvals/approval-effect.js";
+import { antigravityAgent } from "../../providers/agent-cli/antigravity/antigravity-agent.js";
 import { buildApprovalContinuation } from "../../runs/lifecycle/run-effects.js";
 import type { AcpAgentDescriptor } from "./acp-agent.js";
 import { acpAgentRuntime } from "./acp-runtime.js";
@@ -376,6 +377,24 @@ describe("acpAgentRuntime", () => {
     expect(error).toBeUndefined();
     expect(JSON.parse(text)).toEqual({
       outcome: { outcome: "selected", optionId: "once" },
+    });
+  });
+
+  it("normalizes prefixed permission titles via reportedToolName and skips malformed options", async () => {
+    const runtime = acpAgentRuntime(
+      fallback,
+      descriptor({
+        toolCallName: antigravityAgent.toolCallName,
+        reportedToolName: antigravityAgent.reportedToolName,
+      }),
+      { accessCheck: allowed },
+    );
+
+    const { text, error } = await collect(runtime, request({ prompt: "own-permission-prefixed" }));
+
+    expect(error).toBeUndefined();
+    expect(JSON.parse(text)).toEqual({
+      outcome: { outcome: "selected", optionId: "always" },
     });
   });
 

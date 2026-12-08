@@ -392,12 +392,17 @@ async function runAcpTurn(
                   : undefined;
             if (reqName && ownToolCalls.has(reqName)) {
               const options = Array.isArray(params.options)
-                ? (params.options as Array<Record<string, unknown>>)
+                ? params.options.filter(
+                    (option): option is { kind?: unknown; optionId: string } =>
+                      typeof option === "object" &&
+                      option !== null &&
+                      typeof (option as Record<string, unknown>).optionId === "string",
+                  )
                 : [];
               const allow =
                 options.find((option) => option.kind === "allow_once") ??
                 options.find((option) => option.kind === "allow_always");
-              if (allow && typeof allow.optionId === "string") {
+              if (allow) {
                 return { outcome: { outcome: "selected", optionId: allow.optionId } };
               }
             }
