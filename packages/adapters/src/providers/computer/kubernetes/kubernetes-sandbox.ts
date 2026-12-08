@@ -16,6 +16,7 @@ import type {
   PageBrowserCommand,
   PageBrowserResult,
 } from "@rakazo/adapter-kit";
+import { SandboxUnresponsiveError } from "@rakazo/adapter-kit";
 import { COMPUTER_CACHE_ENV } from "@rakazo/core/node/desktop-runtime";
 import { bestEffort } from "@rakazo/logging";
 import type { RawExecEvent } from "../../../computers/sandbox/exec-computer.js";
@@ -635,6 +636,7 @@ export class KubernetesSandboxProvider extends ImageComputerSandbox {
     // Abort, timeout and failure have already ended the channel and do not wait here.
     let terminalCode: number | undefined;
     let terminalIsStatus = false;
+    let closedEarly: ExecClosedEarlyError | undefined;
     const finishWhenFlushed = (code: number, fromStatus: boolean) => {
       if (channel.done) return;
       if (terminalCode !== undefined) {
@@ -652,7 +654,10 @@ export class KubernetesSandboxProvider extends ImageComputerSandbox {
         if (!stream.destroyed && !stream.writableEnded) stream.end();
       }
       void Promise.all(streams.map((stream) => whenStreamRead(stream))).then(() => {
-        if (!channel.done && terminalCode !== undefined) channel.finish(terminalCode);
+        if (channel.done || terminalCode === undefined) return;
+        // A status that arrives after the close still decides the result.
+        if (!terminalIsStatus && closedEarly) fail(closedEarly);
+        else channel.finish(terminalCode);
       });
     };
     // A failing input stream (for example a workspace iterator that throws)
@@ -688,15 +693,11 @@ export class KubernetesSandboxProvider extends ImageComputerSandbox {
               }
               // Frames can arrive before `exec` resolves. Catch up if they already filled the queue.
               if (channel.stdoutPaused) connected.pause();
+              // The command's result is unknown, so this is not exit code 1: execFailure decides
+              // whether the computer is gone or the connection was cut on a live pod.
               connected.onclose = (event) => {
                 if (channel.done || terminalCode !== undefined) return;
-                if (stderr && !stderr.destroyed && !stderr.writableEnded) {
-                  const code = event?.code === undefined ? "" : ` (close code ${event.code})`;
-                  const reason = event?.reason ? `: ${event.reason}` : "";
-                  stderr.write(
-                    `Kubernetes exec connection closed before the command reported a status${code}${reason}\n`,
-                  );
-                }
+                closedEarly = new ExecClosedEarlyError(event?.code, event?.reason);
                 finishWhenFlushed(1, false);
               };
               connected.onerror = (event) => fail(execSocketError(event));
@@ -711,20 +712,7 @@ export class KubernetesSandboxProvider extends ImageComputerSandbox {
       }
       yield* channel.drain();
       const { failure } = channel;
-      if (failure) {
-        if (failure instanceof Error && /Unexpected server response: 404\b/.test(failure.message)) {
-          let pod: V1Pod | undefined;
-          try {
-            pod = await this.readPod(this.podId(computer), signal);
-          } catch {
-            throw failure;
-          }
-          if (!pod || isTerminalPod(pod) || pod.metadata?.deletionTimestamp) {
-            throw computerGoneError("Kubernetes", this.podId(computer), failure);
-          }
-        }
-        throw failure;
-      }
+      if (failure) throw await this.execFailure(computer, failure, signal);
     } finally {
       releaseStdin?.();
       channel.close();
@@ -735,6 +723,62 @@ export class KubernetesSandboxProvider extends ImageComputerSandbox {
       stderr?.destroy();
     }
   }
+
+  /**
+   * A pod that is missing, finished, deleting, or whose computer container exited is gone, so
+   * the caller replaces it. On a live pod, a refused upgrade (5xx) or a cut connection is an
+   * outage: background work such as a sleep or home save waits and tries again.
+   */
+  private async execFailure(
+    computer: ComputerRef,
+    failure: unknown,
+    signal: AbortSignal,
+  ): Promise<unknown> {
+    const status = execRefusalStatus(failure);
+    const outage =
+      failure instanceof ExecClosedEarlyError || (status !== undefined && status >= 500);
+    if (status !== 404 && !outage) return failure;
+    let pod: V1Pod | undefined;
+    try {
+      pod = await this.readPod(this.podId(computer), signal);
+    } catch {
+      return outage ? unresponsive(failure) : failure;
+    }
+    if (!pod || isTerminalPod(pod) || pod.metadata?.deletionTimestamp || containerExited(pod)) {
+      return computerGoneError("Kubernetes", this.podId(computer), failure);
+    }
+    return outage ? unresponsive(failure) : failure;
+  }
+}
+
+/** The exec connection closed before the command reported a status. */
+class ExecClosedEarlyError extends Error {
+  constructor(code: number | undefined, reason: string | undefined) {
+    const closed = code === undefined ? "" : ` (close code ${code})`;
+    super(
+      `Kubernetes exec connection closed before the command reported a status${closed}${reason ? `: ${reason}` : ""}`,
+    );
+    this.name = "ExecClosedEarlyError";
+  }
+}
+
+/** The HTTP status the API server refused the exec upgrade with. */
+function execRefusalStatus(failure: unknown): number | undefined {
+  if (!(failure instanceof Error)) return undefined;
+  const match = /^Unexpected server response: (\d{3})\b/.exec(failure.message);
+  return match ? Number(match[1]) : undefined;
+}
+
+/** Keeps the transport's message so logs read the same. */
+function unresponsive(failure: unknown): SandboxUnresponsiveError {
+  const message = failure instanceof Error ? failure.message : "Kubernetes exec failed";
+  return new SandboxUnresponsiveError(message, { cause: failure });
+}
+
+/** Pods run with restartPolicy Never, so an exited computer container never runs again. */
+function containerExited(pod: V1Pod): boolean {
+  const container = pod.status?.containerStatuses?.find((entry) => entry.name === CONTAINER_NAME);
+  return container?.state?.terminated !== undefined;
 }
 
 /** A socket reports failure with an event whose fields are not enumerable, so it logs as `{}`. */
