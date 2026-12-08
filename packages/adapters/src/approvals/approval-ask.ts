@@ -25,6 +25,7 @@ import {
   USER_COMPUTER_SCREEN_TOOLS,
   userComputerAppName,
 } from "../computers/host/user-computer-tools.js";
+import { MAX_SKILL_CONTENT_CHARS } from "../tools/skill-tools.js";
 
 export const MAX_APPROVAL_SUMMARY_LENGTH = 500;
 export const MAX_APPROVAL_DETAIL_LENGTH = 4_000;
@@ -52,6 +53,10 @@ export function approvalDetailLength(toolName: string): number {
   if (toolName === "set_child_instructions")
     return BOT_INSTRUCTIONS_MAX_LENGTH + MAX_APPROVAL_SUMMARY_LENGTH;
   if (toolName === "update_bot") return TEAM_CHAT_RULES_MAX_LENGTH + MAX_APPROVAL_DETAIL_LENGTH;
+  // A saved memory or skill is approved with all the text it will persist, plus room for the
+  // other fields and for redaction markers longer than what they replace.
+  if (isSavedContextWriteTool(toolName))
+    return MAX_SKILL_CONTENT_CHARS + MAX_APPROVAL_DETAIL_LENGTH;
   return MAX_APPROVAL_DETAIL_LENGTH;
 }
 
@@ -255,12 +260,9 @@ export function buildApprovalAskBlock(
     secrets,
     scopePreview,
   );
-  const redacted = detail && redactSecrets(detail, secrets);
-  // A saved memory or skill is approved with all the text it will persist; its tool bounds it.
-  const safeDetail =
-    redacted && !isSavedContextWriteTool(toolName)
-      ? truncate(redacted, approvalDetailLength(toolName))
-      : redacted || undefined;
+  const safeDetail = detail
+    ? truncate(redactSecrets(detail, secrets), approvalDetailLength(toolName))
+    : undefined;
   const fullScopeShown = !scopePreview || safeDetail?.startsWith(scopePreview);
   return {
     kind: "ask",

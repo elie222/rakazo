@@ -30,7 +30,7 @@ export const SKILL_TOOL_NAMES = new Set([
 ]);
 
 /** Match CreateAgentSkillInput / UpdateAgentSkillInput / parseSkillMd bounds. */
-const MAX_SKILL_CONTENT_CHARS = 100_000;
+export const MAX_SKILL_CONTENT_CHARS = 100_000;
 const MAX_SKILL_NAME_CHARS = 80;
 const MAX_SKILL_DESCRIPTION_CHARS = 2000;
 
@@ -250,7 +250,7 @@ async function findOwnedSkill(prisma: PrismaClient, owner: SkillOwner, input: Sk
   return matchSkill(await listVisibleSkillRecords(prisma, owner), input);
 }
 
-/** An update chosen by id names its skill on the approval card, so the owner sees the target. */
+/** Names the skill an update chooses by id, so its approval card shows the target. */
 export async function withSkillTargetName(
   prisma: PrismaClient,
   owner: SkillOwner,

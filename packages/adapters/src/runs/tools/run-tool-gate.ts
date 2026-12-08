@@ -63,6 +63,7 @@ import { scheduleRunSecretsExpiry } from "../../secrets/run-secrets-expiry.js";
 import { RAKAZO_DOCS_URLS } from "../../tools/builtin-skills.prompt.js";
 import { CATALOG_LOAD, CATALOG_SEARCH } from "../../tools/lazy-tool-catalog.js";
 import { watchFromTool } from "../../tools/schedule-tools.js";
+import { withSkillTargetName } from "../../tools/skill-tools.js";
 import type { RunContext } from "../assembly/run-context.js";
 import {
   isRunTainted,
@@ -929,6 +930,13 @@ async function showApprovalCard(ctx: RunContext, call: ToolCall, card: ApprovalC
   await ctx.computer.checkpoint.flush();
   await persistTurnCheckpoint(ctx, executionId);
   await ctx.settleRunningHelpers();
+  // Only the card names an id-only skill update's target: the effect key hashes the call as made.
+  const cardArgs =
+    name === "update_bot" && "previousInstructions" in args
+      ? { ...args, botId: bot.id }
+      : name === "skill_update"
+        ? await withSkillTargetName(deps.prisma, run, args)
+        : args;
   const paused = await deps.events.pauseRunForInput({
     spaceId: run.spaceId,
     threadId: run.threadId,
@@ -945,15 +953,7 @@ async function showApprovalCard(ctx: RunContext, call: ToolCall, card: ApprovalC
         effectId: applied!.effect.id,
       });
     },
-    blocks: [
-      buildApprovalAskBlock(
-        applied!.effect.id,
-        name,
-        name === "update_bot" && "previousInstructions" in args ? { ...args, botId: bot.id } : args,
-        ctx.secrets,
-        card,
-      ),
-    ],
+    blocks: [buildApprovalAskBlock(applied!.effect.id, name, cardArgs, ctx.secrets, card)],
   });
   // pauseRunForInput returning false after a successful renew means the run row no
   // longer matches this worker. Exiting via pauseForApproval() would leave the run
