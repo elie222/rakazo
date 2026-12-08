@@ -292,7 +292,8 @@ pnpm test:evals --live --provider claude-code --model claude-opus-5-5 \
 
 The CLI defaults to one trial per case and strategy. Use `--trials` with a higher
 count when investigating an intermittent failure or measuring variability.
-Without `--strategy`, every suite runs the product's own context strategy. A
+Without `--strategy`, every suite runs as `product`: no strategy override, so the
+runtime picks one per connection as production does. A
 case whose history is compacted first always runs under `current`, the only
 strategy that compacts, including in a comparison of other strategies.
 

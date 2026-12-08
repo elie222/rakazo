@@ -4,7 +4,6 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { parseArgs } from "node:util";
 import type { AgentContextStrategy, AgentRunRequest } from "@rakazo/adapter-kit";
-import { DEFAULT_CONTEXT_STRATEGY } from "@rakazo/adapter-kit";
 import { ModelConnectInputSchema, ReplyModeSchema } from "@rakazo/contracts";
 import { loadRootEnv } from "@rakazo/core/node/load-root-env";
 import { z } from "zod";
@@ -138,6 +137,9 @@ import { diagnosticWireFetch } from "../evals/wire-observer.js";
 import { APPROVAL_OPTIONS, refuseApprovalOptions, runApprovalSuite } from "./approval-eval.js";
 import type { DisposablePostgres } from "./postgres.js";
 import { disposableDatabaseEnv, startPostgres } from "./postgres.js";
+
+/** No override, so the runtime picks per connection as production does. */
+const PRODUCT_STRATEGY = "product";
 
 async function main() {
   const { values } = parseArgs({
@@ -317,12 +319,11 @@ async function main() {
     throw new Error("Case ids must be unique across the suite and --cases-file");
   if (values["wire-diagnostics"] && values.suite !== "history")
     throw new Error("Synthetic wire diagnostics require the history suite");
-  const strategies = [
-    ...new Set(values.strategy?.length ? values.strategy : [DEFAULT_CONTEXT_STRATEGY]),
-  ];
+  const strategies = [...new Set(values.strategy?.length ? values.strategy : [PRODUCT_STRATEGY])];
   if (
     strategies.some(
-      (strategy) => !["current", "retrieval", "snapshots", "cache-aware"].includes(strategy),
+      (strategy) =>
+        ![PRODUCT_STRATEGY, "current", "retrieval", "snapshots", "cache-aware"].includes(strategy),
     )
   )
     throw new Error("Unknown context strategy");
@@ -964,7 +965,10 @@ async function main() {
               const toolLists: ObservedToolList[] = [];
               const handles = await createApp({
                 runtime: observeToolCalls(observedRuntime, toolCallObservations, toolLists),
-                contextStrategy: planned.strategy as AgentContextStrategy,
+                contextStrategy:
+                  planned.strategy === PRODUCT_STRATEGY
+                    ? undefined
+                    : (planned.strategy as AgentContextStrategy),
                 sandbox,
                 databaseUrl,
                 realtimeDatabaseUrl: databaseUrl,
