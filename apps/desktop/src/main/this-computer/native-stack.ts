@@ -53,6 +53,7 @@ import {
 
 import type { ServiceSpec, SpawnProcess } from "./native-stack-processes.js";
 import { Service, spawnProcess } from "./native-stack-processes.js";
+import { resolveNativePhoneAccessEnv } from "./phone-access.js";
 
 /** Phases between `up-start` and a stop or failure, while the stack runs or restarts. */
 const ACTIVE_PHASES = new Set<DesktopLocalStackPhase>(["starting", "waiting-healthy", "ready"]);
@@ -146,6 +147,7 @@ export interface NativeStackDeps extends StackAliasDeps {
   databaseAnswers?: (port: number, signal: AbortSignal) => Promise<void>;
   portFree?: (port: number) => Promise<boolean>;
   allocatePort?: () => Promise<number>;
+  detectLanIp?: () => string | null;
   healthTimeoutMs?: number;
   installers?: Partial<{
     server: (
@@ -527,12 +529,14 @@ export class NativeStackController extends StackLifecycle {
     if (chosenWeb !== webPort) this.currentWebUrl = `http://127.0.0.1:${chosenWeb}`;
     await writePrivateFile(this.dir(STACK_WEB_URL_FILE), this.currentWebUrl);
 
+    const phoneNet = await resolveNativePhoneAccessEnv(this.deps, this.currentWebUrl, stackEnv);
     const computerImage = `${stackEnv.get("RAKAZO_COMPUTER_IMAGE") || COMPUTER_IMAGE}:${this.deps.imageTag}`;
     const appEnv = this.appEnv(stackEnv, {
       DATABASE_URL: databaseUrl,
       LOCAL_VM_CLI: runtime.cli,
       LOCAL_VM_COMPUTER_IMAGE: computerImage,
       RAKAZO_DESKTOP_STACK_TOKEN: stackToken,
+      ...phoneNet.apiEnv,
     });
     const entry = (name: keyof ServerManifest["entrypoints"]) =>
       path.join(server.dir, server.manifest.entrypoints[name]);
@@ -565,7 +569,7 @@ export class NativeStackController extends StackLifecycle {
       ),
       API_PROXY_TARGET: `http://127.0.0.1:${ports.api}`,
       SCREEN_PROXY_SECRET: stackEnv.get("SCREEN_PROXY_SECRET") ?? "",
-      WEB_HOST: "127.0.0.1",
+      ...phoneNet.webEnv,
       WEB_PORT: String(chosenWeb),
       RAKAZO_DESKTOP_STACK_TOKEN: stackToken,
       RAKAZO_IMAGE_TAG: this.deps.imageTag,

@@ -72,6 +72,7 @@ import type { mcpOAuthPlugins } from "./mcp-oauth.js";
 import type { OidcConfig } from "./oidc.js";
 import { isCurrentOidcAccount, oidcDiscovery } from "./oidc.js";
 import { passkeyRelyingParty } from "./passkey.js";
+import { PHONE_PAIRING_CODE_PREFIX, phonePairing } from "./phone-pairing.js";
 import type { AppleProviderConfig, GoogleProviderConfig, SocialAuthConfig } from "./social.js";
 import {
   appleUserInfo,
@@ -241,6 +242,8 @@ export function authRateLimitOptions(
       "/passkey/verify-registration": rule,
       // Sign-in pages request a challenge on load for passkey autofill.
       "/passkey/generate-authenticate-options": { window: 60, max: 30 },
+      "/phone-pairing/create": { window: 600, max: 10 },
+      "/phone-pairing/exchange": rule,
     },
   };
 }
@@ -337,6 +340,7 @@ export function createAuth(prisma: PrismaClient, env: AuthEnv) {
           [ACCOUNT_EXPORT_TOKEN_PREFIX]: "hashed",
           [BOTS_EXPORT_TOKEN_PREFIX]: "hashed",
           [EXACT_SIGN_IN_CODE_PREFIX]: "hashed",
+          [PHONE_PAIRING_CODE_PREFIX]: "hashed",
         },
       },
     },
@@ -533,6 +537,11 @@ export function createAuth(prisma: PrismaClient, env: AuthEnv) {
       signedBearer,
       expo(),
       exactSignIn(),
+      phonePairing(prisma, {
+        onSessionsRevoked: async (userId, sessionIds) => {
+          await allThenThrow(sessionIds.map((id) => env.afterDeleteSession?.({ id, userId })));
+        },
+      }),
       accountSwitching(),
       accountSecurity(
         env.email,
