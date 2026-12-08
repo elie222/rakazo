@@ -423,6 +423,13 @@ describe("droppedQuotes", () => {
     ).toEqual(['"Ready to ship"']);
   });
 
+  it("reads German-style quotes", () => {
+    expect(droppedQuotes("Titel „Bereit“ und „Los“.\nKeep.\n", "Keep.\n")).toEqual([
+      "„Bereit“",
+      "„Los“",
+    ]);
+  });
+
   it("finishes and names nothing for a quote of only spaces", () => {
     expect(droppedQuotes('Columns split on " ".\nKeep.\n', "Keep.\n")).toEqual([]);
   });

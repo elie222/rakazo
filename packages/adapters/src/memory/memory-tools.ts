@@ -102,7 +102,7 @@ export function droppedQuotes(before: string, after: string): string[] {
     .split("\n")
     .filter((line) => !unchanged.has(line))
     // A straight quote after a letter or digit is an inch mark or the like, not an opening.
-    .flatMap((line) => line.match(/(?<![\p{L}\p{N}])"[^"]*"|“[^”]*”/gu) ?? []);
+    .flatMap((line) => line.match(/(?<![\p{L}\p{N}])"[^"]*"|„[^“]*“|“[^”]*”/gu) ?? []);
   return [...new Set(quotes)].filter((quote) => {
     const words = normalized(quote.slice(1, -1)).toLowerCase();
     return words !== "" && !entries.some((entry) => holdsWords(entry, words));
