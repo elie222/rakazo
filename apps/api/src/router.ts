@@ -165,6 +165,7 @@ export interface RouterDeps {
   messaging?: {
     enabled: boolean;
     providers: string[];
+    resolveProviders?: () => Promise<string[]>;
     addresses: Record<string, string>;
     resolveAddresses?: (signal?: AbortSignal) => Promise<Record<string, string>>;
     openSignup: boolean;

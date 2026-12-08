@@ -18,6 +18,7 @@ vi.mock("../../lib/query/rpc", () => ({
   selectedSpaceId: () => null,
 }));
 
+import { openWorkFoldedPreference } from "../../lib/preferences/open-work-folded-pref";
 import { rpc } from "../../lib/query/rpc";
 import { ScratchpadSection } from "./ScratchpadSection";
 
@@ -29,6 +30,8 @@ afterEach(() => {
   rpcMock.scratchpad.list.mockReset().mockResolvedValue([]);
   rpcMock.scratchpad.create.mockReset();
   rpcMock.scratchpad.remove.mockReset();
+  openWorkFoldedPreference.set(false);
+  localStorage.clear();
 });
 
 async function mount(root: Root, botId: string) {
@@ -296,6 +299,66 @@ it.each(["remove", "complete"])("keeps the draft after the last item is %s", asy
       title: added.title,
     });
     expect(host.textContent).toContain(added.title);
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+    vi.unstubAllGlobals();
+  }
+});
+
+function openWorkToggle(host: HTMLElement) {
+  const toggle = [...host.querySelectorAll<HTMLButtonElement>("button[aria-expanded]")].find(
+    (node) => node.textContent?.startsWith("Open work"),
+  )!;
+  const list = host.querySelector<HTMLElement>(
+    `#${CSS.escape(toggle.getAttribute("aria-controls")!)}`,
+  )!;
+  return { toggle, list };
+}
+
+it("folds open work behind its heading with a count of the unparked items, and keeps the choice", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  rpcMock.scratchpad.list.mockResolvedValue([
+    workItem("a", "Reconcile the invoices"),
+    workItem("b", "Draft the weekly summary"),
+    { ...workItem("c", "Plan the offsite"), status: "parked" as const },
+  ]);
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  try {
+    await mount(root, "bot-fixture");
+    const { toggle, list } = openWorkToggle(host);
+    expect(list.hidden).toBe(false);
+    await act(async () => toggle.click());
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    expect(list.hidden).toBe(true);
+    expect(toggle.textContent).toBe("Open work2");
+    expect(localStorage.getItem("rakazo.openWorkFolded")).toBe("folded");
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+    vi.unstubAllGlobals();
+  }
+});
+
+it("opens folded open work when adding an item", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  openWorkFoldedPreference.set(true);
+  rpcMock.scratchpad.list.mockResolvedValue([workItem("a", "Reconcile the invoices")]);
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  try {
+    await mount(root, "bot-fixture");
+    expect(openWorkToggle(host).toggle.getAttribute("aria-expanded")).toBe("false");
+    await act(async () =>
+      host.querySelector<HTMLButtonElement>('[aria-label="Add open work"]')!.click(),
+    );
+    const { toggle, list } = openWorkToggle(host);
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    expect(list.hidden).toBe(false);
+    expect(host.querySelector('[aria-label="New open-work item"]')).not.toBeNull();
   } finally {
     await act(async () => root.unmount());
     host.remove();

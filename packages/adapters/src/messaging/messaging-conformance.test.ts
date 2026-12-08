@@ -61,6 +61,14 @@ const fixtures = {
       LARK_DOMAIN: "lark",
     },
   },
+  linq: {
+    env: {
+      LINQ_API_KEY: "linq-api-key",
+      LINQ_SIGNING_SECRET: "whsec_dGVzdC1saW5xLXNlY3JldC0xMjM0NTY3ODkw",
+      LINQ_PHONE_NUMBER: "+15550008888",
+      LINQ_API_URL: "https://linq.example.test",
+    },
+  },
   photon: {
     env: {
       PHOTON_PROJECT_ID: "photon-project",
