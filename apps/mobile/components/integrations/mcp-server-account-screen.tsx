@@ -46,7 +46,7 @@ export function McpServerAccountScreen({ id }: { id: string }) {
       send(
         "mcp/servers/addAccount",
         // A header typed without a name goes under the one the server sends.
-        mcpServerAccountInput(id, { ...next, headerName: next.headerName || parentHeader }),
+        mcpServerAccountInput(id, { ...next, headerName: next.headerName || parentHeader }, server),
       ),
     stale: [serversRead.queryKey],
     // The account's own screen is where it signs in.

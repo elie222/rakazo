@@ -14,6 +14,7 @@ import {
   IsolationError,
   isUniqueViolation,
   lockOwner,
+  lockSpacePolicy,
   mcpServerToolKeys,
   personalOrOrganizationItemIn,
   runAsSystem,
@@ -121,6 +122,15 @@ export function mcpServerAccountRoutes(ctx: RouterContext) {
         "BAD_REQUEST",
         "Add accounts to this MCP server from the Space it was added in.",
       );
+    const hasCredentials = Object.values(input.headers).some(Boolean) || Boolean(input.oauthClient);
+    const matchesExpected = (server: { endpoint: string | null; transport: string }) =>
+      (!input.expectedTransport || server.transport === input.expectedTransport) &&
+      (!input.expectedEndpoint ||
+        (Boolean(server.endpoint) &&
+          URL.canParse(server.endpoint!) &&
+          new URL(server.endpoint!).href === new URL(input.expectedEndpoint).href));
+    if (hasCredentials && !matchesExpected(parent))
+      throw new ClientError("CONFLICT", ACCOUNT_ADDRESS_CHANGED);
     const accountConfig = (server: typeof parent) =>
       McpServerConfigInput.parse({
         slug: accountSlug(server.slug, input.name),
@@ -138,10 +148,10 @@ export function mcpServerAccountRoutes(ctx: RouterContext) {
     const stored = await prepareMcpServer(actor, config);
     const row = await persistPreparedSecret(deps.prisma, deps.secrets, stored ?? undefined, () =>
       deps.prisma.$transaction(async (tx) => {
-        // Names, then the server's material and row, as the server's own save and availability
-        // changes take them, so neither waits on the other; and a move of the server's address
-        // cannot miss this account.
+        // Names, Space policy, then the server's material and row, so this stays in lock order
+        // with policy saves (policy -> tool slots) and address moves (names -> tool slots -> material).
         await lockOwner(tx, actor.userId, "names:mcpServer");
+        await lockSpacePolicy(tx, actor.spaceId);
         await lockMcpOAuthMaterial(tx, parent.id);
         await tx.$queryRaw`SELECT id FROM mcp_servers WHERE id = ${parent.id} FOR UPDATE`;
         // Read under the lock, so an access change saved meanwhile reaches the account.
@@ -156,7 +166,12 @@ export function mcpServerAccountRoutes(ctx: RouterContext) {
           current.transport !== parent.transport ||
           current.endpoint !== parent.endpoint
         )
-          throw new ClientError("CONFLICT", "This MCP server changed. Try again.");
+          throw new ClientError(
+            "CONFLICT",
+            hasCredentials && !matchesExpected(current)
+              ? ACCOUNT_ADDRESS_CHANGED
+              : "This MCP server changed. Try again.",
+          );
         const row = await insertMcpServer(tx, actor, accountConfig(current), stored, {
           // The account is where its parent is and keeps the parent's bots and tool limits.
           availability: spaceAvailability(current),

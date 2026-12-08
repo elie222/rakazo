@@ -131,6 +131,7 @@ type McpServerAccountDraft = {
 export function mcpServerAccountInput(
   serverId: string,
   draft: McpServerAccountDraft,
+  expected?: Pick<McpServer, "endpoint" | "transport"> | null,
 ): McpServerAccountInput {
   return {
     id: serverId,
@@ -146,6 +147,10 @@ export function mcpServerAccountInput(
       scope: draft.oauthScope,
       params: draft.oauthParams,
     }),
+    ...(expected?.endpoint ? { expectedEndpoint: expected.endpoint } : {}),
+    ...(expected?.transport === "streamable_http" || expected?.transport === "sse"
+      ? { expectedTransport: expected.transport }
+      : {}),
   };
 }
 

@@ -1222,6 +1222,8 @@ it("lists a server's accounts under it and adds one with its own header and OAut
           scope: undefined,
           authorizationParams: undefined,
         },
+        expectedEndpoint: "https://provider.example.com/mcp",
+        expectedTransport: "streamable_http",
       }),
     );
   } finally {

@@ -318,7 +318,7 @@ export function McpServersOverlay({
     clearError();
     setSaving(true);
     try {
-      await rpc.mcp.servers.addAccount(mcpServerAccountInput(server.id, draft));
+      await rpc.mcp.servers.addAccount(mcpServerAccountInput(server.id, draft, server));
       await refresh();
       resetForm();
     } catch (err) {

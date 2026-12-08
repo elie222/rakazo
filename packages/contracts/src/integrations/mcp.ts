@@ -302,6 +302,9 @@ export const McpServerAccountInput = z.object({
   /** The account's own headers, e.g. its API key; the parent's are never copied. */
   headers: McpHeadersSchema.default({}),
   oauthClient: McpOAuthClientInput,
+  /** The parent address the form opened with; credentials are refused if the server moved. */
+  expectedEndpoint: z.string().url().optional(),
+  expectedTransport: z.enum(["streamable_http", "sse"]).optional(),
 });
 export type McpServerAccountInput = z.infer<typeof McpServerAccountInput>;
 

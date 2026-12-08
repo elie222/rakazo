@@ -63,6 +63,9 @@ function McpServerScreen({ id }: { id: string }) {
   const servers = useScreenQuery(serversRead);
   const botsQuery = useScreenQuery(botsRead, { onForeground: false });
   const assignments = useScreenQuery(assignmentsRead, { onForeground: false });
+  const chosenSpaceId = selectedSpaceId();
+  const me = useScreenQuery(rpcQuery("me"), { enabled: !chosenSpaceId, onForeground: false });
+  const actingSpaceId = chosenSpaceId ?? me.data?.spaceId;
   const server = servers.data?.find((item) => item.id === id) ?? null;
   // An older API leaves `manageable` out, and every server it lists is the member's own.
   const manageable = server?.manageable !== false;
@@ -106,7 +109,7 @@ function McpServerScreen({ id }: { id: string }) {
   const remote = server ? server.transport !== "stdio" : false;
   const accounts = (servers.data ?? []).filter((item) => item.accountOfId === id);
   const accountOfName = servers.data?.find((item) => item.id === server?.accountOfId)?.name;
-  const takesAccounts = Boolean(server && mcpServerTakesAccounts(server, selectedSpaceId()));
+  const takesAccounts = Boolean(server && mcpServerTakesAccounts(server, actingSpaceId));
   const configChanged = Boolean(server && remote && remoteMcpServerChanged(server, draft));
   const accessChanged = !sameMcpServerAccess(draft.access, savedAccess);
 
