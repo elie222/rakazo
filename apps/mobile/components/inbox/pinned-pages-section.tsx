@@ -1,4 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
+import type { SidebarPin } from "@rakazo/contracts";
 import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "expo-router";
 import { Alert, Pressable, StyleSheet, Text, View } from "react-native";
@@ -13,6 +14,12 @@ export function usePinnedPages(enabled: boolean) {
   return query.data ?? [];
 }
 
+function pinTitle(pin: SidebarPin): string {
+  if (pin.page) return pin.page.title;
+  if (pin.collection) return pin.collection.name;
+  return "";
+}
+
 export function PinnedPagesSection({ enabled }: { enabled: boolean }) {
   const { t } = useLingui();
   const router = useRouter();
@@ -20,10 +27,14 @@ export function PinnedPagesSection({ enabled }: { enabled: boolean }) {
   const listRead = rpcQuery("pins/list");
   const pins = usePinnedPages(enabled);
   const unpin = useSave({
-    save: async (pageId: string, send) => {
-      await send("pins/unpin", { pageId });
+    save: async (pin: SidebarPin, send) => {
+      if (pin.collectionId) {
+        await send("pins/unpin", { collectionId: pin.collectionId });
+      } else if (pin.pageId) {
+        await send("pins/unpin", { pageId: pin.pageId });
+      }
       queryClient.setQueryData(listRead.queryKey, (current) =>
-        current?.filter((pin) => pin.pageId !== pageId),
+        current?.filter((item) => item.id !== pin.id),
       );
     },
     stale: [listRead.queryKey],
@@ -35,31 +46,43 @@ export function PinnedPagesSection({ enabled }: { enabled: boolean }) {
   return (
     <View style={styles.section} testID="inbox-pinned-pages">
       <Text style={styles.heading}>{t`Pinned`}</Text>
-      {pins.map((pin) => (
-        <Pressable
-          key={pin.id}
-          accessibilityRole="button"
-          accessibilityLabel={pin.page.title}
-          onPress={() => router.push({ pathname: "/page", params: { pageId: pin.pageId } })}
-          onLongPress={() =>
-            Alert.alert(pin.page.title, undefined, [
-              { text: t`Unpin`, style: "destructive", onPress: () => unpin.run(pin.pageId) },
-              { text: t`Cancel`, style: "cancel" },
-            ])
-          }
-          style={({ pressed }) => [styles.row, pressed && styles.rowPressed]}
-        >
-          <NativeSymbol
-            ios="doc.text"
-            android="document-text-outline"
-            size={17}
-            color={native.secondaryLabel}
-          />
-          <Text numberOfLines={1} style={styles.title}>
-            {pin.page.title}
-          </Text>
-        </Pressable>
-      ))}
+      {pins.map((pin) => {
+        const title = pinTitle(pin);
+        return (
+          <Pressable
+            key={pin.id}
+            accessibilityRole="button"
+            accessibilityLabel={title}
+            onPress={() => {
+              if (pin.collectionId) {
+                router.push({
+                  pathname: "/collections",
+                  params: { collectionId: pin.collectionId },
+                });
+              } else if (pin.pageId) {
+                router.push({ pathname: "/page", params: { pageId: pin.pageId } });
+              }
+            }}
+            onLongPress={() =>
+              Alert.alert(title, undefined, [
+                { text: t`Unpin`, style: "destructive", onPress: () => unpin.run(pin) },
+                { text: t`Cancel`, style: "cancel" },
+              ])
+            }
+            style={({ pressed }) => [styles.row, pressed && styles.rowPressed]}
+          >
+            <NativeSymbol
+              ios={pin.collection ? "tablecells" : "doc.text"}
+              android={pin.collection ? "grid-outline" : "document-text-outline"}
+              size={17}
+              color={native.secondaryLabel}
+            />
+            <Text numberOfLines={1} style={styles.title}>
+              {title}
+            </Text>
+          </Pressable>
+        );
+      })}
     </View>
   );
 }

@@ -43,6 +43,7 @@ import {
   SUBAGENT_HIDDEN_TOOLS,
 } from "./run-tool-selection.js";
 import { computerUnavailableToolReason } from "./run-tool-selection.prompt.js";
+import { collectionTools } from "./run-tools-collections.js";
 import { computerTools, pageBrowserTool } from "./run-tools-computer.js";
 import { emailTools } from "./run-tools-email.js";
 import { feedbackTools } from "./run-tools-feedback.js";
@@ -94,6 +95,7 @@ const TOOL_HANDLERS = new Map<string, ToolHandler>([
   ],
   ...Object.entries(integrationTools),
   ...Object.entries(taskTools),
+  ...Object.entries(collectionTools),
   ...Object.entries(messagingTools),
   ...Object.entries(phoneCallTools),
   ...Object.entries(secretTools),

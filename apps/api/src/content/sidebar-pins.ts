@@ -1,4 +1,4 @@
-import type { Actor, SidebarPin } from "@rakazo/contracts";
+import type { Actor, SidebarPin, SidebarPinTarget } from "@rakazo/contracts";
 import { PageIconColorSchema } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
 import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
@@ -16,6 +16,7 @@ export class SidebarPinLimitError extends ClientError {
 const pinSelect = {
   id: true,
   pageId: true,
+  collectionId: true,
   position: true,
   createdAt: true,
   page: {
@@ -28,31 +29,62 @@ const pinSelect = {
       groupId: true,
     },
   },
+  collection: {
+    select: {
+      id: true,
+      name: true,
+      icon: true,
+      iconColor: true,
+      kind: true,
+      archivedAt: true,
+    },
+  },
 } satisfies Prisma.SidebarPinSelect;
 
 type PinRow = Prisma.SidebarPinGetPayload<{ select: typeof pinSelect }>;
 
 function toSidebarPin(row: PinRow): SidebarPin | null {
-  if (!row.pageId || !row.page) return null;
-  return {
-    id: row.id,
-    pageId: row.pageId,
-    position: row.position,
-    createdAt: row.createdAt.toISOString(),
-    page: {
-      id: row.page.id,
-      title: row.page.title,
-      icon: row.page.icon,
-      iconColor: PageIconColorSchema.safeParse(row.page.iconColor).data ?? null,
-      botId: row.page.botId,
-      groupId: row.page.groupId,
-    },
-  };
+  if (row.pageId && row.page) {
+    return {
+      id: row.id,
+      pageId: row.pageId,
+      collectionId: null,
+      position: row.position,
+      createdAt: row.createdAt.toISOString(),
+      page: {
+        id: row.page.id,
+        title: row.page.title,
+        icon: row.page.icon,
+        iconColor: PageIconColorSchema.safeParse(row.page.iconColor).data ?? null,
+        botId: row.page.botId,
+        groupId: row.page.groupId,
+      },
+      collection: null,
+    };
+  }
+  if (row.collectionId && row.collection && !row.collection.archivedAt) {
+    return {
+      id: row.id,
+      pageId: null,
+      collectionId: row.collectionId,
+      position: row.position,
+      createdAt: row.createdAt.toISOString(),
+      page: null,
+      collection: {
+        id: row.collection.id,
+        name: row.collection.name,
+        icon: row.collection.icon,
+        iconColor: PageIconColorSchema.safeParse(row.collection.iconColor).data ?? null,
+        kind: row.collection.kind,
+      },
+    };
+  }
+  return null;
 }
 
 class SidebarPinNotFoundError extends ClientError {
-  constructor() {
-    super("NOT_FOUND", "Page not found");
+  constructor(message = "Item not found") {
+    super("NOT_FOUND", message);
   }
 }
 
@@ -83,7 +115,11 @@ async function publishPinsChanged(
 export async function listSidebarPins(prisma: PrismaClient, actor: Actor): Promise<SidebarPin[]> {
   await requireSpaceMembership(prisma, actor);
   const rows = await prisma.sidebarPin.findMany({
-    where: { spaceId: actor.spaceId, userId: actor.userId, pageId: { not: null } },
+    where: {
+      spaceId: actor.spaceId,
+      userId: actor.userId,
+      OR: [{ pageId: { not: null } }, { collectionId: { not: null } }],
+    },
     select: pinSelect,
     orderBy: [{ position: "asc" }, { createdAt: "asc" }],
   });
@@ -157,8 +193,74 @@ export async function pinSidebarPage(
 
   await publishPinsChanged(prisma, events, actor, pageId);
   const pin = toSidebarPin(created);
-  if (!pin) throw new SidebarPinNotFoundError();
+  if (!pin) throw new SidebarPinNotFoundError("Page not found");
   return pin;
+}
+
+async function pinSidebarCollection(
+  prisma: PrismaClient,
+  actor: Actor,
+  collectionId: string,
+  events?: ThreadEvents,
+): Promise<SidebarPin> {
+  await requireSpaceMembership(prisma, actor);
+  const collection = await prisma.collection.findFirst({
+    where: {
+      id: collectionId,
+      spaceId: actor.spaceId,
+      archivedAt: null,
+      OR: [{ memberUserId: null }, { memberUserId: actor.userId }],
+    },
+    select: { id: true },
+  });
+  if (!collection) throw new SidebarPinNotFoundError("Collection not found");
+
+  const created = await prisma.$transaction(async (tx) => {
+    const existing = await tx.sidebarPin.findUnique({
+      where: { userId_collectionId: { userId: actor.userId, collectionId: collection.id } },
+      select: pinSelect,
+    });
+    if (existing) return existing;
+    const last = await tx.sidebarPin.findFirst({
+      where: { spaceId: actor.spaceId, userId: actor.userId },
+      orderBy: { position: "desc" },
+      select: { position: true },
+    });
+    const position = (last?.position ?? 0) + POSITION_STEP;
+    try {
+      return await tx.sidebarPin.create({
+        data: {
+          spaceId: actor.spaceId,
+          userId: actor.userId,
+          collectionId: collection.id,
+          position,
+        },
+        select: pinSelect,
+      });
+    } catch (error) {
+      if (!isUniqueViolation(error)) throw error;
+      return tx.sidebarPin.findUniqueOrThrow({
+        where: { userId_collectionId: { userId: actor.userId, collectionId: collection.id } },
+        select: pinSelect,
+      });
+    }
+  });
+
+  await publishPinsChanged(prisma, events, actor);
+  const pin = toSidebarPin(created);
+  if (!pin) throw new SidebarPinNotFoundError("Collection not found");
+  return pin;
+}
+
+export async function pinSidebarTarget(
+  prisma: PrismaClient,
+  actor: Actor,
+  target: SidebarPinTarget,
+  events?: ThreadEvents,
+): Promise<SidebarPin> {
+  if (target.pageId) return pinSidebarPage(prisma, actor, target.pageId, events);
+  if (target.collectionId) return pinSidebarCollection(prisma, actor, target.collectionId, events);
+  throw new ClientError("BAD_REQUEST", "Provide either pageId or collectionId");
 }
 
 export async function unpinSidebarPage(
@@ -188,6 +290,32 @@ export async function unpinSidebarPage(
   return { ok: true };
 }
 
+async function unpinSidebarCollection(
+  prisma: PrismaClient,
+  actor: Actor,
+  collectionId: string,
+  events?: ThreadEvents,
+): Promise<{ ok: true }> {
+  await requireSpaceMembership(prisma, actor);
+  const deleted = await prisma.sidebarPin.deleteMany({
+    where: { spaceId: actor.spaceId, userId: actor.userId, collectionId },
+  });
+  if (deleted.count > 0) await publishPinsChanged(prisma, events, actor);
+  return { ok: true };
+}
+
+export async function unpinSidebarTarget(
+  prisma: PrismaClient,
+  actor: Actor,
+  target: SidebarPinTarget,
+  events?: ThreadEvents,
+): Promise<{ ok: true }> {
+  if (target.pageId) return unpinSidebarPage(prisma, actor, target.pageId, events);
+  if (target.collectionId)
+    return unpinSidebarCollection(prisma, actor, target.collectionId, events);
+  throw new ClientError("BAD_REQUEST", "Provide either pageId or collectionId");
+}
+
 export async function reorderSidebarPins(
   prisma: PrismaClient,
   actor: Actor,
@@ -215,7 +343,11 @@ export async function reorderSidebarPins(
       });
     }
     return tx.sidebarPin.findMany({
-      where: { spaceId: actor.spaceId, userId: actor.userId, pageId: { not: null } },
+      where: {
+        spaceId: actor.spaceId,
+        userId: actor.userId,
+        OR: [{ pageId: { not: null } }, { collectionId: { not: null } }],
+      },
       select: pinSelect,
       orderBy: [{ position: "asc" }, { createdAt: "asc" }],
     });

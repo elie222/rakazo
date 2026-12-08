@@ -67,6 +67,8 @@ export const READ_ONLY_AGENT_TOOLS = new Set([
   "scratchpad_list",
   "board_tickets",
   "ticket_get",
+  "collections",
+  "collection_records",
   "skill_read",
   "web_search",
   "web_fetch",

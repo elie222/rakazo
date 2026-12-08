@@ -1,8 +1,8 @@
 import {
   listSidebarPins,
-  pinSidebarPage,
+  pinSidebarTarget,
   reorderSidebarPins,
-  unpinSidebarPage,
+  unpinSidebarTarget,
 } from "../content/sidebar-pins.js";
 import type { RouterContext } from "./context.js";
 
@@ -12,10 +12,10 @@ export function pinsRoutes(ctx: RouterContext) {
     pins: {
       list: authed.pins.list.handler(({ context }) => listSidebarPins(deps.prisma, context.actor)),
       pin: authed.pins.pin.handler(({ context, input }) =>
-        pinSidebarPage(deps.prisma, context.actor, input.pageId, deps.events),
+        pinSidebarTarget(deps.prisma, context.actor, input, deps.events),
       ),
       unpin: authed.pins.unpin.handler(({ context, input }) =>
-        unpinSidebarPage(deps.prisma, context.actor, input.pageId, deps.events),
+        unpinSidebarTarget(deps.prisma, context.actor, input, deps.events),
       ),
       reorder: authed.pins.reorder.handler(({ context, input }) =>
         reorderSidebarPins(deps.prisma, context.actor, input.pinIds, deps.events),

@@ -8,13 +8,19 @@ import {
   ContextMenuTrigger,
 } from "@rakazo/ui-web";
 import { useQuery } from "@tanstack/react-query";
-import { FileText, PinOff } from "lucide-react";
+import { FileText, PinOff, Table2 } from "lucide-react";
 import { useRef, useState } from "react";
 import { IconTooltip } from "../../../components/IconTooltip";
 import { PAGE_PARAM } from "../../../lib/pages/pages";
 import type { SpaceQueries } from "../../../lib/query/query";
 import { queryClient } from "../../../lib/query/query";
 import type { RpcClient } from "../../../lib/query/rpc";
+
+function pinLabel(pin: SidebarPin): string {
+  if (pin.page) return pin.page.title;
+  if (pin.collection) return pin.collection.name;
+  return "";
+}
 
 export function SidebarPins({
   rpc,
@@ -44,6 +50,11 @@ export function SidebarPins({
 
   const onOpen = (pin: SidebarPin) => {
     onCloseMobileSidebar();
+    if (pin.collection) {
+      onNavigate(`/app/collections/${encodeURIComponent(pin.collection.id)}`);
+      return;
+    }
+    if (!pin.page) return;
     if (pin.page.groupId || pin.page.botId) {
       const chat = pin.page.groupId ? `/app/g/${pin.page.groupId}` : `/app/${pin.page.botId}`;
       onNavigate(`${chat}?${PAGE_PARAM}=${encodeURIComponent(pin.page.id)}`);
@@ -52,14 +63,20 @@ export function SidebarPins({
     }
   };
 
-  const onUnpin = (pageId: string) => {
+  const onUnpin = (pin: SidebarPin) => {
     const key = queries.pins.list.queryKey();
     const version = ++editVersionRef.current;
     const previous = queryClient.getQueryData(key);
-    queryClient.setQueryData(key, (current) => current?.filter((pin) => pin.pageId !== pageId));
+    queryClient.setQueryData(key, (current) => current?.filter((item) => item.id !== pin.id));
+    const target = pin.collectionId
+      ? { collectionId: pin.collectionId }
+      : pin.pageId
+        ? { pageId: pin.pageId }
+        : null;
+    if (!target) return;
     void bestEffort(
-      "unpin sidebar page",
-      rpc.pins.unpin({ pageId }).catch((error) => {
+      "unpin sidebar item",
+      rpc.pins.unpin(target).catch((error) => {
         if (editVersionRef.current === version) {
           queryClient.setQueryData(key, previous);
         } else {
@@ -124,6 +141,7 @@ export function SidebarPins({
         </div>
       )}
       {pins.map((pin) => {
+        const label = pinLabel(pin);
         const isDropTarget = dropId === pin.id && draggedId !== pin.id;
         const row = (
           <ContextMenu key={pin.id}>
@@ -156,7 +174,7 @@ export function SidebarPins({
                     setDropId(null);
                   }}
                   onClick={() => onOpen(pin)}
-                  aria-label={mini ? pin.page.title : undefined}
+                  aria-label={mini ? label : undefined}
                   className={
                     mini
                       ? "mx-auto flex size-9 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring"
@@ -165,16 +183,25 @@ export function SidebarPins({
                 />
               }
             >
-              <FileText
-                size={15}
-                strokeWidth={1.75}
-                aria-hidden="true"
-                className="shrink-0 text-muted-foreground"
-              />
-              {mini ? null : <span className="min-w-0 truncate">{pin.page.title}</span>}
+              {pin.collection ? (
+                <Table2
+                  size={15}
+                  strokeWidth={1.75}
+                  aria-hidden="true"
+                  className="shrink-0 text-muted-foreground"
+                />
+              ) : (
+                <FileText
+                  size={15}
+                  strokeWidth={1.75}
+                  aria-hidden="true"
+                  className="shrink-0 text-muted-foreground"
+                />
+              )}
+              {mini ? null : <span className="min-w-0 truncate">{label}</span>}
             </ContextMenuTrigger>
-            <ContextMenuContent aria-label={t`Actions for ${pin.page.title}`}>
-              <ContextMenuItem onClick={() => onUnpin(pin.pageId)}>
+            <ContextMenuContent aria-label={t`Actions for ${label}`}>
+              <ContextMenuItem onClick={() => onUnpin(pin)}>
                 <PinOff size={14} strokeWidth={1.75} aria-hidden="true" />
                 <Trans>Unpin</Trans>
               </ContextMenuItem>
@@ -182,7 +209,7 @@ export function SidebarPins({
           </ContextMenu>
         );
         return mini ? (
-          <IconTooltip key={pin.id} label={pin.page.title} side="inline-end">
+          <IconTooltip key={pin.id} label={label} side="inline-end">
             {row}
           </IconTooltip>
         ) : (

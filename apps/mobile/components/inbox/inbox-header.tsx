@@ -96,10 +96,18 @@ export function InboxHeader({
             <MenuView
               actions={workspaceApps.map((app) => {
                 const id = app.id as WorkspaceAppId;
+                const title =
+                  id === "calendar" ? t`Calendar` : id === "board" ? t`Board` : t`Collections`;
+                const image =
+                  id === "calendar"
+                    ? "calendar"
+                    : id === "board"
+                      ? "rectangle.split.3x1"
+                      : "tablecells";
                 return {
                   id: app.id,
-                  title: id === "board" ? t`Board` : app.id,
-                  ...(Platform.OS === "ios" ? { image: "rectangle.split.3x1" } : {}),
+                  title,
+                  ...(Platform.OS === "ios" ? { image } : {}),
                 };
               })}
               {...(Platform.OS === "android" ? { style: { marginBottom: -CREATE_MENU_GAP } } : {})}

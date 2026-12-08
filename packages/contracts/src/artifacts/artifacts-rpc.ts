@@ -22,6 +22,24 @@ import {
   TicketSchema,
   UpdateTicketInput,
 } from "./board.js";
+import {
+  CalendarEntrySchema,
+  CalendarRangeInput,
+  CreateCalendarEntryInput,
+  DeleteCalendarEntryInput,
+  UpdateCalendarEntryInput,
+} from "./calendar.js";
+import {
+  ArchiveCollectionRecordInput,
+  CollectionRecordActivitySchema,
+  CollectionRecordRelationLinkSchema,
+  CollectionRecordSchema,
+  CollectionSchema,
+  CreateCollectionInput,
+  ListCollectionRecordsInput,
+  SaveCollectionRecordInput,
+  UpdateCollectionInput,
+} from "./collections.js";
 import { PageAskEventSchema, PageAskInputSchema } from "./page-abilities.js";
 import { PageAppInstallInputSchema, PageAppInstallSchema } from "./page-apps.js";
 import {
@@ -44,7 +62,7 @@ import {
   PageTitleSchema,
   PageVisibilitySchema,
 } from "./pages.js";
-import { SidebarPinSchema } from "./sidebar-pins.js";
+import { SidebarPinSchema, SidebarPinTargetInput } from "./sidebar-pins.js";
 
 export const artifactsRpc = {
   boards: {
@@ -206,13 +224,43 @@ export const artifactsRpc = {
     install: oc.input(PageAppInstallInputSchema).output(PageAppInstallSchema),
     remove: oc.input(z.strictObject({ appId: Id })).output(z.object({ ok: z.literal(true) })),
   },
-  /** Pinned pages in the caller's sidebar for this Space. */
+  /** Pinned pages and collections in the caller's sidebar for this Space. */
   pins: {
     list: oc.output(z.array(SidebarPinSchema)),
-    pin: oc.input(z.strictObject({ pageId: Id })).output(SidebarPinSchema),
-    unpin: oc.input(z.strictObject({ pageId: Id })).output(z.object({ ok: z.literal(true) })),
+    pin: oc.input(SidebarPinTargetInput).output(SidebarPinSchema),
+    unpin: oc.input(SidebarPinTargetInput).output(z.object({ ok: z.literal(true) })),
     reorder: oc
       .input(z.strictObject({ pinIds: z.array(Id).min(1).max(200) }))
       .output(z.array(SidebarPinSchema)),
+  },
+  /** Structured collections and records in the caller's Space. */
+  collections: {
+    list: oc
+      .input(z.object({ includeArchived: z.boolean().optional() }).optional())
+      .output(z.array(CollectionSchema)),
+    get: oc.input(z.object({ collectionId: Id })).output(CollectionSchema),
+    create: oc.input(CreateCollectionInput).output(CollectionSchema),
+    update: oc.input(UpdateCollectionInput).output(CollectionSchema),
+    archive: oc
+      .input(z.object({ collectionId: Id, archived: z.boolean().optional() }))
+      .output(CollectionSchema),
+    records: {
+      list: oc.input(ListCollectionRecordsInput).output(z.array(CollectionRecordSchema)),
+      save: oc.input(SaveCollectionRecordInput).output(CollectionRecordSchema),
+      archive: oc.input(ArchiveCollectionRecordInput).output(CollectionRecordSchema),
+      relations: oc
+        .input(z.object({ collectionId: Id, recordId: Id }))
+        .output(z.array(CollectionRecordRelationLinkSchema)),
+      activities: oc
+        .input(z.object({ collectionId: Id, recordId: Id }))
+        .output(z.array(CollectionRecordActivitySchema)),
+    },
+  },
+  /** Unified workspace calendar projecting dated records, routines, and meetings. */
+  calendar: {
+    range: oc.input(CalendarRangeInput).output(z.array(CalendarEntrySchema)),
+    createEntry: oc.input(CreateCalendarEntryInput).output(CalendarEntrySchema),
+    updateEntry: oc.input(UpdateCalendarEntryInput).output(CalendarEntrySchema),
+    deleteEntry: oc.input(DeleteCalendarEntryInput).output(z.object({ ok: z.literal(true) })),
   },
 };

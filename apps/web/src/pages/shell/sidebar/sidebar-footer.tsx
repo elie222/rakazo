@@ -17,6 +17,7 @@ import {
 import {
   BookOpen,
   Building2,
+  Calendar,
   Check,
   ChevronRight,
   Download,
@@ -31,6 +32,7 @@ import {
   Settings,
   Smartphone,
   SquareKanban,
+  Table2,
   UserPlus,
   UserRound,
 } from "lucide-react";
@@ -264,10 +266,20 @@ export function SidebarFooter({
                       className="w-full justify-start gap-2.5 font-normal md:hidden"
                       onClick={() => onWorkspaceApp(app)}
                     >
-                      {id === "board" ? (
+                      {id === "calendar" ? (
+                        <Calendar className="text-muted-foreground" strokeWidth={1.75} />
+                      ) : id === "board" ? (
                         <SquareKanban className="text-muted-foreground" strokeWidth={1.75} />
-                      ) : null}
-                      {id === "board" ? <Trans>Board</Trans> : null}
+                      ) : (
+                        <Table2 className="text-muted-foreground" strokeWidth={1.75} />
+                      )}
+                      {id === "calendar" ? (
+                        <Trans>Calendar</Trans>
+                      ) : id === "board" ? (
+                        <Trans>Board</Trans>
+                      ) : (
+                        <Trans>Collections</Trans>
+                      )}
                     </Button>
                   );
                 })
