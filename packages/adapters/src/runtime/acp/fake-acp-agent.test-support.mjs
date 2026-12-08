@@ -127,6 +127,18 @@ async function prompt(params) {
     });
     return { stopReason: "end_turn" };
   }
+  if (text.includes("skill loop")) {
+    let result;
+    for (let call = 0; call < 10; call += 1) {
+      result = await callTool(sessionId, "get_weather", { city: "Paris" });
+      record({ type: "tool_result", result });
+    }
+    update(sessionId, {
+      sessionUpdate: "agent_message_chunk",
+      content: { type: "text", text: `It is ${result.content[0].text}.` },
+    });
+    return { stopReason: "end_turn" };
+  }
   if (text.includes("weather")) {
     update(sessionId, {
       sessionUpdate: "agent_message_chunk",

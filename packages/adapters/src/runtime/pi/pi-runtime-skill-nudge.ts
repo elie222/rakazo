@@ -2,8 +2,19 @@ import { isSkillWriteCall, MAX_SKILL_NUDGES_PER_RUN, skillNudgeDue } from "@raka
 import { SKILL_NUDGE_PROMPT } from "../../runs/assembly/skill-nudge.prompt.js";
 
 /** The reminder as the user turn steered into the model's next request. */
-export function skillNudgeMessage() {
+function skillNudgeMessage() {
   return { role: "user" as const, content: SKILL_NUDGE_PROMPT, timestamp: Date.now() };
+}
+
+/** Steers one due reminder into the model's next request, if the run has earned another. */
+export function steerSkillNudge(
+  agent: { steer(message: ReturnType<typeof skillNudgeMessage>): void },
+  nudges: SkillNudgeTracker,
+  skillToolsAvailable: boolean,
+): boolean {
+  if (!nudges.take(skillToolsAvailable)) return false;
+  agent.steer(skillNudgeMessage());
+  return true;
 }
 
 type SkillNudgeState = {
@@ -27,6 +38,7 @@ function skipped(result: unknown): boolean {
  * not the same as a completed call.
  */
 export function skillWriteSucceeded(result: unknown): boolean {
+  if ((result as { terminate?: unknown } | null | undefined)?.terminate === true) return false;
   const details = resultDetails(result);
   if (!details) return true;
   if (details.skipped === true || details.approval === "paused") return false;
@@ -47,6 +59,8 @@ function count(value: unknown, max = Number.MAX_SAFE_INTEGER): number {
 export class SkillNudgeTracker {
   #toolCallsSinceSkill: number;
   #nudgesSent: number;
+  /** A reminder steered but not yet seen by a model request, so a handoff cannot lose it. */
+  #pending = false;
   readonly #calls = new Map<string, { name: string; args: unknown }>();
 
   constructor(state?: Partial<SkillNudgeState> | null) {
@@ -61,24 +75,22 @@ export class SkillNudgeTracker {
     };
   }
 
+  /** Records a call, counted only once it ends: a pause may stop it before it runs. */
   started(toolCallId: string, name: string, args: unknown): void {
     this.#calls.set(toolCallId, { name, args });
-    this.#toolCallsSinceSkill += 1;
   }
 
   ended(toolCallId: string, isError: boolean, result: unknown): void {
     const call = this.#calls.get(toolCallId);
     this.#calls.delete(toolCallId);
-    if (!call) return;
-    if (skipped(result)) {
-      this.#toolCallsSinceSkill = Math.max(0, this.#toolCallsSinceSkill - 1);
-      return;
-    }
+    if (!call || skipped(result)) return;
+    this.#toolCallsSinceSkill += 1;
     if (!isError) this.#resets(call.name, call.args, result);
   }
 
   /** A call completed while restoring a paused turn. `counted` excludes the pending call. */
   replayed(name: string, args: unknown, result: unknown, isError: boolean, counted: boolean): void {
+    if (skipped(result)) return;
     if (!counted) this.#toolCallsSinceSkill += 1;
     if (!isError) this.#resets(name, args, result);
   }
@@ -91,12 +103,22 @@ export class SkillNudgeTracker {
     });
   }
 
-  /** Takes one due reminder, if any, so callers can steer it exactly once. */
+  /**
+   * Takes one due reminder so callers can deliver it once. It counts only after `consumed()`,
+   * so a handoff before the next model request leaves the interval and cap untouched.
+   */
   take(skillToolsAvailable: boolean): boolean {
-    if (!this.due(skillToolsAvailable)) return false;
+    if (this.#pending || !this.due(skillToolsAvailable)) return false;
+    this.#pending = true;
+    return true;
+  }
+
+  /** The reminder reached the next model request, or its tool result. */
+  consumed(): void {
+    if (!this.#pending) return;
+    this.#pending = false;
     this.#toolCallsSinceSkill = 0;
     this.#nudgesSent += 1;
-    return true;
   }
 
   #resets(name: string, args: unknown, result: unknown): void {

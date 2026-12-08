@@ -103,7 +103,7 @@ import {
   sameModelTarget,
   thinkingLevelFor,
 } from "./pi-runtime-models.js";
-import { SkillNudgeTracker, skillNudgeMessage } from "./pi-runtime-skill-nudge.js";
+import { SkillNudgeTracker, steerSkillNudge } from "./pi-runtime-skill-nudge.js";
 import { captureTurnTranscript } from "./pi-runtime-transcript.js";
 import type { PiSessionHandle, PiSessionRecorder } from "./pi-session.js";
 import { PiJsonlSessionRecorder } from "./pi-session.js";
@@ -946,6 +946,8 @@ export class PiAgentRuntime implements AgentRuntime {
             queue.push({ type: "progress", text: step, activity: true });
           }
           if (event.type === "message_start" && event.message.role === "assistant") {
+            // The steered reminder reached this request, so it now counts.
+            nudges.consumed();
             host.modelResponses = (host.modelResponses ?? 0) + 1;
             currentMessageStreamed = "";
             // A later assistant turn supersedes a terminating result's carried reply,
@@ -1032,12 +1034,11 @@ export class PiAgentRuntime implements AgentRuntime {
                 pausePending: host.pausePending,
                 terminatedReply,
                 toolCallBudgetExceeded: host.toolCallBudget.exceeded,
-              }) &&
-              nudges.take(skillToolsAvailable)
+              })
             ) {
               // Steering reaches the next request. A follow-up waits until the agent would
               // stop, which is too late for a run that still has tool work left.
-              agent.steer(skillNudgeMessage());
+              steerSkillNudge(agent, nudges, skillToolsAvailable);
             }
           }
           if (event.type === "message_end" && event.message.role === "assistant") {
@@ -1254,13 +1255,8 @@ export class PiAgentRuntime implements AgentRuntime {
               }
               // A restored call resolves without a live tool-result turn, so the reminder
               // has to be queued before the continue that lets the model answer.
-              if (
-                !request.allowSilentEmpty &&
-                !host.toolCallBudget.exceeded &&
-                nudges.take(skillToolsAvailable)
-              ) {
-                agent.steer(skillNudgeMessage());
-              }
+              if (!request.allowSilentEmpty && !host.toolCallBudget.exceeded)
+                steerSkillNudge(agent, nudges, skillToolsAvailable);
               toolWorkPendingFinal = true;
               await agent.continue();
             }

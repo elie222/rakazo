@@ -34,12 +34,26 @@ describe("skill nudge tracker", () => {
     });
   });
 
-  it("takes a due reminder once and restarts the interval", () => {
+  it("counts a taken reminder only once a model request has seen it", () => {
     const tracker = new SkillNudgeTracker({ toolCallsSinceSkill: 10, nudgesSent: 0 });
 
     expect(tracker.take(true)).toBe(true);
     expect(tracker.take(true)).toBe(false);
+    // A handoff before the request keeps the interval, so the resumed run reminds again.
+    expect(tracker.checkpoint()).toEqual({ toolCallsSinceSkill: 10, nudgesSent: 0 });
+    expect(tracker.due(true)).toBe(true);
+
+    tracker.consumed();
     expect(tracker.checkpoint()).toEqual({ toolCallsSinceSkill: 0, nudgesSent: 1 });
+    expect(tracker.take(true)).toBe(false);
+  });
+
+  it("does not count a skipped call replayed after a pause", () => {
+    const tracker = new SkillNudgeTracker({ toolCallsSinceSkill: 9, nudgesSent: 0 });
+
+    tracker.replayed("read_file", {}, { details: { skipped: true } }, false, false);
+
+    expect(tracker.checkpoint().toolCallsSinceSkill).toBe(9);
   });
 
   it("keeps counting when the write reports an error", () => {
@@ -78,6 +92,7 @@ describe("skill write result", () => {
     expect(skillWriteSucceeded({ details: { ok: true } })).toBe(true);
     expect(skillWriteSucceeded({ details: { error: "Name already exists." } })).toBe(false);
     expect(skillWriteSucceeded({ details: { error: "  " } })).toBe(true);
+    expect(skillWriteSucceeded({ details: { ok: true }, terminate: true })).toBe(false);
     expect(skillWriteSucceeded(undefined)).toBe(true);
   });
 });
