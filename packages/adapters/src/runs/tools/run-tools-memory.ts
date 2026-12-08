@@ -179,17 +179,12 @@ function errorLines(ctx: RunContext, stored: string): (lines: string[]) => strin
   const secrets = [...ctx.secrets, ...ctx.secrets.map((secret) => secret.replace(/\r\n/g, "\n"))];
   const storedLines = stored.replace(/\r\n/g, "\n").split("\n");
   const storedShown = hideLines(secrets, storedLines);
-  const hiddenBefore = new Map(
-    storedLines.flatMap((line, i) => (storedShown[i] === line ? [] : [[line, storedShown[i]!]])),
-  );
+  // Whole lines, since copies of one line can hide different parts of different values.
+  const hiddenBefore = new Set(storedLines.filter((line, i) => storedShown[i] !== line));
   return (lines) => {
     const shown = hideLines(secrets, lines);
     if (lines.join("\n") === storedLines.join("\n")) return shown;
-    return shown.map((now, i) => {
-      const before = hiddenBefore.get(lines[i]!);
-      if (before === undefined || before === now) return now;
-      return now === lines[i] ? before : REDACTED_MARKER;
-    });
+    return shown.map((now, i) => (hiddenBefore.has(lines[i]!) ? REDACTED_MARKER : now));
   };
 }
 

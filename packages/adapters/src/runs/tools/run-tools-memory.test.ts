@@ -291,6 +291,28 @@ describe("remembering in another private memory document", () => {
     expect(entries.join("\n")).not.toContain("charlie");
   });
 
+  it("keeps every part of a repeated line hidden when a batch splits the values it holds", async () => {
+    const { result } = remember(
+      {
+        operations: [
+          { action: "remove", old_text: "head one" },
+          { action: "remove", old_text: "tail two" },
+          { action: "remove", old_text: "key gamma" },
+        ],
+      },
+      [
+        {
+          path: "MEMORY.md",
+          content: "head one\nkey-left key-right\nkey-left key-right\ntail two\n",
+          revision: 1,
+        },
+      ],
+      ["head one\nkey-left", "key-right\ntail two"],
+    );
+    const { entries } = (await result) as { entries: string[] };
+    expect(entries.join("\n")).not.toMatch(/key-left|key-right/);
+  });
+
   it("refuses to edit the archive, which only people see", async () => {
     const { memory, result } = remember(
       { path: "ARCHIVE.md", operations: [{ action: "add", content: "Likes tea" }] },
