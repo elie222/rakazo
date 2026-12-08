@@ -21,7 +21,6 @@ import {
 import { BACKGROUND_WORK_LAUNCH } from "../../computers/computer-idle.js";
 import { nativeShellCommandArgv } from "../../computers/host/native-shell.js";
 import { redactShellStreams } from "../../computers/sandbox/agent-environment.js";
-import { COMPUTER_IMAGE_WORKSPACE } from "../../computers/sandbox/exec-computer.js";
 import { sandboxKindCapabilities } from "../../computers/sandbox/sandbox-kind-capabilities.js";
 import {
   isRunningShellCommand,
@@ -724,11 +723,10 @@ export const computerTools: ToolHandlers = {
       if (error instanceof SandboxCwdMissingError) {
         const home =
           ctx.computer.mode === "team"
-            ? path.posix.join(COMPUTER_IMAGE_WORKSPACE, teamBotWorkspaceDirectory(bot.id))
-            : COMPUTER_IMAGE_WORKSPACE;
-        return call.finish({
-          error: shellCwdMissingError(redactSecrets(String(args.cwd ?? "."), ctx.secrets), home),
-        });
+            ? path.posix.join(error.workspace, teamBotWorkspaceDirectory(bot.id))
+            : error.workspace;
+        const requested = redactSecrets(String(args.cwd ?? "."), ctx.secrets);
+        return call.finish({ error: shellCwdMissingError(requested, home) });
       }
       throw error;
     }

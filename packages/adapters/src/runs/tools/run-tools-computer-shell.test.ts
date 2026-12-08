@@ -131,13 +131,13 @@ describe("shell Activity events", () => {
   it("names the bot's home when the command's working directory does not exist", async () => {
     // biome-ignore lint/correctness/useYield: the computer refuses before any output.
     async function* stream(): AsyncGenerator<ProcessEvent> {
-      throw new SandboxCwdMissingError();
+      throw new SandboxCwdMissingError("/home/user/workspace");
     }
     const { ctx, call } = setup(stream());
     (call.args as Record<string, unknown>).cwd = "/tmp/build";
     await expect(shell(ctx, call)).resolves.toEqual({
       error: expect.stringMatching(
-        /cwd \/tmp\/build is not an existing directory inside your home \(\/home\/rakazo\)/,
+        /cwd \/tmp\/build is not an existing directory inside your home \(\/home\/user\/workspace\)/,
       ),
     });
   });

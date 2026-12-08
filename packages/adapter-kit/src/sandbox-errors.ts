@@ -72,10 +72,16 @@ export class SandboxUnavailableError extends Error {
   }
 }
 
-/** The command's working directory does not exist on the computer, so nothing ran. */
+/**
+ * The command's working directory does not exist on the computer, so nothing ran. `workspace`
+ * is the workspace root as commands on that computer see it.
+ */
 export class SandboxCwdMissingError extends Error {
   readonly code = "SANDBOX_CWD_MISSING";
-  constructor(options?: { cause?: unknown }) {
+  constructor(
+    readonly workspace: string,
+    options?: { cause?: unknown },
+  ) {
     super("The working directory does not exist", options);
     this.name = "SandboxCwdMissingError";
   }

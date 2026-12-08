@@ -551,7 +551,7 @@ export class BoatSandboxProvider extends LinuxDesktopSandbox implements SandboxP
         yield* abortedCommandEvents();
         return;
       }
-      if (boatCwdMissing(error)) throw new SandboxCwdMissingError({ cause: error });
+      if (boatCwdMissing(error)) throw new SandboxCwdMissingError(BOAT_WORKSPACE, { cause: error });
       throw error;
     } finally {
       // The command removes the file as it starts; this covers a command that never did.
