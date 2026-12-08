@@ -1437,10 +1437,11 @@ export async function updateOwnBotFromTool(
   } as const;
   // A mute alone is the asker's own: the shared bot and its updatedAt stay as they are.
   const profileChanged = Object.values(profile).some((value) => value !== undefined);
+  let committed: Awaited<ReturnType<typeof commitBotUpdate>> = null;
   if (profileChanged) {
     // The profile and the member's mute land together, so a failed mute cannot leave a shared
     // edit behind.
-    const committed = await commitBotUpdate({
+    committed = await commitBotUpdate({
       prisma: deps.prisma,
       notify: (changedThreadId, seq) => deps.events.notify(changedThreadId, seq),
       spaceId: run.spaceId,
@@ -1470,7 +1471,8 @@ export async function updateOwnBotFromTool(
         ...(profileChanged ? { spaceIds: [run.spaceId] } : {}),
       }),
     );
-  const updated = await deps.prisma.bot.findUniqueOrThrow({ where: { id: bot.id }, select });
+  const updated =
+    committed ?? (await deps.prisma.bot.findUniqueOrThrow({ where: { id: bot.id }, select }));
   return {
     ok: true,
     botId: updated.id,

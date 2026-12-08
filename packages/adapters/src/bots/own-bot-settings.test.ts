@@ -480,7 +480,14 @@ it("update_bot persists a daily check-in opt-out and returns the saved value", a
     notifyOnFinish: true,
     dailyCheckIns: false,
   }));
-  const update = vi.fn(async () => ({ id: "bot-1", name: "Scout", description: "" }));
+  const update = vi.fn(async () => ({
+    id: "bot-1",
+    name: "Scout",
+    description: "",
+    color: "#000000",
+    notifyOnFinish: true,
+    dailyCheckIns: false,
+  }));
   const tx = {
     $queryRaw: vi.fn(async () => [{ nextMessageSeq: 1 }]),
     bot: { update },

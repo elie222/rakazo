@@ -52,7 +52,14 @@ export async function commitBotUpdate(
     ownNotify?: { userId: string; notify: boolean };
   },
   appendEvent: AppendEvent = appendEventInTransaction,
-): Promise<{ id: string; name: string; description: string } | null> {
+): Promise<{
+  id: string;
+  name: string;
+  description: string;
+  color: string;
+  notifyOnFinish: boolean;
+  dailyCheckIns: boolean;
+} | null> {
   const setsModel = options.data.modelProvider != null || options.data.modelId != null;
   const refuseLockedModel = (tx: Prisma.TransactionClient) =>
     setsModel
@@ -96,7 +103,14 @@ export async function commitBotUpdate(
       db.bot.update({
         where,
         data: options.data,
-        select: { id: true, name: true, description: true },
+        select: {
+          id: true,
+          name: true,
+          description: true,
+          color: true,
+          notifyOnFinish: true,
+          dailyCheckIns: true,
+        },
       });
     if (!setsModel) return write(options.prisma);
     return options.prisma.$transaction(async (tx) => {
@@ -132,7 +146,14 @@ export async function commitBotUpdate(
     const updated = await tx.bot.update({
       where,
       data,
-      select: { id: true, name: true, description: true },
+      select: {
+        id: true,
+        name: true,
+        description: true,
+        color: true,
+        notifyOnFinish: true,
+        dailyCheckIns: true,
+      },
     });
     if (options.ownNotify)
       await upsertReadStateIn(
