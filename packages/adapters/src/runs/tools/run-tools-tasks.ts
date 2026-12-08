@@ -19,10 +19,10 @@ import {
 import { taskCatalogFromTool } from "../../tasks/task-catalog.js";
 import {
   commentTicket,
-  createTicket,
+  createTicketWithFieldNames,
   getTicket,
   listBoardTickets,
-  updateTicket,
+  updateTicketWithFieldNames,
 } from "../../tasks/ticket-tools.js";
 import { cardName } from "../../tools/fleet-tools.js";
 import type { ScheduleToolDeps } from "../../tools/schedule-tools.js";
@@ -192,7 +192,7 @@ export const taskTools: ToolHandlers = {
     const { deps, run, bot } = ctx;
     const { args } = call;
     return call.finish(
-      await createTicket(deps, {
+      await createTicketWithFieldNames(deps, {
         spaceId: run.spaceId,
         botId: bot.id,
         userId: run.userId,
@@ -200,6 +200,7 @@ export const taskTools: ToolHandlers = {
         description: args.description !== undefined ? String(args.description) : undefined,
         priority: args.priority !== undefined ? String(args.priority) : undefined,
         ownerBotId: args.ownerBotId !== undefined ? String(args.ownerBotId) : undefined,
+        fields: args.fields,
       }),
     );
   },
@@ -207,7 +208,7 @@ export const taskTools: ToolHandlers = {
     const { deps, run, bot } = ctx;
     const { args } = call;
     return call.finish(
-      await updateTicket(deps, {
+      await updateTicketWithFieldNames(deps, {
         spaceId: run.spaceId,
         botId: bot.id,
         userId: run.userId,
@@ -218,6 +219,7 @@ export const taskTools: ToolHandlers = {
         status: args.status !== undefined ? String(args.status) : undefined,
         archived: typeof args.archived === "boolean" ? args.archived : undefined,
         ownerBotId: args.ownerBotId !== undefined ? String(args.ownerBotId) : undefined,
+        fields: args.fields,
       }),
     );
   },
