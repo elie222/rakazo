@@ -23,6 +23,7 @@ import {
   BROWSER_STILL_RUNNING_EXIT,
   browserCloseProgram,
   browserProfilePathForScreen,
+  configureBrowserEgressCommand,
   DEFAULT_DESKTOP_ENV,
   desktopControlCommand,
   desktopTerminalCommand,
@@ -123,6 +124,18 @@ function fixture() {
 }
 
 describe("shared Linux desktop lifecycle", () => {
+  it("refuses stale browser route setup against a newer screen or route", () => {
+    const f = fixture();
+    expect(f.ensure("a", "new:2").status).toBe(0);
+    const stale = configureBrowserEgressCommand("a", "old:1", env);
+    expect(f.run(stale).status).toBe(75);
+    const slot = readdirSync(f.root).find((name) => name.endsWith(".slot"))!;
+    unlinkSync(path.join(f.root, slot));
+    const marker = path.join(f.root, `browser-egress-${slot.slice(0, -5)}`);
+    writeFileSync(marker, "new:2\n");
+    expect(f.run(stale).status).toBe(75);
+    expect(readFileSync(marker, "utf8")).toBe("new:2\n");
+  });
   it("runs work on the matching assignment without changing its lease and preserves stdin", () => {
     const f = fixture();
     expect(f.ensure("a").status).toBe(0);

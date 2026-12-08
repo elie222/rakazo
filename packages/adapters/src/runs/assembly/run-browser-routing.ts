@@ -15,8 +15,15 @@ export function runBrowserRouting(
 ) {
   const { deps, run, runId, fence, workerId } = hold;
   const setting = browserEgressSetting(bot.browserEgress);
+  const usedDesktop = run.browserEgressRoute === "desktop";
+  const usedCloud = run.browserEgressRoute === "cloud";
   const requested =
-    setting && run.userId === bot.userId && !nonOwnerChatRun && computerMode === "dedicated";
+    setting &&
+    run.userId === bot.userId &&
+    !nonOwnerChatRun &&
+    computerMode === "dedicated" &&
+    !usedCloud &&
+    (!usedDesktop || setting.deviceId === run.browserEgressDeviceId);
   // Read desktop availability when the run starts, even if the bot opens Chrome later.
   const planned =
     requested &&
@@ -29,19 +36,25 @@ export function runBrowserRouting(
   return async (computer: ComputerRef, computerId: string) => {
     recordComputerDisk(deps, computerId, computer, context);
     scheduleComputerSleep(deps.jobs, computerId);
-    if (!requested) return;
+    if (!requested && !usedDesktop) return;
     const route = await planned;
     context.signal.throwIfAborted();
-    if (route && route.expiresAt > Date.now() && deps.sandbox.configureBrowserEgress) {
+    if (route && deps.sandbox.configureBrowserEgress) {
       context.browserEgressActive =
         (await bestEffort(
           "configure the bot browser's desktop route",
           deps.sandbox.configureBrowserEgress(computer, route, context),
         )) === true;
     }
+    if (usedDesktop && !context.browserEgressActive) {
+      throw new Error("The paired computer is unavailable for this run’s browser route.");
+    }
     const saved = await deps.prisma.run.updateMany({
       where: { id: runId, status: "running", leaseOwner: workerId, leaseFence: fence },
-      data: { browserEgressRoute: context.browserEgressActive ? "desktop" : "cloud" },
+      data: {
+        browserEgressRoute: context.browserEgressActive ? "desktop" : "cloud",
+        browserEgressDeviceId: context.browserEgressActive ? setting?.deviceId : null,
+      },
     });
     if (saved.count) await deps.events.publishSpaceChange?.(run.spaceId, "runs");
   };

@@ -8,11 +8,16 @@ import {
   userDeviceForwardSecret,
   userDeviceInternalAddress,
 } from "@rakazo/adapters";
-import type { PrismaClient } from "@rakazo/db";
+import type { PrismaClient, ThreadEvents } from "@rakazo/db";
 import { runAsSystem } from "@rakazo/db";
 import type { AppEnv } from "../env.js";
 
-export async function appUserDevices(prisma: PrismaClient, env: AppEnv, signal: AbortSignal) {
+export async function appUserDevices(
+  prisma: PrismaClient,
+  env: AppEnv,
+  events: ThreadEvents,
+  signal: AbortSignal,
+) {
   const userDeviceSecret = userDeviceForwardSecret(env.encryptionKey);
   const address = await userDeviceInternalAddress(env);
   const userDeviceHub = env.userDevicesEnabled ? new UserDeviceHub({ prisma, address }) : undefined;
@@ -32,17 +37,32 @@ export async function appUserDevices(prisma: PrismaClient, env: AppEnv, signal: 
               id: grant.runId,
               botId: grant.botId,
               userId: grant.userId,
+              spaceId: grant.spaceId,
               trigger: { in: BROWSER_EGRESS_RUN_TRIGGERS },
               status: "running",
               leaseFence: grant.fence,
               leaseExpiresAt: { gt: new Date() },
               bot: browserEgressBotScope(grant.userId),
             },
-            select: { bot: { select: { browserEgress: true } } },
+            select: { leaseExpiresAt: true, bot: { select: { browserEgress: true } } },
           }),
         );
         const setting = browserEgressSetting(run?.bot.browserEgress);
-        return setting?.deviceId === grant.deviceId && setting.hosts.includes(host);
+        return setting?.deviceId === grant.deviceId && setting.hosts.includes(host)
+          ? (run?.leaseExpiresAt?.getTime() ?? null)
+          : null;
+      },
+      followChanges(grant, changed, cancelled) {
+        const space = async () => {
+          for await (const kind of events.followSpaceChanges?.(grant.spaceId, cancelled) ?? []) {
+            if (kind === "runs" || kind === "browserRouting") changed();
+          }
+        };
+        const membership = async () => {
+          for await (const _ of events.followRosterChanges?.(grant.userId, cancelled) ?? [])
+            changed();
+        };
+        return Promise.all([space(), membership()]);
       },
     });
   signal.addEventListener("abort", () => browserEgress?.close(), { once: true });

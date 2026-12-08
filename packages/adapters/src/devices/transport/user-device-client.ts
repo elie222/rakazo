@@ -6,7 +6,10 @@ import type {
   HostComputerFrame,
   HostComputerRequest,
 } from "../../computers/host/host-computer-protocol.js";
-import { HOST_COMPUTER_MAX_BYTES } from "../../computers/host/host-computer-protocol.js";
+import {
+  HOST_COMPUTER_MAX_BYTES,
+  isBrowserEgressRequest,
+} from "../../computers/host/host-computer-protocol.js";
 import type { HostComputerCall } from "../../computers/host/host-computer-runner.js";
 import { createHostComputerRunner } from "../../computers/host/host-computer-runner.js";
 import type {
@@ -235,16 +238,16 @@ export function startUserDeviceClient(options: UserDeviceClientOptions) {
 
     async function handle(id: string, request: HostComputerRequest) {
       authorizing.add(id);
-      const allowed =
-        request.method === "browserEgress" || request.method === "browserEgressStatus"
-          ? options.browserEgress !== undefined
-          : await options.authorize().catch(() => false);
+      const browser = isBrowserEgressRequest(request);
+      const allowed = browser
+        ? options.browserEgress !== undefined
+        : await options.authorize().catch(() => false);
       if (!authorizing.delete(id) || socket !== ws) return;
       if (!allowed) {
         await send(id, { error: NOT_ALLOWED_MESSAGE }).catch(() => undefined);
         return;
       }
-      const call = runner.begin();
+      const call = runner.begin(browser);
       if (!call) {
         await send(id, { error: BUSY_MESSAGE }).catch(() => undefined);
         return;

@@ -126,7 +126,6 @@ export interface BrowserEgressRoute {
   relay: string;
   ticket: string;
   hosts: readonly string[];
-  expiresAt: number;
 }
 
 export interface SandboxProvider {

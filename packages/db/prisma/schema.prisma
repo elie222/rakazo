@@ -1657,6 +1657,7 @@ model Run {
   // Set when the current worker claims the computer; reset on a new attempt.
   computerUseStartedAt DateTime?
   browserEgressRoute   String?
+  browserEgressDeviceId String?
   // Original run for delegated work; authorization is recovered from its user message.
   delegatedFromRunId   String?
   checkpoint           String?

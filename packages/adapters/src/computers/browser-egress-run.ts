@@ -13,12 +13,12 @@ import { userDeviceForwardSecret } from "./host/user-device-gateway.js";
 import type { UserDeviceGateway } from "./host/user-device-protocol.js";
 
 const PREPARE_TIMEOUT_MS = 2_000;
-const ROUTE_LIFETIME_MS = 60 * 60 * 1000;
 
 type RouteRun = {
   botId: string;
   id: string;
   userId: string;
+  spaceId: string;
   trigger: string;
 };
 
@@ -68,19 +68,17 @@ export function browserEgressRouteIssuer(
       signal.throwIfAborted();
       return undefined;
     }
-    const expiresAt = Date.now() + ROUTE_LIFETIME_MS;
     return {
-      expiresAt,
       relay: relay.href,
       hosts: setting.hosts,
       ticket: tickets.sign({
         kind: "browser",
         ...setting,
         userId: run.userId,
+        spaceId: run.spaceId,
         botId: run.botId,
         runId: run.id,
         fence,
-        expiresAt,
       }),
     };
   };

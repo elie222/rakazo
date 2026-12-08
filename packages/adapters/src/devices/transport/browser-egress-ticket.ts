@@ -5,16 +5,16 @@ import { z } from "zod";
 const browserTicket = BrowserEgressSettings.extend({
   kind: z.literal("browser"),
   userId: Id,
+  spaceId: Id,
   botId: Id,
   runId: Id,
   fence: z.number().int().nonnegative(),
-  expiresAt: z.number().int(),
 });
 
 const desktopTicket = z.object({
   kind: z.literal("desktop"),
   id: z.uuid(),
-  address: z.url({ protocol: /^http$/ }),
+  address: z.url({ protocol: /^https?$/ }),
   expiresAt: z.number().int(),
 });
 
@@ -35,14 +35,15 @@ export function browserEgressTickets(secret: string) {
     verify(header: string | undefined, now = Date.now()) {
       const match = /^Bearer ([\w-]{1,7500})\.([\w-]{43})$/.exec(header ?? "");
       if (!match) return undefined;
-      const [, encoded, signature] = match as unknown as [string, string, string];
+      const encoded = match[1]!;
+      const signature = match[2]!;
       const supplied = Buffer.from(signature, "base64url");
       if (supplied.length !== 32 || !timingSafeEqual(supplied, mac(encoded))) return undefined;
       try {
         const { data } = ticketSchema.safeParse(
           JSON.parse(Buffer.from(encoded, "base64url").toString("utf8")),
         );
-        if (data && data.expiresAt > now) return data;
+        if (data && (data.kind === "browser" || data.expiresAt > now)) return data;
       } catch {
         // A malformed credential never authorizes an upgrade.
       }

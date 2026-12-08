@@ -21,10 +21,9 @@ import type { DesktopEnvironment } from "@rakazo/core/node/desktop-runtime";
 import {
   BROWSER_APPLICATIONS,
   BROWSER_STILL_RUNNING_EXIT,
-  browserEgressPath,
   browserLauncherPath,
   browserProfilePathForScreen,
-  clearBrowserEgressCommand,
+  configureBrowserEgressCommand,
   desktopControlCommand,
   desktopTerminalCommand,
   desktopUrl,
@@ -36,7 +35,6 @@ import {
   screenPorts,
   shellQuote,
   stopAllDesktopBrowsersCommand,
-  stopBrowserCommand,
 } from "@rakazo/core/node/desktop-runtime";
 import { getLogger } from "@rakazo/logging";
 import {
@@ -353,14 +351,7 @@ export class LinuxDesktop {
     const key = screenSessionKey(context);
     const result = await this.host.runWithInput(
       computer,
-      [
-        "set -eu",
-        "command -v rakazo-browser >/dev/null && command -v rakazo-browser-egress >/dev/null || exit 78",
-        'if [[ -v RAKAZO_BROWSER_PROXY_PAC_URL && -n "$RAKAZO_BROWSER_PROXY_PAC_URL" ]]; then exit 78; fi',
-        stopBrowserCommand(key, env),
-        clearBrowserEgressCommand(key),
-        `exec rakazo-browser-egress ${shellQuote(browserEgressPath(key))}`,
-      ].join("\n"),
+      configureBrowserEgressCommand(key, context.screenLeaseId, env),
       JSON.stringify({ ...route, lease: context.screenLeaseId }),
       60_000,
       context,

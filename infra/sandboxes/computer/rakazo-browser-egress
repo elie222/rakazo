@@ -10,7 +10,6 @@ import signal
 import subprocess
 import sys
 import tempfile
-import time
 from urllib.parse import urlsplit
 
 from websockets.asyncio.client import connect
@@ -98,10 +97,7 @@ async def serve(config):
     print(server.sockets[0].getsockname()[1], flush=True)
     sys.stdout.close()
     async with server:
-        try:
-            await asyncio.wait_for(stopped.wait(), timeout=max(0, config["expiresAt"] / 1000 - time.time()))
-        except TimeoutError:
-            pass
+        await stopped.wait()
 
 
 def launch(config, marker):

@@ -10,13 +10,15 @@ import type {
   UserDevicePairResponse,
 } from "@rakazo/contracts";
 import {
+  BOT_NAME_MAX_LENGTH,
+  BROWSER_EGRESS_BOTS_PATH,
   BrowserEgressHosts,
   USER_DEVICE_PAIR_PATH,
   USER_DEVICE_PATH,
   USER_DEVICE_SESSION_PATH,
 } from "@rakazo/contracts";
 import { secureHttpOrigin } from "@rakazo/contracts/network-host";
-import { isRetryableError, parseRetryAfter } from "@rakazo/core";
+import { isRetryableError, parseRetryAfter, readBoundedJsonResponse } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging";
 import { readPrivateFile, writePrivateFile } from "../setup/setup-store.js";
 
@@ -148,7 +150,11 @@ export function createUserDeviceAccess(deps: {
   device: () => Promise<UserDevicePairRequest>;
   /** The native consent prompt. Resolves true only when the person clicks Allow. */
   confirm: (host: string) => Promise<boolean>;
-  confirmBrowserEgress?: (server: string, hosts: readonly string[]) => Promise<boolean>;
+  confirmBrowserEgress?: (
+    server: string,
+    botName: string,
+    hosts: readonly string[],
+  ) => Promise<boolean>;
   /** Optional screen setup follows the persisted consent, including consent asked by a bot. */
   prepareAccess?: (valid: () => boolean) => Promise<void>;
   serverHeaders: (url: string) => Record<string, string>;
@@ -164,7 +170,7 @@ export function createUserDeviceAccess(deps: {
 }) {
   let current: string | null = null;
   let generation = 0;
-  let client: { origin: string; close(): void; cancelAll(): void } | undefined;
+  let client: { origin: string; token: string; close(): void; cancelAll(): void } | undefined;
   const paired = new Map<string, Omit<PairedDevice, "token">>();
   const consent = new Map<string, SavedConsent | null>();
   /** Bumped on every consent change, so a prompt answered after one is ignored. */
@@ -203,6 +209,7 @@ export function createUserDeviceAccess(deps: {
     disconnect();
     const active = {
       origin,
+      token,
       close: () => connection.close(),
       cancelAll: () => connection.cancelAll(),
     };
@@ -230,12 +237,23 @@ export function createUserDeviceAccess(deps: {
       authorize: () => authorize(origin),
       browserEgress: async (botId) => {
         const device = paired.get(origin);
-        if (!device?.userId || !device.deviceId || origin !== current) return undefined;
+        if (
+          !device?.userId ||
+          !device.deviceId ||
+          origin !== current ||
+          consent.get(origin)?.consent === "declined"
+        )
+          return undefined;
         const generation = egressChange;
         const file = egressFile(origin, device.userId, device.deviceId, botId);
         await egressSaves.get(file);
         const raw = await readPrivateFile(file, MAX_DEVICE_FILE_BYTES);
-        if (raw === null || generation !== egressChange || paired.get(origin) !== device)
+        if (
+          raw === null ||
+          generation !== egressChange ||
+          paired.get(origin) !== device ||
+          consent.get(origin)?.consent === "declined"
+        )
           return undefined;
         const hosts = BrowserEgressHosts.safeParse(JSON.parse(raw)).data;
         if (!hosts) return undefined;
@@ -459,15 +477,48 @@ export function createUserDeviceAccess(deps: {
     }
   }
 
+  async function browserEgressBotName(origin: string, botId: string) {
+    const connection = client;
+    if (connection?.origin !== origin) return null;
+    const url = new URL(`${BROWSER_EGRESS_BOTS_PATH}/${encodeURIComponent(botId)}`, origin).href;
+    const signal = AbortSignal.timeout(5_000);
+    const response = await deps.fetch(url, {
+      credentials: "omit",
+      headers: { ...deps.serverHeaders(url), authorization: `Bearer ${connection.token}` },
+      redirect: "error",
+      signal,
+    });
+    if (!response.ok) {
+      await response.body?.cancel();
+      return null;
+    }
+    const bot = await readBoundedJsonResponse(response, 1024, signal);
+    if (typeof bot !== "object" || bot === null || !("name" in bot) || typeof bot.name !== "string")
+      return null;
+    return (
+      bot.name
+        .replace(/\s+/g, " ")
+        .replace(/\p{Bidi_Control}/gu, "")
+        .trim()
+        .slice(0, BOT_NAME_MAX_LENGTH) || null
+    );
+  }
+
   return {
     async setBrowserEgress(origin: string, botId: string, hosts: string[] | null) {
       const device = paired.get(origin);
       if (origin !== current || !device?.userId || !device.deviceId) return null;
       const file = egressFile(origin, device.userId, device.deviceId, botId);
       const generation = ++egressChange;
-      if (hosts && !(await deps.confirmBrowserEgress?.(new URL(origin).host, hosts))) return null;
+      if (hosts) {
+        if (consent.get(origin)?.consent === "declined") return null;
+        const botName = await browserEgressBotName(origin, botId);
+        if (!botName || generation !== egressChange) return null;
+        if (!(await deps.confirmBrowserEgress?.(new URL(origin).host, botName, hosts))) return null;
+      }
       if (generation !== egressChange || paired.get(origin) !== device || origin !== current)
         return null;
+      if (hosts && consent.get(origin)?.consent === "declined") return null;
       ++egressChange;
       egressControllers.get(file)?.abort();
       egressControllers.delete(file);

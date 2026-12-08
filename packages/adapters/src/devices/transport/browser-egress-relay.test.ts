@@ -18,6 +18,7 @@ const host = "www.example.com";
 const grant = {
   kind: "browser",
   userId: "user-example",
+  spaceId: "space-example",
   botId: "bot-example",
   deviceId: "device-example",
   runId: "run-example",
@@ -25,7 +26,10 @@ const grant = {
   fence: 8,
 } as const;
 
-async function listen(devices: Pick<UserDeviceGateway, "request">, allowed = true) {
+async function listen(
+  devices: Pick<UserDeviceGateway, "request">,
+  overrides: Partial<Parameters<typeof createBrowserEgressRelay>[0]> = {},
+) {
   const server = createServer();
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
@@ -35,7 +39,8 @@ async function listen(devices: Pick<UserDeviceGateway, "request">, allowed = tru
     secret,
     address,
     devices,
-    authorize: async () => allowed,
+    authorize: async () => Date.now() + 10_000,
+    ...overrides,
   });
   server.on("upgrade", (request, socket, head) => {
     if (!relay.handleUpgrade(request, socket, head)) socket.destroy();
@@ -49,38 +54,47 @@ async function listen(devices: Pick<UserDeviceGateway, "request">, allowed = tru
   };
 }
 
-const token = (expiresAt = Date.now() + 10_000) =>
-  browserEgressTickets(secret).sign({ ...grant, hosts: [...grant.hosts], expiresAt });
+const token = () => browserEgressTickets(secret).sign({ ...grant, hosts: [...grant.hosts] });
 
-it("bridges only an authorized browser to the selected desktop, even across API processes", async () => {
+it("bridges the selected desktop across API processes and closes on a policy change", async () => {
+  let allowed = true;
+  let changed: (() => void) | undefined;
   const joinServer = await listen({
     request() {
       throw new Error("Unexpected local control request");
     },
   });
-  const browserServer = await listen({
-    async *request(userId, request, signal, deviceId) {
-      expect(userId).toBe(grant.userId);
-      expect(deviceId).toBe(grant.deviceId);
-      expect(request.method).toBe("browserEgress");
-      if (request.method !== "browserEgress") throw new Error("Wrong method");
-      expect(request.host).toBe(host);
-      const join = await openBrowserEgressSocket(
-        joinServer.url(BROWSER_EGRESS_DESKTOP_PATH),
-        request.ticket,
-        signal,
-      );
-      const echo = new Duplex({
-        read() {},
-        write(data, _encoding, callback) {
-          this.push(data);
-          callback();
-        },
-      });
-      await bridgeBrowserEgressStreams(echo, createWebSocketStream(join), signal);
-      yield* [];
+  const browserServer = await listen(
+    {
+      async *request(userId, request, signal, deviceId) {
+        expect(userId).toBe(grant.userId);
+        expect(deviceId).toBe(grant.deviceId);
+        expect(request.method).toBe("browserEgress");
+        if (request.method !== "browserEgress") throw new Error("Wrong method");
+        expect(request.host).toBe(host);
+        const join = await openBrowserEgressSocket(
+          joinServer.url(BROWSER_EGRESS_DESKTOP_PATH),
+          request.ticket,
+          signal,
+        );
+        const echo = new Duplex({
+          read() {},
+          write(data, _encoding, callback) {
+            this.push(data);
+            callback();
+          },
+        });
+        await bridgeBrowserEgressStreams(echo, createWebSocketStream(join), signal);
+        yield* [];
+      },
     },
-  });
+    {
+      authorize: async () => (allowed ? Date.now() + 10_000 : null),
+      async followChanges(_grant, check) {
+        changed = check;
+      },
+    },
+  );
   const browser = new WebSocket(browserServer.url(BROWSER_EGRESS_BROWSER_PATH), {
     headers: {
       authorization: `Bearer ${token()}`,
@@ -92,13 +106,17 @@ it("bridges only an authorized browser to the selected desktop, even across API 
     const received = once(browser, "message");
     browser.send(Buffer.from("opaque browser data"));
     expect((await received)[0]).toEqual(Buffer.from("opaque browser data"));
+    const closed = once(browser, "close");
+    allowed = false;
+    changed?.();
+    await closed;
   } finally {
     browser.terminate();
     await Promise.all([browserServer.close(), joinServer.close()]);
   }
 });
 
-it("rejects expired credentials and unapproved hosts before reaching a device", async () => {
+it("rejects invalid credentials and unapproved hosts before reaching a device", async () => {
   let requested = false;
   const server = await listen({
     async *request() {
@@ -108,7 +126,7 @@ it("rejects expired credentials and unapproved hosts before reaching a device", 
   });
   try {
     for (const [credential, requestedHost, status] of [
-      [token(0), host, 401],
+      ["invalid-credential", host, 401],
       [token(), "other.example.com", 403],
     ] as const) {
       const client = new WebSocket(server.url(BROWSER_EGRESS_BROWSER_PATH), {
@@ -125,4 +143,17 @@ it("rejects expired credentials and unapproved hosts before reaching a device", 
   } finally {
     await server.close();
   }
+});
+
+it("expires desktop invitations for private TLS listeners", () => {
+  const tickets = browserEgressTickets(secret);
+  const invite = {
+    kind: "desktop",
+    id: "78ed3162-5027-413e-9c56-2bfa13fbc3a4",
+    address: "https://private.example.test",
+    expiresAt: 123,
+  } as const;
+  const header = `Bearer ${tickets.sign(invite)}`;
+  expect(tickets.verify(header, 122)).toEqual(invite);
+  expect(tickets.verify(header, 123)).toBeUndefined();
 });

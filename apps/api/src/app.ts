@@ -455,6 +455,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
   const { userDeviceSecret, userDeviceHub, userDevices, deviceUpgrade } = await appUserDevices(
     prisma,
     env,
+    events,
     shutdown.signal,
   );
   const deviceSessions = {

@@ -13,6 +13,7 @@ import {
   hostComputerDeadlineMs,
   hostComputerFileTooLargeMessage,
   hostComputerRequest,
+  isBrowserEgressRequest,
 } from "./host-computer-protocol.js";
 
 /** Where one request's frames go. A write may wait for the transport to drain. */
@@ -51,6 +52,7 @@ export function createHostComputerRunner(options: {
     AbortController,
     { botId: string; runId?: string; method: string } | undefined
   >();
+  const browserConnections = new Set<AbortController>();
   const provider = new DesktopSandboxProvider({
     root: options.root,
     hostRoots: [homedir()],
@@ -171,6 +173,7 @@ export function createHostComputerRunner(options: {
 
   function abortAll() {
     for (const controller of active.keys()) controller.abort();
+    for (const controller of browserConnections) controller.abort();
     provider.cancelAllCommands();
   }
 
@@ -185,33 +188,42 @@ export function createHostComputerRunner(options: {
       abortAll();
     },
     /** Reserves a slot before the request body arrives, or null when execution capacity is full. */
-    begin(): HostComputerCall | null {
+    begin(browser = false): HostComputerCall | null {
       // Keep four bounded slots for cancellation and shutdown when commands fill execution capacity.
-      if (active.size >= 20) return null;
+      if (browser ? browserConnections.size >= 32 : active.size >= 20) return null;
       const controller = new AbortController();
-      active.set(controller, undefined);
+      if (browser) browserConnections.add(controller);
+      else active.set(controller, undefined);
       const signal = controller.signal;
       const abort = () => controller.abort();
       return {
         signal,
         abort,
-        end: () => active.delete(controller),
+        end: () => {
+          if (browser) browserConnections.delete(controller);
+          else active.delete(controller);
+        },
         async run(input, sink) {
           const parsed = hostComputerRequest.safeParse(input);
-          if (!parsed.success) return "invalid";
+          if (!parsed.success || browser !== isBrowserEgressRequest(parsed.data)) return "invalid";
           if (!enabled || signal.aborted) return "disabled";
           const lifecycle =
             parsed.data.method === "cancelRunWork" ||
             parsed.data.method === "stop" ||
             parsed.data.method === "destroy";
-          if (!lifecycle && active.size > 16) return "busy";
-          active.set(controller, {
-            botId: parsed.data.botId,
-            runId: parsed.data.runId,
-            method: parsed.data.method,
-          });
-          const deadline = setTimeout(abort, hostComputerDeadlineMs(parsed.data));
-          deadline.unref();
+          if (!browser) {
+            if (!lifecycle && active.size > 16) return "busy";
+            active.set(controller, {
+              botId: parsed.data.botId,
+              runId: parsed.data.runId,
+              method: parsed.data.method,
+            });
+          }
+          const deadline =
+            parsed.data.method === "browserEgress"
+              ? undefined
+              : setTimeout(abort, hostComputerDeadlineMs(parsed.data));
+          deadline?.unref();
           sink.open();
           // Quiet commands must keep clients and intermediaries from timing out between frames.
           const heartbeat = setInterval(() => {

@@ -8,7 +8,13 @@ import type { UserDeviceGateway } from "./host/user-device-protocol.js";
 const secret = "test-browser-routing-key";
 const origin = "https://app.example.test";
 const setting = { deviceId: "device-example", hosts: ["www.example.com"] };
-const run = { id: "run-example", userId: "user-example", botId: "bot-example", trigger: "routine" };
+const run = {
+  id: "run-example",
+  userId: "user-example",
+  spaceId: "space-example",
+  botId: "bot-example",
+  trigger: "routine",
+};
 const input = { run, setting, fence: 3, signal: new AbortController().signal };
 const prisma = {
   bot: { findFirst: async () => ({ id: run.botId }) },
@@ -47,6 +53,7 @@ it("ties a routine's desktop credential to the run, attempt and approved sites",
     kind: "browser",
     runId: run.id,
     userId: run.userId,
+    spaceId: run.spaceId,
     botId: run.botId,
     deviceId: setting.deviceId,
     fence: input.fence,

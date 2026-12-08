@@ -8,13 +8,17 @@ import { handleIpc, sentFrom } from "../ipc/ipc.js";
 import { remoteServerOrigin } from "../windows/app-window.js";
 import { deviceName } from "./user-device.js";
 
-export async function confirmBrowserEgress(server: string, hosts: readonly string[]) {
+export async function confirmBrowserEgress(
+  server: string,
+  botName: string,
+  hosts: readonly string[],
+) {
   const win = desktop.mainWindow;
   if (!win || win.isDestroyed()) return false;
   const { response } = await dialog.showMessageBox(win, {
     type: "question",
     message: t("Let a bot browse through this computer?"),
-    detail: [server, t("Approved sites"), ...hosts].join("\n"),
+    detail: [botName, server, "", t("Approved sites"), ...hosts].join("\n"),
     buttons: [t("Cancel"), t("Allow")],
     defaultId: 0,
     cancelId: 0,

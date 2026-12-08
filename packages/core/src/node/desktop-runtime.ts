@@ -414,11 +414,11 @@ function browserSessionBusLines(index: number | undefined, env: DesktopEnvironme
   return [`if [ -r ${bus} ]; then . ${bus}; else unset DBUS_SESSION_BUS_ADDRESS; fi`];
 }
 
-export function browserEgressPath(screenId: string) {
+function browserEgressPath(screenId: string) {
   return `/tmp/rakazo/browser-egress-${browserKeyForScreen(screenId)}`;
 }
 
-export function clearBrowserEgressCommand(screenId: string) {
+function clearBrowserEgressCommand(screenId: string) {
   const file = shellQuote(browserEgressPath(screenId));
   return [
     `if [ -f ${file} ]; then`,
@@ -1017,10 +1017,14 @@ function registryLockCommand(screenId: string) {
   ];
 }
 
-function acceptLeaseCommand(leaseId?: string, release = false) {
+function acceptLeaseCommand(
+  leaseId?: string,
+  release = false,
+  readCurrent = 'sed -n "2p" "$slot"',
+) {
   return [
     `incoming=${shellQuote(leaseId ?? "")}`,
-    'current=$(sed -n "2p" "$slot" 2>/dev/null || true)',
+    `current=$(${readCurrent} 2>/dev/null || true)`,
     'if [ -n "$incoming" ] && [ -n "$current" ] && [ "$incoming" != "$current" ]; then',
     // biome-ignore lint/suspicious/noTemplateCurlyInString: shell parameter expansion
     "  incoming_fence=${incoming##*:}; current_fence=${current##*:}",
@@ -1031,6 +1035,25 @@ function acceptLeaseCommand(leaseId?: string, release = false) {
       : '  [ "$incoming_fence" -gt "$current_fence" ] || exit 75',
     "fi",
   ];
+}
+
+export function configureBrowserEgressCommand(
+  screenId: string,
+  leaseId: string,
+  env: DesktopEnvironment,
+) {
+  const marker = shellQuote(browserEgressPath(screenId));
+  return [
+    ...registryLockCommand(screenId),
+    ...acceptLeaseCommand(leaseId),
+    ...acceptLeaseCommand(leaseId, false, `sed -n '1p' ${marker}`),
+    "flock -u 9; exec 9>&-",
+    "command -v rakazo-browser >/dev/null && command -v rakazo-browser-egress >/dev/null || exit 78",
+    'if [[ -v RAKAZO_BROWSER_PROXY_PAC_URL && -n "$RAKAZO_BROWSER_PROXY_PAC_URL" ]]; then exit 78; fi',
+    stopBrowserCommand(screenId, env),
+    clearBrowserEgressCommand(screenId),
+    `exec rakazo-browser-egress ${marker}`,
+  ].join("\n");
 }
 
 export function desktopWorkCommand(

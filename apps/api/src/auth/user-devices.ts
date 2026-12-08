@@ -1,6 +1,7 @@
 import { createHmac } from "node:crypto";
 import type { UserDeviceHub, UserDeviceRevokeReason, UserDevices } from "@rakazo/adapters";
 import {
+  browserEgressBotScope,
   createUserDeviceToken,
   hashUserDeviceToken,
   listPhones,
@@ -8,6 +9,7 @@ import {
 } from "@rakazo/adapters";
 import type { UserDeviceList, UserDevicePairResponse } from "@rakazo/contracts";
 import {
+  BROWSER_EGRESS_BOTS_PATH,
   PAIRED_DEVICE_KIND,
   PAIRING_KEY_TAKEN,
   USER_DEVICE_CONNECT_PATH,
@@ -225,6 +227,18 @@ export function mountUserDeviceRoutes(app: Hono, deps: UserDeviceRouteDeps) {
   });
 
   app.get(USER_DEVICE_CONNECT_PATH, (c) => c.json({ error: "Upgrade required" }, 426));
+
+  app.get(`${BROWSER_EGRESS_BOTS_PATH}/:botId`, async (c) => {
+    const device = await deps.hub.authenticate(c.req.header("authorization"));
+    if (!device) return c.json({ error: "Unauthorized" }, 401);
+    const bot = await runAsSystem("identify a bot for desktop browser consent", () =>
+      prisma.bot.findFirst({
+        where: { id: c.req.param("botId"), ...browserEgressBotScope(device.userId) },
+        select: { name: true },
+      }),
+    );
+    return bot ? c.json(bot) : c.json({ error: "Not Found" }, 404);
+  });
 
   app.post(USER_DEVICE_SESSION_PATH, async (c) => {
     const device = await deps.hub.authenticate(c.req.header("authorization"));

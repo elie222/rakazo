@@ -87,7 +87,12 @@ export function createBrowserEgressRelay(deps: {
   secret: string;
   address: string;
   devices: Pick<UserDeviceGateway, "request">;
-  authorize: (grant: BrowserTicket, host: string) => Promise<boolean>;
+  authorize: (grant: BrowserTicket, host: string) => Promise<number | null>;
+  followChanges?: (
+    grant: BrowserTicket,
+    changed: () => void,
+    signal: AbortSignal,
+  ) => Promise<unknown>;
 }) {
   const tickets = browserEgressTickets(deps.secret);
   const invites = new Map<string, (socket: WebSocket) => void>();
@@ -109,7 +114,7 @@ export function createBrowserEgressRelay(deps: {
     }
     if (internal) return refuse(upgrade.socket, "404 Not Found");
     const url = new URL(BROWSER_EGRESS_INTERNAL_PATH, grant.address);
-    url.protocol = "ws:";
+    url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
     const abort = new AbortController();
     const signal = AbortSignal.any([shutdown.signal, abort.signal]);
     upgrade.socket.once("close", () => abort.abort());
@@ -128,24 +133,59 @@ export function createBrowserEgressRelay(deps: {
   }
 
   async function browse(upgrade: Upgrade, grant: BrowserTicket) {
-    const host = BrowserEgressHost.safeParse(upgrade.request.headers[BROWSER_EGRESS_HOST_HEADER]);
-    if (!host.success || !grant.hosts.includes(host.data))
+    const requestedHost = BrowserEgressHost.safeParse(
+      upgrade.request.headers[BROWSER_EGRESS_HOST_HEADER],
+    ).data;
+    if (!requestedHost || !grant.hosts.includes(requestedHost))
       return refuse(upgrade.socket, "403 Forbidden");
+    const host = requestedHost;
     const count = active.get(grant.runId) ?? 0;
     if (count >= TUNNELS_PER_RUN) return refuse(upgrade.socket, "429 Too Many Requests");
     active.set(grant.runId, count + 1);
     const controller = new AbortController();
-    const signal = AbortSignal.any([
-      shutdown.signal,
-      controller.signal,
-      deadlineSignal(Math.max(0, grant.expiresAt - Date.now())),
-    ]);
+    const signal = AbortSignal.any([shutdown.signal, controller.signal]);
     upgrade.socket.once("close", () => controller.abort());
     const id = randomUUID();
     let peer: WebSocket | undefined;
+    let leaseTimer: ReturnType<typeof setTimeout> | undefined;
+    let checking = false;
+    let changedDuringCheck = false;
+
+    function schedule(lease: number) {
+      clearTimeout(leaseTimer);
+      leaseTimer = setTimeout(recheck, Math.max(0, lease - Date.now()));
+      leaseTimer.unref();
+    }
+
+    function recheck() {
+      if (signal.aborted) return;
+      if (checking) {
+        changedDuringCheck = true;
+        return;
+      }
+      checking = true;
+      void deps.authorize(grant, host).then(
+        (lease) => {
+          checking = false;
+          if (signal.aborted) return;
+          if (!lease || lease <= Date.now()) {
+            controller.abort();
+          } else if (changedDuringCheck) {
+            changedDuringCheck = false;
+            recheck();
+          } else {
+            schedule(lease);
+          }
+        },
+        () => controller.abort(),
+      );
+    }
     try {
-      if (!(await deps.authorize(grant, host.data))) return refuse(upgrade.socket, "403 Forbidden");
+      const lease = await deps.authorize(grant, host);
+      if (!lease || lease <= Date.now()) return refuse(upgrade.socket, "403 Forbidden");
       signal.throwIfAborted();
+      schedule(lease);
+      void deps.followChanges?.(grant, recheck, signal).catch(() => controller.abort());
       const setup = deadlineSignal(BROWSER_EGRESS_SETUP_MS, signal);
       const ready = new Promise<WebSocket>((resolve) => {
         invites.set(id, (socket) => {
@@ -166,7 +206,7 @@ export function createBrowserEgressRelay(deps: {
             method: "browserEgress",
             botId: grant.botId,
             runId: grant.runId,
-            host: host.data,
+            host,
             ticket,
           },
           signal,
@@ -189,6 +229,7 @@ export function createBrowserEgressRelay(deps: {
       );
     } finally {
       controller.abort();
+      clearTimeout(leaseTimer);
       invites.delete(id);
       peer?.terminate();
       const remaining = (active.get(grant.runId) ?? 1) - 1;
