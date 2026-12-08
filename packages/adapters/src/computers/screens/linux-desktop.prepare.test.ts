@@ -189,6 +189,61 @@ done
     }
   });
 
+  it("still runs apt-get --fix-broken when dpkg --configure -a exits nonzero", () => {
+    const bin = mkdtempSync(path.join(tmpdir(), "rakazo-prepare-dpkg-fail-"));
+    try {
+      const repaired = path.join(bin, "repaired");
+      const calls = path.join(bin, "calls");
+      const fakes: Record<string, string> = {
+        id: "#!/bin/sh\necho 1000\n",
+        sudo: '#!/bin/sh\n[ "$1" = -n ] && shift\n[ "$1" = sh ] && exit 0\nexec "$@"\n',
+        env: '#!/bin/sh\nshift\nexec "$@"\n',
+        dpkg: `#!/bin/sh
+echo "dpkg $*" >> ${JSON.stringify(calls)}
+echo "dpkg: dependency problems prevent configuration" >&2
+exit 1
+`,
+        "apt-get": `#!/bin/sh
+echo "apt-get $*" >> ${JSON.stringify(calls)}
+case " $* " in *" update "*) exit 0 ;; esac
+case " $* " in
+  *" --fix-broken "*) : > ${JSON.stringify(repaired)}; exit 0 ;;
+esac
+[ -e ${JSON.stringify(repaired)} ] || exit 100
+for tool in ${DESKTOP_TOOLS.join(" ")}; do
+  printf '#!/bin/sh\\n' > ${JSON.stringify(bin)}/"$tool"
+  /bin/chmod 755 ${JSON.stringify(bin)}/"$tool"
+done
+/bin/mkdir -p ${JSON.stringify(path.join(bin, "novnc"))}
+`,
+      };
+      for (const [name, script] of Object.entries(fakes)) {
+        writeFileSync(path.join(bin, name), script);
+        chmodSync(path.join(bin, name), 0o755);
+      }
+      const fontPath = path.join(bin, "NotoColorEmoji.ttf");
+      writeFileSync(fontPath, "");
+      const prepare = withNoVncIn(
+        PREPARE_LINUX_DESKTOP.replaceAll(
+          "/usr/share/fonts/truetype/noto/NotoColorEmoji.ttf",
+          fontPath,
+        ),
+        bin,
+      );
+      const result = spawnSync("/bin/sh", ["-c", prepare], {
+        env: { PATH: bin },
+        encoding: "utf8",
+      });
+      expect(result.status, result.stderr).toBe(0);
+      expect(result.stderr).toContain("dependency problems prevent configuration");
+      const log = readFileSync(calls, "utf8").trim().split("\n");
+      expect(log[2]).toBe("dpkg --configure -a");
+      expect(log[3]).toMatch(/^apt-get .*--fix-broken/);
+    } finally {
+      rmSync(bin, { recursive: true, force: true });
+    }
+  });
+
   it("reinstalls missing tools, since a restored disk can list a package whose files are gone", () => {
     const result = prepareDesktop({ broken: false });
     expect(result.calls[1]).toMatch(/ install .*--reinstall --no-remove .*websockify/);
