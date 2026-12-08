@@ -46,7 +46,7 @@ async function runNotice(
   privateTo?: string | null;
   groupId: string | null;
   externalConversationId?: string | null;
-  bot?: { id: string; name: string; color: string; avatarSet: string };
+  bot?: { id: string; name: string; color: string; avatarSet: string; conversationMode?: string };
 } | null> {
   // A routine carries its own notify setting, which decides on its failures.
   const routine = routineId
@@ -60,7 +60,16 @@ async function runNotice(
       userId: run.userId,
     },
     select: {
-      bot: { select: { id: true, name: true, color: true, avatarSet: true, notifyOnFinish: true } },
+      bot: {
+        select: {
+          id: true,
+          name: true,
+          color: true,
+          avatarSet: true,
+          notifyOnFinish: true,
+          conversationMode: true,
+        },
+      },
       thread: { select: { groupId: true, externalConversationId: true, memberUserId: true } },
     },
   });
@@ -153,6 +162,28 @@ export async function notifyRun(
           return [run.userId];
         })
       : [run.userId];
+  // A private bot keeps each member's mute on their own chat, so each recipient needs their own
+  // fallback for a connected conversation.
+  let botThreadIds: Map<string, string> | undefined;
+  if (notice.bot?.conversationMode === "private" && message.kind === "completion") {
+    const memberThreads = await deps.prisma.thread
+      .findMany({
+        where: { memberBotId: notice.bot.id, memberUserId: { in: recipients } },
+        select: { id: true, memberUserId: true },
+      })
+      .catch((error) => {
+        if (options.retryOnFailure) throw error;
+        getLogger().error("private bot chat lookup", error);
+        return undefined;
+      });
+    // An unknown mute state reaches no one, rather than the shared chat's choice by mistake.
+    if (!memberThreads) return;
+    botThreadIds = new Map(
+      memberThreads.flatMap((thread) =>
+        thread.memberUserId ? [[thread.memberUserId, thread.id] as const] : [],
+      ),
+    );
+  }
   await deliverChatNotice(deps, {
     spaceId: run.spaceId,
     recipients,
@@ -162,6 +193,7 @@ export async function notifyRun(
     bot: notice.bot,
     mutedByDefault: notice.mutedByDefault,
     botThreadId,
+    botThreadIds,
     retryOnFailure: options.retryOnFailure,
   });
 }
@@ -261,6 +293,8 @@ async function deliverChatNotice(
     mutedByDefault: boolean;
     /** A bot's own chat, whose mute also covers its connected conversations. */
     botThreadId?: string;
+    /** A private bot's chat per recipient, which stands in for the single thread above. */
+    botThreadIds?: ReadonlyMap<string, string>;
     retryOnFailure?: boolean;
   },
 ) {
@@ -273,7 +307,7 @@ async function deliverChatNotice(
           deps.prisma,
           message.threadId,
           input.recipients,
-          input.botThreadId,
+          input.botThreadIds ?? input.botThreadId,
         ).catch((error) => {
           // A retried delivery waits for the answer.
           if (input.retryOnFailure) throw error;

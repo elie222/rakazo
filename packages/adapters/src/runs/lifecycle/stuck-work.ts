@@ -47,6 +47,7 @@ const STUCK_CANDIDATE_SELECT = {
       color: true,
       avatarSet: true,
       notifyOnFinish: true,
+      conversationMode: true,
       // A member's mute of the bot covers its connected conversations too.
       thread: { select: { id: true } },
     },
@@ -68,6 +69,7 @@ type StuckCandidate<Status extends ExpirableWaitStatus = StuckWorkStatus> = {
     color: string;
     avatarSet: string;
     notifyOnFinish: boolean;
+    conversationMode?: string;
     thread?: { id: string } | null;
   };
   thread: { groupId: string | null; externalConversationId: string | null };
@@ -187,14 +189,17 @@ async function noticesEnabled(
   /** The notice asks the owner to act, so a mute they chose does not hide it. */
   ownerAttention = false,
 ): Promise<boolean> {
-  // A connected conversation reads the bot chat's mute, as its push does.
-  // A private bot's mute lives on the member's own chat; the shared one is the fallback.
+  // A connected conversation reads the bot chat's mute, as its push does. A private bot's mute
+  // lives on the member's own chat, so the shared thread is not a safe stand-in for it.
+  const privateChat =
+    Boolean(run.thread.externalConversationId) && run.bot.conversationMode === "private";
   const botThreadId = run.thread.externalConversationId
-    ? ((await bestEffort(
-        "private bot chat lookup",
-        botChatThreadId(prisma, run.botId, run.userId),
-      )) ?? run.bot.thread?.id)
+    ? privateChat
+      ? await bestEffort("private bot chat lookup", botChatThreadId(prisma, run.botId, run.userId))
+      : run.bot.thread?.id
     : undefined;
+  // An unreadable private chat keeps an ordinary reminder quiet; an attention notice still asks.
+  if (privateChat && !botThreadId && !ownerAttention) return false;
   const holds = await chatHoldsFor(prisma, run.threadId, [run.userId], botThreadId).catch(
     (error) => {
       getLogger().error("chat hold lookup", error);

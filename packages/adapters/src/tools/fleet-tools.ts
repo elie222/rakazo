@@ -1486,6 +1486,7 @@ export async function updateOwnBotFromTool(
       (await deps.prisma.thread.findUnique({ where: { botId: bot.id }, select: { id: true } }));
     if (!botThread) return { error: "That bot is no longer available." };
     committed = await commitBotUpdate({
+      actor: { spaceId: run.spaceId, userId: run.userId },
       prisma: deps.prisma,
       notify: (changedThreadId, seq) => deps.events.notify(changedThreadId, seq),
       spaceId: run.spaceId,
@@ -1507,6 +1508,24 @@ export async function updateOwnBotFromTool(
       data: profile,
     });
     if (!committed) return { error: "That bot is no longer available." };
+    // The bot's own chats heard the change above; the group this run came from is listening too.
+    if (threadId !== botThread.id)
+      try {
+        await deps.events.append({
+          spaceId: run.spaceId,
+          threadId,
+          botId: bot.id,
+          runId: run.id,
+          type: "bot.updated",
+          payload: {
+            botId: committed.id,
+            name: committed.name,
+            description: committed.description,
+          },
+        });
+      } catch (error) {
+        getLogger().error("bot.updated notification", error);
+      }
   } else if (notifyOnFinish !== undefined) {
     const saved = await setBotNotifyFor(
       deps.prisma,

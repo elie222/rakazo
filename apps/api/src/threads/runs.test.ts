@@ -131,7 +131,12 @@ describe("run activity notification preference", () => {
     externalConversationId?: string | null;
     reads?: Array<{ muted: boolean | null }>;
     botReads?: Array<{ muted: boolean | null }>;
-    bot?: { notifyOnFinish: boolean; thread: { reads: Array<{ muted: boolean | null }> } | null };
+    bot?: {
+      notifyOnFinish: boolean;
+      thread: { reads: Array<{ muted: boolean | null }> } | null;
+      conversationMode?: string;
+      memberThreads?: Array<{ reads: Array<{ muted: boolean | null }> }>;
+    };
     routine?: { notify: boolean } | null;
   }) => ({
     userId: input.userId ?? "user-1",
@@ -141,10 +146,14 @@ describe("run activity notification preference", () => {
       externalConversationId: input.externalConversationId ?? null,
       reads: input.reads ?? [],
     },
-    bot: input.bot ?? {
-      notifyOnFinish: true,
-      thread: { reads: input.botReads ?? [] },
-    },
+    bot: input.bot
+      ? { conversationMode: "shared", memberThreads: [], ...input.bot }
+      : {
+          notifyOnFinish: true,
+          conversationMode: "shared",
+          thread: { reads: input.botReads ?? [] },
+          memberThreads: [],
+        },
     routine: input.routine ?? null,
   });
 

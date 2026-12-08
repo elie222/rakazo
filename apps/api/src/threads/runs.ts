@@ -91,14 +91,22 @@ export function activityAlertsEnabled(
       externalConversationId: string | null;
       reads: Array<{ muted: boolean | null }>;
     };
-    bot: { notifyOnFinish: boolean; thread: { reads: Array<{ muted: boolean | null }> } | null };
+    bot: {
+      notifyOnFinish: boolean;
+      conversationMode: string;
+      thread: { reads: Array<{ muted: boolean | null }> } | null;
+      memberThreads: Array<{ reads: Array<{ muted: boolean | null }> }>;
+    };
     routine: { notify: boolean } | null;
   },
   viewerId: string,
 ): boolean {
   // Only a connected conversation inherits the bot chat's mute; a group keeps its own.
+  // A private bot keeps each member's mute on their own chat.
   const botChatChoice = row.thread.externalConversationId
-    ? row.bot.thread?.reads[0]?.muted
+    ? row.bot.conversationMode === "private"
+      ? row.bot.memberThreads[0]?.reads[0]?.muted
+      : row.bot.thread?.reads[0]?.muted
     : undefined;
   const mutedChoice = row.thread.reads[0]?.muted ?? botChatChoice ?? null;
   const mutedByDefault = chatMutedByDefault(row.bot, row.thread.groupId);
@@ -158,9 +166,16 @@ export async function listSpaceRuns(
           name: true,
           archivedAt: true,
           notifyOnFinish: true,
+          conversationMode: true,
           // A member's mute of the bot covers its connected conversations too.
           thread: {
             select: { reads: { where: { userId: actor.userId }, select: { muted: true } } },
+          },
+          memberThreads: {
+            where: { memberUserId: actor.userId },
+            select: {
+              reads: { where: { userId: actor.userId }, select: { muted: true } },
+            },
           },
         },
       },

@@ -349,15 +349,28 @@ export async function chatHoldsFor(
   prisma: PrismaClient,
   threadId: string,
   userIds: readonly string[],
-  /** A bot's own chat, whose mute also covers its connected conversations. */
-  fallbackThreadId?: string,
+  /**
+   * A bot's own chat, whose mute also covers its connected conversations. A private bot has one
+   * per member, so a map keyed by user stands in for a single thread.
+   */
+  fallbackThreadId?: string | ReadonlyMap<string, string>,
 ): Promise<Map<string, ChatHold>> {
   if (userIds.length === 0) return new Map();
   const now = new Date();
+  const fallbackFor = (userId: string) =>
+    typeof fallbackThreadId === "string" ? fallbackThreadId : fallbackThreadId?.get(userId);
+  const threadIds = [
+    ...new Set([
+      threadId,
+      ...(typeof fallbackThreadId === "string"
+        ? [fallbackThreadId]
+        : (fallbackThreadId?.values() ?? [])),
+    ]),
+  ];
   const rows = await runAsSystem("find who snoozed or muted a chat", () =>
     prisma.threadRead.findMany({
       where: {
-        threadId: fallbackThreadId ? { in: [threadId, fallbackThreadId] } : threadId,
+        threadId: { in: threadIds },
         userId: { in: [...userIds] },
         OR: [{ snoozedUntil: { gt: now } }, { muted: { not: null } }],
       },
@@ -374,6 +387,7 @@ export async function chatHoldsFor(
   // Only the mute carries over, and only where this chat has no choice of its own: a snooze
   // belongs to the chat it was set on, and must not hide the bot chat's mute.
   for (const row of rows.filter((candidate) => candidate.threadId !== threadId)) {
+    if (row.threadId !== fallbackFor(row.userId)) continue;
     const hold = holds.get(row.userId);
     if (!hold) holds.set(row.userId, { snoozed: false, muted: row.muted });
     else if (hold.muted === null) hold.muted = row.muted;

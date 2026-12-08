@@ -121,9 +121,9 @@ export function useBrowserNotifications(
   // An alert that arrives before the permission answer is held like a thread event, one per
   // chat and kind, newest first, so a long session cannot burst on a later grant.
   const pendingAlerts = useRef(new Map<string, ChatAlert>());
-  const showAlertRef = useRef<((alert: ChatAlert) => void) | null>(null);
+  const showAlertRef = useRef<((alert: ChatAlert, replay?: boolean) => void) | null>(null);
   useEffect(() => {
-    const show = (alert: ChatAlert) => {
+    const show = (alert: ChatAlert, replay = false) => {
       if (typeof Notification === "undefined") return;
       if (Notification.permission === "denied") return;
       if (Notification.permission !== "granted") {
@@ -159,7 +159,10 @@ export function useBrowserNotifications(
       // Leave the open chat to its thread stream, except for takeovers and opted-in sounds
       // while the window is in the background. Only the server alert can request a sound. A
       // muted chat has no thread-stream notification, so its owner-only alert stands in.
+      // A held alert was the only copy while muted, so a replay is not dropped as a duplicate
+      // of the thread stream.
       if (
+        !replay &&
         isOpen &&
         !(mutedOpenChat && asksOwner && hidden) &&
         (!(alert.kind === "takeover" || playSound) || !hidden)
@@ -289,7 +292,7 @@ export function useBrowserNotifications(
           chatSnoozed(chat, Date.now())
         )
           continue;
-        showAlertRef.current?.(alert);
+        showAlertRef.current?.(alert, true);
       }
     if (typeof Notification === "undefined" || Notification.permission === "granted")
       pendingAlerts.current.clear();

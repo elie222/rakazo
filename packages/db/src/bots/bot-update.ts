@@ -162,9 +162,6 @@ export async function commitBotUpdate(
       Array.isArray(lockedThreads) && lockedThreads.length > 0
         ? [...new Set(lockedThreads.map((row) => row.id))]
         : [options.threadId];
-    const nextMessageSeq = Array.isArray(lockedThreads)
-      ? lockedThreads.find((row) => row.id === options.threadId)?.nextMessageSeq
-      : undefined;
     if (options.actor)
       await assertCanChangeLockedBot(
         tx,
@@ -183,6 +180,15 @@ export async function commitBotUpdate(
         ...options.instructionRestore,
       });
     }
+    const previousMode =
+      data.conversationMode !== undefined && options.actor
+        ? (
+            await tx.bot.findUnique({
+              where: { id: options.botId },
+              select: { conversationMode: true },
+            })
+          )?.conversationMode
+        : undefined;
     const { userId: ownerId, ...updated } = await tx.bot.update({
       where,
       data,
@@ -208,17 +214,65 @@ export async function commitBotUpdate(
               botId: options.botId,
             })
           : options.threadId;
+      // The chat's own sequence: a just-created private chat starts at zero, not the shared
+      // chat's position.
+      const muteThread = await tx.thread.findUnique({
+        where: { id: muteThreadId },
+        select: { nextMessageSeq: true },
+      });
       await upsertReadStateIn(
         tx,
         { threadId: muteThreadId, spaceId: options.spaceId, userId: options.ownNotify.userId },
         { muted: !options.ownNotify.notify },
-        {
-          nextMessageSeq:
-            lockedThreads.find((row) => row.id === muteThreadId)?.nextMessageSeq ??
-            nextMessageSeq ??
-            1,
-        },
+        { nextMessageSeq: muteThread?.nextMessageSeq ?? 0 },
       );
+    }
+    // A mode change moves the chat, so the member's explicit choice goes with it.
+    if (
+      options.actor &&
+      !options.ownNotify &&
+      previousMode !== undefined &&
+      previousMode !== updated.conversationMode
+    ) {
+      const actor = options.actor.userId;
+      const fromThreadId =
+        previousMode === "private"
+          ? (
+              await tx.thread.findUnique({
+                where: {
+                  memberBotId_memberUserId: { memberBotId: options.botId, memberUserId: actor },
+                },
+                select: { id: true },
+              })
+            )?.id
+          : options.threadId;
+      const toThreadId =
+        updated.conversationMode === "private"
+          ? await ensureMemberThread(tx, {
+              spaceId: options.spaceId,
+              userId: actor,
+              botId: options.botId,
+            })
+          : options.threadId;
+      const chosen =
+        fromThreadId && fromThreadId !== toThreadId
+          ? await tx.threadRead.findFirst({
+              where: { threadId: fromThreadId, userId: actor },
+              select: { muted: true },
+            })
+          : undefined;
+      if (chosen?.muted !== null && chosen?.muted !== undefined) {
+        const toThread = await tx.thread.findUnique({
+          where: { id: toThreadId },
+          select: { nextMessageSeq: true },
+        });
+        await upsertReadStateIn(
+          tx,
+          { threadId: toThreadId, spaceId: options.spaceId, userId: actor },
+          { muted: chosen.muted },
+          { nextMessageSeq: toThread?.nextMessageSeq ?? 0 },
+        );
+      }
     }
     // A shared bot's chat reaches only its owner's chat app, so members' links end with their
     // private chats.
