@@ -54,6 +54,7 @@ describePostgres("Space policies (PostgreSQL)", () => {
   let prisma: PrismaClient;
   let system: PrismaClient;
   let handler: RPCHandler<Record<string, unknown>>;
+  let deps: RouterDeps;
   const users: string[] = [];
   const organizations: string[] = [];
 
@@ -132,7 +133,7 @@ describePostgres("Space policies (PostgreSQL)", () => {
     system = asSystem(prisma);
     installAuditEventStore(prisma);
     const secrets = new EncryptedSecretStore("fake-space-policy-test-encryption-key");
-    const deps = {
+    deps = {
       prisma,
       secrets,
       mcpOAuth: new McpOAuthBroker(prisma, secrets),
@@ -455,6 +456,32 @@ describePostgres("Space policies (PostgreSQL)", () => {
     // Checking a blocked server would contact it, so the member can't do that either.
     for (const procedure of ["mcp/servers/test", "mcp/servers/tools"])
       expect((await call(member, procedure, { id: allowed.id })).status).toBe(403);
+  });
+
+  it("never checks a server the Space doesn't allow when a member saves it", async () => {
+    const { owner, member } = await team();
+    const config = {
+      slug: "notes",
+      name: "Notes",
+      transport: "streamable_http",
+      endpoint: "https://notes.example.test/mcp",
+      headers: { "x-api-key": "fake-key" },
+    };
+    const created = await call(member, "mcp/servers/create", config);
+    expect(created.status).toBe(200);
+    await call(owner, "spacePolicy/save", strict);
+    const probe = vi.fn(async () => ({ status: "ok" as const, message: null }));
+    deps.mcp = { probe } as unknown as RouterDeps["mcp"];
+    try {
+      const saved = await call(member, "mcp/servers/update", {
+        id: created.json.id,
+        config: { ...config, name: "Team notes" },
+      });
+      expect(saved.status).toBe(200);
+      expect(probe).not.toHaveBeenCalled();
+    } finally {
+      deps.mcp = undefined;
+    }
   });
 
   it("allows what an owner connects while tools are limited, and keeps members from moving it", async () => {

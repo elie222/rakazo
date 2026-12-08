@@ -1,5 +1,5 @@
 import type { ToolSearchRequest, ToolSearchResult } from "@rakazo/adapter-kit";
-import { withAllowedConnections } from "../../integrations/connection-context.js";
+import { connectableApps, withAllowedConnections } from "../../integrations/connection-context.js";
 import { PAID_SERVICE_SEARCH_LIMIT } from "../../payments/paid-service-tools.js";
 import { appCatalogSource } from "../../tools/tool-search/app-catalog-source.js";
 import { connectorCatalogSource } from "../../tools/tool-search/connector-catalog-source.js";
@@ -55,7 +55,8 @@ async function runSearchSources(
       connectorCatalogSource(deps.connector, context, ctx.tools.offered, `find-tool:${runId}`),
     );
   const apps = deps.connectors?.managedProviders?.() ?? [];
-  if (apps.length && offered("connect_app")) sources.push(appCatalogSource(apps, context));
+  if (apps.length && offered("connect_app"))
+    sources.push(appCatalogSource(apps, context, await connectableApps(deps.prisma, context)));
   if (paidSource) sources.push(paidSource);
   return sources;
 }

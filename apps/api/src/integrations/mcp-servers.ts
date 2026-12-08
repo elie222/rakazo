@@ -27,10 +27,13 @@ import { ClientError, mcpAppLogo } from "@rakazo/core";
 import type { McpServer as McpServerRow, Prisma } from "@rakazo/db";
 import {
   assertNameFreeWhereAvailable,
+  assertToolAllowed,
   managedOrganizationId,
+  mcpServerToolKeys,
   organizationServerAt,
   serverSecretIn,
   spaceAvailability,
+  ToolNotAllowedError,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { isAdmin } from "../auth/admins.js";
@@ -388,6 +391,15 @@ export function createMcpServers(deps: RouterDeps, mcpOAuth: McpOAuthBroker) {
     oauth: McpOAuthSummary,
   ): Promise<McpServerRow> => {
     if (!deps.mcp || !row.enabled) return row;
+    // A probe contacts the server, which a member may do only where the Space allows it.
+    const allowed = await assertToolAllowed(deps.prisma, actor, mcpServerToolKeys(row)).then(
+      () => true,
+      (error: unknown) => {
+        if (error instanceof ToolNotAllowedError) return false;
+        throw error;
+      },
+    );
+    if (!allowed) return row;
     const shown = async (
       status: "unknown" | "installing",
       message: string | null,

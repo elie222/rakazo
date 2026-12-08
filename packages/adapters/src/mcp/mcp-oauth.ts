@@ -1370,7 +1370,9 @@ export class McpOAuthBroker {
     spaceId: string;
     userId: string;
     /** Refuses a server the caller may no longer sign in, before the code is spent. */
-    allowServer?: (serverId: string) => Promise<void>;
+    checkServer?: (serverId: string) => Promise<void>;
+    /** Allows the server in the transaction that records the sign-in, so a failed one allows nothing. */
+    allowServer?: (tx: Prisma.TransactionClient, serverId: string) => Promise<void>;
   }): Promise<{ serverId: string; revision: number; botId: string | null; card?: McpOAuthCard }> {
     await this.sweepExpiredPending();
     if (input.state !== input.sessionId) {
@@ -1441,7 +1443,7 @@ export class McpOAuthBroker {
         expiry: undefined,
       };
     }
-    await input.allowServer?.(pending.serverId);
+    await input.checkServer?.(pending.serverId);
     // Consume the session up front so a failed token exchange cannot be
     // retried with a replayed code; the user starts a fresh flow instead.
     this.pending.delete(input.sessionId);
@@ -1501,7 +1503,11 @@ export class McpOAuthBroker {
     // default transaction timeout.
     const { revision } = await withRefreshLock(
       this.prisma,
-      (tx) => lockMcpOAuthMaterial(tx, pending.serverId),
+      async (tx) => {
+        // Policy first: a policy save can wait on a server edit that waits for the material lock.
+        await input.allowServer?.(tx, pending.serverId);
+        await lockMcpOAuthMaterial(tx, pending.serverId);
+      },
       async (tx) => {
         const endpoint = pending.stdio ? null : pending.endpoint;
         const snapshot = await this.snapshot(tx, pending.serverId, input, endpoint);

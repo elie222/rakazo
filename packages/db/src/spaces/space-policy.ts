@@ -250,19 +250,20 @@ export async function assertMcpServerAllowed(
   if (server) await assertToolAllowed(db, ref, mcpServerToolKeys(server));
 }
 
-/** A sign-in to an existing server allows it as connecting one does: an owner's adds it. */
+/**
+ * A sign-in to an existing server allows it as connecting one does: an owner's adds it. Run it in
+ * the transaction that stores the sign-in.
+ */
 export async function allowSignedInMcpServer(
-  prisma: PrismaClient,
+  tx: MemberDb & AuditEventTx & Pick<PrismaClient, "$executeRaw" | "mcpServer">,
   ref: SpaceRef,
   serverId: string,
 ): Promise<void> {
-  await prisma.$transaction(async (tx) => {
-    const server = await tx.mcpServer.findUnique({
-      where: { id: serverId },
-      select: { id: true, installId: true },
-    });
-    if (server) await allowConnectedTool(tx, ref, mcpServerToolKeys(server));
+  const server = await tx.mcpServer.findUnique({
+    where: { id: serverId },
+    select: { id: true, installId: true },
   });
+  if (server) await allowConnectedTool(tx, ref, mcpServerToolKeys(server));
 }
 
 /**

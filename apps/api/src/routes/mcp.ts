@@ -924,7 +924,8 @@ export function mcpRoutes(ctx: RouterContext) {
             ...input,
             spaceId: context.actor.spaceId,
             userId: context.actor.userId,
-            allowServer: (id) => allowSignedInMcpServer(deps.prisma, context.actor, id),
+            checkServer: (id) => assertMcpServerAllowed(deps.prisma, context.actor, id),
+            allowServer: (tx, id) => allowSignedInMcpServer(tx, context.actor, id),
           });
           // A dismissed, deleted or inaccessible card no longer authorizes an assignment.
           // A retry after any other failure finds the server connected and can approve again.
