@@ -196,7 +196,6 @@ export async function gateToolCall(
     !connectorCall.route?.resourceId &&
     (connectorCall.route?.toolName === CATALOG_SEARCH ||
       connectorCall.route?.toolName === CATALOG_LOAD);
-  const toolDiscoveryRead = catalogControlRead || connectorTool?.toolDiscovery === true;
   // A batch tool declared as a write makes each of its actions one.
   const declaredReadOnlyFor = (toolName: string) =>
     approvalScope
@@ -204,6 +203,9 @@ export async function gateToolCall(
       : toolName === approvalName || toolName === name || declaredReadOnly === false
         ? declaredReadOnly
         : ctx.tools.connector.get(toolName)?.readOnly;
+  const toolDiscoveryRead =
+    catalogControlRead ||
+    (connectorTool?.toolDiscovery === true && declaredReadOnly !== false && !batch);
   const connectorProviders = ctx.tools.connectedPlugins.map((plugin) => plugin.provider);
   const connectorKind = connectorKindFromToolName(approvalName, connectorProviders);
   const watch = name === "schedule_create" ? watchFromTool(args.watch) : undefined;
@@ -546,7 +548,7 @@ export async function gateToolCall(
   // Connector read-only hints must not bypass approval, review, or replay decisions.
   // A fetch to a new site is gated like any action, so it needs an effect to approve.
   const applied =
-    READ_ONLY_AGENT_TOOLS.has(name) &&
+    (READ_ONLY_AGENT_TOOLS.has(name) || toolDiscoveryRead) &&
     plan === "allow" &&
     siteGate !== "new" &&
     nextApprovedTool !== name &&

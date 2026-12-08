@@ -2024,6 +2024,19 @@ describe("Composio batches", () => {
     expect(reviewMock).not.toHaveBeenCalled();
     expect(allowed.pauseRunForInput).not.toHaveBeenCalled();
     expect(allowed.execute).toHaveBeenCalledOnce();
+    // Allowed discovery records no connector effect, so resume cannot infer connector trust from it.
+    expect(allowed.effects).toEqual([]);
+
+    const conflictingWrite = fixture({
+      name: "COMPOSIO_SEARCH_TOOLS",
+      readOnly: false,
+      toolDiscovery: true,
+      route: { connectorId: "composio", toolName: "COMPOSIO_SEARCH_TOOLS" },
+    });
+    conflictingWrite.setCalls([{ args: { id: "search" }, executionId: "call-1" }]);
+    await conflictingWrite.run();
+    expect(conflictingWrite.execute).not.toHaveBeenCalled();
+    expect(conflictingWrite.pauseRunForInput).toHaveBeenCalledOnce();
 
     const denied = fixture({
       name: "COMPOSIO_SEARCH_TOOLS",
