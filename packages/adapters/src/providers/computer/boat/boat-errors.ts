@@ -263,15 +263,15 @@ export async function boatResponseError(
   const code = safeIdentifier(body?.code);
   const requestId = safeIdentifier(body?.requestId);
   const prefix = `Boat API request failed (HTTP ${response.status}${code ? `, ${code}` : ""})`;
-  const detail =
+  const fullMessage =
     typeof body?.message === "string"
       ? redactSecrets(body.message, secrets)
           .replace(/https?:\/\/[^\s<>"']+/gi, "[redacted URL]")
           .replace(/Bearer\s+[^\s,;]+/gi, "Bearer [redacted]")
           .replace(/\s+/g, " ")
           .trim()
-          .slice(0, 512)
       : "";
+  const detail = fullMessage.slice(0, 512);
   const retryable =
     body?.retryable === true ||
     (response.status === 409 && code !== undefined && BOAT_RETRYABLE_CONFLICT_CODES.has(code));
@@ -282,7 +282,7 @@ export async function boatResponseError(
       secrets,
     ),
     code,
-    response.status === 429 || retryable ? retryAfterMs(response, body, detail) : undefined,
+    response.status === 429 || retryable ? retryAfterMs(response, body, fullMessage) : undefined,
     safeIdentifier(body?.window),
     retryable,
   );

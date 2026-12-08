@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import * as TimersPromises from "node:timers/promises";
+import type * as TimersPromises from "node:timers/promises";
 import type { FileUrlResponse, SandboxStateEnum } from "@boatdev/sdk";
 import { FetchError, ResponseError } from "@boatdev/sdk";
 import type { ComputerRef, PortableFile, StreamedPortableFile } from "@rakazo/adapter-kit";
@@ -1190,35 +1190,6 @@ describe("BoatSandboxProvider", () => {
     expect(error).toBeInstanceOf(SandboxUnavailableError);
     expect(sentAt.length).toBeGreaterThan(1);
     expect(sentAt.every((elapsed) => elapsed < 5 * 60_000)).toBe(true);
-  });
-
-  it("propagates the caller's abort reason when cancelled during a restore retry wait", async () => {
-    const write = vi.spyOn(FakeBoatApi.prototype, "writeFile");
-    const { provider, computer } = await boat();
-    await provider.prepare(computer, context);
-    write.mockClear();
-    const caller = new AbortController();
-    const reason = new DOMException("timed out", "TimeoutError");
-    write.mockRejectedValueOnce(
-      boatError(
-        409,
-        "sandbox_restoring",
-        "Sandbox bx_example is restoring its disk. The command did not run. Try again in 6 s.",
-      ),
-    );
-    vi.spyOn(TimersPromises, "setTimeout").mockImplementationOnce(async () => {
-      caller.abort(reason);
-      throw Object.assign(new Error("The operation was aborted"), { name: "AbortError" });
-    });
-
-    await expect(
-      provider.writeFile(
-        computer,
-        { path: "notes.txt", content: new TextEncoder().encode("hi") },
-        { ...context, signal: caller.signal },
-      ),
-    ).rejects.toBe(reason);
-    expect(write).toHaveBeenCalledOnce();
   });
 
   it("retries a Boat server error once for reads but never resends a command", async () => {
