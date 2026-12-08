@@ -1,3 +1,4 @@
+import type { BrowserEgressConsentProof } from "@rakazo/contracts";
 import { BROWSER_EGRESS_DESKTOP_PATH, USER_DEVICE_CONNECT_PATH } from "@rakazo/contracts";
 import { secureHttpOrigin } from "@rakazo/contracts/network-host";
 import WebSocket, { createWebSocketStream } from "ws";
@@ -47,6 +48,7 @@ export interface UserDeviceClientOptions {
   browserEgress?: (
     botId: string,
     approvedHosts: readonly string[],
+    consent: BrowserEgressConsentProof,
   ) => Promise<
     | {
         hosts: ReadonlySet<string>;
@@ -71,12 +73,16 @@ export function startUserDeviceClient(options: UserDeviceClientOptions) {
   const runner = createHostComputerRunner({
     root: options.root,
     screen: options.screen,
-    async browserEgressStatus(botId, approvedHosts) {
-      const grant = await options.browserEgress?.(botId, approvedHosts);
+    async browserEgressStatus({ botId, approvedHosts, consent }) {
+      const grant = await options.browserEgress?.(botId, approvedHosts, consent);
       return grant && !grant.signal.aborted ? [...grant.hosts] : [];
     },
     async browserEgress(request, signal) {
-      const grant = await options.browserEgress?.(request.botId, request.approvedHosts);
+      const grant = await options.browserEgress?.(
+        request.botId,
+        request.approvedHosts,
+        request.consent,
+      );
       if (!grant) throw new Error("Browser routing needs approval on your computer");
       const linked = AbortSignal.any([signal, grant.signal]);
       const tcp = await connectBrowserEgressDestination(request.host, grant.hosts, linked);

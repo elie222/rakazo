@@ -165,10 +165,11 @@ function setup(browserEgressEnabled = true) {
   const hub = new UserDeviceHub({ prisma: db.prisma, address: "http://127.0.0.1:3100" });
   hubs.push(hub);
   const app = new Hono();
+  const devices = new UserDevices({ prisma: db.prisma, forwardSecret: secret, hub });
   mountUserDeviceRoutes(app, {
     prisma: db.prisma,
     hub,
-    devices: new UserDevices({ prisma: db.prisma, forwardSecret: secret, hub }),
+    devices,
     forwardSecret: secret,
     browserEgressEnabled,
     pairingSecret: "test-pairing-secret",
@@ -194,7 +195,6 @@ function setup(browserEgressEnabled = true) {
       },
       body: JSON.stringify(init.body ?? { name: "Laptop", platform: "darwin" }),
     });
-  const devices = new UserDevices({ prisma: db.prisma, forwardSecret: secret, hub });
   const attach = async (deviceId: string, userId = "user-1") => {
     const socket = new FakeSocket();
     await hub.attach({ id: deviceId, userId, name: "Laptop", platform: "darwin" }, socket);
@@ -208,8 +208,8 @@ afterEach(async () => {
   await Promise.all(hubs.splice(0).map((hub) => hub.close()));
 });
 
-it("requires a paired desktop to activate browser routing and rejects stale consent", async () => {
-  const { app, pair, prisma } = setup();
+it("requires fresh desktop confirmation to activate browser routing after revocation", async () => {
+  const { app, pair, prisma, store } = setup();
   const { token, deviceId } = await (await pair("user-1")).json();
   const bot: { name: string; spaceId: string; browserEgress: object | null } = {
     name: "Test bot",
@@ -222,17 +222,36 @@ it("requires a paired desktop to activate browser routing and rejects stale cons
   });
   Object.assign(prisma, { bot: { findFirst: async () => bot, updateMany } });
   const path = `${BROWSER_EGRESS_BOTS_PATH}/bot-example`;
-  const headers = { authorization: `Bearer ${token}` };
+  const bearer = { authorization: `Bearer ${token}` };
+  const headers = { ...bearer, "x-test-user": "user-1" };
+  expect((await app.request(path, { headers: bearer })).status).toBe(401);
   const approval = await app.request(path, { headers });
   expect(await approval.json()).toEqual({ name: "Test bot", revision: null, setting: null });
   const hosts = ["www.example.com"];
-  const activate = (credential: Record<string, string>) =>
+  const nonce = "4e951aa7-1a45-4389-acf7-979ff67be227";
+  let confirmed = false;
+  const proof = vi.spyOn(store.devices, "request").mockImplementation(async function* <T>(
+    ...[, request]: Parameters<UserDevices["request"]>
+  ) {
+    if (request.method !== "browserEgressStatus") throw new Error("Expected a consent check");
+    yield (
+      confirmed && request.consent.expectedRevision === null && request.consent.nonce === nonce
+        ? hosts
+        : []
+    ) as T;
+  });
+  const activate = (credential: Record<string, string>, expectedRevision: string | null = null) =>
     app.request(path, {
       method: "POST",
       headers: { "content-type": "application/json", ...credential },
-      body: JSON.stringify({ hosts, expectedRevision: null }),
+      body: JSON.stringify({ hosts, expectedRevision, nonce }),
     });
   expect((await activate({ "x-test-user": "user-1" })).status).toBe(401);
+  expect((await activate(bearer)).status).toBe(401);
+  expect((await activate({ ...bearer, "x-test-user": "user-2" })).status).toBe(403);
+  expect((await activate(headers)).status).toBe(403);
+  expect(updateMany).not.toHaveBeenCalled();
+  confirmed = true;
   expect((await activate(headers)).status).toBe(204);
   expect(bot.browserEgress).toMatchObject({ deviceId, hosts });
   expect(await (await app.request(path, { headers })).json()).toMatchObject({
@@ -241,8 +260,10 @@ it("requires a paired desktop to activate browser routing and rejects stale cons
   const cleared = { revision: "24686078-c41e-4994-bdaa-5dd3721869bd" };
   bot.browserEgress = cleared;
   expect((await activate(headers)).status).toBe(409);
+  expect((await activate(headers, cleared.revision)).status).toBe(403);
   expect(bot.browserEgress).toEqual(cleared);
   expect(updateMany).toHaveBeenCalledOnce();
+  expect(proof).toHaveBeenCalledTimes(3);
 });
 
 it("authenticates desktop activation before checking whether routing is enabled", async () => {
@@ -252,7 +273,7 @@ it("authenticates desktop activation before checking whether routing is enabled"
   expect((await app.request(path, { method: "POST" })).status).toBe(401);
   const response = await app.request(path, {
     method: "POST",
-    headers: { authorization: `Bearer ${token}` },
+    headers: { authorization: `Bearer ${token}`, "x-test-user": "user-1" },
   });
   expect(response.status).toBe(400);
 });

@@ -46,8 +46,7 @@ export function createHostComputerRunner(options: {
     signal: AbortSignal,
   ) => Promise<void>;
   browserEgressStatus?: (
-    botId: string,
-    approvedHosts: readonly string[],
+    request: Extract<HostComputerRequest, { method: "browserEgressStatus" }>,
   ) => Promise<readonly string[]>;
 }) {
   let enabled = false;
@@ -87,7 +86,7 @@ export function createHostComputerRunner(options: {
     const scope = { botId: input.botId, signal: context.signal };
     switch (input.method) {
       case "browserEgressStatus":
-        yield (await options.browserEgressStatus?.(input.botId, input.approvedHosts)) ?? [];
+        yield (await options.browserEgressStatus?.(input)) ?? [];
         break;
       case "browserEgress":
         if (!options.browserEgress) throw new Error("Browser routing is unavailable");

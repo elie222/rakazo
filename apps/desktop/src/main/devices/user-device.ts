@@ -1,10 +1,11 @@
 import { execFile } from "node:child_process";
-import { createHash, randomBytes } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { mkdir, readdir, rm } from "node:fs/promises";
 import { hostname } from "node:os";
 import path from "node:path";
 import type { UserDeviceClientOptions } from "@rakazo/adapters/user-device-client";
 import type {
+  BrowserEgressConsentProof,
   RakazoDesktopDevice,
   UserDevicePairRequest,
   UserDevicePairResponse,
@@ -205,9 +206,9 @@ export function createUserDeviceAccess(deps: {
     return deviceFile(deps.userDataDir, origin, `.egress-${scope}`);
   }
 
-  function browserSiteListKey(hosts: readonly string[]) {
+  function browserApprovalKey(hosts: readonly string[], proof: BrowserEgressConsentProof) {
     return createHash("sha256")
-      .update(JSON.stringify([...new Set(hosts)].sort()))
+      .update(JSON.stringify([proof.expectedRevision, proof.nonce, [...new Set(hosts)].sort()]))
       .digest("hex");
   }
 
@@ -255,7 +256,7 @@ export function createUserDeviceAccess(deps: {
         if (current === origin) void pair();
       },
       authorize: () => authorize(origin),
-      browserEgress: async (botId, approvedHosts) => {
+      browserEgress: async (botId, approvedHosts, proof) => {
         const device = paired.get(origin);
         if (
           !device?.userId ||
@@ -266,10 +267,11 @@ export function createUserDeviceAccess(deps: {
           return undefined;
         const file = egressFile(origin, device.userId, device.deviceId, botId);
         const generation = egressChanges.get(file);
-        const key = browserSiteListKey(approvedHosts);
-        const raw =
-          (await readPrivateFile(path.join(`${file}.approvals`, key), MAX_DEVICE_FILE_BYTES)) ??
-          (await readPrivateFile(file, MAX_DEVICE_FILE_BYTES));
+        const key = browserApprovalKey(approvedHosts, proof);
+        const raw = await readPrivateFile(
+          path.join(`${file}.approvals`, key),
+          MAX_DEVICE_FILE_BYTES,
+        );
         if (
           raw === null ||
           client !== active ||
@@ -279,7 +281,7 @@ export function createUserDeviceAccess(deps: {
         )
           return undefined;
         const hosts = BrowserEgressHosts.safeParse(JSON.parse(raw)).data;
-        if (!hosts || browserSiteListKey(hosts) !== key) return undefined;
+        if (!hosts || browserApprovalKey(hosts, proof) !== key) return undefined;
         let controller = egressControllers.get(file);
         if (!controller) {
           controller = new AbortController();
@@ -511,7 +513,7 @@ export function createUserDeviceAccess(deps: {
     const readConsent = async () => {
       const signal = AbortSignal.any([connection.signal, AbortSignal.timeout(5_000)]);
       const response = await deps.fetch(url, {
-        credentials: "omit",
+        credentials: "include",
         headers: { ...deps.serverHeaders(url), authorization: `Bearer ${connection.token}` },
         redirect: "error",
         signal,
@@ -534,23 +536,26 @@ export function createUserDeviceAccess(deps: {
     if (!name) return null;
     return {
       name,
-      async activate(hosts: string[]) {
+      revision: bot.revision,
+      async activate(hosts: string[], proof: BrowserEgressConsentProof) {
         try {
           const result = await deps.fetch(url, {
             method: "POST",
-            credentials: "omit",
+            credentials: "include",
             headers: {
               ...deps.serverHeaders(url),
               authorization: `Bearer ${connection.token}`,
               "content-type": "application/json",
             },
-            body: JSON.stringify({ hosts, expectedRevision: bot.revision }),
+            body: JSON.stringify({ hosts, ...proof }),
             redirect: "error",
             signal: AbortSignal.any([connection.signal, AbortSignal.timeout(5_000)]),
           });
           await result.body?.cancel();
           if (result.status === 409)
             throw new ClientError("CONFLICT", "Browser routing changed. Try again.");
+          if (result.status === 403)
+            throw new ClientError("FORBIDDEN", "Confirm browser routing on the paired computer.");
           if (!result.ok) throw new Error("Could not activate browser routing.");
         } catch (error) {
           if (error instanceof ClientError || connection.signal.aborted) throw error;
@@ -558,7 +563,8 @@ export function createUserDeviceAccess(deps: {
           if (
             !saved?.setting ||
             saved.revision === bot.revision ||
-            browserSiteListKey(saved.setting.hosts) !== browserSiteListKey(hosts)
+            browserApprovalKey(saved.setting.hosts, saved.setting.consent) !==
+              browserApprovalKey(hosts, proof)
           )
             throw error;
         }
@@ -607,10 +613,11 @@ export function createUserDeviceAccess(deps: {
         if (hosts && approval) {
           if (!canActivate()) return false;
           await mkdir(directory, { recursive: true, mode: 0o700 });
-          const key = browserSiteListKey(hosts);
+          const proof = { expectedRevision: approval.revision, nonce: randomUUID() };
+          const key = browserApprovalKey(hosts, proof);
           await writePrivateFile(path.join(directory, key), JSON.stringify(hosts));
           if (!canActivate()) return false;
-          await approval.activate(hosts);
+          await approval.activate(hosts, proof);
           await bestEffort(
             "remove earlier browser approvals",
             (async () => {

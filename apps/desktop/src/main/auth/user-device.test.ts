@@ -1,6 +1,7 @@
 import { mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { BrowserEgressConsentProof } from "@rakazo/contracts";
 import { MAX_RETRY_AFTER_MS } from "@rakazo/core";
 import type { Deferred } from "@rakazo/core/test-async";
 import { deferred } from "@rakazo/core/test-async";
@@ -213,9 +214,10 @@ describe("remote computer access", () => {
           url.endsWith("/api/devices/browser-egress/bots/bot-example") && init?.method === "POST",
       );
     const hosts = ["www.example.com"];
-    expect(await approval("bot-example", hosts)).toBeUndefined();
+    const unconfirmed = { expectedRevision: null, nonce: "4e951aa7-1a45-4389-acf7-979ff67be227" };
+    expect(await approval("bot-example", hosts, unconfirmed)).toBeUndefined();
     expect(await access.setBrowserEgress(origin, "bot-example", hosts)).toBeNull();
-    expect(await approval("bot-example", hosts)).toBeUndefined();
+    expect(await approval("bot-example", hosts, unconfirmed)).toBeUndefined();
     expect(activation()).toBeUndefined();
 
     confirmBrowserEgress.mockResolvedValue(true);
@@ -223,30 +225,34 @@ describe("remote computer access", () => {
     expect(confirmBrowserEgress).toHaveBeenCalledWith(new URL(origin).host, "Test bot", hosts);
     expect(activation()?.init).toMatchObject({
       headers: { authorization: "Bearer device-token" },
-      body: JSON.stringify({ hosts, expectedRevision: null }),
     });
-    const active = await approval("bot-example", hosts);
+    const body = JSON.parse(String(activation()?.init.body));
+    expect(body).toMatchObject({ hosts, expectedRevision: null });
+    const proof = BrowserEgressConsentProof.parse(body);
+    const active = await approval("bot-example", hosts, proof);
     expect(active?.hosts).toEqual(new Set(hosts));
-    expect(await approval("another-bot", hosts)).toBeUndefined();
+    const revoked = { ...proof, expectedRevision: "24686078-c41e-4994-bdaa-5dd3721869bd" };
+    expect(await approval("bot-example", hosts, revoked)).toBeUndefined();
+    expect(await approval("another-bot", hosts, proof)).toBeUndefined();
     confirmBrowserEgress.mockResolvedValueOnce(false);
-    const reading = approval("bot-example", hosts);
+    const reading = approval("bot-example", hosts, proof);
     expect(await access.setBrowserEgress(origin, "another-bot", hosts)).toBeNull();
     expect(await reading).toBeDefined();
     await access.setAllowed(origin, false);
-    expect(await approval("bot-example", hosts)).toBeUndefined();
+    expect(await approval("bot-example", hosts, proof)).toBeUndefined();
     const reenabling = access.setAllowed(origin, true);
-    expect(await approval("bot-example", hosts)).toBeUndefined();
+    expect(await approval("bot-example", hosts, proof)).toBeUndefined();
     expect(await clients[0]!.authorize()).toBe(false);
     answer.resolve(false);
     await reenabling;
-    expect(await approval("bot-example", hosts)).toBeUndefined();
+    expect(await approval("bot-example", hosts, proof)).toBeUndefined();
     expect(await readDeviceConsent(userData, origin)).toMatchObject({ consent: "declined" });
     await expect(access.setBrowserEgress(origin, "bot-example", hosts)).rejects.toThrow(
       "Allow bot access in Computers settings first.",
     );
     await access.setBrowserEgress(origin, "bot-example", null);
     expect(active?.signal.aborted).toBe(true);
-    expect(await approval("bot-example", hosts)).toBeUndefined();
+    expect(await approval("bot-example", hosts, proof)).toBeUndefined();
   });
 
   it("does not activate a browser approval if the desktop disconnects during the local save", async () => {
@@ -284,11 +290,16 @@ describe("remote computer access", () => {
       cipher,
     );
     let status = 204;
+    let proof: BrowserEgressConsentProof | undefined;
     const { access, clients } = setup({
       confirmBrowserEgress: async () => true,
       fetch: async (url, init) => {
         if (!url.includes("/browser-egress/bots/")) return new Response(null, { status: 204 });
-        if (init.method === "POST") return new Response(null, { status });
+        if (init.method === "POST") {
+          if (status === 204)
+            proof = BrowserEgressConsentProof.parse(JSON.parse(String(init.body)));
+          return new Response(null, { status });
+        }
         return Response.json({ name: "Test bot", revision: null });
       },
     });
@@ -296,14 +307,14 @@ describe("remote computer access", () => {
     const approval = clients[0]!.browserEgress!;
     const hosts = ["www.example.com"];
     await access.setBrowserEgress(origin, "bot-example", hosts);
-    const active = await approval("bot-example", hosts);
+    const active = await approval("bot-example", hosts, proof!);
     expect(active?.hosts).toEqual(new Set(hosts));
     status = 409;
     await expect(
       access.setBrowserEgress(origin, "bot-example", ["other.example.com"]),
     ).rejects.toThrow("Browser routing changed");
     expect(active?.signal.aborted).toBe(false);
-    expect((await approval("bot-example", hosts))?.hosts).toEqual(new Set(hosts));
+    expect((await approval("bot-example", hosts, proof!))?.hosts).toEqual(new Set(hosts));
   });
 
   it("recovers an activated site list when the desktop loses the save response", async () => {
@@ -315,19 +326,20 @@ describe("remote computer access", () => {
       cipher,
     );
     const hosts = ["www.example.com"];
-    let committed = false;
+    let proof: BrowserEgressConsentProof | undefined;
+    const revision = "24686078-c41e-4994-bdaa-5dd3721869bd";
     const { access } = setup({
       confirmBrowserEgress: async () => true,
       fetch: async (url, init) => {
         if (!url.includes("/browser-egress/bots/")) return new Response(null, { status: 204 });
         if (init.method === "POST") {
-          committed = true;
+          proof = BrowserEgressConsentProof.parse(JSON.parse(String(init.body)));
           throw new Error("The response was lost");
         }
         return Response.json({
           name: "Test bot",
-          revision: committed ? "24686078-c41e-4994-bdaa-5dd3721869bd" : null,
-          setting: committed ? { deviceId, hosts } : null,
+          revision: proof ? revision : null,
+          setting: proof ? { deviceId, hosts, revision, consent: proof } : null,
         });
       },
     });
@@ -338,8 +350,8 @@ describe("remote computer access", () => {
     const restarted = setup();
     await restarted.access.select(origin);
     const approval = restarted.clients[0]!.browserEgress!;
-    expect((await approval("bot-example", hosts))?.hosts).toEqual(new Set(hosts));
-    expect(await approval("bot-example", ["other.example.com"])).toBeUndefined();
+    expect((await approval("bot-example", hosts, proof!))?.hosts).toEqual(new Set(hosts));
+    expect(await approval("bot-example", ["other.example.com"], proof!)).toBeUndefined();
   });
 
   it("pairs with the window session on its own and connects without granting anything", async () => {

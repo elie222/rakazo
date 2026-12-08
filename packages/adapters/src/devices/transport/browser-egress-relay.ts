@@ -235,6 +235,7 @@ export function createBrowserEgressRelay(deps: {
             runId: grant.runId,
             host,
             approvedHosts: grant.hosts,
+            consent: grant.consent,
             ticket,
           },
           signal,

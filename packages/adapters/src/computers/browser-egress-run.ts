@@ -1,5 +1,5 @@
 import type { BrowserEgressRoute } from "@rakazo/adapter-kit";
-import { BROWSER_EGRESS_BROWSER_PATH, BrowserEgressHosts } from "@rakazo/contracts";
+import { BROWSER_EGRESS_BROWSER_PATH } from "@rakazo/contracts";
 import { deadlineSignal, withAbort } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { runAsSystem } from "@rakazo/db";
@@ -9,6 +9,7 @@ import {
   BROWSER_EGRESS_RUN_TRIGGERS,
   browserEgressApproval,
   browserEgressBotScope,
+  desktopHasBrowserApproval,
 } from "./browser-egress-access.js";
 import { userDeviceForwardSecret } from "./host/user-device-gateway.js";
 import type { UserDeviceGateway } from "./host/user-device-protocol.js";
@@ -63,21 +64,16 @@ export function browserEgressRouteIssuer(
       online.throwIfAborted();
       if (!eligible || !(await devices.connected(run.userId, setting.deviceId))) return false;
       online.throwIfAborted();
-      for await (const value of devices.request(
-        run.userId,
+      return desktopHasBrowserApproval(
+        devices,
         {
-          method: "browserEgressStatus",
+          ...setting,
+          userId: run.userId,
           botId: run.botId,
           runId: run.id,
-          approvedHosts: setting.hosts,
         },
         online,
-        setting.deviceId,
-      )) {
-        const approved = BrowserEgressHosts.safeParse(value).data;
-        return !!approved && setting.hosts.every((host) => approved.includes(host));
-      }
-      return false;
+      );
     };
     try {
       if (!(await withAbort(check(), online))) return undefined;

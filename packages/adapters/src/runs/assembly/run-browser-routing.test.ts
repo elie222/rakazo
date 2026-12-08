@@ -7,6 +7,7 @@ const setting = {
   deviceId: "device-example",
   hosts: ["www.example.com"],
   revision: "24686078-c41e-4994-bdaa-5dd3721869bd",
+  consent: { expectedRevision: null, nonce: "4e951aa7-1a45-4389-acf7-979ff67be227" },
 };
 const computer: ComputerRef = {
   id: "computer-example",

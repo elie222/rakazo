@@ -1,8 +1,10 @@
 import { createHmac, randomUUID } from "node:crypto";
 import type { UserDeviceHub, UserDeviceRevokeReason, UserDevices } from "@rakazo/adapters";
 import {
+  browserEgressApproval,
   browserEgressBotScope,
   createUserDeviceToken,
+  desktopHasBrowserApproval,
   hashUserDeviceToken,
   listPhones,
   USER_DEVICE_LIMIT,
@@ -12,7 +14,6 @@ import {
   BROWSER_EGRESS_BOTS_PATH,
   BrowserEgressActivation,
   BrowserEgressConsent,
-  BrowserEgressSettings,
   PAIRED_DEVICE_KIND,
   PAIRING_KEY_TAKEN,
   USER_DEVICE_CONNECT_PATH,
@@ -21,8 +22,10 @@ import {
   USER_DEVICE_SESSION_PATH,
   userDevicePairRequest,
 } from "@rakazo/contracts";
+import { deadlineSignal, withAbort } from "@rakazo/core";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
 import { lockOwner, Prisma, recordSecurityEvent, runAsSystem } from "@rakazo/db";
+import { bestEffort } from "@rakazo/logging";
 import type { Hono } from "hono";
 import { mountUserDeviceForwardingRoutes } from "../devices/desktop-forwarding.js";
 import { parseJson, readBoundedBody } from "../http/http-body.js";
@@ -249,6 +252,9 @@ export function mountUserDeviceRoutes(app: Hono, deps: UserDeviceRouteDeps) {
   app.get(`${BROWSER_EGRESS_BOTS_PATH}/:botId`, async (c) => {
     const device = await deps.hub.authenticate(c.req.header("authorization"));
     if (!device) return c.json({ error: "Unauthorized" }, 401);
+    const session = await deps.session(c.req.raw);
+    if (!session) return c.json({ error: "Unauthorized" }, 401);
+    if (session.userId !== device.userId) return c.json({ error: "Forbidden" }, 403);
     const bot = await runAsSystem("identify a bot for desktop browser consent", () =>
       prisma.bot.findFirst({
         where: { id: c.req.param("botId"), ...browserEgressBotScope(device.userId) },
@@ -256,7 +262,7 @@ export function mountUserDeviceRoutes(app: Hono, deps: UserDeviceRouteDeps) {
       }),
     );
     if (!bot) return c.json({ error: "Not Found" }, 404);
-    const setting = BrowserEgressSettings.safeParse(bot.browserEgress).data;
+    const setting = browserEgressApproval(bot.browserEgress);
     return c.json({
       name: bot.name,
       revision: browserConsentRevision(bot.browserEgress),
@@ -267,30 +273,51 @@ export function mountUserDeviceRoutes(app: Hono, deps: UserDeviceRouteDeps) {
   app.post(`${BROWSER_EGRESS_BOTS_PATH}/:botId`, async (c) => {
     const device = await deps.hub.authenticate(c.req.header("authorization"));
     if (!device) return c.json({ error: "Unauthorized" }, 401);
+    const session = await deps.session(c.req.raw);
+    if (!session) return c.json({ error: "Unauthorized" }, 401);
+    if (session.userId !== device.userId) return c.json({ error: "Forbidden" }, 403);
     if (!deps.browserEgressEnabled) return c.json({ error: "Browser routing requires HTTPS" }, 400);
     const body = await readBoundedBody(c.req.raw, 8_192);
     if (body === null) return c.json({ error: "Request too large" }, 413);
     const input = BrowserEgressActivation.safeParse(parseJson(body));
     if (!input.success) return c.json({ error: "Invalid browser routing approval" }, 400);
+    const { hosts, ...consent } = input.data;
+    const unconfirmed = Symbol();
 
     const spaceId = await runAsSystem("activate native desktop browser approval", async () => {
-      const where = { id: c.req.param("botId"), ...browserEgressBotScope(device.userId) };
+      const botId = c.req.param("botId");
+      const where = { id: botId, ...browserEgressBotScope(device.userId) };
       const bot = await prisma.bot.findFirst({
         where,
         select: { spaceId: true, browserEgress: true },
       });
       if (!bot) return null;
-      if (browserConsentRevision(bot.browserEgress) !== input.data.expectedRevision) return false;
+      if (browserConsentRevision(bot.browserEgress) !== consent.expectedRevision) return false;
+      const signal = deadlineSignal(3_000, c.req.raw.signal);
+      const approved = await bestEffort(
+        "verify native browser approval",
+        withAbort(
+          desktopHasBrowserApproval(
+            deps.devices,
+            { botId, deviceId: device.id, userId: device.userId, hosts, consent },
+            signal,
+          ),
+          signal,
+        ),
+      );
+      if (!approved) return unconfirmed;
       const saved = await prisma.bot.updateMany({
         where: { ...where, browserEgress: { equals: bot.browserEgress ?? Prisma.AnyNull } },
         data: {
-          browserEgress: { deviceId: device.id, hosts: input.data.hosts, revision: randomUUID() },
+          browserEgress: { deviceId: device.id, hosts, consent, revision: randomUUID() },
         },
       });
       return saved.count ? bot.spaceId : false;
     });
     if (spaceId === null) return c.json({ error: "Not Found" }, 404);
     if (spaceId === false) return c.json({ error: "Browser routing changed. Try again." }, 409);
+    if (spaceId === unconfirmed)
+      return c.json({ error: "Confirm browser routing on the paired computer." }, 403);
     await deps.publishSpaceChange?.(spaceId, "browserRouting");
     return c.body(null, 204);
   });

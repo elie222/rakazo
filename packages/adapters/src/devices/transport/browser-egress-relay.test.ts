@@ -25,6 +25,7 @@ const grant = {
   runId: "run-example",
   hosts: [host],
   revision: "24686078-c41e-4994-bdaa-5dd3721869bd",
+  consent: { expectedRevision: null, nonce: "4e951aa7-1a45-4389-acf7-979ff67be227" },
   fence: 8,
 } as const;
 
