@@ -530,7 +530,9 @@ export class BoatSandboxProvider extends LinuxDesktopSandbox implements SandboxP
       const result = await this.runCommand(
         sandbox,
         envFile ? sourceEnvironmentCommand(envFile, argv) : argv,
-        path.posix.relative(BOAT_HOME, workspaceCwd(BOAT_WORKSPACE, request.cwd, [BOAT_HOME])),
+        request.outsideWorkspace
+          ? undefined
+          : path.posix.relative(BOAT_HOME, workspaceCwd(BOAT_WORKSPACE, request.cwd, [BOAT_HOME])),
         timeoutMs,
         context.signal,
       );

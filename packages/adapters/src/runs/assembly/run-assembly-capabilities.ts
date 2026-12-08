@@ -13,7 +13,6 @@ import {
   nonOwnerChatPrivacyBlock,
 } from "@rakazo/core";
 import {
-  isPrivateBot,
   mayBeChannelMessage,
   mayCreateBots,
   PrivateChatComputerOffError,
@@ -252,9 +251,7 @@ export async function prepareRunComputer(
   },
 ) {
   const { deps, run, runId, computerUse } = hold;
-  const { bot, privateMemberUserId } = parts.records;
-  // A private bot's shared computer is off for every chat, its groups' included.
-  const computerOff = Boolean(privateMemberUserId) || isPrivateBot(bot);
+  const { bot, computerOff } = parts.records;
   const { context, runAbortController } = parts.connected;
   const { currentTurnMessage, history, historyMessages, turnBlocks } = parts.turnContext;
   const { resolved, runModelId, runModelProvider } = parts.model;
@@ -458,15 +455,15 @@ export async function resolveRunCapabilities(
         Boolean(people),
       )
     : undefined;
-  const hasMessagingIdentity = deps.messaging ? await deps.messaging.hasIdentity(bot.id) : false;
-  const paymentWallet = deps.paymentWallet;
-  const paymentWalletEnabled = paymentWallet
+  const chatMember = parts.records.privateMemberUserId;
+  const hasMessagingIdentity = (await deps.messaging?.hasIdentity(bot, chatMember)) ?? false;
+  const paymentWalletEnabled = deps.paymentWallet
     ? await paymentWalletConnected(
         {
           prisma: deps.prisma,
           secretStore: deps.secretStore,
           jobs: deps.jobs,
-          paymentWallet,
+          paymentWallet: deps.paymentWallet,
         },
         run.userId,
       )

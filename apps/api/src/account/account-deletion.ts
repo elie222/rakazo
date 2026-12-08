@@ -108,7 +108,7 @@ export async function deleteAccountContent(
     // instead of being torn down with it. None of them is claimed above: each keeps another full
     // member. As after leaving: tell members, stop the cancelled runs' work, free held screens,
     // and start others' waiting follow-ups.
-    await leaveInvitedSpaces(deps.prisma, userId, (departure) =>
+    await leaveInvitedSpaces(deps, userId, (departure) =>
       afterSpaceDeparture(deps, { spaceId: departure.spaceId, userId }, departure),
     );
     lease.signal.throwIfAborted();
@@ -173,6 +173,9 @@ export async function deleteAccountContent(
       await tx.routine.deleteMany({ where: privateRows });
       await tx.scratchpadItem.deleteMany({ where: privateRows });
       await tx.memberMemoryDocument.deleteMany({ where: privateRows });
+      await tx.memorySuggestion.deleteMany({
+        where: { proposerUserId: userId, spaceId: { notIn: spaceIds } },
+      });
       await tx.thread.deleteMany({ where: privateRows });
     });
 

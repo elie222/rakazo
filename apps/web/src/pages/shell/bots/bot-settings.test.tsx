@@ -85,6 +85,7 @@ vi.mock("@rakazo/ui-web", async (importOriginal) => ({
   PopoverContent: () => null,
   ListSearchInput: () => null,
 }));
+vi.mock("./memory-suggestions-section", () => ({ MemorySuggestionsSection: () => null }));
 vi.mock("../../space/ScratchpadSection", () => ({ ScratchpadSection: () => null }));
 vi.mock("../../space/KnowledgeSection", () => ({ KnowledgeSection: () => null }));
 vi.mock("./avatar-studio-popover", () => ({

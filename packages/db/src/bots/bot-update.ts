@@ -51,6 +51,10 @@ export async function commitBotUpdate(
     expectedUserAvatarSet?: { userId: string; botAvatarSet: string };
     instructionRestore?: { versionId: string; undo?: boolean };
     reason?: string;
+    /**
+     * Runs in a mode switch's transaction; what it returns runs once the switch has committed.
+     */
+    onModeSwitch?: (tx: Prisma.TransactionClient) => Promise<(() => Promise<void>) | undefined>;
   },
   appendEvent: AppendEvent = appendEventInTransaction,
 ): Promise<{ id: string; name: string; description: string } | null> {
@@ -145,7 +149,11 @@ export async function commitBotUpdate(
         options.botId,
         data.conversationMode !== undefined,
       );
-    if (data.conversationMode !== undefined) await assertBotIdleForModeSwitch(tx, options.botId);
+    let afterModeSwitch: (() => Promise<void>) | undefined;
+    if (data.conversationMode !== undefined) {
+      await assertBotIdleForModeSwitch(tx, options.botId);
+      afterModeSwitch = await options.onModeSwitch?.(tx);
+    }
     await refuseLockedModel(tx);
     if (typeof instructions === "string" || options.instructionRestore) {
       await writeBotInstructions(tx, {
@@ -156,11 +164,18 @@ export async function commitBotUpdate(
         ...options.instructionRestore,
       });
     }
-    const updated = await tx.bot.update({
+    const { userId: ownerId, ...updated } = await tx.bot.update({
       where,
       data,
-      select: { id: true, name: true, description: true },
+      select: { id: true, name: true, description: true, userId: true },
     });
+    // A shared bot's chat reaches only its owner's chat app, so members' links end with their
+    // private chats.
+    if (data.conversationMode === "shared") {
+      const members = { botId: options.botId, userId: { not: ownerId } };
+      await tx.messagingLinkCode.deleteMany({ where: members });
+      await tx.messagingIdentity.deleteMany({ where: members });
+    }
     const notified = await forAllBotThreads(async () => {
       const results: Array<{ threadId: string; seq: number }> = [];
       for (const threadId of targetThreadIds) {
@@ -179,7 +194,7 @@ export async function commitBotUpdate(
       }
       return results;
     });
-    return { updated, notified };
+    return { updated, notified, afterModeSwitch };
   }, THREAD_LOCK_TRANSACTION_OPTIONS);
 
   if (!committed) return null;
@@ -190,6 +205,8 @@ export async function commitBotUpdate(
       }),
     ),
   );
+  // Member computers go after the chats have moved, so a slow teardown never holds them back.
+  await committed.afterModeSwitch?.();
   return committed.updated;
 }
 

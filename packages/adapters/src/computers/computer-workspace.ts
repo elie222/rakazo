@@ -20,6 +20,7 @@ import { assertLeaseHeld, LeaseHeldError, withLease } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { createStagingDirectory, LocalAgentHomeStore } from "../storage/home.js";
 import { ObjectAgentHomeStore } from "../storage/home-object-store.js";
+import { RemoteDiskAgentHomeStore } from "../storage/home-remote-disk.js";
 import {
   shouldSkipPortableWorkspaceFile,
   WORKSPACE_SAVE_LIMITS,
@@ -125,7 +126,7 @@ const FREE_DISK_CHECK_BYTES = 256 * 1024 * 1024;
 /** Disk a file costs beyond its contents, so many small files still trigger the check. */
 const FILE_DISK_OVERHEAD_BYTES = 4096;
 
-/** The computer already reads and writes the server's home directory, so there is nothing to copy. */
+/** The computer already reads and writes the stored home directly, so there is nothing to copy. */
 async function homeIsMounted(
   home: AgentHomeStore,
   sandbox: SandboxProvider,
@@ -133,7 +134,13 @@ async function homeIsMounted(
   context: AdapterContext,
 ) {
   if (!(home instanceof LocalAgentHomeStore)) return false;
-  const { serverHomeMount } = sandboxKindCapabilities(computer.kind);
+  const { serverHomeMount, remoteDiskMount } = sandboxKindCapabilities(computer.kind);
+  // A remote POSIX disk mounted inside the sandbox holds the live home directly.
+  if (home instanceof RemoteDiskAgentHomeStore) {
+    return (
+      remoteDiskMount === "in-guest" && (await sandbox.hasMountedHome?.(computer, context)) === true
+    );
+  }
   // An "always" computer mounts the server's home directory whichever store keeps it.
   if (serverHomeMount === "always") return true;
   // Object-backed homes must hydrate and export even when a claim was configured.
@@ -150,6 +157,14 @@ export async function restoreComputerWorkspace(
   computer: ComputerRef,
   context: AdapterContext,
 ): Promise<void> {
+  // Server-mounted homes (Docker) backed by a remote disk were already hydrated atomically into
+  // DATA_DIR/homes/<homeKey> before provision; importing again would not remove stale files.
+  if (
+    home instanceof RemoteDiskAgentHomeStore &&
+    sandboxKindCapabilities(computer.kind).serverHomeMount === "always"
+  ) {
+    return;
+  }
   if (await homeIsMounted(home, sandbox, computer, context)) return;
   await sandbox.importWorkspace(computer, home.exportHome(homeKey, context), context);
 }
@@ -404,6 +419,26 @@ export async function deletedTeamBotFolders(
   return folders;
 }
 
+const SLOW_CHECKPOINT_WARN_MS = 15_000;
+
+function logWorkspaceCheckpoint(
+  startedAt: number,
+  computerId?: string,
+  exported?: { bytes: number; files: number },
+) {
+  const durationMs = Date.now() - startedAt;
+  const fields = {
+    ...(computerId ? { "computer.id": computerId } : {}),
+    durationMs,
+    ...(exported ? { exportedBytes: exported.bytes, exportedFiles: exported.files } : {}),
+  };
+  if (durationMs >= SLOW_CHECKPOINT_WARN_MS) {
+    getLogger().warn("computer.checkpoint_slow", fields);
+  } else {
+    getLogger().info("computer.checkpoint_completed", fields);
+  }
+}
+
 export async function checkpointComputerWorkspace(
   home: AgentHomeStore,
   sandbox: SandboxProvider,
@@ -431,20 +466,24 @@ export async function checkpointComputerWorkspace(
     });
   const before = await lifecycle();
   if (before?.restorePending || before?.state === "booting") return undefined;
+  const startedAt = Date.now();
   if (
     home instanceof LocalAgentHomeStore &&
     (await homeIsMounted(home, sandbox, computer, context))
   ) {
-    return home.revise(homeKey);
+    const revision = await home.revise(homeKey);
+    if (revision !== undefined) logWorkspaceCheckpoint(startedAt, record?.computer.id);
+    return revision;
   }
   // On the data volume, never a container's own disk, and removed later if this process dies.
   const staging =
     home instanceof LocalAgentHomeStore
       ? await home.createStaging()
       : await createStagingDirectory();
+  let revision: string | undefined;
+  const copied = { bytes: 0, files: 0, unchecked: 0 };
   try {
     const limits = await withinFreeDisk(saveLimits, staging.path);
-    const copied = { bytes: 0, files: 0, unchecked: 0 };
     // Other saves share the volume, so free space is checked again as the disk use grows.
     const use = async (diskBytes: number) => {
       copied.unchecked += diskBytes;
@@ -470,10 +509,23 @@ export async function checkpointComputerWorkspace(
     for (const folder of excluded ?? []) {
       await rm(path.join(staging.path, folder), { recursive: true, force: true });
     }
-    return await home.commit(homeKey, staging.path, context);
+    revision = await home.commit(homeKey, staging.path, context);
+    if (
+      home instanceof RemoteDiskAgentHomeStore &&
+      sandboxKindCapabilities(computer.kind).serverHomeMount === "always"
+    ) {
+      await home.markHostCacheRevision(homeKey, revision);
+    }
   } finally {
     await staging.remove();
   }
+  if (revision !== undefined) {
+    logWorkspaceCheckpoint(startedAt, record?.computer.id, {
+      bytes: copied.bytes,
+      files: copied.files,
+    });
+  }
+  return revision;
 }
 
 /** The save limits, lowered to the disk space left on the volume that stages the files. */

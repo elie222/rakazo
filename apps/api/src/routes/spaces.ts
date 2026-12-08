@@ -212,7 +212,7 @@ export function spacesRoutes(ctx: RouterContext) {
         ),
         remove: authed.spaces.members.remove.handler(({ context, input }) =>
           asMemberOf(deps.prisma, context.actor, input.spaceId, async () => {
-            const departure = await removeSpaceMember(deps.prisma, {
+            const departure = await removeSpaceMember(deps, {
               spaceId: input.spaceId,
               userId: context.actor.userId,
               memberUserId: input.userId,
@@ -234,7 +234,7 @@ export function spacesRoutes(ctx: RouterContext) {
         ),
         leave: authed.spaces.members.leave.handler(({ context, input }) =>
           asMemberOf(deps.prisma, context.actor, input.spaceId, async () => {
-            const departure = await leaveSpace(deps.prisma, {
+            const departure = await leaveSpace(deps, {
               spaceId: input.spaceId,
               userId: context.actor.userId,
             });

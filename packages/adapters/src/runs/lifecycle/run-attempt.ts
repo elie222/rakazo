@@ -26,6 +26,7 @@ import {
   releaseComputerExecutionLease,
   renewComputerExecutionLease,
 } from "../../computers/computer-lifecycle.js";
+import { runComputerTarget } from "../../computers/member-computers.js";
 import { lateRoutineRunDueAt } from "../../routines/routine-lateness.js";
 import type {
   RunComputerUseState,
@@ -42,7 +43,7 @@ import { takeoverContinuePlan } from "../turn/takeover-resume.js";
 import { wakeRun } from "../wakeups/wake-run.js";
 import { claimRun, finishRunAttempt, renewRunLease, requeueComputerRun } from "./run-lifecycle.js";
 
-const RUN_HEARTBEAT_MS = 60_000;
+export const RUN_HEARTBEAT_MS = 60_000;
 
 /** What createRunExecutor builds once; every run it continues shares these. */
 export interface RunExecutorServices extends Omit<RunProviders, "cloudAgent" | "media"> {
@@ -166,17 +167,10 @@ async function startClaimedAttempt(
 ) {
   const { resumeCheckpoint, heldForTakeover, takeoverResume } = takeover;
   await deps.events.publishSpaceChange?.(run.spaceId, "runs");
-  const leaseTarget = await deps.prisma.bot.findUniqueOrThrow({
-    where: { id: run.botId },
-    select: {
-      computerId: true,
-      computerSwitching: true,
-      computer: { select: { scope: true } },
-    },
-  });
-  if (!leaseTarget.computerId) throw new Error("Bot has no computer");
+  const leaseTarget = await runComputerTarget(deps.prisma, run);
   // Only takeover resumes need the computer before model work starts.
   const needsComputerNow = heldForTakeover || Boolean(takeoverResume);
+  if (!leaseTarget.computerId && needsComputerNow) throw new Error("Bot has no computer");
   if (leaseTarget.computerSwitching) {
     await requeueComputerRun(deps, runId, workerId, fence, resumeCheckpoint, heldForTakeover);
     return;
@@ -203,7 +197,7 @@ async function startClaimedAttempt(
   }
   let computerLease: ComputerExecutionLease | null = null;
   try {
-    computerLease = !needsComputerNow
+    computerLease = !(needsComputerNow && leaseTarget.computerId)
       ? null
       : await acquireComputerExecutionLease(deps.prisma, {
           computerId: leaseTarget.computerId,
@@ -212,7 +206,12 @@ async function startClaimedAttempt(
           workerId,
           runFence: fence,
         });
-    if (!computerLease && needsComputerNow && leaseTarget.computer?.scope === "dedicated") {
+    if (
+      !computerLease &&
+      needsComputerNow &&
+      leaseTarget.computerId &&
+      leaseTarget.scope !== "team"
+    ) {
       computerLease = await acquireDedicatedScreenLeaseFence(deps.prisma, {
         computerId: leaseTarget.computerId,
         runId,
@@ -226,7 +225,7 @@ async function startClaimedAttempt(
     // Maintenance or suspension sends no release, so only a held lease waits for one.
     const heldByAnotherRun = await deps.prisma.computerExecutionLease.findFirst({
       where: {
-        computerId: leaseTarget.computerId,
+        computerId: leaseTarget.computerId ?? undefined,
         botId: run.botId,
         runId: { not: runId },
         expiresAt: { gt: new Date() },

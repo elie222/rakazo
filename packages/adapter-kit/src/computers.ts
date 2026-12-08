@@ -61,6 +61,8 @@ export type WorkspaceDirectoryRequest =
 export interface CommandRequest {
   argv: string[];
   cwd?: string;
+  /** Run outside the workspace mount (for mount/unmount maintenance) so provider wrappers do not hold it busy. */
+  outsideWorkspace?: boolean;
   env?: Record<string, string>;
   /** Remove these variables after all environment overlays, including inherited values. */
   unsetEnv?: string[];
@@ -204,8 +206,30 @@ export interface SandboxKindCapabilities {
   sizedUsage?: boolean;
   /** On the desktop app's own server, the person may give bots the host machine instead. */
   offersHostComputer?: boolean;
+  /** Whether a remote home disk (e.g. Archil) can be FUSE-mounted inside the sandbox. */
+  remoteDiskMount?: "in-guest" | "none";
   /** No sandbox host backs this kind, so every computer operation fails closed. */
   unavailable?: boolean;
+}
+
+export interface RemoteDiskCapabilities {
+  /** Reads files directly from the disk without waking a stopped computer. */
+  readStoppedFiles: boolean;
+  /** Mounts into compatible Linux sandboxes across different compute providers. */
+  crossProviderMount: boolean;
+}
+
+/** Per-session mount instructions and disk-scoped credentials for mounting a remote home disk. */
+export interface RemoteDiskMount {
+  diskId: string;
+  /** Opaque handle used to revoke this mount session's credential on stop or replace. */
+  tokenId: string;
+  /** Secret mount credentials passed via command env, never in argv or script text. */
+  env: Record<string, string>;
+  /** Idempotent Linux shell script that mounts the disk at `$1` (caller runs from `/`). */
+  mountScript: string;
+  /** Idempotent Linux shell script that flushes and unmounts `$1` (caller runs from `/`). */
+  unmountScript: string;
 }
 
 export interface SandboxCapabilities {

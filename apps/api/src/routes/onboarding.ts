@@ -1,6 +1,10 @@
 import { ORPCError } from "@orpc/server";
 import type { Actor, Bot } from "@rakazo/contracts";
-import { signupSurveyAsksTeamSize } from "@rakazo/contracts";
+import {
+  signupSurveyAnalyticsText,
+  signupSurveyAsksTeamSize,
+  signupSurveyPersonProperties,
+} from "@rakazo/contracts";
 import { assertThreadVisible } from "@rakazo/db";
 import { ensureFirstBot } from "../account/first-bot.js";
 import {
@@ -35,17 +39,25 @@ export function onboardingRoutes(ctx: RouterContext) {
           create: { userId: context.actor.userId, ...answers },
           update: answers,
         });
-        deps.analytics?.capture(
-          context.actor.userId,
-          {
-            name: "signup_survey_answered",
-            skipped: Object.values(answers).every((answer) => answer === null),
-            ...(answers.use ? { use: answers.use } : {}),
-            ...(answers.teamSize ? { teamSize: answers.teamSize } : {}),
-          },
-          // The first save's time keeps a resubmission a duplicate of the same event.
-          { id: context.actor.userId, at: saved.createdAt },
-        );
+        if (deps.billing) {
+          const text = signupSurveyAnalyticsText(answers);
+          deps.analytics?.capture(
+            context.actor.userId,
+            {
+              name: "signup_survey_answered",
+              skipped: Object.values(answers).every((answer) => answer === null),
+              ...(answers.use ? { use: answers.use } : {}),
+              ...(answers.teamSize ? { teamSize: answers.teamSize } : {}),
+              ...text,
+            },
+            // The first save's time keeps a resubmission a duplicate of the same event.
+            { id: context.actor.userId, at: saved.createdAt },
+          );
+          const personProperties = signupSurveyPersonProperties(answers);
+          if (personProperties) {
+            deps.analytics?.setPersonProperties(context.actor.userId, personProperties);
+          }
+        }
         return { ok: true as const };
       }),
       firstBot: authed.onboarding.firstBot.handler(async ({ context }) =>

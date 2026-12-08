@@ -8,6 +8,7 @@ import {
   mapScratchpadItem,
   memoryProviderDescriptors,
   readAgentMemory,
+  reviewMemorySuggestion,
 } from "@rakazo/adapters";
 import type { Actor, SettingsScope } from "@rakazo/contracts";
 import { isDeletableMemoryDocument, MEMORY_INDEX_PATH } from "@rakazo/contracts";
@@ -21,6 +22,7 @@ import {
   conversationModeOf,
   IsolationError,
   isPrivateBot,
+  listMemorySuggestions,
   lockBotForSettings,
 } from "@rakazo/db";
 import {
@@ -220,6 +222,33 @@ export function memoryRoutes(ctx: RouterContext) {
             manualEdit: true,
           },
         );
+        return { ok: true as const };
+      }),
+      suggestions: authed.memory.suggestions.handler(async ({ context, input }) => {
+        const { canReview, suggestions } = await listMemorySuggestions(
+          deps.prisma,
+          context.actor,
+          input.botId,
+        );
+        return {
+          canReview,
+          suggestions: suggestions.map((suggestion) => ({
+            id: suggestion.id,
+            botId: suggestion.botId,
+            content: suggestion.content,
+            mine: suggestion.proposerUserId === context.actor.userId,
+            createdAt: suggestion.createdAt.toISOString(),
+          })),
+        };
+      }),
+      reviewSuggestion: authed.memory.reviewSuggestion.handler(async ({ context, input }) => {
+        await reviewMemorySuggestion(
+          { prisma: deps.prisma, memory: deps.memory },
+          context.actor,
+          input,
+          context.signal,
+        );
+        await deps.events.publishSpaceChange?.(context.actor.spaceId, "memory");
         return { ok: true as const };
       }),
       exportMarkdown: authed.memory.exportMarkdown.handler(async ({ context, input }) => {
