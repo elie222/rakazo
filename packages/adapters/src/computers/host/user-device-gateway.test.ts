@@ -93,9 +93,7 @@ function fakePrisma() {
                     connection.heartbeatAt > select!.connections!.where.heartbeatAt.gt,
                 ),
               }))
-          : ids(where)
-              .map((id) => devices.get(id))
-              .filter((row) => row?.revokedAt),
+          : ids(where).flatMap((id) => devices.get(id) ?? []),
       findFirst: async ({
         where,
         orderBy,
@@ -569,22 +567,31 @@ describe("user device gateway in the holding process", () => {
     expect(socket.closed?.code).toBe(4001);
   });
 
-  it("closes a socket whose device was revoked elsewhere on the next heartbeat", async () => {
-    vi.useFakeTimers();
-    const db = fakePrisma();
-    db.deviceRows.set(device.id, { ...device, tokenHash: "x", revokedAt: null, lastSeenAt: null });
-    const hub = new UserDeviceHub({ prisma: db.prisma, address: "http://a", pingIntervalMs: 50 });
-    hubs.push(hub);
-    const socket = new FakeSocket();
-    await hub.attach(device, socket);
-    await vi.advanceTimersByTimeAsync(60);
-    expect(socket.pings).toBe(1);
-    db.deviceRows.get(device.id)!.revokedAt = new Date();
-    socket.emit("pong");
-    await vi.advanceTimersByTimeAsync(50);
-    expect(socket.sent).toContainEqual({ type: "revoked" });
-    expect(socket.closed?.code).toBe(4001);
-  });
+  it.each(["revoked", "deleted"] as const)(
+    "closes a %s device on the next heartbeat",
+    async (state) => {
+      vi.useFakeTimers();
+      const db = fakePrisma();
+      db.deviceRows.set(device.id, {
+        ...device,
+        tokenHash: "x",
+        revokedAt: null,
+        lastSeenAt: null,
+      });
+      const hub = new UserDeviceHub({ prisma: db.prisma, address: "http://a", pingIntervalMs: 50 });
+      hubs.push(hub);
+      const socket = new FakeSocket();
+      await hub.attach(device, socket);
+      await vi.advanceTimersByTimeAsync(60);
+      expect(socket.pings).toBe(1);
+      if (state === "revoked") db.deviceRows.get(device.id)!.revokedAt = new Date();
+      else db.deviceRows.delete(device.id);
+      socket.emit("pong");
+      await vi.advanceTimersByTimeAsync(50);
+      expect(socket.sent).toContainEqual({ type: "revoked" });
+      expect(socket.closed?.code).toBe(4001);
+    },
+  );
 
   it("terminates a socket that stopped answering pings", async () => {
     vi.useFakeTimers();

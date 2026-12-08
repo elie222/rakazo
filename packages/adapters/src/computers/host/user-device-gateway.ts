@@ -355,6 +355,12 @@ export class UserDeviceHub {
         live.map((entry) => ({ deviceId: entry.device.id, connectionId: entry.connectionId })),
         now,
       );
+      // Account deletion can remove the device row before the next heartbeat observes revocation.
+      const present = new Set(devices.map((device) => device.id));
+      for (const entry of live) {
+        if (!present.has(entry.device.id) && this.live.get(entry.device.id) === entry)
+          this.disconnect(entry.device.id);
+      }
       // A revoke whose direct disconnect did not reach this process still closes here.
       for (const device of devices.filter((device) => device.revokedAt))
         this.disconnect(device.id, revokeReason(device.revokedBy));
