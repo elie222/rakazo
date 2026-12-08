@@ -14,7 +14,6 @@ import {
   toTicketDto,
 } from "@rakazo/db";
 import type { RouterContext } from "./context.js";
-import { HEARTBEAT, withHeartbeats } from "./shared.js";
 
 async function resolveSpaceBoard(
   prisma: PrismaClient,
@@ -89,17 +88,6 @@ export function boardsRoutes(ctx: RouterContext) {
           row = await deps.prisma.board.update({ where: { id: board.id }, data });
         }
         return toBoardDto(row);
-      }),
-      subscribe: boardEnabled.boards.subscribe.handler(async function* ({ context }) {
-        const spaceId = context.actor.spaceId;
-        // Board signals are transient, so a heartbeat stands in for liveness and
-        // gives the client a periodic catch-up reload if a push was missed.
-        const events = withHeartbeats(context, (signal) =>
-          deps.boardEvents.follow(spaceId, signal),
-        );
-        for await (const next of events) {
-          yield next === HEARTBEAT ? { spaceId, createdAt: new Date().toISOString() } : next;
-        }
       }),
     },
     tickets: {

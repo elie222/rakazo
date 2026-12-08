@@ -21,7 +21,6 @@ describe("ticket board off for the account", () => {
         throw new Error("Unexpected database access");
       });
       const findUnique = vi.fn(async () => ({ labs }));
-      const follow = vi.fn();
       // Only the paused-Space check and the labs read reach the database.
       const prisma = new Proxy(
         { user: { findUnique }, space: unpausedSpace },
@@ -31,14 +30,13 @@ describe("ticket board off for the account", () => {
         },
       );
       const client = createRouterClient(
-        createRouter({ prisma, env: {}, boardEvents: { follow } } as unknown as RouterDeps),
+        createRouter({ prisma, env: {} } as unknown as RouterDeps),
         { context: { actor } },
       );
       const calls = [
         () => client.boards.list(),
         () => client.boards.get(),
         () => client.boards.rename({ name: "Launch" }),
-        () => client.boards.subscribe(),
         () => client.tickets.list({}),
         () => client.tickets.get({ id: "ticket-1" }),
         () => client.tickets.create({ title: "Launch", assigneeBotId: "bot-1" }),
@@ -53,7 +51,6 @@ describe("ticket board off for the account", () => {
         select: { labs: true },
       });
       expect(query).not.toHaveBeenCalled();
-      expect(follow).not.toHaveBeenCalled();
     },
   );
 });
