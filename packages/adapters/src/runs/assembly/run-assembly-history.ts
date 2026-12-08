@@ -1,3 +1,4 @@
+import type { SemanticMemoryResult } from "@rakazo/adapter-kit";
 import { isModelImageBlock } from "@rakazo/contracts";
 import { botMessageAllowsSilence, sliceWellFormed, userTurnMessageForRun } from "@rakazo/core";
 import {
@@ -13,10 +14,7 @@ import {
   historyWindowSize,
   selectCompactedHistory,
 } from "../../runtime/context/history-compaction.js";
-import {
-  formatRecalledMemory,
-  MAX_RECALLED_MEMORIES,
-} from "../../runtime/context/history-compaction.prompt.js";
+import { MAX_RECALLED_MEMORIES } from "../../runtime/context/history-compaction.prompt.js";
 import {
   historySpeaker,
   loadSpacePeople,
@@ -286,7 +284,7 @@ export async function loadTurnContext(
       discoveredPromise,
       loadCurrentTurnImages(deps, turnBlocks, context),
       savedContextHidden
-        ? Promise.resolve({ text: "", hasArchive: false })
+        ? Promise.resolve({ documents: [], hasArchive: false })
         : loadAgentMemory(deps.memory, bot.id, context, {
             today: latestEndedDate(deps.now?.() ?? new Date()),
             memberUserId: parts.records.privateMemberUserId,
@@ -307,7 +305,7 @@ export async function loadTurnContext(
       recallPromise,
     ]);
   const semanticMemoryEnabled = Boolean(semanticMemory) && !savedContextHidden;
-  let recalledMemory = "";
+  let recalledMemories: SemanticMemoryResult[] = [];
   let recallSucceeded = false;
   if (recalled) {
     if (recalled.ok) {
@@ -315,7 +313,7 @@ export async function loadTurnContext(
       recallSucceeded = stored.length > 0;
       // Provider extraction and recall return derived knowledge, even when the original
       // conversation was this bot's own. Storage cannot promote it to owner authority.
-      recalledMemory = stored.length ? formatRecalledMemory(stored) : "";
+      recalledMemories = stored;
     } else {
       reportRecallFailure(recalled);
     }
@@ -340,12 +338,12 @@ export async function loadTurnContext(
     emptyResponseText,
     discovered,
     currentTurnImages,
-    memoryContext: memoryResult.text,
+    memoryDocuments: memoryResult.documents,
     memoryArchiveAvailable: memoryResult.hasArchive,
     scratchpadContext,
     ticketContext,
     semanticMemoryEnabled,
-    recalledMemory,
+    recalledMemories,
   };
 }
 

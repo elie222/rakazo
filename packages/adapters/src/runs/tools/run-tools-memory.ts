@@ -30,6 +30,7 @@ import {
   teamLearningTooLong,
 } from "../../memory/memory-suggestions.prompt.js";
 import { droppedQuotes, editMemory, readMemoryArchiveEntries } from "../../memory/memory-tools.js";
+import { shownRecalledMemory } from "../../memory/recalled-memory.js";
 import { MAX_RECALLED_MEMORIES } from "../../runtime/context/history-compaction.prompt.js";
 import { RememberInputSchema } from "../../tools/builtin-conversation.tool-definition.js";
 import { ReadMemoryArchiveInputSchema } from "../../tools/builtin-memory.tool-definition.js";
@@ -426,13 +427,7 @@ export const memoryTools: ToolHandlers = {
     return {
       ...response,
       // Ids and entities stay as the provider gave them: forget_memory sends them back.
-      value: response.value.map((recalled) => ({
-        ...recalled,
-        memory: redactSecrets(recalled.memory, ctx.secrets),
-        ...(recalled.provenance && {
-          provenance: redactSecrets(recalled.provenance, ctx.secrets),
-        }),
-      })),
+      value: response.value.map((recalled) => shownRecalledMemory(recalled, ctx.secrets)),
     };
   },
   async reflect_memory(ctx, call) {
