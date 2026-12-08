@@ -10,11 +10,13 @@ import {
   attachmentSizeLabel,
   isAttachmentArchiveMimeType,
   isAttachmentAudioMimeType,
+  isAttachmentImageMimeType,
   isStepScreenshotMimeType,
   STEP_SCREENSHOT_MIME_TYPES,
 } from "@rakazo/contracts";
 import {
   AttachmentValidationError,
+  attachmentExtensionForMimeType,
   attachmentStoredName,
   ClientError,
   decodeAttachmentBase64,
@@ -257,7 +259,7 @@ export async function storeInboundAttachment(
 
 type ArtifactOwner = Pick<Actor, "spaceId" | "userId">;
 
-async function storeOwnedArtifact(
+export async function storeOwnedArtifact(
   deps: { prisma: PrismaClient; artifacts: ArtifactStore },
   actor: ArtifactOwner,
   input: {
@@ -363,7 +365,7 @@ async function persistOwnedArtifactRow(
   return createdArtifact(row);
 }
 
-async function privateMemberFor(
+export async function privateMemberFor(
   prisma: Pick<PrismaClient, "bot">,
   actor: ArtifactOwner,
   botId: string,
@@ -388,7 +390,7 @@ async function lockedPrivateMember(
 }
 
 /** The artifact an earlier upload with this nonce created; a nonce reused for another chat is refused. */
-async function findReplayedArtifact(
+export async function findReplayedArtifact(
   db: Pick<Prisma.TransactionClient, "artifact">,
   actor: ArtifactOwner,
   input: { botId: string; groupId?: string; clientNonce?: string },
@@ -416,7 +418,7 @@ async function findReplayedArtifact(
   return row;
 }
 
-function createdArtifact(row: Prisma.ArtifactGetPayload<Record<string, never>>) {
+export function createdArtifact(row: Prisma.ArtifactGetPayload<Record<string, never>>) {
   return {
     id: row.id,
     botId: row.botId,
@@ -436,7 +438,7 @@ function createdArtifact(row: Prisma.ArtifactGetPayload<Record<string, never>>) 
  * (not a group's) or the group's. A reply's kept screenshot is for the bot's own later runs, never
  * for a person's client.
  */
-async function findClientArtifact(
+export async function findClientArtifact(
   prisma: PrismaClient,
   actor: Actor,
   input: { artifactId: string; botId?: string; groupId?: string },

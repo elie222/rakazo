@@ -5,7 +5,7 @@ import type { PrismaClient } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
 import { selectBuiltinToolsForRun } from "../runs/tools/run-tool-selection.js";
 import { FakeMediaGenerationProvider } from "./media-generation-provider.js";
-import { generateMediaFromTool } from "./media-generation-tools.js";
+import { generateMediaFromTool, IMAGE_EDITS_UNAVAILABLE } from "./media-generation-tools.js";
 
 const run = { id: "run", threadId: "thread", botId: "bot", spaceId: "space", userId: "owner" };
 const context: AdapterContext = {
@@ -81,6 +81,21 @@ describe("bot media tools", () => {
     expect(
       names({ mediaVideoEnabled: true, disabledBuiltinTools: ["generate_video"] }),
     ).not.toContain("generate_video");
+  });
+  it("passes pictures to edit to the provider, and refuses them where it cannot edit", async () => {
+    const { options, provider } = setup();
+    const generate = vi.spyOn(provider, "generateImage");
+    const images = [{ bytes: new Uint8Array([1]), mimeType: "image/png" }];
+    expect(await generateMediaFromTool({ ...options, images })).toMatchObject({
+      status: "completed",
+    });
+    expect(generate).toHaveBeenCalledWith({ prompt: "draw", images }, context);
+    const plain = setup();
+    Object.assign(plain.provider.capabilities, { imageEdits: false });
+    expect(await generateMediaFromTool({ ...plain.options, images })).toEqual({
+      error: IMAGE_EDITS_UNAVAILABLE,
+    });
+    expect(plain.options.prisma.externalEffect.create).not.toHaveBeenCalled();
   });
   it("reserves before generation and posts stored attachments", async () => {
     const { options, provider, attach, publish, externalEffect } = setup();

@@ -8,6 +8,7 @@ import { describe, expect, it, vi } from "vitest";
 import { InboundAttachmentUnavailableError } from "../messaging/inbound-attachments.js";
 import type { DownloadBudget } from "../messaging/intake/download-budget.js";
 import { createDownloadBudget } from "../messaging/intake/download-budget.js";
+import { markUpArtifact } from "./artifact-markup.js";
 import {
   ArtifactListCursorError,
   createOwnedArtifact,
@@ -424,6 +425,82 @@ describe("deleteArtifactFamily", () => {
 const sharedBotPrisma = {
   bot: { findFirst: async () => ({ conversationMode: "shared" }) },
 } as unknown as PrismaClient;
+
+describe("markUpArtifact", () => {
+  const original = {
+    id: "photo",
+    name: "beach photo.png",
+    mimeType: "image/png",
+    storageKey: "blob-photo",
+  };
+  function setup(
+    row: object | null,
+    maxUploadSizeBytes?: number,
+    maxAttachmentsPerMessage?: number,
+  ) {
+    const reachedStorage = new Error("reached storage");
+    const findFirst = vi.fn().mockResolvedValueOnce(null).mockResolvedValueOnce(row);
+    // A white 1x1 PNG.
+    const get = vi.fn(async () =>
+      Buffer.from(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4//8/AAX+Av4N70a4AAAAAElFTkSuQmCC",
+        "base64",
+      ),
+    );
+    const put = vi.fn().mockRejectedValue(reachedStorage);
+    const deps = {
+      prisma: {
+        artifact: { findFirst },
+        bot: { findFirst: async () => ({ conversationMode: "shared" }) },
+      } as unknown as PrismaClient,
+      artifacts: { get, put } as unknown as ArtifactStore,
+      maxUploadSizeBytes,
+      maxAttachmentsPerMessage,
+    };
+    const markUp = () =>
+      markUpArtifact(deps, actor, {
+        botId: "bot-1",
+        artifactId: "photo",
+        marks: [{ kind: "pin", at: [0.5, 0.5] }],
+        clientNonce: "nonce",
+      });
+    return { markUp, findFirst, put, reachedStorage };
+  }
+  it("stores a marked copy beside the picture in this chat, which stays as it was", async () => {
+    const { markUp, findFirst, put, reachedStorage } = setup(original);
+    await expect(markUp()).rejects.toBe(reachedStorage);
+    expect(findFirst).toHaveBeenLastCalledWith({
+      where: {
+        id: "photo",
+        spaceId: "space-1",
+        botId: "bot-1",
+        groupId: null,
+        AND: [{ OR: [{ memberUserId: null }, { memberUserId: "user-1" }] }],
+      },
+    });
+    expect(put).toHaveBeenCalledWith(
+      expect.objectContaining({ name: "beach photo-marked.png", mimeType: "image/png" }),
+      expect.anything(),
+    );
+  });
+  it("refuses a file that is not a picture, or one from another chat", async () => {
+    const notes = setup({ ...original, mimeType: "application/pdf" });
+    await expect(notes.markUp()).rejects.toThrow("Only a picture can be marked up.");
+    expect(notes.put).not.toHaveBeenCalled();
+    await expect(setup(null).markUp()).rejects.toBeInstanceOf(IsolationError);
+  });
+  it("keeps the marked copy within the deployment's upload limit", async () => {
+    // Neither a marked PNG nor a JPEG of the picture fits in 50 bytes.
+    const small = setup(original, 50);
+    await expect(small.markUp()).rejects.toThrow("This picture is too large to mark up.");
+    expect(small.put).not.toHaveBeenCalled();
+  });
+  it("stores nothing where a message holds one attachment, which could not carry both pictures", async () => {
+    const single = setup(original, undefined, 1);
+    await expect(single.markUp()).rejects.toThrow("one attachment per message");
+    expect(single.put).not.toHaveBeenCalled();
+  });
+});
 
 describe("configured artifact upload limit", () => {
   it("normalizes uploads before validation/storage", async () => {

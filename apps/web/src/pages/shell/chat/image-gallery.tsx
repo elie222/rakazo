@@ -1,7 +1,8 @@
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
+import { isMarkableImageMimeType } from "@rakazo/contracts";
 import { Button, cn, Dialog, DialogClose, DialogContent, DialogTitle } from "@rakazo/ui-web";
-import { ChevronLeft, ChevronRight, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, Pencil, X } from "lucide-react";
 import type { ReactNode } from "react";
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import type { ArtifactTarget } from "../../../lib/pages/artifact-open";
@@ -10,10 +11,13 @@ import { useArtifactImage, useArtifactImageKeeper } from "../../../lib/pages/use
 import { useEventListener } from "../../../lib/use-event-listener";
 import { useNearViewport } from "../../../lib/use-near-viewport";
 import { isEditableTarget } from "../shell-shortcuts";
+import { ImageMarkup } from "./image-markup";
 
 export type GalleryImage = {
   artifactId: string;
   name: string;
+  /** Known where the picture is part of a chat that can be marked up. */
+  mimeType?: string;
   target: ArtifactTarget;
 };
 
@@ -157,8 +161,27 @@ function GalleryThumb({
 }
 
 // Keyed by image, so switching never shows the previous picture under the new name.
-function LightboxPicture({ image, keeper }: { image: GalleryImage; keeper: ArtifactImageKeeper }) {
+function LightboxPicture({
+  image,
+  keeper,
+  marking,
+  onMarked,
+}: {
+  image: GalleryImage;
+  keeper: ArtifactImageKeeper;
+  marking: boolean;
+  onMarked: (sent: boolean) => void;
+}) {
   const src = useArtifactImage(image.target, image.artifactId, true, keeper);
+  if (marking && src)
+    return (
+      <ImageMarkup
+        image={image}
+        src={src}
+        onCancel={() => onMarked(false)}
+        onSent={() => onMarked(true)}
+      />
+    );
   return src ? (
     <img
       src={src}
@@ -190,6 +213,7 @@ export function ImageLightbox({
   const current = images[index];
   const close = useRef<HTMLButtonElement>(null);
   const keeper = useArtifactImageKeeper(images);
+  const [marking, setMarking] = useState(false);
   const single = images.length < 2;
   const step = (delta: number) => {
     const next = images[(index + delta + images.length) % images.length];
@@ -201,7 +225,7 @@ export function ImageLightbox({
   }, []);
   // Capture: the dialog popup stops arrow keys from bubbling to the page.
   useEventListener(
-    single ? null : document,
+    single || marking ? null : document,
     "keydown",
     (event) => {
       if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
@@ -216,17 +240,35 @@ export function ImageLightbox({
   if (!current) return null;
 
   return (
-    <Dialog open onOpenChange={(next) => !next && onClose()}>
+    // While marking up, dismissing drops the marks and returns to the picture.
+    <Dialog open onOpenChange={(next) => !next && (marking ? setMarking(false) : onClose())}>
       <DialogContent
         showCloseButton={false}
         onClick={(event) => {
-          if (!(event.target as Element).closest("button")) onClose();
+          if (!marking && !(event.target as Element).closest("button")) onClose();
         }}
         className="flex h-[min(88vh,52rem)] w-[min(94vw,60rem)] max-w-none flex-col gap-0 bg-transparent p-0 shadow-none ring-0 sm:max-w-none"
       >
         <DialogTitle className="sr-only">{current.name}</DialogTitle>
         <div className="relative flex min-h-0 flex-1 items-center justify-center">
-          <LightboxPicture key={selectedKey} image={current} keeper={keeper} />
+          <LightboxPicture
+            key={selectedKey}
+            image={current}
+            keeper={keeper}
+            marking={marking}
+            onMarked={(sent) => (sent ? onClose() : setMarking(false))}
+          />
+          {marking || !current.mimeType || !isMarkableImageMimeType(current.mimeType) ? null : (
+            <Button
+              variant="floating"
+              size="icon-sm"
+              aria-label={t`Mark up`}
+              onClick={() => setMarking(true)}
+              className="absolute end-12 top-2"
+            >
+              <Pencil strokeWidth={1.8} />
+            </Button>
+          )}
           <DialogClose
             ref={close}
             render={
@@ -240,7 +282,7 @@ export function ImageLightbox({
           >
             <X strokeWidth={1.8} />
           </DialogClose>
-          {single ? null : (
+          {single || marking ? null : (
             <>
               <Button
                 variant="floating"
@@ -263,7 +305,7 @@ export function ImageLightbox({
             </>
           )}
         </div>
-        {single ? null : (
+        {single || marking ? null : (
           <div className="mt-4 shrink-0 pb-1">
             <div className="relative h-24 overflow-hidden [perspective:900px]">
               {images.map((image, position) => {

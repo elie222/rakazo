@@ -1,5 +1,5 @@
 import path from "node:path";
-import type { ComputerFile } from "@rakazo/adapter-kit";
+import type { ComputerFile, MediaSourceImage } from "@rakazo/adapter-kit";
 import {
   isSandboxProviderOutage,
   SandboxFileTooLargeError,
@@ -7,7 +7,12 @@ import {
   SecretStoreUnavailableError,
 } from "@rakazo/adapter-kit";
 import type { MessageBlock } from "@rakazo/contracts";
-import { ATTACHMENT_MAX_BYTES, ProductItemSchema, ProductsInputSchema } from "@rakazo/contracts";
+import {
+  ATTACHMENT_MAX_BYTES,
+  isAttachmentImageMimeType,
+  ProductItemSchema,
+  ProductsInputSchema,
+} from "@rakazo/contracts";
 import {
   cloudAgentHttpsUrl,
   containsSecret,
@@ -22,6 +27,7 @@ import {
 } from "@rakazo/core";
 import { messageReplyPreview } from "@rakazo/core/message-quote";
 import type { Artifact, Prisma } from "@rakazo/db";
+import { loadRunSourceAttachmentMessages, storedMessageBlocks } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { z } from "zod";
 import {
@@ -33,8 +39,11 @@ import {
   resolveBotWorkspacePath,
   teamBotWorkspaceDirectory,
 } from "../../computers/screens/computer-support.js";
+import { MAX_INPUT_PIXELS } from "../../media/image-markup.js";
+import { GENERATED_IMAGE_MIME_TYPES } from "../../media/media-generation-provider.js";
 import {
   generateMediaFromTool,
+  IMAGE_EDITS_UNAVAILABLE,
   MEDIA_JOB_KIND,
   MEDIA_UNAVAILABLE,
   VIDEO_JOB_UNAVAILABLE,
@@ -131,6 +140,92 @@ function settledArtifactId(result: unknown): string | undefined {
   return typeof result.artifactId === "string" ? result.artifactId : undefined;
 }
 
+/** The pictures a message offers its bot, leaving out any its sender kept out of model turns. */
+function modelPictureIds(blocks: MessageBlock[]): string[] {
+  return blocks.flatMap((block) =>
+    block.kind === "image" && !block.skipModel ? [block.artifactId] : [],
+  );
+}
+
+/** A picture to change and up to three that show the change are enough for any edit. */
+const SOURCE_IMAGES_MAX = 4;
+/** Cap total source image bytes held in worker memory for one edit call. */
+const SOURCE_IMAGES_MAX_BYTES = 20 * 1024 * 1024;
+
+/**
+ * The pictures of the newest message this run took in with any (its source, or a reply to its
+ * question or one sent while it worked), in the order they were attached.
+ */
+export async function attachedSourceImages(ctx: RunContext): Promise<MediaSourceImage[]> {
+  const { deps, run, thread, context } = ctx;
+  if (!deps.artifacts) return [];
+  const messages = await loadRunSourceAttachmentMessages(deps.prisma, {
+    threadId: thread.id,
+    runId: run.id,
+    sourceMessageId: run.sourceMessageId,
+  });
+  const ids = messages
+    .map((message) => modelPictureIds(storedMessageBlocks(message)))
+    .findLast((attached) => attached.length);
+  const images: MediaSourceImage[] = [];
+  let totalBytes = 0;
+  for (const id of ids ?? []) {
+    if (images.length === SOURCE_IMAGES_MAX) break;
+    // A stored block's fields are unchecked, and a filter on an undefined id matches any file.
+    const row =
+      typeof id === "string"
+        ? await deps.prisma.artifact.findFirst({
+            where: { id, spaceId: run.spaceId },
+            select: { mimeType: true, storageKey: true, sizeBytes: true },
+          })
+        : null;
+    // The first picture is the one to change, so a missing one must not leave a later one in its place.
+    if (!row) throw new UnreadablePictureError({});
+    if (!isAttachmentImageMimeType(row.mimeType)) continue;
+    if (typeof row.sizeBytes === "number" && totalBytes + row.sizeBytes > SOURCE_IMAGES_MAX_BYTES)
+      throw new UnreadablePictureError({});
+    const bytes = await deps.artifacts.get(row.storageKey, context).catch((cause: unknown) => {
+      throw new UnreadablePictureError({ cause });
+    });
+    totalBytes += bytes.byteLength;
+    if (totalBytes > SOURCE_IMAGES_MAX_BYTES) throw new UnreadablePictureError({});
+    images.push(await editableImage(bytes, row.mimeType));
+  }
+  return images;
+}
+
+/**
+ * Image models edit PNG, JPEG and WebP, turned upright as the marked copy is; a GIF goes as its
+ * first frame in PNG.
+ */
+async function editableImage(bytes: Uint8Array, mimeType: string): Promise<MediaSourceImage> {
+  // sharp is a native addon; load it only when a picture needs reading or converting.
+  const { default: sharp } = await import("sharp");
+  const input = { limitInputPixels: MAX_INPUT_PIXELS };
+  try {
+    if (!GENERATED_IMAGE_MIME_TYPES.has(mimeType))
+      return {
+        bytes: await sharp(bytes, { ...input, animated: false })
+          .png()
+          .toBuffer(),
+        mimeType: "image/png",
+      };
+    const { orientation = 1 } = await sharp(bytes, input).metadata();
+    return orientation === 1
+      ? { bytes, mimeType }
+      : { bytes: await sharp(bytes, input).rotate().toBuffer(), mimeType };
+  } catch (error) {
+    throw new UnreadablePictureError({ cause: error });
+  }
+}
+
+/** An attached picture that cannot be decoded, so the bot is told rather than the tool failing. */
+class UnreadablePictureError extends Error {
+  constructor(options: ErrorOptions) {
+    super("An attached picture could not be read.", options);
+  }
+}
+
 /** Generate an image or video, or with recoverOnly, only resume a job an earlier attempt started. */
 export async function callMediaTool(ctx: RunContext, call: ToolCall, recoverOnly = false) {
   const { deps, run, thread, context } = ctx;
@@ -159,11 +254,24 @@ export async function callMediaTool(ctx: RunContext, call: ToolCall, recoverOnly
   }
   if (!source) return { error: MEDIA_UNAVAILABLE };
   const mediaGeneration = source.provider;
+  // A recovery submits nothing, so it reads no pictures.
+  let images: MediaSourceImage[] | undefined;
+  if (name === "generate_image" && args.use_attached_images === true && !recoverOnly) {
+    if (!mediaGeneration.capabilities.imageEdits) return { error: IMAGE_EDITS_UNAVAILABLE };
+    try {
+      images = await attachedSourceImages(ctx);
+    } catch (error) {
+      if (error instanceof UnreadablePictureError) return { error: error.message };
+      throw error;
+    }
+    if (!images.length) return { error: "No picture is attached to this message." };
+  }
   const result = await generateMediaFromTool({
     name,
     args,
     executionId: applied?.effect.id ?? executionId,
     recoverOnly,
+    images,
     provider: mediaGeneration,
     source: source.record,
     prisma: deps.prisma,
