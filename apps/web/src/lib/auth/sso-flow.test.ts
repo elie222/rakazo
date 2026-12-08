@@ -373,19 +373,75 @@ it("ignores browser returns for other attempts, other origins and pages this flo
   expect(desktop.location.assign).toHaveBeenCalledOnce();
 });
 
-it("a desktop that cannot open the browser fails the sign-in and ends the attempt", async () => {
+it("a desktop that cannot open the browser fails the sign-in with the app's own advice, and ends the attempt", async () => {
   const desktop = browserDesktop();
-  desktop.sso.open.mockRejectedValue(new Error("Could not open browser sign-in"));
-
-  await expect(runSsoFlow(desktop.begin, ["/app"])).rejects.toThrow(
-    "Could not open browser sign-in",
+  desktop.sso.open.mockRejectedValue(
+    new Error(
+      "Error invoking remote method 'desktop.sso.open': Error: Could not open browser sign-in. Close other sign-in attempts and retry.",
+    ),
   );
+
+  await expect(runSsoFlow(desktop.begin, ["/app"])).resolves.toEqual({
+    data: null,
+    error: { message: "Could not open browser sign-in. Close other sign-in attempts and retry." },
+  });
 
   expect(desktop.sso.cancel).toHaveBeenCalledExactlyOnceWith(
     new URL(desktop.callback()).searchParams.get("nonce"),
   );
   expect(desktop.listening()).toBe(false);
   expect(desktop.location.assign).not.toHaveBeenCalled();
+});
+
+it("a failure the app cannot name lands as the generic problem, not as Electron's wording", async () => {
+  const desktop = browserDesktop();
+  desktop.sso.open.mockRejectedValue(
+    new Error("Error invoking remote method 'desktop.sso.open': Error: boom"),
+  );
+
+  // Technical detail is replaced by copy on the sign-in page; only a human message passes through.
+  await expect(runSsoFlow(desktop.begin, ["/app"])).resolves.toMatchObject({
+    data: null,
+    error: { message: "boom" },
+  });
+});
+
+it.each<[string[], string]>([
+  [["/app", "/sign-in"], "/sign-in?error=INVALID_SIGN_IN_CODE"],
+  [["/app"], "/app?error=INVALID_SIGN_IN_CODE"],
+])(
+  "a refusal the app names on a page that needs a session lands on the sign-in page when the flow allows it (%j)",
+  async (callbacks, landing) => {
+    const desktop = browserDesktop();
+    const flow = runSsoFlow(desktop.begin, callbacks);
+    await vi.waitFor(() => expect(desktop.sso.open).toHaveBeenCalledOnce());
+
+    desktop.complete({
+      nonce: "attempt",
+      url: "https://rakazo.example.test/app?error=INVALID_SIGN_IN_CODE",
+    });
+
+    await flow;
+    expect(desktop.location.assign).toHaveBeenCalledExactlyOnceWith(
+      `https://rakazo.example.test${landing}`,
+    );
+  },
+);
+
+it("keeps the popup for a flow whose callback must see the app's own session, even with the browser bridge", async () => {
+  vi.useFakeTimers();
+  const { sso } = browserDesktop();
+  const { begin, land, location, open } = desktopWindow();
+  (window as { rakazoDesktop: unknown }).rakazoDesktop = { sso };
+
+  const flow = runSsoFlow(begin, ["/app"], { appSession: true });
+  await vi.advanceTimersByTimeAsync(0);
+  expect(sso.prepare).not.toHaveBeenCalled();
+  expect(open).toHaveBeenCalledOnce();
+  expect(land()).toBe(true);
+
+  await expect(flow).resolves.toBe(result);
+  expect(location.assign).toHaveBeenCalledExactlyOnceWith("https://rakazo.example.test/app");
 });
 
 it("a server error or an unsafe provider page never reaches the browser", async () => {

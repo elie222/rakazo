@@ -13,6 +13,8 @@ type Begin = (disableRedirect: boolean, callbackURL: (url: string) => string) =>
 export const SSO_CALLBACK_PATH = "/sso/callback";
 const SSO_CHANNEL = "rakazo-sso-oauth";
 const SSO_TIMEOUT_MS = 5 * 60_000;
+/** How Electron words a handler's rejection for the renderer, around the handler's own message. */
+const IPC_WRAPPER = /^Error invoking remote method '[^']+': (?:Error: )?/;
 let cancelActiveAttempt: (() => void) | undefined;
 
 /** The callback runs before session routing, including failed authentication. */
@@ -78,18 +80,21 @@ function returnedTarget(href: string, callbacks: readonly URL[]): URL | null {
 }
 
 /**
- * Desktop runs the provider's page in the user's browser, where its passkey prompt can complete;
- * older desktop releases use a named popup that shares the app session. Normal browsers use
- * Better Auth's redirect.
+ * Desktop runs the provider's page in the user's browser, where its passkey prompt can complete.
+ * A flow whose callback must run with this app's own cookies (linking a provider, signing in
+ * again) keeps the popup that shares them, as older desktop releases do for every flow. Normal
+ * browsers use Better Auth's redirect.
  */
 export async function runSsoFlow(
   begin: Begin,
   callbackURLs: readonly string[],
+  options: { appSession?: boolean } = {},
 ): Promise<SsoResult> {
   const desktop = desktopBridge();
   if (!desktop) return begin(false, (url) => url);
   const callbacks = callbackURLs.map((url) => new URL(url, window.location.href));
-  if (desktop.sso) return signInThroughBrowser(desktop.sso, begin, callbacks);
+  if (desktop.sso && !options.appSession)
+    return signInThroughBrowser(desktop.sso, begin, callbacks);
   // compat-shim(after v0.22.0): desktop releases without the sso bridge sign in through an in-app popup.
   const nonce = newClientId();
   const callbackURL = (url: string) => {
@@ -200,6 +205,15 @@ async function signInThroughBrowser(
       release = sso.onComplete((result) => {
         if (result.nonce !== attempt.nonce) return;
         const page = returnedTarget(result.url, callbacks);
+        // A refusal the app could only name on a page that needs a session shows on the sign-in
+        // page instead, which is where the signed-out app reads it.
+        if (page?.searchParams.has("error")) {
+          const signIn = new URL("/sign-in", page.origin);
+          signIn.search = page.search;
+          if (returnedTarget(signIn.href, callbacks)) resolve(signIn);
+          else resolve(page);
+          return;
+        }
         if (page) resolve(page);
       });
     });
@@ -213,7 +227,16 @@ async function signInThroughBrowser(
     const result = await Promise.race([begin(true, callbackURL), cancellation, timeout]);
     if (result.error) return result;
     const target = authorizationTarget(result);
-    await Promise.race([sso.open(target.href, attempt.nonce), cancellation, timeout]);
+    // The app's own reason for not opening the browser is for the person, unlike the way Electron
+    // wraps it for the renderer.
+    const notOpened = sso.open(target.href, attempt.nonce).then(
+      () => null,
+      (error: unknown) => ({
+        message: error instanceof Error ? error.message.replace(IPC_WRAPPER, "") : "",
+      }),
+    );
+    const failure = await Promise.race([notOpened, cancellation, timeout]);
+    if (failure !== null) return { data: null, error: failure };
     const page = await Promise.race([returned, cancellation, timeout]);
     window.location.assign(page.href);
     return result;

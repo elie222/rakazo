@@ -27,8 +27,9 @@ const invalidCode = () =>
     code: "INVALID_SIGN_IN_CODE",
   });
 
-/** The returns any app on the device can claim: the Exact alpha's scheme, and the desktop app's. */
-function isAppReturn(destination: URL): boolean {
+/** The returns any app on the device can claim: the Exact alpha's scheme, and the desktop app's. */ function isAppReturn(
+  destination: URL,
+): boolean {
   return (
     destination.protocol === EXACT_PROTOCOL ||
     (destination.protocol === DESKTOP_SSO_RETURN.protocol &&
@@ -40,7 +41,8 @@ function isAppReturn(destination: URL): boolean {
  * Any app on a device can register the Exact alpha's scheme or the desktop app's, so a sign-in
  * never returns its session there. The return carries a one-time code instead, which only the
  * app that started the sign-in can exchange, with the verifier whose hash it sent as `challenge`
- * (as in PKCE).
+ * (as in PKCE). The exchange hands back every cookie the sign-in set, so the app ends up with
+ * the session and the remembered accounts the server meant it to have.
  */
 export function exactSignIn(): BetterAuthPlugin {
   return {
@@ -59,18 +61,16 @@ export function exactSignIn(): BetterAuthPlugin {
             destination.searchParams.delete("challenge");
             destination.searchParams.delete("cookie");
             const name = ctx.context.authCookies.sessionToken.name;
-            const setCookie = headers
-              ?.getSetCookie()
-              .find((cookie) => cookie.startsWith(`${name}=`));
-            if (challenge && setCookie) {
+            const setCookies = headers?.getSetCookie() ?? [];
+            if (challenge && setCookies.some((cookie) => cookie.startsWith(`${name}=`))) {
               const code = randomBytes(32).toString("base64url");
               await ctx.context.internalAdapter.createVerificationValue({
                 identifier: `${EXACT_SIGN_IN_CODE_PREFIX}${code}`,
                 value: JSON.stringify({
                   challenge,
-                  cookie: await symmetricEncrypt({
+                  cookies: await symmetricEncrypt({
                     key: ctx.context.secretConfig,
-                    data: setCookie,
+                    data: JSON.stringify(setCookies),
                   }),
                 }),
                 expiresAt: new Date(Date.now() + CODE_EXPIRES_MS),
@@ -95,15 +95,22 @@ export function exactSignIn(): BetterAuthPlugin {
             `${EXACT_SIGN_IN_CODE_PREFIX}${code}`,
           );
           if (!stored) throw invalidCode();
-          const { challenge, cookie } = JSON.parse(stored.value) as {
+          const { challenge, cookies } = JSON.parse(stored.value) as {
             challenge: string;
-            cookie: string;
+            cookies: string;
           };
           if (!sameChallenge(challenge, challengeOf(verifier))) throw invalidCode();
-          const setCookie = await symmetricDecrypt({ key: ctx.context.secretConfig, data: cookie });
+          const setCookies = JSON.parse(
+            await symmetricDecrypt({ key: ctx.context.secretConfig, data: cookies }),
+          ) as string[];
+          const session = setCookies.find((cookie) =>
+            /^(?:__Secure-)?better-auth\.session_token=/.exec(cookie),
+          );
           return ctx.json({
-            token: decodeURIComponent(setCookie.split(";")[0]!.slice(setCookie.indexOf("=") + 1)),
-            setCookie,
+            token: session
+              ? decodeURIComponent(session.split(";")[0]!.slice(session.indexOf("=") + 1))
+              : null,
+            setCookies,
           });
         },
       ),

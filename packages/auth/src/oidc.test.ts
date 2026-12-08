@@ -895,11 +895,15 @@ describe("OIDC callbacks", () => {
         verifier,
       });
       expect(exchanged.status).toBe(200);
-      const { token, setCookie } = (await exchanged.json()) as {
+      const { token, setCookies } = (await exchanged.json()) as {
         token: string;
-        setCookie: string;
+        setCookies: string[];
       };
-      expect(setCookie).toMatch(/^(?:__Secure-)?better-auth\.session_token=/);
+      // Every cookie the sign-in set, so the app remembers the account as the server meant it to.
+      expect(
+        setCookies.some((cookie) => /^(?:__Secure-)?better-auth\.session_token=/.test(cookie)),
+      ).toBe(true);
+      expect(setCookies.some((cookie) => cookie.includes("_account-"))).toBe(true);
       const session = await request("/get-session", undefined, token);
       expect(await session.json()).toMatchObject({ user: { email: "sso@example.test" } });
     });

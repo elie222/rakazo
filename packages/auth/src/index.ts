@@ -543,12 +543,13 @@ export function createAuth(prisma: PrismaClient, env: AuthEnv) {
       socialCallbackProtection(),
       signedBearer,
       expo(),
-      exactSignIn(),
       // SSO-only deployments keep the identity provider as the only way in.
       ...(env.passwordAuth !== false
         ? [phonePairing(prisma, { enabled: env.phonePairingEnabled === true })]
         : []),
       accountSwitching(),
+      // After account switching, so an app's return carries the cookies it changed as well.
+      exactSignIn(),
       accountSecurity(
         env.email,
         emailLocaleOf,

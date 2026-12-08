@@ -1,33 +1,41 @@
 import { createHash } from "node:crypto";
 import { EventEmitter } from "node:events";
+import { ClientError } from "@rakazo/core";
 import type { WebContents } from "electron";
 import type { Mock } from "vitest";
 import { describe, expect, it, vi } from "vitest";
 import type { IpcCaller } from "../ipc/ipc.js";
 import type { ParsedSsoLink } from "../windows/deep-link.js";
 import type { SessionExchange } from "./sso-browser.js";
-import { createSsoHandlers, sessionCookieFrom } from "./sso-browser.js";
+import { cookieChangeFrom, createSsoHandlers } from "./sso-browser.js";
 
 const ORIGIN = "https://rakazo.example";
 const RETURN = `${ORIGIN}/app`;
 const AUTHORIZATION = "https://idp.example.com/authorize?state=s1&client_id=c";
+const STATE_CLEARED =
+  "__Secure-better-auth.state=; Max-Age=0; Path=/; HttpOnly; Secure; SameSite=Lax";
 const SESSION_COOKIE =
   "__Secure-better-auth.session_token=tok%2Een%3Dsig; Max-Age=604800; Path=/; HttpOnly; Secure; SameSite=Lax";
+const ACCOUNT_COOKIE =
+  "__Secure-better-auth.session_token_account-U1=acc%2En%3Dsig; Max-Age=604800; Path=/; HttpOnly; Secure; SameSite=Lax";
+const SIGNED_IN = [STATE_CLEARED, SESSION_COOKIE, ACCOUNT_COOKIE];
 
 type Handlers = ReturnType<typeof createSsoHandlers>;
 type Page = ReturnType<typeof fakePage>;
 
 function fakePage(url = `${ORIGIN}/sign-in`) {
   const set = vi.fn<(cookie: Record<string, unknown>) => Promise<void>>(async () => undefined);
+  const remove = vi.fn<(url: string, name: string) => Promise<void>>(async () => undefined);
   const send = vi.fn();
   const isDestroyed = vi.fn(() => false);
   const webContents = Object.assign(new EventEmitter(), {
     send,
     isDestroyed,
-    session: { cookies: { set } },
+    session: { cookies: { set, remove } },
   }) as unknown as WebContents & { send: typeof send };
   return {
     set,
+    remove,
     send,
     isDestroyed,
     webContents,
@@ -39,10 +47,8 @@ function link(nonce: string, extra: Partial<ParsedSsoLink> = {}): ParsedSsoLink 
   return { nonce, returnTo: RETURN, error: null, code: null, ...extra };
 }
 
-/** Handlers whose server swaps any code for the session cookie. */
-function signedIn(
-  server: Mock<SessionExchange> = vi.fn<SessionExchange>(async () => SESSION_COOKIE),
-) {
+/** Handlers whose server swaps any code for the cookies a sign-in sets. */
+function signedIn(server: Mock<SessionExchange> = vi.fn<SessionExchange>(async () => SIGNED_IN)) {
   return {
     exchange: server,
     handlers: createSsoHandlers(
@@ -59,42 +65,66 @@ async function prepareAndOpen(handlers: Handlers, page: Page): Promise<string> {
   return nonce;
 }
 
-describe("sessionCookieFrom", () => {
-  it("picks the session cookie out of the ones the callback set and keeps how the server scoped it", () => {
-    const cookie = sessionCookieFrom(
-      `state=; Max-Age=0; Path=/; HttpOnly; Secure; SameSite=Lax, ${SESSION_COOKIE}, last_login_method=oidc; Path=/`,
-    );
-    expect(cookie).toMatchObject({
-      name: "__Secure-better-auth.session_token",
-      value: "tok%2Een%3Dsig",
-      path: "/",
-      secure: true,
-      httpOnly: true,
-      sameSite: "lax",
+describe("cookieChangeFrom", () => {
+  it("keeps how the server scoped a cookie it sets", () => {
+    expect(cookieChangeFrom(SESSION_COOKIE)).toEqual({
+      set: {
+        name: "__Secure-better-auth.session_token",
+        value: "tok%2Een%3Dsig",
+        domain: undefined,
+        path: "/",
+        secure: true,
+        httpOnly: true,
+        sameSite: "lax",
+        expirationDate: expect.any(Number),
+      },
     });
+    const cookie = cookieChangeFrom(SESSION_COOKIE);
     // Persistent, as the server set it: a session cookie would be gone when the app quits.
-    expect(cookie?.expirationDate).toBeGreaterThan(Date.now() / 1000 + 604_000);
+    expect(cookie && "set" in cookie ? cookie.set.expirationDate : undefined).toBeGreaterThan(
+      Date.now() / 1000 + 604_000,
+    );
   });
 
   it("reads the other scopes the server may use", () => {
     expect(
-      sessionCookieFrom("better-auth.session_token=v; Path=/; HttpOnly; SameSite=None; Secure"),
-    ).toMatchObject({ name: "better-auth.session_token", value: "v", sameSite: "no_restriction" });
-    expect(sessionCookieFrom("better-auth.session_token=v; SameSite=Strict")).toMatchObject({
-      sameSite: "strict",
+      cookieChangeFrom("better-auth.session_token=v; Path=/; HttpOnly; SameSite=None; Secure"),
+    ).toMatchObject({
+      set: { name: "better-auth.session_token", value: "v", sameSite: "no_restriction" },
     });
-    expect(sessionCookieFrom("better-auth.session_token=v")).toMatchObject({
-      path: "/",
-      secure: false,
-      httpOnly: false,
-      sameSite: "unspecified",
-      expirationDate: undefined,
+    expect(cookieChangeFrom("better-auth.session_token=v; SameSite=Strict")).toMatchObject({
+      set: { sameSite: "strict" },
+    });
+    expect(
+      cookieChangeFrom(
+        "better-auth.session_token=v; Domain=rakazo.example; Expires=Fri, 01 Jan 2100 00:00:00 GMT",
+      ),
+    ).toMatchObject({
+      set: { domain: "rakazo.example", secure: false, httpOnly: false, sameSite: "unspecified" },
+    });
+    expect(cookieChangeFrom("better-auth.session_token=v")).toMatchObject({
+      set: {
+        path: "/",
+        secure: false,
+        httpOnly: false,
+        sameSite: "unspecified",
+        expirationDate: undefined,
+      },
     });
   });
 
-  it("finds no session cookie when the sign-in only linked a provider or was refused", () => {
-    expect(sessionCookieFrom("state=; Max-Age=0; Path=/")).toBeNull();
-    expect(sessionCookieFrom("")).toBeNull();
+  it("ends a cookie the server clears, as when it signs out an account", () => {
+    expect(cookieChangeFrom(STATE_CLEARED)).toEqual({
+      remove: { name: "__Secure-better-auth.state" },
+    });
+    expect(
+      cookieChangeFrom("better-auth.session_token=; Path=/; Expires=Thu, 01 Jan 1970 00:00:00 GMT"),
+    ).toEqual({ remove: { name: "better-auth.session_token" } });
+  });
+
+  it("ignores a line that names no cookie", () => {
+    expect(cookieChangeFrom("")).toBeNull();
+    expect(cookieChangeFrom("=v; Path=/")).toBeNull();
   });
 });
 
@@ -104,12 +134,15 @@ describe("desktop SSO through the browser", () => {
     const { nonce, challenge } = await handlers.prepare(fakePage().event);
     expect(nonce).toMatch(/^[A-Za-z0-9_-]{16}$/);
     expect(challenge).toMatch(/^[A-Za-z0-9_-]{43}$/);
-    expect(handlers.prepare(fakePage().event)).not.toEqual({ nonce, challenge });
+    expect(await handlers.prepare(fakePage().event)).not.toEqual({ nonce, challenge });
   });
 
   it("hands the provider's page to the browser through the server's own state transfer", async () => {
     const openExternal = vi.fn(async () => undefined);
-    const handlers = createSsoHandlers(openExternal);
+    const handlers = createSsoHandlers(
+      openExternal,
+      vi.fn<SessionExchange>(async () => null),
+    );
 
     await prepareAndOpen(handlers, fakePage());
 
@@ -118,7 +151,7 @@ describe("desktop SSO through the browser", () => {
     );
   });
 
-  it("refuses an authorization URL that is not HTTPS or a nonce it cannot match later", async () => {
+  it("refuses an authorization URL that is not HTTPS or a nonce it cannot match later, as the page's own mistake", async () => {
     const openExternal = vi.fn(async () => undefined);
     const { handlers } = signedIn();
     const page = fakePage();
@@ -132,6 +165,9 @@ describe("desktop SSO through the browser", () => {
     ] as const) {
       await expect(handlers.open(page.event, url, attempt as string)).rejects.toThrow(
         "Invalid sign-in request.",
+      );
+      await expect(handlers.open(page.event, url, attempt as string)).rejects.toBeInstanceOf(
+        ClientError,
       );
     }
     expect(openExternal).not.toHaveBeenCalled();
@@ -152,7 +188,7 @@ describe("desktop SSO through the browser", () => {
     expect(openExternal).not.toHaveBeenCalled();
   });
 
-  it("swaps the returned code for the session with the verifier, sets it on the page's session, then tells the page where it landed", async () => {
+  it("swaps the returned code with the verifier, applies every cookie the server set in order, then tells the page where it landed", async () => {
     const { exchange, handlers } = signedIn();
     const page = fakePage();
     const { nonce, challenge } = await handlers.prepare(page.event);
@@ -163,11 +199,13 @@ describe("desktop SSO through the browser", () => {
     expect(exchange).toHaveBeenCalledExactlyOnceWith(ORIGIN, "code_1", expect.any(String));
     const verifier = exchange.mock.calls[0]![2];
     expect(createHash("sha256").update(verifier).digest("base64url")).toBe(challenge);
-    expect(page.set).toHaveBeenCalledOnce();
+    expect(page.remove).toHaveBeenCalledExactlyOnceWith(ORIGIN, "__Secure-better-auth.state");
+    expect(page.set.mock.calls.map(([cookie]) => [cookie.name, cookie.value])).toEqual([
+      ["__Secure-better-auth.session_token", "tok%2Een%3Dsig"],
+      ["__Secure-better-auth.session_token_account-U1", "acc%2En%3Dsig"],
+    ]);
     expect(page.set.mock.calls[0]![0]).toMatchObject({
       url: ORIGIN,
-      name: "__Secure-better-auth.session_token",
-      value: "tok%2Een%3Dsig",
       path: "/",
       secure: true,
       httpOnly: true,
@@ -210,14 +248,36 @@ describe("desktop SSO through the browser", () => {
     });
   });
 
-  it("lands the page with an error when the server refuses the code, so a stolen return signs nobody in", async () => {
-    const { handlers } = signedIn(vi.fn(async () => null));
+  it.each([
+    ["the server refuses the code", vi.fn<SessionExchange>(async () => null)],
+    [
+      "the server cannot be reached",
+      vi.fn<SessionExchange>(async () => {
+        throw new TypeError("fetch failed");
+      }),
+    ],
+  ])("lands the page with an error and still tells it when %s", async (_label, server) => {
+    const { handlers } = signedIn(server);
     const page = fakePage();
     const nonce = await prepareAndOpen(handlers, page);
 
     await handlers.complete(link(nonce, { code: "code_1" }));
 
     expect(page.set).not.toHaveBeenCalled();
+    expect(page.send).toHaveBeenCalledExactlyOnceWith("desktop.sso.complete", {
+      nonce,
+      url: `${RETURN}?error=INVALID_SIGN_IN_CODE`,
+    });
+  });
+
+  it("lands the page with an error and still tells it when the session refuses a cookie", async () => {
+    const { handlers } = signedIn();
+    const page = fakePage();
+    page.set.mockRejectedValue(new Error("The cookie is not allowed"));
+    const nonce = await prepareAndOpen(handlers, page);
+
+    await handlers.complete(link(nonce, { code: "code_1" }));
+
     expect(page.send).toHaveBeenCalledExactlyOnceWith("desktop.sso.complete", {
       nonce,
       url: `${RETURN}?error=INVALID_SIGN_IN_CODE`,
@@ -242,7 +302,7 @@ describe("desktop SSO through the browser", () => {
   });
 
   it("a browser that would not open ends the attempt, so no return can complete it", async () => {
-    const exchange = vi.fn<SessionExchange>(async () => SESSION_COOKIE);
+    const exchange = vi.fn<SessionExchange>(async () => SIGNED_IN);
     const handlers = createSsoHandlers(
       vi.fn(async () => {
         throw new Error("no handler");
