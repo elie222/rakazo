@@ -6,7 +6,6 @@ import type { DesktopPhoneAccessConfig, DesktopPhoneAccessState } from "@rakazo/
 import { normalizeHttpsOrigin } from "@rakazo/contracts";
 import { bestEffort } from "@rakazo/logging";
 import { desktop } from "../desktop-state.js";
-import { t } from "../i18n.js";
 import { handleIpc } from "../ipc/ipc.js";
 import { readPrivateFile, writePrivateFile } from "../setup/setup-store.js";
 import { isManagedComputerRequest } from "./computer-access.js";
@@ -255,7 +254,7 @@ export function registerPhoneAccessIpc(stackDir: string) {
   handleIpc("desktop.phoneAccess.update", async (event, rawConfig) => {
     if (!isManagedComputerRequest(event)) return null;
     const parsed = parsePhoneAccessConfig(rawConfig);
-    if (!parsed) throw new Error(t("Invalid phone access settings."));
+    if (!parsed) throw new Error("Invalid phone access settings.");
     const previous = await readPhoneAccessConfig(stackDir);
     await writePhoneAccessConfig(stackDir, parsed);
     const started = await desktop.localStack.start();
@@ -264,7 +263,7 @@ export function registerPhoneAccessIpc(stackDir: string) {
         "restore previous phone access config",
         writePhoneAccessConfig(stackDir, previous),
       );
-      throw new Error(started.message ?? t("Could not restart the local server."));
+      throw new Error(started.message ?? "Could not restart the local server.");
     }
     return readState();
   });
