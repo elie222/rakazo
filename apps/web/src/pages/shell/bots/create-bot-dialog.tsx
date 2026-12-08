@@ -25,6 +25,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { useSave } from "../../../lib/query/query";
 import type { RpcClient } from "../../../lib/query/rpc";
 import { errorText } from "../../../lib/query/user-error";
+import { useMemberLimits } from "../../../lib/spaces/space-policy";
 import { BotLookPicker } from "./avatar-studio-popover";
 
 export interface CreateBotDialogInput {
@@ -69,9 +70,10 @@ export function CreateBotDialog({
   const submitting = save.pending;
   const error = save.error ? errorText(save.error, t`Could not create bot`) : null;
   const trimmed = name.trim();
+  const { botsLocked } = useMemberLimits(spaceId);
 
   function create() {
-    if (!trimmed || submitting) return;
+    if (!trimmed || submitting || botsLocked) return;
     save.run({
       name: trimmed,
       ...newBotLookInput(avatarSet, look),
@@ -153,7 +155,7 @@ export function CreateBotDialog({
             <Button type="button" variant="outline" disabled={submitting} onClick={onCancel}>
               <Trans>Cancel</Trans>
             </Button>
-            <Button type="submit" disabled={!trimmed || submitting}>
+            <Button type="submit" disabled={!trimmed || submitting || botsLocked}>
               <Trans>Create</Trans>
             </Button>
           </DialogFooter>

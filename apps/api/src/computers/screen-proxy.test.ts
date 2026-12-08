@@ -34,10 +34,16 @@ function fixture(
     computerId: "computer",
     archivedAt: null as Date | null,
     screenGeneration: 0,
+    conversationMode: "shared",
     computer,
   };
   const findFirst = vi.fn(async ({ where }) =>
-    Object.entries(where).every(([key, value]) => bot[key as keyof typeof bot] === value)
+    Object.entries(where).every(([key, value]) => {
+      const actual = bot[key as keyof typeof bot];
+      return value && typeof value === "object" && "not" in value
+        ? actual !== value.not
+        : actual === value;
+    })
       ? bot
       : null,
   );
@@ -113,6 +119,12 @@ describe("screen capability lifecycle authorization", () => {
     expect((await request()).status).toBe(200);
     if (change === "generation") computer.screenGeneration++;
     else computer.controlLeaseExpiresAt = new Date(0);
+    expect((await request()).status).toBe(403);
+  });
+  it("stops a link from the bot's shared days once its chats turn private", async () => {
+    const { request, bot } = fixture();
+    expect((await request()).status).toBe(200);
+    bot.conversationMode = "private";
     expect((await request()).status).toBe(403);
   });
   it("revokes archived, reassigned, and restored bots", async () => {

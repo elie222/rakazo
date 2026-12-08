@@ -13,6 +13,7 @@ import {
 } from "../../components/settings/settings-group";
 import { MenuPicker } from "../../components/ui/menu-picker";
 import { errorText } from "../api/user-error";
+import { useDateLocale } from "../i18n/i18n";
 import { useMobileTokens } from "../native/native";
 import { targetRpcQuery, useSave } from "../query/query";
 import { useScreenQuery } from "../query/screen-query";
@@ -37,6 +38,7 @@ export function PageReviewComments({
   onDraft: (commentId: string) => void;
 }) {
   const { t } = useLingui();
+  const dateLocale = useDateLocale();
   const tokens = useMobileTokens();
   const [cursor, setCursor] = useState<string>();
   const [section, setSection] = useState("");
@@ -172,7 +174,7 @@ export function PageReviewComments({
                 {comment.author || t`Deleted account`}
               </Text>
               <Text style={{ color: tokens.mutedForeground }}>
-                {new Date(comment.createdAt).toLocaleDateString()}
+                {new Date(comment.createdAt).toLocaleDateString(dateLocale)}
               </Text>
               <Text selectable style={{ color: tokens.foreground }}>
                 {comment.body}

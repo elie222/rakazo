@@ -1,19 +1,14 @@
 // @vitest-environment jsdom
 
+import type { Messages } from "@lingui/core";
+import { i18n } from "@lingui/core";
 import type { Bot } from "@rakazo/contracts";
+import { messages as frenchMessages } from "@rakazo/i18n/locales/fr/messages.po";
 import type { ReactNode } from "react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
 import { BotCreatePicker } from "./bot-picker";
-
-vi.mock("@lingui/react/macro", () => {
-  const translate = (text: ReactNode) => (text === "New bot" ? "Nouveau bot" : text);
-  return {
-    useLingui: () => ({ t: (parts: TemplateStringsArray) => translate(parts[0]) }),
-    Trans: ({ children }: { children: ReactNode }) => translate(children),
-  };
-});
 
 vi.mock("@rakazo/ui-web", () => {
   const Container = ({ children }: { children?: ReactNode }) => <div>{children}</div>;
@@ -55,6 +50,7 @@ vi.mock("../../../components/IconTooltip", () => ({
 
 it("matches the French New bot label without losing English aliases or bot search", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  i18n.loadAndActivate({ locale: "fr", messages: frenchMessages as Messages });
   const bots = [{ id: "research", name: "Research helper", color: "blue" }] as Bot[];
   const onCreateBot = vi.fn();
   const onImportAgent = vi.fn();
@@ -118,6 +114,7 @@ it("matches the French New bot label without losing English aliases or bot searc
   } finally {
     await act(async () => root.unmount());
     container.remove();
+    i18n.loadAndActivate({ locale: "en", messages: {} });
     vi.unstubAllGlobals();
   }
 });

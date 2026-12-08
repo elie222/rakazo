@@ -6,7 +6,14 @@ import {
   MEMORY_INDEX_PATH,
   MEMORY_SUGGESTION_MAX_LENGTH,
 } from "@rakazo/contracts";
-import { createMemorySuggestion, isSpaceOwner, readHistory, searchHistory } from "@rakazo/db";
+import {
+  canManageBotConversationMode,
+  createMemorySuggestion,
+  isPrivateBot,
+  isSpaceOwner,
+  readHistory,
+  searchHistory,
+} from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
 import { redactConnectorPayload } from "../../integrations/connector-safety.js";
 import { stampMemoryEntry, userMemoryDate } from "../../memory/memory-expiry.js";
@@ -24,7 +31,10 @@ import { markReadOutsideContent } from "../assembly/run-context.js";
 import { notifyMemorySuggestion } from "../lifecycle/run-notifications.js";
 import { argsError } from "../turn/tool-args.js";
 import type { ToolCall, ToolHandlers } from "./run-tool-gate.js";
-import { PRIVATE_CHAT_SHARED_MEMORY_REFUSAL } from "./run-tools-memory.prompt.js";
+import {
+  PRIVATE_BOT_MEMORY_REFUSAL,
+  PRIVATE_CHAT_SHARED_MEMORY_REFUSAL,
+} from "./run-tools-memory.prompt.js";
 
 /** Cross-chat history requires a surviving direct human request in this app thread. */
 export function historyMyChatsAllowed(
@@ -131,6 +141,14 @@ export const memoryTools: ToolHandlers = {
       !(await isSpaceOwner(deps.prisma, { spaceId: run.spaceId, userId: member }))
     )
       return call.finish({ error: PRIVATE_CHAT_SHARED_MEMORY_REFUSAL });
+    // A private bot's memory reaches every member's chat, so only those who edit it in settings write it.
+    if (
+      !parsed.data.shared &&
+      !member &&
+      isPrivateBot(bot) &&
+      !(await canManageBotConversationMode(deps.prisma, run, bot))
+    )
+      return call.finish({ error: PRIVATE_BOT_MEMORY_REFUSAL });
     const owner = parsed.data.shared
       ? { scope: "user" as const }
       : member

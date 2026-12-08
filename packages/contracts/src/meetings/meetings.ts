@@ -18,6 +18,17 @@ export const MeetingStatusSchema = z.enum([
 ]);
 export type MeetingStatus = z.infer<typeof MeetingStatusSchema>;
 
+/** Statuses after the bot has left the call; there is nothing left to leave. */
+export const MEETING_LEFT_STATUSES = [
+  "processing",
+  "ready",
+  "ended",
+] as const satisfies readonly MeetingStatus[];
+
+export function hasLeftMeeting(status: string): boolean {
+  return (MEETING_LEFT_STATUSES as readonly string[]).includes(status);
+}
+
 export function canLeaveMeeting(status: MeetingStatus): boolean {
   return status === "joining" || status === "waiting" || status === "joined";
 }

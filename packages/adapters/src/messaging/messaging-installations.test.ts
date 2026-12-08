@@ -63,6 +63,7 @@ function fixture(remote = true) {
       }),
     },
     messagingIdentity: { deleteMany: vi.fn(async () => ({ count: 1 })) },
+    externalConversation: { updateMany: vi.fn(async () => ({ count: 2 })) },
     $transaction: vi.fn(async (fn) => {
       const result = await fn(prisma);
       if (lostAfterCommit) throw lostAfterCommit;
@@ -195,6 +196,65 @@ it("connects the user's first bot in the current space when no bot is chosen", a
   expect(f.prisma.spaceMember.findFirst).not.toHaveBeenCalled();
   expect(f.getSession()).toMatchObject({ botId: "bot-work", spaceId: "space-work" });
 });
+it("moves a workspace and its channels to another of the owner's bots in its space", async () => {
+  const f = fixture();
+  f.setInstallation({
+    id: "installation-a",
+    provider: "slack",
+    workspaceId: "T1",
+    spaceId: "space-a",
+    userId: "user-a",
+    botId: "bot-a",
+  });
+  f.prisma.bot.findFirst.mockResolvedValueOnce(null as never);
+  await expect(
+    f.manager.setBot({ ...actor, spaceId: "space-b" }, "installation-a", "bot-other"),
+  ).rejects.toBeInstanceOf(IsolationError);
+  expect(f.prisma.bot.findFirst).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      where: { id: "bot-other", spaceId: "space-a", userId: "user-a", archivedAt: null },
+    }),
+  );
+  await expect(
+    f.manager.setBot({ ...actor, userId: "user-b" }, "installation-a", "bot-b"),
+  ).rejects.toBeInstanceOf(IsolationError);
+
+  await f.manager.setBot(actor, "installation-a", "bot-b");
+  expect(f.getInstallation()).toMatchObject({ botId: "bot-b" });
+  expect(f.prisma.externalConversation.updateMany).toHaveBeenCalledWith({
+    where: {
+      provider: "slack",
+      workspaceId: "T1",
+      botId: "bot-a",
+      externalKey: { startsWith: "installation-a:" },
+    },
+    data: { botId: "bot-b" },
+  });
+});
+it("moves a reconnected workspace to the bot its owner picked", async () => {
+  const f = fixture();
+  const state = await begin(f);
+  f.setInstallation({
+    id: "installation-a",
+    provider: "slack",
+    workspaceId: "T1",
+    spaceId: "space-a",
+    userId: "user-a",
+    botId: "bot-old",
+    ciphertext: "old-secret",
+  });
+  await f.manager.complete(actor, state, "code");
+  expect(f.getInstallation()).toMatchObject({ botId: "bot-a", ciphertext: "sealed-token" });
+  expect(f.prisma.externalConversation.updateMany).toHaveBeenCalledWith({
+    where: {
+      provider: "slack",
+      workspaceId: "T1",
+      botId: "bot-old",
+      externalKey: { startsWith: "installation-a:" },
+    },
+    data: { botId: "bot-a" },
+  });
+});
 it("disconnects only the user's own installation, from any of their spaces", async () => {
   const f = fixture();
   f.setInstallation({
@@ -277,12 +337,23 @@ it("disconnects installations and deletes their secret references before destroy
     botId: "bot-a",
     ciphertext: "remote-reference",
   });
-  f.prisma.messagingInstallation.findMany.mockResolvedValueOnce([f.getInstallation()] as never);
+  const kept = { ...f.getInstallation(), id: "install-b", workspaceId: "T2", botId: "bot-b" };
+  f.prisma.messagingInstallation.findMany.mockResolvedValueOnce([
+    f.getInstallation(),
+    kept,
+  ] as never);
   await f.manager.removeForBot({ id: "bot-a", spaceId: actor.spaceId, userId: actor.userId });
-  expect(f.prisma.messagingInstallation.findMany).toHaveBeenCalledWith({
-    where: { botId: "bot-a", spaceId: actor.spaceId, userId: actor.userId },
-  });
   expect(f.secrets.delete).toHaveBeenCalledWith("remote-reference", stored("install-a"));
+  // A channel of another workspace that answered as the deleted bot keeps its settings.
+  expect(f.prisma.externalConversation.updateMany).toHaveBeenCalledWith({
+    where: {
+      provider: "slack",
+      workspaceId: "T2",
+      botId: "bot-a",
+      externalKey: { startsWith: "install-b:" },
+    },
+    data: { botId: "bot-b" },
+  });
 });
 
 it("keeps a completed reconnect successful when external cleanup needs a retry", async () => {

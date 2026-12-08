@@ -360,7 +360,7 @@ it.each(["save", "cancel"])(
     if (action === "save") {
       expect(rpc).toHaveBeenCalledWith(
         "scratchpad/create",
-        { botId: "bot-a", title: "Retained draft" },
+        { botId: "bot-a", title: "Retained draft", conversationMode: "shared" },
         expect.anything(),
       );
       expect(container.textContent).toContain("Retained draft");

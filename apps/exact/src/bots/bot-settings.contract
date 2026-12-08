@@ -120,7 +120,7 @@ component BotSettings
   // A pick that saves what the bot already stores is no change. The Space default's model and the
   // model's default level save as none, so the bot follows the default.
   action pickModel(key: string)
-    if not modelBusy and (key == model.defaultKey ? "" : key) != model.savedKey
+    if not modelBusy and key != model.pinnedRowKey and (key == model.defaultKey ? "" : key) != model.savedKey
       send modelSaved = saveBotModel(botId, key, model.defaultKey)
   action pickThinking(level: string)
     if not modelBusy and (level == model.defaultThinking ? "" : level) != model.savedThinking
@@ -248,7 +248,7 @@ component BotSettings
             SwitchRow(label="Own computer", first=false, checked=(switching == "ownComputer" ? switchingTo : bot.ownComputer),
               enabled=(not switchBusy), native=shares, toggle=flip("ownComputer"), testId="bot-own-computer")
             if bot.offers.includes("briefUpdates") or briefUpdatesLab.enabled
-              SwitchRow(label="Only brief updates while working", first=false,
+              SwitchRow(label="Reply in short texts", first=false,
                 checked=(switching == "briefUpdates" ? switchingTo : bot.briefUpdates),
                 enabled=(not switchBusy), native=shares, toggle=flip("briefUpdates"), testId="bot-brief-updates")
             if bot.offers.includes("readAloud") or autoReadAvailable

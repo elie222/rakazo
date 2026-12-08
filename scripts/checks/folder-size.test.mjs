@@ -6,8 +6,10 @@ import { folderCounts, LIMIT, oversized, readBaseline, trackedFiles } from "./fo
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 
+const counts = folderCounts(trackedFiles(root));
+
 test(`no folder holds more than ${LIMIT} code files, or its frozen count`, () => {
-  const over = oversized(folderCounts(trackedFiles(root)), readBaseline());
+  const over = oversized(counts, readBaseline());
   assert.deepEqual(
     over,
     [],
@@ -21,6 +23,10 @@ test("the baseline only freezes folders past the limit, in order", () => {
   assert.deepEqual(folders, [...folders].sort(), "Keep the baseline sorted");
   for (const [folder, allowed] of Object.entries(baseline)) {
     assert.ok(allowed > LIMIT, `${folder}: a folder within the limit needs no entry`);
+    assert.ok(
+      allowed <= (counts.get(folder) ?? 0),
+      `${folder}: allows ${allowed} files but has ${counts.get(folder) ?? 0}. Run node scripts/checks/folder-size.mjs --tighten`,
+    );
   }
 });
 

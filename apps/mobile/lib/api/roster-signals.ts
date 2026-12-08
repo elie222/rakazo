@@ -5,7 +5,7 @@ import { useEffect, useRef } from "react";
 import { computerUpdates } from "../computers/computer-updates";
 import { invalidateWatchChat } from "../notifications/watch-chat";
 import { useAppForeground } from "../platform/app-foreground";
-import { refreshRpcQueries } from "../query/query";
+import { refreshRpcQueries, refreshRpcQueriesAfterInFlight } from "../query/query";
 import { refreshOrganizationReads, refreshOrganizationUnread } from "../spaces/organizations";
 import { subscribeSpaceSelection } from "./api";
 import { subscribeRosterSignals } from "./api-live";
@@ -14,7 +14,7 @@ import { subscribeSessionGeneration } from "./session";
 // One stream for the whole app, open while any screen holds it.
 const rosterListeners = new Set<() => void>();
 function refreshCapabilities() {
-  for (const path of CAPABILITY_READ_PATHS) void refreshRpcQueries(path);
+  for (const path of CAPABILITY_READ_PATHS) void refreshRpcQueriesAfterInFlight(path);
 }
 
 const spaceChangeListeners = new Set<(kind: SpaceChangeKind) => void>();

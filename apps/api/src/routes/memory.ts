@@ -19,6 +19,7 @@ import {
   assertCanChangeLockedBot,
   ChatMovedError,
   canManageBotConversationMode,
+  conversationModeOf,
   IsolationError,
   isPrivateBot,
   listMemorySuggestions,
@@ -311,7 +312,8 @@ export function memoryRoutes(ctx: RouterContext) {
         const before = await repos.getBot(context.actor, input.botId);
         const row = await deps.prisma.$transaction(async (tx) => {
           const bot = await lockBotForSettings(tx, context.actor, input.botId);
-          if (isPrivateBot(before) !== isPrivateBot(bot)) throw new ChatMovedError();
+          const drafted = input.conversationMode ?? conversationModeOf(before);
+          if (drafted !== conversationModeOf(bot)) throw new ChatMovedError();
           return tx.scratchpadItem.create({
             data: {
               spaceId: context.actor.spaceId,

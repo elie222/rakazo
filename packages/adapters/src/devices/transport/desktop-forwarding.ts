@@ -154,7 +154,11 @@ export class DesktopDeviceForwarder {
       { deviceId, reason },
       AbortSignal.timeout(5_000),
     )
-      .then((response) => response.body?.cancel())
+      .then(async (response) => {
+        if (!response.ok)
+          getLogger().warn("user device disconnect forward failed", { status: response.status });
+        await response.body?.cancel();
+      })
       .catch((error) => getLogger().warn("user device disconnect forward failed", { error }));
   }
 
