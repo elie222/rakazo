@@ -21,6 +21,7 @@ import {
 import type { FinishedShellCommand } from "../../../computers/sandbox/shell-command-stream.js";
 import { liftMcpResultImages } from "../../../mcp/mcp-result-images.js";
 import { isVerbatimMcpResult } from "../../../mcp/verbatim-mcp-result.js";
+import { WRAP_UP_SKIPPED_TOOL_RESULT } from "../../../runs/assembly/continuation.prompt.js";
 import { NO_RESPONSE } from "../../../runs/assembly/silent-reply.js";
 import { providerToolCallId } from "../../../runs/turn/tool-call-ids.js";
 import { toolResultError } from "../../../runs/turn/tool-result-error.js";
@@ -526,6 +527,13 @@ function toAgentTool(
           await host.captureCheckpoint?.(toolCallId || rawCallId, executionId);
           if (host.pausePending)
             return { content: [], details: { skipped: true }, terminate: true };
+          // Checked right before the count goes up, so calls running together cannot all pass.
+          const wrapUpAfter = host.request.wrapUpAfterToolCalls;
+          if (wrapUpAfter && host.toolCallBudget.count >= wrapUpAfter)
+            return {
+              content: [{ type: "text", text: WRAP_UP_SKIPPED_TOOL_RESULT }],
+              details: { skipped: true },
+            };
           if (!beginToolCall(host)) {
             return {
               content: [{ type: "text", text: "Skipped: tool-call limit reached." }],
@@ -862,6 +870,8 @@ export interface ToolHost {
   /** The latest message_user call, which the next one waits for. */
   messageOrder?: Promise<void>;
 }
+
+export const WRAP_UP_STOPPED_NOTE = "I stopped here because this task used all its tool calls.";
 
 export function toolCallBudgetExceededMessage(limit: number) {
   return `I stopped after reaching the limit of ${limit} tool calls in this turn. Send another message to continue.`;
