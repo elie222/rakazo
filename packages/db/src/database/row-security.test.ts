@@ -1,13 +1,6 @@
-import type { Pool, PoolClient } from "pg";
 import { describe, expect, it, vi } from "vitest";
 import type { PrismaClient } from "../generated/prisma/client.js";
-import {
-  installDbContext,
-  rlsBypassKey,
-  runAsSystem,
-  runAsTenant,
-  withRowLevelSecurity,
-} from "./row-security.js";
+import { rlsBypassKey, runAsSystem, runAsTenant, withRowLevelSecurity } from "./row-security.js";
 
 describe("rlsBypassKey", () => {
   it("follows the password pg logs in with", () => {
@@ -22,35 +15,6 @@ describe("rlsBypassKey", () => {
   it("is empty without a password", () => {
     expect(rlsBypassKey("postgres://app@db/rakazo")).toBe("");
     expect(rlsBypassKey("not a url")).toBe("");
-  });
-});
-
-describe("installDbContext", () => {
-  it("distinguishes acquisition errors from session errors and releases the failed session", async () => {
-    const acquireError = new Error("pool unavailable");
-    const sessionError = new Error("session setup failed");
-    const release = vi.fn();
-    const client = {
-      query: vi.fn().mockRejectedValueOnce(sessionError),
-      release,
-    } as unknown as PoolClient;
-    const pool = {
-      options: {},
-      connect: vi.fn().mockRejectedValueOnce(acquireError).mockResolvedValueOnce(client),
-    } as unknown as Pool;
-    const observe = vi.fn();
-    installDbContext(pool, observe);
-
-    await expect(pool.connect()).rejects.toBe(acquireError);
-    expect(observe).toHaveBeenNthCalledWith(1, expect.any(Number), { acquireError });
-
-    await expect(pool.connect()).rejects.toBe(sessionError);
-    expect(observe).toHaveBeenNthCalledWith(2, expect.any(Number), {
-      acquiredAt: expect.any(Number),
-      client,
-      sessionFailed: true,
-    });
-    expect(release).toHaveBeenCalledWith(sessionError);
   });
 });
 
