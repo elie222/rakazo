@@ -61,7 +61,7 @@ export {
   readAgentImportConfig,
   stripAgentImportSecrets,
 } from "./config.js";
-export { looksLikeCredential } from "./credentials.js";
+export { containsRandomToken, looksLikeCredential } from "./credentials.js";
 export { AGENT_IMPORT_PROMPT } from "./document.js";
 export type {
   GrokBot,

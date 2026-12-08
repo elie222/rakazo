@@ -16,6 +16,7 @@ import {
 } from "@rakazo/contracts";
 import {
   ClientError,
+  containsRandomToken,
   extractForcedSkillName,
   extractRoutineSkillMentions,
   isOneShotRoutineCron,
@@ -123,20 +124,15 @@ export async function botTemplateDraft(
     ...skillRows.map((skill) => skill.name),
   ];
   const knownLower = new Set(knownSkillNames.map((name) => name.toLowerCase()));
-  const mentioned = new Set([
-    ...extractRoutineSkillMentions(bot.instructions, knownSkillNames).map((name) =>
-      name.toLowerCase(),
-    ),
+  const mentionedNames = [
+    ...extractRoutineSkillMentions(bot.instructions, knownSkillNames),
     ...routines.flatMap((routine) => {
       const forced = extractForcedSkillName(routine.prompt);
-      if (forced && knownLower.has(forced.name.toLowerCase())) {
-        return [forced.name.toLowerCase()];
-      }
-      return extractRoutineSkillMentions(routine.prompt, knownSkillNames).map((name) =>
-        name.toLowerCase(),
-      );
+      if (forced && knownLower.has(forced.name.toLowerCase())) return [forced.name];
+      return extractRoutineSkillMentions(routine.prompt, knownSkillNames);
     }),
-  ]);
+  ];
+  const mentioned = new Set(mentionedNames.map((name) => name.toLowerCase()));
   const seenSkills = new Set<string>();
   const skills = skillRows
     .filter((skill) => {
@@ -156,12 +152,23 @@ export async function botTemplateDraft(
       return entry.success ? [entry.data] : [];
     })
     .slice(0, MAX_SKILLS);
+  const kept = new Set(skills.map((skill) => skill.name.toLowerCase()));
+  const leftOutSkills = [
+    ...new Map(
+      mentionedNames
+        .filter((name) => !kept.has(name.toLowerCase()))
+        .map((name) => [name.toLowerCase(), name]),
+    ).values(),
+  ]
+    .filter((name) => name.length <= 64)
+    .slice(0, 20);
   return {
     name: bot.name,
     description: bot.description,
     instructions: bot.instructions,
     skills,
     routines,
+    ...(leftOutSkills.length ? { leftOutSkills } : {}),
   };
 }
 
@@ -181,7 +188,14 @@ function assertNothingPersonal(template: BotTemplateContent) {
     ...template.skills.flatMap((skill) => [skill.name, skill.description, skill.body]),
     ...template.routines.flatMap((routine) => [routine.name, routine.prompt, ...routine.crons]),
   ];
-  if (texts.some((text) => redactSensitiveText(text) !== text || looksLikeCredential(text))) {
+  if (
+    texts.some(
+      (text) =>
+        redactSensitiveText(text) !== text ||
+        looksLikeCredential(text) ||
+        containsRandomToken(text),
+    )
+  ) {
     throw new ClientError(
       "UNPROCESSABLE_CONTENT",
       "Remove keys, secrets, email addresses and home folder paths from this bot before sharing it.",
@@ -254,7 +268,11 @@ export async function botTemplateSharing(
     return {
       draft,
       fingerprint: draftFingerprint(draft),
-      latest: readable(byActivity, shareDto)[0] ?? null,
+      latest:
+        readable(
+          byActivity.filter((row) => row.userId === actor.userId || row.status === "approved"),
+          shareDto,
+        )[0] ?? null,
       listed: rows.some((row) => row.status === "approved"),
     };
   });
@@ -504,10 +522,16 @@ const LISTED = { status: "approved", version: { not: null }, bot: { archivedAt: 
 // Listings are server-wide, so whether their bots are archived is read across Spaces.
 const LISTED_READ = "list shared bot templates whose bots are not archived";
 
-/** Listed community templates, newest approval first. */
+const MAX_LISTED_TEMPLATES = 100;
+
+/** Listed community templates, newest approval first, up to a fixed number. */
 export async function approvedBotTemplates(prisma: PrismaClient): Promise<BotTemplate[]> {
   const rows = await runAsSystem(LISTED_READ, () =>
-    prisma.botTemplateShare.findMany({ where: LISTED, orderBy: { reviewedAt: "desc" } }),
+    prisma.botTemplateShare.findMany({
+      where: LISTED,
+      orderBy: { reviewedAt: "desc" },
+      take: MAX_LISTED_TEMPLATES,
+    }),
   );
   return readable(rows, listedTemplate);
 }

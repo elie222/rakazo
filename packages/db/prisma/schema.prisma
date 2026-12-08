@@ -2185,6 +2185,7 @@ model BotTemplateShare {
   @@index([botId, status])
   @@index([templateId, status])
   @@index([status, createdAt])
+  @@index([status, reviewedAt(sort: Desc), id])
   @@index([userId])
   @@map("bot_template_shares")
 }

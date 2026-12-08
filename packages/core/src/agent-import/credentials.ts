@@ -56,3 +56,14 @@ export function looksLikeCredential(text: string): boolean {
   }
   return false;
 }
+
+const BARE_TOKEN =
+  /(?<![\w+/.=-])(?=[\w-]*[a-z])(?=[\w-]*[A-Z])(?=[\w-]*\d)[A-Za-z0-9_-]{32,}(?![\w+/.=-])/g;
+
+/**
+ * A whole word that is a long random token with no known prefix, such as the key a bot webhook
+ * mints. Stricter than `looksLikeCredential`, so only text about to be published is held to it.
+ */
+export function containsRandomToken(text: string): boolean {
+  return [...text.matchAll(BARE_TOKEN)].some((match) => random(match[0]));
+}

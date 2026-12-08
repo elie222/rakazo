@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { looksLikeCredential } from "./credentials.js";
+import { containsRandomToken, looksLikeCredential } from "./credentials.js";
 import { agentImportUncheckedByDefault, parseAgentImport } from "./index.js";
 
 // Synthetic values, built from parts so no scanner mistakes this file for a leak.
@@ -72,6 +72,22 @@ describe("credential shapes", () => {
     "placeholder-openrouter-key",
   ])("ignores %s", (text) => {
     expect(looksLikeCredential(text)).toBe(false);
+  });
+});
+
+describe("bare random tokens", () => {
+  it("finds the key a bot webhook mints, alone or inside text", () => {
+    expect(containsRandomToken(body(43))).toBe(true);
+    expect(containsRandomToken(`Post to it with ${body(43)} in the header.`)).toBe(true);
+  });
+
+  it.each([
+    "123e4567-e89b-12d3-a456-426614174000",
+    "da39a3ee5e6b4b0d3255bfef95601890afd80709",
+    "a-long-kebab-case-slug-with-no-capitals-2",
+    "https://example.com/Ab3dE5gH7jK9mN1pQ2rS4tU6vW8xY0zA/page",
+  ])("ignores %s", (text) => {
+    expect(containsRandomToken(text)).toBe(false);
   });
 });
 

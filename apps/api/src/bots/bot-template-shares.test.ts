@@ -417,3 +417,98 @@ it("resolves forced skills, skips shorter personal matches for longer visible sk
     { name: "Weekly digest", description: "Space digest", body: "First copy." },
   ]);
 });
+
+const sharedTemplate = {
+  name: "Digest bot",
+  summary: "A digest",
+  sample: "Friday",
+  description: "",
+  instructions: "Hi.",
+  skills: [{ name: "Private", description: "Mine", body: "Former owner's steps" }],
+  routines: [],
+  apps: [],
+};
+
+it("keeps a former owner's waiting or turned down request from the bot's new owner, and the other way round", async () => {
+  const row = (id: string, userId: string, status: string) => ({
+    id,
+    templateId: `shared-${id}`,
+    botId: "bot-1",
+    userId,
+    status,
+    reason: null,
+    version: status === "approved" ? 1 : null,
+    template: sharedTemplate,
+    createdAt: new Date("2027-01-01T00:00:00.000Z"),
+  });
+  const dbWith = (rows: ReturnType<typeof row>[]) => {
+    const client = {
+      $executeRaw: async () => 0,
+      bot: { findFirst: async () => bot("Hi.") },
+      routine: { findMany: async () => [] },
+      agentSkill: { findMany: async () => [] },
+      botTemplateShare: { findMany: async () => rows },
+    };
+    return {
+      ...client,
+      $transaction: async (work: (tx: typeof client) => Promise<unknown>) => work(client),
+    } as unknown as PrismaClient;
+  };
+
+  const pending = row("pending-old", "user-old", "pending");
+  expect((await botTemplateSharing(dbWith([pending]), actor, "bot-1")).latest).toBeNull();
+  const rejected = row("rejected-old", "user-old", "rejected");
+  expect((await botTemplateSharing(dbWith([rejected]), actor, "bot-1")).latest).toBeNull();
+
+  const own = row("pending-new", actor.userId, "pending");
+  expect((await botTemplateSharing(dbWith([pending, own]), actor, "bot-1")).latest?.id).toBe(
+    "pending-new",
+  );
+  const listed = row("listed-old", "user-old", "approved");
+  const sharing = await botTemplateSharing(dbWith([pending, listed]), actor, "bot-1");
+  expect(sharing.latest?.id).toBe("listed-old");
+  expect(sharing.listed).toBe(true);
+});
+
+it("refuses to share a bare random token such as a webhook key", async () => {
+  const { db, tx } = fakeDb("Write calm digests.");
+  const { fingerprint } = await botTemplateSharing(db, actor, "bot-1");
+
+  const refused = shareBotTemplate({ prisma: db, adminEmails }, actor, {
+    botId: "bot-1",
+    fingerprint,
+    summary: "A digest",
+    sample: `POST with ${"Ab3dE5gH7jK9mN1pQ2rS4tU6vW8xY0zA1bC2dE3fG4h"} in the URL`,
+  });
+
+  await expect(refused).rejects.toMatchObject({ code: "template_personal_details" });
+  expect(tx.botTemplateShare.create).not.toHaveBeenCalled();
+});
+
+it("names the longer skills a share leaves out, so their mentions are not rewritten to a shorter one", async () => {
+  const db = {
+    bot: { findFirst: async () => bot("Use @Garden Tools weekly, then @Garden") },
+    routine: { findMany: async () => [] },
+    agentSkill: {
+      findMany: async () => [
+        {
+          name: "Garden Tools",
+          source: "plugin",
+          organizationId: null,
+          content: "---\nname: Garden Tools\ndescription: Plugin\n---\nSteps",
+        },
+        {
+          name: "Garden",
+          source: "user",
+          organizationId: null,
+          content: "---\nname: Garden\ndescription: Mine\n---\nPersonal steps",
+        },
+      ],
+    },
+  } as unknown as PrismaClient;
+
+  const draft = await botTemplateDraft(db, actor, "bot-1");
+
+  expect(draft.skills.map((skill) => skill.name)).toEqual(["Garden"]);
+  expect(draft.leftOutSkills).toEqual(["Garden Tools"]);
+});

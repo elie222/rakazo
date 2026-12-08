@@ -204,6 +204,13 @@ export async function createBotFromTemplate<PreparedKey>(
           reusedRows.push(row);
         }
       }
+      // A skill the sharer used but left out keeps its own name, so a shorter exported name is
+      // never read into a routine that mentions it.
+      for (const name of template.leftOutSkills ?? []) {
+        if (!template.skills.some((skill) => skill.name.toLowerCase() === name.toLowerCase())) {
+          reused.set(name, name);
+        }
+      }
       built.plan.skills = built.plan.skills.filter((skill) => !reused.has(skill.id));
       request.selection.skills = built.plan.skills.map((skill) => skill.id);
       // Renamed in the write, in one pass with every other name, so `@garden tools` is never
@@ -217,14 +224,24 @@ export async function createBotFromTemplate<PreparedKey>(
         const stillListed = await runAsSystemInTransaction(
           tx,
           "verify shared bot template before creating bot",
-          () =>
-            tx.$queryRaw<Array<{ version: number | null }>>`
-            SELECT s.version FROM bot_template_shares s
-            JOIN bots b ON b.id = s."botId"
-            WHERE s."templateId" = ${template.id}
-              AND s.status = 'approved'
-              AND b."archivedAt" IS NULL
-            FOR SHARE OF s, b`,
+          async () => {
+            // The bot first, then the request, as reviewing and withdrawing take them, so none wait on each other.
+            await tx.$executeRaw`
+              SELECT b.id FROM bots b
+              WHERE b."archivedAt" IS NULL
+                AND b.id IN (
+                  SELECT s."botId" FROM bot_template_shares s
+                  WHERE s."templateId" = ${template.id} AND s.status = 'approved'
+                )
+              FOR SHARE OF b`;
+            return tx.$queryRaw<Array<{ version: number | null }>>`
+              SELECT s.version FROM bot_template_shares s
+              JOIN bots b ON b.id = s."botId"
+              WHERE s."templateId" = ${template.id}
+                AND s.status = 'approved'
+                AND b."archivedAt" IS NULL
+              FOR SHARE OF s`;
+          },
         );
         if (stillListed[0]?.version !== input.version) {
           throw new ORPCError("PRECONDITION_FAILED", {
