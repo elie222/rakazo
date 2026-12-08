@@ -20,7 +20,7 @@ import {
 import { deferred } from "@rakazo/core/test-async";
 import type * as Db from "@rakazo/db";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
-import { clearThread, computerLeaseTopic, computerServesBot, planComputerSize } from "@rakazo/db";
+import { clearThread, computerLeaseTopic, computerServesBot, planComputerStart } from "@rakazo/db";
 import { createLogger, createTestSink, installLogger } from "@rakazo/logging";
 import { describe, expect, it, vi } from "vitest";
 import { InMemoryRealtimeFanout } from "../notifications/realtime.js";
@@ -45,6 +45,7 @@ import { SandboxUnsafeStopError, sandboxNotFoundError } from "./sandbox/sandbox-
 vi.mock("@rakazo/db", async (importOriginal) => ({
   ...(await importOriginal<typeof Db>()),
   planComputerSize: vi.fn(async () => "standard"),
+  planComputerStart: vi.fn(async () => ({ size: "standard", trial: false })),
 }));
 
 /**
@@ -2437,11 +2438,11 @@ describe("Team Computer wake", () => {
 
   it("starts the computer at the size its plan provides", async () => {
     const harness = wakeHarness("stopped");
-    vi.mocked(planComputerSize).mockResolvedValueOnce("large");
+    vi.mocked(planComputerStart).mockResolvedValueOnce({ size: "large", trial: false });
 
     await boot(harness);
 
-    expect(planComputerSize).toHaveBeenLastCalledWith(harness.prisma, expect.any(String));
+    expect(planComputerStart).toHaveBeenLastCalledWith(harness.prisma, expect.any(String));
     expect(harness.sandbox.provision).toHaveBeenCalledOnce();
     expect(vi.mocked(harness.sandbox.provision).mock.calls[0]![0].size).toBe("large");
   });
@@ -2596,7 +2597,7 @@ describe("Team Computer wake", () => {
 
   it("hands back a reference that wakes the computer at its planned size", async () => {
     const harness = wakeHarness("stopped");
-    vi.mocked(planComputerSize).mockResolvedValueOnce("large");
+    vi.mocked(planComputerStart).mockResolvedValueOnce({ size: "large", trial: false });
 
     await expect(boot(harness)).resolves.toMatchObject({ startSize: "large" });
   });
@@ -2604,7 +2605,7 @@ describe("Team Computer wake", () => {
   it("wakes a reused running computer at its planned size", async () => {
     const harness = wakeHarness("running", undefined, { kind: "boat" }, { kind: "boat" });
     Object.assign(harness.sandbox, { isRunning: vi.fn().mockResolvedValue(true) });
-    vi.mocked(planComputerSize).mockResolvedValueOnce("large");
+    vi.mocked(planComputerStart).mockResolvedValueOnce({ size: "large", trial: false });
 
     await expect(boot(harness)).resolves.toMatchObject({
       providerRef: "sandbox-1",

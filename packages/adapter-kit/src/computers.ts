@@ -49,6 +49,8 @@ export interface ComputerRef {
    * keeps the size it has, and without one a woken machine keeps it too.
    */
   startSize?: ComputerSize;
+  /** True when the owning organization is on a free trial (providers may pick a smaller tier). */
+  trial?: boolean;
   /** Runs on a provider account its owner connected, which pays for it instead of the deployment. */
   ownConnection?: boolean;
 }

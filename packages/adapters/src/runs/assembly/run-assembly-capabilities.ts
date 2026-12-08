@@ -24,7 +24,7 @@ import { appendOutsideText, taskPromptIsOutside } from "../../approvals/review-t
 import { loadGroupContext } from "../../bots/group-handoff.js";
 import { USER_CLOUD_AGENT_KEY_PREFIX } from "../../cloud-agents/cloud-agent-factory.js";
 import { recordComputerDisk } from "../../computers/computer-disk.js";
-import { scheduleComputerSleep } from "../../computers/computer-idle.js";
+import { routineSleepNotAfter, scheduleComputerSleep } from "../../computers/computer-idle.js";
 import {
   provisionComputer,
   screenLeaseIdForRun,
@@ -290,7 +290,11 @@ export async function prepareRunComputer(
       earlierFiles.computerStarted();
       computerUse.screenRelease = { computer, context, keepWarm: false };
       recordComputerDisk(deps, storedComputer.id, computer, context);
-      scheduleComputerSleep(deps.jobs, storedComputer.id);
+      scheduleComputerSleep(
+        deps.jobs,
+        storedComputer.id,
+        run.trigger === "routine" && computer.started === true ? routineSleepNotAfter() : undefined,
+      );
       // Earlier attachments wait for the computer's first use; every start copies them
       // again, so they need no checkpoint, and each copy logs and skips its own failure.
       if (artifacts) {

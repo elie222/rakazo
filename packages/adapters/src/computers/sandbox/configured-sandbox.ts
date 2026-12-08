@@ -559,6 +559,10 @@ export class ConfiguredSandbox implements SandboxProvider {
     return (await this.route(computer)).listFiles(computer, path, context);
   }
 
+  async listStoppedFiles(...args: Parameters<NonNullable<SandboxProvider["listStoppedFiles"]>>) {
+    return (await this.route(args[0])).listStoppedFiles?.(...args);
+  }
+
   async readFile(
     computer: ComputerRef,
     path: string,
