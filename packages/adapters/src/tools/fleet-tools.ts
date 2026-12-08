@@ -1437,19 +1437,32 @@ export async function updateOwnBotFromTool(
   } as const;
   // A mute alone is the asker's own: the shared bot and its updatedAt stay as they are.
   const profileChanged = Object.values(profile).some((value) => value !== undefined);
-  const updated = profileChanged
-    ? await deps.prisma.bot.update({ where: { id: bot.id }, data: profile, select })
-    : await deps.prisma.bot.findUniqueOrThrow({ where: { id: bot.id }, select });
-  // After the profile, which is what can refuse: a refused update leaves notifications alone.
-  // They are each member's own, so this mutes or unmutes for whoever asked.
-  if (notifyOnFinish !== undefined) {
-    await setBotNotifyFor(
+  if (profileChanged) {
+    // The profile and the member's mute land together, so a failed mute cannot leave a shared
+    // edit behind.
+    const committed = await commitBotUpdate({
+      prisma: deps.prisma,
+      notify: (changedThreadId, seq) => deps.events.notify(changedThreadId, seq),
+      spaceId: run.spaceId,
+      threadId,
+      botId: bot.id,
+      emitBotUpdated: true,
+      ownNotify:
+        notifyOnFinish === undefined ? undefined : { userId: run.userId, notify: notifyOnFinish },
+      data: profile,
+    });
+    if (!committed) return { error: "That bot is no longer available." };
+  } else if (notifyOnFinish !== undefined) {
+    const saved = await setBotNotifyFor(
       deps.prisma,
       { botId: bot.id, spaceId: run.spaceId, userId: run.userId },
       notifyOnFinish,
     );
+    if (!saved) return { error: "That bot is no longer available." };
+  }
+  if (notifyOnFinish !== undefined)
     // The member's apps re-read their own mute even alongside a shared edit, which other
-    // members see through the thread event.
+    // members see through the thread event and the Space signal.
     await bestEffort(
       "announce a member's own mute",
       deps.events.publishRosterChange?.({
@@ -1457,24 +1470,7 @@ export async function updateOwnBotFromTool(
         ...(profileChanged ? { spaceIds: [run.spaceId] } : {}),
       }),
     );
-  }
-  try {
-    if (profileChanged)
-      await deps.events.append({
-        spaceId: run.spaceId,
-        threadId: threadId,
-        botId: bot.id,
-        runId: run.id,
-        type: "bot.updated",
-        payload: {
-          botId: updated.id,
-          name: updated.name,
-          description: updated.description,
-        },
-      });
-  } catch (error) {
-    getLogger().error("bot.updated notification", error);
-  }
+  const updated = await deps.prisma.bot.findUniqueOrThrow({ where: { id: bot.id }, select });
   return {
     ok: true,
     botId: updated.id,

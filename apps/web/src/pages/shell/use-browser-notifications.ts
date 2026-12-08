@@ -20,6 +20,9 @@ import {
   organizationUnreadMayHaveChanged,
 } from "../../lib/spaces/organizations";
 
+/** How many held alerts survive a long session without a permission answer. */
+const PENDING_ALERT_LIMIT = 10;
+
 type PendingBrowserNotification = {
   event: Pick<ProductEvent, "id" | "type" | "threadId" | "botId" | "payload">;
   botId: string;
@@ -115,15 +118,20 @@ export function useBrowserNotifications(
   const rosterRef = useRef(roster);
   rosterRef.current = roster;
   const shown = useRef(new Set<Notification>());
-  // An alert that arrives before the permission answer is held like a thread event.
-  const pendingAlerts = useRef<ChatAlert[]>([]);
+  // An alert that arrives before the permission answer is held like a thread event, one per
+  // chat and kind, newest first, so a long session cannot burst on a later grant.
+  const pendingAlerts = useRef(new Map<string, ChatAlert>());
   const showAlertRef = useRef<((alert: ChatAlert) => void) | null>(null);
   useEffect(() => {
     const show = (alert: ChatAlert) => {
       if (typeof Notification === "undefined") return;
       if (Notification.permission === "denied") return;
       if (Notification.permission !== "granted") {
-        pendingAlerts.current.push(alert);
+        pendingAlerts.current.set(`${alert.threadId}:${alert.kind}`, alert);
+        if (pendingAlerts.current.size > PENDING_ALERT_LIMIT) {
+          const oldest = pendingAlerts.current.keys().next().value;
+          if (oldest !== undefined) pendingAlerts.current.delete(oldest);
+        }
         return;
       }
       // The chat on screen is the one whose thread the page follows; a connected conversation's
@@ -141,8 +149,7 @@ export function useBrowserNotifications(
         alert.groupId !== undefined
           ? Boolean(groupsRef?.current?.find((group) => group.id === alert.groupId)?.muted)
           : openBot !== undefined && memberMuted(openBot);
-      const asksOwner =
-        alert.kind === "help" || alert.kind === "takeover" || alert.kind === "failure";
+      const asksOwner = chatAlertNeedsAttention(alert.kind);
       const desktop = Boolean(desktopBridge());
       const playSound = desktop && soundEnabled.current && chatAlertNeedsAttention(alert.kind);
       const hidden = document.visibilityState !== "visible" || !document.hasFocus();
@@ -194,7 +201,7 @@ export function useBrowserNotifications(
     return () => {
       stop();
       showAlertRef.current = null;
-      pendingAlerts.current = [];
+      pendingAlerts.current.clear();
       for (const notification of shown.current) notification.close();
     };
   }, [rpc]);
@@ -253,7 +260,20 @@ export function useBrowserNotifications(
         pendingBrowserNotifications.current.delete(threadId);
       }
     }
-    for (const alert of pendingAlerts.current.splice(0)) showAlertRef.current?.(alert);
+    for (const alert of pendingAlerts.current.values()) {
+      // A chat muted or snoozed after the alert was held keeps it silent, as a queued event.
+      const chat = alert.groupId
+        ? groupsRef?.current?.find((group) => group.id === alert.groupId)
+        : botsRef.current.find((bot) => bot.id === alert.botId);
+      const muted =
+        alert.groupId !== undefined
+          ? Boolean(chat?.muted)
+          : chat !== undefined && memberMuted(chat);
+      if (muted && !chatAlertNeedsAttention(alert.kind)) continue;
+      if (alert.kind === "completion" && chat && chatSnoozed(chat, Date.now())) continue;
+      showAlertRef.current?.(alert);
+    }
+    pendingAlerts.current.clear();
   }, [deliverBrowserNotification]);
   const notifyBrowserForEvent = useCallback(
     (

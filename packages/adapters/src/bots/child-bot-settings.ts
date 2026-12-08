@@ -291,7 +291,10 @@ export async function updateChildBot(
   const data = { ...profilePatch, ...botSettingsData(settings) };
   // A mute alone is the asker's own: the shared bot, its updatedAt and everyone's clients stay as
   // they are.
-  if (Object.values(data).some((value) => value !== undefined))
+  const shared = Object.values(data).some((value) => value !== undefined);
+  // A profile edit and the member's mute land together, so a failed mute cannot leave the
+  // shared edit behind.
+  if (shared)
     await commitBotUpdate({
       prisma: deps.prisma,
       notify: (threadId, seq) => deps.events.notify(threadId, seq),
@@ -299,10 +302,11 @@ export async function updateChildBot(
       threadId: child.thread.id,
       botId: child.id,
       emitBotUpdated: true,
+      ownNotify:
+        notifyOnFinish === undefined ? undefined : { userId: run.userId, notify: notifyOnFinish },
       data,
     });
-  // After the profile, which is what can refuse: a refused update leaves notifications alone.
-  if (notifyOnFinish !== undefined) {
+  else if (notifyOnFinish !== undefined) {
     const saved = await setBotNotifyFor(
       deps.prisma,
       { botId: child.id, spaceId: run.spaceId, userId: run.userId },
@@ -310,9 +314,10 @@ export async function updateChildBot(
     );
     // The bot was deleted between the lookup and the write: nothing was saved to announce.
     if (!saved) return { error: NOT_FOUND };
+  }
+  if (notifyOnFinish !== undefined)
     // The member's apps re-read their own mute even alongside a shared edit, which other
-    // members see through the thread event.
-    const shared = Object.values(data).some((value) => value !== undefined);
+    // members see through the thread event and the Space signal.
     await bestEffort(
       "announce a member's own mute",
       deps.events.publishRosterChange?.({
@@ -320,6 +325,5 @@ export async function updateChildBot(
         ...(shared ? { spaceIds: [run.spaceId] } : {}),
       }),
     );
-  }
   return { ok: true };
 }
