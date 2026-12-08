@@ -746,6 +746,34 @@ describe("send_email", () => {
     expect(String(send.mock.calls[0]?.[0].html)).not.toContain("hunter2-secret");
   });
 
+  it("refuses formatted email that would show a secret split by formatting", async () => {
+    const { call, send } = sendRun();
+
+    const result = await call({
+      to: ["a@shop.test"],
+      subject: "Key",
+      text: "Key: hunter2-**secret**",
+      markdown: true,
+    });
+
+    expect(result).toEqual({ error: "The formatted email would show a secret. Don't send it." });
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it("refuses Markdown nested too deeply to format, without failing the run", async () => {
+    const { call, send } = sendRun();
+
+    const result = await call({
+      to: ["a@shop.test"],
+      subject: "Quotes",
+      text: `${">".repeat(19_000)} x`,
+      markdown: true,
+    });
+
+    expect(result).toEqual({ error: "This email can't be formatted. Simplify its Markdown." });
+    expect(send).not.toHaveBeenCalled();
+  });
+
   it("refuses formatted email that reference links make too long", async () => {
     const { call, send } = sendRun();
 

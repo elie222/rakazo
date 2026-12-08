@@ -354,11 +354,22 @@ async function sendEmail(ctx: RunContext, call: ToolCall) {
   if (text.length > SEND_TEXT_MAX_CHARS) {
     return call.finish({ error: "The email is too long once secrets are removed. Shorten it." });
   }
-  const html = input.markdown
-    ? emailHtmlFromMarkdown(text, (value) => redactSecrets(value, ctx.secrets))
-    : undefined;
-  if (html && html.length > SEND_HTML_MAX_CHARS) {
-    return call.finish({ error: "The formatted email is too long. Shorten it." });
+  let html: string | undefined;
+  if (input.markdown) {
+    let formatted: ReturnType<typeof emailHtmlFromMarkdown>;
+    try {
+      formatted = emailHtmlFromMarkdown(text, (value) => redactSecrets(value, ctx.secrets));
+    } catch {
+      // Markdown nested deeply enough overflows the renderer's stack.
+      return call.finish({ error: "This email can't be formatted. Simplify its Markdown." });
+    }
+    if (redactSecrets(formatted.visibleText, ctx.secrets) !== formatted.visibleText) {
+      return call.finish({ error: "The formatted email would show a secret. Don't send it." });
+    }
+    if (formatted.html.length > SEND_HTML_MAX_CHARS) {
+      return call.finish({ error: "The formatted email is too long. Shorten it." });
+    }
+    html = formatted.html;
   }
   // A reply to mail the bot sent answers what that one answered: its own ID is the provider's.
   const parent = original?.messageId ?? original?.references.at(-1);

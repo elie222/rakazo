@@ -1,5 +1,6 @@
 import type { ElementContent, Properties, Root, RootContent } from "hast";
 import { toHtml } from "hast-util-to-html";
+import { toText } from "hast-util-to-text";
 import { toHast } from "mdast-util-to-hast";
 import remarkBreaks from "remark-breaks";
 import remarkGfm from "remark-gfm";
@@ -67,11 +68,18 @@ function emailSafe(nodes: readonly RootContent[], redact: Redact): ElementConten
  * The HTML part of an email whose text is Markdown, drawn as the chat draws a bot's message.
  * Raw HTML, images and links other than web and mailto addresses stay out, so the email shows
  * only what its plain-text part says. `redact` sees every decoded value, since a character
- * reference in the text spells out what the text itself does not.
+ * reference spells out what the text itself does not; `visibleText` is what a reader sees, so
+ * the caller can check a value that formatting splits across elements.
  */
-export function emailHtmlFromMarkdown(markdown: string, redact: Redact): string {
+export function emailHtmlFromMarkdown(
+  markdown: string,
+  redact: Redact,
+): { html: string; visibleText: string } {
   const mdast = markdownParser.runSync(markdownParser.parse(markdown));
   const root = toHast(mdast as Parameters<typeof toHast>[0]) as Root;
-  const body = toHtml({ type: "root", children: emailSafe(root.children, redact) });
-  return `<!doctype html><html><head><meta charset="utf-8"></head><body style="font-family: Arial, sans-serif; font-size: 14px; line-height: 1.5; color: #1f2328">${body}</body></html>`;
+  const safe: Root = { type: "root", children: emailSafe(root.children, redact) };
+  return {
+    html: `<!doctype html><html><head><meta charset="utf-8"></head><body style="font-family: Arial, sans-serif; font-size: 14px; line-height: 1.5; color: #1f2328">${toHtml(safe)}</body></html>`,
+    visibleText: toText(safe),
+  };
 }
