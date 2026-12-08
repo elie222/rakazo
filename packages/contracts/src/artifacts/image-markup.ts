@@ -45,6 +45,28 @@ export function imageMarkAnchor(mark: ImageMark): ImageMarkPoint {
   return mark.at;
 }
 
+/** A region's top left corner and its size, whichever corner it was drawn from. */
+export function imageMarkBox(mark: Extract<ImageMark, { kind: "box" }>) {
+  const [x, y] = imageMarkAnchor(mark);
+  return {
+    x,
+    y,
+    width: Math.abs(mark.to[0] - mark.from[0]),
+    height: Math.abs(mark.to[1] - mark.from[1]),
+  };
+}
+
+/** Where (x, y) falls in a picture shown `width` by `height`, kept inside it. */
+export function imageMarkPointAt(
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+): ImageMarkPoint {
+  const share = (value: number, size: number) => Math.min(1, Math.max(0, value / (size || 1)));
+  return [share(x, width), share(y, height)];
+}
+
 /** A mark being drawn, moved on to `at`: a line gains a point, a region's far corner follows. */
 export function extendImageMark(mark: ImageMark, at: ImageMarkPoint): ImageMark {
   if (mark.kind === "box") return { ...mark, to: at };

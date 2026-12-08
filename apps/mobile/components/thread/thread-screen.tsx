@@ -539,7 +539,7 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
     // A chat attachment opens the version it was sent with, not the newest.
     previewFile: (artifactId) =>
       router.push({ pathname: "/artifact", params: { artifactId, exact: "1" } }),
-    previewImage: (target, gallery) =>
+    previewImage: (target, gallery, messageId) =>
       router.push({
         pathname: "/image",
         params: {
@@ -547,6 +547,9 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
           name: target.name,
           mimeType: target.mimeType,
           ...(groupId ? { groupId } : { botId }),
+          // Where the picture is shown, which a markup of it is sent back to.
+          ...(shownThreadId ? { threadId: shownThreadId } : {}),
+          ...(messageId ? { messageId } : {}),
           ...(gallery
             ? {
                 gallery: JSON.stringify(

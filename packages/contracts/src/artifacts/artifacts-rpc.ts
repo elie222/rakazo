@@ -111,6 +111,8 @@ export const artifactsRpc = {
             artifactId: Id,
             marks: ImageMarksSchema,
             clientNonce: z.string().min(1).max(200).refine(hasNoNulByte, NO_NUL_MESSAGE),
+            /** The chat the client shows; refused when the bot's chat for this person moved. */
+            expectedThreadId: Id.optional(),
           }),
         ),
       )

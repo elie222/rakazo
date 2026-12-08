@@ -222,6 +222,8 @@ export function ImageArtifactViewer({
   threadTarget,
   target,
   gallery,
+  threadId,
+  messageId,
   onClose,
 }: {
   threadTarget: MobileArtifactTarget;
@@ -229,6 +231,9 @@ export function ImageArtifactViewer({
   target: ImageArtifactPreviewTarget;
   /** Every picture of the opened message, in order, when there is more than one. */
   gallery?: ImageArtifactPreviewTarget[];
+  /** The chat and the message the pictures are shown in, when opened from a chat. */
+  threadId?: string;
+  messageId?: string;
   onClose: () => void;
 }) {
   const { t } = useLingui();
@@ -368,8 +373,7 @@ export function ImageArtifactViewer({
       >
         {marking && preview.status === "ready" ? (
           <ImageMarkup
-            threadTarget={threadTarget}
-            artifactId={current.artifactId}
+            source={{ target: threadTarget, artifactId: current.artifactId, threadId, messageId }}
             uri={preview.uri}
             natural={preview.size}
             onCancel={() => setMarking(false)}

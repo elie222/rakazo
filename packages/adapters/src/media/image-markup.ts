@@ -4,6 +4,7 @@ import {
   IMAGE_MARK_COLOR,
   IMAGE_MARK_EDGE_COLOR,
   imageMarkAnchor,
+  imageMarkBox,
 } from "@rakazo/contracts";
 import type Sharp from "sharp";
 
@@ -86,11 +87,9 @@ function imageMarkupSvg(marks: readonly ImageMark[], width: number, height: numb
           .join(" ")}"/>`,
       );
     else if (mark.kind === "box") {
-      const [left, top] = at(imageMarkAnchor(mark));
-      const [x1, y1] = at(mark.from);
-      const [x2, y2] = at(mark.to);
+      const box = imageMarkBox(mark);
       shapes.push(
-        `<rect x="${round(left)}" y="${round(top)}" width="${round(Math.abs(x2 - x1))}" height="${round(Math.abs(y2 - y1))}"/>`,
+        `<rect x="${round(box.x * width)}" y="${round(box.y * height)}" width="${round(box.width * width)}" height="${round(box.height * height)}"/>`,
       );
     }
     badges.push(badge(index + 1, ...inside(at(imageMarkAnchor(mark))), radius));

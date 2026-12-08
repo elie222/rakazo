@@ -1,25 +1,21 @@
 import { useLingui } from "@lingui/react/macro";
+import { useImageMarkup } from "@rakazo/chat-ui/image-markup";
 import type { ImageMark, ImageMarkPoint } from "@rakazo/contracts";
 import {
-  extendImageMark,
-  finishedImageMark,
   IMAGE_MARK_COLOR,
   IMAGE_MARK_EDGE_COLOR,
   IMAGE_MARK_LAYERS,
   IMAGE_MARK_NOTE_MAX_LENGTH,
-  IMAGE_MARKS_MAX,
   imageMarkAnchor,
-  imageMarkupMessage,
+  imageMarkBox,
+  imageMarkPointAt,
 } from "@rakazo/contracts";
-import { newClientId } from "@rakazo/core";
 import { Button, Input, ToggleGroup, ToggleGroupItem } from "@rakazo/ui-web";
 import { Undo2 } from "lucide-react";
 import type { PointerEvent } from "react";
-import { useEffect, useRef, useState } from "react";
+import { useRef } from "react";
 import { useSave } from "../../../lib/query/query";
 import type { GalleryImage } from "./image-gallery";
-
-type Tool = ImageMark["kind"];
 
 const badgeColors = {
   backgroundColor: IMAGE_MARK_COLOR,
@@ -27,14 +23,9 @@ const badgeColors = {
   color: IMAGE_MARK_EDGE_COLOR,
 };
 
-const clamp = (value: number) => Math.min(1, Math.max(0, value));
-
 function pointAt(event: PointerEvent<SVGSVGElement>): ImageMarkPoint {
   const box = event.currentTarget.getBoundingClientRect();
-  return [
-    clamp((event.clientX - box.left) / (box.width || 1)),
-    clamp((event.clientY - box.top) / (box.height || 1)),
-  ];
+  return imageMarkPointAt(event.clientX - box.left, event.clientY - box.top, box.width, box.height);
 }
 
 function MarkShape({ mark }: { mark: ImageMark }) {
@@ -45,18 +36,8 @@ function MarkShape({ mark }: { mark: ImageMark }) {
         vectorEffect="non-scaling-stroke"
       />
     );
-  if (mark.kind === "box") {
-    const [x, y] = imageMarkAnchor(mark);
-    return (
-      <rect
-        vectorEffect="non-scaling-stroke"
-        x={x}
-        y={y}
-        width={Math.abs(mark.to[0] - mark.from[0])}
-        height={Math.abs(mark.to[1] - mark.from[1])}
-      />
-    );
-  }
+  if (mark.kind === "box")
+    return <rect vectorEffect="non-scaling-stroke" {...imageMarkBox(mark)} />;
   return null;
 }
 
@@ -76,100 +57,48 @@ export function ImageMarkup({
   onSent: () => void;
 }) {
   const { t } = useLingui();
-  const [tool, setTool] = useState<Tool>("stroke");
-  const [marks, setMarks] = useState<ImageMark[]>([]);
-  const [notes, setNotes] = useState<string[]>([]);
-  const [drawing, setDrawing] = useState<ImageMark | null>(null);
-  // The mark being drawn and the pointer drawing it, read between renders.
-  const current = useRef<{ pointerId: number; mark: ImageMark } | null>(null);
+  const markup = useImageMarkup(image);
+  const { marks, notes, shown } = markup;
+  // The pointer drawing the mark under way.
+  const drawer = useRef<{ pointerId: number } | null>(null);
   const fields = useRef<(HTMLInputElement | null)[]>([]);
-  // Kept until the marks change, so sending again after a failure reuses the copy already made.
-  const markedNonce = useRef<string | null>(null);
-  // Kept until the marks or a note change, so a send whose answer was lost is not posted twice.
-  const sendNonce = useRef<string | null>(null);
-  // Leaving the editor while the copy is made drops the request, which is not posted unseen.
-  const open = useRef(false);
-  useEffect(() => {
-    open.current = true;
-    return () => {
-      open.current = false;
-    };
-  }, []);
   const send = useSave({
-    save: async (clientNonce: string, rpc) => {
-      markedNonce.current ??= newClientId();
-      const marked = await rpc.artifacts.markUp({
-        ...image.target,
-        artifactId: image.artifactId,
-        marks,
-        clientNonce: `${markedNonce.current}:marked`,
-      });
-      if (!open.current) return;
-      await rpc.threads.send({
-        ...image.target,
-        artifactIds: [image.artifactId, marked.id],
-        text: imageMarkupMessage(notes),
-        imageHandling: "confirm",
-        clientNonce,
-      });
-    },
+    save: (clientNonce: string, rpc) =>
+      markup.send(clientNonce, {
+        markUp: (input) => rpc.artifacts.markUp(input),
+        send: (input) => rpc.threads.send(input),
+      }),
     onSaved: onSent,
     failed: t`Could not send`,
     closesScreen: true,
   });
-  const sendNonceFor = () => {
-    sendNonce.current ??= newClientId();
-    return sendNonce.current;
-  };
-  const full = marks.length >= IMAGE_MARKS_MAX;
 
-  const add = (mark: ImageMark) => {
-    const position = marks.length;
-    markedNonce.current = null;
-    sendNonce.current = null;
-    setMarks((now) => [...now, mark]);
-    setNotes((now) => [...now, ""]);
-    // The note field mounts with the mark; focus it once it has.
+  // The note field mounts with the mark at `position`; focus it once it has.
+  const focusNote = (position: number) =>
     requestAnimationFrame(() => fields.current[position]?.focus());
-  };
   const start = (event: PointerEvent<SVGSVGElement>) => {
-    if (full || send.pending || event.button !== 0 || current.current) return;
+    if (markup.full || send.pending || event.button !== 0 || drawer.current) return;
     const at = pointAt(event);
-    if (tool === "pin") {
-      add({ kind: "pin", at });
+    if (markup.tool === "pin") {
+      markup.add({ kind: "pin", at });
+      focusNote(marks.length);
       return;
     }
     event.currentTarget.setPointerCapture?.(event.pointerId);
-    current.current = {
-      pointerId: event.pointerId,
-      mark: tool === "box" ? { kind: "box", from: at, to: at } : { kind: "stroke", points: [at] },
-    };
-    setDrawing(current.current.mark);
+    drawer.current = { pointerId: event.pointerId };
+    markup.start(at);
   };
   // Only the pointer that started a mark moves or ends it; another finger is left out.
-  const drawnBy = (event: PointerEvent<SVGSVGElement>) =>
-    current.current?.pointerId === event.pointerId ? current.current : null;
+  const draws = (event: PointerEvent<SVGSVGElement>) =>
+    drawer.current?.pointerId === event.pointerId;
   const move = (event: PointerEvent<SVGSVGElement>) => {
-    const now = drawnBy(event);
-    if (!now) return;
-    now.mark = extendImageMark(now.mark, pointAt(event));
-    setDrawing(now.mark);
+    if (draws(event)) markup.extend(pointAt(event));
   };
   const end = (event: PointerEvent<SVGSVGElement>, keep = true) => {
-    const now = drawnBy(event);
-    if (!now) return;
-    current.current = null;
-    setDrawing(null);
-    const mark = keep && finishedImageMark(now.mark);
-    if (mark) add(mark);
+    if (!draws(event)) return;
+    drawer.current = null;
+    if (markup.finish(keep)) focusNote(marks.length);
   };
-  const undo = () => {
-    markedNonce.current = null;
-    sendNonce.current = null;
-    setMarks((now) => now.slice(0, -1));
-    setNotes((now) => now.slice(0, -1));
-  };
-  const shown = drawing ? [...marks, drawing] : marks;
 
   return (
     <div className="flex min-h-0 flex-1 flex-col items-center gap-3">
@@ -246,11 +175,7 @@ export function ImageMarkup({
                 maxLength={IMAGE_MARK_NOTE_MAX_LENGTH}
                 disabled={send.pending}
                 value={notes[index] ?? ""}
-                onChange={(event) => {
-                  const value = event.target.value;
-                  sendNonce.current = null;
-                  setNotes((now) => now.map((note, at) => (at === index ? value : note)));
-                }}
+                onChange={(event) => markup.setNote(index, event.target.value)}
               />
             </div>
           ))}
@@ -258,8 +183,8 @@ export function ImageMarkup({
         <div className="flex items-center gap-2">
           <ToggleGroup
             aria-label={t`Mark`}
-            value={[tool]}
-            onValueChange={([next]) => next && setTool(next as Tool)}
+            value={[markup.tool]}
+            onValueChange={([next]) => next && markup.setTool(next as ImageMark["kind"])}
             spacing={1}
             variant="segmented"
             size="sm"
@@ -273,7 +198,7 @@ export function ImageMarkup({
             size="icon-sm"
             aria-label={t`Undo`}
             disabled={!marks.length || send.pending}
-            onClick={undo}
+            onClick={markup.undo}
           >
             <Undo2 strokeWidth={1.8} />
           </Button>
@@ -283,8 +208,8 @@ export function ImageMarkup({
           </Button>
           <Button
             size="sm"
-            disabled={!imageMarkupMessage(notes) || send.pending}
-            onClick={() => send.run(sendNonceFor())}
+            disabled={!markup.message || send.pending}
+            onClick={() => send.run(markup.sendNonce())}
           >
             {t`Send`}
           </Button>

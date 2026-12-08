@@ -236,6 +236,8 @@ export const Transcript = memo(function Transcript({
           name: block.name,
           mimeType: block.mimeType,
           target: artifactTarget,
+          threadId: message.threadId,
+          messageId: message.id,
         };
         const key = galleryImageKey(image);
         if (seen.has(key)) continue;

@@ -1,18 +1,17 @@
 import { useLingui } from "@lingui/react/macro";
+import type { ImageMarkupSource } from "@rakazo/chat-ui/image-markup";
+import { useImageMarkup } from "@rakazo/chat-ui/image-markup";
 import type { ImageMark, ImageMarkPoint } from "@rakazo/contracts";
 import {
-  extendImageMark,
-  finishedImageMark,
   IMAGE_MARK_COLOR,
   IMAGE_MARK_EDGE_COLOR,
   IMAGE_MARK_LAYERS,
   IMAGE_MARK_NOTE_MAX_LENGTH,
-  IMAGE_MARKS_MAX,
   imageMarkAnchor,
-  imageMarkupMessage,
+  imageMarkBox,
+  imageMarkPointAt,
 } from "@rakazo/contracts";
-import { newClientId } from "@rakazo/core";
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import {
   Alert,
   Image,
@@ -27,7 +26,6 @@ import {
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import Svg, { G, Polyline, Rect } from "react-native-svg";
 import { errorText } from "../../lib/api/user-error";
-import type { MobileArtifactTarget } from "../../lib/artifacts/artifact-open";
 import type { ImageSize } from "../../lib/messages/inline-image";
 import { fitImageSize } from "../../lib/messages/inline-image";
 import { useMobileTokens } from "../../lib/native/native";
@@ -35,10 +33,6 @@ import { useSave } from "../../lib/query/query";
 import { GlassIconButton } from "../native/glass-icon-button";
 import { NativeActionButton } from "../native/native-action-button";
 import { NativeSegmentedControl } from "../native/native-segmented-control";
-
-type Tool = ImageMark["kind"];
-
-const clamp = (value: number) => Math.min(1, Math.max(0, value));
 
 function MarkShape({ mark, size }: { mark: ImageMark; size: ImageSize }) {
   if (mark.kind === "stroke")
@@ -48,13 +42,13 @@ function MarkShape({ mark, size }: { mark: ImageMark; size: ImageSize }) {
       />
     );
   if (mark.kind !== "box") return null;
-  const [x, y] = imageMarkAnchor(mark);
+  const box = imageMarkBox(mark);
   return (
     <Rect
-      x={x * size.width}
-      y={y * size.height}
-      width={Math.abs(mark.to[0] - mark.from[0]) * size.width}
-      height={Math.abs(mark.to[1] - mark.from[1]) * size.height}
+      x={box.x * size.width}
+      y={box.y * size.height}
+      width={box.width * size.width}
+      height={box.height * size.height}
     />
   );
 }
@@ -64,15 +58,13 @@ function MarkShape({ mark, size }: { mark: ImageMark; size: ImageSize }) {
  * marked copy with the notes numbered to match, so a bot can make the change.
  */
 export function ImageMarkup({
-  threadTarget,
-  artifactId,
+  source,
   uri,
   natural,
   onCancel,
   onSent,
 }: {
-  threadTarget: MobileArtifactTarget;
-  artifactId: string;
+  source: ImageMarkupSource;
   uri: string;
   natural: ImageSize;
   onCancel: () => void;
@@ -80,91 +72,35 @@ export function ImageMarkup({
 }) {
   const { t } = useLingui();
   const tokens = useMobileTokens();
-  const [tool, setTool] = useState<Tool>("stroke");
-  const [marks, setMarks] = useState<ImageMark[]>([]);
-  const [notes, setNotes] = useState<string[]>([]);
-  const [drawing, setDrawing] = useState<ImageMark | null>(null);
+  const markup = useImageMarkup(source);
+  const { marks, notes, shown } = markup;
   const [imageFailed, setImageFailed] = useState(false);
-  // The gesture's own copy, read between renders.
-  const current = useRef<ImageMark | null>(null);
   const [area, setArea] = useState<ImageSize | null>(null);
   const size = area && fitImageSize(natural, area.width, area.height);
-  // Kept until the marks change, so sending again after a failure reuses the copy already made.
-  const markedNonce = useRef<string | null>(null);
-  // Kept until the marks or a note change, so a send whose answer was lost is not posted twice.
-  const sendNonce = useRef<string | null>(null);
-  // Leaving the editor while the copy is made drops the request, which is not posted unseen.
-  const open = useRef(false);
-  useEffect(() => {
-    open.current = true;
-    return () => {
-      open.current = false;
-    };
-  }, []);
   const sending = useSave({
-    save: async (clientNonce: string, send) => {
-      markedNonce.current ??= newClientId();
-      const marked = await send("artifacts/markUp", {
-        ...threadTarget,
-        artifactId,
-        marks,
-        clientNonce: `${markedNonce.current}:marked`,
-      });
-      if (!open.current) return;
-      await send("threads/send", {
-        ...threadTarget,
-        artifactIds: [artifactId, marked.id],
-        text: imageMarkupMessage(notes),
-        imageHandling: "confirm",
-        clientNonce,
-      });
-    },
+    save: (clientNonce: string, send) =>
+      markup.send(clientNonce, {
+        markUp: (input) => send("artifacts/markUp", input),
+        send: (input) => send("threads/send", input),
+      }),
     onSaved: onSent,
     onFailed: (error) => Alert.alert(t`Could not send`, errorText(error, t`Try again.`)),
     closesScreen: true,
   });
-  const sendNonceFor = () => {
-    sendNonce.current ??= newClientId();
-    return sendNonce.current;
-  };
-  const full = marks.length >= IMAGE_MARKS_MAX || sending.pending || imageFailed;
 
   const pointAt = (x: number, y: number): ImageMarkPoint =>
-    size ? [clamp(x / size.width), clamp(y / size.height)] : [0, 0];
-  const add = (mark: ImageMark) => {
-    markedNonce.current = null;
-    sendNonce.current = null;
-    setMarks((now) => [...now, mark]);
-    setNotes((now) => [...now, ""]);
-  };
+    size ? imageMarkPointAt(x, y, size.width, size.height) : [0, 0];
   const draw = Gesture.Pan()
     .runOnJS(true)
     .minDistance(0)
     .maxPointers(1)
-    .enabled(!full)
-    .onBegin((event) => {
-      const at = pointAt(event.x, event.y);
-      current.current =
-        tool === "pin"
-          ? { kind: "pin", at }
-          : tool === "box"
-            ? { kind: "box", from: at, to: at }
-            : { kind: "stroke", points: [at] };
-      setDrawing(current.current);
-    })
-    .onUpdate((event) => {
-      if (!current.current) return;
-      current.current = extendImageMark(current.current, pointAt(event.x, event.y));
-      setDrawing(current.current);
-    })
+    .enabled(!(markup.full || sending.pending || imageFailed))
+    .onBegin((event) => markup.start(pointAt(event.x, event.y)))
+    .onUpdate((event) => markup.extend(pointAt(event.x, event.y)))
+    // A second finger or the system cancelling the gesture leaves no mark behind.
     .onFinalize((_event, success) => {
-      // A second finger or the system cancelling the gesture leaves no mark behind.
-      const mark = success && current.current && finishedImageMark(current.current);
-      current.current = null;
-      setDrawing(null);
-      if (mark) add(mark);
+      markup.finish(success);
     });
-  const shown = drawing ? [...marks, drawing] : marks;
   const badge = { backgroundColor: IMAGE_MARK_COLOR, borderColor: IMAGE_MARK_EDGE_COLOR };
 
   return (
@@ -241,10 +177,7 @@ export function ImageMarkup({
                   maxLength={IMAGE_MARK_NOTE_MAX_LENGTH}
                   editable={!sending.pending}
                   value={notes[index] ?? ""}
-                  onChangeText={(value) => {
-                    sendNonce.current = null;
-                    setNotes((now) => now.map((note, at) => (at === index ? value : note)));
-                  }}
+                  onChangeText={(value) => markup.setNote(index, value)}
                   style={[styles.input, { color: tokens.foreground }]}
                 />
               </View>
@@ -255,8 +188,8 @@ export function ImageMarkup({
           <View style={styles.toolPicker}>
             <NativeSegmentedControl
               accessibilityLabel={t`Mark`}
-              value={tool}
-              onChange={setTool}
+              value={markup.tool}
+              onChange={markup.setTool}
               options={[
                 { value: "stroke", label: t`Draw` },
                 { value: "box", label: t`Box` },
@@ -269,12 +202,7 @@ export function ImageMarkup({
             ios="arrow.uturn.backward"
             android="arrow-undo"
             disabled={!marks.length || sending.pending}
-            onPress={() => {
-              markedNonce.current = null;
-              sendNonce.current = null;
-              setMarks((now) => now.slice(0, -1));
-              setNotes((now) => now.slice(0, -1));
-            }}
+            onPress={markup.undo}
           />
         </View>
         <View style={styles.tools}>
@@ -290,8 +218,8 @@ export function ImageMarkup({
             fill
             style={styles.action}
             busy={sending.pending}
-            disabled={imageFailed || !imageMarkupMessage(notes)}
-            onPress={() => sending.run(sendNonceFor())}
+            disabled={imageFailed || !markup.message}
+            onPress={() => sending.run(markup.sendNonce())}
           />
         </View>
       </View>

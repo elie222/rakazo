@@ -3,16 +3,25 @@ import { deferred } from "@rakazo/core/test-async";
 import { act } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { createQueryRoot as createRoot } from "../../../lib/query/query-root.test-support";
-
-const markUp = vi.hoisted(() => vi.fn());
-const send = vi.hoisted(() => vi.fn());
-
-vi.mock("../../../lib/query/rpc", () => {
-  const rpc = { artifacts: { markUp }, threads: { send } };
-  return { rpc, rpcForSpace: () => rpc, createSpaceRpc: () => rpc, selectedSpaceId: () => null };
-});
-
 import { ImageMarkup } from "./image-markup";
+
+// What the server answers each procedure the editor calls through the app's own client.
+const markUp = vi.fn();
+const send = vi.fn();
+const procedures: Record<string, (input: unknown) => unknown> = {
+  "/rpc/artifacts/markUp": markUp,
+  "/rpc/threads/send": send,
+};
+async function server(request: Request) {
+  const answer = procedures[new URL(request.url).pathname];
+  if (!answer) return Response.json({ json: { code: "NOT_FOUND", status: 404 } }, { status: 404 });
+  const { json: input } = await request.json();
+  try {
+    return Response.json({ json: await answer(input) });
+  } catch {
+    return Response.json({ json: { code: "INTERNAL_SERVER_ERROR", status: 500 } }, { status: 500 });
+  }
+}
 
 let container: HTMLDivElement;
 let root: ReturnType<typeof createRoot>;
@@ -21,13 +30,20 @@ const onCancel = vi.fn();
 
 beforeEach(async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.stubGlobal("fetch", server);
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
   await act(async () =>
     root.render(
       <ImageMarkup
-        image={{ artifactId: "photo", name: "photo.jpg", target: { botId: "bot" } }}
+        image={{
+          artifactId: "photo",
+          name: "photo.jpg",
+          target: { botId: "bot" },
+          threadId: "thread",
+          messageId: "message",
+        }}
         src="blob:photo"
         onCancel={onCancel}
         onSent={onSent}
@@ -115,6 +131,22 @@ it("sends the picture and a marked copy, with each note under its mark's number"
     }),
   );
   expect(onSent).toHaveBeenCalled();
+});
+
+it("sends to the chat the picture is shown in, as a reply to the picture's message", async () => {
+  markUp.mockResolvedValue({ id: "marked" });
+  send.mockResolvedValue({ taskId: "task" });
+  await act(async () => button("Pin").click());
+  await pointer("pointerdown", 50, 50);
+  await type("Note 1", "remove this");
+  await act(async () => button("Send").click());
+  // A bot that has since switched between shared and private chats refuses both requests.
+  expect(markUp.mock.lastCall?.[0].expectedThreadId).toBe("thread");
+  // The reply is what takes a group's markup to the bot that made the picture.
+  expect(send.mock.lastCall?.[0]).toMatchObject({
+    expectedThreadId: "thread",
+    replyToMessageId: "message",
+  });
 });
 
 it("keeps one marked copy and one message when a send is tried again with the same marks", async () => {

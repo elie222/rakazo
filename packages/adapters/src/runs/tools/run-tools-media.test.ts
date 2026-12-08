@@ -26,6 +26,7 @@ function setup(
     threadId?: string;
     gif?: Uint8Array;
     photo?: Uint8Array;
+    marked?: Uint8Array;
     /** Messages the run took in after its source, as a reply to its question or while working. */
     steered?: Record<string, unknown[]>;
     /** A message sent while the run works, linked to it before the bot has taken it in. */
@@ -75,7 +76,9 @@ function setup(
         ? options.gif
         : key === "key-original" && options.photo
           ? options.photo
-          : await picture(key);
+          : key === "key-marked" && options.marked
+            ? options.marked
+            : await picture(key);
   });
   const ctx = {
     deps: {
@@ -243,6 +246,36 @@ describe("generate_image with attached pictures", () => {
     });
     const [image] = await images();
     expect(await sharp(image!.bytes).metadata()).toMatchObject({ width: 2, height: 4 });
+  });
+  it("counts a picture as it is sent, which turning it upright can make larger", async () => {
+    const { default: sharp } = await import("sharp");
+    const noise = (bytes: number) => {
+      const data = Buffer.alloc(bytes);
+      let state = 1;
+      for (let at = 0; at < bytes; at++) {
+        state ^= state << 13;
+        state ^= state >>> 17;
+        state ^= state << 5;
+        data[at] = state & 255;
+      }
+      return data;
+    };
+    const stored = sharp(noise(3000 * 2400 * 3), {
+      raw: { width: 3000, height: 2400, channels: 3 },
+    }).jpeg({ quality: 50 });
+    const upright = await stored.clone().toBuffer();
+    const sideways = await stored.withMetadata({ orientation: 6 }).toBuffer();
+    // Together with either photo as stored, this picture is within the 20 MiB an edit may hold.
+    const marked = await sharp(noise(2430 * 2430 * 3), {
+      raw: { width: 2430, height: 2430, channels: 3 },
+    })
+      .png({ compressionLevel: 0 })
+      .toBuffer();
+    expect(sideways.byteLength + marked.byteLength).toBeLessThan(20 * 1024 * 1024);
+    expect(await setup({ photo: upright, marked }).images()).toHaveLength(2);
+    await expect(setup({ photo: sideways, marked }).images()).rejects.toThrow(
+      "An attached picture could not be read.",
+    );
   });
   it("refuses before generating when nothing can be edited", async () => {
     const nothing = { error: "No picture is attached to this message." };

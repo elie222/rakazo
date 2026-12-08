@@ -19,6 +19,9 @@ export type GalleryImage = {
   /** Known where the picture is part of a chat that can be marked up. */
   mimeType?: string;
   target: ArtifactTarget;
+  /** The chat and the message the picture is shown in, which a markup of it is sent back to. */
+  threadId?: string;
+  messageId?: string;
 };
 
 const ImageGalleryContext = createContext<((image: GalleryImage) => void) | null>(null);

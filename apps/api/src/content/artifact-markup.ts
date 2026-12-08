@@ -23,15 +23,15 @@ let activeMarkupRenders = 0;
 const markupRenderWaiters: Array<() => void> = [];
 
 async function withMarkupRenderSlot<T>(fn: () => Promise<T>): Promise<T> {
-  if (activeMarkupRenders >= MAX_CONCURRENT_MARKUP_RENDERS) {
-    await new Promise<void>((resolve) => markupRenderWaiters.push(resolve));
-  }
-  activeMarkupRenders += 1;
+  if (activeMarkupRenders < MAX_CONCURRENT_MARKUP_RENDERS) activeMarkupRenders += 1;
+  else await new Promise<void>((resolve) => markupRenderWaiters.push(resolve));
   try {
     return await fn();
   } finally {
-    activeMarkupRenders -= 1;
-    markupRenderWaiters.shift()?.();
+    // The slot goes straight to the longest waiter, still counted, so a newcomer cannot take it.
+    const next = markupRenderWaiters.shift();
+    if (next) next();
+    else activeMarkupRenders -= 1;
   }
 }
 
@@ -53,6 +53,8 @@ export async function markUpArtifact(
     artifactId: string;
     marks: ImageMark[];
     clientNonce: string;
+    /** The chat the client shows; refused unless the copy lands in that chat's audience. */
+    expectedThreadId?: string;
   },
 ) {
   const expectedMemberUserId = input.groupId
@@ -92,6 +94,7 @@ export async function markUpArtifact(
     mimeType: marked.mimeType,
     bytes: marked.bytes,
     clientNonce: input.clientNonce,
+    expectedThreadId: input.expectedThreadId,
     expectedMemberUserId,
     standalone: true,
   });

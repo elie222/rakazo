@@ -149,7 +149,7 @@ function modelPictureIds(blocks: MessageBlock[]): string[] {
 
 /** A picture to change and up to three that show the change are enough for any edit. */
 const SOURCE_IMAGES_MAX = 4;
-/** Cap total source image bytes held in worker memory for one edit call. */
+/** The most bytes of pictures, as they are sent, held in worker memory for one edit call. */
 const SOURCE_IMAGES_MAX_BYTES = 20 * 1024 * 1024;
 
 /**
@@ -187,9 +187,13 @@ export async function attachedSourceImages(ctx: RunContext): Promise<MediaSource
     const bytes = await deps.artifacts.get(row.storageKey, context).catch((cause: unknown) => {
       throw new UnreadablePictureError({ cause });
     });
-    totalBytes += bytes.byteLength;
+    if (totalBytes + bytes.byteLength > SOURCE_IMAGES_MAX_BYTES)
+      throw new UnreadablePictureError({});
+    // Converting or turning a picture can make it larger, and it is that one that is held and sent.
+    const image = await editableImage(bytes, row.mimeType);
+    totalBytes += image.bytes.byteLength;
     if (totalBytes > SOURCE_IMAGES_MAX_BYTES) throw new UnreadablePictureError({});
-    images.push(await editableImage(bytes, row.mimeType));
+    images.push(image);
   }
   return images;
 }
