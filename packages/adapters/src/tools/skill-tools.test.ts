@@ -8,6 +8,7 @@ import {
   skillDeleteFromTool,
   skillReadFromTool,
   skillUpdateFromTool,
+  withSkillTargetName,
 } from "./skill-tools.js";
 
 type Scope = {
@@ -370,6 +371,23 @@ describe("skill tools", () => {
       newName: "Renamed",
     });
     expect(renamed).toMatchObject({ ok: true, name: "Renamed" });
+  });
+
+  it("names the skill an id-only update targets, so its approval card shows it", async () => {
+    const created = await skillCreateFromTool(prisma as never, owner, {
+      name: "Weekly report",
+      description: "d",
+      body: "body",
+    });
+    const skillId = String(created.id);
+    expect(await withSkillTargetName(prisma as never, owner, { skillId, body: "new" })).toEqual({
+      skillId,
+      body: "new",
+      name: "Weekly report",
+    });
+    expect(await withSkillTargetName(prisma as never, owner, { skillId: "missing" })).toEqual({
+      skillId: "missing",
+    });
   });
 
   it("points routines that mention a renamed skill at its new name", async () => {

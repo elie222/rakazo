@@ -63,7 +63,7 @@ import {
 } from "../../tools/fleet-tools.js";
 import { assertConnectorToolArgs, CATALOG_EXECUTE } from "../../tools/lazy-tool-catalog.js";
 import { SCHEDULE_TOOL_NAMES } from "../../tools/schedule-tools.js";
-import { SKILL_TOOL_NAMES } from "../../tools/skill-tools.js";
+import { SKILL_TOOL_NAMES, withSkillTargetName } from "../../tools/skill-tools.js";
 import type { RunContext } from "../assembly/run-context.js";
 import {
   isRunTainted,
@@ -515,8 +515,8 @@ export async function prepareToolRequest(
     if ("error" in events) return refusal("schedule_events_invalid", events.error);
     if (events.on) args = { ...args, on: events.on };
   }
-  // Before the gate, so a routine that cannot be saved shows no approval card. An approved
-  // replay goes on to the handler, which checks again.
+  if (name === "skill_update") args = await withSkillTargetName(deps.prisma, run, args);
+  // Before the gate, so an unsavable routine shows no card; the handler checks an approved replay.
   if (name === "schedule_create" && nextApprovedTool !== name) {
     const refused = await scheduleCreateRefusal(ctx, args);
     if (refused) return refusal("schedule_create_refused", refused.error);

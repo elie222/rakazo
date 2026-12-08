@@ -250,6 +250,17 @@ async function findOwnedSkill(prisma: PrismaClient, owner: SkillOwner, input: Sk
   return matchSkill(await listVisibleSkillRecords(prisma, owner), input);
 }
 
+/** An update chosen by id names its skill on the approval card, so the owner sees the target. */
+export async function withSkillTargetName(
+  prisma: PrismaClient,
+  owner: SkillOwner,
+  args: Record<string, unknown>,
+): Promise<Record<string, unknown>> {
+  if (!args.skillId || (typeof args.name === "string" && args.name.trim())) return args;
+  const skill = await findOwnedSkill(prisma, owner, { skillId: String(args.skillId) });
+  return skill ? { ...args, name: skill.name } : args;
+}
+
 async function findPersonalSkillName(prisma: PrismaClient, owner: SkillOwner, name: string) {
   const rows = await prisma.agentSkill.findMany({
     where: { ...availableInSpace(owner), organizationId: null },
