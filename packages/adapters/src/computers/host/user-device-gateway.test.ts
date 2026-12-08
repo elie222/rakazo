@@ -529,20 +529,29 @@ describe("user device gateway in the holding process", () => {
     await hub.attach(device, socket);
     const otherHub = new UserDeviceHub({ prisma, address: hub.address });
     hubs.push(otherHub);
+    const started = deferred<void>();
+    const deliver = deferred<void>();
     const devices = new UserDevices({
       prisma,
       forwardSecret: secret,
       hub: otherHub,
       fetch: async (input) => {
         expect(String(input)).toBe(`${hub.address}/internal/user-devices/disconnect`);
-        hub.disconnect(device.id, "session-ended");
+        started.resolve();
+        await deliver.promise;
+        hub.disconnect(device.id);
         return new Response(null, { status: 204 });
       },
     });
 
-    await devices.disconnect(device.id, "session-ended");
-
-    expect(socket.sent).toContainEqual({ type: "revoked", reason: "session-ended" });
+    const finished = vi.fn();
+    const removal = devices.disconnect(device.id).then(finished);
+    await started.promise;
+    await Promise.resolve();
+    expect(finished).not.toHaveBeenCalled();
+    deliver.resolve();
+    await removal;
+    expect(socket.sent).toContainEqual({ type: "revoked" });
   });
 
   it("forwards a disconnect for a stale remote heartbeat without waiting for the network", async () => {
@@ -588,7 +597,9 @@ describe("user device gateway in the holding process", () => {
       else db.deviceRows.delete(device.id);
       socket.emit("pong");
       await vi.advanceTimersByTimeAsync(50);
-      expect(socket.sent).toContainEqual({ type: "revoked" });
+      expect(socket.sent).toContainEqual(
+        state === "deleted" ? { type: "revoked", reason: "session-ended" } : { type: "revoked" },
+      );
       expect(socket.closed?.code).toBe(4001);
     },
   );

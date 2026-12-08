@@ -359,7 +359,7 @@ export class UserDeviceHub {
       const present = new Set(devices.map((device) => device.id));
       for (const entry of live) {
         if (!present.has(entry.device.id) && this.live.get(entry.device.id) === entry)
-          this.disconnect(entry.device.id);
+          this.disconnect(entry.device.id, "session-ended");
       }
       // A revoke whose direct disconnect did not reach this process still closes here.
       for (const device of devices.filter((device) => device.revokedAt))
@@ -476,18 +476,20 @@ export class UserDevices implements UserDeviceGateway {
     yield* framesToValues<T>(frames, deadline);
   }
 
-  /** Closes a local socket immediately and starts a best-effort close for a remote socket. */
+  /** Closes a local socket immediately and forwards a device-level revocation if needed. */
   async disconnect(deviceId: string, reason?: UserDeviceRevokeReason): Promise<void> {
     const closedConnectionId = this.deps.hub?.disconnect(deviceId, reason);
     const connection = await runAsSystem("find a user device connection", () =>
       this.deps.prisma.userDeviceConnection.findUnique({ where: { deviceId } }),
     );
     if (!connection || connection.connectionId === closedConnectionId) return;
-    // A stale heartbeat can still belong to a live socket. The durable revoke is already written.
-    void bestEffort(
+    const forwarding = bestEffort(
       "forward desktop disconnect",
       this.forwarder.disconnect(connection.address, deviceId, reason),
     );
+    // The settings removal waits for delivery. Sign-out already invalidated the pairing and can
+    // finish while delivery is in flight, even when a stale heartbeat belongs to a live socket.
+    if (reason !== "session-ended") await forwarding;
   }
 
   private async route(userId: string, deviceId?: string) {
