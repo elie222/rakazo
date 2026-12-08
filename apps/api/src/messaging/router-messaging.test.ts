@@ -33,7 +33,9 @@ function messagingDeps(
     providers?: string[];
     channelBot?: { botId: string; carries: (provider: string) => boolean };
     /** The caller's bots answering channels in the current Space. */
-    rooms?: Array<{ botId: string; provider: string }>;
+    rooms?: Array<{ botId: string; provider: string; workspaceId?: string }>;
+    /** Workspaces still connected in the current Space. */
+    installedWorkspaces?: string[];
     /** The chat app workspace installations connect, when they are configured. */
     workspaceProvider?: string;
   } = {},
@@ -206,6 +208,11 @@ function messagingDeps(
     },
     externalConversation: {
       findMany: vi.fn(async () => overrides.rooms ?? []),
+    },
+    messagingInstallation: {
+      findMany: vi.fn(async () =>
+        (overrides.installedWorkspaces ?? []).map((workspaceId) => ({ workspaceId })),
+      ),
     },
     bot: {
       findMany: vi.fn(async () => [
@@ -450,6 +457,39 @@ describe("messaging.status", () => {
       expect.objectContaining({
         where: { spaceId: actor.spaceId, bot: { userId: actor.userId, archivedAt: null } },
       }),
+    );
+  });
+
+  it("keeps a static channel bot's room in a connected workspace of the installed chat app", async () => {
+    const { handler, actor } = messagingDeps({
+      providers: ["sendblue", "teamchat"],
+      channelBot: { botId: "bot-3", carries: (provider) => provider === "teamchat" },
+      workspaceProvider: "teamchat",
+      rooms: [{ botId: "bot-3", provider: "teamchat", workspaceId: "T1" }],
+      installedWorkspaces: ["T1"],
+    });
+    const response = await call(handler, actor, "messaging/status");
+    expect((await response.json()).json.channelBots).toEqual([
+      { botId: "bot-3", provider: "teamchat" },
+    ]);
+  });
+
+  it("drops rooms of a disconnected workspace", async () => {
+    const { handler, actor, prisma } = messagingDeps({
+      providers: ["sendblue", "teamchat"],
+      workspaceProvider: "teamchat",
+      rooms: [
+        { botId: "bot-4", provider: "teamchat", workspaceId: "T-gone" },
+        { botId: "bot-5", provider: "teamchat", workspaceId: "T1" },
+      ],
+      installedWorkspaces: ["T1"],
+    });
+    const response = await call(handler, actor, "messaging/status");
+    expect((await response.json()).json.channelBots).toEqual([
+      { botId: "bot-5", provider: "teamchat" },
+    ]);
+    expect(prisma.messagingInstallation.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { spaceId: actor.spaceId, provider: "teamchat" } }),
     );
   });
 

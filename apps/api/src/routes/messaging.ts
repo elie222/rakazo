@@ -92,35 +92,42 @@ export function messagingRoutes(ctx: RouterContext) {
               select: { id: true },
             }),
           ));
+        // Workspace installations replace the server-wide setup of their chat app.
+        const workspaceProvider = deps.messagingInstallations?.provider.provider;
         // A channel can answer as another of its owner's bots than its workspace's own.
         const rooms = await deps.prisma.externalConversation.findMany({
           where: { spaceId: context.actor.spaceId, bot: { userId, archivedAt: null } },
-          select: { botId: true, provider: true },
-          distinct: ["botId", "provider"],
+          select: { botId: true, provider: true, workspaceId: true },
+          distinct: ["botId", "provider", "workspaceId"],
         });
-        // Workspace installations replace the server-wide setup of their chat app.
-        const workspaceProvider = deps.messagingInstallations?.provider.provider;
-        const channelBots = [
-          ...(ownsChannelBot
-            ? providers
-                .filter(
-                  (provider) => provider !== workspaceProvider && channelBot.carries(provider),
+        // A disconnected workspace keeps its rooms but no longer answers them.
+        const installedWorkspaces = workspaceProvider
+          ? new Set(
+              (
+                await runAsSystem("list the Space's connected chat workspaces", () =>
+                  deps.prisma.messagingInstallation.findMany({
+                    where: { spaceId: context.actor.spaceId, provider: workspaceProvider },
+                    select: { workspaceId: true },
+                  }),
                 )
-                .map((provider) => ({
-                  botId: channelBot.botId,
-                  provider,
-                }))
-            : []),
-          ...rooms.filter(
-            (room) =>
-              providers.includes(room.provider) &&
-              !(
-                ownsChannelBot &&
-                room.botId === channelBot.botId &&
-                channelBot.carries(room.provider)
-              ),
-          ),
-        ];
+              ).map((installation) => installation.workspaceId),
+            )
+          : undefined;
+        const channelBots = new Map<string, { botId: string; provider: string }>();
+        if (ownsChannelBot) {
+          for (const provider of providers) {
+            if (provider === workspaceProvider || !channelBot.carries(provider)) continue;
+            channelBots.set(`${channelBot.botId}\0${provider}`, {
+              botId: channelBot.botId,
+              provider,
+            });
+          }
+        }
+        for (const { botId, provider, workspaceId } of rooms) {
+          if (!providers.includes(provider)) continue;
+          if (provider === workspaceProvider && !installedWorkspaces?.has(workspaceId)) continue;
+          channelBots.set(`${botId}\0${provider}`, { botId, provider });
+        }
         const enabled = deps.messaging?.resolveProviders
           ? providers.length > 0 || Boolean(deps.messagingInstallations)
           : (deps.messaging?.enabled ?? false);
@@ -149,7 +156,7 @@ export function messagingRoutes(ctx: RouterContext) {
               (bot) => bot.spaceId === context.actor.spaceId && bot.userId === userId,
             ),
           }),
-          ...(channelBots.length > 0 && { channelBots }),
+          ...(channelBots.size > 0 && { channelBots: [...channelBots.values()] }),
           ...(workspaceProvider && { workspaceProviders: [workspaceProvider] }),
         };
       }),
