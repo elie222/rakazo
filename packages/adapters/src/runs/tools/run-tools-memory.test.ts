@@ -3,7 +3,7 @@ import { HistoryReadInputSchema, HistorySearchInputSchema } from "@rakazo/contra
 import { describe, expect, it, vi } from "vitest";
 import { RememberInputSchema } from "../../tools/builtin-conversation.tool-definition.js";
 import { memoryTools, withoutBlankFields } from "./run-tools-memory.js";
-import { PRIVATE_BOT_MEMORY_REFUSAL } from "./run-tools-memory.prompt.js";
+import { ARCHIVE_EDIT_REFUSAL, PRIVATE_BOT_MEMORY_REFUSAL } from "./run-tools-memory.prompt.js";
 
 describe("history tool arguments", () => {
   it("treats blank and null optional fields as not given", () => {
@@ -159,17 +159,14 @@ describe("remembering in another private memory document", () => {
     );
   });
 
-  it("never reads the archive, which only people see, and saves to the index instead", async () => {
-    const { memory } = remember(
+  it("refuses to edit the archive, which only people see", async () => {
+    const { memory, result } = remember(
       { path: "ARCHIVE.md", operations: [{ action: "add", content: "Likes tea" }] },
-      [{ path: "MEMORY.md", content: "", revision: 1 }],
+      [{ path: "ARCHIVE.md", content: "Old entry\n", revision: 1 }],
     );
-    await vi.waitFor(() => expect(memory.commit).toHaveBeenCalled());
-    expect(memory.read).not.toHaveBeenCalledWith(
-      expect.objectContaining({ path: "ARCHIVE.md" }),
-      expect.anything(),
-    );
-    expect(memory.commit).toHaveBeenCalledWith(expect.objectContaining({ path: "MEMORY.md" }), {});
+    await expect(result).resolves.toEqual({ error: ARCHIVE_EDIT_REFUSAL });
+    expect(memory.read).not.toHaveBeenCalled();
+    expect(memory.commit).not.toHaveBeenCalled();
   });
 
   it("edits the Space's shared memory again after a concurrent save", async () => {

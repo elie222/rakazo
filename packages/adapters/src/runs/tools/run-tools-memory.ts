@@ -38,6 +38,8 @@ import { notifyMemorySuggestion } from "../lifecycle/run-notifications.js";
 import { argsError } from "../turn/tool-args.js";
 import type { ToolCall, ToolHandlers } from "./run-tool-gate.js";
 import {
+  ALREADY_SAVED_NOTE,
+  ARCHIVE_EDIT_REFUSAL,
   DROPPED_WORDING_NOTE,
   PRIVATE_BOT_MEMORY_REFUSAL,
   PRIVATE_CHAT_SHARED_MEMORY_REFUSAL,
@@ -164,9 +166,8 @@ export const memoryTools: ToolHandlers = {
     // A save may edit any document the memory already has, such as an imported one. A path it
     // does not have means the index: a save never creates a document, so models cannot
     // invent file names to get past the size cap.
-    // The archive is for people only, so a save never reads or edits it.
-    const named = parsed.data.path?.trim();
-    const requested = named && named !== MEMORY_ARCHIVE_PATH ? named : MEMORY_INDEX_PATH;
+    const requested = parsed.data.path?.trim() || MEMORY_INDEX_PATH;
+    if (requested === MEMORY_ARCHIVE_PATH) return call.finish({ error: ARCHIVE_EDIT_REFUSAL });
     const read = (path: string) => deps.memory.read({ ...owner, path }, context);
     // A concurrent save changes the revision, so re-read and apply the edit again.
     for (let attempt = 1; ; attempt += 1) {
@@ -183,7 +184,7 @@ export const memoryTools: ToolHandlers = {
         ok: true,
         ...(alreadySaved && {
           alreadySaved,
-          note: "Memory already had these entries, so they were not added again. Keep the existing entries.",
+          note: ALREADY_SAVED_NOTE,
         }),
         // Trimming a log can delete the only record of a choice still in effect.
         ...(dropped && {

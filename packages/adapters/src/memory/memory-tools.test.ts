@@ -343,6 +343,21 @@ describe("editMemory", () => {
     });
   });
 
+  it("keeps a straight quote inside curly quotes as part of the wording", () => {
+    expect(editMemory('Headline “Say "hello" today”.\nKeep.\n', [remove("Headline")])).toEqual({
+      content: "Keep.\n",
+      dropped: ['“Say "hello" today”'],
+    });
+  });
+
+  it("does not take an accented spelling for the unaccented wording", () => {
+    const log = 'Title "Cafe".\nVisit Cafe\u0301 Lumen.\n';
+    expect(editMemory(log, [remove("Title")])).toEqual({
+      content: "Visit Cafe\u0301 Lumen.\n",
+      dropped: ['"Cafe"'],
+    });
+  });
+
   it("finishes and names nothing for a quote of only spaces", () => {
     expect(editMemory('Columns split on " ".\nKeep.\n', [remove("Columns")])).toEqual({
       content: "Keep.\n",

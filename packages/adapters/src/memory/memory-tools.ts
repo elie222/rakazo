@@ -100,9 +100,15 @@ export function editMemory(
 
 /** Quoted wording, such as an approved title or subject line, that `before` held and `after` does not. */
 function droppedQuotes(before: string, after: string): string[] {
-  const entries = after.split("\n").map((line) => normalized(line).toLowerCase());
-  // Single quotes are left out: they double as apostrophes.
-  const quotes = before.split("\n").flatMap((line) => line.match(/["“][^"“”]+["”]/g) ?? []);
+  const kept = after.split("\n");
+  const entries = kept.map((line) => normalized(line).toLowerCase());
+  const unchanged = new Set(kept);
+  // Only lines the edit removed or changed can have lost wording. Single quotes are left out:
+  // they double as apostrophes.
+  const quotes = before
+    .split("\n")
+    .filter((line) => !unchanged.has(line))
+    .flatMap((line) => line.match(/"[^"]+"|“[^”]+”/g) ?? []);
   return [...new Set(quotes)].filter((quote) => {
     const words = normalized(quote.slice(1, -1)).toLowerCase();
     return words !== "" && !entries.some((entry) => holdsWords(entry, words));
@@ -111,7 +117,7 @@ function droppedQuotes(before: string, after: string): string[] {
 
 /** Whether `words` appears in `text` as whole words, so "art" is not found in "partial". */
 function holdsWords(text: string, words: string): boolean {
-  const wordChar = (char = "") => /[\p{L}\p{N}]/u.test(char);
+  const wordChar = (char = "") => /[\p{L}\p{M}\p{N}]/u.test(char);
   for (let at = text.indexOf(words); at !== -1; at = text.indexOf(words, at + 1))
     if (!wordChar(text[at - 1]) && !wordChar(text[at + words.length])) return true;
   return false;
