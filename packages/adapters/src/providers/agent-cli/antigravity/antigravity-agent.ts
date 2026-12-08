@@ -31,10 +31,15 @@ export const antigravityAgent: AcpAgentDescriptor = {
   }),
   toolCallName: (toolServer, tool) => `${toolServer}_${tool}`,
   // The CLI names a call in its first update's title, prefixed with its MCP server's name.
-  reportedToolName: (update) =>
-    typeof update.name === "string"
-      ? update.name
-      : update.sessionUpdate === "tool_call" && typeof update.title === "string"
-        ? update.title
-        : undefined,
+  // Newer versions also put "mcp_" before a client's server name and older ones do not; the
+  // CLI updates itself, so accept both.
+  reportedToolName: (update) => {
+    const name =
+      typeof update.name === "string"
+        ? update.name
+        : update.sessionUpdate === "tool_call" && typeof update.title === "string"
+          ? update.title
+          : undefined;
+    return name?.replace(/^mcp_/, "");
+  },
 };
