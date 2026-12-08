@@ -15,12 +15,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Helper scripts that Rakazo runs inside Linux computers start Python in isolated mode (`-I`), so files placed in the computer's workspace cannot take them over.
 - Approval cards for site-sending calls (`paid_request`) show the request headers too, and batch arguments that cannot be parsed are shown as written, with secrets redacted.
 - Text sanitization keeps removing direction-changing characters from name and title fields when another key in the same object needs repair.
-- Bots can no longer read or edit the memory archive, which is for people only.
+- Bots can no longer edit the memory archive through `remember`.
 
 ### Added
 
 - A bot in a shared Space can keep a private chat for each member (**Conversations → Private per member**). Each member gets their own chat, memory and computer with the bot, can reach it from their own chat apps, and can export and import their private chats and memory with their account. The bot can suggest team know-how from a private chat, which the bot's creator or a Space owner approves before it reaches every member's chat. See [Spaces](docs/spaces.md).
 - Space owners can lock one model for every bot, stop members from creating bots, and limit which apps, MCP servers and capabilities the Space may use.
+- Bots can look up ended memory entries in the memory archive (`read_memory_archive`) when you ask about past arrangements. The archive stays out of the bot's everyday memory.
 - A personal remote MCP server can have several accounts (such as Personal and Work) from its menu (**Add account**).
 - Settings → Usage on web and desktop, and Account on mobile, show the remaining allowance and reset times of connected ChatGPT and Claude subscriptions, with a refresh button per connection.
 - Text a bot over iMessage, RCS, SMS or WhatsApp through Linq, with one-tap links on phones and a QR code on web and desktop for linking. Off until a deployment configures it. See [Linq messaging](docs/linq-messaging.md).
@@ -36,6 +37,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Cloud computers stop sooner after routine runs, background commands and paused Spaces, and stopped computers are no longer woken just to list their folders.
 - Tool-discovery calls, such as searching for available tools, no longer ask for approval.
 - Asking a bot to create several bots at once creates all of them.
+- **Connect** next to Slack in Messaging settings lists your bots from every Space you belong to, each labeled with its Space.
 
 ### Fixed
 
