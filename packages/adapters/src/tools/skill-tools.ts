@@ -49,7 +49,7 @@ const MAX_SKILL_CONTENT_CHARS = 100_000;
 const MAX_SKILL_NAME_CHARS = 80;
 const MAX_SKILL_DESCRIPTION_CHARS = 2000;
 /** Keeps one batch inside the interactive-transaction timeout. */
-const MAX_SKILL_OPERATIONS = 25;
+export const MAX_SKILL_OPERATIONS = 25;
 
 export type SkillOwner = {
   spaceId: string;
@@ -430,8 +430,7 @@ export async function skillCreateFromTool(
   // A name read from SKILL.md frontmatter is checked like one passed as an argument.
   const invalidFields = rejectInvalidSkillFields(name, description);
   if (invalidFields) return { error: invalidFields };
-  // The saved document carries the category that later reads and listings report, whether it
-  // came in the argument or in the frontmatter.
+  // The saved document carries the category later reads report, from argument or frontmatter.
   const savedCategory = skillCategory(content);
 
   const existing = await findPersonalSkillName(prisma, owner, name);
@@ -578,8 +577,7 @@ async function skillUpdateInTransaction(
     });
     if (updated.count !== 1) return null;
     if (!renamed) return [];
-    // The owner's routines in the other spaces the skill is available in sit outside this run's
-    // space, so read them by owner as the settings screen does.
+    // Routines in other spaces sit outside this run's space, so read them by owner.
     return runAsSystemInTransaction(
       tx,
       "owner's routines in the spaces a renamed skill is available in",
@@ -751,6 +749,9 @@ function parseSkillOperation(raw: unknown): SkillManageOperation | { error: stri
       }
       if (record.category != null && typeof record.category !== "string") {
         return { error: "category must be text." };
+      }
+      if (record.file_path != null || record.file_content != null) {
+        return { error: "create takes the main document; add files with write_file." };
       }
       const content = optionalText(record.content) ?? "";
       if (!content.trim()) return { error: "create needs full SKILL.md content." };
@@ -973,8 +974,7 @@ export async function skillManageFromTool(
   const changedSpaces = new Set<string>();
   try {
     const result = await prisma.$transaction(async (tx) => {
-      // Settings renames take this lock before the skill row; take it first here too, so a
-      // batch that edits files and then renames cannot invert that order.
+      // Settings renames take this lock before the row; take it first here too.
       await lockOwner(tx, owner.userId, "names:skill");
       const results: Array<Record<string, unknown>> = [];
       for (const [index, operation] of parsed.entries()) {

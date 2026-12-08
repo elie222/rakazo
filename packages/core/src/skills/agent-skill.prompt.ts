@@ -55,3 +55,8 @@ export function formatForcedSkillPrompt(name: string, content: string, rest?: st
   if (trailing) parts.push("", trailing);
   return parts.join("\n");
 }
+
+/** Tells the model how to page the catalog when a page is not the whole list. */
+export function skillListPageHint(start: number, end: number, total: number): string {
+  return `Showing ${start + 1}-${end} of ${total} skills. Call skills_list again with offset ${end} for more.`;
+}

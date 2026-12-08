@@ -1,7 +1,7 @@
 import type { Prisma } from "@rakazo/db";
 import { refusal } from "../runs/turn/tool-refusal.js";
 import type { SkillOwner } from "./skill-tools.js";
-import { findOwnedSkillRow } from "./skill-tools.js";
+import { findOwnedSkillRow, MAX_SKILL_OPERATIONS } from "./skill-tools.js";
 
 /**
  * Binds each operation to the skill it names now, so an approval answered after a rename or a
@@ -13,6 +13,9 @@ async function bindSkillManageOperations(
   operations: unknown,
 ): Promise<{ operations: unknown } | { error: string }> {
   if (!Array.isArray(operations)) return { operations };
+  // Refuse an oversized batch before a lookup per operation, and before any approval card.
+  if (operations.length > MAX_SKILL_OPERATIONS)
+    return { error: `Use at most ${MAX_SKILL_OPERATIONS} operations per call.` };
   const bound: unknown[] = [];
   // A later operation may add files to a skill this batch creates, which has no id yet.
   const created = new Set<string>();

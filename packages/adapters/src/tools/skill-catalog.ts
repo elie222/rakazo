@@ -1,4 +1,4 @@
-import { MAX_SKILL_CATALOG_ENTRIES } from "@rakazo/core";
+import { MAX_SKILL_CATALOG_ENTRIES, skillListPageHint } from "@rakazo/core";
 import type { Prisma } from "@rakazo/db";
 import type { SkillOwner } from "./skill-tools.js";
 import { listAgentSkillRecords } from "./skill-tools.js";
@@ -45,7 +45,7 @@ export async function skillsListFromTool(
     skills,
     ...(next < matched.length
       ? {
-          hint: `Showing ${start + 1}-${next} of ${matched.length} skills. Call skills_list again with offset ${next} for more.`,
+          hint: skillListPageHint(start, next, matched.length),
         }
       : {}),
   };
