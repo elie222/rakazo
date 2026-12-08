@@ -44,6 +44,7 @@ import { native, useMobileTokens } from "../lib/native/native";
 import { iosAtLeast } from "../lib/native/native-controls";
 import { rpcQuery, useSave } from "../lib/query/query";
 import { useScreenQuery } from "../lib/query/screen-query";
+import type { RoutineWebTrigger } from "../lib/routines/routine";
 import { deviceTimeZone, routineTriggerRows, routineWebTriggers } from "../lib/routines/routine";
 import type { MobileRoutineDraft } from "../lib/routines/routine-draft";
 import {
@@ -496,6 +497,24 @@ function RoutineEditor({
       : []),
     ...(kept.webhookEnabled ? [] : [{ key: "webhook", label: t`Webhook` }]),
   ];
+  function removeWebTrigger(trigger: { key: RoutineWebTrigger; label: string }) {
+    const remove = () =>
+      update(
+        trigger.key === "webhookEnabled" || trigger.key === "githubEnabled"
+          ? { [trigger.key]: false }
+          : { [trigger.key]: null },
+      );
+    // The server drops a chat filter with its chat app, so say so before the trigger widens.
+    if (trigger.key !== "messageProvider" || !source?.eventFilters.chat) return remove();
+    Alert.alert(
+      t`Remove ${ph({ name: trigger.label })}?`,
+      t`This also removes its message filter.`,
+      [
+        { text: t`Cancel`, style: "cancel" },
+        { text: t`Remove`, style: "destructive", onPress: remove },
+      ],
+    );
+  }
   function addTrigger(key: string) {
     if (key === "schedule") update({ schedules: [...draft.schedules, defaultCronPreset()] });
     // A bot that outside events start never gets the owner's computer.
@@ -619,13 +638,7 @@ function RoutineEditor({
                       destructive: true,
                     },
                   ]}
-                  onChange={() =>
-                    update(
-                      trigger.key === "webhookEnabled" || trigger.key === "githubEnabled"
-                        ? { [trigger.key]: false }
-                        : { [trigger.key]: null },
-                    )
-                  }
+                  onChange={() => removeWebTrigger(trigger)}
                 >
                   <SettingsRow
                     title={trigger.label}

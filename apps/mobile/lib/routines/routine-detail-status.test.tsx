@@ -49,8 +49,10 @@ vi.mock("./routine", () => ({
     "Every day at 9:00 AM",
     ...(routine.webhookEnabled ? ["Webhook"] : []),
   ],
-  routineWebTriggers: (routine: { webhookEnabled?: boolean }) =>
-    routine.webhookEnabled ? [{ key: "webhookEnabled", label: "Webhook" }] : [],
+  routineWebTriggers: (routine: { webhookEnabled?: boolean; messageProvider?: string | null }) => [
+    ...(routine.webhookEnabled ? [{ key: "webhookEnabled", label: "Webhook" }] : []),
+    ...(routine.messageProvider ? [{ key: "messageProvider", label: "Chat" }] : []),
+  ],
 }));
 vi.mock("../../components/settings/settings-group", () => ({
   SettingsGroup: ({ children, footer }: { children?: ReactNode; footer?: string }) =>
@@ -237,6 +239,33 @@ it("adds a webhook, makes the bot's key on save, then saves the trigger", async 
     "bot-1",
     { update: { routineId: "routine-1", webhookEnabled: true } },
     { addsWebhook: true },
+  );
+});
+
+it("confirms before removing a chat app whose message filter would go with it", async () => {
+  const chatted = {
+    ...routine,
+    messageProvider: "slack",
+    eventFilters: { chat: { contains: ["invoice"] } },
+  };
+  state.useBotRoutines.mockReturnValue({ routines: [chatted] });
+  state.saveBotRoutine.mockImplementation(async () => chatted);
+  await press("Edit routine");
+  await press("Remove Chat");
+  expect(container.textContent).toContain("Remove Chat");
+  const [title, , buttons] = state.alert.mock.calls.at(-1) as [
+    string,
+    string,
+    Array<{ text: string; onPress?: () => void }>,
+  ];
+  expect(title).toBe("Remove Chat?");
+  await act(async () => buttons.find((button) => button.text === "Remove")?.onPress?.());
+  expect(container.textContent).not.toContain("Remove Chat");
+  await press("Save");
+  expect(state.saveBotRoutine).toHaveBeenCalledWith(
+    "bot-1",
+    { update: { routineId: "routine-1", messageProvider: null } },
+    { addsWebhook: false },
   );
 });
 
