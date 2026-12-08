@@ -100,14 +100,15 @@ function secretAskToolSurface() {
                 name: { type: "string" },
                 origin: {
                   type: "string",
-                  description: "The site's address, such as https://www.example.com.",
+                  description:
+                    "Required unless auth is command, card or contact. Logins require HTTPS.",
                 },
                 auth: {
                   type: "object",
                   properties: {
                     type: { type: "string", enum: BOT_SECRET_AUTH_TYPES },
-                    name: { type: "string", description: "Header name, for header." },
-                    username: { type: "string", description: "For basic." },
+                    name: { type: "string", description: "Header name, required for header." },
+                    username: { type: "string", description: "Required for basic." },
                   },
                   required: ["type"],
                 },

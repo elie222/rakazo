@@ -56,14 +56,14 @@ describe("request_secret parameters", () => {
     expect(Object.keys(credential).sort()).toEqual(["auth", "name", "origin"]);
   });
 
-  it("tells the model what origin is for, since a command variable leaves it optional", () => {
+  it("tells the model which credential kinds can omit the origin", () => {
     const credentialBranch = oneOfBranches(requestSecretSchema()).find((branch) =>
       (branch.required ?? []).includes("credential"),
     );
     const origin = credentialBranch?.properties?.credential?.properties?.origin as
       | { description?: string }
       | undefined;
-    expect(origin?.description).toBeTruthy();
+    expect(origin?.description).toContain("Required unless auth is command, card or contact");
   });
 
   it("exposes connectionId on the mutually exclusive alternative branch", () => {
