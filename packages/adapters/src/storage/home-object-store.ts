@@ -914,6 +914,7 @@ export function homeStorageSweeper(home: AgentHomeStore): (() => Promise<void>) 
   if (!(home instanceof LocalAgentHomeStore)) return undefined;
   const objectStore = unwrapObjectAgentHomeStore(home);
   let lastCache: number | undefined;
+  let lastDisks: number | undefined;
   let lastObjects: number | undefined;
   return async () => {
     const now = Date.now();
@@ -927,19 +928,31 @@ export function homeStorageSweeper(home: AgentHomeStore): (() => Promise<void>) 
           "home.cache.evicted": cached,
         });
     }
-    if (!objectStore && !(home instanceof RemoteDiskAgentHomeStore)) return;
-    if (lastObjects !== undefined && now - lastObjects < SWEEP_INTERVAL_MS) return;
-    lastObjects = now;
-    if (home instanceof RemoteDiskAgentHomeStore) {
-      const removedDisks = await home.sweep(now);
-      if (removedDisks)
-        getLogger().info("home.storage.swept", { "home.disks.removed": removedDisks });
+    let firstError: unknown;
+    if (
+      home instanceof RemoteDiskAgentHomeStore &&
+      (lastDisks === undefined || now - lastDisks >= SWEEP_INTERVAL_MS)
+    ) {
+      try {
+        const removedDisks = await home.sweep(now);
+        lastDisks = now;
+        if (removedDisks)
+          getLogger().info("home.storage.swept", { "home.disks.removed": removedDisks });
+      } catch (error) {
+        firstError = error;
+      }
     }
-    if (objectStore) {
-      const removedObjects = await objectStore.sweep(now);
-      if (removedObjects)
-        getLogger().info("home.storage.swept", { "home.objects.removed": removedObjects });
+    if (objectStore && (lastObjects === undefined || now - lastObjects >= SWEEP_INTERVAL_MS)) {
+      try {
+        const removedObjects = await objectStore.sweep(now);
+        lastObjects = now;
+        if (removedObjects)
+          getLogger().info("home.storage.swept", { "home.objects.removed": removedObjects });
+      } catch (error) {
+        firstError ??= error;
+      }
     }
+    if (firstError !== undefined) throw firstError;
   };
 }
 

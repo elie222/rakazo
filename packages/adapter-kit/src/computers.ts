@@ -61,6 +61,8 @@ export type WorkspaceDirectoryRequest =
 export interface CommandRequest {
   argv: string[];
   cwd?: string;
+  /** Run outside the workspace mount (for mount/unmount maintenance) so provider wrappers do not hold it busy. */
+  outsideWorkspace?: boolean;
   env?: Record<string, string>;
   /** Remove these variables after all environment overlays, including inherited values. */
   unsetEnv?: string[];

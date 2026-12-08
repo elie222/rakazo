@@ -21,7 +21,7 @@ import { COMPUTER_ALLOWANCE_USED_ERROR } from "@rakazo/contracts";
 import { RELEASED_CONTROL, stoppedComputer, withAbort } from "@rakazo/core";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
 import { createGroupRepos, recordComputerRunEnd, recordComputerRunSeen } from "@rakazo/db";
-import { bestEffort, getLogger } from "@rakazo/logging";
+import { getLogger } from "@rakazo/logging";
 import { activeCodingAgent } from "../cloud-agents/coding-agent-activity.js";
 import { HomeSaveConflictError } from "../storage/home-object-store.js";
 import { RemoteDiskAgentHomeStore } from "../storage/home-remote-disk.js";
@@ -781,9 +781,12 @@ async function suspendStoppedComputer(
   if (!(await deps.sandbox.isStopped(ref, ctx).catch(() => false))) return false;
   if (await changedSinceSave(deps.prisma, computer, savedAt)) return false;
   const remoteDiskHome = deps.home instanceof RemoteDiskAgentHomeStore ? deps.home : undefined;
-  const tokenToRevoke = remoteDiskHome
-    ? ((await remoteDiskHome.loadDisk(computer.homeKey))?.mountTokenId ?? undefined)
-    : undefined;
+  // A provider-stopped VM that still holds an active remote-disk mount token never ran
+  // `archil unmount`; skip the fast path so idle stop wakes it, flushes buffered writes,
+  // unmounts cleanly, and revokes the token.
+  if (remoteDiskHome && (await remoteDiskHome.loadDisk(computer.homeKey))?.mountTokenId) {
+    return false;
+  }
   const suspended = await deps.prisma.computer.updateMany({
     where: {
       id: computer.id,
@@ -800,12 +803,6 @@ async function suspendStoppedComputer(
     },
   });
   if (suspended.count !== 1) return false;
-  if (remoteDiskHome && tokenToRevoke) {
-    await bestEffort(
-      "revoke remote disk mount token on provider stop",
-      remoteDiskHome.revokeActiveMountToken(computer.homeKey, ctx, tokenToRevoke),
-    );
-  }
   await recordComputerRunEnd(deps.prisma, computer, "gone");
   await endTeachingWithLease(deps, computer.spaceId, computer.controlLeaseId);
   getLogger().info("computer.suspended", {

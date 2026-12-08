@@ -364,11 +364,21 @@ describe("RemoteDiskAgentHomeStore", () => {
 
     expect(await store.readFile("home-1", "bots/bot-a/a.txt", ctx())).toBe("hello");
 
+    // Files inside CACHEDIR.TAG subdirectories (omitted by workspace exports) are preserved.
+    await store.writeFile(
+      "home-1",
+      "my-cache/CACHEDIR.TAG",
+      "Signature: 8a477f597d28d172789f06886806bc55",
+      ctx(),
+    );
+    await store.writeFile("home-1", "my-cache/data.bin", "keep-cache", ctx());
+
     const staging2 = await makeTempDir();
     await writeFile(path.join(staging2, "keep.txt"), "v2");
     await store.commit("home-1", staging2, ctx());
 
     expect(await store.readFile("home-1", "keep.txt", ctx())).toBe("v2");
+    expect(await store.readFile("home-1", "my-cache/data.bin", ctx())).toBe("keep-cache");
     expect(
       await store.readStoppedFile("home-1", "bots/bot-a/a.txt", ctx(), { maxBytes: 100 }),
     ).toBeUndefined();

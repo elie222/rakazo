@@ -61,6 +61,8 @@ export async function readStoppedRunFile(ctx: RunContext, storedPath: string, ma
     select: {
       homeKey: true,
       homeDiskId: true,
+      homeDiskMountTokenId: true,
+      controlHolder: true,
       kind: true,
       providerRef: true,
       screenGeneration: true,
@@ -74,6 +76,42 @@ export async function readStoppedRunFile(ctx: RunContext, storedPath: string, ma
   // keep using the provider's stopped snapshot (e.g. Boat) without waking the VM.
   const useRemoteDisk = Boolean(remoteDiskHome && suspended.homeDiskId);
   if (!useRemoteDisk && !suspended.providerRef) return undefined;
+  if (useRemoteDisk) {
+    // An active mount token means the VM never cleanly unmounted, so the remote disk may miss
+    // buffered writes. Fall back to waking the VM instead of serving stale data.
+    if (suspended.homeDiskMountTokenId) return undefined;
+    // On a provider that keeps its own disk (e.g. Boat), an unmounted fallback guest may have
+    // suspended after a skipped checkpoint with newer files on Boat than on the remote disk.
+    if (suspended.providerRef && canReadProviderSnapshot) {
+      if (!suspended.homeRevisionAt || suspended.homeRevision === "empty") return undefined;
+      if (suspended.controlHolder === "user") return undefined;
+      const computerBots = await deps.prisma.bot.findMany({
+        where: { computerId: stored.id },
+        select: { id: true },
+      });
+      const botIds = computerBots.map((entry) => entry.id);
+      const [newerRun, newerTakeover] = await Promise.all([
+        deps.prisma.run.findFirst({
+          where: {
+            id: { not: run.id },
+            botId: { in: botIds },
+            updatedAt: { gt: suspended.homeRevisionAt },
+          },
+          select: { id: true },
+        }),
+        deps.prisma.event.findFirst({
+          where: {
+            spaceId: run.spaceId,
+            createdAt: { gt: suspended.homeRevisionAt },
+            type: "computer.takeover.granted",
+            botId: { in: botIds },
+          },
+          select: { id: true },
+        }),
+      ]);
+      if (newerRun || newerTakeover) return undefined;
+    }
+  }
 
   const result = await getLogger().withContext({ "computer.id": stored.id }, () =>
     bestEffort(

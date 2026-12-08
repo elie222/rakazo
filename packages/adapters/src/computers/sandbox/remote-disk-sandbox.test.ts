@@ -174,6 +174,11 @@ function makeInnerSandbox(options: {
       executed.push(request);
       const script = request.argv[3] ?? "";
       const arg = request.argv[5] ?? "";
+      if (script === "pwd -P") {
+        yield { type: "stdout", data: "/home/user/rakazo-home\n" };
+        yield { type: "exit", code: 0 };
+        return;
+      }
       if (arg === "CHECK_MOUNTED") {
         if (options.failProbe) throw new Error("probe timed out");
         yield { type: "exit", code: isMounted ? 0 : 1 };
@@ -288,6 +293,8 @@ describe("RemoteDiskSandbox", () => {
     const boatToken = disk.issued[0]!.tokenId;
     const mountCall = boat.executed.find((req) => req.argv[5]?.startsWith("MOUNT_DISK="));
     expect(mountCall?.env).toEqual({ ARCHIL_MOUNT_TOKEN: `secret-${boatToken}` });
+    expect(mountCall?.outsideWorkspace).toBe(true);
+    expect(mountCall?.argv[6]).toBe("/home/user/rakazo-home");
 
     // Reconnect while mounted and token tracked skips remounting.
     await boatWrapped.prepare(boatRef, ctx());
@@ -303,6 +310,9 @@ describe("RemoteDiskSandbox", () => {
     await boatWrapped.stop(boatRef, ctx());
     expect(boat.getMounted()).toBe(false);
     expect(boat.stop).toHaveBeenCalledTimes(1);
+    const unmountCall = boat.executed.find((req) => req.argv[5] === "UNMOUNT_DISK");
+    expect(unmountCall?.outsideWorkspace).toBe(true);
+    expect(unmountCall?.argv[6]).toBe("/home/user/rakazo-home");
     expect(disk.revoked).toContainEqual({ diskId: "dsk-1", tokenId: boatToken });
     expect(records.rows.get("home-1")?.mountTokenId).toBeNull();
 
@@ -404,6 +414,19 @@ describe("RemoteDiskSandbox", () => {
     await wrappedBusy.prepare(ref, ctx());
     await expect(wrappedBusy.destroy(ref, ctx())).rejects.toThrow("device is busy");
     expect(busy.destroy).not.toHaveBeenCalled();
+
+    // Failing to detach a stale mount without a tracked token aborts prepare instead of recording
+    // a fresh token over the stale mount.
+    const staleBusy = makeInnerSandbox({ kind: "boat", mounted: true, failUnmount: true });
+    const wrappedStaleBusy = new RemoteDiskSandbox(staleBusy.inner, home);
+    const staleRef: ComputerRef = {
+      id: "c2",
+      botId: "home-stale",
+      kind: "boat",
+      providerRef: "sbx-stale",
+    };
+    await expect(wrappedStaleBusy.prepare(staleRef, ctx())).rejects.toThrow("device is busy");
+    expect(await home.loadDisk("home-stale")).toBeUndefined();
 
     // Forced destroy (recovery/deletion) still destroys a wedged VM and revokes its token.
     const wedged = makeInnerSandbox({ kind: "boat", mounted: true, failProbe: true });

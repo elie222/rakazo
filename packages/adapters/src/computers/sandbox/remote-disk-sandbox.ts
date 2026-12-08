@@ -36,9 +36,22 @@ const CHECK_WORKSPACE_HAS_FILES = [
   'find "$workspace" -mindepth 1 -not -path "$workspace/.browser-profiles" -not -path "$workspace/.browser-profiles/*" -type f -print -quit | grep -q .',
 ].join("\n");
 
+const RESOLVE_WORKSPACE_PATH = "pwd -P";
+
 /**
- * Runs a mount/unmount/probe script from `/` after capturing the sandbox's workspace path from
- * `pwd -P`, so the shell's own working directory never holds the mountpoint open with `EBUSY`.
+ * Runs a mount/unmount script from `/` with an explicit resolved workspace path (and
+ * `outsideWorkspace: true`) so neither the shell nor any provider command wrapper holds the
+ * workspace mountpoint open with `EBUSY`.
+ */
+const RUN_OUTSIDE_FOR_WORKSPACE = [
+  'script="$1"',
+  'workspace="$2"',
+  "cd /",
+  'exec bash -eu -c "$script" bash "$workspace"',
+].join("\n");
+
+/**
+ * Runs a read-only probe script from `/` after capturing the sandbox's workspace path from `pwd -P`.
  */
 const RUN_FROM_ROOT_FOR_WORKSPACE = [
   'workspace="$(pwd -P)"',
@@ -103,11 +116,12 @@ const RELEASE_WORKSPACE_HOLDERS_PY = [
 
 /**
  * Quiesces Chromium profiles, terminates any stray workspace holders, and runs the provider's
- * clean unmount script from `/` so writes flush and delegations check in cleanly.
+ * clean unmount script from `/` with `outsideWorkspace: true` so provider command wrappers never
+ * hold the mountpoint busy and writes flush cleanly.
  */
 const QUIESCE_WORKSPACE_BROWSERS_AND_UNMOUNT = [
-  'workspace="$(pwd -P)"',
   'script="$1"',
+  'workspace="$2"',
   "cd /",
   `workspace="$workspace" bash -c ${shellQuote(
     quiesceBrowserProfilesCommand({
@@ -217,9 +231,10 @@ export class RemoteDiskSandbox implements SandboxProvider {
     }
 
     // If a stale mount survived without a tracked token (e.g. VM paused without unmounting),
-    // detach it cleanly before mounting with a fresh per-session credential.
+    // detach it cleanly before mounting with a fresh per-session credential; fail closed if
+    // detaching fails so a new token is never recorded over a stale revoked mount.
     if (alreadyMounted) {
-      await this.unmountWorkspace(computer, context, true);
+      await this.unmountWorkspace(computer, context, false);
     }
 
     await this.mountDisk(computer, existing?.diskId, context, { allowFallback: true });
@@ -494,6 +509,7 @@ export class RemoteDiskSandbox implements SandboxProvider {
       );
     }
 
+    const workspacePath = await this.resolveWorkspacePath(computer, context);
     const diskId = knownDiskId ?? (await this.home.ensureDisk(computer.botId, context));
     const sessionId = `${computer.kind}-${computer.providerRef || randomUUID().slice(0, 8)}`;
     const mount = await this.home.issueMount(computer.botId, diskId, sessionId, context);
@@ -501,11 +517,12 @@ export class RemoteDiskSandbox implements SandboxProvider {
     try {
       const result = await this.runScript(
         computer,
-        RUN_FROM_ROOT_FOR_WORKSPACE,
-        [mount.mountScript],
+        RUN_OUTSIDE_FOR_WORKSPACE,
+        [mount.mountScript, workspacePath],
         mount.env,
         MOUNT_TIMEOUT_MS,
         context,
+        true,
       );
       if (result.exitCode !== 0) {
         throw new Error(
@@ -590,6 +607,27 @@ export class RemoteDiskSandbox implements SandboxProvider {
     );
   }
 
+  private async resolveWorkspacePath(
+    computer: ComputerRef,
+    context: AdapterContext,
+  ): Promise<string> {
+    const result = await this.runScript(
+      computer,
+      RESOLVE_WORKSPACE_PATH,
+      [],
+      undefined,
+      PROBE_TIMEOUT_MS,
+      context,
+    );
+    const resolved = result.stdout.trim();
+    if (result.exitCode !== 0 || !resolved.startsWith("/")) {
+      throw new Error(
+        result.stderr.trim() || `failed to resolve workspace path (exit ${result.exitCode})`,
+      );
+    }
+    return resolved;
+  }
+
   private async unmountWorkspace(
     computer: ComputerRef,
     context: AdapterContext,
@@ -597,13 +635,15 @@ export class RemoteDiskSandbox implements SandboxProvider {
   ): Promise<void> {
     const unmountScript = this.home.diskProvider.unmountScript();
     try {
+      const workspacePath = await this.resolveWorkspacePath(computer, context);
       const result = await this.runScript(
         computer,
         QUIESCE_WORKSPACE_BROWSERS_AND_UNMOUNT,
-        [unmountScript],
+        [unmountScript, workspacePath],
         undefined,
         UNMOUNT_TIMEOUT_MS,
         context,
+        true,
       );
       if (result.exitCode !== 0 && !ignoreErrors) {
         throw new Error(
@@ -623,6 +663,7 @@ export class RemoteDiskSandbox implements SandboxProvider {
     env: Record<string, string> | undefined,
     timeoutMs: number,
     context: AdapterContext,
+    outsideWorkspace = false,
   ): Promise<{ exitCode: number; stdout: string; stderr: string }> {
     let exitCode = 1;
     let stdout = "";
@@ -631,7 +672,7 @@ export class RemoteDiskSandbox implements SandboxProvider {
       computer,
       {
         argv: ["bash", "-eu", "-c", script, "bash", ...args],
-        cwd: ".",
+        ...(outsideWorkspace ? { outsideWorkspace: true } : { cwd: "." }),
         ...(env ? { env } : {}),
         timeoutMs,
       },

@@ -53,6 +53,10 @@ export interface RemoteDiskHomeRecords {
   clearMountToken(homeKey: string, tokenId: string): Promise<void>;
   /** Returns the subset of `diskIds` still referenced by a Computer row. */
   ownedDiskIds(diskIds: readonly string[]): Promise<Set<string>>;
+  /** Lists stopped/suspended computers that still hold an unrevoked mount token for `provider`. */
+  staleMountTokens?(
+    provider: string,
+  ): Promise<Array<{ homeKey: string; diskId: string; tokenId: string }>>;
 }
 
 export class PrismaRemoteDiskHomeRecords implements RemoteDiskHomeRecords {
@@ -164,6 +168,32 @@ export class PrismaRemoteDiskHomeRecords implements RemoteDiskHomeRecords {
       }
     }
     return owned;
+  }
+
+  async staleMountTokens(
+    provider: string,
+  ): Promise<Array<{ homeKey: string; diskId: string; tokenId: string }>> {
+    const rows = await runAsSystem("find stale computer remote disk mount tokens", () =>
+      this.prisma.computer.findMany({
+        where: {
+          state: { in: ["stopped", "suspended"] },
+          homeDiskProvider: provider,
+          homeDiskId: { not: null },
+          homeDiskMountTokenId: { not: null },
+        },
+        select: { homeKey: true, homeDiskId: true, homeDiskMountTokenId: true },
+        take: SWEEP_LOOKUP_BATCH,
+      }),
+    );
+    return rows
+      .filter((row): row is { homeKey: string; homeDiskId: string; homeDiskMountTokenId: string } =>
+        Boolean(row.homeDiskId && row.homeDiskMountTokenId),
+      )
+      .map((row) => ({
+        homeKey: row.homeKey,
+        diskId: row.homeDiskId,
+        tokenId: row.homeDiskMountTokenId,
+      }));
   }
 }
 
@@ -398,8 +428,14 @@ export class RemoteDiskAgentHomeStore extends LocalAgentHomeStore {
       if (hasError) throw firstError;
 
       const existing = await this.diskProvider.listAllFilePaths(diskId, "", context);
+      const cacheDirPrefixes = existing
+        .filter((key) => key.endsWith("/CACHEDIR.TAG"))
+        .map((key) => key.slice(0, key.length - "CACHEDIR.TAG".length));
       const stale = existing.filter(
-        (key) => !desired.has(key) && !shouldSkipPortableWorkspaceFile(key),
+        (key) =>
+          !desired.has(key) &&
+          !shouldSkipPortableWorkspaceFile(key) &&
+          !cacheDirPrefixes.some((prefix) => key.startsWith(prefix)),
       );
       if (stale.length) {
         await this.diskProvider.deleteFiles(diskId, stale, context);
@@ -499,8 +535,21 @@ export class RemoteDiskAgentHomeStore extends LocalAgentHomeStore {
     await super.remove(botId);
   }
 
-  /** Deletes orphaned Rakazo-owned remote disks whose computer row is gone and past grace age. */
+  /**
+   * Retries revoking any stale mount tokens left on stopped/suspended computers after transient
+   * errors, then deletes orphaned Rakazo-owned remote disks past grace age.
+   */
   async sweep(now = Date.now(), context: AdapterContext = defaultContext()): Promise<number> {
+    if (this.records.staleMountTokens) {
+      const staleTokens = await this.records.staleMountTokens(this.providerId);
+      for (const entry of staleTokens) {
+        context.signal.throwIfAborted();
+        await bestEffort(
+          "retry revoking stale remote disk mount token",
+          this.revokeActiveMountToken(entry.homeKey, context, entry.tokenId),
+        );
+      }
+    }
     if (!this.diskProvider.listOwnedDiskIds) return 0;
     const candidates: string[] = [];
     for await (const entry of this.diskProvider.listOwnedDiskIds(context)) {
