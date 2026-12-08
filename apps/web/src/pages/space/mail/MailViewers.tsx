@@ -36,9 +36,11 @@ import {
   Tag,
   X,
 } from "lucide-react";
+import type { RefObject } from "react";
 import { useEffect, useState } from "react";
 import { IconTooltip } from "../../../components/IconTooltip";
 import { useSave } from "../../../lib/query/query";
+import { EmailBodyFrame } from "./EmailBodyFrame";
 
 export function formatMailTimestamp(iso: string): string {
   const date = new Date(iso);
@@ -82,15 +84,11 @@ export function ApprovalViewer({
     <div className="flex h-full flex-col">
       <header className="flex items-center justify-between gap-3 border-b border-border px-6 py-4">
         <div className="flex min-w-0 items-center gap-2">
-          <Button
-            variant="ghost"
-            size="icon"
-            className="md:hidden"
-            aria-label={t`Back`}
-            onClick={onBack}
-          >
-            <ArrowLeft className="size-4" />
-          </Button>
+          <IconTooltip label={t`Back (Esc)`}>
+            <Button variant="ghost" size="icon" aria-label={t`Back`} onClick={onBack}>
+              <ArrowLeft className="size-4" />
+            </Button>
+          </IconTooltip>
           <SectionHeading variant="heading" className="truncate">
             {approval.subject || t`(No subject)`}
           </SectionHeading>
@@ -139,8 +137,8 @@ export function ApprovalViewer({
               </p>
             ) : null}
           </div>
-          <div className="border-t border-border pt-4 text-body whitespace-pre-wrap text-foreground">
-            {approval.text}
+          <div className="border-t border-border pt-4">
+            <EmailBodyFrame text={approval.text} title={approval.subject || t`Email preview`} />
           </div>
         </div>
       </div>
@@ -158,6 +156,7 @@ export function ThreadViewer({
   onToggleRead,
   onUpdateLabels,
   onSent,
+  replyInputRef,
 }: {
   detail: MailThreadDetailDto;
   allLabels: readonly MailLabelDto[];
@@ -168,6 +167,7 @@ export function ThreadViewer({
   onToggleRead: (read: boolean, throughMessageId: string) => void;
   onUpdateLabels: (labelIds: string[]) => void;
   onSent: () => void;
+  replyInputRef?: RefObject<HTMLTextAreaElement | null>;
 }) {
   const { t } = useLingui();
   const [replyText, setReplyText] = useState("");
@@ -198,15 +198,11 @@ export function ThreadViewer({
     <div className="flex h-full flex-col">
       <header className="flex items-center justify-between gap-3 border-b border-border px-6 py-3.5">
         <div className="flex min-w-0 items-center gap-2">
-          <Button
-            variant="ghost"
-            size="icon"
-            className="md:hidden"
-            aria-label={t`Back`}
-            onClick={onBack}
-          >
-            <ArrowLeft className="size-4" />
-          </Button>
+          <IconTooltip label={t`Back (Esc)`}>
+            <Button variant="ghost" size="icon" aria-label={t`Back`} onClick={onBack}>
+              <ArrowLeft className="size-4" />
+            </Button>
+          </IconTooltip>
           <SectionHeading variant="heading" className="truncate">
             {detail.subject || t`(No subject)`}
           </SectionHeading>
@@ -330,7 +326,7 @@ export function ThreadViewer({
                 {formatMailTimestamp(message.receivedAt)}
               </span>
             </div>
-            <div className="text-body whitespace-pre-wrap text-foreground">{message.text}</div>
+            <EmailBodyFrame text={message.text} title={message.subject || t`Email message`} />
             {message.attachments.length > 0 ? (
               <div className="flex flex-wrap gap-1.5 pt-1">
                 {message.attachments.map((file, idx) => (
@@ -357,6 +353,7 @@ export function ThreadViewer({
         >
           <div className="space-y-2">
             <Textarea
+              ref={replyInputRef}
               rows={3}
               value={replyText}
               onChange={(event) => setReplyText(event.target.value)}
