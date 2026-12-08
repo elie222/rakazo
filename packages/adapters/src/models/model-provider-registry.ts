@@ -5,6 +5,7 @@ import type {
   ModelRoutingField,
   ThinkingLevel,
 } from "@rakazo/contracts";
+import { GOOGLE_KEY_AUTHENTICATION_ERROR, MODEL_KEY_REJECTED_ERROR } from "@rakazo/contracts";
 import { bestEffort } from "@rakazo/logging";
 import type { MediaModelList } from "../media/media-models.js";
 import {
@@ -52,7 +53,7 @@ export interface ModelProviderDefinition {
   keyCheck?: {
     url: string;
     headers(apiKey: string): Record<string, string>;
-    rejected(response: Response): Promise<boolean>;
+    rejection(response: Response): Promise<string | undefined>;
   };
   /** A connection needs host configuration beyond an API key. */
   requiresHostConfiguration?: true;
@@ -95,7 +96,7 @@ export interface ModelProviderDefinition {
 
 const bearer = (apiKey: string) => ({ Authorization: `Bearer ${apiKey}` });
 const unauthorized = async (response: Response) =>
-  response.status === 401 || response.status === 403;
+  response.status === 401 || response.status === 403 ? MODEL_KEY_REJECTED_ERROR : undefined;
 
 const openAIImages: MediaModelList = {
   defaultModel: OPENAI_IMAGE_MODELS[0]!,
@@ -154,7 +155,7 @@ export const modelProviders = {
     keyCheck: {
       url: "https://openrouter.ai/api/v1/key",
       headers: bearer,
-      rejected: unauthorized,
+      rejection: unauthorized,
     },
     deployment: { keyEnv: "OPENROUTER_API_KEY", defaultModel: "anthropic/claude-haiku-5.5" },
     dataRetentionControl: true,
@@ -191,9 +192,7 @@ export const modelProviders = {
     keyCheck: {
       url: "https://generativelanguage.googleapis.com/v1beta/models",
       headers: (apiKey) => ({ "x-goog-api-key": apiKey }),
-      // Invalid keys come back as HTTP 400 with a structured ErrorInfo reason.
-      rejected: (response) =>
-        response.status === 400 ? googleKeyWasRejected(response) : unauthorized(response),
+      rejection: googleKeyRejection,
     },
   },
   "google-vertex": {
@@ -226,7 +225,7 @@ export const modelProviders = {
     },
   },
   deepseek: {
-    keyCheck: { url: "https://api.deepseek.com/models", headers: bearer, rejected: unauthorized },
+    keyCheck: { url: "https://api.deepseek.com/models", headers: bearer, rejection: unauthorized },
     deployment: { keyEnv: "DEEPSEEK_API_KEY", defaultModel: "deepseek-flash" },
   },
   "cloudflare-workers-ai": { recommendedModel: "@cf/openai/gpt-oss-20b" },
@@ -253,7 +252,20 @@ export function modelProviderDefinition(id: string): ModelProviderDefinition | u
     : undefined;
 }
 
-async function googleKeyWasRejected(response: Response): Promise<boolean> {
+async function googleKeyRejection(response: Response): Promise<string | undefined> {
+  if (
+    response.status === 401 &&
+    (await googleErrorHasReason(response, "ACCESS_TOKEN_TYPE_UNSUPPORTED"))
+  ) {
+    return GOOGLE_KEY_AUTHENTICATION_ERROR;
+  }
+  if (response.status === 400 && (await googleErrorHasReason(response, "API_KEY_INVALID"))) {
+    return MODEL_KEY_REJECTED_ERROR;
+  }
+  return unauthorized(response);
+}
+
+async function googleErrorHasReason(response: Response, reason: string): Promise<boolean> {
   const reader = response.body?.getReader();
   if (!reader) return false;
   try {
@@ -271,7 +283,7 @@ async function googleKeyWasRejected(response: Response): Promise<boolean> {
     const body = JSON.parse(text) as { error?: { details?: Array<{ reason?: string }> } };
     return (
       Array.isArray(body.error?.details) &&
-      body.error.details.some((detail) => detail?.reason === "API_KEY_INVALID")
+      body.error.details.some((detail) => detail?.reason === reason)
     );
   } catch {
     return false;

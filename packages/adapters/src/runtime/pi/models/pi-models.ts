@@ -13,7 +13,6 @@ import {
   ConnectionSetupError,
   canonicalPiProviderId,
   DEFAULT_MODEL_CONTEXT_WINDOW,
-  MODEL_KEY_REJECTED_ERROR,
   trimEndChars,
 } from "@rakazo/contracts";
 import {
@@ -168,10 +167,10 @@ export async function verifyCatalogProviderApiKey(
     if (signal?.aborted) throw new ConnectionSetupError(KEY_CHECK_CANCELLED);
     return;
   }
-  const rejected = await check.rejected(response);
+  const rejection = await check.rejection(response);
   void response.body?.cancel().catch(() => undefined);
-  if (rejected) {
-    throw new ConnectionSetupError(MODEL_KEY_REJECTED_ERROR);
+  if (rejection) {
+    throw new ConnectionSetupError(rejection);
   }
   if (signal?.aborted) throw new ConnectionSetupError(KEY_CHECK_CANCELLED);
 }
