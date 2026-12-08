@@ -143,6 +143,14 @@ async function findArtifactMessages(
   if (artifacts.length === 0) return new Map();
   const targetColumn =
     target === "bot" ? Prisma.sql`COALESCE(t."botId", t."memberBotId")` : Prisma.sql`t."groupId"`;
+  // The chat a bot hit opens is the one its mode shows the member, so the message must be there.
+  const shownChat =
+    target === "bot"
+      ? Prisma.sql`EXISTS (
+          SELECT 1 FROM bots b WHERE b.id = candidate."targetId"
+            AND ((t."botId" IS NOT NULL AND b."conversationMode" = 'shared')
+              OR (t."memberUserId" = ${actor.userId} AND b."conversationMode" = 'private')))`
+      : Prisma.sql`t."memberUserId" IS NULL`;
   const candidates = Prisma.join(
     artifacts.map(({ id, targetId }) => Prisma.sql`(${id}, ${targetId})`),
   );
@@ -156,7 +164,7 @@ async function findArtifactMessages(
         INNER JOIN threads t ON t.id = m."threadId"
         WHERE t."spaceId" = ${actor.spaceId}
           AND ${targetColumn} = candidate."targetId"
-          AND (t."memberUserId" IS NULL OR t."memberUserId" = ${actor.userId})
+          AND ${shownChat}
           AND m.blocks::text ILIKE ('%' || candidate."artifactId" || '%')
         ORDER BY m."createdAt" DESC
         LIMIT 1

@@ -6,7 +6,7 @@ import {
   updateScheduleFromTool,
 } from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
-import { callRequestClientNonce } from "@rakazo/core";
+import { callRequestClientNonce, messageBlockForArtifact } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import {
   asSystem,
@@ -17,12 +17,17 @@ import {
   createRepos,
   createThreadEvents,
   createThreadMessageInTransaction,
+  IsolationError,
   removeSpaceMember,
   runAsTenant,
 } from "@rakazo/db";
 import { MarkdownMemoryStore } from "@rakazo/memory";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { createOwnedArtifact } from "../content/artifacts.js";
+import {
+  createOwnedArtifact,
+  resolveGroupSendAttachments,
+  resolveSendAttachments,
+} from "../content/artifacts.js";
 import type { RouterDeps } from "../router.js";
 import { createRouter } from "../router.js";
 import { createRoutineTestRun, routineTestTarget } from "../routines/routines.js";
@@ -87,13 +92,18 @@ describe.skipIf(!enabled)("private chats per member (API, PostgreSQL)", () => {
     );
   const chatOf = async (userId: string) =>
     (await as(userId).bots.list()).find((bot) => bot.id === botId)?.threadId;
-  const say = (threadId: string, userId: string, text: string) =>
+  const say = (
+    threadId: string,
+    userId: string,
+    text: string,
+    attached?: Parameters<typeof messageBlockForArtifact>[0],
+  ) =>
     system.$transaction((tx) =>
       createThreadMessageInTransaction(tx, {
         threadId,
         role: "user",
         authorUserId: userId,
-        blocks: [{ kind: "text", text }],
+        blocks: [{ kind: "text", text }, ...(attached ? [messageBlockForArtifact(attached)] : [])],
       }),
     );
   const texts = async (userId: string) => {
@@ -108,6 +118,20 @@ describe.skipIf(!enabled)("private chats per member (API, PostgreSQL)", () => {
     as(userId).bots.update({ botId: id, conversationMode });
   const setMode = (userId: string, conversationMode: "shared" | "private") =>
     setModeOf(userId, botId, conversationMode);
+  const fileRow = (name: string, userId: string, memberUserId: string | null, fileBotId = botId) =>
+    system.artifact.create({
+      data: {
+        spaceId,
+        botId: fileBotId,
+        userId,
+        memberUserId,
+        name,
+        mimeType: "application/pdf",
+        size: 1,
+        hash: "fake-hash",
+        storageKey: `fake/${suffix}/${name}`,
+      },
+    });
 
   beforeAll(async () => {
     owner = createDb(migrationUrl!);
@@ -719,19 +743,7 @@ describe.skipIf(!enabled)("private chats per member (API, PostgreSQL)", () => {
   });
 
   it("lists a member's private files only to that member", async () => {
-    await system.artifact.create({
-      data: {
-        spaceId,
-        botId,
-        userId: bob,
-        memberUserId: bob,
-        name: "bob-report.pdf",
-        mimeType: "application/pdf",
-        size: 1,
-        hash: "fake-hash",
-        storageKey: `fake/${suffix}/bob-report.pdf`,
-      },
-    });
+    await fileRow("bob-report.pdf", bob, bob);
     const names = async (userId: string) =>
       (await as(userId).artifacts.listSpace({})).items.map((item) => item.name);
     expect(await names(bob)).toContain("bob-report.pdf");
@@ -849,7 +861,7 @@ describe.skipIf(!enabled)("private chats per member (API, PostgreSQL)", () => {
         status: "completed",
       },
     });
-    await system.run.create({
+    const run = await system.run.create({
       data: {
         spaceId,
         userId: alice,
@@ -866,6 +878,16 @@ describe.skipIf(!enabled)("private chats per member (API, PostgreSQL)", () => {
       (await as(userId).routines.history({ routineId: routine.id })).runs.length;
     expect(await runs(alice)).toBe(1);
     expect(await runs(bob)).toBe(0);
+
+    // Still waiting on its creator's answer in their private chat: nobody else sees it running.
+    await system.run.update({ where: { id: run.id }, data: { status: "waiting_input" } });
+    const activeRunOf = async (userId: string) =>
+      (await as(userId).routines.list({ botId, includeActiveRuns: true })).find(
+        (row) => row.id === routine.id,
+      )?.activeRunId;
+    expect(await activeRunOf(alice)).toBe(run.id);
+    expect(await activeRunOf(bob)).toBeUndefined();
+    await system.run.update({ where: { id: run.id }, data: { status: "cancelled" } });
   });
 
   it("deletes every member's private files with the bot", async () => {
@@ -876,20 +898,8 @@ describe.skipIf(!enabled)("private chats per member (API, PostgreSQL)", () => {
     await system.thread.create({ data: { spaceId, botId: removedBotId, userId: alice } });
     await setModeOf(alice, removedBotId, "private");
     const keys = [bob, carol].map((member) => `fake/${suffix}/${member}-temp.pdf`);
-    for (const [index, member] of [bob, carol].entries())
-      await system.artifact.create({
-        data: {
-          spaceId,
-          botId: removedBotId,
-          userId: member,
-          memberUserId: member,
-          name: `${member}-temp.pdf`,
-          mimeType: "application/pdf",
-          size: 1,
-          hash: "fake-hash",
-          storageKey: keys[index]!,
-        },
-      });
+    for (const member of [bob, carol])
+      await fileRow(`${member}-temp.pdf`, member, member, removedBotId);
     await as(alice).bots.remove({ botId: removedBotId });
     expect(await system.artifact.count({ where: { storageKey: { in: keys } } })).toBe(0);
   });
@@ -914,5 +924,50 @@ describe.skipIf(!enabled)("private chats per member (API, PostgreSQL)", () => {
     expect(await texts(alice)).not.toContain("bobdeparting notes");
     const aliceMemory = await as(alice).memory.list({ botId, scope: "member" });
     expect(aliceMemory.map((doc) => doc.content).join("\n")).not.toContain("bobmemory");
+  });
+
+  it("attaches a member's private file only in their own private chat", async () => {
+    await setMode(alice, "private");
+    const file = await fileRow("bob-attach.pdf", bob, bob);
+    const attach = () =>
+      runAsTenant(actor(bob), async () => {
+        const bot = await createRepos(db).getBot(actor(bob), botId);
+        return resolveSendAttachments(
+          { prisma: db },
+          actor(bob),
+          botId,
+          [file.id],
+          bot.thread?.memberUserId ?? null,
+        );
+      });
+    await expect(attach()).resolves.toMatchObject({ artifacts: [{ id: file.id }] });
+    await setMode(alice, "shared");
+    await expect(attach()).rejects.toBeInstanceOf(IsolationError);
+    await expect(
+      runAsTenant(actor(bob), () =>
+        resolveGroupSendAttachments(
+          { prisma: db },
+          actor(bob),
+          `no-group-${suffix}`,
+          [botId],
+          [file.id],
+        ),
+      ),
+    ).rejects.toBeInstanceOf(IsolationError);
+  });
+
+  it("links a file search hit to a message in the chat the member sees now", async () => {
+    await setMode(alice, "shared");
+    const file = await fileRow("zebrafile.pdf", alice, null);
+    const shared = await say(sharedThreadId, alice, "shared copy", file);
+    await setMode(alice, "private");
+    const aliceChat = (await chatOf(alice))!;
+    const own = await say(aliceChat, alice, "private copy", file);
+    const hit = async () =>
+      (await as(alice).search.query({ q: "zebrafile" })).hits.find((found) => found.kind === "file")
+        ?.messageId;
+    expect(await hit()).toBe(own.id);
+    await setMode(alice, "shared");
+    expect(await hit()).toBe(shared.id);
   });
 });

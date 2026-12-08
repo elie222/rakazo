@@ -33,6 +33,7 @@ import {
   createThreadMessageInTransaction,
   JsonColumnMismatchError,
   listApprovalRules,
+  PRIVATE_CHAT_COMPUTER_OFF,
   parseComputerMode,
   reportJsonColumnOnce,
 } from "@rakazo/db";
@@ -673,7 +674,7 @@ export function routineTaskInstructions(taskPrompt: string): string {
 export async function tickRoutineWatch(
   deps: RoutineWatchTickDeps,
   routine: TickRoutine,
-  target: { threadId: string; botId: string },
+  target: { threadId: string; botId: string; privateChat?: boolean },
   scheduledAt: Date,
 ): Promise<RoutineWatchTick> {
   const watch = parseRoutineWatch(routine.watch);
@@ -682,6 +683,8 @@ export async function tickRoutineWatch(
   let outcome: RoutineWatchOutcome;
   try {
     if (!watch) throw new RoutineWatchError("The change trigger's settings are not valid.");
+    if (target.privateChat && (watch.kind === "files" || watch.kind === "command"))
+      throw new RoutineWatchError(PRIVATE_CHAT_COMPUTER_OFF);
     outcome = await checkRoutineWatch(deps, routine, now);
   } catch (error) {
     const corruptState = watch?.kind === "mcp" && error instanceof JsonColumnMismatchError;

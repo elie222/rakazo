@@ -57,7 +57,11 @@ describePostgres("account deletion on bot computers (PostgreSQL)", () => {
     userId: "test",
     signal: new AbortController().signal,
   };
-  const deleteAccount = (userId: string, secrets?: SpaceDeletionDeps["secrets"]) =>
+  const deleteAccount = (
+    userId: string,
+    secrets?: SpaceDeletionDeps["secrets"],
+    remove: ArtifactStore["remove"] = vi.fn(),
+  ) =>
     runAsSystem("account deletion test", () =>
       deleteAccountContent(
         {
@@ -67,7 +71,7 @@ describePostgres("account deletion on bot computers (PostgreSQL)", () => {
           sandbox: sandbox as unknown as SandboxProvider,
           home,
           jobs: { cancel: vi.fn() } as unknown as JobPublisher,
-          artifacts: { remove: vi.fn() } as unknown as ArtifactStore,
+          artifacts: { remove } as unknown as ArtifactStore,
           events: createThreadEvents(prisma),
           dataDir: root,
         },
@@ -353,8 +357,31 @@ describePostgres("account deletion on bot computers (PostgreSQL)", () => {
         content: "private note",
       },
     });
+    const storageKey = `fake/${suffix}/leaver-private.pdf`;
+    await system.artifact.create({
+      data: {
+        spaceId: ids.sharedSpace,
+        botId: ids.stayerBot,
+        userId: ids.leaver,
+        memberUserId: ids.leaver,
+        name: "leaver-private.pdf",
+        mimeType: "application/pdf",
+        size: 1,
+        hash: "fake-hash",
+        storageKey,
+      },
+    });
 
-    await deleteAccount(ids.leaver);
+    // A store outage fails the deletion with the file still listed, so the retry removes it.
+    const outage = vi.fn(async () => {
+      throw new Error("store unavailable");
+    });
+    await expect(deleteAccount(ids.leaver, undefined, outage)).rejects.toThrow("store unavailable");
+    expect(await system.artifact.count({ where: { storageKey } })).toBe(1);
+    const remove = vi.fn(async () => undefined);
+    await deleteAccount(ids.leaver, undefined, remove);
+    expect(remove).toHaveBeenCalledWith(storageKey, expect.anything());
+    expect(await system.artifact.count({ where: { storageKey } })).toBe(0);
 
     expect(
       (

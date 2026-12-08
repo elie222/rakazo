@@ -914,6 +914,8 @@ export async function resolveSendAttachments(
   actor: Actor,
   botId: string,
   artifactIds: string[] | undefined,
+  /** The destination chat's member: a private file only goes into its member's private chat. */
+  threadMemberUserId: string | null,
 ) {
   const ids = normalizeAttachmentIds(artifactIds, attachmentMaxCount(deps));
   if (!ids.length) return toAttachmentResolution(ids, [] as SendAttachmentRow[]);
@@ -924,7 +926,7 @@ export async function resolveSendAttachments(
       botId,
       groupId: null,
       spaceId: actor.spaceId,
-      AND: [memberVisibleWhere(actor.userId)],
+      AND: [threadMemberUserId ? memberVisibleWhere(threadMemberUserId) : { memberUserId: null }],
     },
   });
   return toAttachmentResolution(ids, rows);
@@ -944,7 +946,7 @@ export async function resolveGroupSendAttachments(
     where: {
       id: { in: ids },
       spaceId: actor.spaceId,
-      AND: [memberVisibleWhere(actor.userId)],
+      memberUserId: null,
       OR: [
         { groupId },
         // Uploads from before group ownership was stored, still tied to a current member.

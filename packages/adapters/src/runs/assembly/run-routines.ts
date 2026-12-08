@@ -143,6 +143,14 @@ function nextScheduledRunAt(
     : nextRoutineRunDateAcross(routine.crons, scheduledAt, new Date(Date.now()), routine.timezone);
 }
 
+async function isMemberChat(deps: ExecutorDeps, threadId: string): Promise<boolean> {
+  const thread = await deps.prisma.thread.findUnique({
+    where: { id: threadId },
+    select: { memberUserId: true },
+  });
+  return Boolean(thread?.memberUserId);
+}
+
 export async function wakeRoutine(deps: ExecutorDeps, routineId: string, scheduledFor: string) {
   const scheduledAt = new Date(scheduledFor);
   if (!Number.isFinite(scheduledAt.getTime())) return;
@@ -204,7 +212,7 @@ export async function wakeRoutine(deps: ExecutorDeps, routineId: string, schedul
       : await tickRoutineWatch(
           { ...deps, commandRefusal: protectedComputerLifecycleRefusal },
           routine,
-          { threadId: thread.id, botId: bot.id },
+          { threadId: thread.id, botId: bot.id, privateChat: await isMemberChat(deps, thread.id) },
           scheduledAt,
         );
   if (watchTick && !watchTick.run) return;

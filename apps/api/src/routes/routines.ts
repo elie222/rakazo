@@ -222,6 +222,7 @@ export function routinesRoutes(ctx: RouterContext) {
             botId: bot.id,
             routineId: { in: routines.map(({ id }) => id) },
             status: { in: [...ACTIVE_RUN_STATUSES] },
+            thread: memberVisibleWhere(actor.userId),
           },
           orderBy: [{ createdAt: "desc" }, { id: "desc" }],
           distinct: ["routineId"],
