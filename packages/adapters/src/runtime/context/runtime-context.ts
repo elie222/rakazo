@@ -34,6 +34,12 @@ import {
 
 /** Minimum whole-result window, unless the full model budget requires clipping. */
 const RECENT_TOOL_RESULTS_TO_KEEP = 3;
+/**
+ * Older results stay whole, newest first, up to this many tokens. Bounded apart from the model's
+ * window so a large window does not mean re-sending every result on every call; a shortened one
+ * keeps its recovery notice.
+ */
+const WHOLE_TOOL_RESULTS_MAX_TOKENS = 16_384;
 
 const accountSalt = randomBytes(32);
 const sharedCacheTracker = new ContextCacheTracker();
@@ -89,6 +95,7 @@ const SNAPSHOT_CATALOG_MAX_BYTES = 8192;
 export const CONTEXT_POLICY_SETTINGS = {
   defaultStrategy: DEFAULT_CONTEXT_STRATEGY,
   recentToolResultsToKeep: RECENT_TOOL_RESULTS_TO_KEEP,
+  wholeToolResultsMaxTokens: WHOLE_TOOL_RESULTS_MAX_TOKENS,
   verbatimToolResults: [...VERBATIM_TOOL_RESULTS],
   unshortenedToolResults: [...UNSHORTENED_TOOL_RESULTS],
   rebuildMinSavedTokens: REBUILD_MIN_SAVED_TOKENS,
@@ -106,16 +113,18 @@ export interface Size {
 }
 /**
  * Whether dropping an appended transcript's stale content is worth breaking the cache. A rebuild
- * writes about the rebuilt size to the cache once; stale content is read again on every call.
- * With cache writes at about 1.25 and reads at about 0.1 times the input price, rebuilding every
- * k calls costs least once stale content reaches about 5 × √(rebuilt size × growth per call), so
- * a run that adds a lot per call rebuilds rarely. `appends` counts calls appended since the
- * transcript was last rebuilt at `rebuiltTokens`. Without a prompt cache nothing is lost by
+ * writes what follows its first changed message to the cache once (`rewrittenTokens`: the system
+ * prompt, tools and messages before it are still cached); stale content is read again on every
+ * call. With cache writes at about 1.25 and reads at about 0.1 times the input price, rebuilding
+ * every k calls costs least once stale content reaches about 5 × √(rewritten size × growth per
+ * call), so a run that adds a lot per call rebuilds rarely. `appends` counts calls appended since
+ * the transcript was last rebuilt at `rebuiltTokens`. Without a prompt cache nothing is lost by
  * rewriting the prefix, so a rebuild pays off as soon as enough stale content has built up.
  */
 export function rebuildPaysOff(
   kept: Size,
   fresh: Size,
+  rewrittenTokens: number,
   rebuiltTokens: number,
   appends: number,
   cacheOff = false,
@@ -124,7 +133,7 @@ export function rebuildPaysOff(
   const growth = (kept.tokens - rebuiltTokens) / (appends + 1);
   if (cacheOff && stale >= UNCACHED_REBUILD_MIN_SAVED_TOKENS) return true;
   return (
-    (stale >= REBUILD_MIN_SAVED_TOKENS && stale * stale >= 25 * fresh.tokens * growth) ||
+    (stale >= REBUILD_MIN_SAVED_TOKENS && stale * stale >= 25 * rewrittenTokens * growth) ||
     kept.images - fresh.images >= REBUILD_MAX_STALE_IMAGES
   );
 }
@@ -540,9 +549,9 @@ export function createRuntimeContextPolicy(
     );
     // Expand the minimum window within three quarters of the input budget,
     // leaving room for conversation as well as the separately reserved output.
-    const wholeResultAllowance = Math.max(
-      0,
-      (contextWindow - reserve - fixed) * (1 - REBUILD_HEADROOM),
+    const wholeResultAllowance = Math.min(
+      WHOLE_TOOL_RESULTS_MAX_TOKENS,
+      Math.max(0, (contextWindow - reserve - fixed) * (1 - REBUILD_HEADROOM)),
     );
     const recentToolResults = new Set<number>();
     let wholeResultTokens = 0;
@@ -777,6 +786,11 @@ export function createRuntimeContextPolicy(
             !rebuildPaysOff(
               kept,
               fresh,
+              fresh.tokens -
+                measure(
+                  ctx,
+                  built.context.messages.slice(0, firstChange(appended, built.context.messages)),
+                ).tokens,
               previous.rebuiltTokens,
               previous.appends,
               promptCacheDeclaredOff(model.provider),
