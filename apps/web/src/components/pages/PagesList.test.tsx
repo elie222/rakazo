@@ -180,7 +180,10 @@ it.each([true, false])(
         .find((button) => button.textContent === label)!
         .click();
     });
-    expect(rename).toHaveBeenCalledWith({ pageId: "page-1", chatUpdates: !chatUpdates });
+    expect(rename).toHaveBeenCalledWith(
+      { pageId: "page-1", chatUpdates: !chatUpdates },
+      expect.anything(),
+    );
     await act(async () => root.unmount());
   },
 );

@@ -12,6 +12,7 @@ import {
   DropdownMenuTrigger,
   SectionHeading,
   Spinner,
+  toast,
 } from "@rakazo/ui-web";
 import { useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { ChevronRight, Globe, MoreHorizontal, Search, Users } from "lucide-react";
@@ -20,6 +21,7 @@ import { formatRelativeTime } from "../../lib/locale/relative-time";
 import { pageMutationOptions } from "../../lib/pages/page-actions";
 import { useOpenPage } from "../../lib/pages/pages";
 import { useSpaceQueries } from "../../lib/query/query";
+import { errorText } from "../../lib/query/user-error";
 import { DeleteItemDialog } from "../../pages/shell/create-delete-dialogs";
 
 function PageAudience({ visibility }: { visibility: PageVisibility }) {
@@ -231,7 +233,17 @@ function OwnerPages({
           </DropdownMenuItem>
           <DropdownMenuItem
             disabled={chatUpdates.isPending}
-            onClick={() => chatUpdates.mutate({ pageId: page.id, chatUpdates: !page.chatUpdates })}
+            onClick={() =>
+              chatUpdates.mutate(
+                { pageId: page.id, chatUpdates: !page.chatUpdates },
+                {
+                  onError: (error) =>
+                    toast.error(
+                      errorText(error, t`Could not change this page's chat updates. Try again.`),
+                    ),
+                },
+              )
+            }
           >
             {page.chatUpdates ? (
               <Trans>Mute updates in chat</Trans>
@@ -266,10 +278,6 @@ function OwnerPages({
   const actionError = rename.isError ? (
     <p role="alert" className="px-2 text-label text-destructive">
       <Trans>Could not rename this page. Try again.</Trans>
-    </p>
-  ) : chatUpdates.isError ? (
-    <p role="alert" className="px-2 text-label text-destructive">
-      <Trans>Could not change this page's chat updates. Try again.</Trans>
     </p>
   ) : pin.isError ? (
     <p role="alert" className="px-2 text-label text-destructive">
