@@ -235,8 +235,13 @@ export function createRuntimeContextPolicy(
   let decision: RuntimeContextDecision | undefined;
   let metadataPresent = false;
   let warnedOutputClamp = false;
+  /** The model's window, or the run's own context budget when that is smaller. */
+  function windowOf(model: Model<Api>): number {
+    const window = request.model.contextWindow ?? model.contextWindow;
+    return request.contextBudgetTokens ? Math.min(window, request.contextBudgetTokens) : window;
+  }
   function outputReserve(model: Model<Api>): number {
-    const contextWindow = request.model.contextWindow ?? model.contextWindow;
+    const contextWindow = windowOf(model);
     const configuredMaxTokens = resolveCompletionMaxTokens(
       model.maxTokens,
       request.model.maxTokens,
@@ -327,11 +332,7 @@ export function createRuntimeContextPolicy(
     return { messages: result, catalogIds, navigation: catalogMessage };
   }
   /** The run's context built from scratch: history selection, pruning and shortening. */
-  function rebuild(
-    source: Context,
-    model: Model<Api>,
-    modelWindow = request.model.contextWindow ?? model.contextWindow,
-  ): Prepared {
+  function rebuild(source: Context, model: Model<Api>, modelWindow = windowOf(model)): Prepared {
     const ctx = pruned(source);
     const standaloneHistoryFallback =
       request.contextStrategy === undefined &&
@@ -728,7 +729,7 @@ export function createRuntimeContextPolicy(
   }
   /** A rebuild that leaves part of the window free, or none when the run needs all of it. */
   function rebuildWithHeadroom(ctx: Context, model: Model<Api>): Prepared | undefined {
-    const window = request.model.contextWindow ?? model.contextWindow;
+    const window = windowOf(model);
     const reserve = outputReserve(model);
     try {
       return rebuild(ctx, model, reserve + Math.floor((window - reserve) * (1 - REBUILD_HEADROOM)));
@@ -768,8 +769,7 @@ export function createRuntimeContextPolicy(
           : undefined;
       let append = false;
       if (previous && appended) {
-        const available =
-          (request.model.contextWindow ?? model.contextWindow) - outputReserve(model);
+        const available = windowOf(model) - outputReserve(model);
         const imageLimit = normalizedImageLimit(request.model.maxImagesPerPrompt);
         const overTokens = (size: Size) => size.tokens > available;
         const overImages = (size: Size) => imageLimit !== undefined && size.images > imageLimit;

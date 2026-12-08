@@ -357,7 +357,7 @@ export class BoxdSandboxProvider extends LinuxDesktopSandbox implements SandboxP
         await this.client.machines.fs.write(id, envFile, environment, { mode: 0o600 });
       }
       result = await this.run(id, envFile ? sourceEnvironmentCommand(envFile, argv) : argv, {
-        cwd: workspaceCwd(WORKSPACE, request.cwd, [HOME]),
+        cwd: request.outsideWorkspace ? "/tmp" : workspaceCwd(WORKSPACE, request.cwd, [HOME]),
         timeoutMs,
         signal: context.signal,
       });
