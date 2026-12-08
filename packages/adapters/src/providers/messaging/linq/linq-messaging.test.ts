@@ -22,6 +22,7 @@ import {
 } from "../../../messaging/messaging-platforms.js";
 import {
   clampLinqIdempotencyKey,
+  gsm7SeptetLength,
   isGsm7Text,
   LINQ_GSM7_LIMIT,
   LINQ_UCS2_LIMIT,
@@ -52,7 +53,7 @@ function signStandardWebhook(
   const signature = createHmac("sha256", options.secret ?? SIGNING_KEY_RAW)
     .update(`${id}.${timestamp}.${body}`)
     .digest("base64");
-  return new Request("https://api.example.test/webhooks/messaging/linq", {
+  return new Request("https://api.example.test/api/v1/messaging/webhook/linq", {
     method: "POST",
     headers: {
       "content-type": "application/json",
@@ -122,7 +123,15 @@ describe("Linq texting helpers", () => {
     expect(isGsm7Text(gsm)).toBe(true);
     const gsmParts = splitOutboundBody(linqOutbound, gsm);
     expect(gsmParts).toEqual(["a".repeat(1200), "b".repeat(1200)]);
-    expect(gsmParts.every((part) => part.length <= LINQ_GSM7_LIMIT)).toBe(true);
+    expect(gsmParts.every((part) => gsm7SeptetLength(part) <= LINQ_GSM7_LIMIT)).toBe(true);
+
+    // GSM-7 extension characters (€, ^, etc.) consume 2 septets each on the wire.
+    const extHeavy = "€".repeat(1_000);
+    expect(isGsm7Text(extHeavy)).toBe(true);
+    const extParts = splitOutboundBody(linqOutbound, extHeavy);
+    expect(extParts.length).toBeGreaterThan(1);
+    expect(extParts.join("")).toBe(extHeavy);
+    expect(extParts.every((part) => gsm7SeptetLength(part) <= LINQ_GSM7_LIMIT)).toBe(true);
 
     const unicode = `${"a".repeat(LINQ_UCS2_LIMIT - 1)}😀${"b".repeat(LINQ_UCS2_LIMIT)}`;
     expect(isGsm7Text(unicode)).toBe(false);
@@ -254,6 +263,14 @@ describe("Linq texting webhook intake", () => {
           id: "chat-other",
           is_group: false,
           owner_handle: { handle: "+15559990000", is_me: true },
+        },
+      }),
+      // Missing owner handle fails closed (never routed to a bot)
+      inboundPayload({
+        id: "msg-missing-owner",
+        chat: {
+          id: "chat-no-owner",
+          is_group: false,
         },
       }),
       // Group chat

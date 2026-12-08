@@ -175,9 +175,9 @@ export function createLinqPlatform(
         const owner = linqEventOwnerPhone(raw);
         const sender = linqEventSenderPhone(raw);
 
-        // Drop groups, outbound echoes, messages for other Linq lines, or non-E.164 senders.
-        // ChatSdkMessagingSurface drops messages whose author isMe or isSystem after signature check.
-        if (isGroup || isOutbound || !sender || (owner && owner !== lineNumber)) {
+        // Fail closed: drop groups, outbound echoes, non-E.164 senders, or events whose
+        // owner phone is missing or belongs to another Linq line.
+        if (isGroup || isOutbound || !sender || owner !== lineNumber) {
           parsed.author = {
             ...parsed.author,
             isSystem: true,

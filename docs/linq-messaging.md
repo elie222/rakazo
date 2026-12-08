@@ -9,7 +9,7 @@ Rakazo integrates Linq texting (`linq`: iMessage, RCS, and SMS) as a deployment-
 Configure Linq's V3 webhook subscription to post to:
 
 ```text
-https://<your-api-origin>/webhooks/messaging/linq
+https://<your-api-origin>/api/v1/messaging/webhook/linq
 ```
 
 Subscribe to:
@@ -24,18 +24,19 @@ Verify that Linq sends Standard Webhooks headers (`webhook-id`, `webhook-timesta
 
 ### Configure with encrypted deployment settings (recommended)
 
-Pass credentials via stdin so secrets do not appear in shell history or process arguments:
+Write the JSON payload to a `0600` file (or pipe directly from your secret manager) and redirect it to stdin so credentials never enter interactive shell history or process arguments:
 
 ```bash
-node apps/api/dist/cli/admin.js messaging set linq <<'EOF'
-{
-  "provider": "linq",
-  "enabled": true,
-  "apiKey": "your-linq-api-key",
-  "signingSecret": "whsec_your-signing-secret",
-  "phoneNumber": "+15550008888"
-}
-EOF
+# Example config file (chmod 600 linq-config.json; delete after saving):
+# {
+#   "provider": "linq",
+#   "enabled": true,
+#   "apiKey": "your-linq-api-key",
+#   "signingSecret": "whsec_your-signing-secret",
+#   "phoneNumber": "+15550008888"
+# }
+node apps/api/dist/cli/admin.js messaging set linq < linq-config.json
+rm -f linq-config.json
 ```
 
 Check non-secret operational status:
@@ -66,7 +67,7 @@ node apps/api/dist/cli/admin.js messaging remove linq
 What happens while `linq` is paused:
 
 - Both API and worker observe the paused state immediately without a restart.
-- Inbound webhooks to `/webhooks/messaging/linq` return `404` so Linq treats delivery as unavailable rather than silently dropping events.
+- Inbound webhooks to `/api/v1/messaging/webhook/linq` return `404` so Linq treats delivery as unavailable rather than silently dropping events.
 - Pending outbound messages in `messaging_outbound` are held (neither sent nor marked permanently failed) and resume automatically when `linq` is re-enabled.
 - Linked `MessagingIdentity` rows and conversation history remain intact.
 
@@ -77,6 +78,6 @@ Run `admin.js messaging set linq` with the new JSON payload. Rakazo encrypts the
 ### Outage replay and retention recovery
 
 - If Rakazo returns `5xx` during an outage, Linq retries webhook delivery with exponential backoff. Rakazo deduplicates inbound turns by Linq message ID (`clientNonce`), so replayed deliveries never duplicate turns.
-- If a webhook fails after Linq's retry window expires, recover missed events using Linq's webhook event replay/listing endpoints within Linq's retention window; re-delivering signed `message.received` or status webhooks to `/webhooks/messaging/linq` is safe and idempotent.
+- If a webhook fails after Linq's retry window expires, recover missed events using Linq's webhook event replay/listing endpoints within Linq's retention window; re-delivering signed `message.received` or status webhooks to `/api/v1/messaging/webhook/linq` is safe and idempotent.
 - Outbound sends carry a deterministic `idempotency_key` derived from the outbox row ID, so retrying a send whose HTTP response was lost does not double-text the user.
 - API acceptance (`accepted`) is tracked separately from handset delivery (`sent`, `delivered`, `read`, `failed`) in `messaging_outbound` and `messaging_delivery_receipts`.
