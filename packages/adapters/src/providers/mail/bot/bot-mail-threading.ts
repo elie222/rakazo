@@ -114,18 +114,34 @@ export async function resolveInboundThread(
       ...(input.to ?? []),
       ...(input.cc ?? []),
     ];
+    const taggedIds: string[] = [];
+    const seen = new Set<string>();
     for (const addr of candidates) {
       const tagged = extractThreadTagFromAddress(addr, input.domain);
-      if (!tagged) continue;
-      const existing = await prisma.botEmailMessage.findFirst({
+      if (!tagged || seen.has(tagged)) continue;
+      seen.add(tagged);
+      taggedIds.push(tagged);
+      if (taggedIds.length >= 16) break;
+    }
+    if (taggedIds.length > 0) {
+      const matches = await prisma.botEmailMessage.findMany({
         where: {
           botId: input.botId,
-          OR: [{ threadId: tagged }, { id: tagged }],
+          OR: [{ threadId: { in: taggedIds } }, { id: { in: taggedIds } }],
         },
         select: { id: true, threadId: true },
+        take: taggedIds.length,
       });
-      if (existing) {
-        return effectiveThreadId(existing);
+      if (matches.length > 0) {
+        const byTag = new Map<string, { id: string; threadId: string | null }>();
+        for (const row of matches) {
+          if (row.threadId && !byTag.has(row.threadId)) byTag.set(row.threadId, row);
+          if (!byTag.has(row.id)) byTag.set(row.id, row);
+        }
+        for (const tag of taggedIds) {
+          const hit = byTag.get(tag);
+          if (hit) return effectiveThreadId(hit);
+        }
       }
     }
   }
