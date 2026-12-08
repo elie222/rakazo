@@ -387,6 +387,7 @@ async function savePage(ctx: RunContext, call: ToolCall) {
     return { error: "File storage is unavailable, so pictures cannot be saved.", unchanged: true };
   const { staged, discard } = await stagePageImages(ctx, page?.id, prepared.images);
 
+  const pin = typeof args.pin === "boolean" ? args.pin : undefined;
   const unapproved =
     page !== null &&
     !call.bypassApproval &&
@@ -395,6 +396,34 @@ async function savePage(ctx: RunContext, call: ToolCall) {
   let saved: { pageId: string; version: number; title: string };
   try {
     const { kept: keptFiles, ...committed } = await deps.prisma.$transaction(async (tx) => {
+      const syncPin = async (targetPageId: string) => {
+        if (pin === undefined) return;
+        if (pin) {
+          const existingPin = await tx.sidebarPin.findUnique({
+            where: { userId_pageId: { userId: run.userId, pageId: targetPageId } },
+            select: { id: true },
+          });
+          if (!existingPin) {
+            const last = await tx.sidebarPin.findFirst({
+              where: { spaceId: run.spaceId, userId: run.userId },
+              orderBy: { position: "desc" },
+              select: { position: true },
+            });
+            await tx.sidebarPin.create({
+              data: {
+                spaceId: run.spaceId,
+                userId: run.userId,
+                pageId: targetPageId,
+                position: (last?.position ?? 0) + 1024,
+              },
+            });
+          }
+        } else {
+          await tx.sidebarPin.deleteMany({
+            where: { spaceId: run.spaceId, userId: run.userId, pageId: targetPageId },
+          });
+        }
+      };
       if (!page) {
         const created = await tx.page.create({
           data: {
@@ -405,6 +434,8 @@ async function savePage(ctx: RunContext, call: ToolCall) {
             memberUserId: ctx.privateMemberUserId,
             title: title!,
             ...appIcon,
+            // compat-shim(after v0.21.0): dual-write Page.pinnedAt alongside SidebarPin.
+            ...(pin ? { pinnedAt: new Date() } : {}),
             versions: {
               create: {
                 version: 1,
@@ -416,6 +447,7 @@ async function savePage(ctx: RunContext, call: ToolCall) {
             },
           },
         });
+        await syncPin(created.id);
         const stored = await storePageImages(tx, created, {}, staged, source);
         if (stored.kept.length)
           await tx.pageVersion.updateMany({
@@ -439,9 +471,17 @@ async function savePage(ctx: RunContext, call: ToolCall) {
               ? { visibility: { in: ["private", approvedVisibility] } }
               : {}),
         },
-        data: { currentVersion: version, title, ...appIcon, updatedAt: new Date() },
+        data: {
+          currentVersion: version,
+          title,
+          ...appIcon,
+          // compat-shim(after v0.21.0): dual-write Page.pinnedAt alongside SidebarPin.
+          ...(pin === undefined ? {} : { pinnedAt: pin ? new Date() : null }),
+          updatedAt: new Date(),
+        },
       });
       if (moved.count === 0) throw new PageChangedError();
+      await syncPin(page.id);
       let nextTitle =
         title ??
         (await tx.page.findUniqueOrThrow({ where: { id: page.id }, select: { title: true } }))
@@ -486,6 +526,9 @@ async function savePage(ctx: RunContext, call: ToolCall) {
       ? signalPage(deps.prisma, deps.events, page.id)
       : signalPageUsers(deps.events, [run.userId]);
     await bestEffort("signal page save", change);
+    if (pin !== undefined) {
+      await bestEffort("signal sidebar pins", deps.events.publishSpaceChange(run.spaceId, "pins"));
+    }
   }
   const block: MessageBlock = { kind: "page", ...saved };
   const linkText = saved.title.replace(/[\\[\]]/g, "\\$&");

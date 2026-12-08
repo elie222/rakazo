@@ -291,14 +291,46 @@ export async function pinPage(
   if ((row.pinnedAt !== null) === pinned) return pageSummary(row);
   const updated = pageSummary(
     await stillThere(
-      prisma.page.update({
-        where: { id: pageId },
-        data: { pinnedAt: pinned ? new Date() : null },
-        select: summarySelect,
+      prisma.$transaction(async (tx) => {
+        // compat-shim(after v0.21.0): dual-write Page.pinnedAt alongside SidebarPin.
+        const nextPage = await tx.page.update({
+          where: { id: pageId },
+          data: { pinnedAt: pinned ? new Date() : null },
+          select: summarySelect,
+        });
+        if (pinned) {
+          const existing = await tx.sidebarPin.findUnique({
+            where: { userId_pageId: { userId: actor.userId, pageId } },
+            select: { id: true },
+          });
+          if (!existing) {
+            const last = await tx.sidebarPin.findFirst({
+              where: { spaceId: actor.spaceId, userId: actor.userId },
+              orderBy: { position: "desc" },
+              select: { position: true },
+            });
+            await tx.sidebarPin.create({
+              data: {
+                spaceId: actor.spaceId,
+                userId: actor.userId,
+                pageId,
+                position: (last?.position ?? 0) + 1024,
+              },
+            });
+          }
+        } else {
+          await tx.sidebarPin.deleteMany({
+            where: { spaceId: actor.spaceId, userId: actor.userId, pageId },
+          });
+        }
+        return nextPage;
       }),
     ),
   );
-  if (events) await signalPage(prisma, events, pageId);
+  if (events) {
+    await signalPage(prisma, events, pageId);
+    await events.publishSpaceChange?.(actor.spaceId, "pins");
+  }
   return updated;
 }
 

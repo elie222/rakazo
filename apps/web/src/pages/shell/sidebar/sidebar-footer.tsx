@@ -1,5 +1,10 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import type { NavLink, SwitchableAccount } from "@rakazo/contracts";
+import type {
+  NavLink,
+  SwitchableAccount,
+  WorkspaceAppDescriptor,
+  WorkspaceAppId,
+} from "@rakazo/contracts";
 import { ANDROID_APP_STORE_URL, IOS_APP_STORE_URL } from "@rakazo/contracts";
 import {
   AppMarkStack,
@@ -45,7 +50,8 @@ type Props = {
   onOpenChange: (open: boolean) => void;
   onIntegrations: () => void;
   onSkills: () => void;
-  onBoard?: () => void;
+  workspaceApps?: readonly WorkspaceAppDescriptor[];
+  onWorkspaceApp?: (app: WorkspaceAppDescriptor) => void;
   links?: NavLink[];
   onLink?: (link: NavLink) => void;
   onArtifacts: () => void;
@@ -87,7 +93,8 @@ export function SidebarFooter({
   onOpenChange,
   onIntegrations,
   onSkills,
-  onBoard,
+  workspaceApps = [],
+  onWorkspaceApp,
   links = [],
   onLink,
   onArtifacts,
@@ -245,18 +252,26 @@ export function SidebarFooter({
                 <Trans>Pages shared with you</Trans>
               </Button>
             ) : null}
-            {/* From md up the rail opens the Board, so only the phone drawer lists it here. */}
-            {onBoard ? (
-              <Button
-                variant="ghost"
-                size="lg"
-                className="w-full justify-start gap-2.5 font-normal md:hidden"
-                onClick={onBoard}
-              >
-                <SquareKanban className="text-muted-foreground" strokeWidth={1.75} />
-                <Trans>Board</Trans>
-              </Button>
-            ) : null}
+            {/* From md up the rail opens workspace apps, so only the phone drawer lists them here. */}
+            {onWorkspaceApp
+              ? workspaceApps.map((app) => {
+                  const id = app.id as WorkspaceAppId;
+                  return (
+                    <Button
+                      key={app.id}
+                      variant="ghost"
+                      size="lg"
+                      className="w-full justify-start gap-2.5 font-normal md:hidden"
+                      onClick={() => onWorkspaceApp(app)}
+                    >
+                      {id === "board" ? (
+                        <SquareKanban className="text-muted-foreground" strokeWidth={1.75} />
+                      ) : null}
+                      {id === "board" ? <Trans>Board</Trans> : null}
+                    </Button>
+                  );
+                })
+              : null}
             {links.map((link) => (
               <Button
                 key={link.id}

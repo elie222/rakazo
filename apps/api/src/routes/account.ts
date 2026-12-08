@@ -22,7 +22,7 @@ import type {
   SettingsScope,
   SpaceChangeKind,
 } from "@rakazo/contracts";
-import { parseLabs } from "@rakazo/contracts";
+import { LAB_FEATURES, parseLabs, toggleStoredLab } from "@rakazo/contracts";
 import {
   abortableDelay,
   approvalModeFromPreference,
@@ -265,26 +265,62 @@ export function accountRoutes(ctx: RouterContext) {
         const botAvatarSet = input.botAvatarSet;
         // A feature the deployment turns on is not the account's choice, so it is not saved with it.
         const deploymentLabs = deps.env?.deploymentLabs ?? [];
-        const labs =
-          input.labs === undefined
-            ? undefined
-            : parseLabs(input.labs).filter((feature) => !deploymentLabs.includes(feature));
-        const data = {
+        const computeNextLabs = (currentLabs: readonly string[]) => {
+          if (input.labToggle !== undefined) {
+            const { feature, enabled } = input.labToggle;
+            return toggleStoredLab(
+              currentLabs,
+              feature,
+              enabled && !deploymentLabs.includes(feature),
+            );
+          }
+          if (input.labs !== undefined) {
+            // compat-shim(after v0.21.0): older clients send the full labs list; preserve unknown keys.
+            const unknown = currentLabs.filter(
+              (lab) => !(LAB_FEATURES as readonly string[]).includes(lab),
+            );
+            return [
+              ...parseLabs(input.labs).filter((feature) => !deploymentLabs.includes(feature)),
+              ...unknown,
+            ];
+          }
+          return undefined;
+        };
+        const updatingLabs = input.labToggle !== undefined || input.labs !== undefined;
+        const baseData = {
           ...(input.locale === undefined ? {} : { locale: input.locale }),
           ...(botAvatarSet === undefined ? {} : { botAvatarSet }),
-          ...(labs === undefined ? {} : { labs }),
           ...input.chatPreferences,
+        };
+        const updateUserLabs = async () => {
+          await deps.prisma.$transaction(async (tx) => {
+            const [row] = await tx.$queryRaw<Array<{ labs: string[] }>>`
+              SELECT "labs" FROM "user" WHERE "id" = ${userId} FOR UPDATE
+            `;
+            const nextLabs = computeNextLabs(row?.labs ?? []);
+            await tx.user.update({
+              where: { id: userId },
+              // An avatar style from an older app is accepted and ignored: there is only one.
+              data: {
+                ...(input.timezone === undefined ? baseData : {}),
+                ...(nextLabs === undefined ? {} : { labs: nextLabs }),
+              },
+            });
+          });
         };
         if (input.timezone !== undefined) {
           // The routines that took the account zone keep their local schedule in the new
           // one, and the other fields commit in the same save. The move's row lock still
           // waits for any bot creation holding the user row, so no new bot is missed below.
-          await changeUserTimezone(deps, userId, input.timezone, data);
+          await changeUserTimezone(deps, userId, input.timezone, baseData);
+          if (updatingLabs) await updateUserLabs();
+        } else if (updatingLabs) {
+          await updateUserLabs();
         } else {
           await deps.prisma.user.update({
             where: { id: userId },
             // An avatar style from an older app is accepted and ignored: there is only one.
-            data,
+            data: baseData,
           });
         }
         await preferencesChanged(userId);

@@ -15,6 +15,7 @@ export * from "./artifacts/page-apps.js";
 export * from "./artifacts/page-collaboration.js";
 export * from "./artifacts/page-reader-state.js";
 export * from "./artifacts/pages.js";
+export * from "./artifacts/sidebar-pins.js";
 export * from "./billing/access-grants.js";
 export * from "./billing/billing.js";
 export * from "./billing/partner-click.js";
