@@ -57,6 +57,7 @@ function recordingDeps(skill: ReturnType<typeof skillRow>) {
       findUnique: vi.fn(),
     },
     thread: {
+      findUnique: vi.fn(async () => ({ id: "thread-1" })),
       update: vi.fn(async () => ({ nextEventSeq: 2 })),
     },
     event: {
