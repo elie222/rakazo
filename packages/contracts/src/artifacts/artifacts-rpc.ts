@@ -9,7 +9,6 @@ import {
 import { threadTarget } from "../threads/thread-send.js";
 import { ArtifactSchema, ArtifactVersionSchema, ArtifactWithContentSchema } from "./artifacts.js";
 import {
-  BoardEventSchema,
   BoardSchema,
   CommentTicketInput,
   CreateTicketInput,
@@ -51,7 +50,6 @@ export const artifactsRpc = {
     list: oc.output(z.array(BoardSchema)),
     get: oc.output(BoardSchema),
     rename: oc.input(RenameBoardInput).output(BoardSchema),
-    subscribe: oc.output(eventIterator(BoardEventSchema)),
   },
   tickets: {
     list: oc.input(ListTicketsInput).output(ListTicketsOutput),
