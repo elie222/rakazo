@@ -27,6 +27,18 @@ describe("bindSkillManageRequest", () => {
     expect(request.args).toEqual({ name: "Invoices", skillId: "skill-1" });
   });
 
+  it("refuses a delete whose name no longer exists", async () => {
+    const missing = {
+      agentSkill: { findFirst: async () => null, findMany: async () => [] },
+    };
+    const request = { name: "skill_delete", args: { name: "Gone" } };
+
+    await expect(bindSkillManageRequest(missing as never, owner, request)).resolves.toEqual({
+      error: 'No skill named "Gone".',
+    });
+    expect(request.args).toEqual({ name: "Gone" });
+  });
+
   it("pins each operation to the skill it names now", async () => {
     const request = {
       name: "skill_manage",

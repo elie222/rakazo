@@ -56,7 +56,8 @@ export async function bindSkillManageRequest(
     const name = typeof request.args.name === "string" ? request.args.name.trim() : "";
     if (!name || request.args.skillId !== undefined) return undefined;
     const row = await findOwnedSkillRow(prisma, run, { name });
-    if (!row) return undefined;
+    // A name that names nothing now must not reach approval: a later skill could take it.
+    if (!row) return refusal("skill_management_request_invalid", `No skill named "${name}".`);
     request.args = { ...request.args, skillId: row.id };
     return undefined;
   }
