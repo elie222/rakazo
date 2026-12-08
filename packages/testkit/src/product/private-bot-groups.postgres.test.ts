@@ -83,7 +83,12 @@ describeWithDatabase("a private bot in a group chat", () => {
       where:
         "groupId" in target ? { groupId: group } : { memberBotId: scout, memberUserId: userId },
     });
-    return finishedRun({ threadId, userId, botId, sentAt });
+    // Every bot in a group answers, so wait for all of them before the next send.
+    const answering = "groupId" in target ? [scout, helper] : [botId];
+    const seen = await Promise.all(
+      answering.map((id) => finishedRun({ threadId, userId, botId: id, sentAt })),
+    );
+    return seen[answering.indexOf(botId)]!;
   }
 
   /** What a bot's run for a member's message was given, once that run has finished. */
