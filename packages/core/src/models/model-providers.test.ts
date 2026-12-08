@@ -836,4 +836,36 @@ describe("connectionForModelChoice", () => {
     expect(pick("glm-other")).toBe("preferred");
     expect(pick("glm-flash", "newest")).toBe("newest");
   });
+
+  it("prefers provider preference over isDefault for OpenAI-compatible rows and falls back to enabled models", () => {
+    const compatible = [
+      {
+        id: "main",
+        provider: "openai-compatible",
+        label: "Main",
+        isDefault: true,
+        preferenceRank: 1,
+        modelId: "main-model",
+        enabledModelIds: ["main-model", "shared-model", "main-only"],
+      },
+      {
+        id: "preferred",
+        provider: "openai-compatible",
+        label: "Preferred",
+        isDefault: false,
+        preferenceRank: 0,
+        modelId: "preferred-model",
+        enabledModelIds: ["preferred-model", "shared-model"],
+      },
+    ];
+    const pick = (modelId: string, credentialId?: string) =>
+      connectionForModelChoice(compatible, {
+        provider: "openai-compatible",
+        modelId,
+        credentialId,
+      })?.id;
+    expect(pick("shared-model")).toBe("preferred");
+    expect(pick("main-only")).toBe("main");
+    expect(pick("shared-model", "main")).toBe("main");
+  });
 });

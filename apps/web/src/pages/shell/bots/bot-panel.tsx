@@ -292,7 +292,7 @@ export function BotSettings({
     choices: modelChoices,
     thinkingLevels: thinkingOptions,
     defaultThinkingLevel,
-    savedModelKey,
+    pickedModelKey,
     savedThinkingLevel,
   } = botModelState({
     credentials,
@@ -691,7 +691,9 @@ export function BotSettings({
                 choices={modelChoices}
                 value={shownKey}
                 onModelChange={(key) => {
-                  setModelKey(savedModelKey(key));
+                  const picked = pickedModelKey(key);
+                  if (picked === undefined) return;
+                  setModelKey(picked);
                   setThinkingLevel("");
                 }}
                 thinkingOptions={thinkingOptions}

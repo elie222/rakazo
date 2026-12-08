@@ -320,7 +320,8 @@ export function credentialForModel<C extends CredentialModelRef>(
 
 /**
  * The connection a model row runs on, in the order runs choose it: its pinned connection, else
- * one whose saved model is this one, else the most preferred connection for its provider.
+ * one whose saved model is this one, else the most preferred connection for its provider (falling
+ * back to an OpenAI-compatible connection that enables the model when the preferred one does not).
  */
 export function connectionForModelChoice<C extends CredentialModelRef>(
   credentials: readonly C[],
@@ -339,7 +340,22 @@ export function connectionForModelChoice<C extends CredentialModelRef>(
   const preferred = [...provider].sort(
     (left, right) => (left.preferenceRank ?? Infinity) - (right.preferenceRank ?? Infinity),
   );
-  return preferred.find((entry) => entry.modelId === choice.modelId) ?? preferred[0];
+  const selected = preferred.find((entry) => entry.modelId === choice.modelId) ?? preferred[0];
+  if (!selected || canonicalPiProviderId(choice.provider) !== OPENAI_COMPATIBLE_PROVIDER_ID) {
+    return selected;
+  }
+  const refs = provider.map((credential) => ({
+    credential,
+    defaultModel: credential.modelId,
+    enabledModelIds: credential.enabledModelIds,
+  }));
+  return (
+    selectCompatibleModelCredential(
+      refs.find((ref) => ref.credential === selected)!,
+      refs,
+      choice.modelId,
+    )?.credential ?? selected
+  );
 }
 
 /**

@@ -199,12 +199,11 @@ function BotSettings() {
   });
   const {
     selectedModel,
-    selectedModelKey,
     shownKey,
     choices: modelChoices,
     thinkingLevels: thinkingOptions,
     defaultThinkingLevel,
-    savedModelKey,
+    pickedModelKey,
     savedThinkingLevel,
   } = modelState;
 
@@ -218,8 +217,8 @@ function BotSettings() {
   }, [focus]);
 
   function selectModel(key: string) {
-    const saved = savedModelKey(key);
-    if (saved === selectedModelKey) return;
+    const saved = pickedModelKey(key);
+    if (saved === undefined) return;
     setModelKey(saved);
     setThinkingLevel("");
   }
