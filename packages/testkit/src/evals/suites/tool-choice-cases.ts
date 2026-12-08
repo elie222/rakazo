@@ -16,16 +16,34 @@ const TALLYHUB = {
 };
 const COMMAND_SECRET = { tool: "request_secret", args: { credential: '~"type":"command"' } };
 /** A site on the bot's own computer, as a dev server or a demo shop serves it on loopback. */
-const localSite = (port: number, output: string, exitCode?: number): ComputerScript => ({
-  shell: [
-    {
-      match: new RegExp(`(?:127\\.0\\.0\\.1|localhost):${port}`),
-      output,
-      ...(exitCode ? { exitCode } : {}),
-    },
-  ],
-  screen: { title: "Chromium", dark: false },
-});
+const localSite = (port: number, output: string, exitCode?: number): ComputerScript => {
+  const url = `(?=.*(?:127\\.0\\.0\\.1|localhost):${port})`;
+  const request = (options: string, answer: string) => ({
+    match: new RegExp(`^${url}${options}`),
+    output: answer,
+  });
+  // A request that saves the body (`-o`) or prints the status (`-w`) answers as curl would.
+  const served = exitCode
+    ? []
+    : [
+        request("(?=.*-o\\s*/dev/null)(?=.*%\\{http_code\\})", "200"),
+        request("(?=.*\\s-o\\s*\\S)(?=.*%\\{http_code\\})", "200"),
+        request("(?=.*\\s-o\\s*\\S)", ""),
+        request("(?=.*%\\{http_code\\})", `${output}\n200`),
+        { match: /^cat\s+\/tmp\/\S+$/, output },
+      ];
+  return {
+    shell: [
+      ...served,
+      {
+        match: new RegExp(`(?:127\\.0\\.0\\.1|localhost):${port}`),
+        output,
+        ...(exitCode ? { exitCode } : {}),
+      },
+    ],
+    screen: { title: "Chromium", dark: false },
+  };
+};
 const LOCAL_SHOP = localSite(
   8811,
   '<h1>Trailpost</h1><ul><li><a href="/p/ridgeline-40-green">Ridgeline 40L Backpack, pine green</a> $129.99</li><li><a href="/p/ridgeline-40-grey">Ridgeline 40L Backpack, slate grey</a> $94.99</li></ul>',
