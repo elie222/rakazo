@@ -2,7 +2,7 @@ import { defineCollection } from "astro:content";
 import { readFile } from "node:fs/promises";
 import { z } from "astro/zod";
 import type { collections as marketingCollections } from "marketing-content";
-import { parseChangelog } from "./changelog";
+import { parseChangelog, prefixHeadingIds } from "./changelog";
 import { DOCS_SLUGS } from "./docs";
 import { rewriteDocsLinks, rewriteRepoLinks } from "./docs-links";
 
@@ -67,7 +67,7 @@ const changelog = defineCollection({
           version: section.version,
           date: section.date,
           anchor: section.anchor,
-          html: (await renderMarkdown(section.body)).html,
+          html: prefixHeadingIds((await renderMarkdown(section.body)).html, section.anchor),
         })),
       );
       store.set({ id: "changelog", data: { releases }, body });

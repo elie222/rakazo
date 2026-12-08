@@ -30,6 +30,14 @@ export function parseChangelog(markdown: string): ChangelogSection[] {
   return sections;
 }
 
+/** Scopes rendered heading IDs to their release so repeated headings (Added, Fixed, etc.) stay unique. */
+export function prefixHeadingIds(html: string, prefix: string): string {
+  return html.replace(
+    /(<h[1-6]\b[^>]*\bid=")([^"]+)(")/g,
+    (_match, open: string, id: string, close: string) => `${open}${prefix}-${id}${close}`,
+  );
+}
+
 /** Formats an ISO release date (`YYYY-MM-DD`) in UTC so builds never shift a day across timezones. */
 export function formatReleaseDate(date: string): string {
   const [year, month, day] = date.split("-").map(Number);

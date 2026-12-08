@@ -1,6 +1,6 @@
 ---
 import { getCollection } from "astro:content";
-import { formatReleaseDate } from "../changelog";
+import ChangelogRelease from "../components/ChangelogRelease.astro";
 import Footer from "../components/Footer.astro";
 import Header from "../components/Header.astro";
 import { githubStarsLabel } from "../github";
@@ -45,75 +45,24 @@ const COPY_ICONS =
       </header>
 
       <div class="changelog-list">
-        {
-          recentReleases.map((release) => (
-            <section class="changelog-release" id={release.anchor}>
-              <div class="changelog-release__head">
-                <h2>
-                  <a class="changelog-release__version" href={`#${release.anchor}`}>
-                    {release.anchor === "unreleased" ? release.version : `v${release.version}`}
-                  </a>
-                </h2>
-                <div class="changelog-release__meta">
-                  {release.date && (
-                    <time datetime={release.date}>{formatReleaseDate(release.date)}</time>
-                  )}
-                  {release.anchor !== "unreleased" && (
-                    <a
-                      href={`${GITHUB_RELEASES_URL}/tag/v${release.version}`}
-                      target="_blank"
-                      rel="noopener"
-                    >
-                      GitHub release
-                    </a>
-                  )}
-                </div>
-              </div>
-              <div class="docs-prose changelog-release__body" set:html={release.html} />
-            </section>
-          ))
-        }
+        {recentReleases.map((release) => <ChangelogRelease release={release} />)}
       </div>
 
       {
         olderReleases.length > 0 && (
-          <div class="changelog-more">
-            <button
-              type="button"
-              class="changelog-more__button"
-              data-show-older
-              aria-expanded="false"
-              aria-controls="older-releases"
-            >
-              Show earlier releases ({olderReleases.length})
-            </button>
-            <div class="changelog-list changelog-list--older" id="older-releases" hidden>
+          <details class="changelog-more" id="older-releases">
+            <summary class="changelog-more__button">
+              <span>Show earlier releases ({olderReleases.length})</span>
+              <svg class="changelog-more__chevron" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="m7 10 5 5 5-5" />
+              </svg>
+            </summary>
+            <div class="changelog-list">
               {olderReleases.map((release) => (
-                <section class="changelog-release" id={release.anchor}>
-                  <div class="changelog-release__head">
-                    <h2>
-                      <a class="changelog-release__version" href={`#${release.anchor}`}>
-                        v{release.version}
-                      </a>
-                    </h2>
-                    <div class="changelog-release__meta">
-                      {release.date && (
-                        <time datetime={release.date}>{formatReleaseDate(release.date)}</time>
-                      )}
-                      <a
-                        href={`${GITHUB_RELEASES_URL}/tag/v${release.version}`}
-                        target="_blank"
-                        rel="noopener"
-                      >
-                        GitHub release
-                      </a>
-                    </div>
-                  </div>
-                  <div class="docs-prose changelog-release__body" set:html={release.html} />
-                </section>
+                <ChangelogRelease release={release} />
               ))}
             </div>
-          </div>
+          </details>
         )
       }
     </main>
@@ -147,36 +96,41 @@ const COPY_ICONS =
 </BaseLayout>
 
 <script>
+  function decodeHash(hash: string): string {
+    const raw = hash.slice(1);
+    if (!raw) return "";
+    try {
+      return decodeURIComponent(raw);
+    } catch {
+      return raw;
+    }
+  }
+
   const copyPage = document.querySelector<HTMLButtonElement>(".docs-copy-page");
   copyPage?.addEventListener("click", async () => {
-    const blob = fetch(copyPage.dataset.markdown ?? "").then(
-      async (response) => new Blob([await response.text()], { type: "text/plain" }),
-    );
+    const blob = fetch(copyPage.dataset.markdown ?? "").then(async (response) => {
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      return new Blob([await response.text()], { type: "text/plain" });
+    });
     await navigator.clipboard.write([new ClipboardItem({ "text/plain": blob })]);
     copyPage.dataset.copied = "";
     setTimeout(() => delete copyPage.dataset.copied, 1500);
   });
 
-  const olderButton = document.querySelector<HTMLButtonElement>("[data-show-older]");
-  const olderList = document.getElementById("older-releases");
+  const olderDetails = document.querySelector<HTMLDetailsElement>("#older-releases");
 
-  function revealOlder() {
-    if (!olderList || !olderList.hidden) return;
-    olderList.hidden = false;
-    if (olderButton) {
-      olderButton.setAttribute("aria-expanded", "true");
-      olderButton.hidden = true;
+  function revealTarget(id: string): HTMLElement | null {
+    if (!id) return null;
+    const target = document.getElementById(id);
+    if (target && olderDetails?.contains(target)) {
+      olderDetails.open = true;
     }
+    return target;
   }
 
-  olderButton?.addEventListener("click", revealOlder);
-
   function revealTargetFromHash() {
-    const id = decodeURIComponent(window.location.hash.slice(1));
-    if (!id || !olderList) return;
-    const target = document.getElementById(id);
-    if (target && olderList.contains(target)) {
-      revealOlder();
+    const target = revealTarget(decodeHash(window.location.hash));
+    if (target && olderDetails?.contains(target)) {
       target.scrollIntoView();
     }
   }
@@ -187,18 +141,16 @@ const COPY_ICONS =
   const tocLinks = [...document.querySelectorAll<HTMLAnchorElement>(".changelog-toc li a")];
   for (const link of tocLinks) {
     link.addEventListener("click", () => {
-      const id = decodeURIComponent(link.hash.slice(1));
-      const target = document.getElementById(id);
-      if (target && olderList?.contains(target)) revealOlder();
+      revealTarget(decodeHash(link.hash));
     });
   }
 
   const sections = tocLinks
-    .map((link) => document.getElementById(decodeURIComponent(link.hash.slice(1))))
+    .map((link) => document.getElementById(decodeHash(link.hash)))
     .filter((section): section is HTMLElement => section !== null);
 
   function highlightSection() {
-    const visible = sections.filter((section) => !section.closest("[hidden]"));
+    const visible = sections.filter((section) => !section.closest("details:not([open])"));
     const offset = 120;
     const atBottom = window.innerHeight + window.scrollY >= document.body.scrollHeight - 2;
     const current = atBottom
@@ -212,5 +164,6 @@ const COPY_ICONS =
   if (sections.length > 0) {
     highlightSection();
     window.addEventListener("scroll", highlightSection, { passive: true });
+    olderDetails?.addEventListener("toggle", highlightSection);
   }
 </script>
