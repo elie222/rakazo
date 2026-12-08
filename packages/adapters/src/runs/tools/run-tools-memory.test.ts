@@ -222,6 +222,15 @@ describe("remembering in another private memory document", () => {
     expect(entries.join("\n")).not.toMatch(/svc@example|4471/);
   });
 
+  it("keeps ordinary wording that matches only a short line of a multi-line value", async () => {
+    const { result } = remember(
+      { operations: [{ action: "remove", old_text: "chart scale" }] },
+      [{ path: "MEMORY.md", content: "Chart uses a log scale.\n", revision: 1 }],
+      ["log\nsk-line-2291-abcdef"],
+    );
+    await expect(result).resolves.toMatchObject({ entries: ["Chart uses a log scale."] });
+  });
+
   it("refuses to edit the archive, which only people see", async () => {
     const { memory, result } = remember(
       { path: "ARCHIVE.md", operations: [{ action: "add", content: "Likes tea" }] },

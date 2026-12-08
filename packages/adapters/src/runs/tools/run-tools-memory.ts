@@ -129,21 +129,21 @@ async function readHistoryTool(ctx: RunContext, call: ToolCall) {
   return call.finish(redacted);
 }
 
-/** Memory text hidden as the memory prompt shows it, so a tool result never reveals a protected value. */
-function hideProtected(ctx: RunContext, result: unknown): unknown {
-  return redactConnectorPayload(result, ctx.secrets);
-}
+/** Shorter lines of a multi-line value are too common in ordinary wording to hide on their own. */
+const MIN_HIDDEN_LINE_LENGTH = 6;
 
 /**
- * The prompt hides a multi-line value whole, but an edit error lists memory line by line, so each
- * line of such a value is hidden too, even one with spaces that redaction alone would leave.
+ * Entries an edit error lists, hidden as the memory prompt shows them. The prompt hides a
+ * multi-line value whole, but entries are lines, so each line of such a value is hidden too,
+ * even one with spaces that redaction alone would leave.
  */
-function hideProtectedEntries(ctx: RunContext, result: unknown): unknown {
+function hiddenEntries(ctx: RunContext, entries: string[]): string[] {
   const lines = ctx.secrets
     .filter((secret) => /[\r\n]/.test(secret))
     .flatMap((secret) => secret.split(/\r\n?|\n/).map((line) => line.trim()))
-    .filter((line) => /[\p{L}\p{N}]/u.test(line));
-  return redactConnectorPayload(result, [...ctx.secrets, ...lines]);
+    .filter((line) => line.length >= MIN_HIDDEN_LINE_LENGTH);
+  const secrets = [...ctx.secrets, ...lines];
+  return entries.map((entry) => redactSecrets(entry, secrets));
 }
 
 /** Memory documents, semantic memory and thread history. */
@@ -194,7 +194,8 @@ export const memoryTools: ToolHandlers = {
       const existing = snapshot.documents[0];
       const path = existing?.path ?? MEMORY_INDEX_PATH;
       const edit = editMemory(existing?.content ?? "", operations);
-      if ("error" in edit) return call.finish(hideProtectedEntries(ctx, edit));
+      if ("error" in edit)
+        return call.finish({ ...edit, entries: hiddenEntries(ctx, edit.entries) });
       const { content, alreadySaved } = edit;
       // Compared after hiding protected values, as the memory prompt shows them, so no part of
       // one can come back as dropped wording.
@@ -311,12 +312,19 @@ export const memoryTools: ToolHandlers = {
       },
       context,
     );
-    if (!response.ok) reportRecallFailure(response);
-    // All recalled knowledge is derived data; an omitted provider marker cannot certify it.
-    if (response.ok && response.value.length > 0) {
-      await markReadOutsideContent(ctx, response.value);
+    if (!response.ok) {
+      reportRecallFailure(response);
+      return response;
     }
-    return hideProtected(ctx, response);
+    // All recalled knowledge is derived data; an omitted provider marker cannot certify it.
+    if (response.value.length > 0) await markReadOutsideContent(ctx, response.value);
+    return {
+      ...response,
+      value: response.value.map((recalled) => ({
+        ...recalled,
+        memory: redactSecrets(recalled.memory, ctx.secrets),
+      })),
+    };
   },
   async reflect_memory(ctx, call) {
     const { bot, context } = ctx;
@@ -329,11 +337,12 @@ export const memoryTools: ToolHandlers = {
       context,
     );
     if (!response.ok) return response;
-    // Hidden before trimming, so a value with edge whitespace is still matched whole.
-    const text = redactSecrets(response.value, ctx.secrets).trim();
+    const text = response.value.trim();
     // Reflection is provider-generated prose; it cannot attest that its answer is clean.
     if (text) await markReadOutsideContent(ctx, text);
-    return { ok: true, value: text || "No relevant memories." };
+    // Hidden before trimming, so a value with edge whitespace is still matched whole.
+    const shown = redactSecrets(response.value, ctx.secrets).trim();
+    return { ok: true, value: shown || "No relevant memories." };
   },
   search_history: readHistoryTool,
   read_history: readHistoryTool,
