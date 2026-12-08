@@ -225,6 +225,7 @@ class Tabs:
             self.known, self.opened = None, []
         self.closed = self.trimmed = 0
         self.start: set[Any] = set()
+        self.initial_tabs: list[dict[str, Any]] = []
         self.deadline: float | None = None
 
     def begin(self) -> None:
@@ -237,6 +238,7 @@ class Tabs:
             # Kept as known, so it is not counted as page-opened and trimmed later.
             self.known.add(keep)
             tabs = self.close_flood(tabs, self.known, keep)
+        self.initial_tabs = tabs
         self.start = {tab.get("id") for tab in tabs}
 
     def end(self, own: str, ours: str | None = None) -> tuple[list[dict[str, Any]], list[dict[str, Any]], bool]:
@@ -357,15 +359,22 @@ class AgentBrowser:
         # Its own configuration, never one from the bot's home or working folder. Replaced whole, never
         # rewritten in place: a call for another screen may be starting agent-browser on it right now.
         self.config = os.path.join(self.home, "config.json")
-        fd, staged = tempfile.mkstemp(dir=self.home, prefix=".config-")
+        needs_config = True
         try:
-            with os.fdopen(fd, "w", encoding="utf-8") as config:
-                config.write("{}")
-            os.replace(staged, self.config)
-        except BaseException:
-            with contextlib.suppress(FileNotFoundError):
-                os.unlink(staged)
-            raise
+            with open(self.config, encoding="utf-8") as existing:
+                needs_config = existing.read() != "{}"
+        except OSError:
+            pass
+        if needs_config:
+            fd, staged = tempfile.mkstemp(dir=self.home, prefix=".config-")
+            try:
+                with os.fdopen(fd, "w", encoding="utf-8") as config:
+                    config.write("{}")
+                os.replace(staged, self.config)
+            except BaseException:
+                with contextlib.suppress(FileNotFoundError):
+                    os.unlink(staged)
+                raise
         self.session = f"display-{port}"
         # When set, every command answers by then or is given up.
         self.deadline: float | None = None
@@ -834,8 +843,6 @@ class PageBrowser:
                     busy = not load.idle()
                 quiet_in = QUIET_SECONDS - (time.time() - max(latest, quiet_from))
                 if not busy and quiet_in <= 0:
-                    # agent-browser keeps every request it sees; once none is waiting, the log can start over.
-                    self.ab.batch([["network", "requests", "--clear"]])
                     return True
                 if time.monotonic() >= deadline:
                     return not busy
@@ -846,9 +853,19 @@ class PageBrowser:
             if load:
                 load.close()
 
-    def snapshot(self, settle: float | None = None, query: str | None = None) -> dict[str, Any]:
-        settled = self.settle(SETTLE_SECONDS if settle is None else settle)
-        state_result, snap = self.ab.batch([["eval", PAGE_STATE], ["snapshot"]])
+    def snapshot(
+        self,
+        settle: float | None = None,
+        query: str | None = None,
+        *,
+        already_settled: bool | None = None,
+    ) -> dict[str, Any]:
+        settled = self.settle(SETTLE_SECONDS if settle is None else settle) if already_settled is None else already_settled
+        # Clear agent-browser's request log in the same batch when settled instead of spawning a separate process.
+        if settled:
+            _, state_result, snap = self.ab.batch([["network", "requests", "--clear"], ["eval", PAGE_STATE], ["snapshot"]])
+        else:
+            state_result, snap = self.ab.batch([["eval", PAGE_STATE], ["snapshot"]])
         state = state_result.get("result") or {}
         roots = parse_tree(snap.get("snapshot") or "")
         frames = [node for node in walk(roots) if node.role == "Iframe" and node.ref]
@@ -1067,14 +1084,20 @@ class PageBrowser:
         site = self.purchases().site()
         steps: list[int] = []
         first: dict[str, Any] | None = None
-        for index, step in enumerate(actions):
-            if not isinstance(step, dict) or step.get("kind") != "click" or not isinstance(step.get("ref"), str):
+        click_steps = [
+            (index, step["ref"])
+            for index, step in enumerate(actions)
+            if isinstance(step, dict) and step.get("kind") == "click" and isinstance(step.get("ref"), str)
+        ]
+        # purchase_check presses nothing, so one interactive snapshot serves every click in the batch.
+        snap = self.step([["snapshot", "-i"]])[0] if click_steps else None
+        roots = parse_tree(snap.get("snapshot") or "") if snap is not None else []
+        refs = (snap.get("refs") or {}) if snap is not None else {}
+        for index, ref in click_steps:
+            node = find_ref(roots, ref) if ref in refs else None
+            if node is None:
                 continue
-            try:
-                node = self.control(step["ref"])
-            except Settled:
-                continue
-            site, found = self.click_purchase(step["ref"], node)
+            site, found = self.click_purchase(ref, node)
             if found:
                 # One card approves one click: a later purchase click in the batch is refused, and asks.
                 steps, first = [index], found
@@ -1108,29 +1131,27 @@ class PageBrowser:
             # Scripts run in a page that is being replaced answer late, so the new document's response is
             # awaited in the request log first. A new fragment of the same page loads no document.
             same_document = str(before.get("href") or "").split("#")[0] == url.split("#")[0] and "#" in url
-        while not same_document:
-            if self.downloads:
-                self.downloads.client.listen(0.01)
-                if self.downloads.client.downloads:
-                    return {"ok": True, **self.snapshot(0.0)}
-            (log,) = self.ab.batch([["network", "requests"]])
-            if any(r.get("resourceType") == "Document" and r.get("status") is not None
-                   for r in log.get("requests") or [] if isinstance(r, dict)):
-                break
-            if time.monotonic() - started > NAVIGATE_SECONDS:
-                raise RuntimeError("Navigation did not settle; inspect the screen before continuing")
-            time.sleep(POLL_SECONDS)
+        doc_seen = same_document
+        ready_expr = "({ timeOrigin: performance.timeOrigin, href: location.href, ready: document.readyState })"
         while True:
-            (now,) = self.ab.batch([["eval", "({ timeOrigin: performance.timeOrigin, href: location.href, "
-                                              "ready: document.readyState })"]])
-            now = now.get("result") or {}
             if self.downloads:
                 self.downloads.client.listen(0.01)
                 if self.downloads.client.downloads:
                     return {"ok": True, **self.snapshot(0.0)}
-            moved = opened or now.get("timeOrigin") != before.get("timeOrigin") or (same_document and now.get("href") == url)
-            if moved and now.get("ready") in ("interactive", "complete"):
-                break
+            if not doc_seen:
+                log, now = self.ab.batch([["network", "requests"], ["eval", ready_expr]], bail=False)
+                log = log or {}
+                if any(r.get("resourceType") == "Document" and r.get("status") is not None
+                       for r in log.get("requests") or [] if isinstance(r, dict)):
+                    doc_seen = True
+                now = (now or {}).get("result") or {}
+            else:
+                (now_res,) = self.ab.batch([["eval", ready_expr]])
+                now = now_res.get("result") or {}
+            if doc_seen:
+                moved = opened or now.get("timeOrigin") != before.get("timeOrigin") or (same_document and now.get("href") == url)
+                if moved and now.get("ready") in ("interactive", "complete"):
+                    break
             if time.monotonic() - started > NAVIGATE_SECONDS:
                 raise RuntimeError("Navigation did not settle; inspect the screen before continuing")
             time.sleep(POLL_SECONDS)
@@ -1297,8 +1318,10 @@ class PageBrowser:
                     # A native dropdown takes its option from fill; a click would open a list the page cannot see.
                     if self.downloads:
                         with contextlib.suppress(Exception):
-                            self.step([["focus", f"@{ref}"]])
-                            (link,) = self.ab.batch([["eval", "Boolean(document.activeElement?.closest('a[download]'))"]])
+                            _, link = self.step([
+                                ["focus", f"@{ref}"],
+                                ["eval", "Boolean(document.activeElement?.closest('a[download]'))"],
+                            ])
                             if link.get("result"):
                                 self.downloads.client.download_links.append(time.monotonic())
                     self.step([*([["scrollintoview", f"@{frame.ref}"]] if frame else []),
@@ -1321,11 +1344,9 @@ class PageBrowser:
                 if dialog:
                     return self.dialog_result(dialog, {"completed": completed, "uncertain": False},
                                               remaining=completed < len(actions))
-            started = time.monotonic()
             quiet_from = time.time() + (TYPING_PAUSE_SECONDS if typed else 0.0)
             busy = not self.settle(ACTION_WAIT_SECONDS, quiet_from=quiet_from)
-            left = ACTION_WAIT_SECONDS - (time.monotonic() - started)
-            snap = self.snapshot(0.0 if busy else max(0.0, left))
+            snap = self.snapshot(already_settled=not busy)
             return {**snap, "completed": completed, **({"loading": True} if busy else {})}
         except (Settled, TypingStopped, KeysNotKept) as exc:
             # Nothing changed for this step, or typing stopped where it says. The page as it is goes with the reason.
@@ -2739,8 +2760,12 @@ def run(argv: list[str]) -> int:
                     browser.deadline = None
                 # Only once it knows the tabs the call began with: without them, every tab would look new.
                 tabs = started
-        target, address = front_tab(port)
-        if args.get("downloads") is not None:
+        if tabs is not None and tabs.initial_tabs:
+            first = tabs.initial_tabs[0]
+            target, address = str(first["id"]), str(first.get("url") or "")
+        else:
+            target, address = front_tab(port)
+        if args.get("downloads") is not None and command in ("navigate", "act"):
             client = CdpClient(discover_ws_url(port))
             client.connect()
             downloads = Downloads(client, args["downloads"])

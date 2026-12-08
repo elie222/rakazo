@@ -15,7 +15,7 @@
   "packages/adapters/src/providers/cloud-agent/cursor/cursor-cloud-agent.ts": 1,
   "packages/adapters/src/providers/computer/boat/boat-client.ts": 1,
   "packages/adapters/src/providers/computer/boat/boat-errors.ts": 1,
-  "packages/adapters/src/providers/computer/boat/boat-sandbox.ts": 4,
+  "packages/adapters/src/providers/computer/boat/boat-sandbox.ts": 3,
   "packages/adapters/src/providers/computer/boxd/boxd-sandbox.ts": 1,
   "packages/adapters/src/providers/computer/createos/createos-sandbox.ts": 1,
   "packages/adapters/src/providers/computer/docker/docker-sandbox.ts": 1,

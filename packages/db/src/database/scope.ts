@@ -26,6 +26,36 @@ export interface MembershipSession {
 }
 
 /**
+ * The actor for a request, plus whether its Space is currently paused — read in the same query so
+ * request middleware does not need a second round trip to Postgres on every RPC call.
+ */
+export async function requireMembershipStatus(
+  prisma: PrismaClient,
+  user: { id: string; email: string },
+  requestedSpaceId?: string | null,
+  session?: MembershipSession,
+): Promise<{ actor: Actor; spacePaused: boolean }> {
+  const membership = requestedSpaceId
+    ? await prisma.spaceMember.findFirst({
+        where: { userId: user.id, spaceId: requestedSpaceId },
+        select: { spaceId: true, space: { select: { pausedAt: true } } },
+      })
+    : await openedMembership(prisma, user.id, session);
+  if (!membership) {
+    throw new IsolationError("No personal space");
+  }
+  return {
+    actor: {
+      userId: user.id,
+      spaceId: membership.spaceId,
+      email: user.email,
+      isDeploymentOwner: false,
+    },
+    spacePaused: Boolean(membership.space?.pausedAt),
+  };
+}
+
+/**
  * The actor for a request. Without a chosen Space, a session opens the organization it was
  * first given, which is the one the user was last active in, so its requests never drift
  * between organizations as runs finish elsewhere.
@@ -36,21 +66,7 @@ export async function requireMembership(
   requestedSpaceId?: string | null,
   session?: MembershipSession,
 ): Promise<Actor> {
-  const membership = requestedSpaceId
-    ? await prisma.spaceMember.findFirst({
-        where: { userId: user.id, spaceId: requestedSpaceId },
-        select: { spaceId: true },
-      })
-    : await openedMembership(prisma, user.id, session);
-  if (!membership) {
-    throw new IsolationError("No personal space");
-  }
-  return {
-    userId: user.id,
-    spaceId: membership.spaceId,
-    email: user.email,
-    isDeploymentOwner: false,
-  };
+  return (await requireMembershipStatus(prisma, user, requestedSpaceId, session)).actor;
 }
 
 async function openedMembership(
@@ -80,7 +96,7 @@ function firstMembership(prisma: PrismaClient, userId: string, organizationId: s
       { createdAt: "asc" },
       { id: "asc" },
     ],
-    select: { spaceId: true },
+    select: { spaceId: true, space: { select: { pausedAt: true } } },
   });
 }
 

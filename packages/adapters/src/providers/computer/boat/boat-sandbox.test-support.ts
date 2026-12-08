@@ -809,10 +809,17 @@ export class FakeBoatApi implements BoatSandboxSdk {
     const parsed = parse(command, (name) => box.env[name] ?? "");
     const argv = parsed.filter((token): token is string => typeof token === "string");
     if (argv[0] === "chmod") {
-      // `chmod 700 a && chmod 600 b ...`
-      for (let index = 0; index < argv.length; index += 3) {
-        const file = box.files.get(argv[index + 2] ?? "");
-        if (file) file.executable = argv[index + 1] === "700";
+      // `chmod 700 -- a b && chmod 600 -- c ...` or `chmod 700 a && chmod 600 b ...`
+      let mode = "";
+      for (let index = 0; index < argv.length; index++) {
+        const token = argv[index]!;
+        if (token === "chmod") {
+          mode = argv[++index] ?? "";
+          continue;
+        }
+        if (token === "--") continue;
+        const file = box.files.get(token);
+        if (file) file.executable = mode === "700";
       }
       return finished({});
     }

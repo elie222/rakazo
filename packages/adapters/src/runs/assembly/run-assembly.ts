@@ -24,11 +24,23 @@ import { loadModelFallbacks } from "./run-model-fallbacks.js";
 export async function assembleRunTurn(services: RunExecutorServices, hold: RunHold) {
   const saved = await loadSavedTurn(services, hold);
   const records = await loadRunRecords(services, hold, { saved });
+  // Start independent model & media lookups while connecting the run and reading thread history.
+  const modelPromise = startTurnModel(hold, { saved, records });
+  const mediaPromise = hold.deps.artifacts
+    ? hostedMediaWithinAllowance(hold.deps.prisma, services.mediaGeneration).then(
+        (mediaGeneration) => resolveRunMediaSources({ ...hold.deps, mediaGeneration }, hold.run),
+      )
+    : Promise.resolve({});
   const connected = await connectRun(services, hold, { records });
   const thread = await readThreadHistory(hold, { records });
-  const turnContext = await loadTurnContext(hold, { records, connected, thread });
-  const model = await startTurnModel(hold, { saved, records });
-  if (!model) return;
+  const [turnContext, model] = await Promise.all([
+    loadTurnContext(hold, { records, connected, thread }),
+    modelPromise,
+  ]);
+  if (!model) {
+    void bestEffort("discard unused media sources lookup", mediaPromise);
+    return;
+  }
   const computer = await prepareRunComputer(hold, { records, connected, turnContext, model });
   const capabilities = await resolveRunCapabilities(services, hold, {
     saved,
@@ -38,25 +50,17 @@ export async function assembleRunTurn(services: RunExecutorServices, hold: RunHo
     model,
     computer,
   });
+  const fallbacksPromise = loadModelFallbacks(hold, { records, model, capabilities });
   const meetingChat = isMeetingChat(hold.run, records.thread, capabilities.sourceMessage);
-  const meetings = meetingChat
-    ? ((await bestEffort(
-        "load recent meetings for direct chat",
-        recentChatMeetings(hold.deps.prisma, hold.run),
-      )) ?? [])
-    : [];
-  const media = hold.deps.artifacts
-    ? await resolveRunMediaSources(
-        {
-          ...hold.deps,
-          mediaGeneration: await hostedMediaWithinAllowance(
-            hold.deps.prisma,
-            services.mediaGeneration,
-          ),
-        },
-        hold.run,
-      )
-    : {};
+  const [meetings, media] = await Promise.all([
+    meetingChat
+      ? bestEffort(
+          "load recent meetings for direct chat",
+          recentChatMeetings(hold.deps.prisma, hold.run),
+        ).then((list) => list ?? [])
+      : Promise.resolve([]),
+    mediaPromise,
+  ]);
   const tools = await selectRunTools(services, hold, {
     media,
     saved,
@@ -102,8 +106,11 @@ export async function assembleRunTurn(services: RunExecutorServices, hold: RunHo
       tools.tools.some(({ name }) => name === READ_MEETING_TRANSCRIPT),
     ),
   });
-  if (!(await turnMayStillStart(hold, { connected }))) return;
-  const fallbacks = await loadModelFallbacks(hold, { records, model, capabilities });
+  if (!(await turnMayStillStart(hold, { connected }))) {
+    void bestEffort("discard unused model fallbacks lookup", fallbacksPromise);
+    return;
+  }
+  const fallbacks = await fallbacksPromise;
   return {
     saved,
     records,
@@ -131,28 +138,25 @@ async function turnMayStillStart(
   const { deps, runId, workerId, fence, lease } = hold;
   const { heldForTakeover } = hold.takeover;
   const { runAbortController } = parts.connected;
-  if (heldForTakeover) {
-    const releasedCheckpoint = takeoverCheckpointOf(
-      (
-        await deps.prisma.run.findUnique({
-          where: { id: runId },
-          select: { checkpoint: true },
-        })
-      )?.checkpoint,
-    );
-    if (releasedCheckpoint) {
-      await requeueComputerRun(deps, runId, workerId, fence, releasedCheckpoint, false);
-      return false;
-    }
-  }
-
   // Stop during setup must not still open the model. A reclaimed lease can
   // leave status "running" under a new owner, and the stream loop only
   // notices cancellation after the provider request has started.
   const beforeModel = await deps.prisma.run.findUnique({
     where: { id: runId },
-    select: { status: true, leaseOwner: true, leaseFence: true },
+    select: {
+      status: true,
+      leaseOwner: true,
+      leaseFence: true,
+      ...(heldForTakeover ? { checkpoint: true } : {}),
+    },
   });
+  if (heldForTakeover) {
+    const releasedCheckpoint = takeoverCheckpointOf(beforeModel?.checkpoint);
+    if (releasedCheckpoint) {
+      await requeueComputerRun(deps, runId, workerId, fence, releasedCheckpoint, false);
+      return false;
+    }
+  }
   if (
     !mayOpenModelStream(
       beforeModel,

@@ -3695,4 +3695,55 @@ describe("Boat computer snapshot", () => {
     expect(api.state(computer.providerRef)).toBeUndefined();
     await expect(provider.deleteMachine(machine, signal)).resolves.toBeUndefined();
   });
+
+  it("claims pre-warmed clean standbys without repeating prepare and never shares them across tenants", async () => {
+    const api = new FakeBoatApi();
+    const provider = new BoatSandboxProvider({ apiKey: "test-key", standbyPoolSize: 2 }, api);
+    await provider.warmStandbyPool();
+    expect(api.creates).toHaveLength(2);
+    // Clean standbys never carry tenant or bot identifiers.
+    for (const created of api.creates) {
+      expect(created).toMatchObject({ noEnv: true, env: { RAKAZO_SANDBOX: "computer" } });
+      expect(created.env?.RAKAZO_BOT_ID).toBeUndefined();
+    }
+
+    const command = vi.spyOn(api, "command");
+    const tenantA = await provider.provision(
+      { botId: "bot-tenant-a", homePath: "/unused" },
+      context,
+    );
+    await provider.prepare(tenantA, context);
+    // Standby was already prepared: zero remote commands during prepare().
+    expect(command).not.toHaveBeenCalled();
+
+    const tenantB = await provider.provision(
+      { botId: "bot-tenant-b", homePath: "/unused" },
+      context,
+    );
+    expect(tenantB.providerRef).not.toBe(tenantA.providerRef);
+
+    // Stopping or destroying tenant A's sandbox never returns it to the pool.
+    await provider.destroy(tenantA, context);
+    const large = await provider.provision(
+      { botId: "bot-large", homePath: "/unused", size: "large" },
+      context,
+    );
+    expect(large.size).toBe("large");
+    expect(large.providerRef).not.toBe(tenantA.providerRef);
+
+    await provider.drainStandbyPool();
+  });
+
+  it("deletes all unclaimed standbys on drainStandbyPool", async () => {
+    const api = new FakeBoatApi();
+    const deleted = vi.spyOn(api, "deleteSandbox");
+    const provider = new BoatSandboxProvider({ apiKey: "test-key", standbyPoolSize: 2 }, api);
+    await provider.warmStandbyPool();
+    expect(api.creates).toHaveLength(2);
+
+    await provider.drainStandbyPool();
+    expect(deleted).toHaveBeenCalledTimes(2);
+    expect(api.state("bx_fake1")).toBeUndefined();
+    expect(api.state("bx_fake2")).toBeUndefined();
+  });
 });

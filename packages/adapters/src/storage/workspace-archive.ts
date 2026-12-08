@@ -1,6 +1,6 @@
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
-import { createGunzip } from "node:zlib";
+import { createGunzip, gzipSync } from "node:zlib";
 import type {
   PortableFile,
   StreamedPortableFile,
@@ -299,4 +299,73 @@ class ByteReader {
     }
     return true;
   }
+}
+
+/**
+ * Packs workspace files into a gzipped POSIX (ustar/pax) tar archive with fast level-1
+ * compression. Every path is normalized relative to the workspace root so no entry can escape.
+ */
+export function writeWorkspaceArchive(files: readonly PortableFile[]): Buffer {
+  const chunks: Buffer[] = [];
+  for (const file of files) {
+    const entryPath = normalizeWorkspacePath(file.path);
+    const data = Buffer.from(file.content.buffer, file.content.byteOffset, file.content.byteLength);
+    const mode = file.executable ? 0o700 : 0o600;
+    const pathBytes = Buffer.byteLength(entryPath, "utf8");
+    if (pathBytes > 100 || data.byteLength >= 0o100000000000) {
+      const pax =
+        formatPaxRecord("path", entryPath) +
+        (data.byteLength >= 0o100000000000 ? formatPaxRecord("size", String(data.byteLength)) : "");
+      const paxData = Buffer.from(pax, "utf8");
+      chunks.push(tarHeader("PaxHeader", paxData.byteLength, 0o644, "x"));
+      chunks.push(paxData);
+      const paxPad = (BLOCK - (paxData.byteLength % BLOCK)) % BLOCK;
+      if (paxPad) chunks.push(Buffer.alloc(paxPad));
+    }
+    const headerName = pathBytes <= 100 ? entryPath : entryPath.slice(0, 100);
+    chunks.push(tarHeader(headerName, data.byteLength, mode, "0"));
+    chunks.push(data);
+    const pad = (BLOCK - (data.byteLength % BLOCK)) % BLOCK;
+    if (pad) chunks.push(Buffer.alloc(pad));
+  }
+  // Two zero blocks mark the end of a POSIX tar stream.
+  chunks.push(Buffer.alloc(BLOCK * 2));
+  return gzipSync(Buffer.concat(chunks), { level: 1 });
+}
+
+function formatPaxRecord(key: string, value: string): string {
+  const body = ` ${key}=${value}\n`;
+  let len = Buffer.byteLength(body, "utf8") + 1;
+  while (true) {
+    const record = `${len}${body}`;
+    const actual = Buffer.byteLength(record, "utf8");
+    if (actual === len) return record;
+    len = actual;
+  }
+}
+
+function tarHeader(name: string, size: number, mode: number, typeFlag: "0" | "x"): Buffer {
+  const header = Buffer.alloc(BLOCK);
+  header.write(name, 0, 100, "utf8");
+  header.write(`${mode.toString(8).padStart(7, "0")}\0`, 100, 8, "ascii");
+  header.write("0000000\0", 108, 8, "ascii");
+  header.write("0000000\0", 116, 8, "ascii");
+  const safeSize = size < 0o100000000000 ? size : 0;
+  header.write(`${safeSize.toString(8).padStart(11, "0")}\0`, 124, 12, "ascii");
+  header.write(
+    `${Math.floor(Date.now() / 1000)
+      .toString(8)
+      .padStart(11, "0")}\0`,
+    136,
+    12,
+    "ascii",
+  );
+  header.fill(0x20, 148, 156);
+  header.write(typeFlag, 156, 1, "ascii");
+  header.write("ustar\0", 257, 6, "ascii");
+  header.write("00", 263, 2, "ascii");
+  let sum = 0;
+  for (let i = 0; i < BLOCK; i++) sum += header[i]!;
+  header.write(`${sum.toString(8).padStart(6, "0")}\0 `, 148, 8, "ascii");
+  return header;
 }

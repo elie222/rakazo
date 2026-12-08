@@ -54,7 +54,6 @@
   "apps/api/src/messaging/team-chat-bridge.ts:TeamChatInboundTarget",
   "apps/api/src/models/model-connect-analytics.ts:ModelConnectClient",
   "apps/api/src/models/model-connect-analytics.ts:signInTry",
-  "apps/api/src/routes/context.ts:asTenant",
   "apps/api/src/telemetry/csp-report.ts:CspViolation",
   "apps/api/src/telemetry/diagnostics.ts:DiagnosticsAssignment",
   "apps/api/src/telemetry/diagnostics.ts:DiagnosticsBot",
