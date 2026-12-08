@@ -6,6 +6,11 @@ export interface MessagingCapabilities {
   receipt: MessagingReceipt | null;
   /** Sends image and file attachments. Absent means replies go out as text only. */
   files?: boolean;
+  /**
+   * Keeps unsolicited DMs (bot-to-bot notices, connection invites/confirmations) in Rakazo,
+   * sending only replies to customer-initiated turns.
+   */
+  replyOnly?: boolean;
 }
 
 /**
@@ -21,6 +26,11 @@ export interface MessagingOutbound {
   attachmentLimitBytes?: number;
   /** Shows an image this size or smaller inline as a photo, for these content types. */
   photo?: { maxBytes: number; types: ReadonlySet<string> };
+  /**
+   * Free-form direct replies must stay within this many milliseconds of the customer's latest
+   * eligible inbound message (for example WhatsApp's 24-hour customer service window).
+   */
+  windowMs?: number;
 }
 
 /** One messaging platform behind the chat surface (sendblue, slack, …). */
@@ -51,6 +61,8 @@ export interface MessagingOutboundAttachment {
 
 export interface MessagingSendResult {
   handle: string;
+  /** Actual delivery protocol reported at API acceptance when known (iMessage, RCS, SMS). */
+  transport?: string;
 }
 
 /** Provider-neutral inbound message after platform webhook parsing. */
@@ -63,6 +75,8 @@ export interface MessagingInboundMessage {
   transport?: string;
   /** Provider message id; drives replay-safe client nonces downstream. */
   handle: string;
+  /** Provider-reported message timestamp, when supplied; prevents delayed replays extending windows. */
+  sentAt?: Date;
   /** Opaque conversation id — pass back to sendToThread to reply. */
   threadId: string;
   /** True for a 1:1 conversation with the deployment's line/bot. */
@@ -156,6 +170,10 @@ export interface MessagingOutboundStatus {
   provider: string;
   handle: string;
   status: string;
+  /** Actual transport reported on delivery or failure when known (iMessage, RCS, SMS). */
+  transport?: string;
+  /** Machine-readable vendor error code on failure; never prose or message content. */
+  errorCode?: string;
 }
 
 export type MessagingInboundEvent = MessagingInboundMessage | MessagingOutboundStatus;

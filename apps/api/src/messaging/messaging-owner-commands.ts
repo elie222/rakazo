@@ -30,6 +30,9 @@ export async function tryRedeemLinkCode(
 ): Promise<boolean> {
   const code = normalizeMessagingLinkCode(event.content);
   if (!code) return false;
+  const inboundAt = event.sentAt
+    ? new Date(Math.min(event.sentAt.getTime(), Date.now()))
+    : new Date();
   const redeemed = await redeemMessagingLinkCode(
     deps.prisma,
     {
@@ -38,6 +41,7 @@ export async function tryRedeemLinkCode(
       address: event.from,
       displayName: senderName(event),
       dmThreadId: event.threadId,
+      inboundAt,
       spaceId: event.installationSpaceId,
       installationId: event.installationId,
     },
@@ -219,11 +223,16 @@ export async function applyOwnerCommand(
   }
 
   const connectedKey = `command:connected:${target.connection.id}`;
-  const requesterIdentity = approved
+  const rawRequesterIdentity = approved
     ? await deps.prisma.messagingIdentity.findUnique({
         where: { botId: target.connection.requesterBotId },
       })
     : null;
+  const requesterIdentity =
+    rawRequesterIdentity &&
+    (await deps.delivery.allowsUnsolicitedDirect?.(rawRequesterIdentity.provider)) !== false
+      ? rawRequesterIdentity
+      : null;
   const key = `command:${command}:${target.connection.id}`;
   const claimed = await deps.prisma.$transaction(async (tx) => {
     // The claim holds the connection row lock through commit, so a revoke

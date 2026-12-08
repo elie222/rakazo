@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto";
+import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import type { BrowserProvider, ComputerObservation, SandboxProvider } from "@rakazo/adapter-kit";
+import { SandboxCwdMissingError } from "@rakazo/adapter-kit";
 import type { ComputerCommand } from "@rakazo/contracts";
 import { COMPUTER_COMMAND_OUTPUT_MAX_CHARS } from "@rakazo/contracts";
 import { redactSecrets } from "@rakazo/core";
@@ -76,7 +78,7 @@ import { settleMsArg } from "../turn/tool-text.js";
 import { auditToolCall } from "./run-tool-audit.js";
 import type { ToolCall, ToolHandlers } from "./run-tool-gate.js";
 import { screenOpeningTool } from "./run-tool-selection.js";
-import { shellNoDisplayNotice } from "./run-tools-computer.prompt.js";
+import { shellCwdMissingError, shellNoDisplayNotice } from "./run-tools-computer.prompt.js";
 
 function appendComputerCommand(ctx: RunContext, payload: ComputerCommand) {
   const { deps, run, runId, bot, thread } = ctx;
@@ -718,6 +720,14 @@ export const computerTools: ToolHandlers = {
       );
     } catch (error) {
       await recordFailure(error);
+      if (error instanceof SandboxCwdMissingError) {
+        const home =
+          ctx.computer.mode === "team"
+            ? path.posix.join(error.workspace, teamBotWorkspaceDirectory(bot.id))
+            : error.workspace;
+        const requested = redactSecrets(String(args.cwd ?? "."), ctx.secrets);
+        return call.finish({ error: shellCwdMissingError(requested, home) });
+      }
       throw error;
     }
   },

@@ -1,6 +1,11 @@
 import path from "node:path";
 import type { ComputerFile } from "@rakazo/adapter-kit";
-import { SandboxFileTooLargeError, SecretStoreUnavailableError } from "@rakazo/adapter-kit";
+import {
+  isSandboxProviderOutage,
+  SandboxFileTooLargeError,
+  SandboxProviderAccountError,
+  SecretStoreUnavailableError,
+} from "@rakazo/adapter-kit";
 import type { MessageBlock } from "@rakazo/contracts";
 import { ATTACHMENT_MAX_BYTES, ProductItemSchema, ProductsInputSchema } from "@rakazo/contracts";
 import {
@@ -23,7 +28,11 @@ import {
   resolveDuplicateEffectGate,
   uncertainEffectResult,
 } from "../../approvals/approval-effect.js";
-import { resolveBotWorkspacePath } from "../../computers/screens/computer-support.js";
+import {
+  outsideWorkspaceHome,
+  resolveBotWorkspacePath,
+  teamBotWorkspaceDirectory,
+} from "../../computers/screens/computer-support.js";
 import {
   generateMediaFromTool,
   MEDIA_JOB_KIND,
@@ -52,6 +61,7 @@ import { textContentArg } from "../turn/tool-text.js";
 import { readStoppedRunFile } from "./run-stopped-file.js";
 import type { ToolCall, ToolHandlers } from "./run-tool-gate.js";
 import { captureBotScreen, recordComputerAction } from "./run-tools-computer.js";
+import { attachFileNotFoundError, attachFileOutsideHomeError } from "./run-tools-files.prompt.js";
 
 export type AttachmentBlock = Extract<MessageBlock, { kind: "image" | "file" }>;
 
@@ -344,7 +354,11 @@ export const fileTools: ToolHandlers = {
         bytes = observation.image;
       } else {
         const read = await readWorkspaceFile(ctx, call, filePath);
-        if ("error" in read) return fail(read.error);
+        if ("error" in read) {
+          return fail(
+            read.error === FILE_NOT_READABLE ? attachableHomeError(ctx, filePath) : read.error,
+          );
+        }
         bytes = read.bytes;
         shown = attachedText(filePath, bytes, ctx.secrets);
       }
@@ -427,6 +441,10 @@ function attachedText(
     : { contentStart: text.slice(0, ATTACHED_TEXT_SHOWN_CHARS) };
 }
 
+export const FILE_NOT_READABLE = "file not found or unreadable";
+export const FILE_TOO_LARGE = "file is too large to attach";
+const COMPUTER_UNREACHABLE = "the computer could not be reached to read the file; try again later";
+
 export async function readWorkspaceFile(
   ctx: RunContext,
   call: ToolCall,
@@ -443,8 +461,12 @@ export async function readWorkspaceFile(
       context,
       { maxBytes: deps.maxUploadSizeBytes ?? ATTACHMENT_MAX_BYTES },
     );
-  } catch {
-    return { error: "file not found or unreadable" };
+  } catch (error) {
+    if (isSandboxProviderOutage(error) || error instanceof SandboxProviderAccountError) {
+      return { error: COMPUTER_UNREACHABLE };
+    }
+    if (error instanceof SandboxFileTooLargeError) return { error: FILE_TOO_LARGE };
+    return { error: FILE_NOT_READABLE };
   }
   if (!inferAttachmentMimeType(filePath)) return { error: "unsupported attachment type" };
   return { bytes };
@@ -514,5 +536,15 @@ export async function saveWorkspaceFile(
       description: meta.description,
       onAttached,
     },
+  );
+}
+
+function attachableHomeError(ctx: RunContext, filePath: string): string {
+  const shown = redactSecrets(filePath, ctx.secrets);
+  if (ctx.computer.hostEnvironment) return `${shown}: ${FILE_NOT_READABLE}`;
+  if (outsideWorkspaceHome(filePath)) return attachFileOutsideHomeError(shown);
+  return attachFileNotFoundError(
+    shown,
+    ctx.computer.mode === "team" ? teamBotWorkspaceDirectory(ctx.bot.id) : undefined,
   );
 }
