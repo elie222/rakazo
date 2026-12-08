@@ -2,6 +2,7 @@ import type { Actor, Group, GroupMember, SpaceGroup } from "@rakazo/contracts";
 import { GROUP_MEMBER_MAX, GROUP_MEMBER_MIN, resolveBotAvatarSet } from "@rakazo/contracts";
 import { displayName } from "@rakazo/core";
 import { deletePageShareSecrets } from "../artifacts/page-shares.js";
+import { assertCanChangeBotInTransaction } from "../bots/member-threads.js";
 import {
   expireComputerExecutionLeases,
   restoreBotUnderComputerQuota,
@@ -607,10 +608,19 @@ export function createGroupRepos(prisma: PrismaClient) {
           const archived = await tx.chatGroupMember.findMany({
             where: { groupId, bot: { archivedAt: { not: null } } },
             select: {
-              bot: { select: { id: true, computer: { select: { id: true, userId: true } } } },
+              bot: {
+                select: {
+                  id: true,
+                  userId: true,
+                  conversationMode: true,
+                  computer: { select: { id: true, userId: true } },
+                },
+              },
             },
             orderBy: groupMemberOrder,
           });
+          // Restoring a bot is changing it, so one this person may not change keeps the group shut.
+          for (const { bot } of archived) await assertCanChangeBotInTransaction(tx, actor, bot);
           for (const { bot } of archived) {
             // The limit is the computer's owner's: a shared Team Computer is the space owner's.
             if (bot.computer) {

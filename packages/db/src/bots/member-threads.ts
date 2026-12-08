@@ -4,7 +4,7 @@ import type { Prisma, PrismaClient } from "../database/client.js";
 import { runAsSystemInTransaction } from "../database/row-security.js";
 import { IsolationError } from "../database/scope.js";
 import { isSpaceOwner } from "../spaces/space-members.js";
-import { readSpacePolicy } from "../spaces/space-policy.js";
+import { lockSpacePolicy, readSpacePolicy } from "../spaces/space-policy.js";
 import { ChatMovedError } from "../threads/messages.js";
 
 type ThreadClient = Pick<PrismaClient, "thread">;
@@ -240,7 +240,22 @@ export async function assertCanChangeLockedBot(
   modeChange = false,
 ) {
   const bot = await lockBotForSettings(tx, actor, botId);
-  await assertCanChangeBot(tx, actor, bot, { modeChange });
+  await assertCanChangeBotInTransaction(tx, actor, bot, { modeChange });
+}
+
+/**
+ * The check for a transaction that goes on to write the bot. When the answer rests on the Space's
+ * policy it holds that policy too, so the write lands wholly before a save of it or wholly after.
+ */
+export async function assertCanChangeBotInTransaction(
+  tx: Prisma.TransactionClient,
+  actor: Pick<Actor, "spaceId" | "userId">,
+  bot: { userId: string; conversationMode?: string | null },
+  options: { modeChange?: boolean } = {},
+): Promise<void> {
+  if (!options.modeChange && bot.userId !== actor.userId && !isPrivateBot(bot))
+    await lockSpacePolicy(tx, actor.spaceId);
+  await assertCanChangeBot(tx, actor, bot, options);
 }
 
 /**

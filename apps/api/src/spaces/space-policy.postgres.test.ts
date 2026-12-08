@@ -332,6 +332,17 @@ describePostgres("Space policies (PostgreSQL)", () => {
     expect((await call(member, "bots/archive", { botId: theirs })).status).toBe(403);
     expect(await rename(member, mine)).toBe(200);
     expect(await rename(owner, mine)).toBe(200);
+
+    // Filing it under a section, or bringing it back with a group, changes it too.
+    const file = (by: Actor, botId: string) =>
+      call(by, "botSections/create", { botId, name: `Desk ${randomUUID()}` });
+    expect((await file(member, theirs)).status).toBe(403);
+    expect((await file(member, mine)).status).toBe(200);
+    const group = (await call(member, "groups/create", { name: "Desk", botIds: [theirs, mine] }))
+      .json.id as string;
+    expect((await call(owner, "bots/archive", { botId: theirs })).status).toBe(200);
+    expect((await call(member, "groups/restore", { groupId: group })).status).toBe(403);
+    expect((await call(owner, "groups/restore", { groupId: group })).status).toBe(200);
   });
 
   it("refuses members a tool the Space doesn't allow before connecting anything", async () => {

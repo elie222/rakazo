@@ -378,6 +378,9 @@ export function createTaughtSkillsService(deps: TaughtSkillsDeps) {
       let bot = await getComputerBot(deps, actor, botId, { create: true });
       // Taught on their own computer, so it stays theirs, steps and all, and is their one lesson.
       const memberUserId = isPrivateBot(bot) ? actor.userId : null;
+      // A lesson on a shared bot becomes its skill and holds its chat while it records, so it
+      // starts only for someone who may save it, before it stops a run or takes the computer.
+      if (!memberUserId) await assertCanChangeBot(deps.prisma, actor, bot);
       const alreadyRecording = await deps.prisma.taughtSkill.findFirst({
         where: { botId, status: "recording", memberUserId },
         select: { id: true },

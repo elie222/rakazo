@@ -50,6 +50,7 @@ import { readStateFor, snoozedUntilFor, unreadFor } from "../threads/thread-read
 import { chooseBotAvatar } from "./bot-avatar-choice.js";
 import { botThreadPreviews } from "./bot-previews.js";
 import {
+  assertCanChangeBotInTransaction,
   assertCanChangeLockedBot,
   conversationModeOf,
   ensureMemberThread,
@@ -430,23 +431,30 @@ export function createRepos(
     ) {
       const { name } = input;
       return prisma.$transaction(async (tx) => {
-        const target = input.botId
+        const bot = input.botId
           ? await tx.bot.findFirst({
               where: {
                 id: input.botId,
                 spaceId: actor.spaceId,
                 archivedAt: null,
               },
-              select: { id: true },
+              select: { id: true, userId: true, conversationMode: true },
             })
-          : await tx.chatGroup.findFirst({
-              where: {
-                id: input.groupId,
-                spaceId: actor.spaceId,
-                archivedAt: null,
-              },
-              select: { id: true },
-            });
+          : null;
+        // Filing a bot under a section moves it, as its settings would.
+        if (bot) await assertCanChangeBotInTransaction(tx, actor, bot);
+        const target =
+          bot ??
+          (input.botId
+            ? null
+            : await tx.chatGroup.findFirst({
+                where: {
+                  id: input.groupId,
+                  spaceId: actor.spaceId,
+                  archivedAt: null,
+                },
+                select: { id: true },
+              }));
         if (!target) throw new IsolationError();
 
         // Sections belong to the space: a name another member already used is the same section.

@@ -7,6 +7,7 @@ import {
   createSpaceForMember,
   InstructionConflictError,
   InvalidSpaceNameError,
+  isPrivateBot,
   isRecordNotFound,
   recordAuditEvent,
   runAsSystem,
@@ -287,16 +288,19 @@ export const fleetTools: ToolHandlers = {
     // shared bot to the same.
     const member = ctx.privateMemberUserId;
     const actor = { spaceId: run.spaceId, userId: member ?? run.userId };
-    const allowed = member
+    const allowed = await (member
       ? canManageBotConversationMode(deps.prisma, actor, bot)
-      : canChangeBot(deps.prisma, actor, bot);
-    if (!(await allowed))
-      return call.finish({
+      : canChangeBot(deps.prisma, actor, bot));
+    const refused = () =>
+      call.finish({
         error: member
           ? "Only this bot's creator or a Space owner can change it from a private chat."
           : "Only this bot's creator or a Space owner can change this bot's settings.",
       });
+    // A Space that keeps members to their own bots still lets them read a shared bot's settings.
+    if (!allowed && (member || isPrivateBot(bot))) return refused();
     if (argumentGiven(args.bot_id)) {
+      if (!allowed) return refused();
       if (
         args.settings !== undefined &&
         call.nextApprovedTool !== call.name &&
@@ -309,6 +313,7 @@ export const fleetTools: ToolHandlers = {
     }
     // A held change (see prepareOwnBotUpdate) runs only once the owner or Auto Review approves it.
     if (typeof args.previousInstructions === "string") {
+      if (!allowed) return refused();
       if ((call.nextApprovedTool !== call.name && !call.bypassApproval) || !call.claimedEffect)
         return call.finish({ error: "This instruction change needs the owner's approval." });
       // A request stored before the baseline kept a fresh read as its expected text. Without
@@ -385,6 +390,7 @@ export const fleetTools: ToolHandlers = {
           : settings,
       );
     }
+    if (!allowed) return refused();
     const settings = await prepareOwnBotSettings(
       modelDeps,
       run,
