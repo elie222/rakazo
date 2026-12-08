@@ -61,8 +61,9 @@ The bot and its browser still run on the bot’s computer. Approved HTTPS sites 
 computer’s network connection when the computer is online at the start of a run and the browser
 image supports routing. If the paired computer is unavailable at startup, the browser uses its
 usual cloud connection. On a self-hosted bot computer with an operator-configured browser proxy,
-the browser keeps using that proxy. Activity shows the selected browser route. If the connection drops
-mid-request, that request fails without being replayed through the cloud.
+the browser keeps using that proxy. Other traffic, including plain HTTP and WebRTC, can still use the
+bot computer’s network. Activity shows the selected browser route. If the connection drops mid-request,
+that request fails without being replayed through the cloud.
 
 **Use cloud only** in the bot’s browser routing settings turns it off, including from the web app.
 A paused run uses cloud routing when it resumes after you turn off desktop routing or replace the

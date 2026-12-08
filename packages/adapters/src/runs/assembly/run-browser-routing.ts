@@ -39,6 +39,7 @@ export function runBrowserRouting(
   const setting = browserEgressApproval(bot.browserEgress);
   const usedDesktop = run.browserEgressRoute === "desktop";
   const usedCloud = run.browserEgressRoute === "cloud";
+  const interruptedSetup = run.browserEgressRoute === "installing";
   const botScope = browserEgressBotScope(run.userId);
   const requested =
     setting &&
@@ -57,9 +58,15 @@ export function runBrowserRouting(
     );
 
   return async (computer: ComputerRef) => {
-    if (!requested && !usedDesktop) return;
+    if (!requested && !usedDesktop && !interruptedSetup) return;
     let route = await planned;
     context.signal.throwIfAborted();
+    const lease = {
+      id: runId,
+      status: "running",
+      leaseOwner: workerId,
+      leaseFence: fence,
+    } as const;
     const approvalRow =
       route || usedDesktop
         ? await runAsSystem("check browser routing before setup", () =>
@@ -104,6 +111,15 @@ export function runBrowserRouting(
       matchesBrowserEgressApproval(current, selectedApproval, route.hosts) &&
       deps.sandbox.configureBrowserEgress
     ) {
+      if (!usedDesktop && !interruptedSetup) {
+        // A worker can exit after the sandbox installs the proxy but before it records the route.
+        const setup = await deps.prisma.run.updateMany({
+          where: lease,
+          data: { browserEgressRoute: "installing" },
+        });
+        context.signal.throwIfAborted();
+        if (!setup.count) throw new Error("Run lost its lease before browser route setup.");
+      }
       try {
         context.browserEgressActive = await deps.sandbox.configureBrowserEgress(
           computer,
@@ -133,12 +149,6 @@ export function runBrowserRouting(
       !context.browserEgressActive
     )
       throw new BrowserEgressUnavailableError();
-    const lease = {
-      id: runId,
-      status: "running",
-      leaseOwner: workerId,
-      leaseFence: fence,
-    } as const;
     if (context.browserEgressActive && current) {
       const { deviceId, revision } = current;
       const saved = await deps.prisma.$transaction((tx) =>
@@ -159,7 +169,7 @@ export function runBrowserRouting(
         return;
       }
     }
-    if (usedDesktop || context.browserEgressActive) {
+    if (usedDesktop || interruptedSetup || context.browserEgressActive) {
       context.signal.throwIfAborted();
       try {
         if (!deps.sandbox.releaseScreen) throw new Error("Browser route cleanup is unavailable.");

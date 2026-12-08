@@ -20,12 +20,12 @@ const computer: ComputerRef = {
 function runWithRouting(options: {
   browserEgress: typeof setting | null;
   currentSetting?: typeof setting | null;
-  initialRun?: boolean;
+  routeState?: "desktop" | "installing" | null;
   route?: BrowserEgressRoute;
   revoked?: boolean;
   revokeDuringSetup?: boolean;
 }) {
-  const { browserEgress, currentSetting = browserEgress, initialRun, route } = options;
+  const { browserEgress, currentSetting = browserEgress, routeState = "desktop", route } = options;
   const selectRoute = vi.fn(async () => route);
   const updateMany = vi.fn(async () => ({ count: 1 }));
   let revoked = Boolean(options.revoked);
@@ -50,7 +50,7 @@ function runWithRouting(options: {
       botId: computer.botId,
       userId: "user-example",
       spaceId: "space-example",
-      browserEgressRoute: initialRun ? null : "desktop",
+      browserEgressRoute: routeState,
       browserEgressDeviceId: setting.deviceId,
     },
     deps: {
@@ -86,10 +86,14 @@ function runWithRouting(options: {
   };
 }
 
-it.each([null, { ...setting, deviceId: "replacement-device" }])(
-  "resumes on the cloud and keeps the viewer when the original pairing is no longer approved",
-  async (browserEgress) => {
-    const run = runWithRouting({ browserEgress });
+it.each([
+  ["desktop", null],
+  ["desktop", { ...setting, deviceId: "replacement-device" }],
+  ["installing", null],
+] as const)(
+  "retires a %s route and keeps the viewer when the original pairing is no longer approved",
+  async (routeState, browserEgress) => {
+    const run = runWithRouting({ browserEgress, routeState });
     await run.prepare();
     expect(run.selectRoute).not.toHaveBeenCalled();
     expect(run.releaseScreen).toHaveBeenCalledExactlyOnceWith(
@@ -141,7 +145,7 @@ it.each([null, { ...setting, revision: "dce9a7d9-001e-4fc9-bce5-b751e367917c" }]
     const run = runWithRouting({
       browserEgress: setting,
       currentSetting,
-      initialRun: true,
+      routeState: null,
       route: {
         relay: "wss://app.example.test/egress",
         ticket: "test-ticket",
@@ -162,13 +166,20 @@ it.each([null, { ...setting, revision: "dce9a7d9-001e-4fc9-bce5-b751e367917c" }]
 it("removes the installed route when approval changes before the run records it", async () => {
   const run = runWithRouting({
     browserEgress: setting,
-    initialRun: true,
+    routeState: null,
     route: { relay: "wss://app.example.test/egress", ticket: "test-ticket", hosts: setting.hosts },
   });
-  run.updateMany.mockResolvedValueOnce({ count: 0 });
+  run.updateMany.mockResolvedValueOnce({ count: 1 }).mockResolvedValueOnce({ count: 0 });
   await run.prepare();
   expect(run.updateMany).toHaveBeenNthCalledWith(
     1,
+    expect.objectContaining({ data: { browserEgressRoute: "installing" } }),
+  );
+  expect(run.updateMany.mock.invocationCallOrder[0]).toBeLessThan(
+    run.configureBrowserEgress.mock.invocationCallOrder[0]!,
+  );
+  expect(run.updateMany).toHaveBeenNthCalledWith(
+    2,
     expect.objectContaining({
       where: expect.objectContaining({
         bot: expect.objectContaining({
@@ -181,7 +192,7 @@ it("removes the installed route when approval changes before the run records it"
   );
   expect(run.releaseScreen).toHaveBeenCalledOnce();
   expect(run.updateMany).toHaveBeenNthCalledWith(
-    2,
+    3,
     expect.objectContaining({ data: { browserEgressRoute: "cloud", browserEgressDeviceId: null } }),
   );
 });
@@ -189,15 +200,15 @@ it("removes the installed route when approval changes before the run records it"
 it("falls back to cloud if the pairing is revoked during browser setup", async () => {
   const run = runWithRouting({
     browserEgress: setting,
-    initialRun: true,
+    routeState: null,
     revokeDuringSetup: true,
     route: { relay: "wss://app.example.test/egress", ticket: "test-ticket", hosts: setting.hosts },
   });
   await run.prepare();
   expect(run.configureBrowserEgress).toHaveBeenCalledOnce();
   expect(run.releaseScreen).toHaveBeenCalledOnce();
-  expect(run.updateMany).toHaveBeenCalledOnce();
-  expect(run.updateMany).toHaveBeenCalledWith(
+  expect(run.updateMany).toHaveBeenCalledTimes(2);
+  expect(run.updateMany).toHaveBeenLastCalledWith(
     expect.objectContaining({ data: { browserEgressRoute: "cloud", browserEgressDeviceId: null } }),
   );
 });
@@ -225,7 +236,7 @@ it("refreshes the ticket when the paired computer's approved sites change during
 it("retires a route after losing the setup response without recording cloud fallback", async () => {
   const run = runWithRouting({
     browserEgress: setting,
-    initialRun: true,
+    routeState: null,
     route: { relay: "wss://app.example.test/egress", ticket: "test-ticket", hosts: setting.hosts },
   });
   run.configureBrowserEgress.mockRejectedValueOnce(new Error("Lost the command result"));
@@ -237,13 +248,15 @@ it("retires a route after losing the setup response without recording cloud fall
     computer,
     expect.objectContaining({ screenLeaseId: "run-example:2", browserEgressActive: true }),
   );
-  expect(run.updateMany).not.toHaveBeenCalled();
+  expect(run.updateMany).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ data: { browserEgressRoute: "installing" } }),
+  );
 });
 
 it("retires a partially installed route when the run is aborted during setup", async () => {
   const run = runWithRouting({
     browserEgress: setting,
-    initialRun: true,
+    routeState: null,
     route: { relay: "wss://app.example.test/egress", ticket: "test-ticket", hosts: setting.hosts },
   });
   run.configureBrowserEgress.mockImplementationOnce(async () => {
@@ -258,17 +271,21 @@ it("retires a partially installed route when the run is aborted during setup", a
       signal: expect.objectContaining({ aborted: false }),
     }),
   );
-  expect(run.updateMany).not.toHaveBeenCalled();
+  expect(run.updateMany).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ data: { browserEgressRoute: "installing" } }),
+  );
 });
 
 it("preserves the recovery error if the provider detects a damaged computer", async () => {
   const run = runWithRouting({
     browserEgress: setting,
-    initialRun: true,
+    routeState: null,
     route: { relay: "wss://app.example.test/egress", ticket: "test-ticket", hosts: setting.hosts },
   });
   const damage = new SandboxDamagedError();
   run.configureBrowserEgress.mockRejectedValueOnce(damage);
   await expect(run.prepare()).rejects.toBe(damage);
-  expect(run.updateMany).not.toHaveBeenCalled();
+  expect(run.updateMany).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ data: { browserEgressRoute: "installing" } }),
+  );
 });
