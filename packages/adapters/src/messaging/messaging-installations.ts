@@ -21,12 +21,12 @@ import { installationSenderAddress } from "./installed-messaging-surface.js";
 
 type BotChoice = { id: string; name: string; spaceName?: string };
 
-/** The user's own active bots in unpaused spaces they still belong to. */
+/** The user's own active bots in spaces they still belong to that are neither paused nor being deleted. */
 function ownBotsWhere(userId: string) {
   return {
     userId,
     archivedAt: null,
-    space: { pausedAt: null, memberships: { some: { userId } } },
+    space: { pausedAt: null, deletingAt: null, memberships: { some: { userId } } },
   } satisfies Prisma.BotWhereInput;
 }
 

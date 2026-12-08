@@ -183,13 +183,13 @@ it("requires an owned, active bot before creating an install URL", async () => {
   await expect(f.manager.start(actor, "bot-b")).rejects.toBeInstanceOf(IsolationError);
   expect(f.prisma.messagingInstallSession.create).not.toHaveBeenCalled();
 });
-it("connects the workspace to the chosen bot's unpaused space, not the current one", async () => {
+it("connects the workspace to the chosen bot's space, not the current one, if it is still active", async () => {
   const f = fixture();
   f.prisma.bot.findFirst.mockResolvedValueOnce({ id: "bot-b", spaceId: "space-b" } as never);
   const ownBot = {
     userId: "user-a",
     archivedAt: null,
-    space: { pausedAt: null, memberships: { some: { userId: "user-a" } } },
+    space: { pausedAt: null, deletingAt: null, memberships: { some: { userId: "user-a" } } },
   };
   const state = new URL(await f.manager.start(actor, "bot-b")).searchParams.get("state")!;
   expect(f.prisma.bot.findFirst).toHaveBeenLastCalledWith(
