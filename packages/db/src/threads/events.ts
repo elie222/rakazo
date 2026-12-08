@@ -535,6 +535,7 @@ export async function sendUserMessage(
                 trigger: true,
                 status: true,
                 userId: true,
+                leaseFence: true,
                 sourceMessage: { select: { id: true, blocks: true } },
               },
             })
@@ -621,6 +622,19 @@ export async function sendUserMessage(
               : {}),
           },
         });
+        if (!held && busy.status === "waiting_takeover") {
+          // A fresh steering message can run a screen-restricted turn while the user still holds
+          // the screen; preserve any existing retry delay and never treat steering as an answer.
+          await tx.run.updateMany({
+            where: {
+              id: busy.id,
+              status: "waiting_takeover",
+              leaseFence: busy.leaseFence,
+              wakeAt: null,
+            },
+            data: { wakeAt: new Date() },
+          });
+        }
         await tx.message.update({ where: { id: message.id }, data: { runId: busy.id } });
       }
       if (

@@ -593,6 +593,107 @@ describePostgres("chat replies during screen takeover (PostgreSQL)", () => {
     expect(await system.steeringMessage.count({ where: { messageId: message.id } })).toBe(0);
   });
 
+  it("wakes a waiting_takeover messaging run for same-conversation steering without giving the bot screen control", async () => {
+    const fixture = await setup("opened", "messaging");
+    const sent = await runAsTenant(fixture.actor, () =>
+      fixture.events.sendUserMessage({
+        spaceId: fixture.actor.spaceId,
+        threadId: fixture.thread.id,
+        botId: fixture.bot.id,
+        userId: fixture.actor.userId,
+        authorUserId: fixture.actor.userId,
+        blocks: [{ kind: "text", text: "Still typing the code." }],
+        prompt: "Still typing the code.",
+        trigger: "messaging",
+        clientNonce: "messaging-takeover-reply",
+      }),
+    );
+    expect(sent.runId).toBe(fixture.run.id);
+    const woken = await system.run.findUniqueOrThrow({ where: { id: fixture.run.id } });
+    expect(woken).toMatchObject({
+      status: "waiting_takeover",
+      checkpoint: null,
+    });
+    expect(woken.wakeAt).not.toBeNull();
+    expect(await fixture.control()).toMatchObject({
+      controlHolder: "user",
+      controlBotId: fixture.bot.id,
+      controlLeaseId: fixture.leaseId,
+    });
+
+    const requests: AgentRunRequest[] = [];
+    const runtime = {
+      describe: () => ({
+        ...new ScriptedAgentRuntime().describe(),
+        capabilities: { streaming: true, compaction: false, tools: true, scripted: false },
+      }),
+      abort: async () => undefined,
+      async *run(request: AgentRunRequest) {
+        requests.push(request);
+        expect(request.resumeFromCheckpoint).toBeUndefined();
+        expect(request.instructions).toContain("The user has the screen");
+        expect(request.tools.map((tool) => tool.name)).not.toContain("computer_act");
+        expect(request.tools.map((tool) => tool.name)).not.toContain("browser_navigate");
+        expect(await request.claimSteering!([])).toMatchObject([
+          { messageId: sent.messageId, text: "Still typing the code." },
+        ]);
+        yield { type: "done" as const, text: "Take your time, I will wait." };
+      },
+    };
+    const executor = createRunExecutor({
+      prisma,
+      events: fixture.events,
+      jobs: fixture.jobs,
+      sandbox: fixture.sandbox,
+      browser: new FakeBrowserProvider(),
+      runtime,
+      home: new LocalAgentHomeStore(dataDir),
+      memory: new MarkdownMemoryStore(prisma),
+      memoryProviders: { resolve: async () => null },
+      secretStore: new EncryptedSecretStore("fake-fixture-encryption-key"),
+      secrets: [],
+      deploymentModelKey: "fake-fixture-model-key",
+      deploymentModelConfigured: true,
+      dataDir,
+    });
+
+    await runAsTenant(fixture.actor, () =>
+      executor.continueRun(fixture.run.id, "messaging-steering-worker"),
+    );
+
+    expect(requests).toHaveLength(1);
+    expect(await fixture.control()).toMatchObject({
+      controlHolder: "user",
+      controlBotId: fixture.bot.id,
+      controlLeaseId: fixture.leaseId,
+    });
+    expect(await system.steeringMessage.count({ where: { messageId: sent.messageId } })).toBe(0);
+
+    // Replaying the same message on a later takeover wait must not write a new wake.
+    await system.run.update({
+      where: { id: fixture.run.id },
+      data: { status: "waiting_takeover", checkpoint: null, wakeAt: null },
+    });
+    const replayed = await runAsTenant(fixture.actor, () =>
+      fixture.events.sendUserMessage({
+        spaceId: fixture.actor.spaceId,
+        threadId: fixture.thread.id,
+        botId: fixture.bot.id,
+        userId: fixture.actor.userId,
+        authorUserId: fixture.actor.userId,
+        blocks: [{ kind: "text", text: "Still typing the code." }],
+        prompt: "Still typing the code.",
+        trigger: "messaging",
+        clientNonce: "messaging-takeover-reply",
+      }),
+    );
+    expect(replayed.messageId).toBe(sent.messageId);
+    expect(await system.run.findUniqueOrThrow({ where: { id: fixture.run.id } })).toMatchObject({
+      status: "waiting_takeover",
+      wakeAt: null,
+    });
+  });
+
   it("lets the person the run waits on skip an unopened takeover from the chat card", async () => {
     const fixture = await setup("unopened");
     expect((await fixture.release("skipped")).status).toBe(200);
