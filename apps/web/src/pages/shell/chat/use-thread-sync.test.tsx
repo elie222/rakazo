@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 
 import type { ComputerStatus, ProductEvent, ThreadSnapshot } from "@rakazo/contracts";
-import { runThreadSubscription } from "@rakazo/core";
+import type { ThreadView } from "@rakazo/core";
+import { createThreadView, openJumpedWindow, runThreadSubscription } from "@rakazo/core";
 import { deferred } from "@rakazo/core/test-async";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
@@ -47,19 +48,18 @@ function syncInput({
       skills: { list: { queryOptions: vi.fn() } },
     },
     thread: {
+      view: null,
+      viewRef: ref(null),
       snapshot: null,
-      snapshotRef: ref(null),
-      commitSnapshot,
-      updateSnapshot: vi.fn(),
+      commitView: (next: { live: ThreadSnapshot } | null) => commitSnapshot(next?.live ?? null),
+      updateView: vi.fn(),
       setRoutines: vi.fn(),
       setRoutinesBotId: vi.fn(),
       setTaughtSkills: vi.fn(),
       setTaughtSkillsBotId: vi.fn(),
       bootstrappedThread: ref(null),
-      expandedHistoryThread: ref(null),
       historyEpoch: ref(0),
       messageScroll: ref(null),
-      pinnedAroundRef: ref(null),
       resetHistory: vi.fn(),
     },
     computerState: {
@@ -524,7 +524,13 @@ it("anchors Load earlier on the first visible row, not the whole height delta", 
     height.now += 250;
     return page;
   });
-  const snapshot = { botId: "bot-1", threadId: "thread-1", olderCursor: "cursor-1" };
+  const snapshot = {
+    botId: "bot-1",
+    threadId: "thread-1",
+    olderCursor: 1,
+    messages: [],
+  } as unknown as ThreadSnapshot;
+  const view = createThreadView(snapshot, "live");
   const input = syncInput({
     inGroup: false,
     get: () => new Promise<ThreadSnapshot>(() => {}),
@@ -533,9 +539,10 @@ it("anchors Load earlier on the first visible row, not the whole height delta", 
   input.rpc = { threads: { get: input.rpc.threads.get, messages } } as never;
   input.thread = {
     ...input.thread,
-    snapshot: snapshot as never,
-    snapshotRef: ref(snapshot),
-    updateSnapshot: vi.fn(() => {
+    view,
+    viewRef: ref(view),
+    snapshot,
+    updateView: vi.fn(() => {
       // Prepending the older page grows the content above the reader by 400px.
       height.now += 400;
       rowBelow.offsetTop += 400;
@@ -580,7 +587,13 @@ it.each(["history reset", "different bot", "different group", "viewport replacem
     const scroll = ref(original as unknown as HTMLDivElement);
     const inGroup = change === "different group";
     const target = inGroup ? { groupId: "group-1" } : { botId: "bot-1" };
-    const snapshot = { ...target, threadId: "thread-1", olderCursor: "cursor-1" } as never;
+    const snapshot = {
+      ...target,
+      threadId: "thread-1",
+      olderCursor: 1,
+      messages: [],
+    } as unknown as ThreadSnapshot;
+    const view = createThreadView(snapshot, "live");
     const messages = vi.fn(async () => ({ threadId: "thread-1", messages: [], olderCursor: null }));
     const input = syncInput({
       inGroup,
@@ -590,9 +603,10 @@ it.each(["history reset", "different bot", "different group", "viewport replacem
     input.rpc = { threads: { get: input.rpc.threads.get, messages } } as never;
     input.thread = {
       ...input.thread,
+      view,
+      viewRef: ref(view),
       snapshot,
-      snapshotRef: ref(snapshot),
-      updateSnapshot: vi.fn(() => {
+      updateView: vi.fn(() => {
         original.scrollHeight += 200;
       }),
       messageScroll: scroll,
@@ -606,8 +620,8 @@ it.each(["history reset", "different bot", "different group", "viewport replacem
     try {
       await act(async () => root.render(createElement(Probe)));
       await act(async () => void (await controls.loadOlder()));
-      expect(messages).toHaveBeenCalledExactlyOnceWith({ ...target, before: "cursor-1" });
-      expect(input.thread.updateSnapshot).toHaveBeenCalledTimes(1);
+      expect(messages).toHaveBeenCalledExactlyOnceWith({ ...target, before: 1 });
+      expect(input.thread.updateView).toHaveBeenCalledTimes(1);
       expect(frames).toHaveLength(1);
 
       if (change === "history reset") input.thread.historyEpoch.current += 1;
@@ -908,5 +922,205 @@ it.each([false, true])(
     expect(state.computerError).toBeNull();
     expect(screenUrl).toHaveBeenCalledTimes(1);
     act(() => root.unmount());
+  },
+);
+
+it("skips scrolling when a jumpedWindow opens while Load earlier is in flight", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const frames: FrameRequestCallback[] = [];
+  const raf = vi.spyOn(window, "requestAnimationFrame").mockImplementation((callback) => {
+    frames.push(callback);
+    return frames.length;
+  });
+  const scroller = {
+    scrollTop: 120,
+    scrollHeight: 1_000,
+    querySelectorAll: () => [],
+  };
+  const liveSnap = {
+    botId: "bot-1",
+    threadId: "thread-1",
+    olderCursor: 10,
+    messages: [{ id: "m10", seq: 10 }],
+    run: null,
+  } as unknown as ThreadSnapshot;
+  const viewRef = ref<ThreadView<ThreadSnapshot> | null>(createThreadView(liveSnap, "live"));
+  const held = deferred<void>();
+  const messages = vi.fn(async () => {
+    await held.promise;
+    return { threadId: "thread-1", messages: [{ id: "m9", seq: 9 }], olderCursor: null };
+  });
+  const input = syncInput({
+    inGroup: false,
+    get: () => new Promise<ThreadSnapshot>(() => {}),
+    commitSnapshot: vi.fn(),
+  });
+  input.rpc = { threads: { get: input.rpc.threads.get, messages } } as never;
+  const updateView = vi.fn(
+    (updater: (prev: ThreadView<ThreadSnapshot> | null) => ThreadView<ThreadSnapshot> | null) => {
+      viewRef.current = updater(viewRef.current);
+    },
+  );
+  input.thread = {
+    ...input.thread,
+    view: viewRef.current,
+    viewRef,
+    snapshot: liveSnap,
+    updateView,
+    messageScroll: ref(scroller),
+  } as never;
+
+  let controls!: ReturnType<typeof useThreadSync>;
+  function Probe() {
+    controls = useThreadSync(input);
+    return null;
+  }
+  const root = createRoot(document.createElement("div"));
+  try {
+    await act(async () => root.render(createElement(Probe)));
+    let pendingLoad!: Promise<void>;
+    act(() => {
+      pendingLoad = controls.loadOlder();
+    });
+    // Jump to an earlier window while the older page request is in flight (same historyEpoch).
+    viewRef.current = openJumpedWindow(
+      viewRef.current!,
+      {
+        threadId: "thread-1",
+        olderCursor: 1,
+        messages: [{ id: "m2", seq: 2 }],
+      } as unknown as ThreadSnapshot,
+      3,
+    );
+    scroller.scrollHeight = 1_400;
+    await act(async () => {
+      held.resolve();
+      await pendingLoad;
+    });
+    expect(updateView).not.toHaveBeenCalled();
+    expect(viewRef.current?.jumpedWindow?.olderCursor).toBe(1);
+    expect(frames).toHaveLength(0);
+    expect(scroller.scrollTop).toBe(120);
+  } finally {
+    act(() => root.unmount());
+    raf.mockRestore();
+  }
+});
+
+it.each([false, true])(
+  "pages newer jumped messages forward, bridges to live, and guards stalls and races (%s)",
+  async (inGroup) => {
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    const frames: FrameRequestCallback[] = [];
+    const raf = vi.spyOn(window, "requestAnimationFrame").mockImplementation((cb) => {
+      frames.push(cb);
+      return frames.length;
+    });
+    const scroller = { scrollTop: 300, scrollHeight: 1_000, clientHeight: 500 };
+    const m = (seq: number) => ({
+      id: `m${seq}`,
+      seq,
+      role: "bot",
+      blocks: [{ kind: "text", text: `${seq}` }],
+    });
+    const target = inGroup ? { groupId: "group-1" } : { botId: "bot-1" };
+    const liveSnap = {
+      ...target,
+      threadId: "t1",
+      olderCursor: 10,
+      messages: [m(10), m(11)],
+      run: null,
+    } as unknown as ThreadSnapshot;
+    const viewRef = ref<ThreadView<ThreadSnapshot> | null>(
+      openJumpedWindow(
+        createThreadView(liveSnap, "live"),
+        { threadId: "t1", olderCursor: 1, messages: [m(2)] } as never,
+        3,
+      ),
+    );
+    const held = deferred<void>();
+    const pages = [
+      { threadId: "t1", olderCursor: 2, coveredThroughSeq: 6, messages: [m(5)] },
+      { threadId: "t1", olderCursor: 2, coveredThroughSeq: 6, messages: [m(5)] },
+      { threadId: "t1", olderCursor: 5, coveredThroughSeq: 9, messages: [m(8)] },
+    ];
+    let call = 0;
+    const messages = vi.fn(async () => {
+      if (call === 0) await held.promise;
+      return pages[call++]!;
+    });
+    const jumpGeneration = ref(1);
+    const updateView = vi.fn(
+      (u: (p: ThreadView<ThreadSnapshot> | null) => ThreadView<ThreadSnapshot> | null) => {
+        viewRef.current = u(viewRef.current);
+      },
+    );
+    const input = syncInput({
+      inGroup,
+      get: () => new Promise<ThreadSnapshot>(() => {}),
+      commitSnapshot: vi.fn(),
+    });
+    input.rpc = { threads: { get: input.rpc.threads.get, messages } } as never;
+    input.thread = {
+      ...input.thread,
+      view: viewRef.current,
+      viewRef,
+      snapshot: liveSnap,
+      updateView,
+      jumpGeneration,
+      messageScroll: ref(scroller),
+    } as never;
+    let controls!: ReturnType<typeof useThreadSync>;
+    const root = createRoot(document.createElement("div"));
+    try {
+      await act(async () =>
+        root.render(
+          createElement(() => {
+            controls = useThreadSync(input);
+            return null;
+          }),
+        ),
+      );
+      let stale!: Promise<void>;
+      act(() => {
+        stale = controls.loadNewer();
+      });
+      expect(controls.loadingNewer).toBe(true);
+      jumpGeneration.current += 1;
+      await act(async () => {
+        held.resolve();
+        await stale;
+      });
+      expect([updateView.mock.calls.length, controls.loadingNewer]).toEqual([0, false]);
+
+      call = 0;
+      await act(() => controls.loadNewer());
+      expect(messages).toHaveBeenLastCalledWith({ ...target, around: { seq: 4 } });
+      expect(viewRef.current?.jumpedWindow?.probeSeq).toBe(7);
+
+      await act(async () => {
+        await controls.loadNewer();
+        await controls.loadNewer();
+      });
+      expect(messages).toHaveBeenCalledTimes(3);
+
+      scroller.scrollTop = 450;
+      act(() => controls.resetNewerLoadFailed());
+      await act(() => controls.loadNewer());
+      expect(viewRef.current?.jumpedWindow).toBeNull();
+      expect(viewRef.current?.live.messages.map((x) => x.id)).toEqual([
+        "m2",
+        "m5",
+        "m8",
+        "m10",
+        "m11",
+      ]);
+      scroller.scrollHeight = 2_000;
+      for (const cb of frames) cb(0);
+      expect(scroller.scrollTop).toBe(450);
+    } finally {
+      act(() => root.unmount());
+      raf.mockRestore();
+    }
   },
 );

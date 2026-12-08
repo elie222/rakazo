@@ -1,20 +1,29 @@
 import type { Routine, TaughtSkill, ThreadMessage, ThreadSnapshot } from "@rakazo/contracts";
-import { withLiveStreamingProgress } from "@rakazo/core";
-import { useEffect, useRef, useState } from "react";
+import type { ThreadView } from "@rakazo/core";
+import {
+  clearThreadView,
+  createThreadView,
+  leaveJumpedWindow,
+  resetThreadViewHistory,
+  withLiveStreamingProgress,
+} from "@rakazo/core";
+import { useCallback, useEffect, useRef, useState } from "react";
 
-export type PinnedAround = {
-  botId?: string;
-  groupId?: string;
-  messageId: string;
-  threadId: string;
-  messages: ThreadMessage[];
-  olderCursor: number | null;
-};
+export type WebThreadView = ThreadView<ThreadSnapshot, ThreadMessage>;
 
-/** The open chat's snapshot, the bot data loaded with it, and where its loaded history stands. */
+function projectWebThreadView(
+  view: WebThreadView | null,
+  streamResponses: boolean,
+): WebThreadView | null {
+  if (!view) return null;
+  const live = withLiveStreamingProgress(view.live, streamResponses) ?? view.live;
+  return live === view.live ? view : { ...view, live };
+}
+
+/** The open chat's ThreadView, the bot data loaded with it, and where its loaded history stands. */
 export function useThreadState(streamResponses: boolean) {
-  const [snapshot, setSnapshot] = useState<ThreadSnapshot | null>(null);
-  const snapshotRef = useRef<ThreadSnapshot | null>(null);
+  const [view, setView] = useState<WebThreadView | null>(null);
+  const viewRef = useRef<WebThreadView | null>(null);
   const streamResponsesRef = useRef(streamResponses);
   streamResponsesRef.current = streamResponses;
   const [routines, setRoutines] = useState<Routine[]>([]);
@@ -22,44 +31,63 @@ export function useThreadState(streamResponses: boolean) {
   const [taughtSkills, setTaughtSkills] = useState<TaughtSkill[]>([]);
   const [taughtSkillsBotId, setTaughtSkillsBotId] = useState<string | null>(null);
   const bootstrappedThread = useRef<ThreadSnapshot | null>(null);
-  const expandedHistoryThread = useRef<string | null>(null);
   const historyEpoch = useRef(0);
+  const jumpGeneration = useRef(0);
   const messageScroll = useRef<HTMLDivElement>(null);
-  const pinnedAroundRef = useRef<PinnedAround | null>(null);
 
-  function commitSnapshot(next: ThreadSnapshot | null) {
-    snapshotRef.current = next;
-    setSnapshot(withLiveStreamingProgress(next, streamResponsesRef.current));
-  }
+  const commitView = useCallback((next: WebThreadView | null) => {
+    viewRef.current = next;
+    setView(projectWebThreadView(next, streamResponsesRef.current));
+  }, []);
 
   useEffect(() => {
-    setSnapshot(withLiveStreamingProgress(snapshotRef.current, streamResponses));
+    setView(projectWebThreadView(viewRef.current, streamResponses));
   }, [streamResponses]);
 
-  function updateSnapshot(update: (prev: ThreadSnapshot | null) => ThreadSnapshot | null) {
-    commitSnapshot(update(snapshotRef.current));
-  }
+  const updateView = useCallback(
+    (update: (prev: WebThreadView | null) => WebThreadView | null) => {
+      commitView(update(viewRef.current));
+    },
+    [commitView],
+  );
 
-  /** Drops expanded or pinned history, and any page still loading for it. */
-  function resetHistory() {
-    expandedHistoryThread.current = null;
-    pinnedAroundRef.current = null;
+  const commitSnapshot = useCallback(
+    (next: ThreadSnapshot | null) => {
+      commitView(next ? createThreadView(next, "live") : null);
+    },
+    [commitView],
+  );
+
+  const leaveHistory = useCallback(() => {
+    jumpGeneration.current += 1;
+    updateView((current) => (current ? leaveJumpedWindow(current) : current));
+  }, [updateView]);
+
+  /** Drops expanded or jumped history, and any page still loading for it. */
+  const resetHistory = useCallback(() => {
     historyEpoch.current += 1;
-  }
+    jumpGeneration.current += 1;
+    const current = viewRef.current;
+    const next = current ? resetThreadViewHistory(current) : null;
+    if (next !== current) commitView(next);
+  }, [commitView]);
 
   /** Empties the open chat after its history was cleared. */
-  function clearOpenThread() {
-    resetHistory();
-    updateSnapshot((current) =>
-      current ? { ...current, messages: [], olderCursor: null, run: null } : current,
-    );
-  }
+  const clearOpenThread = useCallback(() => {
+    historyEpoch.current += 1;
+    jumpGeneration.current += 1;
+    const current = viewRef.current;
+    commitView(current ? clearThreadView(current) : null);
+  }, [commitView]);
 
   return {
-    snapshot,
-    snapshotRef,
+    view,
+    viewRef,
+    snapshot: view?.live ?? null,
+    commitView,
+    updateView,
     commitSnapshot,
-    updateSnapshot,
+    leaveHistory,
     routines,
     setRoutines,
     routinesBotId,
@@ -69,10 +97,9 @@ export function useThreadState(streamResponses: boolean) {
     taughtSkillsBotId,
     setTaughtSkillsBotId,
     bootstrappedThread,
-    expandedHistoryThread,
     historyEpoch,
+    jumpGeneration,
     messageScroll,
-    pinnedAroundRef,
     resetHistory,
     clearOpenThread,
   };

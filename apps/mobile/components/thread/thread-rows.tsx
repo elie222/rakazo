@@ -71,6 +71,8 @@ export function useLatestRowActions(current: MessageRowActions): MessageRowActio
 /** Renders the chat's message rows and voice call cards for the live list and pinned pages. */
 export function useThreadRows({
   snap,
+  allMessages,
+  olderCursor,
   userId,
   transcript,
   rowActions,
@@ -92,6 +94,8 @@ export function useThreadRows({
   selectedIds,
 }: {
   snap: MobileSnapshot | null;
+  allMessages: readonly MobileMessage[];
+  olderCursor: number | null;
   userId: string;
   transcript: ReturnType<typeof useThreadTranscript>;
   rowActions: MessageRowActions;
@@ -118,12 +122,22 @@ export function useThreadRows({
   const locale = useUiLocale();
   const { showBotSenderName, reactionView, exchanges, visibleMessages } = transcript;
   const separateAnswers = useMemo(() => separateAskAnswers(visibleMessages), [visibleMessages]);
-  const answerableAskIds = useMemo(() => answerableAskMessageIds(snap, userId), [snap, userId]);
-  const dismissableAskIds = useMemo(() => dismissableAskMessageIds(snap, userId), [snap, userId]);
+  const askSnapshot = useMemo(
+    () => (snap && allMessages !== snap.messages ? { ...snap, messages: [...allMessages] } : snap),
+    [snap, allMessages],
+  );
+  const answerableAskIds = useMemo(
+    () => answerableAskMessageIds(askSnapshot, userId),
+    [askSnapshot, userId],
+  );
+  const dismissableAskIds = useMemo(
+    () => dismissableAskMessageIds(askSnapshot, userId),
+    [askSnapshot, userId],
+  );
   const separatorIds = useMemo(() => timeSeparatorIds(visibleMessages), [visibleMessages]);
   const unreadDividerId = useMemo(
-    () => unreadDividerMessageId(visibleMessages, readSeq, snap?.olderCursor ?? null, userId),
-    [visibleMessages, readSeq, snap?.olderCursor, userId],
+    () => unreadDividerMessageId(visibleMessages, readSeq, olderCursor, userId),
+    [visibleMessages, readSeq, olderCursor, userId],
   );
   // Group calls in reading order, then reverse for the inverted list.
   const { liveItems, continuedSenderIds } = useMemo(() => {
@@ -137,8 +151,8 @@ export function useThreadRows({
     return { liveItems: items.reverse(), continuedSenderIds };
   }, [visibleMessages, separatorIds, unreadDividerId]);
   const messagesById = useMemo(
-    () => new Map((snap?.messages ?? []).map((message) => [message.id, message])),
-    [snap?.messages],
+    () => new Map(allMessages.map((message) => [message.id, message])),
+    [allMessages],
   );
 
   const renderMessageRow = useCallback(

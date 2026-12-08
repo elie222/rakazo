@@ -3,6 +3,12 @@
 import { i18n } from "@lingui/core";
 import type { Bot, ComputerStatus, Me, ThreadMessage, ThreadSnapshot } from "@rakazo/contracts";
 import { THREAD_MESSAGE_TEXT_MAX_LENGTH } from "@rakazo/contracts";
+import {
+  createThreadView,
+  leaveJumpedWindow,
+  openJumpedWindow,
+  prependJumpedOlderPage,
+} from "@rakazo/core";
 import { deferred, flush as flushTimer } from "@rakazo/core/test-async";
 import { act } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -12,6 +18,7 @@ import type { PageSession } from "../../../lib/pages/pages";
 import { createPageSession } from "../../../lib/pages/pages";
 import { createQueryRoot } from "../../../lib/query/query-root.test-support";
 import type { createSpaceRpc } from "../../../lib/query/rpc";
+import type { WebThreadView } from "../chat/use-thread-state";
 import { useComposerActions } from "./use-composer-actions";
 
 vi.mock("../../../lib/query/rpc", async (importOriginal) => ({
@@ -47,6 +54,8 @@ let pageSession: PageSession;
 let activeChat: string;
 let refreshThread: (id: string) => Promise<ThreadSnapshot>;
 let activeSnapshot: ThreadSnapshot | null;
+let activeView: WebThreadView | null;
+let updateViewHandler: (update: (prev: WebThreadView | null) => WebThreadView | null) => void;
 // One stable ref object per value, like the real Shell: a fresh object per
 // render would leave stale closures reading the previous chat. The same goes
 // for the plain functions; a fresh arrow per render would recreate callbacks.
@@ -56,7 +65,8 @@ const botsRef = ref<Bot[]>([]);
 const terminalRunReceipts = ref(new Set<string>());
 const computerRef = ref<ComputerStatus | null>(null);
 const refreshBots = async () => undefined;
-const updateSnapshot = () => undefined;
+const updateView = (update: (prev: WebThreadView | null) => WebThreadView | null) =>
+  updateViewHandler(update);
 const commitComputer = () => undefined;
 const clearReadBoundary = () => undefined;
 const flushPendingBrowserNotifications = () => undefined;
@@ -78,12 +88,13 @@ function Harness({ extras }: { extras?: Record<string, unknown> }) {
     activeGroupId,
     botsRef,
     bootstrapMe: me,
+    activeView,
     activeSnapshot,
     navigate: navigate as never,
     refreshBots,
     refreshThreadRef,
     refreshGroupThreadRef: ref(async () => ({}) as ThreadSnapshot),
-    updateSnapshot,
+    updateView,
     terminalRunReceipts,
     computerRef,
     commitComputer,
@@ -113,6 +124,8 @@ beforeEach(() => {
   activeChat = "bot-1";
   refreshThread = async () => ({}) as ThreadSnapshot;
   activeSnapshot = null;
+  activeView = null;
+  updateViewHandler = () => undefined;
   activeBotId.current = activeChat;
   activeGroupId.current = undefined;
   botsRef.current = [];
@@ -765,4 +778,272 @@ it("refuses text over the message limit before any request and keeps the draft",
   });
   expect(accepted).toBe(true);
   expect(rpc.threads.send).toHaveBeenCalledTimes(1);
+});
+
+it("leaves an open jumpedWindow immediately on send and resolves Page cards inside it", async () => {
+  const liveSnap: ThreadSnapshot = {
+    threadId: "thread-1",
+    botId: "bot-1",
+    cursor: 20,
+    olderCursor: 20,
+    run: null,
+    activeRuns: [],
+    messages: [
+      {
+        id: "m-20",
+        threadId: "thread-1",
+        seq: 20,
+        role: "bot",
+        blocks: [{ kind: "text", text: "latest" }],
+        createdAt: "2026-01-01T00:00:00.000Z",
+      },
+    ],
+  };
+  const jumpedCard: ThreadMessage = {
+    id: "m-2",
+    threadId: "thread-1",
+    seq: 2,
+    role: "bot",
+    blocks: [
+      { kind: "page", pageId: "page-old", title: "Old Plan", url: "https://example.com" } as never,
+    ],
+    createdAt: "2026-01-01T00:00:00.000Z",
+  };
+  activeSnapshot = liveSnap;
+  activeView = openJumpedWindow(
+    createThreadView(liveSnap, "live"),
+    { threadId: "thread-1", messages: [jumpedCard], olderCursor: null, coveredThroughSeq: 2 },
+    2,
+  );
+  expect(activeView.jumpedWindow).not.toBeNull();
+  updateViewHandler = (updater) => {
+    activeView = updater(activeView);
+  };
+  pageSession.dock.set({ page: { id: "page-old", title: "Old Plan" } });
+  act(() => root.render(<Harness />));
+
+  const reply = deferred<{ runId: string; taskId: string; seq: number }>();
+  rpc.threads.send.mockReturnValue(reply.promise);
+  let sent!: Promise<boolean>;
+  act(() => {
+    sent = latest.sendMessage("Please revise this section", [], "nonce-jump");
+  });
+  // Before RPC resolves, jumpedWindow is already cleared so live reactions & scroll cannot desync
+  expect(activeView?.jumpedWindow).toBeNull();
+  expect(rpc.threads.send).toHaveBeenCalledWith(
+    expect.objectContaining({
+      text: "Please revise this section",
+      replyToMessageId: "m-2",
+      fromPage: true,
+    }),
+  );
+
+  reply.resolve({ runId: "run-1", taskId: "task-1", seq: 21 });
+  await act(async () => void (await sent));
+});
+
+it("keeps a jumpedWindow opened while a send RPC is in flight", async () => {
+  const liveSnap: ThreadSnapshot = {
+    threadId: "thread-1",
+    botId: "bot-1",
+    cursor: 20,
+    olderCursor: 20,
+    run: null,
+    activeRuns: [],
+    messages: [
+      {
+        id: "m-20",
+        threadId: "thread-1",
+        seq: 20,
+        role: "bot",
+        blocks: [{ kind: "text", text: "latest" }],
+        createdAt: "2026-01-01T00:00:00.000Z",
+      },
+    ],
+  };
+  const jumpedMsg: ThreadMessage = {
+    id: "m-5",
+    threadId: "thread-1",
+    seq: 5,
+    role: "bot",
+    blocks: [{ kind: "text", text: "earlier" }],
+    createdAt: "2026-01-01T00:00:00.000Z",
+  };
+  activeSnapshot = liveSnap;
+  activeView = createThreadView(liveSnap, "live");
+  updateViewHandler = (updater) => {
+    activeView = updater(activeView);
+  };
+  act(() => root.render(<Harness />));
+
+  const reply = deferred<{ runId: string; taskId: string; seq: number }>();
+  rpc.threads.send.mockReturnValue(reply.promise);
+  let sent!: Promise<boolean>;
+  act(() => {
+    sent = latest.sendMessage("still in flight", [], "nonce-flight");
+  });
+
+  // User jumps to an older message while rpc.threads.send is still pending
+  activeView = openJumpedWindow(
+    activeView!,
+    { threadId: "thread-1", messages: [jumpedMsg], olderCursor: null, coveredThroughSeq: 5 },
+    5,
+  );
+  const inFlightWindow = activeView.jumpedWindow;
+  expect(inFlightWindow).not.toBeNull();
+
+  reply.resolve({ runId: "run-1", taskId: "task-1", seq: 21 });
+  await act(async () => void (await sent));
+
+  expect(activeView?.jumpedWindow).toBe(inFlightWindow);
+  expect(activeView?.live.run?.id).toBe("run-1");
+});
+
+it("reads updated jumpedWindow pages in sendMessage when view.live stays reference-equal", async () => {
+  const liveSnap: ThreadSnapshot = {
+    threadId: "thread-1",
+    botId: "bot-1",
+    cursor: 30,
+    olderCursor: 30,
+    run: null,
+    activeRuns: [],
+    messages: [
+      {
+        id: "m-30",
+        threadId: "thread-1",
+        seq: 30,
+        role: "bot",
+        blocks: [{ kind: "text", text: "latest" }],
+        createdAt: "2026-01-01T00:00:00.000Z",
+      },
+    ],
+  };
+  const midMsg: ThreadMessage = {
+    id: "m-10",
+    threadId: "thread-1",
+    seq: 10,
+    role: "bot",
+    blocks: [{ kind: "text", text: "mid" }],
+    createdAt: "2026-01-01T00:00:00.000Z",
+  };
+  const olderCard: ThreadMessage = {
+    id: "m-2",
+    threadId: "thread-1",
+    seq: 2,
+    role: "bot",
+    blocks: [
+      {
+        kind: "page",
+        pageId: "page-earlier",
+        title: "Earlier Plan",
+        url: "https://example.com",
+      } as never,
+    ],
+    createdAt: "2026-01-01T00:00:00.000Z",
+  };
+  activeSnapshot = liveSnap;
+  activeView = openJumpedWindow(
+    createThreadView(liveSnap, "live"),
+    { threadId: "thread-1", messages: [midMsg], olderCursor: 10, coveredThroughSeq: 10 },
+    10,
+  );
+  pageSession.dock.set({ page: { id: "page-earlier", title: "Earlier Plan" } });
+  act(() => root.render(<Harness />));
+
+  // Load an earlier page into jumpedWindow while keeping liveSnap reference-equal
+  activeView = prependJumpedOlderPage(activeView, {
+    threadId: "thread-1",
+    messages: [olderCard],
+    olderCursor: null,
+  });
+  expect(activeView.live).toBe(liveSnap);
+  act(() => root.render(<Harness />));
+
+  rpc.threads.send.mockResolvedValue({ runId: "run-1", taskId: "task-1", seq: 31 });
+  await act(async () => void (await latest.sendMessage("Check earlier plan", [], "nonce-1")));
+  expect(rpc.threads.send).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      text: "Check earlier plan",
+      replyToMessageId: "m-2",
+      fromPage: true,
+    }),
+  );
+
+  // Leave jumpedWindow while keeping liveSnap reference-equal: older card is no longer loaded
+  activeView = leaveJumpedWindow(activeView);
+  expect(activeView.live).toBe(liveSnap);
+  pageSession.dock.set({ page: { id: "page-earlier", title: "Earlier Plan" } });
+  act(() => root.render(<Harness />));
+
+  await act(async () => void (await latest.sendMessage("Check again", [], "nonce-2")));
+  expect(rpc.threads.send).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      text: "[Earlier Plan](page:page-earlier)\nCheck again",
+      replyToMessageId: undefined,
+      fromPage: undefined,
+    }),
+  );
+});
+
+it("does not override a jumpedWindow transcript with pendingTranscript while a send is pending", async () => {
+  const liveSnap: ThreadSnapshot = {
+    threadId: "thread-1",
+    botId: "bot-1",
+    cursor: 20,
+    olderCursor: 20,
+    run: null,
+    activeRuns: [],
+    messages: [
+      {
+        id: "m-20",
+        threadId: "thread-1",
+        seq: 20,
+        role: "bot",
+        blocks: [{ kind: "text", text: "latest" }],
+        createdAt: "2026-01-01T00:00:00.000Z",
+      },
+    ],
+  };
+  const jumpedMsg: ThreadMessage = {
+    id: "m-5",
+    threadId: "thread-1",
+    seq: 5,
+    role: "bot",
+    blocks: [{ kind: "text", text: "earlier" }],
+    createdAt: "2026-01-01T00:00:00.000Z",
+  };
+  activeSnapshot = liveSnap;
+  activeView = createThreadView(liveSnap, "live");
+  act(() => root.render(<Harness />));
+
+  const reply = deferred<{ runId: string; taskId: string; seq: number }>();
+  rpc.threads.send.mockReturnValue(reply.promise);
+  let sent!: Promise<boolean>;
+  act(() => {
+    sent = latest.sendMessage("waiting for echo", [], "nonce-pending");
+  });
+  expect(latest.transcriptProps.transcript?.messages.map((m) => m.id)).toEqual([
+    "m-20",
+    "pending:nonce-pending",
+  ]);
+
+  // Jumping to an older page while the send is still pending keeps the jumped transcript intact
+  activeView = openJumpedWindow(
+    activeView,
+    { threadId: "thread-1", messages: [jumpedMsg], olderCursor: null, coveredThroughSeq: 5 },
+    5,
+  );
+  act(() => root.render(<Harness />));
+  expect(latest.transcriptProps.transcript).toBeUndefined();
+
+  // Returning to latest restores the pending send overlay until echoed
+  activeView = leaveJumpedWindow(activeView);
+  act(() => root.render(<Harness />));
+  expect(latest.transcriptProps.transcript?.messages.map((m) => m.id)).toEqual([
+    "m-20",
+    "pending:nonce-pending",
+  ]);
+
+  reply.resolve({ runId: "run-1", taskId: "task-1", seq: 21 });
+  await act(async () => void (await sent));
 });

@@ -1,14 +1,19 @@
 // @vitest-environment jsdom
 
 import type { ThreadScrollState } from "@rakazo/core";
-import { appendNewerThreadPage, leaveThreadWindow, openThreadWindow } from "@rakazo/core";
+import {
+  appendJumpedNewerPage,
+  createThreadView,
+  leaveJumpedWindow,
+  openJumpedWindow,
+} from "@rakazo/core";
 import { act, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { describe, expect, it, vi } from "vitest";
-import type { MobileSnapshot } from "../api/mobile-types";
 import { ThreadScrollBehavior } from "./scroll/thread-scroll";
+import type { MobileThreadView } from "./thread-history";
 import { ThreadJumpAnchor } from "./thread-jump";
-import type { PinnedThreadWindow } from "./thread-window";
+import type { PinnedScrollTarget } from "./thread-window";
 import { showLatestThread } from "./thread-window";
 
 vi.mock("../api/api", () => ({ rpc: vi.fn() }));
@@ -27,22 +32,23 @@ describe("mobile jump to latest", () => {
   it.each(["no newer gap", "newer pages closed the gap"])(
     "leaves a pinned page with %s",
     (scenario) => {
-      const latest = page([4, 5]);
-      const opened = openThreadWindow(latest, page([1, 2]));
-      const window =
+      const latest = createThreadView(page([4, 5]), "live");
+      const opened = openJumpedWindow(latest, page([1, 2]));
+      const bridged =
         scenario === "no newer gap"
-          ? openThreadWindow(latest, latest)
-          : appendNewerThreadPage(opened.snapshot, opened.newerCursor!, page([2, 3, 4, 5]));
-      expect(window.newerCursor).toBeNull();
-      expect(leaveThreadWindow(window.snapshot, window.newerCursor)).toBe(window.snapshot);
-      const snapshot = window.snapshot as unknown as MobileSnapshot;
+          ? openJumpedWindow(latest, page([4, 5]))
+          : appendJumpedNewerPage(opened, page([2, 3, 4, 5]));
+      expect(bridged.jumpedWindow).toBeNull();
+      expect(leaveJumpedWindow(bridged)).toBe(bridged);
+      const initialView = bridged as unknown as MobileThreadView;
 
       function Probe() {
-        const [snap, setSnap] = useState(snapshot);
-        const pinnedAroundRef = useRef<PinnedThreadWindow | null>({
+        const [view, setView] = useState<MobileThreadView>(initialView);
+        const viewRef = useRef<MobileThreadView | null>(view);
+        viewRef.current = view;
+        const pinnedScrollTarget = useRef<PinnedScrollTarget | null>({
           messageId: "message-4",
           threadId: "thread-1",
-          newerCursor: window.newerCursor,
         });
         const jumpScrollTarget = useRef<string | null>("message-4");
         const [scrollState, setThreadScrollState] = useState<ThreadScrollState>({
@@ -50,20 +56,30 @@ describe("mobile jump to latest", () => {
           unread: false,
         });
         const thread = {
-          pinnedAroundRef,
+          pinnedScrollTarget,
           joinPinnedAfterLayout: useRef<number | null>(0),
           jumpScrollTarget,
           jumpAnchor: useRef(new ThreadJumpAnchor()),
-          expandedHistoryThread: useRef<string | null>("thread-1"),
           scrollBehavior: useRef(new ThreadScrollBehavior()),
-          snapRef: useRef<MobileSnapshot | null>(snap),
+          viewRef,
           setThreadScrollState,
-          commitSnap: (next: MobileSnapshot | null) => setSnap(next!),
+          commitView: (next: MobileThreadView | null) => {
+            viewRef.current = next;
+            if (next) setView(next);
+          },
         };
-        const pinned = pinnedAroundRef.current != null || jumpScrollTarget.current != null;
+        const pinned =
+          pinnedScrollTarget.current != null ||
+          jumpScrollTarget.current != null ||
+          view.jumpedWindow != null;
         return (
           <>
-            <div data-list={pinned ? "pinned" : "live"}>{snap.messages.length}</div>
+            <div
+              data-list={pinned ? "pinned" : "live"}
+              data-expanded={String(view.expandedHistory)}
+            >
+              {view.live.messages.length}
+            </div>
             {pinned || scrollState.detached ? (
               <button type="button" onClick={() => showLatestThread(thread)}>
                 Jump to latest
@@ -80,7 +96,9 @@ describe("mobile jump to latest", () => {
         act(() => root.render(<Probe />));
         expect(container.querySelector('[data-list="pinned"]')).not.toBeNull();
         act(() => container.querySelector("button")!.click());
-        expect(container.querySelector('[data-list="live"]')).not.toBeNull();
+        const liveNode = container.querySelector('[data-list="live"]');
+        expect(liveNode).not.toBeNull();
+        expect(liveNode?.getAttribute("data-expanded")).toBe("false");
         expect(container.querySelector("button")).toBeNull();
       } finally {
         act(() => root.unmount());

@@ -36,10 +36,6 @@ vi.mock("react-native", async () => {
   };
 });
 
-vi.mock("@rakazo/core", () => ({
-  threadWindowMessages: (messages: unknown[]) => messages,
-}));
-
 vi.mock("./thread-scroll-surface", () => ({
   ThreadScrollSurface: ({ children }: { children: ReactNode }) => children,
 }));
@@ -67,7 +63,7 @@ function scroll(overrides: { showPinnedPage?: boolean; detached?: boolean } = {}
     list: { current: null },
     showPinnedPage: overrides.showPinnedPage ?? false,
     pinnedTarget: null,
-    pinnedNewerCursor: null,
+    hasJumpedWindow: false,
     behavior: { current: { onLayout: () => undefined, jumpToLatest: () => undefined } },
     state: { detached: overrides.detached ?? false, unread: false },
     jumpTarget: null,

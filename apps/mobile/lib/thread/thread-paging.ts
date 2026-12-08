@@ -1,10 +1,14 @@
 import { useLingui } from "@lingui/react/macro";
-import { appendNewerThreadPage, forwardProbeAfterPage, threadWindowMessages } from "@rakazo/core";
+import {
+  appendJumpedNewerPage,
+  prependJumpedOlderPage,
+  visibleThreadMessages,
+  visibleThreadOlderCursor,
+} from "@rakazo/core";
 import { useState } from "react";
 import type { LayoutChangeEvent, NativeScrollEvent, NativeSyntheticEvent } from "react-native";
 import { rpc } from "../api/api";
-import type { MobileMessage, MobileSnapshot } from "../api/mobile-types";
-import { prependMobileMessagePage } from "../api/mobile-types";
+import type { MobileMessage } from "../api/mobile-types";
 import { errorText } from "../api/user-error";
 import type { ThreadListScroll } from "./scroll/thread-list-scroll";
 import type { ThreadHistory } from "./thread-history";
@@ -17,7 +21,7 @@ function pinnedDistanceFromEnd(event: ScrollEvent) {
 }
 
 /**
- * Loads earlier messages above the chat, and newer pages below a pinned page until it reaches the
+ * Loads earlier messages above the chat, and newer pages below a jumped window until it reaches the
  * latest message and rejoins the live thread.
  */
 export function useThreadPaging({
@@ -42,12 +46,11 @@ export function useThreadPaging({
 }) {
   const { t } = useLingui();
   const {
-    snap,
-    commitSnap,
-    snapRef,
-    expandedHistoryThread,
+    view,
+    commitView,
+    viewRef,
     historyEpoch,
-    pinnedAroundRef,
+    pinnedScrollTarget,
     jumpScrollTarget,
     jumpAnchor,
     joinPinnedAfterLayout,
@@ -56,97 +59,92 @@ export function useThreadPaging({
     loadingOlderContent,
     loadingNewerContent,
   } = history;
-  const { pinnedNewerCursor, pinnedScrollBack } = scroll;
+  const { hasJumpedWindow, pinnedScrollBack } = scroll;
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [loadingNewer, setLoadingNewer] = useState(false);
 
   async function loadNewerMessages() {
-    const pinned = pinnedAroundRef.current;
-    if (
-      (!botId && !groupId) ||
-      pinned?.newerCursor == null ||
-      loadingNewerContent.current ||
-      newerLoadFailed.current
-    )
+    const current = viewRef.current;
+    const jumped = current?.jumpedWindow;
+    if ((!botId && !groupId) || !jumped || loadingNewerContent.current || newerLoadFailed.current)
       return;
     loadingNewerContent.current = true;
     setLoadingNewer(true);
     const epoch = historyEpoch.current;
-    const probe = pinned.probeSeq ?? pinned.newerCursor + 1;
+    const probe = jumped.probeSeq;
     let visibleUnchanged = false;
     try {
-      // Pages come back centered on the seq, so the one after the cursor overlaps what is loaded.
+      // Pages come back centered on the seq, so the one after the covered range overlaps what is loaded.
       const page = await rpc("threads/messages", {
         ...(groupId ? { groupId } : { botId: botId! }),
         around: { seq: probe },
       });
-      if (epoch !== historyEpoch.current || pinnedAroundRef.current !== pinned || !snapRef.current)
+      if (
+        epoch !== historyEpoch.current ||
+        !viewRef.current?.jumpedWindow ||
+        viewRef.current.jumpedWindow.threadId !== jumped.threadId ||
+        viewRef.current.jumpedWindow.probeSeq !== probe
+      )
         return;
-      const visibleBefore = threadWindowMessages(
-        snapRef.current.messages,
-        pinned.newerCursor,
-      ).length;
-      const reported = page.coveredThroughSeq ?? null;
-      const carried =
-        reported == null ? undefined : Math.max(pinned.coveredThroughSeq ?? reported, reported);
-      const next = appendNewerThreadPage<MobileMessage, MobileSnapshot>(
-        snapRef.current,
-        pinned.newerCursor,
-        page,
-        reported == null ? null : carried,
-      );
-      const step = forwardProbeAfterPage({
-        probe,
-        newerCursor: pinned.newerCursor,
-        nextCursor: next.newerCursor,
-        reportedCoverage: reported,
-        carriedCoverage: pinned.coveredThroughSeq,
-      });
-      if (step.stalled) newerLoadFailed.current = true;
-      visibleUnchanged =
-        threadWindowMessages(next.snapshot.messages, next.newerCursor).length === visibleBefore;
-      pinnedAroundRef.current = {
-        ...pinned,
-        newerCursor: next.newerCursor,
-        coveredThroughSeq: step.coverage,
-        probeSeq: step.probe,
-      };
-      commitSnap(next.snapshot);
-      if (next.newerCursor == null) {
+      const visibleBefore = visibleThreadMessages(viewRef.current).length;
+      const next = appendJumpedNewerPage(viewRef.current, page, page.coveredThroughSeq);
+      if (next === viewRef.current) newerLoadFailed.current = true;
+      visibleUnchanged = visibleThreadMessages(next).length === visibleBefore;
+      commitView(next);
+      if (next.jumpedWindow === null) {
         joinPinnedAfterLayout.current = pinnedScrollMetrics.current.content;
       }
     } catch (err) {
-      if (epoch !== historyEpoch.current || pinnedAroundRef.current !== pinned) return;
+      if (
+        epoch !== historyEpoch.current ||
+        viewRef.current?.jumpedWindow?.threadId !== jumped.threadId ||
+        viewRef.current?.jumpedWindow?.probeSeq !== probe
+      )
+        return;
       newerLoadFailed.current = true;
       setError(errorText(err, t`Could not open message`));
     } finally {
       loadingNewerContent.current = false;
       setLoadingNewer(false);
-      if (visibleUnchanged) loadNewerNearEnd();
+      if (visibleUnchanged && viewRef.current?.jumpedWindow) loadNewerNearEnd();
     }
   }
 
   async function loadOlderMessages() {
-    if ((!botId && !groupId) || snap?.olderCursor == null || loadingOlder) return;
+    const current = viewRef.current ?? view;
+    const before = visibleThreadOlderCursor(current);
+    if ((!botId && !groupId) || before == null || loadingOlder) return;
     loadingOlderContent.current = true;
     setLoadingOlder(true);
     const epoch = historyEpoch.current;
-    const pinned = pinnedAroundRef.current;
+    const pinned = pinnedScrollTarget.current;
+    const wasJumped = Boolean(current?.jumpedWindow);
     try {
       const page = await rpc("threads/messages", {
         ...(groupId ? { groupId } : { botId: botId! }),
-        before: snap.olderCursor,
+        before,
         includePeerReceipts: true,
       });
-      if (epoch !== historyEpoch.current || pinnedAroundRef.current !== pinned) {
+      if (
+        epoch !== historyEpoch.current ||
+        pinnedScrollTarget.current !== pinned ||
+        visibleThreadOlderCursor(viewRef.current) !== before ||
+        Boolean(viewRef.current?.jumpedWindow) !== wasJumped ||
+        !viewRef.current
+      ) {
         loadingOlderContent.current = false;
         return;
       }
-      expandedHistoryThread.current = page.threadId;
-      commitSnap(prependMobileMessagePage(snapRef.current, page));
+      commitView(prependJumpedOlderPage(viewRef.current, page));
     } catch (err) {
       loadingOlderContent.current = false;
-      if (epoch !== historyEpoch.current || pinnedAroundRef.current !== pinned) return;
+      if (
+        epoch !== historyEpoch.current ||
+        pinnedScrollTarget.current !== pinned ||
+        visibleThreadOlderCursor(viewRef.current) !== before ||
+        Boolean(viewRef.current?.jumpedWindow) !== wasJumped
+      )
+        return;
       setError(errorText(err, t`Could not load earlier messages`));
     } finally {
       setLoadingOlder(false);
@@ -158,12 +156,9 @@ export function useThreadPaging({
     // of the page changes the content size and lands back on an older reply.
     // A hit that is not drawn (filtered out of the transcript) must not hold
     // that wait, or newer pages never load.
-    const targetId = jumpScrollTarget.current ?? pinnedAroundRef.current?.messageId;
+    const targetId = jumpScrollTarget.current ?? pinnedScrollTarget.current?.messageId;
     const targetDrawn =
-      targetId != null &&
-      threadWindowMessages(visibleMessages, pinnedNewerCursor).some(
-        (message) => message.id === targetId,
-      );
+      targetId != null && visibleMessages.some((message) => message.id === targetId);
     if (jumpAnchor.current.holds() && !targetDrawn) {
       jumpAnchor.current.release();
       jumpScrollTarget.current = null;
@@ -178,11 +173,7 @@ export function useThreadPaging({
 
   function updatePinnedScroll(event: ScrollEvent) {
     // Once the page reaches the latest message, the end of it is the live thread.
-    if (
-      pinnedNewerCursor === null &&
-      !jumpScrollTarget.current &&
-      pinnedDistanceFromEnd(event) <= 80
-    ) {
+    if (!hasJumpedWindow && !jumpScrollTarget.current && pinnedDistanceFromEnd(event) <= 80) {
       showLatest();
     }
   }
@@ -202,7 +193,7 @@ export function useThreadPaging({
         joinPinnedAfterLayout.current = null;
         if (
           !jumpAnchor.current.holds() &&
-          pinnedAroundRef.current?.newerCursor == null &&
+          viewRef.current?.jumpedWindow == null &&
           scroll.pinnedNearEnd()
         ) {
           showLatest();

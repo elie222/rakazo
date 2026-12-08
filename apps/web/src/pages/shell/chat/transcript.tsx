@@ -41,30 +41,27 @@ import {
 } from "react";
 import { ActiveBotGlyph } from "../../../components/ai/CollaborationMarker";
 import { VoiceChatCard } from "../../../components/call/VoiceChatCard";
-import {
-  isDetachedRange,
-  lastSelectedText,
-  quoteDraftForSelection,
-} from "../../../lib/chat/quote-selection";
 import { messageHasVisibleBlocks } from "../../../lib/chat/tool-activity-view";
 import { TRANSCRIPT_CONTENT_PADDING } from "../../../lib/chat/transcript-layout";
 import {
+  firstVisibleReplyRow,
+  isTranscriptScrollHeld,
   replyStartScrollTop,
   transcriptIsNearEnd,
+  transcriptIsNearNewerEdge,
   transcriptMovedDown,
 } from "../../../lib/chat/transcript-scroll";
 import type { ArtifactTarget } from "../../../lib/pages/artifact-open";
 import { projectPageCards } from "../../../lib/pages/page-cards";
 import type { createSpaceRpc } from "../../../lib/query/rpc";
-import { useEventListener } from "../../../lib/use-event-listener";
 import type { ImportSetupTarget } from "../bots/import-setup-card";
-import { isEditableTarget } from "../shell-shortcuts";
 import { TimeSeparator, UnreadDivider } from "./chat-context";
 import type { GalleryImage } from "./image-gallery";
 import { galleryImageKey, ImageGalleryProvider } from "./image-gallery";
 import { MessageReactionChips } from "./message-reaction-chips";
 import { MessageView } from "./message-view";
 import { QuoteSelectionButton } from "./quote-selection-button";
+import { useQuoteSelection } from "./use-quote-selection";
 import { useReplyAnnouncement } from "./use-reply-announcement";
 
 /** Bubbles stop at a readable line length instead of stretching with wide windows. */
@@ -88,8 +85,12 @@ export const Transcript = memo(function Transcript({
   meId,
   showToolActivity,
   olderCursor,
+  viewingHistory = false,
+  newerMessages,
+  onLeaveHistory,
   unreadAfterSeq,
   loadingOlder,
+  loadingNewer = false,
   answerableAskIds,
   dismissableAskIds,
   running,
@@ -98,6 +99,8 @@ export const Transcript = memo(function Transcript({
   userBubble,
   onCallBack,
   onLoadOlder,
+  onLoadNewer,
+  onResetNewerLoadFailed,
   onOpenBot,
   onAnswer,
   onReply,
@@ -133,9 +136,16 @@ export const Transcript = memo(function Transcript({
   meId?: string;
   showToolActivity: boolean;
   olderCursor: number | null;
+  /** Whether the transcript is showing a decoupled historical jumped window. */
+  viewingHistory?: boolean;
+  /** Live messages after a jumped window, used for page supersession and live reactions. */
+  newerMessages?: readonly ThreadMessage[];
+  /** Leaves an open jumped window and returns to the live tail. */
+  onLeaveHistory?: () => void;
   /** The seq read up to when this chat opened; null when nothing was unread. */
   unreadAfterSeq: number | null;
   loadingOlder: boolean;
+  loadingNewer?: boolean;
   answerableAskIds: Set<string>;
   dismissableAskIds: Set<string>;
   running: boolean;
@@ -146,6 +156,8 @@ export const Transcript = memo(function Transcript({
   /** Calls the bot back from a missed call in the transcript. */
   onCallBack?: () => void;
   onLoadOlder: () => void | Promise<void>;
+  onLoadNewer?: () => void | Promise<void>;
+  onResetNewerLoadFailed?: () => boolean | undefined;
   onOpenBot: (botId: string) => void;
   onAnswer: (
     message: ThreadMessage,
@@ -202,6 +214,7 @@ export const Transcript = memo(function Transcript({
   const [expandedPeerMarkers, setExpandedPeerMarkers] = useState<ReadonlySet<string>>(
     () => new Set(),
   );
+  if (viewingHistory) following.current = false;
   // A jump to a folded reply expands its marker; the scroll effect below then finds the row.
   useLayoutEffect(() => {
     const markerId = scrollRequest && transcript.markerOf.get(scrollRequest.messageId);
@@ -256,7 +269,7 @@ export const Transcript = memo(function Transcript({
   }, [messages]);
   const committedPages = useRef<ReturnType<typeof projectPageCards> | null>(null);
   const pageView = useMemo(() => {
-    const view = projectPageCards(mentionView.visibleMessages);
+    const view = projectPageCards(mentionView.visibleMessages, newerMessages);
     const committed = committedPages.current;
     if (!committed) return view;
     for (const [id, pages] of view.pages) {
@@ -270,7 +283,7 @@ export const Transcript = memo(function Transcript({
     }
     if (committed.cardsKey === view.cardsKey) view.isSuperseded = committed.isSuperseded;
     return view;
-  }, [mentionView]);
+  }, [mentionView, newerMessages]);
   // A progress tick rebuilds these views. The jump still reads the latest folds, without a new
   // callback that would rerender every memoized message.
   const foldViews = useRef({ mentionView, pageView });
@@ -287,7 +300,14 @@ export const Transcript = memo(function Transcript({
     },
     [onJumpToMessage],
   );
-  const reactionView = useMemo(() => projectMessageReactions(pageView.visibleMessages), [pageView]);
+  const reactionView = useMemo(() => {
+    const displayed = projectMessageReactions(pageView.visibleMessages);
+    if (!newerMessages?.length) return displayed;
+    return {
+      ...displayed,
+      reactions: projectMessageReactions([...pageView.visibleMessages, ...newerMessages]).reactions,
+    };
+  }, [pageView, newerMessages]);
   const separateAnswers = useMemo(
     () => separateAskAnswers(reactionView.visibleMessages),
     [reactionView.visibleMessages],
@@ -300,6 +320,13 @@ export const Transcript = memo(function Transcript({
   const shownMessages = visibleReceipts.filter(
     (message) => !exchanges.lineOf.has(message.id) || exchanges.lines.has(message.id),
   );
+  const resolvedScrollTargetId = useMemo(() => {
+    let id = scrollRequest?.messageId ?? null;
+    if (!id) return null;
+    id = mentionView.foldedInto.get(id) ?? id;
+    id = pageView.foldedInto.get(id) ?? id;
+    return exchanges.lineOf.get(id) ?? id;
+  }, [exchanges.lineOf, mentionView.foldedInto, pageView.foldedInto, scrollRequest?.messageId]);
   const separatorIds = timeSeparatorIds(shownMessages);
   const unreadDividerId = unreadDividerMessageId(shownMessages, unreadAfterSeq, olderCursor, meId);
   // Remounted per chat, so each opened chat paints its latest rows before the full history.
@@ -315,148 +342,26 @@ export const Transcript = memo(function Transcript({
   const continuedSenderIds = continuedSenderMessageIds(shownItems, separatorIds, unreadDividerId);
   const workingLabel =
     liveActivityLine(messages) ?? (workingRoutine ? t`Running ${workingRoutine}…` : t`Thinking…`);
-  const [quoteDraft, setQuoteDraft] = useState<{
-    message: ThreadMessage;
-    text: string;
-    range: Range;
-    /** The range's text when armed: a rewrite that removes one endpoint moves it without collapsing. */
-    rangeText: string;
-  } | null>(null);
-  const selectingWithMouse = useRef(false);
-  const applyQuote = useCallback(() => {
-    const selection = window.getSelection();
-    if (
-      !quoteDraft ||
-      !selection ||
-      selection.isCollapsed ||
-      !selection.rangeCount ||
-      isDetachedRange(quoteDraft.range) ||
-      quoteDraft.range.toString() !== quoteDraft.rangeText
-    ) {
-      return false;
-    }
-    const range = selection.getRangeAt(0);
-    if (
-      range.compareBoundaryPoints(Range.START_TO_START, quoteDraft.range) !== 0 ||
-      range.compareBoundaryPoints(Range.END_TO_END, quoteDraft.range) !== 0
-    ) {
-      return false;
-    }
-    // Clear the selection first: onQuote focuses the composer, and clearing afterwards drops its caret.
-    selection.removeAllRanges();
-    onQuote(quoteDraft.message, quoteDraft.text);
-    setQuoteDraft(null);
-    return true;
-  }, [onQuote, quoteDraft]);
-  useLayoutEffect(() => {
-    onQuoteShortcutChange?.(
-      quoteDraft ? () => !isEditableTarget(document.activeElement) && applyQuote() : null,
-    );
-    return () => onQuoteShortcutChange?.(null);
-  }, [onQuoteShortcutChange, applyQuote, quoteDraft]);
-
-  // A streaming edit can replace the selected nodes without firing selectionchange: replacing
-  // both endpoints collapses the range, replacing one moves it; the pill must not keep its
-  // stale placement either way.
-  useLayoutEffect(() => {
-    setQuoteDraft((prev) =>
-      prev && (isDetachedRange(prev.range) || prev.range.toString() !== prev.rangeText)
-        ? null
-        : prev,
-    );
-  }, [messages]);
-
-  const evaluateSelection = useCallback(() => {
-    const selection = window.getSelection();
-    if (!selection || selection.isCollapsed || selection.rangeCount === 0) {
-      setQuoteDraft(null);
-      return;
-    }
-    const range = selection.getRangeAt(0);
-    const contentOf = (node: Node) =>
-      (node instanceof Element ? node : node.parentElement)?.closest<HTMLElement>(
-        "[data-quote-message-id]",
-      ) ?? null;
-    const startContent = contentOf(range.startContainer);
-    const endContent = contentOf(lastSelectedText(range));
-    // selection.toString() serializes the whole range (a Ctrl+A transcript is
-    // unbounded), so it only runs once both endpoints sit in one message.
-    const draft = quoteDraftForSelection(
-      {
-        startContent,
-        endContent,
-        text: startContent && startContent === endContent ? selection.toString() : "",
-      },
-      messageById,
-    );
-    setQuoteDraft((prev) => {
-      if (!draft) return null;
-      // Repeat firings for an unchanged selection reuse the draft so the
-      // transcript isn't re-rendered by every unrelated selection event. A
-      // moved selection (e.g. keyboard-selecting a second occurrence of the
-      // same text) must carry its new Range — the pill anchors to it.
-      if (
-        prev &&
-        prev.message === draft.message &&
-        prev.text === draft.text &&
-        prev.range.compareBoundaryPoints(Range.START_TO_START, range) === 0 &&
-        prev.range.compareBoundaryPoints(Range.END_TO_END, range) === 0
-      ) {
-        return prev;
-      }
-      return { ...draft, range, rangeText: range.toString() };
-    });
-  }, [messageById]);
-
   // A click, selection or small nudge that ends near the end leaves the reader at the
   // latest message, so new messages keep following; scrolling away beyond it does not.
   const followIfNearEnd = useCallback(() => {
     const element = scrollRef.current;
     if (
       element &&
+      !viewingHistory &&
       !jumpScrolling.current &&
-      !isHeld(element, heldAt.current) &&
+      !isTranscriptScrollHeld(element, heldAt.current) &&
       transcriptIsNearEnd(element)
     ) {
       following.current = true;
     }
-  }, [scrollRef]);
-
-  // Keyboard and assistive-tech selections never reach a mouseup, so the pill
-  // lifecycle listens on selectionchange; the mouse flag keeps it hidden while
-  // a drag is still in flight.
-  useEventListener(
-    document,
-    "mousedown",
-    (event) => {
-      selectingWithMouse.current = true;
-      if ((event.target as Element | null)?.closest?.("[data-quote-selection]")) return;
-      setQuoteDraft(null);
-    },
-    true,
-  );
-  useEventListener(
-    document,
-    "mouseup",
-    () => {
-      selectingWithMouse.current = false;
-      // Clicks and selection drags end here even when released over the composer.
-      followIfNearEnd();
-      evaluateSelection();
-    },
-    true,
-  );
-  useEventListener(document, "selectionchange", () => {
-    if (!selectingWithMouse.current) evaluateSelection();
-  });
-  // On window, so a handler on document (the phone drawer closing) consumes the key first.
-  useEventListener(window, "keydown", (event) => {
-    if (event.key === "Escape" && !event.defaultPrevented) setQuoteDraft(null);
-  });
-  // A drag that ends outside the window never fires document mouseup; reset
-  // the flag on blur so keyboard selections keep working afterwards.
-  useEventListener(window, "blur", () => {
-    selectingWithMouse.current = false;
+  }, [scrollRef, viewingHistory]);
+  const { quoteDraft, applyQuote } = useQuoteSelection({
+    messages,
+    messageById,
+    onQuote,
+    onQuoteShortcutChange,
+    onMouseUp: followIfNearEnd,
   });
   const snapToEnd = useCallback(() => {
     const element = scrollRef.current;
@@ -469,6 +374,16 @@ export const Transcript = memo(function Transcript({
   }, [scrollRef]);
 
   const jumpToLatest = useCallback(() => {
+    if (viewingHistory && onLeaveHistory) {
+      onLeaveHistory();
+      previewWheelTop.current = null;
+      following.current = true;
+      messagesBeforeReply.current = null;
+      heldAt.current = null;
+      autoScrolling.current = false;
+      setAtEnd(true);
+      return;
+    }
     const element = scrollRef.current;
     if (!element) return;
     const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -484,7 +399,7 @@ export const Transcript = memo(function Transcript({
     });
     // Fallback only: onScroll clears autoScrolling once near-end is reached.
     setAutoScrollFallback({ ms: reducedMotion ? 0 : 2_000 });
-  }, [scrollRef]);
+  }, [onLeaveHistory, scrollRef, viewingHistory]);
   useTimeout(
     () => {
       autoScrolling.current = false;
@@ -509,10 +424,21 @@ export const Transcript = memo(function Transcript({
   useLayoutEffect(() => {
     if (!scrollRequest || scrolledJump.current === scrollRequest.nonce) return;
     const element = scrollRef.current;
-    const row = element?.querySelector(
-      `[data-message-id="${CSS.escape(exchanges.lineOf.get(scrollRequest.messageId) ?? scrollRequest.messageId)}"]`,
-    );
-    if (!element || !row) return;
+    const targetId = resolvedScrollTargetId ?? scrollRequest.messageId;
+    const row = element?.querySelector(`[data-message-id="${CSS.escape(targetId)}"]`);
+    if (!element || !row) {
+      const markerId = transcript.markerOf.get(scrollRequest.messageId);
+      if (
+        element &&
+        !showTail &&
+        (!markerId || expandedPeerMarkers.has(markerId)) &&
+        messageById.has(scrollRequest.messageId)
+      ) {
+        scrolledJump.current = scrollRequest.nonce;
+        onScrollRequestHandled();
+      }
+      return;
+    }
     scrolledJump.current = scrollRequest.nonce;
     previewWheelTop.current = null;
     following.current = false;
@@ -534,7 +460,17 @@ export const Transcript = memo(function Transcript({
       { duration: 1200 },
     );
     onScrollRequestHandled();
-  }, [messages, scrollRequest, scrollRef, onScrollRequestHandled, exchanges.lineOf]);
+  }, [
+    expandedPeerMarkers,
+    messageById,
+    messages,
+    onScrollRequestHandled,
+    resolvedScrollTargetId,
+    scrollRef,
+    scrollRequest,
+    showTail,
+    transcript.markerOf,
+  ]);
 
   const followedRequest = useRef(followRequest);
   useLayoutEffect(() => {
@@ -549,7 +485,7 @@ export const Transcript = memo(function Transcript({
     const element = scrollRef.current;
     const replyRow =
       element && following.current
-        ? firstReplyRow(element, messages, messagesBeforeReply.current)
+        ? firstVisibleReplyRow(element, messages, messagesBeforeReply.current)
         : null;
     const replyTop =
       element && replyRow
@@ -567,23 +503,31 @@ export const Transcript = memo(function Transcript({
       setAtEnd(false);
       element.scrollTo({ top: replyTop, behavior: "auto" });
       heldAt.current = element.scrollTop;
-    } else if (following.current) {
+    } else if (following.current && !viewingHistory) {
       snapToEnd();
       // A finished reply that fit leaves later messages to follow to the end as before.
       if (replyRow && !running) messagesBeforeReply.current = null;
     }
     // Content can grow below a reader who is not following without any scroll event.
     else if (element) {
-      setAtEnd(transcriptIsNearEnd(element) && !isHeld(element, heldAt.current));
+      setAtEnd(transcriptIsNearEnd(element) && !isTranscriptScrollHeld(element, heldAt.current));
     }
-  }, [messages, running, showTail, scrollRef, snapToEnd]);
+  }, [messages, running, showTail, scrollRef, snapToEnd, viewingHistory]);
+
+  // Short jumped windows or jumps landing near the end of a page never scroll on their own.
+  useEffect(() => {
+    if (!viewingHistory || showTail || scrollRequest || !onLoadNewer) return;
+    const element = scrollRef.current;
+    if (!element || element.clientHeight <= 0 || !transcriptIsNearNewerEdge(element)) return;
+    void onLoadNewer();
+  }, [messages, onLoadNewer, scrollRef, scrollRequest, showTail, viewingHistory]);
 
   useLayoutEffect(() => {
     const button = jumpButtonRef.current;
-    if (atEnd && button && document.activeElement === button) {
+    if (atEnd && !viewingHistory && button && document.activeElement === button) {
       button.blur();
     }
-  }, [atEnd]);
+  }, [atEnd, viewingHistory]);
 
   const loadOlder = useCallback(() => {
     const wasFollowing = following.current;
@@ -611,6 +555,12 @@ export const Transcript = memo(function Transcript({
     heldAt.current = null;
   }
 
+  function retryFailedLoadNewer() {
+    if (!viewingHistory || !onResetNewerLoadFailed?.()) return;
+    const element = scrollRef.current;
+    if (element && !scrollRequest && transcriptIsNearNewerEdge(element)) void onLoadNewer?.();
+  }
+
   return (
     <div className="relative flex min-h-0 flex-1">
       <ImageGalleryProvider images={galleryImages}>
@@ -621,9 +571,13 @@ export const Transcript = memo(function Transcript({
             // A native scrollbar drag on a Page preview scrolls only the preview.
             if (event.target instanceof Element && event.target.matches(PAGE_PREVIEW_SCROLL))
               return;
+            retryFailedLoadNewer();
             pauseFollowing(event.currentTarget.scrollTop);
           }}
-          onTouchStart={(event) => pauseFollowing(event.currentTarget.scrollTop)}
+          onTouchStart={(event) => {
+            retryFailedLoadNewer();
+            pauseFollowing(event.currentTarget.scrollTop);
+          }}
           onScrollEnd={() => {
             previewWheelTop.current = null;
             followIfNearEnd();
@@ -631,6 +585,7 @@ export const Transcript = memo(function Transcript({
           }}
           onWheel={(event) => {
             previewWheelTop.current = null;
+            if (event.deltaY > 0) retryFailedLoadNewer();
             if (event.deltaY >= 0) return;
             const top = event.currentTarget.scrollTop;
             if (event.target instanceof Element && event.target.closest(PAGE_PREVIEW_SCROLL)) {
@@ -655,7 +610,8 @@ export const Transcript = memo(function Transcript({
           }}
           onScroll={(event) => {
             const top = event.currentTarget.scrollTop;
-            const scrolledDown = transcriptMovedDown(lastScrollTop.current, top);
+            const prevTop = lastScrollTop.current;
+            const scrolledDown = transcriptMovedDown(prevTop, top);
             const wheelTop = previewWheelTop.current;
             if (wheelTop !== null && top < wheelTop) pauseFollowing(top);
             else {
@@ -663,13 +619,26 @@ export const Transcript = memo(function Transcript({
               previewWheelTop.current = null;
             }
             const nearEnd = transcriptIsNearEnd(event.currentTarget);
-            const held = isHeld(event.currentTarget, heldAt.current);
+            const held = isTranscriptScrollHeld(event.currentTarget, heldAt.current);
             setAtEnd(nearEnd && !held);
+            if (viewingHistory) {
+              if (
+                prevTop !== null &&
+                top > prevTop &&
+                !jumpScrolling.current &&
+                !autoScrolling.current
+              ) {
+                onResetNewerLoadFailed?.();
+              }
+              if (!scrollRequest && transcriptIsNearNewerEdge(event.currentTarget)) {
+                void onLoadNewer?.();
+              }
+            }
             // A jump scroll owns the viewport until its animation settles; its
             // own near-end crossings must not re-arm tail-following.
             if (jumpScrolling.current || held) return;
             if (nearEnd) {
-              if (scrolledDown) following.current = true;
+              if (scrolledDown && !viewingHistory) following.current = true;
               if (autoScrolling.current) {
                 autoScrolling.current = false;
                 setAutoScrollFallback(null);
@@ -720,7 +689,7 @@ export const Transcript = memo(function Transcript({
                   ) : null}
                   <VoiceChatCard
                     group={item}
-                    revealMessageId={scrollRequest?.messageId}
+                    revealMessageId={resolvedScrollTargetId ?? undefined}
                     onCallBack={onCallBack}
                   />
                 </div>
@@ -838,7 +807,13 @@ export const Transcript = memo(function Transcript({
               </Fragment>
             );
           })}
+          {viewingHistory && loadingNewer ? (
+            <div className="flex justify-center py-2">
+              <Spinner aria-label={t`Loading…`} />
+            </div>
+          ) : null}
           {running &&
+          !viewingHistory &&
           !messages.some(
             (message) => message.id.startsWith("progress:") && liveMessageComposing(message.blocks),
           ) ? (
@@ -855,11 +830,13 @@ export const Transcript = memo(function Transcript({
         variant="floating"
         size="icon-lg"
         aria-label={t`Jump to latest`}
-        aria-hidden={atEnd}
-        tabIndex={atEnd ? -1 : 0}
+        aria-hidden={atEnd && !viewingHistory}
+        tabIndex={atEnd && !viewingHistory ? -1 : 0}
         onClick={jumpToLatest}
         className={`absolute bottom-11 left-1/2 z-20 -translate-x-1/2 shadow-md transition-[opacity,transform,background-color] duration-200 ease-[cubic-bezier(.22,1,.36,1)] motion-reduce:transition-none ${
-          atEnd ? "pointer-events-none translate-y-2 opacity-0" : "translate-y-0 opacity-100"
+          atEnd && !viewingHistory
+            ? "pointer-events-none translate-y-2 opacity-0"
+            : "translate-y-0 opacity-100"
         }`}
       >
         <ArrowDown strokeWidth={1.8} className="size-[17px]" />
@@ -867,29 +844,3 @@ export const Transcript = memo(function Transcript({
     </div>
   );
 });
-
-/** The first reply row shown after the last of the messages in `before`; older history never counts. */
-function firstReplyRow(
-  element: HTMLElement,
-  messages: ThreadMessage[],
-  before: ReadonlySet<string> | null,
-): HTMLElement | null {
-  if (!before) return null;
-  const start = messages.findLastIndex((message) => before.has(message.id)) + 1;
-  for (const message of messages.slice(start)) {
-    if (message.role === "user") continue;
-    const row = element.querySelector<HTMLElement>(`[data-message-id="${CSS.escape(message.id)}"]`);
-    if (row) return row;
-  }
-  return null;
-}
-
-function isHeld(element: HTMLElement, heldAt: number | null): boolean {
-  return heldAt !== null && Math.abs(element.scrollTop - heldAt) < 1;
-}
-
-/**
- * Floating Quote action anchored to the selection's bounding rect. Measures
- * itself after mount so it can flip below the selection when there is no room
- * above and stay clamped inside the viewport; re-anchors on scroll/resize.
- */

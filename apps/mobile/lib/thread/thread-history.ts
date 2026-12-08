@@ -1,7 +1,8 @@
-import { liveMessageComposing, withLiveStreamingProgress } from "@rakazo/core";
+import type { ThreadView } from "@rakazo/core";
+import { clearThreadView, liveMessageComposing, withLiveStreamingProgress } from "@rakazo/core";
 import type { RefObject } from "react";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import type { MobileSnapshot } from "../api/mobile-types";
+import type { MobileMessage, MobileSnapshot } from "../api/mobile-types";
 import type { SavedChatsScope } from "../inbox/saved-chats";
 import {
   getCachedResponseStreamingEnabled,
@@ -9,29 +10,54 @@ import {
 } from "../preferences/response-streaming";
 import { ThreadJumpAnchor } from "./thread-jump";
 import { reconcileVisibleThreadSnapshot } from "./thread-snapshot";
-import type { PinnedThreadWindow } from "./thread-window";
+import type { PinnedScrollTarget } from "./thread-window";
 
-/** The chat on screen and the refs that place it on the live thread, loaded history or a pinned page. */
+export type MobileThreadView = ThreadView<MobileSnapshot, MobileMessage>;
+
+function projectVisibleThreadView(
+  previous: MobileThreadView | null,
+  next: MobileThreadView | null,
+  streamResponses: boolean,
+): MobileThreadView | null {
+  if (!next) return null;
+  const visibleLive = withLiveStreamingProgress(next.live, streamResponses) ?? next.live;
+  const reconciledLive =
+    reconcileVisibleThreadSnapshot(previous?.live ?? null, visibleLive) ?? visibleLive;
+  if (
+    previous &&
+    previous.live === reconciledLive &&
+    previous.source === next.source &&
+    previous.expandedHistory === next.expandedHistory &&
+    previous.jumpedWindow === next.jumpedWindow
+  ) {
+    return previous;
+  }
+  return { ...next, live: reconciledLive };
+}
+
+/** The chat on screen and the refs that place it on the live thread, loaded history or a jumped window. */
 export type ThreadHistory = {
+  view: MobileThreadView | null;
+  /** Always the clean live tail snapshot (never polluted by a jumped window). */
   snap: MobileSnapshot | null;
   /** Bots writing reply text right now, comma-separated. */
   composingBots: string;
   /** The copy saved on this device stays on screen until a live snapshot replaces it. */
   showingSaved: boolean;
-  setShowingSaved: (showing: boolean) => void;
-  commitSnap: (next: MobileSnapshot | null) => void;
+  commitView: (next: MobileThreadView | null) => void;
+  updateView: (updater: (current: MobileThreadView | null) => MobileThreadView | null) => void;
   /** Empties the conversation after it was cleared, dropping loaded history and pending loads. */
   clear: () => void;
-  snapRef: RefObject<MobileSnapshot | null>;
+  viewRef: RefObject<MobileThreadView | null>;
   /** Runs this chat saw finish, so a late send receipt cannot show one as queued again. */
   terminalRunIds: RefObject<Set<string>>;
   snapshotOrigin: RefObject<SavedChatsScope | null>;
   pendingSave: RefObject<(() => void) | null>;
-  expandedHistoryThread: RefObject<string | null>;
   historyEpoch: RefObject<number>;
   jumpGeneration: RefObject<number>;
   refreshGeneration: RefObject<number>;
-  pinnedAroundRef: RefObject<PinnedThreadWindow | null>;
+  /** Pure UI scroll target keeping the non-inverted pinned ScrollView mounted after a jump. */
+  pinnedScrollTarget: RefObject<PinnedScrollTarget | null>;
   jumpScrollTarget: RefObject<string | null>;
   jumpAnchor: RefObject<ThreadJumpAnchor>;
   joinPinnedAfterLayout: RefObject<number | null>;
@@ -42,20 +68,18 @@ export type ThreadHistory = {
   loadingNewerContent: RefObject<boolean>;
 };
 
-/** Owns the chat's snapshot: what is committed, what is shown, and the history window refs. */
+/** Owns the chat's ThreadView: what is committed, what is shown, and the scroll/jump refs. */
 export function useThreadSnapshot(accountStreamReplies?: boolean | null): ThreadHistory {
-  const [snap, setSnap] = useState<MobileSnapshot | null>(null);
+  const [view, setView] = useState<MobileThreadView | null>(null);
   const [composingBots, setComposingBots] = useState("");
-  const [showingSaved, setShowingSaved] = useState(false);
-  const snapRef = useRef<MobileSnapshot | null>(null);
+  const viewRef = useRef<MobileThreadView | null>(null);
   const terminalRunIds = useRef(new Set<string>());
   const snapshotOrigin = useRef<SavedChatsScope | null>(null);
   const pendingSave = useRef<(() => void) | null>(null);
-  const expandedHistoryThread = useRef<string | null>(null);
   const historyEpoch = useRef(0);
   const jumpGeneration = useRef(0);
   const refreshGeneration = useRef(0);
-  const pinnedAroundRef = useRef<PinnedThreadWindow | null>(null);
+  const pinnedScrollTarget = useRef<PinnedScrollTarget | null>(null);
   const jumpScrollTarget = useRef<string | null>(null);
   const jumpAnchor = useRef(new ThreadJumpAnchor());
   const joinPinnedAfterLayout = useRef<number | null>(null);
@@ -72,53 +96,56 @@ export function useThreadSnapshot(accountStreamReplies?: boolean | null): Thread
   const streamResponsesRef = useRef(streamResponses);
   streamResponsesRef.current = streamResponses;
 
-  const commitSnap = useCallback((next: MobileSnapshot | null) => {
-    snapRef.current = next;
-    const visible = withLiveStreamingProgress(next, streamResponsesRef.current);
-    setSnap((previous) => reconcileVisibleThreadSnapshot(previous, visible));
+  const commitView = useCallback((next: MobileThreadView | null) => {
+    viewRef.current = next;
+    setView((previous) => projectVisibleThreadView(previous, next, streamResponsesRef.current));
     // Read before streamed text is hidden, so a writing bot shows it even with streaming off.
     setComposingBots(
-      (next?.messages ?? [])
+      (next?.live.messages ?? [])
         .filter(
           (message) => message.id.startsWith("progress:") && liveMessageComposing(message.blocks),
         )
-        .map((message) => message.botId ?? next?.botId ?? "")
+        .map((message) => message.botId ?? next?.live.botId ?? "")
         .sort()
         .join(","),
     );
   }, []);
 
+  const updateView = useCallback(
+    (updater: (current: MobileThreadView | null) => MobileThreadView | null) => {
+      commitView(updater(viewRef.current));
+    },
+    [commitView],
+  );
+
   useEffect(() => {
-    commitSnap(snapRef.current);
+    commitView(viewRef.current);
   }, [streamResponses]);
 
   function clear() {
-    expandedHistoryThread.current = null;
-    pinnedAroundRef.current = null;
+    pinnedScrollTarget.current = null;
     historyEpoch.current += 1;
-    commitSnap(
-      snapRef.current
-        ? { ...snapRef.current, messages: [], olderCursor: null, run: null }
-        : snapRef.current,
-    );
+    jumpGeneration.current += 1;
+    const current = viewRef.current;
+    commitView(current ? clearThreadView(current) : null);
   }
 
   return {
-    snap,
+    view,
+    snap: view?.live ?? null,
     composingBots,
-    showingSaved,
-    setShowingSaved,
-    commitSnap,
+    showingSaved: view?.source === "cached",
+    commitView,
+    updateView,
     clear,
-    snapRef,
+    viewRef,
     terminalRunIds,
     snapshotOrigin,
     pendingSave,
-    expandedHistoryThread,
     historyEpoch,
     jumpGeneration,
     refreshGeneration,
-    pinnedAroundRef,
+    pinnedScrollTarget,
     jumpScrollTarget,
     jumpAnchor,
     joinPinnedAfterLayout,
