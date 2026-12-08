@@ -187,9 +187,7 @@ function createRoutinesCalendarSource(prisma: PrismaClient): CalendarSource {
 
       const entries: CalendarEntry[] = [];
       for (const routine of routines) {
-        const remaining = MAX_ROUTINE_OCCURRENCES - entries.length;
-        if (remaining <= 0) break;
-        const occurrences = calendarOccurrences(routine, query.from, query.to, remaining);
+        const occurrences = calendarOccurrences(routine, query.from, query.to, MAX_ROUTINE_OCCURRENCES);
         for (const occ of occurrences) {
           entries.push({
             id: `routine:${occ.routineId}:${occ.startsAt.toISOString()}`,
@@ -209,7 +207,8 @@ function createRoutinesCalendarSource(prisma: PrismaClient): CalendarSource {
           });
         }
       }
-      return entries;
+      entries.sort((a, b) => new Date(a.startsAt).getTime() - new Date(b.startsAt).getTime());
+      return entries.slice(0, MAX_ROUTINE_OCCURRENCES);
     },
   };
 }
@@ -262,6 +261,8 @@ function createMeetingsCalendarSource(prisma: PrismaClient): CalendarSource {
 
       for (const session of sessions) {
         if (!session.scheduledFor) continue;
+        const status = meetingSessionCalendarStatus(session.status);
+        if (!query.includeCancelled && status === "cancelled") continue;
         seenSessionIds.add(session.id);
         entries.push({
           id: `meeting:${session.id}`,
@@ -270,7 +271,7 @@ function createMeetingsCalendarSource(prisma: PrismaClient): CalendarSource {
           startsAt: session.scheduledFor.toISOString(),
           endsAt: session.closedAt ? session.closedAt.toISOString() : null,
           allDay: false,
-          status: meetingSessionCalendarStatus(session.status),
+          status,
           notes: null,
           editable: false,
           collectionId: null,
@@ -356,20 +357,20 @@ export async function createWorkspaceCalendarEntry(
   input: CreateCalendarEntryInput,
   options?: { memberUserId?: string | null; events?: ThreadEvents },
 ): Promise<CalendarEntry> {
-  const calendarCollection = await ensureSystemCollection(prisma, actor, {
-    kind: CALENDAR_COLLECTION_KIND,
-    name: "Calendar",
-    icon: "calendar",
-    memberUserId: options?.memberUserId ?? null,
-    fields: DEFAULT_CALENDAR_FIELDS,
-    views: DEFAULT_CALENDAR_VIEWS,
-  });
-
   const startsAt = new Date(input.startsAt);
   const endsAt = input.endsAt ? new Date(input.endsAt) : null;
   if (endsAt && endsAt.getTime() < startsAt.getTime()) {
     throw new ClientError("BAD_REQUEST", "End time must be after start time");
   }
+
+  const calendarCollection = await ensureSystemCollection(prisma, actor, {
+    kind: CALENDAR_COLLECTION_KIND,
+    name: "Calendar",
+    icon: "calendar",
+    memberUserId: options?.memberUserId ?? (actor.privateWritesOnly ? actor.userId : null),
+    fields: DEFAULT_CALENDAR_FIELDS,
+    views: DEFAULT_CALENDAR_VIEWS,
+  });
 
   const values: Record<string, unknown> = {
     title: input.title,
@@ -415,10 +416,13 @@ export async function updateWorkspaceCalendarEntry(
       },
     },
     include: {
-      collection: { select: { id: true, fields: true, kind: true } },
+      collection: { select: { id: true, fields: true, kind: true, memberUserId: true } },
     },
   });
   if (!existing) throw new ClientError("NOT_FOUND", "Calendar entry not found");
+  if (actor.privateWritesOnly && existing.collection.memberUserId === null) {
+    throw new ClientError("FORBIDDEN", "Private chats can only modify private calendar entries");
+  }
   if (existing.collection.kind !== CALENDAR_COLLECTION_KIND) {
     throw new ClientError("BAD_REQUEST", "Only calendar entries can be edited from the calendar");
   }
@@ -475,9 +479,12 @@ export async function deleteWorkspaceCalendarEntry(
         ...memberVisibilityFilter(actor),
       },
     },
-    select: { id: true, collection: { select: { kind: true } } },
+    select: { id: true, collection: { select: { kind: true, memberUserId: true } } },
   });
   if (!existing) throw new ClientError("NOT_FOUND", "Calendar entry not found");
+  if (actor.privateWritesOnly && existing.collection.memberUserId === null) {
+    throw new ClientError("FORBIDDEN", "Private chats can only modify private calendar entries");
+  }
   if (existing.collection.kind !== CALENDAR_COLLECTION_KIND) {
     throw new ClientError("BAD_REQUEST", "Only calendar entries can be deleted from the calendar");
   }
