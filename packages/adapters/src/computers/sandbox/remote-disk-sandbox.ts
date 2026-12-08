@@ -223,10 +223,10 @@ export class RemoteDiskSandbox implements SandboxProvider {
     // Only reuse an existing mount when this computer also has an active tracked mount token.
     if (existing?.mountTokenId && alreadyMounted) return;
 
-    // Do not shadow live guest-local files on a non-fresh VM (whether or not an earlier checkpoint
-    // already attached a disk record without mounting it): let checkpoints keep syncing from the
-    // local workspace until the VM is replaced.
-    if (computer.fresh !== true && !existing?.mountTokenId && !alreadyMounted) {
+    // Do not shadow live guest-local files on a non-fresh unmounted VM (whether or not a disk or
+    // stale mount token is recorded): let checkpoints keep syncing from the local workspace until
+    // the VM is replaced.
+    if (computer.fresh !== true && !alreadyMounted) {
       if (await this.workspaceHasFiles(computer, context)) return;
     }
 
@@ -237,7 +237,11 @@ export class RemoteDiskSandbox implements SandboxProvider {
       await this.unmountWorkspace(computer, context, false);
     }
 
-    await this.mountDisk(computer, existing?.diskId, context, { allowFallback: true });
+    // Only fall back to the archive path on fresh VMs or computers without an attached disk: a
+    // resumed VM whose home already lives on the remote disk must not boot into an empty local dir.
+    await this.mountDisk(computer, existing?.diskId, context, {
+      allowFallback: computer.fresh === true || !existing,
+    });
   }
 
   execute(
@@ -435,7 +439,7 @@ export class RemoteDiskSandbox implements SandboxProvider {
             await this.unmountWorkspace(
               computer,
               { ...context, signal: AbortSignal.timeout(CLEANUP_TIMEOUT_MS) },
-              true,
+              false,
             );
             unmounted = true;
           })(),

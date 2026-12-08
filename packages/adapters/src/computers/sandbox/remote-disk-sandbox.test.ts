@@ -348,11 +348,23 @@ describe("RemoteDiskSandbox", () => {
     expect(disk.issued).toHaveLength(0);
     expect(await wrappedMissing.hasMountedHome(ref, ctx())).toBe(false);
 
+    // Resuming a non-fresh VM that already has an attached remote disk must fail closed if
+    // preflight fails, rather than booting into an empty underlying directory.
+    await home.ensureDisk("home-resumed", ctx());
+    await expect(
+      wrappedMissing.prepare(
+        { id: "c-resumed", botId: "home-resumed", kind: "e2b", providerRef: "sbx-e2b-2" },
+        ctx(),
+      ),
+    ).rejects.toThrow("archil CLI missing");
+
     const e2b = makeInnerSandbox({ kind: "e2b", failMount: true });
     const wrapped = new RemoteDiskSandbox(e2b.inner, home);
     await expect(wrapped.prepare(ref, ctx())).rejects.toThrow("fuse missing");
     expect(disk.issued).toHaveLength(1);
-    expect(disk.revoked).toEqual([{ diskId: "dsk-1", tokenId: disk.issued[0]!.tokenId }]);
+    expect(disk.revoked).toEqual([
+      { diskId: disk.issued[0]!.diskId, tokenId: disk.issued[0]!.tokenId },
+    ]);
     expect(records.rows.get("home-1")?.mountTokenId).toBeNull();
     // Because mount failed, hasMountedHome must return false so checkpoints never drop local files.
     expect(await wrapped.hasMountedHome(ref, ctx())).toBe(false);

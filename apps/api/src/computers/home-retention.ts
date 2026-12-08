@@ -342,25 +342,49 @@ async function recheckPayment(deps: HomeRetentionDeps, organizationId: string) {
  */
 async function removeHome(deps: HomeRetentionDeps, computerId: string, signal: AbortSignal) {
   const { prisma } = deps;
-  // If the computer still holds an unrevoked remote-disk mount token, revoke and clear it before
-  // dropping `homeDiskId`. Leaving the row intact on failure keeps it eligible for retry.
-  const current = await prisma.computer.findUnique({
-    where: { id: computerId },
-    select: { homeKey: true, homeDiskId: true, homeDiskMountTokenId: true },
-  });
-  if (current?.homeDiskId && current.homeDiskMountTokenId) {
-    if (!deps.remoteDiskHome) return;
-    await deps.remoteDiskHome.revokeActiveMountToken(
-      current.homeKey,
-      {
-        operationId: `retention-${current.homeKey}`,
-        traceId: `retention-${current.homeKey}`,
-        spaceId: "system",
-        userId: "system",
-        signal,
-      },
-      current.homeDiskMountTokenId,
+  // Only revoke an active remote-disk mount token when the computer is confirmed idle and past
+  // retention (so a just-started VM is never cut off), and only when a remote-disk store is active
+  // (so disabling remote disks never blocks retiring expired homes and legacy archives).
+  if (deps.remoteDiskHome) {
+    const checkAt = new Date();
+    const [eligible] = await dueDates(
+      prisma,
+      { id: computerId, state: { in: IDLE_STATES }, maintenanceId: null },
+      checkAt,
     );
+    const notice = eligible?.notice;
+    const isDue = Boolean(
+      eligible?.due &&
+        notice?.warnedAt &&
+        notice.deleteAfter &&
+        notice.deleteAfter <= checkAt &&
+        eligible.due.at <= notice.deleteAfter,
+    );
+    if (isDue) {
+      const current = await prisma.computer.findFirst({
+        where: {
+          id: computerId,
+          state: { in: IDLE_STATES },
+          maintenanceId: null,
+          homeDiskId: { not: null },
+          homeDiskMountTokenId: { not: null },
+        },
+        select: { homeKey: true, homeDiskMountTokenId: true },
+      });
+      if (current?.homeDiskMountTokenId) {
+        await deps.remoteDiskHome.revokeActiveMountToken(
+          current.homeKey,
+          {
+            operationId: `retention-${current.homeKey}`,
+            traceId: `retention-${current.homeKey}`,
+            spaceId: "system",
+            userId: "system",
+            signal,
+          },
+          current.homeDiskMountTokenId,
+        );
+      }
+    }
   }
   const removed = await prisma.$transaction(async (tx) => {
     const [locked] = await tx.$queryRaw<
@@ -370,7 +394,7 @@ async function removeHome(deps: HomeRetentionDeps, computerId: string, signal: A
       JOIN home_deletion_notices n ON n."computerId" = c.id
       JOIN spaces s ON s.id = c."spaceId"
       WHERE c.id = ${computerId} FOR UPDATE OF c, n`;
-    if (!locked || locked.homeDiskMountTokenId) return false;
+    if (!locked || (deps.remoteDiskHome && locked.homeDiskMountTokenId)) return false;
     const { organizationId } = locked;
     await tx.$queryRaw`SELECT id FROM organization WHERE id = ${organizationId} FOR UPDATE`;
     await tx.$queryRaw`

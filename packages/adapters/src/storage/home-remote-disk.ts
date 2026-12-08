@@ -28,6 +28,10 @@ import { shouldSkipPortableWorkspaceFile } from "./workspace-save-policy.js";
 
 /** Orphaned disks older than this are swept by the worker reconciler. */
 const STALE_REMOTE_DISK_MS = 24 * 60 * 60_000;
+/** Only sweep stale mount tokens on stopped/suspended rows untouched for at least 5 minutes. */
+const STALE_MOUNT_TOKEN_GRACE_MS = 5 * 60_000;
+const CACHE_DIRECTORY_SIGNATURE = "Signature: 8a477f597d28d172789f06886806bc55";
+const MAX_CACHE_DIRECTORY_TAG_BYTES = 1024;
 const SWEEP_LOOKUP_BATCH = 500;
 const UPLOAD_CONCURRENCY = 8;
 
@@ -53,9 +57,10 @@ export interface RemoteDiskHomeRecords {
   clearMountToken(homeKey: string, tokenId: string): Promise<void>;
   /** Returns the subset of `diskIds` still referenced by a Computer row. */
   ownedDiskIds(diskIds: readonly string[]): Promise<Set<string>>;
-  /** Lists stopped/suspended computers that still hold an unrevoked mount token for `provider`. */
+  /** Lists stopped/suspended computers that still hold an unrevoked mount token past grace age. */
   staleMountTokens?(
     provider: string,
+    olderThan: Date,
   ): Promise<Array<{ homeKey: string; diskId: string; tokenId: string }>>;
 }
 
@@ -172,11 +177,13 @@ export class PrismaRemoteDiskHomeRecords implements RemoteDiskHomeRecords {
 
   async staleMountTokens(
     provider: string,
+    olderThan: Date,
   ): Promise<Array<{ homeKey: string; diskId: string; tokenId: string }>> {
     const rows = await runAsSystem("find stale computer remote disk mount tokens", () =>
       this.prisma.computer.findMany({
         where: {
           state: { in: ["stopped", "suspended"] },
+          updatedAt: { lt: olderThan },
           homeDiskProvider: provider,
           homeDiskId: { not: null },
           homeDiskMountTokenId: { not: null },
@@ -393,47 +400,45 @@ export class RemoteDiskAgentHomeStore extends LocalAgentHomeStore {
       const desired = new Set(stagedEntries.map((entry) => entry.rel));
 
       // Stream one file from disk per worker slot instead of buffering the whole home in memory.
-      // Catch per-file errors inside mapConcurrent so every in-flight upload settles (and is
-      // aborted) before withBotWrite releases its lock, preventing stale writes from racing a
-      // later save.
-      const uploadAbort = new AbortController();
-      const onParentAbort = () => uploadAbort.abort(context.signal.reason);
-      if (context.signal.aborted) {
-        uploadAbort.abort(context.signal.reason);
-      } else {
-        context.signal.addEventListener("abort", onParentAbort, { once: true });
-      }
-      const uploadContext: AdapterContext = { ...context, signal: uploadAbort.signal };
+      // Catch per-file errors inside mapConcurrent without detaching sibling SDK uploads so every
+      // already-started putObject completes before withBotWrite releases its lock.
       let firstError: unknown;
       let hasError = false;
-      try {
-        await mapConcurrent(stagedEntries, UPLOAD_CONCURRENCY, async (entry) => {
-          if (hasError) return;
-          try {
-            uploadContext.signal.throwIfAborted();
-            const content = await readFsFile(entry.full);
-            await this.diskProvider.writeFile(
-              diskId,
-              { path: entry.rel, content, executable: entry.executable },
-              uploadContext,
-            );
-          } catch (error) {
-            if (!hasError) {
-              hasError = true;
-              firstError = error;
-              uploadAbort.abort(error);
-            }
+      await mapConcurrent(stagedEntries, UPLOAD_CONCURRENCY, async (entry) => {
+        if (hasError) return;
+        try {
+          context.signal.throwIfAborted();
+          const content = await readFsFile(entry.full);
+          await this.diskProvider.writeFile(
+            diskId,
+            { path: entry.rel, content, executable: entry.executable },
+            context,
+          );
+        } catch (error) {
+          if (!hasError) {
+            hasError = true;
+            firstError = error;
           }
-        });
-      } finally {
-        context.signal.removeEventListener("abort", onParentAbort);
-      }
+        }
+      });
       if (hasError) throw firstError;
 
       const existing = await this.diskProvider.listAllFilePaths(diskId, "", context);
-      const cacheDirPrefixes = existing
-        .filter((key) => key.endsWith("/CACHEDIR.TAG"))
-        .map((key) => key.slice(0, key.length - "CACHEDIR.TAG".length));
+      const cacheDirPrefixes: string[] = [];
+      for (const key of existing) {
+        if (!key.endsWith("/CACHEDIR.TAG")) continue;
+        try {
+          const bytes = await this.diskProvider.readFile(diskId, key, context, {
+            maxBytes: MAX_CACHE_DIRECTORY_TAG_BYTES,
+          });
+          if (Buffer.from(bytes).toString("utf8").startsWith(CACHE_DIRECTORY_SIGNATURE)) {
+            cacheDirPrefixes.push(key.slice(0, key.length - "CACHEDIR.TAG".length));
+          }
+        } catch (error) {
+          if (error instanceof SandboxFileTooLargeError || isMissingFileError(error)) continue;
+          throw error;
+        }
+      }
       const stale = existing.filter(
         (key) =>
           !desired.has(key) &&
@@ -546,7 +551,10 @@ export class RemoteDiskAgentHomeStore extends LocalAgentHomeStore {
    */
   async sweep(now = Date.now(), context: AdapterContext = defaultContext()): Promise<number> {
     if (this.records.staleMountTokens) {
-      const staleTokens = await this.records.staleMountTokens(this.providerId);
+      const staleTokens = await this.records.staleMountTokens(
+        this.providerId,
+        new Date(now - STALE_MOUNT_TOKEN_GRACE_MS),
+      );
       for (const entry of staleTokens) {
         context.signal.throwIfAborted();
         await bestEffort(

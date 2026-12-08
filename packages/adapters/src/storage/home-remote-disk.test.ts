@@ -373,7 +373,7 @@ describe("RemoteDiskAgentHomeStore", () => {
 
     expect(await store.readFile("home-1", "bots/bot-a/a.txt", ctx())).toBe("hello");
 
-    // Files inside CACHEDIR.TAG subdirectories (omitted by workspace exports) are preserved.
+    // Files inside valid CACHEDIR.TAG subdirectories are preserved, while invalid tags are pruned.
     await store.writeFile(
       "home-1",
       "my-cache/CACHEDIR.TAG",
@@ -381,6 +381,8 @@ describe("RemoteDiskAgentHomeStore", () => {
       ctx(),
     );
     await store.writeFile("home-1", "my-cache/data.bin", "keep-cache", ctx());
+    await store.writeFile("home-1", "fake-cache/CACHEDIR.TAG", "not-a-valid-signature", ctx());
+    await store.writeFile("home-1", "fake-cache/deleted.txt", "should-delete", ctx());
 
     const staging2 = await makeTempDir();
     await writeFile(path.join(staging2, "keep.txt"), "v2");
@@ -388,6 +390,9 @@ describe("RemoteDiskAgentHomeStore", () => {
 
     expect(await store.readFile("home-1", "keep.txt", ctx())).toBe("v2");
     expect(await store.readFile("home-1", "my-cache/data.bin", ctx())).toBe("keep-cache");
+    expect(
+      await store.readStoppedFile("home-1", "fake-cache/deleted.txt", ctx(), { maxBytes: 100 }),
+    ).toBeUndefined();
     expect(
       await store.readStoppedFile("home-1", "bots/bot-a/a.txt", ctx(), { maxBytes: 100 }),
     ).toBeUndefined();

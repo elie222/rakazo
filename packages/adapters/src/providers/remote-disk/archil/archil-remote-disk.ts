@@ -450,11 +450,21 @@ const ARCHIL_IS_MOUNTED_FN = [
   "}",
 ].join("\n");
 
+/**
+ * Resolves the `archil` CLI strictly from standard system install paths (never guest-writable
+ * `$HOME/.local/bin` or arbitrary `$PATH` entries) so guest processes cannot hijack mounts.
+ */
+const ARCHIL_RESOLVE_BIN = [
+  'archil_bin=""',
+  "for candidate in /usr/local/bin/archil /usr/bin/archil; do",
+  '  if [ -x "$candidate" ]; then archil_bin="$candidate"; break; fi',
+  "done",
+].join("\n");
+
 const ARCHIL_PREFLIGHT_CHECKS = [
-  'export PATH="$PATH:/usr/local/bin:$HOME/.local/bin"',
   '[ -e /dev/fuse ] || { echo "Archil remote disk mount requires /dev/fuse in this sandbox" >&2; exit 1; }',
-  'archil_bin="$(command -v archil 2>/dev/null || true)"',
-  '[ -n "$archil_bin" ] || { echo "archil CLI must be pre-installed in the sandbox image" >&2; exit 1; }',
+  ARCHIL_RESOLVE_BIN,
+  '[ -n "$archil_bin" ] || { echo "archil CLI must be pre-installed in /usr/local/bin or /usr/bin" >&2; exit 1; }',
   'if [ "$(id -u)" -ne 0 ]; then',
   '  ARCHIL_MOUNT_TOKEN=preflight sudo -n --preserve-env=ARCHIL_MOUNT_TOKEN "$archil_bin" --version >/dev/null 2>&1 || {',
   '    echo "Archil remote disk mount requires passwordless sudo preserving ARCHIL_MOUNT_TOKEN" >&2',
@@ -503,10 +513,9 @@ function archilMountScript(diskName: string, region: string): string {
 export const ARCHIL_UNMOUNT_SCRIPT = [
   'target="$1"',
   '[ -n "$target" ] || { echo "missing mount target" >&2; exit 1; }',
-  'export PATH="$PATH:/usr/local/bin:$HOME/.local/bin"',
   ARCHIL_IS_MOUNTED_FN,
   'if ! is_archil_mounted "$target"; then exit 0; fi',
-  'archil_bin="$(command -v archil 2>/dev/null || true)"',
+  ARCHIL_RESOLVE_BIN,
   '[ -n "$archil_bin" ] || { echo "archil CLI not found for unmount" >&2; exit 1; }',
   'if [ "$(id -u)" -eq 0 ]; then',
   '  "$archil_bin" unmount "$target"',
