@@ -96,14 +96,14 @@ export async function listMemorySuggestions(
   return { canReview, suggestions };
 }
 
-/** A pending suggestion the actor may review, or an isolation error as if it did not exist. */
+/** A suggestion the actor may review, or an isolation error as if it did not exist. */
 export async function reviewableMemorySuggestion(
   prisma: SuggestionClient,
   actor: Pick<Actor, "spaceId" | "userId">,
   suggestionId: string,
 ): Promise<MemorySuggestionRow> {
   const suggestion = await prisma.memorySuggestion.findFirst({
-    where: { id: suggestionId, spaceId: actor.spaceId, status: "pending" },
+    where: { id: suggestionId, spaceId: actor.spaceId },
     select: { ...SUGGESTION_SELECT, bot: { select: { userId: true } } },
   });
   if (!suggestion || !(await canManageBotConversationMode(prisma, actor, suggestion.bot)))

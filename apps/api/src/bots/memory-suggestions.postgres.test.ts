@@ -178,7 +178,7 @@ describe.skipIf(!enabled)("team learnings suggested from private chats (API, Pos
     expect(await pendingFor(carol)).not.toContain("Carol's sister is visiting.");
     await expect(
       as(alice).memory.reviewSuggestion({ suggestionId: rejected, decision: "approve" }),
-    ).rejects.toThrow();
+    ).rejects.toThrow("This suggestion was already reviewed.");
     expect(await botMemoryFor(dan)).not.toContain("sister");
   });
 

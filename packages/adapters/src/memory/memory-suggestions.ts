@@ -31,6 +31,7 @@ export async function reviewMemorySuggestion(
   signal: AbortSignal = new AbortController().signal,
 ): Promise<void> {
   const suggestion = await reviewableMemorySuggestion(deps.prisma, actor, input.suggestionId);
+  if (suggestion.status !== "pending") throw new MemorySuggestionReviewedError();
   const content = (input.content ?? suggestion.content).trim();
   const today =
     input.decision === "approve"
