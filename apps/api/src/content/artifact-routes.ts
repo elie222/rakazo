@@ -15,6 +15,7 @@ import { cancelBody } from "../http/http-body.js";
 import { crossSiteCookieGet, crossSiteCookieRequest } from "../http/rpc-route.js";
 import type { RouterDeps } from "../router.js";
 import { failedOnDatabaseOutage } from "../rpc-errors.js";
+import { assertShownThread } from "../threads/chat-moved.js";
 import { createOwnedArtifactStream, openArtifactStream } from "./artifacts.js";
 
 const ARTIFACT_PATH = "/api/artifacts";
@@ -60,11 +61,17 @@ export function mountArtifactHttpRoutes(
   const maxBytes = attachmentMaxBytes(deps.env);
 
   /** The bot a file is read or written for: the named bot, or a group's first member. */
-  async function contextBot(actor: Actor, target: { botId?: string; groupId?: string }) {
-    const botId = target.botId
-      ? (await repos.getBot(actor, target.botId)).id
-      : (await groupRepos.getGroupTarget(actor, target.groupId!)).members[0]?.bot.id;
+  async function contextBot(
+    actor: Actor,
+    target: { botId?: string; groupId?: string },
+    expectedThreadId?: string,
+  ) {
+    const owner = target.botId
+      ? await repos.getBot(actor, target.botId)
+      : await groupRepos.getGroupTarget(actor, target.groupId!);
+    const botId = "members" in owner ? owner.members[0]?.bot.id : owner.id;
     if (!botId) throw new IsolationError();
+    assertShownThread({ threadId: owner.thread?.id ?? "" }, expectedThreadId);
     return botId;
   }
 
@@ -89,6 +96,7 @@ export function mountArtifactHttpRoutes(
       const name = fileNameHeader(request).trim();
       const mimeType = c.req.query("mimeType")?.trim() ?? "";
       const clientNonce = c.req.query("clientNonce") || undefined;
+      const expectedThreadId = c.req.query("expectedThreadId") || undefined;
       // A non-simple content type also keeps a cross-site form post from uploading.
       if (
         request.headers.get("content-type") !== "application/octet-stream" ||
@@ -109,10 +117,11 @@ export function mountArtifactHttpRoutes(
       const artifact = await runAsTenant(actor, async () =>
         createOwnedArtifactStream({ ...deps, maxUploadSizeBytes: maxBytes }, actor, {
           ...target,
-          botId: await contextBot(actor, target),
+          botId: await contextBot(actor, target, expectedThreadId),
           name,
           mimeType,
           clientNonce,
+          expectedThreadId,
           bytes: request.body!,
           signal: request.signal,
         }),

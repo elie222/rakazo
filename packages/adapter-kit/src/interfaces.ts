@@ -55,6 +55,7 @@ import type {
 import type {
   MemoryCapabilities,
   MemoryCommitRequest,
+  MemoryEditContext,
   MemoryExportRequest,
   MemoryReadRequest,
   MemoryRemoveRequest,
@@ -406,9 +407,9 @@ export interface MemoryStore {
   describe(): AdapterDescriptor<MemoryCapabilities>;
   read(request: MemoryReadRequest, context: AdapterContext): Promise<MemorySnapshot>;
   search(request: MemorySearchRequest, context: AdapterContext): Promise<MemorySearchResult[]>;
-  commit(request: MemoryCommitRequest, context: AdapterContext): Promise<MemoryRevision>;
+  commit(request: MemoryCommitRequest, context: MemoryEditContext): Promise<MemoryRevision>;
   /** Delete one document and its history; `removed` is false when nothing matched. */
-  remove(request: MemoryRemoveRequest, context: AdapterContext): Promise<{ removed: boolean }>;
+  remove(request: MemoryRemoveRequest, context: MemoryEditContext): Promise<{ removed: boolean }>;
   exportMarkdown(
     request: MemoryExportRequest,
     context: AdapterContext,
@@ -789,8 +790,25 @@ export interface MessagingSurface {
   describe(): AdapterDescriptor<{ providers: string[] }>;
   /** Enabled platforms and what each supports. */
   platforms(): MessagingPlatformDescriptor[];
+  /** Refresh enabled platforms on demand when deployment connections change at runtime. */
+  resolvePlatforms?(): Promise<MessagingPlatformDescriptor[]>;
+  /**
+   * Look up one provider's descriptor (including while paused, so reply-only, splitting, and
+   * window rules still apply without loading unrelated providers).
+   */
+  describePlatform?(
+    provider: string,
+  ): Promise<MessagingPlatformDescriptor | undefined> | MessagingPlatformDescriptor | undefined;
   /** Resolve public linking destinations on demand, including recovery after a startup outage. */
   resolveAddresses?(signal?: AbortSignal): Promise<Record<string, string>>;
+  /**
+   * Send-time eligibility check for a direct message target (for example recipient market or
+   * pilot allowlist checks re-run on retries). Absent or true allows the send.
+   */
+  canSendDirect?(
+    provider: string,
+    target: { address: string; lastInboundAt: Date | null },
+  ): Promise<boolean> | boolean;
   /**
    * Verify and process one platform webhook request. Parsed events reach the
    * sink registered via onInbound before the returned response resolves.

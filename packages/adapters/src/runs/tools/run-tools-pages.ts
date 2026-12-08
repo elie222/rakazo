@@ -38,7 +38,7 @@ import { TOOL_RESULT_TEXT_LIMIT } from "../../runtime/pi/pi-runtime-limits.js";
 import { editText } from "../../tools/text-edits.js";
 import type { RunContext } from "../assembly/run-context.js";
 import {
-  chatResourceScope,
+  chatPageScope,
   conversationGroupId,
   markReadOutsideContent,
   neverAsks,
@@ -58,15 +58,17 @@ import {
 
 /**
  * A bot reaches its own pages and its group's pages, from any of its chats or routines; another
- * bot's page answers as if it did not exist, since its source may hold that chat's text.
+ * bot's page answers as if it did not exist, since its source may hold that chat's text. A page
+ * made in a member's private chat is reached only from that private chat, for the same reason.
  */
 function reachablePages(ctx: RunContext) {
   const { run, bot } = ctx;
-  return chatResourceScope({
+  return chatPageScope({
     spaceId: run.spaceId,
     userId: run.userId,
     botId: bot.id,
     groupId: conversationGroupId(ctx),
+    memberUserId: ctx.privateMemberUserId,
   });
 }
 
@@ -88,11 +90,12 @@ async function listPages(ctx: RunContext, args: Record<string, unknown>) {
       OR: [{ updatedAt: { lt: updatedAt } }, { updatedAt, id: { lt: cursor.data.pageId } }],
     };
   }
+  const reachable = reachablePages(ctx);
   const rows = await ctx.deps.prisma.page.findMany({
     where: {
-      ...reachablePages(ctx),
+      ...reachable,
       ...(query ? { title: { contains: escapeSearchWildcards(query), mode: "insensitive" } } : {}),
-      ...(afterCursor ? { AND: afterCursor } : {}),
+      AND: [...reachable.AND, ...(afterCursor ? [afterCursor] : [])],
     },
     select: { id: true, title: true, visibility: true, updatedAt: true },
     orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
@@ -399,6 +402,7 @@ async function savePage(ctx: RunContext, call: ToolCall) {
             userId: run.userId,
             botId: bot.id,
             groupId: conversationGroupId(ctx),
+            memberUserId: ctx.privateMemberUserId,
             title: title!,
             ...appIcon,
             versions: {

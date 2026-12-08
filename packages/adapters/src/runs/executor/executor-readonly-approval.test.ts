@@ -96,6 +96,7 @@ function fixture({
   catalog = false,
   catalogPrefix,
   readOnly = true,
+  toolDiscovery,
   rules = [] as ActionApprovalRule[],
   confirmationsOverride = false,
   autoReview = false,
@@ -185,6 +186,7 @@ function fixture({
   /** Expose this prefix's lazy catalog wrappers instead of the tool itself. */
   catalogPrefix?: string;
   readOnly?: boolean;
+  toolDiscovery?: boolean;
   rules?: ActionApprovalRule[];
   /** The Space has its own confirmations; otherwise `rules` and auto review are the account's. */
   confirmationsOverride?: boolean;
@@ -205,6 +207,7 @@ function fixture({
     name,
     description: "Read an item",
     readOnly,
+    ...(toolDiscovery ? { toolDiscovery } : {}),
     batch,
     inputSchema: {
       type: "object",
@@ -525,6 +528,7 @@ function fixture({
         defaultModelId: "fixture-model",
       })),
     },
+    spacePolicy: { findUnique: async () => null },
     taughtSkill: { findMany: vi.fn(async () => []), findFirst: vi.fn(async () => null) },
     computer: {
       findUnique: vi.fn(async () => null),
@@ -607,7 +611,14 @@ function fixture({
   };
   const transactionalPrisma = Object.assign(prisma, {
     $executeRaw: vi.fn(async () => 0),
-    $queryRaw: vi.fn(async () => []),
+    // The settings lock on a fleet bot finds its row; every other raw query finds none.
+    $queryRaw: vi.fn(async (sql?: unknown, ...values: unknown[]) => {
+      const lockedBot =
+        Array.isArray(sql) &&
+        sql.join("?").includes('"conversationMode" FROM bots') &&
+        fleetBots.some((bot) => bot.id === values[0]);
+      return lockedBot ? [{ userId: "user-1", conversationMode: "shared" }] : [];
+    }),
     $transaction: vi.fn(async (action: (tx: typeof prisma) => unknown, _options?: unknown) =>
       action(prisma),
     ),
@@ -823,7 +834,10 @@ function fixture({
         $executeRaw: vi.fn(async () => 0),
         $queryRaw: vi.fn(async () => []),
         space: { findUnique: vi.fn(async () => null), count: vi.fn(async () => 0) },
-        thread: { update: vi.fn(async () => ({ nextMessageSeq: 2, nextEventSeq: 2 })) },
+        thread: {
+          findUnique: vi.fn(async () => null),
+          update: vi.fn(async () => ({ nextMessageSeq: 2, nextEventSeq: 2 })),
+        },
         message: {
           create: vi.fn(async () => inboundMessage),
           update: vi.fn(async () => inboundMessage),
@@ -2002,6 +2016,51 @@ describe("Composio batches", () => {
     expect(reviewMock.mock.calls[0]?.[0]).toMatchObject({
       toolName: "COMPOSIO_MULTI_EXECUTE_TOOL",
     });
+  });
+
+  it("runs toolDiscovery helpers on tainted runs without Auto Review or an approval card, and keeps explicit deny rules", async () => {
+    reviewMock.mockResolvedValue({ decision: "ask", reason: "Unexpected lookup", model: "mock" });
+    const allowed = fixture({
+      name: "COMPOSIO_SEARCH_TOOLS",
+      readOnly: undefined,
+      toolDiscovery: true,
+      autoReview: true,
+      route: { connectorId: "composio", toolName: "COMPOSIO_SEARCH_TOOLS" },
+    });
+    allowed.setCalls([
+      { name: "web_search", args: { query: "news" }, executionId: "call-1" },
+      { args: { id: "search" }, executionId: "call-2" },
+    ]);
+    await allowed.run();
+    expect(reviewMock).not.toHaveBeenCalled();
+    expect(allowed.pauseRunForInput).not.toHaveBeenCalled();
+    expect(allowed.execute).toHaveBeenCalledOnce();
+    // Allowed discovery records no connector effect, so resume cannot infer connector trust from it.
+    expect(allowed.effects).toEqual([]);
+
+    const conflictingWrite = fixture({
+      name: "COMPOSIO_SEARCH_TOOLS",
+      readOnly: false,
+      toolDiscovery: true,
+      route: { connectorId: "composio", toolName: "COMPOSIO_SEARCH_TOOLS" },
+    });
+    conflictingWrite.setCalls([{ args: { id: "search" }, executionId: "call-1" }]);
+    await conflictingWrite.run();
+    expect(conflictingWrite.execute).not.toHaveBeenCalled();
+    expect(conflictingWrite.pauseRunForInput).toHaveBeenCalledOnce();
+
+    const denied = fixture({
+      name: "COMPOSIO_SEARCH_TOOLS",
+      readOnly: undefined,
+      toolDiscovery: true,
+      autoReview: true,
+      rules: [{ effect: "deny", matchKind: "tool", matchValue: "composio_search_tools" }],
+      route: { connectorId: "composio", toolName: "COMPOSIO_SEARCH_TOOLS" },
+    });
+    denied.setCalls([{ args: { id: "search" }, executionId: "call-1" }]);
+    await denied.run();
+    expect(denied.execute).not.toHaveBeenCalled();
+    expect(JSON.stringify(denied.results[0])).toContain("blocked");
   });
 });
 
@@ -3624,6 +3683,7 @@ describe("command watch creation approval", () => {
       name: "Inbox check",
       prompt: "Summarize",
       threadId: "thread-1",
+      memberUserId: null,
     };
     const f = fixture({ name: "schedule_create", builtin: true, routines: [taken] });
     f.setCalls([

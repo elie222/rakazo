@@ -147,6 +147,17 @@ export function offersAgentConnectionTools(options: {
   );
 }
 
+/** Tools that would carry a private chat's words into a place other members read. */
+export const PRIVATE_CHAT_HIDDEN_TOOLS: ReadonlySet<string> = new Set([
+  "post_to_group",
+  "handoff_to_bot",
+  "spawn_bot",
+  "ticket_create",
+  "ticket_update",
+  "ticket_comment",
+  ...FLEET_WRITE_TOOL_NAMES,
+]);
+
 export function selectBuiltinToolsForRun(options: {
   ticketBoardEnabled?: boolean;
   phoneCallsEnabled?: boolean;
@@ -188,10 +199,14 @@ export function selectBuiltinToolsForRun(options: {
   /** Built-in names this bot turned off. Unknown names are ignored. */
   disabledBuiltinTools?: readonly string[];
   fleetManagement?: boolean;
+  /** False when the Space's policy keeps the run's user from creating bots. */
+  createBotsAllowed?: boolean;
   /** False when the Space has no other bot to message. */
   hasTeammates?: boolean;
   /** The bot belongs to a group other than the one this run is in. */
   hasGroups?: boolean;
+  /** A member's private chat, which shares nothing with a group or another group member. */
+  privateChat?: boolean;
   /** A follow-up run whose source message the user wrote. */
   followUpFromUser?: boolean;
   /** The person who started this run has their desktop connected (see userComputerOwner). */
@@ -260,6 +275,7 @@ export function selectBuiltinToolsForRun(options: {
         (Boolean(options.fleetManagement) &&
           (ownerStartedRun || approvalCardExpires(options.trigger)))) &&
       (ownerStartedRun || (tool.name !== "update_preferences" && tool.name !== "feedback")) &&
+      (options.createBotsAllowed !== false || tool.name !== "spawn_bot") &&
       (options.paymentWalletEnabled || !PURCHASE_TOOL_NAMES.has(tool.name)) &&
       (options.mediaImagesEnabled || tool.name !== "generate_image") &&
       (options.mediaVideoEnabled || tool.name !== "generate_video") &&
@@ -268,6 +284,7 @@ export function selectBuiltinToolsForRun(options: {
       // from spawn_bot, and its reply starts a run that offers message_bot.
       (options.hasTeammates !== false || tool.name !== "message_bot") &&
       (options.hasGroups === true || tool.name !== "post_to_group") &&
+      (!options.privateChat || !PRIVATE_CHAT_HIDDEN_TOOLS.has(tool.name)) &&
       (options.ticketBoardEnabled ||
         (tool.name !== "board_tickets" && !tool.name.startsWith("ticket_"))) &&
       (!isBackgroundRunTrigger(options.trigger) || !BACKGROUND_DROPPED_TOOL_NAMES.has(tool.name)) &&

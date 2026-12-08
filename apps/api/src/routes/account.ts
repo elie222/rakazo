@@ -6,6 +6,7 @@ import {
   deviceWorkScope,
   effectiveModelRole,
   hasHostedModelCredits,
+  incomingCallThreadWhere,
   isAutoReviewCheckerConfigured,
   loadUserIncomingCalls,
   meetingCalendarScope,
@@ -596,17 +597,14 @@ export function accountRoutes(ctx: RouterContext) {
                 where: {
                   clientNonce: callRequestClientNonce(input.callId),
                   role: "bot",
-                  thread: {
-                    userId: context.actor.userId,
-                    groupId: null,
-                    bot: { userId: context.actor.userId },
-                  },
+                  thread: incomingCallThreadWhere(context.actor.userId),
                 },
                 select: { threadId: true },
               });
               if (!message) throw new ORPCError("NOT_FOUND");
               return settleCallRequest(deps, {
                 threadId: message.threadId,
+                userId: context.actor.userId,
                 callId: input.callId,
                 from: ["ringing"],
                 status: "declined",

@@ -650,3 +650,54 @@ it("says a document changed elsewhere instead of failing the save, and reads the
     await memory.cleanup();
   }
 });
+
+it("lets a member edit their private memory but only read a private bot's memory", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const doc = (id: string, scope: "bot" | "member", path: string) => ({
+    id,
+    scope,
+    botId: "bot-fixture",
+    path,
+    content: `# ${path}`,
+    revision: 1,
+    updatedAt: "",
+  });
+  api.list.mockReset();
+  api.list.mockResolvedValue([]);
+  memoryApi.list.mockImplementation((async (input: { scope: string }) =>
+    input.scope === "member"
+      ? [doc("mine", "member", "notes/mine.md")]
+      : [doc("shared", "bot", "projects/shared.md")]) as never);
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  const buttons = () => [...container.querySelectorAll("button")].map((b) => b.textContent);
+  const open = async (text: string) => {
+    const found = [...container.querySelectorAll("button")].find((b) => b.textContent === text);
+    if (!found) throw new Error(`Missing button: ${text}`);
+    await act(async () => found.click());
+  };
+  try {
+    await show(
+      root,
+      <KnowledgeSection botId="bot-fixture" privateChats canEditBotMemory={false} />,
+    );
+    expect(container.textContent).toContain("Your private memory");
+    expect(container.textContent).toContain("Bot memory");
+    await open("projects/shared.md");
+    expect(container.querySelector("textarea")?.readOnly).toBe(true);
+    expect(buttons()).not.toContain("Save");
+    expect(buttons()).not.toContain("Delete");
+    await open("projects/shared.md");
+    await open("notes/mine.md");
+    expect(container.querySelector("textarea")?.readOnly).toBe(false);
+    expect(buttons()).toContain("Save");
+    expect(buttons()).toContain("Delete");
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    memoryApi.list.mockReset();
+    memoryApi.list.mockResolvedValue([]);
+    vi.unstubAllGlobals();
+  }
+});

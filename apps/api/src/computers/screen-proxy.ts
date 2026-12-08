@@ -33,6 +33,8 @@ export function mountScreenTarget(app: Hono, prisma: PrismaClient, secret: strin
           computerId: scope.computerId,
           archivedAt: null,
           screenGeneration: scope.botGeneration,
+          // A private bot's shared computer is off, so a link from its shared days stops working.
+          conversationMode: { not: "private" },
         },
         select: {
           computer: {
