@@ -10,19 +10,41 @@ export function skillCatalogLine(
   return `- ${category ? `[${category}] ` : ""}${entry.name}: ${entry.description}`;
 }
 
-export function formatSkillsCatalogInstruction(entries: SkillCatalogEntry[]): string | undefined {
+export function formatSkillsCatalogInstruction(
+  entries: SkillCatalogEntry[],
+  /** The tools this run offers. A line about one it does not offer is misleading. */
+  available?: ReadonlySet<string>,
+): string | undefined {
   if (entries.length === 0) return undefined;
+  if (available && !available.has("skill_read")) return undefined;
   const shown = entries.slice(0, MAX_SKILL_CATALOG_ENTRIES);
   const lines = shown.map(skillCatalogLine).join("\n");
+  const can = (tool: string) => !available || available.has(tool);
   return [
     "Available skills (reusable how-to recipes, not account-specific routines):",
     lines,
-    ...(entries.length > shown.length ? ["More skills exist; call skills_list to see them."] : []),
+    ...(entries.length > shown.length && can("skills_list")
+      ? ["More skills exist; call skills_list to see them."]
+      : []),
     "When a skill matches the user's request, call skill_read for that name and follow it immediately. Prefer matching skills over improvising multi-step recipes.",
-    "Call skills_list when the catalog above is not enough, or to filter by category.",
+    ...(can("skills_list")
+      ? ["Call skills_list when the catalog above is not enough, or to filter by category."]
+      : []),
     "Users can force a skill with /Name in the composer. Routines may mention a skill as @Name — that loads the skill at fire time.",
-    "Create or maintain user-created skills with skill_manage: create, patch, write_file, remove_file. Use skill_delete to delete one. Builtin and plugin skills are read-only.",
-    "After creating a skill, mention /Name so the user can open it.",
+    ...(can("skill_manage")
+      ? [
+          `Create or maintain user-created skills with skill_manage: create, patch, write_file, remove_file.${
+            can("skill_delete") ? " Use skill_delete to delete one." : ""
+          } Builtin and plugin skills are read-only.`,
+        ]
+      : can("skill_delete")
+        ? [
+            "Delete a user-created skill with skill_delete. Builtin and plugin skills are read-only.",
+          ]
+        : []),
+    ...(can("skill_manage")
+      ? ["After creating a skill, mention /Name so the user can open it."]
+      : []),
   ].join("\n");
 }
 

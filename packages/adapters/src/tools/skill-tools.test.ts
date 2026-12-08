@@ -2,6 +2,7 @@ import { buildSkillMd, formatSkillsCatalogInstruction, parseSkillMd } from "@rak
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { builtinAgentTools } from "./builtin.tool-definition.js";
 import { BUILTIN_AGENT_SKILLS } from "./builtin-skills.prompt.js";
+import { skillsListFromTool } from "./skill-catalog.js";
 import { updateSkillFiles } from "./skill-file-operations.js";
 import {
   listAgentSkillRecords,
@@ -9,7 +10,6 @@ import {
   skillDeleteFromTool,
   skillManageFromTool,
   skillReadFromTool,
-  skillsListFromTool,
   skillUpdateFromTool,
 } from "./skill-tools.js";
 

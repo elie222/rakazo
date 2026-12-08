@@ -1,4 +1,9 @@
-import { MAX_SKILL_FILES, MAX_SKILL_FILES_BYTES, UpdateAgentSkillInput } from "@rakazo/contracts";
+import {
+  MAX_SKILL_FILE_BYTES,
+  MAX_SKILL_FILES,
+  MAX_SKILL_FILES_BYTES,
+  UpdateAgentSkillInput,
+} from "@rakazo/contracts";
 import { availableInSpace, JsonColumnMismatchError, Prisma, readJsonColumn } from "@rakazo/db";
 import { z } from "zod";
 
@@ -107,7 +112,17 @@ export function replaceInText(
 ): string | undefined {
   if (!oldString) return undefined;
   if (!text.includes(oldString)) return undefined;
-  if (replaceAll) return text.split(oldString).join(newString);
+  if (replaceAll) {
+    const parts = text.split(oldString);
+    // Refuse an expansion that cannot fit before building it: a short match can repeat enough
+    // times to exhaust the worker long before the size check sees it.
+    const encoder = new TextEncoder();
+    const bytes =
+      encoder.encode(text).byteLength +
+      (parts.length - 1) * (encoder.encode(newString).byteLength - encoder.encode(oldString).byteLength);
+    if (bytes > MAX_SKILL_FILE_BYTES) return "x".repeat(MAX_SKILL_FILE_BYTES + 1);
+    return parts.join(newString);
+  }
   const at = text.indexOf(oldString);
   return `${text.slice(0, at)}${newString}${text.slice(at + oldString.length)}`;
 }

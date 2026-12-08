@@ -5,7 +5,6 @@ import {
   ClientError,
   findSkillByName,
   isSkillReadOnly,
-  MAX_SKILL_CATALOG_ENTRIES,
   mergeBuiltinSkills,
   parseSkillMd,
   renameRoutineSkillMentions,
@@ -52,7 +51,7 @@ const MAX_SKILL_DESCRIPTION_CHARS = 2000;
 /** Keeps one batch inside the interactive-transaction timeout. */
 const MAX_SKILL_OPERATIONS = 25;
 
-type SkillOwner = {
+export type SkillOwner = {
   spaceId: string;
   userId: string;
 };
@@ -248,40 +247,6 @@ export async function listAgentSkillRecords(prisma: Prisma.TransactionClient, ow
   });
 }
 
-export async function skillsListFromTool(
-  prisma: Prisma.TransactionClient,
-  owner: SkillOwner,
-  category?: string,
-  offset?: number,
-) {
-  const records = await listAgentSkillRecords(prisma, owner);
-  const wanted = String(category ?? "")
-    .trim()
-    .toLowerCase();
-  const matched = records
-    .filter((skill) => !wanted || (skill.category ?? "").trim().toLowerCase() === wanted)
-    .sort(
-      (a, b) => (a.category ?? "").localeCompare(b.category ?? "") || a.name.localeCompare(b.name),
-    );
-  const start = Number.isFinite(offset) ? Math.max(0, Math.trunc(offset!)) : 0;
-  const shown = matched.slice(start, start + MAX_SKILL_CATALOG_ENTRIES);
-  const next = start + shown.length;
-  return {
-    skills: shown.map(({ name, description, category: skillCategoryValue, source, readOnly }) => ({
-      name,
-      description,
-      ...(skillCategoryValue ? { category: skillCategoryValue } : {}),
-      source,
-      readOnly,
-    })),
-    ...(next < matched.length
-      ? {
-          hint: `Showing ${start + 1}-${next} of ${matched.length} skills. Call skills_list again with offset ${next} for more.`,
-        }
-      : {}),
-  };
-}
-
 type SkillKey = Pick<AgentSkillRow, "id" | "name">;
 type SkillLookup = { skillId?: string; name?: string };
 
@@ -420,6 +385,9 @@ export async function skillCreateFromTool(
   let name = "";
   let description = "";
   let content = "";
+  // A blank document is not a request to keep the previous recipe; it is an invalid skill.
+  if (input.content !== undefined && !input.content.trim())
+    return { error: "A skill's SKILL.md cannot be empty." };
   if (input.content?.trim()) {
     const parsed = parseSkillMd(input.content);
     if ("error" in parsed) return { error: parsed.error };
@@ -525,6 +493,9 @@ async function skillUpdateInTransaction(
   let nextName = existing.name;
   let nextDescription = existing.description;
 
+  // A blank document is not a request to keep the previous recipe; it is an invalid skill.
+  if (input.content !== undefined && !input.content.trim())
+    return { error: "A skill's SKILL.md cannot be empty." };
   if (input.content?.trim()) {
     const parsed = parseSkillMd(input.content);
     if ("error" in parsed) return { error: parsed.error };
@@ -976,6 +947,9 @@ export async function skillManageFromTool(
   const changedSpaces = new Set<string>();
   try {
     const result = await prisma.$transaction(async (tx) => {
+      // Settings renames take this lock before the skill row; take it first here too, so a
+      // batch that edits files and then renames cannot invert that order.
+      await lockOwner(tx, owner.userId, "names:skill");
       const results: Array<Record<string, unknown>> = [];
       for (const [index, operation] of parsed.entries()) {
         const applied = await applySkillOperation(tx, owner, operation, changedSpaces);

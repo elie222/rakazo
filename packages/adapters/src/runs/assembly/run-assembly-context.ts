@@ -337,7 +337,10 @@ export async function buildTurnPrompt(
       whenToUse: parsePlaybook(skill.playbook).whenToUse || skill.goal,
     })),
   );
-  const agentSkillsLine = formatSkillsCatalogInstruction(runAgentSkills);
+  const agentSkillsLine = formatSkillsCatalogInstruction(
+    runAgentSkills,
+    new Set(tools.map((tool) => tool.name)),
+  );
   const missingImagesInstruction = missingTurnImagesInstruction(turnBlocks, currentTurnImages);
   const taskPrompt = expandSkillReferencesInPrompt(
     [task.prompt, attachedFilesPrompt, missingImagesInstruction].filter(Boolean).join("\n\n"),

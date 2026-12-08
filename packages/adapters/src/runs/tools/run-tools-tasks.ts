@@ -39,11 +39,11 @@ import {
   updateScheduleFromTool,
 } from "../../tools/schedule-tools.js";
 import { routineApprovalChanges, routineApprovalLines } from "../../tools/schedule-update-view.js";
+import { skillsListFromTool } from "../../tools/skill-catalog.js";
 import {
   skillDeleteFromTool,
   skillManageFromTool,
   skillReadFromTool,
-  skillsListFromTool,
 } from "../../tools/skill-tools.js";
 import type { RunContext } from "../assembly/run-context.js";
 import type { ToolHandlers } from "./run-tool-gate.js";

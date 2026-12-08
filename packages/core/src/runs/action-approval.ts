@@ -85,7 +85,6 @@ const APPROVAL_REQUIRED_BUILTIN_TOOLS = new Set([
   "forget_secret",
   "forget_memory",
   "delete_shared_memory",
-  "skill_delete",
   "remove_mcp_server",
   // Permanent, and only for mail the bot received; its owner may still want it.
   "delete_email",
@@ -103,6 +102,8 @@ const APPROVAL_REQUIRED_BUILTIN_TOOLS = new Set([
 const EXPLICIT_APPROVAL_BUILTIN_TOOLS = new Set([
   // Permanent: the owner sees the exact address before it is theirs for good.
   "claim_email_address",
+  // Deletes a recipe that may be shared and cannot be recovered from the run: the owner decides.
+  "skill_delete",
   // Calls a stranger in the user's name: the owner sees who, why and what it may say, every time.
   "place_call",
   "respond_agent_connection",
