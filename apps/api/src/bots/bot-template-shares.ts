@@ -115,7 +115,7 @@ export async function botTemplateDraft(
   // fall back to a shorter personal skill, then keep only the user's own skills.
   const skillRows = await prisma.agentSkill.findMany({
     where: personalOrOrganizationItemIn(actor),
-    select: { name: true, content: true, source: true },
+    select: { name: true, content: true, source: true, organizationId: true },
     orderBy: VISIBLE_SKILL_ORDER,
   });
   const knownSkillNames = [
@@ -143,7 +143,7 @@ export async function botTemplateDraft(
       const key = skill.name.toLowerCase();
       if (!mentioned.has(key) || seenSkills.has(key)) return false;
       seenSkills.add(key);
-      return skill.source === "user";
+      return skill.source === "user" && !skill.organizationId;
     })
     .flatMap((skill) => {
       const parsed = parseSkillMd(skill.content);
@@ -343,13 +343,15 @@ const LIST_SHARES_MAX_BATCHES = 10;
 export async function listBotTemplateShares(
   prisma: PrismaClient,
   status: BotTemplateShareStatus,
-): Promise<BotTemplateShare[]> {
+  cursor?: string,
+): Promise<{ items: BotTemplateShare[]; nextCursor: string | null }> {
   const orderBy =
     status === "pending"
       ? [{ createdAt: "asc" as const }, { id: "asc" as const }]
       : [{ reviewedAt: "desc" as const }, { id: "asc" as const }];
   const results: BotTemplateShare[] = [];
-  let cursorId: string | undefined;
+  let cursorId = cursor;
+  let hasMore = false;
   for (
     let batch = 0;
     batch < LIST_SHARES_MAX_BATCHES && results.length < LIST_SHARES_PAGE_SIZE;
@@ -358,15 +360,33 @@ export async function listBotTemplateShares(
     const rows = await prisma.botTemplateShare.findMany({
       where: { status },
       orderBy,
-      take: LIST_SHARES_PAGE_SIZE,
+      take: LIST_SHARES_PAGE_SIZE + 1,
       ...(cursorId ? { cursor: { id: cursorId }, skip: 1 } : {}),
     });
-    if (rows.length === 0) break;
-    results.push(...readable(rows, shareDto));
-    if (rows.length < LIST_SHARES_PAGE_SIZE) break;
-    cursorId = rows.at(-1)?.id;
+    const pageHasMore = rows.length > LIST_SHARES_PAGE_SIZE;
+    const pageRows = pageHasMore ? rows.slice(0, LIST_SHARES_PAGE_SIZE) : rows;
+    for (const row of pageRows) {
+      const parsed = readable([row], shareDto)[0];
+      cursorId = row.id;
+      if (parsed) {
+        results.push(parsed);
+        if (results.length >= LIST_SHARES_PAGE_SIZE) {
+          hasMore = pageHasMore || row !== pageRows.at(-1);
+          break;
+        }
+      }
+    }
+    if (results.length >= LIST_SHARES_PAGE_SIZE) break;
+    if (!pageHasMore) {
+      hasMore = false;
+      break;
+    }
+    hasMore = true;
   }
-  return results.slice(0, LIST_SHARES_PAGE_SIZE);
+  return {
+    items: results,
+    nextCursor: hasMore && cursorId ? cursorId : null,
+  };
 }
 
 /**

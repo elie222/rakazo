@@ -1,3 +1,4 @@
+import { deploymentModelChangesScope } from "@rakazo/db";
 import { managedAppCatalog } from "../account/onboarding.js";
 import { requireAdmin } from "../auth/admins.js";
 import {
@@ -30,23 +31,29 @@ export function botTemplateRoutes(ctx: RouterContext) {
     templateSharing: authed.bots.templateSharing.handler(async ({ context, input }) =>
       botTemplateSharing(deps.prisma, context.actor, input.botId),
     ),
-    shareTemplate: authed.bots.shareTemplate.handler(async ({ context, input }) =>
-      shareBotTemplate(
+    shareTemplate: authed.bots.shareTemplate.handler(async ({ context, input }) => {
+      const share = await shareBotTemplate(
         { prisma: deps.prisma, adminEmails: deps.env.adminEmails ?? [] },
         context.actor,
         input,
-      ),
-    ),
-    unshareTemplate: authed.bots.unshareTemplate.handler(async ({ context, input }) =>
-      unshareBotTemplate(deps.prisma, context.actor, input.botId),
-    ),
+      );
+      await deps.events.publishSpaceChange?.(deploymentModelChangesScope, "botTemplates");
+      return share;
+    }),
+    unshareTemplate: authed.bots.unshareTemplate.handler(async ({ context, input }) => {
+      const result = await unshareBotTemplate(deps.prisma, context.actor, input.botId);
+      await deps.events.publishSpaceChange?.(deploymentModelChangesScope, "botTemplates");
+      return result;
+    }),
     templateShares: authed.bots.templateShares.handler(async ({ context, input }) => {
       await requireAdmin(deps, context.actor.userId);
-      return listBotTemplateShares(deps.prisma, input.status);
+      return listBotTemplateShares(deps.prisma, input.status, input.cursor);
     }),
     reviewTemplateShare: authed.bots.reviewTemplateShare.handler(async ({ context, input }) => {
       await requireAdmin(deps, context.actor.userId);
-      return reviewBotTemplateShare(deps.prisma, input);
+      const reviewed = await reviewBotTemplateShare(deps.prisma, input);
+      await deps.events.publishSpaceChange?.(deploymentModelChangesScope, "botTemplates");
+      return reviewed;
     }),
   };
 }

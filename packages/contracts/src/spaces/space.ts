@@ -144,6 +144,7 @@ export const SpaceChangeKind = z.enum([
   "computerUpdates",
   "capabilities",
   "deploymentModel",
+  "botTemplates",
   "runs",
   "routines",
   "meetings",

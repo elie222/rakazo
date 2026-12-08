@@ -97,8 +97,18 @@ export const botsRpc = {
     unshareTemplate: oc.input(botId).output(z.object({ ok: z.literal(true) })),
     /** Admins only. */
     templateShares: oc
-      .input(z.object({ status: BotTemplateShareStatusSchema.default("pending") }))
-      .output(z.array(BotTemplateShareSchema)),
+      .input(
+        z.object({
+          status: BotTemplateShareStatusSchema.default("pending"),
+          cursor: Id.optional(),
+        }),
+      )
+      .output(
+        z.object({
+          items: z.array(BotTemplateShareSchema),
+          nextCursor: Id.nullable(),
+        }),
+      ),
     /** Admins only. */
     reviewTemplateShare: oc.input(ReviewBotTemplateShareInput).output(BotTemplateShareSchema),
     duplicate: oc.input(botId).output(BotSchema),

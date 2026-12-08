@@ -7,6 +7,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { BotTemplateIcon } from "../../components/bots/bot-template-icon";
 import { NativeActionButton } from "../../components/native/native-action-button";
 import { SettingsGroup, SettingsRow } from "../../components/settings/settings-group";
+import { useSpaceChanges } from "../../lib/api/roster-signals";
 import { errorText } from "../../lib/api/user-error";
 import { botTemplateCopy } from "../../lib/bots/bot-template-copy";
 import { useSideInsets } from "../../lib/layout/side-insets";
@@ -21,6 +22,7 @@ export default function BotTemplatesScreen() {
   const { t } = useLingui();
   const templates = useQuery(rpcQuery("bots/templates"), queryClient);
   const { refetch } = templates;
+  useSpaceChanges("botTemplates", refetch, true);
   const open = (id: string) => router.push({ pathname: "/bot-template", params: { id } });
   const list = templates.data ?? [];
   const groups = [

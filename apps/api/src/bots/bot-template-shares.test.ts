@@ -217,7 +217,7 @@ it("leaves out a request whose stored template can no longer be read, and lists 
   ];
   const db = { botTemplateShare: { findMany } } as unknown as PrismaClient;
 
-  expect((await listBotTemplateShares(db, "pending")).map((share) => share.id)).toEqual([
+  expect((await listBotTemplateShares(db, "pending")).items.map((share) => share.id)).toEqual([
     "share-2",
   ]);
 });

@@ -23,7 +23,7 @@ import {
   renameRoutineSkillMentions,
   renameSkillMd,
 } from "@rakazo/core";
-import { availableInSpace, Prisma, runAsSystem } from "@rakazo/db";
+import { availableInSpace, Prisma, runAsSystemInTransaction } from "@rakazo/db";
 import type { AgentImportServices, Built } from "./agent-import.js";
 import { savedTimeZone, writeImportedBot } from "./agent-import.js";
 import { requestDigest } from "./agent-import-digest.js";
@@ -225,7 +225,8 @@ export async function createBotFromTemplate<PreparedKey>(
     // one, in the same transaction, so a failed create leaves the archived bot's record in place.
     beforeWrite: async (tx) => {
       if (template.id.startsWith(SHARED_BOT_TEMPLATE_PREFIX)) {
-        const stillListed = await runAsSystem(
+        const stillListed = await runAsSystemInTransaction(
+          tx,
           "verify shared bot template before creating bot",
           () =>
             tx.$queryRaw<Array<{ version: number | null }>>`

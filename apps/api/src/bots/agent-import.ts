@@ -755,6 +755,9 @@ export async function writeImportedBot<PreparedKey>(
         return from ? [[from, skillIds.includes(item.id) ? item.name : from]] : [];
       }),
     ]);
+    const rewritten = instructions ? renameRoutineSkillMentions(instructions, renamed) : "";
+    if (rewritten && rewritten !== instructions)
+      await tx.bot.update({ where: { id: botId }, data: { instructions: rewritten } });
     for (const routine of routines) {
       const routineInput = {
         ...routine,

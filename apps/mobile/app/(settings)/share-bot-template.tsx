@@ -9,6 +9,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { BotTemplateAdds } from "../../components/bots/bot-template-adds";
 import { NativeActionButton } from "../../components/native/native-action-button";
 import { SettingsGroup } from "../../components/settings/settings-group";
+import { useSpaceChanges } from "../../lib/api/roster-signals";
 import { errorText } from "../../lib/api/user-error";
 import { mobileTokens } from "../../lib/appearance/appearance";
 import { useSideInsets } from "../../lib/layout/side-insets";
@@ -26,6 +27,7 @@ export default function ShareBotTemplateScreen() {
   const styles = useThemedStyles(createStyles);
   const { t } = useLingui();
   const sharing = useScreenQuery(formRead(rpcQuery("bots/templateSharing", { botId })));
+  useSpaceChanges("botTemplates", () => refreshRpcQueries("bots/templateSharing"), Boolean(botId));
   // Someone else's bot, or one deleted since, stays refused however often it is read again.
   const refused = ["FORBIDDEN", "NOT_FOUND"].includes(String(errorCode(sharing.error)));
 

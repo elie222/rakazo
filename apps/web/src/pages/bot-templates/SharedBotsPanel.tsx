@@ -23,7 +23,7 @@ import {
   Textarea,
   toast,
 } from "@rakazo/ui-web";
-import { useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery } from "@tanstack/react-query";
 import type { FormEvent } from "react";
 import { useState } from "react";
 import { ErrorNotice } from "../../components/ErrorNotice";
@@ -90,7 +90,13 @@ export function SharedBotsPanel() {
   const [status, setStatus] = useState<BotTemplateShareStatus>("pending");
   const [rejecting, setRejecting] = useState<BotTemplateShare | null>(null);
   const [reason, setReason] = useState("");
-  const shares = useQuery(queries.bots.templateShares.queryOptions({ input: { status } }));
+  const shares = useInfiniteQuery(
+    queries.bots.templateShares.infiniteOptions({
+      input: (cursor: string | undefined) => ({ status, cursor }),
+      initialPageParam: undefined,
+      getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
+    }),
+  );
   const review = useSave({
     save: (input: ReviewBotTemplateShare, rpc) => rpc.bots.reviewTemplateShare(input),
     stale: [queries.bots.templateShares.key(), queries.bots.templates.key()],
@@ -114,7 +120,7 @@ export function SharedBotsPanel() {
     review.run({ id: rejecting.id, decision: "reject", reason: reason.trim() });
   }
 
-  const list = shares.data ?? [];
+  const list = shares.data?.pages.flatMap((page) => page.items) ?? [];
 
   return (
     <div data-testid="bot-template-shares" className="space-y-6">
@@ -215,6 +221,18 @@ export function SharedBotsPanel() {
           ))}
         </ul>
       )}
+      {shares.hasNextPage ? (
+        <div className="flex justify-center">
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={shares.isFetchingNextPage}
+            onClick={() => void shares.fetchNextPage()}
+          >
+            {shares.isFetchingNextPage ? <Trans>Loading…</Trans> : <Trans>Load more</Trans>}
+          </Button>
+        </div>
+      ) : null}
 
       <Dialog
         open={rejecting !== null}
