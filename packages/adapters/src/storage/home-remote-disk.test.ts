@@ -101,7 +101,8 @@ class MemoryRemoteDiskProvider implements RemoteDiskProvider {
   async listFiles(diskId: string, directory: string) {
     const disk = this.disks.get(diskId);
     if (!disk) return [];
-    const prefix = directory ? `${directory.replace(/^\/+|\/+$/g, "")}/` : "";
+    const normalized = normalizeWorkspacePath(directory);
+    const prefix = normalized ? `${normalized}/` : "";
     const entries = new Map<string, { path: string; kind: "file" | "dir"; size: number }>();
     for (const [key, entry] of disk.files.entries()) {
       if (prefix && !key.startsWith(prefix)) continue;
@@ -119,7 +120,8 @@ class MemoryRemoteDiskProvider implements RemoteDiskProvider {
   async listAllFilePaths(diskId: string, prefix: string) {
     const disk = this.disks.get(diskId);
     if (!disk) return [];
-    const clean = prefix ? `${prefix.replace(/^\/+|\/+$/g, "")}/` : "";
+    const normalized = normalizeWorkspacePath(prefix);
+    const clean = normalized ? `${normalized}/` : "";
     return [...disk.files.keys()].filter((key) => !clean || key.startsWith(clean));
   }
 
@@ -155,7 +157,7 @@ class MemoryRemoteDiskProvider implements RemoteDiskProvider {
   async *exportFiles(diskId: string, _context: AdapterContext, options?: HomeExportOptions) {
     const disk = this.disks.get(diskId);
     if (!disk) return;
-    const dir = options?.directory?.replace(/^\/+|\/+$/g, "") ?? "";
+    const dir = options?.directory ? normalizeWorkspacePath(options.directory) : "";
     const prefix = dir ? `${dir}/` : "";
     for (const [key, entry] of disk.files.entries()) {
       if (shouldSkipPortableWorkspaceFile(key)) continue;

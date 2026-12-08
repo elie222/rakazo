@@ -272,7 +272,7 @@ export class ArchilRemoteDiskProvider implements RemoteDiskProvider {
     for await (const page of disk.listObjectsPages(prefix || undefined, { recursive: false })) {
       context.signal.throwIfAborted();
       for (const dirPrefix of page.commonPrefixes) {
-        const clean = dirPrefix.replace(/\/+$/, "");
+        const clean = trimTrailingSlashes(dirPrefix);
         if (!clean || clean === rel) continue;
         entries.set(clean, { path: clean, kind: "dir", size: 0 });
       }
@@ -540,12 +540,16 @@ function assertSafeRegion(region: string): string {
   return trimmed;
 }
 
+function trimTrailingSlashes(value: string): string {
+  let end = value.length;
+  while (end > 0 && value.charCodeAt(end - 1) === 47) end -= 1;
+  return end === value.length ? value : value.slice(0, end);
+}
+
 function normalizeDirectory(directory: string): string {
-  const trimmed = directory.trim().replace(/^\/+|\/+$/g, "");
+  const trimmed = directory.trim();
   if (!trimmed || trimmed === ".") return "";
-  const normalized = normalizeWorkspacePath(trimmed);
-  if (!normalized) throw new Error(`Invalid workspace path: ${directory}`);
-  return normalized;
+  return normalizeWorkspacePath(trimmed);
 }
 
 /**
@@ -553,8 +557,7 @@ function normalizeDirectory(directory: string): string {
  * (valid characters in Linux filenames), while still rejecting `..` path traversal segments.
  */
 function normalizePosixObjectKey(value: string): string {
-  const trimmed = value.replace(/^\/+/, "");
-  const segments = trimmed.split("/").filter((segment) => segment && segment !== ".");
+  const segments = value.split("/").filter((segment) => segment && segment !== ".");
   if (segments.includes("..")) throw new WorkspacePathError("Path escapes the computer workspace");
   return segments.join("/");
 }
