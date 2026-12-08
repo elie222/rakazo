@@ -2369,6 +2369,34 @@ describe("deliverRun for team chat", () => {
     expect(requests(t)[1]!.threadId).toBe(teamThread);
   });
 
+  it.each(["direct", "ambient"])(
+    "sends a %s reply that is only a file as the file alone",
+    async (kind) => {
+      const t = setup();
+      t.world.artifacts.push({
+        id: "art-1",
+        spaceId: "ws-1",
+        userId: "user-1",
+        name: "chart.png",
+        mimeType: "image/png",
+        storageKey: "key-1",
+      });
+      teamChatRun(t.world, {
+        kind,
+        replies: [
+          { id: "m-1", blocks: [{ kind: "image", artifactId: "art-1", name: "chart.png" }] },
+        ],
+      });
+      await t.delivery.deliverRun("run-1");
+
+      expect(t.world.outbound.map((row) => row.idempotencyKey)).toEqual([
+        "external-message:em-1:file:art-1",
+      ]);
+      expect(bodies(t)).toEqual(["file:chart.png"]);
+      expect(t.world.externalMessages[0]!.status).toBe("delivered");
+    },
+  );
+
   it("keeps a file from another Space out of the thread", async () => {
     const t = setup();
     t.world.artifacts.push({

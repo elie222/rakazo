@@ -588,20 +588,20 @@ export class MessagingDelivery extends MessagingOutboundQueue {
         : ambient
           ? ""
           : `${run.bot.name} could not complete that request. Open Rakazo for details.`;
+    const files = this.teamChatFiles(reply, message.externalConversation.provider);
     const recorded = await this.deps.prisma.$transaction(async (tx) => {
       const claimed = await tx.externalMessage.updateMany({
         where: { id: message.id, status: "running" },
         data: { status: "delivered" },
       });
-      if (claimed.count !== 1 || !body) return false;
+      if (claimed.count !== 1 || (!body && files.length === 0)) return false;
       const baseKey =
         run.status === "completed"
           ? `external-message:${message.id}`
           : `external-message:${message.id}:failure`;
-      const parts = splitOutboundBody(
-        this.platformFor(message.externalConversation.provider)?.outbound,
-        body,
-      );
+      const parts = body
+        ? splitOutboundBody(this.platformFor(message.externalConversation.provider)?.outbound, body)
+        : [];
       await this.recordIn(tx, lane, [
         ...parts.map((part, index) => ({
           idempotencyKey: index === 0 ? baseKey : `${baseKey}:${index + 1}`,
@@ -610,7 +610,7 @@ export class MessagingDelivery extends MessagingOutboundQueue {
           body: part,
           sourceMessageId: reply?.id ?? run.sourceMessageId,
         })),
-        ...this.teamChatFileRows(reply, message.externalConversation.provider, baseKey, lane),
+        ...teamChatFileRows(files, baseKey, lane.threadId),
       ]);
       return true;
     });
@@ -698,7 +698,8 @@ export class MessagingDelivery extends MessagingOutboundQueue {
       run.status === "failed"
         ? `${run.bot.name} could not complete the delegated request. Open Rakazo for details.`
         : this.teamChatReplyText(reply, run, origin.externalConversation.provider, true);
-    if (!body) return undefined;
+    const files = this.teamChatFiles(reply, origin.externalConversation.provider);
+    if (!body && files.length === 0) return undefined;
     const lane = {
       identityId: null,
       threadId: resolveMessagingThreadId(
@@ -709,10 +710,9 @@ export class MessagingDelivery extends MessagingOutboundQueue {
     const recorded = await this.deps.prisma.$transaction(async (tx) => {
       if (!(await claimPreviousReleaseRelay(tx, run.id))) return false;
       const baseKey = `team-chat-run:${run.id}`;
-      const parts = splitOutboundBody(
-        this.platformFor(origin.externalConversation.provider)?.outbound,
-        body,
-      );
+      const parts = body
+        ? splitOutboundBody(this.platformFor(origin.externalConversation.provider)?.outbound, body)
+        : [];
       await this.recordIn(tx, lane, [
         ...parts.map((part, index) => ({
           idempotencyKey: index === 0 ? baseKey : `${baseKey}:${index + 1}`,
@@ -721,31 +721,19 @@ export class MessagingDelivery extends MessagingOutboundQueue {
           body: part,
           sourceMessageId: reply?.id ?? run.sourceMessageId,
         })),
-        ...this.teamChatFileRows(reply, origin.externalConversation.provider, baseKey, lane),
+        ...teamChatFileRows(files, baseKey, lane.threadId),
       ]);
       return true;
     });
     return recorded ? lane : undefined;
   }
 
-  /**
-   * The files a team-chat reply's run attached, each its own row after the reply's text where the
-   * platform sends files. The key ends in the artifact, which the sender reads it from.
-   */
-  private teamChatFileRows(
+  /** The files a team-chat reply's run attached, where its platform sends files. */
+  private teamChatFiles(
     reply: TeamChatReply | undefined,
     provider: string,
-    baseKey: string,
-    lane: { threadId: string },
-  ): OutboundRow[] {
-    if (!reply || !this.platformFor(provider)?.capabilities.files) return [];
-    return reply.files.map(({ messageId, artifactId }) => ({
-      idempotencyKey: `${baseKey}:file:${artifactId}`,
-      kind: "team",
-      threadId: lane.threadId,
-      body: "",
-      sourceMessageId: messageId,
-    }));
+  ): TeamChatReply["files"] {
+    return reply && this.platformFor(provider)?.capabilities.files ? reply.files : [];
   }
 
   /**
@@ -774,8 +762,9 @@ export class MessagingDelivery extends MessagingOutboundQueue {
     const blocks = reply?.blocks ?? [];
     const link = this.pageLink(run.spaceId, this.platformFor(provider));
     const cards = extractText(reply?.pages ?? [], linkedPageIds([{ blocks }]), { pageLink: link });
-    // A reply that only shows a page still sends it.
-    const text = teamChatResponseText(blocks, run.bot.name, allowSilence || Boolean(cards));
+    // A reply that only shows a page or sends a file still sends it, with no placeholder text.
+    const shows = Boolean(cards) || this.teamChatFiles(reply, provider).length > 0;
+    const text = teamChatResponseText(blocks, run.bot.name, allowSilence || shows);
     return [pageLinksAsTitles(text, link), cards].filter(Boolean).join("\n");
   }
 
@@ -913,4 +902,19 @@ function extractText(
     )
     .join("\n")
     .trim();
+}
+
+/** A team-chat reply's files, each its own row after its text, keyed by the artifact it sends. */
+function teamChatFileRows(
+  files: TeamChatReply["files"],
+  baseKey: string,
+  threadId: string,
+): OutboundRow[] {
+  return files.map(({ messageId, artifactId }) => ({
+    idempotencyKey: `${baseKey}:file:${artifactId}`,
+    kind: "team",
+    threadId,
+    body: "",
+    sourceMessageId: messageId,
+  }));
 }
