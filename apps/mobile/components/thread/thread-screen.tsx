@@ -767,7 +767,8 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
               )}
               botId={botId}
               onCall={onCall}
-              sending={attachments.shareImporting}
+              // Until the bot's chat is known, a send could land in a chat a mode switch replaced.
+              sending={attachments.shareImporting || Boolean(botId && !shownThreadId)}
               styles={styles}
               attachActions={attachments.attachActions}
               attachFrom={attachments.attachFrom}
