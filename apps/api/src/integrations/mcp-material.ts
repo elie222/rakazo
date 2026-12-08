@@ -230,7 +230,7 @@ function nextOAuthClient(
 
 /**
  * Whether an update sends an MCP server's data somewhere new: its endpoint, transport, command,
- * arguments, or a stdio server's environment and files. A Space allows a server by its id, so a
+ * arguments, or a stdio server's environment, files and sign-in authority. A Space allows a server by its id, so a
  * moved server is a new tool.
  */
 export function mcpUpdateMoves(
@@ -248,6 +248,9 @@ export function mcpUpdateMoves(
     return true;
   return (
     update.action === "store" &&
-    (!same(update.material.env, material.env) || !same(update.material.files, material.files))
+    (!same(update.material.env, material.env) ||
+      !same(update.material.files, material.files) ||
+      update.material.oauthClient?.authorization_server !==
+        material.oauthClient?.authorization_server)
   );
 }
