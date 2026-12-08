@@ -19,6 +19,7 @@ import {
   Checkbox,
   Field,
   FieldLabel,
+  FormActions,
   SectionHeading,
   Skeleton,
   Textarea,
@@ -314,16 +315,27 @@ function MemoryDocumentList({
                     dir="auto"
                   />
                   {readOnly ? null : (
-                    <div className="mt-2 flex gap-2">
-                      <Button
-                        variant="secondary"
-                        size="sm"
-                        type="button"
-                        disabled={busy || conflicted || draft === doc.content}
-                        onClick={() => change.run({ kind: "save", doc })}
-                      >
-                        <Trans>Save</Trans>
-                      </Button>
+                    <FormActions
+                      className="mt-2"
+                      destructive={
+                        isDeletableMemoryDocument(doc.path) ? (
+                          <Button
+                            variant="ghost"
+                            type="button"
+                            disabled={busy}
+                            onClick={() => remove(doc)}
+                            size="sm"
+                            className="text-destructive"
+                          >
+                            {confirmingDelete ? (
+                              <Trans>Confirm delete</Trans>
+                            ) : (
+                              <Trans>Delete</Trans>
+                            )}
+                          </Button>
+                        ) : null
+                      }
+                    >
                       <Button
                         variant="ghost"
                         type="button"
@@ -333,19 +345,16 @@ function MemoryDocumentList({
                       >
                         <Trans>Cancel</Trans>
                       </Button>
-                      {isDeletableMemoryDocument(doc.path) ? (
-                        <Button
-                          variant="ghost"
-                          type="button"
-                          disabled={busy}
-                          onClick={() => remove(doc)}
-                          size="sm"
-                          className="ml-auto text-destructive"
-                        >
-                          {confirmingDelete ? <Trans>Confirm delete</Trans> : <Trans>Delete</Trans>}
-                        </Button>
-                      ) : null}
-                    </div>
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        type="button"
+                        disabled={busy || conflicted || draft === doc.content}
+                        onClick={() => change.run({ kind: "save", doc })}
+                      >
+                        <Trans>Save</Trans>
+                      </Button>
+                    </FormActions>
                   )}
                 </div>
               ) : null}
@@ -596,18 +605,32 @@ export function AgentSkills() {
             className={fieldClass}
             dir="auto"
           />
-          <div className="mt-2 flex items-center gap-2">
-            {!open?.readOnly ? (
-              <Button
-                variant="ghost"
-                type="button"
-                disabled={busy || !draft.trim() || (!creating && draft === open?.content)}
-                onClick={() => void save()}
-                className="bg-muted px-3 py-1.5 text-body-sm text-foreground disabled:opacity-50"
-              >
-                <Trans>Save</Trans>
-              </Button>
-            ) : null}
+          <FormActions
+            className="mt-2"
+            destructive={
+              open && !open.readOnly ? (
+                <Button
+                  variant="ghost"
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void remove(open)}
+                  className={`px-3 py-1.5 text-body-sm ${
+                    confirmingDelete ? "bg-destructive/10 text-destructive" : "text-destructive"
+                  }`}
+                >
+                  {confirmingDelete ? (
+                    reachesOtherSpaces(open.availability, spaceCount) ? (
+                      <Trans>Remove from every space?</Trans>
+                    ) : (
+                      <Trans>Confirm delete</Trans>
+                    )
+                  ) : (
+                    <Trans>Delete</Trans>
+                  )}
+                </Button>
+              ) : null
+            }
+          >
             <Button
               variant="ghost"
               type="button"
@@ -622,28 +645,18 @@ export function AgentSkills() {
             >
               {open?.readOnly ? <Trans>Close</Trans> : <Trans>Cancel</Trans>}
             </Button>
-            {open && !open.readOnly ? (
+            {!open?.readOnly ? (
               <Button
                 variant="ghost"
                 type="button"
-                disabled={busy}
-                onClick={() => void remove(open)}
-                className={`ms-auto px-3 py-1.5 text-body-sm ${
-                  confirmingDelete ? "bg-destructive/10 text-destructive" : "text-destructive"
-                }`}
+                disabled={busy || !draft.trim() || (!creating && draft === open?.content)}
+                onClick={() => void save()}
+                className="bg-muted px-3 py-1.5 text-body-sm text-foreground disabled:opacity-50"
               >
-                {confirmingDelete ? (
-                  reachesOtherSpaces(open.availability, spaceCount) ? (
-                    <Trans>Remove from every space?</Trans>
-                  ) : (
-                    <Trans>Confirm delete</Trans>
-                  )
-                ) : (
-                  <Trans>Delete</Trans>
-                )}
+                <Trans>Save</Trans>
               </Button>
             ) : null}
-          </div>
+          </FormActions>
         </div>
       ) : (
         <Button

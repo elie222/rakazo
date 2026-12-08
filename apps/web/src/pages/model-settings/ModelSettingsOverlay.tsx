@@ -22,6 +22,7 @@ import {
   DialogHeader,
   DialogTitle,
   DropdownMenuItem,
+  FormActions,
   SectionHeading,
   Spinner,
 } from "@rakazo/ui-web";
@@ -221,50 +222,56 @@ export function ModelSettingsOverlay({
   // Always the last thing on a connection's page.
   const connectionFooter =
     connected && credential ? (
-      <div className="mt-8 flex flex-wrap items-center gap-2 border-t border-border pt-4">
+      <FormActions
+        className="mt-8 border-t border-border pt-4"
+        destructive={
+          <Button
+            type="button"
+            variant="destructive-secondary"
+            size="sm"
+            disabled={busy}
+            onClick={() => setConfirmDisconnect(true)}
+          >
+            <Unplug data-icon="inline-start" />
+            {pending === "disconnect" ? <Trans>Disconnecting…</Trans> : <Trans>Disconnect</Trans>}
+          </Button>
+        }
+      >
         <ConnectionNameField key={credential.id} credential={credential} disabled={busy} />
-        <Button
-          type="button"
-          variant="destructive-secondary"
-          size="sm"
-          disabled={busy}
-          onClick={() => setConfirmDisconnect(true)}
-        >
-          <Unplug data-icon="inline-start" />
-          {pending === "disconnect" ? <Trans>Disconnecting…</Trans> : <Trans>Disconnect</Trans>}
-        </Button>
-      </div>
+      </FormActions>
     ) : null;
 
   const connection = selected ? (
     isOpenAiCompatible ? (
       <>
         <CompatibleModelFields {...model} keyField={<CompatibleKeyInput {...model} />} />
-        <Button
-          type="button"
-          variant="secondary"
-          className="mt-3"
-          size="sm"
-          disabled={busy || !model.openAiCompatibleReady}
-          onClick={() => void connectKey()}
-        >
-          {pending === "connect" ? <Trans>Saving…</Trans> : <Trans>Save</Trans>}
-        </Button>
+        <FormActions className="mt-3">
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            disabled={busy || !model.openAiCompatibleReady}
+            onClick={() => void connectKey()}
+          >
+            {pending === "connect" ? <Trans>Saving…</Trans> : <Trans>Save</Trans>}
+          </Button>
+        </FormActions>
       </>
     ) : credential ? (
       <>
         <ConnectionControls {...model} />
         {settingsDirty ? (
-          <Button
-            type="button"
-            variant="secondary"
-            size="sm"
-            className="mt-4"
-            disabled={busy}
-            onClick={() => void connectKey({ settingsOnly: true })}
-          >
-            {pending === "settings" ? <Trans>Saving…</Trans> : <Trans>Save</Trans>}
-          </Button>
+          <FormActions className="mt-4">
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              disabled={busy}
+              onClick={() => void connectKey({ settingsOnly: true })}
+            >
+              {pending === "settings" ? <Trans>Saving…</Trans> : <Trans>Save</Trans>}
+            </Button>
+          </FormActions>
         ) : null}
       </>
     ) : (

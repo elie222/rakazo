@@ -1,5 +1,13 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import { Button, Disclosure, Input, Label, OptionSelect, Switch } from "@rakazo/ui-web";
+import {
+  Button,
+  Disclosure,
+  FormActions,
+  Input,
+  Label,
+  OptionSelect,
+  Switch,
+} from "@rakazo/ui-web";
 import { useEffect, useState } from "react";
 import { SubscriptionSignInSteps } from "../../components/models/SubscriptionSignInSteps";
 import { CompatibleKeyField } from "./compatible-key-field";
@@ -241,7 +249,7 @@ export function ConnectionControls({
               />
             </div>
           ) : null}
-          <div className="mt-3 flex flex-wrap items-center gap-2">
+          <FormActions className="mt-3">
             <Button
               type="button"
               variant="secondary"
@@ -257,7 +265,7 @@ export function ConnectionControls({
                 <Trans>Connect API key</Trans>
               )}
             </Button>
-          </div>
+          </FormActions>
         </div>
       ) : null}
 

@@ -4,6 +4,7 @@ import {
   Button,
   Field,
   FieldLabel,
+  FormActions,
   OptionSelect,
   SectionHeading,
   Spinner,
@@ -226,29 +227,38 @@ export function MemoryProviderSettings({
                 />
               </div>
               {editingProvider && descriptor ? (
-                <>
-                  <ProviderSettingsForm
-                    fields={descriptor.fields}
-                    busy={busy}
-                    saved={config.settings}
-                    onSubmit={(draft) => change.run({ kind: "update", draft })}
-                    advancedSettings={null}
-                  />
-                  <Button
-                    variant="ghost"
-                    type="button"
-                    disabled={busy}
-                    onClick={() => {
-                      setEditingProvider(false);
-                      change.reset();
-                    }}
-                    className="mt-5 ml-2"
-                  >
-                    <Trans>Cancel</Trans>
-                  </Button>
-                </>
+                <ProviderSettingsForm
+                  fields={descriptor.fields}
+                  busy={busy}
+                  saved={config.settings}
+                  onSubmit={(draft) => change.run({ kind: "update", draft })}
+                  advancedSettings={null}
+                  onCancel={() => {
+                    setEditingProvider(false);
+                    change.reset();
+                  }}
+                />
               ) : (
-                <div className="mt-5 flex gap-2">
+                <FormActions
+                  className="mt-5"
+                  destructive={
+                    /* A Space disconnects its own by going back to the account's. */
+                    inSpace ? null : (
+                      <Button
+                        variant="secondary"
+                        type="button"
+                        disabled={busy}
+                        onClick={() => setConfirmingDisconnect(true)}
+                      >
+                        {busy && change.input?.kind === "disconnect" ? (
+                          <Trans>Disconnecting…</Trans>
+                        ) : (
+                          <Trans>Disconnect</Trans>
+                        )}
+                      </Button>
+                    )
+                  }
+                >
                   {descriptor ? (
                     <Button
                       variant="secondary"
@@ -259,22 +269,7 @@ export function MemoryProviderSettings({
                       <Trans>Edit</Trans>
                     </Button>
                   ) : null}
-                  {/* A Space disconnects its own by going back to the account's. */}
-                  {inSpace ? null : (
-                    <Button
-                      variant="secondary"
-                      type="button"
-                      disabled={busy}
-                      onClick={() => setConfirmingDisconnect(true)}
-                    >
-                      {busy && change.input?.kind === "disconnect" ? (
-                        <Trans>Disconnecting…</Trans>
-                      ) : (
-                        <Trans>Disconnect</Trans>
-                      )}
-                    </Button>
-                  )}
-                </div>
+                </FormActions>
               )}
             </div>
           ) : !addingProvider ? null : descriptor ? (

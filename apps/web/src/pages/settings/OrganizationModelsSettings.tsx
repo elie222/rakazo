@@ -14,6 +14,7 @@ import {
   Field,
   FieldGroup,
   FieldLabel,
+  FormActions,
   Input,
   OptionSelect,
   SectionHeading,
@@ -172,8 +173,7 @@ export function OrganizationModelsSettings({ onBack }: { onBack: () => void }) {
                   required
                 />
               </Field>
-              <div className="flex gap-2">
-                <Button type="submit" disabled={save.pending || !provider}>{t`Add model`}</Button>
+              <FormActions>
                 <Button
                   type="button"
                   variant="ghost"
@@ -183,7 +183,8 @@ export function OrganizationModelsSettings({ onBack }: { onBack: () => void }) {
                     setAdding(false);
                   }}
                 >{t`Cancel`}</Button>
-              </div>
+                <Button type="submit" disabled={save.pending || !provider}>{t`Add model`}</Button>
+              </FormActions>
             </FieldGroup>
           </form>
         </SettingsCard>
