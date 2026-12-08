@@ -805,22 +805,28 @@ describe("billing", () => {
     ).resolves.toMatchObject({ signupSurveyBeforePayment: false });
   });
 
-  it("sends survey choices and email-redacted text to analytics", async () => {
+  it("sends survey choices and email-redacted text to analytics on billing deployments", async () => {
     const capture = vi.fn();
     const setPersonProperties = vi.fn();
-    const client = billingDeps(false, undefined, null, {
+    const billing = { status: vi.fn() } as unknown as NonNullable<RouterDeps["billing"]>;
+    const analytics = {
       capture,
       setPersonProperties,
       aliasVisitor: vi.fn(),
       flush: async () => undefined,
-    });
+    };
+    const client = billingDeps(false, billing, null, analytics);
     await client.onboarding.signupSurvey({
       use: "work",
       teamSize: "2-10",
-      reason: "Automate inbox for founder@example.test",
+      reason: "Automate inbox for founder@example.test and ana@bücher.de",
       source: "A friend (pal@example.test)",
     });
     await client.onboarding.signupSurvey({});
+    await billingDeps(false, undefined, null, analytics).onboarding.signupSurvey({
+      use: "work",
+      reason: "Should not export without billing",
+    });
     expect(capture.mock.calls.map(([userId, event]) => [userId, event])).toEqual([
       [
         "user-1",
@@ -829,7 +835,7 @@ describe("billing", () => {
           skipped: false,
           use: "work",
           teamSize: "2-10",
-          reason: "Automate inbox for [redacted-email]",
+          reason: "Automate inbox for [redacted-email] and [redacted-email]",
           surveySource: "A friend ([redacted-email])",
         },
       ],
@@ -839,7 +845,7 @@ describe("billing", () => {
       [
         "user-1",
         {
-          signupSurveyReason: "Automate inbox for [redacted-email]",
+          signupSurveyReason: "Automate inbox for [redacted-email] and [redacted-email]",
           signupSurveySource: "A friend ([redacted-email])",
         },
       ],
