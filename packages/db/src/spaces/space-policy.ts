@@ -271,7 +271,7 @@ export async function allowSignedInMcpServer(
  * against a policy save. Any of `keys` allows it; an owner's connection adds the first.
  */
 export async function allowConnectedTool(
-  tx: MemberDb & AuditEventTx & Pick<PrismaClient, "$executeRaw">,
+  tx: MemberDb & AuditEventTx & LockDb & Pick<PrismaClient, "$executeRaw">,
   ref: SpaceRef,
   keys: string[],
 ): Promise<void> {
@@ -279,6 +279,8 @@ export async function allowConnectedTool(
   const { allowedTools } = await readSpacePolicy(tx, ref.spaceId);
   if (spaceToolAllowed(allowedTools, keys)) return;
   if (!(await isSpaceOwner(tx, ref))) throw new ToolNotAllowedError();
+  // An edit moving this tool waits for the allowance, then sees it, as it does for a policy save.
+  await lockAllowedTools(tx, keys);
   const canonical = canonicalSpaceToolKey(keys[0]!);
   // Owners connecting at once share the lock, so each adds its key in one statement.
   const added = await tx.$executeRaw`
