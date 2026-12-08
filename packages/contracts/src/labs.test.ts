@@ -21,8 +21,15 @@ describe("labs helpers", () => {
   it("enabledWorkspaceApps returns enabled apps in fixed WORKSPACE_APPS order", () => {
     expect(enabledWorkspaceApps([])).toEqual([]);
     expect(enabledWorkspaceApps(["brief_updates"])).toEqual([]);
-    expect(enabledWorkspaceApps(["board"])).toEqual([WORKSPACE_APPS[1]]);
-    expect(enabledWorkspaceApps(["collections", "calendar", "board"])).toEqual(WORKSPACE_APPS);
-    expect(WORKSPACE_APPS.map((app) => app.id)).toEqual(["calendar", "board", "collections"]);
+    expect(enabledWorkspaceApps(["board"])).toEqual([WORKSPACE_APPS[2]]);
+    expect(enabledWorkspaceApps(["collections", "calendar", "board", "mail"])).toEqual(
+      WORKSPACE_APPS,
+    );
+    expect(WORKSPACE_APPS.map((app) => app.id)).toEqual([
+      "mail",
+      "calendar",
+      "board",
+      "collections",
+    ]);
   });
 });

@@ -25,6 +25,7 @@ import {
   Gauge,
   Link2,
   LogOut,
+  Mail,
   Plug,
   Plus,
   ScrollText,
@@ -266,14 +267,18 @@ export function SidebarFooter({
                       className="w-full justify-start gap-2.5 font-normal md:hidden"
                       onClick={() => onWorkspaceApp(app)}
                     >
-                      {id === "calendar" ? (
+                      {id === "mail" ? (
+                        <Mail className="text-muted-foreground" strokeWidth={1.75} />
+                      ) : id === "calendar" ? (
                         <Calendar className="text-muted-foreground" strokeWidth={1.75} />
                       ) : id === "board" ? (
                         <SquareKanban className="text-muted-foreground" strokeWidth={1.75} />
                       ) : (
                         <Table2 className="text-muted-foreground" strokeWidth={1.75} />
                       )}
-                      {id === "calendar" ? (
+                      {id === "mail" ? (
+                        <Trans>Mail</Trans>
+                      ) : id === "calendar" ? (
                         <Trans>Calendar</Trans>
                       ) : id === "board" ? (
                         <Trans>Board</Trans>

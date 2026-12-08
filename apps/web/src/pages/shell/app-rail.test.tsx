@@ -46,6 +46,7 @@ async function render(path: string, apps: readonly WorkspaceAppDescriptor[]) {
           <Routes>
             <Route element={<AppRailLayout apps={apps} />}>
               <Route path="/app" element={<p>chats</p>} />
+              <Route path="/app/mail" element={<p>mail</p>} />
               <Route path="/app/calendar" element={<p>calendar</p>} />
               <Route path="/app/board" element={<p>board</p>} />
               <Route path="/app/collections" element={<p>collections</p>} />
@@ -73,6 +74,9 @@ it("marks the section on screen", async () => {
   expect(current()).toBe("Board");
   await render("/app/board/", WORKSPACE_APPS);
   expect(current()).toBe("Board");
+  await render("/app/mail", WORKSPACE_APPS);
+  expect(host.textContent).toContain("mail");
+  expect(current()).toBe("Mail");
   await render("/app/calendar", WORKSPACE_APPS);
   expect(host.textContent).toContain("calendar");
   expect(current()).toBe("Calendar");

@@ -727,6 +727,18 @@ export function createRouterContext(deps: RouterDeps) {
     }
     return next();
   });
+
+  const mailEnabled = authed.use(async ({ context, next }) => {
+    if (deps.env?.deploymentLabs?.includes("mail")) return next();
+    const user = await deps.prisma.user.findUnique({
+      where: { id: context.actor.userId },
+      select: { labs: true },
+    });
+    if (!hasLab(user?.labs, "mail")) {
+      throw new ClientError("FORBIDDEN", "Mail is not enabled for this account");
+    }
+    return next();
+  });
   const ticketDeps = {
     prisma: deps.prisma,
     onTicketChange: deps.ticketChanges,
@@ -768,6 +780,7 @@ export function createRouterContext(deps: RouterDeps) {
     boardEnabled,
     calendarEnabled,
     collectionsEnabled,
+    mailEnabled,
     ticketDeps,
   };
 }

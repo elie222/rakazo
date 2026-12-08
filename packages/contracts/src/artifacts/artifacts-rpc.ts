@@ -39,6 +39,20 @@ import {
   SaveCollectionRecordInput,
   UpdateCollectionInput,
 } from "./collections.js";
+import {
+  CreateMailLabelInput,
+  DeleteMailLabelInput,
+  GetMailThreadInput,
+  ListMailThreadsInput,
+  ListMailThreadsOutput,
+  MailLabelSchema,
+  MailMailboxSchema,
+  MailThreadDetailSchema,
+  SendMailInput,
+  SendMailOutput,
+  SetMailThreadLabelsInput,
+  SetMailThreadStateInput,
+} from "./mail.js";
 import { PageAskEventSchema, PageAskInputSchema } from "./page-abilities.js";
 import { PageAppInstallInputSchema, PageAppInstallSchema } from "./page-apps.js";
 import {
@@ -262,5 +276,21 @@ export const artifactsRpc = {
     createEntry: oc.input(CreateCalendarEntryInput).output(CalendarEntrySchema),
     updateEntry: oc.input(UpdateCalendarEntryInput).output(CalendarEntrySchema),
     deleteEntry: oc.input(DeleteCalendarEntryInput).output(z.object({ ok: z.literal(true) })),
+  },
+  /** Unified workspace mail backed by provider-neutral MailProvider adapters. */
+  mail: {
+    mailboxes: oc.output(z.array(MailMailboxSchema)),
+    threads: oc.input(ListMailThreadsInput).output(ListMailThreadsOutput),
+    thread: oc.input(GetMailThreadInput).output(MailThreadDetailSchema),
+    setThreadState: oc
+      .input(SetMailThreadStateInput)
+      .output(z.object({ threadId: Id, updated: z.number().int().nonnegative() })),
+    send: oc.input(SendMailInput).output(SendMailOutput),
+    labels: {
+      list: oc.input(z.object({ mailboxId: Id })).output(z.array(MailLabelSchema)),
+      create: oc.input(CreateMailLabelInput).output(MailLabelSchema),
+      delete: oc.input(DeleteMailLabelInput).output(z.object({ ok: z.literal(true) })),
+      setOnThread: oc.input(SetMailThreadLabelsInput).output(z.array(MailLabelSchema)),
+    },
   },
 };

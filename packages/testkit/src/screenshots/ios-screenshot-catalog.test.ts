@@ -15,6 +15,7 @@ const UNCOVERED: Record<string, string> = {
   "calendar/index": "behind the calendar Labs toggle; the catalog fixtures do not enable it",
   "collections/index": "behind the collections Labs toggle; the catalog fixtures do not enable it",
   "integration-setup": "redirects to Integrations",
+  "mail/index": "behind the mail Labs toggle; the catalog fixtures do not enable it",
   "meeting-calendar": "the catalog fixtures do not enable a meeting calendar",
   "meeting-transcript": "the catalog fixtures produce no meeting transcripts",
   meetings: "the catalog fixtures do not enable a meeting provider",

@@ -97,13 +97,21 @@ export function InboxHeader({
               actions={workspaceApps.map((app) => {
                 const id = app.id as WorkspaceAppId;
                 const title =
-                  id === "calendar" ? t`Calendar` : id === "board" ? t`Board` : t`Collections`;
+                  id === "mail"
+                    ? t`Mail`
+                    : id === "calendar"
+                      ? t`Calendar`
+                      : id === "board"
+                        ? t`Board`
+                        : t`Collections`;
                 const image =
-                  id === "calendar"
-                    ? "calendar"
-                    : id === "board"
-                      ? "rectangle.split.3x1"
-                      : "tablecells";
+                  id === "mail"
+                    ? "envelope"
+                    : id === "calendar"
+                      ? "calendar"
+                      : id === "board"
+                        ? "rectangle.split.3x1"
+                        : "tablecells";
                 return {
                   id: app.id,
                   title,

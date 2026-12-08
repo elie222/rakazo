@@ -22,6 +22,10 @@ export default function Labs() {
   const styles = useThemedStyles(createSettingsPageStyles);
   const stacked = useStackedSettings();
   const copy: Record<LabFeature, { title: string; detail: string }> = {
+    mail: {
+      title: t`Mail`,
+      detail: t`Read, reply to, and approve your bots' email conversations`,
+    },
     calendar: {
       title: t`Calendar`,
       detail: t`A unified calendar of dated records, routines, and meetings`,

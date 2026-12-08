@@ -44,6 +44,7 @@ const READS: Record<ReadChangeKind, readonly Procedure[]> = {
     ["runs", "list"],
     ["routines", "history"],
     ["usage", "breakdown"],
+    ["mail", "threads"],
   ],
   routines: [
     ["routines", "list"],
@@ -87,6 +88,11 @@ const READS: Record<ReadChangeKind, readonly Procedure[]> = {
     ["collections", "get"],
     ["calendar", "range"],
   ],
+  mail: [
+    ["mail", "mailboxes"],
+    ["mail", "threads"],
+    ["mail", "thread"],
+  ],
 };
 
 export const isReadChangeKind = (kind: string): kind is ReadChangeKind =>
@@ -115,6 +121,9 @@ export async function spaceChanged(kind: ReadChangeKind, client = queryClient): 
         );
       }
       if (kind === "collections" && (path[2] === "collections" || path[2] === "calendar")) {
+        return true;
+      }
+      if (kind === "mail" && path[2] === "mail") {
         return true;
       }
       return procedures.includes(path.slice(-2).join("."));

@@ -928,7 +928,6 @@
   "packages/testkit/src/apps/files.ts:FileAccess",
   "packages/testkit/src/apps/files.ts:FileKind",
   "packages/testkit/src/apps/files.ts:FilesSeed",
-  "packages/testkit/src/apps/mail.ts:MailAttachment",
   "packages/testkit/src/apps/mail.ts:MailMessageSeed",
   "packages/testkit/src/apps/mail.ts:MailSeed",
   "packages/testkit/src/apps/notes.ts:BlockSeed",

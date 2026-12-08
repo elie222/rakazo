@@ -140,6 +140,10 @@ export const TABLE_PLANS: Readonly<Record<string, TablePlan>> = {
   bot_deletions: bySpace,
   bot_email_addresses: { space: `"botId" IN (${SPACE_BOTS})` },
   bot_email_messages: bySpace,
+  email_labels: bySpace,
+  bot_email_message_labels: {
+    space: `"messageId" IN (SELECT m.id FROM bot_email_messages m WHERE m."spaceId" = ANY($1))`,
+  },
   bot_email_sends: { space: `"botId" IN (${SPACE_BOTS})` },
   bot_mcp_servers: bySpace,
   bot_secrets: { space: IN_SPACES, secrets: [{ column: "ciphertext", recordId: rowId }] },

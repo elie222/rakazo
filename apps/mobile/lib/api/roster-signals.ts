@@ -54,7 +54,10 @@ async function follow(signal: AbortSignal) {
         (kind) => {
           if (connection.signal.aborted) return;
           if (kind === "capabilities") refreshCapabilities();
-          if (kind === "runs") invalidateWatchChat();
+          if (kind === "runs") {
+            invalidateWatchChat();
+            void refreshRpcQueries("mail/threads");
+          }
           if (kind === "memory") {
             void refreshRpcQueries("memory/list");
             void refreshRpcQueries("memory/budget");
@@ -97,6 +100,12 @@ async function follow(signal: AbortSignal) {
             void refreshRpcQueries("collections/records/list");
             void refreshRpcQueries("calendar/range");
             void refreshRpcQueries("pins/list");
+          }
+          if (kind === "mail") {
+            void refreshRpcQueries("mail/mailboxes");
+            void refreshRpcQueries("mail/threads");
+            void refreshRpcQueries("mail/thread");
+            void refreshRpcQueries("mail/labels/list");
           }
           if (kind === "routines" || kind === "meetings" || kind === "meetingCalendar") {
             void refreshRpcQueries("calendar/range");
