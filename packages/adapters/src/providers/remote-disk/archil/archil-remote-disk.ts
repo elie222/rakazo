@@ -33,6 +33,7 @@ const ARCHIL_REQUEST_TIMEOUT_SECONDS = 60;
 /** Cap per-file in-memory buffering during direct S3 exports when caller sets no lower limit. */
 const MAX_BUFFERED_EXPORT_FILE_BYTES = 128 * 1024 * 1024;
 const VALID_DISK_NAME = /^[A-Za-z0-9_-]+$/;
+const VALID_DISK_SUFFIX = /^[0-9a-f]{16}$/;
 const VALID_REGION = /^[a-z0-9-]+$/;
 
 interface ArchilRemoteDiskConfig {
@@ -433,7 +434,12 @@ export class ArchilRemoteDiskProvider implements RemoteDiskProvider {
     for await (const page of client.listDiskPages()) {
       context.signal.throwIfAborted();
       for (const disk of page.disks) {
-        if (!disk.name.startsWith(prefix)) continue;
+        if (
+          !disk.name.startsWith(prefix) ||
+          !VALID_DISK_SUFFIX.test(disk.name.slice(prefix.length))
+        ) {
+          continue;
+        }
         const parsed = disk.createdAt ? new Date(disk.createdAt) : undefined;
         yield {
           diskId: disk.id,
@@ -502,10 +508,17 @@ function archilMountScript(diskName: string, region: string): string {
     "else",
     `  sudo -n --preserve-env=ARCHIL_MOUNT_TOKEN "$archil_bin" mount ${quotedDisk} "$target" --region ${quotedRegion}`,
     "fi",
+    "cleanup_mount() {",
+    '  if [ "$uid" -eq 0 ]; then',
+    '    "$archil_bin" unmount "$target" >/dev/null 2>&1 || true',
+    "  else",
+    '    sudo -n "$archil_bin" unmount "$target" >/dev/null 2>&1 || true',
+    "  fi",
+    "}",
     'if [ "$uid" -ne 0 ] && [ ! -w "$target" ]; then',
-    '  sudo -n chown "$uid:$gid" "$target"',
+    '  sudo -n chown "$uid:$gid" "$target" || { cleanup_mount; exit 1; }',
     "fi",
-    'mkdir -p "$target/.browser-profiles"',
+    'mkdir -p "$target/.browser-profiles" || { cleanup_mount; exit 1; }',
   ].join("\n");
 }
 
@@ -592,7 +605,7 @@ function normalizePosixObjectKey(value: string): string {
 
 function normalizeFileKey(filePath: string): string {
   const normalized = normalizePosixObjectKey(filePath);
-  if (!normalized) throw new Error(`Invalid workspace path: ${filePath}`);
+  if (!normalized) throw new WorkspacePathError(`Invalid workspace path: ${filePath}`);
   return normalized;
 }
 

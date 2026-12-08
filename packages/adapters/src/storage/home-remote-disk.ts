@@ -6,6 +6,7 @@ import {
   mkdir,
   readdir,
   readFile as readFsFile,
+  statfs,
   writeFile as writeFsFile,
 } from "node:fs/promises";
 import path from "node:path";
@@ -17,14 +18,14 @@ import type {
   RemoteDiskProvider,
   WorkspaceExportLimits,
 } from "@rakazo/adapter-kit";
-import { SandboxFileTooLargeError } from "@rakazo/adapter-kit";
+import { SandboxFileTooLargeError, WorkspaceTooLargeError } from "@rakazo/adapter-kit";
 import { mapConcurrent, retry } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { runAsSystem } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
 import { normalizeWorkspacePath } from "../computers/screens/computer-support.js";
 import { LocalAgentHomeStore, newRevision } from "./home.js";
-import { shouldSkipPortableWorkspaceFile } from "./workspace-save-policy.js";
+import { shouldSkipPortableWorkspaceFile, WORKSPACE_SAVE_LIMITS } from "./workspace-save-policy.js";
 
 /** Orphaned disks older than this are swept by the worker reconciler. */
 const STALE_REMOTE_DISK_MS = 24 * 60 * 60_000;
@@ -32,6 +33,8 @@ const STALE_REMOTE_DISK_MS = 24 * 60 * 60_000;
 const STALE_MOUNT_TOKEN_GRACE_MS = 5 * 60_000;
 const CACHE_DIRECTORY_SIGNATURE = "Signature: 8a477f597d28d172789f06886806bc55";
 const MAX_CACHE_DIRECTORY_TAG_BYTES = 1024;
+const HYDRATE_DISK_RESERVE_BYTES = 256 * 1024 * 1024;
+const FREE_DISK_CHECK_BYTES = 16 * 1024 * 1024;
 const SWEEP_LOOKUP_BATCH = 500;
 const UPLOAD_CONCURRENCY = 8;
 
@@ -305,7 +308,22 @@ export class RemoteDiskAgentHomeStore extends LocalAgentHomeStore {
         return;
       }
       await this.replaceHome(homeKey, async (staging) => {
+        const limits = this.saveLimits ?? WORKSPACE_SAVE_LIMITS;
+        const available = await availableDiskBytes(staging);
+        const maxBytes = Math.min(limits.maxBytes, Math.max(0, available));
+        let totalBytes = 0;
+        let totalFiles = 0;
+        let uncheckedBytes = 0;
         for await (const file of this.diskProvider.exportFiles(record.diskId, context)) {
+          totalFiles += 1;
+          if (totalFiles > limits.maxFiles) throw new WorkspaceTooLargeError("files");
+          totalBytes += file.content.byteLength;
+          uncheckedBytes += file.content.byteLength;
+          if (totalBytes > maxBytes) throw new WorkspaceTooLargeError("bytes");
+          if (uncheckedBytes >= FREE_DISK_CHECK_BYTES) {
+            uncheckedBytes = 0;
+            if ((await availableDiskBytes(staging)) < 0) throw new WorkspaceTooLargeError("bytes");
+          }
           const target = path.join(staging, file.path);
           await mkdir(path.dirname(target), { recursive: true });
           await writeFsFile(target, file.content);
@@ -647,6 +665,15 @@ async function collectStagedFilePaths(
     }
   }
   return collected;
+}
+
+async function availableDiskBytes(directory: string): Promise<number> {
+  const stats = await bestEffort(
+    "check free disk space for remote home hydrate",
+    statfs(directory),
+  );
+  if (!stats) return Number.POSITIVE_INFINITY;
+  return Number(stats.bavail) * Number(stats.bsize) - HYDRATE_DISK_RESERVE_BYTES;
 }
 
 async function directoryExists(dir: string): Promise<boolean> {

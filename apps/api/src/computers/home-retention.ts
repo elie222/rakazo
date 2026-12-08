@@ -13,7 +13,7 @@ import {
   runAsSystem,
   withLease,
 } from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
+import { bestEffort, getLogger } from "@rakazo/logging";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const PLAN_ENDED_DAYS = 30;
@@ -386,15 +386,15 @@ async function removeHome(deps: HomeRetentionDeps, computerId: string, signal: A
       }
     }
   }
-  const removed = await prisma.$transaction(async (tx) => {
+  const removedHomeKey = await prisma.$transaction(async (tx) => {
     const [locked] = await tx.$queryRaw<
-      Array<{ organizationId: string; homeDiskMountTokenId: string | null }>
+      Array<{ organizationId: string; homeKey: string; homeDiskMountTokenId: string | null }>
     >`
-      SELECT s."organizationId", c."homeDiskMountTokenId" FROM computers c
+      SELECT s."organizationId", c."homeKey", c."homeDiskMountTokenId" FROM computers c
       JOIN home_deletion_notices n ON n."computerId" = c.id
       JOIN spaces s ON s.id = c."spaceId"
       WHERE c.id = ${computerId} FOR UPDATE OF c, n`;
-    if (!locked || (deps.remoteDiskHome && locked.homeDiskMountTokenId)) return false;
+    if (!locked || (deps.remoteDiskHome && locked.homeDiskMountTokenId)) return undefined;
     const { organizationId } = locked;
     await tx.$queryRaw`SELECT id FROM organization WHERE id = ${organizationId} FOR UPDATE`;
     await tx.$queryRaw`
@@ -417,7 +417,7 @@ async function removeHome(deps: HomeRetentionDeps, computerId: string, signal: A
       notice.deleteAfter > now ||
       computer.due.at > notice.deleteAfter
     )
-      return false;
+      return undefined;
     await tx.computer.update({
       where: { id: computerId },
       data: {
@@ -433,9 +433,19 @@ async function removeHome(deps: HomeRetentionDeps, computerId: string, signal: A
     });
     await tx.computerHomeVersion.deleteMany({ where: { computerId } });
     await tx.homeDeletionNotice.delete({ where: { computerId } });
-    return true;
+    return locked.homeKey;
   });
-  if (removed) getLogger().info("home.retention.deleted", { "computer.id": computerId });
+  if (removedHomeKey) {
+    // Also clear any local DATA_DIR cache / migrationSource copy so a later remote-disk creation
+    // cannot resurrect files from local disk after retention deleted the home.
+    if (deps.remoteDiskHome) {
+      await bestEffort(
+        "remove local home cache after retention deletion",
+        deps.remoteDiskHome.remove(removedHomeKey),
+      );
+    }
+    getLogger().info("home.retention.deleted", { "computer.id": computerId });
+  }
 }
 
 function addDays(date: Date, days: number) {

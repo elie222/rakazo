@@ -239,9 +239,14 @@ export class RemoteDiskSandbox implements SandboxProvider {
 
     // Only fall back to the archive path on fresh VMs or computers without an attached disk: a
     // resumed VM whose home already lives on the remote disk must not boot into an empty local dir.
-    await this.mountDisk(computer, existing?.diskId, context, {
+    const mounted = await this.mountDisk(computer, existing?.diskId, context, {
       allowFallback: computer.fresh === true || !existing,
     });
+    // Re-run inner.prepare after mounting so provider workspace setup (e.g. CreateOS browser
+    // profile directories and desktop ownership) applies on top of the mounted filesystem.
+    if (mounted) {
+      await this.inner.prepare(computer, context);
+    }
   }
 
   execute(
@@ -386,6 +391,18 @@ export class RemoteDiskSandbox implements SandboxProvider {
     try {
       await this.inner.stop(computer, context, options);
     } catch (error) {
+      // If the sandbox is already gone at the provider, still revoke its captured mount token.
+      if (inGuest && tokenToRevoke && isSandboxGoneError(error)) {
+        await bestEffort(
+          "revoke remote disk mount token for gone sandbox on stop",
+          this.home.revokeActiveMountToken(
+            computer.botId,
+            { ...context, signal: AbortSignal.timeout(CLEANUP_TIMEOUT_MS) },
+            tokenToRevoke,
+          ),
+        );
+        throw error;
+      }
       // If the provider refused stop while the VM stays running, restore the mount so later
       // commands never observe an unmounted underlying workspace.
       if (unmounted && record) {
@@ -457,6 +474,17 @@ export class RemoteDiskSandbox implements SandboxProvider {
         ? this.inner.destroy(computer, context, options)
         : this.inner.destroy(computer, context));
     } catch (error) {
+      if (inGuest && tokenToRevoke && isSandboxGoneError(error)) {
+        await bestEffort(
+          "revoke remote disk mount token for gone sandbox on destroy",
+          this.home.revokeActiveMountToken(
+            computer.botId,
+            { ...context, signal: AbortSignal.timeout(CLEANUP_TIMEOUT_MS) },
+            tokenToRevoke,
+          ),
+        );
+        throw error;
+      }
       if (unmounted && record && !isSandboxGoneError(error)) {
         await bestEffort(
           "remount remote disk after refused destroy",
@@ -488,7 +516,7 @@ export class RemoteDiskSandbox implements SandboxProvider {
     knownDiskId: string | undefined,
     context: AdapterContext,
     options: { allowFallback: boolean },
-  ): Promise<void> {
+  ): Promise<boolean> {
     // Verify FUSE and CLI availability before creating a disk or minting a mount token.
     // On images without the CLI or /dev/fuse, fall back to the object-API tar path cleanly.
     const preflight = await this.runScript(
@@ -506,7 +534,7 @@ export class RemoteDiskSandbox implements SandboxProvider {
           sandboxKind: computer.kind,
           reason: preflight.stderr.trim() || `exit ${preflight.exitCode}`,
         });
-        return;
+        return false;
       }
       throw new Error(
         preflight.stderr.trim() || `remote disk preflight failed (exit ${preflight.exitCode})`,
@@ -533,6 +561,7 @@ export class RemoteDiskSandbox implements SandboxProvider {
           result.stderr.trim() || `remote disk mount failed (exit ${result.exitCode})`,
         );
       }
+      return true;
     } catch (error) {
       await bestEffort(
         "revoke remote disk mount token after failed mount",
