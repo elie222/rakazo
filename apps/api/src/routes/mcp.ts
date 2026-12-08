@@ -15,6 +15,7 @@ import type { Prisma } from "@rakazo/db";
 import {
   AVAILABILITY_SELECT,
   allowConnectedTool,
+  allowSignedInMcpServer,
   assertMcpServerAllowed,
   assertNameFreeWhereAvailable,
   assertOwnsSpacesAllowing,
@@ -923,7 +924,7 @@ export function mcpRoutes(ctx: RouterContext) {
             ...input,
             spaceId: context.actor.spaceId,
             userId: context.actor.userId,
-            allowServer: (id) => assertMcpServerAllowed(deps.prisma, context.actor, id),
+            allowServer: (id) => allowSignedInMcpServer(deps.prisma, context.actor, id),
           });
           // A dismissed, deleted or inaccessible card no longer authorizes an assignment.
           // A retry after any other failure finds the server connected and can approve again.

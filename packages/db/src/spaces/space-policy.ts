@@ -250,6 +250,21 @@ export async function assertMcpServerAllowed(
   if (server) await assertToolAllowed(db, ref, mcpServerToolKeys(server));
 }
 
+/** A sign-in to an existing server allows it as connecting one does: an owner's adds it. */
+export async function allowSignedInMcpServer(
+  prisma: PrismaClient,
+  ref: SpaceRef,
+  serverId: string,
+): Promise<void> {
+  await prisma.$transaction(async (tx) => {
+    const server = await tx.mcpServer.findUnique({
+      where: { id: serverId },
+      select: { id: true, installId: true },
+    });
+    if (server) await allowConnectedTool(tx, ref, mcpServerToolKeys(server));
+  });
+}
+
 /**
  * Allows a tool a Space owner connects while the Space limits tools, so their own bots get it,
  * and refuses anyone else. Run it in the transaction that records the connection, which it holds

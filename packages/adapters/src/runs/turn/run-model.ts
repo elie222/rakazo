@@ -754,8 +754,9 @@ export async function resolveRunModel(
         modelId: locked.modelId,
         modelCredentialId: null,
         thinkingLevel:
-          saved?.modelProvider === locked.provider && saved.modelId === locked.modelId
-            ? saved.thinkingLevel
+          !saved?.modelProvider ||
+          (saved.modelProvider === locked.provider && saved.modelId === locked.modelId)
+            ? (saved?.thinkingLevel ?? null)
             : null,
       }
     : saved;
