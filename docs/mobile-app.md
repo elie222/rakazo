@@ -20,10 +20,10 @@ To connect to the desktop app's **This computer** server, turn on **Phone access
 **Use a custom server → Pair with computer**; see
 [Desktop "This computer" servers](./self-host-clients.md#desktop-this-computer-servers).
 
-Custom servers you switch to or away from are listed on that screen, so you can switch back with
-one tap (the five most recent are kept, counting the one in use; press and hold one to remove it). The app is signed in to one server at a
-time: to use another, sign out, open the server screen from the sign-in screen and pick it, then
-sign in there. Changing the server signs the device out of the previous one, as described in
+Custom servers you switch to or away from are listed on that screen (the five most recent are kept,
+counting the one in use; press and hold one to remove it). Mobile keeps each server's sign-in on
+the device, and you can stay signed in to multiple accounts and switch between accounts and saved
+servers from the inbox title menu or Settings. See
 [Apps and clients](./self-host-clients.md#connect-mobile-clients).
 
 ## What you can do
@@ -35,6 +35,9 @@ sign in there. Changing the server signs the device out of the previous one, as 
 - Take control of a bot's computer, with an on-screen keyboard.
 - Call a bot, or answer when a bot calls you. See [Voice and calls](./voice-and-calls.md).
 - Connect apps, manage skills, models, voice, approvals, chat apps and your vault from Settings.
+- Export a bot or group chat as a Markdown file from the bot's profile or group settings.
+- On Android, turn on **Let bots read app usage** under **This phone** in Settings to ask a bot how
+  much time you spent in an app today.
 
 The first time you send something, the app asks permission to share it with the AI services your
 server uses. Review or withdraw it later in **AI data sharing** in Settings.
@@ -68,6 +71,9 @@ On iPhone, Rakazo adds actions to Shortcuts, Siri and the Action button:
 - **Record Message**: talk, then pause or press again to send it to the bot whose chat you opened last.
   Progress shows in the Dynamic Island and on the Lock Screen.
 - **Open Bot**, **Start Voice Chat** and **Run Routine**.
+
+On Apple Watch, you can speak to a bot from any chat, and the **Talk to Bot** shortcut can be
+assigned to the Action button on Apple Watch Ultra.
 
 ## Share to a bot
 
