@@ -248,6 +248,7 @@ describe("spawned bot archival", () => {
       $transaction: vi.fn(async (callback: (tx: unknown) => Promise<void>) =>
         callback({
           ...noGroupMemberships(),
+          spacePolicy: { findUnique: vi.fn().mockResolvedValue(null) },
           run: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
           task: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
           routine: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
@@ -396,15 +397,18 @@ describe("spawned bot archival", () => {
       const findRuns = vi.fn().mockResolvedValue([]);
       const botUpdate = vi.fn().mockResolvedValue({});
       const spaceMember = { findUnique: vi.fn().mockResolvedValue({ role: options.role }) };
+      const spacePolicy = { findUnique: vi.fn().mockResolvedValue(null) };
       const prisma = {
         bot: { findMany: vi.fn().mockResolvedValue([bot]) },
         spaceMember,
+        spacePolicy,
         computer: { findUnique: vi.fn().mockResolvedValue(null) },
         run: { findMany: findRuns },
         routine: { findMany: vi.fn().mockResolvedValue([]) },
         $transaction: vi.fn(async (callback: (tx: unknown) => Promise<unknown>) =>
           callback({
             spaceMember,
+            spacePolicy,
             run: { updateManyAndReturn: vi.fn().mockResolvedValue([]) },
             routine: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
             computerExecutionLease: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },

@@ -156,7 +156,13 @@ afterEach(async () => {
 // A Space without limits, and the account settings every other read is answered with.
 function answer(path: string) {
   return path === "spacePolicy/get"
-    ? { model: null, membersCreateBots: true, allowedTools: null, canEdit: false }
+    ? {
+        model: null,
+        membersCreateBots: true,
+        membersChangeBots: true,
+        allowedTools: null,
+        canEdit: false,
+      }
     : { botAvatarSet: "organic" };
 }
 

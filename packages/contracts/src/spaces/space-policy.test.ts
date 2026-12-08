@@ -42,6 +42,7 @@ describe("member limits", () => {
   const strict = {
     model: { provider: "openrouter", modelId: "model-a" },
     membersCreateBots: false,
+    membersChangeBots: true,
     allowedTools: [],
   };
 

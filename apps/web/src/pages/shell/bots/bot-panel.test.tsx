@@ -36,6 +36,7 @@ vi.mock("../../../lib/query/rpc", () => {
       get: vi.fn(async () => ({
         model: null,
         membersCreateBots: true,
+        membersChangeBots: true,
         allowedTools: null,
         canEdit: true,
       })),

@@ -78,6 +78,13 @@ export function SpacePolicySettings({ spaceId }: { spaceId: string }) {
         onCheckedChange={(on) => save.run(settings.change({ membersCreateBots: on }))}
       />
       <SettingsSwitchRow
+        label={t`Members can change each other's bots`}
+        data-testid="space-policy-bot-changes"
+        checked={policy.membersChangeBots}
+        disabled={disabled}
+        onCheckedChange={(on) => save.run(settings.change({ membersChangeBots: on }))}
+      />
+      <SettingsSwitchRow
         label={t`Limit tools`}
         data-testid="space-policy-tools"
         checked={policy.allowedTools !== null}

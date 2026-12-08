@@ -1137,9 +1137,9 @@ export function actorOf(run: FleetRun): Actor {
   return { spaceId: run.spaceId, userId: run.userId, email: "", isDeploymentOwner: false };
 }
 
-/** The private-bot manager rule as a tool refusal: only its creator or a Space owner changes it. */
+/** Who may change a bot, as a tool refusal: see `canChangeBot`. */
 export async function unmanagedBotRefusal(
-  prisma: Pick<PrismaClient, "spaceMember">,
+  prisma: Pick<PrismaClient, "spaceMember" | "spacePolicy">,
   run: FleetRun,
   bot: { userId: string; conversationMode?: string | null },
 ): Promise<{ error: string } | undefined> {

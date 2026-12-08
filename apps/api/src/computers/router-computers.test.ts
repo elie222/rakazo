@@ -1069,13 +1069,15 @@ describe("bot restore computer quota", () => {
       count: vi.fn(async (args: { where: { id?: string } }) => (args.where.id ? 0 : inUse)),
     };
     const $queryRaw = vi.fn(async () => [{ lock: "1" }]);
+    const spacePolicy = { findUnique: vi.fn(async () => null) };
     const prisma = {
       bot: botApi,
       computer,
+      spacePolicy,
       routine: { findMany: vi.fn(async () => []) },
       $queryRaw,
       $transaction: vi.fn(async (callback: (tx: unknown) => Promise<unknown>) =>
-        callback({ $queryRaw, computer, bot: botApi }),
+        callback({ $queryRaw, computer, spacePolicy, bot: botApi }),
       ),
     };
     const handler = new RPCHandler(

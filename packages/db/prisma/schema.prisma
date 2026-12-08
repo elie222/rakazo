@@ -1052,6 +1052,8 @@ model SpacePolicy {
   modelProvider     String?
   modelId           String?
   membersCreateBots Boolean  @default(true)
+  /// When false, only a bot's creator or a Space owner changes it.
+  membersChangeBots Boolean  @default(true)
   /// When set, runs use only the tools in `allowedTools` and members connect nothing else.
   restrictTools     Boolean  @default(false)
   /// `app:<slug>`, `mcp:<server id>` or `capability:<install id>`.

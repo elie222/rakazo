@@ -136,9 +136,20 @@ describe("archive_bot", () => {
 });
 
 describe("update_bot", () => {
-  function update(options: { userId: string; role: string; conversationMode: string }) {
+  function update(options: {
+    userId: string;
+    role: string;
+    conversationMode: string;
+    membersChangeBots?: boolean;
+  }) {
+    const policy = { membersChangeBots: options.membersChangeBots ?? true };
     const ctx = {
-      deps: { prisma: { spaceMember: { findUnique: async () => ({ role: options.role }) } } },
+      deps: {
+        prisma: {
+          spaceMember: { findUnique: async () => ({ role: options.role }) },
+          spacePolicy: { findUnique: async () => policy },
+        },
+      },
       run: { id: "run-1", userId: options.userId, spaceId: "space-1", botId: "bot-1" },
       bot: {
         id: "bot-1",
@@ -168,6 +179,16 @@ describe("update_bot", () => {
       update({ userId: "member-1", role: "member", conversationMode: "private" }),
     ).resolves.toEqual({
       error: "Only this bot's creator or a Space owner can change this bot's settings.",
+    });
+  });
+
+  it("holds a shared bot to the same rule once the Space keeps members to their own bots", async () => {
+    const shared = { userId: "member-1", conversationMode: "shared", membersChangeBots: false };
+    await expect(update({ ...shared, role: "member" })).resolves.toEqual({
+      error: "Only this bot's creator or a Space owner can change this bot's settings.",
+    });
+    await expect(update({ ...shared, role: "owner" })).resolves.toEqual({
+      error: "Change another bot's instructions with set_child_instructions.",
     });
   });
 

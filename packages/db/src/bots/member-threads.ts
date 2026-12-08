@@ -3,6 +3,7 @@ import { ClientError, WAITING_ON_USER_RUN_STATUSES, WORKING_RUN_STATUSES } from 
 import type { Prisma, PrismaClient } from "../database/client.js";
 import { IsolationError } from "../database/scope.js";
 import { isSpaceOwner } from "../spaces/space-members.js";
+import { readSpacePolicy } from "../spaces/space-policy.js";
 import { ChatMovedError } from "../threads/messages.js";
 
 type ThreadClient = Pick<PrismaClient, "thread">;
@@ -173,17 +174,29 @@ async function assertCanChangeConversationMode(
 }
 
 /**
- * A private bot's instructions and settings shape every member's private chats, so only its
- * creator or a Space owner changes them; anyone in the Space still changes a shared bot.
+ * Who may change a bot's instructions and settings: its creator and a Space owner always. Anyone
+ * else in the Space changes a shared bot unless its policy keeps members to their own bots, and
+ * never a private one, whose setup shapes every member's private chats.
  */
+export async function canChangeBot(
+  prisma: Pick<PrismaClient, "spaceMember" | "spacePolicy">,
+  actor: Pick<Actor, "spaceId" | "userId">,
+  bot: { userId: string; conversationMode?: string | null },
+): Promise<boolean> {
+  if (bot.userId === actor.userId) return true;
+  const open =
+    !isPrivateBot(bot) && (await readSpacePolicy(prisma, actor.spaceId)).membersChangeBots;
+  return open || isSpaceOwner(prisma, actor);
+}
+
 export async function assertCanChangeBot(
-  prisma: Pick<PrismaClient, "spaceMember">,
+  prisma: Pick<PrismaClient, "spaceMember" | "spacePolicy">,
   actor: Pick<Actor, "spaceId" | "userId">,
   bot: { userId: string; conversationMode?: string | null },
   { modeChange = false }: { modeChange?: boolean } = {},
 ): Promise<void> {
   if (modeChange) return assertCanChangeConversationMode(prisma, actor, bot);
-  if (isPrivateBot(bot) && !(await canManageBotConversationMode(prisma, actor, bot)))
+  if (!(await canChangeBot(prisma, actor, bot)))
     throw new ClientError(
       "FORBIDDEN",
       "Only this bot's creator or a Space owner can change this bot's settings.",

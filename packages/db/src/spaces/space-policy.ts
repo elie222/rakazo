@@ -54,6 +54,7 @@ export async function readSpacePolicy(db: PolicyDb, spaceId: string): Promise<Sp
         ? { provider: row.modelProvider, modelId: row.modelId }
         : null,
     membersCreateBots: row.membersCreateBots,
+    membersChangeBots: row.membersChangeBots,
     allowedTools: row.restrictTools ? row.allowedTools : null,
   };
 }
@@ -172,6 +173,7 @@ export async function saveSpacePolicy(
         modelProvider: next.model?.provider ?? null,
         modelId: next.model?.modelId ?? null,
         membersCreateBots: next.membersCreateBots,
+        membersChangeBots: next.membersChangeBots,
         restrictTools: next.allowedTools !== null,
         allowedTools: next.allowedTools ?? [],
       };
@@ -190,6 +192,7 @@ export async function saveSpacePolicy(
         modelProvider: next.model?.provider ?? null,
         modelId: next.model?.modelId ?? null,
         membersCreateBots: next.membersCreateBots,
+        membersChangeBots: next.membersChangeBots,
         toolsRestricted: next.allowedTools !== null,
         allowedToolCount: next.allowedTools?.length ?? null,
       },

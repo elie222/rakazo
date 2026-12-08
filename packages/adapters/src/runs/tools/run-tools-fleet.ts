@@ -1,12 +1,12 @@
 import { BotSettingsValuesSchema } from "@rakazo/contracts";
 import {
   appendEventInTransaction,
+  canChangeBot,
   canManageBotConversationMode,
   commitBotUpdate,
   createSpaceForMember,
   InstructionConflictError,
   InvalidSpaceNameError,
-  isPrivateBot,
   isRecordNotFound,
   recordAuditEvent,
   runAsSystem,
@@ -283,16 +283,14 @@ export const fleetTools: ToolHandlers = {
     const { deps, run, bot, thread, context } = ctx;
     const { args } = call;
     // A private bot's instructions and settings reach every member: only its creator or a Space
-    // owner changes them, from a private chat or a group chat alike.
+    // owner changes them, from a private chat or a group chat alike. A Space's policy can hold a
+    // shared bot to the same.
     const member = ctx.privateMemberUserId;
-    if (
-      (member || isPrivateBot(bot)) &&
-      !(await canManageBotConversationMode(
-        deps.prisma,
-        { spaceId: run.spaceId, userId: member ?? run.userId },
-        bot,
-      ))
-    )
+    const actor = { spaceId: run.spaceId, userId: member ?? run.userId };
+    const allowed = member
+      ? canManageBotConversationMode(deps.prisma, actor, bot)
+      : canChangeBot(deps.prisma, actor, bot);
+    if (!(await allowed))
       return call.finish({
         error: member
           ? "Only this bot's creator or a Space owner can change it from a private chat."

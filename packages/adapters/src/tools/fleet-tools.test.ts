@@ -111,6 +111,7 @@ function fakeFleet(input: {
               modelProvider: input.lockedModel.provider,
               modelId: input.lockedModel.modelId,
               membersCreateBots: true,
+              membersChangeBots: true,
               restrictTools: false,
               allowedTools: [],
             }

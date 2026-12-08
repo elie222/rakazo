@@ -1054,6 +1054,7 @@ describe("connections.complete", () => {
       modelProvider: null,
       modelId: null,
       membersCreateBots: true,
+      membersChangeBots: true,
       restrictTools: true,
       allowedTools: [],
     });
