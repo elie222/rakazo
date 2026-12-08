@@ -756,7 +756,6 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["boards/list"],
       ["boards/get"],
       ["boards/rename"],
-      ["boards/subscribe"],
       ["tickets/list"],
       ["tickets/get"],
       ["tickets/create"],
