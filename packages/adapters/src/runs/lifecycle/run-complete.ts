@@ -253,7 +253,7 @@ export async function completeRun(ctx: RunContext) {
   // The run is already finalized, so any flush error or abort here must not fail it.
   // Keep renewing the computer execution lease while a slow checkpoint runs.
   ctx.state.terminalCheckpointComplete = true;
-  const computerLease = ctx.state.computerLease;
+  const computerLease = ctx.computer.lease;
   const leaseRenewal = computerLease
     ? setInterval(() => {
         void bestEffort(
