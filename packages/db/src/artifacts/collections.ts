@@ -378,7 +378,7 @@ export async function updateCollection(
   input: UpdateCollectionInput,
   events?: ThreadEvents,
 ): Promise<Collection> {
-  await requireVisibleCollection(prisma, actor, input.collectionId);
+  await requireVisibleCollection(prisma, actor, input.collectionId, { forWrite: true });
   const row = await prisma.collection.update({
     where: { id: input.collectionId },
     data: {
@@ -405,7 +405,10 @@ export async function archiveCollection(
   archived = true,
   events?: ThreadEvents,
 ): Promise<Collection> {
-  await requireVisibleCollection(prisma, actor, collectionId);
+  await requireVisibleCollection(prisma, actor, collectionId, {
+    allowArchived: true,
+    forWrite: true,
+  });
   const row = await prisma.collection.update({
     where: { id: collectionId },
     data: { archivedAt: archived ? new Date() : null },
@@ -801,7 +804,7 @@ export async function archiveCollectionRecord(
   archived = true,
   events?: ThreadEvents,
 ): Promise<CollectionRecord> {
-  await requireVisibleCollection(prisma, actor, collectionId);
+  await requireVisibleCollection(prisma, actor, collectionId, { forWrite: true });
   const existing = await prisma.collectionRecord.findFirst({
     where: { id: recordId, spaceId: actor.spaceId, collectionId },
     select: { id: true },
