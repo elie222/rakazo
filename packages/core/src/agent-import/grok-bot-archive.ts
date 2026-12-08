@@ -56,7 +56,7 @@ const SYSTEM_DOT_SEGMENTS = new Set([
 ]);
 
 const CREDENTIAL_BASENAME =
-  /^(?:\.env(?:\..+)?|.*\.env|(?:auth|credentials?|secrets?|tokens?|api[-_]?keys?)\.(?:json|ya?ml|toml|txt|ini|cfg|conf|env)|service[-_]?account.*\.json|application_default_credentials\.json|id_(?:rsa|ed25519|ecdsa|dsa)(?:\.pub)?|\.(?:npmrc|netrc|pypirc|pgpass|htpasswd|dockercfg|git-credentials))$/i;
+  /^(?:\.env(?:\..+)?|.*\.env|(?:auth(?:[-_]?profiles?)?|credentials?|secrets?|tokens?|api[-_]?keys?)\.(?:json|ya?ml|toml|txt|ini|cfg|conf|env)|service[-_]?account.*\.json|application_default_credentials\.json|id_(?:rsa|ed25519|ecdsa|dsa)(?:\.pub)?|\.(?:npmrc|netrc|pypirc|pgpass|htpasswd|dockercfg|git-credentials))$/i;
 
 const CREDENTIAL_EXTENSION = /\.(?:pem|key|p12|pfx|jks|keystore|kdbx|ovpn|crt|cer|der)$/i;
 
@@ -234,7 +234,7 @@ export function readGrokBotArchive(
     }
   });
   const matchBotFolder = (folder: string): number | undefined =>
-    botByExportId.get(folder) ?? botBySlug.get(folder.toLowerCase());
+    exportIdCounts.has(folder) ? botByExportId.get(folder) : botBySlug.get(folder.toLowerCase());
 
   const resolvedPerBot = bots.map(() => new Map<string, GrokBotWorkspaceFile>());
   const workspaceBytesPerBot = bots.map(() => 0);

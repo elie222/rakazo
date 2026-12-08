@@ -112,7 +112,10 @@ export default function AgentImportScreen() {
     if (grokGroups.length === 0) return [];
     const available = new Map<string, { id: string; name: string }>();
     for (const row of botRows) {
-      if (createdBots.has(row.id) || !unpickedBots.has(row.id)) {
+      if (
+        createdBots.has(row.id) ||
+        (!unpickedBots.has(row.id) && isWithinGrokExportLimit(row.content))
+      ) {
         available.set(row.id, { id: row.id, name: row.name });
       }
     }

@@ -298,7 +298,7 @@ function readGroup(group: Json): GrokBotGroup | null {
     const ref = isRecord(entry)
       ? first(entry.export_id, entry.exportId, entry.bot_id, entry.botId, entry.id, entry.name)
       : text(entry);
-    const cleaned = oneLine(ref);
+    const cleaned = ref.trim();
     if (!cleaned || seen.has(cleaned)) continue;
     seen.add(cleaned);
     members.push(cleaned);
