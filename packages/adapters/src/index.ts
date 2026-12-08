@@ -37,7 +37,11 @@ export {
   createApnsActivityProvider,
   createApnsVoipProvider,
 } from "./calls/apns-voip-config.js";
-export { loadUserIncomingCalls, settleCallRequest } from "./calls/call-request.js";
+export {
+  incomingCallThreadWhere,
+  loadUserIncomingCalls,
+  settleCallRequest,
+} from "./calls/call-request.js";
 export * from "./cloud-agents/cloud-agent-emulator.js";
 export * from "./cloud-agents/cloud-agent-factory.js";
 export * from "./cloud-agents/cloud-agent-poll.js";
@@ -63,6 +67,7 @@ export * from "./computers/host/user-device-emulator.js";
 export * from "./computers/host/user-device-gateway.js";
 export * from "./computers/host/user-device-protocol.js";
 export * from "./computers/machine-cleanup.js";
+export * from "./computers/member-computers.js";
 export * from "./computers/sandbox/agent-environment.js";
 export { formatAgentEnvironmentInstruction } from "./computers/sandbox/agent-environment.prompt.js";
 export * from "./computers/sandbox/configured-sandbox.js";
@@ -138,6 +143,10 @@ export { readAgentMemory } from "./memory/memory-context.js";
 export { agentMemoryMaxBytes, buildAgentMemoryPrompt } from "./memory/memory-context.prompt.js";
 export { latestEndedDate } from "./memory/memory-expiry.js";
 export * from "./memory/memory-provider-factory.js";
+export {
+  MemorySuggestionReviewedError,
+  reviewMemorySuggestion,
+} from "./memory/memory-suggestions.js";
 export * from "./messaging/bot-messages.js";
 export * from "./messaging/chat-sdk-surface.js";
 export * from "./messaging/deployment-messaging-settings.js";
@@ -254,7 +263,7 @@ export {
 } from "./routines/routine-end.js";
 export * from "./routines/routine-notice.js";
 export * from "./routines/routine-owner-computer.js";
-export { routineGroupThreadId } from "./routines/routine-thread.js";
+export { routineGroupThreadId, routineHomeThreadId } from "./routines/routine-thread.js";
 export * from "./routines/routine-triggers.js";
 export * from "./routines/routine-watch.js";
 export * from "./routines/strategic-initiative.js";
@@ -269,7 +278,7 @@ export * from "./runs/assembly/run-runtime.js";
 export { createRunTrustLoaders } from "./runs/assembly/run-trust.js";
 export * from "./runs/executor/executor.js";
 export * from "./runs/labs-env.js";
-export { notifyMemberMessage } from "./runs/lifecycle/run-notifications.js";
+export { notifyMemberMessage, notifyMemorySuggestion } from "./runs/lifecycle/run-notifications.js";
 export { loadRunOrigin } from "./runs/lifecycle/run-origin.js";
 export * from "./runs/lifecycle/work-activity.js";
 export * from "./runs/wakeups/background-job-handlers.js";
@@ -371,6 +380,7 @@ export * from "./tasks/task-catalog.js";
 export { TASK_CATALOG_GUIDANCE } from "./tasks/task-catalog.prompt.js";
 export * from "./tasks/ticket-changes.js";
 export * from "./tasks/ticket-tools.js";
+export * from "./threads/linked-chat-thread.js";
 export * from "./tools/builtin.tool-definition.js";
 export * from "./tools/builtin-skills.prompt.js";
 export * from "./tools/builtin-tool-bridge.js";

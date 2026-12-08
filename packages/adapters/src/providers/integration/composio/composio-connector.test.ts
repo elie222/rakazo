@@ -344,6 +344,16 @@ describe("composio tool mapping", () => {
     expect(tools[2]?.batch).toBeUndefined();
   });
 
+  it("marks schema-lookup session tools as toolDiscovery", () => {
+    const tools = asConnectorTools([
+      { slug: "COMPOSIO_SEARCH_TOOLS" },
+      { type: "function", function: { name: "COMPOSIO_GET_TOOL_SCHEMAS" } },
+      { slug: "COMPOSIO_MULTI_EXECUTE_TOOL" },
+      { slug: "GMAIL_FETCH_EMAILS" },
+    ]);
+    expect(tools.map((tool) => tool.toolDiscovery)).toEqual([true, true, undefined, undefined]);
+  });
+
   it("retains provider route metadata independently of the tool name", async () => {
     const destination = new DestinationEmulator();
     const events: ConnectorEvent[] = [];

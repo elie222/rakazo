@@ -140,7 +140,7 @@ const QUIESCE_WORKSPACE_BROWSERS_AND_UNMOUNT = [
       portStart: 6100,
     }).replaceAll(shellQuote(PROFILES_PLACEHOLDER), '"$workspace/.browser-profiles"'),
   )} >/dev/null 2>&1 || true`,
-  `if command -v python3 >/dev/null 2>&1; then python3 -c ${shellQuote(RELEASE_WORKSPACE_HOLDERS_PY)} "$workspace" >/dev/null 2>&1 || true; fi`,
+  `if command -v python3 >/dev/null 2>&1; then python3 -I -c ${shellQuote(RELEASE_WORKSPACE_HOLDERS_PY)} "$workspace" >/dev/null 2>&1 || true; fi`,
   'exec bash -eu -c "$script" bash "$workspace"',
 ].join("\n");
 

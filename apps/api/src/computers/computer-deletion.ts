@@ -10,6 +10,7 @@ export const DELETABLE_COMPUTER_SELECT = {
   kind: true,
   providerRef: true,
   bots: { select: { id: true } },
+  memberBotId: true,
 } as const;
 
 /**
@@ -26,11 +27,13 @@ export async function deleteUnusedComputer(
     kind: string;
     providerRef: string | null;
     bots: { id: string }[];
+    /** A member's own computer for a private bot, which that bot still uses. */
+    memberBotId: string | null;
   },
   context: AdapterContext,
   lease?: Pick<HeldLease, "key" | "fence">,
 ): Promise<boolean> {
-  if (computer.bots.length) return false;
+  if (computer.bots.length || computer.memberBotId) return false;
   if (computer.providerRef)
     await deps.sandbox.destroy(toComputerRef(computer), context, { discardUnsaved: true });
   // An interrupted stop can leave a run open on a computer that no longer has a sandbox.
@@ -40,7 +43,12 @@ export async function deleteUnusedComputer(
   const deleted = await deps.prisma.$transaction(async (tx) => {
     if (lease) await assertLeaseHeld(tx, lease);
     return tx.computer.deleteMany({
-      where: { id: computer.id, providerRef: computer.providerRef, bots: { none: {} } },
+      where: {
+        id: computer.id,
+        providerRef: computer.providerRef,
+        bots: { none: {} },
+        memberBotId: null,
+      },
     });
   });
   return deleted.count === 1;

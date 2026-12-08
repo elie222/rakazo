@@ -345,6 +345,7 @@ function fixture(runId = "run-1") {
         defaultModelId: choice.modelId,
       })),
     },
+    spacePolicy: { findUnique: async () => null },
     taughtSkill: { findMany: vi.fn(async () => []), findFirst: vi.fn(async () => null) },
     computer: {
       findUnique: vi.fn(async () => null),

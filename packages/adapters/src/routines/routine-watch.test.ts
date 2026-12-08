@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { encodeLoginSecret, RoutineWatchSchema } from "@rakazo/contracts";
-import { installAuditEventStore } from "@rakazo/db";
+import { installAuditEventStore, PRIVATE_CHAT_COMPUTER_OFF } from "@rakazo/db";
 import * as Logging from "@rakazo/logging";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ComputerBusyError, provisionComputer } from "../computers/computer-lifecycle.js";
@@ -243,6 +243,7 @@ describe("tickRoutineWatch", () => {
         routine: { updateMany },
         space: { findFirst: vi.fn(async () => null) },
         connection: { findMany: vi.fn(async () => []) },
+        spacePolicy: { findUnique: async () => null },
         spaceSettingOverride: { findUnique: vi.fn(async () => null) },
         actionApprovalRule: { findMany: vi.fn(async () => []) },
         userActionApprovalRule: { findMany: vi.fn(async () => []) },
@@ -364,6 +365,26 @@ describe("tickRoutineWatch", () => {
             detail: "The saved MCP event cursor is invalid.",
           },
         },
+      }),
+    );
+  });
+
+  it("pauses a command watch in a private chat without starting the shared computer", async () => {
+    const { deps, routine, updateMany } = setup({}, { kind: "command", command: "ls" });
+    const tick = await tickRoutineWatch(
+      deps,
+      routine,
+      { ...target, sharedComputerOff: true },
+      scheduledAt,
+    );
+    expect(tick).toEqual({ run: false });
+    expect(deps.prisma.bot.findUnique).not.toHaveBeenCalled();
+    expect(updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          active: false,
+          watchState: expect.objectContaining({ detail: PRIVATE_CHAT_COMPUTER_OFF }),
+        }),
       }),
     );
   });
@@ -673,6 +694,28 @@ describe("tickRoutineWatch", () => {
     },
   );
 
+  it("checks a private chat's watch on that member's own computer", async () => {
+    const { deps, routine } = setup({});
+    routine.watch = { kind: "files", paths: ["inbox"] } as unknown as typeof routine.watch;
+    const own = { id: "member-computer", scope: "member", kind: "vm" };
+    vi.mocked(deps.prisma.bot.findUnique).mockResolvedValue({
+      id: "bot-1",
+      spaceId: "space-1",
+      conversationMode: "private",
+      computer: { id: "computer-1", scope: "team", kind: "vm" },
+    } as never);
+    // The bot is still private and the member still in its Space.
+    vi.mocked(deps.prisma.$transaction).mockImplementation(async (fn) =>
+      (fn as (client: unknown) => unknown)({
+        $queryRaw: vi.fn(async () => [{ id: "bot-1" }]),
+        computer: { findUnique: vi.fn(async () => null), upsert: vi.fn(async () => own) },
+      }),
+    );
+    vi.mocked(provisionComputer).mockRejectedValueOnce(new ComputerBusyError());
+    await expect(checkRoutineWatch(deps, { ...routine, memberUserId: "user-2" })).rejects.toThrow();
+    expect(provisionComputer).toHaveBeenCalledWith(deps, "member-computer", expect.anything());
+  });
+
   it("applies approval rules to the real tool behind a lazy catalog call", async () => {
     const { deps, routine } = setup({ data: "ok" });
     vi.mocked(deps.connector!.discoverTools).mockResolvedValue([]);
@@ -846,6 +889,7 @@ describe("tool results", () => {
         prisma: {
           space: { findFirst: vi.fn(async () => null) },
           connection: { findMany: vi.fn(async () => []) },
+          spacePolicy: { findUnique: async () => null },
           spaceSettingOverride: { findUnique: vi.fn(async () => null) },
           actionApprovalRule: { findMany: vi.fn(async () => []) },
           userActionApprovalRule: { findMany: vi.fn(async () => []) },
@@ -2017,6 +2061,7 @@ describe("watch tool guard", () => {
       prisma: {
         space: { findFirst: vi.fn(async () => null) },
         connection: { findMany: vi.fn(async () => []) },
+        spacePolicy: { findUnique: async () => null },
         spaceSettingOverride: { findUnique: vi.fn(async () => null) },
         actionApprovalRule: { findMany: vi.fn(async () => []) },
         userActionApprovalRule: { findMany: vi.fn(async () => rules) },
@@ -2146,12 +2191,14 @@ it("loads authorized connection context for discovery, creation validation and c
     { name: "google_drive_list_files", readOnly: true, description: "List", inputSchema: {} },
   ]);
   const rules: unknown[] = [];
+  let policy: object | null = null;
   const execute = vi.fn(async function* () {
     yield { type: "result", data: [] };
   });
   const deps = {
     prisma: {
       space: { findFirst: vi.fn(async () => null) },
+      spacePolicy: { findUnique: async () => policy },
       connection: {
         findMany: vi.fn(async () => [
           connection,
@@ -2190,6 +2237,14 @@ it("loads authorized connection context for discovery, creation validation and c
   rules.push({ effect: "require_approval", matchKind: "connector", matchValue: "google_drive" });
   await expect(checkRoutineWatch(deps, routine)).rejects.toThrow("needs approval");
   expect(execute).toHaveBeenCalledOnce();
+
+  // An app the Space's owner hasn't allowed is out of the check, as it is out of runs.
+  rules.length = 0;
+  policy = { membersCreateBots: true, restrictTools: true, allowedTools: ["app:slack"] };
+  await checkRoutineWatch(deps, routine).catch(() => undefined);
+  expect(vi.mocked(deps.connector!.discoverTools).mock.lastCall?.[0]).toMatchObject({
+    connectedConnections: [],
+  });
 });
 
 describe("overlapping tracked identities", () => {

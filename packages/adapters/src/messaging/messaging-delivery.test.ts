@@ -31,6 +31,7 @@ import { slackOutbound } from "../providers/messaging/slack/slack-messaging.js";
 import { telegramOutbound } from "../providers/messaging/telegram/telegram-messaging.js";
 import { whatsappOutbound } from "../providers/messaging/whatsapp/whatsapp-messaging.js";
 import { userProgressClientNonce } from "../runs/lifecycle/user-progress.js";
+import { OwnerChatMovedError } from "../threads/linked-chat-thread.js";
 import { ChatSdkMessagingSurface, MessagingSendError } from "./chat-sdk-surface.js";
 import { InstalledMessagingSurface } from "./installed-messaging-surface.js";
 import { MessagingDelivery } from "./messaging-delivery.js";
@@ -2002,6 +2003,49 @@ describe("deliverRun to a group", () => {
     } finally {
       clock.mockRestore();
     }
+  });
+
+  it("gives a private peer bot the post in its linked owner's own chat as context, never the hidden shared one", async () => {
+    const t = setup();
+    Object.assign(t.world.bots.get("bot-2")!, { conversationMode: "private" });
+    Object.assign(t.world.threads.find((thread) => thread.id === "thread-2")!, {
+      bot: { conversationMode: "private" },
+    });
+    t.world.threads.push({
+      id: "member-2",
+      memberBotId: "bot-2",
+      memberUserId: "user-2",
+      userId: "user-2",
+      nextMessageSeq: 100,
+      nextEventSeq: 100,
+    } as unknown as (typeof t.world.threads)[number]);
+    Object.assign(t.prisma.thread, {
+      findMany: vi.fn(async ({ where }: { where: Record<string, unknown> }) =>
+        t.world.threads.filter((thread) => matches(thread, where)).map(copy),
+      ),
+    });
+    Object.assign(t.prisma, {
+      spaceMember: { findFirst: vi.fn(async () => ({ id: "member-row" })) },
+    });
+    // Mentioned or not: its answer would stay in that private chat, so nothing wakes.
+    groupRun(t.world, [text("m-1", "@Helper found it")]);
+    await t.delivery.deliverRun("run-1");
+
+    expect(t.events.sendUserMessage).not.toHaveBeenCalled();
+    expect(peerContext(t)).toEqual([]);
+    expect(t.world.messages.filter((message) => message.threadId === "member-2")).toEqual([
+      expect.objectContaining({ role: "user", clientNonce: "messaging-peer:m-1:bot-2" }),
+    ]);
+  });
+
+  it("fails a peer's copy of a group post when its chat moves again during the retry", async () => {
+    const t = setup();
+    // Every claim sees a private bot while every lookup still finds its shared chat.
+    Object.assign(t.world.bots.get("bot-2")!, { conversationMode: "private" });
+    groupRun(t.world, [text("m-1", "found it")]);
+
+    await expect(t.delivery.deliverRun("run-1")).rejects.toThrow(OwnerChatMovedError);
+    expect(peerContext(t)).toEqual([]);
   });
 
   it("keeps the source transport on peer context", async () => {

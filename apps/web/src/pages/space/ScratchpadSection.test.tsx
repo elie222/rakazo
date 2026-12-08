@@ -38,7 +38,7 @@ async function mount(root: Root, botId: string) {
   await act(async () =>
     root.render(
       <QueryClientProvider client={queryClient}>
-        <ScratchpadSection botId={botId} />
+        <ScratchpadSection botId={botId} conversationMode="shared" />
       </QueryClientProvider>,
     ),
   );
@@ -297,6 +297,7 @@ it.each(["remove", "complete"])("keeps the draft after the last item is %s", asy
     expect(rpcMock.scratchpad.create).toHaveBeenCalledWith({
       botId: "bot-fixture",
       title: added.title,
+      conversationMode: "shared",
     });
     expect(host.textContent).toContain(added.title);
   } finally {

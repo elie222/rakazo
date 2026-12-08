@@ -32,7 +32,6 @@ import { checkpointAnswerHistory } from "./checkpoint-answer-history.js";
 import { formatCurrentTimeInstruction, unknownTimeZoneInstruction } from "./current-time.prompt.js";
 import { loadReplyContext } from "./reply-context.js";
 import type {
-  ComputerInstructions,
   PreparedRunComputer,
   RunCapabilities,
   SelectedRunTools,
@@ -40,6 +39,7 @@ import type {
 } from "./run-assembly-capabilities.js";
 import type { ThreadHistory, TurnContext } from "./run-assembly-history.js";
 import type { ConnectedRun, RunRecords, SavedTurn } from "./run-assembly-records.js";
+import type { ComputerInstructions } from "./run-computer-instructions.js";
 import type { RunContext, RunState } from "./run-context.js";
 import {
   restoreTurnCheckpointEffects,
@@ -96,6 +96,7 @@ export async function createRunContext(
     historySearchBeforeSeq,
     nonOwnerChatRun,
     peerMessage,
+    privateMemberUserId,
     task,
     thread,
     conversationThread,
@@ -196,6 +197,7 @@ export async function createRunContext(
     attempt,
     bot,
     thread,
+    privateMemberUserId,
     task,
     context,
     abortController: runAbortController,
@@ -425,8 +427,14 @@ export async function buildTurnPrompt(
   }
   // Other members' account names are text the owner of a routine with their computer never approved.
   const sharedSpaceNote =
-    people && !ownerComputerRoutine
-      ? await loadSharedSpaceNote(deps.prisma, run.spaceId, run.userId)
+    (people || parts.records.privateMemberUserId) && !ownerComputerRoutine
+      ? await loadSharedSpaceNote(
+          deps.prisma,
+          run.spaceId,
+          parts.records.privateMemberUserId ?? run.userId,
+          Boolean(parts.records.privateMemberUserId),
+          !parts.records.computerOff,
+        )
       : undefined;
   const prompt = [
     replyContext,

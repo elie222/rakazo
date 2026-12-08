@@ -1,4 +1,5 @@
 import { SandboxFileTooLargeError } from "@rakazo/adapter-kit";
+import { computerServesBot } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { sandboxKindCapabilities } from "../../computers/sandbox/sandbox-kind-capabilities.js";
 import {
@@ -54,7 +55,7 @@ export async function readStoppedRunFile(ctx: RunContext, storedPath: string, ma
     restorePending: false,
     maintenanceId: null,
     controlLeaseId: null,
-    bots: { some: { id: bot.id, archivedAt: null } },
+    AND: [computerServesBot(bot.id)],
   };
   const suspended = await deps.prisma.computer.findFirst({
     where,
@@ -89,7 +90,7 @@ export async function readStoppedRunFile(ctx: RunContext, storedPath: string, ma
         where: { computerId: stored.id },
         select: { id: true },
       });
-      const botIds = computerBots.map((entry) => entry.id);
+      const botIds = [...new Set([bot.id, ...computerBots.map((entry) => entry.id)])];
       const [newerRun, newerTakeover] = await Promise.all([
         deps.prisma.run.findFirst({
           where: {

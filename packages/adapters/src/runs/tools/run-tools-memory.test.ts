@@ -3,6 +3,7 @@ import { HistoryReadInputSchema, HistorySearchInputSchema } from "@rakazo/contra
 import { describe, expect, it, vi } from "vitest";
 import { RememberInputSchema } from "../../tools/builtin-conversation.tool-definition.js";
 import { memoryTools, withoutBlankFields } from "./run-tools-memory.js";
+import { PRIVATE_BOT_MEMORY_REFUSAL } from "./run-tools-memory.prompt.js";
 
 describe("history tool arguments", () => {
   it("treats blank and null optional fields as not given", () => {
@@ -218,6 +219,68 @@ describe("remembering in another private memory document", () => {
   });
 });
 
+describe("remembering for a private bot outside a private chat", () => {
+  const remember = (runUserId: string, options: { role?: string; shared?: boolean } = {}) => {
+    const memory = {
+      read: vi.fn(async () => ({ documents: [{ path: "MEMORY.md", content: "", revision: 1 }] })),
+      commit: vi.fn(async () => ({})),
+    };
+    const ctx = {
+      runId: "run-1",
+      run: { spaceId: "space-1", userId: runUserId },
+      bot: { id: "bot-1", userId: "creator", conversationMode: "private" },
+      thread: { id: "group-thread" },
+      privateMemberUserId: null,
+      context: {},
+      deps: {
+        memory,
+        now: () => new Date("2026-03-05T12:00:00Z"),
+        prisma: {
+          user: { findUnique: async () => null },
+          spaceMember: {
+            findUnique: async () => (options.role ? { role: options.role } : null),
+          },
+        },
+      },
+    };
+    const result = memoryTools.remember!(
+      ctx as never,
+      {
+        args: {
+          ...(options.shared ? { shared: true } : {}),
+          operations: [{ action: "add", content: "Invoices go to Dana." }],
+        },
+        finish: (value: unknown) => value,
+      } as never,
+    );
+    return { memory, result };
+  };
+
+  it("refuses a group member who may not edit the bot's memory", async () => {
+    const { memory, result } = remember("member");
+    await expect(result).resolves.toEqual({ error: PRIVATE_BOT_MEMORY_REFUSAL });
+    expect(memory.commit).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { userId: "creator", role: undefined },
+    { userId: "owner", role: "owner" },
+  ])("saves to the bot's memory for $userId", async ({ userId, role }) => {
+    const { memory, result } = remember(userId, { role });
+    await expect(result).resolves.toEqual({ ok: true });
+    expect(memory.commit).toHaveBeenCalledWith(
+      expect.objectContaining({ scope: "bot", botId: "bot-1" }),
+      {},
+    );
+  });
+
+  it("still lets a member save to the Space's shared memory", async () => {
+    const { memory, result } = remember("member", { role: "member", shared: true });
+    await expect(result).resolves.toEqual({ ok: true });
+    expect(memory.commit).toHaveBeenCalledWith(expect.objectContaining({ scope: "user" }), {});
+  });
+});
+
 describe("remember arguments", () => {
   const issues = (operation: Record<string, unknown>) =>
     RememberInputSchema.safeParse({ operations: [operation] }).error?.issues.map((issue) => ({
@@ -268,5 +331,137 @@ describe("remember arguments", () => {
     );
     expect(result).toEqual({ error: `operations.0.content: ${replaceNeedsContent}` });
     expect(memory.read).not.toHaveBeenCalled();
+  });
+});
+
+describe("suggesting a team learning from a private chat", () => {
+  const suggest = (
+    content: unknown,
+    options: {
+      privateMemberUserId?: string | null;
+      pending?: Array<{ content: string }>;
+      secrets?: string[];
+    } = {},
+  ) => {
+    const create = vi.fn(async ({ data }: { data: { content: string } }) => ({
+      id: "suggestion-1",
+      ...data,
+    }));
+    const publishSpaceChange = vi.fn(async () => undefined);
+    const ctx = {
+      runId: "run-1",
+      bot: { id: "bot-1" },
+      thread: { id: "thread-1" },
+      run: { spaceId: "space-1" },
+      secrets: options.secrets ?? [],
+      privateMemberUserId:
+        options.privateMemberUserId === undefined ? "member-1" : options.privateMemberUserId,
+      deps: {
+        prisma: {
+          $transaction: async (work: (tx: unknown) => unknown) =>
+            work({
+              $queryRaw: vi.fn(async () => []),
+              memorySuggestion: { findMany: vi.fn(async () => options.pending ?? []), create },
+            }),
+        },
+        events: { publishSpaceChange },
+      },
+    };
+    const result = memoryTools.suggest_team_learning!(
+      ctx as never,
+      { args: { content }, finish: (value: unknown) => value } as never,
+    );
+    return { create, publishSpaceChange, result };
+  };
+
+  it("records a pending suggestion from the chat's member and its run", async () => {
+    const { create, publishSpaceChange, result } = suggest("  Deploys go out on Tuesdays. ");
+    expect(await result).toEqual({ ok: true, note: expect.stringContaining("Tell the member") });
+    expect(create).toHaveBeenCalledWith({
+      data: {
+        spaceId: "space-1",
+        botId: "bot-1",
+        proposerUserId: "member-1",
+        content: "Deploys go out on Tuesdays.",
+        sourceRunId: "run-1",
+        sourceThreadId: "thread-1",
+        status: "pending",
+      },
+      select: expect.any(Object),
+    });
+    expect(publishSpaceChange).toHaveBeenCalledWith("space-1", "memory");
+  });
+
+  it("refuses a draft carrying a protected value, before any reviewer sees it", async () => {
+    const { create, result } = suggest("The staging token is sk-fixture-secret-123.", {
+      secrets: ["sk-fixture-secret-123"],
+    });
+    expect(await result).toEqual({ error: expect.stringContaining("cannot contain credentials") });
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it("refuses outside a private chat, where remember already reaches the team", async () => {
+    const { create, result } = suggest("Deploys go out on Tuesdays.", {
+      privateMemberUserId: null,
+    });
+    expect(await result).toEqual({ error: expect.stringContaining("only for private chats") });
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it("does not record the same pending learning twice", async () => {
+    const { create, result } = suggest("Deploys go out on Tuesdays.", {
+      pending: [{ content: "Deploys go out on Tuesdays." }],
+    });
+    expect(await result).toEqual({ ok: true, note: expect.stringContaining("already waiting") });
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it("refuses once the member has many suggestions waiting", async () => {
+    const { create, result } = suggest("Deploys go out on Tuesdays.", {
+      pending: Array.from({ length: 10 }, (_, index) => ({ content: `Fact ${index}.` })),
+    });
+    expect(await result).toEqual({ error: expect.stringContaining("waiting for review") });
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it.each([[""], ["   "], [42], ["x".repeat(1_001)]])("refuses content %#", async (content) => {
+    const { create, result } = suggest(content);
+    expect(await result).toEqual({ error: expect.any(String) });
+    expect(create).not.toHaveBeenCalled();
+  });
+});
+
+describe("shared memory from a private chat", () => {
+  const remember = (role: "owner" | "member") => {
+    const commit = vi.fn();
+    const ctx = {
+      runId: "run-1",
+      bot: { id: "bot-1" },
+      thread: { id: "thread-1" },
+      run: { spaceId: "space-1", userId: "member-1" },
+      context: {},
+      privateMemberUserId: "member-1",
+      deps: {
+        prisma: {
+          user: { findUnique: vi.fn(async () => null) },
+          spaceMember: { findUnique: vi.fn(async () => ({ role })) },
+        },
+        memory: { read: vi.fn(async () => ({ documents: [] })), commit },
+      },
+    };
+    const result = memoryTools.remember!(
+      ctx as never,
+      {
+        args: { shared: true, operations: [{ action: "add", content: "Team fact." }] },
+        finish: (value: unknown) => value,
+      } as never,
+    );
+    return { commit, result };
+  };
+
+  it("points a member who is not an owner to a suggestion instead of writing", async () => {
+    const { commit, result } = remember("member");
+    expect(await result).toEqual({ error: expect.stringContaining("suggest_team_learning") });
+    expect(commit).not.toHaveBeenCalled();
   });
 });

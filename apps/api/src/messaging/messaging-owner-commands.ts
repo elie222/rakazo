@@ -1,5 +1,5 @@
 import type { MessagingInboundMessage } from "@rakazo/adapter-kit";
-import { ownerStopKey } from "@rakazo/adapters";
+import { linkedChatThread, ownerStopKey } from "@rakazo/adapters";
 import type { MessagingCommand } from "@rakazo/core";
 import type { Prisma } from "@rakazo/db";
 import {
@@ -7,6 +7,7 @@ import {
   crossSpaceCommunicationAllowed,
   normalizeMessagingLinkCode,
   redeemMessagingLinkCode,
+  sharedBotMessagingIdentity,
   THREAD_LOCK_TRANSACTION_OPTIONS,
 } from "@rakazo/db";
 import {
@@ -60,6 +61,8 @@ export async function tryRedeemLinkCode(
     },
   );
   if (!redeemed) return false;
+  // A real code that could not link now: a link attempt still, never an ordinary message.
+  if (redeemed === "refused") return true;
   await Promise.all([
     deps.delivery.send([{ identityId: redeemed.identityId }]),
     deps.events.publishSpaceChange?.(
@@ -80,10 +83,8 @@ export async function stopOwnerWork(
   identity: IdentityRow,
   event: MessagingInboundMessage,
 ): Promise<void> {
-  const thread = await deps.prisma.thread.findFirstOrThrow({
-    where: { botId: identity.botId },
-    select: { id: true },
-  });
+  const thread = await linkedChatThread(deps.prisma, identity);
+  if (!thread) throw new Error(`messaging identity ${identity.id} has no thread`);
   const key = ownerStopKey(identity.id, event.handle);
   const target = { kind: "bot", botId: identity.botId, threadId: thread.id } as const;
   const stop = await deps.prisma.$transaction(async (tx) => {
@@ -224,9 +225,7 @@ export async function applyOwnerCommand(
 
   const connectedKey = `command:connected:${target.connection.id}`;
   const rawRequesterIdentity = approved
-    ? await deps.prisma.messagingIdentity.findUnique({
-        where: { botId: target.connection.requesterBotId },
-      })
+    ? await sharedBotMessagingIdentity(deps.prisma, target.connection.requesterBotId)
     : null;
   const requesterIdentity =
     rawRequesterIdentity &&

@@ -1053,7 +1053,7 @@ describe("savedContextWriteNeedsReview", () => {
   const readOutside = async () => true;
   const readNothing = async () => false;
 
-  it.each(["remember", "save_memory", "skill_create", "skill_update"])(
+  it.each(["remember", "save_memory", "suggest_team_learning", "skill_create", "skill_update"])(
     "reviews %s only once outside content entered the run",
     async (name) => {
       await expect(savedContextWriteNeedsReview(name, readOutside)).resolves.toBe(true);
@@ -1210,6 +1210,8 @@ describe("toolResultTaintsRun", () => {
       "computer_observe",
       "shell",
       "read_file",
+      // Returns the text of the file it attached.
+      "attach_file",
       "run_subagent",
       "gmail_list_messages",
       "some_future_tool",
