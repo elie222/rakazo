@@ -1406,6 +1406,9 @@ importers:
       fflate:
         specifier: 0.8.3
         version: 0.8.3(patch_hash=714376135bb621edb5604ee53e6831513d435a7f1e01bc481fac77a61ac4e14d)
+      hast-util-to-html:
+        specifier: 9.0.5
+        version: 9.0.5
       hast-util-to-text:
         specifier: 4.0.3
         version: 4.0.3
@@ -1415,6 +1418,9 @@ importers:
       mdast-util-to-hast:
         specifier: 13.2.1
         version: 13.2.1
+      remark-breaks:
+        specifier: 4.0.0
+        version: 4.0.0
       remark-gfm:
         specifier: 4.0.1
         version: 4.0.1(supports-color@8.1.1)
@@ -1437,6 +1443,9 @@ importers:
       '@types/d3-dsv':
         specifier: 3.0.7
         version: 3.0.7
+      '@types/hast':
+        specifier: 3.0.5
+        version: 3.0.5
       fast-check:
         specifier: 4.10.2
         version: 4.10.2

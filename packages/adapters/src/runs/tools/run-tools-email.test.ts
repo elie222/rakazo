@@ -716,6 +716,23 @@ describe("send_email", () => {
     ]);
   });
 
+  it("adds an HTML part drawn from the Markdown, without the secrets the text loses", async () => {
+    const { call, send } = sendRun();
+
+    await call({
+      to: ["a@shop.test"],
+      subject: "Stock",
+      text: "| Item | Key |\n| -- | -- |\n| Tea | hunter2-secret |",
+      markdown: true,
+    });
+
+    expect(send.mock.calls[0]?.[0]).toMatchObject({
+      text: expect.stringContaining("| Tea |"),
+      html: expect.stringContaining("<td"),
+    });
+    expect(String(send.mock.calls[0]?.[0].html)).not.toContain("hunter2-secret");
+  });
+
   it("keeps a reply's subject within the limit", async () => {
     const { call, send } = sendRun({
       original: { subject: "s".repeat(500), messageId: "<t@shop.test>", references: [] },

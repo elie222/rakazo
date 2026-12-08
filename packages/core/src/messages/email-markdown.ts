@@ -1,0 +1,61 @@
+import type { ElementContent, Root, RootContent } from "hast";
+import { toHtml } from "hast-util-to-html";
+import { toHast } from "mdast-util-to-hast";
+import remarkBreaks from "remark-breaks";
+import remarkGfm from "remark-gfm";
+import remarkParse from "remark-parse";
+import { unified } from "unified";
+
+const markdownParser = unified().use(remarkParse).use(remarkGfm).use(remarkBreaks);
+
+const LINK_PROTOCOL = /^(?:https?|mailto):/i;
+const BORDER = "1px solid #d0d7de";
+// Many mail clients drop <style>, so each element carries its own.
+const STYLES: Record<string, string> = {
+  table: "border-collapse: collapse; margin: 12px 0",
+  th: `border: ${BORDER}; padding: 6px 10px; background: #f6f8fa`,
+  td: `border: ${BORDER}; padding: 6px 10px; vertical-align: top`,
+  blockquote: `margin: 0; padding-left: 12px; border-left: 3px solid #d0d7de; color: #57606a`,
+  pre: "background: #f6f8fa; padding: 8px 12px; overflow-x: auto",
+};
+
+function emailSafe(nodes: readonly RootContent[]): ElementContent[] {
+  return nodes.flatMap((node): ElementContent[] => {
+    if (node.type === "text") return [node];
+    if (node.type !== "element") return [];
+    // A remote image loads when the email is opened, telling its host who read it and when.
+    if (node.tagName === "img") {
+      const alt = String(node.properties.alt ?? "");
+      return alt ? [{ type: "text", value: alt }] : [];
+    }
+    const children = emailSafe(node.children);
+    if (node.tagName === "a" && !LINK_PROTOCOL.test(String(node.properties.href ?? ""))) {
+      return children;
+    }
+    const style = STYLES[node.tagName];
+    return [
+      {
+        ...node,
+        properties: {
+          // Browsers center a header cell the column left unaligned.
+          ...(node.tagName === "th" ? { align: "left" } : {}),
+          ...node.properties,
+          ...(style ? { style } : {}),
+        },
+        children,
+      },
+    ];
+  });
+}
+
+/**
+ * The HTML part of an email whose text is Markdown, drawn as the chat draws a bot's message.
+ * Raw HTML, images and links other than web and mailto addresses stay out, so the email shows
+ * only what its plain-text part says.
+ */
+export function emailHtmlFromMarkdown(markdown: string): string {
+  const mdast = markdownParser.runSync(markdownParser.parse(markdown));
+  const root = toHast(mdast as Parameters<typeof toHast>[0]) as Root;
+  const body = toHtml({ type: "root", children: emailSafe(root.children) });
+  return `<!doctype html><html><head><meta charset="utf-8"></head><body style="font-family: Arial, sans-serif; font-size: 14px; line-height: 1.5; color: #1f2328">${body}</body></html>`;
+}

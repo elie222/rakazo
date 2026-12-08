@@ -5,6 +5,7 @@ import {
   BotEmailRecipientSchema,
 } from "@rakazo/contracts";
 import { attachmentComputerPath, matchesSearchQuery, redactSecrets } from "@rakazo/core";
+import { emailHtmlFromMarkdown } from "@rakazo/core/email-markdown";
 import {
   claimBotEmailName,
   contentEncryptionOf,
@@ -281,6 +282,7 @@ const SendEmailSchema = z
     cc: Recipients.optional(),
     subject: z.string().trim().max(SUBJECT_MAX_CHARS).optional(),
     text: z.string().trim().min(1).max(SEND_TEXT_MAX_CHARS),
+    markdown: z.boolean().optional(),
     inReplyTo: z.string().trim().min(1).max(100).optional(),
   })
   .strict();
@@ -425,6 +427,7 @@ async function sendEmail(ctx: RunContext, call: ToolCall) {
       ...(cc.length ? { cc } : {}),
       subject,
       text,
+      ...(input.markdown ? { html: emailHtmlFromMarkdown(text) } : {}),
       ...(parent ? { headers: { "In-Reply-To": parent, References: references.join(" ") } } : {}),
     });
   } catch (error) {
