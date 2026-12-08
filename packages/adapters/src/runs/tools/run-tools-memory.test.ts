@@ -313,6 +313,17 @@ describe("remembering in another private memory document", () => {
     expect(entries.join("\n")).not.toMatch(/key-left|key-right/);
   });
 
+  it("lists a copy of an ambiguous entry that is not hidden when another copy is", async () => {
+    const { result } = remember(
+      { operations: [{ action: "remove", old_text: "Plan" }] },
+      [{ path: "MEMORY.md", content: "x-key\nPlan A\nPlan A\nPlan B\n", revision: 1 }],
+      ["x-key\nPlan A"],
+    );
+    await expect(result).resolves.toMatchObject({
+      entries: ["[redacted]", "Plan A", "Plan B"],
+    });
+  });
+
   it("refuses to edit the archive, which only people see", async () => {
     const { memory, result } = remember(
       { path: "ARCHIVE.md", operations: [{ action: "add", content: "Likes tea" }] },

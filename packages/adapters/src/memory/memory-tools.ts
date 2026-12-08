@@ -178,14 +178,10 @@ function findEntries(
       return copies;
     }
     const shown = show(lines);
-    const listed = new Map<string, EntryRange>();
-    for (const m of matches) {
-      const text = lines.slice(m.start, m.end + 1).join("\n");
-      if (!listed.has(text)) listed.set(text, m);
-    }
     return {
       error: "old_text matches more than one entry. Quote more of the one to change.",
-      entries: [...listed.values()].map((m) => shown.slice(m.start, m.end + 1).join("\n")),
+      // Copies of one entry can be hidden differently, so each way it is shown is listed.
+      entries: [...new Set(matches.map((m) => shown.slice(m.start, m.end + 1).join("\n")))],
     };
   }
   return {

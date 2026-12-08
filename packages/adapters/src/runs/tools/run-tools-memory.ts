@@ -155,7 +155,10 @@ function hideLines(secrets: string[], lines: string[]): string[] {
     for (let line = lineAt(start); line <= lineAt(end - 1); line += 1) {
       const from = Math.max(start - starts[line]!, 0);
       const to = Math.min(end - starts[line]!, lines[line]!.length);
-      if (to > from) spans.set(line, [...(spans.get(line) ?? []), [from, to]]);
+      if (to <= from) continue;
+      const covered = spans.get(line);
+      if (covered) covered.push([from, to]);
+      else spans.set(line, [[from, to]]);
     }
   }
   return lines.map((line, i) => {
@@ -178,12 +181,12 @@ function errorLines(ctx: RunContext, stored: string): (lines: string[]) => strin
   // editMemory joins lines with "\n", so a value saved with "\r\n" is matched in that form too.
   const secrets = [...ctx.secrets, ...ctx.secrets.map((secret) => secret.replace(/\r\n/g, "\n"))];
   const storedLines = stored.replace(/\r\n/g, "\n").split("\n");
-  const storedShown = hideLines(secrets, storedLines);
-  // Whole lines, since copies of one line can hide different parts of different values.
-  const hiddenBefore = new Set(storedLines.filter((line, i) => storedShown[i] !== line));
   return (lines) => {
     const shown = hideLines(secrets, lines);
     if (lines.join("\n") === storedLines.join("\n")) return shown;
+    const storedShown = hideLines(secrets, storedLines);
+    // Whole lines, since copies of one line can hide different parts of different values.
+    const hiddenBefore = new Set(storedLines.filter((line, i) => storedShown[i] !== line));
     return shown.map((now, i) => (hiddenBefore.has(lines[i]!) ? REDACTED_MARKER : now));
   };
 }
@@ -366,15 +369,14 @@ export const memoryTools: ToolHandlers = {
     if (response.value.length > 0) await markReadOutsideContent(ctx, response.value);
     return {
       ...response,
-      value: response.value.map(
-        (recalled) =>
-          Object.fromEntries(
-            Object.entries(recalled).map(([field, value]) => [
-              field,
-              typeof value === "string" ? redactSecrets(value, ctx.secrets) : value,
-            ]),
-          ) as typeof recalled,
-      ),
+      // Ids and entities stay as the provider gave them: forget_memory sends them back.
+      value: response.value.map((recalled) => ({
+        ...recalled,
+        memory: redactSecrets(recalled.memory, ctx.secrets),
+        ...(recalled.provenance && {
+          provenance: redactSecrets(recalled.provenance, ctx.secrets),
+        }),
+      })),
     };
   },
   async reflect_memory(ctx, call) {
