@@ -707,7 +707,7 @@ export async function selectRunTools(
     task,
     conversationThread,
     ticketBoardEnabled,
-    unknownChannelSourceId,
+    sourceOnlyMessageId,
     ownerComputerRoutine,
     privateMemberUserId,
   } = parts.records;
@@ -774,7 +774,7 @@ export async function selectRunTools(
     ...selectBuiltinToolsForRun({
       ticketBoardEnabled,
       ...(await phoneCallToolAccess(deps, run, parts)),
-      historyRetrievalEnabled: contextStrategy !== "current" && !unknownChannelSourceId,
+      historyRetrievalEnabled: contextStrategy !== "current" && !sourceOnlyMessageId,
       historyMyChats: myChatsAllowed,
       ownPromptOnly: ownerComputerRoutine,
       routineItemsEnabled: Boolean(parts.records.routineItems),

@@ -1889,6 +1889,7 @@ describe("the team-chat message a bot-to-bot chain started from", () => {
             ? {
                 trigger: found.trigger,
                 sourceMessageId: found.sourceMessageId ?? null,
+                threadId: found.externalConversationId ? "thread-slack" : "thread-main",
                 sourceMessage: { clientNonce: found.clientNonce ?? null },
                 thread: { externalConversationId: found.externalConversationId ?? null },
               }
@@ -1929,7 +1930,11 @@ describe("the team-chat message a bot-to-bot chain started from", () => {
     "owner-asked": { blocks: [received("request", "owner-sent")] },
     "fyi-back": { blocks: [received("fyi", "teammate-sent")] },
   };
-  const source = { externalConversationId: "conversation-1", clientNonce: "team:event-1" };
+  const source = {
+    externalConversationId: "conversation-1",
+    threadId: "thread-slack",
+    clientNonce: "team:event-1",
+  };
 
   it("is found from a request, a request further down the chain, and the answer back", async () => {
     const prisma = chain(messages, runs);

@@ -102,7 +102,9 @@ export async function loadBotMessageContext(
 export async function teamChatChainSource(
   prisma: Pick<PrismaClient, "message" | "run">,
   sourceMessageId: string | null | undefined,
-): Promise<{ externalConversationId: string; clientNonce: string | null } | undefined> {
+): Promise<
+  { externalConversationId: string; threadId: string; clientNonce: string | null } | undefined
+> {
   let messageId = sourceMessageId;
   for (let hop = 0; messageId && hop <= BOT_MESSAGE_MAX_HOPS; hop += 1) {
     const source = await prisma.message.findUnique({
@@ -124,6 +126,7 @@ export async function teamChatChainSource(
           select: {
             trigger: true,
             sourceMessageId: true,
+            threadId: true,
             sourceMessage: { select: { clientNonce: true } },
             thread: { select: { externalConversationId: true } },
           },
@@ -133,7 +136,11 @@ export async function teamChatChainSource(
     if (asking.trigger !== "bot_message") {
       const externalConversationId = asking.thread.externalConversationId;
       return asking.trigger === "messaging" && externalConversationId
-        ? { externalConversationId, clientNonce: asking.sourceMessage?.clientNonce ?? null }
+        ? {
+            externalConversationId,
+            threadId: asking.threadId,
+            clientNonce: asking.sourceMessage?.clientNonce ?? null,
+          }
         : undefined;
     }
     messageId = asking.sourceMessageId;
