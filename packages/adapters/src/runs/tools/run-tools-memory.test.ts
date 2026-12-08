@@ -220,7 +220,7 @@ describe("remembering in another private memory document", () => {
 });
 
 describe("remembering for a private bot outside a private chat", () => {
-  const remember = (runUserId: string) => {
+  const remember = (runUserId: string, options: { role?: string; shared?: boolean } = {}) => {
     const memory = {
       read: vi.fn(async () => ({ documents: [{ path: "MEMORY.md", content: "", revision: 1 }] })),
       commit: vi.fn(async () => ({})),
@@ -238,7 +238,7 @@ describe("remembering for a private bot outside a private chat", () => {
         prisma: {
           user: { findUnique: async () => null },
           spaceMember: {
-            findUnique: async () => null,
+            findUnique: async () => (options.role ? { role: options.role } : null),
           },
         },
       },
@@ -246,7 +246,10 @@ describe("remembering for a private bot outside a private chat", () => {
     const result = memoryTools.remember!(
       ctx as never,
       {
-        args: { operations: [{ action: "add", content: "Invoices go to Dana." }] },
+        args: {
+          ...(options.shared ? { shared: true } : {}),
+          operations: [{ action: "add", content: "Invoices go to Dana." }],
+        },
         finish: (value: unknown) => value,
       } as never,
     );
@@ -259,13 +262,22 @@ describe("remembering for a private bot outside a private chat", () => {
     expect(memory.commit).not.toHaveBeenCalled();
   });
 
-  it("saves for the bot's creator", async () => {
-    const { memory, result } = remember("creator");
+  it.each([
+    { userId: "creator", role: undefined },
+    { userId: "owner", role: "owner" },
+  ])("saves to the bot's memory for $userId", async ({ userId, role }) => {
+    const { memory, result } = remember(userId, { role });
     await expect(result).resolves.toEqual({ ok: true });
     expect(memory.commit).toHaveBeenCalledWith(
       expect.objectContaining({ scope: "bot", botId: "bot-1" }),
       {},
     );
+  });
+
+  it("still lets a member save to the Space's shared memory", async () => {
+    const { memory, result } = remember("member", { role: "member", shared: true });
+    await expect(result).resolves.toEqual({ ok: true });
+    expect(memory.commit).toHaveBeenCalledWith(expect.objectContaining({ scope: "user" }), {});
   });
 });
 
