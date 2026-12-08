@@ -388,3 +388,126 @@ it("keeps newer live SSE state and cancels stale jumps when jumpGeneration advan
   expect(rpc.threads.messages).toHaveBeenCalledTimes(1);
   expect(commitView).not.toHaveBeenCalled();
 });
+
+it("retries snapshot read once when around page is ahead of snapshot, and skips scroll if still missing", async () => {
+  const olderSnap = {
+    threadId: "thread-a",
+    cursor: 2,
+    olderCursor: null,
+    messages: [
+      { id: "m1", seq: 1, role: "user", blocks: [{ kind: "text", text: "1" }] },
+      { id: "m2", seq: 2, role: "bot", blocks: [{ kind: "text", text: "2" }] },
+    ],
+  } as unknown as ThreadSnapshot;
+  const caughtUpSnap = {
+    threadId: "thread-a",
+    cursor: 12,
+    olderCursor: 10,
+    messages: [
+      { id: "m10", seq: 10, role: "user", blocks: [{ kind: "text", text: "10" }] },
+      { id: "m11", seq: 11, role: "bot", blocks: [{ kind: "text", text: "11" }] },
+      { id: "m12", seq: 12, role: "bot", blocks: [{ kind: "text", text: "12" }] },
+    ],
+  } as unknown as ThreadSnapshot;
+  const aheadPage = {
+    threadId: "thread-a",
+    olderCursor: 10,
+    coveredThroughSeq: 11,
+    messages: [
+      { id: "m10", seq: 10, role: "user", blocks: [{ kind: "text", text: "10" }] },
+      { id: "m11", seq: 11, role: "bot", blocks: [{ kind: "text", text: "11" }] },
+    ],
+  };
+
+  async function runJump(snaps: ThreadSnapshot[]) {
+    let call = 0;
+    const rpc = {
+      threads: {
+        get: vi.fn(async () => snaps[Math.min(call++, snaps.length - 1)]!),
+        messages: vi.fn(async () => aheadPage),
+      },
+    } as unknown as ReturnType<typeof createSpaceRpc>;
+    const viewRef = { current: null as ThreadView<ThreadSnapshot> | null };
+    const lastScroll: { current: { messageId: string; nonce: number } | null } = { current: null };
+    const jumpGeneration = { current: 0 };
+    const historyEpoch = { current: 0 };
+    const activeBotId = { current: "bot-a" };
+    const activeGroupId = { current: undefined as string | undefined };
+    const emptyRoutines: never[] = [];
+    const messageScroll = { current: null as HTMLDivElement | null };
+
+    function Probe() {
+      const [searchParams, setSearchParams] = useSearchParams();
+      const { scrollRequest } = useMessageJump({
+        rpc,
+        queries,
+        thread: {
+          view: viewRef.current,
+          viewRef,
+          snapshot: viewRef.current?.live ?? null,
+          commitView: (next: ThreadView<ThreadSnapshot> | null) => {
+            viewRef.current = next;
+          },
+          routines: emptyRoutines,
+          setRoutines: () => undefined,
+          routinesBotId: null,
+          setRoutinesBotId: () => undefined,
+          historyEpoch,
+          jumpGeneration,
+          messageScroll,
+        } as unknown as ThreadState,
+        commitComputer: () => undefined,
+        transcript,
+        active: { id: "bot-a" } as Bot,
+        inGroup: false,
+        groupId: undefined,
+        activeBotId,
+        activeGroupId,
+        searchParams,
+        setSearchParams,
+        setPanel: () => undefined,
+        setPanelState: () => undefined,
+        editRoutine: () => undefined,
+        resetRoutineTarget: () => undefined,
+      });
+      lastScroll.current = scrollRequest;
+      return null;
+    }
+
+    const container = document.createElement("div");
+    root = createRoot(container);
+    act(() =>
+      root?.render(
+        <MemoryRouter initialEntries={["/app/bot/bot-a?m=m10"]}>
+          <Routes>
+            <Route path="/app/bot/:id" element={<Probe />} />
+          </Routes>
+        </MemoryRouter>,
+      ),
+    );
+    await act(flush);
+    const result = {
+      getCalls: vi.mocked(rpc.threads.get).mock.calls.length,
+      visibleIds: (
+        viewRef.current?.jumpedWindow?.messages ??
+        viewRef.current?.live.messages ??
+        []
+      ).map((m) => m.id),
+      scrollTarget: lastScroll.current?.messageId ?? null,
+    };
+    act(() => root?.unmount());
+    root = null;
+    return result;
+  }
+
+  expect(await runJump([olderSnap, caughtUpSnap])).toEqual({
+    getCalls: 2,
+    visibleIds: ["m10", "m11", "m12"],
+    scrollTarget: "m10",
+  });
+  expect(await runJump([olderSnap, olderSnap])).toEqual({
+    getCalls: 2,
+    visibleIds: ["m1", "m2"],
+    scrollTarget: null,
+  });
+});

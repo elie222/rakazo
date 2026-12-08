@@ -387,4 +387,100 @@ describe("thread views and jumped windows", () => {
     expect(resetBoth.jumpedWindow).toBeNull();
     expect(resetBoth.live).toBe(expanded.live);
   });
+
+  it("inherits durable seq when a live bot reply without seq overlaps an opened or bridged page", () => {
+    const liveWithUnnumberedReply = createThreadView(
+      {
+        threadId: "thread",
+        olderCursor: 200,
+        cursor: 10,
+        messages: [
+          { id: "m200", seq: 200 },
+          { id: "bot-reply", text: "live-updated" },
+          { id: "m202", seq: 202 },
+        ] as Message[],
+      },
+      "live",
+    );
+    const overlappingAround: { threadId: string; olderCursor: number; messages: Message[] } = {
+      threadId: "thread",
+      olderCursor: 199,
+      messages: [
+        { id: "m199", seq: 199 },
+        { id: "m200", seq: 200 },
+        { id: "bot-reply", seq: 201, text: "durable" },
+        { id: "m202", seq: 202 },
+      ],
+    };
+    const opened = openJumpedWindow(liveWithUnnumberedReply, overlappingAround, 202);
+    expect(opened.jumpedWindow).toBeNull();
+    expect(ids(opened.live.messages)).toEqual(["m199", "m200", "bot-reply", "m202"]);
+    expect(opened.live.messages.find((m) => m.id === "bot-reply")).toEqual({
+      id: "bot-reply",
+      seq: 201,
+      text: "live-updated",
+    });
+
+    // Bridging a jumped window forward into live applies the same seq inheritance.
+    const jumped = openJumpedWindow(liveWithUnnumberedReply, page(10, 12), 12);
+    expect(jumped.jumpedWindow).not.toBeNull();
+    const bridged = appendJumpedNewerPage(jumped, overlappingAround, 202);
+    expect(bridged.jumpedWindow).toBeNull();
+    expect(ids(bridged.live.messages)).toEqual([
+      "m10",
+      "m11",
+      "m12",
+      "m199",
+      "m200",
+      "bot-reply",
+      "m202",
+    ]);
+    expect(bridged.live.messages.find((m) => m.id === "bot-reply")).toEqual({
+      id: "bot-reply",
+      seq: 201,
+      text: "live-updated",
+    });
+  });
+
+  it("retains contiguous live history on refresh while a jumpedWindow is open", () => {
+    const sseGrown = createThreadView({ ...page(10, 25), olderCursor: 10, cursor: 26 }, "live");
+    const jumped = openJumpedWindow(sseGrown, page(1, 3), 3);
+    expect(jumped.jumpedWindow).not.toBeNull();
+
+    const recent = { ...page(18, 26), olderCursor: 18, cursor: 27 };
+    // Exact ("always") keeps rows 10..17 even when refreshing while viewing a search hit.
+    const alwaysRefreshed = reconcileThreadViewRefresh(jumped, recent, "always");
+    expect(alwaysRefreshed.jumpedWindow?.messages.map((m) => m.id)).toEqual(["m1", "m2", "m3"]);
+    expect(alwaysRefreshed.expandedHistory).toBe(true);
+    const afterLeave = leaveJumpedWindow(alwaysRefreshed);
+    expect(ids(afterLeave.live.messages)).toEqual(ids(range(10, 26)));
+    expect(afterLeave.live.olderCursor).toBe(10);
+
+    // Default retention (true) drops unexpanded live rows, but retains expandedHistory rows.
+    const unexpandedRefreshed = reconcileThreadViewRefresh(jumped, recent, true);
+    expect(ids(unexpandedRefreshed.live.messages)).toEqual(ids(range(18, 26)));
+    expect(unexpandedRefreshed.expandedHistory).toBe(false);
+
+    const expandedJumped = openJumpedWindow(
+      prependJumpedOlderPage(
+        createThreadView({ ...page(18, 25), olderCursor: 18, cursor: 26 }, "live"),
+        page(10, 17),
+      ),
+      page(1, 3),
+      3,
+    );
+    const expandedRefreshed = reconcileThreadViewRefresh(expandedJumped, recent, true);
+    expect(ids(expandedRefreshed.live.messages)).toEqual(ids(range(10, 26)));
+    expect(expandedRefreshed.expandedHistory).toBe(true);
+    expect(expandedRefreshed.jumpedWindow?.messages.map((m) => m.id)).toEqual(["m1", "m2", "m3"]);
+
+    // Non-contiguous refresh drops prior live history even under "always".
+    const disjointRefreshed = reconcileThreadViewRefresh(
+      jumped,
+      { ...page(40, 48), olderCursor: 40, cursor: 49 },
+      "always",
+    );
+    expect(ids(disjointRefreshed.live.messages)).toEqual(ids(range(40, 48)));
+    expect(disjointRefreshed.expandedHistory).toBe(false);
+  });
 });

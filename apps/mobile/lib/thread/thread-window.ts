@@ -84,32 +84,47 @@ export async function applyThreadMessageJump(
   ]);
   // The epoch check drops a jump that raced a conversation clear (or a bot switch); the
   // generation check drops an older same-thread jump that finished after a newer one.
-  if (
-    epoch !== jump.historyEpoch.current ||
-    jumpId !== jump.jumpGeneration.current ||
-    !isVerifiedScopeCurrent(scope)
-  )
-    return;
-  if (target.groupId && jump.activeGroupId.current !== target.groupId) return;
-  if (target.botId && jump.activeBotId.current !== target.botId) return;
+  const isCurrentJump = () =>
+    epoch === jump.historyEpoch.current &&
+    jumpId === jump.jumpGeneration.current &&
+    isVerifiedScopeCurrent(scope) &&
+    (!target.groupId || jump.activeGroupId.current === target.groupId) &&
+    (!target.botId || jump.activeBotId.current === target.botId);
+  if (!isCurrentJump()) return;
   // A relay's dropped marker (e.g. a search hit) lands on its "Messaged X" receipt.
   const transcript = foldPeerReplies(page.messages, { includePeerReceipts: true });
   const receiptId = jumpTargetId(transcript, target.messageId);
   const messageId = peerExchangeLines(transcript).lineOf.get(receiptId) ?? receiptId;
   const targetInPage = page.messages.some((message) => message.id === messageId);
-  const baseView = reconcileThreadViewRefresh(jump.viewRef.current, snap, true);
-  const nextView = targetInPage
-    ? openJumpedWindow(baseView, page, page.coveredThroughSeq)
-    : leaveJumpedWindow(baseView);
-  jump.pinnedScrollTarget.current = targetInPage
+  const hasDurableTarget = page.messages.some(
+    (message) => message.id === messageId && typeof message.seq === "number",
+  );
+  const openTargetView = (latestSnap: typeof snap) => {
+    const baseView = reconcileThreadViewRefresh(jump.viewRef.current, latestSnap, true);
+    const candidate = targetInPage
+      ? openJumpedWindow(baseView, page, page.coveredThroughSeq)
+      : leaveJumpedWindow(baseView);
+    const landed =
+      targetInPage && visibleThreadMessages(candidate).some((message) => message.id === messageId);
+    return { candidate, landed };
+  };
+  let { candidate: nextView, landed: targetLanded } = openTargetView(snap);
+  // An independent around read can see newer rows than the snapshot read; refresh once so
+  // openJumpedWindow does not discard a valid ahead-of-tail page.
+  if (hasDurableTarget && !targetLanded && page.threadId === snap.threadId) {
+    const freshSnap = await rpc("threads/get", threadTarget);
+    if (!isCurrentJump()) return;
+    ({ candidate: nextView, landed: targetLanded } = openTargetView(freshSnap));
+  }
+  jump.pinnedScrollTarget.current = targetLanded
     ? {
         ...threadTarget,
         messageId,
         threadId: page.threadId,
       }
     : null;
-  jump.jumpAnchor.current.begin(targetInPage ? messageId : null);
-  jump.jumpScrollTarget.current = targetInPage ? messageId : null;
+  jump.jumpAnchor.current.begin(targetLanded ? messageId : null);
+  jump.jumpScrollTarget.current = targetLanded ? messageId : null;
   jump.newerLoadFailed.current = false;
   jump.joinPinnedAfterLayout.current = null;
   jump.pinnedScrollMetrics.current = { offset: 0, viewport: 0, content: 0 };
@@ -117,7 +132,7 @@ export async function applyThreadMessageJump(
   jump.setThreadScrollState(jump.scrollBehavior.current.state());
   jump.snapshotOrigin.current = scope;
   // A reply folded under its peer marker is only drawn once the marker is expanded.
-  const markerId = targetInPage
+  const markerId = targetLanded
     ? foldPeerReplies(visibleThreadMessages(nextView), { includePeerReceipts: true }).markerOf.get(
         messageId,
       )

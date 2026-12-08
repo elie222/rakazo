@@ -6,6 +6,7 @@ import {
   openJumpedWindow,
   reconcileThreadViewRefresh,
   searchHitThreadTarget,
+  visibleThreadMessages,
 } from "@rakazo/core";
 import { fetchFresh } from "@rakazo/core/query";
 import type { Dispatch, RefObject, SetStateAction } from "react";
@@ -117,9 +118,12 @@ export function useMessageJump({
     // The epoch check drops a jump that raced a conversation clear (or a bot switch): applying
     // the fetched page would pin deleted messages that every later refresh keeps restoring.
     // jumpId drops an older jump that finished after a newer click.
-    if (epoch !== historyEpoch.current || jumpId !== jumpGeneration.current) return;
-    if (target.groupId && activeGroupId.current !== target.groupId) return;
-    if (target.botId && activeBotId.current !== target.botId) return;
+    const isCurrentJump = () =>
+      epoch === historyEpoch.current &&
+      jumpId === jumpGeneration.current &&
+      (!target.groupId || activeGroupId.current === target.groupId) &&
+      (!target.botId || activeBotId.current === target.botId);
+    if (!isCurrentJump()) return;
     // A reply folded under its peer marker counts: the transcript expands the marker to show it.
     const pageTranscript = foldPeerReplies(page.messages, { includePeerReceipts: true });
     // A relay's dropped marker (e.g. a search hit) lands on its "Messaged X" receipt.
@@ -127,14 +131,33 @@ export function useMessageJump({
     const targetInPage =
       pageTranscript.markerOf.has(messageId) ||
       pageTranscript.messages.some((message) => message.id === messageId);
-    const baseView = reconcileThreadViewRefresh(viewRef.current, snap, true);
-    const nextView = targetInPage
-      ? openJumpedWindow(baseView, page, page.coveredThroughSeq)
-      : leaveJumpedWindow(baseView);
-    if (targetInPage) initiallyScrolledThread.current = page.threadId;
+    const hasDurableTarget =
+      targetInPage &&
+      page.messages.some((message) => message.id === messageId && typeof message.seq === "number");
+    const openTargetView = (latestSnap: typeof snap) => {
+      const baseView = reconcileThreadViewRefresh(viewRef.current, latestSnap, true);
+      const candidate = targetInPage
+        ? openJumpedWindow(baseView, page, page.coveredThroughSeq)
+        : leaveJumpedWindow(baseView);
+      const landed =
+        targetInPage &&
+        visibleThreadMessages(candidate).some((message) => message.id === messageId);
+      return { candidate, landed };
+    };
+    let currentSnap = snap;
+    let { candidate: nextView, landed: targetLanded } = openTargetView(currentSnap);
+    // An independent around read can see newer rows than the snapshot read; refresh once so
+    // openJumpedWindow does not discard a valid ahead-of-tail page.
+    if (hasDurableTarget && !targetLanded && page.threadId === currentSnap.threadId) {
+      const freshSnap = await rpc.threads.get(threadTarget);
+      if (!isCurrentJump()) return;
+      currentSnap = freshSnap;
+      ({ candidate: nextView, landed: targetLanded } = openTargetView(currentSnap));
+    }
+    if (targetLanded) initiallyScrolledThread.current = page.threadId;
     commitView(nextView);
     if (threadTarget.botId) {
-      commitComputer(snap.computer ?? null);
+      commitComputer(currentSnap.computer ?? null);
       // Don't block parent-scroll on routines metadata; a list failure must not abort the jump.
       void fetchFresh(
         queryClient,
@@ -152,7 +175,7 @@ export function useMessageJump({
       setRoutines([]);
       setRoutinesBotId(null);
     }
-    if (targetInPage) {
+    if (targetLanded) {
       // The transcript owns the scroll: it retries until the pinned row is
       // mounted and unfollows the tail, so live commits cannot cancel it.
       setScrollRequest({ messageId, nonce: jumpId });

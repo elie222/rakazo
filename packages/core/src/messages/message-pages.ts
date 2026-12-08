@@ -405,8 +405,9 @@ export function appendJumpedNewerPage<
 
 /**
  * Reconcile a fresh server snapshot into a `ThreadView`: promotes `source` to `"live"`, retains
- * previously expanded history only when contiguous in live mode, and keeps any open `jumpedWindow`
- * decoupled (bridging it if `recent` now reaches it, or clearing it if `recent` is empty).
+ * loaded live history when requested and contiguous (even while a `jumpedWindow` is open), and
+ * keeps any open `jumpedWindow` decoupled (bridging it if `nextLive` now reaches it, or clearing
+ * it if `nextLive` has no older cursor).
  */
 export function reconcileThreadViewRefresh<
   TSnapshot extends ThreadHistory<MessageIdentity> & { cursor?: number },
@@ -427,25 +428,25 @@ export function reconcileThreadViewRefresh<
   if (view.source === "live" && (view.live.cursor ?? -1) > (recent.cursor ?? -1)) {
     return view;
   }
+  const keepHistory =
+    ((preserveLoadedHistory === "always" && view.source === "live") ||
+      (Boolean(preserveLoadedHistory) && view.expandedHistory)) &&
+    canRetainPreviousHistory(view.live, recent);
+  const nextLive = keepHistory
+    ? {
+        ...mergeThreadHistory(view.live, recent, true),
+        olderCursor: minOlderCursor(view.live.olderCursor, recent.olderCursor),
+      }
+    : mergeThreadHistory(view.live, recent, false);
+  const nextLiveOldest = oldestDurableSeq(nextLive.messages);
+  const recentOldest = oldestDurableSeq(recent.messages);
+  const nextExpanded =
+    keepHistory &&
+    (view.expandedHistory ||
+      nextLive.olderCursor !== recent.olderCursor ||
+      (nextLiveOldest !== null && (recentOldest === null || nextLiveOldest < recentOldest)));
   const w = view.jumpedWindow;
   if (!w) {
-    const keepHistory =
-      ((preserveLoadedHistory === "always" && view.source === "live") ||
-        (Boolean(preserveLoadedHistory) && view.expandedHistory)) &&
-      canRetainPreviousHistory(view.live, recent);
-    const nextLive = keepHistory
-      ? {
-          ...mergeThreadHistory(view.live, recent, true),
-          olderCursor: minOlderCursor(view.live.olderCursor, recent.olderCursor),
-        }
-      : mergeThreadHistory(view.live, recent, false);
-    const nextLiveOldest = oldestDurableSeq(nextLive.messages);
-    const recentOldest = oldestDurableSeq(recent.messages);
-    const nextExpanded =
-      keepHistory &&
-      (view.expandedHistory ||
-        nextLive.olderCursor !== recent.olderCursor ||
-        (nextLiveOldest !== null && (recentOldest === null || nextLiveOldest < recentOldest)));
     return {
       live: nextLive,
       source: "live",
@@ -453,9 +454,7 @@ export function reconcileThreadViewRefresh<
       jumpedWindow: null,
     };
   }
-  const nextLive = mergeThreadHistory(view.live, recent, false);
   const nextLiveMessages = nextLive.messages as readonly TMessage[];
-  const nextLiveOldest = oldestDurableSeq(nextLiveMessages);
   const nextLiveNewest = newestDurableSeq(nextLiveMessages);
   const nextLiveStart = liveStartBoundary(nextLive);
   if (
@@ -466,7 +465,7 @@ export function reconcileThreadViewRefresh<
     return {
       live: nextLive,
       source: "live",
-      expandedHistory: false,
+      expandedHistory: nextExpanded,
       jumpedWindow: null,
     };
   }
@@ -477,7 +476,7 @@ export function reconcileThreadViewRefresh<
       return {
         live: nextLive,
         source: "live",
-        expandedHistory: false,
+        expandedHistory: nextExpanded,
         jumpedWindow: null,
       };
     }
@@ -491,7 +490,7 @@ export function reconcileThreadViewRefresh<
     return {
       live: { ...nextLive, messages: mergedMessages, olderCursor: mergedOlderCursor },
       source: "live",
-      expandedHistory: extendedEarlier,
+      expandedHistory: nextExpanded || extendedEarlier,
       jumpedWindow: null,
     };
   }
@@ -500,7 +499,7 @@ export function reconcileThreadViewRefresh<
   return {
     live: nextLive,
     source: "live",
-    expandedHistory: false,
+    expandedHistory: nextExpanded,
     jumpedWindow: nextWindow,
   };
 }
@@ -578,7 +577,9 @@ function syncWindowMessagesFromRefresh<TMessage extends MessageIdentity>(
     const incoming = byId.get(message.id);
     if (!incoming || incoming === message) return message;
     changed = true;
-    return incoming;
+    return typeof incoming.seq === "number" || typeof message.seq !== "number"
+      ? incoming
+      : { ...incoming, seq: message.seq };
   });
   const skipped = applyImageSkips(nextLive, changed ? replaced : windowMessages);
   if (!changed && sameMessageRefs(skipped, windowMessages)) return windowMessages;
@@ -604,13 +605,22 @@ function applyImageSkips<T extends MessageIdentity>(
   });
 }
 
-/** Union by id (incoming wins), ordered by seq; live messages without a seq stay last. */
+/**
+ * Union by id (incoming wins, retaining a prior numeric seq when incoming omits it), ordered by
+ * seq; live messages without a seq stay last.
+ */
 function mergeMessagesBySeq<T extends MessageIdentity>(
   current: readonly T[],
   incoming: readonly T[],
 ): T[] {
+  const currentById = new Map(current.map((message) => [message.id, message]));
   const incomingIds = new Set(incoming.map((message) => message.id));
-  const merged = [...current.filter((message) => !incomingIds.has(message.id)), ...incoming];
+  const mergedIncoming = incoming.map((message) => {
+    if (typeof message.seq === "number") return message;
+    const prior = currentById.get(message.id);
+    return prior && typeof prior.seq === "number" ? { ...message, seq: prior.seq } : message;
+  });
+  const merged = [...current.filter((message) => !incomingIds.has(message.id)), ...mergedIncoming];
   return [
     ...merged
       .filter((message) => typeof message.seq === "number")

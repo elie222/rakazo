@@ -258,4 +258,67 @@ describe("mobile search jump", () => {
       unmount();
     }
   });
+
+  it("retries snapshot read once when around page is ahead of snapshot, and avoids pinning if still missing", async () => {
+    const olderSnap: MobileSnapshot = {
+      threadId: "thread-1",
+      cursor: 2,
+      olderCursor: null,
+      run: null,
+      messages: [
+        { id: "m1", seq: 1, role: "user", blocks: [{ kind: "text", text: "1" }] },
+        { id: "m2", seq: 2, role: "bot", blocks: [{ kind: "text", text: "2" }] },
+      ],
+    };
+    const caughtUpSnap: MobileSnapshot = {
+      threadId: "thread-1",
+      cursor: 12,
+      olderCursor: 10,
+      run: null,
+      messages: [
+        { id: "m10", seq: 10, role: "user", blocks: [{ kind: "text", text: "10" }] },
+        { id: "m11", seq: 11, role: "bot", blocks: [{ kind: "text", text: "11" }] },
+      ],
+    };
+    const aheadPage = {
+      threadId: "thread-1",
+      olderCursor: 10,
+      coveredThroughSeq: 11,
+      messages: [{ id: "m10", seq: 10, role: "user", blocks: [{ kind: "text", text: "10" }] }],
+    };
+
+    const first = mountJumpProbe(olderSnap, aheadPage, "botId");
+    try {
+      let getCount = 0;
+      vi.mocked(rpc).mockImplementation(async (method) => {
+        if (method === "threads/get") return (getCount++ === 0 ? olderSnap : caughtUpSnap) as never;
+        return aheadPage as never;
+      });
+      await act(() => first.probe.jump({ botId: "target-1", messageId: "m10" }));
+      expect(getCount).toBe(2);
+      expect(
+        first.container.querySelector('[data-list="pinned"]')?.getAttribute("data-target"),
+      ).toBe("m10");
+    } finally {
+      first.unmount();
+    }
+
+    const second = mountJumpProbe(olderSnap, aheadPage, "botId");
+    try {
+      let getCount = 0;
+      vi.mocked(rpc).mockImplementation(async (method) => {
+        if (method === "threads/get") {
+          getCount += 1;
+          return olderSnap as never;
+        }
+        return aheadPage as never;
+      });
+      await act(() => second.probe.jump({ botId: "target-1", messageId: "m10" }));
+      expect(getCount).toBe(2);
+      expect(second.container.querySelector('[data-list="live"]')).not.toBeNull();
+      expect(second.container.querySelector('[data-list="pinned"]')).toBeNull();
+    } finally {
+      second.unmount();
+    }
+  });
 });
