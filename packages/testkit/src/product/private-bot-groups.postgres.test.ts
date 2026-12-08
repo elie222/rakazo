@@ -83,6 +83,21 @@ describeWithDatabase("a private bot in a group chat", () => {
       where:
         "groupId" in target ? { groupId: group } : { memberBotId: scout, memberUserId: userId },
     });
+    return finishedRun({ threadId, userId, botId, sentAt });
+  }
+
+  /** What a bot's run for a member's message was given, once that run has finished. */
+  async function finishedRun({
+    threadId,
+    userId,
+    botId,
+    sentAt,
+  }: {
+    threadId: string;
+    userId: string;
+    botId: string;
+    sentAt: Date;
+  }): Promise<Seen> {
     const run = await vi.waitFor(
       async () => {
         const runs = await db().run.findMany({
@@ -212,10 +227,12 @@ describeWithDatabase("a private bot in a group chat", () => {
     );
     expect(JSON.stringify(ownSearch.results)).toContain("ORCHID-PRIVATE");
 
+    const { id: groupThreadId } = await db().thread.findFirstOrThrow({ where: { groupId: group } });
     for (const [cookie, userId] of [
       [cookies.alice, alice],
       [cookies.bob, bob],
     ] as const) {
+      const sentAt = new Date();
       const inGroup = await send(
         cookie,
         userId,
@@ -227,10 +244,16 @@ describeWithDatabase("a private bot in a group chat", () => {
       );
       expect(inGroup.request).not.toMatch(SECRET);
       expect(inGroup.results).toHaveLength(2);
+      for (const result of inGroup.results) expect(result).not.toHaveProperty("error");
       expect(JSON.stringify(inGroup.results)).not.toMatch(SECRET);
+      const helperRun = await finishedRun({
+        threadId: groupThreadId,
+        userId,
+        botId: helper,
+        sentAt,
+      });
+      expect(helperRun.request).not.toMatch(SECRET);
     }
-    for (const seen of runtime.runs.values())
-      if (seen.botId !== scout) expect(seen.request).not.toMatch(SECRET);
   });
 
   it("hands nothing from a private chat to a group or another bot, nor a group to a private chat", async () => {
