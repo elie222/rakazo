@@ -111,6 +111,7 @@ export interface RouterDeps {
   paymentWallet?: PaymentWalletProvider | null;
   /** The computers people paired, never this server's own screen; absent when none can be. */
   userDevices?: Pick<UserDeviceGateway, "pairedSince">;
+  browserEgressEnabled?: boolean;
   prisma: PrismaClient;
   events: ThreadEvents;
   boardEvents: BoardEvents;

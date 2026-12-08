@@ -15,8 +15,7 @@ export function botDetailsRoutes({ authed, deps, repos }: RouterContext) {
       const bot = await repos.getBot(context.actor, input.botId);
       if (bot.userId !== context.actor.userId) return { available: false, setting: null };
       const available =
-        Boolean(deps.userDevices) &&
-        URL.parse(deps.env.webOrigin)?.protocol === "https:" &&
+        deps.browserEgressEnabled === true &&
         Boolean(
           await deps.prisma.bot.findFirst({
             where: { id: bot.id, ...browserEgressBotScope(bot.userId) },
