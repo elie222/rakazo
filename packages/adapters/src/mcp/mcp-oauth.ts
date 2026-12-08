@@ -203,7 +203,7 @@ type ProviderOptions = {
   redirectUri?: string;
   state?: string;
   onAuthorization?: (url: URL) => void;
-  onPersisted?: (record: { id: string; ref: string; material: OAuthMaterial }) => void;
+  onPersisted?: (record?: { id: string; ref: string; material: OAuthMaterial }) => void;
   /** Renews the grant under the server's credential lock and returns the grant now stored. */
   refresh?: (heldRefreshToken: string) => Promise<TokenGrant>;
   /** The instance opt-in that lets OAuth URLs use plain HTTP on a private network. */
@@ -1688,7 +1688,12 @@ export class McpOAuthBroker {
               const oauth = material.oauth;
               const current = oauth?.tokens?.refresh_token;
               if (!oauth || !current || (current !== held && !accessTokenExpired(oauth)))
-                return { grant: { tokens: oauth?.tokens, obtainedAt: oauth?.obtainedAt } };
+                return {
+                  grant: { tokens: oauth?.tokens, obtainedAt: oauth?.obtainedAt },
+                  record: snapshot.secret
+                    ? { id: snapshot.secret.id, ref: snapshot.secret.ciphertext, material }
+                    : undefined,
+                };
               let grant: TokenGrant;
               try {
                 grant = {
@@ -1865,12 +1870,16 @@ export class McpOAuthBroker {
             );
           }),
         (committed) => {
-          if (committed && stored)
-            options.onPersisted?.({
-              id: stored.id,
-              ref: stored.ciphertext,
-              material: nextMaterial,
-            });
+          if (!committed) return;
+          options.onPersisted?.(
+            stored
+              ? {
+                  id: stored.id,
+                  ref: stored.ciphertext,
+                  material: nextMaterial,
+                }
+              : undefined,
+          );
         },
       );
       if (committed) {
