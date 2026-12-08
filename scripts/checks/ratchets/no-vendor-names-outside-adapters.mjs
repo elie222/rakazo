@@ -116,6 +116,7 @@ const VENDORS = [
   "alibaba",
   "darabonba",
   "keenable",
+  "cleversee",
   "boatdev",
   "insforge",
   "exe\\.dev",
