@@ -70,7 +70,7 @@ export async function pauseRunForTakeover(
         leaseOwner: null,
         leaseExpiresAt: null,
         checkpoint: released ? run.checkpoint : null,
-        ...(released ? { wakeAt: new Date() } : {}),
+        wakeAt: released ? new Date() : null,
       },
     });
     if (paused.count !== 1) return null;

@@ -582,6 +582,22 @@ describePostgres("direct run dispatch (PostgreSQL)", () => {
     expect(enqueue).not.toHaveBeenCalled();
   });
 
+  it.each(["waiting_input", "waiting_takeover"] as const)(
+    "refuses to claim a %s run until an explicit wake is due",
+    async (status) => {
+      const waiting = await createRun({ status });
+      const deps = { prisma: system } as unknown as ExecutorDeps;
+
+      await expect(claimRun(deps, waiting, "worker")).resolves.toBeUndefined();
+
+      const due = await system.run.update({
+        where: { id: waiting.id },
+        data: { wakeAt: new Date(0) },
+      });
+      await expect(claimRun(deps, due, "worker")).resolves.toBeDefined();
+    },
+  );
+
   it("starts a run parked behind its bot's held computer when the computer is released, with no recovery scan", async () => {
     const bot = await system.bot.create({
       data: { spaceId: identity.spaceId, userId: identity.userId, name: "Parked", color: "ink" },
