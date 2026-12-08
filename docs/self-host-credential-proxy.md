@@ -33,8 +33,8 @@ An agent credential made in OneCLI another way can also be saved by hand as a co
 under that name. Only agent credentials (`oc_agent_...`) work; a managing key is refused.
 
 Every bot that can use the item goes through the same OneCLI agent. To keep some bots out, limit
-the item to chosen bots in the Vault. To disconnect, remove the item, or disconnect the agent in
-OneCLI.
+the item to chosen bots in the Vault. To disconnect, disconnect the agent in OneCLI, which revokes
+the credential. Removing the item only stops Rakazo giving it to new commands.
 
 ## What changes for a command
 
