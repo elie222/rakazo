@@ -3,7 +3,7 @@ import type { Ticket, TicketField, TicketFieldValue } from "./board.js";
 /** One field's value in a lane; null is the lane for tickets without a value. */
 type TicketLaneValue = TicketFieldValue | null;
 
-type TicketLane = {
+export type TicketLane = {
   /** Stable for one combination of fields and values, so a client can keep a lane collapsed across reads. */
   key: string;
   /** One value per grouping field, in the order the fields were given. */

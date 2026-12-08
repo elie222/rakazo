@@ -12,7 +12,7 @@ import { formatCalendarDay } from "../native/calendar-day";
 /** The board's columns, in the order the web board shows them. */
 export const BOARD_COLUMN_STATUSES = TICKET_STATUSES;
 
-export type BoardGrouping = {
+type BoardGrouping = {
   fields?: readonly TicketField[];
   /** Ids of the fields to group by, in order. */
   groupBy?: readonly string[];
@@ -28,7 +28,7 @@ export type BoardSection = {
 };
 
 /** A field's value as the board shows it: a day in the reader's format, anything else as stored. */
-export function fieldValueText(
+function fieldValueText(
   field: Pick<TicketField, "type">,
   value: TicketFieldValue,
   locale: string,

@@ -15,7 +15,7 @@ export type FieldForm = {
   choices: string[];
 };
 
-export type FieldShape = Pick<TicketField, "name" | "type" | "choices">;
+type FieldShape = Pick<TicketField, "name" | "type" | "choices">;
 
 /** A write to the board's fields, with the field it leaves behind, which a default value must fit. */
 export type FieldSave = { field: FieldShape } & (

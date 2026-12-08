@@ -88,7 +88,7 @@ export const TicketCommentSchema = z.object({
 });
 export type TicketComment = z.infer<typeof TicketCommentSchema>;
 
-const TICKET_FIELD_TYPES = ["text", "number", "date"] as const;
+export const TICKET_FIELD_TYPES = ["text", "number", "date"] as const;
 export const TicketFieldTypeSchema = z.enum(TICKET_FIELD_TYPES);
 export type TicketFieldType = z.infer<typeof TicketFieldTypeSchema>;
 
