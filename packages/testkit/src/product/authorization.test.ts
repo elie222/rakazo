@@ -803,6 +803,7 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["messaging/installations/complete", { state: "state", code: "code" }],
       ["messaging/installations/remove"],
       ["messaging/installations/setBot"],
+      ["messaging/installations/setInstantReceipt"],
       ["messaging/status"],
       ["messaging/link/start"],
       ["messaging/identities/setBot"],

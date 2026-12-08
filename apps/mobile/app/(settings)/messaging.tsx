@@ -343,7 +343,7 @@ export default function MessagingSettings() {
       {children}
     </MenuPickerMenu>
   );
-  /** A workspace's actions: link the user's DMs, or move it to another bot in its Space. */
+  /** A workspace's actions: link the user's DMs, move it to another bot, or react at once. */
   const installationActions = (installation: MessagingInstallationSummary) => {
     const choices = installation.bots ?? [];
     return [
@@ -363,6 +363,11 @@ export default function MessagingSettings() {
             },
           ]
         : []),
+      {
+        id: "instant-receipt",
+        title: t`React right away`,
+        state: installation.instantReceipt ? ("on" as const) : undefined,
+      },
     ];
   };
   /** The code to send, right under the row that asked for it. */
@@ -541,6 +546,13 @@ export default function MessagingSettings() {
                     `install:${installation.id}`,
                     installation.provider,
                     installation.botId,
+                  );
+                else if (id === "instant-receipt")
+                  act((send) =>
+                    send("messaging/installations/setInstantReceipt", {
+                      id: installation.id,
+                      enabled: !installation.instantReceipt,
+                    }),
                   );
                 else if (id !== `bot:${installation.botId}`)
                   act((send) =>

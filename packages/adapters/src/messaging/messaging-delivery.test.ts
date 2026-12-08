@@ -3090,6 +3090,7 @@ describe("conversation order", () => {
       spaceId: "ws-1",
       userId: "user-1",
       botId: "bot-1",
+      instantReceipt: false,
       credential: "fake-token",
     };
     const installed = new InstalledMessagingSurface(

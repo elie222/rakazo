@@ -859,14 +859,15 @@ describe("TeamChatBridge receipts", () => {
         kind: "direct",
         conversationKey: "im:D1",
         conversationId: "slack:D1:",
+        instantReceipt: true,
       }),
       { defer: true },
     );
     await chat.bridge.receive(inbound({ eventId: "1700.3", kind: "ambient" }));
 
     expect(acknowledge.mock.calls).toEqual([
-      ["slack:C1:1700.1", "1700.1", expect.any(Function)],
-      ["slack:D1:", "1700.2", expect.any(Function)],
+      ["slack:C1:1700.1", "1700.1", expect.any(Function), {}],
+      ["slack:D1:", "1700.2", expect.any(Function), { instant: true }],
     ]);
     expect(acknowledge.mock.invocationCallOrder[0]!).toBeLessThan(
       chat.sendUserMessage.mock.invocationCallOrder[0]!,

@@ -303,6 +303,7 @@ function scopeMessage(
     conversationKey: `${installation.id}:${event.conversationKey ?? event.threadId}`,
     installationSpaceId: installation.spaceId,
     installationBotId: installation.botId,
+    instantReceipt: installation.instantReceipt,
     handle: `${installation.workspaceId}:${event.handle}`,
     from: installationSenderAddress(installation.workspaceId, event.from),
     participants: event.participants.map((id) =>

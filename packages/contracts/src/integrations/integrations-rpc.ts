@@ -292,6 +292,9 @@ export const integrationsRpc = {
       remove: oc.input(z.object({ id: Id })).output(z.object({ ok: z.literal(true) })),
       /** Answer in the workspace as another of the owner's bots in its Space. */
       setBot: oc.input(z.object({ id: Id, botId: Id })).output(z.object({ ok: z.literal(true) })),
+      setInstantReceipt: oc
+        .input(z.object({ id: Id, enabled: z.boolean() }))
+        .output(z.object({ ok: z.literal(true) })),
     },
     status: oc
       .input(z.object({ includeLinkableBots: z.boolean().optional() }).optional())

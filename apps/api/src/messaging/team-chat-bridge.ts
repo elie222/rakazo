@@ -87,8 +87,11 @@ export class TeamChatBridge {
     const recorded = await this.record(conversation, message, status);
     if (message.kind !== "ambient") {
       const externalMessageId = recorded.id;
-      this.deps.acknowledge?.(message.conversationId, message.eventId, () =>
-        this.handled(externalMessageId),
+      this.deps.acknowledge?.(
+        message.conversationId,
+        message.eventId,
+        () => this.handled(externalMessageId),
+        { instant: message.instantReceipt },
       );
     }
     if (!recorded.threadMessageId) {

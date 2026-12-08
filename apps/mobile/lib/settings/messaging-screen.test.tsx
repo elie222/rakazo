@@ -465,6 +465,12 @@ it("moves a connected workspace to another of the user's bots in its space", asy
     { id: "install-1", botId: "bot-2" },
     expect.anything(),
   );
+  await press("Slack", "React right away");
+  expect(rpc).toHaveBeenCalledWith(
+    "messaging/installations/setInstantReceipt",
+    { id: "install-1", enabled: true },
+    expect.anything(),
+  );
 });
 
 it("says which app holds a bot that can't be picked", async () => {

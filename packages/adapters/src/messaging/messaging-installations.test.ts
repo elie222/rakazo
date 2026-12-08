@@ -231,6 +231,24 @@ it("moves a workspace and its channels to another of the owner's bots in its spa
     data: { botId: "bot-b" },
   });
 });
+it("changes receipt timing only on the caller's own workspace", async () => {
+  const f = fixture();
+  f.setInstallation({ id: "installation-a", userId: "user-a", instantReceipt: false });
+  await f.manager.setInstantReceipt(actor, "installation-a", true);
+  expect(f.getInstallation()).toMatchObject({ instantReceipt: true });
+  expect(f.prisma.messagingInstallation.updateMany).toHaveBeenLastCalledWith({
+    where: {
+      id: "installation-a",
+      userId: actor.userId,
+      space: { memberships: { some: { userId: actor.userId } } },
+    },
+    data: { instantReceipt: true },
+  });
+  f.prisma.messagingInstallation.updateMany.mockResolvedValueOnce({ count: 0 });
+  await expect(
+    f.manager.setInstantReceipt({ ...actor, userId: "user-b" }, "installation-a", true),
+  ).rejects.toBeInstanceOf(IsolationError);
+});
 it("moves a reconnected workspace to the bot its owner picked", async () => {
   const f = fixture();
   const state = await begin(f);
