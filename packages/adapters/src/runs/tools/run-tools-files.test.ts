@@ -5,7 +5,12 @@ import type { RunContext } from "../assembly/run-context.js";
 import type * as RunMessagesModule from "../assembly/run-messages.js";
 import { publishMessage } from "../assembly/run-messages.js";
 import type { ToolCall } from "./run-tool-gate.js";
-import { connectorFileReader, fileTools, readWorkspaceFile } from "./run-tools-files.js";
+import {
+  connectorFileReader,
+  connectorFileWriter,
+  fileTools,
+  readWorkspaceFile,
+} from "./run-tools-files.js";
 
 function setup() {
   const stored = {
@@ -470,6 +475,107 @@ describe("computer file helpers without a computer", () => {
     await expect(
       readWorkspaceFile(ctx, { name: "message_bot" } as unknown as ToolCall, "report.pdf"),
     ).resolves.toEqual({ error: "no computer is configured for this bot" });
+    expect(get).not.toHaveBeenCalled();
+  });
+});
+
+describe("connectorFileWriter", () => {
+  function writer(existing: string[] = []) {
+    const writeFile = vi.fn().mockResolvedValue(undefined);
+    const listFiles = vi.fn(async (_computer: unknown, directory: string) =>
+      existing
+        .filter((path) => path.startsWith(`${directory}/`))
+        .map((path) => ({ path, kind: "file", size: 1 })),
+    );
+    const append = vi.fn().mockResolvedValue(undefined);
+    const markDirty = vi.fn();
+    const ctx = {
+      bot: { id: "bot-1" },
+      thread: { id: "thread-1" },
+      run: { spaceId: "space-1" },
+      runId: "run-1",
+      computer: {
+        mode: "team",
+        get: vi.fn().mockResolvedValue({ id: "computer-1" }),
+        checkpoint: { markDirty },
+      },
+      context: { signal: new AbortController().signal },
+      deps: { sandbox: { writeFile, listFiles }, events: { append } },
+      secrets: ["SECRET"],
+    } as unknown as RunContext;
+    const write = connectorFileWriter(ctx, {
+      name: "mcp__shop__list_products",
+      executionId: "exec-1",
+    } as unknown as ToolCall);
+    return { write, writeFile, append, markDirty };
+  }
+
+  it("writes the bytes where write_file would and records the action", async () => {
+    const { write, writeFile, append, markDirty } = writer();
+    const content = new TextEncoder().encode("[1,2,3]");
+    await expect(write("results/page-1.json", content)).resolves.toEqual({
+      path: "results/page-1.json",
+      bytes: 7,
+    });
+    expect(markDirty).toHaveBeenCalledOnce();
+    expect(writeFile).toHaveBeenCalledWith(
+      { id: "computer-1" },
+      { path: "bots/bot-1/results/page-1.json", content },
+      expect.anything(),
+    );
+    expect(append).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: "computer.command",
+        payload: expect.objectContaining({ kind: "write_file", bytes: 7 }),
+      }),
+    );
+  });
+
+  it("resolves shared/ paths to the Team Computer's shared folder", async () => {
+    const { write, writeFile } = writer();
+    await write("shared/catalog.json", new Uint8Array([1]));
+    expect(writeFile).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ path: "shared/catalog.json" }),
+      expect.anything(),
+    );
+  });
+
+  it.each([
+    ["/etc/catalog.json", "not a path inside your home folder"],
+    ["../catalog.json", "not a path inside your home folder"],
+    ["  ", "not a path inside your home folder"],
+    ["results/catalog", "needs a file extension"],
+    ["results/SECRET.json", "contains a secret"],
+  ])("refuses %j", async (path, message) => {
+    const { write, writeFile } = writer();
+    await expect(write(path, new Uint8Array([1]))).rejects.toThrow(message);
+    expect(writeFile).not.toHaveBeenCalled();
+  });
+
+  it("refuses an existing file unless asked to overwrite it", async () => {
+    const { write, writeFile } = writer(["bots/bot-1/results/page-1.json"]);
+    await expect(write("results/page-1.json", new Uint8Array([1]))).rejects.toThrow(
+      "results/page-1.json already exists",
+    );
+    expect(writeFile).not.toHaveBeenCalled();
+    await write("results/page-1.json", new Uint8Array([1]), { overwrite: true });
+    expect(writeFile).toHaveBeenCalledOnce();
+  });
+
+  it("fails without starting a computer when none is configured", async () => {
+    const get = vi.fn();
+    const ctx = {
+      bot: { id: "bot-1" },
+      computer: { available: false, mode: "team", get },
+      context: { signal: new AbortController().signal },
+      deps: { sandbox: { writeFile: vi.fn() } },
+      secrets: [],
+    } as unknown as RunContext;
+    const write = connectorFileWriter(ctx, { name: "mcp__shop__x" } as unknown as ToolCall);
+    await expect(write("a.json", new Uint8Array([1]))).rejects.toThrow(
+      "no computer is configured for this bot",
+    );
     expect(get).not.toHaveBeenCalled();
   });
 });

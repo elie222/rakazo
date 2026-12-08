@@ -78,6 +78,7 @@ export function mcpServerDto(
     allBots?: boolean;
     enabled: boolean;
     verbatimResults?: boolean;
+    persistResults?: boolean;
     revision: number;
     healthStatus: string;
     healthMessage: string | null;
@@ -127,6 +128,7 @@ export function mcpServerDto(
     oauthRedirectUri: viewer.oauthRedirectUri,
     enabled: row.enabled,
     verbatimResults: row.verbatimResults ?? false,
+    persistResults: row.persistResults ?? false,
     revision: row.revision,
     health: mcpServerHealthDto(row, oauth.defaultClient),
     availability: spaceAvailability({
@@ -164,6 +166,16 @@ function normalizeMcpTransport(transport: string): McpServer["transport"] {
  * unrepairable from the UI). Failing rows are logged with their id and skipped;
  * the response shape is unchanged.
  */
+/** The server's switches as a create or update stores them; an omitted one keeps its value. */
+export function mcpServerSwitches(config: {
+  enabled: boolean;
+  verbatimResults?: boolean;
+  persistResults?: boolean;
+}) {
+  const { enabled, verbatimResults, persistResults } = config;
+  return { enabled, verbatimResults, persistResults };
+}
+
 export function filterValidMcpServerDtos(dtos: McpServer[]): McpServer[] {
   const valid: McpServer[] = [];
   for (const dto of dtos) {
@@ -490,8 +502,7 @@ export function createMcpServers(deps: RouterDeps, mcpOAuth: McpOAuthBroker) {
           ? Object.fromEntries(Object.keys(input.headers).map((key) => [key, true]))
           : {}) as Prisma.InputJsonValue,
         secretId: stored?.id,
-        enabled: input.enabled,
-        verbatimResults: input.verbatimResults,
+        ...mcpServerSwitches(input),
       },
     });
   };

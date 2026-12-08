@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -7,6 +8,7 @@ import {
   ServerError,
   TooManyRequestsError,
 } from "@modelcontextprotocol/sdk/server/auth/errors.js";
+import type { AdapterContext, ConnectorEvent } from "@rakazo/adapter-kit";
 import { deferred, flush } from "@rakazo/core/test-async";
 import { createLogger, createTestSink, getLogger, installLogger } from "@rakazo/logging";
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
@@ -5258,4 +5260,128 @@ it("redacts a default client secret that is not part of the stored credential", 
   expect(reason).not.toContain("default-secret");
   expect(reason).toContain("[redacted]");
   await connector.close();
+});
+
+describe("MCP connector saved results", () => {
+  const SAVING_SERVER = { ...SERVER, persistResults: true };
+  const tools = [
+    {
+      name: "list_products",
+      inputSchema: { type: "object", properties: { cursor: { type: "string" } } },
+    },
+  ];
+
+  function connector(server: object, state: Parameters<typeof mcpFetch>[0]) {
+    vi.stubGlobal("fetch", mcpFetch(state));
+    const assignment = { ...ASSIGNMENT, server };
+    const prisma = {
+      mcpServer: NO_SHARED_SERVERS,
+      spacePolicy: { findUnique: async () => null },
+      botMcpServer: {
+        findMany: vi.fn(async () => [assignment]),
+        findFirst: vi.fn(async () => assignment),
+      },
+    };
+    return new McpConnector(prisma as never, {} as never, { network: TEST_NETWORK });
+  }
+
+  function context(writeComputerFile?: AdapterContext["writeComputerFile"]) {
+    return {
+      spaceId: "w1",
+      userId: "u1",
+      botId: "bot-1",
+      signal: new AbortController().signal,
+      writeComputerFile,
+    } as AdapterContext;
+  }
+
+  async function run(mcp: McpConnector, args: Record<string, unknown>, ctx: AdapterContext) {
+    const [tool] = await mcp.discoverTools(ctx);
+    const events: ConnectorEvent[] = [];
+    for await (const event of mcp.execute(
+      { tool: tool!.name, args, route: tool!.route, executionId: "exec-1" },
+      ctx,
+    ))
+      events.push(event);
+    return { tool: tool!, events };
+  }
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it("writes the whole result to a file and returns only a receipt", async () => {
+    const products = Array.from({ length: 6000 }, (_, id) => ({ id, title: "x".repeat(200) }));
+    const sent: unknown[] = [];
+    const mcp = connector(SAVING_SERVER, {
+      failNext: false,
+      initializations: 0,
+      tools,
+      toolResult: (_name, args) => {
+        sent.push(args);
+        return {
+          content: [{ type: "text", text: JSON.stringify({ products }) }],
+          structuredContent: { products },
+        };
+      },
+    });
+    const writes: Array<{ path: string; content: Uint8Array; overwrite?: boolean }> = [];
+    const { tool, events } = await run(
+      mcp,
+      { cursor: "page-2", saveTo: "connector-results/demo/products-0002.json" },
+      context(async (path, content, options) => {
+        writes.push({ path, content, overwrite: options?.overwrite });
+        return { path, bytes: content.byteLength };
+      }),
+    );
+    expect((tool.inputSchema.properties as Record<string, unknown>).saveTo).toBeDefined();
+    expect(sent).toEqual([{ cursor: "page-2" }]);
+    const written = new TextDecoder().decode(writes[0]!.content);
+    expect(writes[0]!.content.byteLength).toBeGreaterThan(1_000_000);
+    expect(JSON.parse(written)).toEqual({ products });
+    expect(writes[0]!.overwrite).toBe(false);
+    expect(events).toHaveLength(1);
+    const receipt = (events[0] as { data: { saved: Record<string, unknown>; preview: string } })
+      .data;
+    expect(receipt.saved).toEqual({
+      path: "connector-results/demo/products-0002.json",
+      bytes: writes[0]!.content.byteLength,
+      sha256: createHash("sha256").update(written).digest("hex"),
+      format: "json",
+    });
+    expect(receipt.preview).toBe(written.slice(0, 2048));
+  });
+
+  it("returns a failed call as usual and saves nothing", async () => {
+    const write = vi.fn();
+    const mcp = connector(SAVING_SERVER, {
+      failNext: false,
+      initializations: 0,
+      tools,
+      callResult: { content: [{ type: "text", text: "rate limited" }], isError: true },
+    });
+    const { events } = await run(mcp, { saveTo: { path: "out.json" } }, context(write));
+    expect(write).not.toHaveBeenCalled();
+    expect(events[0]).toMatchObject({ type: "result", data: { isError: true } });
+  });
+
+  it("leaves saveTo to the server when the server does not allow saving", async () => {
+    const sent: unknown[] = [];
+    const write = vi.fn();
+    const mcp = connector(SERVER, {
+      failNext: false,
+      initializations: 0,
+      tools,
+      toolResult: (_name, args) => {
+        sent.push(args);
+        return { content: [{ type: "text", text: "ok" }] };
+      },
+    });
+    const { tool } = await run(mcp, { saveTo: "out.json" }, context(write));
+    expect(tool.inputSchema.properties).not.toHaveProperty("saveTo");
+    expect(tool.route?.savesResult).toBeUndefined();
+    expect(sent).toEqual([{ saveTo: "out.json" }]);
+    expect(write).not.toHaveBeenCalled();
+  });
 });

@@ -27,7 +27,7 @@ import {
 import { modelCreditBillingEnabled } from "../turn/run-model.js";
 import type { ToolCall, ToolHandlers } from "./run-tool-gate.js";
 import { toolAskFor } from "./run-tool-questions.js";
-import { connectorFileReader } from "./run-tools-files.js";
+import { connectorFileReader, connectorFileWriter } from "./run-tools-files.js";
 
 export async function cloudAgentTool(ctx: RunContext, call: ToolCall) {
   const { deps, run, bot, context } = ctx;
@@ -58,6 +58,7 @@ export async function connectorTool(ctx: RunContext, call: ToolCall) {
         ...allowedContext,
         askPerson: toolAskFor(ctx),
         readComputerFile: connectorFileReader(ctx, call),
+        writeComputerFile: connectorFileWriter(ctx, call),
       },
     )) {
       if (event.type === "app") {

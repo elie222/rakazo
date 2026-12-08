@@ -63,6 +63,7 @@ import {
   mcpAssignmentDto,
   mcpOAuthCallbackUri,
   mcpServerDto,
+  mcpServerSwitches,
   mcpViewer,
 } from "../integrations/mcp-servers.js";
 import { serverAvailability } from "../spaces/name-claims.js";
@@ -279,8 +280,7 @@ export function mcpRoutes(ctx: RouterContext) {
               slug: existing.slug,
               name: existing.name,
               description: existing.description,
-              enabled: existing.enabled,
-              verbatimResults: existing.verbatimResults,
+              ...mcpServerSwitches(existing),
               transport: existing.transport as "streamable_http" | "sse",
               endpoint: existing.endpoint!,
               headers: (existingMaterial.headers ?? {}) as Record<string, string>,
@@ -436,8 +436,7 @@ export function mcpRoutes(ctx: RouterContext) {
                     ).map((key) => [key, true]),
                   )
                 : {}) as Prisma.InputJsonValue,
-              enabled: config.enabled,
-              verbatimResults: config.verbatimResults,
+              ...mcpServerSwitches(config),
               // An organization's server is for every agent.
               ...(access && !current.organizationId ? { allBots: access.allBots } : {}),
               revision: { increment: 1 },

@@ -19,6 +19,12 @@ export interface AdapterContext {
   askPerson?: ToolAsk;
   /** Reads a file from the bot's computer for a tool's file input. Absent outside a run. */
   readComputerFile?: (path: string) => Promise<ComputerFile>;
+  /** Writes a tool's output to a new file on the bot's computer. Absent outside a run. */
+  writeComputerFile?: (
+    path: string,
+    content: Uint8Array,
+    options?: { overwrite?: boolean },
+  ) => Promise<{ path: string; bytes: number }>;
   /** Organization identity for a managed connector authorization. */
   organizationId?: string;
   /** Connected external accounts available to this run, including their owning connector. */

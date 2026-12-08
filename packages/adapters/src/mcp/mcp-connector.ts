@@ -80,6 +80,7 @@ import {
   parseNpxLaunch,
 } from "./mcp-package-installer.js";
 import { reportExpiredMcpSignIn } from "./mcp-reconnect-card.js";
+import { saveMcpResult, takeSaveTo, withSaveToArgument } from "./mcp-saved-result.js";
 import type { McpServerHealthUpdate } from "./mcp-server-health.js";
 import { needsMcpOAuthClient, recordMcpServerHealth } from "./mcp-server-health.js";
 import { withoutDuplicatedStructuredText } from "./mcp-structured-text.js";
@@ -606,7 +607,8 @@ export class McpConnector implements ConnectorProvider {
                 catalogGroup,
                 appResourceUri: mcpToolAppResourceUri(tool),
               },
-            }));
+            }))
+            .map((tool) => (server.persistResults ? withSaveToArgument(tool) : tool));
         } catch (error) {
           if (error instanceof McpDiscoveryTimeoutError) listing.abort(error);
           // Capture material before eviction so the audited reason stays redacted, the
@@ -769,6 +771,13 @@ export class McpConnector implements ConnectorProvider {
     }
     const { server } = assignment;
     const { toolName, appResourceUri } = call.route;
+    // Only a server that still allows it reserves `saveTo`; otherwise it reaches the server as-is.
+    const saving =
+      call.route.savesResult && server.persistResults ? takeSaveTo(call.args) : { args: call.args };
+    if ("error" in saving) {
+      yield { type: "error", message: saving.error };
+      return;
+    }
     const outcome = await this.invokeMcpTool(
       server,
       context,
@@ -782,7 +791,7 @@ export class McpConnector implements ConnectorProvider {
           )
             throw new McpApprovalConnectionChanged();
         }
-        return session.callTool(toolName, call.args, {
+        return session.callTool(toolName, saving.args, {
           signal: context.signal,
           asker: {
             owner: context.runId ?? context.operationId,
@@ -798,6 +807,13 @@ export class McpConnector implements ConnectorProvider {
       return;
     }
     const { result, secrets } = outcome;
+    if (saving.saveTo && result.isError !== true) {
+      const saved = await saveMcpResult(result, saving.saveTo, secrets, context);
+      yield "error" in saved
+        ? { type: "error", message: saved.error }
+        : { type: "result", data: saved.data };
+      return;
+    }
     const deduplicatedContent = withoutDuplicatedStructuredText(
       result.content,
       result.structuredContent,

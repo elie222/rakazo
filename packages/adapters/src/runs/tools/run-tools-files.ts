@@ -501,6 +501,62 @@ export function connectorFileReader(ctx: RunContext, call: ToolCall) {
   };
 }
 
+/** Writes a connector tool's output to a new file on this bot's computer, as `write_file` would. */
+export function connectorFileWriter(ctx: RunContext, call: ToolCall) {
+  return async (
+    filePath: string,
+    content: Uint8Array,
+    options?: { overwrite?: boolean },
+  ): Promise<{ path: string; bytes: number }> => {
+    const { deps, bot, context } = ctx;
+    if (ctx.computer.available === false) {
+      throw new Error("no computer is configured for this bot");
+    }
+    const portable = filePath.trim().replace(/\\/g, "/");
+    if (!portable || outsideWorkspaceHome(portable) || portable.split("/").includes("..")) {
+      throw new Error(`${filePath} is not a path inside your home folder`);
+    }
+    if (!path.posix.extname(portable)) {
+      throw new Error(`${filePath} needs a file extension, such as .json`);
+    }
+    // The path is shown in the run's activity, so one that holds a secret is refused.
+    if (redactSecrets(portable, ctx.secrets) !== portable) {
+      throw new Error("That path contains a secret. Choose another file name.");
+    }
+    const resolved = resolveBotWorkspacePath(ctx.computer.mode, bot.id, portable);
+    const computer = await ctx.computer.get("tool", call.name);
+    if (!options?.overwrite) {
+      const directory = path.posix.dirname(resolved);
+      let entries: Awaited<ReturnType<typeof deps.sandbox.listFiles>> = [];
+      try {
+        entries = await deps.sandbox.listFiles(
+          computer,
+          directory === "." ? "" : directory,
+          context,
+        );
+      } catch {
+        // Listing a folder that does not exist yet fails; the write below creates it. A computer
+        // that cannot be reached fails that write too.
+      }
+      const name = path.posix.basename(resolved);
+      if (entries.some((entry) => path.posix.basename(entry.path) === name)) {
+        throw new Error(`${filePath} already exists. Choose another path or allow overwriting.`);
+      }
+    }
+    ctx.computer.checkpoint.markDirty();
+    try {
+      await deps.sandbox.writeFile(computer, { path: resolved, content }, context);
+    } catch (error) {
+      await recordComputerAction(ctx, call, "write_file", portable, {
+        error: error instanceof Error ? error.message : "could not write file",
+      });
+      throw error;
+    }
+    await recordComputerAction(ctx, call, "write_file", portable, { bytes: content.byteLength });
+    return { path: portable, bytes: content.byteLength };
+  };
+}
+
 /**
  * Save a file read from this bot's computer as an attachment of the chat that will show it:
  * a bot's own chat, or a group's.

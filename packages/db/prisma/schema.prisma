@@ -2878,6 +2878,8 @@ model McpServer {
   enabled       Boolean           @default(true)
   /// Tool results from this server stay whole. A result that cannot fit fails the turn.
   verbatimResults Boolean         @default(false)
+  /// Bots may save this server's tool results to files on their computer.
+  persistResults  Boolean         @default(false)
   revision      Int               @default(1)
   healthStatus    String          @default("unknown")
   healthMessage   String?

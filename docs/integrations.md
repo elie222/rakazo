@@ -69,6 +69,17 @@ only while the run continues in the same Rakazo instance, within that window and
 After ten idle minutes, or when the run continues on another instance, the next call opens a fresh
 session.
 
+### Save results to files
+
+Turn on **Let bots save results to files** under a server's advanced settings when bots need an
+exact copy of what its tools return, such as a large catalogue read page by page. Each of that
+server's tools then takes an optional `saveTo` path. The call writes the whole result (JSON, or
+the text parts) to that new file in the bot's home on its computer, up to 16 MB, and the bot gets
+the path, size, SHA-256 and a short preview instead of the result. Credentials are removed first,
+as they are from results the bot reads. An existing file is kept unless the call asks to overwrite
+it, and a failed call saves nothing. The setting is off by default, and the server never receives
+`saveTo`.
+
 Executor asks the bot to resume a step that needs approval; a pause is lost if Executor restarts.
 To connect with an Executor access token instead of signing in, add it as an **MCP server** with a
 bearer token, using a token for one organization.

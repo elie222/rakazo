@@ -191,6 +191,8 @@ const McpServerBaseInput = z.object({
   enabled: z.boolean().default(true),
   /** Keep this server's tool results whole instead of cutting them to fit context. Omitted keeps the stored value. */
   verbatimResults: z.boolean().optional(),
+  /** Let bots save this server's tool results to files on their computer. Omitted keeps the stored value. */
+  persistResults: z.boolean().optional(),
   /** Update-only: drop the stored static credential (secret/env/headers).
    * OAuth state survives so a connected server stays connected. */
   clearCredential: z.boolean().optional(),
@@ -337,6 +339,8 @@ export const McpServerSchema = z.object({
   enabled: z.boolean(),
   /** Keep this server's tool results whole instead of cutting them to fit context. */
   verbatimResults: z.boolean().default(false),
+  /** Bots may save this server's tool results to files on their computer. */
+  persistResults: z.boolean().default(false),
   revision: z.number().int().positive(),
   availability: SpaceAvailabilitySchema.optional(),
   /** Every agent can use it; when false, only the agents assigned to it. */

@@ -434,7 +434,7 @@ it("opens a server's form and saves it in place, sending blank values to keep wh
   }
 });
 
-it("saves a server that must keep tool results whole", async () => {
+it("saves the result settings of a server", async () => {
   const server = {
     id: "srv_1",
     slug: "docs",
@@ -470,13 +470,17 @@ it("saves a server that must keep tool results whole", async () => {
         "true",
       ),
     );
+    await act(async () => host.querySelector<HTMLButtonElement>("#mcp-persist-results")?.click());
+    await vi.waitFor(() =>
+      expect(host.querySelector("#mcp-persist-results")?.getAttribute("aria-pressed")).toBe("true"),
+    );
     const save = Array.from(host.querySelectorAll("button")).find(
       (item) => item.textContent === "Save",
     );
     await act(async () => save?.click());
     expect(mocks.update).toHaveBeenCalledWith({
       id: "srv_1",
-      config: expect.objectContaining({ verbatimResults: true }),
+      config: expect.objectContaining({ verbatimResults: true, persistResults: true }),
     });
   } finally {
     await act(async () => root.unmount());

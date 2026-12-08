@@ -64,6 +64,8 @@ export interface ConnectorRoute {
   catalogGroup?: string;
   /** The `ui://` resource that shows this tool's result; see ConnectorApp. */
   appResourceUri?: string;
+  /** The call takes the reserved `saveTo` argument, which writes its result to a file. */
+  savesResult?: boolean;
 }
 
 export interface ConnectorCall {
