@@ -245,8 +245,7 @@ export async function resolveToolRequest(
       CATALOG_APPROVAL_TOOL,
     );
   }
-  // Approval applies to the exact persisted request, so a reconstruction after a resume cannot
-  // create a second card or miss the approved effect.
+  // Approval applies to the exact persisted request, so a resume cannot make a second card.
   const nextApprovedTool = approvedReplays.nextToolName();
   let approvedEffectKey: string | undefined;
   const nextApprovedRequest = approvedReplays.nextRequest();
@@ -634,6 +633,7 @@ export async function prepareToolRequest(
   }
   const skillRefusal = await bindSkillManageRequest(deps.prisma, run, request);
   if (skillRefusal) return skillRefusal;
+  if (name === "skill_manage" || name === "skill_delete") args = request.args;
   if (isFleetApprovalTool(name) && nextApprovedTool !== name) {
     // Resolve names, members, model and schedule now; an approved replay runs the stored
     // request above and never resolves them again.

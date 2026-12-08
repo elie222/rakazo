@@ -42,14 +42,25 @@ async function bindSkillManageOperations(
   return { operations: bound };
 }
 
-/** Binds a skill_manage request's operations in place; a refusal names the skill that is gone. */
+/**
+ * Binds a skill_manage or skill_delete request in place, so an approval answered after a rename
+ * still acts on the skill the card described.
+ */
 export async function bindSkillManageRequest(
   prisma: Pick<Prisma.TransactionClient, "agentSkill">,
   run: SkillOwner,
   request: { name: string; nextApprovedTool?: string; args: Record<string, unknown> },
 ): Promise<{ error: string } | undefined> {
-  if (request.name !== "skill_manage" || request.nextApprovedTool === request.name)
+  if (request.nextApprovedTool === request.name) return undefined;
+  if (request.name === "skill_delete") {
+    const name = typeof request.args.name === "string" ? request.args.name.trim() : "";
+    if (!name || request.args.skillId !== undefined) return undefined;
+    const row = await findOwnedSkillRow(prisma, run, { name });
+    if (!row) return undefined;
+    request.args = { ...request.args, skillId: row.id };
     return undefined;
+  }
+  if (request.name !== "skill_manage") return undefined;
   const bound = await bindSkillManageOperations(prisma, run, request.args.operations);
   if ("error" in bound) return refusal("skill_management_request_invalid", bound.error);
   request.args = { ...request.args, operations: bound.operations };
