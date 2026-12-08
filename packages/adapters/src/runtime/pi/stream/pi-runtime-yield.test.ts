@@ -584,3 +584,121 @@ it("keeps a resumed answer's steered image and file without repeating its text",
   );
   expect(pendingFiles).toEqual([blocks]);
 });
+
+it("keeps the resumed ask_user choice after pre-checkpoint thread history (rakazo #8232)", async () => {
+  // Attempt 1 is a routine strategic-initiative check-in with no thread history:
+  // its checkpoint records an empty historyMessageIds set and ends on the
+  // pending ask_user call.
+  const first = request(new AbortController());
+  first.prompt = "Daily check-in: pick a city for the initiative";
+  first.history = [];
+  let checkpoint = "";
+  first.onCheckpoint = async (capture) => {
+    checkpoint = capture();
+  };
+  script(["ask", undefined]);
+  const firstEvents = await run(first);
+  expect(firstEvents).toContainEqual(expect.objectContaining({ type: "ask" }));
+  expect((JSON.parse(checkpoint) as { historyMessageIds?: string[] }).historyMessageIds).toEqual(
+    [],
+  );
+
+  // On resume the assembly layer loads the thread's pre-existing turns (seq 10-12)
+  // and projects the answered ask card and the typed answer out of history.
+  const preCheckpointHistory: AgentRunRequest["history"] = [
+    { id: "old-user-a", role: "user", content: "Question A: what is the quarterly target?" },
+    { id: "old-bot-a", role: "assistant", content: "Answer A: the quarterly target is 100." },
+    { id: "old-routine", role: "assistant", content: "Scheduled routine reply before the card." },
+  ];
+  const choiceText = "Selected choice choice-1: Berlin";
+  await run({
+    ...request(new AbortController()),
+    runId: first.runId,
+    prompt: first.prompt,
+    turnCheckpoint: checkpoint,
+    resumeToolResult: {
+      content: [{ type: "text", text: choiceText }],
+      historyMessageIds: ["ask-card", "choice-answer"],
+    },
+    history: preCheckpointHistory,
+  });
+
+  // One model call for the first run's ask, one for the resumed continue.
+  expect(fake.stream).toHaveBeenCalledTimes(2);
+  const resumedContext = fake.stream.mock.calls.at(-1)![1] as Context;
+  const messages = resumedContext.messages;
+  const choiceResult = messages.find(
+    (message) =>
+      message.role === "toolResult" &&
+      message.toolName === "ask_user" &&
+      message.toolCallId === "call-ask",
+  );
+  expect(choiceResult).toBeDefined();
+  expect(JSON.stringify(choiceResult?.content)).toContain("Berlin");
+  const choiceIndex = messages.indexOf(choiceResult!);
+  const staleQuestionIndex = messages.findIndex(
+    (message) => message.role === "user" && JSON.stringify(message.content).includes("Question A"),
+  );
+  expect(staleQuestionIndex).toBeGreaterThanOrEqual(0);
+  // The choice is the active trailing turn; the already-answered older user
+  // message must not be left as the final turn the model answers.
+  expect(messages.at(-1)?.role).toBe("toolResult");
+  expect(choiceIndex).toBeGreaterThan(staleQuestionIndex);
+});
+
+it("keeps the resumed ask_user choice when newer turns arrived while the card waited (rakazo #8232)", async () => {
+  // A regular card whose first run already represented the earlier thread
+  // history (non-empty checkpoint historyMessageIds); while the card waited,
+  // an intervening user/bot exchange completed in the thread.
+  const first = request(new AbortController());
+  first.history = [
+    { id: "old-user-a", role: "user", content: "Question A: what is the quarterly target?" },
+    { id: "old-bot-a", role: "assistant", content: "Answer A: the quarterly target is 100." },
+  ];
+  let checkpoint = "";
+  first.onCheckpoint = async (capture) => {
+    checkpoint = capture();
+  };
+  script(["ask", undefined]);
+  const firstEvents = await run(first);
+  expect(firstEvents).toContainEqual(expect.objectContaining({ type: "ask" }));
+  const saved = JSON.parse(checkpoint) as { historyMessageIds?: string[] };
+  expect(saved.historyMessageIds).toEqual(expect.arrayContaining(["old-user-a", "old-bot-a"]));
+
+  const choiceText = "Selected choice choice-1: Seoul";
+  // On resume the assembly projection only carries the intervening turns;
+  // the pre-card history is already owned by the restored checkpoint.
+  const interveningHistory: AgentRunRequest["history"] = [
+    {
+      id: "intervening-user",
+      role: "user",
+      content: "A new message arrived while the card waited.",
+    },
+    { id: "intervening-bot", role: "assistant", content: "The bot replied to the new message." },
+  ];
+  await run({
+    ...request(new AbortController()),
+    runId: first.runId,
+    history: interveningHistory,
+    turnCheckpoint: checkpoint,
+    resumeToolResult: {
+      content: [{ type: "text", text: choiceText }],
+      historyMessageIds: ["ask-card", "choice-answer"],
+    },
+  });
+
+  expect(fake.stream).toHaveBeenCalledTimes(2);
+  const resumedContext = fake.stream.mock.calls.at(-1)![1] as Context;
+  const lastMessage = resumedContext.messages.at(-1)!;
+  const lastText = JSON.stringify(lastMessage.content);
+  // The choice must be the trailing turn the model acts on; the intervening
+  // user message must not be left as the final unanswered turn.
+  expect(lastMessage.role).toBe("user");
+  expect(lastText).toContain("Seoul");
+  expect(lastText).not.toContain("A new message arrived while the card waited");
+  expect(
+    resumedContext.messages.some(
+      (message) => message.role === "toolResult" && message.toolName === "ask_user",
+    ),
+  ).toBe(true);
+});
