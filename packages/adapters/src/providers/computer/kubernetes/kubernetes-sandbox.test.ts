@@ -48,6 +48,29 @@ const computer: ComputerRef = {
   providerRef: "pod",
 };
 
+const exitedContainer: V1Pod = {
+  ...readyPod,
+  status: {
+    ...readyPod.status,
+    containerStatuses: [
+      {
+        name: "computer",
+        image: "computer",
+        imageID: "",
+        ready: false,
+        restartCount: 0,
+        state: { terminated: { exitCode: 137 } },
+      },
+    ],
+  },
+};
+
+async function collectEvents(source: AsyncIterable<ProcessEvent>): Promise<ProcessEvent[]> {
+  const events: ProcessEvent[] = [];
+  for await (const event of source) events.push(event);
+  return events;
+}
+
 function successfulExec(stdoutText = "", stderrText = "", code = 0) {
   return vi.fn(async (...args: Parameters<Exec["exec"]>) => {
     const stdout = args[4];
@@ -88,23 +111,6 @@ describe("KubernetesSandboxProvider", () => {
       expect(failure).toMatchObject({ message: "Unexpected server response: 503" });
       expect(isSandboxGoneError(failure)).toBe(false);
     });
-
-    const exitedContainer: V1Pod = {
-      ...readyPod,
-      status: {
-        ...readyPod.status,
-        containerStatuses: [
-          {
-            name: "computer",
-            image: "computer",
-            imageID: "",
-            ready: false,
-            restartCount: 0,
-            state: { terminated: { exitCode: 137 } },
-          },
-        ],
-      },
-    };
 
     it.each([
       [404, "a missing pod", undefined],
@@ -588,33 +594,39 @@ describe("KubernetesSandboxProvider", () => {
     ).rejects.toThrow("belongs to another bot");
   });
 
-  it.each(["Failed", "Succeeded"])(
-    "deletes terminal %s pods before provisioning",
-    async (phase) => {
-      const terminal = { ...readyPod, status: { phase } } as V1Pod;
-      const read = vi
-        .fn()
-        .mockResolvedValueOnce(terminal)
-        .mockResolvedValueOnce(undefined)
-        .mockResolvedValue(readyPod);
-      const del = vi.fn().mockResolvedValue({ status: "Success" });
-      const create = vi.fn().mockResolvedValue(readyPod);
-      const provider = providerFor({
-        readNamespacedPod: read,
-        deleteNamespacedPod: del,
-        createNamespacedPod: create,
-      });
-      await provider.provision(
-        { botId: "bot-a", homePath: "/unused", providerKind: "kubernetes", providerRef: "pod" },
+  it.each([
+    ["Failed", { ...readyPod, status: { phase: "Failed" } }],
+    ["Succeeded", { ...readyPod, status: { phase: "Succeeded" } }],
+    ["Running with an exited computer container", exitedContainer],
+  ] as const)("replaces a pod that is %s", async (_state, terminal) => {
+    const read = vi
+      .fn()
+      .mockResolvedValueOnce(terminal)
+      .mockResolvedValueOnce(undefined)
+      .mockResolvedValue(readyPod);
+    const del = vi.fn().mockResolvedValue({ status: "Success" });
+    const create = vi.fn().mockResolvedValue(readyPod);
+    const provider = providerFor({
+      readNamespacedPod: read,
+      deleteNamespacedPod: del,
+      createNamespacedPod: create,
+    });
+    await expect(
+      providerFor({ readNamespacedPod: vi.fn().mockResolvedValue(terminal) }).isRunning(
+        computer,
         context,
-      );
-      expect(del).toHaveBeenCalledWith(
-        expect.objectContaining({ gracePeriodSeconds: 0 }),
-        expect.anything(),
-      );
-      expect(create).toHaveBeenCalledOnce();
-    },
-  );
+      ),
+    ).resolves.toBe(false);
+    await provider.provision(
+      { botId: "bot-a", homePath: "/unused", providerKind: "kubernetes", providerRef: "pod" },
+      context,
+    );
+    expect(del).toHaveBeenCalledWith(
+      expect.objectContaining({ gracePeriodSeconds: 0 }),
+      expect.anything(),
+    );
+    expect(create).toHaveBeenCalledOnce();
+  });
 
   it("times out readiness and deletes a newly created pod", async () => {
     const read = vi
@@ -1680,17 +1692,24 @@ describe("kubernetes raw exec backpressure", () => {
     },
   );
 
-  it.each([
-    ["running", "an outage", readyPod, false],
-    ["missing", "a computer that is gone", undefined, true],
-  ])(
-    "reports a connection closing before status on a %s pod as %s",
-    async (_state, _outcome, pod, gone) => {
+  it.each(["running", "unreadable", "missing"])(
+    "handles a connection closing before status when the pod is %s",
+    async (state) => {
       const socket = execSocket();
-      const exec = vi.fn(async () => asExecSocket(socket));
-      const readNamespacedPod = pod
-        ? vi.fn().mockResolvedValue(pod)
-        : vi.fn().mockRejectedValue(Object.assign(new Error("missing"), { code: 404 }));
+      const exec = vi.fn(async (...args: Parameters<Exec["exec"]>) => {
+        args[4]?.write("browser stopped\n");
+        return asExecSocket(socket);
+      });
+      const readNamespacedPod =
+        state === "running"
+          ? vi.fn().mockResolvedValue(readyPod)
+          : vi
+              .fn()
+              .mockRejectedValue(
+                state === "missing"
+                  ? Object.assign(new Error("missing"), { code: 404 })
+                  : new Error("API unavailable"),
+              );
       const events: ProcessEvent[] = [];
       const consuming = (async () => {
         for await (const event of providerFor({ readNamespacedPod }, exec).execute(
@@ -1704,17 +1723,77 @@ describe("kubernetes raw exec backpressure", () => {
       socket.onclose?.({ code: 1000, reason: "stream closed" });
       const failure = await consuming;
 
-      expect(events).toEqual([]);
-      expect(isSandboxGoneError(failure)).toBe(gone);
-      if (!gone) {
-        expect(failure).toBeInstanceOf(SandboxUnresponsiveError);
-        expect(failure).toMatchObject({
-          message:
-            "Kubernetes exec connection closed before the command reported a status (close code 1000): stream closed",
-        });
+      const stdout = { type: "stdout", data: "browser stopped\n" };
+      if (state === "missing") {
+        expect(isSandboxGoneError(failure)).toBe(true);
+        expect(events).toEqual([stdout]);
+      } else {
+        expect(failure).toBeUndefined();
+        expect(events).toEqual([
+          stdout,
+          {
+            type: "stderr",
+            data: "Kubernetes exec connection closed before the command reported a status (close code 1000): stream closed\n",
+          },
+          { type: "exit", code: 1 },
+        ]);
       }
     },
   );
+
+  it.each([
+    ["abort", 130, "command aborted\n"],
+    ["timeout", 124, "command timed out after 1000 ms\n"],
+  ] as const)("preserves %s during the pod probe after a 503", async (mode, code, message) => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const controller = new AbortController();
+      const probeStarted = deferred();
+      const readNamespacedPod = vi.fn(() => {
+        probeStarted.resolve();
+        return deferred<V1Pod>().promise;
+      });
+      const exec = vi.fn().mockRejectedValue(new Error("Unexpected server response: 503"));
+      const result = collectEvents(
+        providerFor({ readNamespacedPod }, exec).execute(
+          computer,
+          { argv: ["true"], timeoutMs: 1_000 },
+          { ...context, signal: controller.signal },
+        ),
+      );
+      await probeStarted.promise;
+      if (mode === "abort") controller.abort();
+      else await vi.advanceTimersByTimeAsync(11_000);
+      expect(await result).toEqual([
+        { type: "stderr", data: message },
+        { type: "exit", code },
+      ]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("uses the command status that arrives during the pod probe", async () => {
+    const socket = execSocket();
+    let reportStatus: (() => void) | undefined;
+    const exec = vi.fn(async (...args: Parameters<Exec["exec"]>) => {
+      reportStatus = () => args[8]?.({ status: "Success" });
+      return asExecSocket(socket);
+    });
+    const probeStarted = deferred();
+    const readNamespacedPod = vi.fn(() => {
+      probeStarted.resolve();
+      return deferred<V1Pod>().promise;
+    });
+    const result = collectEvents(
+      providerFor({ readNamespacedPod }, exec).execute(computer, { argv: ["true"] }, context),
+    );
+    await vi.waitFor(() => expect(socket.onclose).toBeTypeOf("function"));
+    socket.onclose?.({ code: 1000 });
+    await probeStarted.promise;
+    reportStatus?.();
+    expect(await result).toEqual([{ type: "exit", code: 0 }]);
+  });
 
   it.each(["status-then-close", "close-then-status"] as const)(
     "delivers buffered stdout when %s arrives while the source is paused",
