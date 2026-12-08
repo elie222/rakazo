@@ -342,6 +342,29 @@ describe("remembering in another private memory document", () => {
     await expect(result).resolves.toMatchObject({ entries: ["pin [redacted]"] });
   });
 
+  it("keeps a hidden line's visible wording when a batch changes only another entry", async () => {
+    const { result } = remember(
+      {
+        operations: [
+          { action: "remove", old_text: "Unrelated" },
+          { action: "remove", old_text: "invoice zebra" },
+        ],
+      },
+      [{ path: "MEMORY.md", content: "Unrelated\ninvoice key tok-5521\n", revision: 1 }],
+      ["tok-5521"],
+    );
+    await expect(result).resolves.toMatchObject({ entries: ["invoice key [redacted]"] });
+  });
+
+  it("does not rank an entry for the redaction marker quoted back", async () => {
+    const { result } = remember(
+      { operations: [{ action: "remove", old_text: "token [redacted]" }] },
+      [{ path: "MEMORY.md", content: "Key tok-5521\nRotate the token monthly\n", revision: 1 }],
+      ["tok-5521"],
+    );
+    await expect(result).resolves.toMatchObject({ entries: ["Rotate the token monthly"] });
+  });
+
   it("refuses to edit the archive, which only people see", async () => {
     const { memory, result } = remember(
       { path: "ARCHIVE.md", operations: [{ action: "add", content: "Likes tea" }] },

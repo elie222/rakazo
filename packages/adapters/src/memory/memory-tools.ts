@@ -1,5 +1,5 @@
 import type { ConnectorTool } from "@rakazo/adapter-kit";
-import { byteLength, unescapePromptData } from "@rakazo/core";
+import { byteLength, REDACTED_MARKER, unescapePromptData } from "@rakazo/core";
 import { botMemoryMaxBytes } from "@rakazo/core/node/bot-memory-limit";
 import type { z } from "zod";
 import type { RememberInputSchema } from "../tools/builtin-conversation.tool-definition.js";
@@ -211,7 +211,14 @@ function normalized(text: string): string {
 }
 
 function closestEntries(lines: string[], target: string, show: ShowLines): string[] {
-  const words = (text: string) => new Set(text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []);
+  // The marker is not wording an entry holds, so it never ranks one.
+  const words = (text: string) =>
+    new Set(
+      text
+        .replaceAll(REDACTED_MARKER, " ")
+        .toLowerCase()
+        .match(/[\p{L}\p{N}]+/gu) ?? [],
+    );
   const wanted = words(target);
   // Scored as shown, so hidden words neither rank an entry nor reveal themselves by its rank.
   const shown = show(lines);

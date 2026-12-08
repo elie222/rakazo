@@ -188,9 +188,21 @@ function errorLines(ctx: RunContext, stored: string): (lines: string[]) => strin
     const shown = hideLines(secrets, lines);
     if (lines.join("\n") === storedLines.join("\n")) return shown;
     const storedShown = hideLines(secrets, storedLines);
-    // Whole lines, since copies of one line can hide different parts of different values.
-    const hiddenBefore = new Set(storedLines.filter((line, i) => storedShown[i] !== line));
-    return shown.map((now, i) => (hiddenBefore.has(lines[i]!) ? REDACTED_MARKER : now));
+    // A line every stored copy hid the same way keeps that form; copies hidden differently are
+    // hidden whole, so none reveals what another hid.
+    const hiddenBefore = new Map<string, string>();
+    storedLines.forEach((line, i) => {
+      if (storedShown[i] === line) return;
+      const seen = hiddenBefore.get(line);
+      hiddenBefore.set(
+        line,
+        seen === undefined || seen === storedShown[i] ? storedShown[i]! : REDACTED_MARKER,
+      );
+    });
+    return shown.map((now, i) => {
+      const before = hiddenBefore.get(lines[i]!);
+      return before === undefined || before === now ? now : REDACTED_MARKER;
+    });
   };
 }
 
