@@ -5015,6 +5015,7 @@ describe("sendUserMessage", () => {
       $queryRaw: vi.fn(async () => []),
       space: { findUnique: vi.fn() },
       thread: {
+        findUnique: vi.fn(async () => null),
         update: vi
           .fn()
           .mockResolvedValueOnce({ nextMessageSeq: 5 })
