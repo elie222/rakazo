@@ -130,22 +130,42 @@ export function BotExportPicker({
             >(),
             hadPartialGroup: false,
           },
+          groupError: undefined as unknown,
         };
       }
       const createdSummary = new Map(
         [...created.entries()].map(([rowId, bot]) => [rowId, { id: bot.id, name: bot.name }]),
       );
-      const groupOutcome = await restoreGrokBotGroups({
-        groups,
-        bots,
-        createdBots: createdSummary,
-        existingCreatedGroups: batch.createdGroups,
-        selectedGroupKeys: request.selectedGroupKeys,
-        importGroups: (chunk) => client.bots.importGroups({ groups: chunk }),
-      });
-      return { botResults, groupOutcome };
+      try {
+        const groupOutcome = await restoreGrokBotGroups({
+          groups,
+          bots,
+          createdBots: createdSummary,
+          existingCreatedGroups: batch.createdGroups,
+          selectedGroupKeys: request.selectedGroupKeys,
+          importGroups: (chunk) => client.bots.importGroups({ groups: chunk }),
+        });
+        return { botResults, groupOutcome, groupError: undefined as unknown };
+      } catch (groupError) {
+        return {
+          botResults,
+          groupOutcome: {
+            resolvedGroups: [] as ResolvedGrokBotGroup[],
+            createdGroups: new Map<string, Group>(),
+            failedGroups: new Map<
+              string,
+              {
+                kind: "too_few" | "too_many" | "rpc";
+                result?: { error: string; data?: Record<string, unknown> };
+              }
+            >(),
+            hadPartialGroup: false,
+          },
+          groupError,
+        };
+      }
     },
-    onSaved: ({ botResults, groupOutcome }, request) => {
+    onSaved: ({ botResults, groupOutcome, groupError }, request) => {
       onCreatingChange(false);
       const created = new Map(batch.created);
       // Bots of this export not in this request keep why they were refused before.
@@ -178,6 +198,10 @@ export function BotExportPicker({
         else if (failure.result) groupReasons.set(key, refusalText(failure.result));
       }
       setBatch((current) => ({ ...current, created, reasons, createdGroups, groupReasons }));
+      if (groupError) {
+        onError(groupError);
+        return;
+      }
       const made = bots.map(({ id }) => created.get(id)).find(Boolean);
       const left = bots.some(({ id }) => !created.has(id));
       if (

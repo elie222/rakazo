@@ -84,7 +84,9 @@ export function openAgentImportArchive(
     const cached = bytesCache.get(path);
     if (cached !== undefined) return cached;
     const entry = byVirtual.get(path);
-    const bytes = entry && (entry.data ?? zip?.read(entry.path));
+    if (!entry) throw tooLarge();
+    if (entry.size !== undefined && read + entry.size > limits.readBytes) throw tooLarge();
+    const bytes = entry.data ?? zip?.read(entry.path);
     if (!bytes) throw tooLarge();
     read += bytes.length;
     if (read > limits.readBytes) throw tooLarge();

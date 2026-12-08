@@ -250,6 +250,7 @@ export default function AgentImportScreen() {
             >(),
             hadPartialGroup: false,
           },
+          groupError: undefined as unknown,
         };
       }
       const createdSummary = new Map(
@@ -258,17 +259,36 @@ export default function AgentImportScreen() {
           { id: bot.id, name: bot.name },
         ]),
       );
-      const groupOutcome = await restoreGrokBotGroups({
-        groups: grokGroups,
-        bots: botRows,
-        createdBots: createdSummary,
-        existingCreatedGroups: createdGroups,
-        selectedGroupKeys: request.pickedGroupKeys,
-        importGroups: (chunk) => send("bots/importGroups", { groups: chunk }),
-      });
-      return { botResults, groupOutcome };
+      try {
+        const groupOutcome = await restoreGrokBotGroups({
+          groups: grokGroups,
+          bots: botRows,
+          createdBots: createdSummary,
+          existingCreatedGroups: createdGroups,
+          selectedGroupKeys: request.pickedGroupKeys,
+          importGroups: (chunk) => send("bots/importGroups", { groups: chunk }),
+        });
+        return { botResults, groupOutcome, groupError: undefined as unknown };
+      } catch (groupError) {
+        return {
+          botResults,
+          groupOutcome: {
+            resolvedGroups: [] as ResolvedGrokBotGroup[],
+            createdGroups: new Map<string, Group>(),
+            failedGroups: new Map<
+              string,
+              {
+                kind: "too_few" | "too_many" | "rpc";
+                result?: { error: string; data?: Record<string, unknown> };
+              }
+            >(),
+            hadPartialGroup: false,
+          },
+          groupError,
+        };
+      }
     },
-    onSaved: ({ botResults, groupOutcome }, request) => {
+    onSaved: ({ botResults, groupOutcome, groupError }, request) => {
       const nextCreatedBots = new Map(createdBots);
       const nextBotReasons = new Map(botReasons);
       for (const row of request.pickedBots) {
@@ -314,6 +334,12 @@ export default function AgentImportScreen() {
       setCreatedGroups(nextCreatedGroups);
       setGroupReasons(nextGroupReasons);
 
+      if (groupError) {
+        setError(
+          grokImportArchiveErrorText(groupError) ?? errorText(groupError, t`Could not create bots`),
+        );
+        return;
+      }
       const firstMade = botRows.map((row) => nextCreatedBots.get(row.id)).find(Boolean);
       if (
         firstMade &&

@@ -214,16 +214,18 @@ export function readGrokBotArchive(
   if (requireBots && bots.length === 0) throw new GrokBotExportError("not_export");
 
   const archivePathSet = new Set(archive.paths);
-  // Match exact export_id first so case-distinct IDs never collide; fall back to unique slug.
-  const botByExportId = new Map<string, number>();
-  const botBySlug = new Map<string, number>();
+  // Match unique exact export_id first so duplicate or case-distinct IDs never misroute files.
+  const exportIdCounts = new Map<string, number>();
   const slugCounts = new Map<string, number>();
   for (const bot of bots) {
+    if (bot.exportId) exportIdCounts.set(bot.exportId, (exportIdCounts.get(bot.exportId) ?? 0) + 1);
     const s = slug(bot.name);
     if (s) slugCounts.set(s, (slugCounts.get(s) ?? 0) + 1);
   }
+  const botByExportId = new Map<string, number>();
+  const botBySlug = new Map<string, number>();
   bots.forEach((bot, index) => {
-    if (bot.exportId && !botByExportId.has(bot.exportId)) {
+    if (bot.exportId && exportIdCounts.get(bot.exportId) === 1) {
       botByExportId.set(bot.exportId, index);
     }
     const s = slug(bot.name);
@@ -302,8 +304,10 @@ export function readGrokBotArchive(
       }
     }
     if (botIndex === undefined || !relative) continue;
-    const content = readSafeArchiveWorkspaceText(archive, path, relative);
-    if (content !== null) addWorkspaceFile(botIndex, relative, content);
+    const safeRelative = isSafeWorkspaceImportPath(relative);
+    if (!safeRelative || resolvedPerBot[botIndex]!.has(safeRelative.toLowerCase())) continue;
+    const content = readSafeArchiveWorkspaceText(archive, path, safeRelative);
+    if (content !== null) addWorkspaceFile(botIndex, safeRelative, content);
   }
 
   return {
@@ -338,10 +342,14 @@ export function resolveGrokBotGroups(
   bots: readonly { id: string; exportId?: string; name: string }[],
   selectedOrCreated: ReadonlyMap<string, { id: string; name: string }>,
 ): ResolvedGrokBotGroup[] {
-  const byExportId = new Map<string, { id: string; name: string }>();
+  const byExportId = new Map<string, { id: string; name: string }[]>();
   const byName = new Map<string, { id: string; name: string }[]>();
   for (const bot of bots) {
-    if (bot.exportId) byExportId.set(bot.exportId, { id: bot.id, name: bot.name });
+    if (bot.exportId) {
+      const existing = byExportId.get(bot.exportId) ?? [];
+      existing.push({ id: bot.id, name: bot.name });
+      byExportId.set(bot.exportId, existing);
+    }
     const nameKey = bot.name.toLowerCase();
     const existing = byName.get(nameKey) ?? [];
     existing.push({ id: bot.id, name: bot.name });
@@ -355,8 +363,14 @@ export function resolveGrokBotGroups(
     const missingMembers: string[] = [];
     const ambiguousMembers: string[] = [];
     for (const ref of group.members) {
-      let target = byExportId.get(ref);
-      if (!target) {
+      const byId = byExportId.get(ref) ?? [];
+      let target: { id: string; name: string } | undefined;
+      if (byId.length === 1) {
+        target = byId[0];
+      } else if (byId.length > 1) {
+        ambiguousMembers.push(ref);
+        continue;
+      } else {
         const named = byName.get(ref.toLowerCase()) ?? [];
         if (named.length === 1) target = named[0];
         else if (named.length > 1) {

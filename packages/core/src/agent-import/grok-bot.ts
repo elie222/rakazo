@@ -590,7 +590,12 @@ export function readGrokBotExportJson(source: string): GrokBot[] {
 
 /** One Bot as an export document; both readers read it back unchanged. */
 export function grokBotExportJson(bot: GrokBot): string {
-  const workspaceFiles = bot.workspaceFiles?.filter((file) => !file.archivePath);
+  // Never upload unsafe paths or credential-shaped inline workspace files to preview/create.
+  const workspaceFiles = bot.workspaceFiles?.filter((file) => {
+    if (file.archivePath) return false;
+    const safe = isSafeWorkspaceImportPath(file.path);
+    return Boolean(safe && !isCredentialWorkspacePath(safe) && !looksLikeCredential(file.content));
+  });
   return JSON.stringify({
     format: GROK_BOT_EXPORT_FORMAT,
     version: 1,
