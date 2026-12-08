@@ -8,6 +8,7 @@ import type { CatalogReads, PiOAuthPersist } from "@rakazo/adapters";
 import {
   assertModelProviderAllowed,
   compatibleEndpointPreset,
+  connectablePersonalCli,
   listModelCredentials,
   listPiCatalog,
   ModelSignInError,
@@ -25,6 +26,7 @@ import {
   storedOpenAiCompatibleProbeKey,
   subscriptionSignInChoice,
   UNAVAILABLE_MODEL_FOR_AUTH_MESSAGE,
+  validateConnectedModelChoice,
 } from "@rakazo/adapters";
 import type { Actor, ModelCredential, ThinkingLevel } from "@rakazo/contracts";
 import {
@@ -534,6 +536,16 @@ export function modelsRoutes(ctx: RouterContext) {
         assertModelProviderAllowed(input.provider);
         const modelId = usableModelId(input.modelId);
         if (!modelId) throw new ORPCError("BAD_REQUEST", { message: "Choose a model" });
+        if (connectablePersonalCli(input.provider)) {
+          const error = await validateConnectedModelChoice(
+            deps.prisma,
+            deps.secrets,
+            context.actor,
+            input.provider,
+            modelId,
+          );
+          if (error) throw new ORPCError("BAD_REQUEST", { message: error });
+        }
         // An omitted level keeps the one this model already has in the main list: on the
         // chosen connection first, then on another, as writeModelRole does.
         const savedChoices = async (

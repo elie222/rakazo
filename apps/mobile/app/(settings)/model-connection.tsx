@@ -22,6 +22,7 @@ import {
   dataRetentionDirty,
   modelConnectionFormSecrets,
   modelConnectRequest,
+  pickCliModelId,
   sameCompatibleModelEndpoint,
   sanitizeModelConnectionError,
   savedCompatibleModelIds,
@@ -324,11 +325,7 @@ export default function ModelConnection() {
   const isCli = selected?.auth === "cli";
   const onCliModelsLoaded = useCallback((ids: string[], defaultModelId?: string) => {
     setEnabledModelIds(ids);
-    setModelId((current) =>
-      current.trim() && ids.includes(current.trim())
-        ? current.trim()
-        : (defaultModelId ?? ids[0] ?? ""),
-    );
+    setModelId((current) => pickCliModelId(ids, current, defaultModelId));
   }, []);
   const subscriptionSignIn = selected?.signIn !== undefined;
   const busy = pending !== null || oauthPending;

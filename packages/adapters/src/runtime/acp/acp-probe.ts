@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ConnectionSetupError } from "@rakazo/contracts";
 import { abortableDelay, deadlineSignal } from "@rakazo/core";
-import { bestEffort } from "@rakazo/logging";
+import { bestEffort, getLogger } from "@rakazo/logging";
 import { cliEnv } from "../../cli-models/cli-process.js";
 import type { AcpAgentDescriptor } from "./acp-agent.js";
 import { AcpRequestError, startAcpAgent } from "./acp-connection.js";
@@ -28,6 +28,12 @@ export async function probeAcpAgent(
   const cwd = await mkdtemp(join(tmpdir(), "rakazo-acp-probe-"));
   const files = await mkdtemp(join(tmpdir(), "rakazo-acp-probe-files-"));
   const signal = deadlineSignal(options.timeoutMs ?? PROBE_TIMEOUT_MS, options.signal);
+  const abortError = () =>
+    new ConnectionSetupError(
+      !options.signal?.aborted
+        ? `${descriptor.label} did not respond in time. Try again.`
+        : `Could not verify ${descriptor.label}. Try again.`,
+    );
   let stopAgent: (() => void) | undefined;
   try {
     const launch = await raceAbort(
@@ -38,14 +44,8 @@ export async function probeAcpAgent(
         env: cliEnv(process.env),
       }),
       signal,
-      () =>
-        new ConnectionSetupError(
-          !options.signal?.aborted
-            ? `${descriptor.label} did not respond in time. Try again.`
-            : `Could not verify ${descriptor.label}. Try again.`,
-        ),
+      abortError,
     );
-    signal.throwIfAborted();
     const agent = startAcpAgent(
       descriptor.command,
       launch.args,
@@ -63,71 +63,40 @@ export async function probeAcpAgent(
     stopAgent = () => agent.stop();
 
     const step = <T>(work: Promise<T>): Promise<T> =>
-      new Promise<T>((resolve, reject) => {
-        let settled = false;
-        const finish = (fn: () => void) => {
-          if (settled) return;
-          settled = true;
-          signal.removeEventListener("abort", onAbort);
-          fn();
-        };
-        const onAbort = () =>
-          finish(() =>
-            reject(
-              new ConnectionSetupError(
-                !options.signal?.aborted
-                  ? `${descriptor.label} did not respond in time. Try again.`
-                  : `Could not verify ${descriptor.label}. Try again.`,
-              ),
-            ),
-          );
-        if (signal.aborted) return onAbort();
-        signal.addEventListener("abort", onAbort, { once: true });
-        void agent.exited.then((reason) => {
-          if ((reason as NodeJS.ErrnoException).code === "ENOENT") {
-            finish(() => reject(new ConnectionSetupError(descriptor.notInstalled)));
-            return;
-          }
-          const stderr = agent.stderrTail();
-          finish(() =>
-            reject(
-              new ConnectionSetupError(
-                `${descriptor.label} ${reason.message}.${stderr ? ` ${stderr}` : ""}`,
-              ),
-            ),
-          );
-        });
-        void work.then(
-          (value) => finish(() => resolve(value)),
-          (error: unknown) => {
+      raceAbort(
+        Promise.race([
+          work.catch((error: unknown) => {
             if ((error as NodeJS.ErrnoException)?.code === "ENOENT") {
-              finish(() => reject(new ConnectionSetupError(descriptor.notInstalled)));
-              return;
+              throw new ConnectionSetupError(descriptor.notInstalled);
             }
             if (error instanceof AcpRequestError && error.code === AUTH_REQUIRED) {
-              finish(() =>
-                reject(
-                  new ConnectionSetupError(
-                    descriptor.signIn
-                      ? `${descriptor.label} is not signed in. ${descriptor.signIn}`
-                      : `${descriptor.label} is not signed in.`,
-                  ),
-                ),
+              throw new ConnectionSetupError(
+                descriptor.signIn
+                  ? `${descriptor.label} is not signed in. ${descriptor.signIn}`
+                  : `${descriptor.label} is not signed in.`,
               );
-              return;
             }
-            finish(() =>
-              reject(
-                error instanceof ConnectionSetupError
-                  ? error
-                  : new ConnectionSetupError(
-                      error instanceof Error ? error.message : String(error),
-                    ),
-              ),
-            );
-          },
-        );
-      });
+            throw error instanceof ConnectionSetupError
+              ? error
+              : new ConnectionSetupError(error instanceof Error ? error.message : String(error));
+          }),
+          agent.exited.then((reason): never => {
+            if ((reason as NodeJS.ErrnoException).code === "ENOENT") {
+              throw new ConnectionSetupError(descriptor.notInstalled);
+            }
+            const stderr = agent.stderrTail();
+            if (stderr) {
+              getLogger().warn("Personal CLI probe exited with stderr", {
+                agent: descriptor.id,
+                stderr,
+              });
+            }
+            throw new ConnectionSetupError(`${descriptor.label} ${reason.message}.`);
+          }),
+        ]),
+        signal,
+        abortError,
+      );
 
     const init = await step(
       agent.request<Update>("initialize", {
@@ -158,10 +127,13 @@ export async function probeAcpAgent(
         ...(sessionMeta ? { _meta: sessionMeta } : {}),
       }),
     );
-    const sessionId = typeof opened.sessionId === "string" ? opened.sessionId : undefined;
+    const sessionId = typeof opened.sessionId === "string" ? opened.sessionId.trim() : "";
+    if (!sessionId) {
+      throw new ConnectionSetupError(`${descriptor.label} did not start a session.`);
+    }
     try {
       const result = extractModels(opened, descriptor);
-      if (endSession && sessionId) {
+      if (endSession) {
         await Promise.race([
           bestEffort("close ACP probe session", agent.request(endSession, { sessionId })),
           bestEffort("wait for ACP probe session close", abortableDelay(500, signal)),
@@ -248,11 +220,12 @@ function raceAbort<T>(
       fn();
     };
     const onAbort = () => finish(() => reject(onAbortError()));
-    if (signal.aborted) return onAbort();
-    signal.addEventListener("abort", onAbort, { once: true });
+    // Always attach handlers so a late rejection after abort never becomes unhandled.
     void promise.then(
       (value) => finish(() => resolve(value)),
       (error: unknown) => finish(() => reject(error)),
     );
+    if (signal.aborted) onAbort();
+    else signal.addEventListener("abort", onAbort, { once: true });
   });
 }

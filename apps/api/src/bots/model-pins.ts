@@ -79,13 +79,27 @@ export async function assertNoDanglingModelPins(
   connection: { id: string; provider?: string },
   secret: ReturnType<typeof parseModelSecret>,
   actorDefault: string,
+  replacingMainDefault?: { spaceId: string | null },
 ) {
   const provider = connection.provider ?? OPENAI_COMPATIBLE_PROVIDER_ID;
   const stored =
     secret.kind === "openai_compatible" || secret.kind === "cli"
       ? (secret.enabledModelIds ?? [])
       : [];
-  const pins = await dynamicModelPins(deps, actor, { notIn: stored }, provider);
+  const rawPins = await dynamicModelPins(deps, actor, { notIn: stored }, provider);
+  const pins = replacingMainDefault
+    ? {
+        ...rawPins,
+        backups: rawPins.backups.filter(
+          (row) =>
+            !(
+              row.role === "main" &&
+              row.position === 0 &&
+              row.spaceId === replacingMainDefault.spaceId
+            ),
+        ),
+      }
+    : rawPins;
   // The connection's own model is the account's, so it stays enabled in every Space.
   const defaultModel = usableModelId(actorDefault);
   const dangling = new Set<ModelPinRow>();

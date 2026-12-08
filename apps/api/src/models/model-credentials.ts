@@ -37,6 +37,7 @@ import type {
   ThinkingLevel,
 } from "@rakazo/contracts";
 import {
+  ConnectionSetupError,
   canonicalPiProviderId,
   MAX_MODEL_SETTINGS_PER_CONNECTION,
   modelOutputLeavesInputRoom,
@@ -519,7 +520,7 @@ export function createModelConnector(deps: RouterDeps, codexCatalog: CodexLiveCa
             // Explicit key replacement must still succeed when the prior ciphertext is
             // unreadable. Omitting visionModelIds keeps a partial one-model list from
             // wiping other enabled models.
-            if (input.apiKey === undefined) throw error;
+            if (input.apiKey === undefined && !cliInfo) throw error;
             if (input.provider === OPENAI_COMPATIBLE_PROVIDER_ID) {
               omitVisionModelIds = true;
             }
@@ -540,7 +541,7 @@ export function createModelConnector(deps: RouterDeps, codexCatalog: CodexLiveCa
         const offeredIds = probed.models.map((model) => model.id);
         const requested = usableModelId(input.modelId);
         if (requested && !offeredIds.includes(requested)) {
-          throw new Error(
+          throw new ConnectionSetupError(
             `${cliInfo.descriptor.label} on this server has no model "${requested}".`,
           );
         }
@@ -630,8 +631,25 @@ export function createModelConnector(deps: RouterDeps, codexCatalog: CodexLiveCa
       // between can fall outside the stored list and fail at run time. Concurrent saves of
       // the same connection are rejected when their source secret changes.
       const saved = parseModelSecret(plaintext);
-      if (credential)
-        await assertNoDanglingModelPins(deps, actor, credential, saved, resolvedModelId ?? "");
+      if (credential) {
+        const replacingMainDefault =
+          input.makeDefault !== false
+            ? {
+                spaceId:
+                  (await modelRoleTarget(deps.prisma, actor, input.scope)).scope === "space"
+                    ? actor.spaceId
+                    : null,
+              }
+            : undefined;
+        await assertNoDanglingModelPins(
+          deps,
+          actor,
+          credential,
+          saved,
+          resolvedModelId ?? "",
+          replacingMainDefault,
+        );
+      }
     }
     return {
       plaintext,

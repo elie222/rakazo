@@ -15,6 +15,7 @@ import {
 import type { ConnectionFormFields } from "@rakazo/core";
 import {
   modelConnectionFormSecrets,
+  pickCliModelId,
   sameCompatibleModelEndpoint,
   sanitizeModelConnectionError,
   savedCompatibleModelIds,
@@ -82,10 +83,7 @@ export function useModelConnectionForm({
         setCliModels(result.models);
         const ids = result.models.map((entry) => entry.id);
         setEnabledModelIds(ids);
-        const current = modelIdRef.current.trim();
-        const nextModel =
-          current && ids.includes(current) ? current : (result.defaultModelId ?? ids[0] ?? "");
-        setModelId(nextModel);
+        setModelId(pickCliModelId(ids, modelIdRef.current, result.defaultModelId));
       } catch (err) {
         if (revision !== cliProbeRevisionRef.current) return;
         setCliModels([]);

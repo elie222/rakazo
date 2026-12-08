@@ -146,13 +146,12 @@ export function ModelRoleSettings({
   const busy = state.busy || state.stale || !settings;
   const entryFor = (choice: ModelRoleChoice) =>
     catalogEntryFor(state.catalog, choice.provider, choice.modelId);
-  const options = connectedBackupOptions(
-    state.catalog.map(localizeModelEntry),
-    credentials,
-    role === "computer",
-  );
+  const localizedCatalog = state.catalog.map(localizeModelEntry);
+  const options = connectedBackupOptions(localizedCatalog, credentials, role === "computer", false);
+  const primaryOptions =
+    role === "main" ? connectedBackupOptions(localizedCatalog, credentials, false, true) : options;
   const optionFor = (choice: ModelRoleChoice) =>
-    options.find((option) => backupChoiceKey(option) === backupChoiceKey(choice));
+    primaryOptions.find((option) => backupChoiceKey(option) === backupChoiceKey(choice));
   const modelLabel = (choice: ModelRoleChoice) =>
     entryFor(choice)?.label ?? optionFor(choice)?.label ?? choice.modelId;
   const providerNameFallback = (choice: ModelRoleChoice) =>
@@ -267,13 +266,17 @@ export function ModelRoleSettings({
 
   function pickerRequest(slot: Slot, narrowed?: Narrowed): ModelPickerRequest {
     const primarySlot = isPrimarySlot(slot);
+    const includeCli = role === "main" && primarySlot;
     const all = narrowed
       ? connectedBackupOptions(
           narrowed.catalog.map(localizeModelEntry),
           narrowed.credentials,
           role === "computer",
+          includeCli,
         )
-      : options;
+      : includeCli
+        ? primaryOptions
+        : options;
     const pool = all.filter(
       (option) => !narrowed || option.credentialId === narrowed.choice.credentialId,
     );
@@ -352,11 +355,19 @@ export function ModelRoleSettings({
       ],
       connectChoices: narrowed
         ? undefined
-        : providers.map((provider) => ({
-            key: connectKey(provider),
-            label: provider.name,
-            modelLabel: provider.name,
-          })),
+        : providers
+            .filter(
+              (provider) =>
+                includeCli ||
+                !state.catalog.some(
+                  (entry) => entry.provider === provider.id && entry.auth === "cli",
+                ),
+            )
+            .map((provider) => ({
+              key: connectKey(provider),
+              label: provider.name,
+              modelLabel: provider.name,
+            })),
       continueTo: (choice) => {
         const provider = providers.find((entry) => connectKey(entry) === choice.key);
         if (!provider) return undefined;

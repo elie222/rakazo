@@ -260,7 +260,6 @@ describe("NativeStackController", () => {
         "/usr/sbin",
         "/sbin",
         "/Users/someone/.local/bin",
-        "/Users/someone/.antigravity/antigravity/bin",
         "/opt/homebrew/bin",
         "/usr/local/bin",
       ]);

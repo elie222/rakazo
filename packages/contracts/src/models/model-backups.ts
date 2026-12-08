@@ -132,6 +132,8 @@ export function connectedBackupOptions(
   credentials: ModelCredential[],
   /** Screen work needs a model that accepts images, on a connection of the member's own. */
   computerUse = false,
+  /** Personal CLI connections can only run as the main primary model, not as backups or other roles. */
+  includeCli = false,
 ): ConnectedBackupOption[] {
   const connections = new Map<string, ModelCredential[]>();
   for (const credential of credentials) {
@@ -185,9 +187,7 @@ export function connectedBackupOptions(
   for (const credential of credentials) {
     const isCompatible = credential.provider === OPENAI_COMPATIBLE_PROVIDER_ID;
     const isCli = credential.authKind === "cli";
-    if (!isCompatible && !isCli) continue;
-    // A CLI-run bot runs on its own model and has no separate computer-use switch model.
-    if (isCli && computerUse) continue;
+    if (!isCompatible && (!isCli || !includeCli || computerUse)) continue;
     const seen = new Set<string>();
     for (const raw of credential.enabledModelIds ?? [credential.modelId ?? ""]) {
       const modelId = raw.trim();

@@ -46,6 +46,17 @@ export type ConnectionFormFields = {
   zeroDataRetention?: boolean;
 };
 
+/** Model to keep selected after a personal CLI probe returns the models it offers. */
+export function pickCliModelId(
+  models: readonly string[],
+  current: string,
+  defaultModelId?: string,
+): string {
+  const trimmed = current.trim();
+  if (trimmed && models.includes(trimmed)) return trimmed;
+  return defaultModelId && models.includes(defaultModelId) ? defaultModelId : (models[0] ?? "");
+}
+
 /**
  * The model a connection form opens on. An OpenAI-compatible connection keeps its own model, so
  * a new one starts empty rather than borrowing another server's. A catalog provider keeps the

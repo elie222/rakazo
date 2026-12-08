@@ -927,15 +927,13 @@ export class NativeStackController extends StackLifecycle {
 
   private baseEnv(): Record<string, string> {
     // A GUI launch may omit the directories where the user installs CLIs.
-    const home = this.deps.env.HOME || homedir();
     const directories = [
       ...(this.deps.env.PATH ?? "").split(":"),
       "/usr/bin",
       "/bin",
       "/usr/sbin",
       "/sbin",
-      path.posix.join(home, ".local", "bin"),
-      path.posix.join(home, ".antigravity", "antigravity", "bin"),
+      path.posix.join(this.deps.env.HOME || homedir(), ".local", "bin"),
       "/opt/homebrew/bin",
       "/usr/local/bin",
     ];
