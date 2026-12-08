@@ -45,9 +45,12 @@ export function appendMemoryFact(existing: string, fact: string): string {
 }
 
 type MemoryOperation = z.infer<typeof RememberInputSchema>["operations"][number];
-/** `alreadySaved` lists added facts memory already held, which were left as they were. */
+/**
+ * `alreadySaved` lists added facts memory already held, which were left as they were;
+ * `dropped` lists quoted wording the edit left nowhere in memory.
+ */
 export type MemoryEdit =
-  | { content: string; alreadySaved?: string[] }
+  | { content: string; alreadySaved?: string[]; dropped?: string[] }
   | { error: string; entries: string[] };
 type EntryRange = { start: number; end: number };
 
@@ -87,7 +90,19 @@ export function editMemory(
         .map(withoutSavedDate),
     ),
   ];
-  return stillSaved.length ? { content, alreadySaved: stillSaved } : { content };
+  const dropped = droppedQuotes(existing, content);
+  return {
+    content,
+    ...(stillSaved.length ? { alreadySaved: stillSaved } : {}),
+    ...(dropped.length ? { dropped } : {}),
+  };
+}
+
+/** Quoted wording, such as an approved title or subject line, that `before` held and `after` does not. */
+function droppedQuotes(before: string, after: string): string[] {
+  const kept = normalized(after).toLowerCase();
+  const quotes = before.split("\n").flatMap((line) => normalized(line).match(/"[^"]+"/g) ?? []);
+  return [...new Set(quotes)].filter((quote) => !kept.includes(quote.slice(1, -1).toLowerCase()));
 }
 
 function applyOperation(current: string, operation: MemoryOperation): MemoryEdit {

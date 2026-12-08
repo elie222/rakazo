@@ -173,15 +173,21 @@ export const memoryTools: ToolHandlers = {
       const path = existing?.path ?? MEMORY_INDEX_PATH;
       const edit = editMemory(existing?.content ?? "", operations);
       if ("error" in edit) return call.finish(edit);
-      const { content, alreadySaved } = edit;
+      const { content, alreadySaved, dropped } = edit;
       // Without this, a model reads the unchanged add as a new copy and deletes the original.
-      const result = alreadySaved
-        ? {
-            ok: true,
-            alreadySaved,
-            note: "Memory already had these entries, so they were not added again. Keep the existing entries.",
-          }
-        : { ok: true };
+      const result = {
+        ok: true,
+        ...(alreadySaved && {
+          alreadySaved,
+          note: "Memory already had these entries, so they were not added again. Keep the existing entries.",
+        }),
+        // Trimming a log can delete the only record of a choice still in effect.
+        ...(dropped && {
+          dropped,
+          droppedNote:
+            "Memory no longer holds this quoted wording. If any of it still holds, save it again as it now stands.",
+        }),
+      };
       if (content === (existing?.content ?? "")) return call.finish(result);
       try {
         await deps.memory.commit(

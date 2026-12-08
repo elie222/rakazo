@@ -318,6 +318,15 @@ describe("editMemory", () => {
     });
   });
 
+  it("names quoted wording the edit leaves nowhere in memory", () => {
+    const log =
+      'Nov 3: approved subject "Your kit is here".\nNov 7: switched to subject “Ready in one click”.\nNov 9: legal checked "ready in one click".\n';
+    expect(editMemory(log, [remove("Nov 3"), remove("Nov 7")])).toEqual({
+      content: 'Nov 9: legal checked "ready in one click".\n',
+      dropped: ['"Your kit is here"'],
+    });
+  });
+
   it("applies every operation or none", () => {
     const result = editMemory(memory, [add("Works at Combient."), remove("Paris")]);
     expect(result).toMatchObject({
