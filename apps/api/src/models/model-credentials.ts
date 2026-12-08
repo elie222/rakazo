@@ -215,6 +215,18 @@ export async function createImportedModelCredential(
   return writeModelCredential(tx, actor, input, prepared);
 }
 
+function isRepairingDroppedCliMain(
+  mainPrimary: { credentialId?: string | null; modelId: string } | null | undefined,
+  credentialId: string,
+  secret: ReturnType<typeof parseModelSecret>,
+): boolean {
+  return (
+    secret.kind === "cli" &&
+    mainPrimary?.credentialId === credentialId &&
+    !(secret.enabledModelIds ?? []).includes(mainPrimary.modelId)
+  );
+}
+
 async function writeModelCredential(
   tx: Prisma.TransactionClient,
   actor: Actor,
@@ -296,12 +308,11 @@ async function writeModelCredential(
   const mainRole = await getModelRole(tx, target, "main");
   const runsMain = mainRole.primary?.credentialId === credential.id;
   const savedSecret = parseModelSecret(input.plaintext);
-  const repairingDroppedCliMain =
-    runsMain &&
-    savedSecret.kind === "cli" &&
-    Boolean(
-      mainRole.primary && !(savedSecret.enabledModelIds ?? []).includes(mainRole.primary.modelId),
-    );
+  const repairingDroppedCliMain = isRepairingDroppedCliMain(
+    mainRole.primary,
+    credential.id,
+    savedSecret,
+  );
   // Only an explicit main-model connect changes a role, unless refreshing a CLI connection
   // that already runs chat and whose previous model is no longer offered.
   const becomesMain =
@@ -650,10 +661,11 @@ export function createModelConnector(deps: RouterDeps, codexCatalog: CodexLiveCa
           input.makeDefault === false && saved.kind === "cli"
             ? await getModelRole(deps.prisma, target, "main")
             : undefined;
-        const repairingDroppedCliMain =
-          mainRole?.primary?.credentialId === credential.id &&
-          saved.kind === "cli" &&
-          !(saved.enabledModelIds ?? []).includes(mainRole.primary.modelId);
+        const repairingDroppedCliMain = isRepairingDroppedCliMain(
+          mainRole?.primary,
+          credential.id,
+          saved,
+        );
         const replacingMainDefault =
           input.makeDefault !== false || repairingDroppedCliMain
             ? {
