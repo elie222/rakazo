@@ -4,7 +4,6 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { parseArgs } from "node:util";
 import type { AgentContextStrategy, AgentRunRequest } from "@rakazo/adapter-kit";
-import { DEFAULT_CONTEXT_STRATEGY } from "@rakazo/adapter-kit";
 import { ModelConnectInputSchema, ReplyModeSchema } from "@rakazo/contracts";
 import { loadRootEnv } from "@rakazo/core/node/load-root-env";
 import { z } from "zod";
@@ -39,8 +38,8 @@ import type { CacheDecisionMeasurement, EvalPricing, MeasuredCall } from "../eva
 import { measureCalls, SpendBudget, validatePricing } from "../evals/measurement.js";
 import type { TrialResult } from "../evals/report.js";
 import {
-  emptyTrial,
   holdBackJudged,
+  planTrials,
   redact,
   stopRemaining,
   summarize,
@@ -139,6 +138,9 @@ import { APPROVAL_OPTIONS, refuseApprovalOptions, runApprovalSuite } from "./app
 import type { DisposablePostgres } from "./postgres.js";
 import { disposableDatabaseEnv, startPostgres } from "./postgres.js";
 
+/** No override, so the runtime picks per connection as production does. */
+const PRODUCT_STRATEGY = "product";
+
 async function main() {
   const { values } = parseArgs({
     options: {
@@ -213,8 +215,6 @@ async function main() {
       cases: EvalCase[];
       fixtureVersion: string;
       judge?: { version: string; calibration: Array<{ input: JudgeInput; pass: boolean }> };
-      /** Run when no --strategy is given; history cases recall what a summary omits only by retrieval. */
-      strategy?: AgentContextStrategy;
     }
   > = {
     product: {
@@ -231,7 +231,6 @@ async function main() {
       cases: HISTORY_EVAL_CASES,
       fixtureVersion: HISTORY_FIXTURE_VERSION,
       judge: { version: HISTORY_JUDGE_VERSION, calibration: HISTORY_JUDGE_CALIBRATION },
-      strategy: DEFAULT_CONTEXT_STRATEGY,
     },
     silence: {
       cases: SILENCE_EVAL_CASES,
@@ -320,12 +319,11 @@ async function main() {
     throw new Error("Case ids must be unique across the suite and --cases-file");
   if (values["wire-diagnostics"] && values.suite !== "history")
     throw new Error("Synthetic wire diagnostics require the history suite");
-  const strategies = [
-    ...new Set(values.strategy?.length ? values.strategy : [suite.strategy ?? "current"]),
-  ];
+  const strategies = [...new Set(values.strategy?.length ? values.strategy : [PRODUCT_STRATEGY])];
   if (
     strategies.some(
-      (strategy) => !["current", "retrieval", "snapshots", "cache-aware"].includes(strategy),
+      (strategy) =>
+        ![PRODUCT_STRATEGY, "current", "retrieval", "snapshots", "cache-aware"].includes(strategy),
     )
   )
     throw new Error("Unknown context strategy");
@@ -342,24 +340,10 @@ async function main() {
   const selected = values.case?.length ? cases.filter((c) => values.case!.includes(c.id)) : cases;
   if (!selected.length || values.case?.some((id) => !cases.some((c) => c.id === id)))
     throw new Error("Unknown eval case; use --list");
-  const trials = selected
-    .flatMap((c, caseIndex) =>
-      Array.from({ length: controls.trials }, (_, i) =>
-        strategies.map((_, position) => {
-          const strategy = strategies[(position + caseIndex + i) % strategies.length]!;
-          return { ...emptyTrial(c.id, i + 1), strategy };
-        }),
-      ),
-    )
-    .flat()
-    // Only the current strategy compacts, so a compaction case under another one cannot run.
-    .filter(
-      (trial) =>
-        trial.strategy === "current" ||
-        !selected.find((c) => c.id === trial.caseId)?.history?.compact,
-    );
-  if (!trials.length)
-    throw new Error("Compaction cases run only under the current strategy; add --strategy current");
+  const trials = planTrials(selected, strategies, controls.trials);
+  const trialStrategies = [...new Set([...strategies, ...trials.map((t) => t.strategy!)])].filter(
+    (strategy) => trials.some((t) => t.strategy === strategy),
+  );
   const output = path.resolve(values.output!);
   let budget: SpendBudget | undefined;
   let probeTotals: { costUsd: number | null; modelCalls: number } | undefined;
@@ -378,8 +362,8 @@ async function main() {
     },
     controls,
     replyMode: replyMode.data,
-    strategy: strategies.length === 1 ? strategies[0] : "comparison",
-    strategies,
+    strategy: trialStrategies.length === 1 ? trialStrategies[0] : "comparison",
+    strategies: trialStrategies,
     executionOrder:
       "Rotate strategy order deterministically within each seeded case and trial; provider cache state is not controlled.",
     historyPreparation:
@@ -723,6 +707,8 @@ async function main() {
     probeTotals = probe;
     Object.assign(report, {
       kind: "cache-prefix-probe",
+      strategy: "current",
+      strategies: ["current"],
       fixtureVersion: probe.fixtureVersion,
       caseFixtureVersions: {},
       modelLimits: probe.modelLimits,
@@ -979,7 +965,10 @@ async function main() {
               const toolLists: ObservedToolList[] = [];
               const handles = await createApp({
                 runtime: observeToolCalls(observedRuntime, toolCallObservations, toolLists),
-                contextStrategy: planned.strategy as AgentContextStrategy,
+                contextStrategy:
+                  planned.strategy === PRODUCT_STRATEGY
+                    ? undefined
+                    : (planned.strategy as AgentContextStrategy),
                 sandbox,
                 databaseUrl,
                 realtimeDatabaseUrl: databaseUrl,
