@@ -449,16 +449,33 @@ export function MessagingSettingsPanel() {
         {choices.length > 1 ? changeBotMenu(installation, choices) : null}
         <DropdownMenuCheckboxItem
           checked={Boolean(installation.instantReceipt)}
-          onCheckedChange={(enabled) =>
-            void act(() =>
-              rpc.messaging.installations.setInstantReceipt({ id: installation.id, enabled }),
-            )
-          }
+          onCheckedChange={(enabled) => void act(() => setInstantReceipt(installation.id, enabled))}
         >
           <Trans>React right away</Trans>
         </DropdownMenuCheckboxItem>
       </>
     );
+  }
+
+  /** Shown at once, so a second click before the save lands reverses the first. */
+  async function setInstantReceipt(id: string, enabled: boolean) {
+    await writeSaved(
+      queryClient,
+      installationsOptions.queryKey,
+      (current) =>
+        current && {
+          ...current,
+          installations: current.installations.map((row) =>
+            row.id === id ? { ...row, instantReceipt: enabled } : row,
+          ),
+        },
+    );
+    try {
+      await rpc.messaging.installations.setInstantReceipt({ id, enabled });
+    } catch (error) {
+      await fetchFresh(queryClient, installationsOptions);
+      throw error;
+    }
   }
 
   function changeBotMenu(

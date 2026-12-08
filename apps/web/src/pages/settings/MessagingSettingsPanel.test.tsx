@@ -773,11 +773,20 @@ it("moves a connected workspace to another of the user's bots in its space", asy
   expect(rowButton("Slack", "Change bot", "Acme")).toBeDefined();
   await act(async () => rowButton("Slack", "Team", "Acme").click());
   expect(messaging.installations.setBot).toHaveBeenCalledWith({ id: "install-1", botId: "bot-2" });
-  await act(async () => rowButton("Slack", "React right away", "Acme").click());
-  expect(messaging.installations.setInstantReceipt).toHaveBeenCalledWith({
-    id: "install-1",
-    enabled: true,
-  });
+  // A second click before the save lands turns it back off.
+  let save = () => {};
+  messaging.installations.setInstantReceipt.mockImplementationOnce(
+    () => new Promise<void>((resolve) => (save = resolve)),
+  );
+  const instantReceipt = () => rowButton("Slack", "React right away", "Acme");
+  await act(async () => instantReceipt().click());
+  await vi.waitFor(() => expect(instantReceipt().getAttribute("aria-pressed")).toBe("true"));
+  await act(async () => instantReceipt().click());
+  expect(messaging.installations.setInstantReceipt.mock.calls).toEqual([
+    [{ id: "install-1", enabled: true }],
+    [{ id: "install-1", enabled: false }],
+  ]);
+  await act(async () => save());
 });
 
 it("shows bots already linked elsewhere as unavailable", async () => {
