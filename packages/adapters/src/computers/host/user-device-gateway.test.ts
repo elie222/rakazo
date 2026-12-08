@@ -132,8 +132,16 @@ function fakePrisma() {
           if (gone.includes(row.connectionId)) connections.delete(key);
         return { count: 0 };
       },
-      findUnique: async ({ where }: { where: { deviceId: string } }) =>
-        connections.get(where.deviceId) ?? null,
+      findUnique: async ({
+        where,
+      }: {
+        where: { deviceId: string; heartbeatAt?: { gt: Date } };
+      }) => {
+        const connection = connections.get(where.deviceId);
+        if (!connection || (where.heartbeatAt && connection.heartbeatAt <= where.heartbeatAt.gt))
+          return null;
+        return connection;
+      },
       findFirst: async ({
         where,
       }: {
@@ -545,6 +553,18 @@ describe("user device gateway in the holding process", () => {
     await devices.disconnect(device.id, "session-ended");
 
     expect(socket.sent).toContainEqual({ type: "revoked", reason: "session-ended" });
+  });
+
+  it("does not forward a disconnect for an expired remote connection", async () => {
+    const { hub, prisma, connections } = setup();
+    await hub.attach(device, new FakeSocket());
+    connections.get(device.id)!.heartbeatAt = new Date(Date.now() - 10 * 60_000);
+    const fetch = vi.fn(async () => new Response(null, { status: 204 }));
+    const devices = new UserDevices({ prisma, forwardSecret: secret, fetch });
+
+    await devices.disconnect(device.id, "session-ended");
+
+    expect(fetch).not.toHaveBeenCalled();
   });
 
   it("closes a socket whose device was revoked elsewhere on the next heartbeat", async () => {

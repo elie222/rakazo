@@ -474,7 +474,9 @@ export class UserDevices implements UserDeviceGateway {
   async disconnect(deviceId: string, reason?: UserDeviceRevokeReason): Promise<void> {
     const closedConnectionId = this.deps.hub?.disconnect(deviceId, reason);
     const connection = await runAsSystem("find a user device connection", () =>
-      this.deps.prisma.userDeviceConnection.findUnique({ where: { deviceId } }),
+      this.deps.prisma.userDeviceConnection.findUnique({
+        where: { deviceId, heartbeatAt: { gt: new Date(Date.now() - STALE_AFTER_MS) } },
+      }),
     );
     if (!connection || connection.connectionId === closedConnectionId) return;
     await this.forwarder.disconnect(connection.address, deviceId, reason);
