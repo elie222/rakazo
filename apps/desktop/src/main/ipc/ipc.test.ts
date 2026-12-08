@@ -245,6 +245,7 @@ describe("handleIpc", () => {
       "desktop.mcpBrowser.clear",
       "desktop.oauth.open",
       "desktop.sso.open",
+      "desktop.sso.prepare",
       "desktop.setup.stack.start",
       "desktop.setup.stack.state",
       "desktop.setup.state",

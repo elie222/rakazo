@@ -1,5 +1,6 @@
 import { t } from "@lingui/core/macro";
 import type { RakazoDesktop } from "@rakazo/contracts";
+import { DESKTOP_SSO_RETURN_URL } from "@rakazo/contracts";
 import { newClientId } from "@rakazo/core";
 import { desktopBridge } from "../platform/desktop";
 
@@ -87,10 +88,10 @@ export async function runSsoFlow(
 ): Promise<SsoResult> {
   const desktop = desktopBridge();
   if (!desktop) return begin(false, (url) => url);
-  const nonce = newClientId();
   const callbacks = callbackURLs.map((url) => new URL(url, window.location.href));
-  if (desktop.sso) return signInThroughBrowser(desktop.sso, begin, nonce, callbacks);
+  if (desktop.sso) return signInThroughBrowser(desktop.sso, begin, callbacks);
   // compat-shim(after v0.22.0): desktop releases without the sso bridge sign in through an in-app popup.
+  const nonce = newClientId();
   const callbackURL = (url: string) => {
     const callback = new URL(SSO_CALLBACK_PATH, window.location.origin);
     callback.searchParams.set("nonce", nonce);
@@ -164,21 +165,16 @@ export async function runSsoFlow(
 }
 
 /**
- * The desktop app sets the session the browser was given, then hands back the page to open.
- * Only a return for this attempt counts, so a late one from another cannot sign this page in.
+ * The desktop app prepares the attempt and keeps the verifier that answers its challenge, so
+ * this page cannot swap the one-time code the return carries. The app swaps it for the session
+ * the browser was given, then hands back the page to open. Only a return for this attempt
+ * counts, so a late one from another cannot sign this page in.
  */
 async function signInThroughBrowser(
   sso: NonNullable<RakazoDesktop["sso"]>,
   begin: Begin,
-  nonce: string,
   callbacks: readonly URL[],
 ): Promise<SsoResult> {
-  const callbackURL = (url: string) => {
-    const callback = new URL("rakazo://sso");
-    callback.searchParams.set("nonce", nonce);
-    callback.searchParams.set("returnTo", new URL(url, window.location.href).href);
-    return callback.href;
-  };
   let timer: ReturnType<typeof setTimeout> | undefined;
   let cancelled = false;
   let rejectCancellation: (error: Error) => void = () => undefined;
@@ -191,23 +187,33 @@ async function signInThroughBrowser(
   };
   cancelActiveAttempt?.();
   cancelActiveAttempt = cancel;
-  // Subscribe before the browser opens, as the return can arrive at any time.
-  let release: (() => void) | undefined;
-  const returned = new Promise<URL>((resolve) => {
-    release = sso.onComplete((result) => {
-      if (result.nonce !== nonce) return;
-      const page = returnedTarget(result.url, callbacks);
-      if (page) resolve(page);
-    });
+  const timeout = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => reject(new Error(t`Could not continue`)), SSO_TIMEOUT_MS);
   });
+  let nonce: string | undefined;
+  let release: (() => void) | undefined;
   try {
-    const timeout = new Promise<never>((_resolve, reject) => {
-      timer = setTimeout(() => reject(new Error(t`Could not continue`)), SSO_TIMEOUT_MS);
+    const attempt = await Promise.race([sso.prepare(), cancellation, timeout]);
+    ({ nonce } = attempt);
+    // Subscribe before the browser opens, as the return can arrive at any time.
+    const returned = new Promise<URL>((resolve) => {
+      release = sso.onComplete((result) => {
+        if (result.nonce !== attempt.nonce) return;
+        const page = returnedTarget(result.url, callbacks);
+        if (page) resolve(page);
+      });
     });
+    const callbackURL = (url: string) => {
+      const callback = new URL(DESKTOP_SSO_RETURN_URL);
+      callback.searchParams.set("nonce", attempt.nonce);
+      callback.searchParams.set("returnTo", new URL(url, window.location.href).href);
+      callback.searchParams.set("challenge", attempt.challenge);
+      return callback.href;
+    };
     const result = await Promise.race([begin(true, callbackURL), cancellation, timeout]);
     if (result.error) return result;
     const target = authorizationTarget(result);
-    await Promise.race([sso.open(target.href, nonce), cancellation, timeout]);
+    await Promise.race([sso.open(target.href, attempt.nonce), cancellation, timeout]);
     const page = await Promise.race([returned, cancellation, timeout]);
     window.location.assign(page.href);
     return result;
@@ -219,6 +225,6 @@ async function signInThroughBrowser(
     clearTimeout(timer);
     release?.();
     // After success the app holds no attempt any more; after anything else, none may linger.
-    void sso.cancel(nonce);
+    if (nonce !== undefined) void sso.cancel(nonce);
   }
 }

@@ -14,16 +14,17 @@ export type ParsedDeepLink = {
   hash: string;
 };
 
-/** A single sign-in the browser finished: the page to open, and the session cookie to set first. */
+/** A single sign-on the browser finished: the page to open, the provider's refusal, and the one-time code to swap for the session. */
 export type ParsedSsoLink = {
   nonce: string;
   returnTo: string;
   error: string | null;
-  cookie: string | null;
+  code: string | null;
 };
 
 const SSO_LINK = /^rakazo:\/\/sso(?:[?#].*)?$/i;
 const SSO_NONCE = /^[a-zA-Z0-9_-]{1,64}$/;
+const SSO_CODE = /^[a-zA-Z0-9_-]{1,128}$/;
 
 /** Match the raw address before URL parsing can normalize path segments. */
 export function parseDeepLink(raw: string): ParsedDeepLink | null {
@@ -47,11 +48,12 @@ export function parseSsoLink(raw: string): ParsedSsoLink | null {
   const nonce = searchParams.get("nonce");
   const returnTo = searchParams.get("returnTo");
   if (!nonce || !SSO_NONCE.test(nonce) || !returnTo) return null;
+  const code = searchParams.get("code");
   return {
     nonce,
     returnTo,
     error: searchParams.get("error"),
-    cookie: searchParams.get("cookie"),
+    code: code !== null && SSO_CODE.test(code) ? code : null,
   };
 }
 

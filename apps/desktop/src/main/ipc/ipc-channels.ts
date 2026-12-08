@@ -109,6 +109,7 @@ export const ipcChannels = {
   "desktop.server.switch": appPage<NonNullable<Desktop["server"]["switch"]>>(undefined),
   "desktop.sso.cancel": appPage<Desktop["sso"]["cancel"]>(undefined),
   "desktop.sso.open": appPage<Desktop["sso"]["open"]>(REJECTS),
+  "desktop.sso.prepare": appPage<Desktop["sso"]["prepare"]>(REJECTS),
   "desktop.speech.abort": appPage<Desktop["speech"]["abort"]>(undefined),
   "desktop.speech.start": appPage<Desktop["speech"]["start"]>(false),
   "desktop.speech.stop": appPage<Desktop["speech"]["stop"]>(undefined),

@@ -40,6 +40,13 @@ export interface RakazoDesktopOAuthCallback {
   state?: string;
 }
 
+/** A single sign-on attempt the desktop app started: the nonce names it, the challenge rides on its return link. */
+export interface RakazoDesktopSsoAttempt {
+  nonce: string;
+  /** Hash of the verifier the app keeps, which alone can swap the code the return carries. */
+  challenge: string;
+}
+
 /** Where a single sign-in the app started in the browser ended: an app page, `error` included. */
 export interface RakazoDesktopSsoResult {
   nonce: string;
@@ -260,7 +267,12 @@ export interface RakazoDesktop {
    * Absent on older desktop releases, which sign in through the popup.
    */
   sso?: {
-    /** Opens the provider's sign-in in the default browser. The result arrives through `onComplete`. */
+    /**
+     * Starts a sign-in attempt. The app keeps the verifier that answers the challenge, so this page
+     * cannot swap the one-time code the return carries for a session.
+     */
+    prepare: () => Promise<RakazoDesktopSsoAttempt>;
+    /** Opens the provider's sign-in in the default browser for a prepared attempt. The result arrives through `onComplete`. */
     open: (authorizationUrl: string, nonce: string) => Promise<void>;
     /** Ends the attempt, so a return that arrives afterwards is ignored. */
     cancel: (nonce: string) => Promise<void>;

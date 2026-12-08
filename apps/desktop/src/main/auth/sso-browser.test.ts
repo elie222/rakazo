@@ -1,8 +1,11 @@
+import { createHash } from "node:crypto";
 import { EventEmitter } from "node:events";
 import type { WebContents } from "electron";
+import type { Mock } from "vitest";
 import { describe, expect, it, vi } from "vitest";
 import type { IpcCaller } from "../ipc/ipc.js";
 import type { ParsedSsoLink } from "../windows/deep-link.js";
+import type { SessionExchange } from "./sso-browser.js";
 import { createSsoHandlers, sessionCookieFrom } from "./sso-browser.js";
 
 const ORIGIN = "https://rakazo.example";
@@ -33,7 +36,27 @@ function fakePage(url = `${ORIGIN}/sign-in`) {
 }
 
 function link(nonce: string, extra: Partial<ParsedSsoLink> = {}): ParsedSsoLink {
-  return { nonce, returnTo: RETURN, error: null, cookie: null, ...extra };
+  return { nonce, returnTo: RETURN, error: null, code: null, ...extra };
+}
+
+/** Handlers whose server swaps any code for the session cookie. */
+function signedIn(
+  server: Mock<SessionExchange> = vi.fn<SessionExchange>(async () => SESSION_COOKIE),
+) {
+  return {
+    exchange: server,
+    handlers: createSsoHandlers(
+      vi.fn(async () => undefined),
+      server,
+    ),
+  };
+}
+
+/** Starts an attempt from the page, as the sign-in page does, and returns its nonce. */
+async function prepareAndOpen(handlers: Handlers, page: Page): Promise<string> {
+  const { nonce } = await handlers.prepare(page.event);
+  await handlers.open(page.event, AUTHORIZATION, nonce);
+  return nonce;
 }
 
 describe("sessionCookieFrom", () => {
@@ -76,44 +99,70 @@ describe("sessionCookieFrom", () => {
 });
 
 describe("desktop SSO through the browser", () => {
+  it("prepares an attempt the page names by a nonce, and a challenge that is the hash of a verifier only the app keeps", async () => {
+    const { handlers } = signedIn();
+    const { nonce, challenge } = await handlers.prepare(fakePage().event);
+    expect(nonce).toMatch(/^[A-Za-z0-9_-]{16}$/);
+    expect(challenge).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(handlers.prepare(fakePage().event)).not.toEqual({ nonce, challenge });
+  });
+
   it("hands the provider's page to the browser through the server's own state transfer", async () => {
     const openExternal = vi.fn(async () => undefined);
-    const { open } = createSsoHandlers(openExternal);
-    const page = fakePage();
+    const handlers = createSsoHandlers(openExternal);
 
-    await open(page.event, AUTHORIZATION, "n_1");
+    await prepareAndOpen(handlers, fakePage());
 
     expect(openExternal).toHaveBeenCalledExactlyOnceWith(
       `${ORIGIN}/api/auth/expo-authorization-proxy?authorizationURL=${encodeURIComponent(AUTHORIZATION)}`,
     );
-    expect(page.set).not.toHaveBeenCalled();
   });
 
   it("refuses an authorization URL that is not HTTPS or a nonce it cannot match later", async () => {
     const openExternal = vi.fn(async () => undefined);
-    const { open } = createSsoHandlers(openExternal);
+    const { handlers } = signedIn();
     const page = fakePage();
-    for (const [url, nonce] of [
-      ["http://idp.example.com/authorize", "n_1"],
-      ["https://user:pw@idp.example.com/authorize", "n_1"],
-      ["not a url", "n_1"],
+    const { nonce } = await handlers.prepare(page.event);
+    for (const [url, attempt] of [
+      ["http://idp.example.com/authorize", nonce],
+      ["https://user:pw@idp.example.com/authorize", nonce],
+      ["not a url", nonce],
       [AUTHORIZATION, "n/1"],
       [AUTHORIZATION, 7],
     ] as const) {
-      await expect(open(page.event, url, nonce as string)).rejects.toThrow(
+      await expect(handlers.open(page.event, url, attempt as string)).rejects.toThrow(
         "Invalid sign-in request.",
       );
     }
     expect(openExternal).not.toHaveBeenCalled();
   });
 
-  it("sets the returned session cookie on the page's session, then tells the page where it landed", async () => {
-    const { open, complete } = createSsoHandlers(vi.fn(async () => undefined));
+  it("only the page that prepared an attempt can open it, so no other page rides on its return", async () => {
+    const openExternal = vi.fn(async () => undefined);
+    const { handlers } = signedIn();
+    const { nonce } = await handlers.prepare(fakePage().event);
+    const other = fakePage();
+
+    await expect(handlers.open(other.event, AUTHORIZATION, nonce)).rejects.toThrow(
+      "Invalid sign-in request.",
+    );
+    await expect(handlers.open(fakePage().event, AUTHORIZATION, "nobody_prepared")).rejects.toThrow(
+      "Invalid sign-in request.",
+    );
+    expect(openExternal).not.toHaveBeenCalled();
+  });
+
+  it("swaps the returned code for the session with the verifier, sets it on the page's session, then tells the page where it landed", async () => {
+    const { exchange, handlers } = signedIn();
     const page = fakePage();
-    await open(page.event, AUTHORIZATION, "n_1");
+    const { nonce, challenge } = await handlers.prepare(page.event);
+    await handlers.open(page.event, AUTHORIZATION, nonce);
 
-    await complete(link("n_1", { cookie: `state=; Max-Age=0; Path=/, ${SESSION_COOKIE}` }));
+    await handlers.complete(link(nonce, { code: "code_1" }));
 
+    expect(exchange).toHaveBeenCalledExactlyOnceWith(ORIGIN, "code_1", expect.any(String));
+    const verifier = exchange.mock.calls[0]![2];
+    expect(createHash("sha256").update(verifier).digest("base64url")).toBe(challenge);
     expect(page.set).toHaveBeenCalledOnce();
     expect(page.set.mock.calls[0]![0]).toMatchObject({
       url: ORIGIN,
@@ -125,88 +174,108 @@ describe("desktop SSO through the browser", () => {
       sameSite: "lax",
     });
     expect(page.send).toHaveBeenCalledExactlyOnceWith("desktop.sso.complete", {
-      nonce: "n_1",
+      nonce,
       url: RETURN,
     });
   });
 
-  it("lands the page without a cookie when the sign-in only linked a provider", async () => {
-    const { open, complete } = createSsoHandlers(vi.fn(async () => undefined));
+  it("lands the page without a session when the sign-in only linked a provider", async () => {
+    const { exchange, handlers } = signedIn();
     const page = fakePage();
-    await open(page.event, AUTHORIZATION, "n_1");
+    const nonce = await prepareAndOpen(handlers, page);
 
-    await complete(link("n_1", { cookie: "state=; Max-Age=0; Path=/" }));
+    await handlers.complete(link(nonce));
 
+    expect(exchange).not.toHaveBeenCalled();
     expect(page.set).not.toHaveBeenCalled();
     expect(page.send).toHaveBeenCalledExactlyOnceWith("desktop.sso.complete", {
-      nonce: "n_1",
+      nonce,
       url: RETURN,
     });
   });
 
-  it("passes a refusal on to the page it names, without a cookie", async () => {
-    const { open, complete } = createSsoHandlers(vi.fn(async () => undefined));
+  it("carries the provider's refusal onto the page it names, without swapping anything", async () => {
+    const { exchange, handlers } = signedIn();
     const page = fakePage();
-    await open(page.event, AUTHORIZATION, "n_1");
+    const nonce = await prepareAndOpen(handlers, page);
 
-    await complete(
-      link("n_1", { returnTo: `${ORIGIN}/sign-in?error=access_denied`, error: "access_denied" }),
-    );
+    // Better Auth names the refusal beside the page to return to; no session was set then.
+    await handlers.complete(link(nonce, { returnTo: `${ORIGIN}/sign-in`, error: "access_denied" }));
 
+    expect(exchange).not.toHaveBeenCalled();
     expect(page.set).not.toHaveBeenCalled();
     expect(page.send).toHaveBeenCalledExactlyOnceWith("desktop.sso.complete", {
-      nonce: "n_1",
+      nonce,
       url: `${ORIGIN}/sign-in?error=access_denied`,
     });
   });
 
-  it("a new attempt ends the one before it, so a late return cannot sign the page in", async () => {
-    const { open, complete } = createSsoHandlers(vi.fn(async () => undefined));
+  it("lands the page with an error when the server refuses the code, so a stolen return signs nobody in", async () => {
+    const { handlers } = signedIn(vi.fn(async () => null));
     const page = fakePage();
-    await open(page.event, AUTHORIZATION, "n_1");
-    await open(page.event, AUTHORIZATION, "n_2");
+    const nonce = await prepareAndOpen(handlers, page);
 
-    await complete(link("n_1", { cookie: "better-auth.session_token=attacker; Max-Age=604800" }));
+    await handlers.complete(link(nonce, { code: "code_1" }));
+
     expect(page.set).not.toHaveBeenCalled();
-
-    await complete(link("n_2"));
     expect(page.send).toHaveBeenCalledExactlyOnceWith("desktop.sso.complete", {
-      nonce: "n_2",
-      url: RETURN,
+      nonce,
+      url: `${RETURN}?error=INVALID_SIGN_IN_CODE`,
     });
   });
 
-  it("a browser that would not open leaves no attempt to complete", async () => {
+  it("a new attempt ends the one before it, so a late return cannot sign the page in", async () => {
+    const { exchange, handlers } = signedIn();
+    const page = fakePage();
+    const first = await prepareAndOpen(handlers, page);
+    const second = await prepareAndOpen(handlers, page);
+
+    await handlers.complete(link(first, { code: "code_1" }));
+    expect(page.set).not.toHaveBeenCalled();
+
+    await handlers.complete(link(second));
+    expect(page.send).toHaveBeenCalledExactlyOnceWith("desktop.sso.complete", {
+      nonce: second,
+      url: RETURN,
+    });
+    expect(exchange).not.toHaveBeenCalled();
+  });
+
+  it("a browser that would not open ends the attempt, so no return can complete it", async () => {
+    const exchange = vi.fn<SessionExchange>(async () => SESSION_COOKIE);
     const handlers = createSsoHandlers(
       vi.fn(async () => {
         throw new Error("no handler");
       }),
+      exchange,
     );
     const page = fakePage();
-    await expect(handlers.open(page.event, AUTHORIZATION, "n_1")).rejects.toThrow(
+    const { nonce } = await handlers.prepare(page.event);
+    await expect(handlers.open(page.event, AUTHORIZATION, nonce)).rejects.toThrow(
       "Could not open browser sign-in",
     );
 
-    await handlers.complete(link("n_1", { cookie: SESSION_COOKIE }));
+    await handlers.complete(link(nonce, { code: "code_1" }));
 
+    expect(exchange).not.toHaveBeenCalled();
     expect(page.set).not.toHaveBeenCalled();
     expect(page.send).not.toHaveBeenCalled();
   });
 
   const ignored: [string, (page: Page, handlers: Handlers, nonce: string) => ParsedSsoLink][] = [
-    ["an attempt nobody started", () => link("other")],
+    ["an attempt nobody started", () => link("other", { code: "code_1" })],
     [
       "a return after the page cancelled",
       (page, handlers, nonce) => {
         handlers.cancel(page.event, nonce);
-        return link(nonce, { cookie: SESSION_COOKIE });
+        return link(nonce, { code: "code_1" });
       },
     ],
     [
       "a return after the page navigated away",
       (page, _handlers, nonce) => {
         page.webContents.emit("did-navigate");
-        return link(nonce, { cookie: SESSION_COOKIE });
+        return link(nonce, { code: "code_1" });
       },
     ],
     [
@@ -214,19 +283,23 @@ describe("desktop SSO through the browser", () => {
       (page, _handlers, nonce) => {
         page.webContents.emit("destroyed");
         page.isDestroyed.mockReturnValue(true);
-        return link(nonce, { cookie: SESSION_COOKIE });
+        return link(nonce, { code: "code_1" });
       },
     ],
-    ["a page on another origin", () => link("n_1", { returnTo: "https://evil.example/app" })],
-    ["a page that is not a URL", () => link("n_1", { returnTo: "not a url" })],
+    [
+      "a page on another origin",
+      () => link("n_1", { returnTo: "https://evil.example/app", code: "code_1" }),
+    ],
+    ["a page that is not a URL", () => link("n_1", { returnTo: "not a url", code: "code_1" })],
   ];
   it.each(ignored)("ignores %s", async (_label, make) => {
-    const handlers = createSsoHandlers(vi.fn(async () => undefined));
+    const { exchange, handlers } = signedIn();
     const page = fakePage();
-    await handlers.open(page.event, AUTHORIZATION, "n_1");
+    const nonce = await prepareAndOpen(handlers, page);
 
-    await handlers.complete(make(page, handlers, "n_1"));
+    await handlers.complete(make(page, handlers, nonce));
 
+    expect(exchange).not.toHaveBeenCalled();
     expect(page.set).not.toHaveBeenCalled();
     expect(page.send).not.toHaveBeenCalled();
   });

@@ -1,5 +1,5 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
-import { EXACT_SIGN_IN_CALLBACK_URL } from "@rakazo/contracts";
+import { DESKTOP_SSO_RETURN_URL, EXACT_SIGN_IN_CALLBACK_URL } from "@rakazo/contracts";
 import type { BetterAuthPlugin } from "better-auth";
 import { APIError, createAuthEndpoint, createAuthMiddleware } from "better-auth/api";
 import { symmetricDecrypt, symmetricEncrypt } from "better-auth/crypto";
@@ -11,6 +11,7 @@ export const EXACT_SIGN_IN_CODE_PREFIX = "exact-sign-in-";
 const CODE_EXPIRES_MS = 5 * 60_000;
 
 const EXACT_PROTOCOL = new URL(EXACT_SIGN_IN_CALLBACK_URL).protocol;
+const DESKTOP_SSO_RETURN = new URL(DESKTOP_SSO_RETURN_URL);
 
 const challengeOf = (verifier: string) => createHash("sha256").update(verifier).digest("base64url");
 
@@ -26,10 +27,20 @@ const invalidCode = () =>
     code: "INVALID_SIGN_IN_CODE",
   });
 
+/** The returns any app on the device can claim: the Exact alpha's scheme, and the desktop app's. */
+function isAppReturn(destination: URL): boolean {
+  return (
+    destination.protocol === EXACT_PROTOCOL ||
+    (destination.protocol === DESKTOP_SSO_RETURN.protocol &&
+      destination.host === DESKTOP_SSO_RETURN.host)
+  );
+}
+
 /**
- * Any app on a device can register the Exact alpha's scheme, so a sign-in never returns its
- * session there. The return carries a one-time code instead, which only the app that started
- * the sign-in can exchange, with the verifier whose hash it sent as `challenge` (as in PKCE).
+ * Any app on a device can register the Exact alpha's scheme or the desktop app's, so a sign-in
+ * never returns its session there. The return carries a one-time code instead, which only the
+ * app that started the sign-in can exchange, with the verifier whose hash it sent as `challenge`
+ * (as in PKCE).
  */
 export function exactSignIn(): BetterAuthPlugin {
   return {
@@ -43,25 +54,23 @@ export function exactSignIn(): BetterAuthPlugin {
             const location = headers?.get("location");
             if (!location || !URL.canParse(location)) return;
             const destination = new URL(location);
-            if (destination.protocol !== EXACT_PROTOCOL) return;
+            if (!isAppReturn(destination)) return;
             const challenge = destination.searchParams.get("challenge");
             destination.searchParams.delete("challenge");
             destination.searchParams.delete("cookie");
             const name = ctx.context.authCookies.sessionToken.name;
-            const token = headers
+            const setCookie = headers
               ?.getSetCookie()
-              .find((cookie) => cookie.startsWith(`${name}=`))
-              ?.split(";")[0]
-              ?.slice(name.length + 1);
-            if (challenge && token) {
+              .find((cookie) => cookie.startsWith(`${name}=`));
+            if (challenge && setCookie) {
               const code = randomBytes(32).toString("base64url");
               await ctx.context.internalAdapter.createVerificationValue({
                 identifier: `${EXACT_SIGN_IN_CODE_PREFIX}${code}`,
                 value: JSON.stringify({
                   challenge,
-                  token: await symmetricEncrypt({
+                  cookie: await symmetricEncrypt({
                     key: ctx.context.secretConfig,
-                    data: decodeURIComponent(token),
+                    data: setCookie,
                   }),
                 }),
                 expiresAt: new Date(Date.now() + CODE_EXPIRES_MS),
@@ -86,13 +95,15 @@ export function exactSignIn(): BetterAuthPlugin {
             `${EXACT_SIGN_IN_CODE_PREFIX}${code}`,
           );
           if (!stored) throw invalidCode();
-          const { challenge, token } = JSON.parse(stored.value) as {
+          const { challenge, cookie } = JSON.parse(stored.value) as {
             challenge: string;
-            token: string;
+            cookie: string;
           };
           if (!sameChallenge(challenge, challengeOf(verifier))) throw invalidCode();
+          const setCookie = await symmetricDecrypt({ key: ctx.context.secretConfig, data: cookie });
           return ctx.json({
-            token: await symmetricDecrypt({ key: ctx.context.secretConfig, data: token }),
+            token: decodeURIComponent(setCookie.split(";")[0]!.slice(setCookie.indexOf("=") + 1)),
+            setCookie,
           });
         },
       ),

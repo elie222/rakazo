@@ -17,6 +17,7 @@ export function registerBrowserSignIns(
   handleIpc("desktop.oauth.cancel", browserAuth.cancel);
   app.on("before-quit", browserAuth.cancelAll);
   const sso = createSsoHandlers(openExternal);
+  handleIpc("desktop.sso.prepare", sso.prepare);
   handleIpc("desktop.sso.open", sso.open);
   handleIpc("desktop.sso.cancel", sso.cancel);
   app.on("before-quit", sso.cancelAll);

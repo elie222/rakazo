@@ -1,5 +1,5 @@
 import { createHash, createHmac, generateKeyPairSync, sign } from "node:crypto";
-import { EXACT_SIGN_IN_CALLBACK_URL } from "@rakazo/contracts";
+import { DESKTOP_SSO_RETURN_URL, EXACT_SIGN_IN_CALLBACK_URL } from "@rakazo/contracts";
 import type * as Db from "@rakazo/db";
 import { recordSecurityEvent } from "@rakazo/db";
 import { memoryAdapter } from "better-auth/adapters/memory";
@@ -866,6 +866,50 @@ describe("OIDC callbacks", () => {
       vi.useFakeTimers({ toFake: ["Date"] });
       vi.setSystemTime(Date.now() + 5 * 60_000 + 1);
       expect((await exchange(code)).status).toBe(400);
+    });
+  });
+  describe("Desktop single sign-on return", () => {
+    const verifier = "desktop-verifier-with-enough-entropy-for-the-test";
+    const challenge = createHash("sha256").update(verifier).digest("base64url");
+
+    async function desktopReturn() {
+      setup();
+      const callback = await start(
+        undefined,
+        false,
+        `${DESKTOP_SSO_RETURN_URL}?${new URLSearchParams({ nonce: "n1", returnTo: `${origin}/app`, challenge })}`,
+      );
+      const returned = new URL((await request(callback)).headers.get("location")!);
+      cookies = "";
+      return returned;
+    }
+
+    it("returns the attempt and a code in place of the session cookie, which the verifier exchanges", async () => {
+      const returned = await desktopReturn();
+      expect(returned.protocol).toBe("rakazo:");
+      expect(returned.host).toBe("sso");
+      expect([...returned.searchParams.keys()].sort()).toEqual(["code", "nonce", "returnTo"]);
+      expect(returned.searchParams.get("returnTo")).toBe(`${origin}/app`);
+      const exchanged = await request("/exact-sign-in/exchange", {
+        code: returned.searchParams.get("code"),
+        verifier,
+      });
+      expect(exchanged.status).toBe(200);
+      const { token, setCookie } = (await exchanged.json()) as {
+        token: string;
+        setCookie: string;
+      };
+      expect(setCookie).toMatch(/^(?:__Secure-)?better-auth\.session_token=/);
+      const session = await request("/get-session", undefined, token);
+      expect(await session.json()).toMatchObject({ user: { email: "sso@example.test" } });
+    });
+    it("refuses a wrong verifier, so a return meant for the app signs nobody else in", async () => {
+      const code = (await desktopReturn()).searchParams.get("code");
+      const exchanged = await request("/exact-sign-in/exchange", {
+        code,
+        verifier: "someone-elses-verifier",
+      });
+      expect(exchanged.status).toBe(400);
     });
   });
   it.each([

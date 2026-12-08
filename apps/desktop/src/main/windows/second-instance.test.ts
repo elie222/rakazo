@@ -200,7 +200,7 @@ describe("desktop deep-link events", () => {
       nonce: "6f1c",
       returnTo: "https://rakazo.example/app",
       error: null,
-      cookie: null,
+      code: null,
     });
     expect(win.restore).toHaveBeenCalledTimes(2);
     expect(win.focus).toHaveBeenCalledTimes(2);

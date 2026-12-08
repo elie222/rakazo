@@ -92,16 +92,16 @@ describe("extractDeepLinkFromArgv", () => {
 });
 
 describe("parseSsoLink", () => {
-  it("reads the attempt, the page to open, the provider's refusal and the session cookie", () => {
+  it("reads the attempt, the page to open, the provider's refusal and the one-time code", () => {
     expect(
       parseSsoLink(
-        "rakazo://sso?nonce=6f1c&returnTo=https%3A%2F%2Frakazo.example%2Fapp&cookie=s%3Dv%3B%20Path%3D%2F",
+        "rakazo://sso?nonce=6f1c&returnTo=https%3A%2F%2Frakazo.example%2Fapp&code=code_1",
       ),
     ).toEqual({
       nonce: "6f1c",
       returnTo: "https://rakazo.example/app",
       error: null,
-      cookie: "s=v; Path=/",
+      code: "code_1",
     });
     expect(
       parseSsoLink(
@@ -111,8 +111,14 @@ describe("parseSsoLink", () => {
       nonce: "6f1c",
       returnTo: "https://rakazo.example/sign-in",
       error: "access_denied",
-      cookie: null,
+      code: null,
     });
+    // A code the server would not have issued is dropped, so the page lands without a session.
+    expect(
+      parseSsoLink(
+        "rakazo://sso?nonce=6f1c&returnTo=https%3A%2F%2Frakazo.example&code=has%20spaces",
+      ),
+    ).toMatchObject({ code: null });
   });
 
   it.each([
@@ -153,7 +159,7 @@ describe("extractSsoLinkFromArgv", () => {
       nonce: "first",
       returnTo: "https://rakazo.example",
       error: null,
-      cookie: null,
+      code: null,
     });
     expect(extractSsoLinkFromArgv(["Rakazo.exe", "rakazo://app/bot-1"])).toBeNull();
   });

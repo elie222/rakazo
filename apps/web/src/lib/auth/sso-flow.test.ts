@@ -61,6 +61,7 @@ function browserDesktop() {
   };
   let listener: ((result: SsoResult) => void) | undefined;
   const sso = {
+    prepare: vi.fn(async () => ({ nonce: "attempt", challenge: "challenge_1" })),
     open: vi.fn<(authorizationUrl: string, nonce: string) => Promise<void>>(async () => undefined),
     cancel: vi.fn<(nonce: string) => Promise<void>>(async () => undefined),
     onComplete: vi.fn((next: (result: SsoResult) => void) => {
@@ -317,39 +318,41 @@ it("includes authorization time in the callback deadline", async () => {
   expect(vi.getTimerCount()).toBe(0);
 });
 
-it.each(["/app", "/onboarding", "/sign-in?error=access_denied"])(
-  "finishes desktop SSO in the browser and lands on %s",
-  async (callback) => {
-    const desktop = browserDesktop();
-    let landing = "";
-    const flow = runSsoFlow(
-      async (disableRedirect, callbackURL) => {
-        expect(disableRedirect).toBe(true);
-        landing = callbackURL(callback.includes("?error=") ? "/sign-in" : callback);
-        return result;
-      },
-      ["/app", "/onboarding", "/sign-in"],
-    );
-    await vi.waitFor(() => expect(desktop.sso.open).toHaveBeenCalledOnce());
-    const nonce = new URL(landing).searchParams.get("nonce");
-    expect(landing).toBe(
-      `rakazo://sso?nonce=${nonce}&returnTo=${encodeURIComponent("https://rakazo.example.test" + callback.split("?error=")[0])}`,
-    );
-    expect(desktop.sso.open).toHaveBeenCalledExactlyOnceWith(result.data.url, nonce);
-    expect(desktop.listening()).toBe(true);
-    expect(desktop.location.assign).not.toHaveBeenCalled();
+it.each<[string, string]>([
+  ["/app", "/app"],
+  ["/onboarding", "/onboarding"],
+  // The provider's refusal arrives on the page the app lands, beside the return, never in it.
+  ["/sign-in", "/sign-in?error=access_denied"],
+])("finishes desktop SSO in the browser and lands on %s", async (callback, landing) => {
+  const desktop = browserDesktop();
+  let built = "";
+  const flow = runSsoFlow(
+    async (disableRedirect, callbackURL) => {
+      expect(disableRedirect).toBe(true);
+      built = callbackURL(callback);
+      return result;
+    },
+    ["/app", "/onboarding", "/sign-in"],
+  );
+  await vi.waitFor(() => expect(desktop.sso.open).toHaveBeenCalledOnce());
+  const nonce = new URL(built).searchParams.get("nonce");
+  expect(built).toBe(
+    `rakazo://sso?nonce=${nonce}&returnTo=${encodeURIComponent(`https://rakazo.example.test${callback}`)}&challenge=challenge_1`,
+  );
+  expect(desktop.sso.open).toHaveBeenCalledExactlyOnceWith(result.data.url, nonce);
+  expect(desktop.listening()).toBe(true);
+  expect(desktop.location.assign).not.toHaveBeenCalled();
 
-    desktop.complete({ nonce: nonce!, url: `https://rakazo.example.test${callback}` });
+  desktop.complete({ nonce: nonce!, url: `https://rakazo.example.test${landing}` });
 
-    await expect(flow).resolves.toBe(result);
-    expect(desktop.location.assign).toHaveBeenCalledExactlyOnceWith(
-      `https://rakazo.example.test${callback}`,
-    );
-    expect(desktop.listening()).toBe(false);
-    expect(desktop.sso.cancel).toHaveBeenCalledExactlyOnceWith(nonce);
-    expect(window.open).not.toHaveBeenCalled();
-  },
-);
+  await expect(flow).resolves.toBe(result);
+  expect(desktop.location.assign).toHaveBeenCalledExactlyOnceWith(
+    `https://rakazo.example.test${landing}`,
+  );
+  expect(desktop.listening()).toBe(false);
+  expect(desktop.sso.cancel).toHaveBeenCalledExactlyOnceWith(nonce);
+  expect(window.open).not.toHaveBeenCalled();
+});
 
 it("ignores browser returns for other attempts, other origins and pages this flow does not end on", async () => {
   const desktop = browserDesktop();
