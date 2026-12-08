@@ -9,6 +9,7 @@ import {
 } from "@rakazo/contracts";
 import { attachmentExtensionForMimeType, ClientError } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
+import { ChatMovedError } from "@rakazo/db";
 import {
   createdArtifact,
   findClientArtifact,
@@ -54,9 +55,10 @@ export async function markUpArtifact(
     clientNonce: string;
   },
 ) {
-  const replayed = await findReplayedArtifact(deps.prisma, actor, input, () =>
-    privateMemberFor(deps.prisma, actor, input.botId),
-  );
+  const expectedMemberUserId = input.groupId
+    ? null
+    : await privateMemberFor(deps.prisma, actor, input.botId);
+  const replayed = await findReplayedArtifact(deps.prisma, actor, input, expectedMemberUserId);
   if (replayed) return createdArtifact(replayed);
   // The picture and its marked copy go in one message.
   if (attachmentMaxCount(deps) < 2)
@@ -66,6 +68,9 @@ export async function markUpArtifact(
     botId: input.botId,
     groupId: input.groupId,
   });
+  // A private-chat original must never be copied into a shared chat after a mode switch.
+  if (original.memberUserId && original.memberUserId !== expectedMemberUserId)
+    throw new ChatMovedError();
   if (!isAttachmentImageMimeType(original.mimeType))
     throw new ClientError("BAD_REQUEST", "Only a picture can be marked up.");
   const bytes = await deps.artifacts.get(
@@ -87,6 +92,7 @@ export async function markUpArtifact(
     mimeType: marked.mimeType,
     bytes: marked.bytes,
     clientNonce: input.clientNonce,
+    expectedMemberUserId,
     standalone: true,
   });
 }

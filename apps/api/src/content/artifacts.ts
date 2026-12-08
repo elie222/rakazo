@@ -271,6 +271,7 @@ export async function storeOwnedArtifact(
     bytes: Uint8Array;
     clientNonce?: string;
     expectedThreadId?: string;
+    expectedMemberUserId?: string | null;
     standalone?: boolean;
   },
 ) {
@@ -279,9 +280,12 @@ export async function storeOwnedArtifact(
   const storedName = attachmentStoredName(input.name, mimeType);
   const context = createAdapterContext(actor, input.botId, `artifact-create:${input.botId}`);
   // A file sent to a private bot belongs to the sender's own chat with it.
-  const memberUserId = input.groupId
-    ? null
-    : await privateMemberFor(deps.prisma, actor, input.botId);
+  const memberUserId =
+    input.expectedMemberUserId !== undefined
+      ? input.expectedMemberUserId
+      : input.groupId
+        ? null
+        : await privateMemberFor(deps.prisma, actor, input.botId);
   const stored = await deps.artifacts.put({ name: storedName, mimeType, bytes }, context);
   const hash = createHash("sha256").update(bytes).digest("hex");
   return persistOwnedArtifactRow(

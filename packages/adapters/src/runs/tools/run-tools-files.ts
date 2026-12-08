@@ -176,13 +176,13 @@ export async function attachedSourceImages(ctx: RunContext): Promise<MediaSource
       typeof id === "string"
         ? await deps.prisma.artifact.findFirst({
             where: { id, spaceId: run.spaceId },
-            select: { mimeType: true, storageKey: true, sizeBytes: true },
+            select: { mimeType: true, storageKey: true, size: true },
           })
         : null;
     // The first picture is the one to change, so a missing one must not leave a later one in its place.
     if (!row) throw new UnreadablePictureError({});
     if (!isAttachmentImageMimeType(row.mimeType)) continue;
-    if (typeof row.sizeBytes === "number" && totalBytes + row.sizeBytes > SOURCE_IMAGES_MAX_BYTES)
+    if (typeof row.size === "number" && totalBytes + row.size > SOURCE_IMAGES_MAX_BYTES)
       throw new UnreadablePictureError({});
     const bytes = await deps.artifacts.get(row.storageKey, context).catch((cause: unknown) => {
       throw new UnreadablePictureError({ cause });
