@@ -50,6 +50,7 @@ const mocks = vi.hoisted(() => ({
   completeOAuth: vi.fn(),
   copyCode: vi.fn(async (_code: string) => true),
   openURL: vi.fn(async (_url: string) => undefined),
+  openBrowser: vi.fn(async (_url: string) => ({ type: "opened" })),
   submitOAuthCode: vi.fn(),
   pasteBackSignIn: false,
   rpc: vi.fn(),
@@ -120,6 +121,7 @@ vi.mock("react-native-safe-area-context", () => ({
 }));
 vi.mock("../layout/floating-header", () => ({ useFloatingHeaderInset: () => mocks.headerInset }));
 vi.mock("expo-clipboard", () => ({ setStringAsync: mocks.copyCode }));
+vi.mock("expo-web-browser", () => ({ openBrowserAsync: mocks.openBrowser }));
 vi.mock("../appearance/appearance", () => ({ mobileTokens: () => ({}) }));
 vi.mock("../messages/message-action-sheet", () => ({ presentMessageActionSheet: vi.fn() }));
 vi.mock("../notifications/live-notifications", () => ({
@@ -1142,14 +1144,14 @@ describe("provider connection screen", () => {
     await act(async () => setupLink!.click());
     expect(mocks.openURL).toHaveBeenCalledWith("https://example.com/security");
     expect(mocks.rpc).not.toHaveBeenCalledWith("models/beginOAuth", expect.anything());
-    mocks.openURL.mockClear();
-    mocks.openURL.mockRejectedValueOnce(new Error("Browser unavailable"));
+    mocks.openBrowser.mockClear();
+    mocks.openBrowser.mockRejectedValueOnce(new Error("Browser unavailable"));
     await act(async () => buttonWithText("2. Get a sign-in code")!.click());
     expect(container.textContent).toContain("paste this code when asked. Then return to Rakazo.");
 
     await act(async () => buttonWithText("Copy code and open")!.click());
     expect(mocks.copyCode).toHaveBeenCalledOnce();
-    expect(mocks.openURL).not.toHaveBeenCalled();
+    expect(mocks.openBrowser).not.toHaveBeenCalled();
     await act(async () => copied.resolve(true));
     expect(container.textContent).toContain("Could not open the sign-in page. Try again.");
     expect(mocks.rpc).not.toHaveBeenCalledWith("models/cancelOAuth", expect.anything());
@@ -1159,7 +1161,7 @@ describe("provider connection screen", () => {
     });
 
     await act(async () => buttonWithText("Copy code and open")!.click());
-    expect(mocks.openURL).toHaveBeenCalledTimes(2);
+    expect(mocks.openBrowser).toHaveBeenCalledTimes(2);
     expect(container.textContent).not.toContain("Could not open the sign-in page. Try again.");
     expect(mocks.rpc).toHaveBeenCalledWith("analytics/modelSignInStep", {
       loginId: "login-fixture",
