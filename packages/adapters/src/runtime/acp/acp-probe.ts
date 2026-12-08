@@ -60,7 +60,12 @@ export async function probeAcpAgent(
         },
       },
     );
-    stopAgent = () => agent.stop();
+    let stopping = false;
+    let loggedStderr = false;
+    stopAgent = () => {
+      stopping = true;
+      agent.stop();
+    };
 
     const step = <T>(work: Promise<T>): Promise<T> =>
       raceAbort(
@@ -84,12 +89,15 @@ export async function probeAcpAgent(
             if ((reason as NodeJS.ErrnoException).code === "ENOENT") {
               throw new ConnectionSetupError(descriptor.notInstalled);
             }
-            const stderr = agent.stderrTail();
-            if (stderr) {
-              getLogger().warn("Personal CLI probe exited with stderr", {
-                agent: descriptor.id,
-                stderr,
-              });
+            if (!stopping && !loggedStderr) {
+              const stderr = agent.stderrTail();
+              if (stderr) {
+                loggedStderr = true;
+                getLogger().warn("Personal CLI probe exited with stderr", {
+                  agent: descriptor.id,
+                  stderr,
+                });
+              }
             }
             throw new ConnectionSetupError(`${descriptor.label} ${reason.message}.`);
           }),
@@ -140,7 +148,7 @@ export async function probeAcpAgent(
           bestEffort("wait for ACP probe session close", abortableDelay(500, signal)),
         ]);
       }
-      agent.stop();
+      stopAgent();
     }
   } catch (error) {
     if (error instanceof ConnectionSetupError) throw error;
