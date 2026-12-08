@@ -1,7 +1,7 @@
 import type { ConnectorCall, ConnectorTool } from "@rakazo/adapter-kit";
 import { BOT_INSTRUCTIONS_MAX_LENGTH, BotSecretAuth, OneTimeCodeTarget } from "@rakazo/contracts";
 import { approvalCardExpires, redactSecrets, textEditsGiven } from "@rakazo/core";
-import { botAsSeenBy, runLoginKind } from "@rakazo/db";
+import { runLoginKind } from "@rakazo/db";
 import type { FleetCardSummary } from "../../approvals/approval-ask.js";
 import type { TerminatingToolResult } from "../../approvals/approval-effect.js";
 import {
@@ -24,6 +24,7 @@ import {
   argumentGiven,
   BOT_SETTING_ARGS,
   dropUnchangedOwnBotArgs,
+  effectiveOwnBotUpdateArgs,
 } from "../../bots/update-bot-patch.js";
 import { validCloudAgentArgs } from "../../cloud-agents/cloud-agent-tools.js";
 import { externalLoginUseRefusal } from "../../credential-providers/external-login-use.js";
@@ -528,6 +529,11 @@ export async function prepareToolRequest(
     args = rest;
   }
   const managedRoutines = reachesManagedRoutines(name, args);
+  if (
+    ctx.privateMemberUserId &&
+    (managedRoutines || (name === "update_bot" && argumentGiven(args.bot_id)))
+  )
+    return refusal("private_chat_other_bot", "A private chat reaches only this bot.");
   const fleetWrite =
     FLEET_WRITE_TOOL_NAMES_SET.has(name) ||
     name === "archive_bot" ||
@@ -902,19 +908,9 @@ async function prepareOwnBotUpdate(
       disabledBuiltinTools: true,
     },
   });
-  // Notifications are each member's own: compare with what the person whose run this is has.
-  const effective =
-    current && (argumentGiven(given.notifyOnFinish) || argumentGiven(given.notify_on_finish))
-      ? await botAsSeenBy(ctx.deps.prisma, { botId: run.botId, userId: run.userId }, current)
-      : current;
-  const args = effective
-    ? dropUnchangedOwnBotArgs(
-        given,
-        effective,
-        argumentGiven(given.model) ? await currentModelNames(ctx, effective) : [],
-        effective.thinkingLevel ? undefined : run.thinkingLevel,
-      )
-    : given;
+  const modelNames =
+    current && argumentGiven(given.model) ? await currentModelNames(ctx, current) : [];
+  const args = await effectiveOwnBotUpdateArgs(ctx.deps.prisma, run, given, current, modelNames);
   request.args = args;
   // A paged read never writes: the handler answers with the settings and names every other field
   // it left out, so the write checks below do not apply to those fields.

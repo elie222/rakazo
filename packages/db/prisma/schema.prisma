@@ -999,6 +999,7 @@ model Space {
   connections                 Connection[]
   capabilities                CapabilityInstall[]
   memoryDocuments             MemoryDocument[]
+  memberMemoryDocuments       MemberMemoryDocument[]
   agentHomes                  AgentHome[]
   browserProfiles             BrowserProfile[]
   artifacts                   Artifact[]
@@ -1372,6 +1373,10 @@ model Bot {
   dailyCheckIns Boolean @default(true)
   fleetManagement        Boolean @default(true)
   replyMode              String  @default("chat")
+  /// "shared": one chat every member sees. "private": each member gets their own chat and memory.
+  conversationMode       String  @default("shared")
+  memberThreads     Thread[]          @relation("BotMemberThreads")
+  memberMemoryDocuments MemberMemoryDocument[]
   routines          Routine[]
   scratchpadItems   ScratchpadItem[]
   taughtSkills      TaughtSkill[]
@@ -1486,6 +1491,10 @@ model Thread {
   group                       ChatGroup? @relation(fields: [groupId], references: [id], onDelete: Cascade)
   externalConversationId      String?    @unique
   externalConversation        ExternalConversation? @relation(fields: [externalConversationId], references: [id], onDelete: Cascade)
+  /// A member's own chat with a private bot; only memberUserId can read it.
+  memberBotId                 String?
+  memberBot                   Bot?       @relation("BotMemberThreads", fields: [memberBotId], references: [id], onDelete: Cascade)
+  memberUserId                String?
   userId                      String
   createdAt                   DateTime   @default(now())
   nextEventSeq                Int        @default(0)
@@ -1507,6 +1516,8 @@ model Thread {
   @@index([spaceId])
   @@index([spaceId, userId])
   @@index([helperBotId])
+  @@unique([memberBotId, memberUserId])
+  @@index([spaceId, memberUserId])
   @@map("threads")
 }
 
@@ -2011,6 +2022,8 @@ model Routine {
   /// Off because failing runs paused it. A database trigger clears it when the routine is turned on.
   failurePaused  Boolean   @default(false)
   resumeOnRestore Boolean  @default(false)
+  /// Set on routines made in a member's private chat: they run there and only that member sees them.
+  memberUserId   String?
   createdAt      DateTime  @default(now())
   updatedAt      DateTime  @updatedAt
   runs           Run[]
@@ -2018,6 +2031,7 @@ model Routine {
 
   @@index([active, nextRunAt])
   @@index([spaceId, botId])
+  @@index([spaceId, botId, memberUserId])
   // routines_ends_at_idx (routines with an end) is raw SQL: Prisma cannot express partial indexes.
   @@map("routines")
 }
@@ -2107,10 +2121,13 @@ model ScratchpadItem {
   title     String
   status    String   @default("open")
   notes     String   @default("")
+  /// Set on notes from a member's private chat; only that member's runs see them.
+  memberUserId String?
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   @@index([spaceId, botId, status])
+  @@index([spaceId, botId, memberUserId, status])
   @@index([spaceId, botId, updatedAt])
   @@index([botId, status, updatedAt, id])
   @@map("scratchpad_items")
@@ -2271,6 +2288,41 @@ model MemoryRevision {
 
   @@unique([documentId, revision])
   @@map("memory_revisions")
+}
+
+/// A member's private memory with a private bot: never shown to other members.
+model MemberMemoryDocument {
+  id           String                 @id @default(cuid())
+  spaceId      String
+  space        Space                  @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  botId        String
+  bot          Bot                    @relation(fields: [botId], references: [id], onDelete: Cascade)
+  memberUserId String
+  path         String
+  content      String
+  revision     Int                    @default(1)
+  createdAt    DateTime               @default(now())
+  updatedAt    DateTime               @updatedAt
+  revisions    MemberMemoryRevision[]
+
+  @@unique([spaceId, botId, memberUserId, path])
+  @@index([spaceId, memberUserId])
+  @@index([botId])
+  @@map("member_memory_documents")
+}
+
+model MemberMemoryRevision {
+  id             String               @id @default(cuid())
+  documentId     String
+  document       MemberMemoryDocument @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  revision       Int
+  content        String
+  sourceRunId    String?
+  sourceThreadId String?
+  createdAt      DateTime             @default(now())
+
+  @@index([documentId, revision])
+  @@map("member_memory_revisions")
 }
 
 model AgentHome {
@@ -2488,9 +2540,12 @@ model Artifact {
   meetingSessionId String? @unique
   meetingSession MeetingSession? @relation(fields: [meetingSessionId], references: [id], onDelete: Cascade)
   clientNonce    String?
+  /// Set on files from a member's private chat; only that member sees them.
+  memberUserId   String?
 
   @@unique([spaceId, userId, clientNonce])
   @@index([spaceId, botId])
+  @@index([spaceId, botId, memberUserId])
   @@index([groupId])
   @@index([rootArtifactId])
   // artifacts_family_version_key is raw SQL: Prisma cannot express COALESCE indexes.
@@ -2507,6 +2562,8 @@ model Page {
   bot            Bot?          @relation(fields: [botId], references: [id], onDelete: SetNull)
   groupId        String?
   group          ChatGroup?    @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  /// Made in this member's private chat with the bot; only that chat reaches it.
+  memberUserId   String?
   title          String
   /// A page-kit icon name the bot chose for the page's app icon.
   icon           String?

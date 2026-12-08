@@ -94,6 +94,8 @@ export const artifactsRpc = {
             contentBase64: z.string().min(1),
             /** Unique per upload; a retry with the same nonce returns the artifact it created. */
             clientNonce: z.string().min(1).max(200).refine(hasNoNulByte, NO_NUL_MESSAGE).optional(),
+            /** The chat the client shows; refused when the bot's chat for this person moved. */
+            expectedThreadId: Id.optional(),
           }),
         ),
       )

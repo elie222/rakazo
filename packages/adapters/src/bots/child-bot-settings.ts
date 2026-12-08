@@ -19,6 +19,7 @@ import {
   NOT_FOUND,
   resolveBot,
   spaceImageLoader,
+  unmanagedBotRefusal,
 } from "../tools/fleet-tools.js";
 import { resolveUpdateBotAvatar } from "./bot-avatar.js";
 import { prepareOwnBotSettings } from "./own-bot-settings.js";
@@ -99,6 +100,8 @@ export async function prepareChildBotUpdate(
   if ("error" in child) return child;
   if (!child.thread) return { error: NOT_FOUND };
   if (child.id === run.botId) return { error: "Change your own settings without bot_id." };
+  const unmanaged = await unmanagedBotRefusal(deps.prisma, run, child);
+  if (unmanaged) return unmanaged;
   let color: string | undefined;
   if (argumentGiven(args.color)) {
     const avatar = await resolveUpdateBotAvatar({
@@ -248,6 +251,8 @@ export async function updateChildBot(
     return { error: child.error };
   }
   if (!child.thread) return { error: NOT_FOUND };
+  const unmanaged = await unmanagedBotRefusal(deps.prisma, run, child);
+  if (unmanaged) return unmanaged;
 
   let patch: UpdateBotPatch = {};
   if (Object.values(profile).some((value) => value !== undefined)) {
@@ -294,19 +299,25 @@ export async function updateChildBot(
   const shared = Object.values(data).some((value) => value !== undefined);
   // A profile edit and the member's mute land together, so a failed mute cannot leave the
   // shared edit behind.
-  if (shared)
-    await commitBotUpdate({
-      prisma: deps.prisma,
-      notify: (threadId, seq) => deps.events.notify(threadId, seq),
-      spaceId: run.spaceId,
-      threadId: child.thread.id,
-      botId: child.id,
-      emitBotUpdated: true,
-      ownNotify:
-        notifyOnFinish === undefined ? undefined : { userId: run.userId, notify: notifyOnFinish },
-      data,
-    });
-  else if (notifyOnFinish !== undefined) {
+  if (shared) {
+    try {
+      await commitBotUpdate({
+        actor: actorOf(run),
+        prisma: deps.prisma,
+        notify: (threadId, seq) => deps.events.notify(threadId, seq),
+        spaceId: run.spaceId,
+        threadId: child.thread.id,
+        botId: child.id,
+        emitBotUpdated: true,
+        ownNotify:
+          notifyOnFinish === undefined ? undefined : { userId: run.userId, notify: notifyOnFinish },
+        data,
+      });
+    } catch (error) {
+      if (error instanceof ClientError) return { error: error.message };
+      throw error;
+    }
+  } else if (notifyOnFinish !== undefined) {
     const saved = await setBotNotifyFor(
       deps.prisma,
       { botId: child.id, spaceId: run.spaceId, userId: run.userId },

@@ -15,6 +15,8 @@ export function botUpdateData(
       modelCredentialId: string | null;
     };
     thinkingLevel?: UpdateBotInput["thinkingLevel"];
+    /** Only a mode that changed is written; a resend of the same one is not. */
+    conversationMode?: UpdateBotInput["conversationMode"];
   },
 ) {
   return {
@@ -41,6 +43,9 @@ export function botUpdateData(
     ...(input.dailyCheckIns !== undefined ? { dailyCheckIns: input.dailyCheckIns } : {}),
     ...(input.fleetManagement !== undefined ? { fleetManagement: input.fleetManagement } : {}),
     ...(input.replyMode !== undefined ? { replyMode: input.replyMode } : {}),
+    ...(resolved.conversationMode !== undefined
+      ? { conversationMode: resolved.conversationMode }
+      : {}),
     ...(input.disabledBuiltinTools !== undefined
       ? { disabledBuiltinTools: input.disabledBuiltinTools }
       : {}),

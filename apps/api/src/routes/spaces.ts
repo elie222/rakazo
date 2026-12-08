@@ -575,6 +575,7 @@ async function memberSpaceNavigation(
           threadStatus: bot.threadStatus,
           runErrorId: bot.runErrorId,
           updatedAt: bot.updatedAt,
+          conversationMode: bot.conversationMode,
         })),
         groups: spaceGroups.map((group) => ({
           id: group.id,

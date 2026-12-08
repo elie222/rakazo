@@ -153,6 +153,8 @@ export const threadsRpc = {
           text: z.string().min(1),
           /** Carries the call id, so a turn taken mid-run stays in the call's card. */
           clientNonce: z.string().min(1).max(200).optional(),
+          /** The chat the call is in; refused when the bot's chat for this person moved. */
+          expectedThreadId: Id.optional(),
         }),
       )
       .output(z.object({ ok: z.literal(true) })),
@@ -216,7 +218,11 @@ export const threadsRpc = {
     answer: oc
       .input(
         threadTarget
-          .safeExtend(answerFields)
+          .safeExtend({
+            ...answerFields,
+            /** The chat a call is in; refused when the bot's chat for this person moved. */
+            expectedThreadId: Id.optional(),
+          })
           .refine(savesLogin, SAVES_LOGIN)
           .refine(answersOrDismisses, ANSWERS_OR_DISMISSES),
       )

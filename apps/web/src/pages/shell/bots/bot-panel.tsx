@@ -3,12 +3,13 @@ import type {
   Bot,
   BotAvatarSet,
   ComputerMode,
+  ConversationMode,
   ModelCatalogEntry,
   ReplyMode,
   ThinkingLevel,
 } from "@rakazo/contracts";
 import { BOT_NAME_MAX_LENGTH, isBuiltinToolName, resolveBotAvatarSet } from "@rakazo/contracts";
-import { botModelKey, botModelState } from "@rakazo/core";
+import { botModelKey, botModelState, composerDraftKey } from "@rakazo/core";
 import { localizeModelEntry } from "@rakazo/i18n/model-provider";
 import {
   Button,
@@ -28,8 +29,7 @@ import { ComputerHomeVersions } from "../../../components/computers/ComputerHome
 import { ErrorBoundary, SectionLoadFailed } from "../../../components/ErrorBoundary";
 import { PagesList } from "../../../components/pages/PagesList";
 import { botProfilePatch } from "../../../lib/bots/bot-profile-patch";
-import { memberMuted } from "../../../lib/bots/member-mute";
-import { composerDraftKey, offerComposerText } from "../../../lib/composer/composer-draft";
+import { offerComposerText } from "../../../lib/composer/composer-draft";
 import { lazyComponent } from "../../../lib/platform/preload-recovery";
 import { useSpaceQueries } from "../../../lib/query/query";
 import { errorText } from "../../../lib/query/user-error";
@@ -39,6 +39,7 @@ import { ROUTINE_PREVIEW_COUNT, RoutineList } from "../../routines/RoutineList";
 import { PanelHeader } from "../panel-header";
 import { AvatarStudioPopover } from "./avatar-studio-popover";
 import {
+  ConversationModeRow,
   DescriptionGroup,
   ModelRow,
   PanelSection,
@@ -48,6 +49,7 @@ import {
   VoiceRow,
 } from "./bot-settings-sections";
 import { InstructionSettings } from "./instruction-settings";
+import { useMemberNotify } from "./use-member-notify";
 
 const ScratchpadSection = lazyComponent(() =>
   import("../../space/ScratchpadSection").then((module) => module.ScratchpadSection),
@@ -107,6 +109,7 @@ export function BotSettings({
     crossSpaceCommunication?: boolean;
     dailyCheckIns?: boolean;
     replyMode?: ReplyMode;
+    conversationMode?: ConversationMode;
     voiceId?: string | null;
     modelProvider?: string | null;
     modelId?: string | null;
@@ -161,6 +164,8 @@ export function BotSettings({
   const briefUpdatesLab = useLab("brief_updates");
   const [replyMode, setReplyMode] = useState(bot.replyMode);
   useEffect(() => setReplyMode(bot.replyMode), [bot.replyMode]);
+  const [conversationMode, setConversationMode] = useState(bot.conversationMode);
+  useEffect(() => setConversationMode(bot.conversationMode), [bot.conversationMode]);
   // A setting this panel no longer offers still shows while the bot has it changed from the
   // default, so it can be put back. Decided once, so the row stays to undo a change.
   const changedNow = {
@@ -287,44 +292,13 @@ export function BotSettings({
     if (voiceId === saved[4]) setVoiceId(next[4]);
     setSavedAdvanced(JSON.stringify(next));
   }, [bot]);
-  // The chat menu mutes and unmutes too, without touching the bot or its updatedAt, so the switch
-  // follows the member's mute whenever it changes, unless they are changing it here.
-  // compat-shim(after v0.20.0): a server that predates `muted` only sends the shared switch.
-  const memberNotify = !memberMuted(bot);
-  const memberNotifyRef = useRef(memberNotify);
-  memberNotifyRef.current = memberNotify;
-  /** Follows a mute the chat menu or another device made, unless a save in flight owns the value. */
-  const reconcileMemberNotify = () => {
-    const current = memberNotifyRef.current;
-    const accepted = acceptedAutomatic.current.notifyOnFinish;
-    if (current === accepted) return;
-    setNotifyOnFinish((shown) => (shown === accepted ? current : shown));
-    acceptedAutomatic.current = { ...acceptedAutomatic.current, notifyOnFinish: current };
-  };
-  const reconcileMemberNotifyRef = useRef(reconcileMemberNotify);
-  reconcileMemberNotifyRef.current = reconcileMemberNotify;
-  const pendingMemberNotify = useRef<boolean | null>(null);
-  // A mute that arrived during a save is newer than what that save wrote, so it wins once the
-  // save settles, whether it succeeded or not.
-  const applyPendingMemberNotify = () => {
-    if (pendingMemberNotify.current === null) return;
-    acceptedAutomatic.current = {
-      ...acceptedAutomatic.current,
-      notifyOnFinish: pendingMemberNotify.current,
-    };
-    setNotifyOnFinish(pendingMemberNotify.current);
-    pendingMemberNotify.current = null;
-  };
-  useEffect(() => {
-    // A save in flight sets the accepted value when it lands; a mute that arrived meanwhile is
-    // applied by that save's completion instead.
-    if (pendingSavesRef.current > 0) {
-      pendingMemberNotify.current = memberNotify;
-      return;
-    }
-    pendingMemberNotify.current = null;
-    reconcileMemberNotifyRef.current();
-  }, [memberNotify]);
+  const { applyPending: applyPendingMemberNotify, reconcileRef: reconcileMemberNotifyRef } =
+    useMemberNotify({
+      bot,
+      accepted: acceptedAutomatic,
+      pendingSaves: pendingSavesRef,
+      setNotifyOnFinish,
+    });
 
   const {
     selectedModel,
@@ -360,6 +334,7 @@ export function BotSettings({
       crossSpaceCommunication?: boolean;
       dailyCheckIns?: boolean;
       replyMode?: ReplyMode;
+      conversationMode?: ConversationMode;
       disabledBuiltinTools?: string[];
       baseDisabledBuiltinTools?: string[];
     },
@@ -382,6 +357,10 @@ export function BotSettings({
       }
       if (patchOverrides?.replyMode !== undefined) {
         await onSave({ replyMode: patchOverrides.replyMode });
+        return;
+      }
+      if (patchOverrides?.conversationMode !== undefined) {
+        await onSave({ conversationMode: patchOverrides.conversationMode });
         return;
       }
       const selected = selectedModel;
@@ -524,6 +503,8 @@ export function BotSettings({
         setFleetManagement(!patchOverrides.fleetManagement);
       if (patchOverrides?.replyMode !== undefined)
         setReplyMode(patchOverrides.replyMode === "messages" ? "chat" : "messages");
+      if (patchOverrides?.conversationMode !== undefined)
+        setConversationMode(patchOverrides.conversationMode === "private" ? "shared" : "private");
       // A refused model, computer or voice change goes back to what the server still holds.
       if (!patchOverrides) {
         const saved = JSON.parse(savedAdvanced) as ReturnType<typeof advancedValues>;
@@ -569,6 +550,7 @@ export function BotSettings({
     crossSpaceCommunication?: boolean;
     dailyCheckIns?: boolean;
     replyMode?: ReplyMode;
+    conversationMode?: ConversationMode;
     disabledBuiltinTools?: string[];
   }) {
     // Serialize full-object auto-saves so an older in-flight request cannot
@@ -708,7 +690,8 @@ export function BotSettings({
           ) : null}
         </div>
         <div className="space-y-6">
-          {computer ? (
+          {/* Off in private chats, so the panel shows no computer to wake. */}
+          {computer && bot.conversationMode !== "private" ? (
             <PanelSection label={<Trans>Computer</Trans>}>{computer}</PanelSection>
           ) : null}
           {routines ? (
@@ -748,7 +731,7 @@ export function BotSettings({
         </div>
         <ErrorBoundary fallback={<SectionLoadFailed />}>
           <Suspense fallback={null}>
-            <ScratchpadSection botId={bot.id} />
+            <ScratchpadSection botId={bot.id} conversationMode={bot.conversationMode} />
           </Suspense>
         </ErrorBoundary>
         <div className="mt-6" data-testid="bot-settings-advanced">
@@ -871,11 +854,29 @@ export function BotSettings({
                   }}
                 />
               ) : null}
+              {/* Only someone who can switch it sees a shared bot's choice; a private bot always says so. */}
+              {bot.canChangeConversationMode || conversationMode === "private" ? (
+                <ConversationModeRow
+                  ids={ids}
+                  mode={conversationMode}
+                  disabled={saving || !bot.canChangeConversationMode}
+                  onModeChange={(next) => {
+                    setConversationMode(next);
+                    void enqueueSave({ conversationMode: next });
+                  }}
+                />
+              ) : null}
             </SettingsCard>
             <InstructionSettings key={bot.id} bot={bot} />
             <ErrorBoundary fallback={<SectionLoadFailed />}>
               <Suspense fallback={null}>
-                <KnowledgeSection botId={bot.id} />
+                <KnowledgeSection
+                  botId={bot.id}
+                  privateChats={bot.conversationMode === "private"}
+                  canEditBotMemory={
+                    Boolean(bot.canChangeConversationMode) || bot.conversationMode !== "private"
+                  }
+                />
               </Suspense>
             </ErrorBoundary>
             <DescriptionGroup

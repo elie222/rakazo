@@ -19,6 +19,7 @@ import {
   splitToolHistory,
 } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
+import { assertBotChatOpen } from "../bots/member-threads.js";
 import type { RosterChange } from "../bots/roster-changes.js";
 import {
   followRosterChanges,
@@ -165,6 +166,8 @@ export interface ClearThreadInput {
   /** Event author and the bot-scoped target for one-to-one chats. */
   botId: string;
   groupId?: string;
+  /** The member whose private chat with the bot this is; only they clear it. */
+  memberUserId?: string;
 }
 
 export interface ClearThreadResult {
@@ -325,7 +328,11 @@ export async function clearThread(
       where: {
         id: input.threadId,
         spaceId: input.spaceId,
-        ...(input.groupId ? { groupId: input.groupId } : { botId: input.botId }),
+        ...(input.groupId
+          ? { groupId: input.groupId }
+          : input.memberUserId
+            ? { memberBotId: input.botId, memberUserId: input.memberUserId }
+            : { botId: input.botId }),
       },
       // Takes the thread's row lock, as every message writer does; nothing in it changes.
       data: { nextMessageSeq: { increment: 0 } },
@@ -644,6 +651,8 @@ export async function sendUserMessage(
         !(await input.claim(tx, { messageId: message.id, runId: run?.id ?? busy?.id ?? null }))
       )
         throw new SendClaimLostError();
+      // After the claim, so a caller's own chat check reports a move first.
+      await assertBotChatOpen(tx, input.threadId);
       const event = await appendEventInTransaction(tx, {
         spaceId: input.spaceId,
         threadId: input.threadId,

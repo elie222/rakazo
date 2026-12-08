@@ -5,7 +5,13 @@ import {
   isDeletableMemoryDocument,
   MEMORY_INDEX_PATH,
 } from "@rakazo/contracts";
-import { readHistory, searchHistory } from "@rakazo/db";
+import {
+  canManageBotConversationMode,
+  isPrivateBot,
+  isSpaceOwner,
+  readHistory,
+  searchHistory,
+} from "@rakazo/db";
 import { redactConnectorPayload } from "../../integrations/connector-safety.js";
 import { stampMemoryEntry, userMemoryDate } from "../../memory/memory-expiry.js";
 import { reportRecallFailure } from "../../memory/memory-failures.js";
@@ -16,6 +22,10 @@ import type { RunContext } from "../assembly/run-context.js";
 import { markReadOutsideContent } from "../assembly/run-context.js";
 import { argsError } from "../turn/tool-args.js";
 import type { ToolCall, ToolHandlers } from "./run-tool-gate.js";
+import {
+  PRIVATE_BOT_MEMORY_REFUSAL,
+  PRIVATE_CHAT_SHARED_MEMORY_REFUSAL,
+} from "./run-tools-memory.prompt.js";
 
 /** Cross-chat history requires a surviving direct human request in this app thread. */
 export function historyMyChatsAllowed(
@@ -61,6 +71,8 @@ async function readHistoryTool(ctx: RunContext, call: ToolCall) {
     channelId: ctx.source.channelId,
     searchBeforeSeq: ctx.source.historySearchBeforeSeq,
     allowMyChats,
+    // Only a private chat reaches its member's other private chats; a shared chat would show them.
+    requesterUserId: ctx.privateMemberUserId ?? undefined,
     searchAt: run.createdAt,
     ...(run.trigger === "routine" ? { ownerOnly: run.userId } : {}),
   };
@@ -112,9 +124,27 @@ export const memoryTools: ToolHandlers = {
         ? { ...operation, content: stampMemoryEntry(operation.content, today, operation.until) }
         : operation,
     );
+    const member = ctx.privateMemberUserId;
+    // In a private chat, shared memory reaches every member: only a Space owner writes it there.
+    if (
+      parsed.data.shared &&
+      member &&
+      !(await isSpaceOwner(deps.prisma, { spaceId: run.spaceId, userId: member }))
+    )
+      return call.finish({ error: PRIVATE_CHAT_SHARED_MEMORY_REFUSAL });
+    // A private bot's memory reaches every member's chat, so only those who edit it in settings write it.
+    if (
+      !parsed.data.shared &&
+      !member &&
+      isPrivateBot(bot) &&
+      !(await canManageBotConversationMode(deps.prisma, run, bot))
+    )
+      return call.finish({ error: PRIVATE_BOT_MEMORY_REFUSAL });
     const owner = parsed.data.shared
       ? { scope: "user" as const }
-      : { scope: "bot" as const, botId: bot.id };
+      : member
+        ? { scope: "member" as const, botId: bot.id, memberUserId: member }
+        : { scope: "bot" as const, botId: bot.id };
     // A save may edit any document the memory already has, such as an imported one. A path it
     // does not have means the index: a save never creates a document, so models cannot
     // invent file names to get past the size cap.
@@ -158,9 +188,12 @@ export const memoryTools: ToolHandlers = {
     }
   },
   async delete_shared_memory(ctx, call) {
-    const { deps, context } = ctx;
+    const { deps, context, run } = ctx;
     const path = String(call.args.path ?? "").trim();
     if (!path) return call.finish({ error: "path is required" });
+    const member = ctx.privateMemberUserId;
+    if (member && !(await isSpaceOwner(deps.prisma, { spaceId: run.spaceId, userId: member })))
+      return call.finish({ error: PRIVATE_CHAT_SHARED_MEMORY_REFUSAL });
     if (!isDeletableMemoryDocument(path)) {
       return call.finish({ error: `${path} cannot be deleted; edit its content instead.` });
     }

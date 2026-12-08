@@ -96,6 +96,7 @@ export async function createRunContext(
     historySearchBeforeSeq,
     nonOwnerChatRun,
     peerMessage,
+    privateMemberUserId,
     task,
     thread,
     conversationThread,
@@ -196,6 +197,7 @@ export async function createRunContext(
     attempt,
     bot,
     thread,
+    privateMemberUserId,
     task,
     context,
     abortController: runAbortController,
@@ -425,8 +427,13 @@ export async function buildTurnPrompt(
   }
   // Other members' account names are text the owner of a routine with their computer never approved.
   const sharedSpaceNote =
-    people && !ownerComputerRoutine
-      ? await loadSharedSpaceNote(deps.prisma, run.spaceId, run.userId)
+    (people || parts.records.privateMemberUserId) && !ownerComputerRoutine
+      ? await loadSharedSpaceNote(
+          deps.prisma,
+          run.spaceId,
+          parts.records.privateMemberUserId ?? run.userId,
+          Boolean(parts.records.privateMemberUserId),
+        )
       : undefined;
   const prompt = [
     replyContext,

@@ -333,6 +333,7 @@ class SpaceImport {
   readonly seenPageVersions = new Set<string>();
   readonly artifacts = new Map<string, PendingArtifact>();
   readonly parentLinks: Array<{ botId: string; parentBotId: string }> = [];
+  readonly privateBots: string[] = [];
   readonly homes = new Map<string, string>();
   readonly receivedArtifacts = new Set<string>();
   readonly receivedHomeFiles = new Set<string>();
@@ -593,6 +594,12 @@ class AccountImporter implements ArchiveSink {
         if (parentBotId)
           await prisma.bot.update({ where: { id: link.botId }, data: { parentBotId } });
       }
+      // Last, once the history from its shared days is written: a private bot hides that chat.
+      if (space.privateBots.length)
+        await prisma.bot.updateMany({
+          where: { id: { in: space.privateBots } },
+          data: { conversationMode: "private" },
+        });
       if (space.boardId)
         await prisma.board.update({
           where: { id: space.boardId },
@@ -976,6 +983,7 @@ class AccountImporter implements ArchiveSink {
     });
     if (record.parentBotId)
       space.parentLinks.push({ botId: bot.id, parentBotId: record.parentBotId });
+    if (record.conversationMode === "private") space.privateBots.push(bot.id);
   }
 
   private async writeMessages(space: SpaceImport) {

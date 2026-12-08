@@ -2,7 +2,7 @@ import * as z from "zod";
 import { PageIconColorSchema, PageSourceSchema, PageTitleSchema } from "../artifacts/pages.js";
 import { BotSchema } from "../bots/bot.js";
 import { BotAvatarSetSchema } from "../bots/bot-avatar.js";
-import { Id, IsoDate, ReplyModeSchema } from "../ids.js";
+import { ConversationModeSchema, Id, IsoDate, ReplyModeSchema } from "../ids.js";
 import { RoutineEventFiltersSchema, RoutineSchema } from "../routines/routine.js";
 import { ReplyQuotesSchema, ThreadMessageSchema } from "../threads/thread-message.js";
 
@@ -96,6 +96,8 @@ export const AccountExportRecordSchema = z.discriminatedUnion("type", [
     dailyCheckIns: z.boolean().default(true),
     fleetManagement: z.boolean(),
     replyMode: ReplyModeSchema.default("chat"),
+    // Older archives have none: their bots were shared.
+    conversationMode: ConversationModeSchema.optional(),
     createdAt: IsoDate,
   }),
   z.object({

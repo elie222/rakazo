@@ -3,6 +3,7 @@ import { HistoryReadInputSchema, HistorySearchInputSchema } from "@rakazo/contra
 import { describe, expect, it, vi } from "vitest";
 import { RememberInputSchema } from "../../tools/builtin-conversation.tool-definition.js";
 import { memoryTools, withoutBlankFields } from "./run-tools-memory.js";
+import { PRIVATE_BOT_MEMORY_REFUSAL } from "./run-tools-memory.prompt.js";
 
 describe("history tool arguments", () => {
   it("treats blank and null optional fields as not given", () => {
@@ -213,6 +214,56 @@ describe("remembering in another private memory document", () => {
         content:
           "No visits to the flat. (saved 2026-03-06, ends 2026-03-19)\nQuote 7 days for delivery. (saved 2026-03-06, ends when the courier backlog clears)\n",
       }),
+      {},
+    );
+  });
+});
+
+describe("remembering for a private bot outside a private chat", () => {
+  const remember = (runUserId: string) => {
+    const memory = {
+      read: vi.fn(async () => ({ documents: [{ path: "MEMORY.md", content: "", revision: 1 }] })),
+      commit: vi.fn(async () => ({})),
+    };
+    const ctx = {
+      runId: "run-1",
+      run: { spaceId: "space-1", userId: runUserId },
+      bot: { id: "bot-1", userId: "creator", conversationMode: "private" },
+      thread: { id: "group-thread" },
+      privateMemberUserId: null,
+      context: {},
+      deps: {
+        memory,
+        now: () => new Date("2026-03-05T12:00:00Z"),
+        prisma: {
+          user: { findUnique: async () => null },
+          spaceMember: {
+            findUnique: async () => null,
+          },
+        },
+      },
+    };
+    const result = memoryTools.remember!(
+      ctx as never,
+      {
+        args: { operations: [{ action: "add", content: "Invoices go to Dana." }] },
+        finish: (value: unknown) => value,
+      } as never,
+    );
+    return { memory, result };
+  };
+
+  it("refuses a group member who may not edit the bot's memory", async () => {
+    const { memory, result } = remember("member");
+    await expect(result).resolves.toEqual({ error: PRIVATE_BOT_MEMORY_REFUSAL });
+    expect(memory.commit).not.toHaveBeenCalled();
+  });
+
+  it("saves for the bot's creator", async () => {
+    const { memory, result } = remember("creator");
+    await expect(result).resolves.toEqual({ ok: true });
+    expect(memory.commit).toHaveBeenCalledWith(
+      expect.objectContaining({ scope: "bot", botId: "bot-1" }),
       {},
     );
   });

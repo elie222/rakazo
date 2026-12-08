@@ -1,10 +1,13 @@
+import type { Actor } from "@rakazo/contracts";
 import { displayName } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
 import type { Bot, Prisma, PrismaClient } from "../database/client.js";
+import { currentDbContext, runAsSystemInTransaction } from "../database/row-security.js";
 import { refuseLockedModelChange } from "../spaces/space-policy.js";
 import { appendEventInTransaction, THREAD_LOCK_TRANSACTION_OPTIONS } from "../threads/events.js";
 import { upsertReadStateIn } from "../threads/thread-reads.js";
 import { writeBotInstructions } from "./bot-instructions.js";
+import { assertBotIdleForModeSwitch, assertCanChangeLockedBot } from "./member-threads.js";
 
 type AppendEvent = typeof appendEventInTransaction;
 
@@ -17,6 +20,7 @@ export async function commitBotUpdate(
   options: {
     prisma: PrismaClient;
     notify: (threadId: string, seq: number) => Promise<void>;
+    actor?: Pick<Actor, "spaceId" | "userId">;
     spaceId: string;
     threadId: string;
     botId: string;
@@ -95,6 +99,7 @@ export async function commitBotUpdate(
   };
   if (
     !options.emitBotUpdated &&
+    options.data.conversationMode === undefined &&
     options.data.instructions === undefined &&
     !options.instructionRestore &&
     !options.ownNotify
@@ -112,9 +117,11 @@ export async function commitBotUpdate(
           dailyCheckIns: true,
         },
       });
-    if (!setsModel) return write(options.prisma);
+    const { actor } = options;
+    if (!actor && !setsModel) return write(options.prisma);
     return options.prisma.$transaction(async (tx) => {
-      await refuseLockedModel(tx);
+      if (actor) await assertCanChangeLockedBot(tx, actor, options.botId);
+      if (setsModel) await refuseLockedModel(tx);
       return write(tx);
     });
   }
@@ -129,10 +136,37 @@ export async function commitBotUpdate(
         SELECT "botAvatarSet" FROM "user" WHERE id = ${options.expectedUserAvatarSet.userId} FOR SHARE`;
       if (owner?.botAvatarSet !== options.expectedUserAvatarSet.botAvatarSet) return null;
     }
-    // Event appends also lock the thread; all writers take it before the bot row.
-    const locked = await tx.$queryRaw<Array<{ id: string; nextMessageSeq: number }>>`
-      SELECT id, "nextMessageSeq" FROM threads WHERE id = ${options.threadId} FOR UPDATE`;
-    const nextMessageSeq = Array.isArray(locked) ? locked[0]?.nextMessageSeq : undefined;
+    // Event appends also lock the thread; all writers take threads (in stable id order) before
+    // the bot row. Locking every chat thread of this bot (its shared chat plus members' private
+    // chats) lets bot.updated reach every member subscribed to a private chat as well.
+    const forAllBotThreads = <T>(fn: () => Promise<T>) =>
+      currentDbContext()?.kind === "tenant"
+        ? runAsSystemInTransaction(tx, "bot.updated fanout to bot threads", fn)
+        : fn();
+    const lockedThreads = await forAllBotThreads(
+      () =>
+        tx.$queryRaw<Array<{ id: string; nextMessageSeq: number }>>`
+        SELECT id, "nextMessageSeq" FROM threads
+        WHERE "spaceId" = ${options.spaceId}
+          AND (id = ${options.threadId} OR "botId" = ${options.botId} OR "memberBotId" = ${options.botId})
+        ORDER BY id ASC
+        FOR UPDATE`,
+    );
+    const targetThreadIds =
+      Array.isArray(lockedThreads) && lockedThreads.length > 0
+        ? [...new Set(lockedThreads.map((row) => row.id))]
+        : [options.threadId];
+    const nextMessageSeq = Array.isArray(lockedThreads)
+      ? lockedThreads.find((row) => row.id === options.threadId)?.nextMessageSeq
+      : undefined;
+    if (options.actor)
+      await assertCanChangeLockedBot(
+        tx,
+        options.actor,
+        options.botId,
+        data.conversationMode !== undefined,
+      );
+    if (data.conversationMode !== undefined) await assertBotIdleForModeSwitch(tx, options.botId);
     await refuseLockedModel(tx);
     if (typeof instructions === "string" || options.instructionRestore) {
       await writeBotInstructions(tx, {
@@ -162,24 +196,35 @@ export async function commitBotUpdate(
         { muted: !options.ownNotify.notify },
         { nextMessageSeq: nextMessageSeq ?? 1 },
       );
-    const event = await appendEvent(tx, {
-      spaceId: options.spaceId,
-      threadId: options.threadId,
-      botId: options.botId,
-      type: "bot.updated",
-      payload: {
-        botId: updated.id,
-        name: updated.name,
-        description: updated.description,
-      },
+    const notified = await forAllBotThreads(async () => {
+      const results: Array<{ threadId: string; seq: number }> = [];
+      for (const threadId of targetThreadIds) {
+        const event = await appendEvent(tx, {
+          spaceId: options.spaceId,
+          threadId,
+          botId: options.botId,
+          type: "bot.updated",
+          payload: {
+            botId: updated.id,
+            name: updated.name,
+            description: updated.description,
+          },
+        });
+        results.push({ threadId, seq: event.seq });
+      }
+      return results;
     });
-    return { updated, seq: event.seq };
+    return { updated, notified };
   }, THREAD_LOCK_TRANSACTION_OPTIONS);
 
   if (!committed) return null;
-  await options.notify(options.threadId, committed.seq).catch((error) => {
-    getLogger().error("bot.updated realtime notification", error);
-  });
+  await Promise.all(
+    committed.notified.map(({ threadId, seq }) =>
+      options.notify(threadId, seq).catch((error) => {
+        getLogger().error("bot.updated realtime notification", error);
+      }),
+    ),
+  );
   return committed.updated;
 }
 

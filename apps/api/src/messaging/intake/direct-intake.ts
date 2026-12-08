@@ -7,9 +7,12 @@ import {
 import {
   filesNotReceivedReply,
   inboundArrivalTime,
+  isLinkedChat,
+  linkedChatThread,
   MESSAGING_DM_OUTBOUND_CAP,
   messagingAttachmentClientNonce,
   messagingMessageClientNonce,
+  OwnerChatMovedError,
   sealSettleText,
   stoppedSince,
   wakeRun,
@@ -295,7 +298,7 @@ async function prepareDirectEvent(
 
   let ids: ProvisionedMessagingIdentity;
   if (existing) {
-    const thread = await deps.prisma.thread.findFirst({ where: { botId: existing.botId } });
+    const thread = await linkedChatThread(deps.prisma, existing);
     if (!thread) throw new Error(`messaging identity ${existing.id} has no thread`);
     ids = {
       provider: existing.provider,
@@ -667,21 +670,37 @@ async function deliverDirectMessage(
   )
     return stored.unavailable;
   const body = [text, ...stored.unavailable].filter(Boolean).join("\n");
-  const sent = await deps.events.sendUserMessage({
-    spaceId: ids.spaceId,
-    threadId: ids.threadId,
-    botId: ids.botId,
-    userId: ids.userId,
-    // The address is verified as this person\'s, so the line is theirs.
-    authorUserId: ids.userId,
-    blocks: [
-      ...(body ? [{ kind: "text" as const, text: body }] : []),
-      ...stored.artifacts.map((artifact) => messageBlockForArtifact(artifact)),
-    ],
-    prompt: promptTextForAttachments(body, stored.artifacts),
-    trigger: "messaging",
-    clientNonce: messagingMessageClientNonce(event.provider, event.handle),
-    ...(quiet ? { createRun: false } : {}),
+  const owner = { spaceId: ids.spaceId, userId: ids.userId, botId: ids.botId };
+  const send = (threadId: string) =>
+    deps.events.sendUserMessage({
+      spaceId: ids.spaceId,
+      threadId,
+      botId: ids.botId,
+      userId: ids.userId,
+      // The address is verified as this person\'s, so the line is theirs.
+      authorUserId: ids.userId,
+      blocks: [
+        ...(body ? [{ kind: "text" as const, text: body }] : []),
+        ...stored.artifacts.map((artifact) => messageBlockForArtifact(artifact)),
+      ],
+      prompt: promptTextForAttachments(body, stored.artifacts),
+      trigger: "messaging",
+      clientNonce: messagingMessageClientNonce(event.provider, event.handle),
+      ...(quiet ? { createRun: false } : {}),
+      claim: async (tx) => {
+        if (!(await isLinkedChat(tx, { ...owner, threadId }))) throw new OwnerChatMovedError();
+        return true;
+      },
+    });
+  // Recheck inside the send transaction: if the bot switched between shared and private chats
+  // after prepareDirectEvent resolved ids.threadId, never write into the stale chat.
+  const sent = await send(ids.threadId).catch(async (error: unknown) => {
+    if (!(error instanceof OwnerChatMovedError)) throw error;
+    // Artifacts were stored for the old chat's visibility; let retry/settlement handle media safely.
+    if (stored.artifacts.length > 0) throw error;
+    const moved = await linkedChatThread(deps.prisma, owner);
+    if (!moved || moved.id === ids.threadId) throw error;
+    return send(moved.id);
   });
   if (sent.runId) {
     const runId = sent.runId;

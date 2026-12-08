@@ -33,6 +33,11 @@ import { z } from "zod";
 import { loadRunOrigin } from "../runs/lifecycle/run-origin.js";
 import { isUserProgressClientNonce } from "../runs/lifecycle/user-progress.js";
 import { wakeRun } from "../runs/wakeups/wake-run.js";
+import {
+  isLinkedChat,
+  linkedChatThread,
+  OwnerChatMovedError,
+} from "../threads/linked-chat-thread.js";
 import { loadBotMessageContext } from "./bot-messages.js";
 import type { OutboundLane, OutboundRow } from "./messaging-outbound-queue.js";
 import { lockLane, MessagingOutboundQueue } from "./messaging-outbound-queue.js";
@@ -77,7 +82,9 @@ export class MessagingDelivery extends MessagingOutboundQueue {
         include: {
           sourceMessage: true,
           bot: { select: { name: true } },
-          thread: { select: { externalConversation: { select: { botId: true } } } },
+          thread: {
+            select: { memberUserId: true, externalConversation: { select: { botId: true } } },
+          },
           externalMessage: { include: { externalConversation: true } },
         },
       });
@@ -230,7 +237,14 @@ export class MessagingDelivery extends MessagingOutboundQueue {
    * after it goes ahead of it.
    */
   private async recordDirectRun(
-    run: { id: string; spaceId: string; botId: string; userId: string; status: string },
+    run: {
+      id: string;
+      spaceId: string;
+      botId: string;
+      userId: string;
+      status: string;
+      thread?: { memberUserId?: string | null } | null;
+    },
     progress: boolean,
     onlyAsks = false,
     unsolicited = false,
@@ -241,6 +255,9 @@ export class MessagingDelivery extends MessagingOutboundQueue {
     // The linked DM is one person's chat. In a shared Space another member's run on this bot, such
     // as a reply to their message_bot, stays in the app instead of reaching that person's chat app.
     if (!identity || identity.userId !== run.userId) return undefined;
+    // Another member's private chat with the bot never reaches the linked person's chat app.
+    const member = run.thread?.memberUserId;
+    if (member && member !== identity.userId) return undefined;
     const platform = await this.resolvePlatform(identity.provider);
     if (unsolicited && platform?.capabilities.replyOnly) return undefined;
     const messages = await this.deps.prisma.message.findMany({
@@ -425,8 +442,14 @@ export class MessagingDelivery extends MessagingOutboundQueue {
         if (!peerIdentity || (await accountDeactivated(prisma, peerIdentity.userId))) continue;
         if (!(await crossSpaceCommunicationAllowed(prisma, identity.botId, peerIdentity.botId)))
           continue;
-        const peerThread = await prisma.thread.findFirst({ where: { botId: peerIdentity.botId } });
-        if (!peerThread) continue;
+        // A private bot takes the post in its linked owner's own chat, as a direct message.
+        const linked = {
+          spaceId: peerIdentity.spaceId,
+          userId: peerIdentity.userId,
+          botId: peerIdentity.botId,
+        };
+        const firstThread = await linkedChatThread(prisma, linked);
+        if (!firstThread) continue;
         const peerBot = await prisma.bot.findUnique({
           where: { id: peerIdentity.botId },
           select: { name: true },
@@ -445,60 +468,79 @@ export class MessagingDelivery extends MessagingOutboundQueue {
         const mentioned = peerBot?.name
           ? new RegExp(`@${escapeRegExp(peerBot.name)}\\b`, "i").test(text)
           : false;
-        if (mentioned && !botMessageHopExhausted(hop)) {
-          const sent = await events
-            .sendUserMessage({
-              spaceId: peerIdentity.spaceId,
-              threadId: peerThread.id,
-              botId: peerIdentity.botId,
-              userId: peerIdentity.userId,
-              blocks: [block],
-              prompt: `[Group "${channel.name ?? "group"}" — ${fromLabel}]: ${text}`,
-              trigger: "messaging",
-              clientNonce,
-              crossSpaceSenderBotId: identity.botId,
-            })
-            .catch((error: unknown) => {
-              if (
-                error instanceof CrossSpaceCommunicationBlockedError ||
-                error instanceof SpaceDeletionInProgressError
-              )
-                return null;
-              throw error;
+        const stillLinked = async (tx: Prisma.TransactionClient, threadId: string) => {
+          if (!(await isLinkedChat(tx, { ...linked, threadId }))) throw new OwnerChatMovedError();
+        };
+        const deliver = async (peerThreadId: string, allowRetry: boolean): Promise<void> => {
+          try {
+            if (mentioned && !botMessageHopExhausted(hop)) {
+              const sent = await events
+                .sendUserMessage({
+                  spaceId: peerIdentity.spaceId,
+                  threadId: peerThreadId,
+                  botId: peerIdentity.botId,
+                  userId: peerIdentity.userId,
+                  blocks: [block],
+                  prompt: `[Group "${channel.name ?? "group"}" — ${fromLabel}]: ${text}`,
+                  trigger: "messaging",
+                  clientNonce,
+                  crossSpaceSenderBotId: identity.botId,
+                  claim: async (tx) => {
+                    await stillLinked(tx, peerThreadId);
+                    return true;
+                  },
+                })
+                .catch((error: unknown) => {
+                  if (
+                    error instanceof CrossSpaceCommunicationBlockedError ||
+                    error instanceof SpaceDeletionInProgressError
+                  )
+                    return null;
+                  throw error;
+                });
+              if (sent?.runId) {
+                await wakeRun(jobs, sent.runId);
+              }
+              return;
+            }
+            // Context only: the peer sees the post in history without a wake.
+            const existing = await prisma.message.findUnique({
+              where: { threadId_clientNonce: { threadId: peerThreadId, clientNonce } },
             });
-          if (sent?.runId) {
-            await wakeRun(jobs, sent.runId);
+            if (existing) return;
+            const event = await prisma
+              .$transaction(async (tx) => {
+                await tx.$queryRaw`SELECT id FROM threads WHERE id = ${peerThreadId} FOR UPDATE`;
+                await stillLinked(tx, peerThreadId);
+                const created = await createThreadMessageInTransaction(tx, {
+                  threadId: peerThreadId,
+                  role: "user",
+                  blocks: [block],
+                  clientNonce,
+                });
+                if (!(await crossSpaceCommunicationAllowed(tx, identity.botId, peerIdentity.botId)))
+                  throw new CrossSpaceCommunicationBlockedError();
+                return appendEventInTransaction(tx, {
+                  spaceId: peerIdentity.spaceId,
+                  threadId: peerThreadId,
+                  botId: peerIdentity.botId,
+                  type: "thread.message.created",
+                  payload: { messageId: created.id, role: "user", blocks: [block] },
+                });
+              }, THREAD_LOCK_TRANSACTION_OPTIONS)
+              .catch((error: unknown) => {
+                if (error instanceof CrossSpaceCommunicationBlockedError) return null;
+                throw error;
+              });
+            if (event) await events.notify(peerThreadId, event.seq);
+          } catch (error) {
+            // Moved again during the retry: fail so the job delivers it once the chat settles.
+            if (!(error instanceof OwnerChatMovedError) || !allowRetry) throw error;
+            const moved = await linkedChatThread(prisma, linked);
+            if (moved) await deliver(moved.id, false);
           }
-          continue;
-        }
-        // Context only: the peer sees the post in history without a wake.
-        const existing = await prisma.message.findUnique({
-          where: { threadId_clientNonce: { threadId: peerThread.id, clientNonce } },
-        });
-        if (existing) continue;
-        const event = await prisma
-          .$transaction(async (tx) => {
-            const created = await createThreadMessageInTransaction(tx, {
-              threadId: peerThread.id,
-              role: "user",
-              blocks: [block],
-              clientNonce,
-            });
-            if (!(await crossSpaceCommunicationAllowed(tx, identity.botId, peerIdentity.botId)))
-              throw new CrossSpaceCommunicationBlockedError();
-            return appendEventInTransaction(tx, {
-              spaceId: peerIdentity.spaceId,
-              threadId: peerThread.id,
-              botId: peerIdentity.botId,
-              type: "thread.message.created",
-              payload: { messageId: created.id, role: "user", blocks: [block] },
-            });
-          }, THREAD_LOCK_TRANSACTION_OPTIONS)
-          .catch((error: unknown) => {
-            if (error instanceof CrossSpaceCommunicationBlockedError) return null;
-            throw error;
-          });
-        if (event) await events.notify(peerThread.id, event.seq);
+        };
+        await deliver(firstThread.id, true);
       }
     }
   }
