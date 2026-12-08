@@ -65,15 +65,18 @@ function runWithRouting(options: {
   };
 }
 
-it("resumes on the cloud when the owner turned off desktop routing", async () => {
-  const run = runWithRouting({ browserEgress: null });
-  await run.prepare();
-  expect(run.selectRoute).not.toHaveBeenCalled();
-  expect(run.updateMany).toHaveBeenCalledWith({
-    where: { id: "run-example", status: "running", leaseOwner: "worker-example", leaseFence: 2 },
-    data: { browserEgressRoute: "cloud", browserEgressDeviceId: null },
-  });
-});
+it.each([null, { ...setting, deviceId: "replacement-device" }])(
+  "resumes on the cloud when the original pairing is no longer approved",
+  async (browserEgress) => {
+    const run = runWithRouting({ browserEgress });
+    await run.prepare();
+    expect(run.selectRoute).not.toHaveBeenCalled();
+    expect(run.updateMany).toHaveBeenCalledWith({
+      where: { id: "run-example", status: "running", leaseOwner: "worker-example", leaseFence: 2 },
+      data: { browserEgressRoute: "cloud", browserEgressDeviceId: null },
+    });
+  },
+);
 
 it("reports an unavailable desktop without switching a still-approved route", async () => {
   const run = runWithRouting({ browserEgress: setting });

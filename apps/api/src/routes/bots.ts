@@ -588,11 +588,13 @@ export function botsRoutes(ctx: RouterContext) {
           input.botId,
           input.mode,
         );
-        if (switched)
+        if (switched) {
+          await deps.events.publishSpaceChange?.(context.actor.spaceId, "browserRouting");
           deps.analytics?.capture(context.actor.userId, {
             name: "bot_setting_changed",
             setting: "computer",
           });
+        }
         return bot;
       }),
       archive: authed.bots.archive.handler(async ({ context, input }) => {

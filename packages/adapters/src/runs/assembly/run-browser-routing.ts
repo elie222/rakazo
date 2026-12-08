@@ -74,7 +74,11 @@ export function runBrowserRouting(
           deps.sandbox.configureBrowserEgress(computer, route, context),
         )) === true;
     }
-    if (usedDesktop && current && !context.browserEgressActive)
+    if (
+      usedDesktop &&
+      current?.deviceId === run.browserEgressDeviceId &&
+      !context.browserEgressActive
+    )
       throw new BrowserEgressUnavailableError();
     const saved = await deps.prisma.run.updateMany({
       where: { id: runId, status: "running", leaseOwner: workerId, leaseFence: fence },
