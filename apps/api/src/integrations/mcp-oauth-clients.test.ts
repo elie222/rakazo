@@ -76,6 +76,7 @@ function harness(options: { organizationId?: string | null; isAdmin?: boolean } 
   };
 
   const prisma = {
+    spacePolicy: { findUnique: async () => null, findMany: async () => [] },
     user: {
       findUnique: vi.fn(async () => ({ email: "owner@example.test", emailVerified: true })),
     },

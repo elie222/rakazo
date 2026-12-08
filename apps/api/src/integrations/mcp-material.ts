@@ -288,3 +288,35 @@ export function mcpUpdateMoves(
         material.oauthClient?.authorization_server)
   );
 }
+
+/**
+ * A server's stored material. A secret that cannot be read keeps its error, since an endpoint
+ * change must not go ahead without knowing what to drop; one that is not a JSON object is
+ * replaced only when new credentials are supplied, or dropped when the endpoint changes.
+ */
+export async function readMcpServerMaterial(
+  secrets: { load(ciphertext: string, id: string): Promise<string> },
+  secret: { id: string; ciphertext: string } | null,
+): Promise<{
+  existingMaterial: Record<string, unknown>;
+  malformedSecret: boolean;
+  loadFailure: unknown;
+}> {
+  if (!secret) return { existingMaterial: {}, malformedSecret: false, loadFailure: undefined };
+  let plaintext: string;
+  try {
+    plaintext = await secrets.load(secret.ciphertext, secret.id);
+  } catch (failure) {
+    return { existingMaterial: {}, malformedSecret: false, loadFailure: failure };
+  }
+  try {
+    const value = JSON.parse(plaintext);
+    if (value && typeof value === "object" && !Array.isArray(value))
+      return {
+        existingMaterial: value as Record<string, unknown>,
+        malformedSecret: false,
+        loadFailure: undefined,
+      };
+  } catch {}
+  return { existingMaterial: {}, malformedSecret: true, loadFailure: undefined };
+}

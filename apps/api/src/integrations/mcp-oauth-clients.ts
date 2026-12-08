@@ -23,7 +23,7 @@ import {
 import type { RouterDeps } from "../router.js";
 import type { RouterContext } from "../routes/context.js";
 import { computerContext } from "../routes/shared.js";
-import type { McpSecretMaterial } from "./mcp-material.js";
+import type { McpMaterialUpdate, McpSecretMaterial } from "./mcp-material.js";
 import { withStoredInlineClient } from "./mcp-material.js";
 import { assertMcpRemoteEndpoint } from "./mcp-servers.js";
 
@@ -479,7 +479,7 @@ type PreparedMcpOAuthClient = {
 };
 
 /** Checks a new saved client and writes its secret, ahead of the transaction that saves its row. */
-export async function prepareMcpOAuthClient(
+async function prepareMcpOAuthClient(
   deps: Pick<RouterDeps, "secrets" | "remoteConnectors" | "env">,
   actor: Actor,
   draft: McpOAuthClientCreateInput,
@@ -503,6 +503,37 @@ export async function prepareMcpOAuthClient(
           )
         : null,
   };
+}
+
+/**
+ * Writes the secrets a server update stores, a new saved client's included, ahead of its
+ * transaction. A failed write drops the ones already written; `written` goes to
+ * `persistPreparedSecret` so a refused save drops them too.
+ */
+export async function writeMcpUpdateSecrets(
+  deps: Pick<RouterDeps, "prisma" | "secrets" | "remoteConnectors" | "env">,
+  actor: Actor,
+  config: McpServerConfigInput,
+  update: McpMaterialUpdate,
+  /** The server's material when its own client may be the one saved; empty after a move. */
+  clientMaterial: McpSecretMaterial,
+) {
+  const newClient =
+    "newOAuthClient" in config && config.newOAuthClient
+      ? await prepareMcpOAuthClient(deps, actor, config.newOAuthClient, clientMaterial)
+      : undefined;
+  let stored: StoredSecret | null = null;
+  if (update.action === "store" && Object.keys(update.material).length > 0) {
+    const context = computerContext(actor, "mcp", "mcp.update");
+    try {
+      stored = await deps.secrets.put(JSON.stringify(update.material), context);
+    } catch (error) {
+      const written = newClient?.stored ?? undefined;
+      await persistPreparedSecret(deps.prisma, deps.secrets, written, () => Promise.reject(error));
+    }
+  }
+  const written = [stored, newClient?.stored].filter((secret) => secret != null);
+  return { newClient, stored, written };
 }
 
 /** Saves a prepared client; run it inside `persistPreparedSecret` so a refusal drops its secret. */

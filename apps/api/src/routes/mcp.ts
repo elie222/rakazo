@@ -52,14 +52,15 @@ import {
   buildMcpUpdateMaterial,
   legacyMcpArgs,
   mcpUpdateMoves,
+  readMcpServerMaterial,
 } from "../integrations/mcp-material.js";
 import {
   linkUpdatedOAuthClientRef,
   mcpOAuthClientRoutes,
-  prepareMcpOAuthClient,
   resolveUpdatedOAuthClientRef,
   SAVED_CLIENT_PERSONAL_ONLY,
   withNewMcpOAuthClient,
+  writeMcpUpdateSecrets,
 } from "../integrations/mcp-oauth-clients.js";
 import {
   assertMcpOAuthTemplates,
@@ -75,7 +76,6 @@ import {
 } from "../integrations/mcp-servers.js";
 import { serverAvailability } from "../spaces/name-claims.js";
 import type { RouterContext } from "./context.js";
-import { computerContext } from "./shared.js";
 
 export function mcpRoutes(ctx: RouterContext) {
   const {
@@ -262,30 +262,10 @@ export function mcpRoutes(ctx: RouterContext) {
           : null;
         return { existing, existingSecret };
       });
-      let existingMaterial: Record<string, unknown> = {};
-      let malformedSecret = false;
-      let loadFailure: unknown;
-      if (existingSecret) {
-        let plaintext: string | undefined;
-        try {
-          plaintext = await deps.secrets.load(existingSecret.ciphertext, existingSecret.id);
-        } catch (failure) {
-          // Kept for an endpoint change, which must not go ahead without knowing what to drop.
-          loadFailure = failure;
-        }
-        if (plaintext !== undefined) {
-          try {
-            const value = JSON.parse(plaintext);
-            if (value && typeof value === "object" && !Array.isArray(value))
-              existingMaterial = value as Record<string, unknown>;
-            else malformedSecret = true;
-          } catch {
-            /* Existing malformed secrets are replaced only when new credentials are
-             * supplied, or dropped when the endpoint changes. */
-            malformedSecret = true;
-          }
-        }
-      }
+      const { existingMaterial, malformedSecret, loadFailure } = await readMcpServerMaterial(
+        deps.secrets,
+        existingSecret,
+      );
       const config =
         "config" in input
           ? input.config
@@ -368,27 +348,14 @@ export function mcpRoutes(ctx: RouterContext) {
         );
       }
       // The stored client belongs to the endpoint a move leaves.
-      const ownClientMaterial = endpointChanged ? {} : existingMaterial;
-      const newClient =
-        "newOAuthClient" in config && config.newOAuthClient
-          ? await prepareMcpOAuthClient(deps, actor, config.newOAuthClient, ownClientMaterial)
-          : undefined;
-      let stored: Awaited<ReturnType<typeof deps.secrets.put>> | null = null;
-      if (update.action === "store" && Object.keys(update.material).length > 0) {
-        const context = computerContext(actor, "mcp", "mcp.update");
-        try {
-          stored = await deps.secrets.put(JSON.stringify(update.material), context);
-        } catch (error) {
-          // A failed write drops the new saved client's secret already stored for this save.
-          const written = newClient?.stored ?? undefined;
-          await persistPreparedSecret(deps.prisma, deps.secrets, written, () =>
-            Promise.reject(error),
-          );
-        }
-      }
+      const { newClient, stored, written } = await writeMcpUpdateSecrets(
+        deps,
+        actor,
+        config,
+        update,
+        endpointChanged ? {} : existingMaterial,
+      );
       const clearing = update.action === "store" && Object.keys(update.material).length === 0;
-      // A refused or retried save drops what it stored, a new saved client's secret included.
-      const written = [stored, newClient?.stored].filter((secret) => secret != null);
       const row = await persistPreparedSecret(deps.prisma, deps.secrets, written, () =>
         deps.prisma.$transaction(async (tx) => {
           // A rename claims a name; availability changes take that lock before the secret,
