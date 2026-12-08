@@ -23,6 +23,10 @@ import {
   useThisComputer,
 } from "../../components/computers/ComputerDeviceSettings";
 import { computersAreUnavailable } from "../../components/computers/ComputersUnavailableHint";
+import {
+  PhonePairingSettings,
+  useDesktopPhoneAccess,
+} from "../../components/computers/PhonePairingSettings";
 import { DesktopUpdateSection } from "../../components/DesktopUpdates";
 import { ApprovalRulesSettings } from "../../components/settings/ApprovalRulesSettings";
 import { SETTINGS_CONTENT_WIDTH } from "../../components/settings/SettingsRows";
@@ -142,6 +146,7 @@ export function SettingsOverlay({
   const cloud = useCloudComputers();
   const devices = useQuery(userDevicesQuery(useQueryUserId()));
   const { thisComputer, plainHttp } = useThisComputer();
+  const { phoneAccess } = useDesktopPhoneAccess();
   // With computer settings on, the tab always shows, so someone with none can see how to add one.
   const showComputer =
     computerSettingsEnabled ||
@@ -152,6 +157,7 @@ export function SettingsOverlay({
     (devices.data?.phones.length ?? 0) > 0 ||
     devices.isError ||
     thisComputer !== null ||
+    phoneAccess !== null ||
     plainHttp;
   const showUpdates = Boolean(desktopBridge()?.update);
   // A section that isn't available yet (billing before its flag loads) shows General until it is.
@@ -488,6 +494,7 @@ export function SettingsOverlay({
                         />
                       </ComputerSettingsPanel>
                       <ComputerDeviceSettings />
+                      {phoneAccess ? <PhonePairingSettings /> : null}
                     </div>
                   ) : null}
                   {section === "labs" ? (

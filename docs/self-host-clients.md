@@ -9,7 +9,8 @@ The iOS and Android app can also point at a self-hosted origin at runtime. On th
 
 The app accepts plain `http://` only for a private IP, `localhost`, or a `.local` name, but Docker Compose publishes the web port on loopback by default. For LAN access, follow [Connecting a phone on the same network](#connecting-a-phone-on-the-same-network). A hostname reached over a VPN such as WireGuard or Tailscale needs HTTPS with a certificate the phone trusts: see [Connecting a phone over Tailscale](#connecting-a-phone-over-tailscale), or use a real domain with a Let's Encrypt certificate issued through a DNS challenge.
 
-The desktop app's **This computer** server can't be reached from a phone. See
+To pair with the desktop app's **This computer** server, enable **Phone access** in desktop
+**Settings → Computers** first. See
 [Desktop "This computer" servers](#desktop-this-computer-servers).
 
 If a domain login gate redirects the server probe to a browser sign-in page, use the
@@ -74,15 +75,26 @@ address for the same install, list it in
 
 ## Desktop "This computer" servers
 
-The server the desktop app runs under **This computer** is for that computer only. It listens on
-loopback (`http://127.0.0.1:45173` by default, or another loopback port if that one is taken), and
-the app sets its origins to that address each time it starts. It also accepts a single account and
-relaxes some network settings because nothing else can reach it. Exposing it to other devices is
-not supported, so a phone can't connect to it over the LAN or Tailscale.
+The server the desktop app runs under **This computer** is loopback-only by default
+(`http://127.0.0.1:45173`, or another free loopback port). Only the desktop app window can create
+accounts on it, so other devices can never register a new account.
 
-To use the mobile app, run Rakazo with the [published images](./self-host.md#published-images-no-checkout)
-on a server, or on the same computer, and connect the phone as described above. Point the desktop
-app at that server with **Existing instance**.
+On an always-on computer, you can explicitly turn on **Phone access** in desktop
+**Settings → Computers**:
+
+- **Same network**: binds only the web proxy port on your LAN (`0.0.0.0`) so phones on the same
+  Wi-Fi can reach `http://<LAN-IP>:<port>` over plain HTTP. The API, database, Docker supervisor,
+  and host computer services remain loopback-only. Works only on the local network.
+- **Away from home**: keeps the local web proxy on `127.0.0.1` and allowlists an `https://` address
+  you already route to that loopback port (for example `tailscale serve --bg <port>` or your own
+  HTTPS reverse proxy).
+
+Once enabled, choose **Pair phone** to generate a single-use QR code and `rakazo://pair` link
+(valid for 5 minutes, hashed at rest, and scoped to your signed-in account). Scan the QR code on
+iOS or Android, or paste the link in **Use a custom server → Pair with computer**, confirm the
+server address, and connect. You can disconnect individual phones from **Settings → Computers**, or
+switch **Phone access** back to **Off** to revoke all paired phones and return the stack to
+loopback-only.
 
 ## Mobile push notifications
 
