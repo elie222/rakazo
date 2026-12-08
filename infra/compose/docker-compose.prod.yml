@@ -885,7 +885,7 @@ services:
     cap_add:
       - NET_BIND_SERVICE
     pids_limit: 128
-    mem_limit: 256m
+    mem_limit: ${CADDY_MEMORY_LIMIT:-512m}
     environment:
       RAKAZO_HOST: ${RAKAZO_HOST:-app.example.com}
       # Go listens with multipath TCP by default, which widens the kernel attack surface.
