@@ -231,26 +231,29 @@ function OwnerPages({
           >
             {page.pinned ? <Trans>Unpin</Trans> : <Trans>Pin</Trans>}
           </DropdownMenuItem>
-          <DropdownMenuItem
-            disabled={chatUpdates.isPending}
-            onClick={() =>
-              chatUpdates.mutate(
-                { pageId: page.id, chatUpdates: !page.chatUpdates },
-                {
-                  onError: (error) =>
-                    toast.error(
-                      errorText(error, t`Could not change this page's chat updates. Try again.`),
-                    ),
-                },
-              )
-            }
-          >
-            {page.chatUpdates ? (
-              <Trans>Mute updates in chat</Trans>
-            ) : (
-              <Trans>Show updates in chat</Trans>
-            )}
-          </DropdownMenuItem>
+          {/* compat-shim(after v0.21.0): a server from before chat updates sends none and can't mute. */}
+          {typeof page.chatUpdates === "boolean" ? (
+            <DropdownMenuItem
+              disabled={chatUpdates.isPending}
+              onClick={() =>
+                chatUpdates.mutate(
+                  { pageId: page.id, chatUpdates: !page.chatUpdates },
+                  {
+                    onError: (error) =>
+                      toast.error(
+                        errorText(error, t`Could not change this page's chat updates. Try again.`),
+                      ),
+                  },
+                )
+              }
+            >
+              {page.chatUpdates ? (
+                <Trans>Mute updates in chat</Trans>
+              ) : (
+                <Trans>Show updates in chat</Trans>
+              )}
+            </DropdownMenuItem>
+          ) : null}
           <DropdownMenuItem variant="destructive" onClick={() => setDeleting(page)}>
             <Trans>Delete</Trans>
           </DropdownMenuItem>

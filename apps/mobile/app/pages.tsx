@@ -121,7 +121,7 @@ export default function PagesScreen() {
           { id: "share", title: t`Share` },
           ...(page.visibility === "link" ? [{ id: "copy", title: t`Copy link` }] : []),
           { id: "pin", title: page.pinned ? t`Unpin` : t`Pin` },
-          // A server from before chat updates could be muted sends none and has no way to mute.
+          // compat-shim(after v0.21.0): a server from before chat updates sends none and can't mute.
           ...(typeof page.chatUpdates === "boolean"
             ? [
                 {

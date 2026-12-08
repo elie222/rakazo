@@ -188,6 +188,18 @@ it.each([true, false])(
   },
 );
 
+it("offers no chat updates item when the server sends no such setting", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  pageItems.current = [page(1)];
+  const root = createRoot(document.body.appendChild(document.createElement("div")));
+  await act(async () => root.render(<PagesList botId="bot-1" />));
+  const labels = [...document.querySelectorAll("button")].map((button) => button.textContent);
+  expect(labels).toContain("Pin");
+  expect(labels).not.toContain("Show updates in chat");
+  expect(labels).not.toContain("Mute updates in chat");
+  await act(async () => root.unmount());
+});
+
 it("previews the latest three pages and links the heading to the whole list", async () => {
   pageItems.current = [1, 2, 3, 4].map(page);
   const { host, root, onOpenAll } = await renderPreview();

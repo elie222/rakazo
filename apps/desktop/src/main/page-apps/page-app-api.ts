@@ -30,7 +30,7 @@ export function readPageAppView(value: unknown): PageAppView {
   );
   page.abilities = knownPageAbilities(strings(sent.abilities));
   if (!PageIconColorSchema.safeParse(page.iconColor).success) page.iconColor = null;
-  // A server from before chat updates could be muted sends none, so its pages post as they did.
+  // compat-shim(after v0.21.0): a server from before chat updates sends none; its pages post.
   if (typeof page.chatUpdates !== "boolean") page.chatUpdates = true;
   return PageAppViewSchema.parse({
     appId: raw.appId,
