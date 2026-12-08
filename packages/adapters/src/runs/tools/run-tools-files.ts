@@ -23,7 +23,6 @@ import {
   resolveDuplicateEffectGate,
   uncertainEffectResult,
 } from "../../approvals/approval-effect.js";
-import { COMPUTER_IMAGE_WORKSPACE } from "../../computers/sandbox/exec-computer.js";
 import {
   outsideWorkspaceHome,
   resolveBotWorkspacePath,
@@ -432,7 +431,8 @@ export async function readWorkspaceFile(
       context,
       { maxBytes: deps.maxUploadSizeBytes ?? ATTACHMENT_MAX_BYTES },
     );
-  } catch {
+  } catch (error) {
+    if (error instanceof SandboxFileTooLargeError) return { error: "file is too large to attach" };
     return { error: FILE_NOT_READABLE };
   }
   if (!inferAttachmentMimeType(filePath)) return { error: "unsupported attachment type" };
@@ -507,13 +507,11 @@ export async function saveWorkspaceFile(
 }
 
 function attachableHomeError(ctx: RunContext, filePath: string): string {
-  const host = ctx.computer.hostEnvironment;
-  if (host) return attachFileNotFoundError(filePath, host.home);
-  const home =
-    ctx.computer.mode === "team"
-      ? path.posix.join(COMPUTER_IMAGE_WORKSPACE, teamBotWorkspaceDirectory(ctx.bot.id))
-      : COMPUTER_IMAGE_WORKSPACE;
-  return outsideWorkspaceHome(filePath)
-    ? attachFileOutsideHomeError(filePath, home)
-    : attachFileNotFoundError(filePath, home);
+  const shown = redactSecrets(filePath, ctx.secrets);
+  if (ctx.computer.hostEnvironment) return `${shown}: ${FILE_NOT_READABLE}`;
+  if (outsideWorkspaceHome(filePath)) return attachFileOutsideHomeError(shown);
+  return attachFileNotFoundError(
+    shown,
+    ctx.computer.mode === "team" ? teamBotWorkspaceDirectory(ctx.bot.id) : undefined,
+  );
 }

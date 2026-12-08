@@ -134,13 +134,13 @@ describe("attach_file with a path it cannot read", () => {
 
   it("says an absolute path outside the home cannot be attached", async () => {
     await expect(attach("/tmp/report.pdf")).resolves.toMatchObject({
-      error: expect.stringContaining("is outside your home (/home/rakazo)"),
+      error: expect.stringContaining("copy it into your home first"),
     });
   });
 
   it("says a missing relative path starts at the bot's own home", async () => {
     await expect(attach("out/report.pdf", "team")).resolves.toMatchObject({
-      error: expect.stringContaining("not found in your home (/home/rakazo/bots/bot-1)"),
+      error: expect.stringContaining("starts at your home (bots/bot-1)"),
     });
   });
 });
