@@ -1,5 +1,5 @@
 import type * as NodeHttp from "node:http";
-import { Readable } from "node:stream";
+import { PassThrough, Readable } from "node:stream";
 import { resolveSupervisorToken } from "@rakazo/core/node/secrets-guard";
 import { deferred, flush } from "@rakazo/core/test-async";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -56,7 +56,9 @@ function fixture() {
     members.add(options.Container);
   });
   const disconnect = vi.fn(async (options: { Container: string }) => {
-    members.delete(options.Container);
+    if (!members.delete(options.Container)) {
+      throw new Error(`container ${options.Container} is not connected to the network`);
+    }
   });
   const container = {
     inspect: vi.fn().mockResolvedValue({
@@ -79,31 +81,37 @@ function fixture() {
       Config: { Labels: { "com.docker.compose.project": "example" } },
     }),
   };
+  // Each restart is a new start, which Docker tells apart by StartedAt.
+  let starts = 1;
+  const networks = (): Record<string, object> => ({
+    example_default: {},
+    ...(members.has("web-peer") ? { "rakazo-computer-bot": {} } : {}),
+  });
   const web = {
     inspect: vi.fn(async () => ({
       Id: "web-peer",
-      State: { Running: true },
-      NetworkSettings: {
-        Networks: {
-          example_default: {},
-          ...(members.has("web-peer") ? { "rakazo-computer-bot": {} } : {}),
-        },
-      },
+      State: { Running: true, StartedAt: `start-${starts}` },
+      NetworkSettings: { Networks: networks() },
     })),
-    restart: vi.fn(async () => {}),
+    restart: vi.fn(async () => {
+      starts += 1;
+    }),
   };
   mocks.getContainer.mockImplementation((id: string) =>
     id === "supervisor-host" ? supervisor : id === "web-peer" ? web : container,
   );
   mocks.listContainers.mockResolvedValue([{ Id: "web-peer" }]);
+  const remove = vi.fn(async () => {});
   mocks.getNetwork.mockReturnValue({
     inspect: vi.fn(async () => ({
+      Labels: { "rakazo.computerOwner": "owner", "rakazo.botId": "bot" },
       Containers: Object.fromEntries([...members].map((id) => [id, {}])),
     })),
     connect,
     disconnect,
+    remove,
   });
-  return { connect, disconnect, members, web };
+  return { connect, disconnect, members, remove, web };
 }
 
 async function observe() {
@@ -226,24 +234,47 @@ describe("web container started on a computer network", () => {
     expect(web.restart).toHaveBeenCalledTimes(1);
   });
 
-  it("keeps screens from rejoining the web container until its restart finishes", async () => {
+  it("makes a screen wait for a web container restart, then joins the web container", async () => {
     const { connect, members, web } = fixture();
     mocks.version.mockResolvedValue({ ApiVersion: "1.45" });
     members.add("web-peer");
     const restarted = deferred();
-    web.restart.mockReturnValue(restarted.promise);
+    web.restart.mockReturnValueOnce(restarted.promise);
     const { restartWebPeerOffComputerNetworks } = await import("./networks.js");
 
     const moving = restartWebPeerOffComputerNetworks("web-peer");
     await flush();
-    expect((await openScreen()).status).toBe(200);
-    expect(connect).toHaveBeenCalledWith({ Container: "supervisor-peer" });
+    const opening = openScreen();
+    await flush();
     expect(connect).not.toHaveBeenCalledWith({ Container: "web-peer" });
 
     restarted.resolve();
     await moving;
-    expect((await openScreen()).status).toBe(200);
+    // The same screen request joins the web container, so its proxy has a route.
+    expect((await opening).status).toBe(200);
+    expect(connect).toHaveBeenCalledWith({ Container: "supervisor-peer" });
     expect(connect).toHaveBeenCalledWith({ Container: "web-peer" });
+  });
+
+  it("does not restart again for its own restart's start event after a screen joined", async () => {
+    const { members, web } = fixture();
+    mocks.version.mockResolvedValue({ ApiVersion: "1.45" });
+    members.add("web-peer");
+    mocks.getEvents.mockResolvedValue(Readable.from([startEvent]));
+    const { followWebPeerStarts, restartWebPeerOffComputerNetworks } = await import(
+      "./networks.js"
+    );
+
+    await restartWebPeerOffComputerNetworks("web-peer");
+    expect((await openScreen()).status).toBe(200);
+    expect(members.has("web-peer")).toBe(true);
+    // The restart's start event arrives late, after the screen joined.
+    mocks.listContainers.mockResolvedValue([]);
+    await followWebPeerStarts(webLabels);
+    await flush();
+
+    expect(web.restart).toHaveBeenCalledTimes(1);
+    expect(members.has("web-peer")).toBe(true);
   });
 
   it("restarts a web container whose start event shows it on a computer network", async () => {
@@ -272,5 +303,113 @@ describe("web container started on a computer network", () => {
 
     expect(mocks.listContainers).toHaveBeenCalledWith({ filters: { label: webLabels } });
     expect(web.restart).toHaveBeenCalledTimes(1);
+  });
+
+  it("retries a restart that failed after the web container left its networks", async () => {
+    const { disconnect, members, web } = fixture();
+    members.add("web-peer");
+    web.restart.mockRejectedValueOnce(new Error("restart failed"));
+    const failed = new PassThrough();
+    mocks.getEvents.mockResolvedValueOnce(failed).mockResolvedValueOnce(Readable.from([]));
+    const { followWebPeerStarts } = await import("./networks.js");
+
+    await expect(followWebPeerStarts(webLabels)).rejects.toThrow("restart failed");
+    expect(failed.destroyed).toBe(true);
+    expect(members.has("web-peer")).toBe(false);
+    // The watcher's next subscription rescans, and the web container is no
+    // longer on any computer network, but it still needs its restart.
+    await followWebPeerStarts(webLabels);
+
+    expect(disconnect).toHaveBeenCalledTimes(1);
+    expect(web.restart).toHaveBeenCalledTimes(2);
+  });
+
+  it("closes the event stream when the container scan fails", async () => {
+    fixture();
+    const events = new PassThrough();
+    mocks.getEvents.mockResolvedValue(events);
+    mocks.listContainers.mockRejectedValue(new Error("docker unavailable"));
+    const { followWebPeerStarts } = await import("./networks.js");
+
+    await expect(followWebPeerStarts(webLabels)).rejects.toThrow("docker unavailable");
+    expect(events.destroyed).toBe(true);
+  });
+
+  it("keeps watching when the first supervisor inspect fails", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout"] });
+    try {
+      fixture();
+      const supervisor = mocks.getContainer("supervisor-host") as {
+        inspect: ReturnType<typeof vi.fn>;
+      };
+      supervisor.inspect.mockRejectedValueOnce(new Error("docker starting"));
+      // An open stream keeps the watcher subscribed after the test.
+      mocks.getEvents.mockResolvedValue(new PassThrough());
+      const { watchWebPeerStarts } = await import("./networks.js");
+
+      void watchWebPeerStarts();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(mocks.getEvents).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(5_000);
+
+      expect(mocks.getEvents).toHaveBeenCalledWith({
+        filters: { type: ["container"], event: ["start"], label: webLabels },
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("restarts a web container that may have started on a network before cleanup removes it", async () => {
+    const { members, remove, web } = fixture();
+    members.add("web-peer");
+    const { removeUnusedComputerNetwork } = await import("./networks.js");
+
+    await removeUnusedComputerNetwork("rakazo-computer-bot");
+
+    expect(web.restart).toHaveBeenCalledTimes(1);
+    expect(members.has("web-peer")).toBe(false);
+    expect(remove).toHaveBeenCalledOnce();
+  });
+
+  it("removes the network when a repair already detached the web container", async () => {
+    const { members, remove, web } = fixture();
+    mocks.version.mockResolvedValue({ ApiVersion: "1.45" });
+    const { removeUnusedComputerNetwork, restartWebPeerOffComputerNetworks } = await import(
+      "./networks.js"
+    );
+    // The start is known clean, and the screen joins the web container lazily.
+    await restartWebPeerOffComputerNetworks("web-peer");
+    expect((await openScreen()).status).toBe(200);
+    // Cleanup listed the web container, but it left the network before cleanup reached it.
+    const listed = [{ Id: "web-peer" }];
+    members.delete("web-peer");
+    mocks.listContainers.mockResolvedValue(listed);
+
+    await removeUnusedComputerNetwork("rakazo-computer-bot");
+
+    expect(web.restart).not.toHaveBeenCalled();
+    expect(remove).toHaveBeenCalledOnce();
+  });
+
+  it("keeps a Compose network whose name has the computer prefix", async () => {
+    const { disconnect, web } = fixture();
+    web.inspect.mockResolvedValue({
+      Id: "web-peer",
+      State: { Running: true, StartedAt: "start-1" },
+      NetworkSettings: { Networks: { "rakazo-computer-demo_app": {} } },
+    });
+    mocks.getNetwork.mockReturnValue({
+      inspect: vi.fn(async () => ({
+        Labels: { "com.docker.compose.project": "rakazo-computer-demo" },
+      })),
+      disconnect,
+    });
+    const { restartWebPeerOffComputerNetworks } = await import("./networks.js");
+
+    await restartWebPeerOffComputerNetworks("web-peer");
+
+    expect(disconnect).not.toHaveBeenCalled();
+    expect(web.restart).not.toHaveBeenCalled();
   });
 });
