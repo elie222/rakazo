@@ -1128,7 +1128,7 @@ describe("releaseUserControl", () => {
 
     await expect(releaseUserControl(prisma, input)).resolves.toBe(true);
     // Only recordings bound to this very lease are locked and ended.
-    expect(tx.$queryRaw.mock.calls[0]?.slice(1)).toEqual(["lease-1"]);
+    expect(tx.$queryRaw.mock.calls.map((call) => call.slice(1))).toContainEqual(["lease-1"]);
     expect(tx.taughtSkill.update).toHaveBeenCalledWith(
       expect.objectContaining({
         where: { id: "skill-1" },

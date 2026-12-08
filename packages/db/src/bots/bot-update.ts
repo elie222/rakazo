@@ -198,7 +198,6 @@ export async function commitBotUpdate(
   }, THREAD_LOCK_TRANSACTION_OPTIONS);
 
   if (!committed) return null;
-  await committed.afterModeSwitch?.();
   await Promise.all(
     committed.notified.map(({ threadId, seq }) =>
       options.notify(threadId, seq).catch((error) => {
@@ -206,6 +205,8 @@ export async function commitBotUpdate(
       }),
     ),
   );
+  // Member computers go after the chats have moved, so a slow teardown never holds them back.
+  await committed.afterModeSwitch?.();
   return committed.updated;
 }
 

@@ -582,6 +582,13 @@ describe.skipIf(!enabled)("each member's own computer with a private bot (Postgr
     await as(alice).bots.update({ botId, conversationMode: "private" });
     await as(bob).computer.boot({ botId });
     expect(await memberComputer(bob)).not.toBeNull();
+    // Archiving ends a lesson Bob is teaching on his own computer, hidden from the archiver.
+    const lesson = await as(bob).skills.start({ botId, goal: "File my expenses" });
+    await as(alice).bots.archive({ botId });
+    expect(await system.taughtSkill.findUniqueOrThrow({ where: { id: lesson.id } })).toMatchObject({
+      status: "draft",
+    });
+    await as(alice).bots.restore({ botId });
     await as(alice).bots.remove({ botId, deleteMemories: true });
     expect(await system.computer.count({ where: { scope: "member", spaceId } })).toBe(0);
   });

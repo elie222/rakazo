@@ -3,6 +3,7 @@ import type { MessageBlock } from "@rakazo/contracts";
 import type { TeachRecordingEvent, TeachSnapshot } from "@rakazo/core";
 import { buildPlaybookFromRecording } from "@rakazo/core";
 import type { Prisma, PrismaClient } from "../database/client.js";
+import { runAsSystemInTransaction } from "../database/row-security.js";
 import { notifyRealtime } from "../threads/event-stream.js";
 import { appendEventInTransaction } from "../threads/events.js";
 import { createThreadMessageInTransaction } from "../threads/messages.js";
@@ -107,20 +108,24 @@ export async function draftRecordingsOfLeaseInTransaction(
   tx: Prisma.TransactionClient,
   input: { spaceId: string; leaseId: string },
 ): Promise<Array<{ skillId: string; threadId: string; seq: number } | { skillId: string }>> {
-  const bound = await tx.$queryRaw<Array<{ id: string }>>`
-    SELECT id FROM taught_skills
-    WHERE status = 'recording' AND recording->>'controlLeaseId' = ${input.leaseId}
-    FOR UPDATE`;
-  const ended = [];
-  for (const { id } of bound) {
-    const skill = await tx.taughtSkill.findUniqueOrThrow({ where: { id } });
-    const { stopped } = await draftTeachingRecordingInTransaction(tx, skill, {
-      spaceId: input.spaceId,
-      reason: "stopped",
-    });
-    ended.push(stopped ? { skillId: id, ...stopped } : { skillId: id });
-  }
-  return ended;
+  // The lease names the lessons. Whoever ends it, such as a bot's archiver, ends a member's
+  // lesson on their own computer too, though row security hides it from them.
+  return runAsSystemInTransaction(tx, "draft the lessons of an ended lease", async () => {
+    const bound = await tx.$queryRaw<Array<{ id: string }>>`
+      SELECT id FROM taught_skills
+      WHERE status = 'recording' AND recording->>'controlLeaseId' = ${input.leaseId}
+      FOR UPDATE`;
+    const ended = [];
+    for (const { id } of bound) {
+      const skill = await tx.taughtSkill.findUniqueOrThrow({ where: { id } });
+      const { stopped } = await draftTeachingRecordingInTransaction(tx, skill, {
+        spaceId: input.spaceId,
+        reason: "stopped",
+      });
+      ended.push(stopped ? { skillId: id, ...stopped } : { skillId: id });
+    }
+    return ended;
+  });
 }
 
 /** End the recordings of a lease that maintenance cleared on its own, outside a release. */
