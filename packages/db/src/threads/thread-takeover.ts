@@ -1,6 +1,7 @@
 import type { RealtimeFanout } from "@rakazo/adapter-kit";
 import {
   isPendingTakeoverComputer,
+  messagingChannelId,
   RELEASED_CONTROL,
   takeoverComputerSettledState,
 } from "@rakazo/core";
@@ -42,6 +43,33 @@ export interface PauseRunForTakeover {
   reason: string;
 }
 
+async function hasClaimableMessagingSteering(
+  tx: Prisma.TransactionClient,
+  botId: string,
+  runId: string,
+  run: {
+    userId: string;
+    sourceMessage: { id: string; blocks: unknown } | null;
+  },
+): Promise<boolean> {
+  const source = run.sourceMessage ? readMessageBlocks(run.sourceMessage) : undefined;
+  const runChannelId = messagingChannelId(source?.blocks);
+  if (source?.intact === false && !runChannelId) return false;
+  const pending = await tx.steeringMessage.findMany({
+    where: {
+      botId,
+      runId,
+      userId: run.userId,
+      originTrigger: "messaging",
+      claimedAt: null,
+    },
+    select: { message: { select: { id: true, blocks: true } } },
+  });
+  return pending.some(
+    (row) => messagingChannelId(readMessageBlocks(row.message).blocks) === runChannelId,
+  );
+}
+
 export async function pauseRunForTakeover(
   prisma: PrismaClient,
   input: PauseRunForTakeover,
@@ -52,24 +80,21 @@ export async function pauseRunForTakeover(
     await tx.$queryRaw`SELECT id FROM threads WHERE id = ${input.threadId} FOR UPDATE`;
     const run = await tx.run.findUnique({
       where: { id: input.runId },
-      select: { checkpoint: true, userId: true },
+      select: {
+        checkpoint: true,
+        userId: true,
+        trigger: true,
+        sourceMessage: { select: { id: true, blocks: true } },
+      },
     });
     const released = run?.checkpoint === "takeover" || run?.checkpoint === "takeover-skipped";
     // A connected-chat reply can attach to the running row while the runtime is preparing the
-    // pause. If unconsumed steering is already attached to this run, leave wakeAt due so the
-    // screen-restricted continuation starts instead of stalling behind the null-wake wait.
+    // pause. If unconsumed steering for the same conversation is already attached to this run,
+    // leave wakeAt due so the screen-restricted continuation starts instead of stalling.
     const pendingSteering =
-      !released && run
-        ? await tx.steeringMessage.findFirst({
-            where: {
-              botId: input.botId,
-              runId: input.runId,
-              userId: run.userId,
-              claimedAt: null,
-            },
-            select: { id: true },
-          })
-        : null;
+      !released && run?.trigger === "messaging"
+        ? await hasClaimableMessagingSteering(tx, input.botId, input.runId, run)
+        : false;
     const paused = await tx.run.updateMany({
       where: {
         id: input.runId,

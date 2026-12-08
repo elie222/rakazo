@@ -624,9 +624,9 @@ export async function sendUserMessage(
               : {}),
           },
         });
-        if (!held && busy.status === "waiting_takeover") {
-          // A fresh steering message can run a screen-restricted turn while the user still holds
-          // the screen; preserve any existing retry delay and never treat steering as an answer.
+        if (!held && input.trigger === "messaging" && busy.status === "waiting_takeover") {
+          // A fresh same-conversation chat reply can run a screen-restricted turn while the user
+          // still holds the screen; preserve any existing retry delay and never answer takeover.
           await tx.run.updateMany({
             where: {
               id: busy.id,

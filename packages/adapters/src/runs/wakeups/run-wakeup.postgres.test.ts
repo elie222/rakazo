@@ -532,8 +532,17 @@ describePostgres("direct run dispatch (PostgreSQL)", () => {
     const publisher = new RunJobPublisher(db.prisma, background(), starter);
     const host = new RunWorkerHost(db.prisma, realtime, starter, { intervalMs: 25 });
     const entered: string[] = [];
+    const rejected: string[] = [];
+    const claimDeps = { prisma: system } as unknown as ExecutorDeps;
     const handlers = {
       "run.continue": async ({ runId }) => {
+        const row = await system.run.findUnique({ where: { id: runId } });
+        if (!row) return;
+        const claimed = await claimRun(claimDeps, row, "wakeup-test-worker");
+        if (!claimed) {
+          rejected.push(runId);
+          return;
+        }
         entered.push(runId);
         await system.run.update({ where: { id: runId }, data: { status: "completed" } });
       },
@@ -552,7 +561,12 @@ describePostgres("direct run dispatch (PostgreSQL)", () => {
       await system.run.update({ where: { id: delayed.id }, data: { wakeAt: new Date(0) } });
       await runAsTenant(identity, () => publisher.enqueue(runContinueJob(waiting.id)));
       await wait(() => expect(entered).toContain(delayed.id));
-      expect((await system.run.findUniqueOrThrow({ where: { id: waiting.id } })).wakeAt).toBeNull();
+      await wait(() => expect(rejected).toContain(waiting.id));
+      expect(entered).not.toContain(waiting.id);
+      expect(await system.run.findUniqueOrThrow({ where: { id: waiting.id } })).toMatchObject({
+        status: "waiting_input",
+        wakeAt: null,
+      });
       await system.run.update({ where: { id: waiting.id }, data: { status: "queued" } });
       await runAsTenant(identity, () => publisher.enqueue(runContinueJob(waiting.id)));
       await wait(() => expect(entered).toContain(waiting.id));
