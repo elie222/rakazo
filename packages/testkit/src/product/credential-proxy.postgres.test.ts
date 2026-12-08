@@ -103,9 +103,14 @@ describe.skipIf(!hasDb)("connecting a bot to a credential proxy", () => {
     const connect = { name: "connect_credential_proxy", args: {} };
     try {
       const { me, bot, thread } = await seedOwner("connect");
-      // The first call starts the sign-up. Waiting is refused until the bot has shown the code,
-      // then waits for the approval and saves it.
-      script = [connect, connect, { text: "Open https://app.onecli.test/connect-agent and enter ABCD-EFGH." }, connect];
+      // The first call starts the sign-up. Waiting is refused until the bot has shown the link
+      // and code, then waits for the approval and saves it.
+      script = [
+        connect,
+        connect,
+        { text: "Open https://app.onecli.test/connect-agent and enter ABCD-EFGH." },
+        connect,
+      ];
       const first = await finishRun(me, bot.id, thread.id);
       expect(instructions[0]).not.toContain("go through OneCLI");
       const item = await db.vaultCredential.findFirstOrThrow({
