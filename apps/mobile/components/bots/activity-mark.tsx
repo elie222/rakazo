@@ -1,9 +1,9 @@
-import { useTimeout } from "@rakazo/chat-ui/hooks";
+import { useActivityElapsed, useTimeout } from "@rakazo/chat-ui/hooks";
 import type { BotAvatarSet } from "@rakazo/contracts";
-import { avatarPhotoDot } from "@rakazo/core";
+import { avatarPhotoDot, formatActivityPresentation } from "@rakazo/core";
 import { MAX_FONT_SCALE, typeScale } from "@rakazo/ui-tokens";
 import { useEffect, useState } from "react";
-import { View } from "react-native";
+import { Text, View } from "react-native";
 import type { SharedValue } from "react-native-reanimated";
 import Animated, {
   cancelAnimation,
@@ -20,6 +20,7 @@ import { useAvatarOnScreen } from "../../lib/bots/avatar-life";
 import { useMobileTokens } from "../../lib/native/native";
 import { ShimmerText } from "../ui/shimmer-text";
 import { BotAvatar } from "./bot-avatar";
+import { ToolIcon } from "./tool-icon";
 
 /** A working bot; `composing` while it writes reply text (the mark turns into dots). */
 export type ActivityMarkBot = {
@@ -81,6 +82,8 @@ export function ActivityMark({
   }, [arrived, atBottom, scale]);
   const cycling = bots.length >= 2 && !reducedMotion && onScreen;
   useTimeout(() => setIndex((current) => current + 1), cycling ? CYCLE_MS : null, index);
+  const presentation = label ? formatActivityPresentation(label) : null;
+  const elapsed = useActivityElapsed(presentation?.icon ? label : undefined, onScreen);
 
   const rowStyle = useAnimatedStyle(() => ({ height: height.value }));
   const markStyle = useAnimatedStyle(() => ({ transform: [{ scale: scale.value }] }));
@@ -115,16 +118,56 @@ export function ActivityMark({
           )}
         </Animated.View>
       </Animated.View>
-      {label ? (
-        <ShimmerText
-          maxFontSizeMultiplier={MAX_FONT_SCALE}
-          style={typeScale.secondary}
-          color={tokens.mutedForeground}
-          highlight={tokens.foreground}
-          paused={!onScreen}
-        >
-          {label}
-        </ShimmerText>
+      {presentation ? (
+        !presentation.icon ? (
+          <ShimmerText
+            maxFontSizeMultiplier={MAX_FONT_SCALE}
+            style={typeScale.secondary}
+            color={tokens.mutedForeground}
+            highlight={tokens.foreground}
+            paused={!onScreen}
+          >
+            {presentation.text}
+          </ShimmerText>
+        ) : (
+          <View
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 4,
+              backgroundColor: tokens.muted,
+              borderRadius: 999,
+              paddingHorizontal: 8,
+              paddingVertical: 4,
+              flexShrink: 1,
+            }}
+          >
+            <ToolIcon name={presentation.icon} size={14} color={tokens.mutedForeground} />
+            <ShimmerText
+              maxFontSizeMultiplier={MAX_FONT_SCALE}
+              style={typeScale.secondary}
+              color={tokens.mutedForeground}
+              highlight={tokens.foreground}
+              paused={!onScreen}
+            >
+              {presentation.text}
+            </ShimmerText>
+            {elapsed ? (
+              <Text
+                maxFontSizeMultiplier={MAX_FONT_SCALE}
+                numberOfLines={1}
+                style={{
+                  ...typeScale.secondary,
+                  color: tokens.mutedForeground,
+                  fontVariant: ["tabular-nums"],
+                  flexShrink: 0,
+                }}
+              >
+                {elapsed}
+              </Text>
+            ) : null}
+          </View>
+        )
       ) : null}
     </Animated.View>
   );

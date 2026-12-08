@@ -36,6 +36,21 @@ describe("collaboration transcript markers", () => {
     expect(html).toContain('role="status"');
     expect(html).toContain('data-working="true"');
     expect(html).toContain("rakazo-mascot-avatar-body-working");
-    expect(html).toContain('<span class="text-shimmer">Searching the web: injury news</span>');
+    expect(html).toContain('data-slot="tool-activity-chip"');
+    expect(html).toContain(
+      '<span class="truncate text-shimmer">Searching the web: injury news</span>',
+    );
+  });
+
+  it("renders plain non-tool activity labels without a chip", () => {
+    const html = renderToString(
+      <ActiveBotGlyph
+        bots={[{ botId: "research", color: "#14B8A6", status: "running" }]}
+        label="Thinking…"
+      />,
+    );
+
+    expect(html).not.toContain('data-slot="tool-activity-chip"');
+    expect(html).toContain('<span class="text-shimmer">Thinking…</span>');
   });
 });

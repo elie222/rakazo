@@ -651,7 +651,6 @@
   "packages/contracts/src/bots/bot-secrets.ts:LoginFieldLabel",
   "packages/contracts/src/bots/bot-secrets.ts:ONE_TIME_CODE_MAX_LENGTH",
   "packages/contracts/src/bots/bot-secrets.ts:luhnValid",
-  "packages/contracts/src/bots/builtin-tools.ts:BuiltinToolName",
   "packages/contracts/src/bots/builtin-tools.ts:BuiltinToolNameSchema",
   "packages/contracts/src/bots/external-credentials.ts:ProviderField",
   "packages/contracts/src/bots/external-credentials.ts:ProviderLoginInput",

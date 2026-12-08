@@ -1,7 +1,8 @@
+import { useActivityElapsed } from "@rakazo/chat-ui/hooks";
 import type { BotAvatarSet } from "@rakazo/contracts";
-import { splitPeerLabel } from "@rakazo/core";
+import { formatActivityPresentation, splitPeerLabel } from "@rakazo/core";
 import type { GroupAvatarMember } from "@rakazo/ui-web";
-import { BotAvatar, GroupAvatar } from "@rakazo/ui-web";
+import { BotAvatar, GroupAvatar, ToolActivityChip } from "@rakazo/ui-web";
 
 export function CollaborationMarker({
   color,
@@ -43,16 +44,28 @@ export function CollaborationMarker({
 
 /** The working bot with what it is doing right now, such as its current tool call. */
 export function ActiveBotGlyph({ bots, label }: { bots: GroupAvatarMember[]; label: string }) {
+  const { icon, text } = formatActivityPresentation(label);
+  const elapsed = useActivityElapsed(icon ? label : undefined);
   return (
     <div role="status" className="flex min-h-10 min-w-0 items-center gap-2.5 px-1">
       <GroupAvatar members={bots} size={28} />
-      <span
-        key={label}
-        dir="auto"
-        className="block min-w-0 truncate text-body-lg text-muted-foreground animate-in fade-in-0 slide-in-from-bottom-1 duration-150 motion-reduce:animate-none"
-      >
-        <span className="text-shimmer">{label}</span>
-      </span>
+      {icon ? (
+        <ToolActivityChip
+          key={label}
+          icon={icon}
+          label={text}
+          elapsed={elapsed}
+          className="animate-in fade-in-0 slide-in-from-bottom-1 duration-150 motion-reduce:animate-none"
+        />
+      ) : (
+        <span
+          key={label}
+          dir="auto"
+          className="block min-w-0 truncate text-body-lg text-muted-foreground animate-in fade-in-0 slide-in-from-bottom-1 duration-150 motion-reduce:animate-none"
+        >
+          <span className="text-shimmer">{text}</span>
+        </span>
+      )}
     </div>
   );
 }
