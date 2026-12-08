@@ -13,8 +13,10 @@ import {
   createThreadMessageInTransaction,
   crossSpaceCommunicationAllowed,
   isPrivateBot,
+  isSharedBotIdentity,
   isUniqueViolation,
   runAsSystem,
+  sharedBotMessagingIdentity,
   THREAD_LOCK_TRANSACTION_OPTIONS,
 } from "@rakazo/db";
 import { currentBotMessageHop } from "../messaging/bot-messages.js";
@@ -66,9 +68,7 @@ async function requestConnection(
 ): Promise<Result> {
   const address = input.address?.trim();
   if (!address) return { ok: false, error: "address is required" };
-  const requesterIdentity = await deps.prisma.messagingIdentity.findUnique({
-    where: { botId: sender.id },
-  });
+  const requesterIdentity = await sharedBotMessagingIdentity(deps.prisma, sender.id);
   // Connection invites are a messaging-surface feature; a bot whose owner
   // never messaged the deployment cannot open them.
   const delivery = deps.messagingDelivery;
@@ -84,7 +84,8 @@ async function requestConnection(
   // One generic answer for unknown and unavailable addresses: the tool is
   // reachable by every bot on the deployment, so it must not enumerate
   // which addresses are registered.
-  if (!targetIdentity) return { ok: false, error: "no agent can be reached at that address" };
+  if (!targetIdentity || !(await isSharedBotIdentity(deps.prisma, targetIdentity)))
+    return { ok: false, error: "no agent can be reached at that address" };
   if (targetIdentity.botId === sender.id) {
     return { ok: false, error: "a bot cannot connect to itself" };
   }
@@ -226,10 +227,7 @@ export function prepareAgentConnectionResponse(
     if (!pending) return null;
     const [requester, identity] = await Promise.all([
       prisma.bot.findUnique({ where: { id: pending.requesterBotId }, select: { name: true } }),
-      prisma.messagingIdentity.findUnique({
-        where: { botId: pending.requesterBotId },
-        select: { address: true, provider: true },
-      }),
+      sharedBotMessagingIdentity(prisma, pending.requesterBotId),
     ]);
     if (!requester || !identity) return null;
     return {
@@ -310,9 +308,7 @@ async function deliverToConnectedAgent(
   const address = input.address?.trim();
   if (!address) return { ok: false, error: "address is required" };
 
-  const senderIdentity = await deps.prisma.messagingIdentity.findUnique({
-    where: { botId: sender.id },
-  });
+  const senderIdentity = await sharedBotMessagingIdentity(deps.prisma, sender.id);
   if (!senderIdentity) {
     return { ok: false, error: "only chat-linked agents can use agent connections" };
   }
@@ -324,7 +320,8 @@ async function deliverToConnectedAgent(
   });
   // One generic answer for unknown and unconnected addresses, mirroring
   // connect_agent: the tool must not enumerate registered addresses.
-  if (!targetIdentity) return { ok: false, error: "no agent can be reached at that address" };
+  if (!targetIdentity || !(await isSharedBotIdentity(deps.prisma, targetIdentity)))
+    return { ok: false, error: "no agent can be reached at that address" };
   if (targetIdentity.botId === sender.id) {
     return { ok: false, error: "a bot cannot message itself" };
   }
