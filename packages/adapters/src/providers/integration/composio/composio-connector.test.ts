@@ -5,6 +5,7 @@ import type {
   ConnectorEvent,
   ConnectorTool,
 } from "@rakazo/adapter-kit";
+import { connectorToolApprovalIdentity, resolveActionApprovalDetail } from "@rakazo/core";
 import { createLogger, createTestSink, installLogger } from "@rakazo/logging";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { collectPages, filterCatalog } from "../../../integrations/connector-catalog.js";
@@ -600,12 +601,16 @@ describe("composio tool mapping", () => {
       ]);
 
       for (const label of ["work", "personal"]) {
-        const [search] = await execute(
-          call("composio_search_account_tools", {
-            group: `gmail (${label}; connection-${label})`,
-            query: "GMAIL_FETCH_EMAILS",
-          }),
+        const searchCall = call("composio_search_account_tools", {
+          group: `gmail (${label}; connection-${label})`,
+          query: "GMAIL_FETCH_EMAILS",
+        });
+        const savedSearch = await connector.resolveCall(
+          { ...searchCall, tool: "composio_search_tools", route: undefined },
+          context,
         );
+        expect(savedSearch?.call).toEqual(searchCall);
+        const [search] = await execute(savedSearch!.call);
         const { tools: hits } = (search as { data: { tools: Array<{ id: string }> } }).data;
         expect(hits).toHaveLength(1);
         const args = { query: "is:unread" };
@@ -622,6 +627,24 @@ describe("composio tool mapping", () => {
         expect(composioSdkState.created.at(-1)?.config).toMatchObject({
           connectedAccounts: { GMAIL: [`ca-${label}`] },
         });
+      }
+      const searchTool = byName.get("composio_search_account_tools")!;
+      const approval = connectorToolApprovalIdentity(
+        searchTool.name,
+        searchTool.route,
+        searchTool.previousName,
+      );
+      for (const [effect, decision] of [
+        ["deny", "deny"],
+        ["require_approval", "ask"],
+      ] as const) {
+        expect(
+          resolveActionApprovalDetail({
+            toolName: approval.name,
+            toolAliases: approval.aliases,
+            rules: [{ effect, matchKind: "tool", matchValue: "composio_search_tools" }],
+          }).decision,
+        ).toBe(decision);
       }
     } finally {
       restore();

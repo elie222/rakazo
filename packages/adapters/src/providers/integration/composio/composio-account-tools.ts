@@ -18,6 +18,11 @@ import {
   lazyCatalogTools,
   resolveCatalogCall,
 } from "../../../tools/lazy-tool-catalog.js";
+import {
+  COMPOSIO_ACCOUNT_SEARCH,
+  COMPOSIO_ACCOUNT_SEARCH_HINT,
+  PREVIOUS_COMPOSIO_ACCOUNT_SEARCH,
+} from "./composio-account-tools.tool-definition.js";
 import { composioSlugKey } from "./composio-connection-state.js";
 import type { ComposioSession } from "./composio-connector.js";
 import {
@@ -192,27 +197,35 @@ export function composioAccountTools(
     }
   }
 
+  async function discoverTools(context: AdapterContext) {
+    const available = await tools(context);
+    if (available.length <= DIRECT_TOOL_LIMIT) return available;
+    return lazyCatalogTools(
+      catalogToolPrefix("composio"),
+      "composio",
+      "app",
+      catalogEntries(available),
+    ).map((tool) =>
+      tool.route?.toolName === CATALOG_SEARCH
+        ? {
+            ...tool,
+            name: COMPOSIO_ACCOUNT_SEARCH,
+            previousName: PREVIOUS_COMPOSIO_ACCOUNT_SEARCH,
+            description: `${COMPOSIO_ACCOUNT_SEARCH_HINT} ${tool.description}`,
+          }
+        : tool,
+    );
+  }
+
   return {
-    async discoverTools(context: AdapterContext) {
-      const available = await tools(context);
-      return available.length > DIRECT_TOOL_LIMIT
-        ? lazyCatalogTools(
-            catalogToolPrefix("composio"),
-            "composio",
-            "app",
-            catalogEntries(available),
-          ).map((tool) =>
-            tool.route?.toolName === CATALOG_SEARCH
-              ? {
-                  ...tool,
-                  name: "composio_search_account_tools",
-                  description: `Pass group and query together to get the exact tool ID for an account. ${tool.description}`,
-                }
-              : tool,
-          )
-        : available;
-    },
+    discoverTools,
     async resolveCall(call: ConnectorCall, context: AdapterContext) {
+      if (!call.route && call.tool === PREVIOUS_COMPOSIO_ACCOUNT_SEARCH) {
+        const tool = (await discoverTools(context)).find(
+          ({ name }) => name === COMPOSIO_ACCOUNT_SEARCH,
+        );
+        return tool ? { call: { ...call, tool: tool.name, route: tool.route }, tool } : undefined;
+      }
       if (!isLazyCatalogControlRoute(call.route) || call.route?.toolName !== CATALOG_EXECUTE)
         return undefined;
       return resolveCatalogCall(call, catalogEntries(await tools(context)));
