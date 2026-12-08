@@ -4,6 +4,7 @@ import {
   deriveMcpSlug,
   mcpHeaderEditValid,
   mcpOAuthClientInput,
+  mcpOAuthIssuerHint,
   mcpServerHeaders,
 } from "@rakazo/core";
 import {
@@ -28,6 +29,10 @@ import { ChevronLeft, X } from "lucide-react";
 import type { Dispatch, RefObject, SetStateAction } from "react";
 import type { AgentAccess } from "../../components/integrations/agent-access";
 import { AgentAccessControl } from "../../components/integrations/agent-access";
+import {
+  McpOAuthIssuerLink,
+  McpRedirectUriField,
+} from "../../components/integrations/McpOAuthClientSetup";
 import { mcpOAuthRedirectUri } from "../../lib/integrations/mcp-connect";
 
 type EnvRow = { id: number; name: string; value: string; file: boolean };
@@ -221,6 +226,10 @@ export function McpServerForm({
 }) {
   const { t } = useLingui();
   const duplicateNames = duplicateEnvNames(draft.envRows);
+  const redirectUri = editing?.oauthRedirectUri ?? mcpOAuthRedirectUri();
+  const issuerHint = mcpOAuthIssuerHint(
+    editing?.oauthAuthorizationServer ?? draft.oauthAuthorizationServer,
+  );
 
   function update(patch: Partial<McpServerDraft>) {
     setDraft((current) => ({ ...current, ...patch }));
@@ -473,6 +482,8 @@ export function McpServerForm({
                 />
               </div>
             )}
+            <McpRedirectUriField id="mcp-oauth-redirect-uri" value={redirectUri} />
+            <McpOAuthIssuerLink hint={issuerHint} />
             <Field>
               <FieldLabel htmlFor="mcp-oauth-client-id">
                 <Trans>OAuth client ID (optional)</Trans>
@@ -537,17 +548,6 @@ export function McpServerForm({
                     value={draft.oauthParams}
                     onChange={(e) => update({ oauthParams: e.target.value })}
                     placeholder="access_type=offline&prompt=consent"
-                  />
-                </Field>
-                <Field>
-                  <FieldLabel htmlFor="mcp-oauth-redirect-uri">
-                    <Trans>Redirect URI</Trans>
-                  </FieldLabel>
-                  <Input
-                    id="mcp-oauth-redirect-uri"
-                    readOnly
-                    value={mcpOAuthRedirectUri()}
-                    onFocus={(e) => e.target.select()}
                   />
                 </Field>
               </>

@@ -13,8 +13,10 @@ import {
   createThreadMessageInTransaction,
   crossSpaceCommunicationAllowed,
   isPrivateBot,
+  isSharedBotIdentity,
   isUniqueViolation,
   runAsSystem,
+  sharedBotMessagingIdentity,
   THREAD_LOCK_TRANSACTION_OPTIONS,
 } from "@rakazo/db";
 import { currentBotMessageHop } from "../messaging/bot-messages.js";
@@ -27,7 +29,8 @@ export interface AgentConnectionDeps {
   prisma: PrismaClient;
   events: Pick<ThreadEvents, "sendUserMessage" | "notify">;
   jobs: Pick<JobPublisher, "enqueue">;
-  messagingDelivery?: Pick<MessagingDelivery, "recordIn" | "send">;
+  messagingDelivery?: Pick<MessagingDelivery, "recordIn" | "send"> &
+    Partial<Pick<MessagingDelivery, "allowsUnsolicitedDirect">>;
   runLease?: ExecutorDeps["runLease"];
 }
 
@@ -65,9 +68,7 @@ async function requestConnection(
 ): Promise<Result> {
   const address = input.address?.trim();
   if (!address) return { ok: false, error: "address is required" };
-  const requesterIdentity = await deps.prisma.messagingIdentity.findUnique({
-    where: { botId: sender.id },
-  });
+  const requesterIdentity = await sharedBotMessagingIdentity(deps.prisma, sender.id);
   // Connection invites are a messaging-surface feature; a bot whose owner
   // never messaged the deployment cannot open them.
   const delivery = deps.messagingDelivery;
@@ -83,7 +84,8 @@ async function requestConnection(
   // One generic answer for unknown and unavailable addresses: the tool is
   // reachable by every bot on the deployment, so it must not enumerate
   // which addresses are registered.
-  if (!targetIdentity) return { ok: false, error: "no agent can be reached at that address" };
+  if (!targetIdentity || !(await isSharedBotIdentity(deps.prisma, targetIdentity)))
+    return { ok: false, error: "no agent can be reached at that address" };
   if (targetIdentity.botId === sender.id) {
     return { ok: false, error: "a bot cannot connect to itself" };
   }
@@ -121,6 +123,8 @@ async function requestConnection(
     requesterOwner?.name.trim().split(/\s+/)[0] || "Someone",
   );
 
+  const sendInviteDm =
+    (await delivery.allowsUnsolicitedDirect?.(targetIdentity.provider)) !== false;
   const inviteKey = `connect:${sender.id}:${target.id}`;
   const inviteBody = `${requesterFirst}'s agent (${sanitizeMessagingLabel(sender.name)}) wants to connect with your agent. Reply YES to allow, NO to decline.`;
 
@@ -163,19 +167,26 @@ async function requestConnection(
         }
       }
       // Fresh approval cycle: the old invite row would swallow the new request.
-      await delivery.recordIn(
-        tx,
-        { identityId: targetIdentity.id },
-        [
-          {
-            idempotencyKey: inviteKey,
-            kind: "dm",
-            identityId: targetIdentity.id,
-            body: inviteBody,
-          },
-        ],
-        { replace: true },
-      );
+      // Reply-only channels keep the approval prompt inside Rakazo.
+      if (sendInviteDm) {
+        await delivery.recordIn(
+          tx,
+          { identityId: targetIdentity.id },
+          [
+            {
+              idempotencyKey: inviteKey,
+              kind: "dm",
+              identityId: targetIdentity.id,
+              body: inviteBody,
+            },
+          ],
+          { replace: true },
+        );
+      } else {
+        // Retire any stale invite row from an earlier non-reply-only cycle so a delayed YES/NO
+        // cannot answer this approval cycle without an active text prompt.
+        await tx.messagingOutbound.deleteMany({ where: { idempotencyKey: inviteKey } });
+      }
       return { ok: true as const, status: "pending" as const };
     });
 
@@ -197,7 +208,7 @@ async function requestConnection(
   if (!claimed.ok) return claimed;
   if (claimed.status !== "pending") return { ok: true, status: claimed.status };
 
-  await delivery.send([{ identityId: targetIdentity.id }]);
+  if (sendInviteDm) await delivery.send([{ identityId: targetIdentity.id }]);
   return { ok: true, status: "pending" };
 }
 
@@ -216,10 +227,7 @@ export function prepareAgentConnectionResponse(
     if (!pending) return null;
     const [requester, identity] = await Promise.all([
       prisma.bot.findUnique({ where: { id: pending.requesterBotId }, select: { name: true } }),
-      prisma.messagingIdentity.findUnique({
-        where: { botId: pending.requesterBotId },
-        select: { address: true, provider: true },
-      }),
+      sharedBotMessagingIdentity(prisma, pending.requesterBotId),
     ]);
     if (!requester || !identity) return null;
     return {
@@ -300,9 +308,7 @@ async function deliverToConnectedAgent(
   const address = input.address?.trim();
   if (!address) return { ok: false, error: "address is required" };
 
-  const senderIdentity = await deps.prisma.messagingIdentity.findUnique({
-    where: { botId: sender.id },
-  });
+  const senderIdentity = await sharedBotMessagingIdentity(deps.prisma, sender.id);
   if (!senderIdentity) {
     return { ok: false, error: "only chat-linked agents can use agent connections" };
   }
@@ -314,7 +320,8 @@ async function deliverToConnectedAgent(
   });
   // One generic answer for unknown and unconnected addresses, mirroring
   // connect_agent: the tool must not enumerate registered addresses.
-  if (!targetIdentity) return { ok: false, error: "no agent can be reached at that address" };
+  if (!targetIdentity || !(await isSharedBotIdentity(deps.prisma, targetIdentity)))
+    return { ok: false, error: "no agent can be reached at that address" };
   if (targetIdentity.botId === sender.id) {
     return { ok: false, error: "a bot cannot message itself" };
   }

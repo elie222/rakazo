@@ -147,6 +147,7 @@ describe("locked-device declines", () => {
               {
                 memberUserId: actor.userId,
                 memberBot: { archivedAt: null, conversationMode: "private" },
+                space: { memberships: { some: { userId: actor.userId } } },
               },
             ],
           },

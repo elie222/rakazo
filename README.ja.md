@@ -128,6 +128,12 @@ bash install-images.sh
 
 ## サーバーで動かす
 
+ワンクリックでデプロイするには、次のサービスを使えます。
+
+- [DigitalOcean にデプロイ](https://marketplace.digitalocean.com/apps/rakazo?refcode=de7fd0239eb7&action=deploy)（紹介リンク）
+- [Railway にデプロイ](https://railway.com/new/template/rakazo-template)（[セットアップガイド](./infra/railway/README.md)）
+- [Render にデプロイ](https://render.com/deploy?repo=https://github.com/elie222/rakazo)（[セットアップガイド](./infra/render/README.md)）
+
 バックエンドをサーバーで動かすと、ボットは常に稼働し続けます。VPS でも同じインストーラーを使い、
 デスクトップアプリ、モバイルアプリ、またはブラウザーから接続します。
 
@@ -140,8 +146,6 @@ bash install-images.sh
 ポート 5173 の前段に HTTPS を置いてください。Caddy の設定とホストの堅牢化については
 [docs/self-host-production.md](./docs/self-host-production.md#public-single-vm-deployment) で説明しています。デスクトップアプリでは
 **Existing instance**（既存のインスタンス）を選び、`https://` のアドレスを入力します。
-
-または [Railway にデプロイ](https://railway.com/new/template/rakazo-template)することもできます。[Railway セットアップガイド](./infra/railway/README.md)を参照してください。
 
 ## ローカル開発（ソースから実行）
 

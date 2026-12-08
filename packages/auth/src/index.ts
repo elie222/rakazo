@@ -6,12 +6,14 @@ import type {
   TransactionalEmailProvider,
 } from "@rakazo/adapter-kit";
 import {
+  AnalyticsVisitorId,
   EXACT_SIGN_IN_CALLBACK_URL,
   LAST_SIGN_IN_COOKIE,
   PartnerClickId,
   SignupAttribution,
 } from "@rakazo/contracts";
 import {
+  analyticsVisitorIdFromHeaders,
   displayName,
   emailAllowed,
   isMessagingEmail,
@@ -57,6 +59,7 @@ import {
   sessionForAuthHook,
   signedBearer,
 } from "./account-security.js";
+import { accountSwitching } from "./account-switching.js";
 import { API_KEY_RATE_LIMIT, apiKeyMethods, apiKeys, syncApiKeyRateLimit } from "./api-keys.js";
 import { createAppleClientSecretCache } from "./apple-client-secret.js";
 import { breachedPasswordCheck } from "./breached-password.js";
@@ -530,6 +533,7 @@ export function createAuth(prisma: PrismaClient, env: AuthEnv) {
       signedBearer,
       expo(),
       exactSignIn(),
+      accountSwitching(),
       accountSecurity(
         env.email,
         emailLocaleOf,
@@ -593,6 +597,7 @@ export function createAuth(prisma: PrismaClient, env: AuthEnv) {
           await addOAuthServerContext({
             signupAttribution: signupAttributionFromHeaders(ctx.headers),
             partnerClickId: partnerClickFromHeaders(ctx.headers),
+            analyticsVisitorId: analyticsVisitorIdFromHeaders(ctx.headers),
           });
         }
         if (
@@ -961,6 +966,15 @@ export function createAuth(prisma: PrismaClient, env: AuthEnv) {
               { name: "account_created", ...(attribution.success ? attribution.data : {}) },
               { id: user.id, at: user.createdAt },
             );
+            const callbackVisitor = AnalyticsVisitorId.safeParse(
+              ctx?.path === "/callback/:id"
+                ? (await getOAuthState())?.serverContext?.analyticsVisitorId
+                : undefined,
+            );
+            const analyticsVisitorId = callbackVisitor.success
+              ? callbackVisitor.data
+              : analyticsVisitorIdFromHeaders(ctx?.headers);
+            if (analyticsVisitorId) env.analytics?.aliasVisitor?.(user.id, analyticsVisitorId);
             await recordSecurityEvent({
               type: "auth.sign_up",
               userId: user.id,

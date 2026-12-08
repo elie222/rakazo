@@ -5,10 +5,11 @@ import { withResolvedArtifactVersion } from "../artifacts/artifact-versions.js";
 import type { PrismaClient } from "../database/client.js";
 import { createDb } from "../database/client.js";
 import { asSystem, runAsTenant } from "../database/row-security.js";
+import { isSpaceOwner } from "../spaces/space-members.js";
 import { appendEventInTransaction } from "../threads/events.js";
 import { createThreadMessageInTransaction } from "../threads/messages.js";
 import { commitBotUpdate } from "./bot-update.js";
-import { ensureMemberThread, isSpaceOwner } from "./member-threads.js";
+import { ensureMemberThread } from "./member-threads.js";
 
 // Needs DATABASE_URL as the runtime login and DATABASE_MIGRATION_URL as the owner, as
 // `pnpm test:integration` provides after `pnpm db:migrate`.
@@ -442,5 +443,34 @@ describePostgres("private member chats (PostgreSQL)", () => {
       db.event.findMany({ where: { threadId: bobThread, type: "bot.updated" } }),
     );
     expect(bobEvents.length).toBeGreaterThan(0);
+  });
+
+  it("refuses to switch who sees a bot's chats while a lesson is recording", async () => {
+    const thread = await ensureMemberThread(system, { spaceId, userId: alice, botId });
+    const lesson = await system.taughtSkill.create({
+      data: { spaceId, botId, userId: alice, goal: "File expenses", status: "recording" },
+    });
+    const switchMode = () =>
+      runAsTenant({ spaceId, userId: alice }, () =>
+        commitBotUpdate({
+          prisma: db,
+          notify: async () => {},
+          actor: { spaceId, userId: alice },
+          spaceId,
+          threadId: thread,
+          botId,
+          data: { conversationMode: "shared" },
+          emitBotUpdated: true,
+        }),
+      );
+
+    try {
+      await expect(switchMode()).rejects.toThrow("Stop teaching this bot");
+    } finally {
+      await system.taughtSkill.delete({ where: { id: lesson.id } });
+    }
+    expect(await system.bot.findUnique({ where: { id: botId } })).toMatchObject({
+      conversationMode: "private",
+    });
   });
 });

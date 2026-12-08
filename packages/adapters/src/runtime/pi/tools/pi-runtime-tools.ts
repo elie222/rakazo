@@ -366,7 +366,7 @@ function toAgentTool(
     viaUseTool = false,
   }: { deferred?: ConnectorTool[]; listed?: ConnectorTool[]; viaUseTool?: boolean } = {},
 ): AgentTool {
-  return {
+  const agentTool: AgentTool = {
     name: exposedName,
     label: tool.name,
     description: tool.description,
@@ -757,6 +757,26 @@ function toAgentTool(
         },
       ),
   };
+  // Pi runs a batch's calls at once; messages to the person still arrive in the order sent,
+  // and a question or takeover pauses the turn only once the messages before it are out.
+  const { execute } = agentTool;
+  if (tool.name === "ask_user" || tool.name === "request_takeover")
+    return {
+      ...agentTool,
+      execute: (...args) => (host.messageOrder ?? Promise.resolve()).then(() => execute(...args)),
+    };
+  if (tool.name !== "message_user") return agentTool;
+  return {
+    ...agentTool,
+    execute: (...args) => {
+      const result = (host.messageOrder ?? Promise.resolve()).then(() => execute(...args));
+      host.messageOrder = result.then(
+        () => undefined,
+        () => undefined,
+      );
+      return result;
+    },
+  };
 }
 
 function isAgentToolExecutionResult(result: unknown): result is AgentToolExecutionResult {
@@ -836,6 +856,8 @@ export interface ToolHost {
   modelResponses?: number;
   /** Connector tools find_tool found this turn, by id, for use_tool to run. */
   foundConnectorTools?: Map<string, string>;
+  /** The latest message_user call, which the next one waits for. */
+  messageOrder?: Promise<void>;
 }
 
 export function toolCallBudgetExceededMessage(limit: number) {

@@ -954,7 +954,7 @@ describe("send attachment count", () => {
       const deps = { prisma, maxAttachmentsPerMessage };
       const ids = Array.from({ length: count }, (_, i) => `artifact-${i}`);
       return target === "bot"
-        ? resolveSendAttachments(deps, actor, "bot-1", ids)
+        ? resolveSendAttachments(deps, actor, "bot-1", ids, null)
         : resolveGroupSendAttachments(deps, actor, "group-1", ["bot-1"], ids);
     };
     for (const limit of [undefined, 1, 8, 100]) {

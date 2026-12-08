@@ -1018,6 +1018,7 @@ model Space {
   actionApprovalRules         ActionApprovalRule[]
   actionAutoReviewPreferences ActionAutoReviewPreference[]
   memoryConfig                SpaceMemoryConfig?
+  policy                      SpacePolicy?
   secrets                     Secret[]
   chatGroups                  ChatGroup[]
   botSecrets                  BotSecret[]
@@ -1041,6 +1042,23 @@ model Space {
   @@map("spaces")
   messagingInstallations MessagingInstallation[]
   messagingInstallSessions MessagingInstallSession[]
+}
+
+/// Limits a Space's owners set for everyone in it. No row means none apply.
+model SpacePolicy {
+  spaceId           String   @id
+  space             Space    @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  /// Every bot in the Space runs this model; null leaves each bot its own.
+  modelProvider     String?
+  modelId           String?
+  membersCreateBots Boolean  @default(true)
+  /// When set, runs use only the tools in `allowedTools` and members connect nothing else.
+  restrictTools     Boolean  @default(false)
+  /// `app:<slug>`, `mcp:<server id>` or `capability:<install id>`.
+  allowedTools      String[] @default([])
+  updatedAt         DateTime @updatedAt
+
+  @@map("space_policies")
 }
 
 /// A space's data encryption key, wrapped by a master key. There is no foreign key:
@@ -1973,6 +1991,7 @@ model Routine {
   /// Runs as a turn in its chat, with the whole conversation, waiting while the bot is busy there.
   /// Otherwise it runs on time alongside other work, with its recent results and the chat's last messages.
   inChat         Boolean   @default(false)
+  rememberItems  Boolean   @default(false)
   /// While set, a run may use the owner's own computer if its prompt hashes to this (see
   /// routineRunUsesOwnerComputer). Only the owner sets it, in the app. A database trigger clears it
   /// when the prompt, owner or bot changes, or it starts running in its chat or watching, and
@@ -2004,12 +2023,33 @@ model Routine {
   createdAt      DateTime  @default(now())
   updatedAt      DateTime  @updatedAt
   runs           Run[]
+  items          RoutineItem[]
 
   @@index([active, nextRunAt])
   @@index([spaceId, botId])
   @@index([spaceId, botId, memberUserId])
   // routines_ends_at_idx (routines with an end) is raw SQL: Prisma cannot express partial indexes.
   @@map("routines")
+}
+
+enum RoutineItemDecision {
+  reported
+  skipped
+}
+
+model RoutineItem {
+  id        String              @id
+  routineId String
+  routine   Routine             @relation(fields: [routineId], references: [id], onDelete: Cascade)
+  spaceId   String
+  userId    String
+  itemKey   String
+  decision  RoutineItemDecision
+  decidedAt DateTime
+
+  @@index([routineId, decidedAt(sort: Desc), id])
+  @@index([decidedAt, id])
+  @@map("routine_items")
 }
 
 /// A bot's inbound email name. The row outlives its bot, so a name is never handed out twice.
@@ -2888,13 +2928,16 @@ model MessagingIdentity {
   id                   String    @id @default(cuid())
   provider             String
   address              String
+  /// The sender's name as their chat app last reported it, shown in place of a raw address.
+  displayName          String?
   dmThreadId           String?
   installationId       String?
   installation         MessagingInstallation? @relation(fields: [installationId], references: [id], onDelete: Cascade)
   userId               String
   spaceId              String
   space                Space     @relation(fields: [spaceId], references: [id], onDelete: Cascade)
-  botId                String    @unique
+  /// One per bot, its owner's; a private bot keeps one per member, reaching their own chat.
+  botId                String
   verifiedAt           DateTime?
   lastInboundAt        DateTime?
   outboundSinceInbound Int       @default(0)
@@ -2905,6 +2948,7 @@ model MessagingIdentity {
   updatedAt            DateTime  @updatedAt
 
   @@unique([provider, address])
+  @@unique([botId, userId])
   @@index([userId])
   @@index([installationId])
   @@map("messaging_identities")
@@ -2955,27 +2999,53 @@ model MessagingLinkCode {
 }
 
 model MessagingOutbound {
-  id              String   @id @default(cuid())
-  idempotencyKey  String   @unique
-  kind            String
-  identityId      String?
-  threadId        String?
-  body            String
+  id                String    @id @default(cuid())
+  idempotencyKey    String    @unique
+  kind              String
+  identityId        String?
+  threadId          String?
+  body              String
   /// pending, retry (its backup job retries it), sent or failed. Sent with no providerHandle: in flight.
-  status          String   @default("pending")
-  providerHandle  String?
+  status            String    @default("pending")
+  /// Messaging provider owning this send (sendblue, linq, linq-whatsapp, …); scopes receipt correlation.
+  provider          String?
+  providerHandle    String?
+  /// API acceptance ("accepted") tracked separately from signed handset delivery ("sent", "delivered", "read", "failed").
+  deliveryStatus    String?
+  /// Actual transport reported by the provider for this send (iMessage, RCS, SMS, …).
+  deliveryTransport String?
+  /// Machine-readable error code from a signed delivery failure; never prose or message content.
+  deliveryErrorCode String?
+  deliveredAt       DateTime?
   /// Set while this release's claim is in flight. A stale claim without it is the previous
   /// release's, which may well have gone out, so it is never sent again.
-  claimedAt       DateTime?
-  sourceMessageId String?
-  createdAt       DateTime @default(now())
-  updatedAt       DateTime @updatedAt
+  claimedAt         DateTime?
+  sourceMessageId   String?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
 
   @@index([identityId, createdAt])
   @@index([threadId, createdAt])
   @@index([claimedAt])
   @@index([status, updatedAt])
+  @@index([provider, providerHandle])
   @@map("messaging_outbound")
+}
+
+/// Signed delivery status callbacks that arrived before the send response persisted providerHandle.
+model MessagingDeliveryReceipt {
+  id         String   @id @default(cuid())
+  provider   String
+  handle     String
+  status     String
+  transport  String?
+  errorCode  String?
+  occurredAt DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@unique([provider, handle])
+  @@index([updatedAt])
+  @@map("messaging_delivery_receipts")
 }
 
 model AgentConnection {

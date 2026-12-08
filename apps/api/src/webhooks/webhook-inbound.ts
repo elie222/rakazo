@@ -412,11 +412,27 @@ export async function deliverWebhookEvent(
         : input.claim;
     return deps.events.sendUserMessage({ ...message, threadId, ...(claim ? { claim } : {}) });
   };
+  // A retry after a mode switch reaches the owner's other chat, where its nonce is new.
+  if (input.idempotencyKey && deps.prisma) {
+    const landed = await deps.prisma.message.findFirst({
+      where: {
+        clientNonce: inboundDeliveryClientNonce(input.source, owner.botId, input.idempotencyKey),
+        NOT: { threadId: target.threadId },
+        thread: {
+          OR: [{ botId: owner.botId }, { memberBotId: owner.botId, memberUserId: owner.userId }],
+        },
+      },
+      select: { id: true },
+    });
+    if (landed) return { ok: true as const, ignored: true as const };
+  }
   // A mode switch committed after the target was read moves the owner's chat: deliver once more
   // to where it is now, and fail if it moved again so the sender retries.
   const sent = await send(target.threadId, target.memberUserId).catch(async (error: unknown) => {
     const movedError = error instanceof OwnerChatMovedError || error instanceof ChatMovedError;
     if (!movedError || !deps.prisma) throw error;
+    // Files were stored for the old chat's audience, so they never follow it to another chat.
+    if (input.attachmentBlocks?.length) throw error;
     const moved = await linkedChatThread(deps.prisma, owner);
     if (!moved || moved.id === target.threadId) throw error;
     return send(moved.id, moved.memberUserId);

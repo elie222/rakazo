@@ -57,6 +57,7 @@ import { ComposerError } from "./composer-error";
 import { ComposerChip, ComposerMentionHighlights } from "./composer-mentions";
 import {
   ComposerActions,
+  composerGrid,
   MentionPicker,
   PendingAttachmentChips,
   SlashPicker,
@@ -354,6 +355,7 @@ const ComposerBody = memo(function Composer({
     composerFieldRef,
     expanded,
   } = useComposerLayout(draft, selectedSkill !== null);
+  const grid = composerGrid(expanded, docked, Boolean(modelPicker));
   // Cmd/Ctrl+D in the message field dictates hands-free, like a keyboard press on the mic button,
   // and sends once pressed again. The field hides while recording, so the key is heard window-wide.
   const dictateKey = useRef({ talk, available: false });
@@ -649,7 +651,7 @@ const ComposerBody = memo(function Composer({
     <fieldset
       ref={setFieldset}
       aria-label={t`Message composer`}
-      className={`relative z-30 m-0 min-w-0 border-0 ${docked ? "p-0" : "px-3 pb-4 pt-0 md:px-[max(1.5rem,calc((100%_-_60rem)/2))] md:pb-6"} [&>*]:pointer-events-auto ${fileDragActive ? "pointer-events-auto" : "pointer-events-none"}`}
+      className={`@container/composer relative z-30 m-0 min-w-0 border-0 ${docked ? "p-0" : "px-3 pb-4 pt-0 md:px-[max(1.5rem,calc((100%_-_60rem)/2))] md:pb-6"} [&>*]:pointer-events-auto ${fileDragActive ? "pointer-events-auto" : "pointer-events-none"}`}
     >
       {fileDropOverlay}
       <div role="status" data-testid="composer-announcement" className="sr-only">
@@ -750,15 +752,9 @@ const ComposerBody = memo(function Composer({
           event.preventDefault();
           textareaRef.current?.focus({ preventScroll: true });
         }}
-        className={`grid grid-cols-[auto_minmax(0,1fr)_auto] content-end items-center rounded-[26px] border border-border pe-2.5 ps-3 transition-colors focus-within:border-input [&_button:disabled]:pointer-events-auto ${
+        className={`grid content-end items-center rounded-[26px] border border-border pe-2.5 ps-3 transition-colors data-[expanded=true]:rounded-[18px] focus-within:border-input [&_button:disabled]:pointer-events-auto ${
           docked ? "bg-card" : "bg-background dark:bg-card"
-        } ${
-          expanded
-            ? "gap-x-2 gap-y-2 pb-[9px] pt-3"
-            : docked
-              ? "gap-x-3 py-[5px] ps-2 pe-2"
-              : "gap-x-3.5 py-[9px]"
-        }`}
+        } ${grid.bar}`}
       >
         <input
           ref={fileInputRef}
@@ -776,7 +772,7 @@ const ComposerBody = memo(function Composer({
           disabled={disabled}
           onClick={() => fileInputRef.current?.click()}
           className={`col-start-1 shrink-0 rounded-full border border-border bg-muted text-muted-foreground transition-colors hover:bg-accent hover:text-foreground ${
-            expanded ? "row-start-2" : ""
+            grid.secondRow
           }`}
         >
           <Plus size={16} strokeWidth={2} />
@@ -784,9 +780,7 @@ const ComposerBody = memo(function Composer({
         <div
           ref={composerFieldRef}
           data-testid="composer-field"
-          className={`flex min-w-0 flex-wrap items-end gap-1.5 ${
-            expanded ? "col-span-3 row-start-1 px-1.5" : "col-start-2"
-          }`}
+          className={`flex min-w-0 flex-wrap items-end gap-1.5 ${grid.field}`}
         >
           {selectedSkill ? (
             <ComposerChip
@@ -800,7 +794,7 @@ const ComposerBody = memo(function Composer({
             />
           ) : null}
           <HoldToTalkStrip talk={talk} />
-          <div className="relative min-w-[8rem] flex-1" hidden={talk.recording !== null}>
+          <div className="relative min-w-[min(8rem,100%)] flex-1" hidden={talk.recording !== null}>
             <textarea
               ref={textareaRef}
               onScroll={onTextareaScroll}
@@ -950,7 +944,7 @@ const ComposerBody = memo(function Composer({
         </div>
         <ComposerActions
           actionsRef={composerActionsRef}
-          expanded={expanded}
+          secondRow={grid.secondRow}
           talk={talk}
           running={running}
           showTalk={Boolean(phoneCallsEnabled) && draft.trim().length === 0}

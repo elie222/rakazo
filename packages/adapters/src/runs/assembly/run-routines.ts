@@ -17,6 +17,8 @@ import {
 import type { Prisma } from "@rakazo/db";
 import {
   accountDeactivated,
+  assertBotChatOpen,
+  isPrivateBot,
   isUniqueViolation,
   SpaceDeletionInProgressError,
   spaceTakesWork,
@@ -142,6 +144,14 @@ function nextScheduledRunAt(
     : nextRoutineRunDateAcross(routine.crons, scheduledAt, new Date(Date.now()), routine.timezone);
 }
 
+async function isMemberChat(deps: ExecutorDeps, threadId: string): Promise<boolean> {
+  const thread = await deps.prisma.thread.findUnique({
+    where: { id: threadId },
+    select: { memberUserId: true },
+  });
+  return Boolean(thread?.memberUserId);
+}
+
 export async function wakeRoutine(deps: ExecutorDeps, routineId: string, scheduledFor: string) {
   const scheduledAt = new Date(scheduledFor);
   if (!Number.isFinite(scheduledAt.getTime())) return;
@@ -203,7 +213,12 @@ export async function wakeRoutine(deps: ExecutorDeps, routineId: string, schedul
       : await tickRoutineWatch(
           { ...deps, commandRefusal: protectedComputerLifecycleRefusal },
           routine,
-          { threadId: thread.id, botId: bot.id },
+          {
+            threadId: thread.id,
+            botId: bot.id,
+            // A private bot's shared computer is off for every chat, its groups' included.
+            privateChat: isPrivateBot(bot) || (await isMemberChat(deps, thread.id)),
+          },
           scheduledAt,
         );
   if (watchTick && !watchTick.run) return;
@@ -286,6 +301,8 @@ export async function wakeRoutine(deps: ExecutorDeps, routineId: string, schedul
         where: {
           routineId: routine.id,
           userId: routine.userId,
+          // A tick waiting in a chat a mode switch hid can't be answered, so it holds no timer.
+          threadId: thread.id,
           trigger: "routine",
           status: { in: [...ACTIVE_RUN_STATUSES] },
           clientNonce: { startsWith: routineTimerNonce(routine.id, "") },
@@ -310,6 +327,8 @@ export async function wakeRoutine(deps: ExecutorDeps, routineId: string, schedul
         status: "queued",
       },
     });
+    // The bot may have switched chats since its home chat was read; the retried wakeup reads it again.
+    await assertBotChatOpen(tx, thread.id);
     const run = await tx.run.create({
       data: {
         spaceId: routine.spaceId,
