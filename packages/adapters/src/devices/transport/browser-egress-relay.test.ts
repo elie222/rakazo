@@ -61,14 +61,37 @@ const token = () => browserEgressTickets(secret).sign({ ...grant, hosts: [...gra
 
 afterEach(() => vi.useRealTimers());
 
-it.each(["revocation", "unverified expiry"])(
-  "bridges the selected desktop and closes on %s",
-  async (reason) => {
+it.each([
+  { reason: "revocation", notify: true, pending: false, leaseMs: 300_000, advanceMs: 0 },
+  {
+    reason: "revocation without notification",
+    notify: false,
+    pending: false,
+    leaseMs: 300_000,
+    advanceMs: 50_000,
+  },
+  {
+    reason: "unverified consent expiry",
+    notify: false,
+    pending: true,
+    leaseMs: 300_000,
+    advanceMs: 60_000,
+  },
+  {
+    reason: "unverified lease expiry",
+    notify: true,
+    pending: true,
+    leaseMs: 10_000,
+    advanceMs: 10_000,
+  },
+])(
+  "bridges the selected desktop and closes on $reason",
+  async ({ notify, pending, leaseMs, advanceMs }) => {
     vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
     let allowed = true;
     const renewal = deferred<number | null>();
     let changed: (() => void) | undefined;
-    const expiry = Date.now() + 10_000;
+    const expiry = Date.now() + leaseMs;
     const joinServer = await listen({
       request() {
         throw new Error("Unexpected local control request");
@@ -99,8 +122,7 @@ it.each(["revocation", "unverified expiry"])(
         },
       },
       {
-        authorize: async () =>
-          allowed ? expiry : reason === "revocation" ? null : renewal.promise,
+        authorize: async () => (allowed ? expiry : pending ? renewal.promise : null),
         async followChanges(_grant, check) {
           changed = check;
         },
@@ -119,8 +141,8 @@ it.each(["revocation", "unverified expiry"])(
       expect((await received)[0]).toEqual(Buffer.from("opaque browser data"));
       const closed = once(browser, "close");
       allowed = false;
-      changed?.();
-      if (reason === "unverified expiry") await vi.advanceTimersByTimeAsync(10_000);
+      if (notify) changed?.();
+      if (advanceMs) await vi.advanceTimersByTimeAsync(advanceMs);
       await closed;
     } finally {
       renewal.resolve(null);

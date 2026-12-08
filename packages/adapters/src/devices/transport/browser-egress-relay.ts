@@ -19,6 +19,7 @@ import {
 } from "./browser-egress-ticket.js";
 
 const MAX_FRAME_BYTES = 128 * 1024;
+const AUTHORIZATION_MAX_AGE_MS = 60_000;
 const LEASE_RECHECK_MARGIN_MS = 10_000;
 const LEASE_RECHECK_MIN_DELAY_MS = 1_000;
 const TUNNELS_PER_RUN = 32;
@@ -154,7 +155,7 @@ export function createBrowserEgressRelay(deps: {
     let peer: WebSocket | undefined;
     let joined = false;
     let authorizedUntil = 0;
-    let leaseTimer: ReturnType<typeof setTimeout> | undefined;
+    let authorizationTimer: ReturnType<typeof setTimeout> | undefined;
     let recheckTimer: ReturnType<typeof setTimeout> | undefined;
     let checking = false;
     let changedDuringCheck = false;
@@ -165,13 +166,13 @@ export function createBrowserEgressRelay(deps: {
       controller.abort();
     }
 
-    function schedule(lease: number) {
-      authorizedUntil = lease;
-      clearTimeout(leaseTimer);
+    function schedule(lease: number, checkedAt: number) {
+      authorizedUntil = Math.min(lease, checkedAt + AUTHORIZATION_MAX_AGE_MS);
+      clearTimeout(authorizationTimer);
       clearTimeout(recheckTimer);
-      const remaining = lease - Date.now();
-      leaseTimer = setTimeout(() => controller.abort(), remaining);
-      leaseTimer.unref();
+      const remaining = authorizedUntil - Date.now();
+      authorizationTimer = setTimeout(() => controller.abort(), remaining);
+      authorizationTimer.unref();
       recheckTimer = setTimeout(
         recheck,
         Math.max(LEASE_RECHECK_MIN_DELAY_MS, remaining - LEASE_RECHECK_MARGIN_MS),
@@ -186,6 +187,7 @@ export function createBrowserEgressRelay(deps: {
         return;
       }
       checking = true;
+      const checkedAt = Date.now();
       void deps.authorize(grant, host).then(
         (lease) => {
           checking = false;
@@ -196,7 +198,7 @@ export function createBrowserEgressRelay(deps: {
             changedDuringCheck = false;
             recheck();
           } else {
-            schedule(lease);
+            schedule(lease, checkedAt);
           }
         },
         () => fail("reauthorization"),
@@ -205,10 +207,11 @@ export function createBrowserEgressRelay(deps: {
     const setup = deadlineSignal(BROWSER_EGRESS_SETUP_MS, signal);
     let stage = "authorization";
     try {
+      const checkedAt = Date.now();
       const lease = await withAbort(deps.authorize(grant, host), setup);
       if (!lease || lease <= Date.now()) return refuse(upgrade.socket, "403 Forbidden");
       signal.throwIfAborted();
-      schedule(lease);
+      schedule(lease, checkedAt);
       void deps.followChanges?.(grant, recheck, signal).catch(() => fail("approval updates"));
       stage = "desktop connection";
       const ready = new Promise<WebSocket>((resolve) => {
@@ -264,7 +267,7 @@ export function createBrowserEgressRelay(deps: {
       throw error;
     } finally {
       controller.abort();
-      clearTimeout(leaseTimer);
+      clearTimeout(authorizationTimer);
       clearTimeout(recheckTimer);
       invites.delete(id);
       peer?.terminate();

@@ -418,12 +418,15 @@ function browserEgressPath(screenId: string) {
   return `/tmp/rakazo/browser-egress-${browserKeyForScreen(screenId)}`;
 }
 
-function clearBrowserEgressCommand(screenId: string) {
+function clearBrowserEgressCommand(screenId: string, keepLease = false) {
   const file = shellQuote(browserEgressPath(screenId));
   return [
     `if [ -f ${file} ]; then`,
     `  egress_pid=$(sed -n '2p' ${file})`,
-    `  rm -f -- ${file}`,
+    // Chromium caches the PAC. Keep its lease until Chromium is confirmed stopped.
+    keepLease
+      ? `  egress_lease=$(sed -n '1p' ${file}); printf '%s\\n' "$egress_lease" >${file}`
+      : `  rm -f -- ${file}`,
     '  case "$egress_pid" in ""|*[!0-9]*) ;;',
     '    *) if grep -zFxq /usr/local/bin/rakazo-browser-egress "/proc/$egress_pid/cmdline" 2>/dev/null; then kill "$egress_pid" 2>/dev/null || true; fi ;;',
     "  esac",
@@ -1054,8 +1057,9 @@ export function configureBrowserEgressCommand(
     "flock -u 9; exec 9>&-",
     "command -v rakazo-browser >/dev/null && command -v rakazo-browser-egress >/dev/null || exit 78",
     'if [[ -v RAKAZO_BROWSER_PROXY_PAC_URL && -n "$RAKAZO_BROWSER_PROXY_PAC_URL" ]]; then exit 78; fi',
+    clearBrowserEgressCommand(screenId, true),
     stopBrowserCommand(screenId, env),
-    clearBrowserEgressCommand(screenId),
+    `rm -f -- ${marker}`,
     `exec rakazo-browser-egress ${marker}`,
   ].join("\n");
 }
@@ -1085,6 +1089,7 @@ export function managedDesktopCommand(
   env: DesktopEnvironment,
   viewToken: string,
 ) {
+  const marker = shellQuote(browserEgressPath(screenId));
   return [
     ...registryLockCommand(screenId),
     ...acceptLeaseCommand(leaseId, false, readBrowserEgressLease(screenId)),
@@ -1117,9 +1122,10 @@ print(index)
     "flock -u 9; exec 9>&-",
     ...(leaseId
       ? [
-          `if [ "$(${readBrowserEgressLease(screenId)} 2>/dev/null || true)" != "$incoming" ] && [ -f ${shellQuote(browserEgressPath(screenId))} ]; then`,
+          `if [ -f ${marker} ] && { [ "$(${readBrowserEgressLease(screenId)})" != "$incoming" ] || [ -z "$(sed -n '2p' ${marker})" ]; }; then`,
+          clearBrowserEgressCommand(screenId, true),
           stopBrowserCommand(screenId, env),
-          clearBrowserEgressCommand(screenId),
+          `rm -f -- ${marker}`,
           "fi",
         ]
       : []),
@@ -1163,6 +1169,7 @@ export function releaseDesktopCommand(
     ...acceptLeaseCommand(leaseId, true),
     'index=$(sed -n "1p" "$slot")',
     "flock -u 9; exec 9>&-",
+    clearBrowserEgressCommand(screenId, true),
     `bash -eu -c ${shellQuote(renderStopExtraScreenCommand(undefined, screenId, env))} desktop "$index"`,
     clearBrowserEgressCommand(screenId),
     // Chromium has stopped. Publish that before clearing the slot so a later

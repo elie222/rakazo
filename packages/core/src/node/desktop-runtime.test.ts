@@ -141,15 +141,15 @@ describe("shared Linux desktop lifecycle", () => {
     expect(f.ensure("a", "old:1").status).toBe(0);
     const name = readdirSync(f.root).find((entry) => entry.endsWith(".slot"))!;
     const marker = path.join(f.root, `browser-egress-${name.slice(0, -5)}`);
-    writeFileSync(marker, "new:2\n");
+    writeFileSync(marker, "new:2\n0\n");
 
     expect(f.ensure("a", "old:1").status).toBe(75);
     expect(f.release("a", "old:1").status).toBe(75);
     const viewer = managedDesktopCommand("a", undefined, env, "view-a");
     expect(f.run(viewer).status).toBe(0);
-    expect(readFileSync(marker, "utf8")).toBe("new:2\n");
+    expect(readFileSync(marker, "utf8")).toBe("new:2\n0\n");
     expect(f.ensure("a", "new:2").status).toBe(0);
-    expect(readFileSync(marker, "utf8")).toBe("new:2\n");
+    expect(readFileSync(marker, "utf8")).toBe("new:2\n0\n");
     expect(f.release("a", "new:2").status).toBe(0);
     expect(existsSync(marker)).toBe(false);
   });
@@ -163,6 +163,23 @@ describe("shared Linux desktop lifecycle", () => {
     expect(f.release("a", "new:2").status).toBe(75);
     expect(existsSync(marker)).toBe(false);
     expect(readFileSync(path.join(f.root, name), "utf8").split("\n")[1]).toBe("old:1");
+  });
+  it("clears the proxy and retains the screen slot when teardown fails", () => {
+    const f = fixture();
+    expect(f.ensure("a").status).toBe(0);
+    const name = readdirSync(f.root).find((entry) => entry.endsWith(".slot"))!;
+    const marker = path.join(f.root, `browser-egress-${name.slice(0, -5)}`);
+    writeFileSync(marker, "run:1\n0\nhttps://example.com/proxy.pac\n");
+
+    const result = f.release("a", "run:1", true);
+
+    expect(result.status).toBe(1);
+    expect(result.stdout).not.toContain("RAKAZO_DESKTOP_RELEASED=");
+    expect(readFileSync(marker, "utf8")).toBe("run:1\n");
+    expect(readFileSync(path.join(f.root, name), "utf8").split("\n")[1]).toBe("run:1");
+
+    expect(f.ensure("a").status).toBe(0);
+    expect(existsSync(marker)).toBe(false);
   });
   it("runs work on the matching assignment without changing its lease and preserves stdin", () => {
     const f = fixture();
