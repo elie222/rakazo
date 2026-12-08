@@ -9,6 +9,7 @@ import { setSessionCookie } from "better-auth/cookies";
 /** Stored hashed (see `verification.storeIdentifier`), so the table never holds a usable code. */
 export const PHONE_PAIRING_CODE_PREFIX = "phone-pairing-";
 export const PAIRED_PHONE_USER_AGENT_PREFIX = "Rakazo Paired Phone: ";
+const REVOKED_AT_PREFIX = "phone-pairing-revoked-at:";
 
 /** Short-lived: enough to scan a QR code or paste the link, short enough to limit exposure. */
 export const PHONE_PAIRING_CODE_TTL_MS = 5 * 60_000;
@@ -17,6 +18,7 @@ interface StoredPairingPayload {
   kind: "phone-pairing";
   userId: string;
   issuedBySessionId: string;
+  issuedAt: number;
 }
 
 /** Strips control characters and bounds length so a device name is safe in session metadata and UI. */
@@ -49,15 +51,23 @@ const invalidPairingCode = () =>
 /**
  * Authenticated, single-use, revocable phone pairing for Rakazo servers (including desktop
  * `This computer` hosts). Pairing codes are hashed at rest, expire in 5 minutes, are consumed
- * atomically on exchange, and only issue a session for the existing signed-in account — never
- * creating a new account or bypassing signup restrictions.
+ * atomically on exchange, require the issuing desktop session to remain active, and only issue
+ * a session for the existing signed-in account.
  */
-export function phonePairing(
-  prisma: PrismaClient,
-  options?: {
-    onSessionsRevoked?: (userId: string, sessionIds: string[]) => Promise<void>;
-  },
-): BetterAuthPlugin {
+export function phonePairing(prisma: PrismaClient): BetterAuthPlugin {
+  const revokedAtIdentifier = (userId: string) => `${REVOKED_AT_PREFIX}${userId}`;
+
+  async function wasRevokedSince(
+    findVerification: (identifier: string) => Promise<{ value: string; expiresAt: Date } | null>,
+    userId: string,
+    issuedAt: number,
+  ): Promise<boolean> {
+    const marker = await findVerification(revokedAtIdentifier(userId));
+    if (!marker || marker.expiresAt.getTime() <= Date.now()) return false;
+    const revokedAt = Number(marker.value);
+    return Number.isFinite(revokedAt) && revokedAt >= issuedAt;
+  }
+
   return {
     id: "phone-pairing",
     endpoints: {
@@ -75,11 +85,13 @@ export function phonePairing(
             });
           }
           const code = randomBytes(32).toString("base64url");
-          const expiresAt = new Date(Date.now() + PHONE_PAIRING_CODE_TTL_MS);
+          const now = Date.now();
+          const expiresAt = new Date(now + PHONE_PAIRING_CODE_TTL_MS);
           const payload: StoredPairingPayload = {
             kind: "phone-pairing",
             userId: current.user.id,
             issuedBySessionId: current.session.id,
+            issuedAt: now,
           };
           await ctx.context.internalAdapter.createVerificationValue({
             identifier: `${PHONE_PAIRING_CODE_PREFIX}${code}`,
@@ -125,8 +137,28 @@ export function phonePairing(
             !payload ||
             payload.kind !== "phone-pairing" ||
             typeof payload.userId !== "string" ||
-            !payload.userId
+            !payload.userId ||
+            typeof payload.issuedBySessionId !== "string" ||
+            !payload.issuedBySessionId ||
+            typeof payload.issuedAt !== "number"
           ) {
+            throw invalidPairingCode();
+          }
+          const findVerification = (id: string) =>
+            ctx.context.internalAdapter.findVerificationValue(id);
+          if (await wasRevokedSince(findVerification, payload.userId, payload.issuedAt)) {
+            throw invalidPairingCode();
+          }
+          // The issuing desktop session must still be active; logout or password reset invalidates codes.
+          const issuingSession = await prisma.session.findFirst({
+            where: {
+              id: payload.issuedBySessionId,
+              userId: payload.userId,
+              expiresAt: { gt: new Date() },
+            },
+            select: { id: true },
+          });
+          if (!issuingSession) {
             throw invalidPairingCode();
           }
           const user = await prisma.user.findUnique({
@@ -148,6 +180,11 @@ export function phonePairing(
           const session = await ctx.context.internalAdapter.createSession(user.id, false, {
             userAgent: formatPairedPhoneUserAgent(deviceName),
           });
+          // Re-check revocation after creating the session so a concurrent revoke-all never leaks a live session.
+          if (await wasRevokedSince(findVerification, payload.userId, payload.issuedAt)) {
+            await ctx.context.internalAdapter.deleteSession(session.token);
+            throw invalidPairingCode();
+          }
           await setSessionCookie(ctx, { session, user });
           return ctx.json({
             user: { id: user.id, email: user.email, name: user.name },
@@ -195,18 +232,21 @@ export function phonePairing(
             all?: unknown;
           };
           if (all === true) {
+            // Record revocation timestamp first so any concurrent in-flight exchange is rejected.
+            await ctx.context.internalAdapter.createVerificationValue({
+              identifier: revokedAtIdentifier(userId),
+              value: String(Date.now()),
+              expiresAt: new Date(Date.now() + PHONE_PAIRING_CODE_TTL_MS),
+            });
             const targets = await prisma.session.findMany({
               where: {
                 userId,
                 userAgent: { startsWith: PAIRED_PHONE_USER_AGENT_PREFIX },
               },
-              select: { id: true },
+              select: { id: true, token: true },
             });
-            const ids = targets.map((row) => row.id);
-            if (ids.length > 0) {
-              await prisma.session.deleteMany({
-                where: { id: { in: ids }, userId },
-              });
+            if (targets.length > 0) {
+              await ctx.context.internalAdapter.deleteSessions(targets.map((row) => row.token));
             }
             // Cancel any unconsumed pairing codes issued by this user so they cannot be exchanged later.
             await prisma.verification.deleteMany({
@@ -216,10 +256,7 @@ export function phonePairing(
                 },
               },
             });
-            if (ids.length > 0) {
-              await options?.onSessionsRevoked?.(userId, ids);
-            }
-            return ctx.json({ revoked: ids.length });
+            return ctx.json({ revoked: targets.length });
           }
           if (typeof sessionId !== "string" || !sessionId) {
             throw new APIError("BAD_REQUEST", {
@@ -227,17 +264,19 @@ export function phonePairing(
               code: "INVALID_SESSION_ID",
             });
           }
-          const deleted = await prisma.session.deleteMany({
+          const target = await prisma.session.findFirst({
             where: {
               id: sessionId,
               userId,
               userAgent: { startsWith: PAIRED_PHONE_USER_AGENT_PREFIX },
             },
+            select: { id: true, token: true },
           });
-          if (deleted.count > 0) {
-            await options?.onSessionsRevoked?.(userId, [sessionId]);
+          if (!target) {
+            return ctx.json({ revoked: 0 });
           }
-          return ctx.json({ revoked: deleted.count });
+          await ctx.context.internalAdapter.deleteSession(target.token);
+          return ctx.json({ revoked: 1 });
         },
       ),
     },

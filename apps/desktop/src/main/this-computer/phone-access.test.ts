@@ -59,6 +59,13 @@ describe("desktop phone access config", () => {
       allowedHosts: [],
     });
 
+    // Without a detected private LAN IP, LAN mode stays loopback-only.
+    expect(phoneAccessStackEnv({ mode: "lan" }, "http://127.0.0.1:45173", null)).toEqual({
+      webBind: "127.0.0.1",
+      extraAuthOrigins: [],
+      allowedHosts: [],
+    });
+
     expect(
       phoneAccessStackEnv(
         { mode: "https", origin: "https://mac-mini.tail1234.ts.net" },

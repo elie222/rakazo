@@ -78,6 +78,7 @@ describe("mobile phone pairing", () => {
     const exchange = requests.find((r) => r.url.endsWith("/api/auth/phone-pairing/exchange"));
     expect(exchange?.init?.method).toBe("POST");
     expect(exchange?.init?.credentials).toBe("omit");
+    expect(exchange?.init?.redirect).toBe("error");
     expect(exchange?.init?.headers).toMatchObject({ origin: "rakazo://" });
     expect(JSON.parse(String(exchange?.init?.body))).toEqual({
       code: VALID_CODE,

@@ -189,7 +189,12 @@ function isUnusedEmailCodePath(path: string, body: { type?: unknown } | undefine
 export const CLIENT_IP_HEADER = "x-rakazo-client-ip";
 
 /** Routes that end sessions other than the caller's own sign-out. Recorded per deleted session. */
-const REVOCATION_PATHS = new Set(["/revoke-session", "/revoke-sessions", "/revoke-other-sessions"]);
+const REVOCATION_PATHS = new Set([
+  "/revoke-session",
+  "/revoke-sessions",
+  "/revoke-other-sessions",
+  "/phone-pairing/revoke",
+]);
 
 /**
  * Whether a successful request ends every other sign-in, as someone does after losing a device.
@@ -537,11 +542,7 @@ export function createAuth(prisma: PrismaClient, env: AuthEnv) {
       signedBearer,
       expo(),
       exactSignIn(),
-      phonePairing(prisma, {
-        onSessionsRevoked: async (userId, sessionIds) => {
-          await allThenThrow(sessionIds.map((id) => env.afterDeleteSession?.({ id, userId })));
-        },
-      }),
+      phonePairing(prisma),
       accountSwitching(),
       accountSecurity(
         env.email,

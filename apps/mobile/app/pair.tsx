@@ -41,16 +41,19 @@ export default function PairScreen() {
   const [pastedLink, setPastedLink] = useState("");
   const [error, setError] = useState<string | null>(null);
   const active = useRef(true);
+  const pairingAbort = useRef<AbortController | null>(null);
 
   useEffect(() => {
     return () => {
       active.current = false;
+      pairingAbort.current?.abort();
     };
   }, []);
 
   function close() {
     if (!active.current) return;
     active.current = false;
+    pairingAbort.current?.abort();
     if (router.canGoBack()) router.back();
     else router.replace("/sign-in");
   }
@@ -81,11 +84,18 @@ export default function PairScreen() {
         return false;
       }
       if (!active.current) return false;
-      await pairWithDesktopServer({
-        server: target.server,
-        code: target.code,
-        deviceName: defaultPhoneDeviceName(),
-      });
+      const controller = new AbortController();
+      pairingAbort.current = controller;
+      try {
+        await pairWithDesktopServer({
+          server: target.server,
+          code: target.code,
+          deviceName: defaultPhoneDeviceName(),
+          signal: controller.signal,
+        });
+      } finally {
+        if (pairingAbort.current === controller) pairingAbort.current = null;
+      }
       return true;
     },
     onSaved: (connected) => {

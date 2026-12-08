@@ -146,11 +146,11 @@ export function phoneAccessStackEnv(
   localWebUrl: string,
   lanIp: string | null,
 ): PhoneAccessStackEnv {
-  if (config.mode === "lan") {
+  if (config.mode === "lan" && lanIp) {
     const port = portOf(localWebUrl);
     return {
       webBind: "0.0.0.0",
-      extraAuthOrigins: lanIp ? [`http://${lanIp}:${port}`] : [],
+      extraAuthOrigins: [`http://${lanIp}:${port}`],
       allowedHosts: [],
     };
   }
@@ -261,7 +261,7 @@ export function registerPhoneAccessIpc(stackDir: string) {
     if (started.phase !== "ready") {
       await bestEffort(
         "restore previous phone access config",
-        writePhoneAccessConfig(stackDir, previous),
+        writePhoneAccessConfig(stackDir, previous).then(() => desktop.localStack.start()),
       );
       throw new Error(started.message ?? "Could not restart the local server.");
     }

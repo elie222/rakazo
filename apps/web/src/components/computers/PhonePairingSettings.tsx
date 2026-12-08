@@ -19,7 +19,7 @@ import {
   toast,
   useCopyText,
 } from "@rakazo/ui-web";
-import { queryOptions, useQuery } from "@tanstack/react-query";
+import { queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Copy, QrCode as QrCodeIcon, Smartphone, Trash2 } from "lucide-react";
 import { useState } from "react";
 import {
@@ -64,6 +64,7 @@ export function useDesktopPhoneAccess() {
 
 export function PhonePairingSettings() {
   const { t } = useLingui();
+  const queryClient = useQueryClient();
   const userId = useQueryUserId();
   const bridge = desktopBridge()?.phoneAccess;
   const accessQuery = phoneAccessQuery(userId);
@@ -101,6 +102,9 @@ export function PhonePairingSettings() {
     stale: [accessQuery.queryKey, phonesQuery.queryKey],
     onSaved: () => {
       toast.success(t`Saved`);
+    },
+    onFailed: () => {
+      setSelectedMode(null);
     },
     failed: t`Could not update phone access`,
   });
@@ -158,6 +162,11 @@ export function PhonePairingSettings() {
   function onCopyLink() {
     if (!pairingDialog) return;
     void copyLink(pairingDialog.url);
+  }
+
+  function closePairingDialog() {
+    setPairingDialog(null);
+    void queryClient.invalidateQueries({ queryKey: phonesQuery.queryKey });
   }
 
   return (
@@ -283,7 +292,7 @@ export function PhonePairingSettings() {
       <Dialog
         open={pairingDialog !== null}
         onOpenChange={(open) => {
-          if (!open) setPairingDialog(null);
+          if (!open) closePairingDialog();
         }}
       >
         <DialogContent className="max-w-sm">
@@ -314,7 +323,7 @@ export function PhonePairingSettings() {
                   <Copy data-icon="inline-start" />
                   {copiedLink ? <Trans>Copied</Trans> : <Trans>Copy link</Trans>}
                 </Button>
-                <Button variant="default" size="default" onClick={() => setPairingDialog(null)}>
+                <Button variant="default" size="default" onClick={closePairingDialog}>
                   <Trans>Done</Trans>
                 </Button>
               </div>

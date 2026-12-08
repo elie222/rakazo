@@ -23,7 +23,7 @@ type MemoryDb = Record<string, Array<Record<string, unknown>>> & {
 
 function createHarness() {
   const db: MemoryDb = { user: [], session: [], account: [], verification: [] };
-  const revokedCallbacks: Array<{ userId: string; sessionIds: string[] }> = [];
+  const deletedSessions: string[] = [];
 
   const prisma = {
     user: {
@@ -31,6 +31,28 @@ function createHarness() {
         db.user.find((u) => u.id === where.id) ?? null,
     },
     session: {
+      findFirst: async ({
+        where,
+      }: {
+        where: {
+          id?: string;
+          userId: string;
+          expiresAt?: { gt: Date };
+          userAgent?: { startsWith: string };
+        };
+      }) =>
+        db.session.find((s) => {
+          if (s.userId !== where.userId) return false;
+          if (where.id && s.id !== where.id) return false;
+          if (where.expiresAt && new Date(s.expiresAt as Date) <= where.expiresAt.gt) return false;
+          if (
+            where.userAgent?.startsWith &&
+            !(typeof s.userAgent === "string" && s.userAgent.startsWith(where.userAgent.startsWith))
+          ) {
+            return false;
+          }
+          return true;
+        }) ?? null,
       findMany: async ({
         where,
       }: {
@@ -51,32 +73,6 @@ function createHarness() {
           }
           return true;
         }),
-      deleteMany: async ({
-        where,
-      }: {
-        where: {
-          id?: string | { in: string[] };
-          userId: string;
-          userAgent?: { startsWith: string };
-        };
-      }) => {
-        const before = db.session.length;
-        db.session = db.session.filter((s) => {
-          if (s.userId !== where.userId) return true;
-          if (typeof where.id === "string" && s.id !== where.id) return true;
-          if (where.id && typeof where.id === "object" && !where.id.in.includes(s.id as string)) {
-            return true;
-          }
-          if (
-            where.userAgent?.startsWith &&
-            !(typeof s.userAgent === "string" && s.userAgent.startsWith(where.userAgent.startsWith))
-          ) {
-            return true;
-          }
-          return false;
-        });
-        return { count: before - db.session.length };
-      },
     },
     verification: {
       deleteMany: async ({ where }: { where: { value?: { contains: string } } }) => {
@@ -102,6 +98,15 @@ function createHarness() {
     trustedOrigins: [origin, "rakazo://"],
     database: memoryAdapter(db),
     emailAndPassword: { enabled: true },
+    databaseHooks: {
+      session: {
+        delete: {
+          after: async (session) => {
+            deletedSessions.push(session.id);
+          },
+        },
+      },
+    },
     verification: {
       storeIdentifier: {
         default: "plain",
@@ -110,14 +115,7 @@ function createHarness() {
         },
       },
     },
-    plugins: [
-      signedBearer,
-      phonePairing(prisma as never, {
-        onSessionsRevoked: async (userId, sessionIds) => {
-          revokedCallbacks.push({ userId, sessionIds });
-        },
-      }),
-    ],
+    plugins: [signedBearer, phonePairing(prisma as never)],
   });
 
   const desktopJar = new Map<string, string>();
@@ -169,7 +167,7 @@ function createHarness() {
     };
   }
 
-  return { db, revokedCallbacks, desktopCall, mobileCall };
+  return { db, deletedSessions, desktopCall, mobileCall };
 }
 
 describe("phone pairing auth plugin", () => {
@@ -249,7 +247,7 @@ describe("phone pairing auth plugin", () => {
     expect(listed.body.sessions[0].token).toBeUndefined();
   });
 
-  it("rejects expired pairing codes and deactivated accounts", async () => {
+  it("rejects expired pairing codes, signed-out issuing sessions, and deactivated accounts", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(Date.UTC(2026, 6, 1, 12, 0, 0));
 
@@ -268,7 +266,20 @@ describe("phone pairing auth plugin", () => {
     expect(expired.status).toBe(400);
     expect(expired.body).toMatchObject({ code: "INVALID_PAIRING_CODE" });
 
-    // Deactivated account cannot exchange even a fresh pairing code.
+    // Signing out the issuing desktop session invalidates outstanding pairing codes.
+    const beforeLogout = await desktopCall("/phone-pairing/create", {});
+    await desktopCall("/sign-out", {});
+    const afterLogout = await mobileCall("/phone-pairing/exchange", {
+      body: { code: beforeLogout.body.code, deviceName: "Android" },
+    });
+    expect(afterLogout.status).toBe(400);
+    expect(afterLogout.body).toMatchObject({ code: "INVALID_PAIRING_CODE" });
+
+    // Sign back in and verify deactivated account cannot exchange even a fresh pairing code.
+    await desktopCall("/sign-in/email", {
+      email: "owner@example.test",
+      password: "a-long-test-password",
+    });
     const second = await desktopCall("/phone-pairing/create", {});
     db.user[0]!.deactivatedAt = new Date();
     const deactivated = await mobileCall("/phone-pairing/exchange", {
@@ -279,7 +290,7 @@ describe("phone pairing auth plugin", () => {
   });
 
   it("revokes individual or all paired phones and pending codes without ending desktop session", async () => {
-    const { revokedCallbacks, desktopCall, mobileCall } = createHarness();
+    const { deletedSessions, desktopCall, mobileCall } = createHarness();
     await desktopCall("/sign-up/email", {
       email: "owner@example.test",
       password: "a-long-test-password",
@@ -321,9 +332,9 @@ describe("phone pairing auth plugin", () => {
         .status,
     ).toBe(400);
 
-    // Desktop session stays signed in, and revocation callbacks fired for both phones.
+    // Desktop session stays signed in, and Better Auth delete hooks fired for both phones.
     expect((await desktopCall("/get-session")).body?.user?.email).toBe("owner@example.test");
-    expect(revokedCallbacks).toHaveLength(2);
+    expect(deletedSessions).toHaveLength(2);
   });
 
   it("completes a reachable end-to-end TCP HTTP pairing and revocation flow", async () => {
@@ -334,6 +345,19 @@ describe("phone pairing auth plugin", () => {
           db.user.find((u) => u.id === where.id) ?? null,
       },
       session: {
+        findFirst: async ({
+          where,
+        }: {
+          where: { id?: string; userId: string; userAgent?: { startsWith: string } };
+        }) =>
+          db.session.find(
+            (s) =>
+              s.userId === where.userId &&
+              (!where.id || s.id === where.id) &&
+              (!where.userAgent?.startsWith ||
+                (typeof s.userAgent === "string" &&
+                  s.userAgent.startsWith(where.userAgent.startsWith))),
+          ) ?? null,
         findMany: async ({
           where,
         }: {
@@ -346,14 +370,6 @@ describe("phone pairing auth plugin", () => {
                 (typeof s.userAgent === "string" &&
                   s.userAgent.startsWith(where.userAgent.startsWith))),
           ),
-        deleteMany: async ({ where }: { where: { id?: { in: string[] }; userId: string } }) => {
-          const before = db.session.length;
-          db.session = db.session.filter(
-            (s) =>
-              !(s.userId === where.userId && (!where.id || where.id.in.includes(s.id as string))),
-          );
-          return { count: before - db.session.length };
-        },
       },
       verification: { deleteMany: async () => ({ count: 0 }) },
     };
