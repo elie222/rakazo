@@ -87,12 +87,19 @@ function runWithRouting(options: {
 }
 
 it.each([null, { ...setting, deviceId: "replacement-device" }])(
-  "resumes on the cloud when the original pairing is no longer approved",
+  "resumes on the cloud and keeps the viewer when the original pairing is no longer approved",
   async (browserEgress) => {
     const run = runWithRouting({ browserEgress });
     await run.prepare();
     expect(run.selectRoute).not.toHaveBeenCalled();
-    expect(run.releaseScreen).toHaveBeenCalledOnce();
+    expect(run.releaseScreen).toHaveBeenCalledExactlyOnceWith(
+      computer,
+      expect.objectContaining({
+        screenLeaseId: "run-example:2",
+        keepScreenWarm: true,
+        browserEgressActive: true,
+      }),
+    );
     expect(run.releaseScreen.mock.invocationCallOrder[0]).toBeLessThan(
       run.updateMany.mock.invocationCallOrder[0]!,
     );

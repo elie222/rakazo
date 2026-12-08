@@ -163,7 +163,11 @@ export function runBrowserRouting(
       context.signal.throwIfAborted();
       try {
         if (!deps.sandbox.releaseScreen) throw new Error("Browser route cleanup is unavailable.");
-        await deps.sandbox.releaseScreen(computer, context);
+        await deps.sandbox.releaseScreen(computer, {
+          ...context,
+          keepScreenWarm: true,
+          browserEgressActive: true,
+        });
       } catch (error) {
         context.signal.throwIfAborted();
         if (computerNeedsRecovery(error)) throw error;
