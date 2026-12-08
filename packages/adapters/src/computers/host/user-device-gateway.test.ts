@@ -132,16 +132,8 @@ function fakePrisma() {
           if (gone.includes(row.connectionId)) connections.delete(key);
         return { count: 0 };
       },
-      findUnique: async ({
-        where,
-      }: {
-        where: { deviceId: string; heartbeatAt?: { gt: Date } };
-      }) => {
-        const connection = connections.get(where.deviceId);
-        if (!connection || (where.heartbeatAt && connection.heartbeatAt <= where.heartbeatAt.gt))
-          return null;
-        return connection;
-      },
+      findUnique: async ({ where }: { where: { deviceId: string } }) =>
+        connections.get(where.deviceId) ?? null,
       findFirst: async ({
         where,
       }: {
@@ -555,16 +547,26 @@ describe("user device gateway in the holding process", () => {
     expect(socket.sent).toContainEqual({ type: "revoked", reason: "session-ended" });
   });
 
-  it("does not forward a disconnect for an expired remote connection", async () => {
+  it("forwards a disconnect for a stale remote heartbeat without waiting for the network", async () => {
     const { hub, prisma, connections } = setup();
-    await hub.attach(device, new FakeSocket());
+    const socket = new FakeSocket();
+    await hub.attach(device, socket);
     connections.get(device.id)!.heartbeatAt = new Date(Date.now() - 10 * 60_000);
-    const fetch = vi.fn(async () => new Response(null, { status: 204 }));
+    const deliver = deferred<void>();
+    const fetch = vi.fn(async () => {
+      await deliver.promise;
+      hub.disconnect(device.id, "session-ended");
+      return new Response(null, { status: 204 });
+    });
     const devices = new UserDevices({ prisma, forwardSecret: secret, fetch });
 
     await devices.disconnect(device.id, "session-ended");
 
-    expect(fetch).not.toHaveBeenCalled();
+    expect(fetch).toHaveBeenCalledOnce();
+    expect(socket.closed).toBeUndefined();
+    deliver.resolve();
+    await deliver.promise;
+    expect(socket.closed?.code).toBe(4001);
   });
 
   it("closes a socket whose device was revoked elsewhere on the next heartbeat", async () => {

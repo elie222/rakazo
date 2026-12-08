@@ -5,7 +5,7 @@ import type { UserDeviceSummary } from "@rakazo/contracts";
 import { PAIRED_DEVICE_KIND, USER_DEVICE_CONNECT_PATH } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import { runAsSystem } from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
+import { bestEffort, getLogger } from "@rakazo/logging";
 import { WebSocketServer } from "ws";
 import { revokeSignedOut } from "../../devices/registry/paired-device-session-revocation.js";
 import {
@@ -48,7 +48,7 @@ export {
 const REVOKED_MESSAGE = "This computer was disconnected from Rakazo.";
 export const USER_DEVICE_LIMIT = 10;
 const PING_INTERVAL_MS = 25_000;
-/** A connection row older than this has lost its holding process. */
+/** Command routing treats a connection past this cutoff as offline. */
 const STALE_AFTER_MS = 3 * PING_INTERVAL_MS;
 
 export function createUserDeviceToken(): string {
@@ -470,16 +470,18 @@ export class UserDevices implements UserDeviceGateway {
     yield* framesToValues<T>(frames, deadline);
   }
 
-  /** Closes the device's socket wherever it is held. Best effort; heartbeats close it otherwise. */
+  /** Closes a local socket immediately and starts a best-effort close for a remote socket. */
   async disconnect(deviceId: string, reason?: UserDeviceRevokeReason): Promise<void> {
     const closedConnectionId = this.deps.hub?.disconnect(deviceId, reason);
     const connection = await runAsSystem("find a user device connection", () =>
-      this.deps.prisma.userDeviceConnection.findUnique({
-        where: { deviceId, heartbeatAt: { gt: new Date(Date.now() - STALE_AFTER_MS) } },
-      }),
+      this.deps.prisma.userDeviceConnection.findUnique({ where: { deviceId } }),
     );
     if (!connection || connection.connectionId === closedConnectionId) return;
-    await this.forwarder.disconnect(connection.address, deviceId, reason);
+    // A stale heartbeat can still belong to a live socket. The durable revoke is already written.
+    void bestEffort(
+      "forward desktop disconnect",
+      this.forwarder.disconnect(connection.address, deviceId, reason),
+    );
   }
 
   private async route(userId: string, deviceId?: string) {
