@@ -26,7 +26,7 @@ import {
   WEBHOOK_MAX_BODY_BYTES,
   WEBHOOK_SECRET_KIND,
 } from "./webhook.js";
-import { loadWebhookTarget } from "./webhook-inbound.js";
+import { IGNORED_DELIVERY_HEADER, loadWebhookTarget } from "./webhook-inbound.js";
 import { hasValidWebhookSignature } from "./webhook-signature.js";
 
 const SECRET = "webhook-test-secret-value-32chars!!";
@@ -1742,5 +1742,70 @@ describe("webhook secret cache", () => {
     expect(load).toHaveBeenCalledTimes(1_001);
     await loadWebhookTarget(deps, cache, "bot-1");
     expect(load).toHaveBeenCalledTimes(1_002);
+  });
+});
+
+describe("ignored deliveries", () => {
+  const post = (deps: WebhookDeps, body: unknown) =>
+    mount(deps).request("/api/v1/bots/bot-1/webhook", {
+      method: "POST",
+      headers: { authorization: `Bearer ${SECRET}`, "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+  const emulator = new GithubWebhookEmulator();
+  const postGithub = async (deps: WebhookDeps) => {
+    const request = emulator.buildDeliveryRequest({
+      botId: "bot-1",
+      event: "push",
+      deliveryId: "delivery-ignored",
+      payload: JSON.stringify({ ref: "refs/heads/main" }),
+      secret: SECRET,
+    });
+    return mount(deps).request("/api/v1/bots/bot-1/github", {
+      method: "POST",
+      headers: Object.fromEntries(request.headers),
+      body: await request.text(),
+    });
+  };
+
+  it("names no-routines when the bot has no routine reading webhooks", async () => {
+    const res = await post(createDeps(), { event: "ping" });
+    expect(res.status).toBe(200);
+    expect(res.headers.get(IGNORED_DELIVERY_HEADER)).toBe("no-routines");
+    expect(await res.json()).toEqual({ ok: true, ignored: true });
+  });
+
+  it("names no-match when a routine exists but none matched the delivery", async () => {
+    const deps = createDeps({
+      routines: [
+        {
+          id: "routine-1",
+          name: "Invoices",
+          prompt: "Inspect the change",
+          eventFilters: { webhook: { contains: ["Invoice"] } },
+        },
+      ],
+    });
+    const res = await post(deps, { subject: "Lunch on Friday?" });
+    expect(res.headers.get(IGNORED_DELIVERY_HEADER)).toBe("no-match");
+  });
+
+  it("names a paused Space on both routes", async () => {
+    const deps = createDeps({
+      paused: true,
+      routines: [{ id: "routine-1", name: "Invoices", prompt: "Inspect the change" }],
+    });
+    expect((await post(deps, { event: "ping" })).headers.get(IGNORED_DELIVERY_HEADER)).toBe(
+      "paused",
+    );
+    const github = await postGithub(deps);
+    expect(github.status).toBe(200);
+    expect(github.headers.get(IGNORED_DELIVERY_HEADER)).toBe("paused");
+  });
+
+  it("names no-routines on the GitHub route too", async () => {
+    const res = await postGithub(createDeps());
+    expect(res.status).toBe(200);
+    expect(res.headers.get(IGNORED_DELIVERY_HEADER)).toBe("no-routines");
   });
 });

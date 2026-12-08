@@ -27,6 +27,15 @@ import type { Context } from "hono";
 export const WEBHOOK_MAX_BODY_BYTES = 64 * 1024;
 export const WEBHOOK_SECRET_KIND = "webhook";
 
+/** Sets the content-free reason a delivery was accepted but started nothing, for the sender's log. */
+export const IGNORED_DELIVERY_HEADER = "x-rakazo-ignored-reason";
+type IgnoredDeliveryReason = "paused" | "no-routines" | "no-match";
+
+export function ignoredDelivery(c: Context, reason: IgnoredDeliveryReason) {
+  c.header(IGNORED_DELIVERY_HEADER, reason);
+  return c.json({ ok: true, ignored: true });
+}
+
 export type WebhookEvents = {
   sendUserMessage(input: {
     spaceId: string;
