@@ -7,7 +7,7 @@ import type {
   RemoteDiskMount,
   RemoteDiskProvider,
 } from "@rakazo/adapter-kit";
-import { SandboxFileTooLargeError } from "@rakazo/adapter-kit";
+import { SandboxFileTooLargeError, WorkspaceTooLargeError } from "@rakazo/adapter-kit";
 import { withAbort } from "@rakazo/core";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import type {
@@ -30,6 +30,7 @@ import {
   isInsideDirectorySet,
   MAX_CACHE_DIRECTORY_TAG_BYTES,
   shouldSkipPortableWorkspaceFile,
+  WORKSPACE_SAVE_LIMITS,
 } from "../../../storage/workspace-save-policy.js";
 
 const DEFAULT_ARCHIL_REGION = "aws-us-east-1";
@@ -37,6 +38,8 @@ const DEFAULT_DISK_PREFIX = "rakazo-";
 const ARCHIL_REQUEST_TIMEOUT_SECONDS = 60;
 /** Cap per-file in-memory buffering during direct S3 exports when caller sets no lower limit. */
 const MAX_BUFFERED_EXPORT_FILE_BYTES = 128 * 1024 * 1024;
+/** Cap single-directory listings so huge directories cannot exhaust API memory. */
+const MAX_LIST_FILES_ENTRIES = 10_000;
 const VALID_DISK_NAME = /^[A-Za-z0-9_-]+$/;
 const VALID_DISK_SUFFIX = /^[0-9a-f]{16}$/;
 const VALID_REGION = /^[a-z0-9-]+$/;
@@ -280,16 +283,19 @@ export class ArchilRemoteDiskProvider implements RemoteDiskProvider {
     for await (const page of disk.listObjectsPages(prefix || undefined, { recursive: false })) {
       context.signal.throwIfAborted();
       for (const dirPrefix of page.commonPrefixes) {
+        if (entries.size >= MAX_LIST_FILES_ENTRIES) break;
         const clean = trimTrailingSlashes(dirPrefix);
         if (!clean || clean === rel) continue;
         entries.set(clean, { path: clean, kind: "dir", size: 0 });
       }
       for (const obj of page.objects) {
+        if (entries.size >= MAX_LIST_FILES_ENTRIES) break;
         if (!obj.key || obj.key.endsWith("/")) continue;
         const clean = normalizePosixObjectKey(obj.key);
         if (!clean || clean === rel) continue;
         entries.set(clean, { path: clean, kind: "file", size: obj.size });
       }
+      if (entries.size >= MAX_LIST_FILES_ENTRIES) break;
     }
     return [...entries.values()].sort((a, b) => a.path.localeCompare(b.path));
   }
@@ -408,6 +414,9 @@ export class ArchilRemoteDiskProvider implements RemoteDiskProvider {
           });
         }
         listed.push({ rawKey: obj.key, normalized, size: obj.size });
+        if (listed.length > WORKSPACE_SAVE_LIMITS.maxFiles) {
+          throw new WorkspaceTooLargeError("files");
+        }
       }
     }
     const cacheDirs = new Set<string>();

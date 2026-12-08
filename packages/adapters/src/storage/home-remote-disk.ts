@@ -19,7 +19,7 @@ import type {
   WorkspaceExportLimits,
 } from "@rakazo/adapter-kit";
 import { SandboxFileTooLargeError, WorkspaceTooLargeError } from "@rakazo/adapter-kit";
-import { mapConcurrent, retry } from "@rakazo/core";
+import { deadlineSignal, mapConcurrent, retry } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { runAsSystem } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
@@ -39,6 +39,8 @@ const STALE_REMOTE_DISK_MS = 24 * 60 * 60_000;
 const STALE_MOUNT_TOKEN_GRACE_MS = 5 * 60_000;
 const HYDRATE_DISK_RESERVE_BYTES = 256 * 1024 * 1024;
 const FREE_DISK_CHECK_BYTES = 16 * 1024 * 1024;
+const SWEEP_TIMEOUT_MS = 10 * 60_000;
+const SWEEP_OP_TIMEOUT_MS = 60_000;
 const SWEEP_LOOKUP_BATCH = 500;
 const UPLOAD_CONCURRENCY = 8;
 
@@ -343,7 +345,8 @@ export class RemoteDiskAgentHomeStore extends LocalAgentHomeStore {
             uncheckedBytes = 0;
             if ((await availableDiskBytes(staging)) < 0) throw new WorkspaceTooLargeError("bytes");
           }
-          const target = path.join(staging, file.path);
+          const target = safeRestorePath(staging, file.path);
+          if (!target) continue;
           await mkdir(path.dirname(target), { recursive: true });
           await writeFsFile(target, file.content);
           if (file.executable) await chmod(target, 0o755);
@@ -425,12 +428,31 @@ export class RemoteDiskAgentHomeStore extends LocalAgentHomeStore {
   override async checkout(botId: string, dest: string, context: AdapterContext): Promise<string> {
     await mkdir(dest, { recursive: true });
     for await (const file of this.exportHome(botId, context)) {
-      const target = path.join(dest, file.path);
+      const target = safeRestorePath(dest, file.path);
+      if (!target) continue;
       await mkdir(path.dirname(target), { recursive: true });
       await writeFsFile(target, file.content);
       if (file.executable) await chmod(target, 0o755);
     }
     return "working";
+  }
+
+  /**
+   * In-guest mounted checkpoints advance the computer's revision without touching this host's
+   * local cache marker, so a later Docker start on this host still hydrates from the remote disk.
+   */
+  override async revise(_botId: string): Promise<string> {
+    return newRevision();
+  }
+
+  override async withRevisionWrite<T>(
+    botId: string,
+    publish: (revision: string, writeMarker: () => Promise<string>) => Promise<T>,
+  ): Promise<T> {
+    return this.withBotWrite(botId, () => {
+      const revision = newRevision();
+      return publish(revision, () => Promise.resolve(revision));
+    });
   }
 
   override async commit(botId: string, src: string, context: AdapterContext): Promise<string> {
@@ -489,7 +511,13 @@ export class RemoteDiskAgentHomeStore extends LocalAgentHomeStore {
         await this.diskProvider.deleteFiles(diskId, stale, context);
       }
 
-      return this.writeRevision(botId, newRevision());
+      const revision = newRevision();
+      // Only update this host's local cache revision marker when committing directly from this
+      // host's bind-mounted home directory (Docker), never from a remote sandbox staging export.
+      if (path.resolve(src) === path.resolve(this.pathFor(botId))) {
+        return this.writeRevision(botId, revision);
+      }
+      return revision;
     });
   }
 
@@ -528,12 +556,14 @@ export class RemoteDiskAgentHomeStore extends LocalAgentHomeStore {
     content: string,
     context: AdapterContext,
   ): Promise<void> {
-    const diskId = await this.ensureDisk(botId, context);
-    await this.diskProvider.writeFile(
-      diskId,
-      { path: filePath, content: Buffer.from(content, "utf8") },
-      context,
-    );
+    await this.withBotWrite(botId, async () => {
+      const diskId = await this.ensureDisk(botId, context);
+      await this.diskProvider.writeFile(
+        diskId,
+        { path: filePath, content: Buffer.from(content, "utf8") },
+        context,
+      );
+    });
   }
 
   override async list(botId: string, dirPath: string, context: AdapterContext) {
@@ -589,7 +619,14 @@ export class RemoteDiskAgentHomeStore extends LocalAgentHomeStore {
    * Retries revoking any stale mount tokens left on stopped/suspended computers after transient
    * errors, then deletes orphaned Rakazo-owned remote disks past grace age.
    */
-  async sweep(now = Date.now(), context: AdapterContext = defaultContext()): Promise<number> {
+  async sweep(
+    now = Date.now(),
+    context: AdapterContext = defaultContext(SWEEP_TIMEOUT_MS),
+  ): Promise<number> {
+    const opContext = () => ({
+      ...context,
+      signal: deadlineSignal(SWEEP_OP_TIMEOUT_MS, context.signal),
+    });
     if (this.records.staleMountTokens) {
       const staleTokens = await this.records.staleMountTokens(
         this.providerId,
@@ -599,7 +636,7 @@ export class RemoteDiskAgentHomeStore extends LocalAgentHomeStore {
         context.signal.throwIfAborted();
         await bestEffort(
           "retry revoking stale remote disk mount token",
-          this.revokeActiveMountToken(entry.homeKey, context, entry.tokenId),
+          this.revokeActiveMountToken(entry.homeKey, opContext(), entry.tokenId),
         );
       }
     }
@@ -616,7 +653,7 @@ export class RemoteDiskAgentHomeStore extends LocalAgentHomeStore {
     for (const diskId of candidates) {
       if (owned.has(diskId)) continue;
       context.signal.throwIfAborted();
-      await this.diskProvider.deleteDisk(diskId, context);
+      await this.diskProvider.deleteDisk(diskId, opContext());
       removed += 1;
     }
     return removed;
@@ -689,6 +726,18 @@ async function collectStagedFilePaths(
   return collected;
 }
 
+/**
+ * Resolves a portable POSIX relative file path inside `root`, rejecting any escape on either
+ * POSIX or Windows hosts (e.g. a POSIX filename containing `\` on a Windows host).
+ */
+function safeRestorePath(root: string, relativePath: string): string | undefined {
+  if (!relativePath || (path.sep === "\\" && relativePath.includes("\\"))) return undefined;
+  const base = path.resolve(root);
+  const resolved = path.resolve(base, relativePath);
+  if (resolved !== base && !resolved.startsWith(`${base}${path.sep}`)) return undefined;
+  return resolved === base ? undefined : resolved;
+}
+
 async function availableDiskBytes(directory: string): Promise<number> {
   const stats = await bestEffort(
     "check free disk space for remote home hydrate",
@@ -705,14 +754,14 @@ async function directoryExists(dir: string): Promise<boolean> {
   );
 }
 
-function defaultContext(): AdapterContext {
+function defaultContext(timeoutMs = 60_000): AdapterContext {
   const id = randomUUID();
   return {
     operationId: id,
     traceId: id,
     spaceId: "system",
     userId: "system",
-    signal: AbortSignal.timeout(60_000),
+    signal: AbortSignal.timeout(timeoutMs),
   };
 }
 

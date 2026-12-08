@@ -433,17 +433,17 @@ async function removeHome(deps: HomeRetentionDeps, computerId: string, signal: A
     });
     await tx.computerHomeVersion.deleteMany({ where: { computerId } });
     await tx.homeDeletionNotice.delete({ where: { computerId } });
-    return locked.homeKey;
-  });
-  if (removedHomeKey) {
-    // Also clear any local DATA_DIR cache / migrationSource copy so a later remote-disk creation
-    // cannot resurrect files from local disk after retention deleted the home.
+    // Clear any local DATA_DIR cache / migration-source copy while holding the computer row lock
+    // so a concurrent start cannot claim and populate the workspace before unlink completes.
     if (deps.remoteDiskHome) {
       await bestEffort(
         "remove local home cache after retention deletion",
-        deps.remoteDiskHome.remove(removedHomeKey),
+        deps.remoteDiskHome.remove(locked.homeKey),
       );
     }
+    return locked.homeKey;
+  });
+  if (removedHomeKey) {
     getLogger().info("home.retention.deleted", { "computer.id": computerId });
   }
 }
