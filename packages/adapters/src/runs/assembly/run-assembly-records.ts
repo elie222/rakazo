@@ -1,13 +1,17 @@
 import type { SemanticMemoryProvider } from "@rakazo/adapter-kit";
-import { hasLab, resolveLabs } from "@rakazo/contracts";
+import { hasLab, resolveLabs, spaceToolAllowed, spaceToolKey } from "@rakazo/contracts";
 import { BACKGROUND_HELPER_TRIGGER, isMessagingChannelRun, messagingChannelId } from "@rakazo/core";
 import {
   connectionListIn,
   effectiveMemoryScope,
   expireRunToolQuestions,
+  isPrivateBot,
   loadRunHistoryMessages,
   loadRunTurnState,
+  ModelLockedError,
+  privateMemberOfRun,
   readMessageBlocks,
+  readSpacePolicy,
   teamChatRunFromOwner,
 } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
@@ -18,6 +22,7 @@ import {
   isLostPinnedModel,
   PINNED_COMPUTER_MODEL_LOST_RUN_ERROR,
 } from "../../computers/computer-model-settings.js";
+import { privateChatComputer } from "../../computers/member-computers.js";
 import { formatAgentEnvironmentInstruction } from "../../computers/sandbox/agent-environment.prompt.js";
 import {
   connectedContext,
@@ -150,6 +155,23 @@ export function runHistoryReach(run: {
   if (run.trigger !== "routine") return "all";
   if (!run.routine) return "none";
   return run.routine.inChat ? "all" : "recent";
+}
+
+/** A routine tracks items only in its bot's own chat: the shared one or a member's private one. */
+export function tracksRoutineItemsIn(
+  thread: {
+    botId: string | null;
+    memberBotId: string | null;
+    groupId: string | null;
+    externalConversationId: string | null;
+  },
+  botId: string,
+): boolean {
+  return (
+    !thread.groupId &&
+    !thread.externalConversationId &&
+    (thread.botId ?? thread.memberBotId) === botId
+  );
 }
 
 export async function loadRunRecords(
@@ -311,9 +333,7 @@ export async function loadRunRecords(
     !run.routine.computerPromptHash &&
     !ownerComputerRoutine &&
     !nonOwnerChatRun &&
-    !conversationThread.groupId &&
-    !conversationThread.externalConversationId &&
-    conversationThread.botId === run.botId
+    tracksRoutineItemsIn(conversationThread, run.botId)
       ? { routineId: run.routineId, spaceId: run.spaceId, botId: run.botId, userId: run.userId }
       : undefined;
   const replaysToolHistory = runReplaysToolHistory(run.trigger, {
@@ -347,8 +367,22 @@ export async function loadRunRecords(
   const agentEnvironmentInstruction = formatAgentEnvironmentInstruction(
     initialBotCommandEnvironment,
   );
-  // modelPinned distinguishes the captured choice from an attempt's recorded model.
-  const modelChoice = runModelChoice(run, bot);
+  const policy = await readSpacePolicy(deps.prisma, run.spaceId);
+  // modelPinned distinguishes the captured choice from an attempt's recorded model. A model the
+  // Space locks wins over both, keeping the bot's thinking level unless it was for another model.
+  const ownChoice = runModelChoice(run, bot);
+  const modelChoice = policy.model
+    ? {
+        modelProvider: policy.model.provider,
+        modelId: policy.model.modelId,
+        thinkingLevel:
+          !ownChoice.modelProvider ||
+          (ownChoice.modelProvider === policy.model.provider &&
+            ownChoice.modelId === policy.model.modelId)
+            ? ownChoice.thinkingLevel
+            : null,
+      }
+    : ownChoice;
   const hasModelOverride = Boolean(modelChoice.modelProvider && modelChoice.modelId);
   const overrideCredential =
     !pinnedComputerModels && hasModelOverride && modelChoice.modelProvider
@@ -361,7 +395,14 @@ export async function loadRunRecords(
           { preferredCredentialId: modelChoice.modelCredentialId },
         )
       : null;
+  const privateMemberUserId = await privateMemberOfRun(deps.prisma, run, thread);
+  const memberComputer = privateMemberUserId
+    ? await privateChatComputer(deps.prisma, bot, privateMemberUserId)
+    : undefined;
   return {
+    privateMemberUserId,
+    // A private bot's shared computer is off for every chat; a private chat's run gets its member's own.
+    computerOff: !memberComputer && (Boolean(privateMemberUserId) || isPrivateBot(bot)),
     historyReach,
     ownerComputerRoutine,
     routineItems,
@@ -372,16 +413,21 @@ export async function loadRunRecords(
     channelId,
     messagingChannelRun,
     unknownChannelSourceId,
-    bot,
+    bot: memberComputer ? { ...bot, computerId: memberComputer.id, computer: memberComputer } : bot,
     thread,
     messages,
     peerMessage,
     task,
-    storedConnections,
+    storedConnections: storedConnections.filter((row) =>
+      spaceToolAllowed(policy.allowedTools, [spaceToolKey("app", row.provider)]),
+    ),
     main,
     settings,
     configuredMemory,
-    savedSkills,
+    // A member's private skills reach only their own private chat.
+    savedSkills: savedSkills.filter(
+      (skill) => !skill.memberUserId || skill.memberUserId === privateMemberUserId,
+    ),
     agentSkills,
     nonOwnerChatRun,
     replaysToolHistory,
@@ -389,6 +435,15 @@ export async function loadRunRecords(
     historySearchBeforeSeq,
     agentEnvironmentInstruction,
     modelChoice,
+    modelLocked: Boolean(policy.model),
+    // A saved turn can't switch models midway, so a lock set since it started ends it.
+    lockedTurnError:
+      policy.model &&
+      pinnedComputerModels &&
+      (pinnedComputerModels.main.provider !== policy.model.provider ||
+        pinnedComputerModels.main.id !== policy.model.modelId)
+        ? new ModelLockedError().message
+        : undefined,
     overrideCredential,
   };
 }
@@ -402,7 +457,7 @@ export async function connectRun(
 ) {
   const { executorDeps } = services;
   const { deps, run, runId, fence, computerLease, lease } = hold;
-  const { bot, configuredMemory, storedConnections, thread } = parts.records;
+  const { bot, configuredMemory, privateMemberUserId, storedConnections, thread } = parts.records;
   const runAbortController = new AbortController();
   hold.abort.controller = runAbortController;
   if (!lease.valid) runAbortController.abort();
@@ -437,12 +492,14 @@ export async function connectRun(
     screenLeaseId: screenLeaseIdForRun(computerLease, runId, fence),
     signal: runAbortController.signal,
     ...connectedContext(connectedPlugins),
-    connectedProviders: connectedComposio.map((row) => row.provider),
   };
   const memoryScope = configuredMemory
     ? effectiveMemoryScope(bot.memoryScope, configuredMemory.defaultScope)
     : null;
-  const semanticMemory: SemanticMemoryProvider | null = configuredMemory?.provider ?? null;
+  // A member's private chat sends nothing to the Space's outside memory connection.
+  const semanticMemory: SemanticMemoryProvider | null = privateMemberUserId
+    ? null
+    : (configuredMemory?.provider ?? null);
 
   await deps.events.append({
     spaceId: run.spaceId,

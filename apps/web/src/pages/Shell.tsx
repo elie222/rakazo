@@ -1,11 +1,8 @@
-import { Trans } from "@lingui/react/macro";
 import type { Bot } from "@rakazo/contracts";
 import { hasLab } from "@rakazo/contracts";
 import { bestEffort } from "@rakazo/logging/best-effort";
-import { Button } from "@rakazo/ui-web";
 import { useIsMobile } from "@rakazo/ui-web/hooks/use-mobile";
 import { useQuery } from "@tanstack/react-query";
-import { Plus } from "lucide-react";
 import type { Ref } from "react";
 import { Suspense, useCallback, useLayoutEffect, useRef, useState } from "react";
 import { useParams } from "react-router-dom";
@@ -30,6 +27,7 @@ import { InboundOriginProvider } from "../lib/routines/inbound-url";
 import { useRailSpaceSwitch } from "./shell/app-rail";
 import type { CreateBotDialogInput } from "./shell/bots/create-bot-dialog";
 import { createBotInSpace } from "./shell/bots/create-bot-in-space";
+import { NewBotPrompt } from "./shell/bots/new-bot-prompt";
 import { useRecordingSkill, useTeaching } from "./shell/bots/use-teaching";
 import { ChatColumn } from "./shell/chat/chat-column";
 import { useChatMenu } from "./shell/chat/chat-context-menu";
@@ -781,12 +779,7 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
         }
       >
         {showNewBotPrompt ? (
-          <div className="grid flex-1 place-items-center">
-            <Button onClick={() => dialogs.setCreateBotOpen(true)}>
-              <Plus size={16} aria-hidden="true" />
-              <Trans>New bot</Trans>
-            </Button>
-          </div>
+          <NewBotPrompt onCreate={() => dialogs.setCreateBotOpen(true)} />
         ) : (
           <Transcript
             key={activeSnapshot?.threadId}

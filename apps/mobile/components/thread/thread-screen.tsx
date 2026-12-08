@@ -12,6 +12,7 @@ import {
   newClientId,
   newestPageCards,
   displayName as safeDisplayName,
+  shownBotThreadId,
   workingRoutineName,
 } from "@rakazo/core";
 import { cronLabels } from "@rakazo/i18n/cron";
@@ -19,7 +20,7 @@ import { imageSkipFailedLabel } from "@rakazo/i18n/image-skip";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import { Stack, useFocusEffect, useIsFocused, useLocalSearchParams, useRouter } from "expo-router";
 import { useHeaderHeight } from "expo-router/react-navigation";
-import { useCallback, useContext, useMemo, useRef, useState } from "react";
+import { useCallback, useContext, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Alert, I18nManager, Platform, View } from "react-native";
 import { KeyboardAvoidingView, useKeyboardContext } from "react-native-keyboard-controller";
 import Animated, { useAnimatedStyle } from "react-native-reanimated";
@@ -34,7 +35,10 @@ import { composerDraftScope } from "../../lib/composer/composer-draft";
 import { useComposerModel } from "../../lib/composer/composer-model";
 import { useUiLocale } from "../../lib/i18n/i18n";
 import { readableGutters } from "../../lib/layout/adaptive-layout";
-import { useContentBottomInset } from "../../lib/layout/content-bottom-inset";
+import {
+  ThreadDockHeightContext,
+  useContentBottomInset,
+} from "../../lib/layout/content-bottom-inset";
 import { useSplitView } from "../../lib/layout/split-view";
 import { useThemedStyles } from "../../lib/native/native";
 import { NewestPageCards } from "../../lib/pages/page-card";
@@ -160,6 +164,14 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
   // The composer floats over the list, which scrolls underneath; this keeps the newest message
   // clear of it. A read-only chat has no composer.
   const [dockHeight, setDockHeight] = useState(0);
+  const activeDockHeight = useContext(ThreadDockHeightContext);
+  useLayoutEffect(() => {
+    if (!focused || !activeDockHeight) return;
+    activeDockHeight.value = dockHeight;
+    return () => {
+      activeDockHeight.value = 0;
+    };
+  }, [activeDockHeight, dockHeight, focused]);
   const keyboard = useThreadKeyboard();
   const avoidKeyboard = !rootAvoidsKeyboard && keyboard.avoiding;
   const isAndroid = Platform.OS === "android";
@@ -203,7 +215,7 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
     mentionBots,
     mentionBotsRef,
     mentionGroups,
-    rosterLoaded,
+    rosterSource,
     refreshMentionBots,
     refreshMentionRoster,
   } = useThreadBots({
@@ -220,9 +232,23 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
     JSON.stringify([userId, sessionEpoch, botId, groupId, requestedThreadId]),
     mentionBots,
   );
+  // Until the chat's own roster arrives, the bot as the inbox last loaded it.
+  const inboxBot = useInboxBot(botId);
+  const currentBot =
+    botId && rosterSource ? mentionBots.find((bot) => bot.id === botId) : undefined;
+  const chatThreadId = groupId
+    ? undefined
+    : ((rosterSource === "live" ? currentBot?.threadId : undefined) ??
+      requestedThreadId ??
+      (inboxBot && "threadId" in inboxBot ? inboxBot.threadId : undefined) ??
+      currentBot?.threadId);
+  // The bot's thread on screen; switching between its shared and private chats changes it.
+  const shownThreadId = groupId ? undefined : shownBotThreadId(botId, snap, chatThreadId);
+  const shownThreadIdRef = useRef(shownThreadId);
+  shownThreadIdRef.current = shownThreadId;
   const draftScope = useMemo(
-    () => composerDraftScope(userId, botId, groupId),
-    [userId, botId, groupId],
+    () => composerDraftScope(userId, botId, groupId, shownThreadId),
+    [userId, botId, groupId, shownThreadId],
   );
   const attachments = useThreadAttachments({ botId, groupId, readOnly, uploadConfig, draftScope });
   const echoed = useMemo(
@@ -284,10 +310,6 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
       mentionRoutines,
     ],
   );
-  const currentBot =
-    botId && rosterLoaded ? mentionBots.find((bot) => bot.id === botId) : undefined;
-  // Until the chat's own roster arrives, the bot as the inbox last loaded it.
-  const inboxBot = useInboxBot(botId);
   const composerModel = useComposerModel(inGroup ? undefined : botId, uploadConfig);
   const titleBot = currentBot ?? inboxBot;
   // Without a name yet (a notification can leave it out), the title shows a placeholder.
@@ -364,6 +386,7 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
     history,
     scroll,
     botId,
+    chatThreadId,
     groupId,
     messageId,
     readOnly,
@@ -410,6 +433,7 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
     markCaughtUp,
     // The voice hook below owns bot switching; a send only switches after this render.
     openBotChat: (target, ring) => openBotChat(target, ring),
+    shownThreadIdRef,
   });
   const { replyTarget, replyToMessage, replyQuotes, quoteTarget, setQuoteTarget } = composer;
   // A reply tapped on one of this chat's pages, full screen, lands in the composer unsent.
@@ -449,6 +473,7 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
     displayName,
     mentionBots,
     mentionBotsRef,
+    shownThreadIdRef,
     activeBotId,
   });
 
@@ -724,7 +749,7 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
             }
           >
             <ThreadComposer
-              key={threadKey}
+              key={shownThreadId ? `${threadKey}:${shownThreadId}` : threadKey}
               ref={composer.composerRef}
               draftScope={draftScope}
               agentSkills={agentSkills}
@@ -742,7 +767,8 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
               )}
               botId={botId}
               onCall={onCall}
-              sending={attachments.shareImporting}
+              // Until the bot's chat is known, a send could land in a chat a mode switch replaced.
+              sending={attachments.shareImporting || Boolean(botId && !shownThreadId)}
               styles={styles}
               attachActions={attachments.attachActions}
               attachFrom={attachments.attachFrom}

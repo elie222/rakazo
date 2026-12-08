@@ -37,6 +37,17 @@ describe("antigravityAgent", () => {
     });
   });
 
+  it("recognizes a call to Rakazo's tools with or without the CLI's mcp_ prefix", () => {
+    const reported = (title: string) =>
+      antigravityAgent.reportedToolName?.({ sessionUpdate: "tool_call", title });
+    const askUser = antigravityAgent.toolCallName("rakazo", "ask_user");
+
+    expect(reported("mcp_rakazo_ask_user")).toBe(askUser);
+    expect(reported("rakazo_ask_user")).toBe(askUser);
+    // The CLI's own tools keep their names, so the runtime still refuses them.
+    expect(reported("run_command")).toBe("run_command");
+  });
+
   it("starts the CLI with a separate profile and HTTP MCP support", async () => {
     const operatorHome = useTestHome();
     const env = { PATH: "/usr/bin", HOME: operatorHome };

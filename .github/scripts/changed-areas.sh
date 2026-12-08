@@ -37,7 +37,9 @@ while IFS= read -r file; do
     packages/testkit/src/pin-test-env.ts | packages/testkit/src/lingui-core-macro.ts | \
       packages/testkit/src/lingui-react-macro.ts | \
       packages/chat-ui/src/native-test-stubs.tsx | \
-      packages/chat-ui/src/enriched-markdown-test-stub.tsx) all_packages=true ;;
+      packages/chat-ui/src/enriched-markdown-test-stub.tsx | \
+      packages/testkit/src/expo-secure-store.ts | \
+      apps/mobile/lib/navigation/expo-router-test-stub.tsx) all_packages=true ;;
     apps/www/* | docs/*) unit_site=true ;;
     apps/*/* | packages/*/* | infra/sandboxes/supervisor/* | infra/updater/*) unit_packages=true ;;
     .agents/skills/pr-watch/* | .agents/skills/translate/*) all_packages=true ;;

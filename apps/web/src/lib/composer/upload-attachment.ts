@@ -13,9 +13,15 @@ export async function uploadAttachment(
   picked: File,
   clientNonce: string,
   spaceId: string | null,
+  expectedThreadId?: string,
 ) {
   const mimeType = inferAttachmentMimeType(picked.name, picked.type);
   if (!mimeType) throw new Error(t`Unsupported file type: ${picked.name}`);
   const file = await prepareImage(picked);
-  return uploadArtifactFile(target, file, { name: picked.name, mimeType, clientNonce }, spaceId);
+  return uploadArtifactFile(
+    target,
+    file,
+    { name: picked.name, mimeType, clientNonce, ...(expectedThreadId ? { expectedThreadId } : {}) },
+    spaceId,
+  );
 }

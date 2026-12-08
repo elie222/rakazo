@@ -402,7 +402,10 @@ describe("tool step outcomes", () => {
     const put = vi.fn(async () => ({ id: "storage-1" }));
     const ctx = {
       deps: {
-        prisma: { artifact: { findFirst: vi.fn(async () => null), create } },
+        prisma: {
+          artifact: { findFirst: vi.fn(async () => null), create },
+          run: { findUnique: async () => null },
+        },
         artifacts: { put, remove: vi.fn() },
       },
       run: { spaceId: "space-1", userId: "user-1" },
@@ -450,6 +453,7 @@ describe("tool step outcomes", () => {
             },
           },
           bot: { findUnique: async () => null },
+          run: { findUnique: async () => null },
         },
         artifacts: { put: async () => ({ id: "storage-1" }), remove },
       },

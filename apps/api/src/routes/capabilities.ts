@@ -12,7 +12,7 @@ import {
   verifyMcpInstall,
 } from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
-import { ConnectionSetupError } from "@rakazo/contracts";
+import { ConnectionSetupError, spaceToolKey } from "@rakazo/contracts";
 import {
   ClientError,
   comparePlugins,
@@ -24,6 +24,8 @@ import {
 import type { Prisma } from "@rakazo/db";
 import {
   AVAILABILITY_SELECT,
+  allowConnectedTool,
+  assertToolAllowed,
   itemSecretIn,
   managedOrganizationId,
   OrganizationAdminRequiredError,
@@ -179,6 +181,7 @@ export function capabilitiesRoutes(ctx: RouterContext) {
         }
         if (input.organization)
           throw new ClientError("BAD_REQUEST", "Only plugins can be shared here.");
+        if (input.kind !== "skill") await assertToolAllowed(deps.prisma, context.actor);
         let source = input.source.trim();
         let config = input.config;
         const credential = input.credential?.trim() || undefined;
@@ -265,7 +268,7 @@ export function capabilitiesRoutes(ctx: RouterContext) {
               },
             });
           }
-          return tx.capabilityInstall.create({
+          const install = await tx.capabilityInstall.create({
             data: {
               spaceId: context.actor.spaceId,
               userId: context.actor.userId,
@@ -279,6 +282,9 @@ export function capabilitiesRoutes(ctx: RouterContext) {
               version: "1.0.0",
             },
           });
+          if (input.kind !== "skill")
+            await allowConnectedTool(tx, context.actor, [spaceToolKey("capability", install.id)]);
+          return install;
         });
         return {
           id: row.id,

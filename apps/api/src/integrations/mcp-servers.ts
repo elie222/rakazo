@@ -20,16 +20,20 @@ import type { Actor, McpServer, McpServerConfigInput } from "@rakazo/contracts";
 import {
   ConnectionSetupError,
   MCP_SERVER_IN_ORGANIZATION,
+  McpServerSchema,
   mcpOAuthEnvReferences,
 } from "@rakazo/contracts";
 import { ClientError, mcpAppLogo } from "@rakazo/core";
 import type { McpServer as McpServerRow, Prisma } from "@rakazo/db";
 import {
   assertNameFreeWhereAvailable,
+  assertToolAllowed,
   managedOrganizationId,
+  mcpServerToolKeys,
   organizationServerAt,
   serverSecretIn,
   spaceAvailability,
+  ToolNotAllowedError,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { isAdmin } from "../auth/admins.js";
@@ -98,7 +102,7 @@ export function mcpServerDto(
     slug: row.slug,
     name: row.name,
     description: row.description,
-    transport: row.transport as McpServer["transport"],
+    transport: normalizeMcpTransport(row.transport),
     endpoint: row.endpoint,
     logo: mcpAppLogo(row.endpoint),
     command: row.command,
@@ -136,6 +140,46 @@ export function mcpServerDto(
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };
+}
+
+/**
+ * The persisted column uses the `McpTransportSchema` enum (underscores), but
+ * plugin `mcp.json`, docs and hand-edited rows commonly use the hyphenated
+ * `streamable-http` spelling; importers normalize it on write, while the read
+ * DTO used to cast the raw value and then failed the RPC output schema. The
+ * runtime connector already treats every non-`sse`/non-`stdio` transport as
+ * remote streamable HTTP, so legacy spellings normalize the same way here.
+ */
+function normalizeMcpTransport(transport: string): McpServer["transport"] {
+  if (transport === "sse" || transport === "stdio" || transport === "streamable_http") {
+    return transport;
+  }
+  return "streamable_http";
+}
+
+/**
+ * Validate list DTOs against the same `McpServerSchema` the RPC output enforces,
+ * but per row: one corrupt or unreadable row must not fail `mcp/servers/list`
+ * as a whole (which hides every healthy server and leaves the bad row
+ * unrepairable from the UI). Failing rows are logged with their id and skipped;
+ * the response shape is unchanged.
+ */
+export function filterValidMcpServerDtos(dtos: McpServer[]): McpServer[] {
+  const valid: McpServer[] = [];
+  for (const dto of dtos) {
+    const parsed = McpServerSchema.safeParse(dto);
+    if (parsed.success) {
+      valid.push(parsed.data);
+      continue;
+    }
+    getLogger().warn("Skipping MCP server row that fails the output schema", {
+      "mcp.server.id": dto.id,
+      issues: parsed.error.issues
+        .map((issue) => `${issue.path.join(".")}:${issue.code}`)
+        .join("; "),
+    });
+  }
+  return valid;
 }
 
 export const MCP_OAUTH_PENDING_MESSAGE = "Connect this server's account to check it.";
@@ -347,6 +391,15 @@ export function createMcpServers(deps: RouterDeps, mcpOAuth: McpOAuthBroker) {
     oauth: McpOAuthSummary,
   ): Promise<McpServerRow> => {
     if (!deps.mcp || !row.enabled) return row;
+    // A probe contacts the server, which a member may do only where the Space allows it.
+    const allowed = await assertToolAllowed(deps.prisma, actor, mcpServerToolKeys(row)).then(
+      () => true,
+      (error: unknown) => {
+        if (error instanceof ToolNotAllowedError) return false;
+        throw error;
+      },
+    );
+    if (!allowed) return row;
     const shown = async (
       status: "unknown" | "installing",
       message: string | null,

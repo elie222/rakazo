@@ -26,6 +26,7 @@ import {
   runAsTenant,
   SPACE_DELETION_CLAIM_TIMEOUT_MS,
   SpaceNotFoundError,
+  saveSpacePolicy,
   setSpaceSettingOverride,
   spaceSettingOverrides,
 } from "@rakazo/db";
@@ -37,6 +38,11 @@ import type { RouterDeps } from "../router.js";
 import { listRoutinesDto } from "../routines/routines.js";
 import { deleteSpaceWithContent } from "../spaces/space-deletion.js";
 import { afterSpaceDeparture } from "../spaces/space-departure.js";
+import {
+  lockableSpacePolicy,
+  spacePolicyOwnTools,
+  spacePolicyView,
+} from "../spaces/space-policy.js";
 import { threadSnapshot } from "../threads/thread-snapshot.js";
 import { resolveThreadTarget } from "../threads/thread-target.js";
 import type { RouterContext } from "./context.js";
@@ -80,6 +86,24 @@ export function spacesRoutes(ctx: RouterContext) {
           "preferences",
         );
         return updated;
+      }),
+    },
+    spacePolicy: {
+      get: authed.spacePolicy.get.handler(({ context }) =>
+        spacePolicyView(deps.prisma, context.actor),
+      ),
+      save: authed.spacePolicy.save.handler(async ({ context, input }) => {
+        const { actor } = context;
+        const policy = await lockableSpacePolicy(
+          deps.prisma,
+          actor,
+          await spacePolicyOwnTools(deps.prisma, actor, input),
+          () => ctx.chatCatalog(actor),
+        );
+        await saveSpacePolicy(deps.prisma, actor, policy);
+        // Members' open chats read the policy for their limits.
+        await deps.events.publishSpaceChange?.(actor.spaceId, "capabilities");
+        return spacePolicyView(deps.prisma, context.actor);
       }),
     },
     spaces: {
@@ -188,7 +212,7 @@ export function spacesRoutes(ctx: RouterContext) {
         ),
         remove: authed.spaces.members.remove.handler(({ context, input }) =>
           asMemberOf(deps.prisma, context.actor, input.spaceId, async () => {
-            const departure = await removeSpaceMember(deps.prisma, {
+            const departure = await removeSpaceMember(deps, {
               spaceId: input.spaceId,
               userId: context.actor.userId,
               memberUserId: input.userId,
@@ -210,7 +234,7 @@ export function spacesRoutes(ctx: RouterContext) {
         ),
         leave: authed.spaces.members.leave.handler(({ context, input }) =>
           asMemberOf(deps.prisma, context.actor, input.spaceId, async () => {
-            const departure = await leaveSpace(deps.prisma, {
+            const departure = await leaveSpace(deps, {
               spaceId: input.spaceId,
               userId: context.actor.userId,
             });
@@ -550,6 +574,7 @@ async function memberSpaceNavigation(
           threadStatus: bot.threadStatus,
           runErrorId: bot.runErrorId,
           updatedAt: bot.updatedAt,
+          conversationMode: bot.conversationMode,
         })),
         groups: spaceGroups.map((group) => ({
           id: group.id,

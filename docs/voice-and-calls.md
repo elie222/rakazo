@@ -50,9 +50,9 @@ when there's something to send. During a call you can
 transcript stays in the chat afterwards.
 
 To switch languages during a call, turn on **Detect call language automatically** in
-**Settings → Voice**. This setting applies to new calls on this device. It uses the configured
-transcription provider instead of the device or browser recognizer and asks before sharing audio.
-Supported languages and any charges depend on the provider.
+**Settings → Voice**. This setting applies on this device, to a call in progress from your next
+turn. It uses the configured transcription provider instead of the device or browser recognizer
+and asks before sharing audio. Supported languages and any charges depend on the provider.
 
 Bots can call you too: ask "call me at 5 to go over the day", or a bot may call when you've missed
 the same reminder several times. You'll see that the bot is calling you; answer or **Decline**. A

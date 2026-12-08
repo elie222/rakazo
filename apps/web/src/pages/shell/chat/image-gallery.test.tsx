@@ -10,12 +10,6 @@ import { ImageGalleryProvider, MessageImageRow, useOpenImage } from "./image-gal
 
 vi.mock("../../../lib/pages/artifact-open", () => ({ fetchArtifactBlob: vi.fn() }));
 
-vi.mock("@lingui/react/macro", () => ({
-  useLingui: () => ({
-    t: (strings: TemplateStringsArray, ...values: unknown[]) => String.raw(strings, ...values),
-  }),
-}));
-
 const images: GalleryImage[] = ["one", "two", "three"].map((name) => ({
   artifactId: name,
   name,

@@ -11,3 +11,23 @@ export async function refreshQueriesAfterSignal<Filters extends object>(
   await client.cancelQueries({ ...filters, type: "active" });
   await client.invalidateQueries(filters);
 }
+
+/**
+ * Like `refreshQueriesAfterSignal`, but a read in flight finishes instead of being aborted, and
+ * the queries read again after it.
+ */
+export async function refreshQueriesAfterInFlight<Filters extends object>(
+  client: {
+    getQueryCache(): {
+      findAll(filters: Filters & { fetchStatus: "fetching" }): Array<{
+        promise?: Promise<unknown>;
+      }>;
+    };
+    invalidateQueries(filters: Filters, options: { cancelRefetch: false }): Promise<void>;
+  },
+  filters: Filters,
+): Promise<void> {
+  const inFlight = client.getQueryCache().findAll({ ...filters, fetchStatus: "fetching" });
+  await Promise.all(inFlight.map((query) => query.promise?.catch(() => undefined)));
+  await client.invalidateQueries(filters, { cancelRefetch: false });
+}

@@ -18,6 +18,7 @@ import {
   SpaceNavigationSchema,
   SpaceSchema,
 } from "./space.js";
+import { SpacePolicySchema, SpacePolicyViewSchema } from "./space-policy.js";
 
 const spaceName = z.string().trim().min(1).max(60);
 const organizationName = spaceName;
@@ -127,5 +128,11 @@ export const spacesRpc = {
     setOverride: oc
       .input(z.object({ setting: SpaceSettingSchema, enabled: z.boolean() }))
       .output(z.array(SpaceSettingSchema)),
+  },
+  /** Limits the bound Space's owners set for everyone in it. Anyone in the Space reads them. */
+  spacePolicy: {
+    get: oc.output(SpacePolicyViewSchema),
+    /** Owner only. Replaces the whole policy. */
+    save: oc.input(SpacePolicySchema).output(SpacePolicyViewSchema),
   },
 };

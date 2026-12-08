@@ -10,7 +10,10 @@ import type {
   ConnectorTool,
 } from "@rakazo/adapter-kit";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { approvalPausedToolResult } from "../../approvals/approval-effect.js";
+import {
+  approvalPausedToolResult,
+  internalAgentToolResult,
+} from "../../approvals/approval-effect.js";
 import { buildApprovalContinuation } from "../../runs/lifecycle/run-effects.js";
 import type { AcpAgentDescriptor } from "./acp-agent.js";
 import { acpAgentRuntime } from "./acp-runtime.js";
@@ -521,13 +524,14 @@ describe("acpAgentRuntime", () => {
         inputSchema: { type: "object", properties: { reason: { type: "string" } } },
       },
     ];
-    const screenshot = {
+    const screenshot = internalAgentToolResult({
       kind: "agent_tool_result",
       content: [
         { type: "text", text: "The screen." },
         { type: "image", data: "aW1hZ2U=", mimeType: "image/png" },
       ],
-    };
+      details: {},
+    });
 
     it("offers the screen tools and returns screenshots as images", async () => {
       const runtime = acpAgentRuntime(fallback, descriptor({ acceptsImages: true }), {
