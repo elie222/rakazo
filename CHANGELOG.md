@@ -19,7 +19,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
-- A bot in a shared Space can keep a private chat for each member (**Conversations → Private per member**). Each member gets their own chat, memory and computer with the bot, can reach it from their own chat apps, and can export and import their private chats and memory with their account. The bot can suggest team know-how from a private chat, which the bot's creator or a Space owner approves before it reaches every member's chat. See [Spaces](docs/spaces.md).
+- A bot in a shared Space can keep a private chat for each member (**Conversations → Private per member**). Each member gets their own chat, memory and computer with the bot, and can reach it from their own chat apps. An account export includes the member's private chats and memory, and importing it restores them for bots the member created. The bot can suggest team know-how from a private chat, which the bot's creator or a Space owner approves before it reaches every member's chat.
 - Space owners can lock one model for every bot, stop members from creating bots, and limit which apps, MCP servers and capabilities the Space may use.
 - Bots can look up ended memory entries in the memory archive (`read_memory_archive`) when you ask about past arrangements. The archive stays out of the bot's everyday memory.
 - A personal remote MCP server can have several accounts (such as Personal and Work) from its menu (**Add account**).
@@ -57,7 +57,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Self-host upgrade notes
 
-- Images installs now read `RAKAZO_API_MEMORY_LIMIT`, `RAKAZO_WORKER_MEMORY_LIMIT` and `POSTGRES_MEMORY_LIMIT` from `.env`, so an override file is no longer needed to raise them. These containers also stop using swap, as in the source Compose file. See [upgrading](docs/self-host-upgrading.md).
+- The images Compose file (`infra/compose/docker-compose.images.yml`) now reads `RAKAZO_API_MEMORY_LIMIT`, `RAKAZO_WORKER_MEMORY_LIMIT` and `POSTGRES_MEMORY_LIMIT` from `.env`, so an override file is no longer needed to raise them. Application updates don't replace Compose files, so download the new file to use these settings. See [upgrading](docs/self-host-upgrading.md).
 - Private per-member chats rely on database row security. Deployments that connect with a single database owner login bypass it, as the startup warning already says, and rely on the application's checks alone.
 
 ## [0.21.0] - 2026-12-08
