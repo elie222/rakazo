@@ -127,7 +127,7 @@ describe("removeMcpServerFromTool", () => {
     const tx = {
       spacePolicy: { findUnique: async () => null },
       message: { findMany: vi.fn(async () => []), update: vi.fn() },
-      mcpServer: { delete: vi.fn() },
+      mcpServer: { delete: vi.fn(async () => ({ secretId: "sec-1" })) },
       secret: { deleteMany: vi.fn() },
     };
     const deps = {
@@ -154,7 +154,10 @@ describe("removeMcpServerFromTool", () => {
     expect(deps.prisma.mcpServer.findMany).toHaveBeenCalledWith(
       expect.objectContaining({ where: expect.objectContaining({ userId: "user-1" }) }),
     );
-    expect(tx.mcpServer.delete).toHaveBeenCalledWith({ where: { id: "srv-1" } });
+    expect(tx.mcpServer.delete).toHaveBeenCalledWith({
+      where: { id: "srv-1" },
+      select: { secretId: true },
+    });
     expect(tx.secret.deleteMany).toHaveBeenCalledWith({
       where: expect.objectContaining({ id: "sec-1" }),
     });
@@ -169,7 +172,10 @@ describe("removeMcpServerFromTool", () => {
       ok: true,
       removed: "Brex",
     });
-    expect(tx.mcpServer.delete).toHaveBeenCalledWith({ where: { id: "srv-2" } });
+    expect(tx.mcpServer.delete).toHaveBeenCalledWith({
+      where: { id: "srv-2" },
+      select: { secretId: true },
+    });
   });
 
   it("leaves a local (stdio) server to Settings", async () => {

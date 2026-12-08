@@ -8,7 +8,7 @@ import { appHandler, createRouter, handle } from "../router-test-support.js";
 
 describe("MCP server deletion", () => {
   it("does not fail when a concurrent credential rotation already removed the old secret", async () => {
-    const deleteServer = vi.fn().mockResolvedValue({ id: "server-1" });
+    const deleteServer = vi.fn().mockResolvedValue({ id: "server-1", secretId: "old-secret" });
     const deleteSecrets = vi.fn().mockResolvedValue({ count: 0 });
     const prisma = {
       spacePolicy: { findUnique: async () => null, findMany: async () => [] },
@@ -54,7 +54,10 @@ describe("MCP server deletion", () => {
 
     expect(response.status).toBe(200);
     await expect(response.json()).resolves.toEqual({ json: { ok: true } });
-    expect(deleteServer).toHaveBeenCalledWith({ where: { id: "server-1" } });
+    expect(deleteServer).toHaveBeenCalledWith({
+      where: { id: "server-1" },
+      select: { secretId: true },
+    });
     expect(deleteSecrets).toHaveBeenCalledWith({
       where: expect.objectContaining({ id: "old-secret" }),
     });

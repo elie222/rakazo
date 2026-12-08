@@ -70,11 +70,16 @@ export async function removeMcpServerInTransaction(
         dismissMcpServerApprovals(tx, scope, server.id, organizationId),
       )
     : await dismissMcpServerApprovals(tx, scope, server.id);
-  await tx.mcpServer.delete({ where: { id: server.id } });
+  // The deleted row names the credential: a refresh or a saved client's change may have replaced
+  // the one read before this transaction.
+  const { secretId } = await tx.mcpServer.delete({
+    where: { id: server.id },
+    select: { secretId: true },
+  });
   // The credential may sit in the server's home space, not the one removing it.
-  if (server.secretId) {
+  if (secretId) {
     await tx.secret.deleteMany({
-      where: { id: server.secretId, OR: [{ userId: scope.userId }, organizationItemIn(scope)] },
+      where: { id: secretId, OR: [{ userId: scope.userId }, organizationItemIn(scope)] },
     });
   }
   return seqs;
