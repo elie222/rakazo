@@ -1,5 +1,4 @@
-import { accessSync, constants, existsSync } from "node:fs";
-import { delimiter, join } from "node:path";
+import { existsSync } from "node:fs";
 import type { ModelCatalogEntry } from "@rakazo/contracts";
 import { ConnectionSetupError } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
@@ -38,39 +37,15 @@ export function connectablePersonalCli(provider: string): PersonalCliConnectionI
   return { descriptor, connection };
 }
 
-/** Whether `command` is executable on `PATH` (used to detect CLIs when inside a container). */
-function commandOnPath(command: string, env: NodeJS.ProcessEnv = process.env): boolean {
-  const pathValue = env.PATH ?? env.Path ?? "";
-  if (!pathValue) return false;
-  const exts =
-    process.platform === "win32"
-      ? (env.PATHEXT ?? ".EXE;.CMD;.BAT;.COM").split(";").filter(Boolean)
-      : [""];
-  for (const dir of pathValue.split(delimiter)) {
-    if (!dir) continue;
-    for (const ext of exts) {
-      try {
-        accessSync(join(dir, `${command}${ext}`), constants.X_OK);
-        return true;
-      } catch {
-        // Keep checking PATH directories.
-      }
-    }
-  }
-  return false;
-}
-
 /**
  * Personal local CLI connections run on the user's own host OS (desktop native stack or source
  * checkout), never inside Docker containers that lack the host CLI binary and OS keychain.
  */
 function isPersonalCliHostEligible(
-  descriptor: AcpAgentDescriptor,
+  _descriptor: AcpAgentDescriptor,
   env: NodeJS.ProcessEnv = process.env,
 ): boolean {
-  const inContainer =
-    existsSync("/.dockerenv") || env.RAKAZO_LOOPBACK_HOST === "host.docker.internal";
-  return !inContainer || commandOnPath(descriptor.command, env);
+  return !existsSync("/.dockerenv") && env.RAKAZO_LOOPBACK_HOST !== "host.docker.internal";
 }
 
 /**
