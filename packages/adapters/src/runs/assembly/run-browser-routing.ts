@@ -105,12 +105,13 @@ export function runBrowserRouting(
       );
       context.signal.throwIfAborted();
     }
-    if (
+    const approvedRoute =
       route &&
       selectedApproval &&
-      matchesBrowserEgressApproval(current, selectedApproval, route.hosts) &&
-      deps.sandbox.configureBrowserEgress
-    ) {
+      matchesBrowserEgressApproval(current, selectedApproval, route.hosts)
+        ? route
+        : undefined;
+    if (approvedRoute && deps.sandbox.configureBrowserEgress) {
       if (!usedDesktop && !interruptedSetup) {
         // A worker can exit after the sandbox installs the proxy but before it records the route.
         const setup = await deps.prisma.run.updateMany({
@@ -123,7 +124,7 @@ export function runBrowserRouting(
       try {
         context.browserEgressActive = await deps.sandbox.configureBrowserEgress(
           computer,
-          route,
+          approvedRoute,
           context,
         );
       } catch (error) {
@@ -142,12 +143,7 @@ export function runBrowserRouting(
         throw new BrowserEgressUnavailableError(error);
       }
     }
-    if (
-      usedDesktop &&
-      current &&
-      current.deviceId === run.browserEgressDeviceId &&
-      !context.browserEgressActive
-    )
+    if (usedDesktop && current && current.deviceId === run.browserEgressDeviceId && !approvedRoute)
       throw new BrowserEgressUnavailableError();
     if (context.browserEgressActive && current) {
       const { deviceId, revision } = current;

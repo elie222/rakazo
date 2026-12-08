@@ -120,6 +120,19 @@ it("reports an unavailable desktop without switching a still-approved route", as
   expect(run.updateMany).not.toHaveBeenCalled();
 });
 
+it("resumes in the cloud when the computer no longer supports the approved desktop route", async () => {
+  const run = runWithRouting({
+    browserEgress: setting,
+    route: { relay: "wss://app.example.test/egress", ticket: "test-ticket", hosts: setting.hosts },
+  });
+  run.configureBrowserEgress.mockResolvedValueOnce(false);
+  await run.prepare();
+  expect(run.releaseScreen).toHaveBeenCalledOnce();
+  expect(run.updateMany).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ data: { browserEgressRoute: "cloud", browserEgressDeviceId: null } }),
+  );
+});
+
 it("retires a paused run's proxy and resumes in the cloud after unpairing", async () => {
   const run = runWithRouting({
     browserEgress: setting,

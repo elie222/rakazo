@@ -38,6 +38,7 @@ export interface DeviceTokenCipher {
 
 const MAX_DEVICE_FILE_BYTES = 8 * 1024;
 const MAX_TOKEN_LENGTH = 1024;
+const BROWSER_EGRESS_CHANGED = "Browser routing changed. Try again.";
 
 export interface PairedDevice {
   token: string;
@@ -592,8 +593,7 @@ export function createUserDeviceAccess(deps: {
           },
           { attempts: 2, delayMs: 0, retryable: () => true, signal: lifetime },
         );
-        if (status === 409)
-          throw new ClientError("CONFLICT", "Browser routing changed. Try again.");
+        if (status === 409) throw new ClientError("CONFLICT", BROWSER_EGRESS_CHANGED);
         if (status === 403)
           throw new ClientError("FORBIDDEN", "Confirm browser routing on the paired computer.");
         if (status < 200 || status >= 300) throw new Error("Could not activate browser routing.");
@@ -636,7 +636,7 @@ export function createUserDeviceAccess(deps: {
       if (consent.get(origin)?.consent === "declined")
         throw new ClientError("FORBIDDEN", "Allow bot access in Computers settings first.");
       const approval = await browserEgressConsent(origin, botId);
-      if (!canActivate()) return null;
+      if (!canActivate()) throw new ClientError("CONFLICT", BROWSER_EGRESS_CHANGED);
       if (!approval)
         throw new ClientError(
           "BAD_REQUEST",
@@ -646,7 +646,7 @@ export function createUserDeviceAccess(deps: {
         return null;
       if (consent.get(origin)?.consent === "declined")
         throw new ClientError("FORBIDDEN", "Allow bot access in Computers settings first.");
-      if (!canActivate()) return null;
+      if (!canActivate()) throw new ClientError("CONFLICT", BROWSER_EGRESS_CHANGED);
       const previous = egressSaves.get(file);
       const save = (async () => {
         if (previous) await bestEffort("previous browser route approval", previous);
@@ -699,7 +699,8 @@ export function createUserDeviceAccess(deps: {
       })();
       egressSaves.set(file, save);
       try {
-        return (await save) ? device.deviceId : null;
+        if (await save) return device.deviceId;
+        throw new ClientError("CONFLICT", BROWSER_EGRESS_CHANGED);
       } finally {
         if (egressSaves.get(file) === save) egressSaves.delete(file);
       }

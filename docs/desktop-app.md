@@ -66,6 +66,8 @@ bot computer’s network. Activity shows the selected browser route. If the conn
 that request fails without being replayed through the cloud.
 
 **Use cloud only** in the bot’s browser routing settings turns it off, including from the web app.
+Changing the approved sites interrupts paired browsing for runs already in progress. Approved sites
+can also fail to load during manual takeover, while the run is paused.
 A paused run uses cloud routing when it resumes after you turn off desktop routing or replace the
 selected pairing.
 

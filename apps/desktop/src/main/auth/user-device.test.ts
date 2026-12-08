@@ -273,7 +273,7 @@ describe("remote computer access", () => {
     await writing.promise;
     access.close();
     finishWrite.resolve();
-    expect(await save).toBeNull();
+    await expect(save).rejects.toThrow("Browser routing changed. Try again.");
     expect(
       requests.some(
         ({ url, init }) => url.includes("/browser-egress/bots/") && init.method === "POST",
@@ -302,7 +302,7 @@ describe("remote computer access", () => {
     const newSave = access.setBrowserEgress(origin, "bot-example", newHosts);
     finishWrite.resolve();
 
-    expect(await oldSave).toBeNull();
+    await expect(oldSave).rejects.toThrow("Browser routing changed. Try again.");
     expect(await newSave).toBe("device-example");
     const postedHosts = requests
       .filter(({ url, init }) => url.includes("/browser-egress/bots/") && init.method === "POST")
@@ -348,7 +348,7 @@ describe("remote computer access", () => {
     expect(signal.aborted).toBe(true);
     finish.resolve();
 
-    expect(await save).toBeNull();
+    await expect(save).rejects.toThrow("Browser routing changed. Try again.");
     expect(withdrawn).toHaveBeenCalledExactlyOnceWith(proof);
     expect(await clients[0]!.browserEgress!("bot-example", hosts, proof)).toBeUndefined();
   });
