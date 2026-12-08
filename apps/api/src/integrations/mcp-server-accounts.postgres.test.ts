@@ -603,19 +603,24 @@ describe.skipIf(!enabled)("MCP server accounts (PostgreSQL)", () => {
   it("refuses a member an account in a Space that limits tools, as it would a new server", async () => {
     const notes = await runAsTenant(actor, () =>
       client().mcp.servers.create({
-        slug: "notes",
-        name: "Notes",
+        slug: "vault-notes",
+        name: "Vault notes",
         transport: "streamable_http",
-        endpoint: "https://notes.example.test/mcp",
+        endpoint: "https://vault-notes.example.test/mcp",
         headers: {},
       }),
     );
-    // The Space allows the server by its id; the account would be another one.
-    await runAsSystem("limit the Space's tools", () =>
-      prisma.spacePolicy.create({
+    // The Space allows the server by its id; the account would be another one. Only an owner
+    // may add a tool there, so the member is no owner for this check.
+    const membership = { spaceId_userId: { spaceId: actor.spaceId, userId: actor.userId } };
+    const ownerRole = await runAsSystem("read the member's role", async () => {
+      const found = await prisma.spaceMember.findUniqueOrThrow({ where: membership });
+      await prisma.spaceMember.update({ where: membership, data: { role: "member" } });
+      await prisma.spacePolicy.create({
         data: { spaceId: actor.spaceId, restrictTools: true, allowedTools: [`mcp:${notes.id}`] },
-      }),
-    );
+      });
+      return found.role;
+    });
     try {
       await expect(
         runAsTenant(actor, () => client().mcp.servers.addAccount({ id: notes.id, name: "Team" })),
@@ -625,9 +630,10 @@ describe.skipIf(!enabled)("MCP server accounts (PostgreSQL)", () => {
       );
       expect(accounts).toBe(0);
     } finally {
-      await runAsSystem("lift the Space's limit", () =>
-        prisma.spacePolicy.delete({ where: { spaceId: actor.spaceId } }),
-      );
+      await runAsSystem("lift the Space's limit", async () => {
+        await prisma.spacePolicy.delete({ where: { spaceId: actor.spaceId } });
+        await prisma.spaceMember.update({ where: membership, data: { role: ownerRole } });
+      });
     }
   });
 
