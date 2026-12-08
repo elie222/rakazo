@@ -68,7 +68,6 @@ export const READ_ONLY_AGENT_TOOLS = new Set([
   "board_tickets",
   "ticket_get",
   "collections",
-  "collection_records",
   "skill_read",
   "web_search",
   "web_fetch",
@@ -96,12 +95,7 @@ const OWN_PROMPT_ONLY_TOOLS: ReadonlySet<string> = new Set([
 const EMAIL_INBOX_TOOL_NAMES = new Set(["read_email", "delete_email"]);
 
 /** Offered only when the collections lab is enabled. */
-const COLLECTION_TOOL_NAMES = new Set([
-  "collections",
-  "collection_records",
-  "save_collection",
-  "save_collection_records",
-]);
+const COLLECTION_TOOL_NAMES = new Set(["collections", "save_collection"]);
 
 /** Offered only to a user who connected a wallet. */
 const PURCHASE_TOOL_NAMES = new Set(["request_purchase", "purchase_status", "paid_request"]);

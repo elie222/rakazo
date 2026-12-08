@@ -38,14 +38,20 @@ function actorOf(ctx: RunContext) {
 
 const CollectionsArgs = z.object({
   collection_id: Id.optional(),
-  include_archived: z.boolean().optional(),
-});
-
-const CollectionRecordsArgs = z.object({
-  collection_id: Id,
   query: z.string().trim().max(200).optional(),
   include_archived: z.boolean().optional(),
   limit: z.number().int().min(1).max(500).optional(),
+});
+
+const CollectionRecordWriteItem = z.object({
+  record_id: Id.optional(),
+  values: CollectionRecordValuesSchema.optional(),
+  starts_at: IsoDate.nullable().optional(),
+  ends_at: IsoDate.nullable().optional(),
+  all_day: z.boolean().optional(),
+  keys: z.array(CollectionRecordKeyInputSchema).max(50).optional(),
+  relations: z.record(z.string(), z.array(Id).max(100)).optional(),
+  archived: z.boolean().optional(),
 });
 
 const SaveCollectionArgs = z.object({
@@ -54,25 +60,7 @@ const SaveCollectionArgs = z.object({
   icon: z.string().trim().max(40).nullable().optional(),
   fields: z.array(CollectionFieldSchema).min(1).max(60).optional(),
   views: z.array(CollectionViewSchema).max(20).optional(),
-});
-
-const SaveCollectionRecordsArgs = z.object({
-  collection_id: Id,
-  records: z
-    .array(
-      z.object({
-        record_id: Id.optional(),
-        values: CollectionRecordValuesSchema.optional(),
-        starts_at: IsoDate.nullable().optional(),
-        ends_at: IsoDate.nullable().optional(),
-        all_day: z.boolean().optional(),
-        keys: z.array(CollectionRecordKeyInputSchema).max(50).optional(),
-        relations: z.record(z.string(), z.array(Id).max(100)).optional(),
-        archived: z.boolean().optional(),
-      }),
-    )
-    .min(1)
-    .max(50),
+  records: z.array(CollectionRecordWriteItem).min(1).max(50).optional(),
 });
 
 const WorkspaceCalendarArgs = z.object({
@@ -95,8 +83,16 @@ export const collectionTools: ToolHandlers = {
     if (!parsed.success) return call.finish({ error: "Invalid arguments for collections." });
     const actor = actorOf(ctx);
     if (parsed.data.collection_id) {
-      const collection = await getCollection(ctx.deps.prisma, actor, parsed.data.collection_id);
-      return call.finish({ collection });
+      const [collection, records] = await Promise.all([
+        getCollection(ctx.deps.prisma, actor, parsed.data.collection_id),
+        listCollectionRecords(ctx.deps.prisma, actor, {
+          collectionId: parsed.data.collection_id,
+          query: parsed.data.query,
+          includeArchived: parsed.data.include_archived,
+          limit: parsed.data.limit,
+        }),
+      ]);
+      return call.finish({ collection, records });
     }
     const items = await listCollections(ctx.deps.prisma, actor, {
       includeArchived: parsed.data.include_archived,
@@ -104,107 +100,106 @@ export const collectionTools: ToolHandlers = {
     return call.finish({ collections: items });
   },
 
-  collection_records: async (ctx, call) => {
-    const parsed = CollectionRecordsArgs.safeParse(call.args);
-    if (!parsed.success) return call.finish({ error: "Invalid arguments for collection_records." });
-    const records = await listCollectionRecords(ctx.deps.prisma, actorOf(ctx), {
-      collectionId: parsed.data.collection_id,
-      query: parsed.data.query,
-      includeArchived: parsed.data.include_archived,
-      limit: parsed.data.limit,
-    });
-    return call.finish({ records });
-  },
-
   save_collection: async (ctx, call) => {
     const parsed = SaveCollectionArgs.safeParse(call.args);
     if (!parsed.success) return call.finish({ error: "Invalid arguments for save_collection." });
     const actor = actorOf(ctx);
-    if (parsed.data.collection_id) {
-      const input = UpdateCollectionInput.parse({
-        collectionId: parsed.data.collection_id,
-        name: parsed.data.name,
-        icon: parsed.data.icon,
-        fields: parsed.data.fields,
-        views: parsed.data.views,
-      });
-      const collection = await updateCollection(ctx.deps.prisma, actor, input, ctx.deps.events);
-      return call.finish({ collection });
-    }
-    if (!parsed.data.name || !parsed.data.fields) {
-      return call.finish({ error: "Creating a collection requires name and fields." });
-    }
-    const input = CreateCollectionInput.parse({
-      name: parsed.data.name,
-      icon: parsed.data.icon,
-      fields: parsed.data.fields,
-      views: parsed.data.views,
-      memberOnly: Boolean(ctx.privateMemberUserId),
-    });
-    const collection = await createCollection(ctx.deps.prisma, actor, input, ctx.deps.events);
-    return call.finish({ collection });
-  },
+    const { collection_id, name, icon, fields, views, records } = parsed.data;
+    const hasSchemaUpdate =
+      name !== undefined || icon !== undefined || fields !== undefined || views !== undefined;
 
-  save_collection_records: async (ctx, call) => {
-    const parsed = SaveCollectionRecordsArgs.safeParse(call.args);
-    if (!parsed.success) {
-      return call.finish({ error: "Invalid arguments for save_collection_records." });
+    let collection: Awaited<ReturnType<typeof createCollection>> | undefined;
+    let targetCollectionId = collection_id;
+    if (collection_id) {
+      if (hasSchemaUpdate) {
+        const input = UpdateCollectionInput.parse({
+          collectionId: collection_id,
+          name,
+          icon,
+          fields,
+          views,
+        });
+        collection = await updateCollection(ctx.deps.prisma, actor, input, ctx.deps.events);
+      } else if (!records) {
+        return call.finish({
+          error: "Provide schema fields (name/icon/fields/views) or records to save.",
+        });
+      }
+    } else {
+      if (!name || !fields) {
+        return call.finish({ error: "Creating a collection requires name and fields." });
+      }
+      const input = CreateCollectionInput.parse({
+        name,
+        icon,
+        fields,
+        views,
+        memberOnly: Boolean(ctx.privateMemberUserId),
+      });
+      collection = await createCollection(ctx.deps.prisma, actor, input, ctx.deps.events);
+      targetCollectionId = collection.id;
     }
-    const actor = actorOf(ctx);
-    const saved = [];
-    for (const item of parsed.data.records) {
-      if (
-        item.archived !== undefined &&
-        item.record_id &&
-        item.values === undefined &&
-        item.starts_at === undefined &&
-        item.ends_at === undefined &&
-        item.all_day === undefined &&
-        item.keys === undefined &&
-        item.relations === undefined
-      ) {
-        const archived = await archiveCollectionRecord(
+
+    const savedRecords = [];
+    if (records && targetCollectionId) {
+      for (const item of records) {
+        if (
+          item.archived !== undefined &&
+          item.record_id &&
+          item.values === undefined &&
+          item.starts_at === undefined &&
+          item.ends_at === undefined &&
+          item.all_day === undefined &&
+          item.keys === undefined &&
+          item.relations === undefined
+        ) {
+          const archived = await archiveCollectionRecord(
+            ctx.deps.prisma,
+            actor,
+            targetCollectionId,
+            item.record_id,
+            item.archived,
+            ctx.deps.events,
+          );
+          savedRecords.push(archived);
+          continue;
+        }
+        const record = await saveCollectionRecord(
           ctx.deps.prisma,
           actor,
-          parsed.data.collection_id,
-          item.record_id,
-          item.archived,
+          {
+            collectionId: targetCollectionId,
+            recordId: item.record_id,
+            values: item.values ?? {},
+            startsAt: item.starts_at,
+            endsAt: item.ends_at,
+            allDay: item.all_day,
+            keys: item.keys,
+            relations: item.relations,
+            unarchive: item.archived === false,
+          },
           ctx.deps.events,
         );
-        saved.push(archived);
-        continue;
-      }
-      const record = await saveCollectionRecord(
-        ctx.deps.prisma,
-        actor,
-        {
-          collectionId: parsed.data.collection_id,
-          recordId: item.record_id,
-          values: item.values ?? {},
-          startsAt: item.starts_at,
-          endsAt: item.ends_at,
-          allDay: item.all_day,
-          keys: item.keys,
-          relations: item.relations,
-          unarchive: item.archived === false,
-        },
-        ctx.deps.events,
-      );
-      if (item.archived === true) {
-        const archived = await archiveCollectionRecord(
-          ctx.deps.prisma,
-          actor,
-          parsed.data.collection_id,
-          record.id,
-          true,
-          ctx.deps.events,
-        );
-        saved.push(archived);
-      } else {
-        saved.push(record);
+        if (item.archived === true) {
+          const archived = await archiveCollectionRecord(
+            ctx.deps.prisma,
+            actor,
+            targetCollectionId,
+            record.id,
+            true,
+            ctx.deps.events,
+          );
+          savedRecords.push(archived);
+        } else {
+          savedRecords.push(record);
+        }
       }
     }
-    return call.finish({ records: saved });
+
+    return call.finish({
+      ...(collection ? { collection } : {}),
+      ...(records ? { records: savedRecords } : {}),
+    });
   },
 
   workspace_calendar: async (ctx, call) => {
