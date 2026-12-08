@@ -94,25 +94,35 @@ export function messagingRoutes(ctx: RouterContext) {
           ));
         // Workspace installations replace the server-wide setup of their chat app.
         const workspaceProvider = deps.messagingInstallations?.provider.provider;
+        // A disconnected workspace keeps its rooms but no longer answers them; a reinstall
+        // starts new rooms keyed by its own installation.
+        const installations = workspaceProvider
+          ? await runAsSystem("list the Space's connected chat workspaces", () =>
+              deps.prisma.messagingInstallation.findMany({
+                where: { spaceId: context.actor.spaceId, provider: workspaceProvider },
+                select: { id: true, workspaceId: true },
+              }),
+            )
+          : [];
         // A channel can answer as another of its owner's bots than its workspace's own.
         const rooms = await deps.prisma.externalConversation.findMany({
-          where: { spaceId: context.actor.spaceId, bot: { userId, archivedAt: null } },
-          select: { botId: true, provider: true, workspaceId: true },
-          distinct: ["botId", "provider", "workspaceId"],
+          where: {
+            spaceId: context.actor.spaceId,
+            bot: { userId, archivedAt: null },
+            ...(workspaceProvider && {
+              OR: [
+                { provider: { not: workspaceProvider } },
+                ...installations.map(({ id, workspaceId }) => ({
+                  provider: workspaceProvider,
+                  workspaceId,
+                  externalKey: { startsWith: `${id}:` },
+                })),
+              ],
+            }),
+          },
+          select: { botId: true, provider: true },
+          distinct: ["botId", "provider"],
         });
-        // A disconnected workspace keeps its rooms but no longer answers them.
-        const installedWorkspaces = workspaceProvider
-          ? new Set(
-              (
-                await runAsSystem("list the Space's connected chat workspaces", () =>
-                  deps.prisma.messagingInstallation.findMany({
-                    where: { spaceId: context.actor.spaceId, provider: workspaceProvider },
-                    select: { workspaceId: true },
-                  }),
-                )
-              ).map((installation) => installation.workspaceId),
-            )
-          : undefined;
         const channelBots = new Map<string, { botId: string; provider: string }>();
         if (ownsChannelBot) {
           for (const provider of providers) {
@@ -123,9 +133,8 @@ export function messagingRoutes(ctx: RouterContext) {
             });
           }
         }
-        for (const { botId, provider, workspaceId } of rooms) {
+        for (const { botId, provider } of rooms) {
           if (!providers.includes(provider)) continue;
-          if (provider === workspaceProvider && !installedWorkspaces?.has(workspaceId)) continue;
           channelBots.set(`${botId}\0${provider}`, { botId, provider });
         }
         const enabled = deps.messaging?.resolveProviders
