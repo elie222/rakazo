@@ -1,7 +1,9 @@
 import { useLingui } from "@lingui/react/macro";
 import type { CalendarEntry } from "@rakazo/contracts";
+import { hasLab } from "@rakazo/contracts";
+import { useQuery } from "@tanstack/react-query";
 import { useIsFocused, useRouter } from "expo-router";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -20,9 +22,12 @@ import { native, useThemedStyles } from "../lib/native/native";
 import { refreshRpcQueries, rpcQuery, useSave } from "../lib/query/query";
 import { useScreenQuery } from "../lib/query/screen-query";
 
+function startOfDay(date: Date): Date {
+  return new Date(date.getFullYear(), date.getMonth(), date.getDate());
+}
+
 function startOfToday(): Date {
-  const now = new Date();
-  return new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  return startOfDay(new Date());
 }
 
 function addDays(date: Date, days: number): Date {
@@ -34,6 +39,37 @@ function dayKey(date: Date): string {
   const m = String(date.getMonth() + 1).padStart(2, "0");
   const d = String(date.getDate()).padStart(2, "0");
   return `${y}-${m}-${d}`;
+}
+
+function entryDaysInWindow(entry: CalendarEntry, windowStart: Date, windowEnd: Date): Date[] {
+  const startDate = new Date(entry.startsAt);
+  if (Number.isNaN(startDate.getTime())) return [];
+  const startDay = startOfDay(startDate);
+  let lastDay = startDay;
+
+  if (entry.endsAt) {
+    const endDate = new Date(entry.endsAt);
+    if (!Number.isNaN(endDate.getTime()) && endDate.getTime() > startDay.getTime()) {
+      const endMidnight =
+        endDate.getHours() === 0 &&
+        endDate.getMinutes() === 0 &&
+        endDate.getSeconds() === 0 &&
+        endDate.getMilliseconds() === 0;
+      const candidate = endMidnight ? addDays(startOfDay(endDate), -1) : startOfDay(endDate);
+      if (candidate.getTime() > lastDay.getTime()) lastDay = candidate;
+    }
+  }
+
+  const lastWindowDay = addDays(windowEnd, -1);
+  const from = startDay.getTime() < windowStart.getTime() ? windowStart : startDay;
+  const to = lastDay.getTime() > lastWindowDay.getTime() ? lastWindowDay : lastDay;
+  if (from.getTime() > to.getTime()) return [];
+
+  const days: Date[] = [];
+  for (let day = from; day.getTime() <= to.getTime(); day = addDays(day, 1)) {
+    days.push(day);
+  }
+  return days;
 }
 
 function formatEntryTime(entry: CalendarEntry): string {
@@ -50,16 +86,25 @@ export default function CalendarScreen() {
   const styles = useThemedStyles(createStyles);
   const sideInsets = useSideInsets();
   const [refreshing, setRefreshing] = useState(false);
+  const [windowStart, setWindowStart] = useState(() => startOfToday());
+  const focused = useIsFocused();
+
+  useEffect(() => {
+    if (!focused) return;
+    const today = startOfToday();
+    setWindowStart((prev) => (dayKey(prev) === dayKey(today) ? prev : today));
+  }, [focused]);
 
   const range = useMemo(() => {
-    const from = startOfToday();
-    const to = addDays(from, 30);
-    return { from: from.toISOString(), to: to.toISOString() };
-  }, []);
+    const to = addDays(windowStart, 30);
+    return { from: windowStart.toISOString(), to: to.toISOString(), toDate: to };
+  }, [windowStart]);
 
-  const rangeRead = rpcQuery("calendar/range", range);
+  const meQuery = useQuery(rpcQuery("me"));
+  const collectionsEnabled = hasLab(meQuery.data?.labs, "collections");
+
+  const rangeRead = rpcQuery("calendar/range", { from: range.from, to: range.to });
   const query = useScreenQuery(rangeRead);
-  const focused = useIsFocused();
   useSpaceChanges("collections", () => refreshRpcQueries("calendar/range"), focused);
   useSpaceChanges("routines", () => refreshRpcQueries("calendar/range"), focused);
   useSpaceChanges("meetings", () => refreshRpcQueries("calendar/range"), focused);
@@ -82,26 +127,33 @@ export default function CalendarScreen() {
 
   const sections = useMemo(() => {
     const entries = query.data ?? [];
-    const grouped = new Map<string, { title: string; data: CalendarEntry[] }>();
+    const grouped = new Map<
+      string,
+      { title: string; data: Array<{ key: string; entry: CalendarEntry }> }
+    >();
     for (const entry of entries) {
-      const date = new Date(entry.startsAt);
-      const key = dayKey(date);
-      const existing = grouped.get(key);
-      if (existing) {
-        existing.data.push(entry);
-      } else {
-        grouped.set(key, {
-          title: date.toLocaleDateString(undefined, {
-            weekday: "long",
-            month: "short",
-            day: "numeric",
-          }),
-          data: [entry],
-        });
+      for (const day of entryDaysInWindow(entry, windowStart, range.toDate)) {
+        const key = dayKey(day);
+        const item = { key: `${key}:${entry.id}`, entry };
+        const existing = grouped.get(key);
+        if (existing) {
+          existing.data.push(item);
+        } else {
+          grouped.set(key, {
+            title: day.toLocaleDateString(undefined, {
+              weekday: "long",
+              month: "short",
+              day: "numeric",
+            }),
+            data: [item],
+          });
+        }
       }
     }
-    return [...grouped.values()];
-  }, [query.data]);
+    return [...grouped.entries()]
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([, section]) => section);
+  }, [query.data, range.toDate, windowStart]);
 
   function openEntry(entry: CalendarEntry) {
     const detail = [formatEntryTime(entry), entry.notes].filter(Boolean).join("\n\n");
@@ -124,7 +176,7 @@ export default function CalendarScreen() {
         onPress: () => remove.run(recordId),
       });
     }
-    if (entry.collectionId) {
+    if (entry.collectionId && collectionsEnabled) {
       const collectionId = entry.collectionId;
       buttons.push({
         text: t`Open collection`,
@@ -160,12 +212,14 @@ export default function CalendarScreen() {
       contentContainerStyle={styles.content}
       contentInsetAdjustmentBehavior="automatic"
       sections={sections}
-      keyExtractor={(item) => item.id}
+      keyExtractor={(item) => item.key}
       refreshControl={
         <RefreshControl
           refreshing={refreshing}
           onRefresh={() => {
             setRefreshing(true);
+            const today = startOfToday();
+            setWindowStart((prev) => (dayKey(prev) === dayKey(today) ? prev : today));
             void query.refetch().finally(() => setRefreshing(false));
           }}
         />
@@ -184,20 +238,20 @@ export default function CalendarScreen() {
       renderItem={({ item }) => (
         <Pressable
           accessibilityRole="button"
-          onPress={() => openEntry(item)}
+          onPress={() => openEntry(item.entry)}
           style={({ pressed }) => [styles.row, pressed && styles.rowPressed]}
         >
           <View style={styles.rowBody}>
             <Text numberOfLines={1} style={styles.rowTitle}>
-              {item.title}
+              {item.entry.title}
             </Text>
-            {item.notes ? (
+            {item.entry.notes ? (
               <Text numberOfLines={1} style={styles.rowNotes}>
-                {item.notes}
+                {item.entry.notes}
               </Text>
             ) : null}
           </View>
-          <Text style={styles.rowTime}>{formatEntryTime(item)}</Text>
+          <Text style={styles.rowTime}>{formatEntryTime(item.entry)}</Text>
         </Pressable>
       )}
     />

@@ -23,6 +23,7 @@ import { ClientError } from "@rakazo/core";
 import * as z from "zod";
 import { readJsonColumn } from "../database/json-column.js";
 import { isUniqueViolation } from "../database/prisma-errors.js";
+import { contentEncryptionOf } from "../encryption/content-encryption.js";
 import type { Prisma, PrismaClient } from "../generated/prisma/client.js";
 import type { ThreadEvents } from "../threads/events.js";
 
@@ -463,41 +464,101 @@ export async function ensureSystemCollection(
   }
 }
 
+function recordMatchesQuery(record: CollectionRecord, queryLower: string): boolean {
+  for (const val of Object.values(record.values)) {
+    if (typeof val === "string" && val.toLowerCase().includes(queryLower)) return true;
+    if (
+      Array.isArray(val) &&
+      val.some((item) => typeof item === "string" && item.toLowerCase().includes(queryLower))
+    ) {
+      return true;
+    }
+  }
+  return record.keys.some((k) => k.value.toLowerCase().includes(queryLower));
+}
+
+const MAX_RECORD_SEARCH_SCAN = 2000;
+const RECORD_SEARCH_BATCH_SIZE = 200;
+
 export async function listCollectionRecords(
   prisma: PrismaClient,
   actor: CollectionActor,
   input: ListCollectionRecordsInput,
 ): Promise<CollectionRecord[]> {
   await requireVisibleCollection(prisma, actor, input.collectionId);
-  const rows = await prisma.collectionRecord.findMany({
-    where: {
-      spaceId: actor.spaceId,
-      collectionId: input.collectionId,
-      ...(input.includeArchived ? {} : { archivedAt: null }),
-    },
-    include: {
-      keys: {
-        select: { kind: true, value: true },
-        orderBy: [{ kind: "asc" }, { value: "asc" }],
+  const limit = input.limit ?? 200;
+  const rawQuery = input.query?.trim();
+  const baseWhere: Prisma.CollectionRecordWhereInput = {
+    spaceId: actor.spaceId,
+    collectionId: input.collectionId,
+    ...(input.includeArchived ? {} : { archivedAt: null }),
+  };
+
+  if (!rawQuery) {
+    const rows = await prisma.collectionRecord.findMany({
+      where: baseWhere,
+      include: {
+        keys: {
+          select: { kind: true, value: true },
+          orderBy: [{ kind: "asc" }, { value: "asc" }],
+        },
       },
-    },
-    orderBy: [{ updatedAt: "desc" }],
-    take: input.limit ?? 200,
-  });
+      orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
+      take: limit,
+    });
+    return rows.map(toCollectionRecordDto);
+  }
 
-  const records = rows.map(toCollectionRecordDto);
-  const query = input.query?.trim().toLowerCase();
-  if (!query) return records;
+  const encryption = contentEncryptionOf(prisma);
+  const keyTokens = encryption
+    ? await encryption.messageSearchTokens(actor.spaceId, rawQuery, "prefix")
+    : [];
+  const tokenSets = keyTokens.filter((tokens) => tokens.length > 0);
+  const searchWhere: Prisma.CollectionRecordWhereInput =
+    tokenSets.length > 0
+      ? {
+          ...baseWhere,
+          OR: [
+            ...tokenSets.map((tokens) => ({ searchTokens: { hasEvery: tokens } })),
+            { keys: { some: { value: { contains: rawQuery, mode: "insensitive" } } } },
+          ],
+        }
+      : baseWhere;
 
-  return records.filter((record) => {
-    for (const val of Object.values(record.values)) {
-      if (typeof val === "string" && val.toLowerCase().includes(query)) return true;
-      if (Array.isArray(val) && val.some((item) => typeof item === "string" && item.toLowerCase().includes(query))) {
-        return true;
+  const queryLower = rawQuery.toLowerCase();
+  const matched: CollectionRecord[] = [];
+  let cursorId: string | undefined;
+  let scanned = 0;
+
+  while (matched.length < limit && scanned < MAX_RECORD_SEARCH_SCAN) {
+    const batchSize = Math.min(RECORD_SEARCH_BATCH_SIZE, MAX_RECORD_SEARCH_SCAN - scanned);
+    const rows = await prisma.collectionRecord.findMany({
+      where: searchWhere,
+      include: {
+        keys: {
+          select: { kind: true, value: true },
+          orderBy: [{ kind: "asc" }, { value: "asc" }],
+        },
+      },
+      orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
+      ...(cursorId ? { cursor: { id: cursorId }, skip: 1 } : {}),
+      take: batchSize,
+    });
+    if (rows.length === 0) break;
+    scanned += rows.length;
+    cursorId = rows[rows.length - 1]!.id;
+
+    for (const row of rows) {
+      const record = toCollectionRecordDto(row);
+      if (recordMatchesQuery(record, queryLower)) {
+        matched.push(record);
+        if (matched.length >= limit) break;
       }
     }
-    return record.keys.some((k) => k.value.toLowerCase().includes(query));
-  });
+    if (rows.length < batchSize) break;
+  }
+
+  return matched;
 }
 
 export async function saveCollectionRecord(
@@ -595,13 +656,23 @@ export async function saveCollectionRecord(
     }
 
     if (input.keys !== undefined) {
-      await tx.collectionRecordKey.deleteMany({
-        where: { spaceId: actor.spaceId, recordId: recordRow.id },
-      });
-      if (dedupedKeys.length > 0) {
+      let keysToInsert = dedupedKeys;
+      if (input.recordId) {
+        await tx.collectionRecordKey.deleteMany({
+          where: { spaceId: actor.spaceId, recordId: recordRow.id },
+        });
+      } else if (matchedByKey && dedupedKeys.length > 0) {
+        const existingKeys = await tx.collectionRecordKey.findMany({
+          where: { spaceId: actor.spaceId, recordId: recordRow.id },
+          select: { kind: true, value: true },
+        });
+        const existingSet = new Set(existingKeys.map((k) => `${k.kind}\0${k.value}`));
+        keysToInsert = dedupedKeys.filter((k) => !existingSet.has(`${k.kind}\0${k.value}`));
+      }
+      if (keysToInsert.length > 0) {
         try {
           await tx.collectionRecordKey.createMany({
-            data: dedupedKeys.map((k) => ({
+            data: keysToInsert.map((k) => ({
               spaceId: actor.spaceId,
               collectionId: collection.id,
               recordId: recordRow.id,
@@ -619,31 +690,51 @@ export async function saveCollectionRecord(
     }
 
     if (input.relations !== undefined) {
+      const relationFields = new Map(
+        fields.filter((f) => f.type === "relation").map((f) => [f.id, f]),
+      );
       for (const [fieldId, targetIds] of Object.entries(input.relations)) {
+        const field = relationFields.get(fieldId);
+        if (!field) {
+          throw new ClientError("BAD_REQUEST", `Unknown relation field "${fieldId}"`);
+        }
         const uniqueTargets = [...new Set(targetIds)].filter((id) => id !== recordRow.id);
-        await tx.collectionRecordRelation.deleteMany({
-          where: { spaceId: actor.spaceId, fromRecordId: recordRow.id, fieldId },
-        });
         if (uniqueTargets.length > 0) {
           const validTargets = await tx.collectionRecord.findMany({
             where: {
               id: { in: uniqueTargets },
               spaceId: actor.spaceId,
-              collection: collectionVisibilityWhere(actor),
+              archivedAt: null,
+              ...(field.targetCollectionId ? { collectionId: field.targetCollectionId } : {}),
+              collection: {
+                ...collectionVisibilityWhere(actor),
+                archivedAt: null,
+              },
             },
             select: { id: true },
           });
-          if (validTargets.length > 0) {
-            await tx.collectionRecordRelation.createMany({
-              data: validTargets.map((target) => ({
-                spaceId: actor.spaceId,
-                fromRecordId: recordRow.id,
-                fieldId,
-                toRecordId: target.id,
-              })),
-              skipDuplicates: true,
-            });
+          if (validTargets.length !== uniqueTargets.length) {
+            throw new ClientError(
+              "BAD_REQUEST",
+              `One or more linked records for "${field.name}" are invalid`,
+            );
           }
+          await tx.collectionRecordRelation.deleteMany({
+            where: { spaceId: actor.spaceId, fromRecordId: recordRow.id, fieldId },
+          });
+          await tx.collectionRecordRelation.createMany({
+            data: validTargets.map((target) => ({
+              spaceId: actor.spaceId,
+              fromRecordId: recordRow.id,
+              fieldId,
+              toRecordId: target.id,
+            })),
+            skipDuplicates: true,
+          });
+        } else {
+          await tx.collectionRecordRelation.deleteMany({
+            where: { spaceId: actor.spaceId, fromRecordId: recordRow.id, fieldId },
+          });
         }
       }
     }

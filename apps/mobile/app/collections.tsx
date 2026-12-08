@@ -178,6 +178,17 @@ export default function CollectionsScreen() {
     );
   }
 
+  if (recordsQuery.error && !recordsQuery.data) {
+    return (
+      <View style={[styles.screen, sideInsets]}>
+        <LoadFailure
+          message={errorText(recordsQuery.error, t`Could not load records.`)}
+          onRetry={() => void recordsQuery.refetch()}
+        />
+      </View>
+    );
+  }
+
   const records = recordsQuery.data ?? [];
   const summaryField = activeCollection.fields.find((f) => !f.primary && f.type !== "relation");
 

@@ -112,13 +112,20 @@ async function publishPinsChanged(
   if (events && pageId) await signalPage(prisma, events, pageId);
 }
 
-export async function listSidebarPins(prisma: PrismaClient, actor: Actor): Promise<SidebarPin[]> {
+export async function listSidebarPins(
+  prisma: PrismaClient,
+  actor: Actor,
+  options?: { includeCollections?: boolean },
+): Promise<SidebarPin[]> {
   await requireSpaceMembership(prisma, actor);
+  const includeCollections = options?.includeCollections ?? false;
   const rows = await prisma.sidebarPin.findMany({
     where: {
       spaceId: actor.spaceId,
       userId: actor.userId,
-      OR: [{ pageId: { not: null } }, { collectionId: { not: null } }],
+      ...(includeCollections
+        ? { OR: [{ pageId: { not: null } }, { collectionId: { not: null } }] }
+        : { pageId: { not: null } }),
     },
     select: pinSelect,
     orderBy: [{ position: "asc" }, { createdAt: "asc" }],
@@ -221,6 +228,10 @@ async function pinSidebarCollection(
       select: pinSelect,
     });
     if (existing) return existing;
+    const count = await tx.sidebarPin.count({
+      where: { spaceId: actor.spaceId, userId: actor.userId },
+    });
+    if (count >= MAX_SIDEBAR_PINS) throw new SidebarPinLimitError();
     const last = await tx.sidebarPin.findFirst({
       where: { spaceId: actor.spaceId, userId: actor.userId },
       orderBy: { position: "desc" },

@@ -347,7 +347,10 @@ export async function loadRunRecords(
     fromUser: messages.find((message) => message.id === run.sourceMessageId)?.role === "user",
     nonOwnerChat: nonOwnerChatRun,
   });
-  const ticketBoardEnabled = hasLab(resolveLabs(ownerLabs, deps.deploymentLabs), "board");
+  const effectiveLabs = resolveLabs(ownerLabs, deps.deploymentLabs);
+  const ticketBoardEnabled = hasLab(effectiveLabs, "board");
+  const calendarEnabled = hasLab(effectiveLabs, "calendar");
+  const collectionsEnabled = hasLab(effectiveLabs, "collections");
   const historySearchBeforeSeq =
     contextStrategy !== "current" && conversationRun.sourceMessageId
       ? (messages.find((message) => message.id === conversationRun.sourceMessageId)?.seq ??
@@ -445,6 +448,8 @@ export async function loadRunRecords(
     nonOwnerChatRun,
     replaysToolHistory,
     ticketBoardEnabled,
+    calendarEnabled,
+    collectionsEnabled,
     historySearchBeforeSeq,
     agentEnvironmentInstruction,
     shellProxyInstruction,

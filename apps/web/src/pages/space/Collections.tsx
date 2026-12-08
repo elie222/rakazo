@@ -49,7 +49,7 @@ import {
   Table2,
 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { IconTooltip } from "../../components/IconTooltip";
 import { Notice } from "../../components/Notice";
 import { CollectionBoardView } from "../../components/views/board-view";
@@ -70,11 +70,13 @@ export function CollectionsPage() {
   const rail = useAppRail();
   const navigate = useNavigate();
   const { collectionId } = useParams<{ collectionId?: string }>();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const recordParam = searchParams.get("record");
   const queries = useSpaceQueries();
   const queryClient = useQueryClient();
   const [creatingCollection, setCreatingCollection] = useState(false);
   const [creatingRecord, setCreatingRecord] = useState(false);
-  const [selectedRecordId, setSelectedRecordId] = useState<string | null>(null);
+  const [selectedRecordId, setSelectedRecordId] = useState<string | null>(recordParam);
   const [viewType, setViewType] = useState<CollectionViewType>("table");
   const [search, setSearch] = useState("");
 
@@ -107,9 +109,22 @@ export function CollectionsPage() {
     if (activeCollection?.views[0]) {
       setViewType(activeCollection.views[0].type);
     }
-    setSelectedRecordId(null);
+    setSelectedRecordId(recordParam);
     setSearch("");
   }, [activeCollection?.id]);
+
+  useEffect(() => {
+    if (recordParam) setSelectedRecordId(recordParam);
+  }, [recordParam]);
+
+  function clearSelectedRecord() {
+    setSelectedRecordId(null);
+    if (searchParams.has("record")) {
+      const next = new URLSearchParams(searchParams);
+      next.delete("record");
+      setSearchParams(next, { replace: true });
+    }
+  }
 
   useEffect(
     () =>
@@ -372,11 +387,12 @@ export function CollectionsPage() {
         <RecordDetailSheet
           collection={activeCollection}
           record={selectedRecord}
-          onClose={() => setSelectedRecordId(null)}
+          onClose={clearSelectedRecord}
           onChanged={() => void recordsQuery.refetch()}
           onNavigateRecord={(targetCollectionId, targetRecordId) => {
-            setSelectedRecordId(null);
-            navigate(`/app/collections/${encodeURIComponent(targetCollectionId)}`);
+            navigate(
+              `/app/collections/${encodeURIComponent(targetCollectionId)}?record=${encodeURIComponent(targetRecordId)}`,
+            );
             if (targetCollectionId === activeCollection.id) {
               setSelectedRecordId(targetRecordId);
             }
@@ -583,6 +599,59 @@ function RecordFieldEditor({
       </Field>
     );
   }
+  if (field.type === "multi_select" && field.options && field.options.length > 0) {
+    const selected = Array.isArray(value) ? value.map(String) : [];
+    const selectedSet = new Set(selected);
+    return (
+      <Field>
+        <FieldLabel>{field.name}</FieldLabel>
+        <fieldset className="flex flex-wrap gap-1.5 border-0 p-0" aria-label={field.name}>
+          {field.options.map((opt) => {
+            const active = selectedSet.has(opt.id);
+            return (
+              <Button
+                key={opt.id}
+                type="button"
+                size="sm"
+                variant={active ? "default" : "secondary"}
+                aria-pressed={active}
+                onClick={() => {
+                  const next = active
+                    ? selected.filter((item) => item !== opt.id)
+                    : [...selected, opt.id];
+                  onChange(next);
+                }}
+              >
+                {opt.label}
+              </Button>
+            );
+          })}
+        </fieldset>
+      </Field>
+    );
+  }
+  if (field.type === "multi_select") {
+    const selected = Array.isArray(value) ? value.map(String) : [];
+    return (
+      <Field>
+        <FieldLabel htmlFor={id}>{field.name}</FieldLabel>
+        <Input
+          id={id}
+          type="text"
+          value={selected.join(", ")}
+          onChange={(e) =>
+            onChange(
+              e.target.value
+                .split(",")
+                .map((item) => item.trim())
+                .filter(Boolean),
+            )
+          }
+          required={field.required}
+        />
+      </Field>
+    );
+  }
   return (
     <Field>
       <FieldLabel htmlFor={id}>{field.name}</FieldLabel>
@@ -621,10 +690,10 @@ function RecordDetailSheet({
   const { t } = useLingui();
   const queries = useSpaceQueries();
   const [editing, setEditing] = useState(false);
-  const [draft, setDraft] = useState<Record<string, unknown>>(record.values);
+  const [dirtyValues, setDirtyValues] = useState<Record<string, unknown>>({});
 
   useEffect(() => {
-    setDraft(record.values);
+    setDirtyValues({});
     setEditing(false);
   }, [record.id]);
 
@@ -644,12 +713,13 @@ function RecordDetailSheet({
       await client.collections.records.save({
         collectionId: collection.id,
         recordId: record.id,
-        values: draft,
+        values: dirtyValues,
       });
     },
     failed: t`Could not save record`,
     onSaved: () => {
       toast.success(t`Saved`);
+      setDirtyValues({});
       setEditing(false);
       onChanged();
     },
@@ -772,8 +842,8 @@ function RecordDetailSheet({
                 <RecordFieldEditor
                   key={field.id}
                   field={field}
-                  value={draft[field.id]}
-                  onChange={(val) => setDraft((prev) => ({ ...prev, [field.id]: val }))}
+                  value={field.id in dirtyValues ? dirtyValues[field.id] : record.values[field.id]}
+                  onChange={(val) => setDirtyValues((prev) => ({ ...prev, [field.id]: val }))}
                 />
               ))}
               <div className="flex items-center justify-between pt-2">
@@ -788,7 +858,14 @@ function RecordDetailSheet({
                   <Trans>Archive</Trans>
                 </Button>
                 <div className="flex gap-2">
-                  <Button type="button" variant="secondary" onClick={() => setEditing(false)}>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    onClick={() => {
+                      setDirtyValues({});
+                      setEditing(false);
+                    }}
+                  >
                     <Trans>Cancel</Trans>
                   </Button>
                   <Button type="submit" disabled={save.pending}>

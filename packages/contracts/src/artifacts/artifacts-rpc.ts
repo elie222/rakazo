@@ -226,7 +226,9 @@ export const artifactsRpc = {
   },
   /** Pinned pages and collections in the caller's sidebar for this Space. */
   pins: {
-    list: oc.output(z.array(SidebarPinSchema)),
+    list: oc
+      .input(z.object({ includeCollections: z.boolean().optional() }).optional())
+      .output(z.array(SidebarPinSchema)),
     pin: oc.input(SidebarPinTargetInput).output(SidebarPinSchema),
     unpin: oc.input(SidebarPinTargetInput).output(z.object({ ok: z.literal(true) })),
     reorder: oc

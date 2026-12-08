@@ -155,8 +155,12 @@ export const collectionTools: ToolHandlers = {
       if (
         item.archived !== undefined &&
         item.record_id &&
-        !item.values &&
-        item.starts_at === undefined
+        item.values === undefined &&
+        item.starts_at === undefined &&
+        item.ends_at === undefined &&
+        item.all_day === undefined &&
+        item.keys === undefined &&
+        item.relations === undefined
       ) {
         const archived = await archiveCollectionRecord(
           ctx.deps.prisma,

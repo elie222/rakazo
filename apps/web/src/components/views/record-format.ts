@@ -70,3 +70,42 @@ export function monthGridDays(anchor: Date): Date[] {
   const start = addDaysLocal(first, -offset);
   return Array.from({ length: 42 }, (_, index) => addDaysLocal(start, index));
 }
+
+export function entryDayKeys(
+  startsAt: string,
+  endsAt: string | null,
+  rangeDays: readonly Date[],
+): string[] {
+  if (rangeDays.length === 0) return [];
+  const startDate = new Date(startsAt);
+  if (Number.isNaN(startDate.getTime())) return [];
+  const startDay = startOfDayLocal(startDate);
+  let lastDay = startDay;
+
+  if (endsAt) {
+    const endDate = new Date(endsAt);
+    if (!Number.isNaN(endDate.getTime()) && endDate.getTime() > startDay.getTime()) {
+      const endMidnight =
+        endDate.getHours() === 0 &&
+        endDate.getMinutes() === 0 &&
+        endDate.getSeconds() === 0 &&
+        endDate.getMilliseconds() === 0;
+      const candidate = endMidnight
+        ? addDaysLocal(startOfDayLocal(endDate), -1)
+        : startOfDayLocal(endDate);
+      if (candidate.getTime() > lastDay.getTime()) lastDay = candidate;
+    }
+  }
+
+  const rangeStart = startOfDayLocal(rangeDays[0]!);
+  const rangeEnd = startOfDayLocal(rangeDays[rangeDays.length - 1]!);
+  const from = startDay.getTime() < rangeStart.getTime() ? rangeStart : startDay;
+  const to = lastDay.getTime() > rangeEnd.getTime() ? rangeEnd : lastDay;
+  if (from.getTime() > to.getTime()) return [];
+
+  const keys: string[] = [];
+  for (let day = from; day.getTime() <= to.getTime(); day = addDaysLocal(day, 1)) {
+    keys.push(localDateKey(day));
+  }
+  return keys;
+}

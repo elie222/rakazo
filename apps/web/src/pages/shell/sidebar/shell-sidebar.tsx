@@ -328,6 +328,7 @@ export function ShellSidebar({
                   rpc={pins.rpc}
                   queries={pins.queries}
                   enabled={pins.enabled}
+                  includeCollections={workspaceApps.some((app) => app.id === "collections")}
                   mini={mini}
                   onNavigate={navigate}
                   onOpenPage={pins.onOpenPage}
