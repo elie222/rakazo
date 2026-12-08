@@ -113,12 +113,17 @@ describe("deleting a shared memory document", () => {
 });
 
 describe("remembering in another private memory document", () => {
-  const remember = (args: Record<string, unknown>, documents: unknown[]) => {
+  const remember = (
+    args: Record<string, unknown>,
+    documents: unknown[],
+    secrets: string[] = [],
+  ) => {
     const memory = {
       read: vi.fn(async () => ({ documents })),
       commit: vi.fn(async () => ({})),
     };
     const ctx = {
+      secrets,
       runId: "run-1",
       run: { userId: "user-1" },
       bot: { id: "bot-1" },
@@ -164,6 +169,17 @@ describe("remembering in another private memory document", () => {
       { path: "MEMORY.md", content: 'Banner "Save <10% & more".\nKeep.\n', revision: 1 },
     ]);
     await expect(result).resolves.toMatchObject({ dropped: ['"Save &lt;10% &amp; more"'] });
+  });
+
+  it("hides a protected value in dropped wording", async () => {
+    const { result } = remember(
+      { operations: [{ action: "remove", old_text: "Door" }] },
+      [{ path: "MEMORY.md", content: 'Door code "unlock-4471".\nKeep.\n', revision: 1 }],
+      ["unlock-4471"],
+    );
+    const { dropped } = (await result) as { dropped: string[] };
+    expect(dropped).toHaveLength(1);
+    expect(dropped[0]).not.toContain("unlock-4471");
   });
 
   it("refuses to edit the archive, which only people see", async () => {

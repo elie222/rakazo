@@ -187,9 +187,10 @@ export const memoryTools: ToolHandlers = {
           note: ALREADY_SAVED_NOTE,
         }),
         // Trimming a log can delete the only record of a choice still in effect.
-        // Escaped as memory is shown, so wording copied from here saves unchanged.
+        // Shown as memory is in the prompt: protected values hidden, and escaped so wording
+        // copied from here saves unchanged.
         ...(dropped && {
-          dropped: dropped.map(escapePromptData),
+          dropped: dropped.map((quote) => escapePromptData(redactSecrets(quote, ctx.secrets))),
           droppedNote: DROPPED_WORDING_NOTE,
         }),
       };
