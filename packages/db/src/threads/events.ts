@@ -152,7 +152,9 @@ export interface ThreadEvents {
   /** Tells followers about a committed event. Never rejects: failures are only logged. */
   notify(threadId: string, seq: number, firstResponseRunId?: string): Promise<void>;
   pauseRunForInput(input: PauseRunForInput): Promise<FinalizeRunResult | false>;
-  pauseRunForTakeover(input: PauseRunForTakeover): Promise<boolean | { continuationRunId: string }>;
+  pauseRunForTakeover(
+    input: PauseRunForTakeover,
+  ): Promise<boolean | { continuationRunId: string; waiting?: true }>;
   sendUserMessage(input: SendUserMessageInput): Promise<SendUserMessageResult>;
   follow(threadId: string, cursor: number, signal?: AbortSignal): AsyncGenerator<ProductEvent>;
 }

@@ -1499,8 +1499,9 @@ describe("pauseRunForTakeover", () => {
       $queryRaw: vi.fn().mockResolvedValue([{ id: "thread-1" }]),
       run: {
         updateMany: vi.fn().mockResolvedValue({ count: 1 }),
-        findUnique: vi.fn().mockResolvedValue({ status: "waiting_takeover" }),
+        findUnique: vi.fn().mockResolvedValue({ status: "waiting_takeover", userId: "user-1" }),
       },
+      steeringMessage: { findFirst: vi.fn().mockResolvedValue(null) },
       attempt: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
       computer: { findFirst: vi.fn(), updateMany: vi.fn() },
       thread: { update: vi.fn().mockResolvedValue({ nextEventSeq: 8 }) },
@@ -1563,6 +1564,65 @@ describe("pauseRunForTakeover", () => {
       }),
     );
     expect(publish).toHaveBeenCalledWith("thread:thread-1", JSON.stringify({ cursor: 7 }));
+  });
+
+  it("leaves wakeAt due and returns a waiting continuation when unconsumed steering arrived before the pause", async () => {
+    const tx = {
+      $queryRaw: vi.fn().mockResolvedValue([{ id: "thread-1" }]),
+      run: {
+        updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+        findUnique: vi
+          .fn()
+          .mockResolvedValue({ status: "waiting_takeover", checkpoint: null, userId: "user-1" }),
+      },
+      steeringMessage: { findFirst: vi.fn().mockResolvedValue({ id: "steering-1" }) },
+      attempt: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
+      thread: { update: vi.fn().mockResolvedValue({ nextEventSeq: 8 }) },
+      event: {
+        create: vi.fn(async ({ data }: { data: { seq: number; type: string } }) => ({
+          ...event(data.seq),
+          type: data.type,
+        })),
+        deleteMany: vi.fn().mockResolvedValue({ count: 1 }),
+      },
+    };
+    const prisma = {
+      $transaction: vi.fn(async (callback: (client: typeof tx) => unknown) => callback(tx)),
+    } as unknown as PrismaClient;
+
+    await expect(
+      pauseRunForTakeover(prisma, {
+        spaceId: "workspace-1",
+        threadId: "thread-1",
+        botId: "bot-1",
+        runId: "run-1",
+        attemptId: "attempt-1",
+        leaseOwner: "worker-1",
+        leaseFence: 3,
+        reason: "Sign in",
+      }),
+    ).resolves.toEqual({ continuationRunId: "run-1", waiting: true });
+
+    expect(tx.steeringMessage.findFirst).toHaveBeenCalledWith({
+      where: {
+        botId: "bot-1",
+        runId: "run-1",
+        userId: "user-1",
+        claimedAt: null,
+      },
+      select: { id: true },
+    });
+    expect(tx.run.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: {
+          status: "waiting_takeover",
+          leaseOwner: null,
+          leaseExpiresAt: null,
+          checkpoint: null,
+          wakeAt: expect.any(Date),
+        },
+      }),
+    );
   });
 });
 

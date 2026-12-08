@@ -46,7 +46,7 @@ export async function pauseRunForTakeover(
   prisma: PrismaClient,
   input: PauseRunForTakeover,
   realtime?: RealtimeFanout,
-): Promise<boolean | { continuationRunId: string }> {
+): Promise<boolean | { continuationRunId: string; waiting?: true }> {
   const committed = await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
     // An answer and a pause both lock thread, then run.
     await tx.$queryRaw`SELECT id FROM threads WHERE id = ${input.threadId} FOR UPDATE`;
@@ -55,6 +55,21 @@ export async function pauseRunForTakeover(
       select: { checkpoint: true, userId: true },
     });
     const released = run?.checkpoint === "takeover" || run?.checkpoint === "takeover-skipped";
+    // A connected-chat reply can attach to the running row while the runtime is preparing the
+    // pause. If unconsumed steering is already attached to this run, leave wakeAt due so the
+    // screen-restricted continuation starts instead of stalling behind the null-wake wait.
+    const pendingSteering =
+      !released && run
+        ? await tx.steeringMessage.findFirst({
+            where: {
+              botId: input.botId,
+              runId: input.runId,
+              userId: run.userId,
+              claimedAt: null,
+            },
+            select: { id: true },
+          })
+        : null;
     const paused = await tx.run.updateMany({
       where: {
         id: input.runId,
@@ -70,7 +85,7 @@ export async function pauseRunForTakeover(
         leaseOwner: null,
         leaseExpiresAt: null,
         checkpoint: released ? run.checkpoint : null,
-        wakeAt: released ? new Date() : null,
+        wakeAt: released || pendingSteering ? new Date() : null,
       },
     });
     if (paused.count !== 1) return null;
@@ -93,7 +108,7 @@ export async function pauseRunForTakeover(
         ...input,
         reason: run.checkpoint === "takeover-skipped" ? "skipped" : "done",
       });
-      return { threadId: input.threadId, seq, continuationRunId: input.runId };
+      return { threadId: input.threadId, seq, continuationRunId: input.runId, waiting: false };
     }
 
     const waitingEvent = await appendEventInTransaction(tx, {
@@ -107,7 +122,12 @@ export async function pauseRunForTakeover(
     await tx.event.deleteMany({
       where: { runId: input.runId, ...transientRunEventsWhere() },
     });
-    return { threadId: waitingEvent.threadId, seq: waitingEvent.seq, continuationRunId: null };
+    return {
+      threadId: waitingEvent.threadId,
+      seq: waitingEvent.seq,
+      continuationRunId: pendingSteering ? input.runId : null,
+      waiting: Boolean(pendingSteering),
+    };
   }, THREAD_LOCK_TRANSACTION_OPTIONS);
 
   if (!committed) return false;
@@ -115,7 +135,12 @@ export async function pauseRunForTakeover(
     await notifyRealtime(realtime, committed.threadId, committed.seq);
   }
   await publishSpaceChange(realtime, input.spaceId, "runs");
-  return committed.continuationRunId ? { continuationRunId: committed.continuationRunId } : true;
+  return committed.continuationRunId
+    ? {
+        continuationRunId: committed.continuationRunId,
+        ...(committed.waiting ? { waiting: true as const } : {}),
+      }
+    : true;
 }
 
 /**
