@@ -5,6 +5,7 @@ import type {
   SandboxProvider,
 } from "@rakazo/adapter-kit";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
+import { ModelLockedError } from "@rakazo/db";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { updateChildBot } from "../bots/child-bot-settings.js";
 import {
@@ -83,6 +84,7 @@ function fakeFleet(input: {
   effects?: Array<{ request: unknown; result: unknown }>;
   routines?: Array<Record<string, unknown>>;
   timezone?: string;
+  lockedModel?: { provider: string; modelId: string };
 }) {
   const bots = (input.bots ?? []).map((bot) => ({
     spaceId: "space-1",
@@ -101,6 +103,19 @@ function fakeFleet(input: {
   }));
   const groups = input.groups ?? [];
   const prisma = {
+    spacePolicy: {
+      findUnique: vi.fn(async () =>
+        input.lockedModel
+          ? {
+              modelProvider: input.lockedModel.provider,
+              modelId: input.lockedModel.modelId,
+              membersCreateBots: true,
+              restrictTools: false,
+              allowedTools: [],
+            }
+          : null,
+      ),
+    },
     bot: {
       findMany: vi.fn(async ({ where }: { where: Record<string, unknown> }) =>
         bots.filter((bot) =>
@@ -558,6 +573,33 @@ describe("prepareFleetRequest set_child_bot_model", () => {
         clear: true,
       }),
     ).toEqual({ ok: false, error: "That bot already uses this model." });
+  });
+
+  it("checks a thinking level against the Space's locked model, and refuses another model", async () => {
+    const { deps } = fakeFleet({
+      ...fleet,
+      lockedModel: { provider: "xiaomi-token-plan-sgp", modelId: "mimo-v2.6-pro" },
+    });
+    const level = (thinking_level: string) =>
+      prepareFleetRequest(deps, run, "set_child_bot_model", {
+        bot_id: "bot-scout",
+        clear: true,
+        thinking_level,
+      });
+    expect(await level("low")).toEqual({
+      ok: false,
+      error: "Thinking level must be one of: off, high",
+    });
+    expect(await level("high")).toMatchObject({
+      ok: true,
+      canonical: { provider: null, model: null, thinkingLevel: "high" },
+    });
+    expect(
+      await prepareFleetRequest(deps, run, "set_child_bot_model", {
+        bot_id: "bot-scout",
+        model: "claude-old",
+      }),
+    ).toMatchObject({ ok: false });
   });
 
   it("refuses a thinking level outside the shared levels even without catalog levels", async () => {
@@ -1752,6 +1794,23 @@ describe("setChildBotModel", () => {
         },
       }),
     );
+  });
+
+  it("checks the level against a model the Space locked while the card waited", async () => {
+    const { deps, prisma } = fakeFleet({
+      ...fleet,
+      lockedModel: { provider: "xiaomi-token-plan-sgp", modelId: "mimo-v2.6-pro" },
+    });
+    const write = (change: Record<string, unknown>) =>
+      setChildBotModel({ ...deps, events: writeDeps(prisma).events }, run, {
+        ...canonical,
+        ...change,
+      });
+    expect(await write({ provider: null, model: null, thinkingLevel: "low" })).toEqual({
+      error: "Thinking level must be one of: off, high",
+    });
+    expect(await write({})).toEqual({ error: new ModelLockedError().message });
+    expect(prisma.$transaction).not.toHaveBeenCalled();
   });
 
   it("validates the model again against the bot's current model", async () => {

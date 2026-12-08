@@ -1,6 +1,7 @@
 import { displayName } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
 import type { Bot, Prisma, PrismaClient } from "../database/client.js";
+import { refuseLockedModelChange } from "../spaces/space-policy.js";
 import { appendEventInTransaction, THREAD_LOCK_TRANSACTION_OPTIONS } from "../threads/events.js";
 import { upsertReadStateIn } from "../threads/thread-reads.js";
 import { writeBotInstructions } from "./bot-instructions.js";
@@ -52,6 +53,11 @@ export async function commitBotUpdate(
   },
   appendEvent: AppendEvent = appendEventInTransaction,
 ): Promise<{ id: string; name: string; description: string } | null> {
+  const setsModel = options.data.modelProvider != null || options.data.modelId != null;
+  const refuseLockedModel = (tx: Prisma.TransactionClient) =>
+    setsModel
+      ? refuseLockedModelChange(tx, options.spaceId, options.botId, options.data)
+      : undefined;
   if (options.data.modelProvider !== undefined && options.data.modelCredentialId === undefined) {
     const current = await options.prisma.bot.findUnique({
       where: { id: options.botId },
@@ -86,10 +92,16 @@ export async function commitBotUpdate(
     !options.instructionRestore &&
     !options.ownNotify
   ) {
-    return options.prisma.bot.update({
-      where,
-      data: options.data,
-      select: { id: true, name: true, description: true },
+    const write = (db: Pick<PrismaClient, "bot">) =>
+      db.bot.update({
+        where,
+        data: options.data,
+        select: { id: true, name: true, description: true },
+      });
+    if (!setsModel) return write(options.prisma);
+    return options.prisma.$transaction(async (tx) => {
+      await refuseLockedModel(tx);
+      return write(tx);
     });
   }
 
@@ -107,6 +119,7 @@ export async function commitBotUpdate(
     const locked = await tx.$queryRaw<Array<{ id: string; nextMessageSeq: number }>>`
       SELECT id, "nextMessageSeq" FROM threads WHERE id = ${options.threadId} FOR UPDATE`;
     const nextMessageSeq = Array.isArray(locked) ? locked[0]?.nextMessageSeq : undefined;
+    await refuseLockedModel(tx);
     if (typeof instructions === "string" || options.instructionRestore) {
       await writeBotInstructions(tx, {
         botId: options.botId,

@@ -59,6 +59,7 @@ function deps({ withCustomServer = false, manyServers = 0 } = {}): FleetPrepareD
     });
   const credentials = [credential, ...(withCustomServer ? [customServer] : []), ...servers];
   const prisma = {
+    spacePolicy: { findUnique: async () => null },
     userModelCredential: { findMany: vi.fn(async () => credentials) },
     userModelPreference: { findMany: vi.fn(async () => []) },
     secret: {
@@ -145,6 +146,25 @@ describe("readOwnBotSettings", () => {
       }),
     ]);
     expect(settings.models[0]!.ids.length).toBeLessThanOrEqual(15);
+  });
+
+  it("reports the model a Space locks, as its runs use it", async () => {
+    const locked = deps();
+    Object.assign(locked.prisma, {
+      spacePolicy: {
+        findUnique: async () => ({
+          modelProvider: "google",
+          modelId: "gemini-3.8-flash",
+          membersCreateBots: true,
+          restrictTools: false,
+          allowedTools: [],
+        }),
+      },
+    });
+    const own = { ...bot, modelProvider: "hosted", modelId: "other" };
+    expect(await readOwnBotSettings(locked, scope, own)).toMatchObject({
+      model: "Google: Gemini 3.8 Flash",
+    });
   });
 
   it("lists a custom server's models beside the catalog's, as the model pickers do", async () => {
@@ -321,6 +341,34 @@ describe("prepareOwnBotSettings", () => {
     expect(validate).toHaveBeenCalledOnce();
   });
 
+  it("checks a thinking level under a Space's locked model against that model", async () => {
+    const locked = deps();
+    Object.assign(locked.prisma, {
+      spacePolicy: {
+        findUnique: async () => ({
+          modelProvider: "hosted",
+          modelId: "locked",
+          membersCreateBots: true,
+          restrictTools: false,
+          allowedTools: [],
+        }),
+      },
+    });
+    const own = { modelProvider: "google", modelId: "gemini-3.8-flash", thinkingLevel: null };
+    // The bot follows the Space's model from then on, so the level it asked for applies.
+    expect(await prepareOwnBotSettings(locked, scope, own, { thinkingLevel: "high" })).toEqual({
+      data: { modelProvider: null, modelId: null, thinkingLevel: "high" },
+    });
+    expect(validate).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ provider: "hosted", model: "locked", thinkingLevel: "high" }),
+    );
+    validate.mockImplementation(async () => ({ ok: false, error: "Unsupported level" }));
+    expect(await prepareOwnBotSettings(locked, scope, own, { thinkingLevel: "xhigh" })).toEqual({
+      error: "Unsupported level",
+    });
+  });
+
   it("refuses values outside the allowed ones before any check", async () => {
     expect(await prepareOwnBotSettings(deps(), scope, bot, { thinkingLevel: "turbo" })).toEqual({
       error: expect.stringContaining("thinkingLevel must be one of"),
@@ -430,6 +478,7 @@ it("update_bot persists a daily check-in opt-out and returns the saved value", a
   const result = await updateOwnBotFromTool(
     {
       prisma: {
+        spacePolicy: { findUnique: async () => null },
         bot: { update },
         threadRead: { findFirst: vi.fn(async () => null) },
       },

@@ -237,6 +237,7 @@ async function executorHarness(server: ReturnType<typeof statefulMcpServer>) {
         defaultModelId: "fixture-model",
       })),
     },
+    spacePolicy: { findUnique: async () => null },
     taughtSkill: { findMany: vi.fn(async () => []) },
     vaultCredential: { findMany: vi.fn(async () => []) },
     agentSkill: { findMany: vi.fn(async () => []) },

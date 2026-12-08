@@ -1376,7 +1376,7 @@ describe("pauseRunForInput", () => {
             leaseOwner: "worker-1",
             leaseFence: 3,
           },
-          data: { status: "waiting_input", leaseOwner: null, leaseExpiresAt: null },
+          data: { status: "waiting_input", leaseOwner: null, leaseExpiresAt: null, wakeAt: null },
         }),
       );
       expect(tx.event.create.mock.calls.map(([input]) => input.data.type)).toEqual([
@@ -1477,6 +1477,7 @@ describe("pauseRunForInput", () => {
           status: "waiting_input",
           leaseOwner: null,
           leaseExpiresAt: null,
+          wakeAt: null,
           checkpoint: JSON.stringify({
             kind: "choice_ask_v1",
             actions: [
@@ -1498,8 +1499,9 @@ describe("pauseRunForTakeover", () => {
       $queryRaw: vi.fn().mockResolvedValue([{ id: "thread-1" }]),
       run: {
         updateMany: vi.fn().mockResolvedValue({ count: 1 }),
-        findUnique: vi.fn().mockResolvedValue({ status: "waiting_takeover" }),
+        findUnique: vi.fn().mockResolvedValue({ status: "waiting_takeover", userId: "user-1" }),
       },
+      steeringMessage: { findFirst: vi.fn().mockResolvedValue(null) },
       attempt: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
       computer: { findFirst: vi.fn(), updateMany: vi.fn() },
       thread: { update: vi.fn().mockResolvedValue({ nextEventSeq: 8 }) },
@@ -1540,6 +1542,7 @@ describe("pauseRunForTakeover", () => {
           leaseOwner: null,
           leaseExpiresAt: null,
           checkpoint: null,
+          wakeAt: null,
         },
       }),
     );
@@ -1561,6 +1564,167 @@ describe("pauseRunForTakeover", () => {
       }),
     );
     expect(publish).toHaveBeenCalledWith("thread:thread-1", JSON.stringify({ cursor: 7 }));
+  });
+
+  it("leaves wakeAt due and returns a waiting continuation when unconsumed same-conversation messaging steering arrived before the pause", async () => {
+    const tx = {
+      $queryRaw: vi.fn().mockResolvedValue([{ id: "thread-1" }]),
+      run: {
+        updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+        findUnique: vi.fn().mockResolvedValue({
+          status: "waiting_takeover",
+          checkpoint: null,
+          userId: "user-1",
+          trigger: "messaging",
+          sourceMessage: {
+            id: "source-1",
+            blocks: [
+              {
+                kind: "channel_message",
+                provider: "sendblue",
+                channelId: "channel-1",
+                fromAddress: "+15550000001",
+                fromLabel: "Sam",
+                text: "sign in",
+              },
+            ],
+          },
+        }),
+      },
+      steeringMessage: {
+        findMany: vi.fn().mockResolvedValue([
+          {
+            message: {
+              id: "msg-1",
+              blocks: [
+                {
+                  kind: "channel_message",
+                  provider: "sendblue",
+                  channelId: "channel-1",
+                  fromAddress: "+15550000001",
+                  fromLabel: "Sam",
+                  text: "still working",
+                },
+              ],
+            },
+          },
+        ]),
+      },
+      attempt: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
+      thread: { update: vi.fn().mockResolvedValue({ nextEventSeq: 8 }) },
+      event: {
+        create: vi.fn(async ({ data }: { data: { seq: number; type: string } }) => ({
+          ...event(data.seq),
+          type: data.type,
+        })),
+        deleteMany: vi.fn().mockResolvedValue({ count: 1 }),
+      },
+    };
+    const prisma = {
+      $transaction: vi.fn(async (callback: (client: typeof tx) => unknown) => callback(tx)),
+    } as unknown as PrismaClient;
+
+    await expect(
+      pauseRunForTakeover(prisma, {
+        spaceId: "workspace-1",
+        threadId: "thread-1",
+        botId: "bot-1",
+        runId: "run-1",
+        attemptId: "attempt-1",
+        leaseOwner: "worker-1",
+        leaseFence: 3,
+        reason: "Sign in",
+      }),
+    ).resolves.toEqual({ continuationRunId: "run-1", waiting: true });
+
+    expect(tx.steeringMessage.findMany).toHaveBeenCalledWith({
+      where: {
+        botId: "bot-1",
+        runId: "run-1",
+        userId: "user-1",
+        originTrigger: "messaging",
+        claimedAt: null,
+      },
+      select: { message: { select: { id: true, blocks: true } } },
+    });
+    expect(tx.run.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: {
+          status: "waiting_takeover",
+          leaseOwner: null,
+          leaseExpiresAt: null,
+          checkpoint: null,
+          wakeAt: expect.any(Date),
+        },
+      }),
+    );
+  });
+
+  it("does not wake a connected-group takeover pause for an attached private app message", async () => {
+    const tx = {
+      $queryRaw: vi.fn().mockResolvedValue([{ id: "thread-1" }]),
+      run: {
+        updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+        findUnique: vi.fn().mockResolvedValue({
+          status: "waiting_takeover",
+          checkpoint: null,
+          userId: "user-1",
+          trigger: "messaging",
+          sourceMessage: {
+            id: "source-1",
+            blocks: [
+              {
+                kind: "channel_message",
+                provider: "sendblue",
+                channelId: "channel-1",
+                fromAddress: "+15550000001",
+                fromLabel: "Sam",
+                text: "sign in",
+              },
+            ],
+          },
+        }),
+      },
+      // Query filters on originTrigger: "messaging" and matching channelId, excluding private rows.
+      steeringMessage: { findMany: vi.fn().mockResolvedValue([]) },
+      attempt: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
+      thread: { update: vi.fn().mockResolvedValue({ nextEventSeq: 8 }) },
+      event: {
+        create: vi.fn(async ({ data }: { data: { seq: number; type: string } }) => ({
+          ...event(data.seq),
+          type: data.type,
+        })),
+        deleteMany: vi.fn().mockResolvedValue({ count: 1 }),
+      },
+    };
+    const prisma = {
+      $transaction: vi.fn(async (callback: (client: typeof tx) => unknown) => callback(tx)),
+    } as unknown as PrismaClient;
+
+    await expect(
+      pauseRunForTakeover(prisma, {
+        spaceId: "workspace-1",
+        threadId: "thread-1",
+        botId: "bot-1",
+        runId: "run-1",
+        attemptId: "attempt-1",
+        leaseOwner: "worker-1",
+        leaseFence: 3,
+        reason: "Sign in",
+      }),
+    ).resolves.toBe(true);
+
+    expect(tx.run.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: {
+          status: "waiting_takeover",
+          leaseOwner: null,
+          leaseExpiresAt: null,
+          checkpoint: null,
+          wakeAt: null,
+        },
+      }),
+    );
   });
 });
 
@@ -4776,10 +4940,13 @@ describe("sendUserMessage", () => {
               taskId: "task-takeover",
               trigger: waiting,
               status: "waiting_takeover",
+              userId: "user-1",
+              leaseFence: 2,
             },
           ]),
           findUnique: vi.fn().mockResolvedValue({ status: "queued" }),
           create: vi.fn().mockResolvedValue({ id: "run-1", taskId: "task-1" }),
+          updateMany: vi.fn().mockResolvedValue({ count: 1 }),
         },
         event: {
           create: vi.fn(async ({ data }: { data: { seq: number; type: string } }) => ({
@@ -4817,6 +4984,7 @@ describe("sendUserMessage", () => {
         // Only the owner can end the owner's app task: a group text waits for it to finish.
         expect(sent.runId).toBe("run-takeover");
         expect(tx.run.create).not.toHaveBeenCalled();
+        expect(tx.run.updateMany).not.toHaveBeenCalled();
         expect(tx.steeringMessage.create).toHaveBeenCalledWith({
           data: {
             messageId: "message-1",
@@ -4830,9 +4998,86 @@ describe("sendUserMessage", () => {
       }
       expect(sent.runId).toBe("run-1");
       expect(tx.run.create).toHaveBeenCalledTimes(1);
+      expect(tx.run.updateMany).not.toHaveBeenCalled();
       expect(tx.steeringMessage.create).not.toHaveBeenCalled();
     },
   );
+
+  it("records a fenced wake without answering takeover when fresh messaging steering attaches", async () => {
+    const tx = {
+      $queryRaw: vi.fn(async () => []),
+      space: { findUnique: vi.fn() },
+      thread: {
+        update: vi
+          .fn()
+          .mockResolvedValueOnce({ nextMessageSeq: 5 })
+          .mockResolvedValueOnce({ nextEventSeq: 9 }),
+      },
+      message: {
+        create: vi.fn().mockResolvedValue({ id: "message-1", seq: 4 }),
+        update: vi.fn(),
+      },
+      steeringMessage: { create: vi.fn() },
+      task: { create: vi.fn() },
+      run: {
+        findMany: vi.fn().mockResolvedValue([
+          {
+            id: "run-takeover",
+            taskId: "task-takeover",
+            trigger: "messaging",
+            status: "waiting_takeover",
+            userId: "user-1",
+            leaseFence: 3,
+            sourceMessage: { id: "source-1", blocks: [{ kind: "text", text: "open site" }] },
+          },
+        ]),
+        findUnique: vi.fn().mockResolvedValue({ status: "waiting_takeover" }),
+        updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+      },
+      event: {
+        create: vi.fn(async ({ data }: { data: { seq: number; type: string } }) => ({
+          ...event(data.seq),
+          type: data.type,
+        })),
+      },
+    };
+    const prisma = {
+      message: { findUnique: vi.fn().mockResolvedValue(null) },
+      prunedMessageNonce: { findUnique: vi.fn().mockResolvedValue(null) },
+      $transaction: vi.fn(async (callback: (client: typeof tx) => unknown) => callback(tx)),
+    } as unknown as PrismaClient;
+
+    const sent = await sendUserMessage(prisma, {
+      spaceId: "workspace-1",
+      threadId: "thread-1",
+      botId: "bot-1",
+      userId: "user-1",
+      blocks: [{ kind: "text", text: "still signing in" }],
+      prompt: "still signing in",
+      trigger: "messaging",
+      clientNonce: "msg-takeover-1",
+    });
+
+    expect(sent.runId).toBe("run-takeover");
+    expect(tx.steeringMessage.create).toHaveBeenCalledWith({
+      data: {
+        messageId: "message-1",
+        botId: "bot-1",
+        userId: "user-1",
+        runId: "run-takeover",
+        originTrigger: "messaging",
+      },
+    });
+    expect(tx.run.updateMany).toHaveBeenCalledWith({
+      where: {
+        id: "run-takeover",
+        status: "waiting_takeover",
+        leaseFence: 3,
+        wakeAt: null,
+      },
+      data: { wakeAt: expect.any(Date) },
+    });
+  });
 
   it("keeps an agreed inbound model on steering while a routine run is busy", async () => {
     const tx = {

@@ -20,7 +20,7 @@ export function voiceCallInstruction(disabled?: ReadonlySet<string>): string {
 
 /** Opens the computer guidance on every run that has a computer. */
 export const COMPUTER_USE_INSTRUCTION =
-  "Use the computer only when the task needs files, commands, a browser, or an installed application. Answer directly from the conversation when sufficient; use connected tools for app data. A website with no connected app is still yours to use in the computer's browser, now and in scheduled routines, so a missing connection alone is never a reason to decline. A local address such as localhost or 127.0.0.1 opens on this computer in its shell or browser, so try it there before calling it unreachable; only the user's computer tools reach their own machine. Do not inspect the computer just to prepare for an unrelated task. If what you are about to buy, send or submit differs from what the user confirmed, such as a changed item or total, show the difference and confirm again first.";
+  "Use the computer only when the task needs files, commands, a browser, or an installed application. Answer directly from the conversation when sufficient; use connected tools for app data. A website with no connected app is still yours to use in the computer's browser, now and in scheduled routines, so a missing connection alone is never a reason to decline; when a connected app's tools answer without what was asked, and were not refused or blocked, look on its website there before answering. A local address such as localhost or 127.0.0.1 opens on this computer in its shell or browser, so try it there before calling it unreachable; only the user's computer tools reach their own machine. Do not inspect the computer just to prepare for an unrelated task. If what you are about to buy, send or submit differs from what the user confirmed, such as a changed item or total, show the difference and confirm again first.";
 
 export const PRIVATE_WORKSPACE_INSTRUCTION =
   "This entire computer workspace is your private home. Relative file paths and shell working directories start at its root.";
@@ -275,7 +275,7 @@ const FOLLOW_UP_INSTRUCTION =
 function spawnBotClause(disabled?: ReadonlySet<string>): string | undefined {
   if (!builtinOffered(disabled, "spawn_bot")) return undefined;
   const demo = builtinOffered(disabled, "run_subagent") ? " Do not run_subagent to demo it." : "";
-  return `spawn_bot creates a lasting regular bot (own chat, computer, memory) that appears in the user's bot list. If the user asked to create a bot, call spawn_bot once and stop.${demo} When the user asks you to set up a team, give each area of the work its own bot with spawn_bot and put that area's jobs in its prompt, instead of scheduling them on yourself.`;
+  return `spawn_bot creates a lasting regular bot (own chat, computer, memory) that appears in the user's bot list. If the user asked to create one or more bots, call spawn_bot once per requested bot and stop.${demo} When the user asks you to set up a team, give each area of the work its own bot with spawn_bot and put that area's jobs in its prompt, instead of scheduling them on yourself.`;
 }
 
 /** The fleet rules, naming only the tools the run was offered; none without a write tool. */

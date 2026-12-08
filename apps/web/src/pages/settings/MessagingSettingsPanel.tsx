@@ -336,7 +336,8 @@ export function MessagingSettingsPanel() {
   }
 
   function installSlack(botId: string | undefined) {
-    const popup = window.open("about:blank", "rakazo-slack-install");
+    // Open a fresh tab: reusing a named window that already navigated to Slack throws SecurityError.
+    const popup = window.open("about:blank", "_blank");
     if (popup) popup.opener = null;
     void act(async () => {
       try {

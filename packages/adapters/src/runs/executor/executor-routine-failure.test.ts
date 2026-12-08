@@ -242,6 +242,7 @@ async function failRun(scenario: Scenario) {
         defaultModelId: "deepseek/deepseek-v4-flash-0731",
       })),
     },
+    spacePolicy: { findUnique: async () => null },
     taughtSkill: { findMany: vi.fn(async () => []) },
     vaultCredential: { findMany: vi.fn(async () => []) },
     agentSkill: { findMany: vi.fn(async () => []) },

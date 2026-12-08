@@ -1,5 +1,7 @@
 import type { AdapterContext, ManagedConnectorProvider } from "@rakazo/adapter-kit";
+import { spaceToolAllowed, spaceToolKey } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
+import { isSpaceOwner, readSpacePolicy } from "@rakazo/db";
 import type { PluginConnectionRow } from "../providers/integration/composio/composio-connector.js";
 import { planLiveConnectionSync } from "../providers/integration/composio/composio-connector.js";
 import type { ExecutorDeps } from "../runs/executor/executor-deps.js";
@@ -57,6 +59,29 @@ export function connectedContext(
         ...(row.organizationId ? { organizationId: row.organizationId } : {}),
       })),
   };
+}
+
+/** The context with only the app connections its Space allows now, read again for each call. */
+export async function withAllowedConnections<
+  C extends Pick<AdapterContext, "spaceId" | "connectedConnections">,
+>(prisma: Pick<PrismaClient, "spacePolicy">, context: C): Promise<C> {
+  const { allowedTools } = await readSpacePolicy(prisma, context.spaceId);
+  if (!allowedTools) return context;
+  const allowed = (app: string) => spaceToolAllowed(allowedTools, [spaceToolKey("app", app)]);
+  return {
+    ...context,
+    connectedConnections: context.connectedConnections?.filter((row) => allowed(row.externalId)),
+  };
+}
+
+/** The apps this member may connect: any an owner connects is allowed by connecting it. */
+export async function connectableApps(
+  prisma: Pick<PrismaClient, "spacePolicy" | "spaceMember">,
+  context: Pick<AdapterContext, "spaceId" | "userId">,
+): Promise<(app: string) => boolean> {
+  const { allowedTools } = await readSpacePolicy(prisma, context.spaceId);
+  if (!allowedTools || (await isSpaceOwner(prisma, context))) return () => true;
+  return (app) => spaceToolAllowed(allowedTools, [spaceToolKey("app", app)]);
 }
 
 /** A concrete saved account must still be active. A slug ref can be a no-auth app. */

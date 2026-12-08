@@ -1017,6 +1017,7 @@ model Space {
   actionApprovalRules         ActionApprovalRule[]
   actionAutoReviewPreferences ActionAutoReviewPreference[]
   memoryConfig                SpaceMemoryConfig?
+  policy                      SpacePolicy?
   secrets                     Secret[]
   chatGroups                  ChatGroup[]
   botSecrets                  BotSecret[]
@@ -1040,6 +1041,23 @@ model Space {
   @@map("spaces")
   messagingInstallations MessagingInstallation[]
   messagingInstallSessions MessagingInstallSession[]
+}
+
+/// Limits a Space's owners set for everyone in it. No row means none apply.
+model SpacePolicy {
+  spaceId           String   @id
+  space             Space    @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  /// Every bot in the Space runs this model; null leaves each bot its own.
+  modelProvider     String?
+  modelId           String?
+  membersCreateBots Boolean  @default(true)
+  /// When set, runs use only the tools in `allowedTools` and members connect nothing else.
+  restrictTools     Boolean  @default(false)
+  /// `app:<slug>`, `mcp:<server id>` or `capability:<install id>`.
+  allowedTools      String[] @default([])
+  updatedAt         DateTime @updatedAt
+
+  @@map("space_policies")
 }
 
 /// A space's data encryption key, wrapped by a master key. There is no foreign key:
@@ -2926,27 +2944,53 @@ model MessagingLinkCode {
 }
 
 model MessagingOutbound {
-  id              String   @id @default(cuid())
-  idempotencyKey  String   @unique
-  kind            String
-  identityId      String?
-  threadId        String?
-  body            String
+  id                String    @id @default(cuid())
+  idempotencyKey    String    @unique
+  kind              String
+  identityId        String?
+  threadId          String?
+  body              String
   /// pending, retry (its backup job retries it), sent or failed. Sent with no providerHandle: in flight.
-  status          String   @default("pending")
-  providerHandle  String?
+  status            String    @default("pending")
+  /// Messaging provider owning this send (sendblue, linq, linq-whatsapp, …); scopes receipt correlation.
+  provider          String?
+  providerHandle    String?
+  /// API acceptance ("accepted") tracked separately from signed handset delivery ("sent", "delivered", "read", "failed").
+  deliveryStatus    String?
+  /// Actual transport reported by the provider for this send (iMessage, RCS, SMS, …).
+  deliveryTransport String?
+  /// Machine-readable error code from a signed delivery failure; never prose or message content.
+  deliveryErrorCode String?
+  deliveredAt       DateTime?
   /// Set while this release's claim is in flight. A stale claim without it is the previous
   /// release's, which may well have gone out, so it is never sent again.
-  claimedAt       DateTime?
-  sourceMessageId String?
-  createdAt       DateTime @default(now())
-  updatedAt       DateTime @updatedAt
+  claimedAt         DateTime?
+  sourceMessageId   String?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
 
   @@index([identityId, createdAt])
   @@index([threadId, createdAt])
   @@index([claimedAt])
   @@index([status, updatedAt])
+  @@index([provider, providerHandle])
   @@map("messaging_outbound")
+}
+
+/// Signed delivery status callbacks that arrived before the send response persisted providerHandle.
+model MessagingDeliveryReceipt {
+  id         String   @id @default(cuid())
+  provider   String
+  handle     String
+  status     String
+  transport  String?
+  errorCode  String?
+  occurredAt DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@unique([provider, handle])
+  @@index([updatedAt])
+  @@map("messaging_delivery_receipts")
 }
 
 model AgentConnection {

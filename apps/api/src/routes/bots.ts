@@ -459,6 +459,7 @@ export function botsRoutes(ctx: RouterContext) {
           if (!section) throw new IsolationError();
         }
         const { modelPatch, thinkingLevel } = await validateBotModelUpdate(
+          deps.prisma,
           botModelValidation(context.actor),
           context.actor,
           existing,

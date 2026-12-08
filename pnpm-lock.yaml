@@ -1069,6 +1069,9 @@ importers:
       '@larksuiteoapi/node-sdk':
         specifier: 1.76.0
         version: 1.76.0(debug@4.4.3(supports-color@8.1.1))(supports-color@8.1.1)
+      '@linqapp/chat-sdk-adapter':
+        specifier: 0.5.1
+        version: 0.5.1(chat@4.44.0(supports-color@8.1.1)(zod@4.6.7))
       '@modelcontextprotocol/sdk':
         specifier: 1.32.2
         version: 1.32.2(@cfworker/json-schema@4.1.1)(supports-color@8.1.1)(zod@4.6.7)
@@ -4252,6 +4255,14 @@ packages:
         optional: true
       rolldown:
         optional: true
+
+  '@linqapp/chat-sdk-adapter@0.5.1':
+    resolution: {integrity: sha512-3NE5yLb/ihPFd/gsUbT1SNWGftManyfzIUKUARGQqH4p8N2BRaHidIXS6xJFosw54mUGS++cFS9CoR63qTXl6w==}
+    peerDependencies:
+      chat: ^4.28.1
+
+  '@linqapp/sdk@0.47.1':
+    resolution: {integrity: sha512-jXBZdXccuL5Sm3s9URtxzSnhQdSFQhZ1R2W2Aw33+RhAzKIsplPmQcyBKdXhv9tY7n17xitjO6MPv+mSk0Ytcg==}
 
   '@malept/cross-spawn-promise@2.0.0':
     resolution: {integrity: sha512-1DpKU0Z5ThltBwjNySMC14g0CkbyhCaz9FkhxqNsZI6uAPJXFS8cMXlBKo26FJ8ZuW6S9GCMcR9IO5k2X5/9Fg==}
@@ -17312,6 +17323,16 @@ snapshots:
       - babel-plugin-macros
       - esbuild
       - supports-color
+
+  '@linqapp/chat-sdk-adapter@0.5.1(chat@4.44.0(supports-color@8.1.1)(zod@4.6.7))':
+    dependencies:
+      '@linqapp/sdk': 0.47.1
+      chat: 4.44.0(supports-color@8.1.1)(zod@4.6.7)
+      standardwebhooks: 1.1.1
+
+  '@linqapp/sdk@0.47.1':
+    dependencies:
+      standardwebhooks: 1.1.1
 
   '@malept/cross-spawn-promise@2.0.0':
     dependencies:
