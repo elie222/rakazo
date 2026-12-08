@@ -60,6 +60,7 @@ export function useThreadLiveSubscription({
   setError,
   refreshMentionBots,
   markReadIfVisible,
+  onThreadCleared,
 }: {
   botId?: string;
   groupId?: string;
@@ -84,6 +85,7 @@ export function useThreadLiveSubscription({
   setError: (error: string | null) => void;
   refreshMentionBots: () => Promise<unknown>;
   markReadIfVisible: () => void;
+  onThreadCleared?: () => void;
 }): RefObject<boolean> {
   const liveSubscribed = useRef(false);
   const liveCursor = useRef<number | null>(null);
@@ -93,6 +95,8 @@ export function useThreadLiveSubscription({
   const feedbackBoundary = useRef<FeedbackBoundary | null>(null);
   const visible = useRef(false);
   visible.current = foreground && focused;
+  const onThreadClearedRef = useRef(onThreadCleared);
+  onThreadClearedRef.current = onThreadCleared;
 
   useEffect(() => {
     liveCursor.current = null;
@@ -256,6 +260,7 @@ export function useThreadLiveSubscription({
                   jumpScrollTarget.current = null;
                   jumpAnchor.current.release();
                   historyEpoch.current += 1;
+                  onThreadClearedRef.current?.();
                 }
                 const previous = viewRef.current;
                 const reduced = previous ? applyEventToThreadView(previous, event) : null;

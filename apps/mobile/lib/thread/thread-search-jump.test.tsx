@@ -26,7 +26,7 @@ function mountJumpProbe(latest: MobileSnapshot, page: unknown, targetKey: "botId
     async (method) => (method === "threads/get" ? structuredClone(latest) : page) as never,
   );
   const probe = {
-    jump: undefined as unknown as (target: JumpTarget) => Promise<void>,
+    jump: undefined as unknown as (target: JumpTarget) => Promise<boolean>,
     showLatest: undefined as unknown as () => void,
     view: null as MobileThreadView | null,
     snapshot: null as MobileSnapshot | null,
@@ -244,7 +244,7 @@ describe("mobile search jump", () => {
       vi.mocked(rpc).mockImplementation(
         async (method) => (method === "threads/get" ? staleSnap : pendingPage.promise) as never,
       );
-      let inFlight!: Promise<void>;
+      let inFlight!: Promise<boolean>;
       act(() => {
         inFlight = probe.jump({ botId: "target-1", messageId: "m2" });
       });

@@ -87,6 +87,7 @@ export function useThreadSync({
   notifyBrowserForEvent,
   markBotReadIfVisible,
   markGroupReadOnReply,
+  clearReadBoundary,
   meId,
 }: {
   rpc: ReturnType<typeof createSpaceRpc>;
@@ -106,6 +107,7 @@ export function useThreadSync({
   notifyBrowserForEvent: ReturnType<typeof useBrowserNotifications>["notifyBrowserForEvent"];
   markBotReadIfVisible: (botId: string) => void;
   markGroupReadOnReply: (groupId: string) => void;
+  clearReadBoundary?: () => void;
   /** The signed-in person: another member's message is new to them, their own is not. */
   meId: string | undefined;
 }) {
@@ -609,6 +611,7 @@ export function useThreadSync({
         );
         if (event.type === "thread.cleared") {
           resetHistory();
+          clearReadBoundary?.();
           resetNewerLoad();
         }
         if (event.type === "bot.archived") {
@@ -728,6 +731,7 @@ export function useThreadSync({
         );
         if (event.type === "thread.cleared") {
           resetHistory();
+          clearReadBoundary?.();
           resetNewerLoad();
         }
         if (event.type === "thread.message.created" && messageUnreadFor(event.payload, meId)) {
@@ -744,7 +748,8 @@ export function useThreadSync({
           event.type === "run.started" ||
           event.type === "bot.updated" ||
           event.type === "group.updated" ||
-          isRunTerminalEvent(event)
+          isRunTerminalEvent(event) ||
+          event.type === "thread.cleared"
         ) {
           void sidebarRefresh.invalidate().catch(() => undefined);
         }

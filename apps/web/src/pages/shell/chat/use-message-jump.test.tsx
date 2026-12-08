@@ -511,3 +511,114 @@ it("retries snapshot read once when around page is ahead of snapshot, and skips 
     scrollTarget: null,
   });
 });
+
+it("jumpToUnread handles cross-page jumps via jumpToMessage and cancels stale fetches on in-page jump", async () => {
+  let held = deferred<void>();
+  const m = (id: string, seq: number) => ({
+    id,
+    seq,
+    role: "bot",
+    blocks: [{ kind: "text", text: id }],
+  });
+  const liveSnap = {
+    threadId: "t1",
+    botId: "bot-a",
+    cursor: 5,
+    olderCursor: 10,
+    messages: [m("m10", 10)],
+    run: null,
+  } as unknown as ThreadSnapshot;
+  const jumpedPage = {
+    threadId: "t1",
+    olderCursor: 1,
+    coveredThroughSeq: 3,
+    messages: [m("m2", 2)],
+  };
+  const rpc = {
+    threads: {
+      get: vi.fn(async () => liveSnap),
+      messages: vi.fn(async () => {
+        await held.promise;
+        return jumpedPage;
+      }),
+    },
+  } as unknown as ReturnType<typeof createSpaceRpc>;
+  const viewRef = {
+    current: createThreadView(liveSnap, "live") as ThreadView<ThreadSnapshot> | null,
+  };
+  const commitView = vi.fn((next: ThreadView<ThreadSnapshot> | null) => {
+    viewRef.current = next;
+  });
+  const noop = () => {};
+  const noops = Object.fromEntries(
+    "commitComputer setPanel setPanelState editRoutine resetRoutineTarget"
+      .split(" ")
+      .map((k) => [k, noop]),
+  );
+  let jump!: ReturnType<typeof useMessageJump>;
+
+  function Probe() {
+    const [searchParams, setSearchParams] = useSearchParams();
+    const thread = {
+      view: viewRef.current,
+      viewRef,
+      snapshot: viewRef.current?.live ?? null,
+      commitView,
+      routines: [],
+      setRoutines: noop,
+      routinesBotId: null,
+      setRoutinesBotId: noop,
+      historyEpoch: useRef(0),
+      jumpGeneration: useRef(0),
+      messageScroll: useRef(null),
+    };
+    jump = useMessageJump({
+      ...noops,
+      rpc,
+      queries,
+      thread,
+      transcript,
+      active: { id: "bot-a" },
+      inGroup: false,
+      activeBotId: useRef("bot-a"),
+      activeGroupId: useRef(undefined),
+      searchParams,
+      setSearchParams,
+    } as unknown as Parameters<typeof useMessageJump>[0]);
+    return null;
+  }
+
+  root = createRoot(document.createElement("div"));
+  const app = (
+    <MemoryRouter initialEntries={["/app/bot/bot-a"]}>
+      <Routes>
+        <Route path="/app/bot/:id" element={<Probe />} />
+      </Routes>
+    </MemoryRouter>
+  );
+  act(() => root?.render(app));
+  act(() => void jump.jumpToUnread("cross-page", "m2"));
+  expect(rpc.threads.messages).toHaveBeenCalledWith({
+    botId: "bot-a",
+    around: { messageId: "m2" },
+  });
+  await act(() => jump.jumpToUnread("in-page", "m10"));
+  expect(jump.scrollRequest?.messageId).toBe("m10");
+  await act(async () => {
+    held.resolve();
+    await flush();
+  });
+  expect(commitView).not.toHaveBeenCalled();
+
+  held = deferred<void>();
+  act(() => void jump.jumpToUnread("cross-page", "m2"));
+  await act(async () => {
+    held.resolve();
+    await flush();
+  });
+  expect(commitView).toHaveBeenCalledTimes(1);
+  expect([
+    viewRef.current?.jumpedWindow?.messages.map((x) => x.id),
+    jump.scrollRequest?.messageId,
+  ]).toEqual([["m2"], "m2"]);
+});

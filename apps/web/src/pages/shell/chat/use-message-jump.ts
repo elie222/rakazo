@@ -9,6 +9,7 @@ import {
   visibleThreadMessages,
 } from "@rakazo/core";
 import { fetchFresh } from "@rakazo/core/query";
+import { bestEffort } from "@rakazo/logging/best-effort";
 import type { Dispatch, RefObject, SetStateAction } from "react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { SetURLSearchParams } from "react-router-dom";
@@ -106,7 +107,7 @@ export function useMessageJump({
     setSearchParams(next, { replace: true });
   }
 
-  async function jumpToMessage(target: JumpTarget) {
+  async function jumpToMessage(target: JumpTarget): Promise<boolean> {
     const threadTarget = searchHitThreadTarget(target);
     const epoch = historyEpoch.current;
     jumpGeneration.current += 1;
@@ -123,7 +124,7 @@ export function useMessageJump({
       jumpId === jumpGeneration.current &&
       (!target.groupId || activeGroupId.current === target.groupId) &&
       (!target.botId || activeBotId.current === target.botId);
-    if (!isCurrentJump()) return;
+    if (!isCurrentJump()) return false;
     // A reply folded under its peer marker counts: the transcript expands the marker to show it.
     const pageTranscript = foldPeerReplies(page.messages, { includePeerReceipts: true });
     // A relay's dropped marker (e.g. a search hit) lands on its "Messaged X" receipt.
@@ -150,7 +151,7 @@ export function useMessageJump({
     // openJumpedWindow does not discard a valid ahead-of-tail page.
     if (hasDurableTarget && !targetLanded && page.threadId === currentSnap.threadId) {
       const freshSnap = await rpc.threads.get(threadTarget);
-      if (!isCurrentJump()) return;
+      if (!isCurrentJump()) return false;
       currentSnap = freshSnap;
       ({ candidate: nextView, landed: targetLanded } = openTargetView(currentSnap));
     }
@@ -189,6 +190,7 @@ export function useMessageJump({
         }
       });
     }
+    return !targetInPage || targetLanded;
   }
 
   // The routine panel copies a routine's data into local draft state at click time
@@ -279,5 +281,26 @@ export function useMessageJump({
     if (botId) void jumpToMessageRef.current({ botId, messageId }).catch(() => undefined);
   }, []);
 
-  return { scrollRequest, clearScrollRequest, jumpToReplyMessage };
+  const jumpToUnread = useCallback(
+    async (mode: "in-page" | "cross-page", messageId: string): Promise<boolean> => {
+      if (mode === "in-page") {
+        jumpGeneration.current += 1;
+        setScrollRequest({ messageId, nonce: jumpGeneration.current });
+        return true;
+      }
+      const groupId = activeGroupId.current;
+      const botId = activeBotId.current;
+      const target = groupId ? { groupId } : botId ? { botId } : null;
+      if (!target) return false;
+      return (
+        (await bestEffort(
+          "jump to unread message",
+          jumpToMessageRef.current({ ...target, messageId }),
+        )) ?? false
+      );
+    },
+    [],
+  );
+
+  return { scrollRequest, clearScrollRequest, jumpToReplyMessage, jumpToUnread };
 }

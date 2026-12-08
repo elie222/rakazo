@@ -5,6 +5,7 @@ import {
   leaveJumpedWindow,
   openJumpedWindow,
   peerExchangeLines,
+  projectBotMentions,
   reconcileThreadViewRefresh,
   resetThreadViewHistory,
   visibleThreadMessages,
@@ -68,13 +69,13 @@ export function showLatestThread(thread: ThreadWindow) {
 export async function applyThreadMessageJump(
   jump: ThreadJump,
   target: { botId?: string; groupId?: string; messageId: string },
-) {
+): Promise<boolean> {
   const threadTarget = target.groupId ? { groupId: target.groupId } : { botId: target.botId! };
   const epoch = jump.historyEpoch.current;
   jump.jumpGeneration.current += 1;
   const jumpId = jump.jumpGeneration.current;
   const scope = await liveSavedChatsScope();
-  if (!scope || !isVerifiedScopeCurrent(scope)) return;
+  if (!scope || !isVerifiedScopeCurrent(scope)) return false;
   const [snap, page] = await Promise.all([
     rpc("threads/get", threadTarget),
     rpc("threads/messages", {
@@ -90,11 +91,17 @@ export async function applyThreadMessageJump(
     isVerifiedScopeCurrent(scope) &&
     (!target.groupId || jump.activeGroupId.current === target.groupId) &&
     (!target.botId || jump.activeBotId.current === target.botId);
-  if (!isCurrentJump()) return;
-  // A relay's dropped marker (e.g. a search hit) lands on its "Messaged X" receipt.
+  if (!isCurrentJump()) return false;
+  // A relay's dropped marker lands on its "Messaged X" receipt, and a folded child_bot
+  // announcement lands on the reply that absorbed it.
   const transcript = foldPeerReplies(page.messages, { includePeerReceipts: true });
   const receiptId = jumpTargetId(transcript, target.messageId);
-  const messageId = peerExchangeLines(transcript).lineOf.get(receiptId) ?? receiptId;
+  const mentionView = projectBotMentions(transcript.messages);
+  const mentionId = mentionView.foldedInto.get(receiptId) ?? receiptId;
+  const messageId =
+    peerExchangeLines({ ...transcript, messages: mentionView.visibleMessages }).lineOf.get(
+      mentionId,
+    ) ?? mentionId;
   const targetInPage = page.messages.some((message) => message.id === messageId);
   const hasDurableTarget = page.messages.some(
     (message) => message.id === messageId && typeof message.seq === "number",
@@ -113,7 +120,7 @@ export async function applyThreadMessageJump(
   // openJumpedWindow does not discard a valid ahead-of-tail page.
   if (hasDurableTarget && !targetLanded && page.threadId === snap.threadId) {
     const freshSnap = await rpc("threads/get", threadTarget);
-    if (!isCurrentJump()) return;
+    if (!isCurrentJump()) return false;
     ({ candidate: nextView, landed: targetLanded } = openTargetView(freshSnap));
   }
   jump.pinnedScrollTarget.current = targetLanded
@@ -143,6 +150,7 @@ export async function applyThreadMessageJump(
     );
   }
   jump.commitView(nextView);
+  return !targetInPage || targetLanded;
 }
 
 /** Provider recovery belongs to the live end; an open jumped window hides it. */

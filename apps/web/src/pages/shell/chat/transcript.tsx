@@ -8,7 +8,7 @@ import type {
   MessageReaction,
   ThreadMessage,
 } from "@rakazo/contracts";
-import type { ChildBotBlock, FoldedTranscript } from "@rakazo/core";
+import type { ChildBotBlock, FoldedTranscript, ReadBoundary } from "@rakazo/core";
 import {
   continuedSenderMessageIds,
   expandPeerReplies,
@@ -19,10 +19,12 @@ import {
   peerExchangeLines,
   projectBotMentions,
   projectMessageReactions,
+  resolveFoldedMessageId,
   separateAskAnswers,
   timeSeparatorIds,
   unreadDividerMessageId,
   voiceChatHoldsMessage,
+  withResolvedFirstUnread,
 } from "@rakazo/core";
 import type { GroupAvatarMember } from "@rakazo/ui-web";
 import { Button, Spinner } from "@rakazo/ui-web";
@@ -61,8 +63,11 @@ import { galleryImageKey, ImageGalleryProvider } from "./image-gallery";
 import { MessageReactionChips } from "./message-reaction-chips";
 import { MessageView } from "./message-view";
 import { QuoteSelectionButton } from "./quote-selection-button";
+import { UnreadJumpPill } from "./unread-jump-pill";
 import { useQuoteSelection } from "./use-quote-selection";
 import { useReplyAnnouncement } from "./use-reply-announcement";
+import type { UnreadJumpHandler } from "./use-unread-jump";
+import { useUnreadJump } from "./use-unread-jump";
 
 /** Bubbles stop at a readable line length instead of stretching with wide windows. */
 export function bubbleFrameWidth(role: ThreadMessage["role"]) {
@@ -86,9 +91,11 @@ export const Transcript = memo(function Transcript({
   showToolActivity,
   olderCursor,
   viewingHistory = false,
+  viewingCachedSnapshot = false,
   newerMessages,
   onLeaveHistory,
   unreadAfterSeq,
+  readBoundary,
   loadingOlder,
   loadingNewer = false,
   answerableAskIds,
@@ -101,6 +108,7 @@ export const Transcript = memo(function Transcript({
   onLoadOlder,
   onLoadNewer,
   onResetNewerLoadFailed,
+  onJumpToUnread,
   onOpenBot,
   onAnswer,
   onReply,
@@ -138,12 +146,15 @@ export const Transcript = memo(function Transcript({
   olderCursor: number | null;
   /** Whether the transcript is showing a decoupled historical jumped window. */
   viewingHistory?: boolean;
+  /** Whether the transcript is currently painted from a stale cached snapshot. */
+  viewingCachedSnapshot?: boolean;
   /** Live messages after a jumped window, used for page supersession and live reactions. */
   newerMessages?: readonly ThreadMessage[];
   /** Leaves an open jumped window and returns to the live tail. */
   onLeaveHistory?: () => void;
   /** The seq read up to when this chat opened; null when nothing was unread. */
   unreadAfterSeq: number | null;
+  readBoundary?: ReadBoundary | null;
   loadingOlder: boolean;
   loadingNewer?: boolean;
   answerableAskIds: Set<string>;
@@ -158,6 +169,7 @@ export const Transcript = memo(function Transcript({
   onLoadOlder: () => void | Promise<void>;
   onLoadNewer?: () => void | Promise<void>;
   onResetNewerLoadFailed?: () => boolean | undefined;
+  onJumpToUnread?: UnreadJumpHandler;
   onOpenBot: (botId: string) => void;
   onAnswer: (
     message: ThreadMessage,
@@ -320,15 +332,37 @@ export const Transcript = memo(function Transcript({
   const shownMessages = visibleReceipts.filter(
     (message) => !exchanges.lineOf.has(message.id) || exchanges.lines.has(message.id),
   );
-  const resolvedScrollTargetId = useMemo(() => {
-    let id = scrollRequest?.messageId ?? null;
-    if (!id) return null;
-    id = mentionView.foldedInto.get(id) ?? id;
-    id = pageView.foldedInto.get(id) ?? id;
-    return exchanges.lineOf.get(id) ?? id;
-  }, [exchanges.lineOf, mentionView.foldedInto, pageView.foldedInto, scrollRequest?.messageId]);
+  const resolveFoldedId = useCallback(
+    (id: string | null | undefined) =>
+      resolveFoldedMessageId(id, mentionView.foldedInto, pageView.foldedInto, exchanges.lineOf),
+    [exchanges.lineOf, mentionView.foldedInto, pageView.foldedInto],
+  );
+  const resolvedScrollTargetId = resolveFoldedId(scrollRequest?.messageId);
   const separatorIds = timeSeparatorIds(shownMessages);
-  const unreadDividerId = unreadDividerMessageId(shownMessages, unreadAfterSeq, olderCursor, meId);
+  const effectiveReadBoundary: ReadBoundary | null =
+    readBoundary !== undefined
+      ? readBoundary
+      : unreadAfterSeq !== null
+        ? { visit: 0, seq: unreadAfterSeq }
+        : null;
+  const resolvedReadBoundary = useMemo(
+    () =>
+      withResolvedFirstUnread(
+        effectiveReadBoundary,
+        mentionView.foldedInto,
+        pageView.foldedInto,
+        exchanges.lineOf,
+      ),
+    [effectiveReadBoundary, exchanges.lineOf, mentionView.foldedInto, pageView.foldedInto],
+  );
+  const resolvedFirstUnreadId = resolvedReadBoundary?.firstUnreadMessageId ?? null;
+  const unreadDividerId = unreadDividerMessageId(
+    shownMessages,
+    resolvedReadBoundary?.seq ?? null,
+    olderCursor,
+    meId,
+    resolvedFirstUnreadId,
+  );
   // Remounted per chat, so each opened chat paints its latest rows before the full history.
   const [tailOnly, setTailOnly] = useState(true);
   useEffect(() => startTransition(() => setTailOnly(false)), []);
@@ -448,7 +482,11 @@ export const Transcript = memo(function Transcript({
     setJumpScroll(scrollRequest.nonce);
     const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     // Streaming layout updates can interrupt a smooth jump before it reaches the row.
-    row.scrollIntoView({ behavior: "auto", block: "center" });
+    const scrollTarget =
+      unreadDividerId === targetId
+        ? (element.querySelector<HTMLElement>('[data-testid="unread-divider"]') ?? row)
+        : row;
+    scrollTarget.scrollIntoView({ behavior: "auto", block: "center" });
     row.animate(
       reducedMotion
         ? [{ backgroundColor: "var(--muted)" }, { backgroundColor: "var(--muted)" }]
@@ -470,6 +508,7 @@ export const Transcript = memo(function Transcript({
     scrollRequest,
     showTail,
     transcript.markerOf,
+    unreadDividerId,
   ]);
 
   const followedRequest = useRef(followRequest);
@@ -513,6 +552,21 @@ export const Transcript = memo(function Transcript({
       setAtEnd(transcriptIsNearEnd(element) && !isTranscriptScrollHeld(element, heldAt.current));
     }
   }, [messages, running, showTail, scrollRef, snapToEnd, viewingHistory]);
+
+  // Measure divider visibility only AFTER snapToEnd() settles initial scrollTop.
+  const unreadJump = useUnreadJump({
+    scrollRef,
+    readBoundary: resolvedReadBoundary,
+    visibleMessages: shownMessages,
+    olderCursor,
+    unreadDividerId,
+    viewingJumpedWindow: viewingHistory,
+    viewingCachedSnapshot,
+    showTail,
+    scrollRequestActive: Boolean(scrollRequest),
+    meId,
+    onJumpToUnread,
+  });
 
   // Short jumped windows or jumps landing near the end of a page never scroll on their own.
   useEffect(() => {
@@ -821,6 +875,11 @@ export const Transcript = memo(function Transcript({
           ) : null}
         </div>
       </ImageGalleryProvider>
+      <UnreadJumpPill
+        pill={unreadJump.pill}
+        disabled={unreadJump.jumping}
+        onClick={unreadJump.jump}
+      />
       <span role="status" data-testid="reply-announcement" className="sr-only">
         {announcement}
       </span>

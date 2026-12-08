@@ -48,6 +48,7 @@ export class ThreadScrollBehavior {
   private distanceFromEnd = 0;
   private dragging = false;
   private userScrolling = false;
+  private programmaticJumpActive = false;
   private pendingFollow = false;
   private latestRowKey: ThreadRowKey | null = null;
   private followingOwnSend: ThreadScrollAction = null;
@@ -65,12 +66,17 @@ export class ThreadScrollBehavior {
     this.distanceFromEnd = 0;
     this.dragging = false;
     this.userScrolling = false;
+    this.programmaticJumpActive = false;
     this.pendingFollow = false;
     this.currentState = { detached: false, unread: false };
   }
 
   onLayout(viewportHeight?: number): ThreadScrollAction {
     this.laidOut = true;
+    if (this.programmaticJumpActive) {
+      if (viewportHeight !== undefined) this.viewportHeight = viewportHeight;
+      return null;
+    }
     if (viewportHeight !== undefined) {
       this.viewportHeight = viewportHeight;
       this.onUserScroll(this.distanceFromEnd);
@@ -83,6 +89,7 @@ export class ThreadScrollBehavior {
     this.followingOwnSend = this.currentState.detached ? "jump" : "smooth";
     this.dragging = false;
     this.userScrolling = false;
+    this.programmaticJumpActive = false;
     this.pendingFollow = false;
     this.jumpToLatest();
     return this.followingOwnSend;
@@ -144,12 +151,44 @@ export class ThreadScrollBehavior {
     this.userScrolling = this.dragging;
   }
 
+  /** Holds detached state across layout/measurement while a live index jump runs. */
+  beginProgrammaticJump(): ThreadScrollState {
+    this.followingOwnSend = null;
+    this.pendingFollow = false;
+    this.userScrolling = false;
+    this.programmaticJumpActive = true;
+    this.currentState = { detached: true, unread: this.currentState.unread };
+    return this.state();
+  }
+
+  endProgrammaticJump(): void {
+    this.programmaticJumpActive = false;
+  }
+
+  isProgrammaticJumpActive(): boolean {
+    return this.programmaticJumpActive;
+  }
+
+  /** Updates scroll state after a programmatic jump within the live list (e.g. jump to unread). */
+  onProgrammaticScrollTo(distanceFromEnd: number): ThreadScrollState {
+    this.followingOwnSend = null;
+    this.pendingFollow = false;
+    this.userScrolling = false;
+    if (this.programmaticJumpActive) {
+      this.distanceFromEnd = Math.max(0, distanceFromEnd);
+      this.currentState = { detached: true, unread: this.currentState.unread };
+      return this.state();
+    }
+    return this.onUserScroll(distanceFromEnd);
+  }
+
   isTrackingUserScroll(): boolean {
     return this.userScrolling;
   }
 
   onContentSizeChanged(height: number): ThreadScrollState {
     this.contentHeight = height;
+    if (this.programmaticJumpActive) return this.state();
     return this.onUserScroll(this.distanceFromEnd);
   }
 
@@ -160,7 +199,7 @@ export class ThreadScrollBehavior {
         ? Number.POSITIVE_INFINITY
         : Math.max(0, this.contentHeight - this.viewportHeight);
     this.distanceFromEnd = Math.min(maxDistance, Math.max(0, distanceFromEnd));
-    const detached = this.distanceFromEnd > 80;
+    const detached = this.programmaticJumpActive || this.distanceFromEnd > 80;
     this.currentState = {
       detached,
       unread: detached ? this.currentState.unread || this.pendingFollow : false,
@@ -169,6 +208,7 @@ export class ThreadScrollBehavior {
   }
 
   jumpToLatest(): ThreadScrollAction {
+    this.programmaticJumpActive = false;
     this.distanceFromEnd = 0;
     this.currentState = { detached: false, unread: false };
     return "smooth";
@@ -176,5 +216,111 @@ export class ThreadScrollBehavior {
 
   state(): ThreadScrollState {
     return { ...this.currentState };
+  }
+}
+
+const MAX_INDEX_SCROLL_ATTEMPTS = 5;
+
+type LiveIndexScrollHost = {
+  behavior: ThreadScrollBehavior;
+  getOffset: () => number;
+  setOffset: (offset: number) => void;
+  publish: (state: ThreadScrollState) => void;
+  onHighlight: (messageId: string) => void;
+  resetIdle: () => void;
+  scheduleIdle: () => void;
+  scrollToIndex: (index: number) => void;
+  scrollToOffset: (offset: number) => void;
+  requestFrame?: (callback: () => void) => number;
+  cancelFrame?: (id: number) => void;
+};
+
+/**
+ * Coordinates live-list `scrollToIndex` retries on unmeasured rows: re-resolves shifted indices
+ * across animation frames up to 5 attempts, holds programmatic-jump protection while a retry
+ * frame is pending, and syncs scroll offset when cancelled.
+ */
+export class LiveIndexScrollController {
+  private pending: {
+    messageId: string;
+    resolveIndex: () => number;
+    attempts: number;
+  } | null = null;
+  private pendingFrame: number | null = null;
+  private host: LiveIndexScrollHost;
+
+  constructor(host: LiveIndexScrollHost) {
+    this.host = host;
+  }
+
+  setHost(host: LiveIndexScrollHost): void {
+    this.host = host;
+  }
+
+  private clearFrame(): void {
+    if (this.pendingFrame === null) return;
+    if (this.host.cancelFrame) this.host.cancelFrame(this.pendingFrame);
+    else cancelAnimationFrame(this.pendingFrame);
+    this.pendingFrame = null;
+  }
+
+  cancel(syncScroll = false): void {
+    this.clearFrame();
+    this.pending = null;
+    this.host.behavior.endProgrammaticJump();
+    if (syncScroll) {
+      this.host.publish(this.host.behavior.onUserScroll(this.host.getOffset()));
+    }
+  }
+
+  finishIfIdle(): void {
+    if (this.pendingFrame !== null || !this.host.behavior.isProgrammaticJumpActive()) return;
+    this.cancel(true);
+  }
+
+  scrollTo(messageId: string, resolveIndex: () => number): void {
+    const index = resolveIndex();
+    if (index < 0) return;
+    this.cancel();
+    this.host.resetIdle();
+    this.pending = { messageId, resolveIndex, attempts: 0 };
+    this.host.publish(this.host.behavior.beginProgrammaticJump());
+    this.host.onHighlight(messageId);
+    this.host.scheduleIdle();
+    this.host.scrollToIndex(index);
+  }
+
+  onScrollToIndexFailed(averageItemLength: number): void {
+    const pending = this.pending;
+    if (!pending || pending.attempts >= MAX_INDEX_SCROLL_ATTEMPTS) {
+      this.cancel(true);
+      return;
+    }
+    const targetIndex = pending.resolveIndex();
+    if (targetIndex < 0) {
+      this.cancel(true);
+      return;
+    }
+    pending.attempts += 1;
+    const estimatedOffset = Math.max(0, averageItemLength * targetIndex);
+    this.host.setOffset(estimatedOffset);
+    this.host.publish(this.host.behavior.onProgrammaticScrollTo(estimatedOffset));
+    this.host.scheduleIdle();
+    this.host.scrollToOffset(estimatedOffset);
+    this.clearFrame();
+    const retry = () => {
+      if (this.pending !== pending) return;
+      this.pendingFrame = null;
+      const retryIndex = pending.resolveIndex();
+      if (retryIndex < 0) {
+        this.cancel(true);
+        return;
+      }
+      this.host.scheduleIdle();
+      this.host.scrollToIndex(retryIndex);
+    };
+    this.pendingFrame = this.host.requestFrame
+      ? this.host.requestFrame(retry)
+      : requestAnimationFrame(retry);
   }
 }

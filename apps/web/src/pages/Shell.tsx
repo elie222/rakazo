@@ -285,6 +285,7 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
     notifyBrowserForEvent,
     markBotReadIfVisible: read.markBotReadIfVisible,
     markGroupReadOnReply: read.markGroupReadOnReply,
+    clearReadBoundary: read.clearReadBoundary,
     meId: userId,
   });
   const {
@@ -426,7 +427,7 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
     ready: shellReady,
   });
 
-  const { scrollRequest, clearScrollRequest, jumpToReplyMessage } = useMessageJump({
+  const { scrollRequest, clearScrollRequest, jumpToReplyMessage, jumpToUnread } = useMessageJump({
     rpc,
     queries,
     thread,
@@ -797,6 +798,7 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
             markedUnreadMessageId={read.markedUnreadMessageId}
             showToolActivity={showToolActivity}
             unreadAfterSeq={read.unreadAfterSeq}
+            readBoundary={read.readBoundary}
             loadingOlder={threadSync.loadingOlder}
             loadingNewer={threadSync.loadingNewer}
             userBubble={userBubble}
@@ -808,6 +810,7 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
             onLoadOlder={threadSync.loadOlder}
             onLoadNewer={threadSync.loadNewer}
             onResetNewerLoadFailed={threadSync.resetNewerLoadFailed}
+            onJumpToUnread={jumpToUnread}
             onOpenBot={openBot}
             onAnswer={composer.answerMessage}
             onReply={replyToMessage}
@@ -898,7 +901,10 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
           me={bootstrapMe}
           spaces={spaces}
           discardChatAttachments={composer.discardThreadAttachments}
-          clearOpenThread={thread.clearOpenThread}
+          clearOpenThread={() => {
+            thread.clearOpenThread();
+            read.clearReadBoundary();
+          }}
           deleteRoutineDialogProps={deleteRoutineDialogProps}
           paletteActions={paletteActions}
         />

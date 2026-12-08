@@ -89,6 +89,7 @@ export function useThreadRows({
   userBubble,
   columnWidth,
   readSeq,
+  knownFirstUnreadId,
   markedUnreadMessageId,
   highlightedMessageId,
   selectedIds,
@@ -113,6 +114,8 @@ export function useThreadRows({
   columnWidth: number;
   /** What the user had read up to when this visit began. */
   readSeq: number | null;
+  /** Server-located first unread message id (post-fold) for large hidden/self gaps. */
+  knownFirstUnreadId?: string | null;
   markedUnreadMessageId?: string;
   highlightedMessageId: string | null;
   /** The messages chosen to copy together; null while not choosing. */
@@ -136,8 +139,8 @@ export function useThreadRows({
   );
   const separatorIds = useMemo(() => timeSeparatorIds(visibleMessages), [visibleMessages]);
   const unreadDividerId = useMemo(
-    () => unreadDividerMessageId(visibleMessages, readSeq, olderCursor, userId),
-    [visibleMessages, readSeq, olderCursor, userId],
+    () => unreadDividerMessageId(visibleMessages, readSeq, olderCursor, userId, knownFirstUnreadId),
+    [visibleMessages, readSeq, olderCursor, userId, knownFirstUnreadId],
   );
   // Group calls in reading order, then reverse for the inverted list.
   const { liveItems, continuedSenderIds } = useMemo(() => {

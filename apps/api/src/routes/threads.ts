@@ -33,6 +33,7 @@ import {
   touchGroupUpdatedAt,
   withTransactionRetry,
 } from "@rakazo/db";
+import { bestEffort } from "@rakazo/logging";
 import { HANG_UP_PROMPT } from "../bots/hidden-turns.prompt.js";
 import { assertTeachingSendAllowed } from "../bots/taught-skills.js";
 import {
@@ -45,6 +46,7 @@ import { skipThreadImage } from "../threads/thread-images.js";
 import { purgeClearedThreadMemory } from "../threads/thread-memory.js";
 import {
   createThreadRunClassifier,
+  findFirstUnreadMessageId,
   loadMessagePage,
   loadWaitingAskMessages,
   shouldForwardBackgroundThreadEvent,
@@ -686,7 +688,27 @@ export function threadsRoutes(ctx: RouterContext) {
       markRead: authed.threads.markRead.handler(async ({ context, input }) => {
         const target = await resolveThreadTarget(deps.prisma, context.actor, input);
         const unreadAfterSeq = await markThreadRead(deps.prisma, context.actor, target);
-        return { ok: true as const, unreadAfterSeq };
+        if (unreadAfterSeq === null) {
+          return {
+            ok: true as const,
+            unreadAfterSeq: null,
+            firstUnreadMessageId: null,
+          };
+        }
+        const firstUnreadMessageId = await bestEffort(
+          "find first unread message",
+          findFirstUnreadMessageId(
+            deps.prisma,
+            target.threadId,
+            unreadAfterSeq,
+            context.actor.userId,
+          ),
+        );
+        return {
+          ok: true as const,
+          unreadAfterSeq,
+          ...(firstUnreadMessageId !== undefined ? { firstUnreadMessageId } : {}),
+        };
       }),
       markUnread: authed.threads.markUnread.handler(async ({ context, input }) => {
         const target = await resolveThreadTarget(deps.prisma, context.actor, input);

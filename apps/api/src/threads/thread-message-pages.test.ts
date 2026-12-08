@@ -1,7 +1,19 @@
+import type { MessageBlock, ReplyQuote } from "@rakazo/contracts";
+import {
+  foldPeerReplies,
+  hasVisibleMessageContent,
+  isBackgroundInputBlock,
+  isPeerReplyBlock,
+  peerExchangeLines,
+  projectBotMentions,
+  projectMessageReactions,
+  unreadDividerMessageId,
+} from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
 import {
   createThreadRunClassifier,
+  findFirstUnreadMessageId,
   loadAllMessages,
   loadMessagePage,
   shouldForwardBackgroundThreadEvent,
@@ -1074,4 +1086,273 @@ it("derives attachment metadata from a validated parent outside the loaded page"
   } as unknown as PrismaClient;
   const page = await loadMessagePage(prisma, "thread", undefined, 1);
   expect(page.messages[0]?.replyPreview).toEqual({ role: "user", text: "", attachment: image });
+});
+
+describe("findFirstUnreadMessageId", () => {
+  const users = [
+    { id: "u1", name: "Ada" },
+    { id: "u2", name: "Bea" },
+  ];
+  const baseRow = {
+    threadId: "t1",
+    runId: null as string | null,
+    authorUserId: null as string | null,
+    replyToMessageId: null as string | null,
+    replyQuotes: null as unknown,
+  };
+  const row = (seq: number, over: Record<string, unknown> = {}) => {
+    const role = (over.role as string) ?? "bot";
+    return {
+      ...baseRow,
+      id: `m${seq}`,
+      seq,
+      role,
+      botId: role === "bot" ? "b1" : null,
+      blocks: [{ kind: "text", text: `m${seq}` }] as unknown,
+      ...over,
+    };
+  };
+  const blk = {
+    step: [{ kind: "steps", steps: [{ label: "T", count: 1 }] }],
+    child: [{ kind: "child_bot", botId: "b2", name: "H", status: "created" }],
+    sent: [{ kind: "bot_message_sent", toBotId: "b2", toBotName: "P", text: "Go" }],
+    recv: (intent?: string) => [
+      {
+        kind: "bot_message_received",
+        fromBotId: "b2",
+        fromBotName: "P",
+        text: "Ok",
+        ...(intent ? { intent } : {}),
+      },
+    ],
+  };
+  type Row = ReturnType<typeof row>;
+  type Run = { id: string; trigger: string };
+
+  function mockDb(rows: Row[], runs: Run[] = []) {
+    type Q = {
+      where: { threadId: string; seq?: { gt?: number; lte?: number }; runId?: { in: string[] } };
+      orderBy?: { seq: "asc" | "desc" };
+      take?: number;
+    };
+    const findMany = vi.fn(async ({ where, orderBy, take }: Q) => {
+      let out = rows.filter((r) => r.threadId === where.threadId);
+      if (where.runId?.in) out = out.filter((r) => r.runId && where.runId!.in.includes(r.runId));
+      if (where.seq?.gt !== undefined) out = out.filter((r) => r.seq > where.seq!.gt!);
+      if (where.seq?.lte !== undefined) out = out.filter((r) => r.seq <= where.seq!.lte!);
+      if (orderBy) out.sort((a, b) => (orderBy.seq === "asc" ? a.seq - b.seq : b.seq - a.seq));
+      return take === undefined ? out : out.slice(0, take);
+    });
+    const runMany = vi.fn(
+      async ({ where }: { where: { id: { in: string[] }; trigger: { in: string[] } } }) =>
+        runs.filter((r) => where.id.in.includes(r.id) && where.trigger.in.includes(r.trigger)),
+    );
+    const userMany = vi.fn(async ({ where }: { where: { id: { in: string[] } } }) =>
+      users.filter((u) => where.id.in.includes(u.id)),
+    );
+    return {
+      findMany,
+      prisma: {
+        message: { findMany },
+        run: { findMany: runMany },
+        user: { findMany: userMany },
+      } as unknown as PrismaClient,
+    };
+  }
+  const summary = (rows: Row[], readSeq: number, runs: Run[] = []) =>
+    findFirstUnreadMessageId(mockDb(rows, runs).prisma, "t1", readSeq, "u1");
+
+  it("filters hidden rows, cross-batch peer work, child_bot folds, early stops, and truncation", async () => {
+    const u0 = row(0, { role: "user", authorUserId: "u1" });
+    const filtered = [
+      u0,
+      row(1, { role: "user", blocks: [{ kind: "delivery" }] }),
+      row(2, { runId: "rp", blocks: blk.step }),
+      row(3, { blocks: blk.sent }),
+      row(4, { role: "user", blocks: blk.recv() }),
+      row(5, { runId: "bg" }),
+      row(6, { role: "user", authorUserId: "u1" }),
+      row(7, {
+        role: "user",
+        authorUserId: "u2",
+        replyToMessageId: "m0",
+        blocks: [{ kind: "text", text: "👍" }],
+      }),
+      row(8, { blocks: [{ kind: "import_setup", items: [], undone: true }] }),
+      row(9, {
+        blocks: [
+          {
+            kind: "choice",
+            question: "Q",
+            options: [{ id: "a", letter: "A", label: "A" }],
+            answerId: "_dismissed",
+          },
+        ],
+      }),
+      row(10, { role: "user", authorUserId: "deleted" }),
+      row(11, { role: "user", authorUserId: "u2" }),
+    ];
+    expect(
+      await summary(filtered, 0, [
+        { id: "rp", trigger: "bot_message" },
+        { id: "bg", trigger: "tickets" },
+      ]),
+    ).toBe("m11");
+
+    const peerRows = [
+      u0,
+      row(1, { role: "user", runId: "rp1", blocks: blk.recv("request") }),
+      row(2, { role: "user", authorUserId: "u1" }),
+      row(3, { runId: "rp1" }),
+      row(4, { role: "user", runId: "rp2", blocks: blk.recv("question") }),
+      row(5, { runId: "rp2" }),
+      row(6, { runId: "rp2", blocks: [{ kind: "text", text: "Inline", peerInline: true }] }),
+    ];
+    expect(
+      await summary(peerRows, 2, [
+        { id: "rp1", trigger: "bot_message" },
+        { id: "rp2", trigger: "bot_message" },
+      ]),
+    ).toBe("m6");
+
+    const ask = [{ kind: "ask", text: "?" }];
+    expect(await summary([u0, row(1, { blocks: blk.child }), row(2)], 0)).toBe("m2");
+    expect(await summary([u0, row(1, { blocks: blk.child })], 0)).toBe("m1");
+    expect(
+      await summary(
+        [
+          u0,
+          row(1, { blocks: blk.child }),
+          row(2, { blocks: ask }),
+          row(3, { role: "user", authorUserId: "u2" }),
+        ],
+        0,
+      ),
+    ).toBe("m1");
+    expect(
+      await summary([u0, row(1, { blocks: blk.child }), row(2, { blocks: ask }), row(3)], 0),
+    ).toBe("m2");
+    expect(await summary([row(0, { blocks: blk.child }), row(1)], 0)).toBeNull();
+
+    const many = mockDb([u0, ...Array.from({ length: 160 }, (_, i) => row(i + 1))]);
+    expect(await findFirstUnreadMessageId(many.prisma, "t1", 0, "u1")).toBe("m1");
+    expect(many.findMany).toHaveBeenCalledTimes(2);
+    expect([await summary([row(0)], -1), await summary([u0, row(1)], -1)]).toEqual([null, "m1"]);
+    const hidden = [
+      u0,
+      ...Array.from({ length: 1_200 }, (_, i) => row(i + 1, { blocks: blk.step })),
+    ];
+    expect([await summary(hidden, 0), await summary([...hidden, row(1_201)], 1_200)]).toEqual([
+      undefined,
+      undefined,
+    ]);
+  });
+
+  it("matches full client transcript unreadDividerMessageId across randomized threads", async () => {
+    const kinds = "bot bot bot me other del react deliv step child sent pw relay bg bgAsk".split(
+      " ",
+    );
+    const mk = (k: string, seq: number, runId: string | null, lastVis?: string): Row => {
+      if (k === "me") return row(seq, { role: "user", authorUserId: "u1" });
+      if (k === "other") return row(seq, { role: "user", authorUserId: "u2" });
+      if (k === "del") return row(seq, { role: "user", authorUserId: "deleted" });
+      if (k === "react" && lastVis)
+        return row(seq, {
+          role: "user",
+          authorUserId: "u2",
+          replyToMessageId: lastVis,
+          blocks: [{ kind: "text", text: "👍" }],
+        });
+      if (k === "deliv") return row(seq, { role: "user", blocks: [{ kind: "delivery" }] });
+      if (k === "step") return row(seq, { blocks: blk.step });
+      if (k === "child") return row(seq, { blocks: blk.child });
+      if (k === "sent") return row(seq, { blocks: blk.sent });
+      if (k === "bgAsk") return row(seq, { runId, blocks: [{ kind: "ask", text: "Ask" }] });
+      return row(seq, { runId });
+    };
+    let seed = 8062;
+    const next = (max: number) => {
+      seed = (seed * 1664525 + 1013904223) >>> 0;
+      return seed % max;
+    };
+    const keepPeer = (b: MessageBlock) =>
+      b.kind === "bot_message_sent" ||
+      b.kind === "bot_message_received" ||
+      b.kind === "ask" ||
+      isPeerReplyBlock(b) ||
+      b.kind === "app";
+    for (let trial = 0; trial < 80; trial += 1) {
+      const len = 1 + next(120);
+      const rows: Row[] = [];
+      const runs: Run[] = [];
+      let seq = 0;
+      let lastVis: string | undefined;
+      for (let i = 0; i < len; i += 1) {
+        const k = kinds[next(kinds.length)]!;
+        if (k === "pw" || k === "relay") {
+          const runId = `r-${seq}`;
+          runs.push({ id: runId, trigger: "bot_message" });
+          rows.push(
+            row(seq, { role: "user", runId, blocks: blk.recv(k === "pw" ? "request" : "result") }),
+          );
+          lastVis = `m${seq++}`;
+          rows.push(row(seq, { runId }));
+          if (k === "relay") lastVis = `m${seq}`;
+          seq += 1;
+          continue;
+        }
+        const runId = k === "bg" || k === "bgAsk" ? `bg-${seq}` : null;
+        if (runId) runs.push({ id: runId, trigger: "tickets" });
+        const r = mk(k, seq, runId, lastVis);
+        rows.push(r);
+        if (
+          hasVisibleMessageContent({ blocks: r.blocks as MessageBlock[] }) &&
+          k !== "react" &&
+          k !== "bg"
+        )
+          lastVis = r.id;
+        seq += 1;
+      }
+      const readSeq = Math.min(next(40) - 1, seq - 1);
+      const firstId = await summary(rows, readSeq, runs);
+      const knownPeerRunIds = runs.filter((r) => r.trigger === "bot_message").map((r) => r.id);
+      const backgroundRunIds = runs.filter((r) => r.trigger === "tickets").map((r) => r.id);
+      const clientBase = rows
+        .filter(
+          (r) =>
+            !r.runId ||
+            (r.blocks as MessageBlock[]).some(
+              backgroundRunIds.includes(r.runId) ? isBackgroundInputBlock : keepPeer,
+            ),
+        )
+        .map((r) => ({
+          id: r.id,
+          seq: r.seq,
+          role: r.role,
+          botId: r.botId ?? undefined,
+          runId: r.runId ?? undefined,
+          replyToMessageId: r.replyToMessageId ?? undefined,
+          replyQuotes: (r.replyQuotes as ReplyQuote[] | null) ?? undefined,
+          author: users.find((u) => u.id === r.authorUserId),
+          blocks: r.blocks as MessageBlock[],
+        }));
+      const peer = foldPeerReplies(clientBase, {
+        includePeerReceipts: true,
+        knownPeerRunIds,
+        backgroundRunIds,
+      });
+      const vis = projectMessageReactions(
+        projectBotMentions(peer.messages).visibleMessages,
+      ).visibleMessages.filter((m) => hasVisibleMessageContent(m, false));
+      const ex = peerExchangeLines({ ...peer, messages: vis });
+      expect(firstId ?? null).toBe(
+        unreadDividerMessageId(
+          vis.filter((m) => !ex.lineOf.has(m.id) || ex.lines.has(m.id)),
+          readSeq,
+          null,
+          "u1",
+        ),
+      );
+    }
+  });
 });

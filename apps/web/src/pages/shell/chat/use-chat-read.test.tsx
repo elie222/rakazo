@@ -10,7 +10,7 @@ import { useChatRead } from "./use-chat-read";
 type Request = {
   kind: "markRead" | "markUnread";
   input: { botId?: string; groupId?: string; messageId?: string };
-  resolve: () => void;
+  resolve: (value?: unknown) => void;
   reject: (error: Error) => void;
 };
 
@@ -33,7 +33,8 @@ function request(kind: Request["kind"]) {
       requests.push({
         kind,
         input,
-        resolve: () => resolve(kind === "markRead" ? { unreadAfterSeq: 5 } : {}),
+        resolve: (value?: unknown) =>
+          resolve(value ?? (kind === "markRead" ? { unreadAfterSeq: 5 } : {})),
         reject,
       });
     });
@@ -69,9 +70,9 @@ async function open(chat: { active?: Bot; group?: Group }) {
   await flush();
 }
 
-async function settle(index: number) {
+async function settle(index: number, value?: unknown) {
   await flush();
-  requests[index]!.resolve();
+  requests[index]!.resolve(value);
   await flush();
 }
 
@@ -244,5 +245,32 @@ describe("useChatRead Mark as Unread", () => {
     act(() => latest.read.markGroupReadOnReply("group-g"));
     await flush();
     expect(sent()).toHaveLength(2);
+  });
+});
+
+describe("useChatRead readBoundary summary", () => {
+  it("captures firstUnreadMessageId, locks first answer per visit, clears, and drops stale visits", async () => {
+    await open({ active: botA });
+    await settle(0, { unreadAfterSeq: 5, firstUnreadMessageId: "m6" });
+    expect(latest.read.readBoundary).toEqual({ visit: 1, seq: 5, firstUnreadMessageId: "m6" });
+    await focus();
+    await settle(1, { unreadAfterSeq: 17, firstUnreadMessageId: "m18" });
+    expect(latest.read.readBoundary).toEqual({ visit: 1, seq: 5, firstUnreadMessageId: "m6" });
+
+    await open({ group: groupG });
+    expect(latest.read.readBoundary).toBeNull();
+    await settle(2, { unreadAfterSeq: 20, firstUnreadMessageId: "g21" });
+    act(() => latest.read.clearReadBoundary());
+    expect(latest.read.readBoundary).toEqual({ visit: 2, seq: null, firstUnreadMessageId: null });
+    act(() => latest.read.markGroupReadOnReply("group-g"));
+    await settle(3, { unreadAfterSeq: 25, firstUnreadMessageId: "g26" });
+    expect(latest.read.readBoundary).toEqual({ visit: 2, seq: null, firstUnreadMessageId: null });
+
+    await open({ active: botA });
+    await open({ active: botB });
+    await settle(4, { unreadAfterSeq: 5, firstUnreadMessageId: "m6" });
+    expect(latest.read.readBoundary).toBeNull();
+    await settle(5, { unreadAfterSeq: 10, firstUnreadMessageId: "b11" });
+    expect(latest.read.readBoundary).toEqual({ visit: 4, seq: 10, firstUnreadMessageId: "b11" });
   });
 });

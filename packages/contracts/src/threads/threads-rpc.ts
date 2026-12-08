@@ -235,9 +235,13 @@ export const threadsRpc = {
       )
       .output(z.object({ ok: z.literal(true) })),
     /** `unreadAfterSeq`: the seq read up to before this call, null when nothing was unread. */
-    markRead: oc
-      .input(threadTarget)
-      .output(z.object({ ok: z.literal(true), unreadAfterSeq: z.number().int().nullable() })),
+    markRead: oc.input(threadTarget).output(
+      z.object({
+        ok: z.literal(true),
+        unreadAfterSeq: z.number().int().nullable(),
+        firstUnreadMessageId: Id.nullable().optional(),
+      }),
+    ),
     /** With `messageId`, the chat reads as unread from that message: the next open puts New above it. */
     markUnread: oc
       .input(threadTarget.and(z.object({ messageId: Id.optional() })))

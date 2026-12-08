@@ -1008,7 +1008,7 @@ it("skips scrolling when a jumpedWindow opens while Load earlier is in flight", 
 });
 
 it.each([false, true])(
-  "pages newer jumped messages forward, bridges to live, and guards stalls and races (%s)",
+  "pages newer jumped messages forward, bridges to live, and guards stalls, races, and thread.cleared (%s)",
   async (inGroup) => {
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
     const frames: FrameRequestCallback[] = [];
@@ -1061,6 +1061,7 @@ it.each([false, true])(
       commitSnapshot: vi.fn(),
     });
     input.rpc = { threads: { get: input.rpc.threads.get, messages } } as never;
+    input.clearReadBoundary = vi.fn();
     input.thread = {
       ...input.thread,
       view: viewRef.current,
@@ -1118,6 +1119,12 @@ it.each([false, true])(
       scroller.scrollHeight = 2_000;
       for (const cb of frames) cb(0);
       expect(scroller.scrollTop).toBe(450);
+
+      const sub = vi.mocked(runThreadSubscription).mock.calls[0]![0];
+      act(() =>
+        sub.onEvent({ type: "thread.cleared", payload: {} } as unknown as ProductEvent, liveSnap),
+      );
+      expect(input.clearReadBoundary).toHaveBeenCalledTimes(1);
     } finally {
       act(() => root.unmount());
       raf.mockRestore();

@@ -15,6 +15,7 @@ import {
   displayName as safeDisplayName,
   visibleThreadMessages,
   visibleThreadOlderCursor,
+  withResolvedFirstUnread,
   workingRoutineName,
 } from "@rakazo/core";
 import { cronLabels } from "@rakazo/i18n/cron";
@@ -81,6 +82,7 @@ import { useThreadSelection } from "../../lib/thread/thread-selection";
 import { threadGroupMembers } from "../../lib/thread/thread-snapshot";
 import { useThreadSync } from "../../lib/thread/thread-sync";
 import { useThreadTranscript } from "../../lib/thread/thread-transcript";
+import { useUnreadJump } from "../../lib/thread/thread-unread-jump";
 import {
   useAutoSpeakReply,
   useSpeakMessages,
@@ -201,7 +203,18 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
     markUnreadFrom,
     markReadIfVisible,
   } = useThreadRead({ botId, groupId, focused, readOnly });
-  const markCaughtUp = () => setReadBoundary({ visit: readVisit.current.visit, seq: null });
+  const [dismissedUnreadVisit, setDismissedUnreadVisit] = useState<number | null>(null);
+  const dismissUnreadJump = useCallback(() => {
+    setDismissedUnreadVisit(readVisit.current.visit);
+  }, [readVisit]);
+  const markCaughtUp = useCallback(() => {
+    setDismissedUnreadVisit(readVisit.current.visit);
+    setReadBoundary({
+      visit: readVisit.current.visit,
+      seq: null,
+      firstUnreadMessageId: null,
+    });
+  }, [readVisit, setReadBoundary]);
   const artifactTarget: MobileArtifactTarget | undefined = groupId
     ? { groupId }
     : botId
@@ -400,6 +413,10 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
     onRefreshed: feedback.refreshed,
     refreshMentionBots,
     markReadIfVisible,
+    onThreadCleared: () => {
+      scroll.cancelIndexScroll(true);
+      markCaughtUp();
+    },
   });
 
   const paging = useThreadPaging({
@@ -510,7 +527,11 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
     currentBotStatus,
     composingBots,
     onShowPins: pins.show,
-    onCleared: history.clear,
+    onCleared: () => {
+      scroll.cancelIndexScroll(true);
+      history.clear();
+      markCaughtUp();
+    },
   });
 
   const skipImage = useSave<{ messageId: string; artifactId: string }>({
@@ -571,6 +592,18 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
     layout: scroll.layoutJumpRow,
   });
 
+  const activeReadBoundary = readBoundary?.visit === readVisit.current.visit ? readBoundary : null;
+  const resolvedReadBoundary = useMemo(
+    () =>
+      withResolvedFirstUnread(
+        activeReadBoundary,
+        reactionView.foldedInto,
+        transcript.exchanges.lineOf,
+      ),
+    [activeReadBoundary, reactionView.foldedInto, transcript.exchanges.lineOf],
+  );
+  const resolvedFirstUnreadId = resolvedReadBoundary?.firstUnreadMessageId ?? null;
+
   const { liveItems, renderMessageRow, renderItem } = useThreadRows({
     snap,
     allMessages,
@@ -590,10 +623,29 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
     currentBotStatus,
     userBubble,
     columnWidth,
-    readSeq: readBoundary?.visit === readVisit.current.visit ? readBoundary.seq : null,
+    readSeq: activeReadBoundary?.seq ?? null,
+    knownFirstUnreadId: resolvedFirstUnreadId,
     markedUnreadMessageId,
     highlightedMessageId: scroll.highlightedMessageId,
     selectedIds: selection.ids,
+  });
+
+  const unreadJump = useUnreadJump({
+    readBoundary: resolvedReadBoundary,
+    visit: readVisit.current.visit,
+    threadKey,
+    userId,
+    visibleMessages,
+    liveItems,
+    olderCursor,
+    showingSaved,
+    viewingJumpedWindow: scroll.showPinnedPage || Boolean(view?.jumpedWindow),
+    dismissed: dismissedUnreadVisit === readVisit.current.visit,
+    onDismiss: dismissUnreadJump,
+    botId,
+    groupId,
+    scrollToLiveIndex: scroll.scrollToLiveIndex,
+    applyMessageJump,
   });
 
   const workingBots =
@@ -698,6 +750,12 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
               workingFooter={workingFooter}
               loadingNewer={paging.loadingNewer}
               showLatest={showLatest}
+              unreadJump={{
+                visible: unreadJump.pill.visible,
+                onPress: unreadJump.onPress,
+                viewabilityConfig: unreadJump.viewabilityConfig,
+                onViewableItemsChanged: unreadJump.onViewableItemsChanged,
+              }}
             />
           </NewestPageCards.Provider>
           {headerHeight > 0 ? (

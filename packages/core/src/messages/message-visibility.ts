@@ -60,7 +60,7 @@ export function isBackgroundInputBlock(block: unknown): boolean {
 }
 
 /** Cards a peer run stays inline for: the user has to act on them. */
-function isPeerInputBlock(block: MessageBlock): boolean {
+export function isPeerInputBlock(block: MessageBlock): boolean {
   return isBackgroundInputBlock(block) || block.kind === "choice";
 }
 
@@ -73,7 +73,10 @@ function isAskBlock(block: MessageBlock): boolean {
  * message of this bot's. The run's reply goes back to that bot. Anything else (results, statuses,
  * FYIs, and questions about work this bot delegated) wakes it to speak to the user.
  */
-function startsPeerWork(message: PresentableMessage): boolean {
+export function startsPeerWork(message: {
+  replyToMessageId?: string | null;
+  blocks: readonly MessageBlock[];
+}): boolean {
   return (
     !message.replyToMessageId &&
     message.blocks.some(

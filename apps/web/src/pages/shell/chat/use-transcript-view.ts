@@ -118,6 +118,7 @@ export function useTranscriptView({
       artifactTarget,
       olderCursor: visibleThreadOlderCursor(activeView),
       viewingHistory,
+      viewingCachedSnapshot: activeView?.source === "cached",
       newerMessages: viewingHistory ? activeView?.live.messages : undefined,
       onLeaveHistory: leaveHistory,
       answerableAskIds,

@@ -60,6 +60,7 @@ export function useThreadSync({
   onRefreshed,
   refreshMentionBots,
   markReadIfVisible,
+  onThreadCleared,
 }: {
   history: ThreadHistory;
   scroll: ThreadListScroll;
@@ -82,6 +83,7 @@ export function useThreadSync({
   onRefreshed: (threadKey: string | undefined) => void;
   refreshMentionBots: () => Promise<unknown>;
   markReadIfVisible: () => void;
+  onThreadCleared?: () => void;
 }) {
   const { t } = useLingui();
   const {
@@ -226,6 +228,7 @@ export function useThreadSync({
     setError,
     refreshMentionBots,
     markReadIfVisible,
+    onThreadCleared,
   });
 
   const refreshRef = useRef(refresh);
