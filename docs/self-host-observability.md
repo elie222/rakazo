@@ -184,7 +184,8 @@ secret to the browser or collector. Set `ANALYTICS_PROVIDER=none` to disable it.
 The public website uses its separate `PUBLIC_POSTHOG_KEY` configuration.
 
 The backend sends account creation, session creation, fixed screen names, message
-counts, and run starts/outcomes. Run events include the shared trigger enum;
+counts, run starts/outcomes, and (on billing deployments) signup survey answers with
+email addresses redacted from free-text responses. Run events include the shared trigger enum;
 analytics does not read or classify error text. User identifiers are pseudonymized
 with the server-only secret. No names,
 emails, prompts, responses, message text, DOM, URLs, search parameters, document

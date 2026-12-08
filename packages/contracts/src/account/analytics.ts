@@ -5,7 +5,12 @@ import {
   ByokTierSchema,
 } from "../billing/billing.js";
 import { RUN_ERROR_KINDS, RunTriggerSchema } from "../runs/runs.js";
-import { SIGNUP_SURVEY_TEAM_SIZES, SIGNUP_SURVEY_USES } from "./me.js";
+import {
+  SIGNUP_SURVEY_REASON_MAX,
+  SIGNUP_SURVEY_SOURCE_MAX,
+  SIGNUP_SURVEY_TEAM_SIZES,
+  SIGNUP_SURVEY_USES,
+} from "./me.js";
 import { SignupAttribution } from "./signup-attribution.js";
 
 // Explicitly validated fields only: this is also the final allowlist at the external boundary.
@@ -132,8 +137,15 @@ export const AnalyticsTrialOutcome = z.enum(["paid", "payment_failed", "cancelle
 export type AnalyticsTrialOutcome = z.infer<typeof AnalyticsTrialOutcome>;
 /** Properties set on a person rather than on one event. */
 export const AnalyticsPersonProperties = z
-  .object({ billingCustomerId: AnalyticsBillingCustomerId })
-  .strict();
+  .object({
+    billingCustomerId: AnalyticsBillingCustomerId.optional(),
+    signupSurveyReason: z.string().min(1).max(SIGNUP_SURVEY_REASON_MAX).optional(),
+    signupSurveySource: z.string().min(1).max(SIGNUP_SURVEY_SOURCE_MAX).optional(),
+  })
+  .strict()
+  .refine((properties) => Object.keys(properties).length > 0, {
+    message: "At least one person property is required",
+  });
 export type AnalyticsPersonProperties = z.infer<typeof AnalyticsPersonProperties>;
 /**
  * The mails of a person's lifecycle sequence. One job sends each, no two within a day of each
@@ -214,13 +226,16 @@ export const AnalyticsEvent = z.discriminatedUnion("name", [
       action: z.enum(["reset", "recover"]),
     })
     .strict(),
-  // Only the fixed choices; free-text answers stay in the database.
+  // Free-text fields have email addresses redacted via signupSurveyAnalyticsText.
+  // Named surveySource because the collector reserves source: "product".
   z
     .object({
       name: z.literal("signup_survey_answered"),
       skipped: z.boolean(),
       use: z.enum(SIGNUP_SURVEY_USES).optional(),
       teamSize: z.enum(SIGNUP_SURVEY_TEAM_SIZES).optional(),
+      reason: z.string().min(1).max(SIGNUP_SURVEY_REASON_MAX).optional(),
+      surveySource: z.string().min(1).max(SIGNUP_SURVEY_SOURCE_MAX).optional(),
     })
     .strict(),
   z.object({ name: z.literal("checkout_opened"), ...planTerms }).strict(),

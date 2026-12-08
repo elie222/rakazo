@@ -805,23 +805,44 @@ describe("billing", () => {
     ).resolves.toMatchObject({ signupSurveyBeforePayment: false });
   });
 
-  it("sends only the fixed survey choices to analytics", async () => {
+  it("sends survey choices and email-redacted text to analytics", async () => {
     const capture = vi.fn();
+    const setPersonProperties = vi.fn();
     const client = billingDeps(false, undefined, null, {
       capture,
-      setPersonProperties: vi.fn(),
+      setPersonProperties,
+      aliasVisitor: vi.fn(),
       flush: async () => undefined,
     });
     await client.onboarding.signupSurvey({
       use: "work",
       teamSize: "2-10",
-      reason: "Private plans",
-      source: "A friend",
+      reason: "Automate inbox for founder@example.test",
+      source: "A friend (pal@example.test)",
     });
     await client.onboarding.signupSurvey({});
     expect(capture.mock.calls.map(([userId, event]) => [userId, event])).toEqual([
-      ["user-1", { name: "signup_survey_answered", skipped: false, use: "work", teamSize: "2-10" }],
+      [
+        "user-1",
+        {
+          name: "signup_survey_answered",
+          skipped: false,
+          use: "work",
+          teamSize: "2-10",
+          reason: "Automate inbox for [redacted-email]",
+          surveySource: "A friend ([redacted-email])",
+        },
+      ],
       ["user-1", { name: "signup_survey_answered", skipped: true }],
+    ]);
+    expect(setPersonProperties.mock.calls).toEqual([
+      [
+        "user-1",
+        {
+          signupSurveyReason: "Automate inbox for [redacted-email]",
+          signupSurveySource: "A friend ([redacted-email])",
+        },
+      ],
     ]);
     expect(capture.mock.calls.map(([, , identity]) => identity)).toEqual([
       { id: "user-1", at: surveyCreatedAt },
