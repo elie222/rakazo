@@ -122,7 +122,9 @@ export async function retireMemberComputers(
   });
   if (computers.length === 0) return [];
   const ids = computers.map((computer) => computer.id);
-  await tx.$executeRaw`UPDATE computers SET "scopeKey" = 'retired:' || id WHERE id = ANY(${ids})`;
+  // Off its bot too, so nothing that finds a member's computer by its bot still reaches this one.
+  await tx.$executeRaw`
+    UPDATE computers SET "scopeKey" = 'retired:' || id, "memberBotId" = NULL WHERE id = ANY(${ids})`;
   const at = new Date(Date.now() + MEMBER_COMPUTER_CLEANUP_BACKUP_MS);
   await jobs.enqueueManyIn(
     tx,
@@ -166,10 +168,8 @@ export function runsOnComputer(computer: {
   memberBotId?: string | null;
 }): Prisma.RunWhereInput {
   if (computer.scope !== "member")
-    return {
-      bot: { computerId: computer.id },
-      NOT: { bot: { conversationMode: "private" }, ...memberChatRuns({ not: null }) },
-    };
+    // A member's chat never works on a shared computer, even once its bot is shared again.
+    return { bot: { computerId: computer.id }, NOT: memberChatRuns({ not: null }) };
   if (!computer.memberBotId) return { id: { in: [] } };
   return { botId: computer.memberBotId, ...memberChatRuns(computer.userId) };
 }

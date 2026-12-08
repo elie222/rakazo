@@ -48,12 +48,17 @@ export async function draftTeachingRecordingInTransaction(
   });
   // The stopped event must commit with the status flip; appended afterwards it is lost for
   // good when the process dies in between, because retries see a draft and skip it.
-  const bot = await tx.bot.findUnique({
-    where: { id: skill.botId },
-    include: { thread: true },
-  });
-  if (!bot?.thread) return { skill: updated, stopped: null };
-  const threadId = bot.thread.id;
+  // A lesson on a member's own computer reports to their own chat, never the bot's shared one.
+  const thread = skill.memberUserId
+    ? await tx.thread.findUnique({
+        where: {
+          memberBotId_memberUserId: { memberBotId: skill.botId, memberUserId: skill.memberUserId },
+        },
+        select: { id: true },
+      })
+    : await tx.thread.findUnique({ where: { botId: skill.botId }, select: { id: true } });
+  if (!thread) return { skill: updated, stopped: null };
+  const threadId = thread.id;
   await appendEventInTransaction(tx, {
     spaceId: input.spaceId,
     threadId,

@@ -265,6 +265,17 @@ describe.skipIf(!enabled)("each member's own computer with a private bot (Postgr
     );
     await as(carol).skills.remove({ skillId: carols.id });
     await as(bob).skills.stop({ skillId: lesson.id });
+    // Its draft card lands in Bob's own chat, never the bot's shared one.
+    const draftCards = async (threadId: string) =>
+      (await system.message.findMany({ where: { threadId }, select: { blocks: true } })).filter(
+        (message) => JSON.stringify(message.blocks).includes(lesson.id),
+      ).length;
+    const bobsChat = await system.thread.findUniqueOrThrow({
+      where: { memberBotId_memberUserId: { memberBotId: botId, memberUserId: bob } },
+    });
+    const sharedChat = await system.thread.findUniqueOrThrow({ where: { botId } });
+    expect(await draftCards(bobsChat.id)).toBe(1);
+    expect(await draftCards(sharedChat.id)).toBe(0);
     await as(bob).skills.save({ skillId: lesson.id, name: "Expenses" });
     const listed = async (userId: string) =>
       (await as(userId).skills.list({ botId })).map((skill) => skill.id).sort();
@@ -461,7 +472,10 @@ describe.skipIf(!enabled)("each member's own computer with a private bot (Postgr
       afterSpaceDeparture(deps(), { spaceId, userId: alice }, departure, dave),
     );
     // Nobody reaches it, and it waits for the job, now due, instead of being forgotten.
-    expect(await system.computer.findUnique({ where: { id: daves.id } })).not.toBeNull();
+    expect(await system.computer.findUnique({ where: { id: daves.id } })).toMatchObject({
+      scopeKey: `retired:${daves.id}`,
+      memberBotId: null,
+    });
     expect(jobs.cancel).not.toHaveBeenCalled();
     expect(jobs.enqueue).toHaveBeenCalledWith(
       memberComputerCleanupJob({ spaceId, userId: dave, computerId: daves.id }),
@@ -503,8 +517,38 @@ describe.skipIf(!enabled)("each member's own computer with a private bot (Postgr
       data: { spaceId, botId, userId: bob, memberUserId: bob, goal: "Mine", status: "saved" },
     });
     expect((await as(bob).skills.list({ botId })).map((skill) => skill.id)).toEqual([lesson.id]);
+    // A lesson on a member's own computer, which the owner cannot see, holds off the switch.
+    const live = await system.taughtSkill.create({
+      data: { spaceId, botId, userId: bob, memberUserId: bob, goal: "Live", status: "recording" },
+    });
+    await expect(as(alice).bots.update({ botId, conversationMode: "shared" })).rejects.toThrow(
+      "Stop teaching",
+    );
+    await system.taughtSkill.delete({ where: { id: live.id } });
+    // A takeover Bob left waiting in his own chat stays off the bot's computer once it is shared.
+    const bobChat = await system.thread.findUniqueOrThrow({
+      where: { memberBotId_memberUserId: { memberBotId: botId, memberUserId: bob } },
+    });
+    const task = await system.task.create({
+      data: { spaceId, botId, threadId: bobChat.id, userId: bob, prompt: "", status: "queued" },
+    });
+    const waiting = await system.run.create({
+      data: {
+        spaceId,
+        botId,
+        threadId: bobChat.id,
+        taskId: task.id,
+        userId: bob,
+        status: "waiting_takeover",
+        trigger: "chat",
+      },
+    });
     const destroy = vi.spyOn(sandbox, "destroy");
     await as(alice).bots.update({ botId, conversationMode: "shared" });
+    const linked = await system.computer.findUniqueOrThrow({ where: { id: botComputerId } });
+    expect(await system.run.count({ where: runsOnComputer(linked) })).toBe(0);
+    expect((await as(bob).computer.status({ botId })).takeoverRequested).toBeFalsy();
+    await system.run.delete({ where: { id: waiting.id } });
     // Its private skills wait unseen, even by their teacher, rather than reach the shared chat.
     expect(await as(bob).skills.list({ botId })).toEqual([]);
     await expect(as(bob).skills.testRun({ skillId: lesson.id })).rejects.toThrow();
