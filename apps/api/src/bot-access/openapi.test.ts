@@ -7,7 +7,17 @@ import { mountBotAccess, mountPublicApiRoutes } from "./public-api-routes.js";
 describe("publicApiOpenApi", () => {
   it("describes the task API with JSON Schema bodies", () => {
     expect(Object.keys(document.paths)).toEqual(
-      expect.arrayContaining(["/tasks", "/tasks/{id}", "/tasks/{id}/messages"]),
+      expect.arrayContaining([
+        "/tasks",
+        "/tasks/{id}",
+        "/tasks/{id}/messages",
+        "/organizations",
+        "/organizations/{id}",
+        "/organizations/{id}/spaces",
+        "/spaces/{id}",
+        "/spaces/{id}/bots",
+        "/spaces/{id}/bots/{botId}",
+      ]),
     );
     expect(document.components.schemas.CreateTaskInput).toMatchObject({
       type: "object",
@@ -15,6 +25,21 @@ describe("publicApiOpenApi", () => {
     });
     expect(document.components.schemas.Task).toMatchObject({
       properties: { status: { enum: expect.arrayContaining(["needs_input"]) } },
+    });
+    expect(document.components.schemas.Organization).toMatchObject({
+      type: "object",
+      required: expect.arrayContaining(["id", "name", "role", "defaultSpaceId"]),
+    });
+    expect(document.components.schemas.Space).toMatchObject({
+      type: "object",
+      required: expect.arrayContaining(["id", "name", "organizationId", "isDefault", "canManage"]),
+    });
+    expect(document.components.schemas.Bot).toMatchObject({
+      properties: { createdByYou: { type: "boolean" } },
+    });
+    expect(document.components.schemas.UpdateBotInput).toMatchObject({
+      type: "object",
+      properties: expect.objectContaining({ name: expect.anything(), color: expect.anything() }),
     });
     expect(JSON.stringify(document)).not.toContain('"$schema"');
     expect(document.info.description).toContain("Each key may make 60 requests a minute.");
