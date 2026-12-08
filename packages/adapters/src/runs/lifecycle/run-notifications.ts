@@ -119,11 +119,19 @@ export async function notifyRun(
 
 /**
  * Another member's message in a chat: everyone else in the Space hears about it, as they would a
- * reply. Nothing goes to the person who wrote it, or anywhere when the chat is muted.
+ * reply. Nothing goes to the person who wrote it, or anywhere when the chat is muted, except to
+ * the people it names: they are alerted as when a bot needs them, even in a muted or snoozed chat.
  */
 export async function notifyMemberMessage(
   deps: Pick<ExecutorDeps, "prisma" | "events" | "notifications">,
-  input: { spaceId: string; threadId: string; authorUserId: string; text: string },
+  input: {
+    spaceId: string;
+    threadId: string;
+    authorUserId: string;
+    text: string;
+    /** Unchecked: only those still in the Space are alerted. */
+    mentionedUserIds?: readonly string[];
+  },
 ) {
   if (!deps.notifications && !deps.events.publishChatAlert) return;
   const recipients = (await spaceMemberIds(deps.prisma, input.spaceId)).filter(
@@ -153,23 +161,33 @@ export async function notifyMemberMessage(
     deps.prisma.user.findUnique({ where: { id: input.authorUserId }, select: { name: true } }),
   ]);
   const botId = thread?.bot?.id ?? thread?.group?.members[0]?.botId;
-  if (!thread || !botId || (!thread.groupId && !thread.bot?.notifyOnFinish)) return;
+  if (!thread || !botId) return;
   const chatName = thread.group?.name ?? thread.bot?.name ?? "";
   const authorName = displayName(author?.name ?? "", "Someone");
-  await deliverChatNotice(deps, {
-    spaceId: input.spaceId,
-    recipients,
-    message: {
-      // Reads like a reply: new in the chat, nothing to act on.
-      kind: "completion",
-      title: displayName(chatName, "Chat"),
-      body: completionNotificationPreview(`${authorName}: ${input.text}`),
-      botId,
-      threadId: input.threadId,
-    },
-    groupId: thread.groupId,
-    bot: thread.groupId ? undefined : (thread.bot ?? undefined),
-  });
+  const mentioned = new Set(input.mentionedUserIds);
+  const notice = (kind: NotificationMessage["kind"], to: string[]) =>
+    deliverChatNotice(deps, {
+      spaceId: input.spaceId,
+      recipients: to,
+      message: {
+        kind,
+        title: displayName(chatName, "Chat"),
+        body: completionNotificationPreview(`${authorName}: ${input.text}`),
+        botId,
+        threadId: input.threadId,
+      },
+      groupId: thread.groupId,
+      bot: thread.groupId ? undefined : (thread.bot ?? undefined),
+    });
+  const named = recipients.filter((userId) => mentioned.has(userId));
+  const others = recipients.filter((userId) => !mentioned.has(userId));
+  await Promise.all([
+    named.length ? notice("mention", named) : undefined,
+    // Reads like a reply: new in the chat, nothing to act on.
+    others.length && (thread.groupId || thread.bot?.notifyOnFinish)
+      ? notice("completion", others)
+      : undefined,
+  ]);
 }
 
 /** Everyone in the Space. Leaving it ends their notifications from it. */

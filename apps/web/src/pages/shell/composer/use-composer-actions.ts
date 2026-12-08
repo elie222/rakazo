@@ -639,15 +639,12 @@ export function useComposerActions({
           : await rpc.threads.send(payload);
         accepted = true;
         settlePendingSend(sent?.seq);
-        if (sent && botTarget && activeBotId.current === botTarget) {
+        const { runId, taskId } = sent ?? {};
+        if (runId && taskId && botTarget && activeBotId.current === botTarget) {
           updateSnapshot((current) =>
             applyThreadSendReceipt(
               current,
-              {
-                botId: botTarget,
-                runId: sent.runId,
-                taskId: sent.taskId,
-              },
+              { botId: botTarget, runId, taskId },
               terminalRunReceipts.current,
             ),
           );

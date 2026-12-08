@@ -17,6 +17,24 @@ import {
 import { mentionedGroupBotIds } from "./group-mentions.js";
 
 describe("buildComposerMentionOptions", () => {
+  it("offers the Space's other people after the bots", () => {
+    const options = buildComposerMentionOptions({
+      query: "jo",
+      bots: [{ id: "b1", name: "Jotter" }],
+      groups: [],
+      routines: [],
+      connectors: [],
+      people: [
+        { id: "u2", name: "Joe", image: null },
+        { id: "u3", name: "Bea", image: null },
+      ],
+    });
+    expect(options.map((option) => [option.kind, option.id])).toEqual([
+      ["bot", "b1"],
+      ["person", "u2"],
+    ]);
+  });
+
   it("lists bots groups routines connectors and everyone", () => {
     const options = buildComposerMentionOptions({
       query: "",
@@ -156,6 +174,16 @@ describe("buildComposerMentionOptions", () => {
 });
 
 describe("resolveComposerSendPlan", () => {
+  it("keeps a person's name in the text and sends their chip", () => {
+    const plan = resolveComposerSendPlan({
+      text: "@Joe can you check this?",
+      mentions: [{ kind: "person", id: "u2", name: "Joe" }],
+      hasAttachments: false,
+    });
+    expect(plan.trimmed).toBe("@Joe can you check this?");
+    expect(plan.mentionPayload).toEqual([{ kind: "person", id: "u2" }]);
+  });
+
   it("opens a chip-only @Group from a 1:1 without sending", () => {
     const plan = resolveComposerSendPlan({
       text: "@Planning",

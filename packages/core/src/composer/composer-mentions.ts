@@ -4,7 +4,14 @@ import type { CronLabels } from "../routines/schedule.js";
 import { ENGLISH_CRON_LABELS, formatCron } from "../routines/schedule.js";
 import { CJK_CHAR, everyoneWords, mentionSpans } from "./group-mentions.js";
 
-export const COMPOSER_MENTION_KINDS = ["bot", "group", "routine", "connector", "everyone"] as const;
+export const COMPOSER_MENTION_KINDS = [
+  "bot",
+  "group",
+  "routine",
+  "connector",
+  "everyone",
+  "person",
+] as const;
 
 export type ComposerMentionKind = (typeof COMPOSER_MENTION_KINDS)[number];
 
@@ -29,6 +36,8 @@ export type ComposerMention = {
   aliases?: readonly string[];
   /** Catalog position before promoting group members for the empty picker. */
   searchOrder?: number;
+  /** On `person`: their profile picture, when they set one. */
+  image?: string | null;
 };
 
 export type MentionPickerBot = {
@@ -45,6 +54,13 @@ export type MentionPickerRoutine = {
   botId: string;
   botName?: string;
 };
+/** Someone else in the Space, from the thread's `people`. */
+export type MentionPickerPerson = { id: string; name: string; image: string | null };
+
+/** The name a person's `@` chip carries, which the server matches against the text. */
+export function personMentionName(name: string): string {
+  return displayName(name, "Someone");
+}
 export type MentionPickerConnector = {
   id: string;
   name: string;
@@ -320,6 +336,7 @@ export function partitionComposerMentions(mentions: readonly ComposerMention[]) 
   const groups: ComposerMention[] = [];
   const routines: ComposerMention[] = [];
   const connectors: ComposerMention[] = [];
+  const people: ComposerMention[] = [];
   let everyone = false;
   for (const mention of mentions) {
     if (mention.kind === "bot") bots.push(mention);
@@ -327,20 +344,22 @@ export function partitionComposerMentions(mentions: readonly ComposerMention[]) 
     else if (mention.kind === "routine") routines.push(mention);
     else if (mention.kind === "connector") connectors.push(mention);
     else if (mention.kind === "everyone") everyone = true;
+    else if (mention.kind === "person") people.push(mention);
   }
-  return { bots, groups, routines, connectors, everyone };
+  return { bots, groups, routines, connectors, people, everyone };
 }
 
+type ThreadMentionPayload = Array<
+  string | { kind: "bot" | "group" | "routine" | "connector" | "person"; id: string }
+>;
+
 /** Payload entries for `threads/send` mentions (legacy bare bot ids still accepted). */
-export function toThreadMentionPayload(
-  mentions: readonly ComposerMention[],
-): Array<string | { kind: "bot" | "group" | "routine" | "connector"; id: string }> {
-  const payload: Array<string | { kind: "bot" | "group" | "routine" | "connector"; id: string }> =
-    [];
+export function toThreadMentionPayload(mentions: readonly ComposerMention[]): ThreadMentionPayload {
+  const payload: ThreadMentionPayload = [];
   for (const mention of mentions) {
     if (mention.kind === "everyone") continue;
-    if (mention.kind === "bot") {
-      payload.push({ kind: "bot", id: mention.id });
+    if (mention.kind === "bot" || mention.kind === "person") {
+      payload.push({ kind: mention.kind, id: mention.id });
       continue;
     }
     if (mention.kind === "group") {
@@ -398,6 +417,8 @@ export function buildComposerMentionOptions(input: {
   groups: readonly MentionPickerGroup[];
   routines: readonly MentionPickerRoutine[];
   connectors: readonly MentionPickerConnector[];
+  /** The other people in the Space; a server that cannot alert them sends none. */
+  people?: readonly MentionPickerPerson[];
   currentGroupId?: string | null;
   includeEveryone?: boolean;
   /**
@@ -445,6 +466,12 @@ export function buildComposerMentionOptions(input: {
     });
   }
   for (const bot of otherBots) options.push(bot);
+
+  for (const person of input.people ?? []) {
+    const name = personMentionName(person.name);
+    if (!matches(name)) continue;
+    options.push({ kind: "person", id: person.id, name, subtitle: "Person", image: person.image });
+  }
 
   for (const group of input.groups) {
     if (input.currentGroupId && group.id === input.currentGroupId) continue;

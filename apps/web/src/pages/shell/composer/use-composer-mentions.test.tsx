@@ -52,8 +52,8 @@ function fixture(space: string) {
     },
     bots,
     groups: [],
-    inGroup: false,
     groupId: undefined,
+    people: undefined,
     integrationsOpen: false,
     initialBotsLoaded: true,
   } as unknown as Parameters<typeof useComposerMentions>[0];

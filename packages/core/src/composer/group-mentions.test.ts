@@ -6,6 +6,7 @@ import {
   inferHandoffTargetName,
   memberName,
   mentionedGroupBotIds,
+  namesOnlyPeople,
   resolveGroupTargetBotIds,
 } from "./group-mentions.js";
 
@@ -332,6 +333,14 @@ describe("mentionedGroupBotIds", () => {
     },
   );
 
+  it("does not read a person's name as a member's", () => {
+    const named = { members: [...members, { id: "j", name: "Joe" }], peopleNames: ["Joe Smith"] };
+    expect(mentionedGroupBotIds({ ...named, text: "@Joe Smith look at this" })).toEqual([]);
+    expect(mentionedGroupBotIds({ ...named, text: "@Joe Smith and @Joe" })).toEqual(["j"]);
+    const everyone = { members, peopleNames: ["Everyone"] };
+    expect(mentionedGroupBotIds({ ...everyone, text: "@Everyone and @BotA" })).toEqual(["a"]);
+  });
+
   it("reads @all as a member named All, and @everyone still as everyone", () => {
     const roster = [...members, { id: "all", name: "All" }, { id: "hands", name: "All Hands" }];
     expect(mentionedGroupBotIds({ text: "@All hi", members: roster })).toEqual(["all"]);
@@ -512,5 +521,23 @@ describe("memberName", () => {
     expect(memberName(members, "b2")).toBeUndefined();
     expect(memberName(members, undefined)).toBeUndefined();
     expect(memberName(undefined, "b1")).toBeUndefined();
+  });
+});
+
+describe("namesOnlyPeople", () => {
+  const people = { peopleNames: ["Joe"], botNames: ["BotA", "Writer"], inGroup: true };
+
+  it("is for people alone when the text names only them", () => {
+    expect(namesOnlyPeople({ ...people, text: "@Joe can you check this?" })).toBe(true);
+  });
+
+  it("is not when the text also names a bot or everyone", () => {
+    expect(namesOnlyPeople({ ...people, text: "@Joe and @Writer" })).toBe(false);
+    expect(namesOnlyPeople({ ...people, text: "@Joe @everyone" })).toBe(false);
+  });
+
+  it("is not without a person named", () => {
+    expect(namesOnlyPeople({ ...people, peopleNames: [], text: "hello" })).toBe(false);
+    expect(namesOnlyPeople({ ...people, text: "" })).toBe(false);
   });
 });

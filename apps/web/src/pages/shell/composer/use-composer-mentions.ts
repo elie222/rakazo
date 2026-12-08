@@ -1,5 +1,12 @@
 import { useLingui } from "@lingui/react/macro";
-import type { Bot, Connection, ConnectionCatalogItem, Group, Routine } from "@rakazo/contracts";
+import type {
+  Bot,
+  Connection,
+  ConnectionCatalogItem,
+  Group,
+  Routine,
+  ThreadSnapshot,
+} from "@rakazo/contracts";
 import {
   buildComposerMentionOptions,
   connectedAppMarks,
@@ -29,8 +36,8 @@ export function useComposerMentions({
   queries,
   bots,
   groups,
-  inGroup,
   groupId,
+  people,
   integrationsOpen,
   initialBotsLoaded,
 }: {
@@ -38,8 +45,9 @@ export function useComposerMentions({
   queries: SpaceQueries;
   bots: Bot[];
   groups: Group[];
-  inGroup: boolean;
   groupId: string | undefined;
+  /** The open chat's other people, whom a message there can name. */
+  people: ThreadSnapshot["people"];
   integrationsOpen: boolean;
   initialBotsLoaded: boolean;
 }) {
@@ -108,6 +116,7 @@ export function useComposerMentions({
     const { catalog, connections } = composerConnections.data ?? {};
     return bots.length === 0 ? [] : mentionConnectorsFrom(connections ?? [], catalog ?? []);
   }, [bots.length, composerConnections.data]);
+  const inGroup = Boolean(groupId);
   const groupMembers = groups.find((group) => group.id === groupId)?.members;
   const composerMentionTargets = useMemo(
     () =>
@@ -132,9 +141,24 @@ export function useComposerMentions({
           botName: routine.botName,
         })),
         connectors: mentionConnectors,
+        people: people?.map((person) => ({
+          id: person.userId,
+          name: person.name,
+          image: person.image,
+        })),
         cronLabels: cronLabels(i18n.locale),
       }),
-    [bots, groupId, groupMembers, groups, i18n.locale, inGroup, mentionConnectors, mentionRoutines],
+    [
+      bots,
+      groupId,
+      groupMembers,
+      groups,
+      i18n.locale,
+      inGroup,
+      mentionConnectors,
+      mentionRoutines,
+      people,
+    ],
   );
   return { composerMentionTargets, footerLogos, setFooterLogos };
 }

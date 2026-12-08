@@ -4,7 +4,7 @@ import { composerMentionSegments, mentionChipKey } from "@rakazo/core";
 import { BotAvatar, resolvePersonaColorDef } from "@rakazo/ui-web";
 import { Clock, Puzzle, X } from "lucide-react";
 import type { ComponentProps, ReactNode, Ref } from "react";
-import { Fragment } from "react";
+import { Fragment, useState } from "react";
 import { FALLBACK_BOT_COLOR } from "../chat/chat-shared";
 
 export function slashActionLabel(id: SlashActionId) {
@@ -18,7 +18,31 @@ export function slashActionLabel(id: SlashActionId) {
   }
 }
 
+/** A person's picture, or the first letter of their name in a small dot. */
+function PersonMark({ mention, className }: { mention: ComposerMention; className: string }) {
+  const [failedImage, setFailedImage] = useState<string | null>(null);
+  const image = mention.image && failedImage !== mention.image ? mention.image : null;
+  return (
+    <span
+      // off-scale: glyph must fit the small icon dot
+      className={`grid shrink-0 place-items-center overflow-hidden rounded-full bg-accent text-[9px] leading-none text-foreground/75 ${className}`}
+    >
+      {image ? (
+        <img
+          src={image}
+          alt=""
+          className="size-full object-cover"
+          onError={() => setFailedImage(image)}
+        />
+      ) : (
+        mention.name.charAt(0).toUpperCase()
+      )}
+    </span>
+  );
+}
+
 export function MentionOptionIcon({ mention }: { mention: ComposerMention }) {
+  if (mention.kind === "person") return <PersonMark mention={mention} className="size-4" />;
   if (mention.kind === "routine") {
     return <Clock size={16} strokeWidth={1.7} className="shrink-0 text-muted-foreground" />;
   }
@@ -56,6 +80,7 @@ export function MentionOptionIcon({ mention }: { mention: ComposerMention }) {
 }
 
 function MentionCardIcon({ mention }: { mention: ComposerMention }) {
+  if (mention.kind === "person") return <PersonMark mention={mention} className="size-3" />;
   if (mention.kind === "routine") {
     return <Clock size={12} strokeWidth={1.7} className="text-muted-foreground/70" />;
   }

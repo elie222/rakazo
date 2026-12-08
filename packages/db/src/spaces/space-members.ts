@@ -102,6 +102,25 @@ export async function spaceIsShared(
   return (await db.spaceMember.count({ where: { spaceId }, take: 2 })) > 1;
 }
 
+/**
+ * Everyone else in the Space, or those of `among` who are: the people a chat message there can
+ * name with `@` to alert them.
+ */
+export async function otherSpaceMembers(
+  db: Pick<Prisma.TransactionClient, "spaceMember">,
+  input: SpaceRef & { among?: readonly string[] },
+): Promise<Array<{ userId: string; name: string; image: string | null }>> {
+  const rows = await db.spaceMember.findMany({
+    where: {
+      spaceId: input.spaceId,
+      userId: { not: input.userId, ...(input.among ? { in: [...input.among] } : {}) },
+    },
+    orderBy: { createdAt: "asc" },
+    select: { userId: true, member: { select: { user: { select: { name: true, image: true } } } } },
+  });
+  return rows.map(({ userId, member }) => ({ userId, ...member.user }));
+}
+
 export async function requireSpaceOwner(
   db: Pick<PrismaClient, "spaceMember">,
   input: SpaceRef,

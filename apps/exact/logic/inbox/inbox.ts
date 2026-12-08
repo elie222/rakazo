@@ -17,7 +17,7 @@ type Chat = Inbox["chats"][number];
 type Space = SpaceNavigation["spaces"][number];
 type Alert = Result<"inboxSignals">["recent"][number];
 
-const ALERT_KINDS = new Set(["completion", "failure", "help", "takeover"]);
+const ALERT_KINDS = new Set(["completion", "failure", "help", "takeover", "mention"]);
 
 /** A stream frame's alert, or null when it carries none the app can show. */
 function alertOf(value: unknown, seq: number): Alert | null {

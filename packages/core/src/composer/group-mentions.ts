@@ -160,6 +160,8 @@ type GroupTargetInput = {
   members: GroupMemberRef[];
   /** Bot ids from typed mention chips (non-members are ignored for wake). */
   explicitMentions?: string[];
+  /** Names of the people the message's chips name: a member sharing one is not named by it. */
+  peopleNames?: string[];
 };
 
 /** Members a message names (chip, @Name or a word for everyone). Empty when it names nobody. */
@@ -177,16 +179,20 @@ export function mentionedGroupBotIds(input: GroupTargetInput): string[] {
     selectedNamePatterns.push(exactNamePattern(member.name));
   }
 
+  for (const name of input.peopleNames ?? []) selectedNamePatterns.push(exactNamePattern(name));
+
   const memberNames = input.members.map((member) => member.name);
   const everyone = everyoneWords(memberNames);
   // Read each mention once, with its longest name, so a full name cannot also wake its prefix.
-  const mentions = groupMentionNames(input.text, memberNames);
+  const mentions = groupMentionNames(input.text, [...memberNames, ...(input.peopleNames ?? [])]);
   const isMentioned = (name: string) => {
     const exactName = exactNamePattern(name);
     return mentions.some((mention) => exactName.test(mention));
   };
 
-  if (everyone.some(isMentioned)) {
+  // A person's chip named like a word for everyone names that person, not every member.
+  const personWords = new Set((input.peopleNames ?? []).map((name) => name.trim().toLowerCase()));
+  if (everyone.some((word) => isMentioned(word) && !personWords.has(word))) {
     for (const member of input.members) targetIds.add(member.id);
   } else {
     for (const member of input.members) {
@@ -199,6 +205,25 @@ export function mentionedGroupBotIds(input: GroupTargetInput): string[] {
   }
 
   return [...targetIds];
+}
+
+/**
+ * Whether a message is for people alone: its chips name `peopleNames`, its text names them, and
+ * it names none of `botNames`, nor everyone in a group. Such a message alerts them and wakes no bot.
+ */
+export function namesOnlyPeople(input: {
+  text: string;
+  peopleNames: readonly string[];
+  botNames: readonly string[];
+  inGroup: boolean;
+}): boolean {
+  if (input.peopleNames.length === 0) return false;
+  const people = new Set(input.peopleNames.map((name) => name.trim().toLowerCase()));
+  const names = [...input.botNames, ...input.peopleNames];
+  const named = input.inGroup
+    ? groupMentionNames(input.text, names)
+    : mentionSpans(input.text, names).map((span) => span.name);
+  return named.length > 0 && named.every((name) => people.has(name.toLowerCase()));
 }
 
 /** Named members wake; a message that names nobody reaches every member. */
