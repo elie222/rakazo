@@ -50,7 +50,6 @@ import {
   InMemoryJobQueue,
   InMemoryRealtimeFanout,
   machineCleanupRecords,
-  ObjectAgentHomeStore,
   PiAgentRuntime,
   PiOAuthLogins,
   PostgresRealtimeFanout,
@@ -67,6 +66,7 @@ import {
   stripeBillingConfigFromEnv,
   UserDeviceHub,
   UserDevices,
+  unwrapObjectAgentHomeStore,
   userDeviceForwardSecret,
   userDeviceInternalAddress,
   verifyModelServesAgents,
@@ -637,7 +637,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
   // Self-hosted deployments without billing keep every saved home.
   const onRetentionError = emailErrorLogger("saved home retention failed");
   const stopHomeRetention =
-    email && billing && home instanceof ObjectAgentHomeStore
+    email && billing && unwrapObjectAgentHomeStore(home)
       ? startHourlySweep(
           homeRetentionSweep({
             prisma,

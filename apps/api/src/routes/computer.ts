@@ -13,7 +13,6 @@ import {
   endTeachingWithLease,
   ensureComputerWorkspaceLayout,
   isSandboxGoneError,
-  ObjectAgentHomeStore,
   provisionComputer,
   queueComputerUpdate,
   rateLimitEnds,
@@ -27,6 +26,7 @@ import {
   sleepDeferReason,
   toComputerRef,
   touchRunningComputer,
+  unwrapObjectAgentHomeStore,
   WorkspacePathError,
   wakeableComputerRef,
 } from "@rakazo/adapters";
@@ -87,10 +87,15 @@ const COMPUTER_COMMAND_HISTORY_EVENTS = 200;
  * The store that keeps earlier versions of this computer's home. A computer that works in a copy
  * on a host keeps its own files there, so restoring a stored version could not reach them.
  */
-function versionedHomeStore(home: AgentHomeStore, kind: string) {
-  if (!(home instanceof ObjectAgentHomeStore)) return undefined;
-  if (sandboxKindCapabilities(kind).storedHomeIsBackup) return undefined;
-  return home;
+function versionedHomeStore(
+  home: AgentHomeStore,
+  computer: { kind: string; homeDiskId?: string | null },
+) {
+  if (computer.homeDiskId) return undefined;
+  const objectStore = unwrapObjectAgentHomeStore(home);
+  if (!objectStore) return undefined;
+  if (sandboxKindCapabilities(computer.kind).storedHomeIsBackup) return undefined;
+  return objectStore;
 }
 
 /** A path the caller typed that leaves the workspace is theirs to fix. */
@@ -382,7 +387,7 @@ export function computerRoutes(ctx: RouterContext) {
       homeVersions: authed.computer.homeVersions.handler(async ({ context, input }) => {
         const computer = (await repos.getBot(context.actor, input.botId)).computer;
         if (!computer) return [];
-        const store = versionedHomeStore(deps.home, computer.kind);
+        const store = versionedHomeStore(deps.home, computer);
         if (!store) return [];
         const versions = await store.earlierVersions(computer.homeKey);
         return versions.map((version) => ({
@@ -394,7 +399,7 @@ export function computerRoutes(ctx: RouterContext) {
         const computer = (await repos.getBot(context.actor, input.botId)).computer;
         if (!computer) throw new IsolationError();
         assertNotAnotherPersonsControl(computer, context.actor);
-        const store = versionedHomeStore(deps.home, computer.kind);
+        const store = versionedHomeStore(deps.home, computer);
         if (!store)
           throw new ClientError("BAD_REQUEST", "Earlier versions are not kept for this computer");
         await store.restoreVersion(computer.homeKey, input.versionId);

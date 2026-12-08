@@ -14,7 +14,7 @@ import type {
   WorkspaceExportLimits,
 } from "@rakazo/adapter-kit";
 import { quiesceBrowserProfilesCommand, shellQuote } from "@rakazo/core/node/desktop-runtime";
-import { bestEffort } from "@rakazo/logging";
+import { bestEffort, getLogger } from "@rakazo/logging";
 import type { RemoteDiskAgentHomeStore } from "../../storage/home-remote-disk.js";
 import { cancelComputerRunWork, probeBackgroundWork, providerKeepsHome } from "../computer-idle.js";
 import { manageComputerWorkspaceDirectories } from "../computer-workspace.js";
@@ -27,15 +27,6 @@ const UNMOUNT_TIMEOUT_MS = 90_000;
 const CLEANUP_TIMEOUT_MS = 30_000;
 
 /**
- * Checks whether the sandbox's workspace root is currently mounted via a FUSE/remote disk
- * (not an arbitrary local filesystem) by inspecting `/proc/mounts`.
- */
-const CHECK_WORKSPACE_MOUNTED = [
-  'workspace="$(pwd -P)"',
-  "awk -v p=\"$workspace\" '$2 == p && ($3 ~ /^fuse/ || $1 ~ /archil/) { found=1 } END { exit(found ? 0 : 1) }' /proc/mounts",
-].join("\n");
-
-/**
  * Checks whether an unmounted workspace already has live files (for example when remote disks are
  * enabled on an already-running VM) so we do not shadow unsaved guest-local files with a mount.
  */
@@ -45,18 +36,8 @@ const CHECK_WORKSPACE_HAS_FILES = [
 ].join("\n");
 
 /**
- * Preflights the guest sandbox before minting a disk-scoped mount token: confirms `/dev/fuse`
- * and the remote disk CLI are present so failed environments never mint unnecessary credentials.
- */
-const PREFLIGHT_IN_GUEST_MOUNT = [
-  'export PATH="$PATH:/usr/local/bin:$HOME/.local/bin"',
-  '[ -e /dev/fuse ] || { echo "Remote disk mount requires /dev/fuse in this sandbox" >&2; exit 1; }',
-  'command -v archil >/dev/null 2>&1 || { echo "archil CLI must be pre-installed in the sandbox image" >&2; exit 1; }',
-].join("\n");
-
-/**
- * Runs a mount/unmount script from `/` after capturing the sandbox's workspace path from `pwd -P`,
- * so the shell's own working directory never holds the mountpoint open with `EBUSY`.
+ * Runs a mount/unmount/probe script from `/` after capturing the sandbox's workspace path from
+ * `pwd -P`, so the shell's own working directory never holds the mountpoint open with `EBUSY`.
  */
 const RUN_FROM_ROOT_FOR_WORKSPACE = [
   'workspace="$(pwd -P)"',
@@ -70,18 +51,31 @@ const PROFILES_PLACEHOLDER = "RAKAZO_REMOTE_DISK_BROWSER_PROFILES";
 /**
  * Stops lingering non-init processes holding open file descriptors or cwd inside `$workspace`
  * after Chromium has been cleanly quiesced, so stray background commands cannot block unmount.
+ * Walks the full `/proc/<pid>/status` ancestor chain so wrapper shells or `timeout` parents
+ * executing this unmount command are never signaled.
  */
 const RELEASE_WORKSPACE_HOLDERS_PY = [
   "import os, signal, sys, time",
   'ws = os.path.realpath(sys.argv[1]).rstrip("/")',
-  "me = os.getpid()",
-  "ppid = os.getppid()",
+  "skip = {1}",
+  "cur = os.getpid()",
+  "while cur > 1 and cur not in skip:",
+  "    skip.add(cur)",
+  "    try:",
+  '        with open(f"/proc/{cur}/status") as f:',
+  "            ppid = 0",
+  "            for line in f:",
+  '                if line.startswith("PPid:"):',
+  "                    ppid = int(line.split()[1]); break",
+  "        cur = ppid",
+  "    except OSError:",
+  "        break",
   "def holders():",
   "    found = set()",
   '    for name in os.listdir("/proc"):',
   "        if not name.isdigit(): continue",
   "        pid = int(name)",
-  "        if pid in (1, me, ppid): continue",
+  "        if pid in skip: continue",
   "        try:",
   '            cwd = os.path.realpath(f"/proc/{pid}/cwd")',
   '            if cwd == ws or cwd.startswith(ws + "/"):',
@@ -214,9 +208,10 @@ export class RemoteDiskSandbox implements SandboxProvider {
     // Only reuse an existing mount when this computer also has an active tracked mount token.
     if (existing?.mountTokenId && alreadyMounted) return;
 
-    // Do not shadow live guest-local files if remote disks were turned on while a VM was already
-    // running with unsaved work: let its next checkpoint commit those files into the new disk.
-    if (!existing && computer.fresh !== true && !alreadyMounted) {
+    // Do not shadow live guest-local files on a non-fresh VM (whether or not an earlier checkpoint
+    // already attached a disk record without mounting it): let checkpoints keep syncing from the
+    // local workspace until the VM is replaced.
+    if (computer.fresh !== true && !existing?.mountTokenId && !alreadyMounted) {
       if (await this.workspaceHasFiles(computer, context)) return;
     }
 
@@ -226,7 +221,7 @@ export class RemoteDiskSandbox implements SandboxProvider {
       await this.unmountWorkspace(computer, context, true);
     }
 
-    await this.mountDisk(computer, existing?.diskId, context);
+    await this.mountDisk(computer, existing?.diskId, context, { allowFallback: true });
   }
 
   execute(
@@ -355,12 +350,14 @@ export class RemoteDiskSandbox implements SandboxProvider {
   ): Promise<void> {
     const inGuest = canMountInGuest(computer.kind);
     const record = inGuest ? await this.home.loadDisk(computer.botId) : undefined;
+    const tokenToRevoke = record?.mountTokenId ?? undefined;
     let unmounted = false;
 
-    if (inGuest && record && !options?.discardUnsaved) {
-      // Never run unmount commands against an already-stopped/sleeping VM (which could wake it).
+    if (inGuest && tokenToRevoke && !options?.discardUnsaved) {
+      // Never run unmount commands against an already-stopped/sleeping VM (which could wake it)
+      // or an unmounted guest whose local workspace is still live.
       const awake = await this.isSandboxAwake(computer, context);
-      if (awake) {
+      if (awake && (await this.isMountedForTeardown(computer, context))) {
         await this.unmountWorkspace(computer, context, false);
         unmounted = true;
       }
@@ -374,50 +371,70 @@ export class RemoteDiskSandbox implements SandboxProvider {
       if (unmounted && record) {
         await bestEffort(
           "remount remote disk after refused stop",
-          this.mountDisk(computer, record.diskId, {
-            ...context,
-            signal: AbortSignal.timeout(MOUNT_TIMEOUT_MS),
-          }),
+          this.mountDisk(
+            computer,
+            record.diskId,
+            { ...context, signal: AbortSignal.timeout(MOUNT_TIMEOUT_MS) },
+            { allowFallback: false },
+          ),
         );
       }
       throw error;
     }
 
-    if (inGuest) {
+    if (inGuest && tokenToRevoke) {
       await bestEffort(
         "revoke remote disk mount token on stop",
-        this.home.revokeActiveMountToken(computer.botId, {
-          ...context,
-          signal: AbortSignal.timeout(CLEANUP_TIMEOUT_MS),
-        }),
+        this.home.revokeActiveMountToken(
+          computer.botId,
+          { ...context, signal: AbortSignal.timeout(CLEANUP_TIMEOUT_MS) },
+          tokenToRevoke,
+        ),
       );
     }
   }
 
   async destroy(computer: ComputerRef, context: AdapterContext): Promise<void> {
     const inGuest = canMountInGuest(computer.kind);
-    if (inGuest && (await this.isSandboxAwake(computer, context))) {
-      await bestEffort(
-        "unmount remote disk before destroy",
-        this.unmountWorkspace(
-          computer,
-          { ...context, signal: AbortSignal.timeout(CLEANUP_TIMEOUT_MS) },
-          true,
-        ),
-      );
+    const record = inGuest ? await this.home.loadDisk(computer.botId) : undefined;
+    const tokenToRevoke = record?.mountTokenId ?? undefined;
+    let unmounted = false;
+
+    if (inGuest && tokenToRevoke && (await this.isSandboxAwake(computer, context))) {
+      if (await this.isMountedForTeardown(computer, context)) {
+        // Propagate unmount failures on awake mounted VMs (while ignoring gone sandboxes) so
+        // update/recovery never destroys a VM with unflushed writes.
+        await this.unmountWorkspace(computer, context, false);
+        unmounted = true;
+      }
     }
+
     try {
       await this.inner.destroy(computer, context);
-    } finally {
-      if (inGuest) {
+    } catch (error) {
+      if (unmounted && record && !isSandboxGoneError(error)) {
         await bestEffort(
-          "revoke remote disk mount token on destroy",
-          this.home.revokeActiveMountToken(computer.botId, {
-            ...context,
-            signal: AbortSignal.timeout(CLEANUP_TIMEOUT_MS),
-          }),
+          "remount remote disk after refused destroy",
+          this.mountDisk(
+            computer,
+            record.diskId,
+            { ...context, signal: AbortSignal.timeout(MOUNT_TIMEOUT_MS) },
+            { allowFallback: false },
+          ),
         );
       }
+      throw error;
+    }
+
+    if (inGuest && tokenToRevoke) {
+      await bestEffort(
+        "revoke remote disk mount token on destroy",
+        this.home.revokeActiveMountToken(
+          computer.botId,
+          { ...context, signal: AbortSignal.timeout(CLEANUP_TIMEOUT_MS) },
+          tokenToRevoke,
+        ),
+      );
     }
   }
 
@@ -425,17 +442,27 @@ export class RemoteDiskSandbox implements SandboxProvider {
     computer: ComputerRef,
     knownDiskId: string | undefined,
     context: AdapterContext,
+    options: { allowFallback: boolean },
   ): Promise<void> {
     // Verify FUSE and CLI availability before creating a disk or minting a mount token.
+    // On images without the CLI or /dev/fuse, fall back to the object-API tar path cleanly.
     const preflight = await this.runScript(
       computer,
-      PREFLIGHT_IN_GUEST_MOUNT,
-      [],
+      RUN_FROM_ROOT_FOR_WORKSPACE,
+      [this.home.diskProvider.preflightScript()],
       undefined,
       PROBE_TIMEOUT_MS,
       context,
     );
     if (preflight.exitCode !== 0) {
+      if (options.allowFallback) {
+        getLogger().warn("remote_disk.in_guest_unavailable", {
+          provider: this.home.diskProvider.describe().id,
+          sandboxKind: computer.kind,
+          reason: preflight.stderr.trim() || `exit ${preflight.exitCode}`,
+        });
+        return;
+      }
       throw new Error(
         preflight.stderr.trim() || `remote disk preflight failed (exit ${preflight.exitCode})`,
       );
@@ -490,39 +517,51 @@ export class RemoteDiskSandbox implements SandboxProvider {
     return true;
   }
 
-  private async isMounted(computer: ComputerRef, context: AdapterContext): Promise<boolean> {
+  private async isMountedForTeardown(
+    computer: ComputerRef,
+    context: AdapterContext,
+  ): Promise<boolean> {
     try {
-      const result = await this.runScript(
-        computer,
-        CHECK_WORKSPACE_MOUNTED,
-        [],
-        undefined,
-        PROBE_TIMEOUT_MS,
-        context,
-      );
-      return result.exitCode === 0;
-    } catch {
-      return false;
+      return await this.isMounted(computer, context);
+    } catch (error) {
+      if (isSandboxGoneError(error)) return false;
+      throw error;
     }
+  }
+
+  private async isMounted(computer: ComputerRef, context: AdapterContext): Promise<boolean> {
+    const result = await this.runScript(
+      computer,
+      RUN_FROM_ROOT_FOR_WORKSPACE,
+      [this.home.diskProvider.checkMountedScript()],
+      undefined,
+      PROBE_TIMEOUT_MS,
+      context,
+    );
+    if (result.exitCode === 0) return true;
+    if (result.exitCode === 1) return false;
+    throw new Error(
+      result.stderr.trim() || `remote disk mount probe failed (exit ${result.exitCode})`,
+    );
   }
 
   private async workspaceHasFiles(
     computer: ComputerRef,
     context: AdapterContext,
   ): Promise<boolean> {
-    try {
-      const result = await this.runScript(
-        computer,
-        CHECK_WORKSPACE_HAS_FILES,
-        [],
-        undefined,
-        PROBE_TIMEOUT_MS,
-        context,
-      );
-      return result.exitCode === 0;
-    } catch {
-      return false;
-    }
+    const result = await this.runScript(
+      computer,
+      CHECK_WORKSPACE_HAS_FILES,
+      [],
+      undefined,
+      PROBE_TIMEOUT_MS,
+      context,
+    );
+    if (result.exitCode === 0) return true;
+    if (result.exitCode === 1) return false;
+    throw new Error(
+      result.stderr.trim() || `remote disk workspace probe failed (exit ${result.exitCode})`,
+    );
   }
 
   private async unmountWorkspace(

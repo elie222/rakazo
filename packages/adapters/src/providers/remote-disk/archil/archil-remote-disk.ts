@@ -20,7 +20,11 @@ import type {
   ObjectMetadata,
   PutObjectOptions,
 } from "disk";
-import { normalizeWorkspacePath, shellQuote } from "../../../computers/screens/computer-support.js";
+import {
+  normalizeWorkspacePath,
+  shellQuote,
+  WorkspacePathError,
+} from "../../../computers/screens/computer-support.js";
 import { shouldSkipPortableWorkspaceFile } from "../../../storage/workspace-save-policy.js";
 
 const DEFAULT_ARCHIL_REGION = "aws-us-east-1";
@@ -218,6 +222,14 @@ export class ArchilRemoteDiskProvider implements RemoteDiskProvider {
     };
   }
 
+  preflightScript(): string {
+    return ARCHIL_PREFLIGHT_SCRIPT;
+  }
+
+  checkMountedScript(): string {
+    return ARCHIL_CHECK_MOUNTED_SCRIPT;
+  }
+
   unmountScript(): string {
     return ARCHIL_UNMOUNT_SCRIPT;
   }
@@ -266,7 +278,7 @@ export class ArchilRemoteDiskProvider implements RemoteDiskProvider {
       }
       for (const obj of page.objects) {
         if (!obj.key || obj.key.endsWith("/")) continue;
-        const clean = normalizeWorkspacePath(obj.key);
+        const clean = normalizePosixObjectKey(obj.key);
         if (!clean || clean === rel) continue;
         entries.set(clean, { path: clean, kind: "file", size: obj.size });
       }
@@ -289,7 +301,7 @@ export class ArchilRemoteDiskProvider implements RemoteDiskProvider {
       context.signal.throwIfAborted();
       for (const obj of page.objects) {
         if (!obj.key || obj.key.endsWith("/")) continue;
-        const normalized = normalizeWorkspacePath(obj.key);
+        const normalized = normalizePosixObjectKey(obj.key);
         if (normalized) paths.push(normalized);
       }
     }
@@ -346,7 +358,7 @@ export class ArchilRemoteDiskProvider implements RemoteDiskProvider {
   ): Promise<void> {
     context.signal.throwIfAborted();
     const keys = paths
-      .map((entry) => normalizeWorkspacePath(entry))
+      .map((entry) => normalizePosixObjectKey(entry))
       .filter((entry): entry is string => Boolean(entry));
     if (!keys.length) return;
     const client = await this.client();
@@ -369,7 +381,7 @@ export class ArchilRemoteDiskProvider implements RemoteDiskProvider {
       for (const obj of page.objects) {
         context.signal.throwIfAborted();
         if (!obj.key || obj.key.endsWith("/")) continue;
-        const normalized = normalizeWorkspacePath(obj.key);
+        const normalized = normalizePosixObjectKey(obj.key);
         if (!normalized) continue;
         if (shouldSkipPortableWorkspaceFile(normalized)) continue;
         const relative = baseDir
@@ -384,7 +396,7 @@ export class ArchilRemoteDiskProvider implements RemoteDiskProvider {
           continue;
         }
         try {
-          const content = await withAbort(disk.getObject(normalized), context.signal);
+          const content = await withAbort(disk.getObject(obj.key), context.signal);
           if (options?.maxFileBytes !== undefined && content.byteLength > options.maxFileBytes) {
             options.onOversizedFile?.(content.byteLength);
             continue;
@@ -393,7 +405,7 @@ export class ArchilRemoteDiskProvider implements RemoteDiskProvider {
         } catch (error) {
           if (isNotFoundError(error)) {
             // File vanished while exporting; skip like local workspace walks do.
-            getLogger().debug("archil.export_vanished", { diskId, key: normalized });
+            getLogger().debug("archil.export_vanished", { diskId, key: obj.key });
             continue;
           }
           throw error;
@@ -422,24 +434,41 @@ export class ArchilRemoteDiskProvider implements RemoteDiskProvider {
   }
 }
 
+const ARCHIL_IS_MOUNTED_FN = [
+  "is_archil_mounted() {",
+  "  awk -v p=\"$1\" '$2 == p && ($3 ~ /^fuse/ || $1 ~ /archil/) { found=1 } END { exit(found ? 0 : 1) }' /proc/mounts",
+  "}",
+].join("\n");
+
+const ARCHIL_PREFLIGHT_CHECKS = [
+  'export PATH="$PATH:/usr/local/bin:$HOME/.local/bin"',
+  '[ -e /dev/fuse ] || { echo "Archil remote disk mount requires /dev/fuse in this sandbox" >&2; exit 1; }',
+  'command -v archil >/dev/null 2>&1 || { echo "archil CLI must be pre-installed in the sandbox image" >&2; exit 1; }',
+].join("\n");
+
+const ARCHIL_PREFLIGHT_SCRIPT = ARCHIL_PREFLIGHT_CHECKS;
+
+const ARCHIL_CHECK_MOUNTED_SCRIPT = [
+  'target="$1"',
+  '[ -n "$target" ] || { echo "missing mount target" >&2; exit 2; }',
+  ARCHIL_IS_MOUNTED_FN,
+  'is_archil_mounted "$target"',
+].join("\n");
+
 function archilMountScript(diskName: string, region: string): string {
   const quotedDisk = shellQuote(assertSafeDiskName(diskName));
   const quotedRegion = shellQuote(assertSafeRegion(region));
   return [
     'target="$1"',
     '[ -n "$target" ] || { echo "missing mount target" >&2; exit 1; }',
-    'export PATH="$PATH:/usr/local/bin:$HOME/.local/bin"',
-    "is_archil_mounted() {",
-    "  awk -v p=\"$1\" '$2 == p && ($3 ~ /^fuse/ || $1 ~ /archil/) { found=1 } END { exit(found ? 0 : 1) }' /proc/mounts",
-    "}",
+    ARCHIL_IS_MOUNTED_FN,
     'uid="$(id -u)"',
     'gid="$(id -g)"',
     'if is_archil_mounted "$target"; then',
     '  if [ "$uid" -ne 0 ] && [ ! -w "$target" ]; then sudo -n chown "$uid:$gid" "$target"; fi',
     "  exit 0",
     "fi",
-    '[ -e /dev/fuse ] || { echo "Archil remote disk mount requires /dev/fuse in this sandbox" >&2; exit 1; }',
-    'command -v archil >/dev/null 2>&1 || { echo "archil CLI must be pre-installed in the sandbox image" >&2; exit 1; }',
+    ARCHIL_PREFLIGHT_CHECKS,
     'mkdir -p "$target"',
     'if [ "$uid" -eq 0 ]; then',
     `  archil mount ${quotedDisk} "$target" --region ${quotedRegion}`,
@@ -457,9 +486,7 @@ export const ARCHIL_UNMOUNT_SCRIPT = [
   'target="$1"',
   '[ -n "$target" ] || { echo "missing mount target" >&2; exit 1; }',
   'export PATH="$PATH:/usr/local/bin:$HOME/.local/bin"',
-  "is_archil_mounted() {",
-  "  awk -v p=\"$1\" '$2 == p && ($3 ~ /^fuse/ || $1 ~ /archil/) { found=1 } END { exit(found ? 0 : 1) }' /proc/mounts",
-  "}",
+  ARCHIL_IS_MOUNTED_FN,
   'if ! is_archil_mounted "$target"; then exit 0; fi',
   'command -v archil >/dev/null 2>&1 || { echo "archil CLI not found for unmount" >&2; exit 1; }',
   'if [ "$(id -u)" -eq 0 ]; then',
@@ -521,8 +548,19 @@ function normalizeDirectory(directory: string): string {
   return normalized;
 }
 
+/**
+ * Normalizes a POSIX object key returned by Archil without rewriting literal backslashes
+ * (valid characters in Linux filenames), while still rejecting `..` path traversal segments.
+ */
+function normalizePosixObjectKey(value: string): string {
+  const trimmed = value.replace(/^\/+/, "");
+  const segments = trimmed.split("/").filter((segment) => segment && segment !== ".");
+  if (segments.includes("..")) throw new WorkspacePathError("Path escapes the computer workspace");
+  return segments.join("/");
+}
+
 function normalizeFileKey(filePath: string): string {
-  const normalized = normalizeWorkspacePath(filePath);
+  const normalized = normalizePosixObjectKey(filePath);
   if (!normalized) throw new Error(`Invalid workspace path: ${filePath}`);
   return normalized;
 }

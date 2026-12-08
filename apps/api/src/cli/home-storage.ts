@@ -105,6 +105,7 @@ try {
   const home = createAgentHomeStore(process.env.DATA_DIR ?? "./data", prisma, {
     ...process.env,
     HOME_STORAGE: "object",
+    REMOTE_DISK_PROVIDER: "none",
   });
   if (!(home instanceof ObjectAgentHomeStore))
     throw new Error("Set OBJECT_STORAGE_BUCKET and its credentials first");

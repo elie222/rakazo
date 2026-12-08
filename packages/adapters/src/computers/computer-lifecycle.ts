@@ -46,7 +46,7 @@ import {
 } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { resolveAgentHomePath } from "../storage/home.js";
-import { ObjectAgentHomeStore } from "../storage/home-object-store.js";
+import { ObjectAgentHomeStore, unwrapObjectAgentHomeStore } from "../storage/home-object-store.js";
 import { RemoteDiskAgentHomeStore } from "../storage/home-remote-disk.js";
 import { announceComputerStatus } from "./computer-status-events.js";
 import {
@@ -487,9 +487,10 @@ export async function provisionComputer(
     // Only the reconnect of a computer that mounts it may find its live copy there.
     const cache = deps.home instanceof ObjectAgentHomeStore ? deps.home : undefined;
     const remoteDisk = deps.home instanceof RemoteDiskAgentHomeStore ? deps.home : undefined;
+    const objectCache = unwrapObjectAgentHomeStore(deps.home);
     // Once this start holds the claim and before anything recreates the folder, so a deleted
     // cache comes back downloaded, never as an empty folder taken for the stored revision.
-    await cache?.forgetMissingCache(existing.homeKey);
+    await objectCache?.forgetMissingCache(existing.homeKey);
     const hydrated =
       (cache !== undefined || remoteDisk !== undefined) &&
       sandboxKindCapabilities(

@@ -13,11 +13,12 @@ export async function readStoppedRunFile(ctx: RunContext, storedPath: string, ma
   const { bot, computer, context, deps, run } = ctx;
   const stored = computer.stored;
   const remoteDiskHome = deps.home instanceof RemoteDiskAgentHomeStore ? deps.home : undefined;
+  const canReadProviderSnapshot =
+    sandboxKindCapabilities(stored.kind).readStoppedFiles && Boolean(deps.sandbox.readStoppedFile);
   if (
     computer.lazy.ready ||
     computer.kind !== stored.kind ||
-    (!sandboxKindCapabilities(stored.kind).readStoppedFiles && !remoteDiskHome) ||
-    (!remoteDiskHome && !deps.sandbox.readStoppedFile)
+    (!canReadProviderSnapshot && !remoteDiskHome)
   )
     return undefined;
 
@@ -33,22 +34,33 @@ export async function readStoppedRunFile(ctx: RunContext, storedPath: string, ma
   )
     return undefined;
 
+  const stateFilter = remoteDiskHome
+    ? canReadProviderSnapshot
+      ? {
+          OR: [
+            { homeDiskId: { not: null }, state: { in: ["suspended", "stopped"] } },
+            { homeDiskId: null, state: "suspended", providerRef: { not: null } },
+          ],
+        }
+      : { homeDiskId: { not: null }, state: { in: ["suspended", "stopped"] } }
+    : { state: "suspended", providerRef: { not: null } };
+
   const where = {
     id: stored.id,
     spaceId: run.spaceId,
     scope: stored.scope,
     kind: stored.kind,
-    state: remoteDiskHome ? { in: ["suspended", "stopped"] } : "suspended",
-    ...(remoteDiskHome ? {} : { providerRef: { not: null } }),
+    ...stateFilter,
     restorePending: false,
     maintenanceId: null,
     controlLeaseId: null,
     bots: { some: { id: bot.id, archivedAt: null } },
-  } as const;
+  };
   const suspended = await deps.prisma.computer.findFirst({
     where,
     select: {
       homeKey: true,
+      homeDiskId: true,
       kind: true,
       providerRef: true,
       screenGeneration: true,
@@ -56,13 +68,18 @@ export async function readStoppedRunFile(ctx: RunContext, storedPath: string, ma
       homeRevisionAt: true,
     },
   });
-  if (!suspended || (!remoteDiskHome && !suspended.providerRef)) return undefined;
+  if (!suspended) return undefined;
+
+  // Migrated computers read authoritatively from their remote disk; unmigrated suspended computers
+  // keep using the provider's stopped snapshot (e.g. Boat) without waking the VM.
+  const useRemoteDisk = Boolean(remoteDiskHome && suspended.homeDiskId);
+  if (!useRemoteDisk && !suspended.providerRef) return undefined;
 
   const result = await getLogger().withContext({ "computer.id": stored.id }, () =>
     bestEffort(
       "read stopped computer file",
-      (remoteDiskHome
-        ? remoteDiskHome.readStoppedFile(suspended.homeKey, path, context, { maxBytes })
+      (useRemoteDisk
+        ? remoteDiskHome!.readStoppedFile(suspended.homeKey, path, context, { maxBytes })
         : deps.sandbox.readStoppedFile?.(toComputerRef(suspended), path, context, {
             maxBytes,
             savedAt:
@@ -79,10 +96,11 @@ export async function readStoppedRunFile(ctx: RunContext, storedPath: string, ma
   context.signal.throwIfAborted();
   if (!result) return undefined;
 
-  // Discard a snapshot read if another caller woke, reset or moved the computer during it.
+  // Discard a snapshot read if another caller woke, reset, migrated, or moved the computer.
   const unchanged = await deps.prisma.computer.findFirst({
     where: {
       ...where,
+      homeDiskId: suspended.homeDiskId,
       providerRef: suspended.providerRef,
       screenGeneration: suspended.screenGeneration,
       homeRevision: suspended.homeRevision,

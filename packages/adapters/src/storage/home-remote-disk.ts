@@ -18,6 +18,7 @@ import type {
   WorkspaceExportLimits,
 } from "@rakazo/adapter-kit";
 import { SandboxFileTooLargeError } from "@rakazo/adapter-kit";
+import { mapConcurrent } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { runAsSystem } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
@@ -41,8 +42,13 @@ export interface RemoteDiskHomeRecords {
   load(homeKey: string): Promise<RemoteDiskHomeRecord | undefined>;
   /** Attaches a newly created disk only if the computer has none yet. */
   attach(homeKey: string, provider: string, diskId: string): Promise<boolean>;
-  /** Records the active mount token only if the computer still points at `diskId`. */
-  setMountToken(homeKey: string, diskId: string, tokenId: string | null): Promise<boolean>;
+  /** Records the active mount token only if `diskId` and `expectedTokenId` still match. */
+  setMountToken(
+    homeKey: string,
+    diskId: string,
+    expectedTokenId: string | null,
+    tokenId: string | null,
+  ): Promise<boolean>;
   /** Clears the stored mount token only if it still matches `tokenId`. */
   clearMountToken(homeKey: string, tokenId: string): Promise<void>;
   /** Returns the subset of `diskIds` still referenced by a Computer row. */
@@ -81,10 +87,15 @@ export class PrismaRemoteDiskHomeRecords implements RemoteDiskHomeRecords {
     return updated.count === 1;
   }
 
-  async setMountToken(homeKey: string, diskId: string, tokenId: string | null): Promise<boolean> {
+  async setMountToken(
+    homeKey: string,
+    diskId: string,
+    expectedTokenId: string | null,
+    tokenId: string | null,
+  ): Promise<boolean> {
     const updated = await runAsSystem("record computer remote disk mount token", () =>
       this.prisma.computer.updateMany({
-        where: { homeKey, homeDiskId: diskId },
+        where: { homeKey, homeDiskId: diskId, homeDiskMountTokenId: expectedTokenId },
         data: { homeDiskMountTokenId: tokenId },
       }),
     );
@@ -128,17 +139,19 @@ export class PrismaRemoteDiskHomeRecords implements RemoteDiskHomeRecords {
  */
 export class RemoteDiskAgentHomeStore extends LocalAgentHomeStore {
   readonly diskProvider: RemoteDiskProvider;
+  readonly migrationSource: LocalAgentHomeStore | undefined;
   private readonly providerId: string;
 
   constructor(
     root: string,
     disk: RemoteDiskProvider,
     private readonly records: RemoteDiskHomeRecords,
-    private readonly migrationSource?: LocalAgentHomeStore,
+    migrationSource?: LocalAgentHomeStore,
     saveLimits?: WorkspaceExportLimits,
   ) {
     super(root, saveLimits);
     this.diskProvider = disk;
+    this.migrationSource = migrationSource;
     this.providerId = disk.describe().id;
   }
 
@@ -240,7 +253,8 @@ export class RemoteDiskAgentHomeStore extends LocalAgentHomeStore {
     const mount = await this.diskProvider.issueMount(diskId, { sessionId }, context);
     let recorded = false;
     try {
-      recorded = await this.records.setMountToken(homeKey, diskId, mount.tokenId);
+      // Compare-and-swap against null so concurrent starts cannot overwrite each other's active token.
+      recorded = await this.records.setMountToken(homeKey, diskId, null, mount.tokenId);
     } catch (error) {
       await bestEffort(
         "revoke unrecorded remote disk mount token",
@@ -250,10 +264,10 @@ export class RemoteDiskAgentHomeStore extends LocalAgentHomeStore {
     }
     if (!recorded) {
       await bestEffort(
-        "revoke remote disk mount token for missing computer",
+        "revoke remote disk mount token after concurrent change",
         this.diskProvider.revokeMount(diskId, mount.tokenId, backgroundContext(context)),
       );
-      throw new Error("Computer no longer owns this remote disk");
+      throw new Error("Computer remote disk mount state changed concurrently");
     }
     return mount;
   }
@@ -308,7 +322,7 @@ export class RemoteDiskAgentHomeStore extends LocalAgentHomeStore {
       const desired = new Set(stagedEntries.map((entry) => entry.rel));
 
       // Stream one file from disk per worker slot instead of buffering the whole home in memory.
-      await runWithConcurrency(stagedEntries, UPLOAD_CONCURRENCY, async (entry) => {
+      await mapConcurrent(stagedEntries, UPLOAD_CONCURRENCY, async (entry) => {
         context.signal.throwIfAborted();
         const content = await readFsFile(entry.full);
         await this.diskProvider.writeFile(
@@ -449,17 +463,32 @@ export class RemoteDiskAgentHomeStore extends LocalAgentHomeStore {
     if (!this.migrationSource) return;
     // Stream directly with bounded in-flight uploads instead of buffering the entire home in RAM.
     const inFlight = new Set<Promise<void>>();
-    for await (const file of this.migrationSource.exportHome(homeKey, context)) {
-      context.signal.throwIfAborted();
-      const upload = this.diskProvider.writeFile(diskId, file, context).finally(() => {
-        inFlight.delete(upload);
-      });
-      inFlight.add(upload);
-      if (inFlight.size >= UPLOAD_CONCURRENCY) {
-        await Promise.race(inFlight);
+    let firstError: unknown;
+    let hasError = false;
+    try {
+      for await (const file of this.migrationSource.exportHome(homeKey, context)) {
+        if (hasError) break;
+        context.signal.throwIfAborted();
+        const upload = this.diskProvider
+          .writeFile(diskId, file, context)
+          .catch((error: unknown) => {
+            if (!hasError) {
+              hasError = true;
+              firstError = error;
+            }
+          })
+          .finally(() => {
+            inFlight.delete(upload);
+          });
+        inFlight.add(upload);
+        if (inFlight.size >= UPLOAD_CONCURRENCY) {
+          await Promise.race(inFlight);
+        }
       }
+    } finally {
+      await Promise.allSettled(inFlight);
     }
-    await Promise.all(inFlight);
+    if (hasError) throw firstError;
   }
 }
 
@@ -488,22 +517,6 @@ async function collectStagedFilePaths(root: string, current: string): Promise<St
     }
   }
   return collected;
-}
-
-async function runWithConcurrency<T>(
-  items: readonly T[],
-  limit: number,
-  work: (item: T) => Promise<void>,
-): Promise<void> {
-  if (!items.length) return;
-  let index = 0;
-  const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
-    while (index < items.length) {
-      const current = items[index++];
-      if (current !== undefined) await work(current);
-    }
-  });
-  await Promise.all(workers);
 }
 
 async function directoryExists(dir: string): Promise<boolean> {

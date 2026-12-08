@@ -894,12 +894,25 @@ export function createAgentHomeStore(
   );
 }
 
+/** Returns the deployment's `ObjectAgentHomeStore`, including when wrapped by remote disks. */
+export function unwrapObjectAgentHomeStore(home: AgentHomeStore): ObjectAgentHomeStore | undefined {
+  if (home instanceof ObjectAgentHomeStore) return home;
+  if (
+    home instanceof RemoteDiskAgentHomeStore &&
+    home.migrationSource instanceof ObjectAgentHomeStore
+  ) {
+    return home.migrationSource;
+  }
+  return undefined;
+}
+
 /**
  * Home cleanup for the worker's reconciler: staging left by killed processes and idle cached
  * copies every ten minutes, and unowned objects or remote disks hourly.
  */
 export function homeStorageSweeper(home: AgentHomeStore): (() => Promise<void>) | undefined {
   if (!(home instanceof LocalAgentHomeStore)) return undefined;
+  const objectStore = unwrapObjectAgentHomeStore(home);
   let lastCache: number | undefined;
   let lastObjects: number | undefined;
   return async () => {
@@ -907,25 +920,25 @@ export function homeStorageSweeper(home: AgentHomeStore): (() => Promise<void>) 
     if (lastCache === undefined || now - lastCache >= CACHE_SWEEP_INTERVAL_MS) {
       lastCache = now;
       const staging = await home.removeStaleStaging(now);
-      const cached = home instanceof ObjectAgentHomeStore ? await home.evictIdleCaches(now) : 0;
+      const cached = objectStore ? await objectStore.evictIdleCaches(now) : 0;
       if (staging || cached)
         getLogger().info("home.cache.swept", {
           "home.staging.removed": staging,
           "home.cache.evicted": cached,
         });
     }
-    if (!(home instanceof ObjectAgentHomeStore) && !(home instanceof RemoteDiskAgentHomeStore))
-      return;
+    if (!objectStore && !(home instanceof RemoteDiskAgentHomeStore)) return;
     if (lastObjects !== undefined && now - lastObjects < SWEEP_INTERVAL_MS) return;
     lastObjects = now;
-    const removed = await home.sweep(now);
-    if (removed) {
-      getLogger().info(
-        "home.storage.swept",
-        home instanceof RemoteDiskAgentHomeStore
-          ? { "home.disks.removed": removed }
-          : { "home.objects.removed": removed },
-      );
+    if (home instanceof RemoteDiskAgentHomeStore) {
+      const removedDisks = await home.sweep(now);
+      if (removedDisks)
+        getLogger().info("home.storage.swept", { "home.disks.removed": removedDisks });
+    }
+    if (objectStore) {
+      const removedObjects = await objectStore.sweep(now);
+      if (removedObjects)
+        getLogger().info("home.storage.swept", { "home.objects.removed": removedObjects });
     }
   };
 }

@@ -375,6 +375,17 @@ describe("ArchilRemoteDiskProvider", () => {
 
     await provider.deleteFiles(diskId, ["bin/run.sh"], ctx());
     expect(await provider.listAllFilePaths(diskId, "bin", ctx())).toEqual([]);
+
+    // POSIX filenames containing literal backslashes round-trip through export and delete.
+    disk.files.set("shared/a\\b.txt", { body: Buffer.from("backslash-ok") });
+    const exported: Array<{ path: string; text: string }> = [];
+    for await (const file of provider.exportFiles(diskId, ctx(), { directory: "shared" })) {
+      exported.push({ path: file.path, text: Buffer.from(file.content).toString("utf8") });
+    }
+    expect(exported).toContainEqual({ path: "a\\b.txt", text: "backslash-ok" });
+    expect(await provider.listAllFilePaths(diskId, "shared", ctx())).toContain("shared/a\\b.txt");
+    await provider.deleteFiles(diskId, ["shared/a\\b.txt"], ctx());
+    expect(disk.files.has("shared/a\\b.txt")).toBe(false);
   });
 
   it("lists only disks matching the configured deployment prefix and deletes idempotently", async () => {

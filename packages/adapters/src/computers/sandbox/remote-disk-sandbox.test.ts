@@ -63,6 +63,14 @@ class StubRemoteDisk implements RemoteDiskProvider {
     return mount;
   }
 
+  preflightScript() {
+    return "PREFLIGHT_CHECK";
+  }
+
+  checkMountedScript() {
+    return "CHECK_MOUNTED";
+  }
+
   unmountScript() {
     return "UNMOUNT_DISK";
   }
@@ -101,9 +109,14 @@ class StubRecords implements RemoteDiskHomeRecords {
     this.rows.set(homeKey, { provider, diskId, mountTokenId: null });
     return true;
   }
-  async setMountToken(homeKey: string, diskId: string, tokenId: string | null) {
+  async setMountToken(
+    homeKey: string,
+    diskId: string,
+    expectedTokenId: string | null,
+    tokenId: string | null,
+  ) {
     const row = this.rows.get(homeKey);
-    if (!row || row.diskId !== diskId) return false;
+    if (!row || row.diskId !== diskId || row.mountTokenId !== expectedTokenId) return false;
     row.mountTokenId = tokenId;
     return true;
   }
@@ -122,17 +135,21 @@ function makeInnerSandbox(options: {
   hasLocalFiles?: boolean;
   failPreflight?: boolean;
   failMount?: boolean;
+  failUnmount?: boolean;
+  failProbe?: boolean;
   failStop?: boolean;
   sleeping?: boolean;
   withPageBrowser?: boolean;
   withOwnsReference?: boolean;
   fallbackStoppedFile?: Uint8Array;
+  onStop?: () => Promise<void> | void;
 }) {
   const executed: CommandRequest[] = [];
   let isMounted = options.mounted ?? false;
   const importWorkspace = vi.fn(async () => undefined);
   const exportWorkspace = vi.fn(async function* () {});
   const stop = vi.fn(async () => {
+    await options.onStop?.();
     if (options.failStop) throw new Error("provider refused stop");
   });
   const destroy = vi.fn(async () => undefined);
@@ -157,7 +174,8 @@ function makeInnerSandbox(options: {
       executed.push(request);
       const script = request.argv[3] ?? "";
       const arg = request.argv[5] ?? "";
-      if (script.includes("/proc/mounts")) {
+      if (arg === "CHECK_MOUNTED") {
+        if (options.failProbe) throw new Error("probe timed out");
         yield { type: "exit", code: isMounted ? 0 : 1 };
         return;
       }
@@ -165,7 +183,7 @@ function makeInnerSandbox(options: {
         yield { type: "exit", code: options.hasLocalFiles ? 0 : 1 };
         return;
       }
-      if (script.includes("command -v archil")) {
+      if (arg === "PREFLIGHT_CHECK") {
         if (options.failPreflight) {
           yield { type: "stderr", data: "archil CLI missing\n" };
           yield { type: "exit", code: 1 };
@@ -185,6 +203,11 @@ function makeInnerSandbox(options: {
         return;
       }
       if (arg === "UNMOUNT_DISK") {
+        if (options.failUnmount) {
+          yield { type: "stderr", data: "device is busy\n" };
+          yield { type: "exit", code: 1 };
+          return;
+        }
         isMounted = false;
         yield { type: "exit", code: 0 };
         return;
@@ -304,14 +327,16 @@ describe("RemoteDiskSandbox", () => {
     expect(daytona.importWorkspace).not.toHaveBeenCalled();
   });
 
-  it("checks preflight before minting tokens and reports unmounted if mount fails", async () => {
+  it("falls back cleanly when preflight lacks CLI or /dev/fuse, and revokes tokens if mount fails", async () => {
     const { disk, records, home } = await setupStore();
     const missingCli = makeInnerSandbox({ kind: "e2b", failPreflight: true });
     const wrappedMissing = new RemoteDiskSandbox(missingCli.inner, home);
     const ref: ComputerRef = { id: "c1", botId: "home-1", kind: "e2b", providerRef: "sbx-e2b" };
 
-    await expect(wrappedMissing.prepare(ref, ctx())).rejects.toThrow("archil CLI missing");
+    // Missing CLI falls back to object-API tar restore/checkpoint without minting any token.
+    await wrappedMissing.prepare(ref, ctx());
     expect(disk.issued).toHaveLength(0);
+    expect(await wrappedMissing.hasMountedHome(ref, ctx())).toBe(false);
 
     const e2b = makeInnerSandbox({ kind: "e2b", failMount: true });
     const wrapped = new RemoteDiskSandbox(e2b.inner, home);
@@ -323,8 +348,8 @@ describe("RemoteDiskSandbox", () => {
     expect(await wrapped.hasMountedHome(ref, ctx())).toBe(false);
   });
 
-  it("remounts if provider refuses stop and skips unmount when VM is already sleeping", async () => {
-    const { disk, home } = await setupStore();
+  it("remounts if provider refuses stop, skips unmount on sleeping or unmounted VMs, and preserves replacement tokens", async () => {
+    const { disk, records, home } = await setupStore();
     const boat = makeInnerSandbox({ kind: "boat", failStop: true });
     const wrapped = new RemoteDiskSandbox(boat.inner, home);
     const ref: ComputerRef = {
@@ -341,6 +366,21 @@ describe("RemoteDiskSandbox", () => {
     expect(boat.getMounted()).toBe(true);
     expect(disk.issued).toHaveLength(2);
 
+    // A late stop revokes only the token observed before teardown, never a newer replacement token.
+    const oldToken = records.rows.get("home-1")!.mountTokenId!;
+    const racing = makeInnerSandbox({
+      kind: "boat",
+      mounted: true,
+      onStop: () => {
+        records.rows.get("home-1")!.mountTokenId = "tok-replacement";
+      },
+    });
+    const wrappedRacing = new RemoteDiskSandbox(racing.inner, home);
+    await wrappedRacing.stop(ref, ctx());
+    expect(disk.revoked).toContainEqual({ diskId: "dsk-1", tokenId: oldToken });
+    expect(disk.revoked).not.toContainEqual({ diskId: "dsk-1", tokenId: "tok-replacement" });
+    expect(records.rows.get("home-1")?.mountTokenId).toBe("tok-replacement");
+
     // Stopping an already-sleeping VM never executes unmount commands inside the guest.
     const sleeping = makeInnerSandbox({ kind: "boat", sleeping: true });
     const wrappedSleeping = new RemoteDiskSandbox(sleeping.inner, home);
@@ -349,13 +389,46 @@ describe("RemoteDiskSandbox", () => {
     expect(sleeping.stop).toHaveBeenCalledTimes(1);
   });
 
-  it("does not shadow live local files when remote disks are enabled on an already-running VM", async () => {
+  it("propagates unmount failures on destroy and probe timeouts on hasMountedHome", async () => {
+    const { home } = await setupStore();
+    const busy = makeInnerSandbox({ kind: "boat", failUnmount: true });
+    const wrappedBusy = new RemoteDiskSandbox(busy.inner, home);
+    const ref: ComputerRef = {
+      id: "c1",
+      botId: "home-1",
+      kind: "boat",
+      providerRef: "sbx-busy",
+      fresh: true,
+    };
+
+    await wrappedBusy.prepare(ref, ctx());
+    await expect(wrappedBusy.destroy(ref, ctx())).rejects.toThrow("device is busy");
+    expect(busy.destroy).not.toHaveBeenCalled();
+
+    // A slow or failing mount probe must throw rather than reporting a mounted home as unmounted.
+    const slow = makeInnerSandbox({ kind: "boat", mounted: true, failProbe: true });
+    const wrappedSlow = new RemoteDiskSandbox(slow.inner, home);
+    await expect(wrappedSlow.hasMountedHome(ref, ctx())).rejects.toThrow("probe timed out");
+  });
+
+  it("does not shadow live local files before or after a checkpoint attaches a disk, even on refused stop", async () => {
     const { disk, home } = await setupStore();
-    const boat = makeInnerSandbox({ kind: "boat", hasLocalFiles: true });
+    const boat = makeInnerSandbox({ kind: "boat", hasLocalFiles: true, failStop: true });
     const wrapped = new RemoteDiskSandbox(boat.inner, home);
     const ref: ComputerRef = { id: "c1", botId: "home-1", kind: "boat", providerRef: "sbx-live" };
 
     await wrapped.prepare(ref, ctx());
+    expect(boat.getMounted()).toBe(false);
+    expect(disk.issued).toHaveLength(0);
+
+    // Even after a checkpoint attaches a disk record without mounting, reconnect and refused stop
+    // must keep leaving the local workspace untouched.
+    await home.ensureDisk("home-1", ctx());
+    await wrapped.prepare(ref, ctx());
+    expect(boat.getMounted()).toBe(false);
+    expect(disk.issued).toHaveLength(0);
+
+    await expect(wrapped.stop(ref, ctx())).rejects.toThrow("provider refused stop");
     expect(boat.getMounted()).toBe(false);
     expect(disk.issued).toHaveLength(0);
     expect(await wrapped.hasMountedHome(ref, ctx())).toBe(false);

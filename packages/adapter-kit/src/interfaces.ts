@@ -593,6 +593,10 @@ export interface RemoteDiskProvider {
     request: { sessionId: string },
     context: AdapterContext,
   ): Promise<RemoteDiskMount>;
+  /** Stateless Linux shell script that exits 0 when the guest supports mounting this provider. */
+  preflightScript(): string;
+  /** Stateless Linux shell script that exits 0 when `$1` is mounted by this provider, 1 otherwise. */
+  checkMountedScript(): string;
   /** Stateless Linux shell script that flushes and unmounts `$1` (usable from any process). */
   unmountScript(): string;
   revokeMount(diskId: string, tokenId: string, context: AdapterContext): Promise<void>;

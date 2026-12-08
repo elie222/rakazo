@@ -72,6 +72,14 @@ class MemoryRemoteDiskProvider implements RemoteDiskProvider {
     };
   }
 
+  preflightScript() {
+    return "preflight-stub";
+  }
+
+  checkMountedScript() {
+    return "check-mounted-stub";
+  }
+
   unmountScript() {
     return "unmount-stub";
   }
@@ -185,13 +193,18 @@ class MemoryDiskRecords implements RemoteDiskHomeRecords {
     return true;
   }
 
-  async setMountToken(homeKey: string, diskId: string, tokenId: string | null) {
+  async setMountToken(
+    homeKey: string,
+    diskId: string,
+    expectedTokenId: string | null,
+    tokenId: string | null,
+  ) {
     if (this.failNextSetMountToken) {
       this.failNextSetMountToken = false;
       return false;
     }
     const row = this.rows.get(homeKey);
-    if (!row || row.diskId !== diskId) return false;
+    if (!row || row.diskId !== diskId || row.mountTokenId !== expectedTokenId) return false;
     row.mountTokenId = tokenId;
     return true;
   }
@@ -239,6 +252,26 @@ describe("RemoteDiskAgentHomeStore", () => {
     expect(await store.readFile("home-1", "shared/note.txt", ctx())).toBe("from-local");
   });
 
+  it("aborts disk attachment and deletes the new disk when a migration upload fails", async () => {
+    const root = await makeTempDir();
+    const legacy = new LocalAgentHomeStore(root);
+    await legacy.writeFile("home-1", "shared/a.txt", "one", ctx());
+    await legacy.writeFile("home-1", "shared/b.txt", "two", ctx());
+
+    const disk = new MemoryRemoteDiskProvider();
+    const origWrite = disk.writeFile.bind(disk);
+    disk.writeFile = async (diskId, file) => {
+      if (file.path === "shared/a.txt") throw new Error("upload failed mid-stream");
+      return origWrite(diskId, file);
+    };
+    const records = new MemoryDiskRecords();
+    const store = new RemoteDiskAgentHomeStore(root, disk, records, legacy);
+
+    await expect(store.ensureDisk("home-1", ctx())).rejects.toThrow("upload failed mid-stream");
+    expect(records.rows.has("home-1")).toBe(false);
+    expect(disk.deleted).toEqual(["dsk-1"]);
+  });
+
   it("cleans up a duplicate disk when another caller wins the attach race", async () => {
     const root = await makeTempDir();
     const disk = new MemoryRemoteDiskProvider();
@@ -276,12 +309,24 @@ describe("RemoteDiskAgentHomeStore", () => {
     );
     expect(records.rows.get("home-1")?.mountTokenId).toBe(first.tokenId);
 
-    // If the computer row vanished before setMountToken, the minted token is immediately revoked.
+    // If the computer row vanished or changed concurrently before setMountToken, revoke the token.
     records.failNextSetMountToken = true;
     await expect(store.issueMount("home-1", diskId, "daytona-3", ctx())).rejects.toThrow(
-      "Computer no longer owns this remote disk",
+      "Computer remote disk mount state changed concurrently",
     );
     expect(disk.disks.get(diskId)?.tokens.size).toBe(0);
+
+    // Concurrent starts cannot leave two active tokens: CAS rejects the loser and revokes its token.
+    const origSet = records.setMountToken.bind(records);
+    records.setMountToken = async (homeKey, dId, expected, tokenId) => {
+      records.rows.get(homeKey)!.mountTokenId = "tok-winner";
+      return origSet(homeKey, dId, expected, tokenId);
+    };
+    await expect(store.issueMount("home-1", diskId, "daytona-race", ctx())).rejects.toThrow(
+      "Computer remote disk mount state changed concurrently",
+    );
+    expect(disk.disks.get(diskId)?.tokens.size).toBe(0);
+    expect(records.rows.get("home-1")?.mountTokenId).toBe("tok-winner");
   });
 
   it("atomically hydrates server-mounted local cache and removes stale files", async () => {
