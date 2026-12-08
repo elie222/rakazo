@@ -130,10 +130,10 @@ async function readHistoryTool(ctx: RunContext, call: ToolCall) {
 }
 
 /**
- * Memory lines as the memory prompt shows them. The prompt hides a value spanning several lines
- * whole, but an edit error lists lines, so every line such a value covers is hidden.
+ * Lines with every stretch a protected value covers in the whole document replaced, as the
+ * memory prompt hides it, so a value spanning lines is hidden on each line it touches.
  */
-function hiddenLines(ctx: RunContext, lines: string[]): string[] {
+function hideLines(secrets: string[], lines: string[]): string[] {
   const starts: number[] = [];
   let offset = 0;
   for (const line of lines) {
@@ -150,15 +150,47 @@ function hiddenLines(ctx: RunContext, lines: string[]): string[] {
     }
     return low;
   };
-  // Lines are joined with "\n", so a value saved with "\r\n" is matched in that form too.
-  const secrets = [...ctx.secrets, ...ctx.secrets.map((secret) => secret.replace(/\r\n/g, "\n"))];
-  const covered = new Set<number>();
+  const spans = new Map<number, Array<[number, number]>>();
   for (const [start, end] of redactedRanges(lines.join("\n"), secrets)) {
-    const first = lineAt(start);
-    const last = lineAt(end - 1);
-    if (last > first) for (let line = first; line <= last; line += 1) covered.add(line);
+    for (let line = lineAt(start); line <= lineAt(end - 1); line += 1) {
+      const from = Math.max(start - starts[line]!, 0);
+      const to = Math.min(end - starts[line]!, lines[line]!.length);
+      if (to > from) spans.set(line, [...(spans.get(line) ?? []), [from, to]]);
+    }
   }
-  return lines.map((line, i) => (covered.has(i) ? REDACTED_MARKER : redactSecrets(line, secrets)));
+  return lines.map((line, i) => {
+    let shown = "";
+    let at = 0;
+    for (const [from, to] of spans.get(i) ?? []) {
+      shown += `${line.slice(at, from)}${REDACTED_MARKER}`;
+      at = to;
+    }
+    return shown + line.slice(at);
+  });
+}
+
+/**
+ * Hides memory lines an edit error lists. A line that held part of a value in the stored
+ * document stays hidden after an earlier operation in the batch splits that value, since the
+ * batch is not saved and the stored value is intact.
+ */
+function errorLines(ctx: RunContext, stored: string): (lines: string[]) => string[] {
+  // editMemory joins lines with "\n", so a value saved with "\r\n" is matched in that form too.
+  const secrets = [...ctx.secrets, ...ctx.secrets.map((secret) => secret.replace(/\r\n/g, "\n"))];
+  const storedLines = stored.replace(/\r\n/g, "\n").split("\n");
+  const storedShown = hideLines(secrets, storedLines);
+  const hiddenBefore = new Map(
+    storedLines.flatMap((line, i) => (storedShown[i] === line ? [] : [[line, storedShown[i]!]])),
+  );
+  return (lines) => {
+    const shown = hideLines(secrets, lines);
+    if (lines.join("\n") === storedLines.join("\n")) return shown;
+    return shown.map((now, i) => {
+      const before = hiddenBefore.get(lines[i]!);
+      if (before === undefined || before === now) return now;
+      return now === lines[i] ? before : REDACTED_MARKER;
+    });
+  };
 }
 
 /** Memory documents, semantic memory and thread history. */
@@ -208,8 +240,11 @@ export const memoryTools: ToolHandlers = {
         snapshot = await read(MEMORY_INDEX_PATH);
       const existing = snapshot.documents[0];
       const path = existing?.path ?? MEMORY_INDEX_PATH;
-      const edit = editMemory(existing?.content ?? "", operations, undefined, (lines) =>
-        hiddenLines(ctx, lines),
+      const edit = editMemory(
+        existing?.content ?? "",
+        operations,
+        undefined,
+        errorLines(ctx, existing?.content ?? ""),
       );
       if ("error" in edit) return call.finish(edit);
       const { content, alreadySaved } = edit;
@@ -336,13 +371,15 @@ export const memoryTools: ToolHandlers = {
     if (response.value.length > 0) await markReadOutsideContent(ctx, response.value);
     return {
       ...response,
-      value: response.value.map((recalled) => ({
-        ...recalled,
-        memory: redactSecrets(recalled.memory, ctx.secrets),
-        ...(recalled.provenance && {
-          provenance: redactSecrets(recalled.provenance, ctx.secrets),
-        }),
-      })),
+      value: response.value.map(
+        (recalled) =>
+          Object.fromEntries(
+            Object.entries(recalled).map(([field, value]) => [
+              field,
+              typeof value === "string" ? redactSecrets(value, ctx.secrets) : value,
+            ]),
+          ) as typeof recalled,
+      ),
     };
   },
   async reflect_memory(ctx, call) {

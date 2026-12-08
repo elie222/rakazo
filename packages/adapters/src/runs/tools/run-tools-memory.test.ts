@@ -267,6 +267,30 @@ describe("remembering in another private memory document", () => {
     });
   });
 
+  it("hides a short value saved with its line break in the entries an edit error lists", async () => {
+    const { result } = remember(
+      { operations: [{ action: "remove", old_text: "login details" }] },
+      [{ path: "MEMORY.md", content: "login hunter22\nKeep.\n", revision: 1 }],
+      ["hunter22\n"],
+    );
+    await expect(result).resolves.toMatchObject({ entries: ["login [redacted]"] });
+  });
+
+  it("keeps a stored value hidden when an earlier operation in the batch splits it", async () => {
+    const { result } = remember(
+      {
+        operations: [
+          { action: "remove", old_text: "alpha bravo" },
+          { action: "remove", old_text: "delta" },
+        ],
+      },
+      [{ path: "MEMORY.md", content: "alpha bravo\ncharlie delta\nKeep delta.\n", revision: 1 }],
+      ["alpha bravo\ncharlie delta"],
+    );
+    const { entries } = (await result) as { entries: string[] };
+    expect(entries.join("\n")).not.toContain("charlie");
+  });
+
   it("refuses to edit the archive, which only people see", async () => {
     const { memory, result } = remember(
       { path: "ARCHIVE.md", operations: [{ action: "add", content: "Likes tea" }] },
