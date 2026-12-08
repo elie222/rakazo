@@ -50,7 +50,7 @@ export function CliConnectionSection({
     }
   }, [probe.data, modelId, onModelsLoaded]);
 
-  const models = probe.data?.models ?? [];
+  const models = probe.isError ? [] : (probe.data?.models ?? []);
   const probing = probe.isFetching;
   const probeError = probe.isError ? errorText(probe.error, t`Could not verify local CLI`) : null;
 

@@ -23,11 +23,11 @@ export type ProbedCliModels = { models: ProbedCliModel[]; defaultModelId?: strin
  */
 export async function probeAcpAgent(
   descriptor: AcpAgentDescriptor,
-  options: { signal?: AbortSignal; timeoutMs?: number } = {},
+  options: { signal?: AbortSignal } = {},
 ): Promise<ProbedCliModels> {
   const cwd = await mkdtemp(join(tmpdir(), "rakazo-acp-probe-"));
   const files = await mkdtemp(join(tmpdir(), "rakazo-acp-probe-files-"));
-  const signal = deadlineSignal(options.timeoutMs ?? PROBE_TIMEOUT_MS, options.signal);
+  const signal = deadlineSignal(PROBE_TIMEOUT_MS, options.signal);
   const abortError = () =>
     new ConnectionSetupError(
       !options.signal?.aborted

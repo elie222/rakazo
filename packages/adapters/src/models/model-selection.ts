@@ -1226,8 +1226,13 @@ export function pinnedModelCredentialError(
 ): string | undefined {
   if (!choice.modelProvider || !usableModelId(choice.modelId)) return undefined;
   if (!credential) return PINNED_PROVIDER_NOT_CONNECTED;
-  // The enabled list lives in the secret, so the run path checks openai-compatible ids.
-  if (choice.modelProvider === OPENAI_COMPATIBLE_PROVIDER_ID) return undefined;
+  // The enabled list lives in the secret, so the run path checks openai-compatible and CLI ids.
+  if (
+    choice.modelProvider === OPENAI_COMPATIBLE_PROVIDER_ID ||
+    connectablePersonalCli(choice.modelProvider)
+  ) {
+    return undefined;
+  }
   const modelId = usableModelId(choice.modelId);
   if (
     modelId &&

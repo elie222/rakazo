@@ -2,6 +2,8 @@ import { ORPCError } from "@orpc/server";
 import type { CodexLiveCatalog, parseModelSecret } from "@rakazo/adapters";
 import {
   assertModelProviderAllowed,
+  assertPersonalCliAvailable,
+  connectablePersonalCli,
   findConnectedModelCredential,
   validateConnectedModelChoice,
 } from "@rakazo/adapters";
@@ -243,6 +245,13 @@ export async function assertRoutineModel(
 ) {
   if (!model.modelProvider || !model.modelId) return;
   assertModelProviderAllowed(model.modelProvider);
+  if (connectablePersonalCli(model.modelProvider)) {
+    await assertPersonalCliAvailable(model.modelProvider, {
+      prisma: deps.prisma,
+      billingEnabled: deps.billing?.modelCreditsEnabled,
+      ...deps.personalCli,
+    });
+  }
   const message = await validateConnectedModelChoice(
     deps.prisma,
     deps.secrets,

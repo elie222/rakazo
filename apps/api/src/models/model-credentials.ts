@@ -338,7 +338,13 @@ async function writeModelCredential(
   if (becomesMain || !runsMain) {
     await saveModelPreference(tx, actor, credential.id, defaultModel, ownThinking);
   } else if (savedSecret.kind === "cli" && mainRole.primary) {
-    await saveModelPreference(tx, actor, credential.id, mainRole.primary.modelId, ownThinking);
+    await saveModelPreference(
+      tx,
+      actor,
+      credential.id,
+      mainRole.primary.modelId,
+      mainRole.primary.thinkingLevel ?? ownThinking,
+    );
   }
   throwIfAborted(input.signal);
   if (existing) {
