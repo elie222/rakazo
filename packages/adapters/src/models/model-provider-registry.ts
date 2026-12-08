@@ -6,7 +6,7 @@ import type {
   ThinkingLevel,
 } from "@rakazo/contracts";
 import { GOOGLE_KEY_AUTHENTICATION_ERROR, MODEL_KEY_REJECTED_ERROR } from "@rakazo/contracts";
-import { bestEffort } from "@rakazo/logging";
+import { readBoundedJsonResponse, requestDeadline } from "@rakazo/core";
 import type { MediaModelList } from "../media/media-models.js";
 import {
   ANTIGRAVITY_CLI_CREDENTIAL_SOURCE,
@@ -53,7 +53,7 @@ export interface ModelProviderDefinition {
   keyCheck?: {
     url: string;
     headers(apiKey: string): Record<string, string>;
-    rejection(response: Response): Promise<string | undefined>;
+    rejection(response: Response, signal: AbortSignal): Promise<string | undefined>;
   };
   /** A connection needs host configuration beyond an API key. */
   requiresHostConfiguration?: true;
@@ -252,43 +252,48 @@ export function modelProviderDefinition(id: string): ModelProviderDefinition | u
     : undefined;
 }
 
-async function googleKeyRejection(response: Response): Promise<string | undefined> {
-  if (
-    response.status === 401 &&
-    (await googleErrorHasReason(response, "ACCESS_TOKEN_TYPE_UNSUPPORTED"))
-  ) {
-    return GOOGLE_KEY_AUTHENTICATION_ERROR;
+async function googleKeyRejection(
+  response: Response,
+  signal: AbortSignal,
+): Promise<string | undefined> {
+  if (response.status === 401) {
+    // The status already establishes rejection. The body only adds recovery guidance.
+    const deadline = requestDeadline(1_000, "Google key rejection details timed out.", signal);
+    try {
+      return (await googleErrorHasReason(
+        response,
+        "ACCESS_TOKEN_TYPE_UNSUPPORTED",
+        deadline.signal,
+      ))
+        ? GOOGLE_KEY_AUTHENTICATION_ERROR
+        : MODEL_KEY_REJECTED_ERROR;
+    } finally {
+      deadline.dispose();
+    }
   }
-  if (response.status === 400 && (await googleErrorHasReason(response, "API_KEY_INVALID"))) {
+  if (
+    response.status === 400 &&
+    (await googleErrorHasReason(response, "API_KEY_INVALID", signal))
+  ) {
     return MODEL_KEY_REJECTED_ERROR;
   }
   return unauthorized(response);
 }
 
-async function googleErrorHasReason(response: Response, reason: string): Promise<boolean> {
-  const reader = response.body?.getReader();
-  if (!reader) return false;
+async function googleErrorHasReason(
+  response: Response,
+  reason: string,
+  signal: AbortSignal,
+): Promise<boolean> {
   try {
-    const decoder = new TextDecoder();
-    let text = "";
-    let bytes = 0;
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      bytes += value.byteLength;
-      if (bytes > 4096) return false;
-      text += decoder.decode(value, { stream: true });
-    }
-    text += decoder.decode();
-    const body = JSON.parse(text) as { error?: { details?: Array<{ reason?: string }> } };
+    const body = await readBoundedJsonResponse<{
+      error?: { details?: Array<{ reason?: string }> };
+    }>(response, 4096, signal);
     return (
       Array.isArray(body.error?.details) &&
       body.error.details.some((detail) => detail?.reason === reason)
     );
   } catch {
     return false;
-  } finally {
-    void bestEffort("cancel key check response", reader.cancel());
-    reader.releaseLock();
   }
 }

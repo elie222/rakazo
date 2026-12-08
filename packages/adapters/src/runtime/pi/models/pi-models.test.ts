@@ -131,6 +131,24 @@ describe("catalog provider authentication", () => {
     ).rejects.toThrow("API key was rejected by the provider.");
   });
 
+  it("rejects on Google's 401 when the error details stall", async () => {
+    vi.useFakeTimers();
+    try {
+      const cancel = vi.fn();
+      const response = new Response(new ReadableStream({ cancel }), { status: 401 });
+      const check = verifyCatalogProviderApiKey(
+        { provider: "google", apiKey: "AQ.fixture-key" },
+        async () => response,
+      );
+      const rejected = expect(check).rejects.toThrow("API key was rejected by the provider.");
+      await vi.advanceTimersByTimeAsync(1_000);
+      await rejected;
+      expect(cancel).toHaveBeenCalledOnce();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it.each([
     "invalid JSON",
     JSON.stringify({ error: { details: [{ reason: "OTHER_REASON" }] } }),
