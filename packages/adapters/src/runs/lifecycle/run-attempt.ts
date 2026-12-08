@@ -339,7 +339,26 @@ export function holdRun(baseDeps: ExecutorDeps, claim: RunClaim): RunHold {
   const settleHelpers = () => settleRunningHelpers(deps, run, runningHelpers);
 
   const heartbeat = setInterval(() => {
-    if (lease.completed) return;
+    if (lease.completed) {
+      if (!hold.computerLease) return;
+      void renewComputerExecutionLease(deps.prisma, hold.computerLease)
+        .then((computerRenewed) => {
+          if (computerRenewed) {
+            lease.renewedAt = Date.now();
+            return;
+          }
+          abort.controller?.abort();
+        })
+        .catch((error) => {
+          if (
+            databaseOutage.failed(error, "computer lease renewal") &&
+            Date.now() < lease.renewedAt + EXECUTION_LEASE_MS - RUN_HEARTBEAT_MS
+          )
+            return;
+          abort.controller?.abort();
+        });
+      return;
+    }
     void Promise.all([
       renewRunLease(deps, runId, workerId, fence),
       renewComputerExecutionLease(deps.prisma, hold.computerLease),
@@ -369,7 +388,9 @@ export function holdRun(baseDeps: ExecutorDeps, claim: RunClaim): RunHold {
   heartbeat.unref?.();
   const stopHeartbeatAfterCompletion = () => {
     lease.completed = true;
-    clearInterval(heartbeat);
+    // Keep renewing the computer execution lease until releaseRunHold clears the interval,
+    // so a slow post-reply checkpoint does not lose exclusive computer ownership.
+    if (!hold.computerLease) clearInterval(heartbeat);
   };
 
   const runSecrets = [...deps.secrets];
