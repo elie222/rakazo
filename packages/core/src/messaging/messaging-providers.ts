@@ -1,5 +1,6 @@
 const PROVIDER_NAMES: Record<string, string> = {
   sendblue: "iMessage",
+  linq: "iMessage (Linq)",
   slack: "Slack",
   whatsapp: "WhatsApp",
   telegram: "Telegram",
@@ -49,8 +50,10 @@ export function isAvailableChatApp(
 ): boolean {
   const appNames = new Set(
     chatApps.flatMap((provider) => {
-      // A named extra line mounts as "<id>-<name>" and is still that app.
-      const base = Object.keys(PROVIDER_NAMES).find((id) => provider.startsWith(`${id}-`));
+      // A named extra line mounts as "<id>-<name>" and is still that app, unless the full id is its own provider.
+      const base = Object.hasOwn(PROVIDER_NAMES, provider)
+        ? provider
+        : Object.keys(PROVIDER_NAMES).find((id) => provider.startsWith(`${id}-`));
       return [provider, base ?? provider].flatMap((id) => [
         id.toLowerCase(),
         messagingProviderName(id).toLowerCase(),
@@ -60,10 +63,12 @@ export function isAvailableChatApp(
   return [app.name, app.slug].some((name) => appNames.has(name.trim().toLowerCase()));
 }
 
+const RECOGNIZED_TRANSPORTS = new Set(["iMessage", "SMS", "RCS"]);
+
 /** Per-message provider label, narrowed to a recognized transport when available. */
 export function messagingProviderLabel(provider: string, transport?: string): string {
-  if (provider === "sendblue" && ["iMessage", "SMS", "RCS"].includes(transport ?? "")) {
-    return transport!;
+  if (transport && RECOGNIZED_TRANSPORTS.has(transport)) {
+    return transport;
   }
   return messagingProviderName(provider);
 }

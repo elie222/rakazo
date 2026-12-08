@@ -12,6 +12,7 @@ import {
   savedSecretIn,
 } from "../secrets/secret-cleanup.js";
 import type { MessagingPlatform } from "./chat-sdk-surface.js";
+import { deploymentMessagingCodecs } from "./deployment-messaging-codecs.js";
 import type { MessagingMountContext } from "./messaging-platform-descriptor.js";
 
 /** Non-secret operational summary of a deployment-owned messaging connection. */
@@ -48,11 +49,8 @@ export function deploymentMessagingRecordId(provider: string): string {
   return `integration-provider:${deploymentMessagingRowId(provider)}`;
 }
 
-/** Registered deployment-configurable messaging provider codecs. */
-const registeredCodecs: DeploymentMessagingProviderCodec[] = [];
-
 export function registeredDeploymentMessagingCodecs(): readonly DeploymentMessagingProviderCodec[] {
-  return registeredCodecs;
+  return deploymentMessagingCodecs;
 }
 
 export type LoadedDeploymentMessaging<
