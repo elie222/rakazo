@@ -26,6 +26,8 @@ describe("credential shapes", () => {
     ["Stripe secret", join("sk", "_live_", body(24))],
     ["Stripe restricted", join("rk", "_live_", body(24))],
     ["webhook signing secret", join("wh", "sec_", body(32).toLowerCase())],
+    ["server API", join("rk", "z_", body(24))],
+    ["page-app", join("rk", "pa_", body(24))],
     ["private key", join("-----BEGIN ", "OPENSSH PRIVATE", " KEY-----\nAAAA\n")],
     ["bearer", join("Authorization: Bearer ", body(40))],
     ["lowercase bearer", join("authorization: bearer ", body(40))],
@@ -39,6 +41,20 @@ describe("credential shapes", () => {
     ["hyphenated word with a digit", "sk-learn-compatible-estimator-v2-docs"],
   ])("finds a %s key inside Markdown", (_, value) => {
     expect(looksLikeCredential(`Use this:\n\n\`${value}\`\n`)).toBe(true);
+  });
+
+  it.each([
+    ["GitHub classic", join("gh", "p_", body(36))],
+    ["GitHub fine-grained", join("github", "_pat_", body(40))],
+    ["Slack", join("xo", "xb-", "1234567890-", body(20))],
+    ["GitLab", join("gl", "pat-", body(20))],
+    ["Hugging Face", join("h", "f_", body(34))],
+    ["Stripe secret", join("sk", "_live_", body(24))],
+    ["webhook signing secret", join("wh", "sec_", body(32).toLowerCase())],
+    ["server API", join("rk", "z_", body(24))],
+    ["page-app", join("rk", "pa_", body(24))],
+  ])("finds a %s key inside underscore emphasis", (_, value) => {
+    expect(looksLikeCredential(`Use _${value}_ to post it.`)).toBe(true);
   });
 
   it.each([

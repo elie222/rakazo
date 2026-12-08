@@ -237,9 +237,11 @@ export async function botTemplateSharing(
   botId: string,
 ): Promise<BotTemplateSharing> {
   return prisma.$transaction(async (tx) => {
+    // Held while the owner is checked and the requests are read, so a bot handed to someone else
+    // waits, and its former owner never reads the new owner's request.
+    await tx.$executeRaw`SELECT id FROM bots WHERE id = ${botId} FOR SHARE`;
     // Allow archived bots so their owner can still see sharing state and take a listing down.
     const draft = await botTemplateDraft(tx, actor, botId, { archived: true });
-    // Look up by botId inside the same transaction so a former owner cannot see a new owner's submission.
     const rows = await tx.botTemplateShare.findMany({
       where: { botId },
       orderBy: { createdAt: "desc" },
@@ -335,6 +337,19 @@ export async function unshareBotTemplate(prisma: PrismaClient, actor: Actor, bot
     await tx.botTemplateShare.deleteMany({ where: { botId } });
   });
   return { ok: true as const };
+}
+
+/**
+ * Whether any of these bots has a request or a listing. Archiving, restoring or deleting such a
+ * bot hides, brings back or removes its listing, so open template lists are told to read again.
+ */
+export async function anySharedAsTemplate(prisma: PrismaClient, botIds: string[]) {
+  if (botIds.length === 0) return false;
+  const share = await prisma.botTemplateShare.findFirst({
+    where: { botId: { in: botIds } },
+    select: { id: true },
+  });
+  return share !== null;
 }
 
 const LIST_SHARES_PAGE_SIZE = 200;

@@ -3,6 +3,7 @@ import { RPCHandler } from "@orpc/server/fetch";
 import { screenLeaseIdForRun } from "@rakazo/adapters";
 import type { Actor, Bot } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
+import { deploymentModelChangesScope } from "@rakazo/db";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { RouterDeps } from "../router.js";
 import { botIntroPrompt } from "../router.js";
@@ -167,7 +168,11 @@ describe("bot intro run", () => {
 });
 
 describe("group restore with archived bots", () => {
-  function fixture(archivedBots: Array<{ id: string; computerId: string | null }>, inUse = 0) {
+  function fixture(
+    archivedBots: Array<{ id: string; computerId: string | null }>,
+    inUse = 0,
+    shared = false,
+  ) {
     const bot = { update: vi.fn(async () => ({})) };
     const chatGroup = { update: vi.fn(async () => ({})) };
     const tx = {
@@ -191,10 +196,16 @@ describe("group restore with archived bots", () => {
         findMany: vi.fn(async () => archivedBots.map(({ id }) => ({ botId: id }))),
       },
       routine,
+      botTemplateShare: { findFirst: vi.fn(async () => (shared ? { id: "share-1" } : null)) },
       $transaction: vi.fn(async (callback: (client: unknown) => Promise<unknown>) => callback(tx)),
     };
+    const publishSpaceChange = vi.fn();
     const handler = new RPCHandler(
-      createRouter({ prisma, env: { sandboxProvider: "fake" } } as unknown as RouterDeps),
+      createRouter({
+        prisma,
+        events: { publishSpaceChange },
+        env: { sandboxProvider: "fake" },
+      } as unknown as RouterDeps),
       {
         // As the app does, so a domain error answers with its own status.
         clientInterceptors: [onError((error, { path }) => handleRpcError(error, path))],
@@ -220,7 +231,7 @@ describe("group restore with archived bots", () => {
           },
         },
       );
-    return { tx, routine, call };
+    return { tx, routine, call, publishSpaceChange };
   }
 
   it("brings the group's archived bots back before the group, so it can be opened again", async () => {
@@ -259,6 +270,22 @@ describe("group restore with archived bots", () => {
     expect(response.status).toBe(400);
     expect(tx.bot.update).not.toHaveBeenCalled();
     expect(tx.chatGroup.update).not.toHaveBeenCalled();
+  });
+
+  it("tells open template lists to read again only when a bot that came back is shared", async () => {
+    const unshared = fixture([{ id: "bot-a", computerId: null }]);
+    expect((await unshared.call()).status).toBe(200);
+    expect(unshared.publishSpaceChange).not.toHaveBeenCalledWith(
+      deploymentModelChangesScope,
+      "botTemplates",
+    );
+
+    const shared = fixture([{ id: "bot-a", computerId: null }], 0, true);
+    expect((await shared.call()).status).toBe(200);
+    expect(shared.publishSpaceChange).toHaveBeenCalledWith(
+      deploymentModelChangesScope,
+      "botTemplates",
+    );
   });
 });
 
@@ -843,6 +870,7 @@ describe("shared space bot permissions", () => {
     const prisma = {
       bot: { findFirst: vi.fn(async () => bot) },
       spaceMember: { findUnique: vi.fn(async () => ({ role })) },
+      botTemplateShare: { findFirst: vi.fn(async () => null) },
     };
     const secrets = { put: vi.fn() };
     const deps = {

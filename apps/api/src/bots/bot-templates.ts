@@ -20,7 +20,6 @@ import {
   botTemplateApps,
   buildSkillMd,
   findBotTemplate,
-  renameRoutineSkillMentions,
   renameSkillMd,
 } from "@rakazo/core";
 import { availableInSpace, Prisma, runAsSystemInTransaction } from "@rakazo/db";
@@ -207,19 +206,9 @@ export async function createBotFromTemplate<PreparedKey>(
       }
       built.plan.skills = built.plan.skills.filter((skill) => !reused.has(skill.id));
       request.selection.skills = built.plan.skills.map((skill) => skill.id);
-      if (reused.size > 0) {
-        built.plan.instructions = built.plan.instructions.map((item) => ({
-          ...item,
-          content: renameRoutineSkillMentions(item.content, reused),
-        }));
-      }
-      for (const [id, routine] of built.routineInputs) {
-        built.routineInputs.set(id, {
-          ...routine,
-          prompt: renameRoutineSkillMentions(routine.prompt, reused),
-        });
-      }
-      return built;
+      // Renamed in the write, in one pass with every other name, so `@garden tools` is never
+      // read as a reused `@garden`.
+      return { ...built, reusedSkills: reused };
     },
     // An archived bot no longer counts as the template's bot: its record makes way for the new
     // one, in the same transaction, so a failed create leaves the archived bot's record in place.

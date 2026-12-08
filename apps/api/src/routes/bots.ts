@@ -57,6 +57,7 @@ import {
   botProfileLabelsChanged,
   commitBotUpdate,
   conversationModeOf,
+  deploymentModelChangesScope,
   IsolationError,
   isRecordNotFound,
   recordSecurityEvent,
@@ -76,6 +77,7 @@ import {
 import { deleteAgentSecret, listAgentSecrets, putAgentSecret } from "../bots/agent-secrets.js";
 import { validateBotModelUpdate } from "../bots/bot-model-update.js";
 import { loadBotForRemoval, memberComputersOnModeSwitch } from "../bots/bot-removal.js";
+import { anySharedAsTemplate } from "../bots/bot-template-shares.js";
 import { botIntroPrompt } from "../bots/hidden-turns.prompt.js";
 import {
   botEmailAddress,
@@ -345,6 +347,11 @@ export async function enqueueBotIntroRun(deps: RouterDeps, actor: Actor, bot: Bo
 export function botsRoutes(ctx: RouterContext) {
   const { deps, repos, botModelValidation, removeBot, agentImportServices, groupRepos, authed } =
     ctx;
+  // Archiving, restoring or deleting a shared bot hides, brings back or removes its listing in
+  // Bot templates for everyone on this server, so open lists read again.
+  const templateListingChanged = async (shared: boolean) => {
+    if (shared) await deps.events.publishSpaceChange?.(deploymentModelChangesScope, "botTemplates");
+  };
   return {
     bots: {
       list: authed.bots.list.handler(async ({ context }) => repos.listBots(context.actor)),
@@ -601,18 +608,23 @@ export function botsRoutes(ctx: RouterContext) {
           computerContext(context.actor, bot.id, "archive"),
           { actor: context.actor },
         );
+        await templateListingChanged(await anySharedAsTemplate(deps.prisma, [bot.id]));
         return { ok: true as const };
       }),
       restore: authed.bots.restore.handler(async ({ context, input }) => {
         const bot = await repos.getBot(context.actor, input.botId, { includeArchived: true });
         await assertCanChangeBot(deps.prisma, context.actor, bot);
         await restoreBotAndRoutines(deps, context.actor, bot);
+        await templateListingChanged(await anySharedAsTemplate(deps.prisma, [bot.id]));
         return { ok: true as const };
       }),
       remove: authed.bots.remove.handler(async ({ context, input }) => {
+        // Read first: the bot's requests are deleted with it.
+        const shared = await anySharedAsTemplate(deps.prisma, [input.botId]);
         const result = await removeBot(context.actor, input.botId, {
           deleteMemories: input.deleteMemories,
         });
+        await templateListingChanged(shared);
         return { ok: true as const, ...result };
       }),
       removePreview: authed.bots.removePreview.handler(async ({ context, input }) => {
@@ -801,11 +813,9 @@ export function botsRoutes(ctx: RouterContext) {
           where: { groupId: input.groupId, group: { spaceId: context.actor.spaceId } },
           select: { botId: true },
         });
-        await resumeRoutinesAfterRestore(
-          deps,
-          context.actor.userId,
-          members.map((member) => member.botId),
-        );
+        const botIds = members.map((member) => member.botId);
+        await resumeRoutinesAfterRestore(deps, context.actor.userId, botIds);
+        await templateListingChanged(await anySharedAsTemplate(deps.prisma, botIds));
         return { ok: true as const };
       }),
       remove: authed.groups.remove.handler(async ({ context, input }) => {

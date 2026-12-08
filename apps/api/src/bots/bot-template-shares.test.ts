@@ -126,6 +126,24 @@ it("lets the current bot owner view and withdraw a share submitted by a previous
   expect(withdrawn).toHaveBeenCalledWith({ where: { botId: "bot-1" } });
 });
 
+it("holds the bot while it checks the owner and reads the requests, so a handover waits", async () => {
+  const order: string[] = [];
+  const { db, tx } = fakeDb("Write calm digests.");
+  tx.$executeRaw.mockImplementation(async () => order.push("hold bot"));
+  tx.bot.findFirst = async () => {
+    order.push("check owner");
+    return bot("Write calm digests.");
+  };
+  tx.botTemplateShare.findMany.mockImplementation(async () => {
+    order.push("read requests");
+    return [];
+  });
+
+  await botTemplateSharing(db, actor, "bot-1");
+
+  expect(order).toEqual(["hold bot", "check owner", "read requests"]);
+});
+
 it("lets the owner stop sharing an archived bot", async () => {
   const withdrawn = vi.fn(async () => ({ count: 1 }));
   const db = {

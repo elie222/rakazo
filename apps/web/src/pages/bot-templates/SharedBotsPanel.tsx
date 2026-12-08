@@ -25,9 +25,11 @@ import {
 } from "@rakazo/ui-web";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import type { FormEvent } from "react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ErrorNotice } from "../../components/ErrorNotice";
+import { followStream } from "../../lib/query/follow-stream";
 import { useSave, useSpaceQueries } from "../../lib/query/query";
+import { spaceChanged } from "../../lib/query/space-changes";
 import { errorDetails, errorText } from "../../lib/query/user-error";
 
 /** Verbatim plain text for admin review so raw HTML, links, and images cannot hide or phone out. */
@@ -97,6 +99,18 @@ export function SharedBotsPanel() {
       getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
     }),
   );
+  // This page opens outside the shell, whose stream reads these again for the rest of the app.
+  const subscribe = queries.notifications.subscribe.call;
+  useEffect(
+    () =>
+      followStream(
+        (signal) => subscribe(undefined, { signal }),
+        (frame) => {
+          if (frame.type === "botTemplates") void spaceChanged("botTemplates");
+        },
+      ),
+    [subscribe],
+  );
   const review = useSave({
     save: (input: ReviewBotTemplateShare, rpc) => rpc.bots.reviewTemplateShare(input),
     stale: [queries.bots.templateShares.key(), queries.bots.templates.key()],
@@ -121,6 +135,19 @@ export function SharedBotsPanel() {
   }
 
   const list = shares.data?.pages.flatMap((page) => page.items) ?? [];
+  const loadError = shares.isError ? (
+    <ErrorNotice error={errorDetails(shares.error, t`Couldn't load shared bots`)}>
+      <Button
+        variant="outline"
+        size="sm"
+        onClick={() =>
+          void (shares.isFetchNextPageError ? shares.fetchNextPage() : shares.refetch())
+        }
+      >
+        <Trans>Retry</Trans>
+      </Button>
+    </ErrorNotice>
+  ) : null;
 
   return (
     <div data-testid="bot-template-shares" className="space-y-6">
@@ -142,12 +169,8 @@ export function SharedBotsPanel() {
         <div className="grid place-items-center py-10">
           <Spinner className="size-5 text-muted-foreground" aria-label={t`Loading…`} />
         </div>
-      ) : shares.isError ? (
-        <ErrorNotice error={errorDetails(shares.error, t`Couldn't load shared bots`)}>
-          <Button variant="outline" size="sm" onClick={() => void shares.refetch()}>
-            <Trans>Retry</Trans>
-          </Button>
-        </ErrorNotice>
+      ) : shares.isError && list.length === 0 ? (
+        loadError
       ) : list.length === 0 ? (
         <p className="text-body text-muted-foreground">
           <Trans>No shared bots</Trans>
@@ -221,7 +244,10 @@ export function SharedBotsPanel() {
           ))}
         </ul>
       )}
-      {shares.hasNextPage ? (
+      {shares.isError && list.length > 0 ? (
+        // A later read failed (Load more, or reading the list again): the requests above stay.
+        loadError
+      ) : shares.hasNextPage ? (
         <div className="flex justify-center">
           <Button
             variant="outline"
