@@ -72,7 +72,9 @@ describe("request_secret parameters", () => {
   ])("requires the $type credential metadata in the model-facing schema", ({ type, details }) => {
     const args = { label: "Credential", purpose: "api_key", credential: sampleCredential };
     const auth = { type, ...details };
-    const schema = parametersFor(toolNamed("request_secret"));
+    const schema: Record<string, unknown> = JSON.parse(
+      JSON.stringify(parametersFor(toolNamed("request_secret"))),
+    );
     expect(() =>
       parseConnectorToolArgs(schema, {
         ...args,
