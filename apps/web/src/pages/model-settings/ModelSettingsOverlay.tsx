@@ -45,6 +45,7 @@ import { ProviderPage } from "./provider-page";
 import { ConnectionNameField, ProvidersSection } from "./providers-section";
 import type { ConnectableProvider } from "./role-model-picker";
 import { SpaceBotsModelButton } from "./space-bots-model";
+import { SubscriptionAllowance } from "./subscription-allowance";
 import { useModelSettings } from "./use-model-settings";
 
 /** A connection's page, or a model's, with where its Back returns. */
@@ -151,6 +152,11 @@ export function ModelSettingsOverlay({
   // The approval model only judges actions in Auto, so it shows only then. A Space may
   // inherit Approvals from the account, so its page asks for whichever copy applies there.
   const queries = useSpaceQueries();
+  const { data: planLimits = [] } = useQuery({
+    ...queries.usage.limits.queryOptions(),
+    staleTime: 60_000,
+    enabled: scope === "account",
+  });
   const approvalMode = useQuery(
     queries.autoReview.get.queryOptions({ input: scope === "account" ? { scope } : {} }),
   ).data?.mode;
@@ -452,6 +458,7 @@ export function ModelSettingsOverlay({
           {scope === "space" || firstConnection ? null : (
             <ProvidersSection
               credentials={credentials}
+              planLimits={planLimits}
               providers={allProviders}
               name={connectionName}
               disabled={busy}
@@ -510,6 +517,10 @@ export function ModelSettingsOverlay({
   useEffect(() => {
     if (modelRemoved && page) setPage({ kind: "provider", credentialId: page.credentialId });
   }, [modelRemoved, page]);
+  const pageAllowance =
+    pageCredential && !pageCredential.reconnectRequired
+      ? planLimits.find((entry) => entry.credentialId === pageCredential.id)
+      : undefined;
   const body =
     page && pageCredential ? (
       <div ref={pageRef}>
@@ -517,6 +528,7 @@ export function ModelSettingsOverlay({
           <ProviderPage
             title={connected ? selectedConnectionName : connectionName(pageCredential)}
             connection={connectionPanel}
+            allowance={pageAllowance ? <SubscriptionAllowance plan={pageAllowance} /> : null}
             footer={connectionFooter}
             models={providerModels(pageCredential)}
             onBack={() => setPage(null)}

@@ -211,25 +211,27 @@ export default function Account() {
     />
   ) : null;
   const period = { session: t`Session`, week: t`Weekly`, month: t`Monthly` };
-  const planGroups = plans.map((plan) => (
-    <SettingsGroup
-      key={plan.credentialId}
-      label={plan.label === plan.name ? plan.name : `${plan.name} · ${plan.label}`}
-    >
-      {plan.windows.map((window) => {
-        const reset = formatTimeUntil(window.resetsAt, dateLocaleForUi(locale));
-        return (
-          <SettingsRow
-            key={window.period}
-            accessible
-            title={period[window.period]}
-            detail={reset ? t`Resets in ${ph({ reset })}` : undefined}
-            value={t`${ph({ used: Math.round(window.usedPercent) })}% used`}
-          />
-        );
-      })}
-    </SettingsGroup>
-  ));
+  const planGroups = plans
+    .filter((plan) => plan.windows.length > 0)
+    .map((plan) => (
+      <SettingsGroup
+        key={plan.credentialId}
+        label={plan.label === plan.name ? plan.name : `${plan.name} · ${plan.label}`}
+      >
+        {plan.windows.map((window) => {
+          const reset = formatTimeUntil(window.resetsAt, dateLocaleForUi(locale));
+          return (
+            <SettingsRow
+              key={window.period}
+              accessible
+              title={period[window.period]}
+              detail={reset ? t`Resets in ${ph({ reset })}` : undefined}
+              value={t`${ph({ used: Math.round(window.usedPercent) })}% used`}
+            />
+          );
+        })}
+      </SettingsGroup>
+    ));
   const usageModels = usage?.models?.length ? (
     <SettingsGroup>
       {usage.models.map((row) => (

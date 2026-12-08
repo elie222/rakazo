@@ -1,10 +1,12 @@
 import type { MenuAction } from "@expo/ui/community/menu";
+import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
-import type { ModelCatalogEntry, ModelCredential } from "@rakazo/contracts";
+import type { ModelCatalogEntry, ModelCredential, PlanLimits } from "@rakazo/contracts";
 import {
   canonicalPiProviderId,
   MAX_MODEL_CONNECTION_LABEL,
   modelConnectionNames,
+  planRemainingPercent,
 } from "@rakazo/contracts";
 import { localizeModelEntry } from "@rakazo/i18n/model-provider";
 import { Alert, Platform } from "react-native";
@@ -16,6 +18,7 @@ import { RowMenu } from "./model-role-settings";
 export function ModelProviders({
   catalog,
   credentials,
+  planLimits,
   onManage,
   onAdd,
   onRename,
@@ -23,6 +26,7 @@ export function ModelProviders({
 }: {
   catalog: ModelCatalogEntry[];
   credentials: ModelCredential[];
+  planLimits?: readonly PlanLimits[];
   onManage: (credential: ModelCredential) => void;
   onAdd: () => void;
   onRename: (credential: ModelCredential, label: string) => void;
@@ -30,6 +34,9 @@ export function ModelProviders({
 }) {
   const { t } = useLingui();
   const confirmModelDisconnect = useConfirmModelDisconnect();
+  const remainingByCredential = new Map(
+    (planLimits ?? []).map((plan) => [plan.credentialId, planRemainingPercent(plan)]),
+  );
   const catalogEntry = (credential: ModelCredential) =>
     catalog.find(
       (entry) =>
@@ -42,9 +49,14 @@ export function ModelProviders({
         localizeModelEntry(entry ?? { provider: credential.provider }),
         credential,
       );
+      const remaining = credential.reconnectRequired
+        ? null
+        : (remainingByCredential.get(credential.id) ?? null);
       return {
         credential,
         name,
+        value:
+          remaining !== null ? t`${ph({ remaining: Math.round(remaining) })}% left` : undefined,
         detail: credential.reconnectRequired
           ? t`Sign in again`
           : name.startsWith(provider)
@@ -80,7 +92,7 @@ export function ModelProviders({
 
   return (
     <SettingsGroup accessibilityLabel={t`Providers`} label={t`Providers`}>
-      {rows.map(({ credential, name, detail }) => {
+      {rows.map(({ credential, name, detail, value }) => {
         const actions: MenuAction[] = [
           ...(Platform.OS === "ios" ? [{ id: "rename", title: t`Rename` }] : []),
           ...(credential.authKind !== "oauth"
@@ -101,6 +113,7 @@ export function ModelProviders({
               accessibilityRole="button"
               title={name}
               detail={detail}
+              value={value}
               chevron="right"
               onPress={() => onManage(credential)}
               accessibilityActions={actions.map((action) => ({

@@ -858,3 +858,96 @@ test("a pasted-code sign-in opens its page from a click and then takes the code"
   await expect(next).toBeDisabled();
   await captureScreenshot(page, testInfo, "onboarding-paste-code-sign-in");
 });
+
+test("shows remaining subscription allowance and reset times in Settings → Models", async ({
+  page,
+}, testInfo) => {
+  const stamp = Date.now();
+  await signup(page, `allowance-${stamp}@rakazo.test`, "password12", "Allowance Preview");
+  await completeOnboarding(page);
+  const inTwoHours = new Date(Date.now() + 2 * 60 * 60_000 + 30 * 60_000).toISOString();
+  const inThreeDays = new Date(Date.now() + 3 * 24 * 60 * 60_000).toISOString();
+  await page.route("**/rpc/models/credentials", (route) =>
+    route.fulfill({
+      json: {
+        json: [
+          {
+            id: "cred-codex",
+            provider: "openai-codex",
+            label: "work@example.com",
+            hasKey: true,
+            isDefault: true,
+            authKind: "oauth",
+          },
+          {
+            id: "cred-claude",
+            provider: "anthropic",
+            label: "me@example.com",
+            hasKey: true,
+            isDefault: false,
+            authKind: "oauth",
+          },
+          {
+            id: "cred-api-key",
+            provider: "anthropic",
+            label: "Anthropic",
+            hasKey: true,
+            isDefault: false,
+            authKind: "api_key",
+          },
+        ],
+      },
+    }),
+  );
+  let refreshed = false;
+  await page.route("**/rpc/usage/limits", (route) => {
+    const body = route.request().postDataJSON() as { json?: { refresh?: boolean } } | null;
+    if (body?.json?.refresh) refreshed = true;
+    return route.fulfill({
+      json: {
+        json: [
+          {
+            credentialId: "cred-codex",
+            name: "ChatGPT",
+            label: "work@example.com",
+            status: refreshed ? "stale" : "ok",
+            fetchedAt: new Date().toISOString(),
+            windows: [
+              { period: "session", usedPercent: refreshed ? 40 : 25, resetsAt: inTwoHours },
+              { period: "week", usedPercent: 64, resetsAt: inThreeDays },
+            ],
+          },
+          {
+            credentialId: "cred-claude",
+            name: "Claude",
+            label: "me@example.com",
+            status: "ok",
+            fetchedAt: new Date().toISOString(),
+            windows: [{ period: "session", usedPercent: 42, resetsAt: inTwoHours }],
+          },
+        ],
+      },
+    });
+  });
+
+  await openUserSettings(page, "models");
+  await expect(page.getByTestId("model-provider-cred-codex")).toContainText("36% left");
+  await expect(page.getByTestId("model-provider-cred-claude")).toContainText("58% left");
+  await expect(
+    page.getByTestId("model-provider-cred-api-key").getByTestId("provider-row-allowance"),
+  ).toHaveCount(0);
+  await page.getByTestId("model-providers").scrollIntoViewIfNeeded();
+  await captureScreenshot(page, testInfo, "model-settings-subscription-allowances");
+
+  await page.getByTestId("model-provider-cred-codex").getByRole("button").click();
+  const allowance = page.getByTestId("subscription-allowance");
+  await expect(allowance).toBeVisible();
+  await expect(allowance).toContainText("75% left");
+  await expect(allowance).toContainText("36% left");
+  await expect(allowance).toContainText("Resets in");
+  await captureScreenshot(page, testInfo, "model-provider-subscription-allowance");
+
+  await allowance.getByRole("button", { name: "Refresh allowance" }).click();
+  await expect(allowance).toContainText("60% left");
+  await expect(allowance.getByTestId("subscription-allowance-stale")).toBeVisible();
+});

@@ -144,13 +144,14 @@ export function contentRoutes(ctx: RouterContext) {
           createdAt: row.createdAt.toISOString(),
         }));
       }),
-      limits: authed.usage.limits.handler(({ context }) =>
+      limits: authed.usage.limits.handler(({ context, input }) =>
         readMemberPlanLimits(
           deps.prisma,
           deps.secrets,
           context.actor.userId,
           deps.planLimits ?? planLimitsReader,
           (secretId, provider) => refreshExpiredCredential(context.actor, secretId, provider),
+          input?.refresh ? { refresh: true } : undefined,
         ),
       ),
       summary: authed.usage.summary.handler(async ({ context }) => {

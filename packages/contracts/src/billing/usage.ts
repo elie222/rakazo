@@ -125,24 +125,72 @@ export const PlanLimitWindowSchema = z.object({
   resetsAt: z.string().nullable(),
 });
 export type PlanLimitWindow = z.infer<typeof PlanLimitWindowSchema>;
+
+/** Freshness of a provider subscription allowance reading. */
+const PlanLimitsStatusSchema = z.enum(["ok", "stale", "unavailable"]);
+export type PlanLimitsStatus = z.infer<typeof PlanLimitsStatusSchema>;
+
 /** A subscription connection's allowances, as its provider last reported them. */
-export const PlanLimitsSchema = z.object({
-  credentialId: z.string(),
-  /** The subscription's name. */
-  name: z.string(),
-  /** The connection's own name, which tells two sign-ins to one subscription apart. */
-  label: z.string(),
-  windows: z.array(PlanLimitWindowSchema).min(1),
-});
+export const PlanLimitsSchema = z
+  .object({
+    credentialId: z.string(),
+    /** The subscription's name. */
+    name: z.string(),
+    /** The connection's own name, which tells two sign-ins to one subscription apart. */
+    label: z.string(),
+    /** Freshness of the reading; omitted by older servers means "ok". */
+    status: PlanLimitsStatusSchema.optional(),
+    /** ISO timestamp of the last successful provider read, if any. */
+    fetchedAt: z.string().nullable().optional(),
+    windows: z.array(PlanLimitWindowSchema),
+  })
+  .refine((plan) => plan.windows.length > 0 || plan.status === "unavailable", {
+    message: "Available plan limits must include at least one window",
+  });
 export type PlanLimits = z.infer<typeof PlanLimitsSchema>;
+
+export const PlanLimitsInputSchema = z.object({ refresh: z.boolean().optional() }).optional();
+
+/** Remaining percentage of one allowance window, clamped to 0..100. */
+export function planWindowRemainingPercent(window: Pick<PlanLimitWindow, "usedPercent">): number {
+  return Math.min(100, Math.max(0, 100 - window.usedPercent));
+}
+
+/**
+ * Remaining percentage of one subscription's tightest allowance window, or null when no
+ * trustworthy window is available.
+ */
+export function planRemainingPercent(plan: Pick<PlanLimits, "windows">): number | null {
+  if (!plan.windows.length) return null;
+  return Math.min(...plan.windows.map((window) => planWindowRemainingPercent(window)));
+}
+
+/** Earliest future reset time across a subscription's windows, or null when none is known. */
+export function planNextResetAt(
+  plan: Pick<PlanLimits, "windows">,
+  now = Date.now(),
+): string | null {
+  let earliestMs = Number.POSITIVE_INFINITY;
+  let earliestIso: string | null = null;
+  for (const window of plan.windows) {
+    if (!window.resetsAt) continue;
+    const ms = Date.parse(window.resetsAt);
+    if (Number.isFinite(ms) && ms > now && ms < earliestMs) {
+      earliestMs = ms;
+      earliestIso = window.resetsAt;
+    }
+  }
+  return earliestIso;
+}
 
 /**
  * How used the subscription with the most room is. Each one is only as open as its fullest
  * allowance, so a nearly spent session on one plan does not read as the member being out.
  */
 export function planUsagePercent(plans: readonly PlanLimits[]): number | null {
-  if (!plans.length) return null;
+  const readable = plans.filter((plan) => plan.windows.length > 0);
+  if (!readable.length) return null;
   return Math.min(
-    ...plans.map((plan) => Math.max(...plan.windows.map((window) => window.usedPercent))),
+    ...readable.map((plan) => Math.max(...plan.windows.map((window) => window.usedPercent))),
   );
 }

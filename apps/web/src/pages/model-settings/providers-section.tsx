@@ -1,6 +1,7 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import { useListSearch } from "@rakazo/chat-ui/hooks";
-import { MAX_MODEL_CONNECTION_LABEL } from "@rakazo/contracts";
+import type { PlanLimits } from "@rakazo/contracts";
+import { MAX_MODEL_CONNECTION_LABEL, planRemainingPercent } from "@rakazo/contracts";
 import {
   Button,
   Command,
@@ -25,6 +26,7 @@ import type { ConnectableProvider } from "./role-model-picker";
 /** Every connection the member has, with the way to add another, even for a connected provider. */
 export function ProvidersSection({
   credentials,
+  planLimits,
   providers,
   name: nameOf,
   disabled,
@@ -33,6 +35,7 @@ export function ProvidersSection({
   panel,
 }: {
   credentials: ModelCredential[];
+  planLimits?: readonly PlanLimits[];
   /** Every provider that can be connected, connected ones included. */
   providers: ConnectableProvider[];
   /** A connection's name, such as "OpenAI" or "OpenAI (Work)". */
@@ -44,28 +47,47 @@ export function ProvidersSection({
   /** The form for a new connection, shown after the list. */
   panel?: ReactNode;
 }) {
+  const { t } = useLingui();
+  const remainingByCredential = new Map(
+    (planLimits ?? []).map((plan) => [plan.credentialId, planRemainingPercent(plan)]),
+  );
   return (
     <div className="mb-8" data-testid="model-providers">
       <SettingsGroup as="ul" title={<Trans>Providers</Trans>}>
         {[...credentials]
           // Saving a key reorders the account's connections; this list stays put.
           .sort((left, right) => nameOf(left).localeCompare(nameOf(right)))
-          .map((credential) => (
-            <li key={credential.id} data-testid={`model-provider-${credential.id}`}>
-              <SettingsListRow
-                disabled={disabled}
-                onClick={() => onOpen(credential)}
-                label={nameOf(credential)}
-                labelTestId="provider-row-name"
-              >
-                {credential.reconnectRequired ? (
-                  <span className="shrink-0 text-body-sm text-warning">
-                    <Trans>Sign in again</Trans>
-                  </span>
-                ) : null}
-              </SettingsListRow>
-            </li>
-          ))}
+          .map((credential) => {
+            const remaining = remainingByCredential.get(credential.id) ?? null;
+            const remainingRounded = remaining === null ? null : Math.round(remaining);
+            return (
+              <li key={credential.id} data-testid={`model-provider-${credential.id}`}>
+                <SettingsListRow
+                  disabled={disabled}
+                  onClick={() => onOpen(credential)}
+                  label={nameOf(credential)}
+                  labelTestId="provider-row-name"
+                >
+                  {credential.reconnectRequired ? (
+                    <span className="shrink-0 text-body-sm text-warning">
+                      <Trans>Sign in again</Trans>
+                    </span>
+                  ) : remainingRounded !== null ? (
+                    <span
+                      data-testid="provider-row-allowance"
+                      className={
+                        remainingRounded <= 10
+                          ? "shrink-0 text-body-sm tabular-nums text-warning"
+                          : "shrink-0 text-body-sm tabular-nums text-muted-foreground"
+                      }
+                    >
+                      {t`${remainingRounded}% left`}
+                    </span>
+                  ) : null}
+                </SettingsListRow>
+              </li>
+            );
+          })}
         <li>
           <AddProvider providers={providers} disabled={disabled} onPick={onAdd} />
         </li>

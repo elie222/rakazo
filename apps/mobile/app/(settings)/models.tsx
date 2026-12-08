@@ -1,4 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
+import type { PlanLimits } from "@rakazo/contracts";
 import {
   canonicalPiProviderId,
   compatibleEndpointPresets,
@@ -45,6 +46,7 @@ import { ACCOUNT_SETTINGS, settingsTarget } from "../../lib/query/settings-targe
 const noModels: MobileModel[] = [];
 const noCredentials: MobileModelCredential[] = [];
 const noBots: MobileBot[] = [];
+const noPlanLimits: PlanLimits[] = [];
 
 /**
  * The main and approval model lists; connecting a provider opens its own screen. Opened with a
@@ -77,6 +79,9 @@ export default function Models() {
     noBots;
   const mediaRead = rpcQuery("models/media", { scope: target.scope }, spaceId);
   const media = useQuery({ ...mediaRead, enabled: false }, queryClient).data ?? null;
+  const planLimits =
+    useQuery({ ...rpcQuery("usage/limits", undefined, spaceId), enabled: false }, queryClient)
+      .data ?? noPlanLimits;
   const [loadError, setLoadError] = useState<string | null>(null);
   const openedRef = useRef(false);
   const pickerRequestRef = useRef<string | null>(null);
@@ -114,6 +119,15 @@ export default function Models() {
               reuse,
             }),
           ),
+          // Without it only provider subscription allowance hints are missing.
+          ...(target.scope === "account"
+            ? [
+                bestEffort(
+                  "read provider subscription allowances",
+                  fetchFresh(queryClient, rpcQuery("usage/limits", undefined, spaceId), { reuse }),
+                ),
+              ]
+            : []),
         ]);
         setLoadError(null);
       } catch (err) {
@@ -362,6 +376,7 @@ export default function Models() {
               <ModelProviders
                 catalog={catalog}
                 credentials={credentials}
+                planLimits={planLimits}
                 onManage={manage}
                 onAdd={addProvider}
                 onRename={(credential, label) =>

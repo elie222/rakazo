@@ -1,7 +1,13 @@
 import { describe, expect, it } from "vitest";
 import type { BillingStatus } from "./billing.js";
 import { modelCreditsUsd } from "./billing.js";
-import { planUsagePercent } from "./usage.js";
+import {
+  PlanLimitsSchema,
+  planNextResetAt,
+  planRemainingPercent,
+  planUsagePercent,
+  planWindowRemainingPercent,
+} from "./usage.js";
 
 describe("modelCreditsUsd", () => {
   const status = (overrides: Partial<BillingStatus>) => overrides as BillingStatus;
@@ -38,7 +44,81 @@ describe("planUsagePercent", () => {
           label: "B",
           windows: [{ period: "session", usedPercent: 93, resetsAt: null }],
         },
+        {
+          credentialId: "c",
+          name: "C",
+          label: "C",
+          status: "unavailable",
+          fetchedAt: null,
+          windows: [],
+        },
       ]),
     ).toBe(64);
+    expect(
+      planUsagePercent([
+        {
+          credentialId: "c",
+          name: "C",
+          label: "C",
+          status: "unavailable",
+          fetchedAt: null,
+          windows: [],
+        },
+      ]),
+    ).toBeNull();
+  });
+});
+
+describe("remaining allowance helpers and schema", () => {
+  it("computes remaining percentages and tightest window", () => {
+    expect(planWindowRemainingPercent({ usedPercent: 42 })).toBe(58);
+    expect(planWindowRemainingPercent({ usedPercent: 100 })).toBe(0);
+    expect(
+      planRemainingPercent({
+        windows: [
+          { period: "session", usedPercent: 25, resetsAt: null },
+          { period: "week", usedPercent: 64, resetsAt: null },
+        ],
+      }),
+    ).toBe(36);
+    expect(planRemainingPercent({ windows: [] })).toBeNull();
+  });
+
+  it("picks the earliest future reset timestamp", () => {
+    const now = Date.parse("2026-11-10T12:00:00Z");
+    expect(
+      planNextResetAt(
+        {
+          windows: [
+            { period: "session", usedPercent: 40, resetsAt: "2026-11-10T11:00:00Z" },
+            { period: "week", usedPercent: 60, resetsAt: "2026-11-14T00:00:00Z" },
+            { period: "month", usedPercent: 10, resetsAt: "2026-11-11T00:00:00Z" },
+          ],
+        },
+        now,
+      ),
+    ).toBe("2026-11-11T00:00:00Z");
+  });
+
+  it("requires at least one window unless status is unavailable", () => {
+    expect(
+      PlanLimitsSchema.safeParse({
+        credentialId: "c1",
+        name: "Claude",
+        label: "Claude",
+        status: "unavailable",
+        fetchedAt: null,
+        windows: [],
+      }).success,
+    ).toBe(true);
+    expect(
+      PlanLimitsSchema.safeParse({
+        credentialId: "c1",
+        name: "Claude",
+        label: "Claude",
+        status: "ok",
+        windows: [],
+      }).success,
+    ).toBe(false);
   });
 });

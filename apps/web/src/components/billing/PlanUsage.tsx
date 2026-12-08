@@ -61,10 +61,11 @@ function WindowUsage({ window }: { window: PlanLimitWindow }) {
 export function PlanUsageRows() {
   const { t } = useLingui();
   const { plans, creditsUsd, media } = usePlanUsage();
+  const readablePlans = plans.filter((plan) => plan.windows.length > 0);
   const usd = useFormatUsd();
   return (
     <div className="divide-y divide-border">
-      {plans.map((plan) => (
+      {readablePlans.map((plan) => (
         <div key={plan.credentialId} data-testid="plan-limits" className="px-4 py-3">
           <div className="mb-2.5 flex items-baseline justify-between gap-3">
             <span className="text-body font-medium text-foreground">{plan.name}</span>
@@ -79,6 +80,9 @@ export function PlanUsageRows() {
               <WindowUsage key={window.period} window={window} />
             ))}
           </div>
+          {plan.status === "stale" ? (
+            <p className="mt-2.5 text-label text-muted-foreground">{t`Showing last reading`}</p>
+          ) : null}
         </div>
       ))}
       {creditsUsd !== null ? (
@@ -108,7 +112,8 @@ export function PlanUsageRows() {
 /** Settings > Usage; renders nothing for a member with no subscription or credits. */
 export function PlanUsage() {
   const { plans, creditsUsd, media } = usePlanUsage();
-  if (!plans.length && creditsUsd === null && !media) return null;
+  const hasReadablePlans = plans.some((plan) => plan.windows.length > 0);
+  if (!hasReadablePlans && creditsUsd === null && !media) return null;
   return (
     <SettingsGroup className="mb-3">
       <PlanUsageRows />

@@ -8,10 +8,11 @@ import { SettingsGroup, SettingsListRow } from "../../components/settings/Settin
 
 type ProviderModel = ConnectionModel;
 
-/** One connection: its own settings, then the models that have settings of their own. */
+/** One connection: its own settings, allowance, then the models that have settings of their own. */
 export function ProviderPage({
   title,
   connection,
+  allowance,
   footer,
   models,
   onBack,
@@ -20,6 +21,8 @@ export function ProviderPage({
   title: string;
   /** The connection's sign-in or key controls. */
   connection: ReactNode;
+  /** Provider-reported subscription allowance for eligible sign-ins. */
+  allowance?: ReactNode;
   /** Rename and disconnect, after everything else. */
   footer: ReactNode;
   models: ProviderModel[];
@@ -42,6 +45,7 @@ export function ProviderPage({
         <SettingsPageHeader title={title} onBack={onBack} />
       </div>
       {connection}
+      {allowance}
       {models.length ? (
         <section className="mt-8" data-testid="model-provider-models">
           <SectionHeading variant="heading" className="mb-2.5">

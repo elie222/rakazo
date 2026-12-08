@@ -1,153 +1,52 @@
 import type { OAuthCredential } from "@earendil-works/pi-ai";
 import type { SecretStore } from "@rakazo/adapter-kit";
-import type { PlanLimits, PlanLimitWindow } from "@rakazo/contracts";
-import { readBoundedJsonResponse } from "@rakazo/core";
+import type { PlanLimits, PlanLimitsStatus, PlanLimitWindow } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
-import { bestEffort } from "@rakazo/logging";
 import {
   modelProviderAllowed,
   modelProviderAllowlist,
 } from "../models/model-provider-allowlist.js";
+import { modelProviderDefinition, modelProviders } from "../models/model-provider-registry.js";
 import { parseModelSecret } from "../models/model-secret.js";
-import {
-  ANTHROPIC_OAUTH_PROVIDER,
-  CHATGPT_OAUTH_PROVIDER,
-  oauthCredentialAccountId,
-} from "../runtime/pi/models/pi-oauth.js";
 
-const MAX_BYTES = 64 * 1024;
-const TIMEOUT_MS = 10_000;
-/** A fresh reading is reused this long, and a failure is not retried sooner. */
+export {
+  type PlanLimitsProvider,
+  parseChatGptPlanLimits,
+  parseClaudePlanLimits,
+} from "./plan-limits-providers.js";
+
+/** A fresh reading is reused this long, and a failure or explicit refresh is not retried sooner. */
 const FRESH_MS = 60_000;
 const FAILURE_RETRY_MS = 15_000;
 /** Older readings are dropped rather than shown as current. */
 const STALE_MS = 30 * 60_000;
 const MAX_ENTRIES = 512;
 
-type Reader = {
-  /** The subscription's own name, which is what people know their plan by. */
-  name: string;
-  read: (credential: OAuthCredential, fetchImpl: typeof fetch) => Promise<PlanLimitWindow[]>;
+export const PLAN_LIMIT_PROVIDERS = Object.keys(modelProviders).filter((id) =>
+  Boolean(modelProviderDefinition(id)?.planLimits),
+);
+
+type PlanLimitsReading = {
+  status: PlanLimitsStatus;
+  fetchedAt: string | null;
+  windows: PlanLimitWindow[];
 };
 
-function record(value: unknown): Record<string, unknown> {
-  if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("schema");
-  return value as Record<string, unknown>;
-}
-
-function percent(value: unknown): number {
-  if (typeof value !== "number" || !Number.isFinite(value)) throw new Error("schema");
-  return Math.min(100, Math.max(0, value));
-}
-
-/** Seconds since the epoch or an ISO string; anything else is unknown. */
-function resetTime(value: unknown): string | null {
-  const ms =
-    typeof value === "number" ? value * 1000 : typeof value === "string" ? Date.parse(value) : NaN;
-  return Number.isFinite(ms) && ms > 0 ? new Date(ms).toISOString() : null;
-}
-
-function periodFor(seconds: unknown): PlanLimitWindow["period"] | null {
-  if (typeof seconds !== "number" || seconds <= 0) return null;
-  if (seconds <= 86_400) return "session";
-  if (seconds <= 8 * 86_400) return "week";
-  return "month";
-}
-
-async function getJson(
-  fetchImpl: typeof fetch,
-  url: string,
-  headers: Record<string, string>,
-): Promise<unknown> {
-  const signal = AbortSignal.timeout(TIMEOUT_MS);
-  const response = await fetchImpl(url, {
-    headers: { ...headers, accept: "application/json" },
-    redirect: "error",
-    signal,
-  });
-  if (!response.ok) {
-    await bestEffort("cancel unread response body", response.body?.cancel());
-    throw new Error(`http ${response.status}`);
-  }
-  return readBoundedJsonResponse(response, MAX_BYTES, signal);
-}
-
-/** Session and weekly windows; per-model weekly limits do not gate the shared allowance. */
-export function parseClaudePlanLimits(payload: unknown): PlanLimitWindow[] {
-  const body = record(payload);
-  const windows: PlanLimitWindow[] = [];
-  for (const [key, period] of [
-    ["five_hour", "session"],
-    ["seven_day", "week"],
-  ] as const) {
-    if (body[key] == null) continue;
-    const window = record(body[key]);
-    windows.push({
-      period,
-      usedPercent: percent(window.utilization),
-      resetsAt: resetTime(window.resets_at),
-    });
-  }
-  return windows;
-}
-
-/** The account's primary and secondary windows, named by their length. */
-export function parseChatGptPlanLimits(payload: unknown): PlanLimitWindow[] {
-  const limits = record(record(payload).rate_limit);
-  const windows: PlanLimitWindow[] = [];
-  for (const key of ["primary_window", "secondary_window"]) {
-    if (limits[key] == null) continue;
-    const window = record(limits[key]);
-    const period = periodFor(window.limit_window_seconds);
-    if (!period) continue;
-    windows.push({
-      period,
-      usedPercent: percent(window.used_percent),
-      resetsAt: resetTime(window.reset_at),
-    });
-  }
-  return windows;
-}
-
-const READERS: Record<string, Reader> = {
-  [ANTHROPIC_OAUTH_PROVIDER]: {
-    name: "Claude",
-    read: async (credential, fetchImpl) =>
-      parseClaudePlanLimits(
-        await getJson(fetchImpl, "https://api.anthropic.com/api/oauth/usage", {
-          authorization: `Bearer ${credential.access}`,
-          "anthropic-beta": "oauth-2025-04-20",
-        }),
-      ),
-  },
-  [CHATGPT_OAUTH_PROVIDER]: {
-    name: "ChatGPT",
-    read: async (credential, fetchImpl) => {
-      const accountId = oauthCredentialAccountId(credential);
-      if (!accountId) throw new Error("account");
-      return parseChatGptPlanLimits(
-        await getJson(fetchImpl, "https://chatgpt.com/backend-api/wham/usage", {
-          authorization: `Bearer ${credential.access}`,
-          "chatgpt-account-id": accountId,
-          originator: "rakazo",
-        }),
-      );
-    },
-  },
+type Entry = {
+  windows: PlanLimitWindow[];
+  readAt: number;
+  retryAt: number;
+  refreshAt: number;
 };
-
-export const PLAN_LIMIT_PROVIDERS = Object.keys(READERS);
-
-type Entry = { windows: PlanLimitWindow[]; readAt: number; retryAt: number };
 
 /**
  * Reads subscription allowances with the member's own sign-in. Readings are cached per
  * connection so opening a menu never fans out to providers, and a failed read keeps
- * showing the last good one for a while instead of nothing.
+ * showing the last good one as stale for a while before reporting unavailable.
  */
 export class PlanLimitsReader {
   private readonly cache = new Map<string, Entry>();
-  private readonly pending = new Map<string, Promise<PlanLimitWindow[] | null>>();
+  private readonly pending = new Map<string, Promise<PlanLimitsReading>>();
 
   constructor(
     private readonly fetchImpl: typeof fetch = fetch,
@@ -159,29 +58,84 @@ export class PlanLimitsReader {
     key: string,
     provider: string,
     credential: OAuthCredential | null,
+    opts?: { refresh?: boolean },
   ): Promise<PlanLimitWindow[] | null> {
-    const reader = READERS[provider];
+    const reading = await this.readSnapshot(key, provider, credential, opts);
+    return reading && reading.windows.length ? reading.windows : null;
+  }
+
+  /**
+   * Freshness-aware reading for an eligible provider, or null when the provider declares no
+   * subscription allowance reader.
+   */
+  async readSnapshot(
+    key: string,
+    provider: string,
+    credential: OAuthCredential | null,
+    opts?: { refresh?: boolean },
+  ): Promise<PlanLimitsReading | null> {
+    const reader = modelProviderDefinition(provider)?.planLimits;
     if (!reader) return null;
     const now = this.now();
     const cached = this.cache.get(key);
+    const expired = !credential || credential.expires <= now;
     // An expired token reads nothing; the caller has a refresh started.
-    if (cached && (cached.retryAt > now || !credential || credential.expires <= now))
-      return this.current(cached, now);
-    if (!credential || credential.expires <= now) return null;
+    if (expired) {
+      return cached
+        ? this.snapshot(cached, now)
+        : { status: "unavailable", fetchedAt: null, windows: [] };
+    }
+    if (cached) {
+      const waitUntil = opts?.refresh ? cached.refreshAt : cached.retryAt;
+      if (waitUntil > now) return this.snapshot(cached, now);
+    }
     const inFlight = this.pending.get(key);
     if (inFlight) return inFlight;
     const task = reader
-      .read(credential, this.fetchImpl)
+      .read(credential, this.fetchImpl, now)
       .then(
-        (windows) => {
-          this.store(key, { windows, readAt: this.now(), retryAt: this.now() + FRESH_MS });
-          return windows.length ? windows : null;
+        (windows): PlanLimitsReading => {
+          const at = this.now();
+          if (windows.length) {
+            this.store(key, {
+              windows,
+              readAt: at,
+              retryAt: at + FRESH_MS,
+              refreshAt: at + FAILURE_RETRY_MS,
+            });
+            return { status: "ok", fetchedAt: new Date(at).toISOString(), windows };
+          }
+          this.store(key, {
+            windows: [],
+            readAt: 0,
+            retryAt: at + FAILURE_RETRY_MS,
+            refreshAt: at + FAILURE_RETRY_MS,
+          });
+          return { status: "unavailable", fetchedAt: null, windows: [] };
         },
-        () => {
-          // Provider errors can carry account details; keep only the last good reading.
+        (): PlanLimitsReading => {
+          // Provider errors can carry account details; keep only the last good reading as stale.
+          const at = this.now();
           const previous = this.cache.get(key);
-          if (previous) this.store(key, { ...previous, retryAt: this.now() + FAILURE_RETRY_MS });
-          return previous ? this.current(previous, this.now()) : null;
+          if (previous && previous.windows.length && at - previous.readAt < STALE_MS) {
+            this.store(key, {
+              ...previous,
+              retryAt: at + FAILURE_RETRY_MS,
+              refreshAt: at + FAILURE_RETRY_MS,
+            });
+            return {
+              status: "stale",
+              fetchedAt: new Date(previous.readAt).toISOString(),
+              windows: previous.windows,
+            };
+          }
+          this.store(key, {
+            windows: [],
+            readAt: 0,
+            retryAt: at + FAILURE_RETRY_MS,
+            refreshAt: at + FAILURE_RETRY_MS,
+          });
+          return { status: "unavailable", fetchedAt: null, windows: [] };
         },
       )
       .finally(() => this.pending.delete(key));
@@ -189,8 +143,15 @@ export class PlanLimitsReader {
     return task;
   }
 
-  private current(entry: Entry, now: number): PlanLimitWindow[] | null {
-    return entry.windows.length && now - entry.readAt < STALE_MS ? entry.windows : null;
+  private snapshot(entry: Entry, now: number): PlanLimitsReading {
+    if (!entry.windows.length || entry.readAt <= 0 || now - entry.readAt >= STALE_MS) {
+      return { status: "unavailable", fetchedAt: null, windows: [] };
+    }
+    return {
+      status: now - entry.readAt < FRESH_MS ? "ok" : "stale",
+      fetchedAt: new Date(entry.readAt).toISOString(),
+      windows: entry.windows,
+    };
   }
 
   private store(key: string, entry: Entry) {
@@ -205,13 +166,14 @@ export class PlanLimitsReader {
 
 export const planLimitsReader = new PlanLimitsReader();
 
-/** Allowances for each of the member's subscription sign-ins that can report one. */
+/** Allowances for each of the member's eligible subscription sign-ins. */
 export async function readMemberPlanLimits(
   prisma: Pick<PrismaClient, "userModelCredential" | "secret">,
   secretStore: Pick<SecretStore, "load">,
   userId: string,
   reader: PlanLimitsReader,
   onExpiredToken: (secretId: string, provider: string) => void,
+  opts?: { refresh?: boolean },
 ): Promise<PlanLimits[]> {
   const rows = await prisma.userModelCredential.findMany({
     where: {
@@ -232,7 +194,7 @@ export async function readMemberPlanLimits(
   });
   const ciphertexts = new Map(secrets.map((secret) => [secret.id, secret.ciphertext]));
   const plans = await Promise.all(
-    rows.map(async (row) => {
+    rows.map(async (row): Promise<PlanLimits | null> => {
       const ciphertext = ciphertexts.get(row.secretId);
       if (!ciphertext) return null;
       let credential: OAuthCredential | null = null;
@@ -246,11 +208,23 @@ export async function readMemberPlanLimits(
       }
       if (credential.expires <= Date.now()) onExpiredToken(row.secretId, row.provider);
       // A new sign-in gets a new secret, so its readings never mix with the old account's.
-      const windows = await reader.read(`${userId}:${row.secretId}`, row.provider, credential);
-      if (!windows) return null;
-      const name = READERS[row.provider]?.name ?? row.label;
-      return { credentialId: row.id, name, label: row.label, windows };
+      const reading = await reader.readSnapshot(
+        `${userId}:${row.secretId}`,
+        row.provider,
+        credential,
+        opts,
+      );
+      if (!reading) return null;
+      const name = modelProviderDefinition(row.provider)?.planLimits?.name ?? row.label;
+      return {
+        credentialId: row.id,
+        name,
+        label: row.label,
+        status: reading.status,
+        fetchedAt: reading.fetchedAt,
+        windows: reading.windows,
+      };
     }),
   );
-  return plans.filter((plan) => plan !== null);
+  return plans.filter((plan): plan is PlanLimits => plan !== null);
 }
