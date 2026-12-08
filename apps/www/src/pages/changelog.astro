@@ -1,0 +1,216 @@
+---
+import { getCollection } from "astro:content";
+import { formatReleaseDate } from "../changelog";
+import Footer from "../components/Footer.astro";
+import Header from "../components/Header.astro";
+import { githubStarsLabel } from "../github";
+import BaseLayout from "../layouts/BaseLayout.astro";
+import { CHANGELOG_PATH, GITHUB_RELEASES_URL } from "../site";
+
+const [entry] = await getCollection("changelog");
+const releases = entry?.data.releases ?? [];
+const INITIAL_RELEASES = 10;
+const recentReleases = releases.slice(0, INITIAL_RELEASES);
+const olderReleases = releases.slice(INITIAL_RELEASES);
+const starsLabel = await githubStarsLabel();
+const COPY_ICONS =
+  '<svg class="docs-icon-copy" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg><svg class="docs-icon-check" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5"></path></svg>';
+---
+
+<BaseLayout
+  title="Changelog | Rakazo"
+  description="Notable product changes in Rakazo across web, desktop, mobile, and self-hosting."
+  markdownAlternate="/changelog.md"
+>
+  <div class="docs-topbar">
+    <div class="docs-shell">
+      <Header starsLabel={starsLabel} section={{ label: "Changelog", href: CHANGELOG_PATH }} />
+    </div>
+  </div>
+
+  <div class="docs-shell changelog">
+    <main id="main" class="docs-main changelog-main" data-pagefind-body>
+      <header class="changelog-header">
+        <div class="changelog-header__row">
+          <h1>Changelog</h1>
+          <button class="docs-copy-page" type="button" data-markdown="/changelog.md">
+            <Fragment set:html={COPY_ICONS} />
+            <span>Copy Markdown</span>
+          </button>
+        </div>
+        <p>
+          Notable product changes across web, desktop, mobile, and self-hosting. Web updates
+          continuously; tagged versions below match desktop and server releases.
+        </p>
+      </header>
+
+      <div class="changelog-list">
+        {
+          recentReleases.map((release) => (
+            <section class="changelog-release" id={release.anchor}>
+              <div class="changelog-release__head">
+                <h2>
+                  <a class="changelog-release__version" href={`#${release.anchor}`}>
+                    {release.anchor === "unreleased" ? release.version : `v${release.version}`}
+                  </a>
+                </h2>
+                <div class="changelog-release__meta">
+                  {release.date && (
+                    <time datetime={release.date}>{formatReleaseDate(release.date)}</time>
+                  )}
+                  {release.anchor !== "unreleased" && (
+                    <a
+                      href={`${GITHUB_RELEASES_URL}/tag/v${release.version}`}
+                      target="_blank"
+                      rel="noopener"
+                    >
+                      GitHub release
+                    </a>
+                  )}
+                </div>
+              </div>
+              <div class="docs-prose changelog-release__body" set:html={release.html} />
+            </section>
+          ))
+        }
+      </div>
+
+      {
+        olderReleases.length > 0 && (
+          <div class="changelog-more">
+            <button
+              type="button"
+              class="changelog-more__button"
+              data-show-older
+              aria-expanded="false"
+              aria-controls="older-releases"
+            >
+              Show earlier releases ({olderReleases.length})
+            </button>
+            <div class="changelog-list changelog-list--older" id="older-releases" hidden>
+              {olderReleases.map((release) => (
+                <section class="changelog-release" id={release.anchor}>
+                  <div class="changelog-release__head">
+                    <h2>
+                      <a class="changelog-release__version" href={`#${release.anchor}`}>
+                        v{release.version}
+                      </a>
+                    </h2>
+                    <div class="changelog-release__meta">
+                      {release.date && (
+                        <time datetime={release.date}>{formatReleaseDate(release.date)}</time>
+                      )}
+                      <a
+                        href={`${GITHUB_RELEASES_URL}/tag/v${release.version}`}
+                        target="_blank"
+                        rel="noopener"
+                      >
+                        GitHub release
+                      </a>
+                    </div>
+                  </div>
+                  <div class="docs-prose changelog-release__body" set:html={release.html} />
+                </section>
+              ))}
+            </div>
+          </div>
+        )
+      }
+    </main>
+
+    <aside class="docs-toc changelog-toc" aria-label="Releases">
+      <p>Releases</p>
+      <ul>
+        {
+          releases.map((release) => (
+            <li>
+              <a href={`#${release.anchor}`}>
+                <span>{release.anchor === "unreleased" ? release.version : `v${release.version}`}</span>
+                {release.date && <span class="changelog-toc__date">{release.date}</span>}
+              </a>
+            </li>
+          ))
+        }
+      </ul>
+      <div class="docs-toc__links">
+        <a href="/changelog.md">View as Markdown</a>
+        <a href={GITHUB_RELEASES_URL} target="_blank" rel="noopener">
+          GitHub Releases
+        </a>
+      </div>
+    </aside>
+  </div>
+
+  <div class="container">
+    <Footer />
+  </div>
+</BaseLayout>
+
+<script>
+  const copyPage = document.querySelector<HTMLButtonElement>(".docs-copy-page");
+  copyPage?.addEventListener("click", async () => {
+    const blob = fetch(copyPage.dataset.markdown ?? "").then(
+      async (response) => new Blob([await response.text()], { type: "text/plain" }),
+    );
+    await navigator.clipboard.write([new ClipboardItem({ "text/plain": blob })]);
+    copyPage.dataset.copied = "";
+    setTimeout(() => delete copyPage.dataset.copied, 1500);
+  });
+
+  const olderButton = document.querySelector<HTMLButtonElement>("[data-show-older]");
+  const olderList = document.getElementById("older-releases");
+
+  function revealOlder() {
+    if (!olderList || !olderList.hidden) return;
+    olderList.hidden = false;
+    if (olderButton) {
+      olderButton.setAttribute("aria-expanded", "true");
+      olderButton.hidden = true;
+    }
+  }
+
+  olderButton?.addEventListener("click", revealOlder);
+
+  function revealTargetFromHash() {
+    const id = decodeURIComponent(window.location.hash.slice(1));
+    if (!id || !olderList) return;
+    const target = document.getElementById(id);
+    if (target && olderList.contains(target)) {
+      revealOlder();
+      target.scrollIntoView();
+    }
+  }
+
+  revealTargetFromHash();
+  window.addEventListener("hashchange", revealTargetFromHash);
+
+  const tocLinks = [...document.querySelectorAll<HTMLAnchorElement>(".changelog-toc li a")];
+  for (const link of tocLinks) {
+    link.addEventListener("click", () => {
+      const id = decodeURIComponent(link.hash.slice(1));
+      const target = document.getElementById(id);
+      if (target && olderList?.contains(target)) revealOlder();
+    });
+  }
+
+  const sections = tocLinks
+    .map((link) => document.getElementById(decodeURIComponent(link.hash.slice(1))))
+    .filter((section): section is HTMLElement => section !== null);
+
+  function highlightSection() {
+    const visible = sections.filter((section) => !section.closest("[hidden]"));
+    const offset = 120;
+    const atBottom = window.innerHeight + window.scrollY >= document.body.scrollHeight - 2;
+    const current = atBottom
+      ? visible.at(-1)
+      : (visible.findLast((section) => section.getBoundingClientRect().top <= offset) ?? visible[0]);
+    for (const link of tocLinks) {
+      link.toggleAttribute("data-active", link.hash === `#${current?.id}`);
+    }
+  }
+
+  if (sections.length > 0) {
+    highlightSection();
+    window.addEventListener("scroll", highlightSection, { passive: true });
+  }
+</script>
