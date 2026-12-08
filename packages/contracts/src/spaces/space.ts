@@ -29,6 +29,7 @@ export const SpaceBotSchema = ListedBotSchema.pick({
   threadStatus: true,
   runErrorId: true,
   updatedAt: true,
+  conversationMode: true,
 });
 export type SpaceBot = z.infer<typeof SpaceBotSchema>;
 

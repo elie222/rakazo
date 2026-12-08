@@ -1,5 +1,5 @@
 import type { MessagingInboundMessage } from "@rakazo/adapter-kit";
-import { ownerStopKey } from "@rakazo/adapters";
+import { linkedChatThread, ownerStopKey } from "@rakazo/adapters";
 import type { MessagingCommand } from "@rakazo/core";
 import type { Prisma } from "@rakazo/db";
 import {
@@ -80,10 +80,8 @@ export async function stopOwnerWork(
   identity: IdentityRow,
   event: MessagingInboundMessage,
 ): Promise<void> {
-  const thread = await deps.prisma.thread.findFirstOrThrow({
-    where: { botId: identity.botId },
-    select: { id: true },
-  });
+  const thread = await linkedChatThread(deps.prisma, identity);
+  if (!thread) throw new Error(`messaging identity ${identity.id} has no thread`);
   const key = ownerStopKey(identity.id, event.handle);
   const target = { kind: "bot", botId: identity.botId, threadId: thread.id } as const;
   const stop = await deps.prisma.$transaction(async (tx) => {

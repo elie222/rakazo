@@ -1,7 +1,7 @@
 import type { ConnectorCall, ConnectorTool } from "@rakazo/adapter-kit";
 import { BOT_INSTRUCTIONS_MAX_LENGTH, BotSecretAuth, OneTimeCodeTarget } from "@rakazo/contracts";
 import { approvalCardExpires, redactSecrets, textEditsGiven } from "@rakazo/core";
-import { canManageBot, runLoginKind } from "@rakazo/db";
+import { runLoginKind } from "@rakazo/db";
 import type { FleetCardSummary } from "../../approvals/approval-ask.js";
 import type { TerminatingToolResult } from "../../approvals/approval-effect.js";
 import {
@@ -528,6 +528,11 @@ export async function prepareToolRequest(
     args = rest;
   }
   const managedRoutines = reachesManagedRoutines(name, args);
+  if (
+    ctx.privateMemberUserId &&
+    (managedRoutines || (name === "update_bot" && argumentGiven(args.bot_id)))
+  )
+    return refusal("private_chat_other_bot", "A private chat reaches only this bot.");
   const fleetWrite =
     FLEET_WRITE_TOOL_NAMES_SET.has(name) ||
     name === "archive_bot" ||
@@ -933,10 +938,6 @@ async function prepareOwnBotUpdate(
   // Shared memory widens what this bot reads, so only the owner grants it.
   if (args.memoryScope === "shared")
     return refusal("owner_only_settings", "Only the owner can share your memory, in Settings.");
-  // In a shared space another member's chat can rename the bot, not change what it does.
-  const behavior = [...OWNER_SETTINGS, "instructions"].some((key) => argumentGiven(args[key]));
-  if (behavior && !(await canManageBot(ctx.deps.prisma, run, ctx.bot)))
-    return refusal("bot_manager_only", "Only your creator or the space owner can change that.");
   const unguarded = await neverAsks(ctx);
   // A run nobody is watching asks its owner on a card that expires unanswered.
   const unattended = !ctx.source.ownerStartedRun && approvalCardExpires(run.trigger);

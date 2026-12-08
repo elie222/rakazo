@@ -2,9 +2,7 @@
 
 A bot can manage your other active bots: create groups, organize the sidebar, rewrite
 their instructions, pick their model and schedule them. This works on your active bots in the
-current space, whoever created them. In a [shared space](./spaces.md#what-everyone-shares), a bot
-changes another bot's instructions, model or settings only in a run of the person who made that bot
-or of the space owner. It is controlled per bot and is on for new bots.
+current space, whoever created them. It is controlled per bot and is on for new bots.
 
 ## Settings
 

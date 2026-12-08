@@ -1,6 +1,6 @@
 import type { AnalyticsBotSetting, UpdateBotInput } from "@rakazo/contracts";
-import type { BotUpdateField as Field } from "../bots/bot-behavior.js";
-import { botFieldChanged } from "../bots/bot-behavior.js";
+
+type Field = Exclude<keyof UpdateBotInput, "botId">;
 
 // Pinning and sections are sidebar organization, not settings.
 const SETTINGS: Partial<Record<Field, AnalyticsBotSetting>> = {
@@ -32,7 +32,9 @@ export function changedBotSettings(
 ): AnalyticsBotSetting[] {
   const changed = new Set<AnalyticsBotSetting>();
   for (const [field, setting] of Object.entries(SETTINGS) as [Field, AnalyticsBotSetting][]) {
-    if (botFieldChanged(existing, input, field)) changed.add(setting);
+    const next = input[field];
+    if (next === undefined) continue;
+    if (JSON.stringify(next) !== JSON.stringify(existing[field])) changed.add(setting);
   }
   return [...changed];
 }

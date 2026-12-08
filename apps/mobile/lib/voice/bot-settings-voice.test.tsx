@@ -498,6 +498,7 @@ describe("bot settings device voice menu", () => {
     expect(mocks.rpc).toHaveBeenCalledWith("scratchpad/create", {
       botId: "bot-fixture",
       title: "New task",
+      conversationMode: "shared",
     });
     const complete = container.querySelector<HTMLButtonElement>(
       '[aria-label="Complete New task"]',

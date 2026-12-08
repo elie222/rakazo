@@ -16,13 +16,14 @@ import {
 } from "@rakazo/contracts";
 import {
   CARD_TITLE_ESCAPED_CHARACTERS,
+  ClientError,
   messagingProviderNamed,
   ONCE_ROUTINE_CRON,
   redactSecrets,
 } from "@rakazo/core";
 import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
-  canManageBot,
+  assertCanChangeBot,
   commitBotUpdate,
   createGroupRepos,
   createRepos,
@@ -282,8 +283,10 @@ async function prepareChildModel(
     return refuse(`Thinking level must be one of: ${ThinkingLevelSchema.options.join(", ")}`);
   }
 
-  const child = await resolveManagedBot(deps.prisma, run, args);
+  const child = await resolveBot(deps.prisma, run, args);
   if ("error" in child) return child;
+  const unmanaged = await unmanagedBotRefusal(deps.prisma, run, child);
+  if (unmanaged) return refuse(unmanaged.error);
   const locked = (await readSpacePolicy(deps.prisma, run.spaceId)).model;
   if (model && locked) return refuse(new ModelLockedError().message);
   const previous = {
@@ -461,9 +464,11 @@ async function prepareChildInstructions(
   if (credential) return refuse(credential);
   const hidden = invisibleField({ instructions });
   if (hidden) return refuse(hidden);
-  const child = await resolveManagedBot(deps.prisma, run, args);
+  const child = await resolveBot(deps.prisma, run, args);
   if ("error" in child) return child;
   if (!child.thread) return refuse(NOT_FOUND);
+  const unmanaged = await unmanagedBotRefusal(deps.prisma, run, child);
+  if (unmanaged) return refuse(unmanaged.error);
   const current = await deps.prisma.bot.findUniqueOrThrow({
     where: { id: child.id },
     select: { instructions: true, instructionHistory: true },
@@ -890,9 +895,11 @@ export async function setChildInstructions(
     typeof canonical.instructions === "string" ? canonical.instructions : undefined;
   const expectedVersion = text(canonical.expectedVersion);
   if (!instructions || !expectedVersion) return { error: "The approved change is incomplete." };
-  const child = await resolveManagedBot(deps.prisma, run, { bot_id: canonical.botId });
+  const child = await resolveBot(deps.prisma, run, { bot_id: canonical.botId });
   if ("error" in child) return { error: child.error };
   if (!child.thread) return { error: NOT_FOUND };
+  const unmanaged = await unmanagedBotRefusal(deps.prisma, run, child);
+  if (unmanaged) return unmanaged;
   const current = await deps.prisma.bot.findUniqueOrThrow({
     where: { id: child.id },
     select: { instructions: true, instructionHistory: true },
@@ -910,12 +917,14 @@ export async function setChildInstructions(
       threadId: child.thread.id,
       botId: child.id,
       emitBotUpdated: true,
+      actor: actorOf(run),
       data: { instructions },
       expectedInstructions: current.instructions,
       reason: `Updated by ${singleLine(caller?.name ?? "a bot")}`,
     });
   } catch (error) {
     if (error instanceof InstructionConflictError) return { error: CHILD_CHANGED };
+    if (error instanceof ClientError) return { error: error.message };
     throw error;
   }
   return { ok: true, botId: child.id, name: singleLine(child.name), length: instructions.length };
@@ -949,9 +958,11 @@ export async function setChildBotModel(
     }
   | { error: string }
 > {
-  const child = await resolveManagedBot(deps.prisma, run, { bot_id: canonical.botId });
+  const child = await resolveBot(deps.prisma, run, { bot_id: canonical.botId });
   if ("error" in child) return { error: child.error };
   if (!child.thread) return { error: NOT_FOUND };
+  const unmanaged = await unmanagedBotRefusal(deps.prisma, run, child);
+  if (unmanaged) return unmanaged;
   const previous = asRecord(canonical.previous);
   if (
     (previous?.provider ?? null) !== child.modelProvider ||
@@ -986,6 +997,7 @@ export async function setChildBotModel(
       threadId: child.thread.id,
       botId: child.id,
       emitBotUpdated: true,
+      actor: actorOf(run),
       expectedSettings: {
         modelProvider: child.modelProvider,
         modelId: child.modelId,
@@ -1000,7 +1012,7 @@ export async function setChildBotModel(
   } catch (error) {
     if (isRecordNotFound(error))
       return { error: "That bot's model changed since you approved; ask again." };
-    if (error instanceof ModelLockedError) return { error: error.message };
+    if (error instanceof ClientError) return { error: error.message };
     throw error;
   }
   return {
@@ -1125,6 +1137,21 @@ export function actorOf(run: FleetRun): Actor {
   return { spaceId: run.spaceId, userId: run.userId, email: "", isDeploymentOwner: false };
 }
 
+/** The private-bot manager rule as a tool refusal: only its creator or a Space owner changes it. */
+export async function unmanagedBotRefusal(
+  prisma: Pick<PrismaClient, "spaceMember">,
+  run: FleetRun,
+  bot: { userId: string; conversationMode?: string | null },
+): Promise<{ error: string } | undefined> {
+  try {
+    await assertCanChangeBot(prisma, actorOf(run), bot);
+  } catch (error) {
+    if (error instanceof ClientError) return { error: error.message };
+    throw error;
+  }
+  return undefined;
+}
+
 const DEFAULT_ISOLATION_MESSAGE = new IsolationError().message;
 
 /** A bare isolation failure says only "not found"; one with its own message says why. */
@@ -1165,6 +1192,7 @@ const botSelect = {
   modelId: true,
   thinkingLevel: true,
   userId: true,
+  conversationMode: true,
   thread: { select: { id: true } },
 } satisfies Prisma.BotSelect;
 
@@ -1231,19 +1259,6 @@ export async function resolveBot(
       ? `No bot with id "${id}". Call list_fleet for ids.`
       : `No bot named "${name}". Call list_fleet and pass bot_id.`,
   );
-}
-
-export const NOT_BOT_MANAGER = "Only that bot's creator or the space owner can change this.";
-
-/** A bot whose instructions, model and settings the member this run acts for may change. */
-async function resolveManagedBot(
-  prisma: PrismaClient,
-  run: FleetRun,
-  args: Record<string, unknown>,
-) {
-  const bot = await resolveBot(prisma, run, args);
-  if ("error" in bot || (await canManageBot(prisma, run, bot))) return bot;
-  return refuse(NOT_BOT_MANAGER);
 }
 
 /** One active group of the space, by `group_id` or exact `group_name`. Groups have no creator. */

@@ -26,7 +26,14 @@ import type { Actor, ComputerStatus } from "@rakazo/contracts";
 import { COMPUTER_CONTROL_ALREADY_HELD } from "@rakazo/contracts";
 import { ACTIVE_RUN_STATUSES, ClientError, RELEASED_CONTROL, stoppedComputer } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
-import { createRepos, IsolationError, recordComputerRunEnd, spaceIsShared } from "@rakazo/db";
+import {
+  createRepos,
+  IsolationError,
+  isPrivateBot,
+  PrivateChatComputerOffError,
+  recordComputerRunEnd,
+  spaceIsShared,
+} from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import type { RouterDeps } from "../router.js";
 import { computerContext } from "../routes/shared.js";
@@ -97,6 +104,7 @@ export async function computerStatus(
 ): Promise<ComputerStatus> {
   const repos = createRepos(deps.prisma);
   let bot = await repos.getBot(actor, botId);
+  if (isPrivateBot(bot)) throw new PrivateChatComputerOffError();
   if (await expireStaleComputerControl(deps, bot.computer)) {
     bot = await repos.getBot(actor, botId);
   }
@@ -146,6 +154,8 @@ export class ComputerControlEndedError extends ClientError {
     super("CONFLICT", "Computer control ended.");
   }
 }
+
+export { PrivateChatComputerOffError };
 
 class ComputerControlHeldError extends ClientError {
   constructor() {
@@ -287,6 +297,7 @@ export async function runComputerReplace(
 ): Promise<ComputerStatus> {
   const repos = createRepos(deps.prisma);
   const bot = await repos.getBot(context.actor, botId);
+  if (isPrivateBot(bot)) throw new PrivateChatComputerOffError();
   if (!bot.computer) throw new IsolationError();
   assertComputerRepairTarget(bot.computer.id, expectedComputerId);
   // Stopping, resetting or updating would end someone else's control of the screen.
@@ -451,6 +462,7 @@ export async function takeComputerControl(
   };
   const repos = createRepos(deps.prisma);
   let bot = await repos.getBot(actor, botId);
+  if (isPrivateBot(bot)) throw new PrivateChatComputerOffError();
   if (!bot.computer?.providerRef || bot.computer.state !== "running") {
     throw new ORPCError("BAD_REQUEST", { message: "computer must be running" });
   }

@@ -1,7 +1,7 @@
 import { oc } from "@orpc/contract";
 import * as z from "zod";
 import { ComputerModeSchema } from "../computers/computer.js";
-import { Id } from "../ids.js";
+import { Id, MemoryScope } from "../ids.js";
 import {
   AgentImportCreateInput,
   AgentImportManyInput,
@@ -146,7 +146,7 @@ export const botsRpc = {
   },
   memory: {
     list: oc
-      .input(z.object({ botId: Id.optional(), scope: z.enum(["bot", "user"]).optional() }))
+      .input(z.object({ botId: Id.optional(), scope: MemoryScope.optional() }))
       .output(z.array(MemoryDocumentSchema)),
     budget: oc.input(z.object({ botId: Id })).output(MemoryPromptBudgetSchema),
     update: oc

@@ -44,6 +44,8 @@ function createDeps(
     connectionRevokedAfterReadInsideTx?: boolean;
     /** A newer claim of the sending run holds this lease. */
     runLease?: { leaseOwner: string; leaseFence: number };
+    /** The target bot's mode as the delivery transaction reads it. */
+    targetModeInsideTx?: "shared" | "private";
   } = {},
 ) {
   const policyRows = () =>
@@ -90,6 +92,8 @@ function createDeps(
     // What a `SELECT ... FOR UPDATE` on the connection row would see.
     $executeRaw: vi.fn(async () => 0),
     $queryRaw: vi.fn(async (query: TemplateStringsArray) => {
+      if (query.join("").includes('"conversationMode" FROM bots'))
+        return [{ conversationMode: overrides.targetModeInsideTx ?? "shared" }];
       if (query.join("").includes("FROM bots"))
         return policyRows().map((bot) => ({
           ...bot,
@@ -404,6 +408,29 @@ describe("messageConnectedAgent", () => {
     expect(deps.prisma.$transaction).toHaveBeenCalledWith(expect.any(Function), {
       timeout: 20_000,
     });
+  });
+
+  it("refuses a private target bot, whose shared chat no member sees", async () => {
+    const connection = {
+      id: "ac-1",
+      requesterBotId: "bot-1",
+      targetBotId: "bot-2",
+      status: "approved",
+    };
+    const input = { address: "+15552222222", message: "results are in" };
+    const refused = { ok: false, error: "that agent is not available" };
+
+    const already = createDeps({ connection });
+    const target = await already.prisma.bot.findUnique({ where: { id: "bot-2" } });
+    already.prisma.bot.findUnique.mockResolvedValue({
+      ...target!,
+      conversationMode: "private",
+    } as never);
+    expect(await messageConnectedAgent(already, run, sender, input)).toEqual(refused);
+
+    const switched = createDeps({ connection, targetModeInsideTx: "private" });
+    expect(await messageConnectedAgent(switched, run, sender, input)).toEqual(refused);
+    expect(switched.txCalls.messageCreate).toEqual([]);
   });
 
   it("does not deliver from an attempt a newer claim superseded", async () => {

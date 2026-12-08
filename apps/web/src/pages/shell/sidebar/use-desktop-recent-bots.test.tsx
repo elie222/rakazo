@@ -73,6 +73,7 @@ function makeBot(day: number, spaceId: string): SpaceBot {
     title: "",
     color: "blue",
     notifyOnFinish: false,
+    conversationMode: "shared",
     pinned: false,
     sectionId: null,
     unread: day === 6,

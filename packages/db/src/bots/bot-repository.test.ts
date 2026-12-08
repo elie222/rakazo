@@ -547,9 +547,10 @@ describe("createRepos.listSpaceBotsForSpaces", () => {
         threadStatus: "idle",
         runErrorId: "run-failed",
         updatedAt: "2026-08-19T12:00:00.000Z",
+        conversationMode: "shared",
       },
     ]);
-    const query = findMany.mock.calls[0]![0];
+    const query = findMany.mock.calls.at(-1)![0];
     expect(query.select.thread).toEqual(
       expect.objectContaining({
         select: expect.not.objectContaining({
