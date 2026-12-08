@@ -72,7 +72,7 @@ export function SettingsOverlay({
   onOpenBot,
   labs,
   labsAvailable,
-  onLabsChange,
+  onLabToggle,
   billingEnabled = false,
   sandboxProvider,
   onSandboxProviderChange,
@@ -106,7 +106,7 @@ export function SettingsOverlay({
   labs: readonly LabFeature[];
   /** The Labs features this account can switch; Labs is hidden when there are none. */
   labsAvailable: readonly LabFeature[];
-  onLabsChange: (labs: LabFeature[], client: RpcClient) => Promise<void>;
+  onLabToggle: (feature: LabFeature, enabled: boolean, client: RpcClient) => Promise<void>;
   billingEnabled?: boolean;
   sandboxProvider?: string | null;
   onSandboxProviderChange?: (sandboxProvider: string) => void;
@@ -494,7 +494,7 @@ export function SettingsOverlay({
                     <LabsSettingsPanel
                       labs={labs}
                       available={labsAvailable}
-                      onLabsChange={onLabsChange}
+                      onLabToggle={onLabToggle}
                     />
                   ) : null}
                   {section === "billing" && billingEnabled ? (

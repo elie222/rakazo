@@ -1,7 +1,18 @@
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
-import type { BillingStatus, PlanLimits, UsageSummary } from "@rakazo/contracts";
-import { hasLab, modelCreditsUsd, parseLabs, planWindowRemainingPercent } from "@rakazo/contracts";
+import type {
+  BillingStatus,
+  PlanLimits,
+  UsageSummary,
+  WorkspaceAppDescriptor,
+  WorkspaceAppId,
+} from "@rakazo/contracts";
+import {
+  enabledWorkspaceApps,
+  modelCreditsUsd,
+  parseLabs,
+  planWindowRemainingPercent,
+} from "@rakazo/contracts";
 import { accountDisplay, formatFutureTimeUntil } from "@rakazo/core";
 import type { Href } from "expo-router";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
@@ -318,15 +329,14 @@ export default function Account() {
       href: "/shared-pages",
       icon: { ios: "doc.on.doc", android: "documents-outline" },
     },
-    ...(hasLab(me?.labs, "board")
-      ? [
-          {
-            title: t`Board`,
-            href: "/board",
-            icon: { ios: "rectangle.split.3x1", android: "grid-outline" },
-          } as const,
-        ]
-      : []),
+    ...enabledWorkspaceApps(me?.labs).map((app: WorkspaceAppDescriptor) => {
+      const id = app.id as WorkspaceAppId;
+      return {
+        title: id === "board" ? t`Board` : id,
+        href: app.mobilePath as "/board",
+        icon: { ios: "rectangle.split.3x1" as const, android: "grid-outline" as const },
+      };
+    }),
   ];
 
   return (

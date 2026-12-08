@@ -1,4 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
+import type { WorkspaceAppDescriptor, WorkspaceAppId } from "@rakazo/contracts";
+import type { Href } from "expo-router";
 import { useNavigation, useRouter } from "expo-router";
 import type { ReactNode } from "react";
 import { useLayoutEffect } from "react";
@@ -18,6 +20,7 @@ export function useInboxHeader({
   toggleActivityMode,
   runCreateAction,
   headerTitle,
+  workspaceApps = [],
 }: {
   nativeHeader: boolean;
   ready: boolean;
@@ -26,6 +29,7 @@ export function useInboxHeader({
   toggleActivityMode: () => void;
   runCreateAction: (action: CreateAction) => void;
   headerTitle?: () => ReactNode;
+  workspaceApps?: readonly WorkspaceAppDescriptor[];
 }) {
   const navigation = useNavigation();
   const router = useRouter();
@@ -34,6 +38,31 @@ export function useInboxHeader({
   useLayoutEffect(() => {
     if (!nativeHeader) return;
     const signedIn = ready && hasSession;
+    const appMeta: Record<WorkspaceAppId, { label: string; sfSymbol: "rectangle.split.3x1" }> = {
+      board: { label: t`Board`, sfSymbol: "rectangle.split.3x1" },
+    };
+    const appsMenu =
+      workspaceApps.length > 0
+        ? [
+            {
+              type: "menu" as const,
+              label: t`Apps`,
+              accessibilityLabel: t`Apps`,
+              icon: { type: "sfSymbol" as const, name: "square.grid.2x2" as const },
+              menu: {
+                items: workspaceApps.map((app) => {
+                  const meta = appMeta[app.id as WorkspaceAppId];
+                  return {
+                    type: "action" as const,
+                    label: meta.label,
+                    icon: { type: "sfSymbol" as const, name: meta.sfSymbol },
+                    onPress: () => router.push(app.mobilePath as Href),
+                  };
+                }),
+              },
+            },
+          ]
+        : [];
     navigation.setOptions({
       headerShown: signedIn,
       headerTransparent: true,
@@ -41,6 +70,7 @@ export function useInboxHeader({
       title: "",
       headerTitle,
       unstable_headerRightItems: () => [
+        ...appsMenu,
         {
           type: "button" as const,
           label: t`Activity`,
@@ -84,6 +114,7 @@ export function useInboxHeader({
     toggleActivityMode,
     runCreateAction,
     headerTitle,
+    workspaceApps,
     router,
     t,
     locale,

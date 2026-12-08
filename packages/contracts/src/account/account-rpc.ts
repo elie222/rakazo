@@ -92,7 +92,9 @@ export const accountRpc = {
             timezone: TimeZoneSchema.nullable().optional(),
             /** The language the app runs in, so emails can be written in it. */
             locale: AppLocaleSchema.optional(),
-            /** Replaces the account's Labs list. */
+            /** Toggles one Labs feature without disturbing other stored lab keys. */
+            labToggle: z.object({ feature: LabFeatureSchema, enabled: z.boolean() }).optional(),
+            // compat-shim(after v0.21.0): older clients send the full labs list instead of labToggle.
             labs: z.array(LabFeatureSchema).optional(),
           })
           .refine(
@@ -102,6 +104,7 @@ export const accountRpc = {
               input.chatPreferences !== undefined ||
               input.timezone !== undefined ||
               input.locale !== undefined ||
+              input.labToggle !== undefined ||
               input.labs !== undefined,
             { message: "Nothing to update" },
           ),

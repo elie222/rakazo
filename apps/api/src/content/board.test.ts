@@ -123,6 +123,12 @@ function meDeps(labs: string[], deploymentLabs: string[] = []) {
   });
   const prisma = {
     space: unpausedSpace,
+    $transaction: vi.fn(async (fn: (tx: unknown) => Promise<unknown>) =>
+      fn({
+        $queryRaw: vi.fn(async () => [{ labs: saved }]),
+        user: { update },
+      }),
+    ),
     user: {
       findUniqueOrThrow: vi.fn(async () => ({
         email: "user@rakazo.test",
@@ -196,4 +202,41 @@ it("does not save a feature the deployment turns on as the account's choice", as
     labs: ["board"],
   });
   expect(update).toHaveBeenCalledWith({ where: { id: actor.userId }, data: { labs: [] } });
+});
+
+it("labToggle updates one feature while preserving other and unknown stored lab keys", async () => {
+  const { client, update } = meDeps(["future_mail", "brief_updates"]);
+  await expect(
+    client.preferences.update({ labToggle: { feature: "board", enabled: true } }),
+  ).resolves.toMatchObject({
+    labs: ["board", "brief_updates"],
+    ticketBoardEnabled: true,
+  });
+  expect(update).toHaveBeenCalledWith({
+    where: { id: actor.userId },
+    data: { labs: ["future_mail", "brief_updates", "board"] },
+  });
+
+  await expect(
+    client.preferences.update({ labToggle: { feature: "board", enabled: false } }),
+  ).resolves.toMatchObject({
+    labs: ["brief_updates"],
+    ticketBoardEnabled: false,
+  });
+  expect(update).toHaveBeenLastCalledWith({
+    where: { id: actor.userId },
+    data: { labs: ["future_mail", "brief_updates"] },
+  });
+});
+
+it("compat-shim labs array update preserves unknown future lab keys", async () => {
+  const { client, update } = meDeps(["future_calendar", "board"]);
+  await expect(client.preferences.update({ labs: ["brief_updates"] })).resolves.toMatchObject({
+    labs: ["brief_updates"],
+    ticketBoardEnabled: false,
+  });
+  expect(update).toHaveBeenCalledWith({
+    where: { id: actor.userId },
+    data: { labs: ["brief_updates", "future_calendar"] },
+  });
 });
