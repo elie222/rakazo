@@ -38,8 +38,14 @@ export function useInboxHeader({
   useLayoutEffect(() => {
     if (!nativeHeader) return;
     const signedIn = ready && hasSession;
-    const appMeta: Record<WorkspaceAppId, { label: string; sfSymbol: "rectangle.split.3x1" }> = {
+    const appMeta: Record<
+      WorkspaceAppId,
+      { label: string; sfSymbol: "envelope" | "calendar" | "rectangle.split.3x1" | "tablecells" }
+    > = {
+      mail: { label: t`Mail`, sfSymbol: "envelope" },
+      calendar: { label: t`Calendar`, sfSymbol: "calendar" },
       board: { label: t`Board`, sfSymbol: "rectangle.split.3x1" },
+      collections: { label: t`Collections`, sfSymbol: "tablecells" },
     };
     const appsMenu =
       workspaceApps.length > 0
