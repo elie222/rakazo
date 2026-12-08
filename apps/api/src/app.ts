@@ -50,7 +50,6 @@ import {
   InMemoryJobQueue,
   InMemoryRealtimeFanout,
   machineCleanupRecords,
-  messagingAddresses,
   ObjectAgentHomeStore,
   PiAgentRuntime,
   PiOAuthLogins,
@@ -159,7 +158,7 @@ import {
 import { mountMeetingCalendarHttp } from "./meetings/calendar/calendar-routes.js";
 import { createMeetingAnswers } from "./meetings/meeting-answers.js";
 import { mountMeetingWebhook } from "./meetings/meeting-routes.js";
-import { startMessagingRuntime } from "./messaging/messaging-runtime.js";
+import { messagingRouterStatus, startMessagingRuntime } from "./messaging/messaging-runtime.js";
 import { mountSlackInstallCallback } from "./messaging/messaging-webhook.js";
 import { settleWithTimeout } from "./messaging/team-chat-startup.js";
 import { recordSignInEnded } from "./models/model-connect-analytics.js";
@@ -741,15 +740,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     billing,
     messagingInstallations,
     messagingDelivery,
-    messaging: {
-      enabled: Boolean(messaging),
-      providers: messaging?.platforms().map((platform) => platform.provider) ?? [],
-      get addresses() {
-        return messagingAddresses(messaging?.platforms() ?? []);
-      },
-      resolveAddresses: messaging?.resolveAddresses?.bind(messaging),
-      openSignup: env.messagingOpenSignup,
-    },
+    messaging: messagingRouterStatus(messaging, env.messagingOpenSignup),
     env: routerEnv(env),
   };
   const router = createRouter(routerDeps);
