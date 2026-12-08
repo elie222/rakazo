@@ -277,7 +277,7 @@ export class UserDeviceHub {
   }
 
   /** Closes this process's socket for a device and fails its in-flight requests. */
-  disconnect(deviceId: string, reason?: UserDeviceRevokeReason): void {
+  disconnect(deviceId: string, reason?: UserDeviceRevokeReason): string | undefined {
     const entry = this.live.get(deviceId);
     if (!entry) return;
     try {
@@ -286,6 +286,7 @@ export class UserDeviceHub {
       // Closing anyway.
     }
     this.drop(entry, REVOKED_MESSAGE, [4001, "Revoked"]);
+    return entry.connectionId;
   }
 
   async close(): Promise<void> {
@@ -471,11 +472,11 @@ export class UserDevices implements UserDeviceGateway {
 
   /** Closes the device's socket wherever it is held. Best effort; heartbeats close it otherwise. */
   async disconnect(deviceId: string, reason?: UserDeviceRevokeReason): Promise<void> {
-    this.deps.hub?.disconnect(deviceId, reason);
+    const closedConnectionId = this.deps.hub?.disconnect(deviceId, reason);
     const connection = await runAsSystem("find a user device connection", () =>
       this.deps.prisma.userDeviceConnection.findUnique({ where: { deviceId } }),
     );
-    if (!connection || connection.address === this.deps.hub?.address) return;
+    if (!connection || connection.connectionId === closedConnectionId) return;
     await this.forwarder.disconnect(connection.address, deviceId, reason);
   }
 

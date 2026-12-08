@@ -525,6 +525,28 @@ describe("user device gateway in the holding process", () => {
     expect(socket.closed?.code).toBe(4001);
   });
 
+  it("forwards a disconnect when another process at the same origin owns the socket", async () => {
+    const { hub, prisma } = setup();
+    const socket = new FakeSocket();
+    await hub.attach(device, socket);
+    const otherHub = new UserDeviceHub({ prisma, address: hub.address });
+    hubs.push(otherHub);
+    const devices = new UserDevices({
+      prisma,
+      forwardSecret: secret,
+      hub: otherHub,
+      fetch: async (input) => {
+        expect(String(input)).toBe(`${hub.address}/internal/user-devices/disconnect`);
+        hub.disconnect(device.id, "session-ended");
+        return new Response(null, { status: 204 });
+      },
+    });
+
+    await devices.disconnect(device.id, "session-ended");
+
+    expect(socket.sent).toContainEqual({ type: "revoked", reason: "session-ended" });
+  });
+
   it("closes a socket whose device was revoked elsewhere on the next heartbeat", async () => {
     vi.useFakeTimers();
     const db = fakePrisma();
