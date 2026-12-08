@@ -159,7 +159,7 @@ class FakeSocket extends EventEmitter implements UserDeviceSocket {
 const secret = userDeviceForwardSecret("test-key");
 const hubs: UserDeviceHub[] = [];
 
-function setup() {
+function setup(browserEgressEnabled = true) {
   const db = fakePrisma();
   installSecurityEventStore(db.prisma);
   const hub = new UserDeviceHub({ prisma: db.prisma, address: "http://127.0.0.1:3100" });
@@ -170,7 +170,7 @@ function setup() {
     hub,
     devices: new UserDevices({ prisma: db.prisma, forwardSecret: secret, hub }),
     forwardSecret: secret,
-    browserEgressEnabled: true,
+    browserEgressEnabled,
     pairingSecret: "test-pairing-secret",
     session: async (request) => {
       const userId = request.headers.get("x-test-user");
@@ -240,6 +240,18 @@ it("requires a paired desktop to activate browser routing and rejects stale cons
   expect((await activate(headers)).status).toBe(409);
   expect(bot.browserEgress).toEqual(cleared);
   expect(updateMany).toHaveBeenCalledOnce();
+});
+
+it("authenticates desktop activation before checking whether routing is enabled", async () => {
+  const { app, pair } = setup(false);
+  const { token } = await (await pair("user-1")).json();
+  const path = `${BROWSER_EGRESS_BOTS_PATH}/bot-example`;
+  expect((await app.request(path, { method: "POST" })).status).toBe(401);
+  const response = await app.request(path, {
+    method: "POST",
+    headers: { authorization: `Bearer ${token}` },
+  });
+  expect(response.status).toBe(400);
 });
 
 describe("device pairing", () => {

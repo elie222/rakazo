@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { IncomingMessage } from "node:http";
 import type { Duplex } from "node:stream";
+import { finished } from "node:stream/promises";
 import {
   BROWSER_EGRESS_BROWSER_PATH,
   BROWSER_EGRESS_DESKTOP_PATH,
@@ -41,22 +42,26 @@ function refuse(socket: Duplex, status: string) {
   socket.end(`HTTP/1.1 ${status}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);
 }
 
-export function bridgeBrowserEgressStreams(left: Duplex, right: Duplex, signal: AbortSignal) {
-  return new Promise<void>((resolve) => {
-    const close = () => {
-      signal.removeEventListener("abort", close);
-      left.destroy();
-      right.destroy();
-      resolve();
-    };
-    for (const stream of [left, right]) {
-      stream.on("error", close);
-      stream.once("close", close);
-    }
-    signal.addEventListener("abort", close, { once: true });
+export async function bridgeBrowserEgressStreams(left: Duplex, right: Duplex, signal: AbortSignal) {
+  const close = () => {
+    left.destroy();
+    right.destroy();
+  };
+  // Once a peer is gone, consume the remaining reads so the other stream can finish closing.
+  const drained = Promise.all([
+    finished(left, { cleanup: true }).then(() => right.resume()),
+    finished(right, { cleanup: true }).then(() => left.resume()),
+  ]);
+  signal.addEventListener("abort", close, { once: true });
+  try {
     if (signal.aborted) close();
     else left.pipe(right).pipe(left);
-  });
+    await drained;
+  } catch {
+    close();
+  } finally {
+    signal.removeEventListener("abort", close);
+  }
 }
 
 export function openBrowserEgressSocket(url: URL, credential: string, signal: AbortSignal) {
@@ -114,11 +119,13 @@ export function createBrowserEgressRelay(deps: {
     url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
     const abort = new AbortController();
     const signal = AbortSignal.any([shutdown.signal, abort.signal]);
-    upgrade.socket.once("close", () => abort.abort());
+    const closed = () => abort.abort();
+    upgrade.socket.once("close", closed);
     const peer = await openBrowserEgressSocket(url, tickets.sign(grant), signal);
     try {
       if (signal.aborted) return;
       const desktop = await accept(wss, upgrade);
+      upgrade.socket.off("close", closed);
       await bridgeBrowserEgressStreams(
         createWebSocketStream(desktop),
         createWebSocketStream(peer),
@@ -144,6 +151,7 @@ export function createBrowserEgressRelay(deps: {
     upgrade.socket.once("close", () => controller.abort());
     const id = randomUUID();
     let peer: WebSocket | undefined;
+    let joined = false;
     let authorizedUntil = 0;
     let leaseTimer: ReturnType<typeof setTimeout> | undefined;
     let recheckTimer: ReturnType<typeof setTimeout> | undefined;
@@ -197,7 +205,10 @@ export function createBrowserEgressRelay(deps: {
       const ready = new Promise<WebSocket>((resolve) => {
         invites.set(id, (socket) => {
           if (setup.aborted) socket.terminate();
-          else resolve(socket);
+          else {
+            joined = true;
+            resolve(socket);
+          }
         });
       });
       const ticket = tickets.sign({
@@ -223,7 +234,9 @@ export function createBrowserEgressRelay(deps: {
         }
       })();
       void control.then(
-        () => controller.abort(),
+        () => {
+          if (!joined) controller.abort();
+        },
         () => controller.abort(),
       );
       peer = await withAbort(ready, setup);

@@ -281,12 +281,16 @@ export function createUserDeviceAccess(deps: {
   }
 
   async function decide(origin: string, choice: DeviceConsent) {
+    const previous = consent.get(origin);
     const saved = { consent: choice, userId: paired.get(origin)?.userId ?? null };
     consent.set(origin, saved);
     changes.set(origin, (changes.get(origin) ?? 0) + 1);
     const save = (consentSaves.get(origin) ?? Promise.resolve()).then(() =>
       saveDeviceConsent(deps.userDataDir, origin, saved).catch(async (error) => {
-        if (choice === "allowed" && consent.get(origin) === saved) consent.delete(origin);
+        if (choice === "allowed" && consent.get(origin) === saved) {
+          if (previous?.consent === "declined") consent.set(origin, previous);
+          else consent.delete(origin);
+        }
         // An earlier "allowed" left on disk would be honoured on the next launch.
         if (choice === "declined")
           await rm(deviceFile(deps.userDataDir, origin, ".consent"), { force: true }).catch(
@@ -621,21 +625,14 @@ export function createUserDeviceAccess(deps: {
         await saving;
         return;
       }
-      // A previously declined (or mistaken) answer must not block asking again.
-      if (consent.get(origin)?.consent === "declined") {
-        consent.delete(origin);
-        await rm(deviceFile(deps.userDataDir, origin, ".consent"), { force: true }).catch(
-          () => undefined,
-        );
-      }
       const seen = changes.get(origin);
       if (!isAllowed(origin) && !(await ask(origin))) return;
-      if (changes.get(origin) !== seen && consent.get(origin)?.consent !== "allowed") return;
+      if (current !== origin || changes.get(origin) !== seen) return;
       unavailable.delete(origin);
       pairingRetryAfter.delete(origin);
       await pairOnce(origin);
       if (!paired.has(origin)) throw new Error("Could not pair this computer");
-      if (changes.get(origin) !== seen) return;
+      if (current !== origin || changes.get(origin) !== seen) return;
       await decide(origin, "allowed");
       if (current === origin && isAllowed(origin) && deps.prepareAccess)
         void bestEffort(

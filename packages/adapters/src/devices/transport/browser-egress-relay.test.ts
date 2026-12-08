@@ -143,6 +143,77 @@ it("keeps a quiet tunnel open while its owner is active", async () => {
   await closed;
 });
 
+it("drains queued response bytes after the sending stream closes normally", async () => {
+  const abort = new AbortController();
+  const pending = deferred<() => void>();
+  const source = new Duplex({ read() {} });
+  const destination = new Duplex({
+    read() {},
+    write(chunk, _encoding, callback) {
+      expect(chunk).toEqual(Buffer.from("last response bytes"));
+      pending.resolve(callback);
+    },
+    final(callback) {
+      this.push(null);
+      callback();
+    },
+  });
+  const sourceClosed = once(source, "close");
+  const drained = bridgeBrowserEgressStreams(source, destination, abort.signal);
+  source.push(Buffer.from("last response bytes"));
+  source.push(null);
+  source.end();
+  const written = await pending.promise;
+  try {
+    await sourceClosed;
+    expect(destination.destroyed).toBe(false);
+    written();
+    await drained;
+    expect(destination.writableFinished).toBe(true);
+  } finally {
+    abort.abort();
+    await drained;
+  }
+});
+
+it("delivers the full response across API replicas when the site closes", async () => {
+  const chunks = [Buffer.alloc(64 * 1024, 1), Buffer.alloc(64 * 1024, 2)];
+  const joinServer = await listen({
+    request() {
+      throw new Error("Unexpected local control request");
+    },
+  });
+  const browserServer = await listen({
+    async *request(_userId, request, signal) {
+      if (request.method !== "browserEgress") throw new Error("Wrong method");
+      const join = await openBrowserEgressSocket(
+        joinServer.url(BROWSER_EGRESS_DESKTOP_PATH),
+        request.ticket,
+        signal,
+      );
+      const site = new Duplex({ read() {} });
+      const transfer = bridgeBrowserEgressStreams(site, createWebSocketStream(join), signal);
+      for (const chunk of chunks) site.push(chunk);
+      site.push(null);
+      site.end();
+      await transfer;
+      yield* [];
+    },
+  });
+  const browser = new WebSocket(browserServer.url(BROWSER_EGRESS_BROWSER_PATH), {
+    headers: { authorization: `Bearer ${token()}`, [BROWSER_EGRESS_HOST_HEADER]: host },
+  });
+  try {
+    const received: Buffer[] = [];
+    browser.on("message", (data: Buffer) => received.push(data));
+    await once(browser, "close");
+    expect(Buffer.concat(received)).toEqual(Buffer.concat(chunks));
+  } finally {
+    browser.terminate();
+    await Promise.all([browserServer.close(), joinServer.close()]);
+  }
+});
+
 it("rejects invalid credentials and unapproved hosts before reaching a device", async () => {
   let requested = false;
   const server = await listen({

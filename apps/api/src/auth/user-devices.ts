@@ -260,9 +260,9 @@ export function mountUserDeviceRoutes(app: Hono, deps: UserDeviceRouteDeps) {
   });
 
   app.post(`${BROWSER_EGRESS_BOTS_PATH}/:botId`, async (c) => {
-    if (!deps.browserEgressEnabled) return c.json({ error: "Browser routing requires HTTPS" }, 400);
     const device = await deps.hub.authenticate(c.req.header("authorization"));
     if (!device) return c.json({ error: "Unauthorized" }, 401);
+    if (!deps.browserEgressEnabled) return c.json({ error: "Browser routing requires HTTPS" }, 400);
     const body = await readBoundedBody(c.req.raw, 8_192);
     if (body === null) return c.json({ error: "Request too large" }, 413);
     const input = BrowserEgressActivation.safeParse(parseJson(body));

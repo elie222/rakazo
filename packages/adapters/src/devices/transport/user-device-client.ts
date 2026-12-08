@@ -78,13 +78,16 @@ export function startUserDeviceClient(options: UserDeviceClientOptions) {
       const linked = AbortSignal.any([signal, grant.signal]);
       const tcp = await connectBrowserEgressDestination(request.host, grant.hosts, linked);
       const localClosed = new AbortController();
-      tcp.on("error", () => localClosed.abort());
-      tcp.once("close", () => localClosed.abort());
+      const closed = () => localClosed.abort();
+      tcp.on("error", closed);
+      tcp.once("close", closed);
       try {
         const connected = AbortSignal.any([linked, localClosed.signal]);
         const join = new URL(BROWSER_EGRESS_DESKTOP_PATH, url);
         const relay = await openBrowserEgressSocket(join, request.ticket, connected);
-        await bridgeBrowserEgressStreams(tcp, createWebSocketStream(relay), connected);
+        tcp.off("error", closed);
+        tcp.off("close", closed);
+        await bridgeBrowserEgressStreams(tcp, createWebSocketStream(relay), linked);
       } finally {
         tcp.destroy();
       }

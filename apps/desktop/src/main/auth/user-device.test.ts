@@ -200,7 +200,11 @@ describe("remote computer access", () => {
       cipher,
     );
     const confirmBrowserEgress = vi.fn(async () => false);
-    const { access, clients, requests } = setup({ confirmBrowserEgress });
+    const answer = deferred<boolean>();
+    const { access, clients, requests } = setup({
+      confirm: () => answer.promise,
+      confirmBrowserEgress,
+    });
     await access.select(origin);
     const approval = clients[0]!.browserEgress!;
     const activation = () =>
@@ -226,6 +230,13 @@ describe("remote computer access", () => {
     expect(await approval("another-bot")).toBeUndefined();
     await access.setAllowed(origin, false);
     expect(await approval("bot-example")).toBeUndefined();
+    const reenabling = access.setAllowed(origin, true);
+    expect(await approval("bot-example")).toBeUndefined();
+    expect(await clients[0]!.authorize()).toBe(false);
+    answer.resolve(false);
+    await reenabling;
+    expect(await approval("bot-example")).toBeUndefined();
+    expect(await readDeviceConsent(userData, origin)).toMatchObject({ consent: "declined" });
     await expect(access.setBrowserEgress(origin, "bot-example", hosts)).rejects.toThrow(
       "Allow bot access in Computers settings first.",
     );
@@ -486,7 +497,7 @@ describe("remote computer access", () => {
     clients[0]!.revoke();
     answer.resolve(true);
     await turningOn;
-    expect(await readDeviceConsent(userData, origin)).toBeNull();
+    expect(await readDeviceConsent(userData, origin)).toMatchObject({ consent: "declined" });
     expect(access.state(origin)).toEqual({ deviceId: null, allowed: false });
     expect(requests.filter(({ url }) => url.endsWith("/pair"))).toHaveLength(1);
   });
@@ -503,7 +514,7 @@ describe("remote computer access", () => {
     await access.select(origin);
     await expect(access.setAllowed(origin, true)).rejects.toThrow();
     expect(access.state(origin)).toEqual({ deviceId: null, allowed: false });
-    expect(await readDeviceConsent(userData, origin)).toBeNull();
+    expect(await readDeviceConsent(userData, origin)).toMatchObject({ consent: "declined" });
     status = 200;
     await access.setAllowed(origin, true);
     expect(access.state(origin)).toEqual({ deviceId: "device-1", allowed: true });
