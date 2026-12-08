@@ -340,6 +340,14 @@ describe("bot management approval cards", () => {
     expect(block.detail).not.toContain("bbb");
   });
 
+  it("shows a saved memory in full, even where redaction lengthens it", () => {
+    const content = `${"k1 ".repeat(3_000)}LAST FACT`;
+    const block = buildApprovalAskBlock("effect-1", "save_memory", { content }, ["k1"]);
+    if (block.kind !== "ask") throw new Error("expected ask block");
+    expect(block.detail).toContain("LAST FACT");
+    expect(block.detail).not.toContain("k1");
+  });
+
   it("names a skill update's target without its internal id", () => {
     const block = buildApprovalAskBlock(
       "effect-1",

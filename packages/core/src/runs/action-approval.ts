@@ -372,6 +372,11 @@ export function connectorReadRequiresApproval(input: {
 
 const MEMORY_WRITE_TOOLS = new Set(["remember", "save_memory", "suggest_team_learning"]);
 
+/** A memory or skill save, whose text later runs read as their own context. */
+export function isSavedContextWriteTool(toolName: string): boolean {
+  return MEMORY_WRITE_TOOLS.has(toolName) || isSkillWriteTool(toolName);
+}
+
 /**
  * A memory or skill save is checked by the approval model in Auto once outside text entered the
  * run (see isRunTainted): saved text outlives the run, so text written there would steer every
@@ -382,9 +387,7 @@ export async function savedContextWriteNeedsReview(
   toolName: string,
   actionTainted: () => Promise<boolean>,
 ): Promise<boolean> {
-  return (
-    (MEMORY_WRITE_TOOLS.has(toolName) || isSkillWriteTool(toolName)) && (await actionTainted())
-  );
+  return isSavedContextWriteTool(toolName) && (await actionTainted());
 }
 
 export type LastingWrite = "memory" | "routine" | "instructions";
