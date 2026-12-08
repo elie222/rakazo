@@ -9,6 +9,7 @@ import { downloadArtifactBytes } from "../../../lib/pages/artifact-open";
 import type { createSpaceRpc } from "../../../lib/query/rpc";
 import { errorText } from "../../../lib/query/user-error";
 import type { ShellDialogsState } from "../shell-dialogs";
+import type { SetChatHidden } from "../sidebar/use-chat-hidden";
 import type { SnoozeChat } from "../sidebar/use-chat-snooze";
 import type { useChatRead } from "./use-chat-read";
 
@@ -107,6 +108,7 @@ export function ChatContextMenu({
   refreshBots,
   read,
   snooze,
+  setHidden,
   dialogs,
   openChatSettings,
   navigate,
@@ -120,6 +122,7 @@ export function ChatContextMenu({
   refreshBots: (includeArchived?: boolean) => Promise<void>;
   read: Pick<ChatRead, "markBotRead" | "markBotUnread" | "toggleGroupUnread">;
   snooze: SnoozeChat;
+  setHidden: SetChatHidden;
   dialogs: ShellDialogsState;
   openChatSettings: (kind: "bot" | "group", id: string) => void;
   navigate: (path: string) => void;
@@ -160,6 +163,14 @@ export function ChatContextMenu({
         onClose();
         snooze({ kind: target.kind, ...chat }, until);
       }}
+      onHide={
+        bot
+          ? () => {
+              onClose();
+              setHidden(bot, true);
+            }
+          : undefined
+      }
       onMoveToSection={(sectionId) => {
         onClose();
         if (sectionId === chat.sectionId) return;

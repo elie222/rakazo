@@ -174,6 +174,21 @@ describePostgres("unread inbox chat count (PostgreSQL)", () => {
     await expect(countUnreadInboxChats(prisma, { spaceId, userId })).resolves.toBe(8);
   });
 
+  it("leaves another member's inbox alone when one member hides a chat", async () => {
+    const spaceId = spaceIds[0]!;
+    const chat = await bot(spaceId);
+    const before = await countUnreadInboxChats(prisma, { spaceId, userId });
+    const beforeOther = await countUnreadInboxChats(prisma, { spaceId, userId: otherUserId });
+    await asSystem(prisma).threadRead.update({
+      where: { threadId_userId: { threadId: chat.thread!.id, userId } },
+      data: { hidden: true },
+    });
+    await expect(countUnreadInboxChats(prisma, { spaceId, userId })).resolves.toBe(before - 1);
+    await expect(countUnreadInboxChats(prisma, { spaceId, userId: otherUserId })).resolves.toBe(
+      beforeOther,
+    );
+  });
+
   it("names each organization with an unread chat, leaving out Spaces being deleted", async () => {
     const spaceId = spaceIds[2]!;
     const hasUnread = async () =>

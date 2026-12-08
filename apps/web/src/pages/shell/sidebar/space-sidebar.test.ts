@@ -29,6 +29,22 @@ function space(
   };
 }
 
+describe("sidebarGroupsForSpaces hidden bots", () => {
+  const bots = [chat("bot-1", "Chief"), { ...chat("bot-2", "Quiet"), hidden: true }];
+  const names = (query: string) =>
+    sidebarGroupsForSpaces([space("space-1", "Personal", { bots })], query).flatMap((group) =>
+      group.bots.map((item) => item.chat.name),
+    );
+
+  it("leaves a hidden bot out of the list", () => {
+    expect(names("")).toEqual(["Chief"]);
+  });
+
+  it("still finds a hidden bot by searching for it", () => {
+    expect(names("quiet")).toEqual(["Quiet"]);
+  });
+});
+
 describe("sidebarGroupsForSpaces", () => {
   it("marks a Space with guests on its header, even when it is the only one", () => {
     const [header] = sidebarGroupsForSpaces(

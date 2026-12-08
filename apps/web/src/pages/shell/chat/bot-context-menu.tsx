@@ -19,6 +19,7 @@ import {
   Copy,
   Download,
   Eraser,
+  EyeOff,
   Folder,
   FolderPlus,
   Pencil,
@@ -41,6 +42,7 @@ export function BotContextMenu({
   onToggleUnread,
   snoozed,
   onSnooze,
+  onHide,
   onEdit,
   onDuplicate,
   onExportChat,
@@ -60,6 +62,8 @@ export function BotContextMenu({
   snoozed: boolean;
   /** An ISO wake time, or null to unsnooze. */
   onSnooze: (until: string | null) => void;
+  /** Bots only: keep this chat out of the list and silent. */
+  onHide?: () => void;
   onEdit: () => void;
   onDuplicate: () => void;
   onExportChat: () => void;
@@ -152,6 +156,12 @@ export function BotContextMenu({
           </ContextMenuSubContent>
         </ContextMenuSub>
       )}
+      {onHide ? (
+        <ContextMenuItem onClick={onHide}>
+          <EyeOff />
+          {t`Hide`}
+        </ContextMenuItem>
+      ) : null}
       <ContextMenuSeparator />
       <ContextMenuItem onClick={onEdit}>
         <Pencil />

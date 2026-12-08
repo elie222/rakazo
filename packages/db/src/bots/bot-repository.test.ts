@@ -489,7 +489,13 @@ describe("createRepos.listSpaceBotsForSpaces", () => {
         parentBotId: null,
         thread: {
           id: "thread-2",
-          reads: [{ unread: true, snoozedUntil: new Date("2026-08-21T09:00:00.000Z") }],
+          reads: [
+            {
+              unread: true,
+              snoozedUntil: new Date("2026-08-21T09:00:00.000Z"),
+              hidden: true,
+            },
+          ],
           runs: [{ id: "run-failed", status: "failed" }],
         },
         runs: [{ status: "running", threadId: "group-thread" }],
@@ -526,6 +532,7 @@ describe("createRepos.listSpaceBotsForSpaces", () => {
         color: "#123456",
         avatarSet: "organic",
         notifyOnFinish: false,
+        hidden: true,
         pinned: true,
         sectionId: null,
         unread: true,

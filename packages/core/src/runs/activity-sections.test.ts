@@ -115,3 +115,21 @@ it("leaves a snoozed chat out until it wakes, even one waiting on the user", () 
   const woken = activitySections({ ...input, now: Date.parse(wake) + 1 });
   expect(woken.attention.map((item) => item.botId)).toEqual(["asleep", "awake"]);
 });
+
+it("leaves a hidden bot's own chat out of Unread and Activity, but not its group chats", () => {
+  const ownRun = run("quiet", "running");
+  const groupRun = run("quiet", "completed", "team");
+  const sections = activitySections({
+    active: [ownRun],
+    recent: [groupRun],
+    bots: [
+      { id: "quiet", unread: true, hidden: true },
+      { id: "chief", unread: true },
+    ],
+    groups: [{ id: "team", unread: false }],
+  });
+  expect(sections.unreadBots.map((bot) => bot.id)).toEqual(["chief"]);
+  expect(sections.unreadGroups).toEqual([]);
+  expect(sections.working).toEqual([]);
+  expect(sections.recent).toEqual([groupRun]);
+});

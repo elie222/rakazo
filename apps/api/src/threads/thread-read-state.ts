@@ -4,6 +4,7 @@ import type { PrismaClient } from "@rakazo/db";
 import {
   markThreadReadFor,
   markThreadUnreadFromFor,
+  setThreadHiddenFor,
   setThreadSnoozeFor,
   setThreadUnreadFor,
 } from "@rakazo/db";
@@ -66,4 +67,14 @@ export async function setThreadSnooze(
     throw new ORPCError("BAD_REQUEST", { message: "Pick a time within the next year" });
   }
   await setThreadSnoozeFor(prisma, readerOf(actor, target), wake);
+}
+
+/** Hides the chat for the actor, or shows it again. */
+export async function setThreadHidden(
+  prisma: PrismaClient,
+  actor: Actor,
+  target: ThreadTarget,
+  hidden: boolean,
+) {
+  await setThreadHiddenFor(prisma, readerOf(actor, target), hidden);
 }

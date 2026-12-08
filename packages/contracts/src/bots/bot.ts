@@ -50,6 +50,8 @@ export const BotSchema = z.object({
   avatarSetPinned: z.boolean().optional(),
   defaultAvatarSet: BotAvatarSetSchema.optional(),
   notifyOnFinish: z.boolean(),
+  /** Kept out of the chat list and silent until the person opens it. Absent from servers that predate it. */
+  hidden: z.boolean().optional(),
   pinned: z.boolean(),
   sectionId: Id.nullable(),
   archivedAt: z.string().nullable(),

@@ -541,6 +541,7 @@ async function memberSpaceNavigation(
           color: bot.color,
           avatarSet: bot.avatarSet,
           notifyOnFinish: bot.notifyOnFinish,
+          hidden: bot.hidden,
           pinned: bot.pinned,
           sectionId: bot.sectionId,
           unread: bot.unread,

@@ -67,7 +67,10 @@ async function requestSecretWith(origin: string, extra: Record<string, unknown> 
       run: {
         findUnique: async () => run,
         findUniqueOrThrow: async () => run,
-        findFirst: async () => ({ bot: { notifyOnFinish: false }, thread: { groupId: null } }),
+        findFirst: async () => ({
+          bot: { notifyOnFinish: false },
+          thread: { groupId: null, reads: [{ userId: "user-1", hidden: false }] },
+        }),
         updateMany: async ({ data }: { data: Record<string, unknown> }) => {
           Object.assign(run, data);
           return { count: 1 };
@@ -159,6 +162,11 @@ async function requestSecretWith(origin: string, extra: Record<string, unknown> 
   return {
     toolResults,
     events,
+    storedCards: JSON.stringify(
+      (calls as Array<[string, string, unknown[]]>).filter(
+        ([model, method]) => model === "externalEffect" && method === "create",
+      ),
+    ),
     everything: JSON.stringify([calls, events, logged, toolResults], (_key, value) =>
       typeof value === "function" && "mock" in value ? value.mock.calls : value,
     ),
@@ -191,7 +199,7 @@ describe("request_secret with a page URL", () => {
 
 describe("request_secret for a login's fields", () => {
   it("asks for the named fields and never lets the bot choose which are visible", async () => {
-    const { toolResults, events, everything } = await requestSecretWith(
+    const { toolResults, events, storedCards } = await requestSecretWith(
       "https://bank.example.test",
       {
         fields: [{ label: "ID number", hidden: false }, "Phone number"],
@@ -203,7 +211,9 @@ describe("request_secret for a login's fields", () => {
         blocks: [expect.objectContaining({ loginFields: ["ID number", "Phone number"] })],
       }),
     );
-    expect(everything).not.toContain('"hidden"');
+    // The bot's own visibility flag never reaches the stored card or the pause event.
+    expect(storedCards).not.toContain('"hidden"');
+    expect(JSON.stringify(events.pauseRunForInput.mock.calls)).not.toContain('"hidden"');
   });
 
   it("turns down fields it can't ask for", async () => {

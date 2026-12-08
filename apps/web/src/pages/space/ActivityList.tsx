@@ -107,7 +107,8 @@ export function ActivityList({
   const sections = activitySections({
     active: filteredActive,
     recent: filteredRecent,
-    bots,
+    // A hidden bot's own chat never counts in Unread; its group chats still do.
+    bots: bots.filter((bot) => !bot.hidden),
     groups,
   });
   // Filters narrow runs, so unread chats step aside and their matching runs stay in Recent.

@@ -1506,6 +1506,8 @@ model ThreadRead {
   lastReadSeq Int         @default(-1)
   /// Hidden from this member's chat list until then; once past, the chat shows as woken until opened.
   snoozedUntil DateTime?
+  /// Left out of this member's chat list and silent for them: no alerts, no unread count.
+  hidden      Boolean   @default(false)
 
   @@id([threadId, userId])
   @@index([spaceId, userId])

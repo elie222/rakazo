@@ -12,9 +12,12 @@ import {
 
 type Reader = { threadId: string; spaceId: string; userId: string };
 
-/** Selects one person's read state on a thread, for `unreadFor` and `snoozedUntilFor`. */
+/** Selects one person's read state on a thread, for the roster and notification filters. */
 export function readStateFor(userId: string) {
-  return { where: { userId }, select: { unread: true, snoozedUntil: true } } as const;
+  return {
+    where: { userId },
+    select: { unread: true, snoozedUntil: true, hidden: true },
+  } as const;
 }
 
 export function unreadFor(thread: { reads: Array<{ unread: boolean }> }): boolean {
@@ -25,6 +28,11 @@ export function snoozedUntilFor(thread: {
   reads: Array<{ snoozedUntil: Date | null }>;
 }): string | null {
   return thread.reads[0]?.snoozedUntil?.toISOString() ?? null;
+}
+
+/** Whether this member has hidden the chat: only their own row, never the bot's. */
+export function hiddenFor(thread: { reads: Array<{ hidden: boolean }> }): boolean {
+  return thread.reads[0]?.hidden ?? false;
 }
 
 /**
@@ -193,6 +201,29 @@ export async function setThreadSnoozeFor(prisma: PrismaClient, reader: Reader, u
         // Someone with no read state had read it all.
         create: { ...reader, lastReadSeq: thread.nextMessageSeq - 1, snoozedUntil: until },
         update: { snoozedUntil: until },
+      });
+    }, THREAD_LOCK_TRANSACTION_OPTIONS),
+  );
+}
+
+/** Hides the chat for one person, or shows it again. Only their own read row changes. */
+export async function setThreadHiddenFor(prisma: PrismaClient, reader: Reader, hidden: boolean) {
+  if (!hidden) {
+    await prisma.threadRead.updateMany({
+      where: { threadId: reader.threadId, userId: reader.userId, hidden: true },
+      data: { hidden: false },
+    });
+    return;
+  }
+  await withTransactionRetry(() =>
+    prisma.$transaction(async (tx) => {
+      const thread = await lockThread(tx, reader);
+      if (!thread) return;
+      await tx.threadRead.upsert({
+        where: { threadId_userId: { threadId: reader.threadId, userId: reader.userId } },
+        // Someone with no read state had read it all.
+        create: { ...reader, lastReadSeq: thread.nextMessageSeq - 1, hidden: true },
+        update: { hidden: true },
       });
     }, THREAD_LOCK_TRANSACTION_OPTIONS),
   );

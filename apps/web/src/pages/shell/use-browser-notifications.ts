@@ -197,7 +197,7 @@ export function useBrowserNotifications(
       pending.event,
       currentBot.name || pending.botName,
       {
-        enabled: pending.groupId !== undefined || currentBot.notifyOnFinish,
+        enabled: pending.groupId !== undefined || (currentBot.notifyOnFinish && !currentBot.hidden),
         pageVisible: document.visibilityState === "visible",
         windowFocused: document.hasFocus(),
         permission: Notification.permission,

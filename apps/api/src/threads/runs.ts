@@ -93,6 +93,11 @@ export async function listSpaceRuns(
     where: {
       spaceId: actor.spaceId,
       bot: { archivedAt: null },
+      // A bot's own chat stays out of Activity when this member hid it; group chats stay.
+      OR: [
+        { thread: { groupId: { not: null } } },
+        { thread: { reads: { none: { userId: actor.userId, hidden: true } } } },
+      ],
       trigger: { notIn: [...ACTIVITY_HIDDEN_TRIGGERS] },
       status: { in: statuses },
       ...(filter === "recent"
@@ -158,8 +163,10 @@ async function latestFinishedRunPerChat(
       FROM runs r
       JOIN threads t ON t.id = r."threadId"
       JOIN bots b ON b.id = r."botId"
+      LEFT JOIN thread_reads tr ON tr."threadId" = r."threadId" AND tr."userId" = ${actor.userId}
       WHERE r."spaceId" = ${actor.spaceId}
         AND b."archivedAt" IS NULL
+        AND (tr.hidden IS NOT TRUE OR t."groupId" IS NOT NULL)
         AND r.trigger NOT IN (${Prisma.join([...ACTIVITY_HIDDEN_TRIGGERS])})
         AND r.status IN (${Prisma.join(statuses)})
         ${chats ? Prisma.sql`AND ((t."groupId" IS NULL AND r."botId" = ANY(${chats.bots}::text[])) OR t."groupId" = ANY(${chats.groups}::text[]))` : Prisma.empty}

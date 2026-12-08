@@ -95,12 +95,15 @@ export function useSidebarView({
   useDesktopRecentBots(sidebarSpaces, userId, now, openSpaceChat);
   const snoozed: SnoozedChat[] = sidebarSpaces.flatMap((space) => [
     ...space.bots
-      .filter((chat) => chatSnoozed(chat, now))
+      // A hidden chat belongs on the Hidden shelf, not in Snoozed, even while its snooze lasts.
+      .filter((chat) => !chat.hidden && chatSnoozed(chat, now))
       .map((chat) => ({ kind: "bot" as const, chat })),
     ...space.groups
       .filter((chat) => chatSnoozed(chat, now))
       .map((chat) => ({ kind: "group" as const, chat })),
   ]);
 
-  return { collapsed, setCollapsed, setCollapsedPref, mini, sidebarGroups, snoozed };
+  const hidden = sidebarSpaces.flatMap((space) => space.bots.filter((bot) => bot.hidden));
+
+  return { collapsed, setCollapsed, setCollapsedPref, mini, sidebarGroups, snoozed, hidden };
 }

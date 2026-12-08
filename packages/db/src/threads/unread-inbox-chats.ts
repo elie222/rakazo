@@ -9,6 +9,8 @@ import { homeOrganizationId } from "../spaces/spaces.js";
 const unreadInboxChat = Prisma.sql`r.unread
     -- A snoozed chat leaves the inbox until it wakes, so it doesn't count either.
     AND (r."snoozedUntil" IS NULL OR r."snoozedUntil" <= now())
+    -- Hidden for this member, not for the bot: another member still sees and counts it.
+    AND NOT r.hidden
     AND t."externalConversationId" IS NULL
     AND (
       EXISTS (SELECT 1 FROM bots b WHERE b.id = t."botId"
