@@ -382,6 +382,16 @@ async function runAcpTurn(
         },
         async onRequest(method, params) {
           if (method === "session/request_permission") {
+            if (
+              !sessionId ||
+              params.sessionId !== sessionId ||
+              !inFlight ||
+              cancelled ||
+              signal.aborted ||
+              violation
+            ) {
+              return { outcome: { outcome: "cancelled" } };
+            }
             const toolCall = (params.toolCall ?? {}) as Update;
             const reqName = descriptor.reportedToolName
               ? descriptor.reportedToolName({ ...toolCall, sessionUpdate: "tool_call" })

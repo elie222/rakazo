@@ -398,6 +398,17 @@ describe("acpAgentRuntime", () => {
     });
   });
 
+  it("cancels permission requests for a mismatched session without aborting the active turn", async () => {
+    const runtime = acpAgentRuntime(fallback, descriptor(), { accessCheck: allowed });
+
+    const { text, error } = await collect(runtime, request({ prompt: "wrong-session-permission" }));
+
+    expect(error).toBeUndefined();
+    expect(JSON.parse(text)).toEqual({
+      outcome: { outcome: "cancelled" },
+    });
+  });
+
   it("runs a helper request in its own session and deletes it", async () => {
     const runtime = acpAgentRuntime(fallback, descriptor(), { accessCheck: allowed });
     const threadId = `thread-${randomUUID()}`;
