@@ -25,9 +25,6 @@ const state = vi.hoisted(() => ({
   prime: vi.fn(),
   applyAccount: vi.fn(),
 }));
-vi.mock("@lingui/react/macro", () => ({
-  useLingui: () => ({ t: (parts: TemplateStringsArray) => parts.join("") }),
-}));
 vi.mock("../../../lib/bootstrap", () => ({
   takeInitialBootstrap: state.take,
   applyAccountCapabilities: state.applyAccount,

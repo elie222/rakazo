@@ -80,11 +80,6 @@ vi.mock("expo-notifications", () => ({
   getPermissionsAsync: vi.fn(async () => ({ status: "granted" })),
 }));
 // The real sign-out flow runs in one test; its store and caches need these.
-vi.mock("expo-secure-store", () => ({
-  getItemAsync: vi.fn(),
-  setItemAsync: vi.fn(),
-  deleteItemAsync: vi.fn(),
-}));
 vi.mock("../api/network-cache", () => ({ clearNetworkCache: vi.fn() }));
 vi.mock("react-native", () => ({
   ActivityIndicator: () => null,

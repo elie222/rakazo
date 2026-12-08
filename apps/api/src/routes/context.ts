@@ -160,7 +160,11 @@ export function createRouterContext(deps: RouterDeps) {
     hostedProvider: deps.billing?.modelCreditsEnabled ? deps.env.defaultProvider : undefined,
     defaultModel: async () => {
       const me = await meDto(deps, actor);
-      return { provider: me.defaultProvider, model: me.defaultModel };
+      return {
+        provider: me.defaultProvider,
+        model: me.defaultModel,
+        credentialId: me.defaultCredentialId,
+      };
     },
   });
   const removeBot = createBotRemoval(deps, repos);

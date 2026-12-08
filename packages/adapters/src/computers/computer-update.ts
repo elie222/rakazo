@@ -9,7 +9,13 @@ import {
 } from "@rakazo/adapter-kit";
 import type { ComputerUpdate } from "@rakazo/contracts";
 import { ComputerUpdateSchema } from "@rakazo/contracts";
-import { computerUsingRuns, QUEUE_HOLDING_RUN_STATUSES } from "@rakazo/core";
+import {
+  computerUsingRuns,
+  PARKED_CONTROL,
+  parkedControlWhere,
+  QUEUE_HOLDING_RUN_STATUSES,
+  RELEASED_CONTROL,
+} from "@rakazo/core";
 import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
 import { draftRecordingsOfLeaseInTransaction, spaceTakesWork } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
@@ -148,7 +154,7 @@ export async function queueComputerUpdate(
           controlLeaseId: computer.controlLeaseId,
         },
         data: computer.controlLeaseId
-          ? { controlHolder: "none" }
+          ? PARKED_CONTROL
           : {
               controlHolder: "none",
               controlLeaseExpiresAt: null,
@@ -300,12 +306,7 @@ export async function queueComputerUpdate(
         // Control is already free in that case; discarding the update would report busy.
         OR: [{ controlLeaseId: prepared.handback.leaseId }, { controlLeaseId: null }],
       },
-      data: {
-        controlLeaseId: null,
-        controlUserId: null,
-        controlLeaseExpiresAt: null,
-        controlBotId: null,
-      },
+      data: RELEASED_CONTROL,
     });
     if (released.count !== 1) {
       if (prepared.row.status === "revoked") {
@@ -368,8 +369,7 @@ async function undoQueuedMaintenance(
         where: {
           id: computerId,
           maintenanceId: updateId,
-          controlHolder: "none",
-          controlLeaseId: handback.leaseId,
+          ...parkedControlWhere({ leaseId: handback.leaseId }),
         },
         data: {
           maintenanceId: null,
@@ -440,11 +440,7 @@ async function releaseConfirmedHandback(
       },
       data: {
         maintenanceId: null,
-        controlHolder: "none",
-        controlLeaseId: null,
-        controlUserId: null,
-        controlLeaseExpiresAt: null,
-        controlBotId: null,
+        ...RELEASED_CONTROL,
       },
     });
     return cleared.count === 1;
@@ -490,8 +486,7 @@ async function clearRevokedTakeover(
   const where = {
     id: computerId,
     maintenanceId: updateId,
-    controlHolder: "none",
-    controlBotId: botId,
+    ...parkedControlWhere({ botId }),
   };
   const held = await tx.computer.findFirst({
     where,
@@ -501,11 +496,7 @@ async function clearRevokedTakeover(
     where,
     data: {
       maintenanceId: null,
-      controlHolder: "none",
-      controlLeaseId: null,
-      controlUserId: null,
-      controlLeaseExpiresAt: null,
-      controlBotId: null,
+      ...RELEASED_CONTROL,
     },
   });
   if (cleared.count === 1) {
@@ -779,9 +770,7 @@ async function reconcile(
           where: {
             id: update.computerId,
             maintenanceId: update.id,
-            controlHolder: "none",
-            controlBotId: update.botId,
-            controlLeaseId: { not: null },
+            ...parkedControlWhere({ botId: update.botId, leaseId: { not: null } }),
           },
           data: { maintenanceId: null, controlHolder: "user" },
         });

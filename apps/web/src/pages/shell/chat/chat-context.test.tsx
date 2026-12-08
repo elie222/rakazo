@@ -9,11 +9,6 @@ import { ComposerReplyPreview, ReplyLine, TimeSeparator, UnreadDivider } from ".
 
 vi.mock("../../../lib/pages/artifact-open", () => ({ fetchArtifactBlob: vi.fn() }));
 
-vi.mock("@lingui/react/macro", () => ({
-  useLingui: () => ({
-    t: (strings: TemplateStringsArray, ...values: unknown[]) => String.raw(strings, ...values),
-  }),
-}));
 let container: HTMLDivElement;
 let root: Root;
 beforeEach(() => {

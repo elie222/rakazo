@@ -6,7 +6,9 @@ import {
   buildSkillMd,
   deadlineSignal,
   findSkillByName,
+  isAbortError,
   isRecord,
+  isTimeoutError,
   parseSkillMd,
 } from "@rakazo/core";
 import { z } from "zod";
@@ -974,7 +976,7 @@ export async function previewPluginInstall(options: {
 /** Timeouts, aborts, rate limits and server errors say nothing about the plugin itself. */
 export function isTransientFetchError(error: unknown): boolean {
   if (!(error instanceof Error)) return false;
-  if (error.name === "AbortError" || error.name === "TimeoutError") return true;
+  if (isAbortError(error) || isTimeoutError(error)) return true;
   return /HTTP (408|429|5\d\d)|fetch failed|timed? ?out|aborted|ECONN|ENOTFOUND|EAI_AGAIN/i.test(
     error.message,
   );

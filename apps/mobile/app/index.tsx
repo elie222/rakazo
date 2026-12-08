@@ -462,10 +462,9 @@ function Home({ embedded, onSelectSpace, onShareSelect }: InboxPaneProps & { emb
   const windowWidth = useWindowDimensions().width;
   const { inboxWidth } = useSplitView();
   const compactRows = embedded && inboxWidth < COMPACT_LIST_WIDTH;
-  const columnInsets = readableGutters(embedded ? inboxWidth : windowWidth, {
-    left: insets.left,
-    right: embedded ? 0 : insets.right,
-  });
+  const inboxInsets = { left: insets.left, right: embedded ? 0 : insets.right };
+  const inboxLayoutWidth = embedded ? inboxWidth : windowWidth;
+  const columnInsets = readableGutters(inboxLayoutWidth, inboxInsets);
   // Liquid Glass uses the native bar: glass bar items and a native menu.
   // The list beside a chat and the share picker have no navigation bar of their own.
   const nativeHeader = iosAtLeast(26) && !embedded && !onShareSelect;
@@ -913,12 +912,8 @@ function Home({ embedded, onSelectSpace, onShareSelect }: InboxPaneProps & { emb
                   header={hasListHeader ? listHeader : null}
                   empty={listEmpty}
                   footer={listFooter}
-                  gutters={{
-                    left: columnInsets.left - insets.left,
-                    right: Math.max(0, columnInsets.right - insets.right),
-                  }}
-                  column={columnInsets}
-                  width={embedded ? inboxWidth : windowWidth}
+                  sideInsets={inboxInsets}
+                  width={inboxLayoutWidth}
                   avatarViewport={avatarViewport}
                   onRefresh={refreshInbox}
                   signals={jumpSignals}

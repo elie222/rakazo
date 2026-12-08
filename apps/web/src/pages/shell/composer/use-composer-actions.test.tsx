@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { i18n } from "@lingui/core";
 import type { Bot, ComputerStatus, Me, ThreadMessage, ThreadSnapshot } from "@rakazo/contracts";
 import { THREAD_MESSAGE_TEXT_MAX_LENGTH } from "@rakazo/contracts";
 import {
@@ -20,13 +21,6 @@ import type { createSpaceRpc } from "../../../lib/query/rpc";
 import type { WebThreadView } from "../chat/use-thread-state";
 import { useComposerActions } from "./use-composer-actions";
 
-vi.mock("@lingui/react/macro", () => {
-  // One t per module, like the real catalog: a new t per render would recreate
-  // every callback and hide stale-closure bugs.
-  const t = (parts: TemplateStringsArray, ...values: unknown[]) =>
-    parts.reduce((text, part, index) => `${text}${index > 0 ? values[index - 1] : ""}${part}`, "");
-  return { useLingui: () => ({ t, i18n: { locale: "en" } }) };
-});
 vi.mock("../../../lib/query/rpc", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../lib/query/rpc")>()),
   rpcForSpace: () => rpc,
@@ -123,6 +117,7 @@ async function flush() {
 }
 
 beforeEach(() => {
+  i18n.loadAndActivate({ locale: "en", messages: {} });
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   me = null;
   navigate = vi.fn();

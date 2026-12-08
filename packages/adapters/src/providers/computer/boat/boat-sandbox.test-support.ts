@@ -44,6 +44,7 @@ import { ResponseError } from "@boatdev/sdk";
 import { parse } from "shell-quote";
 import { vi } from "vitest";
 import { shouldSkipPortableWorkspaceFile } from "../../../computers/computer-workspace.js";
+import { findEntryRecord } from "../../../computers/sandbox/workspace-shell.test-support.js";
 import {
   desktopCommandResponder,
   simpleCommand,
@@ -769,7 +770,9 @@ export class FakeBoatApi implements BoatSandboxSdk {
       if (!children.size) return finished({ exitCode: 2 });
       return finished({
         stdout: Buffer.from(
-          [...children].map(([entry, kind]) => listing(entry, kind, box.files.get(entry))).join(""),
+          [...children]
+            .map(([entry, kind]) => listing(root, entry, kind, box.files.get(entry)))
+            .join(""),
         ).toString("base64"),
       });
     }
@@ -824,13 +827,14 @@ export class FakeBoatApi implements BoatSandboxSdk {
 }
 
 function listing(
+  root: string,
   absolute: string,
   kind: "file" | "dir",
   file?: { content: Uint8Array; executable: boolean },
 ): string {
   const size = file?.content.byteLength ?? 0;
   const mode = kind === "dir" || file?.executable ? "755" : "644";
-  return `${kind === "dir" ? "d" : "f"}\t${size}\t${mode}\t${absolute}\0`;
+  return findEntryRecord(kind === "dir" ? "d" : "f", size, mode, absolute.slice(root.length + 1));
 }
 
 function finished(result: Partial<CommandResponse>): CommandResponse {

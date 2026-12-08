@@ -1,10 +1,7 @@
 import type { AdapterContext, ManagedConnectorProvider } from "@rakazo/adapter-kit";
 import type { PrismaClient } from "@rakazo/db";
 import type { PluginConnectionRow } from "../providers/integration/composio/composio-connector.js";
-import {
-  personalComposioConnections,
-  planLiveConnectionSync,
-} from "../providers/integration/composio/composio-connector.js";
+import { planLiveConnectionSync } from "../providers/integration/composio/composio-connector.js";
 import type { ExecutorDeps } from "../runs/executor/executor-deps.js";
 
 export function selectRunConnections<
@@ -47,7 +44,7 @@ export function connectedContext(
     providerRef: string | null;
     organizationId?: string | null;
   }>,
-): Pick<AdapterContext, "connectedConnections" | "connectedProviders"> {
+): Pick<AdapterContext, "connectedConnections"> {
   return {
     connectedConnections: [...rows]
       .sort((a, b) => Number(Boolean(a.organizationId)) - Number(Boolean(b.organizationId)))
@@ -59,7 +56,6 @@ export function connectedContext(
         providerRef: row.providerRef ?? undefined,
         ...(row.organizationId ? { organizationId: row.organizationId } : {}),
       })),
-    connectedProviders: personalComposioConnections(rows).map((row) => row.provider),
   };
 }
 

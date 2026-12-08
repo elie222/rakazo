@@ -1,5 +1,6 @@
 import type { AgentToolExecutionObserver, ConnectorCall } from "@rakazo/adapter-kit";
 import {
+  approvalEffectStatusSources,
   approvalModeFromPreference,
   approvalRuleLabel,
   batchActions,
@@ -181,6 +182,7 @@ export async function gateToolCall(
   const { name: approvalName, aliases: approvalAliases } = connectorToolApprovalIdentity(
     name,
     connectorCall.route,
+    connectorTool?.previousName,
   );
   const attachesScreenshot = name === "attach_file" && args.screenshot === true;
   const approvalToolNames = batch?.actions.length
@@ -628,7 +630,7 @@ export async function gateToolCall(
     repeatsDeniedAction({ toolName: replayEffectToolName, args, denied: deniedEarlier })
   ) {
     await deps.prisma.externalEffect.updateMany({
-      where: { id: applied.effect.id, status: "intended" },
+      where: { id: applied.effect.id, status: approvalEffectStatusSources("denied") },
       data: { status: "denied", result: { refused: "repeat" } },
     });
     return { result: refusal("action_denied_repeat", DENIED_ACTION_ERROR) };

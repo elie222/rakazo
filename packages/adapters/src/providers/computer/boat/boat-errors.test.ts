@@ -508,4 +508,95 @@ describe("Boat API errors", () => {
     });
     expect(cancel).toHaveBeenCalledOnce();
   });
+
+  it.each([
+    [
+      "sandbox_restoring",
+      "Sandbox bx_example is restoring its disk. The command did not run. Try again in 6 s.",
+      6_000,
+    ],
+    [
+      "sandbox_starting",
+      "Sandbox is still starting (current state: provisioned). Retry when the sandbox is ready.",
+      undefined,
+    ],
+  ])(
+    "marks HTTP 409 %s as a retryable refusal even without a retryable flag",
+    async (code, message, retryAfterMs) => {
+      const error = await boatResponseError(
+        Response.json({ code, message }, { status: 409 }),
+        "fake-key",
+      );
+      expect(error).toMatchObject({ code, retryable: true, retryAfterMs });
+    },
+  );
+
+  it("falls back to the Retry-After header when a body retryAfter number is invalid", async () => {
+    const error = await boatResponseError(
+      Response.json(
+        { code: "sandbox_restoring", message: "Restoring disk", retryAfter: -5 },
+        { status: 409, headers: { "Retry-After": "7" } },
+      ),
+      "fake-key",
+    );
+    expect(error).toMatchObject({
+      code: "sandbox_restoring",
+      retryable: true,
+      retryAfterMs: 7_000,
+    });
+  });
+
+  it("reads a 409 retry hint past the 512-character display excerpt", async () => {
+    const error = await boatResponseError(
+      Response.json(
+        {
+          code: "sandbox_restoring",
+          message: `${"x".repeat(600)} Try again in 8 s.`,
+        },
+        { status: 409 },
+      ),
+      "fake-key",
+    );
+    expect(error).toMatchObject({
+      code: "sandbox_restoring",
+      retryable: true,
+      retryAfterMs: 8_000,
+    });
+    expect(error.message.length).toBeLessThan(600);
+  });
+
+  it("propagates the caller's abort reason when cancelled during a restore retry wait", async () => {
+    vi.useFakeTimers();
+    const fetchMock = vi.fn(async () =>
+      Response.json(
+        {
+          code: "sandbox_restoring",
+          message:
+            "Sandbox bx_example is restoring its disk. The command did not run. Try again in 6 s.",
+        },
+        { status: 409 },
+      ),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    const provider = new BoatSandboxProvider({ apiKey: "fake-boat-key" });
+    const caller = new AbortController();
+    const reason = new DOMException("timed out", "TimeoutError");
+    const outcome = provider
+      .writeFile(
+        { id: "boat-test", providerRef: "boat-test", botId: "bot-test", kind: "boat" },
+        { path: "notes.txt", content: new TextEncoder().encode("hi") },
+        {
+          operationId: "test",
+          traceId: "test",
+          spaceId: "test",
+          userId: "test",
+          signal: caller.signal,
+        },
+      )
+      .catch((error: unknown) => error);
+    await vi.advanceTimersByTimeAsync(1_000);
+    caller.abort(reason);
+    expect(await outcome).toBe(reason);
+    expect(fetchMock).toHaveBeenCalledOnce();
+  });
 });
