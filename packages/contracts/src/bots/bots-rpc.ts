@@ -103,9 +103,7 @@ export const botsRpc = {
     browserEgress: oc
       .input(botId)
       .output(z.object({ available: z.boolean(), setting: BrowserEgressSettings.nullable() })),
-    setBrowserEgress: oc
-      .input(z.object({ botId: Id, setting: BrowserEgressSettings.nullable() }))
-      .output(BrowserEgressSettings.nullable()),
+    clearBrowserEgress: oc.input(botId).output(z.null()),
     archive: oc.input(botId).output(z.object({ ok: z.literal(true) })),
     restore: oc.input(botId).output(z.object({ ok: z.literal(true) })),
     remove: oc

@@ -11,7 +11,7 @@ export function BrowserRoutingSetting({ botId }: { botId: string }) {
   const { t } = useLingui();
   const device = desktopBridge()?.device;
   const query = useSpaceQueries().bots.browserEgress.queryOptions({ input: { botId } });
-  const setting = useQuery({ ...query, enabled: Boolean(device?.setBrowserEgress) });
+  const setting = useQuery(query);
   const [open, setOpen] = useState(false);
   const [hosts, setHosts] = useState("");
   const inputId = useId();
@@ -21,18 +21,13 @@ export function BrowserRoutingSetting({ botId }: { botId: string }) {
   const save = useSave({
     save: async (value: string[] | null, rpc) => {
       if (!value) {
-        await rpc.bots.setBrowserEgress({ botId, setting: null });
-        if ((await device?.state())?.deviceId === setting.data?.setting?.deviceId)
-          await device?.setBrowserEgress?.(botId, null);
+        await rpc.bots.clearBrowserEgress({ botId });
         return true;
       }
       if (!(await device?.state())?.deviceId) {
         throw new Error(t`Pair this computer in Computers settings first.`);
       }
-      const deviceId = await device?.setBrowserEgress?.(botId, value);
-      if (!deviceId) return false;
-      await rpc.bots.setBrowserEgress({ botId, setting: { deviceId, hosts: value } });
-      return true;
+      return Boolean(await device?.setBrowserEgress?.(botId, value));
     },
     stale: [query.queryKey],
     failed: t`Could not save browser routing`,
@@ -43,10 +38,9 @@ export function BrowserRoutingSetting({ botId }: { botId: string }) {
     },
   });
 
-  if (!device?.setBrowserEgress || (!setting.data?.available && !setting.data?.setting))
-    return null;
-  const available = setting.data.available;
-  const saved = setting.data.setting;
+  const available = Boolean(device?.setBrowserEgress && setting.data?.available);
+  const saved = setting.data?.setting;
+  if (!available && !saved) return null;
   return (
     <div className="flex min-h-12 items-center justify-between gap-3 text-body">
       <span>
@@ -65,18 +59,23 @@ export function BrowserRoutingSetting({ botId }: { botId: string }) {
       <ConfirmDialog
         open={open}
         onCancel={() => setOpen(false)}
-        title={<Trans>Browse through this computer</Trans>}
+        title={
+          available ? <Trans>Browse through this computer</Trans> : <Trans>Browser routing</Trans>
+        }
         description={
-          <Trans>
-            If this computer is offline when a run starts, the bot browses from the cloud.
-          </Trans>
+          available ? (
+            <Trans>
+              If this computer is offline when a run starts, the bot browses from the cloud.
+            </Trans>
+          ) : undefined
         }
         variant="default"
         busy={save.pending}
-        confirmDisabled={!available || !sites.success}
-        confirmLabel={<Trans>Save</Trans>}
+        confirmDisabled={available ? !sites.success : !saved}
+        confirmLabel={available ? <Trans>Save</Trans> : <Trans>Use cloud only</Trans>}
         onConfirm={() => {
           if (available && sites.success) save.run([...new Set(sites.data)]);
+          if (!available && saved) save.run(null);
         }}
       >
         <div className="space-y-2">
@@ -97,7 +96,7 @@ export function BrowserRoutingSetting({ botId }: { botId: string }) {
               <Trans>Enter up to 20 site names such as www.example.com.</Trans>
             </FieldError>
           ) : null}
-          {saved ? (
+          {available && saved ? (
             <Button
               variant="secondary"
               size="sm"

@@ -8,11 +8,11 @@ import {
   UserDevices,
   userDeviceForwardSecret,
 } from "@rakazo/adapters";
-import { PAIRING_KEY_TAKEN } from "@rakazo/contracts";
+import { BROWSER_EGRESS_BOTS_PATH, PAIRING_KEY_TAKEN } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import { installSecurityEventStore } from "@rakazo/db";
 import { Hono } from "hono";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { endUserDeviceSession, mountUserDeviceRoutes } from "./user-devices.js";
 
 interface Row {
@@ -170,6 +170,7 @@ function setup() {
     hub,
     devices: new UserDevices({ prisma: db.prisma, forwardSecret: secret, hub }),
     forwardSecret: secret,
+    browserEgressEnabled: true,
     pairingSecret: "test-pairing-secret",
     session: async (request) => {
       const userId = request.headers.get("x-test-user");
@@ -205,6 +206,40 @@ function setup() {
 afterEach(async () => {
   installSecurityEventStore(undefined);
   await Promise.all(hubs.splice(0).map((hub) => hub.close()));
+});
+
+it("requires a paired desktop to activate browser routing and rejects stale consent", async () => {
+  const { app, pair, prisma } = setup();
+  const { token, deviceId } = await (await pair("user-1")).json();
+  const bot: { name: string; spaceId: string; browserEgress: object | null } = {
+    name: "Test bot",
+    spaceId: "space-example",
+    browserEgress: null,
+  };
+  const updateMany = vi.fn(async ({ data }: { data: { browserEgress: object } }) => {
+    bot.browserEgress = data.browserEgress;
+    return { count: 1 };
+  });
+  Object.assign(prisma, { bot: { findFirst: async () => bot, updateMany } });
+  const path = `${BROWSER_EGRESS_BOTS_PATH}/bot-example`;
+  const headers = { authorization: `Bearer ${token}` };
+  const approval = await app.request(path, { headers });
+  expect(await approval.json()).toEqual({ name: "Test bot", revision: null });
+  const hosts = ["www.example.com"];
+  const activate = (credential: Record<string, string>) =>
+    app.request(path, {
+      method: "POST",
+      headers: { "content-type": "application/json", ...credential },
+      body: JSON.stringify({ hosts, expectedRevision: null }),
+    });
+  expect((await activate({ "x-test-user": "user-1" })).status).toBe(401);
+  expect((await activate(headers)).status).toBe(204);
+  expect(bot.browserEgress).toMatchObject({ deviceId, hosts });
+  const cleared = { revision: "24686078-c41e-4994-bdaa-5dd3721869bd" };
+  bot.browserEgress = cleared;
+  expect((await activate(headers)).status).toBe(409);
+  expect(bot.browserEgress).toEqual(cleared);
+  expect(updateMany).toHaveBeenCalledOnce();
 });
 
 describe("device pairing", () => {

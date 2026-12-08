@@ -30,7 +30,6 @@ import { ErrorBoundary, SectionLoadFailed } from "../../../components/ErrorBound
 import { PagesList } from "../../../components/pages/PagesList";
 import { botProfilePatch } from "../../../lib/bots/bot-profile-patch";
 import { offerComposerText } from "../../../lib/composer/composer-draft";
-import { desktopBridge } from "../../../lib/platform/desktop";
 import { lazyComponent } from "../../../lib/platform/preload-recovery";
 import { useSpaceQueries } from "../../../lib/query/query";
 import { errorText } from "../../../lib/query/user-error";
@@ -752,9 +751,7 @@ export function BotSettings({
               />
               {/* Read only once the settings are open: listing versions reads object storage. */}
               {settingsOpen ? <ComputerHomeVersions botId={bot.id} /> : null}
-              {settingsOpen && desktopBridge()?.device?.setBrowserEgress ? (
-                <BrowserRoutingSetting key={bot.id} botId={bot.id} />
-              ) : null}
+              {settingsOpen ? <BrowserRoutingSetting key={bot.id} botId={bot.id} /> : null}
               {changed.readAloud ? (
                 <SwitchRow
                   id={`${ids}-auto-speak`}

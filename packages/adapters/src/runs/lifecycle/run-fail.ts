@@ -129,6 +129,7 @@ export async function failRun(
       throw new RunComputerFailedError(computerError);
     error = refusal ?? computerError;
     if (refusal && refusal !== computerError) startFailure = computerError;
+    else if (error instanceof BrowserEgressUnavailableError) startFailure = error.cause;
     computerFailed = !(error instanceof BrowserEgressUnavailableError);
   }
   if (!ctx.state.terminalCheckpointComplete) {

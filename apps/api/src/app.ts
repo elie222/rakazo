@@ -844,6 +844,8 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
       hub: userDeviceHub,
       devices: userDevices,
       forwardSecret: userDeviceSecret,
+      browserEgressEnabled: URL.parse(env.webOrigin)?.protocol === "https:",
+      publishSpaceChange: events.publishSpaceChange,
       pairingSecret: createHmac("sha256", env.encryptionKey)
         .update("rakazo:user-device-pair:v1")
         .digest("hex"),

@@ -27,3 +27,13 @@ export const BrowserEgressSettings = z.object({
   hosts: BrowserEgressHosts,
 });
 export type BrowserEgressSettings = z.infer<typeof BrowserEgressSettings>;
+
+const browserEgressRevision = z.uuid().nullable();
+export const BrowserEgressConsent = z.object({
+  name: z.string().min(1),
+  revision: browserEgressRevision,
+});
+export const BrowserEgressActivation = z.object({
+  hosts: BrowserEgressHosts,
+  expectedRevision: browserEgressRevision,
+});

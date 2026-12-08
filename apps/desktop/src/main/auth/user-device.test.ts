@@ -144,8 +144,8 @@ describe("remote computer access", () => {
         requests.push({ url, init });
         if (url.endsWith("/api/devices/pair"))
           return Response.json({ deviceId: "device-1", token: "device-token" });
-        if (url.endsWith("/api/devices/browser-egress/bots/bot-example"))
-          return Response.json({ name: "Test bot" });
+        if (url.endsWith("/api/devices/browser-egress/bots/bot-example") && init?.method !== "POST")
+          return Response.json({ name: "Test bot", revision: null });
         return new Response(null, { status: 204 });
       },
       connect: (serverOrigin, token, events) => {
@@ -200,17 +200,27 @@ describe("remote computer access", () => {
       cipher,
     );
     const confirmBrowserEgress = vi.fn(async () => false);
-    const { access, clients } = setup({ confirmBrowserEgress });
+    const { access, clients, requests } = setup({ confirmBrowserEgress });
     await access.select(origin);
     const approval = clients[0]!.browserEgress!;
+    const activation = () =>
+      requests.find(
+        ({ url, init }) =>
+          url.endsWith("/api/devices/browser-egress/bots/bot-example") && init?.method === "POST",
+      );
     const hosts = ["www.example.com"];
     expect(await approval("bot-example")).toBeUndefined();
     expect(await access.setBrowserEgress(origin, "bot-example", hosts)).toBeNull();
     expect(await approval("bot-example")).toBeUndefined();
+    expect(activation()).toBeUndefined();
 
     confirmBrowserEgress.mockResolvedValue(true);
     expect(await access.setBrowserEgress(origin, "bot-example", hosts)).toBe("device-example");
     expect(confirmBrowserEgress).toHaveBeenCalledWith(new URL(origin).host, "Test bot", hosts);
+    expect(activation()?.init).toMatchObject({
+      headers: { authorization: "Bearer device-token" },
+      body: JSON.stringify({ hosts, expectedRevision: null }),
+    });
     const active = await approval("bot-example");
     expect(active?.hosts).toEqual(new Set(hosts));
     expect(await approval("another-bot")).toBeUndefined();

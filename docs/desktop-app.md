@@ -63,8 +63,9 @@ image supports routing. If the paired computer is unavailable at startup, the br
 usual cloud connection. Activity shows the selected browser route. If the connection drops
 mid-request, that request fails without being replayed through the cloud.
 
-**Use cloud only** in the bot’s browser routing settings turns it off. A paused run uses cloud
-routing when it resumes after you turn off desktop routing or replace the selected pairing.
+**Use cloud only** in the bot’s browser routing settings turns it off, including from the web app.
+A paused run uses cloud routing when it resumes after you turn off desktop routing or replace the
+selected pairing.
 
 ## Updates
 

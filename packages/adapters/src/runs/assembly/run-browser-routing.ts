@@ -12,7 +12,9 @@ export class BrowserEgressUnavailableError extends ClientError {
   constructor(cause?: unknown) {
     super(
       "SERVICE_UNAVAILABLE",
-      "The paired computer is unavailable for this run’s browser route. Reconnect it or select Use cloud only in Browser routing.",
+      cause === undefined
+        ? "The paired computer is unavailable for this run’s browser route. Reconnect it or select Use cloud only in Browser routing."
+        : "The bot’s computer could not set up browser routing. Try again or select Use cloud only in Browser routing.",
       undefined,
       { cause },
     );

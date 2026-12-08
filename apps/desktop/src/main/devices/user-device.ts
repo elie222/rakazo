@@ -12,6 +12,7 @@ import type {
 import {
   BOT_NAME_MAX_LENGTH,
   BROWSER_EGRESS_BOTS_PATH,
+  BrowserEgressConsent,
   BrowserEgressHosts,
   USER_DEVICE_PAIR_PATH,
   USER_DEVICE_PATH,
@@ -482,7 +483,7 @@ export function createUserDeviceAccess(deps: {
     }
   }
 
-  async function browserEgressBotName(origin: string, botId: string) {
+  async function browserEgressConsent(origin: string, botId: string) {
     const connection = client;
     if (connection?.origin !== origin) return null;
     const url = new URL(`${BROWSER_EGRESS_BOTS_PATH}/${encodeURIComponent(botId)}`, origin).href;
@@ -497,16 +498,37 @@ export function createUserDeviceAccess(deps: {
       await response.body?.cancel();
       return null;
     }
-    const bot = await readBoundedJsonResponse(response, 1024, signal);
-    if (typeof bot !== "object" || bot === null || !("name" in bot) || typeof bot.name !== "string")
-      return null;
-    return (
-      bot.name
-        .replace(/\s+/g, " ")
-        .replace(/\p{Bidi_Control}/gu, "")
-        .trim()
-        .slice(0, BOT_NAME_MAX_LENGTH) || null
-    );
+    const bot = BrowserEgressConsent.safeParse(
+      await readBoundedJsonResponse(response, 1024, signal),
+    ).data;
+    if (!bot) return null;
+    const name = bot.name
+      .replace(/\s+/g, " ")
+      .replace(/\p{Bidi_Control}/gu, "")
+      .trim()
+      .slice(0, BOT_NAME_MAX_LENGTH);
+    if (!name) return null;
+    return {
+      name,
+      async activate(hosts: string[]) {
+        const result = await deps.fetch(url, {
+          method: "POST",
+          credentials: "omit",
+          headers: {
+            ...deps.serverHeaders(url),
+            authorization: `Bearer ${connection.token}`,
+            "content-type": "application/json",
+          },
+          body: JSON.stringify({ hosts, expectedRevision: bot.revision }),
+          redirect: "error",
+          signal: AbortSignal.timeout(5_000),
+        });
+        await result.body?.cancel();
+        if (result.status === 409)
+          throw new ClientError("CONFLICT", "Browser routing changed. Try again.");
+        if (!result.ok) throw new Error("Could not activate browser routing.");
+      },
+    };
   }
 
   return {
@@ -518,17 +540,18 @@ export function createUserDeviceAccess(deps: {
       }
       const file = egressFile(origin, device.userId, device.deviceId, botId);
       const generation = ++egressChange;
+      if (hosts && consent.get(origin)?.consent === "declined")
+        throw new ClientError("FORBIDDEN", "Allow bot access in Computers settings first.");
+      const approval = hosts ? await browserEgressConsent(origin, botId) : null;
       if (hosts) {
-        if (consent.get(origin)?.consent === "declined")
-          throw new ClientError("FORBIDDEN", "Allow bot access in Computers settings first.");
-        const botName = await browserEgressBotName(origin, botId);
         if (generation !== egressChange) return null;
-        if (!botName)
+        if (!approval)
           throw new ClientError(
             "BAD_REQUEST",
             "This computer could not verify the bot for browser routing.",
           );
-        if (!(await deps.confirmBrowserEgress?.(new URL(origin).host, botName, hosts))) return null;
+        if (!(await deps.confirmBrowserEgress?.(new URL(origin).host, approval.name, hosts)))
+          return null;
       }
       if (generation !== egressChange || paired.get(origin) !== device || origin !== current)
         return null;
@@ -540,9 +563,10 @@ export function createUserDeviceAccess(deps: {
       const previous = egressSaves.get(file);
       const save = (async () => {
         if (previous) await bestEffort("previous browser route approval", previous);
-        if (hosts) {
+        if (hosts && approval) {
           await mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
           await writePrivateFile(file, JSON.stringify(hosts));
+          await approval.activate(hosts);
         } else {
           await rm(file, { force: true });
         }

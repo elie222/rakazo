@@ -1,4 +1,4 @@
-import { createHmac } from "node:crypto";
+import { createHmac, randomUUID } from "node:crypto";
 import type { UserDeviceHub, UserDeviceRevokeReason, UserDevices } from "@rakazo/adapters";
 import {
   browserEgressBotScope,
@@ -10,6 +10,8 @@ import {
 import type { UserDeviceList, UserDevicePairResponse } from "@rakazo/contracts";
 import {
   BROWSER_EGRESS_BOTS_PATH,
+  BrowserEgressActivation,
+  BrowserEgressConsent,
   PAIRED_DEVICE_KIND,
   PAIRING_KEY_TAKEN,
   USER_DEVICE_CONNECT_PATH,
@@ -18,8 +20,8 @@ import {
   USER_DEVICE_SESSION_PATH,
   userDevicePairRequest,
 } from "@rakazo/contracts";
-import type { PrismaClient } from "@rakazo/db";
-import { lockOwner, recordSecurityEvent, runAsSystem } from "@rakazo/db";
+import type { PrismaClient, ThreadEvents } from "@rakazo/db";
+import { lockOwner, Prisma, recordSecurityEvent, runAsSystem } from "@rakazo/db";
 import type { Hono } from "hono";
 import { mountUserDeviceForwardingRoutes } from "../devices/desktop-forwarding.js";
 import { parseJson, readBoundedBody } from "../http/http-body.js";
@@ -30,11 +32,18 @@ export interface UserDeviceRouteDeps {
   devices: UserDevices;
   forwardSecret: string;
   pairingSecret: string;
+  browserEgressEnabled?: boolean;
+  publishSpaceChange?: ThreadEvents["publishSpaceChange"];
   session: (request: Request) => Promise<{ userId: string; sessionId: string } | null>;
   trustedOrigin: (origin: string) => boolean;
 }
 
 export type DeviceStore = { prisma: PrismaClient; devices: UserDevices };
+
+function browserConsentRevision(setting: Prisma.JsonValue) {
+  if (!setting || typeof setting !== "object" || Array.isArray(setting)) return null;
+  return BrowserEgressConsent.shape.revision.safeParse(setting.revision).data ?? null;
+}
 
 async function revokeDevice(
   { prisma, devices }: DeviceStore,
@@ -242,10 +251,43 @@ export function mountUserDeviceRoutes(app: Hono, deps: UserDeviceRouteDeps) {
     const bot = await runAsSystem("identify a bot for desktop browser consent", () =>
       prisma.bot.findFirst({
         where: { id: c.req.param("botId"), ...browserEgressBotScope(device.userId) },
-        select: { name: true },
+        select: { name: true, browserEgress: true },
       }),
     );
-    return bot ? c.json(bot) : c.json({ error: "Not Found" }, 404);
+    return bot
+      ? c.json({ name: bot.name, revision: browserConsentRevision(bot.browserEgress) })
+      : c.json({ error: "Not Found" }, 404);
+  });
+
+  app.post(`${BROWSER_EGRESS_BOTS_PATH}/:botId`, async (c) => {
+    if (!deps.browserEgressEnabled) return c.json({ error: "Browser routing requires HTTPS" }, 400);
+    const device = await deps.hub.authenticate(c.req.header("authorization"));
+    if (!device) return c.json({ error: "Unauthorized" }, 401);
+    const body = await readBoundedBody(c.req.raw, 8_192);
+    if (body === null) return c.json({ error: "Request too large" }, 413);
+    const input = BrowserEgressActivation.safeParse(parseJson(body));
+    if (!input.success) return c.json({ error: "Invalid browser routing approval" }, 400);
+
+    const spaceId = await runAsSystem("activate native desktop browser approval", async () => {
+      const where = { id: c.req.param("botId"), ...browserEgressBotScope(device.userId) };
+      const bot = await prisma.bot.findFirst({
+        where,
+        select: { spaceId: true, browserEgress: true },
+      });
+      if (!bot) return null;
+      if (browserConsentRevision(bot.browserEgress) !== input.data.expectedRevision) return false;
+      const saved = await prisma.bot.updateMany({
+        where: { ...where, browserEgress: { equals: bot.browserEgress ?? Prisma.AnyNull } },
+        data: {
+          browserEgress: { deviceId: device.id, hosts: input.data.hosts, revision: randomUUID() },
+        },
+      });
+      return saved.count ? bot.spaceId : false;
+    });
+    if (spaceId === null) return c.json({ error: "Not Found" }, 404);
+    if (spaceId === false) return c.json({ error: "Browser routing changed. Try again." }, 409);
+    await deps.publishSpaceChange?.(spaceId, "browserRouting");
+    return c.body(null, 204);
   });
 
   app.post(USER_DEVICE_SESSION_PATH, async (c) => {

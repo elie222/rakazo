@@ -1,7 +1,7 @@
 import type { AdapterContext, BrowserEgressRoute, ComputerRef } from "@rakazo/adapter-kit";
 import { expect, it, vi } from "vitest";
 import type { RunHold } from "../lifecycle/run-attempt.js";
-import { BrowserEgressUnavailableError, runBrowserRouting } from "./run-browser-routing.js";
+import { runBrowserRouting } from "./run-browser-routing.js";
 
 const setting = { deviceId: "device-example", hosts: ["www.example.com"] };
 const computer: ComputerRef = {
@@ -90,7 +90,7 @@ it.each([null, { ...setting, deviceId: "replacement-device" }])(
 
 it("reports an unavailable desktop without switching a still-approved route", async () => {
   const run = runWithRouting({ browserEgress: setting });
-  await expect(run.prepare()).rejects.toBeInstanceOf(BrowserEgressUnavailableError);
+  await expect(run.prepare()).rejects.toThrow("The paired computer is unavailable");
   expect(run.updateMany).not.toHaveBeenCalled();
 });
 
@@ -118,6 +118,9 @@ it("reports a lost setup response without recording cloud fallback", async () =>
     route: { relay: "wss://app.example.test/egress", ticket: "test-ticket", hosts: setting.hosts },
     lostSetupResponse: true,
   });
-  await expect(run.prepare()).rejects.toBeInstanceOf(BrowserEgressUnavailableError);
+  await expect(run.prepare()).rejects.toMatchObject({
+    message: expect.stringContaining("The bot’s computer could not set up browser routing"),
+    cause: expect.any(Error),
+  });
   expect(run.updateMany).not.toHaveBeenCalled();
 });
