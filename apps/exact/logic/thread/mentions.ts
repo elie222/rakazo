@@ -10,7 +10,7 @@ import type { Result, Sources, Store } from "../../app.contract.d.ts";
 import { KEPT, rethrowBake, rpc, serverBase } from "../api/client.ts";
 import { botAvatar, NO_AVATAR } from "../bots/avatar.ts";
 import { initial } from "../common/initial.ts";
-import { openThread } from "./thread-store.ts";
+import { openThread, threadLiveSnapshot } from "./thread-store.ts";
 
 type Picker = Result<"mentionPicker">;
 
@@ -49,7 +49,7 @@ async function targets(store: Store, kind: string, id: string) {
     roster = { key, bots: read };
   }
   const bots = await roster.bots;
-  const members = kind === "group" ? (openThread(kind, id).snapshot?.members ?? []) : [];
+  const members = kind === "group" ? (threadLiveSnapshot(openThread(kind, id))?.members ?? []) : [];
   return buildComposerMentionOptions({
     query: "",
     includeEveryone: kind === "group",

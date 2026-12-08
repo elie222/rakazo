@@ -41,14 +41,16 @@ export function useChatRead({
   if (readVisit.current.chat !== openChat) {
     readVisit.current = { chat: openChat, visit: readVisit.current.visit + 1 };
   }
-  const captureReadBoundary = useCallback((visit: number, seq: number | null) => {
-    setReadBoundary((current) =>
-      settleReadBoundary(current, readVisit.current.visit, { visit, seq }),
-    );
+  const captureReadBoundary = useCallback((boundary: ReadBoundary) => {
+    setReadBoundary((current) => settleReadBoundary(current, readVisit.current.visit, boundary));
   }, []);
   // Writing in the chat means the user has caught up, so the divider goes.
   const clearReadBoundary = useCallback(() => {
-    setReadBoundary({ visit: readVisit.current.visit, seq: null });
+    setReadBoundary({
+      visit: readVisit.current.visit,
+      seq: null,
+      firstUnreadMessageId: null,
+    });
   }, []);
   const updateBotUnread = useCallback((id: string, unread: boolean) => {
     setBots((current) => {
@@ -78,7 +80,7 @@ export function useChatRead({
       if (!answer) return undefined;
       endBotWake(id);
       if (!manuallyUnread.current.has(id)) updateBotUnread(id, false);
-      return answer.unreadAfterSeq;
+      return answer;
     },
     [readInOrder, updateBotUnread, endBotWake],
   );
@@ -112,8 +114,14 @@ export function useChatRead({
           () =>
             !manuallyUnread.current.has(id) && autoReadStillWanted(readVisit.current.visit, visit),
         )
-          .then((seq) => {
-            if (seq !== undefined) captureReadBoundary(visit, seq);
+          .then((answer) => {
+            if (answer) {
+              captureReadBoundary({
+                visit,
+                seq: answer.unreadAfterSeq,
+                firstUnreadMessageId: answer.firstUnreadMessageId,
+              });
+            }
           })
           .catch(() => undefined);
       }
@@ -142,7 +150,11 @@ export function useChatRead({
             readVisibleGroups.current.delete(groupId);
             return;
           }
-          captureReadBoundary(visit, answer.unreadAfterSeq);
+          captureReadBoundary({
+            visit,
+            seq: answer.unreadAfterSeq,
+            firstUnreadMessageId: answer.firstUnreadMessageId,
+          });
           setGroups((current) => {
             current = endWake(current, groupId);
             const group = current.find((candidate) => candidate.id === groupId);
@@ -240,7 +252,8 @@ export function useChatRead({
     manuallyUnread.current.has(groupId ?? active?.id ?? "")
       ? markedUnread.messageId
       : undefined;
-  const unreadAfterSeq = readBoundary?.visit === readVisit.current.visit ? readBoundary.seq : null;
+  const activeReadBoundary = readBoundary?.visit === readVisit.current.visit ? readBoundary : null;
+  const unreadAfterSeq = activeReadBoundary?.seq ?? null;
 
   return {
     clearReadBoundary,
@@ -251,6 +264,7 @@ export function useChatRead({
     markGroupUnreadFrom,
     toggleGroupUnread,
     markedUnreadMessageId,
+    readBoundary: activeReadBoundary,
     unreadAfterSeq,
   };
 }

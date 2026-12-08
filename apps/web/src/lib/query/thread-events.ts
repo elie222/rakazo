@@ -1,11 +1,5 @@
-import type {
-  ComputerStatus,
-  ProductEvent,
-  RunStatus,
-  ThreadMessagePage,
-  ThreadSnapshot,
-} from "@rakazo/contracts";
-import { activeThreadRuns, isActive, prependThreadHistoryPage } from "@rakazo/core";
+import type { ComputerStatus, ProductEvent, RunStatus, ThreadSnapshot } from "@rakazo/contracts";
+import { activeThreadRuns, isActive } from "@rakazo/core";
 
 const computerStates: ReadonlySet<unknown> = new Set<ComputerStatus["state"]>([
   "stopped",
@@ -40,13 +34,6 @@ export function clearActiveThreadRuns(snapshot: ThreadSnapshot): ThreadSnapshot 
     ),
     computer,
   };
-}
-
-export function prependThreadMessagePage(
-  prev: ThreadSnapshot | null,
-  page: ThreadMessagePage,
-): ThreadSnapshot | null {
-  return prependThreadHistoryPage(prev, page);
 }
 
 export function userHoldsComputerControl(

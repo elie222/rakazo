@@ -258,8 +258,8 @@ it.each([false, true])("keeps history fetch errors visible (provider failure: %s
   const runError = failedRun
     ? { summary: "OpenRouter key hit its weekly limit.", recovery: "connection" as const }
     : null;
-  // A pinned page with newer messages still to load.
-  const visible = liveEndRunError(runError, 10);
+  // A jumped window with newer messages still to load.
+  const visible = liveEndRunError(runError, true);
   const node = mount(
     createElement(
       "div",
@@ -284,8 +284,8 @@ it.each([false, true])("keeps history fetch errors visible (provider failure: %s
 
 it("offers provider recovery once the chat reaches its live end", () => {
   const runError = { summary: "OpenRouter key hit its weekly limit.", recovery: "connection" };
-  expect(liveEndRunError(runError, null)).toBe(runError);
-  expect(liveEndRunError(null, null)).toBeNull();
+  expect(liveEndRunError(runError, false)).toBe(runError);
+  expect(liveEndRunError(null, false)).toBeNull();
 });
 
 it("says the last loaded messages stay on screen when a refresh fails", () => {

@@ -1,9 +1,13 @@
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
-import { ActivityIndicator, Pressable, Text, View } from "react-native";
+import { fontWeight, typeScale } from "@rakazo/ui-tokens";
+import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
 import { mobileTokens } from "../../lib/appearance/appearance";
+import type { ThreadColumnPadding } from "../../lib/thread/scroll/thread-edges";
 import type { ActivityMarkBot } from "../bots/activity-mark";
 import { ActivityMark } from "../bots/activity-mark";
+import { GlassSurface } from "../native/glass-surface";
+import { NativeSymbol } from "../native/native-symbol";
 import { ScrollToBottomButton } from "./scroll-to-bottom-button";
 
 /** The bots still working on a reply, under the newest message. */
@@ -98,3 +102,79 @@ export function JumpToLatestButton({
     </View>
   );
 }
+
+/** Floating top-center pill that jumps to the first unread message of this visit. */
+export function UnreadJumpPill({
+  topInset,
+  columnPadding,
+  onPress,
+}: {
+  topInset: number;
+  columnPadding: ThreadColumnPadding;
+  onPress: () => void;
+}) {
+  const tokens = mobileTokens();
+  const { t } = useLingui();
+
+  return (
+    <View
+      pointerEvents="box-none"
+      style={[
+        pillStyles.wrapper,
+        {
+          top: topInset,
+          start: columnPadding.paddingStart,
+          end: columnPadding.paddingEnd,
+        },
+      ]}
+    >
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={t`Jump to new messages`}
+        hitSlop={6}
+        onPress={onPress}
+        style={({ pressed }) => [pillStyles.pressable, { opacity: pressed ? 0.6 : 1 }]}
+      >
+        <GlassSurface
+          shape="capsule"
+          style={pillStyles.pill}
+          fallbackStyle={[
+            pillStyles.fallback,
+            {
+              backgroundColor: tokens.glassFill,
+              borderColor: tokens.glassStroke,
+              shadowColor: tokens.foreground,
+            },
+          ]}
+        >
+          <NativeSymbol ios="arrow.up" android="arrow-up" size={14} color={tokens.foreground} />
+          <Text numberOfLines={1} style={[pillStyles.label, { color: tokens.foreground }]}>
+            {t`New messages`}
+          </Text>
+        </GlassSurface>
+      </Pressable>
+    </View>
+  );
+}
+
+const pillStyles = StyleSheet.create({
+  wrapper: { position: "absolute", alignItems: "center" },
+  pressable: { borderRadius: 999, maxWidth: "100%" },
+  pill: {
+    borderRadius: 999,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    minHeight: 34,
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+  },
+  fallback: {
+    borderWidth: StyleSheet.hairlineWidth,
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.12,
+    shadowRadius: 4,
+    elevation: 2,
+  },
+  label: { ...typeScale.caption, fontWeight: fontWeight.medium, flexShrink: 1 },
+});

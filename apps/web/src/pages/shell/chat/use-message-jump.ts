@@ -1,6 +1,15 @@
 import type { Bot, ComputerStatus, Routine } from "@rakazo/contracts";
-import { foldPeerReplies, jumpTargetId, searchHitThreadTarget } from "@rakazo/core";
+import {
+  foldPeerReplies,
+  jumpTargetId,
+  leaveJumpedWindow,
+  openJumpedWindow,
+  reconcileThreadViewRefresh,
+  searchHitThreadTarget,
+  visibleThreadMessages,
+} from "@rakazo/core";
 import { fetchFresh } from "@rakazo/core/query";
+import { bestEffort } from "@rakazo/logging/best-effort";
 import type { Dispatch, RefObject, SetStateAction } from "react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { SetURLSearchParams } from "react-router-dom";
@@ -52,18 +61,18 @@ export function useMessageJump({
   resetRoutineTarget: () => void;
 }) {
   const {
+    view,
+    viewRef,
     snapshot,
-    commitSnapshot,
+    commitView,
     routines,
     setRoutines,
     routinesBotId,
     setRoutinesBotId,
-    expandedHistoryThread,
     historyEpoch,
+    jumpGeneration,
     messageScroll,
-    pinnedAroundRef,
   } = thread;
-  const jumpGeneration = useRef(0);
   const [scrollRequest, setScrollRequest] = useState<{
     messageId: string;
     nonce: number;
@@ -98,7 +107,7 @@ export function useMessageJump({
     setSearchParams(next, { replace: true });
   }
 
-  async function jumpToMessage(target: JumpTarget) {
+  async function jumpToMessage(target: JumpTarget): Promise<boolean> {
     const threadTarget = searchHitThreadTarget(target);
     const epoch = historyEpoch.current;
     jumpGeneration.current += 1;
@@ -110,9 +119,12 @@ export function useMessageJump({
     // The epoch check drops a jump that raced a conversation clear (or a bot switch): applying
     // the fetched page would pin deleted messages that every later refresh keeps restoring.
     // jumpId drops an older jump that finished after a newer click.
-    if (epoch !== historyEpoch.current || jumpId !== jumpGeneration.current) return;
-    if (target.groupId && activeGroupId.current !== target.groupId) return;
-    if (target.botId && activeBotId.current !== target.botId) return;
+    const isCurrentJump = () =>
+      epoch === historyEpoch.current &&
+      jumpId === jumpGeneration.current &&
+      (!target.groupId || activeGroupId.current === target.groupId) &&
+      (!target.botId || activeBotId.current === target.botId);
+    if (!isCurrentJump()) return false;
     // A reply folded under its peer marker counts: the transcript expands the marker to show it.
     const pageTranscript = foldPeerReplies(page.messages, { includePeerReceipts: true });
     // A relay's dropped marker (e.g. a search hit) lands on its "Messaged X" receipt.
@@ -120,24 +132,33 @@ export function useMessageJump({
     const targetInPage =
       pageTranscript.markerOf.has(messageId) ||
       pageTranscript.messages.some((message) => message.id === messageId);
-    expandedHistoryThread.current = targetInPage ? page.threadId : null;
-    pinnedAroundRef.current = targetInPage
-      ? {
-          ...threadTarget,
-          messageId,
-          threadId: page.threadId,
-          messages: page.messages,
-          olderCursor: page.olderCursor,
-        }
-      : null;
-    if (targetInPage) initiallyScrolledThread.current = page.threadId;
-    commitSnapshot({
-      ...snap,
-      messages: targetInPage ? page.messages : snap.messages,
-      olderCursor: targetInPage ? page.olderCursor : snap.olderCursor,
-    });
+    const hasDurableTarget =
+      targetInPage &&
+      page.messages.some((message) => message.id === messageId && typeof message.seq === "number");
+    const openTargetView = (latestSnap: typeof snap) => {
+      const baseView = reconcileThreadViewRefresh(viewRef.current, latestSnap, true);
+      const candidate = targetInPage
+        ? openJumpedWindow(baseView, page, page.coveredThroughSeq)
+        : leaveJumpedWindow(baseView);
+      const landed =
+        targetInPage &&
+        visibleThreadMessages(candidate).some((message) => message.id === messageId);
+      return { candidate, landed };
+    };
+    let currentSnap = snap;
+    let { candidate: nextView, landed: targetLanded } = openTargetView(currentSnap);
+    // An independent around read can see newer rows than the snapshot read; refresh once so
+    // openJumpedWindow does not discard a valid ahead-of-tail page.
+    if (hasDurableTarget && !targetLanded && page.threadId === currentSnap.threadId) {
+      const freshSnap = await rpc.threads.get(threadTarget);
+      if (!isCurrentJump()) return false;
+      currentSnap = freshSnap;
+      ({ candidate: nextView, landed: targetLanded } = openTargetView(currentSnap));
+    }
+    if (targetLanded) initiallyScrolledThread.current = page.threadId;
+    commitView(nextView);
     if (threadTarget.botId) {
-      commitComputer(snap.computer ?? null);
+      commitComputer(currentSnap.computer ?? null);
       // Don't block parent-scroll on routines metadata; a list failure must not abort the jump.
       void fetchFresh(
         queryClient,
@@ -155,7 +176,7 @@ export function useMessageJump({
       setRoutines([]);
       setRoutinesBotId(null);
     }
-    if (targetInPage) {
+    if (targetLanded) {
       // The transcript owns the scroll: it retries until the pinned row is
       // mounted and unfollows the tail, so live commits cannot cancel it.
       setScrollRequest({ messageId, nonce: jumpId });
@@ -169,6 +190,7 @@ export function useMessageJump({
         }
       });
     }
+    return !targetInPage || targetLanded;
   }
 
   // The routine panel copies a routine's data into local draft state at click time
@@ -184,7 +206,7 @@ export function useMessageJump({
     const routineId = searchParams.get("routine");
     if (inGroup && groupId && messageId) {
       const target = { groupId, messageId };
-      // Keep expandedHistoryThread; only strip the jump URL so refresh does not remount.
+      // Keep the opened history view; only strip the jump URL so refresh does not remount.
       void jumpToMessage(target).finally(() => clearJumpParam(target));
       return;
     }
@@ -213,23 +235,29 @@ export function useMessageJump({
   }, [transcript]);
 
   useLayoutEffect(() => {
-    const pin = pinnedAroundRef.current;
     if (inGroup) {
       if (!groupId || !snapshot || snapshot.groupId !== groupId) return;
       if (initiallyScrolledThread.current === snapshot.threadId) return;
-      if (expandedHistoryThread.current === snapshot.threadId) return;
-      if (pin?.groupId === groupId) return;
+      if (view?.expandedHistory || view?.jumpedWindow) return;
     } else {
       if (!active || !snapshot || snapshot.botId !== active.id) return;
       if (initiallyScrolledThread.current === snapshot.threadId) return;
-      if (expandedHistoryThread.current === snapshot.threadId) return;
-      if (pin?.botId === active.id) return;
+      if (view?.expandedHistory || view?.jumpedWindow) return;
     }
     const element = messageScroll.current;
     if (!element) return;
     element.scrollTop = element.scrollHeight;
     initiallyScrolledThread.current = snapshot.threadId;
-  }, [active, groupId, inGroup, snapshot?.botId, snapshot?.groupId, snapshot?.threadId]);
+  }, [
+    active,
+    groupId,
+    inGroup,
+    snapshot?.botId,
+    snapshot?.groupId,
+    snapshot?.threadId,
+    view?.expandedHistory,
+    view?.jumpedWindow,
+  ]);
 
   const jumpToMessageRef = useRef(jumpToMessage);
   jumpToMessageRef.current = jumpToMessage;
@@ -253,5 +281,26 @@ export function useMessageJump({
     if (botId) void jumpToMessageRef.current({ botId, messageId }).catch(() => undefined);
   }, []);
 
-  return { scrollRequest, clearScrollRequest, jumpToReplyMessage };
+  const jumpToUnread = useCallback(
+    async (mode: "in-page" | "cross-page", messageId: string): Promise<boolean> => {
+      if (mode === "in-page") {
+        jumpGeneration.current += 1;
+        setScrollRequest({ messageId, nonce: jumpGeneration.current });
+        return true;
+      }
+      const groupId = activeGroupId.current;
+      const botId = activeBotId.current;
+      const target = groupId ? { groupId } : botId ? { botId } : null;
+      if (!target) return false;
+      return (
+        (await bestEffort(
+          "jump to unread message",
+          jumpToMessageRef.current({ ...target, messageId }),
+        )) ?? false
+      );
+    },
+    [],
+  );
+
+  return { scrollRequest, clearScrollRequest, jumpToReplyMessage, jumpToUnread };
 }

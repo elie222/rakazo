@@ -96,9 +96,10 @@ export async function checkedCall(callId: string, store: Store, storage: Storage
 export async function callRecordingContext(callId: string, store: Store, storage: Storage) {
   const call = await checkedCall(callId, store, storage);
   const thread = openThread("bot", call.botId);
-  if (!thread.snapshot || thread.stale || !thread.connected)
+  const snapshot = thread.view?.live;
+  if (!snapshot || thread.stale || !thread.connected)
     throw new ApiError("Wait for the conversation to reconnect.", 0, "UNREACHABLE");
-  const refusal = callPromptRefusal(callTurn(thread.snapshot, "").kind);
+  const refusal = callPromptRefusal(callTurn(snapshot, "").kind);
   if (refusal) throw new Refusal(refusal);
   return { base: call.base, space: call.space, token: call.token, language: call.language };
 }
@@ -455,7 +456,7 @@ export const voiceCallSources: Pick<
     );
     if (!token || active !== call || call.closing || !belongsTo(call, store)) return empty;
     const thread = openThread("bot", call.botId);
-    const snapshot = thread.snapshot;
+    const snapshot = thread.view?.live;
     if (!snapshot) return empty;
     const lastReply = spokenReply(snapshot, callId);
     const ended = snapshot.messages.some((message) =>
@@ -508,14 +509,15 @@ export const voiceCallSources: Pick<
         throw new Refusal("The call has ended.");
       const { botId } = call;
       const thread = openThread("bot", botId);
-      if (!thread.snapshot || thread.stale || !thread.connected)
+      const snapshot = thread.view?.live;
+      if (!snapshot || thread.stale || !thread.connected)
         throw new Refusal("Wait for the conversation to reconnect.");
-      const turn = callTurn(thread.snapshot, speech.trim());
+      const turn = callTurn(snapshot, speech.trim());
       const refusal = callPromptRefusal(turn.kind);
       if (refusal) throw new Refusal(refusal);
       const waiting = {
-        replyId: spokenReply(thread.snapshot, callId)?.id ?? "",
-        previousMessageId: lastCallUserMessage(thread.snapshot, callId)?.id ?? "",
+        replyId: spokenReply(snapshot, callId)?.id ?? "",
+        previousMessageId: lastCallUserMessage(snapshot, callId)?.id ?? "",
       };
       const clientNonce = callClientNonce(callId);
       const input = { botId, clientNonce };

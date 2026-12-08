@@ -60,7 +60,7 @@ const said = (id: string, text: string) => ({
 });
 
 /** The chat's sender with `messages` loaded, a composer holding what replies add to it. */
-async function chat(messages: object[]) {
+async function chat(messages: object[], jumpedMessages?: object[]) {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const payloads: unknown[] = [];
   let sender!: Sender;
@@ -79,8 +79,24 @@ async function chat(messages: object[]) {
       readOnly: false,
       threadKey: "bot-1",
       history: {
-        snapRef: { current: { messages } },
-        pinnedAroundRef: { current: null },
+        viewRef: {
+          current: {
+            live: { messages },
+            source: "live",
+            expandedHistory: false,
+            jumpedWindow: jumpedMessages
+              ? {
+                  threadId: "thread-1",
+                  messages: jumpedMessages,
+                  olderCursor: null,
+                  newerCursor: 2,
+                  coveredThroughSeq: 2,
+                  probeSeq: 3,
+                }
+              : null,
+          },
+        },
+        pinnedScrollTarget: { current: null },
         jumpScrollTarget: { current: null },
       },
       scroll: { follow: () => undefined, behavior: { current: { onOwnSend: () => undefined } } },
@@ -333,6 +349,20 @@ it("refuses text over the message limit with an alert and keeps the draft", asyn
     view.sender().composerRef.current?.addReply("a".repeat(THREAD_MESSAGE_TEXT_MAX_LENGTH));
     expect(await view.sent()).toMatchObject({ text: "a".repeat(THREAD_MESSAGE_TEXT_MAX_LENGTH) });
     expect(Alert.alert).toHaveBeenCalledTimes(1);
+  } finally {
+    await act(async () => view.root.unmount());
+  }
+});
+
+it("replies to a Page card located inside an open jumped window", async () => {
+  const view = await chat([said("m-live", "latest")], [card("m-jumped-page", "page-old")]);
+  try {
+    await view.tapOnPage("page-old", "Page page-old", "Update section 2");
+    expect(await view.sent()).toMatchObject({
+      text: "Update section 2",
+      replyToMessageId: "m-jumped-page",
+      fromPage: true,
+    });
   } finally {
     await act(async () => view.root.unmount());
   }

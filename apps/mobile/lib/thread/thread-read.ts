@@ -110,6 +110,9 @@ export function useThreadRead({
           settleReadBoundary(current, readVisit.current.visit, {
             visit,
             seq: answer.unreadAfterSeq ?? null,
+            ...(answer.firstUnreadMessageId !== undefined
+              ? { firstUnreadMessageId: answer.firstUnreadMessageId }
+              : {}),
           }),
         );
       })

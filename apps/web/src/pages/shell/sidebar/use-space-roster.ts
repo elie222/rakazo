@@ -10,7 +10,7 @@ import type {
   Space,
   ThreadSnapshot,
 } from "@rakazo/contracts";
-import { reorderBotTo } from "@rakazo/core";
+import { cacheableThreadSnapshot, reorderBotTo } from "@rakazo/core";
 import type { RosterDropTarget } from "@rakazo/core/bot-sections";
 import { resolveRosterDrop } from "@rakazo/core/bot-sections";
 import { replaceEqualDeep } from "@tanstack/react-query";
@@ -431,7 +431,7 @@ export function useSpaceBootstrap({
     liveRoute,
     refreshBots,
   } = roster;
-  const { snapshotRef, commitSnapshot, setRoutines, setRoutinesBotId, bootstrappedThread } = thread;
+  const { viewRef, commitSnapshot, setRoutines, setRoutinesBotId, bootstrappedThread } = thread;
   // Until the route names the chat reopened from cache, that chat stands in for it.
   const routeChat = botId || groupId ? undefined : startChat;
   const refreshRosterRef = useRef<() => void>(() => {});
@@ -474,7 +474,10 @@ export function useSpaceBootstrap({
       const { me, chat, ...lists } = state;
       const previous = queryClient.getQueryData(spaceSeedKey(userId ?? null, me.spaceId));
       if (!previous) return;
-      saveSeed(seedOnLeave(previous, { ...lists, me }, chat, snapshotRef.current), chat);
+      saveSeed(
+        seedOnLeave(previous, { ...lists, me }, chat, cacheableThreadSnapshot(viewRef.current)),
+        chat,
+      );
     };
   }, []);
 

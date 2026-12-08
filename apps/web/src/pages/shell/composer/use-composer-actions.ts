@@ -19,12 +19,14 @@ import {
 } from "@rakazo/contracts";
 import type { ComposerMention } from "@rakazo/core";
 import {
-  applyThreadSendReceipt,
+  allThreadViewMessages,
+  applySendReceiptToThreadView,
   attachmentsForThread,
   canRetryRun,
   foldPeerReplies,
   inferAttachmentMimeType,
   isImageInputConfirmation,
+  leaveJumpedWindow,
   newClientId,
   replyTextWithComments,
   resolveComposerSendPlan,
@@ -56,6 +58,7 @@ import { clearActiveThreadRuns, threadRunError } from "../../../lib/query/thread
 import { errorText } from "../../../lib/query/user-error";
 import { takeFocusPrompt } from "../bots/create-bot-in-space";
 import type { PendingAttachment } from "../chat/chat-shared";
+import type { WebThreadView } from "../chat/use-thread-state";
 import type { useShellNavigation } from "../use-shell-navigation";
 
 type ThreadRefresh = RefObject<(id: string) => Promise<ThreadSnapshot>>;
@@ -82,12 +85,14 @@ export function useComposerActions({
   activeGroupId,
   botsRef,
   bootstrapMe,
+  activeView,
   activeSnapshot,
   navigate,
   refreshBots,
   refreshThreadRef,
   refreshGroupThreadRef,
-  updateSnapshot,
+  updateView,
+  leaveHistory,
   terminalRunReceipts,
   computerRef,
   commitComputer,
@@ -104,12 +109,14 @@ export function useComposerActions({
   activeGroupId: RefObject<string | undefined>;
   botsRef: RefObject<Bot[]>;
   bootstrapMe: Me | null | undefined;
+  activeView?: WebThreadView | null;
   activeSnapshot: ThreadSnapshot | null;
   navigate: ReturnType<typeof useShellNavigation>["navigate"];
   refreshBots: () => Promise<void>;
   refreshThreadRef: ThreadRefresh;
   refreshGroupThreadRef: ThreadRefresh;
-  updateSnapshot: (update: (prev: ThreadSnapshot | null) => ThreadSnapshot | null) => void;
+  updateView: (update: (prev: WebThreadView | null) => WebThreadView | null) => void;
+  leaveHistory?: () => void;
   terminalRunReceipts: RefObject<Set<string>>;
   computerRef: RefObject<ComputerStatus | null>;
   commitComputer: (next: ComputerStatus | null) => void;
@@ -142,12 +149,13 @@ export function useComposerActions({
   }, [activeMessages, activeThreadKey, pendingSends]);
   // The open chat's transcript with its unconfirmed text sends shown last, or null with none.
   const meId = bootstrapMe?.userId;
+  const activeJumpedWindow = activeView?.jumpedWindow ?? null;
   const pendingTranscript = useMemo(() => {
-    if (!pendingSends.length || !activeSnapshot) return null;
+    if (!pendingSends.length || !activeSnapshot || activeJumpedWindow) return null;
     const { messages, threadId } = activeSnapshot;
     const shown = withPendingSends(messages, pendingSends, activeThreadKey, threadId, meId);
     return shown === messages ? null : foldPeerReplies(shown, { includePeerReceipts: true });
-  }, [activeSnapshot, activeThreadKey, meId, pendingSends]);
+  }, [activeJumpedWindow, activeSnapshot, activeThreadKey, meId, pendingSends]);
   const [sentCount, setSentCount] = useState(0);
   useEffect(() => {
     setComposerUnsavedWork({ sending, attachments: pendingAttachments.length > 0 });
@@ -494,9 +502,12 @@ export function useComposerActions({
         if (permissionRequest) void permissionRequest.then(flushPendingBrowserNotifications);
       }
       // The open page rides only on text this chat sends, never on a group or routine-only send.
+      const allMessages = activeView
+        ? allThreadViewMessages(activeView)
+        : (activeSnapshot?.messages ?? []);
       const fromPage =
         plan.shouldSend && !reroutedToGroup
-          ? pageSession.send(plan.trimmed, activeSnapshot?.messages ?? [], replyAtSend?.id)
+          ? pageSession.send(plan.trimmed, allMessages, replyAtSend?.id)
           : { text: plan.trimmed, replyToMessageId: undefined };
       const trimmed = fromPage.text.trim();
       const replyToMessageId = fromPage.replyToMessageId;
@@ -511,6 +522,12 @@ export function useComposerActions({
       setSending(true);
       setSendError(null);
       clearReadBoundary();
+      // Sending from an older jumped page returns to the live tail right away so optimistic
+      // sends, live reactions, and scroll-to-reply never mix live and jumped rows.
+      if (plan.shouldSend && !reroutedToGroup) {
+        if (leaveHistory) leaveHistory();
+        else updateView((current) => (current ? leaveJumpedWindow(current) : current));
+      }
       setSentCount((count) => count + 1);
       const pendingText = replyTextWithComments(
         sentQuotes.map((quote) => quote.comment),
@@ -639,9 +656,9 @@ export function useComposerActions({
           : await rpc.threads.send(payload);
         accepted = true;
         settlePendingSend(sent?.seq);
-        if (sent && botTarget && activeBotId.current === botTarget) {
-          updateSnapshot((current) =>
-            applyThreadSendReceipt(
+        if (botTarget && activeBotId.current === botTarget && sent) {
+          updateView((current) =>
+            applySendReceiptToThreadView(
               current,
               {
                 botId: botTarget,
@@ -695,6 +712,7 @@ export function useComposerActions({
     },
     [
       activeSnapshot?.messages,
+      activeView,
       pageSession,
       clearSentReply,
       flushPendingBrowserNotifications,
@@ -703,6 +721,7 @@ export function useComposerActions({
       sending,
       t,
       i18n.locale,
+      updateView,
     ],
   );
   const stopRun = useCallback(async () => {
@@ -724,8 +743,10 @@ export function useComposerActions({
         }
         // Clear run UI ahead of the run.cancelled event so refresh races with in-flight gets.
         if (activeGroupId.current === groupTarget) {
-          updateSnapshot((prev) =>
-            prev && prev.groupId === groupTarget ? clearActiveThreadRuns(prev) : prev,
+          updateView((prev) =>
+            prev && prev.live.groupId === groupTarget
+              ? { ...prev, live: clearActiveThreadRuns(prev.live) }
+              : prev,
           );
         }
         await refreshGroupThreadRef.current(groupTarget).catch(() => undefined);
@@ -745,8 +766,10 @@ export function useComposerActions({
       // superseded in-flight refresh (older cursor) cannot leave Stop enabled / Take control
       // blocked while the API is already idle.
       if (activeBotId.current === botTarget) {
-        updateSnapshot((prev) =>
-          !prev || (prev.botId !== botTarget && prev.botId) ? prev : clearActiveThreadRuns(prev),
+        updateView((prev) =>
+          !prev || (prev.live.botId !== botTarget && prev.live.botId)
+            ? prev
+            : { ...prev, live: clearActiveThreadRuns(prev.live) },
         );
         const currentComputer = computerRef.current;
         if (currentComputer?.busyBotName) {

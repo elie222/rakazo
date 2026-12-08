@@ -158,3 +158,34 @@ it("releases the hold and alerts when marking unread fails", async () => {
   await flush();
   expect(calls("threads/markRead")).toBe(1);
 });
+
+it("preserves firstUnreadMessageId with first-answer-wins visit isolation", async () => {
+  type Ans = { unreadAfterSeq: number | null; firstUnreadMessageId: string | null };
+  const firstVisit = deferred<Ans>();
+  const secondVisit = deferred<Ans>();
+  state.rpc
+    .mockReturnValueOnce(firstVisit.promise)
+    .mockReturnValueOnce(secondVisit.promise)
+    .mockResolvedValueOnce({ unreadAfterSeq: 99, firstUnreadMessageId: "m100" });
+
+  render({ botId: "bot-1", focused: true });
+  const visit1 = latest.readVisit.current.visit;
+  act(() => latest.markReadIfVisible());
+  await flush();
+  render({ botId: "bot-2", focused: true });
+  const visit2 = latest.readVisit.current.visit;
+  act(() => latest.markReadIfVisible());
+  await flush();
+
+  await act(async () => secondVisit.resolve({ unreadAfterSeq: 10, firstUnreadMessageId: "m11" }));
+  await flush();
+  await act(async () => firstVisit.resolve({ unreadAfterSeq: 2, firstUnreadMessageId: "m3" }));
+  await flush();
+  act(() => {
+    latest.readVisibleTarget.current = null;
+    latest.markReadIfVisible();
+  });
+  await flush();
+  expect(latest.readBoundary).toEqual({ visit: visit2, seq: 10, firstUnreadMessageId: "m11" });
+  expect(visit2).toBe(visit1 + 1);
+});

@@ -5,8 +5,20 @@ export type ChildBotBlock = Extract<MessageBlock, { kind: "child_bot" }>;
 
 type MentionMessage = { id: string; role: string; botId?: string; blocks: MessageBlock[] };
 
-function isProse(block: MessageBlock): boolean {
+export function isBotProseBlock(block: MessageBlock): boolean {
   return (block.kind === "text" || block.kind === "progress") && !isToolActivityBlock(block);
+}
+
+/** Archive and delete notices keep their status, so only new bots fold into the reply. */
+export function isChildBotAnnouncement(message: {
+  role: string;
+  blocks: readonly MessageBlock[];
+}): boolean {
+  return (
+    message.role === "bot" &&
+    message.blocks.length > 0 &&
+    message.blocks.every((block) => block.kind === "child_bot" && block.status === "created")
+  );
 }
 
 /**
@@ -18,16 +30,10 @@ export function projectBotMentions<Message extends MentionMessage>(messages: rea
   // A folded announcement's id resolves to the reply that now shows it, so quotes can still jump.
   const foldedInto = new Map<string, string>();
   messages.forEach((message, index) => {
-    if (
-      message.role !== "bot" ||
-      message.blocks.length === 0 ||
-      // Archive and delete notices keep their status, so only new bots fold into the reply.
-      !message.blocks.every((block) => block.kind === "child_bot" && block.status === "created")
-    )
-      return;
+    if (!isChildBotAnnouncement(message)) return;
     for (const next of messages.slice(index + 1)) {
       if (next.role !== "bot" || next.botId !== message.botId) return;
-      if (!next.blocks.some(isProse)) continue;
+      if (!next.blocks.some(isBotProseBlock)) continue;
       mentions.set(next.id, [
         ...(mentions.get(next.id) ?? []),
         ...(message.blocks as ChildBotBlock[]),

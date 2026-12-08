@@ -806,3 +806,70 @@ describe("threads.endCall", () => {
     expect(enqueue).not.toHaveBeenCalled();
   });
 });
+
+it("threads.markRead resolves firstUnreadMessageId outside the lock transaction and degrades safely", async () => {
+  let inTx = false;
+  const base = { runId: null, replyToMessageId: null, replyQuotes: null };
+  const findMany = vi.fn(async () => {
+    expect(inTx).toBe(false);
+    return [
+      {
+        ...base,
+        id: "m0",
+        seq: 0,
+        role: "user",
+        authorUserId: "u1",
+        blocks: [{ kind: "text", text: "hi" }],
+      },
+      {
+        ...base,
+        id: "m1",
+        seq: 1,
+        role: "bot",
+        authorUserId: null,
+        blocks: [{ kind: "text", text: "yo" }],
+      },
+    ];
+  });
+  let readRow = { unread: true, lastReadSeq: 0, woke: false };
+  const prisma = {
+    bot: { findFirst: vi.fn(async () => ({ id: "b1", thread: { id: "t1" }, computer: null })) },
+    $transaction: vi.fn(async (cb: (tx: unknown) => Promise<unknown>) => {
+      inTx = true;
+      try {
+        return await cb({
+          $queryRaw: vi
+            .fn()
+            .mockResolvedValueOnce([{ nextMessageSeq: 2 }])
+            .mockResolvedValueOnce([readRow]),
+          threadRead: {
+            update: vi.fn(async () => {
+              readRow = { unread: false, lastReadSeq: 1, woke: false };
+            }),
+          },
+        });
+      } finally {
+        inTx = false;
+      }
+    }),
+    message: { findMany },
+  } as unknown as PrismaClient;
+  const actor: Actor = {
+    spaceId: "w1",
+    userId: "u1",
+    email: "u@rakazo.test",
+    isDeploymentOwner: true,
+  };
+  const call = () =>
+    createRouterClient(createRouter({ prisma } as unknown as RouterDeps), {
+      context: { actor },
+    }).threads.markRead({ botId: "b1" });
+
+  expect(await call()).toEqual({ ok: true, unreadAfterSeq: 0, firstUnreadMessageId: "m1" });
+  findMany.mockClear();
+  expect(await call()).toEqual({ ok: true, unreadAfterSeq: null, firstUnreadMessageId: null });
+  expect(findMany).not.toHaveBeenCalled();
+  readRow = { unread: true, lastReadSeq: 0, woke: false };
+  findMany.mockRejectedValueOnce(new Error("timeout"));
+  expect(await call()).toEqual({ ok: true, unreadAfterSeq: 0 });
+});

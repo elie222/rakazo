@@ -2,6 +2,7 @@ import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import type { AgentSkillCatalogEntry } from "@rakazo/contracts";
 import {
+  allThreadViewMessages,
   buildComposerMentionOptions,
   chatUserBubbleColors,
   isRunWaitingOnUser,
@@ -12,6 +13,9 @@ import {
   newClientId,
   newestPageCards,
   displayName as safeDisplayName,
+  visibleThreadMessages,
+  visibleThreadOlderCursor,
+  withResolvedFirstUnread,
   workingRoutineName,
 } from "@rakazo/core";
 import { cronLabels } from "@rakazo/i18n/cron";
@@ -78,6 +82,7 @@ import { useThreadSelection } from "../../lib/thread/thread-selection";
 import { threadGroupMembers } from "../../lib/thread/thread-snapshot";
 import { useThreadSync } from "../../lib/thread/thread-sync";
 import { useThreadTranscript } from "../../lib/thread/thread-transcript";
+import { useUnreadJump } from "../../lib/thread/thread-unread-jump";
 import {
   useAutoSpeakReply,
   useSpeakMessages,
@@ -198,7 +203,18 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
     markUnreadFrom,
     markReadIfVisible,
   } = useThreadRead({ botId, groupId, focused, readOnly });
-  const markCaughtUp = () => setReadBoundary({ visit: readVisit.current.visit, seq: null });
+  const [dismissedUnreadVisit, setDismissedUnreadVisit] = useState<number | null>(null);
+  const dismissUnreadJump = useCallback(() => {
+    setDismissedUnreadVisit(readVisit.current.visit);
+  }, [readVisit]);
+  const markCaughtUp = useCallback(() => {
+    setDismissedUnreadVisit(readVisit.current.visit);
+    setReadBoundary({
+      visit: readVisit.current.visit,
+      seq: null,
+      firstUnreadMessageId: null,
+    });
+  }, [readVisit, setReadBoundary]);
   const artifactTarget: MobileArtifactTarget | undefined = groupId
     ? { groupId }
     : botId
@@ -207,7 +223,7 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
   // Refresh chat preferences and model availability on focus and when the app returns.
   const uploadConfig = useScreenQuery(rpcQuery("me")).data;
   const history = useThreadSnapshot(uploadConfig?.chatPreferences?.streamReplies);
-  const { snap, composingBots, showingSaved } = history;
+  const { view, snap, composingBots, showingSaved } = history;
   const needsModel = uploadConfig?.needsModel;
 
   const {
@@ -250,11 +266,18 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
   const feedback = useThreadFeedback(threadKey, newClientId, echoed);
   const { error, setError } = feedback;
   const [selectableText, setSelectableText] = useState<string | null>(null);
-  const transcript = useThreadTranscript(snap?.messages, inGroup);
+  const displayedMessages = useMemo(() => visibleThreadMessages(view), [view]);
+  const allMessages = useMemo(() => allThreadViewMessages(view), [view]);
+  const olderCursor = visibleThreadOlderCursor(view);
+  const transcript = useThreadTranscript(
+    displayedMessages,
+    inGroup,
+    view?.jumpedWindow ? allMessages : undefined,
+  );
   const { reactionView, peerTranscript, setExpandedPeerMarkers } = transcript;
   const visibleMessages = transcript.visibleMessages;
   const selection = useThreadSelection({ threadKey, focused, messages: visibleMessages });
-  const newestPages = useMemo(() => newestPageCards(visibleMessages), [visibleMessages]);
+  const newestPages = useMemo(() => newestPageCards(allMessages), [allMessages]);
   const latestMessage = latestArrivalMessage(reactionView.visibleMessages, peerTranscript.markerOf);
   // The group's members in its order, once the chat or its group list has loaded them; the
   // title seats the inbox's copy until then.
@@ -312,7 +335,7 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
       ? snap.run?.status
       : (titleBot?.threadStatus ?? snap?.run?.status);
   // Only reply text being written replaces the footer; earlier sentences above a tool call don't.
-  const hasLiveProgress = visibleMessages.some(
+  const hasLiveProgress = (snap?.messages ?? []).some(
     (message) => message.id.startsWith("progress:") && liveMessageComposing(message.blocks),
   );
   const activityLine = liveActivityLine(snap?.messages ?? []);
@@ -390,6 +413,10 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
     onRefreshed: feedback.refreshed,
     refreshMentionBots,
     markReadIfVisible,
+    onThreadCleared: () => {
+      scroll.cancelIndexScroll(true);
+      markCaughtUp();
+    },
   });
 
   const paging = useThreadPaging({
@@ -500,7 +527,11 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
     currentBotStatus,
     composingBots,
     onShowPins: pins.show,
-    onCleared: history.clear,
+    onCleared: () => {
+      scroll.cancelIndexScroll(true);
+      history.clear();
+      markCaughtUp();
+    },
   });
 
   const skipImage = useSave<{ messageId: string; artifactId: string }>({
@@ -561,8 +592,22 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
     layout: scroll.layoutJumpRow,
   });
 
+  const activeReadBoundary = readBoundary?.visit === readVisit.current.visit ? readBoundary : null;
+  const resolvedReadBoundary = useMemo(
+    () =>
+      withResolvedFirstUnread(
+        activeReadBoundary,
+        reactionView.foldedInto,
+        transcript.exchanges.lineOf,
+      ),
+    [activeReadBoundary, reactionView.foldedInto, transcript.exchanges.lineOf],
+  );
+  const resolvedFirstUnreadId = resolvedReadBoundary?.firstUnreadMessageId ?? null;
+
   const { liveItems, renderMessageRow, renderItem } = useThreadRows({
     snap,
+    allMessages,
+    olderCursor,
     userId,
     transcript,
     rowActions,
@@ -578,10 +623,29 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
     currentBotStatus,
     userBubble,
     columnWidth,
-    readSeq: readBoundary?.visit === readVisit.current.visit ? readBoundary.seq : null,
+    readSeq: activeReadBoundary?.seq ?? null,
+    knownFirstUnreadId: resolvedFirstUnreadId,
     markedUnreadMessageId,
     highlightedMessageId: scroll.highlightedMessageId,
     selectedIds: selection.ids,
+  });
+
+  const unreadJump = useUnreadJump({
+    readBoundary: resolvedReadBoundary,
+    visit: readVisit.current.visit,
+    threadKey,
+    userId,
+    visibleMessages,
+    liveItems,
+    olderCursor,
+    showingSaved,
+    viewingJumpedWindow: scroll.showPinnedPage || Boolean(view?.jumpedWindow),
+    dismissed: dismissedUnreadVisit === readVisit.current.visit,
+    onDismiss: dismissUnreadJump,
+    botId,
+    groupId,
+    scrollToLiveIndex: scroll.scrollToLiveIndex,
+    applyMessageJump,
   });
 
   const workingBots =
@@ -619,7 +683,7 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
   );
 
   const loadEarlierControl =
-    snap?.olderCursor != null ? (
+    olderCursor != null ? (
       <LoadEarlierButton
         loading={paging.loadingOlder}
         onPress={() => void paging.loadOlderMessages()}
@@ -638,7 +702,7 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
   ));
 
   // Fetch failures stay visible at either paging edge; provider recovery belongs to the live end.
-  const visibleRunError = liveEndRunError(normalizedRunError, scroll.pinnedNewerCursor);
+  const visibleRunError = liveEndRunError(normalizedRunError, scroll.hasJumpedWindow);
   const visibleRetry = visibleRunError && !readOnly ? retry : null;
   const errorNotice = (
     <ThreadErrorNotice
@@ -686,6 +750,12 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
               workingFooter={workingFooter}
               loadingNewer={paging.loadingNewer}
               showLatest={showLatest}
+              unreadJump={{
+                visible: unreadJump.pill.visible,
+                onPress: unreadJump.onPress,
+                viewabilityConfig: unreadJump.viewabilityConfig,
+                onViewableItemsChanged: unreadJump.onViewableItemsChanged,
+              }}
             />
           </NewestPageCards.Provider>
           {headerHeight > 0 ? (

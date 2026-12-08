@@ -18,7 +18,11 @@ import {
  * mentions and reactions folded into the message they belong to, and choices the user dismissed
  * here hidden.
  */
-export function useThreadTranscript(messages: MobileMessage[] | undefined, inGroup: boolean) {
+export function useThreadTranscript(
+  messages: readonly MobileMessage[] | undefined,
+  inGroup: boolean,
+  reactionSourceMessages?: readonly MobileMessage[],
+) {
   const [dismissedChoiceQuestions, setDismissedChoiceQuestions] = useState<
     ReadonlyMap<string, ReadonlySet<string>>
   >(() => new Map());
@@ -54,12 +58,17 @@ export function useThreadTranscript(messages: MobileMessage[] | undefined, inGro
             hasVisibleMessagePresentation(message.blocks) || Boolean(message.replyQuotes?.length),
         ),
     );
+    const projected = projectMessageReactions(mentionView.visibleMessages);
     return {
-      ...projectMessageReactions(mentionView.visibleMessages),
+      ...projected,
+      // Reactions that arrive live still count under a message in an older jumped window.
+      reactions: reactionSourceMessages
+        ? projectMessageReactions(reactionSourceMessages).reactions
+        : projected.reactions,
       mentions: mentionView.mentions,
       foldedInto: mentionView.foldedInto,
     };
-  }, [dismissedChoiceQuestions, expandedPeerMarkers, peerTranscript]);
+  }, [dismissedChoiceQuestions, expandedPeerMarkers, peerTranscript, reactionSourceMessages]);
 
   function dismissChoice(messageId: string, question: string) {
     setDismissedChoiceQuestions((current) => {

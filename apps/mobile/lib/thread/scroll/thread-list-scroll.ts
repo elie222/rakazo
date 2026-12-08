@@ -15,10 +15,10 @@ import { KeyboardController } from "react-native-keyboard-controller";
 import { useReducedMotion } from "react-native-reanimated";
 import type { MobileMessage } from "../../api/mobile-types";
 import { helperHeaderOffset, helperOpenTarget } from "../../layout/helper-header-offset";
-import type { ThreadHistory } from "../thread-history";
+import type { MobileThreadView, ThreadHistory } from "../thread-history";
 import { KeyboardScrollBack } from "./keyboard-scroll-back";
 import type { ThreadRowKey, ThreadScrollAction, ThreadScrollState } from "./thread-scroll";
-import { ThreadScrollBehavior } from "./thread-scroll";
+import { LiveIndexScrollController, ThreadScrollBehavior } from "./thread-scroll";
 
 type ScrollEvent = NativeSyntheticEvent<NativeScrollEvent>;
 type HelperMeasure = (done: (y: number, cardBottom: number) => void) => void;
@@ -48,9 +48,9 @@ export function useThreadListScroll({
   latestRowKey: ThreadRowKey;
 }) {
   const {
-    snap,
-    expandedHistoryThread,
-    pinnedAroundRef,
+    view,
+    viewRef,
+    pinnedScrollTarget,
     jumpScrollTarget,
     jumpAnchor,
     joinPinnedAfterLayout,
@@ -76,10 +76,38 @@ export function useThreadListScroll({
   const [highlight, setHighlight] = useState<{ messageId: string } | null>(null);
   useTimeout(() => setHighlight(null), highlight ? 1200 : null, highlight);
 
+  const indexScrollHost = {
+    behavior: behavior.current,
+    getOffset: () => helperScrollOffset.current,
+    setOffset: (offset: number) => {
+      helperScrollOffset.current = offset;
+    },
+    publish,
+    onHighlight: (messageId: string) => setHighlight({ messageId }),
+    resetIdle: () => {
+      clearTimeout(scrollIdleTimer.current);
+      nativeMomentumActive.current = false;
+    },
+    scheduleIdle: () => scheduleScrollIdle(),
+    scrollToIndex: (index: number) => {
+      list.current?.scrollToIndex({ index, animated: !reducedMotion, viewPosition: 0.5 });
+    },
+    scrollToOffset: (offset: number) => {
+      list.current?.scrollToOffset({ offset, animated: false });
+    },
+  };
+  const indexScroll = useRef<LiveIndexScrollController | null>(null);
+  if (!indexScroll.current) indexScroll.current = new LiveIndexScrollController(indexScrollHost);
+  else indexScroll.current.setHost(indexScrollHost);
+
+  const cancelIndexScroll = useCallback((syncScroll = false) => {
+    indexScroll.current?.cancel(syncScroll);
+  }, []);
+
   useLayoutEffect(() => {
+    cancelIndexScroll();
     behavior.current.openThread(threadKey ?? "");
-    expandedHistoryThread.current = null;
-    pinnedAroundRef.current = null;
+    pinnedScrollTarget.current = null;
     jumpScrollTarget.current = null;
     jumpAnchor.current.release();
     joinPinnedAfterLayout.current = null;
@@ -88,29 +116,50 @@ export function useThreadListScroll({
     return () => {
       clearTimeout(scrollIdleTimer.current);
       nativeMomentumActive.current = false;
+      cancelIndexScroll();
     };
-  }, [threadKey, publish]);
+  }, [threadKey, publish, cancelIndexScroll]);
 
   useEffect(() => {
     publish(behavior.current.state());
   }, [threadKey, publish]);
 
-  const pinnedTarget = pinnedAroundRef.current;
+  const viewMatchesTarget = (target: MobileThreadView | null) =>
+    Boolean(
+      target &&
+        ((groupId && target.live.groupId === groupId) ||
+          (!groupId && botId && target.live.botId === botId)),
+    );
+  const pinnedTarget = pinnedScrollTarget.current;
+  const pinnedTargetMatches = Boolean(
+    pinnedTarget &&
+      ((pinnedTarget.botId && pinnedTarget.botId === botId) ||
+        (pinnedTarget.groupId && pinnedTarget.groupId === groupId)),
+  );
+  const currentViewMatches = viewMatchesTarget(view);
   const showPinnedPage = Boolean(
     jumpScrollTarget.current ||
-      (pinnedTarget &&
-        ((pinnedTarget.botId && pinnedTarget.botId === botId) ||
-          (pinnedTarget.groupId && pinnedTarget.groupId === groupId))),
+      (currentViewMatches && view?.jumpedWindow != null) ||
+      pinnedTargetMatches,
   );
-  const pinnedNewerCursor = showPinnedPage ? (pinnedTarget?.newerCursor ?? null) : null;
+  const hasJumpedWindow = Boolean(
+    showPinnedPage && currentViewMatches && view?.jumpedWindow != null,
+  );
 
   function performScroll(action: ThreadScrollAction) {
     if (!action || showPinnedPage) return;
+    cancelIndexScroll();
     behavior.current.onProgrammaticScroll();
     list.current?.scrollToOffset({
       offset: 0,
       animated: action === "smooth" && !reducedMotion,
     });
+  }
+
+  /** Scrolls the inverted live list to a target message (re-resolving its index on retries). */
+  function scrollToLiveIndex(messageId: string, resolveIndex: () => number) {
+    if (showPinnedPage) return;
+    indexScroll.current?.scrollTo(messageId, resolveIndex);
   }
 
   /** Runs a scroll behavior step, then publishes the state it leaves. */
@@ -129,6 +178,10 @@ export function useThreadListScroll({
     pinnedScrollMetrics.current.offset = offset;
   }
 
+  function finishProgrammaticJump() {
+    indexScroll.current?.finishIfIdle();
+  }
+
   function scheduleScrollIdle() {
     clearTimeout(scrollIdleTimer.current);
     // Every scroll event renews the fallback. Native momentum gets a longer
@@ -136,6 +189,7 @@ export function useThreadListScroll({
     scrollIdleTimer.current = setTimeout(
       () => {
         nativeMomentumActive.current = false;
+        finishProgrammaticJump();
         follow(behavior.current.onUserMomentumEnd());
       },
       nativeMomentumActive.current ? 1000 : 200,
@@ -235,13 +289,20 @@ export function useThreadListScroll({
     onScrollBeginDrag: (event: ScrollEvent) => {
       clearTimeout(scrollIdleTimer.current);
       nativeMomentumActive.current = false;
+      cancelIndexScroll();
       behavior.current.onUserDragStart();
       liveScrollBack.current.onDragStart(event.nativeEvent);
     },
     onScroll: (event: ScrollEvent) => {
-      helperScrollOffset.current = event.nativeEvent.contentOffset.y;
+      const offset = event.nativeEvent.contentOffset.y;
+      helperScrollOffset.current = offset;
       dismissKeyboardOnScrollBack(liveScrollBack.current, event);
-      if (behavior.current.isTrackingUserScroll()) updateUserScroll(event);
+      if (behavior.current.isTrackingUserScroll()) {
+        updateUserScroll(event);
+      } else if (behavior.current.isProgrammaticJumpActive()) {
+        scheduleScrollIdle();
+        publish(behavior.current.onProgrammaticScrollTo(offset));
+      }
     },
     // Keep tracking after release: a fling can cross the threshold mid-momentum.
     onScrollEndDrag: (event: ScrollEvent) => {
@@ -256,9 +317,23 @@ export function useThreadListScroll({
     },
     onMomentumScrollEnd: (event: ScrollEvent) => {
       nativeMomentumActive.current = false;
-      if (behavior.current.isTrackingUserScroll()) updateUserScroll(event);
+      helperScrollOffset.current = event.nativeEvent.contentOffset.y;
+      if (behavior.current.isTrackingUserScroll()) {
+        updateUserScroll(event);
+      } else if (behavior.current.isProgrammaticJumpActive()) {
+        publish(behavior.current.onProgrammaticScrollTo(event.nativeEvent.contentOffset.y));
+        finishProgrammaticJump();
+      }
       clearTimeout(scrollIdleTimer.current);
       follow(behavior.current.onUserMomentumEnd());
+    },
+    onScrollToIndexFailed: ({
+      averageItemLength,
+    }: {
+      index: number;
+      averageItemLength: number;
+    }) => {
+      indexScroll.current?.onScrollToIndexFailed(averageItemLength);
     },
     onLayout: (event: LayoutChangeEvent) => {
       follow(behavior.current.onLayout(event.nativeEvent.layout.height));
@@ -272,12 +347,17 @@ export function useThreadListScroll({
         loadingOlderContent.current = false;
         return;
       }
+      const current = viewRef.current;
+      const currentMatches = viewMatchesTarget(current);
       const blocked = Boolean(
-        jumpScrollTarget.current ||
-          (pinnedAroundRef.current &&
-            ((pinnedAroundRef.current.botId && pinnedAroundRef.current.botId === botId) ||
-              (pinnedAroundRef.current.groupId && pinnedAroundRef.current.groupId === groupId))) ||
-          expandedHistoryThread.current === snap?.threadId,
+        behavior.current.isProgrammaticJumpActive() ||
+          jumpScrollTarget.current ||
+          (currentMatches && current?.jumpedWindow != null) ||
+          (pinnedScrollTarget.current &&
+            ((pinnedScrollTarget.current.botId && pinnedScrollTarget.current.botId === botId) ||
+              (pinnedScrollTarget.current.groupId &&
+                pinnedScrollTarget.current.groupId === groupId))) ||
+          (currentMatches && current?.expandedHistory),
       );
       follow(behavior.current.onContentChanged(blocked, latestRowKey));
     },
@@ -295,9 +375,11 @@ export function useThreadListScroll({
     showPinnedPage,
     jumpTarget: jumpScrollTarget.current,
     pinnedTarget,
-    pinnedNewerCursor,
+    hasJumpedWindow,
     highlightedMessageId: highlight?.messageId ?? null,
     performScroll,
+    cancelIndexScroll,
+    scrollToLiveIndex,
     follow,
     pinnedNearEnd,
     scrollPinnedTo,

@@ -1,4 +1,9 @@
-import type { MessageAuthor, ThreadMessage, ThreadMessagePage } from "@rakazo/contracts";
+import type {
+  MessageAuthor,
+  MessageBlock,
+  ThreadMessage,
+  ThreadMessagePage,
+} from "@rakazo/contracts";
 import { MessageBlock as MessageBlockSchema } from "@rakazo/contracts";
 import {
   BACKGROUND_HELPER_TRIGGER,
@@ -6,8 +11,15 @@ import {
   callIdFromClientNonce,
   isBackgroundInputBlock,
   isBackgroundRunTrigger,
+  isBotProseBlock,
+  isChildBotAnnouncement,
+  isDeliveryMessage,
+  isPeerInputBlock,
   isPeerReceiptBlocks,
   isPeerReplyBlock,
+  isUnreadSubstantiveMessage,
+  isVisibleTranscriptMessage,
+  startsPeerWork,
 } from "@rakazo/core";
 import { messageReplyPreview } from "@rakazo/core/message-quote";
 import type { Prisma, PrismaClient } from "@rakazo/db";
@@ -103,6 +115,298 @@ export async function loadMessagePage(
   }
 }
 
+const UNREAD_SUMMARY_BATCH_SIZE = 50;
+const UNREAD_SUMMARY_MAX_BATCHES = 20;
+
+const unreadSummarySelect = {
+  id: true,
+  seq: true,
+  role: true,
+  botId: true,
+  runId: true,
+  authorUserId: true,
+  replyToMessageId: true,
+  replyQuotes: true,
+  blocks: true,
+} as const;
+
+type UnreadSummaryRow = {
+  id: string;
+  seq: number;
+  role: string;
+  botId: string | null;
+  runId: string | null;
+  authorUserId: string | null;
+  replyToMessageId: string | null;
+  replyQuotes: Prisma.JsonValue | null;
+  blocks: Prisma.JsonValue;
+};
+
+function unreadCandidate(
+  row: UnreadSummaryRow,
+  blocks: readonly MessageBlock[],
+  authors?: ReadonlyMap<string, MessageAuthor | undefined>,
+) {
+  const author = row.authorUserId
+    ? authors
+      ? authors.get(row.authorUserId)
+      : { id: row.authorUserId, name: "" }
+    : undefined;
+  return {
+    role: row.role,
+    author,
+    blocks,
+    replyToMessageId: row.replyToMessageId,
+    replyQuotes: storedReplyQuotes(row),
+  };
+}
+
+function isFoldablePeerReply(
+  row: Pick<UnreadSummaryRow, "role" | "runId">,
+  blocks: readonly MessageBlock[],
+  peerRunIds: ReadonlySet<string>,
+): boolean {
+  if (!row.runId || row.role !== "bot" || !peerRunIds.has(row.runId)) return false;
+  return (
+    !blocks.some(
+      (block) =>
+        isPeerInputBlock(block) ||
+        ((block.kind === "text" || block.kind === "steps") && block.peerInline === true),
+    ) && blocks.some((block) => isPeerReplyBlock(block) || block.kind === "app")
+  );
+}
+
+function filterVisibleRunRows<
+  T extends { id: string; runId: string | null; blocks: Prisma.JsonValue },
+>(rows: readonly T[], backgroundRunIds: ReadonlySet<string>, peerRunIds: ReadonlySet<string>): T[] {
+  return rows.filter((row) => {
+    if (!row.runId) return true;
+    const blocks = storedMessageBlocks(row);
+    if (backgroundRunIds.has(row.runId)) {
+      // Ticket work stays off the transcript except existing user-input cards.
+      return blocks.some(isBackgroundInputBlock);
+    }
+    if (!peerRunIds.has(row.runId)) return true;
+    // Keep peer receipts (chips), ask cards, and the bot's reply content.
+    return blocks.some(
+      (block) =>
+        block.kind === "bot_message_sent" ||
+        block.kind === "bot_message_received" ||
+        block.kind === "ask" ||
+        isPeerReplyBlock(block) ||
+        block.kind === "app",
+    );
+  });
+}
+
+async function hasVisibleMessageAtOrBefore(
+  prisma: MessageDb,
+  threadId: string,
+  maxSeq: number,
+  boundaryProseBotId?: string | null,
+): Promise<"found" | "exhausted" | "truncated"> {
+  let cursor = maxSeq;
+  let canFoldBoundaryBot = boundaryProseBotId !== undefined;
+  for (let batch = 0; batch < UNREAD_SUMMARY_MAX_BATCHES; batch += 1) {
+    const rows = await prisma.message.findMany({
+      where: { threadId, seq: { lte: cursor } },
+      orderBy: { seq: "desc" },
+      take: UNREAD_SUMMARY_BATCH_SIZE,
+      select: unreadSummarySelect,
+    });
+    if (rows.length === 0) return "exhausted";
+    const visibleRows = await withoutPeerRunMessages(prisma, rows);
+    for (const row of visibleRows) {
+      const blocks = storedMessageBlocks(row);
+      if (isDeliveryMessage(blocks)) continue;
+      if (isVisibleTranscriptMessage(unreadCandidate(row, blocks))) {
+        if (
+          canFoldBoundaryBot &&
+          isChildBotAnnouncement({ role: row.role, blocks }) &&
+          row.botId === boundaryProseBotId
+        ) {
+          continue;
+        }
+        return "found";
+      }
+      if (canFoldBoundaryBot && (row.role !== "bot" || row.botId !== boundaryProseBotId)) {
+        canFoldBoundaryBot = false;
+      }
+    }
+    if (rows.length < UNREAD_SUMMARY_BATCH_SIZE) return "exhausted";
+    cursor = rows[rows.length - 1]!.seq - 1;
+  }
+  return "truncated";
+}
+
+/**
+ * Finds the first substantive visible unread message after `unreadAfterSeq` for `userId`.
+ * Matches client transcript folding (`foldPeerReplies`, `projectBotMentions`,
+ * `unreadDividerMessageId`) and returns `undefined` when scan bounds truncate before certainty
+ * so clients keep U7 in-page fallback.
+ */
+export async function findFirstUnreadMessageId(
+  prisma: MessageDb,
+  threadId: string,
+  unreadAfterSeq: number,
+  userId: string,
+): Promise<string | null | undefined> {
+  let cursor = unreadAfterSeq;
+  let firstUnread: { id: string; seq: number } | null = null;
+  let hasEarlierVisible = false;
+  let forwardTruncated = false;
+  let boundaryCheckOpen = true;
+  let boundaryBotId: string | null | undefined;
+  let boundaryProseBotId: string | null | undefined;
+
+  const knownPeerRunIds = new Set<string>();
+  const checkedPeerMarkerRuns = new Set<string>();
+  const foldedPeerRunIds = new Set<string>();
+  const knownAuthors = new Map<string, MessageAuthor | undefined>();
+  let pendingMentions: Array<{ id: string; seq: number; botId: string | null }> = [];
+
+  for (let batch = 0; batch < UNREAD_SUMMARY_MAX_BATCHES; batch += 1) {
+    const rows = await prisma.message.findMany({
+      where: { threadId, seq: { gt: cursor } },
+      orderBy: { seq: "asc" },
+      take: UNREAD_SUMMARY_BATCH_SIZE,
+      select: unreadSummarySelect,
+    });
+    if (rows.length === 0) break;
+    cursor = rows[rows.length - 1]!.seq;
+
+    const { backgroundRunIds, peerRunIds } = await classifyRunIds(prisma, rows);
+    for (const runId of peerRunIds) knownPeerRunIds.add(runId);
+
+    const visibleRows = filterVisibleRunRows(rows, backgroundRunIds, peerRunIds);
+    const decoded = visibleRows.map((row) => ({ row, blocks: storedMessageBlocks(row) }));
+    const unresolvedPeerRuns = new Set<string>();
+    const missingAuthors = new Set<string>();
+
+    for (const { row, blocks } of decoded) {
+      if (row.runId && startsPeerWork({ replyToMessageId: row.replyToMessageId, blocks })) {
+        foldedPeerRunIds.add(row.runId);
+        checkedPeerMarkerRuns.add(row.runId);
+      } else if (
+        row.runId &&
+        !checkedPeerMarkerRuns.has(row.runId) &&
+        isFoldablePeerReply(row, blocks, knownPeerRunIds)
+      ) {
+        unresolvedPeerRuns.add(row.runId);
+      }
+      if (
+        row.role === "user" &&
+        row.authorUserId &&
+        row.authorUserId !== userId &&
+        !knownAuthors.has(row.authorUserId)
+      ) {
+        missingAuthors.add(row.authorUserId);
+      }
+    }
+
+    if (unresolvedPeerRuns.size > 0) {
+      const markers = await prisma.message.findMany({
+        where: { threadId, runId: { in: [...unresolvedPeerRuns] }, seq: { lte: cursor } },
+        select: { runId: true, replyToMessageId: true, blocks: true },
+      });
+      for (const marker of markers) {
+        if (
+          marker.runId &&
+          startsPeerWork({
+            replyToMessageId: marker.replyToMessageId,
+            blocks: storedMessageBlocks({ id: marker.runId, blocks: marker.blocks }),
+          })
+        ) {
+          foldedPeerRunIds.add(marker.runId);
+        }
+      }
+      for (const runId of unresolvedPeerRuns) checkedPeerMarkerRuns.add(runId);
+    }
+
+    if (missingAuthors.size > 0) {
+      const authorIds = [...missingAuthors];
+      const loaded = await loadMessageAuthors(prisma, authorIds);
+      for (const id of authorIds) knownAuthors.set(id, loaded.get(id));
+    }
+
+    for (const { row, blocks } of decoded) {
+      if (
+        isDeliveryMessage(blocks) ||
+        (row.runId &&
+          foldedPeerRunIds.has(row.runId) &&
+          isFoldablePeerReply(row, blocks, knownPeerRunIds))
+      ) {
+        continue;
+      }
+
+      if (boundaryCheckOpen) {
+        boundaryBotId ??= row.role === "bot" ? row.botId : undefined;
+        if (row.role !== "bot" || row.botId !== boundaryBotId) {
+          boundaryCheckOpen = false;
+        } else if (blocks.some(isBotProseBlock)) {
+          boundaryProseBotId = boundaryBotId;
+          boundaryCheckOpen = false;
+        }
+      }
+
+      if (pendingMentions.length > 0) {
+        if (row.role !== "bot" || row.botId !== pendingMentions[0]!.botId) {
+          firstUnread = pendingMentions[0]!;
+          pendingMentions = [];
+          break;
+        }
+        if (blocks.some(isBotProseBlock)) {
+          pendingMentions = [];
+          if (firstUnread !== null) break;
+        }
+      }
+
+      if (firstUnread !== null) continue;
+      if (isChildBotAnnouncement({ role: row.role, blocks })) {
+        pendingMentions.push({ id: row.id, seq: row.seq, botId: row.botId });
+        continue;
+      }
+
+      const candidate = unreadCandidate(row, blocks, knownAuthors);
+      if (isUnreadSubstantiveMessage(candidate, userId)) {
+        firstUnread = { id: row.id, seq: row.seq };
+        if (pendingMentions.length === 0) break;
+      } else if (pendingMentions.length === 0 && isVisibleTranscriptMessage(candidate)) {
+        hasEarlierVisible = true;
+      }
+    }
+
+    if (
+      (firstUnread !== null && pendingMentions.length === 0) ||
+      rows.length < UNREAD_SUMMARY_BATCH_SIZE
+    ) {
+      break;
+    }
+    if (batch === UNREAD_SUMMARY_MAX_BATCHES - 1) forwardTruncated = true;
+  }
+
+  if (!forwardTruncated && pendingMentions.length > 0) {
+    firstUnread = pendingMentions[0]!;
+    pendingMentions = [];
+  }
+  if (forwardTruncated && (firstUnread === null || pendingMentions.length > 0)) {
+    return undefined;
+  }
+  if (firstUnread === null) return null;
+  if (!hasEarlierVisible) {
+    if (unreadAfterSeq < 0) return null;
+    const earlier = await hasVisibleMessageAtOrBefore(
+      prisma,
+      threadId,
+      unreadAfterSeq,
+      boundaryProseBotId,
+    );
+    if (earlier === "exhausted") return null;
+    if (earlier === "truncated") return undefined;
+  }
+  return firstUnread.id;
+}
+
 /** The thread's messages with a card a waiting run still needs answered, oldest first. */
 export async function loadWaitingAskMessages(
   prisma: PrismaClient,
@@ -153,15 +457,12 @@ export async function loadAllMessages(
   return pages.reverse().flat();
 }
 
-export async function withoutPeerRunMessages<
-  T extends {
-    id: string;
-    runId: string | null;
-    blocks: Prisma.JsonValue;
-  },
->(prisma: MessageDb, rows: T[]): Promise<T[]> {
+async function classifyRunIds(
+  prisma: MessageDb,
+  rows: readonly { runId: string | null }[],
+): Promise<{ backgroundRunIds: Set<string>; peerRunIds: Set<string> }> {
   const runIds = [...new Set(rows.flatMap((row) => (row.runId ? [row.runId] : [])))];
-  if (runIds.length === 0) return rows;
+  if (runIds.length === 0) return { backgroundRunIds: new Set(), peerRunIds: new Set() };
   const runs = await prisma.run.findMany({
     where: {
       id: { in: runIds },
@@ -175,24 +476,19 @@ export async function withoutPeerRunMessages<
   const peerRunIds = new Set(
     runs.filter((run) => !backgroundRunIds.has(run.id)).map((run) => run.id),
   );
-  return rows.filter((row) => {
-    if (!row.runId) return true;
-    const blocks = storedMessageBlocks(row);
-    if (backgroundRunIds.has(row.runId)) {
-      // Ticket work stays off the transcript except existing user-input cards.
-      return blocks.some(isBackgroundInputBlock);
-    }
-    if (!peerRunIds.has(row.runId)) return true;
-    // Keep peer receipts (chips), ask cards, and the bot's reply content.
-    return blocks.some(
-      (block) =>
-        block.kind === "bot_message_sent" ||
-        block.kind === "bot_message_received" ||
-        block.kind === "ask" ||
-        isPeerReplyBlock(block) ||
-        block.kind === "app",
-    );
-  });
+  return { backgroundRunIds, peerRunIds };
+}
+
+export async function withoutPeerRunMessages<
+  T extends {
+    id: string;
+    runId: string | null;
+    blocks: Prisma.JsonValue;
+  },
+>(prisma: MessageDb, rows: T[]): Promise<T[]> {
+  const { backgroundRunIds, peerRunIds } = await classifyRunIds(prisma, rows);
+  if (backgroundRunIds.size === 0 && peerRunIds.size === 0) return rows;
+  return filterVisibleRunRows(rows, backgroundRunIds, peerRunIds);
 }
 
 type ThreadRunKind = "peer" | "background" | "ordinary";

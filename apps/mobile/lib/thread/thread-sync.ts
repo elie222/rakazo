@@ -1,5 +1,11 @@
 import { useLingui } from "@lingui/react/macro";
-import { isRetryableError, reconcileRefreshedThread } from "@rakazo/core";
+import {
+  applyCachedSnapshot,
+  cacheableThreadSnapshot,
+  isRetryableError,
+  reconcileRefreshedThreadView,
+  resetThreadViewHistory,
+} from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import { useFocusEffect } from "expo-router";
 import type { Dispatch, RefObject, SetStateAction } from "react";
@@ -54,6 +60,7 @@ export function useThreadSync({
   onRefreshed,
   refreshMentionBots,
   markReadIfVisible,
+  onThreadCleared,
 }: {
   history: ThreadHistory;
   scroll: ThreadListScroll;
@@ -76,20 +83,20 @@ export function useThreadSync({
   onRefreshed: (threadKey: string | undefined) => void;
   refreshMentionBots: () => Promise<unknown>;
   markReadIfVisible: () => void;
+  onThreadCleared?: () => void;
 }) {
   const { t } = useLingui();
   const {
+    view,
     snap,
     showingSaved,
-    setShowingSaved,
-    commitSnap,
-    snapRef,
+    commitView,
+    viewRef,
     snapshotOrigin,
     pendingSave,
-    expandedHistoryThread,
     historyEpoch,
     refreshGeneration,
-    pinnedAroundRef,
+    pinnedScrollTarget,
     jumpScrollTarget,
     jumpAnchor,
   } = history;
@@ -102,18 +109,16 @@ export function useThreadSync({
   function showSavedThread(signal: AbortSignal) {
     const target = savedChatTarget({ botId, groupId });
     // Another chat's messages must never stay on screen under this chat's name.
-    if (snapRef.current && savedChatTarget(snapRef.current) !== target) {
-      commitSnap(null);
-      setShowingSaved(false);
+    if (viewRef.current && savedChatTarget(viewRef.current.live) !== target) {
+      commitView(null);
     }
     const show = (scope: SavedChatsScope) => {
-      const onScreen = snapRef.current;
+      const onScreen = viewRef.current?.live;
       if (messageId || (onScreen && savedChatTarget(onScreen) === target)) return;
       const saved = readSavedThread(scope, target);
       if (!saved) return;
       snapshotOrigin.current = scope;
-      commitSnap(saved);
-      setShowingSaved(true);
+      commitView(applyCachedSnapshot(viewRef.current, saved));
     };
     // A Space whose scope this session already read shows the copy at once, without waiting
     // on the keychain reads that find the scope.
@@ -160,7 +165,7 @@ export function useThreadSync({
     // here, so a discarded fetch must not supply its cursor.
     const result = mobileThreadRefreshResult({
       fetched: next,
-      onScreen: snapRef.current,
+      onScreen: viewRef.current?.live ?? null,
       requestGeneration: generation,
       currentGeneration: refreshGeneration.current,
       requestEpoch: epoch,
@@ -176,9 +181,7 @@ export function useThreadSync({
       writeSavedThread(scope, savedChatTarget(next), next);
       // A refresh at the cursor already applied keeps a waiting_takeover its events set. The
       // computer screen loads its own status, so the thread's copy is not reconciled here.
-      const preserveHistory = expandedHistoryThread.current === next.threadId;
-      commitSnap(reconcileRefreshedThread(snapRef.current, next, null, preserveHistory).snapshot);
-      setShowingSaved(false);
+      commitView(reconcileRefreshedThreadView(viewRef.current, next, null, true).view);
     }
     if (isCurrentTarget(targetBotId, targetGroupId)) {
       onRefreshed(targetGroupId ?? targetBotId);
@@ -213,19 +216,19 @@ export function useThreadSync({
     userId,
     messageId,
     historyEpoch,
-    expandedHistoryThread,
-    pinnedAroundRef,
+    pinnedScrollTarget,
     jumpScrollTarget,
     jumpAnchor,
-    snapRef,
+    viewRef,
     terminalRunIds: history.terminalRunIds,
     readVisibleTarget,
     showSavedThread,
     refresh,
-    commitSnap,
+    commitView,
     setError,
     refreshMentionBots,
     markReadIfVisible,
+    onThreadCleared,
   });
 
   const refreshRef = useRef(refresh);
@@ -237,7 +240,8 @@ export function useThreadSync({
     if (!botId && !groupId) return;
     return onNotificationThreadOpened((target) => {
       if (groupId ? target.groupId !== groupId : target.botId !== botId) return;
-      if (!jumpScrollTarget.current && !expandedHistoryThread.current) {
+      const current = viewRef.current;
+      if (!jumpScrollTarget.current && !current?.expandedHistory && !current?.jumpedWindow) {
         void bestEffort("refresh notification-opened thread", refreshRef.current());
       }
     });
@@ -256,15 +260,16 @@ export function useThreadSync({
   // Save the latest messages of the live chat (not a jump or loaded history) once updates settle.
   useEffect(() => {
     if (
-      !snap ||
+      !view ||
       showingSaved ||
       jumpScrollTarget.current ||
-      pinnedAroundRef.current ||
-      expandedHistoryThread.current
+      pinnedScrollTarget.current ||
+      view.jumpedWindow ||
+      view.expandedHistory
     )
       return;
     const target = savedChatTarget({ botId, groupId });
-    const latest = snapRef.current;
+    const latest = cacheableThreadSnapshot(viewRef.current);
     if (!latest || savedChatTarget(latest) !== target) return;
     const origin = snapshotOrigin.current;
     if (!origin) return;
@@ -275,7 +280,7 @@ export function useThreadSync({
       pendingSave.current = null;
     }, 600);
     return () => clearTimeout(timer);
-  }, [snap, showingSaved, botId, groupId]);
+  }, [view, showingSaved, botId, groupId]);
 
   // The safety snapshot is a gap detector, not the live path: SSE already carries
   // deltas. Stop the timer while the app is backgrounded; the stream effect resumes
@@ -299,7 +304,8 @@ export function useThreadSync({
         ticking = true;
         let failure: unknown;
         try {
-          if (!jumpScrollTarget.current && !expandedHistoryThread.current) {
+          const current = viewRef.current;
+          if (!jumpScrollTarget.current && !current?.expandedHistory && !current?.jumpedWindow) {
             await refresh().catch((error: unknown) => {
               failure = error;
             });
@@ -321,13 +327,17 @@ export function useThreadSync({
     if (!botId && !groupId) return;
     // A conversation hit is the thread itself: stay on the live tail, not an older page.
     if (!messageId) {
-      const pinned = pinnedAroundRef.current != null || jumpAnchor.current.holds();
+      history.jumpGeneration.current += 1;
+      const current = viewRef.current;
+      const pinned =
+        pinnedScrollTarget.current != null ||
+        jumpAnchor.current.holds() ||
+        current?.jumpedWindow != null;
       jumpAnchor.current.release();
       jumpScrollTarget.current = null;
-      pinnedAroundRef.current = null;
-      if (pinned) {
-        expandedHistoryThread.current = null;
-        commitSnap(snapRef.current);
+      pinnedScrollTarget.current = null;
+      if (pinned && current) {
+        commitView(resetThreadViewHistory(current));
       }
       return;
     }

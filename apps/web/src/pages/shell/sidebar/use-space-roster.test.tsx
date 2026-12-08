@@ -105,7 +105,7 @@ function rpcOf(spaceId: string) {
 }
 
 const thread = {
-  snapshotRef: { current: null },
+  viewRef: { current: null },
   bootstrappedThread: { current: null },
   commitSnapshot: () => {},
   setRoutines: () => {},

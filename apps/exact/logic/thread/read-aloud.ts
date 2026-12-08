@@ -12,7 +12,7 @@ import { z } from "zod";
 import type { Sources, Store } from "../../app.contract.d.ts";
 import { ApiError, KEPT, Refusal, reply, rpc, serverBase, serverRequest } from "../api/client.ts";
 import { keepMadeBytes } from "./attachments.ts";
-import { openThread } from "./thread-store.ts";
+import { openThread, threadLiveSnapshot } from "./thread-store.ts";
 
 const CLIPS = "read-aloud";
 const CLIP_PATH = /^app:\/cache\/files\/read-aloud\/[a-f0-9-]+\.(?:mp3|wav|m4a|ogg)$/;
@@ -146,7 +146,7 @@ export const readAloudSources: Pick<
     seenMessage,
   ]) => {
     if (!snapshotReady || !botId) return { action: "wait", messageId: "", text: "" };
-    const snapshot = openThread("bot", botId).snapshot;
+    const snapshot = threadLiveSnapshot(openThread("bot", botId));
     const decision = nextAutoSpeakAction({
       botId,
       snapshotReady: snapshot?.botId === botId,
