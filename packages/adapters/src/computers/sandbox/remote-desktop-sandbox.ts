@@ -866,6 +866,8 @@ async function writeRemoteFiles(
       signal: context.signal,
     });
   }
+  // Some providers answer an aborted command with exit 130 instead of throwing.
+  context.signal.throwIfAborted();
 }
 
 /**

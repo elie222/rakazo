@@ -14,7 +14,7 @@ import {
 } from "@rakazo/adapter-kit";
 import type { ComputerSize } from "@rakazo/contracts";
 import { ComputerSizeSchema } from "@rakazo/contracts";
-import { withAbort } from "@rakazo/core";
+import { ClientError, withAbort } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging";
 import type {
   CommandResult,
@@ -54,6 +54,13 @@ const PREPARE_WORKSPACE =
   'mkdir -p /home/user/rakazo-home 2>/dev/null || { sudo -n mkdir -p /home/user/rakazo-home && sudo -n chown "$(id -u):$(id -g)" /home/user /home/user/rakazo-home; }';
 export const SANDBOXPLEASE_NO_SCREEN =
   "SandboxPlease computers have no screen. Commands and files still work.";
+
+class SandboxPleaseNoScreenError extends ClientError {
+  constructor() {
+    super("BAD_REQUEST", SANDBOXPLEASE_NO_SCREEN);
+    this.name = "SandboxPleaseNoScreenError";
+  }
+}
 
 export interface SandboxPleaseExecResult {
   stdout: string;
@@ -156,31 +163,31 @@ export class SandboxPleaseSandboxProvider extends RemoteDesktopSandboxProvider {
   override async prepare(_computer: ComputerRef, _context: AdapterContext): Promise<void> {}
 
   override async connectScreen(): Promise<ScreenSession> {
-    throw new Error(SANDBOXPLEASE_NO_SCREEN);
+    throw new SandboxPleaseNoScreenError();
   }
 
   override async connectTerminal(): Promise<never> {
-    throw new Error(SANDBOXPLEASE_NO_SCREEN);
+    throw new SandboxPleaseNoScreenError();
   }
 
   override async setScreenControl(): Promise<void> {
-    throw new Error(SANDBOXPLEASE_NO_SCREEN);
+    throw new SandboxPleaseNoScreenError();
   }
 
   override async sendInput(): Promise<void> {
-    throw new Error(SANDBOXPLEASE_NO_SCREEN);
+    throw new SandboxPleaseNoScreenError();
   }
 
   override async observe(): Promise<never> {
-    throw new Error(SANDBOXPLEASE_NO_SCREEN);
+    throw new SandboxPleaseNoScreenError();
   }
 
   override async act(): Promise<never> {
-    throw new Error(SANDBOXPLEASE_NO_SCREEN);
+    throw new SandboxPleaseNoScreenError();
   }
 
   override async snapshot(): Promise<never> {
-    throw new Error(SANDBOXPLEASE_NO_SCREEN);
+    throw new SandboxPleaseNoScreenError();
   }
 
   /** No screen was ever claimed, so there is none to release. */
@@ -325,7 +332,7 @@ function sandboxPleaseDesktop(
         | ComputerSize
         | undefined,
     getHost: () => {
-      throw new Error(SANDBOXPLEASE_NO_SCREEN);
+      throw new SandboxPleaseNoScreenError();
     },
     // SandboxPlease has no deadline to move here; this only proves the computer still runs.
     setTimeout: async () => {
@@ -350,11 +357,14 @@ function sandboxPleaseDesktop(
       getInfo: (path, options) => remoteEntryInfo((command) => run(command, options), path),
       read: async (path, options) => {
         options.signal?.throwIfAborted();
+        let content: Uint8Array;
         try {
-          return await machine.files.readBytes(path);
+          content = await machine.files.readBytes(path);
         } catch (error) {
           throw translate(error);
         }
+        options.signal?.throwIfAborted();
+        return content;
       },
       write: async (files, options) => {
         for (let index = 0; index < files.length; index += FILE_CONCURRENCY) {
@@ -378,25 +388,35 @@ const ABORTED: CommandResult = { exitCode: 130, stdout: "", stderr: "command abo
 
 /**
  * Runs the command under `timeout` in the background of a shell that records its process, so an
- * abort can stop it: the exec API itself cannot cancel a command once it started.
+ * abort can stop it: the exec API itself cannot cancel a command once it started. Whichever of
+ * this and the stop script makes `claim` first decides whether the command may start at all.
  */
-function wrapCommand(command: string, pidFile: string, timeoutMs: number): string {
+function wrapCommand(command: string, claim: string, timeoutMs: number): string {
   return [
+    `mkdir ${claim} 2>/dev/null || exit 130`,
     `timeout -k ${KILL_AFTER_S} ${Math.ceil(timeoutMs / 1000)} bash -c ${shellQuote(command)} &`,
-    `echo $! > ${pidFile}`,
+    `echo $! > ${claim}/pid.tmp && mv ${claim}/pid.tmp ${claim}/pid`,
     "wait $!",
     "status=$?",
-    `rm -f ${pidFile}`,
+    `rm -rf ${claim}`,
     'exit "$status"',
   ].join("\n");
 }
 
-/** Waits briefly for a command that may still be starting, then stops its process group. */
-function stopCommand(pidFile: string): string {
+/**
+ * Exits 0 only when the command never started, already ended, or exited after SIGTERM; any other
+ * exit means it may still be running.
+ */
+function stopCommand(claim: string): string {
   return [
-    `for _ in 1 2 3 4 5 6 7 8 9 10; do [ -f ${pidFile} ] && break; sleep 0.2; done`,
-    `if [ -f ${pidFile} ]; then kill -TERM "$(cat ${pidFile})" 2>/dev/null; rm -f ${pidFile}; fi`,
-    "exit 0",
+    `mkdir ${claim} 2>/dev/null && exit 0`,
+    `for _ in 1 2 3 4 5 6 7 8 9 10; do { [ -f ${claim}/pid ] || [ ! -d ${claim} ]; } && break; sleep 0.2; done`,
+    `[ -d ${claim} ] || exit 0`,
+    `[ -f ${claim}/pid ] || exit 3`,
+    `pid="$(cat ${claim}/pid)"`,
+    'kill -TERM "$pid" 2>/dev/null',
+    `for _ in $(seq ${(KILL_AFTER_S + 2) * 5}); do kill -0 "$pid" 2>/dev/null || exit 0; sleep 0.2; done`,
+    "exit 4",
   ].join("\n");
 }
 
@@ -410,9 +430,9 @@ async function runCommand(
   const { signal, cwd, envs, timeoutMs = DEFAULT_TIMEOUT_MS } = options;
   // Nothing was started, so there is no remote process to stop.
   if (signal?.aborted) return ABORTED;
-  const pidFile = `/tmp/rakazo-command-${randomUUID()}.pid`;
+  const claim = `/tmp/rakazo-command-${randomUUID()}`;
   const execution = machine
-    .exec(wrapCommand(command, pidFile, timeoutMs), {
+    .exec(wrapCommand(command, claim, timeoutMs), {
       ...(cwd ? { cwd } : {}),
       ...(envs ? { env: envs } : {}),
       timeout: Math.ceil(timeoutMs / 1000) + KILL_AFTER_S + EXEC_GRACE_S,
@@ -436,13 +456,20 @@ async function runCommand(
     signal.removeEventListener("abort", onAbort);
   }
   void bestEffort("finish an aborted SandboxPlease command", execution);
+  let stopped: SandboxPleaseExecResult;
   try {
-    await machine.exec(stopCommand(pidFile), { timeout: 30 });
+    stopped = await machine.exec(stopCommand(claim), { timeout: 30 });
   } catch (error) {
     const translated = translate(error);
     // A deleted computer is not still running the command.
     if (isSandboxGoneError(translated)) throw translated;
     return pauseAfterUnsafeCommand("SandboxPlease", pause, error);
+  }
+  if (stopped.exitCode !== 0) {
+    const cause = new Error(
+      `could not confirm the aborted command stopped (exit ${stopped.exitCode})`,
+    );
+    return pauseAfterUnsafeCommand("SandboxPlease", pause, cause);
   }
   return ABORTED;
 }

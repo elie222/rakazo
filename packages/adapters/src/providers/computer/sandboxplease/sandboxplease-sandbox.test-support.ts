@@ -13,8 +13,10 @@ interface EmulatedSandbox {
   status: SandboxPleaseMachine["status"];
   params: SandboxPleaseCreateParams;
   files: Map<string, Uint8Array>;
-  /** Commands that have not ended, by the pid file their wrapper writes. */
-  running: Map<string, () => void>;
+  /** Claims taken by a command wrapper or a stop script; a wrapper whose claim is taken never starts. */
+  claimed: Set<string>;
+  /** Commands that have not ended, by claim; stopping one reports whether it exited. */
+  running: Map<string, () => boolean>;
 }
 
 /** Shaped like the SDK's errors: an HTTP status and a stable code. */
@@ -42,6 +44,12 @@ export class SandboxPleaseEmulator implements SandboxPleaseApi {
   hangs: (command: string) => boolean = () => false;
   /** Sizes no provider runs. */
   unavailableSizes = new Set<string>();
+  /** Running commands that keep going after SIGTERM. */
+  ignoresTerm = false;
+  /** Command starts and file transfers wait for this, as when the provider queues them. */
+  held: Promise<void> | undefined;
+  /** Every command that started, in order. */
+  readonly started: string[] = [];
   /** The next request fails with this. */
   failure: SandboxPleaseTestError | undefined;
   private sequence = 0;
@@ -51,7 +59,13 @@ export class SandboxPleaseEmulator implements SandboxPleaseApi {
     if (this.unavailableSizes.has(params.size))
       throw new SandboxPleaseTestError(400, "no_eligible_provider");
     const id = `sbx_test${++this.sequence}`;
-    this.sandboxes.set(id, { status: "running", params, files: new Map(), running: new Map() });
+    this.sandboxes.set(id, {
+      status: "running",
+      params,
+      files: new Map(),
+      claimed: new Set(),
+      running: new Map(),
+    });
     return this.machine(id);
   }
 
@@ -101,10 +115,12 @@ export class SandboxPleaseEmulator implements SandboxPleaseApi {
       files: {
         write: async (path, content) => {
           this.request(`write ${path}`);
+          await this.held;
           this.live(id).files.set(path, new Uint8Array(content));
         },
         readBytes: async (path) => {
           this.request(`read ${path}`);
+          await this.held;
           const file = this.live(id).files.get(path);
           if (!file) throw new SandboxPleaseTestError(404, "not_found");
           return new Uint8Array(file);
@@ -119,29 +135,52 @@ export class SandboxPleaseEmulator implements SandboxPleaseApi {
     env: Record<string, string>,
   ): Promise<SandboxPleaseExecResult> {
     const ok = (stdout = "") => ({ exitCode: 0, stdout, stderr: "" });
-    if (command.startsWith("for _ in")) {
-      for (const [pidFile, stop] of sandbox.running) if (command.includes(pidFile)) stop();
-      return ok();
+    const stopping = command.match(/^mkdir (\S+) 2>\/dev\/null && exit 0/)?.[1];
+    if (stopping) {
+      if (!sandbox.claimed.has(stopping)) {
+        sandbox.claimed.add(stopping);
+        return ok();
+      }
+      const stop = sandbox.running.get(stopping);
+      if (!stop || stop()) return ok();
+      return { exitCode: 4, stdout: "", stderr: "" };
     }
-    const tokens = parse(command);
-    if (tokens[0] !== "timeout") return ok();
-    const [, , , seconds, , , inner] = tokens as string[];
-    const pidFile = command.match(/echo \$! > (\S+)/)![1]!;
+    const claim = command.match(/^mkdir (\S+) 2>\/dev\/null \|\| exit 130/)?.[1];
+    if (!claim) return ok();
+    await this.held;
+    if (sandbox.claimed.has(claim)) return { exitCode: 130, stdout: "", stderr: "" };
+    sandbox.claimed.add(claim);
+    const result = await this.start(sandbox, command, claim, env);
+    sandbox.claimed.delete(claim);
+    sandbox.running.delete(claim);
+    return result;
+  }
+
+  private async start(
+    sandbox: EmulatedSandbox,
+    command: string,
+    claim: string,
+    env: Record<string, string>,
+  ): Promise<SandboxPleaseExecResult> {
+    const [, , , seconds, , , inner] = parse(command.slice(command.indexOf("\n") + 1)) as string[];
+    this.started.push(inner!);
     if (this.hangs(inner!)) {
       return new Promise((resolve) => {
         const timer = setTimeout(
           () => resolve({ exitCode: 124, stdout: "", stderr: "" }),
           Number(seconds) * 1000,
         );
-        sandbox.running.set(pidFile, () => {
+        sandbox.running.set(claim, () => {
+          if (this.ignoresTerm) return false;
           clearTimeout(timer);
           resolve({ exitCode: 143, stdout: "", stderr: "" });
+          return true;
         });
       });
     }
     const parsed = parse(inner!, (name) => env[name] ?? "");
     const argv = parsed.filter((token): token is string => typeof token === "string");
-    if (argv.length !== parsed.length) return ok();
+    if (argv.length !== parsed.length) return { exitCode: 0, stdout: "", stderr: "" };
     const { exitCode = 0, stdout = "" } = simpleCommand(argv, env);
     return { exitCode, stdout, stderr: "" };
   }

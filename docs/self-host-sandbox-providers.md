@@ -737,6 +737,8 @@ New computers start at the computer size of the space's plan, using SandboxPleas
 same name; its `standard` is 2 vCPUs and 4 GB. A size the chosen provider does not offer is
 reported as unavailable. SandboxPlease ends a computer an hour after it starts, the longest every
 provider allows on its credits; Rakazo then starts a new one and restores its saved workspace.
+Files written after the workspace was last saved, such as during a run that crosses that hour, are
+not kept.
 
 ### DigitalOcean computers
 
