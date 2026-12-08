@@ -1192,13 +1192,7 @@ export class PiAgentRuntime implements AgentRuntime {
                 });
                 unresolved.delete(call);
                 toolCalls += 1;
-                nudges.replayed(
-                  call.name,
-                  call.arguments,
-                  result,
-                  result.isError ?? false,
-                  call.id === restored.pendingToolCallId,
-                );
+                nudges.replayed(call.name, call.arguments, result, result.isError ?? false);
                 await piSession?.appendMessage(
                   withoutSavedToolEvidence(agent.state.messages.at(-1)!),
                 );

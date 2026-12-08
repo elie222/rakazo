@@ -12,18 +12,16 @@ import type {
   AgentRuntime,
   AgentRuntimeEvent,
 } from "@rakazo/adapter-kit";
-import { abortableDelay, isSkillWriteTool, pollUntil } from "@rakazo/core";
+import { abortableDelay, pollUntil } from "@rakazo/core";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { isTerminatingReplyResult, terminatingReplyText } from "../../approvals/approval-effect.js";
 import { cliEnv, privateFolder } from "../../cli-models/cli-process.js";
 import type { PersonalCliAccessCheck } from "../../cli-models/personal-access.js";
 import { deliverFinishedShells } from "../../computers/sandbox/shell-command-stream.js";
 import { agentCliModelSeesImages } from "../../models/model-vision.js";
-import { SKILL_NUDGE_PROMPT } from "../../runs/assembly/skill-nudge.prompt.js";
 import { sanitizeSensitiveText } from "../pi/pi-runtime-errors.js";
 import { modelStreamIdleTimeoutMs } from "../pi/pi-runtime-limits.js";
 import { createRuntimeModels } from "../pi/pi-runtime-models.js";
-import { SkillNudgeTracker } from "../pi/pi-runtime-skill-nudge.js";
 import { COMPUTER_MODE_TOOLS } from "../pi/tools/pi-runtime-computer-mode.js";
 import type { ToolHost } from "../pi/tools/pi-runtime-tools.js";
 import {
@@ -240,15 +238,6 @@ async function runAcpTurn(
       host,
     );
     const byName = new Map(agentTools.map((tool) => [tool.name, tool]));
-    // The CLI agent has no steering channel mid-turn, so a due reminder rides on the tool result
-    // that follows the tenth call, which its next request contains.
-    const nudges = new SkillNudgeTracker();
-    const skillToolsAvailable = request.tools.some((tool) => isSkillWriteTool(tool.name));
-    const takeSkillReminder = () => {
-      if (!nudges.take(skillToolsAvailable)) return undefined;
-      nudges.consumed();
-      return SKILL_NUDGE_PROMPT;
-    };
     const ownToolCalls = new Set(
       agentTools.map((tool) => descriptor.toolCallName(ACP_TOOL_SERVER, tool.name)),
     );
@@ -274,8 +263,8 @@ async function runAcpTurn(
       if (!tool) return errorResult(unknownToolText(name));
       toolsRunning += 1;
       afterTool = true;
-      const id = randomUUID();
       try {
+        const id = randomUUID();
         const prepared = tool.prepareArguments ? tool.prepareArguments(args) : args;
         const validated = validateToolArguments(tool as never, {
           type: "toolCall",
@@ -283,7 +272,6 @@ async function runAcpTurn(
           name,
           arguments: prepared as never,
         });
-        nudges.started(id, name, prepared);
         const result = await tool.execute(id, validated, signal);
         let finished: string | undefined;
         await deliverFinishedShells(
@@ -294,14 +282,11 @@ async function runAcpTurn(
           { toolResults: [{ toolName: name, details: result?.details }] },
           signal,
         );
-        nudges.ended(id, false, result);
         if (isTerminatingReplyResult(result)) {
           terminatedReply = terminatingReplyText(result) ?? terminatedReply;
         }
-        const reminder = isTurnEndingToolResult(result) ? undefined : takeSkillReminder();
-        return toolResult(result, finished, reminder);
+        return toolResult(result, finished);
       } catch (error) {
-        nudges.ended(id, true, undefined);
         return errorResult(
           sanitizeSensitiveText(error instanceof Error ? error.message : String(error)),
         );
@@ -854,19 +839,7 @@ function errorResult(text: string): CallToolResult {
   return { isError: true, content: [{ type: "text", text }] };
 }
 
-/** A result that ends or pauses the turn, where a reminder would not reach a next request. */
-function isTurnEndingToolResult(result: AgentToolResult<unknown>): boolean {
-  const details = result?.details as { approval?: unknown; skipped?: unknown } | undefined;
-  return (
-    isTerminatingReplyResult(result) || details?.approval === "paused" || details?.skipped === true
-  );
-}
-
-function toolResult(
-  result: AgentToolResult<unknown>,
-  finishedShells?: string,
-  reminder?: string,
-): CallToolResult {
+function toolResult(result: AgentToolResult<unknown>, finishedShells?: string): CallToolResult {
   const content: CallToolResult["content"] = [];
   for (const part of result?.content ?? []) {
     if (part.type === "text") content.push({ type: "text", text: part.text });
@@ -875,7 +848,6 @@ function toolResult(
     }
   }
   if (finishedShells) content.push({ type: "text", text: finishedShells });
-  if (reminder) content.push({ type: "text", text: reminder });
   const details = result?.details as { error?: unknown; isError?: unknown } | undefined;
   return {
     content: content.length ? content : [{ type: "text", text: "ok" }],

@@ -2,14 +2,12 @@ import { describe, expect, it } from "vitest";
 import { SkillNudgeTracker, skillWriteSucceeded } from "./pi-runtime-skill-nudge.js";
 
 describe("skill nudge tracker", () => {
-  it("does not count the pending call twice when a run resumes", () => {
+  it("counts a call completed while restoring a paused turn", () => {
     const tracker = new SkillNudgeTracker({ toolCallsSinceSkill: 9, nudgesSent: 0 });
 
-    tracker.replayed("read_file", {}, {}, false, true);
-    expect(tracker.checkpoint().toolCallsSinceSkill).toBe(9);
-    expect(tracker.due(true)).toBe(false);
+    tracker.replayed("read_file", {}, {}, false);
 
-    tracker.replayed("read_file", {}, {}, false, false);
+    expect(tracker.checkpoint().toolCallsSinceSkill).toBe(10);
     expect(tracker.due(true)).toBe(true);
   });
 
@@ -51,7 +49,7 @@ describe("skill nudge tracker", () => {
   it("does not count a skipped call replayed after a pause", () => {
     const tracker = new SkillNudgeTracker({ toolCallsSinceSkill: 9, nudgesSent: 0 });
 
-    tracker.replayed("read_file", {}, { details: { skipped: true } }, false, false);
+    tracker.replayed("read_file", {}, { details: { skipped: true } }, false);
 
     expect(tracker.checkpoint().toolCallsSinceSkill).toBe(9);
   });

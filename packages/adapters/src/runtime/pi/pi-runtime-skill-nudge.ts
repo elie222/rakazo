@@ -88,10 +88,13 @@ export class SkillNudgeTracker {
     if (!isError) this.#resets(call.name, call.args, result);
   }
 
-  /** A call completed while restoring a paused turn. `counted` excludes the pending call. */
-  replayed(name: string, args: unknown, result: unknown, isError: boolean, counted: boolean): void {
+  /**
+   * A call completed while restoring a paused turn. Its start was never counted, because a call
+   * counts when it ends, so it counts here.
+   */
+  replayed(name: string, args: unknown, result: unknown, isError: boolean): void {
     if (skipped(result)) return;
-    if (!counted) this.#toolCallsSinceSkill += 1;
+    this.#toolCallsSinceSkill += 1;
     if (!isError) this.#resets(name, args, result);
   }
 

@@ -87,7 +87,6 @@
   "packages/adapters/src/runtime/pi/pi-runtime-fallback.test.ts": 5,
   "packages/adapters/src/runtime/pi/pi-runtime-history.test.ts": 4,
   "packages/adapters/src/runtime/pi/pi-runtime-model-recovery.test.ts": 4,
-  "packages/adapters/src/runtime/pi/pi-runtime-skill-nudge.test.ts": 3,
   "packages/adapters/src/runtime/pi/stream/pi-model-stream-transport.test.ts": 1,
   "packages/adapters/src/runtime/pi/stream/pi-runtime-cancellation.test.ts": 4,
   "packages/adapters/src/runtime/pi/stream/pi-runtime-thinking-level.test.ts": 5,

@@ -31,12 +31,6 @@ const TOOLS: ConnectorTool[] = [
   },
 ];
 
-const SKILL_TOOL: ConnectorTool = {
-  name: "skill_update",
-  description: "Save a reusable procedure.",
-  inputSchema: { type: "object", properties: { name: { type: "string" } } },
-};
-
 type Recorded = { type: string; [key: string]: unknown };
 
 let dir: string;
@@ -251,18 +245,6 @@ describe("acpAgentRuntime", () => {
     expect(second).not.toContain("Earlier question");
     expect(second).not.toContain("[User]: hello");
     expect(second.endsWith("next")).toBe(true);
-  });
-
-  it("reminds a CLI-backed bot to save a skill after ten tool calls", async () => {
-    const runtime = acpAgentRuntime(fallback, descriptor(), { accessCheck: allowed });
-
-    await collect(runtime, request({ prompt: "skill loop", tools: [...TOOLS, SKILL_TOOL] }));
-
-    const results = recorded().filter((event) => event.type === "tool_result");
-    expect(results).toHaveLength(10);
-    const earlier = results.slice(0, -1).map((event) => JSON.stringify(event.result));
-    expect(earlier.some((result) => result.includes("reusable, generic procedure"))).toBe(false);
-    expect(JSON.stringify(results.at(-1)?.result)).toContain("reusable, generic procedure");
   });
 
   it("tells the agent when a tool returned an error", async () => {
