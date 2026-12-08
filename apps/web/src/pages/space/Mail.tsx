@@ -5,6 +5,7 @@ import type {
   MailMailboxDto,
   MailThreadSummaryDto,
 } from "@rakazo/contracts";
+import { MAIL_FOLDERS } from "@rakazo/contracts";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -129,8 +130,8 @@ export function MailPage() {
   });
 
   const selectedApproval =
-    folder === "needs_approval"
-      ? (approvals.find((a) => a.effectId === selectedApprovalId) ?? approvals[0] ?? null)
+    folder === "needs_approval" && selectedApprovalId
+      ? (approvals.find((a) => a.effectId === selectedApprovalId) ?? null)
       : null;
 
   useEffect(
@@ -224,28 +225,23 @@ export function MailPage() {
     setSelectedApprovalId(null);
   };
 
-  const folders: Array<{
-    id: MailFolderView;
-    label: string;
-    icon: typeof Inbox;
-    badge?: number;
-  }> = [
+  const folderMeta: Record<MailFolderView, { label: string; icon: typeof Inbox; badge?: number }> =
     {
-      id: "inbox",
-      label: t`Inbox`,
-      icon: Inbox,
-      badge: activeMailbox?.unreadCount || undefined,
-    },
-    {
-      id: "needs_approval",
-      label: t`Needs approval`,
-      icon: Clock,
-      badge: approvals.length || undefined,
-    },
-    { id: "unread", label: t`Unread`, icon: MailOpen },
-    { id: "sent", label: t`Sent`, icon: Send },
-    { id: "archived", label: t`Archived`, icon: Archive },
-  ];
+      inbox: {
+        label: t`Inbox`,
+        icon: Inbox,
+        badge: activeMailbox?.unreadCount || undefined,
+      },
+      needs_approval: {
+        label: t`Needs approval`,
+        icon: Clock,
+        badge: approvals.length || undefined,
+      },
+      unread: { label: t`Unread`, icon: MailOpen },
+      sent: { label: t`Sent`, icon: Send },
+      archived: { label: t`Archived`, icon: Archive },
+    };
+  const folders = MAIL_FOLDERS.map((id) => ({ id, ...folderMeta[id] }));
 
   const showMobileDetail =
     (folder === "needs_approval" && Boolean(selectedApproval)) ||
@@ -385,7 +381,7 @@ export function MailPage() {
                     <button
                       type="button"
                       onClick={() => {
-                        setFolder("inbox");
+                        if (folder === "needs_approval") setFolder("inbox");
                         setSelectedLabelId(active ? null : label.id);
                         setSelectedThreadId(null);
                       }}
@@ -477,7 +473,7 @@ export function MailPage() {
                 <Button
                   key={item.id}
                   size="xs"
-                  variant={folder === item.id ? "secondary" : "ghost"}
+                  variant={folder === item.id && !selectedLabelId ? "secondary" : "ghost"}
                   onClick={() => selectFolder(item.id)}
                 >
                   {item.label}
@@ -680,6 +676,7 @@ export function MailPage() {
               </div>
             ) : selectedThreadId && threadDetailQuery.data ? (
               <ThreadViewer
+                key={selectedThreadId}
                 detail={threadDetailQuery.data}
                 allLabels={labels}
                 statePending={stateMutation.pending}

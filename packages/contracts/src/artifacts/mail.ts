@@ -2,7 +2,7 @@ import * as z from "zod";
 import { BotEmailRecipientSchema } from "../bots/bot-email.js";
 import { Id } from "../ids.js";
 
-const MAIL_FOLDERS = ["inbox", "sent", "archived", "unread", "needs_approval"] as const;
+export const MAIL_FOLDERS = ["inbox", "needs_approval", "unread", "sent", "archived"] as const;
 const MailFolderSchema = z.enum(MAIL_FOLDERS);
 export type MailFolderView = z.infer<typeof MailFolderSchema>;
 

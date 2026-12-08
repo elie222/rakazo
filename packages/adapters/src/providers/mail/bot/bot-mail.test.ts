@@ -5,7 +5,7 @@ import {
   groupRowsIntoThreadSummaries,
   makeOutboundMessageId,
   makeReplyToAddress,
-  pickCanonicalThread,
+  pickBestMatchingThread,
 } from "./index.js";
 
 describe("bot-mail threading helpers", () => {
@@ -19,6 +19,12 @@ describe("bot-mail threading helpers", () => {
     expect(makeReplyToAddress("Scout", "thr_abc", "Bots.Test")).toBe("scout+t.thr_abc@bots.test");
   });
 
+  it("omits plus-tag from Reply-To when local-part would exceed 64 octets", () => {
+    const longName = "a".repeat(50);
+    const threadId = "t".repeat(20);
+    expect(makeReplyToAddress(longName, threadId, "bots.test")).toBe(`${longName}@bots.test`);
+  });
+
   it("extracts thread tags from plus-tagged and space-decoded addresses", () => {
     expect(extractThreadTagFromAddress("scout+t.thr_abc@bots.test", "bots.test")).toBe("thr_abc");
     expect(extractThreadTagFromAddress("scout t.thr_abc@bots.test", "bots.test")).toBe("thr_abc");
@@ -26,20 +32,18 @@ describe("bot-mail threading helpers", () => {
     expect(extractThreadTagFromAddress("scout+t.thr_abc@other.test", "bots.test")).toBeNull();
   });
 
-  it("picks the earliest thread as canonical and returns secondary threads to merge", () => {
+  it("picks the most recent matching reference thread without merging unrelated threads", () => {
     const t1 = new Date("2026-01-01T10:00:00Z");
     const t2 = new Date("2026-01-01T10:05:00Z");
-    const t3 = new Date("2026-01-01T10:02:00Z");
     expect(
-      pickCanonicalThread([
-        { id: "m2", threadId: "t-late", receivedAt: t2 },
-        { id: "m1", threadId: "t-early", receivedAt: t1 },
-        { id: "m3", threadId: "t-mid", receivedAt: t3 },
-      ]),
-    ).toEqual({
-      threadId: "t-early",
-      mergeThreadIds: ["t-mid", "t-late"],
-    });
+      pickBestMatchingThread(
+        [
+          { id: "m1", threadId: "t-first", messageId: "<msg-1@example.test>", receivedAt: t1 },
+          { id: "m2", threadId: "t-second", messageId: "<msg-2@example.test>", receivedAt: t2 },
+        ],
+        ["<msg-1@example.test>", "<msg-2@example.test>"],
+      ),
+    ).toBe("t-second");
   });
 });
 
@@ -84,6 +88,16 @@ describe("groupRowsIntoThreadSummaries", () => {
         receivedAt: new Date("2026-01-01T09:00:00Z"),
         subject: "Archived",
       },
+      {
+        ...baseRow,
+        id: "m4",
+        threadId: "t-sent-only",
+        sent: true,
+        readAt: new Date("2026-01-01T12:00:00Z"),
+        archivedAt: null,
+        receivedAt: new Date("2026-01-01T12:00:00Z"),
+        subject: "Sent only",
+      },
     ];
 
     const inbox = groupRowsIntoThreadSummaries(rows, { folder: "inbox" });
@@ -93,11 +107,13 @@ describe("groupRowsIntoThreadSummaries", () => {
       messageCount: 2,
       unread: true,
       hasSent: true,
+      archived: false,
       lastMessageId: "m2",
     });
 
     const sent = groupRowsIntoThreadSummaries(rows, { folder: "sent" });
-    expect(sent.map((t) => t.id)).toEqual(["t1"]);
+    expect(sent.map((t) => t.id)).toEqual(["t-sent-only", "t1"]);
+    expect(sent[0]?.archived).toBe(false);
 
     const archived = groupRowsIntoThreadSummaries(rows, { folder: "archived" });
     expect(archived.map((t) => t.id)).toEqual(["m3"]);
@@ -106,12 +122,19 @@ describe("groupRowsIntoThreadSummaries", () => {
     expect(unread.map((t) => t.id)).toEqual(["t1"]);
   });
 
-  it("filters by labelId", () => {
+  it("filters by labelId across inbox, sent, and archived threads", () => {
     const rows = [
       { ...baseRow, id: "m1", threadId: "t1", labels: [{ labelId: "lbl-1" }] },
-      { ...baseRow, id: "m2", threadId: "t2", labels: [{ labelId: "lbl-2" }] },
+      {
+        ...baseRow,
+        id: "m2",
+        threadId: "t2",
+        archivedAt: new Date("2026-01-01T11:00:00Z"),
+        labels: [{ labelId: "lbl-1" }],
+      },
+      { ...baseRow, id: "m3", threadId: "t3", labels: [{ labelId: "lbl-2" }] },
     ];
     const filtered = groupRowsIntoThreadSummaries(rows, { folder: "inbox", labelId: "lbl-1" });
-    expect(filtered.map((t) => t.id)).toEqual(["t1"]);
+    expect(filtered.map((t) => t.id)).toEqual(["t1", "t2"]);
   });
 });

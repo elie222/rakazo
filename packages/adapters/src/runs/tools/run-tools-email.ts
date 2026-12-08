@@ -6,6 +6,7 @@ import {
 } from "@rakazo/contracts";
 import { attachmentComputerPath, redactSecrets } from "@rakazo/core";
 import { claimBotEmailName, storedEmailAttachments } from "@rakazo/db";
+import { bestEffort } from "@rakazo/logging";
 import { z } from "zod";
 import { redactConnectorPayload } from "../../integrations/connector-safety.js";
 import {
@@ -217,6 +218,12 @@ async function deleteEmail(ctx: RunContext, call: ToolCall) {
   if (run.userId !== bot.userId) return call.finish({ error: "Only the bot's owner can do that." });
   // Only mail it received: the bot's own sent mail stays as its record of what went out.
   const count = await deleteBotEmailMessagesCore(deps.prisma, bot.id, parsed.data.ids);
+  if (count > 0 && deps.events?.publishSpaceChange) {
+    await bestEffort(
+      "publish mail space change",
+      deps.events.publishSpaceChange(run.spaceId, "mail"),
+    );
+  }
   return call.finish({ deleted: count });
 }
 
@@ -302,6 +309,7 @@ async function sendEmail(ctx: RunContext, call: ToolCall) {
       text,
       inReplyToMessageId: input.inReplyTo,
       idempotencyKey: call.effectKey,
+      secrets: ctx.secrets,
     },
   );
   if (!outcome.ok) {
@@ -309,6 +317,12 @@ async function sendEmail(ctx: RunContext, call: ToolCall) {
       error: outcome.message,
       ...(outcome.existingId ? { id: outcome.existingId } : {}),
     });
+  }
+  if (deps.events?.publishSpaceChange) {
+    await bestEffort(
+      "publish mail space change",
+      deps.events.publishSpaceChange(run.spaceId, "mail"),
+    );
   }
   const { id, from, to } = outcome.result;
   return call.finish({

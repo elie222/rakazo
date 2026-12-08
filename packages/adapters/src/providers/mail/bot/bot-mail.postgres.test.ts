@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import type { PrismaClient } from "@rakazo/db";
 import { asSystem, bootstrapUserSpace, createDb, runAsTenant } from "@rakazo/db";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { BotMailProvider, mergeBotEmailThreads, resolveInboundThread } from "./index.js";
+import { BotMailProvider, resolveInboundThread } from "./index.js";
 
 const databaseUrl = process.env.DATABASE_URL;
 const describePostgres = process.env.VERIFY_DATABASE && databaseUrl ? describe : describe.skip;
@@ -161,39 +161,37 @@ describePostgres("BotMailProvider & mail schema (PostgreSQL)", () => {
       messageId: `<m2-${suffix}@ext.test>`,
       references: [`<m1-${suffix}@ext.test>`],
     });
-    expect(resolved2).toEqual({ threadId: m1.id, mergeThreadIds: [] });
+    expect(resolved2).toBe(m1.id);
 
-    // Out-of-order: m3 arrives referencing m2 before m2 arrived, starting its own thread.
+    // Separate existing thread: untrusted References listing both threads picks the most recent
+    // match without merging the two existing threads together.
     const m3 = await system.botEmailMessage.create({
       data: {
         spaceId: owner.spaceId,
         botId: bot.id,
         key: `k3-${suffix}`,
         messageId: `<m3-${suffix}@ext.test>`,
-        references: [`<m2-${suffix}@ext.test>`],
+        references: [],
         fromAddress: "alice@ext.test",
         fromName: "Alice",
         verified: true,
         to: ["threadbot@bots.test"],
         cc: [],
-        subject: "Re: Project",
-        text: "Third (arrived early)",
+        subject: "Unrelated",
+        text: "Separate thread",
         receivedAt: new Date("2026-01-01T10:10:00Z"),
       },
     });
 
-    // Now m2 arrives, bridging m1 (referenced) and m3 (references m2).
-    const bridge = await resolveInboundThread(system, {
+    const resolvedBest = await resolveInboundThread(system, {
       botId: bot.id,
-      messageId: `<m2-${suffix}@ext.test>`,
-      references: [`<m1-${suffix}@ext.test>`],
+      messageId: `<m4-${suffix}@ext.test>`,
+      references: [`<m1-${suffix}@ext.test>`, `<m3-${suffix}@ext.test>`],
     });
-    expect(bridge.threadId).toBe(m1.id);
-    expect(bridge.mergeThreadIds).toEqual([m3.id]);
+    expect(resolvedBest).toBe(m3.id);
 
-    await mergeBotEmailThreads(system, bot.id, bridge.threadId!, bridge.mergeThreadIds);
-    const updatedM3 = await system.botEmailMessage.findUniqueOrThrow({ where: { id: m3.id } });
-    expect(updatedM3.threadId).toBe(m1.id);
+    const unchangedM1 = await system.botEmailMessage.findUniqueOrThrow({ where: { id: m1.id } });
+    expect(unchangedM1.threadId).toBeNull();
   });
 
   it("guards against archiving an unseen reply via throughMessageId", async () => {

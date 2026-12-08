@@ -14,12 +14,13 @@ import type {
   TransactionalEmailProvider,
 } from "@rakazo/adapter-kit";
 import { BotEmailRecipientSchema } from "@rakazo/contracts";
-import { ClientError, matchesSearchQuery } from "@rakazo/core";
+import { ClientError, matchesSearchQuery, redactSecrets } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import {
   contentEncryptionOf,
   createRowId,
   isUniqueViolation,
+  Prisma,
   reserveBotEmailSend,
   storedEmailAttachments,
 } from "@rakazo/db";
@@ -149,12 +150,14 @@ export function groupRowsIntoThreadSummaries(
     const hasActiveInbound = group.some((m) => !m.sent && m.archivedAt === null);
     const hasUnread = group.some((m) => !m.sent && m.readAt === null && m.archivedAt === null);
     const hasSent = group.some((m) => m.sent);
-    const isArchived = !hasActiveInbound && group.some((m) => m.archivedAt !== null);
+    const isArchived = group.every((m) => m.archivedAt !== null);
 
-    if (options.folder === "inbox" && !hasActiveInbound) continue;
-    if (options.folder === "sent" && !hasSent) continue;
-    if (options.folder === "archived" && !isArchived) continue;
-    if (options.folder === "unread" && !hasUnread) continue;
+    if (!options.labelId) {
+      if (options.folder === "inbox" && !hasActiveInbound) continue;
+      if (options.folder === "sent" && !hasSent) continue;
+      if (options.folder === "archived" && !isArchived) continue;
+      if (options.folder === "unread" && !hasUnread) continue;
+    }
 
     const participants = [
       ...new Set(
@@ -222,6 +225,7 @@ export async function sendBotEmailCore(
     text: string;
     inReplyToMessageId?: string;
     idempotencyKey?: string;
+    secrets?: readonly string[];
   },
 ): Promise<SendBotEmailCoreResult> {
   const domain = deps.inboundEmailDomain;
@@ -284,16 +288,18 @@ export async function sendBotEmailCore(
     return { ok: false, code: "reply_not_found", message: "No email with that id in your inbox." };
   }
 
-  const subject = (
+  const rawSubject =
     input.subject?.trim() ||
     (original
       ? /^re:/i.test(original.subject)
         ? original.subject
         : `Re: ${original.subject}`
-      : "")
-  )
-    .replace(/[\r\n]+/g, " ")
-    .slice(0, BOT_EMAIL_SUBJECT_MAX_CHARS);
+      : "");
+  const redactedSubject =
+    input.secrets && input.secrets.length > 0
+      ? redactSecrets(rawSubject, input.secrets)
+      : rawSubject;
+  const subject = redactedSubject.replace(/[\r\n]+/g, " ").slice(0, BOT_EMAIL_SUBJECT_MAX_CHARS);
   if (!subject) {
     return { ok: false, code: "missing_subject", message: "Give the email a subject." };
   }
@@ -518,18 +524,83 @@ export class BotMailProvider implements MailProvider {
     }
     if (botIds.length === 0) return [];
 
-    const search = input.search?.trim()
-      ? await buildBotEmailSearchQuery(this.deps.prisma, actor.spaceId, input.search.trim())
-      : undefined;
+    const limit = input.limit ?? DEFAULT_THREAD_LIMIT;
+    const searchText = input.search?.trim();
+
+    let matchedPairs: Array<{ botId: string; threadId: string }>;
+    if (searchText) {
+      const search = await buildBotEmailSearchQuery(this.deps.prisma, actor.spaceId, searchText);
+      const candidates = await this.deps.prisma.botEmailMessage.findMany({
+        where: {
+          spaceId: actor.spaceId,
+          botId: { in: botIds },
+          ...search.where,
+        },
+        orderBy: { receivedAt: "desc" },
+        take: MAX_THREAD_SCAN_MESSAGES,
+        select: {
+          id: true,
+          botId: true,
+          threadId: true,
+          fromAddress: true,
+          fromName: true,
+          subject: true,
+          text: true,
+        },
+      });
+      const matchingCandidates = search.check
+        ? candidates.filter((row) => botEmailMatchesQuery(row, searchText))
+        : candidates;
+      const seen = new Set<string>();
+      matchedPairs = [];
+      for (const row of matchingCandidates) {
+        const threadId = effectiveThreadId(row);
+        const key = `${row.botId}:${threadId}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        matchedPairs.push({ botId: row.botId, threadId });
+      }
+    } else {
+      const havingClause = input.labelId
+        ? Prisma.sql`BOOL_OR(EXISTS (
+            SELECT 1 FROM "bot_email_message_labels" ml
+            WHERE ml."messageId" = m.id AND ml."labelId" = ${input.labelId}
+          ))`
+        : input.folder === "sent"
+          ? Prisma.sql`BOOL_OR(m.sent)`
+          : input.folder === "archived"
+            ? Prisma.sql`BOOL_AND(m."archivedAt" IS NOT NULL)`
+            : input.folder === "unread"
+              ? Prisma.sql`BOOL_OR(NOT m.sent AND m."readAt" IS NULL AND m."archivedAt" IS NULL)`
+              : Prisma.sql`BOOL_OR(NOT m.sent AND m."archivedAt" IS NULL)`;
+
+      matchedPairs = await this.deps.prisma.$queryRaw<Array<{ botId: string; threadId: string }>>(
+        Prisma.sql`
+          SELECT
+            m."botId" AS "botId",
+            COALESCE(m."threadId", m.id) AS "threadId"
+          FROM "bot_email_messages" m
+          WHERE m."spaceId" = ${actor.spaceId}
+            AND m."botId" IN (${Prisma.join(botIds)})
+          GROUP BY m."botId", COALESCE(m."threadId", m.id)
+          HAVING ${havingClause}
+          ORDER BY MAX(m."receivedAt") DESC
+          LIMIT ${limit}
+        `,
+      );
+    }
+
+    if (matchedPairs.length === 0) return [];
 
     const rows = await this.deps.prisma.botEmailMessage.findMany({
       where: {
         spaceId: actor.spaceId,
-        botId: { in: botIds },
-        ...search?.where,
+        OR: matchedPairs.map((pair) => ({
+          botId: pair.botId,
+          OR: [{ threadId: pair.threadId }, { id: pair.threadId, threadId: null }],
+        })),
       },
-      orderBy: { receivedAt: "desc" },
-      take: MAX_THREAD_SCAN_MESSAGES,
+      orderBy: [{ receivedAt: "asc" }, { id: "asc" }],
       select: {
         id: true,
         botId: true,
@@ -552,15 +623,10 @@ export class BotMailProvider implements MailProvider {
       },
     });
 
-    const filteredRows =
-      search?.check && input.search?.trim()
-        ? rows.filter((row) => botEmailMatchesQuery(row, input.search!.trim()))
-        : rows;
-
-    return groupRowsIntoThreadSummaries(filteredRows, {
+    return groupRowsIntoThreadSummaries(rows, {
       folder: input.folder,
       labelId: input.labelId,
-      limit: input.limit,
+      limit,
     });
   }
 
@@ -793,17 +859,9 @@ export class BotMailProvider implements MailProvider {
     const bot = await this.requireOwnedBot(actor, input.mailboxId);
     const uniqueLabelIds = [...new Set(input.labelIds)];
 
-    const [messages, validLabels] = await Promise.all([
-      this.deps.prisma.botEmailMessage.findMany({
-        where: {
-          spaceId: actor.spaceId,
-          botId: bot.id,
-          OR: [{ threadId: input.threadId }, { id: input.threadId, threadId: null }],
-        },
-        select: { id: true },
-      }),
+    const validLabels =
       uniqueLabelIds.length > 0
-        ? this.deps.prisma.emailLabel.findMany({
+        ? await this.deps.prisma.emailLabel.findMany({
             where: {
               spaceId: actor.spaceId,
               botId: bot.id,
@@ -811,18 +869,28 @@ export class BotMailProvider implements MailProvider {
             },
             orderBy: { name: "asc" },
           })
-        : Promise.resolve([]),
-    ]);
+        : [];
 
-    if (messages.length === 0) {
-      throw new ClientError("NOT_FOUND", "Thread not found");
-    }
     if (validLabels.length !== uniqueLabelIds.length) {
       throw new ClientError("BAD_REQUEST", "One or more labels do not belong to this mailbox");
     }
 
-    const messageIds = messages.map((m) => m.id);
     await this.deps.prisma.$transaction(async (tx) => {
+      // Lock all message rows in this thread so concurrent label replacements serialize cleanly.
+      const lockedMessages = await tx.$queryRaw<Array<{ id: string }>>(
+        Prisma.sql`
+          SELECT id FROM "bot_email_messages"
+          WHERE "spaceId" = ${actor.spaceId}
+            AND "botId" = ${bot.id}
+            AND COALESCE("threadId", id) = ${input.threadId}
+          ORDER BY id ASC
+          FOR UPDATE
+        `,
+      );
+      if (lockedMessages.length === 0) {
+        throw new ClientError("NOT_FOUND", "Thread not found");
+      }
+      const messageIds = lockedMessages.map((m) => m.id);
       await tx.botEmailMessageLabel.deleteMany({
         where: { messageId: { in: messageIds } },
       });

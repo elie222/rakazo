@@ -1,7 +1,8 @@
-import type { PrismaClient } from "@rakazo/db";
+import type { Prisma, PrismaClient } from "@rakazo/db";
 
 const THREAD_TAG_PREFIX = "t.";
 const SAFE_TAG_RE = /^[a-zA-Z0-9_-]{1,64}$/;
+const MAX_LOCAL_PART_OCTETS = 64;
 
 /** Effective thread id for a BotEmailMessage row (Release A nullable threadId fallback). */
 export function effectiveThreadId(row: { id: string; threadId?: string | null }): string {
@@ -19,7 +20,10 @@ export function makeReplyToAddress(botName: string, threadId: string, domain: st
   const cleanDomain = domain.trim().toLowerCase();
   const cleanName = botName.trim().toLowerCase();
   if (SAFE_TAG_RE.test(threadId)) {
-    return `${cleanName}+${THREAD_TAG_PREFIX}${threadId}@${cleanDomain}`;
+    const taggedLocal = `${cleanName}+${THREAD_TAG_PREFIX}${threadId}`;
+    if (Buffer.byteLength(taggedLocal, "utf8") <= MAX_LOCAL_PART_OCTETS) {
+      return `${taggedLocal}@${cleanDomain}`;
+    }
   }
   return `${cleanName}@${cleanDomain}`;
 }
@@ -46,43 +50,54 @@ export function extractThreadTagFromAddress(address: string, domain: string): st
   return SAFE_TAG_RE.test(threadId) ? threadId : null;
 }
 
-type ThreadResolutionResult = {
-  /** Existing canonical threadId to join, or null if this message starts its own thread. */
+type ThreadMatchCandidate = {
+  id: string;
   threadId: string | null;
-  /** Other existing threadIds that should be merged into `threadId` (out-of-order arrival). */
-  mergeThreadIds: string[];
+  messageId: string | null;
+  receivedAt: Date;
 };
 
 /**
- * Pure thread resolution from candidate matches found in the database.
- * Picks the earliest-received thread as canonical and lists any other matched threads to merge.
+ * Pick the single best-matching existing thread without merging unrelated threads.
+ * Prefers the most recent matching reference (In-Reply-To sits at the end of `references`),
+ * falling back to the earliest matching row (e.g. out-of-order arrival).
  */
-export function pickCanonicalThread(
-  matches: ReadonlyArray<{ id: string; threadId: string | null; receivedAt: Date }>,
-): ThreadResolutionResult {
-  if (matches.length === 0) return { threadId: null, mergeThreadIds: [] };
-  const byThread = new Map<string, Date>();
+export function pickBestMatchingThread(
+  matches: ReadonlyArray<ThreadMatchCandidate>,
+  references: readonly string[],
+): string | null {
+  if (matches.length === 0) return null;
+
+  const byMessageId = new Map<string, ThreadMatchCandidate>();
   for (const row of matches) {
-    const tid = effectiveThreadId(row);
-    const existing = byThread.get(tid);
-    if (!existing || row.receivedAt < existing) {
-      byThread.set(tid, row.receivedAt);
+    if (!row.messageId) continue;
+    const existing = byMessageId.get(row.messageId);
+    if (!existing || row.receivedAt < existing.receivedAt) {
+      byMessageId.set(row.messageId, row);
     }
   }
-  const ordered = [...byThread.entries()].sort((a, b) => a[1].getTime() - b[1].getTime());
-  const canonical = ordered[0]![0];
-  const mergeThreadIds = ordered.slice(1).map(([tid]) => tid);
-  return { threadId: canonical, mergeThreadIds };
+
+  for (let i = references.length - 1; i >= 0; i -= 1) {
+    const matched = byMessageId.get(references[i]!);
+    if (matched) return effectiveThreadId(matched);
+  }
+
+  let earliest = matches[0]!;
+  for (const row of matches) {
+    if (row.receivedAt < earliest.receivedAt) earliest = row;
+  }
+  return effectiveThreadId(earliest);
 }
 
 /**
- * Resolve the thread for an inbound message using:
- * 1. References / In-Reply-To matching existing `messageId` rows for this bot
- * 2. Out-of-order arrival: existing rows whose `references` contain this message's `messageId`
- * 3. Plus-tagged replyTo fallback (`bot+t.<threadId>@domain`)
+ * Resolve the single best-matching existing thread for an inbound message without merging
+ * unrelated existing threads on untrusted headers:
+ * 1. Plus-tagged Reply-To / recipient / To / Cc (`bot+t.<threadId>@domain`)
+ * 2. In-Reply-To / most recent matching References `messageId`
+ * 3. Out-of-order arrival: existing row whose `references` contain this message's `messageId`
  */
 export async function resolveInboundThread(
-  prisma: PrismaClient,
+  prisma: Pick<PrismaClient | Prisma.TransactionClient, "botEmailMessage">,
   input: {
     botId: string;
     messageId: string | null;
@@ -92,32 +107,7 @@ export async function resolveInboundThread(
     cc?: string[];
     domain?: string;
   },
-): Promise<ThreadResolutionResult> {
-  const refIds = [...new Set(input.references.filter(Boolean))];
-  const conditions: Array<Record<string, unknown>> = [];
-  if (refIds.length > 0) {
-    conditions.push({ messageId: { in: refIds } });
-  }
-  if (input.messageId) {
-    conditions.push({ references: { has: input.messageId } });
-  }
-
-  let matches: Array<{ id: string; threadId: string | null; receivedAt: Date }> = [];
-  if (conditions.length > 0) {
-    matches = await prisma.botEmailMessage.findMany({
-      where: {
-        botId: input.botId,
-        OR: conditions,
-      },
-      select: { id: true, threadId: true, receivedAt: true },
-    });
-  }
-
-  if (matches.length > 0) {
-    return pickCanonicalThread(matches);
-  }
-
-  // Fallback: check plus-tagged recipient / To / Cc addresses for `+t.<threadId>`.
+): Promise<string | null> {
   if (input.domain) {
     const candidates = [
       ...(input.recipient ? [input.recipient] : []),
@@ -132,30 +122,31 @@ export async function resolveInboundThread(
           botId: input.botId,
           OR: [{ threadId: tagged }, { id: tagged }],
         },
-        select: { id: true, threadId: true, receivedAt: true },
+        select: { id: true, threadId: true },
       });
       if (existing) {
-        return { threadId: effectiveThreadId(existing), mergeThreadIds: [] };
+        return effectiveThreadId(existing);
       }
     }
   }
 
-  return { threadId: null, mergeThreadIds: [] };
-}
+  const refIds = [...new Set(input.references.filter(Boolean))];
+  const conditions: Array<Record<string, unknown>> = [];
+  if (refIds.length > 0) {
+    conditions.push({ messageId: { in: refIds } });
+  }
+  if (input.messageId) {
+    conditions.push({ references: { has: input.messageId } });
+  }
+  if (conditions.length === 0) return null;
 
-/** Merge secondary threadIds into the canonical threadId (e.g. after out-of-order arrival). */
-export async function mergeBotEmailThreads(
-  prisma: PrismaClient,
-  botId: string,
-  canonicalThreadId: string,
-  mergeThreadIds: readonly string[],
-): Promise<void> {
-  if (mergeThreadIds.length === 0) return;
-  await prisma.botEmailMessage.updateMany({
+  const matches = await prisma.botEmailMessage.findMany({
     where: {
-      botId,
-      OR: [{ threadId: { in: [...mergeThreadIds] } }, { id: { in: [...mergeThreadIds] } }],
+      botId: input.botId,
+      OR: conditions,
     },
-    data: { threadId: canonicalThreadId },
+    select: { id: true, threadId: true, messageId: true, receivedAt: true },
   });
+
+  return pickBestMatchingThread(matches, refIds);
 }

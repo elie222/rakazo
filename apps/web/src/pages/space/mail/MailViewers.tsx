@@ -174,7 +174,7 @@ export function ThreadViewer({
   const latest = detail.messages.at(-1);
   const lastInbound = [...detail.messages].reverse().find((m) => !m.sent);
   const replyToAddress = lastInbound?.fromAddress ?? latest?.to[0] ?? "";
-  const isArchived = detail.messages.every((m) => m.archivedAt !== null || m.sent);
+  const isArchived = detail.messages.every((m) => m.archivedAt !== null);
   const hasUnread = detail.messages.some((m) => !m.sent && m.readAt === null);
   const currentLabelIds = new Set(detail.labels.map((l) => l.id));
 
@@ -184,7 +184,7 @@ export function ThreadViewer({
         mailboxId: detail.mailboxId,
         to: [replyToAddress],
         text,
-        inReplyToMessageId: latest?.id,
+        inReplyToMessageId: lastInbound?.id ?? latest?.id,
       }),
     failed: t`Couldn't send reply`,
     onSaved: () => {

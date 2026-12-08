@@ -1,7 +1,9 @@
+import { MenuView } from "@expo/ui/community/menu";
 import { useLingui } from "@lingui/react/macro";
 import type { MailApprovalItemDto, MailFolderView, MailThreadSummaryDto } from "@rakazo/contracts";
-import { useIsFocused } from "expo-router";
-import { useMemo, useState } from "react";
+import { MAIL_FOLDERS } from "@rakazo/contracts";
+import { Stack, useIsFocused } from "expo-router";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -14,11 +16,17 @@ import {
   TextInput,
   View,
 } from "react-native";
+import { NativeActionButton } from "../../components/native/native-action-button";
+import { NativeSymbol } from "../../components/native/native-symbol";
 import { LoadFailure } from "../../components/ui/load-failure";
 import { useSpaceChanges } from "../../lib/api/roster-signals";
 import { errorText } from "../../lib/api/user-error";
+import { resolveMobileAppearance } from "../../lib/appearance/appearance";
 import { useSideInsets } from "../../lib/layout/side-insets";
 import { native, useThemedStyles } from "../../lib/native/native";
+import { iosAtLeast } from "../../lib/native/native-controls";
+import type { ScreenHeaderMenuProps } from "../../lib/navigation/screen-header";
+import { useScreenHeader } from "../../lib/navigation/screen-header";
 import { refreshRpcQueries, rpcQuery, useSave } from "../../lib/query/query";
 import { useScreenQuery } from "../../lib/query/screen-query";
 
@@ -34,6 +42,25 @@ function formatMailTime(iso: string): string {
     return date.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
   }
   return date.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+}
+
+function MailHeaderMenuFallback({ label, items, onSelect }: ScreenHeaderMenuProps) {
+  const appearance = resolveMobileAppearance();
+  return (
+    <MenuView
+      actions={items.map((item) => ({ id: item.id, title: item.label }))}
+      colorScheme={appearance}
+      onPressAction={({ nativeEvent }) => onSelect(nativeEvent.event)}
+    >
+      <View
+        accessibilityLabel={label}
+        accessibilityRole="button"
+        style={{ paddingHorizontal: 8, paddingVertical: 4 }}
+      >
+        <NativeSymbol ios="line.3.horizontal.decrease.circle" android="filter-outline" size={20} />
+      </View>
+    </MenuView>
+  );
 }
 
 export default function MailScreen() {
@@ -75,6 +102,10 @@ export default function MailScreen() {
   const threadDetailQuery = useScreenQuery(threadDetailRead, {
     enabled: Boolean(selectedThread),
   });
+
+  useEffect(() => {
+    setReplyText("");
+  }, [selectedThread?.mailboxId, selectedThread?.threadId]);
 
   useSpaceChanges(
     "mail",
@@ -126,13 +157,113 @@ export default function MailScreen() {
     onFailed: (cause) => Alert.alert(t`Mail`, errorText(cause, t`Could not update approval`)),
   });
 
-  const folders: Array<{ id: MailFolderView; label: string }> = [
-    { id: "inbox", label: t`Inbox` },
-    { id: "needs_approval", label: t`Needs approval` },
-    { id: "unread", label: t`Unread` },
-    { id: "sent", label: t`Sent` },
-    { id: "archived", label: t`Archived` },
-  ];
+  const folderLabels: Record<MailFolderView, string> = {
+    inbox: t`Inbox`,
+    needs_approval: t`Needs approval`,
+    unread: t`Unread`,
+    sent: t`Sent`,
+    archived: t`Archived`,
+  };
+
+  const closeThread = useCallback(() => {
+    setSelectedThread(null);
+    setReplyText("");
+  }, []);
+
+  const detail = selectedThread ? threadDetailQuery.data : undefined;
+  const latest = detail?.messages.at(-1);
+  const isArchived = detail ? detail.messages.every((m) => m.archivedAt !== null) : false;
+
+  const filterMenuItems = useMemo(() => {
+    const items: Array<{ id: string; label: string }> = MAIL_FOLDERS.map((id) => ({
+      id: `folder:${id}`,
+      label: folder === id ? `✓ ${folderLabels[id]}` : folderLabels[id],
+    }));
+    if (mailboxes.length > 1) {
+      for (const mailbox of mailboxes) {
+        items.push({
+          id: `mailbox:${mailbox.id}`,
+          label: mailbox.id === activeMailboxId ? `✓ ${mailbox.displayName}` : mailbox.displayName,
+        });
+      }
+    }
+    return items;
+  }, [folder, folderLabels, mailboxes, activeMailboxId]);
+
+  const listTitle = mailboxes.length > 0 ? folderLabels[folder] : t`Mail`;
+
+  useScreenHeader({
+    title: selectedThread ? detail?.subject || t`Mail` : listTitle,
+    action: selectedThread
+      ? detail && latest
+        ? {
+            label: isArchived ? t`Move to inbox` : t`Archive`,
+            prominence: "secondary",
+            disabled: setThreadState.pending,
+            onPress: () =>
+              setThreadState.run({
+                mailboxId: detail.mailboxId,
+                threadId: detail.id,
+                throughMessageId: latest.id,
+                archived: !isArchived,
+              }),
+          }
+        : null
+      : mailboxes.length > 0
+        ? {
+            kind: "menu",
+            label: t`Filter`,
+            symbol: "line.3.horizontal.decrease.circle",
+            items: filterMenuItems,
+            onSelect: (id) => {
+              if (id.startsWith("folder:")) {
+                const next = id.slice("folder:".length) as MailFolderView;
+                if (MAIL_FOLDERS.includes(next)) setFolder(next);
+              } else if (id.startsWith("mailbox:")) {
+                setSelectedMailboxId(id.slice("mailbox:".length));
+              }
+            },
+            Fallback: MailHeaderMenuFallback,
+          }
+        : null,
+  });
+
+  const readerHeaderBack = selectedThread ? (
+    <Stack.Screen
+      options={{
+        headerBackVisible: false,
+        ...(iosAtLeast(26)
+          ? {
+              unstable_headerLeftItems: () => [
+                {
+                  type: "button" as const,
+                  label: t`Back`,
+                  icon: { type: "sfSymbol" as const, name: "chevron.backward" },
+                  onPress: closeThread,
+                },
+              ],
+            }
+          : {
+              headerLeft: () => (
+                <NativeActionButton
+                  fill={false}
+                  label={t`Back`}
+                  prominence="secondary"
+                  onPress={closeThread}
+                />
+              ),
+            }),
+      }}
+    />
+  ) : (
+    <Stack.Screen
+      options={{
+        headerBackVisible: true,
+        headerLeft: undefined,
+        ...(iosAtLeast(26) ? { unstable_headerLeftItems: undefined } : {}),
+      }}
+    />
+  );
 
   async function handleRefresh() {
     setRefreshing(true);
@@ -148,6 +279,7 @@ export default function MailScreen() {
   }
 
   function openThread(item: MailThreadSummaryDto) {
+    setReplyText("");
     setSelectedThread({ mailboxId: item.mailboxId, threadId: item.id });
     if (item.unread) {
       setThreadState.run({
@@ -162,34 +294,34 @@ export default function MailScreen() {
   function openApproval(item: MailApprovalItemDto) {
     if (!item.messageId) return;
     const messageId = item.messageId;
-    Alert.alert(
-      item.subject || t`(No subject)`,
-      `${t`To:`} ${item.to.join(", ")}\n\n${item.text}`,
-      [
-        {
-          text: t`Discard`,
-          style: "destructive",
-          onPress: () =>
-            respondApproval.run({
-              runId: item.runId,
-              threadId: item.threadId,
-              messageId,
-              decision: "deny",
-            }),
-        },
-        {
-          text: t`Send`,
-          onPress: () =>
-            respondApproval.run({
-              runId: item.runId,
-              threadId: item.threadId,
-              messageId,
-              decision: "allow",
-            }),
-        },
-        { text: t`Cancel`, style: "cancel" },
-      ],
-    );
+    const headers = [
+      `${t`To:`} ${item.to.join(", ")}`,
+      ...(item.cc.length > 0 ? [`${t`Cc:`} ${item.cc.join(", ")}`] : []),
+    ].join("\n");
+    Alert.alert(item.subject || t`(No subject)`, `${headers}\n\n${item.text}`, [
+      {
+        text: t`Discard`,
+        style: "destructive",
+        onPress: () =>
+          respondApproval.run({
+            runId: item.runId,
+            threadId: item.threadId,
+            messageId,
+            decision: "deny",
+          }),
+      },
+      {
+        text: t`Send`,
+        onPress: () =>
+          respondApproval.run({
+            runId: item.runId,
+            threadId: item.threadId,
+            messageId,
+            decision: "allow",
+          }),
+      },
+      { text: t`Cancel`, style: "cancel" },
+    ]);
   }
 
   if (mailboxesQuery.isPending && !mailboxesQuery.data) {
@@ -222,47 +354,12 @@ export default function MailScreen() {
 
   // Thread reader view
   if (selectedThread) {
-    const detail = threadDetailQuery.data;
-    const latest = detail?.messages.at(-1);
     const lastInbound = detail ? [...detail.messages].reverse().find((m) => !m.sent) : undefined;
     const replyTo = lastInbound?.fromAddress ?? latest?.to[0] ?? "";
-    const isArchived = detail
-      ? detail.messages.every((m) => m.archivedAt !== null || m.sent)
-      : false;
 
     return (
       <View style={[styles.screen, sideInsets]}>
-        <View style={styles.readerHeader}>
-          <Pressable
-            accessibilityRole="button"
-            onPress={() => setSelectedThread(null)}
-            style={styles.headerAction}
-          >
-            <Text style={styles.headerActionText}>{t`Back`}</Text>
-          </Pressable>
-          {detail && latest ? (
-            <View style={styles.readerActions}>
-              <Pressable
-                accessibilityRole="button"
-                disabled={setThreadState.pending}
-                onPress={() =>
-                  setThreadState.run({
-                    mailboxId: detail.mailboxId,
-                    threadId: detail.id,
-                    throughMessageId: latest.id,
-                    archived: !isArchived,
-                  })
-                }
-                style={styles.headerAction}
-              >
-                <Text style={styles.headerActionText}>
-                  {isArchived ? t`Move to inbox` : t`Archive`}
-                </Text>
-              </Pressable>
-            </View>
-          ) : null}
-        </View>
-
+        {readerHeaderBack}
         {threadDetailQuery.isPending && !detail ? (
           <View style={styles.center}>
             <ActivityIndicator />
@@ -311,7 +408,7 @@ export default function MailScreen() {
                       mailboxId: detail.mailboxId,
                       to: [replyTo],
                       text: trimmed,
-                      inReplyToMessageId: latest?.id,
+                      inReplyToMessageId: lastInbound?.id ?? latest?.id,
                     });
                   }}
                   style={[
@@ -334,54 +431,7 @@ export default function MailScreen() {
 
   return (
     <View style={[styles.screen, sideInsets]}>
-      {mailboxes.length > 1 ? (
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.chipRow}
-          style={styles.chipBar}
-        >
-          {mailboxes.map((mailbox) => {
-            const active = mailbox.id === activeMailboxId;
-            return (
-              <Pressable
-                key={mailbox.id}
-                accessibilityRole="button"
-                accessibilityState={{ selected: active }}
-                onPress={() => setSelectedMailboxId(mailbox.id)}
-                style={[styles.chip, active && styles.chipActive]}
-              >
-                <Text style={[styles.chipText, active && styles.chipTextActive]}>
-                  {mailbox.displayName}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </ScrollView>
-      ) : null}
-
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        contentContainerStyle={styles.chipRow}
-        style={styles.chipBar}
-      >
-        {folders.map((item) => {
-          const active = folder === item.id;
-          return (
-            <Pressable
-              key={item.id}
-              accessibilityRole="button"
-              accessibilityState={{ selected: active }}
-              onPress={() => setFolder(item.id)}
-              style={[styles.chip, active && styles.chipActive]}
-            >
-              <Text style={[styles.chipText, active && styles.chipTextActive]}>{item.label}</Text>
-            </Pressable>
-          );
-        })}
-      </ScrollView>
-
+      {readerHeaderBack}
       {threadsQuery.isPending && !threadsQuery.data ? (
         <View style={styles.center}>
           <ActivityIndicator />
@@ -468,21 +518,6 @@ function createStyles() {
     screen: { flex: 1, backgroundColor: native.page },
     flex: { flex: 1 },
     center: { flex: 1, alignItems: "center", justifyContent: "center", padding: 24 },
-    chipBar: {
-      flexGrow: 0,
-      borderBottomWidth: StyleSheet.hairlineWidth,
-      borderColor: native.separator,
-    },
-    chipRow: { paddingHorizontal: 16, paddingVertical: 10, gap: 8 },
-    chip: {
-      paddingHorizontal: 12,
-      paddingVertical: 6,
-      borderRadius: 999,
-      backgroundColor: native.groupedCell,
-    },
-    chipActive: { backgroundColor: native.label },
-    chipText: { fontSize: 13, fontWeight: "500", color: native.label },
-    chipTextActive: { color: native.page },
     threadRow: {
       paddingHorizontal: 16,
       paddingVertical: 12,
@@ -511,18 +546,6 @@ function createStyles() {
       textAlign: "center",
       marginTop: 6,
     },
-    readerHeader: {
-      flexDirection: "row",
-      alignItems: "center",
-      justifyContent: "space-between",
-      paddingHorizontal: 16,
-      paddingVertical: 10,
-      borderBottomWidth: StyleSheet.hairlineWidth,
-      borderColor: native.separator,
-    },
-    readerActions: { flexDirection: "row", gap: 12 },
-    headerAction: { paddingVertical: 4, paddingHorizontal: 6 },
-    headerActionText: { fontSize: 15, fontWeight: "500", color: native.label },
     readerContent: { padding: 16, gap: 12 },
     subjectTitle: { fontSize: 20, fontWeight: "600", color: native.label, marginBottom: 4 },
     messageCard: {

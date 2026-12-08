@@ -3,7 +3,6 @@ import type { MessagingInboundAttachment } from "@rakazo/adapter-kit";
 import type { InboundEmail } from "@rakazo/adapters";
 import {
   INBOUND_EMAIL_MAX_BYTES,
-  mergeBotEmailThreads,
   ownerChatThreadId,
   readInboundEmail,
   resolveInboundThread,
@@ -426,45 +425,40 @@ async function saveToInbox(
         .filter((file) => !file.inline)
         .map((file) => ({ name: file.name.slice(0, HEADER_MAX_CHARS) }));
   const rowId = createRowId();
-  const resolvedThread =
-    typeof deps.prisma.botEmailMessage.findMany === "function"
-      ? await resolveInboundThread(deps.prisma, {
-          botId: bot.id,
-          messageId: email.messageId,
-          references: email.references,
-          recipient: options.recipient,
-          to: email.to,
-          cc: email.cc,
-          domain: deps.domain,
-        })
-      : { threadId: null, mergeThreadIds: [] };
-  const threadId = resolvedThread.threadId ?? rowId;
-
   try {
-    const row = await deps.prisma.botEmailMessage.create({
-      data: {
-        id: rowId,
-        spaceId: bot.spaceId,
+    const row = await deps.prisma.$transaction(async (tx) => {
+      const resolvedThreadId = await resolveInboundThread(tx, {
         botId: bot.id,
-        key: email.key,
         messageId: email.messageId,
-        threadId,
         references: email.references,
-        fromAddress: from.address,
-        fromName: from.name.slice(0, HEADER_MAX_CHARS),
-        verified: options.verified,
-        to: email.to.slice(0, LIST_STORED_MAX),
-        cc: email.cc.slice(0, LIST_STORED_MAX),
-        subject: email.subject.slice(0, HEADER_MAX_CHARS),
-        // Storage the owner pays for, as files are: kept whole for the same senders.
-        text: options.keepFiles ? email.wholeText : email.text,
-        attachments: files,
-      },
-      select,
+        recipient: options.recipient,
+        to: email.to,
+        cc: email.cc,
+        domain: deps.domain,
+      });
+      const threadId = resolvedThreadId ?? rowId;
+      return tx.botEmailMessage.create({
+        data: {
+          id: rowId,
+          spaceId: bot.spaceId,
+          botId: bot.id,
+          key: email.key,
+          messageId: email.messageId,
+          threadId,
+          references: email.references,
+          fromAddress: from.address,
+          fromName: from.name.slice(0, HEADER_MAX_CHARS),
+          verified: options.verified,
+          to: email.to.slice(0, LIST_STORED_MAX),
+          cc: email.cc.slice(0, LIST_STORED_MAX),
+          subject: email.subject.slice(0, HEADER_MAX_CHARS),
+          // Storage the owner pays for, as files are: kept whole for the same senders.
+          text: options.keepFiles ? email.wholeText : email.text,
+          attachments: files,
+        },
+        select,
+      });
     });
-    if (resolvedThread.mergeThreadIds.length > 0) {
-      await mergeBotEmailThreads(deps.prisma, bot.id, threadId, resolvedThread.mergeThreadIds);
-    }
     return { id: row.id, files };
   } catch (error) {
     if (!isUniqueViolation(error)) throw error;
