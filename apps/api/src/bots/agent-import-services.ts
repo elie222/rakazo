@@ -1,9 +1,27 @@
 import type { CodexLiveCatalog } from "@rakazo/adapters";
-import { mcpStdioRefusal, providerCatalogCache, validateBotModelChange } from "@rakazo/adapters";
+import {
+  mcpStdioRefusal,
+  providerCatalogCache,
+  teamBotWorkspaceDirectory,
+  validateBotModelChange,
+  wakeableComputerRef,
+} from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
 import { canonicalPiProviderId, ModelConnectInputSchema } from "@rakazo/contracts";
-import type { createRepos } from "@rakazo/db";
-import { findModelCredential, Prisma, serverSecretIn, withTransactionRetry } from "@rakazo/db";
+import {
+  isCredentialWorkspacePath,
+  isSafeWorkspaceImportPath,
+  looksLikeCredential,
+} from "@rakazo/core";
+import type { createGroupRepos, createRepos } from "@rakazo/db";
+import {
+  findModelCredential,
+  IsolationError,
+  Prisma,
+  parseComputerMode,
+  serverSecretIn,
+  withTransactionRetry,
+} from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { isAdmin } from "../auth/admins.js";
 import type { createMcpServers } from "../integrations/mcp-servers.js";
@@ -14,6 +32,7 @@ import {
   prepareModelCredential,
 } from "../models/model-credentials.js";
 import type { RouterDeps } from "../router.js";
+import { computerContext } from "../routes/shared.js";
 import type { createRoutineAnnouncer } from "../routines/routines.js";
 import { assertRoutineSchedule, routineNextRunAt, routineRowData } from "../routines/routines.js";
 import type { AgentImportServices } from "./agent-import.js";
@@ -21,6 +40,7 @@ import type { AgentImportServices } from "./agent-import.js";
 export function createAgentImportServices({
   deps,
   repos,
+  groupRepos,
   codexCatalog,
   verifyModelConnection,
   botModelValidation,
@@ -30,6 +50,7 @@ export function createAgentImportServices({
 }: {
   deps: RouterDeps;
   repos: ReturnType<typeof createRepos>;
+  groupRepos?: ReturnType<typeof createGroupRepos>;
   codexCatalog: CodexLiveCatalog;
   verifyModelConnection: ReturnType<typeof createModelConnector>["verifyModelConnection"];
   botModelValidation: (actor: Actor) => Parameters<typeof validateBotModelChange>[0];
@@ -131,6 +152,34 @@ export function createAgentImportServices({
     routineRowData,
     announceRoutine,
     notifyThread: (threadId, seq) => deps.events.notify(threadId, seq),
+    writeWorkspaceFiles: async (actor, botId, files) => {
+      const bot = await repos.getBot(actor, botId);
+      if (!bot.computer) throw new IsolationError();
+      const computerMode = parseComputerMode(bot.computer.scope);
+      const ctx = computerContext(actor, bot.id, "import");
+      const runningRef =
+        bot.computer.state === "running" && bot.computer.providerRef
+          ? await wakeableComputerRef(deps.prisma, bot.computer)
+          : null;
+      for (const file of files) {
+        const safe = isSafeWorkspaceImportPath(file.path);
+        if (!safe || isCredentialWorkspacePath(safe) || looksLikeCredential(file.content)) {
+          continue;
+        }
+        // Strictly confine imported files to this bot's own workspace directory.
+        const storedPath =
+          computerMode === "team" ? `${teamBotWorkspaceDirectory(bot.id)}/${safe}` : safe;
+        await deps.home.writeFile(bot.computer.homeKey, storedPath, file.content, ctx);
+        if (runningRef) {
+          await deps.sandbox.writeFile(
+            runningRef,
+            { path: storedPath, content: Buffer.from(file.content, "utf8") },
+            ctx,
+          );
+        }
+      }
+    },
+    ...(groupRepos ? { createGroup: (actor, input) => groupRepos.createGroup(actor, input) } : {}),
   };
   return agentImportServices;
 }

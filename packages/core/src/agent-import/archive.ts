@@ -55,6 +55,7 @@ export function openAgentImportArchive(
 ): {
   paths: string[];
   read: (path: string) => string;
+  readBytes: (path: string) => Uint8Array;
   size: (path: string) => number | undefined;
 } {
   if (data.length > limits.archiveBytes) throw tooLarge();
@@ -78,18 +79,26 @@ export function openAgentImportArchive(
   const decoder = new TextDecoder("utf-8", { fatal: false });
   // Counted once: toggling API keys rereads the same choice.
   const texts = new Map<string, string>();
+  const bytesCache = new Map<string, Uint8Array>();
+  const readBytes = (path: string): Uint8Array => {
+    const cached = bytesCache.get(path);
+    if (cached !== undefined) return cached;
+    const entry = byVirtual.get(path);
+    const bytes = entry && (entry.data ?? zip?.read(entry.path));
+    if (!bytes) throw tooLarge();
+    read += bytes.length;
+    if (read > limits.readBytes) throw tooLarge();
+    if (keepTexts) bytesCache.set(path, bytes);
+    return bytes;
+  };
   return {
     paths,
     size: (path) => byVirtual.get(path)?.size,
+    readBytes,
     read: (path) => {
       const cached = texts.get(path);
       if (cached !== undefined) return cached;
-      const entry = byVirtual.get(path);
-      const bytes = entry && (entry.data ?? zip?.read(entry.path));
-      if (!bytes) throw tooLarge();
-      read += bytes.length;
-      if (read > limits.readBytes) throw tooLarge();
-      const text = decoder.decode(bytes);
+      const text = decoder.decode(readBytes(path));
       if (keepTexts) texts.set(path, text);
       return text;
     },
@@ -201,6 +210,7 @@ function zipEntries(data: Uint8Array, limits: AgentImportArchiveLimits, keepUnsu
       };
   const entries: ZipEntry[] = [];
   let at = offset;
+  let totalUncompressed = 0;
   const decoder = new TextDecoder();
   for (let index = 0; index < count; index += 1) {
     if (at + 46 > directoryEnd || view.getUint32(at, true) !== 0x02014b50) throw unreadable();
@@ -232,6 +242,8 @@ function zipEntries(data: Uint8Array, limits: AgentImportArchiveLimits, keepUnsu
       if (keepUnsupported) entries.push({ path, unreadable: true });
       continue;
     }
+    totalUncompressed += uncompressed;
+    if (totalUncompressed > limits.inflatedBytes) throw tooLarge();
     entries.push({ path, method, compressed, size: uncompressed, local, crc, rawName });
   }
   if (at !== directoryEnd) throw unreadable();

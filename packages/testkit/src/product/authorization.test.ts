@@ -464,6 +464,7 @@ describeWithDatabase("API authorization and resource isolation", () => {
           agents: [{ importKey: "import-key-1", files: [{ path: "SOUL.md", content: "Calm." }] }],
         },
       ],
+      ["bots/importGroups", { groups: [{ name: "Team", botIds: ["missing-a", "missing-b"] }] }],
       ["bots/importSetupState"],
       ["bots/templates"],
       ["bots/createFromTemplate", { templateId: "morning-briefing", version: 1 }],

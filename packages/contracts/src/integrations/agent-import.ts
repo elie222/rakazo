@@ -4,11 +4,15 @@ import { BOT_DESCRIPTION_MAX_LENGTH, BOT_NAME_MAX_LENGTH } from "../bots/bot.js"
 import { BotAvatarSetSchema, BotAvatarValueSchema } from "../bots/bot-avatar.js";
 import { BOT_TEMPLATE_IMPORT_KEY_PREFIX } from "../bots/bot-template.js";
 import { ComputerModeSchema } from "../computers/computer.js";
+import { Id } from "../ids.js";
+import { GROUP_MEMBER_MAX, GROUP_NAME_MAX_LENGTH } from "../spaces/groups.js";
 import { AGENT_IMPORT_MAX_FILES } from "./agent-import-limits.js";
 import { AgentImportStatusSchema } from "./agent-import-setup.js";
 
 export { AGENT_IMPORT_MAX_FILES } from "./agent-import-limits.js";
 export const AGENT_IMPORT_MAX_FILE_LENGTH = 100_000;
+export const AGENT_IMPORT_MAX_WORKSPACE_FILES = 50;
+export const AGENT_IMPORT_MAX_WORKSPACE_FILE_BYTES = AGENT_IMPORT_MAX_FILE_LENGTH;
 export const AGENT_IMPORT_MAX_TOTAL_LENGTH = 4_000_000;
 export const AGENT_IMPORT_MAX_PATH_LENGTH = 300;
 /** The one path a Grok Bot import sends: the chosen Bot's export, rewritten as JSON. */
@@ -229,6 +233,17 @@ export const AgentImportLeftoverSchema = z.object({
 });
 export type AgentImportLeftover = z.infer<typeof AgentImportLeftoverSchema>;
 
+/** A file from an export that can be written into the new bot's own workspace when explicitly selected. */
+const AgentImportWorkspaceFileSchema = z.object({
+  id: z.string(),
+  /** Relative POSIX path inside the bot's own workspace. */
+  path: z.string(),
+  title: z.string(),
+  content: z.string(),
+  size: z.number().int().nonnegative(),
+});
+export type AgentImportWorkspaceFile = z.infer<typeof AgentImportWorkspaceFileSchema>;
+
 export const AgentImportPlanSchema = z.object({
   source: AgentImportSourceSchema,
   suggestedName: z.string(),
@@ -241,6 +256,7 @@ export const AgentImportPlanSchema = z.object({
   routines: z.array(AgentImportRoutineSchema),
   apiKeys: z.array(AgentImportApiKeySchema),
   leftovers: z.array(AgentImportLeftoverSchema).default([]),
+  workspaceFiles: z.array(AgentImportWorkspaceFileSchema).default([]),
   skipped: z.array(z.object({ path: z.string(), reason: AgentImportSkipReasonSchema })),
 });
 export type AgentImportPlan = z.infer<typeof AgentImportPlanSchema>;
@@ -265,6 +281,7 @@ export const AgentImportSelectionSchema = z.strictObject({
   routines: selectedIds.max(AGENT_IMPORT_MAX_FILES).default([]),
   apiKeys: selectedIds.max(AGENT_IMPORT_MAX_FILES).default([]),
   leftovers: selectedIds.max(AGENT_IMPORT_MAX_FILES).default([]),
+  workspaceFiles: selectedIds.max(AGENT_IMPORT_MAX_WORKSPACE_FILES).default([]),
 });
 
 /** API keys and credential values are read only when the user opted in. */
@@ -313,7 +330,14 @@ export const AGENT_IMPORT_MAX_BATCH = 100;
 /** Several agents from one export, each created with what a review ticks by default. */
 export const AgentImportManyInput = z.strictObject({
   agents: z
-    .array(z.strictObject({ importKey, files: AgentImportFilesSchema }))
+    .array(
+      z.strictObject({
+        importKey,
+        files: AgentImportFilesSchema,
+        /** Optional workspace file ids explicitly opted in by the user. */
+        workspaceFiles: selectedIds.max(AGENT_IMPORT_MAX_WORKSPACE_FILES).optional(),
+      }),
+    )
     .min(1)
     .max(AGENT_IMPORT_MAX_BATCH)
     .superRefine((agents, ctx) => {
@@ -329,3 +353,14 @@ export const AgentImportManyInput = z.strictObject({
     }),
 });
 export type AgentImportManyInput = z.infer<typeof AgentImportManyInput>;
+
+/** One group restored from an export using only explicit member bot ids. */
+const AgentImportGroupInputSchema = z.strictObject({
+  name: z.string().trim().min(1).max(GROUP_NAME_MAX_LENGTH),
+  botIds: z.array(Id).max(GROUP_MEMBER_MAX),
+});
+
+export const AgentImportGroupsInput = z.strictObject({
+  groups: z.array(AgentImportGroupInputSchema).min(1).max(AGENT_IMPORT_MAX_BATCH),
+});
+export type AgentImportGroupsInput = z.infer<typeof AgentImportGroupsInput>;
