@@ -263,9 +263,7 @@ export function describeToolActivity(
   if (toolName === "create_child_routine") return `Scheduling routine: ${detail(record.name)}`;
   if (toolName === "remember") return "Saving a note to memory";
   if (toolName === "read_memory_archive")
-    return record.query
-      ? `Searching memory archive: ${detail(record.query)}`
-      : "Reading memory archive";
+    return record.query ? "Searching memory archive" : "Reading memory archive";
   if (toolName === "delete_shared_memory") return `Deleting shared memory: ${detail(record.path)}`;
   if (toolName === "suggest_team_learning") return "Suggesting a team learning";
   if (toolName === "web_search") return `Searching the web: ${detail(record.query)}`;

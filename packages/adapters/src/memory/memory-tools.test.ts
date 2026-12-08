@@ -398,11 +398,12 @@ describe("readMemoryArchiveEntries", () => {
     expect(result.content).toContain("## Shared archive\nOld shared rule.");
   });
 
-  it("filters entries by keywords and matches section headings", () => {
+  it("filters entries by keywords and preserves section headings", () => {
     const result = readMemoryArchiveEntries(
       [{ scope: "bot", content: botArchive }],
       "customs VF-2026-Q3",
     );
+    expect(result.content).toContain("## Q3 Customs");
     expect(result.content).toContain("Vega Freight Iberia");
     expect(result.content).not.toContain("Algeciras");
   });
@@ -413,13 +414,19 @@ describe("readMemoryArchiveEntries", () => {
     expect(result.note).toContain("without a query");
   });
 
-  it("truncates oversized archives and marks them truncated", () => {
+  it("truncates oversized archives from the tail, keeping headings and top-scoring matches", () => {
+    const multi = [
+      `Low match with alpha only. ${"z".repeat(80)}`,
+      "Best match with alpha beta gamma.",
+    ].join("\n");
     const result = readMemoryArchiveEntries(
-      [{ scope: "bot", content: "x".repeat(500) }],
-      undefined,
-      100,
+      [{ scope: "bot", content: multi }],
+      "alpha beta gamma delta",
+      90,
     );
     expect(result.truncated).toBe(true);
-    expect(Buffer.byteLength(result.content, "utf8")).toBeLessThanOrEqual(100);
+    expect(result.content).toContain("## Your archive");
+    expect(result.content).toContain("Best match with alpha beta gamma.");
+    expect(Buffer.byteLength(result.content, "utf8")).toBeLessThanOrEqual(90);
   });
 });

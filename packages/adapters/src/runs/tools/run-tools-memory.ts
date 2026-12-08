@@ -32,6 +32,7 @@ import {
 import { editMemory, readMemoryArchiveEntries } from "../../memory/memory-tools.js";
 import { MAX_RECALLED_MEMORIES } from "../../runtime/context/history-compaction.prompt.js";
 import { RememberInputSchema } from "../../tools/builtin-conversation.tool-definition.js";
+import { ReadMemoryArchiveInputSchema } from "../../tools/builtin-memory.tool-definition.js";
 import type { RunContext } from "../assembly/run-context.js";
 import { markReadOutsideContent } from "../assembly/run-context.js";
 import { notifyMemorySuggestion } from "../lifecycle/run-notifications.js";
@@ -224,7 +225,9 @@ export const memoryTools: ToolHandlers = {
   },
   async read_memory_archive(ctx, call) {
     const { deps, bot, context } = ctx;
-    const query = typeof call.args.query === "string" ? call.args.query.trim() : undefined;
+    const parsed = ReadMemoryArchiveInputSchema.safeParse(withoutBlankFields(call.args));
+    if (!parsed.success) return call.finish({ error: argsError(parsed.error) });
+    const query = parsed.data.query?.trim();
     const member = ctx.privateMemberUserId;
     const [memberArchive, botArchive, sharedArchive] = await Promise.all([
       member
@@ -236,16 +239,18 @@ export const memoryTools: ToolHandlers = {
       deps.memory.read({ scope: "bot", botId: bot.id, path: MEMORY_ARCHIVE_PATH }, context),
       deps.memory.read({ scope: "user", path: MEMORY_ARCHIVE_PATH }, context),
     ]);
+    // Redact complete documents before formatting/truncating so clipping cannot split a secret.
+    const redactDoc = (content: string) => redactSecrets(content, ctx.secrets);
     const result = readMemoryArchiveEntries(
       [
         ...(memberArchive.documents[0]
-          ? [{ scope: "member" as const, content: memberArchive.documents[0].content }]
+          ? [{ scope: "member" as const, content: redactDoc(memberArchive.documents[0].content) }]
           : []),
         ...(botArchive.documents[0]
-          ? [{ scope: "bot" as const, content: botArchive.documents[0].content }]
+          ? [{ scope: "bot" as const, content: redactDoc(botArchive.documents[0].content) }]
           : []),
         ...(sharedArchive.documents[0]
-          ? [{ scope: "user" as const, content: sharedArchive.documents[0].content }]
+          ? [{ scope: "user" as const, content: redactDoc(sharedArchive.documents[0].content) }]
           : []),
       ],
       query,

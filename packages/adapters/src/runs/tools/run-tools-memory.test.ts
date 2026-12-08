@@ -142,6 +142,36 @@ describe("reading the memory archive", () => {
     expect((result as { content: string }).content).toContain("Ended shared rule.");
     expect((result as { content: string }).content).not.toContain("secret-token-123");
   });
+
+  it("redacts secrets before truncating oversized archives and rejects oversized queries", async () => {
+    const secret = "SECRET-BOUNDARY-TOKEN-99999999";
+    const padded = `${"a".repeat(7975)}${secret}${"b".repeat(200)}`;
+    const memory = {
+      read: vi.fn(async ({ scope }: { scope: string }) => ({
+        documents: scope === "bot" ? [{ content: padded }] : [],
+      })),
+    };
+    const ctx = {
+      bot: { id: "bot-1" },
+      context: { spaceId: "space-1" },
+      deps: { memory },
+      secrets: [secret],
+    };
+    const truncated = (await memoryTools.read_memory_archive!(
+      ctx as never,
+      { args: {}, finish: (value: unknown) => value } as never,
+    )) as { content: string; truncated?: boolean };
+    expect(truncated.truncated).toBe(true);
+    expect(truncated.content).not.toContain("SECRET-BOUNDARY");
+
+    memory.read.mockClear();
+    const rejected = await memoryTools.read_memory_archive!(
+      ctx as never,
+      { args: { query: "x".repeat(501) }, finish: (value: unknown) => value } as never,
+    );
+    expect(rejected).toMatchObject({ error: expect.stringContaining("500") });
+    expect(memory.read).not.toHaveBeenCalled();
+  });
 });
 
 describe("remembering in another private memory document", () => {

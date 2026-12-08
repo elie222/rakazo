@@ -228,7 +228,7 @@ export function readMemoryArchiveEntries(
     const full = nonEmpty
       .map((doc) => `## ${ARCHIVE_SCOPE_LABELS[doc.scope]}\n${doc.content}`)
       .join("\n\n");
-    const clipped = truncateUtf8(full, maxBytes, "end");
+    const clipped = truncateUtf8(full, maxBytes, "start");
     return clipped === full
       ? { content: full, note: ARCHIVE_INACTIVE_NOTE }
       : {
@@ -237,7 +237,12 @@ export function readMemoryArchiveEntries(
           note: `${ARCHIVE_INACTIVE_NOTE} Results were truncated; pass a query to narrow them.`,
         };
   }
-  const scored: Array<{ scope: MemoryArchiveDocument["scope"]; entry: string; score: number }> = [];
+  const scored: Array<{
+    scope: MemoryArchiveDocument["scope"];
+    heading: string;
+    entry: string;
+    score: number;
+  }> = [];
   for (const doc of nonEmpty) {
     let heading = "";
     for (const rawLine of doc.content.replace(/\r\n/g, "\n").split("\n")) {
@@ -249,7 +254,7 @@ export function readMemoryArchiveEntries(
       }
       const haystack = `${heading}\n${line}`.toLowerCase();
       const score = tokens.filter((token) => haystack.includes(token)).length;
-      if (score > 0) scored.push({ scope: doc.scope, entry: line, score });
+      if (score > 0) scored.push({ scope: doc.scope, heading, entry: line, score });
     }
   }
   if (!scored.length) {
@@ -260,16 +265,25 @@ export function readMemoryArchiveEntries(
   }
   const exact = scored.filter((item) => item.score === tokens.length);
   const chosen = exact.length ? exact : scored.sort((a, b) => b.score - a.score);
-  const grouped = new Map<MemoryArchiveDocument["scope"], string[]>();
+  const grouped = new Map<MemoryArchiveDocument["scope"], Map<string, string[]>>();
   for (const item of chosen) {
-    const list = grouped.get(item.scope) ?? [];
+    const sections = grouped.get(item.scope) ?? new Map<string, string[]>();
+    const list = sections.get(item.heading) ?? [];
     list.push(item.entry);
-    grouped.set(item.scope, list);
+    sections.set(item.heading, list);
+    grouped.set(item.scope, sections);
   }
   const full = [...grouped.entries()]
-    .map(([scope, entries]) => `## ${ARCHIVE_SCOPE_LABELS[scope]}\n${entries.join("\n")}`)
+    .map(([scope, sections]) => {
+      const body = [...sections.entries()]
+        .map(([heading, entries]) =>
+          heading ? `${heading}\n${entries.join("\n")}` : entries.join("\n"),
+        )
+        .join("\n\n");
+      return `## ${ARCHIVE_SCOPE_LABELS[scope]}\n${body}`;
+    })
     .join("\n\n");
-  const clipped = truncateUtf8(full, maxBytes, "end");
+  const clipped = truncateUtf8(full, maxBytes, "start");
   return clipped === full
     ? { content: full, note: ARCHIVE_INACTIVE_NOTE }
     : {

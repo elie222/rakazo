@@ -266,6 +266,30 @@ describe("agent memory context", () => {
     await expect(
       loadAgentMemory(archivingNow, "bot-1", context, { today: "2026-03-20" }),
     ).resolves.toMatchObject({ hasArchive: true });
+
+    const archiveCommittedThenConflict = storeWith(
+      vi.fn(async ({ scope }: { scope: string }) =>
+        snapshot(
+          scope === "bot"
+            ? [
+                document(
+                  "mem",
+                  "MEMORY.md",
+                  "Pause sends. (saved 2026-03-01, ends 2026-03-10)\n",
+                  1,
+                  "2026-03-01T00:00:00.000Z",
+                ),
+              ]
+            : [],
+        ),
+      ),
+    );
+    vi.mocked(archiveCommittedThenConflict.commit)
+      .mockResolvedValueOnce({ revision: 1 } as never)
+      .mockRejectedValueOnce(new Error("revision conflict"));
+    await expect(
+      loadAgentMemory(archiveCommittedThenConflict, "bot-1", context, { today: "2026-03-20" }),
+    ).resolves.toMatchObject({ hasArchive: true });
   });
 });
 

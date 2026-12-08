@@ -5,6 +5,11 @@ import {
   HISTORY_SEARCH_KINDS,
   HISTORY_SEARCH_MAX_RESULTS,
 } from "@rakazo/contracts";
+import { z } from "zod";
+
+export const ReadMemoryArchiveInputSchema = z.object({
+  query: z.string().max(500).optional().describe("Optional keywords to filter archived entries."),
+});
 
 /** my_chats is offered only to runs historyMyChatsAllowed lets use it. */
 function searchHistoryTool(myChats: boolean): ConnectorTool {
@@ -211,16 +216,7 @@ export const memoryTools: ConnectorTool[] = [
     name: "read_memory_archive",
     description:
       "Read ended or archived memory entries (past arrangements, expired rules, old records) when the user asks about the past. Archived entries are no longer active; never treat them as current rules. Pass query to filter by keywords, or omit it to read the archive.",
-    inputSchema: {
-      type: "object",
-      properties: {
-        query: {
-          type: "string",
-          maxLength: 500,
-          description: "Optional keywords to filter archived entries.",
-        },
-      },
-    },
+    inputSchema: z.toJSONSchema(ReadMemoryArchiveInputSchema, { io: "input" }),
   },
   // Semantic-memory tools: exposed by selectMemoryTools() only when a
   // Space memory provider is configured (`remember` stays), and

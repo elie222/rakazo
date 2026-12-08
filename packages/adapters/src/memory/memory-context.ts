@@ -20,8 +20,11 @@ export async function loadAgentMemory(
   const stored = await readStoredMemory(memory, botId, context, memberUserId);
   const { today } = options;
   let archivedNow = false;
+  const markArchived = () => {
+    archivedNow = true;
+  };
   if (today) {
-    const results = await Promise.all([
+    await Promise.all([
       ...(memberUserId
         ? [
             bestEffort(
@@ -32,20 +35,27 @@ export async function loadAgentMemory(
                 stored.member,
                 today,
                 context,
+                markArchived,
               ),
             ),
           ]
         : []),
       bestEffort(
         "archive ended memory entries",
-        archiveEndedEntries(memory, { scope: "bot", botId }, stored.bot, today, context),
+        archiveEndedEntries(
+          memory,
+          { scope: "bot", botId },
+          stored.bot,
+          today,
+          context,
+          markArchived,
+        ),
       ),
       bestEffort(
         "archive ended shared memory entries",
-        archiveEndedEntries(memory, { scope: "user" }, stored.user, today, context),
+        archiveEndedEntries(memory, { scope: "user" }, stored.user, today, context, markArchived),
       ),
     ]);
-    archivedNow = results.some(Boolean);
   }
   const hasArchive =
     archivedNow ||
@@ -130,12 +140,13 @@ async function archiveEndedEntries(
   documents: StoredDocument[],
   today: string,
   context: AdapterContext,
-): Promise<boolean> {
+  onArchived?: () => void,
+): Promise<void> {
   const moves = documents
     .filter((document) => document.path !== MEMORY_ARCHIVE_PATH)
     .map((document) => ({ document, ...splitEndedEntries(document.content, today) }))
     .filter((move) => move.ended.length);
-  if (!moves.length) return false;
+  if (!moves.length) return;
   const archive = documents.find((document) => document.path === MEMORY_ARCHIVE_PATH);
   await memory.commit(
     {
@@ -146,6 +157,7 @@ async function archiveEndedEntries(
     },
     context,
   );
+  onArchived?.();
   for (const { document, current } of moves) {
     await memory.commit(
       {
@@ -157,5 +169,4 @@ async function archiveEndedEntries(
       context,
     );
   }
-  return true;
 }
