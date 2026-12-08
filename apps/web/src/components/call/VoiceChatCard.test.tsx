@@ -7,6 +7,12 @@ import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { VoiceChatCard } from "./VoiceChatCard";
 
+vi.mock("../../pages/shell/chat/message-cards", () => ({
+  ArtifactImage: ({ artifactId, name }: { artifactId: string; name: string }) => (
+    <img data-artifact-id={artifactId} alt={name} />
+  ),
+}));
+
 const marker = {
   id: "marker-1",
   role: "bot",
@@ -196,5 +202,43 @@ describe("VoiceChatCard", () => {
     vi.setSystemTime(new Date("2026-10-14T18:30:00Z"));
     renderCard(ringingGroup("answered"));
     expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("shows a picture a call turn carried, so an attachment-only turn is not blank", () => {
+    const withPicture: VoiceChatGroup = {
+      kind: "voiceChat",
+      key: "call:call-3",
+      callId: "call-3",
+      messages: [
+        { id: "bot-1", role: "bot", blocks: [{ kind: "text", text: "Here is the chart" }] },
+        {
+          id: "bot-2",
+          role: "bot",
+          blocks: [
+            { kind: "image", artifactId: "art-1", mimeType: "image/png", name: "chart.png" },
+          ],
+        },
+        marker,
+      ],
+      marker,
+    };
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    container = document.createElement("div");
+    document.body.append(container);
+    root = createRoot(container);
+    act(() =>
+      root?.render(<VoiceChatCard group={withPicture} artifactTarget={{ botId: "bot-1" }} />),
+    );
+    const card = container;
+
+    act(() => card.querySelector<HTMLButtonElement>("button")?.click());
+
+    const picture = card.querySelector<HTMLImageElement>('img[data-artifact-id="art-1"]');
+    expect(picture?.getAttribute("alt")).toBe("chart.png");
+    // The turn that carried only a picture still occupies a row in the transcript.
+    expect(card.querySelector('[data-message-id="bot-2"]')).not.toBeNull();
+    expect(card.querySelector('[data-message-id="bot-2"]')?.textContent).toContain(
+      "(image: chart.png)",
+    );
   });
 });

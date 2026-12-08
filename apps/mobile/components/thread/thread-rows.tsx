@@ -285,6 +285,8 @@ export function useThreadRows({
             selectedIds={selectedIds}
             onToggleSelection={rowActions.toggleSelection}
             onStartSelection={rowActions.startSelection}
+            artifactTarget={botId ? { botId } : groupId ? { groupId } : undefined}
+            onOpenImage={rowActions.previewImage}
           />
         </View>
       ) : (

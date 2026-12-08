@@ -349,6 +349,10 @@ export function speechFromBlocks(blocks: MessageBlock[]): string {
       if (block.kind === "card") {
         return block.lines.map((line) => `${line.k}: ${line.v}`).join(". ");
       }
+      // A picture or a file is content, not syntax. Naming it keeps a reply that carries only an
+      // attachment from reading as an empty turn, which the call cards would then drop entirely.
+      if (block.kind === "image") return `(image: ${block.name})`;
+      if (block.kind === "file") return `(file: ${block.name})`;
       return "";
     })
     .filter(Boolean)

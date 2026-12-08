@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import type { ReactNode } from "react";
-import { act } from "react";
+import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
@@ -67,6 +67,23 @@ vi.mock("../../lib/native/native", () => ({
 }));
 
 vi.mock("../native/native-symbol", () => ({ NativeSymbol: () => null }));
+
+vi.mock("../media/inline-image-attachment", () => ({
+  InlineImageAttachment: ({
+    artifactId,
+    name,
+    onOpen,
+  }: {
+    artifactId: string;
+    name: string;
+    onOpen: () => void;
+  }) =>
+    createElement("img", {
+      "data-artifact-id": artifactId,
+      alt: name,
+      onClick: onOpen,
+    }),
+}));
 
 import type { VoiceChatGroup } from "@rakazo/core";
 import type { MobileMessage } from "../../lib/api/mobile-types";
@@ -234,6 +251,53 @@ describe("VoiceChatCard", () => {
     });
     expect(started).toEqual(["m1", "m1"]);
     await act(async () => root.unmount());
+  });
+
+  it("shows a picture a call turn carried, and opens it when tapped", async () => {
+    (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+    const opened: string[] = [];
+    const group = {
+      kind: "voiceChat",
+      key: "call:1",
+      callId: "1",
+      messages: [
+        {
+          id: "m1",
+          role: "bot",
+          blocks: [
+            { kind: "image", artifactId: "art-1", mimeType: "image/png", name: "chart.png" },
+          ],
+        },
+      ],
+    } as unknown as VoiceChatGroup<MobileMessage>;
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    try {
+      await act(async () => {
+        root.render(
+          <VoiceChatCard
+            group={group}
+            artifactTarget={{ botId: "bot-1" }}
+            onOpenImage={(image) => opened.push(image.artifactId)}
+          />,
+        );
+      });
+      await act(async () => {
+        container.querySelector<HTMLElement>("button")?.click();
+      });
+      const picture = container.querySelector<HTMLImageElement>("img");
+      expect(picture?.getAttribute("data-artifact-id")).toBe("art-1");
+      expect(picture?.getAttribute("alt")).toBe("chart.png");
+      // No words, so the card still names what it shows rather than leaving an empty bubble.
+      expect(container.textContent).toContain("(image: chart.png)");
+      await act(async () => {
+        picture?.click();
+      });
+      expect(opened).toEqual(["art-1"]);
+    } finally {
+      await act(async () => root.unmount());
+    }
   });
 
   it("shows plain turns when not selecting", async () => {

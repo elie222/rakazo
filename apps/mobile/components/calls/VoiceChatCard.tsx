@@ -5,8 +5,10 @@ import { typeScale } from "@rakazo/ui-tokens";
 import { Fragment, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import type { MobileMessage } from "../../lib/api/mobile-types";
+import type { MobileArtifactTarget } from "../../lib/artifacts/artifact-open";
 import { canSelectMessage } from "../../lib/messages/message-selection";
 import { native, useMobileTokens } from "../../lib/native/native";
+import { InlineImageAttachment } from "../media/inline-image-attachment";
 import { NativeSymbol } from "../native/native-symbol";
 
 function clock(seconds: number): string {
@@ -19,6 +21,8 @@ export function VoiceChatCard({
   selectedIds = null,
   onToggleSelection,
   onStartSelection,
+  artifactTarget,
+  onOpenImage,
 }: {
   group: VoiceChatGroup<MobileMessage>;
   /** The messages chosen to copy together; null while not choosing. */
@@ -26,6 +30,10 @@ export function VoiceChatCard({
   onToggleSelection?: (message: MobileMessage) => void;
   /** Long-pressing a turn starts choosing, as a message's menu does elsewhere. */
   onStartSelection?: (message: MobileMessage) => void;
+  /** Where an attachment in the transcript is fetched from; absent leaves it undescribed. */
+  artifactTarget?: MobileArtifactTarget;
+  /** Opens a picture a turn carried, so a transcript shows it rather than only naming it. */
+  onOpenImage?: (image: { artifactId: string; name: string; mimeType: string }) => void;
 }) {
   const { t } = useLingui();
   const tokens = useMobileTokens();
@@ -75,20 +83,54 @@ export function VoiceChatCard({
             // The marker is the card's summary line, never a transcript turn.
             if (message === group.marker) return null;
             const text = speechFromBlocks(message.blocks).trim();
-            if (!text) return null;
-            const turn =
-              message.role === "user" ? (
-                <Text style={[styles.user, { color: tokens.mutedForeground }]}>{text}</Text>
-              ) : (
-                <Text
-                  style={[
-                    styles.bot,
-                    { backgroundColor: native.fillPressed, color: tokens.foreground },
-                  ]}
-                >
-                  {text}
-                </Text>
-              );
+            // A call turn can carry a picture with no words: it is still part of the call.
+            const images = message.blocks.flatMap((block) =>
+              block.kind === "image"
+                ? [{ artifactId: block.artifactId, name: block.name, mimeType: block.mimeType }]
+                : [],
+            );
+            if (!text && images.length === 0) return null;
+            const bubble = text ? (
+              <Text
+                style={
+                  message.role === "user"
+                    ? [styles.user, { color: tokens.mutedForeground }]
+                    : [
+                        styles.bot,
+                        { backgroundColor: native.fillPressed, color: tokens.foreground },
+                      ]
+                }
+              >
+                {text}
+              </Text>
+            ) : null;
+            const pictures = artifactTarget ? (
+              <View style={styles.pictures}>
+                {images.map((image) => (
+                  <InlineImageAttachment
+                    key={image.artifactId}
+                    threadTarget={artifactTarget}
+                    artifactId={image.artifactId}
+                    name={image.name}
+                    mimeType={image.mimeType}
+                    labelColor={tokens.foreground}
+                    onOpen={() =>
+                      onOpenImage?.({
+                        artifactId: image.artifactId,
+                        name: image.name,
+                        mimeType: image.mimeType,
+                      })
+                    }
+                  />
+                ))}
+              </View>
+            ) : null;
+            const turn = (
+              <View style={styles.turn}>
+                {bubble}
+                {pictures}
+              </View>
+            );
             if (!selectedIds && onStartSelection && canSelectMessage(message)) {
               return (
                 <Pressable
@@ -112,7 +154,7 @@ export function VoiceChatCard({
               <Pressable
                 key={message.id}
                 accessibilityRole="checkbox"
-                accessibilityLabel={text}
+                accessibilityLabel={text || (images[0]?.name ?? t`Attachment`)}
                 accessibilityState={{ checked: selected }}
                 onPress={() => onToggleSelection(message)}
                 style={styles.choosable}
@@ -164,6 +206,8 @@ const styles = StyleSheet.create({
     writingDirection: "auto",
   },
   transcript: { paddingHorizontal: 12, paddingBottom: 12, gap: 6 },
+  turn: { gap: 6 },
+  pictures: { alignSelf: "flex-start", gap: 6 },
   choosable: { flexDirection: "row", alignItems: "center", gap: 8 },
   choosableTurn: { flex: 1 },
   user: {

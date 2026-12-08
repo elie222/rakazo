@@ -164,6 +164,35 @@ describe("speakable", () => {
       speechFromBlocks([{ kind: "progress", text: "Searching the web: weather", activity: true }]),
     ).toBe("");
   });
+
+  it("names an attachment, so a reply that is only a picture is never an empty turn", () => {
+    expect(
+      speechFromBlocks([
+        { kind: "image", artifactId: "art-1", mimeType: "image/png", name: "chart.png" },
+      ]),
+    ).toBe("(image: chart.png)");
+    expect(
+      speechFromBlocks([
+        {
+          kind: "file",
+          artifactId: "art-2",
+          mimeType: "application/pdf",
+          name: "report.pdf",
+          size: 2048,
+        },
+      ]),
+    ).toBe("(file: report.pdf)");
+  });
+
+  it("keeps the caption a bot wrote around a picture", () => {
+    expect(
+      speechFromBlocks([
+        { kind: "text", text: "Here it is:" },
+        { kind: "image", artifactId: "art-1", mimeType: "image/png", name: "chart.png" },
+        { kind: "text", text: "The spike is at 3pm." },
+      ]),
+    ).toBe("Here it is:\n(image: chart.png)\nThe spike is at 3pm.");
+  });
 });
 
 describe("toUtterances", () => {

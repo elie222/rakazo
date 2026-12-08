@@ -10,16 +10,21 @@ import {
 import { Button, buttonVariants, Collapsible, CollapsibleContent, cn } from "@rakazo/ui-web";
 import { ChevronDown, Phone, PhoneIncoming, PhoneMissed } from "lucide-react";
 import { useMemo, useState } from "react";
+import type { ArtifactTarget } from "../../lib/pages/artifact-open";
+import { ArtifactImage } from "../../pages/shell/chat/message-cards";
 import { BuiCard } from "../ai/primitives";
 
 export function VoiceChatCard({
   group,
   revealMessageId,
   onCallBack,
+  artifactTarget,
 }: {
   group: VoiceChatGroup;
   revealMessageId?: string;
   onCallBack?: () => void;
+  /** Where a picture in the transcript is fetched from; absent leaves only its mention. */
+  artifactTarget?: ArtifactTarget;
 }) {
   const { t } = useLingui();
   const [open, setOpen] = useState(false);
@@ -67,7 +72,7 @@ export function VoiceChatCard({
   // The opening was spoken, not posted: show it as the call's first bot turn.
   const transcript = [
     ...(request && !missed && !ringing && request.opening
-      ? [{ id: `${group.key}:opening`, role: "bot", text: request.opening }]
+      ? [{ id: `${group.key}:opening`, role: "bot", text: request.opening, pictures: [] }]
       : []),
     ...group.messages.map((message) => ({
       id: message.id,
@@ -77,9 +82,16 @@ export function VoiceChatCard({
         message === group.marker || callRequestBlock(message.blocks)
           ? ""
           : speechFromBlocks(message.blocks).trim(),
+      // A turn can carry a picture with no words, and the call is still part of the transcript.
+      pictures:
+        message === group.marker
+          ? []
+          : message.blocks.flatMap((block) =>
+              block.kind === "image" ? [{ artifactId: block.artifactId, name: block.name }] : [],
+            ),
     })),
   ];
-  const expandable = transcript.some((line) => line.text);
+  const expandable = transcript.some((line) => line.text || line.pictures.length > 0);
   const Icon = !request ? Phone : missed ? PhoneMissed : PhoneIncoming;
   return (
     <BuiCard
@@ -142,22 +154,48 @@ export function VoiceChatCard({
         <CollapsibleContent className="flex flex-col">
           <div className="space-y-1.5 px-3 pb-3 text-body">
             {transcript.map((line) => {
+              const pictures =
+                artifactTarget && line.pictures.length > 0 ? (
+                  <div
+                    className={cn(
+                      "flex flex-wrap gap-1",
+                      line.role === "user" ? "justify-end" : "justify-start",
+                    )}
+                  >
+                    {line.pictures.map((picture) => (
+                      <ArtifactImage
+                        key={picture.artifactId}
+                        target={artifactTarget}
+                        artifactId={picture.artifactId}
+                        name={picture.name}
+                      />
+                    ))}
+                  </div>
+                ) : null;
               if (!line.text) {
-                return <span key={line.id} data-message-id={line.id} className="sr-only" />;
+                if (!pictures) {
+                  return <span key={line.id} data-message-id={line.id} className="sr-only" />;
+                }
+                return (
+                  <div key={line.id} data-message-id={line.id}>
+                    {pictures}
+                  </div>
+                );
               }
               return (
-                <p
-                  key={line.id}
-                  data-message-id={line.id}
-                  dir="auto"
-                  className={cn(
-                    line.role === "user"
-                      ? "text-end text-muted-foreground"
-                      : "rounded-md bg-muted/60 px-3 py-2 text-foreground",
-                  )}
-                >
-                  {line.text}
-                </p>
+                <div key={line.id} data-message-id={line.id} className="flex flex-col gap-1">
+                  {pictures}
+                  <p
+                    dir="auto"
+                    className={cn(
+                      line.role === "user"
+                        ? "text-end text-muted-foreground"
+                        : "rounded-md bg-muted/60 px-3 py-2 text-foreground",
+                    )}
+                  >
+                    {line.text}
+                  </p>
+                </div>
               );
             })}
           </div>

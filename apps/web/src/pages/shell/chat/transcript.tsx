@@ -722,6 +722,7 @@ export const Transcript = memo(function Transcript({
                     group={item}
                     revealMessageId={scrollRequest?.messageId}
                     onCallBack={onCallBack}
+                    artifactTarget={artifactTarget}
                   />
                 </div>
               );
