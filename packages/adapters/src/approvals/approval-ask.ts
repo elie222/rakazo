@@ -382,7 +382,7 @@ function formatApprovalDetail(
       toolName === "attach_file" && args.screenshot === true
         ? ["name", "description"]
         : SITE_SENDING_TOOLS.has(toolName)
-          ? ["url", "method", "body"]
+          ? ["url", "method", "headers", "body"]
           : undefined,
     );
   const value = batch ? args[batch.items] : undefined;
@@ -400,7 +400,12 @@ function formatApprovalDetail(
       const entry = item && typeof item === "object" ? (item as Record<string, unknown>) : {};
       const action = entry[batch.action];
       const raw = typeof action === "string" ? action.trim() : "";
-      const entryArgs = objectArguments(entry[batch.arguments]);
+      // Arguments the card cannot parse may still be read by the provider, so they show as written.
+      const unparsed = unparsedArguments(item, batch);
+      const entryArgs =
+        unparsed === undefined
+          ? objectArguments(entry[batch.arguments])
+          : { "arguments (unreadable)": redactWritten(unparsed, secrets) };
       // The raw entry, as sent: arguments that cannot be shown all read as none.
       const key = JSON.stringify(item) ?? "";
       const previous = entries.at(-1);
@@ -531,6 +536,39 @@ function objectArguments(value: unknown): Record<string, unknown> {
   return parsed && typeof parsed === "object" && !Array.isArray(parsed)
     ? (parsed as Record<string, unknown>)
     : {};
+}
+
+/**
+ * A batch entry, or its arguments, when present but not an object even after parsing: what the
+ * provider makes of it is unknown, so the card shows it as written. Undefined when readable or
+ * empty.
+ */
+function unparsedArguments(item: unknown, batch: ToolBatch): unknown {
+  if (item == null) return undefined;
+  if (typeof item !== "object" || Array.isArray(item)) return item;
+  const value = (item as Record<string, unknown>)[batch.arguments];
+  if (value == null || (typeof value === "string" && !value.trim())) return undefined;
+  if (Array.isArray(value)) return value.length ? value : undefined;
+  if (typeof value === "object") return undefined;
+  if (typeof value === "string") {
+    try {
+      const parsed: unknown = JSON.parse(value);
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) return undefined;
+    } catch {
+      // Not JSON: shown as written.
+    }
+  }
+  return value;
+}
+
+/** Unparsed text can hold a secret as written or escaped the way JSON writes it. */
+function redactWritten(value: unknown, secrets: string[]): string {
+  const forms = secrets.flatMap((secret) => {
+    const escaped = JSON.stringify(secret).slice(1, -1);
+    return [secret, escaped, escaped.replaceAll("/", "\\/")];
+  });
+  const text = typeof value === "string" ? value : (JSON.stringify(value) ?? "");
+  return redactSecrets(text, [...new Set(forms)]);
 }
 
 function pickScopeLabel(args: Record<string, unknown>): string | undefined {
