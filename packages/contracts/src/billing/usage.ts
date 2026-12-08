@@ -165,15 +165,6 @@ export function planWindowRemainingPercent(window: Pick<PlanLimitWindow, "usedPe
 }
 
 /**
- * Remaining percentage of one subscription's tightest allowance window, or null when no
- * trustworthy window is available.
- */
-export function planRemainingPercent(plan: Pick<PlanLimits, "windows">): number | null {
-  if (!plan.windows.length) return null;
-  return Math.min(...plan.windows.map((window) => planWindowRemainingPercent(window)));
-}
-
-/**
  * How used the subscription with the most room is. Each one is only as open as its fullest
  * allowance, so a nearly spent session on one plan does not read as the member being out.
  */

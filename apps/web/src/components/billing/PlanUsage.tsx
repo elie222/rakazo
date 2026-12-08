@@ -1,18 +1,25 @@
-import { useLingui } from "@lingui/react/macro";
-import type { PlanLimitWindow } from "@rakazo/contracts";
-import { modelCreditsUsd, planUsagePercent } from "@rakazo/contracts";
-import { formatTimeUntil } from "@rakazo/core";
-import { Progress } from "@rakazo/ui-web";
-import { useQuery } from "@tanstack/react-query";
-import { useSpaceQueries } from "../../lib/query/query";
+import { Trans, useLingui } from "@lingui/react/macro";
+import type { PlanLimits, PlanLimitWindow } from "@rakazo/contracts";
+import { modelCreditsUsd, planUsagePercent, planWindowRemainingPercent } from "@rakazo/contracts";
+import { formatFutureTimeUntil } from "@rakazo/core";
+import { writeSaved } from "@rakazo/core/query";
+import { Button, Progress } from "@rakazo/ui-web";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { RefreshCw } from "lucide-react";
+import { useSave, useSpaceQueries } from "../../lib/query/query";
 import { SettingsGroup } from "../settings/SettingsRows";
 import { useBilling } from "./SubscriptionGate";
+
+const PLAN_LIMITS_INPUT = { includeUnavailable: true } as const;
 
 /** Shared by the account menu and Settings > Usage; the server caches provider reads. */
 export function usePlanUsage() {
   const queries = useSpaceQueries();
   const { status } = useBilling();
-  const { data } = useQuery({ ...queries.usage.limits.queryOptions(), staleTime: 60_000 });
+  const { data } = useQuery({
+    ...queries.usage.limits.queryOptions({ input: PLAN_LIMITS_INPUT }),
+    staleTime: 60_000,
+  });
   const plans = data ?? [];
   return { plans, creditsUsd: modelCreditsUsd(status), media: status?.media };
 }
@@ -29,7 +36,7 @@ export function useUsageHint(): string | null {
   const { plans, creditsUsd } = usePlanUsage();
   const usd = useFormatUsd();
   const used = planUsagePercent(plans);
-  if (used !== null) return t`${Math.round(used)}% used`;
+  if (used !== null) return t`${Math.round(Math.max(0, 100 - used))}% left`;
   if (creditsUsd !== null) return t`${usd(creditsUsd)} left`;
   return null;
 }
@@ -37,18 +44,25 @@ export function useUsageHint(): string | null {
 function WindowUsage({ window }: { window: PlanLimitWindow }) {
   const { t, i18n } = useLingui();
   const label = { session: t`Session`, week: t`Weekly`, month: t`Monthly` }[window.period];
-  const used = Math.round(window.usedPercent);
-  const reset = formatTimeUntil(window.resetsAt, i18n.locale);
+  const remaining = Math.round(planWindowRemainingPercent(window));
+  const low = remaining <= 10;
+  const reset = formatFutureTimeUntil(window.resetsAt, i18n.locale);
   return (
     <div className="min-w-0">
       <div className="flex items-baseline justify-between gap-2 text-body-sm">
         <span className="truncate text-muted-foreground">{label}</span>
-        <span className="tabular-nums text-foreground">{used}%</span>
+        <span className={low ? "tabular-nums text-warning" : "tabular-nums text-foreground"}>
+          {t`${remaining}% left`}
+        </span>
       </div>
       <Progress
-        value={used}
+        value={remaining}
         aria-label={label}
-        className="mt-1.5 [&_[data-slot=progress-indicator]]:bg-link"
+        className={
+          low
+            ? "mt-1.5 [&_[data-slot=progress-indicator]]:bg-warning"
+            : "mt-1.5 [&_[data-slot=progress-indicator]]:bg-link"
+        }
       />
       {reset ? (
         <p className="mt-1.5 truncate text-label text-muted-foreground">{t`Resets in ${reset}`}</p>
@@ -57,33 +71,79 @@ function WindowUsage({ window }: { window: PlanLimitWindow }) {
   );
 }
 
-/** Each subscription's allowances and the credit balance; the caller frames them. */
-export function PlanUsageRows() {
+function PlanLimitsCard({ plan }: { plan: PlanLimits }) {
   const { t } = useLingui();
-  const { plans, creditsUsd, media } = usePlanUsage();
-  const readablePlans = plans.filter((plan) => plan.windows.length > 0);
-  const usd = useFormatUsd();
+  const queries = useSpaceQueries();
+  const queryClient = useQueryClient();
+  const refresh = useSave({
+    failed: t`Could not refresh allowance`,
+    save: async (_input: undefined, rpc) => {
+      const next = await rpc.usage.limits({
+        refresh: true,
+        credentialId: plan.credentialId,
+        ...PLAN_LIMITS_INPUT,
+      });
+      await writeSaved(
+        queryClient,
+        queries.usage.limits.queryKey({ input: PLAN_LIMITS_INPUT }),
+        () => next,
+      );
+    },
+  });
   return (
-    <div className="divide-y divide-border">
-      {readablePlans.map((plan) => (
-        <div key={plan.credentialId} data-testid="plan-limits" className="px-4 py-3">
-          <div className="mb-2.5 flex items-baseline justify-between gap-3">
-            <span className="text-body font-medium text-foreground">{plan.name}</span>
-            {plan.label !== plan.name ? (
-              <span className="min-w-0 truncate text-body-sm text-muted-foreground">
-                {plan.label}
-              </span>
-            ) : null}
-          </div>
+    <div data-testid="plan-limits" className="px-4 py-3">
+      <div className="mb-2.5 flex items-center justify-between gap-3">
+        <div className="flex min-w-0 items-baseline gap-2">
+          <span className="text-body font-medium text-foreground">{plan.name}</span>
+          {plan.label !== plan.name ? (
+            <span className="min-w-0 truncate text-body-sm text-muted-foreground">
+              {plan.label}
+            </span>
+          ) : null}
+        </div>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          className="-me-1.5 shrink-0 text-muted-foreground"
+          aria-label={t`Refresh ${plan.name} allowance`}
+          disabled={refresh.pending}
+          onClick={() => refresh.run(undefined)}
+        >
+          <RefreshCw className={refresh.pending ? "animate-spin" : undefined} />
+        </Button>
+      </div>
+      {plan.windows.length ? (
+        <>
           <div className="grid grid-cols-2 gap-x-5 gap-y-3">
             {plan.windows.map((window) => (
               <WindowUsage key={window.period} window={window} />
             ))}
           </div>
           {plan.status === "stale" ? (
-            <p className="mt-2.5 text-label text-muted-foreground">{t`Showing last reading`}</p>
+            <p className="mt-2.5 text-label text-muted-foreground" data-testid="plan-limits-stale">
+              <Trans>Showing last reading</Trans>
+            </p>
           ) : null}
-        </div>
+        </>
+      ) : (
+        <p className="text-body-sm text-muted-foreground" data-testid="plan-limits-unavailable">
+          <Trans>Allowance unavailable right now.</Trans>
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** Each subscription's allowances and the credit balance; the caller frames them. */
+export function PlanUsageRows() {
+  const { t } = useLingui();
+  const { plans, creditsUsd, media } = usePlanUsage();
+  const usd = useFormatUsd();
+  return (
+    <div className="divide-y divide-border">
+      {plans.map((plan) => (
+        <PlanLimitsCard key={plan.credentialId} plan={plan} />
       ))}
       {creditsUsd !== null ? (
         <div
@@ -112,8 +172,7 @@ export function PlanUsageRows() {
 /** Settings > Usage; renders nothing for a member with no subscription or credits. */
 export function PlanUsage() {
   const { plans, creditsUsd, media } = usePlanUsage();
-  const hasReadablePlans = plans.some((plan) => plan.windows.length > 0);
-  if (!hasReadablePlans && creditsUsd === null && !media) return null;
+  if (!plans.length && creditsUsd === null && !media) return null;
   return (
     <SettingsGroup className="mb-3">
       <PlanUsageRows />

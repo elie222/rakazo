@@ -1,12 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { BillingStatus } from "./billing.js";
 import { modelCreditsUsd } from "./billing.js";
-import {
-  PlanLimitsSchema,
-  planRemainingPercent,
-  planUsagePercent,
-  planWindowRemainingPercent,
-} from "./usage.js";
+import { PlanLimitsSchema, planUsagePercent, planWindowRemainingPercent } from "./usage.js";
 
 describe("modelCreditsUsd", () => {
   const status = (overrides: Partial<BillingStatus>) => overrides as BillingStatus;
@@ -69,18 +64,10 @@ describe("planUsagePercent", () => {
 });
 
 describe("remaining allowance helpers and schema", () => {
-  it("computes remaining percentages and tightest window", () => {
+  it("computes remaining percentages clamped to 0..100", () => {
     expect(planWindowRemainingPercent({ usedPercent: 42 })).toBe(58);
     expect(planWindowRemainingPercent({ usedPercent: 100 })).toBe(0);
-    expect(
-      planRemainingPercent({
-        windows: [
-          { period: "session", usedPercent: 25, resetsAt: null },
-          { period: "week", usedPercent: 64, resetsAt: null },
-        ],
-      }),
-    ).toBe(36);
-    expect(planRemainingPercent({ windows: [] })).toBeNull();
+    expect(planWindowRemainingPercent({ usedPercent: 0 })).toBe(100);
   });
 
   it("requires at least one window unless status is unavailable", () => {

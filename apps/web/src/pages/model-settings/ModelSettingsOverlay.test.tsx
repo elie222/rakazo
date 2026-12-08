@@ -1,7 +1,6 @@
 // @vitest-environment jsdom
 
 import { i18n } from "@lingui/core";
-import type { PlanLimits } from "@rakazo/contracts";
 import { deferred, flush } from "@rakazo/core/test-async";
 import type * as UiWeb from "@rakazo/ui-web";
 import { toast } from "@rakazo/ui-web";
@@ -41,13 +40,12 @@ const models = vi.hoisted(() => ({
 }));
 
 const autoReview = vi.hoisted(() => ({ get: vi.fn() }));
-const usage = vi.hoisted(() => ({ limits: vi.fn(async (): Promise<PlanLimits[]> => []) }));
 
 vi.mock("../../lib/query/rpc", () => {
   const rpc = {
     models,
     autoReview,
-    usage,
+    usage: { limits: vi.fn(async () => []) },
     bots: { list: vi.fn(async () => []), update: vi.fn() },
     me: vi.fn(),
     spaceSettings: { overrides: vi.fn(async () => []) },
@@ -2088,126 +2086,6 @@ it("shows localized errorText guidance instead of raw error.message when saving 
 
     expect(vi.mocked(toast.error)).toHaveBeenCalledWith("Could not reach the server");
   } finally {
-    await view.unmount();
-  }
-});
-
-it("shows remaining subscription allowance on eligible provider rows and refreshes on the provider page", async () => {
-  const resetsAt = new Date(Date.now() + 2 * 60 * 60_000 + 30 * 60_000).toISOString();
-  const codexCredential = {
-    id: "cred-codex",
-    provider: "openai-codex",
-    label: "work@example.com",
-    hasKey: true,
-    isDefault: true,
-    authKind: "oauth" as const,
-  };
-  models.credentials.mockResolvedValue([codexCredential, deepseekCredential]);
-  usage.limits
-    .mockResolvedValueOnce([
-      {
-        credentialId: codexCredential.id,
-        name: "ChatGPT",
-        label: "work@example.com",
-        status: "ok" as const,
-        fetchedAt: new Date().toISOString(),
-        windows: [
-          { period: "session" as const, usedPercent: 25, resetsAt },
-          { period: "week" as const, usedPercent: 64, resetsAt: null },
-        ],
-      },
-    ])
-    .mockResolvedValueOnce([
-      {
-        credentialId: codexCredential.id,
-        name: "ChatGPT",
-        label: "work@example.com",
-        status: "stale" as const,
-        fetchedAt: new Date().toISOString(),
-        windows: [{ period: "session" as const, usedPercent: 40, resetsAt }],
-      },
-    ]);
-
-  const view = await renderSettings();
-  try {
-    const codexRow = await vi.waitFor(() => {
-      const row = view.container.querySelector(
-        `[data-testid="model-provider-${codexCredential.id}"]`,
-      );
-      expect(row?.textContent).toContain("36% left");
-      return row!;
-    });
-    const deepseekRow = view.container.querySelector(
-      `[data-testid="model-provider-${deepseekCredential.id}"]`,
-    );
-    expect(deepseekRow?.querySelector('[data-testid="provider-row-allowance"]')).toBeNull();
-
-    await click(codexRow.querySelector("button"));
-    const section = await vi.waitFor(() => {
-      const el = view.container.querySelector('[data-testid="subscription-allowance"]');
-      expect(el).not.toBeNull();
-      return el!;
-    });
-    expect(section.textContent).toContain("75% left");
-    expect(section.textContent).toContain("36% left");
-    expect(section.textContent).toContain("Resets in");
-
-    await click(section.querySelector('button[aria-label="Refresh allowance"]'));
-    await vi.waitFor(() => {
-      expect(usage.limits).toHaveBeenCalledWith({
-        refresh: true,
-        credentialId: codexCredential.id,
-        includeUnavailable: true,
-      });
-      expect(section.textContent).toContain("60% left");
-      expect(section.querySelector('[data-testid="subscription-allowance-stale"]')).not.toBeNull();
-    });
-  } finally {
-    usage.limits.mockResolvedValue([]);
-    await view.unmount();
-  }
-});
-
-it("shows unavailable state on the provider page without fabricating percentages", async () => {
-  const claudeCredential = {
-    id: "cred-claude",
-    provider: "anthropic",
-    label: "me@example.com",
-    hasKey: true,
-    isDefault: true,
-    authKind: "oauth" as const,
-  };
-  models.credentials.mockResolvedValue([claudeCredential]);
-  usage.limits.mockResolvedValueOnce([
-    {
-      credentialId: claudeCredential.id,
-      name: "Claude",
-      label: "me@example.com",
-      status: "unavailable" as const,
-      fetchedAt: null,
-      windows: [],
-    },
-  ]);
-
-  const view = await renderSettings();
-  try {
-    const row = await vi.waitFor(() => {
-      const el = view.container.querySelector(
-        `[data-testid="model-provider-${claudeCredential.id}"]`,
-      );
-      expect(el).not.toBeNull();
-      return el!;
-    });
-    expect(row.querySelector('[data-testid="provider-row-allowance"]')).toBeNull();
-    await click(row.querySelector("button"));
-    const unavailable = await vi.waitFor(() => {
-      const el = view.container.querySelector('[data-testid="subscription-allowance-unavailable"]');
-      expect(el).not.toBeNull();
-      return el!;
-    });
-    expect(unavailable.textContent).toContain("Allowance unavailable right now.");
-  } finally {
-    usage.limits.mockResolvedValue([]);
     await view.unmount();
   }
 });

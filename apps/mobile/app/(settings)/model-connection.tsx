@@ -44,7 +44,6 @@ import { CompatibleEndpointForm } from "../../components/models/compatible-endpo
 import { ConnectionModelList } from "../../components/models/connection-model-list";
 import { DisclosureRow } from "../../components/models/model-connection-fields";
 import { createModelsStyles } from "../../components/models/model-connection-styles";
-import { SubscriptionAllowanceGroup } from "../../components/models/subscription-allowance-group";
 import { NativeActionButton } from "../../components/native/native-action-button";
 import { NativeSymbol } from "../../components/native/native-symbol";
 import {
@@ -64,7 +63,6 @@ import { useConfirmModelDisconnect } from "../../lib/models/model-disconnect";
 import { analyticsClient } from "../../lib/native/analytics-surface";
 import { native, useThemedStyles } from "../../lib/native/native";
 import { useScreenHeader } from "../../lib/navigation/screen-header";
-import { accountRpcQuery, queryClient } from "../../lib/query/query";
 import { ACCOUNT_SETTINGS, settingsRpc } from "../../lib/query/settings-target";
 
 type ModelSelection = {
@@ -220,9 +218,6 @@ export default function ModelConnection() {
   function adoptSavedCredential(saved: MobileModelCredential) {
     ++loadGeneration.current;
     setCredentials((current) => [...current.filter((entry) => entry.id !== saved.id), saved]);
-    void queryClient.invalidateQueries({
-      queryKey: accountRpcQuery("usage/limits", { includeUnavailable: true }).queryKey,
-    });
   }
 
   const modelsForProvider = catalog.filter((entry) => entry.provider === provider);
@@ -830,11 +825,6 @@ export default function ModelConnection() {
       />
     </View>
   ) : null;
-  const allowanceSection =
-    credential && !credential.reconnectRequired ? (
-      <SubscriptionAllowanceGroup credentialId={credential.id} />
-    ) : null;
-
   const modelList = credential ? (
     <ConnectionModelList
       models={connectionModels(credential, catalog)}
@@ -886,7 +876,6 @@ export default function ModelConnection() {
               {provider === me?.hostCredentialProvider ? serverCredentialsNote : null}
               {catalogConnectionControls}
               {feedbackAnchor === "connection" ? feedback : null}
-              {allowanceSection}
               {modelList}
               {disconnectButton}
             </>
