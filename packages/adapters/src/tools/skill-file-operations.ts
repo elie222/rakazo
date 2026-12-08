@@ -119,7 +119,8 @@ export function replaceInText(
     const encoder = new TextEncoder();
     const bytes =
       encoder.encode(text).byteLength +
-      (parts.length - 1) * (encoder.encode(newString).byteLength - encoder.encode(oldString).byteLength);
+      (parts.length - 1) *
+        (encoder.encode(newString).byteLength - encoder.encode(oldString).byteLength);
     if (bytes > MAX_SKILL_FILE_BYTES) return "x".repeat(MAX_SKILL_FILE_BYTES + 1);
     return parts.join(newString);
   }
