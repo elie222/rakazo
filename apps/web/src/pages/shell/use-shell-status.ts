@@ -1,5 +1,6 @@
 import type { AgentSkillCatalogEntry, VoiceStatus } from "@rakazo/contracts";
 import type { BotChatConnection } from "@rakazo/core/messaging-providers";
+import { chatConnections as chatConnectionsFrom } from "@rakazo/core/messaging-providers";
 import { useQuery } from "@tanstack/react-query";
 import { useCallback, useMemo } from "react";
 import type { SpaceQueries } from "../../lib/query/query";
@@ -24,12 +25,8 @@ export function useShellStatus(queries: SpaceQueries, signedIn: boolean) {
     enabled: signedIn && Boolean(messagingStatus?.enabled),
   }).data?.installations;
   const chatConnections = useMemo<BotChatConnection[]>(
-    () => [
-      ...(messagingStatus?.identities ?? []),
-      ...(installations ?? []),
-      ...(messagingStatus?.channelBots ?? []),
-    ],
-    [messagingStatus?.identities, messagingStatus?.channelBots, installations],
+    () => chatConnectionsFrom(messagingStatus, installations),
+    [messagingStatus, installations],
   );
   const voiceStatus: VoiceStatus | null =
     useQuery(queries.voice.status.queryOptions()).data ?? null;

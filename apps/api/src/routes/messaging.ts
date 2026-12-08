@@ -98,12 +98,18 @@ export function messagingRoutes(ctx: RouterContext) {
           select: { botId: true, provider: true },
           distinct: ["botId", "provider"],
         });
+        // Workspace installations replace the server-wide setup of their chat app.
+        const workspaceProvider = deps.messagingInstallations?.provider.provider;
         const channelBots = [
           ...(ownsChannelBot
-            ? providers.filter(channelBot.carries).map((provider) => ({
-                botId: channelBot.botId,
-                provider,
-              }))
+            ? providers
+                .filter(
+                  (provider) => provider !== workspaceProvider && channelBot.carries(provider),
+                )
+                .map((provider) => ({
+                  botId: channelBot.botId,
+                  provider,
+                }))
             : []),
           ...rooms.filter(
             (room) =>
@@ -144,6 +150,7 @@ export function messagingRoutes(ctx: RouterContext) {
             ),
           }),
           ...(channelBots.length > 0 && { channelBots }),
+          ...(workspaceProvider && { workspaceProviders: [workspaceProvider] }),
         };
       }),
       link: {

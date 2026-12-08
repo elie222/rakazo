@@ -62,14 +62,6 @@ export function draftWebTriggers(
   return routineWithDraftTriggers(source ?? NO_WEB_TRIGGERS, draft);
 }
 
-/**
- * Whether the draft can take a chat app. A condition saved for a chat app, such as its senders,
- * goes only once its removal is saved, so it never carries over to another app's messages.
- */
-export function draftCanAddChatApp(source: Routine | null, draft: MobileRoutineDraft): boolean {
-  return !draftWebTriggers(source, draft).messageProvider && !source?.eventFilters.chat;
-}
-
 /** Whether something outside starts the routine the draft would save. */
 export function routineDraftEventTriggered(
   draft: MobileRoutineDraft,
@@ -206,10 +198,16 @@ export function routineSaveRequest(
               messageProvider: kept.messageProvider,
               watch: kept.watch,
               inChat: kept.inChat,
-              // A copy starts on the same events as its original, so it keeps what narrows them.
+              // A copy starts on the same events as its original, so it keeps what narrows them,
+              // except a chat condition when it now starts from another app.
               eventFilters: filtersForActiveTriggers(
                 kept.eventFilters,
-                routineEventTriggers({ ...kept, emailSenders: draft.emailSenders }),
+                routineEventTriggers({
+                  ...kept,
+                  messageProvider:
+                    kept.messageProvider === source?.messageProvider ? kept.messageProvider : null,
+                  emailSenders: draft.emailSenders,
+                }),
               ),
             }
           : {

@@ -1,7 +1,7 @@
 import type { Routine } from "@rakazo/contracts";
 import { defaultCronPreset, draftFromRoutine, emptyRoutineDraft, routineCopy } from "@rakazo/core";
 import { describe, expect, it } from "vitest";
-import { draftCanAddChatApp, routineDraftChanged, routineSaveRequest } from "./routine-draft";
+import { routineDraftChanged, routineSaveRequest } from "./routine-draft";
 
 const routine: Routine = {
   id: "routine-1",
@@ -378,20 +378,18 @@ describe("routineDraftChanged", () => {
   });
 });
 
-describe("draftCanAddChatApp", () => {
-  it("offers a chat app only once no chat trigger or saved chat condition remains", () => {
-    const opened = draftFromRoutine(routine);
-    expect(draftCanAddChatApp(routine, opened)).toBe(true);
+describe("chat app swaps", () => {
+  it("drops a copied chat condition when the copy starts from another app", () => {
     const chatted: Routine = {
       ...routine,
       messageProvider: "slack",
       eventFilters: { chat: { where: { from: ["U123"] } } },
     };
-    expect(draftCanAddChatApp(chatted, draftFromRoutine(chatted))).toBe(false);
-    // Removed but not yet saved: the sender condition must not carry over to another app.
-    expect(
-      draftCanAddChatApp(chatted, { ...draftFromRoutine(chatted), messageProvider: null }),
-    ).toBe(false);
-    expect(draftCanAddChatApp(null, emptyRoutineDraft())).toBe(true);
+    const copied = { ...draftFromRoutine(chatted), messageProvider: "teams" };
+    const request = routineSaveRequest(copied, null, "bot-1", "UTC", chatted);
+    expect(request).toMatchObject({ create: { messageProvider: "teams" } });
+    expect("create" in request && request.create.eventFilters).toEqual({});
+    const kept = routineSaveRequest(draftFromRoutine(chatted), null, "bot-1", "UTC", chatted);
+    expect(kept).toMatchObject({ create: { eventFilters: chatted.eventFilters } });
   });
 });

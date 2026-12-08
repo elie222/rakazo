@@ -4,6 +4,7 @@ import type { Routine } from "@rakazo/contracts";
 import { ROUTINE_NAME_MAX_LENGTH } from "@rakazo/contracts";
 import {
   botChatApps,
+  chatConnections,
   cronFromPreset,
   defaultCronPreset,
   defaultRoutineEndDay,
@@ -46,7 +47,6 @@ import { useScreenQuery } from "../lib/query/screen-query";
 import { deviceTimeZone, routineTriggerRows, routineWebTriggers } from "../lib/routines/routine";
 import type { MobileRoutineDraft } from "../lib/routines/routine-draft";
 import {
-  draftCanAddChatApp,
   draftWebTriggers,
   routineDraftChanged,
   routineDraftEventTriggered,
@@ -385,11 +385,7 @@ function RoutineEditor({
   const installations = useScreenQuery(rpcQuery("messaging/installations/list")).data;
   const chatApps = botChatApps(
     botId,
-    [
-      ...(messaging?.identities ?? []),
-      ...(installations?.installations ?? []),
-      ...(messaging?.channelBots ?? []),
-    ],
+    chatConnections(messaging, installations?.installations),
     messaging?.providers ?? [],
   );
   const dirty = routineDraftChanged(draft, base);
@@ -492,7 +488,7 @@ function RoutineEditor({
     ...(email.address && !draft.emailSenders
       ? [{ key: "email", label: t({ message: "Email", context: "routine trigger" }) }]
       : []),
-    ...(draftCanAddChatApp(source, draft)
+    ...(!kept.messageProvider
       ? chatApps.map((provider) => ({
           key: `chat:${provider}`,
           label: routineMessageTriggerLabel(provider),

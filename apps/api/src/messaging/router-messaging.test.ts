@@ -34,6 +34,8 @@ function messagingDeps(
     channelBot?: { botId: string; carries: (provider: string) => boolean };
     /** The caller's bots answering channels in the current Space. */
     rooms?: Array<{ botId: string; provider: string }>;
+    /** The chat app workspace installations connect, when they are configured. */
+    workspaceProvider?: string;
   } = {},
 ) {
   const resolvedIdentity = overrides.identity === undefined ? identity : overrides.identity;
@@ -321,6 +323,9 @@ function messagingDeps(
       channelBot: overrides.channelBot,
     },
     dataDir: "/tmp/rakazo-router-test",
+    ...(overrides.workspaceProvider && {
+      messagingInstallations: { provider: { provider: overrides.workspaceProvider } },
+    }),
   } as unknown as RouterDeps;
   const actor = {
     spaceId: "ws-1",
@@ -416,6 +421,17 @@ describe("messaging.status", () => {
     expect(prisma.bot.findFirst).toHaveBeenCalledWith(
       expect.objectContaining({ where: { id: "bot-3", userId: actor.userId, archivedAt: null } }),
     );
+  });
+
+  it("names no server-wide channel bot for a chat app workspace installations now connect", async () => {
+    const { handler, actor } = messagingDeps({
+      providers: ["sendblue", "teamchat"],
+      channelBot: { botId: "bot-3", carries: (provider) => provider === "teamchat" },
+      workspaceProvider: "teamchat",
+    });
+    const { json } = await (await call(handler, actor, "messaging/status")).json();
+    expect(json.channelBots).toBeUndefined();
+    expect(json.workspaceProviders).toEqual(["teamchat"]);
   });
 
   it("names the caller's bots that answer channels in this Space, on chat apps still received", async () => {
