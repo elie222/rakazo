@@ -27,7 +27,8 @@ function setup(answers: { session?: () => Promise<void>; setupExit?: number } = 
   const setups: CommandRequest[] = [];
   const ctx = {
     providers: { credentialProxy: proxy },
-    state: {},
+    secrets: [],
+    state: { reply: { pendingProgress: "", redactor: { finish: () => "" } } },
     context: { signal: new AbortController().signal },
     deps: {
       sandbox: {
@@ -54,6 +55,8 @@ describe("shell commands through the credential proxy", () => {
     ]);
     for (const run of runs) expect(run).toEqual({ env: { ...withCredential, ...PROXY_ENV } });
     expect(session).toHaveBeenCalledOnce();
+    // What a verbose client prints as its Proxy-Authorization header is hidden like the credential.
+    expect(ctx.secrets).toEqual([Buffer.from("x:fake").toString("base64")]);
     expect(setups).toEqual([
       expect.objectContaining({ argv: ["sh", "-c", "fake-setup"], env: PROXY_ENV }),
       expect.objectContaining({ argv: ["sh", "-c", "fake-setup"], env: PROXY_ENV }),

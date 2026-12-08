@@ -3,6 +3,7 @@ import { CredentialProxyRefused } from "@rakazo/adapter-kit";
 import { commandVariableName } from "@rakazo/contracts";
 import { getLogger } from "@rakazo/logging";
 import type { RunContext } from "../runs/assembly/run-context.js";
+import { addRunSecrets } from "../runs/assembly/run-context.js";
 import { credentialProxySkippedNotice } from "./credential-proxy.prompt.js";
 
 /** Enough for the setup's two small downloads on a slow network. */
@@ -21,6 +22,17 @@ function remember<T>(cache: Map<string, Promise<T>>, key: string, start: () => P
   cache.set(key, started);
   started.catch(() => cache.delete(key));
   return started;
+}
+
+/** A client's verbose output can print the Basic proxy authorization its proxy URL's login makes. */
+function proxyAuthorizationForms(env: Record<string, string>): string[] {
+  return Object.values(env).flatMap((value) => {
+    if (!URL.canParse(value)) return [];
+    const { username, password } = new URL(value);
+    if (!password) return [];
+    const login = `${decodeURIComponent(username)}:${decodeURIComponent(password)}`;
+    return [Buffer.from(login).toString("base64")];
+  });
 }
 
 async function setUp(ctx: RunContext, computer: ComputerRef, session: CredentialProxySession) {
@@ -70,6 +82,7 @@ export async function credentialProxyEnvironment(
   } catch (error) {
     return skipped(error instanceof CredentialProxyRefused ? "refused" : "unavailable", error);
   }
+  addRunSecrets(ctx, proxyAuthorizationForms(session.env));
   // A failed setup is not retried in this attempt, since it can take a minute before every command.
   const setUpKey = `${computer.id}\n${credential}`;
   let setUpDone = state.setUp.get(setUpKey);
