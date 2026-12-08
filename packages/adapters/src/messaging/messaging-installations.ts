@@ -21,12 +21,12 @@ import { installationSenderAddress } from "./installed-messaging-surface.js";
 
 type BotChoice = { id: string; name: string; spaceName?: string };
 
-/** The user's own active bots in the spaces they still belong to. */
+/** The user's own active bots in unpaused spaces they still belong to. */
 function ownBotsWhere(userId: string) {
   return {
     userId,
     archivedAt: null,
-    space: { memberships: { some: { userId } } },
+    space: { pausedAt: null, memberships: { some: { userId } } },
   } satisfies Prisma.BotWhereInput;
 }
 
@@ -105,14 +105,9 @@ export class MessagingInstallations implements MessagingInstallationStore {
         where: { id: session.id, expiresAt: { gt: new Date() } },
       });
       if (claimed.count !== 1) throw new MessagingInstallRefusedError("Authorization expired");
-      // Membership and bot ownership can change while Slack is authorizing.
+      // Membership, bot ownership and the space's pause can change while Slack is authorizing.
       const bot = await this.prisma.bot.findFirst({
-        where: {
-          id: session.botId,
-          spaceId: session.spaceId,
-          userId: session.userId,
-          archivedAt: null,
-        },
+        where: { id: session.botId, spaceId: session.spaceId, ...ownBotsWhere(session.userId) },
       });
       const member = await this.prisma.spaceMember.findFirst({
         where: { spaceId: session.spaceId, userId: session.userId },
