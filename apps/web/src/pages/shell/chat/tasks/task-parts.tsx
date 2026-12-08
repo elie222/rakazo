@@ -30,16 +30,20 @@ export function StateLabel({ state }: { state: TaskThreadState }) {
 export function BotMark({
   bot,
   small,
+  showName = true,
   className,
 }: {
   bot: TaskBot;
   small?: boolean;
+  showName?: boolean;
   className?: string;
 }) {
   const { t } = useLingui();
+  const label = bot.name || t`Removed bot`;
   return (
     <span
       data-testid="task-thread-bot"
+      title={showName ? undefined : label}
       className={cn("inline-flex min-w-0 items-center gap-1.5 align-top", className)}
     >
       <BotAvatar
@@ -49,9 +53,11 @@ export function BotMark({
         size={small ? 14 : 16}
         className={bot.removed ? "opacity-50 grayscale" : undefined}
       />
-      <span className="truncate" dir="auto">
-        {bot.name || t`Removed bot`}
-      </span>
+      {showName ? (
+        <span className="truncate" dir="auto">
+          {label}
+        </span>
+      ) : null}
     </span>
   );
 }

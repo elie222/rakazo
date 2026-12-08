@@ -66,6 +66,7 @@ const bot: Bot = {
   color: "blue",
   notifyOnFinish: true,
   pinned: false,
+  conversationMode: "shared",
   sectionId: null,
   archivedAt: null,
   unread: false,

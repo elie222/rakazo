@@ -28,6 +28,8 @@ export function useShellTasks<
   panel,
   setPanel,
   transcript,
+  userId,
+  answerableAskIds,
 }: {
   messages: readonly ThreadMessage[] | undefined;
   group: Group | undefined;
@@ -36,6 +38,8 @@ export function useShellTasks<
   panel: Panel | null;
   setPanel: (panel: Panel | null) => void;
   transcript: Transcript;
+  userId?: string;
+  answerableAskIds?: ReadonlySet<string>;
 }) {
   const taskBots = useMemo<TaskBot[]>(() => {
     const owners = (messages ?? []).flatMap((message) =>
@@ -43,10 +47,13 @@ export function useShellTasks<
     );
     return groupTaskBots(group, owners, [...bots, ...archivedBots]);
   }, [messages, group, bots, archivedBots]);
-  const tasks = useMemo(() => collectTaskThreads(messages ?? []), [messages]);
+  const tasks = useMemo(
+    () => collectTaskThreads(messages ?? [], answerableAskIds),
+    [messages, answerableAskIds],
+  );
   const taskById = useMemo(() => new Map(tasks.map((task) => [task.agentId, task])), [tasks]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [resolved, toggleResolved] = useResolvedTasks();
+  const [resolved, toggleResolved] = useResolvedTasks(userId);
   const layout = useMemo(() => chatTaskLayout(messages ?? [], tasks), [messages, tasks]);
   const context = useMemo<TaskThreadsValue>(
     () => ({

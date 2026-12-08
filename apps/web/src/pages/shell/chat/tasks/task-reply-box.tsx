@@ -105,6 +105,7 @@ export function ReplyBox({
                 </span>
                 <button
                   type="button"
+                  disabled={sending}
                   aria-label={t`Remove ${file.name}`}
                   onClick={() => {
                     edited();

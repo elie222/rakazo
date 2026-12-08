@@ -74,8 +74,8 @@ function restoredPanel(panel: string | null): Panel {
 }
 
 export function writeRightPanelState(key: string, panel: Panel, routineId?: string) {
-  // Keep the last durable preference while create-group is open.
-  if (panel === "create-group") return;
+  // Keep the last durable preference while create-group or tasks is open.
+  if (panel === "create-group" || panel === "tasks") return;
   try {
     localStorage.setItem(
       key,

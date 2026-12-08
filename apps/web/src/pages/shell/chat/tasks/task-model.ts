@@ -24,6 +24,8 @@ export type TaskThread = {
   block: HelperBlock;
   /** The saved message holding the card; absent while only the turn's live card exists. */
   messageId?: string;
+  /** Every saved card message id for this helper, so reply links to later cards still find it. */
+  cardMessageIds: string[];
   botId?: string;
   run: TaskRunState;
   /** The user's message the helper was started for; "Show in chat" goes to it. */
@@ -81,7 +83,10 @@ export type TaskBot = {
  * replaces it have different ids, so the agent id is what ties them together. A user message that
  * replies to a helper's card is a reply in its thread.
  */
-export function collectTaskThreads(messages: readonly ThreadMessage[]): TaskThread[] {
+export function collectTaskThreads(
+  messages: readonly ThreadMessage[],
+  answerableAskIds?: ReadonlySet<string>,
+): TaskThread[] {
   const byAgent = new Map<string, TaskThread>();
   // The user message that could have started a helper, and the runs each bot has posted from
   // since: a helper started from a bot's second run came from something else, like a routine.
@@ -101,12 +106,14 @@ export function collectTaskThreads(messages: readonly ThreadMessage[]): TaskThre
       if (block.kind !== "subagent") continue;
       const previous = byAgent.get(block.agentId);
       byAgent.delete(block.agentId);
+      const savedId = message.id.startsWith("subagent:") ? undefined : message.id;
+      const cardMessageIds = previous?.cardMessageIds ?? [];
+      if (savedId && !cardMessageIds.includes(savedId)) cardMessageIds.push(savedId);
       byAgent.set(block.agentId, {
         agentId: block.agentId,
         block,
-        messageId: message.id.startsWith("subagent:")
-          ? previous?.messageId
-          : (previous?.messageId ?? message.id),
+        messageId: savedId ? (previous?.messageId ?? savedId) : previous?.messageId,
+        cardMessageIds,
         botId: message.botId ?? previous?.botId,
         run: taskThreadState(block),
         root: previous ? previous.root : runs.size < 2 ? lastUser : undefined,
@@ -118,7 +125,9 @@ export function collectTaskThreads(messages: readonly ThreadMessage[]): TaskThre
     }
   }
   const byMessage = new Map<string, TaskThread>();
-  for (const task of byAgent.values()) if (task.messageId) byMessage.set(task.messageId, task);
+  for (const task of byAgent.values()) {
+    for (const id of task.cardMessageIds) byMessage.set(id, task);
+  }
   for (const message of messages) {
     const parent = message.replyToMessageId ? byMessage.get(message.replyToMessageId) : undefined;
     if (message.role !== "user" || !parent) continue;
@@ -138,6 +147,7 @@ export function collectTaskThreads(messages: readonly ThreadMessage[]): TaskThre
   for (const message of messages) {
     if (message.role !== "bot" || !message.runId || turnRuns.has(message.runId)) continue;
     if (!hasPendingAsk(message)) continue;
+    if (answerableAskIds && !answerableAskIds.has(message.id)) continue;
     const working = [...byAgent.values()].filter(
       (task) =>
         task.run === "working" &&
@@ -280,39 +290,49 @@ export function taskSteps(block: HelperBlock): TaskStep[] {
 
 const RESOLVED_KEY = "rakazo:resolved-tasks";
 
-function storedResolved(): Set<string> {
+function resolvedStorageKey(userId?: string): string {
+  return userId ? `${RESOLVED_KEY}:${userId}` : RESOLVED_KEY;
+}
+
+function storedResolved(key: string): Set<string> {
   try {
-    const stored = JSON.parse(localStorage.getItem(RESOLVED_KEY) ?? "[]");
+    const stored = JSON.parse(localStorage.getItem(key) ?? "[]");
     return new Set(Array.isArray(stored) ? stored.filter((id) => typeof id === "string") : []);
   } catch {
     return new Set();
   }
 }
 
-/** Tasks the user marked done, remembered on this device. */
-export function useResolvedTasks() {
-  const [resolved, setResolved] = useState<ReadonlySet<string>>(storedResolved);
-  const toggle = useCallback((agentId: string) => {
-    setResolved((current) => {
-      const done = !current.has(agentId);
-      const apply = (ids: ReadonlySet<string>) => {
-        const next = new Set(ids);
-        if (done) next.add(agentId);
-        else next.delete(agentId);
-        return next;
-      };
-      try {
-        // Another tab may have marked other tasks since this one loaded, so only this one changes.
-        localStorage.setItem(
-          RESOLVED_KEY,
-          JSON.stringify([...apply(storedResolved())].slice(-500)),
-        );
-      } catch {
-        // Private windows can refuse storage; the choice still holds for this visit.
-      }
-      return apply(current);
-    });
-  }, []);
+/** Tasks the user marked done, remembered on this device per signed-in user. */
+export function useResolvedTasks(userId?: string) {
+  const key = resolvedStorageKey(userId);
+  const [state, setState] = useState<{ key: string; ids: ReadonlySet<string> }>(() => ({
+    key,
+    ids: storedResolved(key),
+  }));
+  const resolved = state.key === key ? state.ids : storedResolved(key);
+  const toggle = useCallback(
+    (agentId: string) => {
+      setState((current) => {
+        const base = current.key === key ? current.ids : storedResolved(key);
+        const done = !base.has(agentId);
+        const apply = (ids: ReadonlySet<string>) => {
+          const next = new Set(ids);
+          if (done) next.add(agentId);
+          else next.delete(agentId);
+          return next;
+        };
+        try {
+          // Another tab may have marked other tasks since this one loaded, so only this one changes.
+          localStorage.setItem(key, JSON.stringify([...apply(storedResolved(key))].slice(-500)));
+        } catch {
+          // Private windows can refuse storage; the choice still holds for this visit.
+        }
+        return { key, ids: apply(base) };
+      });
+    },
+    [key],
+  );
   return [resolved, toggle] as const;
 }
 

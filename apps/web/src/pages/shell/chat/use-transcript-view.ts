@@ -99,6 +99,8 @@ export function useTranscriptView({
     archivedBots,
     ...rightPanel,
     transcript,
+    userId: meId,
+    answerableAskIds,
   });
   return {
     activeSnapshot,

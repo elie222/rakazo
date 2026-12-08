@@ -1,5 +1,5 @@
 import { t } from "@lingui/core/macro";
-import { inferAttachmentMimeType } from "@rakazo/core";
+import { ClientError, inferAttachmentMimeType } from "@rakazo/core";
 import type { ArtifactTarget } from "../pages/artifact-open";
 import { uploadArtifactFile } from "../pages/artifact-open";
 import { prepareImage } from "./prepare-image";
@@ -16,7 +16,7 @@ export async function uploadAttachment(
   expectedThreadId?: string,
 ) {
   const mimeType = inferAttachmentMimeType(picked.name, picked.type);
-  if (!mimeType) throw new Error(t`Unsupported file type: ${picked.name}`);
+  if (!mimeType) throw new ClientError("BAD_REQUEST", t`Unsupported file type: ${picked.name}`);
   const file = await prepareImage(picked);
   return uploadArtifactFile(
     target,

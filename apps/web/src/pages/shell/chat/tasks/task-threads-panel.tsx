@@ -1,13 +1,13 @@
 import { Plural, Trans, useLingui } from "@lingui/react/macro";
 import { useNow } from "@rakazo/chat-ui/hooks";
-import { BotAvatar, OptionSelect, SectionHeading } from "@rakazo/ui-web";
+import { OptionSelect, SectionHeading } from "@rakazo/ui-web";
 import { cn } from "@rakazo/ui-web/lib/utils";
 import { ChevronDown, Search, X } from "lucide-react";
 import { useMemo, useState } from "react";
 import type { ArtifactTarget } from "../../../../lib/pages/artifact-open";
 import type { TaskBot, TaskThread, TaskThreadState } from "./task-model";
 import { displayState } from "./task-model";
-import { iconButton, StateLabel, stateTone, taskBot } from "./task-parts";
+import { BotMark, iconButton, StateLabel, stateTone, taskBot } from "./task-parts";
 import type { TaskVoice } from "./task-reply-box";
 import { TaskThreadView } from "./task-thread-view";
 
@@ -164,17 +164,7 @@ function TaskThreadList({
               <StateLabel state={state} />
             </span>
           )}
-          {bot ? (
-            <span data-testid="task-thread-bot" className="shrink-0" title={bot.name}>
-              <BotAvatar
-                color={bot.color}
-                avatarSet={bot.avatarSet}
-                identity={bot.id}
-                size={16}
-                className={bot.removed ? "opacity-50 grayscale" : undefined}
-              />
-            </span>
-          ) : null}
+          {bot ? <BotMark bot={bot} showName={false} className="shrink-0" /> : null}
           {waits ? (
             <span
               className={cn("shrink-0 text-body-sm", stateTone(state) ?? "text-muted-foreground")}

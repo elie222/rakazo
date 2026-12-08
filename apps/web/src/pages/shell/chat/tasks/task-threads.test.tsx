@@ -2,20 +2,17 @@
 
 import type { ThreadMessage } from "@rakazo/contracts";
 import { deferred } from "@rakazo/core/test-async";
+import { toast } from "@rakazo/ui-web";
 import type { ReactNode } from "react";
 import { act } from "react";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const toastError = vi.hoisted(() => vi.fn());
-vi.mock("@rakazo/ui-web", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@rakazo/ui-web")>()),
-  toast: { error: toastError },
-}));
-vi.mock("@rakazo/chat-ui/web", () => ({
-  ChatMarkdown: ({ children }: { children: string }) => <p>{children}</p>,
-}));
+let toastError: ReturnType<typeof vi.spyOn>;
+beforeEach(() => {
+  toastError = vi.spyOn(toast, "error").mockImplementation(() => "");
+});
 
 import { SubagentCard } from "../../../../components/messages/SubagentCard";
 import type { TaskBot, TaskThread } from "./task-model";

@@ -187,7 +187,9 @@ export function ReplyLine({
           if (!id) return;
           // A task card the chat leaves out has no row to scroll to, so its task opens instead.
           const task = taskThreads?.layout?.hidden.has(id)
-            ? [...(taskThreads.tasks?.values() ?? [])].find((item) => item.messageId === id)
+            ? [...(taskThreads.tasks?.values() ?? [])].find(
+                (item) => item.messageId === id || item.cardMessageIds?.includes(id),
+              )
             : undefined;
           if (task && taskThreads) taskThreads.open(task.agentId);
           else onJump?.(id);
