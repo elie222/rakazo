@@ -1,3 +1,4 @@
+import type { ComputerFileEntry } from "@rakazo/adapter-kit";
 import { SandboxFileTooLargeError } from "@rakazo/adapter-kit";
 import { computerServesBot } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
@@ -10,28 +11,14 @@ import {
 import { RemoteDiskAgentHomeStore } from "../../storage/home-remote-disk.js";
 import type { RunContext } from "../assembly/run-context.js";
 
-export async function readStoppedRunFile(ctx: RunContext, storedPath: string, maxBytes: number) {
-  const { bot, computer, context, deps, run } = ctx;
+async function loadStoppedComputerForRead(ctx: RunContext, canReadProviderSnapshot: boolean) {
+  const { bot, computer, deps, run } = ctx;
   const stored = computer.stored;
   const remoteDiskHome = deps.home instanceof RemoteDiskAgentHomeStore ? deps.home : undefined;
-  const canReadProviderSnapshot =
-    sandboxKindCapabilities(stored.kind).readStoppedFiles && Boolean(deps.sandbox.readStoppedFile);
   if (
     computer.lazy.ready ||
     computer.kind !== stored.kind ||
     (!canReadProviderSnapshot && !remoteDiskHome)
-  )
-    return undefined;
-
-  const path = normalizeWorkspacePath(storedPath);
-  // Normal startup materializes attachments and removes deleted bots' folders. The provider's
-  // snapshot predates that work, so use only ordinary files in this bot's home or shared files.
-  if (
-    !path ||
-    path.split("/").includes("attachments") ||
-    (computer.mode === "team" &&
-      !path.startsWith(`${teamBotWorkspaceDirectory(bot.id)}/`) &&
-      !path.startsWith("shared/"))
   )
     return undefined;
 
@@ -114,6 +101,45 @@ export async function readStoppedRunFile(ctx: RunContext, storedPath: string, ma
     }
   }
 
+  const unchanged = async () =>
+    Boolean(
+      await deps.prisma.computer.findFirst({
+        where: {
+          ...where,
+          homeDiskId: suspended.homeDiskId,
+          providerRef: suspended.providerRef,
+          screenGeneration: suspended.screenGeneration,
+          homeRevision: suspended.homeRevision,
+          homeRevisionAt: suspended.homeRevisionAt,
+        },
+        select: { id: true },
+      }),
+    );
+
+  return { stored, suspended, remoteDiskHome, useRemoteDisk, unchanged };
+}
+
+export async function readStoppedRunFile(ctx: RunContext, storedPath: string, maxBytes: number) {
+  const { bot, computer, context, deps } = ctx;
+  const path = normalizeWorkspacePath(storedPath);
+  // Normal startup materializes attachments and removes deleted bots' folders. The provider's
+  // snapshot predates that work, so use only ordinary files in this bot's home or shared files.
+  if (
+    !path ||
+    path.split("/").includes("attachments") ||
+    (computer.mode === "team" &&
+      !path.startsWith(`${teamBotWorkspaceDirectory(bot.id)}/`) &&
+      !path.startsWith("shared/"))
+  )
+    return undefined;
+
+  const canReadProviderSnapshot = Boolean(
+    sandboxKindCapabilities(computer.stored.kind).readStoppedFiles && deps.sandbox.readStoppedFile,
+  );
+  const resolved = await loadStoppedComputerForRead(ctx, canReadProviderSnapshot);
+  if (!resolved) return undefined;
+  const { stored, suspended, remoteDiskHome, useRemoteDisk, unchanged } = resolved;
+
   const result = await getLogger().withContext({ "computer.id": stored.id }, () =>
     bestEffort(
       "read stopped computer file",
@@ -136,19 +162,53 @@ export async function readStoppedRunFile(ctx: RunContext, storedPath: string, ma
   if (!result) return undefined;
 
   // Discard a snapshot read if another caller woke, reset, migrated, or moved the computer.
-  const unchanged = await deps.prisma.computer.findFirst({
-    where: {
-      ...where,
-      homeDiskId: suspended.homeDiskId,
-      providerRef: suspended.providerRef,
-      screenGeneration: suspended.screenGeneration,
-      homeRevision: suspended.homeRevision,
-      homeRevisionAt: suspended.homeRevisionAt,
-    },
-    select: { id: true },
-  });
-  if (!unchanged) return undefined;
+  if (!(await unchanged())) return undefined;
   if (result instanceof SandboxFileTooLargeError) throw result;
   getLogger().info("computer.file_read_without_wake", { "computer.id": stored.id });
+  return result;
+}
+
+export async function listStoppedRunFiles(
+  ctx: RunContext,
+  storedDirPath: string,
+): Promise<ComputerFileEntry[] | undefined> {
+  const { bot, computer, context, deps } = ctx;
+  const path = normalizeWorkspacePath(storedDirPath);
+  const botDir = teamBotWorkspaceDirectory(bot.id);
+  if (
+    path.split("/").includes("attachments") ||
+    (computer.mode === "team" &&
+      path !== botDir &&
+      !path.startsWith(`${botDir}/`) &&
+      path !== "shared" &&
+      !path.startsWith("shared/"))
+  )
+    return undefined;
+
+  const canReadProviderSnapshot = Boolean(
+    sandboxKindCapabilities(computer.stored.kind).readStoppedFiles && deps.sandbox.listStoppedFiles,
+  );
+  const resolved = await loadStoppedComputerForRead(ctx, canReadProviderSnapshot);
+  if (!resolved) return undefined;
+  const { stored, suspended, remoteDiskHome, useRemoteDisk, unchanged } = resolved;
+
+  const result = await getLogger().withContext({ "computer.id": stored.id }, () =>
+    bestEffort(
+      "list stopped computer files",
+      useRemoteDisk
+        ? remoteDiskHome!.listStoppedFiles(suspended.homeKey, path, context)
+        : deps.sandbox.listStoppedFiles?.(toComputerRef(suspended), path, context, {
+            savedAt:
+              suspended.homeRevision === "empty"
+                ? undefined
+                : (suspended.homeRevisionAt ?? undefined),
+          }),
+    ),
+  );
+  context.signal.throwIfAborted();
+  if (!result) return undefined;
+
+  if (!(await unchanged())) return undefined;
+  getLogger().info("computer.file_list_without_wake", { "computer.id": stored.id });
   return result;
 }

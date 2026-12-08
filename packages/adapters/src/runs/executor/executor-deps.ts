@@ -6,6 +6,7 @@ import type {
   AutoReviewProvider,
   BrowserProvider,
   ConnectorProvider,
+  CredentialProxyProvider,
   JobPublisher,
   ManagedConnectorProvider,
   MediaGenerationProvider,
@@ -105,6 +106,7 @@ export interface ExecutorDeps {
   web?: WebProvider;
   mediaGeneration?: MediaGenerationProvider;
   paidServices?: PaidServiceProvider;
+  credentialProxy?: CredentialProxyProvider;
   /** Page browser (DOM refs) on the bot computer. Defaults to the sandbox live browser when supported. */
   browser?: BrowserProvider;
   secretHttp?: RemoteTransportDependencies;

@@ -8,8 +8,6 @@ import {
   browserEgressBotScope,
   matchesBrowserEgressApproval,
 } from "../../computers/browser-egress-access.js";
-import { recordComputerDisk } from "../../computers/computer-disk.js";
-import { scheduleComputerSleep } from "../../computers/computer-idle.js";
 import type { RunHold } from "../lifecycle/run-attempt.js";
 import type { RunRecords } from "./run-assembly-records.js";
 
@@ -53,9 +51,7 @@ export function runBrowserRouting(
       deps.browserEgress({ run, fence, setting, signal: context.signal }),
     );
 
-  return async (computer: ComputerRef, computerId: string) => {
-    recordComputerDisk(deps, computerId, computer, context);
-    scheduleComputerSleep(deps.jobs, computerId);
+  return async (computer: ComputerRef) => {
     if (!requested && !usedDesktop) return;
     const route = await planned;
     context.signal.throwIfAborted();

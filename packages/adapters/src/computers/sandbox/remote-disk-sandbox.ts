@@ -327,6 +327,21 @@ export class RemoteDiskSandbox implements SandboxProvider {
     return this.inner.listFiles(computer, dirPath, context);
   }
 
+  async listStoppedFiles(
+    computer: ComputerRef,
+    dirPath: string,
+    context: AdapterContext,
+    options?: { savedAt?: Date },
+  ) {
+    // Once a computer has an attached remote disk, that disk is authoritative: never fall back
+    // to a stale provider snapshot where deleted files could reappear.
+    const record = await this.home.loadDisk(computer.botId);
+    if (record) {
+      return this.home.listStoppedFiles(computer.botId, dirPath, context);
+    }
+    return this.inner.listStoppedFiles?.(computer, dirPath, context, options);
+  }
+
   readFile(
     computer: ComputerRef,
     filePath: string,

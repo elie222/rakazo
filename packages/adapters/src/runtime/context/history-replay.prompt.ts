@@ -15,6 +15,11 @@ export function imageNotKeptNote(ended: string, quote: string): string {
     : `[${ended} You looked at this image then; it is not kept.]`;
 }
 
+/** An older result left out so the reply's newer ones fit; without it, "Done." reads as empty. */
+export function resultNotKeptNote(ended: string): string {
+  return `[${ended} This earlier result is left out to save space. Call the tool again if you need it.]`;
+}
+
 /**
  * Leads the pictures of an earlier message, which go back to the model with it, so a picture
  * already answered is not taken for one just sent.

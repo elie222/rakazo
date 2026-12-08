@@ -34,6 +34,7 @@ type Row = {
   spaceId?: string;
   botId?: string;
   endpoint?: string;
+  revision?: number;
   secretId?: string | null;
   organizationId?: string;
   operationKey?: string;
@@ -971,6 +972,7 @@ describe("MCP OAuth prepared persistence", () => {
         id: "server",
         endpoint: "https://mcp.example.test/mcp",
         secretId: initial.id,
+        revision: 1,
         spaceId: "space",
         userId: "user",
       });

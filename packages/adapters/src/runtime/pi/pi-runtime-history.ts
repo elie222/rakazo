@@ -5,6 +5,7 @@ import { TOOL_STEP_CALLS_KEPT, toolStepOutcomeText } from "@rakazo/core";
 import {
   bounded,
   IMAGE_NOT_KEPT,
+  RESULT_NOT_KEPT,
   TOOL_CALL_SAVED_TEXT_MAX_CHARS,
 } from "../../runs/turn/tool-step-calls.js";
 import { USE_TOOL } from "../../tools/builtin.tool-definition.js";
@@ -13,6 +14,7 @@ import {
   earlierImagesNote,
   imageNotKeptNote,
   REPLAYED_SCREENSHOT_LEAD,
+  resultNotKeptNote,
   toolNotAvailableNote,
 } from "../context/history-replay.prompt.js";
 import { neutralizeSpeakerLabels } from "../context/history-speakers.js";
@@ -31,7 +33,7 @@ export function toPiImages(images: AgentRunRequest["currentTurnImages"]) {
  * Bump when the shape of replayed history changes (roles, labels, tool steps, images), so runs
  * record which replay format they used. Part of the prompt version.
  */
-export const HISTORY_FORMAT_VERSION = 5;
+export const HISTORY_FORMAT_VERSION = 6;
 
 /**
  * Provider, api and model stamped on replayed own replies. None matches a real model, so Pi
@@ -136,6 +138,7 @@ function replayedResult(
   const isError = call.failed === true || outcome === "failed" || outcome === "stopped";
   const ended = outcome ? `${outcome.charAt(0).toUpperCase()}${outcome.slice(1)}.` : "Done.";
   if (typeof call.result !== "string" || !call.result) return { text: ended, isError };
+  if (call.result === RESULT_NOT_KEPT) return { text: resultNotKeptNote(ended), isError };
   // A saved result replays as saved; this only holds one saved any other way to the same size.
   if (!call.result.includes(IMAGE_NOT_KEPT))
     return { text: bounded(call.result, TOOL_CALL_SAVED_TEXT_MAX_CHARS), isError };

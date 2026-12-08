@@ -53,7 +53,6 @@ function runWithRouting(options: {
         run: { updateMany },
       },
       sandbox: { async *execute() {}, configureBrowserEgress, releaseScreen },
-      jobs: { enqueue: async () => undefined },
       events: {},
       browserEgress: selectRoute,
     },
@@ -73,7 +72,7 @@ function runWithRouting(options: {
     "dedicated",
   );
   return {
-    prepare: () => prepare(computer, computer.id),
+    prepare: () => prepare(computer),
     selectRoute,
     updateMany,
     configureBrowserEgress,

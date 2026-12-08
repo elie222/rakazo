@@ -23,6 +23,8 @@ import { createApprovedEffectReplayQueue } from "../../approvals/approval-effect
 import { appendOutsideText, taskPromptIsOutside } from "../../approvals/review-target-sources.js";
 import { loadGroupContext } from "../../bots/group-handoff.js";
 import { USER_CLOUD_AGENT_KEY_PREFIX } from "../../cloud-agents/cloud-agent-factory.js";
+import { recordComputerDisk } from "../../computers/computer-disk.js";
+import { routineSleepNotAfter, scheduleComputerSleep } from "../../computers/computer-idle.js";
 import {
   provisionComputer,
   screenLeaseIdForRun,
@@ -289,7 +291,13 @@ export async function prepareRunComputer(
       const computer = await provisionComputer(deps, storedComputer.id, context, "bot");
       earlierFiles.computerStarted();
       computerUse.screenRelease = { computer, context, keepWarm: false };
-      await prepareBrowserRouting(computer, storedComputer.id);
+      recordComputerDisk(deps, storedComputer.id, computer, context);
+      scheduleComputerSleep(
+        deps.jobs,
+        storedComputer.id,
+        run.trigger === "routine" && computer.started === true ? routineSleepNotAfter() : undefined,
+      );
+      await prepareBrowserRouting(computer);
       // Earlier attachments wait for the computer's first use; every start copies them
       // again, so they need no checkpoint, and each copy logs and skips its own failure.
       if (artifacts) {
@@ -690,7 +698,7 @@ export async function selectRunTools(
     media: RunMediaSources;
   },
 ) {
-  const { contextStrategy, paidServices } = services;
+  const { contextStrategy, paidServices, credentialProxy } = services;
   const { deps, run, runId } = hold;
   const { checkpointLoadError, turnCheckpoint } = parts.saved;
   const {
@@ -791,6 +799,7 @@ export async function selectRunTools(
       mediaImagesEnabled: Boolean(deps.artifacts && parts.media.image),
       mediaVideoEnabled: Boolean(deps.artifacts && parts.media.video),
       paidServicesEnabled: Boolean(paidServices),
+      credentialProxy: credentialProxy?.displayName,
       cloudAgentEnabled: Boolean(cloudAgent),
       cloudAgentCleanupEnabled,
       paymentWalletEnabled,

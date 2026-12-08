@@ -385,7 +385,7 @@ export function createBackgroundJobHandlers(deps: {
         taskId,
       );
     }),
-    "computer.sleep": spaceWork(computer, async (payload) => {
+    "computer.sleep": asOwner(computer, async (payload) => {
       await sleepComputerIfIdle(deps, payload.computerId);
     }),
     "computer.control-expire": asOwner(computer, async ({ computerId, leaseId }) => {

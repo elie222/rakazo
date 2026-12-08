@@ -174,6 +174,10 @@ export interface AgentRunRequest {
   contextStrategy?: AgentContextStrategy;
   /** Assembly already selected recent owner turns and routine results for this history. */
   recentRoutineHistory?: boolean;
+  /** Input tokens each model call stays under when that is less than the model's window. */
+  contextBudgetTokens?: number;
+  /** Tool calls after which the run is told to finish with what it has; later calls are refused. */
+  wrapUpAfterToolCalls?: number;
   /**
    * MCP servers that must return tool results whole. Direct tools match `slugs`
    * (`mcp__<slug>__<tool>`); catalog calls match `ids` (`<server id>:<tool>`).

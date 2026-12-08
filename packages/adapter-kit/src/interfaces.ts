@@ -170,6 +170,7 @@ export interface SandboxProvider {
        * the provider cannot move to throws `SandboxSizeUnavailableError`.
        */
       size?: ComputerSize;
+      trial?: boolean;
       /**
        * The owner's IANA time zone (`Europe/Warsaw`) and app language (`pl`, `pt-BR`), for the
        * computer's clock and browser. Absent when unknown: the provider keeps its defaults.
@@ -254,15 +255,19 @@ export interface SandboxProvider {
     path: string,
     context: AdapterContext,
   ): Promise<ComputerFileEntry[]>;
+  /** Lists direct children of a stopped computer's folder without starting it. */
+  listStoppedFiles?(
+    computer: ComputerRef,
+    path: string,
+    context: AdapterContext,
+    options?: { savedAt?: Date },
+  ): Promise<ComputerFileEntry[] | undefined>;
   readFile(
     computer: ComputerRef,
     path: string,
     context: AdapterContext,
     options?: { maxBytes?: number },
   ): Promise<Uint8Array>;
-  /** Reads a file from the disk a stopped computer would resume from, without starting it.
-   * Returns undefined if the provider cannot verify or serve the file from that disk.
-   */
   readStoppedFile?(
     computer: ComputerRef,
     path: string,
@@ -306,18 +311,6 @@ export interface SandboxProvider {
    * which includes never having existed; rejects when the provider could not be asked.
    */
   deleteMachine?(machine: UnreferencedMachine, signal: AbortSignal): Promise<void>;
-}
-
-/**
- * Where a provider records the machines no stored computer points at, so that one it could not
- * delete, or one left by a process that died, is deleted later. Supplied where providers are
- * built; a provider built without it only deletes and logs.
- */
-export interface UnreferencedMachineRecords {
-  /** Records the machine, or moves its record: it is deleted at `deleteAt` unless a computer stores it first. */
-  record(machine: UnreferencedMachine, deleteAt: Date): Promise<void>;
-  /** Drops the record of a machine that is gone. */
-  clear(machine: UnreferencedMachine): Promise<void>;
 }
 
 export interface ConnectorProvider {

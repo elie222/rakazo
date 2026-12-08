@@ -13,7 +13,7 @@ import {
 describe("messaging provider labels", () => {
   it("names known providers and falls back to the raw id", () => {
     expect(messagingProviderName("sendblue")).toBe("iMessage");
-    expect(messagingProviderName("linq")).toBe("iMessage (Linq)");
+    expect(messagingProviderName("linq")).toBe("iMessage");
     expect(messagingProviderName("linq-whatsapp")).toBe("WhatsApp");
     expect(messagingProviderName("telegram")).toBe("Telegram");
     expect(messagingProviderName("photon")).toBe("iMessage (Photon)");
@@ -24,6 +24,7 @@ describe("messaging provider labels", () => {
   it("finds a provider a user names by its id or its name", () => {
     expect(messagingProviderNamed("Slack", ["telegram", "slack"])).toBe("slack");
     expect(messagingProviderNamed("imessage", ["sendblue"])).toBe("sendblue");
+    expect(messagingProviderNamed("iMessage", ["linq"])).toBe("linq");
     expect(messagingProviderNamed("slack", ["telegram"])).toBeNull();
     expect(messagingProviderNamed(" ", ["slack"])).toBeNull();
   });
@@ -43,7 +44,7 @@ describe("messaging provider labels", () => {
     expect(messagingProviderLabel("sendblue", "fax")).toBe("iMessage");
     expect(messagingProviderLabel("linq", "RCS")).toBe("RCS");
     expect(messagingProviderLabel("linq", "SMS")).toBe("SMS");
-    expect(messagingProviderLabel("linq", "fax")).toBe("iMessage (Linq)");
+    expect(messagingProviderLabel("linq", "fax")).toBe("iMessage");
   });
 });
 
@@ -67,6 +68,7 @@ it("recognizes a catalog app that is also a chat app people can connect here", (
   expect(isAvailableChatApp({ name: "Slack", slug: "slack" }, [])).toBe(false);
   expect(isAvailableChatApp({ name: "Telegram", slug: "tg" }, ["telegram-work"])).toBe(true);
   expect(isAvailableChatApp({ name: "WhatsApp", slug: "whatsapp" }, ["linq-whatsapp"])).toBe(true);
+  expect(isAvailableChatApp({ name: "iMessage", slug: "imessage" }, ["linq"])).toBe(true);
   expect(isAvailableChatApp({ name: "iMessage", slug: "imessage" }, ["linq-whatsapp"])).toBe(false);
 });
 
@@ -96,14 +98,32 @@ describe("messaging chat apps", () => {
 });
 
 describe("messagingLinkUrl", () => {
-  it("opens a Telegram bot with the code as its start payload, and nothing else", () => {
+  it("builds one-tap link URLs for Telegram, WhatsApp, and iMessage/SMS lines", () => {
     expect(messagingLinkUrl("telegram", "@RakazoAppBot", "Z9KF-CVBD")).toBe(
       "https://t.me/RakazoAppBot?start=Z9KFCVBD",
     );
     expect(messagingLinkUrl("telegram-work", "@work_bot", "ABCD-2345")).toBe(
       "https://t.me/work_bot?start=ABCD2345",
     );
-    expect(messagingLinkUrl("whatsapp", "+15550001111", "ABCD-2345")).toBeNull();
+    expect(messagingLinkUrl("whatsapp", "+15550001111", "ABCD-2345")).toBe(
+      "https://wa.me/15550001111?text=ABCD-2345",
+    );
+    expect(messagingLinkUrl("linq-whatsapp", "+33 1 55 50 00 01", "ABCD-2345")).toBe(
+      "https://wa.me/33155500001?text=ABCD-2345",
+    );
+    expect(messagingLinkUrl("linq", "+1 (555) 000-1111", "ABCD-2345")).toBe(
+      "sms:+15550001111?&body=ABCD-2345",
+    );
+    expect(messagingLinkUrl("sendblue", "+15550001111", "ABCD-2345")).toBe(
+      "sms:+15550001111?&body=ABCD-2345",
+    );
+    expect(messagingLinkUrl("photon-pm", "+15550001111", "ABCD-2345")).toBe(
+      "sms:+15550001111?&body=ABCD-2345",
+    );
     expect(messagingLinkUrl("telegram", "RakazoAppBot", "ABCD-2345")).toBeNull();
+    expect(messagingLinkUrl("whatsapp", "not-a-phone", "ABCD-2345")).toBeNull();
+    expect(messagingLinkUrl("linq", "not-a-phone", "ABCD-2345")).toBeNull();
+    expect(messagingLinkUrl("slack", "#general", "ABCD-2345")).toBeNull();
+    expect(messagingLinkUrl("linq", "+15550001111", "   ")).toBeNull();
   });
 });

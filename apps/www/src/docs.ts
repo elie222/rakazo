@@ -75,6 +75,7 @@ export const DOCS_NAV = [
       { slug: "self-host-accounts", label: "Sign-in and accounts" },
       { slug: "self-host-models", label: "Models" },
       { slug: "self-host-integrations", label: "Tools and integrations" },
+      { slug: "self-host-credential-proxy", label: "Credential proxy" },
       { slug: "self-host-inbound-email", label: "Bot email addresses" },
       { slug: "self-host-meetings", label: "Meeting bots" },
       { slug: "self-host-sandbox-providers", label: "Computer providers" },
