@@ -71,6 +71,9 @@ export const PT_BR_MESSAGES: Record<string, string> = {
   "Could not reach the update server.": "Não foi possível acessar o servidor de atualizações.",
   "Allow local computer access?": "Permitir acesso ao computador local?",
   "Allow bots to use this computer?": "Permitir que os bots usem este computador?",
+  "Let a bot browse through this computer?":
+    "Permitir que um bot navegue na internet por este computador?",
+  "Approved sites": "Sites aprovados",
   Cancel: "Cancelar",
   Allow: "Permitir",
   "Bots on {host} can run commands, read and change files, and launch apps with your account’s permissions. You can revoke access in Settings.":

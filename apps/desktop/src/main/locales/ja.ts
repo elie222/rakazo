@@ -72,6 +72,9 @@ export const JA_MESSAGES: Record<string, string> = {
   "Could not reach the update server.": "アップデートサーバに接続できませんでした。",
   "Allow local computer access?": "ローカルコンピュータへのアクセスを許可しますか？",
   "Allow bots to use this computer?": "ボットにこのコンピュータの使用を許可しますか？",
+  "Let a bot browse through this computer?":
+    "ボットがこのコンピュータを経由してウェブを閲覧することを許可しますか？",
+  "Approved sites": "許可済みのサイト",
   Cancel: "キャンセル",
   Allow: "許可",
   "Bots on {host} can run commands, read and change files, and launch apps with your account’s permissions. You can revoke access in Settings.":

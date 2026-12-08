@@ -67,6 +67,8 @@ export const ZH_TW_MESSAGES: Record<string, string> = {
   "Could not reach the update server.": "無法連線到更新伺服器。",
   "Allow local computer access?": "要允許存取本機電腦嗎？",
   "Allow bots to use this computer?": "要允許機器人使用這台電腦嗎？",
+  "Let a bot browse through this computer?": "允許機器人透過這台電腦瀏覽網頁嗎？",
+  "Approved sites": "已核准的網站",
   Cancel: "取消",
   Allow: "允許",
   "Bots on {host} can run commands, read and change files, and launch apps with your account’s permissions. You can revoke access in Settings.":
