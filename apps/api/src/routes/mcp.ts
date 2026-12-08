@@ -346,7 +346,6 @@ export function mcpRoutes(ctx: RouterContext) {
       const clearing = update.action === "store" && Object.keys(update.material).length === 0;
       const row = await persistPreparedSecret(deps.prisma, deps.secrets, stored ?? undefined, () =>
         deps.prisma.$transaction(async (tx) => {
-          if (moves) await assertOwnsSpacesAllowing(tx, actor.userId, mcpServerToolKeys(existing));
           // A rename claims a name; availability changes take that lock before the secret,
           // so this takes it first too and the two can never wait on each other.
           if (config.slug !== existing.slug && !existing.organizationId)
@@ -355,6 +354,8 @@ export function mcpRoutes(ctx: RouterContext) {
             await lockOwner(tx, existing.organizationId, "mcp-endpoints");
             await assertNotInOrganization(tx, actor, nextEndpoint, existing.id);
           }
+          // After the owner locks, as a create takes them before the Space policy's.
+          if (moves) await assertOwnsSpacesAllowing(tx, actor.userId, mcpServerToolKeys(existing));
           await lockMcpOAuthMaterial(tx, input.id);
           const current = await tx.mcpServer.findFirst({
             where: { id: input.id, ...managed },

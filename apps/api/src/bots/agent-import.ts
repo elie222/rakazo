@@ -63,7 +63,6 @@ import {
   mcpServerToolKeys,
   readJsonColumn,
   reportJsonColumnOnce,
-  ToolNotAllowedError,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { z } from "zod";
@@ -582,6 +581,8 @@ export async function writeImportedBot<PreparedKey>(
         }),
     );
   }
+  // A Space that limits tools refuses a member's chosen servers before storing their secrets.
+  if (servers.length > 0) await assertToolAllowed(services.prisma, actor);
   const preparedServers: { id: string; config: McpServerConfigInput; stored: Stored }[] = [];
   for (const server of servers) {
     // A server renamed to avoid a clash keeps one name everywhere: its name is the new slug.
@@ -694,15 +695,8 @@ export async function writeImportedBot<PreparedKey>(
         (row) => row.slug,
       ),
     );
-    // A Space that limits tools keeps members' imported servers out, and allows an owner's.
-    const serversAllowed = await assertToolAllowed(tx, actor).then(
-      () => true,
-      (error) => {
-        if (error instanceof ToolNotAllowedError) return false;
-        throw error;
-      },
-    );
-    for (const prepared of serversAllowed ? preparedServers : []) {
+    if (preparedServers.length > 0) await assertToolAllowed(tx, actor);
+    for (const prepared of preparedServers) {
       const slug = freeSlug(prepared.config.slug, slugs);
       const config = {
         ...prepared.config,

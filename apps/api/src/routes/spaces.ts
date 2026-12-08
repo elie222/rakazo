@@ -101,6 +101,8 @@ export function spacesRoutes(ctx: RouterContext) {
           () => ctx.chatCatalog(actor),
         );
         await saveSpacePolicy(deps.prisma, actor, policy);
+        // Members' open chats read the policy for their limits.
+        await deps.events.publishSpaceChange?.(actor.spaceId, "capabilities");
         return spacePolicyView(deps.prisma, context.actor);
       }),
     },
