@@ -18,6 +18,7 @@ import type { Prisma } from "@rakazo/db";
 import {
   accountDeactivated,
   assertBotChatOpen,
+  isPrivateBot,
   isUniqueViolation,
   SpaceDeletionInProgressError,
   spaceTakesWork,
@@ -212,7 +213,12 @@ export async function wakeRoutine(deps: ExecutorDeps, routineId: string, schedul
       : await tickRoutineWatch(
           { ...deps, commandRefusal: protectedComputerLifecycleRefusal },
           routine,
-          { threadId: thread.id, botId: bot.id, privateChat: await isMemberChat(deps, thread.id) },
+          {
+            threadId: thread.id,
+            botId: bot.id,
+            // A private bot's shared computer is off for every chat, its groups' included.
+            privateChat: isPrivateBot(bot) || (await isMemberChat(deps, thread.id)),
+          },
           scheduledAt,
         );
   if (watchTick && !watchTick.run) return;
