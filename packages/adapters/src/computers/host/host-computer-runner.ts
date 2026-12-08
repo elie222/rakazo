@@ -37,7 +37,15 @@ export interface HostComputerCall {
  * Runs host computer requests from any transport: the local HTTP listener and the outbound
  * device socket share validation, limits, cancellation, and error sanitizing.
  */
-export function createHostComputerRunner(options: { root: string; screen?: HostScreen }) {
+export function createHostComputerRunner(options: {
+  root: string;
+  screen?: HostScreen;
+  browserEgress?: (
+    request: Extract<HostComputerRequest, { method: "browserEgress" }>,
+    signal: AbortSignal,
+  ) => Promise<void>;
+  browserEgressStatus?: (botId: string) => Promise<readonly string[]>;
+}) {
   let enabled = false;
   const active = new Map<
     AbortController,
@@ -73,6 +81,13 @@ export function createHostComputerRunner(options: { root: string; screen?: HostS
     const computer = ref(input.botId);
     const scope = { botId: input.botId, signal: context.signal };
     switch (input.method) {
+      case "browserEgressStatus":
+        yield (await options.browserEgressStatus?.(input.botId)) ?? [];
+        break;
+      case "browserEgress":
+        if (!options.browserEgress) throw new Error("Browser routing is unavailable");
+        await options.browserEgress(input, context.signal);
+        break;
       case "screenObserve":
         yield await screen().observe(scope, input.app, { query: input.query });
         break;

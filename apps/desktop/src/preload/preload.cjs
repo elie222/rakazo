@@ -69,6 +69,8 @@ contextBridge.exposeInMainWorld("rakazoDesktop", {
   device: {
     state: () => ipcRenderer.invoke("desktop.device.state"),
     setAllowed: (allowed) => ipcRenderer.invoke("desktop.device.setAllowed", allowed),
+    setBrowserEgress: (botId, hosts) =>
+      ipcRenderer.invoke("desktop.device.setBrowserEgress", botId, hosts),
   },
   locale: {
     set: (locale) => ipcRenderer.invoke("desktop.locale.set", locale),

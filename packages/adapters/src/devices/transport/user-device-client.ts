@@ -1,7 +1,11 @@
-import { USER_DEVICE_CONNECT_PATH } from "@rakazo/contracts";
+import { BROWSER_EGRESS_DESKTOP_PATH, USER_DEVICE_CONNECT_PATH } from "@rakazo/contracts";
 import { secureHttpOrigin } from "@rakazo/contracts/network-host";
-import WebSocket from "ws";
-import type { HostComputerFrame } from "../../computers/host/host-computer-protocol.js";
+import WebSocket, { createWebSocketStream } from "ws";
+import { connectBrowserEgressDestination } from "../../computers/host/browser-egress-destination.js";
+import type {
+  HostComputerFrame,
+  HostComputerRequest,
+} from "../../computers/host/host-computer-protocol.js";
 import { HOST_COMPUTER_MAX_BYTES } from "../../computers/host/host-computer-protocol.js";
 import type { HostComputerCall } from "../../computers/host/host-computer-runner.js";
 import { createHostComputerRunner } from "../../computers/host/host-computer-runner.js";
@@ -15,6 +19,7 @@ import {
   userDeviceServerMessage,
 } from "../../computers/host/user-device-protocol.js";
 import type { HostScreen } from "../../computers/screens/host-screen.js";
+import { bridgeBrowserEgressStreams, openBrowserEgressSocket } from "./browser-egress-relay.js";
 
 /** One frame or request plus its small envelope, in either direction. */
 export const USER_DEVICE_MAX_MESSAGE_BYTES = HOST_COMPUTER_MAX_BYTES + 4096;
@@ -35,6 +40,14 @@ export interface UserDeviceClientOptions {
   onRevoked: (reason?: UserDeviceRevokeReason) => void;
   /** Whether this computer lets the server's bots run anything. Asked before every request. */
   authorize: () => Promise<boolean>;
+  /** Sites separately confirmed in the native UI for this paired account. */
+  browserEgress?: (botId: string) => Promise<
+    | {
+        hosts: ReadonlySet<string>;
+        signal: AbortSignal;
+      }
+    | undefined
+  >;
   retryMs?: { min: number; max: number };
 }
 
@@ -47,10 +60,34 @@ export function startUserDeviceClient(options: UserDeviceClientOptions) {
   if (secureHttpOrigin(options.serverUrl) === null)
     throw new Error("Local computer access requires HTTPS or loopback");
   const retry = options.retryMs ?? { min: 1_000, max: 60_000 };
-  const runner = createHostComputerRunner({ root: options.root, screen: options.screen });
-  runner.setEnabled(true);
   const url = new URL(USER_DEVICE_CONNECT_PATH, options.serverUrl);
   url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
+  const runner = createHostComputerRunner({
+    root: options.root,
+    screen: options.screen,
+    async browserEgressStatus(botId) {
+      const grant = await options.browserEgress?.(botId);
+      return grant && !grant.signal.aborted ? [...grant.hosts] : [];
+    },
+    async browserEgress(request, signal) {
+      const grant = await options.browserEgress?.(request.botId);
+      if (!grant) throw new Error("Browser routing needs approval on your computer");
+      const linked = AbortSignal.any([signal, grant.signal]);
+      const tcp = await connectBrowserEgressDestination(request.host, grant.hosts, linked);
+      const localClosed = new AbortController();
+      tcp.on("error", () => localClosed.abort());
+      tcp.once("close", () => localClosed.abort());
+      try {
+        const connected = AbortSignal.any([linked, localClosed.signal]);
+        const join = new URL(BROWSER_EGRESS_DESKTOP_PATH, url);
+        const relay = await openBrowserEgressSocket(join, request.ticket, connected);
+        await bridgeBrowserEgressStreams(tcp, createWebSocketStream(relay), connected);
+      } finally {
+        tcp.destroy();
+      }
+    },
+  });
+  runner.setEnabled(true);
   let stopped = false;
   let attempt = 0;
   let socket: WebSocket | undefined;
@@ -196,9 +233,12 @@ export function startUserDeviceClient(options: UserDeviceClientOptions) {
       });
     }
 
-    async function handle(id: string, request: unknown) {
+    async function handle(id: string, request: HostComputerRequest) {
       authorizing.add(id);
-      const allowed = await options.authorize().catch(() => false);
+      const allowed =
+        request.method === "browserEgress" || request.method === "browserEgressStatus"
+          ? options.browserEgress !== undefined
+          : await options.authorize().catch(() => false);
       if (!authorizing.delete(id) || socket !== ws) return;
       if (!allowed) {
         await send(id, { error: NOT_ALLOWED_MESSAGE }).catch(() => undefined);

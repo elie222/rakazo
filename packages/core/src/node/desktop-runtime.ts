@@ -414,6 +414,23 @@ function browserSessionBusLines(index: number | undefined, env: DesktopEnvironme
   return [`if [ -r ${bus} ]; then . ${bus}; else unset DBUS_SESSION_BUS_ADDRESS; fi`];
 }
 
+export function browserEgressPath(screenId: string) {
+  return `/tmp/rakazo/browser-egress-${browserKeyForScreen(screenId)}`;
+}
+
+export function clearBrowserEgressCommand(screenId: string) {
+  const file = shellQuote(browserEgressPath(screenId));
+  return [
+    `if [ -f ${file} ]; then`,
+    `  egress_pid=$(sed -n '2p' ${file})`,
+    `  rm -f -- ${file}`,
+    '  case "$egress_pid" in ""|*[!0-9]*) ;;',
+    '    *) if grep -zFxq /usr/local/bin/rakazo-browser-egress "/proc/$egress_pid/cmdline" 2>/dev/null; then kill "$egress_pid" 2>/dev/null || true; fi ;;',
+    "  esac",
+    "fi",
+  ].join("\n");
+}
+
 function browserLauncherCommand(
   index: number | undefined,
   screenId: string,
@@ -430,6 +447,12 @@ function browserLauncherCommand(
       : []),
     "browser=$(command -v rakazo-browser || command -v google-chrome || command -v google-chrome-stable || command -v chromium || command -v chromium-browser)",
     `export DISPLAY=${layout.display} HOME=${shellQuote(env.homeDir)}`,
+    'if [[ ! -v RAKAZO_BROWSER_PROXY_PAC_URL || -z "$RAKAZO_BROWSER_PROXY_PAC_URL" ]]; then',
+    `  if [ -f ${shellQuote(browserEgressPath(screenId))} ]; then`,
+    `    RAKAZO_BROWSER_PROXY_PAC_URL=$(sed -n '3p' ${shellQuote(browserEgressPath(screenId))})`,
+    "    export RAKAZO_BROWSER_PROXY_PAC_URL",
+    "  fi",
+    "fi",
     // The boot portal draws on displayStart; other screens use their own portal bus
     // and must not fall back to the image's boot bus.
     ...browserSessionBusLines(index, env),
@@ -1064,6 +1087,10 @@ print(index)
     'printf "%s\\n%s\\n%s\\n" "$index" "$incoming" "$view_token" >"$slot.next"',
     'mv "$slot.next" "$slot"',
     "flock -u 9; exec 9>&-",
+    `if [ -f ${shellQuote(browserEgressPath(screenId))} ] && [ "$(sed -n '1p' ${shellQuote(browserEgressPath(screenId))})" != "$incoming" ]; then`,
+    stopBrowserCommand(screenId, env),
+    clearBrowserEgressCommand(screenId),
+    "fi",
     `bash -eu -c ${shellQuote(renderEnsureScreenCommand(undefined, screenId, TOKEN_PLACEHOLDER, env).replace(shellQuote(TOKEN_PLACEHOLDER), '"$2"'))} desktop "$index" "$view_token"`,
     'printf "RAKAZO_DESKTOP=%s:%s\\n" "$index" "$view_token"',
   ].join("\n");
@@ -1091,11 +1118,17 @@ export function releaseDesktopCommand(
 ) {
   return [
     ...registryLockCommand(screenId),
-    '[ -f "$slot" ] || exit 0',
+    'if [ ! -f "$slot" ]; then',
+    `  if [ "$(sed -n '1p' ${shellQuote(browserEgressPath(screenId))} 2>/dev/null)" = ${shellQuote(leaseId ?? "")} ]; then`,
+    clearBrowserEgressCommand(screenId),
+    "  fi",
+    "  exit 0",
+    "fi",
     ...acceptLeaseCommand(leaseId, true),
     'index=$(sed -n "1p" "$slot")',
     "flock -u 9; exec 9>&-",
     `bash -eu -c ${shellQuote(renderStopExtraScreenCommand(undefined, screenId, env))} desktop "$index"`,
+    clearBrowserEgressCommand(screenId),
     // Chromium has stopped. Publish that before clearing the slot so a later
     // lock or removal failure is not read as a browser that is still running.
     // set -e leaves that failure non-zero, and the slot is removed only while

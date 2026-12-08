@@ -1,0 +1,233 @@
+import { randomUUID } from "node:crypto";
+import type { IncomingMessage } from "node:http";
+import type { Duplex } from "node:stream";
+import {
+  BROWSER_EGRESS_BROWSER_PATH,
+  BROWSER_EGRESS_DESKTOP_PATH,
+  BrowserEgressHost,
+} from "@rakazo/contracts";
+import { deadlineSignal, withAbort } from "@rakazo/core";
+import { createWebSocketStream, WebSocket, WebSocketServer } from "ws";
+import type { UserDeviceGateway } from "../../computers/host/user-device-protocol.js";
+import type { BrowserEgressTicket } from "./browser-egress-ticket.js";
+import {
+  BROWSER_EGRESS_INTERNAL_PATH,
+  BROWSER_EGRESS_SETUP_MS,
+  browserEgressTickets,
+} from "./browser-egress-ticket.js";
+
+const MAX_FRAME_BYTES = 128 * 1024;
+const SOCKET_IDLE_MS = 60_000;
+const TUNNELS_PER_RUN = 32;
+const BROWSER_EGRESS_HOST_HEADER = "x-rakazo-egress-host";
+
+type BrowserTicket = Extract<BrowserEgressTicket, { kind: "browser" }>;
+type DesktopTicket = Extract<BrowserEgressTicket, { kind: "desktop" }>;
+type Upgrade = { request: IncomingMessage; socket: Duplex; head: Buffer };
+
+function accept(wss: WebSocketServer, { request, socket, head }: Upgrade) {
+  return new Promise<WebSocket>((resolve, reject) => {
+    const closed = () => reject(new Error("WebSocket upgrade closed"));
+    socket.once("close", closed);
+    wss.handleUpgrade(request, socket, head, (ws) => {
+      socket.off("close", closed);
+      resolve(ws);
+    });
+  });
+}
+
+function refuse(socket: Duplex, status: string) {
+  socket.end(`HTTP/1.1 ${status}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);
+}
+
+export function bridgeBrowserEgressStreams(left: Duplex, right: Duplex, signal: AbortSignal) {
+  return new Promise<void>((resolve) => {
+    const close = () => {
+      clearTimeout(idle);
+      signal.removeEventListener("abort", close);
+      left.destroy();
+      right.destroy();
+      resolve();
+    };
+    const idle = setTimeout(close, SOCKET_IDLE_MS);
+    idle.unref();
+    for (const stream of [left, right]) {
+      stream.on("error", close);
+      stream.once("close", close);
+      stream.on("data", () => idle.refresh());
+    }
+    signal.addEventListener("abort", close, { once: true });
+    if (signal.aborted) close();
+    else left.pipe(right).pipe(left);
+  });
+}
+
+export function openBrowserEgressSocket(url: URL, credential: string, signal: AbortSignal) {
+  signal.throwIfAborted();
+  return new Promise<WebSocket>((resolve, reject) => {
+    const socket = new WebSocket(url, {
+      headers: { authorization: `Bearer ${credential}` },
+      handshakeTimeout: BROWSER_EGRESS_SETUP_MS,
+      maxPayload: MAX_FRAME_BYTES,
+      perMessageDeflate: false,
+    });
+    const abort = () => socket.terminate();
+    signal.addEventListener("abort", abort, { once: true });
+    socket.on("error", reject);
+    socket.once("close", () => {
+      signal.removeEventListener("abort", abort);
+      reject(new Error("Browser route closed"));
+    });
+    socket.once("open", () => resolve(socket));
+  });
+}
+
+/** Browser data stays opaque during the relay. A desktop invitation is single-use and brief. */
+export function createBrowserEgressRelay(deps: {
+  secret: string;
+  address: string;
+  devices: Pick<UserDeviceGateway, "request">;
+  authorize: (grant: BrowserTicket, host: string) => Promise<boolean>;
+}) {
+  const tickets = browserEgressTickets(deps.secret);
+  const invites = new Map<string, (socket: WebSocket) => void>();
+  const active = new Map<string, number>();
+  const wss = new WebSocketServer({
+    noServer: true,
+    maxPayload: MAX_FRAME_BYTES,
+    perMessageDeflate: false,
+  });
+  const shutdown = new AbortController();
+
+  async function join(upgrade: Upgrade, grant: DesktopTicket, internal: boolean) {
+    if (grant.address === deps.address) {
+      const receive = invites.get(grant.id);
+      if (!receive) return refuse(upgrade.socket, "410 Gone");
+      invites.delete(grant.id);
+      receive(await accept(wss, upgrade));
+      return;
+    }
+    if (internal) return refuse(upgrade.socket, "404 Not Found");
+    const url = new URL(BROWSER_EGRESS_INTERNAL_PATH, grant.address);
+    url.protocol = "ws:";
+    const abort = new AbortController();
+    const signal = AbortSignal.any([shutdown.signal, abort.signal]);
+    upgrade.socket.once("close", () => abort.abort());
+    const peer = await openBrowserEgressSocket(url, tickets.sign(grant), signal);
+    try {
+      if (signal.aborted) return;
+      const desktop = await accept(wss, upgrade);
+      await bridgeBrowserEgressStreams(
+        createWebSocketStream(desktop),
+        createWebSocketStream(peer),
+        signal,
+      );
+    } finally {
+      peer.terminate();
+    }
+  }
+
+  async function browse(upgrade: Upgrade, grant: BrowserTicket) {
+    const host = BrowserEgressHost.safeParse(upgrade.request.headers[BROWSER_EGRESS_HOST_HEADER]);
+    if (!host.success || !grant.hosts.includes(host.data))
+      return refuse(upgrade.socket, "403 Forbidden");
+    const count = active.get(grant.runId) ?? 0;
+    if (count >= TUNNELS_PER_RUN) return refuse(upgrade.socket, "429 Too Many Requests");
+    active.set(grant.runId, count + 1);
+    const controller = new AbortController();
+    const signal = AbortSignal.any([
+      shutdown.signal,
+      controller.signal,
+      deadlineSignal(Math.max(0, grant.expiresAt - Date.now())),
+    ]);
+    upgrade.socket.once("close", () => controller.abort());
+    const id = randomUUID();
+    let peer: WebSocket | undefined;
+    try {
+      if (!(await deps.authorize(grant, host.data))) return refuse(upgrade.socket, "403 Forbidden");
+      signal.throwIfAborted();
+      const setup = deadlineSignal(BROWSER_EGRESS_SETUP_MS, signal);
+      const ready = new Promise<WebSocket>((resolve) => {
+        invites.set(id, (socket) => {
+          if (setup.aborted) socket.terminate();
+          else resolve(socket);
+        });
+      });
+      const ticket = tickets.sign({
+        kind: "desktop",
+        id,
+        address: deps.address,
+        expiresAt: Date.now() + BROWSER_EGRESS_SETUP_MS,
+      });
+      const control = (async () => {
+        for await (const _ of deps.devices.request(
+          grant.userId,
+          {
+            method: "browserEgress",
+            botId: grant.botId,
+            runId: grant.runId,
+            host: host.data,
+            ticket,
+          },
+          signal,
+          grant.deviceId,
+        )) {
+          // The joined socket carries the data. The control request only owns its lifetime.
+        }
+      })();
+      void control.then(
+        () => controller.abort(),
+        () => controller.abort(),
+      );
+      peer = await withAbort(ready, setup);
+      signal.throwIfAborted();
+      const browser = await accept(wss, upgrade);
+      await bridgeBrowserEgressStreams(
+        createWebSocketStream(browser),
+        createWebSocketStream(peer),
+        signal,
+      );
+    } finally {
+      controller.abort();
+      invites.delete(id);
+      peer?.terminate();
+      const remaining = (active.get(grant.runId) ?? 1) - 1;
+      if (remaining) active.set(grant.runId, remaining);
+      else active.delete(grant.runId);
+    }
+  }
+
+  return {
+    handleUpgrade(request: IncomingMessage, socket: Duplex, head: Buffer): boolean {
+      const path = URL.parse(request.url ?? "", "http://device")?.pathname;
+      if (
+        path !== BROWSER_EGRESS_BROWSER_PATH &&
+        path !== BROWSER_EGRESS_DESKTOP_PATH &&
+        path !== BROWSER_EGRESS_INTERNAL_PATH
+      )
+        return false;
+
+      socket.on("error", () => socket.destroy());
+      const grant = tickets.verify(request.headers.authorization);
+      if (!grant || shutdown.signal.aborted) {
+        refuse(socket, "401 Unauthorized");
+        return true;
+      }
+      const upgrade = { request, socket, head };
+      const task =
+        path === BROWSER_EGRESS_BROWSER_PATH
+          ? grant.kind === "browser" && browse(upgrade, grant)
+          : grant.kind === "desktop" && join(upgrade, grant, path === BROWSER_EGRESS_INTERNAL_PATH);
+      if (!task) refuse(socket, "403 Forbidden");
+      else
+        void task.catch(() => {
+          if (!socket.destroyed) socket.destroy();
+        });
+      return true;
+    },
+    close() {
+      shutdown.abort();
+      wss.close();
+    },
+  };
+}

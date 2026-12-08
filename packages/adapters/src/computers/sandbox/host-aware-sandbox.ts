@@ -149,6 +149,11 @@ async function createBaseRunSandbox(
 
 export class HostAwareSandbox implements SandboxProvider {
   readonly pageBrowser?: SandboxProvider["pageBrowser"];
+  readonly configureBrowserEgress: NonNullable<SandboxProvider["configureBrowserEgress"]> = async (
+    computer,
+    route,
+    context,
+  ) => (await this.route(computer).configureBrowserEgress?.(computer, route, context)) ?? false;
 
   constructor(
     private readonly isolated: SandboxProvider,

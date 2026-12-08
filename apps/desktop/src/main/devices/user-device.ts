@@ -10,6 +10,7 @@ import type {
   UserDevicePairResponse,
 } from "@rakazo/contracts";
 import {
+  BrowserEgressHosts,
   USER_DEVICE_PAIR_PATH,
   USER_DEVICE_PATH,
   USER_DEVICE_SESSION_PATH,
@@ -147,6 +148,7 @@ export function createUserDeviceAccess(deps: {
   device: () => Promise<UserDevicePairRequest>;
   /** The native consent prompt. Resolves true only when the person clicks Allow. */
   confirm: (host: string) => Promise<boolean>;
+  confirmBrowserEgress?: (server: string, hosts: readonly string[]) => Promise<boolean>;
   /** Optional screen setup follows the persisted consent, including consent asked by a bot. */
   prepareAccess?: (valid: () => boolean) => Promise<void>;
   serverHeaders: (url: string) => Record<string, string>;
@@ -154,7 +156,10 @@ export function createUserDeviceAccess(deps: {
   connect: (
     origin: string,
     token: string,
-    events: Pick<UserDeviceClientOptions, "onRevoked" | "authorize" | "serverHeaders">,
+    events: Pick<
+      UserDeviceClientOptions,
+      "onRevoked" | "authorize" | "serverHeaders" | "browserEgress"
+    >,
   ) => { close(): void; cancelAll(): void };
 }) {
   let current: string | null = null;
@@ -175,10 +180,23 @@ export function createUserDeviceAccess(deps: {
   const tying = new Map<string, { again: boolean }>();
   /** A revoked token's file deletion, which a new pairing's save must follow. */
   const removals = new Map<string, Promise<void>>();
+  const egressControllers = new Map<string, AbortController>();
+  const egressSaves = new Map<string, Promise<void>>();
+  let egressChange = 0;
+
+  function egressFile(origin: string, userId: string, deviceId: string, botId: string) {
+    const scope = createHash("sha256")
+      .update(JSON.stringify([userId, deviceId, botId]))
+      .digest("hex");
+    return deviceFile(deps.userDataDir, origin, `.egress-${scope}`);
+  }
 
   function disconnect() {
     client?.close();
     client = undefined;
+    ++egressChange;
+    for (const controller of egressControllers.values()) controller.abort();
+    egressControllers.clear();
   }
 
   function start(origin: string, token: string) {
@@ -210,6 +228,24 @@ export function createUserDeviceAccess(deps: {
         if (current === origin) void pair();
       },
       authorize: () => authorize(origin),
+      browserEgress: async (botId) => {
+        const device = paired.get(origin);
+        if (!device?.userId || !device.deviceId || origin !== current) return undefined;
+        const generation = egressChange;
+        const file = egressFile(origin, device.userId, device.deviceId, botId);
+        await egressSaves.get(file);
+        const raw = await readPrivateFile(file, MAX_DEVICE_FILE_BYTES);
+        if (raw === null || generation !== egressChange || paired.get(origin) !== device)
+          return undefined;
+        const hosts = BrowserEgressHosts.safeParse(JSON.parse(raw)).data;
+        if (!hosts) return undefined;
+        let controller = egressControllers.get(file);
+        if (!controller) {
+          controller = new AbortController();
+          egressControllers.set(file, controller);
+        }
+        return { hosts: new Set(hosts), signal: controller.signal };
+      },
     });
     client = active;
   }
@@ -424,6 +460,35 @@ export function createUserDeviceAccess(deps: {
   }
 
   return {
+    async setBrowserEgress(origin: string, botId: string, hosts: string[] | null) {
+      const device = paired.get(origin);
+      if (origin !== current || !device?.userId || !device.deviceId) return null;
+      const file = egressFile(origin, device.userId, device.deviceId, botId);
+      const generation = ++egressChange;
+      if (hosts && !(await deps.confirmBrowserEgress?.(new URL(origin).host, hosts))) return null;
+      if (generation !== egressChange || paired.get(origin) !== device || origin !== current)
+        return null;
+      ++egressChange;
+      egressControllers.get(file)?.abort();
+      egressControllers.delete(file);
+      const previous = egressSaves.get(file);
+      const save = (async () => {
+        if (previous) await bestEffort("previous browser route approval", previous);
+        if (hosts) {
+          await mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
+          await writePrivateFile(file, JSON.stringify(hosts));
+        } else {
+          await rm(file, { force: true });
+        }
+      })();
+      egressSaves.set(file, save);
+      try {
+        await save;
+      } finally {
+        if (egressSaves.get(file) === save) egressSaves.delete(file);
+      }
+      return device.deviceId;
+    },
     /** Switches to a server origin (or none), connecting or pairing unless this computer declined it. */
     async select(origin: string | null) {
       origin = secureHttpOrigin(origin ?? undefined);

@@ -130,6 +130,9 @@ describe("remote computer access", () => {
       cancelled: number;
       revoke: (reason?: "session-ended") => void;
       authorize: () => Promise<boolean>;
+      browserEgress: Parameters<
+        Parameters<typeof createUserDeviceAccess>[0]["connect"]
+      >[2]["browserEgress"];
     }[] = [];
     const access = createUserDeviceAccess({
       userDataDir: userData,
@@ -151,6 +154,7 @@ describe("remote computer access", () => {
           cancelled: 0,
           revoke: events.onRevoked,
           authorize: events.authorize,
+          browserEgress: events.browserEgress,
         };
         clients.push(client);
         return {
@@ -180,6 +184,36 @@ describe("remote computer access", () => {
     expect(fetch).not.toHaveBeenCalled();
     expect(confirm).not.toHaveBeenCalled();
     expect(clients).toHaveLength(0);
+  });
+
+  it("requires native approval per bot and revokes its live browser connections", async () => {
+    await savePairedDevice(
+      userData,
+      origin,
+      {
+        token: "device-token",
+        deviceId: "device-example",
+        userId: "user-example",
+      },
+      cipher,
+    );
+    const confirmBrowserEgress = vi.fn(async () => false);
+    const { access, clients } = setup({ confirmBrowserEgress });
+    await access.select(origin);
+    const approval = clients[0]!.browserEgress!;
+    const hosts = ["www.example.com"];
+    expect(await approval("bot-example")).toBeUndefined();
+    expect(await access.setBrowserEgress(origin, "bot-example", hosts)).toBeNull();
+    expect(await approval("bot-example")).toBeUndefined();
+
+    confirmBrowserEgress.mockResolvedValue(true);
+    expect(await access.setBrowserEgress(origin, "bot-example", hosts)).toBe("device-example");
+    const active = await approval("bot-example");
+    expect(active?.hosts).toEqual(new Set(hosts));
+    expect(await approval("another-bot")).toBeUndefined();
+    await access.setBrowserEgress(origin, "bot-example", null);
+    expect(active?.signal.aborted).toBe(true);
+    expect(await approval("bot-example")).toBeUndefined();
   });
 
   it("pairs with the window session on its own and connects without granting anything", async () => {

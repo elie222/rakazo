@@ -51,6 +51,20 @@ Either way, the app asks **Allow bots to use this computer?** before access is g
 > With **Use this Mac**, bots can run commands without asking. Don't choose it for a server other
 > people use.
 
+## Route a bot’s browser through this computer
+
+In the desktop app, open the bot’s **Settings** and choose **Browser routing**. This option is
+available for a bot with **Own computer** in a private Space on an HTTPS server with paired
+devices. Enter the exact website hostnames to approve and confirm them in the native prompt.
+
+The bot and its browser still run on the bot’s computer. Approved HTTPS sites use the paired
+computer’s network connection when the computer is online at the start of a run and the browser
+image supports routing. If the paired computer is unavailable at startup, the browser uses its
+usual cloud connection. Activity shows the selected browser route. If the connection drops
+mid-request, that request fails without being replayed through the cloud.
+
+**Use cloud only** in the bot’s browser routing settings turns it off.
+
 ## Updates
 
 The app checks for updates and downloads them in the background. When one is ready, an

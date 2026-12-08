@@ -12,6 +12,7 @@ type Procedure = {
 }[keyof RpcClient & string];
 
 const READS: Record<ReadChangeKind, readonly Procedure[]> = {
+  browserRouting: [["bots", "browserEgress"]],
   deploymentModel: [],
   capabilities: [],
   integrations: [

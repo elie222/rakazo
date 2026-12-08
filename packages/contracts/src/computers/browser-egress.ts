@@ -1,0 +1,29 @@
+import * as z from "zod";
+import { ipVersion, isCloudMetadataHost, isInternalHostname } from "../clients/network-host.js";
+import { Id } from "../ids.js";
+
+const DNS_LABEL = "[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?";
+const PUBLIC_DNS_NAME = new RegExp(`^(?:${DNS_LABEL}\\.)+${DNS_LABEL}$`);
+
+/** Exact DNS names. Reject names the URL parser would treat as an IP address. */
+export const BrowserEgressHost = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .max(253)
+  .refine(
+    (name) =>
+      PUBLIC_DNS_NAME.test(name) &&
+      ipVersion(name) === 0 &&
+      !isInternalHostname(name) &&
+      !isCloudMetadataHost(name) &&
+      URL.parse(`https://${name}`)?.hostname === name,
+    { error: "Enter a website hostname, such as www.example.com" },
+  );
+
+export const BrowserEgressHosts = z.array(BrowserEgressHost).min(1).max(20);
+export const BrowserEgressSettings = z.object({
+  deviceId: Id,
+  hosts: BrowserEgressHosts,
+});
+export type BrowserEgressSettings = z.infer<typeof BrowserEgressSettings>;

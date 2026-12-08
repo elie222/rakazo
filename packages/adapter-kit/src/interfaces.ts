@@ -122,6 +122,13 @@ import type {
   WebSearchRequest,
 } from "./web.js";
 
+export interface BrowserEgressRoute {
+  relay: string;
+  ticket: string;
+  hosts: readonly string[];
+  expiresAt: number;
+}
+
 export interface SandboxProvider {
   /** Providers tied to one external desktop reject references belonging to another connection. */
   ownsReference?(computer: Pick<ComputerRef, "kind" | "providerRef">): boolean;
@@ -281,6 +288,12 @@ export interface SandboxProvider {
   keepAlive?(computer: ComputerRef): Promise<void>;
   /** Drop a single-screen graphical claim for this bot so another Team bot can use the display. */
   releaseScreen?(computer: ComputerRef, context: AdapterContext): Promise<void>;
+  /** Installs the run's browser-only route on an image that supports it. */
+  configureBrowserEgress?(
+    computer: ComputerRef,
+    route: BrowserEgressRoute,
+    context: AdapterContext,
+  ): Promise<boolean>;
   /**
    * Stops the computer, keeping its disk where the provider can. `discardUnsaved` says nothing on
    * the computer can be read anymore: a provider that refuses to stop because it cannot save the

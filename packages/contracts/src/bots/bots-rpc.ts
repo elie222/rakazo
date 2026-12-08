@@ -1,5 +1,6 @@
 import { oc } from "@orpc/contract";
 import * as z from "zod";
+import { BrowserEgressSettings } from "../computers/browser-egress.js";
 import { ComputerModeSchema } from "../computers/computer.js";
 import { Id } from "../ids.js";
 import {
@@ -93,6 +94,12 @@ export const botsRpc = {
       )
       .output(BotSchema),
     setComputer: oc.input(z.object({ botId: Id, mode: ComputerModeSchema })).output(BotSchema),
+    browserEgress: oc
+      .input(botId)
+      .output(z.object({ available: z.boolean(), setting: BrowserEgressSettings.nullable() })),
+    setBrowserEgress: oc
+      .input(z.object({ botId: Id, setting: BrowserEgressSettings.nullable() }))
+      .output(BrowserEgressSettings.nullable()),
     archive: oc.input(botId).output(z.object({ ok: z.literal(true) })),
     restore: oc.input(botId).output(z.object({ ok: z.literal(true) })),
     remove: oc

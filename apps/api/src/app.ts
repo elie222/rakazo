@@ -65,10 +65,7 @@ import {
   StripeBillingProvider,
   startServerFoundation,
   stripeBillingConfigFromEnv,
-  UserDeviceHub,
   UserDevices,
-  userDeviceForwardSecret,
-  userDeviceInternalAddress,
   verifyModelServesAgents,
   withHostComputerScreen,
 } from "@rakazo/adapters";
@@ -125,6 +122,7 @@ import { mountArtifactHttpRoutes } from "./content/artifact-routes.js";
 import { storeInboundAttachment } from "./content/artifacts.js";
 import { mountPageAppRoutes } from "./content/page-app-routes.js";
 import { mountSharedPages } from "./content/shared-pages.js";
+import { appUserDevices } from "./devices/app-user-devices.js";
 import { apiEmail, emailErrorLogger } from "./email/email.js";
 import { mountEmailInboundRoute } from "./email/email-inbound.js";
 import { lifecycleEmailScheduler } from "./email/lifecycle-email.js";
@@ -454,12 +452,11 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     meetings,
     meetingCalendar,
   };
-  const userDeviceSecret = userDeviceForwardSecret(env.encryptionKey);
-  const address = await userDeviceInternalAddress(env);
-  const userDeviceHub = env.userDevicesEnabled ? new UserDeviceHub({ prisma, address }) : undefined;
-  const userDevices = userDeviceHub
-    ? new UserDevices({ prisma, forwardSecret: userDeviceSecret, hub: userDeviceHub })
-    : undefined;
+  const { userDeviceSecret, userDeviceHub, userDevices, deviceUpgrade } = await appUserDevices(
+    prisma,
+    env,
+    shutdown.signal,
+  );
   const deviceSessions = {
     prisma,
     devices: userDevices ?? new UserDevices({ prisma, forwardSecret: userDeviceSecret }),
@@ -956,7 +953,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     runtime,
     awaitIdle: inMemoryJobs ? () => inMemoryJobs.awaitIdle() : undefined,
     backgroundFailures: inMemoryJobs ? () => inMemoryJobs.failureCounts() : undefined,
-    ...phoneCalls.serve(app, userDeviceHub),
+    ...phoneCalls.serve(app, deviceUpgrade),
     stop: (options = {}) => {
       if (!options.letRunsFinish) runDrain.end();
       stopped ??= (async () => {

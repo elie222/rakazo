@@ -3,7 +3,11 @@ import http from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { USER_DEVICE_CONNECT_PATH } from "@rakazo/contracts";
+import {
+  BROWSER_EGRESS_BROWSER_PATH,
+  BROWSER_EGRESS_DESKTOP_PATH,
+  USER_DEVICE_CONNECT_PATH,
+} from "@rakazo/contracts";
 import type { PreviewServer } from "vite";
 import { preview } from "vite";
 import { afterEach, describe, expect, it } from "vitest";
@@ -151,6 +155,24 @@ describe("apiProxy", () => {
     await expect(upgrade(port, { headers: { Host: "evil.example" } })).resolves.toBe(404);
     await expect(upgrade(port, { headers: { Host: "app.example.test" } })).resolves.toBe(101);
     expect(upgrades).toHaveLength(1);
+  });
+
+  it("forwards only the public browser routing upgrades", async () => {
+    const { target, upgrades } = await startApi();
+    const port = await startPreview(target);
+    const headers = { Host: "app.example.test" };
+
+    for (const path of [BROWSER_EGRESS_BROWSER_PATH, BROWSER_EGRESS_DESKTOP_PATH]) {
+      await expect(upgrade(port, { headers, path })).resolves.toBe(101);
+      await expect(upgrade(port, { headers, path: `${path}/other` })).resolves.toBe(404);
+    }
+    await expect(
+      upgrade(port, {
+        headers,
+        path: "/internal/user-devices/browser-egress",
+      }),
+    ).resolves.toBe(404);
+    expect(upgrades).toHaveLength(2);
   });
 });
 

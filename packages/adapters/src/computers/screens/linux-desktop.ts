@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { pathToFileURL } from "node:url";
 import type {
   AdapterContext,
+  BrowserEgressRoute,
   CommandRequest,
   ComputerAction,
   ComputerActionRequest,
@@ -20,8 +21,10 @@ import type { DesktopEnvironment } from "@rakazo/core/node/desktop-runtime";
 import {
   BROWSER_APPLICATIONS,
   BROWSER_STILL_RUNNING_EXIT,
+  browserEgressPath,
   browserLauncherPath,
   browserProfilePathForScreen,
+  clearBrowserEgressCommand,
   desktopControlCommand,
   desktopTerminalCommand,
   desktopUrl,
@@ -33,6 +36,7 @@ import {
   screenPorts,
   shellQuote,
   stopAllDesktopBrowsersCommand,
+  stopBrowserCommand,
 } from "@rakazo/core/node/desktop-runtime";
 import { getLogger } from "@rakazo/logging";
 import {
@@ -339,10 +343,40 @@ export class LinuxDesktop {
     await this.run(computer, stopAllDesktopBrowsersCommand(env), context);
   }
 
+  async configureBrowserEgress(
+    computer: ComputerRef,
+    route: BrowserEgressRoute,
+    context: AdapterContext,
+  ) {
+    if (!context.screenLeaseId || !this.host.runWithInput) return false;
+    const env = await this.host.environment(computer, context);
+    const key = screenSessionKey(context);
+    const result = await this.host.runWithInput(
+      computer,
+      [
+        "set -eu",
+        "command -v rakazo-browser >/dev/null && command -v rakazo-browser-egress >/dev/null || exit 78",
+        'if [[ -v RAKAZO_BROWSER_PROXY_PAC_URL && -n "$RAKAZO_BROWSER_PROXY_PAC_URL" ]]; then exit 78; fi',
+        stopBrowserCommand(key, env),
+        clearBrowserEgressCommand(key),
+        `exec rakazo-browser-egress ${shellQuote(browserEgressPath(key))}`,
+      ].join("\n"),
+      JSON.stringify({ ...route, lease: context.screenLeaseId }),
+      60_000,
+      context,
+    );
+    return result.code === 0;
+  }
+
   async releaseScreen(computer: ComputerRef, context: AdapterContext) {
     const env = await this.host.environment(computer, context);
     const key = screenSessionKey(context);
-    if (context.keepScreenWarm && !context.cancelRunWork && !context.signal.aborted) {
+    if (
+      context.keepScreenWarm &&
+      !context.browserEgressActive &&
+      !context.cancelRunWork &&
+      !context.signal.aborted
+    ) {
       // Revoke the run's control and keep the display and browser for this bot's next run.
       // A stale fence (75) is already someone else's screen. If revocation is uncertain,
       // fall through to full teardown rather than retaining control.
@@ -379,6 +413,14 @@ export function observationSnapshot(observation: ComputerObservation): SnapshotR
  */
 export abstract class LinuxDesktopSandbox {
   protected abstract readonly desktops: LinuxDesktop;
+
+  configureBrowserEgress(
+    computer: ComputerRef,
+    route: BrowserEgressRoute,
+    context: AdapterContext,
+  ) {
+    return this.desktops.configureBrowserEgress(computer, route, context);
+  }
 
   async connectScreen(
     computer: ComputerRef,
