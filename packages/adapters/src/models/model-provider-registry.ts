@@ -8,6 +8,7 @@ import type {
 import { GOOGLE_KEY_AUTHENTICATION_ERROR, MODEL_KEY_REJECTED_ERROR } from "@rakazo/contracts";
 import { readBoundedJsonResponse, requestDeadline } from "@rakazo/core";
 import type { MediaModelList } from "../media/media-models.js";
+import { ANTIGRAVITY_SIGN_IN_COMMAND } from "../providers/agent-cli/antigravity/antigravity-agent.js";
 import {
   ANTIGRAVITY_CLI_CREDENTIAL_SOURCE,
   ANTIGRAVITY_CLI_PROVIDER_ID,
@@ -251,7 +252,7 @@ export const modelProviders = {
       displayName: "Gemini (Antigravity CLI)",
       hint: "Gemini plan (local CLI)",
       billing: "Uses your local Antigravity CLI sign-in and Google plan. Rakazo does not pay.",
-      signInCommand: 'agy acp --gemini-dir "$HOME/.rakazo-antigravity" --login',
+      signInCommand: ANTIGRAVITY_SIGN_IN_COMMAND,
     },
   },
   [KIMI_CODE_CLI_PROVIDER_ID]: {

@@ -382,12 +382,15 @@ export default function ModelConnection() {
   }
 
   async function disconnectCredential() {
-    if (!selected || !credential) return;
+    if (!credential) return;
     cancelOAuth();
     clearFeedback();
     setPending("disconnect");
     try {
-      await rpc("models/disconnect", { provider: selected.provider, credentialId: credential.id });
+      await rpc("models/disconnect", {
+        provider: selected?.provider ?? credential.provider,
+        credentialId: credential.id,
+      });
       publishFeedback("connection", {
         notice: t`Disconnected ${ph({ provider: selectedProviderLabel })}.`,
       });
@@ -925,6 +928,11 @@ export default function ModelConnection() {
               {feedback}
             </>
           )
+        ) : credential ? (
+          <>
+            {feedback}
+            {disconnectButton}
+          </>
         ) : (
           feedback
         )}

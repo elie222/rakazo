@@ -322,8 +322,13 @@ async function writeModelCredential(
       ).primary?.thinkingLevel ?? null)
     : (thinkingLevel ?? null);
   // The connection's own model; a save for another purpose keeps the one running chat.
-  if (becomesMain || !runsMain)
+  // For CLI refreshes that keep the active main model, still sync the preference so a retired
+  // earlier model is never left stored on the connection.
+  if (becomesMain || !runsMain) {
     await saveModelPreference(tx, actor, credential.id, defaultModel, ownThinking);
+  } else if (savedSecret.kind === "cli" && mainRole.primary) {
+    await saveModelPreference(tx, actor, credential.id, mainRole.primary.modelId, ownThinking);
+  }
   throwIfAborted(input.signal);
   if (existing) {
     await deleteUnreferencedCredentialSecret(tx, {

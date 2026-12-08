@@ -4,7 +4,7 @@ import type { RunRuntimeEnv } from "../runs/assembly/run-runtime.js";
 import { acpAgentRuntime } from "../runtime/acp/acp-runtime.js";
 import { connectableAgentClis } from "./agent-clis.js";
 import { personalCliAccessCheck } from "./personal-access.js";
-import { isPersonalCliHostEligible } from "./personal-cli-connections.js";
+import { isPersonalCliHostEligible, personalCliHostRefusal } from "./personal-cli-connections.js";
 import { personalCliRuntime } from "./personal-cli-runtime.js";
 
 export function cliModelRuntime(
@@ -28,7 +28,7 @@ export function cliModelRuntime(
       wrapped = acpAgentRuntime(wrapped, descriptor, {
         accessCheck: async () => {
           if (!isPersonalCliHostEligible(descriptor)) {
-            return `${descriptor.label} is only available on a personal local install running directly on this computer.`;
+            return personalCliHostRefusal(descriptor);
           }
           return accessCheck();
         },

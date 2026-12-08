@@ -45,7 +45,15 @@ export function isPersonalCliHostEligible(
   _descriptor: AcpAgentDescriptor,
   env: NodeJS.ProcessEnv = process.env,
 ): boolean {
-  return !existsSync("/.dockerenv") && env.RAKAZO_LOOPBACK_HOST !== "host.docker.internal";
+  return (
+    !existsSync("/.dockerenv") &&
+    !existsSync("/run/.containerenv") &&
+    env.RAKAZO_LOOPBACK_HOST !== "host.docker.internal"
+  );
+}
+
+export function personalCliHostRefusal(descriptor: Pick<AcpAgentDescriptor, "label">): string {
+  return `${descriptor.label} is only available on a personal local install running directly on this computer.`;
 }
 
 /**
@@ -118,9 +126,7 @@ export async function assertPersonalCliAvailable(
   if (refusal) throw new ConnectionSetupError(refusal);
   const hostEligible = deps.hostEligible ?? isPersonalCliHostEligible;
   if (!hostEligible(info.descriptor)) {
-    throw new ConnectionSetupError(
-      `${info.descriptor.label} is only available on a personal local install running directly on this computer.`,
-    );
+    throw new ConnectionSetupError(personalCliHostRefusal(info.descriptor));
   }
   return info;
 }
@@ -169,6 +175,9 @@ export async function probePersonalCliModels(
   } finally {
     active.waiters -= 1;
     if (active.waiters === 0) {
+      if (inFlightPersonalCliProbes.get(info.descriptor.id) === active) {
+        inFlightPersonalCliProbes.delete(info.descriptor.id);
+      }
       active.controller.abort();
     }
   }

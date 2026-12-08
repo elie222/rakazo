@@ -420,12 +420,15 @@ export function useModelSettings(onClose: () => void, scope: SettingsScope) {
   }
 
   async function disconnectCredential() {
-    if (!selected || !credential) return;
+    if (!credential) return;
     cancelOAuthAttempt();
     setError(null);
     setPending("disconnect");
     try {
-      await rpc.models.disconnect({ provider: selected.provider, credentialId: credential.id });
+      await rpc.models.disconnect({
+        provider: selected?.provider ?? credential.provider,
+        credentialId: credential.id,
+      });
       setCredentialId(null);
       setApiKey("");
       setThinkingLevel(null);
