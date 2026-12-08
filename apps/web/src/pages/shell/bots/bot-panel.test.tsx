@@ -667,6 +667,24 @@ describe("BotSettings description saves", () => {
     expect(notify().getAttribute("aria-checked")).toBe("false");
   });
 
+  it("keeps a newer toggle while an earlier mute save lands", async () => {
+    await render("Billing", { muted: false });
+    const notify = () =>
+      container.querySelector<HTMLButtonElement>('button[id$="-notify-finish"]')!;
+    const first = deferred<undefined>();
+    const second = deferred<undefined>();
+    onSave.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+    await act(async () => notify().click());
+    await act(async () => notify().click());
+    expect(notify().getAttribute("aria-checked")).toBe("true");
+    first.resolve({ id: "bot-1", ...bot("Billing", { muted: true }) });
+    await act(flush);
+    // The second request is still out and owns the switch.
+    expect(notify().getAttribute("aria-checked")).toBe("true");
+    second.resolve(undefined);
+    await act(flush);
+  });
+
   it("follows a mute made in the chat menu, which leaves the bot's updatedAt alone", async () => {
     await render();
     const notify = () =>

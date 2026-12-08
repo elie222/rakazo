@@ -392,7 +392,12 @@ export function BotSettings({
         const saved = await onSave({ notifyOnFinish: nextNotify });
         const effective = saved ? saved.notifyOnFinish : nextNotify;
         acceptedAutomatic.current = { ...acceptedAutomatic.current, notifyOnFinish: effective };
-        setNotifyOnFinish(effective);
+        // A newer toggle already queued owns the switch; this answer is older than it.
+        if (
+          revisions === undefined ||
+          revisions.notifyOnFinish === automaticRevision.current.notifyOnFinish
+        )
+          setNotifyOnFinish(effective);
         return;
       }
       const patch = {
