@@ -331,7 +331,8 @@ export const fileTools: ToolHandlers = {
       await recordComputerAction(ctx, call, "attach_file", filePath, { error });
       return call.finish({ error: redactSecrets(error, ctx.secrets), ...pathResult });
     };
-    const result = (artifactId: string) => ({ ok: true, artifactId, ...pathResult });
+    let shown: ReturnType<typeof attachedText> = {};
+    const result = (artifactId: string) => ({ ok: true, artifactId, ...pathResult, ...shown });
     try {
       let bytes: Uint8Array;
       if (screenshot) {
@@ -345,6 +346,9 @@ export const fileTools: ToolHandlers = {
         const read = await readWorkspaceFile(ctx, call, filePath);
         if ("error" in read) return fail(read.error);
         bytes = read.bytes;
+        if (!inferAttachmentMimeType(filePath)?.startsWith("image/")) {
+          shown = attachedText(bytes, ctx.secrets);
+        }
       }
       // Background runs post no message (publishMessage drops attachment blocks).
       const background = isBackgroundRunTrigger(run.trigger);
@@ -404,6 +408,24 @@ export const fileTools: ToolHandlers = {
 };
 
 /** Read a file from this bot's computer that can become an attachment, without saving it. */
+const ATTACHED_TEXT_SHOWN_CHARS = 1_000;
+
+/** What a text file holds, so the bot has seen what it sent instead of guessing from its size. */
+function attachedText(
+  bytes: Uint8Array,
+  secrets: readonly string[],
+): { content?: string; contentStart?: string } {
+  let text: string;
+  try {
+    text = redactSecrets(new TextDecoder("utf-8", { fatal: true }).decode(bytes), secrets);
+  } catch {
+    return {};
+  }
+  return text.length <= ATTACHED_TEXT_SHOWN_CHARS
+    ? { content: text }
+    : { contentStart: text.slice(0, ATTACHED_TEXT_SHOWN_CHARS) };
+}
+
 export async function readWorkspaceFile(
   ctx: RunContext,
   call: ToolCall,
