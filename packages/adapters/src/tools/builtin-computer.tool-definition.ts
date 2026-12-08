@@ -5,7 +5,7 @@ import { BROWSER_ACT_KINDS } from "../browser/browser-tools.js";
 const attachFileTool = {
   name: "attach_file",
   description:
-    "Attach a workspace file from this bot's home to the chat thread as an image or common file. The user sees it. Read a file you did not make before attaching it, and say plainly if it does not hold what the user expects. The file stays in place; users can open it from the message and from the Artifacts tab. For a self-contained HTML page, document, or anything else meant to be viewed on its own — give it name and description: a title and a one-line summary. Skip them for an ordinary attachment like a log file or export. To UPDATE something you already made, call this again with the exact same name — it becomes a new version of that same artifact instead of a separate one; a different name always starts a new artifact.",
+    "Attach a workspace file from this bot's home to the chat for the user to see. Read a file you did not make before attaching it, and say plainly if it does not hold what the user expects. Give anything meant to be viewed on its own, such as an HTML page or document, a name (title) and a one-line description; skip them for a log or export. Attaching again with the exact same name makes a new version of that artifact; a different name starts a new one.",
   inputSchema: {
     type: "object",
     properties: {
@@ -19,7 +19,7 @@ const attachFileTool = {
 
 export const attachFileWithScreenshot: ConnectorTool = {
   ...attachFileTool,
-  description: `${attachFileTool.description} To attach a fresh screenshot of this bot's full display to the current Rakazo chat, set screenshot to true and omit path. Only do this if the user requests it or needs to see the screen to complete their task. Everyone with access to the attachment can see everything captured, so check that the screen is safe to share.`,
+  description: `${attachFileTool.description} screenshot true with no path attaches a fresh screenshot of this bot's display, only when the user asks or needs to see the screen; everyone with access sees all of it, so check it is safe to share.`,
   inputSchema: {
     ...attachFileTool.inputSchema,
     properties: {
@@ -32,7 +32,7 @@ export const attachFileWithScreenshot: ConnectorTool = {
 };
 
 const SHELL_DESCRIPTION =
-  "Run a command inside this bot's computer. cwd defaults to the bot's folder on a Team Computer and the workspace root on a Private Computer. Output can arrive while the command is still running; tell the user any one-time code or sign-in URL in that output. A command is stopped after a few minutes, so on Linux or macOS start longer work, such as a coding agent CLI, as its own statement `nohup <command> < /dev/null > <log> 2>&1 &`, never after `&&`, and read the log to follow it.";
+  "Run a command on this bot's computer. cwd defaults to the bot's folder on a Team Computer and the workspace root on a Private Computer. Tell the user any one-time code or sign-in URL in the output. Commands stop after a few minutes, so on Linux or macOS start longer work, such as a coding agent CLI, as its own statement `nohup <command> < /dev/null > <log> 2>&1 &`, never after `&&`, and read the log.";
 
 /** The shell description, naming the offered tool that opens this bot's screen, if any. */
 export function shellDescription(screenTool: "computer_observe" | "browser_snapshot" | undefined) {
@@ -78,7 +78,7 @@ export const computerTools: ConnectorTool[] = [
   {
     name: "computer_act",
     description:
-      "Perform up to 24 ordered desktop actions on this bot's computer and return the resulting screen. Batch only predictable actions; stop before an outcome you need to inspect. Action kinds: click, move, down, up, type, key, scroll, wait, focus (raises the application's window, launching it if absent). Scroll turns the wheel at x,y; put them on the area to scroll, as for a click. Without them it scrolls wherever the pointer is. Direction up, down, left or right; amount 1-20 wheel notches, default 3.",
+      "Perform up to 24 ordered desktop actions on this bot's computer and return the resulting screen. Batch only predictable actions; stop before an outcome you need to inspect. focus raises an application's window, launching it if absent. scroll turns the wheel at x,y (else at the pointer); amount 1-20 notches, default 3.",
     inputSchema: {
       type: "object",
       properties: {
@@ -142,7 +142,7 @@ export const computerTools: ConnectorTool[] = [
   {
     name: "browser_snapshot",
     description:
-      "Capture an accessibility-style snapshot of the current page with element refs (e1, e2, …). Use refs with browser_act. A dropdown lists its options, and a line says when page text or controls were cut off. query lists only the controls whose name, label or nearby text match it, from anywhere on the page. Frames follow the page, under their site. Prefer this over computer_observe for web pages. If loading is true, take another snapshot before deciding what the page shows. If fallback is computer_act, use the desktop tools instead.",
+      "Capture the current page as text with element refs (e1, e2, …) for browser_act. A line says when text or controls were cut off; query lists only controls whose name, label or nearby text match, from the whole page. Prefer this over computer_observe for web pages. If loading is true, snapshot again before deciding what the page shows. If fallback is computer_act, use the desktop tools instead.",
     inputSchema: {
       type: "object",
       properties: {
@@ -153,7 +153,7 @@ export const computerTools: ConnectorTool[] = [
   },
   {
     name: "browser_act",
-    description: `Click or fill page elements by ref from browser_snapshot (kinds: ${BROWSER_ACT_KINDS.join(", ")}). click is a real mouse click, and fill on a dropdown takes one of its options' visible labels or values. The result shows the page after the action, and a snapshot covers the whole page, so scrolling is rarely needed. upload attaches your files to a "file upload" element; use it instead of clicking upload buttons. fill_secret types one field of a login saved with request_secret, by its label, only on its sites (in a frame: only its own site); you never see the value. fill_card types an approved purchase's card or a saved card, only on its approved site; leave out ref to find the field, even in a payment frame. fill_code types a oneTimeCode once on its site, or with secret a login's authenticatorCode. fill_pay_token hands an approved purchase's pay token to its checkout; no ref. type presses keys like a keyboard and replaces the field's text; use it for code boxes and fields that ignore fill. For a code split into one box per digit, type the whole code once into the first box, and to correct it type it again. A file download, or a PDF a tab shows, is saved to Downloads and listed in downloads with its path; if its state is downloading, the file appears there when done. Prefer this over computer_act for web pages. If the result includes fallback:"computer_act", use computer_act instead.`,
+    description: `Click or fill page elements by ref from browser_snapshot and return the page after. click is a real mouse click; fill on a dropdown takes an option's label or value. upload attaches your files to a file input; use it instead of clicking upload buttons. fill_secret types one field of a login saved with request_secret, by its label, only on its sites; you never see the value. fill_card types an approved purchase's card or a saved card on its approved site; leave out ref to find the field, even in a payment frame. fill_code types a oneTimeCode once on its site, or with secret a login's authenticatorCode. fill_pay_token hands an approved purchase's pay token to its checkout; no ref. type presses keys and replaces the field's text: use it for code boxes and fields that ignore fill, and for one box per digit, type the whole code into the first box. Downloads, and PDFs a tab shows, are saved to Downloads and listed in downloads with their path. If the result includes fallback:"computer_act", use computer_act instead.`,
     inputSchema: {
       type: "object",
       properties: {

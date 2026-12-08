@@ -700,7 +700,7 @@ describe("skill prompt helpers", () => {
     ]);
     expect(line).toContain("- Daily standup: Prepare standup notes");
     expect(line).toContain("skill_read");
-    expect(line).toContain("Prefer matching skills");
+    expect(line).toContain("instead of improvising");
   });
 
   it("describes skills without naming a vendor, runtime or how they are stored", () => {
@@ -721,10 +721,9 @@ describe("skill prompt helpers", () => {
         "Available skills (reusable how-to recipes, not account-specific routines):",
         "- Standup: Prepare standup notes",
         "- Review: Review a change",
-        "When a skill matches the user's request, call skill_read for that name and follow it immediately. Prefer matching skills over improvising multi-step recipes.",
-        "Users can force a skill with /Name in the composer. Routines may mention a skill as @Name — that loads the skill at fire time.",
-        "Create a skill with skill_create when a multi-step task is worth repeating (or when asked). After creating one, mention /Name so the user can open it.",
-        "Only skill_update / skill_delete user-created skills (not builtin or plugin).",
+        "When a skill matches the user's request, call skill_read for that name and follow it immediately instead of improvising.",
+        "Users run a skill with /Name; a routine prompt that mentions @Name loads it at fire time.",
+        "Create a skill with skill_create when a multi-step task is worth repeating or when asked, then mention /Name. skill_update and skill_delete only change user-created skills.",
       ].join("\n"),
     );
     expect(formatSkillsCatalogInstruction([])).toBeUndefined();

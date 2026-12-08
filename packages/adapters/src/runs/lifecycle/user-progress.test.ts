@@ -66,16 +66,16 @@ describe("messageUserMaxLength", () => {
     vi.stubEnv("RAKAZO_MESSAGE_USER_MAX_CHARS", undefined);
     expect(messageUserMaxLength()).toBe(USER_PROGRESS_MESSAGE_MAX_LENGTH);
     expect(messageUserTool().inputSchema.properties.message.maxLength).toBe(500);
-    expect(messageUserTool().description).toContain("cut off silently at 500 characters");
-    expect(longWorkProgressGuidance()).toContain("message_user is capped at 500 characters");
+    expect(messageUserTool().description).toContain("Cut off silently at 500 characters");
+    expect(longWorkProgressGuidance()).toContain("message_user is cut off at 500 characters");
   });
 
   it("applies RAKAZO_MESSAGE_USER_MAX_CHARS to the schema, description, and guidance", () => {
     vi.stubEnv("RAKAZO_MESSAGE_USER_MAX_CHARS", " 4000 ");
     expect(messageUserMaxLength()).toBe(4_000);
     expect(messageUserTool().inputSchema.properties.message.maxLength).toBe(4_000);
-    expect(messageUserTool().description).toContain("cut off silently at 4000 characters");
-    expect(longWorkProgressGuidance()).toContain("message_user is capped at 4000 characters");
+    expect(messageUserTool().description).toContain("Cut off silently at 4000 characters");
+    expect(longWorkProgressGuidance()).toContain("message_user is cut off at 4000 characters");
   });
 
   it.each(["", " ", "0", "-5", "12.5", "NaN", "Infinity", "lots", "4000chars", "1e3", "0x10"])(

@@ -17,7 +17,7 @@ const scheduleCreateProperties = {
   prompt: {
     type: "string",
     description:
-      'Concrete steps for when the schedule fires: what to use, what to extract, and how to report. Name the connected plugin tools to call when one covers the data (e.g. GITHUB_LIST_RELEASES for owner/repo), preferring them over the computer browser or web search; for a website without one, describe the pages and actions to take in the computer\'s browser. Write the prompt so it makes sense without this chat. It runs in new circumstances: write the user\'s lasting request in full, keeping every standing item and preference, including their swap and skip rules. A decision that only fit this time, such as an item swapped or skipped because it was out of stock or anything the user said "this week" or "this time" about, becomes a condition, never a permanent change ("skip sourdough if it is out of stock", not "skip sourdough").',
+      'Concrete steps for each run, readable without this chat: what to use, what to extract, how to report. Name the connected plugin tools that cover the data (e.g. GITHUB_LIST_RELEASES for owner/repo) over the browser or web search; for a website without one, describe the pages and actions in the computer\'s browser. Write the user\'s lasting request in full, with every standing item, preference, swap and skip rule. A decision that fit only this time ("this week", out of stock) becomes a condition, never a permanent change ("skip sourdough if it is out of stock", not "skip sourdough").',
   },
   timezone: { type: "string", description: "IANA timezone (default: the user's timezone)." },
   inChat: {
@@ -69,7 +69,7 @@ const scheduleTimingSpecs = {
   watch: {
     type: "object",
     description:
-      'Run on change. Quiet checks use no model. everyMinutes: 5–1440, default 15. No cron/every/startAt. files: computer paths. command: repeat a shell command in your folder without per-run approval. tool: read-only tool with args ({{today}} and {{today+2d}} work). http: public HTTPS GET without headers or redirects. mcp: use find_tool for schedule_events to discover event inputs. Watch one resource. For JSON lists, track names the identity then changed fields, e.g. ["id","modifiedTime"]. contains/where as for on, by item. Prefer tool/http for network checks.',
+      "Run on change of one resource; quiet checks use no model. everyMinutes 5–1440, default 15; no cron/every/startAt. files: computer paths. command: a shell command in your folder, without per-run approval. tool: a read-only tool with args ({{today}}, {{today+2d}}). http: public HTTPS GET. mcp: find_tool schedule_events for event inputs. Prefer tool/http for network checks. contains/where as for on, per item.",
     properties: {
       kind: { type: "string", enum: ["files", "command", "tool", "http", "mcp"] },
       paths: { type: "array", items: { type: "string" } },
@@ -82,7 +82,7 @@ const scheduleTimingSpecs = {
         type: "array",
         items: { type: "string" },
         description:
-          "For JSON: identity field, then fields whose changes count. Other fields are ignored. HTTP watches detect changes only; other kinds can name changed items.",
+          'For JSON lists: the identity field, then the fields whose changes count, e.g. ["id","modifiedTime"].',
       },
       everyMinutes: { type: "number" },
       loud: {
@@ -177,7 +177,7 @@ const scheduleCreateInputSchema = {
 };
 
 const SCHEDULE_CREATE_USE =
-  'Use for "remind me in 10 minutes" or "every morning send a joke". Repeats: cron or every/unit (min 1 minute), optionally from startAt and until endAt, when it is deleted; for a limited stretch, one routine with endAt, not one per run. One-shot: runAt, delayMinutes, or delaySeconds. A repeating job carries out the user\'s lasting request each time, not a copy of what was decided today. inChat true only when each run continues work this chat is doing, such as updating a draft or plan written here or fixing something started here; it then waits for work under way here. Otherwise false: it runs on time, seeing this chat\'s latest messages and its own earlier results. on: run on events too, or only (no timing); each run receives the event: webhook, git (a GitHub repo webhook the user adds with the routine URL and key; needs no connected app), chat (your connected chat app, by name), email (to your address from the owner or their domain). Webhook/git true; narrow any as {contains:[phrases],where:{field:[values]}}, beside app (chat) or senders (email).';
+  'Use for "remind me in 10 minutes" or "every morning send a joke". Use exactly one timing. Repeats: cron or every/unit (min 1 minute), optionally from startAt and until endAt; a limited stretch is one routine with endAt, not one per run. One-shot: runAt, delayMinutes or delaySeconds. inChat true only when each run continues work this chat is doing, such as a draft or plan written here; it then waits for work under way here. Otherwise false: it runs on time, seeing this chat\'s latest messages and its own earlier results. on: also or only (no timing) run on events, each run receiving it: webhook, git (a GitHub repo webhook the user adds with the routine URL and key; no connected app needed), chat (your connected chat app, by name), email (to your address from the owner or their domain). webhook/git true; narrow any as {contains:[phrases],where:{field:[values]}}, beside app (chat) or senders (email).';
 
 function scheduleCreateTool(teammates: boolean): ConnectorTool {
   const routing = teammates

@@ -1,7 +1,7 @@
 import type { ConnectorTool } from "@rakazo/adapter-kit";
 import {
+  BotSecretAuth,
   BotSecretName,
-  botSecretDestinationSchema,
   GenerateSecretInput,
   LOGIN_FIELD_LIMIT,
   MEMORY_INDEX_PATH,
@@ -67,6 +67,8 @@ export const RememberInputSchema = z.object({
     ),
 });
 
+const BOT_SECRET_AUTH_TYPES = BotSecretAuth.options.map((option) => option.shape.type.value);
+
 // The owner flag can land in process.env after static imports run (loadRootEnv
 // parses .env once the entry module is already executing), so the model-facing
 // surface is built lazily on first tool access instead of at module scope.
@@ -79,11 +81,11 @@ let secretAskSurface:
 function secretAskToolSurface() {
   const allowPrivateHttpOrigins = allowPrivateHttpSecretOrigins();
   secretAskSurface ??= {
-    description: `Collect a credential in a masked field. Supply credential to save a named API credential for this bot and user at one ${
+    description: `Collect a credential in a masked field. credential saves a named credential for this bot and user at one ${
       allowPrivateHttpOrigins
         ? "HTTPS origin, or an HTTP origin on a private LAN host"
         : "HTTPS origin"
-    }, or connectionId for a one-use connector code. Credential names must start with a lowercase letter and use only lowercase letters, digits, hyphens, or underscores (max 64 characters). For a website login the user wants saved, use auth {type:"login"} with the HTTPS origin of the sign-in form's page or frame, and fields with the labels the site signs in with (default Username and Password); the card asks for each, and browser_act fill_secret types one by its label. The user decides which fields are hidden: a hidden field is typed only into a password field. A field whose label is an ID, phone, email or username starts visible on the card and any other starts hidden, so label each field by what the site calls it. If one is refused in another field, ask again with replace true so the user can make it visible. The user may choose not to save a login: the result then says saved false, the login works only until this run ends, and a later run must ask again, so never say it was saved. For a value this bot's shell commands need, use auth {type:"command"} with no origin; it is exported to them as an environment variable named after the credential in upper case with hyphens as underscores (netbird-setup-key becomes $NETBIRD_SETUP_KEY); browser_act fill_secret cannot type it, so never use it for a website sign-in. Use auth {type:"card"} for a payment card, which you see only as brand, last four and expiry, and {type:"contact"} for an address, phone or email named for who or where (home, mom); neither has an origin. Existing named credentials are reused unless replace is true, as is a site's saved login. A sign-in without a password, such as fields ["ID number","Phone"], still uses auth {type:"login"}; never ask for those in chat or on the screen. For a code the site texted or emailed somewhere you cannot read, use oneTimeCode {origin} with the page's HTTPS origin: you never see the code, browser_act fill_code types it, and a wrong or new code needs a new request. Never ask for a code in chat. For CAPTCHA, passkeys, or anything else that needs the live desktop, call request_takeover.`,
+    }; connectionId collects a one-use connector code. Names start with a lowercase letter and use lowercase letters, digits, hyphens or underscores (max 64). A website login the user wants saved, including one without a password such as ID number and Phone: auth {type:"login"}, the origin of the sign-in form's page or frame, and fields with the labels the site uses (default Username and Password); browser_act fill_secret types each by its label. Fields labeled ID, phone, email or username start visible and the rest hidden, and the user decides which are hidden; a hidden field is typed only into a password field, so if one is refused there, ask again with replace true. If the result says saved false, the login lasts only this run: never say it was saved. A value shell commands need: auth {type:"command"}, no origin, exported as the name in upper case with hyphens as underscores (netbird-setup-key becomes $NETBIRD_SETUP_KEY); fill_secret cannot type it. auth {type:"card"} is a payment card you see only as brand, last four and expiry; {type:"contact"} is an address, phone or email named for who or where (home, mom); neither has an origin. Saved credentials and logins are reused unless replace is true. A code the site sent where you cannot read it: oneTimeCode {origin}; you never see it, browser_act fill_code types it, and a new code needs a new request. Never ask for credentials or codes in chat or on the screen; CAPTCHA, passkeys and other live-desktop steps need request_takeover.`,
     inputSchema: {
       oneOf: [
         {
@@ -91,11 +93,27 @@ function secretAskToolSurface() {
           properties: {
             label: { type: "string" },
             purpose: { type: "string", enum: SecretAskPurpose.options },
-            // Input shape, so origin stays optional for a command variable.
-            credential: z.toJSONSchema(
-              botSecretDestinationSchema({ allowPrivateHttpOrigin: allowPrivateHttpOrigins }),
-              { io: "input" },
-            ),
+            // The executor validates the whole destination, so the model sees one compact shape.
+            credential: {
+              type: "object",
+              properties: {
+                name: { type: "string" },
+                origin: {
+                  type: "string",
+                  description: "The site's address, such as https://www.example.com.",
+                },
+                auth: {
+                  type: "object",
+                  properties: {
+                    type: { type: "string", enum: BOT_SECRET_AUTH_TYPES },
+                    name: { type: "string", description: "Header name, for header." },
+                    username: { type: "string", description: "For basic." },
+                  },
+                  required: ["type"],
+                },
+              },
+              required: ["name", "auth"],
+            },
             replace: {
               type: "boolean",
               description: "Ask the user to replace a saved value or a login's site.",
@@ -169,7 +187,7 @@ export const conversationTools: ConnectorTool[] = [
     name: "message_user",
     // Read lazily: the cap comes from process.env, which may be filled after import.
     get description() {
-      return `Send a short message to the user in this chat now. Does not end your turn. Never send tool logs, thinking, or a play-by-play of your calls. HARD LIMIT: cut off silently at ${messageUserMaxLength()} characters, so never put a report or any long-form content here \u2014 it will arrive mangled and the user will never see the rest.`;
+      return `Send a short message to the user in this chat now; your turn continues. No tool logs, thinking or play-by-play. Cut off silently at ${messageUserMaxLength()} characters, so never put a report, final answer or other long content here.`;
     },
     get inputSchema() {
       return {
@@ -178,7 +196,7 @@ export const conversationTools: ConnectorTool[] = [
           message: {
             type: "string",
             maxLength: messageUserMaxLength(),
-            description: "Short message the user sees \u2014 longer text is silently truncated.",
+            description: "Longer text is silently truncated.",
           },
         },
         required: ["message"],

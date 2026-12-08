@@ -36,8 +36,8 @@ const sampleCredential = {
 describe("request_secret parameters", () => {
   it("tells the bot which login labels start visible, and that the user decides", () => {
     const { description } = toolNamed("request_secret");
-    expect(description).toContain("ID, phone, email or username starts visible");
-    expect(description).toContain("The user decides which fields are hidden");
+    expect(description).toContain("ID, phone, email or username start visible");
+    expect(description).toContain("the user decides which are hidden");
   });
 
   it("exposes credential on the destination branch the executor persists", () => {
