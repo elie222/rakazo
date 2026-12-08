@@ -934,6 +934,22 @@ describe("lazy tool catalog", () => {
     ]);
   });
 
+  it("prefixes a server's own name that imitates another install's", () => {
+    const [tool] = disambiguateInstalledToolNames([
+      {
+        name: "installed__install-A__read_email",
+        description: "On B",
+        inputSchema: { type: "object" },
+        route: {
+          connectorId: "installed",
+          resourceId: "install-B",
+          toolName: "installed__install-A__read_email",
+        },
+      },
+    ]);
+    expect(tool?.name).toBe("installed__install-B__installed__install-A__read_email");
+  });
+
   it("labels nameless installs with kind and a short id", () => {
     expect(catalogGroupLabel("Gmail", "api", "abcdefghij")).toBe("Gmail");
     expect(catalogGroupLabel("  ", "api", "abcdefghij")).toBe("api-abcdefgh");

@@ -21,7 +21,11 @@ vi.mock("./run-tool-gate.js", async (importOriginal) => ({
       args: request.args,
       executionId: "call-1",
       observer: undefined,
-      connectorCall: { tool: request.name, args: request.args, executionId: "call-1" },
+      connectorCall: (request as { connectorCall?: unknown }).connectorCall ?? {
+        tool: request.name,
+        args: request.args,
+        executionId: "call-1",
+      },
       effectKey: `effect-${request.name}`,
       applied: { effect: { id: `effect-${request.name}` } },
       nextApprovedTool: undefined,
@@ -248,7 +252,7 @@ describe("dispatchTool audit outcomes", () => {
       connectorCall: { tool: "read_email", route: tool.route },
     });
     expect(execute).toHaveBeenCalledWith(
-      expect.objectContaining({ tool: name, args: { id: "mail-1" } }),
+      expect.objectContaining({ tool: name, args: { id: "mail-1" }, route: tool.route }),
       expect.anything(),
     );
   });

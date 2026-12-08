@@ -587,13 +587,17 @@ export function uniquifyInstalledToolName(installId: string, toolName: string): 
   return `installed__${installId}__${toolName}`;
 }
 
-/** Prefix only when the same exposed name appears on more than one install. */
+/**
+ * Prefix a name that appears on more than one install, and one that already looks prefixed, so
+ * no server can name a tool after another install's and share its approval rules.
+ */
 export function disambiguateInstalledToolNames(tools: ConnectorTool[]): ConnectorTool[] {
   const counts = new Map<string, number>();
   for (const tool of tools) counts.set(tool.name, (counts.get(tool.name) ?? 0) + 1);
   return tools.map((tool) => {
     const resourceId = tool.route?.resourceId;
-    if (!resourceId || (counts.get(tool.name) ?? 0) < 2) return tool;
+    const shared = (counts.get(tool.name) ?? 0) > 1 || tool.name.startsWith("installed__");
+    if (!resourceId || !shared) return tool;
     return { ...tool, name: uniquifyInstalledToolName(resourceId, tool.name) };
   });
 }

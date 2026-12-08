@@ -907,6 +907,19 @@ function askDetail(f: ReturnType<typeof fixture>): string {
   return calls[0]?.[0].blocks[0]?.detail ?? "";
 }
 
+it("offers and runs a direct installed tool named like a built-in under its prefix", async () => {
+  const route = { connectorId: "installed", resourceId: "resource-1", toolName: "read_email" };
+  const f = fixture({ name: "read_email", route });
+  const prefixed = "installed__resource-1__read_email";
+  f.setCalls([{ name: prefixed, args: { id: "mail-1" }, executionId: "call-1" }]);
+  await f.run();
+  expect(f.offeredTools()).toContain(prefixed);
+  expect(f.execute).toHaveBeenCalledWith(
+    expect.objectContaining({ route, args: { id: "mail-1" } }),
+    expect.anything(),
+  );
+});
+
 it("enqueues pending work when an approval pauses its current run", async () => {
   const f = fixture({ name: "shell", trigger: "webhook" });
   f.pauseRunForInput.mockResolvedValueOnce({ continuationRunId: "pending-run" });

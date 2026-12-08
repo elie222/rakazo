@@ -78,7 +78,7 @@ import {
 } from "../lifecycle/run-effects.js";
 import { fleetPrepareDeps } from "../turn/run-model.js";
 import { refusal } from "../turn/tool-refusal.js";
-import { catalogDispatchName, FLEET_WRITE_TOOL_NAMES_SET } from "./run-tool-selection.js";
+import { dispatchToolName, FLEET_WRITE_TOOL_NAMES_SET } from "./run-tool-selection.js";
 import { holdSharedPageSave } from "./run-tools-pages.js";
 import { preparePlaceCall } from "./run-tools-phone-calls.js";
 import { scheduleCreateRefusal, scheduleUpdatePreview } from "./run-tools-tasks.js";
@@ -187,7 +187,7 @@ export async function resolveToolRequest(
     try {
       const resolved = await deps.connector.resolveCall(connectorCall, context);
       if (resolved) {
-        name = catalogDispatchName(resolved.tool) ?? "";
+        name = dispatchToolName(resolved.tool) ?? "";
         if (!name) {
           return refusal(
             "connector_name_conflict",

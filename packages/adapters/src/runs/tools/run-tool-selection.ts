@@ -96,10 +96,10 @@ const PURCHASE_TOOL_NAMES = new Set(["request_purchase", "purchase_status", "pai
 export const BUILTIN_AGENT_TOOL_NAMES = new Set(builtinAgentTools.map((tool) => tool.name));
 
 /**
- * The name a catalog call's resolved tool runs under, or undefined when it would reach a
- * built-in. An installed tool runs by its route, so a colliding one takes the prefixed name.
+ * The name a connector tool runs under in a run, or undefined when it would reach a built-in.
+ * An installed tool runs by its route, so a colliding one takes the prefixed name.
  */
-export function catalogDispatchName(tool: ConnectorTool): string | undefined {
+export function dispatchToolName(tool: ConnectorTool): string | undefined {
   if (!BUILTIN_AGENT_TOOL_NAMES.has(tool.name)) return tool.name;
   const installId = tool.route?.connectorId === "installed" ? tool.route.resourceId : undefined;
   return installId && uniquifyInstalledToolName(installId, tool.name);
