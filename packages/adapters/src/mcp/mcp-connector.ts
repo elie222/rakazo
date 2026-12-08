@@ -1198,7 +1198,12 @@ export class McpConnector implements ConnectorProvider {
       context,
       (ref, recordId, digest) => {
         const entry = this.connecting.get(sessionKey);
-        if (entry?.promise === promise) entry.ref = ref;
+        if (entry?.promise === promise) {
+          // Adopting a newer secret supersedes an invalidation of the ref it replaced;
+          // a later external change to the new ref still invalidates this connection.
+          if (ref !== entry.ref) entry.invalidated = false;
+          entry.ref = ref;
+        }
         const live = this.sessions.get(sessionKey);
         if (live && live === connected) {
           live.ref = ref;
@@ -1257,7 +1262,7 @@ export class McpConnector implements ConnectorProvider {
   private async connectSession(
     server: McpServer,
     context: AdapterContext,
-    onRef: (ref: string, recordId: string, digest?: string) => void,
+    onRef: (ref: string | undefined, recordId: string | undefined, digest?: string) => void,
     options?: { recordHealth?: boolean },
   ): Promise<{
     session: McpSession;
@@ -1311,10 +1316,10 @@ export class McpConnector implements ConnectorProvider {
       const args = material.args ?? (Array.isArray(server.args) ? server.args.map(String) : []);
       launchSecrets.push(...launchArgSecrets(args));
       const env = { ...(material.env ?? {}) };
-      const onPersisted = (record: { id: string; ref: string; material: OAuthMaterial }) => {
-        ref = record.ref;
-        recordId = record.id;
-        digest = credentialDigest(JSON.stringify(record.material));
+      const onPersisted = (record?: { id: string; ref: string; material: OAuthMaterial }) => {
+        ref = record?.ref;
+        recordId = record?.id;
+        digest = record ? credentialDigest(JSON.stringify(record.material)) : undefined;
         onRef(ref, recordId, digest);
       };
       let accessTokenExpiresAtMs: number | undefined;

@@ -347,6 +347,142 @@ describe("MCP connector session cache", () => {
     },
   );
 
+  it.each([false, true])(
+    "does not self-invalidate when an in-flight OAuth refresh emits onChange before onPersisted (externalChangeAfterRefresh: %s)",
+    async (externalChangeAfterRefresh) => {
+      const state = {
+        failNext: false,
+        initializations: 0,
+        headers: [] as Record<string, string>[],
+        calls: [] as string[],
+      };
+      let changed: (ref: string) => void = () => {};
+      let currentSecretId = "secret-old";
+      const materials: Record<string, OAuthMaterial> = {
+        "ref-old": {
+          oauth: {
+            tokens: {
+              access_token: "expired-token",
+              refresh_token: "refresh-1",
+              token_type: "Bearer",
+              expires_in: 60,
+            },
+            obtainedAt: Date.now() - 120_000,
+          },
+        },
+        "ref-new": {
+          oauth: {
+            tokens: {
+              access_token: "fresh-token",
+              refresh_token: "refresh-2",
+              token_type: "Bearer",
+              expires_in: 3600,
+            },
+            obtainedAt: Date.now(),
+          },
+        },
+        "ref-final": {
+          oauth: {
+            tokens: {
+              access_token: "final-token",
+              refresh_token: "refresh-3",
+              token_type: "Bearer",
+              expires_in: 3600,
+            },
+            obtainedAt: Date.now(),
+          },
+        },
+      };
+      const secretRows: Record<string, { id: string; ciphertext: string }> = {
+        "secret-old": { id: "secret-old", ciphertext: "ref-old" },
+        "secret-new": { id: "secret-new", ciphertext: "ref-new" },
+        "secret-final": { id: "secret-final", ciphertext: "ref-final" },
+      };
+      const fetch = mcpFetch(state);
+      vi.stubGlobal("fetch", async (input: string | URL | Request, init?: RequestInit) => {
+        const result = await fetch(input, init);
+        if (externalChangeAfterRefresh && state.initializations === 1) {
+          currentSecretId = "secret-final";
+          changed("ref-new");
+        }
+        return result;
+      });
+      const assignment = { ...ASSIGNMENT, server: { ...SERVER, secretId: "secret-old" } };
+      const oauth = {
+        providerFor: vi.fn(
+          async (
+            _server: unknown,
+            _context: unknown,
+            loaded: { material: OAuthMaterial },
+            onPersisted?: (record?: { id: string; ref: string; material: OAuthMaterial }) => void,
+          ) =>
+            new StoredMcpOAuthProvider("server-1", loaded.material, async () => undefined, {
+              refresh: async () => {
+                // Simulate onChange firing for the replaced ref before onPersisted adopts the new one.
+                currentSecretId = "secret-new";
+                changed("ref-old");
+                onPersisted?.({
+                  id: "secret-new",
+                  ref: "ref-new",
+                  material: materials["ref-new"]!,
+                });
+                return {
+                  tokens: materials["ref-new"]!.oauth!.tokens,
+                  obtainedAt: materials["ref-new"]!.oauth!.obtainedAt,
+                };
+              },
+            }),
+        ),
+      };
+      const connector = new McpConnector(
+        {
+          mcpServer: {
+            ...NO_SHARED_SERVERS,
+            findFirst: async () => ({ secretId: currentSecretId }),
+          },
+          botMcpServer: { findMany: async () => [assignment], findFirst: async () => assignment },
+          secret: {
+            findFirst: async ({ where }: { where: { id: string } }) => secretRows[where.id] ?? null,
+          },
+        } as never,
+        {
+          load: async (ref: string) => JSON.stringify(materials[ref]),
+          onChange: (listener: typeof changed) => {
+            changed = listener;
+            return () => {};
+          },
+        } as never,
+        { network: TEST_NETWORK },
+        oauth as unknown as McpOAuthBroker,
+      );
+      const context = {
+        operationId: "test",
+        traceId: "test",
+        spaceId: "w1",
+        userId: "u1",
+        botId: "bot-1",
+        signal: new AbortController().signal,
+      };
+      const close = vi.spyOn(McpSession.prototype, "close");
+      try {
+        const tools = await connector.discoverTools(context);
+        expect(tools).toMatchObject([{ name: "mcp__demo__echo" }]);
+        if (externalChangeAfterRefresh) {
+          expect(state.initializations).toBe(2);
+          expect(close).toHaveBeenCalledTimes(1);
+          expect(state.headers.at(-1)?.authorization).toBe("Bearer final-token");
+        } else {
+          expect(state.initializations).toBe(1);
+          expect(close).not.toHaveBeenCalled();
+          expect(state.headers.at(-1)?.authorization).toBe("Bearer fresh-token");
+        }
+      } finally {
+        await connector.close();
+        close.mockRestore();
+      }
+    },
+  );
+
   it("keeps sessions across unchanged TTL reads and reconnects on observed rotation", async () => {
     vi.useFakeTimers();
     const fake = infisicalFake();
