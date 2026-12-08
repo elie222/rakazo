@@ -524,14 +524,16 @@ function toAgentTool(
           // This makes the saved sequential tail safe to resolve on resume.
           if (host.pausePending)
             return { content: [], details: { skipped: true }, terminate: true };
-          if (host.wrappingUp)
+          await host.captureCheckpoint?.(toolCallId || rawCallId, executionId);
+          if (host.pausePending)
+            return { content: [], details: { skipped: true }, terminate: true };
+          // Checked right before the count goes up, so calls running together cannot all pass.
+          const wrapUpAfter = host.request.wrapUpAfterToolCalls;
+          if (wrapUpAfter && host.toolCallBudget.count >= wrapUpAfter)
             return {
               content: [{ type: "text", text: WRAP_UP_SKIPPED_TOOL_RESULT }],
               details: { skipped: true },
             };
-          await host.captureCheckpoint?.(toolCallId || rawCallId, executionId);
-          if (host.pausePending)
-            return { content: [], details: { skipped: true }, terminate: true };
           if (!beginToolCall(host)) {
             return {
               content: [{ type: "text", text: "Skipped: tool-call limit reached." }],
@@ -857,8 +859,6 @@ export interface ToolHost {
   signal: AbortSignal;
   agentNamespace?: string;
   pausePending: boolean;
-  /** The run was told to finish with what it has, so its tool calls are refused. */
-  wrappingUp?: boolean;
   captureCheckpoint?: (toolCallId: string, executionId: string) => Promise<void>;
   /** Shell commands that returned output and are still running. */
   pendingShells: Array<Promise<FinishedShellCommand>>;

@@ -478,6 +478,7 @@ export class PiAgentRuntime implements AgentRuntime {
         let terminatedReply: string | undefined;
         // The run kept calling tools after it was told to finish, so it ends with what it wrote.
         let wrapUpIgnored = false;
+        let wrapUpSent = false;
         // Whether ending now would leave the user nothing: no text shown, no tools run, and the run
         // may not stay silent. Such a run answers with the empty-response text, so an empty model
         // reply is repeated first.
@@ -744,11 +745,11 @@ export class PiAgentRuntime implements AgentRuntime {
               !signal.aborted
             ) {
               // Told once already, the model called tools again instead of replying.
-              if (host.wrappingUp) {
+              if (wrapUpSent) {
                 wrapUpIgnored = true;
                 return { action: "end" };
               }
-              host.wrappingUp = true;
+              wrapUpSent = true;
               agent.steer({ role: "user", content: WRAP_UP_PROMPT, timestamp: Date.now() });
             }
             // Steered, so the output reaches the next model request like a tool result. A

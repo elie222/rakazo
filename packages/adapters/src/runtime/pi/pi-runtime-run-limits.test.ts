@@ -19,7 +19,7 @@ function chunk(delta: Record<string, unknown>, finishReason: string) {
  * A model with a wide window that reads one more page each step until it is told to finish,
  * or forever. Records each request's estimated input tokens.
  */
-async function pagingModel(options: { heedsWrapUp: boolean }) {
+async function pagingModel(options: { heedsWrapUp: boolean; pagesPerStep?: number }) {
   const sentTokens: number[] = [];
   const server = createServer(async (request, response) => {
     if (request.method !== "POST" || request.url !== "/v1/chat/completions") {
@@ -39,14 +39,12 @@ async function pagingModel(options: { heedsWrapUp: boolean }) {
         : chunk(
             {
               role: "assistant",
-              tool_calls: [
-                {
-                  index: 0,
-                  id: `call-${step}`,
-                  type: "function",
-                  function: { name: "read_page", arguments: JSON.stringify({ page: step }) },
-                },
-              ],
+              tool_calls: Array.from({ length: options.pagesPerStep ?? 1 }, (_, index) => ({
+                index,
+                id: `call-${step}-${index}`,
+                type: "function",
+                function: { name: "read_page", arguments: JSON.stringify({ page: step }) },
+              })),
             },
             "tool_calls",
           ),
@@ -139,6 +137,17 @@ it("ends a helper that keeps calling tools after it was told to finish", async (
     expect(executeTool).toHaveBeenCalledTimes(HELPER_RUN_LIMITS.wrapUpAfterToolCalls);
     expect(model.sentTokens).toHaveLength(HELPER_RUN_LIMITS.wrapUpAfterToolCalls + 1);
     expect(events.at(-1)).toEqual({ type: "done", text: WRAP_UP_STOPPED_NOTE });
+  } finally {
+    await model.close();
+  }
+});
+
+it("runs no more tool calls than a helper allows when one step asks for several", async () => {
+  const model = await pagingModel({ heedsWrapUp: true, pagesPerStep: 7 });
+  try {
+    const { executeTool } = await runHelper(model.baseUrl);
+
+    expect(executeTool).toHaveBeenCalledTimes(HELPER_RUN_LIMITS.wrapUpAfterToolCalls);
   } finally {
     await model.close();
   }
