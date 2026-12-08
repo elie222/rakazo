@@ -136,7 +136,9 @@ describe("shell Activity events", () => {
     const { ctx, call } = setup(stream());
     (call.args as Record<string, unknown>).cwd = "/tmp/build";
     await expect(shell(ctx, call)).resolves.toEqual({
-      error: expect.stringMatching(/"\/tmp\/build" does not exist.*Your home is \/home\/rakazo/),
+      error: expect.stringMatching(
+        /cwd \/tmp\/build is not an existing directory inside your home \(\/home\/rakazo\)/,
+      ),
     });
   });
 });

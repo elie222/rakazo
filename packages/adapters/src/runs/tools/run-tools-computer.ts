@@ -726,7 +726,9 @@ export const computerTools: ToolHandlers = {
           ctx.computer.mode === "team"
             ? path.posix.join(COMPUTER_IMAGE_WORKSPACE, teamBotWorkspaceDirectory(bot.id))
             : COMPUTER_IMAGE_WORKSPACE;
-        return call.finish({ error: shellCwdMissingError(String(args.cwd ?? "."), home) });
+        return call.finish({
+          error: shellCwdMissingError(redactSecrets(String(args.cwd ?? "."), ctx.secrets), home),
+        });
       }
       throw error;
     }
