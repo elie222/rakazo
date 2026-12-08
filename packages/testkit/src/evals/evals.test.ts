@@ -16,6 +16,7 @@ import type { EvalJudge } from "./judge.js";
 import {
   emptyTrial,
   holdBackJudged,
+  planTrials,
   redact,
   stopRemaining,
   summarize,
@@ -535,6 +536,19 @@ describe("product meaning graded by the judge", () => {
 });
 
 describe("eval run controls and reporting", () => {
+  it("runs a compaction case under current even when the run compares other strategies", () => {
+    const compacted = { id: "compacted", history: { compact: true } } as Pick<
+      EvalCase,
+      "id" | "history"
+    >;
+    const trials = planTrials([{ id: "plain" }, compacted], ["retrieval", "snapshots"], 1);
+    expect(trials.map((t) => [t.caseId, t.strategy])).toEqual([
+      ["plain", "retrieval"],
+      ["plain", "snapshots"],
+      ["compacted", "current"],
+    ]);
+  });
+
   it("without a judge, holds back only judged cases as unqualified and leaves the rest to run", () => {
     const judgedIds = new Set(TOOL_CHOICE_CASES.filter((c) => c.judge).map((c) => c.id));
     expect(judgedIds.size).toBeGreaterThan(0);

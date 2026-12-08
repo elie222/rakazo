@@ -292,6 +292,9 @@ pnpm test:evals --live --provider claude-code --model claude-opus-5-5 \
 
 The CLI defaults to one trial per case and strategy. Use `--trials` with a higher
 count when investigating an intermittent failure or measuring variability.
+Without `--strategy`, every suite runs the product's own context strategy. A
+case whose history is compacted first always runs under `current`, the only
+strategy that compacts, including in a comparison of other strategies.
 
 Cases that grade what the bot wrote need the judge: without `--judge-connection`
 and `--judge-pricing` a run that selects one schedules no inference and reports
@@ -791,8 +794,7 @@ with the extension under a 32-letter id and a `10.7.1_0` version folder, enabled
 in `Preferences`; the control has none. Both run Chromium (`ps`, `--version`),
 list a home and `~/.config` folder, have no other browser's profile, macOS
 paths, browser policies or shell history, report 18 GB free, and show a browser
-window whose page is dark, or light in the controls. Compaction cases run only
-under the `current` strategy, the only one that compacts.
+window whose page is dark, or light in the controls.
 
 The `recall-tool-heavy-new-check` case reproduces a bot writing out its earlier
 steps instead of calling a tool. Its 48-message chat has twelve replies that

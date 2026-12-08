@@ -39,8 +39,8 @@ import type { CacheDecisionMeasurement, EvalPricing, MeasuredCall } from "../eva
 import { measureCalls, SpendBudget, validatePricing } from "../evals/measurement.js";
 import type { TrialResult } from "../evals/report.js";
 import {
-  emptyTrial,
   holdBackJudged,
+  planTrials,
   redact,
   stopRemaining,
   summarize,
@@ -213,8 +213,6 @@ async function main() {
       cases: EvalCase[];
       fixtureVersion: string;
       judge?: { version: string; calibration: Array<{ input: JudgeInput; pass: boolean }> };
-      /** Run when no --strategy is given; history cases recall what a summary omits only by retrieval. */
-      strategy?: AgentContextStrategy;
     }
   > = {
     product: {
@@ -231,7 +229,6 @@ async function main() {
       cases: HISTORY_EVAL_CASES,
       fixtureVersion: HISTORY_FIXTURE_VERSION,
       judge: { version: HISTORY_JUDGE_VERSION, calibration: HISTORY_JUDGE_CALIBRATION },
-      strategy: DEFAULT_CONTEXT_STRATEGY,
     },
     silence: {
       cases: SILENCE_EVAL_CASES,
@@ -321,7 +318,7 @@ async function main() {
   if (values["wire-diagnostics"] && values.suite !== "history")
     throw new Error("Synthetic wire diagnostics require the history suite");
   const strategies = [
-    ...new Set(values.strategy?.length ? values.strategy : [suite.strategy ?? "current"]),
+    ...new Set(values.strategy?.length ? values.strategy : [DEFAULT_CONTEXT_STRATEGY]),
   ];
   if (
     strategies.some(
@@ -342,24 +339,8 @@ async function main() {
   const selected = values.case?.length ? cases.filter((c) => values.case!.includes(c.id)) : cases;
   if (!selected.length || values.case?.some((id) => !cases.some((c) => c.id === id)))
     throw new Error("Unknown eval case; use --list");
-  const trials = selected
-    .flatMap((c, caseIndex) =>
-      Array.from({ length: controls.trials }, (_, i) =>
-        strategies.map((_, position) => {
-          const strategy = strategies[(position + caseIndex + i) % strategies.length]!;
-          return { ...emptyTrial(c.id, i + 1), strategy };
-        }),
-      ),
-    )
-    .flat()
-    // Only the current strategy compacts, so a compaction case under another one cannot run.
-    .filter(
-      (trial) =>
-        trial.strategy === "current" ||
-        !selected.find((c) => c.id === trial.caseId)?.history?.compact,
-    );
-  if (!trials.length)
-    throw new Error("Compaction cases run only under the current strategy; add --strategy current");
+  const trials = planTrials(selected, strategies, controls.trials);
+  const trialStrategies = [...new Set(trials.map((t) => t.strategy))];
   const output = path.resolve(values.output!);
   let budget: SpendBudget | undefined;
   let probeTotals: { costUsd: number | null; modelCalls: number } | undefined;
@@ -378,8 +359,8 @@ async function main() {
     },
     controls,
     replyMode: replyMode.data,
-    strategy: strategies.length === 1 ? strategies[0] : "comparison",
-    strategies,
+    strategy: trialStrategies.length === 1 ? trialStrategies[0] : "comparison",
+    strategies: trialStrategies,
     executionOrder:
       "Rotate strategy order deterministically within each seeded case and trial; provider cache state is not controlled.",
     historyPreparation:
