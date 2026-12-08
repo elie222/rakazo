@@ -71,10 +71,11 @@ export async function credentialProxyEnvironment(
     return skipped(error instanceof CredentialProxyRefused ? "refused" : "unavailable", error);
   }
   // A failed setup is not retried in this attempt, since it can take a minute before every command.
-  let setUpDone = state.setUp.get(computer.id);
+  const setUpKey = `${computer.id}\n${credential}`;
+  let setUpDone = state.setUp.get(setUpKey);
   if (!setUpDone) {
     setUpDone = setUp(ctx, computer, session);
-    state.setUp.set(computer.id, setUpDone);
+    state.setUp.set(setUpKey, setUpDone);
   }
   try {
     await setUpDone;

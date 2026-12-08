@@ -77,9 +77,10 @@ export const credentialProxyTools: ToolHandlers = {
     }
     // The text the bot wrote before this call holds the link and code the person needs.
     await publishNarrationBeforeAsk(ctx);
+    const shown = ctx.state.reply.narrationSoFar;
     if (
       runPromotesMidTurnNarration(run.trigger) &&
-      !ctx.state.reply.narrationSoFar.includes(signUp.userCode)
+      !(shown.includes(signUp.userCode) && shown.includes(signUp.verificationUrl))
     ) {
       return call.finish({ error: CREDENTIAL_PROXY_CODE_NOT_SHOWN });
     }

@@ -277,7 +277,7 @@ export interface RunState {
   credentialProxy?: {
     /** By credential. A failed one is dropped, so the next command tries again. */
     sessions: Map<string, Promise<CredentialProxySession>>;
-    /** The setup of each computer this attempt used, by its reference id. */
+    /** The setup of each computer this attempt used, by its reference id and credential. */
     setUp: Map<string, Promise<void>>;
     /** A sign-up the bot started and has not finished waiting on. */
     signUp?: CredentialProxySignUp;
