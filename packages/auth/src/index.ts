@@ -6,12 +6,14 @@ import type {
   TransactionalEmailProvider,
 } from "@rakazo/adapter-kit";
 import {
+  AnalyticsVisitorId,
   EXACT_SIGN_IN_CALLBACK_URL,
   LAST_SIGN_IN_COOKIE,
   PartnerClickId,
   SignupAttribution,
 } from "@rakazo/contracts";
 import {
+  analyticsVisitorIdFromHeaders,
   displayName,
   emailAllowed,
   isMessagingEmail,
@@ -595,6 +597,7 @@ export function createAuth(prisma: PrismaClient, env: AuthEnv) {
           await addOAuthServerContext({
             signupAttribution: signupAttributionFromHeaders(ctx.headers),
             partnerClickId: partnerClickFromHeaders(ctx.headers),
+            analyticsVisitorId: analyticsVisitorIdFromHeaders(ctx.headers),
           });
         }
         if (
@@ -949,6 +952,15 @@ export function createAuth(prisma: PrismaClient, env: AuthEnv) {
       user: {
         create: {
           after: async (user, ctx) => {
+            const callbackVisitor = AnalyticsVisitorId.safeParse(
+              ctx?.path === "/callback/:id"
+                ? (await getOAuthState())?.serverContext?.analyticsVisitorId
+                : undefined,
+            );
+            const analyticsVisitorId = callbackVisitor.success
+              ? callbackVisitor.data
+              : analyticsVisitorIdFromHeaders(ctx?.headers);
+            if (analyticsVisitorId) env.analytics?.aliasVisitor?.(user.id, analyticsVisitorId);
             const attribution = SignupAttribution.safeParse({
               surface: user.signupSurface ?? undefined,
               utmSource: user.signupUtmSource ?? undefined,

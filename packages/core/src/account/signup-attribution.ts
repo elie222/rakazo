@@ -1,5 +1,7 @@
 import type { SignupAttribution as Attribution } from "@rakazo/contracts";
 import {
+  ANALYTICS_VISITOR_COOKIE,
+  AnalyticsVisitorId,
   PARTNER_CLICK_COOKIE,
   PartnerClickId,
   SIGNUP_ATTRIBUTION_COOKIE,
@@ -36,4 +38,14 @@ export function partnerClickFromHeaders(headers?: Headers): string | undefined {
     ?.slice(PARTNER_CLICK_COOKIE.length + 1);
   const click = PartnerClickId.safeParse(value);
   return click.success ? click.data : undefined;
+}
+
+export function analyticsVisitorIdFromHeaders(headers?: Headers): string | undefined {
+  const value = (headers?.get("cookie") ?? "")
+    .split(";")
+    .map((part) => part.trim())
+    .find((part) => part.startsWith(`${ANALYTICS_VISITOR_COOKIE}=`))
+    ?.slice(ANALYTICS_VISITOR_COOKIE.length + 1);
+  const visitor = AnalyticsVisitorId.safeParse(value);
+  return visitor.success ? visitor.data : undefined;
 }

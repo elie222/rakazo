@@ -1,5 +1,7 @@
 import type { SignupAttribution as Attribution } from "@rakazo/contracts";
 import {
+  ANALYTICS_VISITOR_COOKIE,
+  AnalyticsVisitorId,
   PARTNER_CLICK_COOKIE,
   PartnerClickId,
   SIGNUP_ATTRIBUTION_COOKIE,
@@ -40,6 +42,22 @@ export function rememberSignupAttribution(browser: {
     if (!Object.keys(next).length) return;
     const domain = getDomain(url.hostname, { allowPrivateDomains: true });
     document.cookie = `${SIGNUP_ATTRIBUTION_COOKIE}=${encodeURIComponent(JSON.stringify(next))}; Path=/; Max-Age=2592000; SameSite=Lax${url.protocol === "https:" ? "; Secure" : ""}${domain ? `; Domain=${domain}` : ""}`;
+  } catch {
+    // Optional measurement must not prevent navigation or authentication when cookies are blocked.
+  }
+}
+
+/** Keeps the marketing site's anonymous visitor id across subdomains so signup joins to it. */
+export function rememberAnalyticsVisitorId(
+  browser: { location: { href: string }; document: { cookie: string } },
+  visitorId: string | null | undefined,
+): void {
+  try {
+    const visitor = AnalyticsVisitorId.safeParse(visitorId);
+    if (!visitor.success) return;
+    const url = new URL(browser.location.href);
+    const domain = getDomain(url.hostname, { allowPrivateDomains: true });
+    browser.document.cookie = `${ANALYTICS_VISITOR_COOKIE}=${visitor.data}; Path=/; Max-Age=2592000; SameSite=Lax${url.protocol === "https:" ? "; Secure" : ""}${domain ? `; Domain=${domain}` : ""}`;
   } catch {
     // Optional measurement must not prevent navigation or authentication when cookies are blocked.
   }
