@@ -1,8 +1,16 @@
 import type { ConnectorTool } from "@rakazo/adapter-kit";
-import { byteLength, unescapePromptData } from "@rakazo/core";
+import { byteLength, truncateUtf8, unescapePromptData } from "@rakazo/core";
 import { botMemoryMaxBytes } from "@rakazo/core/node/bot-memory-limit";
 import type { z } from "zod";
 import type { RememberInputSchema } from "../tools/builtin-conversation.tool-definition.js";
+import {
+  ARCHIVE_EMPTY_NOTE,
+  ARCHIVE_INACTIVE_NOTE,
+  ARCHIVE_NARROW_TRUNCATED_NOTE,
+  ARCHIVE_NO_MATCH_NOTE,
+  ARCHIVE_SCOPE_LABELS,
+  ARCHIVE_TRUNCATED_NOTE,
+} from "./memory-context.prompt.js";
 import { withoutSavedDate } from "./memory-expiry.js";
 
 const SEMANTIC_MEMORY_TOOL_NAMES = new Set([
@@ -220,4 +228,106 @@ function entriesOf(content: string): string[] {
     .replace(/\r\n/g, "\n")
     .split("\n")
     .filter((line) => line.trim());
+}
+
+const MEMORY_ARCHIVE_MAX_BYTES = 8_000;
+const MARKDOWN_HEADING = /^#{1,6}\s/;
+const CJK_CHAR = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u;
+
+type MemoryArchiveDocument = {
+  scope: "member" | "bot" | "user";
+  content: string;
+};
+
+function archiveQueryTokens(query: string): string[] {
+  const tokens: string[] = [];
+  const runs =
+    query
+      .toLowerCase()
+      .match(/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]+|[\p{L}\p{N}]+/gu) ?? [];
+  for (const run of runs) {
+    if (CJK_CHAR.test(run) && run.length > 1) {
+      for (let i = 0; i < run.length - 1; i += 1) tokens.push(run.slice(i, i + 2));
+    } else {
+      tokens.push(run);
+    }
+  }
+  return [...new Set(tokens)];
+}
+
+/**
+ * Formats archived memory entries for read_memory_archive, optionally filtered by keywords.
+ * Archived entries are kept out of the prompt so they are never mistaken for active rules.
+ */
+export function readMemoryArchiveEntries(
+  archives: readonly MemoryArchiveDocument[],
+  query?: string,
+  maxBytes = MEMORY_ARCHIVE_MAX_BYTES,
+): { content: string; truncated?: boolean; note: string } {
+  const nonEmpty = archives
+    .map((doc) => ({ scope: doc.scope, content: doc.content.trim() }))
+    .filter((doc) => doc.content.length > 0);
+  if (!nonEmpty.length) {
+    return { content: "", note: ARCHIVE_EMPTY_NOTE };
+  }
+  const tokens = archiveQueryTokens(query ?? "");
+  if (!tokens.length) {
+    const full = nonEmpty
+      .map((doc) => `## ${ARCHIVE_SCOPE_LABELS[doc.scope]}\n${doc.content}`)
+      .join("\n\n");
+    const clipped = truncateUtf8(full, maxBytes, "start");
+    return clipped === full
+      ? { content: full, note: ARCHIVE_INACTIVE_NOTE }
+      : { content: clipped, truncated: true, note: ARCHIVE_TRUNCATED_NOTE };
+  }
+  const scored: Array<{
+    scope: MemoryArchiveDocument["scope"];
+    heading: string;
+    entry: string;
+    score: number;
+  }> = [];
+  for (const doc of nonEmpty) {
+    let heading = "";
+    for (const rawLine of doc.content.replace(/\r\n/g, "\n").split("\n")) {
+      const line = rawLine.trim();
+      if (!line) {
+        heading = "";
+        continue;
+      }
+      if (MARKDOWN_HEADING.test(line)) {
+        heading = line;
+        continue;
+      }
+      const haystack = `${heading}\n${line}`.toLowerCase();
+      const score = tokens.filter((token) => haystack.includes(token)).length;
+      if (score > 0) scored.push({ scope: doc.scope, heading, entry: line, score });
+    }
+  }
+  if (!scored.length) {
+    return { content: "", note: ARCHIVE_NO_MATCH_NOTE };
+  }
+  const exact = scored.filter((item) => item.score === tokens.length);
+  const chosen = exact.length ? exact : scored.sort((a, b) => b.score - a.score);
+  const grouped = new Map<MemoryArchiveDocument["scope"], Map<string, string[]>>();
+  for (const item of chosen) {
+    const sections = grouped.get(item.scope) ?? new Map<string, string[]>();
+    const list = sections.get(item.heading) ?? [];
+    list.push(item.entry);
+    sections.set(item.heading, list);
+    grouped.set(item.scope, sections);
+  }
+  const full = [...grouped.entries()]
+    .map(([scope, sections]) => {
+      const body = [...sections.entries()]
+        .map(([heading, entries]) =>
+          heading ? `${heading}\n${entries.join("\n")}` : entries.join("\n"),
+        )
+        .join("\n\n");
+      return `## ${ARCHIVE_SCOPE_LABELS[scope]}\n${body}`;
+    })
+    .join("\n\n");
+  const clipped = truncateUtf8(full, maxBytes, "start");
+  return clipped === full
+    ? { content: full, note: ARCHIVE_INACTIVE_NOTE }
+    : { content: clipped, truncated: true, note: ARCHIVE_NARROW_TRUNCATED_NOTE };
 }

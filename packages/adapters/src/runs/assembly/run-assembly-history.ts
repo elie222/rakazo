@@ -5,7 +5,7 @@ import {
   loadCurrentRunImageMessages,
   storedMessageBlocks,
 } from "@rakazo/db";
-import { loadAgentMemoryContext } from "../../memory/memory-context.js";
+import { loadAgentMemory } from "../../memory/memory-context.js";
 import { latestEndedDate } from "../../memory/memory-expiry.js";
 import { reportRecallFailure } from "../../memory/memory-failures.js";
 import { PARTIAL_REPLY_NOTE } from "../../messaging/automated-messages.prompt.js";
@@ -281,13 +281,13 @@ export async function loadTurnContext(
           context,
         )
       : Promise.resolve(null);
-  const [discovered, currentTurnImages, memoryContext, scratchpadContext, ticketContext, recalled] =
+  const [discovered, currentTurnImages, memoryResult, scratchpadContext, ticketContext, recalled] =
     await Promise.all([
       discoveredPromise,
       loadCurrentTurnImages(deps, turnBlocks, context),
       savedContextHidden
-        ? Promise.resolve("")
-        : loadAgentMemoryContext(deps.memory, bot.id, context, {
+        ? Promise.resolve({ text: "", hasArchive: false })
+        : loadAgentMemory(deps.memory, bot.id, context, {
             today: latestEndedDate(deps.now?.() ?? new Date()),
             memberUserId: parts.records.privateMemberUserId,
           }),
@@ -340,7 +340,8 @@ export async function loadTurnContext(
     emptyResponseText,
     discovered,
     currentTurnImages,
-    memoryContext,
+    memoryContext: memoryResult.text,
+    memoryArchiveAvailable: memoryResult.hasArchive,
     scratchpadContext,
     ticketContext,
     semanticMemoryEnabled,

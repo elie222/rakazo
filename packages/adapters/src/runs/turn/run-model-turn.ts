@@ -261,6 +261,7 @@ function modelTurnRequest(
       backgroundHelpersAllowed: backgroundHelpersAllowed({
         trigger: run.trigger,
       }),
+      memoryArchiveOffered: tools.some((tool) => tool.name === "read_memory_archive"),
       userComputer,
     })
       .filter((instruction): instruction is string => Boolean(instruction))

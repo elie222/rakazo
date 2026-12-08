@@ -10,15 +10,19 @@ import { appendMemoryFact } from "./memory-tools.js";
  * Renders the bot's and the Space's memory for a run, first moving entries whose end date has
  * passed to each one's archive. In a member's private chat their private memory comes first.
  */
-export async function loadAgentMemoryContext(
+export async function loadAgentMemory(
   memory: MemoryStore,
   botId: string,
   context: AdapterContext,
   options: { today?: string; maxBytes?: number; memberUserId?: string | null } = {},
-): Promise<string | undefined> {
+): Promise<{ text?: string; hasArchive: boolean }> {
   const memberUserId = options.memberUserId ?? undefined;
   const stored = await readStoredMemory(memory, botId, context, memberUserId);
   const { today } = options;
+  let archivedNow = false;
+  const markArchived = () => {
+    archivedNow = true;
+  };
   if (today) {
     await Promise.all([
       ...(memberUserId
@@ -31,21 +35,46 @@ export async function loadAgentMemoryContext(
                 stored.member,
                 today,
                 context,
+                markArchived,
               ),
             ),
           ]
         : []),
       bestEffort(
         "archive ended memory entries",
-        archiveEndedEntries(memory, { scope: "bot", botId }, stored.bot, today, context),
+        archiveEndedEntries(
+          memory,
+          { scope: "bot", botId },
+          stored.bot,
+          today,
+          context,
+          markArchived,
+        ),
       ),
       bestEffort(
         "archive ended shared memory entries",
-        archiveEndedEntries(memory, { scope: "user" }, stored.user, today, context),
+        archiveEndedEntries(memory, { scope: "user" }, stored.user, today, context, markArchived),
       ),
     ]);
   }
-  return buildAgentMemoryPrompt(promptDocuments(stored, options.today), options.maxBytes).text;
+  const hasArchive =
+    archivedNow ||
+    [...stored.member, ...stored.bot, ...stored.user].some(
+      (document) => document.path === MEMORY_ARCHIVE_PATH && document.content.trim().length > 0,
+    );
+  return {
+    text: buildAgentMemoryPrompt(promptDocuments(stored, options.today), options.maxBytes).text,
+    hasArchive,
+  };
+}
+
+export async function loadAgentMemoryContext(
+  memory: MemoryStore,
+  botId: string,
+  context: AdapterContext,
+  options: { today?: string; maxBytes?: number; memberUserId?: string | null } = {},
+): Promise<string | undefined> {
+  return (await loadAgentMemory(memory, botId, context, options)).text;
 }
 
 /**
@@ -111,6 +140,7 @@ async function archiveEndedEntries(
   documents: StoredDocument[],
   today: string,
   context: AdapterContext,
+  onArchived?: () => void,
 ): Promise<void> {
   const moves = documents
     .filter((document) => document.path !== MEMORY_ARCHIVE_PATH)
@@ -127,6 +157,7 @@ async function archiveEndedEntries(
     },
     context,
   );
+  onArchived?.();
   for (const { document, current } of moves) {
     await memory.commit(
       {
