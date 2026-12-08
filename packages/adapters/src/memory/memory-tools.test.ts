@@ -358,6 +358,22 @@ describe("editMemory", () => {
     });
   });
 
+  it("skips an empty quote pair instead of pairing across it", () => {
+    const log = 'Placeholder ""; approved subject "Ready to ship".\nKeep.\n';
+    expect(editMemory(log, [remove("Placeholder")])).toEqual({
+      content: "Keep.\n",
+      dropped: ['"Ready to ship"'],
+    });
+  });
+
+  it("does not count a save stamp as keeping quoted wording", () => {
+    const log = 'Launch date "2026-12-08".\nKeep. (saved 2026-12-08)\n';
+    expect(editMemory(log, [remove("Launch date")])).toEqual({
+      content: "Keep. (saved 2026-12-08)\n",
+      dropped: ['"2026-12-08"'],
+    });
+  });
+
   it("finishes and names nothing for a quote of only spaces", () => {
     expect(editMemory('Columns split on " ".\nKeep.\n', [remove("Columns")])).toEqual({
       content: "Keep.\n",

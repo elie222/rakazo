@@ -101,14 +101,15 @@ export function editMemory(
 /** Quoted wording, such as an approved title or subject line, that `before` held and `after` does not. */
 function droppedQuotes(before: string, after: string): string[] {
   const kept = after.split("\n");
-  const entries = kept.map((line) => normalized(line).toLowerCase());
+  // A "(saved …)" stamp is not wording the entry holds.
+  const entries = kept.map((line) => normalized(withoutSavedDate(line.trim())).toLowerCase());
   const unchanged = new Set(kept);
   // Only lines the edit removed or changed can have lost wording. Single quotes are left out:
   // they double as apostrophes.
   const quotes = before
     .split("\n")
     .filter((line) => !unchanged.has(line))
-    .flatMap((line) => line.match(/"[^"]+"|“[^”]+”/g) ?? []);
+    .flatMap((line) => line.match(/"[^"]*"|“[^”]*”/g) ?? []);
   return [...new Set(quotes)].filter((quote) => {
     const words = normalized(quote.slice(1, -1)).toLowerCase();
     return words !== "" && !entries.some((entry) => holdsWords(entry, words));

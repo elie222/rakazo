@@ -159,6 +159,13 @@ describe("remembering in another private memory document", () => {
     );
   });
 
+  it("returns dropped wording escaped as memory is shown", async () => {
+    const { result } = remember({ operations: [{ action: "remove", old_text: "Banner" }] }, [
+      { path: "MEMORY.md", content: 'Banner "Save <10% & more".\nKeep.\n', revision: 1 },
+    ]);
+    await expect(result).resolves.toMatchObject({ dropped: ['"Save &lt;10% &amp; more"'] });
+  });
+
   it("refuses to edit the archive, which only people see", async () => {
     const { memory, result } = remember(
       { path: "ARCHIVE.md", operations: [{ action: "add", content: "Likes tea" }] },

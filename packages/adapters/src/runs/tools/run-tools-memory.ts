@@ -7,7 +7,7 @@ import {
   MEMORY_INDEX_PATH,
   MEMORY_SUGGESTION_MAX_LENGTH,
 } from "@rakazo/contracts";
-import { redactSecrets } from "@rakazo/core";
+import { escapePromptData, redactSecrets } from "@rakazo/core";
 import {
   canManageBotConversationMode,
   createMemorySuggestion,
@@ -187,8 +187,9 @@ export const memoryTools: ToolHandlers = {
           note: ALREADY_SAVED_NOTE,
         }),
         // Trimming a log can delete the only record of a choice still in effect.
+        // Escaped as memory is shown, so wording copied from here saves unchanged.
         ...(dropped && {
-          dropped,
+          dropped: dropped.map(escapePromptData),
           droppedNote: DROPPED_WORDING_NOTE,
         }),
       };
