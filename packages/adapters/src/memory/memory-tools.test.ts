@@ -6,6 +6,7 @@ import { memoryTools } from "../runs/tools/run-tools-memory.js";
 import { builtinAgentTools } from "../tools/builtin.tool-definition.js";
 import {
   appendMemoryFact,
+  droppedQuotes,
   editMemory,
   readMemoryArchiveEntries,
   selectMemoryTools,
@@ -442,5 +443,67 @@ describe("readMemoryArchiveEntries", () => {
     expect(
       readMemoryArchiveEntries([{ scope: "bot", content: archive }], "上季度的报关行").content,
     ).toContain("织女星货运");
+  });
+});
+
+describe("droppedQuotes", () => {
+  it("names quoted wording the edit leaves nowhere", () => {
+    const before =
+      'Nov 3: approved subject "Your kit is here".\nNov 7: switched to subject “Ready in one click”.\nNov 9: legal checked "ready in one click".\n';
+    expect(droppedQuotes(before, 'Nov 9: legal checked "ready in one click".\n')).toEqual([
+      '"Your kit is here"',
+    ]);
+  });
+
+  it("names dropped wording as it was written, matching only whole words", () => {
+    expect(
+      droppedQuotes('Title “Ready — set”.\nTitle "Art".\nA partial list.\n', "A partial list.\n"),
+    ).toEqual(["“Ready — set”", '"Art"']);
+  });
+
+  it("finds kept wording only inside one entry, not across two", () => {
+    const after = "Ships in one\nclick to buy.\n";
+    expect(droppedQuotes(`Subject "Ready in one click".\n${after}`, after)).toEqual([
+      '"Ready in one click"',
+    ]);
+  });
+
+  it("keeps a straight quote inside curly quotes as part of the wording", () => {
+    expect(droppedQuotes('Headline “Say "hello" today”.\nKeep.\n', "Keep.\n")).toEqual([
+      '“Say "hello" today”',
+    ]);
+  });
+
+  it("does not take an accented spelling for the unaccented wording", () => {
+    const after = "Visit Cafe\u0301 Lumen.\n";
+    expect(droppedQuotes(`Title "Cafe".\n${after}`, after)).toEqual(['"Cafe"']);
+  });
+
+  it("skips an empty quote pair instead of pairing across it", () => {
+    expect(
+      droppedQuotes('Placeholder ""; approved subject "Ready to ship".\nKeep.\n', "Keep.\n"),
+    ).toEqual(['"Ready to ship"']);
+  });
+
+  it("does not count a save stamp as keeping quoted wording", () => {
+    const after = "Keep. (saved 2026-12-08)\n";
+    expect(droppedQuotes(`Launch date "2026-12-08".\n${after}`, after)).toEqual(['"2026-12-08"']);
+  });
+
+  it("does not open a quote at an inch mark", () => {
+    expect(
+      droppedQuotes('Screen 27" display with headline "Ready to ship".\nKeep.\n', "Keep.\n"),
+    ).toEqual(['"Ready to ship"']);
+  });
+
+  it("reads German-style quotes", () => {
+    expect(droppedQuotes("Titel „Bereit“ und „Los“.\nKeep.\n", "Keep.\n")).toEqual([
+      "„Bereit“",
+      "„Los“",
+    ]);
+  });
+
+  it("finishes and names nothing for a quote of only spaces", () => {
+    expect(droppedQuotes('Columns split on " ".\nKeep.\n', "Keep.\n")).toEqual([]);
   });
 });

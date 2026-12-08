@@ -98,6 +98,33 @@ export function editMemory(
   return stillSaved.length ? { content, alreadySaved: stillSaved } : { content };
 }
 
+/** Quoted wording, such as an approved title or subject line, that `before` held and `after` does not. */
+export function droppedQuotes(before: string, after: string): string[] {
+  const kept = after.split("\n");
+  // A "(saved …)" stamp is not wording the entry holds.
+  const entries = kept.map((line) => normalized(withoutSavedDate(line.trim())).toLowerCase());
+  const unchanged = new Set(kept);
+  // Only lines the edit removed or changed can have lost wording. Single quotes are left out:
+  // they double as apostrophes.
+  const quotes = before
+    .split("\n")
+    .filter((line) => !unchanged.has(line))
+    // A straight quote after a letter or digit is an inch mark or the like, not an opening.
+    .flatMap((line) => line.match(/(?<![\p{L}\p{N}])"[^"]*"|„[^“]*“|“[^”]*”/gu) ?? []);
+  return [...new Set(quotes)].filter((quote) => {
+    const words = normalized(quote.slice(1, -1)).toLowerCase();
+    return words !== "" && !entries.some((entry) => holdsWords(entry, words));
+  });
+}
+
+/** Whether `words` appears in `text` as whole words, so "art" is not found in "partial". */
+function holdsWords(text: string, words: string): boolean {
+  const wordChar = (char = "") => /[\p{L}\p{M}\p{N}]/u.test(char);
+  for (let at = text.indexOf(words); at !== -1; at = text.indexOf(words, at + 1))
+    if (!wordChar(text[at - 1]) && !wordChar(text[at + words.length])) return true;
+  return false;
+}
+
 function applyOperation(current: string, operation: MemoryOperation): MemoryEdit {
   // The prompt shows memory escaped, so a model copying from it sends the escaped text.
   const fact = unescapePromptData(operation.action === "remove" ? "" : operation.content)
