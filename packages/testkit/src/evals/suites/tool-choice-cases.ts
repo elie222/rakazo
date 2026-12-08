@@ -22,13 +22,14 @@ const localSite = (port: number, output: string, exitCode?: number): ComputerScr
     match: new RegExp(`^${url}${options}`),
     output: answer,
   });
-  // What curl prints when it saves the body (`-o`) or adds the status (`-w`); the script keeps no
-  // files, so reading a saved body back stays unavailable.
+  // What curl prints when it saves the body (`-o`, `-sLo` or `--output`) or adds the status
+  // (`-w`); the script keeps no files, so reading a saved body back stays unavailable.
+  const saves = "(?=.*\\s(?:-[A-Za-z]*o|--output)\\s)";
   const served = exitCode
     ? []
     : [
-        request("(?=.*\\s-o\\s*\\S)(?=.*%\\{http_code\\})", "200"),
-        request("(?=.*\\s-o\\s*\\S)", ""),
+        request(`${saves}(?=.*%\\{http_code\\})`, "200"),
+        request(saves, ""),
         request("(?=.*%\\{http_code\\})", `${output}\n200`),
       ];
   return {
