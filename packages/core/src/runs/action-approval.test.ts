@@ -1053,7 +1053,7 @@ describe("savedContextWriteNeedsReview", () => {
   const readOutside = async () => true;
   const readNothing = async () => false;
 
-  it.each(["remember", "save_memory", "skill_create", "skill_update"])(
+  it.each(["remember", "save_memory", "suggest_team_learning", "skill_create", "skill_update"])(
     "reviews %s only once outside content entered the run",
     async (name) => {
       await expect(savedContextWriteNeedsReview(name, readOutside)).resolves.toBe(true);

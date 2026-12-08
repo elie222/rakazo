@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { encodeLoginSecret, RoutineWatchSchema } from "@rakazo/contracts";
-import { installAuditEventStore } from "@rakazo/db";
+import { installAuditEventStore, PRIVATE_CHAT_COMPUTER_OFF } from "@rakazo/db";
 import * as Logging from "@rakazo/logging";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ComputerBusyError, provisionComputer } from "../computers/computer-lifecycle.js";
@@ -369,6 +369,26 @@ describe("tickRoutineWatch", () => {
     );
   });
 
+  it("pauses a command watch in a private chat without starting the shared computer", async () => {
+    const { deps, routine, updateMany } = setup({}, { kind: "command", command: "ls" });
+    const tick = await tickRoutineWatch(
+      deps,
+      routine,
+      { ...target, sharedComputerOff: true },
+      scheduledAt,
+    );
+    expect(tick).toEqual({ run: false });
+    expect(deps.prisma.bot.findUnique).not.toHaveBeenCalled();
+    expect(updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          active: false,
+          watchState: expect.objectContaining({ detail: PRIVATE_CHAT_COMPUTER_OFF }),
+        }),
+      }),
+    );
+  });
+
   it("ends a routine whose quiet check leaves no check before its end", async () => {
     const { deps, routine, updateMany } = setup({ data: { items: [] } });
     const deleteMany = vi.fn(async () => ({ count: 1 }));
@@ -673,6 +693,28 @@ describe("tickRoutineWatch", () => {
       expect(messages).toEqual([]);
     },
   );
+
+  it("checks a private chat's watch on that member's own computer", async () => {
+    const { deps, routine } = setup({});
+    routine.watch = { kind: "files", paths: ["inbox"] } as unknown as typeof routine.watch;
+    const own = { id: "member-computer", scope: "member", kind: "vm" };
+    vi.mocked(deps.prisma.bot.findUnique).mockResolvedValue({
+      id: "bot-1",
+      spaceId: "space-1",
+      conversationMode: "private",
+      computer: { id: "computer-1", scope: "team", kind: "vm" },
+    } as never);
+    // The bot is still private and the member still in its Space.
+    vi.mocked(deps.prisma.$transaction).mockImplementation(async (fn) =>
+      (fn as (client: unknown) => unknown)({
+        $queryRaw: vi.fn(async () => [{ id: "bot-1" }]),
+        computer: { findUnique: vi.fn(async () => null), upsert: vi.fn(async () => own) },
+      }),
+    );
+    vi.mocked(provisionComputer).mockRejectedValueOnce(new ComputerBusyError());
+    await expect(checkRoutineWatch(deps, { ...routine, memberUserId: "user-2" })).rejects.toThrow();
+    expect(provisionComputer).toHaveBeenCalledWith(deps, "member-computer", expect.anything());
+  });
 
   it("applies approval rules to the real tool behind a lazy catalog call", async () => {
     const { deps, routine } = setup({ data: "ok" });

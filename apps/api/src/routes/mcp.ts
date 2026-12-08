@@ -19,6 +19,7 @@ import {
   assertMcpServerAllowed,
   assertNameFreeWhereAvailable,
   assertOwnsSpacesAllowing,
+  assertThreadVisible,
   assertToolAllowed,
   availableInSpace,
   IsolationError,
@@ -83,11 +84,11 @@ export function mcpRoutes(ctx: RouterContext) {
     announceMcpServer,
     authed,
   } = ctx;
-  /** Gives the bot the server, closing any card that asked for it. */
   async function approveMcpAssignment(
     actor: Actor,
     input: { botId: string; serverId: string; threadId?: string; messageId?: string },
   ) {
+    if (input.threadId) await assertThreadVisible(deps.prisma, actor, input.threadId);
     const row = await resolveMcpApprovalCards(
       onboardingDeps,
       actor,

@@ -2626,6 +2626,147 @@ describe("MCP connector session cache", () => {
     await connector.close();
   });
 
+  it("attaches OAuth credentials and retries 401 refresh on an explicitly configured loopback HTTP server", async () => {
+    const endpoint = "http://127.0.0.1:4312/mcp";
+    const state = { failNext: false, initializations: 0, headers: [] as Record<string, string>[] };
+    const baseFetch = mcpFetch(state, endpoint);
+    const seenAuth: Array<string | null> = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+        const request = new Request(input, init);
+        const auth = request.headers.get("authorization");
+        seenAuth.push(auth);
+        if (auth !== "Bearer fresh-loopback-token") {
+          return new Response(null, {
+            status: 401,
+            headers: {
+              "WWW-Authenticate": `Bearer resource_metadata="http://127.0.0.1:4312/.well-known/oauth-protected-resource/mcp"`,
+            },
+          });
+        }
+        return baseFetch(input, init);
+      }),
+    );
+    const material = {
+      oauth: {
+        redirectUri: "http://127.0.0.1:3000/mcp/oauth/callback",
+        clientInformation: { client_id: "loopback-client" },
+        discoveryState: {
+          authorizationServerUrl: "http://127.0.0.1:4312",
+          resourceMetadata: {
+            resource: endpoint,
+            authorization_servers: ["http://127.0.0.1:4312"],
+          },
+          authorizationServerMetadata: {
+            issuer: "http://127.0.0.1:4312",
+            authorization_endpoint: "http://127.0.0.1:4312/authorize",
+            token_endpoint: "http://127.0.0.1:4312/token",
+            response_types_supported: ["code"],
+          },
+        },
+        tokens: {
+          access_token: "stale-loopback-token",
+          refresh_token: "loopback-refresh",
+          token_type: "Bearer",
+          expires_in: 3600,
+        },
+        obtainedAt: Date.now(),
+      },
+    };
+    const provider = new StoredMcpOAuthProvider("server-1", material, async () => undefined, {
+      allowPrivateEndpoint: true,
+      refresh: async () => ({
+        tokens: {
+          access_token: "fresh-loopback-token",
+          refresh_token: "loopback-refresh-2",
+          token_type: "Bearer",
+          expires_in: 3600,
+        },
+        obtainedAt: Date.now(),
+      }),
+    });
+    const localAssignment = {
+      ...ASSIGNMENT,
+      server: { ...SERVER, endpoint, secretId: "secret-1" },
+    };
+    const prisma = {
+      mcpServer: NO_SHARED_SERVERS,
+      spacePolicy: { findUnique: async () => null },
+      botMcpServer: { findMany: vi.fn().mockResolvedValue([localAssignment]) },
+      secret: { findFirst: vi.fn().mockResolvedValue({ id: "secret-1", ciphertext: "encrypted" }) },
+      deploymentSettings: { findUnique: vi.fn(async () => ({ ownerUserId: "u1" })) },
+    };
+    const oauth = {
+      providerFor: vi.fn().mockResolvedValue(provider),
+      defaultClientSecrets: () => [],
+    };
+    const connector = new McpConnector(
+      prisma as never,
+      { load: vi.fn().mockResolvedValue(JSON.stringify(material)) } as never,
+      { allowPrivateEndpoint: true },
+      oauth as unknown as McpOAuthBroker,
+    );
+
+    try {
+      const tools = await connector.discoverTools({
+        spaceId: "w1",
+        userId: "u1",
+        botId: "bot-1",
+        signal: new AbortController().signal,
+      } as never);
+
+      expect(oauth.providerFor).toHaveBeenCalledOnce();
+      expect(seenAuth[0]).toBe("Bearer stale-loopback-token");
+      expect(seenAuth).toContain("Bearer fresh-loopback-token");
+      expect(tools.map((tool) => tool.name)).toEqual(["mcp__demo__echo"]);
+    } finally {
+      await connector.close();
+    }
+  });
+
+  it("does not resolve OAuth credentials for a loopback HTTP server without allowPrivateEndpoint", async () => {
+    const endpoint = "http://127.0.0.1:4312/mcp";
+    const fetch = vi.fn();
+    vi.stubGlobal("fetch", fetch);
+    const localAssignment = {
+      ...ASSIGNMENT,
+      server: { ...SERVER, endpoint, secretId: "secret-1" },
+    };
+    const prisma = {
+      mcpServer: NO_SHARED_SERVERS,
+      spacePolicy: { findUnique: async () => null },
+      botMcpServer: { findMany: vi.fn().mockResolvedValue([localAssignment]) },
+      secret: { findFirst: vi.fn().mockResolvedValue({ id: "secret-1", ciphertext: "encrypted" }) },
+      deploymentSettings: { findUnique: vi.fn(async () => ({ ownerUserId: "u1" })) },
+    };
+    const oauth = {
+      providerFor: vi.fn(),
+      defaultClientSecrets: () => [],
+    };
+    const connector = new McpConnector(
+      prisma as never,
+      { load: vi.fn().mockResolvedValue(JSON.stringify({ oauth: {} })) } as never,
+      { network: { fetch, resolveHostname: async () => [{ address: "127.0.0.1", family: 4 }] } },
+      oauth as unknown as McpOAuthBroker,
+    );
+
+    try {
+      const tools = await connector.discoverTools({
+        spaceId: "w1",
+        userId: "u1",
+        botId: "bot-1",
+        signal: new AbortController().signal,
+      } as never);
+
+      expect(tools).toEqual(unavailableOnly());
+      expect(oauth.providerFor).not.toHaveBeenCalled();
+      expect(fetch).not.toHaveBeenCalled();
+    } finally {
+      await connector.close();
+    }
+  });
+
   it("evicts a session after a failed call so the next call reconnects instead of reusing a dead session", async () => {
     const state = { failNext: false, initializations: 0 };
     vi.stubGlobal("fetch", mcpFetch(state));

@@ -29,6 +29,7 @@ import { Alert, Modal, Pressable, ScrollView, Share, StyleSheet, Text, View } fr
 import { BotAvatar } from "../components/bots/bot-avatar";
 import { BotContextCards } from "../components/bots/bot-context-cards";
 import { BotLookPicker } from "../components/bots/bot-look-picker";
+import { MemorySuggestions } from "../components/bots/memory-suggestions";
 import { ProfileEditDialog } from "../components/bots/profile-edit-dialog";
 import { useComputerHomeVersionRows } from "../components/computers/computer-home-versions";
 import { useComputerMaintenanceRows } from "../components/computers/computer-maintenance-actions";
@@ -151,6 +152,12 @@ function BotSettings() {
   const replyMode = useBotSetting(botId, "replyMode", bot?.replyMode ?? "chat", {
     onFailed: saveFailed,
   });
+  const conversationMode = useBotSetting(
+    botId,
+    "conversationMode",
+    bot?.conversationMode ?? "shared",
+    { onFailed: saveFailed },
+  );
   // Save leaves the screen, so it waits for the settings that save at once.
   const settingsSaving =
     nameSetting.pending ||
@@ -158,7 +165,8 @@ function BotSettings() {
     dailyCheckIns.pending ||
     crossSpace.pending ||
     fleet.pending ||
-    replyMode.pending;
+    replyMode.pending ||
+    conversationMode.pending;
 
   // The form starts from the bot as read; a later read moves only the fields not edited since.
   const baseline = useRef<Bot | null>(null);
@@ -545,7 +553,15 @@ function BotSettings() {
             />
           </SettingsGroup>
         </View>
-        {botId ? <BotContextCards key={`${botId}-work`} botId={botId} section="work" /> : null}
+        {botId ? (
+          <BotContextCards
+            key={`${botId}-work`}
+            botId={botId}
+            section="work"
+            conversationMode={conversationMode.value}
+          />
+        ) : null}
+        {botId ? <MemorySuggestions key={`${botId}-suggestions`} botId={botId} /> : null}
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={t`Advanced`}
@@ -574,7 +590,13 @@ function BotSettings() {
             }}
           >
             {botId ? (
-              <BotContextCards key={`${botId}-memory`} botId={botId} section="memory" />
+              <BotContextCards
+                key={`${botId}-memory`}
+                botId={botId}
+                section="memory"
+                conversationMode={conversationMode.value}
+                canEditBotMemory={bot?.canChangeConversationMode ?? true}
+              />
             ) : null}
             <SettingsGroup label={t`Model`} footer={modelMetaError ?? undefined}>
               {lockedModelLabel ? (
@@ -625,6 +647,41 @@ function BotSettings() {
               {computerMaintenanceRows}
               {computerHomeVersionRows}
             </SettingsGroup>
+            {/* Only someone who can switch it sees a shared bot's choice; a private bot always says so. */}
+            {bot?.canChangeConversationMode || conversationMode.value === "private" ? (
+              <SettingsGroup>
+                <MenuPicker
+                  choices={[
+                    { key: "shared", label: t`Shared` },
+                    { key: "private", label: t`Private per member` },
+                  ]}
+                  label={t`Conversations`}
+                  disabled={!bot?.canChangeConversationMode || saving.pending}
+                  onChange={(mode) => {
+                    if (!botId || (mode !== "shared" && mode !== "private")) return;
+                    if (mode === conversationMode.value) return;
+                    // A switch changes where every member's next message goes, so it is confirmed.
+                    Alert.alert(
+                      mode === "private" ? t`Make chats private?` : t`Make chats shared?`,
+                      mode === "private"
+                        ? t`Each member gets their own chat and computer.`
+                        : t`Private chats stay private.`,
+                      [
+                        { text: t`Cancel`, style: "cancel" },
+                        {
+                          text: mode === "private" ? t`Make private` : t`Make shared`,
+                          onPress: () => {
+                            setError(null);
+                            conversationMode.set(mode);
+                          },
+                        },
+                      ],
+                    );
+                  }}
+                  value={conversationMode.value}
+                />
+              </SettingsGroup>
+            ) : null}
             {changed?.readAloud || deviceVoiceEnabled ? (
               <SettingsGroup label={t`Voice`}>
                 {changed?.readAloud ? (

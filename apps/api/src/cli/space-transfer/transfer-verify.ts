@@ -96,6 +96,17 @@ export async function verifyTransfer(input: {
       ).length,
   );
   await check(
+    "private memory",
+    async () =>
+      (
+        await prisma.memberMemoryDocument.findMany({
+          where: inSpaces,
+          take: SAMPLE,
+          select: { content: true },
+        })
+      ).length,
+  );
+  await check(
     "tasks",
     async () =>
       (await prisma.task.findMany({ where: inSpaces, take: SAMPLE, select: { prompt: true } }))

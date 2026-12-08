@@ -249,6 +249,8 @@ export function startCall(
     switchBot?: (text: string) => CallSwitch | undefined;
     /** The session the caller's setup began in; no call starts once it has changed. */
     session?: number;
+    /** The chat the call was placed from; a turn after the bot moves this person elsewhere ends it. */
+    threadId?: string;
   },
   overrides: Partial<CallDeps> = {},
 ): string | undefined {
@@ -261,7 +263,7 @@ export function startCall(
   // after the caller read `autoLanguage` stands.
   const choices = callAutoLanguageChoices();
   if ((call.autoLanguageChoices ?? choices) === choices) chosenAutoLanguage = autoLanguage;
-  deps = { ...ownDeps(call.requestContext), ...overrides };
+  deps = { ...ownDeps(call.requestContext, call.threadId), ...overrides };
   switchBot = call.switchBot;
   callRunId = null;
   canTranscribe = call.transcribe ?? !autoLanguage;
@@ -896,11 +898,12 @@ function onCallEnded(ended: CallEnded): void {
 }
 
 /** This call's production deps; a hang-up or a newer call leaves them inert. */
-function ownDeps(requestContext?: ApiRequestContext): CallDeps {
+function ownDeps(requestContext?: ApiRequestContext, threadId?: string): CallDeps {
   const ownCallId = callId;
   return productionDeps({
     callId: ownCallId,
     autoLanguage: () => autoLanguage,
+    threadId,
     generation: callSessionGeneration,
     requestContext,
     // The server rejected this call's session: stop listening instead of opening the
