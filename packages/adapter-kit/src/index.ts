@@ -10,6 +10,7 @@ export * from "./computers.js";
 export * from "./connector-errors.js";
 export * from "./connectors.js";
 export * from "./decisions.js";
+export * from "./deployment-policy.js";
 export * from "./email-errors.js";
 export * from "./ingress.js";
 export * from "./interfaces.js";

@@ -39,6 +39,7 @@ import {
   GraphileJobPublisher,
   homeStorageSweeper,
   InMemoryJobQueue,
+  loadDeploymentPolicy,
   machineCleanupRecords,
   messagingEnvFromProcess,
   openAiCompatAllowPublicHosts,
@@ -223,6 +224,7 @@ async function main() {
   const { executor, jobHandlers, messagingDelivery, teamChat } = createRunRuntime(env, connectors, {
     analytics,
     phoneCalls,
+    deploymentPolicy: await loadDeploymentPolicy(),
     pageRevisionRuntime: new PiAgentRuntime(),
     mediaGeneration,
     meetingWork: meetingProvider && meetings.work.bind(meetings),
