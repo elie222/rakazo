@@ -106,11 +106,13 @@ export async function consumeRunEvents(
       // without treating a partial identifier (NO_RESPONSE_POLICY) as silence.
       if (event.type === "tool" || event.type === "takeover") {
         recordExplicitNoResponse(reply, reply.assistantTurnText);
-        reply.assistantTurnText = "";
+        if (event.type === "takeover") reply.assistantTurnText = "";
       }
       if (event.type === "text") {
         await streamText(ctx, event);
       } else if (event.type === "turn") {
+        consumeSilentNarration(ctx);
+        reply.assistantTurnText = "";
         reply.assistantTurnBreakPending = true;
       } else if (event.type === "steered") {
         await onSteered(ctx, event);
@@ -328,6 +330,7 @@ function consumeSilentNarration(ctx: RunContext) {
 async function onSteered(ctx: RunContext, event: RuntimeEvent<"steered">) {
   const { reply } = ctx.state;
   consumeSilentNarration(ctx);
+  reply.assistantTurnText = "";
   reply.assistantTurnBreakPending = true;
   if (ctx.replyMode === "messages") {
     await flushProgress(ctx);

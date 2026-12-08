@@ -2132,6 +2132,67 @@ describe("a stray NO_RESPONSE on runs that must reply", () => {
     ]);
     expect(savedText(finalizeRun)).toBe("Second real answer.");
   });
+
+  it.each([
+    [
+      "before an answer",
+      [
+        { type: "text" as const, text: "NO_RESPONSE" },
+        { type: "turn" as const },
+        { type: "text" as const, text: "Actual answer." },
+        { type: "done" as const, text: "Actual answer." },
+      ],
+    ],
+    [
+      "after an answer",
+      [
+        { type: "text" as const, text: "Actual answer." },
+        { type: "turn" as const },
+        { type: "text" as const, text: "NO_RESPONSE" },
+        { type: "done" as const, text: "NO_RESPONSE" },
+      ],
+    ],
+  ])(
+    "does not flash bare NO_RESPONSE in live progress %s across a turn boundary",
+    async (_label, runtimeEvents) => {
+      let now = Date.now();
+      const clock = vi.spyOn(Date, "now").mockImplementation(() => (now += 2_000));
+      const { savedEvents, finalizeRun } = await runTurn("", false, undefined, [], "fyi", {
+        runtimeEvents,
+      }).finally(() => clock.mockRestore());
+
+      const progressTexts = savedEvents
+        .filter((event) => event.type === "thread.progress")
+        .map((event) => JSON.stringify(event.payload));
+      expect(progressTexts.some((payload) => payload.includes("NO_RESPONSE"))).toBe(false);
+      expect(savedText(finalizeRun)).toBe("Actual answer.");
+    },
+  );
+
+  it("does not save bare NO_RESPONSE as a mid-turn interim message before a tool call", async () => {
+    let now = Date.now();
+    const clock = vi.spyOn(Date, "now").mockImplementation(() => (now += 2_000));
+    const { savedEvents, messages, finalizeRun } = await runTurn("", false, undefined, [], "fyi", {
+      runtimeEvents: [
+        { type: "text", text: "NO_RESPONSE" },
+        {
+          type: "tool",
+          name: "read_file",
+          args: { path: "notes.md" },
+          executionId: "tool-1",
+        },
+        { type: "done", text: "" },
+      ],
+    }).finally(() => clock.mockRestore());
+
+    const progressTexts = savedEvents
+      .filter((event) => event.type === "thread.progress")
+      .map((event) => JSON.stringify(event.payload));
+    expect(progressTexts.some((payload) => payload.includes("NO_RESPONSE"))).toBe(false);
+    expect(messages).toEqual([]);
+    expect(savedText(finalizeRun)).toBe("");
+    expect(JSON.stringify(finalizeRun.mock.calls)).not.toContain("NO_RESPONSE");
+  });
 });
 
 describe("helper settlement", () => {

@@ -233,7 +233,10 @@ export function tryFlushPendingTools(reply: ReplyState) {
  */
 export function progressHeldForSilence(ctx: RunContext) {
   const { reply } = ctx.state;
-  return !reply.hasStreamedText && mayBeSilentEnding(ctx, reply.pendingProgress);
+  return (
+    (!reply.hasStreamedText && mayBeSilentEnding(ctx, reply.pendingProgress)) ||
+    (reply.assistantTurnText.length > 0 && mayBeSilentEnding(ctx, reply.assistantTurnText))
+  );
 }
 
 /** Live streamed prefix that may still become a silent sentinel or an allowed group placeholder. */
@@ -318,6 +321,10 @@ export async function publishMidTurnNarration(ctx: RunContext, beforeConnectCard
   reply.pendingProgress = "";
   // Text the redactor still holds back belongs to the text just taken out.
   reply.redactor.skip();
+  if (isSilentEnding(ctx, text)) {
+    recordExplicitNoResponse(reply, text);
+    return undefined;
+  }
   const promotes = runPromotesMidTurnNarration(run.trigger);
   if (
     text.length <= USER_PROGRESS_MESSAGE_MAX_LENGTH &&
