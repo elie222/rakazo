@@ -429,4 +429,18 @@ describe("readMemoryArchiveEntries", () => {
     expect(result.content).toContain("Best match with alpha beta gamma.");
     expect(Buffer.byteLength(result.content, "utf8")).toBeLessThanOrEqual(90);
   });
+
+  it("matches hashtag notes and unspaced CJK queries", () => {
+    const archive = [
+      "# Archive",
+      "#urgent Hold billing emails until Friday.",
+      "Q3临时报关行是织女星货运，合同号VF-2026-Q3。",
+    ].join("\n");
+    expect(
+      readMemoryArchiveEntries([{ scope: "bot", content: archive }], "billing").content,
+    ).toContain("#urgent Hold billing emails");
+    expect(
+      readMemoryArchiveEntries([{ scope: "bot", content: archive }], "上季度的报关行").content,
+    ).toContain("织女星货运");
+  });
 });
