@@ -4,7 +4,7 @@ import type { RunContext } from "../runs/assembly/run-context.js";
 import type { ToolCall } from "../runs/tools/run-tool-gate.js";
 import { memoryTools } from "../runs/tools/run-tools-memory.js";
 import { builtinAgentTools } from "../tools/builtin.tool-definition.js";
-import { appendMemoryFact, editMemory, selectMemoryTools } from "./memory-tools.js";
+import { appendMemoryFact, droppedQuotes, editMemory, selectMemoryTools } from "./memory-tools.js";
 
 function tool(name: string): ConnectorTool {
   return { name, description: name, inputSchema: { type: "object", properties: {} } };
@@ -318,68 +318,6 @@ describe("editMemory", () => {
     });
   });
 
-  it("names quoted wording the edit leaves nowhere in memory", () => {
-    const log =
-      'Nov 3: approved subject "Your kit is here".\nNov 7: switched to subject “Ready in one click”.\nNov 9: legal checked "ready in one click".\n';
-    expect(editMemory(log, [remove("Nov 3"), remove("Nov 7")])).toEqual({
-      content: 'Nov 9: legal checked "ready in one click".\n',
-      dropped: ['"Your kit is here"'],
-    });
-  });
-
-  it("names dropped wording as it was written, matching only whole words", () => {
-    const log = 'Title “Ready — set”.\nTitle "Art".\nA partial list.\n';
-    expect(editMemory(log, [remove("Ready"), remove('"Art"')])).toEqual({
-      content: "A partial list.\n",
-      dropped: ["“Ready — set”", '"Art"'],
-    });
-  });
-
-  it("finds kept wording only inside one entry, not across two", () => {
-    const log = 'Subject "Ready in one click".\nShips in one\nclick to buy.\n';
-    expect(editMemory(log, [remove("Subject")])).toEqual({
-      content: "Ships in one\nclick to buy.\n",
-      dropped: ['"Ready in one click"'],
-    });
-  });
-
-  it("keeps a straight quote inside curly quotes as part of the wording", () => {
-    expect(editMemory('Headline “Say "hello" today”.\nKeep.\n', [remove("Headline")])).toEqual({
-      content: "Keep.\n",
-      dropped: ['“Say "hello" today”'],
-    });
-  });
-
-  it("does not take an accented spelling for the unaccented wording", () => {
-    const log = 'Title "Cafe".\nVisit Cafe\u0301 Lumen.\n';
-    expect(editMemory(log, [remove("Title")])).toEqual({
-      content: "Visit Cafe\u0301 Lumen.\n",
-      dropped: ['"Cafe"'],
-    });
-  });
-
-  it("skips an empty quote pair instead of pairing across it", () => {
-    const log = 'Placeholder ""; approved subject "Ready to ship".\nKeep.\n';
-    expect(editMemory(log, [remove("Placeholder")])).toEqual({
-      content: "Keep.\n",
-      dropped: ['"Ready to ship"'],
-    });
-  });
-
-  it("does not count a save stamp as keeping quoted wording", () => {
-    const log = 'Launch date "2026-12-08".\nKeep. (saved 2026-12-08)\n';
-    expect(editMemory(log, [remove("Launch date")])).toEqual({
-      content: "Keep. (saved 2026-12-08)\n",
-      dropped: ['"2026-12-08"'],
-    });
-  });
-
-  it("finishes and names nothing for a quote of only spaces", () => {
-    expect(editMemory('Columns split on " ".\nKeep.\n', [remove("Columns")])).toEqual({
-      content: "Keep.\n",
-    });
-  });
-
   it("applies every operation or none", () => {
     const result = editMemory(memory, [add("Works at Combient."), remove("Paris")]);
     expect(result).toMatchObject({
@@ -432,5 +370,54 @@ describe("editMemory", () => {
         error: expect.stringContaining("over the 4096-byte limit"),
       });
     });
+  });
+});
+
+describe("droppedQuotes", () => {
+  it("names quoted wording the edit leaves nowhere", () => {
+    const before =
+      'Nov 3: approved subject "Your kit is here".\nNov 7: switched to subject “Ready in one click”.\nNov 9: legal checked "ready in one click".\n';
+    expect(droppedQuotes(before, 'Nov 9: legal checked "ready in one click".\n')).toEqual([
+      '"Your kit is here"',
+    ]);
+  });
+
+  it("names dropped wording as it was written, matching only whole words", () => {
+    expect(
+      droppedQuotes('Title “Ready — set”.\nTitle "Art".\nA partial list.\n', "A partial list.\n"),
+    ).toEqual(["“Ready — set”", '"Art"']);
+  });
+
+  it("finds kept wording only inside one entry, not across two", () => {
+    const after = "Ships in one\nclick to buy.\n";
+    expect(droppedQuotes(`Subject "Ready in one click".\n${after}`, after)).toEqual([
+      '"Ready in one click"',
+    ]);
+  });
+
+  it("keeps a straight quote inside curly quotes as part of the wording", () => {
+    expect(droppedQuotes('Headline “Say "hello" today”.\nKeep.\n', "Keep.\n")).toEqual([
+      '“Say "hello" today”',
+    ]);
+  });
+
+  it("does not take an accented spelling for the unaccented wording", () => {
+    const after = "Visit Cafe\u0301 Lumen.\n";
+    expect(droppedQuotes(`Title "Cafe".\n${after}`, after)).toEqual(['"Cafe"']);
+  });
+
+  it("skips an empty quote pair instead of pairing across it", () => {
+    expect(
+      droppedQuotes('Placeholder ""; approved subject "Ready to ship".\nKeep.\n', "Keep.\n"),
+    ).toEqual(['"Ready to ship"']);
+  });
+
+  it("does not count a save stamp as keeping quoted wording", () => {
+    const after = "Keep. (saved 2026-12-08)\n";
+    expect(droppedQuotes(`Launch date "2026-12-08".\n${after}`, after)).toEqual(['"2026-12-08"']);
+  });
+
+  it("finishes and names nothing for a quote of only spaces", () => {
+    expect(droppedQuotes('Columns split on " ".\nKeep.\n', "Keep.\n")).toEqual([]);
   });
 });

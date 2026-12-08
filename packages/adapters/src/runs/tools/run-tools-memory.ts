@@ -29,7 +29,7 @@ import {
   TEAM_LEARNING_TOO_MANY_PENDING,
   teamLearningTooLong,
 } from "../../memory/memory-suggestions.prompt.js";
-import { editMemory } from "../../memory/memory-tools.js";
+import { droppedQuotes, editMemory } from "../../memory/memory-tools.js";
 import { MAX_RECALLED_MEMORIES } from "../../runtime/context/history-compaction.prompt.js";
 import { RememberInputSchema } from "../../tools/builtin-conversation.tool-definition.js";
 import type { RunContext } from "../assembly/run-context.js";
@@ -178,7 +178,11 @@ export const memoryTools: ToolHandlers = {
       const path = existing?.path ?? MEMORY_INDEX_PATH;
       const edit = editMemory(existing?.content ?? "", operations);
       if ("error" in edit) return call.finish(edit);
-      const { content, alreadySaved, dropped } = edit;
+      const { content, alreadySaved } = edit;
+      // Compared after hiding protected values, as the memory prompt shows them, so no part of
+      // one can come back as dropped wording.
+      const hidden = (text: string) => redactSecrets(text, ctx.secrets);
+      const dropped = droppedQuotes(hidden(existing?.content ?? ""), hidden(content));
       // Without this, a model reads the unchanged add as a new copy and deletes the original.
       const result = {
         ok: true,
@@ -187,10 +191,9 @@ export const memoryTools: ToolHandlers = {
           note: ALREADY_SAVED_NOTE,
         }),
         // Trimming a log can delete the only record of a choice still in effect.
-        // Shown as memory is in the prompt: protected values hidden, and escaped so wording
-        // copied from here saves unchanged.
-        ...(dropped && {
-          dropped: dropped.map((quote) => escapePromptData(redactSecrets(quote, ctx.secrets))),
+        // Escaped as memory is in the prompt, so wording copied from here saves unchanged.
+        ...(dropped.length > 0 && {
+          dropped: dropped.map(escapePromptData),
           droppedNote: DROPPED_WORDING_NOTE,
         }),
       };

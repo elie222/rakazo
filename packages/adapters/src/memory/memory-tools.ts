@@ -45,12 +45,9 @@ export function appendMemoryFact(existing: string, fact: string): string {
 }
 
 type MemoryOperation = z.infer<typeof RememberInputSchema>["operations"][number];
-/**
- * `alreadySaved` lists added facts memory already held, which were left as they were;
- * `dropped` lists quoted wording the edit left nowhere in memory.
- */
+/** `alreadySaved` lists added facts memory already held, which were left as they were. */
 export type MemoryEdit =
-  | { content: string; alreadySaved?: string[]; dropped?: string[] }
+  | { content: string; alreadySaved?: string[] }
   | { error: string; entries: string[] };
 type EntryRange = { start: number; end: number };
 
@@ -90,16 +87,11 @@ export function editMemory(
         .map(withoutSavedDate),
     ),
   ];
-  const dropped = droppedQuotes(existing, content);
-  return {
-    content,
-    ...(stillSaved.length ? { alreadySaved: stillSaved } : {}),
-    ...(dropped.length ? { dropped } : {}),
-  };
+  return stillSaved.length ? { content, alreadySaved: stillSaved } : { content };
 }
 
 /** Quoted wording, such as an approved title or subject line, that `before` held and `after` does not. */
-function droppedQuotes(before: string, after: string): string[] {
+export function droppedQuotes(before: string, after: string): string[] {
   const kept = after.split("\n");
   // A "(saved …)" stamp is not wording the entry holds.
   const entries = kept.map((line) => normalized(withoutSavedDate(line.trim())).toLowerCase());

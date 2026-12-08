@@ -182,6 +182,18 @@ describe("remembering in another private memory document", () => {
     expect(dropped[0]).not.toContain("unlock-4471");
   });
 
+  it("hides every part of a protected value that holds its own quotes", async () => {
+    const secret = '{"key":"cred-7731"}';
+    const { result } = remember(
+      { operations: [{ action: "remove", old_text: "Token" }] },
+      [{ path: "MEMORY.md", content: `Token ${secret} for "Northwind".\nKeep.\n`, revision: 1 }],
+      [secret],
+    );
+    const { dropped } = (await result) as { dropped: string[] };
+    expect(dropped.join(" ")).not.toContain("cred-7731");
+    expect(dropped).toContain('"Northwind"');
+  });
+
   it("refuses to edit the archive, which only people see", async () => {
     const { memory, result } = remember(
       { path: "ARCHIVE.md", operations: [{ action: "add", content: "Likes tea" }] },
@@ -259,6 +271,7 @@ describe("remembering for a private bot outside a private chat", () => {
       commit: vi.fn(async () => ({})),
     };
     const ctx = {
+      secrets: [],
       runId: "run-1",
       run: { spaceId: "space-1", userId: runUserId },
       bot: { id: "bot-1", userId: "creator", conversationMode: "private" },
