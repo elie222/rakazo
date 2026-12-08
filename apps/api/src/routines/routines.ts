@@ -27,7 +27,13 @@ import {
   routineScheduleDelayed,
 } from "@rakazo/core";
 import type { Prisma, PrismaClient } from "@rakazo/db";
-import { IsolationError, readJsonColumn } from "@rakazo/db";
+import {
+  assertBotChatOpen,
+  IsolationError,
+  isPrivateBot,
+  readJsonColumn,
+  routineActorVisibleWhere,
+} from "@rakazo/db";
 import type { RouterDeps } from "../router.js";
 import type { RouterContext } from "../routes/context.js";
 
@@ -56,11 +62,17 @@ export function routineNextRunAt(input: CreateRoutineInput): Date | null {
   return nextRunAt;
 }
 
-export function routineRowData(actor: Actor, input: CreateRoutineInput, nextRunAt: Date | null) {
+export function routineRowData(
+  actor: Actor,
+  input: CreateRoutineInput,
+  nextRunAt: Date | null,
+  privateBot = false,
+) {
   return {
     spaceId: actor.spaceId,
     botId: input.botId,
     userId: actor.userId,
+    ...(privateBot ? { memberUserId: actor.userId } : {}),
     name: input.name,
     prompt: input.prompt,
     crons: input.crons,
@@ -311,7 +323,7 @@ export async function listRoutinesDto(
   knownBotOwners?: ReadonlyMap<string, string>,
 ) {
   const rows = await deps.prisma.routine.findMany({
-    where: { botId, spaceId: actor.spaceId },
+    where: { botId, spaceId: actor.spaceId, AND: [routineActorVisibleWhere(actor.userId)] },
   });
   return routineViews(deps, actor, rows, knownBotOwners);
 }
@@ -346,12 +358,14 @@ export async function routineTestTarget(
   routineId: string,
 ) {
   const routine = await prisma.routine.findFirst({
-    where: { id: routineId, spaceId: actor.spaceId },
+    where: { id: routineId, spaceId: actor.spaceId, AND: [routineActorVisibleWhere(actor.userId)] },
   });
   if (!routine) throw new IsolationError();
   const bot = await repos.getBot(actor, routine.botId);
+  // A private routine runs only in its member's own chat with a private bot.
+  if (routine.memberUserId && !isPrivateBot(bot)) throw new IsolationError();
   if (!bot.thread) throw new IsolationError();
-  return { routine, botId: bot.id, threadId: bot.thread.id };
+  return { routine, botId: bot.id, threadId: bot.thread.id, privateBot: isPrivateBot(bot) };
 }
 
 /**
@@ -365,7 +379,12 @@ export async function routineRunNowTarget(
   routineId: string,
 ) {
   const target = await routineTestTarget(prisma, repos, actor, routineId);
-  const groupThreadId = await routineGroupThreadId(prisma, target.routine, target.botId);
+  const groupThreadId = await routineGroupThreadId(
+    prisma,
+    target.routine,
+    target.botId,
+    target.privateBot,
+  );
   return groupThreadId ? { ...target, threadId: groupThreadId } : target;
 }
 
@@ -422,6 +441,8 @@ export async function createRoutineTestRun(
       status: "queued",
     },
   });
+  // The bot may have switched chats since the target was read.
+  await assertBotChatOpen(tx, threadId);
   const currentModel = await tx.routine.findUnique({
     where: { id: routine.id },
     select: { modelProvider: true, modelId: true, thinkingLevel: true },

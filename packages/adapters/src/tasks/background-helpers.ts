@@ -25,7 +25,7 @@ import {
   validateBotModelChange,
 } from "../models/model-selection.js";
 import type { RunContext } from "../runs/assembly/run-context.js";
-import { chatResourceScope } from "../runs/assembly/run-context.js";
+import { chatPageScope } from "../runs/assembly/run-context.js";
 import { runLeaseFor } from "../runs/assembly/run-messages.js";
 import type { ExecutorDeps } from "../runs/executor/executor-deps.js";
 import { fleetPrepareDeps } from "../runs/turn/run-model.js";
@@ -175,9 +175,15 @@ export async function startBackgroundHelper(
       payload: { messageId: message.id, role: "bot", blocks: [card] },
     });
     // The helper's own thread: no chat list shows it, nothing sent to the bot waits behind the
-    // helper, and it goes when the bot is deleted.
+    // helper, and it goes when the bot is deleted. A helper started from a private chat keeps that
+    // member on its thread so exports, departures and row security keep its content private too.
     const helperThread = await tx.thread.create({
-      data: { spaceId: run.spaceId, userId: run.userId, helperBotId: bot.id },
+      data: {
+        spaceId: run.spaceId,
+        userId: run.userId,
+        helperBotId: bot.id,
+        ...(ctx.privateMemberUserId ? { memberUserId: ctx.privateMemberUserId } : {}),
+      },
       select: { id: true },
     });
     const task = await tx.task.create({
@@ -294,6 +300,7 @@ export async function returnHelperOutcome(
         thread: {
           select: {
             groupId: true,
+            memberUserId: true,
             group: {
               select: {
                 archivedAt: true,
@@ -407,7 +414,10 @@ export async function returnHelperOutcome(
     const attachments = await shownInParentChat(
       tx,
       run,
-      card.thread?.groupId ?? null,
+      {
+        groupId: card.thread?.groupId ?? null,
+        memberUserId: card.thread?.memberUserId ?? null,
+      },
       replies.flatMap((reply) => storedMessageBlocks(reply)),
     );
     let eventSeq = event.seq;
@@ -453,14 +463,16 @@ const SHOWN_KINDS = new Set<MessageBlock["kind"]>([
 /**
  * What a helper showed that its parent chat shows too: files, images, widgets, product cards,
  * charts and the latest card of each page, never its private text or steps. A widget or page is
- * forwarded only when this bot made it for this chat's group (or no group), in this Space.
+ * forwarded only when this bot made it for this chat's group (or no group), in this Space, and a
+ * page from a member's private chat only into that chat.
  */
 async function shownInParentChat(
   tx: Prisma.TransactionClient,
   run: { spaceId: string; botId: string; userId: string },
-  groupId: string | null,
+  chat: { groupId: string | null; memberUserId: string | null },
   blocks: MessageBlock[],
 ): Promise<ShownBlock[]> {
+  const { groupId, memberUserId } = chat;
   const kept = blocks.filter((block): block is ShownBlock => SHOWN_KINDS.has(block.kind));
   // Each page keeps only its newest version's card, where that card came.
   const latest = new Map<string, ShownBlock & { kind: "page" }>();
@@ -482,6 +494,7 @@ async function shownInParentChat(
           spaceId: run.spaceId,
           botId: run.botId,
           groupId,
+          memberUserId,
           mimeType: MCP_APP_MIME_TYPE,
         },
         select: { id: true },
@@ -491,7 +504,7 @@ async function shownInParentChat(
     ? await tx.page.findMany({
         where: {
           id: { in: pageIds },
-          ...chatResourceScope({ ...run, groupId }),
+          ...chatPageScope({ ...run, groupId, memberUserId }),
         },
         select: { id: true },
       })

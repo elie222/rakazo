@@ -770,7 +770,11 @@ async function departSpace(
           await moveSections(tx, { spaceId, fromUserId: userId, toUserId: ownerId });
           const reassign = { where: { spaceId, userId }, data: { userId: ownerId } };
           await tx.bot.updateMany(reassign);
-          await tx.thread.updateMany(reassign);
+          // Their private chats stay theirs, unread by anyone, and are never handed over.
+          await tx.thread.updateMany({
+            ...reassign,
+            where: { ...reassign.where, memberUserId: null },
+          });
           await tx.chatGroup.updateMany(reassign);
           // A screen they hold is no one's to release now: end the lease so others can take it.
           // Found before their computers change hands, so a lease from before holders were
@@ -812,9 +816,14 @@ async function departSpace(
               data: { scopeKey: keepsSpaceComputer ? ownerKey : `transferred:${teamComputer.id}` },
             });
           }
+          // Routines from their private chats stop, stay theirs and are never handed over.
+          await tx.routine.updateMany({
+            where: { spaceId, memberUserId: userId },
+            data: { active: false, nextRunAt: null, resumeOnRestore: false },
+          });
           // Paused: the owner's accounts must not start running someone else's prompt unasked.
           await tx.routine.updateMany({
-            where: { spaceId, userId },
+            where: { spaceId, userId, memberUserId: null },
             // A watch restarts from the owner's accounts, not the departed person's results.
             // Backoff earned on their accounts does not hold the owner back either.
             data: {

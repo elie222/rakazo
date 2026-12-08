@@ -34,8 +34,10 @@ postgres("history retrieval (PostgreSQL)", () => {
     pool = new Pool({ connectionString: process.env.DATABASE_URL, max: 1 });
     prisma = new PrismaClient({ adapter: new PrismaPg(pool, { schema: "pg_temp" }) });
     await pool.query(`
-      CREATE TEMP TABLE bots (id text PRIMARY KEY, "spaceId" text, "userId" text, "archivedAt" timestamptz);
-      CREATE TEMP TABLE threads (id text PRIMARY KEY, "spaceId" text, "userId" text, "botId" text, "groupId" text);
+      CREATE TEMP TABLE bots (id text PRIMARY KEY, "spaceId" text, "userId" text, "archivedAt" timestamptz,
+        "conversationMode" text NOT NULL DEFAULT 'shared');
+      CREATE TEMP TABLE threads (id text PRIMARY KEY, "spaceId" text, "userId" text, "botId" text, "groupId" text,
+        "memberBotId" text, "memberUserId" text);
       CREATE TEMP TABLE chat_groups (id text PRIMARY KEY, "spaceId" text, "userId" text, "archivedAt" timestamptz);
       CREATE TEMP TABLE chat_group_members ("groupId" text, "botId" text);
       CREATE TEMP TABLE messages (id text PRIMARY KEY, "threadId" text, seq integer, role text, "runId" text,
@@ -1047,5 +1049,38 @@ postgres("history retrieval (PostgreSQL)", () => {
         messageId: "cross-structured",
       }),
     ).toEqual(missing);
+  });
+
+  it("reaches a member's private chats only from their own private chat", async () => {
+    await pool.query(`
+      INSERT INTO bots (id, "spaceId", "userId", "archivedAt", "conversationMode") VALUES
+        ('member-a','synthetic-space','synthetic-user',NULL,'private'),
+        ('member-b','synthetic-space','team-member',NULL,'private');
+      INSERT INTO threads (id, "spaceId", "userId", "botId", "memberBotId", "memberUserId") VALUES
+        ('member-a-own','synthetic-space','synthetic-user',NULL,'member-a','synthetic-user'),
+        ('member-b-own','synthetic-space','synthetic-user',NULL,'member-b','synthetic-user'),
+        ('member-b-teammate','synthetic-space','team-member',NULL,'member-b','team-member'),
+        ('member-b-shared','synthetic-space','team-member','member-b',NULL,NULL);
+      INSERT INTO messages SELECT 'msg-' || id, id, 1, 'user', NULL, NULL, '2026-02-01'::timestamptz,
+        '[{"kind":"text","text":"nebula ledger"}]'::jsonb
+        FROM threads WHERE id LIKE 'member-b-%';
+    `);
+    const fromChat = (requesterUserId?: string) =>
+      searchHistory(
+        prisma,
+        {
+          ...scope,
+          threadId: "member-a-own",
+          botId: "member-a",
+          allowMyChats: true,
+          searchAt: new Date("2026-03-01"),
+          ...(requesterUserId ? { requesterUserId } : {}),
+        },
+        { scope: "my_chats", query: "nebula" },
+      );
+    expect((await fromChat(scope.userId)).messages.map((m) => m.messageId)).toEqual([
+      "msg-member-b-own",
+    ]);
+    expect((await fromChat()).messages).toEqual([]);
   });
 });

@@ -55,6 +55,7 @@ import type {
 import type {
   MemoryCapabilities,
   MemoryCommitRequest,
+  MemoryEditContext,
   MemoryExportRequest,
   MemoryReadRequest,
   MemoryRemoveRequest,
@@ -406,9 +407,9 @@ export interface MemoryStore {
   describe(): AdapterDescriptor<MemoryCapabilities>;
   read(request: MemoryReadRequest, context: AdapterContext): Promise<MemorySnapshot>;
   search(request: MemorySearchRequest, context: AdapterContext): Promise<MemorySearchResult[]>;
-  commit(request: MemoryCommitRequest, context: AdapterContext): Promise<MemoryRevision>;
+  commit(request: MemoryCommitRequest, context: MemoryEditContext): Promise<MemoryRevision>;
   /** Delete one document and its history; `removed` is false when nothing matched. */
-  remove(request: MemoryRemoveRequest, context: AdapterContext): Promise<{ removed: boolean }>;
+  remove(request: MemoryRemoveRequest, context: MemoryEditContext): Promise<{ removed: boolean }>;
   exportMarkdown(
     request: MemoryExportRequest,
     context: AdapterContext,

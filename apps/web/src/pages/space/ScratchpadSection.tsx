@@ -1,5 +1,5 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import type { ScratchpadItem } from "@rakazo/contracts";
+import type { ConversationMode, ScratchpadItem } from "@rakazo/contracts";
 import { shownOpenWork } from "@rakazo/core";
 import { writeSaved } from "@rakazo/core/query";
 import {
@@ -24,7 +24,13 @@ type Change =
   | { item: ScratchpadItem; status: ScratchpadItem["status"] }
   | { remove: true; item: ScratchpadItem };
 
-export function ScratchpadSection({ botId }: { botId: string }) {
+export function ScratchpadSection({
+  botId,
+  conversationMode,
+}: {
+  botId: string;
+  conversationMode: ConversationMode;
+}) {
   const { t } = useLingui();
   const queries = useSpaceQueries();
   const queryClient = useQueryClient();
@@ -45,7 +51,11 @@ export function ScratchpadSection({ botId }: { botId: string }) {
     stale: [list.queryKey],
     save: async (input: Change, rpc) => {
       if ("title" in input) {
-        const created = await rpc.scratchpad.create({ botId, title: input.title });
+        const created = await rpc.scratchpad.create({
+          botId,
+          title: input.title,
+          conversationMode,
+        });
         setDraft("");
         setAdding(false);
         await setItems((current) => [created, ...current.filter((item) => item.id !== created.id)]);

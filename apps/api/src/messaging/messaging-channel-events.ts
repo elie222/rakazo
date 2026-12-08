@@ -1,6 +1,6 @@
 import type { MessagingInboundMessage } from "@rakazo/adapter-kit";
 import type { OutboundLane } from "@rakazo/adapters";
-import { wakeRun } from "@rakazo/adapters";
+import { linkedChatThread, wakeRun } from "@rakazo/adapters";
 import type { MessageBlock } from "@rakazo/contracts";
 import { displayName, sanitizeMessagingLabel } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
@@ -235,7 +235,7 @@ export async function handleChannelEvent(
     });
     if (!identity || (await accountDeactivated(deps.prisma, identity.userId))) continue;
     if (await spacePaused(deps.prisma, identity.spaceId)) continue;
-    const thread = await deps.prisma.thread.findFirst({ where: { botId: identity.botId } });
+    const thread = await linkedChatThread(deps.prisma, identity);
     if (!thread) continue;
     const target = {
       spaceId: identity.spaceId,
@@ -300,7 +300,7 @@ async function announceInvite(
   identity: IdentityRow,
 ): Promise<void> {
   const name = channel.name ?? "a group chat";
-  const thread = await deps.prisma.thread.findFirst({ where: { botId: identity.botId } });
+  const thread = await linkedChatThread(deps.prisma, identity);
   if (thread) {
     const note = await createThreadMessage(deps.prisma, {
       threadId: thread.id,

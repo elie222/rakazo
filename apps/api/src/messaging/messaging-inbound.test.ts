@@ -13,7 +13,12 @@ import {
 } from "@rakazo/adapters";
 import { ATTACHMENT_MAX_COUNT } from "@rakazo/contracts";
 import { deferred, flush } from "@rakazo/core/test-async";
-import { decryptText, SendClaimLostError, SpaceDeletionInProgressError } from "@rakazo/db";
+import {
+  ChatMovedError,
+  decryptText,
+  SendClaimLostError,
+  SpaceDeletionInProgressError,
+} from "@rakazo/db";
 import type { Mock } from "vitest";
 import { describe, expect, it, vi } from "vitest";
 import { storeInboundAttachment } from "../content/artifacts.js";
@@ -208,6 +213,7 @@ function createDeps(
       findMany: vi.fn(async ({ where }: { where: { runId: string } }) =>
         botReplies.filter((reply) => reply.runId === where.runId).map(({ id }) => ({ id })),
       ),
+      findFirst: vi.fn(async () => null),
     },
     routine: {
       findMany: vi.fn(async () =>
@@ -598,6 +604,7 @@ describe("createMessagingInboundHandler DM routing", () => {
       prompt: "hello bot",
       trigger: "messaging",
       clientNonce: "messaging:sendblue:handle-1",
+      claim: expect.any(Function),
     });
     expect(deps.enqueue).toHaveBeenCalledWith(
       expect.objectContaining({ name: "run.continue", payload: { runId: "run-1" } }),
@@ -2161,6 +2168,29 @@ describe("createMessagingInboundHandler DM routing", () => {
     expect(deps.cancelIn).toHaveBeenCalledWith(tx, "team_chat.engage:external-deferred");
     expect(deps.enqueue).toHaveBeenCalledWith(
       expect.objectContaining({ name: "run.continue", payload: { runId: "run-1" } }),
+    );
+  });
+
+  it("delivers a routine wake once more to the chat a mode switch moved it to", async () => {
+    const deps = createDeps({
+      routines: [{ id: "routine-1", name: "Triage", prompt: "Review" }],
+    });
+    deps.sendUserMessage.mockRejectedValueOnce(new ChatMovedError());
+    vi.mocked(deps.prisma.thread.findFirst).mockResolvedValueOnce({
+      id: "thread-moved",
+      bot: { conversationMode: "shared" },
+    } as never);
+
+    const woken = await wakeMessageRoutines(
+      deps,
+      { spaceId: "ws-1", userId: "user-1", botId: "bot-1", threadId: "thread-1" },
+      { ...dmEvent, provider: "slack", handle: "Ev-moved", from: "U123" },
+      { deliveryProvider: "slack" },
+    );
+
+    expect(woken).toBe(true);
+    expect(deps.sendUserMessage).toHaveBeenLastCalledWith(
+      expect.objectContaining({ threadId: "thread-moved" }),
     );
   });
 

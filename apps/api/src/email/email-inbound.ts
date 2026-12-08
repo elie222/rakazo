@@ -3,6 +3,7 @@ import type { MessagingInboundAttachment } from "@rakazo/adapter-kit";
 import type { InboundEmail } from "@rakazo/adapters";
 import {
   INBOUND_EMAIL_MAX_BYTES,
+  ownerChatThreadId,
   readInboundEmail,
   storedRoutinesStartedBy,
 } from "@rakazo/adapters";
@@ -18,7 +19,10 @@ import { hasValidBearerToken } from "@rakazo/core/node/secrets-guard";
 import type { EmailAttachment, ThreadEvents } from "@rakazo/db";
 import {
   appendEventInTransaction,
+  assertBotChatOpen,
+  ChatMovedError,
   createThreadMessageInTransaction,
+  isPrivateBot,
   isUniqueViolation,
   SpaceDeletionInProgressError,
   spacePaused,
@@ -32,7 +36,7 @@ import {
   ownerEmailPrompt,
 } from "../messaging/inbound-delivery.prompt.js";
 import type { WebhookDeps } from "../webhooks/webhook-inbound.js";
-import { deliverWebhookEvent } from "../webhooks/webhook-inbound.js";
+import { deliverWebhookEvent, inboundRoutineOwnerWhere } from "../webhooks/webhook-inbound.js";
 
 export const INBOUND_EMAIL_PATH = "/api/v1/email/inbound";
 
@@ -116,6 +120,7 @@ export async function receiveBotEmail(deps: EmailInboundDeps, recipient: string,
           spaceId: true,
           userId: true,
           archivedAt: true,
+          conversationMode: true,
           thread: { select: { id: true } },
           space: { select: { pausedAt: true } },
         },
@@ -124,6 +129,8 @@ export async function receiveBotEmail(deps: EmailInboundDeps, recipient: string,
   });
   const bot = claimed?.bot;
   if (!bot || bot.archivedAt || !bot.thread) return ignored("no such bot");
+  // On a bot that gives each member a private chat, the owner's mail reaches their own one.
+  const thread = { id: await ownerChatThreadId(deps.prisma, { ...bot, thread: bot.thread }) };
   dropped.botId = bot.id;
   if (bot.space.pausedAt) return paused();
   // A routine takes the owner's address as given: it starts only that owner's own bot, and servers
@@ -190,7 +197,7 @@ export async function receiveBotEmail(deps: EmailInboundDeps, recipient: string,
           botId: bot.id,
           spaceId: bot.spaceId,
           // The run acts as the bot's owner, so only their own routines may ride on it.
-          userId: bot.userId,
+          ...inboundRoutineOwnerWhere(bot.userId, thread.id),
           active: true,
           emailSenders: { in: allowed },
         },
@@ -202,6 +209,7 @@ export async function receiveBotEmail(deps: EmailInboundDeps, recipient: string,
           modelId: true,
           thinkingLevel: true,
           eventFilters: true,
+          memberUserId: true,
         },
         orderBy: { updatedAt: "desc" },
       })
@@ -249,7 +257,7 @@ export async function receiveBotEmail(deps: EmailInboundDeps, recipient: string,
     if (!noWords && !email.authenticated && sender === ownerEmail && addressed) {
       await noteUnverifiedOwnerMail(
         deps,
-        { id: bot.id, spaceId: bot.spaceId, threadId: bot.thread.id },
+        { id: bot.id, spaceId: bot.spaceId, threadId: thread.id },
         target,
       );
     }
@@ -292,7 +300,11 @@ export async function receiveBotEmail(deps: EmailInboundDeps, recipient: string,
 
   return deliverWebhookEvent(
     deps,
-    { bot: { id: bot.id, spaceId: bot.spaceId, userId: bot.userId }, threadId: bot.thread.id },
+    {
+      bot: { id: bot.id, spaceId: bot.spaceId, userId: bot.userId },
+      threadId: thread.id,
+      memberUserId: isPrivateBot(bot) ? bot.userId : null,
+    },
     {
       prompt,
       attachmentBlocks: artifacts.map(({ id, name, mimeType, size }) => ({
@@ -305,6 +317,7 @@ export async function receiveBotEmail(deps: EmailInboundDeps, recipient: string,
       routines: matched,
       source: "email",
       idempotencyKey: email.key,
+      ownerChat: true,
     },
   ).catch((error: unknown) => {
     if (error instanceof SpaceDeletionInProgressError) return ignored("space being deleted");
@@ -493,34 +506,41 @@ async function noteUnverifiedOwnerMail(
   const due = new Date(Date.now() - UNVERIFIED_NOTICE_INTERVAL_MS);
   const blocks = [{ kind: "meta" as const, text: UNVERIFIED_OWNER_MAIL_NOTE }];
   // The claim and the note commit together: instances receiving copies at once post one note,
-  // and a note that fails to save leaves the day's slot free for the next message.
-  const seq = await deps.prisma.$transaction(async (tx) => {
-    const claimed = await tx.botEmailAddress.updateMany({
-      where: {
-        name,
+  // and a note that fails to save, or whose chat the bot's mode just hid, leaves the day's slot
+  // free for the next message.
+  const seq = await deps.prisma
+    .$transaction(async (tx) => {
+      const claimed = await tx.botEmailAddress.updateMany({
+        where: {
+          name,
+          botId: bot.id,
+          OR: [{ unverifiedNoticeAt: null }, { unverifiedNoticeAt: { lt: due } }],
+        },
+        data: { unverifiedNoticeAt: new Date() },
+      });
+      if (claimed.count !== 1) return undefined;
+      const message = await createThreadMessageInTransaction(tx, {
+        threadId: bot.threadId,
         botId: bot.id,
-        OR: [{ unverifiedNoticeAt: null }, { unverifiedNoticeAt: { lt: due } }],
-      },
-      data: { unverifiedNoticeAt: new Date() },
+        role: "system",
+        blocks,
+        // The owner should see it even while away from the bot's chat.
+        markUnread: true,
+      });
+      await assertBotChatOpen(tx, bot.threadId);
+      const event = await appendEventInTransaction(tx, {
+        spaceId: bot.spaceId,
+        threadId: bot.threadId,
+        botId: bot.id,
+        type: "thread.message.created",
+        payload: { messageId: message.id, role: "system", blocks },
+      });
+      return event.seq;
+    })
+    .catch((error: unknown) => {
+      if (error instanceof ChatMovedError) return undefined;
+      throw error;
     });
-    if (claimed.count !== 1) return undefined;
-    const message = await createThreadMessageInTransaction(tx, {
-      threadId: bot.threadId,
-      botId: bot.id,
-      role: "system",
-      blocks,
-      // The owner should see it even while away from the bot's chat.
-      markUnread: true,
-    });
-    const event = await appendEventInTransaction(tx, {
-      spaceId: bot.spaceId,
-      threadId: bot.threadId,
-      botId: bot.id,
-      type: "thread.message.created",
-      payload: { messageId: message.id, role: "system", blocks },
-    });
-    return event.seq;
-  });
   if (seq !== undefined) await deps.events.notify(bot.threadId, seq);
 }
 
