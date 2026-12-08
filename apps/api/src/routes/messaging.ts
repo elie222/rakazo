@@ -293,6 +293,23 @@ export function messagingRoutes(ctx: RouterContext) {
               })
             : null;
           if (!connection) throw new ORPCError("NOT_FOUND");
+          // Resolve reply-only eligibility before acquiring the interactive transaction row lock.
+          let preloadedRequesterProvider: string | null = null;
+          let preloadedAllowsRequesterDm = true;
+          if (input.accept && deps.messagingDelivery?.allowsUnsolicitedDirect) {
+            const requesterPreview = await acrossChatIdentities(() =>
+              deps.prisma.messagingIdentity.findUnique({
+                where: { botId: connection.requesterBotId },
+                select: { provider: true },
+              }),
+            );
+            if (requesterPreview) {
+              preloadedRequesterProvider = requesterPreview.provider;
+              preloadedAllowsRequesterDm = await deps.messagingDelivery.allowsUnsolicitedDirect(
+                requesterPreview.provider,
+              );
+            }
+          }
           const { updated, requesterToNotify } = await acrossChatIdentities(() =>
             deps.prisma.$transaction(async (tx) => {
               // The claim holds the connection row lock through commit, so a
@@ -327,9 +344,12 @@ export function messagingRoutes(ctx: RouterContext) {
               if (!requesterIdentity) return { updated: row, requesterToNotify: null };
               const delivery = deps.messagingDelivery;
               if (!delivery) return { updated: row, requesterToNotify: null };
-              if (
-                (await delivery.allowsUnsolicitedDirect?.(requesterIdentity.provider)) === false
-              ) {
+              const allowsDm =
+                requesterIdentity.provider === preloadedRequesterProvider
+                  ? preloadedAllowsRequesterDm
+                  : (await delivery.allowsUnsolicitedDirect?.(requesterIdentity.provider)) !==
+                    false;
+              if (!allowsDm) {
                 return { updated: row, requesterToNotify: null };
               }
               // A re-approved pair starts a fresh cycle; the stale row would swallow the

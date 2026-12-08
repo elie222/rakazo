@@ -180,6 +180,10 @@ async function requestConnection(
           ],
           { replace: true },
         );
+      } else {
+        // Retire any stale invite row from an earlier non-reply-only cycle so a delayed YES/NO
+        // cannot answer this approval cycle without an active text prompt.
+        await tx.messagingOutbound.deleteMany({ where: { idempotencyKey: inviteKey } });
       }
       return { ok: true as const, status: "pending" as const };
     });

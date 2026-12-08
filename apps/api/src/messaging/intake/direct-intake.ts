@@ -22,7 +22,12 @@ import {
   promptTextForAttachments,
 } from "@rakazo/core";
 import type { ProvisionedMessagingIdentity } from "@rakazo/db";
-import { accountDeactivated, SpaceDeletionInProgressError, spacePaused } from "@rakazo/db";
+import {
+  accountDeactivated,
+  advanceLastInboundAt,
+  SpaceDeletionInProgressError,
+  spacePaused,
+} from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { storeInboundAttachments } from "../inbound-attachments.js";
 import type { MessagingInboundDeps, StoredAttachment } from "../messaging-inbound.js";
@@ -249,29 +254,17 @@ async function prepareDirectEvent(
     // id is refreshed from the webhook so outbound always has a thread.
     // Provider timestamps advance monotonically via a conditional write so concurrent
     // callbacks or delayed replays never regress a reply window.
+    const isNotOlder = !existing.lastInboundAt || observedInboundAt >= existing.lastInboundAt;
     await deps.prisma.messagingIdentity.update({
       where: { id: existing.id },
       data: {
         outboundSinceInbound: 0,
-        dmThreadId: event.threadId,
+        ...(isNotOlder ? { dmThreadId: event.threadId } : {}),
         displayName: senderName(event) ?? undefined,
         ...(releasesHeld ? { capReleaseHandle: event.handle } : {}),
       },
     });
-    if (typeof deps.prisma.messagingIdentity.updateMany === "function") {
-      await deps.prisma.messagingIdentity.updateMany({
-        where: {
-          id: existing.id,
-          OR: [{ lastInboundAt: null }, { lastInboundAt: { lt: observedInboundAt } }],
-        },
-        data: { lastInboundAt: observedInboundAt },
-      });
-    } else if (!existing.lastInboundAt || observedInboundAt > existing.lastInboundAt) {
-      await deps.prisma.messagingIdentity.update({
-        where: { id: existing.id },
-        data: { lastInboundAt: observedInboundAt },
-      });
-    }
+    await advanceLastInboundAt(deps.prisma, existing.id, existing.lastInboundAt, observedInboundAt);
     // Replies held behind the consecutive-outbound cap can go now.
     if (releasesHeld) await deps.delivery.send([{ identityId: existing.id }]);
     if (!text && attachments.length === 0) return null;

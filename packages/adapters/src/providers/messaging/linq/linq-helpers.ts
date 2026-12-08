@@ -1,8 +1,8 @@
 import { createHash } from "node:crypto";
 import type { MessagingOutbound, MessagingOutboundStatus } from "@rakazo/adapter-kit";
 import { parseRetryAfter } from "@rakazo/core";
-import { splitMarkdown } from "../../../messaging/markdown-split.js";
 import { asRecord, stringField } from "../../../messaging/messaging-platform-descriptor.js";
+import { splitPlainText } from "../../../messaging/plain-text-split.js";
 
 /**
  * SMS-safe reply budgets: 1,500 chars fits 10 GSM-7 segments (below common 1,600-char carrier
@@ -53,15 +53,12 @@ export function gsm7SeptetLength(text: string): number {
   return text.replace(GSM7_EXTENSION_PATTERN, "xx").length;
 }
 
-/** Splits long replies at SMS-safe boundaries while keeping Unicode grapheme clusters intact. */
+/** Splits long replies at SMS-safe boundaries while preserving literal text and grapheme clusters. */
 function splitLinqReply(body: string): string[] {
   if (isGsm7Text(body)) {
-    return splitMarkdown(body, {
-      limit: LINQ_GSM7_LIMIT,
-      sent: (part) => [part.replace(GSM7_EXTENSION_PATTERN, "xx")],
-    });
+    return splitPlainText(body, LINQ_GSM7_LIMIT, gsm7SeptetLength);
   }
-  return splitMarkdown(body, { limit: LINQ_UCS2_LIMIT, sent: (part) => [part] });
+  return splitPlainText(body, LINQ_UCS2_LIMIT);
 }
 
 export const linqOutbound: MessagingOutbound = {
