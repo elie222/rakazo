@@ -5,7 +5,7 @@ import { isDatabaseUnavailable, recordUsage } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { isStrategicInitiativeRun } from "../../routines/strategic-initiative.js";
 import { personSpeaker } from "../../runtime/context/history-speakers.js";
-import { backgroundHelpersAllowed } from "../../tasks/background-helpers.js";
+import { backgroundHelpersAllowed, HELPER_RUN_LIMITS } from "../../tasks/background-helpers.js";
 import { builtinAgentTools } from "../../tools/builtin.tool-definition.js";
 import { promptVersion } from "../assembly/prompt-version.js";
 import { snapshotReply } from "../assembly/reply-snapshot.js";
@@ -206,6 +206,7 @@ function modelTurnRequest(
     // Keep an explicit executor override, but let the runtime select
     // cache-aware context for connections declaring a cache window.
     contextStrategy: deps.contextStrategy,
+    ...(run.trigger === BACKGROUND_HELPER_TRIGGER ? HELPER_RUN_LIMITS : {}),
     recentRoutineHistory: turn.records.historyReach === "recent",
     instructions: userTurnInstructions({
       botInstructions: [

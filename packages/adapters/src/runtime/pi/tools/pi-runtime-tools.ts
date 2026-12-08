@@ -21,6 +21,7 @@ import {
 import type { FinishedShellCommand } from "../../../computers/sandbox/shell-command-stream.js";
 import { liftMcpResultImages } from "../../../mcp/mcp-result-images.js";
 import { isVerbatimMcpResult } from "../../../mcp/verbatim-mcp-result.js";
+import { WRAP_UP_SKIPPED_TOOL_RESULT } from "../../../runs/assembly/continuation.prompt.js";
 import { NO_RESPONSE } from "../../../runs/assembly/silent-reply.js";
 import { providerToolCallId } from "../../../runs/turn/tool-call-ids.js";
 import { toolResultError } from "../../../runs/turn/tool-result-error.js";
@@ -523,6 +524,11 @@ function toAgentTool(
           // This makes the saved sequential tail safe to resolve on resume.
           if (host.pausePending)
             return { content: [], details: { skipped: true }, terminate: true };
+          if (host.wrappingUp)
+            return {
+              content: [{ type: "text", text: WRAP_UP_SKIPPED_TOOL_RESULT }],
+              details: { skipped: true },
+            };
           await host.captureCheckpoint?.(toolCallId || rawCallId, executionId);
           if (host.pausePending)
             return { content: [], details: { skipped: true }, terminate: true };
@@ -851,6 +857,8 @@ export interface ToolHost {
   signal: AbortSignal;
   agentNamespace?: string;
   pausePending: boolean;
+  /** The run was told to finish with what it has, so its tool calls are refused. */
+  wrappingUp?: boolean;
   captureCheckpoint?: (toolCallId: string, executionId: string) => Promise<void>;
   /** Shell commands that returned output and are still running. */
   pendingShells: Array<Promise<FinishedShellCommand>>;
@@ -862,6 +870,8 @@ export interface ToolHost {
   /** The latest message_user call, which the next one waits for. */
   messageOrder?: Promise<void>;
 }
+
+export const WRAP_UP_STOPPED_NOTE = "I stopped here because this task used all its tool calls.";
 
 export function toolCallBudgetExceededMessage(limit: number) {
   return `I stopped after reaching the limit of ${limit} tool calls in this turn. Send another message to continue.`;
