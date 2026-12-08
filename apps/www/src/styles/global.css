@@ -487,6 +487,7 @@ html[data-platform="web"] [data-show]:not([data-show~="web"]) {
 .hero__platforms-label {
   color: var(--muted-2);
   font-weight: 400;
+  white-space: nowrap;
 }
 
 .hero__platform-item {
@@ -547,6 +548,14 @@ html[data-platform="web"] [data-show]:not([data-show~="web"]) {
   .hero__platform-icon {
     width: 15px;
     height: 15px;
+  }
+}
+
+@media (max-width: 380px) {
+  .hero__platforms {
+    gap: 8px;
+    padding: 6px 12px;
+    font-size: 12px;
   }
 }
 

@@ -1915,7 +1915,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     },
     platforms: {
       heading: "どこにいても",
-      availableOn: "対応プラットフォーム",
+      availableOn: "対応環境",
       web: "Web",
       desktop: "デスクトップ",
       mobile: "モバイル",
@@ -3038,7 +3038,7 @@ const HOME_COPY: Record<Locale, HomeCopy> = {
     },
     platforms: {
       heading: "Nerede olursanız olun",
-      availableOn: "Desteklenen platformlar",
+      availableOn: "Platformlar",
       web: "Web",
       desktop: "Masaüstü",
       mobile: "Mobil",
