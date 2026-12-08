@@ -37,6 +37,7 @@ function fixture() {
     deploymentModelKey: "fixture-deployment-key",
     prisma: {
       deploymentSettings: { findUnique: async () => null },
+      spacePolicy: { findUnique: async () => null },
       spaceMember: { findUnique: async () => null },
       spaceSettingOverride: { findUnique: async () => null },
       userModelRoleChoice: { findMany: async () => [] },

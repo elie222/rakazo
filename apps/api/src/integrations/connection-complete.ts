@@ -333,7 +333,9 @@ export async function completeConnection(
             return match;
           }
         }
-        if (current.status !== "connected") {
+        // An organization's connection serves every Space it reaches; each Space's runs filter it
+        // by their own policy, so the Space this sign-in finished in never revokes it.
+        if (current.status !== "connected" && !organizationId) {
           try {
             await allowConnectedTool(tx, context.actor, [spaceToolKey("app", current.provider)]);
           } catch (error) {
