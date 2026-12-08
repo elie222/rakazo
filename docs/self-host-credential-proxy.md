@@ -13,6 +13,9 @@ CREDENTIAL_PROXY_PROVIDER=onecli
 # CREDENTIAL_PROXY_BASE_URL=https://onecli.example.com
 ```
 
+Bot computers must reach that API, which serves the setup, and its gateway, which carries the
+calls. On a computer whose outbound network is limited, allow both.
+
 There is no deployment-wide key: each person connects their own OneCLI agent, so one person's
 keys never reach another person's bots.
 

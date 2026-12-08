@@ -40,3 +40,6 @@ export function credentialProxySignUpEnded(proxy: string, reason: "denied" | "ex
 export const CREDENTIAL_PROXY_WAIT_STOPPED = `Stopped waiting before the user approved. Call ${CONNECT_CREDENTIAL_PROXY} again for a new link and code.`;
 
 export const CREDENTIAL_PROXY_CODE_NOT_SHOWN = `The user has not seen the link and code yet. Write both in your reply now, then call ${CONNECT_CREDENTIAL_PROXY} again to wait.`;
+
+export const CREDENTIAL_PROXY_UNAVAILABLE =
+  "Connecting a credential proxy is unavailable in this run.";

@@ -14,6 +14,7 @@ import {
 import { commandRedactionForms } from "../secrets/vault/vault-redaction.js";
 import {
   CREDENTIAL_PROXY_CODE_NOT_SHOWN,
+  CREDENTIAL_PROXY_UNAVAILABLE,
   CREDENTIAL_PROXY_WAIT_STOPPED,
   credentialProxyAlreadySaved,
   credentialProxyConnected,
@@ -55,7 +56,7 @@ export const credentialProxyTools: ToolHandlers = {
     const proxy = ctx.providers.credentialProxy;
     // A runtime can emit a tool it was not offered, and only the owner's own chat is.
     if (!proxy || !ctx.tools.offered.some((tool) => tool.name === CONNECT_CREDENTIAL_PROXY)) {
-      return call.finish({ error: "Connecting a credential proxy is unavailable in this run." });
+      return call.finish({ error: CREDENTIAL_PROXY_UNAVAILABLE });
     }
     const state = credentialProxyRunState(ctx);
     const signUp = state.signUp;
