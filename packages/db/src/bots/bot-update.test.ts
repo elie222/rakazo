@@ -471,7 +471,7 @@ describe("a bot that becomes shared", () => {
           data: { conversationMode: "shared" },
           emitBotUpdated: true,
         },
-        vi.fn(async () => ({ seq: 1 })),
+        vi.fn(async () => ({ seq: 1 })) as never,
       ),
     ).resolves.toMatchObject({ id: "bot-1" });
 
