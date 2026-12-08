@@ -1006,3 +1006,121 @@ it("skips scrolling when a jumpedWindow opens while Load earlier is in flight", 
     raf.mockRestore();
   }
 });
+
+it.each([false, true])(
+  "pages newer jumped messages forward, bridges to live, and guards stalls and races (%s)",
+  async (inGroup) => {
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    const frames: FrameRequestCallback[] = [];
+    const raf = vi.spyOn(window, "requestAnimationFrame").mockImplementation((cb) => {
+      frames.push(cb);
+      return frames.length;
+    });
+    const scroller = { scrollTop: 300, scrollHeight: 1_000, clientHeight: 500 };
+    const m = (seq: number) => ({
+      id: `m${seq}`,
+      seq,
+      role: "bot",
+      blocks: [{ kind: "text", text: `${seq}` }],
+    });
+    const target = inGroup ? { groupId: "group-1" } : { botId: "bot-1" };
+    const liveSnap = {
+      ...target,
+      threadId: "t1",
+      olderCursor: 10,
+      messages: [m(10), m(11)],
+      run: null,
+    } as unknown as ThreadSnapshot;
+    const viewRef = ref<ThreadView<ThreadSnapshot> | null>(
+      openJumpedWindow(
+        createThreadView(liveSnap, "live"),
+        { threadId: "t1", olderCursor: 1, messages: [m(2)] } as never,
+        3,
+      ),
+    );
+    const held = deferred<void>();
+    const pages = [
+      { threadId: "t1", olderCursor: 2, coveredThroughSeq: 6, messages: [m(5)] },
+      { threadId: "t1", olderCursor: 2, coveredThroughSeq: 6, messages: [m(5)] },
+      { threadId: "t1", olderCursor: 5, coveredThroughSeq: 9, messages: [m(8)] },
+    ];
+    let call = 0;
+    const messages = vi.fn(async () => {
+      if (call === 0) await held.promise;
+      return pages[call++]!;
+    });
+    const jumpGeneration = ref(1);
+    const updateView = vi.fn(
+      (u: (p: ThreadView<ThreadSnapshot> | null) => ThreadView<ThreadSnapshot> | null) => {
+        viewRef.current = u(viewRef.current);
+      },
+    );
+    const input = syncInput({
+      inGroup,
+      get: () => new Promise<ThreadSnapshot>(() => {}),
+      commitSnapshot: vi.fn(),
+    });
+    input.rpc = { threads: { get: input.rpc.threads.get, messages } } as never;
+    input.thread = {
+      ...input.thread,
+      view: viewRef.current,
+      viewRef,
+      snapshot: liveSnap,
+      updateView,
+      jumpGeneration,
+      messageScroll: ref(scroller),
+    } as never;
+    let controls!: ReturnType<typeof useThreadSync>;
+    const root = createRoot(document.createElement("div"));
+    try {
+      await act(async () =>
+        root.render(
+          createElement(() => {
+            controls = useThreadSync(input);
+            return null;
+          }),
+        ),
+      );
+      let stale!: Promise<void>;
+      act(() => {
+        stale = controls.loadNewer();
+      });
+      expect(controls.loadingNewer).toBe(true);
+      jumpGeneration.current += 1;
+      await act(async () => {
+        held.resolve();
+        await stale;
+      });
+      expect([updateView.mock.calls.length, controls.loadingNewer]).toEqual([0, false]);
+
+      call = 0;
+      await act(() => controls.loadNewer());
+      expect(messages).toHaveBeenLastCalledWith({ ...target, around: { seq: 4 } });
+      expect(viewRef.current?.jumpedWindow?.probeSeq).toBe(7);
+
+      await act(async () => {
+        await controls.loadNewer();
+        await controls.loadNewer();
+      });
+      expect(messages).toHaveBeenCalledTimes(3);
+
+      scroller.scrollTop = 450;
+      act(() => controls.resetNewerLoadFailed());
+      await act(() => controls.loadNewer());
+      expect(viewRef.current?.jumpedWindow).toBeNull();
+      expect(viewRef.current?.live.messages.map((x) => x.id)).toEqual([
+        "m2",
+        "m5",
+        "m8",
+        "m10",
+        "m11",
+      ]);
+      scroller.scrollHeight = 2_000;
+      for (const cb of frames) cb(0);
+      expect(scroller.scrollTop).toBe(450);
+    } finally {
+      act(() => root.unmount());
+      raf.mockRestore();
+    }
+  },
+);

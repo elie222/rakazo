@@ -8,6 +8,7 @@ import type {
 } from "@rakazo/contracts";
 import {
   activeThreadRuns,
+  appendJumpedNewerPage,
   applyCachedSnapshot,
   applyEventToThreadView,
   cacheableThreadSnapshot,
@@ -21,6 +22,7 @@ import {
   reconcileRefreshedThreadView,
   rememberTerminalRun,
   runThreadSubscription,
+  visibleThreadMessages,
   visibleThreadOlderCursor,
 } from "@rakazo/core";
 import { fetchFresh } from "@rakazo/core/query";
@@ -36,6 +38,7 @@ import {
   firstVisibleTranscriptRow,
   transcriptCanSnapAfterFrame,
   transcriptIsNearEnd,
+  transcriptIsNearNewerEdge,
 } from "../../../lib/chat/transcript-scroll";
 import { relistPagesForBlocks } from "../../../lib/pages/page-actions";
 import { markOnce } from "../../../lib/platform/performance";
@@ -118,6 +121,7 @@ export function useThreadSync({
     setTaughtSkillsBotId,
     bootstrappedThread,
     historyEpoch,
+    jumpGeneration,
     messageScroll,
     resetHistory,
   } = thread;
@@ -144,6 +148,27 @@ export function useThreadSync({
   const threadRefreshEpoch = useRef(0);
   const groupRefreshEpoch = useRef(0);
   const [loadingOlder, setLoadingOlder] = useState(false);
+  const [loadingNewer, setLoadingNewer] = useState(false);
+  const loadingNewerMeta = useRef<{
+    epoch: number;
+    jumpGen: number;
+    targetKey: string;
+  } | null>(null);
+  const failedNewerProbe = useRef<{
+    threadId: string;
+    probeSeq: number;
+    jumpGen: number;
+  } | null>(null);
+  const resetNewerLoad = () => {
+    loadingNewerMeta.current = null;
+    setLoadingNewer(false);
+    failedNewerProbe.current = null;
+  };
+  const resetNewerLoadFailed = useCallback(() => {
+    const hadFailure = failedNewerProbe.current !== null;
+    failedNewerProbe.current = null;
+    return hadFailure;
+  }, []);
   const readerScrollEpoch = useRef(0);
   const pendingSnaps = useRef(new Set<number>());
   useEventListener(
@@ -400,8 +425,124 @@ export function useThreadSync({
     }
   }
 
+  async function loadNewerMessages() {
+    const targetBotId = inGroup ? undefined : active?.id;
+    const targetGroupId = inGroup ? groupId : undefined;
+    const current = viewRef.current;
+    const jumped = current?.jumpedWindow;
+    const snapshotMatchesTarget = targetGroupId
+      ? current?.live.groupId === targetGroupId
+      : current?.live.botId === targetBotId;
+    const jumpGen = jumpGeneration?.current ?? 0;
+    const epoch = historyEpoch.current;
+    const targetKey = targetGroupId ? `group:${targetGroupId}` : `bot:${targetBotId}`;
+    const inFlight = loadingNewerMeta.current;
+    if (
+      (!targetBotId && !targetGroupId) ||
+      !snapshotMatchesTarget ||
+      !jumped ||
+      (inFlight &&
+        inFlight.epoch === epoch &&
+        inFlight.jumpGen === jumpGen &&
+        inFlight.targetKey === targetKey) ||
+      (failedNewerProbe.current?.threadId === jumped.threadId &&
+        failedNewerProbe.current.probeSeq === jumped.probeSeq &&
+        failedNewerProbe.current.jumpGen === jumpGen)
+    ) {
+      return;
+    }
+    const probe = jumped.probeSeq;
+    const jumpedThreadId = jumped.threadId;
+    const scrollElement = messageScroll.current;
+    const readerEpoch = readerScrollEpoch.current;
+    const nearEndBeforeLoad = Boolean(scrollElement && transcriptIsNearEnd(scrollElement));
+    const stillCurrent = () =>
+      epoch === historyEpoch.current &&
+      jumpGen === (jumpGeneration?.current ?? 0) &&
+      activeBotId.current === targetBotId &&
+      activeGroupId.current === targetGroupId;
+    const sameWindow = (viewState: WebThreadView | null) =>
+      Boolean(
+        viewState?.jumpedWindow &&
+          viewState.jumpedWindow.threadId === jumpedThreadId &&
+          viewState.jumpedWindow.probeSeq === probe,
+      );
+    const meta = { epoch, jumpGen, targetKey };
+    loadingNewerMeta.current = meta;
+    setLoadingNewer(true);
+    let visibleUnchanged = false;
+    let stalled = false;
+    try {
+      const page = await bestEffort(
+        "load newer messages",
+        rpc.threads.messages({
+          ...(targetGroupId ? { groupId: targetGroupId } : { botId: targetBotId! }),
+          around: { seq: probe },
+        }),
+      );
+      if (!stillCurrent() || !sameWindow(viewRef.current)) return;
+      if (!page) {
+        failedNewerProbe.current = { threadId: jumpedThreadId, probeSeq: probe, jumpGen };
+        return;
+      }
+      let bridged = false;
+      updateView((prev) => {
+        if (!prev || !sameWindow(prev)) return prev;
+        const visibleBefore = visibleThreadMessages(prev).length;
+        const next = appendJumpedNewerPage(prev, page, page.coveredThroughSeq);
+        if (next === prev) {
+          stalled = true;
+          return prev;
+        }
+        bridged = next.jumpedWindow === null;
+        visibleUnchanged = visibleThreadMessages(next).length === visibleBefore;
+        return next;
+      });
+      if (stalled) {
+        failedNewerProbe.current = { threadId: jumpedThreadId, probeSeq: probe, jumpGen };
+        return;
+      }
+      failedNewerProbe.current = null;
+      if (bridged && nearEndBeforeLoad && readerEpoch === readerScrollEpoch.current) {
+        const frame = window.requestAnimationFrame(() => {
+          pendingSnaps.current.delete(frame);
+          const element = messageScroll.current;
+          if (
+            !element ||
+            element !== scrollElement ||
+            !stillCurrent() ||
+            readerEpoch !== readerScrollEpoch.current ||
+            viewRef.current?.jumpedWindow
+          ) {
+            return;
+          }
+          if (transcriptIsNearEnd(element)) element.scrollTop = element.scrollHeight;
+        });
+        pendingSnaps.current.add(frame);
+      }
+    } finally {
+      if (loadingNewerMeta.current === meta) {
+        loadingNewerMeta.current = null;
+        setLoadingNewer(false);
+      }
+      if (
+        !stalled &&
+        visibleUnchanged &&
+        stillCurrent() &&
+        viewRef.current?.jumpedWindow &&
+        scrollElement &&
+        scrollElement === messageScroll.current &&
+        scrollElement.clientHeight > 0 &&
+        transcriptIsNearNewerEdge(scrollElement)
+      ) {
+        void loadNewerMessages();
+      }
+    }
+  }
+
   useEffect(() => {
     if (!active) return;
+    resetNewerLoad();
     const pendingJump = searchParamsRef.current.get("m");
     showCachedComputer(active.id);
     if (!pendingJump) {
@@ -466,7 +607,10 @@ export function useThreadSync({
           currentBot?.notifyOnFinish ?? false,
           undefined,
         );
-        if (event.type === "thread.cleared") resetHistory();
+        if (event.type === "thread.cleared") {
+          resetHistory();
+          resetNewerLoad();
+        }
         if (event.type === "bot.archived") {
           void refreshBots(true).catch(() => undefined);
         } else if (
@@ -526,6 +670,7 @@ export function useThreadSync({
 
   useEffect(() => {
     if (!groupId || !activeGroup) return;
+    resetNewerLoad();
     const pendingJump = searchParamsRef.current.get("m");
     if (!pendingJump) {
       resetHistory();
@@ -581,6 +726,10 @@ export function useThreadSync({
           true,
           groupId,
         );
+        if (event.type === "thread.cleared") {
+          resetHistory();
+          resetNewerLoad();
+        }
         if (event.type === "thread.message.created" && messageUnreadFor(event.payload, meId)) {
           markGroupReadOnReply(groupId);
         }
@@ -629,6 +778,9 @@ export function useThreadSync({
   const loadOlderMessagesRef = useRef(loadOlderMessages);
   loadOlderMessagesRef.current = loadOlderMessages;
   const loadOlder = useCallback(() => loadOlderMessagesRef.current(), []);
+  const loadNewerMessagesRef = useRef(loadNewerMessages);
+  loadNewerMessagesRef.current = loadNewerMessages;
+  const loadNewer = useCallback(() => loadNewerMessagesRef.current(), []);
   const refreshActiveThread = useCallback(async () => {
     const groupId = activeGroupId.current;
     if (groupId) {
@@ -648,6 +800,9 @@ export function useThreadSync({
     refreshActiveThread,
     loadOlder,
     loadingOlder,
+    loadNewer,
+    loadingNewer,
+    resetNewerLoadFailed,
     terminalRunReceipts,
   };
 }

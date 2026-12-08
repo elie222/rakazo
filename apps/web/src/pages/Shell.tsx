@@ -798,6 +798,7 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
             showToolActivity={showToolActivity}
             unreadAfterSeq={read.unreadAfterSeq}
             loadingOlder={threadSync.loadingOlder}
+            loadingNewer={threadSync.loadingNewer}
             userBubble={userBubble}
             onCallBack={
               bootstrapMe?.phoneCallsEnabled && !inGroup && active
@@ -805,6 +806,8 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
                 : undefined
             }
             onLoadOlder={threadSync.loadOlder}
+            onLoadNewer={threadSync.loadNewer}
+            onResetNewerLoadFailed={threadSync.resetNewerLoadFailed}
             onOpenBot={openBot}
             onAnswer={composer.answerMessage}
             onReply={replyToMessage}

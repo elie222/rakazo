@@ -4,6 +4,14 @@ export function transcriptIsNearEnd(
   return element.scrollHeight - element.scrollTop - element.clientHeight < 80;
 }
 
+/** Near the bottom of a jumped window (within one viewport, at least 160px) to prefetch newer pages. */
+export function transcriptIsNearNewerEdge(
+  element: Pick<HTMLElement, "scrollHeight" | "scrollTop" | "clientHeight">,
+): boolean {
+  const threshold = Math.max(element.clientHeight, 160);
+  return element.scrollHeight - element.scrollTop - element.clientHeight < threshold;
+}
+
 export function transcriptCanSnapAfterFrame(
   element: Pick<HTMLElement, "scrollTop"> | null,
   queuedElement: Pick<HTMLElement, "scrollTop">,
@@ -49,4 +57,24 @@ export function replyStartScrollTop(
     element.scrollTop -
     scrollPaddingTop;
   return element.scrollHeight - element.clientHeight > top ? Math.max(0, top) : null;
+}
+
+/** The first reply row shown after the last of the messages in `before`; older history never counts. */
+export function firstVisibleReplyRow(
+  element: HTMLElement,
+  messages: readonly { id: string; role: string }[],
+  before: ReadonlySet<string> | null,
+): HTMLElement | null {
+  if (!before) return null;
+  const start = messages.findLastIndex((message) => before.has(message.id)) + 1;
+  for (const message of messages.slice(start)) {
+    if (message.role === "user") continue;
+    const row = element.querySelector<HTMLElement>(`[data-message-id="${CSS.escape(message.id)}"]`);
+    if (row) return row;
+  }
+  return null;
+}
+
+export function isTranscriptScrollHeld(element: HTMLElement, heldAt: number | null): boolean {
+  return heldAt !== null && Math.abs(element.scrollTop - heldAt) < 1;
 }
