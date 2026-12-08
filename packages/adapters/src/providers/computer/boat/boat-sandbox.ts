@@ -105,6 +105,7 @@ import { BOAT_MACHINE_TYPES, boatComputer, boatComputerSize } from "./boat-compu
 import {
   BoatApiError,
   boatResumeInProgress,
+  boatRetryAfterMs,
   boatRetryableRefusal,
   boatSdk,
 } from "./boat-errors.js";
@@ -936,24 +937,48 @@ export class BoatSandboxProvider extends LinuxDesktopSandbox implements SandboxP
     call: () => Promise<Result>,
   ): Promise<Result> {
     const deadline = Date.now() + BOAT_READY_TIMEOUT_MS;
-    const send = () =>
-      retry(call, {
-        attempts: Number.POSITIVE_INFINITY,
-        delayMs: BOAT_RESTORE_RETRY_MS,
-        signal,
-        retryable: (error) =>
-          !notRunning(error) && boatRetryableRefusal(error) && Date.now() < deadline,
-      });
+    const send = () => {
+      let tried = false;
+      let lastRefusal: unknown;
+      return retry(
+        () => {
+          if (tried && Date.now() >= deadline) throw lastRefusal;
+          tried = true;
+          return call();
+        },
+        {
+          attempts: Number.POSITIVE_INFINITY,
+          delayMs: (_attempt, error) => restoreRetryDelayMs(error),
+          delay: waitWithSignal,
+          signal,
+          retryable: (error) => {
+            if (notRunning(error) || !boatRetryableRefusal(error)) return false;
+            lastRefusal = error;
+            return Date.now() + restoreRetryDelayMs(error) < deadline;
+          },
+        },
+      );
+    };
     try {
       return await send();
     } catch (error) {
-      if (!notRunning(error)) throw error;
+      if (!notRunning(error)) {
+        if (error instanceof BoatApiError && error.retryable) {
+          throw new SandboxUnavailableError({ cause: error });
+        }
+        throw error;
+      }
       await this.wake(sandbox, signal);
       try {
         return await send();
       } catch (retryError) {
         // Boat reported the machine up, then refused again; a later attempt finds it settled.
-        if (notRunning(retryError)) throw new SandboxUnavailableError({ cause: retryError });
+        if (
+          notRunning(retryError) ||
+          (retryError instanceof BoatApiError && retryError.retryable)
+        ) {
+          throw new SandboxUnavailableError({ cause: retryError });
+        }
         throw retryError;
       }
     }
@@ -1672,6 +1697,21 @@ function utf8Tail(text: string): string {
 /** Boat refusing a machine type becomes the neutral size error; anything else is unchanged. */
 function notRunning(error: unknown): error is BoatApiError {
   return error instanceof BoatApiError && BOAT_NOT_RUNNING_CODES.has(error.code ?? "");
+}
+
+function restoreRetryDelayMs(error: unknown): number {
+  return Math.max(boatRetryAfterMs(error) ?? 0, BOAT_RESTORE_RETRY_MS);
+}
+
+/** Preserves the caller's exact abort reason instead of Node's generic AbortError wrapper. */
+async function waitWithSignal(ms: number, signal?: AbortSignal): Promise<void> {
+  signal?.throwIfAborted();
+  try {
+    await delay(ms, undefined, { signal });
+  } catch (error) {
+    if (signal?.aborted) throw signal.reason;
+    throw error;
+  }
 }
 
 function boatSizeError(error: unknown): unknown {

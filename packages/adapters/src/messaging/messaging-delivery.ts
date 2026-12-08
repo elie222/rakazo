@@ -199,7 +199,7 @@ export class MessagingDelivery extends MessagingOutboundQueue {
           run.status === "failed" ||
           (await loadBotMessageContext(this.deps.prisma, run.sourceMessageId))?.repliesToRequest ===
             true;
-        const direct = await this.recordDirectRun(run, false, !news);
+        const direct = await this.recordDirectRun(run, false, !news, true);
         if (direct) lanes.push(direct);
         if (
           (run.status === "completed" || run.status === "failed") &&
@@ -247,6 +247,7 @@ export class MessagingDelivery extends MessagingOutboundQueue {
     },
     progress: boolean,
     onlyAsks = false,
+    unsolicited = false,
   ): Promise<OutboundLane | undefined> {
     const identity = await this.deps.prisma.messagingIdentity.findUnique({
       where: { botId: run.botId },
@@ -257,11 +258,12 @@ export class MessagingDelivery extends MessagingOutboundQueue {
     // Another member's private chat with the bot never reaches the linked person's chat app.
     const member = run.thread?.memberUserId;
     if (member && member !== identity.userId) return undefined;
+    const platform = await this.resolvePlatform(identity.provider);
+    if (unsolicited && platform?.capabilities.replyOnly) return undefined;
     const messages = await this.deps.prisma.message.findMany({
       where: { runId: run.id, role: "bot" },
       orderBy: { seq: "asc" },
     });
-    const platform = this.platformFor(identity.provider);
     const linkedPages = linkedPageIds(messages);
     // A run that ended, such as one cancelled or expired while it waited, leaves its question
     // pending with nothing to resume, so the chat app is not asked it.

@@ -25,7 +25,12 @@ import {
   promptTextForAttachments,
 } from "@rakazo/core";
 import type { ProvisionedMessagingIdentity } from "@rakazo/db";
-import { accountDeactivated, SpaceDeletionInProgressError, spacePaused } from "@rakazo/db";
+import {
+  accountDeactivated,
+  advanceLastInboundAt,
+  SpaceDeletionInProgressError,
+  spacePaused,
+} from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { storeInboundAttachments } from "../inbound-attachments.js";
 import type { MessagingInboundDeps, StoredAttachment } from "../messaging-inbound.js";
@@ -234,6 +239,9 @@ async function prepareDirectEvent(
   // Space drops what reaches it, so nothing waits to replay when it resumes.
   if (existing && (await accountDeactivated(deps.prisma, existing.userId))) return null;
   if (existing && (await spacePaused(deps.prisma, existing.spaceId))) return null;
+  const observedInboundAt = event.sentAt
+    ? new Date(Math.min(event.sentAt.getTime(), Date.now()))
+    : new Date();
   if (existing) {
     const command = parseMessagingCommand(event.content);
     const releasesHeld = existing.outboundSinceInbound >= MESSAGING_DM_OUTBOUND_CAP;
@@ -247,16 +255,19 @@ async function prepareDirectEvent(
     // Any reply — even a content-free reaction — ends the consecutive-
     // outbound streak, but only real text wakes the bot. The conversation
     // id is refreshed from the webhook so outbound always has a thread.
+    // Provider timestamps advance monotonically via a conditional write so concurrent
+    // callbacks or delayed replays never regress a reply window.
+    const isNotOlder = !existing.lastInboundAt || observedInboundAt >= existing.lastInboundAt;
     await deps.prisma.messagingIdentity.update({
       where: { id: existing.id },
       data: {
         outboundSinceInbound: 0,
-        lastInboundAt: new Date(),
-        dmThreadId: event.threadId,
+        ...(isNotOlder ? { dmThreadId: event.threadId } : {}),
         displayName: senderName(event) ?? undefined,
         ...(releasesHeld ? { capReleaseHandle: event.handle } : {}),
       },
     });
+    await advanceLastInboundAt(deps.prisma, existing.id, existing.lastInboundAt, observedInboundAt);
     // Replies held behind the consecutive-outbound cap can go now.
     if (releasesHeld) await deps.delivery.send([{ identityId: existing.id }]);
     if (!text && attachments.length === 0) return null;
@@ -304,6 +315,7 @@ async function prepareDirectEvent(
       address: event.from,
       dmThreadId: event.threadId,
       displayName: senderName(event),
+      inboundAt: observedInboundAt,
     });
   }
 
