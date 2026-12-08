@@ -84,6 +84,7 @@ export async function personalCliCatalogEntries(deps: {
   hostEligible?: PersonalCliHostCheck;
 }): Promise<ModelCatalogEntry[]> {
   if (deps.billingEnabled) return [];
+  if (typeof deps.prisma.user?.count !== "function") return [];
   const refusal = await personalCliAccessCheck(deps)();
   if (refusal) return [];
   const allowlist = modelProviderAllowlist();

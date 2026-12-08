@@ -21,7 +21,7 @@ export function cliModelRuntime(
       wrappedDeploymentProvider = env.defaultProvider;
     }
   }
-  if (!deps.billingEnabled) {
+  if (!deps.billingEnabled && typeof deps.prisma.user?.count === "function") {
     for (const descriptor of connectableAgentClis()) {
       if (descriptor.id === wrappedDeploymentProvider) continue;
       wrapped = acpAgentRuntime(wrapped, descriptor, { accessCheck });

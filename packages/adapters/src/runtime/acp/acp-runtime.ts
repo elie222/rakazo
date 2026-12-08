@@ -100,7 +100,7 @@ export function acpAgentRuntime(
       await fallback.abort(runId);
     },
     async *run(request, context) {
-      if (request.model.provider !== descriptor.id) {
+      if (request.model?.provider !== descriptor.id) {
         yield* fallback.run(request, context);
         return;
       }

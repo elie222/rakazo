@@ -242,7 +242,7 @@ export function createRouterContext(deps: RouterDeps) {
       role === "main" || role === "computer"
         ? await personalCliCatalogEntries({
             prisma: deps.prisma,
-            billingEnabled: deps.billing?.modelCreditsEnabled,
+            billingEnabled: deps.billing?.modelCreditsEnabled === true,
             hostEligible: deps.personalCli?.hostEligible,
           })
         : [];
