@@ -236,12 +236,20 @@ export function progressHeldForSilence(ctx: RunContext) {
   return !reply.hasStreamedText && mayBeSilentEnding(ctx, reply.pendingProgress);
 }
 
-/** Text that may still become a silent sentinel or an allowed group placeholder. */
+/** Live streamed prefix that may still become a silent sentinel or an allowed group placeholder. */
 export function mayBeSilentEnding(
   ctx: Pick<RunContext, "groupReplyOptional" | "allowSilentEmptyRun">,
   text: string,
 ) {
   return couldBecomeNoResponse(text) || (ctx.groupReplyOptional && isPlaceholderText(text));
+}
+
+/** Finished turn text that is itself a silent sentinel or an allowed group placeholder. */
+export function isSilentEnding(
+  ctx: Pick<RunContext, "groupReplyOptional" | "allowSilentEmptyRun">,
+  text: string,
+) {
+  return isExactNoResponse(text) || (ctx.groupReplyOptional && isPlaceholderText(text));
 }
 
 /** Keep transient activity private for runs whose final reply may be silent. */

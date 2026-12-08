@@ -14,7 +14,7 @@ import {
   canPublishDurableNarration,
   flushProgress,
   holdsTransientProgress,
-  mayBeSilentEnding,
+  isSilentEnding,
   narrationBecomesMessages,
   progressHeldForSilence,
   publishInterimMessage,
@@ -331,7 +331,7 @@ async function onSteered(ctx: RunContext, event: RuntimeEvent<"steered">) {
     if (
       text.length <= USER_PROGRESS_MESSAGE_MAX_LENGTH &&
       canPublishDurableNarration(ctx) &&
-      !mayBeSilentEnding(ctx, text)
+      !isSilentEnding(ctx, text)
     )
       await publishMidTurnNarration(ctx);
     reply.steeringReplyPending = true;
@@ -342,7 +342,7 @@ async function onSteered(ctx: RunContext, event: RuntimeEvent<"steered">) {
   await flushProgress(ctx);
   const before = extractNarrationText(reply.messageSegments, reply.currentTextSegment);
   const text = redactSecretsAfter(reply.narrationSoFar, before.text, ctx.secrets).trim();
-  if (text && narrationBecomesMessages(ctx) && !mayBeSilentEnding(ctx, text)) {
+  if (text && narrationBecomesMessages(ctx) && !isSilentEnding(ctx, text)) {
     reply.narrationSoFar += before.text;
     reply.messageSegments = before.remaining;
     reply.currentTextSegment = "";

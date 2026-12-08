@@ -2095,6 +2095,19 @@ describe("a stray NO_RESPONSE on runs that must reply", () => {
       expect.objectContaining({ outcome: "completed", blocks: [] }),
     );
   });
+
+  it("still posts a short completed answer like NO before a steered follow-up", async () => {
+    const { messages, finalizeRun } = await runTurn("", false, undefined, [], "fyi", {
+      runtimeEvents: [
+        { type: "text", text: "NO" },
+        { type: "steered", fromRunUser: true },
+        { type: "text", text: "Let me explain why." },
+        { type: "done", text: "Let me explain why." },
+      ],
+    });
+    expect(messages).toEqual([expect.objectContaining({ blocks: [{ kind: "text", text: "NO" }] })]);
+    expect(savedText(finalizeRun)).toBe("Let me explain why.");
+  });
 });
 
 describe("helper settlement", () => {
