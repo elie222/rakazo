@@ -710,6 +710,12 @@ describe("skill tools", () => {
     expect(created).toMatchObject({ error: expect.stringContaining("at most") });
   });
 
+  it("rejects a full SKILL.md over the limit as sent, even if comments would be dropped", async () => {
+    const content = `---\nname: Padded\ndescription: short\n# ${"c".repeat(100_000)}\n---\nStep.`;
+    const created = await skillCreateFromTool(prisma as never, owner, { content });
+    expect(created).toMatchObject({ error: expect.stringContaining("at most") });
+  });
+
   it("rejects overlong skill names on structured create and rename", async () => {
     const longName = "N".repeat(81);
     expect(

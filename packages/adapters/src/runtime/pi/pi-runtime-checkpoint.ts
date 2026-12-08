@@ -46,7 +46,7 @@ export function buildTurnCheckpoint(input: {
   tools: readonly AgentTool[];
   pendingToolCallId: string;
   toolCallCount: number;
-  skillNudge?: { toolCallsSinceSkill: number; nudgesSent: number };
+  skillNudge?: { toolCallsSinceSkill: number; nudgesSent: number; stageEnded?: true };
   computerMode?: ComputerModeCheckpoint;
   mainModelConfig: AgentRunModel;
   provider: string;

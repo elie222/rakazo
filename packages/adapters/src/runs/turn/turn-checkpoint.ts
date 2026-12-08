@@ -46,7 +46,7 @@ export interface TurnCheckpoint {
   /** Tool calls the turn made before it was saved; the resumed turn counts on from here. */
   toolCallCount?: number;
   /** Skill reminder counters, so a resumed run keeps its interval and cap. */
-  skillNudge?: { toolCallsSinceSkill: number; nudgesSent: number };
+  skillNudge?: { toolCallsSinceSkill: number; nudgesSent: number; stageEnded?: true };
   /** The reply so far, saved only when the turn was handed back between steps. */
   reply?: unknown;
   routineItemsEnabled?: true;

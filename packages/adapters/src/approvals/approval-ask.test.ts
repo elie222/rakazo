@@ -340,6 +340,18 @@ describe("bot management approval cards", () => {
     expect(block.detail).not.toContain("bbb");
   });
 
+  it("names a skill update's target without its internal id", () => {
+    const block = buildApprovalAskBlock(
+      "effect-1",
+      "skill_update",
+      { skillId: "skill-internal-1", name: "Deploy", body: "Ship it." },
+      [],
+    );
+    if (block.kind !== "ask") throw new Error("expected ask block");
+    expect(block.detail).toContain("Deploy");
+    expect(block.detail).not.toContain("skill-internal-1");
+  });
+
   it("says when a skill update clears the body", () => {
     const block = buildApprovalAskBlock(
       "effect-1",

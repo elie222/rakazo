@@ -334,6 +334,9 @@ export async function skillCreateFromTool(
   let description = "";
   let content = "";
   if (input.content?.trim()) {
+    // Checked as sent too: its approval card shows the text as sent, within this limit.
+    const oversized = rejectOversizedContent(input.content);
+    if (oversized) return { error: oversized };
     const parsed = parseSkillMd(input.content);
     if ("error" in parsed) return { error: parsed.error };
     name = parsed.name;
@@ -409,6 +412,9 @@ export async function skillUpdateFromTool(
   let nextDescription = existing.description;
 
   if (input.content?.trim()) {
+    // Checked as sent too: its approval card shows the text as sent, within this limit.
+    const oversized = rejectOversizedContent(input.content);
+    if (oversized) return { error: oversized };
     const parsed = parseSkillMd(input.content);
     if ("error" in parsed) return { error: parsed.error };
     nextName = parsed.name;

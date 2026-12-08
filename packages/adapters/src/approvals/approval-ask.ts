@@ -462,9 +462,7 @@ function skillSaveKeys(toolName: string, args: Record<string, unknown>): string[
   const full = typeof args.content === "string" && args.content.trim() !== "";
   if (toolName === "skill_create") return full ? ["content"] : ["name", "description", "body"];
   if (toolName === "skill_update")
-    return full
-      ? ["skillId", "name", "content"]
-      : ["skillId", "name", "newName", "description", "body"];
+    return full ? ["name", "content"] : ["name", "newName", "description", "body"];
   return undefined;
 }
 

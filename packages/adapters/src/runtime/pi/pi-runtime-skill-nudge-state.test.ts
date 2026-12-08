@@ -132,6 +132,13 @@ describe("when a reminder can still be followed", () => {
     expect(resumed.take(true)).toBe(false);
   });
 
+  it("keeps an ended stage across a checkpoint", () => {
+    const before = new SkillNudgeTracker({ toolCallsSinceSkill: 9, nudgesSent: 0 });
+    before.replayed("handoff_to_bot", {}, { details: { ok: true, handedOff: true } }, false);
+    const after = new SkillNudgeTracker(before.checkpoint());
+    expect(after.take(true)).toBe(false);
+  });
+
   it("leaves no call for a skill save after the turn's last permitted call", () => {
     expect(toolCallsRemain({ limit: 10, count: 10, exceeded: false })).toBe(false);
     expect(toolCallsRemain({ limit: 10, count: 9, exceeded: false })).toBe(true);

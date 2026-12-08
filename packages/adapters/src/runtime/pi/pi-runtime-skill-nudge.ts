@@ -21,6 +21,7 @@ export function steerSkillNudge(
 type SkillNudgeState = {
   toolCallsSinceSkill: number;
   nudgesSent: number;
+  stageEnded?: true;
 };
 
 function resultDetails(result: unknown): Record<string, unknown> | undefined {
@@ -91,12 +92,14 @@ export class SkillNudgeTracker {
   constructor(state?: Partial<SkillNudgeState> | null) {
     this.#toolCallsSinceSkill = count(state?.toolCallsSinceSkill);
     this.#nudgesSent = count(state?.nudgesSent, MAX_SKILL_NUDGES_PER_RUN);
+    this.#stageEnded = state?.stageEnded === true;
   }
 
   checkpoint(): SkillNudgeState {
     return {
       toolCallsSinceSkill: this.#toolCallsSinceSkill,
       nudgesSent: this.#nudgesSent,
+      ...(this.#stageEnded ? { stageEnded: true as const } : {}),
     };
   }
 
