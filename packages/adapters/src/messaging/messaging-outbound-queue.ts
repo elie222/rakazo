@@ -657,7 +657,7 @@ export class MessagingOutboundQueue {
     };
     // The row's file, read from the Space it must belong to: undefined for a text row, null when
     // the file is gone or not in that Space.
-    const attach = async (spaceId: string) => {
+    const attach = async (spaceId: string, markdown: boolean | undefined) => {
       const artifactId = fileArtifactId(row.idempotencyKey);
       if (!artifactId) return undefined;
       const artifact = await this.deps.prisma.artifact.findFirst({
@@ -665,7 +665,7 @@ export class MessagingOutboundQueue {
         select: { name: true, mimeType: true, storageKey: true, userId: true },
       });
       if (!artifact) return null;
-      attachmentName = artifact.name;
+      attachmentName = markdown ? escapeAttachmentName(artifact.name) : artifact.name;
       const data = await this.deps.artifacts.get(artifact.storageKey, {
         ...context,
         spaceId,
@@ -725,7 +725,7 @@ export class MessagingOutboundQueue {
         return result;
       }
       // Scoped to the identity's Space: delivery runs across every Space.
-      const attachment = await attach(identity.spaceId);
+      const attachment = await attach(identity.spaceId, platform?.outbound?.markdown);
       // Deleted since the reply was recorded, or not in this Space.
       if (attachment === null) return { kind: "failed" };
       const sent = await this.deps.messaging.sendToThread(
@@ -761,7 +761,10 @@ export class MessagingOutboundQueue {
   private async sendToThread(
     row: LaneRow,
     context: AdapterContext,
-    attach: (spaceId: string) => Promise<MessagingOutboundAttachment | null | undefined>,
+    attach: (
+      spaceId: string,
+      markdown: boolean | undefined,
+    ) => Promise<MessagingOutboundAttachment | null | undefined>,
   ): Promise<SendOutcome> {
     if (!row.threadId) return { kind: "failed" };
     const source = row.sourceMessageId
@@ -777,8 +780,15 @@ export class MessagingOutboundQueue {
       (await accountDeactivated(this.deps.prisma, source.thread.userId))
     )
       return { kind: "failed" };
+    const provider = providerOfThreadId(row.threadId);
     const attachment = fileArtifactId(row.idempotencyKey)
-      ? source && (await attach(source.thread.spaceId))
+      ? source &&
+        (await attach(
+          source.thread.spaceId,
+          (
+            await this.resolvePlatform(provider)
+          )?.outbound?.markdown,
+        ))
       : undefined;
     if (attachment === null) return { kind: "failed" };
     const sent = await this.deps.messaging.sendToThread(
@@ -793,7 +803,7 @@ export class MessagingOutboundQueue {
     return {
       kind: "sent",
       handle: sent.handle,
-      provider: providerOfThreadId(row.threadId) || null,
+      provider: provider || null,
       ...(sent.transport ? { transport: sent.transport } : {}),
     };
   }
@@ -975,6 +985,14 @@ function isUnsolicitedDirectKey(idempotencyKey: string): boolean {
 }
 
 export { applyMessagingOutboundStatus };
+
+function escapeAttachmentName(name: string): string {
+  // Slack rewrites bare @mentions before rendering Markdown.
+  return name
+    .replace(/[\r\n]+/g, " ")
+    .replace(/[\\`*_~[\]()|:!<>&]/g, "\\$&")
+    .replace(/@/g, "&#64;");
+}
 
 /**
  * The artifact a reply's file row sends, from the end of its key: `msg:<message>:file:<artifact>`

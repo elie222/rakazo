@@ -25,6 +25,7 @@ import { deferred } from "@rakazo/core/test-async";
 import type { Prisma, PrismaClient } from "@rakazo/db";
 import { SpaceDeletionInProgressError } from "@rakazo/db";
 import type { Adapter } from "chat";
+import { markdownToPlainText } from "chat";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { SlackInstallProvider } from "../providers/messaging/slack/slack-install-provider.js";
 import { slackOutbound } from "../providers/messaging/slack/slack-messaging.js";
@@ -3748,22 +3749,39 @@ describe("files", () => {
     expect(sendJobs(t)).toEqual([]);
   });
 
-  it("sends the notice at once when the provider rejects a file for good", async () => {
-    const t = withFiles();
-    addRun(t.world, {
-      replies: [{ id: "m-1", blocks: [{ kind: "text", text: "Here you go" }, image] }],
-    });
-    t.sendToThread.mockResolvedValueOnce({ handle: "text-1" }).mockRejectedValueOnce(
-      new MessagingSendError(new Error("file too large"), {
-        permanent: true,
-        retryAfterMs: null,
-      }),
-    );
-    await t.delivery.deliverRun("run-1");
+  it.each([true, false])(
+    "sends the notice at once for a permanent file failure (Markdown: %s)",
+    async (markdown) => {
+      const name = "*chart_v2* [link](https://example.com) <!channel> <@U123> &amp; `code`.png";
+      const t = withFiles([{ ...chart, name }]);
+      t.messaging.platforms = () =>
+        PLATFORMS.map((platform) =>
+          platform.provider === TELEGRAM.provider
+            ? { ...platform, outbound: { ...telegramOutbound, markdown } }
+            : platform,
+        );
+      addRun(t.world, {
+        replies: [{ id: "m-1", blocks: [{ kind: "text", text: "Here you go" }, image] }],
+      });
+      t.sendToThread.mockResolvedValueOnce({ handle: "text" }).mockRejectedValueOnce(
+        new MessagingSendError(new Error("file too large"), {
+          permanent: true,
+          retryAfterMs: null,
+        }),
+      );
+      await t.delivery.deliverRun("run-1");
 
-    expect(bodies(t)).toEqual(["Here you go", "file:chart.png", 'Could not send "chart.png".']);
-    expect(statuses(t)).toEqual(["sent", "failed", "sent"]);
-  });
+      const literalNotice = `Could not send "${name}".`;
+      const notice = markdown
+        ? 'Could not send "\\*chart\\_v2\\* \\[link\\]\\(https\\://example.com\\) \\<\\!channel\\> \\<&#64;U123\\> \\&amp; \\`code\\`.png".'
+        : literalNotice;
+      expect(bodies(t)).toEqual(["Here you go", `file:${name}`, notice]);
+      if (markdown) {
+        expect(markdownToPlainText(notice)).toBe(literalNotice);
+      }
+      expect(statuses(t)).toEqual(["sent", "failed", "sent"]);
+    },
+  );
 
   it("fails a file whose artifact is gone or belongs to another Space, without a notice", async () => {
     const t = withFiles([{ ...chart, spaceId: "ws-2" }]);
