@@ -66,6 +66,8 @@ export async function createOwnedArtifact(
     mimeType: string;
     contentBase64: string;
     clientNonce?: string;
+    /** The chat the client shows; refused unless the file lands in that chat's audience. */
+    expectedThreadId?: string;
   },
 ) {
   const replayed = await findReplayedArtifact(deps.prisma, actor, input, () =>
@@ -88,6 +90,7 @@ export async function createOwnedArtifactStream(
     mimeType: string;
     bytes: AsyncIterable<Uint8Array>;
     clientNonce?: string;
+    expectedThreadId?: string;
     signal: AbortSignal;
   },
 ) {
@@ -265,6 +268,7 @@ async function storeOwnedArtifact(
     mimeType: string;
     bytes: Uint8Array;
     clientNonce?: string;
+    expectedThreadId?: string;
     standalone?: boolean;
   },
 ) {
@@ -298,6 +302,7 @@ async function persistOwnedArtifactRow(
     description?: string;
     mimeType: string;
     clientNonce?: string;
+    expectedThreadId?: string;
     standalone?: boolean;
   },
   stored: { storageKey: string; size: number; hash: string },
@@ -318,6 +323,14 @@ async function persistOwnedArtifactRow(
       // the file is refused rather than shown to a different audience than the one it was sent to.
       if (!input.groupId && (await lockedPrivateMember(tx, actor, input.botId)) !== memberUserId)
         throw new ChatMovedError();
+      // The chat the sender saw must still be the one whose audience the file gets.
+      if (input.expectedThreadId) {
+        const shown = await tx.thread.findUnique({
+          where: { id: input.expectedThreadId },
+          select: { memberUserId: true },
+        });
+        if ((shown?.memberUserId ?? null) !== memberUserId) throw new ChatMovedError();
+      }
       // A retry of the same upload has the same name and target, so it waits on the same lock.
       const raced = await findReplayedArtifact(tx, actor, input, memberUserId);
       if (raced) return { row: raced, replay: true };

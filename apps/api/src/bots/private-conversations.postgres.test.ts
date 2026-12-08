@@ -22,6 +22,7 @@ import {
 } from "@rakazo/db";
 import { MarkdownMemoryStore } from "@rakazo/memory";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { createOwnedArtifact } from "../content/artifacts.js";
 import type { RouterDeps } from "../router.js";
 import { createRouter } from "../router.js";
 import { createRoutineTestRun, routineTestTarget } from "../routines/routines.js";
@@ -803,6 +804,25 @@ describe.skipIf(!enabled)("private chats per member (API, PostgreSQL)", () => {
     await expect(
       system.artifact.count({ where: { storageKey: `stored-${suffix}` } }),
     ).resolves.toBe(0);
+  });
+
+  it("refuses an upload checked against a private chat once the bot has turned shared", async () => {
+    await setMode(alice, "private");
+    const bobChat = await chatOf(bob);
+    await setMode(alice, "shared");
+    store.remove.mockClear();
+    await expect(
+      runAsTenant(actor(bob), () =>
+        createOwnedArtifact({ prisma: db, artifacts: store as never }, actor(bob), {
+          botId,
+          name: "after-check.txt",
+          mimeType: "text/plain",
+          contentBase64: "aGk=",
+          expectedThreadId: bobChat,
+        }),
+      ),
+    ).rejects.toBeInstanceOf(ChatMovedError);
+    expect(store.remove).toHaveBeenCalledWith(`stored-${suffix}`, expect.anything());
   });
 
   it("keeps a routine's runs from its creator's private chat out of others' history", async () => {

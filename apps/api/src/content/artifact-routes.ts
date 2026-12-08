@@ -121,6 +121,7 @@ export function mountArtifactHttpRoutes(
           name,
           mimeType,
           clientNonce,
+          expectedThreadId,
           bytes: request.body!,
           signal: request.signal,
         }),
