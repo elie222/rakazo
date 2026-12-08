@@ -225,6 +225,7 @@ export const TABLE_PLANS: Readonly<Record<string, TablePlan>> = {
   capability_install_spaces: {
     space: `${IN_SPACES} AND "installId" IN (${sharedItemIds("capability_installs")})`,
   },
+  mcp_oauth_clients: byUser,
   mcp_servers: SHARED_ITEM,
   mcp_server_spaces: {
     space: `${IN_SPACES} AND "serverId" IN (${sharedItemIds("mcp_servers")})`,

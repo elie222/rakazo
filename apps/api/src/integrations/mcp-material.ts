@@ -1,4 +1,4 @@
-import type { McpServerConfigInput } from "@rakazo/contracts";
+import type { McpOAuthClientCreateInput, McpServerConfigInput } from "@rakazo/contracts";
 
 type McpOAuthClient = {
   client_id: string;
@@ -27,6 +27,30 @@ export type McpSecretMaterial = {
   oauth?: Record<string, unknown>;
 };
 
+/** A saved client made from the server's own client keeps the secret the edit form never shows
+ * and the issuer it is bound to, on the rule `nextOAuthClient` applies: only for the same client at the same authorization server,
+ * keeping the server it is bound to. Pass no material when the save moves the endpoint. */
+export function withStoredInlineClient(
+  draft: McpOAuthClientCreateInput,
+  existing: McpSecretMaterial,
+): McpOAuthClientCreateInput {
+  const inline = existing.oauthClient;
+  if (inline?.client_id !== draft.clientId) return draft;
+  if (
+    draft.authorizationServer &&
+    new URL(draft.authorizationServer).href !== inline.authorization_server
+  )
+    return draft;
+  // A new secret replaces the stored one; the client is the same, so it keeps its issuer.
+  return {
+    ...draft,
+    clientSecret: draft.clientSecret || inline.client_secret,
+    scope: draft.scope ?? inline.scope,
+    authorizationParams: draft.authorizationParams ?? inline.authorization_params,
+    authorizationServer: draft.authorizationServer ?? inline.authorization_server,
+  };
+}
+
 /** Arguments a row still holds in plaintext from before they moved into its secret. */
 export function legacyMcpArgs(value: unknown): string[] {
   return Array.isArray(value)
@@ -48,9 +72,19 @@ export type McpMaterialUpdate =
 export function buildMcpUpdateMaterial(
   existing: McpSecretMaterial,
   config: McpServerConfigInput,
-  options: { clearOAuth?: boolean; endpointChanged?: boolean; commandChanged?: boolean } = {},
+  options: {
+    clearOAuth?: boolean;
+    endpointChanged?: boolean;
+    commandChanged?: boolean;
+    /** True when the server now uses a saved OAuth client ref, so any inline client is dropped. */
+    clearInlineOAuthClient?: boolean;
+  } = {},
 ): McpMaterialUpdate {
-  const input = "oauthClient" in config ? config.oauthClient : undefined;
+  const input = options.clearInlineOAuthClient
+    ? null
+    : "oauthClient" in config
+      ? config.oauthClient
+      : undefined;
   // On a move, a client typed again starts afresh and binds at the new endpoint's authorization
   // server. One left out stays only if it is bound to its own server: an unbound one would bind
   // to the new endpoint's server, which never issued it.
@@ -253,4 +287,36 @@ export function mcpUpdateMoves(
       update.material.oauthClient?.authorization_server !==
         material.oauthClient?.authorization_server)
   );
+}
+
+/**
+ * A server's stored material. A secret that cannot be read keeps its error, since an endpoint
+ * change must not go ahead without knowing what to drop; one that is not a JSON object is
+ * replaced only when new credentials are supplied, or dropped when the endpoint changes.
+ */
+export async function readMcpServerMaterial(
+  secrets: { load(ciphertext: string, id: string): Promise<string> },
+  secret: { id: string; ciphertext: string } | null,
+): Promise<{
+  existingMaterial: Record<string, unknown>;
+  malformedSecret: boolean;
+  loadFailure: unknown;
+}> {
+  if (!secret) return { existingMaterial: {}, malformedSecret: false, loadFailure: undefined };
+  let plaintext: string;
+  try {
+    plaintext = await secrets.load(secret.ciphertext, secret.id);
+  } catch (failure) {
+    return { existingMaterial: {}, malformedSecret: false, loadFailure: failure };
+  }
+  try {
+    const value = JSON.parse(plaintext);
+    if (value && typeof value === "object" && !Array.isArray(value))
+      return {
+        existingMaterial: value as Record<string, unknown>,
+        malformedSecret: false,
+        loadFailure: undefined,
+      };
+  } catch {}
+  return { existingMaterial: {}, malformedSecret: true, loadFailure: undefined };
 }

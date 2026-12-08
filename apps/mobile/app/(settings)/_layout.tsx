@@ -204,6 +204,13 @@ export default function SettingsLayout() {
           contentStyle: { backgroundColor: native.groupedPage },
         }}
       />
+      <Stack.Screen
+        name="mcp-oauth-clients"
+        options={{
+          ...glassHeaderOptions(t`Saved OAuth clients`),
+          contentStyle: { backgroundColor: native.groupedPage },
+        }}
+      />
       {/* Titled by the screen once the source loads. */}
       <Stack.Screen
         name="tool-source"

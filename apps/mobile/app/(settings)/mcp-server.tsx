@@ -6,6 +6,7 @@ import {
   mcpAdvancedInUse,
   mcpHeaderEditValid,
   mcpOAuthIssuerHint,
+  mcpSavedOAuthClientValid,
   remoteMcpServerChanged,
   remoteMcpServerEdit,
   remoteMcpServerUpdate,
@@ -28,6 +29,7 @@ import {
   SettingsRow,
   SettingsSwitch,
 } from "../../components/settings/settings-group";
+import { MenuPicker } from "../../components/ui/menu-picker";
 import { errorText } from "../../lib/api/user-error";
 import { mobileTokens } from "../../lib/appearance/appearance";
 
@@ -56,13 +58,20 @@ function McpServerScreen({ id }: { id: string }) {
   const serversRead = formRead(rpcQuery("mcp/servers/list"));
   const botsRead = formRead(rpcQuery("bots/list"));
   const assignmentsRead = formRead(rpcQuery("mcp/assignments/all"));
+  const oauthClientsRead = formRead(rpcQuery("mcp/oauthClients/list"));
   // A new read never replaces the draft, and a foreground read picks up a finished install.
   const servers = useScreenQuery(serversRead);
   const botsQuery = useScreenQuery(botsRead, { onForeground: false });
   const assignments = useScreenQuery(assignmentsRead, { onForeground: false });
+  const oauthClientsQuery = useScreenQuery(oauthClientsRead, { onForeground: false });
   const server = servers.data?.find((item) => item.id === id) ?? null;
+  // compat-shim(after v0.20.0): an API without saved OAuth clients fails this read; the screen works
+  // on without them.
+  const savedClientsSupported = Array.isArray(oauthClientsQuery.data);
+  const savedClients = oauthClientsQuery.data ?? [];
   // An older API leaves `manageable` out, and every server it lists is the member's own.
   const manageable = server?.manageable !== false;
+  const personal = Boolean(server && !server.organization);
   const bots = (botsQuery.data ?? []).filter((bot) => !bot.archivedAt);
   const savedAccess: McpServerAccess = {
     allBots: server?.allBots ?? false,
@@ -92,15 +101,25 @@ function McpServerScreen({ id }: { id: string }) {
     transport: "streamable_http",
     headerName: "",
     headerValue: "",
+    oauthClientRefId: null,
     oauthClientId: "",
     oauthClientSecret: "",
     oauthScope: "",
     oauthParams: "",
+    saveOAuthClient: false,
+    oauthClientName: "",
     verbatimResults: false,
     ...saved,
     access: savedAccess,
     ...edits,
   };
+  // A saved client picked here and then deleted elsewhere leaves the custom fields to fill in.
+  if (
+    edits.oauthClientRefId &&
+    savedClientsSupported &&
+    !savedClients.some((client) => client.id === edits.oauthClientRefId)
+  )
+    draft.oauthClientRefId = null;
   const remote = server ? server.transport !== "stdio" : false;
   const configChanged = Boolean(server && remote && remoteMcpServerChanged(server, draft));
   const accessChanged = !sameMcpServerAccess(draft.access, savedAccess);
@@ -116,7 +135,7 @@ function McpServerScreen({ id }: { id: string }) {
       else if (config) await send("mcp/servers/update", { id, config });
       else if (access) await send("mcp/servers/agents", { id, ...access });
     },
-    stale: [serversRead.queryKey, assignmentsRead.queryKey],
+    stale: [serversRead.queryKey, assignmentsRead.queryKey, oauthClientsRead.queryKey],
     onSaved: () => setEdits({}),
     onFailed: (failure) => announceToScreenReader(saveFailure(failure)),
   });
@@ -153,7 +172,8 @@ function McpServerScreen({ id }: { id: string }) {
     (!remote ||
       (Boolean(draft.endpoint.trim()) &&
         !!server &&
-        mcpHeaderEditValid(server.headerKeys, draft.headerName, draft.headerValue)));
+        mcpHeaderEditValid(server.headerKeys, draft.headerName, draft.headerValue) &&
+        (!personal || mcpSavedOAuthClientValid(draft))));
 
   useScreenHeader({
     title: server?.name ?? "",
@@ -396,51 +416,107 @@ function McpServerScreen({ id }: { id: string }) {
                     onPress={() => void openExternalUrl(issuerHint.helpUrl)}
                   />
                 ) : null}
-                <SettingsInputRow
-                  key="client-id"
-                  accessibilityLabel={t`OAuth client ID (optional)`}
-                  placeholder={t`OAuth client ID (optional)`}
-                  editable={!busy}
-                  autoCapitalize="none"
-                  autoCorrect={false}
-                  value={draft.oauthClientId}
-                  onChangeText={(oauthClientId) => edit({ oauthClientId })}
-                />
-                {draft.oauthClientId.trim() ? (
-                  <SettingsInputRow
-                    key="client-secret"
-                    accessibilityLabel={t`OAuth client secret (optional)`}
-                    placeholder={t`OAuth client secret (optional)`}
-                    editable={!busy}
-                    autoCapitalize="none"
-                    autoCorrect={false}
-                    secureTextEntry
-                    value={draft.oauthClientSecret}
-                    onChangeText={(oauthClientSecret) => edit({ oauthClientSecret })}
+                {personal && savedClients.length > 0 ? (
+                  <MenuPicker
+                    key="saved-client"
+                    label={t`Saved OAuth client`}
+                    disabled={busy}
+                    value={draft.oauthClientRefId ?? ""}
+                    choices={[
+                      { key: "", label: t`Custom` },
+                      ...savedClients.map((client) => ({ key: client.id, label: client.name })),
+                    ]}
+                    onChange={(key) =>
+                      edit({
+                        oauthClientRefId: key || null,
+                        saveOAuthClient: false,
+                        oauthClientName: "",
+                      })
+                    }
                   />
                 ) : null}
-                {draft.oauthClientId.trim() ? (
-                  <SettingsInputRow
-                    key="scope"
-                    accessibilityLabel={t`Scopes (optional)`}
-                    placeholder={t`Scopes (optional)`}
-                    editable={!busy}
-                    autoCapitalize="none"
-                    autoCorrect={false}
-                    value={draft.oauthScope}
-                    onChangeText={(oauthScope) => edit({ oauthScope })}
-                  />
-                ) : null}
-                {draft.oauthClientId.trim() ? (
-                  <SettingsInputRow
-                    key="params"
-                    accessibilityLabel={t`Authorization parameters (optional)`}
-                    placeholder={t`Authorization parameters (optional)`}
-                    editable={!busy}
-                    autoCapitalize="none"
-                    autoCorrect={false}
-                    value={draft.oauthParams}
-                    onChangeText={(oauthParams) => edit({ oauthParams })}
+                {draft.oauthClientRefId ? null : (
+                  <>
+                    <SettingsInputRow
+                      key="client-id"
+                      accessibilityLabel={t`OAuth client ID (optional)`}
+                      placeholder={t`OAuth client ID (optional)`}
+                      editable={!busy}
+                      autoCapitalize="none"
+                      autoCorrect={false}
+                      value={draft.oauthClientId}
+                      onChangeText={(oauthClientId) => edit({ oauthClientId })}
+                    />
+                    {draft.oauthClientId.trim() ? (
+                      <SettingsInputRow
+                        key="client-secret"
+                        accessibilityLabel={t`OAuth client secret (optional)`}
+                        placeholder={t`OAuth client secret (optional)`}
+                        editable={!busy}
+                        autoCapitalize="none"
+                        autoCorrect={false}
+                        secureTextEntry
+                        value={draft.oauthClientSecret}
+                        onChangeText={(oauthClientSecret) => edit({ oauthClientSecret })}
+                      />
+                    ) : null}
+                    {draft.oauthClientId.trim() ? (
+                      <SettingsInputRow
+                        key="scope"
+                        accessibilityLabel={t`Scopes (optional)`}
+                        placeholder={t`Scopes (optional)`}
+                        editable={!busy}
+                        autoCapitalize="none"
+                        autoCorrect={false}
+                        value={draft.oauthScope}
+                        onChangeText={(oauthScope) => edit({ oauthScope })}
+                      />
+                    ) : null}
+                    {draft.oauthClientId.trim() ? (
+                      <SettingsInputRow
+                        key="params"
+                        accessibilityLabel={t`Authorization parameters (optional)`}
+                        placeholder={t`Authorization parameters (optional)`}
+                        editable={!busy}
+                        autoCapitalize="none"
+                        autoCorrect={false}
+                        value={draft.oauthParams}
+                        onChangeText={(oauthParams) => edit({ oauthParams })}
+                      />
+                    ) : null}
+                    {personal && savedClientsSupported && draft.oauthClientId.trim() ? (
+                      <SettingsSwitch
+                        key="save-oauth-client"
+                        label={t`Save for other servers`}
+                        disabled={busy}
+                        value={draft.saveOAuthClient}
+                        onChange={(saveOAuthClient) => edit({ saveOAuthClient })}
+                      />
+                    ) : null}
+                    {personal &&
+                    savedClientsSupported &&
+                    draft.oauthClientId.trim() &&
+                    draft.saveOAuthClient ? (
+                      <SettingsInputRow
+                        key="oauth-client-name"
+                        accessibilityLabel={t`Credential name`}
+                        placeholder={t`Credential name`}
+                        editable={!busy}
+                        maxLength={120}
+                        value={draft.oauthClientName}
+                        onChangeText={(oauthClientName) => edit({ oauthClientName })}
+                      />
+                    ) : null}
+                  </>
+                )}
+                {personal && savedClients.length > 0 ? (
+                  <SettingsRow
+                    key="manage-saved-clients"
+                    title={t`Saved OAuth clients`}
+                    value={String(savedClients.length)}
+                    chevron="right"
+                    disabled={busy}
+                    onPress={() => router.push("/mcp-oauth-clients")}
                   />
                 ) : null}
               </SettingsGroup>
@@ -515,6 +591,7 @@ function McpServerScreen({ id }: { id: string }) {
             void servers.refetch();
             void botsQuery.refetch();
             void assignments.refetch();
+            void oauthClientsQuery.refetch();
           }}
           prominence="secondary"
         />

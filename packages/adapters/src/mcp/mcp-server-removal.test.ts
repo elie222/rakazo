@@ -25,7 +25,7 @@ function jsonContains(value: unknown, needle: unknown): boolean {
 }
 
 describe("removeMcpServerInTransaction", () => {
-  it("dismisses the server's cards, then deletes it and its credential", async () => {
+  it("dismisses the server's cards, then deletes it and the credential it holds when deleted", async () => {
     const blocks = [
       { kind: "mcp_approval", name: "A", serverId: "srv-a", status: "connected" },
       { kind: "mcp_approval", name: "Open", serverId: "srv-a", status: "pending" },
@@ -61,7 +61,7 @@ describe("removeMcpServerInTransaction", () => {
         ),
         update: vi.fn(),
       },
-      mcpServer: { delete: vi.fn() },
+      mcpServer: { delete: vi.fn(async () => ({ secretId: "sec-b" })) },
       secret: { deleteMany: vi.fn() },
     };
     const seqs = await removeMcpServerInTransaction(
@@ -84,9 +84,13 @@ describe("removeMcpServerInTransaction", () => {
         ],
       },
     });
-    expect(tx.mcpServer.delete).toHaveBeenCalledWith({ where: { id: "srv-a" } });
+    expect(tx.mcpServer.delete).toHaveBeenCalledWith({
+      where: { id: "srv-a" },
+      select: { secretId: true },
+    });
+    // A refresh replaced the credential read before the transaction, so the row's own goes.
     expect(tx.secret.deleteMany).toHaveBeenCalledWith({
-      where: expect.objectContaining({ id: "sec-a" }),
+      where: expect.objectContaining({ id: "sec-b" }),
     });
   });
 });

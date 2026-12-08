@@ -22,9 +22,20 @@ const mocks = vi.hoisted(() => ({
   update: vi.fn(),
   agents: vi.fn(),
 }));
+const oauthClientMocks = vi.hoisted(() => ({
+  list: vi.fn(),
+  create: vi.fn(),
+  update: vi.fn(),
+  remove: vi.fn(),
+}));
 const access = vi.hoisted(() => ({ all: vi.fn(), bots: vi.fn() }));
 const api = vi.hoisted(() => ({
-  mcp: { servers: mocks, assignments: { all: access.all }, oauth: { disconnect: vi.fn() } },
+  mcp: {
+    servers: mocks,
+    oauthClients: oauthClientMocks,
+    assignments: { all: access.all },
+    oauth: { disconnect: vi.fn() },
+  },
   bots: { list: access.bots },
   me: vi.fn(),
 }));
@@ -67,8 +78,9 @@ vi.mock("../../lib/copy-text", () => ({
   useCopyText: () => [false, vi.fn()] as const,
 }));
 vi.mock("@rakazo/ui-web", async () => {
-  const { cloneElement, createElement } = await import("react");
+  const { cloneElement, createContext, createElement, useContext } = await import("react");
   const container = ({ children }: { children: ReactNode }) => createElement("div", null, children);
+  const TabsChange = createContext<(value: string) => void>(() => {});
   return Object.fromEntries([
     ["BotAvatar", () => null],
     ...[
@@ -95,9 +107,7 @@ vi.mock("@rakazo/ui-web", async () => {
       "FieldTitle",
       "SectionHeading",
       "Spinner",
-      "Tabs",
       "TabsList",
-      "TabsTrigger",
       "Toggle",
     ].map((name) => [name, container]),
     [
@@ -113,6 +123,23 @@ vi.mock("@rakazo/ui-web", async () => {
         disabled: boolean;
         "aria-label"?: string;
       }) => createElement("button", { onClick, disabled, "aria-label": label }, children),
+    ],
+    [
+      "Tabs",
+      ({
+        children,
+        onValueChange,
+      }: {
+        children: ReactNode;
+        onValueChange: (value: string) => void;
+      }) => createElement(TabsChange.Provider, { value: onValueChange }, children),
+    ],
+    [
+      "TabsTrigger",
+      function TabsTrigger({ children, value }: { children: ReactNode; value: string }) {
+        const change = useContext(TabsChange);
+        return createElement("button", { onClick: () => change(value) }, children);
+      },
     ],
     [
       "DropdownMenuTrigger",
@@ -221,6 +248,10 @@ beforeEach(() => {
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   access.all.mockReset().mockResolvedValue([]);
   mocks.agents.mockReset();
+  oauthClientMocks.list.mockReset().mockResolvedValue([]);
+  oauthClientMocks.create.mockReset();
+  oauthClientMocks.update.mockReset();
+  oauthClientMocks.remove.mockReset();
   access.bots.mockReset().mockResolvedValue([]);
   organizations.current = { organizations: [], activeOrganizationId: null };
 });
@@ -1169,6 +1200,260 @@ it("shows the Redirect URI inside Advanced before a client ID is typed and links
     );
     const link = host.querySelector("a");
     expect(link?.textContent).toContain("Create Google OAuth client");
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
+it("picks a saved OAuth client on a personal server and hides inline client inputs", async () => {
+  const savedClient = {
+    id: "client-google-personal",
+    name: "Google (Personal)",
+    clientId: "cid-google.apps.example.test",
+    hasSecret: true,
+    authorizationServer: "https://accounts.example.test/",
+    serverCount: 1,
+    createdAt: "2026-11-01T00:00:00.000Z",
+    updatedAt: "2026-11-01T00:00:00.000Z",
+  };
+  const created = {
+    ...oauthServer("Calendar"),
+    oauthStatus: "none",
+    oauthClientId: savedClient.clientId,
+    oauthClientRefId: savedClient.id,
+    oauthClientName: savedClient.name,
+  } as McpServer;
+  oauthClientMocks.list.mockResolvedValue([savedClient]);
+  mocks.list.mockReset().mockResolvedValueOnce([]).mockResolvedValue([created]);
+  mocks.create.mockReset().mockResolvedValue(created);
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  const type = (selector: string, value: string) => {
+    const input = host.querySelector<HTMLInputElement>(selector)!;
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+  const button = (label: string) =>
+    Array.from(host.querySelectorAll("button")).find((item) => item.textContent === label);
+  try {
+    await act(async () => root.render(overlay()));
+    await vi.waitFor(() => expect(button("Advanced")).toBeDefined());
+    await act(async () => button("Advanced")?.click());
+    await vi.waitFor(() => expect(button("Google (Personal)")).toBeDefined());
+    // Friendly name is shown, never the raw saved client ID.
+    expect(host.textContent).not.toContain("client-google-personal");
+    expect(host.querySelector("#mcp-oauth-client-id")).not.toBeNull();
+
+    await act(async () => button("Google (Personal)")?.click());
+    expect(host.querySelector("#mcp-oauth-client-id")).toBeNull();
+    expect(host.querySelector("#mcp-oauth-client-secret")).toBeNull();
+
+    await act(async () => {
+      type("#mcp-name", "Calendar");
+      type("#mcp-endpoint", "https://calendar.example.test/mcp");
+    });
+    await act(async () => button("Add server")?.click());
+    await vi.waitFor(() =>
+      expect(mocks.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          name: "Calendar",
+          endpoint: "https://calendar.example.test/mcp",
+          oauthClientRefId: "client-google-personal",
+        }),
+      ),
+    );
+    expect(mocks.create.mock.calls[0]?.[0].oauthClient).toBeUndefined();
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
+it("saves a newly entered OAuth client for reuse and attaches it to the server", async () => {
+  const createdServer = { ...oauthServer("Gmail"), oauthStatus: "none" } as McpServer;
+  mocks.list.mockReset().mockResolvedValueOnce([]).mockResolvedValue([createdServer]);
+  mocks.create.mockReset().mockResolvedValue(createdServer);
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  const type = (selector: string, value: string) => {
+    const input = host.querySelector<HTMLInputElement>(selector)!;
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+  const button = (label: string) =>
+    Array.from(host.querySelectorAll("button")).find((item) => item.textContent === label);
+  try {
+    await act(async () => root.render(overlay()));
+    await vi.waitFor(() => expect(button("Advanced")).toBeDefined());
+    await act(async () => button("Advanced")?.click());
+    await act(async () => {
+      type("#mcp-name", "Gmail");
+      type("#mcp-endpoint", "https://gmail.example.test/mcp");
+      type("#mcp-oauth-client-id", "cid-work");
+      type("#mcp-oauth-client-secret", "secret-work");
+    });
+    const saveBox = host.querySelector<HTMLButtonElement>("#mcp-save-oauth-client");
+    expect(saveBox).not.toBeNull();
+    await act(async () => saveBox?.click());
+    expect(button("Add server")?.disabled).toBe(true);
+    await act(async () => type("#mcp-oauth-client-name", "Google (Work)"));
+    expect(button("Add server")?.disabled).toBe(false);
+    await act(async () => button("Add server")?.click());
+    // One save: the server creates the client and links it.
+    await vi.waitFor(() =>
+      expect(mocks.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          name: "Gmail",
+          newOAuthClient: {
+            name: "Google (Work)",
+            clientId: "cid-work",
+            clientSecret: "secret-work",
+          },
+        }),
+      ),
+    );
+    expect(mocks.create.mock.calls[0]?.[0].oauthClient).toBeUndefined();
+    expect(oauthClientMocks.create).not.toHaveBeenCalled();
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
+it("keeps a typed OAuth client on the server when an older API has no saved clients", async () => {
+  const createdServer = { ...oauthServer("Gmail"), oauthStatus: "none" } as McpServer;
+  mocks.list.mockReset().mockResolvedValueOnce([]).mockResolvedValue([createdServer]);
+  mocks.create.mockReset().mockResolvedValue(createdServer);
+  oauthClientMocks.list.mockReset().mockRejectedValue(new Error("Unknown procedure"));
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  const type = (selector: string, value: string) => {
+    const input = host.querySelector<HTMLInputElement>(selector)!;
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+  const button = (label: string) =>
+    Array.from(host.querySelectorAll("button")).find((item) => item.textContent === label);
+  try {
+    await act(async () => root.render(overlay()));
+    await vi.waitFor(() => expect(oauthClientMocks.list).toHaveBeenCalled());
+    await vi.waitFor(() => expect(button("Advanced")).toBeDefined());
+    expect(host.textContent).not.toContain("Could not load MCP servers");
+    await act(async () => button("Advanced")?.click());
+    await act(async () => {
+      type("#mcp-name", "Gmail");
+      type("#mcp-endpoint", "https://gmail.example.test/mcp");
+      type("#mcp-oauth-client-id", "cid-work");
+      type("#mcp-oauth-client-secret", "secret-work");
+    });
+    expect(host.querySelector("#mcp-save-oauth-client")).toBeNull();
+    await act(async () => button("Add server")?.click());
+    await vi.waitFor(() =>
+      expect(mocks.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          oauthClient: expect.objectContaining({
+            clientId: "cid-work",
+            clientSecret: "secret-work",
+          }),
+        }),
+      ),
+    );
+    expect(mocks.create.mock.calls[0]?.[0].newOAuthClient).toBeUndefined();
+    expect(host.textContent).not.toContain("Could not load MCP servers");
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
+it("drops a saved OAuth client it cannot confirm is bound when switching a server to stdio", async () => {
+  const linked = {
+    ...oauthServer("Gmail"),
+    slug: "gmail",
+    description: "",
+    envKeys: [],
+    fileKeys: [],
+    headerKeys: [],
+    oauthClientRefId: "client-unlisted",
+    oauthClientName: "Google",
+  } as unknown as McpServer;
+  mocks.list.mockReset().mockResolvedValue([linked]);
+  mocks.update.mockReset().mockResolvedValue(linked);
+  oauthClientMocks.list.mockReset().mockRejectedValue(new Error("Unavailable"));
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  const button = (label: string) =>
+    Array.from(host.querySelectorAll("button")).find((item) => item.textContent === label);
+  try {
+    await act(async () => root.render(overlay("Gmail")));
+    await vi.waitFor(() => expect(oauthClientMocks.list).toHaveBeenCalled());
+    await vi.waitFor(() => expect(button("STDIO")).toBeDefined());
+    await act(async () => button("STDIO")?.click());
+    await act(async () => {
+      const input = host.querySelector<HTMLInputElement>("#mcp-command")!;
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "npx");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => button("Save")?.click());
+    await vi.waitFor(() => expect(mocks.update).toHaveBeenCalledTimes(1));
+    expect(mocks.update.mock.calls[0]?.[0].config).toMatchObject({
+      transport: "stdio",
+      oauthClientRefId: null,
+    });
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
+it("manages saved OAuth clients: rename and delete with linked server count confirmation", async () => {
+  const savedClient = {
+    id: "client-1",
+    name: "Google (Personal)",
+    clientId: "cid-1",
+    hasSecret: true,
+    authorizationServer: "https://accounts.example.test/",
+    serverCount: 2,
+    createdAt: "2026-11-01T00:00:00.000Z",
+    updatedAt: "2026-11-01T00:00:00.000Z",
+  };
+  oauthClientMocks.list.mockResolvedValue([savedClient]);
+  oauthClientMocks.update.mockResolvedValue({ ...savedClient, name: "Google (Main)" });
+  oauthClientMocks.remove.mockResolvedValue({ ok: true });
+  mocks.list.mockReset().mockResolvedValue([oauthServer("Gmail")]);
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  const type = (selector: string, value: string) => {
+    const input = host.querySelector<HTMLInputElement>(selector)!;
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+  const button = (label: string) =>
+    Array.from(host.querySelectorAll("button")).find((item) => item.textContent === label);
+  try {
+    await act(async () => root.render(overlay()));
+    await vi.waitFor(() => expect(button("Saved OAuth clients")).toBeDefined());
+    await act(async () => button("Saved OAuth clients")?.click());
+    expect(host.textContent).toContain("Google (Personal)");
+
+    // Rename
+    await act(async () => button("Edit")?.click());
+    await act(async () => type("#saved-oauth-client-name", "Google (Main)"));
+    await act(async () => button("Save")?.click());
+    await vi.waitFor(() =>
+      expect(oauthClientMocks.update).toHaveBeenCalledWith({
+        id: "client-1",
+        name: "Google (Main)",
+      }),
+    );
+
+    // Delete with confirmation
+    await vi.waitFor(() => expect(button("Delete")).toBeDefined());
+    await act(async () => button("Delete")?.click());
+    expect(host.textContent).toContain("Delete Google (Personal)?");
+    const confirmButtons = Array.from(host.querySelectorAll("button")).filter(
+      (item) => item.textContent === "Delete",
+    );
+    await act(async () => confirmButtons.at(-1)?.click());
+    await vi.waitFor(() =>
+      expect(oauthClientMocks.remove).toHaveBeenCalledWith({ id: "client-1" }),
+    );
   } finally {
     await act(async () => root.unmount());
   }

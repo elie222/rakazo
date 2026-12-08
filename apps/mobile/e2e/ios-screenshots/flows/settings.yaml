@@ -104,6 +104,13 @@ name: Settings
 - waitForAnimationToEnd:
     timeout: 3000
 - takeScreenshot: 08-mcp-server
+- openLink: "rakazo:///mcp-oauth-clients"
+- extendedWaitUntil:
+    visible: "No saved OAuth clients.*"
+    timeout: 15000
+- waitForAnimationToEnd:
+    timeout: 3000
+- takeScreenshot: 08-mcp-oauth-clients
 - openLink: "rakazo:///integrations"
 - extendedWaitUntil:
     visible:

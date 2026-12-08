@@ -1,10 +1,12 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import type { Bot, McpServer, McpTransport } from "@rakazo/contracts";
+import type { Bot, McpOAuthClientSummary, McpServer, McpTransport } from "@rakazo/contracts";
 import {
   deriveMcpSlug,
   mcpHeaderEditValid,
   mcpOAuthClientInput,
   mcpOAuthIssuerHint,
+  mcpSavedOAuthClientToCreate,
+  mcpSavedOAuthClientValid,
   mcpServerHeaders,
 } from "@rakazo/core";
 import {
@@ -48,11 +50,14 @@ export type McpServerDraft = {
   secret: string;
   headerName: string;
   headerValue: string;
+  oauthClientRefId: string | null;
   oauthClientId: string;
   oauthClientSecret: string;
   oauthAuthorizationServer: string;
   oauthScope: string;
   oauthParams: string;
+  saveOAuthClient: boolean;
+  oauthClientName: string;
   advancedOpen: boolean;
   command: string;
   args: string;
@@ -89,11 +94,14 @@ export function emptyMcpServerDraft(transport: McpTransport): McpServerDraft {
     secret: "",
     headerName: "Authorization",
     headerValue: "",
+    oauthClientRefId: null,
     oauthClientId: "",
     oauthClientSecret: "",
     oauthAuthorizationServer: "",
     oauthScope: "",
     oauthParams: "",
+    saveOAuthClient: false,
+    oauthClientName: "",
     advancedOpen: false,
     command: "",
     args: "",
@@ -121,8 +129,11 @@ export function mcpServerDraftFor(
     command: server.command ?? "",
     verbatimResults: server.verbatimResults,
     headerName: server.headerKeys[0] ?? "Authorization",
-    oauthClientId: server.oauthClientId ?? "",
-    oauthAuthorizationServer: server.oauthAuthorizationServer ?? "",
+    oauthClientRefId: server.oauthClientRefId ?? null,
+    oauthClientId: server.oauthClientRefId ? "" : (server.oauthClientId ?? ""),
+    oauthAuthorizationServer: server.oauthClientRefId
+      ? ""
+      : (server.oauthAuthorizationServer ?? ""),
     envRows: rows.length > 0 ? rows : draft.envRows,
     advancedOpen: showOAuthClient,
   };
@@ -152,6 +163,17 @@ export function mcpServerConfig(draft: McpServerDraft, editing: McpServer | null
     name: draft.headerName,
     value: draft.headerValue,
   });
+  const nextRefId = draft.oauthClientRefId;
+  const personal = !draft.organization && !editing?.organization;
+  const newOAuthClient = personal
+    ? mcpSavedOAuthClientToCreate({
+        ...draft,
+        ...(draft.transport === "stdio"
+          ? { authorizationServer: draft.oauthAuthorizationServer }
+          : {}),
+      })
+    : undefined;
+  const refChanged = (nextRefId ?? null) !== (editing?.oauthClientRefId ?? null);
   const oauthEdit = {
     clientId: draft.oauthClientId,
     clientSecret: draft.oauthClientSecret,
@@ -175,10 +197,17 @@ export function mcpServerConfig(draft: McpServerDraft, editing: McpServer | null
         env: envEntries(false),
         files: envEntries(true),
         secret: draft.secret || undefined,
-        oauthClient: mcpOAuthClientInput({
-          ...oauthEdit,
-          authorizationServer: draft.oauthAuthorizationServer,
-        }),
+        ...(nextRefId
+          ? { oauthClientRefId: nextRefId }
+          : newOAuthClient
+            ? { newOAuthClient }
+            : {
+                oauthClient: mcpOAuthClientInput({
+                  ...oauthEdit,
+                  authorizationServer: draft.oauthAuthorizationServer,
+                }),
+                ...(refChanged ? { oauthClientRefId: null } : {}),
+              }),
         enabled: true,
         verbatimResults: draft.verbatimResults,
       }
@@ -189,7 +218,14 @@ export function mcpServerConfig(draft: McpServerDraft, editing: McpServer | null
         endpoint: draft.endpoint.trim(),
         headers,
         secret: draft.secret || undefined,
-        oauthClient: mcpOAuthClientInput(oauthEdit),
+        ...(nextRefId
+          ? { oauthClientRefId: nextRefId }
+          : newOAuthClient
+            ? { newOAuthClient }
+            : {
+                oauthClient: mcpOAuthClientInput(oauthEdit),
+                ...(refChanged ? { oauthClientRefId: null } : {}),
+              }),
         enabled: true,
         verbatimResults: draft.verbatimResults,
       };
@@ -205,6 +241,7 @@ export function McpServerForm({
   bots,
   assignmentsReady,
   organizationName,
+  savedClients,
   oauthClientIdInput,
   onBack,
   onSave,
@@ -220,6 +257,8 @@ export function McpServerForm({
   assignmentsReady: boolean;
   /** The organization a new server can be added for, when the member may do so. */
   organizationName: string | null;
+  /** Personal saved OAuth clients available for reuse, unset until the API lists them. */
+  savedClients?: McpOAuthClientSummary[];
   oauthClientIdInput: RefObject<HTMLInputElement | null>;
   onBack: () => void;
   onSave: () => void;
@@ -230,6 +269,15 @@ export function McpServerForm({
   const issuerHint = mcpOAuthIssuerHint(
     editing?.oauthAuthorizationServer ?? draft.oauthAuthorizationServer,
   );
+  // Only an API that lists saved clients keeps a new one; an older one drops it unsaved.
+  const personalClients = draft.organization || editing?.organization ? undefined : savedClients;
+  const canSaveClients = Boolean(personalClients);
+  const availableSavedClients =
+    draft.transport === "stdio"
+      ? (personalClients ?? []).filter(
+          (client) => Boolean(client.authorizationServer) || client.id === draft.oauthClientRefId,
+        )
+      : (personalClients ?? []);
 
   function update(patch: Partial<McpServerDraft>) {
     setDraft((current) => ({ ...current, ...patch }));
@@ -283,7 +331,15 @@ export function McpServerForm({
             <OptionSelect
               id="mcp-owner"
               value={draft.organization ? "organization" : "me"}
-              onValueChange={(owner) => update({ organization: owner === "organization" })}
+              onValueChange={(owner) => {
+                const org = owner === "organization";
+                update({
+                  organization: org,
+                  ...(org
+                    ? { oauthClientRefId: null, saveOAuthClient: false, oauthClientName: "" }
+                    : {}),
+                });
+              }}
               options={[
                 { value: "me", label: t`Just me` },
                 { value: "organization", label: organizationName },
@@ -293,7 +349,15 @@ export function McpServerForm({
         ) : null}
         <Tabs
           value={draft.transport}
-          onValueChange={(value) => update({ transport: value as McpTransport })}
+          onValueChange={(value) => {
+            const transport = value as McpTransport;
+            const selectedClient = draft.oauthClientRefId
+              ? savedClients?.find((client) => client.id === draft.oauthClientRefId)
+              : undefined;
+            // Unless the client is known to be bound, as stdio requires: the list may not have loaded.
+            const dropRef = transport === "stdio" && !selectedClient?.authorizationServer;
+            update({ transport, ...(dropRef ? { oauthClientRefId: null } : {}) });
+          }}
         >
           <TabsList className="w-full">
             <TabsTrigger value="streamable_http">HTTP</TabsTrigger>
@@ -459,7 +523,7 @@ export function McpServerForm({
                 >
                   <Trans>Add</Trans>
                 </Button>
-                {draft.oauthClientId.trim() ? (
+                {draft.oauthClientRefId || draft.oauthClientId.trim() ? (
                   <p className="text-label text-muted-foreground">
                     <Trans>Use {oauthEnvReference} for the access token.</Trans>
                   </p>
@@ -484,74 +548,133 @@ export function McpServerForm({
             )}
             <McpRedirectUriField id="mcp-oauth-redirect-uri" value={redirectUri} />
             <McpOAuthIssuerLink hint={issuerHint} />
-            <Field>
-              <FieldLabel htmlFor="mcp-oauth-client-id">
-                <Trans>OAuth client ID (optional)</Trans>
-              </FieldLabel>
-              <Input
-                ref={oauthClientIdInput}
-                id="mcp-oauth-client-id"
-                autoComplete="off"
-                value={draft.oauthClientId}
-                onChange={(e) => update({ oauthClientId: e.target.value })}
-              />
-            </Field>
-            <Field>
-              <FieldLabel htmlFor="mcp-oauth-client-secret">
-                <Trans>OAuth client secret (optional)</Trans>
-              </FieldLabel>
-              <Input
-                id="mcp-oauth-client-secret"
-                type="password"
-                autoComplete="new-password"
-                value={draft.oauthClientSecret}
-                onChange={(e) => update({ oauthClientSecret: e.target.value })}
-                placeholder={t`Stored encrypted`}
-              />
-            </Field>
-            {draft.oauthClientId.trim() ? (
-              <>
-                {draft.transport === "stdio" ? (
-                  <Field>
-                    <FieldLabel htmlFor="mcp-oauth-authorization-server">
-                      <Trans>Authorization server</Trans>
-                    </FieldLabel>
-                    <Input
-                      id="mcp-oauth-authorization-server"
-                      type="url"
-                      autoComplete="off"
-                      value={draft.oauthAuthorizationServer}
-                      onChange={(e) => update({ oauthAuthorizationServer: e.target.value })}
-                      placeholder="https://accounts.google.com"
-                    />
-                  </Field>
-                ) : null}
-                <Field>
-                  <FieldLabel htmlFor="mcp-oauth-scope">
-                    <Trans>Scopes (optional)</Trans>
-                  </FieldLabel>
-                  <Input
-                    id="mcp-oauth-scope"
-                    autoComplete="off"
-                    value={draft.oauthScope}
-                    onChange={(e) => update({ oauthScope: e.target.value })}
-                    placeholder="openid email"
-                  />
-                </Field>
-                <Field>
-                  <FieldLabel htmlFor="mcp-oauth-params">
-                    <Trans>Authorization parameters (optional)</Trans>
-                  </FieldLabel>
-                  <Input
-                    id="mcp-oauth-params"
-                    autoComplete="off"
-                    value={draft.oauthParams}
-                    onChange={(e) => update({ oauthParams: e.target.value })}
-                    placeholder="access_type=offline&prompt=consent"
-                  />
-                </Field>
-              </>
+            {availableSavedClients.length > 0 ? (
+              <Field>
+                <FieldLabel htmlFor="mcp-saved-oauth-client">
+                  <Trans>Saved OAuth client</Trans>
+                </FieldLabel>
+                <OptionSelect
+                  id="mcp-saved-oauth-client"
+                  value={draft.oauthClientRefId ?? ""}
+                  onValueChange={(value) =>
+                    update({
+                      oauthClientRefId: value || null,
+                      saveOAuthClient: false,
+                      oauthClientName: "",
+                    })
+                  }
+                  options={[
+                    { value: "", label: t`Custom` },
+                    ...availableSavedClients.map((client) => ({
+                      value: client.id,
+                      label: client.name,
+                    })),
+                  ]}
+                />
+              </Field>
             ) : null}
+            {draft.oauthClientRefId ? null : (
+              <>
+                <Field>
+                  <FieldLabel htmlFor="mcp-oauth-client-id">
+                    <Trans>OAuth client ID (optional)</Trans>
+                  </FieldLabel>
+                  <Input
+                    ref={oauthClientIdInput}
+                    id="mcp-oauth-client-id"
+                    autoComplete="off"
+                    value={draft.oauthClientId}
+                    onChange={(e) => update({ oauthClientId: e.target.value })}
+                  />
+                </Field>
+                <Field>
+                  <FieldLabel htmlFor="mcp-oauth-client-secret">
+                    <Trans>OAuth client secret (optional)</Trans>
+                  </FieldLabel>
+                  <Input
+                    id="mcp-oauth-client-secret"
+                    type="password"
+                    autoComplete="new-password"
+                    value={draft.oauthClientSecret}
+                    onChange={(e) => update({ oauthClientSecret: e.target.value })}
+                    placeholder={t`Stored encrypted`}
+                  />
+                </Field>
+                {draft.oauthClientId.trim() ? (
+                  <>
+                    {draft.transport === "stdio" ? (
+                      <Field>
+                        <FieldLabel htmlFor="mcp-oauth-authorization-server">
+                          <Trans>Authorization server</Trans>
+                        </FieldLabel>
+                        <Input
+                          id="mcp-oauth-authorization-server"
+                          type="url"
+                          autoComplete="off"
+                          value={draft.oauthAuthorizationServer}
+                          onChange={(e) => update({ oauthAuthorizationServer: e.target.value })}
+                          placeholder="https://accounts.google.com"
+                        />
+                      </Field>
+                    ) : null}
+                    <Field>
+                      <FieldLabel htmlFor="mcp-oauth-scope">
+                        <Trans>Scopes (optional)</Trans>
+                      </FieldLabel>
+                      <Input
+                        id="mcp-oauth-scope"
+                        autoComplete="off"
+                        value={draft.oauthScope}
+                        onChange={(e) => update({ oauthScope: e.target.value })}
+                        placeholder="openid email"
+                      />
+                    </Field>
+                    <Field>
+                      <FieldLabel htmlFor="mcp-oauth-params">
+                        <Trans>Authorization parameters (optional)</Trans>
+                      </FieldLabel>
+                      <Input
+                        id="mcp-oauth-params"
+                        autoComplete="off"
+                        value={draft.oauthParams}
+                        onChange={(e) => update({ oauthParams: e.target.value })}
+                        placeholder="access_type=offline&prompt=consent"
+                      />
+                    </Field>
+                    {canSaveClients ? (
+                      <>
+                        <Field orientation="horizontal">
+                          <Checkbox
+                            id="mcp-save-oauth-client"
+                            checked={draft.saveOAuthClient}
+                            onCheckedChange={(checked) =>
+                              update({ saveOAuthClient: checked === true })
+                            }
+                          />
+                          <FieldLabel htmlFor="mcp-save-oauth-client">
+                            <Trans>Save for other servers</Trans>
+                          </FieldLabel>
+                        </Field>
+                        {draft.saveOAuthClient ? (
+                          <Field>
+                            <FieldLabel htmlFor="mcp-oauth-client-name">
+                              <Trans>Credential name</Trans>
+                            </FieldLabel>
+                            <Input
+                              id="mcp-oauth-client-name"
+                              autoComplete="off"
+                              value={draft.oauthClientName}
+                              onChange={(e) => update({ oauthClientName: e.target.value })}
+                              placeholder="e.g. Google (Personal)"
+                            />
+                          </Field>
+                        ) : null}
+                      </>
+                    ) : null}
+                  </>
+                ) : null}
+              </>
+            )}
             <Field orientation="horizontal">
               <Checkbox
                 id="mcp-verbatim-results"
@@ -579,6 +702,7 @@ export function McpServerForm({
         disabled={
           saving ||
           (draft.transport === "stdio" && duplicateNames.size > 0) ||
+          (canSaveClients && !mcpSavedOAuthClientValid(draft)) ||
           (editing !== null &&
             !mcpHeaderEditValid(editing.headerKeys, draft.headerName, draft.headerValue))
         }

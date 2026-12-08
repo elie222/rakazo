@@ -43,7 +43,6 @@
   "apps/api/src/integrations/mcp-approval.ts:McpApprovalResolution",
   "apps/api/src/integrations/mcp-approval.ts:McpCardOfAnotherMemberError",
   "apps/api/src/integrations/mcp-approval.ts:ThreadSeq",
-  "apps/api/src/integrations/mcp-material.ts:McpMaterialUpdate",
   "apps/api/src/integrations/mcp-servers.ts:McpViewer",
   "apps/api/src/integrations/memory-provider-config.ts:MemoryProviderConfigDeps",
   "apps/api/src/integrations/plugin-installs.ts:PluginInstallDeps",
