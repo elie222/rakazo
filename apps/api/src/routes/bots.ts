@@ -80,7 +80,7 @@ import {
 } from "../bots/agent-import.js";
 import { deleteAgentSecret, listAgentSecrets, putAgentSecret } from "../bots/agent-secrets.js";
 import { validateBotModelUpdate } from "../bots/bot-model-update.js";
-import { loadBotForRemoval } from "../bots/bot-removal.js";
+import { loadBotForRemoval, memberComputersOnModeSwitch } from "../bots/bot-removal.js";
 import { createBotFromTemplate, listBotTemplates } from "../bots/bot-templates.js";
 import { botUpdateAccess } from "../bots/bot-update-access.js";
 import { botUpdateData, expectedModelFor, ownMuteWrite } from "../bots/bot-update-data.js";
@@ -519,6 +519,7 @@ export function botsRoutes(ctx: RouterContext) {
           expectedModel !== undefined;
         if (writesShared) {
           const updated = await commitBotUpdate({
+            onModeSwitch: memberComputersOnModeSwitch(deps, context.actor, input),
             actor: context.actor,
             prisma: deps.prisma,
             notify: (threadId, seq) => deps.events.notify(threadId, seq),

@@ -91,30 +91,27 @@ function BotProfileScreen() {
         />
       </View>
       <SettingsGroup>
-        {/* Off in private chats, so the profile shows no computer to open. */}
-        {bot?.conversationMode === "private" ? null : (
-          <SettingsRow
-            key="computer"
-            accessibilityRole="button"
-            chevron="right"
-            title={t`Computer`}
-            leading={
-              <NativeSymbol
-                ios="desktopcomputer"
-                android="desktop-outline"
-                color={tokens.mutedForeground}
-              />
-            }
-            value={
-              computer?.state === "running"
-                ? t`Running`
-                : computer?.state === "suspended"
-                  ? t`Asleep`
-                  : undefined
-            }
-            onPress={() => router.push({ pathname: "/computer", params: { botId, name } })}
-          />
-        )}
+        <SettingsRow
+          key="computer"
+          accessibilityRole="button"
+          chevron="right"
+          title={t`Computer`}
+          leading={
+            <NativeSymbol
+              ios="desktopcomputer"
+              android="desktop-outline"
+              color={tokens.mutedForeground}
+            />
+          }
+          value={
+            computer?.state === "running"
+              ? t`Running`
+              : computer?.state === "suspended"
+                ? t`Asleep`
+                : undefined
+          }
+          onPress={() => router.push({ pathname: "/computer", params: { botId, name } })}
+        />
         <SettingsRow
           key="routines"
           accessibilityRole="button"

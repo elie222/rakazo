@@ -1,15 +1,19 @@
 import type { Actor, ConversationMode } from "@rakazo/contracts";
 import { ClientError, WAITING_ON_USER_RUN_STATUSES, WORKING_RUN_STATUSES } from "@rakazo/core";
 import type { Prisma, PrismaClient } from "../database/client.js";
+import { runAsSystemInTransaction } from "../database/row-security.js";
 import { IsolationError } from "../database/scope.js";
 import { isSpaceOwner } from "../spaces/space-members.js";
 import { ChatMovedError } from "../threads/messages.js";
 
 type ThreadClient = Pick<PrismaClient, "thread">;
 
-export const PRIVATE_CHAT_COMPUTER_OFF = "The bot's shared computer is off in private chats.";
+export const PRIVATE_CHAT_COMPUTER_OFF = "This bot's computer is off in private chats.";
 
-/** A private bot's chats each belong to one member, so none of them hands the shared computer over. */
+/**
+ * A member's private chat works only on their own computer, never one others share: a computer on
+ * someone's own machine has no private copy, so it stays off there.
+ */
 export class PrivateChatComputerOffError extends ClientError {
   constructor() {
     super("BAD_REQUEST", PRIVATE_CHAT_COMPUTER_OFF);
@@ -47,6 +51,20 @@ export function memberVisibleWhere(userId: string) {
   return {
     OR: [{ memberUserId: null }, { memberUserId: userId }],
   } satisfies Prisma.ThreadWhereInput & Prisma.ArtifactWhereInput & Prisma.ScratchpadItemWhereInput;
+}
+
+/**
+ * Taught skills a member may see or a run may use: shared ones, and those this member taught on
+ * their own computer while the bot is private. Back in one shared chat, a private skill waits
+ * unseen. A null member (a shared or group run) sees no private skill.
+ */
+export function taughtSkillVisibleWhere(memberUserId: string | null): Prisma.TaughtSkillWhereInput {
+  return {
+    OR: [
+      { memberUserId: null },
+      ...(memberUserId ? [{ memberUserId, bot: { conversationMode: "private" } }] : []),
+    ],
+  };
 }
 
 /**
@@ -233,8 +251,14 @@ export async function assertBotIdleForModeSwitch(
       "CONFLICT",
       "Wait for the computer switch to finish before changing who sees this bot's chats.",
     );
-  const [teaching] = await tx.$queryRaw<Array<{ id: string }>>`
-    SELECT id FROM taught_skills WHERE "botId" = ${botId} AND status = 'recording' LIMIT 1`;
+  // Row security hides another member's lesson on their own computer, which the switch would delete.
+  const [teaching] = await runAsSystemInTransaction(
+    tx,
+    "find any lesson before a mode switch",
+    () =>
+      tx.$queryRaw<Array<{ id: string }>>`
+      SELECT id FROM taught_skills WHERE "botId" = ${botId} AND status = 'recording' LIMIT 1`,
+  );
   if (teaching)
     throw new ClientError("CONFLICT", "Stop teaching this bot before changing who sees its chats.");
   const [active] = await tx.$queryRaw<Array<{ count: number }>>`

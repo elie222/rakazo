@@ -664,7 +664,7 @@ function BotSettings() {
                     Alert.alert(
                       mode === "private" ? t`Make chats private?` : t`Make chats shared?`,
                       mode === "private"
-                        ? t`Its computer is off in private chats.`
+                        ? t`Each member gets their own chat and computer.`
                         : t`Private chats stay private.`,
                       [
                         { text: t`Cancel`, style: "cancel" },

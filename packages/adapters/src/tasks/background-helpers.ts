@@ -25,7 +25,7 @@ import {
   validateBotModelChange,
 } from "../models/model-selection.js";
 import type { RunContext } from "../runs/assembly/run-context.js";
-import { chatPageScope } from "../runs/assembly/run-context.js";
+import { chatResourceScope } from "../runs/assembly/run-context.js";
 import { runLeaseFor } from "../runs/assembly/run-messages.js";
 import type { ExecutorDeps } from "../runs/executor/executor-deps.js";
 import { fleetPrepareDeps } from "../runs/turn/run-model.js";
@@ -504,7 +504,7 @@ async function shownInParentChat(
     ? await tx.page.findMany({
         where: {
           id: { in: pageIds },
-          ...chatPageScope({ ...run, groupId, memberUserId }),
+          ...chatResourceScope({ ...run, groupId, memberUserId }),
         },
         select: { id: true },
       })
