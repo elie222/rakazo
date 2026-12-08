@@ -103,6 +103,55 @@ describe("stopped workspace files", () => {
     expect(api.state(computer.id)).toBe("archived");
   });
 
+  it("lists stopped workspace folders from the snapshot tree without waking the sandbox", async () => {
+    const resume = vi.spyOn(FakeBoatApi.prototype, "resume");
+    const getTree = vi.spyOn(FakeBoatApi.prototype, "getSnapshotTree");
+    const { api, computer, provider } = await boat();
+    await provider.writeFile(
+      computer,
+      { path: "notes.txt", content: new TextEncoder().encode("hello") },
+      context,
+    );
+    await provider.writeFile(
+      computer,
+      { path: "docs/plan.md", content: new TextEncoder().encode("# plan") },
+      context,
+    );
+    await provider.stop(computer, context);
+
+    expect(await provider.listStoppedFiles(computer, "", context)).toEqual([
+      { path: "docs", kind: "dir", size: 0 },
+      { path: "notes.txt", kind: "file", size: 5 },
+    ]);
+    expect(await provider.listStoppedFiles(computer, "docs", context)).toEqual([
+      { path: "docs/plan.md", kind: "file", size: 6 },
+    ]);
+    expect(resume).not.toHaveBeenCalled();
+    expect(api.state(computer.id)).toBe("archived");
+
+    // Falls back to live listing when the snapshot tree is truncated.
+    const realTree = await api.getSnapshotTree({ snapshotId: computer.id });
+    getTree.mockResolvedValueOnce({ ...realTree, truncated: true });
+    expect(await provider.listStoppedFiles(computer, "", context)).toBeUndefined();
+  });
+
+  it("uses Boat small machines for trial standard computers", async () => {
+    const create = vi.spyOn(FakeBoatApi.prototype, "create");
+    const { provider } = await boat();
+    create.mockClear();
+    const ref = await provider.provision(
+      { botId: "trial-bot", homePath: "/tmp/trial", size: "standard", trial: true },
+      context,
+    );
+    expect(create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        createSandboxRequest: expect.objectContaining({ type: "small" }),
+      }),
+      expect.anything(),
+    );
+    expect(ref.size).toBe("standard");
+  });
+
   it("falls back for an incomplete snapshot or a rejected snapshot request", async () => {
     const getLatest = vi.spyOn(FakeBoatApi.prototype, "getLatestSandboxSnapshot");
     const download = vi.spyOn(FakeBoatApi.prototype, "getSnapshotFileRaw");

@@ -1584,7 +1584,7 @@ describe("maximum active lifetime", () => {
       vi.stubEnv("COMPUTER_MAX_ACTIVE_UNBILLED_MS", "60000");
       const harness = idleHarness({
         billsWhileRunning: true,
-        runningSince: new Date(now - DEFAULT_COMPUTER_MAX_ACTIVE_MS + 60_000),
+        runningSince: new Date(now - 10 * 60_000),
         backgroundWorkProbeCode: 0,
       });
 
@@ -1598,6 +1598,19 @@ describe("maximum active lifetime", () => {
       harness.computer.runningSince = longAgo;
       await sleepComputerIfIdle(harness.deps, harness.computer.id);
       expect(harness.sandbox.stop).not.toHaveBeenCalled();
+    });
+
+    it("caps background-work-only holds on a billing provider at 30 minutes", async () => {
+      const harness = idleHarness({
+        billsWhileRunning: true,
+        runningSince: new Date(now - 31 * 60_000),
+        backgroundWorkProbeCode: 0,
+      });
+
+      await sleepComputerIfIdle(harness.deps, harness.computer.id);
+
+      expect(harness.sandbox.stop).toHaveBeenCalledOnce();
+      expect(backgroundProbes(harness)).toHaveLength(0);
     });
 
     it("never caps a native desktop computer", async () => {

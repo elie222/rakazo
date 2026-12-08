@@ -47,12 +47,22 @@ import { BrowserStillRunningError } from "./screens/computer-screens.js";
 
 export const DEFAULT_SANDBOX_IDLE_MS = 10 * 60 * 1000;
 /**
+ * Routine-triggered wakes have no human in chat about to send a follow-up, so suspend them
+ * shortly after the routine finishes instead of waiting the full interactive idle timeout.
+ */
+const DEFAULT_ROUTINE_SANDBOX_IDLE_MS = 60 * 1000;
+/**
  * Default uptime cap for providers that bill while running. Background work and viewers
  * do not extend it; executing runs, active user control leases, and a working coding agent
  * defer suspension.
  * COMPUTER_MAX_ACTIVE_MS configures the limit; 0 disables it.
  */
 export const DEFAULT_COMPUTER_MAX_ACTIVE_MS = 2 * 60 * 60 * 1000;
+/**
+ * Background shell commands hold a billed computer awake without an active run or user viewer
+ * for at most this long. COMPUTER_BACKGROUND_WORK_MAX_ACTIVE_MS configures it; 0 disables it.
+ */
+const DEFAULT_BACKGROUND_WORK_MAX_ACTIVE_MS = 30 * 60 * 1000;
 /**
  * How long a run waiting for takeover keeps a computer that does not bill while running awake
  * after asking, so the user can answer the push and finish a login, Duo, or CAPTCHA step on the
@@ -351,11 +361,34 @@ export function sandboxIdleMs(): number {
   return Number.isFinite(raw) && raw >= 30_000 ? raw : DEFAULT_SANDBOX_IDLE_MS;
 }
 
+function routineSandboxIdleMs(): number {
+  const idle = sandboxIdleMs();
+  const raw = Number(process.env.ROUTINE_SANDBOX_IDLE_MS ?? DEFAULT_ROUTINE_SANDBOX_IDLE_MS);
+  const routine = Number.isFinite(raw) && raw >= 30_000 ? raw : DEFAULT_ROUTINE_SANDBOX_IDLE_MS;
+  return Math.min(routine, idle);
+}
+
+export function routineSleepNotAfter(now = Date.now()): Date {
+  return new Date(now + routineSandboxIdleMs());
+}
+
 export function computerMaxActiveMs(): number {
   const raw = Number(process.env.COMPUTER_MAX_ACTIVE_MS?.trim() || DEFAULT_COMPUTER_MAX_ACTIVE_MS);
   return Number.isFinite(raw) && (raw === 0 || raw >= 60_000)
     ? raw
     : DEFAULT_COMPUTER_MAX_ACTIVE_MS;
+}
+
+function backgroundWorkMaxActiveMs(): number {
+  const maxActive = computerMaxActiveMs();
+  const configured = process.env.COMPUTER_BACKGROUND_WORK_MAX_ACTIVE_MS?.trim();
+  if (maxActive === 0 && !configured) return 0;
+  const raw = Number(configured || DEFAULT_BACKGROUND_WORK_MAX_ACTIVE_MS);
+  const limit =
+    Number.isFinite(raw) && (raw === 0 || raw >= 60_000)
+      ? raw
+      : DEFAULT_BACKGROUND_WORK_MAX_ACTIVE_MS;
+  return limit > 0 && maxActive > 0 ? Math.min(limit, maxActive) : limit;
 }
 
 /**
@@ -408,6 +441,17 @@ function activeLimitReached(
     sandbox.billsWhileRunning?.(ref) === true
       ? computerMaxActiveMs()
       : unbilledComputerMaxActiveMs();
+  return limit > 0 && runningSince != null && Date.now() - runningSince.getTime() >= limit;
+}
+
+function backgroundWorkLimitReached(
+  sandbox: SandboxProvider,
+  ref: ComputerRef,
+  runningSince: Date | null | undefined,
+): boolean {
+  if (sandboxKindCapabilities(ref.kind).runsOnUserMachine) return false;
+  if (sandbox.billsWhileRunning?.(ref) !== true) return false;
+  const limit = backgroundWorkMaxActiveMs();
   return limit > 0 && runningSince != null && Date.now() - runningSince.getTime() >= limit;
 }
 
@@ -492,9 +536,11 @@ export async function sleepComputerIfIdle(
     const run = await findComputerHoldingRun(deps.prisma, holder, activeControl && !limitReached);
     if (run) return run.status === "waiting_takeover" ? "takeover" : "computer_run";
   };
+  const backgroundWorkLimited =
+    limitReached || backgroundWorkLimitReached(deps.sandbox, ref, computer.runningSince);
   const backgroundHold = async (): Promise<SleepHold | undefined> => {
     if (allowanceUsed) return;
-    if (!limitReached) {
+    if (!backgroundWorkLimited) {
       const work = await inspectBackgroundWork(deps.sandbox, ref, ctx, computerId);
       if (work !== "idle") return work === "active" ? "background_work" : "background_work_unknown";
     }
