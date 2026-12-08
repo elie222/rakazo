@@ -74,6 +74,27 @@ function errors(errorSchema: string) {
   };
 }
 
+/** Management failures speak about roles, resources and deletions, not bots and tasks. */
+function managementErrors() {
+  const failure = (description: string) => ({ description, content: json("ApiError") });
+  return {
+    "400": failure("Invalid request"),
+    "401": failure("Missing or invalid API key"),
+    "403": failure("The person's role does not allow this action, or the Space is paused"),
+    "404": failure("No such organization, Space or bot for this key"),
+    "409": failure("A deletion or another change is in progress"),
+    "429": {
+      ...failure("Too many requests for this key"),
+      headers: {
+        "Retry-After": {
+          description: "Seconds to wait before retrying",
+          schema: { type: "integer" },
+        },
+      },
+    },
+  };
+}
+
 const idParam = {
   name: "id",
   in: "path",
@@ -195,7 +216,7 @@ const PUBLIC_API_PATHS = {
       summary: "List the organizations this key's person belongs to",
       responses: {
         "200": { description: "The organizations", content: jsonList("Organization") },
-        ...errors("ApiError"),
+        ...managementErrors(),
       },
     },
     post: {
@@ -203,7 +224,7 @@ const PUBLIC_API_PATHS = {
       requestBody: { required: true, content: json("NameInput") },
       responses: {
         "201": { description: "The organization", content: json("Organization") },
-        ...errors("ApiError"),
+        ...managementErrors(),
       },
     },
   },
@@ -213,7 +234,7 @@ const PUBLIC_API_PATHS = {
       parameters: [idParam],
       responses: {
         "200": { description: "The organization", content: json("Organization") },
-        ...errors("ApiError"),
+        ...managementErrors(),
       },
     },
     patch: {
@@ -222,7 +243,7 @@ const PUBLIC_API_PATHS = {
       requestBody: { required: true, content: json("NameInput") },
       responses: {
         "200": { description: "The renamed organization", content: json("NameResult") },
-        ...errors("ApiError"),
+        ...managementErrors(),
       },
     },
     delete: {
@@ -230,7 +251,7 @@ const PUBLIC_API_PATHS = {
       parameters: [idParam],
       responses: {
         "200": { description: "The organization is gone", content: json("Ok") },
-        ...errors("ApiError"),
+        ...managementErrors(),
       },
     },
   },
@@ -240,7 +261,7 @@ const PUBLIC_API_PATHS = {
       parameters: [idParam],
       responses: {
         "200": { description: "The Spaces", content: jsonList("Space") },
-        ...errors("ApiError"),
+        ...managementErrors(),
       },
     },
     post: {
@@ -249,7 +270,7 @@ const PUBLIC_API_PATHS = {
       requestBody: { required: true, content: json("NameInput") },
       responses: {
         "201": { description: "The Space", content: json("Space") },
-        ...errors("ApiError"),
+        ...managementErrors(),
       },
     },
   },
@@ -259,7 +280,7 @@ const PUBLIC_API_PATHS = {
       parameters: [idParam],
       responses: {
         "200": { description: "The Space", content: json("Space") },
-        ...errors("ApiError"),
+        ...managementErrors(),
       },
     },
     patch: {
@@ -268,7 +289,7 @@ const PUBLIC_API_PATHS = {
       requestBody: { required: true, content: json("NameInput") },
       responses: {
         "200": { description: "The renamed Space", content: json("NameResult") },
-        ...errors("ApiError"),
+        ...managementErrors(),
       },
     },
     delete: {
@@ -276,7 +297,7 @@ const PUBLIC_API_PATHS = {
       parameters: [idParam],
       responses: {
         "200": { description: "The Space is gone", content: json("Ok") },
-        ...errors("ApiError"),
+        ...managementErrors(),
       },
     },
   },
@@ -286,7 +307,7 @@ const PUBLIC_API_PATHS = {
       parameters: [idParam],
       responses: {
         "200": { description: "The bots", content: jsonList("Bot") },
-        ...errors("ApiError"),
+        ...managementErrors(),
       },
     },
     post: {
@@ -295,7 +316,7 @@ const PUBLIC_API_PATHS = {
       requestBody: { required: true, content: json("CreateBotInput") },
       responses: {
         "201": { description: "The bot", content: json("Bot") },
-        ...errors("ApiError"),
+        ...managementErrors(),
       },
     },
   },
@@ -305,7 +326,7 @@ const PUBLIC_API_PATHS = {
       parameters: [idParam, botIdParam],
       responses: {
         "200": { description: "The bot", content: json("Bot") },
-        ...errors("ApiError"),
+        ...managementErrors(),
       },
     },
     patch: {
@@ -316,7 +337,7 @@ const PUBLIC_API_PATHS = {
       requestBody: { required: true, content: json("UpdateBotInput") },
       responses: {
         "200": { description: "The bot", content: json("Bot") },
-        ...errors("ApiError"),
+        ...managementErrors(),
       },
     },
     delete: {
@@ -324,7 +345,7 @@ const PUBLIC_API_PATHS = {
       parameters: [idParam, botIdParam],
       responses: {
         "200": { description: "The bot is gone", content: json("Ok") },
-        ...errors("ApiError"),
+        ...managementErrors(),
       },
     },
   },

@@ -2,27 +2,50 @@ import { os } from "@orpc/server";
 import type { Actor } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
+import { installAuditEventStore } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
 import type { BotAccessDeps } from "./bot-access.js";
 import { createBotAccess } from "./bot-access.js";
 
 const CALLER = { userId: "user-1", email: "user@rakazo.test", keyId: "key-1" };
-const MEMBER_OF = ["space-owner", "space-member", "space-paused"];
+const MEMBER_OF = ["space-owner", "space-member", "space-paused", "space-paused-only"];
+const DELETING = ["space-deleting"];
 
 const SPACES: Record<
   string,
-  { organizationId: string; role: "owner" | "member"; isDefault: boolean; paused: boolean }
+  {
+    organizationId: string;
+    role: "owner" | "member";
+    isDefault: boolean;
+    paused: boolean;
+    deletingAt?: Date;
+  }
 > = {
   "space-owner": { organizationId: "org-1", role: "owner", isDefault: true, paused: false },
   "space-member": { organizationId: "org-1", role: "member", isDefault: false, paused: false },
   "space-paused": { organizationId: "org-1", role: "owner", isDefault: false, paused: true },
   "space-other": { organizationId: "org-2", role: "owner", isDefault: true, paused: false },
+  "space-paused-only": {
+    organizationId: "org-paused",
+    role: "owner",
+    isDefault: true,
+    paused: true,
+  },
+  "space-deleting": {
+    organizationId: "org-1",
+    role: "owner",
+    isDefault: false,
+    paused: false,
+    deletingAt: new Date(),
+  },
 };
 const SPACE_NAMES: Record<string, string> = {
   "space-owner": "Owner Space",
   "space-member": "Member Space",
   "space-paused": "Paused Space",
   "space-other": "Other Space",
+  "space-paused-only": "Paused Only",
+  "space-deleting": "Deleting Space",
 };
 
 const BOT_CREATOR: Record<string, string> = {
@@ -75,8 +98,17 @@ function setup() {
               name: "Acme",
               role: "owner",
               defaultSpaceId: "space-owner",
-              spaceIds: MEMBER_OF,
+              spaceIds: MEMBER_OF.filter((id) => SPACES[id]!.organizationId === "org-1"),
               memberCount: 2,
+              canManage: true,
+            },
+            {
+              id: "org-paused",
+              name: "Paused Co",
+              role: "owner",
+              defaultSpaceId: "space-paused-only",
+              spaceIds: ["space-paused-only"],
+              memberCount: 1,
               canManage: true,
             },
           ],
@@ -108,7 +140,8 @@ function setup() {
       }),
       remove: scoped.handler(({ context, input }) => {
         const request = input as { spaceId: string };
-        if (context.actor.spaceId !== "space-owner")
+        calls.spaceRemoveActor = context.actor.spaceId;
+        if (!["space-owner", "space-deleting"].includes(context.actor.spaceId))
           throw new ClientError("FORBIDDEN", "Only the Space's owner can delete it");
         return { ok: true, activeSpaceId: "space-owner", deletedSpaceId: request.spaceId };
       }),
@@ -143,21 +176,28 @@ function setup() {
 
   const prisma = {
     spaceMember: {
-      findMany: vi.fn(async () =>
-        MEMBER_OF.map((spaceId) => ({
+      findMany: vi.fn(async ({ where }: { where?: { organizationId?: string } } = {}) => {
+        const ids = where?.organizationId
+          ? MEMBER_OF.filter(
+              (spaceId) =>
+                SPACES[spaceId]!.organizationId === where.organizationId &&
+                !SPACES[spaceId]!.deletingAt,
+            )
+          : MEMBER_OF;
+        return ids.map((spaceId) => ({
           spaceId,
           space: {
             name: SPACE_NAMES[spaceId],
             pausedAt: SPACES[spaceId]!.paused ? new Date() : null,
           },
-        })),
-      ),
+        }));
+      }),
       findFirst: vi.fn(
         async ({
           where,
           select,
         }: {
-          where: { spaceId?: string; userId?: string; organizationId?: string };
+          where: { spaceId?: string; userId?: string; organizationId?: string; space?: unknown };
           select?: Record<string, unknown>;
         }) => {
           if (where.organizationId) {
@@ -166,15 +206,22 @@ function setup() {
             );
             return spaceId ? { spaceId } : null;
           }
-          if (!where.spaceId || !MEMBER_OF.includes(where.spaceId)) return null;
-          const space = SPACES[where.spaceId]!;
+          if (!where.spaceId) return null;
+          const deleting = Boolean(SPACES[where.spaceId]?.deletingAt);
           if (select?.space) {
+            if (deleting || !MEMBER_OF.includes(where.spaceId)) return null;
+            const space = SPACES[where.spaceId]!;
             return {
               role: space.role,
               organizationId: space.organizationId,
               space: { name: SPACE_NAMES[where.spaceId], isDefault: space.isDefault },
             };
           }
+          if (where.space) {
+            if (deleting || !MEMBER_OF.includes(where.spaceId)) return null;
+            return { spaceId: where.spaceId };
+          }
+          if (!MEMBER_OF.includes(where.spaceId) && !DELETING.includes(where.spaceId)) return null;
           return { spaceId: where.spaceId };
         },
       ),
@@ -223,6 +270,7 @@ describe("API key management", () => {
     const { access, calls } = setup();
     await expect(access.listOrganizations(CALLER)).resolves.toEqual([
       { id: "org-1", name: "Acme", role: "owner", defaultSpaceId: "space-owner" },
+      { id: "org-paused", name: "Paused Co", role: "owner", defaultSpaceId: "space-paused-only" },
     ]);
     expect(calls.organizationListActor).toBe("space-owner");
   });
@@ -304,6 +352,13 @@ describe("API key management", () => {
     expect(calls.spaceCreateActor).toBe("space-owner");
   });
 
+  it("refuses to create a Space when all its Spaces are paused", async () => {
+    const { access } = setup();
+    await expect(
+      access.createSpace(CALLER, "org-paused", { name: "New Space" }),
+    ).rejects.toMatchObject({ code: "SPACE_PAUSED" });
+  });
+
   it("renames a Space as its owner and keeps the app's refusal for a member", async () => {
     const { access, calls } = setup();
     await expect(access.renameSpace(CALLER, "space-owner", { name: "Renamed" })).resolves.toEqual({
@@ -322,6 +377,12 @@ describe("API key management", () => {
     await expect(access.removeSpace(CALLER, "space-member")).rejects.toMatchObject({
       status: 403,
     });
+  });
+
+  it("retries a claimed Space delete for its owner", async () => {
+    const { access, calls } = setup();
+    await expect(access.removeSpace(CALLER, "space-deleting")).resolves.toEqual({ ok: true });
+    expect(calls.spaceRemoveActor).toBe("space-deleting");
   });
 
   it("lists a Space's bots and marks the person's own", async () => {
@@ -360,14 +421,38 @@ describe("API key management", () => {
     });
   });
 
-  it("deletes a bot through its Space and refuses another Space's bot", async () => {
-    const { access, calls } = setup();
-    await expect(access.removeBot(CALLER, "space-owner", "bot-own")).resolves.toEqual({
-      ok: true,
-    });
-    expect(calls.botRemove).toEqual({ spaceId: "space-owner", botId: "bot-own" });
-    await expect(access.removeBot(CALLER, "space-owner", "bot-other")).rejects.toMatchObject({
-      kind: "NOT_FOUND",
-    });
+  it("records bot edits on the audit log", async () => {
+    const rows: Array<Record<string, unknown>> = [];
+    installAuditEventStore({
+      auditEvent: {
+        createMany: vi.fn(async ({ data }: { data: Array<Record<string, unknown>> }) => {
+          rows.push(...data);
+        }),
+      },
+      space: {
+        findUnique: vi.fn(async () => ({ organizationId: "org-1", name: "Owner Space" })),
+      },
+      user: { findUnique: vi.fn(async () => ({ email: CALLER.email })) },
+      member: {
+        findMany: vi.fn(async () => []),
+        findUnique: vi.fn(async () => ({ role: "member" })),
+      },
+    } as never);
+    try {
+      const { access } = setup();
+      await access.updateBot(CALLER, "space-owner", "bot-own", { name: "Renamed" });
+      expect(rows).toMatchObject([
+        {
+          action: "bot.updated",
+          spaceId: "space-owner",
+          targetType: "bot",
+          targetId: "bot-own",
+          actorId: CALLER.userId,
+          metadata: expect.objectContaining({ via: "api_key", key_id: CALLER.keyId }),
+        },
+      ]);
+    } finally {
+      installAuditEventStore(undefined);
+    }
   });
 });

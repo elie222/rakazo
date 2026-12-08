@@ -41,6 +41,13 @@ describe("publicApiOpenApi", () => {
       type: "object",
       properties: expect.objectContaining({ name: expect.anything(), color: expect.anything() }),
     });
+    expect(document.paths["/organizations"].get.responses["403"].description).toContain("role");
+    expect(document.paths["/organizations"].get.responses["404"].description).toContain(
+      "organization",
+    );
+    expect(document.paths["/spaces/{id}"].delete.responses["409"].description).toContain(
+      "deletion",
+    );
     expect(JSON.stringify(document)).not.toContain('"$schema"');
     expect(document.info.description).toContain("Each key may make 60 requests a minute.");
   });
