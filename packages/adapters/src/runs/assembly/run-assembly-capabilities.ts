@@ -691,7 +691,7 @@ export async function selectRunTools(
     media: RunMediaSources;
   },
 ) {
-  const { contextStrategy, paidServices } = services;
+  const { contextStrategy, paidServices, credentialProxy } = services;
   const { deps, run, runId } = hold;
   const { checkpointLoadError, turnCheckpoint } = parts.saved;
   const {
@@ -792,6 +792,7 @@ export async function selectRunTools(
       mediaImagesEnabled: Boolean(deps.artifacts && parts.media.image),
       mediaVideoEnabled: Boolean(deps.artifacts && parts.media.video),
       paidServicesEnabled: Boolean(paidServices),
+      credentialProxy: credentialProxy?.displayName,
       cloudAgentEnabled: Boolean(cloudAgent),
       cloudAgentCleanupEnabled,
       paymentWalletEnabled,

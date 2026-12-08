@@ -10,6 +10,10 @@ import {
   isOwnerStartedRun,
 } from "@rakazo/core";
 import { selectCloudAgentTools } from "../../cloud-agents/cloud-agent-tools-select.js";
+import {
+  CONNECT_CREDENTIAL_PROXY,
+  connectCredentialProxyTool,
+} from "../../credential-proxy/credential-proxy.tool-definition.js";
 import { PHONE_APP_USAGE_TOOL } from "../../devices/tools/phone-app-usage.tool-definition.js";
 import { READ_MEETING_TRANSCRIPT } from "../../meetings/meeting-chat.tool-definition.js";
 import { selectMemoryTools } from "../../memory/memory-tools.js";
@@ -193,6 +197,8 @@ export function selectBuiltinToolsForRun(options: {
   mediaVideoEnabled?: boolean;
   /** The deployment configured paid data services. */
   paidServicesEnabled?: boolean;
+  /** The name of the deployment's credential proxy, when it has one. */
+  credentialProxy?: string;
   messagingChannelRun: boolean;
   /** Hanging up is only offered to a turn the caller spoke on a live call. */
   voiceCall?: boolean;
@@ -228,13 +234,11 @@ export function selectBuiltinToolsForRun(options: {
     Boolean(options.followUpFromUser),
     options.messagingChannelRun,
   );
+  // The owner's own chat, outside any group or chat app: only the owner reads what the bot writes.
+  const ownChatRun = ownerStartedRun && !options.groupId && !options.messagingChannelRun;
   // Claiming is offered only in the owner's own chat, so once the bot claims an address there it
   // can read the mail that follows, such as a sign-up code, in the same run.
-  const emailClaimOffered =
-    Boolean(options.emailClaimable) &&
-    ownerStartedRun &&
-    !options.groupId &&
-    !options.messagingChannelRun;
+  const emailClaimOffered = Boolean(options.emailClaimable) && ownChatRun;
   const emailMailbox = Boolean(options.emailInbox) || emailClaimOffered;
   const screenshotAllowed =
     options.computerScreenshotAllowed &&
@@ -244,6 +248,9 @@ export function selectBuiltinToolsForRun(options: {
   const builtins = builtinAgentTools.map((tool) => {
     if (tool.name === "search_history" && !options.historyMyChats) return searchHistoryThisChat;
     if (tool.name === "attach_file" && screenshotAllowed) return attachFileWithScreenshot;
+    if (tool.name === CONNECT_CREDENTIAL_PROXY && options.credentialProxy) {
+      return connectCredentialProxyTool(options.credentialProxy);
+    }
     return tool;
   });
   const offered = selectCloudAgentTools(
@@ -280,6 +287,10 @@ export function selectBuiltinToolsForRun(options: {
       (options.mediaImagesEnabled || tool.name !== "generate_image") &&
       (options.mediaVideoEnabled || tool.name !== "generate_video") &&
       (options.paidServicesEnabled || tool.name !== "service_call") &&
+      // Whoever approves the sign-up picks where this bot's calls go, so only the owner sees its
+      // code, in a chat they are in: a routine's narration is not shown while it waits.
+      ((Boolean(options.credentialProxy) && ownChatRun && options.trigger !== "routine") ||
+        tool.name !== CONNECT_CREDENTIAL_PROXY) &&
       // Alone in its Space a bot has nobody to message. A bot it creates gets its first task
       // from spawn_bot, and its reply starts a run that offers message_bot.
       (options.hasTeammates !== false || tool.name !== "message_bot") &&
