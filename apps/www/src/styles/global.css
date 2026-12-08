@@ -480,12 +480,12 @@ html[data-platform="web"] [data-show]:not([data-show~="web"]) {
 }
 
 .hero__platforms:focus-visible {
-  outline: 2px solid var(--blue-line);
+  outline: 2px solid var(--blue);
   outline-offset: 3px;
 }
 
 .hero__platforms-label {
-  color: var(--muted);
+  color: var(--muted-2);
   font-weight: 400;
 }
 
@@ -529,7 +529,8 @@ html[data-platform="web"] [data-show]:not([data-show~="web"]) {
     padding: 7px 14px;
   }
 
-  .hero__platform-name {
+  .hero__platform-name,
+  .hero__platform-item--dup-icon {
     position: absolute;
     width: 1px;
     height: 1px;
@@ -538,7 +539,6 @@ html[data-platform="web"] [data-show]:not([data-show~="web"]) {
     white-space: nowrap;
   }
 
-  .hero__platform-item--dup-icon,
   .hero__platforms-dot,
   .hero__platforms-divider {
     display: none;
