@@ -12,6 +12,7 @@ import {
   BROWSER_EGRESS_BOTS_PATH,
   BrowserEgressActivation,
   BrowserEgressConsent,
+  BrowserEgressSettings,
   PAIRED_DEVICE_KIND,
   PAIRING_KEY_TAKEN,
   USER_DEVICE_CONNECT_PATH,
@@ -254,9 +255,13 @@ export function mountUserDeviceRoutes(app: Hono, deps: UserDeviceRouteDeps) {
         select: { name: true, browserEgress: true },
       }),
     );
-    return bot
-      ? c.json({ name: bot.name, revision: browserConsentRevision(bot.browserEgress) })
-      : c.json({ error: "Not Found" }, 404);
+    if (!bot) return c.json({ error: "Not Found" }, 404);
+    const setting = BrowserEgressSettings.safeParse(bot.browserEgress).data;
+    return c.json({
+      name: bot.name,
+      revision: browserConsentRevision(bot.browserEgress),
+      setting: setting?.deviceId === device.id ? setting : null,
+    });
   });
 
   app.post(`${BROWSER_EGRESS_BOTS_PATH}/:botId`, async (c) => {

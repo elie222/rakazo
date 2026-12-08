@@ -154,6 +154,26 @@ it("removes the installed route when approval changes before the run records it"
   );
 });
 
+it("refreshes the ticket when the paired computer's approved sites change during resume", async () => {
+  const currentSetting = {
+    ...setting,
+    revision: "dce9a7d9-001e-4fc9-bce5-b751e367917c",
+    hosts: ["other.example.com"],
+  };
+  const route = {
+    relay: "wss://app.example.test/egress",
+    ticket: "old-ticket",
+    hosts: setting.hosts,
+  };
+  const refreshed = { ...route, ticket: "refreshed-ticket", hosts: currentSetting.hosts };
+  const run = runWithRouting({ browserEgress: setting, currentSetting, route });
+  run.selectRoute.mockResolvedValueOnce(refreshed);
+  await run.prepare();
+  expect(run.selectRoute).toHaveBeenCalledTimes(2);
+  expect(run.configureBrowserEgress).toHaveBeenCalledWith(computer, refreshed, expect.anything());
+  expect(run.releaseScreen).not.toHaveBeenCalled();
+});
+
 it("reports a lost setup response without recording cloud fallback", async () => {
   const run = runWithRouting({
     browserEgress: setting,

@@ -44,7 +44,10 @@ export interface UserDeviceClientOptions {
   /** Whether this computer lets the server's bots run anything. Asked before every request. */
   authorize: () => Promise<boolean>;
   /** Sites separately confirmed in the native UI for this paired account. */
-  browserEgress?: (botId: string) => Promise<
+  browserEgress?: (
+    botId: string,
+    approvedHosts: readonly string[],
+  ) => Promise<
     | {
         hosts: ReadonlySet<string>;
         signal: AbortSignal;
@@ -68,12 +71,12 @@ export function startUserDeviceClient(options: UserDeviceClientOptions) {
   const runner = createHostComputerRunner({
     root: options.root,
     screen: options.screen,
-    async browserEgressStatus(botId) {
-      const grant = await options.browserEgress?.(botId);
+    async browserEgressStatus(botId, approvedHosts) {
+      const grant = await options.browserEgress?.(botId, approvedHosts);
       return grant && !grant.signal.aborted ? [...grant.hosts] : [];
     },
     async browserEgress(request, signal) {
-      const grant = await options.browserEgress?.(request.botId);
+      const grant = await options.browserEgress?.(request.botId, request.approvedHosts);
       if (!grant) throw new Error("Browser routing needs approval on your computer");
       const linked = AbortSignal.any([signal, grant.signal]);
       const tcp = await connectBrowserEgressDestination(request.host, grant.hosts, linked);

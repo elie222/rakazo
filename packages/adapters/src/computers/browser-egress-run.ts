@@ -1,6 +1,6 @@
 import type { BrowserEgressRoute } from "@rakazo/adapter-kit";
 import { BROWSER_EGRESS_BROWSER_PATH, BrowserEgressHosts } from "@rakazo/contracts";
-import { deadlineSignal } from "@rakazo/core";
+import { deadlineSignal, withAbort } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { runAsSystem } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
@@ -44,35 +44,43 @@ export function browserEgressRouteIssuer(
   return async ({ run, fence, setting: raw, signal }) => {
     const setting = browserEgressApproval(raw);
     if (!setting || !BROWSER_EGRESS_RUN_TRIGGERS.includes(run.trigger)) return undefined;
-    const eligible = await runAsSystem("check browser route ownership", () =>
-      prisma.bot.findFirst({
-        where: {
-          id: run.botId,
-          ...browserEgressBotScope(run.userId),
-          ...(run.trigger === "follow_up" && {
-            runs: {
-              some: { id: run.id, sourceMessage: { role: "user", authorUserId: run.userId } },
-            },
-          }),
-        },
-        select: { id: true },
-      }),
-    );
-    if (!eligible || !(await devices.connected(run.userId, setting.deviceId))) return undefined;
-
     const online = deadlineSignal(PREPARE_TIMEOUT_MS, signal);
-    try {
-      let approved: string[] | undefined;
+    const check = async () => {
+      const eligible = await runAsSystem("check browser route ownership", () =>
+        prisma.bot.findFirst({
+          where: {
+            id: run.botId,
+            ...browserEgressBotScope(run.userId),
+            ...(run.trigger === "follow_up" && {
+              runs: {
+                some: { id: run.id, sourceMessage: { role: "user", authorUserId: run.userId } },
+              },
+            }),
+          },
+          select: { id: true },
+        }),
+      );
+      online.throwIfAborted();
+      if (!eligible || !(await devices.connected(run.userId, setting.deviceId))) return false;
+      online.throwIfAborted();
       for await (const value of devices.request(
         run.userId,
-        { method: "browserEgressStatus", botId: run.botId, runId: run.id },
+        {
+          method: "browserEgressStatus",
+          botId: run.botId,
+          runId: run.id,
+          approvedHosts: setting.hosts,
+        },
         online,
         setting.deviceId,
       )) {
-        approved = BrowserEgressHosts.safeParse(value).data;
-        break;
+        const approved = BrowserEgressHosts.safeParse(value).data;
+        return !!approved && setting.hosts.every((host) => approved.includes(host));
       }
-      if (!approved || !setting.hosts.every((host) => approved.includes(host))) return undefined;
+      return false;
+    };
+    try {
+      if (!(await withAbort(check(), online))) return undefined;
     } catch {
       signal.throwIfAborted();
       getLogger().warn("browser_routing.preflight_failed", { stage: "desktop approval" });

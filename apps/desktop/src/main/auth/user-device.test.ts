@@ -213,9 +213,9 @@ describe("remote computer access", () => {
           url.endsWith("/api/devices/browser-egress/bots/bot-example") && init?.method === "POST",
       );
     const hosts = ["www.example.com"];
-    expect(await approval("bot-example")).toBeUndefined();
+    expect(await approval("bot-example", hosts)).toBeUndefined();
     expect(await access.setBrowserEgress(origin, "bot-example", hosts)).toBeNull();
-    expect(await approval("bot-example")).toBeUndefined();
+    expect(await approval("bot-example", hosts)).toBeUndefined();
     expect(activation()).toBeUndefined();
 
     confirmBrowserEgress.mockResolvedValue(true);
@@ -225,28 +225,28 @@ describe("remote computer access", () => {
       headers: { authorization: "Bearer device-token" },
       body: JSON.stringify({ hosts, expectedRevision: null }),
     });
-    const active = await approval("bot-example");
+    const active = await approval("bot-example", hosts);
     expect(active?.hosts).toEqual(new Set(hosts));
-    expect(await approval("another-bot")).toBeUndefined();
+    expect(await approval("another-bot", hosts)).toBeUndefined();
     confirmBrowserEgress.mockResolvedValueOnce(false);
-    const reading = approval("bot-example");
+    const reading = approval("bot-example", hosts);
     expect(await access.setBrowserEgress(origin, "another-bot", hosts)).toBeNull();
     expect(await reading).toBeDefined();
     await access.setAllowed(origin, false);
-    expect(await approval("bot-example")).toBeUndefined();
+    expect(await approval("bot-example", hosts)).toBeUndefined();
     const reenabling = access.setAllowed(origin, true);
-    expect(await approval("bot-example")).toBeUndefined();
+    expect(await approval("bot-example", hosts)).toBeUndefined();
     expect(await clients[0]!.authorize()).toBe(false);
     answer.resolve(false);
     await reenabling;
-    expect(await approval("bot-example")).toBeUndefined();
+    expect(await approval("bot-example", hosts)).toBeUndefined();
     expect(await readDeviceConsent(userData, origin)).toMatchObject({ consent: "declined" });
     await expect(access.setBrowserEgress(origin, "bot-example", hosts)).rejects.toThrow(
       "Allow bot access in Computers settings first.",
     );
     await access.setBrowserEgress(origin, "bot-example", null);
     expect(active?.signal.aborted).toBe(true);
-    expect(await approval("bot-example")).toBeUndefined();
+    expect(await approval("bot-example", hosts)).toBeUndefined();
   });
 
   it("does not activate a browser approval if the desktop disconnects during the local save", async () => {
@@ -296,14 +296,50 @@ describe("remote computer access", () => {
     const approval = clients[0]!.browserEgress!;
     const hosts = ["www.example.com"];
     await access.setBrowserEgress(origin, "bot-example", hosts);
-    const active = await approval("bot-example");
+    const active = await approval("bot-example", hosts);
     expect(active?.hosts).toEqual(new Set(hosts));
     status = 409;
     await expect(
       access.setBrowserEgress(origin, "bot-example", ["other.example.com"]),
     ).rejects.toThrow("Browser routing changed");
     expect(active?.signal.aborted).toBe(false);
-    expect((await approval("bot-example"))?.hosts).toEqual(new Set(hosts));
+    expect((await approval("bot-example", hosts))?.hosts).toEqual(new Set(hosts));
+  });
+
+  it("recovers an activated site list when the desktop loses the save response", async () => {
+    const deviceId = "device-example";
+    await savePairedDevice(
+      userData,
+      origin,
+      { token: "device-token", deviceId, userId: "user-example" },
+      cipher,
+    );
+    const hosts = ["www.example.com"];
+    let committed = false;
+    const { access } = setup({
+      confirmBrowserEgress: async () => true,
+      fetch: async (url, init) => {
+        if (!url.includes("/browser-egress/bots/")) return new Response(null, { status: 204 });
+        if (init.method === "POST") {
+          committed = true;
+          throw new Error("The response was lost");
+        }
+        return Response.json({
+          name: "Test bot",
+          revision: committed ? "24686078-c41e-4994-bdaa-5dd3721869bd" : null,
+          setting: committed ? { deviceId, hosts } : null,
+        });
+      },
+    });
+    await access.select(origin);
+    expect(await access.setBrowserEgress(origin, "bot-example", hosts)).toBe(deviceId);
+    access.close();
+
+    const restarted = setup();
+    await restarted.access.select(origin);
+    const approval = restarted.clients[0]!.browserEgress!;
+    expect((await approval("bot-example", hosts))?.hosts).toEqual(new Set(hosts));
+    expect(await approval("bot-example", ["other.example.com"])).toBeUndefined();
   });
 
   it("pairs with the window session on its own and connects without granting anything", async () => {

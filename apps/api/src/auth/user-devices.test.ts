@@ -224,7 +224,7 @@ it("requires a paired desktop to activate browser routing and rejects stale cons
   const path = `${BROWSER_EGRESS_BOTS_PATH}/bot-example`;
   const headers = { authorization: `Bearer ${token}` };
   const approval = await app.request(path, { headers });
-  expect(await approval.json()).toEqual({ name: "Test bot", revision: null });
+  expect(await approval.json()).toEqual({ name: "Test bot", revision: null, setting: null });
   const hosts = ["www.example.com"];
   const activate = (credential: Record<string, string>) =>
     app.request(path, {
@@ -235,6 +235,9 @@ it("requires a paired desktop to activate browser routing and rejects stale cons
   expect((await activate({ "x-test-user": "user-1" })).status).toBe(401);
   expect((await activate(headers)).status).toBe(204);
   expect(bot.browserEgress).toMatchObject({ deviceId, hosts });
+  expect(await (await app.request(path, { headers })).json()).toMatchObject({
+    setting: { deviceId, hosts },
+  });
   const cleared = { revision: "24686078-c41e-4994-bdaa-5dd3721869bd" };
   bot.browserEgress = cleared;
   expect((await activate(headers)).status).toBe(409);

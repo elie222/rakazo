@@ -1,3 +1,4 @@
+import { deferred } from "@rakazo/core/test-async";
 import type { PrismaClient } from "@rakazo/db";
 import { expect, it, vi } from "vitest";
 import { browserEgressTickets } from "../devices/transport/browser-egress-ticket.js";
@@ -34,7 +35,10 @@ function routing(connected: boolean, approved: string[], db = prisma) {
     async *request<T>(...[userId, request, , deviceId]: Parameters<UserDeviceGateway["request"]>) {
       expect(userId).toBe(run.userId);
       expect(deviceId).toBe(setting.deviceId);
-      expect(request.method).toBe("browserEgressStatus");
+      expect(request).toMatchObject({
+        method: "browserEgressStatus",
+        approvedHosts: setting.hosts,
+      });
       yield approved as T;
     },
   };
@@ -43,6 +47,23 @@ function routing(connected: boolean, approved: string[], db = prisma) {
 
 it("keeps a scheduled run on cloud routing if the selected desktop is offline", async () => {
   await expect(routing(false, setting.hosts)(input)).resolves.toBeUndefined();
+});
+
+it("keeps a run on cloud if the initial eligibility lookup exceeds the preflight budget", async () => {
+  const lookup = deferred<{ id: string }>();
+  const findFirst = vi.fn(() => lookup.promise);
+  const db = { bot: { findFirst } } as unknown as PrismaClient;
+  const timeout = new AbortController();
+  const deadline = vi.spyOn(AbortSignal, "timeout").mockReturnValueOnce(timeout.signal);
+  try {
+    const result = routing(true, setting.hosts, db)(input);
+    expect(findFirst).toHaveBeenCalledOnce();
+    timeout.abort();
+    await expect(result).resolves.toBeUndefined();
+  } finally {
+    deadline.mockRestore();
+    lookup.resolve({ id: run.botId });
+  }
 });
 
 it("requires the selected desktop to have already approved every requested site", async () => {

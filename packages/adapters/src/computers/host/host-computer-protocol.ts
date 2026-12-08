@@ -1,4 +1,4 @@
-import { BrowserEgressHost } from "@rakazo/contracts";
+import { BrowserEgressHost, BrowserEgressHosts } from "@rakazo/contracts";
 import { boundedSandboxCommandTimeoutMs } from "@rakazo/core/node/sandbox-command";
 import { z } from "zod";
 import { hostScreenMethods } from "../screens/host-screen.js";
@@ -70,9 +70,14 @@ export const hostComputerRequest = z.discriminatedUnion("method", [
     ...base,
     method: z.literal("browserEgress"),
     host: BrowserEgressHost,
+    approvedHosts: BrowserEgressHosts,
     ticket: z.string().min(1).max(7500),
   }),
-  z.object({ ...base, method: z.literal("browserEgressStatus") }),
+  z.object({
+    ...base,
+    method: z.literal("browserEgressStatus"),
+    approvedHosts: BrowserEgressHosts,
+  }),
 ]);
 export type HostComputerRequest = z.infer<typeof hostComputerRequest>;
 

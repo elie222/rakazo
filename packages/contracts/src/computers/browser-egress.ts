@@ -36,6 +36,7 @@ export type BrowserEgressApproval = z.infer<typeof BrowserEgressApproval>;
 export const BrowserEgressConsent = z.object({
   name: z.string().min(1),
   revision: browserEgressRevision.nullable(),
+  setting: BrowserEgressSettings.nullish(),
 });
 export const BrowserEgressActivation = z.object({
   hosts: BrowserEgressHosts,

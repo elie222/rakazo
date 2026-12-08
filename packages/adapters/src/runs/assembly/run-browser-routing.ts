@@ -53,7 +53,7 @@ export function runBrowserRouting(
 
   return async (computer: ComputerRef) => {
     if (!requested && !usedDesktop) return;
-    const route = await planned;
+    let route = await planned;
     context.signal.throwIfAborted();
     const approvalRow =
       route || usedDesktop
@@ -67,10 +67,26 @@ export function runBrowserRouting(
     const approval = approvalRow?.browserEgress;
     const current = browserEgressApproval(approval);
     context.signal.throwIfAborted();
+    let selectedApproval = setting;
+    if (
+      usedDesktop &&
+      requested &&
+      current &&
+      current.deviceId === run.browserEgressDeviceId &&
+      current.revision !== setting?.revision &&
+      deps.browserEgress
+    ) {
+      selectedApproval = current;
+      route = await bestEffort(
+        "refresh the browser route after an approval edit",
+        deps.browserEgress({ run, fence, setting: current, signal: context.signal }),
+      );
+      context.signal.throwIfAborted();
+    }
     if (
       route &&
-      setting &&
-      matchesBrowserEgressApproval(current, setting, route.hosts) &&
+      selectedApproval &&
+      matchesBrowserEgressApproval(current, selectedApproval, route.hosts) &&
       deps.sandbox.configureBrowserEgress
     ) {
       try {
