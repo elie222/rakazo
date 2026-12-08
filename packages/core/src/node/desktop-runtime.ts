@@ -1044,6 +1044,8 @@ function readBrowserEgressLease(screenId: string) {
   return `sed -n '1p' ${shellQuote(browserEgressPath(screenId))}`;
 }
 
+export const BROWSER_EGRESS_PROXY_CONFIGURED_EXIT = 79;
+
 export function configureBrowserEgressCommand(
   screenId: string,
   leaseId: string,
@@ -1055,8 +1057,8 @@ export function configureBrowserEgressCommand(
     ...acceptLeaseCommand(leaseId),
     ...acceptLeaseCommand(leaseId, false, readBrowserEgressLease(screenId)),
     "flock -u 9; exec 9>&-",
+    `if [ -n "\${RAKAZO_BROWSER_PROXY_PAC_URL:-}" ]; then exit ${BROWSER_EGRESS_PROXY_CONFIGURED_EXIT}; fi`,
     "command -v rakazo-browser >/dev/null && command -v rakazo-browser-egress >/dev/null || exit 78",
-    'if [[ -v RAKAZO_BROWSER_PROXY_PAC_URL && -n "$RAKAZO_BROWSER_PROXY_PAC_URL" ]]; then exit 78; fi',
     clearBrowserEgressCommand(screenId, true),
     stopBrowserCommand(screenId, env),
     `rm -f -- ${marker}`,
@@ -1170,7 +1172,7 @@ export function releaseDesktopCommand(
     "  exit 0",
     "fi",
     ...acceptLeaseCommand(leaseId, true, readBrowserEgressLease(screenId)),
-    'if [ -n "$incoming" ] && [ "$current" = "$incoming" ] && ! (',
+    'if [ -n "$incoming" ] && [ -n "$current" ] && ! (',
     ...acceptLeaseCommand(leaseId, true),
     "); then",
     "  flock -u 9; exec 9>&-",

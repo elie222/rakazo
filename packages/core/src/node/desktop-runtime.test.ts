@@ -20,6 +20,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
+  BROWSER_EGRESS_PROXY_CONFIGURED_EXIT,
   BROWSER_STILL_RUNNING_EXIT,
   browserCloseProgram,
   browserProfilePathForScreen,
@@ -137,6 +138,19 @@ describe("shared Linux desktop lifecycle", () => {
     expect(f.run(stale).status).toBe(75);
     expect(readFileSync(marker, "utf8")).toBe("new:2\n");
   });
+  it("preserves an operator-configured browser proxy during route setup", () => {
+    const f = fixture();
+    expect(f.ensure("a").status).toBe(0);
+    const name = readdirSync(f.root).find((entry) => entry.endsWith(".slot"))!;
+    const marker = path.join(f.root, `browser-egress-${name.slice(0, -5)}`);
+    writeFileSync(marker, "run:1\n0\n");
+    const command = configureBrowserEgressCommand("a", "run:2", env);
+
+    const result = f.run(`RAKAZO_BROWSER_PROXY_PAC_URL=https://example.com/proxy.pac\n${command}`);
+
+    expect(result.status).toBe(BROWSER_EGRESS_PROXY_CONFIGURED_EXIT);
+    expect(readFileSync(marker, "utf8")).toBe("run:1\n0\n");
+  });
   it("protects a new browser route before its screen moves to the new lease", () => {
     const f = fixture();
     expect(f.ensure("a", "old:1").status).toBe(0);
@@ -169,7 +183,7 @@ describe("shared Linux desktop lifecycle", () => {
     expect(f.run(failingStop).status).toBe(BROWSER_STILL_RUNNING_EXIT);
     expect(readFileSync(marker, "utf8")).toBe("new:2\n");
 
-    expect(f.release("a", "new:2").status).toBe(75);
+    expect(f.release("a", "new:3").status).toBe(75);
     expect(existsSync(marker)).toBe(false);
     expect(readFileSync(path.join(f.root, name), "utf8").split("\n")[1]).toBe("old:1");
   });

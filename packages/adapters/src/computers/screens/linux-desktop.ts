@@ -20,6 +20,7 @@ import type {
 import type { DesktopEnvironment } from "@rakazo/core/node/desktop-runtime";
 import {
   BROWSER_APPLICATIONS,
+  BROWSER_EGRESS_PROXY_CONFIGURED_EXIT,
   BROWSER_STILL_RUNNING_EXIT,
   browserLauncherPath,
   browserProfilePathForScreen,
@@ -357,6 +358,10 @@ export class LinuxDesktop {
       context,
     );
     if (result.code === 78) return false;
+    if (result.code === BROWSER_EGRESS_PROXY_CONFIGURED_EXIT) {
+      getLogger().warn("computer.browser_routing_operator_proxy", { kind: computer.kind });
+      return false;
+    }
     if (result.code !== 0)
       throw new Error("Could not confirm the desktop browser route was installed.");
     return true;
