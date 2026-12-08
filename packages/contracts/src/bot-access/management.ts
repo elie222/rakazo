@@ -48,7 +48,7 @@ export const ManagedBotSchema = ListedBotSchema.pick({
 export type ManagedBot = z.infer<typeof ManagedBotSchema>;
 
 /** Organization and Space names share the app's 60-character rule. */
-export const ManagedNameSchema = z.string().trim().min(1).max(60);
+const ManagedNameSchema = z.string().trim().min(1).max(60);
 
 export const ManagedNameInputSchema = z.object({ name: ManagedNameSchema });
 export type ManagedNameInput = z.infer<typeof ManagedNameInputSchema>;
