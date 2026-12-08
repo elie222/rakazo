@@ -212,6 +212,8 @@ export function computerRoutes(ctx: RouterContext) {
             botId: { not: bot.id },
             status: { in: [...ACTIVE_RUN_STATUSES] },
             bot: { computerId: bot.computer.id },
+            // A private chat's run never takes the computer.
+            thread: { memberUserId: null },
             ...computerUsingRuns(),
           },
           select: { id: true },

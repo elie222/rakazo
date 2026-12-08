@@ -96,22 +96,32 @@ it.each([
   },
 );
 
-it("refuses to start a teaching session on an archived bot before touching its computer", async () => {
-  const prisma = {
-    bot: {
-      findFirst: vi.fn(async () => ({
-        id: "bot-1",
-        spaceId: "space-1",
-        thread: { id: "thread-1" },
-        computer: { id: "computer-1" },
-        archivedAt: new Date(),
-      })),
-    },
-  };
-  const skills = createTaughtSkillsService({ prisma } as unknown as TaughtSkillsDeps);
+it.each([
+  ["an archived bot", { archivedAt: new Date() }, IsolationError],
+  ["a private bot", { archivedAt: null, conversationMode: "private" }, PrivateChatComputerOffError],
+])(
+  "refuses to teach %s before cancelling runs or touching its computer",
+  async (_, state, refusal) => {
+    const cancel = vi.fn();
+    const prisma = {
+      bot: {
+        findFirst: vi.fn(async () => ({
+          id: "bot-1",
+          spaceId: "space-1",
+          thread: { id: "thread-1" },
+          computer: { id: "computer-1", state: "running", providerRef: "ref-1" },
+          ...state,
+        })),
+      },
+      taughtSkill: { findFirst: vi.fn(async () => null) },
+      run: { findFirst: vi.fn(async () => null), updateManyAndReturn: cancel },
+    };
+    const skills = createTaughtSkillsService({ prisma } as unknown as TaughtSkillsDeps);
 
-  await expect(skills.start(actor, "bot-1", "File expenses")).rejects.toThrow(IsolationError);
-});
+    await expect(skills.start(actor, "bot-1", "File expenses")).rejects.toThrow(refusal);
+    expect(cancel).not.toHaveBeenCalled();
+  },
+);
 
 it("starts a skill test run even when waking it fails", async () => {
   const sink = createTestSink();

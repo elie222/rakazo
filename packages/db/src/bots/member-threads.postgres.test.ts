@@ -385,4 +385,33 @@ describePostgres("private member chats (PostgreSQL)", () => {
     );
     expect(bobEvents.length).toBeGreaterThan(0);
   });
+
+  it("refuses to switch who sees a bot's chats while a lesson is recording", async () => {
+    const thread = await ensureMemberThread(system, { spaceId, userId: alice, botId });
+    const lesson = await system.taughtSkill.create({
+      data: { spaceId, botId, userId: alice, goal: "File expenses", status: "recording" },
+    });
+    const switchMode = () =>
+      runAsTenant({ spaceId, userId: alice }, () =>
+        commitBotUpdate({
+          prisma: db,
+          notify: async () => {},
+          actor: { spaceId, userId: alice },
+          spaceId,
+          threadId: thread,
+          botId,
+          data: { conversationMode: "shared" },
+          emitBotUpdated: true,
+        }),
+      );
+
+    try {
+      await expect(switchMode()).rejects.toThrow("Stop teaching this bot");
+    } finally {
+      await system.taughtSkill.delete({ where: { id: lesson.id } });
+    }
+    expect(await system.bot.findUnique({ where: { id: botId } })).toMatchObject({
+      conversationMode: "private",
+    });
+  });
 });

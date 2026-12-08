@@ -140,7 +140,6 @@ async function ensureGraphicalComputer(
   actor: Actor,
   bot: Awaited<ReturnType<ReturnType<typeof createRepos>["getBot"]>>,
 ) {
-  if (isPrivateBot(bot)) throw new PrivateChatComputerOffError();
   if (sandboxKindCapabilities(bot.computer?.kind).runsOnUserMachine) {
     throw new ORPCError("BAD_REQUEST", {
       message: "Teaching needs a graphical sandbox computer, not a desktop host",
@@ -361,6 +360,7 @@ export function createTaughtSkillsService(deps: TaughtSkillsDeps) {
       });
       // An archived bot is not found: archiving cancelled its runs and paused its routines.
       if (!bot || bot.archivedAt) throw new IsolationError();
+      if (isPrivateBot(bot)) throw new PrivateChatComputerOffError();
       const alreadyRecording = await deps.prisma.taughtSkill.findFirst({
         where: { botId, status: "recording" },
         select: { id: true },

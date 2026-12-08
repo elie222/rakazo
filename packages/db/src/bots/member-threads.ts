@@ -213,7 +213,8 @@ export async function assertCanChangeLockedBot(
 }
 
 /**
- * Holds the bot row and refuses a switch while a run is going in one of its own chats: a run
+ * Holds the bot row and refuses a switch while a lesson is recording, since teaching needs the
+ * shared computer, or while a run is going in one of its own chats: a run
  * keeps the chat it started in, so its reply never lands where a member can no longer see it.
  * Group chats stay as they are on a switch, so their runs do not count. Members' private chats
  * are hidden from the actor by row security, so the query leaves group chats out rather than
@@ -232,6 +233,10 @@ export async function assertBotIdleForModeSwitch(
       "CONFLICT",
       "Wait for the computer switch to finish before changing who sees this bot's chats.",
     );
+  const [teaching] = await tx.$queryRaw<Array<{ id: string }>>`
+    SELECT id FROM taught_skills WHERE "botId" = ${botId} AND status = 'recording' LIMIT 1`;
+  if (teaching)
+    throw new ClientError("CONFLICT", "Stop teaching this bot before changing who sees its chats.");
   const [active] = await tx.$queryRaw<Array<{ count: number }>>`
     SELECT count(*)::int AS count FROM runs r
     WHERE r."botId" = ${botId}
