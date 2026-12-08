@@ -153,7 +153,7 @@ export function ModelSettingsOverlay({
   // inherit Approvals from the account, so its page asks for whichever copy applies there.
   const queries = useSpaceQueries();
   const { data: planLimits = [] } = useQuery({
-    ...queries.usage.limits.queryOptions(),
+    ...queries.usage.limits.queryOptions({ input: { includeUnavailable: true } }),
     staleTime: 60_000,
     enabled: scope === "account",
   });

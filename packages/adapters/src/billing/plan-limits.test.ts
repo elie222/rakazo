@@ -93,6 +93,24 @@ describe("parseChatGptPlanLimits", () => {
     ).toEqual([{ period: "session", usedPercent: 55, resetsAt: "2026-11-10T14:00:00.000Z" }]);
   });
 
+  it("ignores an out-of-range reset_after_seconds without discarding valid percentages", () => {
+    expect(
+      parseChatGptPlanLimits(
+        {
+          rate_limit: {
+            primary_window: {
+              used_percent: 15,
+              limit_window_seconds: 18_000,
+              reset_at: null,
+              reset_after_seconds: 1e20,
+            },
+          },
+        },
+        NOW,
+      ),
+    ).toEqual([{ period: "session", usedPercent: 15, resetsAt: null }]);
+  });
+
   it("rejects a body without rate limits", () => {
     expect(() => parseChatGptPlanLimits({})).toThrow();
   });
@@ -175,6 +193,17 @@ describe("PlanLimitsReader", () => {
     const refreshed = await reader.readSnapshot("k", "anthropic", credential(), { refresh: true });
     expect(refreshed?.windows[0]?.usedPercent).toBe(60);
     expect(fetchImpl).toHaveBeenCalledTimes(3);
+
+    // A failed manual refresh stays stale during the cooldown even if the reading is under 60s old.
+    fetchImpl.mockResolvedValueOnce(json({ error: "down" }, 503));
+    now += 15_000;
+    const failedRefresh = await reader.readSnapshot("k", "anthropic", credential(), {
+      refresh: true,
+    });
+    expect(failedRefresh?.status).toBe("stale");
+    now += 5_000;
+    const duringCooldown = await reader.readSnapshot("k", "anthropic", credential());
+    expect(duringCooldown?.status).toBe("stale");
   });
 
   it("reads nothing for a provider without an allowance or an expired token", async () => {
@@ -266,7 +295,7 @@ describe("readMemberPlanLimits", () => {
     ]);
   });
 
-  it("starts a refresh for an expired sign-in and reports unavailable until refreshed", async () => {
+  it("starts a refresh for an expired sign-in, omitting unavailable by default and including it when opted in", async () => {
     const rows = [{ id: "c1", provider: "anthropic", label: "Claude", secretId: "s1" }];
     const prisma = {
       userModelCredential: { findMany: vi.fn(async () => rows) },
@@ -277,14 +306,23 @@ describe("readMemberPlanLimits", () => {
       credential: credential({ expires: 1 }),
     });
     const onExpired = vi.fn();
-    const plans = await readMemberPlanLimits(
+    const defaultPlans = await readMemberPlanLimits(
       prisma as never,
       { load: async () => expired },
       "u1",
       new PlanLimitsReader(vi.fn() as never),
       onExpired,
     );
-    expect(plans).toEqual([
+    expect(defaultPlans).toEqual([]);
+    const plansWithUnavailable = await readMemberPlanLimits(
+      prisma as never,
+      { load: async () => expired },
+      "u1",
+      new PlanLimitsReader(vi.fn() as never),
+      onExpired,
+      { includeUnavailable: true },
+    );
+    expect(plansWithUnavailable).toEqual([
       {
         credentialId: "c1",
         name: "Claude",

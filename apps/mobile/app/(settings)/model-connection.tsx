@@ -64,6 +64,7 @@ import { useConfirmModelDisconnect } from "../../lib/models/model-disconnect";
 import { analyticsClient } from "../../lib/native/analytics-surface";
 import { native, useThemedStyles } from "../../lib/native/native";
 import { useScreenHeader } from "../../lib/navigation/screen-header";
+import { accountRpcQuery, queryClient } from "../../lib/query/query";
 import { ACCOUNT_SETTINGS, settingsRpc } from "../../lib/query/settings-target";
 
 type ModelSelection = {
@@ -219,6 +220,9 @@ export default function ModelConnection() {
   function adoptSavedCredential(saved: MobileModelCredential) {
     ++loadGeneration.current;
     setCredentials((current) => [...current.filter((entry) => entry.id !== saved.id), saved]);
+    void queryClient.invalidateQueries({
+      queryKey: accountRpcQuery("usage/limits", { includeUnavailable: true }).queryKey,
+    });
   }
 
   const modelsForProvider = catalog.filter((entry) => entry.provider === provider);

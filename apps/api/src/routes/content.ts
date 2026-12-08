@@ -151,7 +151,9 @@ export function contentRoutes(ctx: RouterContext) {
           context.actor.userId,
           deps.planLimits ?? planLimitsReader,
           (secretId, provider) => refreshExpiredCredential(context.actor, secretId, provider),
-          input?.refresh ? { refresh: true } : undefined,
+          input
+            ? { refresh: input.refresh, includeUnavailable: input.includeUnavailable }
+            : undefined,
         ),
       ),
       summary: authed.usage.summary.handler(async ({ context }) => {

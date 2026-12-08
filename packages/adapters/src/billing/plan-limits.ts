@@ -37,6 +37,8 @@ type Entry = {
   readAt: number;
   retryAt: number;
   refreshAt: number;
+  /** True once a refresh attempt failed, so a still-recent reading does not report "ok" during cooldown. */
+  stale: boolean;
 };
 
 /**
@@ -102,6 +104,7 @@ export class PlanLimitsReader {
               readAt: at,
               retryAt: at + FRESH_MS,
               refreshAt: at + FAILURE_RETRY_MS,
+              stale: false,
             });
             return { status: "ok", fetchedAt: new Date(at).toISOString(), windows };
           }
@@ -110,6 +113,7 @@ export class PlanLimitsReader {
             readAt: 0,
             retryAt: at + FAILURE_RETRY_MS,
             refreshAt: at + FAILURE_RETRY_MS,
+            stale: true,
           });
           return { status: "unavailable", fetchedAt: null, windows: [] };
         },
@@ -122,6 +126,7 @@ export class PlanLimitsReader {
               ...previous,
               retryAt: at + FAILURE_RETRY_MS,
               refreshAt: at + FAILURE_RETRY_MS,
+              stale: true,
             });
             return {
               status: "stale",
@@ -134,6 +139,7 @@ export class PlanLimitsReader {
             readAt: 0,
             retryAt: at + FAILURE_RETRY_MS,
             refreshAt: at + FAILURE_RETRY_MS,
+            stale: true,
           });
           return { status: "unavailable", fetchedAt: null, windows: [] };
         },
@@ -148,7 +154,7 @@ export class PlanLimitsReader {
       return { status: "unavailable", fetchedAt: null, windows: [] };
     }
     return {
-      status: now - entry.readAt < FRESH_MS ? "ok" : "stale",
+      status: entry.stale || now - entry.readAt >= FRESH_MS ? "stale" : "ok",
       fetchedAt: new Date(entry.readAt).toISOString(),
       windows: entry.windows,
     };
@@ -173,7 +179,7 @@ export async function readMemberPlanLimits(
   userId: string,
   reader: PlanLimitsReader,
   onExpiredToken: (secretId: string, provider: string) => void,
-  opts?: { refresh?: boolean },
+  opts?: { refresh?: boolean; includeUnavailable?: boolean },
 ): Promise<PlanLimits[]> {
   const rows = await prisma.userModelCredential.findMany({
     where: {
@@ -215,6 +221,7 @@ export async function readMemberPlanLimits(
         opts,
       );
       if (!reading) return null;
+      if (!reading.windows.length && !opts?.includeUnavailable) return null;
       const name = modelProviderDefinition(row.provider)?.planLimits?.name ?? row.label;
       return {
         credentialId: row.id,

@@ -48,9 +48,7 @@ export function ProvidersSection({
   panel?: ReactNode;
 }) {
   const { t } = useLingui();
-  const remainingByCredential = new Map(
-    (planLimits ?? []).map((plan) => [plan.credentialId, planRemainingPercent(plan)]),
-  );
+  const planByCredential = new Map((planLimits ?? []).map((plan) => [plan.credentialId, plan]));
   return (
     <div className="mb-8" data-testid="model-providers">
       <SettingsGroup as="ul" title={<Trans>Providers</Trans>}>
@@ -58,8 +56,10 @@ export function ProvidersSection({
           // Saving a key reorders the account's connections; this list stays put.
           .sort((left, right) => nameOf(left).localeCompare(nameOf(right)))
           .map((credential) => {
-            const remaining = remainingByCredential.get(credential.id) ?? null;
+            const plan = planByCredential.get(credential.id);
+            const remaining = plan ? planRemainingPercent(plan) : null;
             const remainingRounded = remaining === null ? null : Math.round(remaining);
+            const stale = plan?.status === "stale";
             return (
               <li key={credential.id} data-testid={`model-provider-${credential.id}`}>
                 <SettingsListRow
@@ -76,12 +76,12 @@ export function ProvidersSection({
                     <span
                       data-testid="provider-row-allowance"
                       className={
-                        remainingRounded <= 10
+                        !stale && remainingRounded <= 10
                           ? "shrink-0 text-body-sm tabular-nums text-warning"
                           : "shrink-0 text-body-sm tabular-nums text-muted-foreground"
                       }
                     >
-                      {t`${remainingRounded}% left`}
+                      {stale ? t`Last: ${remainingRounded}% left` : t`${remainingRounded}% left`}
                     </span>
                   ) : null}
                 </SettingsListRow>

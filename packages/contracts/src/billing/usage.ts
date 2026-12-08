@@ -149,7 +149,13 @@ export const PlanLimitsSchema = z
   });
 export type PlanLimits = z.infer<typeof PlanLimitsSchema>;
 
-export const PlanLimitsInputSchema = z.object({ refresh: z.boolean().optional() }).optional();
+export const PlanLimitsInputSchema = z
+  .object({
+    refresh: z.boolean().optional(),
+    /** Opt-in for clients that render unavailable states (`windows: []`); omitted keeps only readable plans for older clients. */
+    includeUnavailable: z.boolean().optional(),
+  })
+  .optional();
 
 /** Remaining percentage of one allowance window, clamped to 0..100. */
 export function planWindowRemainingPercent(window: Pick<PlanLimitWindow, "usedPercent">): number {

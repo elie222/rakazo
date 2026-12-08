@@ -1,27 +1,19 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { PlanLimits, PlanLimitWindow } from "@rakazo/contracts";
 import { planWindowRemainingPercent } from "@rakazo/contracts";
-import { formatTimeUntil } from "@rakazo/core";
+import { formatFutureTimeUntil } from "@rakazo/core";
 import { Button, Progress, SectionHeading } from "@rakazo/ui-web";
 import { useQueryClient } from "@tanstack/react-query";
 import { RefreshCw } from "lucide-react";
-import { useState } from "react";
 import { SettingsGroup } from "../../components/settings/SettingsRows";
-import { useSpaceQueries } from "../../lib/query/query";
-
-function futureResetText(resetsAt: string | null, locale: string): string {
-  if (!resetsAt) return "";
-  const at = Date.parse(resetsAt);
-  if (!Number.isFinite(at) || at <= Date.now()) return "";
-  return formatTimeUntil(resetsAt, locale);
-}
+import { useSave, useSpaceQueries } from "../../lib/query/query";
 
 function AllowanceWindow({ window }: { window: PlanLimitWindow }) {
   const { t, i18n } = useLingui();
   const label = { session: t`Session`, week: t`Weekly`, month: t`Monthly` }[window.period];
   const remaining = Math.round(planWindowRemainingPercent(window));
   const low = remaining <= 10;
-  const reset = futureResetText(window.resetsAt, i18n.locale);
+  const reset = formatFutureTimeUntil(window.resetsAt, i18n.locale);
   return (
     <div className="min-w-0" data-testid={`allowance-window-${window.period}`}>
       <div className="flex items-baseline justify-between gap-2 text-body-sm">
@@ -51,20 +43,16 @@ export function SubscriptionAllowance({ plan }: { plan: PlanLimits }) {
   const { t } = useLingui();
   const queries = useSpaceQueries();
   const queryClient = useQueryClient();
-  const [refreshing, setRefreshing] = useState(false);
-
-  async function refresh() {
-    if (refreshing) return;
-    setRefreshing(true);
-    try {
-      const next = await queries.usage.limits.call({ refresh: true });
-      queryClient.setQueryData(queries.usage.limits.queryKey(), next);
-    } catch {
-      // The current reading (or unavailable state) stays visible if the refresh fails.
-    } finally {
-      setRefreshing(false);
-    }
-  }
+  const refresh = useSave({
+    failed: t`Could not refresh allowance`,
+    save: async (_input: undefined, rpc) => {
+      const next = await rpc.usage.limits({ refresh: true, includeUnavailable: true });
+      queryClient.setQueryData(
+        queries.usage.limits.queryKey({ input: { includeUnavailable: true } }),
+        next,
+      );
+    },
+  });
 
   return (
     <section className="mt-8" data-testid="subscription-allowance">
@@ -78,10 +66,10 @@ export function SubscriptionAllowance({ plan }: { plan: PlanLimits }) {
           size="icon"
           className="-me-1.5 text-muted-foreground"
           aria-label={t`Refresh allowance`}
-          disabled={refreshing}
-          onClick={() => void refresh()}
+          disabled={refresh.pending}
+          onClick={() => refresh.run(undefined)}
         >
-          <RefreshCw className={refreshing ? "animate-spin" : undefined} />
+          <RefreshCw className={refresh.pending ? "animate-spin" : undefined} />
         </Button>
       </div>
       <SettingsGroup>

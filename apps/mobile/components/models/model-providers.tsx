@@ -34,9 +34,7 @@ export function ModelProviders({
 }) {
   const { t } = useLingui();
   const confirmModelDisconnect = useConfirmModelDisconnect();
-  const remainingByCredential = new Map(
-    (planLimits ?? []).map((plan) => [plan.credentialId, planRemainingPercent(plan)]),
-  );
+  const planByCredential = new Map((planLimits ?? []).map((plan) => [plan.credentialId, plan]));
   const catalogEntry = (credential: ModelCredential) =>
     catalog.find(
       (entry) =>
@@ -49,14 +47,18 @@ export function ModelProviders({
         localizeModelEntry(entry ?? { provider: credential.provider }),
         credential,
       );
-      const remaining = credential.reconnectRequired
-        ? null
-        : (remainingByCredential.get(credential.id) ?? null);
+      const plan = credential.reconnectRequired ? undefined : planByCredential.get(credential.id);
+      const remaining = plan ? planRemainingPercent(plan) : null;
+      const remainingRounded = remaining === null ? null : Math.round(remaining);
       return {
         credential,
         name,
         value:
-          remaining !== null ? t`${ph({ remaining: Math.round(remaining) })}% left` : undefined,
+          remainingRounded !== null
+            ? plan?.status === "stale"
+              ? t`Last: ${ph({ remaining: remainingRounded })}% left`
+              : t`${ph({ remaining: remainingRounded })}% left`
+            : undefined,
         detail: credential.reconnectRequired
           ? t`Sign in again`
           : name.startsWith(provider)

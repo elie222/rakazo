@@ -80,8 +80,13 @@ export default function Models() {
   const mediaRead = rpcQuery("models/media", { scope: target.scope }, spaceId);
   const media = useQuery({ ...mediaRead, enabled: false }, queryClient).data ?? null;
   const planLimits =
-    useQuery({ ...rpcQuery("usage/limits", undefined, spaceId), enabled: false }, queryClient)
-      .data ?? noPlanLimits;
+    useQuery(
+      {
+        ...rpcQuery("usage/limits", { includeUnavailable: true }, spaceId),
+        enabled: false,
+      },
+      queryClient,
+    ).data ?? noPlanLimits;
   const [loadError, setLoadError] = useState<string | null>(null);
   const openedRef = useRef(false);
   const pickerRequestRef = useRef<string | null>(null);
@@ -124,7 +129,11 @@ export default function Models() {
             ? [
                 bestEffort(
                   "read provider subscription allowances",
-                  fetchFresh(queryClient, rpcQuery("usage/limits", undefined, spaceId), { reuse }),
+                  fetchFresh(
+                    queryClient,
+                    rpcQuery("usage/limits", { includeUnavailable: true }, spaceId),
+                    { reuse },
+                  ),
                 ),
               ]
             : []),

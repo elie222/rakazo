@@ -37,7 +37,9 @@ function resetTime(value: unknown): string | null {
       : typeof value === "string"
         ? Date.parse(value)
         : NaN;
-  return Number.isFinite(ms) && ms > 0 ? new Date(ms).toISOString() : null;
+  if (!Number.isFinite(ms) || ms <= 0) return null;
+  const date = new Date(ms);
+  return Number.isFinite(date.getTime()) ? date.toISOString() : null;
 }
 
 function resetTimeWithFallback(
@@ -52,7 +54,8 @@ function resetTimeWithFallback(
     Number.isFinite(resetAfterSeconds) &&
     resetAfterSeconds > 0
   ) {
-    return new Date(now + resetAfterSeconds * 1000).toISOString();
+    const date = new Date(now + resetAfterSeconds * 1000);
+    return Number.isFinite(date.getTime()) ? date.toISOString() : null;
   }
   return null;
 }
