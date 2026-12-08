@@ -25,17 +25,20 @@ type TranslatePreview = (message: PreviewMessage, values: PreviewValues) => stri
 const englishPreview: TranslatePreview = ({ message }, values) =>
   message.replace(/\{(name|text)\}/g, (_, key: keyof PreviewValues) => values[key] ?? "");
 
+export function activityBrowserRouteMessage(route: RunActivityRow["browserEgressRoute"]) {
+  if (!route) return undefined;
+  return route === "desktop" ? messages.desktopRoute : messages.cloudRoute;
+}
+
 /** The same preview feeds the run row and its text filter on every client. */
 export function activityPreviewText(
   run: Pick<RunActivityRow, "trigger" | "promptSnippet" | "agentMessage" | "browserEgressRoute">,
   translate = englishPreview,
 ): string {
   const prompt = promptPreview(run, translate);
-  if (!run.browserEgressRoute) return prompt;
-  const route = translate(
-    run.browserEgressRoute === "desktop" ? messages.desktopRoute : messages.cloudRoute,
-    {},
-  );
+  const message = activityBrowserRouteMessage(run.browserEgressRoute);
+  if (!message) return prompt;
+  const route = translate(message, {});
   return prompt ? `${route} · ${prompt}` : route;
 }
 

@@ -4,6 +4,7 @@ import { ClientError, deadlineSignal, withAbort } from "@rakazo/core";
 import { runAsSystem, runAsSystemInTransaction } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
 import {
+  BROWSER_EGRESS_RUN_TRIGGERS,
   browserEgressApproval,
   browserEgressBotScope,
   browserEgressDeviceScope,
@@ -38,15 +39,20 @@ export function runBrowserRouting(
   const { deps, run, runId, fence, workerId } = hold;
   const setting = browserEgressApproval(bot.browserEgress);
   const usedDesktop = run.browserEgressRoute === "desktop";
-  const usedCloud = run.browserEgressRoute === "cloud";
+  const usedDefaultRoute =
+    run.browserEgressRoute === "default" || run.browserEgressRoute === "cloud";
   const interruptedSetup = run.browserEgressRoute === "installing";
   const botScope = browserEgressBotScope(run.userId);
-  const requested =
-    setting &&
+  const eligible =
+    deps.browserEgress !== undefined &&
     run.userId === bot.userId &&
     !nonOwnerChatRun &&
     computerMode === "dedicated" &&
-    !usedCloud &&
+    BROWSER_EGRESS_RUN_TRIGGERS.includes(run.trigger);
+  const requested =
+    setting &&
+    eligible &&
+    !usedDefaultRoute &&
     (!usedDesktop || setting.deviceId === run.browserEgressDeviceId);
   // Read desktop availability when the run starts, even if the bot opens Chrome later.
   const planned =
@@ -58,15 +64,21 @@ export function runBrowserRouting(
     );
 
   return async (computer: ComputerRef) => {
-    if (!requested && !usedDesktop && !interruptedSetup) return;
-    let route = await planned;
-    context.signal.throwIfAborted();
     const lease = {
       id: runId,
       status: "running",
       leaseOwner: workerId,
       leaseFence: fence,
     } as const;
+    if (!requested && !usedDesktop && !interruptedSetup) {
+      if (eligible && !usedDefaultRoute) {
+        context.signal.throwIfAborted();
+        await deps.prisma.run.updateMany({ where: lease, data: { browserEgressRoute: "default" } });
+      }
+      return;
+    }
+    let route = await planned;
+    context.signal.throwIfAborted();
     const approvalRow =
       route || usedDesktop
         ? await runAsSystem("check browser routing before setup", () =>

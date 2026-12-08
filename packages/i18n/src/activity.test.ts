@@ -3,6 +3,7 @@ import type { RunActivityRow } from "@rakazo/contracts";
 import { afterEach, describe, expect, it } from "vitest";
 import { messages as germanMessages } from "../locales/de/messages.po";
 import {
+  activityBrowserRouteLabel,
   activityPreview,
   formatRelativeTime,
   routineRunLateLabel,
@@ -117,6 +118,9 @@ describe("activityPreview", () => {
     expect(activityPreviewText({ ...run, promptSnippet: "", browserEgressRoute: "cloud" })).toBe(
       "Browsing through cloud",
     );
+    expect(activityBrowserRouteLabel("desktop")).toBe("Approved sites via paired computer");
+    expect(activityBrowserRouteLabel("cloud")).toBe("Browsing through cloud");
+    expect(activityBrowserRouteLabel(undefined)).toBeUndefined();
   });
 });
 

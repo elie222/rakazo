@@ -20,7 +20,7 @@ const computer: ComputerRef = {
 function runWithRouting(options: {
   browserEgress: typeof setting | null;
   currentSetting?: typeof setting | null;
-  routeState?: "desktop" | "installing" | null;
+  routeState?: "desktop" | "installing" | "default" | null;
   route?: BrowserEgressRoute;
   revoked?: boolean;
   revokeDuringSetup?: boolean;
@@ -50,6 +50,7 @@ function runWithRouting(options: {
       botId: computer.botId,
       userId: "user-example",
       spaceId: "space-example",
+      trigger: "user",
       browserEgressRoute: routeState,
       browserEgressDeviceId: setting.deviceId,
     },
@@ -118,6 +119,23 @@ it("reports an unavailable desktop without switching a still-approved route", as
   const run = runWithRouting({ browserEgress: setting });
   await expect(run.prepare()).rejects.toThrow("The paired computer is unavailable");
   expect(run.updateMany).not.toHaveBeenCalled();
+});
+
+it("keeps the default browser route when the owner approves sites after the run starts", async () => {
+  const first = runWithRouting({ browserEgress: null, routeState: null });
+  await first.prepare();
+  expect(first.updateMany).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ data: { browserEgressRoute: "default" } }),
+  );
+
+  const resumed = runWithRouting({
+    browserEgress: setting,
+    routeState: "default",
+    route: { relay: "wss://app.example.test/egress", ticket: "test-ticket", hosts: setting.hosts },
+  });
+  await resumed.prepare();
+  expect(resumed.selectRoute).not.toHaveBeenCalled();
+  expect(resumed.configureBrowserEgress).not.toHaveBeenCalled();
 });
 
 it("resumes in the cloud when the computer no longer supports the approved desktop route", async () => {
