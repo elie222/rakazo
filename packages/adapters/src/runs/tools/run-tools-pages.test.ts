@@ -230,6 +230,23 @@ describe("save_page", () => {
       expect("chatUpdatesOff" in result).toBe(!on);
     },
   );
+
+  it.each([true, false])(
+    "tells the bot a pin-only change is muted only while chat updates are off (%s)",
+    async (on) => {
+      const tx = {
+        page: { update: vi.fn() },
+        sidebarPin: { deleteMany: vi.fn(async () => ({ count: 1 })) },
+      };
+      const result = (await pageTools.save_page!(
+        context(tx, { currentVersion: 1, chatUpdates: on }),
+        call({ pageId: "page-1", pin: false }),
+      )) as Record<string, unknown>;
+      expect(result).toMatchObject({ pageId: "page-1", pinned: false });
+      expect(publishMessage).not.toHaveBeenCalled();
+      expect("chatUpdatesOff" in result).toBe(!on);
+    },
+  );
 });
 
 describe("listing pages", () => {

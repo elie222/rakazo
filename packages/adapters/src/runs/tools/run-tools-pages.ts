@@ -402,7 +402,12 @@ async function savePage(ctx: RunContext, call: ToolCall) {
         );
       }
     }
-    return { pageId: page.id, ...appIcon, ...(pin === undefined ? {} : { pinned: pin }) };
+    return {
+      pageId: page.id,
+      ...appIcon,
+      ...(pin === undefined ? {} : { pinned: pin }),
+      ...(page.chatUpdates ? {} : { chatUpdatesOff: MUTED_PAGE_SAVE_NOTE }),
+    };
   }
   if (page && !hasSource && !hasEdits && !title && !hasImages) {
     // The stored source may hold outside text an earlier run put in the page, so reading it
