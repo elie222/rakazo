@@ -27,6 +27,7 @@ import {
   findSaveRule,
   generateTotp,
   ID,
+  maybeSyncAccount,
   namespaceItemId,
   parseTotpSpec,
   readConfig,
@@ -169,12 +170,8 @@ if (options.replay && existsSync(options.replay)) {
 function recordAcceptedTimestamp(ts: number) {
   if (ts <= highestAcceptedTs) return;
   highestAcceptedTs = ts;
-  if (!options.replay) return;
-  try {
-    writeAtomic(options.replay, JSON.stringify({ lastTs: highestAcceptedTs }));
-  } catch {
-    // Non-fatal: in-memory floor and seenNonces remain active.
-  }
+  // A request the next run could not refuse as a replay is refused now instead.
+  if (options.replay) writeAtomic(options.replay, JSON.stringify({ lastTs: highestAcceptedTs }));
 }
 
 const botFillTimestamps = new Map<string, number[]>();
@@ -413,6 +410,8 @@ async function answer(
   );
   if (!hasAnyBotRule) return fail(403, { ...audit, account: account.id });
 
+  // A rotated password or a moved item must not wait for the next catalog refresh.
+  await maybeSyncAccount(options.bw, options.config, account, syncIntervalMs);
   const rawItem = await runBw(options.bw, options.config, account, [
     "get",
     "item",

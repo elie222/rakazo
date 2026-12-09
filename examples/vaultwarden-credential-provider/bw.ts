@@ -133,11 +133,13 @@ export function generateTotp(raw: string, now: number): { code: string; validUnt
 
 export function readConfig(configPath: string): GatewayConfig {
   const raw = JSON.parse(readFileSync(configPath, "utf8")) as Record<string, unknown>;
-  if (!Array.isArray(raw.accounts) || !Array.isArray(raw.rules)) {
-    throw new Error(`${configPath}: expected "accounts" and "rules" arrays.`);
+  const extra = Object.keys(raw).filter((key) => key !== "accounts" && key !== "rules");
+  if (!Array.isArray(raw.accounts) || !Array.isArray(raw.rules) || extra.length) {
+    throw new Error(`${configPath}: expected only "accounts" and "rules" arrays.`);
   }
   const accounts: AccountConfig[] = [];
   const accountIds = new Set<string>();
+  const sessionEnvs = new Set<string>();
   const ACCOUNT_KEYS = ["id", "server", "sessionEnv", "dataDir", "caCertFile"];
   const RULE_KEYS = [
     "account",
@@ -165,8 +167,14 @@ export function readConfig(configPath: string): GatewayConfig {
     if (parsedServer.protocol !== "https:" && parsedServer.protocol !== "http:") {
       throw new Error(`${configPath}: account "${id}" server must use http:// or https://.`);
     }
-    if (typeof sessionEnv !== "string" || !ENV_NAME.test(sessionEnv)) {
-      throw new Error(`${configPath}: account "${id}" needs a valid sessionEnv variable name.`);
+    if (
+      typeof sessionEnv !== "string" ||
+      !ENV_NAME.test(sessionEnv) ||
+      sessionEnvs.has(sessionEnv)
+    ) {
+      throw new Error(
+        `${configPath}: account "${id}" needs its own valid sessionEnv variable name.`,
+      );
     }
     if (dataDir !== undefined && (typeof dataDir !== "string" || !dataDir.trim())) {
       throw new Error(`${configPath}: account "${id}" dataDir must be a non-empty path.`);
@@ -175,6 +183,7 @@ export function readConfig(configPath: string): GatewayConfig {
       throw new Error(`${configPath}: account "${id}" caCertFile must be a non-empty path.`);
     }
     accountIds.add(id);
+    sessionEnvs.add(sessionEnv);
     accounts.push({
       id,
       server: parsedServer.origin,
@@ -360,7 +369,7 @@ export async function verifyAccountServer(
 
 const lastSyncedAt = new Map<string, number>();
 
-async function maybeSyncAccount(
+export async function maybeSyncAccount(
   bwBin: string,
   configPath: string,
   account: AccountConfig,
