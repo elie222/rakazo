@@ -4,6 +4,8 @@ import { routineJobKey } from "@rakazo/adapter-kit";
 import {
   botsWithEventRoutines,
   cancelScheduleFromTool,
+  deliverInboundEvent,
+  inboundRoutineOwnerWhere,
   loadUserIncomingCalls,
   MAX_ACTIVE_ROUTINES_PER_BOT,
   scheduleCreateError,
@@ -36,7 +38,6 @@ import {
 import type { RouterDeps } from "../router.js";
 import { createRouter } from "../router.js";
 import { createRoutineTestRun, routineTestTarget } from "../routines/routines.js";
-import { deliverWebhookEvent, inboundRoutineOwnerWhere } from "../webhooks/webhook-inbound.js";
 import { requireBotThread } from "./bot-thread.js";
 
 // The runtime login applies row-level security as a deployment does; the owner login seeds.
@@ -461,7 +462,7 @@ describe.skipIf(!enabled)("private chats per member (API, PostgreSQL)", () => {
       },
     ];
     const deliver = (threadId: string, memberUserId: string | null, key: string) =>
-      deliverWebhookEvent(
+      deliverInboundEvent(
         { prisma: system, events: createThreadEvents(system), jobs },
         { bot: { id: botId, spaceId, userId: alice }, threadId, memberUserId },
         { prompt: "Inbound message", routines, source: "messaging", idempotencyKey: key },
@@ -541,7 +542,7 @@ describe.skipIf(!enabled)("private chats per member (API, PostgreSQL)", () => {
     await setMode(alice, "private");
     const jobs = { enqueue: vi.fn(async () => undefined) };
     const delivered = await runAsTenant(actor(alice), () =>
-      deliverWebhookEvent({ prisma: db, events: createThreadEvents(db), jobs }, before, {
+      deliverInboundEvent({ prisma: db, events: createThreadEvents(db), jobs }, before, {
         prompt: "webhookcargo",
         routines: [],
         source: "webhook",
@@ -564,7 +565,7 @@ describe.skipIf(!enabled)("private chats per member (API, PostgreSQL)", () => {
     const idempotencyKey = `retry-${randomBytes(4).toString("hex")}`;
     const deliver = (threadId: string) =>
       runAsTenant(actor(alice), () =>
-        deliverWebhookEvent(
+        deliverInboundEvent(
           deps,
           { bot: { id: botId, spaceId, userId: alice }, threadId },
           {
@@ -631,7 +632,7 @@ describe.skipIf(!enabled)("private chats per member (API, PostgreSQL)", () => {
       const before = await count();
       await expect(
         runAsTenant(actor(alice), () =>
-          deliverWebhookEvent(
+          deliverInboundEvent(
             { prisma: db, events: createThreadEvents(db), jobs },
             { bot: { id: botId, spaceId, userId: alice }, threadId, memberUserId: alice },
             { prompt: "Inbound event", routines, source, ownerChat: true },
