@@ -34,10 +34,27 @@ function browser() {
       if (cookie["max-age"] === 0) jar.delete(name);
       else jar.set(name, cookie.value);
     }
-    return { status: response.status, body: await response.json().catch(() => null) };
+    return {
+      status: response.status,
+      headers: response.headers,
+      body: await response.json().catch(() => null),
+    };
   }
   const signUp = (email: string) =>
     call("/sign-up/email", { email, password: "a-long-test-password", name: email });
+  const signUpBearer = async (email: string) => {
+    const response = await auth.handler(
+      new Request(`${origin}/api/auth/sign-up/email`, {
+        method: "POST",
+        headers: { origin, "content-type": "application/json" },
+        body: JSON.stringify({ email, password: "a-long-test-password", name: email }),
+      }),
+    );
+    const token = response.headers.get("set-auth-token");
+    if (!token) throw new Error("Missing set-auth-token header");
+    const body = (await response.json()) as { user: { id: string } };
+    return { token, userId: body.user.id };
+  };
   const signedInEmail = async () =>
     ((await call("/get-session")).body as { user?: { email: string } } | null)?.user?.email;
   const otherAccounts = async () =>
@@ -46,7 +63,7 @@ function browser() {
     );
   const sessionsOf = async (userId: string) =>
     (await auth.$context).internalAdapter.listSessions(userId);
-  return { call, signUp, signedInEmail, otherAccounts, sessionsOf, jar };
+  return { call, signUp, signUpBearer, signedInEmail, otherAccounts, sessionsOf, jar };
 }
 
 describe("account switching", () => {
@@ -165,5 +182,26 @@ describe("account switching", () => {
 
     expect(await signedInEmail()).toBeUndefined();
     expect(await sessionsOf(first.user.id)).toEqual([]);
+  });
+
+  it("leaves browser cookies and sessions alone when a signed bearer signs out", async () => {
+    const { call, signUp, signUpBearer, signedInEmail, otherAccounts, sessionsOf } = browser();
+    const first = (await signUp("first@example.test")).body as { user: { id: string } };
+    const second = (await signUp("second@example.test")).body as { user: { id: string } };
+    const bearerClient = await signUpBearer("bearer@example.test");
+
+    const signedOut = await call(
+      "/sign-out",
+      {},
+      { authorization: `Bearer ${bearerClient.token}` },
+    );
+
+    expect(signedOut.status).toBe(200);
+    expect(signedOut.headers.getSetCookie()).toEqual([]);
+    expect(await sessionsOf(bearerClient.userId)).toEqual([]);
+    expect(await signedInEmail()).toBe("second@example.test");
+    expect(await otherAccounts()).toEqual(["first@example.test"]);
+    expect(await sessionsOf(first.user.id)).toHaveLength(1);
+    expect(await sessionsOf(second.user.id)).toHaveLength(1);
   });
 });
