@@ -141,6 +141,8 @@ export default function OrganizationMembersScreen() {
   }
 
   const canManage = members?.canManage === true;
+  // compat-shim(after v0.23.0): an older server sends no allowed domains and cannot edit them.
+  const allowedDomains = members?.allowedDomains;
   return (
     <ScrollView
       contentInsetAdjustmentBehavior="automatic"
@@ -279,16 +281,14 @@ export default function OrganizationMembersScreen() {
           ))}
         </SettingsGroup>
       ) : null}
-      {members && (canManage || members.allowedDomains.length > 0) ? (
+      {allowedDomains && (canManage || allowedDomains.length > 0) ? (
         <SettingsGroup
           label={t`Allowed domains`}
           footer={
-            members.allowedDomains.length
-              ? t`Only email addresses on these domains can join.`
-              : undefined
+            allowedDomains.length ? t`Only email addresses on these domains can join.` : undefined
           }
         >
-          {members.allowedDomains.map((allowed) =>
+          {allowedDomains.map((allowed) =>
             canManage ? (
               <MenuView
                 key={allowed}
