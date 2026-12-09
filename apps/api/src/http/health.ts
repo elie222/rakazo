@@ -1,6 +1,6 @@
 import { isPrivateNetworkAddress } from "@rakazo/contracts/network-host";
 import type { DatabaseOutage, PrismaClient } from "@rakazo/db";
-import { databaseOutage } from "@rakazo/db";
+import { databaseOutage, isPoolCheckoutTimeout } from "@rakazo/db";
 import { logSinkHealth } from "@rakazo/logging";
 import { Hono } from "hono";
 import { socketPeer } from "./socket-peer.js";
@@ -36,8 +36,11 @@ export function healthRoutes(
           verifiedOnce = true;
           return "ok" as const;
         },
-        () => {
-          verifiedOnce = false;
+        (error: unknown) => {
+          // A queued probe timing out on local pool saturation while live scoped queries are
+          // actively succeeding should not revoke initial verification and force another doomed
+          // checkout under the same spike.
+          if (!(isLocalPoolWaitTimeout(error) && recentlyHealthy?.())) verifiedOnce = false;
           return "failed" as const;
         },
       )
@@ -95,6 +98,22 @@ async function withinDeadline(
   } finally {
     clearTimeout(timer);
   }
+}
+
+/** Whether a probe failed waiting for a local pool connection rather than reaching Postgres. */
+function isLocalPoolWaitTimeout(error: unknown): boolean {
+  const seen = new Set<unknown>();
+  const pending: unknown[] = [error];
+  while (pending.length > 0) {
+    const current = pending.pop();
+    if (!current || typeof current !== "object" || seen.has(current)) continue;
+    seen.add(current);
+    if (isPoolCheckoutTimeout(current)) return true;
+    const fields = current as Record<string, unknown>;
+    if (fields.code === "P2024") return true;
+    pending.push(fields.cause, fields.meta, fields.driverAdapterError);
+  }
+  return false;
 }
 
 /** The statement timeout ends a stuck probe on the server too, freeing its connection. */
