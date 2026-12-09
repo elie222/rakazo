@@ -144,6 +144,7 @@ describe("useThreadKeyboard", () => {
 
   it("restores live context height on Android when an input focuses under a keyboard that stayed up", () => {
     act(() => root.unmount());
+    mocks.visible = true;
     root = createRoot(document.createElement("div"));
     act(() => root.render(createElement(Probe, { restoreOnFocus: true })));
     act(() => mocks.reaction?.());
@@ -157,5 +158,18 @@ describe("useThreadKeyboard", () => {
     focus(true);
     expect(keyboard.progress.value).toBe(1);
     expect(keyboard.height.value).toBe(300);
+  });
+
+  it("does not restore stale context height on Android focus when KeyboardController reports hidden", () => {
+    act(() => root.unmount());
+    mocks.visible = false;
+    mocks.contextHeight.value = -300;
+    root = createRoot(document.createElement("div"));
+    act(() => root.render(createElement(Probe, { restoreOnFocus: true })));
+    act(() => mocks.reaction?.());
+
+    focus(true);
+    expect(keyboard.progress.value).toBe(0);
+    expect(keyboard.height.value).toBe(0);
   });
 });

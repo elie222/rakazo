@@ -1611,6 +1611,8 @@ describe("thread composer isolation", () => {
 
   it("collapses to a single row after reset even if stale multi-line layout events arrive", () => {
     const style = (element: Element) => JSON.parse((element as HTMLElement).dataset.style!);
+    // Initial empty mount measures a natural single-line row.
+    act(() => input.wrapperLayout({ nativeEvent: { layout: { height: 44 } } }));
     type("Line 1\nLine 2\nLine 3\nLine 4\nLine 5");
     act(() => input.contentSize({ nativeEvent: { contentSize: { height: 110 } } }));
     act(() => composer.current!.reset());

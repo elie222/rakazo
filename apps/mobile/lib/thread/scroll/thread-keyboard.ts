@@ -13,35 +13,55 @@ import { scheduleOnRN } from "react-native-worklets";
 export const KEYBOARD_SETTLE_MS = 600;
 
 /**
- * The keyboard's progress and height for the thread, frame by frame.
+ * The keyboard's progress and height, frame by frame.
  * The keyboard library can miss a hide (leaving the composer floating mid-screen over empty
  * space), and disabling its KeyboardAvoidingView leaves stale padding behind on Fabric. Driving
  * paddingBottom directly from `height` and zeroing both `height` and `progress` once nothing has
  * been focused for longer than a hide takes always clears the space. Android sends no keyboard
  * event when an input focuses while its keyboard is already up, so focusing restores the live
- * context height there.
+ * context height there when the keyboard is still visible.
  */
 export function useThreadKeyboard({ restoreOnFocus = false }: { restoreOnFocus?: boolean } = {}) {
   const {
     reanimated: { height: contextHeight },
   } = useKeyboardContext();
-  const initiallyVisible = KeyboardController.isVisible();
-  const initialHeight = initiallyVisible
-    ? Math.max(KeyboardController.state().height, -contextHeight.value)
-    : 0;
-  const progress = useSharedValue(initiallyVisible ? 1 : 0);
-  const height = useSharedValue(initialHeight);
+  const [initial] = useState(() => {
+    const visible = KeyboardController.isVisible();
+    return {
+      progress: visible ? 1 : 0,
+      height: visible ? Math.max(KeyboardController.state().height, -contextHeight.value) : 0,
+    };
+  });
+  const progress = useSharedValue(initial.progress);
+  const height = useSharedValue(initial.height);
+  const focusedWorklet = useSharedValue(false);
   const [focused, setFocused] = useState(false);
-  // Bumped when a keyboard transition opens or ends above zero so the settle wait restarts
-  // even if no input was focused beforehand (for example when a sheet closes).
+  // Bumped only when a keyboard transition opens or ends above zero while unfocused, so normal
+  // focused typing causes no extra React re-renders.
   const [settleKey, setSettleKey] = useState(0);
   const bumpSettle = () => setSettleKey((key) => key + 1);
+
+  const onFocusChange = (isFocused: boolean) => {
+    setFocused(isFocused);
+    if (
+      isFocused &&
+      restoreOnFocus &&
+      KeyboardController.isVisible() &&
+      height.value === 0 &&
+      contextHeight.value < 0
+    ) {
+      height.value = -contextHeight.value;
+      progress.value = 1;
+    }
+  };
 
   useKeyboardHandler(
     {
       onStart: (event) => {
         "worklet";
-        if (event.progress > 0 || event.height > 0) scheduleOnRN(bumpSettle);
+        if (!focusedWorklet.value && (event.progress > 0 || event.height > 0)) {
+          scheduleOnRN(bumpSettle);
+        }
       },
       onMove: (event) => {
         "worklet";
@@ -57,7 +77,9 @@ export function useThreadKeyboard({ restoreOnFocus = false }: { restoreOnFocus?:
         "worklet";
         progress.value = event.progress;
         height.value = event.height;
-        if (event.progress > 0 || event.height > 0) scheduleOnRN(bumpSettle);
+        if (!focusedWorklet.value && (event.progress > 0 || event.height > 0)) {
+          scheduleOnRN(bumpSettle);
+        }
       },
     },
     [],
@@ -78,11 +100,8 @@ export function useThreadKeyboard({ restoreOnFocus = false }: { restoreOnFocus?:
     () => input.value !== null,
     (current, previous) => {
       if (current === previous) return;
-      scheduleOnRN(setFocused, current);
-      if (restoreOnFocus && current && height.value === 0 && contextHeight.value < 0) {
-        height.value = -contextHeight.value;
-        progress.value = 1;
-      }
+      focusedWorklet.value = current;
+      scheduleOnRN(onFocusChange, current);
     },
   );
 
