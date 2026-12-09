@@ -49,7 +49,7 @@ import {
 import { ContextBudgetError } from "../context/context-selection.js";
 import { neutralizeSpeakerLabels } from "../context/history-speakers.js";
 import type { RuntimeContextDecision } from "../context/runtime-context.js";
-import { createRuntimeContextPolicy } from "../context/runtime-context.js";
+import { createRuntimeContextPolicy, withLeadingUser } from "../context/runtime-context.js";
 import type { RejectedProviderRequest } from "../provider-request-shape.js";
 import { attachRejectedRequests, rejectedRequestsOf } from "../provider-request-shape.js";
 import { fallbackSystemPrompt } from "../runtime.prompt.js";
@@ -84,7 +84,6 @@ import {
   speakerText,
   toHistory,
   toPiImages,
-  withLeadingUser,
   withoutSteeringMessages,
 } from "./pi-runtime-history.js";
 import type { RuntimeModelTarget } from "./pi-runtime-models.js";

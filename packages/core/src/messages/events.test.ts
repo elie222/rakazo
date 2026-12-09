@@ -249,6 +249,15 @@ describe("runFailureError", () => {
     expect(normalizeRunError(displayed!)).toMatchObject({ status: 409, recovery: "model" });
   });
 
+  it("keeps model recovery when the size diagnosis is beyond the display limit", () => {
+    const error = `400: ${JSON.stringify({
+      detail: "x".repeat(400),
+      message: "The prompt exceeds the available context size.",
+    })}`;
+    const displayed = runFailureError({ type: "run.failed", payload: { error } });
+    expect(normalizeRunError(displayed!)).toMatchObject({ kind: "context", recovery: "model" });
+  });
+
   it("clamps each model's diagnostic so an exhausted backup chain stays readable", () => {
     const error = modelFallbackFailure("Request timed out.", [
       {

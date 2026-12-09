@@ -229,20 +229,23 @@ export function parseModelFallbackFailure(
     record.modelFallbackVersion !== 1 ||
     typeof record.primaryError !== "string" ||
     !Array.isArray(record.backups) ||
-    record.backups.length === 0 ||
-    !record.backups.every((item: unknown) => {
-      const outcome = asRecord(item);
-      return (
-        typeof outcome.provider === "string" &&
-        typeof outcome.modelId === "string" &&
-        typeof outcome.reason === "string" &&
-        (outcome.status === "failed" || outcome.status === "skipped")
-      );
-    })
+    record.backups.length === 0
   ) {
     return undefined;
   }
-  return { primaryError: record.primaryError, backups: record.backups as ModelBackupOutcome[] };
+  const backups: ModelBackupOutcome[] = [];
+  for (const item of record.backups) {
+    const { provider, modelId, reason, status } = asRecord(item);
+    if (
+      typeof provider !== "string" ||
+      typeof modelId !== "string" ||
+      typeof reason !== "string" ||
+      (status !== "failed" && status !== "skipped")
+    )
+      return undefined;
+    backups.push({ provider, modelId, status, reason });
+  }
+  return { primaryError: record.primaryError, backups };
 }
 
 /**
@@ -458,6 +461,18 @@ export function normalizeRunError(
       .find((value) => Number.isInteger(value) && value >= 100 && value <= 599) ??
     // Bedrock names its modeled exception instead of reporting the HTTP status.
     (/^AccessDeniedException\b/.test(trimmed) ? 403 : undefined);
+  if (status === 413) {
+    return {
+      summary: translate(
+        "The model provider rejected the request as too large. Send less content or choose another model.",
+      ),
+      details,
+      recovery: "model",
+      kind: "context",
+      status,
+      providerMessage: message,
+    };
+  }
   // Output diagnostics can quote generated text that mentions a timeout or a quota.
   if (
     trimmed === MODEL_OUTPUT_LIMIT_ERROR ||
@@ -510,13 +525,7 @@ export function normalizeRunError(
     );
   // A 429 that resets hours from now is a quota to wait out, not a short rate window.
   const quotaResetAt = status === 429 ? providerQuotaResetAt(trimmed, now) : undefined;
-  if (status === 413) {
-    recovery = "model";
-    kind = "context";
-    summary = translate(
-      "The model provider rejected the request as too large. Send less content or choose another model.",
-    );
-  } else if (isPausedModelEndpoint(status, message)) {
+  if (isPausedModelEndpoint(status, message)) {
     recovery = "model";
     kind = "model";
     summary = translate(

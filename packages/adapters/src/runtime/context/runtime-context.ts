@@ -26,12 +26,35 @@ import {
   selectContext,
   shortenToolResultText,
 } from "./context-selection.js";
+import { CONVERSATION_START } from "./history-replay.prompt.js";
 import {
   HISTORY_NAVIGATION_LEAD,
   historySnapshotEntry,
   navigationSnapshotsPrompt,
   RECALLED_MEMORY_LEAD,
 } from "./runtime-context.prompt.js";
+
+const openingUser = { role: "user" as const, content: CONVERSATION_START, timestamp: 0 };
+const openingTokens = estimateContextTokens(openingUser);
+
+function leadingUserInsertionIndex(messages: Message[]): number {
+  const first = messages.findIndex((message) => message.role !== "system");
+  return first >= 0 && messages[first]!.role !== "user" ? first : -1;
+}
+
+function openingCost(messages: Message[]): number {
+  return leadingUserInsertionIndex(messages) === -1 ? 0 : openingTokens;
+}
+
+/** Some providers require the transcript to start with a user message after system messages. */
+export function withLeadingUser(context: Context): Context {
+  const index = leadingUserInsertionIndex(context.messages);
+  if (index < 0) return context;
+  return {
+    ...context,
+    messages: [...context.messages.slice(0, index), openingUser, ...context.messages.slice(index)],
+  };
+}
 
 /** Minimum whole-result window, unless the full model budget requires clipping. */
 const RECENT_TOOL_RESULTS_TO_KEEP = 3;
@@ -333,7 +356,12 @@ export function createRuntimeContextPolicy(
     return { messages: result, catalogIds, navigation: catalogMessage };
   }
   /** The run's context built from scratch: history selection, pruning and shortening. */
-  function rebuild(source: Context, model: Model<Api>, modelWindow = windowOf(model)): Prepared {
+  function rebuild(
+    source: Context,
+    model: Model<Api>,
+    modelWindow = windowOf(model),
+    reserveOpening = false,
+  ): Prepared {
     const pruned = pruneForRebuild(source.messages, request.model.maxImagesPerPrompt);
     const ctx = pruned === source.messages ? source : { ...source, messages: pruned };
     const standaloneHistoryFallback =
@@ -419,7 +447,7 @@ export function createRuntimeContextPolicy(
         decision: {
           strategy,
           predictedCache,
-          estimatedInputTokens: cacheRequest.prefixTokens,
+          estimatedInputTokens: cacheRequest.prefixTokens + openingCost(ctx.messages),
           droppedMessages: 0,
           truncatedToolResults: 0,
           observedReuse: null,
@@ -457,7 +485,9 @@ export function createRuntimeContextPolicy(
     );
     const reserve = outputReserve(model);
     const fixed =
-      estimateContextTokens(ctx.systemPrompt ?? "") + estimateContextTokens(ctx.tools ?? []);
+      estimateContextTokens(ctx.systemPrompt ?? "") +
+      estimateContextTokens(ctx.tools ?? []) +
+      (reserveOpening ? openingTokens : 0);
     // Recent history and navigation have their own bounds. Active tool progress
     // uses the model budget, less the headroom a window-forced rebuild leaves.
     const contextWindow = modelWindow;
@@ -468,6 +498,7 @@ export function createRuntimeContextPolicy(
       systemPrompt: ctx.systemPrompt ?? "",
       tools: ctx.tools ?? [],
       imageTokens: options.imageTokens,
+      ...(reserveOpening ? { extraContext: openingUser } : {}),
     };
     const useSnapshots =
       !restoredNavigation &&
@@ -524,8 +555,6 @@ export function createRuntimeContextPolicy(
         const catalogMessage = navigation(catalogIds)!;
         // Include the bounded catalog only if required content leaves room for it.
         const required = protectedIndexes.map((index) => messages[index]!);
-        const fixed =
-          estimateContextTokens(budget.systemPrompt) + estimateContextTokens(budget.tools);
         if (
           fixed +
             estimateContextTokens(required, options.imageTokens) +
@@ -704,6 +733,13 @@ export function createRuntimeContextPolicy(
       if (!(error instanceof ContextBudgetError)) throw error;
     }
     selected ??= selectForTurn(shortenOlderResults(false));
+    const opening = openingCost(selected.messages);
+    const inputTokens =
+      selected.estimatedInputTokens + opening - (reserveOpening ? openingTokens : 0);
+    // Selection can drop the first user turn and expose an assistant reply at the start.
+    // Reserve the inserted opener and repeat selection only if it would exceed the window.
+    if (!reserveOpening && opening > 0 && inputTokens + reserve > contextWindow)
+      return rebuild(source, model, modelWindow, true);
     const shortenedStructuredResults = selected.messages.filter((message) => {
       if (message.role !== "toolResult") return false;
       const content = text(message);
@@ -724,7 +760,7 @@ export function createRuntimeContextPolicy(
       decision: {
         strategy,
         predictedCache,
-        estimatedInputTokens: selected.estimatedInputTokens,
+        estimatedInputTokens: inputTokens,
         droppedMessages: Math.max(0, ctx.messages.length - selected.messages.length),
         truncatedToolResults: Math.max(selected.truncatedToolResults, shortenedStructuredResults),
         observedReuse: null,
@@ -747,7 +783,7 @@ export function createRuntimeContextPolicy(
     const prefixTokens =
       context === built.context
         ? built.decision.estimatedInputTokens
-        : estimateContextTokens(prefix, options.imageTokens);
+        : estimateContextTokens(prefix, options.imageTokens) + openingCost(context.messages);
     pending = { ...built.cacheRequest, prefix, prefixTokens };
     pendingProjection = { scope: projectionScope(model), entries: projection };
     decision = {
@@ -760,10 +796,11 @@ export function createRuntimeContextPolicy(
   }
   function measure(ctx: Context, messages: Message[]): Size {
     return {
-      tokens: estimateContextTokens(
-        providerContextPrefix(ctx.systemPrompt ?? "", ctx.tools ?? [], messages),
-        options.imageTokens,
-      ),
+      tokens:
+        estimateContextTokens(
+          providerContextPrefix(ctx.systemPrompt ?? "", ctx.tools ?? [], messages),
+          options.imageTokens,
+        ) + openingCost(messages),
       images: messages.reduce((count, message) => count + imagePartCount(message), 0),
     };
   }

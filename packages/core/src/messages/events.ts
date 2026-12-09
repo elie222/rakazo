@@ -10,6 +10,7 @@ import { cloudAgentBlockFromPayload } from "../integrations/cloud-agent.js";
 import { sliceWellFormed } from "../primitives/slice-well-formed.js";
 import {
   isPausedModelEndpoint,
+  MODEL_REQUIRED_CONTEXT_ERROR,
   modelFallbackFailure,
   normalizeRunError,
   parseModelFallbackFailure,
@@ -325,10 +326,13 @@ export function runFailureError(event: {
 // text while the UI shows a bounded first line.
 function clampRunFailure(message: string): string {
   if (message.length <= RUN_FAILURE_ERROR_MAX) return message;
-  const { status, providerMessage } = normalizeRunError(message);
+  const { status, providerMessage, kind } = normalizeRunError(message);
   if (isPausedModelEndpoint(status, providerMessage)) return "409: The model endpoint is paused.";
   const diagnostic = status === 413 && !message.startsWith("413:") ? `413: ${message}` : message;
-  return `${sliceWellFormed(diagnostic, RUN_FAILURE_ERROR_MAX)}…`;
+  const excerpt = `${sliceWellFormed(diagnostic, RUN_FAILURE_ERROR_MAX)}…`;
+  return kind === "context" && status !== 413 && normalizeRunError(excerpt).kind !== "context"
+    ? MODEL_REQUIRED_CONTEXT_ERROR
+    : excerpt;
 }
 
 export type LiveMessageUpdate =

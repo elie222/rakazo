@@ -30,6 +30,7 @@ import {
   modelFallbackFailure,
   modelImageLimitError,
   normalizeRunError,
+  parseModelFallbackFailure,
   userRunError,
   VERBATIM_TOOL_RESULT_TOO_LARGE_ERROR,
 } from "./run-error.js";
@@ -507,6 +508,12 @@ describe("normalizeRunError", () => {
       });
     });
 
+    it("keeps HTTP 413 size guidance when the body describes an empty reply", () => {
+      const error = normalizeRunError("413: Provider returned an empty response");
+      expect(error).toMatchObject({ status: 413, kind: "context", recovery: "model" });
+      expect(error.retryMayHelp).toBeUndefined();
+    });
+
     it("treats a request over the plan's token window as too long", () => {
       expect(
         normalizeRunError(
@@ -839,6 +846,24 @@ it("sends spent computer hours to billing", () => {
     details: COMPUTER_ALLOWANCE_USED_ERROR,
     recovery: "plan",
   });
+});
+
+it("only reads the known fields from persisted fallback outcomes", () => {
+  const outcome = {
+    provider: "fixture",
+    modelId: "fixture-model",
+    status: "failed",
+    reason: "Request timed out",
+  };
+  expect(
+    parseModelFallbackFailure(
+      JSON.stringify({
+        modelFallbackVersion: 1,
+        primaryError: "Request timed out",
+        backups: [{ ...outcome, internalMetadata: "fixture-only diagnostic" }],
+      }),
+    ),
+  ).toEqual({ primaryError: "Request timed out", backups: [outcome] });
 });
 
 it("does not expose malformed fallback metadata as user-facing copy", () => {

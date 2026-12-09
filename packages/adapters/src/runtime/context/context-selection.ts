@@ -34,8 +34,8 @@ export interface ContextBudget {
   outputReserve: number;
   systemPrompt: string;
   tools: unknown;
-  /** Additional instructions, snapshots, retrieved passages or task state outside messages. */
-  extraContext?: string;
+  /** Additional context the runtime sends outside the selected messages. */
+  extraContext?: string | ContextMessage;
   /** Adapter-specific image planning estimate. Images without one count their serialized bytes. */
   imageTokens?: number | ((image: object) => number | undefined);
 }

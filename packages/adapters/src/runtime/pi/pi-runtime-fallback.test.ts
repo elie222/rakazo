@@ -3056,6 +3056,48 @@ describe("Pi runtime account request ceilings", () => {
     expect(providerState.stream).toHaveBeenCalledOnce();
   });
 
+  it("keeps backup outcomes when the provider mentions a cancelled oversized request", async () => {
+    const input = {
+      ...request([{ provider: backupA.provider, id: backupA.id }]),
+      model: compatibleModel(),
+      prompt: "Synthetic required turn. ".repeat(1200),
+    };
+    const rejection = llamaCppOverflow(6000).replace("try increasing it", "request cancelled");
+    providerState.stream.mockImplementation((target) =>
+      stream(target, message(target, [], "error", rejection)),
+    );
+
+    const failure = await run(input).catch((error: Error) => error);
+    expect(JSON.parse((failure as Error).message)).toMatchObject({
+      primaryError: rejection,
+      backups: [expect.objectContaining({ status: "skipped" })],
+    });
+  });
+
+  it("reports a size rejection after a transient error and no usable backups", async () => {
+    const input = {
+      ...request([{ provider: backupA.provider, id: backupA.id }]),
+      model: compatibleModel(),
+      prompt: "Synthetic required turn. ".repeat(1200),
+    };
+    const rejection = llamaCppOverflow(6000);
+    providerState.stream.mockImplementation((target) =>
+      stream(
+        target,
+        message(
+          target,
+          [],
+          "error",
+          providerState.stream.mock.calls.length === 1 ? "503 Service unavailable" : rejection,
+        ),
+      ),
+    );
+
+    const failure = await run(input).catch((error: Error) => error);
+    expect(JSON.parse((failure as Error).message)).toMatchObject({ primaryError: rejection });
+    expect(providerState.stream).toHaveBeenCalledTimes(2);
+  });
+
   it("redacts the saved provider rejection before reporting an exhausted backup chain", async () => {
     const shortBackup = { ...backupA, contextWindow: 2_048 };
     providerState.models.set(
@@ -3080,6 +3122,28 @@ describe("Pi runtime account request ceilings", () => {
     expect(stored.primaryError).toContain("Bearer [redacted]");
     expect(stored.primaryError).toContain("6000");
     expect(stored.backups).toContainEqual(expect.objectContaining({ status: "skipped" }));
+  });
+
+  it("preserves a size rejection status without a provider error message", async () => {
+    const input = { ...request(), model: compatibleModel() };
+    providerState.stream.mockImplementation((target, _context, options) => {
+      const events = new AssistantMessageEventStream();
+      void (async () => {
+        await options.onResponse({ status: 413, headers: {} }, target);
+        const failure = message(target, [], "error");
+        events.push({ type: "error", reason: "error", error: failure });
+        events.end(failure);
+      })();
+      return events;
+    });
+
+    const failure = await run(input).catch((error: Error) => error);
+    expect(failure).toMatchObject({ name: "ModelAccountError" });
+    expect(normalizeRunError((failure as Error).message)).toMatchObject({
+      status: 413,
+      kind: "context",
+      recovery: "model",
+    });
   });
 
   it("prefers the HTTP status to a numeric error code in the response body", async () => {

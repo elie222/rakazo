@@ -4,7 +4,12 @@ import { DEFAULT_CONTEXT_STRATEGY } from "@rakazo/adapter-kit";
 import { getLogger } from "@rakazo/logging";
 import { describe, expect, it, vi } from "vitest";
 import { toHistory } from "../pi/pi-runtime-history.js";
-import { ContextBudgetError, ContextCacheTracker } from "./context-selection.js";
+import {
+  ContextBudgetError,
+  ContextCacheTracker,
+  estimateContextTokens,
+  providerContextPrefix,
+} from "./context-selection.js";
 import { createRuntimeContextPolicy } from "./runtime-context.js";
 
 const OFFERED = new Set(["shell", "SLACK_FIND_CHANNELS", "read_file"]);
@@ -708,6 +713,32 @@ describe("runtime context policy", () => {
     expect(prepared.messages.at(-1)).toEqual(context.messages.at(-1));
     expect(policy.getDecision()!.estimatedInputTokens).toBeLessThan(32768);
   });
+  it("reserves the opening user message when compaction would start with an assistant", () => {
+    const { request, context } = fixture(0);
+    request.history = [{ role: "assistant", content: "Earlier assistant reply. ".repeat(650) }];
+    context.messages = [...toHistory(request.history, request.prompt), ...context.messages];
+    const transcript = providerContextPrefix(
+      context.systemPrompt!,
+      context.tools,
+      context.messages,
+    );
+    const maxTokens = 1024;
+    // The two messages fit exactly without the required opening turn.
+    const contextWindow =
+      maxTokens +
+      estimateContextTokens(transcript.systemPrompt) +
+      estimateContextTokens(transcript.tools) +
+      transcript.messages.reduce((tokens, message) => tokens + estimateContextTokens(message), 0);
+
+    const prepared = createRuntimeContextPolicy(request).prepareContext(context, {
+      ...model,
+      maxTokens,
+      contextWindow,
+    });
+
+    expect(prepared.messages).toEqual(context.messages.slice(-1));
+  });
+
   it("keeps a fitting checkpoint catalog when its original history is unavailable", () => {
     const { request, context } = fixture();
     const snapshotRequest = { ...request, contextStrategy: "snapshots" as const };

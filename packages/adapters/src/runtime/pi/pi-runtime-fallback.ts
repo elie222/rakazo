@@ -18,6 +18,7 @@ import {
 import type { ModelBackupOutcome } from "@rakazo/core";
 import {
   abortableDelay,
+  isAbortError,
   isMalformedToolCallArguments,
   MODEL_CONTEXT_TOO_SMALL_ERROR,
   MODEL_OUTPUT_CUT_ERROR,
@@ -349,7 +350,7 @@ export function fallbackAwareModelStream(
   const finishWithThrownError = (target: RuntimeModelTarget, error: unknown) => {
     const message = error instanceof Error ? error.message : String(error);
     recordFailure(target, message);
-    const aborted = signalAborted() || /abort|cancel/i.test(message);
+    const aborted = signalAborted() || isAbortError(error);
     const stopReason: "aborted" | "error" = aborted ? "aborted" : "error";
     const failure: AssistantMessage = {
       role: "assistant",
@@ -501,7 +502,7 @@ export function fallbackAwareModelStream(
     state.continuingCutReply = false;
     while (!signalAborted()) {
       const remainingMs = timeoutMs - (Date.now() - startedAt);
-      const failure = firstRetryableError ?? sizingFailure;
+      const failure = sizingFailure ?? firstRetryableError;
       if ((retries > 0 || sizingFailure) && remainingMs <= 0 && failure) {
         output.push(failure);
         output.end(failure.error);
@@ -585,7 +586,7 @@ export function fallbackAwareModelStream(
         if (error instanceof ContextBudgetError && !signalAborted()) {
           const diagnostic = sizingFailure?.error.errorMessage ?? error.message;
           const reason = sanitizeProviderError(target.config.provider, diagnostic);
-          if (runsRequestModel) state.primaryFailure ??= reason;
+          if (runsRequestModel) state.primaryFailure = reason;
           recordFailure(target, reason);
           if (await switchToNext(target)) {
             resetForBackup();
@@ -743,8 +744,8 @@ export function fallbackAwareModelStream(
                 isModelCredentialRejected(event.error))
             ) {
               const reason = terminalEvent.error.errorMessage ?? "Model request failed.";
-              if (runsRequestModel)
-                state.primaryFailure ??= sanitizeProviderError(target.config.provider, reason);
+              if (runsRequestModel && (requestLimitTooSmall || state.primaryFailure === undefined))
+                state.primaryFailure = sanitizeProviderError(target.config.provider, reason);
               const switched = await switchToNext(target);
               if (failIfAborted(target)) return;
               if (switched) {
@@ -754,7 +755,7 @@ export function fallbackAwareModelStream(
               }
               // An exhausted quota, usage window or rejected credential can move to a backup
               // but will not clear within the retry budget, so only transient failures retry the same model.
-              if (isTransientModelError(event.error)) {
+              if (!requestLimitTooSmall && isTransientModelError(event.error)) {
                 firstRetryableError ??= event;
                 const idle = event.error.errorMessage === MODEL_STREAM_IDLE_TIMEOUT_MESSAGE;
                 const delay = idle

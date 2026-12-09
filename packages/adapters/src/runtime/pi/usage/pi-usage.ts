@@ -450,7 +450,7 @@ export function observedPiStream(
       const withRejectionStatus = (message: string) =>
         (rejectionStatus === 409 || rejectionStatus === 413) &&
         normalizeRunError(message).status !== rejectionStatus
-          ? `${rejectionStatus}: ${message}`
+          ? `${rejectionStatus}: ${message}`.trimEnd()
           : message;
       try {
         // A tool-budget or cancellation stop can reach Pi's next-turn hook after
@@ -563,9 +563,9 @@ export function observedPiStream(
         let rejectedMessage: AssistantMessage | undefined;
         for await (const upstreamEvent of events) {
           let event = upstreamEvent;
-          if (event.type === "error" && event.reason === "error" && event.error.errorMessage) {
-            const errorMessage = withRejectionStatus(event.error.errorMessage);
-            if (errorMessage !== event.error.errorMessage) {
+          if (event.type === "error" && event.reason === "error") {
+            const errorMessage = withRejectionStatus(event.error.errorMessage ?? "");
+            if (errorMessage && errorMessage !== event.error.errorMessage) {
               rejectedMessage = { ...event.error, errorMessage };
               event = { ...event, error: rejectedMessage };
             }
