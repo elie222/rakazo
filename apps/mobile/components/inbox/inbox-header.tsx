@@ -11,6 +11,7 @@ import type { CreateAction } from "../../lib/inbox/create-chooser";
 import { createMenuActions, isCreateAction } from "../../lib/inbox/create-chooser";
 import { setInboxHidden, useSplitView } from "../../lib/layout/split-view";
 import { useThemedStyles } from "../../lib/native/native";
+import { WORKSPACE_APP_META } from "../../lib/navigation/workspace-apps";
 import { GlassSurface } from "../native/glass-surface";
 import { NativeSymbol } from "../native/native-symbol";
 import { CREATE_MENU_GAP, createInboxStyles } from "./inbox-styles";
@@ -43,7 +44,7 @@ export function InboxHeader({
   const tokens = mobileTokens();
   const appearance = resolveMobileAppearance();
   const styles = useThemedStyles(createInboxStyles);
-  const { t } = useLingui();
+  const { t, i18n } = useLingui();
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { foldActive } = useSplitView();
@@ -95,27 +96,11 @@ export function InboxHeader({
           >
             <MenuView
               actions={workspaceApps.map((app) => {
-                const id = app.id as WorkspaceAppId;
-                const title =
-                  id === "mail"
-                    ? t`Mail`
-                    : id === "calendar"
-                      ? t`Calendar`
-                      : id === "board"
-                        ? t`Board`
-                        : t`Collections`;
-                const image =
-                  id === "mail"
-                    ? "envelope"
-                    : id === "calendar"
-                      ? "calendar"
-                      : id === "board"
-                        ? "rectangle.split.3x1"
-                        : "tablecells";
+                const meta = WORKSPACE_APP_META[app.id as WorkspaceAppId];
                 return {
                   id: app.id,
-                  title,
-                  ...(Platform.OS === "ios" ? { image } : {}),
+                  title: i18n._(meta.label),
+                  ...(Platform.OS === "ios" ? { image: meta.ios } : {}),
                 };
               })}
               {...(Platform.OS === "android" ? { style: { marginBottom: -CREATE_MENU_GAP } } : {})}

@@ -14,13 +14,17 @@ import {
   Text,
   View,
 } from "react-native";
+import { NativeActionButton } from "../../components/native/native-action-button";
 import { LoadFailure } from "../../components/ui/load-failure";
 import { useSpaceChanges } from "../../lib/api/roster-signals";
 import { errorText } from "../../lib/api/user-error";
+import { NewCalendarEventSheet } from "../../lib/calendar/new-event-sheet";
 import { useSideInsets } from "../../lib/layout/side-insets";
 import { native, useThemedStyles } from "../../lib/native/native";
+import { useScreenHeader } from "../../lib/navigation/screen-header";
 import { queryClient, refreshRpcQueries, rpcQuery, useSave } from "../../lib/query/query";
 import { useScreenQuery } from "../../lib/query/screen-query";
+import { useBackToSettings } from "../../lib/settings/back-to-settings";
 
 function startOfDay(date: Date): Date {
   return new Date(date.getFullYear(), date.getMonth(), date.getDate());
@@ -72,8 +76,8 @@ function entryDaysInWindow(entry: CalendarEntry, windowStart: Date, windowEnd: D
   return days;
 }
 
-function formatEntryTime(entry: CalendarEntry): string {
-  if (entry.allDay) return "All day";
+function formatEntryTime(entry: CalendarEntry, allDayLabel: string): string {
+  if (entry.allDay) return allDayLabel;
   return new Date(entry.startsAt).toLocaleTimeString(undefined, {
     hour: "numeric",
     minute: "2-digit",
@@ -81,13 +85,24 @@ function formatEntryTime(entry: CalendarEntry): string {
 }
 
 export default function CalendarScreen() {
+  useBackToSettings();
   const { t } = useLingui();
   const router = useRouter();
   const styles = useThemedStyles(createStyles);
   const sideInsets = useSideInsets();
   const [refreshing, setRefreshing] = useState(false);
+  const [creating, setCreating] = useState(false);
   const [windowStart, setWindowStart] = useState(() => startOfToday());
   const focused = useIsFocused();
+
+  useScreenHeader({
+    action: {
+      label: t`New event`,
+      symbol: "plus",
+      androidIcon: "add",
+      onPress: () => setCreating(true),
+    },
+  });
 
   useEffect(() => {
     if (!focused) return;
@@ -155,8 +170,10 @@ export default function CalendarScreen() {
       .map(([, section]) => section);
   }, [query.data, range.toDate, windowStart]);
 
+  const allDayLabel = t`All day`;
+
   function openEntry(entry: CalendarEntry) {
-    const detail = [formatEntryTime(entry), entry.notes].filter(Boolean).join("\n\n");
+    const detail = [formatEntryTime(entry, allDayLabel), entry.notes].filter(Boolean).join("\n\n");
     const buttons: Array<{
       text: string;
       style?: "default" | "cancel" | "destructive";
@@ -179,7 +196,7 @@ export default function CalendarScreen() {
     if (entry.collectionId && collectionsEnabled) {
       const collectionId = entry.collectionId;
       buttons.push({
-        text: t`Open collection`,
+        text: t`Open in CRM`,
         onPress: () => router.push({ pathname: "/collections", params: { collectionId } }),
       });
     }
@@ -207,54 +224,67 @@ export default function CalendarScreen() {
   }
 
   return (
-    <SectionList
-      style={[styles.screen, sideInsets]}
-      contentContainerStyle={styles.content}
-      contentInsetAdjustmentBehavior="automatic"
-      sections={sections}
-      keyExtractor={(item) => item.key}
-      refreshControl={
-        <RefreshControl
-          refreshing={refreshing}
-          onRefresh={() => {
-            setRefreshing(true);
-            const today = startOfToday();
-            setWindowStart((prev) => (dayKey(prev) === dayKey(today) ? prev : today));
-            void query.refetch().finally(() => setRefreshing(false));
-          }}
-        />
-      }
-      ListEmptyComponent={
-        <View style={styles.empty}>
-          <Text style={styles.emptyTitle}>{t`Nothing scheduled`}</Text>
-          <Text style={styles.emptyBody}>
-            {t`Upcoming entries, daily routines, and meetings appear here.`}
-          </Text>
-        </View>
-      }
-      renderSectionHeader={({ section }) => (
-        <Text style={styles.sectionHeader}>{section.title}</Text>
-      )}
-      renderItem={({ item }) => (
-        <Pressable
-          accessibilityRole="button"
-          onPress={() => openEntry(item.entry)}
-          style={({ pressed }) => [styles.row, pressed && styles.rowPressed]}
-        >
-          <View style={styles.rowBody}>
-            <Text numberOfLines={1} style={styles.rowTitle}>
-              {item.entry.title}
+    <>
+      <SectionList
+        style={[styles.screen, sideInsets]}
+        contentContainerStyle={styles.content}
+        contentInsetAdjustmentBehavior="automatic"
+        sections={sections}
+        keyExtractor={(item) => item.key}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={() => {
+              setRefreshing(true);
+              const today = startOfToday();
+              setWindowStart((prev) => (dayKey(prev) === dayKey(today) ? prev : today));
+              void query.refetch().finally(() => setRefreshing(false));
+            }}
+          />
+        }
+        ListEmptyComponent={
+          <View style={styles.empty}>
+            <Text style={styles.emptyTitle}>{t`Nothing scheduled`}</Text>
+            <Text style={styles.emptyBody}>
+              {t`Upcoming events, daily routines, and meetings appear here.`}
             </Text>
-            {item.entry.notes ? (
-              <Text numberOfLines={1} style={styles.rowNotes}>
-                {item.entry.notes}
-              </Text>
-            ) : null}
+            <NativeActionButton
+              label={t`New event`}
+              fill={false}
+              onPress={() => setCreating(true)}
+              style={styles.emptyAction}
+            />
           </View>
-          <Text style={styles.rowTime}>{formatEntryTime(item.entry)}</Text>
-        </Pressable>
-      )}
-    />
+        }
+        renderSectionHeader={({ section }) => (
+          <Text style={styles.sectionHeader}>{section.title}</Text>
+        )}
+        renderItem={({ item }) => (
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => openEntry(item.entry)}
+            style={({ pressed }) => [styles.row, pressed && styles.rowPressed]}
+          >
+            <View style={styles.rowBody}>
+              <Text numberOfLines={1} style={styles.rowTitle}>
+                {item.entry.title}
+              </Text>
+              {item.entry.notes ? (
+                <Text numberOfLines={1} style={styles.rowNotes}>
+                  {item.entry.notes}
+                </Text>
+              ) : null}
+            </View>
+            <Text style={styles.rowTime}>{formatEntryTime(item.entry, allDayLabel)}</Text>
+          </Pressable>
+        )}
+      />
+      <NewCalendarEventSheet
+        visible={creating}
+        onClose={() => setCreating(false)}
+        onCreated={() => void refreshRpcQueries("calendar/range")}
+      />
+    </>
   );
 }
 
@@ -330,6 +360,9 @@ function createStyles() {
       fontSize: 14,
       color: native.secondaryLabel,
       textAlign: "center",
+    },
+    emptyAction: {
+      marginTop: 8,
     },
   });
 }

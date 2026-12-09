@@ -288,7 +288,7 @@ export function SidebarFooter({
                       ) : id === "board" ? (
                         <Trans>Board</Trans>
                       ) : (
-                        <Trans>Collections</Trans>
+                        <Trans>CRM</Trans>
                       )}
                     </Button>
                   );

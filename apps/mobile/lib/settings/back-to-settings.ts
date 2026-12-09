@@ -5,7 +5,7 @@ import { Platform } from "react-native";
 import { openFromSettingsSheet } from "./settings-sheet";
 
 type SettingsDestination =
-  | { pathname: "/artifacts" | "/board"; params?: never }
+  | { pathname: "/artifacts" | "/board" | "/mail" | "/calendar" | "/collections"; params?: never }
   | { pathname: "/space-members"; params: { spaceId: string } };
 
 type SettingsPage = "/account" | "/spaces";

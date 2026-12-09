@@ -54,6 +54,7 @@ import { appUsageSupported } from "../../lib/devices/app-usage";
 import { dateLocaleForUi, useUiLocale } from "../../lib/i18n/i18n";
 import { useSideInsets } from "../../lib/layout/side-insets";
 import { native, useMobileTokens, useThemedStyles } from "../../lib/native/native";
+import { WORKSPACE_APP_META } from "../../lib/navigation/workspace-apps";
 import { formatUpdateLabel, getAppVersionInfo } from "../../lib/platform/app-version";
 import { openExternalUrl } from "../../lib/platform/open-url";
 import { openWriteReview, writeReviewUrl } from "../../lib/platform/store-review";
@@ -76,7 +77,7 @@ type SettingsLink = { title: string; href: Href; icon: Icon };
 export default function Account() {
   useRestoreSpaces();
   const sideInsets = useSideInsets();
-  const { t } = useLingui();
+  const { t, i18n } = useLingui();
   const locale = useUiLocale();
   const router = useRouter();
   const tokens = useMobileTokens();
@@ -124,7 +125,13 @@ export default function Account() {
       disabled={signingOut}
       leading={icon(glyph)}
       onPress={() => {
-        if (href === "/artifacts" || href === "/board") {
+        if (
+          href === "/artifacts" ||
+          href === "/board" ||
+          href === "/mail" ||
+          href === "/calendar" ||
+          href === "/collections"
+        ) {
           openFromSettings(router, { pathname: href }, "/account");
         } else if (typeof href === "string" && isSettingsLink(href)) {
           router.push(href);
@@ -332,11 +339,11 @@ export default function Account() {
       icon: { ios: "doc.on.doc", android: "documents-outline" },
     },
     ...enabledWorkspaceApps(me?.labs).map((app: WorkspaceAppDescriptor) => {
-      const id = app.id as WorkspaceAppId;
+      const meta = WORKSPACE_APP_META[app.id as WorkspaceAppId];
       return {
-        title: id === "board" ? t`Board` : id,
-        href: app.mobilePath as "/board",
-        icon: { ios: "rectangle.split.3x1" as const, android: "grid-outline" as const },
+        title: i18n._(meta.label),
+        href: app.mobilePath as Href,
+        icon: { ios: meta.ios, android: meta.android },
       };
     }),
   ];

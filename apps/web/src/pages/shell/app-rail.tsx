@@ -95,7 +95,7 @@ function AppRail({
     mail: { label: t`Mail`, icon: <Mail strokeWidth={1.75} /> },
     calendar: { label: t`Calendar`, icon: <Calendar strokeWidth={1.75} /> },
     board: { label: t`Board`, icon: <SquareKanban strokeWidth={1.75} /> },
-    collections: { label: t`Collections`, icon: <Table2 strokeWidth={1.75} /> },
+    collections: { label: t`CRM`, icon: <Table2 strokeWidth={1.75} /> },
   };
   const activeAppId =
     apps.find((app) => matchPath({ path: app.webPath, end: false }, pathname) !== null)?.id ?? null;

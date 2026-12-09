@@ -83,7 +83,7 @@ it("marks the section on screen", async () => {
   expect(current()).toBe("Calendar");
   await render("/app/collections/col-1", WORKSPACE_APPS);
   expect(host.textContent).toContain("collection");
-  expect(current()).toBe("Collections");
+  expect(current()).toBe("CRM");
 });
 
 it("leaves the page alone when no workspace app is enabled", async () => {

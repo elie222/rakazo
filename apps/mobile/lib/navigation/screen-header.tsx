@@ -1,9 +1,11 @@
-import type { NativeStackNavigationOptions } from "expo-router";
+import type { NativeStackHeaderItem, NativeStackNavigationOptions } from "expo-router";
 import { useNavigation } from "expo-router";
 import type { SFSymbol } from "expo-symbols";
-import type { ComponentType } from "react";
-import { useLayoutEffect, useRef } from "react";
+import type { ComponentProps, ComponentType } from "react";
+import { Fragment, useLayoutEffect, useRef } from "react";
+import { GlassIconButton, HeaderActionGroup } from "../../components/native/glass-icon-button";
 import { NativeActionButton } from "../../components/native/native-action-button";
+import type { NativeSymbol } from "../../components/native/native-symbol";
 import { mobileTokens } from "../appearance/appearance";
 import { iosAtLeast } from "../native/native-controls";
 
@@ -16,11 +18,14 @@ export type ScreenHeaderAction = {
   busy?: boolean;
   /** Primary unless named, as a header Save is. */
   prominence?: "primary" | "secondary" | "destructive";
+  /** Renders as an icon button in the header instead of a text label. */
+  symbol?: SFSymbol;
+  androidIcon?: ComponentProps<typeof NativeSymbol>["android"];
 };
 
 export type ScreenHeaderMenuProps = {
   label: string;
-  items: readonly { id: string; label: string }[];
+  items: readonly { id: string; label: string; selected?: boolean }[];
   onSelect: (id: string) => void;
 };
 
@@ -30,114 +35,190 @@ type ScreenHeaderMenu = ScreenHeaderMenuProps & {
   Fallback: ComponentType<ScreenHeaderMenuProps>;
 };
 
+type ScreenHeaderItem = ScreenHeaderAction | ScreenHeaderMenu;
+
 /**
- * A screen's title and its one trailing header action. A menu uses native bar items on iOS 26
- * and its supplied trigger elsewhere. The header is set again only when it would look
- * different, and a press always runs the handler of the latest render.
+ * A screen's title and its trailing header actions. Menus and icon actions use native bar items
+ * on iOS 26 and their fallback controls elsewhere. The header is set again only when it would
+ * look different, and a press always runs the handler of the latest render.
  *
- * A `title` left out keeps the one the layout gave the route. An `action` left out leaves the
- * trailing side alone, and `null` clears it. A button this hook put there never outlives its
+ * A `title` left out keeps the one the layout gave the route. `action`/`actions` left out leaves
+ * the trailing side alone, and `null` clears it. A button this hook put there never outlives its
  * action: it is cleared when the action stops being given, too.
  */
 export function useScreenHeader({
   title,
   action,
+  actions,
 }: {
   title?: string;
-  action?: ScreenHeaderAction | ScreenHeaderMenu | null;
+  action?: ScreenHeaderItem | null;
+  actions?: readonly ScreenHeaderItem[] | null;
 }) {
   const navigation = useNavigation();
-  const latest = useRef(action);
+  const resolved =
+    actions !== undefined ? actions : action === undefined ? undefined : action ? [action] : null;
+  const latest = useRef(resolved);
   const installed = useRef(false);
   useLayoutEffect(() => {
-    latest.current = action;
+    latest.current = resolved;
   });
 
-  const trailing = action === undefined ? "untouched" : action ? "shown" : "cleared";
-  const label = action?.label ?? "";
-  const menu = action?.kind === "menu" ? action : undefined;
-  const button = action?.kind === "menu" ? undefined : action;
-  const inactive = Boolean(button?.disabled || button?.busy);
-  const prominence = button?.prominence ?? "primary";
-  const menuLayout = menu && JSON.stringify([menu.symbol, menu.items]);
-  const Fallback = menu?.Fallback;
+  const trailing =
+    resolved === undefined ? "untouched" : resolved && resolved.length > 0 ? "shown" : "cleared";
+  const layoutKey =
+    resolved && resolved.length > 0
+      ? JSON.stringify(
+          resolved.map((entry) =>
+            entry.kind === "menu"
+              ? ["menu", entry.label, entry.symbol, entry.items]
+              : [
+                  "button",
+                  entry.label,
+                  Boolean(entry.disabled || entry.busy),
+                  entry.prominence ?? "primary",
+                  entry.symbol ?? null,
+                  entry.androidIcon ?? null,
+                ],
+          ),
+        )
+      : "";
+  const fallbacks = resolved
+    ?.map((entry) => (entry.kind === "menu" ? entry.Fallback : null))
+    .filter(Boolean);
+  const fallbackKey = fallbacks?.length ?? 0;
 
   useLayoutEffect(() => {
     const clears = trailing === "cleared" || (trailing === "untouched" && installed.current);
     if (title === undefined && trailing === "untouched" && !clears) return;
     const options: NativeStackNavigationOptions = title === undefined ? {} : { title };
-    const press = () => {
-      const now = latest.current;
-      if (now && now.kind !== "menu" && !now.disabled && !now.busy) now.onPress();
-    };
     installed.current = trailing === "shown";
+    const items = latest.current;
     if (clears) {
       if (iosAtLeast(26)) options.unstable_headerRightItems = undefined;
       else options.headerRight = undefined;
-    } else if (menuLayout !== undefined && Fallback) {
-      const menu = latest.current;
-      if (menu?.kind === "menu") {
-        Object.assign(
-          options,
-          headerMenuOptions(menu, (id) => {
-            const now = latest.current;
-            if (now?.kind === "menu") now.onSelect(id);
-          }),
-        );
+    } else if (trailing === "shown" && items && items.length > 0) {
+      if (iosAtLeast(26)) {
+        options.unstable_headerRightItems = () =>
+          items.map((entry, index) => toNativeHeaderItem(entry, index, latest));
+      } else {
+        options.headerRight = () =>
+          items.length === 1 ? (
+            renderFallbackHeaderItem(items[0]!, 0, latest)
+          ) : (
+            <HeaderActionGroup>
+              {items.map((entry, index) => (
+                <Fragment key={`${entry.kind ?? "button"}:${entry.label}:${index}`}>
+                  {renderFallbackHeaderItem(entry, index, latest)}
+                </Fragment>
+              ))}
+            </HeaderActionGroup>
+          );
       }
-    } else if (trailing === "shown" && iosAtLeast(26)) {
-      options.unstable_headerRightItems = () => [
-        {
-          type: "button" as const,
-          label,
-          ...(prominence === "destructive"
-            ? { tintColor: mobileTokens().destructive }
-            : prominence === "primary"
-              ? { variant: "prominent" as const, tintColor: mobileTokens().primary }
-              : {}),
-          disabled: inactive,
-          onPress: press,
-        },
-      ];
-    } else if (trailing === "shown") {
-      options.headerRight = () => (
-        <NativeActionButton
-          disabled={inactive}
-          fill={false}
-          label={label}
-          onPress={press}
-          prominence={prominence}
-        />
-      );
     }
     navigation.setOptions(options);
-  }, [navigation, title, trailing, label, inactive, prominence, menuLayout, Fallback]);
+  }, [navigation, title, trailing, layoutKey, fallbackKey]);
 }
 
-function headerMenuOptions(
-  { label, items, symbol, Fallback }: ScreenHeaderMenu,
-  onSelect: ScreenHeaderMenuProps["onSelect"],
-): NativeStackNavigationOptions {
-  if (!iosAtLeast(26)) {
-    return { headerRight: () => <Fallback label={label} items={items} onSelect={onSelect} /> };
+function toNativeHeaderItem(
+  entry: ScreenHeaderItem,
+  index: number,
+  latest: { current: readonly ScreenHeaderItem[] | null | undefined },
+): NativeStackHeaderItem {
+  if (entry.kind === "menu") {
+    return {
+      type: "menu",
+      label: entry.label,
+      accessibilityLabel: entry.label,
+      icon: { type: "sfSymbol", name: entry.symbol },
+      menu: {
+        items: entry.items.map(({ id, label, selected }) => ({
+          type: "action",
+          label,
+          ...(selected !== undefined
+            ? { state: selected ? ("on" as const) : ("off" as const) }
+            : {}),
+          onPress: () => {
+            const now = latest.current?.[index];
+            if (now?.kind === "menu") now.onSelect(id);
+          },
+        })),
+      },
+    };
+  }
+  const inactive = Boolean(entry.disabled || entry.busy);
+  const prominence = entry.prominence ?? "primary";
+  const press = () => {
+    const now = latest.current?.[index];
+    if (now && now.kind !== "menu" && !now.disabled && !now.busy) now.onPress();
+  };
+  if (entry.symbol) {
+    return {
+      type: "button",
+      label: entry.label,
+      accessibilityLabel: entry.label,
+      icon: { type: "sfSymbol", name: entry.symbol },
+      disabled: inactive,
+      onPress: press,
+    };
   }
   return {
-    unstable_headerRightItems: () => [
-      {
-        type: "menu",
-        label,
-        accessibilityLabel: label,
-        icon: { type: "sfSymbol", name: symbol },
-        menu: {
-          items: items.map(({ id, label }) => ({
-            type: "action",
-            label,
-            onPress: () => onSelect(id),
-          })),
-        },
-      },
-    ],
+    type: "button",
+    label: entry.label,
+    ...(prominence === "destructive"
+      ? { tintColor: mobileTokens().destructive }
+      : prominence === "primary"
+        ? { variant: "prominent" as const, tintColor: mobileTokens().primary }
+        : {}),
+    disabled: inactive,
+    onPress: press,
   };
+}
+
+function renderFallbackHeaderItem(
+  entry: ScreenHeaderItem,
+  index: number,
+  latest: { current: readonly ScreenHeaderItem[] | null | undefined },
+) {
+  if (entry.kind === "menu") {
+    const Fallback = entry.Fallback;
+    return (
+      <Fallback
+        label={entry.label}
+        items={entry.items}
+        onSelect={(id) => {
+          const now = latest.current?.[index];
+          if (now?.kind === "menu") now.onSelect(id);
+        }}
+      />
+    );
+  }
+  const inactive = Boolean(entry.disabled || entry.busy);
+  const prominence = entry.prominence ?? "primary";
+  const press = () => {
+    const now = latest.current?.[index];
+    if (now && now.kind !== "menu" && !now.disabled && !now.busy) now.onPress();
+  };
+  if (entry.symbol && entry.androidIcon) {
+    return (
+      <GlassIconButton
+        accessibilityLabel={entry.label}
+        android={entry.androidIcon}
+        disabled={inactive}
+        ios={entry.symbol}
+        onPress={press}
+      />
+    );
+  }
+  return (
+    <NativeActionButton
+      disabled={inactive}
+      fill={false}
+      label={entry.label}
+      onPress={press}
+      prominence={prominence}
+    />
+  );
 }
 
 /**
