@@ -249,6 +249,23 @@ describe("model roles", () => {
     });
   });
 
+  it("checks actions with the main provider's small model when the deployment has no reviewer", async () => {
+    const prisma = roleClient([
+      {
+        role: "main",
+        position: 0,
+        provider: "openai-codex",
+        modelId: "gpt-6.1-sol",
+        thinkingLevel: "high",
+      },
+    ]);
+    await expect(effectiveModelRole(prisma, scope, "approval", { env: {} })).resolves.toEqual({
+      primary: { provider: "openai-codex", modelId: "gpt-6-luna" },
+      backups: [],
+      primarySource: "member",
+    });
+  });
+
   it("uses the member's own ordered list, with their effort", async () => {
     const prisma = roleClient([
       { role: "main", position: 0, provider: "a", modelId: "m", thinkingLevel: "high" },

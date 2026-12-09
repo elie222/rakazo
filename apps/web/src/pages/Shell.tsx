@@ -834,6 +834,7 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
             onReleaseComputer={computerControls.onReleaseComputer}
             onOpenImportSetup={openImportSetup}
             onOpenAgentImport={openAgentImport}
+            onOpenApprovalSettings={() => openSettings("confirmations")}
             rpc={rpc}
           />
         )}

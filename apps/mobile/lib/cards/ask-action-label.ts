@@ -1,4 +1,5 @@
 import { t } from "@lingui/core/macro";
+import { ALLOW_ANY_SITE_ANSWER } from "@rakazo/contracts";
 import { alwaysAllowActionLabel } from "@rakazo/i18n/approval-action";
 
 export type AskAction = { id: string; label: string; outcome?: "created" | "cancelled" };
@@ -25,6 +26,7 @@ export function askActionLabel(
   if (action.id === "allow" && action.label === "Apply now") return t`Apply now`;
   if (action.id === "allow") return t`Allow once`;
   if (action.id === "always") return alwaysAllowActionLabel(action.label, site);
+  if (action.id === ALLOW_ANY_SITE_ANSWER) return t`Allow every site`;
   if (action.id === "deny") return t`Deny`;
   return action.label;
 }

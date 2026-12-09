@@ -863,7 +863,8 @@ describe("thread cards", () => {
     const question = [...container.querySelectorAll("span")].find(
       (span) => span.textContent === longQuestion,
     );
-    return question?.parentElement;
+    // The title sits in a row beside the approval menu; the card is that row's parent.
+    return question?.parentElement?.parentElement;
   }
 
   it.each([false, true])(

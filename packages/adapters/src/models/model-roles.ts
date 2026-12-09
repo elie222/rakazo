@@ -14,7 +14,10 @@ import {
   organizationModelConnectionIn,
   runAsSystem,
 } from "@rakazo/db";
-import { resolveAutoReviewChecker } from "../approvals/auto-review.js";
+import {
+  isAutoReviewCheckerConfigured,
+  resolveAutoReviewChecker,
+} from "../approvals/auto-review.js";
 import {
   approvedModelCreditOffering,
   cheapestModelCreditOffering,
@@ -22,6 +25,7 @@ import {
 } from "../model-credits/offerings.js";
 import type { SavedDeploymentModel } from "./deployment-model.js";
 import { adminDeploymentModel } from "./deployment-model.js";
+import { modelProviderDefinition } from "./model-provider-registry.js";
 import type { ModelChoice, ModelCredential } from "./model-selection.js";
 import { findConnectedModelCredential } from "./model-selection.js";
 
@@ -100,10 +104,41 @@ export async function effectiveModelRole(
   const own = await appliedModelRole(prisma, scope, role, requested);
   if (own.primary) return { ...own, primarySource: "member" };
   const deployment = deploymentModelRole(role, defaults);
+  // A deployment that cannot run its own reviewer checks actions with the small model of the
+  // member's main provider, on the same connection, so Auto works once any model is connected.
+  if (
+    role === "approval" &&
+    !(
+      deployment.primary &&
+      isAutoReviewCheckerConfigured({
+        env: defaults.env,
+        checker: { provider: deployment.primary.provider, model: deployment.primary.modelId },
+      })
+    )
+  ) {
+    const reviewer = await mainProviderReviewModel(prisma, scope, requested);
+    if (reviewer) return { primary: reviewer, backups: own.backups, primarySource: "member" };
+  }
   return {
     primary: deployment.primary,
     backups: own.backups.length ? own.backups : deployment.backups,
     primarySource: deployment.primary ? "deployment" : null,
+  };
+}
+
+/** The small model of the member's main provider, on the main model's connection. */
+export async function mainProviderReviewModel(
+  prisma: Parameters<typeof appliedModelRole>[0],
+  scope: { userId: string; spaceId: string },
+  requested?: SettingsScope,
+): Promise<ModelRoleChoice | null> {
+  const main = (await appliedModelRole(prisma, scope, "main", requested)).primary;
+  const modelId = main && modelProviderDefinition(main.provider)?.reviewModel;
+  if (!main || !modelId) return null;
+  return {
+    provider: main.provider,
+    modelId,
+    ...(main.credentialId ? { credentialId: main.credentialId } : {}),
   };
 }
 

@@ -29,6 +29,7 @@ import {
   listAvailablePiCatalog,
   McpOAuthBroker,
   McpOAuthDefaultClientSettings,
+  mainProviderReviewModel,
   memberHoldsUnspentCreditGrant,
   modelCredentialAuthKindsForSpace,
   modelCreditOfferings,
@@ -378,6 +379,9 @@ export function createRouterContext(deps: RouterDeps) {
         checker: { provider: deploymentPrimary.provider, model: deploymentPrimary.modelId },
       })
     ) {
+      // Runs then check with the main provider's small model (see effectiveModelRole).
+      const reviewer = await mainProviderReviewModel(deps.prisma, actor);
+      if (reviewer) return { deploymentPrimary: reviewer };
       try {
         const ready = await hasReadyModelCredential(
           deps.prisma,

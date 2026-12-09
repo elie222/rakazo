@@ -51,6 +51,8 @@ export interface ModelProviderDefinition {
   subscriptionNameId?: string;
   /** The model a new connection preselects; only an exact catalog id. */
   recommendedModel?: string;
+  /** A small, cheap model that checks actions in Auto when nobody chose an approval model. */
+  reviewModel?: string;
   /** What a new subscription sign-in runs, where the plan covers a stronger model than a key. */
   subscriptionModel?: { id: string; thinkingLevel: ThinkingLevel };
   /** Bundled or live-listed ids the provider refuses agent runs for every new account. */
@@ -139,6 +141,7 @@ export const modelProviders = {
     subscriptionName: subscriptionNames.codex.message,
     subscriptionNameId: subscriptionNames.codex.id,
     recommendedModel: "gpt-6.1-sol",
+    reviewModel: "gpt-6-luna",
     subscriptionModel: { id: "gpt-6.1-sol", thinkingLevel: "low" },
     signIn: {
       mode: "device-code",
@@ -156,6 +159,7 @@ export const modelProviders = {
   },
   openai: {
     recommendedModel: "gpt-6-luna",
+    reviewModel: "gpt-6-luna",
     media: {
       images: openAIImages,
       create: ({ apiKey, imageModel }) =>
@@ -168,6 +172,7 @@ export const modelProviders = {
   openrouter: {
     usageLookup: (apiKey: string) => new OpenRouterUsageLookup(apiKey),
     recommendedModel: "anthropic/claude-haiku-5.5",
+    reviewModel: "anthropic/claude-haiku-5.5",
     keyCheck: {
       url: "https://openrouter.ai/api/v1/key",
       headers: bearer,
@@ -189,6 +194,7 @@ export const modelProviders = {
   },
   anthropic: {
     recommendedModel: "claude-haiku-5-5",
+    reviewModel: "claude-haiku-5-5",
     subscriptionModel: { id: "claude-opus-5-5", thinkingLevel: "low" },
     subscriptionName: subscriptionNames.anthropic.message,
     subscriptionNameId: subscriptionNames.anthropic.id,
@@ -244,6 +250,7 @@ export const modelProviders = {
   deepseek: {
     keyCheck: { url: "https://api.deepseek.com/models", headers: bearer, rejection: unauthorized },
     deployment: { keyEnv: "DEEPSEEK_API_KEY", defaultModel: "deepseek-flash" },
+    reviewModel: "deepseek-flash",
   },
   "cloudflare-workers-ai": { recommendedModel: "@cf/openai/gpt-oss-20b" },
   azure: { displayName: "Azure OpenAI" },

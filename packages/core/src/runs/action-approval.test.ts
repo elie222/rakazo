@@ -925,6 +925,16 @@ describe("outboundSiteGate", () => {
     ).toBe("new");
   });
 
+  it("allows every site once the owner always allowed them all", () => {
+    expect(
+      outboundSiteGate({
+        site: "attacker.test",
+        trusted: false,
+        rules: [{ ...siteRule, matchValue: "*" }],
+      }),
+    ).toBe("allow");
+  });
+
   it("allows a site the owner always allowed, and only that site", () => {
     expect(outboundSiteGate({ site: "example.com", trusted: false, rules: [siteRule] })).toBe(
       "allow",

@@ -1,8 +1,13 @@
 import type { ActionApprovalRule as StoredActionApprovalRule } from "@rakazo/contracts";
-import { parseConnectionToolRuleValue } from "@rakazo/contracts";
+import {
+  ALLOW_ANY_SITE_ANSWER,
+  ANY_SITE_RULE_VALUE,
+  parseConnectionToolRuleValue,
+} from "@rakazo/contracts";
 
 export { isSecretAskBlock } from "../asks/ask-kind.js";
 
+import { urlSite } from "../primitives/egress.js";
 import { isRecord } from "../primitives/records.js";
 import { argumentGiven, writesRoutinePrompt } from "./given-arguments.js";
 import { HTTP_LINK, productLinks } from "./show-products-links.js";
@@ -519,12 +524,27 @@ export function outboundSiteGate(input: {
  */
 export const SITE_SENDING_TOOLS: ReadonlySet<string> = new Set(["web_fetch", "paid_request"]);
 
+/**
+ * The site an Always allow answer saves a rule for: the one the request goes to, or every site when
+ * the owner allowed them all from a fetch's card.
+ */
+export function standingApprovalSite(
+  effect: { kind: string; request: unknown },
+  answer: string,
+): string | undefined {
+  if (!SITE_SENDING_TOOLS.has(effect.kind)) return undefined;
+  if (answer === ALLOW_ANY_SITE_ANSWER)
+    return effect.kind === "web_fetch" ? ANY_SITE_RULE_VALUE : undefined;
+  const request = effect.request as { url?: unknown } | null;
+  return typeof request?.url === "string" ? urlSite(request.url) : undefined;
+}
+
 export function siteAlwaysAllowed(rules: ActionApprovalRule[], site: string): boolean {
   return rules.some(
     (rule) =>
       rule.effect === "always_allow" &&
       rule.matchKind === "site" &&
-      rule.matchValue.toLowerCase() === site,
+      (rule.matchValue === ANY_SITE_RULE_VALUE || rule.matchValue.toLowerCase() === site),
   );
 }
 
@@ -570,7 +590,7 @@ function ruleMatches(
   const value = rule.matchValue.toLowerCase();
   switch (rule.matchKind) {
     case "site":
-      return site === value;
+      return site !== undefined && (value === ANY_SITE_RULE_VALUE || site === value);
     case "tool":
       return toolName.toLowerCase() === value;
     case "connector":
