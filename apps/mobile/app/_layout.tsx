@@ -10,6 +10,7 @@ import {
   RemoteImagesContext,
 } from "@rakazo/chat-ui/native";
 import { analyticsScreen } from "@rakazo/core";
+import { QueryClientProvider } from "@tanstack/react-query";
 import {
   DarkTheme,
   Stack,
@@ -739,7 +740,9 @@ export default function Layout() {
   return (
     <I18nProvider i18n={i18n}>
       <AppErrorBoundary>
-        <LayoutContent />
+        <QueryClientProvider client={queryClient}>
+          <LayoutContent />
+        </QueryClientProvider>
       </AppErrorBoundary>
     </I18nProvider>
   );
