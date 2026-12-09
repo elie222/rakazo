@@ -6,7 +6,7 @@ import {
   outgoingDraftPresentation,
 } from "@rakazo/contracts";
 import { Button, Input, Textarea } from "@rakazo/ui-web";
-import { Mail, MessageSquare } from "lucide-react";
+import { Globe, Mail, MessageSquare } from "lucide-react";
 import { useId, useState } from "react";
 import type { ArtifactTarget } from "../../lib/pages/artifact-open";
 import { useSave } from "../../lib/query/query";
@@ -37,7 +37,7 @@ export function OutgoingDraftCard({
         answer: input,
       }),
   });
-  const { status, shown, isEmail } = outgoingDraftPresentation(
+  const { status, shown, isEmail, isPost, isReply } = outgoingDraftPresentation(
     block,
     draft.values,
     values,
@@ -46,7 +46,7 @@ export function OutgoingDraftCard({
   );
   const open = status === "pending";
   const toLabel = t`To`;
-  const Icon = isEmail ? Mail : MessageSquare;
+  const Icon = isEmail ? Mail : isPost ? Globe : MessageSquare;
   const inlineField = "rounded-sm border-transparent px-0 py-0 shadow-none dark:bg-transparent";
 
   return (
@@ -57,7 +57,17 @@ export function OutgoingDraftCard({
       <div className="px-5 pt-5 sm:px-6">
         <div className="flex items-center gap-2 text-body-sm text-muted-foreground">
           <Icon aria-hidden="true" className="size-4 shrink-0" />
-          {t`${draft.source} draft`}
+          {isReply ? t`${draft.source} reply` : t`${draft.source} draft`}
+          {isPost && draft.replyLink ? (
+            <a
+              href={draft.replyLink}
+              target="_blank"
+              rel="noreferrer"
+              className="ms-auto shrink-0 underline underline-offset-2 hover:text-foreground"
+            >
+              <Trans>See original post</Trans>
+            </a>
+          ) : null}
         </div>
         {open && block.detail ? (
           <p className="mt-3 whitespace-pre-wrap break-words border-s-2 border-warning ps-3 text-body-sm">
@@ -78,29 +88,31 @@ export function OutgoingDraftCard({
               <p className="mb-1 break-words py-2 text-body-lg font-semibold">{shown.subject}</p>
             ) : null
           ) : null}
-          <div className="flex min-w-0 items-baseline gap-3 border-b border-border pb-2">
-            {open ? (
-              <label htmlFor={`${id}-to`} className="shrink-0 text-body-sm text-muted-foreground">
-                {toLabel}
-              </label>
-            ) : (
-              <span className="shrink-0 text-body-sm text-muted-foreground">{toLabel}</span>
-            )}
-            {open ? (
-              <Textarea
-                id={`${id}-to`}
-                rows={1}
-                inputMode={isEmail ? "email" : "text"}
-                spellCheck={false}
-                autoCapitalize="none"
-                className={`${inlineField} min-h-0 resize-none break-all`}
-                value={values.to}
-                onChange={(event) => setValues({ ...values, to: event.target.value })}
-              />
-            ) : (
-              <p className="min-w-0 break-all text-body">{shown.to}</p>
-            )}
-          </div>
+          {shown.kind === "post" || values.kind === "post" ? null : (
+            <div className="flex min-w-0 items-baseline gap-3 border-b border-border pb-2">
+              {open ? (
+                <label htmlFor={`${id}-to`} className="shrink-0 text-body-sm text-muted-foreground">
+                  {toLabel}
+                </label>
+              ) : (
+                <span className="shrink-0 text-body-sm text-muted-foreground">{toLabel}</span>
+              )}
+              {open ? (
+                <Textarea
+                  id={`${id}-to`}
+                  rows={1}
+                  inputMode={isEmail ? "email" : "text"}
+                  spellCheck={false}
+                  autoCapitalize="none"
+                  className={`${inlineField} min-h-0 resize-none break-all`}
+                  value={values.to}
+                  onChange={(event) => setValues({ ...values, to: event.target.value })}
+                />
+              ) : (
+                <p className="min-w-0 break-all text-body">{shown.to}</p>
+              )}
+            </div>
+          )}
           <div className="py-4">
             {open ? (
               <Textarea
@@ -137,7 +149,7 @@ export function OutgoingDraftCard({
               disabled={answer.pending || !OutgoingDraftValues.safeParse(values).success}
               onClick={() => answer.run(outgoingDraftAnswer(values))}
             >
-              <Trans>Send</Trans>
+              {isPost ? <Trans>Post</Trans> : <Trans>Send</Trans>}
             </Button>
           </>
         ) : (
