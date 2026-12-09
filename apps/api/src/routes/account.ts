@@ -1,4 +1,5 @@
 import { ORPCError } from "@orpc/server";
+import { SecretStoreUnavailableError } from "@rakazo/adapter-kit";
 import {
   changeUserTimezone,
   createReleaseFreshness,
@@ -9,6 +10,7 @@ import {
   incomingCallThreadWhere,
   isAutoReviewCheckerConfigured,
   loadUserIncomingCalls,
+  mainProviderReviewModel,
   meetingCalendarScope,
   nativeCalendarScope,
   PushSessionEndedError,
@@ -896,7 +898,22 @@ async function loadAutoReviewSettings(deps: RouterDeps, actor: Actor, scope?: Se
           select: { id: true },
         })
       : null;
-    return { ...settings, checkerAvailable: environmentAvailable || Boolean(credential) };
+    // Without either, actions are checked with the small model of the member's main provider.
+    const fallback =
+      environmentAvailable || credential
+        ? null
+        : await mainProviderReviewModel(
+            { prisma: deps.prisma, secretStore: deps.secrets },
+            actor,
+            scope === "account" ? "account" : undefined,
+          ).catch((error: unknown) => {
+            if (error instanceof SecretStoreUnavailableError) return null;
+            throw error;
+          });
+    return {
+      ...settings,
+      checkerAvailable: environmentAvailable || Boolean(credential) || Boolean(fallback),
+    };
   }
   const connections = await Promise.all(
     memberChoices.map((choice) =>

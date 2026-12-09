@@ -78,17 +78,23 @@ describe("approval rules", () => {
     });
   });
 
-  it("keep a rule that asks about every site when a card allows fetching every site", async () => {
+  it("refuse to replace a rule that asks about every site when a card allows every site", async () => {
     const everySite = { matchKind: "site", matchValue: "*" };
-    for (const [effect, saved] of [
-      ["require_approval", false],
-      ["always_allow", true],
-    ] as const) {
-      const client = confirmationsClient();
-      client.userActionApprovalRule.findMany.mockResolvedValue([{ effect, ...everySite }]);
-      await saveStandingApproval(client.prisma, scope, everySite);
-      expect(client.userActionApprovalRule.upsert).toHaveBeenCalledTimes(saved ? 1 : 0);
-    }
+    const asking = confirmationsClient();
+    asking.userActionApprovalRule.findMany.mockResolvedValue([
+      { id: "rule", effect: "require_approval", ...everySite },
+    ]);
+    await expect(saveStandingApproval(asking.prisma, scope, everySite)).rejects.toMatchObject({
+      code: "CONFLICT",
+    });
+    expect(asking.userActionApprovalRule.deleteMany).not.toHaveBeenCalled();
+
+    const allowing = confirmationsClient();
+    allowing.userActionApprovalRule.findMany.mockResolvedValue([
+      { id: "rule", effect: "always_allow", ...everySite },
+    ]);
+    await saveStandingApproval(allowing.prisma, scope, everySite);
+    expect(allowing.userActionApprovalRule.upsert).toHaveBeenCalledTimes(1);
   });
 
   it("lock, compare and save by the match value as its row stores it", async () => {
