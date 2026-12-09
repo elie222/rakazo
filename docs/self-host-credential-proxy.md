@@ -11,6 +11,9 @@ APIs that credential reaches, can ask a person to approve a call first, and reco
 CREDENTIAL_PROXY_PROVIDER=onecli
 # Optional: a self-hosted OneCLI API instead of https://api.onecli.sh
 # CREDENTIAL_PROXY_BASE_URL=https://onecli.example.com
+# A plaintext base URL is refused unless it is loopback. Set this when the API is reached over
+# HTTP inside a network you trust.
+# CREDENTIAL_PROXY_ALLOW_INSECURE_HTTP=false
 ```
 
 Bot computers must reach that API, which serves the setup, and its gateway, which carries the

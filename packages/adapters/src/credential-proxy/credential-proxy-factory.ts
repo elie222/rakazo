@@ -8,7 +8,41 @@ export function createCredentialProxyProvider(
   const kind = env.CREDENTIAL_PROXY_PROVIDER?.trim().toLowerCase();
   if (!kind || kind === "disabled") return undefined;
   if (kind !== "onecli") throw new Error("Unknown credential proxy provider");
-  return new OneCliCredentialProxy({
-    baseUrl: env.CREDENTIAL_PROXY_BASE_URL?.trim() || undefined,
-  });
+  return new OneCliCredentialProxy({ baseUrl: credentialProxyBaseUrl(env) });
+}
+
+/**
+ * The proxy's base URL. A bot's agent credential is sent to it, so a plaintext URL is refused
+ * unless it names this machine: a proxy here may speak HTTP, anyone else must speak HTTPS, or an
+ * operator who trusts their own network says so.
+ */
+function credentialProxyBaseUrl(env: NodeJS.ProcessEnv): string | undefined {
+  const raw = env.CREDENTIAL_PROXY_BASE_URL?.trim();
+  if (!raw) return undefined;
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    throw new Error("Invalid CREDENTIAL_PROXY_BASE_URL");
+  }
+  if (url.protocol !== "https:" && url.protocol !== "http:")
+    throw new Error("Invalid CREDENTIAL_PROXY_BASE_URL");
+  if (
+    url.protocol === "http:" &&
+    !isLoopbackHostname(url.hostname) &&
+    env.CREDENTIAL_PROXY_ALLOW_INSECURE_HTTP !== "true"
+  )
+    throw new Error(
+      "CREDENTIAL_PROXY_BASE_URL requires HTTPS or CREDENTIAL_PROXY_ALLOW_INSECURE_HTTP=true",
+    );
+  return raw;
+}
+
+/** `localhost`, `::1` or any 127.0.0.0/8 address, as a URL keeps them. */
+function isLoopbackHostname(hostname: string): boolean {
+  return (
+    hostname === "localhost" ||
+    hostname === "[::1]" ||
+    /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(hostname)
+  );
 }
