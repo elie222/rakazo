@@ -161,6 +161,16 @@ describe("OneCLI session requests", () => {
     expect(body.name).toHaveLength(64);
   });
 
+  it("sends no session request once the run is cancelled", async () => {
+    const requests = serve({ "POST /v2/agent-session-requests": started });
+    const cancelled = new AbortController();
+    cancelled.abort();
+    await expect(
+      provider().signUp({ name: "Researcher" }, { signal: cancelled.signal } as AdapterContext),
+    ).rejects.toMatchObject({ name: "AbortError" });
+    expect(requests).toEqual([]);
+  });
+
   it("cuts a long name between characters, within OneCLI's limit", async () => {
     const requests = serve({ "POST /v2/agent-session-requests": started });
     await provider().signUp({ name: "🤖".repeat(40) }, context);

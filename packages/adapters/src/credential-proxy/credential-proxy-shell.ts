@@ -136,9 +136,9 @@ export async function credentialProxyEnvironment(
   } catch (error) {
     return skipped("setup", error);
   }
-  // The proxy and certificate settings win; the provider's own defaults yield to the vault's.
-  const defaults = Object.entries(session.defaultEnv ?? {}).filter(
-    ([key]) => !Object.hasOwn(env, key),
-  );
-  return { env: { ...env, ...Object.fromEntries(defaults), ...session.env } };
+  // The proxy and certificate settings win. The provider's own defaults go together or not at
+  // all: one the vault sets means the owner set up their own, which none of them may mix with.
+  const defaults = session.defaultEnv ?? {};
+  const ownSettings = Object.keys(defaults).some((key) => Object.hasOwn(env, key));
+  return { env: { ...env, ...(ownSettings ? {} : defaults), ...session.env } };
 }

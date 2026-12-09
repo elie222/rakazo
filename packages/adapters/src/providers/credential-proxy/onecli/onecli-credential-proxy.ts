@@ -67,8 +67,10 @@ export class OneCliCredentialProxy implements CredentialProxyProvider {
     }
   }
 
-  async signUp(request: { name: string }): Promise<CredentialProxySignUp> {
+  async signUp(request: { name: string }, context: AdapterContext): Promise<CredentialProxySignUp> {
     const { OneCLI, OneCLIApiError, OneCLIError } = await import("@onecli-sh/sdk");
+    // The run may end while the SDK loads: no request is sent after.
+    context.signal.throwIfAborted();
     const started = await OneCLI.requestSession(
       { name: sessionName(request.name), kind: "rakazo" },
       { url: this.options.baseUrl },

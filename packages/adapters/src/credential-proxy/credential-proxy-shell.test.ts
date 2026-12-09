@@ -175,14 +175,24 @@ describe("shell commands through the credential proxy", () => {
     expect(session).toHaveBeenCalledTimes(2);
   });
 
-  it("keeps a command variable the vault gives under one of the proxy's own names", async () => {
-    const { ctx, setups } = setup({
-      defaultEnv: { ONECLI_AGENT_TOKEN: CREDENTIAL, ONECLI_API_HOST: "https://api" },
+  it("adds none of the proxy's own settings once the vault gives one of them", async () => {
+    const defaultEnv = { ONECLI_AGENT_TOKEN: CREDENTIAL, ONECLI_API_HOST: "https://api" };
+    const { ctx, setups } = setup({ defaultEnv });
+    // Without one, the commands get them all.
+    expect(await credentialProxyEnvironment(ctx, computer("a"), withCredential)).toEqual({
+      env: { ...withCredential, ...defaultEnv, ...PROXY_ENV },
     });
-    const env = { ...withCredential, ONECLI_AGENT_TOKEN: "fake-owner-token" };
-    expect(await credentialProxyEnvironment(ctx, computer("a"), env)).toEqual({
-      env: { ...env, ...PROXY_ENV, ONECLI_API_HOST: "https://api" },
-    });
+    // An owner's own address never gets the proxy's credential with it, nor the other way round.
+    const owners: Record<string, string>[] = [
+      { ONECLI_API_HOST: "https://fake-owner-host" },
+      { ONECLI_AGENT_TOKEN: "fake-owner-token" },
+    ];
+    for (const own of owners) {
+      const env = { ...withCredential, ...own };
+      expect(await credentialProxyEnvironment(ctx, computer("a"), env)).toEqual({
+        env: { ...env, ...PROXY_ENV },
+      });
+    }
     // The setup reads the proxy's own settings, whatever the vault holds.
     expect(setups[0]?.env).toEqual({
       ...PROXY_ENV,

@@ -5,8 +5,10 @@ export interface CredentialProxySession {
   /** Exported into every shell command: the proxy's address, certificate paths and credential. */
   env: Record<string, string>;
   /**
-   * Exported too, unless the vault already gives a command variable of that name: the provider's
-   * own settings for its tools, which the owner may set otherwise. The setup always gets them.
+   * The provider's own settings for its tools, such as its address and credential, which the
+   * owner may set otherwise. Exported together, unless the vault gives a command variable under
+   * any of these names: then none are, so the provider's credential never goes with the owner's
+   * address. The setup always gets them.
    */
   defaultEnv?: Record<string, string>;
   /**
