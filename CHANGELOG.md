@@ -10,7 +10,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Security
 
-- Memory tool answers hide protected values, such as passwords and tokens the run knows, wherever they return stored memory text, including `remember` errors and `recall_memory` and `reflect_memory` results. Memory text is hidden in full before it is cut to length, so a cut can no longer leave part of a secret visible.
+- Memory tools hide protected values, such as passwords and tokens the run knows, in the stored memory text they return: in `remember` errors and `recall_memory` and `reflect_memory` results. Memory text is hidden in full before it is cut to length, so a cut can no longer leave part of a secret visible.
 
 ### Added
 
