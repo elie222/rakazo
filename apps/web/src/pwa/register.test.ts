@@ -36,7 +36,20 @@ describe("registerServiceWorker", () => {
   it("skips registration when navigator.serviceWorker lacks a register function", () => {
     const target = new EventTarget() as EventTarget & Parameters<typeof registerServiceWorker>[0];
     Object.assign(target, { navigator: { serviceWorker: {} } });
+    const addEventListener = vi.spyOn(target, "addEventListener");
     registerServiceWorker(target, true);
-    expect(() => target.dispatchEvent(new Event("load"))).not.toThrow();
+    expect(addEventListener).not.toHaveBeenCalled();
+
+    let onLoad: (() => void) | undefined;
+    const late = {
+      navigator: { serviceWorker: { register: vi.fn(async () => ({})) } },
+      addEventListener: (_event: string, listener: EventListenerOrEventListenerObject) => {
+        onLoad = typeof listener === "function" ? () => listener(new Event("load")) : undefined;
+      },
+    } as unknown as NonNullable<Parameters<typeof registerServiceWorker>[0]>;
+    registerServiceWorker(late, true);
+    Object.assign(late, { navigator: { serviceWorker: {} } });
+    expect(onLoad).toBeDefined();
+    expect(() => onLoad!()).not.toThrow();
   });
 });
