@@ -3,6 +3,8 @@ import { MESSAGING_EMAIL_SUFFIX } from "./signup-policy.js";
 /** Email domains one organization may limit its new members to. */
 export const MAX_ORGANIZATION_ALLOWED_DOMAINS = 20;
 
+/** Short enough that an address on it fits the invitation limit and is audited whole. */
+const MAX_DOMAIN_LENGTH = 200;
 const DOMAIN = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/;
 const MESSAGING_DOMAIN = MESSAGING_EMAIL_SUFFIX.slice(1);
 
@@ -13,7 +15,7 @@ const MESSAGING_DOMAIN = MESSAGING_EMAIL_SUFFIX.slice(1);
 export function normalizeAllowedDomain(raw: string): string | null {
   const trimmed = raw.trim().toLowerCase();
   const domain = trimmed.startsWith("@") ? trimmed.slice(1) : trimmed;
-  if (!domain || domain.length > 253 || domain === MESSAGING_DOMAIN) return null;
+  if (!domain || domain.length > MAX_DOMAIN_LENGTH || domain === MESSAGING_DOMAIN) return null;
   return DOMAIN.test(domain) ? domain : null;
 }
 

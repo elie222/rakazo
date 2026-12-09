@@ -23,7 +23,7 @@ describe("normalizeAllowedDomain", () => {
     "example.com.",
     "example..com",
     "messaging.invalid",
-    `${"a".repeat(63)}.${"b".repeat(63)}.${"c".repeat(63)}.${"d".repeat(63)}`,
+    `${"a".repeat(63)}.${"b".repeat(63)}.${"c".repeat(63)}.${"d".repeat(9)}`,
     `${"a".repeat(64)}.com`,
   ])("refuses %j", (raw) => {
     expect(normalizeAllowedDomain(raw)).toBeNull();

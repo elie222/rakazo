@@ -1338,7 +1338,7 @@ describePostgres("organization members and invitations (PostgreSQL)", () => {
     });
     expect(Object.fromEntries(statuses.map((row) => [row.id, row.status]))).toEqual({
       [kept]: "pending",
-      [dropped]: "canceled",
+      [dropped]: "pending",
     });
     // Everyone who already belongs stays, whatever their address.
     await expect(role(organizationId, member.id)).resolves.toEqual({ role: "member" });
@@ -1356,7 +1356,7 @@ describePostgres("organization members and invitations (PostgreSQL)", () => {
     });
     expect(addAudits).toEqual([
       {
-        metadata: { operation: "add", domain: "acme.test", domains: 1, cancelledInvitations: 1 },
+        metadata: { operation: "add", domain: "acme.test", domains: 1 },
       },
     ]);
 
@@ -1376,10 +1376,10 @@ describePostgres("organization members and invitations (PostgreSQL)", () => {
     });
     expect(allAudits).toEqual([
       {
-        metadata: { operation: "add", domain: "acme.test", domains: 1, cancelledInvitations: 1 },
+        metadata: { operation: "add", domain: "acme.test", domains: 1 },
       },
       {
-        metadata: { operation: "remove", domain: "acme.test", domains: 0, cancelledInvitations: 0 },
+        metadata: { operation: "remove", domain: "acme.test", domains: 0 },
       },
     ]);
     expect(

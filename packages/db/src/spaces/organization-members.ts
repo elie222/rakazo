@@ -257,9 +257,9 @@ export async function listOrganizationMembers(
 
 /**
  * Owner and admins. Changes the allowed domains from what they are now, under the members' lock,
- * so two managers editing at once each change only the domain they meant. Pending invitations to
- * addresses the new list leaves out are cancelled; people who already belong stay. A real change
- * is audited in the same transaction.
+ * so two managers editing at once each change only the domain they meant. People who already
+ * belong stay, and a pending invitation outside the list is refused when opened, so one that a
+ * later domain allows again still works. A real change is audited in the same transaction.
  */
 async function changeAllowedDomains(
   prisma: PrismaClient,
@@ -280,25 +280,6 @@ async function changeAllowedDomains(
       where: { id: input.organizationId },
       data: { allowedDomains: domains },
     });
-    let cancelledInvitations = 0;
-    if (domains.length) {
-      const pending = await tx.invitation.findMany({
-        where: {
-          organizationId: input.organizationId,
-          status: PENDING,
-          expiresAt: { gt: new Date() },
-        },
-        select: { id: true, email: true },
-      });
-      const outside = pending.filter(
-        (invitation) => !emailMatchesAllowedDomains(invitation.email, domains),
-      );
-      if (outside.length)
-        ({ count: cancelledInvitations } = await tx.invitation.updateMany({
-          where: { id: { in: outside.map((invitation) => invitation.id) }, status: PENDING },
-          data: { status: "canceled" },
-        }));
-    }
     await input.recordAudit(tx, {
       action: "organization.allowed_domains.updated",
       actor: { type: "user", id: input.userId },
@@ -308,7 +289,6 @@ async function changeAllowedDomains(
         operation,
         domain: input.domain,
         domains: domains.length,
-        cancelledInvitations,
       },
     });
     return { allowedDomains: domains, changed: true };

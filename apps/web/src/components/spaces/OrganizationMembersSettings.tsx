@@ -263,7 +263,7 @@ export function OrganizationMembersSettings({
               <SettingsGroup as="ul">
                 {allowedDomains.map((allowed) => (
                   <li key={allowed} className="flex min-h-11 items-center gap-2 ps-4 pe-2">
-                    <span className="min-w-0 flex-1 truncate text-body text-foreground">
+                    <span className="min-w-0 flex-1 break-all text-body text-foreground">
                       {allowed}
                     </span>
                     {canManage ? (
