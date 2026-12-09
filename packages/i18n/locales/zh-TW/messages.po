@@ -23,7 +23,7 @@ msgstr "（未讀）"
 #: apps/web/src/pages/space/mail/MailThreadList.tsx
 #: apps/web/src/pages/space/mail/MailViewers.tsx
 msgid "(No subject)"
-msgstr ""
+msgstr "（無主旨）"
 
 #. placeholder {0}: servers.length
 #: apps/web/src/pages/plugins/manage-view.tsx
@@ -91,7 +91,7 @@ msgstr "{0, plural, other {匯入 # 個機器人}}"
 #. placeholder {0}: pickedGroups.length
 #: apps/web/src/pages/shell/bots/bot-export-picker.tsx
 msgid "{0, plural, one {Restore # group} other {Restore # groups}}"
-msgstr ""
+msgstr "{0, plural, other {還原 # 個群組}}"
 
 #. placeholder {0}: images.length
 #: apps/web/src/pages/shell/chat/image-gallery.tsx
@@ -128,7 +128,7 @@ msgstr "{0}草稿"
 #. placeholder {0}: collection.fields.length
 #: apps/web/src/pages/space/Collections.tsx
 msgid "{0} fields"
-msgstr ""
+msgstr "{0} 個欄位"
 
 #. placeholder {0}: parts.amount
 #: apps/web/src/components/messages/ArtifactFileCard.tsx
@@ -199,7 +199,7 @@ msgstr "{0} 選項"
 #: apps/mobile/app/collections/index.tsx
 #: apps/web/src/pages/space/Collections.tsx
 msgid "{0} records"
-msgstr ""
+msgstr "{0} 筆記錄"
 
 #. placeholder {0}: sender.name
 #: apps/web/src/pages/settings/ExternalConversationSettings.tsx
@@ -220,7 +220,7 @@ msgstr "{0}，開啟前保持暫停"
 #. placeholder {1}: entry.name
 #: apps/mobile/app/(settings)/agent-import.tsx
 msgid "{0}, saved as {1}"
-msgstr ""
+msgstr "{0}，已另存為 {1}"
 
 #. placeholder {0}: filters.single.label
 #. placeholder {1}: filters.single.value
@@ -238,7 +238,7 @@ msgstr "{0}：{1} 個 token，{2}"
 #. placeholder {0}: Math.round(Math.max(0, 100 - used))
 #: apps/web/src/components/billing/PlanUsage.tsx
 msgid "{0}% left"
-msgstr ""
+msgstr "剩餘 {0}%"
 
 #: apps/mobile/app/(settings)/messaging.tsx
 #: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
@@ -305,7 +305,7 @@ msgstr "我是 {bot}。你好 {name}。"
 
 #: apps/mobile/app/(settings)/messaging.tsx
 msgid "{bot}, {space}"
-msgstr ""
+msgstr "{bot}，{space}"
 
 #: apps/mobile/app/(settings)/messaging.tsx
 msgid "{bot}, linked to {app}"
@@ -322,7 +322,7 @@ msgstr "{busyBotName} 正在使用"
 #: apps/mobile/app/(settings)/agent-import.tsx
 #: apps/web/src/pages/shell/bots/agent-import-plan.tsx
 msgid "{bytes} B"
-msgstr ""
+msgstr "{bytes} B"
 
 #: apps/mobile/app/(settings)/account.tsx
 msgid "{calls} calls, {tokens} tokens"
@@ -804,7 +804,7 @@ msgstr "剩餘 {remaining}"
 #: apps/mobile/app/(settings)/account.tsx
 #: apps/web/src/components/billing/PlanUsage.tsx
 msgid "{remaining}% left"
-msgstr ""
+msgstr "剩餘 {remaining}%"
 
 #: apps/mobile/components/thread/products-block.tsx
 #: apps/web/src/pages/shell/chat/products-block.tsx
@@ -1102,7 +1102,7 @@ msgstr "沙箱會限制對你電腦的存取，以提升安全性。使用 {host
 #: apps/mobile/lib/bots/grok-bot-import.ts
 #: apps/web/src/lib/bots/agent-import-errors.ts
 msgid "A selected workspace file cannot be imported. Untick it and try again."
-msgstr ""
+msgstr "其中一個選取的工作空間檔案無法匯入。取消勾選該檔案後再試一次。"
 
 #: apps/mobile/app/paywall.tsx
 msgid "A subscription is required to use Rakazo."
@@ -1111,7 +1111,7 @@ msgstr "使用 Rakazo 需要訂閱。"
 #: apps/mobile/app/(settings)/labs.tsx
 #: apps/web/src/pages/settings/LabsSettingsPanel.tsx
 msgid "A unified calendar of dated records, routines, and meetings"
-msgstr ""
+msgstr "在同一個行事曆檢視有日期的記錄、例行任務和會議"
 
 #: apps/mobile/lib/bots/bot-template-copy.ts
 #: apps/web/src/components/bot-templates/bot-template-copy.ts
@@ -1183,7 +1183,7 @@ msgstr "{name} 的帳號選單"
 #: apps/mobile/components/integrations/mcp-server-account-screen.tsx
 #: apps/web/src/pages/integrations/McpServerAccountForm.tsx
 msgid "Account name"
-msgstr ""
+msgstr "帳號名稱"
 
 #: apps/mobile/app/(settings)/account.tsx
 msgid "Account settings"
@@ -1271,7 +1271,7 @@ msgstr "新增"
 #: apps/mobile/components/integrations/mcp-server-account-screen.tsx
 #: apps/web/src/pages/integrations/McpServerAccountForm.tsx
 msgid "Add {0} account"
-msgstr ""
+msgstr "新增 {0} 帳號"
 
 #. placeholder {0}: bot.name
 #: apps/web/src/pages/space/GroupPanel.tsx
@@ -1317,7 +1317,7 @@ msgstr "新增通行金鑰以更快登入？"
 #: apps/web/src/components/views/list-view.tsx
 #: apps/web/src/components/views/table-view.tsx
 msgid "Add a record to start filling this collection."
-msgstr ""
+msgstr "新增第一筆記錄到這個集合。"
 
 #: apps/web/src/pages/shell/use-routine-editor.ts
 msgid "Add a run time for this one-shot."
@@ -1325,7 +1325,7 @@ msgstr "為此一次性任務新增執行時間。"
 
 #: apps/web/src/components/views/board-view.tsx
 msgid "Add a select field to group records into columns."
-msgstr ""
+msgstr "新增選擇欄位，將記錄分組顯示在不同欄。"
 
 #: apps/web/src/pages/integrations/McpServersOverlay.tsx
 msgid "Add a server name."
@@ -1427,7 +1427,7 @@ msgstr "新增項目"
 
 #: apps/web/src/pages/space/Mail.tsx
 msgid "Add label"
-msgstr ""
+msgstr "新增標籤"
 
 #: apps/web/src/pages/settings/OrganizationVaultSettings.tsx
 msgid "Add login"
@@ -1588,7 +1588,7 @@ msgstr "進階…"
 
 #: apps/web/src/pages/space/Calendar.tsx
 msgid "Agenda"
-msgstr ""
+msgstr "行程"
 
 #: apps/mobile/components/thread/thread-list-controls.tsx
 msgid "Agent"
@@ -1639,7 +1639,7 @@ msgstr "所有機器人"
 
 #: apps/web/src/pages/space/Collections.tsx
 msgid "All collections"
-msgstr ""
+msgstr "所有集合"
 
 #: apps/mobile/lib/personal-calendar/device-calendar.ts
 #: apps/web/src/pages/space/Calendar.tsx
@@ -1731,7 +1731,7 @@ msgstr "允許一次"
 
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
 msgid "Allow phones to connect"
-msgstr ""
+msgstr "允許手機連線"
 
 #: apps/web/src/lib/calls/dictation.ts
 msgid "Allow Rakazo to use Speech Recognition and the microphone in System Settings."
@@ -1754,7 +1754,7 @@ msgstr "允許寫入"
 #: apps/mobile/app/(settings)/account.tsx
 #: apps/web/src/components/billing/PlanUsage.tsx
 msgid "Allowance unavailable right now."
-msgstr ""
+msgstr "目前無法取得額度。"
 
 #: apps/web/src/pages/settings/OrganizationVaultSettings.tsx
 msgid "Allowed agents"
@@ -2089,7 +2089,7 @@ msgstr "封存"
 
 #: apps/web/src/pages/space/mail/MailThreadList.tsx
 msgid "Archive (e)"
-msgstr ""
+msgstr "封存 (e)"
 
 #: apps/mobile/lib/board/board-list.ios.tsx
 #: apps/mobile/lib/board/board-list.tsx
@@ -2292,7 +2292,7 @@ msgstr "頭像工作室"
 
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
 msgid "Away from home"
-msgstr ""
+msgstr "不在家"
 
 #: apps/mobile/app/(settings)/_layout.tsx
 #: apps/mobile/app/mail/index.tsx
@@ -2334,7 +2334,7 @@ msgstr "返回"
 
 #: apps/web/src/pages/space/mail/MailViewers.tsx
 msgid "Back (Esc)"
-msgstr ""
+msgstr "返回 (Esc)"
 
 #: apps/web/src/pages/shell/keyboard-shortcuts-dialog.tsx
 msgid "Back or forward"
@@ -2365,7 +2365,7 @@ msgstr "返回最新版本"
 
 #: apps/mobile/app/(settings)/agent-import.tsx
 msgid "Back to list"
-msgstr ""
+msgstr "返回清單"
 
 #: apps/web/src/pages/shell/meetings/meetings-dialog.tsx
 msgid "Back to meetings"
@@ -2677,7 +2677,7 @@ msgstr "快取"
 #: apps/web/src/pages/space/Calendar.tsx
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Calendar"
-msgstr ""
+msgstr "行事曆"
 
 #: apps/web/src/pages/shell/meetings/meeting-calendar.tsx
 msgid "Calendar options"
@@ -2965,11 +2965,11 @@ msgstr "類別"
 
 #: apps/web/src/pages/space/mail/MailViewers.tsx
 msgid "Cc"
-msgstr ""
+msgstr "副本"
 
 #: apps/web/src/pages/space/mail/MailViewers.tsx
 msgid "Cc:"
-msgstr ""
+msgstr "副本："
 
 #. placeholder {0}: titles[role]
 #: apps/web/src/pages/model-settings/media-model-settings.tsx
@@ -3013,7 +3013,7 @@ msgstr "更換伺服器"
 #: apps/web/src/components/DesktopUpdates.tsx
 #: apps/web/src/pages/shell/sidebar/sidebar-footer.tsx
 msgid "Changelog"
-msgstr ""
+msgstr "更新記錄"
 
 #: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
 msgid "Changing…"
@@ -3144,7 +3144,7 @@ msgstr "正在檢查連線…"
 
 #: apps/web/src/pages/model-settings/connection-controls.tsx
 msgid "Checking local CLI…"
-msgstr ""
+msgstr "正在檢查本機 CLI…"
 
 #: apps/mobile/app/(settings)/mcp-server.tsx
 #: apps/mobile/app/server.tsx
@@ -3162,7 +3162,7 @@ msgstr "選擇"
 
 #: apps/mobile/app/(settings)/agent-import.tsx
 msgid "Choose .zip or export file"
-msgstr ""
+msgstr "選擇 .zip 檔或匯出檔"
 
 #: apps/web/src/pages/shell/bots/avatar-studio-popover.tsx
 msgid "Choose a bot shape, color, or upload an image"
@@ -3201,11 +3201,11 @@ msgstr "選擇一個段落"
 
 #: apps/web/src/pages/space/Calendar.tsx
 msgid "Choose a valid end date"
-msgstr ""
+msgstr "選擇有效的結束日期"
 
 #: apps/web/src/pages/space/Calendar.tsx
 msgid "Choose a valid start date"
-msgstr ""
+msgstr "選擇有效的開始日期"
 
 #: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
 msgid "Choose a value"
@@ -3221,7 +3221,7 @@ msgstr "選擇 MCP 伺服器"
 
 #: apps/mobile/app/(settings)/agent-import.tsx
 msgid "Choose another file"
-msgstr ""
+msgstr "選擇其他檔案"
 
 #: apps/web/src/pages/settings/ExportBotsDialog.tsx
 msgid "Choose at most {max} bots at a time."
@@ -3508,11 +3508,11 @@ msgstr "摺疊 {name}"
 #: apps/web/src/pages/shell/sidebar/sidebar-footer.tsx
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Collections"
-msgstr ""
+msgstr "集合"
 
 #: apps/mobile/app/collections/index.tsx
 msgid "Collections created by you or your bots appear here."
-msgstr ""
+msgstr "你或你的機器人建立的集合會顯示在這裡。"
 
 #: apps/mobile/components/bots/bot-look-picker.tsx
 #: apps/web/src/pages/shell/bots/avatar-studio-popover.tsx
@@ -3591,7 +3591,7 @@ msgstr "已完成"
 
 #: apps/web/src/pages/space/Mail.tsx
 msgid "Compose"
-msgstr ""
+msgstr "撰寫郵件"
 
 #: apps/mobile/app/_layout.tsx
 #: apps/mobile/app/bot-profile.tsx
@@ -3850,7 +3850,7 @@ msgstr "已連線 {0}"
 #. placeholder {0}: phone.ipAddress
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
 msgid "Connected from {0}"
-msgstr ""
+msgstr "從 {0} 連線"
 
 #: apps/mobile/components/cards/McpApprovalCard.tsx
 msgid "Connected."
@@ -3909,7 +3909,7 @@ msgstr "連接器"
 
 #: apps/mobile/app/pair.tsx
 msgid "Connects to your computer over HTTPS."
-msgstr ""
+msgstr "透過 HTTPS 連線到你的電腦。"
 
 #: apps/mobile/lib/vault/secret-destination.ts
 #: apps/mobile/lib/vault/vault.ts
@@ -3924,7 +3924,7 @@ msgstr "聯絡人"
 
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Contacts, Projects, Reading list"
-msgstr ""
+msgstr "聯絡人、專案、閱讀清單"
 
 #: apps/web/src/pages/shell/bots/agent-import-plan.tsx
 #: apps/web/src/pages/shell/bots/import-status.ts
@@ -4076,7 +4076,7 @@ msgstr "複製驗證碼並開啟"
 
 #: apps/web/src/pages/model-settings/connection-controls.tsx
 msgid "Copy command"
-msgstr ""
+msgstr "複製指令"
 
 #: apps/web/src/components/messages/markdown-copy.tsx
 msgid "Copy diagram source"
@@ -4084,7 +4084,7 @@ msgstr "複製圖表原始碼"
 
 #: apps/mobile/app/(settings)/agent-import.tsx
 msgid "Copy export prompt"
-msgstr ""
+msgstr "複製匯出提示詞"
 
 #: apps/mobile/components/thread/message-row.tsx
 #: apps/web/src/pages/shell/chat/message-hover-actions.tsx
@@ -4148,7 +4148,7 @@ msgstr "無法新增"
 #: apps/mobile/components/integrations/mcp-server-account-screen.tsx
 #: apps/web/src/pages/integrations/McpServersOverlay.tsx
 msgid "Could not add account"
-msgstr ""
+msgstr "無法新增帳號"
 
 #: apps/mobile/components/inbox/account-switching.ts
 msgid "Could not add an account"
@@ -4188,7 +4188,7 @@ msgstr "無法封存機器人"
 
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Could not archive record"
-msgstr ""
+msgstr "無法封存記錄"
 
 #: apps/mobile/app/board.tsx
 msgid "Could not archive the ticket"
@@ -4369,11 +4369,11 @@ msgstr "無法複製連結。"
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
 #: apps/web/src/lib/auth/phone-pairing.ts
 msgid "Could not create a pairing code"
-msgstr ""
+msgstr "無法建立配對碼"
 
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
 msgid "Could not create a pairing link"
-msgstr ""
+msgstr "無法建立配對連結"
 
 #: apps/mobile/app/(settings)/agent-import.tsx
 #: apps/mobile/app/new-bot.tsx
@@ -4389,11 +4389,11 @@ msgstr "無法建立機器人"
 
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Could not create collection"
-msgstr ""
+msgstr "無法建立集合"
 
 #: apps/web/src/pages/space/Calendar.tsx
 msgid "Could not create entry"
-msgstr ""
+msgstr "無法建立行程"
 
 #: apps/mobile/app/new-group.tsx
 #: apps/web/src/pages/space/GroupPanel.tsx
@@ -4444,7 +4444,7 @@ msgstr "無法刪除機器人"
 
 #: apps/web/src/pages/space/Calendar.tsx
 msgid "Could not delete entry"
-msgstr ""
+msgstr "無法刪除行程"
 
 #: apps/mobile/lib/bots/bot-lifecycle.ts
 #: apps/web/src/pages/shell/create-delete-dialogs.tsx
@@ -4523,7 +4523,7 @@ msgstr "無法中斷 OAuth"
 
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
 msgid "Could not disconnect phone"
-msgstr ""
+msgstr "無法中斷手機連線"
 
 #: apps/mobile/app/(settings)/model-connection.tsx
 #: apps/mobile/app/(settings)/models.tsx
@@ -4684,7 +4684,7 @@ msgstr "無法載入日曆"
 
 #: apps/mobile/app/calendar/index.tsx
 msgid "Could not load calendar."
-msgstr ""
+msgstr "無法載入行事曆。"
 
 #: apps/mobile/app/(settings)/archived-bots.tsx
 #: apps/mobile/components/inbox/inbox-error-state.tsx
@@ -4693,7 +4693,7 @@ msgstr "無法載入聊天清單"
 
 #: apps/mobile/app/collections/index.tsx
 msgid "Could not load collections."
-msgstr ""
+msgstr "無法載入集合。"
 
 #: packages/i18n/src/computer-usage.ts
 msgid "Could not load computer hours"
@@ -4791,11 +4791,11 @@ msgstr "無法載入頁面。"
 
 #: apps/web/src/lib/auth/phone-pairing.ts
 msgid "Could not load paired phones"
-msgstr ""
+msgstr "無法載入已配對的手機"
 
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
 msgid "Could not load paired phones."
-msgstr ""
+msgstr "無法載入已配對的手機。"
 
 #: apps/mobile/app/(settings)/mcp-server.tsx
 #: apps/mobile/components/integrations/integration-detail.tsx
@@ -4816,7 +4816,7 @@ msgstr "無法載入外掛程式"
 
 #: apps/mobile/app/collections/index.tsx
 msgid "Could not load records."
-msgstr ""
+msgstr "無法載入記錄。"
 
 #: apps/mobile/app/routine.tsx
 msgid "Could not load routine"
@@ -4966,7 +4966,7 @@ msgstr "無法配對此手機"
 #: apps/mobile/app/pair.tsx
 #: apps/mobile/lib/auth/phone-pairing.ts
 msgid "Could not pair with that computer"
-msgstr ""
+msgstr "無法與該電腦配對"
 
 #: apps/mobile/app/pages.tsx
 msgid "Could not pin the page."
@@ -5031,11 +5031,11 @@ msgstr "無法使用此兌換碼"
 
 #: apps/web/src/components/billing/PlanUsage.tsx
 msgid "Could not refresh allowance"
-msgstr ""
+msgstr "無法重新整理額度"
 
 #: apps/mobile/app/(settings)/account.tsx
 msgid "Could not refresh allowance."
-msgstr ""
+msgstr "無法重新整理額度。"
 
 #: apps/mobile/lib/board/board.ts
 msgid "Could not refresh the board. {detail}"
@@ -5161,11 +5161,11 @@ msgstr "無法撤銷授權"
 
 #: apps/web/src/lib/auth/phone-pairing.ts
 msgid "Could not revoke paired phones"
-msgstr ""
+msgstr "無法撤銷已配對手機的存取權"
 
 #: apps/web/src/lib/auth/phone-pairing.ts
 msgid "Could not revoke phone"
-msgstr ""
+msgstr "無法撤銷這支手機的存取權"
 
 #: apps/mobile/app/routine.tsx
 #: apps/web/src/pages/shell/use-routine-editor.ts
@@ -5241,7 +5241,7 @@ msgstr "無法儲存權限"
 
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Could not save record"
-msgstr ""
+msgstr "無法儲存記錄"
 
 #: apps/mobile/app/routine.tsx
 #: apps/web/src/pages/shell/use-routine-editor.ts
@@ -5335,7 +5335,7 @@ msgstr "無法傳送回答"
 
 #: apps/mobile/app/mail/index.tsx
 msgid "Could not send reply"
-msgstr ""
+msgstr "無法傳送回覆"
 
 #: apps/mobile/lib/auth/api-auth.ts
 #: apps/web/src/pages/auth/Auth.tsx
@@ -5539,11 +5539,11 @@ msgstr "無法更新電腦"
 
 #: apps/mobile/app/mail/index.tsx
 msgid "Could not update conversation"
-msgstr ""
+msgstr "無法更新對話"
 
 #: apps/web/src/pages/space/Calendar.tsx
 msgid "Could not update entry"
-msgstr ""
+msgstr "無法更新行程"
 
 #: apps/mobile/app/meetings.tsx
 #: apps/web/src/pages/shell/meetings/meetings-dialog.tsx
@@ -5564,11 +5564,11 @@ msgstr "無法更新通知"
 
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
 msgid "Could not update phone access"
-msgstr ""
+msgstr "無法更新手機存取權"
 
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Could not update pin"
-msgstr ""
+msgstr "無法更新側邊欄的固定狀態"
 
 #: apps/mobile/lib/thread/send/thread-send.ts
 #: apps/web/src/pages/shell/composer/use-composer-actions.ts
@@ -5595,7 +5595,7 @@ msgstr "無法驗證電腦設定（{failureMessage}）。請修復連線後再�
 #: apps/mobile/components/models/cli-connection-section.tsx
 #: apps/web/src/pages/model-settings/use-model-connection-form.ts
 msgid "Could not verify local CLI"
-msgstr ""
+msgstr "無法驗證本機 CLI"
 
 #: apps/mobile/app/(settings)/app-icon.tsx
 #: apps/web/src/pages/settings/AppIconPicker.tsx
@@ -5608,11 +5608,11 @@ msgstr "無法複製。請選取連結後複製。"
 
 #: apps/web/src/pages/space/Mail.tsx
 msgid "Couldn't create label"
-msgstr ""
+msgstr "無法建立標籤"
 
 #: apps/web/src/pages/space/Mail.tsx
 msgid "Couldn't delete label"
-msgstr ""
+msgstr "無法刪除標籤"
 
 #: apps/web/src/components/pages/PageAppButton.tsx
 msgid "Couldn't install this app. Try again."
@@ -5621,7 +5621,7 @@ msgstr "無法安裝此應用程式。請再試一次。"
 #: apps/mobile/app/mail/index.tsx
 #: apps/web/src/pages/space/Mail.tsx
 msgid "Couldn't load conversation"
-msgstr ""
+msgstr "無法載入對話"
 
 #: apps/web/src/pages/auth/AdminAccessPage.tsx
 msgid "Couldn't load grants"
@@ -5630,12 +5630,12 @@ msgstr "無法載入授權記錄"
 #: apps/mobile/app/mail/index.tsx
 #: apps/web/src/pages/space/mail/MailThreadList.tsx
 msgid "Couldn't load mail"
-msgstr ""
+msgstr "無法載入郵件"
 
 #: apps/mobile/app/mail/index.tsx
 #: apps/web/src/pages/space/Mail.tsx
 msgid "Couldn't load mailboxes"
-msgstr ""
+msgstr "無法載入信箱"
 
 #: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
 msgid "Couldn't load messaging settings"
@@ -5659,7 +5659,7 @@ msgstr "無法載入你的錢包"
 
 #: apps/mobile/app/(settings)/messaging.tsx
 msgid "Couldn't open {app}. Send the code manually."
-msgstr ""
+msgstr "無法開啟 {app}。請手動傳送配對碼。"
 
 #: apps/mobile/components/thread/thread-error-notice.tsx
 msgid "Couldn't refresh. Showing the last loaded messages."
@@ -5667,11 +5667,11 @@ msgstr "無法重新整理。正在顯示上次載入的訊息。"
 
 #: apps/web/src/pages/space/mail/MailViewers.tsx
 msgid "Couldn't send email"
-msgstr ""
+msgstr "無法傳送郵件"
 
 #: apps/web/src/pages/space/mail/MailViewers.tsx
 msgid "Couldn't send reply"
-msgstr ""
+msgstr "無法傳送回覆"
 
 #: apps/web/src/pages/shell/bots/custom-avatars-option.tsx
 msgid "Couldn't start generating avatars"
@@ -5693,11 +5693,11 @@ msgstr "無法更新機器人風格"
 
 #: apps/web/src/pages/space/Mail.tsx
 msgid "Couldn't update conversation"
-msgstr ""
+msgstr "無法更新對話"
 
 #: apps/web/src/pages/space/Mail.tsx
 msgid "Couldn't update labels"
-msgstr ""
+msgstr "無法更新標籤"
 
 #: apps/web/src/pages/settings/LabsSettingsPanel.tsx
 msgid "Couldn't update Labs"
@@ -5754,7 +5754,7 @@ msgstr "建立 {name} OAuth 客戶端"
 
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Create a collection for contacts, projects, or anything your bots track."
-msgstr ""
+msgstr "建立集合來管理聯絡人、專案，或你的機器人追蹤的其他資料。"
 
 #: apps/mobile/components/integrations/add-custom-integration.tsx
 #: apps/web/src/pages/plugins/source-form.tsx
@@ -5964,7 +5964,7 @@ msgstr "資料"
 #: apps/web/src/components/views/table-view.tsx
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Date"
-msgstr ""
+msgstr "日期"
 
 #: apps/web/src/pages/settings/UsageSettingsPanel.tsx
 msgid "Date range"
@@ -6149,7 +6149,7 @@ msgstr "刪除帳號"
 
 #: apps/web/src/pages/space/Calendar.tsx
 msgid "Delete calendar entry?"
-msgstr ""
+msgstr "要刪除這個行程嗎？"
 
 #: apps/mobile/app/group-settings.tsx
 #: apps/web/src/pages/space/GroupPanel.tsx
@@ -6159,11 +6159,11 @@ msgstr "刪除群組"
 #. placeholder {0}: label.name
 #: apps/web/src/pages/space/Mail.tsx
 msgid "Delete label {0}"
-msgstr ""
+msgstr "刪除標籤 {0}"
 
 #: apps/web/src/pages/space/Mail.tsx
 msgid "Delete label?"
-msgstr ""
+msgstr "要刪除這個標籤嗎？"
 
 #: apps/web/src/pages/settings/OrganizationVaultSettings.tsx
 msgid "Delete login"
@@ -6420,7 +6420,7 @@ msgstr "中斷"
 #. placeholder {0}: phone.deviceName
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
 msgid "Disconnect {0}"
-msgstr ""
+msgstr "中斷與 {0} 的連線"
 
 #. placeholder {0}: selected.label
 #: apps/web/src/components/settings/McpClientsSettings.tsx
@@ -6636,7 +6636,7 @@ msgstr "複製"
 #: apps/mobile/components/integrations/mcp-server-account-screen.tsx
 #: apps/web/src/pages/integrations/McpServerAccountForm.tsx
 msgid "e.g. Work"
-msgstr ""
+msgstr "例如：工作"
 
 #: apps/mobile/app/bot-settings.tsx
 #: apps/web/src/pages/shell/bots/bot-settings-sections.tsx
@@ -6682,7 +6682,7 @@ msgstr "編輯 {0} 的用戶端"
 
 #: apps/web/src/pages/space/Calendar.tsx
 msgid "Edit entry"
-msgstr ""
+msgstr "編輯行程"
 
 #: apps/mobile/app/(settings)/profile.tsx
 #: apps/mobile/app/bot-settings.tsx
@@ -6753,11 +6753,11 @@ msgstr "傳送驗證碼到我的電子郵件"
 
 #: apps/web/src/pages/space/mail/MailViewers.tsx
 msgid "Email message"
-msgstr ""
+msgstr "電子郵件"
 
 #: apps/web/src/pages/space/mail/MailViewers.tsx
 msgid "Email sent"
-msgstr ""
+msgstr "郵件已傳送"
 
 #: packages/i18n/src/user-error.ts
 msgid "Email verification required"
@@ -6783,7 +6783,7 @@ msgstr "已啟用例行任務「{name}」"
 
 #: apps/mobile/app/pair.tsx
 msgid "Encrypted connection (HTTPS)"
-msgstr ""
+msgstr "加密連線 (HTTPS)"
 
 #: apps/mobile/components/cards/PhoneCallCard.tsx
 #: apps/web/src/components/phone-calls/PhoneCallCard.tsx
@@ -6862,7 +6862,7 @@ msgstr "請輸入 HTTPS URL"
 
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
 msgid "Enter an https:// address, such as https://mac.tail1234.ts.net"
-msgstr ""
+msgstr "輸入以 https:// 開頭的網址，例如 https://mac.tail1234.ts.net"
 
 #: apps/mobile/components/vault/vault-item-editor.tsx
 #: apps/web/src/components/vault/VaultItemEditor.tsx
@@ -6879,15 +6879,15 @@ msgstr "在 {host} 輸入此驗證碼"
 
 #: apps/web/src/pages/space/Calendar.tsx
 msgid "Entries, daily routines, and meetings for these two weeks appear here."
-msgstr ""
+msgstr "這兩週的行程、每日例行任務和會議會顯示在這裡。"
 
 #: apps/web/src/pages/space/Calendar.tsx
 msgid "Entry"
-msgstr ""
+msgstr "行程"
 
 #: apps/web/src/pages/space/Calendar.tsx
 msgid "Entry title"
-msgstr ""
+msgstr "行程標題"
 
 #: apps/web/src/components/computers/ComputerProviderSettings.tsx
 msgid "Environment ID"
@@ -7179,7 +7179,7 @@ msgstr "你的機器人建立的檔案，例如報告、文件和圖片，都會
 
 #: apps/mobile/app/mail/index.tsx
 msgid "Filter"
-msgstr ""
+msgstr "篩選"
 
 #: apps/mobile/components/bots/bot-member-picker.tsx
 #: apps/web/src/pages/space/GroupPanel.tsx
@@ -7424,7 +7424,7 @@ msgstr "GitHub APK"
 #: apps/mobile/app/mail/index.tsx
 #: apps/web/src/pages/space/Mail.tsx
 msgid "Give a bot an email address in its settings to read and send mail here."
-msgstr ""
+msgstr "在機器人的設定中為它加上電子郵件地址，即可在這裡收發郵件。"
 
 #: apps/mobile/app/invite.tsx
 #: apps/web/src/components/spaces/InviteDialog.tsx
@@ -7457,7 +7457,7 @@ msgstr "GraphQL 端點"
 
 #: apps/mobile/app/(settings)/agent-import.tsx
 msgid "Grok Bot"
-msgstr ""
+msgstr "Grok Bot"
 
 #: apps/mobile/app/_layout.tsx
 #: apps/mobile/app/(settings)/messaging.tsx
@@ -7508,7 +7508,7 @@ msgstr "群組"
 #: apps/web/src/lib/bots/agent-import-errors.ts
 #: apps/web/src/pages/shell/bots/bot-export-picker.tsx
 msgid "Groups can have at most 10 bots."
-msgstr ""
+msgstr "每個群組最多可有 10 個機器人。"
 
 #: packages/i18n/src/bot-removal.ts
 msgid "Groups left with fewer than two active bots are deleted too, including their messages, files, and pages."
@@ -7543,7 +7543,7 @@ msgstr "實體鍵盤"
 
 #: apps/web/src/pages/space/mail/MailThreadList.tsx
 msgid "Has attachments"
-msgstr ""
+msgstr "有附件"
 
 #: apps/mobile/components/integrations/mcp-header-group.tsx
 #: apps/web/src/pages/integrations/McpServerAccountForm.tsx
@@ -7656,15 +7656,15 @@ msgstr "隱藏密碼"
 
 #: apps/mobile/app/(settings)/agent-import.tsx
 msgid "Hide preview"
-msgstr ""
+msgstr "隱藏預覽"
 
 #: apps/web/src/pages/space/Mail.tsx
 msgid "Hide sidebar"
-msgstr ""
+msgstr "隱藏側邊欄"
 
 #: apps/web/src/pages/space/Mail.tsx
 msgid "Hide sidebar ([)"
-msgstr ""
+msgstr "隱藏側邊欄 ([)"
 
 #: apps/mobile/components/cards/PhoneCallCard.tsx
 #: apps/web/src/components/call/VoiceChatCard.tsx
@@ -7758,7 +7758,7 @@ msgstr "http://127.0.0.1:8000/v1"
 
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
 msgid "HTTPS server address"
-msgstr ""
+msgstr "HTTPS 伺服器位址"
 
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "HTTPS URL"
@@ -7838,7 +7838,7 @@ msgstr "匯入"
 
 #: apps/mobile/app/(settings)/agent-import.tsx
 msgid "Import ({pickedBotsCount})"
-msgstr ""
+msgstr "匯入（{pickedBotsCount}）"
 
 #: apps/web/src/pages/settings/AccountDataPage.tsx
 msgid "Import account data"
@@ -7919,7 +7919,7 @@ msgstr "未啟用"
 #: apps/mobile/app/mail/index.tsx
 #: apps/web/src/pages/space/Mail.tsx
 msgid "Inbox"
-msgstr ""
+msgstr "收件匣"
 
 #: apps/web/src/pages/shell/chat/message-cards.tsx
 msgid "Inbox & email"
@@ -7936,7 +7936,7 @@ msgstr "包含 API 金鑰"
 
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Include status field"
-msgstr ""
+msgstr "加入狀態欄位"
 
 #: apps/mobile/components/models/model-role-settings.tsx
 #: apps/web/src/pages/model-settings/ModelRoleSettings.tsx
@@ -8280,12 +8280,12 @@ msgstr "標籤"
 
 #: apps/web/src/pages/space/Mail.tsx
 msgid "Label name"
-msgstr ""
+msgstr "標籤名稱"
 
 #: apps/web/src/pages/space/Mail.tsx
 #: apps/web/src/pages/space/mail/MailViewers.tsx
 msgid "Labels"
-msgstr ""
+msgstr "標籤"
 
 #: apps/mobile/app/(settings)/_layout.tsx
 #: apps/mobile/app/(settings)/account.tsx
@@ -8345,7 +8345,7 @@ msgstr "稍後"
 
 #: apps/web/src/pages/space/Mail.tsx
 msgid "Layout"
-msgstr ""
+msgstr "版面配置"
 
 #: apps/web/src/components/models/ProviderSettingsForm.tsx
 msgid "Learn from conversations"
@@ -8439,7 +8439,7 @@ msgstr "連結私訊"
 
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Linked records"
-msgstr ""
+msgstr "關聯記錄"
 
 #: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
 msgid "Linked to {linkedApp}"
@@ -8447,7 +8447,7 @@ msgstr "已連結至 {linkedApp}"
 
 #: apps/web/src/pages/space/Collections.tsx
 msgid "List"
-msgstr ""
+msgstr "清單"
 
 #: apps/web/src/pages/space/Artifacts.tsx
 #: apps/web/src/pages/space/Mail.tsx
@@ -8622,7 +8622,7 @@ msgstr "存取本機電腦需要最新版桌面應用程式。"
 
 #: apps/mobile/app/pair.tsx
 msgid "Local network (HTTP)"
-msgstr ""
+msgstr "區域網路 (HTTP)"
 
 #: apps/web/src/components/account/AccountMenu.tsx
 #: apps/web/src/pages/shell/sidebar/sidebar-footer.tsx
@@ -8693,15 +8693,15 @@ msgstr "由機器人建立"
 #: apps/web/src/pages/shell/sidebar/sidebar-footer.tsx
 #: apps/web/src/pages/space/Mail.tsx
 msgid "Mail"
-msgstr ""
+msgstr "郵件"
 
 #: apps/web/src/pages/space/Mail.tsx
 msgid "Mail folders"
-msgstr ""
+msgstr "郵件資料夾"
 
 #: apps/web/src/pages/space/Mail.tsx
 msgid "Mailbox"
-msgstr ""
+msgstr "信箱"
 
 #: apps/mobile/app/(settings)/models.tsx
 #: apps/web/src/pages/model-settings/ModelSettingsOverlay.tsx
@@ -8808,7 +8808,7 @@ msgstr "需要手動設定"
 #: apps/web/src/pages/space/mail/MailThreadList.tsx
 #: apps/web/src/pages/space/mail/MailViewers.tsx
 msgid "Mark as read"
-msgstr ""
+msgstr "標示為已讀"
 
 #: apps/mobile/lib/inbox/inbox-swipe.ts
 #: apps/web/src/pages/shell/chat/bot-context-menu.tsx
@@ -8829,7 +8829,7 @@ msgstr "標為未讀"
 
 #: apps/mobile/app/calendar/index.tsx
 msgid "Mark done"
-msgstr ""
+msgstr "標示為已完成"
 
 #: apps/web/src/components/messages/markdown-copy.tsx
 msgid "Markdown table"
@@ -8906,7 +8906,7 @@ msgstr "中"
 
 #: apps/web/src/pages/space/Calendar.tsx
 msgid "Meeting"
-msgstr ""
+msgstr "會議"
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/meeting-status.ts
@@ -9090,7 +9090,7 @@ msgstr "訊息最多 {limit} 個字元。"
 
 #: apps/web/src/pages/space/mail/MailThreadList.tsx
 msgid "Messages in this folder will appear here."
-msgstr ""
+msgstr "這個資料夾的郵件會顯示在這裡。"
 
 #: apps/mobile/lib/settings/ai-consent.ts
 msgid "Messages, chat history, bot instructions, memories, attachments, screenshots and connected-app content are sent to run your bots, including routines."
@@ -9241,7 +9241,7 @@ msgstr "月"
 
 #: apps/web/src/pages/space/Calendar.tsx
 msgid "Month"
-msgstr ""
+msgstr "月"
 
 #: apps/mobile/app/(settings)/account.tsx
 #: apps/mobile/app/(settings)/billing.tsx
@@ -9326,11 +9326,11 @@ msgstr "移動到"
 #: apps/web/src/pages/space/mail/MailThreadList.tsx
 #: apps/web/src/pages/space/mail/MailViewers.tsx
 msgid "Move to inbox"
-msgstr ""
+msgstr "移至收件匣"
 
 #: apps/web/src/pages/space/mail/MailThreadList.tsx
 msgid "Move to inbox (e)"
-msgstr ""
+msgstr "移至收件匣 (e)"
 
 #: apps/mobile/components/models/model-role-settings.tsx
 #: apps/web/src/pages/model-settings/ModelRoleSettings.tsx
@@ -9443,7 +9443,7 @@ msgstr "需要 OAuth 用戶端 ID"
 #: apps/web/src/lib/bots/agent-import-errors.ts
 #: apps/web/src/pages/shell/bots/bot-export-picker.tsx
 msgid "Needs at least 2 imported bots."
-msgstr ""
+msgstr "至少需要匯入 2 個機器人。"
 
 #: apps/mobile/app/(settings)/general.tsx
 #: apps/mobile/components/inbox/inbox-activity.tsx
@@ -9522,7 +9522,7 @@ msgstr "新增機器人"
 
 #: apps/web/src/pages/space/Calendar.tsx
 msgid "New calendar entry"
-msgstr ""
+msgstr "新增行程"
 
 #: apps/web/src/components/vault/VaultSettings.tsx
 msgid "New card"
@@ -9530,7 +9530,7 @@ msgstr "新增卡片"
 
 #: apps/web/src/pages/space/Collections.tsx
 msgid "New collection"
-msgstr ""
+msgstr "新增集合"
 
 #: apps/web/src/components/vault/VaultSettings.tsx
 msgid "New contact"
@@ -9538,7 +9538,7 @@ msgstr "新增聯絡人"
 
 #: apps/web/src/pages/space/mail/MailViewers.tsx
 msgid "New email"
-msgstr ""
+msgstr "新增郵件"
 
 #: apps/web/src/pages/space/GroupPanel.tsx
 msgid "New group"
@@ -9567,7 +9567,7 @@ msgstr "新項目"
 
 #: apps/web/src/pages/space/Mail.tsx
 msgid "New label"
-msgstr ""
+msgstr "新增標籤"
 
 #: apps/web/src/components/credential-providers/ProviderLogins.tsx
 #: apps/web/src/components/vault/VaultSettings.tsx
@@ -9609,7 +9609,7 @@ msgstr "新增私人空間"
 
 #: apps/web/src/pages/space/Collections.tsx
 msgid "New record"
-msgstr ""
+msgstr "新增記錄"
 
 #: apps/mobile/app/routine.tsx
 #: apps/mobile/app/routines.tsx
@@ -9662,7 +9662,7 @@ msgstr "下一個相符項目"
 
 #: apps/web/src/components/views/calendar-view.tsx
 msgid "Next month"
-msgstr ""
+msgstr "下個月"
 
 #: apps/web/src/pages/shell/keyboard-shortcuts-dialog.tsx
 msgid "Next or previous bot"
@@ -9736,7 +9736,7 @@ msgstr "無驗證"
 #: apps/mobile/app/mail/index.tsx
 #: apps/web/src/pages/space/Mail.tsx
 msgid "No bot mailboxes yet"
-msgstr ""
+msgstr "還沒有機器人信箱"
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/vault.ts
@@ -9755,7 +9755,7 @@ msgstr "沒有符合的機器人"
 #: apps/mobile/app/collections/index.tsx
 #: apps/web/src/pages/space/Collections.tsx
 msgid "No collections yet"
-msgstr ""
+msgstr "還沒有集合"
 
 #: apps/mobile/lib/pages/page-review-comments.tsx
 msgid "No comments yet."
@@ -9773,7 +9773,7 @@ msgstr "沒有可設定的工具。"
 #: apps/mobile/app/mail/index.tsx
 #: apps/web/src/pages/space/mail/MailThreadList.tsx
 msgid "No conversations"
-msgstr ""
+msgstr "沒有對話"
 
 #: apps/mobile/components/vault/credential-provider-sheets.tsx
 #: apps/web/src/components/credential-providers/ProviderLogins.tsx
@@ -9782,7 +9782,7 @@ msgstr "還沒有項目。"
 
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
 msgid "No local network IP was found. Connect this computer to Wi-Fi or Ethernet."
-msgstr ""
+msgstr "找不到區域網路 IP 位址。請透過 Wi-Fi 或乙太網路連線。"
 
 #: apps/mobile/components/cards/OutgoingDraftCard.tsx
 #: apps/mobile/components/thread/message-bubble.tsx
@@ -9881,7 +9881,7 @@ msgstr "此檔案類型無法預覽。"
 #: apps/web/src/components/views/list-view.tsx
 #: apps/web/src/components/views/table-view.tsx
 msgid "No records yet"
-msgstr ""
+msgstr "還沒有記錄"
 
 #: apps/web/src/components/integrations/IntegrationSetup.tsx
 msgid "No remote MCP servers found"
@@ -9925,7 +9925,7 @@ msgstr "還沒有執行紀錄"
 
 #: apps/web/src/components/views/board-view.tsx
 msgid "No select field for board view"
-msgstr ""
+msgstr "看板檢視缺少選擇欄位"
 
 #: apps/web/src/pages/settings/OrganizationVaultSettings.tsx
 msgid "No session"
@@ -10110,7 +10110,7 @@ msgstr "無法正常工作"
 #: apps/web/src/pages/space/Calendar.tsx
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Notes"
-msgstr ""
+msgstr "備註"
 
 #: apps/web/src/pages/ConversationAsksPage.tsx
 msgid "Nothing is waiting on you here."
@@ -10128,7 +10128,7 @@ msgstr "尚未儲存任何內容。"
 #: apps/mobile/app/calendar/index.tsx
 #: apps/web/src/pages/space/Calendar.tsx
 msgid "Nothing scheduled"
-msgstr ""
+msgstr "沒有排定的行程"
 
 #: apps/mobile/app/(settings)/general.tsx
 msgid "Notification settings"
@@ -10282,7 +10282,7 @@ msgstr "僅此機器人"
 
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
 msgid "Only this computer can reach your local server."
-msgstr ""
+msgstr "只有這台電腦能存取你的本機伺服器。"
 
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Only when it contains"
@@ -10341,7 +10341,7 @@ msgstr "開啟應用程式"
 
 #: apps/web/src/pages/space/Calendar.tsx
 msgid "Open bot"
-msgstr ""
+msgstr "開啟機器人"
 
 #: apps/web/src/pages/shell/chat/chat-header.tsx
 msgid "Open call"
@@ -10355,7 +10355,7 @@ msgstr "開啟與 {0} 的對話"
 #: apps/mobile/app/calendar/index.tsx
 #: apps/web/src/pages/space/Calendar.tsx
 msgid "Open collection"
-msgstr ""
+msgstr "開啟集合"
 
 #: apps/mobile/app/computer.tsx
 #: apps/mobile/components/cards/ComputerCard.tsx
@@ -10698,29 +10698,29 @@ msgstr "配對"
 
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
 msgid "Pair a phone"
-msgstr ""
+msgstr "配對手機"
 
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
 msgid "Pair phone"
-msgstr ""
+msgstr "配對手機"
 
 #: apps/mobile/app/_layout.tsx
 #: apps/mobile/app/pair.tsx
 #: apps/mobile/app/server.tsx
 msgid "Pair with computer"
-msgstr ""
+msgstr "與電腦配對"
 
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
 msgid "Paired phone"
-msgstr ""
+msgstr "已配對的手機"
 
 #: apps/mobile/lib/auth/phone-pairing.ts
 msgid "Pairing did not return a session"
-msgstr ""
+msgstr "配對未傳回工作階段"
 
 #: apps/mobile/app/pair.tsx
 msgid "Pairing link"
-msgstr ""
+msgstr "配對連結"
 
 #: apps/mobile/app/(settings)/profile.tsx
 #: apps/web/src/components/account/PasskeySettings.tsx
@@ -10794,7 +10794,7 @@ msgstr "貼上驗證碼"
 
 #: apps/mobile/app/(settings)/agent-import.tsx
 msgid "Paste reply"
-msgstr ""
+msgstr "貼上回覆"
 
 #: apps/web/src/components/models/SubscriptionSignInSteps.tsx
 msgid "Paste the code it shows you"
@@ -10833,7 +10833,7 @@ msgstr "已暫停"
 
 #: apps/mobile/app/(settings)/agent-import.tsx
 msgid "Paused until you turn it on"
-msgstr ""
+msgstr "已暫停，等你啟用後才會繼續"
 
 #: apps/mobile/app/paywall.tsx
 #: apps/web/src/pages/auth/Paywall.tsx
@@ -10876,11 +10876,11 @@ msgstr "電話"
 
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
 msgid "Phone access"
-msgstr ""
+msgstr "手機存取"
 
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
 msgid "Phone access mode"
-msgstr ""
+msgstr "手機存取模式"
 
 #: apps/web/src/components/call/VoiceChatCard.tsx
 msgid "Phone call"
@@ -10888,15 +10888,15 @@ msgstr "語音通話"
 
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
 msgid "Phone disconnected"
-msgstr ""
+msgstr "手機已中斷連線"
 
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
 msgid "Phone pairing QR code"
-msgstr ""
+msgstr "手機配對 QR 碼"
 
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
 msgid "Phones on the same Wi-Fi can connect over plain HTTP."
-msgstr ""
+msgstr "連上同一個 Wi-Fi 網路的手機可以透過未加密的 HTTP 連線。"
 
 #: apps/mobile/components/composer/composer-reply-preview.tsx
 #: apps/mobile/components/thread/reply-line.tsx
@@ -10957,7 +10957,7 @@ msgstr "置頂訊息"
 
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Pin to sidebar"
-msgstr ""
+msgstr "固定到側邊欄"
 
 #: apps/mobile/app/pages.tsx
 #: apps/mobile/components/inbox/pinned-pages-section.tsx
@@ -10985,7 +10985,7 @@ msgstr "方案"
 
 #: apps/web/src/pages/space/Calendar.tsx
 msgid "Planned"
-msgstr ""
+msgstr "已排定"
 
 #: apps/mobile/components/calls/voice-player-bar.tsx
 #: apps/mobile/components/media/audio-attachment.tsx
@@ -11092,7 +11092,7 @@ msgstr "{title} 的預覽"
 
 #: apps/web/src/pages/space/Calendar.tsx
 msgid "Previous"
-msgstr ""
+msgstr "上一個"
 
 #: apps/web/src/pages/shell/chat/image-gallery.tsx
 msgid "Previous image"
@@ -11109,7 +11109,7 @@ msgstr "上一個相符項目"
 
 #: apps/web/src/components/views/calendar-view.tsx
 msgid "Previous month"
-msgstr ""
+msgstr "上個月"
 
 #: apps/web/src/components/messages/markdown-copy.tsx
 msgid "Previous page"
@@ -11201,7 +11201,7 @@ msgstr "專案 ID"
 
 #: apps/mobile/app/(settings)/agent-import.tsx
 msgid "Prompt copied"
-msgstr ""
+msgstr "已複製提示詞"
 
 #: apps/web/src/components/teach/TeachRecordingChrome.tsx
 msgid "Protected input"
@@ -11273,7 +11273,7 @@ msgstr "讓你的機器人開始工作"
 
 #: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
 msgid "QR code to open {app}"
-msgstr ""
+msgstr "開啟 {app} 的 QR 碼"
 
 #: apps/mobile/app/(settings)/general.tsx
 msgid "Questions, approvals, takeover"
@@ -11370,7 +11370,7 @@ msgstr "朗讀回覆"
 #: apps/mobile/app/(settings)/labs.tsx
 #: apps/web/src/pages/settings/LabsSettingsPanel.tsx
 msgid "Read, reply to, and approve your bots' email conversations"
-msgstr ""
+msgstr "閱讀、回覆並核准機器人的郵件往來"
 
 #: apps/mobile/components/integrations/tool-permissions.tsx
 #: apps/web/src/pages/plugins/tool-permissions.tsx
@@ -11559,7 +11559,7 @@ msgstr "重新整理"
 #. placeholder {0}: plan.name
 #: apps/web/src/components/billing/PlanUsage.tsx
 msgid "Refresh {0} allowance"
-msgstr ""
+msgstr "重新整理 {0} 的額度"
 
 #: apps/web/src/components/billing/ModelCredits.tsx
 msgid "Refresh credits"
@@ -11574,7 +11574,7 @@ msgstr "重新整理項目"
 #: apps/mobile/components/models/cli-connection-section.tsx
 #: apps/web/src/pages/model-settings/connection-controls.tsx
 msgid "Refresh models"
-msgstr ""
+msgstr "重新整理模型"
 
 #: apps/web/src/components/teach/TeachComputerOverlay.tsx
 msgid "Refresh view"
@@ -11957,15 +11957,15 @@ msgstr "以簡短訊息回覆"
 
 #: apps/web/src/pages/space/mail/MailViewers.tsx
 msgid "Reply sent"
-msgstr ""
+msgstr "已傳送回覆"
 
 #: apps/mobile/app/mail/index.tsx
 msgid "Reply to {replyTo}…"
-msgstr ""
+msgstr "回覆 {replyTo}…"
 
 #: apps/web/src/pages/space/mail/MailViewers.tsx
 msgid "Reply to {replyToAddress}…"
-msgstr ""
+msgstr "回覆 {replyToAddress}…"
 
 #: apps/web/src/pages/shell/composer/composer.tsx
 msgid "Replying to {replyName}"
@@ -12078,7 +12078,7 @@ msgstr "重新啟動電腦"
 
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
 msgid "Restart server"
-msgstr ""
+msgstr "重新啟動伺服器"
 
 #: apps/web/src/components/DesktopUpdates.tsx
 msgid "Restart to update"
@@ -12112,7 +12112,7 @@ msgstr "要還原 {savedAt} 的檔案嗎？"
 
 #: apps/mobile/app/(settings)/agent-import.tsx
 msgid "Restore groups ({pickedGroupsCount})"
-msgstr ""
+msgstr "還原群組（{pickedGroupsCount}）"
 
 #: apps/mobile/components/computers/computer-maintenance-actions.tsx
 #: apps/mobile/components/computers/computer-update-progress.tsx
@@ -12282,7 +12282,7 @@ msgstr "輪換金鑰"
 #. placeholder {1}: access.localPort
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
 msgid "Route an HTTPS address to 127.0.0.1:{0}, such as <0>tailscale serve --bg {1}</0>."
-msgstr ""
+msgstr "將 HTTPS 位址轉送到 127.0.0.1:{0}，例如使用 <0>tailscale serve --bg {1}</0>。"
 
 #: apps/mobile/app/_layout.tsx
 #: apps/mobile/app/routine.tsx
@@ -12433,7 +12433,7 @@ msgstr "所有機器人使用相同模型"
 
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
 msgid "Same network"
-msgstr ""
+msgstr "同一個網路"
 
 #: apps/web/src/pages/shell/host-computer-prompt.tsx
 msgid "Sandbox"
@@ -12625,15 +12625,15 @@ msgstr "回答是或否，或一句話說明。"
 
 #: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
 msgid "Scan or open {app} to send <0>{code}</0> to <1>{address}</1> within 10 minutes."
-msgstr ""
+msgstr "掃描 QR 碼或開啟 {app}，在 10 分鐘內將 <0>{code}</0> 傳送到 <1>{address}</1>。"
 
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
 msgid "Scan with your phone on the same Wi-Fi. This code works once and expires in 5 minutes."
-msgstr ""
+msgstr "使用連上同一個 Wi-Fi 網路的手機掃描。這組碼只能使用一次，5 分鐘後失效。"
 
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
 msgid "Scan with your phone to connect over HTTPS. This code works once and expires in 5 minutes."
-msgstr ""
+msgstr "用手機掃描，即可透過 HTTPS 連線。這組碼只能使用一次，5 分鐘後失效。"
 
 #: packages/i18n/src/app-icon.ts
 msgid "Scarf"
@@ -12729,11 +12729,11 @@ msgstr "搜尋 integrations.sh"
 
 #: apps/web/src/pages/space/Mail.tsx
 msgid "Search mail"
-msgstr ""
+msgstr "搜尋郵件"
 
 #: apps/web/src/pages/space/Mail.tsx
 msgid "Search mail…"
-msgstr ""
+msgstr "搜尋郵件…"
 
 #: apps/web/src/components/models/FoundModelPicker.tsx
 #: apps/web/src/pages/model-settings/compatible-model-fields.tsx
@@ -12753,7 +12753,7 @@ msgstr "在公開 MCP 目錄中搜尋「{term}」"
 
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Search records"
-msgstr ""
+msgstr "搜尋記錄"
 
 #: apps/web/src/pages/shell/sidebar/shell-sidebar.tsx
 msgid "Search runs"
@@ -12826,11 +12826,11 @@ msgstr "安全碼"
 
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Select"
-msgstr ""
+msgstr "選取"
 
 #: apps/web/src/pages/space/Mail.tsx
 msgid "Select a conversation to read"
-msgstr ""
+msgstr "選取要閱讀的對話"
 
 #: apps/mobile/components/calls/VoiceChatCard.tsx
 #: apps/mobile/components/thread/message-row.tsx
@@ -12909,7 +12909,7 @@ msgstr "傳送錄製內容"
 
 #: apps/web/src/pages/space/mail/MailViewers.tsx
 msgid "Send reply"
-msgstr ""
+msgstr "傳送回覆"
 
 #: apps/mobile/app/sign-in.tsx
 #: apps/web/src/pages/auth/Auth.tsx
@@ -13009,12 +13009,12 @@ msgstr "設定"
 #: apps/mobile/app/(settings)/mcp-server.tsx
 #: apps/web/src/pages/integrations/McpServerForm.tsx
 msgid "Set on {accountOfName}."
-msgstr ""
+msgstr "在 {accountOfName} 中設定。"
 
 #: apps/mobile/app/(settings)/mcp-server.tsx
 #: apps/web/src/pages/integrations/McpServerForm.tsx
 msgid "Set on its server."
-msgstr ""
+msgstr "在對應的伺服器上設定。"
 
 #: apps/web/src/pages/auth/Auth.tsx
 msgid "Set up Rakazo"
@@ -13253,11 +13253,11 @@ msgstr "顯示已選取項目"
 
 #: apps/web/src/pages/space/Mail.tsx
 msgid "Show sidebar"
-msgstr ""
+msgstr "顯示側邊欄"
 
 #: apps/web/src/pages/space/Mail.tsx
 msgid "Show sidebar ([)"
-msgstr ""
+msgstr "顯示側邊欄 ([)"
 
 #: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
 msgid "Show tool activity"
@@ -13281,7 +13281,7 @@ msgstr "顯示 Webhook 金鑰"
 #: apps/mobile/app/(settings)/account.tsx
 #: apps/web/src/components/billing/PlanUsage.tsx
 msgid "Showing last reading"
-msgstr ""
+msgstr "顯示上次取得的資料"
 
 #: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
 msgid "Sidebar density"
@@ -13714,7 +13714,7 @@ msgstr "支出上限"
 
 #: apps/web/src/pages/space/Mail.tsx
 msgid "Split view"
-msgstr ""
+msgstr "分割檢視"
 
 #: packages/i18n/src/app-icon.ts
 msgid "Sprout"
@@ -13815,7 +13815,7 @@ msgstr "正在開始…"
 
 #: apps/web/src/pages/space/Calendar.tsx
 msgid "Starts"
-msgstr ""
+msgstr "開始時間"
 
 #: apps/mobile/components/vault/vault-item-editor.tsx
 #: apps/web/src/components/vault/VaultItemEditor.tsx
@@ -13891,7 +13891,7 @@ msgstr "串流回覆"
 #: apps/mobile/app/(settings)/labs.tsx
 #: apps/web/src/pages/settings/LabsSettingsPanel.tsx
 msgid "Structured tables, boards, and lists your bots can keep up to date"
-msgstr ""
+msgstr "你的機器人可以隨時更新結構化表格、看板和清單"
 
 #: apps/mobile/components/thread/special-message-card.tsx
 #: packages/i18n/src/identity-display.ts
@@ -14152,7 +14152,7 @@ msgstr "此地址無法使用"
 
 #: apps/mobile/app/pair.tsx
 msgid "That doesn’t look like a Rakazo pairing link."
-msgstr ""
+msgstr "這看起來不是 Rakazo 的配對連結。"
 
 #: apps/mobile/lib/api/endpoint.ts
 msgid "That doesn’t look like a URL"
@@ -14164,7 +14164,7 @@ msgstr "這不是 Rakazo 的機器人匯出檔。"
 
 #: apps/mobile/lib/bots/grok-bot-import.ts
 msgid "That isn't a Grok Bot export. Choose the .zip or paste the Bot's whole reply."
-msgstr ""
+msgstr "這不是 Grok Bot 的匯出內容。請選擇 .zip 檔或貼上機器人的完整回覆。"
 
 #: apps/web/src/lib/bots/agent-import-errors.ts
 msgid "That isn't a Grok Bot export. Paste the Bot's whole reply."
@@ -14649,11 +14649,11 @@ msgstr "此頁面可能未與你的帳號分享，或連結可能已過期。請
 
 #: apps/mobile/lib/auth/phone-pairing.ts
 msgid "This pairing code is invalid or has expired."
-msgstr ""
+msgstr "這組配對碼無效或已過期。"
 
 #: apps/mobile/app/pair.tsx
 msgid "This pairing code is invalid. Create a new one on your computer."
-msgstr ""
+msgstr "這組配對碼無效。請在電腦上建立新的配對碼。"
 
 #: packages/i18n/src/user-error.ts
 msgid "This password appeared in a data breach. Choose another."
@@ -14693,11 +14693,11 @@ msgstr "這將從每個空間移除該連線。"
 
 #: apps/web/src/pages/space/Calendar.tsx
 msgid "This removes the entry from your calendar."
-msgstr ""
+msgstr "這會從你的行事曆刪除此行程。"
 
 #: apps/web/src/pages/space/Mail.tsx
 msgid "This removes the label from all conversations without deleting any emails."
-msgstr ""
+msgstr "這會移除所有對話中的這個標籤，並保留郵件。"
 
 #: apps/mobile/app/index.tsx
 msgid "This removes the space for everyone."
@@ -15187,7 +15187,7 @@ msgstr "取消置頂"
 
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Unpin from sidebar"
-msgstr ""
+msgstr "從側邊欄取消固定"
 
 #: apps/mobile/components/thread/message-row.tsx
 #: apps/web/src/pages/shell/chat/message-hover-actions.tsx
@@ -15239,7 +15239,7 @@ msgstr "未命名會議"
 
 #: apps/web/src/pages/space/mail/MailViewers.tsx
 msgid "Unverified"
-msgstr ""
+msgstr "未驗證"
 
 #: apps/mobile/components/computers/computer-keyboard-bar.tsx
 msgid "Up"
@@ -15260,7 +15260,7 @@ msgstr "已是最新"
 
 #: apps/mobile/app/calendar/index.tsx
 msgid "Upcoming entries, daily routines, and meetings appear here."
-msgstr ""
+msgstr "即將到來的行程、每日例行任務和會議會顯示在這裡。"
 
 #: apps/mobile/app/meeting-calendar.tsx
 #: apps/web/src/pages/shell/meetings/meeting-calendar.tsx
@@ -15598,7 +15598,7 @@ msgstr "保管庫已滿"
 #: apps/mobile/components/models/cli-connection-section.tsx
 #: apps/web/src/pages/model-settings/connection-controls.tsx
 msgid "Verify"
-msgstr ""
+msgstr "驗證"
 
 #: apps/mobile/components/integrations/add-custom-integration.tsx
 #: apps/web/src/pages/plugins/source-form.tsx
@@ -15922,7 +15922,7 @@ msgstr "要撤回所有權限嗎？"
 #: apps/mobile/app/(settings)/agent-import.tsx
 #: apps/web/src/pages/shell/bots/bot-export-picker.tsx
 msgid "Without {names}"
-msgstr ""
+msgstr "不含 {names}"
 
 #: apps/mobile/components/inbox/inbox-rows.tsx
 #: apps/web/src/pages/shell/sidebar/sidebar-roster.tsx
@@ -15961,7 +15961,7 @@ msgstr "處理中…"
 
 #: apps/mobile/app/pair.tsx
 msgid "Works while this phone is on the same Wi-Fi network as your computer."
-msgstr ""
+msgstr "手機和電腦連上同一個 Wi-Fi 網路時即可使用。"
 
 #: apps/mobile/app/(settings)/bot-template.tsx
 #: apps/web/src/components/bot-templates/bot-templates-dialog.tsx
@@ -16119,7 +16119,7 @@ msgstr "你的變更尚未儲存。請檢查網路連線。"
 
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
 msgid "Your computer joined a local network. Restart the local server to allow phones."
-msgstr ""
+msgstr "你的電腦已連上區域網路。重新啟動本機伺服器即可允許手機連線。"
 
 #: apps/mobile/app/computer.tsx
 #: apps/web/src/pages/shell/computers/use-computer-controls.tsx

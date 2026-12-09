@@ -16,7 +16,7 @@ msgstr " (belum dibaca)"
 #: apps/web/src/pages/space/mail/MailThreadList.tsx
 #: apps/web/src/pages/space/mail/MailViewers.tsx
 msgid "(No subject)"
-msgstr ""
+msgstr "(Tanpa subjek)"
 
 #. placeholder {0}: servers.length
 #: apps/web/src/pages/plugins/manage-view.tsx
@@ -84,7 +84,7 @@ msgstr "{0, plural, other {Impor # Bot}}"
 #. placeholder {0}: pickedGroups.length
 #: apps/web/src/pages/shell/bots/bot-export-picker.tsx
 msgid "{0, plural, one {Restore # group} other {Restore # groups}}"
-msgstr ""
+msgstr "{0, plural, other {Pulihkan # grup}}"
 
 #. placeholder {0}: images.length
 #: apps/web/src/pages/shell/chat/image-gallery.tsx
@@ -121,7 +121,7 @@ msgstr "{0} draf"
 #. placeholder {0}: collection.fields.length
 #: apps/web/src/pages/space/Collections.tsx
 msgid "{0} fields"
-msgstr ""
+msgstr "{0} kolom"
 
 #. placeholder {0}: parts.amount
 #: apps/web/src/components/messages/ArtifactFileCard.tsx
@@ -192,7 +192,7 @@ msgstr "{0} opsi"
 #: apps/mobile/app/collections/index.tsx
 #: apps/web/src/pages/space/Collections.tsx
 msgid "{0} records"
-msgstr ""
+msgstr "{0} rekaman"
 
 #. placeholder {0}: sender.name
 #: apps/web/src/pages/settings/ExternalConversationSettings.tsx
@@ -213,7 +213,7 @@ msgstr "{0}, dijeda hingga Anda mengaktifkannya"
 #. placeholder {1}: entry.name
 #: apps/mobile/app/(settings)/agent-import.tsx
 msgid "{0}, saved as {1}"
-msgstr ""
+msgstr "{0}, disimpan sebagai {1}"
 
 #. placeholder {0}: filters.single.label
 #. placeholder {1}: filters.single.value
@@ -231,7 +231,7 @@ msgstr "{0}: {1} token, {2}"
 #. placeholder {0}: Math.round(Math.max(0, 100 - used))
 #: apps/web/src/components/billing/PlanUsage.tsx
 msgid "{0}% left"
-msgstr ""
+msgstr "Tersisa {0}%"
 
 #: apps/mobile/app/(settings)/messaging.tsx
 #: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
@@ -298,7 +298,7 @@ msgstr "{bot} di sini. Hai {name}."
 
 #: apps/mobile/app/(settings)/messaging.tsx
 msgid "{bot}, {space}"
-msgstr ""
+msgstr "{bot}, {space}"
 
 #: apps/mobile/app/(settings)/messaging.tsx
 msgid "{bot}, linked to {app}"
@@ -315,7 +315,7 @@ msgstr "{busyBotName} sedang menggunakannya"
 #: apps/mobile/app/(settings)/agent-import.tsx
 #: apps/web/src/pages/shell/bots/agent-import-plan.tsx
 msgid "{bytes} B"
-msgstr ""
+msgstr "{bytes} B"
 
 #: apps/mobile/app/(settings)/account.tsx
 msgid "{calls} calls, {tokens} tokens"
@@ -797,7 +797,7 @@ msgstr "{remaining} tersisa"
 #: apps/mobile/app/(settings)/account.tsx
 #: apps/web/src/components/billing/PlanUsage.tsx
 msgid "{remaining}% left"
-msgstr ""
+msgstr "Tersisa {remaining}%"
 
 #: apps/mobile/components/thread/products-block.tsx
 #: apps/web/src/pages/shell/chat/products-block.tsx
@@ -1095,7 +1095,7 @@ msgstr "Sandbox membatasi akses ke komputer Anda demi keamanan tambahan. Menggun
 #: apps/mobile/lib/bots/grok-bot-import.ts
 #: apps/web/src/lib/bots/agent-import-errors.ts
 msgid "A selected workspace file cannot be imported. Untick it and try again."
-msgstr ""
+msgstr "Salah satu file ruang kerja yang dipilih tidak bisa diimpor. Hapus centangnya lalu coba lagi."
 
 #: apps/mobile/app/paywall.tsx
 msgid "A subscription is required to use Rakazo."
@@ -1104,7 +1104,7 @@ msgstr "Langganan diperlukan untuk menggunakan Rakazo."
 #: apps/mobile/app/(settings)/labs.tsx
 #: apps/web/src/pages/settings/LabsSettingsPanel.tsx
 msgid "A unified calendar of dated records, routines, and meetings"
-msgstr ""
+msgstr "Satu kalender untuk rekaman bertanggal, rutinitas, dan rapat"
 
 #: apps/mobile/lib/bots/bot-template-copy.ts
 #: apps/web/src/components/bot-templates/bot-template-copy.ts
@@ -1176,7 +1176,7 @@ msgstr "Menu akun untuk {name}"
 #: apps/mobile/components/integrations/mcp-server-account-screen.tsx
 #: apps/web/src/pages/integrations/McpServerAccountForm.tsx
 msgid "Account name"
-msgstr ""
+msgstr "Nama akun"
 
 #: apps/mobile/app/(settings)/account.tsx
 msgid "Account settings"
@@ -1264,7 +1264,7 @@ msgstr "Tambah"
 #: apps/mobile/components/integrations/mcp-server-account-screen.tsx
 #: apps/web/src/pages/integrations/McpServerAccountForm.tsx
 msgid "Add {0} account"
-msgstr ""
+msgstr "Tambahkan akun {0}"
 
 #. placeholder {0}: bot.name
 #: apps/web/src/pages/space/GroupPanel.tsx
@@ -1310,7 +1310,7 @@ msgstr "Tambahkan passkey untuk masuk lebih cepat?"
 #: apps/web/src/components/views/list-view.tsx
 #: apps/web/src/components/views/table-view.tsx
 msgid "Add a record to start filling this collection."
-msgstr ""
+msgstr "Tambahkan rekaman untuk mulai mengisi koleksi ini."
 
 #: apps/web/src/pages/shell/use-routine-editor.ts
 msgid "Add a run time for this one-shot."
@@ -1318,7 +1318,7 @@ msgstr "Tambahkan waktu eksekusi untuk tugas sekali jalan ini."
 
 #: apps/web/src/components/views/board-view.tsx
 msgid "Add a select field to group records into columns."
-msgstr ""
+msgstr "Tambahkan kolom pilihan untuk mengelompokkan rekaman ke dalam kolom papan."
 
 #: apps/web/src/pages/integrations/McpServersOverlay.tsx
 msgid "Add a server name."
@@ -1420,7 +1420,7 @@ msgstr "Tambah item"
 
 #: apps/web/src/pages/space/Mail.tsx
 msgid "Add label"
-msgstr ""
+msgstr "Tambahkan label"
 
 #: apps/web/src/pages/settings/OrganizationVaultSettings.tsx
 msgid "Add login"
@@ -1581,7 +1581,7 @@ msgstr "Lanjutan..."
 
 #: apps/web/src/pages/space/Calendar.tsx
 msgid "Agenda"
-msgstr ""
+msgstr "Agenda"
 
 #: apps/mobile/components/thread/thread-list-controls.tsx
 msgid "Agent"
@@ -1632,7 +1632,7 @@ msgstr "Semua bot"
 
 #: apps/web/src/pages/space/Collections.tsx
 msgid "All collections"
-msgstr ""
+msgstr "Semua koleksi"
 
 #: apps/mobile/lib/personal-calendar/device-calendar.ts
 #: apps/web/src/pages/space/Calendar.tsx
@@ -1724,7 +1724,7 @@ msgstr "Izinkan sekali"
 
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
 msgid "Allow phones to connect"
-msgstr ""
+msgstr "Izinkan ponsel terhubung"
 
 #: apps/web/src/lib/calls/dictation.ts
 msgid "Allow Rakazo to use Speech Recognition and the microphone in System Settings."
@@ -1747,7 +1747,7 @@ msgstr "Izinkan penulisan"
 #: apps/mobile/app/(settings)/account.tsx
 #: apps/web/src/components/billing/PlanUsage.tsx
 msgid "Allowance unavailable right now."
-msgstr ""
+msgstr "Kuota sedang tidak tersedia."
 
 #: apps/web/src/pages/settings/OrganizationVaultSettings.tsx
 msgid "Allowed agents"
@@ -2082,7 +2082,7 @@ msgstr "Arsipkan"
 
 #: apps/web/src/pages/space/mail/MailThreadList.tsx
 msgid "Archive (e)"
-msgstr ""
+msgstr "Arsipkan (e)"
 
 #: apps/mobile/lib/board/board-list.ios.tsx
 #: apps/mobile/lib/board/board-list.tsx
@@ -2285,7 +2285,7 @@ msgstr "Studio Avatar"
 
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
 msgid "Away from home"
-msgstr ""
+msgstr "Di luar rumah"
 
 #: apps/mobile/app/(settings)/_layout.tsx
 #: apps/mobile/app/mail/index.tsx
@@ -2327,7 +2327,7 @@ msgstr "Kembali"
 
 #: apps/web/src/pages/space/mail/MailViewers.tsx
 msgid "Back (Esc)"
-msgstr ""
+msgstr "Kembali (Esc)"
 
 #: apps/web/src/pages/shell/keyboard-shortcuts-dialog.tsx
 msgid "Back or forward"
@@ -2358,7 +2358,7 @@ msgstr "Kembali ke terbaru"
 
 #: apps/mobile/app/(settings)/agent-import.tsx
 msgid "Back to list"
-msgstr ""
+msgstr "Kembali ke daftar"
 
 #: apps/web/src/pages/shell/meetings/meetings-dialog.tsx
 msgid "Back to meetings"
@@ -2670,7 +2670,7 @@ msgstr "Tersimpan di cache"
 #: apps/web/src/pages/space/Calendar.tsx
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Calendar"
-msgstr ""
+msgstr "Kalender"
 
 #: apps/web/src/pages/shell/meetings/meeting-calendar.tsx
 msgid "Calendar options"
@@ -2958,11 +2958,11 @@ msgstr "Kategori"
 
 #: apps/web/src/pages/space/mail/MailViewers.tsx
 msgid "Cc"
-msgstr ""
+msgstr "Cc"
 
 #: apps/web/src/pages/space/mail/MailViewers.tsx
 msgid "Cc:"
-msgstr ""
+msgstr "Cc:"
 
 #. placeholder {0}: titles[role]
 #: apps/web/src/pages/model-settings/media-model-settings.tsx
@@ -3006,7 +3006,7 @@ msgstr "Ubah server"
 #: apps/web/src/components/DesktopUpdates.tsx
 #: apps/web/src/pages/shell/sidebar/sidebar-footer.tsx
 msgid "Changelog"
-msgstr ""
+msgstr "Log perubahan"
 
 #: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
 msgid "Changing…"
@@ -3137,7 +3137,7 @@ msgstr "Memeriksa koneksi…"
 
 #: apps/web/src/pages/model-settings/connection-controls.tsx
 msgid "Checking local CLI…"
-msgstr ""
+msgstr "Memeriksa CLI lokal…"
 
 #: apps/mobile/app/(settings)/mcp-server.tsx
 #: apps/mobile/app/server.tsx
@@ -3155,7 +3155,7 @@ msgstr "Pilih"
 
 #: apps/mobile/app/(settings)/agent-import.tsx
 msgid "Choose .zip or export file"
-msgstr ""
+msgstr "Pilih file .zip atau file ekspor"
 
 #: apps/web/src/pages/shell/bots/avatar-studio-popover.tsx
 msgid "Choose a bot shape, color, or upload an image"
@@ -3194,11 +3194,11 @@ msgstr "Pilih bagian"
 
 #: apps/web/src/pages/space/Calendar.tsx
 msgid "Choose a valid end date"
-msgstr ""
+msgstr "Pilih tanggal selesai yang valid"
 
 #: apps/web/src/pages/space/Calendar.tsx
 msgid "Choose a valid start date"
-msgstr ""
+msgstr "Pilih tanggal mulai yang valid"
 
 #: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
 msgid "Choose a value"
@@ -3214,7 +3214,7 @@ msgstr "Pilih server MCP"
 
 #: apps/mobile/app/(settings)/agent-import.tsx
 msgid "Choose another file"
-msgstr ""
+msgstr "Pilih file lain"
 
 #: apps/web/src/pages/settings/ExportBotsDialog.tsx
 msgid "Choose at most {max} bots at a time."
@@ -3501,11 +3501,11 @@ msgstr "Ciutkan {name}"
 #: apps/web/src/pages/shell/sidebar/sidebar-footer.tsx
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Collections"
-msgstr ""
+msgstr "Koleksi"
 
 #: apps/mobile/app/collections/index.tsx
 msgid "Collections created by you or your bots appear here."
-msgstr ""
+msgstr "Koleksi yang dibuat oleh Anda atau bot Anda muncul di sini."
 
 #: apps/mobile/components/bots/bot-look-picker.tsx
 #: apps/web/src/pages/shell/bots/avatar-studio-popover.tsx
@@ -3584,7 +3584,7 @@ msgstr "Selesai"
 
 #: apps/web/src/pages/space/Mail.tsx
 msgid "Compose"
-msgstr ""
+msgstr "Tulis email"
 
 #: apps/mobile/app/_layout.tsx
 #: apps/mobile/app/bot-profile.tsx
@@ -3843,7 +3843,7 @@ msgstr "Terhubung ke {0}"
 #. placeholder {0}: phone.ipAddress
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
 msgid "Connected from {0}"
-msgstr ""
+msgstr "Terhubung dari {0}"
 
 #: apps/mobile/components/cards/McpApprovalCard.tsx
 msgid "Connected."
@@ -3902,7 +3902,7 @@ msgstr "Konektor"
 
 #: apps/mobile/app/pair.tsx
 msgid "Connects to your computer over HTTPS."
-msgstr ""
+msgstr "Terhubung ke komputer Anda melalui HTTPS."
 
 #: apps/mobile/lib/vault/secret-destination.ts
 #: apps/mobile/lib/vault/vault.ts
@@ -3917,7 +3917,7 @@ msgstr "Kontak"
 
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Contacts, Projects, Reading list"
-msgstr ""
+msgstr "Kontak, Proyek, Daftar bacaan"
 
 #: apps/web/src/pages/shell/bots/agent-import-plan.tsx
 #: apps/web/src/pages/shell/bots/import-status.ts
@@ -4069,7 +4069,7 @@ msgstr "Salin kode dan buka"
 
 #: apps/web/src/pages/model-settings/connection-controls.tsx
 msgid "Copy command"
-msgstr ""
+msgstr "Salin perintah"
 
 #: apps/web/src/components/messages/markdown-copy.tsx
 msgid "Copy diagram source"
@@ -4077,7 +4077,7 @@ msgstr "Salin sumber diagram"
 
 #: apps/mobile/app/(settings)/agent-import.tsx
 msgid "Copy export prompt"
-msgstr ""
+msgstr "Salin prompt ekspor"
 
 #: apps/mobile/components/thread/message-row.tsx
 #: apps/web/src/pages/shell/chat/message-hover-actions.tsx
@@ -4141,7 +4141,7 @@ msgstr "Tidak dapat menambahkan"
 #: apps/mobile/components/integrations/mcp-server-account-screen.tsx
 #: apps/web/src/pages/integrations/McpServersOverlay.tsx
 msgid "Could not add account"
-msgstr ""
+msgstr "Tidak dapat menambahkan akun"
 
 #: apps/mobile/components/inbox/account-switching.ts
 msgid "Could not add an account"
@@ -4181,7 +4181,7 @@ msgstr "Tidak dapat mengarsipkan bot"
 
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Could not archive record"
-msgstr ""
+msgstr "Tidak dapat mengarsipkan rekaman"
 
 #: apps/mobile/app/board.tsx
 msgid "Could not archive the ticket"
@@ -4362,11 +4362,11 @@ msgstr "Tidak dapat menyalin tautan."
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
 #: apps/web/src/lib/auth/phone-pairing.ts
 msgid "Could not create a pairing code"
-msgstr ""
+msgstr "Tidak dapat membuat kode pemasangan"
 
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
 msgid "Could not create a pairing link"
-msgstr ""
+msgstr "Tidak dapat membuat tautan pemasangan"
 
 #: apps/mobile/app/(settings)/agent-import.tsx
 #: apps/mobile/app/new-bot.tsx
@@ -4382,11 +4382,11 @@ msgstr "Tidak dapat membuat bot"
 
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Could not create collection"
-msgstr ""
+msgstr "Tidak dapat membuat koleksi"
 
 #: apps/web/src/pages/space/Calendar.tsx
 msgid "Could not create entry"
-msgstr ""
+msgstr "Tidak dapat membuat entri"
 
 #: apps/mobile/app/new-group.tsx
 #: apps/web/src/pages/space/GroupPanel.tsx
@@ -4437,7 +4437,7 @@ msgstr "Tidak dapat menghapus bot"
 
 #: apps/web/src/pages/space/Calendar.tsx
 msgid "Could not delete entry"
-msgstr ""
+msgstr "Tidak dapat menghapus entri"
 
 #: apps/mobile/lib/bots/bot-lifecycle.ts
 #: apps/web/src/pages/shell/create-delete-dialogs.tsx
@@ -4516,7 +4516,7 @@ msgstr "Tidak dapat memutuskan koneksi OAuth"
 
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
 msgid "Could not disconnect phone"
-msgstr ""
+msgstr "Tidak dapat memutuskan sambungan ponsel"
 
 #: apps/mobile/app/(settings)/model-connection.tsx
 #: apps/mobile/app/(settings)/models.tsx
@@ -4677,7 +4677,7 @@ msgstr "Tidak dapat memuat kalender"
 
 #: apps/mobile/app/calendar/index.tsx
 msgid "Could not load calendar."
-msgstr ""
+msgstr "Tidak dapat memuat kalender."
 
 #: apps/mobile/app/(settings)/archived-bots.tsx
 #: apps/mobile/components/inbox/inbox-error-state.tsx
@@ -4686,7 +4686,7 @@ msgstr "Tidak dapat memuat obrolan"
 
 #: apps/mobile/app/collections/index.tsx
 msgid "Could not load collections."
-msgstr ""
+msgstr "Tidak dapat memuat koleksi."
 
 #: packages/i18n/src/computer-usage.ts
 msgid "Could not load computer hours"
@@ -4784,11 +4784,11 @@ msgstr "Tidak dapat memuat halaman."
 
 #: apps/web/src/lib/auth/phone-pairing.ts
 msgid "Could not load paired phones"
-msgstr ""
+msgstr "Tidak dapat memuat ponsel yang dipasangkan"
 
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
 msgid "Could not load paired phones."
-msgstr ""
+msgstr "Tidak dapat memuat ponsel yang dipasangkan."
 
 #: apps/mobile/app/(settings)/mcp-server.tsx
 #: apps/mobile/components/integrations/integration-detail.tsx
@@ -4809,7 +4809,7 @@ msgstr "Tidak dapat memuat plugin"
 
 #: apps/mobile/app/collections/index.tsx
 msgid "Could not load records."
-msgstr ""
+msgstr "Tidak dapat memuat rekaman."
 
 #: apps/mobile/app/routine.tsx
 msgid "Could not load routine"
@@ -4959,7 +4959,7 @@ msgstr "Tidak dapat memasangkan ponsel ini"
 #: apps/mobile/app/pair.tsx
 #: apps/mobile/lib/auth/phone-pairing.ts
 msgid "Could not pair with that computer"
-msgstr ""
+msgstr "Tidak dapat memasangkan dengan komputer tersebut"
 
 #: apps/mobile/app/pages.tsx
 msgid "Could not pin the page."
@@ -5024,11 +5024,11 @@ msgstr "Tidak dapat menukarkan kode"
 
 #: apps/web/src/components/billing/PlanUsage.tsx
 msgid "Could not refresh allowance"
-msgstr ""
+msgstr "Tidak dapat memperbarui data kuota"
 
 #: apps/mobile/app/(settings)/account.tsx
 msgid "Could not refresh allowance."
-msgstr ""
+msgstr "Tidak dapat memperbarui data kuota."
 
 #: apps/mobile/lib/board/board.ts
 msgid "Could not refresh the board. {detail}"
@@ -5154,11 +5154,11 @@ msgstr "Tidak dapat mencabut hak akses"
 
 #: apps/web/src/lib/auth/phone-pairing.ts
 msgid "Could not revoke paired phones"
-msgstr ""
+msgstr "Tidak dapat mencabut akses ponsel yang dipasangkan"
 
 #: apps/web/src/lib/auth/phone-pairing.ts
 msgid "Could not revoke phone"
-msgstr ""
+msgstr "Tidak dapat mencabut akses ponsel"
 
 #: apps/mobile/app/routine.tsx
 #: apps/web/src/pages/shell/use-routine-editor.ts
@@ -5234,7 +5234,7 @@ msgstr "Tidak dapat menyimpan izin"
 
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Could not save record"
-msgstr ""
+msgstr "Tidak dapat menyimpan rekaman"
 
 #: apps/mobile/app/routine.tsx
 #: apps/web/src/pages/shell/use-routine-editor.ts
@@ -5328,7 +5328,7 @@ msgstr "Tidak dapat mengirim jawaban"
 
 #: apps/mobile/app/mail/index.tsx
 msgid "Could not send reply"
-msgstr ""
+msgstr "Tidak dapat mengirim balasan"
 
 #: apps/mobile/lib/auth/api-auth.ts
 #: apps/web/src/pages/auth/Auth.tsx
@@ -5532,11 +5532,11 @@ msgstr "Tidak dapat memperbarui komputer"
 
 #: apps/mobile/app/mail/index.tsx
 msgid "Could not update conversation"
-msgstr ""
+msgstr "Tidak dapat memperbarui percakapan"
 
 #: apps/web/src/pages/space/Calendar.tsx
 msgid "Could not update entry"
-msgstr ""
+msgstr "Tidak dapat memperbarui entri"
 
 #: apps/mobile/app/meetings.tsx
 #: apps/web/src/pages/shell/meetings/meetings-dialog.tsx
@@ -5557,11 +5557,11 @@ msgstr "Tidak dapat memperbarui notifikasi"
 
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
 msgid "Could not update phone access"
-msgstr ""
+msgstr "Tidak dapat memperbarui akses ponsel"
 
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Could not update pin"
-msgstr ""
+msgstr "Tidak dapat memperbarui status sematan"
 
 #: apps/mobile/lib/thread/send/thread-send.ts
 #: apps/web/src/pages/shell/composer/use-composer-actions.ts
@@ -5588,7 +5588,7 @@ msgstr "Tidak dapat memverifikasi penyiapan komputer ({failureMessage}). Perbaik
 #: apps/mobile/components/models/cli-connection-section.tsx
 #: apps/web/src/pages/model-settings/use-model-connection-form.ts
 msgid "Could not verify local CLI"
-msgstr ""
+msgstr "Tidak dapat memverifikasi CLI lokal"
 
 #: apps/mobile/app/(settings)/app-icon.tsx
 #: apps/web/src/pages/settings/AppIconPicker.tsx
@@ -5601,11 +5601,11 @@ msgstr "Tidak dapat menyalin. Pilih tautan lalu salin."
 
 #: apps/web/src/pages/space/Mail.tsx
 msgid "Couldn't create label"
-msgstr ""
+msgstr "Tidak dapat membuat label"
 
 #: apps/web/src/pages/space/Mail.tsx
 msgid "Couldn't delete label"
-msgstr ""
+msgstr "Tidak dapat menghapus label"
 
 #: apps/web/src/components/pages/PageAppButton.tsx
 msgid "Couldn't install this app. Try again."
@@ -5614,7 +5614,7 @@ msgstr "Tidak dapat menginstal aplikasi ini. Coba lagi."
 #: apps/mobile/app/mail/index.tsx
 #: apps/web/src/pages/space/Mail.tsx
 msgid "Couldn't load conversation"
-msgstr ""
+msgstr "Tidak dapat memuat percakapan"
 
 #: apps/web/src/pages/auth/AdminAccessPage.tsx
 msgid "Couldn't load grants"
@@ -5623,12 +5623,12 @@ msgstr "Tidak dapat memuat hak akses"
 #: apps/mobile/app/mail/index.tsx
 #: apps/web/src/pages/space/mail/MailThreadList.tsx
 msgid "Couldn't load mail"
-msgstr ""
+msgstr "Tidak dapat memuat email"
 
 #: apps/mobile/app/mail/index.tsx
 #: apps/web/src/pages/space/Mail.tsx
 msgid "Couldn't load mailboxes"
-msgstr ""
+msgstr "Tidak dapat memuat kotak surat"
 
 #: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
 msgid "Couldn't load messaging settings"
@@ -5652,7 +5652,7 @@ msgstr "Tidak dapat memuat dompet Anda"
 
 #: apps/mobile/app/(settings)/messaging.tsx
 msgid "Couldn't open {app}. Send the code manually."
-msgstr ""
+msgstr "Tidak dapat membuka {app}. Kirim kode secara manual."
 
 #: apps/mobile/components/thread/thread-error-notice.tsx
 msgid "Couldn't refresh. Showing the last loaded messages."
@@ -5660,11 +5660,11 @@ msgstr "Tidak dapat memuat ulang. Menampilkan pesan yang terakhir dimuat."
 
 #: apps/web/src/pages/space/mail/MailViewers.tsx
 msgid "Couldn't send email"
-msgstr ""
+msgstr "Tidak dapat mengirim email"
 
 #: apps/web/src/pages/space/mail/MailViewers.tsx
 msgid "Couldn't send reply"
-msgstr ""
+msgstr "Tidak dapat mengirim balasan"
 
 #: apps/web/src/pages/shell/bots/custom-avatars-option.tsx
 msgid "Couldn't start generating avatars"
@@ -5686,11 +5686,11 @@ msgstr "Tidak dapat memperbarui gaya bot"
 
 #: apps/web/src/pages/space/Mail.tsx
 msgid "Couldn't update conversation"
-msgstr ""
+msgstr "Tidak dapat memperbarui percakapan"
 
 #: apps/web/src/pages/space/Mail.tsx
 msgid "Couldn't update labels"
-msgstr ""
+msgstr "Tidak dapat memperbarui label"
 
 #: apps/web/src/pages/settings/LabsSettingsPanel.tsx
 msgid "Couldn't update Labs"
@@ -5747,7 +5747,7 @@ msgstr "Buat klien OAuth {name}"
 
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Create a collection for contacts, projects, or anything your bots track."
-msgstr ""
+msgstr "Buat koleksi untuk kontak, proyek, atau apa pun yang dipantau bot Anda."
 
 #: apps/mobile/components/integrations/add-custom-integration.tsx
 #: apps/web/src/pages/plugins/source-form.tsx
@@ -5957,7 +5957,7 @@ msgstr "Data"
 #: apps/web/src/components/views/table-view.tsx
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Date"
-msgstr ""
+msgstr "Tanggal"
 
 #: apps/web/src/pages/settings/UsageSettingsPanel.tsx
 msgid "Date range"
@@ -6142,7 +6142,7 @@ msgstr "Hapus akun"
 
 #: apps/web/src/pages/space/Calendar.tsx
 msgid "Delete calendar entry?"
-msgstr ""
+msgstr "Hapus entri kalender?"
 
 #: apps/mobile/app/group-settings.tsx
 #: apps/web/src/pages/space/GroupPanel.tsx
@@ -6152,11 +6152,11 @@ msgstr "Hapus grup"
 #. placeholder {0}: label.name
 #: apps/web/src/pages/space/Mail.tsx
 msgid "Delete label {0}"
-msgstr ""
+msgstr "Hapus label {0}"
 
 #: apps/web/src/pages/space/Mail.tsx
 msgid "Delete label?"
-msgstr ""
+msgstr "Hapus label?"
 
 #: apps/web/src/pages/settings/OrganizationVaultSettings.tsx
 msgid "Delete login"
@@ -6413,7 +6413,7 @@ msgstr "Putuskan koneksi"
 #. placeholder {0}: phone.deviceName
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
 msgid "Disconnect {0}"
-msgstr ""
+msgstr "Putuskan sambungan {0}"
 
 #. placeholder {0}: selected.label
 #: apps/web/src/components/settings/McpClientsSettings.tsx
@@ -6629,7 +6629,7 @@ msgstr "Duplikat"
 #: apps/mobile/components/integrations/mcp-server-account-screen.tsx
 #: apps/web/src/pages/integrations/McpServerAccountForm.tsx
 msgid "e.g. Work"
-msgstr ""
+msgstr "mis. Pekerjaan"
 
 #: apps/mobile/app/bot-settings.tsx
 #: apps/web/src/pages/shell/bots/bot-settings-sections.tsx
@@ -6675,7 +6675,7 @@ msgstr "Edit klien untuk {0}"
 
 #: apps/web/src/pages/space/Calendar.tsx
 msgid "Edit entry"
-msgstr ""
+msgstr "Edit entri"
 
 #: apps/mobile/app/(settings)/profile.tsx
 #: apps/mobile/app/bot-settings.tsx
@@ -6746,11 +6746,11 @@ msgstr "Kirim kode ke email saya"
 
 #: apps/web/src/pages/space/mail/MailViewers.tsx
 msgid "Email message"
-msgstr ""
+msgstr "Pesan email"
 
 #: apps/web/src/pages/space/mail/MailViewers.tsx
 msgid "Email sent"
-msgstr ""
+msgstr "Email terkirim"
 
 #: packages/i18n/src/user-error.ts
 msgid "Email verification required"
@@ -6776,7 +6776,7 @@ msgstr "Rutinitas \"{name}\" diaktifkan"
 
 #: apps/mobile/app/pair.tsx
 msgid "Encrypted connection (HTTPS)"
-msgstr ""
+msgstr "Koneksi terenkripsi (HTTPS)"
 
 #: apps/mobile/components/cards/PhoneCallCard.tsx
 #: apps/web/src/components/phone-calls/PhoneCallCard.tsx
@@ -6855,7 +6855,7 @@ msgstr "Masukkan URL HTTPS"
 
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
 msgid "Enter an https:// address, such as https://mac.tail1234.ts.net"
-msgstr ""
+msgstr "Masukkan alamat https://, seperti https://mac.tail1234.ts.net"
 
 #: apps/mobile/components/vault/vault-item-editor.tsx
 #: apps/web/src/components/vault/VaultItemEditor.tsx
@@ -6872,15 +6872,15 @@ msgstr "Masukkan kode ini di {host}"
 
 #: apps/web/src/pages/space/Calendar.tsx
 msgid "Entries, daily routines, and meetings for these two weeks appear here."
-msgstr ""
+msgstr "Entri, rutinitas harian, dan rapat untuk dua minggu ini muncul di sini."
 
 #: apps/web/src/pages/space/Calendar.tsx
 msgid "Entry"
-msgstr ""
+msgstr "Entri"
 
 #: apps/web/src/pages/space/Calendar.tsx
 msgid "Entry title"
-msgstr ""
+msgstr "Judul entri"
 
 #: apps/web/src/components/computers/ComputerProviderSettings.tsx
 msgid "Environment ID"
@@ -7172,7 +7172,7 @@ msgstr "File yang dibuat bot Anda, seperti laporan, dokumen, dan gambar, dikumpu
 
 #: apps/mobile/app/mail/index.tsx
 msgid "Filter"
-msgstr ""
+msgstr "Filter"
 
 #: apps/mobile/components/bots/bot-member-picker.tsx
 #: apps/web/src/pages/space/GroupPanel.tsx
@@ -7417,7 +7417,7 @@ msgstr "GitHub APK"
 #: apps/mobile/app/mail/index.tsx
 #: apps/web/src/pages/space/Mail.tsx
 msgid "Give a bot an email address in its settings to read and send mail here."
-msgstr ""
+msgstr "Tambahkan alamat email di pengaturan bot agar Anda bisa membaca dan mengirim email di sini."
 
 #: apps/mobile/app/invite.tsx
 #: apps/web/src/components/spaces/InviteDialog.tsx
@@ -7450,7 +7450,7 @@ msgstr "Endpoint GraphQL"
 
 #: apps/mobile/app/(settings)/agent-import.tsx
 msgid "Grok Bot"
-msgstr ""
+msgstr "Grok Bot"
 
 #: apps/mobile/app/_layout.tsx
 #: apps/mobile/app/(settings)/messaging.tsx
@@ -7501,7 +7501,7 @@ msgstr "Grup"
 #: apps/web/src/lib/bots/agent-import-errors.ts
 #: apps/web/src/pages/shell/bots/bot-export-picker.tsx
 msgid "Groups can have at most 10 bots."
-msgstr ""
+msgstr "Setiap grup dapat berisi paling banyak 10 bot."
 
 #: packages/i18n/src/bot-removal.ts
 msgid "Groups left with fewer than two active bots are deleted too, including their messages, files, and pages."
@@ -7536,7 +7536,7 @@ msgstr "Keyboard fisik"
 
 #: apps/web/src/pages/space/mail/MailThreadList.tsx
 msgid "Has attachments"
-msgstr ""
+msgstr "Memiliki lampiran"
 
 #: apps/mobile/components/integrations/mcp-header-group.tsx
 #: apps/web/src/pages/integrations/McpServerAccountForm.tsx
@@ -7649,15 +7649,15 @@ msgstr "Sembunyikan kata sandi"
 
 #: apps/mobile/app/(settings)/agent-import.tsx
 msgid "Hide preview"
-msgstr ""
+msgstr "Sembunyikan pratinjau"
 
 #: apps/web/src/pages/space/Mail.tsx
 msgid "Hide sidebar"
-msgstr ""
+msgstr "Sembunyikan bilah samping"
 
 #: apps/web/src/pages/space/Mail.tsx
 msgid "Hide sidebar ([)"
-msgstr ""
+msgstr "Sembunyikan bilah samping ([)"
 
 #: apps/mobile/components/cards/PhoneCallCard.tsx
 #: apps/web/src/components/call/VoiceChatCard.tsx
@@ -7751,7 +7751,7 @@ msgstr "http://127.0.0.1:8000/v1"
 
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
 msgid "HTTPS server address"
-msgstr ""
+msgstr "Alamat server HTTPS"
 
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "HTTPS URL"
@@ -7831,7 +7831,7 @@ msgstr "Impor"
 
 #: apps/mobile/app/(settings)/agent-import.tsx
 msgid "Import ({pickedBotsCount})"
-msgstr ""
+msgstr "Impor ({pickedBotsCount})"
 
 #: apps/web/src/pages/settings/AccountDataPage.tsx
 msgid "Import account data"
@@ -7912,7 +7912,7 @@ msgstr "Tidak aktif"
 #: apps/mobile/app/mail/index.tsx
 #: apps/web/src/pages/space/Mail.tsx
 msgid "Inbox"
-msgstr ""
+msgstr "Kotak masuk"
 
 #: apps/web/src/pages/shell/chat/message-cards.tsx
 msgid "Inbox & email"
@@ -7929,7 +7929,7 @@ msgstr "Sertakan kunci API"
 
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Include status field"
-msgstr ""
+msgstr "Sertakan kolom status"
 
 #: apps/mobile/components/models/model-role-settings.tsx
 #: apps/web/src/pages/model-settings/ModelRoleSettings.tsx
@@ -8273,12 +8273,12 @@ msgstr "Label"
 
 #: apps/web/src/pages/space/Mail.tsx
 msgid "Label name"
-msgstr ""
+msgstr "Nama label"
 
 #: apps/web/src/pages/space/Mail.tsx
 #: apps/web/src/pages/space/mail/MailViewers.tsx
 msgid "Labels"
-msgstr ""
+msgstr "Label"
 
 #: apps/mobile/app/(settings)/_layout.tsx
 #: apps/mobile/app/(settings)/account.tsx
@@ -8338,7 +8338,7 @@ msgstr "Nanti"
 
 #: apps/web/src/pages/space/Mail.tsx
 msgid "Layout"
-msgstr ""
+msgstr "Tata letak"
 
 #: apps/web/src/components/models/ProviderSettingsForm.tsx
 msgid "Learn from conversations"
@@ -8432,7 +8432,7 @@ msgstr "Tautkan DM"
 
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Linked records"
-msgstr ""
+msgstr "Rekaman tertaut"
 
 #: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
 msgid "Linked to {linkedApp}"
@@ -8440,7 +8440,7 @@ msgstr "Tertaut ke {linkedApp}"
 
 #: apps/web/src/pages/space/Collections.tsx
 msgid "List"
-msgstr ""
+msgstr "Daftar"
 
 #: apps/web/src/pages/space/Artifacts.tsx
 #: apps/web/src/pages/space/Mail.tsx
@@ -8615,7 +8615,7 @@ msgstr "Akses komputer lokal memerlukan aplikasi desktop terbaru."
 
 #: apps/mobile/app/pair.tsx
 msgid "Local network (HTTP)"
-msgstr ""
+msgstr "Jaringan lokal (HTTP)"
 
 #: apps/web/src/components/account/AccountMenu.tsx
 #: apps/web/src/pages/shell/sidebar/sidebar-footer.tsx
@@ -8686,15 +8686,15 @@ msgstr "Dibuat oleh bot"
 #: apps/web/src/pages/shell/sidebar/sidebar-footer.tsx
 #: apps/web/src/pages/space/Mail.tsx
 msgid "Mail"
-msgstr ""
+msgstr "Email"
 
 #: apps/web/src/pages/space/Mail.tsx
 msgid "Mail folders"
-msgstr ""
+msgstr "Folder email"
 
 #: apps/web/src/pages/space/Mail.tsx
 msgid "Mailbox"
-msgstr ""
+msgstr "Kotak surat"
 
 #: apps/mobile/app/(settings)/models.tsx
 #: apps/web/src/pages/model-settings/ModelSettingsOverlay.tsx
@@ -8801,7 +8801,7 @@ msgstr "Perlu penyiapan manual"
 #: apps/web/src/pages/space/mail/MailThreadList.tsx
 #: apps/web/src/pages/space/mail/MailViewers.tsx
 msgid "Mark as read"
-msgstr ""
+msgstr "Tandai sudah dibaca"
 
 #: apps/mobile/lib/inbox/inbox-swipe.ts
 #: apps/web/src/pages/shell/chat/bot-context-menu.tsx
@@ -8822,7 +8822,7 @@ msgstr "Tandai Belum Dibaca"
 
 #: apps/mobile/app/calendar/index.tsx
 msgid "Mark done"
-msgstr ""
+msgstr "Tandai selesai"
 
 #: apps/web/src/components/messages/markdown-copy.tsx
 msgid "Markdown table"
@@ -8899,7 +8899,7 @@ msgstr "Sedang"
 
 #: apps/web/src/pages/space/Calendar.tsx
 msgid "Meeting"
-msgstr ""
+msgstr "Rapat"
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/meeting-status.ts
@@ -9083,7 +9083,7 @@ msgstr "Pesan maksimal {limit} karakter."
 
 #: apps/web/src/pages/space/mail/MailThreadList.tsx
 msgid "Messages in this folder will appear here."
-msgstr ""
+msgstr "Pesan dalam folder ini akan muncul di sini."
 
 #: apps/mobile/lib/settings/ai-consent.ts
 msgid "Messages, chat history, bot instructions, memories, attachments, screenshots and connected-app content are sent to run your bots, including routines."
@@ -9234,7 +9234,7 @@ msgstr "bulan"
 
 #: apps/web/src/pages/space/Calendar.tsx
 msgid "Month"
-msgstr ""
+msgstr "Bulan"
 
 #: apps/mobile/app/(settings)/account.tsx
 #: apps/mobile/app/(settings)/billing.tsx
@@ -9319,11 +9319,11 @@ msgstr "Pindahkan ke"
 #: apps/web/src/pages/space/mail/MailThreadList.tsx
 #: apps/web/src/pages/space/mail/MailViewers.tsx
 msgid "Move to inbox"
-msgstr ""
+msgstr "Pindahkan ke kotak masuk"
 
 #: apps/web/src/pages/space/mail/MailThreadList.tsx
 msgid "Move to inbox (e)"
-msgstr ""
+msgstr "Pindahkan ke kotak masuk (e)"
 
 #: apps/mobile/components/models/model-role-settings.tsx
 #: apps/web/src/pages/model-settings/ModelRoleSettings.tsx
@@ -9436,7 +9436,7 @@ msgstr "Perlu ID klien OAuth"
 #: apps/web/src/lib/bots/agent-import-errors.ts
 #: apps/web/src/pages/shell/bots/bot-export-picker.tsx
 msgid "Needs at least 2 imported bots."
-msgstr ""
+msgstr "Perlu mengimpor minimal 2 bot."
 
 #: apps/mobile/app/(settings)/general.tsx
 #: apps/mobile/components/inbox/inbox-activity.tsx
@@ -9515,7 +9515,7 @@ msgstr "Bot baru"
 
 #: apps/web/src/pages/space/Calendar.tsx
 msgid "New calendar entry"
-msgstr ""
+msgstr "Entri kalender baru"
 
 #: apps/web/src/components/vault/VaultSettings.tsx
 msgid "New card"
@@ -9523,7 +9523,7 @@ msgstr "Kartu baru"
 
 #: apps/web/src/pages/space/Collections.tsx
 msgid "New collection"
-msgstr ""
+msgstr "Koleksi baru"
 
 #: apps/web/src/components/vault/VaultSettings.tsx
 msgid "New contact"
@@ -9531,7 +9531,7 @@ msgstr "Kontak baru"
 
 #: apps/web/src/pages/space/mail/MailViewers.tsx
 msgid "New email"
-msgstr ""
+msgstr "Email baru"
 
 #: apps/web/src/pages/space/GroupPanel.tsx
 msgid "New group"
@@ -9560,7 +9560,7 @@ msgstr "Item baru"
 
 #: apps/web/src/pages/space/Mail.tsx
 msgid "New label"
-msgstr ""
+msgstr "Label baru"
 
 #: apps/web/src/components/credential-providers/ProviderLogins.tsx
 #: apps/web/src/components/vault/VaultSettings.tsx
@@ -9602,7 +9602,7 @@ msgstr "Ruang privat baru"
 
 #: apps/web/src/pages/space/Collections.tsx
 msgid "New record"
-msgstr ""
+msgstr "Rekaman baru"
 
 #: apps/mobile/app/routine.tsx
 #: apps/mobile/app/routines.tsx
@@ -9655,7 +9655,7 @@ msgstr "Kecocokan berikutnya"
 
 #: apps/web/src/components/views/calendar-view.tsx
 msgid "Next month"
-msgstr ""
+msgstr "Bulan berikutnya"
 
 #: apps/web/src/pages/shell/keyboard-shortcuts-dialog.tsx
 msgid "Next or previous bot"
@@ -9729,7 +9729,7 @@ msgstr "Tanpa autentikasi"
 #: apps/mobile/app/mail/index.tsx
 #: apps/web/src/pages/space/Mail.tsx
 msgid "No bot mailboxes yet"
-msgstr ""
+msgstr "Belum ada kotak surat bot"
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/vault.ts
@@ -9748,7 +9748,7 @@ msgstr "Tidak ada bot yang cocok"
 #: apps/mobile/app/collections/index.tsx
 #: apps/web/src/pages/space/Collections.tsx
 msgid "No collections yet"
-msgstr ""
+msgstr "Belum ada koleksi"
 
 #: apps/mobile/lib/pages/page-review-comments.tsx
 msgid "No comments yet."
@@ -9766,7 +9766,7 @@ msgstr "Tidak ada alat yang dapat dikonfigurasi."
 #: apps/mobile/app/mail/index.tsx
 #: apps/web/src/pages/space/mail/MailThreadList.tsx
 msgid "No conversations"
-msgstr ""
+msgstr "Tidak ada percakapan"
 
 #: apps/mobile/components/vault/credential-provider-sheets.tsx
 #: apps/web/src/components/credential-providers/ProviderLogins.tsx
@@ -9775,7 +9775,7 @@ msgstr "Belum ada item."
 
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
 msgid "No local network IP was found. Connect this computer to Wi-Fi or Ethernet."
-msgstr ""
+msgstr "Alamat IP jaringan lokal tidak ditemukan. Hubungkan komputer ini ke Wi-Fi atau Ethernet."
 
 #: apps/mobile/components/cards/OutgoingDraftCard.tsx
 #: apps/mobile/components/thread/message-bubble.tsx
@@ -9874,7 +9874,7 @@ msgstr "Tidak ada pratinjau untuk jenis file ini."
 #: apps/web/src/components/views/list-view.tsx
 #: apps/web/src/components/views/table-view.tsx
 msgid "No records yet"
-msgstr ""
+msgstr "Belum ada rekaman"
 
 #: apps/web/src/components/integrations/IntegrationSetup.tsx
 msgid "No remote MCP servers found"
@@ -9918,7 +9918,7 @@ msgstr "Belum ada eksekusi"
 
 #: apps/web/src/components/views/board-view.tsx
 msgid "No select field for board view"
-msgstr ""
+msgstr "Tidak ada kolom pilihan untuk tampilan papan"
 
 #: apps/web/src/pages/settings/OrganizationVaultSettings.tsx
 msgid "No session"
@@ -10103,7 +10103,7 @@ msgstr "Tidak berfungsi"
 #: apps/web/src/pages/space/Calendar.tsx
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Notes"
-msgstr ""
+msgstr "Catatan"
 
 #: apps/web/src/pages/ConversationAsksPage.tsx
 msgid "Nothing is waiting on you here."
@@ -10121,7 +10121,7 @@ msgstr "Belum ada yang disimpan."
 #: apps/mobile/app/calendar/index.tsx
 #: apps/web/src/pages/space/Calendar.tsx
 msgid "Nothing scheduled"
-msgstr ""
+msgstr "Tidak ada jadwal"
 
 #: apps/mobile/app/(settings)/general.tsx
 msgid "Notification settings"
@@ -10275,7 +10275,7 @@ msgstr "Hanya bot ini"
 
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
 msgid "Only this computer can reach your local server."
-msgstr ""
+msgstr "Hanya komputer ini yang dapat terhubung ke server lokal Anda."
 
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Only when it contains"
@@ -10334,7 +10334,7 @@ msgstr "Buka aplikasi"
 
 #: apps/web/src/pages/space/Calendar.tsx
 msgid "Open bot"
-msgstr ""
+msgstr "Buka bot"
 
 #: apps/web/src/pages/shell/chat/chat-header.tsx
 msgid "Open call"
@@ -10348,7 +10348,7 @@ msgstr "Buka obrolan dengan {0}"
 #: apps/mobile/app/calendar/index.tsx
 #: apps/web/src/pages/space/Calendar.tsx
 msgid "Open collection"
-msgstr ""
+msgstr "Buka koleksi"
 
 #: apps/mobile/app/computer.tsx
 #: apps/mobile/components/cards/ComputerCard.tsx
@@ -10691,29 +10691,29 @@ msgstr "Pasangkan"
 
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
 msgid "Pair a phone"
-msgstr ""
+msgstr "Pasangkan ponsel"
 
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
 msgid "Pair phone"
-msgstr ""
+msgstr "Pasangkan ponsel"
 
 #: apps/mobile/app/_layout.tsx
 #: apps/mobile/app/pair.tsx
 #: apps/mobile/app/server.tsx
 msgid "Pair with computer"
-msgstr ""
+msgstr "Pasangkan dengan komputer"
 
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
 msgid "Paired phone"
-msgstr ""
+msgstr "Ponsel yang dipasangkan"
 
 #: apps/mobile/lib/auth/phone-pairing.ts
 msgid "Pairing did not return a session"
-msgstr ""
+msgstr "Pemasangan tidak menghasilkan sesi"
 
 #: apps/mobile/app/pair.tsx
 msgid "Pairing link"
-msgstr ""
+msgstr "Tautan pemasangan"
 
 #: apps/mobile/app/(settings)/profile.tsx
 #: apps/web/src/components/account/PasskeySettings.tsx
@@ -10787,7 +10787,7 @@ msgstr "Tempel kode"
 
 #: apps/mobile/app/(settings)/agent-import.tsx
 msgid "Paste reply"
-msgstr ""
+msgstr "Tempel balasan"
 
 #: apps/web/src/components/models/SubscriptionSignInSteps.tsx
 msgid "Paste the code it shows you"
@@ -10826,7 +10826,7 @@ msgstr "Dijeda"
 
 #: apps/mobile/app/(settings)/agent-import.tsx
 msgid "Paused until you turn it on"
-msgstr ""
+msgstr "Dijeda sampai Anda mengaktifkannya"
 
 #: apps/mobile/app/paywall.tsx
 #: apps/web/src/pages/auth/Paywall.tsx
@@ -10869,11 +10869,11 @@ msgstr "Telepon"
 
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
 msgid "Phone access"
-msgstr ""
+msgstr "Akses ponsel"
 
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
 msgid "Phone access mode"
-msgstr ""
+msgstr "Mode akses ponsel"
 
 #: apps/web/src/components/call/VoiceChatCard.tsx
 msgid "Phone call"
@@ -10881,15 +10881,15 @@ msgstr "Panggilan telepon"
 
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
 msgid "Phone disconnected"
-msgstr ""
+msgstr "Sambungan ponsel diputus"
 
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
 msgid "Phone pairing QR code"
-msgstr ""
+msgstr "Kode QR untuk memasangkan ponsel"
 
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
 msgid "Phones on the same Wi-Fi can connect over plain HTTP."
-msgstr ""
+msgstr "Ponsel di jaringan Wi-Fi yang sama dapat terhubung melalui HTTP tanpa enkripsi."
 
 #: apps/mobile/components/composer/composer-reply-preview.tsx
 #: apps/mobile/components/thread/reply-line.tsx
@@ -10950,7 +10950,7 @@ msgstr "Sematkan pesan"
 
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Pin to sidebar"
-msgstr ""
+msgstr "Sematkan ke bilah samping"
 
 #: apps/mobile/app/pages.tsx
 #: apps/mobile/components/inbox/pinned-pages-section.tsx
@@ -10978,7 +10978,7 @@ msgstr "Paket"
 
 #: apps/web/src/pages/space/Calendar.tsx
 msgid "Planned"
-msgstr ""
+msgstr "Direncanakan"
 
 #: apps/mobile/components/calls/voice-player-bar.tsx
 #: apps/mobile/components/media/audio-attachment.tsx
@@ -11085,7 +11085,7 @@ msgstr "Pratinjau {title}"
 
 #: apps/web/src/pages/space/Calendar.tsx
 msgid "Previous"
-msgstr ""
+msgstr "Sebelumnya"
 
 #: apps/web/src/pages/shell/chat/image-gallery.tsx
 msgid "Previous image"
@@ -11102,7 +11102,7 @@ msgstr "Kecocokan sebelumnya"
 
 #: apps/web/src/components/views/calendar-view.tsx
 msgid "Previous month"
-msgstr ""
+msgstr "Bulan sebelumnya"
 
 #: apps/web/src/components/messages/markdown-copy.tsx
 msgid "Previous page"
@@ -11194,7 +11194,7 @@ msgstr "ID Proyek"
 
 #: apps/mobile/app/(settings)/agent-import.tsx
 msgid "Prompt copied"
-msgstr ""
+msgstr "Prompt disalin"
 
 #: apps/web/src/components/teach/TeachRecordingChrome.tsx
 msgid "Protected input"
@@ -11266,7 +11266,7 @@ msgstr "Pekerjakan bot Anda"
 
 #: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
 msgid "QR code to open {app}"
-msgstr ""
+msgstr "Kode QR untuk membuka {app}"
 
 #: apps/mobile/app/(settings)/general.tsx
 msgid "Questions, approvals, takeover"
@@ -11363,7 +11363,7 @@ msgstr "Bacakan balasan"
 #: apps/mobile/app/(settings)/labs.tsx
 #: apps/web/src/pages/settings/LabsSettingsPanel.tsx
 msgid "Read, reply to, and approve your bots' email conversations"
-msgstr ""
+msgstr "Baca, balas, dan setujui percakapan email bot Anda"
 
 #: apps/mobile/components/integrations/tool-permissions.tsx
 #: apps/web/src/pages/plugins/tool-permissions.tsx
@@ -11552,7 +11552,7 @@ msgstr "Segarkan"
 #. placeholder {0}: plan.name
 #: apps/web/src/components/billing/PlanUsage.tsx
 msgid "Refresh {0} allowance"
-msgstr ""
+msgstr "Perbarui data kuota {0}"
 
 #: apps/web/src/components/billing/ModelCredits.tsx
 msgid "Refresh credits"
@@ -11567,7 +11567,7 @@ msgstr "Segarkan item"
 #: apps/mobile/components/models/cli-connection-section.tsx
 #: apps/web/src/pages/model-settings/connection-controls.tsx
 msgid "Refresh models"
-msgstr ""
+msgstr "Perbarui daftar model"
 
 #: apps/web/src/components/teach/TeachComputerOverlay.tsx
 msgid "Refresh view"
@@ -11950,15 +11950,15 @@ msgstr "Balas dengan pesan singkat"
 
 #: apps/web/src/pages/space/mail/MailViewers.tsx
 msgid "Reply sent"
-msgstr ""
+msgstr "Balasan terkirim"
 
 #: apps/mobile/app/mail/index.tsx
 msgid "Reply to {replyTo}…"
-msgstr ""
+msgstr "Balas ke {replyTo}…"
 
 #: apps/web/src/pages/space/mail/MailViewers.tsx
 msgid "Reply to {replyToAddress}…"
-msgstr ""
+msgstr "Balas ke {replyToAddress}…"
 
 #: apps/web/src/pages/shell/composer/composer.tsx
 msgid "Replying to {replyName}"
@@ -12071,7 +12071,7 @@ msgstr "Mulai ulang komputer"
 
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
 msgid "Restart server"
-msgstr ""
+msgstr "Mulai ulang server"
 
 #: apps/web/src/components/DesktopUpdates.tsx
 msgid "Restart to update"
@@ -12105,7 +12105,7 @@ msgstr "Pulihkan file dari {savedAt}?"
 
 #: apps/mobile/app/(settings)/agent-import.tsx
 msgid "Restore groups ({pickedGroupsCount})"
-msgstr ""
+msgstr "Pulihkan grup ({pickedGroupsCount})"
 
 #: apps/mobile/components/computers/computer-maintenance-actions.tsx
 #: apps/mobile/components/computers/computer-update-progress.tsx
@@ -12275,7 +12275,7 @@ msgstr "Rotasi kunci"
 #. placeholder {1}: access.localPort
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
 msgid "Route an HTTPS address to 127.0.0.1:{0}, such as <0>tailscale serve --bg {1}</0>."
-msgstr ""
+msgstr "Arahkan alamat HTTPS ke 127.0.0.1:{0}, misalnya dengan <0>tailscale serve --bg {1}</0>."
 
 #: apps/mobile/app/_layout.tsx
 #: apps/mobile/app/routine.tsx
@@ -12426,7 +12426,7 @@ msgstr "Model yang sama untuk setiap bot"
 
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
 msgid "Same network"
-msgstr ""
+msgstr "Jaringan yang sama"
 
 #: apps/web/src/pages/shell/host-computer-prompt.tsx
 msgid "Sandbox"
@@ -12618,15 +12618,15 @@ msgstr "Jawab ya atau tidak, atau jawab dalam satu kalimat."
 
 #: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
 msgid "Scan or open {app} to send <0>{code}</0> to <1>{address}</1> within 10 minutes."
-msgstr ""
+msgstr "Pindai kode QR atau buka {app} untuk mengirim <0>{code}</0> ke <1>{address}</1> dalam waktu 10 menit."
 
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
 msgid "Scan with your phone on the same Wi-Fi. This code works once and expires in 5 minutes."
-msgstr ""
+msgstr "Pindai dengan ponsel yang terhubung ke Wi-Fi yang sama. Kode ini hanya bisa digunakan sekali dan kedaluwarsa dalam 5 menit."
 
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
 msgid "Scan with your phone to connect over HTTPS. This code works once and expires in 5 minutes."
-msgstr ""
+msgstr "Pindai dengan ponsel untuk terhubung melalui HTTPS. Kode ini hanya bisa digunakan sekali dan kedaluwarsa dalam 5 menit."
 
 #: packages/i18n/src/app-icon.ts
 msgid "Scarf"
@@ -12722,11 +12722,11 @@ msgstr "Cari integrations.sh"
 
 #: apps/web/src/pages/space/Mail.tsx
 msgid "Search mail"
-msgstr ""
+msgstr "Cari email"
 
 #: apps/web/src/pages/space/Mail.tsx
 msgid "Search mail…"
-msgstr ""
+msgstr "Cari email…"
 
 #: apps/web/src/components/models/FoundModelPicker.tsx
 #: apps/web/src/pages/model-settings/compatible-model-fields.tsx
@@ -12746,7 +12746,7 @@ msgstr "Cari “{term}” di direktori MCP publik"
 
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Search records"
-msgstr ""
+msgstr "Cari rekaman"
 
 #: apps/web/src/pages/shell/sidebar/shell-sidebar.tsx
 msgid "Search runs"
@@ -12819,11 +12819,11 @@ msgstr "Kode keamanan"
 
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Select"
-msgstr ""
+msgstr "Pilihan"
 
 #: apps/web/src/pages/space/Mail.tsx
 msgid "Select a conversation to read"
-msgstr ""
+msgstr "Pilih percakapan untuk dibaca"
 
 #: apps/mobile/components/calls/VoiceChatCard.tsx
 #: apps/mobile/components/thread/message-row.tsx
@@ -12902,7 +12902,7 @@ msgstr "Kirim rekaman"
 
 #: apps/web/src/pages/space/mail/MailViewers.tsx
 msgid "Send reply"
-msgstr ""
+msgstr "Kirim balasan"
 
 #: apps/mobile/app/sign-in.tsx
 #: apps/web/src/pages/auth/Auth.tsx
@@ -13002,12 +13002,12 @@ msgstr "Atur"
 #: apps/mobile/app/(settings)/mcp-server.tsx
 #: apps/web/src/pages/integrations/McpServerForm.tsx
 msgid "Set on {accountOfName}."
-msgstr ""
+msgstr "Diatur di {accountOfName}."
 
 #: apps/mobile/app/(settings)/mcp-server.tsx
 #: apps/web/src/pages/integrations/McpServerForm.tsx
 msgid "Set on its server."
-msgstr ""
+msgstr "Diatur di servernya."
 
 #: apps/web/src/pages/auth/Auth.tsx
 msgid "Set up Rakazo"
@@ -13246,11 +13246,11 @@ msgstr "Tampilkan yang dipilih"
 
 #: apps/web/src/pages/space/Mail.tsx
 msgid "Show sidebar"
-msgstr ""
+msgstr "Tampilkan bilah samping"
 
 #: apps/web/src/pages/space/Mail.tsx
 msgid "Show sidebar ([)"
-msgstr ""
+msgstr "Tampilkan bilah samping ([)"
 
 #: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
 msgid "Show tool activity"
@@ -13274,7 +13274,7 @@ msgstr "Tampilkan kunci Webhook"
 #: apps/mobile/app/(settings)/account.tsx
 #: apps/web/src/components/billing/PlanUsage.tsx
 msgid "Showing last reading"
-msgstr ""
+msgstr "Menampilkan hasil pengukuran terakhir"
 
 #: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
 msgid "Sidebar density"
@@ -13707,7 +13707,7 @@ msgstr "Batas pengeluaran"
 
 #: apps/web/src/pages/space/Mail.tsx
 msgid "Split view"
-msgstr ""
+msgstr "Tampilan terbagi"
 
 #: packages/i18n/src/app-icon.ts
 msgid "Sprout"
@@ -13808,7 +13808,7 @@ msgstr "Memulai…"
 
 #: apps/web/src/pages/space/Calendar.tsx
 msgid "Starts"
-msgstr ""
+msgstr "Mulai"
 
 #: apps/mobile/components/vault/vault-item-editor.tsx
 #: apps/web/src/components/vault/VaultItemEditor.tsx
@@ -13884,7 +13884,7 @@ msgstr "Streaming balasan"
 #: apps/mobile/app/(settings)/labs.tsx
 #: apps/web/src/pages/settings/LabsSettingsPanel.tsx
 msgid "Structured tables, boards, and lists your bots can keep up to date"
-msgstr ""
+msgstr "Tabel, papan, dan daftar terstruktur yang dapat terus diperbarui oleh bot Anda"
 
 #: apps/mobile/components/thread/special-message-card.tsx
 #: packages/i18n/src/identity-display.ts
@@ -14145,7 +14145,7 @@ msgstr "Alamat tersebut tidak tersedia"
 
 #: apps/mobile/app/pair.tsx
 msgid "That doesn’t look like a Rakazo pairing link."
-msgstr ""
+msgstr "Sepertinya ini bukan tautan pemasangan Rakazo."
 
 #: apps/mobile/lib/api/endpoint.ts
 msgid "That doesn’t look like a URL"
@@ -14157,7 +14157,7 @@ msgstr "Itu bukan ekspor bot dari Rakazo."
 
 #: apps/mobile/lib/bots/grok-bot-import.ts
 msgid "That isn't a Grok Bot export. Choose the .zip or paste the Bot's whole reply."
-msgstr ""
+msgstr "Ini bukan hasil ekspor Grok Bot. Pilih file .zip atau tempel seluruh balasan bot."
 
 #: apps/web/src/lib/bots/agent-import-errors.ts
 msgid "That isn't a Grok Bot export. Paste the Bot's whole reply."
@@ -14642,11 +14642,11 @@ msgstr "Halaman ini mungkin tidak dibagikan ke akun Anda, atau tautannya sudah k
 
 #: apps/mobile/lib/auth/phone-pairing.ts
 msgid "This pairing code is invalid or has expired."
-msgstr ""
+msgstr "Kode pemasangan ini tidak valid atau sudah kedaluwarsa."
 
 #: apps/mobile/app/pair.tsx
 msgid "This pairing code is invalid. Create a new one on your computer."
-msgstr ""
+msgstr "Kode pemasangan ini tidak valid. Buat kode baru di komputer Anda."
 
 #: packages/i18n/src/user-error.ts
 msgid "This password appeared in a data breach. Choose another."
@@ -14686,11 +14686,11 @@ msgstr "Ini menghapus koneksi dari semua ruang."
 
 #: apps/web/src/pages/space/Calendar.tsx
 msgid "This removes the entry from your calendar."
-msgstr ""
+msgstr "Entri ini akan dihapus dari kalender Anda."
 
 #: apps/web/src/pages/space/Mail.tsx
 msgid "This removes the label from all conversations without deleting any emails."
-msgstr ""
+msgstr "Label ini akan dihapus dari semua percakapan tanpa menghapus email apa pun."
 
 #: apps/mobile/app/index.tsx
 msgid "This removes the space for everyone."
@@ -15180,7 +15180,7 @@ msgstr "Lepas sematan"
 
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Unpin from sidebar"
-msgstr ""
+msgstr "Lepas sematan dari bilah samping"
 
 #: apps/mobile/components/thread/message-row.tsx
 #: apps/web/src/pages/shell/chat/message-hover-actions.tsx
@@ -15232,7 +15232,7 @@ msgstr "Rapat tanpa judul"
 
 #: apps/web/src/pages/space/mail/MailViewers.tsx
 msgid "Unverified"
-msgstr ""
+msgstr "Belum terverifikasi"
 
 #: apps/mobile/components/computers/computer-keyboard-bar.tsx
 msgid "Up"
@@ -15253,7 +15253,7 @@ msgstr "Sudah terbaru"
 
 #: apps/mobile/app/calendar/index.tsx
 msgid "Upcoming entries, daily routines, and meetings appear here."
-msgstr ""
+msgstr "Entri mendatang, rutinitas harian, dan rapat muncul di sini."
 
 #: apps/mobile/app/meeting-calendar.tsx
 #: apps/web/src/pages/shell/meetings/meeting-calendar.tsx
@@ -15591,7 +15591,7 @@ msgstr "Brankas penuh"
 #: apps/mobile/components/models/cli-connection-section.tsx
 #: apps/web/src/pages/model-settings/connection-controls.tsx
 msgid "Verify"
-msgstr ""
+msgstr "Verifikasi"
 
 #: apps/mobile/components/integrations/add-custom-integration.tsx
 #: apps/web/src/pages/plugins/source-form.tsx
@@ -15915,7 +15915,7 @@ msgstr "Cabut semua izin?"
 #: apps/mobile/app/(settings)/agent-import.tsx
 #: apps/web/src/pages/shell/bots/bot-export-picker.tsx
 msgid "Without {names}"
-msgstr ""
+msgstr "Tanpa {names}"
 
 #: apps/mobile/components/inbox/inbox-rows.tsx
 #: apps/web/src/pages/shell/sidebar/sidebar-roster.tsx
@@ -15954,7 +15954,7 @@ msgstr "Sedang bekerja…"
 
 #: apps/mobile/app/pair.tsx
 msgid "Works while this phone is on the same Wi-Fi network as your computer."
-msgstr ""
+msgstr "Berfungsi selama ponsel ini terhubung ke jaringan Wi-Fi yang sama dengan komputer Anda."
 
 #: apps/mobile/app/(settings)/bot-template.tsx
 #: apps/web/src/components/bot-templates/bot-templates-dialog.tsx
@@ -16112,7 +16112,7 @@ msgstr "Perubahan Anda belum disimpan. Periksa koneksi Anda."
 
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
 msgid "Your computer joined a local network. Restart the local server to allow phones."
-msgstr ""
+msgstr "Komputer Anda telah terhubung ke jaringan lokal. Mulai ulang server lokal agar ponsel dapat terhubung."
 
 #: apps/mobile/app/computer.tsx
 #: apps/web/src/pages/shell/computers/use-computer-controls.tsx

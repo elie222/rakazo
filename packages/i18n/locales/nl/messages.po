@@ -22,7 +22,7 @@ msgstr " (ongelezen)"
 #: apps/web/src/pages/space/mail/MailThreadList.tsx
 #: apps/web/src/pages/space/mail/MailViewers.tsx
 msgid "(No subject)"
-msgstr ""
+msgstr "(Geen onderwerp)"
 
 #. placeholder {0}: servers.length
 #: apps/web/src/pages/plugins/manage-view.tsx
@@ -90,7 +90,7 @@ msgstr "{0, plural, one {# bot importeren} other {# bots importeren}}"
 #. placeholder {0}: pickedGroups.length
 #: apps/web/src/pages/shell/bots/bot-export-picker.tsx
 msgid "{0, plural, one {Restore # group} other {Restore # groups}}"
-msgstr ""
+msgstr "{0, plural, one {# groep herstellen} other {# groepen herstellen}}"
 
 #. placeholder {0}: images.length
 #: apps/web/src/pages/shell/chat/image-gallery.tsx
@@ -127,7 +127,7 @@ msgstr "{0}-concept"
 #. placeholder {0}: collection.fields.length
 #: apps/web/src/pages/space/Collections.tsx
 msgid "{0} fields"
-msgstr ""
+msgstr "{0} velden"
 
 #. placeholder {0}: parts.amount
 #: apps/web/src/components/messages/ArtifactFileCard.tsx
@@ -198,7 +198,7 @@ msgstr "Opties voor {0}"
 #: apps/mobile/app/collections/index.tsx
 #: apps/web/src/pages/space/Collections.tsx
 msgid "{0} records"
-msgstr ""
+msgstr "{0} records"
 
 #. placeholder {0}: sender.name
 #: apps/web/src/pages/settings/ExternalConversationSettings.tsx
@@ -219,7 +219,7 @@ msgstr "{0}, gepauzeerd tot je hem aanzet"
 #. placeholder {1}: entry.name
 #: apps/mobile/app/(settings)/agent-import.tsx
 msgid "{0}, saved as {1}"
-msgstr ""
+msgstr "{0}, opgeslagen als {1}"
 
 #. placeholder {0}: filters.single.label
 #. placeholder {1}: filters.single.value
@@ -237,7 +237,7 @@ msgstr "{0}: {1} tokens, {2}"
 #. placeholder {0}: Math.round(Math.max(0, 100 - used))
 #: apps/web/src/components/billing/PlanUsage.tsx
 msgid "{0}% left"
-msgstr ""
+msgstr "Nog {0}%"
 
 #: apps/mobile/app/(settings)/messaging.tsx
 #: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
@@ -304,7 +304,7 @@ msgstr "{bot} hier. Hoi {name}."
 
 #: apps/mobile/app/(settings)/messaging.tsx
 msgid "{bot}, {space}"
-msgstr ""
+msgstr "{bot}, {space}"
 
 #: apps/mobile/app/(settings)/messaging.tsx
 msgid "{bot}, linked to {app}"
@@ -321,7 +321,7 @@ msgstr "{busyBotName} gebruikt het"
 #: apps/mobile/app/(settings)/agent-import.tsx
 #: apps/web/src/pages/shell/bots/agent-import-plan.tsx
 msgid "{bytes} B"
-msgstr ""
+msgstr "{bytes} B"
 
 #: apps/mobile/app/(settings)/account.tsx
 msgid "{calls} calls, {tokens} tokens"
@@ -803,7 +803,7 @@ msgstr "Nog {remaining} over"
 #: apps/mobile/app/(settings)/account.tsx
 #: apps/web/src/components/billing/PlanUsage.tsx
 msgid "{remaining}% left"
-msgstr ""
+msgstr "Nog {remaining}%"
 
 #: apps/mobile/components/thread/products-block.tsx
 #: apps/web/src/pages/shell/chat/products-block.tsx
@@ -1101,7 +1101,7 @@ msgstr "Een sandbox beperkt de toegang tot je computer voor extra veiligheid. Me
 #: apps/mobile/lib/bots/grok-bot-import.ts
 #: apps/web/src/lib/bots/agent-import-errors.ts
 msgid "A selected workspace file cannot be imported. Untick it and try again."
-msgstr ""
+msgstr "Een geselecteerd bestand uit de werkruimte kan niet worden geïmporteerd. Deselecteer het en probeer het opnieuw."
 
 #: apps/mobile/app/paywall.tsx
 msgid "A subscription is required to use Rakazo."
@@ -1110,7 +1110,7 @@ msgstr "Je hebt een abonnement nodig om Rakazo te gebruiken."
 #: apps/mobile/app/(settings)/labs.tsx
 #: apps/web/src/pages/settings/LabsSettingsPanel.tsx
 msgid "A unified calendar of dated records, routines, and meetings"
-msgstr ""
+msgstr "Eén agenda voor records met een datum, routines en vergaderingen"
 
 #: apps/mobile/lib/bots/bot-template-copy.ts
 #: apps/web/src/components/bot-templates/bot-template-copy.ts
@@ -1182,7 +1182,7 @@ msgstr "Accountmenu voor {name}"
 #: apps/mobile/components/integrations/mcp-server-account-screen.tsx
 #: apps/web/src/pages/integrations/McpServerAccountForm.tsx
 msgid "Account name"
-msgstr ""
+msgstr "Accountnaam"
 
 #: apps/mobile/app/(settings)/account.tsx
 msgid "Account settings"
@@ -1270,7 +1270,7 @@ msgstr "Toevoegen"
 #: apps/mobile/components/integrations/mcp-server-account-screen.tsx
 #: apps/web/src/pages/integrations/McpServerAccountForm.tsx
 msgid "Add {0} account"
-msgstr ""
+msgstr "{0}-account toevoegen"
 
 #. placeholder {0}: bot.name
 #: apps/web/src/pages/space/GroupPanel.tsx
@@ -1316,7 +1316,7 @@ msgstr "Een passkey toevoegen om sneller in te loggen?"
 #: apps/web/src/components/views/list-view.tsx
 #: apps/web/src/components/views/table-view.tsx
 msgid "Add a record to start filling this collection."
-msgstr ""
+msgstr "Voeg het eerste record toe aan deze verzameling."
 
 #: apps/web/src/pages/shell/use-routine-editor.ts
 msgid "Add a run time for this one-shot."
@@ -1324,7 +1324,7 @@ msgstr "Voeg een uitvoertijdstip toe voor deze eenmalige opdracht."
 
 #: apps/web/src/components/views/board-view.tsx
 msgid "Add a select field to group records into columns."
-msgstr ""
+msgstr "Voeg een keuzeveld toe om records in kolommen te groeperen."
 
 #: apps/web/src/pages/integrations/McpServersOverlay.tsx
 msgid "Add a server name."
@@ -1426,7 +1426,7 @@ msgstr "Item toevoegen"
 
 #: apps/web/src/pages/space/Mail.tsx
 msgid "Add label"
-msgstr ""
+msgstr "Label toevoegen"
 
 #: apps/web/src/pages/settings/OrganizationVaultSettings.tsx
 msgid "Add login"
@@ -1587,7 +1587,7 @@ msgstr "Geavanceerd..."
 
 #: apps/web/src/pages/space/Calendar.tsx
 msgid "Agenda"
-msgstr ""
+msgstr "Agendaoverzicht"
 
 #: apps/mobile/components/thread/thread-list-controls.tsx
 msgid "Agent"
@@ -1638,7 +1638,7 @@ msgstr "Alle bots"
 
 #: apps/web/src/pages/space/Collections.tsx
 msgid "All collections"
-msgstr ""
+msgstr "Alle verzamelingen"
 
 #: apps/mobile/lib/personal-calendar/device-calendar.ts
 #: apps/web/src/pages/space/Calendar.tsx
@@ -1730,7 +1730,7 @@ msgstr "Een keer toestaan"
 
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
 msgid "Allow phones to connect"
-msgstr ""
+msgstr "Telefoons toestaan verbinding te maken"
 
 #: apps/web/src/lib/calls/dictation.ts
 msgid "Allow Rakazo to use Speech Recognition and the microphone in System Settings."
@@ -1753,7 +1753,7 @@ msgstr "Schrijven toestaan"
 #: apps/mobile/app/(settings)/account.tsx
 #: apps/web/src/components/billing/PlanUsage.tsx
 msgid "Allowance unavailable right now."
-msgstr ""
+msgstr "Gebruiksquotum momenteel niet beschikbaar."
 
 #: apps/web/src/pages/settings/OrganizationVaultSettings.tsx
 msgid "Allowed agents"
@@ -2088,7 +2088,7 @@ msgstr "Archiveren"
 
 #: apps/web/src/pages/space/mail/MailThreadList.tsx
 msgid "Archive (e)"
-msgstr ""
+msgstr "Archiveren (e)"
 
 #: apps/mobile/lib/board/board-list.ios.tsx
 #: apps/mobile/lib/board/board-list.tsx
@@ -2291,7 +2291,7 @@ msgstr "Avatarstudio"
 
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
 msgid "Away from home"
-msgstr ""
+msgstr "Buitenshuis"
 
 #: apps/mobile/app/(settings)/_layout.tsx
 #: apps/mobile/app/mail/index.tsx
@@ -2333,7 +2333,7 @@ msgstr "Terug"
 
 #: apps/web/src/pages/space/mail/MailViewers.tsx
 msgid "Back (Esc)"
-msgstr ""
+msgstr "Terug (Esc)"
 
 #: apps/web/src/pages/shell/keyboard-shortcuts-dialog.tsx
 msgid "Back or forward"
@@ -2364,7 +2364,7 @@ msgstr "Terug naar nieuwste"
 
 #: apps/mobile/app/(settings)/agent-import.tsx
 msgid "Back to list"
-msgstr ""
+msgstr "Terug naar lijst"
 
 #: apps/web/src/pages/shell/meetings/meetings-dialog.tsx
 msgid "Back to meetings"
@@ -2676,7 +2676,7 @@ msgstr "Gecachet"
 #: apps/web/src/pages/space/Calendar.tsx
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Calendar"
-msgstr ""
+msgstr "Agenda"
 
 #: apps/web/src/pages/shell/meetings/meeting-calendar.tsx
 msgid "Calendar options"
@@ -2964,11 +2964,11 @@ msgstr "Categorie"
 
 #: apps/web/src/pages/space/mail/MailViewers.tsx
 msgid "Cc"
-msgstr ""
+msgstr "Cc"
 
 #: apps/web/src/pages/space/mail/MailViewers.tsx
 msgid "Cc:"
-msgstr ""
+msgstr "Cc:"
 
 #. placeholder {0}: titles[role]
 #: apps/web/src/pages/model-settings/media-model-settings.tsx
@@ -3012,7 +3012,7 @@ msgstr "Server wijzigen"
 #: apps/web/src/components/DesktopUpdates.tsx
 #: apps/web/src/pages/shell/sidebar/sidebar-footer.tsx
 msgid "Changelog"
-msgstr ""
+msgstr "Wijzigingenlogboek"
 
 #: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
 msgid "Changing…"
@@ -3143,7 +3143,7 @@ msgstr "Verbinding controleren…"
 
 #: apps/web/src/pages/model-settings/connection-controls.tsx
 msgid "Checking local CLI…"
-msgstr ""
+msgstr "Lokale CLI controleren…"
 
 #: apps/mobile/app/(settings)/mcp-server.tsx
 #: apps/mobile/app/server.tsx
@@ -3161,7 +3161,7 @@ msgstr "Kiezen"
 
 #: apps/mobile/app/(settings)/agent-import.tsx
 msgid "Choose .zip or export file"
-msgstr ""
+msgstr "Kies een .zip- of exportbestand"
 
 #: apps/web/src/pages/shell/bots/avatar-studio-popover.tsx
 msgid "Choose a bot shape, color, or upload an image"
@@ -3200,11 +3200,11 @@ msgstr "Kies een sectie"
 
 #: apps/web/src/pages/space/Calendar.tsx
 msgid "Choose a valid end date"
-msgstr ""
+msgstr "Kies een geldige einddatum"
 
 #: apps/web/src/pages/space/Calendar.tsx
 msgid "Choose a valid start date"
-msgstr ""
+msgstr "Kies een geldige begindatum"
 
 #: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
 msgid "Choose a value"
@@ -3220,7 +3220,7 @@ msgstr "Kies een MCP-server"
 
 #: apps/mobile/app/(settings)/agent-import.tsx
 msgid "Choose another file"
-msgstr ""
+msgstr "Kies een ander bestand"
 
 #: apps/web/src/pages/settings/ExportBotsDialog.tsx
 msgid "Choose at most {max} bots at a time."
@@ -3507,11 +3507,11 @@ msgstr "{name} inklappen"
 #: apps/web/src/pages/shell/sidebar/sidebar-footer.tsx
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Collections"
-msgstr ""
+msgstr "Verzamelingen"
 
 #: apps/mobile/app/collections/index.tsx
 msgid "Collections created by you or your bots appear here."
-msgstr ""
+msgstr "Verzamelingen die jij of je bots maken, verschijnen hier."
 
 #: apps/mobile/components/bots/bot-look-picker.tsx
 #: apps/web/src/pages/shell/bots/avatar-studio-popover.tsx
@@ -3590,7 +3590,7 @@ msgstr "Voltooid"
 
 #: apps/web/src/pages/space/Mail.tsx
 msgid "Compose"
-msgstr ""
+msgstr "Opstellen"
 
 #: apps/mobile/app/_layout.tsx
 #: apps/mobile/app/bot-profile.tsx
@@ -3849,7 +3849,7 @@ msgstr "{0} gekoppeld"
 #. placeholder {0}: phone.ipAddress
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
 msgid "Connected from {0}"
-msgstr ""
+msgstr "Verbonden vanaf {0}"
 
 #: apps/mobile/components/cards/McpApprovalCard.tsx
 msgid "Connected."
@@ -3908,7 +3908,7 @@ msgstr "Connector"
 
 #: apps/mobile/app/pair.tsx
 msgid "Connects to your computer over HTTPS."
-msgstr ""
+msgstr "Maakt via HTTPS verbinding met je computer."
 
 #: apps/mobile/lib/vault/secret-destination.ts
 #: apps/mobile/lib/vault/vault.ts
@@ -3923,7 +3923,7 @@ msgstr "Contacten"
 
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Contacts, Projects, Reading list"
-msgstr ""
+msgstr "Contacten, projecten, leeslijst"
 
 #: apps/web/src/pages/shell/bots/agent-import-plan.tsx
 #: apps/web/src/pages/shell/bots/import-status.ts
@@ -4075,7 +4075,7 @@ msgstr "Code kopiëren en openen"
 
 #: apps/web/src/pages/model-settings/connection-controls.tsx
 msgid "Copy command"
-msgstr ""
+msgstr "Opdracht kopiëren"
 
 #: apps/web/src/components/messages/markdown-copy.tsx
 msgid "Copy diagram source"
@@ -4083,7 +4083,7 @@ msgstr "Diagrambron kopiëren"
 
 #: apps/mobile/app/(settings)/agent-import.tsx
 msgid "Copy export prompt"
-msgstr ""
+msgstr "Exportprompt kopiëren"
 
 #: apps/mobile/components/thread/message-row.tsx
 #: apps/web/src/pages/shell/chat/message-hover-actions.tsx
@@ -4147,7 +4147,7 @@ msgstr "Toevoegen mislukt"
 #: apps/mobile/components/integrations/mcp-server-account-screen.tsx
 #: apps/web/src/pages/integrations/McpServersOverlay.tsx
 msgid "Could not add account"
-msgstr ""
+msgstr "Kan account niet toevoegen"
 
 #: apps/mobile/components/inbox/account-switching.ts
 msgid "Could not add an account"
@@ -4187,7 +4187,7 @@ msgstr "Bot archiveren mislukt"
 
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Could not archive record"
-msgstr ""
+msgstr "Kan record niet archiveren"
 
 #: apps/mobile/app/board.tsx
 msgid "Could not archive the ticket"
@@ -4368,11 +4368,11 @@ msgstr "De link kon niet worden gekopieerd."
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
 #: apps/web/src/lib/auth/phone-pairing.ts
 msgid "Could not create a pairing code"
-msgstr ""
+msgstr "Kan geen koppelcode aanmaken"
 
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
 msgid "Could not create a pairing link"
-msgstr ""
+msgstr "Kan geen koppellink aanmaken"
 
 #: apps/mobile/app/(settings)/agent-import.tsx
 #: apps/mobile/app/new-bot.tsx
@@ -4388,11 +4388,11 @@ msgstr "Bots maken mislukt"
 
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Could not create collection"
-msgstr ""
+msgstr "Kan verzameling niet aanmaken"
 
 #: apps/web/src/pages/space/Calendar.tsx
 msgid "Could not create entry"
-msgstr ""
+msgstr "Kan agenda-item niet aanmaken"
 
 #: apps/mobile/app/new-group.tsx
 #: apps/web/src/pages/space/GroupPanel.tsx
@@ -4443,7 +4443,7 @@ msgstr "Bot verwijderen mislukt"
 
 #: apps/web/src/pages/space/Calendar.tsx
 msgid "Could not delete entry"
-msgstr ""
+msgstr "Kan agenda-item niet verwijderen"
 
 #: apps/mobile/lib/bots/bot-lifecycle.ts
 #: apps/web/src/pages/shell/create-delete-dialogs.tsx
@@ -4522,7 +4522,7 @@ msgstr "OAuth loskoppelen mislukt"
 
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
 msgid "Could not disconnect phone"
-msgstr ""
+msgstr "Kan verbinding met telefoon niet verbreken"
 
 #: apps/mobile/app/(settings)/model-connection.tsx
 #: apps/mobile/app/(settings)/models.tsx
@@ -4683,7 +4683,7 @@ msgstr "Agenda laden mislukt"
 
 #: apps/mobile/app/calendar/index.tsx
 msgid "Could not load calendar."
-msgstr ""
+msgstr "Kan agenda niet laden."
 
 #: apps/mobile/app/(settings)/archived-bots.tsx
 #: apps/mobile/components/inbox/inbox-error-state.tsx
@@ -4692,7 +4692,7 @@ msgstr "Chats laden mislukt"
 
 #: apps/mobile/app/collections/index.tsx
 msgid "Could not load collections."
-msgstr ""
+msgstr "Kan verzamelingen niet laden."
 
 #: packages/i18n/src/computer-usage.ts
 msgid "Could not load computer hours"
@@ -4790,11 +4790,11 @@ msgstr "Pagina's laden mislukt."
 
 #: apps/web/src/lib/auth/phone-pairing.ts
 msgid "Could not load paired phones"
-msgstr ""
+msgstr "Kan gekoppelde telefoons niet laden"
 
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
 msgid "Could not load paired phones."
-msgstr ""
+msgstr "Kan gekoppelde telefoons niet laden."
 
 #: apps/mobile/app/(settings)/mcp-server.tsx
 #: apps/mobile/components/integrations/integration-detail.tsx
@@ -4815,7 +4815,7 @@ msgstr "Kon plug-in niet laden"
 
 #: apps/mobile/app/collections/index.tsx
 msgid "Could not load records."
-msgstr ""
+msgstr "Kan records niet laden."
 
 #: apps/mobile/app/routine.tsx
 msgid "Could not load routine"
@@ -4965,7 +4965,7 @@ msgstr "Kan deze telefoon niet koppelen"
 #: apps/mobile/app/pair.tsx
 #: apps/mobile/lib/auth/phone-pairing.ts
 msgid "Could not pair with that computer"
-msgstr ""
+msgstr "Kan niet koppelen met die computer"
 
 #: apps/mobile/app/pages.tsx
 msgid "Could not pin the page."
@@ -5030,11 +5030,11 @@ msgstr "Code inwisselen mislukt"
 
 #: apps/web/src/components/billing/PlanUsage.tsx
 msgid "Could not refresh allowance"
-msgstr ""
+msgstr "Kan gebruiksquotum niet vernieuwen"
 
 #: apps/mobile/app/(settings)/account.tsx
 msgid "Could not refresh allowance."
-msgstr ""
+msgstr "Kan gebruiksquotum niet vernieuwen."
 
 #: apps/mobile/lib/board/board.ts
 msgid "Could not refresh the board. {detail}"
@@ -5160,11 +5160,11 @@ msgstr "Toekenning intrekken mislukt"
 
 #: apps/web/src/lib/auth/phone-pairing.ts
 msgid "Could not revoke paired phones"
-msgstr ""
+msgstr "Kan toegang van gekoppelde telefoons niet intrekken"
 
 #: apps/web/src/lib/auth/phone-pairing.ts
 msgid "Could not revoke phone"
-msgstr ""
+msgstr "Kan toegang van telefoon niet intrekken"
 
 #: apps/mobile/app/routine.tsx
 #: apps/web/src/pages/shell/use-routine-editor.ts
@@ -5240,7 +5240,7 @@ msgstr "Machtiging opslaan mislukt"
 
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Could not save record"
-msgstr ""
+msgstr "Kan record niet opslaan"
 
 #: apps/mobile/app/routine.tsx
 #: apps/web/src/pages/shell/use-routine-editor.ts
@@ -5334,7 +5334,7 @@ msgstr "Antwoord verzenden mislukt"
 
 #: apps/mobile/app/mail/index.tsx
 msgid "Could not send reply"
-msgstr ""
+msgstr "Kan antwoord niet verzenden"
 
 #: apps/mobile/lib/auth/api-auth.ts
 #: apps/web/src/pages/auth/Auth.tsx
@@ -5538,11 +5538,11 @@ msgstr "Computer bijwerken mislukt"
 
 #: apps/mobile/app/mail/index.tsx
 msgid "Could not update conversation"
-msgstr ""
+msgstr "Kan gesprek niet bijwerken"
 
 #: apps/web/src/pages/space/Calendar.tsx
 msgid "Could not update entry"
-msgstr ""
+msgstr "Kan agenda-item niet bijwerken"
 
 #: apps/mobile/app/meetings.tsx
 #: apps/web/src/pages/shell/meetings/meetings-dialog.tsx
@@ -5563,11 +5563,11 @@ msgstr "Meldingen bijwerken mislukt"
 
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
 msgid "Could not update phone access"
-msgstr ""
+msgstr "Kan toegang voor telefoons niet wijzigen"
 
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Could not update pin"
-msgstr ""
+msgstr "Kan vastzetstatus niet wijzigen"
 
 #: apps/mobile/lib/thread/send/thread-send.ts
 #: apps/web/src/pages/shell/composer/use-composer-actions.ts
@@ -5594,7 +5594,7 @@ msgstr "De computerinstallatie kon niet worden geverifieerd ({failureMessage}). 
 #: apps/mobile/components/models/cli-connection-section.tsx
 #: apps/web/src/pages/model-settings/use-model-connection-form.ts
 msgid "Could not verify local CLI"
-msgstr ""
+msgstr "Kan lokale CLI niet verifiëren"
 
 #: apps/mobile/app/(settings)/app-icon.tsx
 #: apps/web/src/pages/settings/AppIconPicker.tsx
@@ -5607,11 +5607,11 @@ msgstr "Kopiëren lukte niet. Selecteer de link en kopieer hem."
 
 #: apps/web/src/pages/space/Mail.tsx
 msgid "Couldn't create label"
-msgstr ""
+msgstr "Kan label niet aanmaken"
 
 #: apps/web/src/pages/space/Mail.tsx
 msgid "Couldn't delete label"
-msgstr ""
+msgstr "Kan label niet verwijderen"
 
 #: apps/web/src/components/pages/PageAppButton.tsx
 msgid "Couldn't install this app. Try again."
@@ -5620,7 +5620,7 @@ msgstr "Deze app installeren mislukt. Probeer het opnieuw."
 #: apps/mobile/app/mail/index.tsx
 #: apps/web/src/pages/space/Mail.tsx
 msgid "Couldn't load conversation"
-msgstr ""
+msgstr "Kan gesprek niet laden"
 
 #: apps/web/src/pages/auth/AdminAccessPage.tsx
 msgid "Couldn't load grants"
@@ -5629,12 +5629,12 @@ msgstr "Toekenningen laden mislukt"
 #: apps/mobile/app/mail/index.tsx
 #: apps/web/src/pages/space/mail/MailThreadList.tsx
 msgid "Couldn't load mail"
-msgstr ""
+msgstr "Kan e-mail niet laden"
 
 #: apps/mobile/app/mail/index.tsx
 #: apps/web/src/pages/space/Mail.tsx
 msgid "Couldn't load mailboxes"
-msgstr ""
+msgstr "Kan postvakken niet laden"
 
 #: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
 msgid "Couldn't load messaging settings"
@@ -5658,7 +5658,7 @@ msgstr "Je wallet laden mislukt"
 
 #: apps/mobile/app/(settings)/messaging.tsx
 msgid "Couldn't open {app}. Send the code manually."
-msgstr ""
+msgstr "Kan {app} niet openen. Verstuur de code handmatig."
 
 #: apps/mobile/components/thread/thread-error-notice.tsx
 msgid "Couldn't refresh. Showing the last loaded messages."
@@ -5666,11 +5666,11 @@ msgstr "Vernieuwen mislukt. De laatst geladen berichten worden getoond."
 
 #: apps/web/src/pages/space/mail/MailViewers.tsx
 msgid "Couldn't send email"
-msgstr ""
+msgstr "Kan e-mail niet verzenden"
 
 #: apps/web/src/pages/space/mail/MailViewers.tsx
 msgid "Couldn't send reply"
-msgstr ""
+msgstr "Kan antwoord niet verzenden"
 
 #: apps/web/src/pages/shell/bots/custom-avatars-option.tsx
 msgid "Couldn't start generating avatars"
@@ -5692,11 +5692,11 @@ msgstr "Botstijl bijwerken mislukt"
 
 #: apps/web/src/pages/space/Mail.tsx
 msgid "Couldn't update conversation"
-msgstr ""
+msgstr "Kan gesprek niet bijwerken"
 
 #: apps/web/src/pages/space/Mail.tsx
 msgid "Couldn't update labels"
-msgstr ""
+msgstr "Kan labels niet bijwerken"
 
 #: apps/web/src/pages/settings/LabsSettingsPanel.tsx
 msgid "Couldn't update Labs"
@@ -5753,7 +5753,7 @@ msgstr "{name}-OAuth-client maken"
 
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Create a collection for contacts, projects, or anything your bots track."
-msgstr ""
+msgstr "Maak een verzameling voor contacten, projecten of andere zaken die je bots bijhouden."
 
 #: apps/mobile/components/integrations/add-custom-integration.tsx
 #: apps/web/src/pages/plugins/source-form.tsx
@@ -5963,7 +5963,7 @@ msgstr "Gegevens"
 #: apps/web/src/components/views/table-view.tsx
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Date"
-msgstr ""
+msgstr "Datum"
 
 #: apps/web/src/pages/settings/UsageSettingsPanel.tsx
 msgid "Date range"
@@ -6148,7 +6148,7 @@ msgstr "Account verwijderen"
 
 #: apps/web/src/pages/space/Calendar.tsx
 msgid "Delete calendar entry?"
-msgstr ""
+msgstr "Agenda-item verwijderen?"
 
 #: apps/mobile/app/group-settings.tsx
 #: apps/web/src/pages/space/GroupPanel.tsx
@@ -6158,11 +6158,11 @@ msgstr "Groep verwijderen"
 #. placeholder {0}: label.name
 #: apps/web/src/pages/space/Mail.tsx
 msgid "Delete label {0}"
-msgstr ""
+msgstr "Label {0} verwijderen"
 
 #: apps/web/src/pages/space/Mail.tsx
 msgid "Delete label?"
-msgstr ""
+msgstr "Label verwijderen?"
 
 #: apps/web/src/pages/settings/OrganizationVaultSettings.tsx
 msgid "Delete login"
@@ -6419,7 +6419,7 @@ msgstr "Loskoppelen"
 #. placeholder {0}: phone.deviceName
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
 msgid "Disconnect {0}"
-msgstr ""
+msgstr "Verbinding met {0} verbreken"
 
 #. placeholder {0}: selected.label
 #: apps/web/src/components/settings/McpClientsSettings.tsx
@@ -6635,7 +6635,7 @@ msgstr "Dupliceren"
 #: apps/mobile/components/integrations/mcp-server-account-screen.tsx
 #: apps/web/src/pages/integrations/McpServerAccountForm.tsx
 msgid "e.g. Work"
-msgstr ""
+msgstr "bijv. Werk"
 
 #: apps/mobile/app/bot-settings.tsx
 #: apps/web/src/pages/shell/bots/bot-settings-sections.tsx
@@ -6681,7 +6681,7 @@ msgstr "Client voor {0} bewerken"
 
 #: apps/web/src/pages/space/Calendar.tsx
 msgid "Edit entry"
-msgstr ""
+msgstr "Agenda-item bewerken"
 
 #: apps/mobile/app/(settings)/profile.tsx
 #: apps/mobile/app/bot-settings.tsx
@@ -6752,11 +6752,11 @@ msgstr "Mail me een code"
 
 #: apps/web/src/pages/space/mail/MailViewers.tsx
 msgid "Email message"
-msgstr ""
+msgstr "E-mailbericht"
 
 #: apps/web/src/pages/space/mail/MailViewers.tsx
 msgid "Email sent"
-msgstr ""
+msgstr "E-mail verzonden"
 
 #: packages/i18n/src/user-error.ts
 msgid "Email verification required"
@@ -6782,7 +6782,7 @@ msgstr "Routine \"{name}\" ingeschakeld"
 
 #: apps/mobile/app/pair.tsx
 msgid "Encrypted connection (HTTPS)"
-msgstr ""
+msgstr "Versleutelde verbinding (HTTPS)"
 
 #: apps/mobile/components/cards/PhoneCallCard.tsx
 #: apps/web/src/components/phone-calls/PhoneCallCard.tsx
@@ -6861,7 +6861,7 @@ msgstr "Voer een HTTPS-URL in"
 
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
 msgid "Enter an https:// address, such as https://mac.tail1234.ts.net"
-msgstr ""
+msgstr "Voer een https://-adres in, bijvoorbeeld https://mac.tail1234.ts.net"
 
 #: apps/mobile/components/vault/vault-item-editor.tsx
 #: apps/web/src/components/vault/VaultItemEditor.tsx
@@ -6878,15 +6878,15 @@ msgstr "Voer deze code in op {host}"
 
 #: apps/web/src/pages/space/Calendar.tsx
 msgid "Entries, daily routines, and meetings for these two weeks appear here."
-msgstr ""
+msgstr "Items, dagelijkse routines en vergaderingen voor deze twee weken verschijnen hier."
 
 #: apps/web/src/pages/space/Calendar.tsx
 msgid "Entry"
-msgstr ""
+msgstr "Agenda-item"
 
 #: apps/web/src/pages/space/Calendar.tsx
 msgid "Entry title"
-msgstr ""
+msgstr "Titel van agenda-item"
 
 #: apps/web/src/components/computers/ComputerProviderSettings.tsx
 msgid "Environment ID"
@@ -7178,7 +7178,7 @@ msgstr "Bestanden die je bots maken, zoals rapporten, documenten en afbeeldingen
 
 #: apps/mobile/app/mail/index.tsx
 msgid "Filter"
-msgstr ""
+msgstr "Filteren"
 
 #: apps/mobile/components/bots/bot-member-picker.tsx
 #: apps/web/src/pages/space/GroupPanel.tsx
@@ -7423,7 +7423,7 @@ msgstr "GitHub APK"
 #: apps/mobile/app/mail/index.tsx
 #: apps/web/src/pages/space/Mail.tsx
 msgid "Give a bot an email address in its settings to read and send mail here."
-msgstr ""
+msgstr "Geef een bot in zijn instellingen een e-mailadres om hier e-mails te lezen en te versturen."
 
 #: apps/mobile/app/invite.tsx
 #: apps/web/src/components/spaces/InviteDialog.tsx
@@ -7456,7 +7456,7 @@ msgstr "GraphQL-eindpunt"
 
 #: apps/mobile/app/(settings)/agent-import.tsx
 msgid "Grok Bot"
-msgstr ""
+msgstr "Grok Bot"
 
 #: apps/mobile/app/_layout.tsx
 #: apps/mobile/app/(settings)/messaging.tsx
@@ -7507,7 +7507,7 @@ msgstr "Groepen"
 #: apps/web/src/lib/bots/agent-import-errors.ts
 #: apps/web/src/pages/shell/bots/bot-export-picker.tsx
 msgid "Groups can have at most 10 bots."
-msgstr ""
+msgstr "Een groep kan maximaal 10 bots bevatten."
 
 #: packages/i18n/src/bot-removal.ts
 msgid "Groups left with fewer than two active bots are deleted too, including their messages, files, and pages."
@@ -7542,7 +7542,7 @@ msgstr "Hardwaretoetsenbord"
 
 #: apps/web/src/pages/space/mail/MailThreadList.tsx
 msgid "Has attachments"
-msgstr ""
+msgstr "Met bijlagen"
 
 #: apps/mobile/components/integrations/mcp-header-group.tsx
 #: apps/web/src/pages/integrations/McpServerAccountForm.tsx
@@ -7655,15 +7655,15 @@ msgstr "Wachtwoord verbergen"
 
 #: apps/mobile/app/(settings)/agent-import.tsx
 msgid "Hide preview"
-msgstr ""
+msgstr "Voorbeeld verbergen"
 
 #: apps/web/src/pages/space/Mail.tsx
 msgid "Hide sidebar"
-msgstr ""
+msgstr "Zijbalk verbergen"
 
 #: apps/web/src/pages/space/Mail.tsx
 msgid "Hide sidebar ([)"
-msgstr ""
+msgstr "Zijbalk verbergen ([)"
 
 #: apps/mobile/components/cards/PhoneCallCard.tsx
 #: apps/web/src/components/call/VoiceChatCard.tsx
@@ -7757,7 +7757,7 @@ msgstr "http://127.0.0.1:8000/v1"
 
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
 msgid "HTTPS server address"
-msgstr ""
+msgstr "HTTPS-serveradres"
 
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "HTTPS URL"
@@ -7837,7 +7837,7 @@ msgstr "Importeren"
 
 #: apps/mobile/app/(settings)/agent-import.tsx
 msgid "Import ({pickedBotsCount})"
-msgstr ""
+msgstr "Importeren ({pickedBotsCount})"
 
 #: apps/web/src/pages/settings/AccountDataPage.tsx
 msgid "Import account data"
@@ -7918,7 +7918,7 @@ msgstr "Inactief"
 #: apps/mobile/app/mail/index.tsx
 #: apps/web/src/pages/space/Mail.tsx
 msgid "Inbox"
-msgstr ""
+msgstr "Postvak IN"
 
 #: apps/web/src/pages/shell/chat/message-cards.tsx
 msgid "Inbox & email"
@@ -7935,7 +7935,7 @@ msgstr "API-sleutels meenemen"
 
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Include status field"
-msgstr ""
+msgstr "Statusveld opnemen"
 
 #: apps/mobile/components/models/model-role-settings.tsx
 #: apps/web/src/pages/model-settings/ModelRoleSettings.tsx
@@ -8279,12 +8279,12 @@ msgstr "Label"
 
 #: apps/web/src/pages/space/Mail.tsx
 msgid "Label name"
-msgstr ""
+msgstr "Labelnaam"
 
 #: apps/web/src/pages/space/Mail.tsx
 #: apps/web/src/pages/space/mail/MailViewers.tsx
 msgid "Labels"
-msgstr ""
+msgstr "Labels"
 
 #: apps/mobile/app/(settings)/_layout.tsx
 #: apps/mobile/app/(settings)/account.tsx
@@ -8344,7 +8344,7 @@ msgstr "Later"
 
 #: apps/web/src/pages/space/Mail.tsx
 msgid "Layout"
-msgstr ""
+msgstr "Indeling"
 
 #: apps/web/src/components/models/ProviderSettingsForm.tsx
 msgid "Learn from conversations"
@@ -8438,7 +8438,7 @@ msgstr "DM’s koppelen"
 
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Linked records"
-msgstr ""
+msgstr "Gekoppelde records"
 
 #: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
 msgid "Linked to {linkedApp}"
@@ -8446,7 +8446,7 @@ msgstr "Gekoppeld aan {linkedApp}"
 
 #: apps/web/src/pages/space/Collections.tsx
 msgid "List"
-msgstr ""
+msgstr "Lijst"
 
 #: apps/web/src/pages/space/Artifacts.tsx
 #: apps/web/src/pages/space/Mail.tsx
@@ -8621,7 +8621,7 @@ msgstr "Lokale computertoegang vereist de nieuwste desktopapp."
 
 #: apps/mobile/app/pair.tsx
 msgid "Local network (HTTP)"
-msgstr ""
+msgstr "Lokaal netwerk (HTTP)"
 
 #: apps/web/src/components/account/AccountMenu.tsx
 #: apps/web/src/pages/shell/sidebar/sidebar-footer.tsx
@@ -8692,15 +8692,15 @@ msgstr "Gemaakt door bots"
 #: apps/web/src/pages/shell/sidebar/sidebar-footer.tsx
 #: apps/web/src/pages/space/Mail.tsx
 msgid "Mail"
-msgstr ""
+msgstr "E-mail"
 
 #: apps/web/src/pages/space/Mail.tsx
 msgid "Mail folders"
-msgstr ""
+msgstr "E-mailmappen"
 
 #: apps/web/src/pages/space/Mail.tsx
 msgid "Mailbox"
-msgstr ""
+msgstr "Postvak"
 
 #: apps/mobile/app/(settings)/models.tsx
 #: apps/web/src/pages/model-settings/ModelSettingsOverlay.tsx
@@ -8807,7 +8807,7 @@ msgstr "Handmatige installatie vereist"
 #: apps/web/src/pages/space/mail/MailThreadList.tsx
 #: apps/web/src/pages/space/mail/MailViewers.tsx
 msgid "Mark as read"
-msgstr ""
+msgstr "Markeren als gelezen"
 
 #: apps/mobile/lib/inbox/inbox-swipe.ts
 #: apps/web/src/pages/shell/chat/bot-context-menu.tsx
@@ -8828,7 +8828,7 @@ msgstr "Markeren als ongelezen"
 
 #: apps/mobile/app/calendar/index.tsx
 msgid "Mark done"
-msgstr ""
+msgstr "Markeren als voltooid"
 
 #: apps/web/src/components/messages/markdown-copy.tsx
 msgid "Markdown table"
@@ -8905,7 +8905,7 @@ msgstr "Gemiddeld"
 
 #: apps/web/src/pages/space/Calendar.tsx
 msgid "Meeting"
-msgstr ""
+msgstr "Vergadering"
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/meeting-status.ts
@@ -9089,7 +9089,7 @@ msgstr "Berichten mogen maximaal {limit} tekens bevatten."
 
 #: apps/web/src/pages/space/mail/MailThreadList.tsx
 msgid "Messages in this folder will appear here."
-msgstr ""
+msgstr "Berichten in deze map verschijnen hier."
 
 #: apps/mobile/lib/settings/ai-consent.ts
 msgid "Messages, chat history, bot instructions, memories, attachments, screenshots and connected-app content are sent to run your bots, including routines."
@@ -9240,7 +9240,7 @@ msgstr "maand"
 
 #: apps/web/src/pages/space/Calendar.tsx
 msgid "Month"
-msgstr ""
+msgstr "Maand"
 
 #: apps/mobile/app/(settings)/account.tsx
 #: apps/mobile/app/(settings)/billing.tsx
@@ -9325,11 +9325,11 @@ msgstr "Verplaatsen naar"
 #: apps/web/src/pages/space/mail/MailThreadList.tsx
 #: apps/web/src/pages/space/mail/MailViewers.tsx
 msgid "Move to inbox"
-msgstr ""
+msgstr "Naar Postvak IN verplaatsen"
 
 #: apps/web/src/pages/space/mail/MailThreadList.tsx
 msgid "Move to inbox (e)"
-msgstr ""
+msgstr "Naar Postvak IN verplaatsen (e)"
 
 #: apps/mobile/components/models/model-role-settings.tsx
 #: apps/web/src/pages/model-settings/ModelRoleSettings.tsx
@@ -9442,7 +9442,7 @@ msgstr "OAuth-client-ID nodig"
 #: apps/web/src/lib/bots/agent-import-errors.ts
 #: apps/web/src/pages/shell/bots/bot-export-picker.tsx
 msgid "Needs at least 2 imported bots."
-msgstr ""
+msgstr "Minstens 2 geïmporteerde bots nodig."
 
 #: apps/mobile/app/(settings)/general.tsx
 #: apps/mobile/components/inbox/inbox-activity.tsx
@@ -9521,7 +9521,7 @@ msgstr "Nieuwe bot"
 
 #: apps/web/src/pages/space/Calendar.tsx
 msgid "New calendar entry"
-msgstr ""
+msgstr "Nieuw agenda-item"
 
 #: apps/web/src/components/vault/VaultSettings.tsx
 msgid "New card"
@@ -9529,7 +9529,7 @@ msgstr "Nieuwe kaart"
 
 #: apps/web/src/pages/space/Collections.tsx
 msgid "New collection"
-msgstr ""
+msgstr "Nieuwe verzameling"
 
 #: apps/web/src/components/vault/VaultSettings.tsx
 msgid "New contact"
@@ -9537,7 +9537,7 @@ msgstr "Nieuw contact"
 
 #: apps/web/src/pages/space/mail/MailViewers.tsx
 msgid "New email"
-msgstr ""
+msgstr "Nieuwe e-mail"
 
 #: apps/web/src/pages/space/GroupPanel.tsx
 msgid "New group"
@@ -9566,7 +9566,7 @@ msgstr "Nieuw item"
 
 #: apps/web/src/pages/space/Mail.tsx
 msgid "New label"
-msgstr ""
+msgstr "Nieuw label"
 
 #: apps/web/src/components/credential-providers/ProviderLogins.tsx
 #: apps/web/src/components/vault/VaultSettings.tsx
@@ -9608,7 +9608,7 @@ msgstr "Nieuwe privéruimte"
 
 #: apps/web/src/pages/space/Collections.tsx
 msgid "New record"
-msgstr ""
+msgstr "Nieuw record"
 
 #: apps/mobile/app/routine.tsx
 #: apps/mobile/app/routines.tsx
@@ -9661,7 +9661,7 @@ msgstr "Volgende overeenkomst"
 
 #: apps/web/src/components/views/calendar-view.tsx
 msgid "Next month"
-msgstr ""
+msgstr "Volgende maand"
 
 #: apps/web/src/pages/shell/keyboard-shortcuts-dialog.tsx
 msgid "Next or previous bot"
@@ -9735,7 +9735,7 @@ msgstr "Geen authenticatie"
 #: apps/mobile/app/mail/index.tsx
 #: apps/web/src/pages/space/Mail.tsx
 msgid "No bot mailboxes yet"
-msgstr ""
+msgstr "Nog geen postvakken voor bots"
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/vault.ts
@@ -9754,7 +9754,7 @@ msgstr "Geen bots gevonden"
 #: apps/mobile/app/collections/index.tsx
 #: apps/web/src/pages/space/Collections.tsx
 msgid "No collections yet"
-msgstr ""
+msgstr "Nog geen verzamelingen"
 
 #: apps/mobile/lib/pages/page-review-comments.tsx
 msgid "No comments yet."
@@ -9772,7 +9772,7 @@ msgstr "Geen configureerbare tools."
 #: apps/mobile/app/mail/index.tsx
 #: apps/web/src/pages/space/mail/MailThreadList.tsx
 msgid "No conversations"
-msgstr ""
+msgstr "Geen gesprekken"
 
 #: apps/mobile/components/vault/credential-provider-sheets.tsx
 #: apps/web/src/components/credential-providers/ProviderLogins.tsx
@@ -9781,7 +9781,7 @@ msgstr "Nog geen items."
 
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
 msgid "No local network IP was found. Connect this computer to Wi-Fi or Ethernet."
-msgstr ""
+msgstr "Geen lokaal IP-adres gevonden. Verbind deze computer via wifi of ethernet."
 
 #: apps/mobile/components/cards/OutgoingDraftCard.tsx
 #: apps/mobile/components/thread/message-bubble.tsx
@@ -9880,7 +9880,7 @@ msgstr "Geen voorbeeld voor dit bestandstype."
 #: apps/web/src/components/views/list-view.tsx
 #: apps/web/src/components/views/table-view.tsx
 msgid "No records yet"
-msgstr ""
+msgstr "Nog geen records"
 
 #: apps/web/src/components/integrations/IntegrationSetup.tsx
 msgid "No remote MCP servers found"
@@ -9924,7 +9924,7 @@ msgstr "Nog geen runs"
 
 #: apps/web/src/components/views/board-view.tsx
 msgid "No select field for board view"
-msgstr ""
+msgstr "Geen keuzeveld voor bordweergave"
 
 #: apps/web/src/pages/settings/OrganizationVaultSettings.tsx
 msgid "No session"
@@ -10109,7 +10109,7 @@ msgstr "Werkt niet"
 #: apps/web/src/pages/space/Calendar.tsx
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Notes"
-msgstr ""
+msgstr "Notities"
 
 #: apps/web/src/pages/ConversationAsksPage.tsx
 msgid "Nothing is waiting on you here."
@@ -10127,7 +10127,7 @@ msgstr "Nog niets bewaard."
 #: apps/mobile/app/calendar/index.tsx
 #: apps/web/src/pages/space/Calendar.tsx
 msgid "Nothing scheduled"
-msgstr ""
+msgstr "Niets gepland"
 
 #: apps/mobile/app/(settings)/general.tsx
 msgid "Notification settings"
@@ -10281,7 +10281,7 @@ msgstr "Alleen deze bot"
 
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
 msgid "Only this computer can reach your local server."
-msgstr ""
+msgstr "Alleen deze computer kan je lokale server bereiken."
 
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Only when it contains"
@@ -10340,7 +10340,7 @@ msgstr "App openen"
 
 #: apps/web/src/pages/space/Calendar.tsx
 msgid "Open bot"
-msgstr ""
+msgstr "Bot openen"
 
 #: apps/web/src/pages/shell/chat/chat-header.tsx
 msgid "Open call"
@@ -10354,7 +10354,7 @@ msgstr "Chat openen met {0}"
 #: apps/mobile/app/calendar/index.tsx
 #: apps/web/src/pages/space/Calendar.tsx
 msgid "Open collection"
-msgstr ""
+msgstr "Verzameling openen"
 
 #: apps/mobile/app/computer.tsx
 #: apps/mobile/components/cards/ComputerCard.tsx
@@ -10697,29 +10697,29 @@ msgstr "Koppelen"
 
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
 msgid "Pair a phone"
-msgstr ""
+msgstr "Een telefoon koppelen"
 
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
 msgid "Pair phone"
-msgstr ""
+msgstr "Telefoon koppelen"
 
 #: apps/mobile/app/_layout.tsx
 #: apps/mobile/app/pair.tsx
 #: apps/mobile/app/server.tsx
 msgid "Pair with computer"
-msgstr ""
+msgstr "Koppelen met computer"
 
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
 msgid "Paired phone"
-msgstr ""
+msgstr "Gekoppelde telefoon"
 
 #: apps/mobile/lib/auth/phone-pairing.ts
 msgid "Pairing did not return a session"
-msgstr ""
+msgstr "Bij het koppelen is geen sessie ontvangen"
 
 #: apps/mobile/app/pair.tsx
 msgid "Pairing link"
-msgstr ""
+msgstr "Koppellink"
 
 #: apps/mobile/app/(settings)/profile.tsx
 #: apps/web/src/components/account/PasskeySettings.tsx
@@ -10793,7 +10793,7 @@ msgstr "Code plakken"
 
 #: apps/mobile/app/(settings)/agent-import.tsx
 msgid "Paste reply"
-msgstr ""
+msgstr "Antwoord plakken"
 
 #: apps/web/src/components/models/SubscriptionSignInSteps.tsx
 msgid "Paste the code it shows you"
@@ -10832,7 +10832,7 @@ msgstr "Gepauzeerd"
 
 #: apps/mobile/app/(settings)/agent-import.tsx
 msgid "Paused until you turn it on"
-msgstr ""
+msgstr "Gepauzeerd tot je het inschakelt"
 
 #: apps/mobile/app/paywall.tsx
 #: apps/web/src/pages/auth/Paywall.tsx
@@ -10875,11 +10875,11 @@ msgstr "Telefoon"
 
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
 msgid "Phone access"
-msgstr ""
+msgstr "Telefoontoegang"
 
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
 msgid "Phone access mode"
-msgstr ""
+msgstr "Toegangsmodus voor telefoons"
 
 #: apps/web/src/components/call/VoiceChatCard.tsx
 msgid "Phone call"
@@ -10887,15 +10887,15 @@ msgstr "Telefoongesprek"
 
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
 msgid "Phone disconnected"
-msgstr ""
+msgstr "Verbinding met telefoon verbroken"
 
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
 msgid "Phone pairing QR code"
-msgstr ""
+msgstr "QR-code om een telefoon te koppelen"
 
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
 msgid "Phones on the same Wi-Fi can connect over plain HTTP."
-msgstr ""
+msgstr "Telefoons op hetzelfde wifinetwerk kunnen via onversleuteld HTTP verbinding maken."
 
 #: apps/mobile/components/composer/composer-reply-preview.tsx
 #: apps/mobile/components/thread/reply-line.tsx
@@ -10956,7 +10956,7 @@ msgstr "Bericht vastzetten"
 
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Pin to sidebar"
-msgstr ""
+msgstr "Vastzetten in zijbalk"
 
 #: apps/mobile/app/pages.tsx
 #: apps/mobile/components/inbox/pinned-pages-section.tsx
@@ -10984,7 +10984,7 @@ msgstr "Abonnement"
 
 #: apps/web/src/pages/space/Calendar.tsx
 msgid "Planned"
-msgstr ""
+msgstr "Gepland"
 
 #: apps/mobile/components/calls/voice-player-bar.tsx
 #: apps/mobile/components/media/audio-attachment.tsx
@@ -11091,7 +11091,7 @@ msgstr "Voorbeeld van {title}"
 
 #: apps/web/src/pages/space/Calendar.tsx
 msgid "Previous"
-msgstr ""
+msgstr "Vorige"
 
 #: apps/web/src/pages/shell/chat/image-gallery.tsx
 msgid "Previous image"
@@ -11108,7 +11108,7 @@ msgstr "Vorige overeenkomst"
 
 #: apps/web/src/components/views/calendar-view.tsx
 msgid "Previous month"
-msgstr ""
+msgstr "Vorige maand"
 
 #: apps/web/src/components/messages/markdown-copy.tsx
 msgid "Previous page"
@@ -11200,7 +11200,7 @@ msgstr "Project-ID"
 
 #: apps/mobile/app/(settings)/agent-import.tsx
 msgid "Prompt copied"
-msgstr ""
+msgstr "Prompt gekopieerd"
 
 #: apps/web/src/components/teach/TeachRecordingChrome.tsx
 msgid "Protected input"
@@ -11272,7 +11272,7 @@ msgstr "Zet je bots aan het werk"
 
 #: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
 msgid "QR code to open {app}"
-msgstr ""
+msgstr "QR-code om {app} te openen"
 
 #: apps/mobile/app/(settings)/general.tsx
 msgid "Questions, approvals, takeover"
@@ -11369,7 +11369,7 @@ msgstr "Antwoorden hardop voorlezen"
 #: apps/mobile/app/(settings)/labs.tsx
 #: apps/web/src/pages/settings/LabsSettingsPanel.tsx
 msgid "Read, reply to, and approve your bots' email conversations"
-msgstr ""
+msgstr "Lees de e-mailgesprekken van je bots, beantwoord ze en keur ze goed"
 
 #: apps/mobile/components/integrations/tool-permissions.tsx
 #: apps/web/src/pages/plugins/tool-permissions.tsx
@@ -11558,7 +11558,7 @@ msgstr "Vernieuwen"
 #. placeholder {0}: plan.name
 #: apps/web/src/components/billing/PlanUsage.tsx
 msgid "Refresh {0} allowance"
-msgstr ""
+msgstr "Gebruiksquotum voor {0} vernieuwen"
 
 #: apps/web/src/components/billing/ModelCredits.tsx
 msgid "Refresh credits"
@@ -11573,7 +11573,7 @@ msgstr "Items vernieuwen"
 #: apps/mobile/components/models/cli-connection-section.tsx
 #: apps/web/src/pages/model-settings/connection-controls.tsx
 msgid "Refresh models"
-msgstr ""
+msgstr "Modellen vernieuwen"
 
 #: apps/web/src/components/teach/TeachComputerOverlay.tsx
 msgid "Refresh view"
@@ -11956,15 +11956,15 @@ msgstr "Antwoorden in korte berichten"
 
 #: apps/web/src/pages/space/mail/MailViewers.tsx
 msgid "Reply sent"
-msgstr ""
+msgstr "Antwoord verzonden"
 
 #: apps/mobile/app/mail/index.tsx
 msgid "Reply to {replyTo}…"
-msgstr ""
+msgstr "Antwoorden aan {replyTo}…"
 
 #: apps/web/src/pages/space/mail/MailViewers.tsx
 msgid "Reply to {replyToAddress}…"
-msgstr ""
+msgstr "Antwoorden aan {replyToAddress}…"
 
 #: apps/web/src/pages/shell/composer/composer.tsx
 msgid "Replying to {replyName}"
@@ -12077,7 +12077,7 @@ msgstr "Computer herstarten"
 
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
 msgid "Restart server"
-msgstr ""
+msgstr "Server opnieuw starten"
 
 #: apps/web/src/components/DesktopUpdates.tsx
 msgid "Restart to update"
@@ -12111,7 +12111,7 @@ msgstr "Bestanden van {savedAt} herstellen?"
 
 #: apps/mobile/app/(settings)/agent-import.tsx
 msgid "Restore groups ({pickedGroupsCount})"
-msgstr ""
+msgstr "Groepen herstellen ({pickedGroupsCount})"
 
 #: apps/mobile/components/computers/computer-maintenance-actions.tsx
 #: apps/mobile/components/computers/computer-update-progress.tsx
@@ -12281,7 +12281,7 @@ msgstr "Sleutel roteren"
 #. placeholder {1}: access.localPort
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
 msgid "Route an HTTPS address to 127.0.0.1:{0}, such as <0>tailscale serve --bg {1}</0>."
-msgstr ""
+msgstr "Stuur een HTTPS-adres door naar 127.0.0.1:{0}, bijvoorbeeld met <0>tailscale serve --bg {1}</0>."
 
 #: apps/mobile/app/_layout.tsx
 #: apps/mobile/app/routine.tsx
@@ -12432,7 +12432,7 @@ msgstr "Hetzelfde model voor elke bot"
 
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
 msgid "Same network"
-msgstr ""
+msgstr "Hetzelfde netwerk"
 
 #: apps/web/src/pages/shell/host-computer-prompt.tsx
 msgid "Sandbox"
@@ -12624,15 +12624,15 @@ msgstr "Zeg ja of nee, of antwoord in een zin."
 
 #: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
 msgid "Scan or open {app} to send <0>{code}</0> to <1>{address}</1> within 10 minutes."
-msgstr ""
+msgstr "Scan de code of open {app} om <0>{code}</0> binnen 10 minuten naar <1>{address}</1> te sturen."
 
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
 msgid "Scan with your phone on the same Wi-Fi. This code works once and expires in 5 minutes."
-msgstr ""
+msgstr "Scan de code met je telefoon op hetzelfde wifinetwerk. De code is eenmalig te gebruiken en verloopt na 5 minuten."
 
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
 msgid "Scan with your phone to connect over HTTPS. This code works once and expires in 5 minutes."
-msgstr ""
+msgstr "Scan de code met je telefoon om via HTTPS verbinding te maken. De code is eenmalig te gebruiken en verloopt na 5 minuten."
 
 #: packages/i18n/src/app-icon.ts
 msgid "Scarf"
@@ -12728,11 +12728,11 @@ msgstr "integrations.sh doorzoeken"
 
 #: apps/web/src/pages/space/Mail.tsx
 msgid "Search mail"
-msgstr ""
+msgstr "E-mail doorzoeken"
 
 #: apps/web/src/pages/space/Mail.tsx
 msgid "Search mail…"
-msgstr ""
+msgstr "E-mail doorzoeken…"
 
 #: apps/web/src/components/models/FoundModelPicker.tsx
 #: apps/web/src/pages/model-settings/compatible-model-fields.tsx
@@ -12752,7 +12752,7 @@ msgstr "Openbare MCP-directory doorzoeken naar “{term}”"
 
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Search records"
-msgstr ""
+msgstr "Records zoeken"
 
 #: apps/web/src/pages/shell/sidebar/shell-sidebar.tsx
 msgid "Search runs"
@@ -12825,11 +12825,11 @@ msgstr "Beveiligingscode"
 
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Select"
-msgstr ""
+msgstr "Selecteren"
 
 #: apps/web/src/pages/space/Mail.tsx
 msgid "Select a conversation to read"
-msgstr ""
+msgstr "Selecteer een gesprek om het te lezen"
 
 #: apps/mobile/components/calls/VoiceChatCard.tsx
 #: apps/mobile/components/thread/message-row.tsx
@@ -12908,7 +12908,7 @@ msgstr "Opname verzenden"
 
 #: apps/web/src/pages/space/mail/MailViewers.tsx
 msgid "Send reply"
-msgstr ""
+msgstr "Antwoord verzenden"
 
 #: apps/mobile/app/sign-in.tsx
 #: apps/web/src/pages/auth/Auth.tsx
@@ -13008,12 +13008,12 @@ msgstr "Instellen"
 #: apps/mobile/app/(settings)/mcp-server.tsx
 #: apps/web/src/pages/integrations/McpServerForm.tsx
 msgid "Set on {accountOfName}."
-msgstr ""
+msgstr "Ingesteld bij {accountOfName}."
 
 #: apps/mobile/app/(settings)/mcp-server.tsx
 #: apps/web/src/pages/integrations/McpServerForm.tsx
 msgid "Set on its server."
-msgstr ""
+msgstr "Ingesteld op de bijbehorende server."
 
 #: apps/web/src/pages/auth/Auth.tsx
 msgid "Set up Rakazo"
@@ -13252,11 +13252,11 @@ msgstr "Selectie tonen"
 
 #: apps/web/src/pages/space/Mail.tsx
 msgid "Show sidebar"
-msgstr ""
+msgstr "Zijbalk tonen"
 
 #: apps/web/src/pages/space/Mail.tsx
 msgid "Show sidebar ([)"
-msgstr ""
+msgstr "Zijbalk tonen ([)"
 
 #: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
 msgid "Show tool activity"
@@ -13280,7 +13280,7 @@ msgstr "Webhooksleutel tonen"
 #: apps/mobile/app/(settings)/account.tsx
 #: apps/web/src/components/billing/PlanUsage.tsx
 msgid "Showing last reading"
-msgstr ""
+msgstr "Laatste meting wordt getoond"
 
 #: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
 msgid "Sidebar density"
@@ -13713,7 +13713,7 @@ msgstr "Bestedingslimiet"
 
 #: apps/web/src/pages/space/Mail.tsx
 msgid "Split view"
-msgstr ""
+msgstr "Gesplitste weergave"
 
 #: packages/i18n/src/app-icon.ts
 msgid "Sprout"
@@ -13814,7 +13814,7 @@ msgstr "Bezig met starten…"
 
 #: apps/web/src/pages/space/Calendar.tsx
 msgid "Starts"
-msgstr ""
+msgstr "Begint"
 
 #: apps/mobile/components/vault/vault-item-editor.tsx
 #: apps/web/src/components/vault/VaultItemEditor.tsx
@@ -13890,7 +13890,7 @@ msgstr "Antwoorden streamen"
 #: apps/mobile/app/(settings)/labs.tsx
 #: apps/web/src/pages/settings/LabsSettingsPanel.tsx
 msgid "Structured tables, boards, and lists your bots can keep up to date"
-msgstr ""
+msgstr "Gestructureerde tabellen, borden en lijsten die je bots kunnen bijhouden"
 
 #: apps/mobile/components/thread/special-message-card.tsx
 #: packages/i18n/src/identity-display.ts
@@ -14151,7 +14151,7 @@ msgstr "Dat adres is niet beschikbaar"
 
 #: apps/mobile/app/pair.tsx
 msgid "That doesn’t look like a Rakazo pairing link."
-msgstr ""
+msgstr "Dit lijkt geen Rakazo-koppellink."
 
 #: apps/mobile/lib/api/endpoint.ts
 msgid "That doesn’t look like a URL"
@@ -14163,7 +14163,7 @@ msgstr "Dat is geen botexport uit Rakazo."
 
 #: apps/mobile/lib/bots/grok-bot-import.ts
 msgid "That isn't a Grok Bot export. Choose the .zip or paste the Bot's whole reply."
-msgstr ""
+msgstr "Dit is geen Grok Bot-export. Kies het .zip-bestand of plak het volledige antwoord van de bot."
 
 #: apps/web/src/lib/bots/agent-import-errors.ts
 msgid "That isn't a Grok Bot export. Paste the Bot's whole reply."
@@ -14648,11 +14648,11 @@ msgstr "Deze pagina is mogelijk niet met je account gedeeld, of de link is verou
 
 #: apps/mobile/lib/auth/phone-pairing.ts
 msgid "This pairing code is invalid or has expired."
-msgstr ""
+msgstr "Deze koppelcode is ongeldig of verlopen."
 
 #: apps/mobile/app/pair.tsx
 msgid "This pairing code is invalid. Create a new one on your computer."
-msgstr ""
+msgstr "Deze koppelcode is ongeldig. Maak een nieuwe aan op je computer."
 
 #: packages/i18n/src/user-error.ts
 msgid "This password appeared in a data breach. Choose another."
@@ -14692,11 +14692,11 @@ msgstr "Hiermee wordt de verbinding uit elke space verwijderd."
 
 #: apps/web/src/pages/space/Calendar.tsx
 msgid "This removes the entry from your calendar."
-msgstr ""
+msgstr "Hiermee verwijder je het item uit je agenda."
 
 #: apps/web/src/pages/space/Mail.tsx
 msgid "This removes the label from all conversations without deleting any emails."
-msgstr ""
+msgstr "Hiermee verwijder je het label uit alle gesprekken zonder e-mails te verwijderen."
 
 #: apps/mobile/app/index.tsx
 msgid "This removes the space for everyone."
@@ -15186,7 +15186,7 @@ msgstr "Vastzetten opheffen"
 
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Unpin from sidebar"
-msgstr ""
+msgstr "Losmaken uit zijbalk"
 
 #: apps/mobile/components/thread/message-row.tsx
 #: apps/web/src/pages/shell/chat/message-hover-actions.tsx
@@ -15238,7 +15238,7 @@ msgstr "Naamloze meeting"
 
 #: apps/web/src/pages/space/mail/MailViewers.tsx
 msgid "Unverified"
-msgstr ""
+msgstr "Niet geverifieerd"
 
 #: apps/mobile/components/computers/computer-keyboard-bar.tsx
 msgid "Up"
@@ -15259,7 +15259,7 @@ msgstr "Actueel"
 
 #: apps/mobile/app/calendar/index.tsx
 msgid "Upcoming entries, daily routines, and meetings appear here."
-msgstr ""
+msgstr "Aankomende items, dagelijkse routines en vergaderingen verschijnen hier."
 
 #: apps/mobile/app/meeting-calendar.tsx
 #: apps/web/src/pages/shell/meetings/meeting-calendar.tsx
@@ -15597,7 +15597,7 @@ msgstr "Kluis vol"
 #: apps/mobile/components/models/cli-connection-section.tsx
 #: apps/web/src/pages/model-settings/connection-controls.tsx
 msgid "Verify"
-msgstr ""
+msgstr "Verifiëren"
 
 #: apps/mobile/components/integrations/add-custom-integration.tsx
 #: apps/web/src/pages/plugins/source-form.tsx
@@ -15921,7 +15921,7 @@ msgstr "Alle toestemmingen intrekken?"
 #: apps/mobile/app/(settings)/agent-import.tsx
 #: apps/web/src/pages/shell/bots/bot-export-picker.tsx
 msgid "Without {names}"
-msgstr ""
+msgstr "Zonder {names}"
 
 #: apps/mobile/components/inbox/inbox-rows.tsx
 #: apps/web/src/pages/shell/sidebar/sidebar-roster.tsx
@@ -15960,7 +15960,7 @@ msgstr "Bezig…"
 
 #: apps/mobile/app/pair.tsx
 msgid "Works while this phone is on the same Wi-Fi network as your computer."
-msgstr ""
+msgstr "Werkt zolang deze telefoon op hetzelfde wifinetwerk zit als je computer."
 
 #: apps/mobile/app/(settings)/bot-template.tsx
 #: apps/web/src/components/bot-templates/bot-templates-dialog.tsx
@@ -16118,7 +16118,7 @@ msgstr "Je wijzigingen zijn niet opgeslagen. Controleer je verbinding."
 
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
 msgid "Your computer joined a local network. Restart the local server to allow phones."
-msgstr ""
+msgstr "Je computer is verbonden met een lokaal netwerk. Start de lokale server opnieuw om telefoons toegang te geven."
 
 #: apps/mobile/app/computer.tsx
 #: apps/web/src/pages/shell/computers/use-computer-controls.tsx

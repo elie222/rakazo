@@ -22,7 +22,7 @@ msgstr " (غير مقروءة)"
 #: apps/web/src/pages/space/mail/MailThreadList.tsx
 #: apps/web/src/pages/space/mail/MailViewers.tsx
 msgid "(No subject)"
-msgstr ""
+msgstr "(بلا موضوع)"
 
 #. placeholder {0}: servers.length
 #: apps/web/src/pages/plugins/manage-view.tsx
@@ -90,7 +90,7 @@ msgstr "{0, plural, one {استيراد بوت واحد} two {استيراد ب�
 #. placeholder {0}: pickedGroups.length
 #: apps/web/src/pages/shell/bots/bot-export-picker.tsx
 msgid "{0, plural, one {Restore # group} other {Restore # groups}}"
-msgstr ""
+msgstr "{0, plural, zero {استعادة # مجموعات} one {استعادة مجموعة واحدة} two {استعادة مجموعتين} few {استعادة # مجموعات} many {استعادة # مجموعة} other {استعادة # مجموعة}}"
 
 #. placeholder {0}: images.length
 #: apps/web/src/pages/shell/chat/image-gallery.tsx
@@ -127,7 +127,7 @@ msgstr "مسودة {0}"
 #. placeholder {0}: collection.fields.length
 #: apps/web/src/pages/space/Collections.tsx
 msgid "{0} fields"
-msgstr ""
+msgstr "الحقول: {0}"
 
 #. placeholder {0}: parts.amount
 #: apps/web/src/components/messages/ArtifactFileCard.tsx
@@ -198,7 +198,7 @@ msgstr "خيارات {0}"
 #: apps/mobile/app/collections/index.tsx
 #: apps/web/src/pages/space/Collections.tsx
 msgid "{0} records"
-msgstr ""
+msgstr "السجلات: {0}"
 
 #. placeholder {0}: sender.name
 #: apps/web/src/pages/settings/ExternalConversationSettings.tsx
@@ -219,7 +219,7 @@ msgstr "{0}، متوقف حتى تشغّله"
 #. placeholder {1}: entry.name
 #: apps/mobile/app/(settings)/agent-import.tsx
 msgid "{0}, saved as {1}"
-msgstr ""
+msgstr "{0}، حُفظ باسم {1}"
 
 #. placeholder {0}: filters.single.label
 #. placeholder {1}: filters.single.value
@@ -237,7 +237,7 @@ msgstr "{0}: {1} رمز مميز، {2}"
 #. placeholder {0}: Math.round(Math.max(0, 100 - used))
 #: apps/web/src/components/billing/PlanUsage.tsx
 msgid "{0}% left"
-msgstr ""
+msgstr "متبقٍّ {0}%"
 
 #: apps/mobile/app/(settings)/messaging.tsx
 #: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
@@ -304,7 +304,7 @@ msgstr "معك {bot}. مرحبًا {name}."
 
 #: apps/mobile/app/(settings)/messaging.tsx
 msgid "{bot}, {space}"
-msgstr ""
+msgstr "{bot}، {space}"
 
 #: apps/mobile/app/(settings)/messaging.tsx
 msgid "{bot}, linked to {app}"
@@ -321,7 +321,7 @@ msgstr "{busyBotName} يستخدمه"
 #: apps/mobile/app/(settings)/agent-import.tsx
 #: apps/web/src/pages/shell/bots/agent-import-plan.tsx
 msgid "{bytes} B"
-msgstr ""
+msgstr "{bytes} بايت"
 
 #: apps/mobile/app/(settings)/account.tsx
 msgid "{calls} calls, {tokens} tokens"
@@ -803,7 +803,7 @@ msgstr "المتبقي {remaining}"
 #: apps/mobile/app/(settings)/account.tsx
 #: apps/web/src/components/billing/PlanUsage.tsx
 msgid "{remaining}% left"
-msgstr ""
+msgstr "متبقٍّ {remaining}%"
 
 #: apps/mobile/components/thread/products-block.tsx
 #: apps/web/src/pages/shell/chat/products-block.tsx
@@ -1101,7 +1101,7 @@ msgstr "يحدّ وضع الحماية (sandbox) من الوصول إلى حاس
 #: apps/mobile/lib/bots/grok-bot-import.ts
 #: apps/web/src/lib/bots/agent-import-errors.ts
 msgid "A selected workspace file cannot be imported. Untick it and try again."
-msgstr ""
+msgstr "يتعذّر استيراد أحد ملفات مساحة العمل المحددة. ألغِ تحديده وحاول مجددًا."
 
 #: apps/mobile/app/paywall.tsx
 msgid "A subscription is required to use Rakazo."
@@ -1110,7 +1110,7 @@ msgstr "يلزم اشتراك لاستخدام Rakazo."
 #: apps/mobile/app/(settings)/labs.tsx
 #: apps/web/src/pages/settings/LabsSettingsPanel.tsx
 msgid "A unified calendar of dated records, routines, and meetings"
-msgstr ""
+msgstr "تقويم موحّد للسجلات المؤرخة والروتينات والاجتماعات"
 
 #: apps/mobile/lib/bots/bot-template-copy.ts
 #: apps/web/src/components/bot-templates/bot-template-copy.ts
@@ -1182,7 +1182,7 @@ msgstr "قائمة حساب {name}"
 #: apps/mobile/components/integrations/mcp-server-account-screen.tsx
 #: apps/web/src/pages/integrations/McpServerAccountForm.tsx
 msgid "Account name"
-msgstr ""
+msgstr "اسم الحساب"
 
 #: apps/mobile/app/(settings)/account.tsx
 msgid "Account settings"
@@ -1270,7 +1270,7 @@ msgstr "إضافة"
 #: apps/mobile/components/integrations/mcp-server-account-screen.tsx
 #: apps/web/src/pages/integrations/McpServerAccountForm.tsx
 msgid "Add {0} account"
-msgstr ""
+msgstr "إضافة حساب {0}"
 
 #. placeholder {0}: bot.name
 #: apps/web/src/pages/space/GroupPanel.tsx
@@ -1316,7 +1316,7 @@ msgstr "هل تريد إضافة مفتاح مرور لتسجيل دخول أس�
 #: apps/web/src/components/views/list-view.tsx
 #: apps/web/src/components/views/table-view.tsx
 msgid "Add a record to start filling this collection."
-msgstr ""
+msgstr "أضف سجلًا للبدء بملء هذه المجموعة."
 
 #: apps/web/src/pages/shell/use-routine-editor.ts
 msgid "Add a run time for this one-shot."
@@ -1324,7 +1324,7 @@ msgstr "أضف وقت تشغيل لهذه المهمة التي تُنفَّذ �
 
 #: apps/web/src/components/views/board-view.tsx
 msgid "Add a select field to group records into columns."
-msgstr ""
+msgstr "أضف حقل اختيار لتجميع السجلات في أعمدة."
 
 #: apps/web/src/pages/integrations/McpServersOverlay.tsx
 msgid "Add a server name."
@@ -1426,7 +1426,7 @@ msgstr "إضافة عنصر"
 
 #: apps/web/src/pages/space/Mail.tsx
 msgid "Add label"
-msgstr ""
+msgstr "إضافة تصنيف"
 
 #: apps/web/src/pages/settings/OrganizationVaultSettings.tsx
 msgid "Add login"
@@ -1587,7 +1587,7 @@ msgstr "متقدم..."
 
 #: apps/web/src/pages/space/Calendar.tsx
 msgid "Agenda"
-msgstr ""
+msgstr "جدول الأعمال"
 
 #: apps/mobile/components/thread/thread-list-controls.tsx
 msgid "Agent"
@@ -1638,7 +1638,7 @@ msgstr "كل البوتات"
 
 #: apps/web/src/pages/space/Collections.tsx
 msgid "All collections"
-msgstr ""
+msgstr "كل المجموعات"
 
 #: apps/mobile/lib/personal-calendar/device-calendar.ts
 #: apps/web/src/pages/space/Calendar.tsx
@@ -1730,7 +1730,7 @@ msgstr "السماح مرة واحدة"
 
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
 msgid "Allow phones to connect"
-msgstr ""
+msgstr "السماح للهواتف بالاتصال"
 
 #: apps/web/src/lib/calls/dictation.ts
 msgid "Allow Rakazo to use Speech Recognition and the microphone in System Settings."
@@ -1753,7 +1753,7 @@ msgstr "السماح بالكتابة"
 #: apps/mobile/app/(settings)/account.tsx
 #: apps/web/src/components/billing/PlanUsage.tsx
 msgid "Allowance unavailable right now."
-msgstr ""
+msgstr "حصة الاستخدام غير متاحة الآن."
 
 #: apps/web/src/pages/settings/OrganizationVaultSettings.tsx
 msgid "Allowed agents"
@@ -2088,7 +2088,7 @@ msgstr "أرشفة"
 
 #: apps/web/src/pages/space/mail/MailThreadList.tsx
 msgid "Archive (e)"
-msgstr ""
+msgstr "أرشفة (e)"
 
 #: apps/mobile/lib/board/board-list.ios.tsx
 #: apps/mobile/lib/board/board-list.tsx
@@ -2291,7 +2291,7 @@ msgstr "Avatar Studio"
 
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
 msgid "Away from home"
-msgstr ""
+msgstr "خارج المنزل"
 
 #: apps/mobile/app/(settings)/_layout.tsx
 #: apps/mobile/app/mail/index.tsx
@@ -2333,7 +2333,7 @@ msgstr "رجوع"
 
 #: apps/web/src/pages/space/mail/MailViewers.tsx
 msgid "Back (Esc)"
-msgstr ""
+msgstr "رجوع (Esc)"
 
 #: apps/web/src/pages/shell/keyboard-shortcuts-dialog.tsx
 msgid "Back or forward"
@@ -2364,7 +2364,7 @@ msgstr "العودة إلى الأحدث"
 
 #: apps/mobile/app/(settings)/agent-import.tsx
 msgid "Back to list"
-msgstr ""
+msgstr "العودة إلى القائمة"
 
 #: apps/web/src/pages/shell/meetings/meetings-dialog.tsx
 msgid "Back to meetings"
@@ -2676,7 +2676,7 @@ msgstr "مخزّن مؤقتًا"
 #: apps/web/src/pages/space/Calendar.tsx
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Calendar"
-msgstr ""
+msgstr "التقويم"
 
 #: apps/web/src/pages/shell/meetings/meeting-calendar.tsx
 msgid "Calendar options"
@@ -2964,11 +2964,11 @@ msgstr "الفئة"
 
 #: apps/web/src/pages/space/mail/MailViewers.tsx
 msgid "Cc"
-msgstr ""
+msgstr "نسخة"
 
 #: apps/web/src/pages/space/mail/MailViewers.tsx
 msgid "Cc:"
-msgstr ""
+msgstr "نسخة:"
 
 #. placeholder {0}: titles[role]
 #: apps/web/src/pages/model-settings/media-model-settings.tsx
@@ -3012,7 +3012,7 @@ msgstr "تغيير الخادم"
 #: apps/web/src/components/DesktopUpdates.tsx
 #: apps/web/src/pages/shell/sidebar/sidebar-footer.tsx
 msgid "Changelog"
-msgstr ""
+msgstr "سجل التغييرات"
 
 #: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
 msgid "Changing…"
@@ -3143,7 +3143,7 @@ msgstr "جارٍ التحقق من الاتصال…"
 
 #: apps/web/src/pages/model-settings/connection-controls.tsx
 msgid "Checking local CLI…"
-msgstr ""
+msgstr "جارٍ التحقق من سطر الأوامر المحلي…"
 
 #: apps/mobile/app/(settings)/mcp-server.tsx
 #: apps/mobile/app/server.tsx
@@ -3161,7 +3161,7 @@ msgstr "اختيار"
 
 #: apps/mobile/app/(settings)/agent-import.tsx
 msgid "Choose .zip or export file"
-msgstr ""
+msgstr "اختر ملف .zip أو ملف التصدير"
 
 #: apps/web/src/pages/shell/bots/avatar-studio-popover.tsx
 msgid "Choose a bot shape, color, or upload an image"
@@ -3200,11 +3200,11 @@ msgstr "اختر قسمًا"
 
 #: apps/web/src/pages/space/Calendar.tsx
 msgid "Choose a valid end date"
-msgstr ""
+msgstr "اختر تاريخ انتهاء صالحًا"
 
 #: apps/web/src/pages/space/Calendar.tsx
 msgid "Choose a valid start date"
-msgstr ""
+msgstr "اختر تاريخ بدء صالحًا"
 
 #: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
 msgid "Choose a value"
@@ -3220,7 +3220,7 @@ msgstr "اختر خادم MCP"
 
 #: apps/mobile/app/(settings)/agent-import.tsx
 msgid "Choose another file"
-msgstr ""
+msgstr "اختر ملفًا آخر"
 
 #: apps/web/src/pages/settings/ExportBotsDialog.tsx
 msgid "Choose at most {max} bots at a time."
@@ -3507,11 +3507,11 @@ msgstr "طي {name}"
 #: apps/web/src/pages/shell/sidebar/sidebar-footer.tsx
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Collections"
-msgstr ""
+msgstr "المجموعات"
 
 #: apps/mobile/app/collections/index.tsx
 msgid "Collections created by you or your bots appear here."
-msgstr ""
+msgstr "تظهر هنا المجموعات التي تنشئها أنت أو بوتاتك."
 
 #: apps/mobile/components/bots/bot-look-picker.tsx
 #: apps/web/src/pages/shell/bots/avatar-studio-popover.tsx
@@ -3590,7 +3590,7 @@ msgstr "مكتمل"
 
 #: apps/web/src/pages/space/Mail.tsx
 msgid "Compose"
-msgstr ""
+msgstr "إنشاء رسالة"
 
 #: apps/mobile/app/_layout.tsx
 #: apps/mobile/app/bot-profile.tsx
@@ -3849,7 +3849,7 @@ msgstr "تم ربط {0}"
 #. placeholder {0}: phone.ipAddress
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
 msgid "Connected from {0}"
-msgstr ""
+msgstr "متصل من {0}"
 
 #: apps/mobile/components/cards/McpApprovalCard.tsx
 msgid "Connected."
@@ -3908,7 +3908,7 @@ msgstr "موصل"
 
 #: apps/mobile/app/pair.tsx
 msgid "Connects to your computer over HTTPS."
-msgstr ""
+msgstr "يتصل بحاسوبك عبر HTTPS."
 
 #: apps/mobile/lib/vault/secret-destination.ts
 #: apps/mobile/lib/vault/vault.ts
@@ -3923,7 +3923,7 @@ msgstr "جهات الاتصال"
 
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Contacts, Projects, Reading list"
-msgstr ""
+msgstr "جهات الاتصال، المشاريع، قائمة القراءة"
 
 #: apps/web/src/pages/shell/bots/agent-import-plan.tsx
 #: apps/web/src/pages/shell/bots/import-status.ts
@@ -4075,7 +4075,7 @@ msgstr "نسخ الرمز والفتح"
 
 #: apps/web/src/pages/model-settings/connection-controls.tsx
 msgid "Copy command"
-msgstr ""
+msgstr "نسخ الأمر"
 
 #: apps/web/src/components/messages/markdown-copy.tsx
 msgid "Copy diagram source"
@@ -4083,7 +4083,7 @@ msgstr "نسخ مصدر المخطط"
 
 #: apps/mobile/app/(settings)/agent-import.tsx
 msgid "Copy export prompt"
-msgstr ""
+msgstr "نسخ مطالبة التصدير"
 
 #: apps/mobile/components/thread/message-row.tsx
 #: apps/web/src/pages/shell/chat/message-hover-actions.tsx
@@ -4147,7 +4147,7 @@ msgstr "تعذّرت الإضافة"
 #: apps/mobile/components/integrations/mcp-server-account-screen.tsx
 #: apps/web/src/pages/integrations/McpServersOverlay.tsx
 msgid "Could not add account"
-msgstr ""
+msgstr "تعذّرت إضافة الحساب"
 
 #: apps/mobile/components/inbox/account-switching.ts
 msgid "Could not add an account"
@@ -4187,7 +4187,7 @@ msgstr "تعذّرت أرشفة البوت"
 
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Could not archive record"
-msgstr ""
+msgstr "تعذّرت أرشفة السجل"
 
 #: apps/mobile/app/board.tsx
 msgid "Could not archive the ticket"
@@ -4368,11 +4368,11 @@ msgstr "تعذّر نسخ الرابط."
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
 #: apps/web/src/lib/auth/phone-pairing.ts
 msgid "Could not create a pairing code"
-msgstr ""
+msgstr "تعذّر إنشاء رمز الاقتران"
 
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
 msgid "Could not create a pairing link"
-msgstr ""
+msgstr "تعذّر إنشاء رابط الاقتران"
 
 #: apps/mobile/app/(settings)/agent-import.tsx
 #: apps/mobile/app/new-bot.tsx
@@ -4388,11 +4388,11 @@ msgstr "تعذّر إنشاء البوتات"
 
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Could not create collection"
-msgstr ""
+msgstr "تعذّر إنشاء المجموعة"
 
 #: apps/web/src/pages/space/Calendar.tsx
 msgid "Could not create entry"
-msgstr ""
+msgstr "تعذّر إنشاء الإدخال"
 
 #: apps/mobile/app/new-group.tsx
 #: apps/web/src/pages/space/GroupPanel.tsx
@@ -4443,7 +4443,7 @@ msgstr "تعذّر حذف البوت"
 
 #: apps/web/src/pages/space/Calendar.tsx
 msgid "Could not delete entry"
-msgstr ""
+msgstr "تعذّر حذف الإدخال"
 
 #: apps/mobile/lib/bots/bot-lifecycle.ts
 #: apps/web/src/pages/shell/create-delete-dialogs.tsx
@@ -4522,7 +4522,7 @@ msgstr "تعذّر قطع اتصال OAuth"
 
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
 msgid "Could not disconnect phone"
-msgstr ""
+msgstr "تعذّر فصل الهاتف"
 
 #: apps/mobile/app/(settings)/model-connection.tsx
 #: apps/mobile/app/(settings)/models.tsx
@@ -4683,7 +4683,7 @@ msgstr "تعذّر تحميل التقويم"
 
 #: apps/mobile/app/calendar/index.tsx
 msgid "Could not load calendar."
-msgstr ""
+msgstr "تعذّر تحميل التقويم."
 
 #: apps/mobile/app/(settings)/archived-bots.tsx
 #: apps/mobile/components/inbox/inbox-error-state.tsx
@@ -4692,7 +4692,7 @@ msgstr "تعذّر تحميل المحادثات"
 
 #: apps/mobile/app/collections/index.tsx
 msgid "Could not load collections."
-msgstr ""
+msgstr "تعذّر تحميل المجموعات."
 
 #: packages/i18n/src/computer-usage.ts
 msgid "Could not load computer hours"
@@ -4790,11 +4790,11 @@ msgstr "تعذّر تحميل الصفحات."
 
 #: apps/web/src/lib/auth/phone-pairing.ts
 msgid "Could not load paired phones"
-msgstr ""
+msgstr "تعذّر تحميل الهواتف المقترنة"
 
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
 msgid "Could not load paired phones."
-msgstr ""
+msgstr "تعذّر تحميل الهواتف المقترنة."
 
 #: apps/mobile/app/(settings)/mcp-server.tsx
 #: apps/mobile/components/integrations/integration-detail.tsx
@@ -4815,7 +4815,7 @@ msgstr "تعذّر تحميل الإضافة"
 
 #: apps/mobile/app/collections/index.tsx
 msgid "Could not load records."
-msgstr ""
+msgstr "تعذّر تحميل السجلات."
 
 #: apps/mobile/app/routine.tsx
 msgid "Could not load routine"
@@ -4965,7 +4965,7 @@ msgstr "تعذّر إقران هذا الهاتف"
 #: apps/mobile/app/pair.tsx
 #: apps/mobile/lib/auth/phone-pairing.ts
 msgid "Could not pair with that computer"
-msgstr ""
+msgstr "تعذّر الاقتران بهذا الحاسوب"
 
 #: apps/mobile/app/pages.tsx
 msgid "Could not pin the page."
@@ -5030,11 +5030,11 @@ msgstr "تعذّر استرداد الرمز"
 
 #: apps/web/src/components/billing/PlanUsage.tsx
 msgid "Could not refresh allowance"
-msgstr ""
+msgstr "تعذّر تحديث حصة الاستخدام"
 
 #: apps/mobile/app/(settings)/account.tsx
 msgid "Could not refresh allowance."
-msgstr ""
+msgstr "تعذّر تحديث حصة الاستخدام."
 
 #: apps/mobile/lib/board/board.ts
 msgid "Could not refresh the board. {detail}"
@@ -5160,11 +5160,11 @@ msgstr "تعذّر إبطال الإذن الممنوح"
 
 #: apps/web/src/lib/auth/phone-pairing.ts
 msgid "Could not revoke paired phones"
-msgstr ""
+msgstr "تعذّر إلغاء اقتران الهواتف"
 
 #: apps/web/src/lib/auth/phone-pairing.ts
 msgid "Could not revoke phone"
-msgstr ""
+msgstr "تعذّر إلغاء اقتران الهاتف"
 
 #: apps/mobile/app/routine.tsx
 #: apps/web/src/pages/shell/use-routine-editor.ts
@@ -5240,7 +5240,7 @@ msgstr "تعذّر حفظ الإذن"
 
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Could not save record"
-msgstr ""
+msgstr "تعذّر حفظ السجل"
 
 #: apps/mobile/app/routine.tsx
 #: apps/web/src/pages/shell/use-routine-editor.ts
@@ -5334,7 +5334,7 @@ msgstr "تعذّر إرسال الإجابة"
 
 #: apps/mobile/app/mail/index.tsx
 msgid "Could not send reply"
-msgstr ""
+msgstr "تعذّر إرسال الرد"
 
 #: apps/mobile/lib/auth/api-auth.ts
 #: apps/web/src/pages/auth/Auth.tsx
@@ -5538,11 +5538,11 @@ msgstr "تعذّر تحديث الحاسوب"
 
 #: apps/mobile/app/mail/index.tsx
 msgid "Could not update conversation"
-msgstr ""
+msgstr "تعذّر تحديث المحادثة"
 
 #: apps/web/src/pages/space/Calendar.tsx
 msgid "Could not update entry"
-msgstr ""
+msgstr "تعذّر تحديث الإدخال"
 
 #: apps/mobile/app/meetings.tsx
 #: apps/web/src/pages/shell/meetings/meetings-dialog.tsx
@@ -5563,11 +5563,11 @@ msgstr "تعذّر تحديث الإشعارات"
 
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
 msgid "Could not update phone access"
-msgstr ""
+msgstr "تعذّر تحديث وصول الهاتف"
 
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Could not update pin"
-msgstr ""
+msgstr "تعذّر تحديث حالة التثبيت"
 
 #: apps/mobile/lib/thread/send/thread-send.ts
 #: apps/web/src/pages/shell/composer/use-composer-actions.ts
@@ -5594,7 +5594,7 @@ msgstr "تعذّر التحقق من إعداد الحاسوب ({failureMessage}
 #: apps/mobile/components/models/cli-connection-section.tsx
 #: apps/web/src/pages/model-settings/use-model-connection-form.ts
 msgid "Could not verify local CLI"
-msgstr ""
+msgstr "تعذّر التحقق من سطر الأوامر المحلي"
 
 #: apps/mobile/app/(settings)/app-icon.tsx
 #: apps/web/src/pages/settings/AppIconPicker.tsx
@@ -5607,11 +5607,11 @@ msgstr "تعذّر النسخ. حدّد الرابط وانسخه."
 
 #: apps/web/src/pages/space/Mail.tsx
 msgid "Couldn't create label"
-msgstr ""
+msgstr "تعذّر إنشاء التصنيف"
 
 #: apps/web/src/pages/space/Mail.tsx
 msgid "Couldn't delete label"
-msgstr ""
+msgstr "تعذّر حذف التصنيف"
 
 #: apps/web/src/components/pages/PageAppButton.tsx
 msgid "Couldn't install this app. Try again."
@@ -5620,7 +5620,7 @@ msgstr "تعذّر تثبيت هذا التطبيق. حاول مرة أخرى."
 #: apps/mobile/app/mail/index.tsx
 #: apps/web/src/pages/space/Mail.tsx
 msgid "Couldn't load conversation"
-msgstr ""
+msgstr "تعذّر تحميل المحادثة"
 
 #: apps/web/src/pages/auth/AdminAccessPage.tsx
 msgid "Couldn't load grants"
@@ -5629,12 +5629,12 @@ msgstr "تعذّر تحميل الأذونات الممنوحة"
 #: apps/mobile/app/mail/index.tsx
 #: apps/web/src/pages/space/mail/MailThreadList.tsx
 msgid "Couldn't load mail"
-msgstr ""
+msgstr "تعذّر تحميل البريد"
 
 #: apps/mobile/app/mail/index.tsx
 #: apps/web/src/pages/space/Mail.tsx
 msgid "Couldn't load mailboxes"
-msgstr ""
+msgstr "تعذّر تحميل صناديق البريد"
 
 #: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
 msgid "Couldn't load messaging settings"
@@ -5658,7 +5658,7 @@ msgstr "تعذّر تحميل محفظتك"
 
 #: apps/mobile/app/(settings)/messaging.tsx
 msgid "Couldn't open {app}. Send the code manually."
-msgstr ""
+msgstr "تعذّر فتح {app}. أرسل الرمز يدويًا."
 
 #: apps/mobile/components/thread/thread-error-notice.tsx
 msgid "Couldn't refresh. Showing the last loaded messages."
@@ -5666,11 +5666,11 @@ msgstr "تعذّر التحديث. يتم عرض آخر الرسائل التي 
 
 #: apps/web/src/pages/space/mail/MailViewers.tsx
 msgid "Couldn't send email"
-msgstr ""
+msgstr "تعذّر إرسال الرسالة"
 
 #: apps/web/src/pages/space/mail/MailViewers.tsx
 msgid "Couldn't send reply"
-msgstr ""
+msgstr "تعذّر إرسال الرد"
 
 #: apps/web/src/pages/shell/bots/custom-avatars-option.tsx
 msgid "Couldn't start generating avatars"
@@ -5692,11 +5692,11 @@ msgstr "تعذّر تحديث أسلوب البوت"
 
 #: apps/web/src/pages/space/Mail.tsx
 msgid "Couldn't update conversation"
-msgstr ""
+msgstr "تعذّر تحديث المحادثة"
 
 #: apps/web/src/pages/space/Mail.tsx
 msgid "Couldn't update labels"
-msgstr ""
+msgstr "تعذّر تحديث التصنيفات"
 
 #: apps/web/src/pages/settings/LabsSettingsPanel.tsx
 msgid "Couldn't update Labs"
@@ -5753,7 +5753,7 @@ msgstr "إنشاء عميل OAuth لـ {name}"
 
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Create a collection for contacts, projects, or anything your bots track."
-msgstr ""
+msgstr "أنشئ مجموعة لجهات الاتصال أو المشاريع أو أي شيء تتبعه بوتاتك."
 
 #: apps/mobile/components/integrations/add-custom-integration.tsx
 #: apps/web/src/pages/plugins/source-form.tsx
@@ -5963,7 +5963,7 @@ msgstr "البيانات"
 #: apps/web/src/components/views/table-view.tsx
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Date"
-msgstr ""
+msgstr "التاريخ"
 
 #: apps/web/src/pages/settings/UsageSettingsPanel.tsx
 msgid "Date range"
@@ -6148,7 +6148,7 @@ msgstr "حذف الحساب"
 
 #: apps/web/src/pages/space/Calendar.tsx
 msgid "Delete calendar entry?"
-msgstr ""
+msgstr "حذف الإدخال من التقويم؟"
 
 #: apps/mobile/app/group-settings.tsx
 #: apps/web/src/pages/space/GroupPanel.tsx
@@ -6158,11 +6158,11 @@ msgstr "حذف المجموعة"
 #. placeholder {0}: label.name
 #: apps/web/src/pages/space/Mail.tsx
 msgid "Delete label {0}"
-msgstr ""
+msgstr "حذف التصنيف {0}"
 
 #: apps/web/src/pages/space/Mail.tsx
 msgid "Delete label?"
-msgstr ""
+msgstr "حذف التصنيف؟"
 
 #: apps/web/src/pages/settings/OrganizationVaultSettings.tsx
 msgid "Delete login"
@@ -6419,7 +6419,7 @@ msgstr "قطع الاتصال"
 #. placeholder {0}: phone.deviceName
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
 msgid "Disconnect {0}"
-msgstr ""
+msgstr "فصل {0}"
 
 #. placeholder {0}: selected.label
 #: apps/web/src/components/settings/McpClientsSettings.tsx
@@ -6635,7 +6635,7 @@ msgstr "تكرار"
 #: apps/mobile/components/integrations/mcp-server-account-screen.tsx
 #: apps/web/src/pages/integrations/McpServerAccountForm.tsx
 msgid "e.g. Work"
-msgstr ""
+msgstr "مثلًا: العمل"
 
 #: apps/mobile/app/bot-settings.tsx
 #: apps/web/src/pages/shell/bots/bot-settings-sections.tsx
@@ -6681,7 +6681,7 @@ msgstr "تعديل العميل لـ {0}"
 
 #: apps/web/src/pages/space/Calendar.tsx
 msgid "Edit entry"
-msgstr ""
+msgstr "تعديل الإدخال"
 
 #: apps/mobile/app/(settings)/profile.tsx
 #: apps/mobile/app/bot-settings.tsx
@@ -6752,11 +6752,11 @@ msgstr "أرسل لي رمزًا عبر البريد الإلكتروني"
 
 #: apps/web/src/pages/space/mail/MailViewers.tsx
 msgid "Email message"
-msgstr ""
+msgstr "رسالة بريد إلكتروني"
 
 #: apps/web/src/pages/space/mail/MailViewers.tsx
 msgid "Email sent"
-msgstr ""
+msgstr "تم إرسال الرسالة"
 
 #: packages/i18n/src/user-error.ts
 msgid "Email verification required"
@@ -6782,7 +6782,7 @@ msgstr "تم تفعيل الروتين \"{name}\""
 
 #: apps/mobile/app/pair.tsx
 msgid "Encrypted connection (HTTPS)"
-msgstr ""
+msgstr "اتصال مشفّر (HTTPS)"
 
 #: apps/mobile/components/cards/PhoneCallCard.tsx
 #: apps/web/src/components/phone-calls/PhoneCallCard.tsx
@@ -6861,7 +6861,7 @@ msgstr "أدخل عنوان URL يبدأ بـ HTTPS"
 
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
 msgid "Enter an https:// address, such as https://mac.tail1234.ts.net"
-msgstr ""
+msgstr "أدخل عنوانًا يبدأ بـ https://، مثل https://mac.tail1234.ts.net"
 
 #: apps/mobile/components/vault/vault-item-editor.tsx
 #: apps/web/src/components/vault/VaultItemEditor.tsx
@@ -6878,15 +6878,15 @@ msgstr "أدخل هذا الرمز على {host}"
 
 #: apps/web/src/pages/space/Calendar.tsx
 msgid "Entries, daily routines, and meetings for these two weeks appear here."
-msgstr ""
+msgstr "تظهر هنا الإدخالات والروتينات اليومية والاجتماعات لهذين الأسبوعين."
 
 #: apps/web/src/pages/space/Calendar.tsx
 msgid "Entry"
-msgstr ""
+msgstr "إدخال"
 
 #: apps/web/src/pages/space/Calendar.tsx
 msgid "Entry title"
-msgstr ""
+msgstr "عنوان الإدخال"
 
 #: apps/web/src/components/computers/ComputerProviderSettings.tsx
 msgid "Environment ID"
@@ -7178,7 +7178,7 @@ msgstr "تُجمع هنا الملفات التي تنشئها بوتاتك، م
 
 #: apps/mobile/app/mail/index.tsx
 msgid "Filter"
-msgstr ""
+msgstr "تصفية"
 
 #: apps/mobile/components/bots/bot-member-picker.tsx
 #: apps/web/src/pages/space/GroupPanel.tsx
@@ -7423,7 +7423,7 @@ msgstr "ملف APK من GitHub"
 #: apps/mobile/app/mail/index.tsx
 #: apps/web/src/pages/space/Mail.tsx
 msgid "Give a bot an email address in its settings to read and send mail here."
-msgstr ""
+msgstr "أضف عنوان بريد إلكتروني للبوت في إعداداته لقراءة البريد وإرساله من هنا."
 
 #: apps/mobile/app/invite.tsx
 #: apps/web/src/components/spaces/InviteDialog.tsx
@@ -7456,7 +7456,7 @@ msgstr "نقطة نهاية GraphQL"
 
 #: apps/mobile/app/(settings)/agent-import.tsx
 msgid "Grok Bot"
-msgstr ""
+msgstr "Grok Bot"
 
 #: apps/mobile/app/_layout.tsx
 #: apps/mobile/app/(settings)/messaging.tsx
@@ -7507,7 +7507,7 @@ msgstr "المجموعات"
 #: apps/web/src/lib/bots/agent-import-errors.ts
 #: apps/web/src/pages/shell/bots/bot-export-picker.tsx
 msgid "Groups can have at most 10 bots."
-msgstr ""
+msgstr "يمكن أن تضم المجموعة 10 بوتات كحد أقصى."
 
 #: packages/i18n/src/bot-removal.ts
 msgid "Groups left with fewer than two active bots are deleted too, including their messages, files, and pages."
@@ -7542,7 +7542,7 @@ msgstr "لوحة المفاتيح الفعلية"
 
 #: apps/web/src/pages/space/mail/MailThreadList.tsx
 msgid "Has attachments"
-msgstr ""
+msgstr "تتضمن مرفقات"
 
 #: apps/mobile/components/integrations/mcp-header-group.tsx
 #: apps/web/src/pages/integrations/McpServerAccountForm.tsx
@@ -7655,15 +7655,15 @@ msgstr "إخفاء كلمة المرور"
 
 #: apps/mobile/app/(settings)/agent-import.tsx
 msgid "Hide preview"
-msgstr ""
+msgstr "إخفاء المعاينة"
 
 #: apps/web/src/pages/space/Mail.tsx
 msgid "Hide sidebar"
-msgstr ""
+msgstr "إخفاء الشريط الجانبي"
 
 #: apps/web/src/pages/space/Mail.tsx
 msgid "Hide sidebar ([)"
-msgstr ""
+msgstr "إخفاء الشريط الجانبي ([)"
 
 #: apps/mobile/components/cards/PhoneCallCard.tsx
 #: apps/web/src/components/call/VoiceChatCard.tsx
@@ -7757,7 +7757,7 @@ msgstr "http://127.0.0.1:8000/v1"
 
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
 msgid "HTTPS server address"
-msgstr ""
+msgstr "عنوان خادم HTTPS"
 
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "HTTPS URL"
@@ -7837,7 +7837,7 @@ msgstr "استيراد"
 
 #: apps/mobile/app/(settings)/agent-import.tsx
 msgid "Import ({pickedBotsCount})"
-msgstr ""
+msgstr "استيراد ({pickedBotsCount})"
 
 #: apps/web/src/pages/settings/AccountDataPage.tsx
 msgid "Import account data"
@@ -7918,7 +7918,7 @@ msgstr "غير نشط"
 #: apps/mobile/app/mail/index.tsx
 #: apps/web/src/pages/space/Mail.tsx
 msgid "Inbox"
-msgstr ""
+msgstr "البريد الوارد"
 
 #: apps/web/src/pages/shell/chat/message-cards.tsx
 msgid "Inbox & email"
@@ -7935,7 +7935,7 @@ msgstr "تضمين مفاتيح API"
 
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Include status field"
-msgstr ""
+msgstr "تضمين حقل للحالة"
 
 #: apps/mobile/components/models/model-role-settings.tsx
 #: apps/web/src/pages/model-settings/ModelRoleSettings.tsx
@@ -8279,12 +8279,12 @@ msgstr "التسمية"
 
 #: apps/web/src/pages/space/Mail.tsx
 msgid "Label name"
-msgstr ""
+msgstr "اسم التصنيف"
 
 #: apps/web/src/pages/space/Mail.tsx
 #: apps/web/src/pages/space/mail/MailViewers.tsx
 msgid "Labels"
-msgstr ""
+msgstr "التصنيفات"
 
 #: apps/mobile/app/(settings)/_layout.tsx
 #: apps/mobile/app/(settings)/account.tsx
@@ -8344,7 +8344,7 @@ msgstr "لاحقًا"
 
 #: apps/web/src/pages/space/Mail.tsx
 msgid "Layout"
-msgstr ""
+msgstr "التخطيط"
 
 #: apps/web/src/components/models/ProviderSettingsForm.tsx
 msgid "Learn from conversations"
@@ -8438,7 +8438,7 @@ msgstr "ربط الرسائل المباشرة"
 
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Linked records"
-msgstr ""
+msgstr "السجلات المرتبطة"
 
 #: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
 msgid "Linked to {linkedApp}"
@@ -8446,7 +8446,7 @@ msgstr "مرتبط بـ {linkedApp}"
 
 #: apps/web/src/pages/space/Collections.tsx
 msgid "List"
-msgstr ""
+msgstr "قائمة"
 
 #: apps/web/src/pages/space/Artifacts.tsx
 #: apps/web/src/pages/space/Mail.tsx
@@ -8621,7 +8621,7 @@ msgstr "يتطلب الوصول إلى الحاسوب المحلي أحدث إص
 
 #: apps/mobile/app/pair.tsx
 msgid "Local network (HTTP)"
-msgstr ""
+msgstr "الشبكة المحلية (HTTP)"
 
 #: apps/web/src/components/account/AccountMenu.tsx
 #: apps/web/src/pages/shell/sidebar/sidebar-footer.tsx
@@ -8692,15 +8692,15 @@ msgstr "من صنع البوتات"
 #: apps/web/src/pages/shell/sidebar/sidebar-footer.tsx
 #: apps/web/src/pages/space/Mail.tsx
 msgid "Mail"
-msgstr ""
+msgstr "البريد"
 
 #: apps/web/src/pages/space/Mail.tsx
 msgid "Mail folders"
-msgstr ""
+msgstr "مجلدات البريد"
 
 #: apps/web/src/pages/space/Mail.tsx
 msgid "Mailbox"
-msgstr ""
+msgstr "صندوق البريد"
 
 #: apps/mobile/app/(settings)/models.tsx
 #: apps/web/src/pages/model-settings/ModelSettingsOverlay.tsx
@@ -8807,7 +8807,7 @@ msgstr "يلزم إعداد يدوي"
 #: apps/web/src/pages/space/mail/MailThreadList.tsx
 #: apps/web/src/pages/space/mail/MailViewers.tsx
 msgid "Mark as read"
-msgstr ""
+msgstr "وضع علامة كمقروءة"
 
 #: apps/mobile/lib/inbox/inbox-swipe.ts
 #: apps/web/src/pages/shell/chat/bot-context-menu.tsx
@@ -8828,7 +8828,7 @@ msgstr "تعليم كغير مقروءة"
 
 #: apps/mobile/app/calendar/index.tsx
 msgid "Mark done"
-msgstr ""
+msgstr "وضع علامة كمكتمل"
 
 #: apps/web/src/components/messages/markdown-copy.tsx
 msgid "Markdown table"
@@ -8905,7 +8905,7 @@ msgstr "متوسط"
 
 #: apps/web/src/pages/space/Calendar.tsx
 msgid "Meeting"
-msgstr ""
+msgstr "اجتماع"
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/meeting-status.ts
@@ -9089,7 +9089,7 @@ msgstr "يمكن أن يصل طول الرسائل إلى {limit} حرف."
 
 #: apps/web/src/pages/space/mail/MailThreadList.tsx
 msgid "Messages in this folder will appear here."
-msgstr ""
+msgstr "تظهر هنا رسائل هذا المجلد."
 
 #: apps/mobile/lib/settings/ai-consent.ts
 msgid "Messages, chat history, bot instructions, memories, attachments, screenshots and connected-app content are sent to run your bots, including routines."
@@ -9240,7 +9240,7 @@ msgstr "شهر"
 
 #: apps/web/src/pages/space/Calendar.tsx
 msgid "Month"
-msgstr ""
+msgstr "الشهر"
 
 #: apps/mobile/app/(settings)/account.tsx
 #: apps/mobile/app/(settings)/billing.tsx
@@ -9325,11 +9325,11 @@ msgstr "نقل إلى"
 #: apps/web/src/pages/space/mail/MailThreadList.tsx
 #: apps/web/src/pages/space/mail/MailViewers.tsx
 msgid "Move to inbox"
-msgstr ""
+msgstr "نقل إلى البريد الوارد"
 
 #: apps/web/src/pages/space/mail/MailThreadList.tsx
 msgid "Move to inbox (e)"
-msgstr ""
+msgstr "نقل إلى البريد الوارد (e)"
 
 #: apps/mobile/components/models/model-role-settings.tsx
 #: apps/web/src/pages/model-settings/ModelRoleSettings.tsx
@@ -9442,7 +9442,7 @@ msgstr "يلزم معرّف عميل OAuth"
 #: apps/web/src/lib/bots/agent-import-errors.ts
 #: apps/web/src/pages/shell/bots/bot-export-picker.tsx
 msgid "Needs at least 2 imported bots."
-msgstr ""
+msgstr "يلزم استيراد بوتين على الأقل."
 
 #: apps/mobile/app/(settings)/general.tsx
 #: apps/mobile/components/inbox/inbox-activity.tsx
@@ -9521,7 +9521,7 @@ msgstr "بوت جديد"
 
 #: apps/web/src/pages/space/Calendar.tsx
 msgid "New calendar entry"
-msgstr ""
+msgstr "إدخال جديد في التقويم"
 
 #: apps/web/src/components/vault/VaultSettings.tsx
 msgid "New card"
@@ -9529,7 +9529,7 @@ msgstr "بطاقة جديدة"
 
 #: apps/web/src/pages/space/Collections.tsx
 msgid "New collection"
-msgstr ""
+msgstr "مجموعة جديدة"
 
 #: apps/web/src/components/vault/VaultSettings.tsx
 msgid "New contact"
@@ -9537,7 +9537,7 @@ msgstr "جهة اتصال جديدة"
 
 #: apps/web/src/pages/space/mail/MailViewers.tsx
 msgid "New email"
-msgstr ""
+msgstr "رسالة جديدة"
 
 #: apps/web/src/pages/space/GroupPanel.tsx
 msgid "New group"
@@ -9566,7 +9566,7 @@ msgstr "عنصر جديد"
 
 #: apps/web/src/pages/space/Mail.tsx
 msgid "New label"
-msgstr ""
+msgstr "تصنيف جديد"
 
 #: apps/web/src/components/credential-providers/ProviderLogins.tsx
 #: apps/web/src/components/vault/VaultSettings.tsx
@@ -9608,7 +9608,7 @@ msgstr "مساحة خاصة جديدة"
 
 #: apps/web/src/pages/space/Collections.tsx
 msgid "New record"
-msgstr ""
+msgstr "سجل جديد"
 
 #: apps/mobile/app/routine.tsx
 #: apps/mobile/app/routines.tsx
@@ -9661,7 +9661,7 @@ msgstr "المطابقة التالية"
 
 #: apps/web/src/components/views/calendar-view.tsx
 msgid "Next month"
-msgstr ""
+msgstr "الشهر التالي"
 
 #: apps/web/src/pages/shell/keyboard-shortcuts-dialog.tsx
 msgid "Next or previous bot"
@@ -9735,7 +9735,7 @@ msgstr "بلا مصادقة"
 #: apps/mobile/app/mail/index.tsx
 #: apps/web/src/pages/space/Mail.tsx
 msgid "No bot mailboxes yet"
-msgstr ""
+msgstr "لا توجد صناديق بريد للبوتات بعد"
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/vault.ts
@@ -9754,7 +9754,7 @@ msgstr "لا توجد بوتات مطابقة"
 #: apps/mobile/app/collections/index.tsx
 #: apps/web/src/pages/space/Collections.tsx
 msgid "No collections yet"
-msgstr ""
+msgstr "لا توجد مجموعات بعد"
 
 #: apps/mobile/lib/pages/page-review-comments.tsx
 msgid "No comments yet."
@@ -9772,7 +9772,7 @@ msgstr "لا توجد أدوات قابلة للتهيئة."
 #: apps/mobile/app/mail/index.tsx
 #: apps/web/src/pages/space/mail/MailThreadList.tsx
 msgid "No conversations"
-msgstr ""
+msgstr "لا توجد محادثات"
 
 #: apps/mobile/components/vault/credential-provider-sheets.tsx
 #: apps/web/src/components/credential-providers/ProviderLogins.tsx
@@ -9781,7 +9781,7 @@ msgstr "لا توجد عناصر بعد."
 
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
 msgid "No local network IP was found. Connect this computer to Wi-Fi or Ethernet."
-msgstr ""
+msgstr "لم يُعثر على عنوان IP للشبكة المحلية. صِل هذا الحاسوب بشبكة Wi-Fi أو Ethernet."
 
 #: apps/mobile/components/cards/OutgoingDraftCard.tsx
 #: apps/mobile/components/thread/message-bubble.tsx
@@ -9880,7 +9880,7 @@ msgstr "لا تتوفر معاينة لنوع الملف هذا."
 #: apps/web/src/components/views/list-view.tsx
 #: apps/web/src/components/views/table-view.tsx
 msgid "No records yet"
-msgstr ""
+msgstr "لا توجد سجلات بعد"
 
 #: apps/web/src/components/integrations/IntegrationSetup.tsx
 msgid "No remote MCP servers found"
@@ -9924,7 +9924,7 @@ msgstr "لا توجد عمليات تشغيل بعد"
 
 #: apps/web/src/components/views/board-view.tsx
 msgid "No select field for board view"
-msgstr ""
+msgstr "لا يوجد حقل اختيار لعرض اللوحة"
 
 #: apps/web/src/pages/settings/OrganizationVaultSettings.tsx
 msgid "No session"
@@ -10109,7 +10109,7 @@ msgstr "لا يعمل"
 #: apps/web/src/pages/space/Calendar.tsx
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Notes"
-msgstr ""
+msgstr "ملاحظات"
 
 #: apps/web/src/pages/ConversationAsksPage.tsx
 msgid "Nothing is waiting on you here."
@@ -10127,7 +10127,7 @@ msgstr "لم يُحفظ شيء بعد."
 #: apps/mobile/app/calendar/index.tsx
 #: apps/web/src/pages/space/Calendar.tsx
 msgid "Nothing scheduled"
-msgstr ""
+msgstr "لا شيء مجدول"
 
 #: apps/mobile/app/(settings)/general.tsx
 msgid "Notification settings"
@@ -10281,7 +10281,7 @@ msgstr "هذا البوت فقط"
 
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
 msgid "Only this computer can reach your local server."
-msgstr ""
+msgstr "يمكن لهذا الحاسوب وحده الوصول إلى خادمك المحلي."
 
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Only when it contains"
@@ -10340,7 +10340,7 @@ msgstr "فتح التطبيق"
 
 #: apps/web/src/pages/space/Calendar.tsx
 msgid "Open bot"
-msgstr ""
+msgstr "فتح البوت"
 
 #: apps/web/src/pages/shell/chat/chat-header.tsx
 msgid "Open call"
@@ -10354,7 +10354,7 @@ msgstr "فتح المحادثة مع {0}"
 #: apps/mobile/app/calendar/index.tsx
 #: apps/web/src/pages/space/Calendar.tsx
 msgid "Open collection"
-msgstr ""
+msgstr "فتح المجموعة"
 
 #: apps/mobile/app/computer.tsx
 #: apps/mobile/components/cards/ComputerCard.tsx
@@ -10697,29 +10697,29 @@ msgstr "إقران"
 
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
 msgid "Pair a phone"
-msgstr ""
+msgstr "إقران هاتف"
 
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
 msgid "Pair phone"
-msgstr ""
+msgstr "إقران الهاتف"
 
 #: apps/mobile/app/_layout.tsx
 #: apps/mobile/app/pair.tsx
 #: apps/mobile/app/server.tsx
 msgid "Pair with computer"
-msgstr ""
+msgstr "الاقتران بحاسوب"
 
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
 msgid "Paired phone"
-msgstr ""
+msgstr "هاتف مقترن"
 
 #: apps/mobile/lib/auth/phone-pairing.ts
 msgid "Pairing did not return a session"
-msgstr ""
+msgstr "لم ينتج عن الاقتران جلسة"
 
 #: apps/mobile/app/pair.tsx
 msgid "Pairing link"
-msgstr ""
+msgstr "رابط الاقتران"
 
 #: apps/mobile/app/(settings)/profile.tsx
 #: apps/web/src/components/account/PasskeySettings.tsx
@@ -10793,7 +10793,7 @@ msgstr "الصق الرمز"
 
 #: apps/mobile/app/(settings)/agent-import.tsx
 msgid "Paste reply"
-msgstr ""
+msgstr "لصق الرد"
 
 #: apps/web/src/components/models/SubscriptionSignInSteps.tsx
 msgid "Paste the code it shows you"
@@ -10832,7 +10832,7 @@ msgstr "متوقف مؤقتًا"
 
 #: apps/mobile/app/(settings)/agent-import.tsx
 msgid "Paused until you turn it on"
-msgstr ""
+msgstr "متوقف مؤقتًا حتى تشغّله"
 
 #: apps/mobile/app/paywall.tsx
 #: apps/web/src/pages/auth/Paywall.tsx
@@ -10875,11 +10875,11 @@ msgstr "الهاتف"
 
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
 msgid "Phone access"
-msgstr ""
+msgstr "وصول الهواتف"
 
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
 msgid "Phone access mode"
-msgstr ""
+msgstr "وضع وصول الهواتف"
 
 #: apps/web/src/components/call/VoiceChatCard.tsx
 msgid "Phone call"
@@ -10887,15 +10887,15 @@ msgstr "مكالمة هاتفية"
 
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
 msgid "Phone disconnected"
-msgstr ""
+msgstr "تم فصل الهاتف"
 
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
 msgid "Phone pairing QR code"
-msgstr ""
+msgstr "رمز QR لإقران الهاتف"
 
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
 msgid "Phones on the same Wi-Fi can connect over plain HTTP."
-msgstr ""
+msgstr "يمكن للهواتف المتصلة بشبكة Wi-Fi نفسها الاتصال عبر HTTP غير المشفّر."
 
 #: apps/mobile/components/composer/composer-reply-preview.tsx
 #: apps/mobile/components/thread/reply-line.tsx
@@ -10956,7 +10956,7 @@ msgstr "تثبيت الرسالة"
 
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Pin to sidebar"
-msgstr ""
+msgstr "تثبيت في الشريط الجانبي"
 
 #: apps/mobile/app/pages.tsx
 #: apps/mobile/components/inbox/pinned-pages-section.tsx
@@ -10984,7 +10984,7 @@ msgstr "الخطة"
 
 #: apps/web/src/pages/space/Calendar.tsx
 msgid "Planned"
-msgstr ""
+msgstr "مخطط له"
 
 #: apps/mobile/components/calls/voice-player-bar.tsx
 #: apps/mobile/components/media/audio-attachment.tsx
@@ -11091,7 +11091,7 @@ msgstr "معاينة {title}"
 
 #: apps/web/src/pages/space/Calendar.tsx
 msgid "Previous"
-msgstr ""
+msgstr "السابق"
 
 #: apps/web/src/pages/shell/chat/image-gallery.tsx
 msgid "Previous image"
@@ -11108,7 +11108,7 @@ msgstr "المطابقة السابقة"
 
 #: apps/web/src/components/views/calendar-view.tsx
 msgid "Previous month"
-msgstr ""
+msgstr "الشهر السابق"
 
 #: apps/web/src/components/messages/markdown-copy.tsx
 msgid "Previous page"
@@ -11200,7 +11200,7 @@ msgstr "معرّف المشروع"
 
 #: apps/mobile/app/(settings)/agent-import.tsx
 msgid "Prompt copied"
-msgstr ""
+msgstr "تم نسخ المطالبة"
 
 #: apps/web/src/components/teach/TeachRecordingChrome.tsx
 msgid "Protected input"
@@ -11272,7 +11272,7 @@ msgstr "شغّل بوتاتك"
 
 #: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
 msgid "QR code to open {app}"
-msgstr ""
+msgstr "رمز QR لفتح {app}"
 
 #: apps/mobile/app/(settings)/general.tsx
 msgid "Questions, approvals, takeover"
@@ -11369,7 +11369,7 @@ msgstr "قراءة الردود بصوت عالٍ"
 #: apps/mobile/app/(settings)/labs.tsx
 #: apps/web/src/pages/settings/LabsSettingsPanel.tsx
 msgid "Read, reply to, and approve your bots' email conversations"
-msgstr ""
+msgstr "اقرأ محادثات البريد الإلكتروني لبوتاتك وردّ عليها ووافق عليها"
 
 #: apps/mobile/components/integrations/tool-permissions.tsx
 #: apps/web/src/pages/plugins/tool-permissions.tsx
@@ -11558,7 +11558,7 @@ msgstr "تحديث"
 #. placeholder {0}: plan.name
 #: apps/web/src/components/billing/PlanUsage.tsx
 msgid "Refresh {0} allowance"
-msgstr ""
+msgstr "تحديث حصة استخدام {0}"
 
 #: apps/web/src/components/billing/ModelCredits.tsx
 msgid "Refresh credits"
@@ -11573,7 +11573,7 @@ msgstr "تحديث العناصر"
 #: apps/mobile/components/models/cli-connection-section.tsx
 #: apps/web/src/pages/model-settings/connection-controls.tsx
 msgid "Refresh models"
-msgstr ""
+msgstr "تحديث النماذج"
 
 #: apps/web/src/components/teach/TeachComputerOverlay.tsx
 msgid "Refresh view"
@@ -11956,15 +11956,15 @@ msgstr "الرد برسائل قصيرة"
 
 #: apps/web/src/pages/space/mail/MailViewers.tsx
 msgid "Reply sent"
-msgstr ""
+msgstr "تم إرسال الرد"
 
 #: apps/mobile/app/mail/index.tsx
 msgid "Reply to {replyTo}…"
-msgstr ""
+msgstr "الرد على {replyTo}…"
 
 #: apps/web/src/pages/space/mail/MailViewers.tsx
 msgid "Reply to {replyToAddress}…"
-msgstr ""
+msgstr "الرد على {replyToAddress}…"
 
 #: apps/web/src/pages/shell/composer/composer.tsx
 msgid "Replying to {replyName}"
@@ -12077,7 +12077,7 @@ msgstr "إعادة تشغيل الحاسوب"
 
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
 msgid "Restart server"
-msgstr ""
+msgstr "إعادة تشغيل الخادم"
 
 #: apps/web/src/components/DesktopUpdates.tsx
 msgid "Restart to update"
@@ -12111,7 +12111,7 @@ msgstr "استعادة الملفات من {savedAt}؟"
 
 #: apps/mobile/app/(settings)/agent-import.tsx
 msgid "Restore groups ({pickedGroupsCount})"
-msgstr ""
+msgstr "استعادة المجموعات ({pickedGroupsCount})"
 
 #: apps/mobile/components/computers/computer-maintenance-actions.tsx
 #: apps/mobile/components/computers/computer-update-progress.tsx
@@ -12281,7 +12281,7 @@ msgstr "تدوير المفتاح"
 #. placeholder {1}: access.localPort
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
 msgid "Route an HTTPS address to 127.0.0.1:{0}, such as <0>tailscale serve --bg {1}</0>."
-msgstr ""
+msgstr "وجّه عنوان HTTPS إلى 127.0.0.1:{0}، مثلًا باستخدام <0>tailscale serve --bg {1}</0>."
 
 #: apps/mobile/app/_layout.tsx
 #: apps/mobile/app/routine.tsx
@@ -12432,7 +12432,7 @@ msgstr "نفس النموذج لكل بوت"
 
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
 msgid "Same network"
-msgstr ""
+msgstr "الشبكة نفسها"
 
 #: apps/web/src/pages/shell/host-computer-prompt.tsx
 msgid "Sandbox"
@@ -12624,15 +12624,15 @@ msgstr "قل نعم أو لا، أو أجب بجملة."
 
 #: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
 msgid "Scan or open {app} to send <0>{code}</0> to <1>{address}</1> within 10 minutes."
-msgstr ""
+msgstr "امسح الرمز أو افتح {app} لإرسال <0>{code}</0> إلى <1>{address}</1> خلال 10 دقائق."
 
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
 msgid "Scan with your phone on the same Wi-Fi. This code works once and expires in 5 minutes."
-msgstr ""
+msgstr "امسح الرمز بهاتفك وهو متصل بشبكة Wi-Fi نفسها. يعمل هذا الرمز مرة واحدة وتنتهي صلاحيته بعد 5 دقائق."
 
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
 msgid "Scan with your phone to connect over HTTPS. This code works once and expires in 5 minutes."
-msgstr ""
+msgstr "امسح الرمز بهاتفك للاتصال عبر HTTPS. يعمل هذا الرمز مرة واحدة وتنتهي صلاحيته بعد 5 دقائق."
 
 #: packages/i18n/src/app-icon.ts
 msgid "Scarf"
@@ -12728,11 +12728,11 @@ msgstr "البحث في integrations.sh"
 
 #: apps/web/src/pages/space/Mail.tsx
 msgid "Search mail"
-msgstr ""
+msgstr "البحث في البريد"
 
 #: apps/web/src/pages/space/Mail.tsx
 msgid "Search mail…"
-msgstr ""
+msgstr "البحث في البريد…"
 
 #: apps/web/src/components/models/FoundModelPicker.tsx
 #: apps/web/src/pages/model-settings/compatible-model-fields.tsx
@@ -12752,7 +12752,7 @@ msgstr "البحث في دليل MCP العام عن «{term}»"
 
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Search records"
-msgstr ""
+msgstr "البحث في السجلات"
 
 #: apps/web/src/pages/shell/sidebar/shell-sidebar.tsx
 msgid "Search runs"
@@ -12825,11 +12825,11 @@ msgstr "رمز الأمان"
 
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Select"
-msgstr ""
+msgstr "اختيار"
 
 #: apps/web/src/pages/space/Mail.tsx
 msgid "Select a conversation to read"
-msgstr ""
+msgstr "اختر محادثة لقراءتها"
 
 #: apps/mobile/components/calls/VoiceChatCard.tsx
 #: apps/mobile/components/thread/message-row.tsx
@@ -12908,7 +12908,7 @@ msgstr "إرسال التسجيل"
 
 #: apps/web/src/pages/space/mail/MailViewers.tsx
 msgid "Send reply"
-msgstr ""
+msgstr "إرسال الرد"
 
 #: apps/mobile/app/sign-in.tsx
 #: apps/web/src/pages/auth/Auth.tsx
@@ -13008,12 +13008,12 @@ msgstr "تعيين"
 #: apps/mobile/app/(settings)/mcp-server.tsx
 #: apps/web/src/pages/integrations/McpServerForm.tsx
 msgid "Set on {accountOfName}."
-msgstr ""
+msgstr "يُضبط في {accountOfName}."
 
 #: apps/mobile/app/(settings)/mcp-server.tsx
 #: apps/web/src/pages/integrations/McpServerForm.tsx
 msgid "Set on its server."
-msgstr ""
+msgstr "يُضبط في خادمه."
 
 #: apps/web/src/pages/auth/Auth.tsx
 msgid "Set up Rakazo"
@@ -13252,11 +13252,11 @@ msgstr "إظهار المحدد"
 
 #: apps/web/src/pages/space/Mail.tsx
 msgid "Show sidebar"
-msgstr ""
+msgstr "إظهار الشريط الجانبي"
 
 #: apps/web/src/pages/space/Mail.tsx
 msgid "Show sidebar ([)"
-msgstr ""
+msgstr "إظهار الشريط الجانبي ([)"
 
 #: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
 msgid "Show tool activity"
@@ -13280,7 +13280,7 @@ msgstr "إظهار مفتاح Webhook"
 #: apps/mobile/app/(settings)/account.tsx
 #: apps/web/src/components/billing/PlanUsage.tsx
 msgid "Showing last reading"
-msgstr ""
+msgstr "عرض آخر قراءة"
 
 #: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
 msgid "Sidebar density"
@@ -13713,7 +13713,7 @@ msgstr "حد الإنفاق"
 
 #: apps/web/src/pages/space/Mail.tsx
 msgid "Split view"
-msgstr ""
+msgstr "عرض مقسّم"
 
 #: packages/i18n/src/app-icon.ts
 msgid "Sprout"
@@ -13814,7 +13814,7 @@ msgstr "جارٍ البدء…"
 
 #: apps/web/src/pages/space/Calendar.tsx
 msgid "Starts"
-msgstr ""
+msgstr "البدء"
 
 #: apps/mobile/components/vault/vault-item-editor.tsx
 #: apps/web/src/components/vault/VaultItemEditor.tsx
@@ -13890,7 +13890,7 @@ msgstr "بث الردود مباشرة"
 #: apps/mobile/app/(settings)/labs.tsx
 #: apps/web/src/pages/settings/LabsSettingsPanel.tsx
 msgid "Structured tables, boards, and lists your bots can keep up to date"
-msgstr ""
+msgstr "جداول ولوحات وقوائم منظّمة تستطيع بوتاتك تحديثها باستمرار"
 
 #: apps/mobile/components/thread/special-message-card.tsx
 #: packages/i18n/src/identity-display.ts
@@ -14151,7 +14151,7 @@ msgstr "هذا العنوان غير متاح"
 
 #: apps/mobile/app/pair.tsx
 msgid "That doesn’t look like a Rakazo pairing link."
-msgstr ""
+msgstr "لا يبدو هذا رابط اقتران لـ Rakazo."
 
 #: apps/mobile/lib/api/endpoint.ts
 msgid "That doesn’t look like a URL"
@@ -14163,7 +14163,7 @@ msgstr "هذا ليس ملف تصدير بوت من Rakazo."
 
 #: apps/mobile/lib/bots/grok-bot-import.ts
 msgid "That isn't a Grok Bot export. Choose the .zip or paste the Bot's whole reply."
-msgstr ""
+msgstr "هذا الملف ليس تصديرًا من Grok Bot. اختر ملف .zip أو الصق رد البوت كاملًا."
 
 #: apps/web/src/lib/bots/agent-import-errors.ts
 msgid "That isn't a Grok Bot export. Paste the Bot's whole reply."
@@ -14648,11 +14648,11 @@ msgstr "ربما لم تتم مشاركة هذه الصفحة مع حسابك، 
 
 #: apps/mobile/lib/auth/phone-pairing.ts
 msgid "This pairing code is invalid or has expired."
-msgstr ""
+msgstr "رمز الاقتران غير صالح أو انتهت صلاحيته."
 
 #: apps/mobile/app/pair.tsx
 msgid "This pairing code is invalid. Create a new one on your computer."
-msgstr ""
+msgstr "رمز الاقتران غير صالح. أنشئ رمزًا جديدًا على حاسوبك."
 
 #: packages/i18n/src/user-error.ts
 msgid "This password appeared in a data breach. Choose another."
@@ -14692,11 +14692,11 @@ msgstr "يؤدي هذا إلى إزالة الاتصال من كل المساح�
 
 #: apps/web/src/pages/space/Calendar.tsx
 msgid "This removes the entry from your calendar."
-msgstr ""
+msgstr "سيُزال هذا الإدخال من تقويمك."
 
 #: apps/web/src/pages/space/Mail.tsx
 msgid "This removes the label from all conversations without deleting any emails."
-msgstr ""
+msgstr "سيُزال التصنيف من جميع المحادثات دون حذف أي رسائل."
 
 #: apps/mobile/app/index.tsx
 msgid "This removes the space for everyone."
@@ -15186,7 +15186,7 @@ msgstr "إلغاء التثبيت"
 
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Unpin from sidebar"
-msgstr ""
+msgstr "إلغاء التثبيت في الشريط الجانبي"
 
 #: apps/mobile/components/thread/message-row.tsx
 #: apps/web/src/pages/shell/chat/message-hover-actions.tsx
@@ -15238,7 +15238,7 @@ msgstr "اجتماع بلا عنوان"
 
 #: apps/web/src/pages/space/mail/MailViewers.tsx
 msgid "Unverified"
-msgstr ""
+msgstr "غير متحقق منه"
 
 #: apps/mobile/components/computers/computer-keyboard-bar.tsx
 msgid "Up"
@@ -15259,7 +15259,7 @@ msgstr "محدَّث"
 
 #: apps/mobile/app/calendar/index.tsx
 msgid "Upcoming entries, daily routines, and meetings appear here."
-msgstr ""
+msgstr "تظهر هنا الإدخالات والروتينات اليومية والاجتماعات القادمة."
 
 #: apps/mobile/app/meeting-calendar.tsx
 #: apps/web/src/pages/shell/meetings/meeting-calendar.tsx
@@ -15597,7 +15597,7 @@ msgstr "الخزنة ممتلئة"
 #: apps/mobile/components/models/cli-connection-section.tsx
 #: apps/web/src/pages/model-settings/connection-controls.tsx
 msgid "Verify"
-msgstr ""
+msgstr "تحقّق"
 
 #: apps/mobile/components/integrations/add-custom-integration.tsx
 #: apps/web/src/pages/plugins/source-form.tsx
@@ -15921,7 +15921,7 @@ msgstr "سحب جميع الأذونات؟"
 #: apps/mobile/app/(settings)/agent-import.tsx
 #: apps/web/src/pages/shell/bots/bot-export-picker.tsx
 msgid "Without {names}"
-msgstr ""
+msgstr "بدون {names}"
 
 #: apps/mobile/components/inbox/inbox-rows.tsx
 #: apps/web/src/pages/shell/sidebar/sidebar-roster.tsx
@@ -15960,7 +15960,7 @@ msgstr "جارٍ العمل…"
 
 #: apps/mobile/app/pair.tsx
 msgid "Works while this phone is on the same Wi-Fi network as your computer."
-msgstr ""
+msgstr "يعمل ما دام هذا الهاتف متصلًا بشبكة Wi-Fi نفسها التي يتصل بها حاسوبك."
 
 #: apps/mobile/app/(settings)/bot-template.tsx
 #: apps/web/src/components/bot-templates/bot-templates-dialog.tsx
@@ -16118,7 +16118,7 @@ msgstr "لم تُحفظ تغييراتك. تحقق من اتصالك."
 
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
 msgid "Your computer joined a local network. Restart the local server to allow phones."
-msgstr ""
+msgstr "انضم حاسوبك إلى شبكة محلية. أعد تشغيل الخادم المحلي للسماح باتصال الهواتف."
 
 #: apps/mobile/app/computer.tsx
 #: apps/web/src/pages/shell/computers/use-computer-controls.tsx
