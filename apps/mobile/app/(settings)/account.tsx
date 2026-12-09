@@ -62,7 +62,11 @@ import { openStoreListing, useStoreUpdateAvailable } from "../../lib/platform/st
 import { useSave } from "../../lib/query/query";
 import { ACCOUNT_SETTINGS } from "../../lib/query/settings-target";
 import { useApprovalSettings } from "../../lib/settings/approval-settings";
-import { openFromSettings, useRestoreSpaces } from "../../lib/settings/back-to-settings";
+import {
+  isSettingsReturnPath,
+  openFromSettings,
+  useRestoreSpaces,
+} from "../../lib/settings/back-to-settings";
 import { createSettingsPageStyles } from "../../lib/settings/settings-page-styles";
 import { isSettingsLink, openFromSettingsSheet } from "../../lib/settings/settings-sheet";
 import { activeOrganization, useOrganizations } from "../../lib/spaces/organizations";
@@ -125,13 +129,7 @@ export default function Account() {
       disabled={signingOut}
       leading={icon(glyph)}
       onPress={() => {
-        if (
-          href === "/artifacts" ||
-          href === "/board" ||
-          href === "/mail" ||
-          href === "/calendar" ||
-          href === "/collections"
-        ) {
+        if (isSettingsReturnPath(href)) {
           openFromSettings(router, { pathname: href }, "/account");
         } else if (typeof href === "string" && isSettingsLink(href)) {
           router.push(href);

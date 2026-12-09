@@ -14,6 +14,15 @@ function getOwnValue(values: Record<string, unknown>, fieldId: string): unknown 
   return hasOwnValue(values, fieldId) ? values[fieldId] : undefined;
 }
 
+const RESERVED_RECORD_VALUE_KEYS = new Set(["startsAt", "endsAt", "allDay"]);
+
+/** Fields editable under `CollectionRecord.values` (excludes relations and top-level calendar columns). */
+export function editableRecordFields(fields: readonly CollectionField[]): CollectionField[] {
+  return fields.filter(
+    (field) => field.type !== "relation" && !RESERVED_RECORD_VALUE_KEYS.has(field.id),
+  );
+}
+
 function isFreeformMultiSelect(field: CollectionField): boolean {
   return field.type === "multi_select" && (!field.options || field.options.length === 0);
 }
@@ -23,25 +32,24 @@ export function createRecordDraft(
   fields: readonly CollectionField[],
   initial?: Record<string, unknown> | null,
 ): RecordDraft {
-  const values: Record<string, unknown> = {};
+  const entries: Array<[string, unknown]> = [];
   if (initial) {
-    for (const field of fields) {
-      if (field.type === "relation") continue;
+    for (const field of editableRecordFields(fields)) {
       if (!Object.hasOwn(initial, field.id)) continue;
       const raw = initial[field.id];
       if (raw === undefined) continue;
       if (field.type === "number" && raw !== null) {
-        values[field.id] = String(raw);
+        entries.push([field.id, String(raw)]);
       } else if (field.type === "date" && typeof raw === "string") {
-        values[field.id] = raw.slice(0, 10);
+        entries.push([field.id, raw.slice(0, 10)]);
       } else if (isFreeformMultiSelect(field) && Array.isArray(raw)) {
-        values[field.id] = raw.map(String).join(", ");
+        entries.push([field.id, raw.map(String).join(", ")]);
       } else {
-        values[field.id] = raw;
+        entries.push([field.id, raw]);
       }
     }
   }
-  return { values, dirty: new Set<string>() };
+  return { values: Object.fromEntries(entries), dirty: new Set<string>() };
 }
 
 /** Updates one field in the draft and marks it dirty for partial submission on edit. */
@@ -85,7 +93,10 @@ function parseNumberDraft(raw: unknown): { ok: true; value: number | null } | { 
   if (raw === undefined || raw === null) return { ok: true, value: null };
   const text = String(raw).trim();
   if (text === "") return { ok: true, value: null };
-  const parsed = Number(text);
+  // Allow a single decimal comma from locale decimal keyboards when no dot is present.
+  const normalized =
+    !text.includes(".") && text.split(",").length === 2 ? text.replace(",", ".") : text;
+  const parsed = Number(normalized);
   if (!Number.isFinite(parsed)) return { ok: false };
   return { ok: true, value: parsed };
 }
@@ -95,8 +106,7 @@ export function isRecordDraftValid(
   fields: readonly CollectionField[],
   draft: RecordDraft,
 ): boolean {
-  for (const field of fields) {
-    if (field.type === "relation") continue;
+  for (const field of editableRecordFields(fields)) {
     const raw = getOwnValue(draft.values, field.id);
     if (field.required && isEmptyFieldValue(field, raw)) return false;
     if (field.type === "number" && !parseNumberDraft(raw).ok) return false;
@@ -116,22 +126,21 @@ export function buildRecordSubmitValues(
   draft: RecordDraft,
   isEdit: boolean,
 ): Record<string, unknown> {
-  const payload: Record<string, unknown> = {};
-  for (const field of fields) {
-    if (field.type === "relation") continue;
+  const entries: Array<[string, unknown]> = [];
+  for (const field of editableRecordFields(fields)) {
     if (isEdit && !draft.dirty.has(field.id)) continue;
     if (!isEdit && !hasOwnValue(draft.values, field.id)) continue;
     const raw = getOwnValue(draft.values, field.id);
     if (field.type === "number") {
       const parsed = parseNumberDraft(raw);
-      if (parsed.ok) payload[field.id] = parsed.value;
+      if (parsed.ok) entries.push([field.id, parsed.value]);
     } else if (field.type === "date") {
-      payload[field.id] = typeof raw === "string" ? raw.trim() : "";
+      entries.push([field.id, typeof raw === "string" ? raw.trim() : ""]);
     } else if (isFreeformMultiSelect(field)) {
-      payload[field.id] = parseFreeformList(raw);
+      entries.push([field.id, parseFreeformList(raw)]);
     } else {
-      payload[field.id] = raw;
+      entries.push([field.id, raw]);
     }
   }
-  return payload;
+  return Object.fromEntries(entries);
 }

@@ -22,6 +22,7 @@ import { rpcQuery, useSave } from "../query/query";
 import {
   buildRecordSubmitValues,
   createRecordDraft,
+  editableRecordFields,
   isRecordDraftValid,
   toggleMultiSelectOption,
   updateRecordDraft,
@@ -125,7 +126,7 @@ export function RecordSheet({
   onChanged: () => void;
 }) {
   const { t } = useLingui();
-  const editableFields = collection.fields.filter((field) => field.type !== "relation");
+  const editableFields = editableRecordFields(collection.fields);
   const primaryField = editableFields.find((field) => field.primary);
   const optionMultiSelectFields = editableFields.filter(
     (field) => field.type === "multi_select" && field.options && field.options.length > 0,

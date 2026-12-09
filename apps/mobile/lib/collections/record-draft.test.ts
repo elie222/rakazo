@@ -92,4 +92,22 @@ describe("record draft", () => {
       labels: ["one"],
     });
   });
+
+  it("supports decimal commas, prototype field IDs, and excludes reserved calendar column fields", () => {
+    const specialFields: CollectionField[] = [
+      { id: "__proto__", name: "Proto", type: "text" },
+      { id: "price", name: "Price", type: "number" },
+      { id: "startsAt", name: "Starts", type: "date" },
+    ];
+    let draft = createRecordDraft(specialFields);
+    draft = updateRecordDraft(draft, "__proto__", "safe");
+    draft = updateRecordDraft(draft, "price", "1,5");
+    draft = updateRecordDraft(draft, "startsAt", "2026-06-01");
+    expect(isRecordDraftValid(specialFields, draft)).toBe(true);
+    const payload = buildRecordSubmitValues(specialFields, draft, true);
+    expect(Object.hasOwn(payload, "__proto__")).toBe(true);
+    expect(Object.getOwnPropertyDescriptor(payload, "__proto__")?.value).toBe("safe");
+    expect(payload.price).toBe(1.5);
+    expect(Object.hasOwn(payload, "startsAt")).toBe(false);
+  });
 });
