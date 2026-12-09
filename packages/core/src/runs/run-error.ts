@@ -303,7 +303,12 @@ const MODEL_UNAVAILABLE =
 const PROVIDER_CONTEXT_OVERFLOW =
   /context[_ -](?:length|size|window)|maximum context|exceeds the model context|prompt is too long|too many (?:tokens|images)|request too large/i;
 
+const EXPLICIT_SIZE_REFUSAL =
+  /^(?:context_(?:length|size|window)_(?:exceeded|overflow)|exceed_context_size_error|(?:input|prompt)_too_long|request_too_large|too_many_images)$/i;
 const STATUSLESS_CONTEXT_REFUSAL = /^(?:the )?prompt is too long\b/i;
+const PROVIDER_RATE_LIMIT =
+  /rate[_ -]limit|too many requests|tokens? per (?:minute|second)|resource[_ ]?exhausted|request limit reached/i;
+const PROVIDER_QUOTA_SIGNAL = /\b(?:quota|credits?|billing)\b|insufficient[_ ](?:quota|balance)/i;
 
 const PROVIDER_LIMIT_SUMMARIES = {
   request:
@@ -532,10 +537,7 @@ export function normalizeRunError(
     );
   } else if (
     quotaResetAt === undefined &&
-    (status === 429 ||
-      /rate[_ -]limit|too many requests|resource[_ ]?exhausted|request limit reached/i.test(
-        signals,
-      )) &&
+    (status === 429 || PROVIDER_RATE_LIMIT.test(signals)) &&
     // OpenAI's per-minute limits link to billing as a way to raise them.
     (!financialQuota || /\b(?:rpm|tpm)\b/i.test(signals))
   ) {
@@ -748,14 +750,23 @@ function providerRequestLimit({
   const diagnostics = [payload, upstream, asRecord(upstream.error)];
   if (diagnostics.some(({ param }) => isOutputLimitParam(param))) return "output";
 
-  const codes = diagnostics.flatMap(({ code, type }) => [code, type]);
-  const signals =
-    status === undefined
-      ? codes
-      : [message, raw, ...codes, ...diagnostics.map((item) => item.message)];
-  if (status === undefined && STATUSLESS_CONTEXT_REFUSAL.test(message)) return "context";
-  if (signals.some((value) => typeof value === "string" && PROVIDER_CONTEXT_OVERFLOW.test(value)))
-    return "context";
+  const codes = diagnostics
+    .flatMap(({ code, type }) => [code, type])
+    .filter((value): value is string => typeof value === "string");
+  if (codes.some((value) => EXPLICIT_SIZE_REFUSAL.test(value))) return "context";
+
+  const messages = [message, raw, ...diagnostics.map((item) => item.message)].filter(
+    (value): value is string => typeof value === "string",
+  );
+  if (
+    messages.some((value) => MALFORMED_TOOL_CALL_ARGUMENTS.test(value)) ||
+    [...codes, ...messages].some(
+      (value) => PROVIDER_RATE_LIMIT.test(value) || PROVIDER_QUOTA_SIGNAL.test(value),
+    )
+  )
+    return undefined;
+  const pattern = status === undefined ? STATUSLESS_CONTEXT_REFUSAL : PROVIDER_CONTEXT_OVERFLOW;
+  if (messages.some((value) => pattern.test(value))) return "context";
 }
 
 function readProviderError(trimmed: string) {

@@ -1084,6 +1084,14 @@ describe("the one action that fixes a failed run", () => {
     });
   });
 
+  it("treats too many tokens per minute as a rate limit on HTTP 400", () => {
+    expect(
+      normalizeRunError(
+        '400: {"error":{"code":"rate_limit_exceeded","message":"Too many tokens per minute"}}',
+      ),
+    ).toMatchObject({ kind: "rate", status: 400 });
+  });
+
   it("gives a context refusal precedence over generic token quota wording", () => {
     const providerMessage = "This request exceeds the token quota.";
     const details = `422: ${JSON.stringify({

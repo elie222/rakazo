@@ -272,6 +272,16 @@ describe("runFailureError", () => {
     expect(normalizeRunError(displayed!).summary).toBe(MODEL_CONTEXT_TOO_SMALL_ERROR);
   });
 
+  it("clamps a long quota diagnostic with an invalid reset timestamp", () => {
+    const error = `429: ${JSON.stringify({
+      message: "Rate limit reached.",
+      metadata: { "retry-after": "8640000000001", detail: "x".repeat(400) },
+    })}`;
+    const displayed = runFailureError({ type: "run.failed", payload: { error } });
+    expect(displayed).toHaveLength(301);
+    expect(normalizeRunError(displayed!).resetAt).toBeUndefined();
+  });
+
   it("clamps each model's diagnostic so an exhausted backup chain stays readable", () => {
     const error = modelFallbackFailure("Request timed out.", [
       {
