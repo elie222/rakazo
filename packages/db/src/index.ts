@@ -7,6 +7,7 @@ export * from "./account/chat-preferences.js";
 export * from "./account/product-email-sends.js";
 export * from "./account/security-events.js";
 export * from "./account/sessions.js";
+export * from "./account/texted-code-hold.js";
 export * from "./account/texted-codes.js";
 export * from "./artifacts/artifact-versions.js";
 export * from "./artifacts/board.js";
