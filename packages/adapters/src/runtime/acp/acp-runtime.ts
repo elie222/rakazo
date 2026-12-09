@@ -184,7 +184,15 @@ async function runAcpTurn(
   const oneShot =
     request.tools.length === 0 ||
     (request.usageOperationKind !== "answer" && request.usageOperationKind !== "subagent");
-  const key = sessionKey(descriptor.id, request.botId, request.threadId);
+  const chatKey = sessionKey(descriptor.id, request.botId, request.threadId);
+  // A routine beside the chat reads only its recent messages, so it neither needs nor grows the
+  // chat's session. It keeps one of its own for its run only while it waits for approval.
+  const besideChat = request.recentRoutineHistory === true;
+  let routineSession: AgentSession | undefined;
+  let waitsForApproval = () => false;
+  const key = besideChat
+    ? sessionKey(descriptor.id, request.botId, `${request.threadId}:${request.runId}`)
+    : chatKey;
   const cwd = join(
     agentFolder(),
     createHash("sha256").update(`${descriptor.id}\0${request.botId}`).digest("hex").slice(0, 24),
@@ -231,6 +239,7 @@ async function runAcpTurn(
   const seesImages = agentCliModelSeesImages(descriptor, request.model.id);
   try {
     const host = toolHost(request, context, signal, push, cancelTurn, toolBudget);
+    waitsForApproval = () => host.pausePending;
     const agentTools = toAgentTools(
       request.tools.filter(
         (tool) => !(seesImages ? MODE_SWITCH_TOOLS : SCREEN_TOOLS).has(tool.name),
@@ -510,7 +519,14 @@ async function runAcpTurn(
       usedAt: Date.now(),
     };
     const takesImages = Boolean((capabilities.promptCapabilities as Update | undefined)?.image);
-    const turn = turnText(request, current, fresh, includeOwnReplies, seesImages && takesImages);
+    // A routine resumed after approval has not seen what the bot replied in the chat meanwhile.
+    const turn = turnText(
+      request,
+      current,
+      fresh,
+      includeOwnReplies || besideChat,
+      seesImages && takesImages,
+    );
     if (turn.leftOut) {
       getLogger().warn("The agent CLI does not take images; the message's images were left out", {
         agent: descriptor.id,
@@ -518,7 +534,8 @@ async function runAcpTurn(
       });
     }
     current.usedAt = Date.now();
-    if (ownsChatSession) {
+    if (besideChat) routineSession = current;
+    else if (ownsChatSession) {
       keepSession(key, current);
       cachedSession = true;
     }
@@ -576,7 +593,15 @@ async function runAcpTurn(
     // A call the CLI was cancelled during still settles its result, which may carry the reply.
     await toolsDone;
     // The same endings as a turn in the runtime this one wraps.
-    const ending = toolBudget.exceeded
+    // As there, a turn that refused calls past its limit and still gave no answer ends with the
+    // limit message.
+    const budgetStopped =
+      toolBudget.exceeded ||
+      ((toolBudget.refused ?? 0) > 0 &&
+        !host.pausePending &&
+        !terminatedReply &&
+        !replyText.trim());
+    const ending = budgetStopped
       ? toolCallBudgetExceededMessage(toolBudget.limit)
       : !host.pausePending && terminatedReply
         ? terminatedReply
@@ -630,11 +655,23 @@ async function runAcpTurn(
     }
     throw error;
   } finally {
+    if (besideChat) {
+      if (routineSession && waitsForApproval()) {
+        keepSession(key, routineSession);
+        cachedSession = true;
+      } else {
+        forgetSession(key);
+        droppedSession = true;
+      }
+    }
     releaseToolCallBudget(request.runId, false);
     // A turn that ended before sending its message leaves the note for the next one.
     if (includeOwnReplies && !sentPrompt) noteReplyElsewhere(key);
     // A turn beside the chat's own wrote a reply its session never saw; the next turn sends it.
-    if (!ownsChatSession && !oneShot && replied) noteReplyElsewhere(key);
+    // A routine may have written to the chat, an approval card say, even when it never replied.
+    if ((besideChat && sentPrompt) || (replied && !ownsChatSession && !oneShot)) {
+      noteReplyElsewhere(chatKey);
+    }
     if (connection) {
       // Give a cancelled turn a moment to settle so the CLI saves the session cleanly.
       if (inFlight && sessionId) {

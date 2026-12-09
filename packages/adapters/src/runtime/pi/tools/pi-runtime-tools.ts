@@ -52,13 +52,26 @@ import { COMPUTER_MODE_TOOLS } from "./pi-runtime-computer-mode.js";
 import { parametersFor, prepareFleetArguments } from "./pi-runtime-tool-parameters.js";
 import { boundAgentToolResult, serializeToolResult } from "./pi-runtime-tool-result.js";
 import { useToolAgentTool } from "./pi-runtime-use-tool.js";
+import {
+  TOOL_CALL_BUDGET_SKIPPED,
+  toolCallBudgetRefusal,
+  toolCallBudgetWarning,
+} from "./tool-call-budget.prompt.js";
 
 export interface ToolCallBudget {
   count: number;
   exceeded: boolean;
   limit: number;
   inFlight: number;
+  /** Calls refused past the limit while the model still has its reply to give. */
+  refused?: number;
+  /** The model response that made the first refused call. */
+  refusedInResponse?: number;
 }
+/** Calls left in the budget when results start telling the model to wrap up. */
+const TOOL_CALL_BUDGET_WARNING_AT = 3;
+/** Refused calls allowed within that one response before the turn stops anyway. */
+const TOOL_CALL_BUDGET_MAX_REFUSALS = 5;
 // Optional fuse kept in memory across a pause; a turn resumed elsewhere starts from its saved count.
 const toolCallBudgetsByRun = new Map<string, ToolCallBudget>();
 
@@ -537,10 +550,10 @@ function toAgentTool(
               details: { skipped: true },
             };
           if (!beginToolCall(host)) {
-            return {
-              content: [{ type: "text", text: "Skipped: tool-call limit reached." }],
-              details: { skipped: true },
-            };
+            const text = host.toolCallBudget.exceeded
+              ? TOOL_CALL_BUDGET_SKIPPED
+              : toolCallBudgetRefusal(host.toolCallBudget.limit);
+            return { content: [{ type: "text", text }], details: { skipped: true } };
           }
           host.queue.push({
             type: "tool",
@@ -731,8 +744,20 @@ function toAgentTool(
                 details: { error: "no executor" },
               };
             })();
-            if (keepToolResultWhole(tool.name, args)) return result as AgentToolResult<unknown>;
-            return boundAgentToolResult(result as AgentToolResult<unknown>);
+            const finished = keepToolResultWhole(tool.name, args)
+              ? (result as AgentToolResult<unknown>)
+              : boundAgentToolResult(result as AgentToolResult<unknown>);
+            // Counted when the call finishes, so parallel siblings have taken their slots.
+            const budgetWarning = host.steersBudgetWarning
+              ? undefined
+              : toolCallBudgetWarningFor(host.toolCallBudget);
+            // A turn-ending or pausing result is shown to the user as is.
+            return budgetWarning && !host.pausePending && !isTerminatingReplyResult(finished)
+              ? {
+                  ...finished,
+                  content: [...finished.content, { type: "text", text: budgetWarning }],
+                }
+              : finished;
           } catch (error) {
             failure = error;
             throw error;
@@ -871,6 +896,8 @@ export interface ToolHost {
   foundConnectorTools?: Map<string, string>;
   /** The latest message_user call, which the next one waits for. */
   messageOrder?: Promise<void>;
+  /** The runtime warns the model of a nearly spent budget itself, outside tool results. */
+  steersBudgetWarning?: boolean;
 }
 
 export const WRAP_UP_STOPPED_NOTE = "I stopped here because this task used all its tool calls.";
@@ -954,13 +981,18 @@ export function toolCallBudgetFor(runId: string, savedCount = 0): ToolCallBudget
     existing.inFlight = 0;
     existing.limit = maxToolCallsPerTurn();
     existing.count = Math.max(existing.count, savedCount);
+    // Response numbers restart with each run, so a resumed turn past its limit gets no new window.
+    if (existing.limit > 0 && existing.count > existing.limit)
+      existing.refused = TOOL_CALL_BUDGET_MAX_REFUSALS;
     return existing;
   }
+  const limit = maxToolCallsPerTurn();
   const budget: ToolCallBudget = {
     count: savedCount,
     exceeded: false,
-    limit: maxToolCallsPerTurn(),
+    limit,
     inFlight: 0,
+    ...(limit > 0 && savedCount > limit ? { refused: TOOL_CALL_BUDGET_MAX_REFUSALS } : {}),
   };
   if (budget.limit > 0) toolCallBudgetsByRun.set(runId, budget);
   return budget;
@@ -991,6 +1023,14 @@ function beginToolCall(host: ToolHost): boolean {
     budget.inFlight += 1;
     return true;
   }
+  // The response that ran past the limit gets its calls refused with a request to answer,
+  // rather than losing the turn's work. A further response that still calls tools stops it.
+  const response = host.modelResponses ?? 0;
+  budget.refusedInResponse ??= response;
+  budget.refused = (budget.refused ?? 0) + 1;
+  if (response === budget.refusedInResponse && budget.refused <= TOOL_CALL_BUDGET_MAX_REFUSALS) {
+    return false;
+  }
   if (!budget.exceeded) {
     budget.exceeded = true;
     host.queue.push({
@@ -1000,6 +1040,12 @@ function beginToolCall(host: ToolHost): boolean {
   }
   maybeAbortToolCallBudget(host);
   return false;
+}
+
+export function toolCallBudgetWarningFor(budget: ToolCallBudget): string | undefined {
+  const remaining = budget.limit - budget.count;
+  if (budget.limit <= 0 || remaining >= TOOL_CALL_BUDGET_WARNING_AT) return undefined;
+  return toolCallBudgetWarning(remaining, budget.limit);
 }
 
 function endToolCall(host: ToolHost) {

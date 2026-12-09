@@ -101,7 +101,7 @@
   "apps/mobile/lib/thread/thread-read.ts": 1,
   "apps/mobile/lib/thread/thread-voice.ts": 2,
   "apps/mobile/lib/voice/bot-voices.ts": 1,
-  "apps/mobile/lib/voice/device-voice.ts": 2,
+  "apps/mobile/lib/voice/device-voice.ts": 1,
   "apps/mobile/lib/voice/voice.ts": 4,
   "apps/web/src/App.tsx": 1,
   "apps/web/src/components/account/PasskeyOffer.tsx": 1,
