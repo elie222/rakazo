@@ -1764,6 +1764,52 @@ describe("Pi runtime ordered model fallback", () => {
     expect(countContextImages(context)).toBe(2);
   });
 
+  it("rechecks a backup after the primary has read a batch the backup could not fit", async () => {
+    const input = request([
+      { provider: backupA.provider, id: backupA.id, apiKey: "fake-key", maxImagesPerPrompt: 1 },
+    ]);
+    const screenshot = { type: "image", data: "iVBORw0KGgo=", mimeType: "image/png" } as const;
+    input.executeTool = vi
+      .fn()
+      .mockResolvedValueOnce(
+        internalAgentToolResult({
+          kind: "agent_tool_result",
+          content: [screenshot, screenshot],
+          details: {},
+        }),
+      )
+      .mockResolvedValue({ ok: true });
+    const toolCall = (id: string) =>
+      message(
+        primary,
+        [{ type: "toolCall", id, name: "write_effect", arguments: { value: id } }],
+        "toolUse",
+      );
+    providerState.stream
+      .mockImplementationOnce(() => stream(primary, toolCall("capture")))
+      .mockImplementationOnce(() =>
+        stream(primary, message(primary, [], "error", "503 Service unavailable")),
+      )
+      .mockImplementationOnce(() => stream(primary, toolCall("next")))
+      .mockImplementationOnce(() =>
+        stream(primary, message(primary, [], "error", "413 Request too large")),
+      )
+      .mockImplementation((target) =>
+        stream(target, message(target, [{ type: "text", text: "Ready" }], "stop")),
+      );
+
+    await expect(run(input)).resolves.toContainEqual(
+      expect.objectContaining({ type: "done", text: "Ready" }),
+    );
+    expect(providerState.stream.mock.calls.map(([target]) => target.id)).toEqual([
+      primary.id,
+      primary.id,
+      primary.id,
+      primary.id,
+      backupA.id,
+    ]);
+  });
+
   it("accepts a backup whose image limit fits once accumulated screenshots are pruned", async () => {
     const input = request([
       { provider: backupA.provider, id: backupA.id, apiKey: "backup-key", maxImagesPerPrompt: 2 },
@@ -1980,7 +2026,7 @@ describe("Pi runtime ordered model fallback", () => {
     providerState.models.set(`${primary.provider}/${primary.id}`, { ...primary, reasoning: true });
     providerState.models.set(`${backupA.provider}/${backupA.id}`, { ...backupA, reasoning: false });
     const input = request([
-      { provider: backupA.provider, id: backupA.id },
+      { provider: backupA.provider, id: backupA.id, thinkingLevel: "low" },
       { provider: backupB.provider, id: backupB.id },
     ]);
     input.resolveFallbackModel = async (provider, id) => {
@@ -2471,6 +2517,33 @@ describe("Pi runtime ordered model fallback", () => {
       ),
     ).toEqual([primary.provider, backupA.provider]);
     expect(providerState.stream.mock.calls[1]?.[2]).toMatchObject({ reasoning: undefined });
+  });
+
+  it("uses a non-reasoning backup with an inherited thinking default after a local overflow", async () => {
+    providerState.models.set(`${primary.provider}/${primary.id}`, {
+      ...primary,
+      contextWindow: 2_048,
+    });
+    const input = request([{ provider: backupA.provider, id: backupA.id }]);
+    input.contextStrategy = "retrieval";
+    input.prompt = "Keep this entire request. ".repeat(400);
+    input.resolveFallbackModel = async (provider, id) => ({
+      provider,
+      id,
+      apiKey: "fake-backup-key",
+      thinkingLevel: "low",
+    });
+    providerState.stream.mockImplementation((target) =>
+      stream(target, message(target, [{ type: "text", text: "Ready" }], "stop")),
+    );
+
+    await expect(run(input)).resolves.toContainEqual(
+      expect.objectContaining({ type: "done", text: "Ready" }),
+    );
+    expect(providerState.stream).toHaveBeenCalledOnce();
+    const [target, , options] = providerState.stream.mock.calls[0]!;
+    expect(target.id).toBe(backupA.id);
+    expect(options.reasoning).toBeUndefined();
   });
 
   it("runs a reasoning backup at its own effort, not the main model's", async () => {

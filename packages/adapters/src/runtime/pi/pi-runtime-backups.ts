@@ -85,12 +85,6 @@ function backupFit(
   ) {
     return { reason: "The backup model cannot use the images required by this request." };
   }
-  // The primary's thinking level does not count: a backup without reasoning runs with thinking off.
-  const requiresReasoning = Boolean(
-    candidate.config.thinkingLevel && candidate.config.thinkingLevel !== "off",
-  );
-  if (requiresReasoning && !candidate.model.reasoning)
-    return { reason: "The backup model does not support the requested thinking level." };
   const after = unreadText(context.messages);
   return before.every((result, index) => {
     const retained = after[index];
@@ -105,86 +99,105 @@ function backupFit(
     : "shortened";
 }
 
-export async function nextBackup(
-  state: FallbackStreamState,
-  current: RuntimeModelTarget,
-  context: TranscriptContext,
-  options: ModelsSimpleStreamOptions | undefined,
-  signal: AbortSignal,
-): Promise<RuntimeModelTarget | undefined> {
-  const { fallbackModels: choices = [], contextBudgetTokens } = state.request;
-  const deferred = new Map<string, RuntimeModelTarget>();
-  for (const choice of choices) {
-    if (signal.aborted) return undefined;
-    if (!choice) continue;
-    const key = modelTargetKey(choice);
-    if (state.attempted.has(key) || deferred.has(key)) continue;
-    state.attempted.add(key);
-    if (sameModelTarget(choice, current.config)) continue;
-    const skip = (reason: string) =>
-      state.backupOutcomes.set(key, {
-        provider: choice.provider,
-        modelId: choice.id,
-        status: "skipped",
-        reason,
-      });
-    try {
-      const config = state.request.resolveFallbackModel
-        ? await state.request.resolveFallbackModel(choice.provider, choice.id, choice.connectionId)
-        : (choice as AgentRunRequest["model"]);
-      if (signal.aborted) return undefined;
-      if (config.provider !== choice.provider || config.id !== choice.id) {
-        skip("The saved backup connection no longer matches this model.");
-        continue;
-      }
-      // Never borrow the primary or process-wide key for a backup. Production resolves
-      // each candidate lazily from the authenticated user's Space-scoped credential store.
-      if (!config.apiKey && !config.oauth && config.provider !== OPENAI_COMPATIBLE_PROVIDER_ID) {
-        skip("No credential is available for the backup model.");
-        continue;
-      }
-      const resolved = resolveRuntimeModel(config);
-      if (
-        !resolved.model ||
-        resolved.model.provider !== config.provider ||
-        resolved.model.id !== config.id
-      ) {
-        skip("The backup model is unavailable.");
-        continue;
-      }
-      const candidate: RuntimeModelTarget = {
-        config,
-        models: resolved.models,
-        model: modelForCompletion(resolved.model, config.maxTokens, contextBudgetTokens),
-        cardMaxTokens: cardOutputCeiling(resolved.model, resolved.hasCardCeiling),
-        apiKey: resolved.apiKey,
-        credentials: resolved.credentials,
-      };
-      const fit = backupFit(candidate, context, options, state);
-      if (typeof fit === "object") {
-        skip(fit.reason);
-        continue;
-      }
-      if (fit === "whole") return candidate;
-      // Prefer complete evidence, but keep this backup available if the others fail.
-      deferred.set(key, candidate);
-      state.attempted.delete(key);
-    } catch (error) {
-      // Never log the message: credential diagnostics can quote the key.
-      const failure = (error ?? {}) as { name?: unknown; code?: unknown; status?: unknown };
-      getLogger().warn("model.backup.unavailable", {
-        runId: state.request.runId,
-        provider: choice.provider,
-        model: choice.id,
-        "error.type": typeof failure.name === "string" ? failure.name : typeof error,
-        ...(typeof failure.code === "string" ? { "error.code": failure.code } : {}),
-        ...(typeof failure.status === "number" ? { "error.status": failure.status } : {}),
-      });
-      skip("The backup connection or request could not be prepared.");
-    }
+export function createBackupSelector(state: FallbackStreamState, signal: AbortSignal) {
+  // A later model call can shed evidence the previous call needed before it could continue.
+  const contextSkips = new Set<string>();
+  for (const [key, outcome] of state.backupOutcomes) {
+    if (outcome.status === "skipped" && !state.attempted.has(key)) state.backupOutcomes.delete(key);
   }
-  const first = deferred.entries().next().value;
-  if (!first || signal.aborted) return undefined;
-  state.attempted.add(first[0]);
-  return first[1];
+  const { fallbackModels: choices = [], contextBudgetTokens } = state.request;
+  return async (
+    current: RuntimeModelTarget,
+    context: TranscriptContext,
+    options: ModelsSimpleStreamOptions | undefined,
+  ): Promise<RuntimeModelTarget | undefined> => {
+    const deferred = new Map<string, RuntimeModelTarget>();
+    for (const choice of choices) {
+      if (signal.aborted) return undefined;
+      if (!choice) continue;
+      const key = modelTargetKey(choice);
+      if (state.attempted.has(key) || contextSkips.has(key) || deferred.has(key)) continue;
+      if (sameModelTarget(choice, current.config)) {
+        state.attempted.add(key);
+        continue;
+      }
+      const skip = (reason: string, scope: "run" | "call" = "run") => {
+        (scope === "call" ? contextSkips : state.attempted).add(key);
+        state.backupOutcomes.set(key, {
+          provider: choice.provider,
+          modelId: choice.id,
+          status: "skipped",
+          reason,
+        });
+      };
+      try {
+        const config = state.request.resolveFallbackModel
+          ? await state.request.resolveFallbackModel(
+              choice.provider,
+              choice.id,
+              choice.connectionId,
+            )
+          : (choice as AgentRunRequest["model"]);
+        if (signal.aborted) return undefined;
+        if (config.provider !== choice.provider || config.id !== choice.id) {
+          skip("The saved backup connection no longer matches this model.");
+          continue;
+        }
+        // Never borrow the primary or process-wide key for a backup. Production resolves
+        // each candidate lazily from the authenticated user's Space-scoped credential store.
+        if (!config.apiKey && !config.oauth && config.provider !== OPENAI_COMPATIBLE_PROVIDER_ID) {
+          skip("No credential is available for the backup model.");
+          continue;
+        }
+        const resolved = resolveRuntimeModel(config);
+        if (
+          !resolved.model ||
+          resolved.model.provider !== config.provider ||
+          resolved.model.id !== config.id
+        ) {
+          skip("The backup model is unavailable.");
+          continue;
+        }
+        const candidate: RuntimeModelTarget = {
+          config,
+          models: resolved.models,
+          model: modelForCompletion(resolved.model, config.maxTokens, contextBudgetTokens),
+          cardMaxTokens: cardOutputCeiling(resolved.model, resolved.hasCardCeiling),
+          apiKey: resolved.apiKey,
+          credentials: resolved.credentials,
+        };
+        if (choice.thinkingLevel && choice.thinkingLevel !== "off" && !candidate.model.reasoning) {
+          skip("The backup model does not support the requested thinking level.");
+          continue;
+        }
+        const fit = backupFit(candidate, context, options, state);
+        if (typeof fit === "object") {
+          skip(fit.reason, "call");
+          continue;
+        }
+        if (fit === "whole") {
+          state.attempted.add(key);
+          return candidate;
+        }
+        // Prefer complete evidence, but keep this backup available if the others fail.
+        deferred.set(key, candidate);
+      } catch (error) {
+        // Never log the message: credential diagnostics can quote the key.
+        const failure = (error ?? {}) as { name?: unknown; code?: unknown; status?: unknown };
+        getLogger().warn("model.backup.unavailable", {
+          runId: state.request.runId,
+          provider: choice.provider,
+          model: choice.id,
+          "error.type": typeof failure.name === "string" ? failure.name : typeof error,
+          ...(typeof failure.code === "string" ? { "error.code": failure.code } : {}),
+          ...(typeof failure.status === "number" ? { "error.status": failure.status } : {}),
+        });
+        skip("The backup connection or request could not be prepared.");
+      }
+    }
+    const first = deferred.entries().next().value;
+    if (!first || signal.aborted) return undefined;
+    state.attempted.add(first[0]);
+    return first[1];
+  };
 }

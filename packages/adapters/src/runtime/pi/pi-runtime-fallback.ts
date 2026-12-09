@@ -40,7 +40,7 @@ import {
   withoutThinkingFrom,
 } from "../thinking-signatures.js";
 import { estimatePiImageTokens } from "./pi-image-context.js";
-import { nextBackup } from "./pi-runtime-backups.js";
+import { createBackupSelector } from "./pi-runtime-backups.js";
 import { assistantText, messageHasToolCall, sanitizeProviderError } from "./pi-runtime-errors.js";
 import {
   effectiveOutputReserve,
@@ -299,9 +299,10 @@ export function fallbackAwareModelStream(
     finishWithThrownError(target, new Error("Model request was aborted"));
     return true;
   };
+  const nextBackup = createBackupSelector(state, signal);
   /** Moves the run to the next usable backup; false when none is left. */
   const switchToNext = async (current: RuntimeModelTarget): Promise<boolean> => {
-    const next = await nextBackup(state, current, requestContext(true), options, signal);
+    const next = await nextBackup(current, requestContext(true), options);
     if (!next || signalAborted()) return false;
     state.messagesBeforeSwitch = context.messages.length;
     await state.onSwitch(next);
