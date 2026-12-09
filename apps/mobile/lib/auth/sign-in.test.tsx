@@ -685,4 +685,15 @@ it("shows Forgot password? when email reset is disabled and explains why", async
   );
   expect(input("Email")).toBeNull();
   expect(button("Back to sign in")).toBeDefined();
+
+  // Switching to a provider-only server leaves forgot mode so its sign-in button is reachable.
+  vi.mocked(passwordResetCapabilities).mockResolvedValue({
+    passwordAuth: false,
+    passwordReset: false,
+    resetUrl: null,
+    sso: exampleSso,
+  });
+  server.base = "https://sso-only.invalid";
+  await act(async () => server.refocus());
+  expect(button("Continue with Example")).toBeDefined();
 });

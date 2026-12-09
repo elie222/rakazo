@@ -128,7 +128,9 @@ export default function SignIn() {
     setCode("");
     void passwordResetCapabilities()
       .then((capabilities) => {
-        if (active) dispatch({ type: "loaded", capabilities });
+        if (!active) return;
+        dispatch({ type: "loaded", capabilities });
+        if (!capabilities.passwordAuth) dispatch({ type: "switchMode", mode: "in" });
       })
       .catch(() => {
         if (active) dispatch({ type: "loadFailed" });
