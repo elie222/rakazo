@@ -126,7 +126,7 @@ sudo bash /opt/rakazo/setup-server.sh --close-signup
 
 ## 从源码运行
 
-需要 Node.js 24.x（至少 24.15.0）或 26 及以上版本、pnpm 12 和 Docker；不支持 Node.js 25.x。
+需要 Node.js 24.x（至少 24.24.0）或 26.15.0 及以上版本、pnpm 12 和 Docker；不支持 Node.js 25.x。
 从仓库根目录开始：
 
 ```bash
