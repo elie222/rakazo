@@ -69,18 +69,30 @@ export function MemorySettingsOverlay({
   onBusyChange?: (busy: boolean) => void;
 }) {
   const [openSpace, setOpenSpace] = useState<{ id: string; name: string } | null>(null);
+  const [providerBusy, setProviderBusy] = useState(false);
+  const [notesBusy, setNotesBusy] = useState(false);
+
+  useEffect(() => {
+    onBusyChange?.(providerBusy || notesBusy);
+    return () => onBusyChange?.(false);
+  }, [providerBusy, notesBusy, onBusyChange]);
+
   return (
     <div data-testid="memory-settings" className="flex min-h-0 flex-1 flex-col overflow-hidden">
       <div className="rk-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain px-6 pb-6 pt-6 sm:px-8 sm:pb-8">
         <div className={`space-y-8 ${SETTINGS_CONTENT_WIDTH}`}>
           {openSpace ? (
-            <SpaceSharedNotesPage space={openSpace} onBack={() => setOpenSpace(null)} />
+            <SpaceSharedNotesPage
+              space={openSpace}
+              onBack={() => setOpenSpace(null)}
+              onBusyChange={setNotesBusy}
+            />
           ) : (
             <SharedNotesSettings onOpenSpace={setOpenSpace} />
           )}
           {/* Keep the provider panel mounted while viewing shared memory so drafts and in-flight saves persist. */}
           <div className={openSpace ? "hidden" : undefined}>
-            <MemoryProviderSettings scope="account" onBusyChange={onBusyChange} />
+            <MemoryProviderSettings scope="account" onBusyChange={setProviderBusy} />
           </div>
         </div>
       </div>

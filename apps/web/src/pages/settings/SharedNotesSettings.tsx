@@ -7,7 +7,7 @@ import { Button, FormActions, SectionHeading, Skeleton, Textarea } from "@rakazo
 import { Tooltip, TooltipContent, TooltipTrigger } from "@rakazo/ui-web/components/ui/tooltip";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronRight, Download, Trash2 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useOwnSpaces } from "../../components/integrations/space-availability";
 import { Notice } from "../../components/Notice";
 import { SettingsPageHeader } from "../../components/settings/SettingsPageHeader";
@@ -25,6 +25,7 @@ function isConflict(error: unknown): boolean {
 }
 
 const PREVIEW_MAX_LENGTH = 160;
+const PREVIEW_SCAN_LIMIT = 4096;
 
 /** Turns an internal memory path like `MEMORY.md` into a plain user-facing title. */
 export function memoryDocumentLabel(
@@ -32,31 +33,25 @@ export function memoryDocumentLabel(
   labels: { main: string; archive: string },
   allPaths?: readonly string[],
 ): string {
-  const base =
-    path === "MEMORY.md"
+  const baseTitle = (value: string) =>
+    value === "MEMORY.md"
       ? labels.main
-      : path === "ARCHIVE.md"
+      : value === "ARCHIVE.md"
         ? labels.archive
-        : path.replace(/\.md$/i, "");
+        : value.replace(/\.md$/i, "");
+  const base = baseTitle(path);
   if (!allPaths) return base;
-  const collides = allPaths.some(
-    (other) =>
-      other !== path &&
-      (other === "MEMORY.md"
-        ? labels.main
-        : other === "ARCHIVE.md"
-          ? labels.archive
-          : other.replace(/\.md$/i, "")) === base,
-  );
+  const collides = allPaths.some((other) => other !== path && baseTitle(other) === base);
   return collides ? path : base;
 }
 
-/** One-line plain preview of a note, skipping leading markdown headings without splitting the whole file. */
+/** One-line plain preview of a note, skipping leading markdown headings within a bounded prefix. */
 function memoryPreviewLine(content: string): string | null {
+  const scanLimit = Math.min(content.length, PREVIEW_SCAN_LIMIT);
   let start = 0;
-  while (start < content.length) {
+  while (start < scanLimit) {
     const end = content.indexOf("\n", start);
-    const sliceEnd = end === -1 ? content.length : end;
+    const sliceEnd = end === -1 ? scanLimit : Math.min(end, scanLimit);
     const line = content.slice(start, Math.min(sliceEnd, start + PREVIEW_MAX_LENGTH + 64)).trim();
     if (line && !line.startsWith("#")) {
       return line.length > PREVIEW_MAX_LENGTH
@@ -67,6 +62,82 @@ function memoryPreviewLine(content: string): string | null {
     start = end + 1;
   }
   return null;
+}
+
+type MemoryListQueryOptions = ReturnType<
+  ReturnType<typeof useSpaceQueries>["memory"]["list"]["queryOptions"]
+>;
+
+/** Shared save, delete, download, and conflict-handling mutation for memory documents. */
+export function useMemoryDocumentActions({
+  list,
+  extraStaleKeys = [],
+  getDraft,
+  getExpectedRevision,
+  onSaved,
+  onConflict,
+}: {
+  list: MemoryListQueryOptions;
+  extraStaleKeys?: readonly (readonly unknown[])[];
+  getDraft: () => string;
+  getExpectedRevision: () => number | undefined;
+  onSaved: (saved: MemoryDocument | null, input: MemoryChange) => void;
+  onConflict: () => void;
+}) {
+  const { t } = useLingui();
+  const queryClient = useQueryClient();
+  const change = useSave({
+    save: async ({ kind, doc }: MemoryChange, rpc): Promise<MemoryDocument | null> => {
+      if (kind === "download") {
+        const latest = (await fetchFresh(queryClient, list)).find((entry) => entry.id === doc.id);
+        if (!latest) throw new Error("Document unavailable");
+        downloadArtifactBytes(
+          latest.path.split("/").at(-1) ?? latest.path,
+          "text/markdown",
+          new TextEncoder().encode(latest.content),
+        );
+        return null;
+      }
+      if (kind === "remove") {
+        await rpc.memory.remove({ documentId: doc.id });
+        await writeSaved(queryClient, list.queryKey, (current) =>
+          (current ?? []).filter((entry) => entry.id !== doc.id),
+        );
+        return null;
+      }
+      const updated = await rpc.memory.update({
+        documentId: doc.id,
+        content: getDraft(),
+        expectedRevision: getExpectedRevision(),
+      });
+      await writeSaved(queryClient, list.queryKey, (current) =>
+        (current ?? []).map((entry) => (entry.id === updated.id ? updated : entry)),
+      );
+      return updated;
+    },
+    stale: ({ kind }) => (kind === "download" ? [] : [list.queryKey, ...extraStaleKeys]),
+    onSaved,
+    onFailed: async (failure, { kind }) => {
+      if (kind !== "save" || !isConflict(failure)) return;
+      onConflict();
+      try {
+        await fetchFresh(queryClient, list);
+      } catch {
+        // Keep the draft and conflict state even if refreshing fails.
+      }
+    },
+  });
+
+  const actionError =
+    change.error && !(change.input?.kind === "save" && isConflict(change.error))
+      ? change.input?.kind === "remove"
+        ? t`Could not remove`
+        : change.input?.kind === "save"
+          ? t`Could not save`
+          : t`Could not load`
+      : null;
+
+  return { change, busy: change.pending, actionError };
 }
 
 /**
@@ -127,8 +198,14 @@ function SharedNotesSpaceRow({
   const listQuery = useQuery({ ...list, refetchOnMount: "always" });
   const docs = listQuery.data ?? NO_DOCS;
   const primary = docs.find((doc) => doc.path === "MEMORY.md") ?? docs[0];
-  const ordered = primary ? [primary, ...docs.filter((doc) => doc.id !== primary.id)] : docs;
-  const preview = ordered.map((doc) => memoryPreviewLine(doc.content)).find(Boolean) ?? null;
+  let preview: string | null = primary ? memoryPreviewLine(primary.content) : null;
+  if (!preview) {
+    for (const doc of docs) {
+      if (doc.id === primary?.id) continue;
+      preview = memoryPreviewLine(doc.content);
+      if (preview) break;
+    }
+  }
 
   return (
     <button
@@ -173,13 +250,15 @@ function SharedNotesSpaceRow({
 export function SpaceSharedNotesPage({
   space,
   onBack,
+  onBusyChange,
 }: {
   space: { id: string; name: string };
   onBack: () => void;
+  onBusyChange?: (busy: boolean) => void;
 }) {
   return (
     <SpaceRpcProvider spaceId={space.id}>
-      <SpaceSharedNotesPageContent space={space} onBack={onBack} />
+      <SpaceSharedNotesPageContent space={space} onBack={onBack} onBusyChange={onBusyChange} />
     </SpaceRpcProvider>
   );
 }
@@ -187,13 +266,14 @@ export function SpaceSharedNotesPage({
 function SpaceSharedNotesPageContent({
   space,
   onBack,
+  onBusyChange,
 }: {
   space: { id: string; name: string };
   onBack: () => void;
+  onBusyChange?: (busy: boolean) => void;
 }) {
   const { t } = useLingui();
   const queries = useSpaceQueries();
-  const queryClient = useQueryClient();
   const list = queries.memory.list.queryOptions({ input: { scope: "user" } });
   const listQuery = useQuery({ ...list, refetchOnMount: "always" });
   const docs = listQuery.data ?? NO_DOCS;
@@ -213,8 +293,13 @@ function SpaceSharedNotesPageContent({
     setSelectedId(docs[0].id);
   }
 
+  // Never fall back to another document when a selected document disappears mid-edit.
   const activeDoc =
-    docs.find((doc) => doc.id === selectedId) ?? (docs.length === 1 ? docs[0] : null);
+    selectedId !== null
+      ? (docs.find((doc) => doc.id === selectedId) ?? null)
+      : docs.length === 1
+        ? (docs[0] ?? null)
+        : null;
   const showingList = docs.length > 1 && !activeDoc;
 
   if (activeDoc && editedDocId !== activeDoc.id) {
@@ -237,36 +322,10 @@ function SpaceSharedNotesPageContent({
     setDraft(activeDoc.content);
   }
 
-  const change = useSave({
-    save: async ({ kind, doc }: MemoryChange, rpc) => {
-      if (kind === "download") {
-        const latest = (await fetchFresh(queryClient, list)).find((entry) => entry.id === doc.id);
-        if (!latest) throw new Error("Document unavailable");
-        downloadArtifactBytes(
-          latest.path.split("/").at(-1) ?? latest.path,
-          "text/markdown",
-          new TextEncoder().encode(latest.content),
-        );
-        return null;
-      }
-      if (kind === "remove") {
-        await rpc.memory.remove({ documentId: doc.id });
-        await writeSaved(queryClient, list.queryKey, (current) =>
-          (current ?? []).filter((entry) => entry.id !== doc.id),
-        );
-        return null;
-      }
-      const updated = await rpc.memory.update({
-        documentId: doc.id,
-        content: draft,
-        expectedRevision: loadedRevision,
-      });
-      await writeSaved(queryClient, list.queryKey, (current) =>
-        (current ?? []).map((entry) => (entry.id === updated.id ? updated : entry)),
-      );
-      return updated;
-    },
-    stale: ({ kind }) => (kind === "download" ? [] : [list.queryKey]),
+  const { change, busy, actionError } = useMemoryDocumentActions({
+    list,
+    getDraft: () => draft,
+    getExpectedRevision: () => loadedRevision,
     onSaved: (saved, { kind, doc }) => {
       if (kind === "save" && saved && editedDocId === saved.id) {
         setLoadedRevision(saved.revision);
@@ -279,26 +338,14 @@ function SpaceSharedNotesPageContent({
         setConfirmingDelete(false);
       }
     },
-    onFailed: async (failure, { kind }) => {
-      if (kind !== "save" || !isConflict(failure)) return;
-      setConflicted(true);
-      try {
-        await fetchFresh(queryClient, list);
-      } catch {
-        // Keep the draft and conflict state even if refreshing fails.
-      }
-    },
+    onConflict: () => setConflicted(true),
   });
 
-  const busy = change.pending;
-  const actionError =
-    change.error && !(change.input?.kind === "save" && isConflict(change.error))
-      ? change.input?.kind === "remove"
-        ? t`Could not remove`
-        : change.input?.kind === "save"
-          ? t`Could not save`
-          : t`Could not load`
-      : null;
+  useEffect(() => {
+    onBusyChange?.(busy);
+    return () => onBusyChange?.(false);
+  }, [busy, onBusyChange]);
+
   const error = actionError ?? (listQuery.isError ? t`Could not load` : null);
 
   function handleBack() {

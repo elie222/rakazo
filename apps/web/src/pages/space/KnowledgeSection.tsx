@@ -1,5 +1,4 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import { ORPCError } from "@orpc/client";
 import type {
   AgentSkill,
   AgentSkillCatalogEntry,
@@ -12,7 +11,7 @@ import {
   omittedMemoryKilobytes,
 } from "@rakazo/contracts/bot-memory";
 import { activeOrganizationForSpace, canShareWithOrganization } from "@rakazo/core";
-import { fetchFresh, writeSaved } from "@rakazo/core/query";
+import { fetchFresh } from "@rakazo/core/query";
 import {
   Badge,
   Button,
@@ -35,11 +34,10 @@ import {
   reachesOtherSpaces,
   useOwnSpaces,
 } from "../../components/integrations/space-availability";
-import { downloadArtifactBytes } from "../../lib/pages/artifact-open";
-import { useSave, useSpaceQueries } from "../../lib/query/query";
+import { useSpaceQueries } from "../../lib/query/query";
 import { useSpaceRpc } from "../../lib/query/space-rpc";
 import { useOrganizations } from "../../lib/spaces/organizations";
-import { memoryDocumentLabel } from "../settings/SharedNotesSettings";
+import { memoryDocumentLabel, useMemoryDocumentActions } from "../settings/SharedNotesSettings";
 
 const NO_DOCS: MemoryDocument[] = [];
 const NO_SKILLS: AgentSkillCatalogEntry[] = [];
@@ -87,12 +85,6 @@ export function KnowledgeSection({
   );
 }
 
-type MemoryChange = { kind: "save" | "remove" | "download"; doc: MemoryDocument };
-
-function isConflict(error: unknown): boolean {
-  return error instanceof ORPCError && error.code === "CONFLICT";
-}
-
 function MemoryDocumentList({
   input,
   testId,
@@ -108,7 +100,6 @@ function MemoryDocumentList({
 }) {
   const { t } = useLingui();
   const queries = useSpaceQueries();
-  const queryClient = useQueryClient();
   const list = queries.memory.list.queryOptions({ input });
   // Bots write memory as they run, so every open refreshes behind the cached list.
   const listQuery = useQuery({ ...list, refetchOnMount: "always" });
@@ -133,64 +124,17 @@ function MemoryDocumentList({
   const [loadedRevision, setLoadedRevision] = useState<number | undefined>();
   const [conflicted, setConflicted] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
-  const change = useSave({
-    save: async ({ kind, doc }: MemoryChange, rpc) => {
-      if (kind === "download") {
-        const latest = (await fetchFresh(queryClient, list)).find((entry) => entry.id === doc.id);
-        if (!latest) throw new Error("Document unavailable");
-        downloadArtifactBytes(
-          latest.path.split("/").at(-1) ?? latest.path,
-          "text/markdown",
-          new TextEncoder().encode(latest.content),
-        );
-        return;
-      }
-      if (kind === "remove") {
-        await rpc.memory.remove({ documentId: doc.id });
-        await setDocs((current) => current.filter((entry) => entry.id !== doc.id));
-        return;
-      }
-      const updated = await rpc.memory.update({
-        documentId: doc.id,
-        content: draft,
-        expectedRevision: loadedRevision,
-      });
-      await setDocs((current) =>
-        current.map((entry) => (entry.id === updated.id ? updated : entry)),
-      );
-    },
-    stale: ({ kind }) =>
-      kind === "download"
-        ? []
-        : [list.queryKey, ...(budgetOptions ? [budgetOptions.queryKey] : [])],
+  const { change, busy, actionError } = useMemoryDocumentActions({
+    list,
+    extraStaleKeys: budgetOptions ? [budgetOptions.queryKey] : [],
+    getDraft: () => draft,
+    getExpectedRevision: () => loadedRevision,
     onSaved: (_saved, { kind }) => {
       if (kind !== "download") closeDoc();
     },
-    onFailed: async (failure, { kind }) => {
-      if (kind !== "save" || !isConflict(failure)) return;
-      setConflicted(true);
-      try {
-        await fetchFresh(queryClient, list);
-      } catch {
-        // Keep the draft and conflict state even if refreshing fails.
-      }
-    },
+    onConflict: () => setConflicted(true),
   });
-  const busy = change.pending;
-  const actionError =
-    change.error && !(change.input?.kind === "save" && isConflict(change.error))
-      ? change.input?.kind === "remove"
-        ? t`Could not remove`
-        : change.input?.kind === "save"
-          ? t`Could not save`
-          : t`Could not load`
-      : null;
   const error = actionError ?? (listQuery.isError ? t`Could not load` : null);
-
-  /** What the save confirmed shows at once, even when the list cannot be read again. */
-  function setDocs(update: (current: MemoryDocument[]) => MemoryDocument[]) {
-    return writeSaved(queryClient, list.queryKey, (current) => update(current ?? []));
-  }
 
   function openDoc(doc: MemoryDocument) {
     setLoadedRevision(doc.revision);
