@@ -62,7 +62,11 @@ export function useThreadHeader({
   const canInvite = Boolean(useReferral());
   // The actions are fresh each render. The header rebuilds only when a label changes (Export
   // chat while exporting), not on every transcript update; a press runs the latest action.
-  const latestActions = useBotProfileActions(botId ?? "", titleName || displayName || "");
+  // Duplicate stays on the profile: it closes every screen first, which in split view would
+  // take the chat list with it.
+  const latestActions = useBotProfileActions(botId ?? "", titleName || displayName || "").filter(
+    (action) => action.id !== "duplicate",
+  );
   const profileActionsRef = useRef(latestActions);
   profileActionsRef.current = latestActions;
   const actionLabels = latestActions.map((action) => action.text).join("\n");
