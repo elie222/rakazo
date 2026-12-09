@@ -16,6 +16,7 @@ import {
 } from "../encryption/content-keys.js";
 import { PrismaClient } from "../generated/prisma/client.js";
 import {
+  currentDbContext,
   installDbContext,
   rlsBypassKey,
   WRAPPED_OPERATION_OPTIONS,
@@ -32,6 +33,8 @@ export interface DbClientOptions {
   keyProvider?: KeyProvider;
   /** Encrypt new content. Defaults to CONTENT_ENCRYPTION (see resolveContentEncryption). */
   encryptContent?: boolean;
+  /** Called after each scoped Prisma query succeeds against Postgres. */
+  onQuerySuccess?: () => void;
 }
 
 const DEFAULT_POOL_MAX = 4;
@@ -165,7 +168,9 @@ export function createDb(
     new PgSpaceKeyStore(keyPool),
     { encryptWrites },
   );
-  const adapter = new PrismaPg(pool);
+  const adapter = options.onQuerySuccess
+    ? withAdapterQuerySuccess(new PrismaPg(pool), options.onQuerySuccess)
+    : new PrismaPg(pool);
   // A transaction waits for a connection as long as any other query does. Prisma's 2s
   // default failed runs whenever a busy pool took a few seconds to free a connection.
   const client = new PrismaClient({
@@ -182,6 +187,44 @@ export function createDb(
     ),
   );
   return { prisma, pool, contentKeys };
+}
+
+type AdapterQueryable = Pick<Awaited<ReturnType<PrismaPg["connect"]>>, "queryRaw" | "executeRaw">;
+
+/**
+ * Notifies `onQuerySuccess` as soon as a scoped SQL statement finishes at the driver adapter,
+ * before Prisma extensions run asynchronous post-processing such as content decryption.
+ */
+export function withAdapterQuerySuccess<T extends Pick<PrismaPg, "connect">>(
+  factory: T,
+  onQuerySuccess: () => void,
+): T {
+  const wrapQueryable = <Q extends AdapterQueryable>(queryable: Q): Q => {
+    const queryRaw = queryable.queryRaw.bind(queryable);
+    const executeRaw = queryable.executeRaw.bind(queryable);
+    queryable.queryRaw = async (query) => {
+      const scoped = currentDbContext() !== undefined;
+      const result = await queryRaw(query);
+      if (scoped) onQuerySuccess();
+      return result;
+    };
+    queryable.executeRaw = async (query) => {
+      const scoped = currentDbContext() !== undefined;
+      const result = await executeRaw(query);
+      if (scoped) onQuerySuccess();
+      return result;
+    };
+    return queryable;
+  };
+  const connect = factory.connect.bind(factory);
+  factory.connect = async () => {
+    const adapter = wrapQueryable(await connect());
+    const startTransaction = adapter.startTransaction.bind(adapter);
+    adapter.startTransaction = async (isolationLevel) =>
+      wrapQueryable(await startTransaction(isolationLevel));
+    return adapter;
+  };
+  return factory;
 }
 
 export function isTooManyDatabaseConnections(error: unknown): boolean {
