@@ -193,7 +193,7 @@ export function MessagingSettingsPanel() {
   );
   const externalConversations = spaces.flatMap((space) => space.externalConversations);
   const installationStatus = installationsQuery.data ?? NO_INSTALLATIONS;
-  // A workspace answers as one of the user's own bots in the Space it is connected from.
+  // A workspace answers as one of the user's own bots, from any of their Spaces.
   const workspaceBots = installationStatus.bots ?? [];
   // A failed refresh is shown even over cached settings.
   const loadFailed = [
@@ -417,6 +417,9 @@ export function MessagingSettingsPanel() {
             {workspaceBots.map((bot) => (
               <DropdownMenuItem key={bot.id} onClick={() => installSlack(bot.id)}>
                 {bot.name}
+                {bot.spaceName ? (
+                  <span className="text-muted-foreground">{bot.spaceName}</span>
+                ) : null}
               </DropdownMenuItem>
             ))}
           </DropdownMenuGroup>

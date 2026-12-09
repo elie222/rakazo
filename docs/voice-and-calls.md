@@ -58,6 +58,13 @@ Bots can call you too: ask "call me at 5 to go over the day", or a bot may call 
 the same reminder several times. You'll see that the bot is calling you; answer or **Decline**. A
 missed call shows **Call back** in the chat.
 
+## Have a bot phone a business
+
+When phone calls are enabled on your server, a bot can phone US and Canadian businesses on your
+behalf: navigating menus, waiting on hold and speaking through your voice connection. Every call
+asks for your approval first and shows a live transcript card in the chat where you can message
+the bot while it's on the line. See [Phone calls](./self-host-phone-calls.md) for server setup.
+
 ## On mobile
 
 Choose **Device voice** in a bot's settings to have the phone read its replies. Automatic call
@@ -69,6 +76,9 @@ recognition follows the phone's preferred language. To use Portuguese recognitio
 set to English, choose **Português (Brasil)** in **Settings → General → Language**.
 
 On Android, a call keeps going with the screen off.
+
+On Apple Watch, you can speak to a bot from any chat, or assign the **Talk to Bot** shortcut to
+the Action button on Apple Watch Ultra to open a chosen bot and start listening.
 
 ## Join a meeting
 

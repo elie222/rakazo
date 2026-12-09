@@ -119,6 +119,7 @@ import {
 import type { ServerBundle } from "./this-computer/mac-runtime.js";
 import { nativeStackEligible, readServerBundle } from "./this-computer/mac-runtime.js";
 import { NativeStackController, prefetchForUpdate } from "./this-computer/native-stack.js";
+import { registerPhoneAccessIpc } from "./this-computer/phone-access.js";
 import { stackAddressVerifier } from "./this-computer/stack-identity-request.js";
 import {
   StackStopMenuAvailability,
@@ -855,7 +856,6 @@ app.whenReady().then(async () => {
   handleIpc("desktop.computer.revokeAccess", async (event) => {
     if (isManagedComputerRequest(event)) await revokeLocalComputerAccess();
   });
-  /** The remote server the app window shows; null for the local stack, or once the window moved on. */
   const remoteDeviceOrigin = (event: IpcCaller) =>
     sentFrom("app", event) ? remoteServerOrigin() : null;
   const deviceState = async (origin: string | null): Promise<RakazoDesktopDevice | null> => {
@@ -893,6 +893,7 @@ app.whenReady().then(async () => {
     createClipboardHandler(permissionTarget, (text) => clipboard.writeText(text)),
   );
   handleIpc("desktop.passkeys.rpIds", () => passkeyRpIds);
+  registerPhoneAccessIpc(userStackDir);
   registerPageApps(userDataDir);
   handleIpc("desktop.monitoring.enabled", () => reportsErrors);
   registerServerIpc(() => installApplicationMenu());
