@@ -144,7 +144,8 @@ export function ThreadComposer({
   const inputRef = useRef<TextInputInstance>(null);
   const [saved] = useState(() => readComposerDraft(draftScope));
   const [draft, setDraft] = useState(saved.text);
-  const [emptyRowHeight, setEmptyRowHeight] = useState<number>();
+  const [emptyRow, setEmptyRow] = useState<{ scale: number; height: number }>();
+  const emptyRowHeight = emptyRow?.scale === textScale ? emptyRow.height : undefined;
   // Text past one line moves the model, dictation and send to a row under it until the box empties.
   const [wrapped, setWrapped] = useState(false);
   const draftRef = useRef(saved.text);
@@ -184,6 +185,7 @@ export function ThreadComposer({
     dictated.current = next;
     draftRef.current = next;
     setDraft(next);
+    if (!next) setWrapped(false);
     const end = next.length;
     pendingNativeEdit.current = null;
     nativeSelection.current = { start: end, end };
@@ -427,6 +429,7 @@ export function ThreadComposer({
     const next = removeComposerSlashQuery(draftRef.current, slashQuery, bindingsRef.current);
     draftRef.current = next.text;
     setDraft(next.text);
+    if (!next.text) setWrapped(false);
     nativeSelection.current = { start: next.caret, end: next.caret };
     completedSelection.current = null;
     setSelection(nativeSelection.current);
@@ -459,9 +462,11 @@ export function ThreadComposer({
   // One line of text with its padding, as measured while the box is empty. The pills and attach
   // button centre on it: the bar can grow past 44 (font scale, Android text metrics), and a fixed
   // bottom margin would leave them high.
-  const lineHeight = Math.max(44, emptyRowHeight ?? 22 + 22 * textScale);
+  const singleLineHeight = 22 * textScale;
+  const multiLineThreshold = singleLineHeight * 1.5;
+  const lineHeight = Math.max(44, emptyRowHeight ?? 22 + singleLineHeight);
   // While dictating, the recording controls take a row under the text.
-  const stacked = recording || (Boolean(model) && wrapped);
+  const stacked = recording || (Boolean(model) && Boolean(draft) && wrapped);
   // Lines the controls up with a single line of text; under the text they center on each other.
   const pillInset = stacked ? 0 : (lineHeight - composerPillStyle.height) / 2;
 
@@ -756,7 +761,12 @@ export function ThreadComposer({
             <Pressable
               accessible={false}
               onLayout={(event) => {
-                if (!draftRef.current) setEmptyRowHeight(event.nativeEvent.layout.height);
+                const measured = event.nativeEvent.layout.height;
+                // Only accept a true single-line measurement: right after reset() the native
+                // field can still report its previous multi-line height for one layout pass.
+                if (!draftRef.current && measured < 22 + multiLineThreshold) {
+                  setEmptyRow({ scale: textScale, height: measured });
+                }
               }}
               onPress={() => inputRef.current?.focus()}
               style={{
@@ -860,8 +870,10 @@ export function ThreadComposer({
                 onContentSizeChange={(event) => {
                   // The stacked layout gives the text more width, so it stays until the box
                   // empties; going back as soon as the text fits would flip between the two.
-                  if (event.nativeEvent.contentSize.height > 22 * textScale * 1.5) setWrapped(true);
-                  else if (!draftRef.current) setWrapped(false);
+                  if (!draftRef.current) setWrapped(false);
+                  else if (event.nativeEvent.contentSize.height > multiLineThreshold) {
+                    setWrapped(true);
+                  }
                 }}
                 multiline
                 scrollEnabled
@@ -873,8 +885,16 @@ export function ThreadComposer({
                   lineHeight: 22,
                   padding: 0,
                   // Native text and lineHeight scale with Dynamic Type; the viewport must too.
-                  minHeight: 22 * textScale,
-                  maxHeight: 110 * textScale,
+                  // Clamp to one line while empty: a cleared multiline Fabric TextInput can
+                  // otherwise keep its previous multi-line height until the next keystroke.
+                  // Before the first empty measurement, allow up to multiLineThreshold so taller
+                  // native single-line font metrics (Android) are measured without clipping.
+                  minHeight: singleLineHeight,
+                  maxHeight: draft
+                    ? 110 * textScale
+                    : emptyRowHeight !== undefined
+                      ? Math.max(singleLineHeight, emptyRowHeight - 22)
+                      : multiLineThreshold,
                   writingDirection: "auto",
                 }}
               >
