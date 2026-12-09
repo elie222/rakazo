@@ -36,6 +36,7 @@ import type {
   PhoneCallService,
   PiOAuthLogins,
   PlanLimitsReader,
+  PluginMarketplace,
   PluginRepoFetcher,
   PluginTextReader,
   ProtectedBrowserLauncher,
@@ -167,6 +168,7 @@ export interface RouterDeps {
   connectors: ConnectorRegistry;
   remoteConnectors?: RemoteConnectorDependencies;
   pluginRepoFetcher?: PluginRepoFetcher;
+  pluginMarketplace?: PluginMarketplace;
   pluginMarketplaceRead?: PluginTextReader;
   artifacts: ArtifactStore;
   dataDir: string;

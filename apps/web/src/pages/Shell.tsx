@@ -119,6 +119,14 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
     setOverlay,
   } = useShellNavigation();
   const queries = spaceQueries(userId ?? null, shellSpaceId);
+  useEffect(() => {
+    if (!userId) return;
+    // Warm the integrations catalog in the background so opening Connect apps does not wait.
+    void queryClient.prefetchQuery(
+      queries.marketplace.catalog.queryOptions({ input: { query: "" }, staleTime: 60_000 }),
+    );
+    void queryClient.prefetchQuery(queries.capabilities.sourcePresets.queryOptions());
+  }, [userId, shellSpaceId]);
   const roster = useSpaceRoster({ rpc, seed, navigate, redirectKeepingOverlay });
   const {
     groups,

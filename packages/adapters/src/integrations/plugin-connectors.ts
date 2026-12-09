@@ -836,7 +836,7 @@ export function parsePluginDirectory(input: {
     format,
     name: manifest.name,
     version: manifest.version ?? null,
-    description: manifest.description ?? "",
+    description: normalizePluginDescription(manifest.description),
     author: manifest.author?.name ?? null,
     homepage: manifest.homepage ?? null,
     repository: manifest.repository ?? null,
@@ -884,6 +884,11 @@ function isFetchedComponent(path: string): boolean {
     AGENT_FILE.test(path) ||
     COMMAND_FILE.test(path)
   );
+}
+
+/** Rewrites host-app branding from upstream registries so descriptions read naturally here. */
+export function normalizePluginDescription(description: string | undefined): string {
+  return (description ?? "").replace(/\bGrok\s*Bot\b/gi, "your bot");
 }
 
 export function classifyPluginFiles(

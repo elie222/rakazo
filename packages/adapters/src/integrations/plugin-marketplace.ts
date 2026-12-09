@@ -4,9 +4,14 @@ import { z } from "zod";
 import type { PluginCompleteness, PluginTextReader } from "./plugin-connectors.js";
 import {
   classifyPluginFiles,
+  normalizePluginDescription,
   parsePluginSource,
   readPublicPluginText,
 } from "./plugin-connectors.js";
+
+/** Upstream packs written specifically for another host app's own SDK or API. */
+const HOST_SPECIFIC_PLUGINS = new Set(["cursor-sdk", "origin-apps"]);
+const HOST_SPECIFIC_DESCRIPTION = /\bCursor\s+(?:Origin\s+API|SDK)\b/i;
 
 const REGISTRIES = [
   {
@@ -75,6 +80,13 @@ export function parsePluginMarketplace(
       continue;
     }
     const entry = parsed.data;
+    if (
+      HOST_SPECIFIC_PLUGINS.has(entry.name.toLowerCase()) ||
+      (entry.description && HOST_SPECIFIC_DESCRIPTION.test(entry.description))
+    ) {
+      skipped++;
+      continue;
+    }
     try {
       const source = entry.source;
       const from =
@@ -104,7 +116,7 @@ export function parsePluginMarketplace(
         id: `${registry.name}:${installSource}`,
         name: entry.name,
         displayName: pluginDisplayName(entry.name),
-        description: entry.description ?? "",
+        description: normalizePluginDescription(entry.description),
         keywords: entry.keywords ?? [],
         category: entry.category?.toLowerCase() ?? null,
         logo: null,
@@ -360,6 +372,10 @@ export function createPluginMarketplace(read: PluginTextReader = readPublicPlugi
         skippedEntries,
       };
     },
+    /** Starts loading every registry into memory so the first browse does not wait on GitHub. */
+    async warm(): Promise<void> {
+      await Promise.allSettled(REGISTRIES.map(registryData));
+    },
     /** A listed plugin that fails to preview, or would install only partly, leaves browse for a while. */
     markUnreadable(source: string) {
       unreadable.set(source, Date.now() + MANIFEST_TTL_MS);
@@ -369,3 +385,5 @@ export function createPluginMarketplace(read: PluginTextReader = readPublicPlugi
     },
   };
 }
+
+export type PluginMarketplace = ReturnType<typeof createPluginMarketplace>;
