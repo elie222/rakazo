@@ -2,13 +2,10 @@ import { EventEmitter } from "node:events";
 import { verifyPassword } from "@rakazo/auth";
 import { MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { installSecurityEventStore } from "@rakazo/db";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PasswordResetIO } from "./account-password-reset.js";
-
-const recordSecurityEvent = vi.hoisted(() => vi.fn());
-vi.mock("@rakazo/db", () => ({ recordSecurityEvent }));
-
-const { resetAccountPassword } = await import("./account-password-reset.js");
+import { resetAccountPassword } from "./account-password-reset.js";
 
 const user = { id: "user_1", email: "person@example.test" };
 
@@ -19,23 +16,29 @@ function createFakePrisma(options: { hasCredential?: boolean; sessionsRevoked?: 
   const accountCreate = vi.fn().mockResolvedValue({ id: "acc_1" });
   const sessionDeleteMany = vi.fn().mockResolvedValue({ count: options.sessionsRevoked ?? 2 });
   const pageAppDeleteMany = vi.fn().mockResolvedValue({ count: 1 });
+  const executeRaw = vi.fn().mockResolvedValue(1);
+  const securityEventCreate = vi.fn().mockResolvedValue({ id: "sec_1" });
   const tx = {
+    $executeRaw: executeRaw,
     account: { updateMany: accountUpdateMany, create: accountCreate },
     session: { deleteMany: sessionDeleteMany },
     pageApp: { deleteMany: pageAppDeleteMany },
   };
   const prisma = {
     user: { findMany, findUnique },
+    securityEvent: { create: securityEventCreate },
     $transaction: vi.fn(async (fn: (t: typeof tx) => Promise<unknown>) => fn(tx)),
   } as unknown as PrismaClient;
   return {
     prisma,
     findMany,
     findUnique,
+    executeRaw,
     accountUpdateMany,
     accountCreate,
     sessionDeleteMany,
     pageAppDeleteMany,
+    securityEventCreate,
   };
 }
 
@@ -57,7 +60,7 @@ function createStdinIO(chunks: readonly string[]): PasswordResetIO {
   };
 }
 
-function createTtyIO(responses: readonly string[]): {
+function createTtyIO(responses: readonly (string | Buffer)[]): {
   io: PasswordResetIO;
   stderrWrites: string[];
   rawModeCalls: boolean[];
@@ -78,7 +81,7 @@ function createTtyIO(responses: readonly string[]): {
       const next = responses[promptIndex++];
       if (next !== undefined) {
         queueMicrotask(() => {
-          emitter.emit("data", Buffer.from(next, "utf8"));
+          emitter.emit("data", typeof next === "string" ? Buffer.from(next, "utf8") : next);
         });
       }
       return stdin;
@@ -107,9 +110,14 @@ beforeEach(() => {
   vi.clearAllMocks();
 });
 
+afterEach(() => {
+  installSecurityEventStore(undefined);
+});
+
 describe("resetAccountPassword", () => {
-  it("generates a strong password, creates a credential row when missing, and includes it in output", async () => {
+  it("generates a strong password, locks the owner, creates a credential row when missing, and includes it in output", async () => {
     const db = createFakePrisma({ hasCredential: false, sessionsRevoked: 3 });
+    installSecurityEventStore(db.prisma);
     const result = await resetAccountPassword(
       { prisma: db.prisma },
       { kind: "email", email: "person@example.test" },
@@ -128,6 +136,7 @@ describe("resetAccountPassword", () => {
       sessionsRevoked: 3,
     });
 
+    expect(db.executeRaw).toHaveBeenCalledTimes(1);
     expect(db.accountCreate).toHaveBeenCalledTimes(1);
     const created = db.accountCreate.mock.calls[0]?.[0]?.data;
     expect(created).toMatchObject({
@@ -138,10 +147,12 @@ describe("resetAccountPassword", () => {
     expect(await verifyPassword({ hash: created.password, password })).toBe(true);
     expect(db.sessionDeleteMany).toHaveBeenCalledWith({ where: { userId: "user_1" } });
     expect(db.pageAppDeleteMany).toHaveBeenCalledWith({ where: { userId: "user_1" } });
-    expect(recordSecurityEvent).toHaveBeenCalledWith({
-      type: "auth.password.changed",
-      userId: "user_1",
-      metadata: { by: "operator", via: "admin-cli" },
+    expect(db.securityEventCreate).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        type: "auth.password.changed",
+        userId: "user_1",
+        metadata: { by: "operator", via: "admin-cli" },
+      }),
     });
   });
 
@@ -167,11 +178,11 @@ describe("resetAccountPassword", () => {
     expect(await verifyPassword({ hash, password: secret })).toBe(true);
   });
 
-  it("prompts twice on a TTY without echoing characters and handles backspace", async () => {
+  it("prompts twice on a TTY without echoing characters, preserves tabs, and handles backspace", async () => {
     const db = createFakePrisma({ hasCredential: true, sessionsRevoked: 0 });
     const { io, stderrWrites, rawModeCalls } = createTtyIO([
-      "my-secretX\x7f-pw\r",
-      "my-secret-pw\r",
+      "my\tsecretX\x7f-pw\r",
+      "my\tsecret-pw\r",
     ]);
 
     const result = await resetAccountPassword(
@@ -183,9 +194,54 @@ describe("resetAccountPassword", () => {
 
     expect(stderrWrites).toEqual(["New password: ", "\n", "Confirm password: ", "\n"]);
     expect(rawModeCalls).toEqual([true, false, true, false]);
-    expect(result.text).not.toContain("my-secret-pw");
+    expect(result.text).not.toContain("my\tsecret-pw");
     const hash = db.accountUpdateMany.mock.calls[0]?.[0]?.data?.password;
-    expect(await verifyPassword({ hash, password: "my-secret-pw" })).toBe(true);
+    expect(await verifyPassword({ hash, password: "my\tsecret-pw" })).toBe(true);
+  });
+
+  it("handles pasted confirmation and split multi-byte UTF-8 chunks on a TTY", async () => {
+    const db = createFakePrisma({ hasCredential: true, sessionsRevoked: 0 });
+    const pasted = createTtyIO(["pasted-secret\r\npasted-secret\r\n"]);
+    await resetAccountPassword(
+      { prisma: db.prisma },
+      { kind: "id", id: "user_1" },
+      "prompt",
+      pasted.io,
+    );
+    const pastedHash = db.accountUpdateMany.mock.calls[0]?.[0]?.data?.password;
+    expect(await verifyPassword({ hash: pastedHash, password: "pasted-secret" })).toBe(true);
+
+    // Split a 4-byte UTF-8 character across two data events.
+    const emitter = new EventEmitter();
+    const stdin = Object.assign(emitter, {
+      isTTY: true,
+      isRaw: false,
+      setRawMode: vi.fn(),
+      resume: vi.fn(),
+      pause: vi.fn(),
+      async *[Symbol.asyncIterator]() {},
+    });
+    const full = Buffer.from("pass-🔑-word\n", "utf8");
+    const splitAt = full.indexOf(0xf0) + 2;
+    let calls = 0;
+    stdin.resume.mockImplementation(() => {
+      calls += 1;
+      if (calls === 1) {
+        queueMicrotask(() => {
+          emitter.emit("data", full.subarray(0, splitAt));
+          emitter.emit("data", full.subarray(splitAt));
+        });
+      } else {
+        queueMicrotask(() => emitter.emit("data", full));
+      }
+      return stdin;
+    });
+    await resetAccountPassword({ prisma: db.prisma }, { kind: "id", id: "user_1" }, "prompt", {
+      stdin: stdin as unknown as PasswordResetIO["stdin"],
+      stderr: { write: vi.fn() },
+    });
+    const utf8Hash = db.accountUpdateMany.mock.calls[1]?.[0]?.data?.password;
+    expect(await verifyPassword({ hash: utf8Hash, password: "pass-🔑-word" })).toBe(true);
   });
 
   it("refuses mismatched TTY prompts and Ctrl+C cancellation", async () => {
@@ -222,6 +278,36 @@ describe("resetAccountPassword", () => {
         createStdinIO([]),
       ),
     ).rejects.toThrow("--stdin or --generate");
+  });
+
+  it("refuses resets when password authentication is disabled or the password is breached", async () => {
+    const db = createFakePrisma();
+    await expect(
+      resetAccountPassword(
+        {
+          prisma: db.prisma,
+          env: { passwordAuth: false, breachedPasswordCheck: false, encryptionKey: "" },
+        },
+        { kind: "id", id: "user_1" },
+        "generate",
+        createStdinIO([]),
+      ),
+    ).rejects.toThrow("Password authentication is disabled");
+
+    const checkBreached = vi.fn().mockResolvedValue(true);
+    await expect(
+      resetAccountPassword(
+        {
+          prisma: db.prisma,
+          env: { passwordAuth: true, breachedPasswordCheck: true, encryptionKey: "" },
+        },
+        { kind: "id", id: "user_1" },
+        "stdin",
+        createStdinIO(["password1234\n"]),
+        checkBreached,
+      ),
+    ).rejects.toThrow("known data breach");
+    expect(checkBreached).toHaveBeenCalledWith("password1234");
   });
 
   it("enforces password length bounds", async () => {
