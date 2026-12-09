@@ -27,6 +27,7 @@ import { enrichLogContext, getLogger } from "@rakazo/logging";
 import { expireApprovalCard } from "../../approvals/approval-expiry.js";
 import { expireTaughtSkillTeaching } from "../../bots/teaching-session.js";
 import { settleCallRequest } from "../../calls/call-request.js";
+import { removeOwnerCliProfile } from "../../cli-models/personal-cli-connections.js";
 import type {
   CloudAgentConnection,
   UserCloudAgents,
@@ -204,6 +205,8 @@ export function createBackgroundJobHandlers(deps: {
     )?.computer ?? null;
 
   return {
+    "cli.profile.cleanup": ({ provider, userId, profileId }) =>
+      removeOwnerCliProfile(provider, userId, profileId),
     "page.revise": async ({ requestId }, _execution, attempt) => {
       // The page's Space and the requester's both have to be running.
       const holdRevision = () =>

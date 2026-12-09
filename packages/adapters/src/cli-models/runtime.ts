@@ -1,10 +1,12 @@
 import type { AgentRunRequest, AgentRuntime } from "@rakazo/adapter-kit";
+import { ClientError } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
+import { runAsTenant } from "@rakazo/db";
 import { modelCreditBillingEnabled } from "../model-credits/billing-enabled.js";
 import type { RunRuntimeEnv } from "../runs/assembly/run-runtime.js";
 import { acpAgentRuntime } from "../runtime/acp/acp-runtime.js";
 import { connectableAgentClis } from "./agent-clis.js";
-import { ownerCliHome } from "./owner-cli-profile.js";
+import { ownerCliHome, watchOwnerProfile } from "./owner-cli-profile.js";
 import { ownerCliRun } from "./owner-cli-run.js";
 import { personalCliAccessCheck } from "./personal-access.js";
 import type { PersonalCliHostCheck } from "./personal-cli-connections.js";
@@ -30,7 +32,7 @@ export function cliModelRuntime(
   if (!deps.billingEnabled && typeof deps.prisma.user?.count === "function") {
     for (const descriptor of connectableAgentClis()) {
       if (descriptor.id === wrappedDeploymentProvider && !descriptor.forOwnerHome) continue;
-      const ownerAgent = async (request: AgentRunRequest) => {
+      const ownerAgent = async (request: AgentRunRequest, controller: AbortController) => {
         const model = request.model;
         const root = process.env.RAKAZO_CLI_PROFILE_ROOT;
         const profile = model.cliProfile;
@@ -41,21 +43,40 @@ export function cliModelRuntime(
           !descriptor.forOwnerHome ||
           (await modelCreditBillingEnabled(deps))
         ) {
-          throw new Error("Your personal CLI connection is unavailable.");
+          throw new ClientError("FORBIDDEN", "Your personal CLI connection is unavailable.");
         }
-        const credential = await deps.prisma.userModelCredential.findFirst({
-          where: {
-            id: model.connectionId,
-            userId: profile.ownerId,
-            provider: descriptor.id,
-            secretId: profile.secretId,
-            user: { deactivatedAt: null },
-          },
-          select: { id: true },
-        });
-        if (!credential || !(await ownerCliRun(deps.prisma, request, profile.ownerId)))
-          throw new Error("Connect your CLI account again.");
-        const home = await ownerCliHome(root, descriptor.id, profile.ownerId, profile.profileId);
+        const checkOwner = async () => {
+          const credential = await deps.prisma.userModelCredential.findFirst({
+            where: {
+              id: model.connectionId,
+              userId: profile.ownerId,
+              provider: descriptor.id,
+              secretId: profile.secretId,
+              user: { deactivatedAt: null },
+            },
+            select: { id: true },
+          });
+          return credential && (await ownerCliRun(deps.prisma, request, profile.ownerId));
+        };
+        const resource = request.auxiliaryResource;
+        const allowed =
+          resource?.kind === "compaction"
+            ? resource.requesterId === profile.ownerId &&
+              (await runAsTenant(
+                { userId: resource.requesterId, spaceId: resource.spaceId },
+                checkOwner,
+              ))
+            : await checkOwner();
+        if (!allowed) throw new ClientError("FORBIDDEN", "Connect your CLI account again.");
+        const home = await ownerCliHome(
+          root,
+          descriptor.id,
+          profile.ownerId,
+          profile.profileId,
+          false,
+        );
+        watchOwnerProfile(home, controller);
+        controller.signal.throwIfAborted();
         return descriptor.forOwnerHome(home);
       };
       wrapped = acpAgentRuntime(wrapped, descriptor, {

@@ -23,6 +23,7 @@ import { bestEffort, getLogger } from "@rakazo/logging";
 import { createApprovedEffectReplayQueue } from "../../approvals/approval-effect.js";
 import { appendOutsideText, taskPromptIsOutside } from "../../approvals/review-target-sources.js";
 import { loadGroupContext } from "../../bots/group-handoff.js";
+import { hasOwnerCliProfiles } from "../../cli-models/agent-clis.js";
 import { USER_CLOUD_AGENT_KEY_PREFIX } from "../../cloud-agents/cloud-agent-factory.js";
 import { recordComputerDisk } from "../../computers/computer-disk.js";
 import { routineSleepNotAfter, scheduleComputerSleep } from "../../computers/computer-idle.js";
@@ -134,26 +135,6 @@ export async function startTurnModel(
     )
       ? pinnedModelCredentialError(modelChoice, overrideCredential)
       : undefined;
-  const selected = pinnedComputerModels
-    ? {
-        provider: pinnedComputerModels.main.provider,
-        id: pinnedComputerModels.main.id,
-        thinkingLevel: pinnedComputerModels.main.thinkingLevel,
-        credential: null,
-        connectionId: pinnedComputerModels.main.connectionId,
-        fixedPersonalConnection: pinnedComputerModels.main.fixedPersonalConnection,
-      }
-    : selectConfiguredModel({
-        override: modelChoice,
-        overrideCredential,
-        main,
-        hostedProvider: (await modelCreditBillingEnabled(deps))
-          ? resolveDeploymentModel().provider
-          : undefined,
-        defaults,
-      });
-  const selectedProvider = selected.provider ?? runtimeFallback?.provider;
-  const selectedModelId = selected.id ?? runtimeFallback?.id;
   // A missing or refused connection of the user's own fails every scheduled run alike.
   const failRunBeforeModel = async (message: string, accountFailure = false) => {
     const failed = await failRunBeforeTurn(
@@ -174,6 +155,36 @@ export async function startTurnModel(
       });
     }
   };
+  if (
+    !pinnedComputerModels &&
+    modelChoice.modelProvider &&
+    modelChoice.modelId &&
+    hasOwnerCliProfiles(modelChoice.modelProvider) &&
+    !overrideCredential
+  ) {
+    await failRunBeforeModel("Connect your CLI account before running this bot.", true);
+    return;
+  }
+  const selected = pinnedComputerModels
+    ? {
+        provider: pinnedComputerModels.main.provider,
+        id: pinnedComputerModels.main.id,
+        thinkingLevel: pinnedComputerModels.main.thinkingLevel,
+        credential: null,
+        connectionId: pinnedComputerModels.main.connectionId,
+        fixedPersonalConnection: pinnedComputerModels.main.fixedPersonalConnection,
+      }
+    : selectConfiguredModel({
+        override: modelChoice,
+        overrideCredential,
+        main,
+        hostedProvider: (await modelCreditBillingEnabled(deps))
+          ? resolveDeploymentModel().provider
+          : undefined,
+        defaults,
+      });
+  const selectedProvider = selected.provider ?? runtimeFallback?.provider;
+  const selectedModelId = selected.id ?? runtimeFallback?.id;
   if (pinnedComputerFailure || lockedTurnError) {
     await failRunBeforeModel((pinnedComputerFailure ?? lockedTurnError)!, !lockedTurnError);
     return;

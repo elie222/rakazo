@@ -16,6 +16,7 @@ import {
   listPiCatalog,
   liveCatalogEntry,
   modelCredentialDto,
+  ownerCliCleanupJob,
   parseModelSecret,
   prepareAllowedThinkingLevels as prepareModelThinkingLevels,
   probeOpenAiCompatibleModelDetails,
@@ -141,6 +142,7 @@ type ModelCredentialInput = {
   /** Becomes the main model only while there is none. */
   keepExistingDefault?: boolean;
   /** The stored copy whose settings this replacement preserves. */
+  retireCliProfileId?: string;
   expectedSecret?: { id: string; ciphertext: string | null };
 };
 
@@ -367,9 +369,20 @@ export async function persistModelCredential(
   const prepared = await prepareModelCredential(deps, actor, input, codexCatalog);
   throwIfAborted(input.signal);
   const cred = await withTransactionRetry(() =>
-    deps.prisma.$transaction((tx) => writeModelCredential(tx, actor, input, prepared), {
-      isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
-    }),
+    deps.prisma.$transaction(
+      async (tx) => {
+        const saved = await writeModelCredential(tx, actor, input, prepared);
+        if (input.retireCliProfileId)
+          await deps.jobs.enqueueIn(
+            tx,
+            ownerCliCleanupJob(input.provider, actor.userId, input.retireCliProfileId),
+          );
+        return saved;
+      },
+      {
+        isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
+      },
+    ),
   );
   (deps.providerCatalog ?? providerCatalogCache).invalidate(canonicalPiProviderId(input.provider));
   // The connection is the account's, so the routines it held are released in every Space.
@@ -563,6 +576,11 @@ export function createModelConnector(deps: RouterDeps, codexCatalog: CodexLiveCa
       }
       const options = { omitVisionModelIds, allowPrivateEndpoint: mayUsePrivateEndpoint(deps) };
       if (cliInfo) {
+        const previous = previousPlaintext && parseModelSecret(previousPlaintext);
+        if (previous && previous.kind === "cli" && previous.profileId)
+          throw new ConnectionSetupError(
+            "Sign in again to refresh the models on your CLI account.",
+          );
         const probed = await probePersonalCliModels(
           input.provider,
           {

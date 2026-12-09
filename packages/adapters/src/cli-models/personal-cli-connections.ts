@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { rm } from "node:fs/promises";
+import type { JobPublisher } from "@rakazo/adapter-kit";
 import type { ModelCatalogEntry } from "@rakazo/contracts";
 import { ConnectionSetupError } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
@@ -17,11 +18,12 @@ import type { AcpAgentDescriptor } from "../runtime/acp/acp-agent.js";
 import type { ProbedCliModels } from "../runtime/acp/acp-probe.js";
 import { probeAcpAgent, raceAbort } from "../runtime/acp/acp-probe.js";
 
-export { hasOwnerCliProfiles } from "./agent-clis.js";
-
 import { agentCli, connectableAgentClis, hasOwnerCliProfiles } from "./agent-clis.js";
-import { ownerCliHome } from "./owner-cli-profile.js";
+import { ownerCliHome, ownerProfileDirectory } from "./owner-cli-profile.js";
 import { PERSONAL_CLI_BILLING_REFUSAL, personalCliAccessCheck } from "./personal-access.js";
+
+export { removeOwnerCliAccounts } from "./owner-cli-profile.js";
+export { hasOwnerCliProfiles };
 
 type PersonalCliConnectionInfo = {
   descriptor: AcpAgentDescriptor;
@@ -48,9 +50,28 @@ export function connectablePersonalCli(provider: string): PersonalCliConnectionI
 /** Remove only the retired generation. Reconnecting creates a new profile id. */
 export async function removeOwnerCliProfile(provider: string, ownerId: string, profileId: string) {
   const root = process.env.RAKAZO_CLI_PROFILE_ROOT;
-  if (!root) return;
-  const home = await ownerCliHome(root, provider, ownerId, profileId);
+  if (!root)
+    throw new ConnectionSetupError("Mount the personal CLI volume to retire this profile.");
+  const home = ownerProfileDirectory(root, provider, ownerId, profileId);
   await rm(home, { recursive: true, force: true });
+}
+
+export function ownerCliCleanupJob(provider: string, userId: string, profileId: string) {
+  return {
+    name: "cli.profile.cleanup" as const,
+    payload: { provider, userId, profileId },
+    replaceKey: "cli.profile.cleanup:" + profileId,
+    availableAt: new Date(Date.now() + 60_000),
+  };
+}
+
+export async function finishOwnerCliCleanup(
+  jobs: JobPublisher,
+  job: ReturnType<typeof ownerCliCleanupJob>,
+) {
+  const { provider, userId, profileId } = job.payload;
+  await removeOwnerCliProfile(provider, userId, profileId);
+  await jobs.cancel(job.replaceKey);
 }
 
 export async function signInOwnerCli(
@@ -142,6 +163,7 @@ export async function personalCliCatalogEntries(deps: {
       label: info.connection.displayName,
       billing: info.connection.billing,
       auth: personal ? "oauth" : "cli",
+      cliRuntime: true,
       authHint: info.connection.hint,
       subscription: true,
       placeholder: true,

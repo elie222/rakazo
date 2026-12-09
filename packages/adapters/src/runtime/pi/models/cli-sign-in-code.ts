@@ -1,4 +1,5 @@
 import { runAsTenant } from "@rakazo/db";
+import { bestEffort } from "@rakazo/logging";
 import { agentCli } from "../../../cli-models/agent-clis.js";
 import type { PiOAuthHandoffStore } from "./pi-oauth.js";
 import type { RowRef } from "./pi-oauth-rows.js";
@@ -34,7 +35,7 @@ export async function sendCliSignInCode(store: PiOAuthHandoffStore, ref: RowRef,
         data: { ciphertext },
       });
     }
-    await bus.publish(cliSignInTopic(ref.id), "");
+    await bestEffort("notify the CLI sign-in owner", bus.publish(cliSignInTopic(ref.id), ""));
     return true;
   });
 }

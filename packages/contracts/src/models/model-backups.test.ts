@@ -499,6 +499,18 @@ it("hides saved CLI connections when the catalog stops offering them and exclude
     enabledModelIds: ["gemini-3-pro"],
   };
   expect(connectedBackupOptions([], [cliCred], false, true)).toEqual([]);
+  const signedIn = {
+    provider: cliCred.provider,
+    id: cliCred.provider,
+    label: cliCred.label,
+    billing: "subscription",
+    auth: "oauth" as const,
+    cliRuntime: true,
+    placeholder: true,
+  };
+  expect(connectedBackupOptions([signedIn], [cliCred], false, true)).toContainEqual(
+    expect.objectContaining({ credentialId: cliCred.id, modelId: "gemini-3-pro" }),
+  );
   expect(
     organizationModelProviders([
       { id: "anthropic", auth: "both" },

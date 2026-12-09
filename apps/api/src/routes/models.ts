@@ -10,19 +10,20 @@ import {
   assertPersonalCliAvailable,
   compatibleEndpointPreset,
   connectablePersonalCli,
+  finishOwnerCliCleanup,
   hasOwnerCliProfiles,
   listModelCredentials,
   listPiCatalog,
   ModelSignInError,
   mediaModelsView,
   oauthCredentialEmail,
+  ownerCliCleanupJob,
   parseModelSecret,
   prepareStoredModelAuth,
   probeCatalogProviderModels,
   probeOpenAiCompatibleModels,
   probePersonalCliModels,
   providerCatalogCache,
-  removeOwnerCliProfile,
   selectDefaultCredentialId,
   serializeModelSecret,
   setMediaModel,
@@ -513,6 +514,7 @@ export function modelsRoutes(ctx: RouterContext) {
                             provider: input.provider,
                             credentialId: target?.id ?? null,
                             expectedSecret: retained.expectedSecret,
+                            retireCliProfileId: retained.oldProfileId,
                             plaintext: serializeModelSecret({
                               kind: "cli",
                               profileId: login.profileId,
@@ -537,10 +539,13 @@ export function modelsRoutes(ctx: RouterContext) {
                         if (retained.oldProfileId)
                           await bestEffort(
                             "remove replaced CLI profile",
-                            removeOwnerCliProfile(
-                              input.provider,
-                              actor.userId,
-                              retained.oldProfileId,
+                            finishOwnerCliCleanup(
+                              deps.jobs,
+                              ownerCliCleanupJob(
+                                input.provider,
+                                actor.userId,
+                                retained.oldProfileId,
+                              ),
                             ),
                           );
                         await bestEffort(
@@ -852,7 +857,7 @@ export function modelsRoutes(ctx: RouterContext) {
           provider: input.provider,
           credentialId: input.credentialId,
         });
-        const retired = await withTransactionRetry(() =>
+        const cleanup = await withTransactionRetry(() =>
           deps.prisma.$transaction(
             async (tx) => {
               const provider = modelCredentialProviderFilter(input.provider);
@@ -894,6 +899,19 @@ export function modelsRoutes(ctx: RouterContext) {
                     select: { id: true, ciphertext: true },
                   })
                 : [];
+              const jobs = [];
+              for (const row of secrets) {
+                const saved = parseModelSecret(await deps.secrets.load(row.ciphertext, row.id));
+                if (saved.kind === "cli" && saved.profileId) {
+                  const job = ownerCliCleanupJob(
+                    input.provider,
+                    context.actor.userId,
+                    saved.profileId,
+                  );
+                  await deps.jobs.enqueueIn(tx, job);
+                  jobs.push(job);
+                }
+              }
               await tx.userModelCredential.deleteMany({
                 where: { userId: context.actor.userId, id: { in: ids } },
               });
@@ -904,22 +922,16 @@ export function modelsRoutes(ctx: RouterContext) {
                   secretId: row.secretId,
                 });
               }
-              return secrets;
+              return jobs;
             },
             { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
           ),
         );
-        for (const row of retired ?? []) {
+        for (const job of cleanup ?? [])
           await bestEffort(
             "remove disconnected CLI profile",
-            (async () => {
-              const saved = parseModelSecret(await deps.secrets.load(row.ciphertext, row.id));
-              if (saved.kind === "cli" && saved.profileId) {
-                await removeOwnerCliProfile(input.provider, context.actor.userId, saved.profileId);
-              }
-            })(),
+            finishOwnerCliCleanup(deps.jobs, job),
           );
-        }
         (deps.providerCatalog ?? providerCatalogCache).invalidate(
           canonicalPiProviderId(input.provider),
         );

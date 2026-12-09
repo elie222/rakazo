@@ -1,7 +1,42 @@
 import { createHash } from "node:crypto";
-import { lstat, mkdir } from "node:fs/promises";
-import { isAbsolute, join } from "node:path";
+import { existsSync, watch } from "node:fs";
+import { lstat, mkdir, rm } from "node:fs/promises";
+import { dirname, isAbsolute, join } from "node:path";
 import { ConnectionSetupError } from "@rakazo/contracts";
+import { ClientError } from "@rakazo/core";
+
+const ownerDirectory = (root: string, ownerId: string) =>
+  join(root, createHash("sha256").update(ownerId).digest("hex").slice(0, 32));
+
+export async function removeOwnerCliAccounts(ownerId: string) {
+  const root = process.env.RAKAZO_CLI_PROFILE_ROOT;
+  if (root && isAbsolute(root) && ownerId)
+    await rm(ownerDirectory(root, ownerId), { recursive: true, force: true });
+}
+
+export function ownerProfileDirectory(
+  root: string,
+  provider: string,
+  ownerId: string,
+  profileId: string,
+) {
+  const name = createHash("sha256")
+    .update(JSON.stringify([provider, ownerId, profileId]))
+    .digest("hex")
+    .slice(0, 32);
+  return join(ownerDirectory(root, ownerId), name);
+}
+
+/** Stop this turn as soon as the owner or generation is removed on the shared volume. */
+export function watchOwnerProfile(home: string, controller: AbortController) {
+  const revoke = () =>
+    controller.abort(new ClientError("FORBIDDEN", "Your CLI connection was disconnected."));
+  const listener = watch(dirname(home), { signal: controller.signal }, (event) => {
+    if (event === "rename" && !existsSync(home)) revoke();
+  });
+  listener.on("error", revoke);
+  if (!existsSync(home)) revoke();
+}
 
 /** The configured volume is provisioned by the operator, shared by API and workers. */
 export async function ownerCliHome(
@@ -9,6 +44,7 @@ export async function ownerCliHome(
   provider: string,
   ownerId: string,
   profileId: string,
+  create = true,
 ): Promise<string> {
   if (process.platform !== "linux" || !isAbsolute(root) || !ownerId || !profileId || !provider) {
     throw new ConnectionSetupError("Personal CLI profiles require a private Linux volume.");
@@ -21,16 +57,15 @@ export async function ownerCliHome(
     }
   }
   await checkDirectory(root);
-  const name = createHash("sha256")
-    .update(JSON.stringify([provider, ownerId, profileId]))
-    .digest("hex");
-  const home = join(root, name);
-  for (const directory of [home, join(home, "run"), join(home, "tmp")]) {
-    try {
-      await mkdir(directory, { mode: 0o700 });
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
-    }
+  const owner = ownerDirectory(root, ownerId);
+  const home = ownerProfileDirectory(root, provider, ownerId, profileId);
+  for (const directory of [owner, home, join(home, "run"), join(home, "tmp")]) {
+    if (create)
+      try {
+        await mkdir(directory, { mode: 0o700 });
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+      }
     await checkDirectory(directory);
   }
   return home;

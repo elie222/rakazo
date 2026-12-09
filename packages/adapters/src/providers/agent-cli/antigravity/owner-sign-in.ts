@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { ConnectionSetupError } from "@rakazo/contracts";
+import { ClientError } from "@rakazo/core";
 import { cliEnv, stopProcessTree } from "../../../cli-models/cli-process.js";
 import { ownerCliEnvironment } from "../../../cli-models/owner-cli-profile.js";
 
@@ -39,7 +40,7 @@ export async function signInOwner(
         const code = (await authorize(url.href)).trim();
         signal.throwIfAborted();
         if (!code || code.length > 8192 || /[\r\n\0]/.test(code)) {
-          throw new ConnectionSetupError("Paste the authorization code or callback URL.");
+          throw new ClientError("BAD_REQUEST", "Paste the authorization code or callback URL.");
         }
         child.stdin.end(`${code}\n`);
         return;

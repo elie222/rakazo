@@ -487,6 +487,8 @@ export const ModelCatalogEntrySchema = z.object({
   label: z.string(),
   billing: z.string(),
   auth: z.enum(["api-key", "oauth", "both", "cli"]).optional(),
+  /** The model executes in a personal CLI, independent of its sign-in method. */
+  cliRuntime: z.boolean().optional(),
   oauthLabel: z.string().optional(),
   authHint: z.string().optional(),
   subscription: z.boolean().optional(),

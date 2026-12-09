@@ -1,5 +1,5 @@
 import type { PrismaPushTokenStore, WorkActivities } from "@rakazo/adapters";
-import { removePiUserSessions } from "@rakazo/adapters";
+import { removeOwnerCliAccounts, removePiUserSessions } from "@rakazo/adapters";
 import type { AuthEnv } from "@rakazo/auth";
 import type { ThreadEvents } from "@rakazo/db";
 import { fullMembershipOrganizationIds } from "@rakazo/db";
@@ -35,6 +35,7 @@ export function accountDeletionHooks(
     beforeDeleteUser: async (userId) => {
       // Calendar cleanup and billing run under the Space claims, before content teardown.
       await deleteAccountContent({ ...spaceDeletion, events: deps.events, billing }, userId);
+      await removeOwnerCliAccounts(userId);
       await removePiUserSessions(dataDir, userId);
       await logged("push token removal failed", pushTokens.remove(userId));
       // Before the rows go with the account, so its phones' cards end too.

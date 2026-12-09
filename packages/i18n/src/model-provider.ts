@@ -23,7 +23,9 @@ export function organizationProviderChoices(catalog: readonly ModelCatalogEntry[
     popularModelProvidersFirst(
       [
         ...new Map(
-          catalog.filter((entry) => entry.auth !== "cli").map((entry) => [entry.provider, entry]),
+          catalog
+            .filter((entry) => !entry.cliRuntime && entry.auth !== "cli")
+            .map((entry) => [entry.provider, entry]),
         ).values(),
       ].map((entry) => ({
         id: entry.provider,
