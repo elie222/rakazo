@@ -111,6 +111,15 @@ describePostgres("BotMailProvider & mail schema (PostgreSQL)", () => {
       where: { id: owner.spaceId },
       select: { organizationId: true },
     });
+    await system.member.create({
+      data: {
+        id: `m-peer-${suffix}`,
+        organizationId: space.organizationId,
+        userId: peer.userId,
+        role: "member",
+        createdAt: new Date(),
+      },
+    });
     await system.spaceMember.create({
       data: {
         id: `sm-peer-${suffix}`,
