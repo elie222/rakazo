@@ -18,10 +18,7 @@ import { activeRunStatuses } from "../threads/thread-listing.js";
 import { createPendingSteeringRun } from "../threads/thread-steering.js";
 import type { RunTeardownTarget } from "./groups.js";
 import { snapshotRunTeardownTargets } from "./groups.js";
-import {
-  OrganizationAdminRequiredError,
-  organizationRole,
-} from "./organization-members.js";
+import { OrganizationAdminRequiredError, organizationRole } from "./organization-members.js";
 import {
   lockSpaceDeletion,
   MAX_SPACES_PER_MEMBER,
