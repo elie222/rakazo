@@ -193,6 +193,10 @@ describe("shell commands through the credential proxy", () => {
         env: { ...env, ...PROXY_ENV },
       });
     }
+    // One the vault holds but could not read is the owner's own too: the command runs without it.
+    expect(
+      await credentialProxyEnvironment(ctx, computer("a"), withCredential, ["ONECLI_API_HOST"]),
+    ).toEqual({ env: { ...withCredential, ...PROXY_ENV } });
     // The setup reads the proxy's own settings, whatever the vault holds.
     expect(setups[0]?.env).toEqual({
       ...PROXY_ENV,

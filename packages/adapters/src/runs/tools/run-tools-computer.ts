@@ -641,7 +641,12 @@ export const computerTools: ToolHandlers = {
       // Only a Linux shell goes through the credential proxy, never a person's own desktop.
       const proxied = shellEnvironment
         ? { env: commandEnvironment.env }
-        : await credentialProxyEnvironment(ctx, computer, commandEnvironment.env);
+        : await credentialProxyEnvironment(
+            ctx,
+            computer,
+            commandEnvironment.env,
+            commandEnvironment.unsetEnv,
+          );
       // The computer is sent the command with its variables here, so each is a use from then on,
       // recorded once the command answers, fails or runs on. One stopped before this got none.
       const observed = await observeShellCommand(

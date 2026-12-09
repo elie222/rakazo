@@ -293,6 +293,8 @@ export interface RunState {
 /** A credential proxy sign-up and what came of it. */
 export interface CredentialProxySignUpState {
   request: CredentialProxySignUp;
+  /** The name it is saved under: the proxy's, or another with the same variable already saved. */
+  name: string;
   /** The saved credential the proxy refused that it replaces, as read before it: only while so. */
   replaces?: { id: string; ciphertext: string };
   /** The answer of the call that finished waiting on it, for calls let through to wait on it too. */

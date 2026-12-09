@@ -33,7 +33,7 @@ function setup() {
     deps: {
       prisma: {
         spaceSettingOverride: { findUnique: async () => null },
-        vaultCredential: { findFirst: async () => null },
+        vaultCredential: { findFirst: async () => null, findMany: async () => [] },
       },
     },
     context: { signal: cancelled.signal },
@@ -50,7 +50,10 @@ function setup() {
 
 describe("connect_credential_proxy", () => {
   const tool = credentialProxyTools[CONNECT_CREDENTIAL_PROXY];
-  const pending = (): CredentialProxySignUpState => ({ request: {} as CredentialProxySignUp });
+  const pending = (): CredentialProxySignUpState => ({
+    request: {} as CredentialProxySignUp,
+    name: "fake-proxy-credential",
+  });
   const withSignUp = (ctx: RunContext, signUp: CredentialProxySignUpState | undefined) => {
     ctx.state.credentialProxy = {
       sessions: new Map(),
@@ -86,7 +89,10 @@ describe("connect_credential_proxy", () => {
     const { ctx, call } = setup();
     const approval = deferred<Awaited<ReturnType<CredentialProxySignUp["wait"]>>>();
     const wait = vi.fn<CredentialProxySignUp["wait"]>(() => approval.promise);
-    withSignUp(ctx, { request: { wait } as unknown as CredentialProxySignUp });
+    withSignUp(ctx, {
+      request: { wait } as unknown as CredentialProxySignUp,
+      name: "fake-proxy-credential",
+    });
     expect(await credentialProxySignUpHeld(ctx, call("wait-3"))).toBe(false);
     expect(await credentialProxySignUpHeld(ctx, call("wait-4"))).toBe(false);
     const answers = Promise.all([tool?.(ctx, call("wait-3")), tool?.(ctx, call("wait-4"))]);

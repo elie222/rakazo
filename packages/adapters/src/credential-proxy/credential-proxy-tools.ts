@@ -4,6 +4,7 @@ import {
   CredentialProxyRefused,
   CredentialProxySignUpEnded,
 } from "@rakazo/adapter-kit";
+import { commandVariableName } from "@rakazo/contracts";
 import type { RunContext } from "../runs/assembly/run-context.js";
 import { addRunSecrets, isRunTainted, recordVaultUse } from "../runs/assembly/run-context.js";
 import { runPromotesMidTurnNarration } from "../runs/assembly/run-replies.prompt.js";
@@ -17,7 +18,7 @@ import {
   storeBotSecret,
   VaultItemRefusedError,
 } from "../secrets/bot-secrets.js";
-import { usableVaultFields } from "../secrets/vault/vault-access.js";
+import { usableVaultFields, vaultFields } from "../secrets/vault/vault-access.js";
 import { commandRedactionForms } from "../secrets/vault/vault-redaction.js";
 import { isUnreadableVaultValue, openVaultValue } from "../secrets/vault/vault-values.js";
 import {
@@ -64,7 +65,28 @@ export async function credentialProxySignUpHeld(
 }
 
 /**
- * What the proxy makes of the credential this bot may use under the proxy's name, read now from
+ * The name the proxy's credential is saved under in the vault this Space uses. Shell commands find
+ * it by its variable, so another name with the same one, such as `onecli_agent_credential`, is it.
+ */
+async function savedCredentialName(ctx: RunContext, proxy: CredentialProxyProvider) {
+  const { prisma } = ctx.deps;
+  const variable = commandVariableName(proxy.credentialName);
+  const rows = await prisma.vaultCredential.findMany({
+    where: await vaultFields(prisma, ctx.run),
+    select: { name: true, auth: true },
+  });
+  const same = rows.filter(
+    (row) => isCommandCredential(row.auth) && commandVariableName(row.name) === variable,
+  );
+  return (
+    same.find((row) => row.name === proxy.credentialName)?.name ??
+    same[0]?.name ??
+    proxy.credentialName
+  );
+}
+
+/**
+ * What the proxy makes of the credential this bot may use under `name`, read now from
  * the vault this Space uses. One it refuses, or one that can never be read again, is to be
  * replaced, but only while the item stays as read here. Not reaching the proxy, or the vault's key
  * for now, throws, so a credential that may still work is never replaced.
@@ -72,6 +94,7 @@ export async function credentialProxySignUpHeld(
 async function savedCredentialState(
   ctx: RunContext,
   proxy: CredentialProxyProvider,
+  name: string,
 ): Promise<
   | { works: { expiresAt: Date | null } }
   | "paused"
@@ -81,7 +104,7 @@ async function savedCredentialState(
 > {
   const { prisma, secretStore } = ctx.deps;
   const row = await prisma.vaultCredential.findFirst({
-    where: { ...(await usableVaultFields(prisma, ctx.run)), name: proxy.credentialName },
+    where: { ...(await usableVaultFields(prisma, ctx.run)), name },
   });
   if (!row) return undefined;
   // Only a command variable is ever read and sent to the proxy.
@@ -157,26 +180,26 @@ async function connect(
   }
   const started = state.signUp;
   if (!started) {
-    const saved = await findBotSecret(deps.prisma, run, proxy.credentialName);
+    const name = await savedCredentialName(ctx, proxy);
+    const saved = await findBotSecret(deps.prisma, run, name);
     if (saved && "hidden" in saved) return { error: HIDDEN_ITEM };
-    const savedState = saved ? await savedCredentialState(ctx, proxy) : undefined;
+    const savedState = saved ? await savedCredentialState(ctx, proxy, name) : undefined;
     // Saved, but no longer for this bot to use: blocked or limited away meanwhile.
     if (saved && !savedState) return { error: HIDDEN_ITEM };
-    if (savedState === "other") return { error: credentialProxyNameTaken(proxy.credentialName) };
+    if (savedState === "other") return { error: credentialProxyNameTaken(name) };
     if (typeof savedState === "object" && "works" in savedState) {
       const { expiresAt } = savedState.works;
-      return {
-        error: credentialProxyAlreadySaved(proxy.displayName, proxy.credentialName, expiresAt),
-      };
+      return { error: credentialProxyAlreadySaved(proxy.displayName, name, expiresAt) };
     }
     if (savedState === "paused") {
-      return { error: credentialProxyPaused(proxy.displayName, proxy.credentialName) };
+      return { error: credentialProxyPaused(proxy.displayName, name) };
     }
     // The vault reads can outlast a cancel: a sign-up is never started after one.
     ctx.context.signal.throwIfAborted();
     const request = await proxy.signUp({ name: ctx.bot.name }, ctx.context);
     state.signUp = {
       request,
+      name,
       replaces: typeof savedState === "object" ? savedState.replaces : undefined,
     };
     return {
@@ -186,7 +209,7 @@ async function connect(
       next: credentialProxySignUpStarted(proxy.displayName),
     };
   }
-  const { request: signUp, replaces } = started;
+  const { request: signUp, name, replaces } = started;
   // What came of the sign-up, kept for the calls let through to wait on it too.
   const settle = (outcome: Record<string, unknown>) => {
     started.outcome = outcome;
@@ -222,7 +245,7 @@ async function connect(
       prisma: deps.prisma,
       secretStore: deps.secretStore,
       scope: run,
-      destination: { name: proxy.credentialName, origin: "", auth: { type: "command" } },
+      destination: { name, origin: "", auth: { type: "command" } },
       plaintext: credential,
       // A refused credential is replaced where it is, keeping the bots it is limited to, unless
       // the item changed or went while the person approved.
@@ -234,7 +257,7 @@ async function connect(
     // Anything else is not for the model to read.
     if (isSecretAlreadySaved(error)) {
       return settle({
-        error: credentialProxyChangedMeanwhile(proxy.displayName, proxy.credentialName),
+        error: credentialProxyChangedMeanwhile(proxy.displayName, name),
       });
     }
     if (error instanceof VaultItemRefusedError) {
@@ -245,7 +268,7 @@ async function connect(
   }
   return settle({
     connected: true,
-    saved: proxy.credentialName,
+    saved: name,
     next: credentialProxyConnected(proxy.displayName, expiresAt),
   });
 }

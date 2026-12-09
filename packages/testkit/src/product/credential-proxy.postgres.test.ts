@@ -20,13 +20,15 @@ const LATER = "oc_agent_fakelatercredential";
 const LATEST = "oc_agent_fakelatestcredential";
 const BLOCKED = "oc_agent_fakeblockedcredential";
 const UNSAVED = "oc_agent_fakeunsavedcredential";
+const UNDERSCORED = "oc_agent_fakeunderscoredcredential";
+const RENEWED = "oc_agent_fakerenewedcredential";
 const GATEWAY = "gateway.onecli.test:443";
 const calls: string[] = [];
 /**
  * Each approval answers the next token. A token in `ended` is refused as a session that is over,
  * and one in `paused` as a session that works again by itself.
  */
-const tokens = [CREDENTIAL, FIRST, RECONNECTED, LATER, LATEST, BLOCKED, UNSAVED];
+const tokens = [CREDENTIAL, FIRST, RECONNECTED, LATER, LATEST, BLOCKED, UNSAVED, RENEWED];
 const ended = new Set<string>();
 const paused = new Set<string>();
 /** When a token's session ends, for one that does; the others never end. */
@@ -298,6 +300,24 @@ describe.skipIf(!hasDb)("connecting a bot to a credential proxy", () => {
         where: { id: unblocked.id },
       });
       expect(stillBlocked.ciphertext).toBe(unblocked.ciphertext);
+
+      // One saved under another name with the same variable is the one shell commands use, so
+      // reconnecting replaces it where it is, under its own name.
+      const spelled = await seedOwner("underscored");
+      await rpc(spelled.cookie, "vault/put", {
+        destination: { name: "onecli_agent_credential", origin: "", auth: { type: "command" } },
+        value: UNDERSCORED,
+      });
+      const own = await db.vaultCredential.findFirstOrThrow({
+        where: { userId: spelled.me.userId, name: "onecli_agent_credential" },
+      });
+      ended.add(UNDERSCORED);
+      await finishRun(spelled.me, spelled.bot.id, spelled.thread.id);
+      const renewed = await db.vaultCredential.findMany({ where: { userId: spelled.me.userId } });
+      expect(renewed.map((row) => [row.id, row.name])).toEqual([
+        [own.id, "onecli_agent_credential"],
+      ]);
+      expect(await store.load(renewed[0]?.ciphertext ?? "", own.id)).toBe(RENEWED);
 
       // Another kind of item under the credential's name is never taken for it: nothing is asked.
       const taken = await seedOwner("taken");

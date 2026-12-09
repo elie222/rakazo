@@ -99,6 +99,8 @@ export async function credentialProxyEnvironment(
   ctx: RunContext,
   computer: ComputerRef,
   env: Record<string, string>,
+  /** The vault's variables that could not be read, which the command runs without. */
+  unsetEnv: readonly string[] = [],
 ): Promise<{ env: Record<string, string>; notice?: string }> {
   const proxy = ctx.providers.credentialProxy;
   const credential = proxy && env[commandVariableName(proxy.credentialName)];
@@ -137,8 +139,11 @@ export async function credentialProxyEnvironment(
     return skipped("setup", error);
   }
   // The proxy and certificate settings win. The provider's own defaults go together or not at
-  // all: one the vault sets means the owner set up their own, which none of them may mix with.
+  // all: one the vault sets, or holds unread, means the owner set up their own, which none of
+  // them may mix with.
   const defaults = session.defaultEnv ?? {};
-  const ownSettings = Object.keys(defaults).some((key) => Object.hasOwn(env, key));
+  const ownSettings = Object.keys(defaults).some(
+    (key) => Object.hasOwn(env, key) || unsetEnv.includes(key),
+  );
   return { env: { ...env, ...(ownSettings ? {} : defaults), ...session.env } };
 }
