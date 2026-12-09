@@ -817,6 +817,7 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["availability/items"],
       ["availability/chooseForSpace"],
       ["marketplace/catalog"],
+      ["marketplace/skillDirectorySearch", { query: "test" }],
       ["marketplace/review"],
       ["marketplace/submissions"],
       ["mcp/servers/list"],

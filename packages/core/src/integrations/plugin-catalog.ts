@@ -370,6 +370,25 @@ export function skillPacks(entries: readonly PluginMarketplaceEntry[], query = "
   return entries.filter((entry) => !entry.hasConnector && matchesPluginQuery(entry, query));
 }
 
+const SKILL_DIRECTORY_QUERY_MIN = 2;
+const SKILL_DIRECTORY_QUERY_MAX = 100;
+
+/** Shared query gating for opt-in skills.sh directory search on web and mobile. */
+export function skillDirectoryQuery(value: string, requestedTerm: string) {
+  const term = value.trim();
+  const eligible =
+    term.length >= SKILL_DIRECTORY_QUERY_MIN && term.length <= SKILL_DIRECTORY_QUERY_MAX;
+  return { term, eligible, requested: eligible && requestedTerm === term };
+}
+
+/** Excludes directory entries whose repository is already shown in the local browse list. */
+export function filterSkillDirectoryResults<T extends { source: string }>(
+  results: readonly T[],
+  localSources: ReadonlySet<string>,
+): T[] {
+  return results.filter((entry) => !localSources.has(entry.source.toLowerCase()));
+}
+
 /** The saved skills are readable independently of the rest of a plugin's preview. */
 export function installedPluginSkills(config: CapabilityInstall["config"]) {
   return PluginPreviewSchema.shape.skills.safeParse(config.skills).data;

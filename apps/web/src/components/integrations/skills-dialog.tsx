@@ -1,6 +1,12 @@
 import { Plural, Trans, useLingui } from "@lingui/react/macro";
 import type { CapabilityInstall, PluginMarketplaceEntry } from "@rakazo/contracts";
-import { installedPluginSelection, pluginSkillCount, skillPacks } from "@rakazo/core";
+import {
+  filterSkillDirectoryResults,
+  installedPluginSelection,
+  pluginSkillCount,
+  skillDirectoryQuery,
+  skillPacks,
+} from "@rakazo/core";
 import {
   Button,
   Dialog,
@@ -36,24 +42,41 @@ const NOT_ASSIGNED = new Set<string>();
 export function SkillsDialog({
   onClose,
   onOpenTemplates,
+  onCreateWithChat,
 }: {
   onClose: () => void;
   onOpenTemplates?: () => void;
+  onCreateWithChat?: () => void;
 }) {
   const { t } = useLingui();
   const queries = useSpaceQueries();
   const queryClient = useQueryClient();
   const [query, setQuery] = useState("");
+  const [directoryTerm, setDirectoryTerm] = useState("");
   const [selection, setSelection] = useState<PluginSelection | null>(null);
   const [importing, setImporting] = useState(false);
   const [gitSource, setGitSource] = useState("");
   const catalog = useQuery({
     ...queries.marketplace.catalog.queryOptions({ input: { query: "" } }),
-    staleTime: (query) => (query.state.data?.unavailableRegistries.length ? 0 : 60_000),
+    staleTime: (q) => (q.state.data?.unavailableRegistries.length ? 0 : 60_000),
     refetchOnMount: true,
+  });
+  const directorySearch = skillDirectoryQuery(query, directoryTerm);
+  const directory = useQuery({
+    ...queries.marketplace.skillDirectorySearch.queryOptions({
+      input: { query: directorySearch.term },
+    }),
+    enabled: directorySearch.requested,
+    staleTime: 60_000,
+    retry: false,
   });
   const installs = useQuery(queries.capabilities.list.queryOptions());
   const packs = skillPacks(catalog.data?.entries ?? NO_ENTRIES, query);
+  const localSources = new Set(packs.map((entry) => entry.installedSource.toLowerCase()));
+  const directoryResults = directorySearch.requested
+    ? filterSkillDirectoryResults(directory.data?.results ?? [], localSources)
+    : [];
+  const waitingForDirectory = directorySearch.requested && directory.isFetching;
   const pluginInstalls = (installs.data ?? []).filter((row) => row.kind === "plugin");
   const skillSets = pluginInstalls.filter((row) => pluginSkillCount(row) !== 0);
   const catalogEntries = catalog.data?.entries ?? NO_ENTRIES;
@@ -141,12 +164,10 @@ export function SkillsDialog({
     return (
       <div className="space-y-8">
         <section data-testid="your-skills">
-          <h3 className="mb-2 px-2.5 text-body font-medium text-muted-foreground">
+          <h3 className="mb-2 text-body font-medium text-muted-foreground">
             <Trans>Your skills</Trans>
           </h3>
-          <div className="px-2.5">
-            <AgentSkills />
-          </div>
+          <AgentSkills onCreateWithChat={onCreateWithChat} />
         </section>
         {installs.isLoadingError ? (
           <div
@@ -211,7 +232,10 @@ export function SkillsDialog({
           </h3>
           <Input
             value={query}
-            onChange={(event) => setQuery(event.target.value)}
+            onChange={(event) => {
+              setQuery(event.target.value);
+              setDirectoryTerm("");
+            }}
             aria-label={t`Search skills`}
             placeholder={t`Search skills`}
             maxLength={200}
@@ -255,11 +279,76 @@ export function SkillsDialog({
           {!catalog.isPending &&
           !catalog.error &&
           !catalog.data?.unavailableRegistries.length &&
-          query.trim() !== "" &&
-          packs.length === 0 ? (
+          directorySearch.term !== "" &&
+          packs.length === 0 &&
+          directoryResults.length === 0 &&
+          !waitingForDirectory &&
+          !(directorySearch.requested && directory.isError) ? (
             <p role="status" className="text-muted-foreground/80">
               <Trans>No skills match your search.</Trans>
             </p>
+          ) : null}
+          {directorySearch.requested && directory.isError && !waitingForDirectory ? (
+            <p role="status" className="mt-4 text-center text-body text-muted-foreground">
+              <Trans>Could not search skills.sh.</Trans>
+            </p>
+          ) : null}
+          {directoryResults.length ? (
+            <div data-testid="skill-directory-results" className="mt-6">
+              <SectionHeading as="h4" className="mb-1">
+                skills.sh
+              </SectionHeading>
+              <p className="mb-2 text-body-sm text-muted-foreground">
+                <Trans>Not reviewed by Rakazo. Review the source before adding.</Trans>
+              </p>
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                {directoryResults.map((entry) => {
+                  const existing = skillSets.find(
+                    (row) => row.source.toLowerCase() === entry.source.toLowerCase(),
+                  );
+                  return (
+                    <PluginRow
+                      key={entry.id}
+                      name={entry.name}
+                      description={entry.repository}
+                      fallbackIcon="skill"
+                      installed={Boolean(existing)}
+                      onOpen={() =>
+                        setSelection(
+                          existing
+                            ? installedSelection(existing)
+                            : {
+                                source: entry.source,
+                                installedSource: entry.source,
+                                name: entry.name,
+                              },
+                        )
+                      }
+                    />
+                  );
+                })}
+              </div>
+            </div>
+          ) : null}
+          {directorySearch.eligible &&
+          (!directorySearch.requested || directory.isError || waitingForDirectory) ? (
+            <div className="mt-4 flex justify-center">
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={waitingForDirectory}
+                onClick={() => {
+                  if (directorySearch.requested) void directory.refetch();
+                  else setDirectoryTerm(directorySearch.term);
+                }}
+              >
+                {waitingForDirectory ? (
+                  <Trans>Searching…</Trans>
+                ) : (
+                  <Trans>Search skills.sh for “{directorySearch.term}”</Trans>
+                )}
+              </Button>
+            </div>
           ) : null}
         </section>
       </div>
