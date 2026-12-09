@@ -506,7 +506,6 @@
   "packages/adapters/src/runs/assembly/run-context.ts:EffectOccurrence",
   "packages/adapters/src/runs/assembly/run-context.ts:EffectState",
   "packages/adapters/src/runs/assembly/run-context.ts:RunComputerContext",
-  "packages/adapters/src/runs/assembly/run-context.ts:RunSource",
   "packages/adapters/src/runs/assembly/run-context.ts:RunTools",
   "packages/adapters/src/runs/assembly/run-context.ts:ScreenRelease",
   "packages/adapters/src/runs/assembly/run-context.ts:ScreenState",

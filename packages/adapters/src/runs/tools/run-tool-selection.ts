@@ -9,6 +9,7 @@ import {
   isBackgroundRunTrigger,
   isOwnerStartedRun,
 } from "@rakazo/core";
+import { READ_USAGE } from "../../billing/read-usage.tool-definition.js";
 import { selectCloudAgentTools } from "../../cloud-agents/cloud-agent-tools-select.js";
 import {
   CONNECT_CREDENTIAL_PROXY,
@@ -51,6 +52,7 @@ export const READ_ONLY_AGENT_TOOLS = new Set([
   "read_history",
   "read_memory_archive",
   READ_MEETING_TRANSCRIPT,
+  READ_USAGE,
   ROUTINE_ITEMS_TOOL,
   "read_email",
   "list_calendars",
