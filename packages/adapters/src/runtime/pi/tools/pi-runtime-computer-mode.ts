@@ -88,7 +88,10 @@ export async function restoreComputerModels(
   return { main: await resolve(state.main), computer: await resolve(state.computer) };
 }
 
-export function computerTarget(config: AgentRunModel): RuntimeModelTarget {
+export function computerTarget(
+  config: AgentRunModel,
+  contextBudgetTokens?: number,
+): RuntimeModelTarget {
   // Explicit configuration only: never borrow the main role's or environment credentials.
   if (!config.oauth && !config.apiKey && config.provider !== "openai-compatible")
     throw new Error("Computer model requires an explicitly authenticated configuration");
@@ -99,7 +102,7 @@ export function computerTarget(config: AgentRunModel): RuntimeModelTarget {
   return {
     config: { ...config, thinkingLevel: config.thinkingLevel ?? DEFAULT_THINKING_LEVEL },
     models: selected.models,
-    model: modelForCompletion(selected.model, config.maxTokens),
+    model: modelForCompletion(selected.model, config.maxTokens, contextBudgetTokens),
     cardMaxTokens: cardOutputCeiling(selected.model, selected.hasCardCeiling),
     apiKey: selected.apiKey,
     credentials: selected.credentials,

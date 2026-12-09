@@ -275,7 +275,11 @@ export class PiAgentRuntime implements AgentRuntime {
         }
         const { models, model, apiKey } = selectedModel;
         const toolDefs = request.tools;
-        const completionModel = modelForCompletion(model, request.model.maxTokens);
+        const completionModel = modelForCompletion(
+          model,
+          request.model.maxTokens,
+          request.contextBudgetTokens,
+        );
         trackedBudget = toolCallBudgetFor(
           request.runId,
           typeof saved?.toolCallCount === "number" ? saved.toolCallCount : 0,
@@ -288,7 +292,9 @@ export class PiAgentRuntime implements AgentRuntime {
           apiKey,
           credentials: selectedModel.credentials,
         };
-        const computer = request.computerModel ? computerTarget(request.computerModel) : undefined;
+        const computer = request.computerModel
+          ? computerTarget(request.computerModel, request.contextBudgetTokens)
+          : undefined;
         let mode = savedMode?.mode ?? "main";
         // Where the current computer-mode span began; a resumed span is not known, so it is all.
         let computerFrom = 0;

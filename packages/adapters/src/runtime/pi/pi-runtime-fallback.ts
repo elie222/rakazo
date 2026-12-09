@@ -374,7 +374,7 @@ export function fallbackAwareModelStream(
   const resolveNext = async (
     current: RuntimeModelTarget,
   ): Promise<RuntimeModelTarget | undefined> => {
-    const choices = state.request.fallbackModels ?? [];
+    const { fallbackModels: choices = [], contextBudgetTokens } = state.request;
     while (state.nextIndex < choices.length && !signalAborted()) {
       const choice = choices[state.nextIndex++];
       if (!choice) continue;
@@ -420,7 +420,7 @@ export function fallbackAwareModelStream(
         const candidate: RuntimeModelTarget = {
           config,
           models: resolved.models,
-          model: modelForCompletion(resolved.model, config.maxTokens),
+          model: modelForCompletion(resolved.model, config.maxTokens, contextBudgetTokens),
           cardMaxTokens: cardOutputCeiling(resolved.model, resolved.hasCardCeiling),
           apiKey: resolved.apiKey,
           credentials: resolved.credentials,
@@ -831,6 +831,7 @@ export function fallbackAwareModelStream(
             return;
           }
           if (event.type === "done") {
+            sizingFailure = undefined;
             state.primaryFailure = undefined;
             state.backupOutcomes.delete(modelTargetKey(target.config));
             if (

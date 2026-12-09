@@ -14,6 +14,7 @@ import type * as Core from "@rakazo/core";
 import {
   MODEL_CONTEXT_TOO_SMALL_ERROR,
   MODEL_REQUEST_LIMIT_ERROR,
+  MODEL_REQUIRED_CONTEXT_ERROR,
   normalizeRunError,
   VERBATIM_TOOL_RESULT_TOO_LARGE_ERROR,
 } from "@rakazo/core";
@@ -322,6 +323,55 @@ describe("Pi runtime transient model retries", () => {
           : message(target, [{ type: "text", text: "Ready" }], "stop"),
       ),
     );
+
+    await expect(run(input)).resolves.toContainEqual(
+      expect.objectContaining({ type: "done", text: "Ready" }),
+    );
+    expect(providerState.stream.mock.calls.map(([target]) => target.id)).toEqual([
+      primary.id,
+      backupB.id,
+    ]);
+  });
+
+  it("caps output at the helper window before preparing its first call", async () => {
+    providerState.models.set(`${primary.provider}/${primary.id}`, {
+      ...primary,
+      contextWindow: 1_000_000,
+      maxTokens: 128_000,
+    });
+    const input = request();
+    input.model.maxTokens = 128_000;
+    input.contextBudgetTokens = 128_000;
+    providerState.stream.mockImplementation((target) =>
+      stream(target, message(target, [{ type: "text", text: "Ready" }], "stop")),
+    );
+
+    await expect(run(input)).resolves.toContainEqual(
+      expect.objectContaining({ type: "done", text: "Ready" }),
+    );
+    expect(providerState.stream.mock.calls[0]![2].maxTokens).toBe(32_000);
+  });
+
+  it.each([
+    ['{"error":{"code":"context_length_exceeded","message":"Limit exceeded."}}', "body only"],
+    [
+      '400: {"message":"Provider returned error","metadata":{"raw":"Upstream maximum context length exceeded"}}',
+      "gateway metadata",
+    ],
+  ])("tries a backup for a context refusal identified by %s (%s)", async (details) => {
+    const input = request([{ provider: backupB.provider, id: backupB.id, apiKey: "fake-key" }]);
+    providerState.stream.mockImplementation((target, _context, options) => {
+      if (target.provider !== primary.provider)
+        return stream(target, message(target, [{ type: "text", text: "Ready" }], "stop"));
+      const events = new AssistantMessageEventStream();
+      void (async () => {
+        await options.onResponse({ status: 400, headers: {} }, target);
+        const failure = message(target, [], "error", details);
+        events.push({ type: "error", reason: "error", error: failure });
+        events.end(failure);
+      })();
+      return events;
+    });
 
     await expect(run(input)).resolves.toContainEqual(
       expect.objectContaining({ type: "done", text: "Ready" }),
@@ -3240,6 +3290,29 @@ describe("Pi runtime account request ceilings", () => {
       recovery: "model",
     });
     expect(providerState.stream).toHaveBeenCalledOnce();
+  });
+
+  it("reports a new local overflow after the resized request was accepted", async () => {
+    const input = {
+      ...request(),
+      model: compatibleModel(),
+      prompt: "Synthetic required turn. ".repeat(2_900),
+    };
+    const rejection = llamaCppOverflow(32_000).replaceAll("19563", "40000");
+    providerState.stream.mockImplementation((target) =>
+      stream(
+        target,
+        providerState.stream.mock.calls.length === 1
+          ? message(target, [], "error", rejection)
+          : message(target, [], "length"),
+      ),
+    );
+
+    await expect(run(input)).rejects.toMatchObject({
+      name: "ModelAccountError",
+      message: MODEL_REQUIRED_CONTEXT_ERROR,
+    });
+    expect(providerState.stream).toHaveBeenCalledTimes(2);
   });
 
   it("keeps backup outcomes when the provider mentions a cancelled oversized request", async () => {

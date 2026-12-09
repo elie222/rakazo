@@ -447,11 +447,20 @@ export function observedPiStream(
         };
       };
       let responseStatus: number | undefined;
-      const withRejectionStatus = (message: string) =>
-        (responseStatus === 409 || responseStatus === 413) &&
-        providerRejection(message).status !== responseStatus
-          ? `${responseStatus}: ${message}`.trimEnd()
+      const withRejectionStatus = (message: string) => {
+        if (
+          responseStatus !== 400 &&
+          responseStatus !== 409 &&
+          responseStatus !== 413 &&
+          responseStatus !== 422
+        )
+          return message;
+        if (providerRejection(message).status === responseStatus) return message;
+        const diagnostic = `${responseStatus}: ${message}`.trimEnd();
+        return responseStatus === 409 || providerRejection(diagnostic).sizeRefusal
+          ? diagnostic
           : message;
+      };
       try {
         // A tool-budget or cancellation stop can reach Pi's next-turn hook after
         // aborting. It is not a model invocation and must not create unknown usage.

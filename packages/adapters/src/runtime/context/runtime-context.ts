@@ -6,6 +6,7 @@ import { getLogger } from "@rakazo/logging";
 import { isVerbatimMcpResult, toolCallIdentity } from "../../mcp/verbatim-mcp-result.js";
 import { promptCacheDeclaredOff } from "../pi/models/pi-local-provider-id.js";
 import {
+  effectiveContextWindow,
   effectiveOutputReserve,
   operatorMaxTokens,
   resolveCompletionMaxTokens,
@@ -267,7 +268,7 @@ export function createRuntimeContextPolicy(
   /** The model's window, or the run's own context budget when that is smaller. */
   function windowOf(model: Model<Api>): number {
     const window = request.model.contextWindow ?? model.contextWindow;
-    return request.contextBudgetTokens ? Math.min(window, request.contextBudgetTokens) : window;
+    return effectiveContextWindow(window, request.contextBudgetTokens);
   }
   function outputReserve(model: Model<Api>): number {
     const contextWindow = windowOf(model);
