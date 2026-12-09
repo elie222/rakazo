@@ -3,9 +3,8 @@ import { Prisma } from "../database/client.js";
 import { runAsSystem } from "../database/row-security.js";
 
 type RoutineRunHealth = {
-  /** Null for the runs of routines since deleted, kept together under no name. */
-  routineId: string | null;
-  name: string | null;
+  routineId: string;
+  name: string;
   runs: number;
   failures: number;
   /** The longest finished run, or null when none has finished. */
@@ -13,7 +12,7 @@ type RoutineRunHealth = {
 };
 
 /**
- * How a member's routines ran in one Space since `since`: runs, failures (cancelled ones included)
+ * How a member's own saved routines ran in one Space since `since`: runs, failures (cancelled ones included)
  * and the slowest run that ended on its own, most failures first, at most `limit` of them. Names only, never a run's input or output.
  */
 export async function readRoutineRunHealth(
@@ -32,10 +31,9 @@ export async function readRoutineRunHealth(
         MAX(EXTRACT(EPOCH FROM (r."completedAt" - r."startedAt")) * 1000)
           FILTER (WHERE r.status IN ('completed', 'failed'))::double precision AS "slowestMs"
       FROM runs r
-      -- Deleting a routine clears its runs' routineId, so those keep only the trigger.
-      LEFT JOIN routines ro ON ro.id = r."routineId" AND ro."spaceId" = ${scope.spaceId}
+      JOIN routines ro ON ro.id = r."routineId" AND ro."spaceId" = ${scope.spaceId}
+        AND ro."userId" = ${scope.userId}
       WHERE r."spaceId" = ${scope.spaceId} AND r."userId" = ${scope.userId}
-        AND (r."routineId" IS NOT NULL OR r.trigger = 'routine')
         AND COALESCE(r."startedAt", r."createdAt") >= ${since}::timestamp(3)
         ${scope.botId ? Prisma.sql`AND r."botId" = ${scope.botId}` : Prisma.empty}
       GROUP BY ro.id, ro.name

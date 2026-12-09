@@ -156,7 +156,7 @@ describePostgres("read_usage (PostgreSQL)", () => {
     }
   });
 
-  it("keeps every routine the window saw, deleted or spending only through helpers", async () => {
+  it("keeps every saved routine the window saw, spending only through helpers included", async () => {
     const db = createDb(databaseUrl!);
     const system = asSystem(db.prisma);
     try {
@@ -205,6 +205,7 @@ describePostgres("read_usage (PostgreSQL)", () => {
       const windowStart =
         Date.parse(`${new Date().toISOString().slice(0, 10)}T00:00:00Z`) - 6 * DAY;
 
+      // A deleted routine, like a daily check-in, leaves runs with no routine and is not listed.
       const gone = await routine("Gone");
       await run({ routineId: gone.id, status: "failed" });
       await system.routine.delete({ where: { id: gone.id } });
@@ -267,14 +268,6 @@ describePostgres("read_usage (PostgreSQL)", () => {
       if ("error" in first) throw new Error(first.error);
       expect(first.routines).toEqual([
         { name: "Stalled", runs: 2, failures: 1, slowest_run_seconds: 30, cost_usd: 0 },
-        {
-          name: null,
-          deleted: true,
-          runs: 1,
-          failures: 1,
-          slowest_run_seconds: null,
-          cost_usd: null,
-        },
         { name: "Unpriced", runs: 1, failures: 0, slowest_run_seconds: null, cost_usd: null },
         { name: "Delegator", runs: 0, failures: 0, slowest_run_seconds: null, cost_usd: 0.3 },
       ]);

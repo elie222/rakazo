@@ -95,7 +95,6 @@ export async function readUsage(prisma: PrismaClient, run: FleetRun, args: Args)
 
 type RoutineView = {
   name: string | null;
-  deleted?: true;
   runs: number;
   failures: number;
   slowest_run_seconds: number | null;
@@ -112,18 +111,11 @@ function routineViews(
   );
   const views: RoutineView[] = health.routines.map((routine) => ({
     name: routine.name,
-    ...(routine.routineId === null && { deleted: true as const }),
     runs: routine.runs,
     failures: routine.failures,
     slowest_run_seconds: routine.slowestMs === null ? null : Math.round(routine.slowestMs / 1_000),
-    // Spend from deleted routines is not told apart from chats, and a routine whose runs
-    // recorded no model calls spent nothing.
-    cost_usd:
-      routine.routineId === null
-        ? null
-        : spend.has(routine.routineId)
-          ? spend.get(routine.routineId)!.costUsd
-          : 0,
+    // A routine whose runs recorded no model calls spent nothing.
+    cost_usd: spend.has(routine.routineId) ? spend.get(routine.routineId)!.costUsd : 0,
   }));
   const shown = new Set(health.routines.map((routine) => routine.routineId));
   for (const [id, routine] of spend) {
