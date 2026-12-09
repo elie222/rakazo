@@ -5,7 +5,6 @@ import { checkBreachedPassword, hashPassword } from "@rakazo/auth";
 import { MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH } from "@rakazo/core";
 import { lockOwner, recordSecurityEvent } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
-import { revokeUserDevices } from "../../auth/user-devices.js";
 import type { AdminAccountTarget } from "./account-target.js";
 import { adminAccountTarget, findAdminAccountByTarget } from "./account-target.js";
 import type { AdminCommand, AdminContext, AdminResult } from "./admin-command.js";
@@ -63,7 +62,7 @@ export async function resetAccountPassword(
   }
   const hashedPassword = await hashPassword(password);
 
-  const { sessionsRevoked } = await context.prisma.$transaction(async (tx) => {
+  const { sessionsRevoked, revokedDeviceIds } = await context.prisma.$transaction(async (tx) => {
     await lockOwner(tx, user.id, "password-reset");
     const updated = await tx.account.updateMany({
       where: { userId: user.id, providerId: "credential" },
@@ -82,23 +81,44 @@ export async function resetAccountPassword(
     }
     const revoked = await tx.session.deleteMany({ where: { userId: user.id } });
     await tx.pageApp.deleteMany({ where: { userId: user.id } });
-    return { sessionsRevoked: revoked.count };
+    // Invalidate outstanding password-reset links and other user-bound single-use tokens.
+    await tx.verification.deleteMany({ where: { value: user.id } });
+    const activeDevices = await tx.userDevice.findMany({
+      where: { userId: user.id, revokedAt: null },
+      select: { id: true },
+    });
+    if (activeDevices.length) {
+      await tx.userDevice.updateMany({
+        where: { id: { in: activeDevices.map((d) => d.id) }, revokedAt: null },
+        data: { revokedAt: new Date(), revokedBy: "session" },
+      });
+    }
+    return {
+      sessionsRevoked: revoked.count,
+      revokedDeviceIds: activeDevices.map((d) => d.id),
+    };
   });
 
-  if (context.env?.encryptionKey) {
-    await bestEffort(
-      "password reset device revocation",
-      revokeUserDevices(
-        {
+  if (revokedDeviceIds.length) {
+    const devices = context.env?.encryptionKey
+      ? new UserDevices({
           prisma: context.prisma,
-          devices: new UserDevices({
-            prisma: context.prisma,
-            forwardSecret: userDeviceForwardSecret(context.env.encryptionKey),
-          }),
-        },
-        user.id,
-      ),
-    );
+          forwardSecret: userDeviceForwardSecret(context.env.encryptionKey),
+        })
+      : undefined;
+    for (const deviceId of revokedDeviceIds) {
+      await recordSecurityEvent({
+        type: "device.revoked",
+        userId: user.id,
+        metadata: { deviceId, by: "session" },
+      });
+      if (devices) {
+        await bestEffort(
+          "password reset device disconnect",
+          devices.disconnect(deviceId, "session-ended"),
+        );
+      }
+    }
   }
 
   await recordSecurityEvent({
@@ -128,6 +148,12 @@ function validatePasswordLength(password: string) {
   }
 }
 
+type PromptState = {
+  pending: string;
+  decoder: StringDecoder;
+  escape: "none" | "esc" | "csi" | "ss3";
+};
+
 async function resolvePassword(mode: PasswordResetMode, io: PasswordResetIO): Promise<string> {
   if (mode === "generate") return randomBytes(24).toString("base64url");
   if (mode === "stdin") return readPasswordFromStdin(io.stdin);
@@ -136,7 +162,7 @@ async function resolvePassword(mode: PasswordResetMode, io: PasswordResetIO): Pr
       "Interactive password prompt requires a TTY; pass --stdin or --generate instead",
     );
   }
-  const state = { pending: "", decoder: new StringDecoder("utf8") };
+  const state: PromptState = { pending: "", decoder: new StringDecoder("utf8"), escape: "none" };
   const first = await promptHiddenPassword("New password: ", io, state);
   const second = await promptHiddenPassword("Confirm password: ", io, state);
   if (first !== second) throw new AdminCommandError("Passwords do not match");
@@ -162,7 +188,7 @@ async function readPasswordFromStdin(stdin: AsyncIterable<Buffer | string>): Pro
 function promptHiddenPassword(
   label: string,
   io: PasswordResetIO,
-  state: { pending: string; decoder: StringDecoder },
+  state: PromptState,
 ): Promise<string> {
   const { stdin, stderr } = io;
   return new Promise((resolve, reject) => {
@@ -186,10 +212,27 @@ function promptHiddenPassword(
     };
 
     const consume = (text: string): boolean => {
-      if (text.startsWith("\u001b")) return false;
       const codePoints = Array.from(text);
       for (let i = 0; i < codePoints.length; i += 1) {
         const ch = codePoints[i]!;
+        if (state.escape === "esc") {
+          if (ch === "[") state.escape = "csi";
+          else if (ch === "O") state.escape = "ss3";
+          else state.escape = "none";
+          continue;
+        }
+        if (state.escape === "ss3") {
+          state.escape = "none";
+          continue;
+        }
+        if (state.escape === "csi") {
+          if (ch >= "@" && ch <= "~") state.escape = "none";
+          continue;
+        }
+        if (ch === "\u001b") {
+          state.escape = "esc";
+          continue;
+        }
         if (ch === "\u0003") {
           state.pending = "";
           finish({ error: new AdminCommandError("Password reset cancelled") });

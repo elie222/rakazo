@@ -16,6 +16,9 @@ function createFakePrisma(options: { hasCredential?: boolean; sessionsRevoked?: 
   const accountCreate = vi.fn().mockResolvedValue({ id: "acc_1" });
   const sessionDeleteMany = vi.fn().mockResolvedValue({ count: options.sessionsRevoked ?? 2 });
   const pageAppDeleteMany = vi.fn().mockResolvedValue({ count: 1 });
+  const verificationDeleteMany = vi.fn().mockResolvedValue({ count: 1 });
+  const userDeviceFindMany = vi.fn().mockResolvedValue([{ id: "dev_1" }]);
+  const userDeviceUpdateMany = vi.fn().mockResolvedValue({ count: 1 });
   const executeRaw = vi.fn().mockResolvedValue(1);
   const securityEventCreate = vi.fn().mockResolvedValue({ id: "sec_1" });
   const tx = {
@@ -23,6 +26,8 @@ function createFakePrisma(options: { hasCredential?: boolean; sessionsRevoked?: 
     account: { updateMany: accountUpdateMany, create: accountCreate },
     session: { deleteMany: sessionDeleteMany },
     pageApp: { deleteMany: pageAppDeleteMany },
+    verification: { deleteMany: verificationDeleteMany },
+    userDevice: { findMany: userDeviceFindMany, updateMany: userDeviceUpdateMany },
   };
   const prisma = {
     user: { findMany, findUnique },
@@ -38,6 +43,9 @@ function createFakePrisma(options: { hasCredential?: boolean; sessionsRevoked?: 
     accountCreate,
     sessionDeleteMany,
     pageAppDeleteMany,
+    verificationDeleteMany,
+    userDeviceFindMany,
+    userDeviceUpdateMany,
     securityEventCreate,
   };
 }
@@ -147,6 +155,11 @@ describe("resetAccountPassword", () => {
     expect(await verifyPassword({ hash: created.password, password })).toBe(true);
     expect(db.sessionDeleteMany).toHaveBeenCalledWith({ where: { userId: "user_1" } });
     expect(db.pageAppDeleteMany).toHaveBeenCalledWith({ where: { userId: "user_1" } });
+    expect(db.verificationDeleteMany).toHaveBeenCalledWith({ where: { value: "user_1" } });
+    expect(db.userDeviceUpdateMany).toHaveBeenCalledWith({
+      where: { id: { in: ["dev_1"] }, revokedAt: null },
+      data: expect.objectContaining({ revokedBy: "session" }),
+    });
     expect(db.securityEventCreate).toHaveBeenCalledWith({
       data: expect.objectContaining({
         type: "auth.password.changed",
@@ -178,11 +191,11 @@ describe("resetAccountPassword", () => {
     expect(await verifyPassword({ hash, password: secret })).toBe(true);
   });
 
-  it("prompts twice on a TTY without echoing characters, preserves tabs, and handles backspace", async () => {
+  it("prompts twice on a TTY without echoing characters, preserves tabs, ignores mid-chunk arrow keys, and handles backspace", async () => {
     const db = createFakePrisma({ hasCredential: true, sessionsRevoked: 0 });
     const { io, stderrWrites, rawModeCalls } = createTtyIO([
-      "my\tsecretX\x7f-pw\r",
-      "my\tsecret-pw\r",
+      "my\u001b[D\tsecretX\x7f-pw\r",
+      "my\tsecret\u001b[C-pw\r",
     ]);
 
     const result = await resetAccountPassword(
