@@ -1,15 +1,26 @@
+import { getSupportedThinkingLevels } from "@earendil-works/pi-ai";
 import type { SecretStore } from "@rakazo/adapter-kit";
 import { SecretStoreUnavailableError } from "@rakazo/adapter-kit";
+import type { ThinkingLevel } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { runAsSystem } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
+import {
+  assertAllowedOpenAiCompatibleUrl,
+  assertHttpsForKeyedOpenAiCompatibleUrl,
+  compatibleEndpointPreset,
+  OPENAI_COMPATIBLE_PROVIDER_ID,
+} from "../models/endpoints/openai-compatible-url.js";
 import { modelProviderDefinition } from "../models/model-provider-registry.js";
 import { parseModelSecret, secretValuesToRedact } from "../models/model-secret.js";
 import { connectionModelSettings } from "../models/model-settings.js";
 import { modelAcceptsImageInput } from "../models/model-vision.js";
 import type { CatalogReads } from "../runtime/pi/models/pi-live-catalog.js";
 import { liveCatalogEntry, readOnce } from "../runtime/pi/models/pi-live-catalog.js";
+import type { PiCatalogEntry } from "../runtime/pi/models/pi-models.js";
+import { catalogModelLabel, listPiCatalog } from "../runtime/pi/models/pi-models.js";
+import { openAiCompatibleModel } from "../runtime/pi/models/pi-openai-compatible-provider.js";
 import type { ModelCreditOffering } from "./offerings.js";
 import { approvedModelCreditOffering, modelCreditOfferings } from "./offerings.js";
 
@@ -63,6 +74,25 @@ async function loadCreditConnection(
           });
           throw new ModelCreditConnectionUnavailableError();
         }
+        if (offering.provider === OPENAI_COMPATIBLE_PROVIDER_ID) {
+          if (secret.kind !== "openai_compatible" || !secret.apiKey?.trim())
+            throw new ModelCreditConnectionUnavailableError(
+              "Approved model connection requires an API key",
+            );
+          try {
+            const url = assertAllowedOpenAiCompatibleUrl(secret.baseUrl, { allowPrivate: false });
+            assertHttpsForKeyedOpenAiCompatibleUrl(
+              url,
+              secret.apiKey,
+              Boolean(secret.headers && Object.keys(secret.headers).length > 0),
+            );
+          } catch {
+            throw new ModelCreditConnectionUnavailableError(
+              "Approved OpenAI-compatible connection requires an allowed HTTPS endpoint",
+            );
+          }
+          return { connection, secret };
+        }
         if (secret.kind !== "api_key" || !secret.key.trim())
           throw new ModelCreditConnectionUnavailableError(
             "Approved model connection requires an API key",
@@ -112,6 +142,7 @@ export async function modelCreditUsageLookup(
   const create = modelProviderDefinition(offering.provider)?.usageLookup;
   if (!create) return undefined;
   const { secret } = await loadCreditConnection(prisma, secrets, offering);
+  if (secret.kind !== "api_key") return undefined;
   const lookup = create(secret.key);
   return {
     provider: lookup.provider,
@@ -133,11 +164,38 @@ export async function approvedModelCreditCatalogEntry(
   provider: string,
   modelId: string,
   reads?: CatalogReads,
-) {
+): Promise<PiCatalogEntry | undefined> {
   const offering = approvedModelCreditOffering(provider, modelId);
   if (!offering) return undefined;
   const { connection, secret } = await loadCreditConnection(prisma, secrets, offering, reads);
   const settings = connectionModelSettings(secret, provider, modelId, connection);
+  if (secret.kind === "openai_compatible") {
+    const base = listPiCatalog().find((item) => item.provider === provider);
+    if (!base) return undefined;
+    const model = openAiCompatibleModel(
+      modelId,
+      secret.baseUrl,
+      Boolean(settings.reasoning),
+      Boolean(settings.images),
+      settings.maxTokens,
+      settings.contextWindow,
+      secret.apiProtocol,
+    );
+    return {
+      ...base,
+      id: modelId,
+      providerName: compatibleEndpointPreset(secret.baseUrl)?.name ?? base.providerName,
+      label: catalogModelLabel(modelId),
+      live: true,
+      reasoning: model.reasoning,
+      thinkingLevels: (model.reasoning
+        ? getSupportedThinkingLevels(model)
+        : ["off"]) as ThinkingLevel[],
+      images: model.input.includes("image"),
+      contextWindow: model.contextWindow,
+      maxTokens: model.maxTokens,
+    };
+  }
   const entry = liveCatalogEntry(provider, modelId, settings);
   return entry
     ? {
@@ -163,7 +221,20 @@ export async function approvedModelCreditMaterial(
   const { connection, secret } = await loadCreditConnection(prisma, secrets, offering, reads);
   const settings = connectionModelSettings(secret, provider, modelId, connection);
   return {
-    apiKey: secret.key,
+    apiKey: secret.kind === "openai_compatible" ? secret.apiKey : secret.key,
+    ...(secret.kind === "openai_compatible"
+      ? {
+          baseUrl: secret.baseUrl,
+          apiProtocol: secret.apiProtocol,
+          headers: secret.headers,
+        }
+      : {
+          accountId: secret.accountId,
+          gatewayId: secret.gatewayId,
+          projectId: secret.projectId,
+          region: secret.region,
+          zeroDataRetention: secret.zeroDataRetention,
+        }),
     contextWindow: settings.contextWindow,
     maxTokens: settings.maxTokens,
     reasoning: settings.reasoning,
@@ -171,11 +242,6 @@ export async function approvedModelCreditMaterial(
     acceptsImages: settings.images,
     maxImagesPerPrompt: settings.maxImagesPerPrompt,
     cacheCapabilities: secret.cacheCapabilities,
-    accountId: secret.accountId,
-    gatewayId: secret.gatewayId,
-    projectId: secret.projectId,
-    region: secret.region,
-    zeroDataRetention: secret.zeroDataRetention,
     redact: secretValuesToRedact(secret),
   };
 }
