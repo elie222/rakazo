@@ -1,12 +1,15 @@
+import { useLingui } from "@lingui/react/macro";
 import type { Bot, BotAvatarSet, LabFeature, Me, Space } from "@rakazo/contracts";
 import { parseLabs, withLab } from "@rakazo/contracts";
 import type { connectedAppMarks } from "@rakazo/core";
+import { chatThreadKey } from "@rakazo/core";
 import type { RefObject } from "react";
 import { useEffect } from "react";
 import { lazyOverlay } from "../../components/ErrorBoundary";
 import { authClient } from "../../lib/auth/auth";
 import { setLabs } from "../../lib/bootstrap";
 import { invalidateVoiceConsent } from "../../lib/calls/voice-consent";
+import { replaceComposerDraft } from "../../lib/composer/composer-draft";
 import type { SpaceQueries } from "../../lib/query/query";
 import { queryClient, useSpaceQueries } from "../../lib/query/query";
 import type { createSpaceRpc, RpcClient } from "../../lib/query/rpc";
@@ -42,6 +45,9 @@ export function AppOverlays({
   overlay,
   setOverlay,
   activeBotId,
+  activeBot,
+  activeGroupId,
+  activeThreadId,
   stdioEnabled,
   messagingEnabled,
   onConnectedAppsChange,
@@ -50,13 +56,22 @@ export function AppOverlays({
   overlay: ShellOverlay;
   setOverlay: (next: ShellOverlay) => void;
   activeBotId: string | undefined;
+  activeBot: Bot | undefined;
+  activeGroupId: string | undefined;
+  activeThreadId: string | undefined;
   stdioEnabled: boolean;
   /** Messaging settings can be opened; a link there is shown only then. */
   messagingEnabled: boolean;
   onConnectedAppsChange: (apps: ReturnType<typeof connectedAppMarks>) => void;
   onOpenBot: (bot: Bot) => void;
 }) {
+  const { t } = useLingui();
   const openTemplates = () => setOverlay({ kind: "templates" });
+  const activeDraftKey = activeGroupId
+    ? `group:${activeGroupId}`
+    : activeBot
+      ? chatThreadKey(`bot:${activeBot.id}`, activeThreadId ?? activeBot.threadId)
+      : null;
   const userId = authClient.useSession().data?.user.id;
   const queries = useSpaceQueries();
   useEffect(() => {
@@ -87,7 +102,18 @@ export function AppOverlays({
         />
       ) : null}
       {overlay?.kind === "skills" ? (
-        <SkillsDialog onClose={() => setOverlay(null)} onOpenTemplates={openTemplates} />
+        <SkillsDialog
+          onClose={() => setOverlay(null)}
+          onOpenTemplates={openTemplates}
+          onCreateWithChat={
+            activeDraftKey
+              ? () => {
+                  replaceComposerDraft(activeDraftKey, t`Help me create a new skill for `, []);
+                  setOverlay(null);
+                }
+              : undefined
+          }
+        />
       ) : null}
       {overlay?.kind === "templates" ? (
         <BotTemplatesDialog

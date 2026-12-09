@@ -398,7 +398,7 @@ Steps the agent should follow.
 `;
 
 /** Your own skills in this space, plus the built-in ones; plugin skills are listed by plugin. */
-export function AgentSkills() {
+export function AgentSkills({ onCreateWithChat }: { onCreateWithChat?: () => void } = {}) {
   const organizationList = useOrganizations();
   const canShare = canShareWithOrganization(activeOrganizationForSpace(organizationList));
   const organizationScopeId = useId();
@@ -607,17 +607,18 @@ export function AgentSkills() {
             dir="auto"
           />
           <FormActions
-            className="mt-2"
+            className="mt-3"
             destructive={
               open && !open.readOnly ? (
                 <Button
                   variant="ghost"
+                  size="sm"
                   type="button"
                   disabled={busy}
                   onClick={() => void remove(open)}
-                  className={`px-3 py-1.5 text-body-sm ${
+                  className={
                     confirmingDelete ? "bg-destructive/10 text-destructive" : "text-destructive"
-                  }`}
+                  }
                 >
                   {confirmingDelete ? (
                     reachesOtherSpaces(open.availability, spaceCount) ? (
@@ -634,6 +635,7 @@ export function AgentSkills() {
           >
             <Button
               variant="ghost"
+              size="sm"
               type="button"
               disabled={busy}
               onClick={() => {
@@ -642,17 +644,17 @@ export function AgentSkills() {
                 setCreating(false);
                 setConfirmingDelete(false);
               }}
-              className="px-3 py-1.5 text-body-sm text-muted-foreground"
+              className="text-muted-foreground"
             >
               {open?.readOnly ? <Trans>Close</Trans> : <Trans>Cancel</Trans>}
             </Button>
             {!open?.readOnly ? (
               <Button
-                variant="ghost"
+                variant="secondary"
+                size="sm"
                 type="button"
                 disabled={busy || !draft.trim() || (!creating && draft === open?.content)}
                 onClick={() => void save()}
-                className="bg-muted px-3 py-1.5 text-body-sm text-foreground disabled:opacity-50"
               >
                 <Trans>Save</Trans>
               </Button>
@@ -665,6 +667,10 @@ export function AgentSkills() {
           type="button"
           disabled={busy}
           onClick={() => {
+            if (onCreateWithChat) {
+              onCreateWithChat();
+              return;
+            }
             selection.current += 1;
             setOpen(null);
             setForOrganization(false);

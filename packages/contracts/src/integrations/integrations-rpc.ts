@@ -47,6 +47,7 @@ import {
   PluginSubmissionReviewSchema,
   PluginSubmissionSchema,
   PluginSubmissionStatusSchema,
+  SkillDirectoryEntrySchema,
 } from "./plugins.js";
 
 const McpOAuthBeginSchema = z.discriminatedUnion("status", [
@@ -106,6 +107,9 @@ export const integrationsRpc = {
     catalog: oc
       .input(z.object({ query: z.string().trim().max(200).default("") }))
       .output(PluginMarketplaceCatalogSchema),
+    skillDirectorySearch: oc
+      .input(z.object({ query: z.string().trim().min(2).max(100) }))
+      .output(z.object({ results: z.array(SkillDirectoryEntrySchema) })),
     /** Admins only. */
     submissions: oc
       .input(z.object({ status: PluginSubmissionStatusSchema.default("pending") }))

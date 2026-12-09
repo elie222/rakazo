@@ -1,6 +1,6 @@
-import { plural } from "@lingui/core/macro";
+import { ph, plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
-import type { CapabilityInstall } from "@rakazo/contracts";
+import type { CapabilityInstall, SkillDirectoryEntry } from "@rakazo/contracts";
 import { pluginSite } from "@rakazo/core";
 import { useRouter } from "expo-router";
 import { useState } from "react";
@@ -46,8 +46,16 @@ export default function SkillsScreen() {
   const catalog = useScreenQuery(rpcQuery("marketplace/catalog", { query: "" }));
   const capabilities = useScreenQuery(rpcQuery("capabilities/list"));
   const [query, setQuery] = useState("");
+  const [directoryTerm, setDirectoryTerm] = useState("");
   const [importing, setImporting] = useState(false);
   const [gitUrl, setGitUrl] = useState("");
+  const trimmedQuery = query.trim();
+  const canSearchDirectory = trimmedQuery.length >= 2 && trimmedQuery.length <= 100;
+  const searchingDirectory = canSearchDirectory && directoryTerm === trimmedQuery;
+  const directory = useScreenQuery(
+    rpcQuery("marketplace/skillDirectorySearch", { query: trimmedQuery }),
+    { enabled: searchingDirectory, onFocus: false, onForeground: false },
+  );
 
   // Plugin skills are listed by their plugin, not one by one.
   const ownSkills = (skills.data ?? []).filter((skill) => skill.source !== "plugin");
@@ -73,6 +81,13 @@ export default function SkillsScreen() {
 
   const installed = new Set(installs.map((row) => row.source));
   const packs = skillPacks(entries, query);
+  const localSources = new Set(packs.map((entry) => entry.installedSource.toLowerCase()));
+  const directoryResults: SkillDirectoryEntry[] = searchingDirectory
+    ? (directory.data?.results ?? []).filter(
+        (entry) => !localSources.has(entry.source.toLowerCase()),
+      )
+    : [];
+  const waitingForDirectory = searchingDirectory && directory.isFetching;
   const skillSets = installs.filter((install) => pluginSkillCount(install) !== 0);
   const openSkills = (params: PluginParams) =>
     router.push({ pathname: "/plugin", params: { ...params, skillsOnly: "1" } });
@@ -268,6 +283,61 @@ export default function SkillsScreen() {
             </Pressable>
           ))}
         </View>
+        {searchingDirectory && directory.isError && !waitingForDirectory ? (
+          <Text style={styles.secondary}>{t`Could not search skills.sh.`}</Text>
+        ) : null}
+        {directoryResults.length ? (
+          <View testID="skill-directory-results" style={styles.list}>
+            <Text style={styles.section}>skills.sh</Text>
+            {directoryResults.map((entry) => (
+              <Pressable
+                key={entry.id}
+                accessibilityRole="button"
+                accessibilityLabel={entry.name}
+                onPress={() =>
+                  openSkills({
+                    source: entry.source,
+                    installedSource: entry.source,
+                    name: entry.name,
+                  })
+                }
+                style={({ pressed }) => [styles.row, pressed && styles.pressed]}
+              >
+                <View style={styles.skillMark}>
+                  <SkillSymbol size={17} />
+                </View>
+                <View style={styles.grow}>
+                  <Text numberOfLines={1} style={styles.title}>
+                    {entry.name}
+                  </Text>
+                  <Text numberOfLines={1} style={styles.secondary}>
+                    {entry.repository}
+                  </Text>
+                </View>
+                {installed.has(entry.source) ? (
+                  <Text style={styles.secondary}>{t`Added`}</Text>
+                ) : (
+                  <Chevron />
+                )}
+              </Pressable>
+            ))}
+          </View>
+        ) : null}
+        {canSearchDirectory && (!searchingDirectory || directory.isError || waitingForDirectory) ? (
+          <NativeActionButton
+            disabled={waitingForDirectory}
+            label={
+              waitingForDirectory
+                ? t`Searching…`
+                : t`Search skills.sh for “${ph({ query: trimmedQuery })}”`
+            }
+            onPress={() => {
+              if (searchingDirectory) void directory.refetch();
+              else setDirectoryTerm(trimmedQuery);
+            }}
+            prominence="secondary"
+          />
+        ) : null}
       </ScrollView>
     </SafeAreaView>
   );
