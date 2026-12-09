@@ -37,7 +37,7 @@ import {
 } from "../../computers/screens/computer-support.js";
 import { redactJsonText } from "../../integrations/connector-safety.js";
 import { MAX_MCP_SAVED_RESULT_BYTES } from "../../mcp/mcp-saved-result.js";
-import { saveToTooLarge } from "../../mcp/mcp-saved-result.prompt.js";
+import { SAVE_TO_SECRET_PATH, saveToTooLarge } from "../../mcp/mcp-saved-result.prompt.js";
 import {
   generateMediaFromTool,
   MEDIA_JOB_KIND,
@@ -70,7 +70,6 @@ import {
   attachFileNotFoundError,
   attachFileOutsideHomeError,
   SAVE_FILE_NO_COMPUTER,
-  SAVE_FILE_SECRET_PATH,
   SAVE_FILE_WRITE_OFF,
   saveFileMayExist,
   saveFileNoExtension,
@@ -539,15 +538,16 @@ export function connectorFileWriter(ctx: RunContext, call: ToolCall) {
       throw new ComputerFileRefusedError(SAVE_FILE_WRITE_OFF);
     }
     const portable = filePath.trim().replace(/\\/g, "/");
+    // The path is shown in the run's activity and in the refusals below, so one that holds a
+    // secret is refused first.
+    if (redactSecrets(portable, ctx.secrets) !== portable) {
+      throw new ComputerFileRefusedError(SAVE_TO_SECRET_PATH);
+    }
     if (!portable || outsideWorkspaceHome(portable) || portable.split("/").includes("..")) {
       throw new ComputerFileRefusedError(saveFileOutsideHome(filePath));
     }
     if (!path.posix.extname(portable)) {
       throw new ComputerFileRefusedError(saveFileNoExtension(filePath));
-    }
-    // The path is shown in the run's activity, so one that holds a secret is refused.
-    if (redactSecrets(portable, ctx.secrets) !== portable) {
-      throw new ComputerFileRefusedError(SAVE_FILE_SECRET_PATH);
     }
     const resolved = resolveBotWorkspacePath(ctx.computer.mode, bot.id, portable);
     const computer = await ctx.computer.get("tool", call.name);

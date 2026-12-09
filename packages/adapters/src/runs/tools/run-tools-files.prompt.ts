@@ -12,7 +12,6 @@ export function attachFileOutsideHomeError(filePath: string): string {
 /** Why a connector tool's result could not be saved to a file on the bot's computer. */
 export const SAVE_FILE_NO_COMPUTER = "no computer is configured for this bot";
 export const SAVE_FILE_WRITE_OFF = "This bot may not write files, so the result was not saved.";
-export const SAVE_FILE_SECRET_PATH = "That path contains a secret. Choose another file name.";
 
 export function saveFileOutsideHome(filePath: string): string {
   return `${filePath} is not a path inside your home folder`;

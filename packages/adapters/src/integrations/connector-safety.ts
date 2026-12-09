@@ -49,6 +49,17 @@ type JsonWithRaw = { rawJSON(text: string): unknown };
  * a secret written with any escape is found; when one is, the JSON is written again with every
  * other number's exact text kept. Other text is redacted as text.
  */
+function escapedForms(secrets: string[]): string[] {
+  return [
+    ...new Set(
+      secrets.flatMap((secret) => {
+        const escaped = JSON.stringify(secret).slice(1, -1);
+        return [secret, escaped, escaped.replaceAll("/", "\\/")];
+      }),
+    ),
+  ];
+}
+
 export function redactJsonText(text: string, secrets: string[]): string {
   const asText = redactSecrets(text, secrets);
   let found = false;
@@ -68,12 +79,21 @@ export function redactJsonText(text: string, secrets: string[]): string {
           : REDACTED_MARKER;
       }
       if (value && typeof value === "object" && !Array.isArray(value)) {
-        return Object.fromEntries(Object.entries(value).map(([key, item]) => [redact(key), item]));
+        // Keys that redact alike are numbered, so no value overwrites another.
+        const object: Record<string, unknown> = {};
+        for (const [key, item] of Object.entries(value)) {
+          let name = redact(key);
+          for (let n = 2; Object.hasOwn(object, name); n++) name = `${redact(key)} (${n})`;
+          object[name] = item;
+        }
+        return object;
       }
       return value;
     });
   } catch {
-    return asText;
+    // Text that is not one JSON document may still hold JSON, so the escaped forms JSON writers
+    // commonly use are matched too.
+    return redactSecrets(text, escapedForms(secrets));
   }
   return found ? JSON.stringify(parsed) : asText;
 }

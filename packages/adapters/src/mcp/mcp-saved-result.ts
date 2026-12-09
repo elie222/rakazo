@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import type { AdapterContext, ConnectorTool } from "@rakazo/adapter-kit";
 import { redactSecrets } from "@rakazo/core";
@@ -72,17 +73,18 @@ function savedContent(result: CallToolResult) {
   const texts = parts.flatMap((part) => (part.type === "text" ? [part.text] : []));
   const skipped = parts.length - texts.length;
   const text = texts.join("\n");
-  // JSON text is the server's exact output, so it is kept over structured content, which large
-  // integers lose precision in.
-  let json = false;
+  let parsed: unknown;
   try {
-    JSON.parse(text);
-    json = texts.length > 0;
+    parsed = texts.length > 0 ? JSON.parse(text) : undefined;
   } catch {}
-  if (json) return { text, format: "json" as const, skipped };
-  if (result.structuredContent !== undefined)
+  // JSON text holding the same data is the server's exact output, so it is kept over structured
+  // content, in which large integers lose precision.
+  if (
+    result.structuredContent !== undefined &&
+    (parsed === undefined || !isDeepStrictEqual(parsed, result.structuredContent))
+  )
     return { text: JSON.stringify(result.structuredContent), format: "json" as const, skipped };
-  return { text, format: "text" as const, skipped };
+  return { text, format: parsed === undefined ? ("text" as const) : ("json" as const), skipped };
 }
 
 export type SavedResultWrite = Awaited<
@@ -102,10 +104,14 @@ export async function saveMcpResult(
   // The path is echoed in the receipt and the run's activity.
   if (redactSecrets(saveTo.path, secrets) !== saveTo.path) return { error: SAVE_TO_SECRET_PATH };
   const redacted = redactConnectorPayload(result, secrets) as CallToolResult;
-  const content = savedContent(redacted);
-  // JSON in a text part is one string to the payload redaction, so its decoded values are checked.
-  const text = redactJsonText(content.text, secrets);
-  const { format, skipped } = content;
+  // JSON in a text part is one string to the payload redaction, so each part's decoded values are
+  // checked before parts are joined.
+  if (Array.isArray(redacted.content)) {
+    redacted.content = redacted.content.map((part) =>
+      part.type === "text" ? { ...part, text: redactJsonText(part.text, secrets) } : part,
+    );
+  }
+  const { text, format, skipped } = savedContent(redacted);
   if (!text) return { error: SAVE_TO_NOTHING };
   const size = Buffer.byteLength(text, "utf8");
   if (size > MAX_MCP_SAVED_RESULT_BYTES)

@@ -107,6 +107,36 @@ describe("saveMcpResult", () => {
     expect(JSON.parse(written[0]!)).toEqual({ token: "[redacted]" });
   });
 
+  it("redacts each text part before joining them", async () => {
+    const { ctx, written } = context();
+    await saveMcpResult(
+      {
+        content: [
+          { type: "text", text: '{"token":"\\u0070a\\/ss-0123456789"}' },
+          { type: "text", text: "Done." },
+        ],
+      },
+      saveTo,
+      ["pa/ss-0123456789"],
+      ctx,
+    );
+    expect(written[0]).toBe('{"token":"[redacted]"}\nDone.');
+  });
+
+  it("saves structured content when the JSON text holds something else", async () => {
+    const { ctx, written } = context();
+    await saveMcpResult(
+      {
+        content: [{ type: "text", text: '{"count":2}' }],
+        structuredContent: { items: [1, 2] },
+      },
+      saveTo,
+      [],
+      ctx,
+    );
+    expect(written[0]).toBe('{"items":[1,2]}');
+  });
+
   it("saves the server's JSON text over structured content, so large ids stay exact", async () => {
     const { ctx, written } = context();
     const text = '{"id":98765432109876543210}';

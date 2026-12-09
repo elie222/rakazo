@@ -598,6 +598,7 @@ describe("connectorFileWriter", () => {
     ["  ", "not a path inside your home folder"],
     ["results/catalog", "needs a file extension"],
     ["results/SECRET.json", "contains a secret"],
+    ["/etc/SECRET", "contains a secret"],
   ])("refuses %j", async (path, message) => {
     const { write, writeFile } = writer();
     await expect(write(path, "[]")).rejects.toThrow(message);
@@ -656,6 +657,12 @@ describe("connectorFileWriter", () => {
     expect(JSON.parse(saved.text)).toEqual({ pin: "[redacted]", note: "x" });
     const exact = await write("b.json", '{"pin":123456,"id":98765432109876543210}');
     expect(exact.text).toBe('{"pin":"[redacted]","id":98765432109876543210}');
+  });
+
+  it("keeps every value when a redacted key matches another", async () => {
+    const { write } = writer([], { secrets: ["SECRET"] });
+    const saved = await write("a.json", '{"SECRET":1,"[redacted]":2}');
+    expect(JSON.parse(saved.text)).toEqual({ "[redacted]": 1, "[redacted] (2)": 2 });
   });
 
   it("refuses a new file when it cannot check that the file is absent", async () => {
