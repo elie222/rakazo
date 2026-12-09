@@ -5,7 +5,8 @@ you provide. Nothing here depends on one machine or one cloud: any platform that
 and can start a one-off job will do.
 
 For one VM, see [production deployment](./self-host-production.md). For one node with everything
-inside the cluster, see [Kubernetes / k3s installation](./self-host-kubernetes.md).
+inside the cluster, see [Kubernetes / k3s installation](./self-host-kubernetes.md). For a worked
+example on managed Azure services, see [Azure Container Apps](./self-host-azure.md).
 
 <!-- UNVERIFIED: this guide is written from the code and the other layouts. Remove a marker only after its section has run. -->
 
