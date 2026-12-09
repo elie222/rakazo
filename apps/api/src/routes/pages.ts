@@ -16,6 +16,7 @@ import {
   savePageReaderState,
 } from "../content/page-collaboration.js";
 import { askPageRevision, getPageDraft, publishPageDraft } from "../content/page-revisions.js";
+import { followPageSource, pageSourceReader, storedPageBinding } from "../content/page-source.js";
 import {
   getPage,
   listPages,
@@ -25,6 +26,7 @@ import {
   setPageVisibility,
 } from "../content/pages.js";
 import type { RouterContext } from "./context.js";
+import { HEARTBEAT, withHeartbeats } from "./shared.js";
 
 export function pagesRoutes(ctx: RouterContext) {
   const { deps, authed, codexCatalog } = ctx;
@@ -114,6 +116,17 @@ export function pagesRoutes(ctx: RouterContext) {
       remove: authed.pages.remove.handler(({ context, input }) =>
         removePage(pageDeps(), context.actor, input.pageId),
       ),
+      readSource: authed.pages.readSource.handler(({ context, input }) =>
+        pageSourceReader(deps)(context.actor, input),
+      ),
+      followSource: authed.pages.followSource.handler(async function* ({ context, input }) {
+        const frames = withHeartbeats(context, (signal) =>
+          followPageSource(storedPageBinding(deps.prisma), context.actor, input, signal),
+        );
+        for await (const frame of frames) {
+          yield frame === HEARTBEAT ? { type: "heartbeat" as const } : frame;
+        }
+      }),
       ask: authed.pages.ask.handler(async function* ({ context, input }) {
         yield* askFromPage(
           { ...deps, codexCatalog },

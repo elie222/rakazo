@@ -81,7 +81,7 @@ describe("server menu", () => {
   it("lists signed-in accounts in place of their servers, with the server when not the default", () => {
     const current = defaultApiBase();
     const others = otherAccounts(current, me, parked);
-    expect(showsServerTitle(current, serverMenuEntries(current, []), others)).toBe(true);
+    expect(showsServerTitle(current, serverMenuEntries(current, []))).toBe(false);
     const actions = serverMenuActions(current, serverMenuEntries(current, saved), [], titles, {
       current: me,
       others,

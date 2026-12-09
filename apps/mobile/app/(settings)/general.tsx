@@ -395,6 +395,12 @@ export default function General() {
           <SettingsRow
             accessibilityRole="button"
             chevron="right"
+            onPress={() => router.push("/agent-import")}
+            title={t`Import an agent`}
+          />
+          <SettingsRow
+            accessibilityRole="button"
+            chevron="right"
             onPress={() => router.push("/ai-data-sharing")}
             title={t`AI data sharing`}
           />

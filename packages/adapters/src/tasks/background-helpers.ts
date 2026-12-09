@@ -45,6 +45,11 @@ import {
 } from "./background-helpers.prompt.js";
 
 const RESULT_LIMIT = 12_000;
+/**
+ * A helper works unattended through one long turn, so nothing else bounds it: no person ends it,
+ * and a model with a large window would carry every tool result whole until that window fills.
+ */
+export const HELPER_RUN_LIMITS = { contextBudgetTokens: 128_000, wrapUpAfterToolCalls: 60 };
 
 // Stop only settles a card, so it brings no job queue.
 type HelperDeps = Pick<ExecutorDeps, "prisma"> & {

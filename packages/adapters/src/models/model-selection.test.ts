@@ -256,7 +256,7 @@ describe("subscriptionSignInChoice", () => {
       thinkingLevel: "low",
     });
     expect(subscriptionSignInChoice("openai-codex", undefined, undefined)).toEqual({
-      modelId: "gpt-6.1-sol",
+      modelId: "gpt-6.2-sol",
       thinkingLevel: "low",
     });
   });

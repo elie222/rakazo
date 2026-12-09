@@ -28,9 +28,7 @@ import {
 } from "@rakazo/core";
 import type { ComputerMode, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
-  allowedConnections,
   appendEventInTransaction,
-  connectionListIn,
   createThreadMessageInTransaction,
   isPrivateBot,
   JsonColumnMismatchError,
@@ -40,7 +38,7 @@ import {
   reportJsonColumnOnce,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
-import { scheduleComputerSleep } from "../computers/computer-idle.js";
+import { routineSleepNotAfter, scheduleComputerSleep } from "../computers/computer-idle.js";
 import { ComputerBusyError, provisionComputer } from "../computers/computer-lifecycle.js";
 import { nativeShellCommandArgv } from "../computers/host/native-shell.js";
 import { privateChatComputer } from "../computers/member-computers.js";
@@ -49,7 +47,7 @@ import {
   resolveBotWorkspaceCwd,
   teamBotWorkspaceDirectory,
 } from "../computers/screens/computer-support.js";
-import { connectedContext, selectRunConnections } from "../integrations/connection-context.js";
+import { connectedContextFor } from "../integrations/connection-context.js";
 import { isEgressRefused } from "../network/network-address.js";
 import { loadPurchaseRedactions } from "../payments/purchase-service.js";
 import {
@@ -341,20 +339,7 @@ async function toolContext(
   prisma: PrismaClient,
   routine: RoutineWatchTarget,
 ): Promise<AdapterContext> {
-  const rows = await prisma.connection.findMany({
-    where: await connectionListIn(prisma, routine),
-    select: {
-      id: true,
-      connectorId: true,
-      organizationId: true,
-      provider: true,
-      providerRef: true,
-      displayName: true,
-      status: true,
-    },
-  });
-  const allowed = await allowedConnections(prisma, routine.spaceId, rows);
-  return { ...context(routine), ...connectedContext(selectRunConnections(allowed, [])) };
+  return { ...context(routine), ...(await connectedContextFor(prisma, routine)) };
 }
 
 // Lists every file under each path as "path<TAB>size<TAB>mtime". A path that
@@ -455,7 +440,11 @@ async function readComputer(
     }
     throw new RoutineWatchError(`Could not start the bot's computer: ${errorText(error)}`);
   }
-  scheduleComputerSleep(deps.jobs, bot.computer.id);
+  scheduleComputerSleep(
+    deps.jobs,
+    bot.computer.id,
+    computer.started === true ? routineSleepNotAfter() : undefined,
+  );
   // The check's own time budget starts once the computer is up.
   const botFolder = watchFolder(mode, bot.id);
   const cwd = resolveBotWorkspaceCwd(mode, bot.id, undefined);
@@ -899,7 +888,7 @@ export async function validateRoutineWatch(
 }
 
 /** A batch or explicit-approval tool is never a declared read. */
-function declaredRead(tool: ConnectorTool): boolean | undefined {
+export function declaredRead(tool: ConnectorTool): boolean | undefined {
   if (tool.explicitApproval) return false;
   return tool.batch ? undefined : tool.readOnly;
 }

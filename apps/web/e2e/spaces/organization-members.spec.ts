@@ -107,6 +107,27 @@ test("an owner invites someone to the organization, who joins with a private Spa
   await expect(settings.getByText("Invited", { exact: true })).toHaveCount(0);
   await captureScreenshot(ownerPage, testInfo, "org-members");
 
+  await test.step("the owner limits who can join to an allowed domain", async () => {
+    const membersPage = settings.getByTestId("organization-members");
+    await membersPage.getByRole("textbox", { name: "Allowed domain" }).fill("rakazo.test");
+    await membersPage.getByRole("button", { name: "Add", exact: true }).click();
+    const remove = membersPage.getByRole("button", { name: "Remove rakazo.test" });
+    await expect(remove).toBeVisible();
+    await expect(
+      membersPage.getByText("Only email addresses on these domains can join."),
+    ).toBeVisible();
+    await membersPage.getByRole("textbox", { name: "Email" }).fill(`outside-${stamp}@example.test`);
+    await membersPage.getByRole("button", { name: "Invite", exact: true }).click();
+    await expect(
+      membersPage.getByText(
+        "Only email addresses on this organization's allowed domains can be invited",
+      ),
+    ).toBeVisible();
+    await captureScreenshot(ownerPage, testInfo, "org-allowed-domains");
+    await remove.click();
+    await expect(remove).toHaveCount(0);
+  });
+
   await test.step("the owner can connect an app for Acme and the member sees it read-only", async () => {
     await ownerPage.keyboard.press("Escape");
     await ownerPage.getByRole("button", { name: "Connect apps", exact: true }).click();

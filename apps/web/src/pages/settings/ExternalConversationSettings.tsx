@@ -18,6 +18,7 @@ import {
 } from "@rakazo/core";
 import {
   Button,
+  FormActions,
   Input,
   OptionSelect,
   SectionHeading,
@@ -264,7 +265,7 @@ export function ExternalConversationSettings({
           </div>
         </div>
       ) : null}
-      <div className="mt-6 flex min-h-10 items-center gap-3">
+      <FormActions className="mt-6 min-h-10">
         <Button
           disabled={save.pending}
           onClick={() => {
@@ -281,7 +282,7 @@ export function ExternalConversationSettings({
         >
           {save.pending ? <Trans>Saving...</Trans> : <Trans>Save</Trans>}
         </Button>
-      </div>
+      </FormActions>
     </div>
   );
 }

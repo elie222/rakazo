@@ -13,6 +13,7 @@ vi.mock("../../lib/spaces/organizations", () => ({
 
 const api = vi.hoisted(() => ({
   catalog: vi.fn(),
+  skillDirectorySearch: vi.fn(),
   installs: vi.fn(),
 }));
 const installsKey = ["installs"];
@@ -22,6 +23,12 @@ vi.mock("../../lib/query/query", () => {
     marketplace: {
       catalog: {
         queryOptions: () => ({ queryKey: ["catalog"], queryFn: () => api.catalog() }),
+      },
+      skillDirectorySearch: {
+        queryOptions: ({ input }: { input: { query: string } }) => ({
+          queryKey: ["skillDirectorySearch", input.query],
+          queryFn: () => api.skillDirectorySearch(input),
+        }),
       },
     },
     capabilities: {

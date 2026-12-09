@@ -223,11 +223,9 @@ describe("a turn whose process starts stopping", () => {
         turnCheckpoint: yielded?.type === "yielded" ? yielded.checkpoint : undefined,
       });
 
+      // The fourth call is past the saved count's budget: refused, so the model answers instead.
       expect(calledPaths(resumed)).toEqual(["c"]);
-      expect(resumedEvents).toContainEqual({
-        type: "progress",
-        text: "Stopped: more than 3 tool calls in one turn.",
-      });
+      expect(resumedEvents.at(-1)).toEqual({ type: "done", text: "Done." });
     } finally {
       vi.unstubAllEnvs();
     }

@@ -39,7 +39,7 @@ import {
   expireComputerExecutionLeases,
   isUniqueViolation,
   parseComputerMode,
-  planComputerSize,
+  planComputerStart,
   recordComputerRunEnd,
   recordComputerRunStart,
   runsOnComputer,
@@ -48,7 +48,8 @@ import {
 } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { resolveAgentHomePath } from "../storage/home.js";
-import { ObjectAgentHomeStore } from "../storage/home-object-store.js";
+import { ObjectAgentHomeStore, unwrapObjectAgentHomeStore } from "../storage/home-object-store.js";
+import { RemoteDiskAgentHomeStore } from "../storage/home-remote-disk.js";
 import { announceComputerStatus } from "./computer-status-events.js";
 import {
   checkpointComputerWorkspace,
@@ -290,7 +291,7 @@ export async function provisionComputer(
     }
   }
   const homePath = resolveAgentHomePath(deps.home, existing.homeKey, deps.dataDir ?? "./data");
-  const size = await planComputerSize(deps.prisma, computerId);
+  const { size, trial } = await planComputerStart(deps.prisma, computerId);
 
   // Re-provisioning a live computer enters booting and revokes its screen URLs.
   // A provider-confirmed live reference needs setup, not a new lifecycle claim.
@@ -300,7 +301,7 @@ export async function provisionComputer(
     !existing.restorePending &&
     deps.sandbox.isRunning
   ) {
-    const ref: ComputerRef = { ...toComputerRef(existing), startSize: size };
+    const ref: ComputerRef = { ...toComputerRef(existing), startSize: size, trial };
     const checking = performance.now();
     const running = await confirmedRunning(deps.sandbox, ref, context);
     providerReadyMs += performance.now() - checking;
@@ -487,23 +488,26 @@ export async function provisionComputer(
     // produce; any other computer downloads the revision only if a replacement restores it below.
     // Only the reconnect of a computer that mounts it may find its live copy there.
     const cache = deps.home instanceof ObjectAgentHomeStore ? deps.home : undefined;
+    const remoteDisk = deps.home instanceof RemoteDiskAgentHomeStore ? deps.home : undefined;
+    const objectCache = unwrapObjectAgentHomeStore(deps.home);
     // Once this start holds the claim and before anything recreates the folder, so a deleted
     // cache comes back downloaded, never as an empty folder taken for the stored revision.
-    await cache?.forgetMissingCache(existing.homeKey);
+    await objectCache?.forgetMissingCache(existing.homeKey);
     const hydrated =
-      cache !== undefined &&
+      (cache !== undefined || remoteDisk !== undefined) &&
       sandboxKindCapabilities(
         (await deps.sandbox.provisionKind?.(existing.homeKey)) ?? deps.sandbox.describe().id,
       ).serverHomeMount === "always";
-    if (hydrated)
-      await cache.hydrate(existing.homeKey, {
-        keepLiveCache:
-          reconnecting && sandboxKindCapabilities(existing.kind).serverHomeMount === "always",
-      });
+    if (hydrated) {
+      const keepLiveCache =
+        reconnecting && sandboxKindCapabilities(existing.kind).serverHomeMount === "always";
+      if (cache) await cache.hydrate(existing.homeKey, { keepLiveCache });
+      else if (remoteDisk) await remoteDisk.hydrate(existing.homeKey, context, { keepLiveCache });
+    }
     await mkdir(homePath, { recursive: true });
     await onProgress?.("recreating");
     const owner = await computerOwnerLocale(deps.prisma, existing.userId);
-    const provisionAt = (startSize: ComputerSize | undefined) =>
+    const provisionAt = (startSize: ComputerSize | undefined, useTrial = trial) =>
       getLogger().withContext(
         { "computer.id": computerId, "run.id": context.runId, previousState: existing.state },
         () =>
@@ -519,6 +523,7 @@ export async function provisionComputer(
                   ? undefined
                   : (existing.homeRevisionAt ?? undefined),
               size: startSize,
+              ...(useTrial ? { trial: true } : {}),
               ...owner,
             },
             context,
@@ -527,12 +532,12 @@ export async function provisionComputer(
     const provision = async () => {
       const start = performance.now();
       try {
-        return await provisionAt(size);
+        return await provisionAt(size, trial);
       } catch (error) {
         // A provider that cannot move the computer to the plan's size starts it at the size it has.
         if (!(error instanceof SandboxSizeUnavailableError)) throw error;
         log.warn("computer.size_unavailable", { size, reason: error.reason });
-        return await provisionAt(undefined);
+        return await provisionAt(undefined, false);
       } finally {
         providerReadyMs += performance.now() - start;
       }
@@ -567,7 +572,11 @@ export async function provisionComputer(
       // Provision chooses its kind again, so a host change since the check above can mount a
       // cache that was not brought up to date. Failing rolls this computer back; the next start
       // downloads.
-      if (cache && !hydrated && sandboxKindCapabilities(current.kind).serverHomeMount === "always")
+      if (
+        (cache || remoteDisk) &&
+        !hydrated &&
+        sandboxKindCapabilities(current.kind).serverHomeMount === "always"
+      )
         throw new Error("Computer host changed while it was starting");
       const restores = replaces(current);
       if (restores) {
@@ -613,7 +622,7 @@ export async function provisionComputer(
       try {
         // A computer this call just created holds nothing yet; make another rather than leave
         // it behind while starting again would create a second one.
-        if (ref.fresh) await deps.sandbox.destroy(ref, context);
+        if (ref.fresh) await deps.sandbox.destroy(ref, context, { discardUnsaved: true });
         else await deps.sandbox.stop(ref, context, { discardUnsaved: true });
         ref = await provision();
         provisioned = ref;
@@ -720,7 +729,7 @@ export async function provisionComputer(
       existing.state === "running" ? "gone" : "reconciled",
     );
     logProvisioned(ref, replacement ? "create" : ref.started ? "resume" : "reuse");
-    return { ...ref, startSize: size };
+    return { ...ref, startSize: size, ...(trial ? { trial: true } : {}) };
   } catch (error) {
     log.warn("computer.provision_failed", {
       provider: existing.kind,
@@ -912,7 +921,11 @@ async function rollbackProvisionedComputer(
   try {
     await sandbox.releaseScreen?.(computer, cleanupContext).catch(() => undefined);
     if (computer.fresh) {
-      await sandbox.destroy(computer, cleanupContext);
+      if (isSandboxDamagedError(cause)) {
+        await sandbox.destroy(computer, cleanupContext, { discardUnsaved: true });
+      } else {
+        await sandbox.destroy(computer, cleanupContext);
+      }
     } else if (cause instanceof ComputerBusyError) {
       try {
         await sandbox.stop(computer, cleanupContext);
@@ -1639,7 +1652,9 @@ export async function replaceComputer(
     if (oldRef) {
       await deps.sandbox.releaseScreen?.(oldRef, context).catch(() => undefined);
       try {
-        await deps.sandbox.destroy(oldRef, context);
+        await (mode === "recover"
+          ? deps.sandbox.destroy(oldRef, context, { discardUnsaved: true })
+          : deps.sandbox.destroy(oldRef, context));
       } catch (error) {
         // Recover too: dropping the reference would orphan a sandbox that may still run.
         if (!isSandboxGoneError(error)) throw error;

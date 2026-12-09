@@ -3,11 +3,13 @@ import type { RunActivityRow } from "@rakazo/contracts";
 import { afterEach, describe, expect, it } from "vitest";
 import { messages as germanMessages } from "../locales/de/messages.po";
 import {
+  activityBrowserRouteLabel,
   activityPreview,
   formatRelativeTime,
   routineRunLateLabel,
   runStatusLabel,
 } from "./activity";
+import { activityPreviewText } from "./activity-preview.js";
 
 function german() {
   i18n.load("de", germanMessages);
@@ -103,6 +105,22 @@ describe("activityPreview", () => {
     expect(activityPreview({ ...run, trigger: "user", agentMessage: null })).toBe(
       "Maya asked: Ready",
     );
+  });
+
+  it("gives the shared preview the selected route, including for Exact", () => {
+    const run = {
+      trigger: "routine",
+      agentMessage: null,
+      promptSnippet: "Check listings",
+      browserEgressRoute: "desktop",
+    } as const;
+    expect(activityPreviewText(run)).toBe("Browsing through paired computer · Check listings");
+    expect(activityPreviewText({ ...run, promptSnippet: "", browserEgressRoute: "cloud" })).toBe(
+      "Browsing through cloud",
+    );
+    expect(activityBrowserRouteLabel("desktop")).toBe("Browsing through paired computer");
+    expect(activityBrowserRouteLabel("cloud")).toBe("Browsing through cloud");
+    expect(activityBrowserRouteLabel(undefined)).toBeUndefined();
   });
 });
 

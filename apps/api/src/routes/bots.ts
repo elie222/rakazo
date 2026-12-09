@@ -26,11 +26,9 @@ import {
   VaultFullError,
   VaultItemRefusedError,
   VaultRetryError,
-  wakeRun,
 } from "@rakazo/adapters";
 import type {
   Actor,
-  Bot,
   BotSecretMetadata,
   SettingsScope,
   VaultImportInput,
@@ -62,7 +60,6 @@ import {
   recordSecurityEvent,
   runAsSystem,
   settingsTarget,
-  THREAD_LOCK_TRANSACTION_OPTIONS,
 } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { managedAppCatalog } from "../account/onboarding.js";
@@ -74,11 +71,12 @@ import {
   createImportedBots,
   previewAgentImport,
 } from "../bots/agent-import.js";
+import { createImportedGroups } from "../bots/agent-import-groups.js";
 import { deleteAgentSecret, listAgentSecrets, putAgentSecret } from "../bots/agent-secrets.js";
+import { enqueueBotIntroRun } from "../bots/bot-intro.js";
 import { validateBotModelUpdate } from "../bots/bot-model-update.js";
 import { loadBotForRemoval, memberComputersOnModeSwitch } from "../bots/bot-removal.js";
 import { createBotFromTemplate, listBotTemplates } from "../bots/bot-templates.js";
-import { botIntroPrompt } from "../bots/hidden-turns.prompt.js";
 import {
   botEmailAddress,
   botEmailAddresses,
@@ -89,8 +87,9 @@ import { restoreBotAndRoutines, resumeRoutinesAfterRestore } from "../routines/r
 import { changedBotSettings } from "../telemetry/bot-setting-analytics.js";
 import { purgeClearedThreadMemory } from "../threads/thread-memory.js";
 import { loadMessagePage } from "../threads/thread-message-pages.js";
+import { botDetailsRoutes } from "./bot-details.js";
 import type { RouterContext } from "./context.js";
-import { computerContext, modelSetup, THREAD_MESSAGE_PAGE_SIZE } from "./shared.js";
+import { computerContext, THREAD_MESSAGE_PAGE_SIZE } from "./shared.js";
 
 function vaultScope(actor: Actor, vault?: SettingsScope, everySpace?: boolean) {
   return {
@@ -289,59 +288,7 @@ function botSecretMetadataDto(
   };
 }
 
-/**
- * Creating a bot asks only for a name and a look, so one hidden-prompt turn greets the user and
- * asks what the bot is for. The executor limits the "created" trigger to that question and the
- * bot's own profile, and answering resumes the run as the user's turn.
- */
-export async function enqueueBotIntroRun(deps: RouterDeps, actor: Actor, bot: Bot): Promise<void> {
-  const threadId = bot.threadId;
-  if (!threadId) return;
-  // In the scripted test/eval runtime an automatic run would compete with the harness's next
-  // queued response.
-  if (deps.env.agentRuntime === "scripted") return;
-  if ((await modelSetup(deps, actor)).needsModel) return;
-  const [user, space] = await Promise.all([
-    deps.prisma.user.findUnique({ where: { id: actor.userId }, select: { name: true } }),
-    deps.prisma.space.findUnique({
-      where: { id: actor.spaceId },
-      select: { name: true, isDefault: true },
-    }),
-  ]);
-  const prompt = botIntroPrompt({
-    userName: displayName(user?.name, ""),
-    spaceName: space && !space.isDefault ? space.name.trim() || null : null,
-    disabledBuiltinTools: bot.disabledBuiltinTools ?? [],
-  });
-  const run = await deps.prisma.$transaction(async (tx) => {
-    // An idempotent create (spawnKey) returns the bot it already made; it gets one intro.
-    await tx.$queryRaw`SELECT id FROM threads WHERE id = ${threadId} FOR UPDATE`;
-    if (await tx.run.findFirst({ where: { botId: bot.id }, select: { id: true } })) return null;
-    const task = await tx.task.create({
-      data: {
-        spaceId: actor.spaceId,
-        botId: bot.id,
-        threadId,
-        userId: actor.userId,
-        prompt,
-        status: "queued",
-      },
-    });
-    return tx.run.create({
-      data: {
-        spaceId: actor.spaceId,
-        botId: bot.id,
-        threadId,
-        taskId: task.id,
-        userId: actor.userId,
-        status: "queued",
-        trigger: "created",
-      },
-      select: { id: true },
-    });
-  }, THREAD_LOCK_TRANSACTION_OPTIONS);
-  if (run) await wakeRun(deps.jobs, run.id);
-}
+export { enqueueBotIntroRun } from "../bots/bot-intro.js";
 
 export function botsRoutes(ctx: RouterContext) {
   const { deps, repos, botModelValidation, removeBot, agentImportServices, groupRepos, authed } =
@@ -352,10 +299,7 @@ export function botsRoutes(ctx: RouterContext) {
       listArchived: authed.bots.listArchived.handler(async ({ context }) =>
         repos.listBots(context.actor, { archived: true }),
       ),
-      get: authed.bots.get.handler(async ({ context, input }) => {
-        const found = await repos.getBotView(context.actor, input.botId);
-        return { ...found, meetingsEnabled: await deps.meetings?.visible(context.actor, found.id) };
-      }),
+      ...botDetailsRoutes(ctx),
       create: authed.bots.create.handler(async ({ context, input }) => {
         // Older apps always send Original, which would pin every new bot to it.
         const { avatarSet: _ignored, ...request } = input;
@@ -374,6 +318,14 @@ export function botsRoutes(ctx: RouterContext) {
       ),
       importMany: authed.bots.importMany.handler(async ({ context, input }) =>
         createImportedBots(agentImportServices, context.actor, input, context.signal),
+      ),
+      importGroups: authed.bots.importGroups.handler(async ({ context, input }) =>
+        createImportedGroups(
+          agentImportServices as AgentImportServices,
+          context.actor,
+          input,
+          context.signal,
+        ),
       ),
       importSetupState: authed.bots.importSetupState.handler(async ({ context, input }) =>
         agentImportSetupState(agentImportServices as AgentImportServices, context.actor, input),
@@ -590,11 +542,13 @@ export function botsRoutes(ctx: RouterContext) {
           input.botId,
           input.mode,
         );
-        if (switched)
+        if (switched) {
+          await deps.events.publishSpaceChange?.(context.actor.spaceId, "browserRouting");
           deps.analytics?.capture(context.actor.userId, {
             name: "bot_setting_changed",
             setting: "computer",
           });
+        }
         return bot;
       }),
       archive: authed.bots.archive.handler(async ({ context, input }) => {
