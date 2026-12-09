@@ -748,7 +748,9 @@ function toAgentTool(
               ? (result as AgentToolResult<unknown>)
               : boundAgentToolResult(result as AgentToolResult<unknown>);
             // Counted when the call finishes, so parallel siblings have taken their slots.
-            const budgetWarning = toolCallBudgetWarningFor(host.toolCallBudget);
+            const budgetWarning = host.steersBudgetWarning
+              ? undefined
+              : toolCallBudgetWarningFor(host.toolCallBudget);
             // A turn-ending or pausing result is shown to the user as is.
             return budgetWarning && !host.pausePending && !isTerminatingReplyResult(finished)
               ? {
@@ -894,6 +896,8 @@ export interface ToolHost {
   foundConnectorTools?: Map<string, string>;
   /** The latest message_user call, which the next one waits for. */
   messageOrder?: Promise<void>;
+  /** The runtime warns the model of a nearly spent budget itself, outside tool results. */
+  steersBudgetWarning?: boolean;
 }
 
 export const WRAP_UP_STOPPED_NOTE = "I stopped here because this task used all its tool calls.";
@@ -1038,7 +1042,7 @@ function beginToolCall(host: ToolHost): boolean {
   return false;
 }
 
-function toolCallBudgetWarningFor(budget: ToolCallBudget): string | undefined {
+export function toolCallBudgetWarningFor(budget: ToolCallBudget): string | undefined {
   const remaining = budget.limit - budget.count;
   if (budget.limit <= 0 || remaining >= TOOL_CALL_BUDGET_WARNING_AT) return undefined;
   return toolCallBudgetWarning(remaining, budget.limit);

@@ -33,6 +33,7 @@ import {
 } from "../../approvals/approval-effect.js";
 import { deliverFinishedShells } from "../../computers/sandbox/shell-command-stream.js";
 import { withAutomatedLabels } from "../../messaging/automated-messages.js";
+import { automated } from "../../messaging/automated-messages.prompt.js";
 import { withCloudflareAuth } from "../../models/endpoints/cloudflare-ai-gateway.js";
 import {
   CUT_REPLY_CONTINUATION_PROMPT,
@@ -126,6 +127,7 @@ import {
   toAgentTools,
   toolCallBudgetExceededMessage,
   toolCallBudgetFor,
+  toolCallBudgetWarningFor,
   WRAP_UP_STOPPED_NOTE,
 } from "./tools/pi-runtime-tools.js";
 import { withPiTelemetry } from "./usage/pi-telemetry.js";
@@ -328,6 +330,7 @@ export class PiAgentRuntime implements AgentRuntime {
           pausePending: false,
           pendingShells: [],
           modelResponses: 0,
+          steersBudgetWarning: true,
         };
         resumeHost = host;
         const allTools = toAgentTools(toolDefs, host);
@@ -479,6 +482,7 @@ export class PiAgentRuntime implements AgentRuntime {
         // The run kept calling tools after it was told to finish, so it ends with what it wrote.
         let wrapUpIgnored = false;
         let wrapUpSent = false;
+        let budgetWarned = false;
         // Whether ending now would leave the user nothing: no text shown, no tools run, and the run
         // may not stay silent. Such a run answers with the empty-response text, so an empty model
         // reply is repeated first.
@@ -751,6 +755,16 @@ export class PiAgentRuntime implements AgentRuntime {
               }
               wrapUpSent = true;
               agent.steer({ role: "user", content: WRAP_UP_PROMPT, timestamp: Date.now() });
+            }
+            // Told once, apart from tool results, so a result stays whole for later shortening.
+            const budgetWarning = toolCallBudgetWarningFor(host.toolCallBudget);
+            if (budgetWarning && !budgetWarned && !wrapUpSent && turn.toolResults.length > 0) {
+              budgetWarned = true;
+              agent.steer({
+                role: "user",
+                content: automated(budgetWarning),
+                timestamp: Date.now(),
+              });
             }
             // Steered, so the output reaches the next model request like a tool result. A
             // follow-up waits until the model stops and then costs one model turn each.
@@ -1312,7 +1326,7 @@ export class PiAgentRuntime implements AgentRuntime {
         // Budget abort stops the agent underneath the model, which leaves
         // errorMessage set. Treat that as a soft stop so the turn still ends
         // with a durable assistant message instead of a failed run.
-        const budgetExceeded = host.toolCallBudget.exceeded || wrapUpIgnored;
+        let budgetExceeded = host.toolCallBudget.exceeded || wrapUpIgnored;
         const terminalMessage = agent.state.messages.at(-1);
         // pi-agent-core records provider failures as an empty assistant message and
         // still resolves the run; state.errorMessage misses length stops and failures
@@ -1322,6 +1336,18 @@ export class PiAgentRuntime implements AgentRuntime {
         const error = outputCutFailed
           ? MODEL_OUTPUT_CUT_ERROR
           : agent.state.errorMessage || providerFailure;
+        // A turn whose calls past the limit were refused, and which then failed or still ended
+        // on tool work, ends with the limit message as it would have without the refusals.
+        if (
+          !budgetExceeded &&
+          (host.toolCallBudget.refused ?? 0) > 0 &&
+          !terminatedReply &&
+          !host.pausePending &&
+          !signal.aborted &&
+          (error || toolWorkPendingFinal)
+        ) {
+          budgetExceeded = true;
+        }
         // A turn ended at a terminating tool result leaves the abort's message on the
         // agent; the reply that result carries is the answer, not a failure.
         const endedAtToolResult = Boolean(terminatedReply) && !host.pausePending && !signal.aborted;
