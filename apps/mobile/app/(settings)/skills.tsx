@@ -215,7 +215,6 @@ export default function SkillsScreen() {
             })}
           </View>
         ) : null}
-        <Text style={styles.section}>{t`Browse`}</Text>
         <TextInput
           value={query}
           onChangeText={(next) => {
