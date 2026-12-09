@@ -19,6 +19,7 @@ import {
 import { useSideInsets } from "../lib/layout/side-insets";
 import { announceToScreenReader } from "../lib/native/announce";
 import { native, useMobileTokens } from "../lib/native/native";
+import { useScreenHeader } from "../lib/navigation/screen-header";
 import { formRead, queryClient, rpcQuery, useSave } from "../lib/query/query";
 import type { SettingsTarget } from "../lib/query/settings-target";
 import { useChatExport } from "../lib/thread/chat-export";
@@ -161,6 +162,16 @@ export default function GroupSettingsScreen() {
     saving.run(input);
   }
 
+  useScreenHeader({
+    action: {
+      label: t`Save`,
+      disabled:
+        !name.trim() || selected.length < GROUP_MEMBER_MIN || selected.length > GROUP_MEMBER_MAX,
+      busy: pending,
+      onPress: save,
+    },
+  });
+
   const exportChat = useChatExport({ groupId }, target);
 
   function remove() {
@@ -218,17 +229,6 @@ export default function GroupSettingsScreen() {
             {error ?? loadError}
           </Text>
         ) : null}
-        <NativeActionButton
-          disabled={
-            !name.trim() ||
-            selected.length < GROUP_MEMBER_MIN ||
-            selected.length > GROUP_MEMBER_MAX ||
-            pending
-          }
-          label={pending ? t`Saving…` : t`Save`}
-          onPress={save}
-          style={{ marginTop: 24 }}
-        />
         {groupId ? (
           <NativeActionButton
             label={t`Pages`}

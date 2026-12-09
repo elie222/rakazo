@@ -903,8 +903,6 @@ it("resets a customized model to its defaults", async () => {
 describe("a model's own settings", () => {
   const saves = () => rpcCalls.filter(([procedure]) => procedure === "models/saveModelSettings");
   const reads = () => rpcCalls.filter(([procedure]) => procedure === "models/credentials").length;
-  const button = (label: string) =>
-    [...container.querySelectorAll("button")].find((node) => node.textContent === label);
   const show = () => act(async () => root.render(createElement(ModelSettingsScreen)));
   function hold() {
     const release = deferred();
@@ -933,12 +931,13 @@ describe("a model's own settings", () => {
     await change("Maximum output tokens", "8192");
     const readsBefore = reads();
     const release = hold();
+    const save = headerSave()!;
     await act(async () => {
-      button("Save")!.click();
-      button("Save")!.click();
+      save.click();
+      save.click();
     });
     expect(saves()).toHaveLength(1);
-    expect(button("Saving…")?.disabled).toBe(true);
+    expect(headerSave()?.disabled).toBe(true);
     saved.modelSettings = { "model-fixture": { maxTokens: 8192 } };
     try {
       await release();
@@ -947,7 +946,7 @@ describe("a model's own settings", () => {
       expect(container.textContent).toContain("Saved.");
       expect(field("Maximum output tokens")?.value).toBe("8192");
       // Nothing is left to save once the form shows what was read back.
-      expect(button("Save")).toBeUndefined();
+      expect(headerSave()).toBeUndefined();
     } finally {
       saved.modelSettings = undefined;
     }
@@ -963,7 +962,7 @@ describe("a model's own settings", () => {
     expect(container.textContent).not.toContain("Saved.");
     // The edit stays, and Save is offered again.
     expect(field("Maximum output tokens")?.value).toBe("8192");
-    expect(button("Save")?.disabled).toBe(false);
+    expect(headerSave()?.disabled).toBe(false);
   });
 
   it("says so when the save fails, keeps the edit, and lets Save be tapped again", async () => {
@@ -989,10 +988,10 @@ describe("a model's own settings", () => {
     await show();
     // Nothing to edit or save until this model's own read is back.
     expect(field("Maximum output tokens")).toBeNull();
-    expect(button("Save")).toBeUndefined();
+    expect(headerSave()).toBeUndefined();
     await release();
     expect(field("Maximum output tokens")?.value).toBe("");
-    expect(button("Save")).toBeUndefined();
+    expect(headerSave()).toBeUndefined();
   });
 
   it("does not carry one model's Saved notice over to the next model", async () => {
