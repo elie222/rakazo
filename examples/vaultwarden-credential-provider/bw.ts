@@ -56,7 +56,24 @@ const BW_MAX_STDOUT_BYTES = 4 * 1024 * 1024;
 const isStringArray = (value: unknown): value is string[] =>
   Array.isArray(value) && value.every((entry) => typeof entry === "string");
 
-export const siteOrigin = (url: string) => (URL.canParse(url) ? new URL(url).origin : "");
+export const siteOrigin = (url: string) => {
+  if (!URL.canParse(url)) return "";
+  const parsed = new URL(url);
+  return parsed.protocol === "https:" ? parsed.origin : "";
+};
+
+/** The raw bytes a base32 secret stands for, or undefined when it is not base32. */
+function decodeTotpSecret(secret: string): Buffer | undefined {
+  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+  let bits = "";
+  for (const char of secret.toUpperCase().replace(/[\s=]/g, "")) {
+    const index = alphabet.indexOf(char);
+    if (index < 0) return undefined;
+    bits += index.toString(2).padStart(5, "0");
+  }
+  const bytes = bits.match(/.{8}/g) ?? [];
+  return bytes.length ? Buffer.from(bytes.map((byte) => Number.parseInt(byte, 2))) : undefined;
+}
 
 export function parseTotpSpec(raw: string):
   | {
@@ -68,6 +85,12 @@ export function parseTotpSpec(raw: string):
   | undefined {
   const trimmed = raw.trim();
   if (!trimmed) return undefined;
+  const supported = (spec: {
+    secret: string;
+    algorithm: "sha1" | "sha256" | "sha512";
+    digits: number;
+    period: number;
+  }) => (decodeTotpSecret(spec.secret) ? spec : undefined);
   if (trimmed.toLowerCase().startsWith("otpauth://")) {
     if (!URL.canParse(trimmed)) return undefined;
     const parsed = new URL(trimmed);
@@ -88,24 +111,15 @@ export function parseTotpSpec(raw: string):
     const period = Number(parsed.searchParams.get("period") ?? "30");
     if (!Number.isInteger(digits) || digits < 6 || digits > 8) return undefined;
     if (!Number.isInteger(period) || period < 15 || period > 120) return undefined;
-    return { secret, algorithm, digits, period };
+    return supported({ secret, algorithm, digits, period });
   }
-  return { secret: trimmed, algorithm: "sha1", digits: 6, period: 30 };
+  return supported({ secret: trimmed, algorithm: "sha1", digits: 6, period: 30 });
 }
 
 export function generateTotp(raw: string, now: number): { code: string; validUntil: number } {
   const spec = parseTotpSpec(raw);
-  if (!spec) throw new Error("Unsupported TOTP format.");
-  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
-  let bits = "";
-  for (const char of spec.secret.toUpperCase().replace(/[\s=]/g, "")) {
-    const index = alphabet.indexOf(char);
-    if (index < 0) throw new Error("The TOTP secret is not valid base32.");
-    bits += index.toString(2).padStart(5, "0");
-  }
-  const bytes = bits.match(/.{8}/g) ?? [];
-  if (!bytes.length) throw new Error("The TOTP secret is empty.");
-  const key = Buffer.from(bytes.map((byte) => Number.parseInt(byte, 2)));
+  const key = spec && decodeTotpSecret(spec.secret);
+  if (!spec || !key) throw new Error("Unsupported TOTP format.");
   const periodMs = spec.period * 1000;
   const step = Math.floor(now / periodMs);
   const counter = Buffer.alloc(8);
@@ -124,8 +138,22 @@ export function readConfig(configPath: string): GatewayConfig {
   }
   const accounts: AccountConfig[] = [];
   const accountIds = new Set<string>();
+  const ACCOUNT_KEYS = ["id", "server", "sessionEnv", "dataDir", "caCertFile"];
+  const RULE_KEYS = [
+    "account",
+    "bots",
+    "mode",
+    "collections",
+    "sites",
+    "saveOrganizationId",
+    "saveCollectionId",
+  ];
   for (const entry of raw.accounts as unknown[]) {
     const item = (entry ?? {}) as Record<string, unknown>;
+    const unknown = Object.keys(item).filter((key) => !ACCOUNT_KEYS.includes(key));
+    if (unknown.length) {
+      throw new Error(`${configPath}: account has unknown keys: ${unknown.join(", ")}.`);
+    }
     const { id, server, sessionEnv, dataDir, caCertFile } = item;
     if (typeof id !== "string" || !ACCOUNT_ID.test(id) || accountIds.has(id)) {
       throw new Error(`${configPath}: each account needs a unique id matching [A-Za-z0-9-]{1,32}.`);
@@ -159,6 +187,10 @@ export function readConfig(configPath: string): GatewayConfig {
   const rules: AccessRule[] = [];
   for (const entry of raw.rules as unknown[]) {
     const item = (entry ?? {}) as Record<string, unknown>;
+    const unknown = Object.keys(item).filter((key) => !RULE_KEYS.includes(key));
+    if (unknown.length) {
+      throw new Error(`${configPath}: rule has unknown keys: ${unknown.join(", ")}.`);
+    }
     const { account, bots, mode, collections, sites, saveOrganizationId, saveCollectionId } = item;
     if (typeof account !== "string" || !accountIds.has(account)) {
       throw new Error(`${configPath}: rule references unknown account.`);
@@ -198,6 +230,11 @@ export function readConfig(configPath: string): GatewayConfig {
     }
     if (saveCollectionId && !saveOrganizationId) {
       throw new Error(`${configPath}: saveCollectionId requires saveOrganizationId.`);
+    }
+    if (saveCollectionId && collections && !collections.includes(saveCollectionId)) {
+      throw new Error(
+        `${configPath}: saveCollectionId must be one of the rule's collections, or the bot could save a login it cannot fill.`,
+      );
     }
     rules.push({
       account,
@@ -272,6 +309,8 @@ export function runBw(
       chunks.push(chunk);
     });
     child.stderr.resume();
+    // bw can exit before it reads a piped login; its stdin then errors, which is not fatal here.
+    child.stdin.on("error", () => {});
     child.on("error", () => {
       finish(new Error(`Failed to launch bw for account ${account.id}`));
     });
@@ -292,6 +331,30 @@ export function runBw(
       child.stdin.end();
     }
   });
+}
+
+/** Reads the CLI's JSON without letting a parse failure quote what it read. */
+function parseBwJson<T>(raw: string, what: string): T {
+  try {
+    return JSON.parse(raw) as T;
+  } catch {
+    throw new Error(`bw returned unexpected output for ${what}.`);
+  }
+}
+
+/** Refuses an account whose CLI profile points at another server than the configured one. */
+export async function verifyAccountServer(
+  bwBin: string,
+  configPath: string,
+  account: AccountConfig,
+): Promise<string | undefined> {
+  const raw = await runBw(bwBin, configPath, account, ["status"]);
+  const status = parseBwJson<{ status?: string; serverUrl?: string }>(raw, "status");
+  if (status.status !== "unlocked") return `the vault is "${status.status ?? "unknown"}"`;
+  const using = status.serverUrl ? siteOrigin(status.serverUrl) : "";
+  if (using !== account.server)
+    return `the CLI profile uses ${using || "no server"}, not ${account.server}`;
+  return undefined;
 }
 
 const lastSyncedAt = new Map<string, number>();
@@ -338,7 +401,9 @@ export function extractFields(item: BwItem): Field[] {
   const seenLabels = new Set<string>();
   const add = (label: string, value: string, hidden: boolean) => {
     const trimmed = label.trim().slice(0, 64);
-    if (!trimmed || fields.length >= 8) return;
+    // The client refuses an empty value and anything past 4,096 characters, and would drop the
+    // whole login for it, so such a field is left out here instead.
+    if (!trimmed || !value || value.length > 4096 || fields.length >= 8) return;
     const key = trimmed.toLowerCase();
     if (seenLabels.has(key)) return;
     seenLabels.add(key);
@@ -411,54 +476,59 @@ export async function buildCatalog(
   config: GatewayConfig,
   syncIntervalMs: number,
 ) {
-  const catalogItems: Array<{
+  type CatalogItem = {
     id: string;
     title: string;
     urls: string[];
     fields: Array<{ label: string; hidden: boolean }>;
     revision: number;
     code?: true;
-  }> = [];
-
-  for (const account of config.accounts) {
-    const accountRules = config.rules.filter((rule) => rule.account === account.id);
-    if (!accountRules.length) continue;
-    await maybeSyncAccount(bwBin, configPath, account, syncIntervalMs);
-    const raw = await runBw(bwBin, configPath, account, ["list", "items"]);
-    const items = JSON.parse(raw) as BwItem[];
-    if (!Array.isArray(items)) continue;
-    for (const item of items) {
-      if (item.type !== 1 || item.deletedDate || !VW_ITEM_ID.test(item.id)) continue;
-      const matchingRules = accountRules.filter((rule) => itemMatchesCollections(item, rule));
-      if (!matchingRules.length) continue;
-      const itemOrigins = itemHttpsOrigins(item);
-      const allowedOrigins = itemOrigins.filter((origin) =>
-        matchingRules.some((rule) => ruleAllowsSite(rule, origin)),
-      );
-      if (!allowedOrigins.length) continue;
-      const fields = extractFields(item).map(({ label, hidden }) => ({ label, hidden }));
-      if (!fields.length) continue;
-      const id = namespaceItemId(account.id, item.id);
-      if (!ID.test(id)) continue;
-      const title = (item.name ?? "").trim().slice(0, 200) || allowedOrigins[0]!;
-      const hasCode =
-        typeof item.login?.totp === "string" && Boolean(parseTotpSpec(item.login.totp));
-      const revision = createHash("sha256")
-        .update(JSON.stringify([title, allowedOrigins, fields, hasCode]))
-        .digest()
-        .readUInt32BE(0);
-      catalogItems.push({
-        id,
-        title,
-        urls: allowedOrigins.slice(0, 20),
-        fields,
-        revision,
-        ...(hasCode && { code: true as const }),
-      });
-    }
-  }
+  };
+  // One account's slow CLI must not spend every other account's time: the caller allows ten
+  // seconds for the whole catalog.
+  const perAccount = await Promise.all(
+    config.accounts.map(async (account): Promise<CatalogItem[]> => {
+      const accountRules = config.rules.filter((rule) => rule.account === account.id);
+      if (!accountRules.length) return [];
+      await maybeSyncAccount(bwBin, configPath, account, syncIntervalMs);
+      const raw = await runBw(bwBin, configPath, account, ["list", "items"]);
+      const items = parseBwJson<BwItem[]>(raw, `${account.id}'s items`);
+      const listed: CatalogItem[] = [];
+      if (!Array.isArray(items)) return listed;
+      for (const item of items) {
+        if (item.type !== 1 || item.deletedDate || !VW_ITEM_ID.test(item.id)) continue;
+        const matchingRules = accountRules.filter((rule) => itemMatchesCollections(item, rule));
+        if (!matchingRules.length) continue;
+        const itemOrigins = itemHttpsOrigins(item);
+        const allowedOrigins = itemOrigins.filter((origin) =>
+          matchingRules.some((rule) => ruleAllowsSite(rule, origin)),
+        );
+        if (!allowedOrigins.length) continue;
+        const fields = extractFields(item).map(({ label, hidden }) => ({ label, hidden }));
+        if (!fields.length) continue;
+        const id = namespaceItemId(account.id, item.id);
+        if (!ID.test(id)) continue;
+        const title = (item.name ?? "").trim().slice(0, 200) || allowedOrigins[0]!;
+        const hasCode =
+          typeof item.login?.totp === "string" && Boolean(parseTotpSpec(item.login.totp));
+        const revision = createHash("sha256")
+          .update(JSON.stringify([title, allowedOrigins, fields, hasCode]))
+          .digest()
+          .readUInt32BE(0);
+        listed.push({
+          id,
+          title,
+          urls: allowedOrigins.slice(0, 20),
+          fields,
+          revision,
+          ...(hasCode && { code: true as const }),
+        });
+      }
+      return listed;
+    }),
+  );
   const hasSaves = config.rules.some((rule) => rule.mode === "rw");
-  return { items: catalogItems, saves: hasSaves };
+  return { items: perAccount.flat(), saves: hasSaves };
 }
 
 export function buildBwLoginPayload(

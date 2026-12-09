@@ -35,7 +35,7 @@ per-bot read-only or read-write rules, see
 
 ## Settings
 
-- **Credential providers → Connect**: a label and one of the allowed origins. At most ten.
+- **Credential providers → Connect**: a label and one of the allowed origins. At most two.
 - **Pair**: makes a new 32-byte key and shows the pairing string once
   (`ecp1.<connectionId>.<userId>.<key>`), for the provider's pair command. It needs a recent
   identity confirmation.
@@ -76,9 +76,8 @@ Storage), so it needs no column of its own.
 When a paired provider's catalog says it takes new logins (`saves: true`), a login a bot creates
 with `generate_secret` goes to that provider instead of the vault. The provider stores it and
 answers with its new item; the vault keeps a provider login pointing at that item, as it does for
-any other, and Rakazo keeps no copy of the values. With more than one such provider, Rakazo tries
-each paired one in order and moves to the next only when a provider refuses (`403`); any other
-failure stops at once so a login is never saved twice. The call is approved like any other `generate_secret` call; the provider
+any other, and Rakazo keeps no copy of the values. With more than one such provider, the first
+paired one is used. The call is approved like any other `generate_secret` call; the provider
 decides which bots may use the login afterwards.
 
 If the provider can't save it, nothing is saved and the bot is told not to create the account

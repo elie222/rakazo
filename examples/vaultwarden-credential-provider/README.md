@@ -64,15 +64,25 @@ Edit `config.json`:
   - `mode`: `"ro"` (fill logins and TOTP codes only) or `"rw"` (also allows `generate_secret` to
     save new logins via `POST /v1/save`).
   - `collections` (optional): restrict access to specific Vaultwarden Organization Collection IDs.
-  - `sites` (optional): restrict fills and saves to specific `https://` origins.
+    **Omitting it allows every collection the account can see**, so set it on any account that
+    reaches more than one.
+  - `sites` (optional): restrict fills and saves to specific `https://` origins. Omitting it
+    allows every site an item names.
   - `saveOrganizationId` and `saveCollectionId` (optional, for `rw` rules): place new bot-created
-    logins directly into that Organization and Collection.
+    logins directly into that Organization and Collection. `saveCollectionId` must be one of the
+    rule's own `collections`, so a bot can always fill what it saves.
 
-Verify every configured account is unlocked:
+Both files are read strictly: an unknown key fails the whole request rather than being ignored, so
+a misspelt `collections` stops the gateway instead of quietly removing the restriction.
+
+Verify every configured account is unlocked and points at the server named in `config.json`:
 
 ```sh
 node gateway.ts check
 ```
+
+`serve` runs the same check before it listens, so a CLI profile still signed in to another server
+stops the gateway instead of quietly serving that vault.
 
 ## 3. Pair and connect Rakazo
 

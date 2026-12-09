@@ -36,6 +36,7 @@ import {
   siteOrigin,
   splitItemId,
   VW_ITEM_ID,
+  verifyAccountServer,
 } from "./bw.ts";
 
 type Pairing = { connectionId: string; userId: string; key: string };
@@ -148,23 +149,24 @@ function fitting<T>(items: T[], envelopeBytes: number, saves: boolean): T[] {
 
 const seenNonces = new Map<string, number>();
 const startedAt = Date.now();
-let replayFloor = startedAt;
+let persistedFloor = 0;
 let highestAcceptedTs = startedAt;
 if (options.replay && existsSync(options.replay)) {
   try {
     const saved = JSON.parse(readFileSync(options.replay, "utf8")) as { lastTs?: number };
     if (typeof saved.lastTs === "number" && Number.isFinite(saved.lastTs)) {
-      replayFloor = Math.max(replayFloor, saved.lastTs);
+      persistedFloor = saved.lastTs;
       highestAcceptedTs = Math.max(highestAcceptedTs, saved.lastTs);
     }
   } catch {
-    // Fall back to startedAt if the replay file cannot be read.
+    // Fall back to the in-memory bounds if the replay file cannot be read.
   }
 }
 
 function recordAcceptedTimestamp(ts: number) {
-  if (!options.replay || ts <= highestAcceptedTs) return;
+  if (ts <= highestAcceptedTs) return;
   highestAcceptedTs = ts;
+  if (!options.replay) return;
   try {
     writeAtomic(options.replay, JSON.stringify({ lastTs: highestAcceptedTs }));
   } catch {
@@ -209,7 +211,10 @@ function authenticate(
   const now = Date.now();
   if (!pairing || header("x-ecp-connection") !== pairing.connectionId) return undefined;
   if (!/^[1-9][0-9]{0,15}$/.test(ts) || Math.abs(now - time) > SKEW_MS) return undefined;
-  if (time < replayFloor || decodeBase64Url(nonce)?.length !== 16) return undefined;
+  // Nothing signed before this process started, and nothing at or before a timestamp a previous
+  // run already accepted: its nonces are gone, so the timestamp is the only thing left to check.
+  if (time < startedAt || time <= persistedFloor) return undefined;
+  if (decodeBase64Url(nonce)?.length !== 16) return undefined;
   const key = Buffer.from(pairing.key, "base64url");
   const canonical = ["req", request.method, pathname, ts, nonce, sha256Hex(body)].join("\n");
   if (!sameText(header("x-ecp-sig"), hmacHex(hkdf(key, Buffer.alloc(0), "ecp1 req"), canonical)))
@@ -387,8 +392,7 @@ async function answer(
   const fill = parseFillRequest(body);
   if (!fill) return fail(400);
   const audit = { item: fill.itemId, origin: fill.origin, bot: fill.botId, run: fill.runId };
-  const now = Date.now();
-  if (!checkBotRateLimit(fill.botId, now)) return fail(429, audit);
+  if (!checkBotRateLimit(fill.botId, Date.now())) return fail(429, audit);
   if (fill.userId !== pairing.userId || !fill.origin.startsWith("https://"))
     return fail(403, audit);
 
@@ -428,7 +432,8 @@ async function answer(
     if (typeof item.login?.totp !== "string" || !parseTotpSpec(item.login.totp)) {
       return fail(403, { ...audit, account: account.id });
     }
-    const { code, validUntil } = generateTotp(item.login.totp, now);
+    // Read after the lookup: a slow CLI may have crossed the period boundary.
+    const { code, validUntil } = generateTotp(item.login.totp, Date.now());
     plaintext = JSON.stringify({ code, ...ids, validUntil });
   }
   return ok(
@@ -531,15 +536,12 @@ async function check() {
       continue;
     }
     try {
-      const raw = await runBw(options.bw, options.config, account, ["status"]);
-      const status = JSON.parse(raw) as { status?: string; serverUrl?: string };
-      if (status.status !== "unlocked") {
-        console.error(
-          `FAIL ${account.id}: vault status is "${status.status ?? "unknown"}" (expected "unlocked").`,
-        );
+      const problem = await verifyAccountServer(options.bw, options.config, account);
+      if (problem) {
+        console.error(`FAIL ${account.id}: ${problem}.`);
         okAll = false;
       } else {
-        console.log(`OK ${account.id}: unlocked (${status.serverUrl ?? account.server})`);
+        console.log(`OK ${account.id}: unlocked on ${account.server}`);
       }
     } catch (error) {
       console.error(`FAIL ${account.id}: ${(error as Error).message}`);
@@ -549,8 +551,12 @@ async function check() {
   if (!okAll) process.exitCode = 1;
 }
 
-function serve() {
-  readConfig(options.config);
+async function serve() {
+  const config = readConfig(options.config);
+  for (const account of config.accounts) {
+    const problem = await verifyAccountServer(options.bw, options.config, account);
+    if (problem) throw new Error(`${account.id}: ${problem}`);
+  }
   const port = Number(options.port);
   if (!Number.isInteger(port) || port < 0 || port > 65535) {
     console.error(`Bad port: ${options.port}`);
@@ -558,8 +564,15 @@ function serve() {
     return;
   }
   const server = createServer((req, res) => {
-    void handle(req, res);
+    handle(req, res).catch((error: unknown) => {
+      console.error(`Could not answer: ${(error as Error).message}`);
+      if (!res.headersSent) respond(res, 503, JSON.stringify({ error: ERRORS[503] }));
+      else res.end();
+    });
   });
+  // A client that opens a request and never finishes it must not hold the gateway.
+  server.requestTimeout = 15_000;
+  server.headersTimeout = 10_000;
   server.listen(port, options.host, () => {
     const address = server.address() as AddressInfo;
     console.error(
@@ -576,7 +589,10 @@ if (command === "pair") {
 } else if (command === "check") {
   void check();
 } else if (command === "serve") {
-  serve();
+  serve().catch((error: unknown) => {
+    console.error(`Cannot start: ${(error as Error).message}`);
+    process.exitCode = 1;
+  });
 } else {
   console.error("Usage: node gateway.ts <pair|unpair|check|serve> [options]");
   process.exitCode = 1;

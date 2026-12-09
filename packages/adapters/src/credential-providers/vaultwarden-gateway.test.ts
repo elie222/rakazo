@@ -466,6 +466,59 @@ describe("vaultwarden credential provider gateway", () => {
     expect((await once(failProc, "exit"))[0]).toBe(1);
   });
 
+  it("refuses a rule with a misspelt key instead of treating the restriction as absent", async () => {
+    writeFileSync(
+      configFile,
+      JSON.stringify({
+        ...baseConfig,
+        rules: [{ account: "infra", bots: ["bot_infra"], mode: "rw", collection: [INFRA_COL] }],
+      }),
+    );
+    try {
+      await expect(
+        ask(
+          "/v1/fill",
+          "infra__aaaa1111-1111-1111-1111-111111111111",
+          "https://proxmox.example.test",
+          "bot_infra",
+        ),
+      ).rejects.toBeInstanceOf(CredentialProviderError);
+    } finally {
+      writeFileSync(configFile, JSON.stringify(baseConfig, null, 2));
+    }
+  });
+
+  it("refuses a save target outside the rule's own collections", async () => {
+    writeFileSync(
+      configFile,
+      JSON.stringify({
+        ...baseConfig,
+        rules: [
+          {
+            account: "infra",
+            bots: ["bot_infra"],
+            mode: "rw",
+            collections: [INFRA_COL],
+            saveOrganizationId: ORG_ID,
+            saveCollectionId: OTHER_COL,
+          },
+        ],
+      }),
+    );
+    try {
+      await expect(
+        ask(
+          "/v1/fill",
+          "infra__aaaa1111-1111-1111-1111-111111111111",
+          "https://proxmox.example.test",
+          "bot_infra",
+        ),
+      ).rejects.toBeInstanceOf(CredentialProviderError);
+    } finally {
+      writeFileSync(configFile, JSON.stringify(baseConfig, null, 2));
+    }
+  });
+
   it("fails closed while config.json has an invalid rule and recovers once fixed", async () => {
     writeFileSync(
       configFile,
