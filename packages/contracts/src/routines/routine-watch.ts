@@ -160,7 +160,7 @@ export const RoutineWatchSchema = z
 export type RoutineWatch = z.infer<typeof RoutineWatchSchema>;
 export type RoutineWatchInput = z.input<typeof RoutineWatchSchema>;
 
-export const RESTOCK_AVAILABILITY = ["available", "unavailable", "unknown"] as const;
+const RESTOCK_AVAILABILITY = ["available", "unavailable", "unknown"] as const;
 
 /** What a restock check read from the product page. Page data, never instructions. */
 export const RestockObservationSchema = z.object({

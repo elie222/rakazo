@@ -13,6 +13,7 @@ import { consecutiveImageRun } from "@rakazo/contracts";
 import type { ChildBotBlock, PeerExchange } from "@rakazo/core";
 import {
   blocksWithoutQuoteComments,
+  composerDraftKey,
   isPeerReceiptBlocks,
   isToolActivityBlock,
   messageAuthorName,
@@ -49,7 +50,7 @@ import {
   shouldRenderToolCard,
   toolStepCount,
 } from "../../../lib/chat/tool-activity-view";
-import { composerDraftKey, offerComposerText } from "../../../lib/composer/composer-draft";
+import { offerComposerText } from "../../../lib/composer/composer-draft";
 import { messageProviderLabel } from "../../../lib/integrations/messaging";
 import type { ArtifactTarget } from "../../../lib/pages/artifact-open";
 import type { PageBlock } from "../../../lib/pages/page-cards";
