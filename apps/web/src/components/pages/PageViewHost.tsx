@@ -15,6 +15,7 @@ import {
   useMedia,
   usePageDocument,
   usePageSession,
+  usePageSourceReader,
   useReviewedPageContent,
 } from "../../lib/pages/pages";
 import { useSave, useSpaceQueries } from "../../lib/query/query";
@@ -85,6 +86,7 @@ function OpenPage({
     pageId !== null &&
     page.data?.abilities.includes("ask") === true &&
     pageAskChat(page.data) !== null;
+  const readSource = usePageSourceReader(rpc, pageId === null ? undefined : page.data);
   const viewer = usePageDocument(
     content,
     sheet ? "background" : "card",
@@ -94,6 +96,7 @@ function OpenPage({
     undefined,
     savedState,
     askChat,
+    readSource !== undefined,
   );
   const [shareOpen, setShareOpen] = useState(false);
   const link = useQuery({
@@ -208,6 +211,7 @@ function OpenPage({
       onAsk={
         data && askChat ? (text) => askPageBot(rpc, data, text, asking.current?.signal) : undefined
       }
+      onSource={readSource}
       onSaveState={savedState ? readerState.save : undefined}
       share={
         data ? (

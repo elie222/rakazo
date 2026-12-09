@@ -193,7 +193,6 @@
   "apps/web/src/lib/platform/browser-notifications.ts:BrowserNotificationPermission",
   "apps/web/src/lib/preferences/bots-sidebar-pref.ts:BOTS_SIDEBAR_MAX_WIDTH",
   "apps/web/src/lib/preferences/stored-preference.ts:StoredPreference",
-  "apps/web/src/lib/query/follow-stream.ts:streamOpenRetryMs",
   "apps/web/src/pages/plugins/domain-search.tsx:DomainSearchState",
   "apps/web/src/pages/plugins/source-form.tsx:SourceForm",
   "apps/web/src/pages/settings/AccountSettingsOverlay.tsx:SettingsGeneralProps",
