@@ -312,6 +312,33 @@ describe("acpAgentRuntime", () => {
     expect(promptText()).toContain("[You]: Routine reply");
   });
 
+  it("resumes a routine's own session after an approval pause, leaving the chat's alone", async () => {
+    const runtime = acpAgentRuntime(fallback, descriptor(), { accessCheck: allowed });
+    const threadId = `thread-${randomUUID()}`;
+    const runId = randomUUID();
+    const executeTool = vi
+      .fn()
+      .mockResolvedValueOnce(approvalPausedToolResult())
+      .mockResolvedValueOnce({ sent: true });
+    const routine = { threadId, runId, executeTool, recentRoutineHistory: true };
+
+    await collect(runtime, request({ threadId, prompt: "hello" }));
+    await collect(runtime, request({ ...routine, prompt: "Send a note" }));
+    const continuation = buildApprovalContinuation(
+      [{ kind: "send_note", request: executeTool.mock.calls[0]?.[1] }],
+      (args) => JSON.stringify(args),
+    )!;
+    const resumed = await collect(runtime, request({ ...routine, prompt: continuation }));
+
+    const sessionOf = (event: Recorded | undefined) =>
+      (event?.params as { sessionId?: string } | undefined)?.sessionId;
+    const routineSession = sessionOf(requests("session/prompt")[1]);
+    expect(resumed.text).toBe('Done: {"sent":true}');
+    expect(requests("session/new")).toHaveLength(2);
+    expect(requests("session/resume").map(sessionOf)).toEqual([routineSession]);
+    expect(requests("session/delete").map(sessionOf)).toEqual([routineSession]);
+  });
+
   it("keeps the newest message when it alone is longer than a new session's history", async () => {
     const runtime = acpAgentRuntime(fallback, descriptor(), { accessCheck: allowed });
     const long = `start ${"x".repeat(40_000)} end`;

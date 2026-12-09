@@ -180,14 +180,17 @@ async function runAcpTurn(
 
   // A helper call (a summary, a check, a page revision, a meeting answer) is not a chat turn: it
   // gets a session of its own that is deleted afterwards, and leaves the chat's session alone.
-  // Chat turns are answers or background helper runs, and always have tools. A routine that runs
-  // beside the chat reads only its recent messages, so it neither needs nor grows the chat's session.
-  const besideChat = request.recentRoutineHistory === true;
+  // Chat turns are answers or background helper runs, and always have tools.
   const oneShot =
-    besideChat ||
     request.tools.length === 0 ||
     (request.usageOperationKind !== "answer" && request.usageOperationKind !== "subagent");
-  const key = sessionKey(descriptor.id, request.botId, request.threadId);
+  const chatKey = sessionKey(descriptor.id, request.botId, request.threadId);
+  // A routine beside the chat reads only its recent messages, so it neither needs nor grows the
+  // chat's session. It keeps one of its own for its run, which a pause for approval resumes.
+  const besideChat = request.recentRoutineHistory === true;
+  const key = besideChat
+    ? sessionKey(descriptor.id, request.botId, `${request.threadId}:${request.runId}`)
+    : chatKey;
   const cwd = join(
     agentFolder(),
     createHash("sha256").update(`${descriptor.id}\0${request.botId}`).digest("hex").slice(0, 24),
@@ -600,6 +603,11 @@ async function runAcpTurn(
         current.replies.delete(current.replies.values().next().value!);
       }
     }
+    // A routine's own session ends with its run.
+    if (besideChat && !host.pausePending) {
+      forgetSession(key);
+      droppedSession = true;
+    }
     // Helpers read the answer from here.
     push(replyText.trim() ? { type: "done", text: replyText } : { type: "done" });
   } catch (error) {
@@ -637,7 +645,7 @@ async function runAcpTurn(
     // A turn that ended before sending its message leaves the note for the next one.
     if (includeOwnReplies && !sentPrompt) noteReplyElsewhere(key);
     // A turn beside the chat's own wrote a reply its session never saw; the next turn sends it.
-    if (!ownsChatSession && (!oneShot || besideChat) && replied) noteReplyElsewhere(key);
+    if (replied && (besideChat || (!ownsChatSession && !oneShot))) noteReplyElsewhere(chatKey);
     if (connection) {
       // Give a cancelled turn a moment to settle so the CLI saves the session cleanly.
       if (inFlight && sessionId) {
