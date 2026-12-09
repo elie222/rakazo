@@ -111,7 +111,8 @@ function normalizeEntry(value: unknown): SkillDirectoryEntry | null {
   return {
     id,
     name,
-    source: `https://github.com/${repo}`,
+    // Lowercase to match parsePluginSource's canonical GitHub URLs stored on installs.
+    source: `https://github.com/${repo.toLowerCase()}`,
     repository: repo,
     installs,
   };

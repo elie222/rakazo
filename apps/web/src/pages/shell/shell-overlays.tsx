@@ -9,7 +9,7 @@ import { lazyOverlay } from "../../components/ErrorBoundary";
 import { authClient } from "../../lib/auth/auth";
 import { setLabs } from "../../lib/bootstrap";
 import { invalidateVoiceConsent } from "../../lib/calls/voice-consent";
-import { replaceComposerDraft } from "../../lib/composer/composer-draft";
+import { appendComposerDraftText } from "../../lib/composer/composer-draft";
 import type { SpaceQueries } from "../../lib/query/query";
 import { queryClient, useSpaceQueries } from "../../lib/query/query";
 import type { createSpaceRpc, RpcClient } from "../../lib/query/rpc";
@@ -108,7 +108,7 @@ export function AppOverlays({
           onCreateWithChat={
             activeDraftKey
               ? () => {
-                  replaceComposerDraft(activeDraftKey, t`Help me create a new skill for `, []);
+                  appendComposerDraftText(activeDraftKey, t`Help me create a new skill for `);
                   setOverlay(null);
                 }
               : undefined
