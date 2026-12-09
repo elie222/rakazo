@@ -1,5 +1,5 @@
 import type { MessagingSurface } from "./interfaces.js";
-import type { MessagingPlatformDescriptor } from "./types.js";
+import type { MessagingPlatformDescriptor } from "./messaging.js";
 
 /** A verified external workspace belongs to exactly one Rakazo space. */
 export interface MessagingInstallation {

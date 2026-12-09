@@ -19,13 +19,6 @@ vi.mock("../../lib/query/rpc", () => {
   const rpc = { bots, connections: { catalog: vi.fn(async () => []) } };
   return { rpc, rpcForSpace: () => rpc, createSpaceRpc: () => rpc, selectedSpaceId: () => null };
 });
-vi.mock("@lingui/react/macro", () => ({
-  Trans: ({ children }: { children: ReactNode }) => children,
-  useLingui: () => ({
-    t: (parts: TemplateStringsArray, ...values: unknown[]) => String.raw(parts, ...values),
-    i18n: { locale: "en" },
-  }),
-}));
 vi.mock("@rakazo/chat-ui/web", () => ({
   ChatMarkdown: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
 }));

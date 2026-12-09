@@ -118,6 +118,7 @@ const VENDORS = [
   "keenable",
   "boatdev",
   "insforge",
+  "onecli",
   "exe\\.dev",
   "exedev",
 ];

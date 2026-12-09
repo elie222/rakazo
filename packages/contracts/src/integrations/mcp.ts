@@ -171,6 +171,12 @@ export function parseMcpOAuthAuthorizationParams(value: string): Record<string, 
 export const McpSourcePresetSchema = z.object({
   id: z.string(),
   name: z.string(),
+  /** Short plain-language summary shown on the preset row and connect view. */
+  description: z.string().optional(),
+  /** Bundled icon (e.g. inline SVG data URI) so built-in presets need no external fetch. */
+  logo: z.string().optional(),
+  /** Official product site used as fallback to resolve the preset's icon. */
+  site: z.string().url().optional(),
   /** Fixed endpoint; omitted when the person enters their own. */
   url: z.string().url().optional(),
   /** Endpoint filled in for the person to keep or change, when `url` is not fixed. */
@@ -218,6 +224,33 @@ const McpOAuthClientFields = {
     }, "Extra authorization parameters cannot set the OAuth flow's own parameters")
     .optional(),
 };
+/**
+ * A deployment-wide OAuth client as an admin sees it. Its secret never comes back, only whether
+ * one is saved.
+ */
+export const McpDefaultOAuthClientSchema = z.object({
+  /** The authorization server's issuer URL the client is registered with. */
+  issuer: z.string(),
+  clientId: z.string(),
+  secretSaved: z.boolean(),
+  /** Origins of the MCP servers allowed to sign in with it. */
+  servers: z.array(z.string()),
+  scope: z.string().nullable(),
+  authorizationParams: z.string().nullable(),
+});
+export const McpDefaultOAuthClientsSchema = z.object({
+  clients: z.array(McpDefaultOAuthClientSchema),
+  /** Nothing is saved here, so clients set in the server's environment apply. */
+  fromEnvironment: z.boolean(),
+});
+export type McpDefaultOAuthClients = z.infer<typeof McpDefaultOAuthClientsSchema>;
+/** Adds a client, or replaces the one saved for the same issuer. */
+export const McpDefaultOAuthClientInput = z.object({
+  issuer: McpRemoteEndpointSchema,
+  ...McpOAuthClientFields,
+  servers: z.array(McpRemoteEndpointSchema).min(1).max(100),
+});
+export type McpDefaultOAuthClientInput = z.infer<typeof McpDefaultOAuthClientInput>;
 /** A client registered with the server's OAuth provider out of band, for
  * providers without dynamic client registration. On update, omit it to keep
  * the stored client and send null to remove it. A remote server discovers its
@@ -266,6 +299,21 @@ export const McpServerConfigInput = z.discriminatedUnion("transport", [
 ]);
 export type McpServerConfigInput = z.infer<typeof McpServerConfigInput>;
 
+/** Another account at a remote server's address, signed in with its own OAuth client. */
+export const McpServerAccountInput = z.object({
+  /** The server to add an account to. */
+  id: Id,
+  /** What tells this account apart, e.g. "Work". */
+  name: z.string().trim().min(1).max(60),
+  /** The account's own headers, e.g. its API key; the parent's are never copied. */
+  headers: McpHeadersSchema.default({}),
+  oauthClient: McpOAuthClientInput,
+  /** The parent address the form opened with; credentials are refused if the server moved. */
+  expectedEndpoint: z.string().url().optional(),
+  expectedTransport: z.enum(["streamable_http", "sse"]).optional(),
+});
+export type McpServerAccountInput = z.infer<typeof McpServerAccountInput>;
+
 /**
  * Last observed launch/discovery outcome of an MCP server. `installing` covers a stdio
  * package being prepared; `unknown` means nothing has tried to reach the server yet.
@@ -290,6 +338,7 @@ export const McpServerSchema = z.object({
   description: z.string(),
   transport: McpTransportSchema,
   endpoint: z.string().url().nullable(),
+  logo: z.string().nullable().optional(),
   command: z.string().nullable(),
   /** Arguments are stored encrypted and never returned. */
   hasArgs: z.boolean(),
@@ -301,6 +350,12 @@ export const McpServerSchema = z.object({
   oauthStatus: z.enum(["none", "connected", "reconnect"]),
   /** The pre-registered OAuth client, when one is configured. Its secret is never returned. */
   oauthClientId: z.string().nullable(),
+  /** The authorization server that client is bound to, once it is. */
+  oauthAuthorizationServer: z.string().nullable().optional(),
+  /** The canonical OAuth callback URL this deployment accepts for pre-registered clients. */
+  oauthRedirectUri: z.string().url().optional(),
+  /** The server this one is another account of: same address, its own sign-in. */
+  accountOfId: Id.nullable().optional(),
   health: McpServerHealthSchema,
   enabled: z.boolean(),
   /** Keep this server's tool results whole instead of cutting them to fit context. */

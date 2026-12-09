@@ -1,11 +1,6 @@
-import { describe, expect, it, vi } from "vitest";
-
-vi.mock("@lingui/core/macro", () => ({
-  t: (strings: TemplateStringsArray) => strings.join(""),
-}));
-
 import type { Routine } from "@rakazo/contracts";
 import { ROUTINE_DEFAULT_NAME, ROUTINE_DEFAULT_PROMPT } from "@rakazo/core";
+import { describe, expect, it } from "vitest";
 import {
   draftStateFromRoutine,
   emptyRoutineDraftState,

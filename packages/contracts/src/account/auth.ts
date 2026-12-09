@@ -108,6 +108,20 @@ export const accountSecuritySchema = z.object({
 });
 export type AccountSecurity = z.infer<typeof accountSecuritySchema>;
 
+/** Accounts one browser stays signed in to at once, the one in use included. */
+export const MAX_SIGNED_IN_ACCOUNTS = 10;
+
+/** Other accounts this browser is signed in to, most recently used first. */
+export const switchableAccountsSchema = z.array(
+  z.object({
+    id: z.string().min(1),
+    name: z.string(),
+    email: z.string(),
+    image: z.string().nullable(),
+  }),
+);
+export type SwitchableAccount = z.infer<typeof switchableAccountsSchema>[number];
+
 /** Only a complete pre-SSO shape may opt into password-only compatibility. */
 export const legacyAuthCapabilitiesSchema = authCapabilitiesSchema
   .omit({ sso: true, passwordAuth: true })

@@ -3,6 +3,7 @@ import path from "node:path";
 import type { AdapterContext } from "@rakazo/adapter-kit";
 import type * as Db from "@rakazo/db";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
+import { computerServesBot } from "@rakazo/db";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { DockerSandboxProvider } from "../providers/computer/docker/docker-sandbox.js";
 import { FakeSandboxProvider } from "../providers/computer/fake/fake-sandbox.js";
@@ -15,6 +16,7 @@ import { HostAwareSandbox } from "./sandbox/host-aware-sandbox.js";
 vi.mock("@rakazo/db", async (importOriginal) => ({
   ...(await importOriginal<typeof Db>()),
   planComputerSize: vi.fn(async () => "standard"),
+  planComputerStart: vi.fn(async () => ({ size: "standard", trial: false })),
 }));
 
 const context = {
@@ -220,7 +222,7 @@ describe("running Docker computer reuse", () => {
         if (change !== "cancel") {
           expect(f.updateMany).toHaveBeenCalledWith(
             expect.objectContaining({
-              where: expect.objectContaining({ bots: { some: { id: "bot", archivedAt: null } } }),
+              where: expect.objectContaining({ AND: [computerServesBot("bot")] }),
             }),
           );
         } else expect(f.updateMany).not.toHaveBeenCalled();

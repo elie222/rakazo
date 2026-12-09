@@ -1,5 +1,6 @@
 import type { ScopedBatchAction } from "@rakazo/contracts";
 import { CATALOG_APPROVAL_TOOL } from "@rakazo/contracts";
+import type { ApprovalEffectStatus } from "@rakazo/core";
 import {
   isToolEffectIdempotencyKey,
   legacyScopedToolEffectIdempotencyKey,
@@ -26,7 +27,12 @@ import { runLeaseFor } from "../assembly/run-messages.js";
 import type { ExecutorDeps } from "../executor/executor-deps.js";
 
 /** Effects that got past the approval gate: approved, allowed by a rule or review, or run. */
-export const PASSED_EFFECT_STATUSES = ["approved", "executing", "uncertain", "completed"];
+export const PASSED_EFFECT_STATUSES: ApprovalEffectStatus[] = [
+  "approved",
+  "executing",
+  "uncertain",
+  "completed",
+];
 
 export const APPROVED_EFFECT_REPLAY_ORDER = [{ createdAt: "asc" as const }, { id: "asc" as const }];
 

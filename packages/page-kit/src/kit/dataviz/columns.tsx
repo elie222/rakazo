@@ -165,7 +165,7 @@ export function Columns({
   );
 }
 
-export type Series = { name: ReactNode; values: number[] };
+export type Series = { name: ReactNode; values: number[]; comparison?: boolean };
 
 /** Several series per label, side by side or stacked, with an optional reference line. */
 export function ColumnSeries({
@@ -233,6 +233,10 @@ export function ColumnSeries({
   const labelWidth = Math.max(...names.map((name) => textWidth(text(name)) + 8), 1);
   const labelled = new Set(thinLabels(count, right - left, Math.max(labelWidth, slot), 40));
   const active = hover.active;
+  let hues = 0;
+  const colors = rows.map((item) =>
+    item.comparison === true ? "var(--rk-other)" : seriesColor(hues++),
+  );
   const description = describe(
     Array.from(
       { length: count },
@@ -246,8 +250,8 @@ export function ColumnSeries({
         <SeriesLegend
           items={rows.map((item, index) => ({
             name: item.name,
-            color: seriesColor(index),
-            mark: stacked ? "dot" : "line",
+            color: colors[index]!,
+            mark: item.comparison === true ? "dash" : stacked ? "dot" : "line",
           }))}
         />
       ) : null}
@@ -270,8 +274,9 @@ export function ColumnSeries({
                 {rows.map((item, seriesIndex) => {
                   const v = value(item, index);
                   if (v <= 0) return null;
+                  const comparison = item.comparison === true;
                   const style = {
-                    fill: seriesColor(seriesIndex),
+                    fill: colors[seriesIndex]!,
                   };
                   if (stacked) {
                     const bottom = y(sum) - (sum > 0 ? gap : 0);
@@ -282,6 +287,7 @@ export function ColumnSeries({
                       <path
                         key={seriesIndex}
                         d={columnPath(start, topEdge, bar, bottom, 2, bottom >= baseline)}
+                        data-comparison={comparison || undefined}
                         style={style}
                       />
                     );
@@ -290,6 +296,7 @@ export function ColumnSeries({
                     <path
                       key={seriesIndex}
                       d={columnPath(start + seriesIndex * (bar + gap), y(v), bar, baseline, 6)}
+                      data-comparison={comparison || undefined}
                       style={style}
                     />
                   );
@@ -331,7 +338,7 @@ export function ColumnSeries({
                     ...rows.map((item, i) => ({
                       name: item.name,
                       value: label(value(item, active)),
-                      color: seriesColor(i),
+                      color: colors[i]!,
                     })),
                     ...(stacked && rows.length > 1
                       ? [{ name: words.t("total"), value: label(totals[active]!) }]

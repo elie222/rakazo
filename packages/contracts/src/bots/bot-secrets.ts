@@ -755,7 +755,6 @@ export const VaultBotSchema = z.object({
   spaceName: z.string(),
   archived: z.boolean(),
 });
-export type VaultBot = z.infer<typeof VaultBotSchema>;
 
 /**
  * A saved value shown to its owner after they confirm it's them: a login's fields, a card, or the

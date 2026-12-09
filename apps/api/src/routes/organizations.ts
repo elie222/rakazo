@@ -190,7 +190,7 @@ export function organizationsRoutes(ctx: RouterContext) {
                 deps.billing?.syncSeats(input.organizationId),
               );
               await leaveOrganizationSpaces(
-                deps.prisma,
+                deps,
                 {
                   organizationId: input.organizationId,
                   userId: input.userId,

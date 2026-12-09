@@ -6,16 +6,21 @@ import { useTimeout } from "@rakazo/chat-ui/hooks";
 import type {
   MessagingAgentConnection,
   MessagingChannelMembership,
+  MessagingInstallationSummary,
   MessagingStatus,
 } from "@rakazo/contracts";
 import {
   createMessagingLinkGuard,
+  isTelegramProvider,
   messagingChatApps,
+  messagingLinkUrl,
   messagingProviderName,
   messagingRequests,
 } from "@rakazo/core";
 import { useFocusEffect, useRouter } from "expo-router";
+import type { ReactElement } from "react";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import type { ViewProps } from "react-native";
 import { Linking, Platform, ScrollView, StyleSheet, Text, View } from "react-native";
 import { NativeActionButton } from "../../components/native/native-action-button";
 import { NativeSymbol } from "../../components/native/native-symbol";
@@ -69,6 +74,7 @@ export default function MessagingSettings() {
   const installations = (loaded && installationsRead.data) || {
     available: false,
     installations: [],
+    bots: [],
   };
   const channels = (loaded && channelsRead.data) || [];
   const connections = (loaded && connectionsRead.data) || [];
@@ -78,6 +84,7 @@ export default function MessagingSettings() {
   const reload = () => {
     for (const read of reads) void read.refetch();
   };
+  const [openError, setOpenError] = useState<{ code: string; message: string } | null>(null);
   const [link, setLink] = useState<{
     code: string;
     expiresAt: string;
@@ -112,18 +119,23 @@ export default function MessagingSettings() {
       }
     },
     onSaved: (issued, { request, provider, row, botId, knownIdentityBots }) => {
-      if (request.isCurrent()) setLink({ ...issued, botId, provider, row, knownIdentityBots });
+      if (request.isCurrent()) {
+        setOpenError(null);
+        setLink({ ...issued, botId, provider, row, knownIdentityBots });
+      }
     },
   });
   const busy = change.pending;
   // A code request that was superseded keeps its failure to itself.
   const issueError = issue.error && issue.input?.request.isCurrent() ? issue.error : null;
   const failed = change.error ?? issueError;
-  const error = failed ? errorText(failed) : null;
+  const activeOpenError = openError && openError.code === link?.code ? openError.message : null;
+  const error = activeOpenError ?? (failed ? errorText(failed) : null);
   useFocusEffect(
     useCallback(
       () => () => {
         linkGuard.invalidate();
+        setOpenError(null);
         setLink(null);
       },
       [linkGuard],
@@ -152,6 +164,7 @@ export default function MessagingSettings() {
   function act(action: (send: SaveSend) => Promise<unknown>) {
     linkGuard.invalidate();
     issue.reset();
+    setOpenError(null);
     setLink(null);
     change.run(action);
   }
@@ -210,17 +223,23 @@ export default function MessagingSettings() {
   });
   const slackInstall = installable.includes("slack");
   const showSlack = installProviders.includes("slack");
-  // A bot answers one chat app at a time.
-  const linkedBots = new Set(identities.map((identity) => identity.botId));
+  // A bot answers one chat app at a time: the server refuses a second link.
+  const linkedBots = new Map(identities.map((identity) => [identity.botId, identity.provider]));
+  /** A bot's name, saying which app holds it when it can't be picked. */
+  const botChoiceLabel = (bot: { id: string; name: string }, currentBotId?: string) => {
+    const linkedTo = linkedBots.get(bot.id);
+    if (!linkedTo || bot.id === currentBotId) return bot.name;
+    return t`${ph({ bot: bot.name })}, linked to ${ph({ app: messagingProviderName(linkedTo) })}`;
+  };
   const identitiesOf = (provider: string) =>
     identities.filter((identity) => identity.provider === provider);
   // A teammate's workspace: DMs link to a bot of the member's own choosing.
   const memberLink =
     Boolean(installations.personalLinkAvailable) && Boolean(status?.providers.includes("slack"));
 
-  function installSlack() {
+  function installSlack(botId: string | undefined) {
     act(async (send) => {
-      const { url } = await send("messaging/installations/start", {});
+      const { url } = await send("messaging/installations/start", { botId });
       await Linking.openURL(url);
     });
   }
@@ -266,7 +285,7 @@ export default function MessagingSettings() {
   };
   /**
    * Issues a code for `provider`. With a choice of bots it asks which first, showing the
-   * ones already linked elsewhere as unavailable.
+   * ones already linked elsewhere as unavailable and to which app.
    */
   const linkAction = (row: string, provider: string, label: string, accessibilityLabel = label) => {
     const first = bots[0];
@@ -291,7 +310,7 @@ export default function MessagingSettings() {
         label={t`Bot`}
         choices={bots.map((bot) => ({
           key: bot.id,
-          label: bot.name,
+          label: botChoiceLabel(bot),
           disabled: linkedBots.has(bot.id),
         }))}
         value=""
@@ -309,19 +328,94 @@ export default function MessagingSettings() {
       </MenuPickerMenu>
     );
   };
+  // A workspace answers as one bot: with a choice, connecting asks which.
+  const workspaceBots = installations.bots ?? [];
+  const pickWorkspaceBot = workspaceBots.length > 1;
+  const workspaceBotMenu = (key: string, children: ReactElement<ViewProps>) => (
+    <MenuPickerMenu
+      key={key}
+      label={t`Bot`}
+      choices={workspaceBots.map((bot) => ({
+        key: bot.id,
+        label: bot.spaceName
+          ? t`${ph({ bot: bot.name })}, ${ph({ space: bot.spaceName })}`
+          : bot.name,
+      }))}
+      value=""
+      disabled={busy || issuingLink}
+      onChange={installSlack}
+    >
+      {children}
+    </MenuPickerMenu>
+  );
+  /** A workspace's actions: link the user's DMs, or move it to another bot in its Space. */
+  const installationActions = (installation: MessagingInstallationSummary) => {
+    const choices = installation.bots ?? [];
+    return [
+      ...(status?.providers.includes(installation.provider)
+        ? [{ id: "link-dms", title: t`Link DMs` }]
+        : []),
+      ...(choices.length > 1
+        ? [
+            {
+              id: "change",
+              title: t`Change bot`,
+              subactions: choices.map((bot) => ({
+                id: `bot:${bot.id}`,
+                title: bot.name,
+                state: bot.id === installation.botId ? ("on" as const) : undefined,
+              })),
+            },
+          ]
+        : []),
+    ];
+  };
   /** The code to send, right under the row that asked for it. */
   const linkCode = (row: string) => {
     if (!link || link.row !== row || Date.parse(link.expiresAt) <= Date.now()) return null;
     const address = status?.addresses?.[link.provider];
-    return (
-      <Text key={`code:${row}`} selectable style={styles.code}>
-        {address
-          ? t`Send ${ph({ code: link.code })} to ${ph({ address })} from ${ph({ app: messagingProviderName(link.provider) })} within 10 minutes.`
-          : t`Send ${ph({ code: link.code })} from ${ph({ app: messagingProviderName(link.provider) })} within 10 minutes.`}
+    const app = messagingProviderName(link.provider);
+    const url = address ? messagingLinkUrl(link.provider, address, link.code) : null;
+    const isTelegram = isTelegramProvider(link.provider);
+    const code = (
+      <Text
+        key={url ? undefined : `code:${row}`}
+        selectable
+        style={[styles.code, url && { paddingHorizontal: 0 }]}
+      >
+        {url && address && isTelegram
+          ? t`Tap Start within 10 minutes, or send ${ph({ code: link.code })} to ${ph({ address })}.`
+          : address
+            ? t`Send ${ph({ code: link.code })} to ${ph({ address })} from ${ph({ app })} within 10 minutes.`
+            : t`Send ${ph({ code: link.code })} from ${ph({ app })} within 10 minutes.`}
         {link.shared
-          ? `\n${t`Everyone in this bot's space can read the chats it gets from ${ph({ app: messagingProviderName(link.provider) })}.`}`
+          ? `\n${t`Everyone in this bot's space can read the chats it gets from ${ph({ app })}.`}`
           : ""}
       </Text>
+    );
+    if (!url) return code;
+    return (
+      <View key={`code:${row}`} style={styles.linkCode}>
+        <NativeActionButton
+          label={t`Open ${app}`}
+          prominence="primary"
+          size="compact"
+          fill={false}
+          onPress={() => {
+            const launchedCode = link.code;
+            setOpenError(null);
+            void Promise.resolve()
+              .then(() => Linking.openURL(url))
+              .catch(() => {
+                setOpenError({
+                  code: launchedCode,
+                  message: t`Couldn't open ${app}. Send the code manually.`,
+                });
+              });
+          }}
+        />
+        {code}
+      </View>
     );
   };
   /** A connected row's one control: a native menu of its actions, the removing one last. */
@@ -361,7 +455,7 @@ export default function MessagingSettings() {
     <SettingsRow
       key={identity.id}
       title={messagingProviderName(identity.provider)}
-      detail={`${identity.address}, ${identity.botName}`}
+      detail={`${identity.displayName ?? identity.address}, ${identity.botName}`}
       trailing={rowMenu(
         identity.provider,
         movable && bots.length > 1
@@ -371,7 +465,7 @@ export default function MessagingSettings() {
                 title: t`Change bot`,
                 subactions: bots.map((bot) => ({
                   id: `bot:${bot.id}`,
-                  title: bot.name,
+                  title: botChoiceLabel(bot, identity.botId),
                   attributes: { disabled: linkedBots.has(bot.id) },
                   state: bot.id === identity.botId ? ("on" as const) : undefined,
                 })),
@@ -445,11 +539,22 @@ export default function MessagingSettings() {
               .join(", ")}
             trailing={rowMenu(
               installation.provider,
-              status?.providers.includes(installation.provider)
-                ? [{ id: "link-dms", title: t`Link DMs` }]
-                : [],
-              () =>
-                startLink(`install:${installation.id}`, installation.provider, installation.botId),
+              installationActions(installation),
+              (id) => {
+                if (id === "link-dms")
+                  startLink(
+                    `install:${installation.id}`,
+                    installation.provider,
+                    installation.botId,
+                  );
+                else if (id !== `bot:${installation.botId}`)
+                  act((send) =>
+                    send("messaging/installations/setBot", {
+                      id: installation.id,
+                      botId: id.slice("bot:".length),
+                    }),
+                  );
+              },
               {
                 title: t`Disconnect`,
                 run: (send) => send("messaging/installations/remove", { id: installation.id }),
@@ -464,16 +569,32 @@ export default function MessagingSettings() {
             key="slack"
             title={messagingProviderName("slack")}
             trailing={
-              <NativeActionButton
-                label={t`Connect`}
-                accessibilityLabel={connectLabel("slack")}
-                prominence="quiet"
-                size="compact"
-                fill={false}
-                variant="text"
-                disabled={busy || issuingLink}
-                onPress={installSlack}
-              />
+              pickWorkspaceBot ? (
+                workspaceBotMenu(
+                  "connect",
+                  <View
+                    accessible
+                    accessibilityRole="button"
+                    accessibilityLabel={connectLabel("slack")}
+                    accessibilityState={{ disabled: busy || issuingLink }}
+                  >
+                    <Text style={[styles.link, (busy || issuingLink) && styles.disabled]}>
+                      {t`Connect`}
+                    </Text>
+                  </View>,
+                )
+              ) : (
+                <NativeActionButton
+                  label={t`Connect`}
+                  accessibilityLabel={connectLabel("slack")}
+                  prominence="quiet"
+                  size="compact"
+                  fill={false}
+                  variant="text"
+                  disabled={busy || issuingLink}
+                  onPress={() => installSlack(workspaceBots[0]?.id)}
+                />
+              )
             }
           />
         ) : null}
@@ -486,13 +607,22 @@ export default function MessagingSettings() {
         ) : null}
         {memberLink ? linkCode("member") : null}
         {slackInstall && slackInstallations.length ? (
-          <SettingsRow
-            key="add-workspace"
-            accessibilityRole="button"
-            disabled={busy || issuingLink}
-            onPress={installSlack}
-            title={t`Add workspace`}
-          />
+          pickWorkspaceBot ? (
+            workspaceBotMenu(
+              "add-workspace",
+              <View accessible accessibilityRole="button">
+                <SettingsRow title={t`Add workspace`} dimmed={busy || issuingLink} />
+              </View>,
+            )
+          ) : (
+            <SettingsRow
+              key="add-workspace"
+              accessibilityRole="button"
+              disabled={busy || issuingLink}
+              onPress={() => installSlack(workspaceBots[0]?.id)}
+              title={t`Add workspace`}
+            />
+          )
         ) : null}
         {linkProviders.map((provider) => {
           const linked = identitiesOf(provider);
@@ -610,6 +740,7 @@ function createStyles() {
     content: { padding: 16, gap: 16 },
     actions: { flexDirection: "row", alignItems: "center", gap: 8 },
     code: { color: native.label, paddingHorizontal: 16, paddingVertical: 12 },
+    linkCode: { alignItems: "flex-start", paddingHorizontal: 16, paddingTop: 12 },
     link: { color: mobileTokens().link, fontSize: 16, fontWeight: "500" },
     disabled: { opacity: 0.45 },
     menuButton: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },

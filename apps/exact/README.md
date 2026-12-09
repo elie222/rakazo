@@ -194,7 +194,16 @@ bun run build:web && bun run start  # build locally, then serve the static outpu
 
 The Exact alpha builds with its own toolchain and is outside Rakazo's production build.
 
-## Not here yet
+## Platform limits
 
-Voice and calls, meetings, push notifications while the app is closed, signing in or adding a passkey (an iPhone app may use one only for a domain that names it), sign-in providers on the web build (its page cannot receive the app's return link), choosing a plan during onboarding,
-translations, Android and Windows. In a transcript: computer cards and the import checklist are not drawn. Page previews open the page for scrolling. A page's own reply, ask, copy and link buttons do nothing here. Files follow the server's attachment size setting up to just under 12 MiB, the Exact file reader's limit.
+- Exact builds for iOS, macOS and the web. Its interface is currently in English.
+- Mac and iPhone can use the sign-in providers the server offers. The Exact browser build uses
+  email sign-in. Native passkey sign-in and enrollment need an association between the app and
+  the server’s domain.
+- Foreground calls can ring while the relevant Space is open. This alpha has no credentials for
+  delivery when the app is closed, so it cannot receive push notifications or ring in the background.
+- Long page previews scroll in the chat on a desktop. On a touch screen, tap the preview to open it.
+- Attachment selection follows the server’s size limit up to just under 12 MiB, the Exact file
+  reader’s limit.
+
+The feature map above tracks the remaining gaps by workflow.

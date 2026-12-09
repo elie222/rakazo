@@ -143,6 +143,7 @@ let sessionInvalidated = false;
 let sessionFallback: string | undefined;
 /** Bumped by every session change, so a late response can tell it no longer owns the session. */
 let sessionGeneration = 0;
+let accountGeneration = 0;
 
 let readySessionGeneration = 0;
 export function currentReadySessionGeneration() {
@@ -168,6 +169,18 @@ function publishSessionGeneration(ready = true) {
 
 export function currentSessionGeneration() {
   return sessionGeneration;
+}
+
+/** Changes when the account or server may change, and survives verified token rotation. */
+export function currentSessionAccountGeneration() {
+  return accountGeneration;
+}
+
+function beginSessionChange(sameAccount = false) {
+  const generation = ++sessionGeneration;
+  if (!sameAccount) accountGeneration = generation;
+  publishSessionGeneration(false);
+  return generation;
 }
 
 /** Token saves still running; a read during one sees no session until its token lands. */
@@ -217,8 +230,7 @@ export async function loadSessionToken() {
 }
 
 export async function saveSessionToken(token: string) {
-  const generation = ++sessionGeneration;
-  publishSessionGeneration(false);
+  const generation = beginSessionChange();
   sessionInvalidated = true;
   sessionFallback = undefined;
   sessionSaves += 1;
@@ -243,8 +255,7 @@ export async function saveSessionToken(token: string) {
  * out and signing in clear the queue themselves.
  */
 export async function clearSessionToken(options: { keepUnsent?: boolean } = {}): Promise<boolean> {
-  const generation = ++sessionGeneration;
-  publishSessionGeneration(false);
+  const generation = beginSessionChange();
   sessionInvalidated = true;
   sessionFallback = undefined;
   const clearingScope = invalidateSessionCaches(false, false, options.keepUnsent);
@@ -283,8 +294,7 @@ async function clearStoredSessionToken(generation: number): Promise<boolean> {
  * saving the token failed and only memory holds it.
  */
 export async function restoreSessionToken(token: string): Promise<boolean> {
-  const generation = ++sessionGeneration;
-  publishSessionGeneration(false);
+  const generation = beginSessionChange();
   const clearingScope = invalidateSessionCaches();
   if (!token) {
     await clearingScope;
@@ -347,8 +357,7 @@ export async function rotateSessionTokenIfCurrent(
   token: string,
 ): Promise<boolean> {
   if (generation !== sessionGeneration) return false;
-  const rotation = ++sessionGeneration;
-  publishSessionGeneration(false);
+  const rotation = beginSessionChange(true);
   sessionInvalidated = true;
   sessionFallback = undefined;
   unsavedRotation = undefined;
