@@ -58,6 +58,7 @@ export function AskActions({
   routineUpdate,
   disabled,
   selectedAnswer,
+  answerIsSeparate,
   onAnswer,
   accessibilityActions,
   onAccessibilityAction,
@@ -69,6 +70,7 @@ export function AskActions({
   routineUpdate?: boolean;
   disabled?: boolean;
   selectedAnswer?: string;
+  answerIsSeparate?: boolean;
   onAnswer: (answer: string) => Promise<void>;
   accessibilityActions?: ViewProps["accessibilityActions"];
   onAccessibilityAction?: ViewProps["onAccessibilityAction"];
@@ -78,7 +80,23 @@ export function AskActions({
   const [pendingAction, setPendingAction] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(instructions ?? "");
+  const [customOpen, setCustomOpen] = useState(false);
+  const [customDraft, setCustomDraft] = useState("");
   const submitting = pendingAction !== null;
+  const optionQuestion = !approval && instructions === undefined;
+  const chosenOption =
+    optionQuestion && selectedAnswer !== undefined
+      ? resolveAskChoice(selectedAnswer, actions)
+      : undefined;
+  const customAnswer =
+    optionQuestion &&
+    selectedAnswer !== undefined &&
+    !chosenOption &&
+    !answerIsSeparate &&
+    selectedAnswer.trim()
+      ? selectedAnswer.trim()
+      : undefined;
+  const customLetter = askOptionLetter(actions.length);
   const always = routineUpdate && actions.some((action) => action.id === "always");
   const displayActions =
     instructions !== undefined
@@ -174,11 +192,9 @@ export function AskActions({
               />
             );
           // A question's options read as a list of answers, not a stack of call-to-action pills.
-          const chosenOption =
-            selectedAnswer !== undefined ? resolveAskChoice(selectedAnswer, actions) : undefined;
           const chosen = chosenOption?.id === action.id;
-          // An answered question keeps only the chosen option; one closed without a choice keeps all, dimmed.
-          if (chosenOption && !chosen) return null;
+          // An answered question keeps only the chosen option (or inline custom answer); one closed without a choice keeps all, dimmed.
+          if (customAnswer || (chosenOption && !chosen)) return null;
           const inactive = disabled || submitting;
           return (
             <Pressable
@@ -233,6 +249,85 @@ export function AskActions({
             </Pressable>
           );
         })}
+        {customAnswer ? (
+          <View accessibilityRole="text" style={[styles.option, { backgroundColor: native.page }]}>
+            <View style={[styles.optionLetter, { backgroundColor: tokens.foreground }]}>
+              <Text style={[styles.optionLetterText, { color: tokens.background }]}>
+                {customLetter}
+              </Text>
+            </View>
+            <Text style={[styles.optionLabel, { color: tokens.foreground }]}>{customAnswer}</Text>
+          </View>
+        ) : optionQuestion && !disabled && selectedAnswer === undefined ? (
+          customOpen ? (
+            <View style={[styles.option, { backgroundColor: native.page }]}>
+              <View style={[styles.optionLetter, { borderWidth: 1, borderColor: tokens.border }]}>
+                <Text style={[styles.optionLetterText, { color: tokens.mutedForeground }]}>
+                  {customLetter}
+                </Text>
+              </View>
+              <TextInput
+                autoFocus
+                accessibilityLabel={t`Something else`}
+                placeholder={t`Something else`}
+                placeholderTextColor={tokens.mutedForeground}
+                value={customDraft}
+                editable={!submitting}
+                returnKeyType="send"
+                onChangeText={setCustomDraft}
+                onSubmitEditing={() => {
+                  const trimmed = customDraft.trim();
+                  if (trimmed) void submit(trimmed);
+                }}
+                onBlur={() => {
+                  if (!customDraft.trim() && !submitting) setCustomOpen(false);
+                }}
+                style={[styles.optionLabel, { color: tokens.foreground, paddingVertical: 0 }]}
+              />
+              {submitting ? (
+                <ActivityIndicator size="small" color={tokens.mutedForeground} />
+              ) : (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={t`Send`}
+                  disabled={!customDraft.trim()}
+                  onPress={() => {
+                    const trimmed = customDraft.trim();
+                    if (trimmed) void submit(trimmed);
+                  }}
+                  style={{ opacity: customDraft.trim() ? 1 : 0.35 }}
+                >
+                  <NativeSymbol
+                    ios="arrow.up.circle.fill"
+                    android="arrow-up-circle"
+                    size={24}
+                    color={tokens.foreground}
+                  />
+                </Pressable>
+              )}
+            </View>
+          ) : (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={t`Something else`}
+              disabled={submitting}
+              onPress={() => setCustomOpen(true)}
+              style={({ pressed }) => [
+                styles.option,
+                { backgroundColor: pressed ? native.fillPressed : native.page },
+              ]}
+            >
+              <View style={[styles.optionLetter, { borderWidth: 1, borderColor: tokens.border }]}>
+                <Text style={[styles.optionLetterText, { color: tokens.mutedForeground }]}>
+                  {customLetter}
+                </Text>
+              </View>
+              <Text style={[styles.optionLabel, { color: tokens.mutedForeground }]}>
+                {t`Something else`}
+              </Text>
+            </Pressable>
+          )
+        ) : null}
         {always ? (
           <RoutineApprovalMenu
             disabled={disabled || submitting}

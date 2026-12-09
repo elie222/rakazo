@@ -21,9 +21,10 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
+  Input,
   Textarea,
 } from "@rakazo/ui-web";
-import { Check, MoreHorizontal } from "lucide-react";
+import { ArrowUp, Check, MoreHorizontal } from "lucide-react";
 import { useState } from "react";
 import type { RpcClient } from "../../lib/query/rpc";
 import { rpc as selectedSpaceRpc } from "../../lib/query/rpc";
@@ -166,6 +167,8 @@ function PromptAskCard({
   const { t } = useLingui();
   const [editing, setEditing] = useState(false);
   const [answer, setAnswer] = useState(block.instructionUpdate?.after ?? "");
+  const [customOpen, setCustomOpen] = useState(false);
+  const [customDraft, setCustomDraft] = useState("");
   const [acceptedAnswer, setAcceptedAnswer] = useState<string>();
   const [undone, setUndone] = useState(false);
   const [pendingAction, setPendingAction] = useState<string | null>(null);
@@ -190,12 +193,19 @@ function PromptAskCard({
     !approvalActions && !block.instructionUpdate && Boolean(askActions?.length);
   const chosenOption =
     answered && displayedAnswer ? resolveAskChoice(displayedAnswer, askActions) : undefined;
+  const customAnswer =
+    optionQuestion && answered && !chosenOption && !answerIsSeparate && displayedAnswer?.trim()
+      ? displayedAnswer.trim()
+      : undefined;
   const optionsClosed = answered || !canAnswer;
-  // An answered question keeps only the chosen option; one closed without a choice (answered in the
-  // chat, expired, no longer answerable) keeps every option, dimmed.
+  // An answered question keeps only the chosen option (or inline custom answer); one closed without
+  // a choice (answered in the chat, expired, no longer answerable) keeps every option, dimmed.
   const shownOptions = chosenOption
     ? askActions?.filter((action) => action.id === chosenOption.id)
-    : askActions;
+    : customAnswer
+      ? []
+      : askActions;
+  const customLetter = askOptionLetter(askActions?.length ?? 0);
   // Typed replies already have their own message; the question must not repeat them.
   const typedAnswer =
     answered &&
@@ -372,7 +382,69 @@ function PromptAskCard({
               ) : null}
             </OptionRow>
           ))}
-          {optionsClosed && !chosenOption ? (
+          {customAnswer ? (
+            <OptionRow letter={customLetter} selected disabled onClick={() => undefined}>
+              {customAnswer}
+              <span className="sr-only">
+                <Trans>Your answer</Trans>
+              </span>
+            </OptionRow>
+          ) : !optionsClosed ? (
+            customOpen ? (
+              <form
+                className="-mx-2 flex w-[calc(100%+1rem)] items-center gap-3 rounded-lg bg-accent/50 px-2 py-1.5"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  void submitAnswer(customDraft);
+                }}
+              >
+                <span
+                  aria-hidden
+                  className="grid size-7 shrink-0 place-items-center rounded-md border border-border bg-muted text-body-sm text-muted-foreground"
+                >
+                  {customLetter}
+                </span>
+                <Input
+                  autoFocus
+                  size="sm"
+                  aria-label={t`Something else`}
+                  placeholder={t`Something else`}
+                  value={customDraft}
+                  disabled={submitting}
+                  onChange={(event) => setCustomDraft(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Escape") {
+                      setCustomOpen(false);
+                      setCustomDraft("");
+                    }
+                  }}
+                  onBlur={() => {
+                    if (!customDraft.trim() && !submitting) setCustomOpen(false);
+                  }}
+                  className="flex-1 border-transparent bg-transparent px-0 text-body-lg shadow-none focus-visible:border-transparent focus-visible:ring-0 dark:bg-transparent md:text-body-lg"
+                />
+                <Button
+                  type="submit"
+                  size="icon-xs"
+                  aria-label={t`Send`}
+                  disabled={submitting || !customDraft.trim()}
+                >
+                  <ArrowUp className="size-3.5" />
+                </Button>
+              </form>
+            ) : (
+              <OptionRow
+                letter={customLetter}
+                disabled={submitting}
+                onClick={() => setCustomOpen(true)}
+              >
+                <span className="text-muted-foreground">
+                  <Trans>Something else</Trans>
+                </span>
+              </OptionRow>
+            )
+          ) : null}
+          {optionsClosed && !chosenOption && !customAnswer ? (
             <span className="sr-only">
               {block.expired ? t`Expired` : answered ? t`Answered` : t`Dismissed`}
             </span>
