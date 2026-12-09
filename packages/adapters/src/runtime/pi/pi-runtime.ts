@@ -1,13 +1,6 @@
 import type { AgentToolResult } from "@earendil-works/pi-agent-core";
 import { Agent } from "@earendil-works/pi-agent-core";
-import type {
-  Api,
-  AssistantMessage,
-  Context,
-  JsonValue,
-  Message,
-  Model,
-} from "@earendil-works/pi-ai";
+import type { AssistantMessage, Context, JsonValue, Message } from "@earendil-works/pi-ai";
 import { validateToolArguments } from "@earendil-works/pi-ai";
 import type {
   AdapterContext,
@@ -53,6 +46,7 @@ import {
   unresolvedTurnCheckpointCalls,
   withoutSavedToolEvidence,
 } from "../../runs/turn/turn-checkpoint.js";
+import { ContextBudgetError } from "../context/context-selection.js";
 import { neutralizeSpeakerLabels } from "../context/history-speakers.js";
 import type { RuntimeContextDecision } from "../context/runtime-context.js";
 import { createRuntimeContextPolicy } from "../context/runtime-context.js";
@@ -446,14 +440,25 @@ export class PiAgentRuntime implements AgentRuntime {
             toolResultRecoveryNotice: host.toolResultRecovery?.notice,
           });
         let sentContext: { context: Context; sourceLength: number } | undefined;
-        const prepareContext = (ctx: Context, m: Model<Api>) => {
-          const prepared = contextPolicy.prepareContext(ctx, m);
-          // The checkpoint keeps what the policy chose; the opening turn is added to each call.
-          sentContext = { context: prepared, sourceLength: ctx.messages.length };
-          return withLeadingUser(prepared);
+        const prepareContext = (ctx: Context, target: RuntimeModelTarget) => {
+          try {
+            const prepared = contextPolicy.prepareContext(ctx, target.model);
+            // The checkpoint keeps what the policy chose; the opening turn is added to each call.
+            sentContext = { context: prepared, sourceLength: ctx.messages.length };
+            return withLeadingUser(prepared);
+          } catch (error) {
+            if (error instanceof ContextBudgetError) {
+              getLogger().warn("model.context_limit.exceeded", {
+                runId: request.runId,
+                provider: target.config.provider,
+                model: target.config.id,
+                ...error.budget,
+              });
+            }
+            throw error;
+          }
         };
         const usageHooks = {
-          prepareContext,
           imageTokens: estimatePiImageTokens,
           recordUsage: request.onUsage,
           onUsage: (usage: AgentUsage) => {
@@ -508,11 +513,12 @@ export class PiAgentRuntime implements AgentRuntime {
                 withCloudflareAuth(target.config, options),
                 target.config.maxTokens,
                 () => target.credentials?.accessToken ?? target.apiKey,
-                (preparedOptions) =>
-                  observedPiStream(
+                (preparedOptions) => {
+                  preparedOptions.signal?.throwIfAborted();
+                  return observedPiStream(
                     target.models,
                     target.model,
-                    ctx,
+                    prepareContext(ctx, target),
                     preparedOptions,
                     (event) => queue.push(event),
                     target.config.callObserver ?? this.modelCallObserver,
@@ -524,7 +530,6 @@ export class PiAgentRuntime implements AgentRuntime {
                     },
                     {
                       ...usageHooks,
-                      prepareContext,
                       onProviderError: (message) => providerFailures.set(message.content, accepted),
                       onRejectedRequest: (rejection, model) => {
                         accepted = !rejection;
@@ -541,7 +546,8 @@ export class PiAgentRuntime implements AgentRuntime {
                         }
                       },
                     },
-                  ),
+                  );
+                },
                 target.config.cacheCapabilities?.retentionMode,
               ),
               setThinking,

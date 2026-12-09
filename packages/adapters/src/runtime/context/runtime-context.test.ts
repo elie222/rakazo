@@ -708,6 +708,43 @@ describe("runtime context policy", () => {
     expect(prepared.messages.at(-1)).toEqual(context.messages.at(-1));
     expect(policy.getDecision()!.estimatedInputTokens).toBeLessThan(32768);
   });
+  it("drops the navigation snapshot when the latest tool step needs its space", () => {
+    const { request, context } = fixture();
+    enableHistoryRetrieval(request);
+    const call = {
+      role: "assistant",
+      content: [{ type: "toolCall", id: "capture", name: "capture", arguments: {} }],
+      timestamp: 101,
+    } as Message;
+    const result = {
+      role: "toolResult",
+      toolCallId: "capture",
+      toolName: "capture",
+      isError: false,
+      content: [{ type: "image", mimeType: "image/png", data: "Zml4dHVyZQ==" }],
+      timestamp: 102,
+    } as Message;
+    const policy = createRuntimeContextPolicy(
+      { ...request, contextStrategy: "snapshots" },
+      undefined,
+      { imageTokens: 6_800 },
+    );
+    const selectedModel = { ...model, contextWindow: 8_192, maxTokens: 1_024 };
+    const before = policy.prepareContext(context, selectedModel);
+    expect(before.messages[0]?.content).toContain("Historical navigation snapshots");
+
+    const after = policy.prepareContext(
+      { ...context, messages: [...context.messages, call, result] },
+      selectedModel,
+    );
+
+    expect(after.messages).not.toContainEqual(
+      expect.objectContaining({
+        content: expect.stringContaining("Historical navigation snapshots"),
+      }),
+    );
+    expect(after.messages.slice(-3)).toEqual([context.messages.at(-1), call, result]);
+  });
   it("shows who spoke in navigation snapshots of a group thread", () => {
     const { request, context } = fixture();
     // Replayed as the new history shapes: another bot as a labelled user turn, own reply as assistant.

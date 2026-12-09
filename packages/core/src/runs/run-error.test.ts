@@ -23,6 +23,7 @@ import {
   MODEL_OUTPUT_CUT_ERROR,
   MODEL_OUTPUT_LIMIT_ERROR,
   MODEL_REQUEST_LIMIT_ERROR,
+  MODEL_REQUIRED_CONTEXT_ERROR,
   MODEL_REQUIRED_SEND_ERROR,
   MODEL_SIGN_IN_EXPIRED_ERROR,
   MODEL_UNPRICED_FOR_CREDITS_ERROR,
@@ -283,8 +284,6 @@ describe("normalizeRunError", () => {
         '400: {"code":400,"message":"request (19563 tokens) exceeds the available context size (2048 tokens), try increasing it","type":"exceed_context_size_error","n_prompt_tokens":19563,"n_ctx":2048}',
         tooLong,
       ],
-      ['413: {"message":"Request entity too large"}', tooLong],
-      ["Required context exceeds the model context budget", tooLong],
       [
         '400: {"message":"Too many images provided.  This model supports up to 3 images","type":"invalid_request_error"}',
         tooLong,
@@ -300,6 +299,27 @@ describe("normalizeRunError", () => {
         details,
         ...(summary === tooLong ? { kind: "context" } : {}),
       });
+    });
+
+    it.each([
+      [MODEL_REQUIRED_CONTEXT_ERROR, MODEL_REQUIRED_CONTEXT_ERROR, "context"],
+      [
+        "Required context exceeds the model context budget",
+        MODEL_REQUIRED_CONTEXT_ERROR,
+        "context",
+      ],
+      [
+        '413: {"message":"Request entity too large"}',
+        "The model provider rejected the request as too large. Send less content or choose another model.",
+        "context",
+      ],
+      [
+        '409: {"error":{"message":"This endpoint is paused"}}',
+        "The model endpoint is paused. Resume it with your provider or choose another model.",
+        "model",
+      ],
+    ])("offers a different model after %s", (details, summary, kind) => {
+      expect(classify(details)).toEqual({ summary, details, kind, recovery: "model" });
     });
 
     it.each([

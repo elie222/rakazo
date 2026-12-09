@@ -27,6 +27,9 @@ export const MODEL_OUTPUT_CUT_ERROR = "The model hit its output limit before fin
 export const MODEL_CONTEXT_TOO_SMALL_ERROR =
   "This model's context window is too small. Choose another model.";
 
+export const MODEL_REQUIRED_CONTEXT_ERROR =
+  "This request is too large for the model. Send less content or choose a model with a larger context window.";
+
 /** An MCP server asked to keep tool results whole, and one result still does not fit. */
 export const VERBATIM_TOOL_RESULT_TOO_LARGE_ERROR =
   "This server's tool result does not fit the model. Turn off Keep tool results whole for that server, or choose another model.";
@@ -414,6 +417,17 @@ export function normalizeRunError(
       kind: "context",
     };
   }
+  if (
+    trimmed === MODEL_REQUIRED_CONTEXT_ERROR ||
+    trimmed === "Required context exceeds the model context budget"
+  ) {
+    return {
+      summary: translate(MODEL_REQUIRED_CONTEXT_ERROR),
+      details,
+      recovery: "model",
+      kind: "context",
+    };
+  }
   if (MALFORMED_KEY_HEADER.test(trimmed)) {
     return {
       summary: translate("{provider} rejected the API key. Check your connection settings.", {
@@ -580,8 +594,19 @@ export function normalizeRunError(
     recovery = "model";
     kind = "context";
     summary = translate(MODEL_CONTEXT_TOO_SMALL_ERROR);
+  } else if (status === 413) {
+    recovery = "model";
+    kind = "context";
+    summary = translate(
+      "The model provider rejected the request as too large. Send less content or choose another model.",
+    );
+  } else if (status === 409 && /\bendpoint is paused\b/i.test(message)) {
+    recovery = "model";
+    kind = "model";
+    summary = translate(
+      "The model endpoint is paused. Resume it with your provider or choose another model.",
+    );
   } else if (
-    status === 413 ||
     /context[_ -](?:length|size|window)|maximum context|exceeds the model context|prompt is too long|too many (?:tokens|images)|request too large/i.test(
       signals,
     )

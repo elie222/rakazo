@@ -18,6 +18,7 @@ import {
 } from "@rakazo/core";
 import type { Deferred } from "@rakazo/core/test-async";
 import { deferred, flush } from "@rakazo/core/test-async";
+import { getLogger } from "@rakazo/logging";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const providerState = vi.hoisted(() => ({
@@ -1889,6 +1890,51 @@ describe("Pi runtime ordered model fallback", () => {
     await run(input);
     expect(sent.map((call) => call.provider)).toEqual([primary.provider, backupA.provider]);
     expect(sent[1]!.messages).toBeLessThan(sent[0]!.messages);
+  });
+
+  it("uses a larger backup when the current request cannot fit before the primary call", async () => {
+    const warn = vi.spyOn(getLogger(), "warn");
+    const smallPrimary = { ...primary, contextWindow: 2_048 };
+    providerState.models.set(
+      `${primary.provider}/${primary.id}`,
+      smallPrimary as unknown as Record<string, unknown>,
+    );
+    const input = request([{ provider: backupB.provider, id: backupB.id }]);
+    input.contextStrategy = "retrieval";
+    input.prompt = "Keep this current request intact. ".repeat(500);
+    input.resolveFallbackModel = async (provider, id) => ({
+      provider,
+      id,
+      apiKey: "fake-large-window-key",
+    });
+    providerState.stream.mockImplementation((target: Model<"openai-completions">) =>
+      stream(target, message(target, [{ type: "text", text: "done" }], "stop")),
+    );
+
+    await run(input);
+
+    expect(providerState.stream.mock.calls.map(([target]) => target.id)).toEqual([backupB.id]);
+    expect(providerState.stream.mock.calls[0]?.[1].messages).toContainEqual(
+      expect.objectContaining({
+        role: "user",
+        content: expect.arrayContaining([
+          expect.objectContaining({ type: "text", text: input.prompt }),
+        ]),
+      }),
+    );
+    expect(warn).toHaveBeenCalledWith("model.context_limit.exceeded", {
+      runId: input.runId,
+      provider: primary.provider,
+      model: primary.id,
+      reason: "protected_turn",
+      contextWindow: 2_048,
+      outputReserve: expect.any(Number),
+      fixedTokens: expect.any(Number),
+      protectedTokens: expect.any(Number),
+      protectedToolStepTokens: 0,
+      protectedToolResults: 0,
+      protectedHistoryResults: 0,
+    });
   });
 
   it("still skips a smaller backup when the context strategy keeps the transcript as is", async () => {

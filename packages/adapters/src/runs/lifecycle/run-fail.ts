@@ -190,9 +190,13 @@ export async function failRun(
     // choices the user fixes, unusable model output, the computer provider's own rate limit,
     // a spent computer allowance and a computer awaiting Recover are not server faults; the
     // run error tells the user.
+    const { kind, status } = normalizeRunError(message);
     getLogger().warn("run.failed", {
       "run.outcome": "failed",
       "run.failure": error instanceof Error ? error.name : "UnknownFailure",
+      ...(kind ? { "run.failureKind": kind } : {}),
+      ...(status !== undefined ? { "run.failureStatus": status } : {}),
+      "run.toolStarted": ctx.state.toolStarted,
       reason: message,
       ...model.active,
       ...(startFailure

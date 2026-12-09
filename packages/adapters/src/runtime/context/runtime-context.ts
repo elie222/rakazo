@@ -660,7 +660,22 @@ export function createRuntimeContextPolicy(
     } catch (error) {
       if (!(error instanceof ContextBudgetError)) throw error;
     }
-    selected ??= selectContext(shortenOlderResults(false), selectionOptions);
+    if (!selected) {
+      const shortened = shortenOlderResults(false);
+      try {
+        selected = selectContext(shortened, selectionOptions);
+      } catch (error) {
+        const navigationIndex = navigationMessage ? messages.indexOf(navigationMessage) : -1;
+        if (!(error instanceof ContextBudgetError) || !protectedIndexes.includes(navigationIndex))
+          throw error;
+        // History navigation can be rediscovered with the history tools. Keep the active
+        // turn and its tool step even when the catalog can no longer ride along.
+        selected = selectContext(shortened, {
+          ...selectionOptions,
+          protectedIndexes: protectedIndexes.filter((index) => index !== navigationIndex),
+        });
+      }
+    }
     const shortenedStructuredResults = selected.messages.filter((message) => {
       if (message.role !== "toolResult") return false;
       const content = text(message);

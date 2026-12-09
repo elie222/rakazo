@@ -501,6 +501,7 @@ export function fallbackAwareModelStream(
       sizingFailure = undefined;
       lengthRecovered = false;
       emptyRetries = 0;
+      buffered = [];
     };
     const continuingCutReply = Boolean(state.continuingCutReply);
     state.continuingCutReply = false;
@@ -587,6 +588,14 @@ export function fallbackAwareModelStream(
         );
       } catch (error) {
         paceSlot?.release();
+        if (error instanceof ContextBudgetError && !signalAborted()) {
+          state.primaryFailure ??= error.message;
+          recordFailure(target, error.message);
+          if (await switchToNext(target)) {
+            resetForBackup();
+            continue;
+          }
+        }
         finishWithThrownError(target, error);
         return;
       }
@@ -746,7 +755,6 @@ export function fallbackAwareModelStream(
               if (failIfAborted(target)) return;
               if (switched) {
                 resetForBackup();
-                buffered = [];
                 restart = true;
                 break;
               }
@@ -949,7 +957,6 @@ export function fallbackAwareModelStream(
               if (switched) {
                 resetForBackup();
                 startedAt = Date.now();
-                buffered = [];
                 restart = true;
                 break;
               }
