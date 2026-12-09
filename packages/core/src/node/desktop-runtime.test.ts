@@ -202,17 +202,24 @@ describe("shared Linux desktop lifecycle", () => {
     expect(f.release("a", "run:3").status).toBe(0);
     expect(existsSync(marker)).toBe(false);
   });
-  it("retires a completed run's browser route while keeping its viewer slot", () => {
+  it("keeps the viewer slot and only stops the browser when retiring a route", () => {
     const f = fixture();
     expect(f.ensure("a").status).toBe(0);
     const name = readdirSync(f.root).find((entry) => entry.endsWith(".slot"))!;
     const marker = path.join(f.root, `browser-egress-${name.slice(0, -5)}`);
-    writeFileSync(marker, "run:1\n123\nhttps://example.com/proxy.pac\nproxy-instance\n");
+    const warmRelease = releaseDesktopCommand("a", "run:1", env, { keepView: true }).replaceAll(
+      stopBrowserCommand("a", env),
+      "printf 'browser stopped\\n'",
+    );
+    const release = () => f.run(`rakazo-browser-egress() { printf '%s\\n' "$*"; }\n${warmRelease}`);
+    const noRoute = release();
+    expect(noRoute.status).toBe(0);
+    expect(noRoute.stdout).not.toContain("browser stopped");
 
-    const warmRelease = releaseDesktopCommand("a", "run:1", env, { keepView: true });
-    const result = f.run(`rakazo-browser-egress() { printf '%s\\n' "$*"; }\n${warmRelease}`);
+    writeFileSync(marker, "run:1\n123\nhttps://example.com/proxy.pac\nproxy-instance\n");
+    const result = release();
     expect(result.status).toBe(0);
-    expect(result.stdout).toContain("--stop 123 proxy-instance");
+    expect(result.stdout).toBe("--stop 123 proxy-instance\nbrowser stopped\n");
     expect(existsSync(marker)).toBe(false);
     expect(readFileSync(path.join(f.root, name), "utf8")).toBe("0\nrun:1\nview-a\n");
   });

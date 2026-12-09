@@ -1159,9 +1159,12 @@ export function releaseDesktopCommand(
   options?: { keepView: boolean },
 ) {
   const retireRoute = [
+    // Setup can be interrupted before it installs a route. Keep the existing cloud browser.
+    `if [ -f ${shellQuote(browserEgressPath(screenId))} ]; then`,
     clearBrowserEgressCommand(screenId, true),
     stopBrowserCommand(screenId, env),
     clearBrowserEgressCommand(screenId),
+    "fi",
   ];
   return [
     ...registryLockCommand(screenId),
