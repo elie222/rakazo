@@ -548,6 +548,9 @@ async function runAcpTurn(
       cachedSession = true;
     }
 
+    // What the turn's prompts read, for how large the session has grown.
+    let readTokens = 0;
+    let prompts = 0;
     const send = async (prompt: Update[]) => {
       const prompting = agent.request<Update>("session/prompt", {
         sessionId: activeSessionId,
@@ -556,7 +559,10 @@ async function runAcpTurn(
       inFlight = prompting;
       sentPrompt = true;
       try {
-        return await step(prompting);
+        const answer = await step(prompting);
+        readTokens += tokensRead(answer.usage);
+        prompts += 1;
+        return answer;
       } catch (error) {
         if (violation) throw violation;
         throw error;
@@ -630,7 +636,9 @@ async function runAcpTurn(
         current.replies.delete(current.replies.values().next().value!);
       }
     }
-    const stepTokens = averageStepTokens(response.usage, toolCalls);
+    // Each prompt is a model step and so may each tool call be. Counting every call as one, even
+    // one no step followed, errs low, so a session is never dropped early.
+    const stepTokens = readTokens / (prompts + toolCalls);
     if (ownsChatSession && stepTokens > SESSION_STEP_TOKENS_LIMIT) {
       forgetSession(key);
       droppedSession = true;
@@ -829,12 +837,12 @@ function flattenValues(options: unknown): string[] {
   );
 }
 
-/** What the prompt's model steps read on average: one step, then one more per tool call. */
-function averageStepTokens(raw: unknown, toolCalls: number): number {
+/** The context a prompt's model steps read, fresh and from cache, where the CLI reports it. */
+function tokensRead(raw: unknown): number {
   if (!raw || typeof raw !== "object") return 0;
   const usage = raw as Record<string, unknown>;
   const count = (name: string) => (typeof usage[name] === "number" ? (usage[name] as number) : 0);
-  return (count("inputTokens") + count("cachedReadTokens")) / (toolCalls + 1);
+  return count("inputTokens") + count("cachedReadTokens");
 }
 
 /** Usage is reported only when the CLI gives it; the plan pays, so its cost is unknown. */
