@@ -113,15 +113,12 @@ export function OnboardingChecklist({
           <span className="shrink-0 text-body-sm tabular-nums text-muted-foreground">
             {completedCount}/{totalCount}
           </span>
+          {collapsed ? (
+            <ChevronUp aria-hidden className="ms-auto size-3.5 shrink-0 text-muted-foreground" />
+          ) : (
+            <ChevronDown aria-hidden className="ms-auto size-3.5 shrink-0 text-muted-foreground" />
+          )}
         </button>
-        <Button
-          variant="ghost"
-          size="icon-xs"
-          aria-label={collapsed ? t`Expand checklist` : t`Collapse checklist`}
-          onClick={toggleCollapsed}
-        >
-          {collapsed ? <ChevronUp className="size-3.5" /> : <ChevronDown className="size-3.5" />}
-        </Button>
         <Button variant="ghost" size="icon-xs" aria-label={t`Dismiss`} onClick={dismiss}>
           <X className="size-3.5" />
         </Button>

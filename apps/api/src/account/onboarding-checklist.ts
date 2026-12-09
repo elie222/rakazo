@@ -4,7 +4,11 @@ import {
   ONBOARDING_CHECKLIST_STEP_IDS,
 } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
-import { grantOnboardingReward, hasBillingAccess, onboardingRewardSource } from "@rakazo/db";
+import {
+  grantOnboardingReward,
+  isOnboardingRewardBillingEligible,
+  onboardingRewardSource,
+} from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
 import type { RouterDeps } from "../router.js";
 
@@ -68,18 +72,15 @@ export async function getOnboardingChecklist(
       select: { id: true },
     }),
     deps.prisma.bot.count({
-      where: { spaceId: actor.spaceId, userId: actor.userId, archivedAt: null },
+      where: { spaceId: actor.spaceId, userId: actor.userId },
     }),
   ]);
 
   const organizationId = space?.organizationId ?? null;
-  const billing = space?.organization?.billing ?? null;
   const creditsEnabled = Boolean(
     deps.billingEnabled &&
       organizationId &&
-      billing &&
-      hasBillingAccess(billing.status) &&
-      !billing.cancelAtPeriodEnd,
+      isOnboardingRewardBillingEligible(space?.organization?.billing),
   );
 
   // Read all prior grants for this user in one query so already-earned milestones stay complete

@@ -24,13 +24,13 @@ export async function enqueueBotIntroRun(deps: RouterDeps, actor: Actor, bot: Bo
     deps.prisma.user.findUnique({ where: { id: actor.userId }, select: { name: true } }),
     deps.prisma.space.findUnique({
       where: { id: actor.spaceId },
-      select: { name: true, isDefault: true },
+      select: { name: true, isDefault: true, createdByUserId: true },
     }),
   ]);
-  // Only pass account-level signup survey context in the user's personal default Space,
+  // Only pass account-level signup survey context in the user's own personal default Space,
   // never in a shared team Space where teammates can read the thread.
   const signupSurvey =
-    isFirstBot && space?.isDefault
+    isFirstBot && space?.isDefault && space.createdByUserId === actor.userId
       ? await deps.prisma.signupSurvey.findUnique({
           where: { userId: actor.userId },
           select: { use: true, teamSize: true, reason: true },

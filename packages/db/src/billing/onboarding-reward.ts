@@ -14,6 +14,13 @@ const MICROS_PER_CENT = 10_000n;
 export const onboardingRewardSource = (userId: string, stepId: OnboardingChecklistStepId) =>
   `grant:onboarding:${userId}:${stepId}`;
 
+/** Shared billing eligibility predicate for showing and granting Cloud onboarding rewards. */
+export function isOnboardingRewardBillingEligible(
+  billing: { status: string | null; cancelAtPeriodEnd: boolean } | null | undefined,
+): boolean {
+  return Boolean(billing && hasBillingAccess(billing.status) && !billing.cancelAtPeriodEnd);
+}
+
 type OnboardingRewardGrant = "granted" | "already-granted" | "ineligible";
 
 /**
@@ -47,8 +54,7 @@ export async function grantOnboardingReward(
           billing: { select: { status: true, cancelAtPeriodEnd: true } },
         },
       });
-      const billing = organization?.billing;
-      if (!billing || !hasBillingAccess(billing.status) || billing.cancelAtPeriodEnd) {
+      if (!isOnboardingRewardBillingEligible(organization?.billing)) {
         return "ineligible";
       }
       const amountMicros = BigInt(rewardCents) * MICROS_PER_CENT;

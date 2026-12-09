@@ -83,7 +83,7 @@ export function AskActions({
   const [customOpen, setCustomOpen] = useState(false);
   const [customDraft, setCustomDraft] = useState("");
   const submitting = pendingAction !== null;
-  const optionQuestion = !approval && instructions === undefined;
+  const optionQuestion = !approval && instructions === undefined && actions.length > 0;
   const chosenOption =
     optionQuestion && selectedAnswer !== undefined
       ? resolveAskChoice(selectedAnswer, actions)

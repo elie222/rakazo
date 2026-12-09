@@ -59,7 +59,9 @@ describe("bot intro run", () => {
         deploymentSettings: { findUnique: vi.fn().mockResolvedValue(null) },
         user: { findUnique: vi.fn().mockResolvedValue({ name: "Ada Lovelace" }) },
         space: {
-          findUnique: vi.fn().mockResolvedValue({ name: "Personal", isDefault: true }),
+          findUnique: vi
+            .fn()
+            .mockResolvedValue({ name: "Personal", isDefault: true, createdByUserId: "user-1" }),
         },
         signupSurvey: {
           findUnique: vi.fn().mockResolvedValue(null),
