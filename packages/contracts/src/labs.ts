@@ -1,7 +1,14 @@
 import { z } from "zod";
 
 /** Finished features each account opts into from Settings, so they stay out of everyone's way. */
-export const LAB_FEATURES = ["mail", "calendar", "board", "collections", "brief_updates"] as const;
+export const LAB_FEATURES = [
+  "mail",
+  "calendar",
+  "board",
+  "collections",
+  "brief_updates",
+  "events",
+] as const;
 export const LabFeatureSchema = z.enum(LAB_FEATURES);
 export type LabFeature = z.infer<typeof LabFeatureSchema>;
 

@@ -996,6 +996,7 @@ model Space {
   tasks                       Task[]
   runs                        Run[]
   routines                    Routine[]
+  spaceEvents                 SpaceEvent[]
   scratchpadItems             ScratchpadItem[]
   botEmailMessages            BotEmailMessage[]
   emailLabels                 EmailLabel[]
@@ -1347,6 +1348,7 @@ model Bot {
   space             Space             @relation(fields: [spaceId], references: [id], onDelete: Cascade)
   userId            String
   name              String
+  eventPrefix       String?
   description       String            @default("")
   instructions      String            @default("")
   instructionHistory Json @default("[]")
@@ -1394,6 +1396,7 @@ model Bot {
   memberMemoryDocuments MemberMemoryDocument[]
   memorySuggestions     MemorySuggestion[]
   routines          Routine[]
+  spaceEvents       SpaceEvent[]
   scratchpadItems   ScratchpadItem[]
   taughtSkills      TaughtSkill[]
   memoryDocuments   MemoryDocument[]
@@ -1422,6 +1425,7 @@ model Bot {
   phoneCalls        PhoneCall[]
 
   @@unique([spaceId, spawnKey])
+  @@unique([spaceId, eventPrefix])
   @@index([spaceId, userId, archivedAt, pinned, updatedAt])
   @@index([sectionId])
   @@index([computerId])
@@ -2022,6 +2026,7 @@ model Routine {
   emailSenders   String?
   /// Conditions by trigger (`RoutineEventFiltersSchema`); a trigger without one starts on every event.
   eventFilters   Json      @default("{}")
+  spaceEvents    Json      @default("[]")
   modelProvider  String?
   modelId        String?
   thinkingLevel  String?
@@ -2069,6 +2074,30 @@ model RoutineItem {
   @@index([routineId, decidedAt(sort: Desc), id])
   @@index([decidedAt, id])
   @@map("routine_items")
+}
+
+model SpaceEvent {
+  id        String   @id @default(cuid())
+  spaceId   String
+  space     Space    @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  botId     String
+  bot       Bot      @relation(fields: [botId], references: [id], onDelete: Cascade)
+  userId    String
+  prefix    String
+  topic     String
+  payload   Json
+  hop       Int
+  runId     String?
+  routineId String?
+  /// The tool call that sent it, so a replayed call never sends it twice.
+  effectKey String?
+  createdAt DateTime @default(now())
+
+  @@unique([botId, effectKey])
+  @@index([spaceId, createdAt])
+  @@index([botId, topic, createdAt])
+  @@index([createdAt, id])
+  @@map("space_events")
 }
 
 /// A bot's inbound email name. The row outlives its bot, so a name is never handed out twice.

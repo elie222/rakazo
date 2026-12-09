@@ -38,6 +38,10 @@ export function LabsSettingsPanel({
       title: t`Short texts`,
       description: t`A bot setting to reply in a few short messages, like texting, with its working kept out of the chat`,
     },
+    events: {
+      title: t`Bot events`,
+      description: t`Your bots announce what happened, and your routines run when they hear it`,
+    },
   };
 
   return (

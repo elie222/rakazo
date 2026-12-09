@@ -100,6 +100,7 @@ export * from "./skills/taught-skills.js";
 export * from "./spaces/groups.js";
 export * from "./spaces/organization.js";
 export * from "./spaces/space.js";
+export * from "./spaces/space-events.js";
 export * from "./spaces/space-policy.js";
 export * from "./text/link-label.js";
 export * from "./text/markdown-text.js";

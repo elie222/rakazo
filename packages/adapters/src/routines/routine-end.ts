@@ -9,6 +9,7 @@ import {
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
 import { postRoutineNotice, routineNoticeTarget } from "./routine-notice.js";
+import { hasRoutineEvents } from "./routine-triggers.js";
 
 type RoutineTiming = { crons: string[]; watch: unknown };
 
@@ -125,10 +126,7 @@ async function deleteIfSpent(
     !routine.active &&
     isOneShotRoutineCrons(routine.crons) &&
     routine.lastRunAt !== null &&
-    !routine.webhookEnabled &&
-    !routine.githubEnabled &&
-    !routine.messageProvider &&
-    !routine.emailSenders;
+    !hasRoutineEvents(routine);
   const ended = routineEnded(routine);
   if (!oneShot && !ended) return false;
   const deleted = await deps.prisma.routine.deleteMany({
@@ -146,6 +144,7 @@ async function deleteIfSpent(
             githubEnabled: false,
             messageProvider: null,
             emailSenders: null,
+            spaceEvents: { equals: [] },
           }
         : {}),
       runs: { none: { status: { in: [...ACTIVE_RUN_STATUSES] } } },

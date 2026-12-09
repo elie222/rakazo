@@ -484,6 +484,27 @@ export const fleetTools: ConnectorTool[] = [
     },
   },
   {
+    name: "emit_event",
+    description:
+      "Announce something that already happened, for any of the user's routines listening for it. Name it as a past-tense fact (beta.disk.measured), never a request; ask a bot for something with message_bot. Your event prefix is added for you, so leave it out.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        topic: {
+          type: "string",
+          description:
+            "3 to 6 lower-case parts joined by dots: subject area, thing, what happened. a-z, 0-9 and _.",
+        },
+        data: {
+          type: "object",
+          description:
+            "Facts listeners need, as small JSON. Point to big things (a path, a link) instead of including them.",
+        },
+      },
+      required: ["topic"],
+    },
+  },
+  {
     name: "update_preferences",
     description:
       "Read or change the user's app preferences. Change only what the user asks. Omit fields to read. A null result for a chat preference means there is no account override. Use update_bot for the agent's own model. Email, password, sign-in, billing and deletion require the app's settings.",

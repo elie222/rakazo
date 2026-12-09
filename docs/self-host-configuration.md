@@ -122,6 +122,9 @@ callbacks.
 | `AUTH_RATE_LIMIT_ENABLED`     | on in production | Rate-limits sign-in and other credential routes. `true` turns it on for an install that runs without `NODE_ENV=production`. Set it on the API.                                       |
 | `MAX_API_KEYS_PER_ACCOUNT`    | `50`             | Maximum number of API keys one account may hold (positive integer). Set it on the API.                                                                                               |
 | `API_KEY_REQUESTS_PER_MINUTE` | `60`             | Requests each API key or MCP OAuth client may make per minute (positive integer). Reported in `/api/v1/openapi.json` and applied to existing keys on API restart. Set it on the API. |
+| `EVENTS_PER_MINUTE_PER_SPACE` | `60`             | Events bots may send in one Space per minute with `emit_event` (positive integer). Set it on the API and worker.                                                                     |
+| `SPACE_EVENT_DATA_MAX_KB`     | `16`             | Most KB of JSON one event sent with `emit_event` may carry (1 to 64). Set it on the API and worker.                                                                                  |
+| `SPACE_EVENT_RETENTION_DAYS`  | forever          | Days to keep the events bots send (1 to 36500). About once an hour, older ones are deleted. Set it on the API and worker.                                                            |
 
 ## Chat history retention
 

@@ -602,7 +602,9 @@ function RoutineEditor({
                     update(
                       trigger.key === "webhookEnabled" || trigger.key === "githubEnabled"
                         ? { [trigger.key]: false }
-                        : { [trigger.key]: null },
+                        : trigger.key === "spaceEvents"
+                          ? { spaceEvents: [] }
+                          : { [trigger.key]: null },
                     )
                   }
                 >

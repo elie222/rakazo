@@ -185,6 +185,7 @@ function RoutineShot() {
     inChat: false,
     useComputer: false,
     watch: null,
+    spaceEvents: [],
   });
   return (
     <main data-ready="true" className="mx-auto max-w-[760px] bg-background p-8 text-foreground">

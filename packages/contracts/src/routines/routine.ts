@@ -1,6 +1,7 @@
 import * as z from "zod";
 import { TimeZoneSchema } from "../account/preferences.js";
 import { Id, IsoDate, ThinkingLevelSchema } from "../ids.js";
+import { SpaceEventTopicSchema } from "../spaces/space-events.js";
 import { RoutineWatchSchema, RoutineWatchStateSchema } from "./routine-watch.js";
 
 /**
@@ -37,7 +38,7 @@ export function routineModelIssues(
 export const ROUTINE_MENTION_BATCH_MAX = 100;
 
 export const ROUTINE_TRIGGER_REQUIRED =
-  "Add a schedule, webhook, GitHub, message, email, or change trigger";
+  "Add a schedule, webhook, GitHub, message, email, event, or change trigger";
 
 /** Whose authenticated mail starts an email routine: the bot owner, or anyone at the owner's domain. */
 export const RoutineEmailSendersSchema = z.enum(["owner", "domain"]);
@@ -101,6 +102,24 @@ export const RoutineEventWhereSchema = z
     message: `Use at most ${ROUTINE_EVENT_WHERE_MAX} fields`,
   });
 export type RoutineEventWhere = z.infer<typeof RoutineEventWhereSchema>;
+
+export const ROUTINE_SPACE_EVENTS_MAX = 10;
+
+const RoutineSpaceEventSchema = z.object({
+  botId: Id,
+  topic: SpaceEventTopicSchema,
+  where: RoutineEventWhereSchema.refine((where) => Object.keys(where).length > 0).optional(),
+});
+export type RoutineSpaceEvent = z.infer<typeof RoutineSpaceEventSchema>;
+
+export const RoutineSpaceEventsSchema = z
+  .array(RoutineSpaceEventSchema)
+  .max(ROUTINE_SPACE_EVENTS_MAX)
+  .refine(
+    (events) =>
+      new Set(events.map((event) => `${event.botId} ${event.topic}`)).size === events.length,
+    "Listen for each event once",
+  );
 
 /** What one trigger's events must have to start the routine; every part given must pass. */
 export const RoutineEventFilterSchema = z
@@ -221,6 +240,8 @@ export const RoutineSchema = z.object({
   emailSenders: RoutineEmailSendersSchema.nullable().default(null),
   /** Which events of each trigger start this routine. Absent on older servers. */
   eventFilters: RoutineEventFiltersSchema.default({}),
+  /** Absent on older servers. */
+  spaceEvents: z.array(RoutineSpaceEventSchema).optional(),
   /** Null runs this routine on its bot's model. */
   modelProvider: z.string().nullable(),
   modelId: z.string().nullable(),
@@ -281,6 +302,7 @@ export const CreateRoutineInput = z
       .default(null),
     emailSenders: RoutineEmailSendersSchema.nullable().default(null),
     eventFilters: RoutineEventFiltersSchema.default({}),
+    spaceEvents: RoutineSpaceEventsSchema.default([]),
     modelProvider: z.string().trim().min(1).max(80).nullable().default(null),
     modelId: z.string().trim().min(1).max(200).nullable().default(null),
     thinkingLevel: ThinkingLevelSchema.nullable().default(null),
@@ -295,6 +317,7 @@ export const CreateRoutineInput = z
       !value.githubEnabled &&
       !value.messageProvider &&
       !value.emailSenders &&
+      value.spaceEvents.length === 0 &&
       !value.watch
     ) {
       ctx.addIssue({

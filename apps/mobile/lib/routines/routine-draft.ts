@@ -44,6 +44,7 @@ export function routineWithDraftTriggers<R extends Pick<Routine, RoutineWebTrigg
     ...(draft.githubEnabled === false ? { githubEnabled: false } : {}),
     ...(draft.messageProvider === null ? { messageProvider: null } : {}),
     ...(draft.watch === null ? { watch: null } : {}),
+    ...(draft.spaceEvents?.length === 0 ? { spaceEvents: [] } : {}),
   };
 }
 
@@ -52,6 +53,7 @@ const NO_WEB_TRIGGERS: Pick<Routine, RoutineWebTrigger> = {
   githubEnabled: false,
   messageProvider: null,
   watch: null,
+  spaceEvents: [],
 };
 
 /** The web-only triggers a draft would save: those of the routine it edits or copies, if any. */
@@ -67,10 +69,11 @@ export function routineDraftEventTriggered(
   draft: MobileRoutineDraft,
   source: Routine | null,
 ): boolean {
-  return routineEventTriggered({
-    ...draftWebTriggers(source, draft),
-    emailSenders: draft.emailSenders,
-  });
+  const kept = draftWebTriggers(source, draft);
+  return (
+    routineEventTriggered({ ...kept, emailSenders: draft.emailSenders }) ||
+    Boolean(kept.spaceEvents?.length)
+  );
 }
 
 /** A one-shot is set up from chat with its run time; its schedule can't change here. */
@@ -105,6 +108,7 @@ function routineChanges(draft: MobileRoutineDraft, routine: Routine) {
     ...(draft.githubEnabled === false && routine.githubEnabled ? { githubEnabled: false } : {}),
     ...(draft.messageProvider === null && routine.messageProvider ? { messageProvider: null } : {}),
     ...(draft.watch === null && routine.watch ? { watch: null } : {}),
+    ...(draft.spaceEvents?.length === 0 && routine.spaceEvents?.length ? { spaceEvents: [] } : {}),
     ...routineEndUpdate(
       routine,
       draft.endsOn,
@@ -194,6 +198,7 @@ export function routineSaveRequest(
               githubEnabled: kept.githubEnabled,
               messageProvider: kept.messageProvider,
               watch: kept.watch,
+              ...(kept.spaceEvents?.length ? { spaceEvents: kept.spaceEvents } : {}),
               inChat: kept.inChat,
               // A copy starts on the same events as its original, so it keeps what narrows them.
               eventFilters: filtersForActiveTriggers(
