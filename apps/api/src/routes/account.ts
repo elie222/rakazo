@@ -886,6 +886,19 @@ async function loadAutoReviewSettings(deps: RouterDeps, actor: Actor, scope?: Se
       ? { provider: deploymentChecker.provider, model: deploymentChecker.modelId }
       : undefined,
   });
+  // Without a member's own reviewer, runs check with the small model of their main provider.
+  const mainProviderReviewerAvailable = async () =>
+    role.primarySource !== "member" &&
+    Boolean(
+      await mainProviderReviewModel(
+        { prisma: deps.prisma, secretStore: deps.secrets },
+        actor,
+        scope === "account" ? "account" : undefined,
+      ).catch((error: unknown) => {
+        if (error instanceof SecretStoreUnavailableError) return null;
+        throw error;
+      }),
+    );
   if (memberChoices.length === 0) {
     // The deployment's checker runs on its own configuration or on the member's key for it.
     const requiredUserProvider =
@@ -898,21 +911,10 @@ async function loadAutoReviewSettings(deps: RouterDeps, actor: Actor, scope?: Se
           select: { id: true },
         })
       : null;
-    // Without either, actions are checked with the small model of the member's main provider.
-    const fallback =
-      environmentAvailable || credential
-        ? null
-        : await mainProviderReviewModel(
-            { prisma: deps.prisma, secretStore: deps.secrets },
-            actor,
-            scope === "account" ? "account" : undefined,
-          ).catch((error: unknown) => {
-            if (error instanceof SecretStoreUnavailableError) return null;
-            throw error;
-          });
     return {
       ...settings,
-      checkerAvailable: environmentAvailable || Boolean(credential) || Boolean(fallback),
+      checkerAvailable:
+        environmentAvailable || Boolean(credential) || (await mainProviderReviewerAvailable()),
     };
   }
   const connections = await Promise.all(
@@ -947,7 +949,8 @@ async function loadAutoReviewSettings(deps: RouterDeps, actor: Actor, scope?: Se
           hasHostedModelCredits(deps.prisma, actor, provider),
         ),
       )
-    ).some(Boolean);
+    ).some(Boolean) ||
+    (await mainProviderReviewerAvailable());
   return { ...settings, checkerAvailable };
 }
 
