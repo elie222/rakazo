@@ -199,8 +199,7 @@ export async function gateToolCall(
         rules: await ctx.trust.loadApprovalRules(),
       })
     : undefined;
-  // In a webhook run the write is gated as write_file is: an allow rule for write_file passes it,
-  // and one for the connector tool covers only the call, not the file.
+  // In a webhook run only an allow rule for write_file passes the write, not one for the tool.
   const savedFileGated =
     savesFile &&
     outsideRunToolRequiresApproval(run.trigger, "write_file") &&
