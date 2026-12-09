@@ -18,18 +18,33 @@ export function serverMenuTarget(apiBase: string, saved: readonly SavedServer[])
     : saved.find((entry) => entry.apiBase === apiBase);
 }
 
+/**
+ * Whether this device keeps a session on the default server. Someone on another server who never
+ * signed in there is not offered it in the picker; Add server still leads back to it.
+ */
+export function signedInToDefaultServer(
+  parked: readonly ParkedAccount[],
+  hasPerServerSession: (apiBase: string) => boolean,
+): boolean {
+  return (
+    hasPerServerSession(defaultServer.apiBase) ||
+    parked.some((account) => account.apiBase === defaultServer.apiBase)
+  );
+}
+
 export function serverMenuEntries(
   current: string,
   saved: readonly SavedServer[],
-  currentHeaders: Record<string, string> = {},
+  options: { currentHeaders?: Record<string, string>; listsDefault?: boolean } = {},
 ): SavedServer[] {
+  const { currentHeaders = {}, listsDefault = true } = options;
   const known = saved.find((entry) => entry.apiBase === current);
   return [
     known ?? { apiBase: current, headers: currentHeaders },
     ...saved.filter(
       (entry) => entry.apiBase !== current && entry.apiBase !== defaultServer.apiBase,
     ),
-    ...(current === defaultServer.apiBase ? [] : [defaultServer]),
+    ...(current === defaultServer.apiBase || !listsDefault ? [] : [defaultServer]),
   ];
 }
 
