@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { connectRun, tracksRoutineItemsIn } from "./run-assembly-records.js";
+import { connectRun, runHistoryReach, tracksRoutineItemsIn } from "./run-assembly-records.js";
 
 type ConnectRunInput = Parameters<typeof connectRun>;
 
@@ -63,4 +63,12 @@ describe("where a routine tracks items", () => {
       ),
     ).toBe(false);
   });
+});
+
+it("does not widen an approved Page run's history after a routine edit", () => {
+  const saved = { trigger: "routine", routineRecentHistoryOnly: true };
+  expect(runHistoryReach({ ...saved, routine: { inChat: false } })).toBe("recent");
+  expect(runHistoryReach({ ...saved, routine: { inChat: true } })).toBe("recent");
+  expect(runHistoryReach({ trigger: "routine", routine: { inChat: true } })).toBe("all");
+  expect(runHistoryReach({ ...saved, routine: null })).toBe("none");
 });

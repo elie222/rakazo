@@ -540,6 +540,7 @@ export async function retryRoutineRun(deps: ExecutorDeps, runId: string) {
           trigger: "routine",
           routineId: failed.routineId,
           retryOfRunId: failed.id,
+          routineRecentHistoryOnly: failed.routineRecentHistoryOnly,
           ...(failed.modelPinned
             ? {
                 modelProvider: failed.modelProvider,

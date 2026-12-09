@@ -1,9 +1,9 @@
 import type { PageRoutineAction, PageRoutinePreview } from "@rakazo/contracts";
-import { newClientId } from "@rakazo/core";
+import { isServerUnreachable, newClientId } from "@rakazo/core";
 import { useRef, useState } from "react";
 
 type RunFromPage = PageRoutineAction & { revision: string; clientNonce: string };
-type Offer = { name: string; cancel(): void; run(): void };
+type Offer = { name: string; retry: boolean; cancel(): void; run(): void };
 
 /** The web and native hosts render their own dialogs and share the same one-shot action. */
 export function usePageRoutineConfirmation({
@@ -23,7 +23,6 @@ export function usePageRoutineConfirmation({
   async function prepare(input: PageRoutineAction, signal: AbortSignal) {
     if (signal.aborted || pending.current) return;
     pending.current = signal;
-    let used = false;
     function release() {
       signal.removeEventListener("abort", release);
       if (pending.current !== signal) return;
@@ -34,27 +33,42 @@ export function usePageRoutineConfirmation({
     try {
       const { name, revision } = await preview(input, signal);
       if (signal.aborted) return;
-      setOffer({
-        name,
-        cancel() {
-          if (used) return;
-          used = true;
-          release();
-        },
-        run() {
-          if (used || signal.aborted) return;
-          used = true;
-          setOffer(null);
-          void run({ ...input, revision, clientNonce: newClientId() }, signal)
-            .then(() => {
-              if (!signal.aborted) onStarted();
-            })
-            .catch((error: unknown) => {
-              if (!signal.aborted) onError(error, "run");
-            })
-            .finally(release);
-        },
-      });
+      const payload = { ...input, revision, clientNonce: newClientId() };
+      function show(retry: boolean) {
+        let used = false;
+        setOffer({
+          name,
+          retry,
+          cancel() {
+            if (used) return;
+            used = true;
+            release();
+          },
+          run() {
+            if (used || signal.aborted) return;
+            used = true;
+            setOffer(null);
+            void run(payload, signal).then(
+              () => {
+                if (!signal.aborted) {
+                  release();
+                  onStarted();
+                }
+              },
+              (error: unknown) => {
+                if (signal.aborted) return;
+                if (isServerUnreachable(error)) {
+                  show(true);
+                } else {
+                  release();
+                  onError(error, "run");
+                }
+              },
+            );
+          },
+        });
+      }
+      show(false);
     } catch (error) {
       release();
       if (!signal.aborted) onError(error, "preview");

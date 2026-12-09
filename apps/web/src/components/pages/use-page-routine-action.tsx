@@ -39,9 +39,9 @@ export function usePageRoutineAction(
     },
     dialog: offer ? (
       <ConfirmDialog
-        title={t`Run this routine?`}
+        title={offer.retry ? t`Couldn’t confirm the routine started` : t`Run this routine?`}
         description={offer.name}
-        confirmLabel={t`Run now`}
+        confirmLabel={offer.retry ? t`Try again` : t`Run now`}
         variant="default"
         onCancel={offer.cancel}
         onConfirm={offer.run}

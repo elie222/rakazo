@@ -157,11 +157,12 @@ export const ROUTINE_EARLIER_RESULTS = 2;
 export function runHistoryReach(run: {
   trigger: string;
   routine?: { inChat: boolean } | null;
+  routineRecentHistoryOnly?: boolean;
 }): HistoryReach {
   if (run.trigger === "created") return "none";
   if (run.trigger !== "routine") return "all";
   if (!run.routine) return "none";
-  return run.routine.inChat ? "all" : "recent";
+  return run.routine.inChat && !run.routineRecentHistoryOnly ? "all" : "recent";
 }
 
 /** A routine tracks items only in its bot's own chat: the shared one or a member's private one. */

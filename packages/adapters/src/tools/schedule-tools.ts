@@ -1036,6 +1036,7 @@ export async function listSchedulesFromTool(
     ...(input.groupThreadId ? { note: GROUP_LIST_NOTE } : {}),
     routines: rows.map((row) => ({
       routineId: row.id,
+      ...(row.pageActionId ? { pageActionId: row.pageActionId } : {}),
       name: row.name,
       prompt: row.prompt,
       crons: row.crons,

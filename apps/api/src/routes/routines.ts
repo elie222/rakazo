@@ -48,6 +48,7 @@ import {
   memberVisibleWhere,
   Prisma,
   routineActorVisibleWhere,
+  withTransactionRetry,
 } from "@rakazo/db";
 import { assertRoutineModel } from "../bots/model-pins.js";
 import {
@@ -174,8 +175,6 @@ export function routinesRoutes(ctx: RouterContext) {
     pageAction?: PageRoutineAction & { revision: string },
   ) {
     const nonce = clientNonce ? routineTestRunNonce(actor, clientNonce) : undefined;
-    const findExisting = (db: Pick<PrismaClient, "run"> = deps.prisma) =>
-      findRoutineTestRun(db, actor, routineId, nonce);
     // Access is checked first, so a retry can't return a run for a bot the caller lost.
     const target = pageAction
       ? await pageRoutineTarget(deps.prisma, repos, actor, {
@@ -183,6 +182,8 @@ export function routinesRoutes(ctx: RouterContext) {
           routineId,
         })
       : await routineRunNowTarget(deps.prisma, repos, actor, routineId);
+    const findExisting = (db: Pick<PrismaClient, "run"> = deps.prisma) =>
+      findRoutineTestRun(db, actor, target.routine.id, nonce);
     // The group chat a run went to, so the client can follow it there.
     const runResult = (run: { id: string; thread: { groupId: string | null } }) => ({
       runId: run.id,
@@ -195,20 +196,34 @@ export function routinesRoutes(ctx: RouterContext) {
     let run: { id: string; thread: { groupId: string | null } };
     try {
       // Task + run must commit together so a nonce collision cannot leave an orphan queued Task.
-      run = await deps.prisma.$transaction(async (tx) => {
-        const existing = await findExisting(tx);
-        if (existing) return existing;
-        if (pageAction) {
-          // The prompt read for this run must be from the revision the viewer confirmed.
-          if (pageRoutineRevision(target.routine, target.threadId) !== pageAction.revision)
-            throw new ClientError(
-              "CONFLICT",
-              "The routine changed. Review it again before running.",
+      run = await withTransactionRetry(() =>
+        deps.prisma.$transaction(async (tx) => {
+          const existing = await findExisting(tx);
+          if (existing) return existing;
+          if (pageAction) {
+            // The prompt read for this run must be from the revision the viewer confirmed.
+            if (pageRoutineRevision(target.routine, target.threadId) !== pageAction.revision)
+              throw new ClientError(
+                "CONFLICT",
+                "The routine changed. Review it again before running.",
+              );
+            await lockPageRoutineAction(
+              tx,
+              actor,
+              { ...pageAction, routineId: target.routine.id },
+              target,
             );
-          await lockPageRoutineAction(tx, actor, { ...pageAction, routineId }, target.threadId);
-        }
-        return createRoutineTestRun(tx, actor, target, prompt, nonce);
-      });
+          }
+          return createRoutineTestRun(
+            tx,
+            actor,
+            target,
+            prompt,
+            nonce,
+            !!pageAction && !target.routine.inChat,
+          );
+        }),
+      );
     } catch (error) {
       const existing = await findExisting();
       if (existing) return runResult(existing);

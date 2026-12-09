@@ -57,7 +57,16 @@ it("confirms the server's routine name and runs only the approved revision", asy
 
     await click("Page label");
     await click("Run now");
-    expect(runFromPage).toHaveBeenCalledExactlyOnceWith(
+    runFromPage.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    await click("Page label");
+    await click("Run now");
+    expect(document.querySelector('[role="alertdialog"]')?.textContent).toContain(
+      "confirm the routine started",
+    );
+    await click("Try again");
+    expect(runFromPage.mock.calls[2]).toEqual(runFromPage.mock.calls[1]);
+    expect(runFromPage).toHaveBeenNthCalledWith(
+      1,
       {
         routineId: "routine-1",
         clientNonce: expect.any(String),

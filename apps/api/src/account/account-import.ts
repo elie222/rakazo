@@ -879,6 +879,7 @@ class AccountImporter implements ArchiveSink {
         await prisma.routine.create({
           data: {
             id: newId(),
+            pageActionId: record.pageActionId ?? record.id,
             spaceId,
             botId,
             userId,

@@ -493,6 +493,7 @@ async function* spaceRecords(
     yield {
       type: "routine",
       id: routine.id,
+      ...(routine.pageActionId ? { pageActionId: routine.pageActionId } : {}),
       botId: routine.botId,
       threadId: ownThread(routine.threadId),
       name: routine.name,

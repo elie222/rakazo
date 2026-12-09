@@ -3,7 +3,7 @@ import { stableStringify } from "@rakazo/adapters";
 import type { Actor, PageRoutineAction } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
 import type { Prisma, PrismaClient, Routine } from "@rakazo/db";
-import { IsolationError } from "@rakazo/db";
+import { IsolationError, TransactionConflictError } from "@rakazo/db";
 import type { RouterContext } from "../routes/context.js";
 import { routineRunNowTarget } from "../routines/routines.js";
 
@@ -22,7 +22,17 @@ export async function pageRoutineTarget(
   if (page.currentVersion !== input.version)
     throw new ClientError("CONFLICT", "The page changed. Reopen it before running a routine.");
 
-  const target = await routineRunNowTarget(prisma, repos, actor, input.routineId);
+  const saved = await prisma.routine.findFirst({
+    where: {
+      botId: page.botId,
+      spaceId: actor.spaceId,
+      userId: actor.userId,
+      OR: [{ pageActionId: input.routineId }, { id: input.routineId, pageActionId: null }],
+    },
+    select: { id: true },
+  });
+  if (!saved) throw new IsolationError();
+  const target = await routineRunNowTarget(prisma, repos, actor, saved.id);
   const { routine } = target;
   if (
     target.botId !== page.botId ||
@@ -86,8 +96,21 @@ export async function lockPageRoutineAction(
   tx: Prisma.TransactionClient,
   actor: Actor,
   input: PageRoutineAction & { revision: string },
-  threadId: string,
+  { botId, threadId }: { botId: string; threadId: string },
 ) {
+  // Mode changes lock the thread before the bot. Deletion does the reverse, so never
+  // wait for the bot while holding the thread it may be about to delete.
+  const [thread] = await tx.$queryRaw<{ id: string }[]>`
+    SELECT id FROM threads WHERE id = ${threadId} AND "spaceId" = ${actor.spaceId}
+    FOR KEY SHARE
+  `;
+  if (!thread) throw new IsolationError();
+  const [bot] = await tx.$queryRaw<{ id: string }[]>`
+    SELECT id FROM bots WHERE id = ${botId} AND "spaceId" = ${actor.spaceId}
+    FOR KEY SHARE SKIP LOCKED
+  `;
+  if (!bot) throw new TransactionConflictError("The bot is changing. Try again.");
+
   const [locked] = await tx.$queryRaw<{ id: string }[]>`
     SELECT r.id
     FROM pages p
@@ -95,11 +118,11 @@ export async function lockPageRoutineAction(
     JOIN threads t ON t.id = ${threadId} AND t."spaceId" = p."spaceId" AND COALESCE(t."memberBotId", t."botId") = p."botId"
     WHERE p.id = ${input.pageId} AND p."spaceId" = ${actor.spaceId}
       AND p."userId" = ${actor.userId} AND p."groupId" IS NULL
-      AND p."currentVersion" = ${input.version}
+      AND p."botId" = ${botId} AND p."currentVersion" = ${input.version}
       AND r.id = ${input.routineId} AND r."userId" = ${actor.userId}
       AND (r."memberUserId" IS NULL OR r."memberUserId" = p."memberUserId")
       AND t."groupId" IS NULL AND t."memberUserId" IS NOT DISTINCT FROM p."memberUserId"
-    FOR SHARE OF p, r, t
+    FOR SHARE OF p, r
   `;
   const current = locked
     ? await tx.routine.findUnique({ where: { id: locked.id }, select: configuration })

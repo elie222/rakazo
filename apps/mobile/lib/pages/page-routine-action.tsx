@@ -20,8 +20,8 @@ export function usePageRoutineAction() {
     dialog: offer ? (
       <FormModalSheet
         visible
-        title={t`Run this routine?`}
-        confirmLabel={t`Run now`}
+        title={offer.retry ? t`Couldn’t confirm the routine started` : t`Run this routine?`}
+        confirmLabel={offer.retry ? t`Try again` : t`Run now`}
         canConfirm
         onClose={offer.cancel}
         onConfirm={offer.run}

@@ -220,6 +220,7 @@ export const AccountExportRecordSchema = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("routine"),
     id: Id,
+    pageActionId: Id.optional(),
     botId: Id,
     threadId: Id.nullable(),
     name: z.string(),

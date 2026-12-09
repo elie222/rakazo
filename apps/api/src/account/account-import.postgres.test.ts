@@ -570,6 +570,7 @@ describePostgres("account import (PostgreSQL)", () => {
       await system.routine.findFirstOrThrow({
         where: { spaceId },
         select: {
+          pageActionId: true,
           active: true,
           nextRunAt: true,
           threadId: true,
@@ -579,6 +580,7 @@ describePostgres("account import (PostgreSQL)", () => {
         },
       }),
     ).toEqual({
+      pageActionId: "src-routine",
       active: false,
       nextRunAt: null,
       threadId: thread.id,

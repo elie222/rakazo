@@ -500,7 +500,6 @@
   "packages/adapters/src/routines/routine-watch.ts:assertWatchToolReadOnly",
   "packages/adapters/src/runs/assembly/run-assembly-records.ts:ROUTINE_EARLIER_RESULTS",
   "packages/adapters/src/runs/assembly/run-assembly-records.ts:ROUTINE_RECENT_MESSAGES",
-  "packages/adapters/src/runs/assembly/run-assembly-records.ts:runHistoryReach",
   "packages/adapters/src/runs/assembly/run-context.ts:ApprovalState",
   "packages/adapters/src/runs/assembly/run-context.ts:EffectOccurrence",
   "packages/adapters/src/runs/assembly/run-context.ts:EffectState",
