@@ -33,6 +33,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AccessibilityInfo,
   ActivityIndicator,
+  Alert,
   Keyboard,
   Linking,
   ScrollView,
@@ -301,7 +302,6 @@ export default function ModelConnection() {
   const selectedProviderLabel = credential
     ? modelConnectionNames(selectedEntry, credential).connectionName
     : (endpointPreset?.name ?? providerDisplayName(selectedEntry));
-  useScreenHeader({ title: selectedProviderLabel || undefined });
   const { needsRouting, needsGateway, needsProject, routingReady } = modelRoutingForm(
     selected?.routingFields,
     {
@@ -343,6 +343,18 @@ export default function ModelConnection() {
   const gatewayDirty =
     modelRoutingDirty({ accountId, gatewayId, projectId, region }, credential) || retentionDirty;
   const gatewayOnlySave = (needsRouting || retentionDirty) && Boolean(credential) && !apiKey.trim();
+  useScreenHeader({
+    title: selectedProviderLabel || undefined,
+    action:
+      isOpenAiCompatible && selected
+        ? {
+            label: t`Save`,
+            disabled: !openAiCompatibleReady,
+            busy,
+            onPress: () => void connectKey(),
+          }
+        : null,
+  });
 
   function updateBaseUrl(nextBaseUrl: string) {
     setBaseUrl(nextBaseUrl);
@@ -458,9 +470,10 @@ export default function ModelConnection() {
         });
       }
     } catch (err) {
-      publishFeedback("connection", {
-        error: connectionErrorText(err, t`Could not connect this provider`),
-      });
+      const message = connectionErrorText(err, t`Could not connect this provider`);
+      // The compatible form saves from the header, out of sight of its message.
+      if (isOpenAiCompatible) Alert.alert(message);
+      publishFeedback("connection", { error: message });
     } finally {
       setPending(null);
     }
@@ -889,12 +902,6 @@ export default function ModelConnection() {
           isOpenAiCompatible ? (
             <>
               {compatConfig}
-              <NativeActionButton
-                disabled={busy || !openAiCompatibleReady}
-                label={pending === "connect" ? t`Saving…` : t`Save`}
-                onPress={() => void connectKey()}
-                style={{ marginTop: 12 }}
-              />
               {feedback}
               {modelList}
               {disconnectButton}
