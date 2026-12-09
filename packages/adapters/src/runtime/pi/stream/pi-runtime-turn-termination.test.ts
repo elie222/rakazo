@@ -318,7 +318,7 @@ it("warns of a nearly spent budget in a message of its own, leaving tool results
 
   await run(request(executeTool));
 
-  const sent = (providerState.stream.mock.calls[1]?.[1] as { messages: Message[] }).messages;
+  const sent = (providerState.stream.mock.calls[1]![1] as { messages: Message[] }).messages;
   const textOf = (message: Message) =>
     typeof message.content === "string"
       ? message.content
