@@ -19,7 +19,7 @@ import type { ProbedCliModels } from "../runtime/acp/acp-probe.js";
 import { probeAcpAgent, raceAbort } from "../runtime/acp/acp-probe.js";
 
 import { agentCli, connectableAgentClis, hasOwnerCliProfiles } from "./agent-clis.js";
-import { ownerCliHome, ownerProfileDirectory } from "./owner-cli-profile.js";
+import { checkOwnerProfileRoot, ownerCliHome, ownerProfileDirectory } from "./owner-cli-profile.js";
 import { PERSONAL_CLI_BILLING_REFUSAL, personalCliAccessCheck } from "./personal-access.js";
 
 export { removeOwnerCliAccounts } from "./owner-cli-profile.js";
@@ -52,6 +52,7 @@ export async function removeOwnerCliProfile(provider: string, ownerId: string, p
   const root = process.env.RAKAZO_CLI_PROFILE_ROOT;
   if (!root)
     throw new ConnectionSetupError("Mount the personal CLI volume to retire this profile.");
+  await checkOwnerProfileRoot(root);
   const home = ownerProfileDirectory(root, provider, ownerId, profileId);
   await rm(home, { recursive: true, force: true });
 }

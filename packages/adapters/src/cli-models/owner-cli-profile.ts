@@ -8,10 +8,33 @@ import { ClientError } from "@rakazo/core";
 const ownerDirectory = (root: string, ownerId: string) =>
   join(root, createHash("sha256").update(ownerId).digest("hex").slice(0, 32));
 
+/** Every ancestor must prevent other local users from replacing the next path component. */
+export async function checkOwnerProfileRoot(root: string) {
+  if (
+    process.platform !== "linux" ||
+    !isAbsolute(root) ||
+    root.split("/").some((part) => part === ".." || part === ".")
+  ) {
+    throw new ConnectionSetupError("Use an absolute, private Linux profile volume.");
+  }
+  const uid = process.getuid?.();
+  for (let path = root; ; path = dirname(path)) {
+    const info = await lstat(path);
+    const privateRoot = path === root;
+    const trusted = info.uid === uid || (!privateRoot && info.uid === 0);
+    const writable = (info.mode & 0o022) !== 0 && (info.mode & 0o1000) === 0;
+    if (!info.isDirectory() || !trusted || writable || (privateRoot && (info.mode & 0o077) !== 0))
+      throw new ConnectionSetupError("Mount the private CLI volume under a trusted directory.");
+    if (dirname(path) === path) break;
+  }
+}
+
 export async function removeOwnerCliAccounts(ownerId: string) {
   const root = process.env.RAKAZO_CLI_PROFILE_ROOT;
-  if (root && isAbsolute(root) && ownerId)
+  if (root && ownerId) {
+    await checkOwnerProfileRoot(root);
     await rm(ownerDirectory(root, ownerId), { recursive: true, force: true });
+  }
 }
 
 export function ownerProfileDirectory(
@@ -56,7 +79,7 @@ export async function ownerCliHome(
       throw new ConnectionSetupError("The personal CLI volume must be private to the server.");
     }
   }
-  await checkDirectory(root);
+  await checkOwnerProfileRoot(root);
   const owner = ownerDirectory(root, ownerId);
   const home = ownerProfileDirectory(root, provider, ownerId, profileId);
   for (const directory of [owner, home, join(home, "run"), join(home, "tmp")]) {
