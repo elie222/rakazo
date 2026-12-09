@@ -248,10 +248,14 @@ function MemoryDocumentList({
         <div>
           {(compact && !showAll ? docs.slice(0, 5) : docs).map((doc) => {
             const isOpen = openId === doc.id;
-            const title = memoryDocumentLabel(doc.path, {
-              main: t`Main memory`,
-              archive: t`Archive`,
-            });
+            const title = memoryDocumentLabel(
+              doc.path,
+              {
+                main: t`Main memory`,
+                archive: t`Archive`,
+              },
+              docs.map((entry) => entry.path),
+            );
             return (
               <div key={doc.id} className="border-b border-border last:border-0">
                 <div className="flex items-center gap-2 pe-2 transition-colors duration-150 hover:bg-accent/50">

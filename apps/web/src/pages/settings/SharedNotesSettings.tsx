@@ -24,22 +24,47 @@ function isConflict(error: unknown): boolean {
   return error instanceof ORPCError && error.code === "CONFLICT";
 }
 
+const PREVIEW_MAX_LENGTH = 160;
+
 /** Turns an internal memory path like `MEMORY.md` into a plain user-facing title. */
 export function memoryDocumentLabel(
   path: string,
   labels: { main: string; archive: string },
+  allPaths?: readonly string[],
 ): string {
-  if (path === "MEMORY.md") return labels.main;
-  if (path === "ARCHIVE.md") return labels.archive;
-  return path.replace(/\.md$/i, "");
+  const base =
+    path === "MEMORY.md"
+      ? labels.main
+      : path === "ARCHIVE.md"
+        ? labels.archive
+        : path.replace(/\.md$/i, "");
+  if (!allPaths) return base;
+  const collides = allPaths.some(
+    (other) =>
+      other !== path &&
+      (other === "MEMORY.md"
+        ? labels.main
+        : other === "ARCHIVE.md"
+          ? labels.archive
+          : other.replace(/\.md$/i, "")) === base,
+  );
+  return collides ? path : base;
 }
 
-/** One-line plain preview of a note, skipping leading markdown headings. */
+/** One-line plain preview of a note, skipping leading markdown headings without splitting the whole file. */
 function memoryPreviewLine(content: string): string | null {
-  for (const raw of content.split("\n")) {
-    const line = raw.trim();
-    if (!line || line.startsWith("#")) continue;
-    return line;
+  let start = 0;
+  while (start < content.length) {
+    const end = content.indexOf("\n", start);
+    const sliceEnd = end === -1 ? content.length : end;
+    const line = content.slice(start, Math.min(sliceEnd, start + PREVIEW_MAX_LENGTH + 64)).trim();
+    if (line && !line.startsWith("#")) {
+      return line.length > PREVIEW_MAX_LENGTH
+        ? `${line.slice(0, PREVIEW_MAX_LENGTH).trimEnd()}…`
+        : line;
+    }
+    if (end === -1) break;
+    start = end + 1;
   }
   return null;
 }
@@ -247,6 +272,7 @@ function SpaceSharedNotesPageContent({
         setLoadedRevision(saved.revision);
         setLoadedContent(saved.content);
         setConflicted(false);
+        setConfirmingDelete(false);
       } else if (kind === "remove") {
         if (selectedId === doc.id) setSelectedId(null);
         if (editedDocId === doc.id) setEditedDocId(null);
@@ -293,8 +319,11 @@ function SpaceSharedNotesPageContent({
     else setConfirmingDelete(true);
   }
 
+  const allPaths = docs.map((doc) => doc.path);
   const pageTitle =
-    docs.length > 1 && activeDoc ? memoryDocumentLabel(activeDoc.path, labels) : space.name;
+    docs.length > 1 && activeDoc
+      ? memoryDocumentLabel(activeDoc.path, labels, allPaths)
+      : space.name;
   const pageSubtitle =
     docs.length > 1 && activeDoc ? (
       space.name
@@ -352,7 +381,7 @@ function SpaceSharedNotesPageContent({
               >
                 <div className="min-w-0 flex-1">
                   <div className="truncate text-body font-medium text-foreground" dir="auto">
-                    {memoryDocumentLabel(doc.path, labels)}
+                    {memoryDocumentLabel(doc.path, labels, allPaths)}
                   </div>
                   <p className="mt-0.5 truncate text-body-sm text-muted-foreground" dir="auto">
                     {preview ?? <Trans>Nothing remembered yet</Trans>}
