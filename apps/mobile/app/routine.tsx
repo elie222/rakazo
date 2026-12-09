@@ -15,8 +15,8 @@ import {
   wallClock,
 } from "@rakazo/core";
 import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
-import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { ActivityIndicator, Alert, BackHandler, ScrollView, Text, View } from "react-native";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ActivityIndicator, Alert, BackHandler, Text, View } from "react-native";
 import { useBotEmail } from "../components/bots/bot-email";
 import { GlassIconButton } from "../components/native/glass-icon-button";
 import { NativeActionButton } from "../components/native/native-action-button";
@@ -32,9 +32,9 @@ import {
 } from "../components/settings/settings-group";
 import { WebhookKeyButton } from "../components/thread/routine-event-row";
 import { GrowingTextInput } from "../components/ui/growing-text-input";
+import { KeyboardAwareForm } from "../components/ui/keyboard-aware-form";
 import { MenuPickerMenu } from "../components/ui/menu-picker";
 import { errorText } from "../lib/api/user-error";
-import { CallKeyboardContext } from "../lib/calls/call-keyboard-context";
 import { useDateLocale } from "../lib/i18n/i18n";
 import { useSideInsets } from "../lib/layout/side-insets";
 import { native, useMobileTokens } from "../lib/native/native";
@@ -58,7 +58,6 @@ import {
 } from "../lib/routines/routine-store";
 
 export default function RoutineDetail() {
-  const rootAvoidsKeyboard = useContext(CallKeyboardContext);
   const sideInsets = useSideInsets();
   const tokens = useMobileTokens();
   const { t } = useLingui();
@@ -109,11 +108,10 @@ export default function RoutineDetail() {
   const editable = creating || (routine !== null && routine.editable !== false);
 
   return (
-    <ScrollView
+    <KeyboardAwareForm
       style={[{ flex: 1, backgroundColor: native.groupedPage }, sideInsets]}
       contentContainerStyle={{ padding: 24, gap: 24 }}
       contentInsetAdjustmentBehavior="automatic"
-      automaticallyAdjustKeyboardInsets={!rootAvoidsKeyboard}
       keyboardShouldPersistTaps="handled"
       keyboardDismissMode="on-drag"
     >
@@ -151,7 +149,7 @@ export default function RoutineDetail() {
           }
         />
       ) : null}
-    </ScrollView>
+    </KeyboardAwareForm>
   );
 }
 
