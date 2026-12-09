@@ -54,7 +54,7 @@ import {
   signUp,
 } from "../lib/auth/api-auth";
 import { initialAuthMode } from "../lib/auth/auth-routing";
-import { passkeysAvailable, signInWithPasskey } from "../lib/auth/passkey";
+import { passkeySignInAvailable, signInWithPasskey } from "../lib/auth/passkey";
 import { continueWithSso } from "../lib/auth/sso";
 import { CallKeyboardContext } from "../lib/calls/call-keyboard-context";
 import { hasIncomingShare } from "../lib/composer/incoming-share";
@@ -143,7 +143,7 @@ export default function SignIn() {
   useEffect(() => {
     let active = true;
     setPasskeys(false);
-    void passkeysAvailable(reset).then((available) => {
+    void passkeySignInAvailable(reset).then((available) => {
       if (active) setPasskeys(available);
     });
     return () => {
@@ -520,7 +520,9 @@ export default function SignIn() {
                             dispatch({ type: "chooseEmail" });
                           }}
                           onPasskey={
-                            passkeys ? () => void externalSignIn(signInWithPasskey) : undefined
+                            passkeys
+                              ? () => void externalSignIn(() => signInWithPasskey(reset))
+                              : undefined
                           }
                           onPress={(providerId) => {
                             const provider = providers.find((item) => item.id === providerId);
@@ -712,7 +714,7 @@ export default function SignIn() {
                             prominence="secondary"
                             fill
                             disabled={pending}
-                            onPress={() => void externalSignIn(signInWithPasskey)}
+                            onPress={() => void externalSignIn(() => signInWithPasskey(reset))}
                             style={{ marginTop: 12 }}
                           />
                         ) : null}

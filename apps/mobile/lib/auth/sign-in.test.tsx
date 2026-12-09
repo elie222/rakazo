@@ -19,7 +19,7 @@ import {
   signInWithCode,
   signUp,
 } from "./api-auth";
-import { passkeysAvailable, signInWithPasskey } from "./passkey";
+import { passkeySignInAvailable, signInWithPasskey } from "./passkey";
 import { continueWithSso } from "./sso";
 
 const route = vi.hoisted(() => ({ mode: "in", waiting: false, redirect: vi.fn() }));
@@ -178,7 +178,7 @@ vi.mock("../api/server-sessions", () => ({
 }));
 vi.mock("../composer/incoming-share", () => ({ hasIncomingShare: () => route.waiting }));
 vi.mock("./sso", () => ({ continueWithSso: vi.fn() }));
-vi.mock("./passkey", () => ({ passkeysAvailable: vi.fn(), signInWithPasskey: vi.fn() }));
+vi.mock("./passkey", () => ({ passkeySignInAvailable: vi.fn(), signInWithPasskey: vi.fn() }));
 vi.mock("../thread/send/unsent-send-warning", () => ({ confirmUnsentSendLoss: vi.fn() }));
 vi.mock("../api/user-error", () => ({ credentialIssueText: vi.fn(), errorText: vi.fn() }));
 
@@ -199,7 +199,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.mocked(passwordResetCapabilities).mockResolvedValue(capabilities);
-  vi.mocked(passkeysAvailable).mockReset().mockResolvedValue(false);
+  vi.mocked(passkeySignInAvailable).mockReset().mockResolvedValue(false);
   vi.mocked(signInWithPasskey).mockReset();
   // No waiting messages: every ordinary sign-in goes through without a prompt.
   vi.mocked(confirmUnsentSendLoss).mockResolvedValue(true);
@@ -534,11 +534,11 @@ it("offers a secondary passkey sign-in only in sign-in mode on a supported serve
     ...capabilities,
     passkeyRpId: "example.invalid",
   });
-  vi.mocked(passkeysAvailable).mockResolvedValue(true);
+  vi.mocked(passkeySignInAvailable).mockResolvedValue(true);
   vi.mocked(signInWithPasskey).mockResolvedValue(false);
   await render();
   const passkey = buttonNamed("Sign in with passkey")!;
-  expect(passkeysAvailable).toHaveBeenLastCalledWith(
+  expect(passkeySignInAvailable).toHaveBeenLastCalledWith(
     expect.objectContaining({ passkeyRpId: "example.invalid" }),
   );
   expect(passkey.dataset.prominence).toBe("secondary");
@@ -557,7 +557,7 @@ it.each(["in", "up"])("offers passkey sign-in in the provider chooser in %s mode
     sso: exampleSso,
     passkeyRpId: "example.invalid",
   });
-  vi.mocked(passkeysAvailable).mockResolvedValue(true);
+  vi.mocked(passkeySignInAvailable).mockResolvedValue(true);
   vi.mocked(signInWithPasskey).mockResolvedValue(false);
   await render();
   expectBefore(button("Continue with email")!, button("Continue with passkey")!);
@@ -575,7 +575,7 @@ it("asks the signup survey after an external sign-in creates the account", async
     ...capabilities,
     passkeyRpId: "example.invalid",
   });
-  vi.mocked(passkeysAvailable).mockResolvedValue(true);
+  vi.mocked(passkeySignInAvailable).mockResolvedValue(true);
   vi.mocked(signInWithPasskey).mockResolvedValue(true);
   vi.mocked(rpc).mockResolvedValue({ needsSignupSurvey: true } as never);
   await render();
