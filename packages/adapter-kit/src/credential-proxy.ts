@@ -5,7 +5,12 @@ export interface CredentialProxySession {
   /** Exported into every shell command: the proxy's address, certificate paths and credential. */
   env: Record<string, string>;
   /**
-   * A POSIX shell line run with `env` before a computer's first command: it puts the proxy's
+   * Exported too, unless the vault already gives a command variable of that name: the provider's
+   * own settings for its tools, which the owner may set otherwise. The setup always gets them.
+   */
+  defaultEnv?: Record<string, string>;
+  /**
+   * A POSIX shell line run with `defaultEnv` and `env` before a computer's first command: it puts the proxy's
    * certificates in place, and returns at once when they already are.
    */
   setupCommand: string;

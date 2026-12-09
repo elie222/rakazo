@@ -1,8 +1,13 @@
 import type { CredentialProxyProvider, CredentialProxySignUp } from "@rakazo/adapter-kit";
+import { CredentialProxySignUpEnded } from "@rakazo/adapter-kit";
+import { deferred } from "@rakazo/core/test-async";
 import { describe, expect, it, vi } from "vitest";
-import type { RunContext } from "../runs/assembly/run-context.js";
+import type { CredentialProxySignUpState, RunContext } from "../runs/assembly/run-context.js";
 import type { ToolCall } from "../runs/tools/run-tool-gate.js";
-import { CREDENTIAL_PROXY_WAIT_ENDED } from "./credential-proxy.prompt.js";
+import {
+  CREDENTIAL_PROXY_WAIT_ENDED,
+  credentialProxySignUpEnded,
+} from "./credential-proxy.prompt.js";
 import { CONNECT_CREDENTIAL_PROXY } from "./credential-proxy.tool-definition.js";
 import { credentialProxySignUpHeld, credentialProxyTools } from "./credential-proxy-tools.js";
 
@@ -20,7 +25,11 @@ function setup() {
   const ctx = {
     providers: { credentialProxy: proxy },
     tools: { offered: [{ name: CONNECT_CREDENTIAL_PROXY }] },
-    state: {},
+    // A routine shows no chat text, so a wait needs no link and code shown first.
+    run: { trigger: "routine" },
+    deps: {},
+    context: { signal: new AbortController().signal },
+    state: { reply: { narrationSoFar: "" } },
   } as unknown as RunContext;
   const call = (executionId: string) =>
     ({
@@ -32,20 +41,51 @@ function setup() {
 }
 
 describe("connect_credential_proxy", () => {
-  it("lets a call through to wait on a started sign-up, and never lets it start another", async () => {
-    const { ctx, signUp, call } = setup();
-    const pending = { request: {} as CredentialProxySignUp };
+  const tool = credentialProxyTools[CONNECT_CREDENTIAL_PROXY];
+  const pending = (): CredentialProxySignUpState => ({ request: {} as CredentialProxySignUp });
+  const withSignUp = (ctx: RunContext, signUp: CredentialProxySignUpState | undefined) => {
     ctx.state.credentialProxy = {
       sessions: new Map(),
       setUp: new Map(),
-      waits: new Set(),
-      signUp: pending,
+      connecting: Promise.resolve(),
+      waits: new Map(),
+      signUp,
     };
+    return ctx.state.credentialProxy;
+  };
+
+  it("lets a call through to wait on a started sign-up, and never lets it start another", async () => {
+    const { ctx, signUp, call } = setup();
+    const state = withSignUp(ctx, pending());
     expect(await credentialProxySignUpHeld(ctx, call("wait-1"))).toBe(false);
-    // Another call's wait ended that sign-up before this one ran.
-    ctx.state.credentialProxy.signUp = undefined;
-    const tool = credentialProxyTools[CONNECT_CREDENTIAL_PROXY];
+    // That sign-up ended, and another call even started a new one, before this one ran.
+    state.signUp = pending();
     expect(await tool?.(ctx, call("wait-1"))).toEqual({ error: CREDENTIAL_PROXY_WAIT_ENDED });
     expect(signUp).not.toHaveBeenCalled();
+  });
+
+  it("answers a wait whose sign-up another call finished with what that came to", async () => {
+    const { ctx, call } = setup();
+    const first = pending();
+    const state = withSignUp(ctx, first);
+    expect(await credentialProxySignUpHeld(ctx, call("wait-2"))).toBe(false);
+    first.outcome = { connected: true, saved: "fake-proxy-credential" };
+    state.signUp = undefined;
+    expect(await tool?.(ctx, call("wait-2"))).toEqual(first.outcome);
+  });
+
+  it("runs parallel calls one at a time, so they wait on one sign-up once", async () => {
+    const { ctx, call } = setup();
+    const approval = deferred<Awaited<ReturnType<CredentialProxySignUp["wait"]>>>();
+    const wait = vi.fn<CredentialProxySignUp["wait"]>(() => approval.promise);
+    withSignUp(ctx, { request: { wait } as unknown as CredentialProxySignUp });
+    expect(await credentialProxySignUpHeld(ctx, call("wait-3"))).toBe(false);
+    expect(await credentialProxySignUpHeld(ctx, call("wait-4"))).toBe(false);
+    const answers = Promise.all([tool?.(ctx, call("wait-3")), tool?.(ctx, call("wait-4"))]);
+    await vi.waitFor(() => expect(wait).toHaveBeenCalled());
+    approval.reject(new CredentialProxySignUpEnded("denied"));
+    const denied = { error: credentialProxySignUpEnded("Fake Proxy", "denied") };
+    expect(await answers).toEqual([denied, denied]);
+    expect(wait).toHaveBeenCalledTimes(1);
   });
 });

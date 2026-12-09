@@ -76,9 +76,10 @@ describe("OneCLI sessions", () => {
     const session = await provider().session(TOKEN, context);
     expect(session.env).toMatchObject({
       HTTPS_PROXY: `https://x:${TOKEN}@gateway.example.test:443`,
-      ONECLI_AGENT_TOKEN: TOKEN,
-      ONECLI_API_HOST: API,
     });
+    // OneCLI's own names, for its CLI in the sandbox, are defaults the vault can override.
+    expect(Object.keys(session.env).filter((key) => key.startsWith("ONECLI_"))).toEqual([]);
+    expect(session.defaultEnv).toMatchObject({ ONECLI_AGENT_TOKEN: TOKEN, ONECLI_API_HOST: API });
     expect(session.env.NO_PROXY?.split(",")).toContain("onecli.example.test");
     expect(session.setupCommand).toMatch(/^test -s "\$SSL_CERT_FILE" \|\| \{ .+; \}$/);
     expect(session.expiresAt).toBeNull();

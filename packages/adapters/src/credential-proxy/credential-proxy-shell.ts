@@ -19,7 +19,12 @@ const SETUP_TIMEOUT_MS = 60_000;
 const SESSION_RECHECK_MS = 60_000;
 
 export function credentialProxyRunState(ctx: RunContext) {
-  ctx.state.credentialProxy ??= { sessions: new Map(), setUp: new Map(), waits: new Set() };
+  ctx.state.credentialProxy ??= {
+    sessions: new Map(),
+    setUp: new Map(),
+    connecting: Promise.resolve(),
+    waits: new Map(),
+  };
   return ctx.state.credentialProxy;
 }
 
@@ -71,9 +76,11 @@ function proxyAuthorizationForms(env: Record<string, string>): string[] {
 
 async function setUp(ctx: RunContext, computer: ComputerRef, session: CredentialProxySession) {
   let code: number | undefined;
+  // The provider's own settings, never the vault's: its setup reads them.
+  const env = { ...session.defaultEnv, ...session.env };
   for await (const event of ctx.deps.sandbox.execute(
     computer,
-    { argv: ["sh", "-c", session.setupCommand], env: session.env, timeoutMs: SETUP_TIMEOUT_MS },
+    { argv: ["sh", "-c", session.setupCommand], env, timeoutMs: SETUP_TIMEOUT_MS },
     ctx.context,
   )) {
     if (event.type === "exit") code = event.code;
@@ -116,7 +123,7 @@ export async function credentialProxyEnvironment(
     if (error instanceof CredentialProxyPaused) return skipped("paused", error);
     return skipped("unavailable", error);
   }
-  addRunSecrets(ctx, proxyAuthorizationForms(session.env));
+  addRunSecrets(ctx, proxyAuthorizationForms({ ...session.defaultEnv, ...session.env }));
   // A failed setup is not retried in this attempt, since it can take a minute before every command.
   const setUpKey = `${computer.id}\n${credential}`;
   let setUpDone = state.setUp.get(setUpKey);
@@ -129,10 +136,9 @@ export async function credentialProxyEnvironment(
   } catch (error) {
     return skipped("setup", error);
   }
-  // The proxy and certificate settings win. The proxy's own names (ONECLI_*, for its CLI) yield to
-  // a command variable the vault already gives under that name, which the owner chose.
-  const proxyEnv = Object.entries(session.env).filter(
-    ([key]) => !(key.startsWith("ONECLI_") && Object.hasOwn(env, key)),
+  // The proxy and certificate settings win; the provider's own defaults yield to the vault's.
+  const defaults = Object.entries(session.defaultEnv ?? {}).filter(
+    ([key]) => !Object.hasOwn(env, key),
   );
-  return { env: { ...env, ...Object.fromEntries(proxyEnv) } };
+  return { env: { ...env, ...Object.fromEntries(defaults), ...session.env } };
 }

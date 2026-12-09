@@ -46,8 +46,12 @@ export class OneCliCredentialProxy implements CredentialProxyProvider {
     }
     try {
       const session = await client.sandbox({ signal: context.signal });
+      // ONECLI_* names are for OneCLI's own CLI and SDK in the sandbox, not for the proxy.
+      const own = (key: string) => key.startsWith("ONECLI_");
+      const entries = Object.entries(session.env);
       return {
-        env: session.env,
+        env: Object.fromEntries(entries.filter(([key]) => !own(key))),
+        defaultEnv: Object.fromEntries(entries.filter(([key]) => own(key))),
         // SSL_CERT_FILE is the bundle the setup writes, so a computer that has it skips the setup.
         setupCommand: `test -s "$SSL_CERT_FILE" || { ${session.setupCommand}; }`,
         expiresAt: session.expiresAt === null ? null : new Date(session.expiresAt),

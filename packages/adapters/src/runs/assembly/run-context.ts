@@ -279,16 +279,24 @@ export interface RunState {
     sessions: Map<string, { read: Promise<CredentialProxySession>; until: number }>;
     /** The setup of each computer this attempt used, by its reference id and credential. */
     setUp: Map<string, Promise<void>>;
-    /** Connect calls let through to wait on a sign-up, by execution id: none of them starts one. */
-    waits: Set<string>;
-    /**
-     * A sign-up the bot started and has not finished waiting on, and the saved credential the proxy
-     * refused that it replaces, as read before it: replaced only while it stays so.
-     */
-    signUp?: { request: CredentialProxySignUp; replaces?: { id: string; ciphertext: string } };
+    /** Connect calls run one at a time, each after this one. */
+    connecting: Promise<unknown>;
+    /** Connect calls let through to wait, by execution id, and the sign-up each was let through for. */
+    waits: Map<string, CredentialProxySignUpState>;
+    /** A sign-up the bot started and no call has finished waiting on. */
+    signUp?: CredentialProxySignUpState;
   };
   handedOff: boolean;
   terminalCheckpointComplete: boolean;
+}
+
+/** A credential proxy sign-up and what came of it. */
+export interface CredentialProxySignUpState {
+  request: CredentialProxySignUp;
+  /** The saved credential the proxy refused that it replaces, as read before it: only while so. */
+  replaces?: { id: string; ciphertext: string };
+  /** The answer of the call that finished waiting on it, for calls let through to wait on it too. */
+  outcome?: Record<string, unknown>;
 }
 
 export interface RunComputerContext {

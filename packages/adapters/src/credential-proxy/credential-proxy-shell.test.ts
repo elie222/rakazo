@@ -17,13 +17,14 @@ function setup(
     session?: () => Promise<void>;
     setupExit?: number;
     expiresAt?: Date;
-    env?: Record<string, string>;
+    defaultEnv?: Record<string, string>;
   } = {},
 ) {
   const session = vi.fn(async () => {
     await answers.session?.();
     return {
-      env: answers.env ?? PROXY_ENV,
+      env: PROXY_ENV,
+      defaultEnv: answers.defaultEnv,
       setupCommand: "fake-setup",
       expiresAt: answers.expiresAt ?? null,
     };
@@ -175,12 +176,18 @@ describe("shell commands through the credential proxy", () => {
   });
 
   it("keeps a command variable the vault gives under one of the proxy's own names", async () => {
-    const { ctx } = setup({
-      env: { ...PROXY_ENV, ONECLI_AGENT_TOKEN: CREDENTIAL, ONECLI_API_HOST: "https://api" },
+    const { ctx, setups } = setup({
+      defaultEnv: { ONECLI_AGENT_TOKEN: CREDENTIAL, ONECLI_API_HOST: "https://api" },
     });
     const env = { ...withCredential, ONECLI_AGENT_TOKEN: "fake-owner-token" };
     expect(await credentialProxyEnvironment(ctx, computer("a"), env)).toEqual({
       env: { ...env, ...PROXY_ENV, ONECLI_API_HOST: "https://api" },
+    });
+    // The setup reads the proxy's own settings, whatever the vault holds.
+    expect(setups[0]?.env).toEqual({
+      ...PROXY_ENV,
+      ONECLI_AGENT_TOKEN: CREDENTIAL,
+      ONECLI_API_HOST: "https://api",
     });
   });
 
