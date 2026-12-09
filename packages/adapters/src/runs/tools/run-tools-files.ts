@@ -35,7 +35,7 @@ import {
   resolveBotWorkspacePath,
   teamBotWorkspaceDirectory,
 } from "../../computers/screens/computer-support.js";
-import { redactConnectorPayload } from "../../integrations/connector-safety.js";
+import { withJsonEscapedSecrets } from "../../integrations/connector-safety.js";
 import {
   generateMediaFromTool,
   MEDIA_JOB_KIND,
@@ -575,22 +575,41 @@ export function connectorFileWriter(ctx: RunContext, call: ToolCall) {
   };
 }
 
+type JsonWithRaw = { rawJSON(text: string): unknown };
+
 /**
- * Removes the run's secrets from text saved to a file. JSON is redacted value by value, so a
- * secret that JSON escaped is found, and a secret that is a number leaves the file parseable.
+ * Removes the run's secrets from text saved to a file, escaped JSON forms included. When that
+ * would break JSON, because a secret was a bare number, the JSON is redacted value by value,
+ * keeping every other number's exact text.
  */
 function redactSavedText(text: string, secrets: string[]): string {
-  const escaped = [
-    ...new Set(secrets.flatMap((secret) => [secret, JSON.stringify(secret).slice(1, -1)])),
-  ];
-  if (redactSecrets(text, escaped) === text) return text;
-  let parsed: unknown;
+  const redacted = redactSecrets(text, withJsonEscapedSecrets(secrets));
+  if (redacted === text || isJson(redacted) || !isJson(text)) return redacted;
+  return JSON.stringify(
+    JSON.parse(text, (_key, value: unknown, context?: { source?: string }) => {
+      if (typeof value === "string") return redactSecrets(value, secrets);
+      if (typeof value === "number" && context?.source !== undefined) {
+        return redactSecrets(context.source, secrets) === context.source
+          ? (JSON as unknown as JsonWithRaw).rawJSON(context.source)
+          : "[redacted]";
+      }
+      if (value && typeof value === "object" && !Array.isArray(value)) {
+        return Object.fromEntries(
+          Object.entries(value).map(([key, item]) => [redactSecrets(key, secrets), item]),
+        );
+      }
+      return value;
+    }),
+  );
+}
+
+function isJson(text: string): boolean {
   try {
-    parsed = JSON.parse(text);
+    JSON.parse(text);
+    return true;
   } catch {
-    return redactSecrets(text, escaped);
+    return false;
   }
-  return JSON.stringify(redactConnectorPayload(parsed, secrets));
 }
 
 /**

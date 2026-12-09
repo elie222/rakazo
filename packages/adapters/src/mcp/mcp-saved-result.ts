@@ -4,6 +4,7 @@ import { redactSecrets } from "@rakazo/core";
 import {
   redactConnectorPayload,
   sanitizeConnectorError,
+  withJsonEscapedSecrets,
 } from "../integrations/connector-safety.js";
 import { collectLogIds } from "../providers/integration/composio/composio-errors.js";
 import { SELECTED_SCHEMA_MAX_BYTES } from "../tools/lazy-tool-catalog.js";
@@ -100,7 +101,11 @@ export async function saveMcpResult(
 ): Promise<{ data: unknown } | { error: string }> {
   // The path is echoed in the receipt and the run's activity.
   if (redactSecrets(saveTo.path, secrets) !== saveTo.path) return { error: SAVE_TO_SECRET_PATH };
-  const redacted = redactConnectorPayload(result, secrets) as CallToolResult;
+  // JSON in a text part is a string here, so a credential it escaped is matched in that form too.
+  const redacted = redactConnectorPayload(
+    result,
+    withJsonEscapedSecrets(secrets),
+  ) as CallToolResult;
   const { text, format, skipped } = savedContent(redacted);
   if (!text) return { error: SAVE_TO_NOTHING };
   const size = Buffer.byteLength(text, "utf8");

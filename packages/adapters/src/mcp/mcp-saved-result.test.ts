@@ -93,6 +93,13 @@ describe("saveMcpResult", () => {
     expect(JSON.stringify(result)).not.toContain("SEC");
   });
 
+  it("keeps a credential that JSON text escaped out of the file", async () => {
+    const { ctx, written } = context();
+    const text = JSON.stringify({ token: 'pa"ss' });
+    await saveMcpResult({ content: [{ type: "text", text }] }, saveTo, ['pa"ss'], ctx);
+    expect(written.join("")).not.toContain('pa\\"ss');
+  });
+
   it("keeps the result's log ids on the receipt", async () => {
     const { ctx } = context();
     const result = await saveMcpResult(

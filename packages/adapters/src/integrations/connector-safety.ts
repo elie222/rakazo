@@ -42,6 +42,11 @@ export function sanitizeConnectorError(error: unknown, secrets: string[] = []): 
   ).slice(0, 2_000);
 }
 
+/** Each secret and its form inside a JSON string, so a secret that JSON text escaped is found too. */
+export function withJsonEscapedSecrets(secrets: string[]): string[] {
+  return [...new Set(secrets.flatMap((secret) => [secret, JSON.stringify(secret).slice(1, -1)]))];
+}
+
 export function redactConnectorPayload(value: unknown, secrets: string[]): unknown {
   if (secrets.length === 0) return value;
   try {

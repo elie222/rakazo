@@ -637,6 +637,8 @@ describe("connectorFileWriter", () => {
     const { write } = writer([], { secrets: ["123456"] });
     const saved = await write("a.json", JSON.stringify({ pin: 123456, note: "x" }));
     expect(JSON.parse(saved.text)).toEqual({ pin: "[redacted]", note: "x" });
+    const exact = await write("b.json", '{"pin":123456,"id":98765432109876543210}');
+    expect(exact.text).toBe('{"pin":"[redacted]","id":98765432109876543210}');
   });
 
   it("refuses a new file when it cannot check that the file is absent", async () => {
