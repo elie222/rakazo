@@ -679,6 +679,16 @@ describe("TeamChat.routeToAgent and drop", () => {
     expect(chat.sendUserMessage).not.toHaveBeenCalled();
   });
 
+  it("keeps a deferred message an edit made a mention from an earlier ambient fallback", async () => {
+    const chat = setup();
+    const message = chat.record({ kind: "mention", status: "deferred" });
+
+    await chat.teamChat.routeToAgent(message.id, "ambient");
+
+    expect(chat.row(message.id)?.status).toBe("deferred");
+    expect(chat.jobs.has(`team_chat.ambient:${chat.conversation.id}`)).toBe(false);
+  });
+
   it.each(["mention", "ambient"])(
     "leaves a %s message a routine already claimed alone",
     async (kind) => {
