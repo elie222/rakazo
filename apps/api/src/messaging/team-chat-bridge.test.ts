@@ -530,7 +530,7 @@ describe("TeamChatBridge.receive", () => {
         inbound({ kind: "ambient", content: "Review the plan" }),
       );
       chat.change(externalMessageId, { status, judgedAt: new Date() });
-      const edited = inbound({ content: "@Chief review the plan" });
+      const edited = inbound({ content: "@Helper review the plan" });
 
       await chat.bridge.receive(edited);
       await chat.bridge.receive(edited);
@@ -539,12 +539,12 @@ describe("TeamChatBridge.receive", () => {
         expect.objectContaining({
           kind: "mention",
           status: "running",
-          content: "@Chief review the plan",
+          content: "@Helper review the plan",
           judgedAt: null,
         }),
       ]);
       expect(chat.runSends().map((input) => [input.clientNonce, input.prompt])).toEqual([
-        ["teamchat:slack:Ev-1", "Slack message from Ada:\n\n@Chief review the plan"],
+        ["teamchat:slack:Ev-1", "Slack message from Ada:\n\n@Helper review the plan"],
       ]);
     },
   );
@@ -554,7 +554,7 @@ describe("TeamChatBridge.receive", () => {
     const { externalMessageId } = await chat.bridge.receive(inbound({ kind: "ambient" }));
     chat.change(externalMessageId, { status: "running" });
 
-    await chat.bridge.receive(inbound({ content: "@Chief review the plan" }));
+    await chat.bridge.receive(inbound({ content: "@Helper review the plan" }));
 
     expect(chat.row(externalMessageId)).toMatchObject({ kind: "ambient", status: "running" });
     expect(chat.runSends()).toEqual([]);
