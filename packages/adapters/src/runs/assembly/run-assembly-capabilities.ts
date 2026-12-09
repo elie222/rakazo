@@ -13,6 +13,7 @@ import {
   nonOwnerChatPrivacyBlock,
 } from "@rakazo/core";
 import {
+  hasActiveComputerControl,
   mayBeChannelMessage,
   mayCreateBots,
   PrivateChatComputerOffError,
@@ -320,12 +321,28 @@ export async function prepareRunComputer(
         // A resumed turn that used no tools still saves the takeover, but never starts a computer.
         const current = await deps.prisma.computer.findUnique({
           where: { id: storedComputer.id },
-          select: { state: true, providerRef: true, kind: true, homeKey: true },
+          select: {
+            state: true,
+            providerRef: true,
+            kind: true,
+            homeKey: true,
+            controlHolder: true,
+            controlLeaseId: true,
+            controlLeaseExpiresAt: true,
+          },
         });
-        if (current?.state === "running" && current.providerRef) computer = toComputerRef(current);
+        // The user may have taken the screen again since answering.
+        if (
+          current?.state === "running" &&
+          current.providerRef &&
+          !hasActiveComputerControl(current)
+        )
+          computer = toComputerRef(current);
       }
       if (!computer) return;
-      await checkpointRunComputerWorkspace(deps, storedComputer, computer, context);
+      await checkpointRunComputerWorkspace(deps, storedComputer, computer, context, {
+        requireNoUserControl: !runComputer.ready,
+      });
     },
     { id: storedComputer.id, kind: computerKind },
     context.signal,
