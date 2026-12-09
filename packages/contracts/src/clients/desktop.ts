@@ -133,6 +133,13 @@ export interface RakazoDesktop {
   badge?: {
     set: (count: number) => Promise<boolean>;
   };
+  /** Absent on older desktop releases. */
+  bots?: {
+    /** True where the page offers Quit and Stop Bots: off on macOS, whose app menu has it. */
+    quitAndStopAvailable: () => Promise<boolean>;
+    /** Stops the bots this app runs, then quits; a failed stop leaves the app open. */
+    quitAndStop: () => Promise<void>;
+  };
   computer?: {
     /** Native main persists host choice through its local capability, never a user session. */
     managesHostChoice?: boolean;
