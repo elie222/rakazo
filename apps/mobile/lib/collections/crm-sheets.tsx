@@ -1,10 +1,9 @@
 import { useLingui } from "@lingui/react/macro";
 import type { Collection, CollectionField, CollectionRecord } from "@rakazo/contracts";
 import { COLLECTION_NAME_MAX_LENGTH, defaultCollectionFields } from "@rakazo/contracts";
-import { useEffect, useState } from "react";
-import { Alert, Modal, Platform, ScrollView, StyleSheet, Text, View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { SheetBar, SheetBarClose, SheetBarConfirm } from "../../components/native/sheet-bar";
+import { useEffect, useRef, useState } from "react";
+import { Alert } from "react-native";
+import { FormModalSheet } from "../../components/native/form-modal-sheet";
 import {
   SettingsDateRow,
   settingsDateRowAvailable,
@@ -17,8 +16,8 @@ import {
 } from "../../components/settings/settings-group";
 import { MenuPicker } from "../../components/ui/menu-picker";
 import { errorText } from "../api/user-error";
+import { isValidCalendarDay } from "../calendar/calendar-event-draft";
 import { dayOfLocalDate } from "../native/calendar-day";
-import { native, useThemedStyles } from "../native/native";
 import { rpcQuery, useSave } from "../query/query";
 import {
   buildRecordSubmitValues,
@@ -38,8 +37,6 @@ export function CreateListSheet({
   onCreated: (collection: Collection) => void;
 }) {
   const { t } = useLingui();
-  const styles = useThemedStyles(createStyles);
-  const insets = useSafeAreaInsets();
   const [name, setName] = useState("");
   const [withStatus, setWithStatus] = useState(true);
 
@@ -73,8 +70,6 @@ export function CreateListSheet({
     onFailed: (cause) => Alert.alert(t`Could not create list`, errorText(cause, t`Try again.`)),
   });
 
-  const canSave = Boolean(name.trim() && !create.pending);
-
   function submit() {
     const trimmed = name.trim();
     if (!trimmed || create.pending) return;
@@ -82,61 +77,37 @@ export function CreateListSheet({
   }
 
   return (
-    <Modal
+    <FormModalSheet
       visible={visible}
-      animationType="slide"
-      presentationStyle="pageSheet"
-      onRequestClose={onClose}
+      title={t`New list`}
+      confirmLabel={t`Create`}
+      canConfirm={Boolean(name.trim())}
+      busy={create.pending}
+      onClose={onClose}
+      onConfirm={submit}
     >
-      <View
-        accessibilityViewIsModal
-        style={[
-          styles.sheet,
-          {
-            paddingTop: Platform.OS === "ios" ? 4 : insets.top + 4,
-            paddingBottom: insets.bottom,
-          },
-        ]}
-      >
-        <SheetBar
-          leading={<SheetBarClose label={t`Cancel`} disabled={create.pending} onPress={onClose} />}
-          trailing={
-            <SheetBarConfirm
-              label={t`Create`}
-              disabled={!canSave}
-              busy={create.pending}
-              onPress={submit}
-            />
-          }
+      <SettingsGroup>
+        <SettingsInputRow
+          accessibilityLabel={t`Name`}
+          autoFocus
+          editable={!create.pending}
+          maxLength={COLLECTION_NAME_MAX_LENGTH}
+          onChangeText={setName}
+          onSubmitEditing={submit}
+          placeholder={t`Contacts, Deals, Projects`}
+          returnKeyType="done"
+          value={name}
         />
-        <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-          <Text accessibilityRole="header" style={styles.heading}>
-            {t`New list`}
-          </Text>
-          <SettingsGroup>
-            <SettingsInputRow
-              accessibilityLabel={t`Name`}
-              autoFocus
-              editable={!create.pending}
-              maxLength={COLLECTION_NAME_MAX_LENGTH}
-              onChangeText={setName}
-              onSubmitEditing={submit}
-              placeholder={t`Contacts, Deals, Projects`}
-              returnKeyType="done"
-              value={name}
-            />
-          </SettingsGroup>
-          <SettingsGroup>
-            <SettingsSwitch
-              label={t`Include status field`}
-              value={withStatus}
-              disabled={create.pending}
-              onChange={setWithStatus}
-            />
-          </SettingsGroup>
-        </ScrollView>
-      </View>
-    </Modal>
+      </SettingsGroup>
+      <SettingsGroup>
+        <SettingsSwitch
+          label={t`Include status field`}
+          value={withStatus}
+          disabled={create.pending}
+          onChange={setWithStatus}
+        />
+      </SettingsGroup>
+    </FormModalSheet>
   );
 }
 
@@ -154,8 +125,6 @@ export function RecordSheet({
   onChanged: () => void;
 }) {
   const { t } = useLingui();
-  const styles = useThemedStyles(createStyles);
-  const insets = useSafeAreaInsets();
   const editableFields = collection.fields.filter((field) => field.type !== "relation");
   const primaryField = editableFields.find((field) => field.primary);
   const optionMultiSelectFields = editableFields.filter(
@@ -165,12 +134,18 @@ export function RecordSheet({
     (field) => !(field.type === "multi_select" && field.options && field.options.length > 0),
   );
   const [draft, setDraft] = useState(() => createRecordDraft(collection.fields, record?.values));
+  const sessionKey = visible ? `${collection.id}:${record?.id ?? "new"}` : null;
+  const lastSessionRef = useRef<string | null>(null);
+  const latestInitRef = useRef({ fields: collection.fields, values: record?.values });
+  latestInitRef.current = { fields: collection.fields, values: record?.values };
 
   useEffect(() => {
-    if (visible) {
-      setDraft(createRecordDraft(collection.fields, record?.values));
+    if (sessionKey === lastSessionRef.current) return;
+    lastSessionRef.current = sessionKey;
+    if (sessionKey !== null) {
+      setDraft(createRecordDraft(latestInitRef.current.fields, latestInitRef.current.values));
     }
-  }, [visible, record, collection.fields]);
+  }, [sessionKey]);
 
   const staleKeys = [
     rpcQuery("collections/records/list", { collectionId: collection.id }).queryKey.slice(0, -1),
@@ -237,7 +212,7 @@ export function RecordSheet({
   const datePickerAvailable = settingsDateRowAvailable();
 
   function renderRegularField(field: CollectionField) {
-    const raw = draft.values[field.id];
+    const raw = Object.hasOwn(draft.values, field.id) ? draft.values[field.id] : undefined;
     if (field.type === "boolean") {
       return [
         <SettingsSwitch
@@ -250,6 +225,10 @@ export function RecordSheet({
       ];
     }
     if (field.type === "select" && field.options && field.options.length > 0) {
+      const choices = [
+        ...(!field.required ? [{ key: "", label: t`None` }] : []),
+        ...field.options.map((opt) => ({ key: opt.id, label: opt.label })),
+      ];
       return [
         <MenuPicker
           key={field.id}
@@ -257,14 +236,13 @@ export function RecordSheet({
           value={typeof raw === "string" ? raw : ""}
           placeholder={t`Select`}
           disabled={busy}
-          choices={field.options.map((opt) => ({ key: opt.id, label: opt.label }))}
+          choices={choices}
           onChange={(next) => setFieldValue(field.id, next)}
         />,
       ];
     }
     if (field.type === "date" && datePickerAvailable) {
-      const day =
-        typeof raw === "string" && /^\d{4}-\d{2}-\d{2}$/.test(raw.trim()) ? raw.trim() : "";
+      const day = typeof raw === "string" && isValidCalendarDay(raw) ? raw.trim() : "";
       if (!day) {
         return [
           <SettingsRow
@@ -298,23 +276,16 @@ export function RecordSheet({
       ];
     }
     if (field.type === "multi_select") {
-      const list = Array.isArray(raw) ? raw.map(String).join(", ") : "";
+      const text =
+        typeof raw === "string" ? raw : Array.isArray(raw) ? raw.map(String).join(", ") : "";
       return [
         <SettingsInputRow
           key={field.id}
           accessibilityLabel={field.name}
           editable={!busy}
           placeholder={field.name}
-          value={list}
-          onChangeText={(text) =>
-            setFieldValue(
-              field.id,
-              text
-                .split(",")
-                .map((item) => item.trim())
-                .filter(Boolean),
-            )
-          }
+          value={text}
+          onChangeText={(next) => setFieldValue(field.id, next)}
         />,
       ];
     }
@@ -344,85 +315,44 @@ export function RecordSheet({
   }
 
   return (
-    <Modal
+    <FormModalSheet
       visible={visible}
-      animationType="slide"
-      presentationStyle="pageSheet"
-      onRequestClose={onClose}
+      title={record ? t`Edit record` : t`New record`}
+      confirmLabel={t`Save`}
+      canConfirm={valid}
+      busy={busy}
+      onClose={onClose}
+      onConfirm={submit}
     >
-      <View
-        accessibilityViewIsModal
-        style={[
-          styles.sheet,
-          {
-            paddingTop: Platform.OS === "ios" ? 4 : insets.top + 4,
-            paddingBottom: insets.bottom,
-          },
-        ]}
-      >
-        <SheetBar
-          leading={<SheetBarClose label={t`Cancel`} disabled={busy} onPress={onClose} />}
-          trailing={
-            <SheetBarConfirm
-              label={t`Save`}
-              disabled={busy || !valid}
-              busy={save.pending}
-              onPress={submit}
-            />
-          }
-        />
-        <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-          <Text accessibilityRole="header" style={styles.heading}>
-            {record ? t`Edit record` : t`New record`}
-          </Text>
-          <SettingsGroup>{regularFields.flatMap(renderRegularField)}</SettingsGroup>
-          {optionMultiSelectFields.map((field) => {
-            const selected = Array.isArray(draft.values[field.id])
-              ? (draft.values[field.id] as unknown[]).map(String)
-              : [];
-            return (
-              <SettingsGroup key={field.id} label={field.name}>
-                {(field.options ?? []).map((opt) => (
-                  <SettingsSwitch
-                    key={opt.id}
-                    label={opt.label}
-                    value={selected.includes(opt.id)}
-                    disabled={busy}
-                    onChange={() =>
-                      setFieldValue(field.id, toggleMultiSelectOption(selected, opt.id))
-                    }
-                  />
-                ))}
-              </SettingsGroup>
-            );
-          })}
-          {record ? (
-            <SettingsGroup>
-              <SettingsRow
-                accessibilityRole="button"
-                title={t`Archive record`}
-                destructive
+      <SettingsGroup>{regularFields.flatMap(renderRegularField)}</SettingsGroup>
+      {optionMultiSelectFields.map((field) => {
+        const raw = Object.hasOwn(draft.values, field.id) ? draft.values[field.id] : undefined;
+        const selected = Array.isArray(raw) ? raw.map(String) : [];
+        return (
+          <SettingsGroup key={field.id} label={field.name}>
+            {(field.options ?? []).map((opt) => (
+              <SettingsSwitch
+                key={opt.id}
+                label={opt.label}
+                value={selected.includes(opt.id)}
                 disabled={busy}
-                onPress={confirmArchive}
+                onChange={() => setFieldValue(field.id, toggleMultiSelectOption(selected, opt.id))}
               />
-            </SettingsGroup>
-          ) : null}
-        </ScrollView>
-      </View>
-    </Modal>
+            ))}
+          </SettingsGroup>
+        );
+      })}
+      {record ? (
+        <SettingsGroup>
+          <SettingsRow
+            accessibilityRole="button"
+            title={t`Archive record`}
+            destructive
+            disabled={busy}
+            onPress={confirmArchive}
+          />
+        </SettingsGroup>
+      ) : null}
+    </FormModalSheet>
   );
-}
-
-function createStyles() {
-  return StyleSheet.create({
-    sheet: { flex: 1, backgroundColor: native.groupedPage },
-    content: { paddingHorizontal: 16, paddingBottom: 32, gap: 16 },
-    heading: {
-      fontSize: 22,
-      fontWeight: "600",
-      color: native.label,
-      paddingHorizontal: 4,
-      paddingTop: 4,
-    },
-  });
 }

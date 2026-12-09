@@ -65,4 +65,31 @@ describe("record draft", () => {
     expect(both).toEqual(["vip,gold", "enterprise"]);
     expect(toggleMultiSelectOption(both, "vip,gold")).toEqual(["enterprise"]);
   });
+
+  it("clears numbers to null, preserves free-form commas while typing, and rejects impossible dates or prototype keys", () => {
+    const customFields: CollectionField[] = [
+      { id: "toString", name: "Label", type: "text", required: true },
+      { id: "amount", name: "Amount", type: "number" },
+      { id: "due", name: "Due", type: "date" },
+      { id: "labels", name: "Labels", type: "multi_select" },
+    ];
+    let draft = createRecordDraft(customFields, { amount: 42, labels: ["one"] });
+    expect(isRecordDraftValid(customFields, draft)).toBe(false);
+
+    draft = updateRecordDraft(draft, "toString", "ok");
+    draft = updateRecordDraft(draft, "due", "2026-02-31");
+    expect(isRecordDraftValid(customFields, draft)).toBe(false);
+
+    draft = updateRecordDraft(draft, "due", "2026-02-28");
+    draft = updateRecordDraft(draft, "amount", "");
+    draft = updateRecordDraft(draft, "labels", "one, ");
+    expect(draft.values.labels).toBe("one, ");
+    expect(isRecordDraftValid(customFields, draft)).toBe(true);
+    expect(buildRecordSubmitValues(customFields, draft, true)).toEqual({
+      toString: "ok",
+      amount: null,
+      due: "2026-02-28",
+      labels: ["one"],
+    });
+  });
 });

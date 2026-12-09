@@ -1,8 +1,7 @@
 import { useLingui } from "@lingui/react/macro";
 import { useEffect, useMemo, useState } from "react";
-import { Alert, Modal, Platform, ScrollView, StyleSheet, Text, View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { SheetBar, SheetBarClose, SheetBarConfirm } from "../../components/native/sheet-bar";
+import { Alert } from "react-native";
+import { FormModalSheet } from "../../components/native/form-modal-sheet";
 import {
   SettingsDateRow,
   settingsDateRowAvailable,
@@ -14,7 +13,6 @@ import {
 } from "../../components/settings/settings-group";
 import { MenuPicker } from "../../components/ui/menu-picker";
 import { errorText } from "../api/user-error";
-import { native, useThemedStyles } from "../native/native";
 import { rpcQuery, useSave } from "../query/query";
 import { buildStartsAtIso, defaultEventSlot } from "./calendar-event-draft";
 
@@ -28,8 +26,6 @@ export function NewCalendarEventSheet({
   onCreated: (startsAt: string) => void;
 }) {
   const { t } = useLingui();
-  const styles = useThemedStyles(createStyles);
-  const insets = useSafeAreaInsets();
   const [title, setTitle] = useState("");
   const [notes, setNotes] = useState("");
   const [day, setDay] = useState(() => defaultEventSlot().day);
@@ -79,7 +75,7 @@ export function NewCalendarEventSheet({
   });
 
   const startsAt = buildStartsAtIso(day, time, allDay);
-  const canSave = Boolean(title.trim() && startsAt && !create.pending);
+  const canSave = Boolean(title.trim() && startsAt);
 
   function submit() {
     const trimmed = title.trim();
@@ -95,102 +91,64 @@ export function NewCalendarEventSheet({
   const datePickerAvailable = settingsDateRowAvailable();
 
   return (
-    <Modal
+    <FormModalSheet
       visible={visible}
-      animationType="slide"
-      presentationStyle="pageSheet"
-      onRequestClose={onClose}
+      title={t`New event`}
+      confirmLabel={t`Add`}
+      canConfirm={canSave}
+      busy={create.pending}
+      onClose={onClose}
+      onConfirm={submit}
     >
-      <View
-        accessibilityViewIsModal
-        style={[
-          styles.sheet,
-          {
-            paddingTop: Platform.OS === "ios" ? 4 : insets.top + 4,
-            paddingBottom: insets.bottom,
-          },
-        ]}
-      >
-        <SheetBar
-          leading={<SheetBarClose label={t`Cancel`} disabled={create.pending} onPress={onClose} />}
-          trailing={
-            <SheetBarConfirm
-              label={t`Add`}
-              disabled={!canSave}
-              busy={create.pending}
-              onPress={submit}
-            />
-          }
+      <SettingsGroup>
+        <SettingsInputRow
+          accessibilityLabel={t`Title`}
+          autoFocus
+          editable={!create.pending}
+          maxLength={200}
+          onChangeText={setTitle}
+          placeholder={t`Title`}
+          returnKeyType="next"
+          value={title}
         />
-        <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-          <Text accessibilityRole="header" style={styles.heading}>
-            {t`New event`}
-          </Text>
-          <SettingsGroup>
-            <SettingsInputRow
-              accessibilityLabel={t`Title`}
-              autoFocus
-              editable={!create.pending}
-              maxLength={200}
-              onChangeText={setTitle}
-              placeholder={t`Title`}
-              returnKeyType="next"
-              value={title}
-            />
-            <SettingsInputRow
-              accessibilityLabel={t`Notes`}
-              editable={!create.pending}
-              maxLength={4000}
-              multiline
-              onChangeText={setNotes}
-              placeholder={t`Notes (optional)`}
-              value={notes}
-            />
-          </SettingsGroup>
-          <SettingsGroup>
-            <SettingsSwitch
-              label={t`All day`}
-              value={allDay}
-              disabled={create.pending}
-              onChange={setAllDay}
-            />
-            {datePickerAvailable ? (
-              <SettingsDateRow title={t`Date`} day={day} onChange={setDay} />
-            ) : (
-              <SettingsInputRow
-                accessibilityLabel={t`Date`}
-                editable={!create.pending}
-                placeholder="YYYY-MM-DD"
-                value={day}
-                onChangeText={setDay}
-              />
-            )}
-            {!allDay ? (
-              <MenuPicker
-                label={t`Time`}
-                value={time}
-                disabled={create.pending}
-                choices={timeChoices}
-                onChange={setTime}
-              />
-            ) : null}
-          </SettingsGroup>
-        </ScrollView>
-      </View>
-    </Modal>
+        <SettingsInputRow
+          accessibilityLabel={t`Notes`}
+          editable={!create.pending}
+          maxLength={4000}
+          multiline
+          onChangeText={setNotes}
+          placeholder={t`Notes (optional)`}
+          value={notes}
+        />
+      </SettingsGroup>
+      <SettingsGroup>
+        <SettingsSwitch
+          label={t`All day`}
+          value={allDay}
+          disabled={create.pending}
+          onChange={setAllDay}
+        />
+        {datePickerAvailable ? (
+          <SettingsDateRow title={t`Date`} day={day} onChange={setDay} />
+        ) : (
+          <SettingsInputRow
+            accessibilityLabel={t`Date`}
+            editable={!create.pending}
+            placeholder="YYYY-MM-DD"
+            value={day}
+            onChangeText={setDay}
+          />
+        )}
+        {!allDay ? (
+          <MenuPicker
+            label={t`Time`}
+            value={time}
+            disabled={create.pending}
+            choices={timeChoices}
+            onChange={setTime}
+          />
+        ) : null}
+      </SettingsGroup>
+    </FormModalSheet>
   );
-}
-
-function createStyles() {
-  return StyleSheet.create({
-    sheet: { flex: 1, backgroundColor: native.groupedPage },
-    content: { paddingHorizontal: 16, paddingBottom: 32, gap: 16 },
-    heading: {
-      fontSize: 22,
-      fontWeight: "600",
-      color: native.label,
-      paddingHorizontal: 4,
-      paddingTop: 4,
-    },
-  });
 }

@@ -172,7 +172,10 @@ export default function BoardScreen() {
       <NewTicketSheet
         visible={creating}
         onClose={() => setCreating(false)}
-        onCreated={() => void refreshRpcQueries("tickets/list")}
+        onCreated={() => {
+          if (scope === "archived") setScope("board");
+          void refreshRpcQueries("tickets/list");
+        }}
       />
     </>
   );

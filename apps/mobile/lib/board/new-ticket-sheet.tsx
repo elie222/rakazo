@@ -7,19 +7,10 @@ import {
 } from "@rakazo/contracts";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
-import {
-  ActivityIndicator,
-  Alert,
-  Modal,
-  Platform,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { SheetBar, SheetBarClose, SheetBarConfirm } from "../../components/native/sheet-bar";
+import { ActivityIndicator, Alert, StyleSheet, Text } from "react-native";
+import { FormModalSheet } from "../../components/native/form-modal-sheet";
 import { SettingsGroup, SettingsInputRow } from "../../components/settings/settings-group";
+import { LoadFailure } from "../../components/ui/load-failure";
 import { MenuPicker } from "../../components/ui/menu-picker";
 import { errorText } from "../api/user-error";
 import { native, useThemedStyles } from "../native/native";
@@ -36,7 +27,6 @@ export function NewTicketSheet({
 }) {
   const { t } = useLingui();
   const styles = useThemedStyles(createStyles);
-  const insets = useSafeAreaInsets();
   const botsQuery = useQuery({ ...formRead(rpcQuery("bots/list")), enabled: visible }, queryClient);
   const bots = botsQuery.data ?? [];
   const [title, setTitle] = useState("");
@@ -84,7 +74,7 @@ export function NewTicketSheet({
     onFailed: (cause) => Alert.alert(t`Could not create ticket`, errorText(cause, t`Try again.`)),
   });
 
-  const canSave = Boolean(title.trim() && resolvedOwner && !create.pending);
+  const canSave = Boolean(title.trim() && resolvedOwner);
 
   function submit() {
     const trimmed = title.trim();
@@ -98,100 +88,72 @@ export function NewTicketSheet({
   }
 
   return (
-    <Modal
+    <FormModalSheet
       visible={visible}
-      animationType="slide"
-      presentationStyle="pageSheet"
-      onRequestClose={onClose}
+      title={t`New ticket`}
+      confirmLabel={t`Create`}
+      canConfirm={canSave}
+      busy={create.pending}
+      onClose={onClose}
+      onConfirm={submit}
     >
-      <View
-        accessibilityViewIsModal
-        style={[
-          styles.sheet,
-          {
-            paddingTop: Platform.OS === "ios" ? 4 : insets.top + 4,
-            paddingBottom: insets.bottom,
-          },
-        ]}
-      >
-        <SheetBar
-          leading={<SheetBarClose label={t`Cancel`} disabled={create.pending} onPress={onClose} />}
-          trailing={
-            <SheetBarConfirm
-              label={t`Create`}
-              disabled={!canSave}
-              busy={create.pending}
-              onPress={submit}
-            />
-          }
+      <SettingsGroup>
+        <SettingsInputRow
+          accessibilityLabel={t`Title`}
+          autoFocus
+          editable={!create.pending}
+          maxLength={TICKET_TITLE_MAX_LENGTH}
+          onChangeText={setTitle}
+          placeholder={t`Title`}
+          returnKeyType="next"
+          value={title}
         />
-        <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-          <Text accessibilityRole="header" style={styles.heading}>
-            {t`New ticket`}
-          </Text>
-          <SettingsGroup>
-            <SettingsInputRow
-              accessibilityLabel={t`Title`}
-              autoFocus
-              editable={!create.pending}
-              maxLength={TICKET_TITLE_MAX_LENGTH}
-              onChangeText={setTitle}
-              placeholder={t`Title`}
-              returnKeyType="next"
-              value={title}
-            />
-            <SettingsInputRow
-              accessibilityLabel={t`Description`}
-              editable={!create.pending}
-              maxLength={TICKET_DESCRIPTION_MAX_LENGTH}
-              multiline
-              onChangeText={setDescription}
-              placeholder={t`Description (optional)`}
-              value={description}
-            />
-          </SettingsGroup>
-          {botsQuery.isPending && bots.length === 0 ? (
-            <ActivityIndicator color={native.secondaryLabel} />
-          ) : bots.length === 0 ? (
-            <Text style={styles.note}>{t`Create a bot first to assign tickets.`}</Text>
-          ) : (
-            <SettingsGroup>
-              <MenuPicker
-                label={t`Owner`}
-                value={resolvedOwner}
-                disabled={create.pending}
-                choices={bots.map((bot) => ({ key: bot.id, label: bot.name }))}
-                onChange={setAssigneeBotId}
-              />
-              <MenuPicker
-                label={t`Priority`}
-                value={priority}
-                disabled={create.pending}
-                choices={TICKET_PRIORITIES.map((value) => ({
-                  key: value,
-                  label: priorityLabels[value],
-                }))}
-                onChange={(value) => setPriority(value as TicketPriority)}
-              />
-            </SettingsGroup>
-          )}
-        </ScrollView>
-      </View>
-    </Modal>
+        <SettingsInputRow
+          accessibilityLabel={t`Description`}
+          editable={!create.pending}
+          maxLength={TICKET_DESCRIPTION_MAX_LENGTH}
+          multiline
+          onChangeText={setDescription}
+          placeholder={t`Description (optional)`}
+          value={description}
+        />
+      </SettingsGroup>
+      {botsQuery.isPending && bots.length === 0 ? (
+        <ActivityIndicator color={native.secondaryLabel} />
+      ) : botsQuery.error && bots.length === 0 ? (
+        <LoadFailure
+          message={errorText(botsQuery.error, t`Could not load bots.`)}
+          onRetry={() => void botsQuery.refetch()}
+        />
+      ) : bots.length === 0 ? (
+        <Text style={styles.note}>{t`Create a bot first to assign tickets.`}</Text>
+      ) : (
+        <SettingsGroup>
+          <MenuPicker
+            label={t`Owner`}
+            value={resolvedOwner}
+            disabled={create.pending}
+            choices={bots.map((bot) => ({ key: bot.id, label: bot.name }))}
+            onChange={setAssigneeBotId}
+          />
+          <MenuPicker
+            label={t`Priority`}
+            value={priority}
+            disabled={create.pending}
+            choices={TICKET_PRIORITIES.map((value) => ({
+              key: value,
+              label: priorityLabels[value],
+            }))}
+            onChange={(value) => setPriority(value as TicketPriority)}
+          />
+        </SettingsGroup>
+      )}
+    </FormModalSheet>
   );
 }
 
 function createStyles() {
   return StyleSheet.create({
-    sheet: { flex: 1, backgroundColor: native.groupedPage },
-    content: { paddingHorizontal: 16, paddingBottom: 32, gap: 16 },
-    heading: {
-      fontSize: 22,
-      fontWeight: "600",
-      color: native.label,
-      paddingHorizontal: 4,
-      paddingTop: 4,
-    },
     note: { fontSize: 15, color: native.secondaryLabel, paddingHorizontal: 4 },
   });
 }

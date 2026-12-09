@@ -106,33 +106,35 @@ export default function CollectionsScreen() {
 
   useScreenHeader({
     title: activeCollection?.name ?? t`CRM`,
-    actions: activeCollection
-      ? [
-          {
-            kind: "icon",
-            label: activeCollection.pinned ? t`Unpin` : t`Pin`,
-            symbol: activeCollection.pinned ? "pin.slash" : "pin",
-            disabled: togglePin.pending,
-            onPress: () => togglePin.run(activeCollection),
-            Fallback: HeaderPinButtonFallback,
-          },
-          {
-            kind: "icon",
-            label: t`New record`,
-            symbol: "plus",
-            onPress: () => setEditingRecord("new"),
-            Fallback: HeaderAddButtonFallback,
-          },
-        ]
-      : [
-          {
-            kind: "icon",
-            label: t`New list`,
-            symbol: "plus",
-            onPress: () => setCreatingList(true),
-            Fallback: HeaderAddButtonFallback,
-          },
-        ],
+    actions: !listQuery.data
+      ? null
+      : activeCollection
+        ? [
+            {
+              kind: "icon",
+              label: activeCollection.pinned ? t`Unpin` : t`Pin`,
+              symbol: activeCollection.pinned ? "pin.slash" : "pin",
+              disabled: togglePin.pending,
+              onPress: () => togglePin.run(activeCollection),
+              Fallback: HeaderPinButtonFallback,
+            },
+            {
+              kind: "icon",
+              label: t`New record`,
+              symbol: "plus",
+              onPress: () => setEditingRecord("new"),
+              Fallback: HeaderAddButtonFallback,
+            },
+          ]
+        : [
+            {
+              kind: "icon",
+              label: t`New list`,
+              symbol: "plus",
+              onPress: () => setCreatingList(true),
+              Fallback: HeaderAddButtonFallback,
+            },
+          ],
   });
 
   if (listQuery.isPending && !listQuery.data) {
