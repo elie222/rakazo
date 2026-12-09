@@ -298,7 +298,7 @@ it("pauses a scoped batch when action verification is interrupted", async () => 
 describe("gateToolCall: a connector call that saves its result to a file", () => {
   function saving(options: {
     saveTo?: string;
-    rule?: "require_approval" | "deny";
+    rule?: "require_approval" | "deny" | "always_allow";
     trigger?: string;
     allowTool?: boolean;
   }) {
@@ -380,6 +380,9 @@ describe("gateToolCall: a connector call that saves its result to a file", () =>
     await saving({ saveTo: "a.json", trigger: "webhook", allowTool: true });
     expect(plans).toEqual(["ask"]);
     await saving({ trigger: "webhook", allowTool: true });
+    expect(plans).toEqual(["allow"]);
+    // An allow rule for write_file passes the write, as it passes write_file itself.
+    await saving({ saveTo: "a.json", trigger: "webhook", rule: "always_allow" });
     expect(plans).toEqual(["allow"]);
     await saving({ trigger: "webhook" });
     expect(plans).toEqual(["allow"]);

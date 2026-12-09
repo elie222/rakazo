@@ -104,6 +104,20 @@ describe("saveMcpResult", () => {
     expect(result).toMatchObject({ data: { logs: [{ logId: "log-1" }] } });
   });
 
+  it("keeps a credential out of the log ids and bounds how many it keeps", async () => {
+    const { ctx } = context();
+    const logs = Array.from({ length: 30 }, (_, index) => ({ logId: `log-${index}` }));
+    const result = await saveMcpResult(
+      { content: [], structuredContent: { logs: [{ logId: "SECRET" }, ...logs] } },
+      saveTo,
+      ["SECRET"],
+      ctx,
+    );
+    const kept = (result as { data: { logs: Array<{ logId: string }> } }).data.logs;
+    expect(kept).toHaveLength(20);
+    expect(JSON.stringify(kept)).not.toContain("SECRET");
+  });
+
   it("reports why the file could not be written", async () => {
     const ctx = async (): Promise<never> => {
       throw new Error("The computer stopped while writing out.json.");

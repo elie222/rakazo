@@ -35,6 +35,7 @@ import {
   resolveBotWorkspacePath,
   teamBotWorkspaceDirectory,
 } from "../../computers/screens/computer-support.js";
+import { redactConnectorPayload } from "../../integrations/connector-safety.js";
 import {
   generateMediaFromTool,
   MEDIA_JOB_KIND,
@@ -551,12 +552,8 @@ export function connectorFileWriter(ctx: RunContext, call: ToolCall) {
     if (!options?.overwrite && (await mayExist(ctx, computer, resolved))) {
       throw new ComputerFileRefusedError(saveFileMayExist(filePath));
     }
-    // A secret in JSON text is escaped, so its escaped form is removed too.
-    const secrets = [
-      ...new Set(ctx.secrets.flatMap((secret) => [secret, JSON.stringify(secret).slice(1, -1)])),
-    ];
     return async (text: string) => {
-      const written = redactSecrets(text, secrets);
+      const written = redactSavedText(text, ctx.secrets);
       const content = new TextEncoder().encode(written);
       ctx.computer.checkpoint.markDirty();
       try {
@@ -576,6 +573,24 @@ export function connectorFileWriter(ctx: RunContext, call: ToolCall) {
       };
     };
   };
+}
+
+/**
+ * Removes the run's secrets from text saved to a file. JSON is redacted value by value, so a
+ * secret that JSON escaped is found, and a secret that is a number leaves the file parseable.
+ */
+function redactSavedText(text: string, secrets: string[]): string {
+  const escaped = [
+    ...new Set(secrets.flatMap((secret) => [secret, JSON.stringify(secret).slice(1, -1)])),
+  ];
+  if (redactSecrets(text, escaped) === text) return text;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return redactSecrets(text, escaped);
+  }
+  return JSON.stringify(redactConnectorPayload(parsed, secrets));
 }
 
 /**

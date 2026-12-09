@@ -633,6 +633,12 @@ describe("connectorFileWriter", () => {
     expect(saved.text).toBe('{"token":"[redacted]"}');
   });
 
+  it("keeps JSON parseable when a run secret is a number in it", async () => {
+    const { write } = writer([], { secrets: ["123456"] });
+    const saved = await write("a.json", JSON.stringify({ pin: 123456, note: "x" }));
+    expect(JSON.parse(saved.text)).toEqual({ pin: "[redacted]", note: "x" });
+  });
+
   it("refuses a new file when it cannot check that the file is absent", async () => {
     const { write, writeFile } = writer([], { listable: false });
     await expect(write("results/page-1.json", "[]")).rejects.toThrow("could not be checked");

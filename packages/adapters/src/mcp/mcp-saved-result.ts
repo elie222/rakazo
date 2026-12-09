@@ -20,6 +20,8 @@ import {
 export const MAX_MCP_SAVED_RESULT_BYTES = MAX_MCP_RESPONSE_BYTES;
 
 const PREVIEW_BYTES = 2048;
+const MAX_LOG_IDS = 20;
+const MAX_LOG_ID_LENGTH = 200;
 
 type SaveTo = { path: string; overwrite: boolean };
 
@@ -98,9 +100,8 @@ export async function saveMcpResult(
 ): Promise<{ data: unknown } | { error: string }> {
   // The path is echoed in the receipt and the run's activity.
   if (redactSecrets(saveTo.path, secrets) !== saveTo.path) return { error: SAVE_TO_SECRET_PATH };
-  const { text, format, skipped } = savedContent(
-    redactConnectorPayload(result, secrets) as CallToolResult,
-  );
+  const redacted = redactConnectorPayload(result, secrets) as CallToolResult;
+  const { text, format, skipped } = savedContent(redacted);
   if (!text) return { error: SAVE_TO_NOTHING };
   const size = Buffer.byteLength(text, "utf8");
   if (size > MAX_MCP_SAVED_RESULT_BYTES)
@@ -111,8 +112,10 @@ export async function saveMcpResult(
   } catch (error) {
     return { error: sanitizeConnectorError(error, secrets) };
   }
-  // The run records the result's log ids as effects, so the receipt keeps them.
-  const logIds = collectLogIds(result);
+  // The run records the result's log ids as effects, so the receipt keeps a bounded few.
+  const logIds = collectLogIds(redacted)
+    .filter((logId) => logId.length <= MAX_LOG_ID_LENGTH)
+    .slice(0, MAX_LOG_IDS);
   return {
     data: {
       saved: {

@@ -191,6 +191,19 @@ export async function gateToolCall(
     : [approvalName, ...(attachesScreenshot ? ["computer_observe"] : [])];
   // Saving the result writes a file, so write_file's rules and its webhook gate apply as well.
   const savesFile = connectorTool?.route?.savesResult === true && args.saveTo != null;
+  // A write_file rule that blocks or asks holds a save too; an allow there never loosens the call.
+  const savedFileRules = savesFile
+    ? resolveActionApprovalDetail({
+        toolName: "write_file",
+        rules: await ctx.trust.loadApprovalRules(),
+      })
+    : undefined;
+  // In a webhook run the write is gated as write_file is: an allow rule for write_file passes it,
+  // and one for the connector tool covers only the call, not the file.
+  const savedFileGated =
+    savesFile &&
+    outsideRunToolRequiresApproval(run.trigger, "write_file") &&
+    savedFileRules?.source !== "always_allow";
   const explicitApproval =
     toolRequiresExplicitApproval(name) || connectorTool?.explicitApproval === true;
   // Search and load return a list or a schema. They never read or change user data.
@@ -361,7 +374,7 @@ export async function gateToolCall(
     routineWrittenAfterOutside ||
     siteGate === "new" ||
     unidentifiedAction ||
-    (savesFile && outsideRunToolRequiresApproval(run.trigger, "write_file")) ||
+    savedFileGated ||
     (!toolDiscoveryRead &&
       approvalToolNames.some(
         (toolName) =>
@@ -405,25 +418,12 @@ export async function gateToolCall(
     site: fetchSite,
     rules: await ctx.trust.loadApprovalRules(),
   });
-  // A write_file rule that blocks or asks holds a save too; an allow there never loosens the call.
-  const savedFileRules = savesFile
-    ? resolveActionApprovalDetail({
-        toolName: "write_file",
-        rules: await ctx.trust.loadApprovalRules(),
-      })
-    : undefined;
   const ruledRules =
     savedFileRules &&
     (savedFileRules.decision === "deny" ||
       (savedFileRules.decision === "ask" && resolvedRules.decision === "allow"))
       ? savedFileRules
       : resolvedRules;
-  // In a webhook run the write is gated as write_file is, so only an allow rule for write_file
-  // passes it; one for the connector tool covers the call, not the file.
-  const savedFileGated =
-    savesFile &&
-    outsideRunToolRequiresApproval(run.trigger, "write_file") &&
-    savedFileRules?.source !== "always_allow";
   const approvalResolved =
     unidentifiedAction && ruledRules.decision === "allow"
       ? { ...ruledRules, decision: "ask" as const }
