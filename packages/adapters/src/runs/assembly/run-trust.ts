@@ -116,9 +116,13 @@ export function createRunTrustLoaders(
   let approvalModelPromise: Promise<EffectiveModelRole> | undefined;
   const loadApprovalModel = () =>
     (approvalModelPromise ??= modelCreditBillingEnabled(deps).then((includedApproval) =>
-      effectiveApprovalModel(deps, { userId: run.userId, spaceId: run.spaceId }, {
-        includedApproval,
-      }),
+      effectiveApprovalModel(
+        deps,
+        { userId: run.userId, spaceId: run.spaceId },
+        {
+          includedApproval,
+        },
+      ),
     ));
   let autoReviewPreferencePromise:
     | Promise<{ enabled: boolean; skipApprovals: boolean }>
