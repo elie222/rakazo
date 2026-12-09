@@ -6,7 +6,11 @@ import {
   storeBotSecret,
 } from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
-import { encodeExternalLoginReference, IDENTITY_CONFIRMATION_REQUIRED } from "@rakazo/contracts";
+import {
+  CREDENTIAL_PROVIDER_LIMIT,
+  encodeExternalLoginReference,
+  IDENTITY_CONFIRMATION_REQUIRED,
+} from "@rakazo/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   fakeCredentialProvider,
@@ -95,7 +99,7 @@ describe("credential provider settings", () => {
     ).rejects.toMatchObject({ code: "NOT_FOUND" });
   });
 
-  it("connect an allowed provider, at most two, and pair it once after confirming it's you", async () => {
+  it("connect an allowed provider up to the limit, and pair it once after confirming it's you", async () => {
     const origin = "http://127.0.0.1:8080";
     const unconfirmed = setup({ origins: `${origin}@user_a` });
     await expect(
@@ -112,9 +116,11 @@ describe("credential provider settings", () => {
     await expect(
       unconfirmed.client.credentialProviders.createPairing({ connectionId: connection.id }),
     ).rejects.toMatchObject({ code: IDENTITY_CONFIRMATION_REQUIRED });
-    await unconfirmed.client.credentialProviders.connect({ label: "Second", origin });
+    for (let index = 2; index <= CREDENTIAL_PROVIDER_LIMIT; index++) {
+      await unconfirmed.client.credentialProviders.connect({ label: `Provider ${index}`, origin });
+    }
     await expect(
-      unconfirmed.client.credentialProviders.connect({ label: "Third", origin }),
+      unconfirmed.client.credentialProviders.connect({ label: "Over limit", origin }),
     ).rejects.toMatchObject({ code: "BAD_REQUEST" });
 
     const confirmed = setup({ confirmed: true, origins: `${origin}@user_a` });
