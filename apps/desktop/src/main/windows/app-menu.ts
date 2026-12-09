@@ -368,14 +368,17 @@ export function applicationMenuInstaller({
                 { type: "separator" },
                 connectAppsItem,
                 { type: "separator" },
-                // This menu bar stays hidden, so computer access is the Settings switch and
-                // Quit and Stop Bots sits in the account menu.
+                // This menu bar stays hidden, so the page offers computer access (Settings) and
+                // Quit and Stop Bots (account menu). Revoke and Quit and Stop Bots stay here too
+                // for when the page cannot: signed out, or in setup after a failed start.
                 openSettings,
+                revokeComputerAccess,
                 changeServer,
                 { type: "separator" },
                 checkForUpdates,
                 { type: "separator" },
                 { role: "quit", label: process.platform === "win32" ? t("Exit") : t("Quit") },
+                quitAndStopBots,
               ],
             },
             editMenu,
