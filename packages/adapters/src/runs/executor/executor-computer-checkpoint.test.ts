@@ -4,7 +4,6 @@ import { AI_CONSENT_REQUIRED } from "@rakazo/contracts";
 import { createLogger, createTestSink, installLogger } from "@rakazo/logging";
 import { beforeEach, expect, it, vi } from "vitest";
 import type * as AutoReviewModule from "../../approvals/auto-review.js";
-import { ComputerBusyError } from "../../computers/computer-lifecycle.js";
 import { PINNED_COMPUTER_MODEL_LOST_RUN_ERROR } from "../../computers/computer-model-settings.js";
 import { aiRecipient } from "../../models/ai-consent.js";
 import type * as ModelRolesModule from "../../models/model-roles.js";
@@ -824,7 +823,7 @@ it.each(["main-a", "computer-c"])(
     expect(f.browserAct).not.toHaveBeenCalled();
   },
 );
-it("resumes at the call whose computer was busy instead of messaging the other bot again", async () => {
+it("resumes at the call whose computer failed to start instead of messaging the other bot again", async () => {
   const f = fixture();
   let asked = 0;
   // Asked for the turn again, a model words the message differently, which is a new effect.
@@ -854,7 +853,7 @@ it("resumes at the call whose computer was busy instead of messaging the other b
   f.prisma.bot.findMany.mockResolvedValue([
     { id: "bot-2", name: "Helper", description: "Reviews drafts" },
   ] as never);
-  startComputer.mockRejectedValueOnce(new ComputerBusyError());
+  startComputer.mockRejectedValueOnce(new Error("provider unavailable"));
   await f.run().catch(() => undefined);
   expect(f.finalizeRun).not.toHaveBeenCalled();
   await f.run();

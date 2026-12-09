@@ -10,6 +10,8 @@ import { COMPUTER_DAMAGED_ERROR, COMPUTER_START_FAILED_ERROR } from "@rakazo/con
 import { deferred, flush } from "@rakazo/core/test-async";
 import { createLogger, createTestSink, installLogger } from "@rakazo/logging";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ComputerBusyError } from "../../computers/computer-lifecycle.js";
+import { ComputerWaitTimedOutError } from "../../computers/run-computer-wait.js";
 import { NoneSandboxProvider } from "../../providers/computer/none/none-sandbox.js";
 import { VaultKeyUnavailableError } from "../../secrets/bot-secrets.js";
 import * as runMessages from "../assembly/run-messages.js";
@@ -887,6 +889,40 @@ describe("run computer provisioning", () => {
 
     // One from starting the computer, one from the takeover request.
     expect(sleepJobs).toHaveLength(2);
+  });
+
+  it("waits out a busy computer inside the tool call instead of failing and replaying the run", async () => {
+    provisionComputer.mockRejectedValueOnce(new ComputerBusyError()).mockResolvedValue(COMPUTER);
+
+    const { finalizeRun, enqueue, runtimeRun, toolResults } = await runRoutine([
+      { name: "list_files", args: { path: "" } },
+    ]);
+
+    expect(provisionComputer).toHaveBeenCalledTimes(2);
+    expect(runtimeRun).toHaveBeenCalledOnce();
+    expect(toolResults).toHaveLength(1);
+    expect(finalizeRun).toHaveBeenCalledWith(expect.objectContaining({ outcome: "completed" }));
+    expect(enqueue).not.toHaveBeenCalledWith(expect.objectContaining({ name: "run.continue" }));
+  });
+
+  it("fails only the tool call whose wait for a busy computer ran out", async () => {
+    provisionComputer.mockRejectedValueOnce(new ComputerWaitTimedOutError());
+
+    const { finalizeRun, sandbox, toolResults } = await runRoutine(
+      [
+        { name: "list_files", args: { path: "" } },
+        { name: "list_files", args: { path: "" } },
+      ],
+      { toolFailure: "recover" },
+    );
+
+    expect(finalizeRun).toHaveBeenCalledWith(expect.objectContaining({ outcome: "completed" }));
+    expect(provisionComputer).toHaveBeenCalledTimes(2);
+    expect(sandbox.listFiles).toHaveBeenCalledOnce();
+    expect(toolResults.at(-1)).toMatchObject({ entries: expect.any(Array) });
+    expect(sink.events).not.toContainEqual(
+      expect.objectContaining({ message: "run.setup_failed" }),
+    );
   });
 
   it("keeps setup-failure retry semantics when the computer cannot start", async () => {
