@@ -16,6 +16,7 @@ import {
   subscribeIncomingShare,
 } from "../lib/composer/incoming-share";
 import { sharePreview } from "../lib/composer/share-preview";
+import { useSideInsets } from "../lib/layout/side-insets";
 import { useMobileTokens } from "../lib/native/native";
 import { recordMobileShareAction, reportMobileError } from "../lib/platform/monitoring";
 import { HomeSession } from "./index";
@@ -29,6 +30,7 @@ type LeaveAttempt = {
 const TRANSITION_TIMEOUT_MS = 2_000;
 
 export default function ShareRoute() {
+  const sideInsets = useSideInsets();
   const navigation = useNavigation();
   const focused = useIsFocused();
   const share = useSyncExternalStore(subscribeIncomingShare, getIncomingShare);
@@ -117,11 +119,14 @@ export default function ShareRoute() {
 
   return (
     <View
-      style={{
-        flex: 1,
-        backgroundColor: tokens.background,
-        paddingTop: insets.top + 8,
-      }}
+      style={[
+        {
+          flex: 1,
+          backgroundColor: tokens.background,
+          paddingTop: insets.top + 8,
+        },
+        sideInsets,
+      ]}
     >
       <View
         style={{

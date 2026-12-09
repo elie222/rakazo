@@ -21,6 +21,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { SandboxedHtmlPreview } from "../components/media/sandboxed-html-preview";
 import { NativeActionButton } from "../components/native/native-action-button";
 import { currentApiBase } from "../lib/api/api";
+import { useSideInsets } from "../lib/layout/side-insets";
 import { useMobileTokens, useResolvedAppearance } from "../lib/native/native";
 import { HEADER_CONTROL_SIZE } from "../lib/native/native-controls";
 import { askPageBot } from "../lib/pages/page-ask";
@@ -48,6 +49,7 @@ export default function PageScreen() {
   const router = useRouter();
   const navigation = useNavigation();
   const insets = useSafeAreaInsets();
+  const sideInsets = useSideInsets();
   const { t } = useLingui();
   const tokens = useMobileTokens();
   const theme = useResolvedAppearance();
@@ -186,7 +188,7 @@ export default function PageScreen() {
   );
 
   return (
-    <View style={[styles.screen, { backgroundColor: pageBackground }]}>
+    <View style={[styles.screen, { backgroundColor: pageBackground }, sideInsets]}>
       {loaded.status === "ready" ? (
         // The page starts below the round buttons; its own top padding keeps the title clear.
         <View
@@ -241,7 +243,7 @@ export default function PageScreen() {
           {t`Your changes aren't saved. Check your connection.`}
         </Text>
       ) : null}
-      <View pointerEvents="box-none" style={[styles.controls, { top: insets.top + 6 }]}>
+      <View pointerEvents="box-none" style={[styles.controls, { top: insets.top + 6 }, sideInsets]}>
         <NativeActionButton
           accessibilityLabel={t`Close`}
           icon={{ ios: "xmark", android: "close", size: 20 }}

@@ -31,6 +31,7 @@ import { selectedSpaceId, subscribeSpaceSelection } from "../../lib/api/api";
 import { currentSessionGeneration, subscribeSessionGeneration } from "../../lib/api/session";
 import { errorText } from "../../lib/api/user-error";
 import { mobileTokens } from "../../lib/appearance/appearance";
+import { useSideInsets } from "../../lib/layout/side-insets";
 import { native, useResolvedAppearance, useThemedStyles } from "../../lib/native/native";
 import type { SaveSend } from "../../lib/query/query";
 import { formRead, rpcQuery, useSave } from "../../lib/query/query";
@@ -40,6 +41,7 @@ import { useScreenQuery } from "../../lib/query/screen-query";
 const linkScope = {};
 
 export default function MessagingSettings() {
+  const sideInsets = useSideInsets();
   const { t } = useLingui();
   const router = useRouter();
   const styles = useThemedStyles(createStyles);
@@ -501,7 +503,11 @@ export default function MessagingSettings() {
   const shownError = error ?? (status ? loadError : null);
 
   return (
-    <ScrollView contentInsetAdjustmentBehavior="automatic" contentContainerStyle={styles.content}>
+    <ScrollView
+      style={sideInsets}
+      contentInsetAdjustmentBehavior="automatic"
+      contentContainerStyle={styles.content}
+    >
       {failure && !status ? (
         <LoadFailure
           message={failure}
