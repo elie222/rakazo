@@ -149,6 +149,14 @@ it("names the invalid product field when Pi validates show_products", () => {
   ).toThrow("items.1.title: missing");
 });
 
+it("keeps a hotel's half-star class when Pi validates show_products", () => {
+  const showProducts = builtinAgentTools.find((tool) => tool.name === "show_products")!;
+  const item = { title: "Harbor Hotel", images: ["https://images.example.test/photo.png"] };
+  expect(validate(showProducts, { items: [{ ...item, hotelClass: 3.5 }] })).toEqual({
+    items: [{ ...item, hotelClass: 3.5 }],
+  });
+});
+
 describe("remember operations", () => {
   const remember = builtinAgentTools.find((tool) => tool.name === "remember")!;
 

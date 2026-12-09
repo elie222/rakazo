@@ -73,3 +73,43 @@ export const productCards: MessageBlock = {
     },
   ],
 };
+
+// Stays with no photo of their own here, so each card shows its site's letter.
+export const hotelCards: MessageBlock = {
+  kind: "products",
+  items: [
+    {
+      title: "Harbor View Hotel",
+      price: "$189 a night",
+      images: [productPhoto("harbor-missing")],
+      href: "https://stays.example.test/harbor-view",
+      store: "Stays",
+      badge: "Within budget",
+      rating: 4.3,
+      reviews: 2140,
+      hotelClass: 4,
+    },
+    {
+      title: "Old Town Inn",
+      price: "$142 a night",
+      images: [productPhoto("old-town-missing")],
+      href: "https://stays.example.test/old-town-inn",
+      store: "Stays",
+      badge: "Within budget",
+      rating: 4.6,
+      reviews: 860,
+      hotelClass: 3,
+    },
+    {
+      title: "Grand Quay Hotel",
+      price: "$265 a night",
+      images: [productPhoto("grand-quay-missing")],
+      href: "https://stays.example.test/grand-quay",
+      store: "Stays",
+      badge: "Over budget",
+      rating: 4.7,
+      reviews: 3912,
+      hotelClass: 5,
+    },
+  ],
+};

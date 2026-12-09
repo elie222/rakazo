@@ -239,12 +239,44 @@ describe("show_products", () => {
       rating: 4.5,
       reviews: 12,
     };
+    const hotel = {
+      title: "Harbor Hotel",
+      price: "$189 a night",
+      badge: "Within budget",
+      href: "https://stays.example.test/harbor",
+      images,
+      rating: 4.3,
+      reviews: 2140,
+      hotelClass: 4,
+    };
     expect(
-      await show([{ title: "Kettle", images: ["http://shop.example.test/kettle.png"] }, mug]),
-    ).toEqual({ shown: 1 });
+      await show([
+        { title: "Kettle", images: ["http://shop.example.test/kettle.png"] },
+        mug,
+        hotel,
+      ]),
+    ).toEqual({ shown: 2 });
     expect(vi.mocked(publishMessage).mock.calls[0]?.[3][0]).toEqual({
       kind: "products",
-      items: [mug],
+      items: [mug, hotel],
+    });
+  });
+
+  it("rounds a hotel class to the nearest half star instead of refusing the cards", async () => {
+    const hotel = { title: "Harbor Hotel", images, hotelClass: 4.2 };
+    expect(await show([hotel])).toEqual({ shown: 1 });
+    expect(vi.mocked(publishMessage).mock.calls[0]?.[3][0]).toEqual({
+      kind: "products",
+      items: [{ ...hotel, hotelClass: 4 }],
+    });
+  });
+
+  it("omits hotelClass when the rendered star label matches a protected secret", async () => {
+    const hotel = { title: "Harbor Hotel", images, hotelClass: 4 };
+    expect(await show([hotel], ["4-star hotel"])).toEqual({ shown: 1 });
+    expect(vi.mocked(publishMessage).mock.calls[0]?.[3][0]).toEqual({
+      kind: "products",
+      items: [{ title: "Harbor Hotel", images }],
     });
   });
 

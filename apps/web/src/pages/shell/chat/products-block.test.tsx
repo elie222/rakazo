@@ -219,6 +219,13 @@ it("shows every detail on a card, including a zero rating", () => {
   expect(list?.querySelector('[aria-label="Rated 0 out of 5"]')).not.toBeNull();
 });
 
+it("names a hotel's star class", () => {
+  render([
+    { title: "Harbor Hotel", images: [photo("harbor")], price: "$189 a night", hotelClass: 4 },
+  ]);
+  expect(container.querySelector("ul")?.textContent).toContain("4-star hotel");
+});
+
 it("counts a single review in the singular", () => {
   render([{ title: "Paper filters", images: [photo("paper")], reviews: 1 }]);
   expect(container.querySelector('[aria-label="1 review"]')).not.toBeNull();

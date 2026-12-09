@@ -12,7 +12,7 @@ import type { ResolvedAppearance } from "../../src/lib/preferences/ui-appearance
 import { applyResolvedAppearance } from "../../src/lib/preferences/ui-appearance";
 import { queryClient } from "../../src/lib/query/query";
 import "../../src/styles.css";
-import { productCards } from "./product-fixtures";
+import { hotelCards, productCards } from "./product-fixtures";
 import { BOT, FixtureTranscript } from "./thread-fixture";
 
 // Every chat surface over fake data, so consistency can be checked without a backend.
@@ -705,6 +705,7 @@ const rich: Scenario = {
       },
     ]),
     bot([productCards]),
+    bot([hotelCards]),
     bot([
       {
         kind: "app_connect",

@@ -293,8 +293,16 @@ export const fileTools: ToolHandlers = {
     };
     const safeNumber = (value: number | undefined) =>
       value === undefined || containsSecret(value, secrets) ? undefined : value;
+    const safeHotelClass = (value: number | undefined) => {
+      if (value === undefined) return undefined;
+      // Runtimes may not enforce half steps, so a class like 4.2 is rounded rather than refused.
+      const rounded = Math.round(value * 2) / 2;
+      return containsSecret(rounded, secrets) || containsSecret(`${rounded}-star hotel`, secrets)
+        ? undefined
+        : rounded;
+    };
     const items = parsed.data.items.map(
-      ({ title, price, badge, store, href, images, rating, reviews }) => ({
+      ({ title, price, badge, store, href, images, rating, reviews, hotelClass }) => ({
         title: clean(title),
         price: clean(price),
         badge: clean(badge),
@@ -303,6 +311,7 @@ export const fileTools: ToolHandlers = {
         images: [...new Set(images.flatMap((image) => safeUrl(image) ?? []))],
         rating: safeNumber(rating),
         reviews: safeNumber(reviews),
+        hotelClass: safeHotelClass(hotelClass),
       }),
     );
     // Drop any item cleaning left unusable (no photo, or a field the item schema no longer accepts),

@@ -203,6 +203,11 @@ function ProductCard({ item, loads }: { item: ProductItem; loads: (src: string) 
           <span className="truncate text-heading3 font-semibold" dir="auto" title={item.title}>
             {item.title}
           </span>
+          {item.hotelClass !== undefined && (
+            <span className="truncate text-body text-muted-foreground">
+              {t`${plural(item.hotelClass, { one: "#-star hotel", other: "#-star hotel" })}`}
+            </span>
+          )}
           <ProductMeta item={item} className="text-body" />
           {item.price && (
             <span
