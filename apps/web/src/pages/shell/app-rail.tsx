@@ -1,5 +1,6 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { WorkspaceAppDescriptor, WorkspaceAppId } from "@rakazo/contracts";
+import { workspaceAppLabel } from "@rakazo/i18n/workspace-apps";
 import { Button, buttonVariants, cn } from "@rakazo/ui-web";
 import { Calendar, Mail, MessagesSquare, SquareKanban, Table2 } from "lucide-react";
 import type { ReactNode, RefObject } from "react";
@@ -92,10 +93,10 @@ function AppRail({
   const hasWindowChrome = windowChromeKind(desktopBridge()) !== "none";
   const hasApps = apps.length > 0;
   const appMeta: Record<WorkspaceAppId, { label: string; icon: ReactNode }> = {
-    mail: { label: t`Mail`, icon: <Mail strokeWidth={1.75} /> },
-    calendar: { label: t`Calendar`, icon: <Calendar strokeWidth={1.75} /> },
-    board: { label: t`Board`, icon: <SquareKanban strokeWidth={1.75} /> },
-    collections: { label: t`Collections`, icon: <Table2 strokeWidth={1.75} /> },
+    mail: { label: workspaceAppLabel("mail"), icon: <Mail strokeWidth={1.75} /> },
+    calendar: { label: workspaceAppLabel("calendar"), icon: <Calendar strokeWidth={1.75} /> },
+    board: { label: workspaceAppLabel("board"), icon: <SquareKanban strokeWidth={1.75} /> },
+    collections: { label: workspaceAppLabel("collections"), icon: <Table2 strokeWidth={1.75} /> },
   };
   const activeAppId =
     apps.find((app) => matchPath({ path: app.webPath, end: false }, pathname) !== null)?.id ?? null;
