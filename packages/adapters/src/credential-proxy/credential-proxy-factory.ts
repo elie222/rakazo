@@ -13,8 +13,10 @@ export function createCredentialProxyProvider(
 
 /**
  * The proxy's base URL. A bot's agent credential is sent to it, so a plaintext URL is refused
- * unless it names this machine: a proxy here may speak HTTP, anyone else must speak HTTPS, or an
- * operator who trusts their own network says so.
+ * unless its host is loopback (`localhost`, `::1` or `127.0.0.0/8`), where a proxy running next to
+ * the app may speak HTTP. Anything else needs HTTPS, or an operator who trusts their own network
+ * says so. Whether the bot computers reach that address is deployment guidance, not something this
+ * check can know.
  */
 function credentialProxyBaseUrl(env: NodeJS.ProcessEnv): string | undefined {
   const raw = env.CREDENTIAL_PROXY_BASE_URL?.trim();
