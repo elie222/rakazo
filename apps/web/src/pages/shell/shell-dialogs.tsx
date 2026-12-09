@@ -1,5 +1,6 @@
 import { Trans } from "@lingui/react/macro";
-import type { Bot, BotAvatarSet, BotSection, Group } from "@rakazo/contracts";
+import type { Bot, BotAvatarSet, BotSection, Group, Space } from "@rakazo/contracts";
+import { DEFAULT_NEW_BOT_AVATAR_SET } from "@rakazo/contracts";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import type { ComponentProps, RefObject } from "react";
 import { useDeferredValue, useState } from "react";
@@ -7,6 +8,7 @@ import { PAGE_PARAM } from "../../lib/pages/pages";
 import { useSpaceQueries } from "../../lib/query/query";
 import type { createSpaceRpc, RpcClient } from "../../lib/query/rpc";
 import { selectSpace } from "../../lib/query/rpc";
+import { useBoundSpaceId } from "../../lib/query/space-rpc";
 import type { CreateBotDialogInput } from "./bots/create-bot-dialog";
 import { CreateBotDialog } from "./bots/create-bot-dialog";
 import type { CommandPaletteAction } from "./command-palette";
@@ -72,7 +74,8 @@ export function ShellDialogs({
   refreshBots,
   closeMobileSidebar,
   createBot,
-  botAvatarSet,
+  me,
+  spaces,
   clearOpenThread,
   discardChatAttachments,
   deleteRoutineDialogProps,
@@ -89,14 +92,16 @@ export function ShellDialogs({
   refreshBots: (includeArchived?: boolean) => Promise<void>;
   closeMobileSidebar: () => void;
   createBot: (input: CreateBotDialogInput, client: RpcClient) => Promise<void>;
-  /** The account's set, which a new bot takes. */
-  botAvatarSet: BotAvatarSet;
+  /** Gives a new bot the account's avatar set and starts it in the shell's space. */
+  me: { botAvatarSet?: BotAvatarSet; spaceId: string } | null | undefined;
+  spaces: readonly Space[];
   clearOpenThread: () => void;
   /** Drops a deleted chat's pending attachments with their previews. */
   discardChatAttachments: (threadKey: string) => void;
   deleteRoutineDialogProps: ComponentProps<typeof DeleteItemDialog> | null;
   paletteActions: CommandPaletteAction[];
 }) {
+  const shellSpaceId = useBoundSpaceId();
   const {
     deleteTarget,
     setDeleteTarget,
@@ -233,7 +238,9 @@ export function ShellDialogs({
 
       {createBotOpen ? (
         <CreateBotDialog
-          avatarSet={botAvatarSet}
+          avatarSet={me?.botAvatarSet ?? DEFAULT_NEW_BOT_AVATAR_SET}
+          spaces={spaces}
+          currentSpaceId={shellSpaceId ?? me?.spaceId ?? null}
           onCancel={() => setCreateBotOpen(false)}
           onCreate={createBot}
         />

@@ -120,12 +120,14 @@ export const ModelSettingsSaveSchema = z.object({
 });
 export type ModelSettingsSave = z.infer<typeof ModelSettingsSaveSchema>;
 
-/** Wire protocol selected for one OpenAI-compatible connection. */
-export const ModelApiProtocolSchema = z.enum([
-  "chat-completions",
-  "responses",
-  "anthropic-messages",
-]);
+/** Wire protocols for compatible model connections, in the order shown in settings. */
+export const MODEL_API_PROTOCOLS = [
+  { key: "chat-completions", title: "Chat Completions" },
+  { key: "responses", title: "Responses" },
+  { key: "anthropic-messages", title: "Anthropic Messages" },
+] as const;
+
+export const ModelApiProtocolSchema = z.enum(MODEL_API_PROTOCOLS.map(({ key }) => key));
 export type ModelApiProtocol = z.infer<typeof ModelApiProtocolSchema>;
 
 export const ModelCredentialSchema = z.object({
@@ -165,7 +167,7 @@ export const ModelCredentialSchema = z.object({
   /** What each compatible model does where its own settings say nothing. */
   modelDefaults: z.record(z.string(), ModelSettingsSchema).optional(),
   /** Stored secret kind. Absent when the secret could not be read. */
-  authKind: z.enum(["api_key", "oauth", "openai_compatible"]).optional(),
+  authKind: z.enum(["api_key", "oauth", "openai_compatible", "cli"]).optional(),
   /**
    * The subscription sign-in was rejected. The stored tokens are gone and the
    * owner has to sign in again. Model choices on this connection are kept.
@@ -209,8 +211,6 @@ export function modelChoiceListSchema<T extends z.ZodType<ModelBackupChoice>>(ch
       }
     });
 }
-export const ModelBackupListSchema = modelChoiceListSchema(ModelBackupChoiceSchema);
-
 export const OPENAI_COMPATIBLE_PROVIDER_ID = "openai-compatible";
 
 export const MAX_ENABLED_MODEL_IDS = 500;
@@ -322,6 +322,8 @@ export const ModelConnectInputSchema = z
   .object({
     ...ModelContextLimitsSchema.shape,
     provider: z.string(),
+    /** True when connecting a personal host-local CLI provider (no API key or stored OAuth token). */
+    cli: z.literal(true).optional(),
     apiKey: z.string().optional(),
     accountId: z.string().optional(),
     gatewayId: z.string().optional(),
@@ -385,6 +387,16 @@ export const ModelConnectInputSchema = z
       }
       return;
     }
+    if (value.cli === true) {
+      if (value.apiKey?.trim()) {
+        ctx.addIssue({
+          code: "custom",
+          message: "CLI connections use the CLI's own sign-in, not an API key",
+          path: ["apiKey"],
+        });
+      }
+      return;
+    }
     const apiKey = value.apiKey?.trim() ?? "";
     if (apiKey.length > 0 && apiKey.length < 8) {
       ctx.addIssue({
@@ -415,10 +427,10 @@ export const OrganizationModelConnectInputSchema = ModelConnectInputSchema.safeE
 
 export type OrganizationModelConnectInput = z.input<typeof OrganizationModelConnectInputSchema>;
 
-export function organizationModelProviders<T extends { id: string; baseUrl?: string }>(
-  providers: readonly T[],
-): T[] {
-  return providers.filter((provider) => !provider.baseUrl);
+export function organizationModelProviders<
+  T extends { id: string; baseUrl?: string; auth?: string },
+>(providers: readonly T[]): T[] {
+  return providers.filter((provider) => !provider.baseUrl && provider.auth !== "cli");
 }
 
 export const ModelOAuthSignInModeSchema = z.enum(["device-code", "auth-url"]);
@@ -474,7 +486,7 @@ export const ModelCatalogEntrySchema = z.object({
   id: z.string(),
   label: z.string(),
   billing: z.string(),
-  auth: z.enum(["api-key", "oauth", "both"]).optional(),
+  auth: z.enum(["api-key", "oauth", "both", "cli"]).optional(),
   oauthLabel: z.string().optional(),
   authHint: z.string().optional(),
   subscription: z.boolean().optional(),
@@ -483,6 +495,8 @@ export const ModelCatalogEntrySchema = z.object({
   signInSetup: z
     .object({ label: z.string(), url: z.string().url(), note: z.string().optional() })
     .optional(),
+  /** Terminal command the user runs to sign in to a local CLI provider. */
+  cliSetup: z.object({ signInCommand: z.string() }).optional(),
   reasoning: z.boolean().optional(),
   thinkingLevels: z.array(ThinkingLevelSchema).optional(),
   /** Uncustomized capabilities for forms on other connections of the same provider. */

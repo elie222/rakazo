@@ -71,7 +71,11 @@ export function usePluginConnections({
   const mcpQuery = useQuery(mcpOptions);
   const mcpServers = mcpQuery.data ?? [];
   const sourcePresets =
-    useQuery(queries.capabilities.sourcePresets.queryOptions()).data ?? NO_PRESETS;
+    useQuery({
+      ...queries.capabilities.sourcePresets.queryOptions(),
+      staleTime: 60_000,
+      refetchOnMount: true,
+    }).data ?? NO_PRESETS;
   const mcpError = mcpQuery.error ? errorText(mcpQuery.error, t`Could not load MCP servers`) : null;
   async function loadIntegrations() {
     // The catalog call reconciles connection rows, so list them after it settles.
@@ -103,9 +107,11 @@ export function usePluginConnections({
   const connections = integrations.data?.connections ?? NO_CONNECTIONS;
   const sources = integrations.data?.sources ?? NO_SOURCES;
   const pluginInstalls = integrations.data?.plugins ?? NO_SOURCES;
-  const pluginCatalog = useQuery(
-    queries.marketplace.catalog.queryOptions({ input: { query: "" }, staleTime: 60_000 }),
-  );
+  const pluginCatalog = useQuery({
+    ...queries.marketplace.catalog.queryOptions({ input: { query: "" } }),
+    staleTime: (query) => (query.state.data?.unavailableRegistries.length ? 0 : 60_000),
+    refetchOnMount: true,
+  });
   const assignmentsQuery = useQuery(
     queries.mcp.assignments.list.queryOptions({
       input: activeBotId ? { botId: activeBotId } : skipToken,

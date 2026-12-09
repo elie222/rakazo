@@ -1,5 +1,4 @@
 import { createRouterClient } from "@orpc/server";
-import { RPCHandler } from "@orpc/server/fetch";
 import * as adapters from "@rakazo/adapters";
 import {
   findConnectedModelCredential,
@@ -78,6 +77,7 @@ describe("OpenAI-compatible model probes", () => {
     );
     const deps = {
       prisma: {
+        spacePolicy: { findUnique: async () => null },
         userModelPreference: { findFirst: vi.fn().mockResolvedValue(null) },
         userModelCredential: { findFirst: findCredential, findMany: findCredentials },
         secret: { findMany: findSecret },
@@ -281,6 +281,22 @@ describe("OpenAI-compatible model probes", () => {
     );
     await expect(client.models.probeOpenAiCompatible({ baseUrl })).rejects.toThrow(
       'Headers.append: "Bearer •••" after ••• is invalid.',
+    );
+  });
+
+  it("gives a generic probe refusal when an upstream error echoes a short saved header", async () => {
+    const { client, fetch, load } = fixture();
+    load.mockResolvedValue(
+      JSON.stringify({
+        kind: "openai_compatible",
+        baseUrl,
+        apiKey: "fake-saved-key",
+        headers: { "x-session": "xyz" },
+      }),
+    );
+    fetch.mockRejectedValue(new TypeError("Provider refused credential-xyz."));
+    await expect(client.models.probeOpenAiCompatible({ baseUrl })).rejects.toThrow(
+      /^Could not list models$/,
     );
   });
 
@@ -692,8 +708,11 @@ describe("openai-compatible enabled models", () => {
     const pins = pinStores(options);
     const bot = botRow(options.botModelId ?? options.defaultModel);
     const prisma = {
+      spacePolicy: { findUnique: async () => null },
       ...pins,
-      $queryRaw: vi.fn(async () => []),
+      $queryRaw: vi.fn(async (sql: TemplateStringsArray) =>
+        sql[0]?.includes("FROM bots") ? [{ userId: bot.userId, conversationMode: "shared" }] : [],
+      ),
       bot: {
         findFirst: vi.fn(async () => bot),
         findUnique: vi.fn(async () => bot),
@@ -769,22 +788,20 @@ describe("openai-compatible enabled models", () => {
         ? []
         : [mainRole(actor, compatible, options.defaultModel, options.thinkingLevel)],
     );
-    const handler = new RPCHandler(
-      createRouter({
-        prisma,
-        secrets,
-        events: { notify: vi.fn().mockResolvedValue(undefined) },
-        env: {
-          defaultProvider: "fake",
-          defaultModel: "fake-model",
-          webOrigin: "http://127.0.0.1:5173",
-          screenProxySecret: "fake-test-secret",
-          sandboxProvider: "fake",
-          agentRuntime: "pi",
-          mcpAllowPrivateEndpoint: true,
-        },
-      } as unknown as RouterDeps),
-    );
+    const handler = appHandler({
+      prisma,
+      secrets,
+      events: { notify: vi.fn().mockResolvedValue(undefined) },
+      env: {
+        defaultProvider: "fake",
+        defaultModel: "fake-model",
+        webOrigin: "http://127.0.0.1:5173",
+        screenProxySecret: "fake-test-secret",
+        sandboxProvider: "fake",
+        agentRuntime: "pi",
+        mcpAllowPrivateEndpoint: true,
+      },
+    } as unknown as RouterDeps);
     const call = async (path: string, body: unknown) => {
       const response = await handle(
         handler,

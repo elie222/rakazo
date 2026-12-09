@@ -7,10 +7,6 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { createQueryRoot as createRoot } from "../../lib/query/query-root.test-support";
 import { ComputerHomeVersions } from "./ComputerHomeVersions";
 
-vi.mock("@lingui/react/macro", () => ({
-  useLingui: () => ({ t: (strings: TemplateStringsArray) => strings.join("") }),
-  Trans: ({ children }: { children: ReactNode }) => children,
-}));
 vi.mock("@rakazo/ui-web", () => ({
   Button: (props: ComponentProps<"button">) => <button {...props} />,
   RadioGroup: ({

@@ -11,6 +11,8 @@ export const TH_MESSAGES: Record<string, string> = {
   "Show All": "แสดงทั้งหมด",
   "Quick Ask": "ถามด่วน",
   "Open Rakazo": "เปิด Rakazo",
+  "Recent Bots": "บอทล่าสุด",
+  "{name}, unread": "{name} ยังไม่ได้อ่าน",
   "1 unread chat": "แชทที่ยังไม่ได้อ่าน 1 รายการ",
   "{count} unread chats": "แชทที่ยังไม่ได้อ่าน {count} รายการ",
   "Quit {name}": "ออกจาก {name}",
@@ -69,8 +71,8 @@ export const TH_MESSAGES: Record<string, string> = {
   Allow: "อนุญาต",
   "Bots on {host} can run commands, read and change files, and launch apps with your account’s permissions. You can revoke access in Settings.":
     "บอทบน {host} สามารถรันคำสั่ง อ่านและแก้ไขไฟล์ และเปิดแอปด้วยสิทธิ์ของบัญชีคุณ คุณสามารถยกเลิกการเข้าถึงได้ในการตั้งค่า",
-  "Bots on this local instance can run commands, read and change files, and launch apps with your account’s permissions. You can revoke access from the app menu.":
-    "บอทในอินสแตนซ์ในเครื่องนี้สามารถรันคำสั่ง อ่านและแก้ไขไฟล์ และเปิดแอปด้วยสิทธิ์ของบัญชีคุณ คุณสามารถยกเลิกการเข้าถึงได้จากเมนูแอป",
+  "Bots on this local instance can run commands, read and change files, and launch apps with your account’s permissions. You can turn it off in Settings.":
+    "บอทในอินสแตนซ์ในเครื่องนี้สามารถรันคำสั่ง อ่านและแก้ไขไฟล์ และเปิดแอปด้วยสิทธิ์ของบัญชีคุณ คุณสามารถปิดได้ในการตั้งค่า",
   "Local computer access requires an app-managed local instance.":
     "การเข้าถึงคอมพิวเตอร์ในเครื่องต้องมีอินสแตนซ์ในเครื่องที่แอปจัดการ",
   "Local server is unavailable": "เซิร์ฟเวอร์ในเครื่องไม่พร้อมใช้งาน",

@@ -1,8 +1,16 @@
 import { InfisicalSecretStore } from "@rakazo/adapters";
+import { deferred } from "@rakazo/core/test-async";
+import type { PrismaClient } from "@rakazo/db";
+import { DatabaseOutage } from "@rakazo/db";
 import { logSinkHealth } from "@rakazo/logging";
 import { describe, expect, it, vi } from "vitest";
 import { infisicalFake } from "../../../../packages/adapters/src/secrets/secret-store-fake.js";
-import { DATABASE_CHECK_TIMEOUT_MS, healthRoutes } from "./health.js";
+import {
+  DATABASE_CHECK_TIMEOUT_MS,
+  DATABASE_RECENT_SUCCESS_MS,
+  databaseProbe,
+  healthRoutes,
+} from "./health.js";
 
 const app = healthRoutes(() => ({ runtime: "pi", sandbox: "docker", revision: "abc123" }));
 
@@ -127,5 +135,155 @@ describe("health routes", () => {
   it("hides details from a local caller that arrived through the proxy", async () => {
     const response = await fromPeer("127.0.0.1", { "x-forwarded-for": "203.0.113.7" });
     expect(response.status).toBe(404);
+  });
+
+  it("requires an initial live probe, then skips redundant pool checkouts unless an outage, staleness, or clock rollback intervenes", async () => {
+    let wallClock = 100_000;
+    let monoClock = 1_000;
+    const outage = new DatabaseOutage(
+      () => wallClock,
+      () => monoClock,
+    );
+    const $transaction = vi
+      .fn()
+      .mockRejectedValueOnce(Object.assign(new Error("connection refused"), { code: "08001" }))
+      .mockResolvedValue([0, [{ "?column?": 1 }]]);
+    const prisma = {
+      $transaction,
+      $executeRaw: vi.fn(),
+      $queryRaw: vi.fn(),
+    } as unknown as PrismaClient;
+    const health = healthRoutes(() => ({}), databaseProbe(prisma, outage));
+
+    // Startup SQL diagnostics before the first /ready poll do not skip the initial live probe,
+    // and a rejected probe does not trip the shared outage backoff used by background work.
+    outage.querySucceeded();
+    expect((await health.request("/ready")).status).toBe(503);
+    expect($transaction).toHaveBeenCalledTimes(1);
+    expect(outage.unavailable).toBe(false);
+    expect(outage.ready(30_000, 120_000)).toBe(true);
+
+    // Once the first live probe succeeds, recent scoped SQL skips redundant pool checkouts.
+    expect((await health.request("/ready")).status).toBe(200);
+    expect($transaction).toHaveBeenCalledTimes(2);
+
+    outage.querySucceeded();
+    monoClock += DATABASE_RECENT_SUCCESS_MS - 1;
+    expect((await health.request("/ready")).status).toBe(200);
+    expect($transaction).toHaveBeenCalledTimes(2);
+
+    // A wall-clock rollback does not extend the monotonic freshness window.
+    wallClock -= 60_000;
+    monoClock += 1;
+    expect((await health.request("/ready")).status).toBe(200);
+    expect($transaction).toHaveBeenCalledTimes(3);
+
+    // A late RPC response calling succeeded() after a newer outage does not mask the next probe.
+    outage.querySucceeded();
+    monoClock += 100;
+    outage.failed(Object.assign(new Error("connection refused"), { code: "08001" }), "test");
+    monoClock += 100;
+    outage.succeeded();
+    expect((await health.request("/ready")).status).toBe(200);
+    expect($transaction).toHaveBeenCalledTimes(4);
+  });
+
+  it("uses live query completions to avoid 503 while a probe is queued, unless an outage occurs", async () => {
+    vi.useFakeTimers();
+    try {
+      let monoClock = 1_000;
+      const outage = new DatabaseOutage(
+        () => monoClock,
+        () => monoClock,
+      );
+      const $transaction = vi
+        .fn()
+        .mockResolvedValueOnce([0, [{ "?column?": 1 }]])
+        .mockImplementation(() => new Promise<never>(() => {}));
+      const prisma = {
+        $transaction,
+        $executeRaw: vi.fn(),
+        $queryRaw: vi.fn(),
+      } as unknown as PrismaClient;
+      const health = healthRoutes(() => ({}), databaseProbe(prisma, outage));
+
+      // Establish initial readiness, then let freshness expire so the next poll queues a probe.
+      expect((await health.request("/ready")).status).toBe(200);
+      monoClock += DATABASE_RECENT_SUCCESS_MS;
+
+      const queued = health.request("/ready");
+      await vi.advanceTimersByTimeAsync(0);
+      expect($transaction).toHaveBeenCalledTimes(2);
+
+      // Live application SQL succeeds while the probe is still queued.
+      outage.querySucceeded();
+      expect((await health.request("/ready")).status).toBe(200);
+      await vi.advanceTimersByTimeAsync(DATABASE_CHECK_TIMEOUT_MS);
+      expect((await queued).status).toBe(200);
+
+      // Once an outage is reported, the shortcut is disabled and polls fail at the deadline.
+      monoClock += 100;
+      outage.failed(Object.assign(new Error("connection refused"), { code: "08001" }), "test");
+      const duringOutage = health.request("/ready");
+      await vi.advanceTimersByTimeAsync(DATABASE_CHECK_TIMEOUT_MS);
+      expect((await duringOutage).status).toBe(503);
+      expect($transaction).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps readiness verified when a queued probe rejects on local pool saturation during live traffic, but revokes it on database errors", async () => {
+    vi.useFakeTimers();
+    try {
+      let monoClock = 1_000;
+      const outage = new DatabaseOutage(
+        () => monoClock,
+        () => monoClock,
+      );
+      const firstQueued = deferred<never>();
+      const secondQueued = deferred<never>();
+      const $transaction = vi
+        .fn()
+        .mockResolvedValueOnce([0, [{ "?column?": 1 }]])
+        .mockReturnValueOnce(firstQueued.promise)
+        .mockReturnValueOnce(secondQueued.promise)
+        .mockResolvedValueOnce([0, [{ "?column?": 1 }]]);
+      const prisma = {
+        $transaction,
+        $executeRaw: vi.fn(),
+        $queryRaw: vi.fn(),
+      } as unknown as PrismaClient;
+      const health = healthRoutes(() => ({}), databaseProbe(prisma, outage));
+
+      expect((await health.request("/ready")).status).toBe(200);
+      monoClock += DATABASE_RECENT_SUCCESS_MS;
+
+      // Queue a probe, then finish a live query so the poll tolerates the deadline and the
+      // later pool checkout timeout does not revoke initial verification.
+      const first = health.request("/ready");
+      await vi.advanceTimersByTimeAsync(0);
+      outage.querySucceeded();
+      await vi.advanceTimersByTimeAsync(DATABASE_CHECK_TIMEOUT_MS);
+      expect((await first).status).toBe(200);
+
+      firstQueued.reject(new Error("timeout exceeded when trying to connect"));
+      await vi.advanceTimersByTimeAsync(0);
+      expect((await health.request("/ready")).status).toBe(200);
+      expect($transaction).toHaveBeenCalledTimes(2);
+
+      // A genuine database failure still revokes verification even if a live query succeeded
+      // right before Postgres dropped, forcing the next poll to run a live probe.
+      monoClock += DATABASE_RECENT_SUCCESS_MS;
+      const second = health.request("/ready");
+      await vi.advanceTimersByTimeAsync(0);
+      outage.querySucceeded();
+      secondQueued.reject(Object.assign(new Error("connection refused"), { code: "08001" }));
+      expect((await second).status).toBe(503);
+      expect((await health.request("/ready")).status).toBe(200);
+      expect($transaction).toHaveBeenCalledTimes(4);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

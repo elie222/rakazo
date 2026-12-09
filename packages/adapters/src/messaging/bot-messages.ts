@@ -20,7 +20,10 @@ import type { PrismaClient } from "@rakazo/db";
 import {
   appendEventInTransaction,
   createThreadMessageInTransaction,
+  ensureMemberThread,
+  isPrivateBot,
   isUniqueViolation,
+  privateMemberOfRun,
   readMessageBlocks,
   spaceTakesWork,
   storedMessageBlocks,
@@ -171,6 +174,41 @@ export function unresolvedBotError(
   }`;
 }
 
+/**
+ * The chat a bot's message lands in. A member's private chat reaches only the same member's
+ * private chat with another private bot, so neither side's conversation leaks to the other.
+ */
+async function botMessageRoute(
+  prisma: Pick<PrismaClient, "thread" | "message">,
+  run: { spaceId: string; threadId: string; sourceMessageId?: string | null },
+  target: { id: string; name: string; conversationMode: string; thread: { id: string } | null },
+): Promise<{ error: string } | { threadId: string; memberUserId: string | null }> {
+  const source = await prisma.thread.findUnique({
+    where: { id: run.threadId },
+    select: { memberUserId: true, helperBotId: true },
+  });
+  const member = source
+    ? await privateMemberOfRun(prisma, { sourceMessageId: run.sourceMessageId ?? null }, source)
+    : null;
+  if (isPrivateBot(target) !== (member !== null)) {
+    return {
+      error: member
+        ? `this chat is private, so it can only message bots that keep a private chat with each member, and ${target.name} does not`
+        : `${target.name} keeps a private chat with each member, so only a member's own private chat can message it`,
+    };
+  }
+  if (member) {
+    const threadId = await ensureMemberThread(prisma, {
+      spaceId: run.spaceId,
+      userId: member,
+      botId: target.id,
+    });
+    return { threadId, memberUserId: member };
+  }
+  if (!target.thread) return { error: `${target.name} has no chat to deliver to` };
+  return { threadId: target.thread.id, memberUserId: null };
+}
+
 function quietReplyNonce(runId: string): string {
   return `bot-quiet-reply:${runId}`;
 }
@@ -210,7 +248,7 @@ export async function messageBot(
 
   const candidates = await deps.prisma.bot.findMany({
     where: { spaceId: run.spaceId, archivedAt: null },
-    select: { id: true, name: true, thread: { select: { id: true } } },
+    select: { id: true, name: true, conversationMode: true, thread: { select: { id: true } } },
   });
   const target = resolveBotAddress(candidates, {
     botId: input.bot_id,
@@ -220,8 +258,8 @@ export async function messageBot(
     return { ok: false as const, error: unresolvedBotError(candidates, sender.id) };
   }
   if (target.id === sender.id) return { ok: false as const, error: "a bot cannot message itself" };
-  if (!target.thread)
-    return { ok: false as const, error: `${target.name} has no chat to deliver to` };
+  const route = await botMessageRoute(deps.prisma, run, target);
+  if ("error" in route) return { ok: false as const, error: route.error };
   const returnFrom = options?.returnFrom;
   const returnsToSender =
     returnFrom !== undefined &&
@@ -238,7 +276,7 @@ export async function messageBot(
     };
   }
 
-  const targetThreadId = target.thread.id;
+  const targetThreadId = route.threadId;
 
   // A tool call can be re-executed after a lease expiry, so a delivery has to be
   // replayable: without this the recipient is messaged twice and woken twice.
@@ -326,10 +364,16 @@ export async function messageBot(
             spaceId: run.spaceId,
             archivedAt: null,
           },
-          select: { id: true },
+          select: { id: true, conversationMode: true },
         });
         if (!stillAddressable)
           return { ok: false as const, error: `${target.name} is no longer available` };
+        // The bot can switch between shared and private chats since the route was chosen.
+        if (isPrivateBot(stillAddressable) !== (route.memberUserId !== null))
+          return {
+            ok: false as const,
+            error: `${target.name} changed how it keeps chats; try again`,
+          };
 
         // Echo into the sender's chat in the same transaction so a failed notify
         // cannot leave one side delivered and the other blank.

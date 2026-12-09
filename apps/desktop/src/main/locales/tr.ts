@@ -11,6 +11,8 @@ export const TR_MESSAGES: Record<string, string> = {
   "Show All": "Tümünü Göster",
   "Quick Ask": "Hızlı soru",
   "Open Rakazo": "Rakazo’yu aç",
+  "Recent Bots": "Son Botlar",
+  "{name}, unread": "{name}, okunmadı",
   "1 unread chat": "Okunmamış 1 sohbet",
   "{count} unread chats": "Okunmamış {count} sohbet",
   "Quit {name}": "{name} Uygulamasından Çık",
@@ -73,8 +75,8 @@ export const TR_MESSAGES: Record<string, string> = {
   Allow: "İzin Ver",
   "Bots on {host} can run commands, read and change files, and launch apps with your account’s permissions. You can revoke access in Settings.":
     "{host} üzerindeki botlar hesabınızın izinleriyle komut çalıştırabilir, dosyaları okuyup değiştirebilir ve uygulama açabilir. Erişimi Ayarlar’dan iptal edebilirsiniz.",
-  "Bots on this local instance can run commands, read and change files, and launch apps with your account’s permissions. You can revoke access from the app menu.":
-    "Bu yerel örnekteki botlar hesabınızın izinleriyle komut çalıştırabilir, dosyaları okuyup değiştirebilir ve uygulama açabilir. Erişimi uygulama menüsünden iptal edebilirsiniz.",
+  "Bots on this local instance can run commands, read and change files, and launch apps with your account’s permissions. You can turn it off in Settings.":
+    "Bu yerel örnekteki botlar hesabınızın izinleriyle komut çalıştırabilir, dosyaları okuyup değiştirebilir ve uygulama açabilir. Bunu Ayarlar'dan kapatabilirsiniz.",
   "Local computer access requires an app-managed local instance.":
     "Yerel bilgisayar erişimi, uygulamanın yönettiği bir yerel örnek gerektirir.",
   "Local server is unavailable": "Yerel sunucu kullanılamıyor",

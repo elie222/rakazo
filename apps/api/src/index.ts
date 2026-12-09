@@ -21,11 +21,18 @@ const stopStallWatch = watchEventLoopStalls("api.event_loop_stalled");
 
 try {
   const env = loadEnv();
-  const { app, stop, handleUpgrade } = await createApp({ ...env, logger });
+  const { app, stop, handleUpgrade, handleInboundUpgrade, warmPluginMarketplace } = await createApp(
+    {
+      ...env,
+      logger,
+    },
+  );
+  void bestEffort("warm plugin marketplace", warmPluginMarketplace());
   const server = serve({ fetch: app.fetch, port: env.port, hostname: env.apiHost }, () => {
     logger.info("api listening", { "http.host": env.apiHost, "http.port": env.port });
   });
-  // Desktop apps hold an outbound socket so bots can reach the user's own computer.
+  // Desktop apps hold an outbound socket so bots can reach the user's own computer, and phone
+  // calls stream their audio in.
   if (handleUpgrade) server.on("upgrade", handleUpgrade);
 
   // A stop that hands runs back is killed 30 seconds after the signal; leave time for stop().
@@ -42,6 +49,7 @@ try {
       { fetch: inboundOnly(app.fetch), port, hostname: env.apiHost },
       () => logger.info("inbound listener", { "http.port": port, provider: ingress.describe().id }),
     );
+    if (handleInboundUpgrade) ingressServer.on("upgrade", handleInboundUpgrade);
     drainIngress = trackConnections(ingressServer as Server);
     const upstream = process.env.INGRESS_UPSTREAM_URL?.trim() || `http://127.0.0.1:${port}`;
     void bestEffort("publish inbound routes", ingress.publish(upstream, deadlineSignal(30_000)));

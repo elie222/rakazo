@@ -13,6 +13,7 @@ import {
   assertSandboxWorkspaceContract,
   provisionPrepared,
 } from "../../../computers/sandbox/sandbox-test-support.js";
+import { ComputerBrowserProvider } from "../../../computers/screens/computer-browser.js";
 import { AppleContainerSandboxProvider, localVmFirewall } from "./apple-container-sandbox.js";
 import { fakeCli, removeFakeClis } from "./apple-container-sandbox.test-support.js";
 
@@ -44,6 +45,38 @@ async function collect(events: AsyncIterable<ProcessEvent>) {
 }
 
 describe("AppleContainerSandboxProvider", () => {
+  it("exposes page tools and sends saved login fills to the screen helper on stdin", async () => {
+    const { provider, calls } = fakeCli({ "rakazo-1": { botId: "bot-a" } });
+    const browser = new ComputerBrowserProvider({ sandbox: provider });
+    expect(browser.describe().capabilities.page).toBe(true);
+
+    const password = "fake-vault-password";
+    const actions = [
+      {
+        kind: "fill",
+        ref: "e1",
+        text: password,
+        origin: "https://example.test",
+        field: "password",
+      } as const,
+    ];
+    await expect(browser.act(ref("rakazo-1"), { actions }, context)).resolves.toMatchObject({
+      ok: true,
+      completed: 1,
+    });
+
+    const helper = calls().find(({ argv }) =>
+      argv.some((arg) => arg.includes("/usr/local/bin/rakazo-page-browser act")),
+    );
+    expect(helper?.argv).toContain("--interactive");
+    expect(helper?.argv).not.toContain("--tty");
+    expect(helper?.argv.at(-1)).toContain(
+      "DISPLAY=:20 RAKAZO_CDP_PORT=9241 HOME='/home/rakazo' RAKAZO_BROWSER_ARGS_STDIN=1",
+    );
+    expect(helper?.argv.at(-1)).not.toContain(password);
+    expect(helper?.stdin).toBe(`${JSON.stringify({ command: "act", actions })}\n`);
+  });
+
   it("starts the image command as the image user without privilege escalation", () => {
     const args = new AppleContainerSandboxProvider({ computerImage: "computer:test" }).runArgs(
       "rakazo-1",

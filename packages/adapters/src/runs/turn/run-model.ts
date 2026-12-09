@@ -12,6 +12,7 @@ import {
   OPENAI_COMPATIBLE_PROVIDER_ID,
 } from "@rakazo/contracts";
 import { MISSING_MODEL_RUN_ERROR, savedThinkingLevel } from "@rakazo/core";
+import { readSpacePolicy } from "@rakazo/db";
 import {
   approvedModelCreditOffering,
   modelCreditOfferings,
@@ -76,6 +77,7 @@ import { LOCAL_PROVIDER_ID } from "../../runtime/pi/models/pi-local-provider.js"
 import {
   CHATGPT_OAUTH_PROVIDER,
   isRetiredModelCredentialError,
+  RetiredModelCredentialError,
 } from "../../runtime/pi/models/pi-oauth.js";
 import type { FleetPrepareDeps } from "../../tools/fleet-tools.js";
 import type { ExecutorDeps } from "../executor/executor-deps.js";
@@ -231,6 +233,7 @@ export async function resolveModelKey(...args: Parameters<typeof resolveModelKey
   const keyless =
     provider === LOCAL_PROVIDER_ID ||
     (provider === OPENAI_COMPATIBLE_PROVIDER_ID && Boolean(material.baseUrl)) ||
+    material.cliConnection === true ||
     (provider === "scripted" && deps.runtime?.describe().capabilities.scripted) ||
     (!credential && deployment.provider === provider && deployment.hostCredentials);
   // Match Pi's OpenRouter fallback only when no explicit key overrides it.
@@ -293,7 +296,7 @@ export async function resolveOrganizationModelKey(
   const secret = parseModelSecret(plaintext);
   const redact = secretValuesToRedact(secret);
   registerSecrets?.(redact);
-  if (secret.kind === "oauth")
+  if (secret.kind === "oauth" || secret.kind === "cli")
     throw new UnavailableModelForAuthError("The organization model requires an API key.");
   const authError = validateModelAuthAvailability(provider, modelId, plaintext);
   if (authError) throw new UnavailableModelForAuthError(authError);
@@ -376,12 +379,14 @@ async function resolveModelKeyMaterial(
   registerSecrets?: (values: string[]) => void,
   {
     requireStoredSecret = false,
+    fixedPersonalConnection = false,
     operatorFunded = false,
     adminSettings,
   }: {
     requireStoredSecret?: boolean;
     creditOfferingId?: string;
     connectionId?: string;
+    fixedPersonalConnection?: boolean;
     operatorFunded?: boolean;
     /** The same settings snapshot used to choose the deployment fallback. */
     adminSettings?: SavedDeploymentModel | null;
@@ -415,6 +420,8 @@ async function resolveModelKeyMaterial(
   ) => Promise<boolean | undefined>;
   /** The key is the user's own stored connection, not the deployment's. */
   ownCredential?: true;
+  /** The connection runs through a personal local CLI rather than an API key or OAuth token. */
+  cliConnection?: true;
   billing?: ModelBilling;
   redact: string[];
 }> {
@@ -428,6 +435,8 @@ async function resolveModelKeyMaterial(
         where: { id: credential.secretId, userId, spaceId: null },
       });
       if (!row) {
+        if (fixedPersonalConnection)
+          throw new RetiredModelCredentialError("Connect that model provider again.");
         if (modelCreditOfferings() || (await modelCreditBillingEnabled(deps)))
           throw new ModelConnectionGoneError("Connect that model provider again.");
         if (requireStoredSecret)
@@ -517,6 +526,7 @@ async function resolveModelKeyMaterial(
           : undefined,
         retireOAuth: retire,
         ownCredential: true,
+        ...(resolved.secret.kind === "cli" ? { cliConnection: true as const } : {}),
         billing: modelBilling({ secret: resolved.secret }),
         redact: [...secretValuesToRedact(resolved.secret), resolved.apiKey].filter(
           (value): value is string => Boolean(value),
@@ -729,7 +739,7 @@ export async function resolveRunModel(
   },
 ): Promise<AgentRunRequest["model"]> {
   // The bot's model is shared config; the credential that runs it stays the run user's.
-  const override = scope.botId
+  const saved = scope.botId
     ? await deps.prisma.bot.findFirst({
         where: { id: scope.botId, spaceId: scope.spaceId },
         select: {
@@ -740,6 +750,20 @@ export async function resolveRunModel(
         },
       })
     : null;
+  // A model the Space locks wins here too, so background work reaches the same provider as turns.
+  const locked = (await readSpacePolicy(deps.prisma, scope.spaceId)).model;
+  const override = locked
+    ? {
+        modelProvider: locked.provider,
+        modelId: locked.modelId,
+        modelCredentialId: null,
+        thinkingLevel:
+          !saved?.modelProvider ||
+          (saved.modelProvider === locked.provider && saved.modelId === locked.modelId)
+            ? (saved?.thinkingLevel ?? null)
+            : null,
+      }
+    : saved;
   const hasOverride = Boolean(override?.modelProvider && override.modelId);
   const [overrideCredential, main, settings] = await Promise.all([
     hasOverride
@@ -780,6 +804,9 @@ export async function resolveRunModel(
     id ??= runtimeFallback?.id ?? null;
   }
   if (!provider || !id) throw new Error(MISSING_MODEL_RUN_ERROR);
+  // Under a lock, work the locked model can't run fails rather than reaching another provider.
+  if (locked && (provider !== locked.provider || id !== locked.modelId))
+    throw new Error(MISSING_MODEL_RUN_ERROR);
   // The key is resolved for the provider that won above, not before it is known.
   const resolved = await resolveModelKey(
     deps,
@@ -792,6 +819,7 @@ export async function resolveRunModel(
     {
       adminSettings: settings,
       connectionId: selected.connectionId,
+      fixedPersonalConnection: selected.fixedPersonalConnection,
       creditOfferingId: creditOfferingFromConnectionId(selected.connectionId),
       requireStoredSecret: Boolean(
         selected.connectionId && !creditOfferingFromConnectionId(selected.connectionId),

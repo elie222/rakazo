@@ -40,7 +40,9 @@ export const iconRoles = {
   key: { lucide: "key-round", sf: "key" },
   keyboard: { lucide: "keyboard", sf: "keyboard" },
   labs: { lucide: "flask-conical", sf: "flask", exact: "package" },
+  layoutGrid: { lucide: "layout-grid", sf: "square.grid.2x2" },
   light: { lucide: "sun", sf: "sun.max" },
+  list: { lucide: "list", sf: "list.bullet", exact: "list" },
   lock: { lucide: "lock", sf: "lock", exact: "lock" },
   memory: { lucide: "brain", sf: "brain", exact: "bookmark" },
   message: { lucide: "message-square", sf: "message", exact: "messages" },
@@ -79,5 +81,3 @@ export const iconRoles = {
   vault: { lucide: "key-round", sf: "key" },
   variable: { lucide: "square-terminal", sf: "terminal" },
 } as const satisfies Record<string, { lucide: string; sf?: string; exact?: string }>;
-
-export type IconRole = keyof typeof iconRoles;

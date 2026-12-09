@@ -1,6 +1,9 @@
 // @vitest-environment jsdom
 
-vi.mock("../../api/session", () => ({ currentSessionGeneration: () => 0 }));
+vi.mock("../../api/session", () => ({
+  currentSessionGeneration: () => 0,
+  currentSessionAccountGeneration: () => 0,
+}));
 
 import type { Deferred } from "@rakazo/core/test-async";
 import { deferred } from "@rakazo/core/test-async";

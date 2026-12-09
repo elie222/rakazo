@@ -25,7 +25,7 @@ if (!src) {
 ---
 
 <span class="roster-bot-avatar" role="img" aria-label={name}>
-  <img {src} alt="" width="384" height="384" loading="lazy" decoding="async" aria-hidden="true" />
+  <img {src} alt="" width="192" height="192" loading="lazy" decoding="async" aria-hidden="true" />
 </span>
 
 <style>
@@ -34,15 +34,12 @@ if (!src) {
     width: 88px;
     height: 88px;
     flex: 0 0 auto;
-    overflow: hidden;
-    border-radius: 18px;
-    background: #fff;
   }
 
   .roster-bot-avatar img {
     display: block;
     width: 100%;
     height: 100%;
-    object-fit: cover;
+    object-fit: contain;
   }
 </style>

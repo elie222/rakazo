@@ -560,6 +560,16 @@ describe("device sessions", () => {
     expect(response.status).toBe(204);
     expect(socket.sent).toContainEqual({ type: "revoked", reason: "session-ended" });
   });
+
+  it("reports when the forwarded disconnect reaches a process without the socket", async () => {
+    const { app } = setup();
+    const response = await app.request(USER_DEVICE_DISCONNECT_PATH, {
+      method: "POST",
+      headers: { authorization: `Bearer ${secret}`, "content-type": "application/json" },
+      body: JSON.stringify({ deviceId: "device-9" }),
+    });
+    expect(response.status).toBe(409);
+  });
 });
 
 describe("internal forwarding endpoint", () => {

@@ -518,7 +518,7 @@ export async function resolveRoutineEvents(
   }
   if (on.chat) {
     const identity = await deps.prisma.messagingIdentity.findUnique({
-      where: { botId: bot.id },
+      where: { botId_userId: { botId: bot.id, userId } },
       select: { provider: true },
     });
     if (!identity) {

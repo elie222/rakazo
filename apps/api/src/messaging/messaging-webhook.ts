@@ -21,3 +21,12 @@ export function mountMessagingWebhookRoutes(app: Hono, deps: { messaging: Messag
     return response;
   });
 }
+
+/** Slack's registered redirect; the signed-in app finishes it so only the installer can. */
+export function mountSlackInstallCallback(app: Hono, webOrigin: string) {
+  app.get("/api/v1/messaging/install/slack/callback", (c) => {
+    const target = new URL("/messaging/slack/callback", webOrigin);
+    target.search = new URL(c.req.url).search;
+    return c.redirect(target.toString());
+  });
+}

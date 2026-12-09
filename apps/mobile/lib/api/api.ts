@@ -9,6 +9,7 @@ import {
   ensureAiDataConsent,
   isServerUnreachable,
   isUnreachableStatus,
+  MAX_RPC_RESPONSE_BYTES,
   parseRetryAfter,
   readBoundedJsonResponse,
   withAbort,
@@ -29,7 +30,7 @@ import { clearUnsentSends } from "../thread/send/thread-feedback";
 import type { EndpointResult } from "./endpoint";
 import { defaultApiBase, normalizeApiBase } from "./endpoint";
 import { fetchServer } from "./server-headers";
-import { forgetServerSession } from "./server-sessions";
+import { forgetServerSession, noteSessionAccount } from "./server-sessions";
 import {
   clearSessionToken,
   currentSessionGeneration,
@@ -45,7 +46,6 @@ export const SPACE_KEY = "rakazo.space_id";
 export const SPACE_ROLLBACK_KEY = "rakazo.space_rollback";
 const RPC_TIMEOUT_MS = 8_000;
 export const MAX_MOBILE_AUTH_RESPONSE_BYTES = 256 * 1024;
-export const MAX_MOBILE_RPC_RESPONSE_BYTES = 16 * 1024 * 1024;
 /** Inbox bootstrap reads safe to replay without a Space header during auth recovery. */
 const SPACE_AUTH_RECOVERY_SAFE_PROCS = new Set(["spaces/list", "me"]);
 let cachedApiBase: string | undefined;
@@ -794,7 +794,7 @@ async function request(
     }
     const parsed: { json?: unknown } = await readBoundedJsonResponse<{ json?: unknown }>(
       res,
-      MAX_MOBILE_RPC_RESPONSE_BYTES,
+      MAX_RPC_RESPONSE_BYTES,
       controller.signal,
     ).catch((error: unknown) => {
       // A proxy, or a server without this procedure, can fail with a body that is not JSON.
@@ -900,12 +900,13 @@ async function request(
         { data: error?.data },
       );
     }
-    const verifiedUser = parsed.json as { userId?: unknown; spaceId?: unknown } | null;
+    const verifiedUser = parsed.json as Record<string, unknown> | null;
     if (
       proc === "me" &&
       typeof verifiedUser?.userId === "string" &&
       typeof verifiedUser.spaceId === "string"
     ) {
+      noteSessionAccount(requestSessionGeneration, requestApiBase, verifiedUser);
       await saveVerifiedScope(requestSessionGeneration, {
         apiBase: requestApiBase,
         userId: verifiedUser.userId,

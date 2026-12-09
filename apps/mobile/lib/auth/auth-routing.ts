@@ -1,6 +1,5 @@
+import type { AuthMode } from "@rakazo/core";
 import { router } from "expo-router";
-
-export type AuthMode = "in" | "up" | "forgot";
 
 export const explicitSignInRoute = {
   pathname: "/sign-in",

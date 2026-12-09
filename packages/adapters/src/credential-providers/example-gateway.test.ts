@@ -12,6 +12,7 @@ import {
   CredentialProviderError,
   callCredentialProvider,
   providerPairingString,
+  sealSaveLogin,
 } from "./external-credentials.js";
 import { parseProviderCatalog } from "./external-login-use.js";
 
@@ -58,6 +59,7 @@ beforeAll(async () => {
     "serve",
     "--port",
     "0",
+    "--saves",
     ...files,
   ]);
   let output = "";
@@ -84,7 +86,10 @@ describe("example credential provider gateway", () => {
       payload: { kind: "catalog", itemId: "", origin: "" },
     });
     expect(opened).not.toContain("SuperSecretPassword!");
-    expect(parseProviderCatalog(opened).map(({ id, urls, code }) => ({ id, urls, code }))).toEqual([
+    expect(parseProviderCatalog(opened).saves).toBe(true);
+    expect(
+      parseProviderCatalog(opened).items.map(({ id, urls, code }) => ({ id, urls, code })),
+    ).toEqual([
       { id: "practice-login", urls: ["https://the-internet.herokuapp.com"], code: undefined },
       { id: "practice-2fa", urls: ["https://authenticationtest.com"], code: true },
       { id: "example-mail", urls: ["https://mail.example.test"], code: undefined },
@@ -110,7 +115,7 @@ describe("example credential provider gateway", () => {
         path: "/v1/catalog",
         payload: { kind: "catalog", itemId: "", origin: "" },
       });
-      const listed = parseProviderCatalog(opened).map((item) => item.id);
+      const listed = parseProviderCatalog(opened).items.map((item) => item.id);
       expect(listed.length).toBeGreaterThan(100);
       expect(listed).toEqual(ids.slice(0, listed.length));
     } finally {
@@ -144,6 +149,42 @@ describe("example credential provider gateway", () => {
     await expect(
       ask("/v1/fill", "practice-login", "https://mail.example.test", "some-other-bot"),
     ).rejects.toEqual(new CredentialProviderError("refused"));
+  });
+
+  it("saves a bot's new login and fills it for that bot on that site only", async () => {
+    const origin = "https://signup.example.test";
+    const fields = [
+      { label: "Username", value: "new-user", hidden: false },
+      { label: "Password", value: "generated-secret", hidden: true },
+    ];
+    try {
+      const opened = await callCredentialProvider(pairing, {
+        method: "POST",
+        path: "/v1/save",
+        body: (nonce) =>
+          JSON.stringify({
+            botId: "bot_1",
+            login: sealSaveLogin(
+              pairing.key,
+              { connectionId: pairing.connectionId, origin, requestId: "save_1", nonce },
+              JSON.stringify({ fields, title: "Signup" }),
+            ),
+            origin,
+            requestId: "save_1",
+            runId: "run_1",
+            userId: pairing.userId,
+          }),
+        payload: { kind: "save", itemId: "", origin },
+      });
+      const { itemId, requestId } = JSON.parse(opened ?? "");
+      expect(requestId).toBe("save_1");
+      await expect(ask("/v1/fill", itemId, origin)).resolves.toMatchObject({ fields });
+      await expect(ask("/v1/fill", itemId, origin, "bot_2")).rejects.toEqual(
+        new CredentialProviderError("refused"),
+      );
+    } finally {
+      copyFileSync(path.join(example, "logins.example.json"), logins);
+    }
   });
 
   it("refuses everything while a rule names its bots in another shape", async () => {

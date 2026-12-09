@@ -12,6 +12,8 @@ export const ES_MESSAGES: Record<string, string> = {
   "Show All": "Mostrar todo",
   "Quick Ask": "Pregunta rápida",
   "Open Rakazo": "Abrir Rakazo",
+  "Recent Bots": "Bots recientes",
+  "{name}, unread": "{name}, sin leer",
   "1 unread chat": "1 chat sin leer",
   "{count} unread chats": "{count} chats sin leer",
   "Quit {name}": "Salir de {name}",
@@ -79,8 +81,8 @@ export const ES_MESSAGES: Record<string, string> = {
   Allow: "Permitir",
   "Bots on {host} can run commands, read and change files, and launch apps with your account’s permissions. You can revoke access in Settings.":
     "Los bots de {host} pueden ejecutar comandos, leer y cambiar archivos y abrir apps con los permisos de tu cuenta. Puedes revocar el acceso en Configuración.",
-  "Bots on this local instance can run commands, read and change files, and launch apps with your account’s permissions. You can revoke access from the app menu.":
-    "Los bots de esta instancia local pueden ejecutar comandos, leer y cambiar archivos y abrir apps con los permisos de tu cuenta. Puedes revocar el acceso desde el menú de la app.",
+  "Bots on this local instance can run commands, read and change files, and launch apps with your account’s permissions. You can turn it off in Settings.":
+    "Los bots de esta instancia local pueden ejecutar comandos, leer y cambiar archivos y abrir apps con los permisos de tu cuenta. Puedes desactivarlo en Configuración.",
   "Local computer access requires an app-managed local instance.":
     "El acceso a la computadora local requiere una instancia local administrada por la app.",
   "Local server is unavailable": "El servidor local no está disponible",

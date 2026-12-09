@@ -17,6 +17,10 @@ import {
   modelCredentialProviderFilter,
   organizationForMember,
 } from "@rakazo/db";
+import {
+  assertPersonalCliAvailable,
+  connectablePersonalCli,
+} from "../cli-models/personal-cli-connections.js";
 import { approvedModelCreditOffering, modelCreditOfferings } from "../model-credits/offerings.js";
 import { availableModelCreditOfferings } from "../model-credits/routing.js";
 import type { ModelCredentialAuthKind } from "../runtime/pi/models/pi-catalog-availability.js";
@@ -400,6 +404,14 @@ export function validateModelAuthAvailability(
   credentialPlaintext?: string,
 ): string | undefined {
   if (!credentialPlaintext) return undefined;
+  const parsed = parseModelSecret(credentialPlaintext);
+  if (parsed.kind === "cli") {
+    const requested = usableModelId(modelId);
+    if (!requested || !(parsed.enabledModelIds ?? []).includes(requested)) {
+      return "Choose a model offered by this local CLI connection.";
+    }
+    return undefined;
+  }
   const authKind = modelCredentialAuthKindFromPlaintext(credentialPlaintext);
   const catalogEntry = listPiCatalog().find(
     (item) => item.provider === canonicalPiProviderId(provider) && item.id === modelId,
@@ -526,7 +538,11 @@ export function withLiveModelSettings(
     const secretId =
       auth.secretIdByModel[entry.provider]?.[entry.id] ?? auth.secretIdByProvider[entry.provider];
     const settings = secretId ? auth.modelSettingsBySecretId?.[secretId]?.[entry.id] : undefined;
-    const described = liveCatalogEntry(entry.provider, entry.id, settings);
+    const described = liveCatalogEntry(entry.provider, entry.id, {
+      ...settings,
+      images: settings?.images ?? entry.images,
+      reasoning: settings?.reasoning ?? entry.reasoning,
+    });
     return described
       ? {
           ...entry,
@@ -797,7 +813,11 @@ export type BotModelChangeDeps = {
     provider: string,
   ) => void;
   /** The space's default model, used for the thinking-level check when the bot has none. */
-  defaultModel: () => Promise<{ provider: string | null; model: string | null }>;
+  defaultModel: () => Promise<{
+    provider: string | null;
+    model: string | null;
+    credentialId?: string | null;
+  }>;
 };
 
 export type BotModelChangeResult =
@@ -875,7 +895,19 @@ export async function validateBotModelChange(
         model,
         deps.codexCatalog,
       ));
-    if (provider === OPENAI_COMPATIBLE_PROVIDER_ID) {
+    const isPersonalCli = connectablePersonalCli(provider) !== undefined;
+    if (isPersonalCli) {
+      try {
+        await assertPersonalCliAvailable(provider, {
+          prisma: deps.prisma,
+          billingEnabled: Boolean(deps.hostedProvider),
+        });
+      } catch (error) {
+        if (error instanceof ConnectionSetupError) return { ok: false, error: error.message };
+        throw error;
+      }
+    }
+    if (provider === OPENAI_COMPATIBLE_PROVIDER_ID || isPersonalCli) {
       const error = await validateConnectedModelChoice(
         deps.prisma,
         deps.secretStore,
@@ -910,11 +942,16 @@ export async function validateBotModelChange(
     const effectiveProvider = provider ?? defaults?.provider;
     const effectiveModelId = model ?? defaults?.model;
     if (effectiveProvider && effectiveModelId) {
+      const resolution =
+        defaults || changing
+          ? { credentialId: defaults ? defaults.credentialId : credentialId }
+          : { preferredCredentialId: credentialId };
       const { allowed } = await prepareAllowedThinkingLevels(
         deps,
         scope,
         effectiveProvider,
         effectiveModelId,
+        resolution,
       );
       if (allowed && !allowed.includes(thinkingLevel)) {
         return { ok: false, error: `Thinking level must be one of: ${allowed.join(", ")}` };
@@ -1059,7 +1096,8 @@ async function validateSelectedModelChoice(
   // Compatible catalog entries are placeholders, not evidence that this
   // connection enables that id. Only legacy connections keep that exception.
   if (provider !== OPENAI_COMPATIBLE_PROVIDER_ID) {
-    return isCatalogModelChoice(provider, modelId) ||
+    if (
+      isCatalogModelChoice(provider, modelId) ||
       (await credentialLiveListsModel(
         prisma,
         secretStore,
@@ -1070,8 +1108,27 @@ async function validateSelectedModelChoice(
         resolution.codexCatalog,
         resolution.reads,
       ))
-      ? undefined
-      : UNKNOWN_PROVIDER_MODEL;
+    ) {
+      return undefined;
+    }
+    const secret = await loadModelSecret(
+      prisma,
+      secretStore,
+      actor.userId,
+      credential.secretId,
+      resolution.reads,
+    );
+    if (secret?.kind === "cli") {
+      const enabled = [
+        ...new Set(
+          [credential.defaultModel, ...(secret.enabledModelIds ?? [])]
+            .map((id) => usableModelId(id))
+            .filter((id): id is string => id !== null),
+        ),
+      ];
+      return enabled.includes(modelId.trim()) ? undefined : UNKNOWN_PROVIDER_MODEL;
+    }
+    return UNKNOWN_PROVIDER_MODEL;
   }
   const savedChoice = await prisma.userModelPreference.findFirst({
     where: {
@@ -1169,8 +1226,13 @@ export function pinnedModelCredentialError(
 ): string | undefined {
   if (!choice.modelProvider || !usableModelId(choice.modelId)) return undefined;
   if (!credential) return PINNED_PROVIDER_NOT_CONNECTED;
-  // The enabled list lives in the secret, so the run path checks openai-compatible ids.
-  if (choice.modelProvider === OPENAI_COMPATIBLE_PROVIDER_ID) return undefined;
+  // The enabled list lives in the secret, so the run path checks openai-compatible and CLI ids.
+  if (
+    choice.modelProvider === OPENAI_COMPATIBLE_PROVIDER_ID ||
+    connectablePersonalCli(choice.modelProvider)
+  ) {
+    return undefined;
+  }
   const modelId = usableModelId(choice.modelId);
   if (
     modelId &&

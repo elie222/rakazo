@@ -524,7 +524,11 @@ export function useComputerControls({
               }).catch(() => undefined);
           }}
         >
-          <Trans>Retry screen</Trans>
+          {computer?.state === "running" ? (
+            <Trans>Reconnect</Trans>
+          ) : (
+            <Trans>Restart computer</Trans>
+          )}
         </Button>
       )}
       {computerBot &&

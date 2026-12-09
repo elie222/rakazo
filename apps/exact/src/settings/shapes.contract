@@ -77,6 +77,10 @@ shape Security
   loaded: bool
   password: bool
   deleteWith: string
+  deleteSignIn: bool
+  ssoLinkName: string
+  providerLinksAvailable: bool
+  excludedLinkProviders: string[]
 
 shape Passkey
   id: string
@@ -101,7 +105,7 @@ shape AccountKeys
   nameLimit: number
   items: AccountKey[]
 
-shape KeyConfirmation
+shape AccountConfirmation
   accountId: string
   password: bool
   emailCode: bool
@@ -109,7 +113,12 @@ shape KeyConfirmation
 
 shape KeyCreation
   key: string
-  confirm: KeyConfirmation
+  confirm: AccountConfirmation
+  error: string
+
+shape AccountExport
+  url: string
+  confirm: AccountConfirmation
   error: string
 
 shape ApiKeysPage

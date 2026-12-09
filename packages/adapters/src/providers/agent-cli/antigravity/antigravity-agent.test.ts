@@ -1,6 +1,6 @@
 import { chmodSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { hostCredentialSource, resolveDeploymentModel } from "../../../models/deployment-model.js";
 import { antigravityAgent } from "./antigravity-agent.js";
@@ -37,6 +37,17 @@ describe("antigravityAgent", () => {
     });
   });
 
+  it("recognizes a call to Rakazo's tools with or without the CLI's mcp_ prefix", () => {
+    const reported = (title: string) =>
+      antigravityAgent.reportedToolName?.({ sessionUpdate: "tool_call", title });
+    const askUser = antigravityAgent.toolCallName("rakazo", "ask_user");
+
+    expect(reported("mcp_rakazo_ask_user")).toBe(askUser);
+    expect(reported("rakazo_ask_user")).toBe(askUser);
+    // The CLI's own tools keep their names, so the runtime still refuses them.
+    expect(reported("run_command")).toBe("run_command");
+  });
+
   it("starts the CLI with a separate profile and HTTP MCP support", async () => {
     const operatorHome = useTestHome();
     const env = { PATH: "/usr/bin", HOME: operatorHome };
@@ -48,9 +59,10 @@ describe("antigravityAgent", () => {
       env,
     });
     const profile = join(operatorHome, ".rakazo-antigravity");
+    const cliBinDir = join(operatorHome, ".antigravity", "antigravity", "bin");
     expect(launch).toEqual({
       args: ["acp", "--gemini-dir", profile, "--process-per-session"],
-      env,
+      env: { PATH: `/usr/bin${delimiter}${cliBinDir}`, HOME: operatorHome },
     });
     expect(readdirSync(profile)).toEqual([]);
   });

@@ -2,7 +2,7 @@ import type { PrismaClient } from "../database/client.js";
 import { Prisma } from "../database/client.js";
 import { runAsSystem } from "../database/row-security.js";
 
-export type RoutineRunHealth = {
+type RoutineRunHealth = {
   /** Null for the runs of routines since deleted, kept together under no name. */
   routineId: string | null;
   name: string | null;

@@ -22,7 +22,12 @@ function errorCode(error: unknown): unknown {
 
 /** One memory note: a bot's when opened with its id, otherwise one shared by the space's bots. */
 export default function MemoryNoteScreen() {
-  const params = useLocalSearchParams<{ id: string; botId?: string }>();
+  const params = useLocalSearchParams<{
+    id: string;
+    botId?: string;
+    scope?: string;
+    readOnly?: string;
+  }>();
   const router = useRouter();
   const sideInsets = useSideInsets();
   const styles = useThemedStyles(createStyles);
@@ -32,11 +37,13 @@ export default function MemoryNoteScreen() {
   const [gone, setGone] = useState(false);
   const [closing, setClosing] = useState(false);
   const [discarding, setDiscarding] = useState(false);
-  const { id, botId } = params;
+  const { id, botId, scope, readOnly } = params;
+  const queryScope = botId ? (scope === "member" ? "member" : "bot") : "user";
+  const locked = readOnly === "1";
 
-  // There is no single-note read, so find the note in its bot's or the space's list.
+  // There is no single-note read, so find the note in its bot's, member's or the space's list.
   const botList = formRead(
-    rpcQuery("memory/list", botId ? { botId, scope: "bot" } : { scope: "user" }),
+    rpcQuery("memory/list", botId ? { botId, scope: queryScope } : { scope: "user" }),
   );
   // Each note reads the list afresh: another note's read is not this one as it is now.
   const listRead = {
@@ -51,7 +58,7 @@ export default function MemoryNoteScreen() {
 
   // A different note in the same screen starts from its own content, never the previous one's.
   const [shown, setShown] = useState<string | null>(null);
-  const key = `${botId ?? ""}:${id}`;
+  const key = `${botId ?? ""}:${queryScope}:${id}`;
   if (shown !== null && shown !== key) {
     setShown(null);
     setNote(null);
@@ -121,7 +128,7 @@ export default function MemoryNoteScreen() {
   const dirty = Boolean(note) && draft !== note?.content;
   // A note deleted elsewhere keeps its draft on screen, read-only, with nothing left to save,
   // and leaving still asks before the draft is lost.
-  const writable = state === "ready" && !busy && !closing;
+  const writable = state === "ready" && !busy && !closing && !locked;
   usePreventRemove(dirty && !closing && !discarding, ({ repeat }) => {
     // A save in flight decides the outcome; discarding now could not stop it.
     if (busy) return;
@@ -181,7 +188,7 @@ export default function MemoryNoteScreen() {
   useScreenHeader({
     title: note?.path ?? "",
     action:
-      !note || state === "gone"
+      !note || state === "gone" || locked
         ? null
         : { label: t`Save`, disabled: !(dirty && writable), onPress: () => save() },
   });
@@ -224,7 +231,7 @@ export default function MemoryNoteScreen() {
             prominence="secondary"
           />
         ) : null}
-        {note && state !== "gone" && isDeletableMemoryDocument(note.path) ? (
+        {note && state !== "gone" && !locked && isDeletableMemoryDocument(note.path) ? (
           <NativeActionButton
             disabled={busy || closing}
             fill={false}

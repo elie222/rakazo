@@ -111,7 +111,7 @@ function routineViews(
   };
 }
 
-export function usageView(
+function usageView(
   days: number,
   botId: string,
   usage: UsageBreakdown,

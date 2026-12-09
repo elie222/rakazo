@@ -23,6 +23,8 @@ export const AGENT_IMPORT_ARCHIVE_LIMITS = {
   inflatedBytes: 512 * 1024 * 1024,
   /** Inflated size per compressed byte above which data is treated as a bomb. */
   ratio: 200,
+  /** Smallest inflated size the ratio is checked at. */
+  ratioCheckedBytes: 1024 * 1024,
 } as const;
 
 export type AgentImportArchiveLimits = Record<keyof typeof AGENT_IMPORT_ARCHIVE_LIMITS, number>;
@@ -42,24 +44,27 @@ const tooLarge = () => new AgentImportArchiveError("too_large");
 type Entry = { path: string; size?: number; data?: Uint8Array };
 
 /**
- * Paths are mapped under `.openclaw/` or `.hermes/` when the layout is known. Files outside
- * what an import reads were never kept, so reading them fails.
+ * Paths are mapped under `.openclaw/` or `.hermes/` when the layout is known, unless `findHome`
+ * is off. Files outside what an import reads were never kept, so reading them fails. A text is
+ * kept for a second read unless `keepTexts` is off.
  */
 export function openAgentImportArchive(
   data: Uint8Array,
   limits: AgentImportArchiveLimits = AGENT_IMPORT_ARCHIVE_LIMITS,
+  { findHome = true, keepTexts = true, keepUnsupported = false } = {},
 ): {
   paths: string[];
   read: (path: string) => string;
+  readBytes: (path: string) => Uint8Array;
   size: (path: string) => number | undefined;
 } {
   if (data.length > limits.archiveBytes) throw tooLarge();
   const isZip = data[0] === 0x50 && data[1] === 0x4b;
   const isGzip = data[0] === 0x1f && data[1] === 0x8b;
   if (!isZip && !isGzip) throw unreadable();
-  const zip = isZip ? zipEntries(data, limits) : null;
+  const zip = isZip ? zipEntries(data, limits, keepUnsupported) : null;
   const entries = zip ? zip.entries : tarEntries(data, limits);
-  const layout = archiveLayout(entries);
+  const layout = findHome ? archiveLayout(entries) : (path: string) => path;
   const paths: string[] = [];
   const byVirtual = new Map<string, Entry>();
   for (const entry of entries) {
@@ -74,22 +79,51 @@ export function openAgentImportArchive(
   const decoder = new TextDecoder("utf-8", { fatal: false });
   // Counted once: toggling API keys rereads the same choice.
   const texts = new Map<string, string>();
+  const bytesCache = new Map<string, Uint8Array>();
+  const readBytes = (path: string): Uint8Array => {
+    const cached = bytesCache.get(path);
+    if (cached !== undefined) return cached;
+    const entry = byVirtual.get(path);
+    if (!entry) throw tooLarge();
+    if (entry.size !== undefined && read + entry.size > limits.readBytes) throw tooLarge();
+    const bytes = entry.data ?? zip?.read(entry.path);
+    if (!bytes) throw tooLarge();
+    read += bytes.length;
+    if (read > limits.readBytes) throw tooLarge();
+    if (keepTexts) bytesCache.set(path, bytes);
+    return bytes;
+  };
   return {
     paths,
     size: (path) => byVirtual.get(path)?.size,
+    readBytes,
     read: (path) => {
       const cached = texts.get(path);
       if (cached !== undefined) return cached;
-      const entry = byVirtual.get(path);
-      const bytes = entry && (entry.data ?? zip?.read(entry.path));
-      if (!bytes) throw tooLarge();
-      read += bytes.length;
-      if (read > limits.readBytes) throw tooLarge();
-      const text = decoder.decode(bytes);
-      texts.set(path, text);
+      const text = decoder.decode(readBytes(path));
+      if (keepTexts) texts.set(path, text);
       return text;
     },
   };
+}
+
+/**
+ * The JSON files of a .zip of exports, each at its own path: no agent's home is looked for, so
+ * another app's file inside never hides them. Each is read once, so none is kept.
+ */
+export function openExportArchive(data: Uint8Array, limits: AgentImportArchiveLimits) {
+  const archive = openAgentImportArchive(data, limits, {
+    findHome: false,
+    keepTexts: false,
+    keepUnsupported: true,
+  });
+  const paths = archive.paths.filter((path) => {
+    const name = path.split("/").at(-1) ?? "";
+    return (
+      name.toLowerCase().endsWith(".json") && !name.startsWith(".") && !path.includes("__MACOSX/")
+    );
+  });
+  return { ...archive, paths };
 }
 
 /**
@@ -141,11 +175,14 @@ function mayBeRead(path: string): boolean {
 
 const NESTED_ARCHIVE = /\.(?:zip|tar|tgz|gz|bz2|xz|7z|rar)$/i;
 
-function zipEntries(data: Uint8Array, limits: AgentImportArchiveLimits) {
+function zipEntries(data: Uint8Array, limits: AgentImportArchiveLimits, keepUnsupported = false) {
   const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
   let end = -1;
   for (let at = data.length - 22; at >= Math.max(0, data.length - 22 - 0xffff); at -= 1) {
-    if (view.getUint32(at, true) === 0x06054b50) {
+    if (
+      view.getUint32(at, true) === 0x06054b50 &&
+      at + 22 + view.getUint16(at + 20, true) === data.length
+    ) {
       end = at;
       break;
     }
@@ -159,14 +196,20 @@ function zipEntries(data: Uint8Array, limits: AgentImportArchiveLimits) {
   if (count > limits.entries) throw tooLarge();
   if (offset + size > end) throw unreadable();
   const directoryEnd = offset + size;
-  type ZipEntry = Entry & {
-    method: number;
-    compressed: number;
-    size: number;
-    local: number;
-    crc: number;
-    rawName: Uint8Array;
-  };
+  type ZipEntry =
+    | (Entry & {
+        unreadable?: false;
+        method: number;
+        compressed: number;
+        size: number;
+        local: number;
+        crc: number;
+        rawName: Uint8Array;
+      })
+    | {
+        path: string;
+        unreadable: true;
+      };
   const entries: ZipEntry[] = [];
   let at = offset;
   const decoder = new TextDecoder();
@@ -190,19 +233,27 @@ function zipEntries(data: Uint8Array, limits: AgentImportArchiveLimits) {
     at = next;
     const path = safeArchivePath(name);
     const type = (external >>> 16) & 0o170000;
-    // Directories, links, devices, encrypted entries and archives inside are never read.
-    if (!path || (type !== 0 && type !== 0o100000) || flags & 1 || NESTED_ARCHIVE.test(path)) {
+    // Directories, links, devices and archives inside are never read.
+    if (!path || (type !== 0 && type !== 0o100000) || NESTED_ARCHIVE.test(path)) {
       continue;
     }
-    if (method !== 0 && method !== 8) continue;
+    // Encrypted entries and unsupported methods stay skipped for backup imports, or stay listed
+    // as unreadable so an export archive can refuse named bot exports.
+    if (flags & 1 || (method !== 0 && method !== 8)) {
+      if (keepUnsupported) entries.push({ path, unreadable: true });
+      continue;
+    }
     entries.push({ path, method, compressed, size: uncompressed, local, crc, rawName });
   }
   if (at !== directoryEnd) throw unreadable();
+  const byPath = new Map(entries.map((entry) => [entry.path, entry]));
   const read = (path: string): Uint8Array | undefined => {
-    const entry = entries.find((candidate) => candidate.path === path);
+    const entry = byPath.get(path);
     if (!entry) return undefined;
+    if (entry.unreadable) throw unreadable();
     if (entry.size > limits.fileBytes) return undefined;
-    if (entry.size > 1024 * 1024 && entry.size > entry.compressed * limits.ratio) throw tooLarge();
+    if (entry.size > limits.ratioCheckedBytes && entry.size > entry.compressed * limits.ratio)
+      throw tooLarge();
     if (view.getUint32(entry.local, true) !== 0x04034b50) throw unreadable();
     // The local header must agree with the central directory on name and method.
     const nameLength = view.getUint16(entry.local + 26, true);
@@ -271,7 +322,8 @@ function tarEntries(data: Uint8Array, limits: AgentImportArchiveLimits): Entry[]
   const gunzip = new Gunzip((chunk) => {
     inflated += chunk.length;
     if (inflated > limits.inflatedBytes) throw tooLarge();
-    if (inflated > 1024 * 1024 && inflated > data.length * limits.ratio) throw tooLarge();
+    if (inflated > limits.ratioCheckedBytes && inflated > data.length * limits.ratio)
+      throw tooLarge();
     tar.push(chunk);
   });
   try {
