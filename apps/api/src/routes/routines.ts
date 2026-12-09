@@ -1,7 +1,7 @@
 import { ORPCError } from "@orpc/server";
 import { routineJobKey, routineWakeupJob } from "@rakazo/adapter-kit";
 import {
-  botEventRoutines,
+  botsWithEventRoutines,
   eventFiltersAfterUpdate,
   firstWatchCheck,
   hasRoutineEvents,
@@ -19,8 +19,10 @@ import {
   routineEndError,
   routineEnded,
   routineEndInZone,
+  routineNoticeTarget,
   runBeforeEnd,
   stableStringify,
+  validateMcpRoutineEvent,
   validateRoutineWatch,
   wakeRun,
 } from "@rakazo/adapters";
@@ -39,7 +41,14 @@ import {
   isOneShotRoutineCrons,
 } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
-import { IsolationError, isRecordNotFound, Prisma } from "@rakazo/db";
+import {
+  IsolationError,
+  isPrivateBot,
+  isRecordNotFound,
+  memberVisibleWhere,
+  Prisma,
+  routineActorVisibleWhere,
+} from "@rakazo/db";
 import { assertRoutineModel } from "../bots/model-pins.js";
 import { assertEmailTrigger } from "../email/bot-email-address.js";
 import { listRoutineRuns } from "../routines/routine-runs.js";
@@ -93,10 +102,7 @@ export function routinesRoutes(ctx: RouterContext) {
     bot: { id: string; computer?: { scope: string } | null },
   ) {
     if (watch.kind !== "mcp") return assertRoutineWatch(watch, actor, bot);
-    const { mcpEvents } = deps;
-    const event = watch.mcpEvent;
-    if (!event || !mcpEvents) throw new ClientError("BAD_REQUEST", "MCP events are unavailable.");
-    return readMcpEvents(() => mcpEvents.validate({ ...actor, botId: bot.id }, event));
+    return readMcpEvents(() => validateMcpRoutineEvent(deps, { ...actor, botId: bot.id }, watch));
   }
 
   /**
@@ -121,9 +127,7 @@ export function routinesRoutes(ctx: RouterContext) {
       throw new ClientError("BAD_REQUEST", "This routine can't use your computer.");
     }
     const [otherEventRoutines, thread, skills] = await Promise.all([
-      deps.prisma.routine.count({
-        where: { ...botEventRoutines([routine.botId]), id: { not: routine.id } },
-      }),
+      botsWithEventRoutines(deps.prisma, [routine.botId], routine.id),
       routine.threadId
         ? deps.prisma.thread.findUnique({
             where: { id: routine.threadId },
@@ -140,7 +144,7 @@ export function routinesRoutes(ctx: RouterContext) {
       inChat: routine.inChat,
       watch: routine.watch,
       groupThread: Boolean(thread?.groupId),
-      botEventRoutines: routine.eventTriggered || otherEventRoutines > 0,
+      botEventRoutines: routine.eventTriggered || otherEventRoutines.size > 0,
       current: fingerprint,
     });
     if (refused === "event_routines") {
@@ -184,7 +188,11 @@ export function routinesRoutes(ctx: RouterContext) {
           select: { id: true, userId: true },
         });
         const rows = await deps.prisma.routine.findMany({
-          where: { botId: { in: bots.map((bot) => bot.id) }, spaceId: actor.spaceId },
+          where: {
+            botId: { in: bots.map((bot) => bot.id) },
+            spaceId: actor.spaceId,
+            AND: [routineActorVisibleWhere(actor.userId)],
+          },
         });
         const botOwners = new Map(bots.map((bot) => [bot.id, bot.userId]));
         const views = await routineViews(deps, actor, rows, botOwners);
@@ -212,6 +220,7 @@ export function routinesRoutes(ctx: RouterContext) {
             botId: bot.id,
             routineId: { in: routines.map(({ id }) => id) },
             status: { in: [...ACTIVE_RUN_STATUSES] },
+            thread: memberVisibleWhere(actor.userId),
           },
           orderBy: [{ createdAt: "desc" }, { id: "desc" }],
           distinct: ["routineId"],
@@ -229,6 +238,8 @@ export function routinesRoutes(ctx: RouterContext) {
             routineId: input.routineId,
             botId: input.botId,
             spaceId: actor.spaceId,
+            routine: routineActorVisibleWhere(actor.userId),
+            thread: memberVisibleWhere(actor.userId),
           },
           select: { threadId: true },
         });
@@ -260,7 +271,12 @@ export function routinesRoutes(ctx: RouterContext) {
           await assertEmailTrigger(deps.prisma, deps.env.inboundEmailDomain, bot.id);
         }
         await assertRoutineModel(deps, context.actor, input, codexCatalog);
-        const data = routineRowData(context.actor, input, routineNextRunAt(input));
+        const data = routineRowData(
+          context.actor,
+          input,
+          routineNextRunAt(input),
+          isPrivateBot(bot),
+        );
         const endError = routineEndError(
           {
             ...data,
@@ -273,9 +289,7 @@ export function routinesRoutes(ctx: RouterContext) {
         const row = await deps.prisma.routine.create({ data });
         await announceRoutine(context.actor, bot, row);
         await postRoutineNotice(deps, {
-          spaceId: context.actor.spaceId,
-          threadId: row.threadId ?? bot.thread?.id,
-          botId: bot.id,
+          ...routineNoticeTarget(row),
           change: "created",
           name: row.name,
           routine: { webhookEnabled: row.webhookEnabled, active: row.active },
@@ -289,6 +303,7 @@ export function routinesRoutes(ctx: RouterContext) {
             id: input.routineId,
             spaceId: context.actor.spaceId,
             bot: { archivedAt: null },
+            AND: [routineActorVisibleWhere(context.actor.userId)],
           },
         });
         if (!existing) throw new ORPCError("NOT_FOUND");
@@ -553,6 +568,7 @@ export function routinesRoutes(ctx: RouterContext) {
               ...(input.active !== undefined ? { resumeOnRestore: false } : {}),
               notify: input.notify,
               inChat,
+              rememberItems: input.rememberItems,
               // Changing the prompt without this clears it (see the routines table's trigger).
               ...(computerPromptHash === undefined ? {} : { computerPromptHash }),
               webhookEnabled: input.webhookEnabled,
@@ -605,7 +621,7 @@ export function routinesRoutes(ctx: RouterContext) {
           }
           throw error;
         });
-        if (bot.thread) {
+        if (bot.thread && (!existing.memberUserId || isPrivateBot(bot))) {
           await deps.events.append({
             spaceId: context.actor.spaceId,
             threadId: bot.thread.id,
@@ -629,9 +645,7 @@ export function routinesRoutes(ctx: RouterContext) {
         }
         if (routineEdited(existing, row)) {
           await postRoutineNotice(deps, {
-            spaceId: context.actor.spaceId,
-            threadId: existing.threadId ?? bot.thread?.id,
-            botId: bot.id,
+            ...routineNoticeTarget(existing),
             change: routineEditChange(existing, row),
             name: row.name,
             routine: { webhookEnabled: row.webhookEnabled, active: row.active },
@@ -642,15 +656,17 @@ export function routinesRoutes(ctx: RouterContext) {
       remove: authed.routines.remove.handler(async ({ context, input }) => {
         // Any member can delete a routine, as they can turn it off.
         const existing = await deps.prisma.routine.findFirst({
-          where: { id: input.routineId, spaceId: context.actor.spaceId },
+          where: {
+            id: input.routineId,
+            spaceId: context.actor.spaceId,
+            AND: [routineActorVisibleWhere(context.actor.userId)],
+          },
         });
         if (!existing) throw new IsolationError();
         await deps.prisma.routine.delete({ where: { id: existing.id } });
         await deps.jobs.cancel(routineJobKey(existing.id));
         await postRoutineNotice(deps, {
-          spaceId: context.actor.spaceId,
-          threadId: existing.threadId,
-          botId: existing.botId,
+          ...routineNoticeTarget(existing),
           change: "deleted",
           name: existing.name,
         });

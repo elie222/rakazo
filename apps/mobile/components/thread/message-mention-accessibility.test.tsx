@@ -37,7 +37,6 @@ vi.mock("react-native-reanimated", () => ({
   withTiming: (value: number) => value,
 }));
 
-vi.mock("expo-secure-store", () => ({}));
 vi.mock("../../lib/notifications/live-notifications", () => ({ resumeLiveNotifications: vi.fn() }));
 vi.mock("../../lib/api/network-cache", () => ({ clearNetworkCache: vi.fn() }));
 vi.mock("../../lib/artifacts/artifact-open", () => ({ openMobileArtifact: vi.fn() }));
@@ -72,6 +71,7 @@ vi.mock("../cards/ComputerCard", () => ({
 vi.mock("./ask-block", () => ({ AskBlock: () => null }));
 vi.mock("../cards/AskActions", () => ({ AskActions: () => null }));
 vi.mock("../cards/AppConnectCard", () => ({ AppConnectCard: () => null }));
+vi.mock("../cards/PhoneCallCard", () => ({ PhoneCallCard: () => null }));
 vi.mock("./routine-event-row", () => ({ RoutineEventRows: () => null }));
 vi.mock("../media/audio-attachment", () => ({ AudioAttachment: () => null }));
 vi.mock("../bots/bot-avatar", () => ({ BotAvatar: () => null }));

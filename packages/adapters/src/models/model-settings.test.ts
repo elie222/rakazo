@@ -506,6 +506,33 @@ describe("listed-only models", () => {
     expect(codex).toBe(account);
   });
 
+  it("keeps a configured default model's reasoning capability unless explicitly disabled", () => {
+    const preset = {
+      ...liveCatalogEntry("openrouter", "@preset/deepseek-v4-1-flash-fp8")!,
+      reasoning: true,
+      thinkingLevels: ["off", "minimal", "low", "medium", "high"] as const,
+    };
+    const [untouched] = withLiveModelSettings(
+      { secretIdByProvider: { openrouter: "secret-or" }, secretIdByModel: {} },
+      [{ ...preset, thinkingLevels: [...preset.thinkingLevels] }],
+    );
+    expect(untouched?.reasoning).toBe(true);
+    expect(untouched?.thinkingLevels?.length).toBeGreaterThan(1);
+
+    const [disabled] = withLiveModelSettings(
+      {
+        secretIdByProvider: { openrouter: "secret-or" },
+        secretIdByModel: {},
+        modelSettingsBySecretId: {
+          "secret-or": { "@preset/deepseek-v4-1-flash-fp8": { reasoning: false } },
+        },
+      },
+      [{ ...preset, thinkingLevels: [...preset.thinkingLevels] }],
+    );
+    expect(disabled?.reasoning).toBe(false);
+    expect(disabled?.thinkingLevels).toEqual(["off"]);
+  });
+
   it("follow their setting for image input while known models follow the catalog", () => {
     expect(modelAcceptsImageInput("zai", LISTED_ONLY)).toBe(false);
     expect(modelAcceptsImageInput("zai", LISTED_ONLY, true)).toBe(true);

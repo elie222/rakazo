@@ -10,12 +10,15 @@ export const KEPT = {
   callWaitingSound: "voice-call.waiting-sound",
   callGreeting: "voice-call.greeting",
   callAutoLanguage: "voice-call.auto-language",
+  deviceBotVoices: "device-voice.bots",
   server: "session.server",
   profile: "session.profile",
   space: "session.space",
   chats: "session.chats",
+  organizationSpaces: "session.organization-spaces",
   // The provider sign-in this app started, which only its own return may finish.
   providerSignIn: "session.provider-sign-in",
+  mcpSignIns: "session.mcp-sign-ins",
   calendarSignIn: "session.calendar-sign-in",
 } as const;
 
@@ -101,6 +104,7 @@ type RequestOptions = {
   timeout?: number;
   signal?: AbortSignal;
   headers?: Record<string, string>;
+  maxResponseBytes?: number;
 };
 
 function requestHeaders(store: Store, options: RequestOptions): Record<string, string> {
@@ -194,7 +198,13 @@ export function accountRequest(
 export async function serverRequest(
   store: Store,
   path: string,
-  init: { method: "GET" | "POST" | "DELETE"; body?: unknown },
+  init: {
+    method: "GET" | "POST" | "DELETE";
+    body?: unknown;
+    exactBodyFrom?: string;
+    exactBodyTo?: string;
+    redirect?: RequestRedirect;
+  },
   options: RequestOptions = {},
 ): Promise<Response> {
   try {
@@ -202,6 +212,12 @@ export async function serverRequest(
       method: init.method,
       headers: requestHeaders(store, options),
       ...(init.body === undefined ? {} : { body: JSON.stringify(init.body) }),
+      ...(init.exactBodyFrom ? { exactBodyFrom: init.exactBodyFrom } : {}),
+      ...(init.exactBodyTo ? { exactBodyTo: init.exactBodyTo } : {}),
+      ...(init.redirect ? { redirect: init.redirect } : {}),
+      ...(options.maxResponseBytes === undefined
+        ? {}
+        : { exactIndependentHttp: { maxResponseBytes: options.maxResponseBytes } }),
       exactTimeout: options.timeout ?? RPC_TIMEOUT_MS,
       ...(options.signal ? { signal: options.signal } : {}),
     });

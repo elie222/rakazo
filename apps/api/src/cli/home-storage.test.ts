@@ -20,8 +20,16 @@ function run(scenario: string, args = ["migrate"]) {
 export const loadRootEnv = () => {};
 export const unwrapEnvFromKeyManager = async () => {};
 export const contentKeyProviderFromEnv = () => undefined;
+let asSystem = false;
+export const runAsSystem = async (_reason, read) => {
+  asSystem = true;
+  return read();
+};
+export const homeStorageMode = () => process.env.HOME_STORAGE;
 export const createDb = () => ({
-  prisma: { $disconnect: async () => { console.log("cleanup: prisma"); if (process.env.SCENARIO === "cleanup-signal") process.emit("SIGTERM"); if (process.env.SCENARIO === "cleanup-error") throw Error("disconnect"); } },
+  prisma: {
+    computer: { findMany: () => asSystem ? [{ homeKey: "first" }] : [] },
+    $disconnect: async () => { console.log("cleanup: prisma"); if (process.env.SCENARIO === "cleanup-signal") process.emit("SIGTERM"); if (process.env.SCENARIO === "cleanup-error") throw Error("disconnect"); } },
   pool: { end: async () => { console.log("cleanup: pool"); } },
 });
 export class ObjectAgentHomeStore {
@@ -29,20 +37,31 @@ export class ObjectAgentHomeStore {
     if (process.env.SCENARIO === "list-error") throw Error("list failed");
     return ["first", "second"];
   }
-  async migrateLocal(key) {
+  async hydrate(key, options) {
+    if (options?.keepLiveCache) throw Error("must refresh stale caches");
+    console.log("hydrate: " + key);
+  }
+  async migrateLocal(key, { replaceStored }) {
+    if (replaceStored) console.log("replace: " + key);
     console.log("migrate: " + key);
     if (key === "first" && ["SIGINT", "SIGTERM"].includes(process.env.SCENARIO)) process.emit(process.env.SCENARIO);
     if (key === "first" && process.env.SCENARIO === "migrate-error") throw Error("upload failed");
     return "uploaded";
   }
 }
-export const createAgentHomeStore = () => new ObjectAgentHomeStore();
+export const createAgentHomeStore = (_root, _db, env) =>
+  env.HOME_STORAGE === "object" ? new ObjectAgentHomeStore() : undefined;
 `,
     );
     return spawnSync(process.execPath, [path.join(dir, "cli.mts"), ...args], {
       encoding: "utf8",
       timeout: 10_000,
-      env: { ...process.env, DATABASE_URL: "offline", SCENARIO: scenario },
+      env: {
+        ...process.env,
+        DATABASE_URL: "offline",
+        HOME_STORAGE: scenario === "local" ? "local" : "object",
+        SCENARIO: scenario,
+      },
     });
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -105,4 +124,29 @@ it("rejects invalid arguments", () => {
   const result = run("normal", ["invalid"]);
   assert.equal(result.status, 2);
   assert.match(result.stderr, /Usage: home-storage/);
+});
+
+it("lists stored homes under system context and refreshes their local copies", () => {
+  const result = run("normal", ["localize"]);
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /hydrate: first/);
+  assert.match(result.stdout, /1 localized/);
+  assertCleanup(result.stdout);
+});
+
+it("lists candidates without changing local copies on a dry run", () => {
+  const result = run("normal", ["localize", "--dry-run"]);
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /1 to check for localization/);
+  assert.doesNotMatch(result.stdout, /hydrate:/);
+});
+
+it("can upload from local mode but refuses to localize over local changes", () => {
+  const migrate = run("local");
+  assert.equal(migrate.status, 0, migrate.stderr);
+  assert.match(migrate.stdout, /replace: first/);
+  const localize = run("local", ["localize"]);
+  assert.equal(localize.status, 1);
+  assert.match(localize.stderr, /before setting HOME_STORAGE=local/);
+  assert.doesNotMatch(localize.stdout, /hydrate:/);
 });

@@ -1,6 +1,12 @@
 import { randomUUID } from "node:crypto";
 import type { OrganizationRole } from "@rakazo/contracts";
-import { ClientError } from "@rakazo/core";
+import {
+  ClientError,
+  emailMatchesAllowedDomains,
+  MAX_ORGANIZATION_ALLOWED_DOMAINS,
+  normalizeAllowedDomain,
+} from "@rakazo/core";
+import type { AuditEventInput, AuditEventTx } from "../account/audit-events.js";
 import { GUEST_ROLE, isOwnerRole, LIVE_ORGANIZATION } from "../billing/billing.js";
 import type { PrismaClient } from "../database/client.js";
 import { Prisma } from "../database/client.js";
@@ -97,6 +103,36 @@ export class AccountBeingDeletedError extends ClientError {
   }
 }
 
+class InvalidOrganizationDomainError extends ClientError {
+  constructor(tooMany = false) {
+    super(
+      "BAD_REQUEST",
+      tooMany
+        ? `Add at most ${MAX_ORGANIZATION_ALLOWED_DOMAINS} allowed domains`
+        : "Enter a domain such as example.com",
+      "INVALID_ALLOWED_DOMAIN",
+    );
+    this.name = "InvalidOrganizationDomainError";
+  }
+}
+
+/**
+ * An address outside the organization's allowed domains. Whoever was invited never learns which
+ * domains those are; only the people who manage the organization see the list.
+ */
+class OrganizationDomainNotAllowedError extends ClientError {
+  constructor(audience: "invitee" | "manager") {
+    super(
+      "FORBIDDEN",
+      audience === "invitee"
+        ? "Your email domain is not allowed to join this organization"
+        : "Only email addresses on this organization's allowed domains can be invited",
+      "EMAIL_DOMAIN_NOT_ALLOWED",
+    );
+    this.name = "OrganizationDomainNotAllowedError";
+  }
+}
+
 /** Account deletion while others still depend on the organization the account owns. */
 export class OwnedOrganizationHasMembersError extends ClientError {
   constructor() {
@@ -162,11 +198,12 @@ export async function listOrganizationMembers(
   }>;
   invitations: Array<{ id: string; email: string; expiresAt: Date }>;
   canManage: boolean;
+  allowedDomains: string[];
 }> {
   const role = await memberRole(prisma, input.organizationId, input.userId);
   if (!role) throw new IsolationError();
   const canManage = role !== "member";
-  const [rows, invitations] = await Promise.all([
+  const [rows, invitations, organization] = await Promise.all([
     prisma.member.findMany({
       where: {
         organizationId: input.organizationId,
@@ -195,6 +232,10 @@ export async function listOrganizationMembers(
           orderBy: { createdAt: "asc" },
         })
       : [],
+    prisma.organization.findUniqueOrThrow({
+      where: { id: input.organizationId },
+      select: { allowedDomains: true },
+    }),
   ]);
   const rank = { owner: 0, admin: 1, member: 2 } as const;
   const members = rows
@@ -211,7 +252,166 @@ export async function listOrganizationMembers(
       };
     })
     .sort((a, b) => rank[a.role] - rank[b.role]);
-  return { members, invitations, canManage };
+  return { members, invitations, canManage, allowedDomains: organization.allowedDomains };
+}
+
+/**
+ * Owner and admins. Changes the allowed domains from what they are now, under the members' lock,
+ * so two managers editing at once each change only the domain they meant. People who already
+ * belong stay, and a pending invitation outside the list is refused when opened, so one that a
+ * later domain allows again still works. A real change is audited in the same transaction.
+ */
+async function changeAllowedDomains(
+  prisma: PrismaClient,
+  input: AllowedDomainEdit,
+  operation: "add" | "remove",
+  change: (current: string[]) => string[],
+): Promise<{ allowedDomains: string[]; changed: boolean }> {
+  return prisma.$transaction(async (tx) => {
+    await lockOrganizationMembers(tx, input.organizationId);
+    await requireManager(tx, input.organizationId, input.userId);
+    const { allowedDomains: current } = await tx.organization.findUniqueOrThrow({
+      where: { id: input.organizationId },
+      select: { allowedDomains: true },
+    });
+    const domains = change(current);
+    if (domains === current) return { allowedDomains: current, changed: false };
+    await tx.organization.update({
+      where: { id: input.organizationId },
+      data: { allowedDomains: domains },
+    });
+    await input.recordAudit(tx, {
+      action: "organization.allowed_domains.updated",
+      actor: { type: "user", id: input.userId },
+      organizationId: input.organizationId,
+      target: { type: "organization", id: input.organizationId },
+      metadata: {
+        operation,
+        domain: input.domain,
+        domains: domains.length,
+      },
+    });
+    return { allowedDomains: domains, changed: true };
+  });
+}
+
+type AllowedDomainEdit = {
+  organizationId: string;
+  userId: string;
+  domain: string;
+  /** `recordAuditEventInTransaction`, passed in because the audit module imports this one. */
+  recordAudit: (tx: AuditEventTx, event: AuditEventInput) => Promise<void>;
+};
+
+/** Limits who may join from now on to addresses on this domain too; adding one twice is a no-op. */
+export async function addOrganizationAllowedDomain(
+  prisma: PrismaClient,
+  input: AllowedDomainEdit,
+): Promise<{ allowedDomains: string[]; changed: boolean }> {
+  const domain = normalizeAllowedDomain(input.domain);
+  if (!domain) throw new InvalidOrganizationDomainError();
+  return changeAllowedDomains(prisma, { ...input, domain }, "add", (current) => {
+    if (current.includes(domain)) return current;
+    if (current.length >= MAX_ORGANIZATION_ALLOWED_DOMAINS)
+      throw new InvalidOrganizationDomainError(true);
+    return [...current, domain];
+  });
+}
+
+/** Stops allowing one domain; removing the last lets anyone be invited again. */
+export async function removeOrganizationAllowedDomain(
+  prisma: PrismaClient,
+  input: AllowedDomainEdit,
+): Promise<{ allowedDomains: string[]; changed: boolean }> {
+  // A stored value that would not pass today's rules can still be removed.
+  const domain = normalizeAllowedDomain(input.domain) ?? input.domain.trim().toLowerCase();
+  return changeAllowedDomains(prisma, { ...input, domain }, "remove", (current) =>
+    current.includes(domain) ? current.filter((allowed) => allowed !== domain) : current,
+  );
+}
+
+/**
+ * Row-locks the organization and, when it limits its domains, the person a join checks and their
+ * membership in it, and returns its allowed domains. A serializable join reads these before it
+ * waits on its locks, so a change committed meanwhile to the allowed domains, the person's address
+ * or their role fails it here, and its retry checks again. Without allowed domains nothing about
+ * the person is checked, so nothing about them is locked.
+ */
+export async function lockJoinChecks(
+  tx: Prisma.TransactionClient,
+  input: { organizationId: string; userId: string },
+): Promise<string[]> {
+  const [organization] = await tx.$queryRaw<Array<{ allowedDomains: string[] }>>`
+    SELECT "allowedDomains" FROM "organization" WHERE id = ${input.organizationId} FOR SHARE
+  `;
+  const allowedDomains = organization?.allowedDomains ?? [];
+  if (allowedDomains.length) {
+    await tx.$queryRaw`SELECT id FROM "user" WHERE id = ${input.userId} FOR SHARE`;
+    await tx.$queryRaw`
+      SELECT id FROM "member"
+      WHERE "organizationId" = ${input.organizationId} AND "userId" = ${input.userId}
+      FOR SHARE
+    `;
+  }
+  return allowedDomains;
+}
+
+/**
+ * An address an organization's manager may invite to it or to one of its Spaces: anyone without
+ * allowed domains, else an address on one of them or someone who already belongs.
+ */
+export async function requireInvitableAddress(
+  tx: Prisma.TransactionClient,
+  organizationId: string,
+  email: string,
+): Promise<void> {
+  const { allowedDomains } = await tx.organization.findUniqueOrThrow({
+    where: { id: organizationId },
+    select: { allowedDomains: true },
+  });
+  if (emailMatchesAllowedDomains(email, allowedDomains)) return;
+  // Literal case-insensitive equality: Prisma's insensitive `equals` is ILIKE, where "_" is a
+  // wildcard.
+  const [member] = await tx.$queryRaw<Array<{ id: string }>>`
+    SELECT m.id FROM "member" m JOIN "user" u ON u.id = m."userId"
+    WHERE m."organizationId" = ${organizationId} AND m.role <> ${GUEST_ROLE}
+      AND lower(u.email) = lower(${email})
+    LIMIT 1
+  `;
+  if (!member) throw new OrganizationDomainNotAllowedError("manager");
+}
+
+/**
+ * Someone joining from outside an organization that limits its domains needs an address on one
+ * of them, proven when the server sends email. Its own members may join any of its Spaces.
+ */
+export async function enforceSpaceInviteDomain(
+  db: Pick<PrismaClient, "member" | "user">,
+  input: {
+    organizationId: string;
+    allowedDomains: readonly string[];
+    userId: string;
+    requireVerifiedEmail: boolean;
+  },
+): Promise<void> {
+  if (input.allowedDomains.length === 0) return;
+  const member = await db.member.findFirst({
+    where: {
+      organizationId: input.organizationId,
+      userId: input.userId,
+      role: { not: GUEST_ROLE },
+    },
+    select: { id: true },
+  });
+  if (member) return;
+  const user = await db.user.findUnique({
+    where: { id: input.userId },
+    select: { email: true, emailVerified: true },
+  });
+  if (!user || !emailMatchesAllowedDomains(user.email, input.allowedDomains))
+    throw new OrganizationDomainNotAllowedError("invitee");
+  if (input.requireVerifiedEmail && !user.emailVerified)
+    throw new OrganizationInvitationEmailError(true);
 }
 
 /** Holds a transaction-scoped lock on `key` until the transaction ends. */
@@ -313,17 +513,20 @@ export async function createOrganizationInvitation(
         select: { id: true },
       });
       if (existing) throw new AlreadyOrganizationMemberError();
+      const organization = await tx.organization.findUniqueOrThrow({
+        where: { id: input.organizationId },
+        select: { name: true, allowedDomains: true },
+      });
+      // Before the daily limits, so an address that cannot join never uses one up.
+      if (!emailMatchesAllowedDomains(email, organization.allowedDomains))
+        throw new OrganizationDomainNotAllowedError("manager");
       const { mayEmail, send } = await invitationEmailAllowance(tx, {
         userId: input.userId,
         recipient,
         sendsEmail: input.sendsEmail,
       });
       const now = new Date();
-      const [organization, inviter, pending, open] = await Promise.all([
-        tx.organization.findUniqueOrThrow({
-          where: { id: input.organizationId },
-          select: { name: true },
-        }),
+      const [inviter, pending, open] = await Promise.all([
         tx.user.findUniqueOrThrow({ where: { id: input.userId }, select: { name: true } }),
         tx.invitation.findFirst({
           where: {
@@ -392,7 +595,7 @@ type InvitationRow = {
   organizationId: string;
   email: string;
   role: string | null;
-  organization: { name: string };
+  organization: { name: string; allowedDomains: string[] };
   user: { name: string };
 };
 
@@ -424,7 +627,7 @@ async function findInvitation(
       organizationId: true,
       email: true,
       role: true,
-      organization: { select: { name: true } },
+      organization: { select: { name: true, allowedDomains: true } },
       user: { select: { name: true } },
     },
   });
@@ -437,6 +640,8 @@ async function findInvitation(
     throw new OrganizationInvitationEmailError();
   if (input.requireVerifiedEmail && !user.emailVerified)
     throw new OrganizationInvitationEmailError(true);
+  if (!emailMatchesAllowedDomains(user.email, invitation.organization.allowedDomains))
+    throw new OrganizationDomainNotAllowedError("invitee");
   return invitation;
 }
 
@@ -465,6 +670,8 @@ export async function acceptOrganizationInvitation(
         await lockOrganizationMembers(tx, organizationId);
         // A Space created here waits for, or is refused by, a deletion of the organization.
         await lockOrganizationSpaces(tx, organizationId);
+        // The address and allowed domains findInvitation checked are still current.
+        await lockJoinChecks(tx, { organizationId, userId: input.userId });
         // Row-locked, after the locks above as deletions take them. An owner's account deletion
         // claims this Space before checking who else belongs, so its claim either waits for this
         // join and then sees it, or this join sees the claim and is refused.

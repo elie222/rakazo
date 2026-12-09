@@ -6,13 +6,6 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { InfoTooltip } from "./InfoTooltip";
 
-vi.mock("@lingui/react/macro", () => ({
-  useLingui: () => ({
-    t: (parts: TemplateStringsArray, ...values: unknown[]) =>
-      parts.reduce((text, part, index) => text + part + (values[index] ?? ""), ""),
-  }),
-}));
-
 let container: HTMLDivElement;
 let root: Root;
 let trigger: HTMLButtonElement;

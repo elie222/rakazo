@@ -29,6 +29,8 @@ export const PluginPreviewMcpServerSchema = z.object({
   transport: z.enum(["streamable_http", "sse"]),
   endpoint: z.string(),
   staticHeaderKeys: z.array(z.string()),
+  oauthClientRequired: z.boolean().optional(),
+  oauthAuthorizationServer: z.string().url().optional(),
 });
 export const PluginPreviewSkippedSchema = z.object({
   kind: z.enum([
@@ -87,6 +89,8 @@ export const PluginMarketplaceEntrySchema = z.object({
   hasConnector: z.boolean(),
   /** Skills, sub-agents and commands, which all install as skills. */
   skillCount: z.number().int().nonnegative(),
+  /** When false, the pack stays searchable but is hidden from the default browse list. */
+  featured: z.boolean().optional(),
 });
 export type PluginMarketplaceEntry = z.infer<typeof PluginMarketplaceEntrySchema>;
 export const PluginMarketplaceCatalogSchema = z.object({
@@ -96,6 +100,17 @@ export const PluginMarketplaceCatalogSchema = z.object({
 });
 export type PluginMarketplaceCatalog = z.infer<typeof PluginMarketplaceCatalogSchema>;
 
+export const SkillDirectoryEntrySchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  /** Public GitHub repository URL passed to plugin preview/install. */
+  source: z.string().url(),
+  /** `owner/repo` label shown beside the skill name. */
+  repository: z.string(),
+  installs: z.number().int().nonnegative(),
+});
+export type SkillDirectoryEntry = z.infer<typeof SkillDirectoryEntrySchema>;
+
 export const PLUGIN_SUBMISSIONS_PATH = "/api/v1/plugin-submissions";
 export const PLUGIN_SUBMISSION_PREVIEW_PATH = `${PLUGIN_SUBMISSIONS_PATH}/preview`;
 /** Approved claims, public so the marketing site can show each owner's page at build time. */
@@ -103,7 +118,8 @@ export const INTEGRATION_CLAIMS_PATH = "/api/v1/integration-claims";
 /** Opened from the email that proves a claimant reads mail at the app's domain. */
 export const INTEGRATION_CLAIM_CONFIRM_PATH = "/api/v1/integration-claims/confirm";
 export const SUBMIT_PLUGIN_URL = "https://rakazo.com/plugins/submit/";
-export const integrationPageUrl = (slug: string) => `https://rakazo.com/integrations/${slug}/`;
+export const INTEGRATIONS_DIRECTORY_URL = "https://rakazo.com/integrations/";
+export const integrationPageUrl = (slug: string) => `${INTEGRATIONS_DIRECTORY_URL}${slug}/`;
 
 /** People type a bare domain like `acme.com`, so a URL without a scheme gets `https://`. */
 const HttpsUrlSchema = z
@@ -131,6 +147,7 @@ export const PluginSubmissionPreviewSchema = z.object({
   name: SubmissionNameSchema,
   description: SubmissionDescriptionSchema.nullable(),
   website: HttpsUrlSchema.nullable(),
+  logo: HttpsUrlSchema.nullable().optional(),
 });
 
 export const PluginSubmissionInputSchema = z.object({

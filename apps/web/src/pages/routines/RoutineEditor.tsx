@@ -27,7 +27,9 @@ import {
   routineDraftDirty,
   routineDraftEventTriggered,
   routineNeedsOneShotArm,
+  withoutMessageTrigger,
 } from "../../lib/routines/routine-draft";
+import { PanelHeader } from "../shell/panel-header";
 import { RoutineRunHistory } from "./RoutineRunHistory";
 import { RoutineSchedule } from "./RoutineSchedule";
 import { RoutineOwnerNote } from "./routine-editor/access-note";
@@ -171,10 +173,10 @@ export function RoutineEditor({
 
   return (
     <div>
-      <div className="mb-5 flex items-center justify-between">
+      <PanelHeader>
         <Button
           variant="ghost"
-          size="icon"
+          size="icon-lg"
           onClick={() => leave(onBack)}
           className="text-muted-foreground"
           aria-label={t`Back`}
@@ -186,14 +188,14 @@ export function RoutineEditor({
         </div>
         <Button
           variant="ghost"
-          size="icon"
+          size="icon-lg"
           onClick={() => leave(onClose)}
           className="text-muted-foreground"
           aria-label={t`Close`}
         >
           <X className="size-4.5" strokeWidth={1.75} />
         </Button>
-      </div>
+      </PanelHeader>
 
       <RoutineOwnerNote routine={editing} />
 
@@ -252,6 +254,9 @@ export function RoutineEditor({
             value={draft.prompt}
             placeholder={t`What should this routine do each time it runs?`}
             onChange={(e) => onChange({ ...draft, prompt: e.target.value })}
+            // Focus reveals a textarea's caret line, not its box, which would leave the top border
+            // under the panel header.
+            onFocus={(e) => e.currentTarget.scrollIntoView({ block: "nearest" })}
             rows={4}
             className="mt-2"
           />
@@ -335,7 +340,7 @@ export function RoutineEditor({
             {draft.messageProvider ? (
               <MessageTriggerCard
                 provider={draft.messageProvider}
-                onRemove={() => onChange({ ...draft, messageProvider: null })}
+                onRemove={() => onChange(withoutMessageTrigger(draft))}
               >
                 {condition("chat")}
               </MessageTriggerCard>

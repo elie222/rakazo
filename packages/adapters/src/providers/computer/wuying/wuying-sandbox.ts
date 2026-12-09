@@ -26,7 +26,7 @@ import {
   SandboxUnresponsiveError,
   WorkspaceTooLargeError,
 } from "@rakazo/adapter-kit";
-import { abortableDelay, isRetryableError } from "@rakazo/core";
+import { abortableDelay, isRetryableError, withAbort } from "@rakazo/core";
 import { boundedSandboxCommandTimeoutMs } from "@rakazo/core/node/sandbox-command";
 import { sandboxNotFoundError } from "../../../computers/sandbox/sandbox-errors.js";
 import {
@@ -166,10 +166,10 @@ export class WuyingMcpTools implements WuyingDesktopTools {
   private async request(tool: string, args: Record<string, unknown>, signal: AbortSignal) {
     for (let attempt = 0; ; attempt++) {
       signal.throwIfAborted();
-      const pending = this.connect(signal);
+      const pending = this.connect();
       let session: McpSession | undefined;
       try {
-        session = await pending;
+        session = await withAbort(pending, signal);
         return await session.callTool(`${SYSTEM_TOOLS}${tool}`, args, { signal });
       } catch (error) {
         const broken = gatewayCanReconnect(error);
@@ -193,13 +193,13 @@ export class WuyingMcpTools implements WuyingDesktopTools {
     }
   }
 
-  private connect(signal: AbortSignal) {
+  /** Shared by every caller, so it runs on the connect timeout rather than one caller's signal. */
+  private connect() {
     this.session ??= (async () => {
       const session = new McpSession({ name: "rakazo-wuying" });
       await session.connectRemote({
         url: this.options.url,
         headerPolicy: { headers: { Authorization: `Bearer ${this.options.token}` } },
-        signal,
       });
       return session;
     })();
@@ -1082,8 +1082,9 @@ export class WuyingSandboxProvider implements SandboxProvider {
   }
 
   private userProfile(signal: AbortSignal) {
+    // Shared by every caller, so it runs on its own deadline rather than one caller's signal.
     this.profile ??= this.tools
-      .call("env_get", { name: "USERPROFILE" }, signal)
+      .call("env_get", { name: "USERPROFILE" }, AbortSignal.timeout(60_000))
       .then(({ data }) => {
         const value = (data as { value?: string } | undefined)?.value;
         if (!value || !/^[A-Za-z]:\\/.test(value))
@@ -1094,7 +1095,7 @@ export class WuyingSandboxProvider implements SandboxProvider {
     pending.catch(() => {
       if (this.profile === pending) this.profile = undefined;
     });
-    return pending;
+    return withAbort(pending, signal);
   }
 
   /** A workspace-relative path as an absolute Windows path inside this computer's home. */

@@ -3,7 +3,6 @@
 import type { MemoryProviderDescriptor, SpaceMemoryConfig } from "@rakazo/contracts";
 import { flush } from "@rakazo/core/test-async";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import type { ReactNode } from "react";
 import { act } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
@@ -28,13 +27,10 @@ vi.mock("../../lib/query/rpc", () => {
     selectedSpaceId: () => null,
   };
 });
-vi.mock("@lingui/react/macro", () => ({
-  Trans: ({ children }: { children: ReactNode }) => children,
-  useLingui: () => ({
-    t: (parts: TemplateStringsArray, ...values: unknown[]) => String.raw(parts, ...values),
-  }),
+vi.mock("./SharedNotesSettings", () => ({
+  SharedNotesSettings: () => null,
+  SpaceSharedNotesPage: () => null,
 }));
-vi.mock("../space/KnowledgeSection", () => ({ SharedNotesSettings: () => null }));
 
 import type { SettingsScope } from "@rakazo/contracts";
 import { MemoryProviderSettings } from "./MemorySettingsOverlay";
@@ -274,6 +270,20 @@ it("still shows a connection whose provider the server does not describe", async
   expect(host.textContent).toContain("retired");
   expect(() => button("Edit")).toThrow();
   expect(button("Disconnect")).toBeDefined();
+});
+
+it("closes the connect form and clears its error when cancelled", async () => {
+  memory.connectProvider.mockRejectedValueOnce(new Error("The key was rejected"));
+  await render(null);
+  await click(button("Connect"));
+  await type("API key", "key_12345678");
+  await click(button("Connect"));
+  expect(host.textContent).toContain("The key was rejected");
+
+  await click(button("Cancel"));
+  expect(host.textContent).not.toContain("The key was rejected");
+  expect(() => input("API key")).toThrow();
+  expect(button("Connect")).toBeDefined();
 });
 
 it("opens a Space's own copy on its connect form", async () => {

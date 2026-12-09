@@ -10,6 +10,7 @@
       "development": "./src/index.ts",
       "default": "./src/index.ts"
     },
+    "./chart-limits": "./src/threads/chart-limits.ts",
     "./local-settings": "./src/clients/local-settings.js",
     "./agent-import": {
       "types": "./src/integrations/agent-import.ts",
@@ -66,6 +67,7 @@
       "development": "./src/models/openai-compatible-ui.ts",
       "default": "./src/models/openai-compatible-ui.ts"
     },
+    "./model-headers": "./src/models/model-headers.ts",
     "./model-connections": {
       "types": "./src/models/model-connections.ts",
       "development": "./src/models/model-connections.ts",
@@ -110,6 +112,11 @@
       "types": "./src/bots/bot-secrets.ts",
       "development": "./src/bots/bot-secrets.ts",
       "default": "./src/bots/bot-secrets.ts"
+    },
+    "./organization-vault-problems": {
+      "types": "./src/integrations/organization-vault-problems.ts",
+      "development": "./src/integrations/organization-vault-problems.ts",
+      "default": "./src/integrations/organization-vault-problems.ts"
     },
     "./vault-items": {
       "types": "./src/integrations/vault-items.ts",

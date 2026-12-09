@@ -59,6 +59,7 @@ function fakes(rows: Row[], unreadable: string[] = []) {
     (!("secretId" in where) || row.secretId !== null) &&
     (!("id" in where) || row.id === where.id);
   const prisma = {
+    spacePolicy: { findUnique: async () => null },
     mcpServer: {
       findMany: async ({ where }: { where: Record<string, unknown> }) =>
         rows.filter((row) => matches(row, where)),

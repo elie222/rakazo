@@ -12,6 +12,7 @@ import type { ResolvedAppearance } from "../../src/lib/preferences/ui-appearance
 import { applyResolvedAppearance } from "../../src/lib/preferences/ui-appearance";
 import { queryClient } from "../../src/lib/query/query";
 import "../../src/styles.css";
+import { emailDraftAsk, postDraftAsk } from "./draft-fixtures";
 import { productCards, restockChat } from "./product-fixtures";
 import { BOT, FixtureTranscript } from "./thread-fixture";
 
@@ -218,35 +219,16 @@ const batchedAppAction: Scenario = {
     ]),
   ],
 };
+const postDraft: Scenario = {
+  id: "post-draft",
+  label: "Post draft",
+  messages: [bot([postDraftAsk], { runId: "post-run" })],
+};
 const approvals: Scenario = {
   id: "approvals",
   label: "Approvals",
   messages: [
-    bot(
-      [
-        {
-          kind: "ask",
-          text: "Gmail",
-          approvalEffectId: "draft-effect",
-          status: "pending",
-          actions: [
-            { id: "allow", label: "Send" },
-            { id: "deny", label: "Discard" },
-          ],
-          outgoingDraft: {
-            source: "Gmail",
-            keys: { to: "recipient_email", subject: "subject", body: "body" },
-            values: {
-              kind: "email",
-              to: "sam@example.test",
-              subject: "Friday handoff",
-              body: "Hi Sam,\n\nThe report is ready for review. Could you take a look before Friday?\n\nThanks!",
-            },
-          },
-        },
-      ],
-      { runId: "draft-run" },
-    ),
+    bot([emailDraftAsk], { runId: "draft-run" }),
     // A tool's server asking mid-call; its text is the server's, so markdown stays literal.
     bot([
       {
@@ -851,6 +833,7 @@ const SCENARIOS: Scenario[] = [
   textStyles,
   questions,
   approvals,
+  postDraft,
   batchedAppAction,
   secrets,
   working,
@@ -871,10 +854,8 @@ const SCREEN_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="1280" height=
 const realFetch = window.fetch.bind(window);
 window.fetch = async (input, init) => {
   const url = new URL(input instanceof Request ? input.url : String(input), location.href);
-  if (url.pathname === "/rpc/artifacts/get")
-    return Response.json({
-      json: { contentBase64: btoa(IMAGE_SVG), mimeType: "image/svg+xml" },
-    });
+  if (url.pathname.startsWith("/api/artifacts/"))
+    return new Response(IMAGE_SVG, { headers: { "content-type": "image/svg+xml" } });
   if (url.pathname === "/rpc/computer/preview")
     return Response.json({ json: { image: `data:image/svg+xml;base64,${btoa(SCREEN_SVG)}` } });
   if (url.pathname.startsWith("/rpc/"))

@@ -478,6 +478,7 @@ describe("helpers", () => {
         asOf: "2026-10-30T00:00:00Z",
         fresh: false,
         updating: false,
+        status: "snapshot",
       }).replace(/"/g, "&quot;"),
     );
     expect(() => html(<Uses id="other" />)).toThrow(/no source with that id/);

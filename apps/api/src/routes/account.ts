@@ -1,4 +1,5 @@
 import { ORPCError } from "@orpc/server";
+import { SecretStoreUnavailableError } from "@rakazo/adapter-kit";
 import {
   changeUserTimezone,
   createReleaseFreshness,
@@ -6,8 +7,10 @@ import {
   deviceWorkScope,
   effectiveModelRole,
   hasHostedModelCredits,
+  incomingCallThreadWhere,
   isAutoReviewCheckerConfigured,
   loadUserIncomingCalls,
+  mainProviderReviewModel,
   meetingCalendarScope,
   nativeCalendarScope,
   PushSessionEndedError,
@@ -21,7 +24,7 @@ import type {
   SettingsScope,
   SpaceChangeKind,
 } from "@rakazo/contracts";
-import { parseLabs } from "@rakazo/contracts";
+import { toggleStoredLab } from "@rakazo/contracts";
 import {
   abortableDelay,
   approvalModeFromPreference,
@@ -183,7 +186,11 @@ export function accountRoutes(ctx: RouterContext) {
         requireBilling(deps).purchaseCredits(context.actor, input),
       ),
       setMonthlyCredits: authed.billing.setMonthlyCredits.handler(async ({ context, input }) =>
-        requireBilling(deps).setMonthlyCredits(context.actor, input.amountCents),
+        requireBilling(deps).setMonthlyCredits(
+          context.actor,
+          input.amountCents,
+          input.expectedAmountCents,
+        ),
       ),
       status: authed.billing.status.handler(async ({ context, input }) => {
         const billing = requireBilling(deps);
@@ -210,19 +217,19 @@ export function accountRoutes(ctx: RouterContext) {
         await billing.endTrial(context.actor);
         return billing.status(context.actor);
       }),
-      switchToYearly: authed.billing.switchToYearly.handler(async ({ context }) => {
+      switchToYearly: authed.billing.switchToYearly.handler(async ({ context, input }) => {
         const billing = requireBilling(deps);
-        await billing.switchToYearly(context.actor);
+        await billing.switchToYearly(context.actor, input?.quote);
         return billing.status(context.actor);
       }),
       changeTier: authed.billing.changeTier.handler(async ({ context, input }) => {
         const billing = requireBilling(deps);
-        await billing.changeTier(context.actor, input.tier);
+        await billing.changeTier(context.actor, input.tier, input.quote);
         return billing.status(context.actor);
       }),
       renewTrial: authed.billing.renewTrial.handler(async ({ context, input }) => {
         const billing = requireBilling(deps);
-        await billing.renewTrial(context.actor, input.tier, input.interval);
+        await billing.renewTrial(context.actor, input.tier, input.interval, input.quote);
         return billing.status(context.actor);
       }),
       claimReferral: authed.billing.claimReferral.handler(async ({ context, input }) => {
@@ -260,26 +267,57 @@ export function accountRoutes(ctx: RouterContext) {
         const botAvatarSet = input.botAvatarSet;
         // A feature the deployment turns on is not the account's choice, so it is not saved with it.
         const deploymentLabs = deps.env?.deploymentLabs ?? [];
-        const labs =
-          input.labs === undefined
-            ? undefined
-            : parseLabs(input.labs).filter((feature) => !deploymentLabs.includes(feature));
-        const data = {
+        const computeNextLabs = (currentLabs: readonly string[]) => {
+          if (input.labToggle !== undefined) {
+            const { feature, enabled } = input.labToggle;
+            return toggleStoredLab(
+              currentLabs,
+              feature,
+              enabled && !deploymentLabs.includes(feature),
+            );
+          }
+          return undefined;
+        };
+        const updatingLabs = input.labToggle !== undefined;
+        const baseData = {
           ...(input.locale === undefined ? {} : { locale: input.locale }),
           ...(botAvatarSet === undefined ? {} : { botAvatarSet }),
-          ...(labs === undefined ? {} : { labs }),
           ...input.chatPreferences,
+        };
+        const updateUserLabs = async () => {
+          await deps.prisma.$transaction(async (tx) => {
+            const [row] = await tx.$queryRaw<Array<{ labs: string[] }>>`
+              SELECT "labs" FROM "user" WHERE "id" = ${userId} FOR UPDATE
+            `;
+            const nextLabs = computeNextLabs(row?.labs ?? []);
+            await tx.user.update({
+              where: { id: userId },
+              // An avatar style from an older app is accepted and ignored: there is only one.
+              data: {
+                ...(input.timezone === undefined ? baseData : {}),
+                ...(nextLabs === undefined ? {} : { labs: nextLabs }),
+              },
+            });
+          });
         };
         if (input.timezone !== undefined) {
           // The routines that took the account zone keep their local schedule in the new
-          // one, and the other fields commit in the same save. The move's row lock still
-          // waits for any bot creation holding the user row, so no new bot is missed below.
-          await changeUserTimezone(deps, userId, input.timezone, data);
+          // one, and the other fields (including labs) commit in the same save. The move's
+          // row lock still waits for any bot creation holding the user row, so no new bot is missed below.
+          await changeUserTimezone(
+            deps,
+            userId,
+            input.timezone,
+            baseData,
+            updatingLabs ? computeNextLabs : undefined,
+          );
+        } else if (updatingLabs) {
+          await updateUserLabs();
         } else {
           await deps.prisma.user.update({
             where: { id: userId },
             // An avatar style from an older app is accepted and ignored: there is only one.
-            data,
+            data: baseData,
           });
         }
         await preferencesChanged(userId);
@@ -589,17 +627,14 @@ export function accountRoutes(ctx: RouterContext) {
                 where: {
                   clientNonce: callRequestClientNonce(input.callId),
                   role: "bot",
-                  thread: {
-                    userId: context.actor.userId,
-                    groupId: null,
-                    bot: { userId: context.actor.userId },
-                  },
+                  thread: incomingCallThreadWhere(context.actor.userId),
                 },
                 select: { threadId: true },
               });
               if (!message) throw new ORPCError("NOT_FOUND");
               return settleCallRequest(deps, {
                 threadId: message.threadId,
+                userId: context.actor.userId,
                 callId: input.callId,
                 from: ["ringing"],
                 status: "declined",
@@ -851,6 +886,19 @@ async function loadAutoReviewSettings(deps: RouterDeps, actor: Actor, scope?: Se
       ? { provider: deploymentChecker.provider, model: deploymentChecker.modelId }
       : undefined,
   });
+  // Without a member's own reviewer, runs check with the small model of their main provider.
+  const mainProviderReviewerAvailable = async () =>
+    role.primarySource !== "member" &&
+    Boolean(
+      await mainProviderReviewModel(
+        { prisma: deps.prisma, secretStore: deps.secrets },
+        actor,
+        scope === "account" ? "account" : undefined,
+      ).catch((error: unknown) => {
+        if (error instanceof SecretStoreUnavailableError) return null;
+        throw error;
+      }),
+    );
   if (memberChoices.length === 0) {
     // The deployment's checker runs on its own configuration or on the member's key for it.
     const requiredUserProvider =
@@ -863,7 +911,11 @@ async function loadAutoReviewSettings(deps: RouterDeps, actor: Actor, scope?: Se
           select: { id: true },
         })
       : null;
-    return { ...settings, checkerAvailable: environmentAvailable || Boolean(credential) };
+    return {
+      ...settings,
+      checkerAvailable:
+        environmentAvailable || Boolean(credential) || (await mainProviderReviewerAvailable()),
+    };
   }
   const connections = await Promise.all(
     memberChoices.map((choice) =>
@@ -897,7 +949,8 @@ async function loadAutoReviewSettings(deps: RouterDeps, actor: Actor, scope?: Se
           hasHostedModelCredits(deps.prisma, actor, provider),
         ),
       )
-    ).some(Boolean);
+    ).some(Boolean) ||
+    (await mainProviderReviewerAvailable());
   return { ...settings, checkerAvailable };
 }
 

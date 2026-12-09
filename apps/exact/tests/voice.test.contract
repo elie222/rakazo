@@ -301,3 +301,19 @@ test "Editing the transcription endpoint clears its unsaved key and vocabulary"
   clock data
   expect text "voice-stt-key" == ""
   expect text "voice-stt-vocabulary" == ""
+
+test "The device voice picker keeps a selected voice when it hides other languages"
+  answer source speechSynthesisVoices with {"voices":[{"voiceURI":"fixture-english","name":"English voice","lang":"en-GB","localService":true,"default":true,"apple":null,"android":null},{"voiceURI":"fixture-spanish","name":"Spanish voice","lang":"es-MX","localService":true,"default":false,"apple":null,"android":null}]}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/voice"
+  clock data
+  clock settle
+  tap "device-voice"
+  tap "device-voice-all-languages"
+  type "device-voice-choice" "fixture-spanish"
+  tap "device-voice-all-languages"
+  expect text "device-voice-choice" == "fixture-spanish"

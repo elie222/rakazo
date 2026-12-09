@@ -1,12 +1,17 @@
 // One row of a transcript: a day stamp, a bubble, a note, a card, or the bot at work.
 use Time from "../shapes.contract"
-use Row, SetupMarks from "./shapes.contract"
-use AskCard, StepsLine, TableCard, PageCard from "./cards.contract"
+use ChartFrame, McpAppFrame, McpAppPresentation, Row, SetupMarks from "./shapes.contract"
+use AskCard, StepsLine, TableCard from "./cards.contract"
+use PageCard, PagePreviewFrame from "./page-card.contract"
 use PictureRow, FileRow from "./attachments.contract"
 use VideoAttachment, VideoPreview from "./video-attachment.contract"
 use DraftCard, HelperCard, CloudCard, UndoCard, ConnectCard, PeerChip, SetupCard from "./rich-cards.contract"
 use Avatar from "../ui/avatar.contract"
+use KeyIcon from "../ui/icons.contract"
 use MessageQuotes from "./quote-selection.contract"
+use McpAppCard from "./mcp-app-card.contract"
+use ChartCard from "./chart.contract"
+use ProductCards from "./product-cards.contract"
 use ComputerRequestCard from "./computer-request.contract"
 
 component Message
@@ -19,6 +24,19 @@ component Message
     // Whether this row's list of steps is open, and whether an answer is on its way.
     open: bool
     busy: bool
+    chartFrames: ChartFrame[]
+    chartVisible: action
+    pageFrames: PagePreviewFrame[]
+    pageVisible: action
+    scrollPagePreviews: bool
+    appFrames: McpAppFrame[]
+    appVisible: action
+    appPresentations: McpAppPresentation[]
+    appMessage: action
+    appClosed: action
+    retryApp: action
+    retryingApp: bool
+    retryCharts: action
     answer: action
     toggle: action
     // Whether the pointer or keyboard focus is on this message, which shows its actions beside it, and
@@ -50,6 +68,7 @@ component Message
     signing: string
     signIn: action
     openPeer: action
+    openWebhook: action
   view
     column padding="2px 20px" align-items="center" background-color=(marked ? "accent" : "transparent")
       testId=(marked ? "marked-row" : "")
@@ -85,8 +104,12 @@ component Message
                 text row.text margin="8px 14px" white-space="pre-wrap" overflow-wrap="break-word"
                   color="chat-user-foreground" user-select="text" selectionchange=selectQuote testId=`message-${row.id}`
         else if row.kind == "note"
-          text row.text align-self="center" margin="4px 0" font="-exact-footnote" color="muted-foreground"
-            text-align="center" testId=`message-${row.id}`
+          row align-self="center" align-items="center" justify-content="center" gap=4 margin="4px 0" max-width="100%"
+            text row.text min-width=0 font="-exact-footnote" color="muted-foreground" text-align="center" testId=`message-${row.id}`
+            if row.webhookBotId != ""
+              button press=openWebhook(row.webhookBotId) appearance="none" min-width="control.sm" min-height="control.sm" flex-shrink=0
+                display="flex" align-items="center" justify-content="center" background-color="transparent" aria-label="Show webhook key" testId=`webhook-key-${row.id}`
+                KeyIcon(size=14, ink="muted-foreground")
         else if row.kind == "peer"
           PeerChip(row=row, openPeer=openPeer)
         else if row.kind == "draft" or row.kind == "helper" or row.kind == "cloud" or row.kind == "undo" or row.kind == "connect" or row.kind == "server" or row.kind == "setup" or row.kind == "computer"
@@ -111,14 +134,20 @@ component Message
                 ConnectCard(row=row, busy=busy, signing=(signing == row.id), answer=answer, signIn=signIn)
             if pointer and row.messageId != ""
               MessageActions(row=row, shown=hovered, aimMessage=aimMessage, replyTo=replyTo)
-        else if row.kind == "ask" or row.kind == "form" or row.kind == "steps" or row.kind == "table"
+        else if row.kind == "ask" or row.kind == "form" or row.kind == "steps" or row.kind == "table" or row.kind == "chart" or row.kind == "products" or row.kind == "app"
           // A message of cards alone carries its actions on its first card.
           row align-items="center" gap=6 hover=hoverMessage(row.messageId)
             focusin=focusMessage(row.messageId, true) focusout=focusMessage(row.messageId, false)
             contextmenu=aimMessage(row.messageId, row.copy, row.reactable) contextPopover=(row.messageId == "" ? "" : "message-menu")
             // A question card takes the width it would beside nothing, which its own 100% cannot say here.
-            column flex-shrink=1 min-width=0 width=(row.kind == "ask" or row.kind == "form" ? "26.25rem" : "auto") max-width=(pointer and row.messageId != "" ? "calc(100% - 96px)" : "100%")
-              if row.kind == "ask" or row.kind == "form"
+            column flex-shrink=1 min-width=0 width=(row.kind == "ask" or row.kind == "form" ? "26.25rem" : row.kind == "chart" or row.kind == "products" or row.kind == "app" ? "34.5rem" : "auto") max-width=(pointer and row.messageId != "" ? "calc(100% - 96px)" : "100%")
+              if row.kind == "chart"
+                ChartCard(rowId=row.id, title=row.text, frames=chartFrames, visible=chartVisible, retry=retryCharts)
+              else if row.kind == "products"
+                ProductCards(products=row.products)
+              else if row.kind == "app"
+                McpAppCard(row=row, frames=appFrames, presentations=appPresentations, visible=appVisible, hear=appMessage, closed=appClosed, retry=retryApp, retrying=retryingApp)
+              else if row.kind == "ask" or row.kind == "form"
                 AskCard(row=row, busy=busy, nativeSwitch=nativeSwitch, answer=answer)
               else if row.kind == "steps"
                 StepsLine(row=row, open=open, toggle=toggle)
@@ -153,7 +182,7 @@ component Message
           row align-items="center" gap=6 hover=hoverMessage(row.messageId)
             focusin=focusMessage(row.messageId, true) focusout=focusMessage(row.messageId, false)
             contextmenu=aimMessage(row.messageId, row.copy, row.reactable) contextPopover=(row.messageId == "" ? "" : "message-menu")
-            PageCard(row=row, openPage=openPage)
+            PageCard(row=row, frames=pageFrames, visible=pageVisible, scrollable=scrollPagePreviews, openPage=openPage)
             if pointer and row.messageId != ""
               MessageActions(row=row, shown=hovered, aimMessage=aimMessage, replyTo=replyTo)
         else if row.kind == "working"

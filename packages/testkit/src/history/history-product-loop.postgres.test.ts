@@ -96,7 +96,7 @@ describe.skipIf(!enabled)("product history diagnostic loop", () => {
           expect(request) {
             expect(JSON.stringify(request.messages)).toContain("Read the Aurora diagnostic chain");
             expect(JSON.stringify(request.messages)).toContain(
-              "Start with the project name alone, or one distinctive topic word if no project is named",
+              "start with the project name alone or one distinctive word",
             );
             expect(JSON.stringify(request.messages)).toContain(
               "Empty narrower queries do not exhaust the broader topic query’s matches.",

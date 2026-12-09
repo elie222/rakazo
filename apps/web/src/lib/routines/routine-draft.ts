@@ -111,6 +111,19 @@ export function eventFiltersFromDraft(
     : result;
 }
 
+/**
+ * The draft without its chat app trigger. Its condition goes too: it names that app's senders and
+ * channels, so another app added in its place starts without it.
+ */
+export function withoutMessageTrigger(draft: RoutineDraftState): RoutineDraftState {
+  return {
+    ...draft,
+    messageProvider: null,
+    eventContains: { ...draft.eventContains, chat: "" },
+    eventWhere: { ...draft.eventWhere, chat: {} },
+  };
+}
+
 /** The change trigger as the editor holds it: free text until saved. */
 export type RoutineWatchDraft = {
   kind: RoutineWatch["kind"];

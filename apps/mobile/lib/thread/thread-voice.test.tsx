@@ -26,11 +26,6 @@ vi.mock("react-native", () => ({
   Alert: { alert: vi.fn() },
   AppState: { currentState: "active", addEventListener: vi.fn(() => ({ remove: vi.fn() })) },
 }));
-vi.mock("expo-secure-store", () => ({
-  getItemAsync: vi.fn(async () => null),
-  setItemAsync: vi.fn(async () => undefined),
-  deleteItemAsync: vi.fn(async () => undefined),
-}));
 vi.mock("../notifications/live-notifications", () => ({
   stopLiveNotifications: vi.fn(async () => undefined),
 }));
@@ -76,8 +71,10 @@ describe("useThreadVoiceCall hand-over", () => {
   let root: Root;
   let openBotChat: ((target: MobileBot, ring: boolean) => void) | undefined;
   let startVoiceCall: (() => Promise<void>) | undefined;
+  const activeBotIdRef = { current: "" as string | undefined };
 
-  function render(botId: string) {
+  function render(botId: string, shownThreadId?: string) {
+    activeBotIdRef.current = botId;
     function Thread() {
       const voiceCall = useThreadVoiceCall({
         botId,
@@ -85,7 +82,8 @@ describe("useThreadVoiceCall hand-over", () => {
         displayName: bots.find((bot) => bot.id === botId)?.name,
         mentionBots: bots,
         mentionBotsRef: { current: bots },
-        activeBotId: { current: botId },
+        shownThreadIdRef: { current: shownThreadId },
+        activeBotId: activeBotIdRef,
       });
       openBotChat = voiceCall.openBotChat;
       startVoiceCall = voiceCall.startVoiceCall;
@@ -153,6 +151,27 @@ describe("useThreadVoiceCall hand-over", () => {
     );
   });
 
+  it("pins a call to the chat on screen before the bot list catches up with a switch", async () => {
+    const listed = [{ ...riley, threadId: "shared-chat" }, max];
+    bots.splice(0, bots.length, ...listed);
+    try {
+      render("riley", "private-chat");
+      await act(async () => {
+        await startVoiceCall?.();
+      });
+      render("riley");
+      await act(async () => {
+        await startVoiceCall?.();
+      });
+    } finally {
+      bots.splice(0, bots.length, riley, max);
+    }
+    expect(vi.mocked(startCall).mock.calls.map(([call]) => call.threadId)).toEqual([
+      "private-chat",
+      "shared-chat",
+    ]);
+  });
+
   it("shows why a call could not start instead of opening Voice settings", async () => {
     vi.mocked(loadDeviceVoiceEnabled).mockResolvedValueOnce(false);
     render("riley");
@@ -164,7 +183,7 @@ describe("useThreadVoiceCall hand-over", () => {
     expect(Alert.alert).toHaveBeenCalledWith("Could not start the call", "Unauthorized");
   });
 
-  it("opens the Space's own Voice settings when the Space overrides voice", async () => {
+  it("guides to the Space's own Voice settings when the Space overrides voice", async () => {
     vi.mocked(loadDeviceVoiceEnabled).mockResolvedValueOnce(false);
     vi.mocked(rpc).mockImplementation((async (proc: string) => {
       if (proc === "voice/status") return { ready: false, transcribe: false };
@@ -176,10 +195,38 @@ describe("useThreadVoiceCall hand-over", () => {
       await startVoiceCall?.();
     });
     vi.mocked(rpc).mockReset().mockRejectedValue(new Error("Unauthorized"));
+    expect(router.push).not.toHaveBeenCalled();
+    expect(Alert.alert).toHaveBeenCalledWith(
+      "Connect a voice provider",
+      "Voice calls work best with a connected voice provider in Voice settings.",
+      expect.arrayContaining([expect.objectContaining({ text: "Open Voice" })]),
+    );
+    const buttons = vi.mocked(Alert.alert).mock.calls[0]?.[2];
+    const openVoice = buttons?.find((button) => button.text === "Open Voice");
+    openVoice?.onPress?.();
     expect(router.push).toHaveBeenCalledWith({
       pathname: "/voice",
       params: { spaceId: "space-riley" },
     });
+  });
+
+  it("ignores tapping Open Voice after navigating to another chat", async () => {
+    vi.mocked(loadDeviceVoiceEnabled).mockResolvedValueOnce(false);
+    vi.mocked(rpc).mockImplementation((async (proc: string) => {
+      if (proc === "voice/status") return { ready: false, transcribe: false };
+      if (proc === "spaceSettings/overrides") return ["voice"];
+      throw new Error("Unauthorized");
+    }) as typeof rpc);
+    render("riley");
+    await act(async () => {
+      await startVoiceCall?.();
+    });
+    vi.mocked(rpc).mockReset().mockRejectedValue(new Error("Unauthorized"));
+    render("max");
+    const buttons = vi.mocked(Alert.alert).mock.calls[0]?.[2];
+    const openVoice = buttons?.find((button) => button.text === "Open Voice");
+    openVoice?.onPress?.();
+    expect(router.push).not.toHaveBeenCalled();
   });
 
   it("starts fresh and put-through calls straight to listening with the greeting off", async () => {

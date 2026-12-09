@@ -532,8 +532,17 @@ describePostgres("direct run dispatch (PostgreSQL)", () => {
     const publisher = new RunJobPublisher(db.prisma, background(), starter);
     const host = new RunWorkerHost(db.prisma, realtime, starter, { intervalMs: 25 });
     const entered: string[] = [];
+    const rejected: string[] = [];
+    const claimDeps = { prisma: system } as unknown as ExecutorDeps;
     const handlers = {
       "run.continue": async ({ runId }) => {
+        const row = await system.run.findUnique({ where: { id: runId } });
+        if (!row) return;
+        const claimed = await claimRun(claimDeps, row, "wakeup-test-worker");
+        if (!claimed) {
+          rejected.push(runId);
+          return;
+        }
         entered.push(runId);
         await system.run.update({ where: { id: runId }, data: { status: "completed" } });
       },
@@ -551,10 +560,16 @@ describePostgres("direct run dispatch (PostgreSQL)", () => {
       expect(entered).not.toContain(delayed.id);
       await system.run.update({ where: { id: delayed.id }, data: { wakeAt: new Date(0) } });
       await runAsTenant(identity, () => publisher.enqueue(runContinueJob(waiting.id)));
-      await wait(() => {
-        expect(entered).toContain(delayed.id);
-        expect(entered).toContain(waiting.id);
+      await wait(() => expect(entered).toContain(delayed.id));
+      await wait(() => expect(rejected).toContain(waiting.id));
+      expect(entered).not.toContain(waiting.id);
+      expect(await system.run.findUniqueOrThrow({ where: { id: waiting.id } })).toMatchObject({
+        status: "waiting_input",
+        wakeAt: null,
       });
+      await system.run.update({ where: { id: waiting.id }, data: { status: "queued" } });
+      await runAsTenant(identity, () => publisher.enqueue(runContinueJob(waiting.id)));
+      await wait(() => expect(entered).toContain(waiting.id));
     } finally {
       await host.stop();
     }
@@ -581,6 +596,22 @@ describePostgres("direct run dispatch (PostgreSQL)", () => {
     });
     expect(enqueue).not.toHaveBeenCalled();
   });
+
+  it.each(["waiting_input", "waiting_takeover"] as const)(
+    "refuses to claim a %s run until an explicit wake is due",
+    async (status) => {
+      const waiting = await createRun({ status });
+      const deps = { prisma: system } as unknown as ExecutorDeps;
+
+      await expect(claimRun(deps, waiting, "worker")).resolves.toBeUndefined();
+
+      const due = await system.run.update({
+        where: { id: waiting.id },
+        data: { wakeAt: new Date(0) },
+      });
+      await expect(claimRun(deps, due, "worker")).resolves.toBeDefined();
+    },
+  );
 
   it("starts a run parked behind its bot's held computer when the computer is released, with no recovery scan", async () => {
     const bot = await system.bot.create({

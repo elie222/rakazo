@@ -1,17 +1,11 @@
 // @vitest-environment jsdom
 
 import type { VoiceChatGroup } from "@rakazo/core";
-import type { ReactNode } from "react";
 import { act } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { VoiceChatCard } from "./VoiceChatCard";
-
-vi.mock("@lingui/react/macro", () => {
-  const t = (parts: TemplateStringsArray, ...values: unknown[]) => String.raw(parts, ...values);
-  return { useLingui: () => ({ t }), Trans: ({ children }: { children: ReactNode }) => children };
-});
 
 const marker = {
   id: "marker-1",
