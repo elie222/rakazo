@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
-import type { DesktopUpdateState } from "@rakazo/contracts";
+import type { DesktopUpdateState, WorkspaceAppDescriptor } from "@rakazo/contracts";
+import { CHANGELOG_URL, WORKSPACE_APPS } from "@rakazo/contracts";
 import { Toaster } from "@rakazo/ui-web";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -24,7 +25,7 @@ async function render(
   name = "Demo User",
   image?: string,
   onIntegrations = vi.fn(),
-  onBoard?: () => void,
+  workspaceApps?: readonly WorkspaceAppDescriptor[],
   logos?: Array<{ name: string; logo?: string }>,
 ) {
   const email = "account@rakazo.test";
@@ -46,7 +47,8 @@ async function render(
           onOpenChange={() => {}}
           onIntegrations={onIntegrations}
           onSkills={vi.fn()}
-          onBoard={onBoard}
+          workspaceApps={workspaceApps}
+          onWorkspaceApp={workspaceApps ? vi.fn() : undefined}
           onArtifacts={() => {}}
           onSettings={() => {}}
           onLogOut={() => {}}
@@ -124,7 +126,7 @@ it("shows the account image and falls back to the initial after a load error", a
 
 it("opens integrations and keeps the existing account actions and links", async () => {
   const onIntegrations = vi.fn();
-  await render("Demo User", undefined, onIntegrations, vi.fn());
+  await render("Demo User", undefined, onIntegrations, WORKSPACE_APPS);
   const connect = [...host.querySelectorAll("button")].find((button) =>
     button.textContent?.includes("Connect apps"),
   )!;
@@ -135,11 +137,19 @@ it("opens integrations and keeps the existing account actions and links", async 
     "Settings",
     "Skills",
     "Artifacts",
+    "Mail",
+    "Calendar",
     "Board",
+    "Collections",
     "Get the mobile app",
     "Docs",
+    "Changelog",
     "Log out",
   ]);
+  const changelog = [...menu.querySelectorAll("a")].find(
+    (link) => link.textContent === "Changelog",
+  );
+  expect(changelog?.getAttribute("href")).toBe(CHANGELOG_URL);
   expect(host.querySelector('[data-testid="user-menu-trigger"]')?.getAttribute("aria-label")).toBe(
     "Account menu for Demo User",
   );

@@ -11,7 +11,9 @@ indexed in a file called `MEMORY.md`.
 You can also just tell it: "remember that invoices go to the finance folder".
 
 A bot keeps its notes short, one fact per line. When something changes, it rewrites the old note
-instead of adding a second one, and it deletes notes that no longer hold. It keeps at most 4 KB of
+instead of adding a second one, and it deletes notes that no longer hold. Ended notes stay in a
+memory archive outside everyday memory, which the bot can look up when you ask about past
+arrangements. It keeps at most 4 KB of
 notes in `MEMORY.md` (a self-hosted server can raise this with `RAKAZO_BOT_MEMORY_MAX_KB`), merging
 or removing notes to make room. You can still add more by hand.
 

@@ -1,7 +1,19 @@
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
-import type { BillingStatus, PlanLimits, UsageSummary } from "@rakazo/contracts";
-import { hasLab, modelCreditsUsd, parseLabs, planWindowRemainingPercent } from "@rakazo/contracts";
+import type {
+  BillingStatus,
+  PlanLimits,
+  UsageSummary,
+  WorkspaceAppDescriptor,
+  WorkspaceAppId,
+} from "@rakazo/contracts";
+import {
+  CHANGELOG_URL,
+  enabledWorkspaceApps,
+  modelCreditsUsd,
+  parseLabs,
+  planWindowRemainingPercent,
+} from "@rakazo/contracts";
 import { accountDisplay, formatFutureTimeUntil } from "@rakazo/core";
 import type { Href } from "expo-router";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
@@ -43,6 +55,7 @@ import { dateLocaleForUi, useUiLocale } from "../../lib/i18n/i18n";
 import { useSideInsets } from "../../lib/layout/side-insets";
 import { native, useMobileTokens, useThemedStyles } from "../../lib/native/native";
 import { formatUpdateLabel, getAppVersionInfo } from "../../lib/platform/app-version";
+import { openExternalUrl } from "../../lib/platform/open-url";
 import { openWriteReview, writeReviewUrl } from "../../lib/platform/store-review";
 import { openStoreListing, useStoreUpdateAvailable } from "../../lib/platform/store-update";
 import { useSave } from "../../lib/query/query";
@@ -318,15 +331,14 @@ export default function Account() {
       href: "/shared-pages",
       icon: { ios: "doc.on.doc", android: "documents-outline" },
     },
-    ...(hasLab(me?.labs, "board")
-      ? [
-          {
-            title: t`Board`,
-            href: "/board",
-            icon: { ios: "rectangle.split.3x1", android: "grid-outline" },
-          } as const,
-        ]
-      : []),
+    ...enabledWorkspaceApps(me?.labs).map((app: WorkspaceAppDescriptor) => {
+      const id = app.id as WorkspaceAppId;
+      return {
+        title: id === "board" ? t`Board` : id,
+        href: app.mobilePath as "/board",
+        icon: { ios: "rectangle.split.3x1" as const, android: "grid-outline" as const },
+      };
+    }),
   ];
 
   return (
@@ -520,26 +532,30 @@ export default function Account() {
           </SettingsGroup>
         ) : null}
 
-        {writeReviewUrl() || selfHosted() ? (
-          <SettingsGroup>
-            {selfHosted() ? (
-              <SettingsRow
-                accessibilityRole="button"
-                leading={icon({ ios: "heart", android: "heart-outline" })}
-                title={t`Support Rakazo`}
-                onPress={showSelfHostedSupport}
-              />
-            ) : null}
-            {writeReviewUrl() ? (
-              <SettingsRow
-                accessibilityRole="button"
-                leading={icon({ ios: "star", android: "star-outline" })}
-                title={t`Rate Rakazo`}
-                onPress={openWriteReview}
-              />
-            ) : null}
-          </SettingsGroup>
-        ) : null}
+        <SettingsGroup>
+          <SettingsRow
+            accessibilityRole="button"
+            leading={icon({ ios: "clock.arrow.circlepath", android: "time-outline" })}
+            title={t`Changelog`}
+            onPress={() => void openExternalUrl(CHANGELOG_URL)}
+          />
+          {selfHosted() ? (
+            <SettingsRow
+              accessibilityRole="button"
+              leading={icon({ ios: "heart", android: "heart-outline" })}
+              title={t`Support Rakazo`}
+              onPress={showSelfHostedSupport}
+            />
+          ) : null}
+          {writeReviewUrl() ? (
+            <SettingsRow
+              accessibilityRole="button"
+              leading={icon({ ios: "star", android: "star-outline" })}
+              title={t`Rate Rakazo`}
+              onPress={openWriteReview}
+            />
+          ) : null}
+        </SettingsGroup>
 
         <View style={styles.section}>
           <NativeActionButton

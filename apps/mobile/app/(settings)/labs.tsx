@@ -22,7 +22,19 @@ export default function Labs() {
   const styles = useThemedStyles(createSettingsPageStyles);
   const stacked = useStackedSettings();
   const copy: Record<LabFeature, { title: string; detail: string }> = {
+    mail: {
+      title: t`Mail`,
+      detail: t`Read, reply to, and approve your bots' email conversations`,
+    },
+    calendar: {
+      title: t`Calendar`,
+      detail: t`A unified calendar of dated records, routines, and meetings`,
+    },
     board: { title: t`Board`, detail: t`A kanban board of tickets your bots can work on` },
+    collections: {
+      title: t`Collections`,
+      detail: t`Structured tables, boards, and lists your bots can keep up to date`,
+    },
     brief_updates: {
       title: t`Short texts`,
       detail: t`A bot setting to reply in a few short messages, like texting, with its working kept out of the chat`,
@@ -32,19 +44,27 @@ export default function Labs() {
   const me = useScreenQuery(meRead).data;
   const change = useSave({
     target: ACCOUNT_SETTINGS,
-    save: async (labs: LabFeature[], send) => {
+    save: async (
+      input: { feature: LabFeature; enabled: boolean; optimistic: LabFeature[] },
+      send,
+    ) => {
       // The answer is the account as saved, so the switch keeps it if the read after it fails.
-      queryClient.setQueryData(meRead.queryKey, await send("preferences/update", { labs }));
+      queryClient.setQueryData(
+        meRead.queryKey,
+        await send("preferences/update", {
+          labToggle: { feature: input.feature, enabled: input.enabled },
+        }),
+      );
     },
     stale: [meRead.queryKey],
     onFailed: (cause) => Alert.alert(t`Labs`, errorText(cause, t`Could not save`)),
   });
   // The switch shows the change being saved until the read after it is back.
-  const labs = change.pending ? change.input : me?.labs;
+  const labs = change.pending && change.input ? change.input.optimistic : me?.labs;
   const available = parseLabs(me?.labsAvailable);
 
   function toggle(feature: LabFeature, enabled: boolean) {
-    if (labs) change.run(withLab(labs, feature, enabled));
+    if (labs) change.run({ feature, enabled, optimistic: withLab(labs, feature, enabled) });
   }
 
   return (

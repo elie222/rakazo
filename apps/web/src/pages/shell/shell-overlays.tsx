@@ -1,5 +1,5 @@
 import type { Bot, BotAvatarSet, LabFeature, Me, Space } from "@rakazo/contracts";
-import { parseLabs } from "@rakazo/contracts";
+import { parseLabs, withLab } from "@rakazo/contracts";
 import type { connectedAppMarks } from "@rakazo/core";
 import type { RefObject } from "react";
 import { lazyOverlay } from "../../components/ErrorBoundary";
@@ -207,15 +207,16 @@ export function SettingsOverlays({
           }}
           labs={parseLabs(bootstrapMe?.labs)}
           labsAvailable={parseLabs(bootstrapMe?.labsAvailable)}
-          onLabsChange={async (labs, client) => {
+          onLabToggle={async (feature, enabled, client) => {
             const previous = parseLabs(bootstrapMe?.labs);
+            const optimistic = withLab(previous, feature, enabled);
             const apply = (next: LabFeature[]) => {
               setLabs(next);
               setBootstrapMe((prev) => (prev ? { ...prev, labs: next } : prev));
             };
-            apply(labs);
+            apply(optimistic);
             try {
-              apply((await client.preferences.update({ labs })).labs);
+              apply((await client.preferences.update({ labToggle: { feature, enabled } })).labs);
             } catch (error) {
               apply(previous);
               throw error;

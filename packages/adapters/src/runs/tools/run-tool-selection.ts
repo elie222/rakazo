@@ -67,6 +67,7 @@ export const READ_ONLY_AGENT_TOOLS = new Set([
   "scratchpad_list",
   "board_tickets",
   "ticket_get",
+  "collections",
   "skill_read",
   "web_search",
   "web_fetch",
@@ -92,6 +93,9 @@ const OWN_PROMPT_ONLY_TOOLS: ReadonlySet<string> = new Set([
 
 /** The bot's own inbox, offered only in its owner's runs outside groups and channels. */
 const EMAIL_INBOX_TOOL_NAMES = new Set(["read_email", "delete_email"]);
+
+/** Offered only when the collections lab is enabled. */
+const COLLECTION_TOOL_NAMES = new Set(["collections", "save_collection"]);
 
 /** Offered only to a user who connected a wallet. */
 const PURCHASE_TOOL_NAMES = new Set(["request_purchase", "purchase_status", "paid_request"]);
@@ -165,6 +169,8 @@ export const PRIVATE_CHAT_HIDDEN_TOOLS: ReadonlySet<string> = new Set([
 
 export function selectBuiltinToolsForRun(options: {
   ticketBoardEnabled?: boolean;
+  calendarEnabled?: boolean;
+  collectionsEnabled?: boolean;
   phoneCallsEnabled?: boolean;
   /** place_call: the owner's own chat, with telephony and a realtime voice connection. */
   placeCallsEnabled?: boolean;
@@ -301,6 +307,8 @@ export function selectBuiltinToolsForRun(options: {
       (options.privateChat || tool.name !== "suggest_team_learning") &&
       (options.ticketBoardEnabled ||
         (tool.name !== "board_tickets" && !tool.name.startsWith("ticket_"))) &&
+      (options.calendarEnabled || tool.name !== "workspace_calendar") &&
+      (options.collectionsEnabled || !COLLECTION_TOOL_NAMES.has(tool.name)) &&
       (!isBackgroundRunTrigger(options.trigger) || !BACKGROUND_DROPPED_TOOL_NAMES.has(tool.name)) &&
       (options.voiceCall || tool.name !== "end_call") &&
       (emailMailbox || !EMAIL_INBOX_TOOL_NAMES.has(tool.name)) &&
@@ -328,6 +336,7 @@ export function selectBuiltinToolsForRun(options: {
       (!options.messagingChannelRun ||
         (!SCHEDULE_TOOL_NAMES.has(tool.name) &&
           !SKILL_TOOL_NAMES.has(tool.name) &&
+          !COLLECTION_TOOL_NAMES.has(tool.name) &&
           ![
             "remember",
             "read_memory_archive",
@@ -340,6 +349,7 @@ export function selectBuiltinToolsForRun(options: {
             "reflect_memory",
             "task_catalog",
             "board_tickets",
+            "workspace_calendar",
           ].includes(tool.name) &&
           !tool.name.startsWith("scratchpad_") &&
           !tool.name.startsWith("ticket_"))),

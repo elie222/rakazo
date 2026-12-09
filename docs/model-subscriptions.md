@@ -49,9 +49,12 @@ sign in to there.
 Check the exact plan before connecting or buying it:
 
 - **Gemini:** API keys use the Gemini API's own [billing tiers and limits](https://ai.google.dev/gemini-api/docs/billing).
-  Do not assume a Google AI app subscription funds API requests. If you run Rakazo from a source
-  checkout for yourself, a Google plan that covers Antigravity can run your bots through the official
-  [Antigravity CLI](./self-host-models.md#antigravity-cli).
+  Do not assume a Google AI app subscription funds API requests. On a personal local desktop
+  install (macOS **This computer** running natively) or a personal source checkout, a Google plan
+  that covers Antigravity can run your bots through the official
+  [Antigravity CLI](./self-host-models.md#antigravity-cli) in **Settings → Models → Add provider →
+  Gemini (Antigravity CLI)**, or as the deployment model. It is not offered on hosted Rakazo,
+  multi-account servers, or Docker-based stacks.
 - **Kimi:** Code membership and Moonshot's general API have different keys, endpoints, and billing.
   Check the [Kimi account documentation](https://www.kimi.ai/help/kimi-code/faq) for your plan. If you run
   Rakazo from a source checkout for yourself, a Kimi Code membership can run your bots through the

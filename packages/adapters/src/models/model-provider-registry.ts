@@ -13,6 +13,7 @@ import {
   claudePlanLimitsProvider,
 } from "../billing/plan-limits-providers.js";
 import type { MediaModelList } from "../media/media-models.js";
+import { ANTIGRAVITY_SIGN_IN_COMMAND } from "../providers/agent-cli/antigravity/antigravity-agent.js";
 import {
   ANTIGRAVITY_CLI_CREDENTIAL_SOURCE,
   ANTIGRAVITY_CLI_PROVIDER_ID,
@@ -71,6 +72,13 @@ export interface ModelProviderDefinition {
     source: string;
     /** Resolved when a request is made, so the environment cannot report them up front. */
     resolvedAtRequest?: boolean;
+  };
+  /** Host-local personal CLI connection offered in Settings → Models on eligible personal installs. */
+  cliConnection?: {
+    displayName: string;
+    hint: string;
+    billing: string;
+    signInCommand: string;
   };
   /** Subscription sign-in Rakazo offers. */
   signIn?: {
@@ -249,6 +257,12 @@ export const modelProviders = {
   },
   [ANTIGRAVITY_CLI_PROVIDER_ID]: {
     hostCredentials: { source: ANTIGRAVITY_CLI_CREDENTIAL_SOURCE, resolvedAtRequest: true },
+    cliConnection: {
+      displayName: "Gemini (Antigravity CLI)",
+      hint: "Gemini plan (local CLI)",
+      billing: "Uses your local Antigravity CLI sign-in and Google plan. Rakazo does not pay.",
+      signInCommand: ANTIGRAVITY_SIGN_IN_COMMAND,
+    },
   },
   [KIMI_CODE_CLI_PROVIDER_ID]: {
     hostCredentials: { source: KIMI_CODE_CLI_CREDENTIAL_SOURCE, resolvedAtRequest: true },

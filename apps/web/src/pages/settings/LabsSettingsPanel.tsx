@@ -1,6 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
 import type { LabFeature } from "@rakazo/contracts";
-import { withLab } from "@rakazo/contracts";
 import { SettingsGroup, SettingsSwitchRow } from "../../components/settings/SettingsRows";
 import { useSave } from "../../lib/query/query";
 import type { RpcClient } from "../../lib/query/rpc";
@@ -8,20 +7,33 @@ import type { RpcClient } from "../../lib/query/rpc";
 export function LabsSettingsPanel({
   labs,
   available,
-  onLabsChange,
+  onLabToggle,
 }: {
   labs: readonly LabFeature[];
   available: readonly LabFeature[];
-  /** Saves the whole list; rejects after rolling back. */
-  onLabsChange: (labs: LabFeature[], client: RpcClient) => Promise<void>;
+  /** Toggles one feature; rejects after rolling back. */
+  onLabToggle: (feature: LabFeature, enabled: boolean, client: RpcClient) => Promise<void>;
 }) {
   const { t } = useLingui();
   const save = useSave({
-    save: (next: LabFeature[], client) => onLabsChange(next, client),
+    save: (next: { feature: LabFeature; enabled: boolean }, client) =>
+      onLabToggle(next.feature, next.enabled, client),
     failed: t`Couldn't update Labs`,
   });
   const copy: Record<LabFeature, { title: string; description: string }> = {
+    mail: {
+      title: t`Mail`,
+      description: t`Read, reply to, and approve your bots' email conversations`,
+    },
+    calendar: {
+      title: t`Calendar`,
+      description: t`A unified calendar of dated records, routines, and meetings`,
+    },
     board: { title: t`Board`, description: t`A kanban board of tickets your bots can work on` },
+    collections: {
+      title: t`Collections`,
+      description: t`Structured tables, boards, and lists your bots can keep up to date`,
+    },
     brief_updates: {
       title: t`Short texts`,
       description: t`A bot setting to reply in a few short messages, like texting, with its working kept out of the chat`,
@@ -38,7 +50,7 @@ export function LabsSettingsPanel({
           data-testid={`lab-${feature}-toggle`}
           checked={labs.includes(feature)}
           disabled={save.pending}
-          onCheckedChange={(checked) => save.run(withLab(labs, feature, checked))}
+          onCheckedChange={(checked) => save.run({ feature, enabled: checked })}
         />
       ))}
     </SettingsGroup>

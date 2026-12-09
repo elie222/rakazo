@@ -907,6 +907,7 @@ it.each([false, true])(
         "Voice",
         "Messaging",
         "Labs",
+        "Changelog",
       ];
       expect(titles).toEqual(["tester@example.test", "Usage", ...links]);
       const artifacts = view.button("Artifacts")!;
@@ -1071,7 +1072,11 @@ it("holds a Labs switch while it saves, then reads the account again", async () 
   const { saving, reads } = holdPreferenceSave();
   const before = reads();
   await act(async () => board().click());
-  expect(rpc).toHaveBeenCalledWith("preferences/update", { labs: ["board"] }, expect.anything());
+  expect(rpc).toHaveBeenCalledWith(
+    "preferences/update",
+    { labToggle: { feature: "board", enabled: true } },
+    expect.anything(),
+  );
   expect(board().getAttribute("aria-checked")).toBe("true");
   expect(board().disabled).toBe(true);
   account.me = { ...account.me, labs: ["board"] };
@@ -1089,7 +1094,11 @@ it("turns a Labs switch back and releases it when the save fails", async () => {
     view.screen.querySelector<HTMLButtonElement>('[role="switch"][aria-label="Board"]')!;
   const { saving } = holdPreferenceSave();
   await act(async () => board().click());
-  expect(rpc).toHaveBeenLastCalledWith("preferences/update", { labs: [] }, expect.anything());
+  expect(rpc).toHaveBeenLastCalledWith(
+    "preferences/update",
+    { labToggle: { feature: "board", enabled: false } },
+    expect.anything(),
+  );
   expect(board().getAttribute("aria-checked")).toBe("false");
   await act(async () => saving.reject(new Error("offline")));
   await act(flush);
