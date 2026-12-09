@@ -18,13 +18,15 @@ const FIRST = "oc_agent_fakefirstcredential";
 const RECONNECTED = "oc_agent_fakereconnectedcredential";
 const LATER = "oc_agent_fakelatercredential";
 const LATEST = "oc_agent_fakelatestcredential";
+const BLOCKED = "oc_agent_fakeblockedcredential";
+const UNSAVED = "oc_agent_fakeunsavedcredential";
 const GATEWAY = "gateway.onecli.test:443";
 const calls: string[] = [];
 /**
  * Each approval answers the next token. A token in `ended` is refused as a session that is over,
  * and one in `paused` as a session that works again by itself.
  */
-const tokens = [CREDENTIAL, FIRST, RECONNECTED, LATER, LATEST];
+const tokens = [CREDENTIAL, FIRST, RECONNECTED, LATER, LATEST, BLOCKED, UNSAVED];
 const ended = new Set<string>();
 const paused = new Set<string>();
 /** Runs once before the next approval answers, as a person changing the vault meanwhile would. */
@@ -233,6 +235,13 @@ describe.skipIf(!hasDb)("connecting a bot to a credential proxy", () => {
       );
       const kept = await db.vaultCredential.findFirstOrThrow({ where: { id: saved.id } });
       expect(await store.load(kept.ciphertext, kept.id)).toBe(RECONNECTED);
+      // Checking the saved session sends its value to OneCLI: the owner sees that use.
+      expect(
+        await db.auditEvent.findMany({
+          where: { action: "credential.used", targetId: saved.id, runId: pausedRun },
+          select: { metadata: true },
+        }),
+      ).toEqual([{ metadata: expect.objectContaining({ tool: "connect_credential_proxy" }) }]);
 
       // An item removed while the person approves stays removed: the new connection is not saved
       // in its place without the bots it was limited to.
@@ -257,6 +266,31 @@ describe.skipIf(!hasDb)("connecting a bot to a credential proxy", () => {
           where: { userId: removing.me.userId, name: "onecli-agent-credential" },
         }),
       ).toBeNull();
+
+      // An item blocked while the person approves is refused by the vault, which keeps it as it
+      // was; the bot is told the new connection was not saved and can be ended.
+      const blocking = await seedOwner("blocked");
+      script = [
+        connect,
+        { text: "Open https://app.onecli.test/start-session and enter ABCD-EFGH." },
+        connect,
+      ];
+      await finishRun(blocking.me, blocking.bot.id, blocking.thread.id);
+      const unblocked = await db.vaultCredential.findFirstOrThrow({
+        where: { userId: blocking.me.userId, name: "onecli-agent-credential" },
+      });
+      expect(await store.load(unblocked.ciphertext, unblocked.id)).toBe(BLOCKED);
+      ended.add(BLOCKED);
+      beforeApproval = () =>
+        db.vaultCredential.update({ where: { id: unblocked.id }, data: { policy: "off" } });
+      const blockedRun = await finishRun(blocking.me, blocking.bot.id, blocking.thread.id);
+      const blockedEffects = await db.externalEffect.findMany({ where: { runId: blockedRun } });
+      expect(JSON.stringify(blockedEffects)).toContain("The vault refused to save");
+      expect(JSON.stringify(blockedEffects)).toContain("end it in OneCLI");
+      const stillBlocked = await db.vaultCredential.findFirstOrThrow({
+        where: { id: unblocked.id },
+      });
+      expect(stillBlocked.ciphertext).toBe(unblocked.ciphertext);
 
       // Another kind of item under the credential's name is never taken for it: nothing is asked.
       const taken = await seedOwner("taken");

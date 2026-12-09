@@ -12,6 +12,7 @@ import { CONNECT_CREDENTIAL_PROXY } from "./credential-proxy.tool-definition.js"
 import { credentialProxySignUpHeld, credentialProxyTools } from "./credential-proxy-tools.js";
 
 function setup() {
+  const cancelled = new AbortController();
   const signUp = vi.fn<CredentialProxyProvider["signUp"]>(() =>
     Promise.reject(new Error("unused")),
   );
@@ -27,8 +28,15 @@ function setup() {
     tools: { offered: [{ name: CONNECT_CREDENTIAL_PROXY }] },
     // A routine shows no chat text, so a wait needs no link and code shown first.
     run: { trigger: "routine" },
-    deps: {},
-    context: { signal: new AbortController().signal },
+    bot: { name: "Researcher" },
+    // A vault with nothing saved under the proxy's name: a call starts a sign-up.
+    deps: {
+      prisma: {
+        spaceSettingOverride: { findUnique: async () => null },
+        vaultCredential: { findFirst: async () => null },
+      },
+    },
+    context: { signal: cancelled.signal },
     state: { reply: { narrationSoFar: "" } },
   } as unknown as RunContext;
   const call = (executionId: string) =>
@@ -37,7 +45,7 @@ function setup() {
       executionId,
       finish: async (result: unknown) => result,
     }) as unknown as ToolCall;
-  return { ctx, signUp, call };
+  return { ctx, signUp, call, cancel: () => cancelled.abort() };
 }
 
 describe("connect_credential_proxy", () => {
@@ -87,5 +95,19 @@ describe("connect_credential_proxy", () => {
     const denied = { error: credentialProxySignUpEnded("Fake Proxy", "denied") };
     expect(await answers).toEqual([denied, denied]);
     expect(wait).toHaveBeenCalledTimes(1);
+  });
+
+  it("starts no sign-up for a call queued behind another once the run is cancelled", async () => {
+    const { ctx, signUp, call, cancel } = setup();
+    const request = deferred<CredentialProxySignUp>();
+    signUp.mockImplementation(() => request.promise);
+    const first = tool?.(ctx, call("connect-1"));
+    const second = tool?.(ctx, call("connect-2"));
+    await vi.waitFor(() => expect(signUp).toHaveBeenCalled());
+    cancel();
+    request.reject(new Error("fake OneCLI outage"));
+    await expect(first).rejects.toThrow("fake OneCLI outage");
+    await expect(second).rejects.toMatchObject({ name: "AbortError" });
+    expect(signUp).toHaveBeenCalledTimes(1);
   });
 });

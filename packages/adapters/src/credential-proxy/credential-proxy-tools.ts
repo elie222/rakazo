@@ -5,7 +5,7 @@ import {
   CredentialProxySignUpEnded,
 } from "@rakazo/adapter-kit";
 import type { RunContext } from "../runs/assembly/run-context.js";
-import { addRunSecrets, isRunTainted } from "../runs/assembly/run-context.js";
+import { addRunSecrets, isRunTainted, recordVaultUse } from "../runs/assembly/run-context.js";
 import { runPromotesMidTurnNarration } from "../runs/assembly/run-replies.prompt.js";
 import { publishNarrationBeforeAsk } from "../runs/lifecycle/run-progress.js";
 import type { ToolHandlers } from "../runs/tools/run-tool-gate.js";
@@ -29,6 +29,7 @@ import {
   credentialProxyChangedMeanwhile,
   credentialProxyConnected,
   credentialProxyNameTaken,
+  credentialProxyNotSaved,
   credentialProxyPaused,
   credentialProxySignUpEnded,
   credentialProxySignUpStarted,
@@ -91,6 +92,13 @@ async function savedCredentialState(
     throw error;
   }
   addRunSecrets(ctx, commandRedactionForms(credential));
+  // The value goes to the proxy to check its session: a use the owner sees in the Vault.
+  await recordVaultUse(ctx, CONNECT_CREDENTIAL_PROXY, {
+    id: row.id,
+    name: row.name,
+    spaceId: row.spaceId,
+    kind: "command",
+  });
   try {
     // Read afresh, so a session ended or resumed a moment ago counts, and the commands after
     // this share the answer.
@@ -134,6 +142,8 @@ async function connect(
   executionId: string,
 ): Promise<Record<string, unknown>> {
   const { deps, run } = ctx;
+  // A call queued behind another does nothing once the run is cancelled.
+  ctx.context.signal.throwIfAborted();
   // A call let through to wait answers for the sign-up it was let through for. Once another call
   // finished it, it answers what that came to, and it never starts one: that would skip the hold.
   const admitted = state.waits.get(executionId);
@@ -155,6 +165,8 @@ async function connect(
     if (savedState === "paused") {
       return { error: credentialProxyPaused(proxy.displayName, proxy.credentialName) };
     }
+    // The vault reads can outlast a cancel: a sign-up is never started after one.
+    ctx.context.signal.throwIfAborted();
     const request = await proxy.signUp({ name: ctx.bot.name }, ctx.context);
     state.signUp = {
       request,
@@ -218,7 +230,9 @@ async function connect(
         error: credentialProxyChangedMeanwhile(proxy.displayName, proxy.credentialName),
       });
     }
-    if (error instanceof VaultItemRefusedError) return settle({ error: error.message });
+    if (error instanceof VaultItemRefusedError) {
+      return settle({ error: credentialProxyNotSaved(proxy.displayName, error.message) });
+    }
     settle({ error: CREDENTIAL_PROXY_WAIT_ENDED });
     throw error;
   }

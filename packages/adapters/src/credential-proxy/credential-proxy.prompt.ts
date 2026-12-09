@@ -54,6 +54,11 @@ export function credentialProxyChangedMeanwhile(proxy: string, credentialName: s
   return `${credentialName} was saved, changed or removed in the vault while the user approved, so this new connection was not saved. Tell the user to end it in ${proxy}, then call ${CONNECT_CREDENTIAL_PROXY} again if this bot still can't connect.`;
 }
 
+/** The vault refused to save an approved connection, for a reason the user can act on. */
+export function credentialProxyNotSaved(proxy: string, reason: string): string {
+  return `The vault refused to save this new connection ("${reason}"). Tell the user, and that they can end it in ${proxy}.`;
+}
+
 export function credentialProxySignUpEnded(proxy: string, reason: "denied" | "expired"): string {
   return reason === "denied"
     ? `The user did not approve the connection in ${proxy}.`
