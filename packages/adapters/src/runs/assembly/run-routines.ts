@@ -484,6 +484,20 @@ export async function retryRoutineRun(deps: ExecutorDeps, runId: string) {
   try {
     retry = await deps.prisma.$transaction(async (tx) => {
       if (!(await spaceTakesWork(tx, failed.spaceId))) throw new SpaceDeletionInProgressError();
+      if (failed.pageRoutineOwnerComputerAllowed != null) {
+        // Keep the original chat open through insert. A bot being removed may hold the bot
+        // row while waiting on this thread, so the retry must not wait for that bot row.
+        const [thread] = await tx.$queryRaw<{ id: string }[]>`
+          SELECT id FROM threads WHERE id = ${failed.threadId} AND "spaceId" = ${failed.spaceId}
+          FOR KEY SHARE
+        `;
+        if (!thread) return null;
+        const [bot] = await tx.$queryRaw<{ id: string }[]>`
+          SELECT id FROM bots WHERE id = ${failed.botId} AND "spaceId" = ${failed.spaceId} AND "archivedAt" IS NULL
+          FOR SHARE SKIP LOCKED
+        `;
+        if (!bot) return null;
+      }
       // Claim the still-eligible routine without changing its state. One-shot routines
       // may already be inactive; match their crons so an edit cannot revive a paused routine.
       const claimed = await tx.routine.updateMany({
@@ -507,7 +521,12 @@ export async function retryRoutineRun(deps: ExecutorDeps, runId: string) {
           id: failed.threadId,
           spaceId: failed.spaceId,
           OR: [
-            { botId: failed.botId },
+            {
+              botId: failed.botId,
+              ...(failed.pageRoutineOwnerComputerAllowed != null
+                ? { bot: { conversationMode: "shared" } }
+                : {}),
+            },
             {
               memberBotId: failed.botId,
               memberUserId: failed.userId,

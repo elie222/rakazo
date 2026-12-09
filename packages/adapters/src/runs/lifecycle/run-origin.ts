@@ -14,8 +14,8 @@ type RunOrigin = Pick<
 >;
 
 export class RunOriginUnauthorizedError extends Error {
-  constructor() {
-    super(RUN_ORIGIN_UNAUTHORIZED_ERROR);
+  constructor(message = RUN_ORIGIN_UNAUTHORIZED_ERROR) {
+    super(message);
     this.name = "RunOriginUnauthorizedError";
   }
 }

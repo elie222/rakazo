@@ -247,7 +247,7 @@ describe("consent grants", () => {
     expect(deps.prisma.routine.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: expect.objectContaining({
-          OR: [{ active: true }, { id: "routine-1" }],
+          OR: [{ active: true }, { id: "routine-1" }, { pageActionId: "routine-1" }],
         }),
       }),
     );

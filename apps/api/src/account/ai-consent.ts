@@ -125,7 +125,9 @@ export async function aiConsentStatus(
             modelId: { not: null },
             bot: { archivedAt: null },
             ...(botIds ? { botId: { in: botIds } } : {}),
-            OR: query.routineId ? [{ active: true }, { id: query.routineId }] : [{ active: true }],
+            OR: query.routineId
+              ? [{ active: true }, { id: query.routineId }, { pageActionId: query.routineId }]
+              : [{ active: true }],
           },
           select: { modelProvider: true, modelId: true, thinkingLevel: true },
         })
