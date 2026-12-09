@@ -29,6 +29,8 @@ const calls: string[] = [];
 const tokens = [CREDENTIAL, FIRST, RECONNECTED, LATER, LATEST, BLOCKED, UNSAVED];
 const ended = new Set<string>();
 const paused = new Set<string>();
+/** When a token's session ends, for one that does; the others never end. */
+const ends = new Map<string, string>();
 /** Runs once before the next approval answers, as a person changing the vault meanwhile would. */
 let beforeApproval: (() => Promise<unknown>) | undefined;
 
@@ -71,7 +73,7 @@ const fakeOneCli = createServer(async (request, response) => {
     if (paused.has(token)) {
       return send(401, { error: { code: "session_paused", message: "This session is paused." } });
     }
-    return send(200, session);
+    return send(200, { ...session, expiresAt: ends.get(token) ?? null });
   }
   send(404, { error: { code: "not_found", message: "Not found" } });
 });
@@ -160,7 +162,12 @@ describe.skipIf(!hasDb)("connecting a bot to a credential proxy", () => {
         { name: "shell", args: { command: "echo two" } },
       ];
       execute.mockClear();
-      await finishRun(me, bot.id, thread.id);
+      // A session that ends: connecting finds it saved and says when, so the user can keep it.
+      ends.set(CREDENTIAL, "2099-01-01T00:00:00.000Z");
+      const second = await finishRun(me, bot.id, thread.id);
+      const found = await db.externalEffect.findMany({ where: { runId: second } });
+      expect(JSON.stringify(found)).toContain("is saved and OneCLI takes it");
+      expect(JSON.stringify(found)).toContain("The connection ends at 2099-01-01T00:00:00.000Z");
       expect(instructions[1]).toContain("Your shell's HTTPS calls go through OneCLI");
       const requests = execute.mock.calls.map(([, request]) => request);
       const setups = requests.filter((request) => request.argv[0] === "sh");

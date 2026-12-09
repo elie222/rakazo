@@ -73,7 +73,11 @@ async function savedCredentialState(
   ctx: RunContext,
   proxy: CredentialProxyProvider,
 ): Promise<
-  "works" | "paused" | "other" | { replaces: { id: string; ciphertext: string } } | undefined
+  | { works: { expiresAt: Date | null } }
+  | "paused"
+  | "other"
+  | { replaces: { id: string; ciphertext: string } }
+  | undefined
 > {
   const { prisma, secretStore } = ctx.deps;
   const row = await prisma.vaultCredential.findFirst({
@@ -102,8 +106,8 @@ async function savedCredentialState(
   try {
     // Read afresh, so a session ended or resumed a moment ago counts, and the commands after
     // this share the answer.
-    await credentialProxySession(ctx, proxy, credential, { fresh: true });
-    return "works";
+    const { expiresAt } = await credentialProxySession(ctx, proxy, credential, { fresh: true });
+    return { works: { expiresAt } };
   } catch (error) {
     if (error instanceof CredentialProxyRefused) return replace;
     if (error instanceof CredentialProxyPaused) return "paused";
@@ -159,8 +163,11 @@ async function connect(
     // Saved, but no longer for this bot to use: blocked or limited away meanwhile.
     if (saved && !savedState) return { error: HIDDEN_ITEM };
     if (savedState === "other") return { error: credentialProxyNameTaken(proxy.credentialName) };
-    if (savedState === "works") {
-      return { error: credentialProxyAlreadySaved(proxy.displayName, proxy.credentialName) };
+    if (typeof savedState === "object" && "works" in savedState) {
+      const { expiresAt } = savedState.works;
+      return {
+        error: credentialProxyAlreadySaved(proxy.displayName, proxy.credentialName, expiresAt),
+      };
     }
     if (savedState === "paused") {
       return { error: credentialProxyPaused(proxy.displayName, proxy.credentialName) };

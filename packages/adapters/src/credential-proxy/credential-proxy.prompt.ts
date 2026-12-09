@@ -31,15 +31,23 @@ export function credentialProxySignUpStarted(proxy: string): string {
   return `Give the user this link and code now, then call ${CONNECT_CREDENTIAL_PROXY} again to wait while they sign in to ${proxy} and approve.`;
 }
 
-export function credentialProxyConnected(proxy: string, expiresAt: Date | null): string {
-  const connected = `Connected. From your next shell command on, its HTTPS calls go through ${proxy}.`;
+/** When a connection ends, said whenever one is connected or found, so the user can keep it longer. */
+function endsNote(proxy: string, expiresAt: Date | null): string {
   return expiresAt
-    ? `${connected} The connection ends at ${expiresAt.toISOString()}: tell the user, who can keep it longer in ${proxy}.`
-    : connected;
+    ? ` The connection ends at ${expiresAt.toISOString()}: tell the user, who can keep it longer in ${proxy}.`
+    : "";
 }
 
-export function credentialProxyAlreadySaved(proxy: string, credentialName: string): string {
-  return `${credentialName} is saved and ${proxy} takes it, so this bot is connected. To connect anew, the user disconnects it in ${proxy} first.`;
+export function credentialProxyConnected(proxy: string, expiresAt: Date | null): string {
+  return `Connected. From your next shell command on, its HTTPS calls go through ${proxy}.${endsNote(proxy, expiresAt)}`;
+}
+
+export function credentialProxyAlreadySaved(
+  proxy: string,
+  credentialName: string,
+  expiresAt: Date | null,
+): string {
+  return `${credentialName} is saved and ${proxy} takes it, so this bot is connected.${endsNote(proxy, expiresAt)} To connect anew, the user disconnects it in ${proxy} first.`;
 }
 
 export function credentialProxyPaused(proxy: string, credentialName: string): string {
