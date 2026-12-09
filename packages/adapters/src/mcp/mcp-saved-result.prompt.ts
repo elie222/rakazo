@@ -19,3 +19,7 @@ export const SAVE_TO_TURNED_OFF =
 export function notSaved<Result extends object>(reason: string, result: Result) {
   return { ...result, notSaved: `The call succeeded, but its result was not saved: ${reason}` };
 }
+
+export function saveBlocked(toolName: string, ruleSuffix: string): string {
+  return `Saving results to files is blocked in this space${ruleSuffix}. Call ${toolName} again without saveTo to get the result directly.`;
+}

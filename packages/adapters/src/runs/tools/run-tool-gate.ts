@@ -53,6 +53,7 @@ import {
 import { pagePaymentPrecheck, paysWithWallet } from "../../billing/spending-gate.js";
 import { resumeDeviceInvocation } from "../../devices/execution/device-invocations.js";
 import { PHONE_APP_USAGE_TOOL } from "../../devices/tools/phone-app-usage.tool-definition.js";
+import { saveBlocked } from "../../mcp/mcp-saved-result.prompt.js";
 import { reportBotMessageWait } from "../../messaging/bot-messages.js";
 import { findConnectedModelCredential } from "../../models/model-selection.js";
 import { paidRequestEffect } from "../../payments/paid-request.js";
@@ -488,7 +489,7 @@ export async function gateToolCall(
       result: refusal(
         "approval_denied",
         approvalResolved.decision === "deny" && ruledRules === savedFileRules
-          ? `Saving results to files is blocked in this space${blockingRuleSuffix(approvalResolved)}. Call ${name} again without saveTo to get the result directly.`
+          ? saveBlocked(name, blockingRuleSuffix(approvalResolved))
           : approvalResolved.decision === "deny"
             ? `${name} is blocked in this space${blockingRuleSuffix(approvalResolved)}. Don't try it another way; tell the user it's blocked.`
             : approvalResolved.source === "stale_connection"

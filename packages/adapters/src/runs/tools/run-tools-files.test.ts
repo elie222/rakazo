@@ -659,6 +659,12 @@ describe("connectorFileWriter", () => {
     expect(exact.text).toBe('{"pin":"[redacted]","id":98765432109876543210}');
   });
 
+  it("removes an escaped run secret from JSON inside other text", async () => {
+    const { write } = writer([], { secrets: ["SECRET"] });
+    const saved = await write("a.txt", '{"token":"\\u0053ECRET"}\nDone.');
+    expect(saved.text).toBe('{"token":"[redacted]"}\nDone.');
+  });
+
   it("keeps every value when a redacted key matches another", async () => {
     const { write } = writer([], { secrets: ["SECRET"] });
     const saved = await write("a.json", '{"SECRET":1,"[redacted]":2}');

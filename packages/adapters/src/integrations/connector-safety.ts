@@ -1,6 +1,7 @@
 import { REDACTED_MARKER, redactSecrets } from "@rakazo/core";
 import { sanitizeSensitiveText } from "../runtime/pi/pi-runtime-errors.js";
 
+const STRING_LITERAL = /"(?:[^"\\]|\\.)*"/g;
 const STRING_FIELD = /("([\w.-]+)"\s*:\s*)"(?:[^"\\]|\\.)*"/g;
 const CREDENTIAL_NAME = /api[._-]?key|token|password|passwd|secret|authorization|credential/i;
 const PAGINATION_TOKEN = /^(?:next[._-]?)?page[._-]?token$/i;
@@ -91,9 +92,19 @@ export function redactJsonText(text: string, secrets: string[]): string {
       return value;
     });
   } catch {
-    // Text that is not one JSON document may still hold JSON, so the escaped forms JSON writers
-    // commonly use are matched too.
-    return redactSecrets(text, escapedForms(secrets));
+    // Text that is not one JSON document may still hold JSON, so each string literal in it is
+    // checked after decoding, and the escaped forms JSON writers commonly use are matched too.
+    const literals = text.replace(STRING_LITERAL, (literal) => {
+      try {
+        const value: unknown = JSON.parse(literal);
+        return typeof value === "string" && redactSecrets(value, secrets) !== value
+          ? JSON.stringify(redactSecrets(value, secrets))
+          : literal;
+      } catch {
+        return literal;
+      }
+    });
+    return redactSecrets(literals, escapedForms(secrets));
   }
   return found ? JSON.stringify(parsed) : asText;
 }
