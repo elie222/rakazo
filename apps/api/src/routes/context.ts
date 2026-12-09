@@ -376,20 +376,22 @@ export function createRouterContext(deps: RouterDeps) {
     }).primary;
     if (
       role === "approval" &&
-      deploymentPrimary &&
-      !isAutoReviewCheckerConfigured({
-        checker: { provider: deploymentPrimary.provider, model: deploymentPrimary.modelId },
-      })
+      (!deploymentPrimary ||
+        !isAutoReviewCheckerConfigured({
+          checker: { provider: deploymentPrimary.provider, model: deploymentPrimary.modelId },
+        }))
     ) {
       try {
-        const ready = await hasReadyModelCredential(
-          deps.prisma,
-          deps.secrets,
-          actor,
-          deploymentPrimary.provider,
-          deploymentPrimary.modelId,
-          { codexCatalog, allowPrivateEndpoint: deps.env.mcpAllowPrivateEndpoint },
-        );
+        const ready =
+          deploymentPrimary !== null &&
+          (await hasReadyModelCredential(
+            deps.prisma,
+            deps.secrets,
+            actor,
+            deploymentPrimary.provider,
+            deploymentPrimary.modelId,
+            { codexCatalog, allowPrivateEndpoint: deps.env.mcpAllowPrivateEndpoint },
+          ));
         // Runs then check with the main provider's small model (effectiveApprovalModel).
         if (!ready)
           deploymentPrimary = await mainProviderReviewModel(
