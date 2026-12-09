@@ -1,4 +1,4 @@
-import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import type { JobPublisher } from "@rakazo/adapter-kit";
 import { ClientError, displayName } from "@rakazo/core";
 import { GUEST_ROLE, isOwnerRole } from "../billing/billing.js";
@@ -19,15 +19,8 @@ import { createPendingSteeringRun } from "../threads/thread-steering.js";
 import type { RunTeardownTarget } from "./groups.js";
 import { snapshotRunTeardownTargets } from "./groups.js";
 import {
-  enforceSpaceInviteDomain,
-  invitationEmailAllowance,
-  lockJoinChecks,
-  lockOrganizationMembers,
-  normalizeEmail,
   OrganizationAdminRequiredError,
   organizationRole,
-  recordInvitationEmail,
-  requireInvitableAddress,
 } from "./organization-members.js";
 import {
   lockSpaceDeletion,
@@ -36,7 +29,6 @@ import {
   rehomeSharedItems,
   SpaceLimitError,
   SpaceNotFoundError,
-  SpacePausedError,
 } from "./spaces.js";
 
 /** Owner-only actions. */

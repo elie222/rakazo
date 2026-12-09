@@ -324,10 +324,10 @@ export async function removeOrganizationAllowedDomain(
 }
 
 /**
- * Row-locks the organization and the person a join checks, after the join's advisory locks, and
- * returns the organization's allowed domains. A serializable join reads both before it waits on
- * those locks, so a change committed meanwhile to the allowed domains or the person's address
- * fails it here, and its retry checks again.
+ * Row-locks the organization, the person a join checks and their membership in it, after the
+ * join's advisory locks, and returns the organization's allowed domains. A serializable join reads
+ * these before it waits on those locks, so a change committed meanwhile to the allowed domains,
+ * the person's address or their role fails it here, and its retry checks again.
  */
 export async function lockJoinChecks(
   tx: Prisma.TransactionClient,
@@ -337,6 +337,11 @@ export async function lockJoinChecks(
     SELECT "allowedDomains" FROM "organization" WHERE id = ${input.organizationId} FOR SHARE
   `;
   await tx.$queryRaw`SELECT id FROM "user" WHERE id = ${input.userId} FOR SHARE`;
+  await tx.$queryRaw`
+    SELECT id FROM "member"
+    WHERE "organizationId" = ${input.organizationId} AND "userId" = ${input.userId}
+    FOR SHARE
+  `;
   return organization?.allowedDomains ?? [];
 }
 
