@@ -320,7 +320,12 @@ export function accountRoutes(ctx: RouterContext) {
           });
         }
         await preferencesChanged(userId);
-        if (labs && !labs.includes("texted_codes") && !deploymentLabs.includes("texted_codes"))
+        const { labToggle } = input;
+        if (
+          labToggle?.feature === "texted_codes" &&
+          !labToggle.enabled &&
+          !deploymentLabs.includes("texted_codes")
+        )
           await switchOffTextedCodes(deps, context.actor);
         if (botAvatarSet !== undefined) {
           // Every bot of this user not pinned to another set follows the new default, in every

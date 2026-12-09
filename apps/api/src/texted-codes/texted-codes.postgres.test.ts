@@ -634,14 +634,24 @@ describePostgres("texted codes from a paired relay (PostgreSQL)", () => {
     const refused = await rpc(ada.actor, "textedCodes/createPairing");
     expect(refused.status).toBe(403);
     // Turned on in Labs: it pairs and takes codes.
-    expect((await rpc(ada.actor, "preferences/update", { labs: ["texted_codes"] })).status).toBe(
-      200,
-    );
+    expect(
+      (
+        await rpc(ada.actor, "preferences/update", {
+          labToggle: { feature: "texted_codes", enabled: true },
+        })
+      ).status,
+    ).toBe(200);
     const relay = await pair(ada);
     const card = await codeCard(ada);
     expect(await post(relay, card)).toMatchObject({ status: "offered" });
     // Left in Labs: the relay is off, its held code is gone, and nothing more is taken.
-    expect((await rpc(ada.actor, "preferences/update", { labs: [] })).status).toBe(200);
+    expect(
+      (
+        await rpc(ada.actor, "preferences/update", {
+          labToggle: { feature: "texted_codes", enabled: false },
+        })
+      ).status,
+    ).toBe(200);
     expect(await offerSecret(ada, card)).toBeNull();
     expect(await armed(relay)).toMatchObject({ enabled: false, windows: [] });
     expect(await post(relay, await codeCard(ada))).toMatchObject({
@@ -649,7 +659,9 @@ describePostgres("texted codes from a paired relay (PostgreSQL)", () => {
       reason: "disabled",
     });
     // Back on in Labs: the same relay takes codes again.
-    await rpc(ada.actor, "preferences/update", { labs: ["texted_codes"] });
+    await rpc(ada.actor, "preferences/update", {
+      labToggle: { feature: "texted_codes", enabled: true },
+    });
     expect(await armed(relay)).toMatchObject({ enabled: true });
   });
 
@@ -1197,7 +1209,9 @@ describePostgres("texted codes from a paired relay (PostgreSQL)", () => {
     const relay = await pair(ada);
     const card = await codeCard(ada);
     expect(await post(relay, card)).toMatchObject({ status: "offered" });
-    await rpc(ada.actor, "preferences/update", { labs: [] });
+    await rpc(ada.actor, "preferences/update", {
+      labToggle: { feature: "texted_codes", enabled: false },
+    });
     // Off: the held code and the card's offer are gone, and the card waits for the person.
     expect((await ask(card)).codeOffer).toBeUndefined();
     expect(await offerSecret(ada, card)).toBeNull();
@@ -1211,7 +1225,9 @@ describePostgres("texted codes from a paired relay (PostgreSQL)", () => {
     expect(use.body.code).toBe("texted_code_not_waiting");
 
     // Disconnecting drops them too; and Use needs texted codes still on.
-    await rpc(ada.actor, "preferences/update", { labs: ["texted_codes"] });
+    await rpc(ada.actor, "preferences/update", {
+      labToggle: { feature: "texted_codes", enabled: true },
+    });
     const next = await codeCard(ada);
     expect(await post(relay, next)).toMatchObject({ status: "offered" });
     await system.user.update({ where: { id: ada.userId }, data: { labs: [] } });
