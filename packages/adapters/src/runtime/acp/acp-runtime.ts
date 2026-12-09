@@ -69,6 +69,12 @@ const PROTOCOL_VERSION = 1;
 const MAX_REMEMBERED_REPLIES = 200;
 /** How long a turn that ends early waits for the CLI to settle its cancelled prompt. */
 const CANCEL_GRACE_MS = 3_000;
+/**
+ * The CLI sends the whole session to the model at every step, so a chat's session that keeps
+ * growing makes every later step dearer. Once a turn's steps read more than this on average, the
+ * next turn starts a new session from the chat history, as it does after a restart.
+ */
+const SESSION_STEP_TOKENS_LIMIT = 120_000;
 
 const agentFolder = privateFolder("rakazo-agent-cli", false);
 
@@ -251,6 +257,7 @@ async function runAcpTurn(
       agentTools.map((tool) => descriptor.toolCallName(ACP_TOOL_SERVER, tool.name)),
     );
     let toolsRunning = 0;
+    let toolCalls = 0;
     let quietSince = Date.now();
     let afterTool = false;
     let thinking = false;
@@ -271,6 +278,7 @@ async function runAcpTurn(
       const tool = byName.get(name);
       if (!tool) return errorResult(unknownToolText(name));
       toolsRunning += 1;
+      toolCalls += 1;
       afterTool = true;
       try {
         const id = randomUUID();
@@ -622,6 +630,15 @@ async function runAcpTurn(
         current.replies.delete(current.replies.values().next().value!);
       }
     }
+    const stepTokens = averageStepTokens(response.usage, toolCalls);
+    if (ownsChatSession && stepTokens > SESSION_STEP_TOKENS_LIMIT) {
+      forgetSession(key);
+      droppedSession = true;
+      getLogger().info("The agent CLI session grew large; the next turn starts a new one", {
+        agent: descriptor.id,
+        stepTokens: Math.round(stepTokens),
+      });
+    }
     // Helpers read the answer from here.
     push(replyText.trim() ? { type: "done", text: replyText } : { type: "done" });
   } catch (error) {
@@ -810,6 +827,14 @@ function flattenValues(options: unknown): string[] {
         ? [option.value]
         : [],
   );
+}
+
+/** What the prompt's model steps read on average: one step, then one more per tool call. */
+function averageStepTokens(raw: unknown, toolCalls: number): number {
+  if (!raw || typeof raw !== "object") return 0;
+  const usage = raw as Record<string, unknown>;
+  const count = (name: string) => (typeof usage[name] === "number" ? (usage[name] as number) : 0);
+  return (count("inputTokens") + count("cachedReadTokens")) / (toolCalls + 1);
 }
 
 /** Usage is reported only when the CLI gives it; the plan pays, so its cost is unknown. */

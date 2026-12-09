@@ -9,6 +9,7 @@
 //   "fail"        answers the prompt with an error
 //   "silent"      ends the turn without a reply
 //   "twice"       calls get_weather twice, then ends the turn without a reply
+//   "bigcontext"  replies "ok", reporting a step that read a large context
 // anything else gets the reply "ok".
 import { randomUUID } from "node:crypto";
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
@@ -213,6 +214,8 @@ async function prompt(params) {
     sessionUpdate: "agent_message_chunk",
     content: { type: "text", text: "ok" },
   });
+  if (text.includes("bigcontext"))
+    return { stopReason: "end_turn", usage: { inputTokens: 2_000, cachedReadTokens: 200_000 } };
   return { stopReason: "end_turn" };
 }
 
