@@ -205,7 +205,9 @@ export default function Integrations() {
     pending: sourcePending,
     formProps,
   } = useCustomSourceForm({
-    sourcePresets: sourcePresets.filter(({ url }) => !url || !addedEndpoints.has(url)),
+    sourcePresets: presetsOutsideCatalog(sourcePresets, catalog).filter(
+      ({ url }) => !url || !addedEndpoints.has(url),
+    ),
     stale,
     authorizeMcp,
     setOauthServerId,
@@ -260,7 +262,10 @@ export default function Integrations() {
   const directPresets =
     category || !directReady
       ? []
-      : presetsOutsideCatalog(browseMcpPresets(sourcePresets, query), catalog);
+      : presetsOutsideCatalog(
+          browseMcpPresets(sourcePresets, query, { catalogEmpty: catalogReady && !catalog.length }),
+          catalog,
+        );
   const showFeatured = !query.trim();
   const catalogApps = useMemo(() => filterConnectionCatalogItems(catalog, query), [catalog, query]);
   const filtering = Boolean(query.trim() || category);

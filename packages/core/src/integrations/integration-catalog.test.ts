@@ -124,5 +124,6 @@ describe("browseMcpPresets", () => {
   it("shows featured presets while browsing and any match while searching", () => {
     expect(browseMcpPresets(presets, " ").map(({ id }) => id)).toEqual(["a"]);
     expect(browseMcpPresets(presets, "sched").map(({ id }) => id)).toEqual(["b"]);
+    expect(browseMcpPresets(presets, "", { catalogEmpty: true })).toHaveLength(2);
   });
 });

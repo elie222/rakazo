@@ -81,11 +81,16 @@ export function catalogMcpServers(
   return [...servers.values()];
 }
 
-/** Featured presets while browsing, and every preset whose name matches a search. */
-export function browseMcpPresets(presets: readonly McpSourcePreset[], query: string) {
+/** Every preset whose name matches a search. While browsing, the featured ones beside a
+ * connected-app catalog, and all of them when there is no catalog to browse instead. */
+export function browseMcpPresets(
+  presets: readonly McpSourcePreset[],
+  query: string,
+  { catalogEmpty = false }: { catalogEmpty?: boolean } = {},
+) {
   const term = query.trim().toLowerCase();
   return presets.filter((preset) =>
-    term ? preset.name.toLowerCase().includes(term) : preset.featured,
+    term ? preset.name.toLowerCase().includes(term) : catalogEmpty || preset.featured,
   );
 }
 

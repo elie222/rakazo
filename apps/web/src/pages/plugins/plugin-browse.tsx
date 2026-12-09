@@ -92,7 +92,10 @@ export function PluginBrowse({
   const presets =
     category || !directReady
       ? []
-      : presetsOutsideCatalog(browseMcpPresets(sourcePresets, term), catalog);
+      : presetsOutsideCatalog(
+          browseMcpPresets(sourcePresets, term, { catalogEmpty: catalogLoaded && !catalog.length }),
+          catalog,
+        );
   const remoteMatches =
     searchingPublic && publicCatalog.data
       ? catalogMcpServers(publicCatalog.data.results, {
