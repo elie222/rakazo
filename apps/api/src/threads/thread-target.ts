@@ -700,6 +700,7 @@ export async function sendThreadMessage(
             modelId: true,
             modelPinned: true,
             thinkingLevel: true,
+            routineRecentHistoryOnly: true,
             routine: { select: { inChat: true } },
           },
         });
@@ -939,6 +940,7 @@ export async function sendThreadMessage(
           modelProvider: true,
           modelId: true,
           modelPinned: true,
+          routineRecentHistoryOnly: true,
           routine: { select: { inChat: true } },
           thinkingLevel: true,
           updatedAt: true,

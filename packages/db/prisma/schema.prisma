@@ -1712,6 +1712,8 @@ model Run {
   // A Page run may not gain full history if its routine is edited while queued.
   routineRecentHistoryOnly Boolean @default(false)
   routineItemsDisabled Boolean @default(false)
+  // Null for ordinary runs; Page runs cannot gain permission after confirmation.
+  pageRoutineOwnerComputerAllowed Boolean?
   routineId            String?
   routine              Routine?          @relation(fields: [routineId], references: [id], onDelete: SetNull)
   retryOfRunId         String?           @unique

@@ -166,6 +166,7 @@ async function startReactionTurn(
       status: true,
       userId: true,
       trigger: true,
+      routineRecentHistoryOnly: true,
       routine: { select: { inChat: true } },
     },
   });

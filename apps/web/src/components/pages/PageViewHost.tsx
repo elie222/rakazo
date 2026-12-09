@@ -105,6 +105,7 @@ function OpenPage({
     askChat,
     true,
     canRunRoutine,
+    routineVersion,
   );
   const [shareOpen, setShareOpen] = useState(false);
   const link = useQuery({

@@ -127,9 +127,11 @@ export async function routineRunUsesOwnerComputer(
     botId: string;
     taskId: string;
     threadId: string;
+    pageRoutineOwnerComputerAllowed?: boolean | null;
   },
 ): Promise<boolean> {
-  if (run.trigger !== "routine" || !run.routineId) return false;
+  if (run.trigger !== "routine" || !run.routineId || run.pageRoutineOwnerComputerAllowed === false)
+    return false;
   const routine = await prisma.routine.findUnique({
     where: { id: run.routineId },
     select: {

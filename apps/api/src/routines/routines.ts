@@ -460,6 +460,7 @@ export async function createRoutineTestRun(
       routineId: routine.id,
       routineRecentHistoryOnly: pageRun && !routine.inChat,
       routineItemsDisabled: pageRun && !routine.rememberItems,
+      pageRoutineOwnerComputerAllowed: pageRun ? !!routine.computerPromptHash : null,
       ...routineRunModelPin(currentModel),
       clientNonce: nonce,
     },

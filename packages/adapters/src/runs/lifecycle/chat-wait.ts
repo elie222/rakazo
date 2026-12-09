@@ -6,7 +6,7 @@ import {
   QUEUE_HOLDING_RUN_STATUSES,
 } from "@rakazo/core";
 import type { Prisma } from "@rakazo/db";
-import { HOLDS_CHAT, handQueuedRunToWorkingRun } from "@rakazo/db";
+import { HOLDS_CHAT, handQueuedRunToWorkingRun, runHoldsChat } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { dueRoutineHandoverPrompt } from "../../routines/routine-conversation.prompt.js";
 import { ROUTINE_WATCH_NOTE_START } from "../../routines/routine-watch.prompt.js";
@@ -56,7 +56,7 @@ export function claimWaitsForChat(
 ): Prisma.RunWhereInput {
   const chatFree: Prisma.RunWhereInput = { thread: { runs: { none: busyRunWhere(run, now) } } };
   if (run.trigger !== "routine") return chatFree;
-  return { OR: [{ routine: { is: { inChat: false } } }, chatFree] };
+  return { OR: [{ NOT: HOLDS_CHAT }, chatFree] };
 }
 
 /** A person's turn that never waits for its chat, so a chat-waiting run must not start first. */
@@ -108,9 +108,9 @@ export async function holdRunForChat(deps: ExecutorDeps, run: ChatWaitingRun): P
   // run was loaded.
   const current = await deps.prisma.run.findUnique({
     where: { id: run.id },
-    select: { routine: { select: { inChat: true } } },
+    select: { routineRecentHistoryOnly: true, routine: { select: { inChat: true } } },
   });
-  if (current?.routine && !current.routine.inChat) return;
+  if (current && !runHoldsChat({ ...current, trigger: run.trigger })) return;
   const now = new Date();
   // Not due yet: its wake comes back here.
   if (run.wakeAt && run.wakeAt > now) return;
@@ -172,7 +172,7 @@ export async function startRunsWaitingOnChat(
       OR: [
         {
           trigger: { in: [...CHAT_WAITING_TRIGGERS] },
-          OR: [{ routineId: null }, { routine: { is: { inChat: true } } }],
+          ...HOLDS_CHAT,
           wakeAt: { gt: new Date() },
         },
         {

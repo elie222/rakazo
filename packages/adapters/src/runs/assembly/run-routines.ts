@@ -547,6 +547,7 @@ export async function retryRoutineRun(deps: ExecutorDeps, runId: string) {
           retryOfRunId: failed.id,
           routineRecentHistoryOnly: failed.routineRecentHistoryOnly,
           routineItemsDisabled: failed.routineItemsDisabled,
+          pageRoutineOwnerComputerAllowed: failed.pageRoutineOwnerComputerAllowed,
           ...(failed.modelPinned
             ? {
                 modelProvider: failed.modelProvider,

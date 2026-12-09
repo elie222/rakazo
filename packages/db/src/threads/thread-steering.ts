@@ -489,12 +489,19 @@ export async function handQueuedRunToWorkingRun(
           threadId: true,
           taskId: true,
           userId: true,
+          pageRoutineOwnerComputerAllowed: true,
           routine: { select: { watch: true } },
         },
       });
       // Only a saved schedule's own instructions: a watch's note quotes what it read, and other
       // routine-trigger turns, such as check-ins, run with tools of their own.
-      if (!queued?.routine || queued.routine.watch !== null) return null;
+      // A Page confirmation starts its own run, never instructions in another turn.
+      if (
+        !queued?.routine ||
+        queued.routine.watch !== null ||
+        queued.pageRoutineOwnerComputerAllowed != null
+      )
+        return null;
       await tx.$queryRaw`SELECT id FROM threads WHERE id = ${queued.threadId} FOR UPDATE`;
       const candidates = await tx.run.findMany({
         where: {
