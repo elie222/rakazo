@@ -351,8 +351,8 @@ export async function removeOrganizationAllowedDomain(
 }
 
 /**
- * Row-locks the organization, the person a join checks and their membership in it, after the
- * join's advisory locks, and returns the organization's allowed domains. A serializable join reads
+ * Row-locks the organization, the person a join checks and their membership in it, and returns
+ * the organization's allowed domains. A serializable join reads
  * these before it waits on those locks, so a change committed meanwhile to the allowed domains,
  * the person's address or their role fails it here, and its retry checks again.
  */
@@ -381,22 +381,20 @@ export async function requireInvitableAddress(
   organizationId: string,
   email: string,
 ): Promise<void> {
-  const [organization, [member]] = await Promise.all([
-    tx.organization.findUniqueOrThrow({
-      where: { id: organizationId },
-      select: { allowedDomains: true },
-    }),
-    // Literal case-insensitive equality: Prisma's insensitive `equals` is ILIKE, where "_" is a
-    // wildcard.
-    tx.$queryRaw<Array<{ id: string }>>`
-      SELECT m.id FROM "member" m JOIN "user" u ON u.id = m."userId"
-      WHERE m."organizationId" = ${organizationId} AND m.role <> ${GUEST_ROLE}
-        AND lower(u.email) = lower(${email})
-      LIMIT 1
-    `,
-  ]);
-  if (!member && !emailMatchesAllowedDomains(email, organization.allowedDomains))
-    throw new OrganizationDomainNotAllowedError("manager");
+  const { allowedDomains } = await tx.organization.findUniqueOrThrow({
+    where: { id: organizationId },
+    select: { allowedDomains: true },
+  });
+  if (emailMatchesAllowedDomains(email, allowedDomains)) return;
+  // Literal case-insensitive equality: Prisma's insensitive `equals` is ILIKE, where "_" is a
+  // wildcard.
+  const [member] = await tx.$queryRaw<Array<{ id: string }>>`
+    SELECT m.id FROM "member" m JOIN "user" u ON u.id = m."userId"
+    WHERE m."organizationId" = ${organizationId} AND m.role <> ${GUEST_ROLE}
+      AND lower(u.email) = lower(${email})
+    LIMIT 1
+  `;
+  if (!member) throw new OrganizationDomainNotAllowedError("manager");
 }
 
 /**

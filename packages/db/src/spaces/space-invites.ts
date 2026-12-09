@@ -8,7 +8,6 @@ import {
   enforceSpaceInviteDomain,
   invitationEmailAllowance,
   lockJoinChecks,
-  lockOrganizationMembers,
   normalizeEmail,
   recordInvitationEmail,
   requireInvitableAddress,
@@ -67,17 +66,6 @@ export async function createSpaceInvite(
   const mail =
     input.email && to ? { ...input.email, to, recipient: input.email.recipientKey(to) } : null;
   const email = await prisma.$transaction(async (tx) => {
-    // An emailed link is checked against the organization's allowed domains, under the lock a
-    // change to them takes, which always comes before a Space's own lock.
-    const organizationId = mail
-      ? (
-          await tx.space.findUnique({
-            where: { id: input.spaceId },
-            select: { organizationId: true },
-          })
-        )?.organizationId
-      : undefined;
-    if (organizationId) await lockOrganizationMembers(tx, organizationId);
     // Serializes concurrent links for one Space, so the cap holds, and checks the owner under
     // the same lock a handover takes.
     await lockSpaceDeletion(tx, input.spaceId);
@@ -91,7 +79,7 @@ export async function createSpaceInvite(
     // A Space being deleted would refuse the link the moment it is opened.
     const space = await tx.space.findUnique({
       where: { id: input.spaceId },
-      select: { deletingAt: true, name: true },
+      select: { deletingAt: true, name: true, organizationId: true },
     });
     if (!space || space.deletingAt) throw new SpaceNotFoundError();
     const open = await tx.spaceInvite.count({
@@ -99,8 +87,9 @@ export async function createSpaceInvite(
     });
     if (open >= MAX_OPEN_SPACE_INVITES) throw new SpaceInviteLimitError();
     // Before the daily limits, so an address that cannot join never uses one up. Someone who
-    // already belongs to the organization may be brought into one more of its Spaces.
-    if (mail && organizationId) await requireInvitableAddress(tx, organizationId, mail.to);
+    // already belongs to the organization may be brought into one more of its Spaces. Accepting
+    // checks again, so a domain change made meanwhile still applies.
+    if (mail) await requireInvitableAddress(tx, space.organizationId, mail.to);
     const { send } = mail
       ? await invitationEmailAllowance(tx, { userId: input.userId, ...mail })
       : { send: false };
@@ -231,14 +220,14 @@ export async function acceptSpaceInvite(
         const { invite, alreadyMember } = await findInvite(tx, input.token, input.userId);
         const result = { spaceId: invite.spaceId, organizationId: invite.space.organizationId };
         if (alreadyMember) return { ...result, joined: false };
-        await lockOrganizationMembers(tx, invite.space.organizationId);
-        await lockSpaceDeletion(tx, invite.spaceId);
-        // Under the lock a change to the allowed domains takes, and before the link is claimed,
-        // so someone refused never uses it up.
+        // Row locks, not the organization's member lock, so a busy Space never holds up joins
+        // to the organization's other Spaces. Before the link is claimed, so someone refused
+        // never uses it up.
         const allowedDomains = await lockJoinChecks(tx, {
           organizationId: invite.space.organizationId,
           userId: input.userId,
         });
+        await lockSpaceDeletion(tx, invite.spaceId);
         await enforceSpaceInviteDomain(tx, {
           organizationId: invite.space.organizationId,
           allowedDomains,

@@ -1566,13 +1566,14 @@ describePostgres("organization members and invitations (PostgreSQL)", () => {
     const release = deferred<void>();
     const change = system.$transaction(async (tx) => {
       await lockOrganizationMembers(tx, organizationId);
-      const [backend] = await tx.$queryRaw<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`;
-      held.resolve(backend!.pid);
-      await release.promise;
+      // Written but not committed: joins wait on this lock or on the organization's row.
       await tx.organization.update({
         where: { id: organizationId },
         data: { allowedDomains: ["acme.test"] },
       });
+      const [backend] = await tx.$queryRaw<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`;
+      held.resolve(backend!.pid);
+      await release.promise;
     });
     const pid = await Promise.race([held.promise, change.then(() => 0)]);
     const pending = request();
