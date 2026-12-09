@@ -543,11 +543,17 @@ export function standingApprovalSite(
 }
 
 /**
- * The every-site rule covers only fetches: other tools send the run's data to the site, which an
- * approval for reading pages does not cover.
+ * An every-site allow covers only fetches: other tools send the run's data to the site, which an
+ * approval for reading pages does not cover. Blocking or asking about every site covers them all.
  */
-function siteRuleCovers(value: string, site: string, toolName: string | undefined): boolean {
-  return value === ANY_SITE_RULE_VALUE ? toolName === "web_fetch" : value === site;
+function siteRuleCovers(
+  rule: ActionApprovalRule,
+  site: string,
+  toolName: string | undefined,
+): boolean {
+  const value = rule.matchValue.toLowerCase();
+  if (value !== ANY_SITE_RULE_VALUE) return value === site;
+  return rule.effect !== "always_allow" || toolName === "web_fetch";
 }
 
 export function siteAlwaysAllowed(
@@ -559,7 +565,7 @@ export function siteAlwaysAllowed(
     (rule) =>
       rule.effect === "always_allow" &&
       rule.matchKind === "site" &&
-      siteRuleCovers(rule.matchValue.toLowerCase(), site, toolName),
+      siteRuleCovers(rule, site, toolName),
   );
 }
 
@@ -605,7 +611,7 @@ function ruleMatches(
   const value = rule.matchValue.toLowerCase();
   switch (rule.matchKind) {
     case "site":
-      return site !== undefined && siteRuleCovers(value, site, toolName.toLowerCase());
+      return site !== undefined && siteRuleCovers(rule, site, toolName.toLowerCase());
     case "tool":
       return toolName.toLowerCase() === value;
     case "connector":
@@ -620,7 +626,8 @@ function ruleMatches(
 function ruleSpecificity(rule: ActionApprovalRule): number {
   switch (rule.matchKind) {
     case "site":
-      return 4;
+      // Every site is as broad as a rule for the tool, so asking about the tool still asks.
+      return rule.matchValue === ANY_SITE_RULE_VALUE ? 3 : 4;
     case "connection_tool":
       return 4;
     case "tool":

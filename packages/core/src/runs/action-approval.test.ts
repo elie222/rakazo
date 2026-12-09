@@ -903,6 +903,40 @@ describe("watchToolRefusal", () => {
   });
 });
 
+describe("every-site rules", () => {
+  const everySite = (effect: ActionApprovalRule["effect"]): ActionApprovalRule => ({
+    effect,
+    matchKind: "site",
+    matchValue: "*",
+  });
+
+  it("lets an Always ask for fetching outrank allowing every site", () => {
+    expect(
+      resolveActionApprovalDetail({
+        toolName: "web_fetch",
+        site: "example.com",
+        rules: [
+          everySite("always_allow"),
+          { effect: "require_approval", matchKind: "tool", matchValue: "web_fetch" },
+        ],
+      }).decision,
+    ).toBe("ask");
+  });
+
+  it("blocks every site-sending tool when every site is blocked", () => {
+    expect(
+      ["web_fetch", "paid_request"].map(
+        (toolName) =>
+          resolveActionApprovalDetail({
+            toolName,
+            site: "example.com",
+            rules: [everySite("deny")],
+          }).decision,
+      ),
+    ).toEqual(["deny", "deny"]);
+  });
+});
+
 describe("outboundSiteGate", () => {
   const siteRule: ActionApprovalRule = {
     effect: "always_allow",

@@ -368,9 +368,11 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
     settingsSpace,
     openSettings,
     openSpaceSettings,
+    openApprovalSettings,
     openImportSetup,
     openAgentImport,
   } = useShellSettings({
+    approvalOverrides: () => queryClient.fetchQuery(queries.spaceSettings.overrides.queryOptions()),
     overlay,
     setOverlay,
     searchParams,
@@ -834,7 +836,7 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
             onReleaseComputer={computerControls.onReleaseComputer}
             onOpenImportSetup={openImportSetup}
             onOpenAgentImport={openAgentImport}
-            onOpenApprovalSettings={() => openSettings("confirmations")}
+            onOpenApprovalSettings={openApprovalSettings}
             rpc={rpc}
           />
         )}

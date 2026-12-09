@@ -104,21 +104,6 @@ export async function effectiveModelRole(
   const own = await appliedModelRole(prisma, scope, role, requested);
   if (own.primary) return { ...own, primarySource: "member" };
   const deployment = deploymentModelRole(role, defaults);
-  // A deployment that cannot run its own reviewer checks actions with the small model of the
-  // member's main provider, on the same connection, so Auto works once any model is connected.
-  if (
-    role === "approval" &&
-    !(
-      deployment.primary &&
-      isAutoReviewCheckerConfigured({
-        env: defaults.env,
-        checker: { provider: deployment.primary.provider, model: deployment.primary.modelId },
-      })
-    )
-  ) {
-    const reviewer = await mainProviderReviewModel(prisma, scope, requested);
-    if (reviewer) return { primary: reviewer, backups: own.backups, primarySource: "member" };
-  }
   return {
     primary: deployment.primary,
     backups: own.backups.length ? own.backups : deployment.backups,
@@ -126,20 +111,45 @@ export async function effectiveModelRole(
   };
 }
 
-/** The small model of the member's main provider, on the main model's connection. */
-export async function mainProviderReviewModel(
-  prisma: Parameters<typeof appliedModelRole>[0],
+/**
+ * The model a run's actions are checked with in Auto. When nobody chose one and the deployment's
+ * reviewer cannot run (no operator key and no connection of the member's for it), the small model
+ * of the member's main provider checks them on the same connection.
+ */
+export async function effectiveApprovalModel(
+  deps: { prisma: PrismaClient; secretStore: Pick<SecretStore, "load"> },
   scope: { userId: string; spaceId: string },
-  requested?: SettingsScope,
+  defaults: DeploymentModelDefaults,
+): Promise<EffectiveModelRole> {
+  const role = await effectiveModelRole(deps.prisma, scope, "approval", defaults);
+  const checker = role.primary;
+  if (role.primarySource === "member" || role.backups.length) return role;
+  if (
+    checker &&
+    (isAutoReviewCheckerConfigured({
+      env: defaults.env,
+      checker: { provider: checker.provider, model: checker.modelId },
+    }) ||
+      (await findConnectedModelCredential(deps.prisma, deps.secretStore, scope, checker.provider)))
+  )
+    return role;
+  const reviewer = await mainProviderReviewModel(deps, scope);
+  return reviewer ? { primary: reviewer, backups: [], primarySource: "member" } : role;
+}
+
+/**
+ * The small model of the member's main provider, on the connection that serves their main model.
+ * None for a main model paid with credits or an organization connection, which fund only the
+ * models they offer.
+ */
+export async function mainProviderReviewModel(
+  deps: { prisma: PrismaClient; secretStore: Pick<SecretStore, "load"> },
+  scope: { userId: string; spaceId: string },
 ): Promise<ModelRoleChoice | null> {
-  const main = (await appliedModelRole(prisma, scope, "main", requested)).primary;
+  const main = await resolveMemberMainModel(deps, scope);
   const modelId = main && modelProviderDefinition(main.provider)?.reviewModel;
-  if (!main || !modelId) return null;
-  return {
-    provider: main.provider,
-    modelId,
-    ...(main.credentialId ? { credentialId: main.credentialId } : {}),
-  };
+  if (!main?.credential || !modelId) return null;
+  return { provider: main.provider, modelId, credentialId: main.credential.id };
 }
 
 /** Whether the member's own-key organization still has some of its one-time credit grant. */

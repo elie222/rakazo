@@ -17,7 +17,7 @@ import {
   resolveAskChoice,
   selectedAskActionLabel,
 } from "@rakazo/core";
-import { alwaysAllowActionLabel } from "@rakazo/i18n/approval-action";
+import { allowEverySiteLabel, alwaysAllowActionLabel } from "@rakazo/i18n/approval-action";
 import { routineApprovalActionLabel } from "@rakazo/i18n/routine-approval";
 import {
   Button,
@@ -133,7 +133,7 @@ function approvalActionLabel(
   if (id === "allow" && fallback === "Apply now") return t`Apply now`;
   if (id === "allow") return t`Allow once`;
   if (id === "always") return alwaysAllowActionLabel(fallback, site);
-  if (id === ALLOW_ANY_SITE_ANSWER) return t`Allow every site`;
+  if (id === ALLOW_ANY_SITE_ANSWER) return allowEverySiteLabel();
   if (id === "deny") return t`Deny`;
   return fallback;
 }

@@ -3,15 +3,19 @@ import { useLingui } from "@lingui/react/macro";
 import type { MessageBlock } from "@rakazo/contracts";
 import { ALLOW_ANY_SITE_ANSWER } from "@rakazo/contracts";
 import { isApprovalAskBlock } from "@rakazo/core";
+import { allowEverySiteLabel } from "@rakazo/i18n/approval-action";
 import { routineApprovalActionLabel } from "@rakazo/i18n/routine-approval";
 import { typeScale } from "@rakazo/ui-tokens";
+import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "expo-router";
 import type { TextProps } from "react-native";
 import { Alert, Text, View } from "react-native";
+import { selectedSpaceId } from "../../lib/api/api";
 import { errorText } from "../../lib/api/user-error";
 import { mobileTokens } from "../../lib/appearance/appearance";
 import { plainAskTitle } from "../../lib/cards/ask-title";
 import { useResolvedAppearance } from "../../lib/native/native";
+import { queryClient, rpcQuery } from "../../lib/query/query";
 import { NativeSymbol } from "../native/native-symbol";
 
 const APPROVAL_SETTINGS = "approval-settings";
@@ -65,6 +69,9 @@ function ApprovalMenu({
 }) {
   const { t } = useLingui();
   const router = useRouter();
+  // The card's answers save to the Space's own approvals when it keeps its own.
+  const spaceId = selectedSpaceId();
+  const overrides = useQuery(rpcQuery("spaceSettings/overrides"), queryClient);
   const appearance = useResolvedAppearance();
   const tokens = mobileTokens();
   const always = block.actions?.some((action) => action.id === "always");
@@ -72,7 +79,9 @@ function ApprovalMenu({
     ...(block.routineUpdate && always
       ? [{ id: "always", title: routineApprovalActionLabel("always") ?? "" }]
       : []),
-    ...(block.anySite && always ? [{ id: ALLOW_ANY_SITE_ANSWER, title: t`Allow every site` }] : []),
+    ...(block.anySite && always
+      ? [{ id: ALLOW_ANY_SITE_ANSWER, title: allowEverySiteLabel() }]
+      : []),
     { id: APPROVAL_SETTINGS, title: t`Approval settings…` },
   ];
   return (
@@ -81,7 +90,10 @@ function ApprovalMenu({
       colorScheme={appearance}
       onPressAction={({ nativeEvent }) =>
         nativeEvent.event === APPROVAL_SETTINGS
-          ? router.push("/approvals")
+          ? router.push({
+              pathname: "/approvals",
+              params: spaceId && overrides.data?.includes("confirmations") ? { spaceId } : {},
+            })
           : onAnswer(nativeEvent.event).catch((error: unknown) =>
               Alert.alert(t`Could not submit answer`, errorText(error, t`Please try again.`)),
             )

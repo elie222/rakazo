@@ -10,6 +10,11 @@ export function alwaysAllowActionLabel(label: string, site?: string): string {
   return t`Always allow this tool`;
 }
 
+/** The approval answer that saves an Always allow for every site. */
+export function allowEverySiteLabel(): string {
+  return t`Allow every site`;
+}
+
 /** A saved rule's name in the approval settings. */
 export function approvalRuleTitle(rule: ActionApprovalRule): string {
   if (rule.matchKind === "site" && rule.matchValue === ANY_SITE_RULE_VALUE) return t`Every site`;

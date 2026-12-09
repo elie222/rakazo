@@ -379,9 +379,6 @@ export function createRouterContext(deps: RouterDeps) {
         checker: { provider: deploymentPrimary.provider, model: deploymentPrimary.modelId },
       })
     ) {
-      // Runs then check with the main provider's small model (see effectiveModelRole).
-      const reviewer = await mainProviderReviewModel(deps.prisma, actor);
-      if (reviewer) return { deploymentPrimary: reviewer };
       try {
         const ready = await hasReadyModelCredential(
           deps.prisma,
@@ -391,7 +388,12 @@ export function createRouterContext(deps: RouterDeps) {
           deploymentPrimary.modelId,
           { codexCatalog, allowPrivateEndpoint: deps.env.mcpAllowPrivateEndpoint },
         );
-        if (!ready) deploymentPrimary = null;
+        // Runs then check with the main provider's small model (effectiveApprovalModel).
+        if (!ready)
+          deploymentPrimary = await mainProviderReviewModel(
+            { prisma: deps.prisma, secretStore: deps.secrets },
+            actor,
+          );
       } catch (error) {
         if (!(error instanceof SecretStoreUnavailableError)) throw error;
         await bestEffort("read approval model default", Promise.reject(error));
