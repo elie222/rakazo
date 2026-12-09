@@ -181,7 +181,7 @@ describe("useThreadVoiceCall hand-over", () => {
     expect(Alert.alert).toHaveBeenCalledWith("Could not start the call", "Unauthorized");
   });
 
-  it("opens the Space's own Voice settings when the Space overrides voice", async () => {
+  it("guides to the Space's own Voice settings when the Space overrides voice", async () => {
     vi.mocked(loadDeviceVoiceEnabled).mockResolvedValueOnce(false);
     vi.mocked(rpc).mockImplementation((async (proc: string) => {
       if (proc === "voice/status") return { ready: false, transcribe: false };
@@ -193,6 +193,15 @@ describe("useThreadVoiceCall hand-over", () => {
       await startVoiceCall?.();
     });
     vi.mocked(rpc).mockReset().mockRejectedValue(new Error("Unauthorized"));
+    expect(router.push).not.toHaveBeenCalled();
+    expect(Alert.alert).toHaveBeenCalledWith(
+      "Connect a voice provider",
+      "Voice calls work best with a connected voice provider in Voice settings.",
+      expect.arrayContaining([expect.objectContaining({ text: "Open Voice" })]),
+    );
+    const buttons = vi.mocked(Alert.alert).mock.calls[0]?.[2];
+    const openVoice = buttons?.find((button) => button.text === "Open Voice");
+    openVoice?.onPress?.();
     expect(router.push).toHaveBeenCalledWith({
       pathname: "/voice",
       params: { spaceId: "space-riley" },
