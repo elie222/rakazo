@@ -285,7 +285,8 @@ export default function SkillsScreen() {
         {directorySearch.requested && directory.isError && !waitingForDirectory ? (
           <Text style={styles.secondary}>{t`Could not search skills.sh.`}</Text>
         ) : null}
-        {directorySearch.requested &&
+        {state === "ready" &&
+        directorySearch.requested &&
         !directory.isError &&
         !waitingForDirectory &&
         packs.length === 0 &&
