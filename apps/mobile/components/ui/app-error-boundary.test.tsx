@@ -7,20 +7,25 @@ import { act } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import {
-  applyAvailableUpdate,
-  canReloadForRecovery,
-  reloadAppForRecovery,
-} from "../../lib/api/client-update";
 import { reportMobileError } from "../../lib/platform/monitoring";
 import { completeMobileStartup } from "../../lib/platform/startup";
 import { AppErrorBoundary } from "./app-error-boundary";
 
-vi.mock("../../lib/api/client-update", () => ({
-  applyAvailableUpdate: vi.fn(async () => false),
-  canReloadForRecovery: vi.fn(() => false),
-  reloadAppForRecovery: vi.fn(async () => false),
+const updates = vi.hoisted(() => ({
+  isEnabled: false,
+  createdAt: null as Date | null,
+  checkForUpdateAsync: vi.fn<
+    () => Promise<{ isAvailable: boolean; isRollBackToEmbedded?: boolean }>
+  >(async () => ({ isAvailable: false, isRollBackToEmbedded: false })),
+  fetchUpdateAsync: vi.fn<() => Promise<{ isNew: boolean; isRollBackToEmbedded?: boolean }>>(
+    async () => ({ isNew: true, isRollBackToEmbedded: false }),
+  ),
+  reloadAsync: vi.fn<() => Promise<void>>(async () => {}),
 }));
+
+vi.mock("expo-updates", () => updates);
+vi.mock("expo-modules-core", () => ({ requireOptionalNativeModule: vi.fn(() => null) }));
+vi.mock("../../lib/api/api", () => ({ configureClientBuild: vi.fn() }));
 vi.mock("../../lib/platform/monitoring", () => ({ reportMobileError: vi.fn() }));
 vi.mock("../../lib/platform/startup", () => ({ completeMobileStartup: vi.fn() }));
 vi.mock("expo-splash-screen", () => ({ hideAsync: vi.fn().mockResolvedValue(undefined) }));
@@ -34,6 +39,10 @@ vi.mock("../../lib/appearance/appearance", () => ({
 }));
 vi.mock("react-native", () => ({
   ActivityIndicator: () => <span data-spinner="true" />,
+  Alert: { alert: vi.fn() },
+  AppState: { currentState: "active", addEventListener: vi.fn(() => ({ remove: vi.fn() })) },
+  Linking: { openURL: vi.fn(async () => true) },
+  Platform: { OS: "ios" },
   Pressable: (props: { children?: ReactNode; disabled?: boolean; onPress?: () => void }) => (
     <button type="button" disabled={props.disabled} onClick={props.onPress}>
       {props.children}
@@ -59,10 +68,15 @@ describe("AppErrorBoundary", () => {
 
   beforeEach(() => {
     shouldThrow = true;
+    updates.isEnabled = false;
+    updates.checkForUpdateAsync
+      .mockReset()
+      .mockResolvedValue({ isAvailable: false, isRollBackToEmbedded: false });
+    updates.fetchUpdateAsync
+      .mockReset()
+      .mockResolvedValue({ isNew: true, isRollBackToEmbedded: false });
+    updates.reloadAsync.mockReset().mockResolvedValue(undefined);
     vi.clearAllMocks();
-    vi.mocked(applyAvailableUpdate).mockResolvedValue(false);
-    vi.mocked(canReloadForRecovery).mockReturnValue(false);
-    vi.mocked(reloadAppForRecovery).mockResolvedValue(false);
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
     consoleError = vi.spyOn(console, "error").mockImplementation(() => undefined);
     container = document.createElement("div");
@@ -94,46 +108,65 @@ describe("AppErrorBoundary", () => {
     expect(reportMobileError).toHaveBeenCalledExactlyOnceWith(expect.any(Error), "react.render");
     expect(SplashScreen.hideAsync).toHaveBeenCalledOnce();
     expect(completeMobileStartup).toHaveBeenCalledOnce();
-    expect(applyAvailableUpdate).toHaveBeenCalledOnce();
-    const shouldReload = vi.mocked(applyAvailableUpdate).mock.calls[0]?.[0];
-    expect(shouldReload?.()).toBe(true);
+    expect(updates.checkForUpdateAsync).not.toHaveBeenCalled();
 
     shouldThrow = false;
     act(() => retry?.click());
 
-    expect(shouldReload?.()).toBe(false);
     expect(container.textContent).toBe("Recovered content");
     expect(reportMobileError).toHaveBeenCalledOnce();
     expect(SplashScreen.hideAsync).toHaveBeenCalledOnce();
     expect(completeMobileStartup).toHaveBeenCalledOnce();
   });
 
-  it("shows progress and reloads the app when expo-updates is enabled, falling back if reload fails", async () => {
-    vi.mocked(canReloadForRecovery).mockReturnValue(true);
-    const recovery = deferred<boolean>();
-    vi.mocked(reloadAppForRecovery).mockReturnValueOnce(recovery.promise);
+  it("automatically downloads and reloads when a newer OTA update is available on catch", async () => {
+    updates.isEnabled = true;
+    updates.checkForUpdateAsync.mockResolvedValueOnce({ isAvailable: true });
 
-    await act(async () =>
+    await act(async () => {
       root.render(
         <AppErrorBoundary>
           <Child />
         </AppErrorBoundary>,
-      ),
-    );
-
-    const retry = container.querySelector("button");
-    act(() => {
-      retry?.click();
-      retry?.click();
+      );
+      await flush();
     });
 
-    expect(reloadAppForRecovery).toHaveBeenCalledOnce();
+    expect(updates.checkForUpdateAsync).toHaveBeenCalledOnce();
+    expect(updates.fetchUpdateAsync).toHaveBeenCalledOnce();
+    expect(updates.reloadAsync).toHaveBeenCalledOnce();
+  });
+
+  it("shows progress and reloads the app when expo-updates is enabled, falling back if reload fails", async () => {
+    updates.isEnabled = true;
+    const reload = deferred<void>();
+    updates.reloadAsync.mockReturnValueOnce(reload.promise);
+
+    await act(async () => {
+      root.render(
+        <AppErrorBoundary>
+          <Child />
+        </AppErrorBoundary>,
+      );
+      await flush();
+    });
+
+    expect(updates.reloadAsync).not.toHaveBeenCalled();
+
+    const retry = container.querySelector("button");
+    await act(async () => {
+      retry?.click();
+      retry?.click();
+      await flush();
+    });
+
+    expect(updates.reloadAsync).toHaveBeenCalledOnce();
     expect(retry?.disabled).toBe(true);
     expect(container.querySelector("[data-spinner='true']")).not.toBeNull();
 
     shouldThrow = false;
     await act(async () => {
-      recovery.resolve(false);
+      reload.reject(new Error("reload failed"));
       await flush();
     });
 

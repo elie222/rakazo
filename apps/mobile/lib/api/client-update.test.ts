@@ -41,6 +41,7 @@ vi.mock("./api", () => ({ configureClientBuild: vi.fn() }));
 import { ANDROID_APK_URL, ANDROID_APP_STORE_URL, IOS_APP_STORE_URL } from "@rakazo/contracts";
 import {
   applyAvailableUpdate,
+  applyRequiredUpdate,
   canReloadForRecovery,
   clientBuildHeaders,
   FOREGROUND_UPDATE_CHECK_MS,
@@ -159,6 +160,50 @@ describe("update required", () => {
     expect(rn.Linking.openURL).toHaveBeenCalledWith(IOS_APP_STORE_URL);
     noteClientUpdateRequired();
     expect(rn.Alert.alert).toHaveBeenCalledTimes(2);
+  });
+
+  it("opens the store instead of reloading on a rollback-only directive", async () => {
+    updates.checkForUpdateAsync.mockResolvedValueOnce({
+      isAvailable: false,
+      isRollBackToEmbedded: true,
+    });
+    updates.fetchUpdateAsync.mockResolvedValueOnce({
+      isNew: false,
+      isRollBackToEmbedded: true,
+    });
+    await applyRequiredUpdate();
+    expect(updates.reloadAsync).not.toHaveBeenCalled();
+    expect(rn.Linking.openURL).toHaveBeenCalledExactlyOnceWith(IOS_APP_STORE_URL);
+  });
+
+  it("still opens the store when a foreground update check stalls without settling", async () => {
+    vi.useFakeTimers();
+    let now = 0;
+    const stop = watchForegroundUpdates(() => now);
+    const stalled = deferred<{ isAvailable: boolean; isRollBackToEmbedded: boolean }>();
+    try {
+      updates.checkForUpdateAsync.mockReturnValueOnce(stalled.promise);
+      now = FOREGROUND_UPDATE_CHECK_MS;
+      for (const listener of [...rn.listeners]) listener("background");
+      for (const listener of [...rn.listeners]) listener("active");
+
+      const required = applyRequiredUpdate(50);
+      await vi.advanceTimersByTimeAsync(50);
+      await required;
+
+      expect(updates.fetchUpdateAsync).not.toHaveBeenCalled();
+      expect(updates.reloadAsync).not.toHaveBeenCalled();
+      expect(rn.Linking.openURL).toHaveBeenCalledExactlyOnceWith(IOS_APP_STORE_URL);
+
+      // Once the foreground check's own deadline expires, a late resolution must not start a fetch.
+      await vi.advanceTimersByTimeAsync(5_000);
+      stalled.resolve({ isAvailable: true, isRollBackToEmbedded: false });
+    } finally {
+      stop();
+      vi.useRealTimers();
+      await flush();
+    }
+    expect(updates.fetchUpdateAsync).not.toHaveBeenCalled();
   });
 });
 
