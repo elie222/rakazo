@@ -633,6 +633,22 @@ export function createRuntimeContextPolicy(
           }
         : {}),
     };
+    const navigationIndex = navigationMessage ? messages.indexOf(navigationMessage) : -1;
+    const selectForTurn = (history: Message[]) => {
+      if (!protectedIndexes.includes(navigationIndex))
+        return selectContext(history, selectionOptions);
+      try {
+        return selectContext(history, { ...selectionOptions, truncateToolResults: false });
+      } catch (error) {
+        if (!(error instanceof ContextBudgetError)) throw error;
+        // The catalog is recoverable through history tools. Release it before shortening
+        // evidence from the latest tool step.
+        return selectContext(history, {
+          ...selectionOptions,
+          protectedIndexes: protectedIndexes.filter((index) => index !== navigationIndex),
+        });
+      }
+    };
     const retained = shortenOlderResults(true);
     let selected: ReturnType<typeof selectContext<Message>> | undefined;
     try {
@@ -647,7 +663,7 @@ export function createRuntimeContextPolicy(
       if (retained.slice(activeStart).every((message) => kept.has(message))) {
         selected = candidate;
         if (sent) {
-          const fallback = selectContext(shortenOlderResults(false), selectionOptions);
+          const fallback = selectForTurn(shortenOlderResults(false));
           // Whole results must not evict an otherwise stable prefix: signed thinking
           // before the first shortened result still depends on that history.
           if (
@@ -660,22 +676,7 @@ export function createRuntimeContextPolicy(
     } catch (error) {
       if (!(error instanceof ContextBudgetError)) throw error;
     }
-    if (!selected) {
-      const shortened = shortenOlderResults(false);
-      try {
-        selected = selectContext(shortened, selectionOptions);
-      } catch (error) {
-        const navigationIndex = navigationMessage ? messages.indexOf(navigationMessage) : -1;
-        if (!(error instanceof ContextBudgetError) || !protectedIndexes.includes(navigationIndex))
-          throw error;
-        // History navigation can be rediscovered with the history tools. Keep the active
-        // turn and its tool step even when the catalog can no longer ride along.
-        selected = selectContext(shortened, {
-          ...selectionOptions,
-          protectedIndexes: protectedIndexes.filter((index) => index !== navigationIndex),
-        });
-      }
-    }
+    selected ??= selectForTurn(shortenOlderResults(false));
     const shortenedStructuredResults = selected.messages.filter((message) => {
       if (message.role !== "toolResult") return false;
       const content = text(message);

@@ -589,22 +589,22 @@ export function fallbackAwareModelStream(
       } catch (error) {
         paceSlot?.release();
         if (error instanceof ContextBudgetError && !signalAborted()) {
-          state.primaryFailure ??= error.message;
-          recordFailure(target, error.message);
+          const reason = sizingFailure?.error.errorMessage ?? error.message;
+          state.primaryFailure ??= reason;
+          recordFailure(target, reason);
           if (await switchToNext(target)) {
             resetForBackup();
             continue;
           }
+          return finishWithThrownError(target, reason);
         }
-        finishWithThrownError(target, error);
-        return;
+        return finishWithThrownError(target, error);
       }
       try {
         for await (const event of stream) {
           if (event.type === "error") paceSlot?.release();
-          if (event.type === "done") {
+          if (event.type === "done")
             paceSlot?.settle(event.message.usage.input + event.message.usage.cacheRead);
-          }
           if (event.type === "error") {
             recordFailure(target, event.error.errorMessage ?? "Model request failed.");
             let terminalEvent = event;

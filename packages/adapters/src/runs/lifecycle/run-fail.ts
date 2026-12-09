@@ -12,6 +12,7 @@ import {
   displayName,
   MISSING_TOOL_FINAL_RESPONSE_ERROR,
   normalizeRunError,
+  parseModelFallbackFailure,
   redactSecrets,
   userRunError,
 } from "@rakazo/core";
@@ -190,7 +191,14 @@ export async function failRun(
     // choices the user fixes, unusable model output, the computer provider's own rate limit,
     // a spent computer allowance and a computer awaiting Recover are not server faults; the
     // run error tells the user.
-    const { kind, status } = normalizeRunError(message);
+    const fallback = parseModelFallbackFailure(message);
+    const activeFailure = fallback?.backups.find(
+      (item) =>
+        item.status === "failed" &&
+        item.provider === model.active["model.provider"] &&
+        item.modelId === model.active["model.id"],
+    );
+    const { kind, status } = normalizeRunError(activeFailure?.reason ?? message);
     getLogger().warn("run.failed", {
       "run.outcome": "failed",
       "run.failure": error instanceof Error ? error.name : "UnknownFailure",

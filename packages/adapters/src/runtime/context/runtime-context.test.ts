@@ -721,13 +721,16 @@ describe("runtime context policy", () => {
       toolCallId: "capture",
       toolName: "capture",
       isError: false,
-      content: [{ type: "image", mimeType: "image/png", data: "Zml4dHVyZQ==" }],
+      content: [
+        { type: "image", mimeType: "image/png", data: "Zml4dHVyZQ==" },
+        { type: "text", text: "Unread tool evidence. ".repeat(250) },
+      ],
       timestamp: 102,
     } as Message;
     const policy = createRuntimeContextPolicy(
       { ...request, contextStrategy: "snapshots" },
       undefined,
-      { imageTokens: 6_800 },
+      { imageTokens: 5_200 },
     );
     const selectedModel = { ...model, contextWindow: 8_192, maxTokens: 1_024 };
     const before = policy.prepareContext(context, selectedModel);

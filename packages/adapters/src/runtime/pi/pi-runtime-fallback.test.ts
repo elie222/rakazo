@@ -2984,6 +2984,41 @@ describe("Pi runtime account request ceilings", () => {
     expect(normalizeRunError((failure as Error).message)).toMatchObject({ kind: "context" });
   });
 
+  it("preserves the provider rejection when the active turn cannot fit the resized window", async () => {
+    const input = {
+      ...request(),
+      model: compatibleModel(),
+      prompt: "Synthetic required turn. ".repeat(1200),
+    };
+    const rejection = llamaCppOverflow(6000);
+    providerState.stream.mockImplementation((target) =>
+      stream(target, message(target, [], "error", rejection)),
+    );
+
+    await expect(run(input)).rejects.toThrow(rejection);
+    expect(providerState.stream).toHaveBeenCalledOnce();
+  });
+
+  it("preserves the HTTP status when the provider sends only an error body", async () => {
+    const input = { ...request(), model: compatibleModel() };
+    const detail = "The model endpoint is paused.";
+    providerState.stream.mockImplementation((target, _context, options) => {
+      const events = new AssistantMessageEventStream();
+      void (async () => {
+        await options.onResponse({ status: 409, headers: {} }, target);
+        const failure = message(target, [], "error", detail);
+        events.push({ type: "error", reason: "error", error: failure });
+        events.end(failure);
+      })();
+      return events;
+    });
+
+    await expect(run(input)).rejects.toMatchObject({
+      name: "ModelAccountError",
+      message: `409: ${detail}`,
+    });
+  });
+
   it.each([false, true])(
     "reports a too-small OpenAI-compatible window without retrying it (backup: %s)",
     async (withBackup) => {

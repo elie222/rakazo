@@ -16,6 +16,7 @@ import type {
   ModelCallObserver,
   UsageOperationKind,
 } from "@rakazo/adapter-kit";
+import { normalizeRunError } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
 import { withDataRetentionPayload } from "../../../models/endpoints/data-retention.js";
 import { withGoogleToolHistory } from "../../../models/endpoints/google-tool-history.js";
@@ -445,6 +446,12 @@ export function observedPiStream(
           },
         };
       };
+      let rejectionStatus: number | undefined;
+      const withRejectionStatus = (message: string) =>
+        (rejectionStatus === 409 || rejectionStatus === 413) &&
+        normalizeRunError(message).status === undefined
+          ? `${rejectionStatus}: ${message}`
+          : message;
       try {
         // A tool-budget or cancellation stop can reach Pi's next-turn hook after
         // aborting. It is not a model invocation and must not create unknown usage.
@@ -493,12 +500,16 @@ export function observedPiStream(
           ),
         );
         // Innermost on the fetch chain, so a rejection records the body exactly as it was sent.
-        const streamOptions = hooks?.onRejectedRequest
+        const onRejectedRequest = hooks?.onRejectedRequest;
+        const streamOptions = onRejectedRequest
           ? withRejectedRequestCapture(
               collectRawUsage
                 ? { ...historyOptions, fetch: historyOptions?.fetch ?? globalThis.fetch }
                 : historyOptions,
-              hooks.onRejectedRequest,
+              (rejection, requestModel) => {
+                rejectionStatus = rejection?.status;
+                onRejectedRequest(rejection, requestModel);
+              },
             )
           : historyOptions;
         let upstream: ReturnType<Models["streamSimple"]>;
@@ -549,7 +560,16 @@ export function observedPiStream(
               }
             })()
           : upstream;
-        for await (const event of events) {
+        let rejectedMessage: AssistantMessage | undefined;
+        for await (const upstreamEvent of events) {
+          let event = upstreamEvent;
+          if (event.type === "error" && event.reason === "error" && event.error.errorMessage) {
+            const errorMessage = withRejectionStatus(event.error.errorMessage);
+            if (errorMessage !== event.error.errorMessage) {
+              rejectedMessage = { ...event.error, errorMessage };
+              event = { ...event, error: rejectedMessage };
+            }
+          }
           // A terminal error can arrive with empty content after a partial answer streamed.
           const received = partialMessage;
           partialMessage =
@@ -599,7 +619,8 @@ export function observedPiStream(
           if (event.type === "error") hooks?.onProviderError?.(event.error);
           stream.push(event);
         }
-        stream.end(await upstream.result());
+        const result = await upstream.result();
+        stream.end(rejectedMessage ?? result);
       } catch (error) {
         span?.setStatus({ status: "error" });
         let terminalError = error;
@@ -633,6 +654,8 @@ export function observedPiStream(
           }
         }
         // Preserve a proper Pi terminal message so Agent and cancellation both settle.
+        const terminalText =
+          terminalError instanceof Error ? terminalError.message : String(terminalError);
         const message = {
           role: "assistant" as const,
           content: hooks?.onProviderError ? (partialMessage?.content ?? []) : [],
@@ -649,7 +672,9 @@ export function observedPiStream(
           },
           stopReason: "error" as const,
           errorMessage:
-            terminalError instanceof Error ? terminalError.message : String(terminalError),
+            providerThrew && terminalError === providerError
+              ? withRejectionStatus(terminalText)
+              : terminalText,
           timestamp: Date.now(),
         };
         if (providerThrew) {
