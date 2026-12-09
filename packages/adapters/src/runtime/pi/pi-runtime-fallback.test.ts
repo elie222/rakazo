@@ -306,6 +306,31 @@ describe("Pi runtime transient model retries", () => {
     expect(providerState.stream).toHaveBeenCalledTimes(3);
   });
 
+  it("switches backups on a size refusal that also mentions malformed arguments", async () => {
+    const input = request([{ provider: backupA.provider, id: backupA.id, apiKey: "fake-key" }]);
+    providerState.stream.mockImplementation((target) =>
+      stream(
+        target,
+        target.provider === primary.provider
+          ? message(
+              target,
+              [],
+              "error",
+              "413: Model returned invalid JSON arguments for function: shell",
+            )
+          : message(target, [{ type: "text", text: "Ready" }], "stop"),
+      ),
+    );
+
+    await expect(run(input)).resolves.toContainEqual(
+      expect.objectContaining({ type: "done", text: "Ready" }),
+    );
+    expect(providerState.stream.mock.calls.map(([target]) => target.id)).toEqual([
+      primary.id,
+      backupA.id,
+    ]);
+  });
+
   it("retries a malformed tool call reported only by its message once", async () => {
     const details = "400: Model returned invalid JSON arguments for function: shell";
     providerState.stream.mockImplementation(() =>
@@ -1541,6 +1566,40 @@ describe("Pi runtime ordered model fallback", () => {
     expect(events).not.toContainEqual(
       expect.objectContaining({ type: "text", text: "must not run" }),
     );
+  });
+
+  it("skips a backup that would discard images from an unread tool batch", async () => {
+    const input = request([
+      { provider: backupA.provider, id: backupA.id, apiKey: "fake-key", maxImagesPerPrompt: 1 },
+      { provider: backupB.provider, id: backupB.id, apiKey: "fake-key", maxImagesPerPrompt: 2 },
+    ]);
+    const screenshot = { type: "image", data: "iVBORw0KGgo=", mimeType: "image/png" } as const;
+    input.executeTool = vi.fn(async () =>
+      internalAgentToolResult({
+        kind: "agent_tool_result",
+        content: [screenshot, screenshot],
+        details: { frameId: "fixture-frame" },
+      }),
+    );
+    const call = {
+      type: "toolCall" as const,
+      id: "capture",
+      name: "write_effect",
+      arguments: { value: "capture" },
+    };
+    providerState.stream
+      .mockImplementationOnce(() => stream(primary, message(primary, [call], "toolUse")))
+      .mockImplementationOnce(() =>
+        stream(primary, message(primary, [], "error", "503 Service unavailable")),
+      )
+      .mockImplementation((target) =>
+        stream(target, message(target, [{ type: "text", text: "Ready" }], "stop")),
+      );
+
+    await run(input);
+    const [target, context] = providerState.stream.mock.calls[2]!;
+    expect(target.id).toBe(backupB.id);
+    expect(countContextImages(context)).toBe(2);
   });
 
   it("accepts a backup whose image limit fits once accumulated screenshots are pruned", async () => {

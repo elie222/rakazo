@@ -11,7 +11,12 @@ import {
   resolveCompletionMaxTokens,
 } from "../pi/pi-runtime-limits.js";
 import { withoutThinkingFrom } from "../thinking-signatures.js";
-import { imagePartCount, normalizedImageLimit, pruneForRebuild } from "./context-pruning.js";
+import {
+  imagePartCount,
+  normalizedImageLimit,
+  pruneForRebuild,
+  unreadToolResults,
+} from "./context-pruning.js";
 import type {
   CacheRequest,
   ContextBudget,
@@ -816,10 +821,6 @@ export function createRuntimeContextPolicy(
       throw error;
     }
   }
-  function unreadResults(messages: Message[]): Message[] {
-    const latestReply = messages.findLastIndex((message) => message.role === "assistant");
-    return messages.slice(latestReply + 1).filter((message) => message.role === "toolResult");
-  }
   function firstChange(before: Message[], after: Message[]): number {
     const length = Math.min(before.length, after.length);
     for (let index = 0; index < length; index++) {
@@ -862,8 +863,8 @@ export function createRuntimeContextPolicy(
         if (overTokens(kept) && !overTokens(fresh)) {
           const smaller = rebuildWithHeadroom(ctx, model);
           if (smaller) {
-            const before = unreadResults(built.context.messages);
-            const after = unreadResults(smaller.context.messages);
+            const before = unreadToolResults(built.context.messages);
+            const after = unreadToolResults(smaller.context.messages);
             // Extra room for the next step must not shorten evidence the model has yet to read.
             if (before.length === after.length && firstChange(before, after) === before.length)
               built = smaller;

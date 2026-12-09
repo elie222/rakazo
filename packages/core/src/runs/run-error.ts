@@ -360,12 +360,6 @@ export function normalizeRunError(
       kind: "context",
     };
   }
-  // "429: {...}", "429 {...}", or the model runtime's "<provider> API error (429): {...}".
-  const prefix = trimmed.match(
-    /^(?:[^\n():]{1,60} API error \((\d{3})\):\s*|(\d{3})(?:\s*:\s*|\s+))/,
-  );
-  const body = trimmed.slice(prefix?.[0].length ?? 0);
-  const record = asRecord(parseJson(body));
   const fallback = parseModelFallbackFailure(trimmed);
   if (fallback) {
     // The details below list every model's failure, so the primary's message alone would hide them.
@@ -445,23 +439,10 @@ export function normalizeRunError(
       kind: "auth",
     };
   }
-  const error = asRecord(record.error);
-  let payload = Object.keys(error).length ? error : record;
-  // Gateways in front of Google pass Google's own error envelope as a JSON string message.
-  const wrapped =
-    typeof payload.message === "string" ? asRecord(asRecord(parseJson(payload.message)).error) : {};
-  if (Object.keys(wrapped).length) payload = wrapped;
-  const message = typeof payload.message === "string" ? payload.message : body;
+  const { record, payload, message, status } = readProviderError(trimmed);
   const malformedToolCall =
     isMalformedToolCallArguments(message) ||
     (message !== trimmed && isMalformedToolCallArguments(trimmed));
-  const status =
-    [prefix?.[1], prefix?.[2], record.status, record.code, payload.code, payload.httpCode]
-      .filter((value) => typeof value === "string" || typeof value === "number")
-      .map(Number)
-      .find((value) => Number.isInteger(value) && value >= 100 && value <= 599) ??
-    // Bedrock names its modeled exception instead of reporting the HTTP status.
-    (/^AccessDeniedException\b/.test(trimmed) ? 403 : undefined);
   if (status === 413) {
     return {
       summary: translate(
@@ -501,8 +482,8 @@ export function normalizeRunError(
   const metadata = asRecord(payload.metadata ?? record.metadata);
   const signals = [
     message,
-    JSON.stringify(metadata),
-    JSON.stringify(payload.details ?? ""),
+    diagnosticSignal(metadata),
+    diagnosticSignal(payload.details),
     ...[payload.type, payload.code, payload.status, payload.param].filter(
       (value) => typeof value === "string" || typeof value === "number",
     ),
@@ -733,6 +714,45 @@ const CONNECT_TIMEOUT = /\bUND_ERR_CONNECT_TIMEOUT\b/;
 /** The error names a transport code for a connection the model server never accepted. */
 export function isUnreachableModelServerError(message: string): boolean {
   return UNREACHABLE_MODEL_SERVER.test(message) || CONNECT_TIMEOUT.test(message);
+}
+
+/** The status alone is enough for transport recovery, even if the error body is unreadable. */
+export function providerErrorStatus(details: string): number | undefined {
+  return readProviderError(details.trim()).status;
+}
+
+function readProviderError(trimmed: string) {
+  // "429: {...}", "429 {...}", or the model runtime's "<provider> API error (429): {...}".
+  const prefix = trimmed.match(
+    /^(?:[^\n():]{1,60} API error \((\d{3})\):\s*|(\d{3})(?:\s*:\s*|\s+))/,
+  );
+  const body = trimmed.slice(prefix?.[0].length ?? 0);
+  const record = asRecord(parseJson(body));
+  const error = asRecord(record.error);
+  let payload = Object.keys(error).length ? error : record;
+  // Gateways in front of Google pass Google's own error envelope as a JSON string message.
+  const wrapped =
+    typeof payload.message === "string" ? asRecord(asRecord(parseJson(payload.message)).error) : {};
+  if (Object.keys(wrapped).length) payload = wrapped;
+  const message = typeof payload.message === "string" ? payload.message : body;
+  const status =
+    [prefix?.[1], prefix?.[2], record.status, record.code, payload.code, payload.httpCode]
+      .filter((value) => typeof value === "string" || typeof value === "number")
+      .map(Number)
+      .find((value) => Number.isInteger(value) && value >= 100 && value <= 599) ??
+    // Bedrock names its modeled exception instead of reporting the HTTP status.
+    (/^AccessDeniedException\b/.test(trimmed) ? 403 : undefined);
+  return { record, payload, message, status };
+}
+
+/** Provider JSON can be deeper than the serializer's stack. Keep the rest of the diagnosis. */
+function diagnosticSignal(value: unknown): string {
+  try {
+    return JSON.stringify(value) ?? "";
+  } catch (error) {
+    if (error instanceof RangeError) return "";
+    throw error;
+  }
 }
 
 function parseJson(text: string): unknown {

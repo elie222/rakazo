@@ -72,6 +72,16 @@ it("reads a limit period and reset date from top-level envelope fields", () => {
 });
 
 describe("normalizeRunError", () => {
+  it("keeps the provider status when metadata exceeds the JSON serialization depth", () => {
+    const metadata = `${"[".repeat(12_000)}0${"]".repeat(12_000)}`;
+    const details = `409: {"error":{"message":"The endpoint is paused.","metadata":{"nested":${metadata}}}}`;
+    expect(normalizeRunError(details)).toMatchObject({
+      status: 409,
+      kind: "model",
+      recovery: "model",
+    });
+  });
+
   beforeEach(() => {
     vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-10-01T00:00:00Z"));
   });

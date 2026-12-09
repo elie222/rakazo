@@ -16,7 +16,7 @@ import type {
   ModelCallObserver,
   UsageOperationKind,
 } from "@rakazo/adapter-kit";
-import { normalizeRunError } from "@rakazo/core";
+import { providerErrorStatus } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
 import { withDataRetentionPayload } from "../../../models/endpoints/data-retention.js";
 import { withGoogleToolHistory } from "../../../models/endpoints/google-tool-history.js";
@@ -449,7 +449,7 @@ export function observedPiStream(
       let responseStatus: number | undefined;
       const withRejectionStatus = (message: string) =>
         (responseStatus === 409 || responseStatus === 413) &&
-        normalizeRunError(message).status !== responseStatus
+        providerErrorStatus(message) !== responseStatus
           ? `${responseStatus}: ${message}`.trimEnd()
           : message;
       try {

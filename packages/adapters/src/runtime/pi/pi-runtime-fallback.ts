@@ -23,7 +23,7 @@ import {
   MODEL_OUTPUT_CUT_ERROR,
   MODEL_OUTPUT_LIMIT_ERROR,
   MODEL_REQUEST_LIMIT_ERROR,
-  normalizeRunError,
+  providerErrorStatus,
 } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
 import { affordableOpenRouterOutput } from "../../models/endpoints/openrouter-output-budget.js";
@@ -32,7 +32,11 @@ import { pacerTokensPerMinute, sharedTokenPacer } from "../../models/endpoints/t
 import { estimateModelContextTokens } from "../../models/model-context.js";
 import { modelProviderDefinition } from "../../models/model-provider-registry.js";
 import { IMAGE_RETURNING_COMPUTER_TOOLS } from "../../models/model-vision.js";
-import { imagePartCount, ModelImageLimitError } from "../context/context-pruning.js";
+import {
+  imagePartCount,
+  normalizedImageLimit,
+  requiredRebuildImageCount,
+} from "../context/context-pruning.js";
 import { ContextBudgetError } from "../context/context-selection.js";
 import { reportedContextWindow } from "../context/reported-context-window.js";
 import {
@@ -263,6 +267,9 @@ function fallbackIncompatibility(
   options: ModelsSimpleStreamOptions | undefined,
   state: FallbackStreamState,
 ): string | undefined {
+  const imageLimit = normalizedImageLimit(candidate.config.maxImagesPerPrompt);
+  if (imageLimit !== undefined && requiredRebuildImageCount(context.messages) > imageLimit)
+    return "The request exceeds the backup model's image limit.";
   try {
     const prepared = state.prepareForTarget(candidate, context);
     context = prepared.context;
@@ -284,8 +291,6 @@ function fallbackIncompatibility(
         return "Conversation exceeds the backup model's context limit.";
     }
   } catch (error) {
-    if (error instanceof ModelImageLimitError)
-      return "The request exceeds the backup model's image limit.";
     if (error instanceof ContextBudgetError)
       return "Conversation exceeds the backup model's context limit.";
     throw error;
@@ -301,12 +306,6 @@ function fallbackIncompatibility(
     !fallbackSeesImages(candidate)
   ) {
     return "The backup model cannot use the images required by this request.";
-  }
-  if (
-    typeof candidate.config.maxImagesPerPrompt === "number" &&
-    imageCount > candidate.config.maxImagesPerPrompt
-  ) {
-    return "The request exceeds the backup model's image limit.";
   }
   // The primary's thinking level does not count: a backup without reasoning runs with thinking off.
   const requiresReasoning = Boolean(
@@ -602,7 +601,7 @@ export function fallbackAwareModelStream(
             recordFailure(target, event.error.errorMessage ?? "Model request failed.");
             let terminalEvent = event;
             let requestLimitTooSmall = false;
-            const { status } = normalizeRunError(event.error.errorMessage ?? "");
+            const status = providerErrorStatus(event.error.errorMessage ?? "");
             const requestTooLarge = status === 413;
             // A failed call runs none of its tool calls, so only text counts as shown.
             const hasTerminalVisibleOutput = isShownText(assistantText(event.error), blankIsEmpty);
@@ -615,8 +614,9 @@ export function fallbackAwareModelStream(
               state.isProviderFailure(event.error)
             ) {
               const malformedToolCall =
-                event.error.rawStopReason === "MALFORMED_FUNCTION_CALL" ||
-                isMalformedToolCallArguments(event.error.errorMessage ?? "");
+                !requestTooLarge &&
+                (event.error.rawStopReason === "MALFORMED_FUNCTION_CALL" ||
+                  isMalformedToolCallArguments(event.error.errorMessage ?? ""));
               if (
                 malformedToolCall &&
                 !regeneratedToolCall &&
@@ -711,6 +711,7 @@ export function fallbackAwareModelStream(
               !hasTerminalVisibleOutput &&
               event.reason === "error" &&
               !signalAborted() &&
+              !requestTooLarge &&
               !thinkingLevelMap
                 ? acceptedReasoningEfforts(target.model, event.error.errorMessage)
                 : undefined;
@@ -726,6 +727,7 @@ export function fallbackAwareModelStream(
               !hasTerminalVisibleOutput &&
               event.reason === "error" &&
               !signalAborted() &&
+              !requestTooLarge &&
               !state.dropThinkingBlocks &&
               isThinkingSignatureMismatch(event.error.errorMessage)
             ) {

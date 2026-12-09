@@ -10,8 +10,6 @@ type ToolResultMessage = Extract<Message, { role: "toolResult" }>;
 
 const DEFAULT_COMPUTER_SCREENSHOTS_TO_KEEP = 2;
 
-export class ModelImageLimitError extends Error {}
-
 /**
  * Tools whose result is a view of the current page or screen. Each new result supersedes the
  * earlier ones, so older results only cost context: a long browsing run otherwise re-sends every
@@ -86,12 +84,9 @@ export function pruneComputerScreenshotContext(
   const imageLimit = normalizedImageLimit(maxImagesPerPrompt);
   let remaining = DEFAULT_COMPUTER_SCREENSHOTS_TO_KEEP;
   if (imageLimit !== undefined) {
-    const userImages = messages.reduce(
-      (count, message) => (isToolImageMessage(message) ? count : count + imagePartCount(message)),
-      0,
-    );
+    const userImages = userImageCount(messages);
     if (userImages > imageLimit) {
-      throw new ModelImageLimitError(modelImageLimitError(imageLimit));
+      throw new Error(modelImageLimitError(imageLimit));
     }
     remaining = Math.min(remaining, imageLimit - userImages);
   }
@@ -143,6 +138,27 @@ export function imagePartCount(message: Message): number {
   if (!Array.isArray(message.content)) return 0;
   return (message.content as Array<{ type: string }>).filter((part) => part.type === "image")
     .length;
+}
+
+export function unreadToolResults(messages: Message[]): ToolResultMessage[] {
+  const latestReply = messages.findLastIndex((message) => message.role === "assistant");
+  return messages.slice(latestReply + 1).filter((message) => message.role === "toolResult");
+}
+
+function userImageCount(messages: Message[]): number {
+  return messages.reduce(
+    (count, message) => (message.role === "toolResult" ? count : count + imagePartCount(message)),
+    0,
+  );
+}
+
+/** Keep the unread tool images the ordinary rebuild would retain in addition to user images. */
+export function requiredRebuildImageCount(messages: Message[]): number {
+  const unreadImages = unreadToolResults(messages).reduce(
+    (count, message) => count + imagePartCount(message),
+    0,
+  );
+  return userImageCount(messages) + Math.min(unreadImages, DEFAULT_COMPUTER_SCREENSHOTS_TO_KEEP);
 }
 
 function isToolImageMessage(message: Message | undefined): message is ToolResultMessage {
