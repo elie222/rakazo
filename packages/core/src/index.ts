@@ -1,6 +1,7 @@
 export * from "./account/ai-consent.js";
 export * from "./account/auth-flow.js";
 export * from "./account/email-typo.js";
+export * from "./account/organization-domains.js";
 export * from "./account/organizations.js";
 export * from "./account/passkey-offer.js";
 export * from "./account/password-policy.js";
