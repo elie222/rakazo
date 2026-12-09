@@ -1355,7 +1355,9 @@ describePostgres("organization members and invitations (PostgreSQL)", () => {
       select: { metadata: true },
     });
     expect(addAudits).toEqual([
-      { metadata: { operation: "add", domain: "acme.test", domains: 1 } },
+      {
+        metadata: { operation: "add", domain: "acme.test", domains: 1, cancelledInvitations: 1 },
+      },
     ]);
 
     expect(await remove(owner.actor, "ACME.test")).toMatchObject({
@@ -1373,8 +1375,12 @@ describePostgres("organization members and invitations (PostgreSQL)", () => {
       select: { metadata: true },
     });
     expect(allAudits).toEqual([
-      { metadata: { operation: "add", domain: "acme.test", domains: 1 } },
-      { metadata: { operation: "remove", domain: "acme.test", domains: 0 } },
+      {
+        metadata: { operation: "add", domain: "acme.test", domains: 1, cancelledInvitations: 1 },
+      },
+      {
+        metadata: { operation: "remove", domain: "acme.test", domains: 0, cancelledInvitations: 0 },
+      },
     ]);
     expect(
       (

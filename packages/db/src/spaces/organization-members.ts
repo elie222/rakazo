@@ -280,6 +280,7 @@ async function changeAllowedDomains(
       where: { id: input.organizationId },
       data: { allowedDomains: domains },
     });
+    let cancelledInvitations = 0;
     if (domains.length) {
       const pending = await tx.invitation.findMany({
         where: {
@@ -293,17 +294,22 @@ async function changeAllowedDomains(
         (invitation) => !emailMatchesAllowedDomains(invitation.email, domains),
       );
       if (outside.length)
-        await tx.invitation.updateMany({
+        ({ count: cancelledInvitations } = await tx.invitation.updateMany({
           where: { id: { in: outside.map((invitation) => invitation.id) }, status: PENDING },
           data: { status: "canceled" },
-        });
+        }));
     }
     await input.recordAudit(tx, {
       action: "organization.allowed_domains.updated",
       actor: { type: "user", id: input.userId },
       organizationId: input.organizationId,
       target: { type: "organization", id: input.organizationId },
-      metadata: { operation, domain: input.domain, domains: domains.length },
+      metadata: {
+        operation,
+        domain: input.domain,
+        domains: domains.length,
+        cancelledInvitations,
+      },
     });
     return { allowedDomains: domains, changed: true };
   });

@@ -305,8 +305,9 @@ export default function OrganizationMembersScreen() {
                 onPressAction={() => removeDomain(allowed)}
               >
                 <SettingsRow
+                  accessible
                   title={allowed}
-                  accessibilityActions={[{ name: "remove", label: t`Remove` }]}
+                  accessibilityActions={[{ name: "remove", label: t`Remove ${allowed}` }]}
                   onAccessibilityAction={() => removeDomain(allowed)}
                 />
               </MenuView>
