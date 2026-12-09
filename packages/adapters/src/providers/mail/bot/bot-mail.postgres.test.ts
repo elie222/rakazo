@@ -121,6 +121,11 @@ describePostgres("BotMailProvider & mail schema (PostgreSQL)", () => {
         createdAt: new Date(),
       },
     });
+    const peerMembership = await system.spaceMember.findUniqueOrThrow({
+      where: { spaceId_userId: { spaceId: owner.spaceId, userId: peer.userId } },
+      select: { role: true },
+    });
+    expect(peerMembership.role).toBe("member");
     const { bot } = await createBotWithEmail(owner, "PrivateBot");
     const provider = new BotMailProvider({ prisma, inboundEmailDomain: DOMAIN });
 
