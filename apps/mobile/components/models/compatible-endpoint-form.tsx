@@ -1,7 +1,12 @@
 import { useLingui } from "@lingui/react/macro";
 import type { useListSearch } from "@rakazo/chat-ui/hooks";
 import type { ModelApiProtocol, ModelHeaderRow } from "@rakazo/contracts";
-import { isUnlistedCompatibleModel, offersFoundModels, toggleEnabledModelId } from "@rakazo/core";
+import {
+  isUnlistedCompatibleModel,
+  offersFoundModels,
+  sameCompatibleModelEndpoint,
+  toggleEnabledModelId,
+} from "@rakazo/core";
 import type { Dispatch, ReactNode, SetStateAction } from "react";
 import { useState } from "react";
 import { Pressable, Text, TextInput, View } from "react-native";
@@ -82,7 +87,11 @@ export function CompatibleEndpointForm({
   const apiProtocolLabel = protocolChoices.find((choice) => choice.key === apiProtocol)?.label;
   // Typing an id belongs to the server it was chosen for.
   const [typingAt, setTypingAt] = useState<string | null>(null);
-  const listed = offersFoundModels(compatibleRows, modelId, typingAt === baseUrl);
+  const listed = offersFoundModels(
+    compatibleRows,
+    modelId,
+    typingAt !== null && sameCompatibleModelEndpoint(typingAt, baseUrl),
+  );
   const pickerOpen = compatibleRows.length > 0 && showModelPicker;
 
   return (
@@ -181,7 +190,7 @@ export function CompatibleEndpointForm({
             style={styles.keyInput}
             value={modelId}
           />
-          {probeModels.length ? (
+          {compatibleRows.length ? (
             <Pressable
               accessibilityRole="button"
               onPress={() => {

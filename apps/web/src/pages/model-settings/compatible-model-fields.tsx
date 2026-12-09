@@ -1,6 +1,11 @@
 import { Plural, Trans, useLingui } from "@lingui/react/macro";
 import { useListSearch } from "@rakazo/chat-ui/hooks";
-import { isUnlistedCompatibleModel, offersFoundModels, toggleEnabledModelId } from "@rakazo/core";
+import {
+  isUnlistedCompatibleModel,
+  offersFoundModels,
+  sameCompatibleModelEndpoint,
+  toggleEnabledModelId,
+} from "@rakazo/core";
 import {
   Button,
   Checkbox,
@@ -85,7 +90,11 @@ export function CompatibleModelFields({
   const hasSearchQuery = query.trim().length > 0;
   // Typing an id belongs to the server it was chosen for.
   const [typingAt, setTypingAt] = useState<string | null>(null);
-  const listed = offersFoundModels(compatibleRows, modelId, typingAt === baseUrl);
+  const listed = offersFoundModels(
+    compatibleRows,
+    modelId,
+    typingAt !== null && sameCompatibleModelEndpoint(typingAt, baseUrl),
+  );
   return (
     <div className="block text-body text-muted-foreground">
       {endpointPreset ? null : (
@@ -183,7 +192,7 @@ export function CompatibleModelFields({
             </div>
           </Disclosure>
         ) : null}
-        {probeModels.length && !listed ? (
+        {compatibleRows.length && !listed ? (
           <Button
             type="button"
             variant="link"
