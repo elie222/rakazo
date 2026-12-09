@@ -141,7 +141,6 @@ export default function ModelConnection() {
     {
       request: (input) =>
         rpc("models/probeOpenAiCompatible", input, { timeoutMs: MODEL_CONNECT_TIMEOUT_MS }),
-      onModels: (models) => setModelId((current) => current.trim() || models[0] || ""),
       errorMessage: (err) => connectionErrorText(err, t`Could not reach this model server`),
     },
   );

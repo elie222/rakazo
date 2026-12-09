@@ -46,7 +46,9 @@ export function FoundModelPicker({
         render={<Button variant="outline" className="mt-2 w-full justify-between" />}
         aria-label={t`Models from server`}
       >
-        <span className="min-w-0 truncate">{value}</span>
+        <span className={value ? "min-w-0 truncate" : "min-w-0 truncate text-muted-foreground"}>
+          {value || t`Choose a model`}
+        </span>
         <ChevronDown aria-hidden="true" className="size-4 text-muted-foreground" />
       </PopoverTrigger>
       <PopoverContent

@@ -204,11 +204,7 @@ export function useModelConnectionForm({
       : null,
     {
       request: (input) => rpc.models.probeOpenAiCompatible(input),
-      onModels: (models) => {
-        const current = modelIdRef.current.trim();
-        setModelId(current || models[0] || "");
-        onModelsFound?.(models, current);
-      },
+      onModels: (models) => onModelsFound?.(models, modelIdRef.current.trim()),
       errorMessage: (err) => connectionErrorText(err, t`Could not reach this model server`),
     },
   );

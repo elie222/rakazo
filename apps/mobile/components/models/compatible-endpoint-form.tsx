@@ -3,6 +3,7 @@ import type { useListSearch } from "@rakazo/chat-ui/hooks";
 import type { ModelApiProtocol, ModelHeaderRow } from "@rakazo/contracts";
 import { isUnlistedCompatibleModel, toggleEnabledModelId } from "@rakazo/core";
 import type { Dispatch, ReactNode, SetStateAction } from "react";
+import { useState } from "react";
 import { Pressable, Text, TextInput, View } from "react-native";
 import { native, useThemedStyles } from "../../lib/native/native";
 import { HeaderRowsEditor } from "../integrations/header-rows-editor";
@@ -79,6 +80,12 @@ export function CompatibleEndpointForm({
     { key: "anthropic-messages", label: t`Anthropic Messages` },
   ];
   const apiProtocolLabel = protocolChoices.find((choice) => choice.key === apiProtocol)?.label;
+  const [typing, setTyping] = useState(false);
+  // Found models are offered with none chosen until the user picks one or types their own.
+  const listed =
+    compatibleRows.length > 0 && !typing && (!modelId || compatibleRows.includes(modelId));
+  const choosing = listed && !modelId;
+  const pickerOpen = compatibleRows.length > 0 && (showModelPicker || choosing);
 
   return (
     <>
@@ -99,18 +106,18 @@ export function CompatibleEndpointForm({
         </>
       )}
       {keyField}
-      {compatibleRows.length ? (
+      {compatibleRows.length && !choosing ? (
         <DisclosureRow label={t`Model`} expanded={showModelPicker} onPress={onToggleModelPicker} />
       ) : (
         <Text style={[styles.sectionTitle, { marginTop: 12 }]}>{t`Model`}</Text>
       )}
-      {compatibleRows.includes(modelId) && !showModelPicker ? (
+      {listed && modelId && !showModelPicker ? (
         <Text style={styles.secondary}>{modelId}</Text>
       ) : null}
-      {showModelPicker && search.showSearch ? (
+      {pickerOpen && search.showSearch ? (
         <ListSearchInput query={search.query} setQuery={search.setQuery} />
       ) : null}
-      {showModelPicker && compatibleRows.length ? (
+      {pickerOpen ? (
         <View style={styles.card}>
           {search.visible.map((entry) => (
             // The switch sits beside the radio, not inside it: an accessible
@@ -121,8 +128,9 @@ export function CompatibleEndpointForm({
                 accessibilityState={{ selected: entry === modelId }}
                 disabled={probing}
                 onPress={() => {
+                  setTyping(false);
                   onSelectModel(entry);
-                  onToggleModelPicker();
+                  if (showModelPicker) onToggleModelPicker();
                 }}
                 style={({ pressed }) => [
                   styles.modelRowChoice,
@@ -143,24 +151,26 @@ export function CompatibleEndpointForm({
               />
             </View>
           ))}
-          {compatibleRows.includes(modelId) ? (
-            <Pressable
-              accessibilityRole="radio"
-              accessibilityState={{ selected: false }}
-              disabled={probing}
-              onPress={() => onSelectModel("")}
-              style={({ pressed }) => [
-                styles.modelRow,
-                probing && styles.disabled,
-                pressed && styles.pressed,
-              ]}
-            >
-              <Text style={styles.modelLabel}>{t`Other model…`}</Text>
-            </Pressable>
-          ) : null}
+          <Pressable
+            accessibilityRole="radio"
+            accessibilityState={{ selected: false }}
+            disabled={probing}
+            onPress={() => {
+              setTyping(true);
+              onSelectModel("");
+              if (showModelPicker) onToggleModelPicker();
+            }}
+            style={({ pressed }) => [
+              styles.modelRow,
+              probing && styles.disabled,
+              pressed && styles.pressed,
+            ]}
+          >
+            <Text style={styles.modelLabel}>{t`Other model…`}</Text>
+          </Pressable>
         </View>
       ) : null}
-      {compatibleRows.includes(modelId) ? null : (
+      {listed ? null : (
         <>
           <TextInput
             accessibilityLabel={t`Model id`}
@@ -177,7 +187,8 @@ export function CompatibleEndpointForm({
             <Pressable
               accessibilityRole="button"
               onPress={() => {
-                onSelectModel(probeModels[0] ?? "");
+                setTyping(false);
+                onSelectModel("");
               }}
               style={({ pressed }) => [pressed && styles.pressed]}
             >

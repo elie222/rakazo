@@ -541,6 +541,30 @@ it("keeps a pasted hosted URL editable and requires its key", async () => {
   expect(save?.disabled).toBe(false);
 });
 
+it("offers found models with none chosen until the user picks one", async () => {
+  await remount(() => renderConnection({ credentialId: null }));
+  await change("OpenAI-compatible server URL", "http://127.0.0.1:8000/v1");
+  await act(async () =>
+    vi.waitFor(() =>
+      expect(rpcCalls.some(([name]) => name === "models/probeOpenAiCompatible")).toBe(true),
+    ),
+  );
+  expect(field("Model id")).toBeNull();
+  const save = () =>
+    [...container.querySelectorAll("button")].find((button) => button.textContent === "Save");
+  expect(save()?.disabled).toBe(true);
+  await act(async () =>
+    [...container.querySelectorAll("button")]
+      .find((button) => button.textContent === "found-3")!
+      .click(),
+  );
+  expect(save()?.disabled).toBe(false);
+  await saveConnection();
+  expect(rpcCalls.find(([procedure]) => procedure === "models/connect")?.[1]).toMatchObject({
+    modelId: "found-3",
+  });
+});
+
 it("hands a connected model back to the slot that asked for it", async () => {
   const onConnected = vi.fn(async () => undefined);
   await remount(() => renderConnection({ makeDefault: true, onConnected }));

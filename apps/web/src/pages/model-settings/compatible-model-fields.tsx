@@ -11,10 +11,13 @@ import {
   OptionSelect,
 } from "@rakazo/ui-web";
 import type { ReactNode } from "react";
+import { useState } from "react";
 import { ModelHeadersEditor } from "../../components/models/ModelHeadersEditor";
 import { Notice } from "../../components/Notice";
 
 import type { ModelSettingsState } from "./use-model-settings";
+
+const OTHER_MODEL = "__rakazo_custom_model__";
 
 export function CompatibleModelFields({
   keyField,
@@ -80,6 +83,10 @@ export function CompatibleModelFields({
     selectedIds: [modelId, ...enabledModelIds],
   });
   const hasSearchQuery = query.trim().length > 0;
+  const [typing, setTyping] = useState(false);
+  // Found models are offered with none chosen until the user picks one or types their own.
+  const listed =
+    compatibleRows.length > 0 && !typing && (!modelId || compatibleRows.includes(modelId));
   return (
     <div className="block text-body text-muted-foreground">
       {endpointPreset ? null : (
@@ -102,21 +109,23 @@ export function CompatibleModelFields({
         <span>
           <Trans>Model</Trans>
         </span>
-        {compatibleRows.includes(modelId) ? (
+        {listed ? (
           <OptionSelect
             size="lg"
             className="mt-2 text-foreground"
-            value={modelId}
+            value={modelId || null}
+            placeholder={t`Choose a model`}
             onValueChange={(value) => {
               cancelOAuthAttempt("replaced");
               selectionRevisionRef.current += 1;
-              setModelId(value);
+              setTyping(value === OTHER_MODEL);
+              setModelId(value === OTHER_MODEL ? "" : value);
               setError(null);
             }}
             aria-label={t`Models from server`}
             options={[
               ...compatibleRows.map((id) => ({ value: id, label: id })),
-              { value: "", label: t`Other model…` },
+              { value: OTHER_MODEL, label: t`Other model…` },
             ]}
           />
         ) : (
@@ -175,13 +184,14 @@ export function CompatibleModelFields({
             </div>
           </Disclosure>
         ) : null}
-        {probeModels.length && !compatibleRows.includes(modelId) ? (
+        {probeModels.length && !listed ? (
           <Button
             type="button"
             variant="link"
             className="mt-2 h-auto px-0 text-body-sm leading-[1.5] text-muted-foreground underline"
             onClick={() => {
-              setModelId(probeModels[0] ?? "");
+              setTyping(false);
+              setModelId("");
             }}
           >
             <Trans>Use a found model</Trans>
