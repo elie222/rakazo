@@ -10,13 +10,13 @@ import { queryClient, rpcQuery, useSave } from "../../lib/query/query";
 import { NativeSymbol } from "../native/native-symbol";
 
 export function usePinnedPages(enabled: boolean) {
-  const meQuery = useQuery({ ...rpcQuery("me"), enabled });
+  const meQuery = useQuery({ ...rpcQuery("me"), enabled }, queryClient);
   const includeCollections = hasLab(meQuery.data?.labs, "collections");
   const listRead = rpcQuery(
     "pins/list",
     includeCollections ? { includeCollections: true } : undefined,
   );
-  const query = useQuery({ ...listRead, enabled });
+  const query = useQuery({ ...listRead, enabled }, queryClient);
   return (query.data ?? []).filter((pin) => includeCollections || !pin.collectionId);
 }
 
@@ -30,7 +30,7 @@ export function PinnedPagesSection({ enabled }: { enabled: boolean }) {
   const { t } = useLingui();
   const router = useRouter();
   const styles = useThemedStyles(createStyles);
-  const meQuery = useQuery({ ...rpcQuery("me"), enabled });
+  const meQuery = useQuery({ ...rpcQuery("me"), enabled }, queryClient);
   const includeCollections = hasLab(meQuery.data?.labs, "collections");
   const listRead = rpcQuery(
     "pins/list",

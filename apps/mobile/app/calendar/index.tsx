@@ -19,7 +19,7 @@ import { useSpaceChanges } from "../../lib/api/roster-signals";
 import { errorText } from "../../lib/api/user-error";
 import { useSideInsets } from "../../lib/layout/side-insets";
 import { native, useThemedStyles } from "../../lib/native/native";
-import { refreshRpcQueries, rpcQuery, useSave } from "../../lib/query/query";
+import { queryClient, refreshRpcQueries, rpcQuery, useSave } from "../../lib/query/query";
 import { useScreenQuery } from "../../lib/query/screen-query";
 
 function startOfDay(date: Date): Date {
@@ -100,7 +100,7 @@ export default function CalendarScreen() {
     return { from: windowStart.toISOString(), to: to.toISOString(), toDate: to };
   }, [windowStart]);
 
-  const meQuery = useQuery(rpcQuery("me"));
+  const meQuery = useQuery(rpcQuery("me"), queryClient);
   const collectionsEnabled = hasLab(meQuery.data?.labs, "collections");
 
   const rangeRead = rpcQuery("calendar/range", { from: range.from, to: range.to });
