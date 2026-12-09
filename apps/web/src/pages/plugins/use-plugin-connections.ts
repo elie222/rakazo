@@ -108,7 +108,8 @@ export function usePluginConnections({
   const sources = integrations.data?.sources ?? NO_SOURCES;
   const pluginInstalls = integrations.data?.plugins ?? NO_SOURCES;
   const pluginCatalog = useQuery({
-    ...queries.marketplace.catalog.queryOptions({ input: { query: "" }, staleTime: 60_000 }),
+    ...queries.marketplace.catalog.queryOptions({ input: { query: "" } }),
+    staleTime: (query) => (query.state.data?.unavailableRegistries.length ? 0 : 60_000),
     refetchOnMount: true,
   });
   const assignmentsQuery = useQuery(

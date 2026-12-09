@@ -370,7 +370,11 @@ export function createPluginMarketplace(read: PluginTextReader = readPublicPlugi
     },
     /** Starts loading every registry into memory so the first browse does not wait on GitHub. */
     async warm(): Promise<void> {
-      await Promise.allSettled(REGISTRIES.map(registryData));
+      const results = await Promise.allSettled(REGISTRIES.map(registryData));
+      const failed = results.find(
+        (result): result is PromiseRejectedResult => result.status === "rejected",
+      );
+      if (failed) throw failed.reason;
     },
     /** A listed plugin that fails to preview, or would install only partly, leaves browse for a while. */
     markUnreadable(source: string) {

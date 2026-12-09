@@ -48,7 +48,8 @@ export function SkillsDialog({
   const [importing, setImporting] = useState(false);
   const [gitSource, setGitSource] = useState("");
   const catalog = useQuery({
-    ...queries.marketplace.catalog.queryOptions({ input: { query: "" }, staleTime: 60_000 }),
+    ...queries.marketplace.catalog.queryOptions({ input: { query: "" } }),
+    staleTime: (query) => (query.state.data?.unavailableRegistries.length ? 0 : 60_000),
     refetchOnMount: true,
   });
   const installs = useQuery(queries.capabilities.list.queryOptions());
