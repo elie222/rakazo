@@ -297,18 +297,24 @@ function findModuleCycles(sources) {
   const knownFiles = new Set(shipped.map(({ file }) => file));
   const adjacency = new Map();
   for (const { file, imports } of shipped) {
-    const targets = [];
+    const targets = new Set();
     for (const { specifier, kind } of imports) {
       if (kind !== "static" || !/^\.\.?(?:\/|$)/.test(specifier)) continue;
       const target = resolveRelativeModule(file, specifier, knownFiles);
-      if (target && target !== file) targets.push(target);
+      if (target && target !== file) targets.add(target);
     }
-    adjacency.set(file, targets);
+    adjacency.set(file, [...targets].sort());
   }
-  return stronglyConnectedCycles(adjacency).map((group) => ({
-    rule: "cycle",
-    entry: group.join(" <-> "),
-  }));
+  const violations = [];
+  for (const group of stronglyConnectedCycles(adjacency)) {
+    const members = new Set(group);
+    for (const file of group) {
+      for (const target of adjacency.get(file) ?? []) {
+        if (members.has(target)) violations.push({ rule: "cycle", file, specifier: target });
+      }
+    }
+  }
+  return violations;
 }
 
 function describeWorkspace(dir, manifest) {
@@ -686,8 +692,28 @@ test("flags package and value-level module import cycles while allowing type and
     source("packages/core/src/a.test.ts", 'import { a } from "./a.js";'),
   ];
   assert.deepEqual(findModuleCycles(sources).map(entry), [
-    "packages/core/src/a.ts <-> packages/core/src/b.ts",
+    "packages/core/src/a.ts -> packages/core/src/b.ts",
+    "packages/core/src/b.ts -> packages/core/src/a.ts",
   ]);
+
+  // Adding a new internal edge inside an existing 3-file cycle reports that edge as a new violation.
+  const triBase = [
+    source("packages/core/src/a.ts", 'import { b } from "./b.js"; export const a = b;'),
+    source("packages/core/src/b.ts", 'import { c } from "./c.js"; export const b = c;'),
+    source("packages/core/src/c.ts", 'import { a } from "./a.js"; export const c = a;'),
+  ];
+  const triWithShortcut = [
+    source(
+      "packages/core/src/a.ts",
+      'import { b } from "./b.js"; import { c } from "./c.js"; export const a = [b, c];',
+    ),
+    ...triBase.slice(1),
+  ];
+  const baseEdges = new Set(findModuleCycles(triBase).map(entry));
+  const freshEdges = findModuleCycles(triWithShortcut)
+    .map(entry)
+    .filter((edge) => !baseEdges.has(edge));
+  assert.deepEqual(freshEdges, ["packages/core/src/a.ts -> packages/core/src/c.ts"]);
 
   const pkgs = [
     describeWorkspace("packages/alpha", {

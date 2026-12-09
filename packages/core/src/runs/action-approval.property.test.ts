@@ -104,14 +104,37 @@ describe("action approval invariants", () => {
     fc.assert(
       fc.property(
         callArb,
-        fc.array(ruleArb, { maxLength: 10 }),
-        fc.array(ruleArb, { maxLength: 6 }),
-        (call, baseRules, extraRules) => {
-          const base = resolveActionApprovalDetail({ ...call, rules: baseRules });
-          if (base.decision !== "deny") return;
+        fc.constantFrom("tool" as const, "connector" as const, "site" as const),
+        fc.array(ruleArb, { maxLength: 8 }),
+        (call, denyKind, extraRules) => {
+          const matchingDeny: ActionApprovalRule =
+            denyKind === "site" && call.site
+              ? { effect: "deny", matchKind: "site", matchValue: call.site }
+              : denyKind === "connector" && call.connectorKind
+                ? { effect: "deny", matchKind: "connector", matchValue: call.connectorKind }
+                : { effect: "deny", matchKind: "tool", matchValue: call.toolName };
+          const competingAllow: ActionApprovalRule = call.connectionId
+            ? {
+                effect: "always_allow",
+                matchKind: "connection_tool",
+                matchValue: connectionToolRuleValue({
+                  connectionId: call.connectionId,
+                  path: call.toolName,
+                  connectionName: "Test connection",
+                  connectionRevision: call.connectionRevision,
+                }),
+              }
+            : call.site
+              ? { effect: "always_allow", matchKind: "site", matchValue: call.site }
+              : { effect: "always_allow", matchKind: "tool", matchValue: call.toolName };
+
+          const base = resolveActionApprovalDetail({ ...call, rules: [matchingDeny] });
+          expect(base.decision).toBe("deny");
+          expect(base.source).toBe("deny");
+
           const extended = resolveActionApprovalDetail({
             ...call,
-            rules: [...baseRules, ...extraRules],
+            rules: [matchingDeny, competingAllow, ...extraRules],
           });
           expect(extended.decision).toBe("deny");
           expect(extended.source).toBe("deny");
@@ -231,12 +254,20 @@ describe("action approval invariants", () => {
             expect(gate).toBe("ask");
             return;
           }
+          const expectedReview = mode === "auto" && flags.checkerConfigured ? "judge" : "ask";
           if (flags.newDestination) {
-            expect(gate).not.toBe("allow");
+            expect(gate).toBe(expectedReview);
+            return;
           }
-          if (mode === "ask" || !flags.checkerConfigured) {
-            expect(gate).not.toBe("judge");
+          if (resolved.source === "always_allow") {
+            expect(gate).toBe("allow");
+            return;
           }
+          if (flags.consequential) {
+            expect(gate).toBe(expectedReview);
+            return;
+          }
+          expect(gate).toBe(flags.reviewOnly && expectedReview === "judge" ? "judge" : "allow");
         },
       ),
       { seed: 42, numRuns: 300 },
