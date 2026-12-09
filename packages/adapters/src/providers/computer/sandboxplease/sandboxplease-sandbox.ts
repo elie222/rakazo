@@ -357,6 +357,9 @@ function sandboxPleaseDesktop(
       getInfo: (path, options) => remoteEntryInfo((command) => run(command, options), path),
       read: async (path, options) => {
         options.signal?.throwIfAborted();
+        if (options.maxBytes !== undefined) {
+          return readAtMost(run, path, options.maxBytes, options.signal);
+        }
         let content: Uint8Array;
         try {
           content = await machine.files.readBytes(path);
@@ -382,6 +385,24 @@ function sandboxPleaseDesktop(
       },
     },
   };
+}
+
+/** The files API always sends the whole file, so a limited read goes through `head` instead. */
+async function readAtMost(
+  run: (command: string, options: CommandStartOpts) => Promise<CommandResult>,
+  path: string,
+  maxBytes: number,
+  signal: AbortSignal | undefined,
+): Promise<Uint8Array> {
+  if (!Number.isSafeInteger(maxBytes) || maxBytes < 0) throw new Error("invalid file size limit");
+  const result = await run(
+    `set -o pipefail; head -c ${maxBytes + 1} -- ${shellQuote(path)} | base64 -w 0`,
+    { signal },
+  );
+  signal?.throwIfAborted();
+  if (result.exitCode !== 0) throw new Error(result.stderr.trim() || `cannot read ${path}`);
+  const content = Buffer.from(result.stdout, "base64");
+  return new Uint8Array(content.buffer, content.byteOffset, content.byteLength);
 }
 
 const ABORTED: CommandResult = { exitCode: 130, stdout: "", stderr: "command aborted\n" };

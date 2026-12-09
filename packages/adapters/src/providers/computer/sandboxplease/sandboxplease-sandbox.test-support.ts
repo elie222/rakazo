@@ -50,6 +50,8 @@ export class SandboxPleaseEmulator implements SandboxPleaseApi {
   held: Promise<void> | undefined;
   /** Every command that started, in order. */
   readonly started: string[] = [];
+  /** Runs as each command starts, before it reads anything. */
+  onStart: (command: string, files: Map<string, Uint8Array>) => void = () => {};
   /** The next request fails with this. */
   failure: SandboxPleaseTestError | undefined;
   private sequence = 0;
@@ -164,6 +166,7 @@ export class SandboxPleaseEmulator implements SandboxPleaseApi {
   ): Promise<SandboxPleaseExecResult> {
     const [, , , seconds, , , inner] = parse(command.slice(command.indexOf("\n") + 1)) as string[];
     this.started.push(inner!);
+    this.onStart(inner!, sandbox.files);
     if (this.hangs(inner!)) {
       return new Promise((resolve) => {
         const timer = setTimeout(
@@ -178,11 +181,34 @@ export class SandboxPleaseEmulator implements SandboxPleaseApi {
         });
       });
     }
+    const file = this.fileCommand(sandbox.files, inner!);
+    if (file) return file;
     const parsed = parse(inner!, (name) => env[name] ?? "");
     const argv = parsed.filter((token): token is string => typeof token === "string");
     if (argv.length !== parsed.length) return { exitCode: 0, stdout: "", stderr: "" };
     const { exitCode = 0, stdout = "" } = simpleCommand(argv, env);
     return { exitCode, stdout, stderr: "" };
+  }
+
+  /** The adapter's `stat` and bounded read, against the files written through the API. */
+  private fileCommand(
+    files: Map<string, Uint8Array>,
+    command: string,
+  ): SandboxPleaseExecResult | undefined {
+    const missing = { exitCode: 1, stdout: "", stderr: "No such file or directory" };
+    const stat = command.match(/^stat -L -c '%s %a' -- (.+)$/);
+    if (stat) {
+      const file = files.get(parse(stat[1]!)[0] as string);
+      return file ? { exitCode: 0, stdout: `${file.byteLength} 644\n`, stderr: "" } : missing;
+    }
+    const read = command.match(/^set -o pipefail; head -c (\d+) -- (.+) \| base64 -w 0$/);
+    if (read) {
+      const file = files.get(parse(read[2]!)[0] as string);
+      if (!file) return missing;
+      const stdout = Buffer.from(file.subarray(0, Number(read[1]))).toString("base64");
+      return { exitCode: 0, stdout, stderr: "" };
+    }
+    return undefined;
   }
 }
 

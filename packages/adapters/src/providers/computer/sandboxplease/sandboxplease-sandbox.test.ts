@@ -1,4 +1,5 @@
 import {
+  SandboxFileTooLargeError,
   SandboxProviderAccountError,
   SandboxRateLimitError,
   SandboxSizeUnavailableError,
@@ -142,6 +143,37 @@ describe("SandboxPlease computer backend", () => {
     );
     expect(setup.emulator.started.some((command) => command.startsWith("chmod"))).toBe(false);
     await aborting((context) => setup.provider.readFile(setup.computer, "notes.txt", context));
+  });
+
+  it("reads no more than the size limit when the file grows after its size was checked", async () => {
+    const setup = await started();
+    const path = "/home/user/rakazo-home/log.txt";
+    await setup.provider.writeFile(
+      setup.computer,
+      { path: "log.txt", content: new TextEncoder().encode("small") },
+      ctx,
+    );
+    let sent = 0;
+    setup.emulator.onStart = (command, files) => {
+      if (!command.startsWith("set -o pipefail; head")) return;
+      files.set(path, new Uint8Array(1_000_000));
+      sent = Number(command.match(/head -c (\d+)/)![1]);
+    };
+    await expect(
+      setup.provider.readFile(setup.computer, "log.txt", ctx, { maxBytes: 10 }),
+    ).rejects.toBeInstanceOf(SandboxFileTooLargeError);
+    expect(sent).toBe(11);
+    expect(setup.emulator.requests).not.toContain(`read ${path}`);
+
+    setup.emulator.onStart = () => {};
+    await setup.provider.writeFile(
+      setup.computer,
+      { path: "log.txt", content: new Uint8Array([0, 255, 10]) },
+      ctx,
+    );
+    expect(await setup.provider.readFile(setup.computer, "log.txt", ctx, { maxBytes: 3 })).toEqual(
+      new Uint8Array([0, 255, 10]),
+    );
   });
 
   it("reports a command past its deadline as a timeout", async () => {

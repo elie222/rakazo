@@ -105,7 +105,11 @@ export interface RemoteDesktop {
     makeDir(path: string): Promise<boolean>;
     list(path: string, options: { signal?: AbortSignal }): Promise<EntryInfo[]>;
     getInfo(path: string, options: { signal?: AbortSignal }): Promise<EntryInfo>;
-    read(path: string, options: { format: "bytes"; signal?: AbortSignal }): Promise<Uint8Array>;
+    /** With `maxBytes`, a provider that can stop early returns at most one byte past it. */
+    read(
+      path: string,
+      options: { format: "bytes"; signal?: AbortSignal; maxBytes?: number },
+    ): Promise<Uint8Array>;
     write(
       files: Array<{ path: string; data: ArrayBuffer }>,
       options: { signal?: AbortSignal },
@@ -658,7 +662,11 @@ export class RemoteDesktopSandboxProvider extends LinuxDesktopSandbox implements
           throw new SandboxFileTooLargeError(options.maxBytes);
         }
       }
-      const content = await desktop.files.read(target, { format: "bytes", signal: context.signal });
+      const content = await desktop.files.read(target, {
+        format: "bytes",
+        signal: context.signal,
+        ...(options?.maxBytes !== undefined && { maxBytes: options.maxBytes }),
+      });
       // The file can grow between the size check and the read.
       if (options?.maxBytes !== undefined && content.byteLength > options.maxBytes) {
         throw new SandboxFileTooLargeError(options.maxBytes);
