@@ -85,6 +85,7 @@ import { socialCallbackProtection } from "./social-callback-protection.js";
 import type { TokenKey } from "./token-storage.js";
 import { encryptStoredOAuthTokens, openIdToken, sealIdToken } from "./token-storage.js";
 
+export { hashPassword, verifyPassword } from "better-auth/crypto";
 export { agentImportEmail } from "./agent-import-email.js";
 export type { VerifiedApiKey } from "./api-keys.js";
 export { API_KEY_PREFIX, API_KEY_RATE_LIMIT } from "./api-keys.js";

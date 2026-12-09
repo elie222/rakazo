@@ -286,11 +286,16 @@ Standard access grant.
 Run these from the API container. Omit `--confirm` to preview the target and action.
 
 ```sh
+node dist/cli/admin.js account password-reset person@example.test [--stdin | --generate] [--json]
 node dist/cli/admin.js account delete person@example.test --confirm
 node dist/cli/admin.js billing cancel person@example.test --confirm
 node dist/cli/admin.js billing refund person@example.test EXAMPLE-0001 --confirm
 ```
 
+- **Password reset** sets a new password for an email or user ID (interactive hidden prompt by
+  default, `--stdin` for piped input, or `--generate` to create and print a random password),
+  revokes active sessions and page apps, and records an operator `auth.password.changed` event. See
+  [Reset a password without email](./self-host-accounts.md#reset-a-password-without-email).
 - **Account deletion** uses the same cleanup as Settings. It permanently removes the account and
   the Spaces that go with it, cancels their subscriptions, and requires the database job runner.
 - **Billing cancellation** immediately ends the selected organization's subscriptions and expires
