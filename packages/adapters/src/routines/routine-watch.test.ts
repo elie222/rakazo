@@ -31,7 +31,10 @@ vi.mock("../computers/computer-lifecycle.js", async (original) => ({
   ...(await original()),
   provisionComputer: vi.fn(),
 }));
-vi.mock("../computers/computer-idle.js", () => ({ scheduleComputerSleep: vi.fn() }));
+vi.mock("../computers/computer-idle.js", async (original) => ({
+  ...(await original()),
+  scheduleComputerSleep: vi.fn(),
+}));
 
 const NOW = new Date("2026-10-16T12:00:00.000Z");
 

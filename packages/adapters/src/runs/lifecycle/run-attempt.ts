@@ -43,7 +43,7 @@ import { takeoverContinuePlan } from "../turn/takeover-resume.js";
 import { wakeRun } from "../wakeups/wake-run.js";
 import { claimRun, finishRunAttempt, renewRunLease, requeueComputerRun } from "./run-lifecycle.js";
 
-export const RUN_HEARTBEAT_MS = 60_000;
+const RUN_HEARTBEAT_MS = 60_000;
 
 /** What createRunExecutor builds once; every run it continues shares these. */
 export interface RunExecutorServices extends Omit<RunProviders, "cloudAgent" | "media"> {

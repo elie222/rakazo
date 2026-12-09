@@ -306,6 +306,10 @@ export const conversationTools: ConnectorTool[] = [
           description: "The page's app icon: one of the kit's icon names. Set it on a new page.",
         },
         iconColor: { type: "string", enum: [...PAGE_ICON_COLORS] },
+        pin: {
+          type: "boolean",
+          description: "Pin or unpin the page in the user's sidebar.",
+        },
         images: {
           type: "object",
           description:

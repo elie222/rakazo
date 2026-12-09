@@ -42,6 +42,7 @@ export {
   loadUserIncomingCalls,
   settleCallRequest,
 } from "./calls/call-request.js";
+export * from "./cli-models/personal-cli-connections.js";
 export * from "./cloud-agents/cloud-agent-emulator.js";
 export * from "./cloud-agents/cloud-agent-factory.js";
 export * from "./cloud-agents/cloud-agent-poll.js";
@@ -125,6 +126,7 @@ export * from "./mcp/mcp-oauth-secrets.js";
 export * from "./mcp/mcp-server-health.js";
 export * from "./mcp/mcp-server-removal.js";
 export * from "./mcp/mcp-server-tool.js";
+export { mcpToolName } from "./mcp/mcp-tool-permissions.js";
 export * from "./mcp/mcp-transport.js";
 export * from "./mcp/remote-mcp.js";
 export * from "./media/media-generation-factory.js";
@@ -232,6 +234,7 @@ export * from "./providers/integration/composio/composio-fake.js";
 export * from "./providers/integration/digitalocean/digitalocean-connector.js";
 export * from "./providers/integration/pipedream/pipedream-connector.js";
 export * from "./providers/key/aws-kms/aws-kms-key-provider.js";
+export * from "./providers/mail/bot/index.js";
 export { HindsightMemoryProvider } from "./providers/memory/hindsight/hindsight-memory-provider.js";
 export { HonchoMemoryProvider } from "./providers/memory/honcho/honcho-memory-provider.js";
 export { MnemoverseMemoryProvider } from "./providers/memory/mnemoverse/mnemoverse-memory-provider.js";

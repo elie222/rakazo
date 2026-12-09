@@ -7,7 +7,13 @@ import type {
 } from "@rakazo/contracts";
 import { GOOGLE_KEY_AUTHENTICATION_ERROR, MODEL_KEY_REJECTED_ERROR } from "@rakazo/contracts";
 import { readBoundedJsonResponse, requestDeadline } from "@rakazo/core";
+import type { PlanLimitsProvider } from "../billing/plan-limits-providers.js";
+import {
+  chatGptPlanLimitsProvider,
+  claudePlanLimitsProvider,
+} from "../billing/plan-limits-providers.js";
 import type { MediaModelList } from "../media/media-models.js";
+import { ANTIGRAVITY_SIGN_IN_COMMAND } from "../providers/agent-cli/antigravity/antigravity-agent.js";
 import {
   ANTIGRAVITY_CLI_CREDENTIAL_SOURCE,
   ANTIGRAVITY_CLI_PROVIDER_ID,
@@ -67,6 +73,13 @@ export interface ModelProviderDefinition {
     /** Resolved when a request is made, so the environment cannot report them up front. */
     resolvedAtRequest?: boolean;
   };
+  /** Host-local personal CLI connection offered in Settings → Models on eligible personal installs. */
+  cliConnection?: {
+    displayName: string;
+    hint: string;
+    billing: string;
+    signInCommand: string;
+  };
   /** Subscription sign-in Rakazo offers. */
   signIn?: {
     mode: ModelOAuthSignInMode;
@@ -76,6 +89,8 @@ export interface ModelProviderDefinition {
     /** A setting the account must turn on first, or the provider refuses the sign-in. */
     setup?: ModelCatalogEntry["signInSetup"];
   };
+  /** Trustworthy provider-reported subscription allowance reader for OAuth connections. */
+  planLimits?: PlanLimitsProvider;
   /** Ids each connection supplies to route its requests. */
   routingFields?: ModelRoutingField[];
   /** A connection can ask that requests only reach endpoints that keep no prompts or replies. */
@@ -137,6 +152,7 @@ export const modelProviders = {
         note: "Workspace accounts need an admin to turn this on.",
       },
     },
+    planLimits: chatGptPlanLimitsProvider,
   },
   openai: {
     recommendedModel: "gpt-6-luna",
@@ -184,6 +200,7 @@ export const modelProviders = {
       // Button + "Or paste an API key" already explain the choices; no extra paragraph.
       billing: "",
     },
+    planLimits: claudePlanLimitsProvider,
   },
   google: {
     recommendedModel: "gemini-4-hydrogen",
@@ -240,6 +257,12 @@ export const modelProviders = {
   },
   [ANTIGRAVITY_CLI_PROVIDER_ID]: {
     hostCredentials: { source: ANTIGRAVITY_CLI_CREDENTIAL_SOURCE, resolvedAtRequest: true },
+    cliConnection: {
+      displayName: "Gemini (Antigravity CLI)",
+      hint: "Gemini plan (local CLI)",
+      billing: "Uses your local Antigravity CLI sign-in and Google plan. Rakazo does not pay.",
+      signInCommand: ANTIGRAVITY_SIGN_IN_COMMAND,
+    },
   },
   [KIMI_CODE_CLI_PROVIDER_ID]: {
     hostCredentials: { source: KIMI_CODE_CLI_CREDENTIAL_SOURCE, resolvedAtRequest: true },

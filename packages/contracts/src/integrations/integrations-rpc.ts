@@ -26,6 +26,7 @@ import {
   McpDefaultOAuthClientInput,
   McpDefaultOAuthClientsSchema,
   McpRemoteEndpointSchema,
+  McpServerAccountInput,
   McpServerConfigInput,
   McpServerSchema,
   McpSourcePresetSchema,
@@ -186,6 +187,8 @@ export const integrationsRpc = {
           }),
         )
         .output(z.object({ server: McpServerSchema, signIn: McpOAuthBeginSchema })),
+      /** Adds another account to a personal remote server, with the same bots as it. */
+      addAccount: oc.input(McpServerAccountInput).output(McpServerSchema),
       update: oc
         .input(
           z.union([McpServerEditInput, z.object({ id: Id, secret: z.string().min(1).max(16384) })]),

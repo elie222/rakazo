@@ -1,5 +1,11 @@
+import type { McpServer } from "@rakazo/contracts";
 import { describe, expect, it } from "vitest";
-import { mcpHeaderEditValid, mcpOAuthClientInput, mcpServerHeaders } from "./mcp-server-update.js";
+import {
+  mcpHeaderEditValid,
+  mcpOAuthClientInput,
+  mcpServerHeaders,
+  mcpServerTakesAccounts,
+} from "./mcp-server-update.js";
 
 const stored = ["X-Api-Key", "X-Team"];
 const headers = (name: string, value: string) =>
@@ -70,5 +76,41 @@ describe("mcpOAuthClientInput", () => {
       clientSecret: "new",
     });
     expect(mcpOAuthClientInput({ ...edit, clientId: " " })).toBe(null);
+  });
+});
+
+describe("mcpServerTakesAccounts", () => {
+  const baseServer: McpServer = {
+    id: "srv-1",
+    spaceId: "space-1",
+    slug: "gmail",
+    name: "Gmail",
+    description: "",
+    transport: "streamable_http",
+    endpoint: "https://gmail.example.test/mcp",
+    command: null,
+    hasArgs: false,
+    envKeys: [],
+    fileKeys: [],
+    headerKeys: [],
+    hasSecret: false,
+    oauthStatus: "none",
+    oauthClientId: null,
+    health: { status: "unknown", message: null, toolCount: null, checkedAt: null },
+    enabled: true,
+    verbatimResults: false,
+    persistResults: false,
+    revision: 1,
+    createdAt: "2026-11-01T00:00:00.000Z",
+    updatedAt: "2026-11-01T00:00:00.000Z",
+  };
+
+  it("offers other accounts only on a remote server the member added themselves", () => {
+    expect(mcpServerTakesAccounts(baseServer, "space-1")).toBe(true);
+    expect(mcpServerTakesAccounts(baseServer, "space-2")).toBe(false);
+    // A plugin's server comes and goes with the plugin.
+    expect(mcpServerTakesAccounts({ ...baseServer, installId: "install-1" }, "space-1")).toBe(
+      false,
+    );
   });
 });

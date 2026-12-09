@@ -60,7 +60,7 @@ import {
   runLeaseFor,
 } from "../assembly/run-messages.js";
 import { textContentArg } from "../turn/tool-text.js";
-import { readStoppedRunFile } from "./run-stopped-file.js";
+import { listStoppedRunFiles, readStoppedRunFile } from "./run-stopped-file.js";
 import type { ToolCall, ToolHandlers } from "./run-tool-gate.js";
 import { captureBotScreen, recordComputerAction } from "./run-tools-computer.js";
 import {
@@ -235,7 +235,9 @@ export const fileTools: ToolHandlers = {
     const { deps } = ctx;
     const { args } = call;
     const workspace = runWorkspace(ctx, call);
-    return listFilesFromTool(deps.sandbox, workspace, args);
+    return listFilesFromTool(deps.sandbox, workspace, args, (path) =>
+      listStoppedRunFiles(ctx, path),
+    );
   },
   async read_file(ctx, call) {
     const { deps } = ctx;

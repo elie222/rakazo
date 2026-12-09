@@ -1,6 +1,7 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import { useTimeout } from "@rakazo/chat-ui/hooks";
 import type { DesktopUpdateState } from "@rakazo/contracts";
+import { CHANGELOG_URL } from "@rakazo/contracts";
 import { Button, SectionHeading, toast } from "@rakazo/ui-web";
 import type { ReactNode } from "react";
 import { createContext, useContext, useEffect, useRef, useState } from "react";
@@ -173,8 +174,18 @@ export function DesktopUpdateSection() {
       <SectionHeading variant="heading">
         <Trans>Desktop app</Trans>
       </SectionHeading>
-      <div className="mt-3 flex items-center justify-between gap-3">
-        <span className="text-body text-muted-foreground">v{state.currentVersion}</span>
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-baseline gap-3 text-body text-muted-foreground">
+          <span>v{state.currentVersion}</span>
+          <a
+            href={CHANGELOG_URL}
+            target="_blank"
+            rel="noreferrer"
+            className="underline underline-offset-4 hover:text-foreground"
+          >
+            <Trans>Changelog</Trans>
+          </a>
+        </div>
         <Button
           variant="outline"
           disabled={busy || downloading || state.phase === "checking"}

@@ -260,11 +260,6 @@ const lifecycleEmailPayload = z.object({
   }),
 });
 
-// compat-shim(after v0.20.0): delayed reminders can outlive the release that retired them.
-const retiredModelConnectionReminder = lifecycleEmailPayload.extend({
-  kind: z.literal("model-connection"),
-});
-
 const payloadSchemas = {
   "page.revise": z.object({ requestId: z.string().min(1) }),
   "page.app-unused": z.object({ appId: z.string().min(1) }),
@@ -448,9 +443,6 @@ export async function dispatchBackgroundJob(
   execution?: BackgroundJobExecution,
   attempt?: BackgroundJobAttempt,
 ): Promise<void> {
-  if (name === "email.lifecycle" && retiredModelConnectionReminder.safeParse(payload).success) {
-    return;
-  }
   const job = parseBackgroundJob(name, payload);
   const handler = handlers[job.name] as (
     payload: typeof job.payload,
