@@ -76,6 +76,8 @@ export const ID_MESSAGES: Record<string, string> = {
   // Computer access
   "Allow local computer access?": "Izinkan akses komputer lokal?",
   "Allow bots to use this computer?": "Izinkan bot menggunakan komputer ini?",
+  "Let a bot browse through this computer?": "Izinkan bot menjelajah web melalui komputer ini?",
+  "Approved sites": "Situs yang disetujui",
   Cancel: "Batal",
   Allow: "Izinkan",
   "Bots on {host} can run commands, read and change files, and launch apps with your account’s permissions. You can revoke access in Settings.":

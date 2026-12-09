@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -9,7 +10,7 @@ import {
 } from "@rakazo/adapters";
 import type { createApp } from "@rakazo/api/app";
 import type { appContract, RpcOutput, Space, SpaceNavigation } from "@rakazo/contracts";
-import { APPROVAL_RULES_CHANGED } from "@rakazo/contracts";
+import { APPROVAL_RULES_CHANGED, USER_DEVICE_PATH } from "@rakazo/contracts";
 import {
   claimSpaceDeletionForMember,
   deleteClaimedSpaceForMember,
@@ -82,6 +83,47 @@ describeWithDatabase("API authorization and resource isolation", () => {
     } finally {
       if (dataDir) rmSync(dataDir, { recursive: true, force: true });
     }
+  });
+
+  it("hides a bot's browser routing setting when its paired computer is revoked", async () => {
+    const cookie = await signup(app, `browser-egress-${stamp}@rakazo.test`, "Owner");
+    const owner = await rpc<Actor>(app, cookie, "me");
+    const bot = await rpc<Bot>(app, cookie, "bots/create", botInput("Browser"), owner.spaceId);
+    const device = await db.userDevice.create({
+      data: {
+        userId: owner.userId,
+        name: "Test computer",
+        platform: "darwin",
+        tokenHash: randomUUID(),
+      },
+    });
+    const setting = { deviceId: device.id, hosts: ["www.example.com"] };
+    await db.bot.update({
+      where: { id: bot.id },
+      data: {
+        browserEgress: {
+          ...setting,
+          revision: randomUUID(),
+          consent: { expectedRevision: null, nonce: randomUUID() },
+        },
+      },
+    });
+    const browserRouting = () =>
+      rpc<RpcOutput<"bots/browserEgress">>(
+        app,
+        cookie,
+        "bots/browserEgress",
+        { botId: bot.id },
+        owner.spaceId,
+      );
+    expect((await browserRouting()).setting).toEqual(setting);
+
+    const revoked = await app.request(`${USER_DEVICE_PATH}/${device.id}`, {
+      method: "DELETE",
+      headers: { cookie, origin: "http://127.0.0.1:5173" },
+    });
+    expect(revoked.status).toBe(204);
+    expect((await browserRouting()).setting).toBeNull();
   });
 
   it("settles a routine run, its task and its attempt when stopped", async () => {
@@ -450,6 +492,8 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["meetings/deleteTranscript", { id: "missing-meeting" }],
       ["meetings/ask", { id: "missing-meeting", question: "What was decided?" }],
       ["bots/get", { botId: "missing-bot" }],
+      ["bots/browserEgress", { botId: "missing-bot" }],
+      ["bots/clearBrowserEgress", { botId: "missing-bot" }],
       ["bots/create", botInput("Unauthenticated")],
       ["bots/duplicate", { botId: "missing-bot" }],
       ["bots/importPreview", { files: [{ path: "SOUL.md", content: "Calm." }] }],
@@ -1034,6 +1078,8 @@ describeWithDatabase("API authorization and resource isolation", () => {
 
     const botIdCalls: Array<[string, unknown]> = [
       ["bots/get", { botId: ownerBot.id }],
+      ["bots/browserEgress", { botId: ownerBot.id }],
+      ["bots/clearBrowserEgress", { botId: ownerBot.id }],
       ["bots/duplicate", { botId: ownerBot.id }],
       ["bots/update", { botId: ownerBot.id, name: "Stolen Bot" }],
       ["bots/archive", { botId: ownerBot.id }],

@@ -77,6 +77,9 @@ export const PL_MESSAGES: Record<string, string> = {
   // Computer access
   "Allow local computer access?": "Zezwolić na dostęp do lokalnego komputera?",
   "Allow bots to use this computer?": "Zezwolić botom na korzystanie z tego komputera?",
+  "Let a bot browse through this computer?":
+    "Zezwolić botowi na przeglądanie internetu przez ten komputer?",
+  "Approved sites": "Zatwierdzone witryny",
   Cancel: "Anuluj",
   Allow: "Zezwól",
   "Bots on {host} can run commands, read and change files, and launch apps with your account’s permissions. You can revoke access in Settings.":

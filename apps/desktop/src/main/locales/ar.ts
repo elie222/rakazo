@@ -74,6 +74,8 @@ export const AR_MESSAGES: Record<string, string> = {
   // Computer access
   "Allow local computer access?": "هل تسمح بالوصول إلى الحاسوب المحلي؟",
   "Allow bots to use this computer?": "هل تسمح للبوتات باستخدام هذا الحاسوب؟",
+  "Let a bot browse through this computer?": "هل تسمح لبوت بتصفح الويب عبر هذا الكمبيوتر؟",
+  "Approved sites": "المواقع المسموح بها",
   Cancel: "إلغاء",
   Allow: "سماح",
   "Bots on {host} can run commands, read and change files, and launch apps with your account’s permissions. You can revoke access in Settings.":

@@ -99,6 +99,7 @@ import { refreshTakeoverContinuePlan } from "../turn/takeover-resume.js";
 import { historyReplaysOutsideContent, historyToolResults } from "../turn/tool-step-calls.js";
 import type { ThreadHistory, TurnContext } from "./run-assembly-history.js";
 import type { ConnectedRun, RunRecords, SavedTurn } from "./run-assembly-records.js";
+import { runBrowserRouting } from "./run-browser-routing.js";
 import { lazyRunComputer } from "./run-computer.js";
 import { BOT_DIRECTORY_LIMIT } from "./run-instructions.prompt.js";
 import { runReplyMode } from "./run-replies.prompt.js";
@@ -260,6 +261,7 @@ export async function prepareRunComputer(
   if (!bot.computer) throw new Error("Bot has no computer");
   const storedComputer = bot.computer;
   const computerMode = parseComputerMode(storedComputer.scope);
+  const prepareBrowserRouting = runBrowserRouting(hold, parts.records, context, computerMode);
   const artifacts = deps.artifacts;
   const recentFilesInput = {
     context,
@@ -297,6 +299,7 @@ export async function prepareRunComputer(
         storedComputer.id,
         run.trigger === "routine" && computer.started === true ? routineSleepNotAfter() : undefined,
       );
+      await prepareBrowserRouting(computer);
       // Earlier attachments wait for the computer's first use; every start copies them
       // again, so they need no checkpoint, and each copy logs and skips its own failure.
       if (artifacts) {

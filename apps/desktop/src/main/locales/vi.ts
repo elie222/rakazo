@@ -70,6 +70,8 @@ export const VI_MESSAGES: Record<string, string> = {
   "Could not reach the update server.": "Không kết nối được máy chủ cập nhật.",
   "Allow local computer access?": "Cho phép truy cập máy tính cục bộ?",
   "Allow bots to use this computer?": "Cho phép trợ lý dùng máy tính này?",
+  "Let a bot browse through this computer?": "Cho phép bot duyệt web qua máy tính này?",
+  "Approved sites": "Trang web được phép",
   Cancel: "Huỷ",
   Allow: "Cho phép",
   "Bots on {host} can run commands, read and change files, and launch apps with your account’s permissions. You can revoke access in Settings.":

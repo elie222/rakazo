@@ -66,6 +66,8 @@ export const ZH_CN_MESSAGES: Record<string, string> = {
   "Could not reach the update server.": "无法连接更新服务器。",
   "Allow local computer access?": "允许访问本地电脑？",
   "Allow bots to use this computer?": "允许 Bot 使用这台电脑？",
+  "Let a bot browse through this computer?": "允许机器人通过这台电脑浏览网页吗？",
+  "Approved sites": "已批准的网站",
   Cancel: "取消",
   Allow: "允许",
   "Bots on {host} can run commands, read and change files, and launch apps with your account’s permissions. You can revoke access in Settings.":

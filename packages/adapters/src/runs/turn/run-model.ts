@@ -404,6 +404,7 @@ async function resolveModelKeyMaterial(
   allowPrivateEndpoint?: boolean;
   cacheCapabilities?: AgentRunRequest["model"]["cacheCapabilities"];
   contextWindow?: number;
+  cost?: AgentRunRequest["model"]["cost"];
   reasoning?: boolean;
   /** The level for runs that pick none: the model's own, else its connection's for that model. */
   thinkingLevel?: string | null;
@@ -586,6 +587,7 @@ export function resolvedModelRunFields(
     allowPrivateEndpoint: resolved.allowPrivateEndpoint,
     cacheCapabilities: resolved.cacheCapabilities,
     contextWindow: resolved.contextWindow,
+    ...(resolved.cost ? { cost: resolved.cost } : {}),
     reasoning: resolved.reasoning,
     maxTokens: resolved.maxTokens,
     acceptsImages: resolved.acceptsImages,

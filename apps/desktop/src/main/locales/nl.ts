@@ -71,6 +71,8 @@ export const NL_MESSAGES: Record<string, string> = {
   "Could not reach the update server.": "De updateserver is niet bereikbaar.",
   "Allow local computer access?": "Toegang tot de lokale computer toestaan?",
   "Allow bots to use this computer?": "Bots toestaan deze computer te gebruiken?",
+  "Let a bot browse through this computer?": "Een bot toestaan om via deze computer te surfen?",
+  "Approved sites": "Goedgekeurde websites",
   Cancel: "Annuleer",
   Allow: "Sta toe",
   "Bots on {host} can run commands, read and change files, and launch apps with your account’s permissions. You can revoke access in Settings.":

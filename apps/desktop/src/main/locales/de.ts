@@ -71,6 +71,9 @@ export const DE_MESSAGES: Record<string, string> = {
   "Could not reach the update server.": "Der Update-Server ist nicht erreichbar.",
   "Allow local computer access?": "Zugriff auf den lokalen Computer erlauben?",
   "Allow bots to use this computer?": "Bots die Nutzung dieses Computers erlauben?",
+  "Let a bot browse through this computer?":
+    "Einem Bot erlauben, über diesen Computer im Web zu surfen?",
+  "Approved sites": "Zugelassene Websites",
   Cancel: "Abbrechen",
   Allow: "Erlauben",
   "Bots on {host} can run commands, read and change files, and launch apps with your account’s permissions. You can revoke access in Settings.":
