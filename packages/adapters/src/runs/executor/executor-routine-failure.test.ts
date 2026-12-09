@@ -932,6 +932,11 @@ describe("running a routine retry", () => {
         spaceId: "space-1",
         OR: [
           { botId: "bot-1" },
+          {
+            memberBotId: "bot-1",
+            memberUserId: "user-1",
+            memberBot: { conversationMode: "private" },
+          },
           { group: { archivedAt: null, members: { some: { botId: "bot-1" } } } },
         ],
       },
