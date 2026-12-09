@@ -102,7 +102,8 @@ function SharedNotesSpaceRow({
   const listQuery = useQuery({ ...list, refetchOnMount: "always" });
   const docs = listQuery.data ?? NO_DOCS;
   const primary = docs.find((doc) => doc.path === "MEMORY.md") ?? docs[0];
-  const preview = primary ? memoryPreviewLine(primary.content) : null;
+  const ordered = primary ? [primary, ...docs.filter((doc) => doc.id !== primary.id)] : docs;
+  const preview = ordered.map((doc) => memoryPreviewLine(doc.content)).find(Boolean) ?? null;
 
   return (
     <button
@@ -241,14 +242,14 @@ function SpaceSharedNotesPageContent({
       return updated;
     },
     stale: ({ kind }) => (kind === "download" ? [] : [list.queryKey]),
-    onSaved: (saved, { kind }) => {
+    onSaved: (saved, { kind, doc }) => {
       if (kind === "save" && saved && editedDocId === saved.id) {
         setLoadedRevision(saved.revision);
         setLoadedContent(saved.content);
         setConflicted(false);
       } else if (kind === "remove") {
-        setSelectedId(null);
-        setEditedDocId(null);
+        if (selectedId === doc.id) setSelectedId(null);
+        if (editedDocId === doc.id) setEditedDocId(null);
         setConfirmingDelete(false);
       }
     },
@@ -345,8 +346,9 @@ function SpaceSharedNotesPageContent({
               <button
                 key={doc.id}
                 type="button"
+                disabled={busy}
                 onClick={() => setSelectedId(doc.id)}
-                className="flex min-h-14 w-full items-center gap-4 rounded-xl bg-muted/50 px-4 py-3 text-start transition-colors duration-150 hover:bg-accent/60 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
+                className="flex min-h-14 w-full items-center gap-4 rounded-xl bg-muted/50 px-4 py-3 text-start transition-colors duration-150 hover:bg-accent/60 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none disabled:pointer-events-none disabled:opacity-50"
               >
                 <div className="min-w-0 flex-1">
                   <div className="truncate text-body font-medium text-foreground" dir="auto">
@@ -375,7 +377,9 @@ function SpaceSharedNotesPageContent({
       ) : (
         <div>
           <Textarea
+            key={activeDoc.id}
             aria-label={pageTitle}
+            autoFocus={docs.length > 1}
             disabled={busy}
             value={draft}
             onChange={(event) => setDraft(event.target.value)}

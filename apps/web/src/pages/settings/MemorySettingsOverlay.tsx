@@ -329,6 +329,8 @@ export function MemoryProviderSettings({
                     ? undefined
                     : () => {
                         setAddingProvider(false);
+                        setSelectedProvider(undefined);
+                        setDefaultScope("isolated");
                         change.reset();
                       }
                 }
