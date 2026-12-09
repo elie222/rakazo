@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { existsSync, watch } from "node:fs";
 import { lstat, mkdir, rm } from "node:fs/promises";
-import { dirname, isAbsolute, join } from "node:path";
+import { dirname, isAbsolute, join, resolve } from "node:path";
 import { ConnectionSetupError } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
 
@@ -18,9 +18,10 @@ export async function checkOwnerProfileRoot(root: string) {
     throw new ConnectionSetupError("Use an absolute, private Linux profile volume.");
   }
   const uid = process.getuid?.();
-  for (let path = root; ; path = dirname(path)) {
+  const canonicalRoot = resolve(root);
+  for (let path = canonicalRoot; ; path = dirname(path)) {
     const info = await lstat(path);
-    const privateRoot = path === root;
+    const privateRoot = path === canonicalRoot;
     const trusted = info.uid === uid || (!privateRoot && info.uid === 0);
     const writable = (info.mode & 0o022) !== 0 && (info.mode & 0o1000) === 0;
     if (!info.isDirectory() || !trusted || writable || (privateRoot && (info.mode & 0o077) !== 0))
