@@ -76,6 +76,13 @@ async function compatibleModelPricing(
       if (!id) continue;
       const pricing = listedModelPricing(item);
       if (pricing) prices.set(id, pricing);
+      const providers = (item as { providers?: unknown }).providers;
+      if (providers && typeof providers === "object" && !Array.isArray(providers)) {
+        for (const slug of Object.keys(providers)) {
+          const providerPricing = listedModelPricing(item, slug);
+          if (providerPricing) prices.set(`${slug}/${id}`, providerPricing);
+        }
+      }
     }
     compatiblePricingCache.set(normalized, { expiresAt: now + COMPATIBLE_PRICING_TTL_MS, prices });
     return prices.get(modelId);

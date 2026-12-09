@@ -371,7 +371,7 @@ describe("openai-compatible credit offerings", () => {
       id: "concentrate-unpriced",
       connectionId: offering.connectionId,
       provider: "openai-compatible",
-      modelId: "claude-haiku-5-5",
+      modelId: "relace/deepseek-v4-1-flash",
     };
     const deps = setup("openai-compatible", {
       kind: "openai_compatible",
@@ -389,19 +389,26 @@ describe("openai-compatible credit offerings", () => {
         Response.json({
           data: [
             {
-              slug: "claude-haiku-5-5",
+              slug: "deepseek-v4-1-flash",
               providers: {
-                anthropic: {
+                azure: {
                   pricing: [
                     {
                       tokens: {
-                        input: { price: { USD: 0.1 }, units: 1_000_000 },
+                        input: { price: { USD: 0.3 }, units: 1_000_000 },
+                        output: { price: { USD: 1.2 }, units: 1_000_000 },
+                      },
+                    },
+                  ],
+                },
+                relace: {
+                  pricing: [
+                    {
+                      tokens: {
+                        input: { price: { USD: 0.07 }, units: 1_000_000 },
                         output: { price: { USD: 0.5 }, units: 1_000_000 },
                         cache: {
                           read: { price: { USD: 0.01 }, units: 1_000_000 },
-                          write: {
-                            ephemeral_5m_input_tokens: { price: { USD: 0.125 }, units: 1_000_000 },
-                          },
                         },
                       },
                     },
@@ -424,7 +431,7 @@ describe("openai-compatible credit offerings", () => {
       apiKey: "fake-concentrate-key",
       baseUrl: "https://api.concentrate.ai/v1",
       apiProtocol: "responses",
-      cost: { input: 0.1, output: 0.5, cacheRead: 0.01, cacheWrite: 0.125 },
+      cost: { input: 0.07, output: 0.5, cacheRead: 0.01, cacheWrite: 0 },
     });
   });
 

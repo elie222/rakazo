@@ -92,12 +92,19 @@ function perTokenToPerMillion(value: unknown): number | undefined {
  * - Concentrate-style `providers.<slug>.pricing[].tokens.{input,output,cache}`
  * - OpenRouter-style `pricing.{prompt,completion,input_cache_read,input_cache_write}`
  */
-export function listedModelPricing(entry: unknown): ListedModelPricing | undefined {
+export function listedModelPricing(
+  entry: unknown,
+  preferredProvider?: string,
+): ListedModelPricing | undefined {
   const model = record(entry);
   if (!model) return undefined;
   const providers = record(model.providers);
   if (providers) {
-    for (const provider of Object.values(providers)) {
+    const candidates =
+      preferredProvider && preferredProvider in providers
+        ? [providers[preferredProvider]]
+        : Object.values(providers);
+    for (const provider of candidates) {
       const tiers = Array.isArray(record(provider)?.pricing)
         ? (record(provider)!.pricing as unknown[])
         : [];
