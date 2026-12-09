@@ -752,7 +752,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     billing,
     messagingInstallations,
     messagingDelivery,
-    messaging: messagingRouterStatus(messaging, env.messagingOpenSignup),
+    messaging: messagingRouterStatus(messaging, env.messagingOpenSignup, env.teamChatBotId),
     env: routerEnv(env),
   };
   const router = createRouter(routerDeps);
