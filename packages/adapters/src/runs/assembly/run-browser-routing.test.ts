@@ -22,6 +22,7 @@ function runWithRouting(options: {
   currentSetting?: typeof setting | null;
   routeState?: "desktop" | "installing" | "default" | null;
   route?: BrowserEgressRoute;
+  issuerDisabled?: boolean;
   revoked?: boolean;
   revokeDuringSetup?: boolean;
 }) {
@@ -58,7 +59,7 @@ function runWithRouting(options: {
       prisma,
       sandbox: { async *execute() {}, configureBrowserEgress, releaseScreen },
       events: {},
-      browserEgress: selectRoute,
+      browserEgress: options.issuerDisabled ? undefined : selectRoute,
     },
   } as unknown as RunHold;
   const records = { bot: { browserEgress, userId: "user-example" }, nonOwnerChatRun: false };
@@ -119,6 +120,15 @@ it("reports an unavailable desktop without switching a still-approved route", as
   const run = runWithRouting({ browserEgress: setting });
   await expect(run.prepare()).rejects.toThrow("The paired computer is unavailable");
   expect(run.updateMany).not.toHaveBeenCalled();
+});
+
+it("resumes in the cloud when paired browser routing is disabled on the server", async () => {
+  const run = runWithRouting({ browserEgress: setting, issuerDisabled: true });
+  await run.prepare();
+  expect(run.releaseScreen).toHaveBeenCalledOnce();
+  expect(run.updateMany).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ data: { browserEgressRoute: "cloud", browserEgressDeviceId: null } }),
+  );
 });
 
 it("keeps the default browser route when the owner approves sites after the run starts", async () => {

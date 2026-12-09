@@ -155,7 +155,13 @@ export function runBrowserRouting(
         throw new BrowserEgressUnavailableError(error);
       }
     }
-    if (usedDesktop && current && current.deviceId === run.browserEgressDeviceId && !approvedRoute)
+    if (
+      eligible &&
+      usedDesktop &&
+      current &&
+      current.deviceId === run.browserEgressDeviceId &&
+      !approvedRoute
+    )
       throw new BrowserEgressUnavailableError();
     if (context.browserEgressActive && current) {
       const { deviceId, revision } = current;

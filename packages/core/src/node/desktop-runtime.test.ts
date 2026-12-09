@@ -207,10 +207,12 @@ describe("shared Linux desktop lifecycle", () => {
     expect(f.ensure("a").status).toBe(0);
     const name = readdirSync(f.root).find((entry) => entry.endsWith(".slot"))!;
     const marker = path.join(f.root, `browser-egress-${name.slice(0, -5)}`);
-    writeFileSync(marker, "run:1\n0\nhttps://example.com/proxy.pac\n");
+    writeFileSync(marker, "run:1\n123\nhttps://example.com/proxy.pac\nproxy-instance\n");
 
     const warmRelease = releaseDesktopCommand("a", "run:1", env, { keepView: true });
-    expect(f.run(warmRelease).status).toBe(0);
+    const result = f.run(`rakazo-browser-egress() { printf '%s\\n' "$*"; }\n${warmRelease}`);
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain("--stop 123 proxy-instance");
     expect(existsSync(marker)).toBe(false);
     expect(readFileSync(path.join(f.root, name), "utf8")).toBe("0\nrun:1\nview-a\n");
   });

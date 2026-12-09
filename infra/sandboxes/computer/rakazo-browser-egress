@@ -11,6 +11,7 @@ import subprocess
 import sys
 import tempfile
 from urllib.parse import urlsplit
+from uuid import uuid4
 
 from websockets.asyncio.client import connect
 from websockets.exceptions import WebSocketException
@@ -97,24 +98,27 @@ async def serve(config):
     print(server.sockets[0].getsockname()[1], flush=True)
     sys.stdout.close()
     async with server:
-        await stopped.wait()
+        # EOF before handoff means the launcher died without leaving a usable marker.
+        if sys.stdin.buffer.read(1) == b"\x01":
+            await stopped.wait()
 
 
 def launch(config, marker):
-    # Send the credential on stdin. The browser launcher only receives the local port.
+    route = json.loads(config)
+    instance = uuid4().hex
+    # Keep stdin open until the marker exists so a canceled launch cannot leave an orphan.
     child = subprocess.Popen(
-        [sys.executable, os.path.realpath(__file__), "--serve"],
+        [sys.executable, os.path.realpath(__file__), "--serve", instance],
         stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
         start_new_session=True,
     )
     try:
-        child.stdin.write(config)
-        child.stdin.close()
+        child.stdin.write(json.dumps(route, ensure_ascii=False, separators=(",", ":")).encode() + b"\n")
+        child.stdin.flush()
         readable, _, _ = select.select([child.stdout], [], [], 4)
         port = child.stdout.readline().strip() if readable else b""
         if not port.isdigit():
             raise RuntimeError("Browser relay did not start")
-        route = json.loads(config)
         pac = (
             "function FindProxyForURL(url, host) {"
             r"if (/^(https|wss):\/\/[^/:]+(:443)?(\/|$)/.test(url)"
@@ -125,25 +129,49 @@ def launch(config, marker):
         encoded = base64.b64encode(pac.encode()).decode()
         os.makedirs(os.path.dirname(marker), exist_ok=True)
         with tempfile.NamedTemporaryFile(dir=os.path.dirname(marker), delete=False, mode="w") as state:
-            state.write(f"{route['lease']}\n{child.pid}\ndata:application/x-ns-proxy-autoconfig;base64,{encoded}\n")
+            state.write(f"{route['lease']}\n{child.pid}\ndata:application/x-ns-proxy-autoconfig;base64,{encoded}\n{instance}\n")
         try:
             os.replace(state.name, marker)
         finally:
             if os.path.exists(state.name):
                 os.unlink(state.name)
+        child.stdin.write(b"\x01")
+        child.stdin.close()
     except BaseException:
         child.kill()
         child.wait()
         raise
     finally:
+        child.stdin.close()
         child.stdout.close()
 
 
+def stop(pid_text, instance):
+    try:
+        pid = int(pid_text)
+        process = os.pidfd_open(pid)
+        try:
+            with open(f"/proc/{pid}/cmdline", "rb") as command:
+                args = command.read(4096).rstrip(b"\0").split(b"\0")
+            if args[1:] == [os.fsencode(os.path.realpath(__file__)), b"--serve", os.fsencode(instance)]:
+                signal.pidfd_send_signal(process, signal.SIGTERM)
+        finally:
+            os.close(process)
+    except (OSError, ValueError):
+        # The recorded process may already have exited.
+        pass
+
+
 if __name__ == "__main__":
-    config = sys.stdin.buffer.read(16385)
-    if len(config) > 16384:
-        sys.exit(2)
-    if sys.argv[1:] == ["--serve"]:
+    if len(sys.argv) == 4 and sys.argv[1] == "--stop":
+        stop(sys.argv[2], sys.argv[3])
+    elif len(sys.argv) == 3 and sys.argv[1] == "--serve":
+        config = sys.stdin.buffer.readline(16386)
+        if not config.endswith(b"\n") or len(config) > 16385:
+            sys.exit(2)
         asyncio.run(serve(json.loads(config)))
     else:
+        config = sys.stdin.buffer.read(16385)
+        if len(config) > 16384:
+            sys.exit(2)
         launch(config, sys.argv[1])

@@ -423,13 +423,14 @@ function clearBrowserEgressCommand(screenId: string, keepLease = false) {
   return [
     `if [ -f ${file} ]; then`,
     `  egress_pid=$(sed -n '2p' ${file})`,
+    `  egress_instance=$(sed -n '4p' ${file})`,
     // Chromium caches the PAC. Keep its lease until Chromium is confirmed stopped.
     keepLease
       ? `  egress_lease=$(sed -n '1p' ${file}); printf '%s\\n' "$egress_lease" >${file}`
       : `  rm -f -- ${file}`,
-    '  case "$egress_pid" in ""|*[!0-9]*) ;;',
-    '    *) if grep -zFxq /usr/local/bin/rakazo-browser-egress "/proc/$egress_pid/cmdline" 2>/dev/null; then kill "$egress_pid" 2>/dev/null || true; fi ;;',
-    "  esac",
+    '  if [ -n "$egress_pid" ] && [ -n "$egress_instance" ]; then',
+    '    rakazo-browser-egress --stop "$egress_pid" "$egress_instance" 2>/dev/null || true',
+    "  fi",
     "fi",
   ].join("\n");
 }
