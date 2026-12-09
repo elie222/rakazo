@@ -2,7 +2,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { StringDecoder } from "node:string_decoder";
 import { UserDevices, userDeviceForwardSecret } from "@rakazo/adapters";
 import { checkBreachedPassword, hashPassword } from "@rakazo/auth";
-import { MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH } from "@rakazo/core";
+import { isMessagingEmail, MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH } from "@rakazo/core";
 import { lockOwner, recordSecurityEvent } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import type { AdminAccountTarget } from "./account-target.js";
@@ -51,6 +51,9 @@ export async function resetAccountPassword(
     throw new AdminCommandError("Password authentication is disabled on this deployment");
   }
   const user = await findAdminAccountByTarget(context.prisma, target);
+  if (isMessagingEmail(user.email)) {
+    throw new AdminCommandError("Cannot reset password for a messaging-only account");
+  }
   const password = await resolvePassword(mode, io);
   validatePasswordLength(password);
   if (
@@ -64,6 +67,7 @@ export async function resetAccountPassword(
 
   const { sessionsRevoked, revokedDeviceIds } = await context.prisma.$transaction(async (tx) => {
     await lockOwner(tx, user.id, "password-reset");
+    await lockOwner(tx, user.id, "user-devices");
     const updated = await tx.account.updateMany({
       where: { userId: user.id, providerId: "credential" },
       data: { password: hashedPassword },
@@ -152,6 +156,7 @@ type PromptState = {
   pending: string;
   decoder: StringDecoder;
   escape: "none" | "esc" | "csi" | "ss3";
+  skipLeadingLf: boolean;
 };
 
 async function resolvePassword(mode: PasswordResetMode, io: PasswordResetIO): Promise<string> {
@@ -162,7 +167,12 @@ async function resolvePassword(mode: PasswordResetMode, io: PasswordResetIO): Pr
       "Interactive password prompt requires a TTY; pass --stdin or --generate instead",
     );
   }
-  const state: PromptState = { pending: "", decoder: new StringDecoder("utf8"), escape: "none" };
+  const state: PromptState = {
+    pending: "",
+    decoder: new StringDecoder("utf8"),
+    escape: "none",
+    skipLeadingLf: false,
+  };
   const first = await promptHiddenPassword("New password: ", io, state);
   const second = await promptHiddenPassword("Confirm password: ", io, state);
   if (first !== second) throw new AdminCommandError("Passwords do not match");
@@ -213,7 +223,12 @@ function promptHiddenPassword(
 
     const consume = (text: string): boolean => {
       const codePoints = Array.from(text);
-      for (let i = 0; i < codePoints.length; i += 1) {
+      let start = 0;
+      if (state.skipLeadingLf && codePoints.length > 0) {
+        state.skipLeadingLf = false;
+        if (codePoints[0] === "\n") start = 1;
+      }
+      for (let i = start; i < codePoints.length; i += 1) {
         const ch = codePoints[i]!;
         if (state.escape === "esc") {
           if (ch === "[") state.escape = "csi";
@@ -239,8 +254,12 @@ function promptHiddenPassword(
           return true;
         }
         if (ch === "\r" || ch === "\n" || ch === "\u0004") {
-          // Swallow the trailing \n of a \r\n pair and carry any remaining pasted input.
-          const nextIndex = ch === "\r" && codePoints[i + 1] === "\n" ? i + 2 : i + 1;
+          // Swallow the trailing \n of a \r\n pair (even if split across chunks) and carry any remaining pasted input.
+          let nextIndex = i + 1;
+          if (ch === "\r") {
+            if (codePoints[nextIndex] === "\n") nextIndex += 1;
+            else if (nextIndex === codePoints.length) state.skipLeadingLf = true;
+          }
           state.pending = codePoints.slice(nextIndex).join("");
           finish({ value: chars.join("") });
           return true;

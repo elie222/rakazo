@@ -144,7 +144,7 @@ describe("resetAccountPassword", () => {
       sessionsRevoked: 3,
     });
 
-    expect(db.executeRaw).toHaveBeenCalledTimes(1);
+    expect(db.executeRaw).toHaveBeenCalledTimes(2);
     expect(db.accountCreate).toHaveBeenCalledTimes(1);
     const created = db.accountCreate.mock.calls[0]?.[0]?.data;
     expect(created).toMatchObject({
@@ -212,9 +212,9 @@ describe("resetAccountPassword", () => {
     expect(await verifyPassword({ hash, password: "my\tsecret-pw" })).toBe(true);
   });
 
-  it("handles pasted confirmation and split multi-byte UTF-8 chunks on a TTY", async () => {
+  it("handles pasted confirmation (including split CRLF) and split multi-byte UTF-8 chunks on a TTY", async () => {
     const db = createFakePrisma({ hasCredential: true, sessionsRevoked: 0 });
-    const pasted = createTtyIO(["pasted-secret\r\npasted-secret\r\n"]);
+    const pasted = createTtyIO(["pasted-secret\r", "\npasted-secret\r\n"]);
     await resetAccountPassword(
       { prisma: db.prisma },
       { kind: "id", id: "user_1" },
@@ -344,7 +344,7 @@ describe("resetAccountPassword", () => {
     ).rejects.toThrow(`at most ${MAX_PASSWORD_LENGTH}`);
   });
 
-  it("throws when the target account does not exist", async () => {
+  it("throws when the target account does not exist or is messaging-only", async () => {
     const db = createFakePrisma();
     db.findUnique.mockResolvedValueOnce(null);
     await expect(
@@ -355,5 +355,18 @@ describe("resetAccountPassword", () => {
         createStdinIO([]),
       ),
     ).rejects.toThrow("No account has that id");
+
+    db.findUnique.mockResolvedValueOnce({
+      id: "msg_1",
+      email: "telegram-123@messaging.invalid",
+    });
+    await expect(
+      resetAccountPassword(
+        { prisma: db.prisma },
+        { kind: "id", id: "msg_1" },
+        "generate",
+        createStdinIO([]),
+      ),
+    ).rejects.toThrow("messaging-only");
   });
 });

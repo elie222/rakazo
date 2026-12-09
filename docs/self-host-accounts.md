@@ -141,7 +141,7 @@ printf '%s\n' "$NEW_PASSWORD" | docker compose --env-file .env -f docker-compose
   node dist/cli/admin.js account password-reset person@example.com --stdin
 ```
 
-Resetting a password revokes the account's active sessions and installed page apps, and records an `auth.password.changed` security and audit event with `by: operator`.
+Resetting a password revokes the account's active sessions, paired devices, and installed page apps, and records an `auth.password.changed` security and audit event with `by: operator`. On standalone or panel installations that use the secret wrapper, prefix the command with `sh /run/rakazo-secrets/start`.
 
 ## Verification and password recovery email
 
