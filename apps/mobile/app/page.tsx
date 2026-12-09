@@ -55,13 +55,6 @@ export default function PageScreen() {
   const pageBackground = webTokensForAppearance(theme).background;
   const [loaded, setLoaded] = useState<Loaded>({ status: "loading" });
   const [attempt, setAttempt] = useState(0);
-  const focusedOnce = useRef(false);
-  useFocusEffect(
-    useCallback(() => {
-      if (focusedOnce.current) setAttempt((count) => count + 1);
-      focusedOnce.current = true;
-    }, []),
-  );
 
   // iOS keeps the native glass button as it is; Android's bordered button becomes a card circle.
   const round =
@@ -73,6 +66,15 @@ export default function PageScreen() {
   // pushes reach it and not the one that unmounted.
   const asking = useRef<AbortController | null>(null);
   const sources = useRef<ReturnType<typeof createPageSourceReader> | null>(null);
+  const focusedOnce = useRef(false);
+  useFocusEffect(
+    useCallback(() => {
+      if (focusedOnce.current) setAttempt((count) => count + 1);
+      focusedOnce.current = true;
+      // A screen pushed over the page ends its questions and live sources; focus reloads it.
+      return () => asking.current?.abort();
+    }, []),
+  );
   useEffect(() => {
     let active = true;
     const controller = new AbortController();

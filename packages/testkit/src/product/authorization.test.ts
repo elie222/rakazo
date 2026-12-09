@@ -739,6 +739,8 @@ describeWithDatabase("API authorization and resource isolation", () => {
         { mailboxId: "missing-bot", threadId: "missing-thread", labelIds: [] },
       ],
       ["pages/ask"],
+      ["pages/readSource"],
+      ["pages/followSource"],
       ["usage/list"],
       ["usage/summary"],
       ["usage/limits"],
