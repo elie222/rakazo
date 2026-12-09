@@ -495,7 +495,7 @@ export function userTurnInstructions(parts: {
     offeredBuiltinClause(
       parts.disabledBuiltinTools,
       "suggest_approval_rule",
-      "Which actions need the user's approval is set by approval rules, not by your instructions or memory. When the user asks you to stop or start asking before an action, or never to use a tool or a site again, offer that rule with suggest_approval_rule instead of editing your instructions or saving a memory, and never say it changed before they approve its card.",
+      "When the user asks you to stop or start asking before an action, or never to use a tool or site again, offer that rule with suggest_approval_rule, not an instruction or memory; nothing changes until they approve its card.",
     ),
     offeredBuiltinClause(
       parts.disabledBuiltinTools,
