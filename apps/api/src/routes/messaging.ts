@@ -105,7 +105,8 @@ export function messagingRoutes(ctx: RouterContext) {
             )
           : [];
         // A channel can answer as another of its owner's bots than its workspace's own.
-        const rooms = await deps.prisma.externalConversation.findMany({
+        const rooms = await deps.prisma.externalConversation.groupBy({
+          by: ["botId", "provider"],
           where: {
             spaceId: context.actor.spaceId,
             bot: { userId, archivedAt: null },
@@ -120,8 +121,6 @@ export function messagingRoutes(ctx: RouterContext) {
               ],
             }),
           },
-          select: { botId: true, provider: true },
-          distinct: ["botId", "provider"],
         });
         const channelBots = new Map<string, { botId: string; provider: string }>();
         if (ownsChannelBot) {

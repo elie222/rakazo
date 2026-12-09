@@ -207,7 +207,7 @@ function messagingDeps(
       findUniqueOrThrow: vi.fn(async () => connectionState),
     },
     externalConversation: {
-      findMany: vi.fn(async ({ where }: { where: { OR?: Array<Record<string, unknown>> } }) =>
+      groupBy: vi.fn(async ({ where }: { where: { OR?: Array<Record<string, unknown>> } }) =>
         (overrides.rooms ?? [])
           .filter(
             (room) =>
@@ -469,8 +469,9 @@ describe("messaging.status", () => {
     expect((await response.json()).json.channelBots).toEqual([
       { botId: "bot-4", provider: "teamchat" },
     ]);
-    expect(prisma.externalConversation.findMany).toHaveBeenCalledWith(
+    expect(prisma.externalConversation.groupBy).toHaveBeenCalledWith(
       expect.objectContaining({
+        by: ["botId", "provider"],
         where: { spaceId: actor.spaceId, bot: { userId: actor.userId, archivedAt: null } },
       }),
     );
