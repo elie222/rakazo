@@ -264,7 +264,12 @@ export function useThreadVoiceCall({
           t`Voice calls work best with a connected voice provider in Voice settings.`,
           [
             { text: t`Not now`, style: "cancel" },
-            { text: t`Open Voice`, onPress: () => router.push(voiceRoute) },
+            {
+              text: t`Open Voice`,
+              onPress: () => {
+                if (stillHere()) router.push(voiceRoute);
+              },
+            },
           ],
         );
         return;

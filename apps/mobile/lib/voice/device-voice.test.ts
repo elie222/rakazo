@@ -13,9 +13,25 @@ vi.mock("expo-secure-store", () => ({
   }),
 }));
 
+const status = vi.hoisted(() => ({
+  ready: false,
+  fail: false,
+  gate: undefined as Promise<void> | undefined,
+}));
+vi.mock("../api/api", () => ({
+  rpc: vi.fn(async () => {
+    await status.gate;
+    if (status.fail) throw new Error("offline");
+    return { ready: status.ready };
+  }),
+}));
+
 describe("device voice preference", () => {
   beforeEach(() => {
     store.clear();
+    status.ready = false;
+    status.fail = false;
+    status.gate = undefined;
     vi.mocked(SecureStore.setItemAsync).mockImplementation(async (key: string, value: string) => {
       store.set(key, value);
     });
@@ -24,9 +40,36 @@ describe("device voice preference", () => {
     });
   });
 
-  it("defaults to off until explicitly enabled", async () => {
+  it("defaults to off without querying the server on a fresh install", async () => {
+    const { DEVICE_VOICE_KEY, loadDeviceVoiceEnabled } = await import("./device-voice");
+    const { rpc } = await import("../api/api");
+    const asked = vi.mocked(rpc).mock.calls.length;
+    expect(await loadDeviceVoiceEnabled()).toBe(false);
+    expect(store.has(DEVICE_VOICE_KEY)).toBe(false);
+    expect(vi.mocked(rpc).mock.calls.length).toBe(asked);
+  });
+
+  it("preserves a legacy on-device choice when a hosted voice is ready", async () => {
+    store.set("rakazo.device-voice", "1");
+    status.ready = true;
+    const { DEVICE_VOICE_KEY, loadDeviceVoiceEnabled } = await import("./device-voice");
+    expect(await loadDeviceVoiceEnabled()).toBe(true);
+    expect(store.get(DEVICE_VOICE_KEY)).toBe("1");
+  });
+
+  it("resets a legacy auto-default when no hosted voice is ready", async () => {
+    store.set("rakazo.device-voice", "1");
+    status.ready = false;
     const { DEVICE_VOICE_KEY, loadDeviceVoiceEnabled } = await import("./device-voice");
     expect(await loadDeviceVoiceEnabled()).toBe(false);
+    expect(store.get(DEVICE_VOICE_KEY)).toBe("0");
+  });
+
+  it("fails closed without persisting when migrating a legacy choice offline", async () => {
+    store.set("rakazo.device-voice", "1");
+    status.fail = true;
+    const { DEVICE_VOICE_KEY, loadDeviceVoiceEnabled } = await import("./device-voice");
+    expect(await loadDeviceVoiceEnabled()).toBe(true);
     expect(store.has(DEVICE_VOICE_KEY)).toBe(false);
   });
 

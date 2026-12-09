@@ -1,9 +1,12 @@
 import { bestEffort } from "@rakazo/logging/best-effort";
 import * as SecureStore from "expo-secure-store";
+import { rpc } from "../api/api";
 
-// New key so devices that silently defaulted to on-device voice start off until opted in.
+// New key so devices that silently defaulted to on-device voice without a provider reset to off.
 export const DEVICE_VOICE_KEY = "rakazo.device-voice.opt-in";
+const LEGACY_DEVICE_VOICE_KEY = "rakazo.device-voice";
 
+let choices = 0;
 let lastWrite: Promise<unknown> = Promise.resolve();
 let choiceSaving: Promise<unknown> | undefined;
 const choiceListeners = new Set<() => void>();
@@ -14,14 +17,32 @@ function write(on: boolean): Promise<void> {
   return next;
 }
 
-/** Off until explicitly enabled in Voice settings. */
+/**
+ * Off until explicitly enabled in Voice settings. Upgrades preserve a legacy `"1"` choice when a
+ * hosted provider is already ready so opted-in local-only replies are never sent offsite; if no
+ * provider is ready, the old auto-default resets to off.
+ */
 export async function loadDeviceVoiceEnabled(): Promise<boolean> {
   // A choice still being written must be what this read sees.
   if (choiceSaving) await choiceSaving;
-  return (await SecureStore.getItemAsync(DEVICE_VOICE_KEY)) === "1";
+  const seen = choices;
+  const stored = await SecureStore.getItemAsync(DEVICE_VOICE_KEY);
+  if (stored) return stored === "1";
+  const legacy = await SecureStore.getItemAsync(LEGACY_DEVICE_VOICE_KEY);
+  if (legacy !== "1") return false;
+  let ready: boolean;
+  try {
+    ready = (await rpc("voice/status", { scope: "account" })).ready;
+  } catch {
+    return true;
+  }
+  if (choices !== seen) return loadDeviceVoiceEnabled();
+  await bestEffort("migrate legacy device voice preference", write(ready));
+  return ready;
 }
 
 export function saveDeviceVoiceEnabled(on: boolean): Promise<void> {
+  choices += 1;
   const saved = write(on);
   const settled = lastWrite;
   choiceSaving = settled;
