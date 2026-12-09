@@ -39,6 +39,8 @@ export const he: Messages = {
   asOf: "נכון ל־{date}",
   updating: "מעדכן…",
   refreshFailed: "הרענון נכשל, מוצג הערך האחרון",
+  refresh: "רענון",
+  notConnected: "חברו את האפליקציה כדי לראות נתונים בזמן אמת",
   noDataToChart: "אין נתונים לתרשים",
   noData: "אין נתונים",
   edge: "{from} אל {to}",

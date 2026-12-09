@@ -353,13 +353,14 @@ export default function MessagingSettings() {
     const choices = installation.bots ?? [];
     return [
       ...(status?.providers.includes(installation.provider)
-        ? [{ id: "link-dms", title: t`Link DMs` }]
+        ? [{ id: "link-dms", title: t`Link DMs`, image: "link" as const }]
         : []),
       ...(choices.length > 1
         ? [
             {
               id: "change",
               title: t`Change bot`,
+              image: "arrow.triangle.2.circlepath" as const,
               subactions: choices.map((bot) => ({
                 id: `bot:${bot.id}`,
                 title: bot.name,
@@ -436,7 +437,14 @@ export default function MessagingSettings() {
             id: "remove-section",
             title: "",
             displayInline: true,
-            subactions: [{ id: "remove", title: remove.title, attributes: { destructive: true } }],
+            subactions: [
+              {
+                id: "remove",
+                title: remove.title,
+                image: "minus.circle",
+                attributes: { destructive: true },
+              },
+            ],
           },
         ]}
         onAction={(id) => {
@@ -463,6 +471,7 @@ export default function MessagingSettings() {
               {
                 id: "change",
                 title: t`Change bot`,
+                image: "arrow.triangle.2.circlepath",
                 subactions: bots.map((bot) => ({
                   id: `bot:${bot.id}`,
                   title: botChoiceLabel(bot, identity.botId),

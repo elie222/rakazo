@@ -2711,7 +2711,7 @@ describe("Pi connector tool dispatch", () => {
     expect(() => new PiAgentRuntime()).toThrow(/MAX_TOOL_CALLS_PER_TURN/);
   });
 
-  it("lets a parallel tool batch finish before the optional fuse aborts", async () => {
+  it("refuses a parallel batch's calls past the optional fuse without aborting the turn", async () => {
     process.env.MAX_TOOL_CALLS_PER_TURN = "2";
     fakeAgentState.mode = "parent-parallel";
     const executeTool = vi.fn(async () => ({ ok: true }));
@@ -2741,9 +2741,10 @@ describe("Pi connector tool dispatch", () => {
       events.push(event);
     }
 
+    // The calls past the limit in the same response are refused, leaving the model its reply.
     expect(executeTool).toHaveBeenCalledTimes(2);
-    expect(fakeAgentState.abortCount).toBeGreaterThanOrEqual(1);
-    expect(events).toContainEqual({
+    expect(fakeAgentState.abortCount).toBe(0);
+    expect(events).not.toContainEqual({
       type: "progress",
       text: "Stopped: more than 2 tool calls in one turn.",
     });

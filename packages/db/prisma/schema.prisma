@@ -725,6 +725,8 @@ model Organization {
   logo         String?
   createdAt    DateTime
   metadata     String?
+  /// Email domains new members must be on; empty lets anyone in.
+  allowedDomains String[]          @default([])
   members      Member[]
   invitations  Invitation[]
   spaces       Space[]

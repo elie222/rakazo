@@ -524,11 +524,11 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
                         : tokens.mutedForeground,
                     marginTop: askBlock.text ? 8 : 0,
                     // Commands and an approval's tool arguments read as code; a bot's own note
-                    // under its question is text.
+                    // under its question reads at the size of the question and its options.
                     ...(askBlock.detailFormat === "code" ||
                     (!askBlock.detailFormat && askBlock.approvalEffectId)
                       ? { ...typeScale.caption, fontFamily: "Menlo" }
-                      : typeScale.secondary),
+                      : typeScale.body),
                   }}
                 >
                   {askBlock.detail}

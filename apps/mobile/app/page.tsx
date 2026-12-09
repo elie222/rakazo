@@ -8,6 +8,8 @@ import {
   pageCopyResult,
   pageLinkRequest,
   pageReplyText,
+  pageSourceAnswer,
+  pageSourceRequest,
   pageStateRequest,
 } from "@rakazo/core";
 import { webTokensForAppearance } from "@rakazo/ui-tokens";
@@ -23,6 +25,7 @@ import { useMobileTokens, useResolvedAppearance } from "../lib/native/native";
 import { HEADER_CONTROL_SIZE } from "../lib/native/native-controls";
 import { askPageBot } from "../lib/pages/page-ask";
 import { PageLoadFailure } from "../lib/pages/page-load-failure";
+import { createPageSourceReader } from "../lib/pages/page-source";
 import { usePageStateSaver } from "../lib/pages/page-state";
 import {
   getLatestPage,
@@ -52,20 +55,31 @@ export default function PageScreen() {
   const pageBackground = webTokensForAppearance(theme).background;
   const [loaded, setLoaded] = useState<Loaded>({ status: "loading" });
   const [attempt, setAttempt] = useState(0);
-  const focusedOnce = useRef(false);
-  useFocusEffect(
-    useCallback(() => {
-      if (focusedOnce.current) setAttempt((count) => count + 1);
-      focusedOnce.current = true;
-    }, []),
-  );
 
   // iOS keeps the native glass button as it is; Android's bordered button becomes a card circle.
   const round =
     Platform.OS === "ios" ? undefined : [styles.round, { backgroundColor: tokens.card }];
 
+  // Questions a page is still waiting on end when it reloads or closes.
+  // The same end closes the page's live sources, and their stream with them: a document that
+  // loads again (a theme change too) is a new WebView, so it gets a reader of its own, whose
+  // pushes reach it and not the one that unmounted.
+  const asking = useRef<AbortController | null>(null);
+  const sources = useRef<ReturnType<typeof createPageSourceReader> | null>(null);
+  const focusedOnce = useRef(false);
+  useFocusEffect(
+    useCallback(() => {
+      if (focusedOnce.current) setAttempt((count) => count + 1);
+      focusedOnce.current = true;
+      // A screen pushed over the page ends its questions and live sources; focus reloads it.
+      return () => asking.current?.abort();
+    }, []),
+  );
   useEffect(() => {
     let active = true;
+    const controller = new AbortController();
+    asking.current = controller;
+    sources.current = null;
     // A tap on the page before it reloads is not one on the new page.
     tappedAt.current = null;
     setLoaded({ status: "loading" });
@@ -79,6 +93,7 @@ export default function PageScreen() {
           {
             reply: pageChat(page) !== null,
             ask: pageAsks(page),
+            live: true,
             state: page.readerState,
           },
         );
@@ -90,16 +105,9 @@ export default function PageScreen() {
       });
     return () => {
       active = false;
+      controller.abort();
     };
   }, [pageId, theme, t, attempt]);
-
-  // Questions a page is still waiting on end when it reloads or closes.
-  const asking = useRef<AbortController | null>(null);
-  useEffect(() => {
-    const controller = new AbortController();
-    asking.current = controller;
-    return () => controller.abort();
-  }, [pageId, attempt]);
 
   const openLink = useNativeLinkConfirm();
   // The app sees every touch on the WebView too (React Native's root handler, on iOS and Android),
@@ -120,6 +128,21 @@ export default function PageScreen() {
       const allowed = pageActionAllowed(tappedAt.current, Date.now());
       const message = pageMessage(data) as { type?: unknown; text?: unknown } | null;
       const page = loaded.status === "ready" ? loaded.page : null;
+      const source = pageSourceRequest(message);
+      if (source) {
+        // Reads need no tap, and only this screen's own page is read: the page names the source.
+        const signal = asking.current?.signal ?? AbortSignal.abort();
+        if (!page || page.id !== pageId) {
+          answer(pageSourceAnswer(source.id, { error: "failed" }));
+          return;
+        }
+        sources.current ??= createPageSourceReader(page, signal);
+        // `push` carries the readings made on the server's signals, to this page alone.
+        const push = (result: Parameters<typeof pageSourceAnswer>[1]) =>
+          answer(pageSourceAnswer(source.id, result));
+        void sources.current(source.id, push).then(push);
+        return;
+      }
       const ask = pageAskRequest(message);
       if (ask) {
         // A page waits on every question, so one it may not send is answered at once.
@@ -159,7 +182,7 @@ export default function PageScreen() {
           .then((ok) => answer(pageCopyResult(copy.id, ok !== false)));
       }
     },
-    [openLink, loaded, navigation, router, saving, stateSaver],
+    [openLink, loaded, navigation, pageId, router, saving, stateSaver],
   );
 
   return (

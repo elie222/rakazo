@@ -138,8 +138,8 @@ export const modelProviders = {
     displayName: "OpenAI Codex",
     subscriptionName: subscriptionNames.codex.message,
     subscriptionNameId: subscriptionNames.codex.id,
-    recommendedModel: "gpt-6.1-sol",
-    subscriptionModel: { id: "gpt-6.1-sol", thinkingLevel: "low" },
+    recommendedModel: "gpt-6.2-sol",
+    subscriptionModel: { id: "gpt-6.2-sol", thinkingLevel: "low" },
     signIn: {
       mode: "device-code",
       loginLabel: "Sign in with ChatGPT",
@@ -192,7 +192,7 @@ export const modelProviders = {
     subscriptionModel: { id: "claude-opus-5-5", thinkingLevel: "low" },
     subscriptionName: subscriptionNames.anthropic.message,
     subscriptionNameId: subscriptionNames.anthropic.id,
-    deployment: { keyEnv: "ANTHROPIC_API_KEY", defaultModel: "claude-sonnet-5" },
+    deployment: { keyEnv: "ANTHROPIC_API_KEY", defaultModel: "claude-sonnet-5-5" },
     signIn: {
       mode: "auth-url",
       loginLabel: "Sign in with Claude",
@@ -223,7 +223,26 @@ export const modelProviders = {
     unservedModels: ["llama-3.1-8b-instant", "llama-3.3-70b-versatile"],
   },
   minimax: { recommendedModel: "MiniMax-M3", unservedModels: ["MiniMax-M2.7"] },
+  "minimax-cn": { recommendedModel: "MiniMax-M3" },
+  mistral: { recommendedModel: "mistral-large-latest" },
+  moonshotai: { recommendedModel: "kimi-k3.1-pro" },
+  "moonshotai-cn": { recommendedModel: "kimi-k3.1-pro" },
+  "kimi-coding": { recommendedModel: "k3.1-pro" },
+  zai: { recommendedModel: "glm-5.4" },
+  "zai-coding-cn": { recommendedModel: "glm-5.4" },
+  "vercel-ai-gateway": { recommendedModel: "anthropic/claude-haiku-5.5" },
+  "cloudflare-ai-gateway": { recommendedModel: "claude-haiku-5-5" },
+  opencode: { recommendedModel: "claude-haiku-5-5" },
+  "opencode-go": { recommendedModel: "claude-haiku-5-5" },
+  huggingface: { recommendedModel: "deepseek-ai/DeepSeek-V4.1-Flash" },
+  baseten: { recommendedModel: "deepseek-ai/DeepSeek-V4.1-Flash" },
+  nvidia: { recommendedModel: "minimaxai/minimax-m3.1-flash" },
+  "qwen-token-plan": { recommendedModel: "deepseek-v4.1-flash" },
+  "qwen-token-plan-cn": { recommendedModel: "deepseek-v4.1-flash" },
+  "qwen-token-plan-individual": { recommendedModel: "deepseek-v4.1-flash" },
+  "qwen-token-plan-individual-cn": { recommendedModel: "deepseek-v4.1-flash" },
   "github-copilot": {
+    recommendedModel: "claude-sonnet-5.5",
     // "Not available for integrator", the Copilot integration the registry identifies as.
     unservedModels: ["gemini-3.7-flash", "grok-4.5", "mai-code-1-flash-picker"],
     signIn: {
@@ -234,6 +253,7 @@ export const modelProviders = {
     },
   },
   xai: {
+    recommendedModel: "grok-4.7",
     signIn: {
       mode: "device-code",
       loginLabel: "Sign in with SuperGrok or X Premium",
@@ -246,9 +266,12 @@ export const modelProviders = {
     deployment: { keyEnv: "DEEPSEEK_API_KEY", defaultModel: "deepseek-flash" },
   },
   "cloudflare-workers-ai": { recommendedModel: "@cf/openai/gpt-oss-20b" },
-  azure: { displayName: "Azure OpenAI" },
+  azure: { displayName: "Azure OpenAI", recommendedModel: "gpt-6-luna" },
   // Also resolves EC2 instance roles through IMDS at request time.
-  "amazon-bedrock": { hostCredentials: { source: "AWS IAM", resolvedAtRequest: true } },
+  "amazon-bedrock": {
+    recommendedModel: "global.anthropic.claude-haiku-5-5",
+    hostCredentials: { source: "AWS IAM", resolvedAtRequest: true },
+  },
   [CLAUDE_CODE_PROVIDER_ID]: {
     hostCredentials: { source: CLAUDE_CODE_CREDENTIAL_SOURCE, resolvedAtRequest: true },
   },
