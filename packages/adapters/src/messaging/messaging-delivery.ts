@@ -582,13 +582,15 @@ export class MessagingDelivery extends MessagingOutboundQueue {
     const reply =
       run.status === "completed" ? await loadTeamChatReply(this.deps.prisma, run.id) : undefined;
     const ambient = message.kind === "ambient";
+    const files = await this.teamChatFiles(reply, message.externalConversation.provider);
+    // A reply that only sends a file needs no placeholder text.
+    const quiet = ambient || files.length > 0;
     const body =
       run.status === "completed"
-        ? this.teamChatReplyText(reply, run, message.externalConversation.provider, ambient)
+        ? this.teamChatReplyText(reply, run, message.externalConversation.provider, quiet)
         : ambient
           ? ""
           : `${run.bot.name} could not complete that request. Open Rakazo for details.`;
-    const files = this.teamChatFiles(reply, message.externalConversation.provider);
     const recorded = await this.deps.prisma.$transaction(async (tx) => {
       const claimed = await tx.externalMessage.updateMany({
         where: { id: message.id, status: "running" },
@@ -698,7 +700,7 @@ export class MessagingDelivery extends MessagingOutboundQueue {
       run.status === "failed"
         ? `${run.bot.name} could not complete the delegated request. Open Rakazo for details.`
         : this.teamChatReplyText(reply, run, origin.externalConversation.provider, true);
-    const files = this.teamChatFiles(reply, origin.externalConversation.provider);
+    const files = await this.teamChatFiles(reply, origin.externalConversation.provider);
     if (!body && files.length === 0) return undefined;
     const lane = {
       identityId: null,
@@ -728,12 +730,16 @@ export class MessagingDelivery extends MessagingOutboundQueue {
     return recorded ? lane : undefined;
   }
 
-  /** The files a team-chat reply's run attached, where its platform sends files. */
-  private teamChatFiles(
+  /**
+   * The files a team-chat reply's run attached, where its platform sends files. Resolved like the
+   * 1:1 path, so a provider this process has not loaded yet still gets its files.
+   */
+  private async teamChatFiles(
     reply: TeamChatReply | undefined,
     provider: string,
-  ): TeamChatReply["files"] {
-    return reply && this.platformFor(provider)?.capabilities.files ? reply.files : [];
+  ): Promise<TeamChatReply["files"]> {
+    if (!reply?.files.length) return [];
+    return (await this.resolvePlatform(provider))?.capabilities.files ? reply.files : [];
   }
 
   /**
@@ -762,9 +768,8 @@ export class MessagingDelivery extends MessagingOutboundQueue {
     const blocks = reply?.blocks ?? [];
     const link = this.pageLink(run.spaceId, this.platformFor(provider));
     const cards = extractText(reply?.pages ?? [], linkedPageIds([{ blocks }]), { pageLink: link });
-    // A reply that only shows a page or sends a file still sends it, with no placeholder text.
-    const shows = Boolean(cards) || this.teamChatFiles(reply, provider).length > 0;
-    const text = teamChatResponseText(blocks, run.bot.name, allowSilence || shows);
+    // A reply that only shows a page still sends it.
+    const text = teamChatResponseText(blocks, run.bot.name, allowSilence || Boolean(cards));
     return [pageLinksAsTitles(text, link), cards].filter(Boolean).join("\n");
   }
 

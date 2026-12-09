@@ -2398,6 +2398,29 @@ describe("deliverRun for team chat", () => {
     },
   );
 
+  it("sends the files for a provider this process has not loaded yet", async () => {
+    const t = setup();
+    t.world.artifacts.push({
+      id: "art-1",
+      spaceId: "ws-1",
+      userId: "user-1",
+      name: "chart.png",
+      mimeType: "image/png",
+      storageKey: "key-1",
+    });
+    t.messaging.platforms = () => PLATFORMS.filter((platform) => platform.provider !== "slack");
+    t.messaging.resolvePlatforms = async () => PLATFORMS;
+    teamChatRun(t.world, {
+      replies: [
+        { id: "m-1", blocks: [{ kind: "image", artifactId: "art-1", name: "chart.png" }] },
+        text("m-2", "Here is the chart."),
+      ],
+    });
+    await t.delivery.deliverRun("run-1");
+
+    expect(bodies(t)).toEqual(["Here is the chart.", "file:chart.png"]);
+  });
+
   it("keeps a file from another Space out of the thread", async () => {
     const t = setup();
     t.world.artifacts.push({
