@@ -19,12 +19,19 @@ const OUTAGE_LOG_INTERVAL_MS = 5 * 60_000;
 export class DatabaseOutage {
   private startedAt: number | undefined;
   private lastFailureAt = 0;
-  private lastSucceededAt = Number.NEGATIVE_INFINITY;
+  private lastFailureMonotonicAt = Number.NEGATIVE_INFINITY;
+  private lastQuerySucceededAt = Number.NEGATIVE_INFINITY;
   private failures = 0;
   private logged = false;
   private lastLoggedAt = Number.NEGATIVE_INFINITY;
+  private readonly monotonic: () => number;
 
-  constructor(private readonly now: () => number = Date.now) {}
+  constructor(
+    private readonly now: () => number = Date.now,
+    monotonic?: () => number,
+  ) {
+    this.monotonic = monotonic ?? (now === Date.now ? () => performance.now() : now);
+  }
 
   /** Whether the last database work this process reported failed because it was unavailable. */
   get unavailable(): boolean {
@@ -44,6 +51,7 @@ export class DatabaseOutage {
     const now = this.now();
     this.failures += 1;
     this.lastFailureAt = now;
+    this.lastFailureMonotonicAt = this.monotonic();
     if (this.startedAt === undefined) this.startedAt = now;
     if (now - this.lastLoggedAt < OUTAGE_LOG_INTERVAL_MS) return true;
     this.lastLoggedAt = now;
@@ -59,21 +67,32 @@ export class DatabaseOutage {
 
   /** Records database work that went through, which ends an outage. */
   succeeded(): void {
-    this.lastSucceededAt = this.now();
     if (this.startedAt === undefined) return;
     if (this.logged)
       getLogger().info("database available again", {
         "outage.failures": this.failures,
-        "outage.ms": this.lastSucceededAt - this.startedAt,
+        "outage.ms": this.now() - this.startedAt,
       });
     this.startedAt = undefined;
     this.failures = 0;
     this.logged = false;
   }
 
-  /** Whether database work succeeded within `withinMs` and no outage has started since. */
+  /** Records an actual Postgres query completing, refreshing the readiness window. */
+  querySucceeded(): void {
+    this.lastQuerySucceededAt = this.monotonic();
+    this.succeeded();
+  }
+
+  /** Whether a real query succeeded within `withinMs` and after the latest outage failure. */
   recentlySucceeded(withinMs: number): boolean {
-    return !this.unavailable && this.now() - this.lastSucceededAt < withinMs;
+    const age = this.monotonic() - this.lastQuerySucceededAt;
+    return (
+      !this.unavailable &&
+      this.lastQuerySucceededAt >= this.lastFailureMonotonicAt &&
+      age >= 0 &&
+      age < withinMs
+    );
   }
 
   /**

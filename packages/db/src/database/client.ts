@@ -32,6 +32,8 @@ export interface DbClientOptions {
   keyProvider?: KeyProvider;
   /** Encrypt new content. Defaults to CONTENT_ENCRYPTION (see resolveContentEncryption). */
   encryptContent?: boolean;
+  /** Called after each scoped Prisma query succeeds against Postgres. */
+  onQuerySuccess?: () => void;
 }
 
 const DEFAULT_POOL_MAX = 4;
@@ -174,6 +176,7 @@ export function createDb(
     withRowLevelSecurity(
       withContentEncryption(client, contentKeys),
       rlsBypassKey(connectionString),
+      options.onQuerySuccess,
     ),
   );
   return { prisma, pool, contentKeys };

@@ -136,9 +136,13 @@ describe("health routes", () => {
     expect(response.status).toBe(404);
   });
 
-  it("skips querying the pool when live traffic recently succeeded, unless an outage starts or staleness expires", async () => {
-    let clock = 1_000;
-    const outage = new DatabaseOutage(() => clock);
+  it("skips querying the pool after a recent live query, unless an outage, staleness, or clock rollback intervenes", async () => {
+    let wallClock = 100_000;
+    let monoClock = 1_000;
+    const outage = new DatabaseOutage(
+      () => wallClock,
+      () => monoClock,
+    );
     const $transaction = vi.fn().mockResolvedValue([0, [{ "?column?": 1 }]]);
     const prisma = {
       $transaction,
@@ -147,24 +151,28 @@ describe("health routes", () => {
     } as unknown as PrismaClient;
     const probe = databaseProbe(prisma, outage);
 
-    // Cold startup probes Postgres before any live traffic succeeds.
+    // Cold startup probes Postgres before any live query succeeds.
     await probe();
     expect($transaction).toHaveBeenCalledTimes(1);
 
-    // Live traffic succeeding skips redundant pool checkouts within the freshness window.
-    outage.succeeded();
-    clock += DATABASE_RECENT_SUCCESS_MS - 1;
+    // A live query succeeding skips redundant pool checkouts within the freshness window.
+    outage.querySucceeded();
+    monoClock += DATABASE_RECENT_SUCCESS_MS - 1;
     await probe();
     expect($transaction).toHaveBeenCalledTimes(1);
 
-    // Once the freshness window expires, idle replicas probe Postgres again.
-    clock += 1;
+    // A wall-clock rollback does not extend the monotonic freshness window.
+    wallClock -= 60_000;
+    monoClock += 1;
     await probe();
     expect($transaction).toHaveBeenCalledTimes(2);
 
-    // A database outage immediately bypasses a recent success and probes Postgres.
-    outage.succeeded();
+    // A late RPC response calling succeeded() after a newer outage does not mask the next probe.
+    outage.querySucceeded();
+    monoClock += 100;
     outage.failed(Object.assign(new Error("connection refused"), { code: "08001" }), "test");
+    monoClock += 100;
+    outage.succeeded();
     await probe();
     expect($transaction).toHaveBeenCalledTimes(3);
   });
