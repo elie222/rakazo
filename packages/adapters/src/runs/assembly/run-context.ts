@@ -275,8 +275,11 @@ export interface RunState {
   vaultUses: Set<string>;
   /** What this attempt opened with the credential proxy, made on first use. */
   credentialProxy?: {
-    /** The last read of each credential's session, and until when it serves commands. */
-    sessions: Map<string, { read: Promise<CredentialProxySession>; until: number }>;
+    /** Each credential's session read, served until `until`, and the session's end as last read. */
+    sessions: Map<
+      string,
+      { read: Promise<CredentialProxySession>; until: number; end: number | undefined }
+    >;
     /** The setup of each computer this attempt used, by its reference id and credential. */
     setUp: Map<string, Promise<void>>;
     /** Connect calls run one at a time, each after this one. */

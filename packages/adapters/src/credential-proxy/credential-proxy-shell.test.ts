@@ -205,6 +205,28 @@ describe("shell commands through the credential proxy", () => {
     });
   });
 
+  it("reads a pause again at the session's known end, so one that ended says so", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    let answer: "live" | "paused" | "over" = "live";
+    const { ctx, session } = setup({
+      expiresAt: new Date(Date.now() + 65_000),
+      session: async () => {
+        if (answer === "paused") throw new CredentialProxyPaused();
+        if (answer === "over") throw new CredentialProxyRefused();
+      },
+    });
+    const run = () => credentialProxyEnvironment(ctx, computer("a"), withCredential);
+    await run();
+    answer = "paused";
+    vi.advanceTimersByTime(60_000);
+    expect((await run()).notice).toContain("don't connect again");
+    // The session's end comes before the pause's minute is up.
+    answer = "over";
+    vi.advanceTimersByTime(5_000);
+    expect((await run()).notice).toContain("Its connection may have ended");
+    expect(session).toHaveBeenCalledTimes(3);
+  });
+
   it("says a paused connection works again by itself, without connecting again", async () => {
     const { ctx } = setup({
       session: async () => {

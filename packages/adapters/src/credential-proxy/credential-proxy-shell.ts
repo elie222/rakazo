@@ -30,9 +30,10 @@ export function credentialProxyRunState(ctx: RunContext) {
 
 /**
  * The proxy's session for a credential, read again a minute after the last answer or at the
- * session's end. Commands meanwhile share the read, one still in flight or a refusal or pause too;
- * any other failure is tried again by the next command. `fresh` reads now, as connecting does, and
- * the commands after it share that answer.
+ * session's end, as last read: a pause before that end is read again then too. Commands meanwhile
+ * share the read, one still in flight or a refusal or pause too; any other failure is tried again
+ * by the next command. `fresh` reads now, as connecting does, and the commands after it share that
+ * answer.
  */
 export function credentialProxySession(
   ctx: RunContext,
@@ -44,20 +45,25 @@ export function credentialProxySession(
   const cached = sessions.get(credential);
   if (!fresh && cached && Date.now() < cached.until) return cached.read;
   // Served until it answers, then for a minute from the answer.
-  const read = { read: proxy.session(credential, ctx.context), until: Number.POSITIVE_INFINITY };
+  const read = {
+    read: proxy.session(credential, ctx.context),
+    until: Number.POSITIVE_INFINITY,
+    end: cached?.end,
+  };
   sessions.set(credential, read);
   read.read.then(
     (session) => {
-      read.until = Math.min(
-        Date.now() + SESSION_RECHECK_MS,
-        session.expiresAt?.getTime() ?? Number.POSITIVE_INFINITY,
-      );
+      read.end = session.expiresAt?.getTime();
+      read.until = Math.min(Date.now() + SESSION_RECHECK_MS, read.end ?? Number.POSITIVE_INFINITY);
     },
     (error: unknown) => {
-      const answered =
-        error instanceof CredentialProxyRefused || error instanceof CredentialProxyPaused;
-      if (answered) read.until = Date.now() + SESSION_RECHECK_MS;
-      else if (sessions.get(credential) === read) sessions.delete(credential);
+      const now = Date.now();
+      if (error instanceof CredentialProxyRefused) read.until = now + SESSION_RECHECK_MS;
+      else if (error instanceof CredentialProxyPaused) {
+        // A paused session can end meanwhile: once it has, it is to be connected again.
+        const end = read.end !== undefined && read.end > now ? read.end : Number.POSITIVE_INFINITY;
+        read.until = Math.min(now + SESSION_RECHECK_MS, end);
+      } else if (sessions.get(credential) === read) sessions.delete(credential);
     },
   );
   return read.read;
