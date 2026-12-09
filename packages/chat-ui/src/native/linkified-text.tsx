@@ -71,7 +71,10 @@ export const LinkifiedText = memo(function LinkifiedText({
   const paragraph = (text: string, key?: number) => (
     <Text
       key={key}
-      style={[{ color, ...typeScale.body }, contraryDirection(text) && layout.farSideText]}
+      style={[
+        { color, ...typeScale.body },
+        contraryDirection(text, children) && layout.farSideText,
+      ]}
     >
       {plainTextLinkParts(text).map((part, index) => {
         if (part.type === "text") {
