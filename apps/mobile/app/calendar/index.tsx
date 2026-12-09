@@ -284,7 +284,19 @@ export default function CalendarScreen() {
       <NewCalendarEventSheet
         visible={creating}
         onClose={() => setCreating(false)}
-        onCreated={() => void refreshRpcQueries("calendar/range")}
+        onCreated={(savedStartsAt) => {
+          const eventDate = new Date(savedStartsAt);
+          if (!Number.isNaN(eventDate.getTime())) {
+            const eventDay = startOfDay(eventDate);
+            if (
+              eventDay.getTime() < windowStart.getTime() ||
+              eventDay.getTime() >= range.toDate.getTime()
+            ) {
+              setWindowStart(eventDay);
+            }
+          }
+          void refreshRpcQueries("calendar/range");
+        }}
       />
     </>
   );

@@ -77,7 +77,7 @@ type SettingsLink = { title: string; href: Href; icon: Icon };
 export default function Account() {
   useRestoreSpaces();
   const sideInsets = useSideInsets();
-  const { t, i18n } = useLingui();
+  const { t } = useLingui();
   const locale = useUiLocale();
   const router = useRouter();
   const tokens = useMobileTokens();
@@ -341,7 +341,7 @@ export default function Account() {
     ...enabledWorkspaceApps(me?.labs).map((app: WorkspaceAppDescriptor) => {
       const meta = WORKSPACE_APP_META[app.id as WorkspaceAppId];
       return {
-        title: i18n._(meta.label),
+        title: meta.label(),
         href: app.mobilePath as Href,
         icon: { ios: meta.ios, android: meta.android },
       };

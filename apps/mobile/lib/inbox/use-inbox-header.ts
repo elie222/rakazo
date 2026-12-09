@@ -52,7 +52,7 @@ export function useInboxHeader({
                   const meta = WORKSPACE_APP_META[app.id as WorkspaceAppId];
                   return {
                     type: "action" as const,
-                    label: i18n._(meta.label),
+                    label: meta.label(),
                     icon: { type: "sfSymbol" as const, name: meta.ios },
                     onPress: () => router.push(app.mobilePath as Href),
                   };

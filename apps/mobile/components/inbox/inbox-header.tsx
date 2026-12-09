@@ -44,7 +44,7 @@ export function InboxHeader({
   const tokens = mobileTokens();
   const appearance = resolveMobileAppearance();
   const styles = useThemedStyles(createInboxStyles);
-  const { t, i18n } = useLingui();
+  const { t } = useLingui();
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { foldActive } = useSplitView();
@@ -99,7 +99,7 @@ export function InboxHeader({
                 const meta = WORKSPACE_APP_META[app.id as WorkspaceAppId];
                 return {
                   id: app.id,
-                  title: i18n._(meta.label),
+                  title: meta.label(),
                   ...(Platform.OS === "ios" ? { image: meta.ios } : {}),
                 };
               })}

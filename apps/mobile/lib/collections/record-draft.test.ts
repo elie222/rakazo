@@ -1,0 +1,68 @@
+import type { CollectionField } from "@rakazo/contracts";
+import { describe, expect, it } from "vitest";
+import {
+  buildRecordSubmitValues,
+  createRecordDraft,
+  isRecordDraftValid,
+  toggleMultiSelectOption,
+  updateRecordDraft,
+} from "./record-draft";
+
+const fields: CollectionField[] = [
+  { id: "title", name: "Title", type: "text", primary: true, required: true },
+  { id: "amount", name: "Amount", type: "number" },
+  { id: "due", name: "Due", type: "date", required: true },
+  {
+    id: "tags",
+    name: "Tags",
+    type: "multi_select",
+    options: [
+      { id: "vip,gold", label: "VIP" },
+      { id: "enterprise", label: "Enterprise" },
+    ],
+  },
+];
+
+describe("record draft", () => {
+  it("submits only modified fields when editing an existing record", () => {
+    const initial = createRecordDraft(fields, {
+      title: "Acme",
+      amount: 100,
+      due: "2026-06-01T00:00:00.000Z",
+    });
+    const edited = updateRecordDraft(initial, "title", "Acme Corp");
+    expect(buildRecordSubmitValues(fields, edited, true)).toEqual({ title: "Acme Corp" });
+  });
+
+  it("keeps intermediate decimal text editable and parses numeric values on submit", () => {
+    let draft = createRecordDraft(fields, { title: "Deal", due: "2026-06-01" });
+    draft = updateRecordDraft(draft, "amount", "1.");
+    expect(draft.values.amount).toBe("1.");
+    expect(isRecordDraftValid(fields, draft)).toBe(true);
+    draft = updateRecordDraft(draft, "amount", "1.25");
+    expect(buildRecordSubmitValues(fields, draft, true)).toEqual({ amount: 1.25 });
+
+    const invalid = updateRecordDraft(draft, "amount", "1.2.3");
+    expect(isRecordDraftValid(fields, invalid)).toBe(false);
+  });
+
+  it("requires an explicit date value instead of passing an unset fallback", () => {
+    const draft = updateRecordDraft(createRecordDraft(fields), "title", "Lead");
+    expect(isRecordDraftValid(fields, draft)).toBe(false);
+
+    const withDate = updateRecordDraft(draft, "due", "2026-06-01");
+    expect(isRecordDraftValid(fields, withDate)).toBe(true);
+    expect(buildRecordSubmitValues(fields, withDate, false)).toEqual({
+      title: "Lead",
+      due: "2026-06-01",
+    });
+  });
+
+  it("toggles multi-select option IDs without splitting IDs that contain commas", () => {
+    const added = toggleMultiSelectOption([], "vip,gold");
+    expect(added).toEqual(["vip,gold"]);
+    const both = toggleMultiSelectOption(added, "enterprise");
+    expect(both).toEqual(["vip,gold", "enterprise"]);
+    expect(toggleMultiSelectOption(both, "vip,gold")).toEqual(["enterprise"]);
+  });
+});

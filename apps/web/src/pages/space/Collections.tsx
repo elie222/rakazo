@@ -5,6 +5,7 @@ import type {
   CollectionRecord,
   CollectionViewType,
 } from "@rakazo/contracts";
+import { defaultCollectionFields } from "@rakazo/contracts";
 import {
   Badge,
   Button,
@@ -418,24 +419,17 @@ function CreateCollectionDialog({
 
   const create = useSave({
     save: async (_: undefined, client) => {
-      const fields: CollectionField[] = [
-        { id: "title", name: t`Title`, type: "text", primary: true, required: true },
-        ...(withStatus
-          ? [
-              {
-                id: "status",
-                name: t`Status`,
-                type: "select" as const,
-                options: [
-                  { id: "open", label: t`Open` },
-                  { id: "in_progress", label: t`In progress` },
-                  { id: "done", label: t`Done` },
-                ],
-              },
-            ]
-          : []),
-        { id: "notes", name: t`Notes`, type: "text" },
-      ];
+      const fields = defaultCollectionFields(
+        {
+          title: t`Title`,
+          status: t`Status`,
+          open: t`Open`,
+          inProgress: t`In progress`,
+          done: t`Done`,
+          notes: t`Notes`,
+        },
+        withStatus,
+      );
       return client.collections.create({ name: name.trim(), fields });
     },
     failed: t`Could not create list`,

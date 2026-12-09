@@ -107,27 +107,19 @@ export default function BoardScreen() {
   const tickets = list.data?.tickets.filter((ticket) => ticketInScope(ticket, scope));
   const error = list.error ? errorText(list.error, t`Try again.`) : "";
 
-  const newTicketSheet = (
-    <NewTicketSheet
-      visible={creating}
-      onClose={() => setCreating(false)}
-      onCreated={() => void refreshRpcQueries("tickets/list")}
-    />
-  );
-
-  if (!tickets || tickets.length === 0) {
-    const loading = !tickets && (list.isFetching || !list.error);
-    async function refreshEmpty() {
-      setRefreshingEmpty(true);
-      try {
-        await list.refetch({ cancelRefetch: false });
-      } finally {
-        setRefreshingEmpty(false);
-      }
+  async function refreshEmpty() {
+    setRefreshingEmpty(true);
+    try {
+      await list.refetch({ cancelRefetch: false });
+    } finally {
+      setRefreshingEmpty(false);
     }
-    return (
+  }
+
+  const content =
+    !tickets || tickets.length === 0 ? (
       <View style={[styles.centered, sideInsets]}>
-        {loading ? (
+        {!tickets && (list.isFetching || !list.error) ? (
           <ActivityIndicator color={native.secondaryLabel} />
         ) : error ? (
           <LoadFailure message={error} onRetry={() => void list.refetch()} />
@@ -159,12 +151,8 @@ export default function BoardScreen() {
             />
           </View>
         )}
-        {newTicketSheet}
       </View>
-    );
-  }
-  return (
-    <>
+    ) : (
       <BoardList
         sections={boardSections(tickets)}
         error={error}
@@ -176,7 +164,16 @@ export default function BoardScreen() {
           await list.refetch();
         }}
       />
-      {newTicketSheet}
+    );
+
+  return (
+    <>
+      {content}
+      <NewTicketSheet
+        visible={creating}
+        onClose={() => setCreating(false)}
+        onCreated={() => void refreshRpcQueries("tickets/list")}
+      />
     </>
   );
 }

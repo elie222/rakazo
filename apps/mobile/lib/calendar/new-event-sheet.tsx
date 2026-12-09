@@ -14,30 +14,9 @@ import {
 } from "../../components/settings/settings-group";
 import { MenuPicker } from "../../components/ui/menu-picker";
 import { errorText } from "../api/user-error";
-import { dayOfLocalDate, localDateOfDay } from "../native/calendar-day";
 import { native, useThemedStyles } from "../native/native";
-import { useSave } from "../query/query";
-
-function nextHourSlot(): string {
-  const now = new Date();
-  const hour = (now.getHours() + 1) % 24;
-  return `${String(hour).padStart(2, "0")}:00`;
-}
-
-function buildStartsAtIso(day: string, time: string, allDay: boolean): string | null {
-  const base = localDateOfDay(day);
-  if (Number.isNaN(base.getTime())) return null;
-  if (allDay) {
-    base.setHours(0, 0, 0, 0);
-    return base.toISOString();
-  }
-  const [rawHour, rawMinute] = time.split(":");
-  const hour = Number(rawHour);
-  const minute = Number(rawMinute);
-  if (!Number.isInteger(hour) || !Number.isInteger(minute)) return null;
-  base.setHours(hour, minute, 0, 0);
-  return base.toISOString();
-}
+import { rpcQuery, useSave } from "../query/query";
+import { buildStartsAtIso, defaultEventSlot } from "./calendar-event-draft";
 
 export function NewCalendarEventSheet({
   visible,
@@ -46,23 +25,24 @@ export function NewCalendarEventSheet({
 }: {
   visible: boolean;
   onClose: () => void;
-  onCreated: () => void;
+  onCreated: (startsAt: string) => void;
 }) {
   const { t } = useLingui();
   const styles = useThemedStyles(createStyles);
   const insets = useSafeAreaInsets();
   const [title, setTitle] = useState("");
   const [notes, setNotes] = useState("");
-  const [day, setDay] = useState(() => dayOfLocalDate(new Date()));
-  const [time, setTime] = useState(() => nextHourSlot());
+  const [day, setDay] = useState(() => defaultEventSlot().day);
+  const [time, setTime] = useState(() => defaultEventSlot().time);
   const [allDay, setAllDay] = useState(false);
 
   useEffect(() => {
     if (visible) {
+      const slot = defaultEventSlot();
       setTitle("");
       setNotes("");
-      setDay(dayOfLocalDate(new Date()));
-      setTime(nextHourSlot());
+      setDay(slot.day);
+      setTime(slot.time);
       setAllDay(false);
     }
   }, [visible]);
@@ -88,10 +68,11 @@ export function NewCalendarEventSheet({
       send,
     ) => {
       await send("calendar/createEntry", input);
+      return input.startsAt;
     },
-    stale: [["calendar/range"]],
-    onSaved: () => {
-      onCreated();
+    stale: [rpcQuery("calendar/range", { from: "", to: "" }).queryKey.slice(0, -1)],
+    onSaved: (savedStartsAt) => {
+      onCreated(savedStartsAt);
       onClose();
     },
     onFailed: (cause) => Alert.alert(t`Could not create event`, errorText(cause, t`Try again.`)),

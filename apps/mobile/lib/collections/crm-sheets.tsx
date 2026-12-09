@@ -1,6 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
 import type { Collection, CollectionField, CollectionRecord } from "@rakazo/contracts";
-import { COLLECTION_NAME_MAX_LENGTH } from "@rakazo/contracts";
+import { COLLECTION_NAME_MAX_LENGTH, defaultCollectionFields } from "@rakazo/contracts";
 import { useEffect, useState } from "react";
 import { Alert, Modal, Platform, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -19,7 +19,14 @@ import { MenuPicker } from "../../components/ui/menu-picker";
 import { errorText } from "../api/user-error";
 import { dayOfLocalDate } from "../native/calendar-day";
 import { native, useThemedStyles } from "../native/native";
-import { useSave } from "../query/query";
+import { rpcQuery, useSave } from "../query/query";
+import {
+  buildRecordSubmitValues,
+  createRecordDraft,
+  isRecordDraftValid,
+  toggleMultiSelectOption,
+  updateRecordDraft,
+} from "./record-draft";
 
 export function CreateListSheet({
   visible,
@@ -45,27 +52,20 @@ export function CreateListSheet({
 
   const create = useSave({
     save: async (input: { name: string; withStatus: boolean }, send) => {
-      const fields: CollectionField[] = [
-        { id: "title", name: t`Title`, type: "text", primary: true, required: true },
-        ...(input.withStatus
-          ? [
-              {
-                id: "status",
-                name: t`Status`,
-                type: "select" as const,
-                options: [
-                  { id: "open", label: t`Open` },
-                  { id: "in_progress", label: t`In progress` },
-                  { id: "done", label: t`Done` },
-                ],
-              },
-            ]
-          : []),
-        { id: "notes", name: t`Notes`, type: "text" },
-      ];
+      const fields = defaultCollectionFields(
+        {
+          title: t`Title`,
+          status: t`Status`,
+          open: t`Open`,
+          inProgress: t`In progress`,
+          done: t`Done`,
+          notes: t`Notes`,
+        },
+        input.withStatus,
+      );
       return send("collections/create", { name: input.name, fields });
     },
-    stale: [["collections/list"]],
+    stale: [rpcQuery("collections/list", {}).queryKey.slice(0, -1)],
     onSaved: (created) => {
       onClose();
       onCreated(created);
@@ -156,16 +156,26 @@ export function RecordSheet({
   const { t } = useLingui();
   const styles = useThemedStyles(createStyles);
   const insets = useSafeAreaInsets();
-  const [values, setValues] = useState<Record<string, unknown>>({});
+  const editableFields = collection.fields.filter((field) => field.type !== "relation");
+  const primaryField = editableFields.find((field) => field.primary);
+  const optionMultiSelectFields = editableFields.filter(
+    (field) => field.type === "multi_select" && field.options && field.options.length > 0,
+  );
+  const regularFields = editableFields.filter(
+    (field) => !(field.type === "multi_select" && field.options && field.options.length > 0),
+  );
+  const [draft, setDraft] = useState(() => createRecordDraft(collection.fields, record?.values));
 
   useEffect(() => {
     if (visible) {
-      setValues(record ? { ...record.values } : {});
+      setDraft(createRecordDraft(collection.fields, record?.values));
     }
-  }, [visible, record]);
+  }, [visible, record, collection.fields]);
 
-  const editableFields = collection.fields.filter((field) => field.type !== "relation");
-  const primaryField = editableFields.find((field) => field.primary);
+  const staleKeys = [
+    rpcQuery("collections/records/list", { collectionId: collection.id }).queryKey.slice(0, -1),
+    rpcQuery("collections/list", {}).queryKey.slice(0, -1),
+  ];
 
   const save = useSave({
     save: async (nextValues: Record<string, unknown>, send) => {
@@ -175,7 +185,7 @@ export function RecordSheet({
         values: nextValues,
       });
     },
-    stale: [["collections/records/list"], ["collections/list"]],
+    stale: staleKeys,
     onSaved: () => {
       onChanged();
       onClose();
@@ -191,7 +201,7 @@ export function RecordSheet({
         archived: true,
       });
     },
-    stale: [["collections/records/list"], ["collections/list"]],
+    stale: staleKeys,
     onSaved: () => {
       onChanged();
       onClose();
@@ -200,21 +210,20 @@ export function RecordSheet({
   });
 
   const busy = save.pending || archive.pending;
-  const missingRequired = editableFields.some(
-    (field) =>
-      field.required &&
-      (values[field.id] === undefined ||
-        values[field.id] === null ||
-        String(values[field.id]).trim() === ""),
-  );
+  const valid = isRecordDraftValid(collection.fields, draft);
 
   function setFieldValue(fieldId: string, value: unknown) {
-    setValues((prev) => ({ ...prev, [fieldId]: value }));
+    setDraft((prev) => updateRecordDraft(prev, fieldId, value));
   }
 
   function submit() {
-    if (busy || missingRequired) return;
-    save.run(values);
+    if (busy || !valid) return;
+    const payload = buildRecordSubmitValues(collection.fields, draft, Boolean(record));
+    if (record && Object.keys(payload).length === 0) {
+      onClose();
+      return;
+    }
+    save.run(payload);
   }
 
   function confirmArchive() {
@@ -226,6 +235,113 @@ export function RecordSheet({
   }
 
   const datePickerAvailable = settingsDateRowAvailable();
+
+  function renderRegularField(field: CollectionField) {
+    const raw = draft.values[field.id];
+    if (field.type === "boolean") {
+      return [
+        <SettingsSwitch
+          key={field.id}
+          label={field.name}
+          value={Boolean(raw)}
+          disabled={busy}
+          onChange={(checked) => setFieldValue(field.id, checked)}
+        />,
+      ];
+    }
+    if (field.type === "select" && field.options && field.options.length > 0) {
+      return [
+        <MenuPicker
+          key={field.id}
+          label={field.name}
+          value={typeof raw === "string" ? raw : ""}
+          placeholder={t`Select`}
+          disabled={busy}
+          choices={field.options.map((opt) => ({ key: opt.id, label: opt.label }))}
+          onChange={(next) => setFieldValue(field.id, next)}
+        />,
+      ];
+    }
+    if (field.type === "date" && datePickerAvailable) {
+      const day =
+        typeof raw === "string" && /^\d{4}-\d{2}-\d{2}$/.test(raw.trim()) ? raw.trim() : "";
+      if (!day) {
+        return [
+          <SettingsRow
+            key={field.id}
+            accessibilityRole="button"
+            disabled={busy}
+            onPress={() => setFieldValue(field.id, dayOfLocalDate(new Date()))}
+            title={field.name}
+            value={t`Set date`}
+          />,
+        ];
+      }
+      return [
+        <SettingsDateRow
+          key={field.id}
+          title={field.name}
+          day={day}
+          onChange={(picked) => setFieldValue(field.id, picked)}
+        />,
+        ...(!field.required
+          ? [
+              <SettingsRow
+                key={`${field.id}:clear`}
+                accessibilityRole="button"
+                disabled={busy}
+                onPress={() => setFieldValue(field.id, "")}
+                title={t`Clear ${field.name}`}
+              />,
+            ]
+          : []),
+      ];
+    }
+    if (field.type === "multi_select") {
+      const list = Array.isArray(raw) ? raw.map(String).join(", ") : "";
+      return [
+        <SettingsInputRow
+          key={field.id}
+          accessibilityLabel={field.name}
+          editable={!busy}
+          placeholder={field.name}
+          value={list}
+          onChangeText={(text) =>
+            setFieldValue(
+              field.id,
+              text
+                .split(",")
+                .map((item) => item.trim())
+                .filter(Boolean),
+            )
+          }
+        />,
+      ];
+    }
+    return [
+      <SettingsInputRow
+        key={field.id}
+        accessibilityLabel={field.name}
+        autoFocus={!record && field.id === primaryField?.id}
+        editable={!busy}
+        placeholder={field.type === "date" ? `${field.name} (YYYY-MM-DD)` : field.name}
+        value={raw === undefined || raw === null ? "" : String(raw)}
+        autoCapitalize={field.type === "email" || field.type === "url" ? "none" : "sentences"}
+        keyboardType={
+          field.type === "number"
+            ? "decimal-pad"
+            : field.type === "email"
+              ? "email-address"
+              : field.type === "phone"
+                ? "phone-pad"
+                : field.type === "url"
+                  ? "url"
+                  : "default"
+        }
+        onChangeText={(text) => setFieldValue(field.id, text)}
+      />,
+    ];
+  }
 
   return (
     <Modal
@@ -249,7 +365,7 @@ export function RecordSheet({
           trailing={
             <SheetBarConfirm
               label={t`Save`}
-              disabled={busy || missingRequired}
+              disabled={busy || !valid}
               busy={save.pending}
               onPress={submit}
             />
@@ -259,106 +375,27 @@ export function RecordSheet({
           <Text accessibilityRole="header" style={styles.heading}>
             {record ? t`Edit record` : t`New record`}
           </Text>
-          <SettingsGroup>
-            {editableFields.map((field) => {
-              const raw = values[field.id];
-              if (field.type === "boolean") {
-                return (
+          <SettingsGroup>{regularFields.flatMap(renderRegularField)}</SettingsGroup>
+          {optionMultiSelectFields.map((field) => {
+            const selected = Array.isArray(draft.values[field.id])
+              ? (draft.values[field.id] as unknown[]).map(String)
+              : [];
+            return (
+              <SettingsGroup key={field.id} label={field.name}>
+                {(field.options ?? []).map((opt) => (
                   <SettingsSwitch
-                    key={field.id}
-                    label={field.name}
-                    value={Boolean(raw)}
+                    key={opt.id}
+                    label={opt.label}
+                    value={selected.includes(opt.id)}
                     disabled={busy}
-                    onChange={(checked) => setFieldValue(field.id, checked)}
-                  />
-                );
-              }
-              if (field.type === "select" && field.options && field.options.length > 0) {
-                return (
-                  <MenuPicker
-                    key={field.id}
-                    label={field.name}
-                    value={typeof raw === "string" ? raw : ""}
-                    placeholder={t`Select`}
-                    disabled={busy}
-                    choices={field.options.map((opt) => ({ key: opt.id, label: opt.label }))}
-                    onChange={(next) => setFieldValue(field.id, next)}
-                  />
-                );
-              }
-              if (field.type === "date" && datePickerAvailable) {
-                const day =
-                  typeof raw === "string" && /^\d{4}-\d{2}-\d{2}/.test(raw)
-                    ? raw.slice(0, 10)
-                    : dayOfLocalDate(new Date());
-                return (
-                  <SettingsDateRow
-                    key={field.id}
-                    title={field.name}
-                    day={day}
-                    onChange={(picked) => setFieldValue(field.id, picked)}
-                  />
-                );
-              }
-              if (field.type === "multi_select") {
-                const list = Array.isArray(raw) ? raw.map(String).join(", ") : "";
-                return (
-                  <SettingsInputRow
-                    key={field.id}
-                    accessibilityLabel={field.name}
-                    editable={!busy}
-                    placeholder={field.name}
-                    value={list}
-                    onChangeText={(text) =>
-                      setFieldValue(
-                        field.id,
-                        text
-                          .split(",")
-                          .map((item) => item.trim())
-                          .filter(Boolean),
-                      )
+                    onChange={() =>
+                      setFieldValue(field.id, toggleMultiSelectOption(selected, opt.id))
                     }
                   />
-                );
-              }
-              return (
-                <SettingsInputRow
-                  key={field.id}
-                  accessibilityLabel={field.name}
-                  autoFocus={!record && field.id === primaryField?.id}
-                  editable={!busy}
-                  placeholder={field.name}
-                  value={raw === undefined || raw === null ? "" : String(raw)}
-                  autoCapitalize={
-                    field.type === "email" || field.type === "url" ? "none" : "sentences"
-                  }
-                  keyboardType={
-                    field.type === "number"
-                      ? "decimal-pad"
-                      : field.type === "email"
-                        ? "email-address"
-                        : field.type === "phone"
-                          ? "phone-pad"
-                          : field.type === "url"
-                            ? "url"
-                            : "default"
-                  }
-                  onChangeText={(text) =>
-                    setFieldValue(
-                      field.id,
-                      field.type === "number"
-                        ? text.trim() === ""
-                          ? ""
-                          : Number.isNaN(Number(text))
-                            ? text
-                            : Number(text)
-                        : text,
-                    )
-                  }
-                />
-              );
-            })}
-          </SettingsGroup>
+                ))}
+              </SettingsGroup>
+            );
+          })}
           {record ? (
             <SettingsGroup>
               <SettingsRow

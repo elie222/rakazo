@@ -76,7 +76,7 @@ export function NewTicketSheet({
     ) => {
       await send("tickets/create", input);
     },
-    stale: [["tickets/list"]],
+    stale: [rpcQuery("tickets/list", {}).queryKey.slice(0, -1)],
     onSaved: () => {
       onCreated();
       onClose();
