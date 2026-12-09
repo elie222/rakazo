@@ -699,7 +699,7 @@ it("stacks option rows in a non-wrapping full-width column and keeps approvals i
     const row = buttons[0]!.parentElement!;
     // Question options are full-width rows; approvals stay native buttons sized to their label.
     expect(buttons.map((b) => b.getAttribute(approval ? "data-fill" : "data-row"))).toEqual(
-      approval ? ["false", "false"] : ["true", "true"],
+      approval ? ["false", "false"] : ["true", "true", "true"],
     );
     expect(row.style.flexDirection).toBe(approval ? "row" : "column");
     expect(row.style.flexWrap).toBe(approval ? "wrap" : "nowrap");
@@ -768,6 +768,6 @@ it("only marks question options selected after an answer exists, and keeps just 
       [...container.querySelectorAll("button")].map((button) =>
         button.getAttribute("data-selected"),
       ),
-    ).toEqual(selectedAnswer ? ["true"] : [null, null]);
+    ).toEqual(selectedAnswer ? ["true"] : [null, null, null]);
   }
 });

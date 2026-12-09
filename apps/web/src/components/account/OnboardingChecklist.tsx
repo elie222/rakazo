@@ -78,10 +78,10 @@ export function OnboardingChecklist({
   }
 
   const labels: Record<OnboardingChecklistStepId, string> = {
-    first_message: t`Send a message`,
+    first_message: t`Write a message`,
     connect_app: t`Connect an app`,
     create_routine: t`Create a routine`,
-    second_bot: t`Add another bot`,
+    second_bot: t`Create a second bot`,
   };
 
   function handleStepClick(stepId: OnboardingChecklistStepId) {
