@@ -8,7 +8,12 @@ import type {
 import { preserveIdentitySource } from "../bots/identity-source.js";
 import { cloudAgentBlockFromPayload } from "../integrations/cloud-agent.js";
 import { sliceWellFormed } from "../primitives/slice-well-formed.js";
-import { modelFallbackFailure, parseModelFallbackFailure } from "../runs/run-error.js";
+import {
+  isPausedModelEndpoint,
+  modelFallbackFailure,
+  normalizeRunError,
+  parseModelFallbackFailure,
+} from "../runs/run-error.js";
 import { payloadAuthor } from "./message-replies.js";
 import { isMidTurnCardMessage } from "./message-text.js";
 import type { SecretMatcher } from "./secret-matcher.js";
@@ -319,9 +324,11 @@ export function runFailureError(event: {
 // A provider can fail with a stack or a whole response body; the run record keeps the full
 // text while the UI shows a bounded first line.
 function clampRunFailure(message: string): string {
-  return message.length > RUN_FAILURE_ERROR_MAX
-    ? `${sliceWellFormed(message, RUN_FAILURE_ERROR_MAX)}…`
-    : message;
+  if (message.length <= RUN_FAILURE_ERROR_MAX) return message;
+  const { status, providerMessage } = normalizeRunError(message);
+  if (isPausedModelEndpoint(status, providerMessage)) return "409: The model endpoint is paused.";
+  const diagnostic = status === 413 && !message.startsWith("413:") ? `413: ${message}` : message;
+  return `${sliceWellFormed(diagnostic, RUN_FAILURE_ERROR_MAX)}…`;
 }
 
 export type LiveMessageUpdate =

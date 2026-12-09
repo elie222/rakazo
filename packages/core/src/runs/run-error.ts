@@ -308,6 +308,10 @@ export function runErrorOffersRetry(error: { recovery?: RunErrorRecovery; retryM
   return !error.recovery || error.retryMayHelp === true;
 }
 
+export function isPausedModelEndpoint(status: number | undefined, message: string | undefined) {
+  return status === 409 && /\bendpoint is paused\b/i.test(message ?? "");
+}
+
 /**
  * Keep provider diagnostics available without exposing them in the visible summary. `recovery`
  * is the one action that fixes the failure: "connection" opens the model connections (a
@@ -506,8 +510,19 @@ export function normalizeRunError(
     );
   // A 429 that resets hours from now is a quota to wait out, not a short rate window.
   const quotaResetAt = status === 429 ? providerQuotaResetAt(trimmed, now) : undefined;
-  if (
-    status !== 413 &&
+  if (status === 413) {
+    recovery = "model";
+    kind = "context";
+    summary = translate(
+      "The model provider rejected the request as too large. Send less content or choose another model.",
+    );
+  } else if (isPausedModelEndpoint(status, message)) {
+    recovery = "model";
+    kind = "model";
+    summary = translate(
+      "The model endpoint is paused. Resume it with your provider or choose another model.",
+    );
+  } else if (
     quotaResetAt === undefined &&
     (status === 429 ||
       /rate[_ -]limit|too many requests|resource[_ ]?exhausted|request limit reached/i.test(
@@ -594,18 +609,6 @@ export function normalizeRunError(
     recovery = "model";
     kind = "context";
     summary = translate(MODEL_CONTEXT_TOO_SMALL_ERROR);
-  } else if (status === 413) {
-    recovery = "model";
-    kind = "context";
-    summary = translate(
-      "The model provider rejected the request as too large. Send less content or choose another model.",
-    );
-  } else if (status === 409 && /\bendpoint is paused\b/i.test(message)) {
-    recovery = "model";
-    kind = "model";
-    summary = translate(
-      "The model endpoint is paused. Resume it with your provider or choose another model.",
-    );
   } else if (
     /context[_ -](?:length|size|window)|maximum context|exceeds the model context|prompt is too long|too many (?:tokens|images)|request too large/i.test(
       signals,

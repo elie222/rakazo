@@ -490,12 +490,12 @@ export function fallbackAwareModelStream(
     let outputBudget = state.nextCallRecovery?.maxTokens;
     let thinkingOverride = state.nextCallRecovery?.thinkingLevel;
     state.nextCallRecovery = undefined;
-    /**
-     * Clears what one model spent or learned on this call, after a switch to a backup: a raised
-     * budget, lower thinking level, sizing retry, length recovery or empty-reply repeats fitted the
-     * failed model, and the backup gets its own.
-     */
+    // Each backup gets a fresh deadline, retry allowance, and model-specific settings.
     const resetForBackup = () => {
+      startedAt = Date.now();
+      retries = 0;
+      recoveredIdle = false;
+      firstRetryableError = undefined;
       outputBudget = undefined;
       thinkingOverride = undefined;
       sizingFailure = undefined;
@@ -955,7 +955,6 @@ export function fallbackAwareModelStream(
               if (failIfAborted(target)) return;
               if (switched) {
                 resetForBackup();
-                startedAt = Date.now();
                 restart = true;
                 break;
               }

@@ -240,6 +240,15 @@ describe("runFailureError", () => {
     expect(long?.endsWith("…")).toBe(true);
   });
 
+  it("preserves paused endpoint recovery when a provider body is too long to display", () => {
+    const error = `409: ${JSON.stringify({
+      detail: "x".repeat(400),
+      message: "The endpoint is paused.",
+    })}`;
+    const displayed = runFailureError({ type: "run.failed", payload: { error } });
+    expect(normalizeRunError(displayed!)).toMatchObject({ status: 409, recovery: "model" });
+  });
+
   it("clamps each model's diagnostic so an exhausted backup chain stays readable", () => {
     const error = modelFallbackFailure("Request timed out.", [
       {

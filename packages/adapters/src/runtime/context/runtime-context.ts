@@ -27,6 +27,7 @@ import {
   shortenToolResultText,
 } from "./context-selection.js";
 import {
+  HISTORY_NAVIGATION_LEAD,
   historySnapshotEntry,
   navigationSnapshotsPrompt,
   RECALLED_MEMORY_LEAD,
@@ -704,7 +705,28 @@ export function createRuntimeContextPolicy(
   }
   /** Removes what only a rebuild may drop: stale page state and screenshots over the budget. */
   function pruned(ctx: Context): Context {
-    const messages = pruneForRebuild(ctx.messages, request.model.maxImagesPerPrompt);
+    // A checkpoint may include an injected catalog from the last call. Rebuild it from the
+    // stored history when it can fit. Older checkpoints saved it as an ordinary user message.
+    const restoredCatalogIndex = request.turnCheckpoint
+      ? ctx.messages.findIndex(
+          (message) =>
+            message.role === "user" &&
+            message.timestamp === 0 &&
+            typeof message.content === "string" &&
+            message.content !== request.prompt &&
+            message.content.startsWith(HISTORY_NAVIGATION_LEAD) &&
+            !("rakazoHistory" in message),
+        )
+      : -1;
+    const messages = pruneForRebuild(
+      restoredCatalogIndex < 0
+        ? ctx.messages
+        : withoutThinkingFrom(
+            ctx.messages.filter((_, index) => index !== restoredCatalogIndex),
+            restoredCatalogIndex,
+          ),
+      request.model.maxImagesPerPrompt,
+    );
     return messages === ctx.messages ? ctx : { ...ctx, messages };
   }
   /** Records the context about to be sent for cache prediction and cross-run reuse. */
