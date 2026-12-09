@@ -76,11 +76,12 @@ export function MemorySettingsOverlay({
           {openSpace ? (
             <SpaceSharedNotesPage space={openSpace} onBack={() => setOpenSpace(null)} />
           ) : (
-            <>
-              <SharedNotesSettings onOpenSpace={setOpenSpace} />
-              <MemoryProviderSettings scope="account" onBusyChange={onBusyChange} />
-            </>
+            <SharedNotesSettings onOpenSpace={setOpenSpace} />
           )}
+          {/* Keep the provider panel mounted while viewing shared memory so drafts and in-flight saves persist. */}
+          <div className={openSpace ? "hidden" : undefined}>
+            <MemoryProviderSettings scope="account" onBusyChange={onBusyChange} />
+          </div>
         </div>
       </div>
     </div>

@@ -29,10 +29,9 @@ export function memoryDocumentLabel(
   path: string,
   labels: { main: string; archive: string },
 ): string {
-  const base = path.split("/").at(-1) ?? path;
-  if (base === "MEMORY.md") return labels.main;
-  if (base === "ARCHIVE.md") return labels.archive;
-  return base.replace(/\.md$/i, "");
+  if (path === "MEMORY.md") return labels.main;
+  if (path === "ARCHIVE.md") return labels.archive;
+  return path.replace(/\.md$/i, "");
 }
 
 /** One-line plain preview of a note, skipping leading markdown headings. */
@@ -120,7 +119,11 @@ function SharedNotesSpaceRow({
           <Skeleton className="mt-1.5 h-4 w-48" />
         ) : (
           <p className="mt-0.5 truncate text-body-sm text-muted-foreground" dir="auto">
-            {preview ?? <Trans>Nothing remembered yet</Trans>}
+            {listQuery.isError && docs.length === 0 ? (
+              <Trans>Could not load</Trans>
+            ) : (
+              (preview ?? <Trans>Nothing remembered yet</Trans>)
+            )}
           </p>
         )}
       </div>
@@ -173,20 +176,39 @@ function SpaceSharedNotesPageContent({
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [editedDocId, setEditedDocId] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
+  const [loadedContent, setLoadedContent] = useState("");
   const [loadedRevision, setLoadedRevision] = useState<number | undefined>();
   const [conflicted, setConflicted] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
 
+  // Latch a lone document into selectedId so a background refresh adding a second document
+  // does not yank the user out of an active draft back to the list.
+  if (selectedId === null && docs.length === 1 && docs[0]) {
+    setSelectedId(docs[0].id);
+  }
+
   const activeDoc =
-    docs.length === 1 ? docs[0] : (docs.find((doc) => doc.id === selectedId) ?? null);
+    docs.find((doc) => doc.id === selectedId) ?? (docs.length === 1 ? docs[0] : null);
   const showingList = docs.length > 1 && !activeDoc;
 
   if (activeDoc && editedDocId !== activeDoc.id) {
     setEditedDocId(activeDoc.id);
     setLoadedRevision(activeDoc.revision);
+    setLoadedContent(activeDoc.content);
     setDraft(activeDoc.content);
     setConflicted(false);
     setConfirmingDelete(false);
+  } else if (
+    activeDoc &&
+    editedDocId === activeDoc.id &&
+    activeDoc.revision !== loadedRevision &&
+    draft === loadedContent &&
+    !conflicted
+  ) {
+    // Sync a newer revision from mount refetch when the user has not edited the draft yet.
+    setLoadedRevision(activeDoc.revision);
+    setLoadedContent(activeDoc.content);
+    setDraft(activeDoc.content);
   }
 
   const change = useSave({
@@ -199,14 +221,14 @@ function SpaceSharedNotesPageContent({
           "text/markdown",
           new TextEncoder().encode(latest.content),
         );
-        return;
+        return null;
       }
       if (kind === "remove") {
         await rpc.memory.remove({ documentId: doc.id });
         await writeSaved(queryClient, list.queryKey, (current) =>
           (current ?? []).filter((entry) => entry.id !== doc.id),
         );
-        return;
+        return null;
       }
       const updated = await rpc.memory.update({
         documentId: doc.id,
@@ -216,11 +238,13 @@ function SpaceSharedNotesPageContent({
       await writeSaved(queryClient, list.queryKey, (current) =>
         (current ?? []).map((entry) => (entry.id === updated.id ? updated : entry)),
       );
-      setLoadedRevision(updated.revision);
+      return updated;
     },
     stale: ({ kind }) => (kind === "download" ? [] : [list.queryKey]),
-    onSaved: (_saved, { kind }) => {
-      if (kind === "save") {
+    onSaved: (saved, { kind }) => {
+      if (kind === "save" && saved && editedDocId === saved.id) {
+        setLoadedRevision(saved.revision);
+        setLoadedContent(saved.content);
         setConflicted(false);
       } else if (kind === "remove") {
         setSelectedId(null);
@@ -251,6 +275,7 @@ function SpaceSharedNotesPageContent({
   const error = actionError ?? (listQuery.isError ? t`Could not load` : null);
 
   function handleBack() {
+    if (busy) return;
     if (docs.length > 1 && activeDoc) {
       setSelectedId(null);
       setEditedDocId(null);
@@ -340,11 +365,13 @@ function SpaceSharedNotesPageContent({
           })}
         </div>
       ) : !activeDoc ? (
-        <SettingsCard>
-          <p className="text-body-sm text-muted-foreground">
-            <Trans>Nothing remembered yet</Trans>
-          </p>
-        </SettingsCard>
+        error ? null : (
+          <SettingsCard>
+            <p className="text-body-sm text-muted-foreground">
+              <Trans>Nothing remembered yet</Trans>
+            </p>
+          </SettingsCard>
+        )
       ) : (
         <div>
           <Textarea
