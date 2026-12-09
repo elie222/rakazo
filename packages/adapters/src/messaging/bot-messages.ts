@@ -368,7 +368,7 @@ export async function messageBot(
             spaceId: run.spaceId,
             archivedAt: null,
           },
-          select: { id: true, conversationMode: true },
+          select: { id: true, conversationMode: true, replyMode: true },
         });
         if (!stillAddressable)
           return { ok: false as const, error: `${target.name} is no longer available` };
@@ -420,6 +420,7 @@ export async function messageBot(
           intent,
           inReplyTo,
           alwaysShown: openRequest === "unknown",
+          allowSilentRequestReply: stillAddressable.replyMode === "messages",
         });
         const inbound = await createThreadMessageInTransaction(tx, {
           threadId: targetThreadId,

@@ -670,12 +670,13 @@ describe("quiet teammate updates", () => {
   });
 
   it.each(["result", "status", "fyi"] as const)(
-    "ends a %s answering the bot's own request silently on exact NO_RESPONSE without marking unread or notifying",
+    "ends a %s answering a messages-mode bot's own request silently on exact NO_RESPONSE without marking unread or notifying",
     async (intent) => {
       vi.mocked(notifyRun).mockClear();
       const result = await runTurn("", true, [], [], intent, {
         trigger: "bot_message",
         ownThread: true,
+        replyMode: "messages",
         repliesToRequest: true,
         runtimeEvents: [
           ...[..."NO_RESPONSE"].map((text): AgentRuntimeEvent => ({ type: "text", text })),
@@ -691,10 +692,24 @@ describe("quiet teammate updates", () => {
     },
   );
 
+  it("keeps the visible fallback on NO_RESPONSE when a chat-mode bot receives a result for its own request", async () => {
+    const { finalizeRun } = await runTurn("NO_RESPONSE", true, [], [], "result", {
+      trigger: "bot_message",
+      ownThread: true,
+      replyMode: "chat",
+      repliesToRequest: true,
+    });
+    expect(savedBlocks(finalizeRun)).toEqual([
+      { kind: "text", text: "Update from Caller: Look again" },
+    ]);
+    expect(finalizeRun.mock.calls[0]![0].markUnread).toBe(true);
+  });
+
   it("keeps the visible fallback when a result for the bot's own request finishes empty instead of NO_RESPONSE", async () => {
     const { finalizeRun } = await runTurn("", true, [], [], "result", {
       trigger: "bot_message",
       ownThread: true,
+      replyMode: "messages",
       repliesToRequest: true,
     });
     expect(savedBlocks(finalizeRun)).toEqual([
@@ -707,6 +722,7 @@ describe("quiet teammate updates", () => {
     const { finalizeRun } = await runTurn("NO_RESPONSE", true, "I will check.", [], "result", {
       trigger: "bot_message",
       ownThread: true,
+      replyMode: "messages",
       repliesToRequest: true,
     });
     const blocks = savedBlocks(finalizeRun);
@@ -719,6 +735,7 @@ describe("quiet teammate updates", () => {
     const { finalizeRun } = await runTurn("NO_RESPONSE", true, [], [], "result", {
       trigger: "bot_message",
       ownThread: true,
+      replyMode: "messages",
       repliesToRequest: true,
       priorBotMessage: true,
     });
@@ -732,6 +749,7 @@ describe("quiet teammate updates", () => {
     const { finalizeRun } = await runTurn("NO_RESPONSE", true, [], [], "question", {
       trigger: "bot_message",
       ownThread: true,
+      replyMode: "messages",
       repliesToRequest: true,
     });
     expect(savedBlocks(finalizeRun)).toEqual([{ kind: "text", text: "Nothing new to add." }]);
@@ -742,6 +760,7 @@ describe("quiet teammate updates", () => {
     const { finalizeRun } = await runTurn("NO_RESPONSE", true, [], [], "result", {
       trigger: "bot_message",
       ownThread: true,
+      replyMode: "messages",
       repliesToRequest: true,
       confirmedRequestReply: false,
     });

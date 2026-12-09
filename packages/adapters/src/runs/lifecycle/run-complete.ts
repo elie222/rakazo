@@ -382,8 +382,11 @@ async function finalReply(ctx: RunContext) {
   // A member a group message named nobody for may end silently with the sentinel, a placeholder
   // such as a lone dot, or nothing at all, as long as it did no work: tool steps or a posted
   // message are still shown.
-  // A peer result, status, or FYI that answers this bot's own request may also end silently on
-  // an exact NO_RESPONSE when the run did no tool work and has not interacted with the user.
+  // A bot whose owner opted it into messages mode (`bot.replyMode === "messages"`, distinct from
+  // the per-run `ctx.replyMode`) may end a confirmed peer result, status, or FYI that answers its
+  // own request silently on an exact NO_RESPONSE when the run did no tool work and has not
+  // interacted with the user. Default chat-mode bots never suppress confirmed request replies, so
+  // peer content cannot steer a normal bot into hiding an answer the owner asked for.
   const groupSilentEnd =
     ctx.groupReplyOptional &&
     !ctx.allowSilentEmptyRun &&
@@ -397,6 +400,7 @@ async function finalReply(ctx: RunContext) {
   const peer = ctx.source.peerMessage;
   const peerSilentEnd =
     run.trigger === "bot_message" &&
+    ctx.bot.replyMode === "messages" &&
     !ctx.allowSilentEmptyRun &&
     !ctx.groupReplyOptional &&
     peer?.confirmedRequestReply === true &&

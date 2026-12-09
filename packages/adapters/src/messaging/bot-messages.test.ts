@@ -41,6 +41,8 @@ function deps(
     sourceMember?: string;
     /** Whether the target is private now, when the delivery commits. */
     targetPrivateAtCommit?: boolean;
+    /** Target bot's owner-configured reply mode when the delivery commits. */
+    targetReplyMode?: "chat" | "messages";
   } = {},
 ) {
   const enqueue = vi.fn().mockResolvedValue(undefined);
@@ -81,6 +83,7 @@ function deps(
           : {
               id: "bot-target",
               conversationMode: options.targetPrivateAtCommit ? "private" : "shared",
+              replyMode: options.targetReplyMode ?? "chat",
             },
       ),
     },
@@ -573,6 +576,15 @@ describe("messaging another bot", () => {
       intent: "result",
     });
     expect(prompt(answered)).toContain("Relay it to the user now");
+    expect(prompt(answered)).not.toContain("NO_RESPONSE");
+    const quietOptIn = deps({ hopBlocks: [source], targetReplyMode: "messages" });
+    await messageBot(quietOptIn.deps, { ...run, sourceMessageId: "message-source" }, sender, {
+      bot_id: "bot-target",
+      message: "finished",
+      intent: "result",
+    });
+    expect(prompt(quietOptIn)).toContain("Relay it to the user now");
+    expect(prompt(quietOptIn)).toContain("reply exactly NO_RESPONSE with no tool calls");
     const unasked = deps();
     await messageBot(unasked.deps, run, sender, {
       bot_id: "bot-target",
