@@ -1963,6 +1963,28 @@ describe("Pi runtime ordered model fallback", () => {
     });
   });
 
+  it("skips a text-only backup when the run still requires image input", async () => {
+    providerState.models.set(`${primary.provider}/${primary.id}`, {
+      ...primary,
+      contextWindow: 2_048,
+    });
+    providerState.models.set(`${backupA.provider}/${backupA.id}`, { ...backupA, input: ["text"] });
+    const input = request([
+      { provider: backupA.provider, id: backupA.id, apiKey: "fake-text-key" },
+      { provider: backupB.provider, id: backupB.id, apiKey: "fake-vision-key" },
+    ]);
+    input.currentRunRequiresImageInput = true;
+    input.prompt = "Keep this current request intact. ".repeat(500);
+    providerState.stream.mockImplementation((target) =>
+      stream(target, message(target, [{ type: "text", text: "Ready" }], "stop")),
+    );
+
+    await expect(run(input)).resolves.toContainEqual(
+      expect.objectContaining({ type: "done", text: "Ready" }),
+    );
+    expect(providerState.stream.mock.calls.map(([target]) => target.id)).toEqual([backupB.id]);
+  });
+
   it("reports only the active backup's overflow after it completes a tool step", async () => {
     const name = "mcp__fixture__read";
     const input = request([{ provider: backupA.provider, id: backupA.id, apiKey: "fake-key" }]);
@@ -2933,46 +2955,52 @@ describe("Pi runtime account request ceilings", () => {
     },
   );
 
-  it("rebuilds a rejected Groq context once without changing saved/requested settings", async () => {
-    const targetModel = model("groq", "fixture-limited", 32_768);
-    providerState.models.set(
-      `${targetModel.provider}/${targetModel.id}`,
-      targetModel as unknown as Record<string, unknown>,
-    );
-    const input = {
-      ...request(),
-      model: { provider: targetModel.provider, id: targetModel.id, apiKey: "fixture-key" },
-      history: [{ role: "user" as const, content: "Synthetic older context. ".repeat(2000) }],
-    };
-    const windows: number[] = [];
-    const caps: number[] = [];
-    providerState.stream.mockImplementation((target, _context, options) => {
-      windows.push(target.contextWindow);
-      caps.push(options.maxTokens);
-      if (windows.length > 1) {
-        expect(estimateModelContextTokens(_context)).toBeLessThan(
-          target.contextWindow - options.maxTokens,
-        );
-      }
-      return stream(
-        target,
-        windows.length === 1
-          ? message(
-              target,
-              [],
-              "error",
-              '413: {"code":"rate_limit_exceeded","type":"tokens","message":"Request too large on tokens per minute (TPM): Limit 6000, Requested 7000, please reduce your message size."}',
-            )
-          : message(target, [{ type: "text", text: "Ready" }], "stop"),
+  it.each(["prefix", "body"] as const)(
+    "rebuilds a rejected Groq context once without changing settings (status in %s)",
+    async (statusLocation) => {
+      const targetModel = model("groq", "fixture-limited", 32_768);
+      providerState.models.set(
+        `${targetModel.provider}/${targetModel.id}`,
+        targetModel as unknown as Record<string, unknown>,
       );
-    });
-    const events = await run(input);
-    expect(windows).toEqual([32768, 5100]);
-    expect(caps).toEqual([4096, 1275]);
-    expect(input.model).not.toHaveProperty("contextWindow");
-    expect(input.executeTool).not.toHaveBeenCalled();
-    expect(events).toContainEqual(expect.objectContaining({ type: "done", text: "Ready" }));
-  });
+      const input = {
+        ...request(),
+        model: { provider: targetModel.provider, id: targetModel.id, apiKey: "fixture-key" },
+        history: [{ role: "user" as const, content: "Synthetic older context. ".repeat(2000) }],
+      };
+      const body = JSON.stringify({
+        ...(statusLocation === "body" ? { status: 413 } : {}),
+        code: "rate_limit_exceeded",
+        type: "tokens",
+        message:
+          "Request too large on tokens per minute (TPM): Limit 6000, Requested 7000, please reduce your message size.",
+      });
+      const rejection = statusLocation === "prefix" ? `Groq API error (413): ${body}` : body;
+      const windows: number[] = [];
+      const caps: number[] = [];
+      providerState.stream.mockImplementation((target, _context, options) => {
+        windows.push(target.contextWindow);
+        caps.push(options.maxTokens);
+        if (windows.length > 1) {
+          expect(estimateModelContextTokens(_context)).toBeLessThan(
+            target.contextWindow - options.maxTokens,
+          );
+        }
+        return stream(
+          target,
+          windows.length === 1
+            ? message(target, [], "error", rejection)
+            : message(target, [{ type: "text", text: "Ready" }], "stop"),
+        );
+      });
+      const events = await run(input);
+      expect(windows).toEqual([32768, 5100]);
+      expect(caps).toEqual([4096, 1275]);
+      expect(input.model).not.toHaveProperty("contextWindow");
+      expect(input.executeTool).not.toHaveBeenCalled();
+      expect(events).toContainEqual(expect.objectContaining({ type: "done", text: "Ready" }));
+    },
+  );
 
   const llamaCppOverflow = (contextSize: number) =>
     `400: ${JSON.stringify({ code: 400, message: `request (19563 tokens) exceeds the available context size (${contextSize} tokens), try increasing it`, type: "exceed_context_size_error", n_prompt_tokens: 19563, n_ctx: contextSize })}`;

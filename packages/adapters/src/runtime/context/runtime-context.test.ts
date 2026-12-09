@@ -774,14 +774,14 @@ describe("runtime context policy", () => {
         isError: false,
         content: [
           { type: "image", mimeType: "image/png", data: "Zml4dHVyZQ==" },
-          { type: "text", text: "Unread tool evidence. ".repeat(250) },
+          { type: "text", text: "Unread tool evidence. ".repeat(420) },
         ],
         timestamp: 102,
       } as Message;
       const policy = createRuntimeContextPolicy(
         { ...request, contextStrategy: "snapshots" },
         undefined,
-        { imageTokens: 5_200 },
+        { imageTokens: 3_900 },
       );
       const selectedModel = { ...model, contextWindow: 8_192, maxTokens: 1_024 };
       const before = policy.prepareContext(context, selectedModel);
@@ -791,7 +791,7 @@ describe("runtime context policy", () => {
         ? createRuntimeContextPolicy(
             { ...request, contextStrategy: "snapshots", turnCheckpoint: "fixture" },
             undefined,
-            { imageTokens: 5_200 },
+            { imageTokens: 3_900 },
           )
         : policy;
       const after = activePolicy.prepareContext(

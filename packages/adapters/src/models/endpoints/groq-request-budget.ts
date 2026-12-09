@@ -1,15 +1,11 @@
 /** Groq's 413 token-rate contract describes a per-request ceiling for this account. */
 export function groqRequestContextWindow(
   provider: string,
+  status: number | undefined,
   errorMessage: string | undefined,
   currentWindow: number,
 ): number | undefined {
-  if (
-    provider !== "groq" ||
-    !errorMessage ||
-    errorMessage.length > 16_384 ||
-    !/^413\b/.test(errorMessage)
-  )
+  if (provider !== "groq" || status !== 413 || !errorMessage || errorMessage.length > 16_384)
     return;
   try {
     const start = errorMessage.indexOf("{");

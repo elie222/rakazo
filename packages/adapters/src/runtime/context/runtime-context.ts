@@ -816,6 +816,10 @@ export function createRuntimeContextPolicy(
       throw error;
     }
   }
+  function unreadResults(messages: Message[]): Message[] {
+    const latestReply = messages.findLastIndex((message) => message.role === "assistant");
+    return messages.slice(latestReply + 1).filter((message) => message.role === "toolResult");
+  }
   function firstChange(before: Message[], after: Message[]): number {
     const length = Math.min(before.length, after.length);
     for (let index = 0; index < length; index++) {
@@ -855,9 +859,16 @@ export function createRuntimeContextPolicy(
         const fresh = measure(ctx, built.context.messages);
         // Each limit is enforced on its own: a rebuild that fixes the image count is still
         // taken when the text stays too large for the window, and the other way round.
-        if (overTokens(kept) && !overTokens(fresh))
-          built = rebuildWithHeadroom(ctx, model) ?? built;
-        else if (!(overImages(kept) && !overImages(fresh)))
+        if (overTokens(kept) && !overTokens(fresh)) {
+          const smaller = rebuildWithHeadroom(ctx, model);
+          if (smaller) {
+            const before = unreadResults(built.context.messages);
+            const after = unreadResults(smaller.context.messages);
+            // Extra room for the next step must not shorten evidence the model has yet to read.
+            if (before.length === after.length && firstChange(before, after) === before.length)
+              built = smaller;
+          }
+        } else if (!(overImages(kept) && !overImages(fresh)))
           append =
             overTokens(kept) ||
             overImages(kept) ||

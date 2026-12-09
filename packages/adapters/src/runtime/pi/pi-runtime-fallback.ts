@@ -1,7 +1,6 @@
 import type {
   AssistantMessage,
   AssistantMessageEvent,
-  Context,
   ModelsSimpleStreamOptions,
   ModelThinkingLevel,
   ThinkingLevelMap,
@@ -9,7 +8,7 @@ import type {
 } from "@earendil-works/pi-ai";
 import { getSupportedThinkingLevels } from "@earendil-works/pi-ai";
 import { AssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream";
-import type { AgentRunRequest, ConnectorTool } from "@rakazo/adapter-kit";
+import type { AgentRunRequest } from "@rakazo/adapter-kit";
 import {
   isModelCredentialRejected,
   isRetryableProviderUnavailable,
@@ -33,7 +32,7 @@ import type { PacerSlot } from "../../models/endpoints/token-pacer.js";
 import { pacerTokensPerMinute, sharedTokenPacer } from "../../models/endpoints/token-pacer.js";
 import { estimateModelContextTokens } from "../../models/model-context.js";
 import { IMAGE_RETURNING_COMPUTER_TOOLS } from "../../models/model-vision.js";
-import { ModelImageLimitError } from "../context/context-pruning.js";
+import { imagePartCount, ModelImageLimitError } from "../context/context-pruning.js";
 import { ContextBudgetError } from "../context/context-selection.js";
 import { reportedContextWindow } from "../context/reported-context-window.js";
 import {
@@ -95,6 +94,7 @@ export interface FallbackStreamState {
    * an empty reply itself, so it passes through. Absent where nothing repeats one (subagents).
    */
   retriesEmptyReply?(): boolean;
+  requiresImageInput(): boolean;
   onSwitch(target: RuntimeModelTarget): Promise<void>;
   onContextLimit(contextWindow: number): void;
   /**
@@ -244,13 +244,6 @@ function lengthRecovery(
   return lower ? { thinkingLevel: lower } : undefined;
 }
 
-function contextImageCount(context: Context): number {
-  return context.messages.reduce((total, message) => {
-    if (!("content" in message) || !Array.isArray(message.content)) return total;
-    return total + message.content.filter((part) => part.type === "image").length;
-  }, 0);
-}
-
 /**
  * Same rule as the primary model (modelAcceptsImageInput): the catalog's input
  * modalities decide for native providers, and the connection's acceptsImages flag
@@ -268,11 +261,10 @@ function fallbackIncompatibility(
   candidate: RuntimeModelTarget,
   context: TranscriptContext,
   options: ModelsSimpleStreamOptions | undefined,
-  tools: readonly ConnectorTool[],
-  prepareForTarget: FallbackStreamState["prepareForTarget"],
+  state: FallbackStreamState,
 ): string | undefined {
   try {
-    const prepared = prepareForTarget(candidate, context);
+    const prepared = state.prepareForTarget(candidate, context);
     context = prepared.context;
     // Bounded policies already fit the turn with the output reserve. The diagnostic
     // strategy sends the whole transcript, so it still needs a size check here.
@@ -298,9 +290,14 @@ function fallbackIncompatibility(
       return "Conversation exceeds the backup model's context limit.";
     throw error;
   }
-  const imageCount = contextImageCount(context);
+  const imageCount = context.messages.reduce(
+    (total, message) => total + imagePartCount(message),
+    0,
+  );
   if (
-    (imageCount > 0 || tools.some((tool) => IMAGE_RETURNING_COMPUTER_TOOLS.has(tool.name))) &&
+    (state.requiresImageInput() ||
+      imageCount > 0 ||
+      state.request.tools.some((tool) => IMAGE_RETURNING_COMPUTER_TOOLS.has(tool.name))) &&
     !fallbackSeesImages(candidate)
   ) {
     return "The backup model cannot use the images required by this request.";
@@ -437,8 +434,7 @@ export function fallbackAwareModelStream(
           candidate,
           requestContext(true),
           options,
-          state.request.tools,
-          state.prepareForTarget,
+          state,
         );
         if (incompatibility) {
           skip(incompatibility);
@@ -606,8 +602,8 @@ export function fallbackAwareModelStream(
             recordFailure(target, event.error.errorMessage ?? "Model request failed.");
             let terminalEvent = event;
             let requestLimitTooSmall = false;
-            const requestTooLarge =
-              normalizeRunError(event.error.errorMessage ?? "").status === 413;
+            const { status } = normalizeRunError(event.error.errorMessage ?? "");
+            const requestTooLarge = status === 413;
             // A failed call runs none of its tool calls, so only text counts as shown.
             const hasTerminalVisibleOutput = isShownText(assistantText(event.error), blankIsEmpty);
             if (
@@ -642,6 +638,7 @@ export function fallbackAwareModelStream(
               }
               const requestWindow = groqRequestContextWindow(
                 target.config.provider,
+                status,
                 event.error.errorMessage,
                 target.model.contextWindow,
               );
