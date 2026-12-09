@@ -338,6 +338,7 @@ export async function loadRunRecords(
     run.trigger === "routine" &&
     run.routineId &&
     run.routine?.rememberItems &&
+    !run.routineItemsDisabled &&
     !run.routine.computerPromptHash &&
     !ownerComputerRoutine &&
     !nonOwnerChatRun &&

@@ -39,7 +39,13 @@ describe("page routine action scope", () => {
     await expect(run()).resolves.toMatchObject({ botId: "bot-1", threadId: "bot-thread" });
     expect(page).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { id: "page-1", spaceId: actor.spaceId, userId: actor.userId, groupId: null },
+        where: {
+          id: "page-1",
+          spaceId: actor.spaceId,
+          userId: actor.userId,
+          groupId: null,
+          visibility: "private",
+        },
       }),
     );
     expect(thread).toHaveBeenCalledWith(

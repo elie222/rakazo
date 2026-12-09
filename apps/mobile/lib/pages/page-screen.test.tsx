@@ -35,6 +35,7 @@ const host = vi.hoisted(() => ({
     version: 1,
     botId: "bot-1" as string | null,
     groupId: null as string | null,
+    visibility: "private",
     abilities: ["ask"],
   },
 }));

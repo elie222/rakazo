@@ -301,7 +301,7 @@ it("does not forward queued routine requests from an older Page revision", async
   const root = createRoot(container);
   const onRun = vi.fn();
   function Page({ version }: { version: number }) {
-    const drawing = usePageDrawing("<p>Example</p>");
+    const drawing = usePageDrawing("<p>Example</p>", true, version);
     return (
       <PageDrawing
         drawing={drawing}
@@ -312,9 +312,20 @@ it("does not forward queued routine requests from an older Page revision", async
     );
   }
   await act(async () => root.render(<Page version={1} />));
-  const old = container.querySelector("iframe")!.contentWindow;
+  const oldFrame = container.querySelector("iframe")!;
+  const old = oldFrame.contentWindow;
+  await act(async () => {
+    window.dispatchEvent(
+      new MessageEvent("message", {
+        data: { type: "rakazo-page:height", height: 500 },
+        source: old,
+      }),
+    );
+  });
+  expect(container.querySelector('[data-testid="page-loading"]')).toBeNull();
   await act(async () => root.render(<Page version={2} />));
   const frame = container.querySelector("iframe")!;
+  expect(container.querySelector('[data-testid="page-loading"]')).not.toBeNull();
   expect(frame.contentWindow).not.toBe(old);
   frame.focus();
   const data = { type: "rakazo-page:run-routine", id: "routine-1", gesture: "k:1" };

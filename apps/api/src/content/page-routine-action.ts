@@ -15,7 +15,13 @@ export async function pageRoutineTarget(
   input: PageRoutineAction,
 ) {
   const page = await prisma.page.findFirst({
-    where: { id: input.pageId, spaceId: actor.spaceId, userId: actor.userId, groupId: null },
+    where: {
+      id: input.pageId,
+      spaceId: actor.spaceId,
+      userId: actor.userId,
+      groupId: null,
+      visibility: "private",
+    },
     select: { botId: true, memberUserId: true, currentVersion: true },
   });
   if (!page?.botId) throw new IsolationError();
@@ -106,8 +112,8 @@ export async function lockPageRoutineAction(
   `;
   if (!thread) throw new IsolationError();
   const [bot] = await tx.$queryRaw<{ id: string }[]>`
-    SELECT id FROM bots WHERE id = ${botId} AND "spaceId" = ${actor.spaceId}
-    FOR KEY SHARE SKIP LOCKED
+    SELECT id FROM bots WHERE id = ${botId} AND "spaceId" = ${actor.spaceId} AND "archivedAt" IS NULL
+    FOR SHARE SKIP LOCKED
   `;
   if (!bot) throw new TransactionConflictError("The bot is changing. Try again.");
 
@@ -117,7 +123,7 @@ export async function lockPageRoutineAction(
     JOIN routines r ON r."botId" = p."botId" AND r."spaceId" = p."spaceId"
     JOIN threads t ON t.id = ${threadId} AND t."spaceId" = p."spaceId" AND COALESCE(t."memberBotId", t."botId") = p."botId"
     WHERE p.id = ${input.pageId} AND p."spaceId" = ${actor.spaceId}
-      AND p."userId" = ${actor.userId} AND p."groupId" IS NULL
+      AND p."userId" = ${actor.userId} AND p."groupId" IS NULL AND p.visibility = 'private'
       AND p."botId" = ${botId} AND p."currentVersion" = ${input.version}
       AND r.id = ${input.routineId} AND r."userId" = ${actor.userId}
       AND (r."memberUserId" IS NULL OR r."memberUserId" = p."memberUserId")

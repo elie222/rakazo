@@ -214,14 +214,7 @@ export function routinesRoutes(ctx: RouterContext) {
               target,
             );
           }
-          return createRoutineTestRun(
-            tx,
-            actor,
-            target,
-            prompt,
-            nonce,
-            !!pageAction && !target.routine.inChat,
-          );
+          return createRoutineTestRun(tx, actor, target, prompt, nonce, !!pageAction);
         }),
       );
     } catch (error) {

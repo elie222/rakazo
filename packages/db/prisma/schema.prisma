@@ -1711,6 +1711,7 @@ model Run {
   sourceMessage        Message?          @relation("RunSourceMessage", fields: [sourceMessageId], references: [id], onDelete: SetNull)
   // A Page run may not gain full history if its routine is edited while queued.
   routineRecentHistoryOnly Boolean @default(false)
+  routineItemsDisabled Boolean @default(false)
   routineId            String?
   routine              Routine?          @relation(fields: [routineId], references: [id], onDelete: SetNull)
   retryOfRunId         String?           @unique

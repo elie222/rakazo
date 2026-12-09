@@ -96,7 +96,7 @@ export default function PageScreen() {
           {
             reply: pageChat(page) !== null,
             ask: pageAsks(page),
-            runRoutine: !!page.botId && !page.groupId,
+            runRoutine: pageOffersRoutine(page),
             live: true,
             state: page.readerState,
           },
@@ -161,7 +161,7 @@ export default function PageScreen() {
       }
       if (!allowed) return;
       const routineId = pageRoutineActionRequest(message);
-      if (routineId && page?.id === pageId && page.botId && !page.groupId) {
+      if (routineId && page?.id === pageId && pageOffersRoutine(page)) {
         tappedAt.current = null;
         const signal = asking.current?.signal;
         if (signal) void offerRoutine({ pageId, version: page.version, routineId }, signal);
@@ -282,6 +282,10 @@ export default function PageScreen() {
       </View>
     </View>
   );
+}
+
+function pageOffersRoutine(page: PageDetail): boolean {
+  return !!page.botId && !page.groupId && page.visibility === "private";
 }
 
 /** A page that uses askBot and has a chat to ask in; an older server may not say what it uses. */

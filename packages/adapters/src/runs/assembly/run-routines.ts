@@ -509,6 +509,11 @@ export async function retryRoutineRun(deps: ExecutorDeps, runId: string) {
           OR: [
             { botId: failed.botId },
             {
+              memberBotId: failed.botId,
+              memberUserId: failed.userId,
+              memberBot: { conversationMode: "private" },
+            },
+            {
               group: {
                 archivedAt: null,
                 members: { some: { botId: failed.botId } },
@@ -541,6 +546,7 @@ export async function retryRoutineRun(deps: ExecutorDeps, runId: string) {
           routineId: failed.routineId,
           retryOfRunId: failed.id,
           routineRecentHistoryOnly: failed.routineRecentHistoryOnly,
+          routineItemsDisabled: failed.routineItemsDisabled,
           ...(failed.modelPinned
             ? {
                 modelProvider: failed.modelProvider,

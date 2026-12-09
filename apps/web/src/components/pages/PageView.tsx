@@ -67,7 +67,7 @@ export function PageView({
 }) {
   const { t } = useLingui();
   const closeButton = useRef<HTMLButtonElement>(null);
-  const drawing = usePageDrawing(document, notice === null);
+  const drawing = usePageDrawing(document, notice === null, routineVersion);
   // In the macOS app the window controls sit in the top-left corner over a full-window page, so
   // its top row starts below them, as the main window's rows do.
   const macChrome = !compact && windowChromeKind(desktopBridge()) === "darwin";
