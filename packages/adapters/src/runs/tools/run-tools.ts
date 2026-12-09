@@ -124,7 +124,9 @@ const TOOL_HANDLERS = new Map<string, ToolHandler>([
       if (!input.success) return call.finish({ error: READ_USAGE_ARGS_ERROR });
       const refused = readUsageRefusal(
         ctx.source,
-        Boolean(ctx.thread.groupId),
+        !ctx.thread.groupId &&
+          (ctx.thread.memberUserId === ctx.run.userId ||
+            (ctx.thread.memberUserId == null && ctx.bot.userId === ctx.run.userId)),
         await ctx.trust.receivedOutsideMessage(),
       );
       if (refused) return call.finish({ error: refused });

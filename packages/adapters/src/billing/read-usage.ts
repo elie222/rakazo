@@ -24,20 +24,16 @@ const byCost = (a: Costed, b: Costed) =>
         : b.costUsd - a.costUsd;
 
 /**
- * Why this run may not read the owner's spend: only a run the owner started, outside any channel
- * or group other people read, with no outside message taken in since, may.
+ * Why this run may not read the member's spend: only a run they started, in a chat that is theirs
+ * (their private chat, or their own bot's chat outside any group or channel), with no outside
+ * message taken in since, may.
  */
 export function readUsageRefusal(
   source: Pick<RunSource, "ownerStartedRun" | "messagingChannelRun">,
-  groupThread: boolean,
+  ownChat: boolean,
   receivedOutsideMessage: boolean,
 ) {
-  if (
-    !source.ownerStartedRun ||
-    source.messagingChannelRun ||
-    groupThread ||
-    receivedOutsideMessage
-  ) {
+  if (!source.ownerStartedRun || source.messagingChannelRun || !ownChat || receivedOutsideMessage) {
     return READ_USAGE_OUTSIDE_ERROR;
   }
 }
