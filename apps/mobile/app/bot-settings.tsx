@@ -412,7 +412,12 @@ function BotSettings() {
       }
     },
     onSaved: () => router.back(),
-    onFailed: (failure) => setError(errorText(failure, t`Could not save bot`)),
+    onFailed: (failure) => {
+      const message = errorText(failure, t`Could not save bot`);
+      setError(message);
+      // Save sits in the header, so the form's message may be scrolled out of view.
+      Alert.alert(message);
+    },
     closesScreen: true,
   });
   const pending = saving.pending || restoring.pending;

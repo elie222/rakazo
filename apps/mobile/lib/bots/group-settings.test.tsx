@@ -169,7 +169,7 @@ it("shows a failed save and offers Save again", async () => {
   await act(async () => headerButton("Save")!.click());
   await act(async () => write.reject(new Error("Name taken")));
   expect(container.textContent).toContain("Name taken");
-  expect(announce).toHaveBeenCalledExactlyOnceWith("Name taken");
+  expect(alert).toHaveBeenCalledExactlyOnceWith("Name taken");
   expect(headerButton("Save")!.disabled).toBe(false);
   expect(router.back).not.toHaveBeenCalled();
 });
@@ -223,19 +223,19 @@ it("says when the group is gone", async () => {
   expect(container.textContent).toContain("Group not found");
 });
 
-it("announces each failed save, and a repeat of the same failure again", async () => {
+it("alerts each failed save, and a repeat of the same failure again", async () => {
   await act(async () => root.render(<GroupSettingsScreen />));
   await rename("Crew");
   await act(async () => headerButton("Save")!.click());
-  expect(announce).not.toHaveBeenCalled();
+  expect(alert).not.toHaveBeenCalled();
   await act(async () => write.reject(new Error("Name taken")));
-  expect(announce).toHaveBeenCalledExactlyOnceWith("Name taken");
+  expect(alert).toHaveBeenCalledExactlyOnceWith("Name taken");
 
   write = deferred();
   await act(async () => headerButton("Save")!.click());
   await act(async () => write.reject(new Error("Name taken")));
-  expect(announce).toHaveBeenCalledTimes(2);
-  expect(announce).toHaveBeenLastCalledWith("Name taken");
+  expect(alert).toHaveBeenCalledTimes(2);
+  expect(alert).toHaveBeenLastCalledWith("Name taken");
 });
 
 it("announces a failed load once, when it appears", async () => {

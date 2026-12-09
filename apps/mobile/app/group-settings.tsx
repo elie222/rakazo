@@ -3,7 +3,7 @@ import { GROUP_MEMBER_MAX, GROUP_MEMBER_MIN, GROUP_NAME_MAX_LENGTH } from "@raka
 import { useQuery } from "@tanstack/react-query";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useContext, useEffect, useRef, useState } from "react";
-import { ScrollView, Text, TextInput } from "react-native";
+import { Alert, ScrollView, Text, TextInput } from "react-native";
 import { BotMemberPicker } from "../components/bots/bot-member-picker";
 import { glassHeaderOptions } from "../components/native/glass-title";
 import { NativeActionButton } from "../components/native/native-action-button";
@@ -129,7 +129,8 @@ export default function GroupSettingsScreen() {
     },
     onSaved: () => router.back(),
     // Each failed save is read out, so a repeat of the same failure is heard again.
-    onFailed: (failure) => announceToScreenReader(errorText(failure, t`Could not save group`)),
+    // Save sits in the header, so the form's message may be scrolled out of view.
+    onFailed: (failure) => Alert.alert(errorText(failure, t`Could not save group`)),
     closesScreen: true,
   });
   const pending = saving.pending;

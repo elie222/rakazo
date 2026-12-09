@@ -33,6 +33,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AccessibilityInfo,
   ActivityIndicator,
+  Alert,
   Keyboard,
   Linking,
   ScrollView,
@@ -470,9 +471,10 @@ export default function ModelConnection() {
         });
       }
     } catch (err) {
-      publishFeedback("connection", {
-        error: connectionErrorText(err, t`Could not connect this provider`),
-      });
+      const message = connectionErrorText(err, t`Could not connect this provider`);
+      // The compatible form saves from the header, out of sight of its message.
+      if (isOpenAiCompatible) Alert.alert(message);
+      publishFeedback("connection", { error: message });
     } finally {
       setPending(null);
     }
