@@ -13,7 +13,7 @@ import { queryClient } from "../query/query";
 type AlertButton = { text: string; style?: string; onPress?: () => void };
 
 const mocks = vi.hoisted(() => ({
-  params: {} as { id?: string; botId?: string },
+  params: {} as { id?: string; botId?: string; scope?: string; readOnly?: string },
   options: {} as { title?: string; headerRight?: () => ReactNode },
   back: vi.fn(),
   rpc: vi.fn(),
@@ -317,6 +317,31 @@ it("opens a shared note from the space's notes and never offers to delete MEMORY
   expect(mocks.rpc).toHaveBeenCalledWith("memory/list", { scope: "user" }, expect.anything());
   expect(mocks.options.title).toBe("MEMORY.md");
   expect(editor()).not.toBeNull();
+  expect(button("Delete")).toBeUndefined();
+});
+
+it("loads member-scoped notes when opened with scope member and locks read-only bot notes", async () => {
+  mocks.params = { id: "member-1", botId: "bot-1", scope: "member" };
+  mocks.rpc.mockResolvedValue([
+    { ...note, id: "member-1", scope: "member", botId: "bot-1", path: "mine.md" },
+  ]);
+  await render();
+  expect(mocks.rpc).toHaveBeenCalledWith(
+    "memory/list",
+    { botId: "bot-1", scope: "member" },
+    expect.anything(),
+  );
+  expect(editor()?.readOnly).toBe(false);
+  expect(mocks.options.headerRight).toBeDefined();
+
+  await act(async () => root.unmount());
+  root = createRoot(container);
+  mocks.options = {};
+  mocks.params = { id: note.id, botId: "bot-1", scope: "bot", readOnly: "1" };
+  mocks.rpc.mockResolvedValue([note]);
+  await render();
+  expect(editor()?.readOnly).toBe(true);
+  expect(mocks.options.headerRight).toBeUndefined();
   expect(button("Delete")).toBeUndefined();
 });
 

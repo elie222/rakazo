@@ -18,6 +18,7 @@ import {
 } from "@rakazo/core";
 import {
   Button,
+  FormActions,
   Input,
   OptionSelect,
   SectionHeading,
@@ -37,15 +38,26 @@ import type { RpcClient } from "../../lib/query/rpc";
 
 export function ExternalConversationSettings({
   conversation,
-  bot,
+  bots,
+  botChoices,
   onSave,
 }: {
   conversation: ExternalConversation;
-  bot: Bot;
-  onSave: (policy: ExternalConversationPolicy, client: RpcClient) => Promise<void>;
+  /** The Space's bots, to show what the chosen one does by default. */
+  bots: Bot[];
+  /** The bots this conversation can answer as; the picker shows only when there is a choice. */
+  botChoices: Array<{ id: string; name: string }>;
+  onSave: (
+    policy: ExternalConversationPolicy,
+    botId: string | undefined,
+    client: RpcClient,
+  ) => Promise<void>;
 }) {
   const { t } = useLingui();
   const fieldId = useId();
+  // Unset until picked, so a channel moved elsewhere meanwhile is not moved back on Save.
+  const [botEdit, setBotId] = useState<string>();
+  const botId = botEdit ?? conversation.botId;
   const [mode, setMode] = useState<ListenMode>(() =>
     listenMode(conversation.teamChatAmbientEnabled),
   );
@@ -57,8 +69,10 @@ export function ExternalConversationSettings({
   // cleared and retyped; the field shows the policy again once it loses focus.
   const [hoursDrafts, setHoursDrafts] = useState<Record<string, string>>({});
   const save = useSave({
-    save: ({ policy }: { policy: ExternalConversationPolicy; json: string }, client) =>
-      onSave(policy, client),
+    save: (
+      { policy, botId }: { policy: ExternalConversationPolicy; botId?: string; json: string },
+      client,
+    ) => onSave(policy, botId, client),
     // Only the draft the save carried is confirmed; one edited meanwhile stays unsaved.
     onSaved: (_, { json }) => {
       if (latestDraftJson.current === json) toast.success(t`Saved`);
@@ -71,6 +85,7 @@ export function ExternalConversationSettings({
     teamChatAmbientEnabled: ambientValue(mode),
     teamChatRules: rules,
     automatedSenderPolicies: policies,
+    botId,
   });
   const latestDraftJson = useRef(draftJson);
   latestDraftJson.current = draftJson;
@@ -78,6 +93,10 @@ export function ExternalConversationSettings({
     () => roomAutomatedSenders(policies, conversation.automatedSenders),
     [conversation.automatedSenders, policies],
   );
+  const bot =
+    bots.find((candidate) => candidate.id === botId) ??
+    bots.find((candidate) => candidate.id === conversation.botId);
+  if (!bot) return null;
   const botName = bot.name;
   const replyChoices: Array<{ value: ListenMode; label: string }> = [
     { value: "inherit", label: t`Same as ${botName}` },
@@ -106,6 +125,22 @@ export function ExternalConversationSettings({
           {conversation.participantNames.join(", ")}
         </p>
       </div>
+
+      {botChoices.length > 1 ? (
+        <div className="mb-4 flex items-center justify-between gap-3">
+          <span id={`${fieldId}-bot`} className="text-body text-foreground">
+            <Trans>Bot</Trans>
+          </span>
+          <OptionSelect
+            size="sm"
+            aria-labelledby={`${fieldId}-bot`}
+            value={botId}
+            onValueChange={setBotId}
+            className="w-fit max-w-[165px]"
+            options={botChoices.map((choice) => ({ value: choice.id, label: choice.name }))}
+          />
+        </div>
+      ) : null}
 
       <div className="flex items-center justify-between gap-3">
         <span id={`${fieldId}-replies`} className="text-body text-foreground">
@@ -230,7 +265,7 @@ export function ExternalConversationSettings({
           </div>
         </div>
       ) : null}
-      <div className="mt-6 flex min-h-10 items-center gap-3">
+      <FormActions className="mt-6 min-h-10">
         <Button
           disabled={save.pending}
           onClick={() => {
@@ -240,13 +275,14 @@ export function ExternalConversationSettings({
                 teamChatRules: rules,
                 automatedSenderPolicies: policies,
               },
+              botId: botEdit === conversation.botId ? undefined : botEdit,
               json: draftJson,
             });
           }}
         >
           {save.pending ? <Trans>Saving...</Trans> : <Trans>Save</Trans>}
         </Button>
-      </div>
+      </FormActions>
     </div>
   );
 }

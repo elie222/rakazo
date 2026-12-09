@@ -28,9 +28,6 @@ vi.mock("../../pages/auth/Paywall", () => ({
     <div>{client?.spaceId ? `paywall ${client.spaceId}` : "paywall"}</div>
   ),
 }));
-vi.mock("@lingui/react/macro", () => ({
-  useLingui: () => ({ t: (strings: TemplateStringsArray) => strings.join("") }),
-}));
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 

@@ -42,8 +42,3 @@ export const HELPER_MODEL_DECLINED =
 export function backgroundHelperLimitNote(limit: number): string {
   return `${limit} subagents are already working. End your turn; their results will return later.`;
 }
-
-/** Opens a helper's result as the parent bot reads it in a tool result. */
-export function helperResultLabel(name: string): string {
-  return `Result from your helper "${name}" (not a message from the user):\n`;
-}

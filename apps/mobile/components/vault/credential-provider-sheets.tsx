@@ -13,10 +13,10 @@ import { bestEffort } from "@rakazo/logging/best-effort";
 import * as Clipboard from "expo-clipboard";
 import type { ReactNode } from "react";
 import { useState } from "react";
-import { Alert, Modal, Platform, ScrollView, StyleSheet, Text, View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { Alert, Modal, ScrollView, StyleSheet, Text, View } from "react-native";
 import { errorText } from "../../lib/api/user-error";
 import { mobileTokens } from "../../lib/appearance/appearance";
+import { useSheetPadding } from "../../lib/layout/side-insets";
 import { native, useResolvedAppearance, useThemedStyles } from "../../lib/native/native";
 import { accountRpcQuery, targetRpcQuery, useSave } from "../../lib/query/query";
 import type { SettingsTarget } from "../../lib/query/settings-target";
@@ -50,19 +50,10 @@ function Sheet({
   children: ReactNode;
 }) {
   const styles = useThemedStyles(createStyles);
-  const insets = useSafeAreaInsets();
+  const sheetPadding = useSheetPadding();
   return (
     <Modal visible animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
-      <View
-        accessibilityViewIsModal
-        style={[
-          styles.sheet,
-          {
-            paddingTop: Platform.OS === "ios" ? 12 : insets.top + 12,
-            paddingBottom: insets.bottom,
-          },
-        ]}
-      >
+      <View accessibilityViewIsModal style={[styles.sheet, sheetPadding]}>
         <View style={styles.header}>
           {leading}
           {trailing}

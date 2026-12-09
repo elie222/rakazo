@@ -1,7 +1,7 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { ApiKey, CreatedApiKey } from "@rakazo/contracts";
 import { API_KEY_NAME_LIMIT, isIdentityConfirmationRequired } from "@rakazo/contracts";
-import { Button, Field, FieldGroup, FieldLabel, Input, toast } from "@rakazo/ui-web";
+import { Button, Field, FieldGroup, FieldLabel, FormActions, Input, toast } from "@rakazo/ui-web";
 import { useQuery } from "@tanstack/react-query";
 import { Check, Copy, Trash2 } from "lucide-react";
 import { useId, useState } from "react";
@@ -92,14 +92,14 @@ function ApiKeysList() {
                   onChange={(event) => setNaming(event.target.value)}
                 />
               </Field>
-              <Field orientation="horizontal">
-                <Button type="submit" size="sm" disabled={create.pending || !naming.trim()}>
-                  <Trans>Create</Trans>
-                </Button>
+              <FormActions>
                 <Button type="button" variant="ghost" size="sm" onClick={() => setNaming(null)}>
                   <Trans>Cancel</Trans>
                 </Button>
-              </Field>
+                <Button type="submit" size="sm" disabled={create.pending || !naming.trim()}>
+                  <Trans>Create</Trans>
+                </Button>
+              </FormActions>
             </FieldGroup>
           </form>
         ) : null}

@@ -5,6 +5,7 @@ import { expectLinearTime } from "@rakazo/contracts/test-timing";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ChatSdkMessagingSurface } from "../../../messaging/chat-sdk-surface.js";
 import { messagingPlatformsFromEnv } from "../../../messaging/messaging-platforms.js";
+import { slackChannelNames } from "./slack-messaging.js";
 
 type SlackRequest = { method: string; params: Record<string, string> };
 
@@ -22,6 +23,7 @@ const slackResults: Record<string, () => Record<string, unknown>> = {
   "auth.test": () => ({ ok: true, user_id: "UBOT", bot_id: "BBOT" }),
   "users.info": () => ({ ok: true, user: { name: "test-user", real_name: "Test User" } }),
   "reactions.add": () => slack.reactionResult,
+  "conversations.info": () => ({ ok: true, channel: { id: "CTEST", name: "general" } }),
   "chat.postMessage": () => ({ ok: true, ts: "1700000000.000002", channel: "CTEST" }),
   "chat.getPermalink": () => ({
     ok: true,
@@ -175,6 +177,58 @@ describe("Slack receipt", () => {
     } finally {
       await surface.shutdown();
     }
+  });
+});
+
+describe("Slack channel names", () => {
+  beforeEach(() => {
+    slack.requests.length = 0;
+  });
+
+  it("names a channel message with its Slack channel", async () => {
+    const { surface, event } = await receiveChannelMention();
+    try {
+      expect(event.channelName).toBe("#general");
+      expect(
+        slack.requests.find((request) => request.method === "conversations.info")?.params,
+      ).toMatchObject({ channel: "CTEST" });
+    } finally {
+      await surface.shutdown();
+    }
+  });
+
+  it("asks Slack once per channel until the name expires, and again after a failure", async () => {
+    let clock = 0;
+    const answers: Array<() => Promise<{ name?: string; isDM?: boolean }>> = [
+      () => Promise.reject(new Error("ratelimited")),
+      async () => ({ name: "#general" }),
+      async () => ({ name: "#renamed" }),
+    ];
+    const fetchChannelInfo = vi.fn((id: string) =>
+      answers.shift()!().then((info) => ({ id, metadata: {}, ...info })),
+    );
+    const names = slackChannelNames(
+      {
+        channelIdFromThreadId: (threadId) => threadId.split(":").slice(0, 2).join(":"),
+        fetchChannelInfo,
+      },
+      () => clock,
+    );
+
+    await expect(names("slack:CTEST:1.1")).rejects.toThrow("ratelimited");
+    await expect(names("slack:CTEST:1.2")).resolves.toBe("#general");
+    await expect(names("slack:CTEST:2.1")).resolves.toBe("#general");
+    clock += 60 * 60_000;
+    await expect(names("slack:CTEST:3.1")).resolves.toBe("#renamed");
+    expect(fetchChannelInfo).toHaveBeenCalledTimes(3);
+  });
+
+  it("leaves a group DM unnamed", async () => {
+    const names = slackChannelNames({
+      channelIdFromThreadId: () => "slack:GMPIM",
+      fetchChannelInfo: async (id) => ({ id, metadata: {}, name: "#mpdm-a--b-1", isDM: true }),
+    });
+    await expect(names("slack:GMPIM:1.1")).resolves.toBeNull();
   });
 });
 

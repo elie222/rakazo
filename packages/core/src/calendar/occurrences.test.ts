@@ -1,0 +1,101 @@
+import { describe, expect, it } from "vitest";
+import { calendarOccurrences } from "./occurrences.js";
+
+const base = {
+  id: "rt-1",
+  botId: "bot-1",
+  name: "Morning brief",
+  timezone: "UTC",
+  active: true,
+  nextRunAt: null as Date | null,
+  endsAt: null as Date | null,
+};
+
+describe("calendarOccurrences", () => {
+  it("projects one-off @once routines within [from, to)", () => {
+    const from = new Date("2026-06-01T00:00:00Z");
+    const to = new Date("2026-06-08T00:00:00Z");
+
+    const inside = calendarOccurrences(
+      { ...base, crons: ["@once"], nextRunAt: new Date("2026-06-03T09:00:00Z") },
+      from,
+      to,
+    );
+    expect(inside).toHaveLength(1);
+    expect(inside[0]!.startsAt.toISOString()).toBe("2026-06-03T09:00:00.000Z");
+
+    expect(
+      calendarOccurrences(
+        { ...base, crons: ["@once"], nextRunAt: new Date("2026-06-08T00:00:00Z") },
+        from,
+        to,
+      ),
+    ).toEqual([]);
+
+    expect(
+      calendarOccurrences(
+        {
+          ...base,
+          crons: ["@once"],
+          nextRunAt: new Date("2026-06-03T09:00:00Z"),
+          endsAt: new Date("2026-06-02T00:00:00Z"),
+        },
+        from,
+        to,
+      ),
+    ).toEqual([]);
+
+    expect(calendarOccurrences({ ...base, crons: ["@once"], nextRunAt: null }, from, to)).toEqual(
+      [],
+    );
+  });
+
+  it("projects daily and weekly routines and respects endsAt", () => {
+    const from = new Date("2026-06-01T00:00:00Z");
+    const to = new Date("2026-06-08T00:00:00Z");
+
+    const daily = calendarOccurrences({ ...base, crons: ["0 9 * * *"] }, from, to);
+    expect(daily).toHaveLength(7);
+    expect(daily[0]!.startsAt.toISOString()).toBe("2026-06-01T09:00:00.000Z");
+    expect(daily[6]!.startsAt.toISOString()).toBe("2026-06-07T09:00:00.000Z");
+
+    const weekly = calendarOccurrences({ ...base, crons: ["30 14 * * 1"] }, from, to);
+    expect(weekly).toHaveLength(1);
+    expect(weekly[0]!.startsAt.toISOString()).toBe("2026-06-01T14:30:00.000Z");
+
+    const ended = calendarOccurrences(
+      { ...base, crons: ["0 9 * * *"], endsAt: new Date("2026-06-03T09:00:00Z") },
+      from,
+      to,
+    );
+    expect(ended).toHaveLength(3);
+  });
+
+  it("excludes inactive, event-triggered, and high-frequency routines", () => {
+    const from = new Date("2026-06-01T00:00:00Z");
+    const to = new Date("2026-06-08T00:00:00Z");
+
+    expect(calendarOccurrences({ ...base, active: false, crons: ["0 9 * * *"] }, from, to)).toEqual(
+      [],
+    );
+    expect(calendarOccurrences({ ...base, crons: [] }, from, to)).toEqual([]);
+    expect(calendarOccurrences({ ...base, crons: ["*/15 * * * *"] }, from, to)).toEqual([]);
+    expect(calendarOccurrences({ ...base, crons: ["0 * * * *"] }, from, to)).toEqual([]);
+    expect(calendarOccurrences({ ...base, crons: ["0 */2 * * *"] }, from, to)).toEqual([]);
+    expect(calendarOccurrences({ ...base, crons: ["0 9,17 * * *"] }, from, to)).toEqual([]);
+    expect(calendarOccurrences({ ...base, crons: ["0 9-17 * * *"] }, from, to)).toEqual([]);
+    // Combined crons that fire twice on the same day are excluded too.
+    expect(calendarOccurrences({ ...base, crons: ["0 9 * * *", "0 17 * * *"] }, from, to)).toEqual(
+      [],
+    );
+  });
+
+  it("allows combined crons on disjoint days", () => {
+    const from = new Date("2026-06-01T00:00:00Z");
+    const to = new Date("2026-06-08T00:00:00Z");
+    const occs = calendarOccurrences({ ...base, crons: ["0 9 * * 1", "0 10 * * 3"] }, from, to);
+    expect(occs).toHaveLength(2);
+    expect(occs[0]!.startsAt.toISOString()).toBe("2026-06-01T09:00:00.000Z");
+    expect(occs[1]!.startsAt.toISOString()).toBe("2026-06-03T10:00:00.000Z");
+  });
+});

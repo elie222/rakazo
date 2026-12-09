@@ -7,6 +7,14 @@ The signed-in product is a long-running API, a Graphile Worker, Postgres, and a 
 
 English | [简体中文](./zh-CN/self-host.md)
 
+## Hosting platforms
+
+Choose a one-click deployment option.
+
+- [Deploy on DigitalOcean](https://marketplace.digitalocean.com/apps/rakazo?refcode=de7fd0239eb7&action=deploy) (referral link) to create a Droplet with Rakazo preinstalled.
+- [Deploy on Railway](https://railway.com/new/template/rakazo-template) ([setup guide](../infra/railway/README.md))
+- [Deploy on Render](https://render.com/deploy?repo=https://github.com/elie222/rakazo) ([setup guide](../infra/render/README.md))
+
 ## What you need
 
 - A server with 2 vCPUs and 4 GB of RAM. Rakazo itself uses about 1 GB; each running bot computer
@@ -115,13 +123,6 @@ secrets: `docker compose exec api sh /run/rakazo-secrets/start node dist/cli/adm
 
 If the installer, Compose downloads, or image pulls are blocked, use the
 [restricted-network guide](./self-host-restricted-network.md) for mirror settings and local files.
-
-## Hosting platforms
-
-To run Rakazo without managing a server, [deploy on Railway](https://railway.com/new/template/rakazo-template)
-([setup guide](../infra/railway/README.md)) or
-[deploy to Render](https://render.com/deploy?repo=https://github.com/elie222/rakazo)
-([setup guide](../infra/render/README.md)).
 
 ## Any VPS: paste user data
 
@@ -281,6 +282,8 @@ six 30-day months without creating a subscription. Grants of the same named tier
 The highest unexpired named tier applies while the organization uses its own API key and has no
 active subscription or subscription awaiting billing recovery. Omitting the tier uses the original
 Standard access grant.
+
+Reset an account's password (without needing email delivery) with `node dist/cli/admin.js account password-reset <email|userId> [--stdin | --generate] [--json]`. It prompts privately on a terminal by default, reads a piped password with `--stdin`, or creates and prints a random password with `--generate`. It revokes active sessions, paired devices and page apps, and records an operator `auth.password.changed` event. See [Reset a password without email](./self-host-accounts.md#reset-a-password-without-email).
 
 Run these from the API container. Omit `--confirm` to preview the target and action.
 

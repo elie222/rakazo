@@ -4,6 +4,9 @@ import type {
   BrowserProvider,
   ComputerRef,
   ConnectorTool,
+  CredentialProxyProvider,
+  CredentialProxySession,
+  CredentialProxySignUp,
   MediaGenerationProvider,
   PaidServiceProvider,
   SandboxProvider,
@@ -23,7 +26,16 @@ import {
   isToolEffectIdempotencyKey,
   toolEffectIdempotencyKey,
 } from "@rakazo/core/node/approval-effect-key";
-import type { Bot, Computer, effectiveMemoryScope, Run, Task, Thread } from "@rakazo/db";
+import type {
+  Bot,
+  Computer,
+  effectiveMemoryScope,
+  RoutineItemNote,
+  RoutineItemScope,
+  Run,
+  Task,
+  Thread,
+} from "@rakazo/db";
 import { dropRunTurnCheckpoint, saveRunTurnCheckpoint } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import type {
@@ -40,6 +52,7 @@ import type { UnchangedVisualStreak } from "../../computers/screens/computer-too
 import type { selectRunConnections } from "../../integrations/connection-context.js";
 import type { RunMediaSources } from "../../media/media-sources.js";
 import type { loadBotMessageContext } from "../../messaging/bot-messages.js";
+import { routineItemNotes } from "../../routines/items/routine-items.tool-definition.js";
 import { namedAgentTools } from "../../runtime/pi/tools/pi-runtime-tools.js";
 import type { inferScript } from "../../runtime/scripted-runtime.js";
 import type { VaultItemUse } from "../../secrets/bot-secrets.js";
@@ -196,6 +209,7 @@ export interface ScreenState {
 
 /** What one attempt changes while it runs. Every piece shares these objects by reference. */
 export interface RunState {
+  routineItemNotes?: RoutineItemNote[];
   lease: RunLeaseState;
   computerUse: RunComputerUseState;
   /**
@@ -254,18 +268,6 @@ export interface RunState {
   /** Where the page browser last said its page was, which picks a login's site to fill on. */
   pageUrl?: string;
   /**
-   * The origins each page tool call's results came from, by execution id, kept across attempts:
-   * a credential provider fill tells the login's own site from outside content by them. A
-   * find_tool call that found only built-in tools is here with none.
-   */
-  resultOrigins?: Map<string, Set<string>>;
-  /**
-   * Outside content entered beyond what a tool's name says (see toolResultTaintsRun): what a
-   * handler marked itself, such as recalled memory or a saved page's source. A provider fill
-   * counts it, kept across attempts with the paused turn.
-   */
-  markedOutsideContent?: boolean;
-  /**
    * A desktop action ran since the page browser last reported `pageUrl`, so the page may have
    * changed: Auto Review treats what a page action types as going to a site the run was not given.
    */
@@ -273,6 +275,15 @@ export interface RunState {
   vaultUses: Set<string>;
   /** The run shared its answer to a team chat channel, so it may end without another reply. */
   teamChatBroadcastSent?: boolean;
+  /** What this attempt opened with the credential proxy, made on first use. */
+  credentialProxy?: {
+    /** By credential. A failed one is dropped, so the next command tries again. */
+    sessions: Map<string, Promise<CredentialProxySession>>;
+    /** The setup of each computer this attempt used, by its reference id and credential. */
+    setUp: Map<string, Promise<void>>;
+    /** A sign-up the bot started and has not finished waiting on. */
+    signUp?: CredentialProxySignUp;
+  };
   handedOff: boolean;
   terminalCheckpointComplete: boolean;
 }
@@ -319,16 +330,10 @@ export interface RunSource {
   userComputerOwner: string | undefined;
   /** A routine run its owner let use their computer: it may call only the tools it was offered. */
   ownerComputerRoutine: boolean;
-  /** Replayed thread history hands the model outside content (see historyReplaysOutsideContent). */
-  replaysOutsideContent: boolean;
-  /**
-   * The bot's saved memory, scratchpad, tasks, skills or a compacted summary reached the model.
-   * Earlier runs may have written them from outside content, which they no longer mark.
-   */
-  loadsSavedContext: boolean;
 }
 
 export interface RunTools {
+  routineItems?: RoutineItemScope;
   offered: ConnectorTool[];
   builtins: ConnectorTool[];
   connector: Map<string, ConnectorTool>;
@@ -348,6 +353,8 @@ export interface RunProviders {
   /** Where this run's images and videos come from. */
   media: RunMediaSources;
   paidServices: PaidServiceProvider | undefined;
+  /** Adds kept keys to the HTTPS calls of shell commands, for bots whose vault holds a credential. */
+  credentialProxy: CredentialProxyProvider | undefined;
   browser: BrowserProvider;
   cloudAgent: ExecutorDeps["cloudAgent"];
 }
@@ -367,6 +374,8 @@ export interface RunContext {
   attempt: { id: string };
   bot: Bot & { computer: Computer | null };
   thread: Thread;
+  /** The member this chat is private to (a background helper inherits it), or null when shared. */
+  privateMemberUserId: string | null;
   task: Task;
   /** Provider context for this run's calls; aborting the run aborts its signal. */
   context: AdapterContext;
@@ -395,6 +404,7 @@ export interface RunContext {
   state: RunState;
   settleRunningHelpers: () => Promise<void>;
   stopHeartbeatAfterCompletion: () => void;
+  pauseComputerLeaseRenewal: () => Promise<void>;
 }
 
 export async function settleRunningHelpers(
@@ -500,17 +510,15 @@ export async function isRunTaintedBeyondOwnComputer(ctx: RunContext) {
 
 /**
  * Fresh outside input applies the existing action protections for this run, and its text is kept
- * so Auto Review can tell which targets of a later call only it named. Unless it was counted by
- * the tool's name (`byToolName`), it is also recorded as markedOutsideContent.
+ * so Auto Review can tell which targets of a later call only it named.
  */
 export async function markReadOutsideContent(
   ctx: RunContext,
   content?: unknown,
-  from?: { ownComputer: boolean; byToolName?: true },
+  from?: { ownComputer: boolean },
 ) {
   ctx.state.tainted = true;
   if (!from?.ownComputer) ctx.state.taintedBeyondOwnComputer = true;
-  if (!from?.byToolName) ctx.state.markedOutsideContent = true;
   if (content !== undefined)
     ctx.state.outsideText = appendOutsideText(ctx.state.outsideText, content);
 }
@@ -597,10 +605,9 @@ export async function saveTurnCheckpoint(
   const saved = JSON.parse(checkpoint);
   saved.effectOccurrences = effects.occurrences;
   saved.ownInstructionsBaseline = ctx.state.ownInstructionsBaseline;
-  if (ctx.state.resultOrigins)
-    saved.resultOrigins = [...ctx.state.resultOrigins].map(([id, origins]) => [id, [...origins]]);
-  saved.markedOutsideContent = ctx.state.markedOutsideContent === true;
   if (reply) saved.reply = reply;
+  if (ctx.tools.routineItems) saved.routineItemsEnabled = true;
+  if (ctx.state.routineItemNotes) saved.routineItemNotes = ctx.state.routineItemNotes;
   await saveRunTurnCheckpoint(deps.prisma, run, workerId, fence, JSON.stringify(saved));
   effects.storedTurnCheckpoint = true;
 }
@@ -649,6 +656,8 @@ export function restoreTurnCheckpointEffects(
   const effects = ctx.state.effects;
   try {
     const saved = restoreTurnCheckpoint(turnCheckpoint, model);
+    // An opted-out run starts fresh so a saved turn cannot bring its item context back.
+    if (saved.routineItemsEnabled && !ctx.tools.routineItems) return undefined;
     // The saved turn's tool results are outside content this run already read.
     for (const message of saved.messages)
       if (message.role === "toolResult" && toolResultTaintsRun(message.toolName))
@@ -721,13 +730,10 @@ export function restoreTurnCheckpointEffects(
     // baseline must match it, not the current row. Checkpoints without one (older saves)
     // leave it undefined, which refuses own instruction writes in this attempt.
     ctx.state.ownInstructionsBaseline = saved.ownInstructionsBaseline;
-    if (saved.resultOrigins)
-      ctx.state.resultOrigins = new Map(
-        saved.resultOrigins.map(([id, origins]) => [String(id), new Set(origins.map(String))]),
-      );
-    // A checkpoint that predates the flag cannot say, so it counts.
-    ctx.state.markedOutsideContent = saved.markedOutsideContent !== false;
     restoreReply(ctx.state.reply, saved.reply, ctx.runId);
+    if (ctx.tools.routineItems) {
+      ctx.state.routineItemNotes = routineItemNotes.safeParse(saved.routineItemNotes).data;
+    }
     return turnCheckpoint;
   } catch (error) {
     if (error instanceof PausedTurnToolsUnavailableError) throw error;
@@ -742,13 +748,22 @@ export function conversationGroupId(ctx: Pick<RunContext, "fleetRun" | "thread">
   return ctx.fleetRun ? ctx.fleetRun.groupId : ctx.thread.groupId;
 }
 
-/** The pages and files a bot reaches in a chat: its own, and its group's when the chat has one. */
+/**
+ * The pages and files a bot reaches in a chat: its own, and its group's when the chat has one.
+ * One made in a member's private chat is reached only from that private chat.
+ */
 export function chatResourceScope(owner: {
   spaceId: string;
   userId: string;
   botId: string;
   groupId: string | null;
+  memberUserId: string | null;
 }) {
-  const { spaceId, userId, botId, groupId } = owner;
-  return { spaceId, userId, OR: groupId ? [{ botId }, { groupId }] : [{ botId }] };
+  const { spaceId, userId, botId, groupId, memberUserId } = owner;
+  return {
+    spaceId,
+    userId,
+    OR: groupId ? [{ botId }, { groupId }] : [{ botId }],
+    AND: [{ OR: [{ memberUserId: null }, ...(memberUserId ? [{ memberUserId }] : [])] }],
+  };
 }

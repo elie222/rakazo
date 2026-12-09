@@ -23,7 +23,11 @@ import {
   registerSessionDiskCache,
 } from "../api/session";
 import { registerCallPushToken } from "../notifications/push";
-import { autoLanguageNeedsTranscription, loadCallAutoLanguage } from "./call-language-preference";
+import { loadDeviceVoiceEnabled } from "../voice/device-voice";
+import {
+  autoLanguageNeedsTranscription,
+  setupWithCallAutoLanguage,
+} from "./call-language-preference";
 import { endCall, getSnapshot, startCall, subscribe as subscribeCall } from "./call-session";
 
 type Ringing = NonNullable<ReturnType<typeof ringingCall>>;
@@ -286,12 +290,18 @@ export async function respondToMobileCall(call: IncomingBotCall, action: "answer
         ),
       );
     else {
-      const autoLanguage = await loadCallAutoLanguage();
-      const voiceForAutomaticLanguage = autoLanguage
-        ? await rpc("voice/status", {}, { requestContext: context })
-        : undefined;
-      if (voiceForAutomaticLanguage?.transcribe === false)
-        throw new Error(autoLanguageNeedsTranscription());
+      const {
+        autoLanguage,
+        autoLanguageChoices,
+        result: [voice, deviceVoice],
+      } = await setupWithCallAutoLanguage(() =>
+        Promise.all([
+          rpc("voice/status", {}, { requestContext: context }),
+          loadDeviceVoiceEnabled().catch(() => true),
+        ]),
+      );
+      if (autoLanguage && !voice.transcribe) throw new Error(autoLanguageNeedsTranscription());
+      if (!voice.ready && !deviceVoice) throw new Error(t`Add a voice provider in Voice settings.`);
       if (generation !== currentSessionGeneration())
         throw new Error(t`Something went wrong. Try again.`);
       if (nativeEnded.has(target.callId)) throw new Error(t`This call is no longer ringing.`);
@@ -301,10 +311,6 @@ export async function respondToMobileCall(call: IncomingBotCall, action: "answer
       answered = true;
       // The session changed mid-answer: rpc drops the hang-up below locally, because its
       // context belongs to the old generation, so the server keeps the call answered.
-      if (generation !== currentSessionGeneration())
-        throw new Error(t`Something went wrong. Try again.`);
-      const voice =
-        voiceForAutomaticLanguage ?? (await rpc("voice/status", {}, { requestContext: context }));
       if (generation !== currentSessionGeneration())
         throw new Error(t`Something went wrong. Try again.`);
       if (nativeEnded.has(target.callId)) throw new Error(t`This call is no longer ringing.`);
@@ -318,10 +324,12 @@ export async function respondToMobileCall(call: IncomingBotCall, action: "answer
         botAvatarSet: call.avatarSet,
         transcribe: voice.transcribe,
         autoLanguage,
+        autoLanguageChoices,
         greeting: result.opening,
         answered: { callId: target.callId },
         session: generation,
         requestContext: context,
+        threadId: call.threadId,
       });
       await native?.finishAnswer(target.callId, true);
     }

@@ -1,4 +1,4 @@
-use DeviceVoiceSettings from "../thread/device-voice.contract"
+use DeviceVoicePicker, DeviceVoiceSettings from "../thread/device-voice.contract"
 use Reply, LabeledChoice, Page from "../shapes.contract"
 use IconButton from "../ui/buttons.contract"
 use ReadAloudState from "../thread/read-aloud.contract"
@@ -387,11 +387,9 @@ component VoicePane
             SwitchRow(label="On-device voice", first=true, checked=deviceVoiceSettings.enabled, enabled=true,
               native=(page.platform == "ios"), toggle=setDeviceVoice, testId="device-voice")
             if deviceVoiceSettings.enabled and deviceVoiceAvailable
-              SettingsRow(label="Device voice", first=false)
-                select value=deviceVoiceSettings.picked change=setDeviceVoiceChoice aria-label="Device voice" testId="device-voice-choice"
-                  option `System default (${deviceVoiceSettings.defaultName})` value=""
-                  for voice in deviceVoiceSettings.voices key=voice.id
-                    option voice.label value=voice.id
+              DeviceVoicePicker(settings=deviceVoiceSettings, picked=deviceVoiceSettings.picked,
+                defaultLabel=`System default (${deviceVoiceSettings.defaultName})`, native=(page.platform == "ios"),
+                pick=setDeviceVoiceChoice, testId="device-voice-choice")
           if showDeviceDictation
             SwitchRow(label="On-device dictation", first=(not showDeviceVoice), checked=deviceDictationEnabled, enabled=true,
               native=(page.platform == "ios"), toggle=setDeviceDictation, testId="device-dictation")

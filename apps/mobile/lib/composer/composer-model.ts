@@ -1,4 +1,5 @@
 import { t } from "@lingui/core/macro";
+import { memberLimits } from "@rakazo/contracts";
 import type { ModelMark } from "@rakazo/core";
 import { botModelKey, botModelState } from "@rakazo/core";
 import { localizeModelEntry } from "@rakazo/i18n/model-provider";
@@ -45,7 +46,9 @@ export function useComposerModel(
   const bot = useScreenQuery(rpcQuery("bots/get", { botId: botId ?? "" }), read).data;
   const catalog = useScreenQuery(rpcQuery("models/list"), read).data;
   const credentials = useScreenQuery(rpcQuery("models/credentials"), read).data;
-  if (!enabled || !botId || !bot || !me || !catalog || !credentials) return undefined;
+  // A model the Space locks is not the chat's to change.
+  const locked = memberLimits(useScreenQuery(rpcQuery("spacePolicy/get"), read).data).model;
+  if (locked || !enabled || !botId || !bot || !me || !catalog || !credentials) return undefined;
   const chip = composerModelChip(bot, me, catalog, credentials);
   if (!chip) return undefined;
   return {

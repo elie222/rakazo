@@ -1,7 +1,8 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import type { BotAvatarSet } from "@rakazo/contracts";
+import type { BotAvatarSet, Space } from "@rakazo/contracts";
 import { BOT_NAME_MAX_LENGTH } from "@rakazo/contracts";
 import {
+  chooseSpaceId,
   newBotLook,
   newBotLookInput,
   newBotPreviewIdentity,
@@ -15,12 +16,16 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
+  Field,
+  FieldLabel,
   Input,
+  OptionSelect,
 } from "@rakazo/ui-web";
-import { useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useSave } from "../../../lib/query/query";
 import type { RpcClient } from "../../../lib/query/rpc";
 import { errorText } from "../../../lib/query/user-error";
+import { useMemberLimits } from "../../../lib/spaces/space-policy";
 import { BotLookPicker } from "./avatar-studio-popover";
 
 export interface CreateBotDialogInput {
@@ -30,22 +35,34 @@ export interface CreateBotDialogInput {
   id?: string;
   /** The organic family the preview drew; omitted when a studio shape is picked. */
   avatarFamily?: number;
+  /** The chosen space, when it is not the current one. */
+  spaceId?: string;
 }
 
 /** Mounted only while open; the parent unmounts it from `onCancel` or after `onCreate`. */
 export function CreateBotDialog({
   avatarSet,
+  spaces,
+  currentSpaceId,
   onCancel,
   onCreate,
 }: {
   /** The account's set: the server gives it to the new bot, so the preview draws it too. */
   avatarSet: BotAvatarSet;
+  spaces: readonly Space[];
+  currentSpaceId: string | null;
   onCancel: () => void;
   onCreate: (input: CreateBotDialogInput, client: RpcClient) => Promise<void>;
 }) {
   const { t } = useLingui();
+  const spaceSelectId = useId();
   const nameRef = useRef<HTMLInputElement>(null);
   const [name, setName] = useState("");
+  const [spaceId, setSpaceId] = useState(() => chooseSpaceId(null, spaces, currentSpaceId));
+  useEffect(() => {
+    if (spaces.length === 0) return;
+    setSpaceId((current) => chooseSpaceId(current, spaces, currentSpaceId));
+  }, [spaces, currentSpaceId]);
   const [look, setLook] = useState(newBotLook);
   const identity = newBotPreviewIdentity(avatarSet, look);
   // Creating the bot closes this dialog, so a success keeps it held.
@@ -53,10 +70,15 @@ export function CreateBotDialog({
   const submitting = save.pending;
   const error = save.error ? errorText(save.error, t`Could not create bot`) : null;
   const trimmed = name.trim();
+  const { botsLocked } = useMemberLimits(spaceId);
 
   function create() {
-    if (!trimmed || submitting) return;
-    save.run({ name: trimmed, ...newBotLookInput(avatarSet, look) });
+    if (!trimmed || submitting || botsLocked) return;
+    save.run({
+      name: trimmed,
+      ...newBotLookInput(avatarSet, look),
+      ...(spaceId && spaceId !== currentSpaceId ? { spaceId } : {}),
+    });
   }
 
   return (
@@ -88,6 +110,20 @@ export function CreateBotDialog({
           <div className="flex justify-center py-2">
             <BotAvatar color={look.color} identity={identity} size={96} avatarSet={avatarSet} />
           </div>
+          {spaces.length > 1 ? (
+            <Field>
+              <FieldLabel htmlFor={spaceSelectId}>
+                <Trans>Space</Trans>
+              </FieldLabel>
+              <OptionSelect
+                id={spaceSelectId}
+                value={spaceId}
+                onValueChange={setSpaceId}
+                options={spaces.map((space) => ({ value: space.id, label: space.name }))}
+                data-testid="create-bot-space"
+              />
+            </Field>
+          ) : null}
           <Input
             ref={nameRef}
             aria-label={t`Name`}
@@ -119,7 +155,7 @@ export function CreateBotDialog({
             <Button type="button" variant="outline" disabled={submitting} onClick={onCancel}>
               <Trans>Cancel</Trans>
             </Button>
-            <Button type="submit" disabled={!trimmed || submitting}>
+            <Button type="submit" disabled={!trimmed || submitting || botsLocked}>
               <Trans>Create</Trans>
             </Button>
           </DialogFooter>

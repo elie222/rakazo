@@ -1,7 +1,19 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import { Button, Disclosure, Input, Label, OptionSelect, Switch } from "@rakazo/ui-web";
+import {
+  Button,
+  Disclosure,
+  FormActions,
+  Input,
+  Label,
+  OptionSelect,
+  Spinner,
+  Switch,
+} from "@rakazo/ui-web";
+import { Check, Copy } from "lucide-react";
 import { useEffect, useState } from "react";
 import { SubscriptionSignInSteps } from "../../components/models/SubscriptionSignInSteps";
+import { Notice } from "../../components/Notice";
+import { useCopyText } from "../../lib/copy-text";
 import { CompatibleKeyField } from "./compatible-key-field";
 
 import type { ModelSettingsState } from "./use-model-settings";
@@ -29,6 +41,11 @@ export function ConnectionControls({
   modelsForProvider,
   setModelId,
   setThinkingLevel,
+  isCli,
+  cliModels,
+  cliProbing,
+  cliProbeError,
+  probeCli,
   isOpenAiCompatible,
   oauth,
   oauthPending,
@@ -70,6 +87,11 @@ export function ConnectionControls({
   | "modelsForProvider"
   | "setModelId"
   | "setThinkingLevel"
+  | "isCli"
+  | "cliModels"
+  | "cliProbing"
+  | "cliProbeError"
+  | "probeCli"
   | "isOpenAiCompatible"
   | "oauth"
   | "oauthPending"
@@ -89,6 +111,7 @@ export function ConnectionControls({
   | "zeroDataRetention"
 >) {
   const { t } = useLingui();
+  const [commandCopied, copyCommand] = useCopyText();
   // Signed in with a subscription, a key is an alternative, so it stays folded until asked for.
   const [keyShownFor, setKeyShownFor] = useState<string | null>(null);
   const keyFolded =
@@ -126,6 +149,7 @@ export function ConnectionControls({
             onPasteCodeChange={setPasteCode}
             onSubmitCode={() => void submitOAuthCode()}
             onPageOpened={() => reportSignInStep("page_opened")}
+            endAligned
           />
         </div>
       ) : null}
@@ -241,7 +265,7 @@ export function ConnectionControls({
               />
             </div>
           ) : null}
-          <div className="mt-3 flex flex-wrap items-center gap-2">
+          <FormActions className="mt-3">
             <Button
               type="button"
               variant="secondary"
@@ -257,7 +281,97 @@ export function ConnectionControls({
                 <Trans>Connect API key</Trans>
               )}
             </Button>
-          </div>
+          </FormActions>
+        </div>
+      ) : null}
+
+      {isCli ? (
+        <div className="mt-5 first:mt-0 space-y-4">
+          {cliProbeError ? <Notice tone="error">{cliProbeError}</Notice> : null}
+          {cliProbeError && selected?.cliSetup?.signInCommand ? (
+            <div className="flex items-center gap-2 rounded-lg border border-border bg-muted/40 px-3 py-2">
+              <code className="min-w-0 flex-1 overflow-x-auto text-body-sm text-foreground">
+                {selected.cliSetup.signInCommand}
+              </code>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                aria-label={t`Copy command`}
+                onClick={() => void copyCommand(selected.cliSetup!.signInCommand)}
+              >
+                {commandCopied ? <Check className="size-4" /> : <Copy className="size-4" />}
+              </Button>
+            </div>
+          ) : null}
+          {cliProbing && cliModels.length === 0 ? (
+            <div className="flex items-center gap-2 text-body-sm text-muted-foreground">
+              <Spinner />
+              <Trans>Checking local CLI…</Trans>
+            </div>
+          ) : null}
+          {!credential && cliModels.length > 0 ? (
+            <label className="block text-body text-muted-foreground" htmlFor="connection-model">
+              <Trans>Model</Trans>
+              <OptionSelect
+                id="connection-model"
+                aria-label={t`Model`}
+                options={cliModels.map((entry) => ({
+                  value: entry.id,
+                  label: entry.label,
+                }))}
+                value={modelId}
+                onValueChange={(value) => {
+                  selectionRevisionRef.current += 1;
+                  setModelId(value);
+                  setThinkingLevel(null);
+                }}
+                disabled={busy || cliProbing}
+                size="lg"
+                className="mt-2 text-foreground"
+              />
+            </label>
+          ) : null}
+          {cliModels.length > 0 ? (
+            <FormActions>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                disabled={busy || cliProbing}
+                onClick={() => void probeCli()}
+              >
+                {cliProbing ? <Trans>Checking…</Trans> : <Trans>Refresh models</Trans>}
+              </Button>
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                disabled={busy || cliProbing || !modelId}
+                onClick={() => void connectKey()}
+              >
+                {pending === "connect" ? (
+                  <Trans>Saving…</Trans>
+                ) : credential ? (
+                  <Trans>Save</Trans>
+                ) : (
+                  <Trans>Connect</Trans>
+                )}
+              </Button>
+            </FormActions>
+          ) : !cliProbing ? (
+            <FormActions>
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                disabled={busy}
+                onClick={() => void probeCli()}
+              >
+                <Trans>Verify</Trans>
+              </Button>
+            </FormActions>
+          ) : null}
         </div>
       ) : null}
 

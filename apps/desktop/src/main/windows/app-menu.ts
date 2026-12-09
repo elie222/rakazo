@@ -3,17 +3,16 @@ import { app, dialog, Menu } from "electron";
 import { desktop } from "../desktop-state.js";
 import { desktopLocale, t } from "../i18n.js";
 import {
-  destroySetupWindow,
   isSetupSaveInProgress,
   leftBehindStopSettled,
   showSetupWindow,
-  switchToSavedServer,
 } from "../setup/setup-window.js";
 import type { createLocalComputerChoice } from "../this-computer/local-settings.js";
 import { quitAndStopBotsItem } from "../this-computer/stop-local-stack.js";
 import { updaterSupport } from "../updates/auto-update.js";
 import { remoteServerOrigin } from "./app-window.js";
 import { revealSecondInstanceWindow, secondInstanceWindow } from "./second-instance.js";
+import { switchServer } from "./server-switch.js";
 
 let menuUpdateCheck: Promise<void> | null = null;
 /** Works before sign-in, unlike the settings section, and answers with native alerts. */
@@ -165,25 +164,27 @@ function changeServerMenuItem(
         label: new URL(server.serverUrl).host,
         type: "radio" as const,
         checked: false,
-        click: () => {
-          const setupWasOpen = desktop.setupWindow !== null && !desktop.setupWindow.isDestroyed();
-          void switchToSavedServer(server).then((result) => {
-            // A radio item checks itself when clicked; the rebuilt menu shows where the app is.
-            rebuildMenu();
-            if (result.ok) return;
-            // Setup would show the server still in use; the failure belongs to the one picked.
-            if (!setupWasOpen) destroySetupWindow();
-            void dialog.showMessageBox({
-              type: "warning",
-              message: new URL(server.serverUrl).host,
-              detail: result.error ?? "",
-            });
-          });
-        },
+        // A radio item checks itself when clicked; the rebuilt menu shows where the app is.
+        click: () => void switchServer(server, rebuildMenu),
       })),
       { type: "separator" },
       { label: t("Add Server…"), ...openSetup },
     ],
+  };
+}
+
+/** What Quit and Stop Bots does, from the menu or the page. */
+export function stopBotsActions(rebuildMenu: () => void) {
+  return {
+    stop: () => {
+      desktop.hostComputer?.activate(false);
+      return desktop.localStack.stop().then((state) => {
+        if (state.phase === "failed") showSetupWindow(state.message);
+        return state;
+      });
+    },
+    quit: () => app.quit(),
+    rebuildMenu,
   };
 }
 
@@ -224,15 +225,7 @@ export function applicationMenuInstaller({
     const quitAndStopBots = quitAndStopBotsItem({
       mode: desktop.currentSetup?.mode,
       stackRunning: desktop.localStack.managedStackRunning(),
-      stop: () => {
-        desktop.hostComputer?.activate(false);
-        return desktop.localStack.stop().then((state) => {
-          if (state.phase === "failed") showSetupWindow(state.message);
-          return state;
-        });
-      },
-      quit: () => app.quit(),
-      rebuildMenu: () => installApplicationMenu(),
+      ...stopBotsActions(() => installApplicationMenu()),
     });
     const isMac = process.platform === "darwin";
     // The page handles these chords itself and stops them, so a key press runs them once; the menu
@@ -375,8 +368,10 @@ export function applicationMenuInstaller({
                 { type: "separator" },
                 connectAppsItem,
                 { type: "separator" },
+                // This menu bar stays hidden, so the page offers computer access (Settings) and
+                // Quit and Stop Bots (account menu). Revoke and Quit and Stop Bots stay here too
+                // for when the page cannot: signed out, or in setup after a failed start.
                 openSettings,
-                computerAccess,
                 revokeComputerAccess,
                 changeServer,
                 { type: "separator" },

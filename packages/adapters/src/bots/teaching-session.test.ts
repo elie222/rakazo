@@ -57,6 +57,7 @@ function recordingDeps(skill: ReturnType<typeof skillRow>) {
       findUnique: vi.fn(),
     },
     thread: {
+      findUnique: vi.fn(async () => ({ id: "thread-1" })),
       update: vi.fn(async () => ({ nextEventSeq: 2 })),
     },
     event: {
@@ -82,6 +83,7 @@ function recordingDeps(skill: ReturnType<typeof skillRow>) {
         bot: {
           findUnique: vi.fn(),
         },
+        thread: { findUnique: vi.fn(async () => ({ id: "thread-1" })) },
         computer: { findUnique: vi.fn().mockResolvedValue(null) },
         message: {
           findMany: vi

@@ -47,11 +47,23 @@ shape Reply
 
 // A bot's still avatar. `path` is its body in a -60..60 box, "" for a chat that has none;
 // `eye` is "page", "dark" or "light".
+shape AvatarEye
+  x: number
+  y: number
+  width: number
+  height: number
+  rx: number
+
 shape BotAvatar
+  frame: string
+  eyes: AvatarEye[]
   path: string
   color: string
   eye: string
   tilt: number
+  offset: number
+  photo: string
+  photoUrl: string
 
 // One member's avatar inside a group's: its corner and size, as fractions of the whole.
 shape Face
@@ -105,6 +117,7 @@ shape BotModel
   shownKey: string
   defaultKey: string
   savedKey: string
+  pinnedRowKey: string
   groups: ModelGroup[]
   thinking: string
   thinkingTitle: string

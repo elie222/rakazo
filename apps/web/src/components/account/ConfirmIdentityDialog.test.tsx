@@ -16,10 +16,6 @@ import {
 } from "../../lib/auth/account-security";
 import { useIdentityConfirmation } from "./ConfirmIdentityDialog";
 
-vi.mock("@lingui/react/macro", () => ({
-  useLingui: () => ({ t: (strings: TemplateStringsArray) => strings.join("") }),
-  Trans: ({ children }: { children: ReactNode }) => children,
-}));
 vi.mock("@rakazo/ui-web", () => {
   const Plain = ({ children }: { children?: ReactNode }) => <>{children}</>;
   return {

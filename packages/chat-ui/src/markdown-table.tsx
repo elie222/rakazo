@@ -98,8 +98,8 @@ export const TableCard = memo(function TableCard({
     [renderedRows, rows],
   );
   const sortedRows = useMemo(
-    () => (sort ? sortRows(rows, sort.column, sort.direction) : rows),
-    [rows, sort],
+    () => (sort ? sortRows(rows, sort.column, sort.direction, copy.locale) : rows),
+    [copy.locale, rows, sort],
   );
 
   const pageCount = Math.max(1, Math.ceil(sortedRows.length / TABLE_PAGE_SIZE));

@@ -10,6 +10,7 @@ import { clearFailedSends } from "../thread/send/thread-feedback.js";
 import { clearNetworkCache } from "./network-cache.js";
 import {
   clearSessionToken,
+  currentSessionAccountGeneration,
   currentSessionGeneration,
   loadSessionToken,
   loadVerifiedScope,
@@ -225,8 +226,10 @@ describe("password change token rotation", () => {
   const stored = () => JSON.parse(disk.get(NAMESPACE_KEY) ?? "null");
 
   it("keeps unsent messages and their cache namespace for the same account", async () => {
+    const account = currentSessionAccountGeneration();
     await rotateSessionTokenIfCurrent(currentSessionGeneration(), "fake-old", "fake-new");
 
+    expect(currentSessionAccountGeneration()).toBe(account);
     expect(clearFailedSends).not.toHaveBeenCalled();
     expect(await artifactCacheSession("fake-new")).toBe(namespace);
     expect(disk.get("rakazo.session_token")).toBe("fake-new");
@@ -234,8 +237,10 @@ describe("password change token rotation", () => {
   });
 
   it("still wipes unsent messages and the namespace for a sign-in, SSO or passkey session", async () => {
+    const account = currentSessionAccountGeneration();
     await replaceSessionTokenIfCurrent(currentSessionGeneration(), "fake-new");
 
+    expect(currentSessionAccountGeneration()).not.toBe(account);
     expect(clearFailedSends).toHaveBeenCalledOnce();
     expect(await artifactCacheSession("fake-new")).not.toBe(namespace);
   });

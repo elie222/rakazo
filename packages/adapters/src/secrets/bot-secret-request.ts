@@ -1,5 +1,6 @@
 import type { SecretStore } from "@rakazo/adapter-kit";
 import { commandVariableName, isPrivateNetworkHost, SecretHttpRequest } from "@rakazo/contracts";
+import { withAbort } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
 import { combineSignals, redactConnectorPayload } from "../integrations/connector-safety.js";
@@ -11,7 +12,7 @@ import {
   RemoteRequestSentError,
 } from "../mcp/remote-mcp.js";
 import { isEgressRefused } from "../network/network-address.js";
-import { readBodyCapped, withAbort } from "../web/web-ssrf.js";
+import { readBodyCapped } from "../web/web-ssrf.js";
 import {
   allowPrivateHttpSecretOrigins,
   credentialHeader,

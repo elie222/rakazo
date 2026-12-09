@@ -13,6 +13,8 @@ import { referralSources } from "./billing/referral.ts";
 import { walletSources } from "./billing/wallet.ts";
 import { boardSources } from "./board/board.ts";
 import { agentImportSources } from "./bots/agent-import.ts";
+import { avatarSources } from "./bots/avatar.ts";
+import { avatarPhotoSources, prepareBotPhoto } from "./bots/avatar-photo.ts";
 import { botModelSources } from "./bots/bot-model.ts";
 import { botSettingsSources } from "./bots/bot-settings.ts";
 import { newBotSources } from "./bots/new-bot.ts";
@@ -52,13 +54,17 @@ import { routineMcpSources } from "./routines/routine-mcp-events.ts";
 import { routineRunSources } from "./routines/routine-runs.ts";
 import { routineSources } from "./routines/routines.ts";
 import { accountSources } from "./settings/account.ts";
+import { accountExportSources } from "./settings/account-export.ts";
+import { requestAccountIdentityCode } from "./settings/account-identity.ts";
 import { apiKeySources } from "./settings/api-keys.ts";
+import { appIconChoices } from "./settings/app-icons.ts";
 import { approvalSources } from "./settings/approvals.ts";
 import { generalSources } from "./settings/general.ts";
 import { messagingSources } from "./settings/messaging.ts";
 import { messagingRoomSources } from "./settings/messaging-rooms.ts";
 import { settingsSources } from "./settings/settings.ts";
 import { voiceSources } from "./settings/voice.ts";
+import { spaceBotExportSources } from "./spaces/bot-export.ts";
 import { spaceSources } from "./spaces/spaces.ts";
 import { templateSources } from "./templates/templates.ts";
 import { attachmentSources } from "./thread/attachments.ts";
@@ -100,6 +106,7 @@ export const grants = [
   "fs.read doc:/",
   "fs.read app:/data/composer-drafts.json",
   "fs.write app:/data/composer-drafts.json",
+  "fs.write app:/data/composer-drafts.lock",
   "fs.read app:/tmp/audit-exports",
   "fs.write app:/tmp/audit-exports",
   "fs.read app:/data/voice-calls",
@@ -113,6 +120,7 @@ export const grants = [
   "secret.keep voice-call.waiting-sound",
   "secret.keep voice-call.greeting",
   "secret.keep voice-call.auto-language",
+  "secret.keep device-voice.bots",
   "secret.keep session.server",
   "secret.keep session.profile",
   "secret.keep session.space",
@@ -126,6 +134,7 @@ export const grants = [
 installConsoleLogger("exact");
 
 const sources: Sources = {
+  appIconChoices,
   ...sessionSources,
   ...billingSources,
   ...walletSources,
@@ -174,6 +183,7 @@ const sources: Sources = {
   ...calendarSources,
   ...messagingRoomSources,
   ...calendarSignInSources,
+  ...spaceBotExportSources,
   ...spaceSources,
   ...organizationSources,
   ...organizationActivitySources,
@@ -182,10 +192,15 @@ const sources: Sources = {
   ...onboardingSources,
   ...approvalSources,
   ...accountSources,
+  ...accountExportSources,
+  requestAccountIdentityCode,
   ...apiKeySources,
   ...usageSources,
   ...generalSources,
   ...botSettingsSources,
+  ...avatarSources,
+  ...avatarPhotoSources,
+  prepareBotPhoto,
   ...botModelSources,
   ...skillSources,
   ...memorySources,

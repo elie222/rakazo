@@ -81,6 +81,30 @@ export async function declinedAiRecipientKeys(prisma: PrismaClient, scope: Scope
   return new Set(rows.map((row) => row.recipientKey));
 }
 
+type RestoredModel = { provider: string; baseUrl?: string; connectionId?: string };
+
+/** Saved personal models can receive this turn after it resumes. */
+export async function restoredModelsIncludeDeclinedRecipient(
+  prisma: PrismaClient,
+  scope: Scope,
+  restored: { main: RestoredModel; computer?: RestoredModel },
+): Promise<boolean> {
+  const models = restored.computer ? [restored.main, restored.computer] : [restored.main];
+  const namedModels = models.filter(
+    ({ connectionId }) =>
+      connectionId &&
+      !connectionId.startsWith(ORGANIZATION_MODEL_CONNECTION_PREFIX) &&
+      !creditOfferingFromConnectionId(connectionId),
+  );
+  if (!namedModels.length) return false;
+
+  const declined = await declinedAiRecipientKeys(prisma, scope);
+  return namedModels.some(({ provider, baseUrl }) => {
+    const recipient = aiRecipient({ provider, baseUrl, use: "model" });
+    return recipient !== null && declined.has(recipient.key);
+  });
+}
+
 /** Leaves out the models whose recipient this member declined in the Space. */
 export async function withoutDeclinedModels<
   T extends {
