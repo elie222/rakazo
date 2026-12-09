@@ -25,7 +25,7 @@ export function computerSizesUpTo(max: ComputerSize): ComputerSize[] {
   return ComputerSizeSchema.options.slice(0, ComputerSizeSchema.options.indexOf(max) + 1);
 }
 /** What a trial may spend on computers, in cents; ending the trial early starts the full allowance. */
-export const TRIAL_SANDBOX_ALLOWANCE_CENTS = 300;
+export const TRIAL_SANDBOX_ALLOWANCE_CENTS = 100;
 /** The share of a monthly credit plan an organization may also spend on computers. */
 export const CREDITS_SANDBOX_ALLOWANCE_PERCENT = 20;
 /** The share of a plan's monthly price an organization may spend on included speech. */
@@ -257,6 +257,18 @@ export function paymentOverdue(status: BillingStatus): boolean {
     !status.access &&
     status.hasCustomer &&
     (status.state === "past_due" || status.state === "unpaid" || status.state === "paused")
+  );
+}
+
+/** An owner whose stopped or unfinished subscription is fixed in the billing portal. */
+export function billingPortalOffered(status: BillingStatus): boolean {
+  return (
+    status.canManage &&
+    status.hasCustomer &&
+    (paymentOverdue(status) ||
+      status.state === "past_due" ||
+      status.state === "incomplete" ||
+      status.state === "canceled")
   );
 }
 

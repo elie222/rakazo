@@ -8,7 +8,7 @@ vi.mock("../settings/ai-consent", () => ({
 vi.mock("react-native", () => ({ Platform: { OS: "ios" } }));
 
 import type { RpcInput } from "@rakazo/contracts";
-import { isServerUnreachable } from "@rakazo/core";
+import { isServerUnreachable, MAX_RPC_RESPONSE_BYTES } from "@rakazo/core";
 import * as SecureStore from "expo-secure-store";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { listUserDevices, removeUserDevice } from "../account/user-devices";
@@ -24,7 +24,6 @@ import {
   fetchAuthenticatedAccountJson,
   fetchMobileJson,
   isServerReachable,
-  MAX_MOBILE_RPC_RESPONSE_BYTES,
   rpc,
   selectedSpaceId,
   setCachedApiBase,
@@ -38,11 +37,6 @@ import type { MobileModelCredential } from "./mobile-types.js";
 import { saveServerHeaders } from "./server-headers";
 import { restoreSessionToken, saveSessionToken } from "./session.js";
 
-vi.mock("expo-secure-store", () => ({
-  getItemAsync: vi.fn(),
-  setItemAsync: vi.fn(),
-  deleteItemAsync: vi.fn(),
-}));
 vi.mock("../notifications/live-notifications.js", () => ({
   resumeLiveNotifications: vi.fn(async () => undefined),
   stopLiveNotifications: vi.fn(async () => undefined),
@@ -771,7 +765,7 @@ describe("mobile API requests", () => {
       vi.fn(async () =>
         jsonResponse(
           { json: { ok: true } },
-          { headers: { "content-length": String(MAX_MOBILE_RPC_RESPONSE_BYTES + 1) } },
+          { headers: { "content-length": String(MAX_RPC_RESPONSE_BYTES + 1) } },
         ),
       ),
     );

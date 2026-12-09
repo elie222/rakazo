@@ -869,10 +869,8 @@ const SCREEN_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="1280" height=
 const realFetch = window.fetch.bind(window);
 window.fetch = async (input, init) => {
   const url = new URL(input instanceof Request ? input.url : String(input), location.href);
-  if (url.pathname === "/rpc/artifacts/get")
-    return Response.json({
-      json: { contentBase64: btoa(IMAGE_SVG), mimeType: "image/svg+xml" },
-    });
+  if (url.pathname.startsWith("/api/artifacts/"))
+    return new Response(IMAGE_SVG, { headers: { "content-type": "image/svg+xml" } });
   if (url.pathname === "/rpc/computer/preview")
     return Response.json({ json: { image: `data:image/svg+xml;base64,${btoa(SCREEN_SVG)}` } });
   if (url.pathname.startsWith("/rpc/"))

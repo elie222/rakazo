@@ -98,6 +98,7 @@ test("launches with a narrow preload bridge and an isolated renderer", async () 
   expect(renderer.bridgeKeys).toEqual([
     "appIcon",
     "badge",
+    "bots",
     "clipboard",
     "computer",
     "device",
@@ -108,6 +109,7 @@ test("launches with a narrow preload bridge and an isolated renderer", async () 
     "nativeWindowFrame",
     "oauth",
     "passkeys",
+    "phoneAccess",
     "platform",
     "server",
     "settings",

@@ -740,7 +740,9 @@ describe("routines.remove", () => {
         routine: {
           findFirst: vi.fn(async ({ where }: { where: Record<string, unknown> }) =>
             Object.entries(where).every(
-              ([key, value]) => routine[key as keyof typeof routine] === value,
+              ([key, value]) =>
+                // The visibility filter is checked against real rows in the Postgres suites.
+                key === "AND" || routine[key as keyof typeof routine] === value,
             )
               ? routine
               : null,

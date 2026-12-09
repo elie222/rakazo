@@ -10,9 +10,6 @@ vi.mock("expo-notifications", () => ({
   getLastNotificationResponse: vi.fn(),
   useLastNotificationResponse: vi.fn(),
 }));
-vi.mock("expo-router", () => ({
-  router: { dismissTo: vi.fn(), push: vi.fn() },
-}));
 vi.mock("expo-router/react-navigation", () => ({
   CommonActions: { reset: (payload: unknown) => ({ type: "RESET", payload }) },
 }));

@@ -13,6 +13,7 @@ import { FLEET_TOOL_NAMES } from "@rakazo/contracts";
 import { batchActions, humanizeToolName, redactSecrets } from "@rakazo/core";
 import { MAX_APPROVAL_DETAIL_LENGTH } from "../../../approvals/approval-ask.js";
 import {
+  isInternalAgentToolResult,
   isInternalTermination,
   isTerminatingReplyResult,
   isToolPauseResult,
@@ -20,6 +21,7 @@ import {
 import type { FinishedShellCommand } from "../../../computers/sandbox/shell-command-stream.js";
 import { liftMcpResultImages } from "../../../mcp/mcp-result-images.js";
 import { isVerbatimMcpResult } from "../../../mcp/verbatim-mcp-result.js";
+import { WRAP_UP_SKIPPED_TOOL_RESULT } from "../../../runs/assembly/continuation.prompt.js";
 import { NO_RESPONSE } from "../../../runs/assembly/silent-reply.js";
 import { providerToolCallId } from "../../../runs/turn/tool-call-ids.js";
 import { toolResultError } from "../../../runs/turn/tool-result-error.js";
@@ -260,7 +262,10 @@ export function describeToolActivity(
   if (toolName === "set_child_bot_model") return "Setting a bot's model";
   if (toolName === "create_child_routine") return `Scheduling routine: ${detail(record.name)}`;
   if (toolName === "remember") return "Saving a note to memory";
+  if (toolName === "read_memory_archive")
+    return record.query ? "Searching memory archive" : "Reading memory archive";
   if (toolName === "delete_shared_memory") return `Deleting shared memory: ${detail(record.path)}`;
+  if (toolName === "suggest_team_learning") return "Suggesting a team learning";
   if (toolName === "web_search") return `Searching the web: ${detail(record.query)}`;
   if (toolName === "web_fetch") return `Reading page: ${detail(redactActivityUrl(record.url))}`;
   if (toolName === "service_call") return `Using service: ${detail(record.service)}`;
@@ -366,7 +371,7 @@ function toAgentTool(
     viaUseTool = false,
   }: { deferred?: ConnectorTool[]; listed?: ConnectorTool[]; viaUseTool?: boolean } = {},
 ): AgentTool {
-  return {
+  const agentTool: AgentTool = {
     name: exposedName,
     label: tool.name,
     description: tool.description,
@@ -524,6 +529,13 @@ function toAgentTool(
           await host.captureCheckpoint?.(toolCallId || rawCallId, executionId);
           if (host.pausePending)
             return { content: [], details: { skipped: true }, terminate: true };
+          // Checked right before the count goes up, so calls running together cannot all pass.
+          const wrapUpAfter = host.request.wrapUpAfterToolCalls;
+          if (wrapUpAfter && host.toolCallBudget.count >= wrapUpAfter)
+            return {
+              content: [{ type: "text", text: WRAP_UP_SKIPPED_TOOL_RESULT }],
+              details: { skipped: true },
+            };
           if (!beginToolCall(host)) {
             return {
               content: [{ type: "text", text: "Skipped: tool-call limit reached." }],
@@ -757,12 +769,33 @@ function toAgentTool(
         },
       ),
   };
+  // Pi runs a batch's calls at once; messages to the person still arrive in the order sent,
+  // and a question or takeover pauses the turn only once the messages before it are out.
+  const { execute } = agentTool;
+  if (tool.name === "ask_user" || tool.name === "request_takeover")
+    return {
+      ...agentTool,
+      execute: (...args) => (host.messageOrder ?? Promise.resolve()).then(() => execute(...args)),
+    };
+  if (tool.name !== "message_user") return agentTool;
+  return {
+    ...agentTool,
+    execute: (...args) => {
+      const result = (host.messageOrder ?? Promise.resolve()).then(() => execute(...args));
+      host.messageOrder = result.then(
+        () => undefined,
+        () => undefined,
+      );
+      return result;
+    },
+  };
 }
 
 function isAgentToolExecutionResult(result: unknown): result is AgentToolExecutionResult {
   if (
     !result ||
     typeof result !== "object" ||
+    !isInternalAgentToolResult(result) ||
     (result as { kind?: unknown }).kind !== "agent_tool_result" ||
     (((result as { terminate?: unknown }).terminate === true || isToolPauseResult(result)) &&
       !isInternalTermination(result)) ||
@@ -836,7 +869,11 @@ export interface ToolHost {
   modelResponses?: number;
   /** Connector tools find_tool found this turn, by id, for use_tool to run. */
   foundConnectorTools?: Map<string, string>;
+  /** The latest message_user call, which the next one waits for. */
+  messageOrder?: Promise<void>;
 }
+
+export const WRAP_UP_STOPPED_NOTE = "I stopped here because this task used all its tool calls.";
 
 export function toolCallBudgetExceededMessage(limit: number) {
   return `I stopped after reaching the limit of ${limit} tool calls in this turn. Send another message to continue.`;

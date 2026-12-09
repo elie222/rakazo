@@ -1351,6 +1351,7 @@ describe("what a save leaves of a login's key, its stop, its other sites and its
             run: { ...bot, id: "run-1" },
             secrets: [],
             state: { reply: { pendingProgress: "" } },
+            context: { signal: new AbortController().signal },
           } as never,
           {
             args: { name: "shop", type: "login", origin: site, username: "fake-user" },

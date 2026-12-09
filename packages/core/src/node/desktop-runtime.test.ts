@@ -1092,6 +1092,7 @@ describe("shared Linux desktop lifecycle", () => {
           mode === "replacement"
             ? [
                 "python3() {",
+                '  case "$1" in -I) shift ;; esac',
                 `  rm -f ${shellQuote(ready)}`,
                 `  ${shellQuote(python)} ${shellQuote(sleeper)} ${shellQuote(`--user-data-dir=${profile}`)} --remote-debugging-port=9337 </dev/null >/dev/null 2>&1 &`,
                 `  printf %s "$!" >${shellQuote(replacementPidFile)}`,
@@ -2266,4 +2267,14 @@ describe("shared Linux desktop lifecycle", () => {
     },
     120_000,
   );
+
+  it("runs host control Python snippets in isolated mode (-I) and matches both isolated and legacy terminal servers", () => {
+    expect(stopBrowserProfileCommand("/tmp/profile", "/tmp/pid")).toContain("python3 -I -c ");
+    expect(managedDesktopCommand("screen-a", undefined, DEFAULT_DESKTOP_ENV, "tok")).toContain(
+      "python3 -I -c ",
+    );
+    const termCmd = terminalCommand("ctrl-tok", "term-tok", "/workspace");
+    expect(termCmd).toContain("nohup python3 -I /tmp/rakazo/rakazo-terminal.py");
+    expect(termCmd).toContain("python[0-9.]* (-I )?/tmp/rakazo/rakazo-terminal.py");
+  });
 });

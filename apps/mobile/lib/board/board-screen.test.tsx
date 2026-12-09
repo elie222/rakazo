@@ -2,8 +2,8 @@
 
 import type { Ticket } from "@rakazo/contracts";
 import { deferred, flush } from "@rakazo/core/test-async";
-import type { EffectCallback, ReactNode } from "react";
-import { act, createElement, useEffect } from "react";
+import type { ReactNode } from "react";
+import { act, createElement } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -37,10 +37,6 @@ vi.mock("../api/roster-signals", () => ({
   },
 }));
 vi.mock("../settings/back-to-settings", () => ({ useBackToSettings: () => undefined }));
-vi.mock("expo-router", () => ({
-  useFocusEffect: (effect: EffectCallback) => useEffect(effect, [effect]),
-  useIsFocused: () => true,
-}));
 vi.mock("react-native", () => ({
   ActivityIndicator: () => createElement("div", { role: "progressbar" }),
   Alert: { alert: state.alert },

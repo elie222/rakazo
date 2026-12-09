@@ -3,7 +3,7 @@ import { TAKEOVER_COMPUTER_DONE_STATE } from "@rakazo/core";
 import { deferred } from "@rakazo/core/test-async";
 import { notifyManager } from "@tanstack/react-query";
 import type { ReactNode } from "react";
-import { act, useEffect } from "react";
+import { act } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -29,11 +29,6 @@ vi.mock("../../lib/native/native", () => ({
   native: {},
   useMobileTokens: () => ({}),
   useResolvedAppearance: () => "light",
-}));
-vi.mock("expo-router", () => ({
-  useFocusEffect: (callback: () => undefined | (() => void)) => {
-    useEffect(() => callback(), [callback]);
-  },
 }));
 vi.mock("@rakazo/chat-ui/native", () => ({ ChatMarkdown: () => null }));
 vi.mock("../native/native-symbol", () => ({ NativeSymbol: () => null }));

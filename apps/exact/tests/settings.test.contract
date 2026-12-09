@@ -179,6 +179,23 @@ test "the appearance chosen is kept across launches" on web, macos
   reload
   expect state scheme == "dark"
 
+test "the haptics choice stays off after restarting the app" on ios
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/general"
+  clock data
+  clock settle
+  expect tree has "device-haptics"
+  expect state hapticsEnabled == true
+  tap "device-haptics"
+  expect state hapticsEnabled == false
+  reload
+  clock data
+  expect state hapticsEnabled == false
+
 test "the Account section checks the new password and changes it" on web, macos
   answer fetch "https://rakazo.test/api/auth/account-security" with 200 {"hasPassword": true, "passwordChangeEnabled": true, "freshOidcAuth": false, "ssoLinked": false, "emailDeletion": false, "sso": null}
   type "server" "rakazo.test"
@@ -401,6 +418,89 @@ test "the account's passkeys are renamed and deleted" on web, macos
   tap "passkey-delete-confirm"
   clock data
   expect tree missing "passkey-pk1"
+
+test "Generating matching bot photos opens a saved draft without sending it"
+  answer fetch "https://rakazo.test/rpc/me" with 200 {"json":{"userId":"u1","name":"Ada","email":"ada@rakazo.test","spaceId":"s1","botAvatarSet":"organic"}}
+  answer fetch "https://rakazo.test/rpc/botAvatars/generation" with 200 {"json":{"available":true}}
+  answer fetch "https://rakazo.test/rpc/botAvatars/createDesigner" with 200 {"json":{"id":"designer","name":"Avatar designer","spaceId":"s1"}}
+  answer fetch "https://rakazo.test/rpc/threads/get" with 200 {"json":{"threadId":"designer-thread","botId":"designer","cursor":0,"olderCursor":null,"run":null,"messages":[]}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/general"
+  clock data
+  clock settle
+  tap "generate-matching-bot-photos"
+  clock data
+  clock settle
+  expect text "composer" == "Make a matching set of profile pictures for every other bot in this space. Ask me what style I'd like first. Then make one picture per bot, all at once, and show me the set. Once I'm happy, set each one as that bot's picture. Keep them here so I can swap one later."
+  expect sent sendMessage times == 0
+  reload
+  clock data
+  clock settle
+  expect text "composer" == "Make a matching set of profile pictures for every other bot in this space. Ask me what style I'd like first. Then make one picture per bot, all at once, and show me the set. Once I'm happy, set each one as that bot's picture. Keep them here so I can swap one later."
+
+test "The Mac designer draft survives a save in another chat" on macos
+  answer fetch "https://rakazo.test/rpc/me" with 200 {"json":{"userId":"u1","name":"Ada","email":"ada@rakazo.test","spaceId":"s1","botAvatarSet":"organic"}}
+  answer fetch "https://rakazo.test/rpc/botAvatars/generation" with 200 {"json":{"available":true}}
+  answer fetch "https://rakazo.test/rpc/botAvatars/createDesigner" with 200 {"json":{"id":"designer","name":"Avatar designer","spaceId":"s1"}}
+  answer fetch "https://rakazo.test/rpc/threads/get" with 200 {"json":{"threadId":"designer-thread","botId":"designer","cursor":0,"olderCursor":null,"run":null,"messages":[]}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "chat-b1"
+  clock data
+  expect tree has "composer"
+  tap "open-settings"
+  session settings
+  clock data
+  tap "settings-general"
+  clock data
+  clock settle
+  tap "generate-matching-bot-photos"
+  clock data
+  clock settle
+  expect tree has "open-avatar-designer"
+  session main
+  type "composer" "Keep the research notes."
+  clock data
+  session settings
+  tap "open-avatar-designer"
+  session main
+  clock data
+  clock settle
+  expect text "composer" == "Make a matching set of profile pictures for every other bot in this space. Ask me what style I'd like first. Then make one picture per bot, all at once, and show me the set. Once I'm happy, set each one as that bot's picture. Keep them here so I can swap one later."
+  session settings
+  expect text "settings-title" == "General"
+  expect tree missing "composer"
+  session main
+  type "home" "/chat/bot/b1"
+  reload
+  clock data
+  clock settle
+  expect text "composer" == "Keep the research notes."
+
+test "A matching-photo save failure retries on the same designer" on web
+  answer fetch "https://rakazo.test/rpc/me" with 200 {"json":{"userId":"u1","name":"Ada","email":"ada@rakazo.test","spaceId":"s1","botAvatarSet":"organic"}}
+  answer fetch "https://rakazo.test/rpc/botAvatars/generation" with 200 {"json":{"available":true}}
+  answer source createAvatarDesigner with {"id":"designer","error":"Could not save the photo request. Try again."}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/general"
+  clock data
+  clock settle
+  tap "generate-matching-bot-photos"
+  clock data
+  expect text "avatar-designer-error" == "Could not save the photo request. Try again."
+  tap "generate-matching-bot-photos"
+  expect sent createAvatarDesigner.1 == "designer"
 
 test "the General section saves bot style, language, timezone and chat preferences" on web, macos
   answer fetch "https://rakazo.test/rpc/me" with 200 {"json": {"userId": "u1", "name": "Ada", "email": "ada@rakazo.test", "spaceId": "s1", "botAvatarSet": "organic", "locale": "en", "timezone": "Pacific/Auckland", "chatPreferences": {"composerModelPicker": false, "streamReplies": true}, "labs": [], "labsAvailable": []}}
@@ -933,3 +1033,41 @@ test "Desktop sidebar density hides chat previews and survives reload" on web
   tap "sidebar-density-comfortable"
   tap "settings-done"
   expect text "preview-b1" == "The report is ready."
+
+
+test "the app icon link leads to General on the web" on web
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/app-icon"
+  clock data
+  clock settle
+  expect text "settings-title" == "General"
+  expect tree has "general-pane"
+
+test "a person can change the installed app icon and restore the original" on ios
+  prefer extension app-icon.icons=["sunglasses","bowtie"]
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/general"
+  clock data
+  clock settle
+  tap "open-app-icon"
+  clock data
+  clock settle
+  expect text "settings-title" == "App icon"
+  expect text "app-icon-bowtie" == "Bow tie"
+  expect tree has "app-icon-selected-original"
+  tap "app-icon-sunglasses"
+  tap "@app-icon" ok
+  clock data
+  expect tree has "app-icon-selected-sunglasses"
+  tap "app-icon-original"
+  tap "@app-icon" ok
+  clock data
+  expect tree has "app-icon-selected-original"

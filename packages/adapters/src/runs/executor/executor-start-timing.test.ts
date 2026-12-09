@@ -2,7 +2,6 @@ import type * as DbModule from "@rakazo/db";
 import { RunHistoryWriteError } from "@rakazo/db";
 import { createLogger, createTestSink, installLogger } from "@rakazo/logging";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type * as ComputerLifecycleModule from "../../computers/computer-lifecycle.js";
 import { ComputerBusyError } from "../../computers/computer-lifecycle.js";
 import { createRunExecutor } from "./executor.js";
 
@@ -19,12 +18,13 @@ vi.mock("@rakazo/db", async (importOriginal) => ({
   settleReleasedTakeoverCards: settleTakeoverCards,
 }));
 
-vi.mock("../../computers/computer-lifecycle.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof ComputerLifecycleModule>()),
-  acquireComputerExecutionLease: leases.acquire,
-  acquireDedicatedScreenLeaseFence: leases.dedicated,
-  releaseComputerExecutionLease: leases.release,
-}));
+vi.mock("../../computers/computer-lifecycle.js", async (importOriginal) =>
+  (await import("./executor.test-support.js")).fakeComputerLifecycle(importOriginal, {
+    acquireComputerExecutionLease: leases.acquire,
+    acquireDedicatedScreenLeaseFence: leases.dedicated,
+    releaseComputerExecutionLease: leases.release,
+  }),
+);
 
 const lease = {
   computerId: "computer-1",

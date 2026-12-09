@@ -1,7 +1,10 @@
 import { t } from "@lingui/core/macro";
 import {
   cancelResponseBody,
+  combineTranscript,
+  isAbortError,
   MAX_TRANSCRIPTION_RESPONSE_BYTES,
+  normalizedTranscript,
   readJsonObjectWithin,
   recognitionLocaleTag,
   speechLocaleTag,
@@ -126,72 +129,6 @@ export function recognitionLanguage(): string {
 export function transcriptionLanguage(): string | undefined {
   const tag = speechLocaleTag(getActiveUiLocale());
   return tag ? tag.split("-")[0]?.toLowerCase() : undefined;
-}
-
-function normalizedTranscript(text: string): string {
-  return text.trim().replace(/\s+/g, " ");
-}
-
-/**
- * Scripts written without spaces between words. Every character there is a letter, so
- * the whole-word rule cannot tell where a word ends; they count as word boundaries.
- * The prolonged sound mark (U+30FC) is Script=Common but is used inside Japanese words.
- */
-const UNSPACED_SCRIPT =
-  /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}ー]/u;
-
-function isUnspacedCharacter(char: string | undefined): boolean {
-  return char !== undefined && UNSPACED_SCRIPT.test(char);
-}
-
-/** Last code point of a string, read from its last two UTF-16 units only. */
-function lastCharacter(text: string): string | undefined {
-  return Array.from(text.slice(-2)).at(-1);
-}
-
-function startsWithWholePrefix(text: string, prefix: string): boolean {
-  const head = prefix.toLowerCase();
-  const tail = text.toLowerCase();
-  if (!tail.startsWith(head)) return false;
-  // Index by code point. A supplementary-plane letter is two UTF-16 units, and
-  // the first half alone is not a letter.
-  const point = tail.codePointAt(head.length);
-  if (point === undefined) return true;
-  const next = String.fromCodePoint(point);
-  if (isUnspacedCharacter(next) || isUnspacedCharacter(lastCharacter(head))) return true;
-  // Punctuation ends the retained word. Letters, numbers, and "_" continue it.
-  return !/[\p{L}\p{N}_]/u.test(next);
-}
-
-/** Join carried Web Speech with a restarted session at their longest whole-word overlap. */
-export function combineTranscript(prefix: string, speechText: string): string {
-  const head = normalizedTranscript(prefix);
-  const tail = speechText.trim();
-  if (!head) return tail;
-  if (!tail) return head;
-  if (startsWithWholePrefix(tail, head)) return tail;
-  const normalizedTail = normalizedTranscript(tail);
-  for (let start = 0; start < head.length; start += 1) {
-    const before = lastCharacter(head.slice(0, start));
-    const overlap = head.slice(start);
-    if (start > 0 && !/\s/u.test(before ?? "")) {
-      // No spaces to mark a word start: a short overlap there may be coincidence
-      // ("今日" then "日本" is not "今日本"), so it needs a clause break or 3+ characters.
-      const unspaced =
-        isUnspacedCharacter(before) ||
-        isUnspacedCharacter(String.fromCodePoint(overlap.codePointAt(0) ?? 0));
-      if (!unspaced) continue;
-      if (!/[。、！？，!?,.]/u.test(before ?? "") && Array.from(overlap).length < 3) continue;
-    }
-    if (startsWithWholePrefix(normalizedTail, overlap)) {
-      return head.slice(0, start) + normalizedTail;
-    }
-  }
-  const first = String.fromCodePoint(normalizedTail.codePointAt(0) ?? 0);
-  if (isUnspacedCharacter(lastCharacter(head)) && isUnspacedCharacter(first)) {
-    return head + normalizedTail;
-  }
-  return `${head} ${normalizedTail}`;
 }
 
 function speechRecognitionCtor(): SpeechRecognitionCtor | undefined {
@@ -730,7 +667,7 @@ export class Dictation {
       // means the deadline timer fired. Browsers may reject fetch as AbortError
       // instead of signal.reason; surface the timeout either way.
       if (this.token !== mine) return;
-      if (abort.signal.aborted || (error instanceof Error && error.name === "AbortError")) {
+      if (abort.signal.aborted || isAbortError(error)) {
         this.failListening(mine, timedOutMessage);
         return;
       }

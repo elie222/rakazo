@@ -110,6 +110,7 @@ export function useOnboardingModel({
   const providers = useMemo(() => {
     const seen = new Map<string, ModelCatalogEntry>();
     for (const entry of catalog) {
+      if (entry.auth === "cli") continue;
       if (!seen.has(entry.provider)) seen.set(entry.provider, entry);
     }
     return popularModelProvidersFirst(

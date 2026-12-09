@@ -24,7 +24,6 @@ vi.mock("react-native", () => ({
     return null;
   },
 }));
-vi.mock("expo-secure-store", () => ({ setItemAsync: vi.fn().mockResolvedValue(undefined) }));
 vi.mock("@expo/ui/swift-ui", () => ({
   Host: (props: { children: ReactNode }) => {
     swiftHost(props);
