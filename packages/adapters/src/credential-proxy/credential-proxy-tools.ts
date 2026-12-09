@@ -1,4 +1,6 @@
-import { CredentialProxySignUpEnded } from "@rakazo/adapter-kit";
+import type { CredentialProxyProvider } from "@rakazo/adapter-kit";
+import { CredentialProxyRefused, CredentialProxySignUpEnded } from "@rakazo/adapter-kit";
+import { commandVariableName } from "@rakazo/contracts";
 import type { RunContext } from "../runs/assembly/run-context.js";
 import { addRunSecrets, isRunTainted } from "../runs/assembly/run-context.js";
 import { runPromotesMidTurnNarration } from "../runs/assembly/run-replies.prompt.js";
@@ -8,6 +10,7 @@ import {
   findBotSecret,
   HIDDEN_ITEM,
   isSecretAlreadySaved,
+  shellCommandEnvironment,
   storeBotSecret,
   VaultItemRefusedError,
 } from "../secrets/bot-secrets.js";
@@ -22,7 +25,7 @@ import {
   credentialProxySignUpStarted,
 } from "./credential-proxy.prompt.js";
 import { CONNECT_CREDENTIAL_PROXY } from "./credential-proxy.tool-definition.js";
-import { credentialProxyRunState } from "./credential-proxy-shell.js";
+import { credentialProxyRunState, credentialProxySession } from "./credential-proxy-shell.js";
 
 /** Waiting ends with the run, or when this process starts stopping so it can hand the run on. */
 function waitSignal(ctx: RunContext) {
@@ -44,11 +47,33 @@ export async function credentialProxySignUpHeld(ctx: RunContext, toolName: strin
   );
 }
 
+/** Whether the proxy still takes the credential saved for this bot. Not reaching it throws. */
+async function savedCredentialWorks(ctx: RunContext, proxy: CredentialProxyProvider) {
+  const { env } = await shellCommandEnvironment({
+    prisma: ctx.deps.prisma,
+    secretStore: ctx.deps.secretStore,
+    scope: ctx.run,
+    registerRedactions: (values) => addRunSecrets(ctx, values),
+    keyOutage: "unset",
+  });
+  const credential = env[commandVariableName(proxy.credentialName)];
+  if (!credential) return false;
+  try {
+    await credentialProxySession(ctx, proxy, credential);
+    return true;
+  } catch (error) {
+    if (error instanceof CredentialProxyRefused) return false;
+    throw error;
+  }
+}
+
 /**
  * Connects the bot to the deployment's credential proxy. The first call starts a sign-up and
  * answers its link and code; the next waits while the person approves, then saves the new
- * credential in the vault this Space uses, as the command variable the proxy reads. The sign-up
- * lives in this attempt only: a run that ends first leaves the person to ask again.
+ * credential in the vault this Space uses, as the command variable the proxy reads. A saved one
+ * the proxy refuses, such as after its connection ended, is replaced where it is, so the bots it
+ * is limited to stay the same. The sign-up lives in this attempt only: a run that ends first
+ * leaves the person to ask again.
  */
 export const credentialProxyTools: ToolHandlers = {
   async [CONNECT_CREDENTIAL_PROXY](ctx, call) {
@@ -62,13 +87,14 @@ export const credentialProxyTools: ToolHandlers = {
     const signUp = state.signUp;
     if (!signUp) {
       const saved = await findBotSecret(deps.prisma, run, proxy.credentialName);
-      if (saved) {
+      if (saved && "hidden" in saved) return call.finish({ error: HIDDEN_ITEM });
+      if (saved && (await savedCredentialWorks(ctx, proxy))) {
         return call.finish({
-          error:
-            "hidden" in saved ? HIDDEN_ITEM : credentialProxyAlreadySaved(proxy.credentialName),
+          error: credentialProxyAlreadySaved(proxy.displayName, proxy.credentialName),
         });
       }
       state.signUp = await proxy.signUp({ name: ctx.bot.name }, ctx.context);
+      state.replaces = saved !== null;
       return call.finish({
         verificationUrl: state.signUp.verificationUrl,
         userCode: state.signUp.userCode,
@@ -112,13 +138,16 @@ export const credentialProxyTools: ToolHandlers = {
         scope: run,
         destination: { name: proxy.credentialName, origin: "", auth: { type: "command" } },
         plaintext: credential,
-        createOnly: true,
+        // A refused credential is replaced where it is, keeping the bots it is limited to.
+        createOnly: !state.replaces,
       });
     } catch (error) {
       // Saved meanwhile, or refused for a reason the person can act on (a full vault). Anything
       // else is not for the model to read.
       if (isSecretAlreadySaved(error)) {
-        return call.finish({ error: credentialProxyAlreadySaved(proxy.credentialName) });
+        return call.finish({
+          error: credentialProxyAlreadySaved(proxy.displayName, proxy.credentialName),
+        });
       }
       if (error instanceof VaultItemRefusedError) return call.finish({ error: error.message });
       throw error;

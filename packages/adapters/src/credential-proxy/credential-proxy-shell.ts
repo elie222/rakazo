@@ -1,4 +1,8 @@
-import type { ComputerRef, CredentialProxySession } from "@rakazo/adapter-kit";
+import type {
+  ComputerRef,
+  CredentialProxyProvider,
+  CredentialProxySession,
+} from "@rakazo/adapter-kit";
 import { CredentialProxyRefused } from "@rakazo/adapter-kit";
 import { commandVariableName } from "@rakazo/contracts";
 import { getLogger } from "@rakazo/logging";
@@ -22,6 +26,17 @@ function remember<T>(cache: Map<string, Promise<T>>, key: string, start: () => P
   cache.set(key, started);
   started.catch(() => cache.delete(key));
   return started;
+}
+
+/** The proxy's session for a credential, opened once per attempt and shared by its commands. */
+export function credentialProxySession(
+  ctx: RunContext,
+  proxy: CredentialProxyProvider,
+  credential: string,
+) {
+  return remember(credentialProxyRunState(ctx).sessions, credential, () =>
+    proxy.session(credential, ctx.context),
+  );
 }
 
 /** A client's verbose output can print the Basic proxy authorization its proxy URL's login makes. */
@@ -76,9 +91,7 @@ export async function credentialProxyEnvironment(
   };
   let session: CredentialProxySession;
   try {
-    session = await remember(state.sessions, credential, () =>
-      proxy.session(credential, ctx.context),
-    );
+    session = await credentialProxySession(ctx, proxy, credential);
   } catch (error) {
     return skipped(error instanceof CredentialProxyRefused ? "refused" : "unavailable", error);
   }

@@ -13,7 +13,7 @@ export function credentialProxySkippedNotice(
 ): string {
   const skipped = "so this command ran without it and its calls carried no kept keys.";
   if (reason === "refused") {
-    return `${proxy} refused the saved ${credentialName}, ${skipped} Its connection may have ended: to connect again, forget_secret ${credentialName}, then call ${CONNECT_CREDENTIAL_PROXY}.`;
+    return `${proxy} refused the saved ${credentialName}, ${skipped} Its connection may have ended: call ${CONNECT_CREDENTIAL_PROXY} to connect again.`;
   }
   if (reason === "setup") return `${proxy} could not be set up on this computer, ${skipped}`;
   return `${proxy} could not be reached, ${skipped}`;
@@ -30,8 +30,8 @@ export function credentialProxyConnected(proxy: string, expiresAt: Date | null):
     : connected;
 }
 
-export function credentialProxyAlreadySaved(credentialName: string): string {
-  return `${credentialName} is already saved, so this bot is connected. To connect anew, forget_secret ${credentialName} first.`;
+export function credentialProxyAlreadySaved(proxy: string, credentialName: string): string {
+  return `${credentialName} is saved and ${proxy} takes it, so this bot is connected. To connect anew, the user disconnects it in ${proxy} first.`;
 }
 
 export function credentialProxySignUpEnded(proxy: string, reason: "denied" | "expired"): string {

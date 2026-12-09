@@ -14,10 +14,15 @@ import { asSystem } from "../system-db.js";
 
 const hasDb = process.env.VERIFY_DATABASE === "1" && Boolean(process.env.DATABASE_URL);
 const CREDENTIAL = "oc_agent_fakeproductcredential";
+const FIRST = "oc_agent_fakefirstcredential";
+const RECONNECTED = "oc_agent_fakereconnectedcredential";
 const GATEWAY = "gateway.onecli.test:443";
 const calls: string[] = [];
+/** Each approval answers the next token; a token in `ended` is refused as a session that is over. */
+const tokens = [CREDENTIAL, FIRST, RECONNECTED];
+const ended = new Set<string>();
 
-/** The OneCLI API calls the adapter makes, answered as an approved request and a live session. */
+/** The OneCLI API calls the adapter makes, answered as approved requests and their sessions. */
 const fakeOneCli = createServer((request, response) => {
   const route = `${request.method} ${request.url}`;
   calls.push(route);
@@ -43,9 +48,15 @@ const fakeOneCli = createServer((request, response) => {
     gateway: { scheme: "https", address: GATEWAY },
   };
   if (route === "POST /v2/agent-session-requests/request_1/token") {
-    return send(200, { ...session, vaultId: "vault_1", token: CREDENTIAL });
+    return send(200, { ...session, vaultId: "vault_1", token: tokens.shift() });
   }
-  if (route === "GET /v2/agent-sessions/me") return send(200, session);
+  if (route === "GET /v2/agent-sessions/me") {
+    const token = request.headers.authorization?.replace(/^Bearer /, "") ?? "";
+    if (ended.has(token)) {
+      return send(401, { error: { code: "session_over", message: "This session is over." } });
+    }
+    return send(200, session);
+  }
   send(404, { error: { code: "not_found", message: "Not found" } });
 });
 
@@ -85,7 +96,7 @@ describe.skipIf(!hasDb)("connecting a bot to a credential proxy", () => {
     }
   });
 
-  it("saves the approved credential, then sends the bot's shell commands through the proxy", async () => {
+  it("saves the approved credential, sends shell commands through the proxy, and reconnects in place", async () => {
     let script: Array<{ name: string; args: Record<string, unknown> } | { text: string }> = [];
     const instructions: string[] = [];
     const runtime = vi
@@ -152,6 +163,37 @@ describe.skipIf(!hasDb)("connecting a bot to a credential proxy", () => {
       }
       expect(calls.filter((call) => call === "POST /v2/agent-session-requests")).toHaveLength(1);
       expect(calls.filter((call) => call === "GET /v2/agent-sessions/me")).toHaveLength(1);
+
+      // The session ends: a command runs without the proxy and says why.
+      ended.add(CREDENTIAL);
+      script = [{ name: "shell", args: { command: "echo three" } }];
+      const third = await finishRun(me, bot.id, thread.id);
+      const told = await Promise.all([
+        db.message.findMany({ where: { runId: third } }),
+        db.externalEffect.findMany({ where: { runId: third } }),
+      ]);
+      expect(JSON.stringify(told)).toContain("Its connection may have ended");
+
+      // Connecting again after the end replaces the saved credential in place, so the bots it is
+      // limited to stay the same. A chat with command output would hold connecting for approval.
+      const other = await seedOwner("reconnect");
+      script = [
+        connect,
+        { text: "Open https://app.onecli.test/start-session and enter ABCD-EFGH." },
+        connect,
+      ];
+      await finishRun(other.me, other.bot.id, other.thread.id);
+      const saved = await db.vaultCredential.findFirstOrThrow({
+        where: { userId: other.me.userId, name: "onecli-agent-credential" },
+      });
+      expect(await store.load(saved.ciphertext, saved.id)).toBe(FIRST);
+      ended.add(FIRST);
+      await finishRun(other.me, other.bot.id, other.thread.id);
+      const replaced = await db.vaultCredential.findFirstOrThrow({
+        where: { userId: other.me.userId, name: "onecli-agent-credential" },
+      });
+      expect(replaced.id).toBe(saved.id);
+      expect(await store.load(replaced.ciphertext, replaced.id)).toBe(RECONNECTED);
     } finally {
       runtime.mockRestore();
       execute.mockRestore();

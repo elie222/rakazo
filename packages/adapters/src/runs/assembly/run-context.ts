@@ -281,6 +281,8 @@ export interface RunState {
     setUp: Map<string, Promise<void>>;
     /** A sign-up the bot started and has not finished waiting on. */
     signUp?: CredentialProxySignUp;
+    /** Whether that sign-up replaces a saved credential the proxy refused. */
+    replaces?: boolean;
   };
   handedOff: boolean;
   terminalCheckpointComplete: boolean;

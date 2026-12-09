@@ -39,7 +39,8 @@ managing key is refused.
 Every bot that can use the item goes through the same OneCLI agent session. To keep some bots
 out, limit the item to chosen bots in the Vault. To disconnect, end the session in OneCLI, which
 stops its token. Removing the item only stops Rakazo giving it to new commands. After a session
-ends, ask the bot to connect again.
+ends, ask the bot to connect again: the new token replaces the saved one in place, so the bots
+the item is limited to stay the same.
 
 ## What changes for a command
 
