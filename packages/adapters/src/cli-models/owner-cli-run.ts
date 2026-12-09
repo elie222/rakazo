@@ -72,6 +72,7 @@ export async function ownerCliRun(prisma: PrismaClient, request: AgentRunRequest
       }),
     );
   }
+  if (origin.trigger === "messaging") return origin.sourceMessage?.authorUserId === ownerId;
   if (origin.trigger !== "user" && origin.trigger !== "follow_up") return false;
   return !origin.sourceMessage?.authorUserId || origin.sourceMessage.authorUserId === ownerId;
 }
