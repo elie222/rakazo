@@ -31,6 +31,8 @@ import type {
   MemoryProviderResolver,
   MessagingDelivery,
   MessagingInstallations,
+  PersonalCliHostCheck,
+  PersonalCliProber,
   PhoneCallService,
   PiOAuthLogins,
   PlanLimitsReader,
@@ -64,7 +66,9 @@ import { availabilityRoutes } from "./routes/availability.js";
 import { boardsRoutes } from "./routes/boards.js";
 import { botAvatarRoutes } from "./routes/bot-avatars.js";
 import { botsRoutes } from "./routes/bots.js";
+import { calendarRoutes } from "./routes/calendar.js";
 import { capabilitiesRoutes } from "./routes/capabilities.js";
+import { collectionsRoutes } from "./routes/collections.js";
 import { computerRoutes } from "./routes/computer.js";
 import { computerProviderRoutes } from "./routes/computer-provider.js";
 import { connectionsRoutes } from "./routes/connections.js";
@@ -72,6 +76,7 @@ import { contentRoutes } from "./routes/content.js";
 import { createRouterContext } from "./routes/context.js";
 import { credentialProviderRoutes } from "./routes/credential-providers.js";
 import { devicesRoutes } from "./routes/devices.js";
+import { mailRoutes } from "./routes/mail.js";
 import { mcpRoutes } from "./routes/mcp.js";
 import { memoryRoutes } from "./routes/memory.js";
 import { messagingRoutes } from "./routes/messaging.js";
@@ -80,6 +85,7 @@ import { onboardingRoutes } from "./routes/onboarding.js";
 import { organizationsRoutes } from "./routes/organizations.js";
 import { pagesRoutes } from "./routes/pages.js";
 import { paymentWalletRoutes } from "./routes/payment-wallet.js";
+import { pinsRoutes } from "./routes/pins.js";
 import { routinesRoutes } from "./routes/routines.js";
 import { spacesRoutes } from "./routes/spaces.js";
 import { spendingLimitRoutes } from "./routes/spending-limit.js";
@@ -123,6 +129,11 @@ export interface RouterDeps {
   memoryProviders: MemoryProviderResolver;
   home: AgentHomeStore;
   secrets: SecretStore;
+  /** Optional overrides for personal local CLI availability and model probing in tests. */
+  personalCli?: {
+    hostEligible?: PersonalCliHostCheck;
+    probe?: PersonalCliProber;
+  };
   /** The deployment's image and video provider, when one is configured. */
   mediaGeneration?: MediaGenerationProvider;
   organizationLoginBrowser?: {
@@ -250,6 +261,10 @@ export function createRouter(deps: RouterDeps) {
     ...messagingRoutes(ctx),
     ...contentRoutes(ctx),
     ...pagesRoutes(ctx),
+    ...pinsRoutes(ctx),
+    ...collectionsRoutes(ctx),
+    ...calendarRoutes(ctx),
+    ...mailRoutes(ctx),
     ...paymentWalletRoutes(ctx),
     ...spendingLimitRoutes(ctx),
     ...credentialProviderRoutes(ctx),

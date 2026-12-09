@@ -20,6 +20,7 @@ interface TableSpec {
     | "memoryRevision"
     | "memberMemoryDocument"
     | "memberMemoryRevision"
+    | "memorySuggestion"
     | "thread"
     | "botEmailMessage"
     | "meetingSession"
@@ -27,6 +28,7 @@ interface TableSpec {
     | "nativeCalendarRequest"
     | "routineItem"
     | "pageReaderState"
+    | "collectionRecord"
     | "task";
   /** Scans return them in this order as `values`. */
   columns: string[];
@@ -80,6 +82,20 @@ const TABLES: TableSpec[] = [
       FROM page_reader_states WHERE id > ${cursor} ORDER BY id LIMIT ${limit}`,
     writePlaintext: (id, row) => Prisma.sql`
       UPDATE page_reader_states SET "values" = ${JSON.stringify(row.values)}::jsonb WHERE id = ${id}`,
+  },
+  {
+    model: "CollectionRecord",
+    delegate: "collectionRecord",
+    columns: ["values"],
+    json: true,
+    updatedAt: true,
+    scan: (cursor, limit) => Prisma.sql`
+      SELECT id, jsonb_build_array("values") AS values, "spaceId", "collectionId" AS owner,
+        "searchTokens" IS NOT NULL AS tokens
+      FROM collection_records WHERE id > ${cursor} ORDER BY id LIMIT ${limit}`,
+    writePlaintext: (id, row) => Prisma.sql`
+      UPDATE collection_records SET "values" = ${JSON.stringify(row.values)}::jsonb,
+        "searchTokens" = ARRAY[]::INTEGER[] WHERE id = ${id}`,
   },
   {
     model: "MeetingSession",
@@ -208,6 +224,18 @@ const TABLES: TableSpec[] = [
       WHERE r.id > ${cursor} ORDER BY r.id LIMIT ${limit}`,
     writePlaintext: (id, row) =>
       Prisma.sql`UPDATE member_memory_revisions SET content = ${row.content as string} WHERE id = ${id}`,
+  },
+  {
+    model: "MemorySuggestion",
+    delegate: "memorySuggestion",
+    columns: ["content"],
+    json: false,
+    updatedAt: true,
+    scan: (cursor, limit) => Prisma.sql`
+      SELECT id, jsonb_build_array(content) AS values, "spaceId", "botId" AS owner FROM memory_suggestions
+      WHERE id > ${cursor} ORDER BY id LIMIT ${limit}`,
+    writePlaintext: (id, row) =>
+      Prisma.sql`UPDATE memory_suggestions SET content = ${row.content as string} WHERE id = ${id}`,
   },
   {
     model: "Thread",
@@ -486,6 +514,8 @@ export async function contentEncryptionStatus(
     UNION ALL
     SELECT 'member_memory_revisions', count(*), count(*) FILTER (WHERE content NOT LIKE 'rkz1:%') FROM member_memory_revisions
     UNION ALL
+    SELECT 'memory_suggestions', count(*), count(*) FILTER (WHERE content NOT LIKE 'rkz1:%') FROM memory_suggestions
+    UNION ALL
     SELECT 'threads', count(*) FILTER (WHERE "historyCompactionSummary" IS NOT NULL),
       count(*) FILTER (WHERE "historyCompactionSummary" NOT LIKE 'rkz1:%') FROM threads
     UNION ALL
@@ -508,6 +538,12 @@ export async function contentEncryptionStatus(
     SELECT 'page_reader_states', count(*), count(*) FILTER (WHERE jsonb_array_length("values") > 0
       AND NOT jsonb_exists("values"->0, '$sealed'))
       FROM page_reader_states
+    UNION ALL
+    SELECT 'collection_records', count(*), count(*) FILTER (WHERE NOT CASE jsonb_typeof("values")
+      WHEN 'object' THEN jsonb_exists("values", '$sealed')
+      WHEN 'array' THEN jsonb_array_length("values") = 0 OR jsonb_exists("values"->0, '$sealed')
+      ELSE false END)
+      FROM collection_records
     UNION ALL
     SELECT 'phone_calls', count(*), count(*) FILTER (WHERE "toNumber" NOT LIKE 'rkz1:%'
       OR "toLabel" NOT LIKE 'rkz1:%' OR goal NOT LIKE 'rkz1:%' OR outcome NOT LIKE 'rkz1:%'

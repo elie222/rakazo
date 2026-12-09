@@ -70,6 +70,7 @@ vi.mock("@rakazo/ui-web", () => {
   return {
     Disclosure: Container,
     Field: Container,
+    FormActions: Container,
     FieldLabel: ({ htmlFor, children, ...props }: ComponentProps<"label">) => (
       <label htmlFor={htmlFor} {...props}>
         {children}

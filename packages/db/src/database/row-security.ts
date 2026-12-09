@@ -129,6 +129,7 @@ export const ROW_SECURITY_MODELS: ReadonlySet<string> = new Set([
   "MemoryRevision",
   "MemberMemoryDocument",
   "MemberMemoryRevision",
+  "MemorySuggestion",
   "Artifact",
   "Secret",
   "BotSecret",
@@ -182,6 +183,7 @@ export const ROW_SECURITY_MODELS: ReadonlySet<string> = new Set([
   "MessagingInstallation",
   "MessagingInstallSession",
   "MessagingOutbound",
+  "MessagingDeliveryReceipt",
   "ExternalConversation",
   "ExternalMessage",
   "SteeringMessage",
@@ -189,6 +191,8 @@ export const ROW_SECURITY_MODELS: ReadonlySet<string> = new Set([
   "SpeechCost",
   "ScratchpadItem",
   "BotEmailMessage",
+  "EmailLabel",
+  "BotEmailMessageLabel",
   "BotEmailSend",
   "ActionApprovalRule",
   "SpaceModelRoleChoice",
@@ -209,6 +213,12 @@ export const ROW_SECURITY_MODELS: ReadonlySet<string> = new Set([
   "PageReaderState",
   "PageApp",
   "PageRevisionRequest",
+  "SidebarPin",
+  "Collection",
+  "CollectionRecord",
+  "CollectionRecordKey",
+  "CollectionRecordRelation",
+  "CollectionRecordActivity",
 ]);
 
 /**

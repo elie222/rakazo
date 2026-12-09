@@ -763,6 +763,9 @@ importers:
       tailwindcss:
         specifier: 4.3.5
         version: 4.3.5
+      uqr:
+        specifier: 0.1.3
+        version: 0.1.3
       vite:
         specifier: 8.3.7
         version: 8.3.7(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.50.0)(tsx@4.23.15)(yaml@2.9.1)
@@ -1078,6 +1081,9 @@ importers:
       '@mozilla/readability':
         specifier: 0.6.0
         version: 0.6.0
+      '@onecli-sh/sdk':
+        specifier: 4.2.0
+        version: 4.2.0
       '@opentelemetry/api':
         specifier: 1.10.0
         version: 1.10.0
@@ -1123,6 +1129,9 @@ importers:
       chat-adapter-sendblue:
         specifier: 0.2.0
         version: 0.2.0(chat@4.44.0(supports-color@8.1.1)(zod@4.6.7))
+      disk:
+        specifier: 1.19.0
+        version: 1.19.0(zod@4.6.7)
       eventsource-parser:
         specifier: 3.1.1
         version: 3.1.1
@@ -1814,6 +1823,22 @@ packages:
     peerDependenciesMeta:
       zod:
         optional: true
+
+  '@archildata/api-types@0.0.111':
+    resolution: {integrity: sha512-IC+fp/hkUw7laWtnDmddp75ZShkBH1Lv+zfq1AFFDxIFJpAwEketDNxjGr4OVB2+mBa0ecJXC6e0O4ZOYnF7cA==}
+    peerDependencies:
+      '@bufbuild/protobuf': ^2.16.0
+    peerDependenciesMeta:
+      '@bufbuild/protobuf':
+        optional: true
+
+  '@archildata/core@0.1.0':
+    resolution: {integrity: sha512-9EpNl38MGecyCWwXW4DIu8pYdsF3nQBqA8cVPt2AI9vVdAS9I2zSeI98UkVSmFdIGr1wqTJUBj5pFbxXeZRaww==}
+    engines: {node: '>= 18'}
+
+  '@archildata/git@0.1.0':
+    resolution: {integrity: sha512-buoYrpnjIeqbCpc3qQWvLvkF9icVoVIWkZ0wMrj2FHCqL/JuInZPzo8wZ2eqkj+JEzsk3A9sVigbUOIOIpYSrA==}
+    engines: {node: '>= 20'}
 
   '@asamuzakjp/css-color@7.1.6':
     resolution: {integrity: sha512-jZJUZX0mR6JqnjQGb79yTYbR5WXmACmcLoFSgZk+7W+0qMJ8jWGRp9ncYvE1ihwL3dwbmfeCe6/O0rRwWTko4g==}
@@ -4456,6 +4481,10 @@ packages:
   '@oclif/plugin-autocomplete@3.3.0':
     resolution: {integrity: sha512-5CRpSH9FNub2IwAej2PxR6GEbQNLCy0XTzp/KqpZh6U4qiCTLPz20IXcUx9luarJBKRe2qu1cy1acHggo2MMcQ==}
     engines: {node: '>=22.0.0'}
+
+  '@onecli-sh/sdk@4.2.0':
+    resolution: {integrity: sha512-Lc91py2Gh6qUV4oUsd32V6ElnVZ5tvat7Cz7QtQazHtqOW77ouz1/DYrdyLrJjCSS6/PYR/dAXfj5Jg7IZnPpQ==}
+    engines: {node: '>=22'}
 
   '@opentelemetry/api-logs@0.218.0':
     resolution: {integrity: sha512-fmEWp5kXlGEc3i/lR698Hz41DfGyN4Tbe4g7L1AxSc7fF8Xeh/FQ9Quqpa9dVA413Q1Ad43QOLzU4JoXgbFPWw==}
@@ -8675,6 +8704,16 @@ packages:
   dir-glob@3.0.1:
     resolution: {integrity: sha512-WkrWp9GR4KXfKGYzOLmTuGVi1UWFfws377n9cc55/tb6DuqyF6pcQ5AbiHEshaDpY9v6oaSr2XCDidGmMwdzIA==}
     engines: {node: '>=8'}
+
+  disk@1.19.0:
+    resolution: {integrity: sha512-MjBo4znoEEtGu3SzWHg1ukgL4fcDRlcBoRuuQ2adkTcMLYPso3By/8niKE2F5jV988d06q9UJnmrTfS8/wYqXA==}
+    engines: {node: '>= 22.19.0'}
+    hasBin: true
+    peerDependencies:
+      zod: ^4.4.3
+    peerDependenciesMeta:
+      zod:
+        optional: true
 
   dmg-builder@26.18.1:
     resolution: {integrity: sha512-ihBAAhXUQiO+fIQGirYSLuKfgGa81zIrIzgSSkbm1fPcE0cXqnxNLtUQgxYHpezxWOaeXxmh9AuPemONZuMKbg==}
@@ -13409,6 +13448,9 @@ packages:
     peerDependencies:
       browserslist: '>= 4.21.0'
 
+  uqr@0.1.3:
+    resolution: {integrity: sha512-0rjE8iEJe4YmT9TOhwsZtqCMRLc5DXZUI2UEYUUg63ikBkqqE5EYWaI0etFe/5KUcmcYwLih2RND1kq+hrUJXA==}
+
   uri-js@4.4.1:
     resolution: {integrity: sha512-7rKUyy33Q1yc98pQ1DAmLtwX109F7TIfWlW1Ydo8Wl1ii1SeHieeh0HHfPeL2fMXK6z0s8ecKs9frCuLJvndBg==}
 
@@ -14166,6 +14208,16 @@ snapshots:
       standardwebhooks: 1.1.1
     optionalDependencies:
       zod: 4.6.7
+
+  '@archildata/api-types@0.0.111(@bufbuild/protobuf@2.17.0)':
+    optionalDependencies:
+      '@bufbuild/protobuf': 2.17.0
+
+  '@archildata/core@0.1.0': {}
+
+  '@archildata/git@0.1.0':
+    dependencies:
+      '@archildata/core': 0.1.0
 
   '@asamuzakjp/css-color@7.1.6':
     dependencies:
@@ -17596,6 +17648,8 @@ snapshots:
       ejs: 3.1.10
     transitivePeerDependencies:
       - supports-color
+
+  '@onecli-sh/sdk@4.2.0': {}
 
   '@opentelemetry/api-logs@0.218.0':
     dependencies:
@@ -22126,6 +22180,16 @@ snapshots:
   dir-glob@3.0.1:
     dependencies:
       path-type: 4.0.0
+
+  disk@1.19.0(zod@4.6.7):
+    dependencies:
+      '@archildata/api-types': 0.0.111(@bufbuild/protobuf@2.17.0)
+      '@archildata/core': 0.1.0
+      '@archildata/git': 0.1.0
+      '@bufbuild/protobuf': 2.17.0
+      undici: 8.12.4
+    optionalDependencies:
+      zod: 4.6.7
 
   dmg-builder@26.18.1(electron-builder-squirrel-windows@26.18.1)(supports-color@8.1.1):
     dependencies:
@@ -27821,6 +27885,8 @@ snapshots:
       browserslist: 4.28.8
       escalade: 3.2.0
       picocolors: 1.1.1
+
+  uqr@0.1.3: {}
 
   uri-js@4.4.1:
     dependencies:

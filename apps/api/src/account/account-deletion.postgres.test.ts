@@ -357,6 +357,14 @@ describePostgres("account deletion on bot computers (PostgreSQL)", () => {
         content: "private note",
       },
     });
+    await system.memorySuggestion.create({
+      data: {
+        spaceId: ids.sharedSpace,
+        botId: ids.stayerBot,
+        proposerUserId: ids.leaver,
+        content: "private suggestion",
+      },
+    });
     const storageKey = `fake/${suffix}/leaver-private.pdf`;
     await system.artifact.create({
       data: {
@@ -391,6 +399,7 @@ describePostgres("account deletion on bot computers (PostgreSQL)", () => {
     expect(await system.memberMemoryDocument.count({ where: { memberUserId: ids.leaver } })).toBe(
       0,
     );
+    expect(await system.memorySuggestion.count({ where: { proposerUserId: ids.leaver } })).toBe(0);
   });
 
   it("finishes on a retry after a provider fails, and a third run changes nothing", async () => {

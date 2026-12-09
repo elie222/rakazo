@@ -50,6 +50,12 @@ describe("preferences realtime signals", () => {
       createRouter({
         prisma: {
           space: unpausedSpace,
+          $transaction: vi.fn(async (fn: (tx: unknown) => Promise<unknown>) =>
+            fn({
+              $queryRaw: vi.fn(async () => [{ labs: [] }]),
+              user: { update: vi.fn(async () => ({ id: actor.userId })) },
+            }),
+          ),
           user: {
             update: vi.fn(async () => ({ id: actor.userId })),
           },
@@ -60,7 +66,10 @@ describe("preferences realtime signals", () => {
       { context: { actor } },
     );
 
-    await client.preferences.update({ labs: ["board"], locale: "fr" });
+    await client.preferences.update({
+      labToggle: { feature: "board", enabled: true },
+      locale: "fr",
+    });
 
     expect(publishSpaceChange).toHaveBeenCalledExactlyOnceWith(
       accountPreferencesChangesScope(actor.userId),

@@ -31,7 +31,10 @@ vi.mock("../computers/computer-lifecycle.js", async (original) => ({
   ...(await original()),
   provisionComputer: vi.fn(),
 }));
-vi.mock("../computers/computer-idle.js", () => ({ scheduleComputerSleep: vi.fn() }));
+vi.mock("../computers/computer-idle.js", async (original) => ({
+  ...(await original()),
+  scheduleComputerSleep: vi.fn(),
+}));
 
 const NOW = new Date("2026-10-16T12:00:00.000Z");
 
@@ -374,7 +377,7 @@ describe("tickRoutineWatch", () => {
     const tick = await tickRoutineWatch(
       deps,
       routine,
-      { ...target, privateChat: true },
+      { ...target, sharedComputerOff: true },
       scheduledAt,
     );
     expect(tick).toEqual({ run: false });
@@ -693,6 +696,28 @@ describe("tickRoutineWatch", () => {
       expect(messages).toEqual([]);
     },
   );
+
+  it("checks a private chat's watch on that member's own computer", async () => {
+    const { deps, routine } = setup({});
+    routine.watch = { kind: "files", paths: ["inbox"] } as unknown as typeof routine.watch;
+    const own = { id: "member-computer", scope: "member", kind: "vm" };
+    vi.mocked(deps.prisma.bot.findUnique).mockResolvedValue({
+      id: "bot-1",
+      spaceId: "space-1",
+      conversationMode: "private",
+      computer: { id: "computer-1", scope: "team", kind: "vm" },
+    } as never);
+    // The bot is still private and the member still in its Space.
+    vi.mocked(deps.prisma.$transaction).mockImplementation(async (fn) =>
+      (fn as (client: unknown) => unknown)({
+        $queryRaw: vi.fn(async () => [{ id: "bot-1" }]),
+        computer: { findUnique: vi.fn(async () => null), upsert: vi.fn(async () => own) },
+      }),
+    );
+    vi.mocked(provisionComputer).mockRejectedValueOnce(new ComputerBusyError());
+    await expect(checkRoutineWatch(deps, { ...routine, memberUserId: "user-2" })).rejects.toThrow();
+    expect(provisionComputer).toHaveBeenCalledWith(deps, "member-computer", expect.anything());
+  });
 
   it("applies approval rules to the real tool behind a lazy catalog call", async () => {
     const { deps, routine } = setup({ data: "ok" });

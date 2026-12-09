@@ -74,9 +74,10 @@ import {
   createImportedBots,
   previewAgentImport,
 } from "../bots/agent-import.js";
+import { createImportedGroups } from "../bots/agent-import-groups.js";
 import { deleteAgentSecret, listAgentSecrets, putAgentSecret } from "../bots/agent-secrets.js";
 import { validateBotModelUpdate } from "../bots/bot-model-update.js";
-import { loadBotForRemoval } from "../bots/bot-removal.js";
+import { loadBotForRemoval, memberComputersOnModeSwitch } from "../bots/bot-removal.js";
 import { createBotFromTemplate, listBotTemplates } from "../bots/bot-templates.js";
 import { botIntroPrompt } from "../bots/hidden-turns.prompt.js";
 import {
@@ -375,6 +376,14 @@ export function botsRoutes(ctx: RouterContext) {
       importMany: authed.bots.importMany.handler(async ({ context, input }) =>
         createImportedBots(agentImportServices, context.actor, input, context.signal),
       ),
+      importGroups: authed.bots.importGroups.handler(async ({ context, input }) =>
+        createImportedGroups(
+          agentImportServices as AgentImportServices,
+          context.actor,
+          input,
+          context.signal,
+        ),
+      ),
       importSetupState: authed.bots.importSetupState.handler(async ({ context, input }) =>
         agentImportSetupState(agentImportServices as AgentImportServices, context.actor, input),
       ),
@@ -489,6 +498,7 @@ export function botsRoutes(ctx: RouterContext) {
               }
             : undefined;
         const updated = await commitBotUpdate({
+          onModeSwitch: memberComputersOnModeSwitch(deps, context.actor, input),
           actor: context.actor,
           prisma: deps.prisma,
           notify: (threadId, seq) => deps.events.notify(threadId, seq),

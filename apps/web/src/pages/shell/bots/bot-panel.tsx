@@ -49,6 +49,7 @@ import {
   VoiceRow,
 } from "./bot-settings-sections";
 import { InstructionSettings } from "./instruction-settings";
+import { MemorySuggestionsSection } from "./memory-suggestions-section";
 
 const ScratchpadSection = lazyComponent(() =>
   import("../../space/ScratchpadSection").then((module) => module.ScratchpadSection),
@@ -650,8 +651,7 @@ export function BotSettings({
           ) : null}
         </div>
         <div className="space-y-6">
-          {/* Off in private chats, so the panel shows no computer to wake. */}
-          {computer && bot.conversationMode !== "private" ? (
+          {computer ? (
             <PanelSection label={<Trans>Computer</Trans>}>{computer}</PanelSection>
           ) : null}
           {routines ? (
@@ -694,6 +694,7 @@ export function BotSettings({
             <ScratchpadSection botId={bot.id} conversationMode={bot.conversationMode} />
           </Suspense>
         </ErrorBoundary>
+        <MemorySuggestionsSection key={bot.id} botId={bot.id} />
         <div className="mt-6" data-testid="bot-settings-advanced">
           <SectionHeading variant="label" className="flex min-h-6 items-center">
             <button

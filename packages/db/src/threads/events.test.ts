@@ -1066,10 +1066,12 @@ describe("releaseUserControl", () => {
       },
       bot: {
         findFirst: vi.fn().mockResolvedValue({ thread: { id: "thread-1" } }),
-        findUnique: vi.fn().mockResolvedValue({ thread: { id: "thread-1" } }),
       },
       computer: { updateMany: vi.fn().mockResolvedValue({ count: cleared }) },
-      thread: { update: vi.fn().mockResolvedValue({ nextEventSeq: 8 }) },
+      thread: {
+        findUnique: vi.fn().mockResolvedValue({ id: "thread-1" }),
+        update: vi.fn().mockResolvedValue({ nextEventSeq: 8 }),
+      },
       event: {
         create: vi.fn(async ({ data }: { data: { seq: number; type: string } }) => ({
           ...event(data.seq),
@@ -1127,7 +1129,7 @@ describe("releaseUserControl", () => {
 
     await expect(releaseUserControl(prisma, input)).resolves.toBe(true);
     // Only recordings bound to this very lease are locked and ended.
-    expect(tx.$queryRaw.mock.calls[0]?.slice(1)).toEqual(["lease-1"]);
+    expect(tx.$queryRaw.mock.calls.map((call) => call.slice(1))).toContainEqual(["lease-1"]);
     expect(tx.taughtSkill.update).toHaveBeenCalledWith(
       expect.objectContaining({
         where: { id: "skill-1" },

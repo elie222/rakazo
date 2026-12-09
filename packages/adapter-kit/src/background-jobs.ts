@@ -142,6 +142,8 @@ export interface BackgroundJobPayloads {
   };
   /** Deletes a provider machine once no stored computer points at it and none may still keep it. */
   "computer.machine-cleanup": UnreferencedMachine;
+  /** Deletes a retired member computer with its machine and home; `userId` is its member. */
+  "computer.member-cleanup": { spaceId: string; userId: string; computerId: string };
   /** Backup for answering one inbound team-chat message, and the end of its routine routing. */
   "team_chat.engage": { externalMessageId: string };
   /** Decide whether a conversation's unanswered team-chat messages need the bot. */
@@ -256,11 +258,6 @@ const lifecycleEmailPayload = z.object({
     html: z.string().optional(),
     headers: z.record(z.string(), z.string()).optional(),
   }),
-});
-
-// compat-shim(after v0.20.0): delayed reminders can outlive the release that retired them.
-const retiredModelConnectionReminder = lifecycleEmailPayload.extend({
-  kind: z.literal("model-connection"),
 });
 
 const payloadSchemas = {
@@ -394,6 +391,11 @@ const payloadSchemas = {
     machineId: z.string().min(1),
     homeKey: z.string().min(1).optional(),
   }),
+  "computer.member-cleanup": z.object({
+    spaceId: z.string().min(1),
+    userId: z.string().min(1),
+    computerId: z.string().min(1),
+  }),
   "team_chat.engage": z.object({ externalMessageId: z.string().min(1) }),
   "team_chat.ambient": z.object({ conversationId: z.string().min(1) }),
   "cloud_agent.poll": z.object({ agentId: z.string().min(1) }),
@@ -441,9 +443,6 @@ export async function dispatchBackgroundJob(
   execution?: BackgroundJobExecution,
   attempt?: BackgroundJobAttempt,
 ): Promise<void> {
-  if (name === "email.lifecycle" && retiredModelConnectionReminder.safeParse(payload).success) {
-    return;
-  }
   const job = parseBackgroundJob(name, payload);
   const handler = handlers[job.name] as (
     payload: typeof job.payload,
@@ -830,6 +829,27 @@ export function machineCleanupJob(machine: UnreferencedMachine, availableAt: Dat
     payload: machine,
     availableAt,
     replaceKey: machineCleanupJobKey(machine.provider, machine.machineId),
+    maxAttempts: MACHINE_CLEANUP_MAX_ATTEMPTS,
+  };
+}
+
+export function memberComputerCleanupJobKey(computerId: string): string {
+  return `computer.member-cleanup:${computerId}`;
+}
+
+/**
+ * Deletes a retired member computer with its machine and home: due at `availableAt` as the
+ * backup to the cleanup right after the retirement commits, or now after that cleanup failed.
+ */
+export function memberComputerCleanupJob(
+  payload: BackgroundJobPayloads["computer.member-cleanup"],
+  availableAt?: Date,
+): BackgroundJob {
+  return {
+    name: "computer.member-cleanup",
+    payload,
+    ...(availableAt ? { availableAt } : {}),
+    replaceKey: memberComputerCleanupJobKey(payload.computerId),
     maxAttempts: MACHINE_CLEANUP_MAX_ATTEMPTS,
   };
 }

@@ -17,12 +17,14 @@ const APPROVAL_EXEMPT_TOOLS = new Set([
   "user_computer_list",
   "read_file",
   "read_history",
+  "read_memory_archive",
   "search_history",
   "write_file",
   "shell",
   "open_path",
   "launch_app",
   "remember",
+  "suggest_team_learning",
   "request_takeover",
   "request_secret",
   "generate_secret",
@@ -58,6 +60,7 @@ const OUTSIDE_RUN_SAFE_BUILTIN_TOOLS = new Set([
   "read_email",
   "read_file",
   "read_history",
+  "read_memory_archive",
   "recall_memory",
   "reflect_memory",
   "request_takeover",
@@ -331,6 +334,7 @@ const OWN_STATE_RESULT_TOOLS = new Set([
   "save_memory",
   "save_page",
   "delete_shared_memory",
+  "suggest_team_learning",
   "schedule_cancel",
   "schedule_create",
   "schedule_list",
@@ -367,7 +371,7 @@ export function connectorReadRequiresApproval(input: {
   return input.tainted && !input.connectorTrusted;
 }
 
-const MEMORY_WRITE_TOOLS = new Set(["remember", "save_memory"]);
+const MEMORY_WRITE_TOOLS = new Set(["remember", "save_memory", "suggest_team_learning"]);
 const SKILL_WRITE_TOOLS = new Set(["skill_create", "skill_update"]);
 
 /**

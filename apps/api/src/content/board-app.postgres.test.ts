@@ -41,7 +41,9 @@ describePostgres("ticket board app wiring", () => {
         });
       for (const enabled of [false, true]) {
         if (enabled) {
-          const saved = await call("preferences/update", { labs: ["board"] });
+          const saved = await call("preferences/update", {
+            labToggle: { feature: "board", enabled: true },
+          });
           expect(saved.status).toBe(200);
         }
         const me = await call("me");

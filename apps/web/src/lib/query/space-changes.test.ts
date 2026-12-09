@@ -59,9 +59,14 @@ it("marks the vault and the credential provider reads stale after a vault signal
   expect(client.getQueryState(bots)?.isInvalidated).toBe(false);
 });
 
-it("invalidates memory settings, notes and budgets after a memory change", async () => {
+it("invalidates memory settings, notes, budgets and suggestions after a memory change", async () => {
   const client = new QueryClient();
-  const reads = [key("memory", "providerConfig"), key("memory", "list"), key("memory", "budget")];
+  const reads = [
+    key("memory", "providerConfig"),
+    key("memory", "list"),
+    key("memory", "budget"),
+    key("memory", "suggestions"),
+  ];
   const unrelated = key("bots", "list");
   for (const queryKey of [...reads, unrelated]) client.setQueryData(queryKey, []);
 

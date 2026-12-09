@@ -26,6 +26,7 @@ import {
   McpDefaultOAuthClientInput,
   McpDefaultOAuthClientsSchema,
   McpRemoteEndpointSchema,
+  McpServerAccountInput,
   McpServerConfigInput,
   McpServerSchema,
   McpSourcePresetSchema,
@@ -186,6 +187,8 @@ export const integrationsRpc = {
           }),
         )
         .output(z.object({ server: McpServerSchema, signIn: McpOAuthBeginSchema })),
+      /** Adds another account to a personal remote server, with the same bots as it. */
+      addAccount: oc.input(McpServerAccountInput).output(McpServerSchema),
       update: oc
         .input(
           z.union([McpServerEditInput, z.object({ id: Id, secret: z.string().min(1).max(16384) })]),
@@ -284,7 +287,7 @@ export const integrationsRpc = {
   messaging: {
     installations: {
       list: oc.output(MessagingInstallationsStatusSchema),
-      /** Without a bot, the workspace answers as the first bot in the user's default space. */
+      /** Connects to the chosen bot's Space; without one, to the first bot in the current Space. */
       start: oc.input(z.object({ botId: Id.optional() })).output(z.object({ url: z.string() })),
       complete: oc
         .input(z.object({ state: z.string().max(64), code: z.string().max(4096) }))

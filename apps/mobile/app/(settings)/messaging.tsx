@@ -11,6 +11,7 @@ import type {
 } from "@rakazo/contracts";
 import {
   createMessagingLinkGuard,
+  isTelegramProvider,
   messagingChatApps,
   messagingLinkUrl,
   messagingProviderName,
@@ -83,6 +84,7 @@ export default function MessagingSettings() {
   const reload = () => {
     for (const read of reads) void read.refetch();
   };
+  const [openError, setOpenError] = useState<{ code: string; message: string } | null>(null);
   const [link, setLink] = useState<{
     code: string;
     expiresAt: string;
@@ -117,18 +119,23 @@ export default function MessagingSettings() {
       }
     },
     onSaved: (issued, { request, provider, row, botId, knownIdentityBots }) => {
-      if (request.isCurrent()) setLink({ ...issued, botId, provider, row, knownIdentityBots });
+      if (request.isCurrent()) {
+        setOpenError(null);
+        setLink({ ...issued, botId, provider, row, knownIdentityBots });
+      }
     },
   });
   const busy = change.pending;
   // A code request that was superseded keeps its failure to itself.
   const issueError = issue.error && issue.input?.request.isCurrent() ? issue.error : null;
   const failed = change.error ?? issueError;
-  const error = failed ? errorText(failed) : null;
+  const activeOpenError = openError && openError.code === link?.code ? openError.message : null;
+  const error = activeOpenError ?? (failed ? errorText(failed) : null);
   useFocusEffect(
     useCallback(
       () => () => {
         linkGuard.invalidate();
+        setOpenError(null);
         setLink(null);
       },
       [linkGuard],
@@ -157,6 +164,7 @@ export default function MessagingSettings() {
   function act(action: (send: SaveSend) => Promise<unknown>) {
     linkGuard.invalidate();
     issue.reset();
+    setOpenError(null);
     setLink(null);
     change.run(action);
   }
@@ -327,7 +335,12 @@ export default function MessagingSettings() {
     <MenuPickerMenu
       key={key}
       label={t`Bot`}
-      choices={workspaceBots.map((bot) => ({ key: bot.id, label: bot.name }))}
+      choices={workspaceBots.map((bot) => ({
+        key: bot.id,
+        label: bot.spaceName
+          ? t`${ph({ bot: bot.name })}, ${ph({ space: bot.spaceName })}`
+          : bot.name,
+      }))}
       value=""
       disabled={busy || issuingLink}
       onChange={installSlack}
@@ -363,13 +376,14 @@ export default function MessagingSettings() {
     const address = status?.addresses?.[link.provider];
     const app = messagingProviderName(link.provider);
     const url = address ? messagingLinkUrl(link.provider, address, link.code) : null;
+    const isTelegram = isTelegramProvider(link.provider);
     const code = (
       <Text
         key={url ? undefined : `code:${row}`}
         selectable
         style={[styles.code, url && { paddingHorizontal: 0 }]}
       >
-        {url && address
+        {url && address && isTelegram
           ? t`Tap Start within 10 minutes, or send ${ph({ code: link.code })} to ${ph({ address })}.`
           : address
             ? t`Send ${ph({ code: link.code })} to ${ph({ address })} from ${ph({ app })} within 10 minutes.`
@@ -387,7 +401,18 @@ export default function MessagingSettings() {
           prominence="primary"
           size="compact"
           fill={false}
-          onPress={() => void Linking.openURL(url)}
+          onPress={() => {
+            const launchedCode = link.code;
+            setOpenError(null);
+            void Promise.resolve()
+              .then(() => Linking.openURL(url))
+              .catch(() => {
+                setOpenError({
+                  code: launchedCode,
+                  message: t`Couldn't open ${app}. Send the code manually.`,
+                });
+              });
+          }}
         />
         {code}
       </View>

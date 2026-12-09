@@ -14,7 +14,7 @@ import {
   zonedDateTime,
 } from "@rakazo/core";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
-import { Prisma, runAsSystemInTransaction } from "@rakazo/db";
+import { Prisma, runAsSystem, runAsSystemInTransaction } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import type { McpEventClient } from "../mcp/events/event-client.js";
 import { mcpEventToolError, validateMcpRoutineEvent } from "../mcp/events/event-client.js";
@@ -452,6 +452,7 @@ export async function changeUserTimezone(
     labs?: string[];
     marketingEmailOptOutAt?: Date | null;
   },
+  resolveLabs?: (currentLabs: readonly string[]) => string[] | undefined,
 ): Promise<void> {
   const woken: { id: string; nextRunAt: Date }[] = [];
   const movedSpaces = new Set<string>();
@@ -462,9 +463,16 @@ export async function changeUserTimezone(
       // The lock serializes overlapping zone saves: each reads the previous zone only
       // after the last save committed, so no routine keeps an intermediate zone.
       await tx.$queryRaw`SELECT id FROM "user" WHERE id = ${userId} FOR UPDATE`;
-      const user = await tx.user.findUnique({ where: { id: userId }, select: { timezone: true } });
-      if (!user || (user.timezone === timezone && !other)) return;
-      await tx.user.update({ where: { id: userId }, data: { timezone, ...other } });
+      const user = await tx.user.findUnique({
+        where: { id: userId },
+        select: { timezone: true, labs: true },
+      });
+      const nextLabs = user && resolveLabs ? resolveLabs(user.labs) : undefined;
+      if (!user || (user.timezone === timezone && !other && nextLabs === undefined)) return;
+      await tx.user.update({
+        where: { id: userId },
+        data: { timezone, ...other, ...(nextLabs === undefined ? {} : { labs: nextLabs }) },
+      });
       if (user.timezone === timezone || !timezone || !user.timezone) return;
       // Lock the rows about to move, so a run firing meanwhile cannot advance one between
       // the read and the write: its claim lands after the commit and re-derives from the
@@ -609,10 +617,13 @@ async function activeRoutineConflict(
     name: string;
   },
 ): Promise<string | undefined> {
-  const active = await prisma.routine.findMany({
-    where: { spaceId: input.spaceId, botId: input.botId, active: true },
-    select: { id: true, name: true, threadId: true, memberUserId: true },
-  });
+  // The limit is the bot's, so members' private routines count though the caller can't see them.
+  const active = await runAsSystem("bot active routine limit", () =>
+    prisma.routine.findMany({
+      where: { spaceId: input.spaceId, botId: input.botId, active: true },
+      select: { id: true, name: true, threadId: true, memberUserId: true },
+    }),
+  );
   const sameName = active.find((row) => {
     const sameScope = input.memberUserId
       ? row.memberUserId === input.memberUserId

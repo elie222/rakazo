@@ -2,7 +2,7 @@ import { Trans, useLingui } from "@lingui/react/macro";
 import type { McpServer } from "@rakazo/contracts";
 import type { McpOAuthIssuerHint } from "@rakazo/core";
 import { mcpOAuthIssuerHint, remoteMcpServerEdit, remoteMcpServerUpdate } from "@rakazo/core";
-import { Button, Field, FieldLabel, Input } from "@rakazo/ui-web";
+import { Button, Field, FieldLabel, FormActions, Input } from "@rakazo/ui-web";
 import { ArrowUpRight, Check, Copy } from "lucide-react";
 import { useId, useState } from "react";
 import { useCopyText } from "../../lib/copy-text";
@@ -126,10 +126,7 @@ export function McpOAuthClientSetup({
         />
       </Field>
       {error ? <ErrorNotice error={error} /> : null}
-      <div className="flex items-center gap-2">
-        <Button type="submit" size="sm" disabled={!canSubmit}>
-          {saveAndSignIn.pending ? <Trans>Connecting…</Trans> : <Trans>Save and sign in</Trans>}
-        </Button>
+      <FormActions>
         {onCancel ? (
           <Button
             type="button"
@@ -141,7 +138,10 @@ export function McpOAuthClientSetup({
             <Trans>Cancel</Trans>
           </Button>
         ) : null}
-      </div>
+        <Button type="submit" size="sm" disabled={!canSubmit}>
+          {saveAndSignIn.pending ? <Trans>Connecting…</Trans> : <Trans>Save and sign in</Trans>}
+        </Button>
+      </FormActions>
     </form>
   );
 }

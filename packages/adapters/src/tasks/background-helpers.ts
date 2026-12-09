@@ -25,7 +25,7 @@ import {
   validateBotModelChange,
 } from "../models/model-selection.js";
 import type { RunContext } from "../runs/assembly/run-context.js";
-import { chatPageScope } from "../runs/assembly/run-context.js";
+import { chatResourceScope } from "../runs/assembly/run-context.js";
 import { runLeaseFor } from "../runs/assembly/run-messages.js";
 import type { ExecutorDeps } from "../runs/executor/executor-deps.js";
 import { fleetPrepareDeps } from "../runs/turn/run-model.js";
@@ -45,6 +45,11 @@ import {
 } from "./background-helpers.prompt.js";
 
 const RESULT_LIMIT = 12_000;
+/**
+ * A helper works unattended through one long turn, so nothing else bounds it: no person ends it,
+ * and a model with a large window would carry every tool result whole until that window fills.
+ */
+export const HELPER_RUN_LIMITS = { contextBudgetTokens: 128_000, wrapUpAfterToolCalls: 60 };
 
 // Stop only settles a card, so it brings no job queue.
 type HelperDeps = Pick<ExecutorDeps, "prisma"> & {
@@ -504,7 +509,7 @@ async function shownInParentChat(
     ? await tx.page.findMany({
         where: {
           id: { in: pageIds },
-          ...chatPageScope({ ...run, groupId, memberUserId }),
+          ...chatResourceScope({ ...run, groupId, memberUserId }),
         },
         select: { id: true },
       })

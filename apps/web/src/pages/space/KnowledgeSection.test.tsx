@@ -55,6 +55,12 @@ vi.mock("@rakazo/ui-web", () => {
     FieldLabel: ({ htmlFor, children }: ComponentProps<"label">) => (
       <label htmlFor={htmlFor}>{children}</label>
     ),
+    FormActions: ({ destructive, children }: { destructive?: ReactNode; children?: ReactNode }) => (
+      <div>
+        {destructive}
+        {children}
+      </div>
+    ),
     Checkbox: ({
       onCheckedChange,
       ...props
