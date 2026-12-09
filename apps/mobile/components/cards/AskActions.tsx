@@ -1,7 +1,11 @@
-import { MenuView } from "@expo/ui/community/menu";
 import { useLingui } from "@lingui/react/macro";
 import { BOT_INSTRUCTIONS_MAX_LENGTH } from "@rakazo/contracts";
-import { askOptionLetter, inlineCustomAskAnswer, resolveAskChoice } from "@rakazo/core";
+import {
+  approvalMenuAnswers,
+  askOptionLetter,
+  inlineCustomAskAnswer,
+  resolveAskChoice,
+} from "@rakazo/core";
 import { routineApprovalActionLabel } from "@rakazo/i18n/routine-approval";
 import { typeScale } from "@rakazo/ui-tokens";
 import { useState } from "react";
@@ -19,17 +23,11 @@ import { errorText } from "../../lib/api/user-error";
 import { mobileTokens } from "../../lib/appearance/appearance";
 import type { AskAction } from "../../lib/cards/ask-action-label";
 import { askActionLabel } from "../../lib/cards/ask-action-label";
-import { native, useResolvedAppearance } from "../../lib/native/native";
+import { native } from "../../lib/native/native";
 import { NativeActionButton } from "../native/native-action-button";
 import { NativeSymbol } from "../native/native-symbol";
 
 const styles = StyleSheet.create({
-  more: {
-    alignItems: "center",
-    justifyContent: "center",
-    minWidth: 44,
-    minHeight: 44,
-  },
   option: {
     alignItems: "center",
     borderRadius: 12,
@@ -92,7 +90,11 @@ export function AskActions({
     ? inlineCustomAskAnswer(selectedAnswer, actions, answerIsSeparate)
     : undefined;
   const customLetter = askOptionLetter(actions.length);
-  const always = routineUpdate && actions.some((action) => action.id === "always");
+  // An approval's answers stack at one width; a phone has no room for three in a row.
+  const stacked = approval && !routineUpdate && instructions === undefined;
+  const row = approval && !stacked;
+  // These sit in the menu beside the card's title (AskTitle).
+  const menuAnswers = approvalMenuAnswers({ routineUpdate, actions });
   const displayActions =
     instructions !== undefined
       ? actions.flatMap((action) =>
@@ -102,9 +104,7 @@ export function AskActions({
         )
       : actions;
 
-  const inlineActions = always
-    ? displayActions.filter((action) => action.id !== "always")
-    : displayActions;
+  const inlineActions = displayActions.filter((action) => !menuAnswers.includes(action.id));
 
   async function submit(answer: string) {
     if (disabled || submitting) return;
@@ -132,15 +132,15 @@ export function AskActions({
       ) : null}
       <View
         style={{
-          flexDirection: approval ? "row" : "column",
+          flexDirection: row ? "row" : "column",
           // Option rows stack full width; a wrapping column sizes its line to the
           // widest row's own width, which collapses stretched rows.
-          flexWrap: approval ? "wrap" : "nowrap",
+          flexWrap: row ? "wrap" : "nowrap",
           gap: approval ? 6 : 8,
         }}
       >
         {inlineActions.map((action) => {
-          const emphasized = action.id === "allow" || action.id === "always";
+          const emphasized = action.id === "allow";
           if (instructions !== undefined)
             return (
               <NativeActionButton
@@ -180,7 +180,7 @@ export function AskActions({
                 onAccessibilityAction={onAccessibilityAction}
                 label={label}
                 prominence={emphasized ? "primary" : "secondary"}
-                fill={false}
+                fill={stacked}
                 disabled={disabled || submitting}
                 busy={pendingAction === action.id}
                 onPress={() => void submit(action.id)}
@@ -323,56 +323,7 @@ export function AskActions({
             </Pressable>
           )
         ) : null}
-        {always ? (
-          <RoutineApprovalMenu
-            disabled={disabled || submitting}
-            busy={pendingAction === "always"}
-            onApprove={() => void submit("always")}
-          />
-        ) : null}
       </View>
     </View>
-  );
-}
-
-function RoutineApprovalMenu({
-  disabled,
-  busy,
-  onApprove,
-}: {
-  disabled: boolean | undefined;
-  busy: boolean;
-  onApprove: () => void;
-}) {
-  const { t } = useLingui();
-  const appearance = useResolvedAppearance();
-  const tokens = mobileTokens();
-  return (
-    <MenuView
-      actions={[
-        {
-          id: "always",
-          title: routineApprovalActionLabel("always") ?? "",
-          attributes: { disabled },
-        },
-      ]}
-      colorScheme={appearance}
-      onPressAction={onApprove}
-    >
-      <View
-        accessible
-        accessibilityRole="button"
-        accessibilityState={{ disabled, busy }}
-        accessibilityLabel={busy ? t`Sending…` : t`More approval options`}
-        style={styles.more}
-      >
-        <NativeSymbol
-          ios="ellipsis"
-          android="ellipsis-horizontal"
-          size={20}
-          color={tokens.foreground}
-        />
-      </View>
-    </MenuView>
   );
 }

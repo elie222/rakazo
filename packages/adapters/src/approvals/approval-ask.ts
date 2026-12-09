@@ -267,6 +267,11 @@ export function buildApprovalAskBlock(
     ),
     detail: safeDetail,
     ...(fetchSite ? { site: fetchSite } : {}),
+    // Fetches can ask about many sites, so the owner can stop being asked about any of them. A
+    // flag rather than an action, so apps that predate it keep showing the usual card.
+    ...(toolName === "web_fetch" && fetchSite && !onceOnly && fullScopeShown
+      ? { anySite: true as const }
+      : {}),
     status: "pending",
     actions:
       toolName === "create_space"
