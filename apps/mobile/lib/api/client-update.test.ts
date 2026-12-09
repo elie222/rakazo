@@ -176,13 +176,13 @@ describe("update required", () => {
     expect(rn.Linking.openURL).toHaveBeenCalledExactlyOnceWith(IOS_APP_STORE_URL);
   });
 
-  it("still opens the store when a foreground update check stalls without settling", async () => {
+  it("still opens the store on a slow foreground check without canceling staging or overlapping checks", async () => {
     vi.useFakeTimers();
     let now = 0;
     const stop = watchForegroundUpdates(() => now);
-    const stalled = deferred<{ isAvailable: boolean; isRollBackToEmbedded: boolean }>();
+    const slow = deferred<{ isAvailable: boolean; isRollBackToEmbedded: boolean }>();
     try {
-      updates.checkForUpdateAsync.mockReturnValueOnce(stalled.promise);
+      updates.checkForUpdateAsync.mockReturnValueOnce(slow.promise);
       now = FOREGROUND_UPDATE_CHECK_MS;
       for (const listener of [...rn.listeners]) listener("background");
       for (const listener of [...rn.listeners]) listener("active");
@@ -195,15 +195,21 @@ describe("update required", () => {
       expect(updates.reloadAsync).not.toHaveBeenCalled();
       expect(rn.Linking.openURL).toHaveBeenCalledExactlyOnceWith(IOS_APP_STORE_URL);
 
-      // Once the foreground check's own deadline expires, a late resolution must not start a fetch.
-      await vi.advanceTimersByTimeAsync(5_000);
-      stalled.resolve({ isAvailable: true, isRollBackToEmbedded: false });
+      // Another caller arriving while the native check is still in flight joins it instead of overlapping.
+      const second = reloadAppForRecovery(50);
+      await vi.advanceTimersByTimeAsync(50);
+      expect(await second).toBe(true);
+      expect(updates.checkForUpdateAsync).toHaveBeenCalledOnce();
+
+      // A slow foreground response still stages the update for the next launch without reloading.
+      await vi.advanceTimersByTimeAsync(10_000);
+      slow.resolve({ isAvailable: true, isRollBackToEmbedded: false });
     } finally {
       stop();
       vi.useRealTimers();
       await flush();
     }
-    expect(updates.fetchUpdateAsync).not.toHaveBeenCalled();
+    expect(updates.fetchUpdateAsync).toHaveBeenCalledOnce();
   });
 });
 

@@ -46,31 +46,33 @@ export function clientBuildHeaders(): Record<string, string> {
 }
 
 /** Download a newer update or rollback; expo-updates runs it on the next launch unless reloaded. */
-async function downloadUpdate(timeoutMs = UPDATE_CHECK_TIMEOUT_MS): Promise<DownloadOutcome> {
-  if (!Updates.isEnabled) return "none";
-  if (downloading) {
-    const deadline = requestDeadline(timeoutMs, "Update check timed out.");
-    try {
-      return await withAbort(downloading, deadline.signal);
-    } finally {
-      deadline.dispose();
-    }
-  }
-  const deadline = requestDeadline(timeoutMs, "Update check timed out.");
+function downloadUpdate(): Promise<DownloadOutcome> {
+  if (!Updates.isEnabled) return Promise.resolve("none");
+  if (downloading) return downloading;
   const run = (async (): Promise<DownloadOutcome> => {
-    const check = await withAbort(Updates.checkForUpdateAsync(), deadline.signal);
+    const check = await Updates.checkForUpdateAsync();
     if (!check.isAvailable && !check.isRollBackToEmbedded) return "none";
-    const fetched = await withAbort(Updates.fetchUpdateAsync(), deadline.signal);
+    const fetched = await Updates.fetchUpdateAsync();
     if (fetched.isNew) return "update";
     if (fetched.isRollBackToEmbedded) return "rollback";
     return "none";
-  })();
+  })().finally(() => {
+    if (downloading === run) downloading = null;
+  });
   downloading = run;
+  return run;
+}
+
+/** Bound how long an interactive caller waits without canceling or detaching the native check. */
+async function waitForDownload(
+  label: string,
+  timeoutMs: number,
+): Promise<DownloadOutcome | undefined> {
+  const deadline = requestDeadline(timeoutMs, "Update check timed out.");
   try {
-    return await run;
+    return await bestEffort(label, withAbort(downloadUpdate(), deadline.signal));
   } finally {
     deadline.dispose();
-    if (downloading === run) downloading = null;
   }
 }
 
@@ -99,10 +101,9 @@ export function canReloadForRecovery(): boolean {
  */
 export async function applyAvailableUpdate(
   shouldReload: () => boolean = () => true,
-  timeoutMs = UPDATE_CHECK_TIMEOUT_MS,
 ): Promise<boolean> {
   if (!Updates.isEnabled) return false;
-  const outcome = await bestEffort("check for recovery update", downloadUpdate(timeoutMs));
+  const outcome = await bestEffort("check for recovery update", downloadUpdate());
   if (!outcome || outcome === "none" || !shouldReload()) return false;
   return reloadBundle();
 }
@@ -114,7 +115,7 @@ export async function applyAvailableUpdate(
  */
 export async function reloadAppForRecovery(timeoutMs = UPDATE_CHECK_TIMEOUT_MS): Promise<boolean> {
   if (!Updates.isEnabled) return false;
-  await bestEffort("check for recovery update", downloadUpdate(timeoutMs));
+  await waitForDownload("check for recovery update", timeoutMs);
   return reloadBundle();
 }
 
@@ -141,7 +142,7 @@ async function androidUpdateUrl(): Promise<string> {
 
 /** Apply a newer over-the-air update now if one exists; otherwise send the user to the store. */
 export async function applyRequiredUpdate(timeoutMs = UPDATE_CHECK_TIMEOUT_MS): Promise<void> {
-  const outcome = await bestEffort("check for required update", downloadUpdate(timeoutMs));
+  const outcome = await waitForDownload("check for required update", timeoutMs);
   if (outcome === "update" && (await reloadBundle())) return;
   const url =
     Platform.OS === "android"
