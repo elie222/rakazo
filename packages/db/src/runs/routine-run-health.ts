@@ -36,7 +36,7 @@ export async function readRoutineRunHealth(
       LEFT JOIN routines ro ON ro.id = r."routineId" AND ro."spaceId" = ${scope.spaceId}
       WHERE r."spaceId" = ${scope.spaceId} AND r."userId" = ${scope.userId}
         AND (r."routineId" IS NOT NULL OR r.trigger = 'routine')
-        AND r."createdAt" >= ${since}::timestamp(3)
+        AND COALESCE(r."startedAt", r."createdAt") >= ${since}::timestamp(3)
         ${scope.botId ? Prisma.sql`AND r."botId" = ${scope.botId}` : Prisma.empty}
       GROUP BY ro.id, ro.name
       ORDER BY failures DESC, runs DESC, ro.id
