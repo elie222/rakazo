@@ -1123,6 +1123,14 @@ async function validateSelectedModelChoice(
       resolution.reads,
     );
     if (secret?.kind === "cli") {
+      if (!secret.profileId && connectablePersonalCli(provider)) {
+        try {
+          await assertPersonalCliAvailable(provider, { prisma });
+        } catch (error) {
+          if (error instanceof ConnectionSetupError) return error.message;
+          throw error;
+        }
+      }
       const enabled = [
         ...new Set(
           [credential.defaultModel, ...(secret.enabledModelIds ?? [])]

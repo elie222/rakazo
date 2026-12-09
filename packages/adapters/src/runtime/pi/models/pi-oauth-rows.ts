@@ -52,9 +52,15 @@ export function oauthProviderKey(userId: string, provider: string): string {
 
 /** Marks a device-code sign-in its app left, on the row the process exchanging with the
  *  provider holds; false when no such row is waiting. Logs the leave when `log` is set. */
-export async function markLeft(prisma: SignInRows, ref: RowRef, log: boolean): Promise<boolean> {
+export async function markLeft(
+  prisma: SignInRows,
+  ref: RowRef,
+  log: boolean,
+  deviceProviders: string[],
+): Promise<boolean> {
   const held = {
     ...rowOf(ref),
+    provider: { in: deviceProviders },
     status: { in: ["pending", "saving"] },
     ciphertext: null,
     leaseExpiresAt: { gt: new Date() },

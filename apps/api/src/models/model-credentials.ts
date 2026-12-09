@@ -143,6 +143,7 @@ type ModelCredentialInput = {
   keepExistingDefault?: boolean;
   /** The stored copy whose settings this replacement preserves. */
   retireCliProfileId?: string;
+  claimCliProfileId?: string;
   expectedSecret?: { id: string; ciphertext: string | null };
 };
 
@@ -372,6 +373,11 @@ export async function persistModelCredential(
     deps.prisma.$transaction(
       async (tx) => {
         const saved = await writeModelCredential(tx, actor, input, prepared);
+        if (input.claimCliProfileId)
+          await deps.jobs.cancelIn(
+            tx,
+            ownerCliCleanupJob(input.provider, actor.userId, input.claimCliProfileId).replaceKey,
+          );
         if (input.retireCliProfileId)
           await deps.jobs.enqueueIn(
             tx,

@@ -263,7 +263,7 @@ opens the Google sign-in link, and pastes the authorization code into Rakazo.
 Rakazo asks the signed-in CLI which models the account can run. In the bot's model
 settings choose a model on that connection to use Antigravity. Choose a regular
 model connection to use Pi. Members using the same bot each need their own connection
-for its CLI model. A scheduled run uses its routine owner's connection and delegated
+for its CLI model. After moving a Space to a different server, members must reconnect their CLI accounts there. A scheduled run uses its routine owner's connection and delegated
 work requires an identifiable originating run.
 
 ### Single-account host profile

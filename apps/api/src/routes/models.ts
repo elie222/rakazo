@@ -64,6 +64,7 @@ import { bestEffort, getLogger } from "@rakazo/logging";
 import { markExpectedFailure } from "@rakazo/logging/hono";
 import {
   assertCompatibleDefaultChange,
+  assertNoDanglingModelPins,
   disconnectedModelChoices,
   modelDisconnectPreview,
 } from "../bots/model-pins.js";
@@ -489,6 +490,7 @@ export function modelsRoutes(ctx: RouterContext) {
                       actor.userId,
                       {
                         prisma: deps.prisma,
+                        jobs: deps.jobs,
                         billingEnabled: deps.billing?.modelCreditsEnabled,
                       },
                       authorize,
@@ -522,6 +524,29 @@ export function modelsRoutes(ctx: RouterContext) {
                           [input.modelId, preference?.modelId, login.defaultModelId].find(
                             (id): id is string => !!id && ids.includes(id),
                           ) ?? ids[0];
+                        const secret = {
+                          kind: "cli" as const,
+                          profileId: login.profileId,
+                          enabledModelIds: ids,
+                          ...retained.settings,
+                        };
+                        if (current) {
+                          const targetScope = await modelRoleTarget(
+                            deps.prisma,
+                            actor,
+                            input.scope,
+                          );
+                          await assertNoDanglingModelPins(
+                            deps,
+                            actor,
+                            current,
+                            secret,
+                            modelId ?? "",
+                            input.makeDefault === false
+                              ? undefined
+                              : { spaceId: targetScope.scope === "space" ? actor.spaceId : null },
+                          );
+                        }
                         const saved = await persistModelCredential(
                           deps,
                           actor,
@@ -530,12 +555,8 @@ export function modelsRoutes(ctx: RouterContext) {
                             credentialId: target?.id ?? null,
                             expectedSecret: retained.expectedSecret,
                             retireCliProfileId: retained.oldProfileId,
-                            plaintext: serializeModelSecret({
-                              kind: "cli",
-                              profileId: login.profileId,
-                              enabledModelIds: ids,
-                              ...retained.settings,
-                            }),
+                            plaintext: serializeModelSecret(secret),
+                            claimCliProfileId: login.profileId,
                             modelId,
                             label:
                               input.label ??

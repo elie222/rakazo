@@ -1073,7 +1073,14 @@ export class PiOAuthLogins<T = unknown> {
     }
     if (!this.handoff) return session !== undefined;
     const ref = { id: loginId, userId: actor.userId, spaceId: actor.spaceId };
-    const marked = await markLeft(this.handoff.prisma, ref, !session);
+    const marked = await markLeft(
+      this.handoff.prisma,
+      ref,
+      !session,
+      Object.keys(SUBSCRIPTION_SIGN_IN_PROVIDERS).filter(
+        (id) => SUBSCRIPTION_SIGN_IN_PROVIDERS[id]?.mode === "device-code",
+      ),
+    );
     return session !== undefined || marked;
   }
 
