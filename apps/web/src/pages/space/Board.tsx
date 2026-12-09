@@ -127,7 +127,7 @@ export function BoardPage() {
             setParams(next, { replace: true });
           }}
           options={[
-            { value: "board", label: t`All on board` },
+            { value: "board", label: t`All tickets` },
             { value: "open", label: t`Open tickets` },
             { value: "archived", label: t`Archived` },
           ]}
