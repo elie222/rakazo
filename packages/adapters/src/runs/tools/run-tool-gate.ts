@@ -418,10 +418,16 @@ export async function gateToolCall(
       (savedFileRules.decision === "ask" && resolvedRules.decision === "allow"))
       ? savedFileRules
       : resolvedRules;
+  // In a webhook run the write is gated as write_file is, so only an allow rule for write_file
+  // passes it; one for the connector tool covers the call, not the file.
+  const savedFileGated =
+    savesFile &&
+    outsideRunToolRequiresApproval(run.trigger, "write_file") &&
+    savedFileRules?.source !== "always_allow";
   const approvalResolved =
     unidentifiedAction && ruledRules.decision === "allow"
       ? { ...ruledRules, decision: "ask" as const }
-      : ignoresAllowRules && ruledRules.source === "always_allow"
+      : (ignoresAllowRules || savedFileGated) && ruledRules.source === "always_allow"
         ? { ...ruledRules, source: "default" as const }
         : ruledRules;
   const reviewable = mode === "auto" && !mandatoryInAnyRun;

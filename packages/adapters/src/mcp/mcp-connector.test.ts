@@ -5298,7 +5298,7 @@ describe("MCP connector saved results", () => {
   function writer(
     writes: Array<{ path: string; text: string; overwrite?: boolean }>,
   ): NonNullable<AdapterContext["writeComputerFile"]> {
-    return async (path, text, options) => {
+    return async (path, options) => async (text) => {
       writes.push({ path, text, overwrite: options?.overwrite });
       return {
         path,
@@ -5377,7 +5377,11 @@ describe("MCP connector saved results", () => {
       tools,
       callResult: { content: [{ type: "text", text: "rate limited" }], isError: true },
     });
-    const { events } = await run(mcp, { saveTo: { path: "out.json" } }, context(write));
+    const { events } = await run(
+      mcp,
+      { saveTo: { path: "out.json" } },
+      context(async () => write),
+    );
     expect(write).not.toHaveBeenCalled();
     expect(events[0]).toMatchObject({ type: "result", data: { isError: true } });
   });
@@ -5408,13 +5412,36 @@ describe("MCP connector saved results", () => {
     ]);
   });
 
+  it("refuses a save it cannot make before the tool runs", async () => {
+    const sent: unknown[] = [];
+    const mcp = connector(SAVING_SERVER, {
+      failNext: false,
+      initializations: 0,
+      tools,
+      toolResult: (_name, args) => {
+        sent.push(args);
+        return { content: [{ type: "text", text: "ok" }] };
+      },
+    });
+    const ctx = context(async () => {
+      throw new Error("out.json already exists, or could not be checked.");
+    });
+    const { tool } = await run(mcp, {}, ctx);
+    sent.length = 0;
+    const { events } = await run(mcp, { saveTo: "out.json" }, ctx, tool);
+    expect(sent).toEqual([]);
+    expect(events).toEqual([
+      { type: "error", message: expect.stringContaining("out.json already exists") },
+    ]);
+  });
+
   it("returns the result and says why when the call worked but the file was not saved", async () => {
     const mcp = connector(SAVING_SERVER, { failNext: false, initializations: 0, tools });
     const { events } = await run(
       mcp,
       { saveTo: "out.json" },
-      context(async () => {
-        throw new Error("out.json already exists, or could not be checked.");
+      context(async () => async () => {
+        throw new Error("The computer stopped while writing out.json.");
       }),
     );
     expect(events).toEqual([

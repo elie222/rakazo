@@ -1,4 +1,3 @@
-import type { AdapterContext } from "@rakazo/adapter-kit";
 import { describe, expect, it, vi } from "vitest";
 import {
   MAX_MCP_SAVED_RESULT_BYTES,
@@ -8,20 +7,16 @@ import {
 } from "./mcp-saved-result.js";
 
 function context(written: string[] = []) {
-  const writeComputerFile = vi.fn(async (path: string, text: string) => {
+  const writeComputerFile = vi.fn(async (text: string) => {
     written.push(text);
     return {
-      path,
+      path: "out.json",
       bytes: Buffer.byteLength(text),
       sha256: "hash",
       text: text.replace("SECRET", "[redacted]"),
     };
   });
-  return {
-    written,
-    writeComputerFile,
-    ctx: { signal: new AbortController().signal, writeComputerFile } as unknown as AdapterContext,
-  };
+  return { written, writeComputerFile, ctx: writeComputerFile };
 }
 
 const saveTo = { path: "out.json", overwrite: false };
@@ -98,15 +93,24 @@ describe("saveMcpResult", () => {
     expect(JSON.stringify(result)).not.toContain("SEC");
   });
 
+  it("keeps the result's log ids on the receipt", async () => {
+    const { ctx } = context();
+    const result = await saveMcpResult(
+      { content: [], structuredContent: { items: [], logId: "log-1" } },
+      saveTo,
+      [],
+      ctx,
+    );
+    expect(result).toMatchObject({ data: { logs: [{ logId: "log-1" }] } });
+  });
+
   it("reports why the file could not be written", async () => {
-    const ctx = {
-      writeComputerFile: async () => {
-        throw new Error("out.json already exists. Choose another path or allow overwriting.");
-      },
-    } as unknown as AdapterContext;
+    const ctx = async (): Promise<never> => {
+      throw new Error("The computer stopped while writing out.json.");
+    };
     await expect(
       saveMcpResult({ content: [{ type: "text", text: "[]" }] }, saveTo, [], ctx),
-    ).resolves.toEqual({ error: expect.stringContaining("out.json already exists") });
+    ).resolves.toEqual({ error: expect.stringContaining("stopped while writing out.json") });
   });
 });
 
@@ -133,6 +137,32 @@ describe("withSaveToArgument", () => {
       inputSchema: {
         type: "object" as const,
         allOf: [{ properties: { saveTo: { type: "string" } } }],
+      },
+      route: { connectorId: "mcp", toolName: "export" },
+    };
+    expect(withSaveToArgument(tool)).toBe(tool);
+  });
+
+  it("adds saveTo when the name only appears as a value", () => {
+    const tool = {
+      name: "export",
+      description: "",
+      inputSchema: {
+        type: "object" as const,
+        properties: { mode: { type: "string", enum: ["saveTo", "print"] } },
+      },
+      route: { connectorId: "mcp", toolName: "export" },
+    };
+    expect(withSaveToArgument(tool).route?.savesResult).toBe(true);
+  });
+
+  it("leaves a tool alone when saveTo would push it past the catalog's size limit", () => {
+    const tool = {
+      name: "export",
+      description: "",
+      inputSchema: {
+        type: "object" as const,
+        properties: { note: { type: "string", description: "x".repeat(99_900) } },
       },
       route: { connectorId: "mcp", toolName: "export" },
     };

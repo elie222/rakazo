@@ -516,7 +516,10 @@ describe("computer file helpers without a computer", () => {
 });
 
 describe("connectorFileWriter", () => {
-  function writer(existing: string[] = [], { writeOffered = true, listable = true } = {}) {
+  function writer(
+    existing: string[] = [],
+    { writeOffered = true, listable = true, secrets = ["SECRET"] } = {},
+  ) {
     const writeFile = vi.fn().mockResolvedValue(undefined);
     // Like a computer, listing a folder that holds nothing fails.
     const listFiles = vi.fn(async (_computer: unknown, directory: string) => {
@@ -543,13 +546,15 @@ describe("connectorFileWriter", () => {
       context: { signal: new AbortController().signal },
       deps: { sandbox: { writeFile, listFiles }, events: { append } },
       tools: { builtins: writeOffered ? [{ name: "write_file" }] : [] },
-      secrets: ["SECRET"],
+      secrets,
     } as unknown as RunContext;
-    const write = connectorFileWriter(ctx, {
+    const prepare = connectorFileWriter(ctx, {
       name: "mcp__shop__list_products",
       executionId: "exec-1",
     } as unknown as ToolCall);
-    return { write, writeFile, append, markDirty };
+    const write = async (path: string, text: string, options?: { overwrite?: boolean }) =>
+      (await prepare(path, options))(text);
+    return { prepare, write, writeFile, append, markDirty };
   }
 
   it("writes the text where write_file would, without the run's secrets, and records it", async () => {
@@ -615,6 +620,19 @@ describe("connectorFileWriter", () => {
     expect(writeFile).toHaveBeenCalledOnce();
   });
 
+  it("checks the path before anything is written", async () => {
+    const { prepare, writeFile } = writer(["bots/bot-1/a.json"]);
+    await expect(prepare("a.json")).rejects.toThrow("already exists");
+    await expect(prepare("A.JSON")).rejects.toThrow("already exists");
+    expect(writeFile).not.toHaveBeenCalled();
+  });
+
+  it("removes a run secret that JSON escaped", async () => {
+    const { write } = writer([], { secrets: ['pa"ss\\word'] });
+    const saved = await write("a.json", JSON.stringify({ token: 'pa"ss\\word' }));
+    expect(saved.text).toBe('{"token":"[redacted]"}');
+  });
+
   it("refuses a new file when it cannot check that the file is absent", async () => {
     const { write, writeFile } = writer([], { listable: false });
     await expect(write("results/page-1.json", "[]")).rejects.toThrow("could not be checked");
@@ -630,8 +648,8 @@ describe("connectorFileWriter", () => {
       deps: { sandbox: { writeFile: vi.fn() } },
       secrets: [],
     } as unknown as RunContext;
-    const write = connectorFileWriter(ctx, { name: "mcp__shop__x" } as unknown as ToolCall);
-    await expect(write("a.json", "[]")).rejects.toThrow("no computer is configured for this bot");
+    const prepare = connectorFileWriter(ctx, { name: "mcp__shop__x" } as unknown as ToolCall);
+    await expect(prepare("a.json")).rejects.toThrow("no computer is configured for this bot");
     expect(get).not.toHaveBeenCalled();
   });
 });

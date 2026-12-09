@@ -523,15 +523,12 @@ export class ComputerFileRefusedError extends ClientError {
 }
 
 /**
- * Writes a connector tool's text output to a new file on this bot's computer, as `write_file`
- * would, with the run's secrets redacted as they are from what the bot reads.
+ * Checks that a connector tool's text output may go to a new file on this bot's computer, as
+ * `write_file` would allow, and returns the write, which redacts the run's secrets as they are
+ * redacted from what the bot reads.
  */
 export function connectorFileWriter(ctx: RunContext, call: ToolCall) {
-  return async (
-    filePath: string,
-    text: string,
-    options?: { overwrite?: boolean },
-  ): Promise<{ path: string; bytes: number; sha256: string; text: string }> => {
+  return async (filePath: string, options?: { overwrite?: boolean }) => {
     const { deps, bot, context } = ctx;
     if (ctx.computer.available === false) throw new ComputerFileRefusedError(SAVE_FILE_NO_COMPUTER);
     // Saving is a file write, so a bot that may not write files may not save results either.
@@ -554,23 +551,29 @@ export function connectorFileWriter(ctx: RunContext, call: ToolCall) {
     if (!options?.overwrite && (await mayExist(ctx, computer, resolved))) {
       throw new ComputerFileRefusedError(saveFileMayExist(filePath));
     }
-    const written = redactSecrets(text, ctx.secrets);
-    const content = new TextEncoder().encode(written);
-    ctx.computer.checkpoint.markDirty();
-    try {
-      await deps.sandbox.writeFile(computer, { path: resolved, content }, context);
-    } catch (error) {
-      await recordComputerAction(ctx, call, "write_file", portable, {
-        error: error instanceof Error ? error.message : "could not write file",
-      });
-      throw error;
-    }
-    await recordComputerAction(ctx, call, "write_file", portable, { bytes: content.byteLength });
-    return {
-      path: portable,
-      bytes: content.byteLength,
-      sha256: createHash("sha256").update(content).digest("hex"),
-      text: written,
+    // A secret in JSON text is escaped, so its escaped form is removed too.
+    const secrets = [
+      ...new Set(ctx.secrets.flatMap((secret) => [secret, JSON.stringify(secret).slice(1, -1)])),
+    ];
+    return async (text: string) => {
+      const written = redactSecrets(text, secrets);
+      const content = new TextEncoder().encode(written);
+      ctx.computer.checkpoint.markDirty();
+      try {
+        await deps.sandbox.writeFile(computer, { path: resolved, content }, context);
+      } catch (error) {
+        await recordComputerAction(ctx, call, "write_file", portable, {
+          error: error instanceof Error ? error.message : "could not write file",
+        });
+        throw error;
+      }
+      await recordComputerAction(ctx, call, "write_file", portable, { bytes: content.byteLength });
+      return {
+        path: portable,
+        bytes: content.byteLength,
+        sha256: createHash("sha256").update(content).digest("hex"),
+        text: written,
+      };
     };
   };
 }
@@ -591,8 +594,9 @@ async function mayExist(
     const directory = parent === "." || parent === "/" ? "" : parent;
     try {
       const entries = await ctx.deps.sandbox.listFiles(computer, directory, ctx.context);
-      const name = path.posix.basename(child);
-      return entries.some((entry) => path.posix.basename(entry.path) === name);
+      // Case is ignored, as a Windows computer's files ignore it.
+      const name = path.posix.basename(child).toLowerCase();
+      return entries.some((entry) => path.posix.basename(entry.path).toLowerCase() === name);
     } catch {
       // This folder may not exist yet; its parent's listing says whether it does.
       if (!directory) return true;

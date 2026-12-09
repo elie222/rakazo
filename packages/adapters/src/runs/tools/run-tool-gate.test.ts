@@ -300,6 +300,7 @@ describe("gateToolCall: a connector call that saves its result to a file", () =>
     saveTo?: string;
     rule?: "require_approval" | "deny";
     trigger?: string;
+    allowTool?: boolean;
   }) {
     const name = "mcp__shop__list_products";
     const args = options.saveTo ? { saveTo: options.saveTo } : {};
@@ -344,10 +345,14 @@ describe("gateToolCall: a connector call that saves its result to a file", () =>
         receivedOutsideMessage: async () => false,
         loadTrustedConnectors: async () => new Set(),
         loadTrustedSites: async () => new Set(),
-        loadApprovalRules: async () =>
-          options.rule
+        loadApprovalRules: async () => [
+          ...(options.rule
             ? [{ effect: options.rule, matchKind: "tool", matchValue: "write_file" }]
-            : [],
+            : []),
+          ...(options.allowTool
+            ? [{ effect: "always_allow", matchKind: "tool", matchValue: name }]
+            : []),
+        ],
         loadAutoReviewPreference: async () => ({ enabled: false, skipApprovals: false }),
       },
     };
@@ -371,6 +376,11 @@ describe("gateToolCall: a connector call that saves its result to a file", () =>
   it("is gated in a webhook run, as write_file is", async () => {
     await saving({ saveTo: "a.json", trigger: "webhook" });
     expect(plans).toEqual(["ask"]);
+    // An allow rule for the connector tool covers the call, not the file it writes.
+    await saving({ saveTo: "a.json", trigger: "webhook", allowTool: true });
+    expect(plans).toEqual(["ask"]);
+    await saving({ trigger: "webhook", allowTool: true });
+    expect(plans).toEqual(["allow"]);
     await saving({ trigger: "webhook" });
     expect(plans).toEqual(["allow"]);
   });

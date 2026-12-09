@@ -80,6 +80,7 @@ import {
   parseNpxLaunch,
 } from "./mcp-package-installer.js";
 import { reportExpiredMcpSignIn } from "./mcp-reconnect-card.js";
+import type { SavedResultWrite } from "./mcp-saved-result.js";
 import { saveMcpResult, takeSaveTo, withSaveToArgument } from "./mcp-saved-result.js";
 import { notSaved, SAVE_TO_TURNED_OFF, SAVE_TO_UNAVAILABLE } from "./mcp-saved-result.prompt.js";
 import type { McpServerHealthUpdate } from "./mcp-server-health.js";
@@ -790,6 +791,18 @@ export class McpConnector implements ConnectorProvider {
       yield { type: "error", message: refusal };
       return;
     }
+    // Checked before the call too, so the tool never runs for a save that would be refused.
+    let write: SavedResultWrite | undefined;
+    if (saving.saveTo && context.writeComputerFile) {
+      try {
+        write = await context.writeComputerFile(saving.saveTo.path, {
+          overwrite: saving.saveTo.overwrite,
+        });
+      } catch (error) {
+        yield { type: "error", message: sanitizeConnectorError(error) };
+        return;
+      }
+    }
     const outcome = await this.invokeMcpTool(
       server,
       context,
@@ -832,8 +845,8 @@ export class McpConnector implements ConnectorProvider {
         ? result
         : { ...result, content: deduplicatedContent };
     const shown = redactConnectorPayload(modelResult, secrets);
-    if (saving.saveTo && result.isError !== true) {
-      const saved = await saveMcpResult(result, saving.saveTo, secrets, context);
+    if (saving.saveTo && write && result.isError !== true) {
+      const saved = await saveMcpResult(result, saving.saveTo, secrets, write);
       yield {
         type: "result",
         data: "error" in saved ? notSaved(saved.error, shown as object) : saved.data,
