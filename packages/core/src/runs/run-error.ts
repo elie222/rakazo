@@ -457,6 +457,7 @@ export function normalizeRunError(
     (message !== trimmed && isMalformedToolCallArguments(trimmed));
   const status =
     [prefix?.[1], prefix?.[2], record.status, record.code, payload.code, payload.httpCode]
+      .filter((value) => typeof value === "string" || typeof value === "number")
       .map(Number)
       .find((value) => Number.isInteger(value) && value >= 100 && value <= 599) ??
     // Bedrock names its modeled exception instead of reporting the HTTP status.
@@ -502,8 +503,8 @@ export function normalizeRunError(
     message,
     JSON.stringify(metadata),
     JSON.stringify(payload.details ?? ""),
-    ...[payload.type, payload.code, payload.status, payload.param].map((value) =>
-      String(value ?? ""),
+    ...[payload.type, payload.code, payload.status, payload.param].filter(
+      (value) => typeof value === "string" || typeof value === "number",
     ),
   ].join(" ");
   const provider = /\bopenrouter\b|openrouter_/i.test(signals)
@@ -554,9 +555,9 @@ export function normalizeRunError(
       /\b(daily|weekly|monthly)\b(?:\s+\w+){0,2}\s+(?:limit|quota|cap|budget)|\b(?:limit|quota)\b[^.]{0,20}?\b(daily|weekly|monthly)\b|\bper[ -](day)\b/i,
     );
     // Some envelopes name the period in a top-level or metadata `limit` field instead.
-    const namedPeriod = /^(daily|weekly|monthly)$/i.exec(
-      String(payload.limit ?? metadata.limit),
-    )?.[1];
+    const limit = payload.limit ?? metadata.limit;
+    const namedPeriod =
+      typeof limit === "string" ? /^(daily|weekly|monthly)$/i.exec(limit)?.[1] : undefined;
     period = limitPeriod?.[3]
       ? "daily"
       : (((limitPeriod?.[1] ?? limitPeriod?.[2] ?? namedPeriod)?.toLowerCase() as

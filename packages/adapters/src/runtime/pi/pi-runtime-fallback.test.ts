@@ -1866,6 +1866,30 @@ describe("Pi runtime ordered model fallback", () => {
     });
   });
 
+  it("uses a backup after a provider returns malformed error metadata", async () => {
+    const input = request([{ provider: backupA.provider, id: backupA.id, apiKey: "fake-key" }]);
+    const unavailable = `503: ${JSON.stringify({
+      status: { toString: null },
+      error: { code: { toString: null }, message: "Service unavailable" },
+    })}`;
+    providerState.stream.mockImplementation((target) =>
+      stream(
+        target,
+        target.provider === primary.provider
+          ? message(target, [], "error", unavailable)
+          : message(target, [{ type: "text", text: "Ready" }], "stop"),
+      ),
+    );
+
+    await expect(run(input)).resolves.toContainEqual(
+      expect.objectContaining({ type: "done", text: "Ready" }),
+    );
+    expect(providerState.stream.mock.calls.map(([target]) => target.id)).toEqual([
+      primary.id,
+      backupA.id,
+    ]);
+  });
+
   it("uses a smaller backup on the context its own policy shortens to fit", async () => {
     const input = request([{ provider: backupA.provider, id: backupA.id }]);
     input.resolveFallbackModel = async (provider, id) => ({
@@ -3174,6 +3198,28 @@ describe("Pi runtime account request ceilings", () => {
       status: 413,
       kind: "context",
       recovery: "model",
+    });
+  });
+
+  it("keeps the final 5xx after an earlier 409 in the same provider stream", async () => {
+    const input = { ...request(), model: compatibleModel() };
+    const detail = "503: Service unavailable";
+    providerState.stream.mockImplementation((target, _context, options) => {
+      const events = new AssistantMessageEventStream();
+      void (async () => {
+        await options.onResponse({ status: 409, headers: {} }, target);
+        await options.onResponse({ status: 503, headers: {} }, target);
+        const failure = message(target, [], "error", detail);
+        events.push({ type: "error", reason: "error", error: failure });
+        events.end(failure);
+      })();
+      return events;
+    });
+
+    const failure = await run(input).catch((error: Error) => error);
+    expect(normalizeRunError((failure as Error).message)).toMatchObject({
+      details: detail,
+      status: 503,
     });
   });
 

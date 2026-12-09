@@ -1,12 +1,12 @@
+import { reducedContextWindow } from "../../../models/endpoints/request-window.js";
+
 /** Groq's 413 token-rate contract describes a per-request ceiling for this account. */
 export function groqRequestContextWindow(
-  provider: string,
   status: number | undefined,
   errorMessage: string | undefined,
   currentWindow: number,
 ): number | undefined {
-  if (provider !== "groq" || status !== 413 || !errorMessage || errorMessage.length > 16_384)
-    return;
+  if (status !== 413 || !errorMessage || errorMessage.length > 16_384) return;
   try {
     const start = errorMessage.indexOf("{");
     if (start < 0) return;
@@ -35,10 +35,4 @@ export function groqRequestContextWindow(
   } catch {
     return;
   }
-}
-
-/** Leave room for provider tokenizer differences; output retains its usual quarter-window cap. */
-export function reducedContextWindow(limit: number, currentWindow: number): number | undefined {
-  const window = Math.floor(limit * 0.85);
-  return window > 0 && window < currentWindow ? window : undefined;
 }

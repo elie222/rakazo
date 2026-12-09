@@ -26,11 +26,11 @@ import {
   normalizeRunError,
 } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
-import { groqRequestContextWindow } from "../../models/endpoints/groq-request-budget.js";
 import { affordableOpenRouterOutput } from "../../models/endpoints/openrouter-output-budget.js";
 import type { PacerSlot } from "../../models/endpoints/token-pacer.js";
 import { pacerTokensPerMinute, sharedTokenPacer } from "../../models/endpoints/token-pacer.js";
 import { estimateModelContextTokens } from "../../models/model-context.js";
+import { modelProviderDefinition } from "../../models/model-provider-registry.js";
 import { IMAGE_RETURNING_COMPUTER_TOOLS } from "../../models/model-vision.js";
 import { imagePartCount, ModelImageLimitError } from "../context/context-pruning.js";
 import { ContextBudgetError } from "../context/context-selection.js";
@@ -636,8 +636,9 @@ export function fallbackAwareModelStream(
                 restart = true;
                 break;
               }
-              const requestWindow = groqRequestContextWindow(
+              const requestWindow = modelProviderDefinition(
                 target.config.provider,
+              )?.requestContextWindow?.(
                 status,
                 event.error.errorMessage,
                 target.model.contextWindow,

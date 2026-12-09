@@ -446,11 +446,11 @@ export function observedPiStream(
           },
         };
       };
-      let rejectionStatus: number | undefined;
+      let responseStatus: number | undefined;
       const withRejectionStatus = (message: string) =>
-        (rejectionStatus === 409 || rejectionStatus === 413) &&
-        normalizeRunError(message).status !== rejectionStatus
-          ? `${rejectionStatus}: ${message}`.trimEnd()
+        (responseStatus === 409 || responseStatus === 413) &&
+        normalizeRunError(message).status !== responseStatus
+          ? `${responseStatus}: ${message}`.trimEnd()
           : message;
       try {
         // A tool-budget or cancellation stop can reach Pi's next-turn hook after
@@ -496,6 +496,10 @@ export function observedPiStream(
               ...options,
               ...(cacheRetention ? { cacheRetention } : {}),
               ...(observer ? { maxRetries: 0 } : {}),
+              onResponse: (response, responseModel) => {
+                responseStatus = response.status;
+                return options?.onResponse?.(response, responseModel);
+              },
             }),
           ),
         );
@@ -506,10 +510,7 @@ export function observedPiStream(
               collectRawUsage
                 ? { ...historyOptions, fetch: historyOptions?.fetch ?? globalThis.fetch }
                 : historyOptions,
-              (rejection, requestModel) => {
-                rejectionStatus = rejection?.status;
-                onRejectedRequest(rejection, requestModel);
-              },
+              onRejectedRequest,
             )
           : historyOptions;
         let upstream: ReturnType<Models["streamSimple"]>;
