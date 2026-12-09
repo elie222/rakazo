@@ -69,9 +69,34 @@ describe("billing status", () => {
     vi.mocked(prisma.billingAccount.findUnique).mockResolvedValue({
       organizationId: "org-1",
       customerId: "cus-1",
+      subscriptionId: "sub-1",
+      status: "active",
+      cancelAtPeriodEnd: false,
+      byokTier: "standard",
+      byokInterval: "month",
+      byokPriceCents: 1500,
+      creditAmountCents: null,
     } as never);
+    Object.assign(prisma, {
+      billingAccount: {
+        ...prisma.billingAccount,
+        updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+        upsert: vi.fn().mockResolvedValue({}),
+      },
+      $queryRaw: vi.fn().mockResolvedValue([{ fence: 1n }]),
+      $executeRaw: vi.fn().mockResolvedValue(0),
+      $transaction: vi.fn(async (run: (tx: unknown) => Promise<unknown>) => run(prisma)),
+    });
+    Object.assign(provider, {
+      getCustomerSubscription: vi.fn().mockResolvedValue(null),
+      changeByokPlan: vi.fn().mockRejectedValue(new BillingPaymentNotCompletedError()),
+    });
     vi.mocked(provider.endTrial!).mockRejectedValue(new BillingPaymentNotCompletedError());
     await expect(billing.endTrial(actor)).rejects.toMatchObject({
+      code: "PAYMENT_REQUIRED",
+      status: 402,
+    });
+    await expect(billing.changeTier(actor, "pro")).rejects.toMatchObject({
       code: "PAYMENT_REQUIRED",
       status: 402,
     });

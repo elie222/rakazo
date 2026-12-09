@@ -591,13 +591,25 @@ export function createBillingService(deps: {
     }
   }
 
-  const changeByokPlan = createByokPlanChanger({
+  const withPaymentRequired = async <T>(work: () => Promise<T>): Promise<T> => {
+    try {
+      return await work();
+    } catch (error) {
+      if (error instanceof BillingPaymentNotCompletedError)
+        throw new ORPCError("PAYMENT_REQUIRED", { status: 402, message: error.message });
+      throw error;
+    }
+  };
+
+  const rawChangeByokPlan = createByokPlanChanger({
     prisma,
     provider,
     sandbox: deps.sandbox,
     managedOrganization,
     sync,
   });
+  const changeByokPlan: typeof rawChangeByokPlan = (...args) =>
+    withPaymentRequired(() => rawChangeByokPlan(...args));
 
   return {
     modelCreditsEnabled: modelCredits,
@@ -671,16 +683,12 @@ export function createBillingService(deps: {
 
     async setMonthlyCredits(actor, amountCents, expectedAmountCents) {
       if (!modelCredits) throw new ORPCError("NOT_FOUND");
-      try {
-        await changeMonthlyCreditAmount({ prisma, provider, managedOrganization, sync }, actor, {
+      await withPaymentRequired(() =>
+        changeMonthlyCreditAmount({ prisma, provider, managedOrganization, sync }, actor, {
           amountCents,
           expectedAmountCents,
-        });
-      } catch (error) {
-        if (error instanceof BillingPaymentNotCompletedError)
-          throw new ORPCError("PAYMENT_REQUIRED", { status: 402, message: error.message });
-        throw error;
-      }
+        }),
+      );
       return { ok: true };
     },
 
@@ -887,16 +895,12 @@ export function createBillingService(deps: {
     },
 
     async endTrial(actor) {
-      if (!provider.endTrial) throw new ORPCError("NOT_FOUND");
+      const endTrial = provider.endTrial?.bind(provider);
+      if (!endTrial) throw new ORPCError("NOT_FOUND");
       const { organizationId } = await managedOrganization(actor);
       const account = await billingAccountForOrganization(prisma, organizationId);
       if (!account) throw new ORPCError("NOT_FOUND", { message: "No billing account" });
-      try {
-        await provider.endTrial(account.customerId);
-      } catch (error) {
-        if (!(error instanceof BillingPaymentNotCompletedError)) throw error;
-        throw new ORPCError("PAYMENT_REQUIRED", { status: 402, message: error.message });
-      }
+      await withPaymentRequired(() => endTrial(account.customerId));
       await sync(account.customerId);
     },
 
