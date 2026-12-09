@@ -364,6 +364,7 @@ export function createRuntimeContextPolicy(
   function rebuild(
     source: Context,
     model: Model<Api>,
+    reserve: number,
     modelWindow = windowOf(model),
     reserveOpening = false,
   ): Prepared {
@@ -488,7 +489,6 @@ export function createRuntimeContextPolicy(
         ? [index]
         : [],
     );
-    const reserve = outputReserve(model);
     const fixed =
       estimateContextTokens(ctx.systemPrompt ?? "") +
       estimateContextTokens(ctx.tools ?? []) +
@@ -745,7 +745,7 @@ export function createRuntimeContextPolicy(
     // Selection can drop the first user turn and expose an assistant reply at the start.
     // Reserve the inserted opener and repeat selection only if it would exceed the window.
     if (!reserveOpening && opening > 0 && inputTokens + reserve > contextWindow)
-      return rebuild(source, model, modelWindow, true);
+      return rebuild(source, model, reserve, modelWindow, true);
     const shortenedStructuredResults = selected.messages.filter((message) => {
       if (message.role !== "toolResult") return false;
       const content = text(message);
@@ -811,11 +811,19 @@ export function createRuntimeContextPolicy(
     };
   }
   /** A rebuild that leaves part of the window free, or none when the run needs all of it. */
-  function rebuildWithHeadroom(ctx: Context, model: Model<Api>): Prepared | undefined {
+  function rebuildWithHeadroom(
+    ctx: Context,
+    model: Model<Api>,
+    reserve: number,
+  ): Prepared | undefined {
     const window = windowOf(model);
-    const reserve = outputReserve(model);
     try {
-      return rebuild(ctx, model, reserve + Math.floor((window - reserve) * (1 - REBUILD_HEADROOM)));
+      return rebuild(
+        ctx,
+        model,
+        reserve,
+        reserve + Math.floor((window - reserve) * (1 - REBUILD_HEADROOM)),
+      );
     } catch (error) {
       if (error instanceof ContextBudgetError) return undefined;
       throw error;
@@ -837,8 +845,9 @@ export function createRuntimeContextPolicy(
      * that fixes a limit the appended transcript breaks (the model's window or image limit) or
      * when rebuildPaysOff; thinking from the first rewritten message on is then dropped.
      */
-    prepareContext(ctx: Context, model: Model<Api>): Context {
-      let built = rebuild(ctx, model);
+    prepareContext(ctx: Context, model: Model<Api>, maxOutputTokens?: number): Context {
+      const reserve = maxOutputTokens ?? outputReserve(model);
+      let built = rebuild(ctx, model, reserve);
       const head = createHash("sha256")
         .update(JSON.stringify([ctx.systemPrompt ?? "", ctx.tools ?? []]))
         .digest("hex");
@@ -852,7 +861,7 @@ export function createRuntimeContextPolicy(
           : undefined;
       let append = false;
       if (previous && appended) {
-        const available = windowOf(model) - outputReserve(model);
+        const available = windowOf(model) - reserve;
         const imageLimit = normalizedImageLimit(request.model.maxImagesPerPrompt);
         const overTokens = (size: Size) => size.tokens > available;
         const overImages = (size: Size) => imageLimit !== undefined && size.images > imageLimit;
@@ -861,7 +870,7 @@ export function createRuntimeContextPolicy(
         // Each limit is enforced on its own: a rebuild that fixes the image count is still
         // taken when the text stays too large for the window, and the other way round.
         if (overTokens(kept) && !overTokens(fresh)) {
-          const smaller = rebuildWithHeadroom(ctx, model);
+          const smaller = rebuildWithHeadroom(ctx, model, reserve);
           if (smaller) {
             const before = unreadToolResults(built.context.messages);
             const after = unreadToolResults(smaller.context.messages);

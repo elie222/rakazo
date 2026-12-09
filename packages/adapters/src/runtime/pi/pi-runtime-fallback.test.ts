@@ -306,6 +306,59 @@ describe("Pi runtime transient model retries", () => {
     expect(providerState.stream).toHaveBeenCalledTimes(3);
   });
 
+  it("uses a larger backup after a native model rejects the context length", async () => {
+    providerState.models.set(`${primary.provider}/${primary.id}`, {
+      ...primary,
+      contextWindow: 8_192,
+    });
+    const input = request([{ provider: backupB.provider, id: backupB.id, apiKey: "fake-key" }]);
+    const details =
+      '400: {"error":{"code":"context_length_exceeded","message":"The context length exceeds this model’s limit."}}';
+    providerState.stream.mockImplementation((target) =>
+      stream(
+        target,
+        target.provider === primary.provider
+          ? message(target, [], "error", details)
+          : message(target, [{ type: "text", text: "Ready" }], "stop"),
+      ),
+    );
+
+    await expect(run(input)).resolves.toContainEqual(
+      expect.objectContaining({ type: "done", text: "Ready" }),
+    );
+    expect(providerState.stream.mock.calls.map(([target]) => target.id)).toEqual([
+      primary.id,
+      backupB.id,
+    ]);
+  });
+
+  it("compacts input before a retry that raises the resolved output limit", async () => {
+    providerState.models.set(`${primary.provider}/${primary.id}`, {
+      ...primary,
+      maxTokens: 8_192,
+    });
+    const input = request();
+    input.history = [{ role: "user", content: "Earlier evidence. ".repeat(4_700) }];
+    providerState.stream.mockImplementation((target) =>
+      stream(
+        target,
+        providerState.stream.mock.calls.length === 1
+          ? message(target, [], "length")
+          : message(target, [{ type: "text", text: "Ready" }], "stop"),
+      ),
+    );
+
+    await run(input);
+    const [, before, first] = providerState.stream.mock.calls[0]!;
+    const [, after, retry] = providerState.stream.mock.calls[1]!;
+    expect(first.maxTokens).toBe(4_096);
+    expect(retry.maxTokens).toBe(8_192);
+    expect(after.messages.length).toBeLessThan(before.messages.length);
+    expect(estimateModelContextTokens(after) + retry.maxTokens).toBeLessThanOrEqual(
+      primary.contextWindow,
+    );
+  });
+
   it("switches backups on a size refusal that also mentions malformed arguments", async () => {
     const input = request([{ provider: backupA.provider, id: backupA.id, apiKey: "fake-key" }]);
     providerState.stream.mockImplementation((target) =>
@@ -1923,6 +1976,28 @@ describe("Pi runtime ordered model fallback", () => {
       name: "ModelAccountError",
       message: "This model's image limit is 1. Send fewer images or choose another model.",
     });
+  });
+
+  it("uses a vision backup when the primary cannot fit the current turn’s images", async () => {
+    const input = request([
+      { provider: backupB.provider, id: backupB.id, apiKey: "fake-key", maxImagesPerPrompt: 2 },
+    ]);
+    input.model = { ...input.model, maxImagesPerPrompt: 1 };
+    input.currentTurnImages = [
+      { name: "first.png", mimeType: "image/png", data: new Uint8Array([1]) },
+      { name: "second.png", mimeType: "image/png", data: new Uint8Array([2]) },
+    ];
+    providerState.stream.mockImplementation((target) =>
+      stream(target, message(target, [{ type: "text", text: "Ready" }], "stop")),
+    );
+
+    await expect(run(input)).resolves.toContainEqual(
+      expect.objectContaining({ type: "done", text: "Ready" }),
+    );
+    expect(providerState.stream).toHaveBeenCalledOnce();
+    const [target, context] = providerState.stream.mock.calls[0]!;
+    expect(target.id).toBe(backupB.id);
+    expect(countContextImages(context)).toBe(2);
   });
 
   it("uses a backup after a provider returns malformed error metadata", async () => {

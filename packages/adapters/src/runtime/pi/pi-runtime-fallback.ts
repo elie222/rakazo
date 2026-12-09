@@ -23,7 +23,7 @@ import {
   MODEL_OUTPUT_CUT_ERROR,
   MODEL_OUTPUT_LIMIT_ERROR,
   MODEL_REQUEST_LIMIT_ERROR,
-  providerErrorStatus,
+  providerRejection,
 } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
 import { affordableOpenRouterOutput } from "../../models/endpoints/openrouter-output-budget.js";
@@ -34,6 +34,7 @@ import { modelProviderDefinition } from "../../models/model-provider-registry.js
 import { IMAGE_RETURNING_COMPUTER_TOOLS } from "../../models/model-vision.js";
 import {
   imagePartCount,
+  ModelImageLimitError,
   normalizedImageLimit,
   requiredRebuildImageCount,
 } from "../context/context-pruning.js";
@@ -109,6 +110,7 @@ export interface FallbackStreamState {
   prepareForTarget(
     target: RuntimeModelTarget,
     context: TranscriptContext,
+    outputTokens: number,
   ): { context: TranscriptContext; bounded: boolean };
   isProviderFailure(message: AssistantMessage): boolean;
   /** Set once a provider rejected replayed thinking signatures; see thinking-signatures.ts. */
@@ -254,10 +256,10 @@ function lengthRecovery(
  * only applies to OpenAI-compatible models, whose runtime model is built from it.
  */
 function fallbackSeesImages(candidate: RuntimeModelTarget): boolean {
-  if (!candidate.model.input.includes("image")) return false;
   return (
-    candidate.config.provider !== OPENAI_COMPATIBLE_PROVIDER_ID ||
-    candidate.config.acceptsImages !== false
+    candidate.model.input.includes("image") &&
+    (candidate.config.provider !== OPENAI_COMPATIBLE_PROVIDER_ID ||
+      candidate.config.acceptsImages !== false)
   );
 }
 
@@ -270,38 +272,32 @@ function fallbackIncompatibility(
   const imageLimit = normalizedImageLimit(candidate.config.maxImagesPerPrompt);
   if (imageLimit !== undefined && requiredRebuildImageCount(context.messages) > imageLimit)
     return "The request exceeds the backup model's image limit.";
+  const output = resolveCompletionMaxTokens(
+    candidate.model.maxTokens,
+    candidate.config.maxTokens,
+    options?.maxTokens,
+    candidate.model.reasoning,
+    candidate.model.contextWindow,
+    operatorMaxTokens(candidate.model),
+  );
   try {
-    const prepared = state.prepareForTarget(candidate, context);
+    const prepared = state.prepareForTarget(candidate, context, output);
     context = prepared.context;
-    // Bounded policies already fit the turn with the output reserve. The diagnostic
-    // strategy sends the whole transcript, so it still needs a size check here.
-    if (!prepared.bounded) {
-      const output = resolveCompletionMaxTokens(
-        candidate.model.maxTokens,
-        candidate.config.maxTokens,
-        options?.maxTokens,
-        candidate.model.reasoning,
-        candidate.model.contextWindow,
-        operatorMaxTokens(candidate.model),
-      );
-      if (
-        estimateModelContextTokens(context, estimatePiImageTokens) + output >
+    if (
+      !prepared.bounded &&
+      estimateModelContextTokens(context, estimatePiImageTokens) + output >
         candidate.model.contextWindow
-      )
-        return "Conversation exceeds the backup model's context limit.";
-    }
+    )
+      return "Conversation exceeds the backup model's context limit.";
   } catch (error) {
     if (error instanceof ContextBudgetError)
       return "Conversation exceeds the backup model's context limit.";
     throw error;
   }
-  const imageCount = context.messages.reduce(
-    (total, message) => total + imagePartCount(message),
-    0,
-  );
+  const hasImages = context.messages.some((message) => imagePartCount(message) > 0);
   if (
     (state.requiresImageInput() ||
-      imageCount > 0 ||
+      hasImages ||
       state.request.tools.some((tool) => IMAGE_RETURNING_COMPUTER_TOOLS.has(tool.name))) &&
     !fallbackSeesImages(candidate)
   ) {
@@ -579,7 +575,10 @@ export function fallbackAwareModelStream(
         );
       } catch (error) {
         paceSlot?.release();
-        if (error instanceof ContextBudgetError && !signalAborted()) {
+        if (
+          (error instanceof ContextBudgetError || error instanceof ModelImageLimitError) &&
+          !signalAborted()
+        ) {
           const diagnostic = sizingFailure?.error.errorMessage ?? error.message;
           const reason = sanitizeProviderError(target.config.provider, diagnostic);
           if (runsRequestModel) state.primaryFailure = reason;
@@ -601,8 +600,9 @@ export function fallbackAwareModelStream(
             recordFailure(target, event.error.errorMessage ?? "Model request failed.");
             let terminalEvent = event;
             let requestLimitTooSmall = false;
-            const status = providerErrorStatus(event.error.errorMessage ?? "");
-            const requestTooLarge = status === 413;
+            const { status, sizeRefusal: requestTooLarge } = providerRejection(
+              event.error.errorMessage ?? "",
+            );
             // A failed call runs none of its tool calls, so only text counts as shown.
             const hasTerminalVisibleOutput = isShownText(assistantText(event.error), blankIsEmpty);
             if (
@@ -676,7 +676,7 @@ export function fallbackAwareModelStream(
                   restart = true;
                   break;
                 }
-                if (!requestTooLarge || requestWindow !== undefined) {
+                if (status !== 413 || requestWindow !== undefined) {
                   const limitError =
                     requestWindow === undefined
                       ? MODEL_CONTEXT_TOO_SMALL_ERROR

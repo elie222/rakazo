@@ -442,9 +442,13 @@ export class PiAgentRuntime implements AgentRuntime {
             toolResultRecoveryNotice: host.toolResultRecovery?.notice,
           });
         let sentContext: { context: Context; sourceLength: number } | undefined;
-        const prepareContext = (ctx: Context, target: RuntimeModelTarget) => {
+        const prepareContext = (
+          ctx: Context,
+          target: RuntimeModelTarget,
+          outputTokens?: number,
+        ) => {
           try {
-            const prepared = contextPolicy.prepareContext(ctx, target.model);
+            const prepared = contextPolicy.prepareContext(ctx, target.model, outputTokens);
             // The checkpoint keeps what the policy chose; the opening turn is added to each call.
             sentContext = { context: prepared, sourceLength: ctx.messages.length };
             return withLeadingUser(prepared);
@@ -522,7 +526,7 @@ export class PiAgentRuntime implements AgentRuntime {
                   return observedPiStream(
                     target.models,
                     target.model,
-                    prepareContext(ctx, target),
+                    prepareContext(ctx, target, preparedOptions.maxTokens),
                     preparedOptions,
                     (event) => queue.push(event),
                     target.config.callObserver ?? this.modelCallObserver,
@@ -568,9 +572,9 @@ export class PiAgentRuntime implements AgentRuntime {
           // A throwaway policy, so judging a backup leaves the active policy's sent transcript
           // alone. Cache use is recorded only on usage, which a throwaway never sees. The opening
           // turn is added as on each call, so the backup is judged on what it would be sent.
-          prepareForTarget: (target, ctx) => {
+          prepareForTarget: (target, ctx, outputTokens) => {
             const policy = contextPolicyFor(target);
-            const prepared = policy.prepareContext(ctx, target.model);
+            const prepared = policy.prepareContext(ctx, target.model, outputTokens);
             return {
               context: { ...ctx, ...withLeadingUser(prepared) },
               bounded: policy.getDecision()?.strategy !== "current",

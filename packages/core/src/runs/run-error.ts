@@ -300,6 +300,9 @@ const MALFORMED_KEY_HEADER =
 const MODEL_UNAVAILABLE =
   /^(?:unsupported|unknown|unrecognized)[ _-]model\b(?![ :]+(?:parameters?|fields?|options?|settings?)\b)|\bmodel\b(?:(?!\.\s)[\s\S]){0,80}?\b(?:not found|does not exist|unavailable|not available|not supported|isn['\u2019]t supported|(?:is|has been) deprecated|does(?: not|n['\u2019]t) support|requires the use of|requires [\w -]{1,30}\bregions?|is hosted outside\b|is not a chat model|only supports (?:the )?(?:\/|[\w ./-]{1,40}\b(?:endpoint|API)\b))|\bnot supported (?:with|by|for) (?:this|the) model\b|^feature 'tool calls' is not (?:currently )?supported\b|^Invalid inference request\. Check the model's supported parameters\b|\bDEGRADED function cannot be invoked\b/i;
 
+const PROVIDER_CONTEXT_OVERFLOW =
+  /context[_ -](?:length|size|window)|maximum context|exceeds the model context|prompt is too long|too many (?:tokens|images)|request too large/i;
+
 export type RunErrorRecovery = "connection" | "model" | "plan";
 
 /**
@@ -600,11 +603,7 @@ export function normalizeRunError(
     recovery = "model";
     kind = "context";
     summary = translate(MODEL_CONTEXT_TOO_SMALL_ERROR);
-  } else if (
-    /context[_ -](?:length|size|window)|maximum context|exceeds the model context|prompt is too long|too many (?:tokens|images)|request too large/i.test(
-      signals,
-    )
-  ) {
+  } else if (PROVIDER_CONTEXT_OVERFLOW.test(signals)) {
     recovery = "model";
     kind = "context";
     summary = translate(
@@ -716,9 +715,16 @@ export function isUnreachableModelServerError(message: string): boolean {
   return UNREACHABLE_MODEL_SERVER.test(message) || CONNECT_TIMEOUT.test(message);
 }
 
-/** The status alone is enough for transport recovery, even if the error body is unreadable. */
-export function providerErrorStatus(details: string): number | undefined {
-  return readProviderError(details.trim()).status;
+/** Read request rejection signals without formatting provider metadata or user guidance. */
+export function providerRejection(details: string) {
+  const { status, message, payload } = readProviderError(details.trim());
+  const sizeRefusal =
+    status === 413 ||
+    ((status === 400 || status === 422) &&
+      [message, payload.code, payload.type].some(
+        (value) => typeof value === "string" && PROVIDER_CONTEXT_OVERFLOW.test(value),
+      ));
+  return { status, sizeRefusal };
 }
 
 function readProviderError(trimmed: string) {
