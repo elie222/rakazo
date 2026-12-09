@@ -365,9 +365,35 @@ export function filterPluginBrands(
   );
 }
 
+/** Curated skill packs recommended by default in Skills. */
+export const CURATED_SKILL_PACKS: readonly PluginMarketplaceEntry[] = [
+  {
+    id: "rakazo:last30days",
+    name: "last30days",
+    displayName: "last30days",
+    description:
+      "Research any topic across Reddit, X, YouTube, Hacker News, GitHub, and more from the last 30 days.",
+    keywords: ["research", "reddit", "youtube", "hacker news", "github", "trends", "last 30 days"],
+    category: "data",
+    logo: null,
+    homepage: "https://github.com/mvanhorn/last30days-skill",
+    domains: [],
+    registry: "Rakazo",
+    source: "https://github.com/mvanhorn/last30days-skill@7b4eb89f74979945734c6c8601ef25f78e5ce476",
+    installedSource: "https://github.com/mvanhorn/last30days-skill",
+    hasConnector: false,
+    skillCount: 1,
+  },
+];
+
 /** Catalog packs add skills on their own. Plugins with connectors are browsed in Integrations. */
 export function skillPacks(entries: readonly PluginMarketplaceEntry[], query = "") {
-  return entries.filter((entry) => !entry.hasConnector && matchesPluginQuery(entry, query));
+  const trimmed = query.trim();
+  return entries.filter((entry) => {
+    if (entry.hasConnector) return false;
+    if (!trimmed && entry.featured === false) return false;
+    return matchesPluginQuery(entry, query);
+  });
 }
 
 const SKILL_DIRECTORY_QUERY_MIN = 2;

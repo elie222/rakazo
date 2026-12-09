@@ -292,7 +292,7 @@ describe("plugin detail", () => {
     });
     await render();
     expect(() => button("Add skills")).toThrow();
-    expect(container.textContent).toContain("Not added: hooks/");
+    expect(container.textContent).toContain("Not added: hooks/ (Runs only inside an editor)");
     await click("Add");
     expect(api.install).toHaveBeenCalledWith(expect.objectContaining({ pluginParts: ["skills"] }));
   });
@@ -305,7 +305,7 @@ describe("plugin detail", () => {
     });
     await render();
     expect(container.textContent).toContain(
-      "Not added: hooks/, interrogate (same name as a built-in skill)",
+      "Not added: hooks/ (Runs only inside an editor), interrogate (same name as a built-in skill)",
     );
   });
 

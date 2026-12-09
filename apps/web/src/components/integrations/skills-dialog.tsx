@@ -186,7 +186,7 @@ export function SkillsDialog({
         ) : null}
         {skillSets.length ? (
           <section data-testid="plugin-skill-sets">
-            <h3 className="mb-2 px-2.5 text-body font-medium text-muted-foreground">
+            <h3 className="mb-2 text-body font-medium text-muted-foreground">
               <Trans>Plugins</Trans>
             </h3>
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
@@ -227,9 +227,6 @@ export function SkillsDialog({
           </section>
         ) : null}
         <section data-testid="skill-packs-section">
-          <h3 className="mb-2 px-2.5 text-body font-medium text-muted-foreground">
-            <Trans>Browse</Trans>
-          </h3>
           <Input
             value={query}
             onChange={(event) => {
@@ -363,7 +360,7 @@ export function SkillsDialog({
       }}
     >
       <DialogContent showCloseButton={false} size="xl" className="bg-card">
-        <DialogHeader className="flex-row items-start justify-between px-8 pt-7">
+        <DialogHeader className="shrink-0 flex-row items-start justify-between border-b border-border/50 px-8 pt-7 pb-4">
           <DialogTitle className="text-heading2 text-foreground">
             <Trans>Skills</Trans>
           </DialogTitle>
