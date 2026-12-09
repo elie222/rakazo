@@ -122,7 +122,11 @@ const TOOL_HANDLERS = new Map<string, ToolHandler>([
     async (ctx, call) => {
       const input = readUsageArgs.safeParse(call.args);
       if (!input.success) return call.finish({ error: READ_USAGE_ARGS_ERROR });
-      const refused = readUsageRefusal(ctx.source, await ctx.trust.receivedOutsideMessage());
+      const refused = readUsageRefusal(
+        ctx.source,
+        Boolean(ctx.thread.groupId),
+        await ctx.trust.receivedOutsideMessage(),
+      );
       if (refused) return call.finish({ error: refused });
       return call.finish(await readUsage(ctx.deps.prisma, ctx.fleetRun, input.data));
     },

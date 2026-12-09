@@ -25,13 +25,19 @@ const byCost = (a: Costed, b: Costed) =>
 
 /**
  * Why this run may not read the owner's spend: only a run the owner started, outside any channel
- * other people write in, with no outside message taken in since, may.
+ * or group other people read, with no outside message taken in since, may.
  */
 export function readUsageRefusal(
   source: Pick<RunSource, "ownerStartedRun" | "messagingChannelRun">,
+  groupThread: boolean,
   receivedOutsideMessage: boolean,
 ) {
-  if (!source.ownerStartedRun || source.messagingChannelRun || receivedOutsideMessage) {
+  if (
+    !source.ownerStartedRun ||
+    source.messagingChannelRun ||
+    groupThread ||
+    receivedOutsideMessage
+  ) {
     return READ_USAGE_OUTSIDE_ERROR;
   }
 }
