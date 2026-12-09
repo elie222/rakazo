@@ -279,13 +279,11 @@ export interface RunState {
     sessions: Map<string, { read: Promise<CredentialProxySession>; until: number }>;
     /** The setup of each computer this attempt used, by its reference id and credential. */
     setUp: Map<string, Promise<void>>;
-    /** A sign-up the bot started and has not finished waiting on. */
-    signUp?: CredentialProxySignUp;
     /**
-     * The saved credential the proxy refused, as read before that sign-up: replaced only while it
-     * stays so.
+     * A sign-up the bot started and has not finished waiting on, and the saved credential the proxy
+     * refused that it replaces, as read before it: replaced only while it stays so.
      */
-    replaces?: { id: string; ciphertext: string };
+    signUp?: { request: CredentialProxySignUp; replaces?: { id: string; ciphertext: string } };
   };
   handedOff: boolean;
   terminalCheckpointComplete: boolean;

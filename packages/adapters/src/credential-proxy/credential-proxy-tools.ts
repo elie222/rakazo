@@ -16,6 +16,7 @@ import {
   storeBotSecret,
   VaultItemRefusedError,
 } from "../secrets/bot-secrets.js";
+import { usableVaultFields } from "../secrets/vault/vault-access.js";
 import { commandRedactionForms } from "../secrets/vault/vault-redaction.js";
 import { isUnreadableVaultValue, openVaultValue } from "../secrets/vault/vault-values.js";
 import {
@@ -54,22 +55,26 @@ export async function credentialProxySignUpHeld(ctx: RunContext, toolName: strin
 }
 
 /**
- * What the proxy makes of the credential saved in this item. One it refuses, or one that can never
- * be read again, is to be replaced, but only while the item stays as read here. Not reaching the
- * proxy, or the vault's key for now, throws, so a credential that may still work is never replaced.
+ * What the proxy makes of the credential this bot may use under the proxy's name, read now from
+ * the vault this Space uses. One it refuses, or one that can never be read again, is to be
+ * replaced, but only while the item stays as read here. Not reaching the proxy, or the vault's key
+ * for now, throws, so a credential that may still work is never replaced.
  */
 async function savedCredentialState(
   ctx: RunContext,
   proxy: CredentialProxyProvider,
-  id: string,
 ): Promise<"works" | "paused" | { replaces: { id: string; ciphertext: string } } | undefined> {
-  const row = await ctx.deps.prisma.vaultCredential.findUnique({ where: { id } });
+  const { prisma, secretStore } = ctx.deps;
+  const row = await prisma.vaultCredential.findFirst({
+    where: { ...(await usableVaultFields(prisma, ctx.run)), name: proxy.credentialName },
+  });
   if (!row) return undefined;
   const replace = { replaces: { id: row.id, ciphertext: row.ciphertext } };
   let credential: string;
   try {
-    credential = await openVaultValue(ctx.deps.prisma, ctx.deps.secretStore, row);
+    credential = await openVaultValue(prisma, secretStore, row, ctx.context.signal);
   } catch (error) {
+    ctx.context.signal.throwIfAborted();
     if (isUnreadableVaultValue(error)) return replace;
     throw error;
   }
@@ -102,14 +107,15 @@ export const credentialProxyTools: ToolHandlers = {
       return call.finish({ error: CREDENTIAL_PROXY_UNAVAILABLE });
     }
     const state = credentialProxyRunState(ctx);
-    const signUp = state.signUp;
-    if (!signUp) {
+    // The sign-up and the item it replaces are read together, so a later sign-up never mixes in.
+    const started = state.signUp;
+    if (!started) {
       const saved = await findBotSecret(deps.prisma, run, proxy.credentialName);
       if (saved && "hidden" in saved) return call.finish({ error: HIDDEN_ITEM });
       if (saved && saved.destination.auth.type !== "command") {
         return call.finish({ error: credentialProxyNameTaken(proxy.credentialName) });
       }
-      const savedState = saved ? await savedCredentialState(ctx, proxy, saved.id) : undefined;
+      const savedState = saved ? await savedCredentialState(ctx, proxy) : undefined;
       if (savedState === "works") {
         return call.finish({
           error: credentialProxyAlreadySaved(proxy.displayName, proxy.credentialName),
@@ -120,15 +126,23 @@ export const credentialProxyTools: ToolHandlers = {
           error: credentialProxyPaused(proxy.displayName, proxy.credentialName),
         });
       }
-      state.signUp = await proxy.signUp({ name: ctx.bot.name }, ctx.context);
-      state.replaces = typeof savedState === "object" ? savedState.replaces : undefined;
+      const request = await proxy.signUp({ name: ctx.bot.name }, ctx.context);
+      state.signUp = {
+        request,
+        replaces: typeof savedState === "object" ? savedState.replaces : undefined,
+      };
       return call.finish({
-        verificationUrl: state.signUp.verificationUrl,
-        userCode: state.signUp.userCode,
-        expiresAt: state.signUp.expiresAt.toISOString(),
+        verificationUrl: request.verificationUrl,
+        userCode: request.userCode,
+        expiresAt: request.expiresAt.toISOString(),
         next: credentialProxySignUpStarted(proxy.displayName),
       });
     }
+    const { request: signUp, replaces } = started;
+    // Only this sign-up is let go: one another call started meanwhile stays.
+    const done = () => {
+      if (state.signUp === started) state.signUp = undefined;
+    };
     // The text the bot wrote before this call holds the link and code the person needs.
     await publishNarrationBeforeAsk(ctx);
     const shown = ctx.state.reply.narrationSoFar;
@@ -146,17 +160,17 @@ export const credentialProxyTools: ToolHandlers = {
     } catch (error) {
       ctx.context.signal.throwIfAborted();
       if (error instanceof CredentialProxySignUpEnded) {
-        state.signUp = undefined;
+        done();
         return call.finish({ error: credentialProxySignUpEnded(proxy.displayName, error.reason) });
       }
       if (signal.aborted) {
-        state.signUp = undefined;
+        done();
         return call.finish({ error: CREDENTIAL_PROXY_WAIT_STOPPED });
       }
       // Anything else may pass: the sign-up stays, and calling again goes on waiting.
       throw error;
     }
-    state.signUp = undefined;
+    done();
     addRunSecrets(ctx, commandRedactionForms(credential));
     try {
       await storeBotSecret({
@@ -167,8 +181,8 @@ export const credentialProxyTools: ToolHandlers = {
         plaintext: credential,
         // A refused credential is replaced where it is, keeping the bots it is limited to, unless
         // the item changed or went while the person approved.
-        createOnly: !state.replaces,
-        unchanged: state.replaces,
+        createOnly: !replaces,
+        unchanged: replaces,
       });
     } catch (error) {
       // Saved or changed meanwhile, or refused for a reason the person can act on (a full vault).
