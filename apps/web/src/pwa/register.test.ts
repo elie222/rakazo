@@ -32,4 +32,11 @@ describe("registerServiceWorker", () => {
     electron.target.dispatchEvent(new Event("load"));
     expect(electron.register).not.toHaveBeenCalled();
   });
+
+  it("skips registration when navigator.serviceWorker lacks a register function", () => {
+    const target = new EventTarget() as EventTarget & Parameters<typeof registerServiceWorker>[0];
+    Object.assign(target, { navigator: { serviceWorker: {} } });
+    registerServiceWorker(target, true);
+    expect(() => target.dispatchEvent(new Event("load"))).not.toThrow();
+  });
 });
