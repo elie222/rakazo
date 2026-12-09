@@ -1584,4 +1584,51 @@ describe("Pi usage accounting", () => {
     expect(normalized.providerRequestId).toBe("req-eof-1");
     expect(normalized.totalTokens).toBe(50);
   });
+
+  it("reads provider-reported response.cost.total on Responses API events unless byok is true", async () => {
+    const encoder = new TextEncoder();
+    const run = async (cost: { total: number; byok: boolean }) => {
+      const fetcher = vi.fn(async () => {
+        return new Response(
+          new ReadableStream({
+            start(controller) {
+              controller.enqueue(
+                encoder.encode(
+                  `data: ${JSON.stringify({
+                    type: "response.completed",
+                    response: {
+                      id: "resp-1",
+                      usage: { input_tokens: 63, output_tokens: 6, total_tokens: 69 },
+                      cost,
+                    },
+                  })}\n\n`,
+                ),
+              );
+              controller.close();
+            },
+          }),
+          { status: 200, headers: { "content-type": "text/event-stream" } },
+        );
+      }) as unknown as typeof fetch;
+      const reported: ReportedUsageFields = new Set();
+      const response = await usageReportingFetch(
+        fetcher,
+        reported,
+      )("https://model.example.test/v1/responses");
+      await response.text();
+      return normalizePiUsage(
+        { input: 63, output: 6, cacheRead: 0, cacheWrite: 0, totalTokens: 69 },
+        { ...model, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } },
+        reported,
+      );
+    };
+    expect(await run({ total: 0.0000093, byok: false })).toMatchObject({
+      costUsd: 0.0000093,
+      costSource: "provider-reported",
+    });
+    expect(await run({ total: 0.0000093, byok: true })).toMatchObject({
+      costUsd: null,
+      costSource: null,
+    });
+  });
 });

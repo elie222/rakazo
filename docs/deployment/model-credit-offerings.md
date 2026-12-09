@@ -28,7 +28,10 @@ commercial recommendation:
 }
 ```
 
-Each price is the customer USD charge per million tokens in that measured bucket.
+`price` is optional. When omitted, the offering uses regular provider pricing
+(catalog `/models` rates for reservations and provider-reported cost for
+settlement). When set, each price is the customer USD charge per million tokens
+in that measured bucket.
 The input rate must be positive; output and cache rates must be nonnegative.
 Use zero customer cache rates for protocols that do not report cache buckets. A decision
 protocol that cannot enforce an output limit requires a zero output tariff; a positive

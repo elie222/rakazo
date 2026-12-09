@@ -133,11 +133,14 @@ type RawUsage = Record<string, unknown> & {
   cost_details?: Record<string, unknown>;
 };
 
+type RawCost = { total?: unknown; byok?: unknown };
+
 type RawUsageEvent = {
   id?: unknown;
   usage?: RawUsage;
-  response?: { id?: unknown; usage?: RawUsage };
-  message?: { id?: unknown; usage?: RawUsage };
+  cost?: RawCost;
+  response?: { id?: unknown; usage?: RawUsage; cost?: RawCost };
+  message?: { id?: unknown; usage?: RawUsage; cost?: RawCost };
 };
 
 async function observeRequestId(
@@ -218,6 +221,19 @@ async function observeUsageEvent(
       upstream >= 0
     )
       reportedCosts.set(reported, usage.cost + upstream);
+    else {
+      // Responses-API gateways (e.g. Concentrate) report exact USD cost on response.cost.total.
+      const cost = event.cost ?? event.response?.cost ?? event.message?.cost;
+      if (
+        cost &&
+        typeof cost === "object" &&
+        cost.byok !== true &&
+        typeof cost.total === "number" &&
+        Number.isFinite(cost.total) &&
+        cost.total >= 0
+      )
+        reportedCosts.set(reported, cost.total);
+    }
     mark(rawRead ?? usage.cache_read_input_tokens, "cacheReadTokens");
     mark(rawWrite ?? usage.cache_creation_input_tokens, "cacheWriteTokens");
     mark(usage.cache_creation?.ephemeral_1h_input_tokens, "cacheWrite1hTokens");

@@ -366,6 +366,68 @@ describe("openai-compatible credit offerings", () => {
     });
   });
 
+  it("fetches live provider pricing from /models when an openai-compatible offering omits price", async () => {
+    const unpriced = {
+      id: "concentrate-unpriced",
+      connectionId: offering.connectionId,
+      provider: "openai-compatible",
+      modelId: "claude-haiku-5-5",
+    };
+    const deps = setup("openai-compatible", {
+      kind: "openai_compatible",
+      baseUrl: "https://api.concentrate.ai/v1",
+      apiProtocol: "responses",
+      apiKey: "fake-concentrate-key",
+    } as never);
+    vi.stubEnv(
+      "MODEL_CREDIT_OFFERINGS",
+      JSON.stringify({ defaultOfferingId: unpriced.id, offerings: [unpriced] }),
+    );
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        Response.json({
+          data: [
+            {
+              slug: "claude-haiku-5-5",
+              providers: {
+                anthropic: {
+                  pricing: [
+                    {
+                      tokens: {
+                        input: { price: { USD: 0.1 }, units: 1_000_000 },
+                        output: { price: { USD: 0.5 }, units: 1_000_000 },
+                        cache: {
+                          read: { price: { USD: 0.01 }, units: 1_000_000 },
+                          write: {
+                            ephemeral_5m_input_tokens: { price: { USD: 0.125 }, units: 1_000_000 },
+                          },
+                        },
+                      },
+                    },
+                  ],
+                },
+              },
+            },
+          ],
+        }),
+      ),
+    );
+    await expect(
+      approvedModelCreditMaterial(
+        deps.prisma as never,
+        deps.secrets,
+        unpriced.provider,
+        unpriced.modelId,
+      ),
+    ).resolves.toMatchObject({
+      apiKey: "fake-concentrate-key",
+      baseUrl: "https://api.concentrate.ai/v1",
+      apiProtocol: "responses",
+      cost: { input: 0.1, output: 0.5, cacheRead: 0.01, cacheWrite: 0.125 },
+    });
+  });
+
   it.each([
     ["missing-key", { kind: "openai_compatible", baseUrl: "https://api.concentrate.ai/v1" }],
     [
