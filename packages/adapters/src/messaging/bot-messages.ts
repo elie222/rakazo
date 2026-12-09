@@ -124,9 +124,11 @@ export async function teamChatChainSource(
     // Without its own source message the turn carries nothing from a chain; a lost link further
     // back leaves a chain whose start is unknown.
     if (!source) return hop === 0 ? "none" : "unknown";
-    const context = botMessageContext(
-      storedMessageBlocks({ id: messageId, blocks: source.blocks }),
-    );
+    const stored = readMessageBlocks({ id: messageId, blocks: source.blocks });
+    const context = botMessageContext(stored.blocks);
+    // A receipt that lost entries, or a sending turn's source that is no bot message, may have
+    // lost its return link.
+    if (!stored.intact || (!context && hop > 0)) return "unknown";
     // A connected agent in another Space has no return link to follow.
     if (!context?.returnToMessageId) return "none";
     const sent = await prisma.message.findUnique({

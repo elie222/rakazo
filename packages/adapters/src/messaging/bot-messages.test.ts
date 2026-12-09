@@ -1933,6 +1933,7 @@ describe("the team-chat message a bot-to-bot chain started from", () => {
     "run-teammate": { trigger: "bot_message", sourceMessageId: "teammate-asked" },
     "run-owner": { trigger: "user" },
     "run-lost": { trigger: "bot_message", sourceMessageId: "removed" },
+    "run-damaged": { trigger: "bot_message", sourceMessageId: "damaged" },
   };
   const messages: Record<string, Message> = {
     "slack-sent": { runId: "run-slack" },
@@ -1949,6 +1950,9 @@ describe("the team-chat message a bot-to-bot chain started from", () => {
     "link-gone": { blocks: [received("request", "deleted")] },
     "lost-sent": { runId: "run-lost" },
     "after-lost": { blocks: [received("request", "lost-sent")] },
+    damaged: { blocks: [{ kind: "text", text: "work" }] },
+    "damaged-sent": { runId: "run-damaged" },
+    "after-damaged": { blocks: [received("request", "damaged-sent")] },
   };
   const source = {
     externalConversationId: "conversation-1",
@@ -1979,5 +1983,6 @@ describe("the team-chat message a bot-to-bot chain started from", () => {
     const prisma = chain(messages, runs);
     await expect(teamChatChainSource(prisma, "link-gone")).resolves.toBe("unknown");
     await expect(teamChatChainSource(prisma, "after-lost")).resolves.toBe("unknown");
+    await expect(teamChatChainSource(prisma, "after-damaged")).resolves.toBe("unknown");
   });
 });
