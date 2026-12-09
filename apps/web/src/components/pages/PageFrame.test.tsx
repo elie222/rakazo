@@ -5,6 +5,7 @@ import type { ComponentProps } from "react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
+import { PageDrawing, usePageDrawing } from "./PageDrawing";
 import { PageFrame } from "./PageFrame";
 
 afterEach(() => {
@@ -292,4 +293,38 @@ it("reads a live source only for an interactive frame, and answers with rebuilt 
   expect(bare.answers()).toEqual([]);
   await act(async () => preview.root.unmount());
   await act(async () => bare.root.unmount());
+});
+
+it("does not forward queued routine requests from an older Page revision", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  const onRun = vi.fn();
+  function Page({ version }: { version: number }) {
+    const drawing = usePageDrawing("<p>Example</p>");
+    return (
+      <PageDrawing
+        drawing={drawing}
+        title="Page"
+        routineVersion={version}
+        onRunRoutine={(id) => onRun(version, id)}
+      />
+    );
+  }
+  await act(async () => root.render(<Page version={1} />));
+  const old = container.querySelector("iframe")!.contentWindow;
+  await act(async () => root.render(<Page version={2} />));
+  const frame = container.querySelector("iframe")!;
+  expect(frame.contentWindow).not.toBe(old);
+  frame.focus();
+  const data = { type: "rakazo-page:run-routine", id: "routine-1", gesture: "k:1" };
+  await act(async () => {
+    window.dispatchEvent(new MessageEvent("message", { data, source: old }));
+  });
+  expect(onRun).not.toHaveBeenCalled();
+  await act(async () => {
+    window.dispatchEvent(new MessageEvent("message", { data, source: frame.contentWindow }));
+  });
+  expect(onRun).toHaveBeenCalledExactlyOnceWith(2, "routine-1");
+  await act(async () => root.unmount());
 });

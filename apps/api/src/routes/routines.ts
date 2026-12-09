@@ -50,7 +50,11 @@ import {
   routineActorVisibleWhere,
 } from "@rakazo/db";
 import { assertRoutineModel } from "../bots/model-pins.js";
-import { lockPageRoutineAction, pageRoutineTarget } from "../content/page-routine-action.js";
+import {
+  lockPageRoutineAction,
+  pageRoutineRevision,
+  pageRoutineTarget,
+} from "../content/page-routine-action.js";
 import { assertEmailTrigger } from "../email/bot-email-address.js";
 import { listRoutineRuns } from "../routines/routine-runs.js";
 import {
@@ -167,7 +171,7 @@ export function routinesRoutes(ctx: RouterContext) {
     actor: Actor,
     routineId: string,
     clientNonce: string | undefined,
-    pageAction?: PageRoutineAction & { updatedAt: string },
+    pageAction?: PageRoutineAction & { revision: string },
   ) {
     const nonce = clientNonce ? routineTestRunNonce(actor, clientNonce) : undefined;
     const findExisting = (db: Pick<PrismaClient, "run"> = deps.prisma) =>
@@ -196,15 +200,12 @@ export function routinesRoutes(ctx: RouterContext) {
         if (existing) return existing;
         if (pageAction) {
           // The prompt read for this run must be from the revision the viewer confirmed.
-          if (target.routine.updatedAt.toISOString() !== pageAction.updatedAt)
+          if (pageRoutineRevision(target.routine, target.threadId) !== pageAction.revision)
             throw new ClientError(
               "CONFLICT",
               "The routine changed. Review it again before running.",
             );
-          await lockPageRoutineAction(tx, actor, {
-            ...pageAction,
-            routineId,
-          });
+          await lockPageRoutineAction(tx, actor, { ...pageAction, routineId }, target.threadId);
         }
         return createRoutineTestRun(tx, actor, target, prompt, nonce);
       });

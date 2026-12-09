@@ -1,5 +1,5 @@
 import * as z from "zod";
-import { Id, IsoDate } from "../ids.js";
+import { Id } from "../ids.js";
 
 /**
  * What a page version may ask its host for beyond showing itself and saving reader state. The
@@ -55,10 +55,13 @@ export const PageRoutineActionInput = z.strictObject({
   routineId: Id,
 });
 export type PageRoutineAction = z.infer<typeof PageRoutineActionInput>;
+export const PageRoutineActionRevision = z.string().regex(/^[0-9a-f]{64}$/);
 export const PageRoutineActionPreview = z.strictObject({
   name: z.string(),
-  updatedAt: IsoDate,
+  revision: PageRoutineActionRevision,
 });
+
+export type PageRoutinePreview = z.infer<typeof PageRoutineActionPreview>;
 
 export const PAGE_NOTIFY_TITLE_MAX_LENGTH = 120;
 export const PAGE_NOTIFY_BODY_MAX_LENGTH = 400;

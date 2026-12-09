@@ -11,7 +11,7 @@ it("confirms the server's routine name and runs only the approved revision", asy
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const preview = vi.fn(async () => ({
     name: "Refresh report",
-    updatedAt: "2026-12-09T12:00:00Z",
+    revision: "a".repeat(64),
   }));
   const runFromPage = vi.fn(async () => ({ runId: "run-1", groupId: null }));
   const rpc = {
@@ -63,7 +63,7 @@ it("confirms the server's routine name and runs only the approved revision", asy
         clientNonce: expect.any(String),
         pageId: "page-1",
         version: 2,
-        updatedAt: "2026-12-09T12:00:00Z",
+        revision: "a".repeat(64),
       },
       expect.objectContaining({ signal: expect.any(AbortSignal) }),
     );

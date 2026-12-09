@@ -77,6 +77,24 @@ vi.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ t
 vi.mock("@rakazo/chat-ui/native", () => ({
   useNativeLinkConfirm: () => (url: string) => host.opened.push(url),
 }));
+vi.mock("../../components/native/form-modal-sheet", () => ({
+  FormModalSheet: ({
+    children,
+    onClose,
+    onConfirm,
+  }: {
+    children: ReactNode;
+    onClose(): void;
+    onConfirm(): void;
+  }) =>
+    createElement(
+      "div",
+      { role: "dialog" },
+      children,
+      createElement("button", { type: "button", onClick: onClose }, "Cancel"),
+      createElement("button", { type: "button", onClick: onConfirm }, "Run now"),
+    ),
+}));
 vi.mock("../../components/native/native-symbol", () => ({ NativeSymbol: () => null }));
 vi.mock("../../components/native/native-action-button", () => ({
   NativeActionButton: (props: {
@@ -114,7 +132,7 @@ vi.mock("../api/api", () => ({
   rpc: vi.fn(async (proc: string, input: { requestId?: string }) => {
     if (proc === "pages/routineAction" || proc === "routines/runFromPage") {
       host.routineCalls.push({ proc, input });
-      return { name: "Refresh report", updatedAt: "2026-12-09T12:00:00Z" };
+      return { name: "Refresh report", revision: "a".repeat(64) };
     }
     if (proc === "pageReviews/get")
       return {
@@ -316,7 +334,8 @@ it("starts a Page routine only via the native confirmation, using the server's n
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   host.alerts.length = 0;
   host.routineCalls.length = 0;
-  const root = createRoot(document.createElement("div"));
+  const container = document.createElement("div");
+  const root = createRoot(container);
   await act(async () => root.render(createElement(PageScreen)));
   const request = async () =>
     act(async () => {
@@ -341,27 +360,40 @@ it("starts a Page routine only via the native confirmation, using the server's n
   await request();
   await request();
   expect(host.routineCalls).toHaveLength(1);
-  expect(host.alerts[0]?.detail).toBe("Refresh report");
-  await act(async () => host.alerts[0]?.buttons?.[0]?.onPress());
+  const dialog = () => container.querySelector('[role="dialog"]');
+  const press = async (label: string) => {
+    const button = [...(dialog()?.querySelectorAll("button") ?? [])].find(
+      (button) => button.textContent === label,
+    );
+    expect(button).toBeDefined();
+    await act(async () => button?.click());
+  };
+  expect(dialog()?.textContent).toContain("Refresh report");
+  await press("Cancel");
   expect(host.routineCalls).toHaveLength(1);
 
   tap();
   await request();
-  await act(async () => {
-    host.alerts[1]?.buttons?.[1]?.onPress();
-    await flush();
-  });
-  expect(host.routineCalls[2]).toMatchObject({
+  expect(dialog()).not.toBeNull();
+  host.theme = "dark";
+  await act(async () => root.render(createElement(PageScreen)));
+  expect(dialog()).toBeNull();
+  expect(host.routineCalls).toHaveLength(2);
+  tap();
+  await request();
+  await press("Run now");
+  expect(host.routineCalls[3]).toMatchObject({
     proc: "routines/runFromPage",
     input: {
       routineId: "routine-1",
       clientNonce: expect.any(String),
       pageId: "page-1",
       version: 1,
-      updatedAt: "2026-12-09T12:00:00Z",
+      revision: "a".repeat(64),
     },
   });
   await act(async () => root.unmount());
+  host.theme = "light";
 });
 
 it("answers a page's live source reads with only the source id it named, no tap needed", async () => {

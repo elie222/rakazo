@@ -1,9 +1,9 @@
 import type { Actor } from "@rakazo/contracts";
-import type { PrismaClient } from "@rakazo/db";
+import type { PrismaClient, Routine } from "@rakazo/db";
 import { IsolationError } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
 import type { RouterContext } from "../routes/context.js";
-import { pageRoutineTarget } from "./page-routine-action.js";
+import { pageRoutineRevision, pageRoutineTarget } from "./page-routine-action.js";
 
 const actor = { spaceId: "space-1", userId: "user-1", email: "a@example.test" } as Actor;
 const input = { pageId: "page-1", routineId: "routine-1", version: 3 };
@@ -43,7 +43,7 @@ describe("page routine action scope", () => {
     );
     expect(thread).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { id: "bot-thread", spaceId: actor.spaceId, groupId: null },
+        where: expect.objectContaining({ id: "bot-thread", spaceId: actor.spaceId, groupId: null }),
       }),
     );
   });
@@ -69,6 +69,33 @@ describe("page routine action scope", () => {
       await expect(run()).rejects.toBeInstanceOf(IsolationError);
     },
   );
+
+  it("accepts the owner's older routine if it resolves to the Page's private chat", async () => {
+    const { page, thread, run } = fixture();
+    page.mockResolvedValueOnce({ botId: "bot-1", memberUserId: actor.userId, currentVersion: 3 });
+    thread.mockResolvedValueOnce({ memberUserId: actor.userId });
+    await expect(run()).resolves.toMatchObject({ threadId: "bot-thread" });
+  });
+
+  it("binds consent to configuration and destination, not watch bookkeeping", () => {
+    const routine = {
+      name: "Check status",
+      prompt: "Read the report",
+      modelId: "model-a",
+      watch: { kind: "url" },
+      nextRunAt: new Date(0),
+    } as unknown as Routine;
+    const revision = pageRoutineRevision(routine, "bot-thread");
+    const polled = { ...routine, nextRunAt: new Date(5), updatedAt: new Date(5), watchState: {} };
+    expect(pageRoutineRevision(polled, "bot-thread")).toBe(revision);
+    expect(pageRoutineRevision({ ...routine, prompt: "Send a report" }, "bot-thread")).not.toBe(
+      revision,
+    );
+    expect(pageRoutineRevision({ ...routine, modelId: "model-b" }, "bot-thread")).not.toBe(
+      revision,
+    );
+    expect(pageRoutineRevision(routine, "different-thread")).not.toBe(revision);
+  });
 
   it("does not move an action into a different member chat", async () => {
     const { thread, run } = fixture();

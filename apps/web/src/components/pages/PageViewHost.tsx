@@ -88,7 +88,9 @@ function OpenPage({
     page.data?.abilities.includes("ask") === true &&
     pageAskChat(page.data) !== null;
   const readSource = usePageSourceReader(rpc, pageId === null ? undefined : page.data);
-  const canRunRoutine = !!pageId && !!page.data?.botId && !page.data.groupId;
+  // Keep the iframe document unchanged while it animates out after browser Back.
+  // Loading a new srcdoc during Back can consume the Forward history entry.
+  const canRunRoutine = !!page.data?.botId && !page.data.groupId;
   const routineAction = usePageRoutineAction(rpc, pageId, page.data?.version);
   const viewer = usePageDocument(
     content,
@@ -220,7 +222,8 @@ function OpenPage({
       onAsk={
         data && askChat ? (text) => askPageBot(rpc, data, text, asking.current?.signal) : undefined
       }
-      onRunRoutine={canRunRoutine ? routineAction.prepare : undefined}
+      onRunRoutine={pageId && canRunRoutine ? routineAction.prepare : undefined}
+      routineVersion={canRunRoutine ? page.data?.version : undefined}
       onSource={readSource}
       onSaveState={savedState ? readerState.save : undefined}
       share={

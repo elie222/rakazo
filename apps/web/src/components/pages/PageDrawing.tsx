@@ -43,6 +43,7 @@ export function PageDrawing({
   onReply,
   onAsk,
   onRunRoutine,
+  routineVersion,
   onSource,
   onSections,
   onSaveState,
@@ -51,6 +52,7 @@ export function PageDrawing({
   drawing: PageDrawingState;
   title: string;
   onReply?: (text: unknown) => void;
+  routineVersion?: number;
   onRunRoutine?: (id: string) => void;
   onAsk?: ComponentProps<typeof PageFrame>["onAsk"];
   onSource?: ComponentProps<typeof PageFrame>["onSource"];
@@ -64,7 +66,7 @@ export function PageDrawing({
     <>
       {document !== null && !stalled ? (
         <div
-          key={attempt}
+          key={`${attempt}:${routineVersion ?? ""}`}
           className={`h-full transition-opacity duration-200 motion-reduce:transition-none ${drawn ? "opacity-100" : "opacity-0"}`}
         >
           <PageFrame

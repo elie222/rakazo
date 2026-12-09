@@ -16,7 +16,7 @@ import {
   savePageReaderState,
 } from "../content/page-collaboration.js";
 import { askPageRevision, getPageDraft, publishPageDraft } from "../content/page-revisions.js";
-import { pageRoutineTarget } from "../content/page-routine-action.js";
+import { pageRoutineRevision, pageRoutineTarget } from "../content/page-routine-action.js";
 import { followPageSource, pageSourceReader, storedPageBinding } from "../content/page-source.js";
 import {
   getPage,
@@ -118,8 +118,13 @@ export function pagesRoutes(ctx: RouterContext) {
         removePage(pageDeps(), context.actor, input.pageId),
       ),
       routineAction: authed.pages.routineAction.handler(async ({ context, input }) => {
-        const { routine } = await pageRoutineTarget(deps.prisma, ctx.repos, context.actor, input);
-        return { name: routine.name, updatedAt: routine.updatedAt.toISOString() };
+        const { routine, threadId } = await pageRoutineTarget(
+          deps.prisma,
+          ctx.repos,
+          context.actor,
+          input,
+        );
+        return { name: routine.name, revision: pageRoutineRevision(routine, threadId) };
       }),
       readSource: authed.pages.readSource.handler(({ context, input }) =>
         pageSourceReader(deps)(context.actor, input),
