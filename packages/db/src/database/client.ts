@@ -109,12 +109,17 @@ export function createDb(
     connectionString,
     max: 2,
     connectionTimeoutMillis: CHECKOUT_TIMEOUT_MS,
-    idleTimeoutMillis: 30_000,
+    // Keep warm connections instead of evicting after 30s and cold-reconnecting on the next lookup.
+    idleTimeoutMillis: 0,
     application_name: options.applicationName && `${options.applicationName}-keys`,
     query_timeout: QUERY_TIMEOUT_MS,
     ...DATABASE_KEEPALIVE,
   });
   keyPool.on("error", () => undefined);
+  keyPool.on("connect", (client) => {
+    client.on("error", () => undefined);
+  });
+  installConnectRetry(keyPool);
   const instance = hostname();
   const reportKeyCheckout = saturationReporter(keyPool, keyPool.options.application_name, Date.now);
   installDbContext(keyPool, (startedAt, result) => {
