@@ -448,9 +448,11 @@ export function fallbackAwareModelStream(
             recordFailure(target, event.error.errorMessage ?? "Model request failed.");
             let terminalEvent = event;
             let requestLimitTooSmall = false;
-            const { status, sizeRefusal: requestTooLarge } = providerRejection(
-              event.error.errorMessage ?? "",
-            );
+            const {
+              status,
+              sizeRefusal: requestTooLarge,
+              pausedEndpoint,
+            } = providerRejection(event.error.errorMessage ?? "");
             // A failed call runs none of its tool calls, so only text counts as shown.
             const hasTerminalVisibleOutput = isShownText(assistantText(event.error), blankIsEmpty);
             if (
@@ -585,19 +587,23 @@ export function fallbackAwareModelStream(
               restart = true;
               break;
             }
-            const sizeRefusal = requestLimitTooSmall || requestTooLarge;
+            const requiresDifferentModel =
+              requestLimitTooSmall || requestTooLarge || pausedEndpoint;
             if (
               !sawVisibleOutput &&
               !hasTerminalVisibleOutput &&
               event.reason === "error" &&
               !signalAborted() &&
               state.isProviderFailure(event.error) &&
-              (sizeRefusal ||
+              (requiresDifferentModel ||
                 isRetryableProviderUnavailable(event.error) ||
                 isModelCredentialRejected(event.error))
             ) {
               const reason = terminalEvent.error.errorMessage ?? "Model request failed.";
-              if (runsRequestModel && (sizeRefusal || state.primaryFailure === undefined))
+              if (
+                runsRequestModel &&
+                (requiresDifferentModel || state.primaryFailure === undefined)
+              )
                 state.primaryFailure = sanitizeProviderError(target.config.provider, reason);
               const switched = await switchToNext(target);
               if (failIfAborted(target)) return;
@@ -606,9 +612,9 @@ export function fallbackAwareModelStream(
                 restart = true;
                 break;
               }
-              // An exhausted quota, usage window or rejected credential can move to a backup
-              // but will not clear within the retry budget, so only transient failures retry the same model.
-              if (!sizeRefusal && isTransientModelError(event.error)) {
+              // A paused endpoint or a request that cannot fit needs a different model.
+              // Other failures retry the same model only when they are transient.
+              if (!requiresDifferentModel && isTransientModelError(event.error)) {
                 firstRetryableError ??= event;
                 const idle = event.error.errorMessage === MODEL_STREAM_IDLE_TIMEOUT_MESSAGE;
                 const delay = idle

@@ -3586,6 +3586,33 @@ describe("Pi runtime account request ceilings", () => {
     });
   });
 
+  it("uses a backup after a body-only paused-endpoint response", async () => {
+    const input = request([{ provider: backupA.provider, id: backupA.id, apiKey: "fake-key" }]);
+    const detail = JSON.stringify({
+      message: "Service unavailable. The model endpoint is paused.",
+    });
+    providerState.stream.mockImplementation((target, _context, options) => {
+      if (target.id === backupA.id)
+        return stream(target, message(target, [{ type: "text", text: "Ready" }], "stop"));
+      const events = new AssistantMessageEventStream();
+      void (async () => {
+        await options.onResponse({ status: 409, headers: {} }, target);
+        const failure = message(target, [], "error", detail);
+        events.push({ type: "error", reason: "error", error: failure });
+        events.end(failure);
+      })();
+      return events;
+    });
+
+    await expect(run(input)).resolves.toContainEqual(
+      expect.objectContaining({ type: "done", text: "Ready" }),
+    );
+    expect(providerState.stream.mock.calls.map(([target]) => target.id)).toEqual([
+      primary.id,
+      backupA.id,
+    ]);
+  });
+
   it("preserves HTTP 413 when a reported context ceiling cannot fit the instructions", async () => {
     const input = {
       ...request([{ provider: backupA.provider, id: backupA.id }]),

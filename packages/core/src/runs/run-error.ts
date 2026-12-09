@@ -733,7 +733,7 @@ export function providerRejection(details: string) {
           type,
         ]),
       ].some((value) => typeof value === "string" && PROVIDER_CONTEXT_OVERFLOW.test(value)));
-  return { status, sizeRefusal };
+  return { status, sizeRefusal, pausedEndpoint: isPausedModelEndpoint(status, message) };
 }
 
 function readProviderError(trimmed: string) {
