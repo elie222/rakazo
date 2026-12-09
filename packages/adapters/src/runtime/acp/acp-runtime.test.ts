@@ -413,10 +413,14 @@ describe("acpAgentRuntime", () => {
       { id: "m1", role: "user", content: "Earlier question" },
     ];
 
-    await collect(runtime, request({ threadId, history, prompt: "bigcontext" }));
+    const first = await collect(runtime, request({ threadId, history, prompt: "bigcontext" }));
+    expect(first.error).toBeUndefined();
+    expect(first.text).toBe("ok");
     expect(requests("session/delete")).toHaveLength(1);
-    await collect(runtime, request({ threadId, history, prompt: "again" }));
+    const second = await collect(runtime, request({ threadId, history, prompt: "again" }));
 
+    expect(second.error).toBeUndefined();
+    expect(second.text).toBe("ok");
     expect(requests("session/new")).toHaveLength(2);
     expect(requests("session/resume")).toHaveLength(0);
     expect(promptText()).toContain("[User]: Earlier question");
@@ -426,8 +430,15 @@ describe("acpAgentRuntime", () => {
     const runtime = acpAgentRuntime(fallback, descriptor(), { accessCheck: allowed });
     const threadId = `thread-${randomUUID()}`;
 
-    await collect(runtime, request({ threadId, prompt: "Send a note bigcontext" }));
+    const executeTool = vi.fn().mockResolvedValueOnce(approvalPausedToolResult());
 
+    const { error } = await collect(
+      runtime,
+      request({ threadId, executeTool, prompt: "Send a note bigcontext" }),
+    );
+
+    expect(error).toBeUndefined();
+    expect(executeTool).toHaveBeenCalledTimes(1);
     expect(requests("session/delete")).toHaveLength(0);
   });
 

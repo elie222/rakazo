@@ -560,8 +560,12 @@ async function runAcpTurn(
       sentPrompt = true;
       try {
         const answer = await step(prompting);
-        readTokens += tokensRead(answer.usage);
-        prompts += 1;
+        // A prompt without usage says nothing of the session's size, so it is left out.
+        const read = tokensRead(answer.usage);
+        if (read > 0) {
+          readTokens += read;
+          prompts += 1;
+        }
         return answer;
       } catch (error) {
         if (violation) throw violation;
@@ -638,9 +642,15 @@ async function runAcpTurn(
     }
     // Each prompt is a model step and so may each tool call be. Counting every call as one, even
     // one no step followed, errs low, so a session is never dropped early.
-    const stepTokens = readTokens / (prompts + toolCalls);
-    // A paused turn continues in this session, which holds the message it is answering.
-    if (ownsChatSession && !host.pausePending && stepTokens > SESSION_STEP_TOKENS_LIMIT) {
+    const stepTokens = prompts ? readTokens / (prompts + toolCalls) : 0;
+    // A paused turn continues in this session, which holds the message it is answering. A
+    // routine's own session is removed after its run anyway.
+    if (
+      ownsChatSession &&
+      !besideChat &&
+      !host.pausePending &&
+      stepTokens > SESSION_STEP_TOKENS_LIMIT
+    ) {
       forgetSession(key);
       droppedSession = true;
       getLogger().info("The agent CLI session grew large; the next turn starts a new one", {
