@@ -60,6 +60,8 @@ export function credentialProxySignUpEnded(proxy: string, reason: "denied" | "ex
     : `The code expired before the user approved it. Call ${CONNECT_CREDENTIAL_PROXY} again for a new one if they still want to connect.`;
 }
 
+export const CREDENTIAL_PROXY_WAIT_ENDED = `The connection this call was to wait on ended before it ran. Call ${CONNECT_CREDENTIAL_PROXY} again if the user still wants to connect.`;
+
 export const CREDENTIAL_PROXY_WAIT_STOPPED = `Stopped waiting before the user approved. Call ${CONNECT_CREDENTIAL_PROXY} again for a new link and code.`;
 
 export const CREDENTIAL_PROXY_CODE_NOT_SHOWN = `The user has not seen the link and code yet. Write both in your reply now, then call ${CONNECT_CREDENTIAL_PROXY} again to wait.`;

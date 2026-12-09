@@ -334,7 +334,7 @@ async function dispatchTool(
   }
   const refused = await prepareToolRequest(ctx, request);
   if (refused) return refuse(refused, request.name);
-  if (await credentialProxySignUpHeld(ctx, request.name)) {
+  if (await credentialProxySignUpHeld(ctx, request)) {
     request.heldForApproval = true;
     request.ignoresAllowRules = true;
   }

@@ -7,17 +7,26 @@ import type {
 import { CredentialProxyPaused, CredentialProxyRefused } from "@rakazo/adapter-kit";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { RunContext } from "../runs/assembly/run-context.js";
-import { credentialProxyEnvironment } from "./credential-proxy-shell.js";
+import { credentialProxyEnvironment, credentialProxySession } from "./credential-proxy-shell.js";
 
 const CREDENTIAL = "fake-agent-credential";
 const PROXY_ENV = { HTTPS_PROXY: "https://x:fake@gateway.example.test:443" };
 
 function setup(
-  answers: { session?: () => Promise<void>; setupExit?: number; expiresAt?: Date } = {},
+  answers: {
+    session?: () => Promise<void>;
+    setupExit?: number;
+    expiresAt?: Date;
+    env?: Record<string, string>;
+  } = {},
 ) {
   const session = vi.fn(async () => {
     await answers.session?.();
-    return { env: PROXY_ENV, setupCommand: "fake-setup", expiresAt: answers.expiresAt ?? null };
+    return {
+      env: answers.env ?? PROXY_ENV,
+      setupCommand: "fake-setup",
+      expiresAt: answers.expiresAt ?? null,
+    };
   });
   const proxy: CredentialProxyProvider = {
     id: "fake",
@@ -41,7 +50,7 @@ function setup(
       },
     },
   } as unknown as RunContext;
-  return { ctx, session, setups };
+  return { ctx, proxy, session, setups };
 }
 
 const computer = (id: string) => ({ id }) as ComputerRef;
@@ -148,6 +157,31 @@ describe("shell commands through the credential proxy", () => {
     vi.advanceTimersByTime(59_000);
     await run();
     expect(session).toHaveBeenCalledOnce();
+  });
+
+  it("lets a fresh read, as connecting makes, replace the answer commands share", async () => {
+    let paused = true;
+    const { ctx, proxy, session } = setup({
+      session: async () => {
+        if (paused) throw new CredentialProxyPaused();
+      },
+    });
+    const run = () => credentialProxyEnvironment(ctx, computer("a"), withCredential);
+    expect((await run()).notice).toContain("paused");
+    paused = false;
+    await credentialProxySession(ctx, proxy, CREDENTIAL, { fresh: true });
+    expect(await run()).toEqual({ env: { ...withCredential, ...PROXY_ENV } });
+    expect(session).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps a command variable the vault gives under one of the proxy's own names", async () => {
+    const { ctx } = setup({
+      env: { ...PROXY_ENV, ONECLI_AGENT_TOKEN: CREDENTIAL, ONECLI_API_HOST: "https://api" },
+    });
+    const env = { ...withCredential, ONECLI_AGENT_TOKEN: "fake-owner-token" };
+    expect(await credentialProxyEnvironment(ctx, computer("a"), env)).toEqual({
+      env: { ...env, ...PROXY_ENV, ONECLI_API_HOST: "https://api" },
+    });
   });
 
   it("says a paused connection works again by itself, without connecting again", async () => {

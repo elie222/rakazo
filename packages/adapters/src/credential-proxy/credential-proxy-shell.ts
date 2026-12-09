@@ -19,23 +19,25 @@ const SETUP_TIMEOUT_MS = 60_000;
 const SESSION_RECHECK_MS = 60_000;
 
 export function credentialProxyRunState(ctx: RunContext) {
-  ctx.state.credentialProxy ??= { sessions: new Map(), setUp: new Map() };
+  ctx.state.credentialProxy ??= { sessions: new Map(), setUp: new Map(), waits: new Set() };
   return ctx.state.credentialProxy;
 }
 
 /**
  * The proxy's session for a credential, read again a minute after the last answer or at the
  * session's end. Commands meanwhile share the read, one still in flight or a refusal or pause too;
- * any other failure is tried again by the next command.
+ * any other failure is tried again by the next command. `fresh` reads now, as connecting does, and
+ * the commands after it share that answer.
  */
-function credentialProxySession(
+export function credentialProxySession(
   ctx: RunContext,
   proxy: CredentialProxyProvider,
   credential: string,
+  { fresh = false } = {},
 ): Promise<CredentialProxySession> {
   const { sessions } = credentialProxyRunState(ctx);
   const cached = sessions.get(credential);
-  if (cached && Date.now() < cached.until) return cached.read;
+  if (!fresh && cached && Date.now() < cached.until) return cached.read;
   // Served until it answers, then for a minute from the answer.
   const read = { read: proxy.session(credential, ctx.context), until: Number.POSITIVE_INFINITY };
   sessions.set(credential, read);
@@ -127,5 +129,10 @@ export async function credentialProxyEnvironment(
   } catch (error) {
     return skipped("setup", error);
   }
-  return { env: { ...env, ...session.env } };
+  // The proxy and certificate settings win. The proxy's own names (ONECLI_*, for its CLI) yield to
+  // a command variable the vault already gives under that name, which the owner chose.
+  const proxyEnv = Object.entries(session.env).filter(
+    ([key]) => !(key.startsWith("ONECLI_") && Object.hasOwn(env, key)),
+  );
+  return { env: { ...env, ...Object.fromEntries(proxyEnv) } };
 }

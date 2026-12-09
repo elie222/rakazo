@@ -176,8 +176,8 @@ describe.skipIf(!hasDb)("connecting a bot to a credential proxy", () => {
         });
       }
       expect(calls.filter((call) => call === "POST /v2/agent-session-requests")).toHaveLength(1);
-      // One fresh read when connecting finds it saved, and one the two commands share.
-      expect(calls.filter((call) => call === "GET /v2/agent-sessions/me")).toHaveLength(2);
+      // One read when connecting finds it saved, which the two commands then share.
+      expect(calls.filter((call) => call === "GET /v2/agent-sessions/me")).toHaveLength(1);
 
       // The session ends: a command runs without the proxy and says why.
       ended.add(CREDENTIAL);

@@ -279,6 +279,8 @@ export interface RunState {
     sessions: Map<string, { read: Promise<CredentialProxySession>; until: number }>;
     /** The setup of each computer this attempt used, by its reference id and credential. */
     setUp: Map<string, Promise<void>>;
+    /** Connect calls let through to wait on a sign-up, by execution id: none of them starts one. */
+    waits: Set<string>;
     /**
      * A sign-up the bot started and has not finished waiting on, and the saved credential the proxy
      * refused that it replaces, as read before it: replaced only while it stays so.

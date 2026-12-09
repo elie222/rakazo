@@ -9,6 +9,7 @@ import { addRunSecrets, isRunTainted } from "../runs/assembly/run-context.js";
 import { runPromotesMidTurnNarration } from "../runs/assembly/run-replies.prompt.js";
 import { publishNarrationBeforeAsk } from "../runs/lifecycle/run-progress.js";
 import type { ToolHandlers } from "../runs/tools/run-tool-gate.js";
+import { isCommandCredential } from "../secrets/bot-secret-destination.js";
 import {
   findBotSecret,
   HIDDEN_ITEM,
@@ -22,6 +23,7 @@ import { isUnreadableVaultValue, openVaultValue } from "../secrets/vault/vault-v
 import {
   CREDENTIAL_PROXY_CODE_NOT_SHOWN,
   CREDENTIAL_PROXY_UNAVAILABLE,
+  CREDENTIAL_PROXY_WAIT_ENDED,
   CREDENTIAL_PROXY_WAIT_STOPPED,
   credentialProxyAlreadySaved,
   credentialProxyChangedMeanwhile,
@@ -32,7 +34,7 @@ import {
   credentialProxySignUpStarted,
 } from "./credential-proxy.prompt.js";
 import { CONNECT_CREDENTIAL_PROXY } from "./credential-proxy.tool-definition.js";
-import { credentialProxyRunState } from "./credential-proxy-shell.js";
+import { credentialProxyRunState, credentialProxySession } from "./credential-proxy-shell.js";
 
 /** Waiting ends with the run, or when this process starts stopping so it can hand the run on. */
 function waitSignal(ctx: RunContext) {
@@ -45,13 +47,19 @@ function waitSignal(ctx: RunContext) {
 /**
  * Whoever approves a sign-up picks where this bot's shell calls go, so starting one that outside
  * text may have asked for is the owner's to allow each time. Waiting on a started one asks nothing.
+ * A call let through to wait stays a wait: if its sign-up ends first, it starts no other.
  */
-export async function credentialProxySignUpHeld(ctx: RunContext, toolName: string) {
-  return (
-    toolName === CONNECT_CREDENTIAL_PROXY &&
-    !ctx.state.credentialProxy?.signUp &&
-    (await isRunTainted(ctx))
-  );
+export async function credentialProxySignUpHeld(
+  ctx: RunContext,
+  call: { name: string; executionId: string },
+) {
+  if (call.name !== CONNECT_CREDENTIAL_PROXY) return false;
+  const state = credentialProxyRunState(ctx);
+  if (state.signUp) {
+    state.waits.add(call.executionId);
+    return false;
+  }
+  return isRunTainted(ctx);
 }
 
 /**
@@ -63,12 +71,16 @@ export async function credentialProxySignUpHeld(ctx: RunContext, toolName: strin
 async function savedCredentialState(
   ctx: RunContext,
   proxy: CredentialProxyProvider,
-): Promise<"works" | "paused" | { replaces: { id: string; ciphertext: string } } | undefined> {
+): Promise<
+  "works" | "paused" | "other" | { replaces: { id: string; ciphertext: string } } | undefined
+> {
   const { prisma, secretStore } = ctx.deps;
   const row = await prisma.vaultCredential.findFirst({
     where: { ...(await usableVaultFields(prisma, ctx.run)), name: proxy.credentialName },
   });
   if (!row) return undefined;
+  // Only a command variable is ever read and sent to the proxy.
+  if (!isCommandCredential(row.auth)) return "other";
   const replace = { replaces: { id: row.id, ciphertext: row.ciphertext } };
   let credential: string;
   try {
@@ -80,8 +92,9 @@ async function savedCredentialState(
   }
   addRunSecrets(ctx, commandRedactionForms(credential));
   try {
-    // Read afresh, not from the commands' shared read, so a session ended a moment ago counts.
-    await proxy.session(credential, ctx.context);
+    // Read afresh, so a session ended or resumed a moment ago counts, and the commands after
+    // this share the answer.
+    await credentialProxySession(ctx, proxy, credential, { fresh: true });
     return "works";
   } catch (error) {
     if (error instanceof CredentialProxyRefused) return replace;
@@ -109,13 +122,17 @@ export const credentialProxyTools: ToolHandlers = {
     const state = credentialProxyRunState(ctx);
     // The sign-up and the item it replaces are read together, so a later sign-up never mixes in.
     const started = state.signUp;
+    // Let through to wait on a sign-up that has since ended: starting one would skip the hold.
+    if (state.waits.delete(call.executionId) && !started) {
+      return call.finish({ error: CREDENTIAL_PROXY_WAIT_ENDED });
+    }
     if (!started) {
       const saved = await findBotSecret(deps.prisma, run, proxy.credentialName);
       if (saved && "hidden" in saved) return call.finish({ error: HIDDEN_ITEM });
-      if (saved && saved.destination.auth.type !== "command") {
+      const savedState = saved ? await savedCredentialState(ctx, proxy) : undefined;
+      if (savedState === "other") {
         return call.finish({ error: credentialProxyNameTaken(proxy.credentialName) });
       }
-      const savedState = saved ? await savedCredentialState(ctx, proxy) : undefined;
       if (savedState === "works") {
         return call.finish({
           error: credentialProxyAlreadySaved(proxy.displayName, proxy.credentialName),
