@@ -173,6 +173,21 @@ function changeServerMenuItem(
   };
 }
 
+/** What Quit and Stop Bots does, from the menu or the page. */
+export function stopBotsActions(rebuildMenu: () => void) {
+  return {
+    stop: () => {
+      desktop.hostComputer?.activate(false);
+      return desktop.localStack.stop().then((state) => {
+        if (state.phase === "failed") showSetupWindow(state.message);
+        return state;
+      });
+    },
+    quit: () => app.quit(),
+    rebuildMenu,
+  };
+}
+
 /** The app menu's installer. It runs again whenever what the menu shows changes. */
 export function applicationMenuInstaller({
   revokeLocalComputerAccess,
@@ -210,15 +225,7 @@ export function applicationMenuInstaller({
     const quitAndStopBots = quitAndStopBotsItem({
       mode: desktop.currentSetup?.mode,
       stackRunning: desktop.localStack.managedStackRunning(),
-      stop: () => {
-        desktop.hostComputer?.activate(false);
-        return desktop.localStack.stop().then((state) => {
-          if (state.phase === "failed") showSetupWindow(state.message);
-          return state;
-        });
-      },
-      quit: () => app.quit(),
-      rebuildMenu: () => installApplicationMenu(),
+      ...stopBotsActions(() => installApplicationMenu()),
     });
     const isMac = process.platform === "darwin";
     // The page handles these chords itself and stops them, so a key press runs them once; the menu
@@ -361,15 +368,14 @@ export function applicationMenuInstaller({
                 { type: "separator" },
                 connectAppsItem,
                 { type: "separator" },
+                // This menu bar stays hidden, so computer access is the Settings switch and
+                // Quit and Stop Bots sits in the account menu.
                 openSettings,
-                computerAccess,
-                revokeComputerAccess,
                 changeServer,
                 { type: "separator" },
                 checkForUpdates,
                 { type: "separator" },
                 { role: "quit", label: process.platform === "win32" ? t("Exit") : t("Quit") },
-                quitAndStopBots,
               ],
             },
             editMenu,

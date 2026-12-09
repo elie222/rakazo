@@ -76,8 +76,8 @@ export const RU_MESSAGES: Record<string, string> = {
   Allow: "Разрешить",
   "Bots on {host} can run commands, read and change files, and launch apps with your account’s permissions. You can revoke access in Settings.":
     "Боты на {host} смогут выполнять команды, читать и изменять файлы и открывать приложения с правами вашей учётной записи. Отозвать доступ можно в настройках.",
-  "Bots on this local instance can run commands, read and change files, and launch apps with your account’s permissions. You can revoke access from the app menu.":
-    "Боты на этом локальном экземпляре смогут выполнять команды, читать и изменять файлы и открывать приложения с правами вашей учётной записи. Отозвать доступ можно в меню приложения.",
+  "Bots on this local instance can run commands, read and change files, and launch apps with your account’s permissions. You can turn it off in Settings.":
+    "Боты на этом локальном экземпляре смогут выполнять команды, читать и изменять файлы и открывать приложения с правами вашей учётной записи. Отключить это можно в настройках.",
   "Local computer access requires an app-managed local instance.":
     "Для доступа к локальному компьютеру нужен локальный экземпляр, которым управляет приложение.",
   "Local server is unavailable": "Локальный сервер недоступен",

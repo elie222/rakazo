@@ -57,6 +57,7 @@ describe("desktop preload bridge", () => {
     expect(Object.keys(bridge).sort()).toEqual([
       "appIcon",
       "badge",
+      "bots",
       "clipboard",
       "computer",
       "device",
