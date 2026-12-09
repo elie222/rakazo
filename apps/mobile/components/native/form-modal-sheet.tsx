@@ -1,7 +1,7 @@
 import { useLingui } from "@lingui/react/macro";
 import type { ReactNode } from "react";
-import { Modal, Platform, ScrollView, StyleSheet, Text, View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { Modal, ScrollView, StyleSheet, Text, View } from "react-native";
+import { useSheetPadding } from "../../lib/layout/side-insets";
 import { native, useThemedStyles } from "../../lib/native/native";
 import { SheetBar, SheetBarClose, SheetBarConfirm } from "./sheet-bar";
 
@@ -27,7 +27,7 @@ export function FormModalSheet({
 }) {
   const { t } = useLingui();
   const styles = useThemedStyles(createStyles);
-  const insets = useSafeAreaInsets();
+  const sheetPadding = useSheetPadding();
   const handleClose = () => {
     if (!busy) onClose();
   };
@@ -39,16 +39,7 @@ export function FormModalSheet({
       presentationStyle="pageSheet"
       onRequestClose={handleClose}
     >
-      <View
-        accessibilityViewIsModal
-        style={[
-          styles.sheet,
-          {
-            paddingTop: Platform.OS === "ios" ? 4 : insets.top + 4,
-            paddingBottom: insets.bottom,
-          },
-        ]}
-      >
+      <View accessibilityViewIsModal style={[styles.sheet, sheetPadding]}>
         <SheetBar
           leading={<SheetBarClose label={t`Cancel`} disabled={busy} onPress={handleClose} />}
           trailing={

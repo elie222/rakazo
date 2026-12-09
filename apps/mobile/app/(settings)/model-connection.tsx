@@ -57,6 +57,7 @@ import { MenuPicker } from "../../components/ui/menu-picker";
 import type { MobileMe, MobileModel, MobileModelCredential } from "../../lib/api/mobile-types";
 import { errorText } from "../../lib/api/user-error";
 import { useSubscriptionSignIn } from "../../lib/auth/use-subscription-sign-in";
+import { useSideInsets } from "../../lib/layout/side-insets";
 import {
   MODEL_CONNECT_TIMEOUT_MS,
   modelConnectionRequest,
@@ -75,6 +76,7 @@ type FeedbackAnchor = "model" | "connection";
 
 /** Connects or manages one provider for the model list that opened it. */
 export default function ModelConnection() {
+  const sideInsets = useSideInsets();
   const styles = useThemedStyles(createModelsStyles);
   const router = useRouter();
   const { requestId = "" } = useLocalSearchParams<{ requestId?: string }>();
@@ -878,6 +880,7 @@ export default function ModelConnection() {
   return (
     <SafeAreaView edges={["bottom"]} style={styles.screen}>
       <ScrollView
+        style={sideInsets}
         contentContainerStyle={styles.content}
         contentInsetAdjustmentBehavior="automatic"
         keyboardDismissMode="on-drag"
