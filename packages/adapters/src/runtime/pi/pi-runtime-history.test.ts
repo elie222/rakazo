@@ -578,7 +578,7 @@ describe("replaying an earlier reply's tool steps", () => {
     });
   });
 
-  it("replays an image result with how it ended and the bot's own next words, never its content", () => {
+  it("replays an image result with how it ended and instructs re-opening instead of quoting the bot's next words", () => {
     const observed = {
       ...toolReply,
       segments: [
@@ -605,7 +605,7 @@ describe("replaying an earlier reply's tool steps", () => {
       content: [
         {
           type: "text",
-          text: 'computer observed\n{"width":1280}\n[Succeeded. You looked at this image then; it is not kept. What you wrote next: "Done. The page shows dark now."]',
+          text: 'computer observed\n{"width":1280}\n[Succeeded. Image not kept in history. Re-open the source file or call the tool again if you need to inspect it; do not judge from memory.]',
         },
       ],
     });

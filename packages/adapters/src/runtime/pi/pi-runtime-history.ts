@@ -33,7 +33,7 @@ export function toPiImages(images: AgentRunRequest["currentTurnImages"]) {
  * Bump when the shape of replayed history changes (roles, labels, tool steps, images), so runs
  * record which replay format they used. Part of the prompt version.
  */
-export const HISTORY_FORMAT_VERSION = 6;
+export const HISTORY_FORMAT_VERSION = 7;
 
 /**
  * Provider, api and model stamped on replayed own replies. None matches a real model, so Pi
@@ -125,13 +125,9 @@ function replayedArguments(json: string | undefined): ToolCall["arguments"] {
 }
 
 /** The result a replayed call shows: what was kept of it, or how it ended when nothing was. */
-/** How long a quote of the bot's own words after an image may be. */
-const WORDS_AFTER_IMAGE_MAX_CHARS = 300;
-
 function replayedResult(
   step: HistoryStep,
   call: NonNullable<HistoryStep["calls"]>[number],
-  wordsAfter: string,
 ): { text: string; isError: boolean } {
   const outcome = toolStepOutcomeText(step);
   // A call in a step with mixed outcomes says itself whether it failed.
@@ -142,36 +138,7 @@ function replayedResult(
   // A saved result replays as saved; this only holds one saved any other way to the same size.
   if (!call.result.includes(IMAGE_NOT_KEPT))
     return { text: bounded(call.result, TOOL_CALL_SAVED_TEXT_MAX_CHARS), isError };
-  // The image itself is gone; what the bot wrote right after seeing it is what it showed.
-  const quote =
-    wordsAfter.length > WORDS_AFTER_IMAGE_MAX_CHARS
-      ? `${wordsAfter.slice(0, WORDS_AFTER_IMAGE_MAX_CHARS)}…`
-      : wordsAfter;
-  return { text: call.result.replace(IMAGE_NOT_KEPT, imageNotKeptNote(ended, quote)), isError };
-}
-
-/** The bot's next words after a step: the following step's note, or the text after the steps. */
-function wordsAfterSteps(
-  segments: NonNullable<HistoryEntry["segments"]>,
-): Map<HistoryStep, string> {
-  const after = new Map<HistoryStep, string>();
-  let pending: HistoryStep[] = [];
-  const settle = (words: string) => {
-    for (const step of pending) after.set(step, words);
-    pending = [];
-  };
-  for (const segment of segments) {
-    if ("text" in segment) {
-      if (segment.text.trim()) settle(segment.text.trim());
-      continue;
-    }
-    for (const step of segment.steps) {
-      const note = typeof step.note === "string" ? step.note.trim() : "";
-      if (note) settle(note);
-      pending.push(step);
-    }
-  }
-  return after;
+  return { text: call.result.replace(IMAGE_NOT_KEPT, imageNotKeptNote(ended)), isError };
 }
 
 /**
@@ -192,7 +159,6 @@ function replayedToolReply(
     .digest("hex")
     .slice(0, 16)}`;
   const shown = new Set(replayedSteps(segments));
-  const wordsAfter = wordsAfterSteps(segments);
   // The run hydrates at most the most recent kept screenshot; it goes back on the call that took it.
   const screenshot = toPiImages(m.images)[0];
   const lastImageCall = [...segments]
@@ -248,7 +214,7 @@ function replayedToolReply(
       );
       for (const [index, call] of toolCalls.entries()) {
         const stored = kept[index]!;
-        const result = replayedResult(step, stored, wordsAfter.get(step) ?? "");
+        const result = replayedResult(step, stored);
         const seen = screenshot && stored === lastImageCall;
         messages.push({
           role: "toolResult",

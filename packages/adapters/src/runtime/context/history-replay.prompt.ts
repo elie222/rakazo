@@ -9,10 +9,8 @@ export function replyTargetNote(emoji: string | null, quote: string, commented =
 /** Stands in for the opening turn when the window starts on a bot message (Bedrock needs a user first). */
 export const CONVERSATION_START = "[Conversation start]";
 
-export function imageNotKeptNote(ended: string, quote: string): string {
-  return quote
-    ? `[${ended} You looked at this image then; it is not kept. What you wrote next: "${quote}"]`
-    : `[${ended} You looked at this image then; it is not kept.]`;
+export function imageNotKeptNote(ended: string): string {
+  return `[${ended} Image not kept in history. Re-open the source file or call the tool again if you need to inspect it; do not judge from memory.]`;
 }
 
 /** An older result left out so the reply's newer ones fit; without it, "Done." reads as empty. */

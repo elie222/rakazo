@@ -23,11 +23,11 @@ describe("history replay notes", () => {
       </reaction_target>"
     `);
     expect(CONVERSATION_START).toMatchInlineSnapshot(`"[Conversation start]"`);
-    expect(imageNotKeptNote("Succeeded.", "Looks dark.")).toMatchInlineSnapshot(
-      `"[Succeeded. You looked at this image then; it is not kept. What you wrote next: "Looks dark."]"`,
+    expect(imageNotKeptNote("Succeeded.")).toMatchInlineSnapshot(
+      `"[Succeeded. Image not kept in history. Re-open the source file or call the tool again if you need to inspect it; do not judge from memory.]"`,
     );
-    expect(imageNotKeptNote("Done.", "")).toMatchInlineSnapshot(
-      `"[Done. You looked at this image then; it is not kept.]"`,
+    expect(imageNotKeptNote("Done.")).toMatchInlineSnapshot(
+      `"[Done. Image not kept in history. Re-open the source file or call the tool again if you need to inspect it; do not judge from memory.]"`,
     );
     expect(resultNotKeptNote("Succeeded.")).toMatchInlineSnapshot(
       `"[Succeeded. This earlier result is left out to save space. Call the tool again if you need it.]"`,
