@@ -11,6 +11,7 @@ import {
   SIGNUP_SURVEY_TEAM_SIZES,
   SIGNUP_SURVEY_USES,
 } from "./me.js";
+import { OnboardingChecklistStepIdSchema } from "./onboarding-checklist.js";
 import { SignupAttribution } from "./signup-attribution.js";
 
 // Explicitly validated fields only: this is also the final allowlist at the external boundary.
@@ -263,6 +264,26 @@ export const AnalyticsEvent = z.discriminatedUnion("name", [
   // An own-key plan's owner was given the one-time model credit, and a model call first spent it.
   z.object({ name: z.literal("model_credit_granted") }).strict(),
   z.object({ name: z.literal("model_credit_grant_spent") }).strict(),
+  // How a person answered an onboarding opener card; never the answer text.
+  z
+    .object({
+      name: z.literal("onboarding_opener_answered"),
+      opener: z.enum(["intro_ask", "focus_choice"]),
+      method: z.enum(["option", "freeform", "dismissed"]),
+      optionId: z
+        .string()
+        .regex(/^[a-z0-9_-]{1,32}$/)
+        .optional(),
+    })
+    .strict(),
+  // A getting-started milestone was credited on Cloud.
+  z
+    .object({
+      name: z.literal("onboarding_checklist_reward_granted"),
+      step: OnboardingChecklistStepIdSchema,
+      rewardCents: z.number().int().positive(),
+    })
+    .strict(),
   // Only the fixed reason; the comment stays in the database.
   z
     .object({

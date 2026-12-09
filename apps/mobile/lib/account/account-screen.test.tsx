@@ -907,6 +907,7 @@ it.each([false, true])(
         "Voice",
         "Messaging",
         "Labs",
+        "Changelog",
       ];
       expect(titles).toEqual(["tester@example.test", "Usage", ...links]);
       const artifacts = view.button("Artifacts")!;
@@ -1037,8 +1038,12 @@ it("shows the Board shortcut only to accounts that turned it on in Labs", async 
   expect(titles(off)).not.toContain("Board");
   act(() => root?.unmount());
 
-  account.me = { ...account.me, labs: ["board"] };
-  expect(titles(await renderAccount())).toContain("Board");
+  account.me = { ...account.me, labs: ["mail", "calendar", "board", "collections"] };
+  const on = titles(await renderAccount());
+  expect(on).toEqual(expect.arrayContaining(["Mail", "Calendar", "Board", "CRM"]));
+  expect(on).not.toContain("mail");
+  expect(on).not.toContain("calendar");
+  expect(on).not.toContain("collections");
 });
 
 it.each([{ available: [] }, { available: ["future_lab"] }])(

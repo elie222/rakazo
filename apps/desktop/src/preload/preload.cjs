@@ -43,6 +43,10 @@ contextBridge.exposeInMainWorld("rakazoDesktop", {
       },
     },
   }),
+  bots: {
+    quitAndStopAvailable: () => ipcRenderer.invoke("desktop.bots.quitAndStopAvailable"),
+    quitAndStop: () => ipcRenderer.invoke("desktop.bots.quitAndStop"),
+  },
   computer: {
     managesHostChoice: true,
     requestAccess: () => ipcRenderer.invoke("desktop.computer.requestAccess"),
@@ -86,6 +90,10 @@ contextBridge.exposeInMainWorld("rakazoDesktop", {
   },
   passkeys: {
     rpIds: () => ipcRenderer.invoke("desktop.passkeys.rpIds"),
+  },
+  phoneAccess: {
+    state: () => ipcRenderer.invoke("desktop.phoneAccess.state"),
+    update: (config) => ipcRenderer.invoke("desktop.phoneAccess.update", config),
   },
   // Only macOS ships a system recognizer helper; elsewhere dictation keeps its provider path.
   ...(process.platform === "darwin"

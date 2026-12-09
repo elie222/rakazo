@@ -39,6 +39,7 @@ import {
   createMediaGenerationProvider,
   createMeetingServices,
   createPaymentWalletProvider,
+  createPluginMarketplace,
   createPushDelivery,
   createRunReconciler,
   createRunRuntime,
@@ -82,6 +83,7 @@ import {
   createBoardEvents,
   createDb,
   createPool,
+  databaseOutage,
   parsePositiveInteger,
   runAsSystem,
 } from "@rakazo/db";
@@ -188,6 +190,7 @@ export interface AppHandles extends AppLifecycle {
   notifications: NotificationProvider;
   executor: ReturnType<typeof createRunExecutor>;
   runtime: AgentRuntime;
+  warmPluginMarketplace: () => Promise<void>;
 }
 
 // Startup and everything it schedules (pollers, team chat, the in-memory job
@@ -264,6 +267,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
         applicationName: "rakazo-api",
         keyProvider: contentKeyProviderFromEnv(),
         encryptContent: env.contentEncryption,
+        onQuerySuccess: () => databaseOutage.querySucceeded(),
       });
   // Built before anything listens, so a bad TRUSTED_PROXIES entry stops startup.
   const clientIp = createClientIpResolver({
@@ -483,6 +487,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     signupsEnabled: env.signupsEnabled,
     signupAllowlist: env.signupAllowlist,
     admitsSignup: env.desktopStackToken ? localSignupAdmitter(env.desktopStackToken) : undefined,
+    phonePairingEnabled: env.desktopPhonePairing === true,
     email,
     logger: authLibraryLogger("auth.request.failed"),
     onEmailError,
@@ -676,6 +681,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
       providerId: meetingProvider.describe().id,
       enabled: (spaceId) => meetings.enabled(spaceId),
     });
+  const pluginMarketplace = createPluginMarketplace(pluginMarketplaceRead);
   const routerDeps: RouterDeps = {
     phoneCalls: phoneCalls.service,
     organizationLoginBrowser: await organizationLoginBrowser(env.encryptionKey),
@@ -706,6 +712,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     analytics,
     experiments,
     pluginRepoFetcher: withListedServers(prisma, pluginRepoFetcher ?? fetchGitHubRepo),
+    pluginMarketplace,
     pluginMarketplaceRead,
     cloudAgent,
     userCloudAgents,
@@ -946,6 +953,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     notifications,
     executor,
     runtime,
+    warmPluginMarketplace: () => pluginMarketplace.warm(),
     awaitIdle: inMemoryJobs ? () => inMemoryJobs.awaitIdle() : undefined,
     backgroundFailures: inMemoryJobs ? () => inMemoryJobs.failureCounts() : undefined,
     ...phoneCalls.serve(app, userDeviceHub),

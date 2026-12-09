@@ -13,6 +13,7 @@ import {
   nonOwnerChatPrivacyBlock,
 } from "@rakazo/core";
 import {
+  hasActiveComputerControl,
   mayBeChannelMessage,
   mayCreateBots,
   PrivateChatComputerOffError,
@@ -28,6 +29,7 @@ import { routineSleepNotAfter, scheduleComputerSleep } from "../../computers/com
 import {
   provisionComputer,
   screenLeaseIdForRun,
+  toComputerRef,
   waitForRunComputerLease,
 } from "../../computers/computer-lifecycle.js";
 import { resolveComputerRunModel } from "../../computers/computer-model-settings.js";
@@ -312,8 +314,35 @@ export async function prepareRunComputer(
   const computerAvailable = !computerOff && !sandboxKindCapabilities(computerKind).unavailable;
   const workspaceCheckpoint = createRunWorkspaceCheckpoint(
     async () => {
-      if (!runComputer.ready) return;
-      await checkpointRunComputerWorkspace(deps, storedComputer, runComputer.ready, context);
+      // A save would close the browsers on the user who has the screen.
+      if (hold.takeover.heldForTakeover) return;
+      let computer = runComputer.ready;
+      if (!computer && hold.takeover.resumeCheckpoint) {
+        // A resumed turn that used no tools still saves the takeover, but never starts a computer.
+        const current = await deps.prisma.computer.findUnique({
+          where: { id: storedComputer.id },
+          select: {
+            state: true,
+            providerRef: true,
+            kind: true,
+            homeKey: true,
+            controlHolder: true,
+            controlLeaseId: true,
+            controlLeaseExpiresAt: true,
+          },
+        });
+        // The user may have taken the screen again since answering.
+        if (
+          current?.state === "running" &&
+          current.providerRef &&
+          !hasActiveComputerControl(current)
+        )
+          computer = toComputerRef(current);
+      }
+      if (!computer) return;
+      await checkpointRunComputerWorkspace(deps, storedComputer, computer, context, {
+        requireNoUserControl: Boolean(hold.takeover.resumeCheckpoint),
+      });
     },
     { id: storedComputer.id, kind: computerKind },
     context.signal,
@@ -502,6 +531,8 @@ export async function resolveRunCapabilities(
       hold.takeover = refreshTakeoverContinuePlan(hold.takeover, held);
     }
   }
+  // Pausing for the takeover saved nothing, so this turn saves the work from before and during it.
+  if (hold.takeover.resumeCheckpoint) parts.computer.workspaceCheckpoint.markDirty();
   const { heldForTakeover } = hold.takeover;
   const mainRunModel: AgentRunRequest["model"] = pinnedComputerModels?.main ?? {
     provider: runModelProvider,
@@ -707,6 +738,8 @@ export async function selectRunTools(
     task,
     conversationThread,
     ticketBoardEnabled,
+    calendarEnabled,
+    collectionsEnabled,
     unknownChannelSourceId,
     ownerComputerRoutine,
     privateMemberUserId,
@@ -773,6 +806,8 @@ export async function selectRunTools(
   const builtins = [
     ...selectBuiltinToolsForRun({
       ticketBoardEnabled,
+      calendarEnabled,
+      collectionsEnabled,
       ...(await phoneCallToolAccess(deps, run, parts)),
       historyRetrievalEnabled: contextStrategy !== "current" && !unknownChannelSourceId,
       historyMyChats: myChatsAllowed,

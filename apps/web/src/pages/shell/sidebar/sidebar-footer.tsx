@@ -5,7 +5,8 @@ import type {
   WorkspaceAppDescriptor,
   WorkspaceAppId,
 } from "@rakazo/contracts";
-import { ANDROID_APP_STORE_URL, IOS_APP_STORE_URL } from "@rakazo/contracts";
+import { ANDROID_APP_STORE_URL, CHANGELOG_URL, IOS_APP_STORE_URL } from "@rakazo/contracts";
+import { workspaceAppLabel } from "@rakazo/i18n/workspace-apps";
 import {
   AppMarkStack,
   Button,
@@ -17,20 +18,25 @@ import {
 import {
   BookOpen,
   Building2,
+  Calendar,
   Check,
   ChevronRight,
   Download,
   FolderOpen,
   Gauge,
+  History,
   Link2,
   LogOut,
+  Mail,
   Plug,
   Plus,
+  Power,
   ScrollText,
   Server,
   Settings,
   Smartphone,
   SquareKanban,
+  Table2,
   UserPlus,
   UserRound,
 } from "lucide-react";
@@ -75,6 +81,8 @@ type Props = {
   /** Origins of the other servers the desktop app has used; empty outside the desktop app. */
   servers?: string[];
   onSwitchServer?: (serverUrl: string) => void;
+  /** The desktop app's Quit and Stop Bots, where its menu bar is hidden. */
+  onQuitAndStopBots?: () => void;
 };
 
 // Marks are 24px wide, overlap by 2px, and need 2px for the outer ring.
@@ -115,6 +123,7 @@ export function SidebarFooter({
   onAddAccount,
   servers = [],
   onSwitchServer,
+  onQuitAndStopBots,
 }: Props) {
   const { t } = useLingui();
   const update = useSidebarUpdate();
@@ -264,10 +273,16 @@ export function SidebarFooter({
                       className="w-full justify-start gap-2.5 font-normal md:hidden"
                       onClick={() => onWorkspaceApp(app)}
                     >
-                      {id === "board" ? (
+                      {id === "mail" ? (
+                        <Mail className="text-muted-foreground" strokeWidth={1.75} />
+                      ) : id === "calendar" ? (
+                        <Calendar className="text-muted-foreground" strokeWidth={1.75} />
+                      ) : id === "board" ? (
                         <SquareKanban className="text-muted-foreground" strokeWidth={1.75} />
-                      ) : null}
-                      {id === "board" ? <Trans>Board</Trans> : null}
+                      ) : (
+                        <Table2 className="text-muted-foreground" strokeWidth={1.75} />
+                      )}
+                      {workspaceAppLabel(id)}
                     </Button>
                   );
                 })
@@ -316,6 +331,15 @@ export function SidebarFooter({
               <BookOpen className="text-muted-foreground" strokeWidth={1.75} />
               <Trans>Docs</Trans>
             </a>
+            <a
+              className={`${buttonVariants({ variant: "ghost", size: "lg" })} w-full justify-start gap-2.5 font-normal`}
+              href={CHANGELOG_URL}
+              target="_blank"
+              rel="noreferrer"
+            >
+              <History className="text-muted-foreground" strokeWidth={1.75} />
+              <Trans>Changelog</Trans>
+            </a>
             <div className="my-1 border-t border-border" />
             <Button
               variant="ghost"
@@ -331,6 +355,20 @@ export function SidebarFooter({
               <p role="alert" className="px-2.5 pt-1 pb-2 text-body-sm text-destructive">
                 {logOutError}
               </p>
+            ) : null}
+            {onQuitAndStopBots ? (
+              <>
+                <div className="my-1 border-t border-border" />
+                <Button
+                  variant="ghost"
+                  size="lg"
+                  className="w-full justify-start gap-2.5 font-normal"
+                  onClick={onQuitAndStopBots}
+                >
+                  <Power className="text-muted-foreground" strokeWidth={1.75} />
+                  <Trans>Quit and stop bots</Trans>
+                </Button>
+              </>
             ) : null}
           </PopoverContent>
         ) : null}

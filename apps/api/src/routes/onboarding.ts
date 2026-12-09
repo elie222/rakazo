@@ -14,6 +14,7 @@ import {
   promptFocus,
   startOnboarding,
 } from "../account/onboarding.js";
+import { getOnboardingChecklist } from "../account/onboarding-checklist.js";
 import { enqueueBotIntroRun } from "./bots.js";
 import type { RouterContext } from "./context.js";
 
@@ -60,6 +61,16 @@ export function onboardingRoutes(ctx: RouterContext) {
         }
         return { ok: true as const };
       }),
+      checklist: authed.onboarding.checklist.handler(({ context }) =>
+        getOnboardingChecklist(
+          {
+            prisma: deps.prisma,
+            billingEnabled: Boolean(deps.billing),
+            analytics: deps.analytics,
+          },
+          context.actor,
+        ),
+      ),
       firstBot: authed.onboarding.firstBot.handler(async ({ context }) =>
         ensureFirstBot(firstBotDeps, context.actor),
       ),
@@ -72,11 +83,31 @@ export function onboardingRoutes(ctx: RouterContext) {
         return { ok: true as const };
       }),
       choose: authed.onboarding.choose.handler(async ({ context, input }) => {
-        await chooseFocus(onboardingDeps, context.actor, input.botId, input.optionId);
+        const claimed = await chooseFocus(
+          onboardingDeps,
+          context.actor,
+          input.botId,
+          input.optionId,
+        );
+        if (claimed) {
+          deps.analytics?.capture(context.actor.userId, {
+            name: "onboarding_opener_answered",
+            opener: "focus_choice",
+            method: "option",
+            optionId: input.optionId,
+          });
+        }
         return { ok: true as const };
       }),
       dismissFocus: authed.onboarding.dismissFocus.handler(async ({ context, input }) => {
-        await dismissFocus(onboardingDeps, context.actor, input.botId);
+        const claimed = await dismissFocus(onboardingDeps, context.actor, input.botId);
+        if (claimed) {
+          deps.analytics?.capture(context.actor.userId, {
+            name: "onboarding_opener_answered",
+            opener: "focus_choice",
+            method: "dismissed",
+          });
+        }
         return { ok: true as const };
       }),
       appConnected: authed.onboarding.appConnected.handler(async ({ context, input }) => {

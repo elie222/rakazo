@@ -231,7 +231,7 @@ function OwnerPages({
           >
             {page.pinned ? <Trans>Unpin</Trans> : <Trans>Pin</Trans>}
           </DropdownMenuItem>
-          {/* compat-shim(after v0.21.0): a server from before chat updates sends none and can't mute. */}
+          {/* compat-shim(after v0.23.0): a server from before chat updates sends none and can't mute. */}
           {typeof page.chatUpdates === "boolean" ? (
             <DropdownMenuItem
               disabled={chatUpdates.isPending}

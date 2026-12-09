@@ -501,3 +501,27 @@ it("offers no demo sign-in on other servers", async () => {
   await render();
   expect(button("Sign in with demo account")).toBeUndefined();
 });
+
+it("shows Forgot password? even when email reset is disabled and explains why on the forgot page", async () => {
+  vi.mocked(fetchAuthCapabilities).mockResolvedValue({
+    passwordAuth: true,
+    sso: null,
+    passwordReset: false,
+    resetUrl: null,
+  });
+  await render("in", "/sign-in");
+  const link = [...host.querySelectorAll("a")].find(
+    (node) => node.textContent?.trim() === "Forgot password?",
+  );
+  expect(link?.getAttribute("href")).toBe("/forgot-password");
+
+  await render("forgot", "/forgot-password");
+  expect(host.textContent).toContain(
+    "Password reset emails aren’t enabled on this server because outgoing email isn’t configured.",
+  );
+  expect(host.querySelector('input[type="email"]')).toBeNull();
+  expect(host.querySelector('button[type="submit"]')).toBeNull();
+  expect(
+    [...host.querySelectorAll("a")].find((node) => node.textContent?.trim() === "Back to sign in"),
+  ).toBeDefined();
+});

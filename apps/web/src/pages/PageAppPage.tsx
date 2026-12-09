@@ -4,6 +4,7 @@ import {
   pageWebAppIconUrl,
   pageWebAppManifestUrl,
 } from "@rakazo/contracts";
+import { followStream } from "@rakazo/core";
 import { Button, SectionHeading } from "@rakazo/ui-web";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
@@ -16,9 +17,9 @@ import {
   askPageBot,
   pageAskChat,
   usePageDocument,
+  usePageSourceReader,
   useReviewedPageContent,
 } from "../lib/pages/pages";
-import { followStream } from "../lib/query/follow-stream";
 import { useSpaceQueries } from "../lib/query/query";
 import { spaceChanged } from "../lib/query/space-changes";
 import { SpaceRpcProvider, useSpaceRpc } from "../lib/query/space-rpc";
@@ -86,6 +87,7 @@ function PageApp({
   }, []);
   const askChat =
     !printOnly && data?.abilities.includes("ask") === true && pageAskChat(data) !== null;
+  const readSource = usePageSourceReader(rpc, printOnly ? undefined : data);
   const viewer = usePageDocument(
     useReviewedPageContent(pageId, data),
     "card",
@@ -95,6 +97,7 @@ function PageApp({
     undefined,
     savedState,
     askChat,
+    readSource !== undefined,
   );
   const readerState = usePageStateSaver(pageId, read.queryKey);
   const drawing = usePageDrawing(data ? viewer.document : null);
@@ -148,6 +151,7 @@ function PageApp({
         <PageDrawing
           drawing={drawing}
           title={data?.title ?? ""}
+          onSource={readSource}
           onSaveState={savedState ? readerState.save : undefined}
           onAsk={
             data && askChat

@@ -67,6 +67,7 @@ describe("reflect_memory", () => {
   function reflectWith(reflect: SemanticMemoryProvider["reflect"]) {
     const context = { operationId: "op-1" };
     const ctx = {
+      secrets: [],
       bot: { id: "bot-1" },
       context,
       runId: "run-1",
@@ -111,6 +112,7 @@ describe("recall_memory", () => {
   async function recallWith(value: Array<{ memory: string; score: number; external?: true }>) {
     const ctx = {
       runId: "run-1",
+      secrets: [],
       bot: { id: "bot-1" },
       thread: { historyCompactedUpToSeq: null, historyCompactionGeneration: 0 },
       context: { operationId: "op-1" },

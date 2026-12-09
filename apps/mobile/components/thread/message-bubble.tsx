@@ -8,7 +8,6 @@ import {
   isApprovalAskBlock,
   isQuestionAskBlock,
   messagingProviderLabel,
-  resolveAskChoice,
   selectedAskActionLabel,
 } from "@rakazo/core";
 import { fontWeight, typeScale } from "@rakazo/ui-tokens";
@@ -472,9 +471,8 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
     const question = isQuestionAskBlock(askBlock);
     const answered = askBlock.status === "answered";
     const answeredQuestion = question && answered;
-    const selectedChoice = answeredQuestion
-      ? resolveAskChoice(askBlock.answer ?? "", askBlock.actions)
-      : undefined;
+    const hideAnswerStatus =
+      separateAnswers?.has(askBlock) || (answeredQuestion && Boolean(askBlock.answer?.trim()));
     return (
       <View style={{ gap: 8, width: "100%" }}>
         <View
@@ -526,11 +524,11 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
                         : tokens.mutedForeground,
                     marginTop: askBlock.text ? 8 : 0,
                     // Commands and an approval's tool arguments read as code; a bot's own note
-                    // under its question is text.
+                    // under its question reads at the size of the question and its options.
                     ...(askBlock.detailFormat === "code" ||
                     (!askBlock.detailFormat && askBlock.approvalEffectId)
                       ? { ...typeScale.caption, fontFamily: "Menlo" }
-                      : typeScale.secondary),
+                      : typeScale.body),
                   }}
                 >
                   {askBlock.detail}
@@ -542,12 +540,13 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
                   approval={false}
                   disabled={answered}
                   selectedAnswer={answered ? askBlock.answer : undefined}
+                  answerIsSeparate={separateAnswers?.has(askBlock)}
                   accessibilityActions={actionProps.accessibilityActions}
                   onAccessibilityAction={actionProps.onAccessibilityAction}
                   onAnswer={(answer) => onAnswer(message, answer)}
                 />
               ) : null}
-              {separateAnswers?.has(askBlock) || selectedChoice ? null : answered ? (
+              {hideAnswerStatus ? null : answered ? (
                 <Text
                   {...actionProps}
                   style={{

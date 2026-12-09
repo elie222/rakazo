@@ -42,6 +42,7 @@ export {
   loadUserIncomingCalls,
   settleCallRequest,
 } from "./calls/call-request.js";
+export * from "./cli-models/personal-cli-connections.js";
 export * from "./cloud-agents/cloud-agent-emulator.js";
 export * from "./cloud-agents/cloud-agent-factory.js";
 export * from "./cloud-agents/cloud-agent-poll.js";
@@ -103,6 +104,7 @@ export * from "./ingress/ingress-factory.js";
 export * from "./integrations/connection-cleanup.js";
 export {
   connectedContext,
+  connectedContextFor,
   loadOrganizationReconnectCheck,
 } from "./integrations/connection-context.js";
 export * from "./integrations/connector-catalog.js";
@@ -233,6 +235,7 @@ export * from "./providers/integration/composio/composio-fake.js";
 export * from "./providers/integration/digitalocean/digitalocean-connector.js";
 export * from "./providers/integration/pipedream/pipedream-connector.js";
 export * from "./providers/key/aws-kms/aws-kms-key-provider.js";
+export * from "./providers/mail/bot/index.js";
 export { HindsightMemoryProvider } from "./providers/memory/hindsight/hindsight-memory-provider.js";
 export { HonchoMemoryProvider } from "./providers/memory/honcho/honcho-memory-provider.js";
 export { MnemoverseMemoryProvider } from "./providers/memory/mnemoverse/mnemoverse-memory-provider.js";

@@ -5,6 +5,7 @@ import { useNavigation, useRouter } from "expo-router";
 import type { ReactNode } from "react";
 import { useLayoutEffect } from "react";
 import { useUiLocale } from "../i18n/i18n";
+import { WORKSPACE_APP_META } from "../navigation/workspace-apps";
 import type { CreateAction } from "./create-chooser";
 import { createMenuItems } from "./create-chooser";
 
@@ -38,9 +39,6 @@ export function useInboxHeader({
   useLayoutEffect(() => {
     if (!nativeHeader) return;
     const signedIn = ready && hasSession;
-    const appMeta: Record<WorkspaceAppId, { label: string; sfSymbol: "rectangle.split.3x1" }> = {
-      board: { label: t`Board`, sfSymbol: "rectangle.split.3x1" },
-    };
     const appsMenu =
       workspaceApps.length > 0
         ? [
@@ -51,11 +49,11 @@ export function useInboxHeader({
               icon: { type: "sfSymbol" as const, name: "square.grid.2x2" as const },
               menu: {
                 items: workspaceApps.map((app) => {
-                  const meta = appMeta[app.id as WorkspaceAppId];
+                  const meta = WORKSPACE_APP_META[app.id as WorkspaceAppId];
                   return {
                     type: "action" as const,
-                    label: meta.label,
-                    icon: { type: "sfSymbol" as const, name: meta.sfSymbol },
+                    label: meta.label(),
+                    icon: { type: "sfSymbol" as const, name: meta.ios },
                     onPress: () => router.push(app.mobilePath as Href),
                   };
                 }),

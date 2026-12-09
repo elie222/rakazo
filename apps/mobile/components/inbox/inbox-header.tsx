@@ -11,6 +11,7 @@ import type { CreateAction } from "../../lib/inbox/create-chooser";
 import { createMenuActions, isCreateAction } from "../../lib/inbox/create-chooser";
 import { setInboxHidden, useSplitView } from "../../lib/layout/split-view";
 import { useThemedStyles } from "../../lib/native/native";
+import { WORKSPACE_APP_META } from "../../lib/navigation/workspace-apps";
 import { GlassSurface } from "../native/glass-surface";
 import { NativeSymbol } from "../native/native-symbol";
 import { CREATE_MENU_GAP, createInboxStyles } from "./inbox-styles";
@@ -95,11 +96,11 @@ export function InboxHeader({
           >
             <MenuView
               actions={workspaceApps.map((app) => {
-                const id = app.id as WorkspaceAppId;
+                const meta = WORKSPACE_APP_META[app.id as WorkspaceAppId];
                 return {
                   id: app.id,
-                  title: id === "board" ? t`Board` : app.id,
-                  ...(Platform.OS === "ios" ? { image: "rectangle.split.3x1" } : {}),
+                  title: meta.label(),
+                  ...(Platform.OS === "ios" ? { image: meta.ios } : {}),
                 };
               })}
               {...(Platform.OS === "android" ? { style: { marginBottom: -CREATE_MENU_GAP } } : {})}

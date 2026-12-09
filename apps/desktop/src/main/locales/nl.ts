@@ -75,8 +75,8 @@ export const NL_MESSAGES: Record<string, string> = {
   Allow: "Sta toe",
   "Bots on {host} can run commands, read and change files, and launch apps with your account’s permissions. You can revoke access in Settings.":
     "Bots op {host} kunnen opdrachten uitvoeren, bestanden lezen en wijzigen en apps openen met de rechten van je account. Je kunt de toegang intrekken in Instellingen.",
-  "Bots on this local instance can run commands, read and change files, and launch apps with your account’s permissions. You can revoke access from the app menu.":
-    "Bots op deze lokale instantie kunnen opdrachten uitvoeren, bestanden lezen en wijzigen en apps openen met de rechten van je account. Je kunt de toegang intrekken via het app-menu.",
+  "Bots on this local instance can run commands, read and change files, and launch apps with your account’s permissions. You can turn it off in Settings.":
+    "Bots op deze lokale instantie kunnen opdrachten uitvoeren, bestanden lezen en wijzigen en apps openen met de rechten van je account. Je kunt dit uitzetten in Instellingen.",
   "Local computer access requires an app-managed local instance.":
     "Toegang tot de lokale computer vereist een lokale instantie die door de app wordt beheerd.",
   "Local server is unavailable": "Lokale server is niet beschikbaar",

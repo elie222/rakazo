@@ -35,6 +35,7 @@
     "./thinking-level": "./src/thinking-level.ts",
     "./user-error": "./src/user-error.ts",
     "./vault": "./src/vault.ts",
+    "./workspace-apps": "./src/workspace-apps.ts",
     "./locales/*": "./locales/*"
   },
   "scripts": {

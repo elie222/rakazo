@@ -116,21 +116,28 @@ export default function PagesScreen() {
         colorScheme={colorScheme}
         title={page.title}
         actions={[
-          { id: "open", title: t`Open` },
-          { id: "rename", title: t`Rename` },
-          { id: "share", title: t`Share` },
-          ...(page.visibility === "link" ? [{ id: "copy", title: t`Copy link` }] : []),
-          { id: "pin", title: page.pinned ? t`Unpin` : t`Pin` },
-          // compat-shim(after v0.21.0): a server from before chat updates sends none and can't mute.
+          { id: "open", title: t`Open`, image: "arrow.up.forward.app" },
+          { id: "rename", title: t`Rename`, image: "pencil" },
+          { id: "share", title: t`Share`, image: "square.and.arrow.up" },
+          ...(page.visibility === "link"
+            ? [{ id: "copy", title: t`Copy link`, image: "link" as const }]
+            : []),
+          {
+            id: "pin",
+            title: page.pinned ? t`Unpin` : t`Pin`,
+            image: page.pinned ? "pin.slash" : "pin",
+          },
+          // compat-shim(after v0.23.0): a server from before chat updates sends none and can't mute.
           ...(typeof page.chatUpdates === "boolean"
             ? [
                 {
                   id: "chatUpdates",
                   title: page.chatUpdates ? t`Mute updates in chat` : t`Show updates in chat`,
+                  image: page.chatUpdates ? ("bell.slash" as const) : ("bell" as const),
                 },
               ]
             : []),
-          { id: "delete", title: t`Delete`, attributes: { destructive: true } },
+          { id: "delete", title: t`Delete`, image: "trash", attributes: { destructive: true } },
         ]}
         onPressAction={(event) => act(page, event.nativeEvent.event)}
       >

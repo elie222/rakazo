@@ -1,3 +1,4 @@
+import type { ConnectorTool } from "@rakazo/adapter-kit";
 import type { MessageBlock } from "@rakazo/contracts";
 import {
   Id,
@@ -16,6 +17,7 @@ import {
   escapeSearchWildcards,
   redactSecrets,
   textEditsGiven,
+  watchToolRefusal,
 } from "@rakazo/core";
 import type { Prisma } from "@rakazo/db";
 import {
@@ -29,11 +31,13 @@ import {
   signalPageUsers,
 } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
+import { pageLiveBindings } from "@rakazo/page-kit/compile";
 import { isPageIcon } from "@rakazo/page-kit/icon-names";
 import { checkPageSource, PAGE_KIT_GUIDE } from "@rakazo/page-kit/validate";
 import { z } from "zod";
 import { MAX_APPROVAL_DETAIL_LENGTH } from "../../approvals/approval-ask.js";
 import { argumentGiven } from "../../bots/update-bot-patch.js";
+import { declaredRead } from "../../routines/routine-watch.js";
 import { TOOL_RESULT_TEXT_LIMIT } from "../../runtime/pi/pi-runtime-limits.js";
 import { editText } from "../../tools/text-edits.js";
 import type { RunContext } from "../assembly/run-context.js";
@@ -280,6 +284,29 @@ function pageSharingHint(visibility: string | undefined) {
   return {};
 }
 
+/**
+ * The first tool a page reads live that its author's connectors declare as able to change data.
+ * A tool they do not offer passes here; the read refuses it again for each viewer.
+ */
+async function liveWriteTool(ctx: RunContext, source: string): Promise<string | undefined> {
+  const { connector } = ctx.deps;
+  const bindings = Object.values(pageLiveBindings(source));
+  if (!connector || !bindings.length) return undefined;
+  let tools: ConnectorTool[];
+  try {
+    tools = await connector.discoverTools(ctx.context);
+  } catch {
+    return undefined;
+  }
+  for (const { tool } of bindings) {
+    const found = tools.find((candidate) => candidate.name === tool);
+    if (found && watchToolRefusal({ toolName: tool, readOnly: declaredRead(found), rules: [] })) {
+      return tool;
+    }
+  }
+  return undefined;
+}
+
 async function savePage(ctx: RunContext, call: ToolCall) {
   const { deps, run, bot } = ctx;
   const { args } = call;
@@ -337,7 +364,6 @@ async function savePage(ctx: RunContext, call: ToolCall) {
         where: { id: page.id },
         data: {
           ...appIcon,
-          // compat-shim(after v0.21.0): dual-write Page.pinnedAt alongside SidebarPin.
           ...(pin === undefined ? {} : { pinnedAt: pin ? new Date() : null }),
         },
       });
@@ -425,6 +451,14 @@ async function savePage(ctx: RunContext, call: ToolCall) {
     };
   }
 
+  const writeTool = await liveWriteTool(ctx, source);
+  if (writeTool) {
+    return {
+      error: `The page reads live from ${writeTool}, which can change data. A live source may only use a read-only tool; nothing was saved.`,
+      unchanged: true,
+    };
+  }
+
   const kept = keptPageImageNames(previousImages, sources, source);
   if (kept.length > PAGE_IMAGES_MAX)
     return { error: `A page shows at most ${PAGE_IMAGES_MAX} images.`, unchanged: true };
@@ -487,7 +521,6 @@ async function savePage(ctx: RunContext, call: ToolCall) {
             memberUserId: ctx.privateMemberUserId,
             title: title!,
             ...appIcon,
-            // compat-shim(after v0.21.0): dual-write Page.pinnedAt alongside SidebarPin.
             ...(pin ? { pinnedAt: new Date() } : {}),
             versions: {
               create: {
@@ -528,7 +561,6 @@ async function savePage(ctx: RunContext, call: ToolCall) {
           currentVersion: version,
           title,
           ...appIcon,
-          // compat-shim(after v0.21.0): dual-write Page.pinnedAt alongside SidebarPin.
           ...(pin === undefined ? {} : { pinnedAt: pin ? new Date() : null }),
           updatedAt: new Date(),
         },

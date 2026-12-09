@@ -53,7 +53,7 @@ import { selectSpace } from "../lib/api/api-server";
 import type { MobileBot, MobileGroup } from "../lib/api/mobile-types";
 import { useRosterSignals, useSpaceChanges } from "../lib/api/roster-signals";
 import { savedServers } from "../lib/api/saved-servers";
-import { otherAccounts, showsServerTitle } from "../lib/api/server-menu";
+import { showsServerTitle } from "../lib/api/server-menu";
 import {
   currentSessionAccount,
   parkedAccounts,
@@ -683,10 +683,7 @@ function Home({ embedded, onSelectSpace, onShareSelect }: InboxPaneProps & { emb
   const account = useSyncExternalStore(subscribeParkedAccounts, () =>
     currentSessionAccount(currentServer),
   );
-  const hasServerMenu =
-    hasSession &&
-    !onShareSelect &&
-    showsServerTitle(currentServer, servers, otherAccounts(currentServer, account, parked));
+  const hasServerMenu = hasSession && !onShareSelect && showsServerTitle(currentServer, servers);
   const headerTitle = useMemo(() => {
     if (hasServerMenu) {
       return () => (
