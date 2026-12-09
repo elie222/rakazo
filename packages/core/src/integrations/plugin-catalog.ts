@@ -365,9 +365,41 @@ export function filterPluginBrands(
   );
 }
 
+/** Curated skill packs recommended by default in Skills. */
+export const CURATED_SKILL_PACKS: readonly PluginMarketplaceEntry[] = [
+  {
+    id: "rakazo:last30days",
+    name: "last30days",
+    displayName: "last30days",
+    description:
+      "Research any topic across Reddit, X, YouTube, Hacker News, GitHub, and more from the last 30 days.",
+    keywords: ["research", "reddit", "youtube", "hacker news", "github", "trends", "last 30 days"],
+    category: "data",
+    logo: null,
+    homepage: "https://github.com/mvanhorn/last30days-skill",
+    domains: [],
+    registry: "Rakazo",
+    source: "https://github.com/mvanhorn/last30days-skill",
+    installedSource: "https://github.com/mvanhorn/last30days-skill",
+    hasConnector: false,
+    skillCount: 1,
+  },
+];
+
+/** Connector registries include editor-specific skill packs that should not clutter the default list. */
+const UNCURATED_SKILL_REGISTRIES = new Set(["Cursor", "xAI"]);
+const CURATED_UPSTREAM_SKILL_PACKS = new Set(["teaching"]);
+
 /** Catalog packs add skills on their own. Plugins with connectors are browsed in Integrations. */
 export function skillPacks(entries: readonly PluginMarketplaceEntry[], query = "") {
-  return entries.filter((entry) => !entry.hasConnector && matchesPluginQuery(entry, query));
+  const trimmed = query.trim();
+  return entries.filter((entry) => {
+    if (entry.hasConnector) return false;
+    if (!trimmed && UNCURATED_SKILL_REGISTRIES.has(entry.registry)) {
+      return CURATED_UPSTREAM_SKILL_PACKS.has(entry.name.toLowerCase());
+    }
+    return matchesPluginQuery(entry, query);
+  });
 }
 
 const SKILL_DIRECTORY_QUERY_MIN = 2;

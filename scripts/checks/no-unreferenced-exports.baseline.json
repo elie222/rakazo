@@ -310,7 +310,6 @@
   "packages/adapters/src/integrations/graphql-connectors.ts:RemoteGraphqlDependencies",
   "packages/adapters/src/integrations/plugin-connectors.ts:PluginSkillEntry",
   "packages/adapters/src/integrations/plugin-connectors.ts:PluginSkippedEntry",
-  "packages/adapters/src/integrations/plugin-connectors.ts:PluginSourceRef",
   "packages/adapters/src/integrations/remote-mcp-details.ts:RemoteMcpDetails",
   "packages/adapters/src/locks/advisory-lock.ts:AdvisoryLockForm",
   "packages/adapters/src/mcp/mcp-connector.ts:DEFAULT_MCP_DISCOVERY_TIMEOUT_MS",
