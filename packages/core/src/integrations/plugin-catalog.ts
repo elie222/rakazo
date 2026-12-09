@@ -379,25 +379,19 @@ export const CURATED_SKILL_PACKS: readonly PluginMarketplaceEntry[] = [
     homepage: "https://github.com/mvanhorn/last30days-skill",
     domains: [],
     registry: "Rakazo",
-    source: "https://github.com/mvanhorn/last30days-skill",
+    source: "https://github.com/mvanhorn/last30days-skill@7b4eb89f74979945734c6c8601ef25f78e5ce476",
     installedSource: "https://github.com/mvanhorn/last30days-skill",
     hasConnector: false,
     skillCount: 1,
   },
 ];
 
-/** Connector registries include editor-specific skill packs that should not clutter the default list. */
-const UNCURATED_SKILL_REGISTRIES = new Set(["Cursor", "xAI"]);
-const CURATED_UPSTREAM_SKILL_PACKS = new Set(["teaching"]);
-
 /** Catalog packs add skills on their own. Plugins with connectors are browsed in Integrations. */
 export function skillPacks(entries: readonly PluginMarketplaceEntry[], query = "") {
   const trimmed = query.trim();
   return entries.filter((entry) => {
     if (entry.hasConnector) return false;
-    if (!trimmed && UNCURATED_SKILL_REGISTRIES.has(entry.registry)) {
-      return CURATED_UPSTREAM_SKILL_PACKS.has(entry.name.toLowerCase());
-    }
+    if (!trimmed && entry.featured === false) return false;
     return matchesPluginQuery(entry, query);
   });
 }

@@ -89,6 +89,8 @@ export const PluginMarketplaceEntrySchema = z.object({
   hasConnector: z.boolean(),
   /** Skills, sub-agents and commands, which all install as skills. */
   skillCount: z.number().int().nonnegative(),
+  /** When false, the pack stays searchable but is hidden from the default browse list. */
+  featured: z.boolean().optional(),
 });
 export type PluginMarketplaceEntry = z.infer<typeof PluginMarketplaceEntrySchema>;
 export const PluginMarketplaceCatalogSchema = z.object({

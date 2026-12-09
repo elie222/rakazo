@@ -111,7 +111,10 @@ export function capabilitiesRoutes(ctx: RouterContext) {
         ]);
         // A plugin also listed by another registry shows once, as the version we reviewed.
         const reviewed = new Set(approved.map((entry) => entry.installedSource));
-        const curated = CURATED_SKILL_PACKS.filter((entry) => !reviewed.has(entry.installedSource));
+        const curated = CURATED_SKILL_PACKS.filter(
+          (entry) =>
+            !reviewed.has(entry.installedSource) && !pluginMarketplace.isUnreadable(entry.source),
+        );
         for (const entry of curated) reviewed.add(entry.installedSource);
         return {
           ...catalog,

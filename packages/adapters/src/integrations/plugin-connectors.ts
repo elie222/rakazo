@@ -113,7 +113,7 @@ const SKILL_COMPANION = /^skills\/[^/]+\/(?!SKILL\.md$).+/;
 const SKILL_TEXT_FILE = /\.(md|mdx|txt|json|ya?ml|csv)$/i;
 const MAX_AGENT_SKILL_FILES = 300;
 const MAX_AGENT_SKILL_FILES_BYTES = 8_000_000;
-export const MAX_SKILL_FILES = 300;
+export const MAX_SKILL_FILES = 40;
 const OVERSIZED_FILE = "\u0000";
 /** A link or submodule is never followed; a skill that contains one does not install. */
 const UNREADABLE_FILE = "\u0001";
@@ -122,7 +122,7 @@ const UNFETCHED_FILE = "\u0002";
 /** A whole component (skill folder, agent, command, MCP config or manifest) that is a link. */
 const UNREADABLE_COMPONENT =
   /^(skills\/[^/]+|agents\/[^/]+|commands\/[^/]+|\.?mcp\.json|plugin\.json|\.[a-z-]+-plugin(\/plugin\.json)?)$/;
-export const MAX_SKILL_FILES_BYTES = 8_000_000;
+export const MAX_SKILL_FILES_BYTES = 400_000;
 // Underscore files beside commands are shared notes, not commands of their own.
 const COMMAND_FILE = /^commands\/([^/_][^/]*)\.md$/;
 const manifestSchema = z.object({
@@ -391,20 +391,15 @@ export async function fetchGitHubRepo(
   return { files, resolvedSha: sha };
 }
 
-function companionRefusal(
-  companions: Array<[string, string]>,
-  agentSkillBundle = false,
-): string | null {
-  const maxFiles = agentSkillBundle ? MAX_AGENT_SKILL_FILES : MAX_SKILL_FILES;
-  const maxBytes = agentSkillBundle ? MAX_AGENT_SKILL_FILES_BYTES : MAX_SKILL_FILES_BYTES;
+function companionRefusal(companions: Array<[string, string]>): string | null {
   if (companions.some(([path]) => !isAgentSkillResourcePath(path)))
     return "Skills with binary or unsupported files are not supported";
-  if (companions.length > maxFiles) return "Skill has too many files";
+  if (companions.length > MAX_AGENT_SKILL_FILES) return "Skill has too many files";
   if (companions.some(([, text]) => text === UNREADABLE_FILE))
     return "Skills with links or submodules are not supported";
   if (companions.some(([, text]) => text === OVERSIZED_FILE)) return "Skill files are too large";
   const bytes = companions.reduce((sum, [, text]) => sum + Buffer.byteLength(text), 0);
-  if (bytes > maxBytes) return "Skill files are too large";
+  if (bytes > MAX_AGENT_SKILL_FILES_BYTES) return "Skill files are too large";
   return null;
 }
 
@@ -472,7 +467,7 @@ function collectSkills(
         ? ![UNFETCHED_FILE, UNREADABLE_FILE, OVERSIZED_FILE].includes(text)
         : text !== UNFETCHED_FILE,
     );
-    const refusal = companionRefusal(storedCompanions, agentSkillBundle);
+    const refusal = companionRefusal(storedCompanions);
     // A plugin recipe whose scripts would be missing must not install half-working.
     if (refusal) {
       skipped.push({ kind: "skill_invalid", name: parsed.name, reason: refusal });
@@ -880,12 +875,15 @@ export function classifyPluginFiles(
   for (const [dir, files] of skillDirs) {
     if (!files.includes("SKILL.md")) return "incomplete";
     const companions = files.filter((file) => file !== "SKILL.md");
-    if (companions.length > MAX_SKILL_FILES || companions.some((f) => !isAgentSkillResourcePath(f)))
+    if (
+      companions.length > MAX_AGENT_SKILL_FILES ||
+      companions.some((f) => !isAgentSkillResourcePath(f))
+    )
       return "incomplete";
     const bytes = companions.map((file) => sizes?.get(`skills/${dir}/${file}`) ?? 0);
     if (
       bytes.some((size) => size > MAX_SKILL_RESOURCE_BYTES) ||
-      bytes.reduce((sum, size) => sum + size, 0) > MAX_SKILL_FILES_BYTES
+      bytes.reduce((sum, size) => sum + size, 0) > MAX_AGENT_SKILL_FILES_BYTES
     )
       return "incomplete";
     skillCount++;
