@@ -430,11 +430,7 @@ export function drainUnscopedDatabaseAccess(): string[] {
  * - a batch `$transaction([...])` starts on the next tick as well, so it is
  *   rejected inside a context; use an interactive transaction instead.
  */
-export function withRowLevelSecurity(
-  prisma: PrismaClient,
-  bypassKey = "",
-  onQuerySuccess?: () => void,
-): PrismaClient {
+export function withRowLevelSecurity(prisma: PrismaClient, bypassKey = ""): PrismaClient {
   const models = (prisma as unknown as { _runtimeDataModel?: RuntimeDataModel })._runtimeDataModel
     ?.models;
   const fieldSets = new Map<string, Set<string>>();
@@ -466,13 +462,8 @@ export function withRowLevelSecurity(
             "Batch $transaction([...]) cannot carry a database context; use an interactive transaction",
           );
         }
-        const record = async <T>(work: Promise<T>): Promise<T> => {
-          const result = await work;
-          onQuerySuccess?.();
-          return result;
-        };
         if (transaction || (operation !== "findUnique" && operation !== "findUniqueOrThrow")) {
-          return record(run());
+          return run();
         }
         // Prisma would batch this with other findUnique calls of the same tick and
         // run them all in whichever context came first. findFirst runs at once,
@@ -484,26 +475,22 @@ export function withRowLevelSecurity(
         if (model && filter) {
           const delegate = Reflect.get(prisma, model[0]!.toLowerCase() + model.slice(1));
           const first = operation === "findUnique" ? "findFirst" : "findFirstOrThrow";
-          return record(
-            withTransactionRetry(
-              () =>
-                Reflect.apply(delegate[first], delegate, [
-                  { ...args, where: filter },
-                ]) as Promise<unknown>,
-            ),
+          return withTransactionRetry(
+            () =>
+              Reflect.apply(delegate[first], delegate, [
+                { ...args, where: filter },
+              ]) as Promise<unknown>,
           );
         }
         // Fluent relation reads (`findUnique(...).messages()`) keep Prisma's own
         // shape, so they run in a short transaction that sets the context first.
-        return record(
-          withTransactionRetry(async () => {
-            const [, result] = await prisma.$transaction(
-              [prisma.$executeRaw(LOCAL_SETTINGS(settingsFor(context, bypassKey))), query(args)],
-              WRAPPED_OPERATION_OPTIONS as never,
-            );
-            return result;
-          }),
-        );
+        return withTransactionRetry(async () => {
+          const [, result] = await prisma.$transaction(
+            [prisma.$executeRaw(LOCAL_SETTINGS(settingsFor(context, bypassKey))), query(args)],
+            WRAPPED_OPERATION_OPTIONS as never,
+          );
+          return result;
+        });
       },
     },
   }) as unknown as PrismaClient;
