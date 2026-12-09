@@ -65,6 +65,17 @@ it("confirms the server's routine name and runs only the approved revision", asy
     );
     await click("Try again");
     expect(runFromPage.mock.calls[2]).toEqual(runFromPage.mock.calls[1]);
+    // A reply that cannot be read leaves the outcome just as unknown, so the nonce stays too.
+    runFromPage.mockRejectedValueOnce(
+      new Error("Could not read the reply", { cause: new SyntaxError("Unexpected end of JSON") }),
+    );
+    await click("Page label");
+    await click("Run now");
+    expect(document.querySelector('[role="alertdialog"]')?.textContent).toContain(
+      "confirm the routine started",
+    );
+    await click("Try again");
+    expect(runFromPage.mock.calls[4]).toEqual(runFromPage.mock.calls[3]);
     expect(runFromPage).toHaveBeenNthCalledWith(
       1,
       {

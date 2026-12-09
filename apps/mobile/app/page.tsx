@@ -68,7 +68,7 @@ export default function PageScreen() {
   // loads again (a theme change too) is a new WebView, so it gets a reader of its own, whose
   // pushes reach it and not the one that unmounted.
   const asking = useRef<AbortController | null>(null);
-  const { prepare: offerRoutine, dialog: routineDialog } = usePageRoutineAction();
+  const { prepare: offerRoutine } = usePageRoutineAction();
   const sources = useRef<ReturnType<typeof createPageSourceReader> | null>(null);
   const focusedOnce = useRef(false);
   useFocusEffect(
@@ -253,7 +253,6 @@ export default function PageScreen() {
           {t`Your changes aren't saved. Check your connection.`}
         </Text>
       ) : null}
-      {routineDialog}
       <View pointerEvents="box-none" style={[styles.controls, { top: insets.top + 6 }]}>
         <NativeActionButton
           accessibilityLabel={t`Close`}

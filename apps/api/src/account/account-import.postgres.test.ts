@@ -638,6 +638,18 @@ describePostgres("account import (PostgreSQL)", () => {
         archive([...records, { ...routine, id: "other-routine", pageActionId: routine.id }]),
       ),
     ).rejects.toMatchObject({ name: "AccountImportError", status: 400 });
+    // A key the Page bridge drops, given or taken from the id, would restore a dead button.
+    const others = records.filter((record) => record !== routine);
+    for (const bad of [
+      { ...routine, pageActionId: "not portable!" },
+      { ...routine, pageActionId: "x".repeat(129) },
+      { ...routine, id: "not portable!", pageActionId: undefined },
+    ]) {
+      await expect(runImport(archive([...others, bad]))).rejects.toMatchObject({
+        name: "AccountImportError",
+        status: 400,
+      });
+    }
   });
 
   it("imports the same archive twice as two independent copies", async () => {

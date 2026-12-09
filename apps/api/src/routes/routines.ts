@@ -48,6 +48,7 @@ import {
   memberVisibleWhere,
   Prisma,
   routineActorVisibleWhere,
+  THREAD_LOCK_TRANSACTION_OPTIONS,
   withTransactionRetry,
 } from "@rakazo/db";
 import { assertRoutineModel } from "../bots/model-pins.js";
@@ -176,11 +177,15 @@ export function routinesRoutes(ctx: RouterContext) {
   ) {
     const nonce = clientNonce ? routineTestRunNonce(actor, clientNonce) : undefined;
     // Access is checked first, so a retry can't return a run for a bot the caller lost.
+    // A Page that was published again since the first try must not hide the run it started.
     const target = pageAction
-      ? await pageRoutineTarget(deps.prisma, repos, actor, {
-          ...pageAction,
-          routineId,
-        })
+      ? await pageRoutineTarget(
+          deps.prisma,
+          repos,
+          actor,
+          { ...pageAction, routineId },
+          { replay: true },
+        )
       : await routineRunNowTarget(deps.prisma, repos, actor, routineId);
     const findExisting = (db: Pick<PrismaClient, "run"> = deps.prisma) =>
       findRoutineTestRun(db, actor, target.routine.id, nonce);
@@ -197,25 +202,30 @@ export function routinesRoutes(ctx: RouterContext) {
     try {
       // Task + run must commit together so a nonce collision cannot leave an orphan queued Task.
       run = await withTransactionRetry(() =>
-        deps.prisma.$transaction(async (tx) => {
-          const existing = await findExisting(tx);
-          if (existing) return existing;
-          if (pageAction) {
-            // The prompt read for this run must be from the revision the viewer confirmed.
-            if (pageRoutineRevision(target.routine, target.threadId) !== pageAction.revision)
-              throw new ClientError(
-                "CONFLICT",
-                "The routine changed. Review it again before running.",
+        deps.prisma.$transaction(
+          async (tx) => {
+            const existing = await findExisting(tx);
+            if (existing) return existing;
+            if (pageAction) {
+              // The prompt queued for this run must be the one the viewer confirmed, skills included.
+              if (
+                pageRoutineRevision(target.routine, target.threadId, prompt) !== pageAction.revision
+              )
+                throw new ClientError(
+                  "CONFLICT",
+                  "The routine changed. Review it again before running.",
+                );
+              await lockPageRoutineAction(
+                tx,
+                actor,
+                { ...pageAction, routineId: target.routine.id },
+                { ...target, prompt },
               );
-            await lockPageRoutineAction(
-              tx,
-              actor,
-              { ...pageAction, routineId: target.routine.id },
-              target,
-            );
-          }
-          return createRoutineTestRun(tx, actor, target, prompt, nonce, !!pageAction);
-        }),
+            }
+            return createRoutineTestRun(tx, actor, target, prompt, nonce, !!pageAction);
+          },
+          pageAction ? THREAD_LOCK_TRANSACTION_OPTIONS : undefined,
+        ),
       );
     } catch (error) {
       const existing = await findExisting();

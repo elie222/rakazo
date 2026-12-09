@@ -1,5 +1,5 @@
 import type { PageRoutineAction, PageRoutinePreview } from "@rakazo/contracts";
-import { isServerUnreachable, newClientId } from "@rakazo/core";
+import { isServerUnreachable, isUnreadableResponse, newClientId } from "@rakazo/core";
 import { useRef, useState } from "react";
 
 type RunFromPage = PageRoutineAction & { revision: string; clientNonce: string };
@@ -57,7 +57,8 @@ export function usePageRoutineConfirmation({
               },
               (error: unknown) => {
                 if (signal.aborted) return;
-                if (isServerUnreachable(error)) {
+                // Either way the run may have started, so Try again keeps the same nonce.
+                if (isServerUnreachable(error) || isUnreadableResponse(error)) {
                   show(true);
                 } else {
                   release();

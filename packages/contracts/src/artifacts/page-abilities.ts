@@ -49,6 +49,9 @@ export const PageAskEventSchema = z.discriminatedUnion("kind", [
 ]);
 export type PageAskEvent = z.infer<typeof PageAskEventSchema>;
 
+/** The key a page names one of its bot's routines by: what the host bridge passes on. */
+export const PAGE_ROUTINE_KEY = /^[a-zA-Z0-9_-]{1,128}$/;
+
 export const PageRoutineActionInput = z.strictObject({
   pageId: Id,
   version: z.number().int().positive(),

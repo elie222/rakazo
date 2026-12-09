@@ -1,13 +1,11 @@
 import { useLingui } from "@lingui/react/macro";
 import { usePageRoutineConfirmation } from "@rakazo/chat-ui/hooks";
-import { Alert, Text } from "react-native";
-import { FormModalSheet } from "../../components/native/form-modal-sheet";
+import { useEffect } from "react";
+import { Alert } from "react-native";
 import { rpc } from "../api/api";
-import { useMobileTokens } from "../native/native";
 
 export function usePageRoutineAction() {
   const { t } = useLingui();
-  const tokens = useMobileTokens();
   const { prepare, offer } = usePageRoutineConfirmation({
     preview: (input, signal) => rpc("pages/routineAction", input, { signal }),
     run: (input, signal) => rpc("routines/runFromPage", input, { signal }),
@@ -15,19 +13,18 @@ export function usePageRoutineAction() {
     onError: (_, phase) =>
       Alert.alert(phase === "preview" ? t`Could not open this routine` : t`Could not run routine`),
   });
-  return {
-    prepare,
-    dialog: offer ? (
-      <FormModalSheet
-        visible
-        title={offer.retry ? t`Couldn’t confirm the routine started` : t`Run this routine?`}
-        confirmLabel={offer.retry ? t`Try again` : t`Run now`}
-        canConfirm
-        onClose={offer.cancel}
-        onConfirm={offer.run}
-      >
-        <Text style={{ color: tokens.foreground }}>{offer.name}</Text>
-      </FormModalSheet>
-    ) : null,
-  };
+  // A yes or no question is a native alert. A tap outside it on Android cancels, like Cancel.
+  useEffect(() => {
+    if (!offer) return;
+    Alert.alert(
+      offer.retry ? t`Couldn’t confirm the routine started` : t`Run this routine?`,
+      offer.name,
+      [
+        { text: t`Cancel`, style: "cancel", onPress: offer.cancel },
+        { text: offer.retry ? t`Try again` : t`Run now`, onPress: offer.run },
+      ],
+      { cancelable: true, onDismiss: offer.cancel },
+    );
+  }, [offer, t]);
+  return { prepare };
 }

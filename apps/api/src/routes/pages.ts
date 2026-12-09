@@ -1,5 +1,5 @@
 import { AI_CONSENT_REQUIRED } from "@rakazo/contracts";
-import { ClientError } from "@rakazo/core";
+import { ClientError, expandSkillReferencesInPrompt } from "@rakazo/core";
 import { aiConsentStatus } from "../account/ai-consent.js";
 import { installPageApp, removePageApp } from "../content/page-apps.js";
 import { askFromPage } from "../content/page-ask.js";
@@ -124,7 +124,10 @@ export function pagesRoutes(ctx: RouterContext) {
           context.actor,
           input,
         );
-        return { name: routine.name, revision: pageRoutineRevision(routine, threadId) };
+        // The skills the prompt names are part of what the viewer confirms.
+        const skills = await ctx.agentSkills.listWithContent(context.actor);
+        const prompt = expandSkillReferencesInPrompt(routine.prompt, skills);
+        return { name: routine.name, revision: pageRoutineRevision(routine, threadId, prompt) };
       }),
       readSource: authed.pages.readSource.handler(({ context, input }) =>
         pageSourceReader(deps)(context.actor, input),

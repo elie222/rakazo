@@ -30,7 +30,13 @@ function fixture() {
   const repos = {
     getBot: vi.fn(async (_, botId: string) => ({ id: botId, thread: { id: "bot-thread" } })),
   } as unknown as RouterContext["repos"];
-  return { page, routine, thread, run: () => pageRoutineTarget(prisma, repos, actor, input) };
+  return {
+    page,
+    routine,
+    thread,
+    run: (options?: { replay?: boolean }) =>
+      pageRoutineTarget(prisma, repos, actor, input, options),
+  };
 }
 
 describe("page routine action scope", () => {
@@ -60,6 +66,13 @@ describe("page routine action scope", () => {
     page.mockResolvedValueOnce({ botId: "bot-1", memberUserId: null, currentVersion: 4 });
     await expect(run()).rejects.toMatchObject({ message: expect.stringContaining("page changed") });
     expect(routine).not.toHaveBeenCalled();
+  });
+
+  it("still finds the owner's routine for a retried request after the Page was published again", async () => {
+    const { page, run } = fixture();
+    page.mockResolvedValue({ botId: "bot-1", memberUserId: null, currentVersion: 4 });
+    await expect(run({ replay: true })).resolves.toMatchObject({ botId: "bot-1" });
+    await expect(run()).rejects.toMatchObject({ message: expect.stringContaining("page changed") });
   });
 
   it.each([{ botId: "other-bot" }, { userId: "other-user" }])(
@@ -128,16 +141,21 @@ describe("page routine action scope", () => {
       watch: { kind: "url" },
       nextRunAt: new Date(0),
     } as unknown as Routine;
-    const revision = pageRoutineRevision(routine, "bot-thread");
+    const prompt = "Read the report";
+    const revision = pageRoutineRevision(routine, "bot-thread", prompt);
     const polled = { ...routine, nextRunAt: new Date(5), updatedAt: new Date(5), watchState: {} };
-    expect(pageRoutineRevision(polled, "bot-thread")).toBe(revision);
-    expect(pageRoutineRevision({ ...routine, prompt: "Send a report" }, "bot-thread")).not.toBe(
+    expect(pageRoutineRevision(polled, "bot-thread", prompt)).toBe(revision);
+    expect(
+      pageRoutineRevision({ ...routine, prompt: "Send a report" }, "bot-thread", prompt),
+    ).not.toBe(revision);
+    expect(pageRoutineRevision({ ...routine, modelId: "model-b" }, "bot-thread", prompt)).not.toBe(
       revision,
     );
-    expect(pageRoutineRevision({ ...routine, modelId: "model-b" }, "bot-thread")).not.toBe(
-      revision,
-    );
-    expect(pageRoutineRevision(routine, "different-thread")).not.toBe(revision);
+    expect(pageRoutineRevision(routine, "different-thread", prompt)).not.toBe(revision);
+    // The queued text includes the skills the prompt names, so editing one needs a new confirmation.
+    expect(
+      pageRoutineRevision(routine, "bot-thread", "Read the report with the new skill"),
+    ).not.toBe(revision);
   });
 
   it("does not move an action into a different member chat", async () => {

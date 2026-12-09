@@ -2,6 +2,7 @@ import type { MessageBlock, PageSectionAnchor, PageState } from "@rakazo/contrac
 import {
   PAGE_ASK_MAX_LENGTH,
   PAGE_LIVE_RESULT_MAX_BYTES,
+  PAGE_ROUTINE_KEY,
   PAGE_SOURCE_ERRORS,
   PAGE_SOURCE_ID_MAX_LENGTH,
   PAGE_STATE_MAX_BYTES,
@@ -166,9 +167,7 @@ export function pageReplyText(text: unknown): string | null {
 export function pageRoutineActionRequest(data: unknown): string | null {
   if (!data || typeof data !== "object") return null;
   const { type, id } = data as { type?: unknown; id?: unknown };
-  return type === "rakazo-page:run-routine" &&
-    typeof id === "string" &&
-    /^[a-zA-Z0-9_-]{1,128}$/.test(id)
+  return type === "rakazo-page:run-routine" && typeof id === "string" && PAGE_ROUTINE_KEY.test(id)
     ? id
     : null;
 }

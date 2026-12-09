@@ -48,24 +48,6 @@ vi.mock("react-native", () => ({
       host.alerts.push({ title, detail, buttons }),
   },
   Platform: { OS: "android" },
-  Modal: ({ visible, children }: { visible: boolean; children: ReactNode }) =>
-    visible ? createElement("div", { role: "dialog" }, children) : null,
-  Pressable: ({
-    accessibilityLabel,
-    onPress,
-    children,
-    disabled,
-  }: {
-    accessibilityLabel?: string;
-    onPress?: () => void;
-    children?: ReactNode;
-    disabled?: boolean;
-  }) =>
-    createElement(
-      "button",
-      { type: "button", "aria-label": accessibilityLabel, onClick: onPress, disabled },
-      children,
-    ),
   ScrollView: ({ children }: { children?: ReactNode }) => createElement("div", {}, children),
   Text: ({ children }: { children?: ReactNode }) => createElement("p", {}, children),
   View: ({ children, ...props }: { children?: ReactNode } & Record<string, unknown>) => {
@@ -211,8 +193,6 @@ vi.mock("./page-source", () => ({
   },
 }));
 vi.mock("../native/native", () => ({
-  native: { label: "#000", groupedPage: "#fff" },
-  useThemedStyles: (factory: () => object) => factory(),
   useMobileTokens: () => ({}),
   useResolvedAppearance: () => host.theme,
 }));
@@ -364,28 +344,28 @@ it("starts a Page routine only via the native confirmation, using the server's n
   await request();
   await request();
   expect(host.routineCalls).toHaveLength(1);
-  const dialog = () => container.querySelector('[role="dialog"]');
-  const press = async (label: string) => {
-    const button = [...(dialog()?.querySelectorAll("button") ?? [])].find(
-      (button) => (button.getAttribute("aria-label") ?? button.textContent) === label,
-    );
+  const offered = () => host.alerts.at(-1);
+  const press = async (alert: (typeof host.alerts)[number] | undefined, label: string) => {
+    const button = alert?.buttons?.find((button) => button.text === label);
     expect(button).toBeDefined();
-    await act(async () => button?.click());
+    await act(async () => button?.onPress());
   };
-  expect(dialog()?.textContent).toContain("Refresh report");
-  await press("Cancel");
+  expect(offered()).toMatchObject({ title: "Run this routine?", detail: "Refresh report" });
+  await press(offered(), "Cancel");
   expect(host.routineCalls).toHaveLength(1);
 
   tap();
   await request();
-  expect(dialog()).not.toBeNull();
+  const stale = offered();
+  expect(stale).toMatchObject({ title: "Run this routine?" });
   host.theme = "dark";
   await act(async () => root.render(createElement(PageScreen)));
-  expect(dialog()).toBeNull();
+  // A native alert stays on screen after the page reloads, but its Run now does nothing.
+  await press(stale, "Run now");
   expect(host.routineCalls).toHaveLength(2);
   tap();
   await request();
-  await press("Run now");
+  await press(offered(), "Run now");
   expect(host.routineCalls[3]).toMatchObject({
     proc: "routines/runFromPage",
     input: {
