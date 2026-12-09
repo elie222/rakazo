@@ -1,5 +1,11 @@
 import type { SecretStore } from "@rakazo/adapter-kit";
-import { commandVariableName, isPrivateNetworkHost, SecretHttpRequest } from "@rakazo/contracts";
+import {
+  BOT_WEBHOOK_KEY_PLACEHOLDER,
+  BOT_WEBHOOK_URL_PLACEHOLDER,
+  commandVariableName,
+  isPrivateNetworkHost,
+  SecretHttpRequest,
+} from "@rakazo/contracts";
 import { withAbort } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
@@ -202,6 +208,54 @@ function carriesSecret(value: string, secrets: readonly string[]): boolean {
   });
 }
 
+/** Past this depth a JSON body is refused rather than walked for placeholders. */
+const MAX_FILL_DEPTH = 64;
+
+/** A JSON body with `fill` applied to every string value, or null when it is not JSON. */
+function fillJsonValues(body: string, fill: (text: string) => string): string | null {
+  let value: unknown;
+  try {
+    value = JSON.parse(body);
+  } catch {
+    return null;
+  }
+  const visit = (item: unknown, depth: number): unknown => {
+    if (depth > MAX_FILL_DEPTH) throw new Error("JSON body is too deeply nested");
+    if (typeof item === "string") return fill(item);
+    if (Array.isArray(item)) return item.map((child) => visit(child, depth + 1));
+    if (item && typeof item === "object") {
+      return Object.fromEntries(
+        Object.entries(item).map(([key, child]) => [key, visit(child, depth + 1)]),
+      );
+    }
+    return item;
+  };
+  return JSON.stringify(visit(value, 0));
+}
+
+/** Where the request uses the bot's own webhook stand-ins, or why it may not. */
+function ownWebhookUse(request: ReturnType<typeof SecretHttpRequest.parse>) {
+  const has = (text: string | undefined) =>
+    Boolean(
+      text?.includes(BOT_WEBHOOK_KEY_PLACEHOLDER) || text?.includes(BOT_WEBHOOK_URL_PLACEHOLDER),
+    );
+  const headerValues = Object.values(request.headers ?? {});
+  if (has(request.url) || Object.keys(request.headers ?? {}).some(has)) {
+    return { error: "Webhook placeholders go in header values or JSON body values only." };
+  }
+  const inBody = has(request.body);
+  if (inBody && request.contentType !== "application/json") {
+    return { error: "Webhook placeholders in a body need contentType application/json." };
+  }
+  const texts = [request.body ?? "", ...headerValues];
+  return {
+    inBody,
+    used: inBody || headerValues.some(has),
+    key: texts.some((text) => text.includes(BOT_WEBHOOK_KEY_PLACEHOLDER)),
+    url: texts.some((text) => text.includes(BOT_WEBHOOK_URL_PLACEHOLDER)),
+  };
+}
+
 /** Credentials are resolved only inside this destination-bound HTTP boundary. */
 export async function requestWithBotSecret(input: {
   prisma: PrismaClient;
@@ -214,8 +268,15 @@ export async function requestWithBotSecret(input: {
   allowPrivateEndpoint?: boolean;
   registerRedactions?: (values: string[]) => void;
   recordUse?: (item: VaultItemUse, site: string) => Promise<void>;
+  /**
+   * The bot's own webhook, filled in where the request writes its placeholders: `key` resolves
+   * to null unless this run may hand the key out, and `url` is absent without a public address.
+   */
+  ownWebhook?: { key: (signal: AbortSignal) => Promise<string | null>; url?: string };
 }): Promise<unknown> {
   const request = SecretHttpRequest.parse(input.request);
+  const webhook = ownWebhookUse(request);
+  if ("error" in webhook) return { error: webhook.error };
   const row = await input.prisma.vaultCredential.findFirst({
     where: { ...(await usableVaultFields(input.prisma, input.scope)), name: request.name },
   });
@@ -233,6 +294,12 @@ export async function requestWithBotSecret(input: {
   if (url.origin !== destination.origin || url.username || url.password || url.hash) {
     return { error: "This credential cannot be sent to that destination." };
   }
+  if (webhook.used && url.protocol !== "https:") {
+    return { error: "The bot's webhook is only given out over HTTPS." };
+  }
+  if (webhook.url && !input.ownWebhook?.url) {
+    return { error: "This server has no public webhook address to give out." };
+  }
   const controller = new AbortController();
   const signal = combineSignals(input.signal, controller.signal, AbortSignal.timeout(30_000));
   const plaintext = await openVaultValue(input.prisma, input.secretStore, row, signal);
@@ -240,6 +307,50 @@ export async function requestWithBotSecret(input: {
   const { name: headerName, value: headerValue } = credentialHeader(destination, plaintext);
   const redactions = apiKeyRedactionForms(destination, plaintext);
   input.registerRedactions?.(redactions);
+  if (
+    Object.keys(request.headers ?? {}).some(
+      (name) => name.toLowerCase() === headerName.toLowerCase(),
+    )
+  ) {
+    controller.abort();
+    return { error: `The credential sets the ${headerName} header itself.` };
+  }
+  let requestBody = request.body;
+  if (webhook.used) {
+    const key = webhook.key ? await input.ownWebhook?.key(signal) : undefined;
+    if (webhook.key && !key) {
+      controller.abort();
+      return {
+        error:
+          "This bot has no webhook key to give out. It needs an active routine with a webhook trigger first.",
+      };
+    }
+    if (key) {
+      const forms = [key, Buffer.from(key).toString("base64"), encodeURIComponent(key)];
+      redactions.push(...forms);
+      input.registerRedactions?.(forms);
+    }
+    const fill = (text: string) =>
+      text
+        .replaceAll(BOT_WEBHOOK_KEY_PLACEHOLDER, key ?? BOT_WEBHOOK_KEY_PLACEHOLDER)
+        .replaceAll(
+          BOT_WEBHOOK_URL_PLACEHOLDER,
+          input.ownWebhook?.url ?? BOT_WEBHOOK_URL_PLACEHOLDER,
+        );
+    // A body without placeholders is sent byte for byte as written.
+    if (requestBody !== undefined && webhook.inBody) {
+      const filled = fillJsonValues(requestBody, fill);
+      if (filled === null || filled.includes(BOT_WEBHOOK_KEY_PLACEHOLDER)) {
+        controller.abort();
+        return { error: "Webhook placeholders go in the values of a valid JSON body." };
+      }
+      requestBody = filled;
+    }
+    for (const [name, value] of Object.entries(request.headers ?? {}))
+      headers.set(name, fill(value));
+  } else {
+    for (const [name, value] of Object.entries(request.headers ?? {})) headers.set(name, value);
+  }
   // Once the request may have gone out, so one refused before sending isn't a use.
   let recorded = false;
   const recordUse = async () => {
@@ -281,7 +392,7 @@ export async function requestWithBotSecret(input: {
       fetch(url, {
         method: request.method,
         headers,
-        body: request.body,
+        body: requestBody,
         redirect: "manual",
         signal,
       }),
