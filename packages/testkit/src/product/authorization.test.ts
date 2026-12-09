@@ -841,6 +841,7 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["mcp/oauth/complete"],
       ["mcp/oauth/disconnect"],
       ["onboarding/signupSurvey"],
+      ["onboarding/checklist"],
       ["onboarding/firstBot"],
       ["onboarding/start"],
       ["onboarding/promptFocus"],
