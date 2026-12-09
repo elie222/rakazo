@@ -78,6 +78,7 @@ type Update = Record<string, unknown>;
 
 interface AcpAgentRuntimeOptions {
   accessCheck?: PersonalCliAccessCheck;
+  ownerAgent?: (request: AgentRunRequest) => Promise<AcpAgentDescriptor>;
 }
 
 /**
@@ -138,6 +139,7 @@ export function acpAgentRuntime(
         started ||
         context?.signal?.aborted ||
         failure instanceof OwnToolUseError ||
+        request.model.cliProfile !== undefined ||
         !backup ||
         !request.resolveFallbackModel
       ) {
@@ -172,10 +174,15 @@ async function runAcpTurn(
   push: (event: AgentRuntimeEvent) => void,
   options: AcpAgentRuntimeOptions,
 ): Promise<void> {
-  const refusal = options.accessCheck
-    ? await options.accessCheck()
-    : `${descriptor.label} runs only inside the Rakazo API and worker.`;
-  if (refusal) throw new Error(refusal);
+  if (request.model.cliProfile) {
+    if (!options.ownerAgent) throw new Error("Connect your CLI account again.");
+    descriptor = await options.ownerAgent(request);
+  } else {
+    const refusal = options.accessCheck
+      ? await options.accessCheck()
+      : `${descriptor.label} runs only inside the Rakazo API and worker.`;
+    if (refusal) throw new Error(refusal);
+  }
   signal.throwIfAborted();
 
   // A helper call (a summary, a check, a page revision, a meeting answer) is not a chat turn: it
@@ -184,18 +191,24 @@ async function runAcpTurn(
   const oneShot =
     request.tools.length === 0 ||
     (request.usageOperationKind !== "answer" && request.usageOperationKind !== "subagent");
-  const chatKey = sessionKey(descriptor.id, request.botId, request.threadId);
+  // The same bot and thread can run against different personal connections.
+  const accountScope = JSON.stringify([
+    descriptor.id,
+    request.model.connectionId ?? null,
+    request.model.cliProfile?.profileId ?? null,
+  ]);
+  const chatKey = sessionKey(accountScope, request.botId, request.threadId);
   // A routine beside the chat reads only its recent messages, so it neither needs nor grows the
   // chat's session. It keeps one of its own for its run only while it waits for approval.
   const besideChat = request.recentRoutineHistory === true;
   let routineSession: AgentSession | undefined;
   let waitsForApproval = () => false;
   const key = besideChat
-    ? sessionKey(descriptor.id, request.botId, `${request.threadId}:${request.runId}`)
+    ? sessionKey(accountScope, request.botId, `${request.threadId}:${request.runId}`)
     : chatKey;
   const cwd = join(
     agentFolder(),
-    createHash("sha256").update(`${descriptor.id}\0${request.botId}`).digest("hex").slice(0, 24),
+    createHash("sha256").update(`${accountScope}\0${request.botId}`).digest("hex").slice(0, 24),
   );
   await mkdir(cwd, { recursive: true, mode: 0o700 });
   const files = await mkdtemp(join(tmpdir(), "rakazo-agent-cli-turn-"));

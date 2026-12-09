@@ -1,8 +1,11 @@
-import type { AgentRuntime } from "@rakazo/adapter-kit";
+import type { AgentRunRequest, AgentRuntime } from "@rakazo/adapter-kit";
 import type { PrismaClient } from "@rakazo/db";
+import { modelCreditBillingEnabled } from "../model-credits/billing-enabled.js";
 import type { RunRuntimeEnv } from "../runs/assembly/run-runtime.js";
 import { acpAgentRuntime } from "../runtime/acp/acp-runtime.js";
 import { connectableAgentClis } from "./agent-clis.js";
+import { ownerCliHome } from "./owner-cli-profile.js";
+import { ownerCliRun } from "./owner-cli-run.js";
 import { personalCliAccessCheck } from "./personal-access.js";
 import type { PersonalCliHostCheck } from "./personal-cli-connections.js";
 import { isPersonalCliHostEligible, personalCliHostRefusal } from "./personal-cli-connections.js";
@@ -26,9 +29,39 @@ export function cliModelRuntime(
   }
   if (!deps.billingEnabled && typeof deps.prisma.user?.count === "function") {
     for (const descriptor of connectableAgentClis()) {
-      if (descriptor.id === wrappedDeploymentProvider) continue;
+      if (descriptor.id === wrappedDeploymentProvider && !descriptor.forOwnerHome) continue;
+      const ownerAgent = async (request: AgentRunRequest) => {
+        const model = request.model;
+        const root = process.env.RAKAZO_CLI_PROFILE_ROOT;
+        const profile = model.cliProfile;
+        if (
+          !root ||
+          !profile ||
+          !model.connectionId ||
+          !descriptor.forOwnerHome ||
+          (await modelCreditBillingEnabled(deps))
+        ) {
+          throw new Error("Your personal CLI connection is unavailable.");
+        }
+        const credential = await deps.prisma.userModelCredential.findFirst({
+          where: {
+            id: model.connectionId,
+            userId: profile.ownerId,
+            provider: descriptor.id,
+            secretId: profile.secretId,
+            user: { deactivatedAt: null },
+          },
+          select: { id: true },
+        });
+        if (!credential || !(await ownerCliRun(deps.prisma, request, profile.ownerId)))
+          throw new Error("Connect your CLI account again.");
+        const home = await ownerCliHome(root, descriptor.id, profile.ownerId, profile.profileId);
+        return descriptor.forOwnerHome(home);
+      };
       wrapped = acpAgentRuntime(wrapped, descriptor, {
+        ownerAgent,
         accessCheck: async () => {
+          if (descriptor.id === wrappedDeploymentProvider) return accessCheck();
           if (!hostEligible()) {
             return personalCliHostRefusal(descriptor);
           }

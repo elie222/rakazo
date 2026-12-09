@@ -1,7 +1,7 @@
 import { MESSAGING_EMAIL_SUFFIX } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { runAsSystem } from "@rakazo/db";
-import { modelCreditBillingEnabled } from "../runs/turn/run-model.js";
+import { modelCreditBillingEnabled } from "../model-credits/billing-enabled.js";
 
 export type PersonalCliAccessCheck = () => Promise<string | undefined>;
 

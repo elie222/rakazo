@@ -445,17 +445,20 @@ export async function prepareModelReconnectSettings(
   actor: Actor,
   credential: { secretId: string } | null,
 ) {
-  if (!credential) return { settings: {}, expectedSecret: undefined };
+  if (!credential) return { settings: {}, expectedSecret: undefined, oldProfileId: undefined };
   const row = await deps.prisma.secret.findFirst({
     where: { id: credential.secretId, userId: actor.userId, spaceId: null },
     select: { ciphertext: true },
   });
   let settings: ReturnType<typeof keptModelSettings> = {};
+  let oldProfileId: string | undefined;
   if (row) {
     try {
-      settings = keptModelSettings(
-        parseModelSecret(await deps.secrets.load(row.ciphertext, credential.secretId)),
+      const previous = parseModelSecret(
+        await deps.secrets.load(row.ciphertext, credential.secretId),
       );
+      settings = keptModelSettings(previous);
+      if (previous.kind === "cli") oldProfileId = previous.profileId;
     } catch (error) {
       // An outage must not replace settings it could not read; a corrupt copy has none to keep.
       if (error instanceof SecretStoreUnavailableError) throw error;
@@ -463,6 +466,7 @@ export async function prepareModelReconnectSettings(
   }
   return {
     settings,
+    oldProfileId,
     expectedSecret: { id: credential.secretId, ciphertext: row?.ciphertext ?? null },
   };
 }

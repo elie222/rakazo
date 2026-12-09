@@ -19,6 +19,8 @@ import {
   secretValuesToRedact,
   serializeModelSecret,
 } from "../../../models/model-secret.js";
+import { InMemoryRealtimeFanout } from "../../../notifications/realtime.js";
+import { ANTIGRAVITY_CLI_PROVIDER_ID } from "../../../providers/agent-cli/antigravity/provider-id.js";
 import { PiRuntimeCredentialStore } from "./pi-credentials.js";
 import type { PiOAuthBegin, PiOAuthConnected } from "./pi-oauth.js";
 import {
@@ -2480,6 +2482,40 @@ describe("PiOAuthLogins across API processes", () => {
 
   afterEach(() => {
     vi.useRealTimers();
+  });
+
+  it("delivers a CLI login code to its owner on another API process", async () => {
+    const fixture = handoffStore();
+    const realtime = new InMemoryRealtimeFanout();
+    const store = { ...fixture.store!, realtime };
+    const starter = apiProcess(store).logins;
+    const receiver = apiProcess(store).logins;
+    const persist = vi.fn();
+    const saveProfile = vi.fn(async () => "owner-profile");
+    try {
+      const { loginId } = await starter.begin({
+        ...member,
+        provider: ANTIGRAVITY_CLI_PROVIDER_ID,
+        persist,
+        cliLogin: async (authorize) => {
+          expect(await authorize("https://accounts.google.com/test")).toBe("owner-code");
+          return saveProfile;
+        },
+      });
+      await expect(
+        receiver.submit(loginId, { ...member, userId: "other" }, "foreign-code", persist),
+      ).rejects.toThrow();
+      expect(fixture.secrets.put).not.toHaveBeenCalled();
+      await receiver.submit(loginId, member, "owner-code", persist);
+      await vi.waitFor(() => expect(fixture.rows.get(loginId)?.status).toBe("connected"));
+      expect(saveProfile).toHaveBeenCalledTimes(1);
+      expect(persist).not.toHaveBeenCalled();
+      expect(await receiver.finish(loginId, member)).toMatchObject({ value: "owner-profile" });
+    } finally {
+      await starter.abortAll();
+      await receiver.abortAll();
+      await realtime.close();
+    }
   });
 
   it("finishes a sign-in on the API process that receives the code", async () => {

@@ -217,6 +217,7 @@ export function buildModelConnectPlaintext(
     };
     return serializeModelSecret({
       kind: "cli",
+      ...(cliPrevious?.profileId ? { profileId: cliPrevious.profileId } : {}),
       ...(maxTokens !== undefined ? { maxTokens } : {}),
       ...(enabledModelIds !== undefined ? { enabledModelIds } : {}),
       ...cliLimits,
@@ -274,7 +275,7 @@ export function buildModelConnectPlaintext(
       ...limits,
       ...models,
     };
-    return serializeModelSecret({ kind: "cli", ...limit });
+    return serializeModelSecret({ kind: "cli", profileId: previous.profileId, ...limit });
   }
   if (previous?.kind === "oauth") {
     const limit = { ...(maxTokens !== undefined ? { maxTokens } : {}), ...models };

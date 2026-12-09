@@ -1,7 +1,11 @@
+import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
+import { rm } from "node:fs/promises";
 import type { ModelCatalogEntry } from "@rakazo/contracts";
 import { ConnectionSetupError } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
+import { bestEffort } from "@rakazo/logging";
+import { modelCreditBillingEnabled } from "../model-credits/billing-enabled.js";
 import {
   assertModelProviderAllowed,
   modelProviderAllowed,
@@ -12,8 +16,12 @@ import { modelProviderDefinition } from "../models/model-provider-registry.js";
 import type { AcpAgentDescriptor } from "../runtime/acp/acp-agent.js";
 import type { ProbedCliModels } from "../runtime/acp/acp-probe.js";
 import { probeAcpAgent, raceAbort } from "../runtime/acp/acp-probe.js";
-import { agentCli, connectableAgentClis } from "./agent-clis.js";
-import { personalCliAccessCheck } from "./personal-access.js";
+
+export { hasOwnerCliProfiles } from "./agent-clis.js";
+
+import { agentCli, connectableAgentClis, hasOwnerCliProfiles } from "./agent-clis.js";
+import { ownerCliHome } from "./owner-cli-profile.js";
+import { PERSONAL_CLI_BILLING_REFUSAL, personalCliAccessCheck } from "./personal-access.js";
 
 type PersonalCliConnectionInfo = {
   descriptor: AcpAgentDescriptor;
@@ -35,6 +43,56 @@ export function connectablePersonalCli(provider: string): PersonalCliConnectionI
   const connection = modelProviderDefinition(provider)?.cliConnection;
   if (!descriptor || !connection) return undefined;
   return { descriptor, connection };
+}
+
+/** Remove only the retired generation. Reconnecting creates a new profile id. */
+export async function removeOwnerCliProfile(provider: string, ownerId: string, profileId: string) {
+  const root = process.env.RAKAZO_CLI_PROFILE_ROOT;
+  if (!root) return;
+  const home = await ownerCliHome(root, provider, ownerId, profileId);
+  await rm(home, { recursive: true, force: true });
+}
+
+export async function signInOwnerCli(
+  provider: string,
+  ownerId: string,
+  deps: { prisma: PrismaClient; billingEnabled?: boolean },
+  authorize: (url: string) => Promise<string>,
+  signal: AbortSignal,
+) {
+  assertModelProviderAllowed(provider);
+  const info = connectablePersonalCli(provider);
+  const root = process.env.RAKAZO_CLI_PROFILE_ROOT;
+  if (
+    !root ||
+    !info?.descriptor.signInOwner ||
+    !info.descriptor.forOwnerHome ||
+    (await modelCreditBillingEnabled(deps))
+  ) {
+    throw new ConnectionSetupError("Personal CLI sign-in is unavailable.");
+  }
+  const profileId = randomUUID();
+  const home = await ownerCliHome(root, provider, ownerId, profileId);
+  const discard = () =>
+    bestEffort("remove unused personal CLI profile", rm(home, { recursive: true, force: true }));
+  try {
+    await info.descriptor.signInOwner(home, authorize, signal);
+    const models = await probeAcpAgent(info.descriptor.forOwnerHome(home), { signal });
+    signal.throwIfAborted();
+    const cancel = () => {
+      void discard();
+    };
+    signal.addEventListener("abort", cancel, { once: true });
+    return {
+      profileId,
+      ...models,
+      discard,
+      claim: () => signal.removeEventListener("abort", cancel),
+    };
+  } catch (error) {
+    await discard();
+    throw error;
+  }
 }
 
 /**
@@ -66,7 +124,7 @@ export async function personalCliCatalogEntries(deps: {
   if (deps.billingEnabled) return [];
   if (typeof deps.prisma.user?.count !== "function") return [];
   const refusal = await personalCliAccessCheck(deps)();
-  if (refusal) return [];
+  if (refusal && !process.env.RAKAZO_CLI_PROFILE_ROOT) return [];
   const allowlist = modelProviderAllowlist();
   const hostEligible = deps.hostEligible ?? isPersonalCliHostEligible;
   const entries: ModelCatalogEntry[] = [];
@@ -74,21 +132,23 @@ export async function personalCliCatalogEntries(deps: {
     const info = connectablePersonalCli(descriptor.id);
     if (!info) continue;
     if (!modelProviderAllowed(allowlist, descriptor.id)) continue;
-    if (!hostEligible()) continue;
+    const personal = hasOwnerCliProfiles(descriptor.id);
+    if (personal && (await modelCreditBillingEnabled(deps))) continue;
+    if (!personal && (refusal || !hostEligible())) continue;
     entries.push({
       provider: descriptor.id,
       providerName: info.connection.displayName,
       id: descriptor.id,
       label: info.connection.displayName,
       billing: info.connection.billing,
-      auth: "cli",
+      auth: personal ? "oauth" : "cli",
       authHint: info.connection.hint,
       subscription: true,
       placeholder: true,
       images: descriptor.acceptsImages === true,
-      cliSetup: {
-        signInCommand: info.connection.signInCommand,
-      },
+      ...(personal
+        ? { signIn: "auth-url" as const, oauthLabel: info.connection.displayName }
+        : { cliSetup: { signInCommand: info.connection.signInCommand } }),
     });
   }
   return entries;
@@ -113,11 +173,17 @@ export async function assertPersonalCliAvailable(
     billingEnabled?: boolean;
     hostEligible?: PersonalCliHostCheck;
   },
+  use: "host" | "selection" = "host",
 ): Promise<PersonalCliConnectionInfo> {
   assertModelProviderAllowed(provider);
   const info = connectablePersonalCli(provider);
   if (!info) {
     throw new ConnectionSetupError("This provider does not support local CLI connections.");
+  }
+  if (use === "selection" && hasOwnerCliProfiles(provider)) {
+    if (await modelCreditBillingEnabled(deps))
+      throw new ConnectionSetupError(PERSONAL_CLI_BILLING_REFUSAL);
+    return info;
   }
   const refusal = await personalCliAccessCheck(deps)();
   if (refusal) throw new ConnectionSetupError(refusal);

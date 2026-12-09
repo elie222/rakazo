@@ -19,6 +19,7 @@ import {
   isAutoReviewCheckerConfigured,
   resolveAutoReviewChecker,
 } from "../approvals/auto-review.js";
+import { hasOwnerCliProfiles } from "../cli-models/agent-clis.js";
 import {
   approvedModelCreditOffering,
   cheapestModelCreditOffering,
@@ -28,7 +29,7 @@ import type { SavedDeploymentModel } from "./deployment-model.js";
 import { adminDeploymentModel } from "./deployment-model.js";
 import { modelProviderDefinition } from "./model-provider-registry.js";
 import type { ModelChoice, ModelCredential } from "./model-selection.js";
-import { findConnectedModelCredential } from "./model-selection.js";
+import { findConnectedModelCredential, UnavailableModelForAuthError } from "./model-selection.js";
 
 export const ORGANIZATION_MODEL_CONNECTION_PREFIX = "organization:";
 
@@ -258,6 +259,14 @@ export function selectConfiguredModel(input: {
 }) {
   const { override: bot, overrideCredential, main } = input;
   const hasOverride = Boolean(bot?.modelProvider && usableModelId(bot.modelId));
+  if (
+    hasOverride &&
+    bot?.modelProvider &&
+    hasOwnerCliProfiles(bot.modelProvider) &&
+    !overrideCredential
+  ) {
+    throw new UnavailableModelForAuthError("Connect your CLI account before running this bot.");
+  }
   // A model runs on its own connection, or on the deployment's for its funded provider.
   const runnable = (
     provider: string | null | undefined,

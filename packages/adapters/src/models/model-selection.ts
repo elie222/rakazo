@@ -898,10 +898,14 @@ export async function validateBotModelChange(
     const isPersonalCli = connectablePersonalCli(provider) !== undefined;
     if (isPersonalCli) {
       try {
-        await assertPersonalCliAvailable(provider, {
-          prisma: deps.prisma,
-          billingEnabled: Boolean(deps.hostedProvider),
-        });
+        await assertPersonalCliAvailable(
+          provider,
+          {
+            prisma: deps.prisma,
+            billingEnabled: Boolean(deps.hostedProvider),
+          },
+          "selection",
+        );
       } catch (error) {
         if (error instanceof ConnectionSetupError) return { ok: false, error: error.message };
         throw error;

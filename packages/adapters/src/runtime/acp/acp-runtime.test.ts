@@ -218,6 +218,19 @@ describe("acpAgentRuntime", () => {
     expect(requests("session/prompt")).toHaveLength(0);
   });
 
+  it("separates sessions and working folders when a bot switches connections", async () => {
+    const runtime = acpAgentRuntime(fallback, descriptor(), { accessCheck: allowed });
+    const { threadId, model } = request();
+    for (const connectionId of ["first", "second", "first"]) {
+      const turn = await collect(runtime, request({ threadId, model: { ...model, connectionId } }));
+      expect(turn.error).toBeUndefined();
+    }
+    const folders = requests("session/new").map((event) => (event.params as { cwd: string }).cwd);
+    expect(folders).toHaveLength(2);
+    expect(folders[0]).not.toBe(folders[1]);
+    expect(requests("session/resume")).toHaveLength(1);
+  });
+
   it("starts a new session with the chat so far, and continues it with only what is new", async () => {
     const runtime = acpAgentRuntime(fallback, descriptor(), { accessCheck: allowed });
     const threadId = `thread-${randomUUID()}`;

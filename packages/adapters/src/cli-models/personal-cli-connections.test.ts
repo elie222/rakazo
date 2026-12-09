@@ -54,6 +54,29 @@ describe("personalCliCatalogEntries", () => {
     ]);
   });
 
+  it.skipIf(process.platform !== "linux")(
+    "offers browser sign-in on an opted-in shared host while refusing a host-profile probe",
+    async () => {
+      vi.stubEnv("RAKAZO_CLI_PROFILE_ROOT", "/profiles");
+      const deps = { prisma: fakePrisma(2), hostEligible: () => false };
+      const entries = await personalCliCatalogEntries(deps);
+      expect(entries).toEqual([
+        expect.objectContaining({
+          provider: ANTIGRAVITY_CLI_PROVIDER_ID,
+          signIn: "auth-url",
+          auth: "oauth",
+        }),
+      ]);
+      expect(entries[0]?.cliSetup).toBeUndefined();
+      await expect(probePersonalCliModels(ANTIGRAVITY_CLI_PROVIDER_ID, deps)).rejects.toThrow(
+        PERSONAL_CLI_SHARED_REFUSAL,
+      );
+      await expect(
+        personalCliCatalogEntries({ ...deps, prisma: fakePrisma(2, true) }),
+      ).resolves.toEqual([]);
+    },
+  );
+
   it("stays unavailable on hosted Rakazo, multi-user servers, Docker containers, or when excluded by allowlist", async () => {
     expect(
       await personalCliCatalogEntries({

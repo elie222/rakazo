@@ -12,6 +12,15 @@ export function agentCli(provider: string): AcpAgentDescriptor | undefined {
   return agentClis.find((descriptor) => descriptor.id === provider);
 }
 
+/** An operator explicitly mounts private, persistent profiles on every server process. */
+export function hasOwnerCliProfiles(provider: string): boolean {
+  return (
+    process.platform === "linux" &&
+    Boolean(process.env.RAKAZO_CLI_PROFILE_ROOT) &&
+    Boolean(agentCli(provider)?.forOwnerHome)
+  );
+}
+
 /** Agent CLIs that also support ordinary personal connections in Settings → Models. */
 export function connectableAgentClis(): readonly AcpAgentDescriptor[] {
   return agentClis.filter(

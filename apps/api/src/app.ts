@@ -343,8 +343,10 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
       remoteDiskHome: home instanceof RemoteDiskAgentHomeStore ? home : undefined,
     }));
   const memoryProviders = new SpaceMemoryProviderResolver(prisma, secrets);
-  const oauthLogins = new PiOAuthLogins<ModelCredential>(undefined, { prisma, secrets }, (ended) =>
-    recordSignInEnded(analytics, ended),
+  const oauthLogins = new PiOAuthLogins<ModelCredential>(
+    undefined,
+    { prisma, secrets, realtime },
+    (ended) => recordSignInEnded(analytics, ended),
   );
   const artifacts = createArtifactStore(env.dataDir, prisma);
   const memory = new MarkdownMemoryStore(prisma);

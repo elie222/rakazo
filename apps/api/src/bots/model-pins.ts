@@ -246,11 +246,15 @@ export async function assertRoutineModel(
   if (!model.modelProvider || !model.modelId) return;
   assertModelProviderAllowed(model.modelProvider);
   if (connectablePersonalCli(model.modelProvider)) {
-    await assertPersonalCliAvailable(model.modelProvider, {
-      prisma: deps.prisma,
-      billingEnabled: deps.billing?.modelCreditsEnabled,
-      ...deps.personalCli,
-    });
+    await assertPersonalCliAvailable(
+      model.modelProvider,
+      {
+        prisma: deps.prisma,
+        billingEnabled: deps.billing?.modelCreditsEnabled,
+        ...deps.personalCli,
+      },
+      "selection",
+    );
   }
   const message = await validateConnectedModelChoice(
     deps.prisma,

@@ -108,6 +108,7 @@ export type StoredModelSecret =
       StoredModelSettings)
   | ({
       kind: "cli";
+      profileId?: string;
       maxTokens?: number;
       enabledModelIds?: string[];
     } & StoredModelLimits &
@@ -231,10 +232,17 @@ export function parseModelSecret(plaintext: string): StoredModelSecret {
     };
   }
   if (parsed.kind === "cli") {
+    if (
+      parsed.profileId !== undefined &&
+      (typeof parsed.profileId !== "string" || !parsed.profileId)
+    ) {
+      throw new Error(CORRUPT_MODEL_SECRET_MESSAGE);
+    }
     const maxTokens = parsedMaxTokens(parsed.maxTokens);
     const enabledModelIds = parsedModelIds(parsed.enabledModelIds);
     return {
       kind: "cli",
+      ...(parsed.profileId ? { profileId: parsed.profileId } : {}),
       ...(maxTokens !== undefined ? { maxTokens } : {}),
       ...(enabledModelIds ? { enabledModelIds } : {}),
       ...modelLimits(parsed),
@@ -291,6 +299,7 @@ export function serializeModelSecret(secret: StoredModelSecret): string {
   if (secret.kind === "cli") {
     return JSON.stringify({
       kind: "cli",
+      ...(secret.profileId ? { profileId: secret.profileId } : {}),
       ...(secret.maxTokens !== undefined ? { maxTokens: secret.maxTokens } : {}),
       ...(secret.enabledModelIds !== undefined ? { enabledModelIds: secret.enabledModelIds } : {}),
       ...modelLimits(secret as unknown as Record<string, unknown>),

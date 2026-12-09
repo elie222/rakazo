@@ -2,6 +2,7 @@ import { chmodSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync } f
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { ownerCliHome } from "../../../cli-models/owner-cli-profile.js";
 import { hostCredentialSource, resolveDeploymentModel } from "../../../models/deployment-model.js";
 import { antigravityAgent } from "./antigravity-agent.js";
 import { ANTIGRAVITY_CLI_PROVIDER_ID } from "./provider-id.js";
@@ -66,6 +67,32 @@ describe("antigravityAgent", () => {
     });
     expect(readdirSync(profile)).toEqual([]);
   });
+
+  it.skipIf(process.platform !== "linux")(
+    "keeps each member's profile and keyring separate",
+    async () => {
+      const root = useTestHome();
+      const homes = await Promise.all(
+        ["a", "b"].map((owner) => ownerCliHome(root, antigravityAgent.id, owner, "test-profile")),
+      );
+      expect(homes[0]).not.toBe(homes[1]);
+      for (const home of homes) {
+        const agent = antigravityAgent.forOwnerHome!(home);
+        const launch = await agent.launch({
+          files: root,
+          instructions: "",
+          toolServer: "",
+          env: { HOME: root, XDG_RUNTIME_DIR: root, DBUS_SESSION_BUS_ADDRESS: "host-bus" },
+        });
+        expect(launch.env).toMatchObject({
+          HOME: home,
+          XDG_RUNTIME_DIR: join(home, "run"),
+          DBUS_SESSION_BUS_ADDRESS: `unix:path=${join(home, "run", "bus")}`,
+        });
+        expect(launch.args).toContain(join(home, ".gemini"));
+      }
+    },
+  );
 
   it.skipIf(process.platform === "win32")(
     "refuses a profile accessible to other users",
