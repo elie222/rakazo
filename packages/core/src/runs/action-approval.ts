@@ -514,8 +514,11 @@ export function outboundSiteGate(input: {
   site: string;
   trusted: boolean;
   rules: ActionApprovalRule[];
+  toolName: string;
 }): "allow" | "new" {
-  return input.trusted || siteAlwaysAllowed(input.rules, input.site) ? "allow" : "new";
+  return input.trusted || siteAlwaysAllowed(input.rules, input.site, input.toolName)
+    ? "allow"
+    : "new";
 }
 
 /**
@@ -539,12 +542,24 @@ export function standingApprovalSite(
   return typeof request?.url === "string" ? urlSite(request.url) : undefined;
 }
 
-export function siteAlwaysAllowed(rules: ActionApprovalRule[], site: string): boolean {
+/**
+ * The every-site rule covers only fetches: other tools send the run's data to the site, which an
+ * approval for reading pages does not cover.
+ */
+function siteRuleCovers(value: string, site: string, toolName: string | undefined): boolean {
+  return value === ANY_SITE_RULE_VALUE ? toolName === "web_fetch" : value === site;
+}
+
+export function siteAlwaysAllowed(
+  rules: ActionApprovalRule[],
+  site: string,
+  toolName?: string,
+): boolean {
   return rules.some(
     (rule) =>
       rule.effect === "always_allow" &&
       rule.matchKind === "site" &&
-      (rule.matchValue === ANY_SITE_RULE_VALUE || rule.matchValue.toLowerCase() === site),
+      siteRuleCovers(rule.matchValue.toLowerCase(), site, toolName),
   );
 }
 
@@ -590,7 +605,7 @@ function ruleMatches(
   const value = rule.matchValue.toLowerCase();
   switch (rule.matchKind) {
     case "site":
-      return site !== undefined && (value === ANY_SITE_RULE_VALUE || site === value);
+      return site !== undefined && siteRuleCovers(value, site, toolName.toLowerCase());
     case "tool":
       return toolName.toLowerCase() === value;
     case "connector":

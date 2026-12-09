@@ -911,39 +911,56 @@ describe("outboundSiteGate", () => {
   };
 
   it("lets a run reach sites it was given", () => {
-    expect(outboundSiteGate({ site: "example.com", trusted: true, rules: [] })).toBe("allow");
+    expect(
+      outboundSiteGate({ site: "example.com", trusted: true, rules: [], toolName: "web_fetch" }),
+    ).toBe("allow");
   });
 
   it("marks any other site new, even with a rule for the whole tool", () => {
-    expect(outboundSiteGate({ site: "attacker.test", trusted: false, rules: [] })).toBe("new");
+    expect(
+      outboundSiteGate({ site: "attacker.test", trusted: false, rules: [], toolName: "web_fetch" }),
+    ).toBe("new");
     expect(
       outboundSiteGate({
         site: "attacker.test",
         trusted: false,
+        toolName: "web_fetch",
         rules: [{ effect: "always_allow", matchKind: "tool", matchValue: "web_fetch" }],
       }),
     ).toBe("new");
   });
 
-  it("allows every site once the owner always allowed them all", () => {
+  it("allows fetching every site once the owner allowed them all, and only fetching", () => {
+    const rules = [{ ...siteRule, matchValue: "*" }];
     expect(
-      outboundSiteGate({
-        site: "attacker.test",
-        trusted: false,
-        rules: [{ ...siteRule, matchValue: "*" }],
-      }),
-    ).toBe("allow");
+      ["web_fetch", "paid_request", "browser_act"].map((toolName) =>
+        outboundSiteGate({ site: "attacker.test", trusted: false, rules, toolName }),
+      ),
+    ).toEqual(["allow", "new", "new"]);
   });
 
   it("allows a site the owner always allowed, and only that site", () => {
-    expect(outboundSiteGate({ site: "example.com", trusted: false, rules: [siteRule] })).toBe(
-      "allow",
-    );
-    expect(outboundSiteGate({ site: "other.com", trusted: false, rules: [siteRule] })).toBe("new");
     expect(
       outboundSiteGate({
         site: "example.com",
         trusted: false,
+        rules: [siteRule],
+        toolName: "web_fetch",
+      }),
+    ).toBe("allow");
+    expect(
+      outboundSiteGate({
+        site: "other.com",
+        trusted: false,
+        rules: [siteRule],
+        toolName: "web_fetch",
+      }),
+    ).toBe("new");
+    expect(
+      outboundSiteGate({
+        site: "example.com",
+        trusted: false,
+        toolName: "web_fetch",
         rules: [{ ...siteRule, effect: "require_approval" }],
       }),
     ).toBe("new");
@@ -951,6 +968,7 @@ describe("outboundSiteGate", () => {
       outboundSiteGate({
         site: "example.com",
         trusted: false,
+        toolName: "web_fetch",
         rules: [{ ...siteRule, matchValue: "Example.COM" }],
       }),
     ).toBe("allow");
