@@ -5,8 +5,8 @@ import {
   outgoingDraftAnswer,
   outgoingDraftPresentation,
 } from "@rakazo/contracts";
-import { Button, Input, Textarea } from "@rakazo/ui-web";
-import { Mail, MessageSquare } from "lucide-react";
+import { Button, Input, Textarea, toast, writeClipboard } from "@rakazo/ui-web";
+import { ArrowUpRight, Copy, Mail, MessageSquare } from "lucide-react";
 import { useId, useState } from "react";
 import type { ArtifactTarget } from "../../lib/pages/artifact-open";
 import { useSave } from "../../lib/query/query";
@@ -47,17 +47,42 @@ export function OutgoingDraftCard({
   const open = status === "pending";
   const toLabel = t`To`;
   const Icon = isEmail ? Mail : MessageSquare;
+  const gmail = isEmail && draft.source.toLowerCase() === "gmail";
+  async function copyDraft() {
+    if (values.kind !== "email") return;
+    const text = [
+      `${t`To`}: ${values.to}`,
+      `${t`Subject`}: ${values.subject}`,
+      "",
+      values.body,
+    ].join("\n");
+    if (await writeClipboard(text)) toast.success(t`Draft copied`);
+    else toast.error(t`Couldn’t copy the draft`);
+  }
   const inlineField = "rounded-sm border-transparent px-0 py-0 shadow-none dark:bg-transparent";
 
   return (
     <BuiCard
       data-testid="outgoing-draft-card"
-      className="w-full min-w-0 max-w-xl overflow-hidden border border-border"
+      className={`w-full min-w-0 overflow-hidden border border-border ${gmail ? "max-w-lg" : "max-w-xl"}`}
     >
-      <div className="px-5 pt-5 sm:px-6">
-        <div className="flex items-center gap-2 text-body-sm text-muted-foreground">
+      <div className={gmail ? "px-4 pt-4 sm:px-5" : "px-5 pt-5 sm:px-6"}>
+        <div
+          className={`flex items-center gap-2 text-body-sm text-muted-foreground ${gmail ? "font-medium" : ""}`}
+        >
           <Icon aria-hidden="true" className="size-4 shrink-0" />
           {t`${draft.source} draft`}
+          {gmail && open ? (
+            <a
+              href="https://mail.google.com/"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="ms-auto inline-flex shrink-0 items-center gap-1 rounded-sm text-label text-muted-foreground hover:text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-ring"
+            >
+              <Trans>Open in Gmail</Trans>
+              <ArrowUpRight aria-hidden="true" className="size-3" />
+            </a>
+          ) : null}
         </div>
         {open && block.detail ? (
           <p className="mt-3 whitespace-pre-wrap break-words border-s-2 border-warning ps-3 text-body-sm">
@@ -70,7 +95,7 @@ export function OutgoingDraftCard({
               <Input
                 aria-label={t`Subject`}
                 placeholder={t`Subject`}
-                className={`${inlineField} mb-1 text-body-lg font-semibold md:text-body-lg`}
+                className={`${inlineField} mb-1 font-semibold ${gmail ? "text-heading3 md:text-heading3" : "text-body-lg md:text-body-lg"}`}
                 value={values.subject}
                 onChange={(event) => setValues({ ...values, subject: event.target.value })}
               />
@@ -117,7 +142,9 @@ export function OutgoingDraftCard({
           </div>
         </fieldset>
       </div>
-      <div className="flex flex-wrap items-center justify-end gap-2 border-t border-border bg-muted/30 px-5 py-3 sm:px-6">
+      <div
+        className={`flex flex-wrap items-center justify-end gap-2 border-t border-border ${gmail ? "px-4 py-2.5 sm:px-5" : "bg-muted/30 px-5 py-3 sm:px-6"}`}
+      >
         {open ? (
           <>
             <Button
@@ -130,6 +157,18 @@ export function OutgoingDraftCard({
             >
               <Trans>Discard</Trans>
             </Button>
+            {gmail ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={answer.pending}
+                onClick={() => void copyDraft()}
+              >
+                <Copy aria-hidden="true" />
+                <Trans>Copy</Trans>
+              </Button>
+            ) : null}
             <Button
               type="button"
               size="sm"
