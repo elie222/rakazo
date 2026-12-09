@@ -550,9 +550,15 @@ it("offers found models with none chosen until the user picks one", async () => 
     ),
   );
   expect(field("Model id")).toBeNull();
+  expect(container.textContent).toContain("Choose a model");
   const save = () =>
     [...container.querySelectorAll("button")].find((button) => button.textContent === "Save");
   expect(save()?.disabled).toBe(true);
+  await act(async () =>
+    [...container.querySelectorAll("button")]
+      .find((button) => button.textContent === "Model")!
+      .click(),
+  );
   await act(async () =>
     [...container.querySelectorAll("button")]
       .find((button) => button.textContent === "found-3")!

@@ -1,6 +1,6 @@
 import { Plural, Trans, useLingui } from "@lingui/react/macro";
 import { useListSearch } from "@rakazo/chat-ui/hooks";
-import { isUnlistedCompatibleModel, toggleEnabledModelId } from "@rakazo/core";
+import { isUnlistedCompatibleModel, offersFoundModels, toggleEnabledModelId } from "@rakazo/core";
 import {
   Button,
   Checkbox,
@@ -83,10 +83,9 @@ export function CompatibleModelFields({
     selectedIds: [modelId, ...enabledModelIds],
   });
   const hasSearchQuery = query.trim().length > 0;
-  const [typing, setTyping] = useState(false);
-  // Found models are offered with none chosen until the user picks one or types their own.
-  const listed =
-    compatibleRows.length > 0 && !typing && (!modelId || compatibleRows.includes(modelId));
+  // Typing an id belongs to the server it was chosen for.
+  const [typingAt, setTypingAt] = useState<string | null>(null);
+  const listed = offersFoundModels(compatibleRows, modelId, typingAt === baseUrl);
   return (
     <div className="block text-body text-muted-foreground">
       {endpointPreset ? null : (
@@ -118,7 +117,7 @@ export function CompatibleModelFields({
             onValueChange={(value) => {
               cancelOAuthAttempt("replaced");
               selectionRevisionRef.current += 1;
-              setTyping(value === OTHER_MODEL);
+              setTypingAt(value === OTHER_MODEL ? baseUrl : null);
               setModelId(value === OTHER_MODEL ? "" : value);
               setError(null);
             }}
@@ -190,7 +189,7 @@ export function CompatibleModelFields({
             variant="link"
             className="mt-2 h-auto px-0 text-body-sm leading-[1.5] text-muted-foreground underline"
             onClick={() => {
-              setTyping(false);
+              setTypingAt(null);
               setModelId("");
             }}
           >

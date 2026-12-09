@@ -44,7 +44,7 @@ export function FoundModelPicker({
     >
       <PopoverTrigger
         render={<Button variant="outline" className="mt-2 w-full justify-between" />}
-        aria-label={t`Models from server`}
+        aria-label={value ? t`Models from server` : t`Choose a model`}
       >
         <span className={value ? "min-w-0 truncate" : "min-w-0 truncate text-muted-foreground"}>
           {value || t`Choose a model`}

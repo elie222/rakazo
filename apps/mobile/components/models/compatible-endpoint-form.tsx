@@ -1,7 +1,7 @@
 import { useLingui } from "@lingui/react/macro";
 import type { useListSearch } from "@rakazo/chat-ui/hooks";
 import type { ModelApiProtocol, ModelHeaderRow } from "@rakazo/contracts";
-import { isUnlistedCompatibleModel, toggleEnabledModelId } from "@rakazo/core";
+import { isUnlistedCompatibleModel, offersFoundModels, toggleEnabledModelId } from "@rakazo/core";
 import type { Dispatch, ReactNode, SetStateAction } from "react";
 import { useState } from "react";
 import { Pressable, Text, TextInput, View } from "react-native";
@@ -80,12 +80,10 @@ export function CompatibleEndpointForm({
     { key: "anthropic-messages", label: t`Anthropic Messages` },
   ];
   const apiProtocolLabel = protocolChoices.find((choice) => choice.key === apiProtocol)?.label;
-  const [typing, setTyping] = useState(false);
-  // Found models are offered with none chosen until the user picks one or types their own.
-  const listed =
-    compatibleRows.length > 0 && !typing && (!modelId || compatibleRows.includes(modelId));
-  const choosing = listed && !modelId;
-  const pickerOpen = compatibleRows.length > 0 && (showModelPicker || choosing);
+  // Typing an id belongs to the server it was chosen for.
+  const [typingAt, setTypingAt] = useState<string | null>(null);
+  const listed = offersFoundModels(compatibleRows, modelId, typingAt === baseUrl);
+  const pickerOpen = compatibleRows.length > 0 && showModelPicker;
 
   return (
     <>
@@ -106,13 +104,13 @@ export function CompatibleEndpointForm({
         </>
       )}
       {keyField}
-      {compatibleRows.length && !choosing ? (
+      {compatibleRows.length ? (
         <DisclosureRow label={t`Model`} expanded={showModelPicker} onPress={onToggleModelPicker} />
       ) : (
         <Text style={[styles.sectionTitle, { marginTop: 12 }]}>{t`Model`}</Text>
       )}
-      {listed && modelId && !showModelPicker ? (
-        <Text style={styles.secondary}>{modelId}</Text>
+      {listed && !showModelPicker ? (
+        <Text style={styles.secondary}>{modelId || t`Choose a model`}</Text>
       ) : null}
       {pickerOpen && search.showSearch ? (
         <ListSearchInput query={search.query} setQuery={search.setQuery} />
@@ -128,9 +126,9 @@ export function CompatibleEndpointForm({
                 accessibilityState={{ selected: entry === modelId }}
                 disabled={probing}
                 onPress={() => {
-                  setTyping(false);
+                  setTypingAt(null);
                   onSelectModel(entry);
-                  if (showModelPicker) onToggleModelPicker();
+                  onToggleModelPicker();
                 }}
                 style={({ pressed }) => [
                   styles.modelRowChoice,
@@ -156,9 +154,9 @@ export function CompatibleEndpointForm({
             accessibilityState={{ selected: false }}
             disabled={probing}
             onPress={() => {
-              setTyping(true);
+              setTypingAt(baseUrl);
               onSelectModel("");
-              if (showModelPicker) onToggleModelPicker();
+              onToggleModelPicker();
             }}
             style={({ pressed }) => [
               styles.modelRow,
@@ -187,7 +185,7 @@ export function CompatibleEndpointForm({
             <Pressable
               accessibilityRole="button"
               onPress={() => {
-                setTyping(false);
+                setTypingAt(null);
                 onSelectModel("");
               }}
               style={({ pressed }) => [pressed && styles.pressed]}
