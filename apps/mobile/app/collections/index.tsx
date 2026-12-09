@@ -1,6 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
 import type { Collection, CollectionField, CollectionRecord } from "@rakazo/contracts";
-import { useQuery } from "@tanstack/react-query";
 import { useIsFocused, useLocalSearchParams, useRouter } from "expo-router";
 import { useMemo, useState } from "react";
 import {
@@ -67,7 +66,7 @@ export default function CollectionsScreen() {
   const recordsRead = rpcQuery("collections/records/list", {
     collectionId: activeCollection?.id ?? "",
   });
-  const recordsQuery = useQuery({ ...recordsRead, enabled: Boolean(activeCollection) });
+  const recordsQuery = useScreenQuery(recordsRead, { enabled: Boolean(activeCollection) });
 
   const focused = useIsFocused();
   useSpaceChanges(
