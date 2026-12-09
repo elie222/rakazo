@@ -33,6 +33,7 @@ import {
   registerOpenAiCompatibleRuntime,
 } from "./models/pi-openai-compatible-provider.js";
 import {
+  effectiveContextWindow,
   operatorMaxTokens,
   REASONING_MODEL_MAX_TOKENS,
   resolveCompletionMaxTokens,
@@ -205,7 +206,12 @@ export function modelsForRequest(
   return scopedRuntimeModels() ?? catalogModels();
 }
 
-export function modelForCompletion(model: Model<Api>, configuredMaxTokens?: number): Model<Api> {
+export function modelForCompletion(
+  model: Model<Api>,
+  configuredMaxTokens?: number,
+  contextBudgetTokens?: number,
+): Model<Api> {
+  const contextWindow = effectiveContextWindow(model.contextWindow, contextBudgetTokens);
   const maxTokens = resolveCompletionMaxTokens(
     model.maxTokens,
     configuredMaxTokens,
@@ -214,8 +220,8 @@ export function modelForCompletion(model: Model<Api>, configuredMaxTokens?: numb
     undefined,
     operatorMaxTokens(model),
   );
-  if (maxTokens === model.maxTokens) return model;
-  return { ...model, maxTokens };
+  if (maxTokens === model.maxTokens && contextWindow === model.contextWindow) return model;
+  return { ...model, maxTokens, contextWindow };
 }
 
 export interface RuntimeModelTarget {

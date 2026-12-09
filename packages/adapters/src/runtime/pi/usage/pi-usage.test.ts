@@ -989,6 +989,39 @@ describe("Pi usage accounting", () => {
       await once(server, "close");
     }
   });
+  it("ends a provider stream that throws after a deeply nested rejection", async () => {
+    const metadata = `${"[".repeat(12_000)}0${"]".repeat(12_000)}`;
+    const detail = `{"message":"The endpoint is paused.","metadata":{"nested":${metadata}}}`;
+    const streamSimple = (
+      _model: Model<Api>,
+      _context: Context,
+      options?: SimpleStreamOptions,
+    ) => ({
+      [Symbol.asyncIterator]() {
+        return {
+          async next() {
+            await options?.onResponse?.({ status: 409, headers: {} }, model);
+            throw new Error(detail);
+          },
+        };
+      },
+    });
+    const stream = observedPiStream(
+      { streamSimple } as unknown as Models,
+      model,
+      { messages: [] },
+      undefined,
+      () => {},
+      undefined,
+      { operationKind: "answer" },
+      { onProviderError: vi.fn(), onRejectedRequest: vi.fn() },
+    );
+
+    const result = await stream.result();
+    expect(result.stopReason).toBe("error");
+    expect(result.errorMessage).toBe(`409: ${detail}`);
+  });
+
   it("records a rejected request's body as sent, after every rewrite on the way out", async () => {
     const sent: string[] = [];
     const fetcher = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {

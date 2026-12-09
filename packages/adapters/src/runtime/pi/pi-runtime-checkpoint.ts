@@ -1,12 +1,16 @@
 import type { AgentMessage, AgentTool } from "@earendil-works/pi-agent-core";
 import type { Context, Message } from "@earendil-works/pi-ai";
 import type { AgentRunModel } from "@rakazo/adapter-kit";
-import type { ComputerModeCheckpoint, TurnCheckpoint } from "../../runs/turn/turn-checkpoint.js";
+import type {
+  ComputerModeCheckpoint,
+  TurnCheckpoint,
+  TurnModelSelection,
+} from "../../runs/turn/turn-checkpoint.js";
 import {
   serializeTurnCheckpoint,
   unresolvedTurnCheckpointCalls,
 } from "../../runs/turn/turn-checkpoint.js";
-import { computerSelection } from "./tools/pi-runtime-computer-mode.js";
+import { turnModelSelection } from "./tools/pi-runtime-computer-mode.js";
 
 export const ANSWERED_ON_RESUME = new Set(["ask_user", "request_takeover"]);
 
@@ -47,6 +51,7 @@ export function buildTurnCheckpoint(input: {
   pendingToolCallId: string;
   toolCallCount: number;
   computerMode?: ComputerModeCheckpoint;
+  backupModel?: TurnModelSelection;
   mainModelConfig: AgentRunModel;
   provider: string;
   modelId: string;
@@ -86,10 +91,11 @@ export function buildTurnCheckpoint(input: {
       ? {
           computerMode: {
             ...input.computerMode,
-            main: computerSelection(input.mainModelConfig),
+            main: turnModelSelection(input.mainModelConfig),
           },
         }
       : {}),
+    ...(input.backupModel && { backupModel: input.backupModel }),
     provider: input.provider,
     model: input.modelId,
     systemPrompt: input.systemPrompt,
