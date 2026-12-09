@@ -365,7 +365,7 @@ describe("gateToolCall: a connector call that saves its result to a file", () =>
 
   it("is held by write_file's rules only when it saves", async () => {
     expect(await saving({ saveTo: "a.json", rule: "deny" })).toEqual({
-      result: { error: expect.stringContaining("is blocked in this space") },
+      result: { error: expect.stringContaining("again without saveTo") },
     });
     await saving({ saveTo: "a.json", rule: "require_approval" });
     expect(plans).toEqual(["ask"]);

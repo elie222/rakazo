@@ -487,11 +487,13 @@ export async function gateToolCall(
     return {
       result: refusal(
         "approval_denied",
-        approvalResolved.decision === "deny"
-          ? `${name} is blocked in this space${blockingRuleSuffix(approvalResolved)}. Don't try it another way; tell the user it's blocked.`
-          : approvalResolved.source === "stale_connection"
-            ? "The MCP connection changed and needs fresh approval. This space is set to Never ask."
-            : `${name} needs the owner's approval because it could have been asked for by someone else, and this space never asks. Don't retry; tell the user.`,
+        approvalResolved.decision === "deny" && ruledRules === savedFileRules
+          ? `Saving results to files is blocked in this space${blockingRuleSuffix(approvalResolved)}. Call ${name} again without saveTo to get the result directly.`
+          : approvalResolved.decision === "deny"
+            ? `${name} is blocked in this space${blockingRuleSuffix(approvalResolved)}. Don't try it another way; tell the user it's blocked.`
+            : approvalResolved.source === "stale_connection"
+              ? "The MCP connection changed and needs fresh approval. This space is set to Never ask."
+              : `${name} needs the owner's approval because it could have been asked for by someone else, and this space never asks. Don't retry; tell the user.`,
       ),
     };
   }

@@ -5435,6 +5435,30 @@ describe("MCP connector saved results", () => {
     ]);
   });
 
+  it("refuses a path that holds the server's credential before the tool runs", async () => {
+    const sent: unknown[] = [];
+    const server = { ...SAVING_SERVER, args: ["--api-key=fake-key-0123456789"] };
+    const mcp = connector(server, {
+      failNext: false,
+      initializations: 0,
+      tools,
+      toolResult: (_name, args) => {
+        sent.push(args);
+        return { content: [{ type: "text", text: "ok" }] };
+      },
+    });
+    const writes: Array<{ path: string; text: string }> = [];
+    const ctx = context(writer(writes));
+    const { tool } = await run(mcp, {}, ctx);
+    sent.length = 0;
+    const { events } = await run(mcp, { saveTo: "fake-key-0123456789.json" }, ctx, tool);
+    expect(sent).toEqual([]);
+    expect(events).toEqual([
+      { type: "error", message: expect.stringContaining("contains a secret") },
+    ]);
+    expect(JSON.stringify(events)).not.toContain("fake-key-0123456789");
+  });
+
   it("returns the result and says why when the call worked but the file was not saved", async () => {
     const mcp = connector(SAVING_SERVER, { failNext: false, initializations: 0, tools });
     const { events } = await run(

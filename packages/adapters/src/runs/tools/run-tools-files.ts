@@ -35,7 +35,7 @@ import {
   resolveBotWorkspacePath,
   teamBotWorkspaceDirectory,
 } from "../../computers/screens/computer-support.js";
-import { withJsonEscapedSecrets } from "../../integrations/connector-safety.js";
+import { redactJsonText } from "../../integrations/connector-safety.js";
 import { MAX_MCP_SAVED_RESULT_BYTES } from "../../mcp/mcp-saved-result.js";
 import { saveToTooLarge } from "../../mcp/mcp-saved-result.prompt.js";
 import {
@@ -555,7 +555,7 @@ export function connectorFileWriter(ctx: RunContext, call: ToolCall) {
       throw new ComputerFileRefusedError(saveFileMayExist(filePath));
     }
     return async (text: string) => {
-      const written = redactSavedText(text, ctx.secrets);
+      const written = redactJsonText(text, ctx.secrets);
       const content = new TextEncoder().encode(written);
       // Redaction can lengthen the text, so the limit holds for what is written.
       if (content.byteLength > MAX_MCP_SAVED_RESULT_BYTES) {
@@ -585,43 +585,6 @@ export function connectorFileWriter(ctx: RunContext, call: ToolCall) {
       };
     };
   };
-}
-
-type JsonWithRaw = { rawJSON(text: string): unknown };
-
-/**
- * Removes the run's secrets from text saved to a file, escaped JSON forms included. When that
- * would break JSON, because a secret was a bare number, the JSON is redacted value by value,
- * keeping every other number's exact text.
- */
-function redactSavedText(text: string, secrets: string[]): string {
-  const redacted = redactSecrets(text, withJsonEscapedSecrets(secrets));
-  if (redacted === text || isJson(redacted) || !isJson(text)) return redacted;
-  return JSON.stringify(
-    JSON.parse(text, (_key, value: unknown, context?: { source?: string }) => {
-      if (typeof value === "string") return redactSecrets(value, secrets);
-      if (typeof value === "number" && context?.source !== undefined) {
-        return redactSecrets(context.source, secrets) === context.source
-          ? (JSON as unknown as JsonWithRaw).rawJSON(context.source)
-          : "[redacted]";
-      }
-      if (value && typeof value === "object" && !Array.isArray(value)) {
-        return Object.fromEntries(
-          Object.entries(value).map(([key, item]) => [redactSecrets(key, secrets), item]),
-        );
-      }
-      return value;
-    }),
-  );
-}
-
-function isJson(text: string): boolean {
-  try {
-    JSON.parse(text);
-    return true;
-  } catch {
-    return false;
-  }
 }
 
 /**

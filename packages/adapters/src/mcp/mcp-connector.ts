@@ -28,6 +28,7 @@ import {
   resolveMcpOAuthEnv,
   resolveMcpOAuthFileTemplate,
 } from "@rakazo/contracts";
+import { redactSecrets } from "@rakazo/core";
 import type { McpServer, PrismaClient, ThreadEvents } from "@rakazo/db";
 import { personalOrOrganizationItemIn, serverSecretIn, usableMcpServerIn } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
@@ -82,7 +83,12 @@ import {
 import { reportExpiredMcpSignIn } from "./mcp-reconnect-card.js";
 import type { SavedResultWrite } from "./mcp-saved-result.js";
 import { saveMcpResult, takeSaveTo, withSaveToArgument } from "./mcp-saved-result.js";
-import { notSaved, SAVE_TO_TURNED_OFF, SAVE_TO_UNAVAILABLE } from "./mcp-saved-result.prompt.js";
+import {
+  notSaved,
+  SAVE_TO_SECRET_PATH,
+  SAVE_TO_TURNED_OFF,
+  SAVE_TO_UNAVAILABLE,
+} from "./mcp-saved-result.prompt.js";
 import type { McpServerHealthUpdate } from "./mcp-server-health.js";
 import { needsMcpOAuthClient, recordMcpServerHealth } from "./mcp-server-health.js";
 import { withoutDuplicatedStructuredText } from "./mcp-structured-text.js";
@@ -361,6 +367,9 @@ async function closeEntry(entry: { session: McpSession; credentialDir?: string }
 }
 
 /** Runtime MCP connector. Authorization is re-checked against the bot assignment on every call. */
+/** A save refused before its call; the call does not run and the session is kept. */
+class SaveRefused extends Error {}
+
 export class McpConnector implements ConnectorProvider {
   private readonly sessions = new Map<string, SessionEntry>();
   private readonly connecting = new Map<string, PendingSession>();
@@ -791,22 +800,22 @@ export class McpConnector implements ConnectorProvider {
       yield { type: "error", message: refusal };
       return;
     }
-    // Checked before the call too, so the tool never runs for a save that would be refused.
     let write: SavedResultWrite | undefined;
-    if (saving.saveTo && context.writeComputerFile) {
-      try {
-        write = await context.writeComputerFile(saving.saveTo.path, {
-          overwrite: saving.saveTo.overwrite,
-        });
-      } catch (error) {
-        yield { type: "error", message: sanitizeConnectorError(error) };
-        return;
-      }
-    }
     const outcome = await this.invokeMcpTool(
       server,
       context,
-      async (session) => {
+      async (session, secrets) => {
+        // Checked before the call, once the server's credentials are known, so the tool never
+        // runs for a save that would be refused.
+        if (saving.saveTo && context.writeComputerFile) {
+          const { path, overwrite } = saving.saveTo;
+          if (redactSecrets(path, secrets) !== path) throw new SaveRefused(SAVE_TO_SECRET_PATH);
+          try {
+            write = await context.writeComputerFile(path, { overwrite });
+          } catch (error) {
+            throw new SaveRefused(error instanceof Error ? error.message : String(error));
+          }
+        }
         if (call.approvalBinding && server.organizationId) {
           const current = await currentMcpAssignment(this.prisma, server.id, context);
           if (
@@ -873,7 +882,7 @@ export class McpConnector implements ConnectorProvider {
   private async invokeMcpTool(
     server: McpServer,
     context: AdapterContext,
-    invoke: (session: McpSession) => Promise<CallToolResult>,
+    invoke: (session: McpSession, secrets: string[]) => Promise<CallToolResult>,
     approvalBinding?: object,
   ): Promise<McpToolOutcome> {
     const key = this.sessionKey(server, context);
@@ -892,13 +901,15 @@ export class McpConnector implements ConnectorProvider {
         material = entry?.material;
         launchSecrets = entry?.launchSecrets ?? [];
         return {
-          result: await invoke(session),
+          result: await invoke(session, secrets()),
           binding: session,
           secrets: secrets(),
         };
       });
     } catch (error) {
       if (error instanceof McpApprovalConnectionChanged) return { error: error.message };
+      // A refused save leaves the session as it is.
+      if (error instanceof SaveRefused) return { error: sanitizeConnectorError(error, secrets()) };
       // Drop broken connections. Leave a replacement session or an open session with a
       // cancellation or protocol error alone.
       const replaced = used !== undefined && this.sessions.get(key)?.session !== used;

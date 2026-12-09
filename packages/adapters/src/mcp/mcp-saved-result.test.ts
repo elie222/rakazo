@@ -100,6 +100,25 @@ describe("saveMcpResult", () => {
     expect(written.join("")).not.toContain('pa\\"ss');
   });
 
+  it("keeps a credential written with any JSON escape out of the file", async () => {
+    const { ctx, written } = context();
+    const text = '{"token":"\\u0070a\\/ss-0123456789"}';
+    await saveMcpResult({ content: [{ type: "text", text }] }, saveTo, ["pa/ss-0123456789"], ctx);
+    expect(JSON.parse(written[0]!)).toEqual({ token: "[redacted]" });
+  });
+
+  it("saves the server's JSON text over structured content, so large ids stay exact", async () => {
+    const { ctx, written } = context();
+    const text = '{"id":98765432109876543210}';
+    await saveMcpResult(
+      { content: [{ type: "text", text }], structuredContent: JSON.parse(text) },
+      saveTo,
+      [],
+      ctx,
+    );
+    expect(written[0]).toBe(text);
+  });
+
   it("keeps the result's log ids on the receipt", async () => {
     const { ctx } = context();
     const result = await saveMcpResult(

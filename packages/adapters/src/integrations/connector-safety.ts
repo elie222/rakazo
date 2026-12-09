@@ -1,4 +1,4 @@
-import { redactSecrets } from "@rakazo/core";
+import { REDACTED_MARKER, redactSecrets } from "@rakazo/core";
 import { sanitizeSensitiveText } from "../runtime/pi/pi-runtime-errors.js";
 
 const STRING_FIELD = /("([\w.-]+)"\s*:\s*)"(?:[^"\\]|\\.)*"/g;
@@ -42,9 +42,40 @@ export function sanitizeConnectorError(error: unknown, secrets: string[] = []): 
   ).slice(0, 2_000);
 }
 
-/** Each secret and its form inside a JSON string, so a secret that JSON text escaped is found too. */
-export function withJsonEscapedSecrets(secrets: string[]): string[] {
-  return [...new Set(secrets.flatMap((secret) => [secret, JSON.stringify(secret).slice(1, -1)]))];
+type JsonWithRaw = { rawJSON(text: string): unknown };
+
+/**
+ * Removes `secrets` from text that may be JSON. JSON is checked value by value after decoding, so
+ * a secret written with any escape is found; when one is, the JSON is written again with every
+ * other number's exact text kept. Other text is redacted as text.
+ */
+export function redactJsonText(text: string, secrets: string[]): string {
+  const asText = redactSecrets(text, secrets);
+  let found = false;
+  const redact = (value: string) => {
+    const redacted = redactSecrets(value, secrets);
+    if (redacted !== value) found = true;
+    return redacted;
+  };
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text, (_key, value: unknown, context?: { source?: string }) => {
+      if (typeof value === "string") return redact(value);
+      if (typeof value === "number" && context?.source !== undefined) {
+        const source = context.source;
+        return redact(source) === source
+          ? (JSON as unknown as JsonWithRaw).rawJSON(source)
+          : REDACTED_MARKER;
+      }
+      if (value && typeof value === "object" && !Array.isArray(value)) {
+        return Object.fromEntries(Object.entries(value).map(([key, item]) => [redact(key), item]));
+      }
+      return value;
+    });
+  } catch {
+    return asText;
+  }
+  return found ? JSON.stringify(parsed) : asText;
 }
 
 export function redactConnectorPayload(value: unknown, secrets: string[]): unknown {

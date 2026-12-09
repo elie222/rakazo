@@ -1,12 +1,12 @@
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import type { AdapterContext, ConnectorTool } from "@rakazo/adapter-kit";
 import { redactSecrets } from "@rakazo/core";
+import { collectLogIds } from "../integrations/connector-log-ids.js";
 import {
   redactConnectorPayload,
+  redactJsonText,
   sanitizeConnectorError,
-  withJsonEscapedSecrets,
 } from "../integrations/connector-safety.js";
-import { collectLogIds } from "../providers/integration/composio/composio-errors.js";
 import { SELECTED_SCHEMA_MAX_BYTES } from "../tools/lazy-tool-catalog.js";
 import { SAVE_TO_ARGUMENT, SAVE_TO_FIELD } from "./mcp-connector.tool-definition.js";
 import { MAX_MCP_RESPONSE_BYTES } from "./mcp-response-limit.js";
@@ -70,19 +70,19 @@ export function takeSaveTo(
 function savedContent(result: CallToolResult) {
   const parts = Array.isArray(result.content) ? result.content : [];
   const texts = parts.flatMap((part) => (part.type === "text" ? [part.text] : []));
-  if (result.structuredContent !== undefined)
-    return {
-      text: JSON.stringify(result.structuredContent),
-      format: "json" as const,
-      skipped: parts.length - texts.length,
-    };
+  const skipped = parts.length - texts.length;
   const text = texts.join("\n");
-  let format: "json" | "text" = "text";
+  // JSON text is the server's exact output, so it is kept over structured content, which large
+  // integers lose precision in.
+  let json = false;
   try {
     JSON.parse(text);
-    format = "json";
+    json = texts.length > 0;
   } catch {}
-  return { text, format, skipped: parts.length - texts.length };
+  if (json) return { text, format: "json" as const, skipped };
+  if (result.structuredContent !== undefined)
+    return { text: JSON.stringify(result.structuredContent), format: "json" as const, skipped };
+  return { text, format: "text" as const, skipped };
 }
 
 export type SavedResultWrite = Awaited<
@@ -101,12 +101,11 @@ export async function saveMcpResult(
 ): Promise<{ data: unknown } | { error: string }> {
   // The path is echoed in the receipt and the run's activity.
   if (redactSecrets(saveTo.path, secrets) !== saveTo.path) return { error: SAVE_TO_SECRET_PATH };
-  // JSON in a text part is a string here, so a credential it escaped is matched in that form too.
-  const redacted = redactConnectorPayload(
-    result,
-    withJsonEscapedSecrets(secrets),
-  ) as CallToolResult;
-  const { text, format, skipped } = savedContent(redacted);
+  const redacted = redactConnectorPayload(result, secrets) as CallToolResult;
+  const content = savedContent(redacted);
+  // JSON in a text part is one string to the payload redaction, so its decoded values are checked.
+  const text = redactJsonText(content.text, secrets);
+  const { format, skipped } = content;
   if (!text) return { error: SAVE_TO_NOTHING };
   const size = Buffer.byteLength(text, "utf8");
   if (size > MAX_MCP_SAVED_RESULT_BYTES)
