@@ -5,15 +5,23 @@ export function credentialProxyInstruction(proxy: string): string {
   return `Your shell's HTTPS calls go through ${proxy}, which adds the API keys the user keeps there: call APIs and CLIs without a key, and don't ask the user for a key ${proxy} may hold. When a CLI insists on a key, give it a placeholder such as \`x\` (\`GH_TOKEN=x gh api user\`). Make calls with \`curl\`, Node \`fetch\` or Python \`requests\`: \`wget\` and Python's \`urllib\` can fail or hang through ${proxy}. When ${proxy} refuses a call, its answer says why and what the user can do.`;
 }
 
+/** A paused connection comes back by itself, so a new one would only add a second. */
+function pausedNote(proxy: string): string {
+  return `Nobody ended the connection: it works again by itself once the person who connected it regains access in ${proxy}. Tell the user, and don't connect again.`;
+}
+
 /** Why a shell command ran without the proxy. */
 export function credentialProxySkippedNotice(
   proxy: string,
-  reason: "refused" | "unavailable" | "setup",
+  reason: "refused" | "paused" | "unavailable" | "setup",
   credentialName: string,
 ): string {
   const skipped = "so this command ran without it and its calls carried no kept keys.";
   if (reason === "refused") {
     return `${proxy} refused the saved ${credentialName}, ${skipped} Its connection may have ended: call ${CONNECT_CREDENTIAL_PROXY} to connect again.`;
+  }
+  if (reason === "paused") {
+    return `${proxy} paused the saved ${credentialName}, ${skipped} ${pausedNote(proxy)}`;
   }
   if (reason === "setup") return `${proxy} could not be set up on this computer, ${skipped}`;
   return `${proxy} could not be reached, ${skipped}`;
@@ -32,6 +40,10 @@ export function credentialProxyConnected(proxy: string, expiresAt: Date | null):
 
 export function credentialProxyAlreadySaved(proxy: string, credentialName: string): string {
   return `${credentialName} is saved and ${proxy} takes it, so this bot is connected. To connect anew, the user disconnects it in ${proxy} first.`;
+}
+
+export function credentialProxyPaused(proxy: string, credentialName: string): string {
+  return `${credentialName} is saved, and ${proxy} paused it. ${pausedNote(proxy)}`;
 }
 
 export function credentialProxySignUpEnded(proxy: string, reason: "denied" | "expired"): string {

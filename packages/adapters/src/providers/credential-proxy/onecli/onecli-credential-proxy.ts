@@ -4,7 +4,11 @@ import type {
   CredentialProxySession,
   CredentialProxySignUp,
 } from "@rakazo/adapter-kit";
-import { CredentialProxyRefused, CredentialProxySignUpEnded } from "@rakazo/adapter-kit";
+import {
+  CredentialProxyPaused,
+  CredentialProxyRefused,
+  CredentialProxySignUpEnded,
+} from "@rakazo/adapter-kit";
 
 /** OneCLI caps an agent session's name at this many UTF-16 code units. */
 const SESSION_NAME_MAX_LENGTH = 64;
@@ -46,10 +50,13 @@ export class OneCliCredentialProxy implements CredentialProxyProvider {
         env: session.env,
         // SSL_CERT_FILE is the bundle the setup writes, so a computer that has it skips the setup.
         setupCommand: `test -s "$SSL_CERT_FILE" || { ${session.setupCommand}; }`,
+        expiresAt: session.expiresAt === null ? null : new Date(session.expiresAt),
       };
     } catch (error) {
-      // The session ended, ran out or is paused.
       if (error instanceof OneCLIApiError && error.statusCode === 401) {
+        // Its starter cannot use the vault now: the same token works again once they can.
+        if (error.code === "session_paused") throw new CredentialProxyPaused({ cause: error });
+        // The session ended or ran out.
         throw new CredentialProxyRefused({ cause: error });
       }
       throw error;

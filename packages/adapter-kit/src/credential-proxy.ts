@@ -9,6 +9,8 @@ export interface CredentialProxySession {
    * certificates in place, and returns at once when they already are.
    */
   setupCommand: string;
+  /** When the provider stops taking the credential (null: only when someone ends it). */
+  expiresAt: Date | null;
 }
 
 /** A sign-up the person approves on the provider's own page. It ends with a new credential. */
@@ -35,7 +37,10 @@ export interface CredentialProxyProvider {
   readonly displayName: string;
   /** The vault item holding a bot's credential, exported as its command variable. */
   readonly credentialName: string;
-  /** Throws `CredentialProxyRefused` when the provider no longer accepts this credential. */
+  /**
+   * Throws `CredentialProxyRefused` when the provider no longer accepts this credential, and
+   * `CredentialProxyPaused` when it holds it for now and takes it again by itself later.
+   */
   session(credential: string, context: AdapterContext): Promise<CredentialProxySession>;
   /** Starts a sign-up for a new credential, named for the bot that will use it. */
   signUp(request: { name: string }, context: AdapterContext): Promise<CredentialProxySignUp>;
@@ -46,6 +51,17 @@ export class CredentialProxyRefused extends Error {
   constructor(options?: ErrorOptions) {
     super("The credential proxy refused this credential", options);
     this.name = "CredentialProxyRefused";
+  }
+}
+
+/**
+ * The provider holds the credential for now, such as while the person who connected it cannot
+ * use its keys, and takes it again by itself once they can. Connecting again does not help.
+ */
+export class CredentialProxyPaused extends Error {
+  constructor(options?: ErrorOptions) {
+    super("The credential proxy paused this credential", options);
+    this.name = "CredentialProxyPaused";
   }
 }
 

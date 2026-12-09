@@ -1,5 +1,9 @@
 import type { AdapterContext } from "@rakazo/adapter-kit";
-import { CredentialProxyRefused, CredentialProxySignUpEnded } from "@rakazo/adapter-kit";
+import {
+  CredentialProxyPaused,
+  CredentialProxyRefused,
+  CredentialProxySignUpEnded,
+} from "@rakazo/adapter-kit";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createCredentialProxyProvider } from "../../../credential-proxy/credential-proxy-factory.js";
 
@@ -58,17 +62,17 @@ describe("credential proxy settings", () => {
 });
 
 describe("OneCLI sessions", () => {
-  it("builds the proxy environment from the agent session's gateway, and a setup that skips once done", async () => {
-    const requests = serve({
-      "GET /v2/agent-sessions/me": () =>
-        Response.json({
-          id: "session_1",
-          name: "Researcher",
-          vault: { id: "vault_1", name: "Work" },
-          gateway: { scheme: "https", address: "gateway.example.test:443" },
-          expiresAt: null,
-        }),
+  const live = (expiresAt: string | null) => () =>
+    Response.json({
+      id: "session_1",
+      name: "Researcher",
+      vault: { id: "vault_1", name: "Work" },
+      gateway: { scheme: "https", address: "gateway.example.test:443" },
+      expiresAt,
     });
+
+  it("builds the proxy environment from the agent session's gateway, and a setup that skips once done", async () => {
+    const requests = serve({ "GET /v2/agent-sessions/me": live(null) });
     const session = await provider().session(TOKEN, context);
     expect(session.env).toMatchObject({
       HTTPS_PROXY: `https://x:${TOKEN}@gateway.example.test:443`,
@@ -77,8 +81,15 @@ describe("OneCLI sessions", () => {
     });
     expect(session.env.NO_PROXY?.split(",")).toContain("onecli.example.test");
     expect(session.setupCommand).toMatch(/^test -s "\$SSL_CERT_FILE" \|\| \{ .+; \}$/);
+    expect(session.expiresAt).toBeNull();
     expect(requests).toHaveLength(1);
     expect(new Headers(requests[0]?.init?.headers).get("authorization")).toBe(`Bearer ${TOKEN}`);
+  });
+
+  it("answers when a session with an end stops", async () => {
+    const ends = new Date(Date.now() + 60 * 60_000).toISOString();
+    serve({ "GET /v2/agent-sessions/me": live(ends) });
+    expect((await provider().session(TOKEN, context)).expiresAt).toEqual(new Date(ends));
   });
 
   it("refuses a managing key without sending it, and a session that is over", async () => {
@@ -88,6 +99,11 @@ describe("OneCLI sessions", () => {
     );
     expect(requests).toEqual([]);
     await expect(provider().session(TOKEN, context)).rejects.toBeInstanceOf(CredentialProxyRefused);
+  });
+
+  it("tells a paused session, which works again by itself, from one that is over", async () => {
+    serve({ "GET /v2/agent-sessions/me": () => apiError(401, "session_paused") });
+    await expect(provider().session(TOKEN, context)).rejects.toBeInstanceOf(CredentialProxyPaused);
   });
 });
 

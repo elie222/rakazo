@@ -53,8 +53,11 @@ computer first runs OneCLI's setup, which writes OneCLI's certificate and the sy
 sees, like any command variable.
 
 If OneCLI refuses the credential (its session ended, for one), cannot be reached, or its setup
-fails, the command runs without it and the bot is told why. The bot is told its calls go through
-OneCLI when a run starts with the credential saved.
+fails, the command runs without it and the bot is told why. Before a command, Rakazo reads the
+session again once its last read is a minute old or its end has passed, so a session ended during
+a run is noticed within a minute. A paused session (the person who started it can no longer use
+its vault) works again by itself once they can, so the bot is told not to connect again. The bot
+is told its calls go through OneCLI when a run starts with the credential saved.
 
 OneCLI Cloud's gateway is an HTTPS proxy, which `wget` and Python's `urllib` cannot use: their
 calls fail or hang. `curl`, Node `fetch` and Python `requests` work, and the bot is told to use

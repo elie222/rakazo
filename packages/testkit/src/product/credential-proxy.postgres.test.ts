@@ -18,9 +18,13 @@ const FIRST = "oc_agent_fakefirstcredential";
 const RECONNECTED = "oc_agent_fakereconnectedcredential";
 const GATEWAY = "gateway.onecli.test:443";
 const calls: string[] = [];
-/** Each approval answers the next token; a token in `ended` is refused as a session that is over. */
+/**
+ * Each approval answers the next token. A token in `ended` is refused as a session that is over,
+ * and one in `paused` as a session that works again by itself.
+ */
 const tokens = [CREDENTIAL, FIRST, RECONNECTED];
 const ended = new Set<string>();
+const paused = new Set<string>();
 
 /** The OneCLI API calls the adapter makes, answered as approved requests and their sessions. */
 const fakeOneCli = createServer((request, response) => {
@@ -54,6 +58,9 @@ const fakeOneCli = createServer((request, response) => {
     const token = request.headers.authorization?.replace(/^Bearer /, "") ?? "";
     if (ended.has(token)) {
       return send(401, { error: { code: "session_over", message: "This session is over." } });
+    }
+    if (paused.has(token)) {
+      return send(401, { error: { code: "session_paused", message: "This session is paused." } });
     }
     return send(200, session);
   }
@@ -162,7 +169,8 @@ describe.skipIf(!hasDb)("connecting a bot to a credential proxy", () => {
         });
       }
       expect(calls.filter((call) => call === "POST /v2/agent-session-requests")).toHaveLength(1);
-      expect(calls.filter((call) => call === "GET /v2/agent-sessions/me")).toHaveLength(1);
+      // One fresh read when connecting finds it saved, and one the two commands share.
+      expect(calls.filter((call) => call === "GET /v2/agent-sessions/me")).toHaveLength(2);
 
       // The session ends: a command runs without the proxy and says why.
       ended.add(CREDENTIAL);
@@ -194,6 +202,19 @@ describe.skipIf(!hasDb)("connecting a bot to a credential proxy", () => {
       });
       expect(replaced.id).toBe(saved.id);
       expect(await store.load(replaced.ciphertext, replaced.id)).toBe(RECONNECTED);
+
+      // A paused session works again by itself, so connecting keeps it and starts no new one.
+      paused.add(RECONNECTED);
+      const requested = calls.filter((call) => call === "POST /v2/agent-session-requests").length;
+      script = [connect, { text: "OneCLI paused the connection." }];
+      const pausedRun = await finishRun(other.me, other.bot.id, other.thread.id);
+      const pausedEffects = await db.externalEffect.findMany({ where: { runId: pausedRun } });
+      expect(JSON.stringify(pausedEffects)).toContain("OneCLI paused it");
+      expect(calls.filter((call) => call === "POST /v2/agent-session-requests")).toHaveLength(
+        requested,
+      );
+      const kept = await db.vaultCredential.findFirstOrThrow({ where: { id: saved.id } });
+      expect(await store.load(kept.ciphertext, kept.id)).toBe(RECONNECTED);
     } finally {
       runtime.mockRestore();
       execute.mockRestore();

@@ -4,18 +4,20 @@ import type {
   CredentialProxyProvider,
   ProcessEvent,
 } from "@rakazo/adapter-kit";
-import { CredentialProxyRefused } from "@rakazo/adapter-kit";
-import { describe, expect, it, vi } from "vitest";
+import { CredentialProxyPaused, CredentialProxyRefused } from "@rakazo/adapter-kit";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { RunContext } from "../runs/assembly/run-context.js";
 import { credentialProxyEnvironment } from "./credential-proxy-shell.js";
 
 const CREDENTIAL = "fake-agent-credential";
 const PROXY_ENV = { HTTPS_PROXY: "https://x:fake@gateway.example.test:443" };
 
-function setup(answers: { session?: () => Promise<void>; setupExit?: number } = {}) {
+function setup(
+  answers: { session?: () => Promise<void>; setupExit?: number; expiresAt?: Date } = {},
+) {
   const session = vi.fn(async () => {
     await answers.session?.();
-    return { env: PROXY_ENV, setupCommand: "fake-setup" };
+    return { env: PROXY_ENV, setupCommand: "fake-setup", expiresAt: answers.expiresAt ?? null };
   });
   const proxy: CredentialProxyProvider = {
     id: "fake",
@@ -44,6 +46,10 @@ function setup(answers: { session?: () => Promise<void>; setupExit?: number } = 
 
 const computer = (id: string) => ({ id }) as ComputerRef;
 const withCredential = { OTHER: "kept", FAKE_PROXY_CREDENTIAL: CREDENTIAL };
+
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 describe("shell commands through the credential proxy", () => {
   it("adds the proxy's environment, opening one session and setting each computer up once", async () => {
@@ -88,6 +94,53 @@ describe("shell commands through the credential proxy", () => {
     failure = undefined;
     expect(await run()).toEqual({ env: { ...withCredential, ...PROXY_ENV } });
     expect(session).toHaveBeenCalledTimes(3);
+  });
+
+  it("reads the session again a minute later, so a session ended meanwhile is noticed", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    let over = false;
+    const { ctx, session, setups } = setup({
+      session: async () => {
+        if (over) throw new CredentialProxyRefused();
+      },
+    });
+    const run = () => credentialProxyEnvironment(ctx, computer("a"), withCredential);
+    expect((await run()).env).toEqual({ ...withCredential, ...PROXY_ENV });
+    over = true;
+    vi.advanceTimersByTime(59_000);
+    expect((await run()).env).toEqual({ ...withCredential, ...PROXY_ENV });
+    vi.advanceTimersByTime(1_000);
+    expect(await run()).toEqual({
+      env: withCredential,
+      notice: expect.stringContaining("Its connection may have ended"),
+    });
+    expect(session).toHaveBeenCalledTimes(2);
+    expect(setups).toHaveLength(1);
+  });
+
+  it("reads the session again at its end", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const { ctx, session } = setup({ expiresAt: new Date(Date.now() + 10_000) });
+    const run = () => credentialProxyEnvironment(ctx, computer("a"), withCredential);
+    await run();
+    vi.advanceTimersByTime(9_000);
+    await run();
+    expect(session).toHaveBeenCalledOnce();
+    vi.advanceTimersByTime(1_000);
+    await run();
+    expect(session).toHaveBeenCalledTimes(2);
+  });
+
+  it("says a paused connection works again by itself, without connecting again", async () => {
+    const { ctx } = setup({
+      session: async () => {
+        throw new CredentialProxyPaused();
+      },
+    });
+    const { env, notice } = await credentialProxyEnvironment(ctx, computer("a"), withCredential);
+    expect(env).toEqual(withCredential);
+    expect(notice).toContain("Fake Proxy paused the saved fake-proxy-credential");
+    expect(notice).toContain("don't connect again");
   });
 
   it("says so when the computer could not be set up, without trying again in the attempt", async () => {

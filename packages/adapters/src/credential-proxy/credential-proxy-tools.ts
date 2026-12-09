@@ -1,5 +1,9 @@
 import type { CredentialProxyProvider } from "@rakazo/adapter-kit";
-import { CredentialProxyRefused, CredentialProxySignUpEnded } from "@rakazo/adapter-kit";
+import {
+  CredentialProxyPaused,
+  CredentialProxyRefused,
+  CredentialProxySignUpEnded,
+} from "@rakazo/adapter-kit";
 import { commandVariableName } from "@rakazo/contracts";
 import type { RunContext } from "../runs/assembly/run-context.js";
 import { addRunSecrets, isRunTainted } from "../runs/assembly/run-context.js";
@@ -21,11 +25,12 @@ import {
   CREDENTIAL_PROXY_WAIT_STOPPED,
   credentialProxyAlreadySaved,
   credentialProxyConnected,
+  credentialProxyPaused,
   credentialProxySignUpEnded,
   credentialProxySignUpStarted,
 } from "./credential-proxy.prompt.js";
 import { CONNECT_CREDENTIAL_PROXY } from "./credential-proxy.tool-definition.js";
-import { credentialProxyRunState, credentialProxySession } from "./credential-proxy-shell.js";
+import { credentialProxyRunState } from "./credential-proxy-shell.js";
 
 /** Waiting ends with the run, or when this process starts stopping so it can hand the run on. */
 function waitSignal(ctx: RunContext) {
@@ -47,22 +52,31 @@ export async function credentialProxySignUpHeld(ctx: RunContext, toolName: strin
   );
 }
 
-/** Whether the proxy still takes the credential saved for this bot. Not reaching it throws. */
-async function savedCredentialWorks(ctx: RunContext, proxy: CredentialProxyProvider) {
+/**
+ * What the proxy makes of the credential saved for this bot. Not reaching the proxy, or not
+ * reading the vault, throws, so a credential that may still work is never replaced.
+ */
+async function savedCredentialState(
+  ctx: RunContext,
+  proxy: CredentialProxyProvider,
+): Promise<"works" | "paused" | "refused"> {
   const { env } = await shellCommandEnvironment({
     prisma: ctx.deps.prisma,
     secretStore: ctx.deps.secretStore,
     scope: ctx.run,
     registerRedactions: (values) => addRunSecrets(ctx, values),
-    keyOutage: "unset",
+    keyOutage: "throw",
   });
   const credential = env[commandVariableName(proxy.credentialName)];
-  if (!credential) return false;
+  // Not exported, such as when another item takes its variable: nothing uses it as it is.
+  if (!credential) return "refused";
   try {
-    await credentialProxySession(ctx, proxy, credential);
-    return true;
+    // Read afresh, not from the commands' shared read, so a session ended a moment ago counts.
+    await proxy.session(credential, ctx.context);
+    return "works";
   } catch (error) {
-    if (error instanceof CredentialProxyRefused) return false;
+    if (error instanceof CredentialProxyRefused) return "refused";
+    if (error instanceof CredentialProxyPaused) return "paused";
     throw error;
   }
 }
@@ -72,8 +86,8 @@ async function savedCredentialWorks(ctx: RunContext, proxy: CredentialProxyProvi
  * answers its link and code; the next waits while the person approves, then saves the new
  * credential in the vault this Space uses, as the command variable the proxy reads. A saved one
  * the proxy refuses, such as after its connection ended, is replaced where it is, so the bots it
- * is limited to stay the same. The sign-up lives in this attempt only: a run that ends first
- * leaves the person to ask again.
+ * is limited to stay the same; a paused one is kept, since it works again by itself. The sign-up
+ * lives in this attempt only: a run that ends first leaves the person to ask again.
  */
 export const credentialProxyTools: ToolHandlers = {
   async [CONNECT_CREDENTIAL_PROXY](ctx, call) {
@@ -88,13 +102,19 @@ export const credentialProxyTools: ToolHandlers = {
     if (!signUp) {
       const saved = await findBotSecret(deps.prisma, run, proxy.credentialName);
       if (saved && "hidden" in saved) return call.finish({ error: HIDDEN_ITEM });
-      if (saved && (await savedCredentialWorks(ctx, proxy))) {
+      const savedState = saved ? await savedCredentialState(ctx, proxy) : undefined;
+      if (savedState === "works") {
         return call.finish({
           error: credentialProxyAlreadySaved(proxy.displayName, proxy.credentialName),
         });
       }
+      if (savedState === "paused") {
+        return call.finish({
+          error: credentialProxyPaused(proxy.displayName, proxy.credentialName),
+        });
+      }
       state.signUp = await proxy.signUp({ name: ctx.bot.name }, ctx.context);
-      state.replaces = saved !== null;
+      state.replaces = savedState === "refused";
       return call.finish({
         verificationUrl: state.signUp.verificationUrl,
         userCode: state.signUp.userCode,

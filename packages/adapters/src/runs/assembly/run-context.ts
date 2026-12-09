@@ -275,8 +275,8 @@ export interface RunState {
   vaultUses: Set<string>;
   /** What this attempt opened with the credential proxy, made on first use. */
   credentialProxy?: {
-    /** By credential. A failed one is dropped, so the next command tries again. */
-    sessions: Map<string, Promise<CredentialProxySession>>;
+    /** The last read of each credential's session, and until when it serves commands. */
+    sessions: Map<string, { read: Promise<CredentialProxySession>; until: number }>;
     /** The setup of each computer this attempt used, by its reference id and credential. */
     setUp: Map<string, Promise<void>>;
     /** A sign-up the bot started and has not finished waiting on. */

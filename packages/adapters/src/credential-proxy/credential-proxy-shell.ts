@@ -3,7 +3,7 @@ import type {
   CredentialProxyProvider,
   CredentialProxySession,
 } from "@rakazo/adapter-kit";
-import { CredentialProxyRefused } from "@rakazo/adapter-kit";
+import { CredentialProxyPaused, CredentialProxyRefused } from "@rakazo/adapter-kit";
 import { commandVariableName } from "@rakazo/contracts";
 import { getLogger } from "@rakazo/logging";
 import type { RunContext } from "../runs/assembly/run-context.js";
@@ -12,31 +12,43 @@ import { credentialProxySkippedNotice } from "./credential-proxy.prompt.js";
 
 /** Enough for the setup's two small downloads on a slow network. */
 const SETUP_TIMEOUT_MS = 60_000;
+/**
+ * How long one read of a session serves the commands after it. A session someone ends is then
+ * noticed within this time, and one that runs out at its end.
+ */
+const SESSION_RECHECK_MS = 60_000;
 
 export function credentialProxyRunState(ctx: RunContext) {
   ctx.state.credentialProxy ??= { sessions: new Map(), setUp: new Map() };
   return ctx.state.credentialProxy;
 }
 
-/** One promise per key, kept while it has not failed, so a failure is tried again next time. */
-function remember<T>(cache: Map<string, Promise<T>>, key: string, start: () => Promise<T>) {
-  const cached = cache.get(key);
-  if (cached) return cached;
-  const started = start();
-  cache.set(key, started);
-  started.catch(() => cache.delete(key));
-  return started;
-}
-
-/** The proxy's session for a credential, opened once per attempt and shared by its commands. */
-export function credentialProxySession(
+/**
+ * The proxy's session for a credential, read again a minute after the last read or at its end.
+ * Commands meanwhile share it, and a failed read is tried again by the next command.
+ */
+function credentialProxySession(
   ctx: RunContext,
   proxy: CredentialProxyProvider,
   credential: string,
-) {
-  return remember(credentialProxyRunState(ctx).sessions, credential, () =>
-    proxy.session(credential, ctx.context),
+): Promise<CredentialProxySession> {
+  const { sessions } = credentialProxyRunState(ctx);
+  const cached = sessions.get(credential);
+  if (cached && Date.now() < cached.until) return cached.read;
+  const read = {
+    read: proxy.session(credential, ctx.context),
+    until: Date.now() + SESSION_RECHECK_MS,
+  };
+  sessions.set(credential, read);
+  read.read.then(
+    (session) => {
+      if (session.expiresAt) read.until = Math.min(read.until, session.expiresAt.getTime());
+    },
+    () => {
+      if (sessions.get(credential) === read) sessions.delete(credential);
+    },
   );
+  return read.read;
 }
 
 /** A client's verbose output can print the Basic proxy authorization its proxy URL's login makes. */
@@ -65,9 +77,9 @@ async function setUp(ctx: RunContext, computer: ComputerRef, session: Credential
 /**
  * The environment of one shell command on a Linux computer, sent through the credential proxy
  * when the vault gives this bot a credential for it. The credential is a command variable, so its
- * value is already in `env` and in the run's redactions. An attempt opens one session per
- * credential and sets each computer up once. When the proxy can't be used, the command keeps its
- * own environment and the notice tells the bot why.
+ * value is already in `env` and in the run's redactions. An attempt reads each credential's session
+ * at most once a minute and sets each computer up once. When the proxy can't be used, the command
+ * keeps its own environment and the notice tells the bot why.
  */
 export async function credentialProxyEnvironment(
   ctx: RunContext,
@@ -93,7 +105,9 @@ export async function credentialProxyEnvironment(
   try {
     session = await credentialProxySession(ctx, proxy, credential);
   } catch (error) {
-    return skipped(error instanceof CredentialProxyRefused ? "refused" : "unavailable", error);
+    if (error instanceof CredentialProxyRefused) return skipped("refused", error);
+    if (error instanceof CredentialProxyPaused) return skipped("paused", error);
+    return skipped("unavailable", error);
   }
   addRunSecrets(ctx, proxyAuthorizationForms(session.env));
   // A failed setup is not retried in this attempt, since it can take a minute before every command.
