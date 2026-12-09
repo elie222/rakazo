@@ -27,6 +27,7 @@ import {
   routineDraftDirty,
   routineDraftEventTriggered,
   routineNeedsOneShotArm,
+  withoutMessageTrigger,
 } from "../../lib/routines/routine-draft";
 import { PanelHeader } from "../shell/panel-header";
 import { RoutineRunHistory } from "./RoutineRunHistory";
@@ -339,7 +340,7 @@ export function RoutineEditor({
             {draft.messageProvider ? (
               <MessageTriggerCard
                 provider={draft.messageProvider}
-                onRemove={() => onChange({ ...draft, messageProvider: null })}
+                onRemove={() => onChange(withoutMessageTrigger(draft))}
               >
                 {condition("chat")}
               </MessageTriggerCard>

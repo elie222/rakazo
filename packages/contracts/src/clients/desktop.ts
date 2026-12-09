@@ -153,6 +153,8 @@ export interface RakazoDesktop {
     state: () => Promise<RakazoDesktopDevice | null>;
     /** Turning it on asks with a native prompt the page cannot answer. */
     setAllowed: (allowed: boolean) => Promise<RakazoDesktopDevice | null>;
+    /** The native app confirms approved sites before granting the bot a browser route. */
+    setBrowserEgress?: (botId: string, hosts: string[]) => Promise<string | null>;
   };
   /** Absent on older desktop releases, whose menus carry no app commands. */
   menu?: {

@@ -157,6 +157,7 @@ export function useBrowserNotifications(
       (frame) => {
         if (frame.type === "roster") {
           rosterRef.current?.changed();
+          void spaceChanged("browserRouting");
           void organizationUnreadMayHaveChanged();
         } else if (frame.type === "organizations") {
           void organizationsChanged();

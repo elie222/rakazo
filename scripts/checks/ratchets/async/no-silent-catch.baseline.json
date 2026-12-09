@@ -15,7 +15,7 @@
   "apps/api/src/telemetry/monitoring.ts": 1,
   "apps/api/src/threads/thread-image-admission.ts": 1,
   "apps/api/src/threads/thread-stop.ts": 1,
-  "apps/desktop/src/main/devices/user-device.ts": 6,
+  "apps/desktop/src/main/devices/user-device.ts": 5,
   "apps/desktop/src/main/i18n.ts": 1,
   "apps/desktop/src/main/main.ts": 1,
   "apps/desktop/src/main/setup/setup-config.ts": 1,
