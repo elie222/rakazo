@@ -263,17 +263,21 @@ describe("remote computer access", () => {
     );
     const { access, requests } = setup({ confirmBrowserEgress: async () => true });
     await access.select(origin);
-    const writing = deferred();
+    const writing = deferred<string>();
     const finishWrite = deferred();
-    vi.mocked(setupStore.writePrivateFile).mockImplementationOnce(async () => {
-      writing.resolve();
+    const { writePrivateFile } =
+      await vi.importActual<typeof setupStore>("../setup/setup-store.js");
+    vi.mocked(setupStore.writePrivateFile).mockImplementationOnce(async (file, content) => {
+      await writePrivateFile(file, content);
+      writing.resolve(file);
       await finishWrite.promise;
     });
     const save = access.setBrowserEgress(origin, "bot-example", ["www.example.com"]);
-    await writing.promise;
+    const proofFile = await writing.promise;
     access.close();
     finishWrite.resolve();
     await expect(save).rejects.toThrow("Browser routing changed. Try again.");
+    await expect(stat(proofFile)).rejects.toMatchObject({ code: "ENOENT" });
     expect(
       requests.some(
         ({ url, init }) => url.includes("/browser-egress/bots/") && init.method === "POST",
@@ -362,13 +366,15 @@ describe("remote computer access", () => {
     );
     let status = 204;
     let proof: BrowserEgressConsentProof | undefined;
+    let rejectedProof: BrowserEgressConsentProof | undefined;
     const { access, clients } = setup({
       confirmBrowserEgress: async () => true,
       fetch: async (url, init) => {
         if (!url.includes("/browser-egress/bots/")) return new Response(null, { status: 204 });
         if (init.method === "POST") {
-          if (status === 204)
-            proof = BrowserEgressConsentProof.parse(JSON.parse(String(init.body)));
+          const sent = BrowserEgressConsentProof.parse(JSON.parse(String(init.body)));
+          if (status === 204) proof = sent;
+          else rejectedProof = sent;
           return new Response(null, { status });
         }
         return Response.json({ name: "Test bot", revision: null });
@@ -381,9 +387,12 @@ describe("remote computer access", () => {
     const active = await approval("bot-example", hosts, proof!);
     expect(active?.hosts).toEqual(new Set(hosts));
     status = 409;
-    await expect(
-      access.setBrowserEgress(origin, "bot-example", ["other.example.com"]),
-    ).rejects.toThrow("Browser routing changed");
+    const rejectedHosts = ["other.example.com"];
+    await expect(access.setBrowserEgress(origin, "bot-example", rejectedHosts)).rejects.toThrow(
+      "Browser routing changed",
+    );
+    expect(rejectedProof).toBeDefined();
+    expect(await approval("bot-example", rejectedHosts, rejectedProof!)).toBeUndefined();
     expect(active?.signal.aborted).toBe(false);
     expect((await approval("bot-example", hosts, proof!))?.hosts).toEqual(new Set(hosts));
   });

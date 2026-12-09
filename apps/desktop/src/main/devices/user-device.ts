@@ -653,7 +653,10 @@ export function createUserDeviceAccess(deps: {
         const key = browserApprovalKey(hosts, proof);
         const proofFile = path.join(directory, key);
         await writePrivateFile(proofFile, JSON.stringify(hosts));
-        if (!canActivate()) return false;
+        if (!canActivate()) {
+          await bestEffort("remove the unsent browser approval", rm(proofFile, { force: true }));
+          return false;
+        }
         const activation = new AbortController();
         egressActivations.set(key, activation);
         try {
@@ -681,8 +684,15 @@ export function createUserDeviceAccess(deps: {
           }
           return canActivate();
         } catch (error) {
-          if (!activation.signal.aborted) throw error;
-          return false;
+          if (activation.signal.aborted) return false;
+          // A replay of a committed save succeeds. A conflict rules out a live approval for this nonce.
+          if (error instanceof ClientError && error.kind === "CONFLICT") {
+            await bestEffort(
+              "remove the rejected browser approval",
+              rm(proofFile, { force: true }),
+            );
+          }
+          throw error;
         } finally {
           if (activation.signal.aborted) {
             await Promise.all([
