@@ -114,6 +114,15 @@ export async function pauseForTakeover(ctx: RunContext, event: RuntimeEvent<"tak
   }
   // Give the user a full idle period to answer before the computer may suspend.
   scheduleComputerSleep(deps.jobs, ctx.computer.stored.id);
+  // The workspace is not saved here: a save closes the browsers and can make the computer refuse
+  // control, and the user is about to need both. The resumed run saves it.
+  await persistTurnCheckpoint(ctx, event.executionId);
+  await ctx.settleRunningHelpers();
+  // Held late: a heartbeat after this shortens the day-long hold to an ordinary lease.
+  if (!(await holdComputerExecutionLeaseForTakeover(deps.prisma, ctx.computer.lease))) {
+    throw new Error("Computer lease expired before takeover");
+  }
+  // The card lets the user take over at once, so it comes last; an answer before the pause finds it.
   await publishMessage(
     deps,
     run,
@@ -121,12 +130,6 @@ export async function pauseForTakeover(ctx: RunContext, event: RuntimeEvent<"tak
     [{ kind: "computer", state: TAKEOVER_COMPUTER_PENDING_STATE, text: safeReason }],
     true,
   );
-  await ctx.computer.checkpoint.flush();
-  if (!(await holdComputerExecutionLeaseForTakeover(deps.prisma, ctx.computer.lease))) {
-    throw new Error("Computer lease expired before takeover");
-  }
-  await persistTurnCheckpoint(ctx, event.executionId);
-  await ctx.settleRunningHelpers();
   const paused = await deps.events.pauseRunForTakeover({
     spaceId: run.spaceId,
     threadId: run.threadId,
@@ -138,6 +141,7 @@ export async function pauseForTakeover(ctx: RunContext, event: RuntimeEvent<"tak
     reason: safeReason,
   });
   if (!paused) return;
+  ctx.stopHeartbeatAfterCompletion();
   if (typeof paused === "object" && !paused.waiting) {
     await wakeRun(deps.jobs, paused.continuationRunId);
     return;

@@ -312,7 +312,8 @@ export async function prepareRunComputer(
   const computerAvailable = !computerOff && !sandboxKindCapabilities(computerKind).unavailable;
   const workspaceCheckpoint = createRunWorkspaceCheckpoint(
     async () => {
-      if (!runComputer.ready) return;
+      // A save would close the browsers on the user who has the screen.
+      if (!runComputer.ready || hold.takeover.heldForTakeover) return;
       await checkpointRunComputerWorkspace(deps, storedComputer, runComputer.ready, context);
     },
     { id: storedComputer.id, kind: computerKind },
@@ -502,6 +503,8 @@ export async function resolveRunCapabilities(
       hold.takeover = refreshTakeoverContinuePlan(hold.takeover, held);
     }
   }
+  // Pausing for the takeover saved nothing, so this turn saves the work from before and during it.
+  if (hold.takeover.resumeCheckpoint) parts.computer.workspaceCheckpoint.markDirty();
   const { heldForTakeover } = hold.takeover;
   const mainRunModel: AgentRunRequest["model"] = pinnedComputerModels?.main ?? {
     provider: runModelProvider,

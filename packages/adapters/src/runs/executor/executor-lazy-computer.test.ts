@@ -19,10 +19,12 @@ import { executorDeps, fakePrisma, fakeRuntime } from "./executor.test-support.j
 const sink = createTestSink();
 
 const provisionComputer = vi.hoisted(() => vi.fn());
+const holdForTakeover = vi.hoisted(() => vi.fn(async () => true));
 
 vi.mock("../../computers/computer-lifecycle.js", async (importOriginal) =>
   (await import("./executor.test-support.js")).fakeComputerLifecycle(importOriginal, {
     provisionComputer,
+    holdComputerExecutionLeaseForTakeover: holdForTakeover,
   }),
 );
 
@@ -39,6 +41,7 @@ async function runRoutine(
   options: {
     takeover?: boolean;
     takeoverReleased?: boolean;
+    scope?: "dedicated" | "team";
     native?: boolean;
     nativeUnavailable?: boolean;
     noSandbox?: boolean;
@@ -80,6 +83,7 @@ async function runRoutine(
     leaseFence: 0,
     leaseExpiresAt: null as Date | null,
     wakeAt: null as Date | null,
+    checkpoint: null as string | null,
   };
   const toolResults: unknown[] = [];
   const steeringInputs: unknown[] = [];
@@ -166,7 +170,7 @@ async function runRoutine(
         memoryScope: null,
         computer: {
           id: "computer-1",
-          scope: "dedicated",
+          scope: options.scope ?? "dedicated",
           kind: options.native ? "desktop" : "e2b",
           homeKey: "home-1",
         },
@@ -279,9 +283,11 @@ async function runRoutine(
       { id: "steering-1", messageId: "message-2", text: "Look at this", blocks: [attachment] },
     ]),
     finalizeRun,
-    pauseRunForTakeover: vi.fn(async () =>
-      options.takeoverReleased ? { continuationRunId: run.id } : false,
-    ),
+    pauseRunForTakeover: vi.fn(async () => {
+      if (options.takeoverReleased) return { continuationRunId: run.id };
+      Object.assign(run, { status: "waiting_takeover", leaseOwner: null, leaseExpiresAt: null });
+      return true;
+    }),
   };
   const executorInput = executorDeps({
     prisma: fakePrisma(prisma),
@@ -317,8 +323,9 @@ async function runRoutine(
   const sleepJobs = enqueue.mock.calls
     .map((call) => (call as unknown[])[0] as { name: string })
     .filter((job) => job.name === "computer.sleep");
-  const resumeOnNextWorker = async () => {
-    const resumedRuntime = vi.fn(async function* () {
+  const resumeOnNextWorker = async (tool?: { name: string; args: Record<string, unknown> }) => {
+    const resumedRuntime = vi.fn(async function* (request: AgentRunRequest) {
+      if (tool) await request.executeTool?.(tool.name, tool.args, "exec-resumed");
       yield { type: "text-delta" as const, text: "Resumed." };
       yield { type: "done" as const, text: "Resumed." };
     });
@@ -341,6 +348,7 @@ async function runRoutine(
     runtimeRun,
     steeringInputs,
     prisma,
+    events,
     run,
     resumeOnNextWorker,
   };
@@ -606,6 +614,71 @@ describe("run computer provisioning", () => {
         expect.objectContaining({ name: "run.continue", payload: { runId: "run-1" } }),
       );
       expect(finalizeRun).not.toHaveBeenCalled();
+    } finally {
+      publish.mockRestore();
+    }
+  });
+
+  it.each(["dedicated", "team"] as const)(
+    "leaves a %s computer untouched through a takeover and saves it after the resumed turn",
+    async (scope) => {
+      const publish = vi.spyOn(runMessages, "publishMessage").mockResolvedValue(null);
+      try {
+        const { events, finalizeRun, prisma, resumeOnNextWorker, run, sandbox } = await runRoutine(
+          [{ name: "list_files", args: { path: "" } }],
+          // Copied onto the computer by the first turn only.
+          { attachments: "file", steering: true, takeover: true, scope },
+        );
+        const suspending = expect.objectContaining({
+          data: expect.objectContaining({ state: "suspending" }),
+        });
+
+        expect(run.status).toBe("waiting_takeover");
+        expect(finalizeRun).not.toHaveBeenCalled();
+        expect(sandbox.writeFile).toHaveBeenCalledOnce();
+        // Saving would close the page the user was asked to handle.
+        expect(sandbox.exportWorkspace).not.toHaveBeenCalled();
+        expect(prisma.computer.updateMany).not.toHaveBeenCalledWith(suspending);
+        // The card invites the user in, so the computer is already held for them.
+        const card = publish.mock.calls.findIndex(([, , , blocks]) =>
+          blocks.some((block) => block.kind === "computer"),
+        );
+        const cardOrder = publish.mock.invocationCallOrder[card]!;
+        expect(holdForTakeover.mock.invocationCallOrder[0]).toBeLessThan(cardOrder);
+        expect(cardOrder).toBeLessThan(events.pauseRunForTakeover.mock.invocationCallOrder[0]!);
+
+        Object.assign(run, { status: "queued", checkpoint: "takeover" });
+        // Reading the computer marks nothing changed, so only the takeover calls for a save.
+        const resumed = await resumeOnNextWorker({ name: "list_files", args: { path: "" } });
+
+        expect(sandbox.exportWorkspace).toHaveBeenCalledOnce();
+        expect(resumed.finalizeRun).toHaveBeenCalledWith(
+          expect.objectContaining({ outcome: "completed" }),
+        );
+        if (scope === "team") expect(prisma.computer.updateMany).toHaveBeenCalledWith(suspending);
+      } finally {
+        publish.mockRestore();
+      }
+    },
+  );
+
+  it("does not save the computer after a turn that ran while the user has the screen", async () => {
+    const publish = vi.spyOn(runMessages, "publishMessage").mockResolvedValue(null);
+    try {
+      const { resumeOnNextWorker, run, sandbox } = await runRoutine([], {
+        attachments: "file",
+        takeover: true,
+      });
+      expect(run.status).toBe("waiting_takeover");
+
+      const held = await resumeOnNextWorker({ name: "list_files", args: { path: "" } });
+
+      // Each turn copied the attachment, so the held one had something to save.
+      expect(sandbox.writeFile).toHaveBeenCalledTimes(2);
+      expect(held.finalizeRun).toHaveBeenCalledWith(
+        expect.objectContaining({ outcome: "completed" }),
+      );
+      expect(sandbox.exportWorkspace).not.toHaveBeenCalled();
     } finally {
       publish.mockRestore();
     }
