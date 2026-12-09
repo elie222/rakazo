@@ -611,6 +611,7 @@ export function normalizeRunError(
       signals,
     )
   ) {
+    recovery = "model";
     kind = "context";
     summary = translate(
       "This conversation is too long for the model. Retrying won't help. Start a new chat or shorten your message.",

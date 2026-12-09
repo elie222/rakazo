@@ -293,11 +293,11 @@ describe("normalizeRunError", () => {
       ["socket hang up", tookTooLong],
       ["fetch failed", tookTooLong],
       ["Model stream ended without a terminal event", tookTooLong],
-    ])("summarizes %s without recovery advice", (details, summary) => {
+    ])("summarizes %s and offers a different model for context errors", (details, summary) => {
       expect(classify(details)).toEqual({
         summary,
         details,
-        ...(summary === tooLong ? { kind: "context" } : {}),
+        ...(summary === tooLong ? { kind: "context", recovery: "model" } : {}),
       });
     });
 

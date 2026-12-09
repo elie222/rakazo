@@ -589,8 +589,9 @@ export function fallbackAwareModelStream(
       } catch (error) {
         paceSlot?.release();
         if (error instanceof ContextBudgetError && !signalAborted()) {
-          const reason = sizingFailure?.error.errorMessage ?? error.message;
-          state.primaryFailure ??= reason;
+          const diagnostic = sizingFailure?.error.errorMessage ?? error.message;
+          const reason = sanitizeProviderError(target.config.provider, diagnostic);
+          if (runsRequestModel) state.primaryFailure ??= reason;
           recordFailure(target, reason);
           if (await switchToNext(target)) {
             resetForBackup();
@@ -747,10 +748,9 @@ export function fallbackAwareModelStream(
                 isRetryableProviderUnavailable(event.error) ||
                 isModelCredentialRejected(event.error))
             ) {
-              state.primaryFailure ??= sanitizeProviderError(
-                target.config.provider,
-                terminalEvent.error.errorMessage ?? "Model request failed.",
-              );
+              const reason = terminalEvent.error.errorMessage ?? "Model request failed.";
+              if (runsRequestModel)
+                state.primaryFailure ??= sanitizeProviderError(target.config.provider, reason);
               const switched = await switchToNext(target);
               if (failIfAborted(target)) return;
               if (switched) {
@@ -831,9 +831,8 @@ export function fallbackAwareModelStream(
             return;
           }
           if (event.type === "done") {
-            // A recovered call must not replace a later failure with its old error.
             state.primaryFailure = undefined;
-            state.backupOutcomes.delete(targetKey);
+            state.backupOutcomes.delete(modelTargetKey(target.config));
             if (
               event.message.stopReason === "length" &&
               !event.message.errorMessage &&
@@ -984,13 +983,14 @@ export function fallbackAwareModelStream(
         }
       } catch (error) {
         for (const pending of buffered) output.push(pending);
-        finishWithThrownError(target, error);
-        return;
+        return finishWithThrownError(target, error);
       }
       if (restart) continue;
       for (const pending of buffered) output.push(pending);
-      finishWithThrownError(target, new Error("Model stream ended without a terminal event"));
-      return;
+      return finishWithThrownError(
+        target,
+        new Error("Model stream ended without a terminal event"),
+      );
     }
     const target = state.getActive();
     finishWithThrownError(target, new Error("Model request was aborted"));

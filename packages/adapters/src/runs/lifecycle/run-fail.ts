@@ -192,7 +192,7 @@ export async function failRun(
     // a spent computer allowance and a computer awaiting Recover are not server faults; the
     // run error tells the user.
     const fallback = parseModelFallbackFailure(message);
-    const activeFailure = fallback?.backups.find(
+    const activeFailure = fallback?.backups.findLast(
       (item) =>
         item.status === "failed" &&
         item.provider === model.active["model.provider"] &&

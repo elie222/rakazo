@@ -449,7 +449,7 @@ export function observedPiStream(
       let rejectionStatus: number | undefined;
       const withRejectionStatus = (message: string) =>
         (rejectionStatus === 409 || rejectionStatus === 413) &&
-        normalizeRunError(message).status === undefined
+        normalizeRunError(message).status !== rejectionStatus
           ? `${rejectionStatus}: ${message}`
           : message;
       try {

@@ -15,6 +15,7 @@ import {
   MODEL_CONTEXT_TOO_SMALL_ERROR,
   MODEL_REQUEST_LIMIT_ERROR,
   normalizeRunError,
+  VERBATIM_TOOL_RESULT_TOO_LARGE_ERROR,
 } from "@rakazo/core";
 import type { Deferred } from "@rakazo/core/test-async";
 import { deferred, flush } from "@rakazo/core/test-async";
@@ -1937,6 +1938,32 @@ describe("Pi runtime ordered model fallback", () => {
     });
   });
 
+  it("reports only the active backup's overflow after it completes a tool step", async () => {
+    const name = "mcp__fixture__read";
+    const input = request([{ provider: backupA.provider, id: backupA.id, apiKey: "fake-key" }]);
+    input.tools = [{ ...input.tools[0]!, name, readOnly: true }];
+    input.verbatimMcpServers = { ids: [], slugs: ["fixture"] };
+    input.executeTool = vi.fn(async () => ({ text: "Keep the evidence whole. ".repeat(2_000) }));
+    providerState.stream.mockImplementation((target) =>
+      stream(
+        target,
+        target.provider === primary.provider
+          ? message(target, [], "error", "429 quota exhausted")
+          : message(
+              target,
+              [{ type: "toolCall", id: "read", name, arguments: { value: "fixture" } }],
+              "toolUse",
+            ),
+      ),
+    );
+
+    await expect(run(input)).rejects.toMatchObject({
+      message: VERBATIM_TOOL_RESULT_TOO_LARGE_ERROR,
+    });
+    expect(input.executeTool).toHaveBeenCalledOnce();
+    expect(providerState.stream).toHaveBeenCalledTimes(2);
+  });
+
   it("still skips a smaller backup when the context strategy keeps the transcript as is", async () => {
     const input = request([{ provider: backupA.provider, id: backupA.id }]);
     input.contextStrategy = "current";
@@ -2995,13 +3022,44 @@ describe("Pi runtime account request ceilings", () => {
       stream(target, message(target, [], "error", rejection)),
     );
 
-    await expect(run(input)).rejects.toThrow(rejection);
+    const failure = await run(input).catch((error: Error) => error);
+    expect(normalizeRunError((failure as Error).message)).toMatchObject({
+      details: rejection,
+      kind: "context",
+      recovery: "model",
+    });
     expect(providerState.stream).toHaveBeenCalledOnce();
   });
 
-  it("preserves the HTTP status when the provider sends only an error body", async () => {
+  it("redacts the saved provider rejection before reporting an exhausted backup chain", async () => {
+    const shortBackup = { ...backupA, contextWindow: 2_048 };
+    providerState.models.set(
+      `${backupA.provider}/${backupA.id}`,
+      shortBackup as unknown as Record<string, unknown>,
+    );
+    const input = {
+      ...request([{ provider: backupA.provider, id: backupA.id, apiKey: "fake-backup-key" }]),
+      model: compatibleModel(),
+      prompt: "Synthetic required turn. ".repeat(1200),
+    };
+    const rejection = llamaCppOverflow(6000).replace(
+      /}$/,
+      ', "diagnostic":"Authorization: Bearer fixture-credential"}',
+    );
+    providerState.stream.mockImplementation((target) =>
+      stream(target, message(target, [], "error", rejection)),
+    );
+
+    const failure = await run(input).catch((error: Error) => error);
+    const stored = JSON.parse((failure as Error).message);
+    expect(stored.primaryError).toContain("Bearer [redacted]");
+    expect(stored.primaryError).toContain("6000");
+    expect(stored.backups).toContainEqual(expect.objectContaining({ status: "skipped" }));
+  });
+
+  it("prefers the HTTP status to a numeric error code in the response body", async () => {
     const input = { ...request(), model: compatibleModel() };
-    const detail = "The model endpoint is paused.";
+    const detail = JSON.stringify({ code: 400, message: "The model endpoint is paused." });
     providerState.stream.mockImplementation((target, _context, options) => {
       const events = new AssistantMessageEventStream();
       void (async () => {
@@ -3013,9 +3071,13 @@ describe("Pi runtime account request ceilings", () => {
       return events;
     });
 
-    await expect(run(input)).rejects.toMatchObject({
-      name: "ModelAccountError",
-      message: `409: ${detail}`,
+    const failure = await run(input).catch((error: Error) => error);
+    expect(failure).toMatchObject({ name: "ModelAccountError" });
+    expect(normalizeRunError((failure as Error).message)).toMatchObject({
+      details: `409: ${detail}`,
+      status: 409,
+      kind: "model",
+      recovery: "model",
     });
   });
 
