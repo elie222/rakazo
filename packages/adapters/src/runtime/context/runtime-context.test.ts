@@ -708,6 +708,20 @@ describe("runtime context policy", () => {
     expect(prepared.messages.at(-1)).toEqual(context.messages.at(-1));
     expect(policy.getDecision()!.estimatedInputTokens).toBeLessThan(32768);
   });
+  it("keeps a fitting checkpoint catalog when its original history is unavailable", () => {
+    const { request, context } = fixture();
+    const snapshotRequest = { ...request, contextStrategy: "snapshots" as const };
+    const checkpoint = createRuntimeContextPolicy(snapshotRequest).prepareContext(context, model);
+    expect(checkpoint.messages[0]?.content).toContain("Historical navigation snapshots");
+
+    const resumed = createRuntimeContextPolicy({
+      ...snapshotRequest,
+      history: [],
+      turnCheckpoint: "fixture",
+    }).prepareContext(checkpoint, model);
+
+    expect(resumed.messages).toContainEqual(checkpoint.messages[0]);
+  });
   it.each([false, true])(
     "drops the navigation snapshot before cutting the newest tool result (resumed: %s)",
     (resumed) => {

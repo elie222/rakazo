@@ -334,7 +334,8 @@ export function createRuntimeContextPolicy(
   }
   /** The run's context built from scratch: history selection, pruning and shortening. */
   function rebuild(source: Context, model: Model<Api>, modelWindow = windowOf(model)): Prepared {
-    const ctx = pruned(source);
+    const pruned = pruneForRebuild(source.messages, request.model.maxImagesPerPrompt);
+    const ctx = pruned === source.messages ? source : { ...source, messages: pruned };
     const standaloneHistoryFallback =
       request.contextStrategy === undefined &&
       (!request.executeTool ||
@@ -373,8 +374,26 @@ export function createRuntimeContextPolicy(
     let predictedCache = cache.predict(cacheRequest);
     // Routine assembly already selects a bounded history of owner turns and prior results.
     const { recentRoutineHistory } = request;
+    // A checkpoint may contain the only copy of the navigation catalog. It remains optional
+    // if the live turn needs the space, just like a catalog built from the original messages.
+    const restoredNavigation = request.turnCheckpoint
+      ? ctx.messages.find(
+          (message) =>
+            message.role === "user" &&
+            message.timestamp === 0 &&
+            typeof message.content === "string" &&
+            message.content !== request.prompt &&
+            message.content.startsWith(HISTORY_NAVIGATION_LEAD) &&
+            !("rakazoHistory" in message),
+        )
+      : undefined;
     let projected: ReturnType<typeof project>;
-    if (!recentRoutineHistory && strategy === "cache-aware" && predictedCache !== "likely-warm") {
+    if (
+      !restoredNavigation &&
+      !recentRoutineHistory &&
+      strategy === "cache-aware" &&
+      predictedCache !== "likely-warm"
+    ) {
       const candidate = project(ctx, model);
       if (candidate) {
         const prefix = providerContextPrefix(
@@ -411,9 +430,13 @@ export function createRuntimeContextPolicy(
     let messages = (projected?.messages ?? ctx.messages).map(
       (message) => shortenedResults.get(hash(message)) ?? message,
     );
+    let navigationMessage = projected?.navigation ?? restoredNavigation;
     let currentIndex = messages.findIndex(
       (message) =>
-        message.role === "user" && message !== projected?.navigation && !original(message),
+        message.role === "user" &&
+        message !== navigationMessage &&
+        !(message as Message & OriginalMetadata).rakazoHistory &&
+        !original(message),
     );
     if (currentIndex < 0)
       currentIndex = messages.findLastIndex((message) => message.role === "user");
@@ -426,7 +449,9 @@ export function createRuntimeContextPolicy(
       .slice(currentIndex + 1)
       .filter((message) => message.role === "user").length;
     let protectedIndexes = messages.flatMap((message, index) =>
-      message.role === "system" || (index >= currentIndex && message.role === "user")
+      message.role === "system" ||
+      message === restoredNavigation ||
+      (index >= currentIndex && message.role === "user")
         ? [index]
         : [],
     );
@@ -436,7 +461,6 @@ export function createRuntimeContextPolicy(
     // Recent history and navigation have their own bounds. Active tool progress
     // uses the model budget, less the headroom a window-forced rebuild leaves.
     const contextWindow = modelWindow;
-    let navigationMessage = projected?.navigation;
     let catalogIds = projected?.catalogIds ?? [];
     const budget = {
       contextWindow,
@@ -446,6 +470,7 @@ export function createRuntimeContextPolicy(
       imageTokens: options.imageTokens,
     };
     const useSnapshots =
+      !restoredNavigation &&
       !recentRoutineHistory &&
       (strategy === "snapshots" ||
         (strategy === "cache-aware" && predictedCache !== "likely-warm"));
@@ -625,6 +650,7 @@ export function createRuntimeContextPolicy(
           ? messages.length
           : 8 + laterUserMessages,
       notAnExchange: (message: ContextMessage) =>
+        message === restoredNavigation ||
         text(message as Message).startsWith(`${RECALLED_MEMORY_LEAD} `),
       // Eight exchanges is a floor: a request often depends on a decision made before them
       // without sounding like a question about the past, so the bot never thinks to search.
@@ -692,7 +718,9 @@ export function createRuntimeContextPolicy(
     return {
       context: { ...ctx, messages: selected.messages },
       cacheRequest,
-      ...(navigationMessage ? { navigation: { message: navigationMessage, catalogIds } } : {}),
+      ...(navigationMessage && catalogIds.length
+        ? { navigation: { message: navigationMessage, catalogIds } }
+        : {}),
       decision: {
         strategy,
         predictedCache,
@@ -702,32 +730,6 @@ export function createRuntimeContextPolicy(
         observedReuse: null,
       },
     };
-  }
-  /** Removes what only a rebuild may drop: stale page state and screenshots over the budget. */
-  function pruned(ctx: Context): Context {
-    // A checkpoint may include an injected catalog from the last call. Rebuild it from the
-    // stored history when it can fit. Older checkpoints saved it as an ordinary user message.
-    const restoredCatalogIndex = request.turnCheckpoint
-      ? ctx.messages.findIndex(
-          (message) =>
-            message.role === "user" &&
-            message.timestamp === 0 &&
-            typeof message.content === "string" &&
-            message.content !== request.prompt &&
-            message.content.startsWith(HISTORY_NAVIGATION_LEAD) &&
-            !("rakazoHistory" in message),
-        )
-      : -1;
-    const messages = pruneForRebuild(
-      restoredCatalogIndex < 0
-        ? ctx.messages
-        : withoutThinkingFrom(
-            ctx.messages.filter((_, index) => index !== restoredCatalogIndex),
-            restoredCatalogIndex,
-          ),
-      request.model.maxImagesPerPrompt,
-    );
-    return messages === ctx.messages ? ctx : { ...ctx, messages };
   }
   /** Records the context about to be sent for cache prediction and cross-run reuse. */
   function commit(
@@ -858,7 +860,12 @@ export function createRuntimeContextPolicy(
               ? firstChange(appended ?? previous.messages, built.context.messages)
               : 0,
           )
-        : built.context.messages;
+        : request.turnCheckpoint
+          ? withoutThinkingFrom(
+              built.context.messages,
+              firstChange(ctx.messages, built.context.messages),
+            )
+          : built.context.messages;
       const projection = messages.map((message) => ({
         hash: hash(message),
         ...(message === built.navigation?.message

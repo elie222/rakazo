@@ -1893,6 +1893,31 @@ describe("Pi runtime ordered model fallback", () => {
     expect(sent[1]!.messages).toBeLessThan(sent[0]!.messages);
   });
 
+  it("uses a backup when its context policy fits a turn near the window limit", async () => {
+    const input = request([{ provider: backupA.provider, id: backupA.id, apiKey: "fake-key" }]);
+    input.history = [{ id: "older", role: "user", content: "Earlier conversation. ".repeat(870) }];
+    providerState.stream.mockImplementation((target) =>
+      stream(
+        target,
+        target.provider === primary.provider
+          ? message(target, [], "error", "429 quota exhausted")
+          : message(target, [{ type: "text", text: "Ready" }], "stop"),
+      ),
+    );
+
+    await expect(run(input)).resolves.toContainEqual(
+      expect.objectContaining({ type: "done", text: "Ready" }),
+    );
+    const [, backupContext, backupOptions] = providerState.stream.mock.calls[1]!;
+    expect(estimateModelContextTokens(backupContext) + backupOptions.maxTokens).toBeGreaterThan(
+      backupA.contextWindow,
+    );
+    expect(providerState.stream.mock.calls.map(([target]) => target.id)).toEqual([
+      primary.id,
+      backupA.id,
+    ]);
+  });
+
   it("uses a larger backup when the current request cannot fit before the primary call", async () => {
     const warn = vi.spyOn(getLogger(), "warn");
     const smallPrimary = { ...primary, contextWindow: 2_048 };

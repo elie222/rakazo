@@ -564,10 +564,14 @@ export class PiAgentRuntime implements AgentRuntime {
           // A throwaway policy, so judging a backup leaves the active policy's sent transcript
           // alone. Cache use is recorded only on usage, which a throwaway never sees. The opening
           // turn is added as on each call, so the backup is judged on what it would be sent.
-          prepareForTarget: (target, ctx) => ({
-            ...ctx,
-            ...withLeadingUser(contextPolicyFor(target).prepareContext(ctx, target.model)),
-          }),
+          prepareForTarget: (target, ctx) => {
+            const policy = contextPolicyFor(target);
+            const prepared = policy.prepareContext(ctx, target.model);
+            return {
+              context: { ...ctx, ...withLeadingUser(prepared) },
+              bounded: policy.getDecision()?.strategy !== "current",
+            };
+          },
           onSwitch: async (target) => {
             await request.onModelChange?.(target.config.provider, target.config.id);
             activeStreamTarget = target;

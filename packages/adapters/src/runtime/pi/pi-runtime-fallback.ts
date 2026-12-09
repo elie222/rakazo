@@ -31,7 +31,7 @@ import type { PacerSlot } from "../../models/endpoints/token-pacer.js";
 import { pacerTokensPerMinute, sharedTokenPacer } from "../../models/endpoints/token-pacer.js";
 import { estimateModelContextTokens } from "../../models/model-context.js";
 import { IMAGE_RETURNING_COMPUTER_TOOLS } from "../../models/model-vision.js";
-import { ModelImageLimitError, pruneForRebuild } from "../context/context-pruning.js";
+import { ModelImageLimitError } from "../context/context-pruning.js";
 import { ContextBudgetError } from "../context/context-selection.js";
 import { reportedContextWindow } from "../context/reported-context-window.js";
 import {
@@ -100,7 +100,10 @@ export interface FallbackStreamState {
    * older tool results and drops older turns to fit the backup's window, so a backup is judged on
    * that, not on a transcript sized for the primary. Throws ContextBudgetError when nothing fits.
    */
-  prepareForTarget?(target: RuntimeModelTarget, context: TranscriptContext): TranscriptContext;
+  prepareForTarget(
+    target: RuntimeModelTarget,
+    context: TranscriptContext,
+  ): { context: TranscriptContext; bounded: boolean };
   isProviderFailure(message: AssistantMessage): boolean;
   /** Set once a provider rejected replayed thinking signatures; see thinking-signatures.ts. */
   dropThinkingBlocks?: boolean;
@@ -264,16 +267,28 @@ function fallbackIncompatibility(
   context: TranscriptContext,
   options: ModelsSimpleStreamOptions | undefined,
   tools: readonly ConnectorTool[],
-  prepareForTarget?: FallbackStreamState["prepareForTarget"],
+  prepareForTarget: FallbackStreamState["prepareForTarget"],
 ): string | undefined {
-  // The backup's own context policy prunes on its first call; judge what it would send. Too
-  // many user images for its limit throws, and the caller skips the backup.
   try {
-    context = {
-      ...context,
-      messages: pruneForRebuild(context.messages, candidate.config.maxImagesPerPrompt),
-    };
-    if (prepareForTarget) context = prepareForTarget(candidate, context);
+    const prepared = prepareForTarget(candidate, context);
+    context = prepared.context;
+    // Bounded policies already fit the turn with the output reserve. The diagnostic
+    // strategy sends the whole transcript, so it still needs a size check here.
+    if (!prepared.bounded) {
+      const output = resolveCompletionMaxTokens(
+        candidate.model.maxTokens,
+        candidate.config.maxTokens,
+        options?.maxTokens,
+        candidate.model.reasoning,
+        candidate.model.contextWindow,
+        operatorMaxTokens(candidate.model),
+      );
+      if (
+        estimateModelContextTokens(context, estimatePiImageTokens) + output >
+        candidate.model.contextWindow
+      )
+        return "Conversation exceeds the backup model's context limit.";
+    }
   } catch (error) {
     if (error instanceof ModelImageLimitError)
       return "The request exceeds the backup model's image limit.";
@@ -281,27 +296,6 @@ function fallbackIncompatibility(
       return "Conversation exceeds the backup model's context limit.";
     throw error;
   }
-  const inputTokens = estimateModelContextTokens(context, estimatePiImageTokens);
-  const outputTokens = resolveCompletionMaxTokens(
-    candidate.model.maxTokens,
-    candidate.config.maxTokens,
-    options?.maxTokens,
-    candidate.model.reasoning,
-    candidate.model.contextWindow,
-    operatorMaxTokens(candidate.model),
-  );
-  // Token counts are estimates and can differ by provider/tokenizer. Reserve a
-  // small input-relative margin, not a fixed 4096 tokens that would exclude
-  // otherwise usable small-context models on short turns.
-  const contextSafetyMargin = Math.max(256, Math.ceil(inputTokens * 0.1));
-  // A context the backup's own policy prepared was sized against the output reserve the send
-  // uses, so it is judged by that accounting with no extra margin. A policy that keeps the
-  // transcript as is still has to fit.
-  const exceedsWindow = prepareForTarget
-    ? candidate.model.contextWindow <
-      inputTokens + effectiveOutputReserve(candidate.model.contextWindow, outputTokens)
-    : candidate.model.contextWindow <= inputTokens + outputTokens + contextSafetyMargin;
-  if (exceedsWindow) return "Conversation exceeds the backup model's context limit.";
   const imageCount = contextImageCount(context);
   if (
     (imageCount > 0 || tools.some((tool) => IMAGE_RETURNING_COMPUTER_TOOLS.has(tool.name))) &&
