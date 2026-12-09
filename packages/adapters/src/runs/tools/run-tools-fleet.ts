@@ -1,10 +1,12 @@
 import { BotSettingsValuesSchema } from "@rakazo/contracts";
 import {
   appendEventInTransaction,
+  canManageBotConversationMode,
   commitBotUpdate,
   createSpaceForMember,
   InstructionConflictError,
   InvalidSpaceNameError,
+  isPrivateBot,
   isRecordNotFound,
   recordAuditEvent,
   runAsSystem,
@@ -280,6 +282,22 @@ export const fleetTools: ToolHandlers = {
   async update_bot(ctx, call) {
     const { deps, run, bot, thread, context } = ctx;
     const { args } = call;
+    // A private bot's instructions and settings reach every member: only its creator or a Space
+    // owner changes them, from a private chat or a group chat alike.
+    const member = ctx.privateMemberUserId;
+    if (
+      (member || isPrivateBot(bot)) &&
+      !(await canManageBotConversationMode(
+        deps.prisma,
+        { spaceId: run.spaceId, userId: member ?? run.userId },
+        bot,
+      ))
+    )
+      return call.finish({
+        error: member
+          ? "Only this bot's creator or a Space owner can change it from a private chat."
+          : "Only this bot's creator or a Space owner can change this bot's settings.",
+      });
     if (argumentGiven(args.bot_id)) {
       if (
         args.settings !== undefined &&
@@ -288,7 +306,7 @@ export const fleetTools: ToolHandlers = {
       )
         return call.finish({ error: "This settings change needs the owner's approval." });
       return call.finish(
-        await updateChildBot({ ...deps, runSecrets: ctx.secrets }, ctx.fleetRun, args),
+        await updateChildBot({ ...deps, runSecrets: ctx.secrets }, ctx.fleetRun, args, ctx.context),
       );
     }
     // A held change (see prepareOwnBotUpdate) runs only once the owner or Auto Review approves it.

@@ -1,5 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
 import { isRetryableError, reportUiLocale } from "@rakazo/core";
+import { needsFirstBot } from "@rakazo/core/first-bot";
 import { useRouter } from "expo-router";
 import type { RefObject } from "react";
 import { useCallback, useRef, useState } from "react";
@@ -21,7 +22,7 @@ import { checkDeviceTimezone } from "../i18n/device-timezone";
 import { getActiveUiLocale } from "../i18n/i18n";
 import { appBadgeGeneration } from "../notifications/app-badge";
 import { ensureOrganizations } from "../spaces/organizations";
-import { askFirstBot, needsFirstBot } from "./first-bot";
+import { askFirstBot } from "./first-bot";
 import { retainInboxValue } from "./inbox-retention";
 import { saveInbox } from "./saved-chats";
 
@@ -38,7 +39,9 @@ export function useInbox(spaceActionRef: RefObject<{ busy: boolean; recoveryId: 
   const [spaces, setSpaces] = useState<MobileSpace[]>([]);
   // A cached inbox has no avatar set; the live load fills it in for the New bot preview.
   const [me, setMe] = useState<
-    (Pick<MobileMe, "userId" | "spaceId" | "name"> & Partial<Pick<MobileMe, "botAvatarSet">>) | null
+    | (Pick<MobileMe, "userId" | "spaceId" | "name"> &
+        Partial<Pick<MobileMe, "botAvatarSet" | "labs">>)
+    | null
   >(null);
   const [error, setError] = useState<string | null>(null);
   // Kept apart from action errors so a failed action never borrows the load's title.

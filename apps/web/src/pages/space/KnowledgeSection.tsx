@@ -1,7 +1,16 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import { ORPCError } from "@orpc/client";
-import type { AgentSkill, AgentSkillCatalogEntry, MemoryDocument } from "@rakazo/contracts";
-import { isDeletableMemoryDocument, isEmptyBotMemory } from "@rakazo/contracts";
+import type {
+  AgentSkill,
+  AgentSkillCatalogEntry,
+  MemoryDocument,
+  MemoryScope,
+} from "@rakazo/contracts";
+import {
+  isDeletableMemoryDocument,
+  isEmptyBotMemory,
+  omittedMemoryKilobytes,
+} from "@rakazo/contracts/bot-memory";
 import { activeOrganizationForSpace, canShareWithOrganization } from "@rakazo/core";
 import { fetchFresh, writeSaved } from "@rakazo/core/query";
 import {
@@ -10,6 +19,7 @@ import {
   Checkbox,
   Field,
   FieldLabel,
+  FormActions,
   SectionHeading,
   Skeleton,
   Textarea,
@@ -17,6 +27,7 @@ import {
 import { Tooltip, TooltipContent, TooltipTrigger } from "@rakazo/ui-web/components/ui/tooltip";
 import { skipToken, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Download, Plus } from "lucide-react";
+import type { ReactNode } from "react";
 import { useEffect, useId, useRef, useState } from "react";
 import {
   AvailabilityControl,
@@ -32,7 +43,8 @@ import { useOrganizations } from "../../lib/spaces/organizations";
 const NO_DOCS: MemoryDocument[] = [];
 const NO_SKILLS: AgentSkillCatalogEntry[] = [];
 
-const fieldClass = "mt-2 w-full font-mono text-body-sm leading-relaxed";
+const fieldClass =
+  "mt-2 w-full bg-background font-mono text-body-sm leading-relaxed md:text-body-sm";
 
 function rowClass(open: boolean): string {
   return `h-auto w-full justify-start whitespace-normal px-2.5 py-2.5 text-start ${open ? "bg-muted" : ""}`;
@@ -42,14 +54,35 @@ function rowClass(open: boolean): string {
  * Bot memory. Skills belong to the person in a space, not to one bot, so they live in
  * the Skills dialog; memory shared across bots lives in the Memory settings overlay.
  */
-export function KnowledgeSection({ botId }: { botId: string }) {
+export function KnowledgeSection({
+  botId,
+  privateChats = false,
+  canEditBotMemory = true,
+}: {
+  botId: string;
+  privateChats?: boolean;
+  canEditBotMemory?: boolean;
+}) {
   return (
-    <MemoryDocumentList
-      key={botId}
-      input={{ botId, scope: "bot" }}
-      testId="bot-knowledge-memory"
-      compact
-    />
+    <>
+      {privateChats ? (
+        <MemoryDocumentList
+          key={`${botId}-member`}
+          input={{ botId, scope: "member" }}
+          testId="bot-member-memory"
+          label={<Trans>Your private memory</Trans>}
+          compact
+        />
+      ) : null}
+      <MemoryDocumentList
+        key={botId}
+        input={{ botId, scope: "bot" }}
+        testId="bot-knowledge-memory"
+        label={privateChats ? <Trans>Bot memory</Trans> : undefined}
+        readOnly={!canEditBotMemory}
+        compact
+      />
+    </>
   );
 }
 
@@ -93,11 +126,15 @@ function isConflict(error: unknown): boolean {
 function MemoryDocumentList({
   input,
   testId,
+  label,
   compact = false,
+  readOnly = false,
 }: {
-  input: { botId?: string; scope: "bot" | "user" };
+  input: { botId?: string; scope: MemoryScope };
   testId: string;
+  label?: ReactNode;
   compact?: boolean;
+  readOnly?: boolean;
 }) {
   const { t } = useLingui();
   const queries = useSpaceQueries();
@@ -115,11 +152,7 @@ function MemoryDocumentList({
     budgetOptions ?? { queryKey: ["memory-budget", "none"], queryFn: skipToken },
   );
   const budget = budgetInput && budgetQuery.data ? budgetQuery.data : null;
-  const bytesLeftOut = budget
-    ? budget.omitted.reduce((sum, entry) => sum + entry.totalBytes, 0) +
-      budget.documents.reduce((sum, entry) => sum + entry.totalBytes - entry.includedBytes, 0)
-    : 0;
-  const kb = Math.ceil(bytesLeftOut / 1024);
+  const kb = budget ? omittedMemoryKilobytes(budget) : 0;
   const [showAll, setShowAll] = useState(false);
   // Once shown, memory stays visible while the panel is open, even if emptied.
   const [memoryShown, setMemoryShown] = useState(false);
@@ -214,7 +247,7 @@ function MemoryDocumentList({
     <section className={compact ? "mt-6" : undefined}>
       {compact ? (
         <SectionHeading variant="label" className="mb-2">
-          <Trans>Memory</Trans>
+          {label ?? <Trans>Memory</Trans>}
         </SectionHeading>
       ) : null}
       <div
@@ -275,44 +308,55 @@ function MemoryDocumentList({
                   <Textarea
                     aria-label={doc.path}
                     disabled={busy}
+                    readOnly={readOnly}
                     value={draft}
                     onChange={(event) => setDraft(event.target.value)}
                     rows={Math.min(16, Math.max(4, draft.split("\n").length + 1))}
                     className={fieldClass}
                     dir="auto"
                   />
-                  <div className="mt-2 flex gap-2">
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      type="button"
-                      disabled={busy || conflicted || draft === doc.content}
-                      onClick={() => change.run({ kind: "save", doc })}
+                  {readOnly ? null : (
+                    <FormActions
+                      className="mt-2"
+                      destructive={
+                        isDeletableMemoryDocument(doc.path) ? (
+                          <Button
+                            variant="ghost"
+                            type="button"
+                            disabled={busy}
+                            onClick={() => remove(doc)}
+                            size="sm"
+                            className="text-destructive"
+                          >
+                            {confirmingDelete ? (
+                              <Trans>Confirm delete</Trans>
+                            ) : (
+                              <Trans>Delete</Trans>
+                            )}
+                          </Button>
+                        ) : null
+                      }
                     >
-                      <Trans>Save</Trans>
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      type="button"
-                      disabled={busy}
-                      onClick={closeDoc}
-                      size="sm"
-                    >
-                      <Trans>Cancel</Trans>
-                    </Button>
-                    {isDeletableMemoryDocument(doc.path) ? (
                       <Button
                         variant="ghost"
                         type="button"
                         disabled={busy}
-                        onClick={() => remove(doc)}
+                        onClick={closeDoc}
                         size="sm"
-                        className="ml-auto text-destructive"
                       >
-                        {confirmingDelete ? <Trans>Confirm delete</Trans> : <Trans>Delete</Trans>}
+                        <Trans>Cancel</Trans>
                       </Button>
-                    ) : null}
-                  </div>
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        type="button"
+                        disabled={busy || conflicted || draft === doc.content}
+                        onClick={() => change.run({ kind: "save", doc })}
+                      >
+                        <Trans>Save</Trans>
+                      </Button>
+                    </FormActions>
+                  )}
                 </div>
               ) : null}
             </div>
@@ -562,18 +606,32 @@ export function AgentSkills() {
             className={fieldClass}
             dir="auto"
           />
-          <div className="mt-2 flex items-center gap-2">
-            {!open?.readOnly ? (
-              <Button
-                variant="ghost"
-                type="button"
-                disabled={busy || !draft.trim() || (!creating && draft === open?.content)}
-                onClick={() => void save()}
-                className="bg-muted px-3 py-1.5 text-body-sm text-foreground disabled:opacity-50"
-              >
-                <Trans>Save</Trans>
-              </Button>
-            ) : null}
+          <FormActions
+            className="mt-2"
+            destructive={
+              open && !open.readOnly ? (
+                <Button
+                  variant="ghost"
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void remove(open)}
+                  className={`px-3 py-1.5 text-body-sm ${
+                    confirmingDelete ? "bg-destructive/10 text-destructive" : "text-destructive"
+                  }`}
+                >
+                  {confirmingDelete ? (
+                    reachesOtherSpaces(open.availability, spaceCount) ? (
+                      <Trans>Remove from every space?</Trans>
+                    ) : (
+                      <Trans>Confirm delete</Trans>
+                    )
+                  ) : (
+                    <Trans>Delete</Trans>
+                  )}
+                </Button>
+              ) : null
+            }
+          >
             <Button
               variant="ghost"
               type="button"
@@ -588,28 +646,18 @@ export function AgentSkills() {
             >
               {open?.readOnly ? <Trans>Close</Trans> : <Trans>Cancel</Trans>}
             </Button>
-            {open && !open.readOnly ? (
+            {!open?.readOnly ? (
               <Button
                 variant="ghost"
                 type="button"
-                disabled={busy}
-                onClick={() => void remove(open)}
-                className={`ms-auto px-3 py-1.5 text-body-sm ${
-                  confirmingDelete ? "bg-destructive/10 text-destructive" : "text-destructive"
-                }`}
+                disabled={busy || !draft.trim() || (!creating && draft === open?.content)}
+                onClick={() => void save()}
+                className="bg-muted px-3 py-1.5 text-body-sm text-foreground disabled:opacity-50"
               >
-                {confirmingDelete ? (
-                  reachesOtherSpaces(open.availability, spaceCount) ? (
-                    <Trans>Remove from every space?</Trans>
-                  ) : (
-                    <Trans>Confirm delete</Trans>
-                  )
-                ) : (
-                  <Trans>Delete</Trans>
-                )}
+                <Trans>Save</Trans>
               </Button>
             ) : null}
-          </div>
+          </FormActions>
         </div>
       ) : (
         <Button

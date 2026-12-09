@@ -102,6 +102,12 @@ test("a new space starts empty, is renamed in its settings, and is deleted with 
   await expect(notes.getByRole("heading", { name: "Temporary" })).toBeVisible();
   await expect(notes.getByRole("heading", { name: "Shared notes" })).toBeVisible();
   await captureScreenshot(page, testInfo, "settings-memory-spaces");
+  const personalNote = notes.getByRole("button", { name: "MEMORY.md", exact: true }).first();
+  await personalNote.click();
+  await expect(notes.getByRole("textbox", { name: "MEMORY.md" })).toBeVisible();
+  await captureScreenshot(page, testInfo, "settings-memory-note-editor");
+  await personalNote.click();
+  await expect(notes.getByRole("textbox", { name: "MEMORY.md" })).toHaveCount(0);
   await settings.getByTestId("settings-nav-spaces").click();
   await settings.getByRole("button", { name: "Manage Temporary" }).click();
   await expect(settings).toHaveAttribute("data-settings-section", "space");

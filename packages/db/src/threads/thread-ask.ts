@@ -8,6 +8,7 @@ import type {
 import {
   BOT_INSTRUCTIONS_MAX_LENGTH,
   BOT_SECRET_VALUE_MAX_LENGTH,
+  connectionToolRuleValue,
   encodeLoginSecret,
   loginAnswerValue,
   MessageBlock as MessageBlockSchema,
@@ -15,7 +16,9 @@ import {
 } from "@rakazo/contracts";
 import {
   ACTIVE_RUN_STATUSES,
+  approvalEffectStatusSources,
   BACKGROUND_HELPER_TRIGGER,
+  ClientError,
   callIdFromClientNonce,
   instructionUpdateDiff,
   isApprovalAskBlock,
@@ -29,10 +32,19 @@ import {
 import { urlSite } from "@rakazo/core/egress";
 import { approvalEffectKey } from "@rakazo/core/node/approval-effect-key";
 import { recordSecurityEvent } from "../account/security-events.js";
-import { saveApprovalRule, storedBatchActions } from "../bots/approval-settings.js";
+import {
+  currentBatchStandingApproval,
+  saveApprovalRule,
+  storedBatchActions,
+} from "../bots/approval-settings.js";
 import { expireComputerExecutionLeases } from "../computers/computers.js";
 import type { Prisma, PrismaClient } from "../database/client.js";
-import { JsonObject, readJsonColumn } from "../database/json-column.js";
+import {
+  JsonColumnMismatchError,
+  JsonObject,
+  readJsonColumn,
+  reportJsonColumnOnce,
+} from "../database/json-column.js";
 import { THREAD_LOCK_TRANSACTION_OPTIONS } from "../database/transaction-retry.js";
 import { contentEncryptionOf } from "../encryption/content-encryption.js";
 import { deleteRunSecretsInTransaction } from "../runs/run-secrets.js";
@@ -330,7 +342,9 @@ async function commitAnswerRunInput(
       return null;
     }
   }
-  let standingApproval: { site: string | undefined; tools: string[] } | undefined;
+  let standingApproval:
+    | { site: string | undefined; tools: NonNullable<ReturnType<typeof storedBatchActions>> }
+    | undefined;
 
   if (approvalAsk) {
     if (pendingAsk.outgoingDraft && input.answer !== "deny") approvalAnswer = "allow";
@@ -361,12 +375,21 @@ async function commitAnswerRunInput(
       if (run.userId !== input.answeredByUserId) return null;
       // A request to a site allows only that site. A batch allows its individual actions.
       const site = alwaysAllowedSite(approvalEffect);
-      const tools =
-        site || approvalEffect.kind === "web_fetch"
-          ? []
-          : (storedBatchActions(approvalEffect.batchActions) ?? [approvalEffect.kind]).filter(
-              toolAllowsStandingApproval,
-            );
+      let tools: NonNullable<ReturnType<typeof storedBatchActions>> = [];
+      if (!site && approvalEffect.kind !== "web_fetch") {
+        try {
+          const actions = storedBatchActions(approvalEffect.batchActions, approvalEffect.id) ?? [
+            approvalEffect.kind,
+          ];
+          tools = await currentBatchStandingApproval(
+            tx,
+            actions.filter((tool) => typeof tool !== "string" || toolAllowsStandingApproval(tool)),
+          );
+        } catch (error) {
+          if (!(error instanceof JsonColumnMismatchError)) throw error;
+          reportJsonColumnOnce("Skipping standing approval for invalid batch actions", error.row);
+        }
+      }
       standingApproval = { site, tools };
       // A legacy card can still acknowledge one call. Show what was actually approved.
       if (!site && tools.length === 0) approvalAnswer = "allow";
@@ -464,24 +487,35 @@ async function commitAnswerRunInput(
         });
       }
     }
-    const allowed = approvalAnswer === "allow" || approvalAnswer === "always";
-    await tx.externalEffect.update({
-      where: { id: approvalEffect!.id },
+    const decided =
+      approvalAnswer === "allow" || approvalAnswer === "always" ? "approved" : "denied";
+    const answered = await tx.externalEffect.updateMany({
+      where: { id: approvalEffect!.id, status: approvalEffectStatusSources(decided) },
       // An expired card carries a result, so a later call may ask again: nobody denied it.
       data: {
-        status: allowed ? "approved" : "denied",
+        status: decided,
         ...(editedDraft ? { request: editedDraft.request as Prisma.InputJsonValue } : {}),
         ...(expired ? { result: APPROVAL_EXPIRED_RESULT } : {}),
       },
     });
+    // The run's waiting_input -> queued claim above already serializes answers to this card.
+    if (answered.count !== 1)
+      throw new ClientError("CONFLICT", "This request was already answered.");
     if (standingApproval) {
       const { site, tools } = standingApproval;
       // Saved where the member's confirmations apply in this Space: the account or its override.
       for (const tool of site ? [site] : tools) {
+        const target =
+          typeof tool === "string"
+            ? { matchKind: site ? "site" : "tool", matchValue: tool }
+            : {
+                matchKind: "connection_tool",
+                matchValue: connectionToolRuleValue(tool),
+              };
         await saveApprovalRule(
           tx,
           { userId: input.answeredByUserId, spaceId: input.spaceId },
-          { effect: "always_allow", matchKind: site ? "site" : "tool", matchValue: tool },
+          { effect: "always_allow", ...target },
         );
       }
     }
@@ -514,7 +548,7 @@ async function commitAnswerRunInput(
         runId: input.runId,
         spaceId: input.spaceId,
         kind: "request_secret",
-        status: "intended",
+        status: approvalEffectStatusSources("approved"),
       },
       data: {
         status: "approved",
@@ -876,6 +910,7 @@ export async function pauseRunForInput(
         status: "waiting_input",
         leaseOwner: null,
         leaseExpiresAt: null,
+        wakeAt: null,
         ...(input.offeredActions?.length
           ? { checkpoint: choiceAskCheckpoint(input.offeredActions) }
           : {}),

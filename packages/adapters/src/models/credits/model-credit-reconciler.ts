@@ -179,6 +179,9 @@ function fallbackUsage(
   };
 }
 
+// At the journal's millisecond precision, so the stored checkpoint is the one summed to.
+const AUDIT_CHECKPOINT = Prisma.sql`(LOCALTIMESTAMP - interval '1 hour')::timestamp(3)`;
+
 /** Bounded, leased recovery: provider cost first, then counted tokens, never more than held. */
 export function createModelCreditReconciler(deps: {
   prisma: PrismaClient;
@@ -379,7 +382,7 @@ export function createModelCreditReconciler(deps: {
             });
         }),
       );
-      // Hourly full journal verification, paginated separately from frequent call recovery.
+      // Hourly journal verification, paginated separately from frequent call recovery.
       if (!balanceCursor && now.getTime() < nextBalanceAuditAt) return;
       const accounts = await prisma.modelCreditAccount.findMany({
         where: balanceCursor ? { organizationId: { gt: balanceCursor } } : {},
@@ -389,16 +392,34 @@ export function createModelCreditReconciler(deps: {
       });
       balanceCursor = accounts.length === 25 ? accounts.at(-1)!.organizationId : undefined;
       if (!balanceCursor) nextBalanceAuditAt = now.getTime() + 3_600_000;
+      if (!accounts.length) return;
+      const ids = Prisma.join(accounts.map((account) => account.organizationId));
+      // The journal is append-only, so each account keeps the sum of its events before a
+      // checkpoint and a check reads only the events since. The checkpoint trails the clock so
+      // a transaction still open when it moves cannot commit an event behind it. One account per
+      // statement: the row is locked only once its sum is known, never while others are summed.
+      for (const { organizationId } of accounts)
+        await prisma.$executeRaw`
+          UPDATE model_credit_accounts a SET
+            "auditedMicros" = a."auditedMicros" + COALESCE((
+              SELECT SUM(e."amountMicros") FROM billing_audit_events e
+              WHERE e."organizationId" = a."organizationId"
+                AND e."createdAt" >= COALESCE(a."auditedBefore", '-infinity')
+                AND e."createdAt" < c.cut
+            ), 0),
+            "auditedBefore" = c.cut
+          FROM (SELECT ${AUDIT_CHECKPOINT} AS cut) c
+          WHERE a."organizationId" = ${organizationId}
+            AND (a."auditedBefore" IS NULL OR a."auditedBefore" < c.cut)`;
       // One read checks the page; only accounts that disagree are locked and rebuilt.
-      const drifted = accounts.length
-        ? await prisma.$queryRaw<Array<{ organizationId: string }>>`
-            SELECT a."organizationId" FROM model_credit_accounts a
-            WHERE a."organizationId" IN (${Prisma.join(accounts.map((account) => account.organizationId))})
-              AND a."balanceMicros" <> COALESCE((
-                SELECT SUM(e."amountMicros") FROM billing_audit_events e
-                WHERE e."organizationId" = a."organizationId"
-              ), 0)`
-        : [];
+      const drifted = await prisma.$queryRaw<Array<{ organizationId: string }>>`
+        SELECT a."organizationId" FROM model_credit_accounts a
+        WHERE a."organizationId" IN (${ids})
+          AND a."balanceMicros" <> a."auditedMicros" + COALESCE((
+            SELECT SUM(e."amountMicros") FROM billing_audit_events e
+            WHERE e."organizationId" = a."organizationId"
+              AND e."createdAt" >= COALESCE(a."auditedBefore", '-infinity')
+          ), 0)`;
       for (let offset = 0; offset < drifted.length; offset += 5)
         await Promise.all(
           drifted.slice(offset, offset + 5).map(({ organizationId }) =>
@@ -411,7 +432,19 @@ export function createModelCreditReconciler(deps: {
                 _sum: { amountMicros: true },
               });
               const expected = total._sum.amountMicros ?? 0n;
-              if (expected === account.balanceMicros) return;
+              if (expected === account.balanceMicros) {
+                // The balance matches the whole journal, so the checkpoint is what was off.
+                await tx.$executeRaw`
+                  UPDATE model_credit_accounts a SET
+                    "auditedMicros" = COALESCE((
+                      SELECT SUM(e."amountMicros") FROM billing_audit_events e
+                      WHERE e."organizationId" = a."organizationId" AND e."createdAt" < c.cut
+                    ), 0),
+                    "auditedBefore" = c.cut
+                  FROM (SELECT ${AUDIT_CHECKPOINT} AS cut) c
+                  WHERE a."organizationId" = ${organizationId}`;
+                return;
+              }
               await tx.billingAuditEvent.create({
                 data: {
                   source: `balance:${organizationId}:${crypto.randomUUID()}`,

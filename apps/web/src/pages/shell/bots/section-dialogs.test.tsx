@@ -16,10 +16,6 @@ vi.mock("../../../lib/query/rpc", () => ({
   createSpaceRpc: () => ({}),
   selectedSpaceId: () => null,
 }));
-vi.mock("@lingui/react/macro", () => ({
-  useLingui: () => ({ t: String.raw.bind(null) }),
-  Trans: ({ children }: { children: ReactNode }) => children,
-}));
 
 import {
   NewBotSectionDialog,

@@ -22,6 +22,8 @@ import {
   DialogHeader,
   DialogTitle,
   DropdownMenuItem,
+  FormActions,
+  SectionHeading,
   Spinner,
 } from "@rakazo/ui-web";
 import { useQuery } from "@tanstack/react-query";
@@ -29,7 +31,9 @@ import { Unplug, X } from "lucide-react";
 import type { ReactNode } from "react";
 import { useEffect, useRef, useState } from "react";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
+import { Notice } from "../../components/Notice";
 import { SettingsPageHeader } from "../../components/settings/SettingsPageHeader";
+import { SettingsCard } from "../../components/settings/SettingsRows";
 import type { ModelCredential } from "../../lib/models/model-auth";
 import { useSpaceQueries } from "../../lib/query/query";
 import { CompatibleModelFields } from "./compatible-model-fields";
@@ -88,7 +92,6 @@ export function ModelSettingsOverlay({
     isOpenAiCompatible,
     loading,
     me,
-    notice,
     pending,
     provider,
     refresh,
@@ -115,7 +118,11 @@ export function ModelSettingsOverlay({
   // Adding another account is open to every provider, connected or not.
   const allProviders = popularModelProvidersFirst<ConnectableProvider>(
     [
-      ...groups.map((group) => ({ id: group.id, name: group.name })),
+      ...groups.map((group) => ({
+        id: group.id,
+        name: group.name,
+        ...(group.entries[0]?.auth ? { auth: group.entries[0].auth } : {}),
+      })),
       ...(groups.some((group) => group.id === OPENAI_COMPATIBLE_PROVIDER_ID)
         ? endpointPresets.map((preset) => ({
             id: OPENAI_COMPATIBLE_PROVIDER_ID,
@@ -219,50 +226,56 @@ export function ModelSettingsOverlay({
   // Always the last thing on a connection's page.
   const connectionFooter =
     connected && credential ? (
-      <div className="mt-8 flex flex-wrap items-center gap-2 border-t border-border pt-4">
+      <FormActions
+        className="mt-8 border-t border-border pt-4"
+        destructive={
+          <Button
+            type="button"
+            variant="destructive-secondary"
+            size="sm"
+            disabled={busy}
+            onClick={() => setConfirmDisconnect(true)}
+          >
+            <Unplug data-icon="inline-start" />
+            {pending === "disconnect" ? <Trans>Disconnecting…</Trans> : <Trans>Disconnect</Trans>}
+          </Button>
+        }
+      >
         <ConnectionNameField key={credential.id} credential={credential} disabled={busy} />
-        <Button
-          type="button"
-          variant="destructive-secondary"
-          size="sm"
-          disabled={busy}
-          onClick={() => setConfirmDisconnect(true)}
-        >
-          <Unplug data-icon="inline-start" />
-          {pending === "disconnect" ? <Trans>Disconnecting…</Trans> : <Trans>Disconnect</Trans>}
-        </Button>
-      </div>
+      </FormActions>
     ) : null;
 
   const connection = selected ? (
     isOpenAiCompatible ? (
       <>
         <CompatibleModelFields {...model} keyField={<CompatibleKeyInput {...model} />} />
-        <Button
-          type="button"
-          variant="secondary"
-          className="mt-3"
-          size="sm"
-          disabled={busy || !model.openAiCompatibleReady}
-          onClick={() => void connectKey()}
-        >
-          {pending === "connect" ? <Trans>Saving…</Trans> : <Trans>Save</Trans>}
-        </Button>
+        <FormActions className="mt-3">
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            disabled={busy || !model.openAiCompatibleReady}
+            onClick={() => void connectKey()}
+          >
+            {pending === "connect" ? <Trans>Saving…</Trans> : <Trans>Save</Trans>}
+          </Button>
+        </FormActions>
       </>
     ) : credential ? (
       <>
         <ConnectionControls {...model} />
         {settingsDirty ? (
-          <Button
-            type="button"
-            variant="secondary"
-            size="sm"
-            className="mt-4"
-            disabled={busy}
-            onClick={() => void connectKey({ settingsOnly: true })}
-          >
-            {pending === "settings" ? <Trans>Saving…</Trans> : <Trans>Save</Trans>}
-          </Button>
+          <FormActions className="mt-4">
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              disabled={busy}
+              onClick={() => void connectKey({ settingsOnly: true })}
+            >
+              {pending === "settings" ? <Trans>Saving…</Trans> : <Trans>Save</Trans>}
+            </Button>
+          </FormActions>
         ) : null}
       </>
     ) : (
@@ -293,34 +306,38 @@ export function ModelSettingsOverlay({
     title: ReactNode;
     onClose: () => void;
     children: ReactNode;
-  }) => (
-    <div
-      ref={panelRef}
-      className={framed ? "mt-3 rounded-xl border border-border px-4 py-4" : "pt-1"}
-      data-testid={testId}
-    >
-      <div className={framed ? "mb-3 flex items-center justify-between gap-3" : "sr-only"}>
-        <h4
-          data-testid={`${testId}-title`}
-          className="flex min-w-0 items-baseline gap-2 text-body-lg font-medium text-foreground"
-        >
-          {title}
-        </h4>
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-sm"
-          className="-me-1.5 shrink-0 text-muted-foreground"
-          aria-label={t`Close`}
-          tabIndex={framed ? undefined : -1}
-          onClick={onClose}
-        >
-          <X />
-        </Button>
+  }) => {
+    const inner = (
+      <>
+        <div className={framed ? "mb-3 flex items-center justify-between gap-3" : "sr-only"}>
+          <SectionHeading
+            as="h4"
+            data-testid={`${testId}-title`}
+            className="flex min-w-0 items-baseline gap-2"
+          >
+            {title}
+          </SectionHeading>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            className="-me-1.5 shrink-0 text-muted-foreground"
+            aria-label={t`Close`}
+            tabIndex={framed ? undefined : -1}
+            onClick={onClose}
+          >
+            <X />
+          </Button>
+        </div>
+        {children}
+      </>
+    );
+    return (
+      <div ref={panelRef} className={framed ? "mt-3" : "pt-1"} data-testid={testId}>
+        {framed ? <SettingsCard>{inner}</SettingsCard> : inner}
       </div>
-      {children}
-    </div>
-  );
+    );
+  };
 
   const panelFor = (framed: boolean) =>
     panelFrame({
@@ -343,14 +360,9 @@ export function ModelSettingsOverlay({
   const connectionPanel = (
     <>
       {error ? (
-        <p className="mb-4 text-body text-destructive" role="alert">
+        <Notice tone="error" className="mb-4">
           {error}
-        </p>
-      ) : null}
-      {notice ? (
-        <p className="mb-4 text-body text-success" role="status">
-          {notice}
-        </p>
+        </Notice>
       ) : null}
       {/* Edits made while a save is in flight would be replaced by what it saved. */}
       <fieldset className="contents" disabled={pending === "connect" || pending === "settings"}>
@@ -362,14 +374,9 @@ export function ModelSettingsOverlay({
   const content = (
     <>
       {error && !connectionAt ? (
-        <p className="mb-4 text-body text-destructive" role="alert">
+        <Notice tone="error" className="mb-4">
           {error}
-        </p>
-      ) : null}
-      {notice && !connectionAt ? (
-        <p className="mb-4 text-body text-success" role="status">
-          {notice}
-        </p>
+        </Notice>
       ) : null}
       {me && !loading ? (
         <>

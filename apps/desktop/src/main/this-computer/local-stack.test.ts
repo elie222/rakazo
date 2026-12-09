@@ -29,6 +29,7 @@ import {
   stackFailureMessage,
   stackResourceDir,
 } from "./local-stack.js";
+import { writePhoneAccessConfig } from "./phone-access.js";
 
 const COMPOSE_DIR = path.resolve(
   import.meta.dirname,
@@ -1531,5 +1532,38 @@ describe("LocalStackController", () => {
     // copyFile/readFile ENOENT must not leak absolute paths into user-facing state.
     expect(state.message).not.toContain(resourceDir);
     expect(state.message).not.toContain(root);
+  });
+
+  it("keeps loopback bind by default and applies explicit LAN or HTTPS phone access", async () => {
+    const stack = controller({ detectLanIp: () => "192.168.1.25" });
+
+    // Default off mode: strictly loopback-only.
+    expect((await stack.start()).phase).toBe("ready");
+    const defaultUp = calls.findLast((call) => call.args.includes("up"));
+    expect(defaultUp?.env.RAKAZO_WEB_BIND).toBe("127.0.0.1");
+    expect(defaultUp?.env.RAKAZO_EXTRA_AUTH_ORIGINS).toBeUndefined();
+    expect(defaultUp?.env.RAKAZO_ALLOWED_HOSTS).toBeUndefined();
+    expect(await stack.matchesDesiredStack()).toBe(true);
+
+    // Switching to LAN invalidates reuse and binds only the web proxy to 0.0.0.0.
+    await writePhoneAccessConfig(stackDir(root), { mode: "lan" });
+    expect(await stack.matchesDesiredStack()).toBe(false);
+    expect((await stack.start()).phase).toBe("ready");
+    const lanUp = calls.findLast((call) => call.args.includes("up"));
+    expect(lanUp?.env.RAKAZO_WEB_BIND).toBe("0.0.0.0");
+    expect(lanUp?.env.RAKAZO_EXTRA_AUTH_ORIGINS).toBe("http://192.168.1.25:5173");
+    expect(lanUp?.env.RAKAZO_API_PORT).toBe("0");
+
+    // Switching to HTTPS keeps the web bind on 127.0.0.1 and allowlists only that origin/host.
+    await writePhoneAccessConfig(stackDir(root), {
+      mode: "https",
+      origin: "https://mac-mini.tail1234.ts.net",
+    });
+    expect(await stack.matchesDesiredStack()).toBe(false);
+    expect((await stack.start()).phase).toBe("ready");
+    const httpsUp = calls.findLast((call) => call.args.includes("up"));
+    expect(httpsUp?.env.RAKAZO_WEB_BIND).toBe("127.0.0.1");
+    expect(httpsUp?.env.RAKAZO_EXTRA_AUTH_ORIGINS).toBe("https://mac-mini.tail1234.ts.net");
+    expect(httpsUp?.env.RAKAZO_ALLOWED_HOSTS).toBe("mac-mini.tail1234.ts.net");
   });
 });

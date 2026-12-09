@@ -50,13 +50,20 @@ when there's something to send. During a call you can
 transcript stays in the chat afterwards.
 
 To switch languages during a call, turn on **Detect call language automatically** in
-**Settings → Voice**. This setting applies to new calls on this device. It uses the configured
-transcription provider instead of the device or browser recognizer and asks before sharing audio.
-Supported languages and any charges depend on the provider.
+**Settings → Voice**. This setting applies on this device, to a call in progress from your next
+turn. It uses the configured transcription provider instead of the device or browser recognizer
+and asks before sharing audio. Supported languages and any charges depend on the provider.
 
 Bots can call you too: ask "call me at 5 to go over the day", or a bot may call when you've missed
 the same reminder several times. You'll see that the bot is calling you; answer or **Decline**. A
 missed call shows **Call back** in the chat.
+
+## Have a bot phone a business
+
+When phone calls are enabled on your server, a bot can phone US and Canadian businesses on your
+behalf: navigating menus, waiting on hold and speaking through your voice connection. Every call
+asks for your approval first and shows a live transcript card in the chat where you can message
+the bot while it's on the line. See [Phone calls](./self-host-phone-calls.md) for server setup.
 
 ## On mobile
 
@@ -69,6 +76,9 @@ recognition follows the phone's preferred language. To use Portuguese recognitio
 set to English, choose **Português (Brasil)** in **Settings → General → Language**.
 
 On Android, a call keeps going with the screen off.
+
+On Apple Watch, you can speak to a bot from any chat, or assign the **Talk to Bot** shortcut to
+the Action button on Apple Watch Ultra to open a chosen bot and start listening.
 
 ## Join a meeting
 

@@ -25,6 +25,7 @@ import {
   MODEL_KEY_REJECTED_ERROR,
   parseModelHeaders,
 } from "@rakazo/contracts";
+import { isAbortError } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging";
 import type { Dispatcher } from "undici";
 import { Agent } from "undici";
@@ -46,6 +47,7 @@ import { releaseTransportWithBody } from "../../../network/local-service-endpoin
 import type { ResolvedAddress, ResolveHostname } from "../../../network/network-address.js";
 import { createAddressCheckedLookup } from "../../../network/network-address.js";
 import {
+  ADDRESS_ATTEMPT_TIMEOUT_MS,
   captureProxySettings,
   createCheckedProxyDispatcher,
 } from "../../../network/proxy-dispatcher.js";
@@ -359,6 +361,7 @@ export function createOpenAiCompatibleFetch(
         connect: {
           timeout: connectTimeout,
           ...tls,
+          autoSelectFamilyAttemptTimeout: ADDRESS_ATTEMPT_TIMEOUT_MS,
           ...(ipVersion(hostname) === 0
             ? { lookup: createOpenAiCompatibleLookup(url, resolve, opts) }
             : {}),
@@ -778,12 +781,7 @@ async function listOpenAiCompatibleModels(
       modelsUrl.searchParams.set("after_id", cursor);
     }
   } catch (error) {
-    const aborted =
-      (error instanceof Error && error.name === "AbortError") ||
-      (typeof DOMException !== "undefined" &&
-        error instanceof DOMException &&
-        error.name === "AbortError");
-    if (aborted) {
+    if (isAbortError(error)) {
       // Caller-cancelled probes keep the original AbortError; the 5s probe budget gets a hint.
       if (signal?.aborted) throw error;
       throw new ConnectionSetupError(

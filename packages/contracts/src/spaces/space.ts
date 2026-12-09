@@ -29,6 +29,7 @@ export const SpaceBotSchema = ListedBotSchema.pick({
   threadStatus: true,
   runErrorId: true,
   updatedAt: true,
+  conversationMode: true,
 });
 export type SpaceBot = z.infer<typeof SpaceBotSchema>;
 
@@ -132,6 +133,7 @@ export const SpaceMemoryConfigSchema = z.object({
   settings: z.record(z.string(), z.string()),
   defaultMemoryScope: MemoryScopeSchema,
   updatedAt: z.string(),
+  connectionVersion: z.string().optional(),
   /** One line naming the connection, written by the provider. Absent from older servers. */
   connectionLabel: z.string().optional(),
 });
@@ -146,11 +148,20 @@ export const SpaceChangeKind = z.enum([
   "routines",
   "meetings",
   "artifacts",
+  "board",
   "meetingCalendar",
   "pages",
+  "pins",
+  "collections",
+  "mail",
   "nativeCalendar",
   "preferences",
+  "memory",
+  "messagePins",
   "integrations",
+  "vault",
+  /** Work is waiting for one of the user's paired phones. */
+  "deviceWork",
 ]);
 export type SpaceChangeKind = z.infer<typeof SpaceChangeKind>;
 
@@ -160,4 +171,5 @@ export const CAPABILITY_READ_PATHS = [
   "agentSkills/list",
   "agentSkills/get",
   "mcp/servers/list",
+  "spacePolicy/get",
 ] as const;

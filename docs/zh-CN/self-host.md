@@ -5,6 +5,14 @@
 在自己掌控的机器上运行 API、后台任务、网页应用、数据库和机器人计算机。
 Rakazo 需要持续运行的后端服务，不是静态网站；`apps/www` 中的官网可以单独托管。
 
+## 托管平台
+
+选择一种一键部署方式。
+
+- [部署到 DigitalOcean](https://marketplace.digitalocean.com/apps/rakazo?refcode=de7fd0239eb7&action=deploy)（推荐链接），创建预装 Rakazo 的 Droplet。
+- [部署到 Railway](https://railway.com/new/template/rakazo-template)（[设置指南（英文）](../../infra/railway/README.md)）
+- [部署到 Render](https://render.com/deploy?repo=https://github.com/elie222/rakazo)（[设置指南（英文）](../../infra/render/README.md)）
+
 ## 准备条件
 
 - 一台 2 vCPU、4 GB 内存的服务器。Rakazo 本身约占 1 GB；每台运行中的机器人计算机最多可用 2 GB（`RAKAZO_COMPUTER_MEMORY`），因此有多个繁忙机器人时请增加内存，或使用远程计算机提供商。
@@ -37,7 +45,7 @@ bash install-images.sh
 
 `SANDBOX_PROVIDER` 默认为 `docker`，无需远程计算机服务账号即可使用本地 Docker 计算机。
 镜像版 Compose 会在内部网络运行沙箱监督服务，并拉取计算机镜像。
-可选远程提供商为 `e2b`、`novita`、`daytona`、`createos` 和 `boat`；选择后填写对应的 API 密钥。
+可选远程提供商为 `e2b`、`novita`、`daytona`、`createos`、`boat` 或 `digitalocean`；选择后填写对应的 API 密钥。
 远程计算机的选择与密钥配置见[计算机提供商（英文）](../self-host-sandbox-providers.md)。
 无论选择哪种提供商，这套 Compose 都要求配置 `SANDBOX_SUPERVISOR_TOKEN`；留空会拒绝启动。
 
@@ -95,10 +103,6 @@ https://raw.githubusercontent.com/elie222/rakazo/main/infra/compose/docker-compo
 
 安装脚本、Compose 文件或镜像无法下载时，见[受限网络与镜像下载](./self-host-restricted-network.md)。
 下载镜像设置不会自动解决模型和远程计算机提供商的网络访问问题。
-
-## 托管平台
-
-如果不想自己管理服务器，可以[部署到 Railway](https://railway.com/new/template/rakazo-template)（[设置指南（英文）](../../infra/railway/README.md)）或[部署到 Render](https://render.com/deploy?repo=https://github.com/elie222/rakazo)（[设置指南（英文）](../../infra/render/README.md)）。
 
 ## 任意 VPS：粘贴 user data
 
@@ -198,6 +202,24 @@ docker compose --env-file .env -f docker-compose.images.yml exec api \
 
 `bot webhook-key` 为没有 webhook 密钥的机器人生成新密钥，并打印其 webhook URL（有[已发布的 webhook 地址（英文）](../self-host-webhooks.md)时使用该地址，否则使用 `API_URL`，再加上 `/api/v1/bots/<bot-id>/webhook`）和密钥。机器人已有密钥时只打印 URL；`--rotate` 会替换密钥，旧密钥随即失效。`--json` 打印一行 `{"botId","url","key","created"}`，便于通过管道传给其他程序，让密钥不出现在聊天和日志中。每个新密钥都会记录为带 `by: operator` 的 `credential.changed` [安全事件（英文）](../self-host-observability.md#security-events)。
 
+### 暂停 Space
+
+```sh
+node dist/cli/admin.js space pause <space-id>
+node dist/cli/admin.js space status <space-id>
+node dist/cli/admin.js space resume <space-id>
+```
+
+`space pause` 会冻结一个 Space，例如在将其数据库复制到别处时使用。正在进行的运行会被取消。任何触发器都不会启动新的运行，例行任务和排队中的任务会暂停等待，其成员和 API 密钥会收到 “This space is paused” 错误。发往该 Space 的聊天消息和 Webhook 会被接收并丢弃，因此恢复后不会重放。发往其机器人的邮件则会以临时失败拒绝，让发件方邮件服务器保留并在 Space 恢复后重试投递，或在迁移后投递到新服务器。其计算机保持原样。`space status` 会报告是否仍有活跃运行；如果有，请再次运行 `space pause`。已停止运行的 worker 可能需要几分钟完成当前步骤，因此当 `status` 给出时间时，请等到该时间后再复制。`space resume` 会将其恢复原状：等待中的任务会继续执行，暂停期间到期的例行任务会执行一次。这两个操作都会记入审计日志。
+
+### 删除计算机
+
+```sh
+node dist/cli/admin.js computer delete <computer-id> --confirm
+```
+
+`computer delete` 会永久移除一台没有机器人使用的云计算机，包括其在提供商处的沙箱、已保存文件和数据库记录。其用量历史会保留。如果仍有机器人使用该计算机，命令会拒绝执行。省略 `--confirm` 可以预览将删除的内容。
+
 ### 删除账号与计费
 
 用 `node dist/cli/admin.js access grant <email> <free-months> [standard|pro|max|ultra]` 赠送自带密钥使用权限。例如，`node dist/cli/admin.js access grant person@example.test 6 max` 会在不创建订阅的情况下提供六个 30 天月的 Max 权益。同一命名档位的赠送会延长其到期时间。当组织使用自己的 API 密钥，且没有有效订阅或等待计费恢复的订阅时，适用未过期的最高命名档位。省略档位时使用原来的 Standard 权限赠送。
@@ -228,5 +250,5 @@ docker compose -f docker-compose.images.yml exec api node dist/cli/diagnostics.j
 docker compose --env-file .env -f infra/compose/docker-compose.yml exec api node dist/cli/diagnostics.js
 ```
 
-报告包含版本、功能开关、迁移状态、MCP 健康状态与最近运行情况；不会输出密钥、设置值、姓名、地址、路径或消息内容。
+报告包含版本、功能开关、迁移状态、任务队列健康状况、各机器人的 MCP 服务器健康状态、过去一天按类型分组的失败运行以及最近运行情况；不会输出密钥、设置值、姓名、地址、路径或消息内容，服务器、机器人和运行仅显示为短哈希。
 用户让机器人报告问题时，反馈只保存在本服务器的 `feedback_reports` 表中，不会自动发送给 Rakazo 项目。

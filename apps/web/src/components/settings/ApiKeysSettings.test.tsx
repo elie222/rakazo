@@ -15,11 +15,6 @@ vi.mock("../../lib/query/rpc", () => ({
   createSpaceRpc: () => rpcMock,
   selectedSpaceId: () => null,
 }));
-vi.mock("@lingui/react/macro", () => {
-  const t = (parts: TemplateStringsArray, ...values: unknown[]) =>
-    String.raw({ raw: parts }, ...values);
-  return { useLingui: () => ({ t }), Trans: ({ children }: { children: ReactNode }) => children };
-});
 vi.mock("@rakazo/ui-web", () => ({
   Button: ({
     variant: _variant,
@@ -29,9 +24,12 @@ vi.mock("@rakazo/ui-web", () => ({
   Input: (props: ComponentProps<"input">) => <input {...props} />,
   Field: ({ children }: { children: ReactNode }) => <div>{children}</div>,
   FieldGroup: ({ children }: { children: ReactNode }) => <div>{children}</div>,
+  FormActions: ({ children }: { children: ReactNode }) => <div>{children}</div>,
   FieldLabel: ({ htmlFor, children }: { htmlFor: string; children: ReactNode }) => (
     <label htmlFor={htmlFor}>{children}</label>
   ),
+  SectionHeading: ({ children }: { children: ReactNode }) => <h3>{children}</h3>,
+  toast: { error: vi.fn() },
   useCopyText: () => [false, () => undefined],
 }));
 vi.mock("../account/ConfirmIdentityDialog", () => ({

@@ -2,14 +2,24 @@ import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { signInProviders } from "@rakazo/contracts";
 import {
+  authCapabilities,
+  authFlow,
   credentialIssue,
+  initialAuthFlow,
   MAX_PASSWORD_LENGTH,
   PASSWORD_RULES,
   suggestEmailCorrection,
 } from "@rakazo/core";
 import { fetchFresh } from "@rakazo/core/query";
 import { Redirect, useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
-import { useCallback, useContext, useEffect, useState } from "react";
+import {
+  useCallback,
+  useContext,
+  useEffect,
+  useReducer,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import {
   AccessibilityInfo,
   ActivityIndicator,
@@ -28,8 +38,11 @@ import Svg, { Path } from "react-native-svg";
 import { NativeActionButton } from "../components/native/native-action-button";
 import { SocialSignInButtons } from "../components/settings/social-sign-in-buttons";
 import { currentApiBase } from "../lib/api/api";
+import { switchAccount } from "../lib/api/api-server";
 import { displayApiHost, usesCustomApiBase } from "../lib/api/endpoint";
-import { loadSessionToken } from "../lib/api/session";
+import { serverHeaders } from "../lib/api/server-headers";
+import { parkedAccounts, subscribeParkedAccounts } from "../lib/api/server-sessions";
+import { settledSessionToken } from "../lib/api/session";
 import { credentialIssueText, errorText } from "../lib/api/user-error";
 import type { PasswordResetCapabilities } from "../lib/auth/api-auth";
 import {
@@ -40,7 +53,6 @@ import {
   signInWithCode,
   signUp,
 } from "../lib/auth/api-auth";
-import type { AuthMode } from "../lib/auth/auth-routing";
 import { initialAuthMode } from "../lib/auth/auth-routing";
 import { passkeysAvailable, signInWithPasskey } from "../lib/auth/passkey";
 import { continueWithSso } from "../lib/auth/sso";
@@ -59,7 +71,16 @@ export default function SignIn() {
   const tokens = useMobileTokens();
   const router = useRouter();
   const { mode: requestedMode } = useLocalSearchParams<{ mode?: string | string[] }>();
-  const [mode, setMode] = useState<AuthMode>(() => initialAuthMode(requestedMode));
+  const [flow, dispatch] = useReducer(
+    authFlow<PasswordResetCapabilities>,
+    initialAuthMode(requestedMode),
+    initialAuthFlow<PasswordResetCapabilities>,
+  );
+  const { mode } = flow;
+  const reset = authCapabilities(flow);
+  const capabilityError = flow.capabilities.status === "failed";
+  const emailStep = flow.step === "email";
+  const resetSent = flow.step === "sent";
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [emailBlurred, setEmailBlurred] = useState(false);
@@ -72,22 +93,15 @@ export default function SignIn() {
   const [ready, setReady] = useState(false);
   const [hasSession, setHasSession] = useState(false);
   const [apiBase, setApiBase] = useState(() => currentApiBase());
-  const [reset, setReset] = useState<PasswordResetCapabilities | null>(null);
-  const [capabilityError, setCapabilityError] = useState(false);
-  const [capabilityAttempt, setCapabilityAttempt] = useState(0);
-  const [resetSent, setResetSent] = useState(false);
   const [code, setCode] = useState("");
-  const [codeSent, setCodeSent] = useState(false);
-  const [emailStep, setEmailStep] = useState(false);
   const [passkeys, setPasskeys] = useState(false);
+  // Adding an account parks the one in use; until another signs in, it is one tap away.
+  const parked = useSyncExternalStore(subscribeParkedAccounts, parkedAccounts);
+  const returnTo = parked.find((account) => account.apiBase === apiBase);
 
   useEffect(() => {
     setPasswordVisible(false);
   }, [mode, apiBase]);
-
-  useEffect(() => {
-    setEmailStep(false);
-  }, [apiBase]);
 
   useFocusEffect(
     useCallback(() => {
@@ -95,31 +109,34 @@ export default function SignIn() {
     }, []),
   );
 
+  // A switch on the Server screen can bring back a session kept for the server chosen.
   useEffect(() => {
-    void loadSessionToken().then((token) => {
+    let active = true;
+    void settledSessionToken().then((token) => {
+      if (!active) return;
       setHasSession(Boolean(token));
       setReady(true);
     });
-  }, []);
+    return () => {
+      active = false;
+    };
+  }, [apiBase]);
 
   useEffect(() => {
     let active = true;
-    setReset(null);
-    setCapabilityError(false);
-    // A code belongs to the server that sent it.
-    setCodeSent(false);
+    dispatch({ type: "load" });
     setCode("");
     void passwordResetCapabilities()
       .then((capabilities) => {
-        if (active) setReset(capabilities);
+        if (active) dispatch({ type: "loaded", capabilities });
       })
       .catch(() => {
-        if (active) setCapabilityError(true);
+        if (active) dispatch({ type: "loadFailed" });
       });
     return () => {
       active = false;
     };
-  }, [apiBase, capabilityAttempt]);
+  }, [apiBase, flow.attempt]);
 
   useEffect(() => {
     let active = true;
@@ -133,8 +150,10 @@ export default function SignIn() {
   }, [reset]);
 
   useEffect(() => {
-    if (resetSent || codeSent) AccessibilityInfo.announceForAccessibility(t`Check your email`);
-  }, [resetSent, codeSent, t]);
+    if (flow.step === "sent" || flow.step === "code") {
+      AccessibilityInfo.announceForAccessibility(t`Check your email`);
+    }
+  }, [flow.step, t]);
 
   if (!ready) {
     return (
@@ -155,8 +174,8 @@ export default function SignIn() {
   const providers = reset ? signInProviders(reset) : [];
   const codeFlow = Boolean(reset?.passwordAuth && reset.emailCode && mode !== "forgot");
   // A blank password asks for an emailed code, so code-only accounts need no toggle.
-  const usingCode = codeFlow && (codeSent || !password);
-  const codeStep = codeFlow && codeSent;
+  const codeStep = codeFlow && flow.step === "code";
+  const usingCode = codeFlow && (codeStep || !password);
   const chooser = Boolean(
     reset?.passwordAuth && providers.length > 0 && !emailStep && mode !== "forgot" && !codeStep,
   );
@@ -192,15 +211,15 @@ export default function SignIn() {
           throw new Error(t`Password recovery is not configured for this server`);
         }
         await requestPasswordReset(email.trim(), reset.resetUrl);
-        setResetSent(true);
+        dispatch({ type: "emailSent" });
         return;
       }
-      if (usingCode && !codeSent) {
+      if (usingCode && !codeStep) {
         const sentFrom = apiBase;
         await sendSignInCode(email.trim());
         if (currentApiBase() !== sentFrom) return;
         setCode("");
-        setCodeSent(true);
+        dispatch({ type: "codeSent" });
         return;
       }
       // Everything past this point saves new credentials, which deletes the unsent
@@ -222,7 +241,7 @@ export default function SignIn() {
           name.trim() || trimmedEmail.split("@")[0] || "User",
         );
         if (result.verificationRequired) {
-          setResetSent(true);
+          dispatch({ type: "emailSent" });
           return;
         }
       } else {
@@ -258,6 +277,25 @@ export default function SignIn() {
       if (await run()) await openApp();
     } catch (err) {
       setError(errorText(err, t`Could not continue`));
+    } finally {
+      setPending(false);
+    }
+  }
+
+  async function returnToAccount() {
+    if (pending || !returnTo) return;
+    // A session the server rejected keeps its unsent messages until another one starts.
+    if (!(await confirmUnsentSendLoss("account-switch"))) return;
+    setPending(true);
+    setError(null);
+    try {
+      const switched = await switchAccount(
+        { apiBase, headers: serverHeaders(apiBase) },
+        returnTo.userId,
+      );
+      if (!switched.ok) setError(switched.error);
+      else if (await settledSessionToken()) await openApp();
+      else setError(t`Could not continue`);
     } finally {
       setPending(false);
     }
@@ -310,7 +348,7 @@ export default function SignIn() {
                     hitSlop={8}
                     onPress={() => {
                       setError(null);
-                      setEmailStep(false);
+                      dispatch({ type: "back" });
                     }}
                     style={{
                       alignSelf: "flex-start",
@@ -369,7 +407,7 @@ export default function SignIn() {
                       marginTop: 8,
                     }}
                   >
-                    {t`Persistent AI teammates that do real work`}
+                    {t`Your team of AI bots`}
                   </Text>
                 ) : null}
                 {resetSent ? (
@@ -377,9 +415,7 @@ export default function SignIn() {
                     <Pressable
                       accessibilityRole="button"
                       onPress={() => {
-                        setMode("in");
-                        setResetSent(false);
-                        setCodeSent(false);
+                        dispatch({ type: "backToSignIn" });
                       }}
                     >
                       <Text style={{ color: tokens.foreground, fontSize: 15, fontWeight: "600" }}>
@@ -396,7 +432,7 @@ export default function SignIn() {
                         </Text>
                         <NativeActionButton
                           label={t`Retry`}
-                          onPress={() => setCapabilityAttempt((value) => value + 1)}
+                          onPress={() => dispatch({ type: "retry" })}
                         />
                       </View>
                     ) : !reset ? (
@@ -465,7 +501,7 @@ export default function SignIn() {
                           prominence="quiet"
                           disabled={pending}
                           onPress={() => {
-                            setCodeSent(false);
+                            dispatch({ type: "back" });
                             setCode("");
                             setError(null);
                           }}
@@ -479,7 +515,7 @@ export default function SignIn() {
                           disabled={pending}
                           onEmail={() => {
                             setError(null);
-                            setEmailStep(true);
+                            dispatch({ type: "chooseEmail" });
                           }}
                           onPasskey={
                             passkeys ? () => void externalSignIn(signInWithPasskey) : undefined
@@ -633,7 +669,7 @@ export default function SignIn() {
                             accessibilityRole="button"
                             hitSlop={8}
                             onPress={() => {
-                              setMode("forgot");
+                              dispatch({ type: "switchMode", mode: "forgot" });
                               setError(null);
                             }}
                             style={{ alignSelf: "center", marginTop: 16 }}
@@ -664,7 +700,7 @@ export default function SignIn() {
                             accessibilityRole="button"
                             hitSlop={8}
                             onPress={() => {
-                              setMode((current) => (current === "in" ? "up" : "in"));
+                              dispatch({ type: "switchMode", mode: mode === "in" ? "up" : "in" });
                               setError(null);
                             }}
                             style={{ marginLeft: 5 }}
@@ -686,6 +722,19 @@ export default function SignIn() {
                 )}
               </View>
             </ScrollView>
+            {returnTo ? (
+              <Pressable
+                accessibilityRole="button"
+                disabled={pending}
+                hitSlop={12}
+                onPress={() => void returnToAccount()}
+                style={{ alignItems: "center", paddingHorizontal: 24, paddingTop: 8 }}
+              >
+                <Text style={{ color: tokens.mutedForeground, fontSize: 13 }}>
+                  {t`Back to ${ph({ email: returnTo.email })}`}
+                </Text>
+              </Pressable>
+            ) : null}
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={

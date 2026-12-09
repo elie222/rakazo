@@ -12,7 +12,7 @@ import { localizeModelEntry } from "@rakazo/i18n/model-provider";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import { isCancelledError, useQuery } from "@tanstack/react-query";
 import type { Href } from "expo-router";
-import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
+import { useFocusEffect, useIsFocused, useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, ScrollView, StyleSheet, Text } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -26,6 +26,7 @@ import { ModelRoleSettings } from "../../components/models/model-role-settings";
 import { SpaceBotsModel } from "../../components/settings/space-bots-model";
 import { LoadFailure } from "../../components/ui/load-failure";
 import type { MobileBot, MobileModel, MobileModelCredential } from "../../lib/api/mobile-types";
+import { useSpaceChanges } from "../../lib/api/roster-signals";
 import { errorText } from "../../lib/api/user-error";
 import { mobileTokens } from "../../lib/appearance/appearance";
 import { useSideInsets } from "../../lib/layout/side-insets";
@@ -80,7 +81,7 @@ export default function Models() {
   const openedRef = useRef(false);
   const pickerRequestRef = useRef<string | null>(null);
   const connectionRequestRef = useRef<string | null>(null);
-  const returningFromPickerRef = useRef(false);
+  const [pickerOpen, setPickerOpen] = useState(false);
 
   useEffect(
     () => () => {
@@ -123,36 +124,42 @@ export default function Models() {
     [spaceId, target.scope, t],
   );
 
+  // Open pickers share these reads while the settings screen is behind them.
+  const focused = useIsFocused();
+  useSpaceChanges("preferences", () => load(), focused || pickerOpen);
+
   useFocusEffect(
     useCallback(() => {
-      // A picker pick saves through the list itself; only connections change what loads here.
-      if (returningFromPickerRef.current) returningFromPickerRef.current = false;
-      else {
-        void load(!openedRef.current);
-        openedRef.current = true;
+      const pickerId = pickerRequestRef.current;
+      if (pickerId) {
+        closeModelPicker(pickerId);
+        pickerRequestRef.current = null;
+        setPickerOpen(false);
       }
+      void load(!openedRef.current || pickerId !== null);
+      openedRef.current = true;
     }, [load]),
   );
 
-  /** A picker reopened after connecting returns to a list that must reload its connections. */
-  function pickerRoute(request: ModelPickerRequest): Href {
+  function pickerRoute(request: ModelPickerRequest) {
     if (pickerRequestRef.current) closeModelPicker(pickerRequestRef.current);
     const requestId = openModelPicker(request);
     pickerRequestRef.current = requestId;
-    returningFromPickerRef.current = false;
-    return { pathname: "/model-picker", params: { requestId } };
+    setPickerOpen(true);
+    return { pathname: "/model-picker", params: { requestId } } as const;
   }
 
   function pushModelPicker(request: ModelPickerRequest) {
-    router.push(pickerRoute(request));
-    returningFromPickerRef.current = true;
+    const route = pickerRoute(request);
+    router.push(route);
+    return route.params.requestId;
   }
 
   function connectionRoute(request: ModelConnectionRequest): Href {
     if (connectionRequestRef.current) closeModelConnection(connectionRequestRef.current);
     const requestId = openModelConnection(request);
     connectionRequestRef.current = requestId;
-    returningFromPickerRef.current = false;
+    setPickerOpen(false);
     return { pathname: "/model-connection", params: { requestId } };
   }
 
@@ -189,6 +196,7 @@ export default function Models() {
       grouped.set(entry.provider, {
         id: entry.provider,
         name: providerDisplayName(localizeModelEntry(entry)),
+        ...(entry.auth ? { auth: entry.auth } : {}),
       });
     }
     const all = [...grouped.values()];

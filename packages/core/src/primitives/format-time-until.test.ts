@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { formatTimeUntil } from "./format-time-until.js";
+import { formatFutureTimeUntil, formatTimeUntil } from "./format-time-until.js";
 
 const now = Date.parse("2026-11-10T12:00:00Z");
 const at = (minutes: number) => new Date(now + minutes * 60_000).toISOString();
@@ -13,4 +13,10 @@ it("says how long until a reset in the two largest units", () => {
 it("is empty for an unknown time and never counts below a minute", () => {
   expect(formatTimeUntil(null, "en", now)).toBe("");
   expect(formatTimeUntil(at(-5), "en", now)).toBe("1m");
+});
+
+it("drops elapsed or invalid reset times in formatFutureTimeUntil", () => {
+  expect(formatFutureTimeUntil(at(25), "en", now)).toBe("25m");
+  expect(formatFutureTimeUntil(at(-5), "en", now)).toBe("");
+  expect(formatFutureTimeUntil(null, "en", now)).toBe("");
 });

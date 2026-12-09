@@ -10,13 +10,18 @@ import {
   RunHistoryWriteError,
 } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
-import type * as ComputerLifecycleModule from "../../computers/computer-lifecycle.js";
 import { PARTIAL_REPLY_NOTE } from "../../messaging/automated-messages.prompt.js";
-import { loadBotMessageContext, returnBotMessageOutcome } from "../../messaging/bot-messages.js";
+import {
+  loadBotMessageContext,
+  peerUpdateEndsQuietly,
+  returnBotMessageOutcome,
+  returnDelegatedReplyQuietly,
+} from "../../messaging/bot-messages.js";
 import type * as ModelVisionModule from "../../models/model-vision.js";
 import {
   GROUP_UNADDRESSED_REPLY_GUIDANCE,
   messagesModeReplyGuidance,
+  replyGuidanceForOfferedTools,
 } from "../assembly/run-replies.prompt.js";
 import { PEER_NOTHING_NEW_REPLY } from "../assembly/silent-reply.js";
 import type * as RunNotificationsModule from "../lifecycle/run-notifications.js";
@@ -24,13 +29,11 @@ import { notifyRun } from "../lifecycle/run-notifications.js";
 import { userProgressClientNonce } from "../lifecycle/user-progress.js";
 import { createJobReconciler } from "../wakeups/job-reconciler.js";
 import { createRunExecutor } from "./executor.js";
+import { executorDeps, fakeRuntime } from "./executor.test-support.js";
 
-vi.mock("../../computers/computer-lifecycle.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof ComputerLifecycleModule>()),
-  acquireComputerExecutionLease: async () => null,
-  waitForRunComputerLease: async () => null,
-  provisionComputer: async () => ({ id: "computer-1", kind: "desktop" }),
-}));
+vi.mock("../../computers/computer-lifecycle.js", async (importOriginal) =>
+  (await import("./executor.test-support.js")).fakeComputerLifecycle(importOriginal),
+);
 
 const vision = vi.hoisted(() => ({ seesImages: false }));
 vi.mock("../../models/model-vision.js", async (importOriginal) => ({
@@ -54,6 +57,8 @@ vi.mock("../../messaging/bot-messages.js", () => ({
   })),
   returnBotMessageOutcome: vi.fn(async () => undefined),
   reportBotMessageWait: vi.fn(async () => undefined),
+  returnDelegatedReplyQuietly: vi.fn(async () => "skipped" as const),
+  peerUpdateEndsQuietly: vi.fn(async () => true),
 }));
 
 async function runTurn(
@@ -61,7 +66,7 @@ async function runTurn(
   silent = true,
   narration: string | string[] = "I will check that.",
   secrets: string[] = [],
-  intent: "fyi" | "request" | "question" = "fyi",
+  intent: "fyi" | "request" | "question" | "status" | "result" = "fyi",
   options: {
     trigger?: string;
     /** The run's bot is the one a new account starts with. */
@@ -95,6 +100,8 @@ async function runTurn(
     directChat?: boolean;
     /** The peer message answers a request this bot sent, so the user reads the reply. */
     repliesToRequest?: boolean;
+    /** The run is in the bot's own chat, where a delegated request's answer can stay quiet. */
+    ownThread?: boolean;
   } = {},
 ) {
   vi.mocked(loadBotMessageContext).mockResolvedValue({
@@ -105,6 +112,7 @@ async function runTurn(
     intent,
     hop: 1,
     repliesToRequest: options.repliesToRequest ?? false,
+    repliesToOwnRequest: options.repliesToRequest ?? false,
   });
   const run = {
     id: "run-1",
@@ -162,7 +170,7 @@ async function runTurn(
   const savedEvents: AppendEventInput[] = [];
   let failMessage = options.failMessageOnce;
   const prisma = {
-    space: { findUnique: vi.fn(async () => null) },
+    space: { findUnique: vi.fn(async () => null), findFirst: vi.fn(async () => null) },
     spaceMember: { findUnique: vi.fn(async () => ({ id: "member-1" })) },
     user: { findUnique: vi.fn(async () => null) },
     run: {
@@ -213,6 +221,7 @@ async function runTurn(
       })),
       findUniqueOrThrow: vi.fn(async () => ({
         id: run.threadId,
+        botId: options.ownThread ? run.botId : null,
         groupId: options.group ? "group-1" : null,
         historyCompactionSummary: null,
         historyCompactedUpToSeq: null,
@@ -301,6 +310,7 @@ async function runTurn(
         defaultModelId: "fixture-model",
       })),
     },
+    spacePolicy: { findUnique: async () => null },
     taughtSkill: { findMany: vi.fn(async () => []) },
     vaultCredential: { findMany: vi.fn(async () => []) },
     agentSkill: { findMany: vi.fn(async () => []) },
@@ -348,47 +358,43 @@ async function runTurn(
     deliverRun: vi.fn(async (_runId: string, _options?: { progress?: boolean }) => undefined),
   };
   vision.seesImages = options.graphical ?? false;
-  const executor = createRunExecutor({
-    deploymentModelKey: "fixture-model-key",
-    prisma,
-    runtime: {
-      describe: () => ({ capabilities: { scripted: false } }),
-      run: runtimeRun,
-    },
-    sandbox: {
-      describe: () => ({ capabilities: { graphical: options.graphical ?? false } }),
-      observe: async () => ({
-        frameId: "frame-1",
-        width: 1,
-        height: 1,
-        image: new Uint8Array([0]),
-      }),
-      writeFile: vi.fn(async () => undefined),
-      async *exportWorkspace() {
-        yield* [];
+  const executor = createRunExecutor(
+    executorDeps({
+      deploymentModelKey: "fixture-model-key",
+      prisma,
+      runtime: fakeRuntime(runtimeRun),
+      sandbox: {
+        describe: () => ({ capabilities: { graphical: options.graphical ?? false } }),
+        observe: async () => ({
+          frameId: "frame-1",
+          width: 1,
+          height: 1,
+          image: new Uint8Array([0]),
+        }),
+        writeFile: vi.fn(async () => undefined),
+        async *exportWorkspace() {
+          yield* [];
+        },
       },
-    },
-    home: { commit: vi.fn(async () => "fixture-revision") },
-    memory: { read: async () => ({ documents: [] }) },
-    memoryProviders: { resolve: async () => null },
-    events: { append, finalizeRun, pauseRunForInput, notify: vi.fn(async () => undefined) },
-    jobs,
-    messagingDelivery,
-    secrets,
-    ...(options.graphical
-      ? {
-          browser: {
-            describe: () => ({ capabilities: { page: true } }),
-            snapshot: async () => ({
-              url: "https://example.test/",
-              title: "Example",
-              tree: "",
-              elements: [],
-            }),
-          },
-        }
-      : {}),
-  } as unknown as Parameters<typeof createRunExecutor>[0]);
+      events: { append, finalizeRun, pauseRunForInput, notify: vi.fn(async () => undefined) },
+      jobs,
+      messagingDelivery,
+      secrets,
+      ...(options.graphical
+        ? {
+            browser: {
+              describe: () => ({ capabilities: { page: true } }),
+              snapshot: async () => ({
+                url: "https://example.test/",
+                title: "Example",
+                tree: "",
+                elements: [],
+              }),
+            },
+          }
+        : {}),
+    }),
+  );
 
   await executor.continueRun(run.id, "worker-1");
   expect(runtimeRun).toHaveBeenCalled();
@@ -529,6 +535,148 @@ it("does not restore narration already published as durable progress", async () 
 it("keeps background ticket runs silent", async () => {
   const { finalizeRun } = await runTurn("", true, undefined, [], "fyi", { trigger: "tickets" });
   expect(finalizeRun.mock.calls[0]![0].blocks).toEqual([]);
+});
+
+describe("quiet answers to peer requests", () => {
+  const savedText = (finalizeRun: Awaited<ReturnType<typeof runTurn>>["finalizeRun"]) =>
+    finalizeRun.mock.calls[0]![0].blocks.flatMap((block) =>
+      block.kind === "text" ? [block.text] : [],
+    ).join("");
+  const answer = (quietReturn: "sent" | "skipped" | "undelivered") => {
+    vi.mocked(returnBotMessageOutcome).mockClear();
+    vi.mocked(returnDelegatedReplyQuietly).mockClear();
+    vi.mocked(returnDelegatedReplyQuietly).mockResolvedValueOnce(quietReturn);
+    return runTurn("Done: PR #12 is open.", true, undefined, [], "request", {
+      trigger: "bot_message",
+      ownThread: true,
+    });
+  };
+
+  it("keeps only the work in the chat and returns the answer to the requester", async () => {
+    vi.mocked(notifyRun).mockClear();
+    const { finalizeRun } = await answer("sent");
+    const saved = finalizeRun.mock.calls[0]![0];
+    expect(saved.blocks).toEqual([expect.objectContaining({ kind: "steps", peerInline: true })]);
+    expect(saved.markUnread).toBe(false);
+    expect(notifyRun).not.toHaveBeenCalled();
+    expect(returnBotMessageOutcome).toHaveBeenCalledExactlyOnceWith(
+      expect.anything(),
+      expect.anything(),
+      expect.anything(),
+      "Done: PR #12 is open.",
+      "result",
+    );
+  });
+
+  it("shows the answer when it is not one to answer quietly", async () => {
+    const { finalizeRun } = await answer("skipped");
+    expect(savedText(finalizeRun)).toBe("Done: PR #12 is open.");
+    expect(finalizeRun.mock.calls[0]![0].markUnread).toBe(false);
+  });
+
+  it("shows the answer and marks the chat unread when the requester could not get it", async () => {
+    vi.mocked(notifyRun).mockClear();
+    const { finalizeRun } = await answer("undelivered");
+    expect(savedText(finalizeRun)).toBe("Done: PR #12 is open.");
+    const saved = finalizeRun.mock.calls[0]![0];
+    expect(saved.blocks).toContainEqual({
+      kind: "text",
+      text: "Done: PR #12 is open.",
+      peerInline: true,
+    });
+    expect(saved.markUnread).toBe(true);
+    expect(notifyRun).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.anything(),
+      expect.objectContaining({ kind: "completion", body: "Done: PR #12 is open." }),
+    );
+    expect(returnDelegatedReplyQuietly).toHaveBeenCalledExactlyOnceWith(
+      expect.anything(),
+      expect.objectContaining({ id: "run-1" }),
+      expect.objectContaining({ id: "bot-1" }),
+      "Done: PR #12 is open.",
+    );
+  });
+
+  it("asks nothing outside the bot's own chat", async () => {
+    vi.mocked(returnDelegatedReplyQuietly).mockClear();
+    const { finalizeRun } = await runTurn("Done.", true, undefined, [], "request", {
+      trigger: "bot_message",
+    });
+    expect(savedText(finalizeRun)).toBe("Done.");
+    expect(returnDelegatedReplyQuietly).not.toHaveBeenCalled();
+  });
+});
+
+describe("quiet teammate updates", () => {
+  const savedBlocks = (finalizeRun: Awaited<ReturnType<typeof runTurn>>["finalizeRun"]) =>
+    finalizeRun.mock.calls[0]![0].blocks;
+  const update = (
+    intent: "fyi" | "status" | "result",
+    options: { ownThread?: boolean; repliesToRequest?: boolean } = {},
+  ) =>
+    runTurn("Noted: the deploy is out.", true, undefined, [], intent, {
+      trigger: "bot_message",
+      ownThread: true,
+      ...options,
+    });
+
+  it.each(["fyi", "status", "result"] as const)(
+    "folds the reply to an unasked %s under the run's work, without marking it unread",
+    async (intent) => {
+      vi.mocked(peerUpdateEndsQuietly).mockResolvedValueOnce(true);
+      const { finalizeRun } = await update(intent);
+      const blocks = savedBlocks(finalizeRun);
+      expect(blocks.map((block) => block.kind)).toEqual(["steps"]);
+      const steps = blocks[0]!.kind === "steps" ? blocks[0]!.steps : [];
+      expect(steps.at(-1)?.note).toContain("Noted: the deploy is out.");
+      expect(finalizeRun.mock.calls[0]![0].markUnread).toBe(false);
+    },
+  );
+
+  it("drops an acknowledgment without adding a tool row or a notification", async () => {
+    vi.mocked(notifyRun).mockClear();
+    vi.mocked(peerUpdateEndsQuietly).mockResolvedValueOnce(true);
+    const { finalizeRun } = await runTurn("Noted.", true, [], [], "status", {
+      trigger: "bot_message",
+      ownThread: true,
+    });
+    expect(savedBlocks(finalizeRun)).toEqual([]);
+    expect(finalizeRun.mock.calls[0]![0].markUnread).toBe(false);
+    expect(notifyRun).not.toHaveBeenCalled();
+  });
+
+  it("ends an unasked status silently on NO_RESPONSE", async () => {
+    vi.mocked(notifyRun).mockClear();
+    const { finalizeRun } = await runTurn("NO_RESPONSE", true, [], [], "status", {
+      trigger: "bot_message",
+      ownThread: true,
+    });
+    expect(savedBlocks(finalizeRun)).toEqual([]);
+    expect(finalizeRun.mock.calls[0]![0].markUnread).toBe(false);
+    expect(notifyRun).not.toHaveBeenCalled();
+  });
+
+  it("shows a result for the bot's own request", async () => {
+    vi.mocked(peerUpdateEndsQuietly).mockClear();
+    const { finalizeRun } = await update("result", { repliesToRequest: true });
+    expect(savedBlocks(finalizeRun).some((block) => block.kind === "text")).toBe(true);
+    expect(finalizeRun.mock.calls[0]![0].markUnread).toBe(true);
+    expect(peerUpdateEndsQuietly).not.toHaveBeenCalled();
+  });
+
+  it("shows the reply when the turn turned to the user", async () => {
+    vi.mocked(peerUpdateEndsQuietly).mockResolvedValueOnce(false);
+    const { finalizeRun } = await update("status");
+    expect(savedBlocks(finalizeRun).some((block) => block.kind === "text")).toBe(true);
+  });
+
+  it("leaves a reply outside the bot's own chat as it is", async () => {
+    vi.mocked(peerUpdateEndsQuietly).mockClear();
+    const { finalizeRun } = await update("fyi", { ownThread: false });
+    expect(savedBlocks(finalizeRun).some((block) => block.kind === "text")).toBe(true);
+    expect(peerUpdateEndsQuietly).not.toHaveBeenCalled();
+  });
 });
 
 describe("held-back narration on peer requests", () => {
@@ -820,11 +968,13 @@ describe("notes that can't be posted as messages", () => {
       startedAt,
       steerAt = -1,
       final = "Done.",
-    }: { startedAt?: Date; steerAt?: number; final?: string } = {},
+      trigger,
+    }: { startedAt?: Date; steerAt?: number; final?: string; trigger?: string } = {},
   ) => {
     const results: unknown[] = [];
     const { messages, append, finalizeRun } = await runTurn("", false, undefined, [], "fyi", {
       startedAt,
+      trigger,
       runtime: async function* (request) {
         for (const [index, message] of updates.entries()) {
           const executionId = `call-${index}`;
@@ -864,6 +1014,16 @@ describe("notes that can't be posted as messages", () => {
         steerAt: 3,
       }),
     ).toMatchObject({ sent: [...earlier, "Yes, still on it."], statuses: ["Nearly there."] });
+  });
+
+  it("posts an update at once in a scheduled run, where nobody watches the working line", async () => {
+    const alert = "The backpack is down to $87.99.";
+    for (const trigger of ["routine", "webhook"])
+      expect(await updateTurn([alert], { trigger, final: "The alert was sent." })).toMatchObject({
+        sent: [alert],
+        statuses: [],
+      });
+    expect(await updateTurn([alert], { trigger: "reaction" })).toMatchObject({ sent: [] });
   });
 
   it("replies with an update it couldn't post when the bot writes nothing after it", async () => {
@@ -963,11 +1123,10 @@ describe("notes that can't be posted as messages", () => {
     const headsUp = ["This will take a few minutes."];
     expect(await sent("user", "computer_observe")).toEqual(headsUp);
     expect(await sent("messaging", "browser_snapshot")).toEqual(headsUp);
-    // Other steps, tools this computer lacks, and runs nobody is waiting on keep the
-    // fresh-turn rule.
+    // Other steps, tools this computer lacks, reactions and bot messages keep the fresh-turn rule.
     expect(await sent("user", "shell")).toEqual([]);
     expect(await sent("user", "browser_snapshot", false)).toEqual([]);
-    for (const trigger of ["routine", "webhook", "reaction", "bot_message"])
+    for (const trigger of ["reaction", "bot_message"])
       expect(await sent(trigger, "browser_snapshot")).toEqual([]);
   });
 });
@@ -1034,6 +1193,15 @@ describe("messages mode", () => {
     const instructions = (result: typeof chat) => result.runtimeRun.mock.calls[0]![0].instructions;
     expect(instructions(messages)).toContain(messagesModeReplyGuidance());
     expect(instructions(chat)).not.toContain(messagesModeReplyGuidance());
+  });
+
+  it("sends long answers as messages when the bot cannot save pages", () => {
+    const guidance = replyGuidanceForOfferedTools(
+      messagesModeReplyGuidance(),
+      new Set(["save_page"]),
+    );
+    expect(guidance).not.toContain("save_page");
+    expect(guidance).toContain("as separate messages");
   });
 
   it("keeps text before and between steps on the steps, even on a long turn", async () => {
@@ -1135,6 +1303,32 @@ describe("messages mode", () => {
     });
     expect(sentTexts(messages)).toEqual(["The total is 4."]);
     expect(finalText(finalizeRun)).toBe("");
+  });
+
+  it("drops a final text that repeats the last message the person got", async () => {
+    const { finalizeRun, messages } = await runTurn("", false, undefined, [], "fyi", {
+      ...messagesMode,
+      runtime: async function* (request) {
+        yield { type: "tool", name: "message_user", args: {}, executionId: "call-1" };
+        await request.executeTool!("message_user", { message: "The total is 4." }, "call-1");
+        yield { type: "text", text: "The total is 4.\n" };
+        yield { type: "done", text: "" };
+      },
+    });
+    expect(sentTexts(messages)).toEqual(["The total is 4."]);
+    expect(finalText(finalizeRun)).toBe("");
+
+    const asked = await runTurn("", false, undefined, [], "fyi", {
+      ...messagesMode,
+      runtime: async function* (request) {
+        yield { type: "tool", name: "message_user", args: {}, executionId: "call-1" };
+        await request.executeTool!("message_user", { message: "The total is 4." }, "call-1");
+        yield { type: "steered", fromRunUser: true };
+        yield { type: "text", text: "The total is 4." };
+        yield { type: "done", text: "" };
+      },
+    });
+    expect(finalText(asked.finalizeRun)).toBe("The total is 4.");
   });
 
   it("stays silent when the model chose silence", async () => {
@@ -1869,14 +2063,186 @@ describe("a stray NO_RESPONSE on runs that must reply", () => {
     },
   );
 
-  it("leaves a sentinel-only user reply as it is today", async () => {
-    const { finalizeRun } = await runTurn("", false, undefined, [], "fyi", {
+  it.each(["user", "follow_up", "helper_result"] as const)(
+    "never persists or streams a bare NO_RESPONSE sentinel on %s runs",
+    async (trigger) => {
+      const { finalizeRun, append } = await runTurn("", false, undefined, [], "fyi", {
+        trigger,
+        runtimeEvents: [
+          { type: "text", text: "NO_RESPONSE" },
+          { type: "done", text: "NO_RESPONSE" },
+        ],
+      });
+      expect(savedText(finalizeRun)).not.toContain("NO_RESPONSE");
+      expect(
+        append.mock.calls.filter(
+          ([event]) =>
+            event.type === "thread.progress" && JSON.stringify(event).includes("NO_RESPONSE"),
+        ),
+      ).toEqual([]);
+    },
+  );
+
+  it("drops a trailing bare NO_RESPONSE with no extra bubble after a mid-turn message", async () => {
+    const { finalizeRun } = await runTurn("", false, "", [], "fyi", {
+      trigger: "helper_result",
+      priorProgressText: "All three summaries are ready.",
       runtimeEvents: [
         { type: "text", text: "NO_RESPONSE" },
         { type: "done", text: "NO_RESPONSE" },
       ],
     });
-    expect(savedText(finalizeRun)).toBe("NO_RESPONSE");
+    expect(finalizeRun).toHaveBeenCalledWith(
+      expect.objectContaining({ outcome: "completed", blocks: [] }),
+    );
+  });
+
+  it("still posts a short completed answer like NO before a steered follow-up", async () => {
+    const { messages, finalizeRun } = await runTurn("", false, undefined, [], "fyi", {
+      runtimeEvents: [
+        { type: "text", text: "NO" },
+        { type: "steered", fromRunUser: true },
+        { type: "text", text: "Let me explain why." },
+        { type: "done", text: "Let me explain why." },
+      ],
+    });
+    expect(messages).toEqual([expect.objectContaining({ blocks: [{ kind: "text", text: "NO" }] })]);
+    expect(savedText(finalizeRun)).toBe("Let me explain why.");
+  });
+
+  it("consumes bare NO_RESPONSE on steering so it does not leak into live progress or later interim messages", async () => {
+    let now = Date.now();
+    const clock = vi.spyOn(Date, "now").mockImplementation(() => (now += 10_000));
+    const { savedEvents, messages, finalizeRun } = await runTurn("", false, undefined, [], "fyi", {
+      runtimeEvents: [
+        { type: "text", text: "NO_RESPONSE" },
+        { type: "steered", fromRunUser: true },
+        { type: "text", text: "First real answer." },
+        { type: "steered", fromRunUser: true },
+        { type: "text", text: "Second real answer." },
+        { type: "done", text: "Second real answer." },
+      ],
+    }).finally(() => clock.mockRestore());
+
+    const progressTexts = savedEvents
+      .filter((event) => event.type === "thread.progress")
+      .map((event) => JSON.stringify(event.payload));
+    expect(progressTexts.some((payload) => payload.includes("NO_RESPONSE"))).toBe(false);
+    expect(messages).toEqual([
+      expect.objectContaining({ blocks: [{ kind: "text", text: "First real answer." }] }),
+    ]);
+    expect(savedText(finalizeRun)).toBe("Second real answer.");
+  });
+
+  it.each([
+    [
+      "before an answer",
+      [
+        { type: "text" as const, text: "NO_RESPONSE" },
+        { type: "turn" as const },
+        { type: "text" as const, text: "Actual answer." },
+        { type: "done" as const, text: "Actual answer." },
+      ],
+    ],
+    [
+      "after an answer",
+      [
+        { type: "text" as const, text: "Actual answer." },
+        { type: "turn" as const },
+        { type: "text" as const, text: "NO_RESPONSE" },
+        { type: "done" as const, text: "NO_RESPONSE" },
+      ],
+    ],
+  ])(
+    "does not flash bare NO_RESPONSE in live progress %s across a turn boundary",
+    async (_label, runtimeEvents) => {
+      let now = Date.now();
+      const clock = vi.spyOn(Date, "now").mockImplementation(() => (now += 2_000));
+      const { savedEvents, finalizeRun } = await runTurn("", false, undefined, [], "fyi", {
+        runtimeEvents,
+      }).finally(() => clock.mockRestore());
+
+      const progressTexts = savedEvents
+        .filter((event) => event.type === "thread.progress")
+        .map((event) => JSON.stringify(event.payload));
+      expect(progressTexts.some((payload) => payload.includes("NO_RESPONSE"))).toBe(false);
+      expect(savedText(finalizeRun)).toBe("Actual answer.");
+    },
+  );
+
+  it("does not save bare NO_RESPONSE as a mid-turn interim message before a tool call", async () => {
+    let now = Date.now();
+    const clock = vi.spyOn(Date, "now").mockImplementation(() => (now += 2_000));
+    const { savedEvents, messages, finalizeRun } = await runTurn("", false, undefined, [], "fyi", {
+      runtimeEvents: [
+        { type: "text", text: "NO_RESPONSE" },
+        {
+          type: "tool",
+          name: "read_file",
+          args: { path: "notes.md" },
+          executionId: "tool-1",
+        },
+        { type: "done", text: "" },
+      ],
+    }).finally(() => clock.mockRestore());
+
+    const progressTexts = savedEvents
+      .filter((event) => event.type === "thread.progress")
+      .map((event) => JSON.stringify(event.payload));
+    expect(progressTexts.some((payload) => payload.includes("NO_RESPONSE"))).toBe(false);
+    expect(messages).toEqual([]);
+    expect(savedText(finalizeRun)).toBe("");
+    expect(JSON.stringify(finalizeRun.mock.calls)).not.toContain("NO_RESPONSE");
+  });
+
+  it("drops a bare NO_RESPONSE turn between two real answers and before steering", async () => {
+    let now = Date.now();
+    const clock = vi.spyOn(Date, "now").mockImplementation(() => (now += 10_000));
+    const { savedEvents, messages, finalizeRun } = await runTurn("", false, undefined, [], "fyi", {
+      runtimeEvents: [
+        { type: "text", text: "First answer." },
+        { type: "turn" },
+        { type: "text", text: "NO_RESPONSE" },
+        { type: "turn" },
+        { type: "text", text: "Second answer." },
+        { type: "turn" },
+        { type: "text", text: "NO_RESPONSE" },
+        { type: "steered", fromRunUser: true },
+        { type: "text", text: "Follow-up answer." },
+        { type: "done", text: "Follow-up answer." },
+      ],
+    }).finally(() => clock.mockRestore());
+
+    const progressTexts = savedEvents
+      .filter((event) => event.type === "thread.progress")
+      .map((event) => JSON.stringify(event.payload));
+    expect(progressTexts.some((payload) => payload.includes("NO_RESPONSE"))).toBe(false);
+    expect(messages).toEqual([
+      expect.objectContaining({
+        blocks: [{ kind: "text", text: "First answer.\n\nSecond answer." }],
+      }),
+    ]);
+    expect(savedText(finalizeRun)).toBe("Follow-up answer.");
+  });
+
+  it("records explicitNoResponse when consuming NO_RESPONSE at a turn boundary so routines do not post stale held notes", async () => {
+    const { finalizeRun } = await runTurn("", false, undefined, [], "fyi", {
+      trigger: "routine",
+      runtimeEvents: [
+        { type: "text", text: "Checking data" },
+        {
+          type: "tool",
+          name: "read_file",
+          args: { path: "notes.md" },
+          executionId: "tool-1",
+        },
+        { type: "text", text: "NO_RESPONSE" },
+        { type: "turn" },
+        { type: "done", text: "Checking dataNO_RESPONSE" },
+      ],
+    });
+    expect(savedText(finalizeRun)).toBe("");
+    expect(JSON.stringify(finalizeRun.mock.calls)).not.toContain("Checking data");
   });
 });
 

@@ -5,6 +5,12 @@ import {
   isTerminatingReplyResult,
 } from "../../approvals/approval-effect.js";
 import { argumentGiven } from "../../bots/update-bot-patch.js";
+import {
+  credentialProxySignUpHeld,
+  credentialProxyTools,
+} from "../../credential-proxy/credential-proxy-tools.js";
+import { phoneAppUsage } from "../../devices/tools/phone-app-usage.js";
+import { PHONE_APP_USAGE_TOOL } from "../../devices/tools/phone-app-usage.tool-definition.js";
 import { listChatTranscripts, readChatMeeting } from "../../meetings/meeting-chat.js";
 import {
   meetingTranscriptArgs,
@@ -14,6 +20,11 @@ import { IMAGE_RETURNING_COMPUTER_TOOLS } from "../../models/model-vision.js";
 import { MODEL_CANNOT_SEE_MESSAGE } from "../../models/model-vision.prompt.js";
 import { personalCalendarTools } from "../../personal-calendar/personal-calendar.tool-definition.js";
 import { calendarTool } from "../../personal-calendar/run-calendar-tool.js";
+import {
+  replayRoutineItemResult,
+  runRoutineItemsTool,
+} from "../../routines/items/routine-items.js";
+import { ROUTINE_ITEMS_TOOL } from "../../routines/items/routine-items.tool-definition.js";
 import { strategicInitiativeToolAllowed } from "../../routines/strategic-initiative.js";
 import type { RunContext } from "../assembly/run-context.js";
 import { markReadOutsideContent } from "../assembly/run-context.js";
@@ -26,9 +37,13 @@ import { gateToolCall } from "./run-tool-gate.js";
 import { prepareToolRequest, resolveToolRequest } from "./run-tool-request.js";
 import {
   BUILTIN_AGENT_TOOL_NAMES,
+  COMPUTER_TOOL_NAMES,
   PAGE_BROWSER_TOOL_NAMES,
+  PRIVATE_CHAT_HIDDEN_TOOLS,
   SUBAGENT_HIDDEN_TOOLS,
 } from "./run-tool-selection.js";
+import { computerUnavailableToolReason } from "./run-tool-selection.prompt.js";
+import { collectionTools } from "./run-tools-collections.js";
 import { computerTools, pageBrowserTool } from "./run-tools-computer.js";
 import { emailTools } from "./run-tools-email.js";
 import { feedbackTools } from "./run-tools-feedback.js";
@@ -38,6 +53,7 @@ import { cloudAgentTool, connectorTool, integrationTools } from "./run-tools-int
 import { memoryTools } from "./run-tools-memory.js";
 import { messagingTools } from "./run-tools-messaging.js";
 import { pageTools } from "./run-tools-pages.js";
+import { phoneCallTools } from "./run-tools-phone-calls.js";
 import { preferenceTools } from "./run-tools-preferences.js";
 import { purchaseTools } from "./run-tools-purchases.js";
 import { secretTools } from "./run-tools-secrets.js";
@@ -62,6 +78,7 @@ const TOOL_HANDLERS = new Map<string, ToolHandler>([
   ...Object.entries(fileTools),
   ...Object.entries(pageTools),
   ...Object.entries(memoryTools),
+  [ROUTINE_ITEMS_TOOL, runRoutineItemsTool],
   [
     READ_MEETING_TRANSCRIPT,
     async (ctx, call) => {
@@ -78,8 +95,11 @@ const TOOL_HANDLERS = new Map<string, ToolHandler>([
   ],
   ...Object.entries(integrationTools),
   ...Object.entries(taskTools),
+  ...Object.entries(collectionTools),
   ...Object.entries(messagingTools),
+  ...Object.entries(phoneCallTools),
   ...Object.entries(secretTools),
+  ...Object.entries(credentialProxyTools),
   ...Object.entries(fleetTools),
   ["user_computer_list", userComputerList],
   [USER_COMPUTER_SHELL_TOOL, userComputerShell],
@@ -90,6 +110,7 @@ const TOOL_HANDLERS = new Map<string, ToolHandler>([
   ...Object.entries(feedbackTools),
   ...Object.entries(emailTools),
   ...personalCalendarTools.map(({ name }) => [name, calendarTool] as const),
+  [PHONE_APP_USAGE_TOOL, phoneAppUsage],
   ...[...PAGE_BROWSER_TOOL_NAMES].map((name) => [name, pageBrowserTool] as const),
 ]);
 
@@ -208,7 +229,7 @@ async function dispatchTool(
   ctx.context.signal.throwIfAborted();
   // A call turned away before its tool runs is logged by its refusal code. `target` is the
   // connector tool a catalog call resolved to.
-  const refuse = <T>(refused: T, target?: string): T => {
+  const logRefusal = <T>(refused: T, target?: string): T => {
     const logged = logToolRefusal(
       {
         spaceId: ctx.run.spaceId,
@@ -228,6 +249,7 @@ async function dispatchTool(
     }
     return refused;
   };
+  const refuse = logRefusal;
   if (!strategicInitiativeToolAllowed(name, ctx.run)) {
     return refuse(
       refusal(
@@ -266,10 +288,31 @@ async function dispatchTool(
       ),
     );
   }
+  // Offered nowhere in a private chat. A catalog call cannot reach these local handlers either.
+  if (ctx.privateMemberUserId && PRIVATE_CHAT_HIDDEN_TOOLS.has(name)) {
+    return refuse(
+      refusal("private_chat_tool_unavailable", `${name} is not available in a private chat.`),
+    );
+  }
+  if (name === ROUTINE_ITEMS_TOOL && !ctx.tools.routineItems) {
+    return refuse(
+      refusal("routine_items_unavailable", "Item tracking is unavailable in this run."),
+    );
+  }
   if (Object.hasOwn(memoryTools, name) && !ctx.tools.offered.some((tool) => tool.name === name)) {
     return refuse(
       refusal("memory_tool_unavailable", "This memory tool is unavailable in this run."),
     );
+  }
+  // Calls belong to the owner's own chat; a run not offered them never places or reads one.
+  if (
+    Object.hasOwn(phoneCallTools, name) &&
+    !ctx.tools.offered.some((tool) => tool.name === name)
+  ) {
+    return refuse(refusal("phone_calls_unavailable", `${name} is not available in this run.`));
+  }
+  if (COMPUTER_TOOL_NAMES.has(name) && ctx.computer?.available === false) {
+    return refuse(refusal("computer_unavailable", computerUnavailableToolReason(name)));
   }
   if (PAGE_BROWSER_TOOL_NAMES.has(name) && !ctx.computer.pageBrowserAllowed) {
     return refuse(
@@ -291,6 +334,10 @@ async function dispatchTool(
   }
   const refused = await prepareToolRequest(ctx, request);
   if (refused) return refuse(refused, request.name);
+  if (await credentialProxySignUpHeld(ctx, request.name)) {
+    request.heldForApproval = true;
+    request.ignoresAllowRules = true;
+  }
   noteComputerTaskStep(ctx.state.reply, request.name);
   const gate = await gateToolCall(ctx, request, observer);
   if ("result" in gate) {
@@ -300,7 +347,11 @@ async function dispatchTool(
         ownComputer: ownComputerResult(request.name),
       });
     }
-    return refuse(gate.result, request.name);
+    if (gate.replayed && request.name === ROUTINE_ITEMS_TOOL) {
+      return replayRoutineItemResult(ctx, request.args, executionId, gate.result);
+    }
+    // A held call may still run and a replayed one already did, so neither read nothing.
+    return logRefusal(gate.result, request.name);
   }
   // Only a call that ran can have taken in outside content; one refused above, or whose approval
   // was denied, never did. A call that failed partway still counts.
@@ -314,7 +365,9 @@ async function dispatchTool(
       // bot's.
       const ownProfile = name === "update_bot" && !argumentGiven(args.bot_id);
       if (toolResultTaintsRun(name) && !ownProfile)
-        await markReadOutsideContent(ctx, result, { ownComputer: ownComputerResult(name) });
+        await markReadOutsideContent(ctx, result, {
+          ownComputer: ownComputerResult(name),
+        });
     }
   };
   if (!gate.call.applied) return runHandler();

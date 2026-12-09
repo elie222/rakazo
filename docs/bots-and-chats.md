@@ -36,14 +36,23 @@ the current run.
   send the picture as a file for the bot to work with.
 - Type **@** to mention another bot, a group, a routine or a connected app.
 - Type **/** at the start of a message to use a [skill](./skills.md).
-- Hover a message to **React**, **Reply** or **Copy**. Select text in a reply to quote just that
-  part.
+- Hover a message to **React**, **Reply**, **Copy**, or **Pin** (up to 20 pinned messages per chat,
+  accessible from the chat header). Select text in a reply to quote just that part; you can quote
+  several passages in one reply. On an image message, you can skip the image in future model turns
+  while keeping it visible in chat.
 - Hold the microphone to talk instead of typing. See [Voice and calls](./voice-and-calls.md).
 
 Bots reply with formatted text, tables, charts, files and [pages](./pages.md). Files they send open
 in a preview and can be downloaded. Every file a bot has sent is also listed under **Artifacts** in
 the account menu. Bots can find files you sent them long ago, so "the lease I sent you" works
 without sending it again.
+
+For shopping questions, bots can show up to ten products in the chat, each with at least one photo
+and with prices, ratings, stores and links when available. Products appear as cards that scroll
+sideways, and if a product's photos fail to load, its card shows the store's letter instead. On the
+web, you can flip through up to five photos on each card. The mobile app shows the first photo that
+loads. Photos follow **Load web images automatically**: while it is off, cards show the store's
+letter and a **Show photos** button loads the photos that are waiting.
 
 When something is left open until a known time ("I'll send the contract on Friday"), the bot may
 set itself a follow-up for then. It stays quiet if the item is already done.
@@ -75,13 +84,18 @@ Under **Advanced**:
   **Instruction history** lets you restore an earlier version.
 - **How other bots see it**: a short description other bots read when deciding whom to ask.
 - **Tools**: **Disable a tool** the bot should never use.
+- **Reply in short texts** (with the **Short texts** lab enabled): the bot replies in brief
+  text-message bubbles and places long deliverables on a saved page with a short summary in chat.
 - **Export** downloads the bot's setup as a file, which [Import an agent](./import-an-agent.md#from-rakazo)
-  can read. **Clear conversation** empties the chat.
+  can read; a space's settings export several bots as one `.zip`. **Clear conversation** empties
+  the chat.
 
 ## Organize the sidebar
 
 Right-click a bot in the sidebar to **Pin** it, **Move to** a section, **Mark as Unread**,
-**Duplicate**, **Archive** or **Delete** it. Archived bots can be restored later.
+**Duplicate**, **Archive** or **Delete** it. Archived bots can be restored later. **Export chat**
+downloads a bot or group conversation as a Markdown file (from the sidebar menu on web and desktop,
+or from the bot profile and group settings on mobile).
 
 ## Find things
 

@@ -5,6 +5,7 @@ import { fetch as undiciFetch } from "undici";
 import { describe, expect, it, vi } from "vitest";
 import {
   assertSafeWebUrl,
+  createPublicOnlyFetch,
   fetchSafeWebBytes,
   fetchSafeWebText,
   isBlockedHostname,
@@ -340,6 +341,21 @@ describe("web SSRF policy", () => {
         }),
       ).rejects.toMatchObject({ cause: { message: expect.stringMatching(/private address/) } });
       expect(resolutions).toBe(2);
+      expect(clientConnections.count()).toBe(0);
+    } finally {
+      clientConnections.restore();
+      await new Promise<void>((resolve) => listener.close(() => resolve()));
+    }
+  });
+
+  it("keeps a long-lived public-only fetch off a host that resolves to loopback", async () => {
+    const listener = createServer((_request, response) => response.end("reached"));
+    await new Promise<void>((resolve) => listener.listen(0, "127.0.0.1", resolve));
+    const { port } = listener.address() as AddressInfo;
+    const clientConnections = trackConnectionsTo(port);
+    const publicOnly = createPublicOnlyFetch(async () => [{ address: "127.0.0.1", family: 4 }]);
+    try {
+      await expect(publicOnly(`http://api.example.test:${port}/`)).rejects.toThrow();
       expect(clientConnections.count()).toBe(0);
     } finally {
       clientConnections.restore();

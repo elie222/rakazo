@@ -250,12 +250,34 @@ system prompt rather than replacing it. Rakazo never reads or refreshes your Goo
 
 What it needs:
 
-- The API and worker running from a source checkout on your own computer, as the same OS user as
-  the CLI. As with OpenCode, this is only for your own machine.
-- `agy` on that user's `PATH`, signed in once in a terminal as that user with `agy acp --login`.
-  Rakazo finds that sign-in in the default `~/.gemini`, so leave `GEMINI_HOME` unset when you sign
-  in.
+- The API and worker running directly on your own computer as the same OS user as the CLI — either
+  the desktop app's native **This computer** stack on Apple Silicon macOS or a source checkout. As
+  with OpenCode, this is only for your own machine: hosted Rakazo, multi-account servers, and
+  Docker-based stacks do not include or offer it.
+- A current `agy` on that user's `PATH` (including `~/.local/bin`, `~/.antigravity/antigravity/bin`,
+  `/opt/homebrew/bin`, or `/usr/local/bin`). Its `agy acp --help` must list `--gemini-dir` and
+  `--process-per-session`.
 - One account on the server, as with the other CLI routes.
+
+Sign in as the user that runs Rakazo. If you previously signed in to the default Antigravity
+profile for Rakazo, run this once for the new profile. If `.rakazo-antigravity` already exists,
+check that it is a private directory owned by that user before signing in. Use mode `700` on
+macOS and Linux and replace any symlink with a directory. On macOS or Linux, run:
+
+```sh
+mkdir -p -m 700 "$HOME/.rakazo-antigravity"
+agy acp --gemini-dir "$HOME/.rakazo-antigravity" --login
+```
+
+On Windows, run the same `agy` command in PowerShell. Rakazo starts the CLI with this profile
+and lets the CLI manage its own sign-in, settings and sessions. The profile keeps your everyday
+Antigravity hooks, MCP servers and skills separate from the bots.
+
+Once signed in, open **Settings → Models**, choose **Add provider → Gemini (Antigravity CLI)**,
+pick a model from the list the CLI offers, and choose **Connect**. Rakazo verifies the CLI and
+lists its models without sending a prompt or enabling any CLI tools.
+
+For a source-checkout deployment default, you can also configure it in `.env`:
 
 ```env
 PI_DEFAULT_PROVIDER=antigravity-cli
@@ -263,15 +285,59 @@ PI_DEFAULT_CREDENTIALS=host
 PI_DEFAULT_MODEL=<a model the CLI offers>
 ```
 
-The CLI runs with a home folder of Rakazo's own in place of `~/.gemini`, linked only to the files
-it keeps its sign-in in, so your Antigravity hooks, MCP servers, skills and other settings stay out
-of the bot's turns. A sign-in the CLI saves there when it refreshes is replaced by the link again
-before the next turn, so signing out or switching accounts with `agy` reaches your bots.
-
 If the model id is not one the CLI offers, the run's error lists the ones it does. Bots on
 Antigravity can use their computer's screen and see the images people send, as on OpenCode. Usage
 counts against your Google plan, and Rakazo shows no cost for these runs. Your use is covered by
 [Google's Antigravity terms](https://antigravity.google/terms).
+
+## Kimi Code CLI
+
+A server that only you use can run its bots through Moonshot AI's official Kimi Code CLI (`kimi`),
+so a Kimi Code membership, or any provider you add to Kimi Code, works for your bots. For each turn
+Rakazo starts `kimi acp` on the server and talks to it over the Agent Client Protocol, as described
+for [OpenCode](#opencode-cli). Kimi Code gets the bot's instructions as its whole system prompt
+and only Rakazo's tools: its own tools, MCP servers and skills are off, and a turn in which it
+tries to use one is stopped. Rakazo never reads or refreshes your Kimi sign-in.
+
+What it needs:
+
+- The API and worker running from a source checkout on your own computer, as the same OS user as
+  the CLI. As with OpenCode, this is only for your own machine.
+- Kimi Code on that user's `PATH`.
+- One account on the server, as with the other CLI routes.
+
+Rakazo runs Kimi Code with its own profile, `.rakazo-kimi-code` in that user's home, so your
+everyday Kimi Code settings stay out of the bots. Sign in to it once as that user. If
+`.rakazo-kimi-code` already exists, check that it is a private directory owned by that user before
+signing in: use mode `700` on macOS and Linux and replace any symlink with a directory. On macOS or
+Linux, run:
+
+```sh
+mkdir -p -m 700 "$HOME/.rakazo-kimi-code"
+KIMI_CODE_HOME="$HOME/.rakazo-kimi-code" kimi login
+```
+
+On Windows, in PowerShell:
+
+```powershell
+$env:KIMI_CODE_HOME = "$HOME\.rakazo-kimi-code"; kimi login
+```
+
+To use an API key instead, add a provider and model to `.rakazo-kimi-code/config.toml` as
+[Kimi Code's provider docs](https://www.kimi.com/code/docs/en/kimi-code-cli/configuration/providers.html)
+describe, with the key written in the file: the CLI gets no environment variables from Rakazo.
+
+```env
+PI_DEFAULT_PROVIDER=kimi-code-cli
+PI_DEFAULT_CREDENTIALS=host
+PI_DEFAULT_MODEL=<a model alias from the profile, such as kimi-code/k3>
+```
+
+Each turn takes only the profile's model settings (its providers, models and thinking), so hooks
+and other settings in the profile do not run in a bot's turn, and the chat continues Kimi Code's session from its previous turn. If the model id is not one the profile
+defines, the run's error lists the ones it does. Bots on Kimi Code can use their computer's screen
+and see the images people send when the model takes images. Usage counts against your Kimi plan or
+provider, and Rakazo shows no cost for these runs. Your use is covered by Kimi's own terms.
 
 ## Ollama Cloud
 

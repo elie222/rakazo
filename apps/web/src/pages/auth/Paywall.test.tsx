@@ -30,14 +30,6 @@ vi.mock("./Auth", () => ({
     onSubmit: (event: { preventDefault: () => void }) => void;
   }) => <form onSubmit={(event) => onSubmit(event)}>{children}</form>,
 }));
-vi.mock("@lingui/react/macro", () => {
-  const t = (strings: TemplateStringsArray, ...values: unknown[]) =>
-    strings.flatMap((part, index) => [part, values[index] ?? ""]).join("");
-  return {
-    useLingui: () => ({ t, i18n: { locale: "en" } }),
-    Trans: ({ children }: { children?: ReactNode }) => children,
-  };
-});
 vi.mock("@rakazo/ui-web", () => {
   const Button = ({
     variant: _variant,
@@ -49,6 +41,8 @@ vi.mock("@rakazo/ui-web", () => {
   const Container = ({ children }: { children?: ReactNode }) => <div>{children}</div>;
   return {
     Button,
+    toast: { error: vi.fn() },
+    SectionHeading: ({ children }: { children?: ReactNode }) => <h2>{children}</h2>,
     Card: Container,
     CardContent: Container,
     CardFooter: Container,

@@ -27,6 +27,13 @@ describe("reaction conversation presentation", () => {
     ]);
     expect(messages).toHaveLength(4);
   });
+  it("keeps a quoting reply whose saved text is one emoji as a message", () => {
+    const reply = {
+      ...message("quotes", "👍", "parent"),
+      replyQuotes: [{ messageId: "parent", quote: "Hello", comment: "👍" }],
+    };
+    expect(messageReaction(reply)).toBeNull();
+  });
   it("keeps replies visible when their parent is outside the loaded page", () => {
     const reply = message("reply", "❤️", "old-parent");
     expect(projectMessageReactions([reply]).visibleMessages).toEqual([reply]);

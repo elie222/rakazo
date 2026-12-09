@@ -5,7 +5,8 @@ everything on your own computer.
 
 ## Install
 
-Download it from [rakazo.com](https://rakazo.com). The Linux AppImage needs FUSE 2.
+Download it from [rakazo.com](https://rakazo.com). On Windows you can also install with
+`winget install Rakazo.Rakazo`, and on Linux from the Snap Store (the Linux AppImage needs FUSE 2).
 
 ## Choose a server
 
@@ -15,15 +16,16 @@ The first time it opens, the app asks which server to use:
 - **This computer**: run your own Rakazo locally in Docker. If Docker isn't installed, the app offers
   the Docker Desktop download (Docker Engine on Linux) and carries on by itself once Docker is
   installed and open; if Docker is installed but stopped, the app opens it. Everything, including
-  your bots' computers, then
-  runs on your machine. It is yours alone: once you create your account, it accepts no other, and
-  only this computer can reach it, so the mobile app can't connect to it
+  your bots' computers, then runs on your machine. It is yours alone: once you create your account,
+  only this desktop app can create accounts on it, and only this computer can reach it by default.
+  To connect a phone on an always-on host, turn on **Phone access** in **Settings → Computers**
+  and scan the pairing QR code from the mobile app
   ([details](./self-host-clients.md#desktop-this-computer-servers)).
 - **Existing instance**: connect to a Rakazo server you or your team already run. Enter its
   **Server address** and choose **Check connection**.
 
-To switch later, use **Change Rakazo Server…** in the app menu (Cmd+Shift+K, or Ctrl+Shift+K on
-Windows and Linux).
+To switch later, pick a previously used server in the app menu or use **Change Rakazo Server…**
+(Cmd+Shift+K, or Ctrl+Shift+K on Windows and Linux). Each server keeps its own sign-in.
 
 > [!NOTE]
 > A local server keeps running after you quit the app, so routines still run. Choose
@@ -88,4 +90,6 @@ you are.
 - Esc in the message box: stop the bot's reply.
 - Typing anywhere outside a text field starts a message.
 
-The dock icon shows a badge count of unread chats.
+The dock icon shows a badge count of unread chats. The tray icon also shows unread chats and
+includes **Quick Ask** to bring Rakazo forward and focus the composer. On macOS, the menu bar lists
+up to five recently active bots and a **Settings…** (`⌘,`) item.

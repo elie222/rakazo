@@ -22,6 +22,7 @@ import {
   dataRetentionDirty,
   modelConnectionFormSecrets,
   modelConnectRequest,
+  pickCliModelId,
   sameCompatibleModelEndpoint,
   sanitizeModelConnectionError,
   savedCompatibleModelIds,
@@ -40,6 +41,7 @@ import {
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { CliConnectionSection } from "../../components/models/cli-connection-section";
 import { CompatibleEndpointForm } from "../../components/models/compatible-endpoint-form";
 import { ConnectionModelList } from "../../components/models/connection-model-list";
 import { DisclosureRow } from "../../components/models/model-connection-fields";
@@ -319,7 +321,12 @@ export default function ModelConnection() {
     id: (id) => id,
     selectedIds: [modelId, ...enabledModelIds],
   });
-  const acceptsKey = selected?.auth !== "oauth";
+  const acceptsKey = selected?.auth !== "oauth" && selected?.auth !== "cli";
+  const isCli = selected?.auth === "cli";
+  const onCliModelsLoaded = useCallback((ids: string[], defaultModelId?: string) => {
+    setEnabledModelIds(ids);
+    setModelId((current) => pickCliModelId(ids, current, defaultModelId));
+  }, []);
   const subscriptionSignIn = selected?.signIn !== undefined;
   const busy = pending !== null || oauthPending;
   const openAiCompatibleReady = compatibleConnectionReady({
@@ -375,12 +382,15 @@ export default function ModelConnection() {
   }
 
   async function disconnectCredential() {
-    if (!selected || !credential) return;
+    if (!credential) return;
     cancelOAuth();
     clearFeedback();
     setPending("disconnect");
     try {
-      await rpc("models/disconnect", { provider: selected.provider, credentialId: credential.id });
+      await rpc("models/disconnect", {
+        provider: selected?.provider ?? credential.provider,
+        credentialId: credential.id,
+      });
       publishFeedback("connection", {
         notice: t`Disconnected ${ph({ provider: selectedProviderLabel })}.`,
       });
@@ -799,6 +809,22 @@ export default function ModelConnection() {
             />
           </View>
         ) : null}
+        {isCli ? (
+          <CliConnectionSection
+            provider={provider}
+            signInCommand={selected.cliSetup?.signInCommand}
+            modelId={modelId}
+            hasCredential={Boolean(credential)}
+            busy={busy}
+            saving={pending === "connect" && feedbackAnchor === "connection"}
+            onModelsLoaded={onCliModelsLoaded}
+            onSelectModel={(id) => {
+              setModelId(id);
+              setThinkingLevel(null);
+            }}
+            onConnect={() => void connectKey()}
+          />
+        ) : null}
         {selected.auth === "oauth" && !subscriptionSignIn ? (
           <Text style={styles.secondary}>
             {t`This subscription sign-in is not available in Rakazo yet. Use a deployment credential or choose another provider.`}
@@ -902,6 +928,11 @@ export default function ModelConnection() {
               {feedback}
             </>
           )
+        ) : credential ? (
+          <>
+            {feedback}
+            {disconnectButton}
+          </>
         ) : (
           feedback
         )}

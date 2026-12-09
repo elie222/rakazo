@@ -559,6 +559,10 @@ export class ConfiguredSandbox implements SandboxProvider {
     return (await this.route(computer)).listFiles(computer, path, context);
   }
 
+  async listStoppedFiles(...args: Parameters<NonNullable<SandboxProvider["listStoppedFiles"]>>) {
+    return (await this.route(args[0])).listStoppedFiles?.(...args);
+  }
+
   async readFile(
     computer: ComputerRef,
     path: string,
@@ -631,8 +635,15 @@ export class ConfiguredSandbox implements SandboxProvider {
     return (await this.route(computer)).stop(computer, context, options);
   }
 
-  async destroy(computer: ComputerRef, context: AdapterContext) {
-    return (await this.route(computer)).destroy(computer, context);
+  async destroy(
+    computer: ComputerRef,
+    context: AdapterContext,
+    options?: { discardUnsaved?: boolean },
+  ) {
+    const provider = await this.route(computer);
+    return options
+      ? provider.destroy(computer, context, options)
+      : provider.destroy(computer, context);
   }
 
   async deleteMachine(machine: UnreferencedMachine, signal: AbortSignal) {

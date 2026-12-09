@@ -5,7 +5,12 @@ import {
   ByokTierSchema,
 } from "../billing/billing.js";
 import { RUN_ERROR_KINDS, RunTriggerSchema } from "../runs/runs.js";
-import { SIGNUP_SURVEY_TEAM_SIZES, SIGNUP_SURVEY_USES } from "./me.js";
+import {
+  SIGNUP_SURVEY_REASON_MAX,
+  SIGNUP_SURVEY_SOURCE_MAX,
+  SIGNUP_SURVEY_TEAM_SIZES,
+  SIGNUP_SURVEY_USES,
+} from "./me.js";
 import { SignupAttribution } from "./signup-attribution.js";
 
 // Explicitly validated fields only: this is also the final allowlist at the external boundary.
@@ -132,14 +137,21 @@ export const AnalyticsTrialOutcome = z.enum(["paid", "payment_failed", "cancelle
 export type AnalyticsTrialOutcome = z.infer<typeof AnalyticsTrialOutcome>;
 /** Properties set on a person rather than on one event. */
 export const AnalyticsPersonProperties = z
-  .object({ billingCustomerId: AnalyticsBillingCustomerId })
-  .strict();
+  .object({
+    billingCustomerId: AnalyticsBillingCustomerId.optional(),
+    signupSurveyReason: z.string().min(1).max(SIGNUP_SURVEY_REASON_MAX).optional(),
+    signupSurveySource: z.string().min(1).max(SIGNUP_SURVEY_SOURCE_MAX).optional(),
+  })
+  .strict()
+  .refine((properties) => Object.keys(properties).length > 0, {
+    message: "At least one person property is required",
+  });
 export type AnalyticsPersonProperties = z.infer<typeof AnalyticsPersonProperties>;
 /**
  * The mails of a person's lifecycle sequence. One job sends each, no two within a day of each
  * other, and each at most once per person.
  */
-export const LIFECYCLE_EMAIL_KINDS = ["model-connection", "agent-import"] as const;
+export const LIFECYCLE_EMAIL_KINDS = ["model-credit", "agent-import"] as const;
 export const LifecycleEmailKind = z.enum(LIFECYCLE_EMAIL_KINDS);
 export type LifecycleEmailKind = z.infer<typeof LifecycleEmailKind>;
 
@@ -214,17 +226,27 @@ export const AnalyticsEvent = z.discriminatedUnion("name", [
       action: z.enum(["reset", "recover"]),
     })
     .strict(),
-  // Only the fixed choices; free-text answers stay in the database.
+  // Free-text fields have email addresses redacted via signupSurveyAnalyticsText.
+  // Named surveySource because the collector reserves source: "product".
   z
     .object({
       name: z.literal("signup_survey_answered"),
       skipped: z.boolean(),
       use: z.enum(SIGNUP_SURVEY_USES).optional(),
       teamSize: z.enum(SIGNUP_SURVEY_TEAM_SIZES).optional(),
+      reason: z.string().min(1).max(SIGNUP_SURVEY_REASON_MAX).optional(),
+      surveySource: z.string().min(1).max(SIGNUP_SURVEY_SOURCE_MAX).optional(),
     })
     .strict(),
   z.object({ name: z.literal("checkout_opened"), ...planTerms }).strict(),
   z.object({ name: z.literal("subscription_started"), ...billing, trial: z.boolean() }).strict(),
+  z
+    .object({
+      name: z.literal("subscription_first_paid"),
+      ...billing,
+      paymentDateEstimated: z.literal(true).optional(),
+    })
+    .strict(),
   // Once per trial: converted only when its first charge was paid.
   z
     .object({
@@ -238,6 +260,9 @@ export const AnalyticsEvent = z.discriminatedUnion("name", [
   z.object({ name: z.literal("payment_recovered"), ...billing }).strict(),
   // Which lifecycle mail went out; never the address or the person.
   z.object({ name: z.literal("lifecycle_email_sent"), email: LifecycleEmailKind }).strict(),
+  // An own-key plan's owner was given the one-time model credit, and a model call first spent it.
+  z.object({ name: z.literal("model_credit_granted") }).strict(),
+  z.object({ name: z.literal("model_credit_grant_spent") }).strict(),
   // Only the fixed reason; the comment stays in the database.
   z
     .object({

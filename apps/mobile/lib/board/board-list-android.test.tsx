@@ -8,7 +8,6 @@ import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
 import { BoardList } from "./board-list";
 
-vi.mock("@lingui/react/macro", () => ({ useLingui: () => ({ t: String.raw }) }));
 vi.mock("@expo/ui/community/menu", () => ({
   MenuView: ({
     actions,
@@ -93,6 +92,7 @@ it("lets the Android ticket button open its menu without moving until a status i
           error=""
           refreshFailures={0}
           onMove={onMove}
+          onArchive={vi.fn()}
           onRefresh={onRefresh}
         />,
       ),

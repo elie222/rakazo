@@ -16,7 +16,6 @@ const mocks = vi.hoisted(() => ({
   saveGreeting: vi.fn(),
   saveCalls: vi.fn(),
   saveWaiting: vi.fn(),
-  callLanguage: null as string | null,
   cue: vi.fn(),
   focused: true,
   failStatus: false,
@@ -44,15 +43,6 @@ vi.mock("../calls/call-sounds", () => ({
   saveCallSoundsEnabled: mocks.saveCalls,
   saveWaitSoundEnabled: mocks.saveWaiting,
   playCallCue: mocks.cue,
-}));
-vi.mock("expo-secure-store", () => ({
-  getItemAsync: async () => mocks.callLanguage,
-  setItemAsync: async (_key: string, value: string) => {
-    mocks.callLanguage = value;
-  },
-  deleteItemAsync: async () => {
-    mocks.callLanguage = null;
-  },
 }));
 vi.mock("../api/api", () => ({
   currentApiBase: () => "https://app.example.test",
@@ -185,7 +175,6 @@ beforeEach(() => {
   mocks.saveGreeting.mockResolvedValue(undefined);
   mocks.saveCalls.mockResolvedValue(undefined);
   mocks.saveWaiting.mockResolvedValue(undefined);
-  mocks.callLanguage = null;
   mocks.cue.mockResolvedValue(undefined);
   container = document.createElement("div");
   document.body.appendChild(container);

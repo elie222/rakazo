@@ -11,8 +11,9 @@ import {
   createImportedBot,
   createImportedBots,
   previewAgentImport,
-  requestDigest,
 } from "./agent-import.js";
+import { requestDigest } from "./agent-import-digest.js";
+import { createImportedGroups } from "./agent-import-groups.js";
 
 const actor: Actor = {
   userId: "user-1",
@@ -391,6 +392,21 @@ describe("the request digest", () => {
       requestDigest(input),
     );
   });
+
+  it("returns the existing bot’s ID when a recorded import is retried with different choices", async () => {
+    const importKey = "retry-import-1";
+    const findFirst = vi.fn(async () => ({ botId: bot.id, requestDigest: requestDigest(input) }));
+    const createBot = vi.fn(async () => bot);
+    const prisma = { agentImport: { findFirst } } as never;
+    await expect(
+      createImportedBot(services({ prisma, createBot }), actor, {
+        ...input,
+        importKey,
+        name: "A different name",
+      }),
+    ).rejects.toMatchObject({ data: { reason: "import_reused", botId: bot.id } });
+    expect(createBot).not.toHaveBeenCalled();
+  });
 });
 
 describe("reading an import's setup state", () => {
@@ -516,4 +532,95 @@ describe("portable avatar appearance on import", () => {
       expect(createBot.mock.calls[0]![1].avatarSet).toBe(avatarSet);
     },
   );
+});
+
+describe("Grok Bot workspace files and group restoration", () => {
+  it("writes only explicitly selected workspace files and omits unselected ones", async () => {
+    const writeWorkspaceFiles = vi.fn().mockResolvedValue(undefined);
+    const grokFile = {
+      path: GROK_BOT_EXPORT_PATH,
+      content: JSON.stringify({
+        format: "grok-bot-export",
+        version: 1,
+        bots: [
+          {
+            name: "Ada",
+            instructions: "Lead ops.",
+            workspace_files: [
+              { path: "docs/runbook.md", content: "# Runbook" },
+              { path: "notes/extra.md", content: "Extra" },
+            ],
+          },
+        ],
+      }),
+    };
+    const plan = await previewAgentImport(services({}), actor, {
+      files: [grokFile],
+      includeSecrets: false,
+      skillFiles: {},
+    });
+    expect(plan.workspaceFiles.map((file) => file.path)).toEqual([
+      "docs/runbook.md",
+      "notes/extra.md",
+    ]);
+
+    await createImportedBot(services({ writeWorkspaceFiles }), actor, {
+      ...input,
+      files: [grokFile],
+      selection: {
+        instructions: ["instructions:instructions"],
+        memory: [],
+        skills: [],
+        model: false,
+        mcpServers: [],
+        routines: [],
+        apiKeys: [],
+        leftovers: [],
+        workspaceFiles: ["workspace:docs/runbook.md"],
+      },
+    });
+    expect(writeWorkspaceFiles).toHaveBeenCalledTimes(1);
+    expect(writeWorkspaceFiles).toHaveBeenCalledWith(actor, bot.id, [
+      { path: "docs/runbook.md", content: "# Runbook" },
+    ]);
+  });
+
+  it("restores valid groups and reports partial failures without stopping other groups", async () => {
+    const createGroup = vi.fn(async (_actor, req: { name: string; botIds: string[] }) => {
+      if (req.name === "Failing") {
+        throw new Error("unexpected");
+      }
+      return {
+        id: `group-${req.name.toLowerCase()}`,
+        spaceId: actor.spaceId,
+        name: req.name,
+        pinned: false,
+        sectionId: null,
+        archivedAt: null,
+        members: [],
+        threadId: "thread-g",
+        preview: "",
+        unread: false,
+        updatedAt: new Date().toISOString(),
+        createdAt: new Date().toISOString(),
+      };
+    });
+
+    const results = await createImportedGroups(services({ createGroup }), actor, {
+      groups: [
+        { name: "Solo", botIds: ["bot-1"] },
+        { name: "Ops", botIds: ["bot-1", "bot-2"] },
+      ],
+    });
+
+    expect(results[0]).toMatchObject({
+      error: "A group needs at least 2 imported bots.",
+      data: { reason: "group_too_few_members" },
+    });
+    expect(results[1]).toMatchObject({
+      group: { id: "group-ops", name: "Ops" },
+    });
+    expect(createGroup).toHaveBeenCalledTimes(1);
+    expect(createGroup).toHaveBeenCalledWith(actor, { name: "Ops", botIds: ["bot-1", "bot-2"] });
+  });
 });

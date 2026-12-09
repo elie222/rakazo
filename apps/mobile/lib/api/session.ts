@@ -143,6 +143,7 @@ let sessionInvalidated = false;
 let sessionFallback: string | undefined;
 /** Bumped by every session change, so a late response can tell it no longer owns the session. */
 let sessionGeneration = 0;
+let accountGeneration = 0;
 
 let readySessionGeneration = 0;
 export function currentReadySessionGeneration() {
@@ -170,6 +171,18 @@ export function currentSessionGeneration() {
   return sessionGeneration;
 }
 
+/** Changes when the account or server may change, and survives verified token rotation. */
+export function currentSessionAccountGeneration() {
+  return accountGeneration;
+}
+
+function beginSessionChange(sameAccount = false) {
+  const generation = ++sessionGeneration;
+  if (!sameAccount) accountGeneration = generation;
+  publishSessionGeneration(false);
+  return generation;
+}
+
 /** Token saves still running; a read during one sees no session until its token lands. */
 let sessionSaves = 0;
 export function sessionSaveInProgress() {
@@ -181,14 +194,43 @@ export function sessionOnlyInMemory() {
   return sessionFallback !== undefined;
 }
 
+/** A server switch in progress; `settledSessionToken` waits for the session it ends on. */
+let switchingSession: Promise<unknown> | undefined;
+
+/**
+ * Runs a server switch while screens deciding whether to show sign-in wait, so they see the session
+ * it ends on and never the signed-out moment between the two servers. The switch itself must not
+ * read through `settledSessionToken`.
+ */
+export function holdSessionReads<T>(work: () => Promise<T>): Promise<T> {
+  const result = work();
+  const held = result.then(
+    () => undefined,
+    () => undefined,
+  );
+  switchingSession = held;
+  void held.then(() => {
+    if (switchingSession === held) switchingSession = undefined;
+  });
+  return result;
+}
+
+/**
+ * For deciding whether someone is signed in. Requests use `loadSessionToken`, which never waits,
+ * so a request aimed at the server being left cannot pick up the next server's session.
+ */
+export async function settledSessionToken() {
+  while (switchingSession) await switchingSession;
+  return loadSessionToken();
+}
+
 export async function loadSessionToken() {
   const snapshot = await snapshotSessionToken();
   return snapshot.ok ? snapshot.value : "";
 }
 
 export async function saveSessionToken(token: string) {
-  const generation = ++sessionGeneration;
-  publishSessionGeneration(false);
+  const generation = beginSessionChange();
   sessionInvalidated = true;
   sessionFallback = undefined;
   sessionSaves += 1;
@@ -213,8 +255,7 @@ export async function saveSessionToken(token: string) {
  * out and signing in clear the queue themselves.
  */
 export async function clearSessionToken(options: { keepUnsent?: boolean } = {}): Promise<boolean> {
-  const generation = ++sessionGeneration;
-  publishSessionGeneration(false);
+  const generation = beginSessionChange();
   sessionInvalidated = true;
   sessionFallback = undefined;
   const clearingScope = invalidateSessionCaches(false, false, options.keepUnsent);
@@ -253,8 +294,7 @@ async function clearStoredSessionToken(generation: number): Promise<boolean> {
  * saving the token failed and only memory holds it.
  */
 export async function restoreSessionToken(token: string): Promise<boolean> {
-  const generation = ++sessionGeneration;
-  publishSessionGeneration(false);
+  const generation = beginSessionChange();
   const clearingScope = invalidateSessionCaches();
   if (!token) {
     await clearingScope;
@@ -317,8 +357,7 @@ export async function rotateSessionTokenIfCurrent(
   token: string,
 ): Promise<boolean> {
   if (generation !== sessionGeneration) return false;
-  const rotation = ++sessionGeneration;
-  publishSessionGeneration(false);
+  const rotation = beginSessionChange(true);
   sessionInvalidated = true;
   sessionFallback = undefined;
   unsavedRotation = undefined;
