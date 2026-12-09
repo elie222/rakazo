@@ -88,6 +88,7 @@ export async function createRunContext(
     runningHelpers,
     settleHelpers,
     stopHeartbeatAfterCompletion,
+    pauseComputerLeaseRenewal,
     secrets: runSecrets,
   } = hold;
   const { heldForTakeover, takeoverResume } = hold.takeover;
@@ -276,6 +277,7 @@ export async function createRunContext(
     state,
     settleRunningHelpers: settleHelpers,
     stopHeartbeatAfterCompletion,
+    pauseComputerLeaseRenewal,
   };
   return ctx;
 }
