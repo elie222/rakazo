@@ -70,6 +70,13 @@ export const MCP_SOURCE_PRESETS: SourcePreset[] = [
     signIn: true,
     signInOrigins: ["https://app.rakazo.com"],
   },
+  {
+    id: "postonce",
+    name: "PostOnce",
+    url: "https://postonce.to/mcp",
+    signIn: true,
+    signInOrigins: ["https://app.rakazo.com"],
+  },
   // A self-hosted Executor serves the same endpoint at its own origin, so the URL stays editable.
   {
     id: "executor",
