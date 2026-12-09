@@ -60,6 +60,8 @@ function makePrisma(options: {
     user: { findUnique: vi.fn(async () => ({ createdAt: options.createdAt })) },
     space: {
       findUnique: vi.fn(async () => ({
+        isDefault: true,
+        createdByUserId: actor.userId,
         organizationId: "org-1",
         organization: {
           billing: options.billingStatus
@@ -71,7 +73,10 @@ function makePrisma(options: {
     message: { findFirst: vi.fn(async () => (options.firstMessage ? { id: "m1" } : null)) },
     connection: { findFirst: vi.fn(async () => (options.connectedApp ? { id: "c1" } : null)) },
     routine: { findFirst: vi.fn(async () => (options.routine ? { id: "r1" } : null)) },
-    bot: { findFirst: vi.fn(async () => (options.extraBot ? { id: "b2" } : null)) },
+    bot: { count: vi.fn(async () => (options.extraBot ? 2 : 1)) },
+    modelCreditEntry: {
+      findMany: vi.fn(async () => [...existing].map((source) => ({ source }))),
+    },
     modelCreditAccount: { upsert: vi.fn(async () => ({})) },
     $transaction: vi.fn(async (fn: (client: typeof tx) => unknown) => fn(tx)),
   } as unknown as PrismaClient;
@@ -129,11 +134,11 @@ describe("getOnboardingChecklist", () => {
     });
     expect(createdEntries).toEqual([
       expect.objectContaining({
-        source: "onboarding:user-1:first_message",
+        source: "grant:onboarding:user-1:first_message",
         amountMicros: 2_000_000n,
       }),
       expect.objectContaining({
-        source: "onboarding:user-1:connect_app",
+        source: "grant:onboarding:user-1:connect_app",
         amountMicros: 2_000_000n,
       }),
     ]);

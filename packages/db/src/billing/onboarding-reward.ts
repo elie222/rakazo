@@ -1,14 +1,18 @@
 import type { OnboardingChecklistStepId } from "@rakazo/contracts";
 import type { PrismaClient } from "../database/client.js";
+import { isUniqueViolation } from "../database/prisma-errors.js";
 import { hasBillingAccess } from "./billing.js";
 import { prepareCreditLots, syncLotBalance } from "./model-credit-lots.js";
 import { creditAccount } from "./model-credits.js";
 
 const MICROS_PER_CENT = 10_000n;
 
-/** One-time ledger source per user and onboarding step, so each milestone pays out at most once. */
-const onboardingRewardId = (userId: string, stepId: OnboardingChecklistStepId) =>
-  `onboarding:${userId}:${stepId}`;
+/**
+ * One-time ledger source per user and onboarding step. Prefixed with `grant:` so the billing audit
+ * trigger classifies it as a grant rather than a customer purchase.
+ */
+export const onboardingRewardSource = (userId: string, stepId: OnboardingChecklistStepId) =>
+  `grant:onboarding:${userId}:${stepId}`;
 
 type OnboardingRewardGrant = "granted" | "already-granted" | "ineligible";
 
@@ -28,37 +32,42 @@ export async function grantOnboardingReward(
 ): Promise<OnboardingRewardGrant> {
   const { organizationId, userId, stepId, rewardCents } = target;
   if (!Number.isSafeInteger(rewardCents) || rewardCents <= 0) return "ineligible";
-  const id = onboardingRewardId(userId, stepId);
+  const id = onboardingRewardSource(userId, stepId);
   await creditAccount(prisma, organizationId);
-  return prisma.$transaction(async (tx) => {
-    await tx.$queryRaw`SELECT "organizationId" FROM model_credit_accounts WHERE "organizationId"=${organizationId} FOR UPDATE`;
-    if (await tx.modelCreditEntry.findUnique({ where: { source: id }, select: { id: true } })) {
-      return "already-granted";
-    }
-    await tx.$queryRaw`SELECT "organizationId" FROM billing_accounts WHERE "organizationId"=${organizationId} FOR UPDATE`;
-    const organization = await tx.organization.findUnique({
-      where: { id: organizationId },
-      select: {
-        billing: { select: { status: true, cancelAtPeriodEnd: true } },
-      },
+  try {
+    return await prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT "organizationId" FROM model_credit_accounts WHERE "organizationId"=${organizationId} FOR UPDATE`;
+      if (await tx.modelCreditEntry.findUnique({ where: { source: id }, select: { id: true } })) {
+        return "already-granted";
+      }
+      await tx.$queryRaw`SELECT "organizationId" FROM billing_accounts WHERE "organizationId"=${organizationId} FOR UPDATE`;
+      const organization = await tx.organization.findUnique({
+        where: { id: organizationId },
+        select: {
+          billing: { select: { status: true, cancelAtPeriodEnd: true } },
+        },
+      });
+      const billing = organization?.billing;
+      if (!billing || !hasBillingAccess(billing.status) || billing.cancelAtPeriodEnd) {
+        return "ineligible";
+      }
+      const amountMicros = BigInt(rewardCents) * MICROS_PER_CENT;
+      const withheldMicros = await prepareCreditLots(tx, organizationId, now);
+      await tx.modelCreditEntry.create({
+        data: { id, source: id, organizationId, userId, amountMicros },
+      });
+      await tx.modelCreditAccount.update({
+        where: { organizationId },
+        data: { balanceMicros: { increment: amountMicros } },
+      });
+      await tx.modelCreditLot.create({
+        data: { id, organizationId, amountMicros, availableMicros: amountMicros },
+      });
+      await syncLotBalance(tx, organizationId, withheldMicros);
+      return "granted";
     });
-    const billing = organization?.billing;
-    if (!billing || !hasBillingAccess(billing.status) || billing.cancelAtPeriodEnd) {
-      return "ineligible";
-    }
-    const amountMicros = BigInt(rewardCents) * MICROS_PER_CENT;
-    const withheldMicros = await prepareCreditLots(tx, organizationId, now);
-    await tx.modelCreditEntry.create({
-      data: { id, source: id, organizationId, userId, amountMicros },
-    });
-    await tx.modelCreditAccount.update({
-      where: { organizationId },
-      data: { balanceMicros: { increment: amountMicros } },
-    });
-    await tx.modelCreditLot.create({
-      data: { id, organizationId, amountMicros, availableMicros: amountMicros },
-    });
-    await syncLotBalance(tx, organizationId, withheldMicros);
-    return "granted";
-  });
+  } catch (error) {
+    if (isUniqueViolation(error)) return "already-granted";
+    throw error;
+  }
 }

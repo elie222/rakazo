@@ -83,22 +83,31 @@ export function onboardingRoutes(ctx: RouterContext) {
         return { ok: true as const };
       }),
       choose: authed.onboarding.choose.handler(async ({ context, input }) => {
-        await chooseFocus(onboardingDeps, context.actor, input.botId, input.optionId);
-        deps.analytics?.capture(context.actor.userId, {
-          name: "onboarding_opener_answered",
-          opener: "focus_choice",
-          method: "option",
-          optionId: input.optionId,
-        });
+        const claimed = await chooseFocus(
+          onboardingDeps,
+          context.actor,
+          input.botId,
+          input.optionId,
+        );
+        if (claimed) {
+          deps.analytics?.capture(context.actor.userId, {
+            name: "onboarding_opener_answered",
+            opener: "focus_choice",
+            method: "option",
+            optionId: input.optionId,
+          });
+        }
         return { ok: true as const };
       }),
       dismissFocus: authed.onboarding.dismissFocus.handler(async ({ context, input }) => {
-        await dismissFocus(onboardingDeps, context.actor, input.botId);
-        deps.analytics?.capture(context.actor.userId, {
-          name: "onboarding_opener_answered",
-          opener: "focus_choice",
-          method: "dismissed",
-        });
+        const claimed = await dismissFocus(onboardingDeps, context.actor, input.botId);
+        if (claimed) {
+          deps.analytics?.capture(context.actor.userId, {
+            name: "onboarding_opener_answered",
+            opener: "focus_choice",
+            method: "dismissed",
+          });
+        }
         return { ok: true as const };
       }),
       appConnected: authed.onboarding.appConnected.handler(async ({ context, input }) => {

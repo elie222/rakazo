@@ -20,19 +20,22 @@ export async function enqueueBotIntroRun(deps: RouterDeps, actor: Actor, bot: Bo
   if (deps.env.agentRuntime === "scripted") return;
   if ((await modelSetup(deps, actor)).needsModel) return;
   const isFirstBot = bot.spawnKey === FIRST_BOT_SPAWN_KEY;
-  const [user, space, signupSurvey] = await Promise.all([
+  const [user, space] = await Promise.all([
     deps.prisma.user.findUnique({ where: { id: actor.userId }, select: { name: true } }),
     deps.prisma.space.findUnique({
       where: { id: actor.spaceId },
       select: { name: true, isDefault: true },
     }),
-    isFirstBot
-      ? deps.prisma.signupSurvey.findUnique({
+  ]);
+  // Only pass account-level signup survey context in the user's personal default Space,
+  // never in a shared team Space where teammates can read the thread.
+  const signupSurvey =
+    isFirstBot && space?.isDefault
+      ? await deps.prisma.signupSurvey.findUnique({
           where: { userId: actor.userId },
           select: { use: true, teamSize: true, reason: true },
         })
-      : Promise.resolve(null),
-  ]);
+      : null;
   const prompt = botIntroPrompt({
     userName: displayName(user?.name, ""),
     spaceName: space && !space.isDefault ? space.name.trim() || null : null,

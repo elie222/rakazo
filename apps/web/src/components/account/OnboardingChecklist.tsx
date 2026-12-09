@@ -28,16 +28,18 @@ function writeFlag(key: string, value: boolean) {
 
 function focusComposer() {
   const composer = document.querySelector<HTMLTextAreaElement>(
-    'textarea[data-testid="composer-input"], textarea',
+    '[data-testid="composer-bar"] textarea',
   );
   composer?.focus();
 }
 
 export function OnboardingChecklist({
+  onWriteMessage,
   onOpenIntegrations,
   onOpenRoutines,
   onCreateBot,
 }: {
+  onWriteMessage: () => void;
   onOpenIntegrations: () => void;
   onOpenRoutines: () => void;
   onCreateBot: () => void;
@@ -85,8 +87,10 @@ export function OnboardingChecklist({
   };
 
   function handleStepClick(stepId: OnboardingChecklistStepId) {
-    if (stepId === "first_message") focusComposer();
-    else if (stepId === "connect_app") onOpenIntegrations();
+    if (stepId === "first_message") {
+      onWriteMessage();
+      requestAnimationFrame(focusComposer);
+    } else if (stepId === "connect_app") onOpenIntegrations();
     else if (stepId === "create_routine") onOpenRoutines();
     else if (stepId === "second_bot") onCreateBot();
   }

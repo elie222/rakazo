@@ -352,6 +352,7 @@ export function ShellSidebar({
         </div>
         <div className={mini ? "hidden" : "contents"}>
           <OnboardingChecklist
+            onWriteMessage={() => setMobileOpen(false)}
             onOpenIntegrations={() => {
               setMobileOpen(false);
               openIntegrations();
