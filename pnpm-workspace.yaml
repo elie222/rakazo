@@ -108,3 +108,5 @@ allowBuilds:
   protobufjs: false
   react-native-enriched-markdown: false
   ssh2: false
+minimumReleaseAgeExclude:
+  - "@onecli-sh/sdk@4.3.0"
