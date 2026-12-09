@@ -1,5 +1,6 @@
 import type { Model } from "@earendil-works/pi-ai";
 import type { AgentRunRequest, ConnectorTool } from "@rakazo/adapter-kit";
+import { deferred } from "@rakazo/core/test-async";
 import { describe, expect, it, vi } from "vitest";
 import type { ToolHost } from "./pi-runtime-tools.js";
 import { releaseToolCallBudget, toAgentTools, toolCallBudgetFor } from "./pi-runtime-tools.js";
@@ -85,17 +86,14 @@ describe("tool-call budget", () => {
 
   it("warns from the count left once a parallel batch has taken its slots", async () => {
     const host = hostWithLimit(3, vi.fn());
-    let release = () => {};
-    const gate = new Promise<void>((resolve) => {
-      release = resolve;
-    });
+    const gate = deferred();
     host.request.executeTool = vi.fn(async () => {
-      await gate;
+      await gate.promise;
       return { ok: true };
     });
     const tool = toAgentTools([connector], host).find((each) => each.name === connector.name)!;
     const batch = Promise.all(["a", "b", "c"].map((id) => tool.execute(id, {})));
-    release();
+    gate.resolve();
     for (const result of await batch)
       expect(texts(result.content)).toContain("0 of 3 tool calls left");
   });
