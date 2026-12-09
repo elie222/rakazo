@@ -4,7 +4,7 @@ import {
   isInternalTermination,
   isTerminatingReplyResult,
 } from "../../approvals/approval-effect.js";
-import { readUsage, readUsageRefusal } from "../../billing/read-usage.js";
+import { isOwnUsageChat, readUsage, readUsageRefusal } from "../../billing/read-usage.js";
 import {
   READ_USAGE,
   READ_USAGE_ARGS_ERROR,
@@ -124,9 +124,7 @@ const TOOL_HANDLERS = new Map<string, ToolHandler>([
       if (!input.success) return call.finish({ error: READ_USAGE_ARGS_ERROR });
       const refused = readUsageRefusal(
         ctx.source,
-        !ctx.thread.groupId &&
-          (ctx.thread.memberUserId === ctx.run.userId ||
-            (ctx.thread.memberUserId == null && ctx.bot.userId === ctx.run.userId)),
+        await isOwnUsageChat(ctx.deps.prisma, ctx),
         await ctx.trust.receivedOutsideMessage(),
       );
       if (refused) return call.finish({ error: refused });

@@ -39,6 +39,35 @@ export function readUsageRefusal(
 }
 
 /**
+ * Whether only the member running this sees its replies, and they asked: their private chat, or
+ * their own bot's chat outside any group. A routine run counts only when they wrote the routine,
+ * so a routine prompt someone else wrote cannot fetch the tester's spend.
+ */
+export async function isOwnUsageChat(
+  prisma: PrismaClient,
+  ctx: {
+    run: { userId: string; trigger: string; routineId: string | null };
+    bot: { userId: string };
+    thread: { groupId: string | null; memberUserId: string | null };
+  },
+) {
+  const { run, bot, thread } = ctx;
+  if (thread.groupId) return false;
+  if (
+    thread.memberUserId !== run.userId &&
+    !(thread.memberUserId == null && bot.userId === run.userId)
+  )
+    return false;
+  if (run.trigger !== "routine") return true;
+  if (!run.routineId) return false;
+  const routine = await prisma.routine.findUnique({
+    where: { id: run.routineId },
+    select: { userId: true },
+  });
+  return routine?.userId === run.userId;
+}
+
+/**
  * What the member running this bot used, and how their routines ran, read only through the shared
  * usage breakdown and routine history over one window. It writes nothing.
  */
