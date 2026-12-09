@@ -218,7 +218,10 @@ export default function SkillsScreen() {
         <Text style={styles.section}>{t`Browse`}</Text>
         <TextInput
           value={query}
-          onChangeText={setQuery}
+          onChangeText={(next) => {
+            setQuery(next);
+            setDirectoryTerm("");
+          }}
           accessibilityLabel={t`Search skills`}
           placeholder={t`Search skills`}
           placeholderTextColor={native.tertiaryLabel}
@@ -285,44 +288,53 @@ export default function SkillsScreen() {
         {directorySearch.requested &&
         !directory.isError &&
         !waitingForDirectory &&
+        packs.length === 0 &&
         directoryResults.length === 0 ? (
           <Text style={styles.secondary}>{t`No skills match your search.`}</Text>
         ) : null}
         {directoryResults.length ? (
           <View testID="skill-directory-results" style={styles.list}>
             <Text style={styles.section}>skills.sh</Text>
-            {directoryResults.map((entry) => (
-              <Pressable
-                key={entry.id}
-                accessibilityRole="button"
-                accessibilityLabel={entry.name}
-                onPress={() =>
-                  openSkills({
-                    source: entry.source,
-                    installedSource: entry.source,
-                    name: entry.name,
-                  })
-                }
-                style={({ pressed }) => [styles.row, pressed && styles.pressed]}
-              >
-                <View style={styles.skillMark}>
-                  <SkillSymbol size={17} />
-                </View>
-                <View style={styles.grow}>
-                  <Text numberOfLines={1} style={styles.title}>
-                    {entry.name}
-                  </Text>
-                  <Text numberOfLines={1} style={styles.secondary}>
-                    {entry.repository}
-                  </Text>
-                </View>
-                {installedSkillSources.has(entry.source.toLowerCase()) ? (
-                  <Text style={styles.secondary}>{t`Added`}</Text>
-                ) : (
-                  <Chevron />
-                )}
-              </Pressable>
-            ))}
+            <Text style={styles.secondary}>
+              {t`Not reviewed by Rakazo. Review the source before adding.`}
+            </Text>
+            {directoryResults.map((entry) => {
+              const existing = skillSets.find(
+                (row) => row.source.toLowerCase() === entry.source.toLowerCase(),
+              );
+              return (
+                <Pressable
+                  key={entry.id}
+                  accessibilityRole="button"
+                  accessibilityLabel={entry.name}
+                  onPress={() =>
+                    openSkills(
+                      existing
+                        ? setParams(existing)
+                        : {
+                            source: entry.source,
+                            installedSource: entry.source,
+                            name: entry.name,
+                          },
+                    )
+                  }
+                  style={({ pressed }) => [styles.row, pressed && styles.pressed]}
+                >
+                  <View style={styles.skillMark}>
+                    <SkillSymbol size={17} />
+                  </View>
+                  <View style={styles.grow}>
+                    <Text numberOfLines={1} style={styles.title}>
+                      {entry.name}
+                    </Text>
+                    <Text numberOfLines={1} style={styles.secondary}>
+                      {entry.repository}
+                    </Text>
+                  </View>
+                  {existing ? <Text style={styles.secondary}>{t`Added`}</Text> : <Chevron />}
+                </Pressable>
+              );
+            })}
           </View>
         ) : null}
         {directorySearch.eligible &&

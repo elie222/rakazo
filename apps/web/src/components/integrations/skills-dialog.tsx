@@ -79,7 +79,6 @@ export function SkillsDialog({
   const waitingForDirectory = directorySearch.requested && directory.isFetching;
   const pluginInstalls = (installs.data ?? []).filter((row) => row.kind === "plugin");
   const skillSets = pluginInstalls.filter((row) => pluginSkillCount(row) !== 0);
-  const installedSkillSources = new Set(skillSets.map((row) => row.source.toLowerCase()));
   const catalogEntries = catalog.data?.entries ?? NO_ENTRIES;
   function installedSelection(install: CapabilityInstall): PluginSelection {
     return installedPluginSelection(install, catalogEntries);
@@ -233,7 +232,10 @@ export function SkillsDialog({
           </h3>
           <Input
             value={query}
-            onChange={(event) => setQuery(event.target.value)}
+            onChange={(event) => {
+              setQuery(event.target.value);
+              setDirectoryTerm("");
+            }}
             aria-label={t`Search skills`}
             placeholder={t`Search skills`}
             maxLength={200}
@@ -293,26 +295,38 @@ export function SkillsDialog({
           ) : null}
           {directoryResults.length ? (
             <div data-testid="skill-directory-results" className="mt-6">
-              <SectionHeading as="h4" className="mb-2">
+              <SectionHeading as="h4" className="mb-1">
                 skills.sh
               </SectionHeading>
+              <p className="mb-2 text-body-sm text-muted-foreground">
+                <Trans>Not reviewed by Rakazo. Review the source before adding.</Trans>
+              </p>
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                {directoryResults.map((entry) => (
-                  <PluginRow
-                    key={entry.id}
-                    name={entry.name}
-                    description={entry.repository}
-                    fallbackIcon="skill"
-                    installed={installedSkillSources.has(entry.source.toLowerCase())}
-                    onOpen={() =>
-                      setSelection({
-                        source: entry.source,
-                        installedSource: entry.source,
-                        name: entry.name,
-                      })
-                    }
-                  />
-                ))}
+                {directoryResults.map((entry) => {
+                  const existing = skillSets.find(
+                    (row) => row.source.toLowerCase() === entry.source.toLowerCase(),
+                  );
+                  return (
+                    <PluginRow
+                      key={entry.id}
+                      name={entry.name}
+                      description={entry.repository}
+                      fallbackIcon="skill"
+                      installed={Boolean(existing)}
+                      onOpen={() =>
+                        setSelection(
+                          existing
+                            ? installedSelection(existing)
+                            : {
+                                source: entry.source,
+                                installedSource: entry.source,
+                                name: entry.name,
+                              },
+                        )
+                      }
+                    />
+                  );
+                })}
               </div>
             </div>
           ) : null}
