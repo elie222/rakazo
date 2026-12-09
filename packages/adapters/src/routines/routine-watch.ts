@@ -152,6 +152,10 @@ export type RoutineWatchOutcome = {
   changed: boolean;
   batch?: RoutineMcpEventBatch;
   delayMs?: number;
+  /** A pushed MCP event watch: the next check is `delayMs` away, without the interval's floor. */
+  instant?: boolean;
+  /** The MCP event deliveries this check read, deleted when its outcome is saved. */
+  consume?: string[];
 };
 
 export function parseRoutineWatch(value: unknown): RoutineWatch | null {
@@ -675,7 +679,14 @@ type TickRoutine = RoutineWatchTarget & {
 
 export type RoutineWatchTick =
   | { run: false }
-  | { run: true; state: StoredRoutineWatchState; nextRunAt: Date; note: string };
+  | {
+      run: true;
+      state: StoredRoutineWatchState;
+      nextRunAt: Date;
+      note: string;
+      /** MCP event deliveries the run's claim deletes. */
+      consume?: string[];
+    };
 
 /**
  * The owner's part of a routine run's task prompt, as saved when it fired: the routine's
@@ -800,7 +811,7 @@ export async function tickRoutineWatch(
   // A backlog still runs at the owner's interval. A server can ask us to slow down.
   const base = Math.max(now.getTime(), scheduledAt.getTime());
   const interval = watch.everyMinutes * 60_000;
-  const delay = Math.max(interval, outcome.delayMs ?? 0);
+  const delay = outcome.instant ? (outcome.delayMs ?? 0) : Math.max(interval, outcome.delayMs ?? 0);
   const nextRunAt = new Date(base + delay);
   if (outcome.changed) {
     return {
@@ -810,15 +821,30 @@ export async function tickRoutineWatch(
       note: outcome.batch
         ? routineMcpEventNote(outcome.batch)
         : routineWatchNote(describeRoutineWatch(watch), outcome.state.detail),
+      ...(outcome.consume?.length ? { consume: outcome.consume } : {}),
     };
   }
   if (await endWatchPastItsEnd(deps, routine, nextRunAt, scheduledAt)) return { run: false };
-  const claimed = await deps.prisma.routine.updateMany({
-    where: { id: routine.id, userId: routine.userId, active: true, nextRunAt: scheduledAt },
-    data: { nextRunAt, watchState: outcome.state },
-  });
+  const consume = outcome.consume ?? [];
+  const save = (db: Pick<PrismaClient, "routine">) =>
+    db.routine.updateMany({
+      where: { id: routine.id, userId: routine.userId, active: true, nextRunAt: scheduledAt },
+      data: { nextRunAt, watchState: outcome.state },
+    });
+  // Deliveries this check read go with the state it saves, so none is read twice or lost.
+  const claimed = consume.length
+    ? await deps.prisma.$transaction(async (tx) => {
+        const saved = await save(tx);
+        if (saved.count === 1)
+          await tx.mcpEventDelivery.deleteMany({
+            where: { id: { in: consume }, routineId: routine.id },
+          });
+        return saved;
+      })
+    : await save(deps.prisma);
   if (claimed.count !== 1) return { run: false };
-  if (watch.loud) {
+  // A pushed watch's quiet check is a renewal or a filtered event, not a check to report.
+  if (watch.loud && !outcome.instant) {
     await postRoutineWatchMessage(deps, {
       spaceId: routine.spaceId,
       ...target,

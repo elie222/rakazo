@@ -25,3 +25,19 @@ it("does not mistake a server message with the same ID for the reply", async () 
 
   await expect(client.discover()).resolves.toBe(true);
 });
+
+it("accepts events advertised as a plain capability, as AgentMail does", async () => {
+  const result = { capabilities: { tools: { listChanged: false }, events: {} } };
+  const response = Response.json({ jsonrpc: "2.0", id: 1, result });
+  const client = new EventProtocol(async () => response, new AbortController().signal);
+
+  await expect(client.discover()).resolves.toBe(true);
+});
+
+it("does not report events when neither form is advertised", async () => {
+  const result = { capabilities: { tools: {}, events: null } };
+  const response = Response.json({ jsonrpc: "2.0", id: 1, result });
+  const client = new EventProtocol(async () => response, new AbortController().signal);
+
+  await expect(client.discover()).resolves.toBe(false);
+});

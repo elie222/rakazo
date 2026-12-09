@@ -5,6 +5,8 @@
 export const INBOUND_DELIVERY_ROUTES = {
   "POST /api/v1/bots/:botId/webhook": "the bot's webhook secret as a bearer token",
   "POST /api/v1/bots/:botId/github": "a body signature made with the bot's webhook secret",
+  "POST /api/v1/mcp-events/:subscriptionId":
+    "a Standard Webhooks body signature made with the subscription's own secret",
   "POST /api/meetings/calendar/webhook": "the calendar provider’s timestamped body signature",
   "POST /api/meetings/events": "the meeting provider’s timestamped body signature",
   "POST /api/v1/email/inbound": "the mail relay's shared secret as a bearer token",

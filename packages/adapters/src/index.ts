@@ -264,6 +264,7 @@ export {
   routineEndInZone,
   runBeforeEnd,
 } from "./routines/routine-end.js";
+export * from "./routines/routine-mcp-delivery.js";
 export * from "./routines/routine-notice.js";
 export * from "./routines/routine-owner-computer.js";
 export { routineGroupThreadId, routineHomeThreadId } from "./routines/routine-thread.js";

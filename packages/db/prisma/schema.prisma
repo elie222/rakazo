@@ -994,6 +994,7 @@ model Space {
   tasks                       Task[]
   runs                        Run[]
   routines                    Routine[]
+  mcpEventSubscriptions       McpEventSubscription[]
   scratchpadItems             ScratchpadItem[]
   botEmailMessages            BotEmailMessage[]
   emailLabels                 EmailLabel[]
@@ -2040,12 +2041,70 @@ model Routine {
   updatedAt      DateTime  @updatedAt
   runs           Run[]
   items          RoutineItem[]
+  mcpEventSubscription McpEventSubscription?
 
   @@index([active, nextRunAt])
   @@index([spaceId, botId])
   @@index([spaceId, botId, memberUserId])
   // routines_ends_at_idx (routines with an end) is raw SQL: Prisma cannot express partial indexes.
   @@map("routines")
+}
+
+/// A watch routine's webhook subscription to an MCP server's events (`events/subscribe`). The
+/// server posts each event to the inbound listener at `/api/v1/mcp-events/:id`, signed with the
+/// secret, so the routine runs when it happens instead of on its next poll. A row whose routine is
+/// gone, off or watching something else is unsubscribed and removed by a sweep; the server also
+/// drops it once `refreshBefore` passes without a renewal.
+model McpEventSubscription {
+  id             String             @id @default(cuid())
+  spaceId        String
+  space          Space              @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  userId         String
+  botId          String
+  /// Null once the routine is deleted, so the sweep can still unsubscribe. One per routine.
+  routineId      String?            @unique
+  routine        Routine?           @relation(fields: [routineId], references: [id], onDelete: SetNull)
+  serverId       String
+  /// The server's revision the subscription was made with; a new one subscribes again.
+  serverRevision Int
+  eventName      String
+  /// The event arguments as subscribed, compared with the routine's watch.
+  eventArguments Json
+  /// The `whsec_` signing secret; deleting it removes the subscription.
+  secretId       String             @unique
+  secret         Secret             @relation(fields: [secretId], references: [id], onDelete: Cascade)
+  /// The server's id for the subscription, once it answered.
+  remoteId       String?
+  refreshBefore  DateTime?
+  /// After a failed subscribe the routine polls until then, and tries pushing again after it.
+  retryAt        DateTime?
+  createdAt      DateTime           @default(now())
+  updatedAt      DateTime           @updatedAt
+  deliveries     McpEventDelivery[]
+
+  @@index([spaceId])
+  @@map("mcp_event_subscriptions")
+}
+
+/// An event delivered to a subscription and not yet read by its routine's check, which deletes it
+/// in the transaction that starts the run. Unique per event id, so a redelivery is dropped.
+model McpEventDelivery {
+  id             String               @id @default(cuid())
+  subscriptionId String
+  subscription   McpEventSubscription @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
+  routineId      String
+  spaceId        String
+  userId         String
+  /// sha256 of the event id, as the routine's watch state remembers seen events.
+  eventHash      String
+  timestamp      String
+  /// The event payload as JSON, with the server's credentials redacted.
+  data           String
+  createdAt      DateTime             @default(now())
+
+  @@unique([subscriptionId, eventHash])
+  @@index([routineId, createdAt])
+  @@map("mcp_event_deliveries")
 }
 
 enum RoutineItemDecision {
@@ -3014,6 +3073,7 @@ model Secret {
   spaceMemoryConfig SpaceMemoryConfig?
   agentSecret       AgentSecret?
   pageShare         Page?
+  mcpEventSubscription McpEventSubscription?
 
   @@index([userId, spaceId])
   @@index([organizationId])

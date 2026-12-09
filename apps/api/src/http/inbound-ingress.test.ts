@@ -12,7 +12,7 @@ describe("the inbound routes", () => {
   // A new webhook added to SESSIONLESS_ROUTES alone would stay unreachable through the ingress.
   it("include every sessionless route that takes a delivery", () => {
     const deliveries = Object.keys(SESSIONLESS_ROUTES).filter((key) =>
-      /\/(webhook|github|inbound|events)(\/|$)/.test(key.split(" ")[1] ?? ""),
+      /\/(webhook|github|inbound|events|mcp-events)(\/|$)/.test(key.split(" ")[1] ?? ""),
     );
     expect(deliveries.sort()).toEqual(Object.keys(INBOUND_DELIVERY_ROUTES).sort());
   });

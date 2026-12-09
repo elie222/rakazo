@@ -275,6 +275,11 @@ export async function wakeRoutine(deps: ExecutorDeps, routineId: string, schedul
       // Retry the same wakeup so it reads the new connection or reports lost access.
       throw new Error("MCP event access changed during the routine check.");
     }
+    if (watchTick?.run && watchTick.consume) {
+      await tx.mcpEventDelivery.deleteMany({
+        where: { id: { in: watchTick.consume }, routineId: routine.id },
+      });
+    }
     // The claim locks the row, so the prompt and the model are the versions
     // committed when it fired; a prompt edit that lands while the tick gathers
     // its context must not pair with the newer model. Skill expansion runs on

@@ -33,6 +33,7 @@ import { cliModelRuntime } from "../../cli-models/runtime.js";
 import { reconcileCloudAgents } from "../../cloud-agents/cloud-agent-service.js";
 import { createIdleComputerSweeper } from "../../computers/computer-idle.js";
 import { reconcileComputerUpdates } from "../../computers/computer-update.js";
+import { inboundOrigin } from "../../ingress/ingress-factory.js";
 import { createConnectorStack } from "../../integrations/connector-registry.js";
 import type { RemoteConnectorDependencies } from "../../integrations/installed-connectors.js";
 import { InstalledConnectorProvider } from "../../integrations/installed-connectors.js";
@@ -126,6 +127,8 @@ export interface RunRuntimeEnv extends PipedreamEnvironmentValues, DigitalOceanE
   inboundEmailDomain: string | undefined;
   /** The web app's origin; an ask sent to a chat app links to the bot's chat there. */
   webOrigin: string;
+  /** The inbound listener's public origin, where MCP servers push watched events. */
+  inboundOrigin?: string;
 }
 
 /** The worker's reading of the run runtime settings, values and defaults as the worker has them. */
@@ -163,6 +166,7 @@ export function runRuntimeEnvFromProcess(source: NodeJS.ProcessEnv): RunRuntimeE
     workspaceSaveLimits: workspaceSaveLimits(source),
     inboundEmailDomain: source.INBOUND_EMAIL_DOMAIN?.trim().toLowerCase() || undefined,
     webOrigin: webOriginFromEnv(source),
+    inboundOrigin: inboundOrigin(source),
   };
 }
 
@@ -220,6 +224,7 @@ export function createConnectorRuntime(
     mcpOAuth,
     network,
     env.mcpAllowPrivateEndpoint,
+    env.inboundOrigin,
   );
   const pipedreamConfig = pipedreamConfigFromEnv(env);
   const pipedream =
@@ -449,6 +454,7 @@ export function createRunReconciler(
     | "billingEnabled"
     | "mediaGeneration"
     | "secretStore"
+    | "mcpEvents"
   > & {
     cloudAgent: NonNullable<ExecutorDeps["cloudAgent"]> | null;
     userCloudAgents?: ExecutorDeps["userCloudAgents"];
@@ -460,7 +466,8 @@ export function createRunReconciler(
   > = {},
   chat: { messagingDelivery?: MessagingDelivery; teamChat?: TeamChat } = {},
 ) {
-  const { prisma, jobs, cloudAgent, paymentWallet, mediaGeneration } = deps;
+  const { prisma, jobs, cloudAgent, paymentWallet, mediaGeneration, mcpEvents } = deps;
+  const releaseStale = mcpEvents?.releaseStale?.bind(mcpEvents);
   const { messagingDelivery, teamChat } = chat;
   const chatHistoryDays = chatHistoryRetentionDays();
   return createJobReconciler({
@@ -512,6 +519,11 @@ export function createRunReconciler(
       (now) => pruneRoutineItems(prisma, now),
       { intervalMs: 60_000 },
     ),
+    reconcileMcpEventSubscriptions: releaseStale
+      ? createRetentionPruner("mcp_event_subscriptions", (now) => releaseStale(now), {
+          intervalMs: 10 * 60_000,
+        })
+      : undefined,
     reconcileIdleComputers: createIdleComputerSweeper({ prisma, jobs }),
     reconcileEndedRoutines: () => deleteStrandedEndedRoutines({ prisma, events: deps.events }),
   });

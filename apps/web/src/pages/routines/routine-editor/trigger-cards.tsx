@@ -198,7 +198,11 @@ export function WatchTriggerCard({
           {watch.kind === "mcp" ? (
             <McpEventFields catalog={catalog} watch={watch} onChange={onChange} />
           ) : null}
-          {!mcp || event ? (
+          {mcp && (event?.instant || state?.delivery === "webhook") ? (
+            <p className="text-body text-muted-foreground">
+              <Trans>Runs as soon as the event happens</Trans>
+            </p>
+          ) : !mcp || event ? (
             <label
               htmlFor={`${id}-every`}
               className="flex items-center gap-2 text-body text-muted-foreground"
