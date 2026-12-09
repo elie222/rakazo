@@ -83,6 +83,7 @@ import {
   createBoardEvents,
   createDb,
   createPool,
+  databaseOutage,
   parsePositiveInteger,
   runAsSystem,
 } from "@rakazo/db";
@@ -266,6 +267,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
         applicationName: "rakazo-api",
         keyProvider: contentKeyProviderFromEnv(),
         encryptContent: env.contentEncryption,
+        onQuerySuccess: () => databaseOutage.querySucceeded(),
       });
   // Built before anything listens, so a bad TRUSTED_PROXIES entry stops startup.
   const clientIp = createClientIpResolver({

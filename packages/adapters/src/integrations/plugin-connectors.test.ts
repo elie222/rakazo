@@ -445,7 +445,11 @@ describe("portable plugin parser", () => {
     expect(
       classifyPluginFiles(["plugin.json", "skills/a/SKILL.md", "rules/a.mdc", "hooks/hooks.json"]),
     ).toEqual({ hasConnector: false, skillCount: 1 });
-    expect(classifyPluginFiles(["plugin.json", "skills/a/SKILL.md", "skills/a/run.sh"])).toBe(
+    expect(classifyPluginFiles(["plugin.json", "skills/a/SKILL.md", "skills/a/run.sh"])).toEqual({
+      hasConnector: false,
+      skillCount: 1,
+    });
+    expect(classifyPluginFiles(["plugin.json", "skills/a/SKILL.md", "skills/a/run.bin"])).toBe(
       "incomplete",
     );
     const agentSkillCatalog = [
@@ -503,26 +507,71 @@ describe("portable plugin parser", () => {
     ]);
     expect(preview.skipped).toEqual([]);
   });
-  it("does not install a skill whose scripts would be missing", () => {
+  it("does not install a skill with binary or unsupported companion files", () => {
     const preview = parse([
       ...files(),
       { path: "skills/nested/deeper/SKILL.md", content: skill },
-      { path: "skills/example-skill/scripts/run.py", content: "" },
+      { path: "skills/example-skill/scripts/run.bin", content: "" },
     ]);
     expect(preview.skills).toEqual([]);
-    expect(preview.skipped[0]?.reason).toMatch(/scripts/);
+    expect(preview.skipped[0]?.reason).toMatch(/binary|unsupported/i);
+  });
+  it("installs a manifest-backed skill with referenced script companions and ignores unreferenced binaries", async () => {
+    const skillWithScript = `---\nname: example-skill\ndescription: Example skill\n---\n\nRun scripts/main.py to fetch results.\n`;
+    const tree = [
+      { path: ".claude-plugin/plugin.json", type: "blob", mode: "100644", size: 40 },
+      { path: "skills/example-skill/SKILL.md", type: "blob", mode: "100644", size: 90 },
+      { path: "skills/example-skill/scripts/main.py", type: "blob", mode: "100644", size: 40 },
+      {
+        path: "skills/example-skill/scripts/lib/helper.py",
+        type: "blob",
+        mode: "100644",
+        size: 40,
+      },
+      { path: "skills/example-skill/assets/demo.png", type: "blob", mode: "100644", size: 2048 },
+    ];
+    const docs: Record<string, string> = {
+      ".claude-plugin/plugin.json": JSON.stringify({ name: "example" }),
+      "skills/example-skill/SKILL.md": skillWithScript,
+      "skills/example-skill/scripts/main.py": "from lib import helper\n",
+      "skills/example-skill/scripts/lib/helper.py": "def run(): return 1\n",
+    };
+    const read = vi.fn(async (url: string) => {
+      if (url.includes("/commits?"))
+        return JSON.stringify([{ sha: SHA, commit: { tree: { sha: TREE } } }]);
+      if (url.includes("/git/trees/")) return JSON.stringify({ tree, truncated: false });
+      const path = url.split(`/${SHA}/`)[1];
+      return docs[path ?? ""] ?? "";
+    });
+    const repo = await fetchGitHubRepo(
+      parsePluginSource("https://github.com/example/script-skill"),
+      undefined,
+      read,
+    );
+    const preview = parsePluginDirectory(repo);
+    expect(preview.skipped).toEqual([]);
+    expect(preview.skills).toEqual([
+      expect.objectContaining({
+        name: "example-skill",
+        files: {
+          "scripts/lib/helper.py": "def run(): return 1\n",
+          "scripts/main.py": "from lib import helper\n",
+        },
+      }),
+    ]);
+    expect(read.mock.calls.map(([url]) => url).join(" ")).not.toContain("demo.png");
   });
   it("refuses a skill whose reference files exceed the caps", () => {
-    const many = Array.from({ length: 41 }, (_, i) => ({
+    const many = Array.from({ length: 301 }, (_, i) => ({
       path: `skills/example-skill/references/${i}.md`,
       content: "x",
     }));
     expect(parse([...files(), ...many]).skills).toEqual([]);
-    const big = Array.from({ length: 5 }, (_, i) => ({
+    const big = Array.from({ length: 17 }, (_, i) => ({
       path: `skills/example-skill/references/big-${i}.md`,
-      content: "x".repeat(90_000),
+      content: "x".repeat(500_000),
     }));
-    expect(parse([...files(), ...big]).skipped[0]?.reason).toMatch(/too large/);
+    expect(() => parse([...files(), ...big])).toThrow(/too large/);
   });
   it.each(["../plugin.json", "/plugin.json", "skills/../plugin.json", "dir\\plugin.json"])(
     "rejects escaping path %s",

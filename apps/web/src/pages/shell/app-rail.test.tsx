@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
-import type { WorkspaceAppDescriptor } from "@rakazo/contracts";
+import type { RakazoDesktop, WorkspaceAppDescriptor } from "@rakazo/contracts";
 import { WORKSPACE_APPS } from "@rakazo/contracts";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -36,6 +36,7 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => root.unmount());
   host.remove();
+  delete window.rakazoDesktop;
 });
 
 async function render(path: string, apps: readonly WorkspaceAppDescriptor[]) {
@@ -119,4 +120,27 @@ it("switches between organizations, marking unread chats in the others", async (
     organizations.list[1],
     undefined,
   );
+});
+
+it.each([
+  ["in a browser", undefined],
+  ["with a native Windows frame", { platform: "win32", nativeWindowFrame: true } as RakazoDesktop],
+] as const)("aligns the top of the rail with the sidebar %s", async (_surface, desktop) => {
+  window.rakazoDesktop = desktop;
+  await render("/app", WORKSPACE_APPS);
+  const rail = host.querySelector('[data-testid="app-rail"]')!;
+  expect(rail.classList).toContain("pt-0.5");
+  expect(rail.classList).not.toContain("pt-5");
+  const chats = rail.querySelector('a[aria-label="Chats"]')!;
+  expect(chats.classList).toContain("size-12");
+  expect(chats.classList).toContain("rounded-xl");
+  expect(chats.classList).not.toContain("size-9");
+});
+
+it("clears the macOS window controls at the top of the rail", async () => {
+  window.rakazoDesktop = { platform: "darwin" } as RakazoDesktop;
+  await render("/app", WORKSPACE_APPS);
+  const rail = host.querySelector('[data-testid="app-rail"]')!;
+  expect(rail.classList).toContain("pt-5");
+  expect(rail.querySelector('div.app-drag[aria-hidden="true"]')).not.toBeNull();
 });

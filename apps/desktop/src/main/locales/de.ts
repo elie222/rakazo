@@ -75,8 +75,8 @@ export const DE_MESSAGES: Record<string, string> = {
   Allow: "Erlauben",
   "Bots on {host} can run commands, read and change files, and launch apps with your account’s permissions. You can revoke access in Settings.":
     "Bots auf {host} können Befehle ausführen, Dateien lesen und ändern und Apps mit den Berechtigungen deines Kontos starten. Du kannst den Zugriff in den Einstellungen widerrufen.",
-  "Bots on this local instance can run commands, read and change files, and launch apps with your account’s permissions. You can revoke access from the app menu.":
-    "Bots auf dieser lokalen Instanz können Befehle ausführen, Dateien lesen und ändern und Apps mit den Berechtigungen deines Kontos starten. Du kannst den Zugriff im App-Menü widerrufen.",
+  "Bots on this local instance can run commands, read and change files, and launch apps with your account’s permissions. You can turn it off in Settings.":
+    "Bots auf dieser lokalen Instanz können Befehle ausführen, Dateien lesen und ändern und Apps mit den Berechtigungen deines Kontos starten. Du kannst ihn in den Einstellungen ausschalten.",
   "Local computer access requires an app-managed local instance.":
     "Der Zugriff auf den lokalen Computer erfordert eine von der App verwaltete lokale Instanz.",
   "Local server is unavailable": "Der lokale Server ist nicht verfügbar",

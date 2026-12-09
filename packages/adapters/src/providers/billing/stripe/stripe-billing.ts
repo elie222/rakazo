@@ -386,7 +386,7 @@ export class StripeBillingProvider implements BillingProvider {
       // An empty date clears a cancellation that was scheduled as a date.
       ...(resume &&
         (subscription.cancel_at_period_end ? { cancel_at_period_end: false } : { cancel_at: "" })),
-    });
+    }).catch(rethrowUncharged);
     return true;
   }
 
