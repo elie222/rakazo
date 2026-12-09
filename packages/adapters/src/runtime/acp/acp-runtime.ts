@@ -576,7 +576,15 @@ async function runAcpTurn(
     // A call the CLI was cancelled during still settles its result, which may carry the reply.
     await toolsDone;
     // The same endings as a turn in the runtime this one wraps.
-    const ending = toolBudget.exceeded
+    // As there, a turn that refused calls past its limit and still gave no answer ends with the
+    // limit message.
+    const budgetStopped =
+      toolBudget.exceeded ||
+      ((toolBudget.refused ?? 0) > 0 &&
+        !host.pausePending &&
+        !terminatedReply &&
+        !replyText.trim());
+    const ending = budgetStopped
       ? toolCallBudgetExceededMessage(toolBudget.limit)
       : !host.pausePending && terminatedReply
         ? terminatedReply

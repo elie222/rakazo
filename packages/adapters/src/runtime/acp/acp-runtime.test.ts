@@ -17,6 +17,7 @@ import {
 } from "../../approvals/approval-effect.js";
 import { antigravityAgent } from "../../providers/agent-cli/antigravity/antigravity-agent.js";
 import { buildApprovalContinuation } from "../../runs/lifecycle/run-effects.js";
+import { toolCallBudgetExceededMessage } from "../pi/tools/pi-runtime-tools.js";
 import type { AcpAgentDescriptor } from "./acp-agent.js";
 import { probeAcpAgent } from "./acp-probe.js";
 import { acpAgentRuntime } from "./acp-runtime.js";
@@ -251,6 +252,18 @@ describe("acpAgentRuntime", () => {
     expect(second).not.toContain("Earlier question");
     expect(second).not.toContain("[User]: hello");
     expect(second.endsWith("next")).toBe(true);
+  });
+
+  it("ends with the limit message when a turn past its limit gives no answer", async () => {
+    vi.stubEnv("MAX_TOOL_CALLS_PER_TURN", "1");
+    const runtime = acpAgentRuntime(fallback, descriptor(), { accessCheck: allowed });
+    const executeTool = vi.fn(async () => ({ forecast: "sunny" }));
+
+    const { text, error } = await collect(runtime, request({ prompt: "twice", executeTool }));
+
+    expect(error).toBeUndefined();
+    expect(executeTool).toHaveBeenCalledTimes(1);
+    expect(text).toBe(toolCallBudgetExceededMessage(1));
   });
 
   it("tells the agent when a tool returned an error", async () => {
