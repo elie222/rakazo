@@ -35,9 +35,11 @@ export function useThreadKeyboard({ restoreOnFocus = false }: { restoreOnFocus?:
   const progress = useSharedValue(initial.progress);
   const height = useSharedValue(initial.height);
   const focusedWorklet = useSharedValue(false);
+  // True while an unfocused settle timer is pending so onMove/onInteractive can rearm once
+  // without posting to JS on every frame.
+  const settleArmed = useSharedValue(true);
   const [focused, setFocused] = useState(false);
-  // Bumped only when a keyboard transition opens or ends above zero while unfocused, so normal
-  // focused typing causes no extra React re-renders.
+  // Bumped only when a keyboard frame arrives above zero while unfocused and no timer is pending.
   const [settleKey, setSettleKey] = useState(0);
   const bumpSettle = () => setSettleKey((key) => key + 1);
 
@@ -59,7 +61,12 @@ export function useThreadKeyboard({ restoreOnFocus = false }: { restoreOnFocus?:
     {
       onStart: (event) => {
         "worklet";
-        if (!focusedWorklet.value && (event.progress > 0 || event.height > 0)) {
+        if (
+          !focusedWorklet.value &&
+          !settleArmed.value &&
+          (event.progress > 0 || event.height > 0)
+        ) {
+          settleArmed.value = true;
           scheduleOnRN(bumpSettle);
         }
       },
@@ -67,17 +74,38 @@ export function useThreadKeyboard({ restoreOnFocus = false }: { restoreOnFocus?:
         "worklet";
         progress.value = event.progress;
         height.value = event.height;
+        if (
+          !focusedWorklet.value &&
+          !settleArmed.value &&
+          (event.progress > 0 || event.height > 0)
+        ) {
+          settleArmed.value = true;
+          scheduleOnRN(bumpSettle);
+        }
       },
       onInteractive: (event) => {
         "worklet";
         progress.value = event.progress;
         height.value = event.height;
+        if (
+          !focusedWorklet.value &&
+          !settleArmed.value &&
+          (event.progress > 0 || event.height > 0)
+        ) {
+          settleArmed.value = true;
+          scheduleOnRN(bumpSettle);
+        }
       },
       onEnd: (event) => {
         "worklet";
         progress.value = event.progress;
         height.value = event.height;
-        if (!focusedWorklet.value && (event.progress > 0 || event.height > 0)) {
+        if (
+          !focusedWorklet.value &&
+          !settleArmed.value &&
+          (event.progress > 0 || event.height > 0)
+        ) {
+          settleArmed.value = true;
           scheduleOnRN(bumpSettle);
         }
       },
@@ -87,6 +115,7 @@ export function useThreadKeyboard({ restoreOnFocus = false }: { restoreOnFocus?:
 
   useTimeout(
     () => {
+      settleArmed.value = false;
       if (progress.value === 0 && height.value === 0) return;
       progress.value = 0;
       height.value = 0;
@@ -101,6 +130,8 @@ export function useThreadKeyboard({ restoreOnFocus = false }: { restoreOnFocus?:
     (current, previous) => {
       if (current === previous) return;
       focusedWorklet.value = current;
+      // Losing focus starts useTimeout; gaining focus cancels it.
+      settleArmed.value = !current;
       scheduleOnRN(onFocusChange, current);
     },
   );

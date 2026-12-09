@@ -144,7 +144,8 @@ export function ThreadComposer({
   const inputRef = useRef<TextInputInstance>(null);
   const [saved] = useState(() => readComposerDraft(draftScope));
   const [draft, setDraft] = useState(saved.text);
-  const [emptyRowHeight, setEmptyRowHeight] = useState<number>();
+  const [emptyRow, setEmptyRow] = useState<{ scale: number; height: number }>();
+  const emptyRowHeight = emptyRow?.scale === textScale ? emptyRow.height : undefined;
   // Text past one line moves the model, dictation and send to a row under it until the box empties.
   const [wrapped, setWrapped] = useState(false);
   const draftRef = useRef(saved.text);
@@ -764,7 +765,7 @@ export function ThreadComposer({
                 // Only accept a true single-line measurement: right after reset() the native
                 // field can still report its previous multi-line height for one layout pass.
                 if (!draftRef.current && measured < 22 + multiLineThreshold) {
-                  setEmptyRowHeight(measured);
+                  setEmptyRow({ scale: textScale, height: measured });
                 }
               }}
               onPress={() => inputRef.current?.focus()}
