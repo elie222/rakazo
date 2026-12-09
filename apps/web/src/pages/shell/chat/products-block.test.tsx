@@ -62,11 +62,11 @@ afterEach(() => {
 });
 
 // Most cases read as someone who turned on loading web images.
-const render = (items: ProductItem[], loadRemote = true) =>
+const render = (items: ProductItem[], loadRemote = true, onBuy?: (item: ProductItem) => void) =>
   act(() =>
     root.render(
       <RemoteImagesContext.Provider value={loadRemote}>
-        <ProductsBlockView items={items} />
+        <ProductsBlockView items={items} onBuy={onBuy} />
       </RemoteImagesContext.Provider>,
     ),
   );
@@ -222,4 +222,25 @@ it("shows every detail on a card, including a zero rating", () => {
 it("counts a single review in the singular", () => {
   render([{ title: "Paper filters", images: [photo("paper")], reviews: 1 }]);
   expect(container.querySelector('[aria-label="1 review"]')).not.toBeNull();
+});
+
+it("offers to buy a linked item, and opens an ordered item's order instead", () => {
+  const onBuy = vi.fn();
+  const orderHref = "https://shop.example.test/orders/7";
+  render(
+    [tumbler, { ...tumbler, title: "Metro mug", orderHref }, { ...tumbler, href: undefined }],
+    true,
+    onBuy,
+  );
+  const [linked, ordered, unlinked] = container.querySelectorAll("li");
+  const buy = [...linked!.querySelectorAll("button")].find((b) => b.textContent === "Buy");
+  act(() => buy!.click());
+  expect(onBuy).toHaveBeenCalledWith(tumbler);
+  // A row holds several, so each names its product to a screen reader.
+  expect(buy!.getAttribute("aria-label")).toBe(`Buy ${tumbler.title}`);
+  expect(ordered!.textContent).not.toContain("Buy");
+  const order = [...ordered!.querySelectorAll("a")].find((a) => a.textContent === "View order");
+  expect(order?.getAttribute("href")).toBe(orderHref);
+  expect(order?.getAttribute("aria-label")).toBe("View order for Metro mug");
+  expect(unlinked!.textContent).not.toContain("Buy");
 });

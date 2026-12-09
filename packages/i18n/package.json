@@ -26,6 +26,7 @@
     "./phone-call": "./src/phone-call.ts",
     "./plugin-catalog": "./src/plugin-catalog.ts",
     "./plugin-category-messages": "./src/plugin-category-messages.ts",
+    "./product-buy": "./src/product-buy.ts",
     "./routine-approval": "./src/routine-approval.ts",
     "./routine-event": "./src/routine-event.ts",
     "./routine-event-messages": "./src/routine-event-messages.ts",

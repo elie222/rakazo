@@ -172,6 +172,7 @@ export function hasSenderLabelContent(message: { blocks: MessageBlock[] }): bool
 
 function MessageBubbleBody(props: ComponentProps<typeof MessageBubbleContent>) {
   const { message } = props;
+  const target = props.groupId ? { groupId: props.groupId } : { botId: props.botId };
   const pieces = splitMessageBlocks(message.blocks, isOwnCardBlock);
   if (pieces[0] === message.blocks) return <MessageBubbleContent {...props} />;
   const firstContent = pieces.findIndex(pieceShowsSender);
@@ -189,7 +190,7 @@ function MessageBubbleBody(props: ComponentProps<typeof MessageBubbleContent>) {
           key={`question-${index}`}
           block={first}
           messageId={message.id}
-          target={props.groupId ? { groupId: props.groupId } : { botId: props.botId }}
+          target={target}
           canAnswer={props.canAnswer}
         />
       );
@@ -199,16 +200,11 @@ function MessageBubbleBody(props: ComponentProps<typeof MessageBubbleContent>) {
           key={`products-${index}`}
           items={first.items}
           actionProps={props.actionProps}
+          target={target}
         />
       );
     if (first.kind === "app")
-      return (
-        <McpAppCard
-          key={`app-${index}`}
-          block={first}
-          target={props.groupId ? { groupId: props.groupId } : { botId: props.botId }}
-        />
-      );
+      return <McpAppCard key={`app-${index}`} block={first} target={target} />;
     return isSpecialMessageBlock(first) ? (
       <SpecialMessageCard
         key={first.kind === "subagent" ? first.agentId : `${first.kind}-${index}`}

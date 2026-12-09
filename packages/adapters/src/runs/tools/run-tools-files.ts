@@ -294,16 +294,22 @@ export const fileTools: ToolHandlers = {
     const safeNumber = (value: number | undefined) =>
       value === undefined || containsSecret(value, secrets) ? undefined : value;
     const items = parsed.data.items.map(
-      ({ title, price, badge, store, href, images, rating, reviews }) => ({
-        title: clean(title),
-        price: clean(price),
-        badge: clean(badge),
-        store: clean(store),
-        href: safeUrl(href),
-        images: [...new Set(images.flatMap((image) => safeUrl(image) ?? []))],
-        rating: safeNumber(rating),
-        reviews: safeNumber(reviews),
-      }),
+      ({ title, price, badge, store, href, orderHref, images, rating, reviews }) => {
+        const order = safeUrl(orderHref);
+        return {
+          title: clean(title),
+          price: clean(price),
+          badge: clean(badge),
+          store: clean(store),
+          // Cards offer to buy a linked item with no order page, so an item already ordered whose
+          // order page is dropped loses its link too rather than offer a second purchase.
+          href: orderHref?.trim() && !order ? undefined : safeUrl(href),
+          orderHref: order,
+          images: [...new Set(images.flatMap((image) => safeUrl(image) ?? []))],
+          rating: safeNumber(rating),
+          reviews: safeNumber(reviews),
+        };
+      },
     );
     // Drop any item cleaning left unusable (no photo, or a field the item schema no longer accepts),
     // and any whose clean fields still join into a secret in the line text readers show.

@@ -339,6 +339,28 @@ describe("show_products", () => {
     },
   );
 
+  it("keeps an ordered item's order page, and leaves out one that holds a secret", async () => {
+    const orderHref = "https://shop.example.test/orders/7";
+    const href = "https://shop.example.test/kettle";
+    await show(
+      [
+        { title: "Mug", orderHref, images },
+        { title: "Kettle", href, orderHref: `${orderHref}?t=synthetic-secret-value`, images },
+        { title: "Pot", href, orderHref: "http://shop.example.test/orders/8", images },
+      ],
+      ["synthetic-secret-value"],
+    );
+    // An item already ordered must not offer to be bought again once its order page is dropped.
+    expect(vi.mocked(publishMessage).mock.calls[0]?.[3][0]).toEqual({
+      kind: "products",
+      items: [
+        { title: "Mug", orderHref, images },
+        { title: "Kettle", images },
+        { title: "Pot", images },
+      ],
+    });
+  });
+
   it("keeps a URL with a malformed escape that holds no secret", async () => {
     const href = "https://shop.example.test/100%/mug";
     await show([{ title: "Mug", href, images }], ["synthetic-secret-value"]);

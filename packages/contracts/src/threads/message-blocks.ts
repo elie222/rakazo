@@ -52,6 +52,8 @@ const ChartBlock = z
 export const ProductItemSchema = z.strictObject({
   title: z.string().trim().min(1).max(200),
   href: z.string().max(2_048).optional(),
+  /** The store's page for the order this item is in, once it is bought. */
+  orderHref: z.string().max(2_048).optional(),
   images: z.array(z.string().max(2_048)).min(1).max(5),
   price: z.string().max(80).optional(),
   badge: z.string().max(80).optional(),

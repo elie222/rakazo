@@ -14,7 +14,10 @@ export const flatProductText = (value: string | undefined) =>
       .trim()) ||
   undefined;
 
-/** A products block as plain lines (title, price, store, link), one per item, for text-only readers. */
+/**
+ * A products block as plain lines (title, price, store, link, order link), one per item, for
+ * text-only readers.
+ */
 export function productTextLines(block: unknown, { links = true } = {}): string[] {
   const parsed = ProductsBlock.safeParse(block);
   if (!parsed.success) return [];
@@ -24,8 +27,9 @@ export function productTextLines(block: unknown, { links = true } = {}): string[
     const price = flatProductText(item.price);
     const store = flatProductText(item.store);
     const href = links ? flatProductText(item.href) : undefined;
+    const order = links ? flatProductText(item.orderHref) : undefined;
     return [
-      `${title}${price ? `: ${price}` : ""}${store ? ` (${store})` : ""}${href ? ` (${href})` : ""}`,
+      `${title}${price ? `: ${price}` : ""}${store ? ` (${store})` : ""}${href ? ` (${href})` : ""}${order ? ` (order: ${order})` : ""}`,
     ];
   });
 }
@@ -42,3 +46,19 @@ export const productLinkHref = (href: string | undefined) => cloudAgentHttpsUrl(
 /** The photos a card may load: a stored or imported block can hold any address. */
 export const productPhotos = (item: Pick<ProductItem, "images">) =>
   item.images.filter((src) => cloudAgentHttpsUrl(src));
+
+/**
+ * The item a member's composer offers to buy: its one-line title and price and the exact link the
+ * card opens, or nothing for an item already ordered or without such a link. Each client words the
+ * request in its language; the bot still asks before anything is paid.
+ */
+export function productBuyTarget(
+  item: Pick<ProductItem, "title" | "price" | "href" | "orderHref">,
+): { title: string; price?: string; url: string } | undefined {
+  const url = productLinkHref(item.href);
+  const title = flatProductText(item.title);
+  if (item.orderHref || !url || !title) return undefined;
+  const price = flatProductText(item.price);
+  // A stored link can hold spaces and line breaks the browser drops when it opens it.
+  return { title, url: new URL(url).href, ...(price ? { price } : {}) };
+}

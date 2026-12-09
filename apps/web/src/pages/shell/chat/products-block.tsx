@@ -8,8 +8,8 @@ import {
   useLinkPrompt,
 } from "@rakazo/chat-ui/web";
 import type { ProductItem } from "@rakazo/contracts";
-import { productLinkHref, productPhotos, productStoreName } from "@rakazo/core";
-import { Badge, Button } from "@rakazo/ui-web";
+import { productBuyTarget, productLinkHref, productPhotos, productStoreName } from "@rakazo/core";
+import { Badge, Button, buttonVariants } from "@rakazo/ui-web";
 import { cn } from "@rakazo/ui-web/lib/utils";
 import { ChevronLeftIcon, ChevronRightIcon, ImageIcon } from "lucide-react";
 import type { ReactNode, RefObject, UIEvent } from "react";
@@ -18,7 +18,14 @@ import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState }
 /** Whether the row can scroll toward each side, and which way its start faces. */
 type RowEdges = { start: boolean; end: boolean; rtl: boolean };
 
-export function ProductsBlockView({ items }: { items: readonly ProductItem[] }) {
+export function ProductsBlockView({
+  items,
+  onBuy,
+}: {
+  items: readonly ProductItem[];
+  /** Offers to buy an item; absent where the reader cannot write in the chat. */
+  onBuy?: (item: ProductItem) => void;
+}) {
   const { t } = useLingui();
   const container = useRef<HTMLDivElement>(null);
   const dialog = useLinkPrompt(container);
@@ -79,7 +86,7 @@ export function ProductsBlockView({ items }: { items: readonly ProductItem[] }) 
           className="flex list-none snap-x snap-mandatory gap-4 overflow-x-auto [scrollbar-width:none]"
         >
           {items.map((item, index) => (
-            <ProductCard key={`${item.title}-${index}`} item={item} loads={loads} />
+            <ProductCard key={`${item.title}-${index}`} item={item} loads={loads} onBuy={onBuy} />
           ))}
         </ul>
         {edges.start && (
@@ -148,8 +155,19 @@ function ArrowButton({
   );
 }
 
-function ProductCard({ item, loads }: { item: ProductItem; loads: (src: string) => boolean }) {
+function ProductCard({
+  item,
+  loads,
+  onBuy,
+}: {
+  item: ProductItem;
+  loads: (src: string) => boolean;
+  onBuy?: (item: ProductItem) => void;
+}) {
   const { t } = useLingui();
+  const { title } = item;
+  const order = productLinkHref(item.orderHref);
+  const buy = productBuyTarget(item) ? onBuy : undefined;
   const track = useRef<HTMLDivElement>(null);
   const [failed, setFailed] = useState<ReadonlySet<string>>(new Set());
   const [active, setActive] = useState(0);
@@ -223,6 +241,34 @@ function ProductCard({ item, loads }: { item: ProductItem; loads: (src: string) 
           )}
         </div>
       </ProductLink>
+      {order ? (
+        <div className="px-4 pb-4">
+          <a
+            href={order}
+            target="_blank"
+            rel="noopener noreferrer"
+            // A row of cards holds several, so each names its product.
+            aria-label={t`View order for ${title}`}
+            className={buttonVariants({ variant: "outline", size: "sm" })}
+          >
+            {t`View order`}
+          </a>
+        </div>
+      ) : (
+        buy && (
+          <div className="px-4 pb-4">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              aria-label={t`Buy ${title}`}
+              onClick={() => buy(item)}
+            >
+              {t`Buy`}
+            </Button>
+          </div>
+        )
+      )}
       {item.badge && (
         <Badge
           // A dark pill in both themes, over the photo's white.

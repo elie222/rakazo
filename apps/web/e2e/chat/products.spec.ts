@@ -78,6 +78,17 @@ for (const width of [1280, 375, 320]) {
           .toBeGreaterThan(0);
         await captureScreenshot(page, testInfo, `products-carousel-next-${width}-${theme}`);
 
+        // An item with a link offers to buy it; an ordered item opens its order instead.
+        await expect(cards.first().getByRole("button", { name: "Buy" })).toBeVisible();
+        const ordered = cards.filter({ hasText: "Pocket thermos" });
+        await ordered.evaluate((element) =>
+          element.scrollIntoView({ inline: "center", block: "nearest" }),
+        );
+        await expect(ordered.getByRole("link", { name: "View order" })).toBeVisible();
+        await expect(ordered.getByRole("button", { name: "Buy" })).toHaveCount(0);
+        expect(await cards.evaluateAll(overflowing)).toBe(0);
+        await captureScreenshot(page, testInfo, `products-carousel-order-${width}-${theme}`);
+
         // A photo that fails to load leaves the store's letter in its place.
         const broken = cards.last();
         await broken.evaluate((element) =>
