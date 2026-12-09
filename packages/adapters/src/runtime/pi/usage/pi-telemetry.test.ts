@@ -246,6 +246,67 @@ describe("Pi OpenTelemetry", () => {
     });
     expect(JSON.stringify(span.attributes)).not.toMatch(/private|fake-fixture-key/);
   });
+
+  it("redacts a run secret from captured content", async () => {
+    const { output, provider } = setup(true);
+    vi.stubEnv("OTEL_CAPTURE_CONTENT", "true");
+    const secret = "sk-live-fixture-secret-0123456789";
+    await withPiTelemetry(ids, async (span) => {
+      recordPiTelemetryContent(span, "pi.ai.prompt", { text: `key ${secret}` }, [secret]);
+    });
+    await provider.forceFlush();
+    const [span] = output.getFinishedSpans();
+    const captured = String(span?.attributes["pi.ai.prompt"]);
+    expect(captured).toContain("[redacted]");
+    expect(captured).not.toContain(secret);
+  });
+
+  it("redacts a run secret from the captured prompt of a real stream", async () => {
+    const { output, provider } = setup(true);
+    vi.stubEnv("OTEL_CAPTURE_CONTENT", "true");
+    const secret = "sk-live-fixture-secret-0123456789";
+    const model: Model<Api> = {
+      provider: "openrouter",
+      id: "fixture",
+      api: "openai-completions",
+      name: "fixture",
+      baseUrl: "https://model.example.test/v1",
+      reasoning: false,
+      input: ["text"],
+      cost: { input: 1, output: 2, cacheRead: 0, cacheWrite: 0 },
+      contextWindow: 4096,
+      maxTokens: 256,
+    };
+    await withPiTelemetry(ids, async () => {
+      const stream = observedPiStream(
+        builtinModels(),
+        model,
+        { messages: [{ role: "user", content: `key ${secret}`, timestamp: 1 }] },
+        {
+          apiKey: "fake-fixture-key",
+          fetch: async () =>
+            new Response(
+              `data: ${JSON.stringify({
+                choices: [{ index: 0, delta: { content: "reply" }, finish_reason: null }],
+              })}\n\ndata: [DONE]\n\n`,
+              { headers: { "content-type": "text/event-stream" } },
+            ),
+        },
+        () => {},
+        undefined,
+        undefined,
+        { contentSecrets: [secret] },
+      );
+      for await (const _event of stream) {
+        /* Consume synthetic SSE through Pi. */
+      }
+    });
+    await provider.forceFlush();
+    const span = output.getFinishedSpans().find((candidate) => candidate.name === "pi.ai.request")!;
+    const captured = String(span.attributes["pi.ai.prompt"]);
+    expect(captured).toContain("[redacted]");
+    expect(captured).not.toContain(secret);
+  });
   it.each(["provider", "missing final answer"])("marks caught %s run failures", async (failure) => {
     const { output, provider } = setup();
     const server = createServer(async (request, response) => {

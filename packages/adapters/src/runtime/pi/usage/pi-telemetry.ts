@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { SpanAttributes, TelemetryContext, TelemetrySpan } from "@earendil-works/pi-telemetry";
 import type { AgentRunRequest } from "@rakazo/adapter-kit";
+import { redactSecrets } from "@rakazo/core";
 
 const current = new AsyncLocalStorage<TelemetryContext>();
 let exporter: Promise<{ context: TelemetryContext; shutdown(): Promise<void> }> | undefined;
@@ -54,15 +55,22 @@ export async function shutdownPiTelemetry(): Promise<void> {
   exporter = undefined;
 }
 
-/** Content serialization is optional and must never interrupt model/tool execution. */
+/**
+ * Content serialization is optional and must never interrupt model/tool execution. The run's
+ * secret values are redacted first: a captured prompt or tool result must not carry a credential
+ * to the telemetry backend.
+ */
 export function recordPiTelemetryContent(
   span: TelemetrySpan | undefined,
   key: string,
   value: unknown,
+  secrets: readonly string[] = [],
 ): void {
   if (!span || process.env.OTEL_CAPTURE_CONTENT !== "true") return;
   try {
-    span.setAttributes({ [key]: JSON.stringify(value) });
+    const text = JSON.stringify(value);
+    if (text === undefined) return;
+    span.setAttributes({ [key]: secrets.length > 0 ? redactSecrets(text, secrets) : text });
   } catch {
     /* Non-serializable content is omitted. */
   }
