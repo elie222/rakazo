@@ -43,14 +43,14 @@ stop the page loading. See
 
 ## What you provide
 
-| You provide   | It must                                                                                                                                    | Read more                                                                                |
-| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------- |
-| PostgreSQL    | be version 16 or newer, accept direct connections (no transaction-mode pooler such as PgBouncer) and hold a database of its own for Rakazo | [database](#database), [connections](./self-host-configuration.md#database-connections)  |
-| File storage  | be an S3-compatible bucket or an Azure Blob container, set from the first start, so `DATA_DIR` is only scratch space                       | [bot homes in object storage](./self-host-storage.md#bot-homes-in-object-storage)        |
-| Secrets       | reach each process as environment variables, from whatever store you use                                                                   | [secrets](#secrets)                                                                      |
-| Bot computers | come from a provider that needs no Docker socket on your hosts, such as E2B                                                                | [computer providers](./self-host-sandbox-providers.md)                                   |
-| A model key   | be set for the api and worker                                                                                                              | [models](./self-host-models.md)                                                          |
-| HTTPS edge    | end TLS and forward to web as described above                                                                                              | [production deployment](./self-host-production.md)                                       |
+| You provide   | It must                                                                                                                                    | Read more                                                                               |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------- |
+| PostgreSQL    | be version 16 or newer, accept direct connections (no transaction-mode pooler such as PgBouncer) and hold a database of its own for Rakazo | [database](#database), [connections](./self-host-configuration.md#database-connections) |
+| File storage  | be an S3-compatible bucket or an Azure Blob container, set from the first start, so `DATA_DIR` is only scratch space                       | [bot homes in object storage](./self-host-storage.md#bot-homes-in-object-storage)       |
+| Secrets       | reach each process as environment variables, from whatever store you use                                                                   | [secrets](#secrets)                                                                     |
+| Bot computers | come from a provider that needs no Docker socket on your hosts, such as E2B                                                                | [computer providers](./self-host-sandbox-providers.md)                                  |
+| A model key   | be set for the api and worker                                                                                                              | [models](./self-host-models.md)                                                         |
+| HTTPS edge    | end TLS and forward to web as described above                                                                                              | [production deployment](./self-host-production.md)                                      |
 
 Every process needs to reach PostgreSQL. The api and worker also need the file storage and, for
 computers, the provider's address.
@@ -60,15 +60,15 @@ computers, the provider's address.
 Generate every random value yourself and keep a copy of `ENCRYPTION_KEY` outside this deployment:
 without it, encrypted content cannot be read.
 
-| Secret                  | Used by                         | Notes                                                    |
-| ----------------------- | ------------------------------- | -------------------------------------------------------- |
-| `DATABASE_URL`          | api, worker, migrate, bootstrap | the runtime login, with a password                       |
-| `DATABASE_MIGRATION_URL` | migrate                        | the owner login; give it to no other part                |
-| `ENCRYPTION_KEY`        | api, worker, bootstrap          | 32 random bytes as hex; cannot be recovered              |
-| `BETTER_AUTH_SECRET`    | api, bootstrap                  |                                                          |
-| `SCREEN_PROXY_SECRET`   | api, web                        | the same value in both, different from the other secrets |
-| `OWNER_PASSWORD`        | bootstrap                       |                                                          |
-| provider and model keys | api, worker                     | for example `E2B_API_KEY` and `OPENROUTER_API_KEY`       |
+| Secret                   | Used by                         | Notes                                                    |
+| ------------------------ | ------------------------------- | -------------------------------------------------------- |
+| `DATABASE_URL`           | api, worker, migrate, bootstrap | the runtime login, with a password                       |
+| `DATABASE_MIGRATION_URL` | migrate                         | the owner login; give it to no other part                |
+| `ENCRYPTION_KEY`         | api, worker, bootstrap          | 32 random bytes as hex; cannot be recovered              |
+| `BETTER_AUTH_SECRET`     | api, bootstrap                  |                                                          |
+| `SCREEN_PROXY_SECRET`    | api, web                        | the same value in both, different from the other secrets |
+| `OWNER_PASSWORD`         | bootstrap                       |                                                          |
+| provider and model keys  | api, worker                     | for example `E2B_API_KEY` and `OPENROUTER_API_KEY`       |
 
 The other settings are not secret. A changed secret does not reach a running process: restart it.
 The full list is in [configuration](./self-host-configuration.md).
