@@ -671,6 +671,7 @@ export function createRuntimeContextPolicy(
       budget,
       strategy,
       protectedIndexes,
+      leadingUserTokens: reserveOpening ? 0 : openingTokens,
       verbatimMcpServers: request.verbatimMcpServers,
       toolResultRecoveryNotice: options.toolResultRecoveryNotice,
       cacheWarmth: predictedCache,

@@ -56,6 +56,8 @@ export interface ContextSelectionOptions {
    */
   earlier?: { before: number; tokens: number; anchor?: (message: ContextMessage) => boolean };
   cacheWarmth?: "likely-warm" | "likely-cold" | "unknown";
+  /** Cost of the synthetic user opener if the selected transcript starts with an assistant. */
+  leadingUserTokens?: number;
   /** Keep tool protocol intact while shortening oversized result bodies. */
   truncateToolResults?: boolean;
   /** Servers that asked to keep tool results whole. Those results are never cut. */
@@ -860,6 +862,19 @@ export function selectContext<T extends ContextMessage>(
         break;
       }
     }
+  }
+  const opening = options.leadingUserTokens ?? 0;
+  // Drop optional leading replies before asking the caller to reserve space for a synthetic
+  // opener. If protected content still needs that opener, the caller can budget for it.
+  for (const group of groups) {
+    if (used + opening <= available) break;
+    if (!selected.has(group)) continue;
+    const index = group.indexes[0]!;
+    const role = messages[index]!.role;
+    if (role === "system") continue;
+    if (role === "user" || protectedGroupIndexes.has(index)) break;
+    selected.delete(group);
+    used -= group.tokens;
   }
   const selectedIndexes = new Set([...selected].flatMap((group) => group.indexes));
   return {

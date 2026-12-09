@@ -3074,29 +3074,32 @@ describe("Pi runtime account request ceilings", () => {
     });
   });
 
-  it("reports a size rejection after a transient error and no usable backups", async () => {
-    const input = {
-      ...request([{ provider: backupA.provider, id: backupA.id }]),
-      model: compatibleModel(),
-      prompt: "Synthetic required turn. ".repeat(1200),
-    };
-    const rejection = llamaCppOverflow(6000);
-    providerState.stream.mockImplementation((target) =>
-      stream(
-        target,
-        message(
+  it.each([false, true])(
+    "reports a size rejection after a transient error and no usable backups (reported ceiling: %s)",
+    async (reportedCeiling) => {
+      const input = {
+        ...request([{ provider: backupA.provider, id: backupA.id }]),
+        model: compatibleModel(),
+        prompt: "Synthetic required turn. ".repeat(1200),
+      };
+      const rejection = reportedCeiling ? llamaCppOverflow(6000) : "413: Request entity too large";
+      providerState.stream.mockImplementation((target) =>
+        stream(
           target,
-          [],
-          "error",
-          providerState.stream.mock.calls.length === 1 ? "503 Service unavailable" : rejection,
+          message(
+            target,
+            [],
+            "error",
+            providerState.stream.mock.calls.length === 1 ? "503 Service unavailable" : rejection,
+          ),
         ),
-      ),
-    );
+      );
 
-    const failure = await run(input).catch((error: Error) => error);
-    expect(JSON.parse((failure as Error).message)).toMatchObject({ primaryError: rejection });
-    expect(providerState.stream).toHaveBeenCalledTimes(2);
-  });
+      const failure = await run(input).catch((error: Error) => error);
+      expect(JSON.parse((failure as Error).message)).toMatchObject({ primaryError: rejection });
+      expect(providerState.stream).toHaveBeenCalledTimes(2);
+    },
+  );
 
   it("redacts the saved provider rejection before reporting an exhausted backup chain", async () => {
     const shortBackup = { ...backupA, contextWindow: 2_048 };
@@ -3168,6 +3171,27 @@ describe("Pi runtime account request ceilings", () => {
       kind: "model",
       recovery: "model",
     });
+  });
+
+  it("preserves HTTP 413 when a reported context ceiling cannot fit the instructions", async () => {
+    const input = {
+      ...request([{ provider: backupA.provider, id: backupA.id }]),
+      model: compatibleModel(),
+      instructions: "Synthetic required instructions. ".repeat(200),
+    };
+    const rejection = llamaCppOverflow(2000).replace("400:", "413:");
+    providerState.stream.mockImplementation((target) =>
+      stream(target, message(target, [], "error", rejection)),
+    );
+
+    const failure = await run(input).catch((error: Error) => error);
+    expect(JSON.parse((failure as Error).message)).toMatchObject({ primaryError: rejection });
+    expect(normalizeRunError((failure as Error).message)).toMatchObject({
+      status: 413,
+      kind: "context",
+      recovery: "model",
+    });
+    expect(providerState.stream).toHaveBeenCalledOnce();
   });
 
   it.each([false, true])(

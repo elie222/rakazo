@@ -713,10 +713,14 @@ describe("runtime context policy", () => {
     expect(prepared.messages.at(-1)).toEqual(context.messages.at(-1));
     expect(policy.getDecision()!.estimatedInputTokens).toBeLessThan(32768);
   });
-  it("reserves the opening user message when compaction would start with an assistant", () => {
+  it("drops an optional reply when the opener would make a fitting user turn overflow", () => {
     const { request, context } = fixture(0);
-    request.history = [{ role: "assistant", content: "Earlier assistant reply. ".repeat(650) }];
-    context.messages = [...toHistory(request.history, request.prompt), ...context.messages];
+    request.history = [{ role: "assistant", content: "OK" }];
+    request.prompt = "Current objective. ".repeat(800);
+    context.messages = [
+      ...toHistory(request.history, request.prompt),
+      { role: "user", content: request.prompt, timestamp: 100 },
+    ];
     const transcript = providerContextPrefix(
       context.systemPrompt!,
       context.tools,
