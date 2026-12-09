@@ -1,6 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
 import type { PageVisibility } from "@rakazo/contracts";
-import { pageReviewPath } from "@rakazo/contracts";
+import { pageOffersRoutine, pageReviewPath } from "@rakazo/contracts";
 import { Button } from "@rakazo/ui-web";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { MessageSquare } from "lucide-react";
@@ -90,8 +90,7 @@ function OpenPage({
   const readSource = usePageSourceReader(rpc, pageId === null ? undefined : page.data);
   // Keep the iframe document unchanged while it animates out after browser Back.
   // Loading a new srcdoc during Back can consume the Forward history entry.
-  const canRunRoutine =
-    !!page.data?.botId && !page.data.groupId && page.data.visibility === "private";
+  const canRunRoutine = !!page.data && pageOffersRoutine(page.data);
   const routineVersion = canRunRoutine ? page.data?.version : undefined;
   const routineAction = usePageRoutineAction(rpc, pageId, routineVersion);
   const viewer = usePageDocument(

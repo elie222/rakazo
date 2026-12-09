@@ -42,11 +42,30 @@ const host = vi.hoisted(() => ({
 
 vi.mock("react-native", () => ({
   ActivityIndicator: () => null,
+  Appearance: { addChangeListener: () => ({ remove() {} }), getColorScheme: () => "light" },
   Alert: {
     alert: (title: string, detail?: string, buttons?: { text: string; onPress(): void }[]) =>
       host.alerts.push({ title, detail, buttons }),
   },
   Platform: { OS: "android" },
+  Modal: ({ visible, children }: { visible: boolean; children: ReactNode }) =>
+    visible ? createElement("div", { role: "dialog" }, children) : null,
+  Pressable: ({
+    accessibilityLabel,
+    onPress,
+    children,
+    disabled,
+  }: {
+    accessibilityLabel?: string;
+    onPress?: () => void;
+    children?: ReactNode;
+    disabled?: boolean;
+  }) =>
+    createElement(
+      "button",
+      { type: "button", "aria-label": accessibilityLabel, onClick: onPress, disabled },
+      children,
+    ),
   ScrollView: ({ children }: { children?: ReactNode }) => createElement("div", {}, children),
   Text: ({ children }: { children?: ReactNode }) => createElement("p", {}, children),
   View: ({ children, ...props }: { children?: ReactNode } & Record<string, unknown>) => {
@@ -77,24 +96,6 @@ vi.mock("expo-router", () => ({
 vi.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ top: 0 }) }));
 vi.mock("@rakazo/chat-ui/native", () => ({
   useNativeLinkConfirm: () => (url: string) => host.opened.push(url),
-}));
-vi.mock("../../components/native/form-modal-sheet", () => ({
-  FormModalSheet: ({
-    children,
-    onClose,
-    onConfirm,
-  }: {
-    children: ReactNode;
-    onClose(): void;
-    onConfirm(): void;
-  }) =>
-    createElement(
-      "div",
-      { role: "dialog" },
-      children,
-      createElement("button", { type: "button", onClick: onClose }, "Cancel"),
-      createElement("button", { type: "button", onClick: onConfirm }, "Run now"),
-    ),
 }));
 vi.mock("../../components/native/native-symbol", () => ({ NativeSymbol: () => null }));
 vi.mock("../../components/native/native-action-button", () => ({
@@ -210,6 +211,8 @@ vi.mock("./page-source", () => ({
   },
 }));
 vi.mock("../native/native", () => ({
+  native: { label: "#000", groupedPage: "#fff" },
+  useThemedStyles: (factory: () => object) => factory(),
   useMobileTokens: () => ({}),
   useResolvedAppearance: () => host.theme,
 }));
@@ -364,7 +367,7 @@ it("starts a Page routine only via the native confirmation, using the server's n
   const dialog = () => container.querySelector('[role="dialog"]');
   const press = async (label: string) => {
     const button = [...(dialog()?.querySelectorAll("button") ?? [])].find(
-      (button) => button.textContent === label,
+      (button) => (button.getAttribute("aria-label") ?? button.textContent) === label,
     );
     expect(button).toBeDefined();
     await act(async () => button?.click());

@@ -65,7 +65,7 @@ describe("routineRunUsesOwnerComputer", () => {
     expect(
       await routineRunUsesOwnerComputer(prisma(routine), {
         ...run,
-        pageRoutineOwnerComputerAllowed: false,
+        startedFromPage: true,
       }),
     ).toBe(false);
   });

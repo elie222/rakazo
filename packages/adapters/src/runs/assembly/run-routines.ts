@@ -23,6 +23,7 @@ import {
   SpaceDeletionInProgressError,
   spaceTakesWork,
   THREAD_LOCK_TRANSACTION_OPTIONS,
+  TransactionConflictError,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { routineRunModelPin } from "../../models/model-selection.js";
@@ -484,7 +485,7 @@ export async function retryRoutineRun(deps: ExecutorDeps, runId: string) {
   try {
     retry = await deps.prisma.$transaction(async (tx) => {
       if (!(await spaceTakesWork(tx, failed.spaceId))) throw new SpaceDeletionInProgressError();
-      if (failed.pageRoutineOwnerComputerAllowed != null) {
+      if (failed.startedFromPage) {
         // Keep the original chat open through insert. A bot being removed may hold the bot
         // row while waiting on this thread, so the retry must not wait for that bot row.
         const [thread] = await tx.$queryRaw<{ id: string }[]>`
@@ -496,7 +497,14 @@ export async function retryRoutineRun(deps: ExecutorDeps, runId: string) {
           SELECT id FROM bots WHERE id = ${failed.botId} AND "spaceId" = ${failed.spaceId} AND "archivedAt" IS NULL
           FOR SHARE SKIP LOCKED
         `;
-        if (!bot) return null;
+        if (!bot) {
+          const stillPresent = await tx.bot.findFirst({
+            where: { id: failed.botId, spaceId: failed.spaceId, archivedAt: null },
+            select: { id: true },
+          });
+          if (stillPresent) throw new TransactionConflictError("The bot is changing. Try again.");
+          return null;
+        }
       }
       // Claim the still-eligible routine without changing its state. One-shot routines
       // may already be inactive; match their crons so an edit cannot revive a paused routine.
@@ -523,9 +531,7 @@ export async function retryRoutineRun(deps: ExecutorDeps, runId: string) {
           OR: [
             {
               botId: failed.botId,
-              ...(failed.pageRoutineOwnerComputerAllowed != null
-                ? { bot: { conversationMode: "shared" } }
-                : {}),
+              ...(failed.startedFromPage ? { bot: { conversationMode: "shared" } } : {}),
             },
             {
               memberBotId: failed.botId,
@@ -566,7 +572,7 @@ export async function retryRoutineRun(deps: ExecutorDeps, runId: string) {
           retryOfRunId: failed.id,
           routineRecentHistoryOnly: failed.routineRecentHistoryOnly,
           routineItemsDisabled: failed.routineItemsDisabled,
-          pageRoutineOwnerComputerAllowed: failed.pageRoutineOwnerComputerAllowed,
+          startedFromPage: failed.startedFromPage,
           ...(failed.modelPinned
             ? {
                 modelProvider: failed.modelProvider,

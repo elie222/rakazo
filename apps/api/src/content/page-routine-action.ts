@@ -57,6 +57,8 @@ export async function pageRoutineTarget(
     select: { memberUserId: true },
   });
   if (!thread || thread.memberUserId !== page.memberUserId) throw new IsolationError();
+  if (routine.computerPromptHash)
+    throw new ClientError("BAD_REQUEST", "Open Routines to run this on your computer.");
   return target;
 }
 

@@ -1,6 +1,7 @@
 import { useLingui } from "@lingui/react/macro";
 import { useNativeLinkConfirm } from "@rakazo/chat-ui/native";
 import type { PageDetail } from "@rakazo/contracts";
+import { pageOffersRoutine } from "@rakazo/contracts";
 import {
   pageAskAnswer,
   pageAskRequest,
@@ -282,10 +283,6 @@ export default function PageScreen() {
       </View>
     </View>
   );
-}
-
-function pageOffersRoutine(page: PageDetail): boolean {
-  return !!page.botId && !page.groupId && page.visibility === "private";
 }
 
 /** A page that uses askBot and has a chat to ask in; an older server may not say what it uses. */

@@ -214,11 +214,6 @@ export async function loadRunRecords(
     messagingChannelRun && !channelId ? messagingSource?.id : undefined;
   // A routine the owner let use their computer reads only its own prompt.
   const ownerComputerRoutine = await routineRunUsesOwnerComputer(deps.prisma, run);
-  if (run.pageRoutineOwnerComputerAllowed === true && !ownerComputerRoutine) {
-    throw new RunOriginUnauthorizedError(
-      "This Page run no longer has permission to use your computer. Review the routine before running it again.",
-    );
-  }
   const historyReach = ownerComputerRoutine ? "none" : runHistoryReach(run);
   // Skip fetching and decrypting toolHistory whenever the trigger or channel already rules out replay.
   const mayReplayToolHistory = runReplaysToolHistory(run.trigger, {

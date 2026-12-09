@@ -630,6 +630,16 @@ describePostgres("account import (PostgreSQL)", () => {
     expect(olderBots.map((bot) => bot.conversationMode)).toEqual(["shared", "shared"]);
   });
 
+  it("rejects duplicate portable routine keys as an invalid backup", async () => {
+    const records = sourceRecords();
+    const routine = records.find((record) => record.type === "routine")!;
+    await expect(
+      runImport(
+        archive([...records, { ...routine, id: "other-routine", pageActionId: routine.id }]),
+      ),
+    ).rejects.toMatchObject({ name: "AccountImportError", status: 400 });
+  });
+
   it("imports the same archive twice as two independent copies", async () => {
     const bytes = archive();
     const first = await runImport(bytes);
