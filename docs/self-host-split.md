@@ -71,7 +71,15 @@ without it, encrypted content cannot be read.
 | provider and model keys  | api, worker                     | for example `E2B_API_KEY` and `OPENROUTER_API_KEY`       |
 
 The other settings are not secret. A changed secret does not reach a running process: restart it.
-The full list is in [configuration](./self-host-configuration.md).
+The full list is in [configuration](./self-host-configuration.md). Three are easy to miss when the
+parts run in separate containers:
+
+- `API_HOST=0.0.0.0` on the api. It listens on `127.0.0.1` by default, so web and the readiness
+  probe cannot reach it from another container.
+- `SIGNUPS_ENABLED=false` on the api, from its first start. Unset, anyone who can reach the
+  public address can register.
+- `DATA_DIR=/data` on the api and worker. The image creates `/data` for the user the processes run
+  as; the default folder under `/app` is not writable by it.
 
 ## Database
 
@@ -122,7 +130,8 @@ database where its policies allow: do not share a server between installations t
    runtime login. If it stops with a message that it cannot create the login, use the SQL above.
 2. Start **api**, **worker** and **web**.
 3. Run **bootstrap** once. It creates the owner account from `OWNER_EMAIL` and `OWNER_PASSWORD` and
-   leaves public sign-up closed (`SIGNUPS_ENABLED=false`).
+   does not change the api's sign-up setting, so `SIGNUPS_ENABLED=false` must already be set on
+   the api.
 
 Check that web reaches the api by calling the api's health procedure through the public address:
 
