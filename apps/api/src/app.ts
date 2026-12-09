@@ -710,6 +710,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     analytics,
     experiments,
     pluginRepoFetcher: withListedServers(prisma, pluginRepoFetcher ?? fetchGitHubRepo),
+    pluginMarketplace,
     pluginMarketplaceRead,
     cloudAgent,
     userCloudAgents,

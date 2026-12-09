@@ -47,9 +47,10 @@ export function SkillsDialog({
   const [selection, setSelection] = useState<PluginSelection | null>(null);
   const [importing, setImporting] = useState(false);
   const [gitSource, setGitSource] = useState("");
-  const catalog = useQuery(
-    queries.marketplace.catalog.queryOptions({ input: { query: "" }, staleTime: 60_000 }),
-  );
+  const catalog = useQuery({
+    ...queries.marketplace.catalog.queryOptions({ input: { query: "" }, staleTime: 60_000 }),
+    refetchOnMount: true,
+  });
   const installs = useQuery(queries.capabilities.list.queryOptions());
   const packs = skillPacks(catalog.data?.entries ?? NO_ENTRIES, query);
   const pluginInstalls = (installs.data ?? []).filter((row) => row.kind === "plugin");

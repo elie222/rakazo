@@ -888,7 +888,7 @@ function isFetchedComponent(path: string): boolean {
 
 /** Rewrites host-app branding from upstream registries so descriptions read naturally here. */
 export function normalizePluginDescription(description: string | undefined): string {
-  return (description ?? "").replace(/\bGrok\s*Bot\b/gi, "your bot");
+  return (description ?? "").replace(/(?<!\/)\bGrok\s+Bot\b/gi, "your bot");
 }
 
 export function classifyPluginFiles(

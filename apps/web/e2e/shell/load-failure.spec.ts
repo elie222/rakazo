@@ -52,20 +52,13 @@ for (const result of ["empty", "plugin", "unavailable"] as const) {
   test(`integrations waits for plugins before showing an empty catalog (${result})`, async ({
     page,
   }, testInfo) => {
-    await signup(
-      page,
-      `catalog-pending-${result}-${Date.now()}@rakazo.test`,
-      "password12",
-      "Catalog Load",
-    );
-    await completeOnboarding(page);
-    await page.route("**/rpc/connections/catalog", (route) =>
-      route.fulfill({ json: { json: [] } }),
-    );
     let finishLoading!: () => void;
     const pending = new Promise<void>((resolve) => {
       finishLoading = resolve;
     });
+    await page.route("**/rpc/connections/catalog", (route) =>
+      route.fulfill({ json: { json: [] } }),
+    );
     await page.route("**/rpc/marketplace/catalog", async (route) => {
       await pending;
       await route.fulfill({
@@ -98,6 +91,13 @@ for (const result of ["empty", "plugin", "unavailable"] as const) {
         },
       });
     });
+    await signup(
+      page,
+      `catalog-pending-${result}-${Date.now()}@rakazo.test`,
+      "password12",
+      "Catalog Load",
+    );
+    await completeOnboarding(page);
     await page.getByRole("button", { name: "Connect apps", exact: true }).click();
     const loading = page.getByLabel("Loading plugins…", { exact: true });
     const noMatches = page.getByText("No matches in your current catalogs.", { exact: true });

@@ -11,7 +11,6 @@ import {
 
 /** Upstream packs written specifically for another host app's own SDK or API. */
 const HOST_SPECIFIC_PLUGINS = new Set(["cursor-sdk", "origin-apps"]);
-const HOST_SPECIFIC_DESCRIPTION = /\bCursor\s+(?:Origin\s+API|SDK)\b/i;
 
 const REGISTRIES = [
   {
@@ -80,10 +79,7 @@ export function parsePluginMarketplace(
       continue;
     }
     const entry = parsed.data;
-    if (
-      HOST_SPECIFIC_PLUGINS.has(entry.name.toLowerCase()) ||
-      (entry.description && HOST_SPECIFIC_DESCRIPTION.test(entry.description))
-    ) {
+    if (HOST_SPECIFIC_PLUGINS.has(entry.name.toLowerCase())) {
       skipped++;
       continue;
     }
