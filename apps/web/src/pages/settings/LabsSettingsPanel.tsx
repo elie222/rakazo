@@ -21,7 +21,19 @@ export function LabsSettingsPanel({
     failed: t`Couldn't update Labs`,
   });
   const copy: Record<LabFeature, { title: string; description: string }> = {
+    mail: {
+      title: t`Mail`,
+      description: t`Read, reply to, and approve your bots' email conversations`,
+    },
+    calendar: {
+      title: t`Calendar`,
+      description: t`A unified calendar of dated records, routines, and meetings`,
+    },
     board: { title: t`Board`, description: t`A kanban board of tickets your bots can work on` },
+    collections: {
+      title: t`Collections`,
+      description: t`Structured tables, boards, and lists your bots can keep up to date`,
+    },
     brief_updates: {
       title: t`Short texts`,
       description: t`A bot setting to reply in a few short messages, like texting, with its working kept out of the chat`,

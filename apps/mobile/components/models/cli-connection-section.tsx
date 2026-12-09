@@ -5,7 +5,7 @@ import { ActivityIndicator, Text, View } from "react-native";
 import { errorText } from "../../lib/api/user-error";
 import { MODEL_CONNECT_TIMEOUT_MS } from "../../lib/models/model-connection-request";
 import { native, useThemedStyles } from "../../lib/native/native";
-import { accountRpcQuery } from "../../lib/query/query";
+import { accountRpcQuery, queryClient } from "../../lib/query/query";
 import { NativeActionButton } from "../native/native-action-button";
 import { MenuPicker } from "../ui/menu-picker";
 import { createModelsStyles } from "./model-connection-styles";
@@ -33,12 +33,15 @@ export function CliConnectionSection({
 }) {
   const { t } = useLingui();
   const styles = useThemedStyles(createModelsStyles);
-  const probe = useQuery({
-    ...accountRpcQuery("models/probeCli", { provider }, { timeoutMs: MODEL_CONNECT_TIMEOUT_MS }),
-    enabled: Boolean(provider),
-    staleTime: 0,
-    gcTime: 0,
-  });
+  const probe = useQuery(
+    {
+      ...accountRpcQuery("models/probeCli", { provider }, { timeoutMs: MODEL_CONNECT_TIMEOUT_MS }),
+      enabled: Boolean(provider),
+      staleTime: 0,
+      gcTime: 0,
+    },
+    queryClient,
+  );
 
   const lastAppliedProbeRef = useRef<typeof probe.data>(undefined);
   useEffect(() => {

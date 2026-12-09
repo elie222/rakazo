@@ -686,7 +686,16 @@ function LayoutContent() {
                         name="routine-runs"
                         options={glassHeaderOptions(t`Run history`)}
                       />
+                      <Stack.Screen name="mail/index" options={glassHeaderOptions(t`Mail`)} />
+                      <Stack.Screen
+                        name="calendar/index"
+                        options={glassHeaderOptions(t`Calendar`)}
+                      />
                       <Stack.Screen name="board" options={glassHeaderOptions(t`Board`)} />
+                      <Stack.Screen
+                        name="collections/index"
+                        options={glassHeaderOptions(t`Collections`)}
+                      />
                       <Stack.Screen name="computer" options={{ title: t`Computer` }} />
                       <Stack.Screen
                         name="image"

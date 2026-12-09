@@ -50,6 +50,8 @@ model User {
   pageReaderStates PageReaderState[]
   pageApps         PageApp[]
   sidebarPins      SidebarPin[]
+  createdCollections Collection[] @relation("CollectionCreatedByUser")
+  createdCollectionRecords CollectionRecord[] @relation("CollectionRecordCreatedByUser")
   id                          String                       @id
   name                        String
   email                       String
@@ -994,6 +996,7 @@ model Space {
   routines                    Routine[]
   scratchpadItems             ScratchpadItem[]
   botEmailMessages            BotEmailMessage[]
+  emailLabels                 EmailLabel[]
   taughtSkills                TaughtSkill[]
   agentSkills                 AgentSkill[]
   agentImports                AgentImport[]
@@ -1007,6 +1010,11 @@ model Space {
   artifacts                   Artifact[]
   pages                       Page[]
   sidebarPins                 SidebarPin[]
+  collections                 Collection[]
+  collectionRecords           CollectionRecord[]
+  collectionRecordKeys        CollectionRecordKey[]
+  collectionRecordRelations   CollectionRecordRelation[]
+  collectionRecordActivities  CollectionRecordActivity[]
   notificationPreferences     NotificationPreference[]
   computers                   Computer[]
   computerRuns                ComputerRun[]
@@ -1401,10 +1409,13 @@ model Bot {
   assignedTickets   Ticket[]          @relation("TicketAssigneeBot")
   createdTickets    Ticket[]          @relation("TicketCreatorBot")
   ticketComments    TicketComment[]   @relation("TicketCommentAuthorBot")
+  createdCollections Collection[]     @relation("CollectionCreatedByBot")
+  createdCollectionRecords CollectionRecord[] @relation("CollectionRecordCreatedByBot")
 
   externalConversations ExternalConversation[]
   emailAddress      BotEmailAddress?
   emailMessages     BotEmailMessage[]
+  emailLabels       EmailLabel[]
   phoneCalls        PhoneCall[]
 
   @@unique([spaceId, spawnKey])
@@ -2090,10 +2101,46 @@ model BotEmailMessage {
   attachments Json      @default("[]")
   receivedAt  DateTime  @default(now())
   searchTokens Int[]
+  threadId     String?
+  readAt       DateTime?
+  archivedAt   DateTime?
+  handledRunId String?
+  labels       BotEmailMessageLabel[]
 
   @@unique([botId, key])
   @@index([botId, receivedAt])
+  @@index([botId, threadId, receivedAt])
+  @@index([botId, messageId])
   @@map("bot_email_messages")
+}
+
+model EmailLabel {
+  id        String                 @id @default(cuid())
+  spaceId   String
+  space     Space                  @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  botId     String
+  bot       Bot                    @relation(fields: [botId], references: [id], onDelete: Cascade)
+  name      String
+  color     String?
+  createdAt DateTime               @default(now())
+  messages  BotEmailMessageLabel[]
+
+  @@unique([botId, name])
+  @@index([spaceId, botId])
+  @@map("email_labels")
+}
+
+model BotEmailMessageLabel {
+  messageId String
+  message   BotEmailMessage @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  labelId   String
+  label     EmailLabel      @relation(fields: [labelId], references: [id], onDelete: Cascade)
+  runId     String?
+  createdAt DateTime        @default(now())
+
+  @@id([messageId, labelId])
+  @@index([labelId])
+  @@map("bot_email_message_labels")
 }
 
 /// One email a bot sent, for the daily send limits. Kept apart from the bot and its Space, so
@@ -2629,19 +2676,124 @@ model Page {
 }
 
 model SidebarPin {
-  id        String   @id @default(cuid())
-  spaceId   String
-  space     Space    @relation(fields: [spaceId], references: [id], onDelete: Cascade)
-  userId    String
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  pageId    String?
-  page      Page?    @relation(fields: [pageId], references: [id], onDelete: Cascade)
-  position  Float
-  createdAt DateTime @default(now())
+  id           String      @id @default(cuid())
+  spaceId      String
+  space        Space       @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  userId       String
+  user         User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  pageId       String?
+  page         Page?       @relation(fields: [pageId], references: [id], onDelete: Cascade)
+  collectionId String?
+  collection   Collection? @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+  position     Float
+  createdAt    DateTime    @default(now())
 
   @@unique([userId, pageId])
+  @@unique([userId, collectionId])
   @@index([spaceId, userId, position])
   @@map("sidebar_pins")
+}
+
+model Collection {
+  id              String                @id @default(cuid())
+  spaceId         String
+  space           Space                 @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  name            String
+  icon            String?
+  iconColor       String?
+  createdByBotId  String?
+  createdByBot    Bot?                  @relation("CollectionCreatedByBot", fields: [createdByBotId], references: [id], onDelete: SetNull)
+  createdByUserId String?
+  createdByUser   User?                 @relation("CollectionCreatedByUser", fields: [createdByUserId], references: [id], onDelete: SetNull)
+  memberUserId    String?
+  kind            String?
+  fields          Json
+  views           Json
+  archivedAt      DateTime?
+  createdAt       DateTime              @default(now())
+  updatedAt       DateTime              @updatedAt
+  records         CollectionRecord[]
+  keys            CollectionRecordKey[]
+  pins            SidebarPin[]
+
+  @@index([spaceId, archivedAt, updatedAt])
+  @@map("collections")
+}
+
+model CollectionRecord {
+  id                String                       @id @default(cuid())
+  collectionId      String
+  collection        Collection                   @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+  spaceId           String
+  space             Space                        @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  values            Json
+  startsAt          DateTime?
+  endsAt            DateTime?
+  allDay            Boolean                      @default(false)
+  searchTokens      Int[]                        @default([])
+  createdByBotId    String?
+  createdByBot      Bot?                         @relation("CollectionRecordCreatedByBot", fields: [createdByBotId], references: [id], onDelete: SetNull)
+  createdByUserId   String?
+  createdByUser     User?                        @relation("CollectionRecordCreatedByUser", fields: [createdByUserId], references: [id], onDelete: SetNull)
+  archivedAt        DateTime?
+  createdAt         DateTime                     @default(now())
+  updatedAt         DateTime                     @updatedAt
+  keys              CollectionRecordKey[]
+  outgoingRelations CollectionRecordRelation[]   @relation("CollectionRecordRelationFrom")
+  incomingRelations CollectionRecordRelation[]   @relation("CollectionRecordRelationTo")
+  activities        CollectionRecordActivity[]
+
+  @@index([collectionId, archivedAt, updatedAt])
+  @@index([spaceId, startsAt])
+  @@map("collection_records")
+}
+
+model CollectionRecordKey {
+  id           String           @id @default(cuid())
+  spaceId      String
+  space        Space            @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  collectionId String
+  collection   Collection       @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+  recordId     String
+  record       CollectionRecord @relation(fields: [recordId], references: [id], onDelete: Cascade)
+  kind         String
+  value        String
+
+  @@unique([collectionId, kind, value])
+  @@index([spaceId, kind, value])
+  @@index([recordId])
+  @@map("collection_record_keys")
+}
+
+model CollectionRecordRelation {
+  spaceId      String
+  space        Space            @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  fromRecordId String
+  fromRecord   CollectionRecord @relation("CollectionRecordRelationFrom", fields: [fromRecordId], references: [id], onDelete: Cascade)
+  fieldId      String
+  toRecordId   String
+  toRecord     CollectionRecord @relation("CollectionRecordRelationTo", fields: [toRecordId], references: [id], onDelete: Cascade)
+
+  @@id([fromRecordId, fieldId, toRecordId])
+  @@index([toRecordId])
+  @@map("collection_record_relations")
+}
+
+model CollectionRecordActivity {
+  id           String           @id @default(cuid())
+  spaceId      String
+  space        Space            @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  recordId     String
+  record       CollectionRecord @relation(fields: [recordId], references: [id], onDelete: Cascade)
+  memberUserId String?
+  kind         String
+  sourceId     String
+  occurredAt   DateTime
+  createdAt    DateTime         @default(now())
+
+  @@unique([recordId, kind, sourceId])
+  @@index([recordId, occurredAt])
+  @@map("collection_record_activities")
 }
 
 model PageVersion {

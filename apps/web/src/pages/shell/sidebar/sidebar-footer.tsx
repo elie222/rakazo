@@ -5,7 +5,7 @@ import type {
   WorkspaceAppDescriptor,
   WorkspaceAppId,
 } from "@rakazo/contracts";
-import { ANDROID_APP_STORE_URL, IOS_APP_STORE_URL } from "@rakazo/contracts";
+import { ANDROID_APP_STORE_URL, CHANGELOG_URL, IOS_APP_STORE_URL } from "@rakazo/contracts";
 import {
   AppMarkStack,
   Button,
@@ -17,13 +17,16 @@ import {
 import {
   BookOpen,
   Building2,
+  Calendar,
   Check,
   ChevronRight,
   Download,
   FolderOpen,
   Gauge,
+  History,
   Link2,
   LogOut,
+  Mail,
   Plug,
   Plus,
   ScrollText,
@@ -31,6 +34,7 @@ import {
   Settings,
   Smartphone,
   SquareKanban,
+  Table2,
   UserPlus,
   UserRound,
 } from "lucide-react";
@@ -264,10 +268,24 @@ export function SidebarFooter({
                       className="w-full justify-start gap-2.5 font-normal md:hidden"
                       onClick={() => onWorkspaceApp(app)}
                     >
-                      {id === "board" ? (
+                      {id === "mail" ? (
+                        <Mail className="text-muted-foreground" strokeWidth={1.75} />
+                      ) : id === "calendar" ? (
+                        <Calendar className="text-muted-foreground" strokeWidth={1.75} />
+                      ) : id === "board" ? (
                         <SquareKanban className="text-muted-foreground" strokeWidth={1.75} />
-                      ) : null}
-                      {id === "board" ? <Trans>Board</Trans> : null}
+                      ) : (
+                        <Table2 className="text-muted-foreground" strokeWidth={1.75} />
+                      )}
+                      {id === "mail" ? (
+                        <Trans>Mail</Trans>
+                      ) : id === "calendar" ? (
+                        <Trans>Calendar</Trans>
+                      ) : id === "board" ? (
+                        <Trans>Board</Trans>
+                      ) : (
+                        <Trans>Collections</Trans>
+                      )}
                     </Button>
                   );
                 })
@@ -315,6 +333,15 @@ export function SidebarFooter({
             >
               <BookOpen className="text-muted-foreground" strokeWidth={1.75} />
               <Trans>Docs</Trans>
+            </a>
+            <a
+              className={`${buttonVariants({ variant: "ghost", size: "lg" })} w-full justify-start gap-2.5 font-normal`}
+              href={CHANGELOG_URL}
+              target="_blank"
+              rel="noreferrer"
+            >
+              <History className="text-muted-foreground" strokeWidth={1.75} />
+              <Trans>Changelog</Trans>
             </a>
             <div className="my-1 border-t border-border" />
             <Button
