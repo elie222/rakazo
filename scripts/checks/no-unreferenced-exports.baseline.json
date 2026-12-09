@@ -895,7 +895,6 @@
   "packages/db/src/spaces/organization-members.ts:OrganizationMemberNotFoundError",
   "packages/db/src/spaces/organization-members.ts:OrganizationOwnerUnchangeableError",
   "packages/db/src/spaces/organizations.ts:MAX_ORGANIZATIONS_PER_USER",
-  "packages/db/src/spaces/space-members.ts:SPACE_INVITE_TTL_MS",
   "packages/db/src/spaces/spaces.ts:SpaceDeletionClaimOutcome",
   "packages/db/src/spaces/spaces.ts:SpaceDeletionTakeover",
   "packages/db/src/speech/costs.ts:SpeechPrice",

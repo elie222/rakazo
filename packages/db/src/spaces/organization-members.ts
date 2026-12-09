@@ -102,7 +102,7 @@ export class AccountBeingDeletedError extends ClientError {
   }
 }
 
-export class InvalidOrganizationDomainError extends ClientError {
+class InvalidOrganizationDomainError extends ClientError {
   constructor(tooMany = false) {
     super(
       "BAD_REQUEST",
@@ -119,7 +119,7 @@ export class InvalidOrganizationDomainError extends ClientError {
  * An address outside the organization's allowed domains. Whoever was invited never learns which
  * domains those are; only the people who manage the organization see the list.
  */
-export class OrganizationDomainNotAllowedError extends ClientError {
+class OrganizationDomainNotAllowedError extends ClientError {
   constructor(audience: "invitee" | "manager") {
     super(
       "FORBIDDEN",
