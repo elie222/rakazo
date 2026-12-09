@@ -28,6 +28,7 @@ import { routineSleepNotAfter, scheduleComputerSleep } from "../../computers/com
 import {
   provisionComputer,
   screenLeaseIdForRun,
+  toComputerRef,
   waitForRunComputerLease,
 } from "../../computers/computer-lifecycle.js";
 import { resolveComputerRunModel } from "../../computers/computer-model-settings.js";
@@ -313,8 +314,18 @@ export async function prepareRunComputer(
   const workspaceCheckpoint = createRunWorkspaceCheckpoint(
     async () => {
       // A save would close the browsers on the user who has the screen.
-      if (!runComputer.ready || hold.takeover.heldForTakeover) return;
-      await checkpointRunComputerWorkspace(deps, storedComputer, runComputer.ready, context);
+      if (hold.takeover.heldForTakeover) return;
+      let computer = runComputer.ready;
+      if (!computer && hold.takeover.resumeCheckpoint) {
+        // A resumed turn that used no tools still saves the takeover, but never starts a computer.
+        const current = await deps.prisma.computer.findUnique({
+          where: { id: storedComputer.id },
+          select: { state: true, providerRef: true, kind: true, homeKey: true },
+        });
+        if (current?.state === "running" && current.providerRef) computer = toComputerRef(current);
+      }
+      if (!computer) return;
+      await checkpointRunComputerWorkspace(deps, storedComputer, computer, context);
     },
     { id: storedComputer.id, kind: computerKind },
     context.signal,

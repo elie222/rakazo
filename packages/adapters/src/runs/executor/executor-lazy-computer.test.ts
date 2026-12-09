@@ -7,6 +7,7 @@ import {
 } from "@rakazo/adapter-kit";
 import type { MessageBlock } from "@rakazo/contracts";
 import { COMPUTER_DAMAGED_ERROR, COMPUTER_START_FAILED_ERROR } from "@rakazo/contracts";
+import { deferred, flush } from "@rakazo/core/test-async";
 import { createLogger, createTestSink, installLogger } from "@rakazo/logging";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NoneSandboxProvider } from "../../providers/computer/none/none-sandbox.js";
@@ -20,11 +21,13 @@ const sink = createTestSink();
 
 const provisionComputer = vi.hoisted(() => vi.fn());
 const holdForTakeover = vi.hoisted(() => vi.fn(async () => true));
+const renewComputerLease = vi.hoisted(() => vi.fn(async () => true));
 
 vi.mock("../../computers/computer-lifecycle.js", async (importOriginal) =>
   (await import("./executor.test-support.js")).fakeComputerLifecycle(importOriginal, {
     provisionComputer,
     holdComputerExecutionLeaseForTakeover: holdForTakeover,
+    renewComputerExecutionLease: renewComputerLease,
   }),
 );
 
@@ -219,6 +222,12 @@ async function runRoutine(
     },
     task: { findUniqueOrThrow: vi.fn(async () => ({ id: run.taskId, prompt: "Sweep the inbox" })) },
     computer: {
+      findUnique: vi.fn(async () => ({
+        state: "running",
+        providerRef: COMPUTER.providerRef as string | null,
+        kind: COMPUTER.kind,
+        homeKey: COMPUTER.botId,
+      })),
       updateMany: vi.fn(async () => ({ count: 1 })),
       findFirst: vi.fn(async () => ({
         state: "running",
@@ -661,6 +670,81 @@ describe("run computer provisioning", () => {
       }
     },
   );
+
+  it.each([
+    { checkpoint: "takeover", state: "running", providerRef: "sandbox-1", saves: 1 },
+    { checkpoint: "takeover-skipped", state: "running", providerRef: "sandbox-1", saves: 1 },
+    { checkpoint: "takeover", state: "suspended", providerRef: "sandbox-1", saves: 0 },
+    { checkpoint: "takeover-skipped", state: "running", providerRef: null, saves: 0 },
+  ])(
+    "saves $saves times after a text-only $checkpoint resume of a $state computer ($providerRef)",
+    async ({ checkpoint, state, providerRef, saves }) => {
+      const publish = vi.spyOn(runMessages, "publishMessage").mockResolvedValue(null);
+      try {
+        const { prisma, resumeOnNextWorker, run, sandbox } = await runRoutine([], {
+          takeover: true,
+        });
+        expect(run.status).toBe("waiting_takeover");
+        provisionComputer.mockClear();
+        prisma.computer.findUnique.mockResolvedValue({
+          state,
+          providerRef,
+          kind: COMPUTER.kind,
+          homeKey: COMPUTER.botId,
+        });
+
+        Object.assign(run, { status: "queued", checkpoint });
+        const resumed = await resumeOnNextWorker();
+
+        expect(resumed.finalizeRun).toHaveBeenCalledWith(
+          expect.objectContaining({ outcome: "completed" }),
+        );
+        expect(sandbox.exportWorkspace).toHaveBeenCalledTimes(saves);
+        expect(provisionComputer).not.toHaveBeenCalled();
+      } finally {
+        publish.mockRestore();
+      }
+    },
+  );
+
+  it("keeps heartbeats from shortening the computer's takeover hold", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    const renewal = deferred<boolean>();
+    renewComputerLease.mockImplementationOnce(() => renewal.promise);
+    // The first beat lands as the takeover begins, the second once the computer is held.
+    provisionComputer.mockImplementation(async () => {
+      vi.advanceTimersByTime(60_000);
+      return COMPUTER;
+    });
+    const publish = vi.spyOn(runMessages, "publishMessage").mockImplementation(async () => {
+      vi.advanceTimersByTime(60_000);
+      return null;
+    });
+    const running = runRoutine([], { takeover: true });
+    try {
+      await vi.waitFor(() => expect(renewComputerLease).toHaveBeenCalledOnce());
+      for (let turn = 0; turn < 5; turn += 1) await flush();
+      expect(holdForTakeover).not.toHaveBeenCalled();
+
+      renewal.resolve(true);
+      const { prisma, run } = await running;
+
+      expect(run.status).toBe("waiting_takeover");
+      expect(holdForTakeover).toHaveBeenCalledOnce();
+      expect(publish).toHaveBeenCalledOnce();
+      expect(renewComputerLease).toHaveBeenCalledOnce();
+      // The run's own lease is renewed as the takeover begins, then by both beats.
+      const runRenewals = prisma.run.updateMany.mock.calls.filter(
+        ([{ data }]) => Object.keys(data).join() === "leaseExpiresAt",
+      );
+      expect(runRenewals).toHaveLength(3);
+    } finally {
+      renewal.resolve(true);
+      await running;
+      publish.mockRestore();
+      vi.useRealTimers();
+    }
+  });
 
   it("does not save the computer after a turn that ran while the user has the screen", async () => {
     const publish = vi.spyOn(runMessages, "publishMessage").mockResolvedValue(null);

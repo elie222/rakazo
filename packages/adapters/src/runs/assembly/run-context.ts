@@ -402,6 +402,7 @@ export interface RunContext {
   state: RunState;
   settleRunningHelpers: () => Promise<void>;
   stopHeartbeatAfterCompletion: () => void;
+  pauseComputerLeaseRenewal: () => Promise<void>;
 }
 
 export async function settleRunningHelpers(

@@ -118,7 +118,8 @@ export async function pauseForTakeover(ctx: RunContext, event: RuntimeEvent<"tak
   // control, and the user is about to need both. The resumed run saves it.
   await persistTurnCheckpoint(ctx, event.executionId);
   await ctx.settleRunningHelpers();
-  // Held late: a heartbeat after this shortens the day-long hold to an ordinary lease.
+  // A heartbeat renewal landing after the hold would shorten it to an ordinary lease.
+  await ctx.pauseComputerLeaseRenewal();
   if (!(await holdComputerExecutionLeaseForTakeover(deps.prisma, ctx.computer.lease))) {
     throw new Error("Computer lease expired before takeover");
   }
