@@ -20,6 +20,7 @@ export {
   addedMcpEndpoints,
   browseMcpPresets,
   catalogMcpServers,
+  presetsOutsideCatalog,
   publicMcpCatalogQuery,
 } from "./integration-catalog.js";
 export { customMcpServerInput, deriveMcpSlug } from "./mcp.js";

@@ -47,7 +47,7 @@ export function useSourceForm() {
     setSourceName(preset?.name ?? "");
     setSourceUrl(preset?.url ?? preset?.defaultUrl ?? "");
     setCredential("");
-    setAuthType(preset?.signIn ? "oauth" : preset ? "bearer" : "none");
+    setAuthType(preset?.signIn ? "oauth" : preset && !preset.noAuth ? "bearer" : "none");
     setAuthName("x-api-key");
     setOauthClientId("");
     setOauthClientSecret("");
@@ -286,7 +286,7 @@ export function SourceFormView({
             />
           </Field>
         ) : null}
-        {(!custom || authType !== "none") && authType !== "oauth" ? (
+        {authType === "bearer" || authType === "header" ? (
           <Field>
             <FieldLabel htmlFor="source-credential">
               {sourcePreset?.credentialHelpUrl ? (

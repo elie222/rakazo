@@ -165,8 +165,11 @@ export function capabilitiesRoutes(ctx: RouterContext) {
           createdAt: row.createdAt.toISOString(),
         }));
       }),
-      sourcePresets: authed.capabilities.sourcePresets.handler(() =>
-        mcpSourcePresetsFor(deps.env.webOrigin),
+      sourcePresets: authed.capabilities.sourcePresets.handler(async () =>
+        mcpSourcePresetsFor(
+          deps.env.webOrigin,
+          (await deps.integrationSettings?.configuredIds()) ?? [],
+        ),
       ),
       catalogSearch: authed.capabilities.catalogSearch.handler(async ({ context, input }) => {
         const baseUrl =

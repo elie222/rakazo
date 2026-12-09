@@ -46,11 +46,13 @@ export function AddMenu({
         </DropdownMenuItem>
         <DropdownMenuItem onClick={() => onSource("api")}>OpenAPI</DropdownMenuItem>
         <DropdownMenuItem onClick={() => onSource("graphql")}>GraphQL</DropdownMenuItem>
-        {presets.map((preset) => (
-          <DropdownMenuItem key={preset.id} onClick={() => onSource("mcp", preset)}>
-            {preset.name}
-          </DropdownMenuItem>
-        ))}
+        {presets
+          .filter(({ featured, url }) => featured || !url)
+          .map((preset) => (
+            <DropdownMenuItem key={preset.id} onClick={() => onSource("mcp", preset)}>
+              {preset.name}
+            </DropdownMenuItem>
+          ))}
         <DropdownMenuSeparator />
         <DropdownMenuItem onClick={onBrowseMcp}>
           <Trans>Browse MCP servers</Trans>
