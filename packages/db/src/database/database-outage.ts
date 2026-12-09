@@ -19,6 +19,7 @@ const OUTAGE_LOG_INTERVAL_MS = 5 * 60_000;
 export class DatabaseOutage {
   private startedAt: number | undefined;
   private lastFailureAt = 0;
+  private lastSucceededAt = Number.NEGATIVE_INFINITY;
   private failures = 0;
   private logged = false;
   private lastLoggedAt = Number.NEGATIVE_INFINITY;
@@ -58,15 +59,21 @@ export class DatabaseOutage {
 
   /** Records database work that went through, which ends an outage. */
   succeeded(): void {
+    this.lastSucceededAt = this.now();
     if (this.startedAt === undefined) return;
     if (this.logged)
       getLogger().info("database available again", {
         "outage.failures": this.failures,
-        "outage.ms": this.now() - this.startedAt,
+        "outage.ms": this.lastSucceededAt - this.startedAt,
       });
     this.startedAt = undefined;
     this.failures = 0;
     this.logged = false;
+  }
+
+  /** Whether database work succeeded within `withinMs` and no outage has started since. */
+  recentlySucceeded(withinMs: number): boolean {
+    return !this.unavailable && this.now() - this.lastSucceededAt < withinMs;
   }
 
   /**

@@ -1,5 +1,6 @@
 import { isPrivateNetworkAddress } from "@rakazo/contracts/network-host";
-import type { PrismaClient } from "@rakazo/db";
+import type { DatabaseOutage, PrismaClient } from "@rakazo/db";
+import { databaseOutage } from "@rakazo/db";
 import { logSinkHealth } from "@rakazo/logging";
 import { Hono } from "hono";
 import { socketPeer } from "./socket-peer.js";
@@ -51,6 +52,9 @@ export function healthRoutes(
 
 export const DATABASE_CHECK_TIMEOUT_MS = 1500;
 
+/** Recent database-backed traffic proves Postgres is reachable without queueing on a busy pool. */
+export const DATABASE_RECENT_SUCCESS_MS = 10_000;
+
 /** A dual-stack listener reports IPv4 peers as `::ffff:a.b.c.d`. */
 function unmapped(address: string): string {
   return address.replace(/^::ffff:(?=\d+\.\d+\.\d+\.\d+$)/i, "");
@@ -70,10 +74,15 @@ async function withinDeadline(check: Promise<boolean>) {
 }
 
 /** The statement timeout ends a stuck probe on the server too, freeing its connection. */
-export function databaseProbe(prisma: PrismaClient) {
-  return () =>
-    prisma.$transaction([
+export function databaseProbe(
+  prisma: PrismaClient,
+  outage: Pick<DatabaseOutage, "recentlySucceeded"> = databaseOutage,
+) {
+  return () => {
+    if (outage.recentlySucceeded(DATABASE_RECENT_SUCCESS_MS)) return Promise.resolve();
+    return prisma.$transaction([
       prisma.$executeRaw`SET LOCAL statement_timeout = 1500`,
       prisma.$queryRaw`SELECT 1`,
     ]);
+  };
 }

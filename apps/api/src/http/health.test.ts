@@ -1,8 +1,15 @@
 import { InfisicalSecretStore } from "@rakazo/adapters";
+import type { PrismaClient } from "@rakazo/db";
+import { DatabaseOutage } from "@rakazo/db";
 import { logSinkHealth } from "@rakazo/logging";
 import { describe, expect, it, vi } from "vitest";
 import { infisicalFake } from "../../../../packages/adapters/src/secrets/secret-store-fake.js";
-import { DATABASE_CHECK_TIMEOUT_MS, healthRoutes } from "./health.js";
+import {
+  DATABASE_CHECK_TIMEOUT_MS,
+  DATABASE_RECENT_SUCCESS_MS,
+  databaseProbe,
+  healthRoutes,
+} from "./health.js";
 
 const app = healthRoutes(() => ({ runtime: "pi", sandbox: "docker", revision: "abc123" }));
 
@@ -127,5 +134,38 @@ describe("health routes", () => {
   it("hides details from a local caller that arrived through the proxy", async () => {
     const response = await fromPeer("127.0.0.1", { "x-forwarded-for": "203.0.113.7" });
     expect(response.status).toBe(404);
+  });
+
+  it("skips querying the pool when live traffic recently succeeded, unless an outage starts or staleness expires", async () => {
+    let clock = 1_000;
+    const outage = new DatabaseOutage(() => clock);
+    const $transaction = vi.fn().mockResolvedValue([0, [{ "?column?": 1 }]]);
+    const prisma = {
+      $transaction,
+      $executeRaw: vi.fn(),
+      $queryRaw: vi.fn(),
+    } as unknown as PrismaClient;
+    const probe = databaseProbe(prisma, outage);
+
+    // Cold startup probes Postgres before any live traffic succeeds.
+    await probe();
+    expect($transaction).toHaveBeenCalledTimes(1);
+
+    // Live traffic succeeding skips redundant pool checkouts within the freshness window.
+    outage.succeeded();
+    clock += DATABASE_RECENT_SUCCESS_MS - 1;
+    await probe();
+    expect($transaction).toHaveBeenCalledTimes(1);
+
+    // Once the freshness window expires, idle replicas probe Postgres again.
+    clock += 1;
+    await probe();
+    expect($transaction).toHaveBeenCalledTimes(2);
+
+    // A database outage immediately bypasses a recent success and probes Postgres.
+    outage.succeeded();
+    outage.failed(Object.assign(new Error("connection refused"), { code: "08001" }), "test");
+    await probe();
+    expect($transaction).toHaveBeenCalledTimes(3);
   });
 });
