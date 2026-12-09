@@ -37,7 +37,6 @@ export function pagesRoutes(ctx: RouterContext) {
     webOrigin: deps.env.webOrigin,
     events: deps.events,
   });
-  const readSource = pageSourceReader(deps);
   return {
     pageReviews: {
       list: authed.pageReviews.list.handler(({ context, input }) =>
@@ -118,7 +117,7 @@ export function pagesRoutes(ctx: RouterContext) {
         removePage(pageDeps(), context.actor, input.pageId),
       ),
       readSource: authed.pages.readSource.handler(({ context, input }) =>
-        readSource(context.actor, input),
+        pageSourceReader(deps)(context.actor, input),
       ),
       followSource: authed.pages.followSource.handler(async function* ({ context, input }) {
         const frames = withHeartbeats(context, (signal) =>

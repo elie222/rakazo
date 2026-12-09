@@ -96,7 +96,7 @@ function OpenPage({
     undefined,
     savedState,
     askChat,
-    readSource !== undefined,
+    true,
   );
   const [shareOpen, setShareOpen] = useState(false);
   const link = useQuery({

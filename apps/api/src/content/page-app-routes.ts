@@ -162,14 +162,16 @@ export function mountPageAppRoutes(
     }),
   );
 
-  const readSource = pageSourceReader(deps);
   app.post(`${PAGE_APP_API_PATH}/source`, (c) =>
     withApp(c, async (access) => {
       const body = PageAppSourceBodySchema.safeParse(await jsonBody(c, SMALL_BODY_BYTES));
       if (!body.success) return c.json({ error: "Invalid source" }, 400, PAGE_APP_HEADERS);
       try {
         // The app's owner is the viewer: their apps, their rules, only this app's page.
-        const reading = await readSource(access.actor, { ...body.data, pageId: access.pageId });
+        const reading = await pageSourceReader(deps)(access.actor, {
+          ...body.data,
+          pageId: access.pageId,
+        });
         return c.json(reading, 200, PAGE_APP_HEADERS);
       } catch (error) {
         // A reading that could not be had is an answer, with a code and no detail.
