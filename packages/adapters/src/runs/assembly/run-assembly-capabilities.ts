@@ -341,7 +341,7 @@ export async function prepareRunComputer(
       }
       if (!computer) return;
       await checkpointRunComputerWorkspace(deps, storedComputer, computer, context, {
-        requireNoUserControl: !runComputer.ready,
+        requireNoUserControl: Boolean(hold.takeover.resumeCheckpoint),
       });
     },
     { id: storedComputer.id, kind: computerKind },

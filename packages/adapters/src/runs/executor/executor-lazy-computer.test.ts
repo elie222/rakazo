@@ -777,6 +777,43 @@ describe("run computer provisioning", () => {
     },
   );
 
+  it.each(["dedicated", "team"] as const)(
+    "does not save a %s computer the user retook after a resumed turn listed its files",
+    async (scope) => {
+      const publish = vi.spyOn(runMessages, "publishMessage").mockResolvedValue(null);
+      try {
+        const { prisma, resumeOnNextWorker, run, sandbox } = await runRoutine([], {
+          takeover: true,
+          scope,
+        });
+        sandbox.listFiles.mockImplementationOnce(async () => {
+          // The user takes the screen, so the closing save's claim finds no free computer.
+          prisma.computer.updateMany.mockResolvedValue({ count: 0 });
+          return [];
+        });
+
+        Object.assign(run, { status: "queued", checkpoint: "takeover" });
+        const resumed = await resumeOnNextWorker({ name: "list_files", args: { path: "" } });
+
+        expect(sandbox.listFiles).toHaveBeenCalledOnce();
+        expect(resumed.finalizeRun).toHaveBeenCalledWith(
+          expect.objectContaining({ outcome: "completed" }),
+        );
+        expect(sandbox.exportWorkspace).not.toHaveBeenCalled();
+        expect(prisma.computer.updateMany).toHaveBeenCalledWith(
+          expect.objectContaining({
+            where: expect.objectContaining({
+              OR: expect.arrayContaining([{ controlHolder: { not: "user" } }]),
+            }),
+            data: expect.objectContaining({ state: "suspending" }),
+          }),
+        );
+      } finally {
+        publish.mockRestore();
+      }
+    },
+  );
+
   it("keeps heartbeats from shortening the computer's takeover hold", async () => {
     vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
     const renewal = deferred();
