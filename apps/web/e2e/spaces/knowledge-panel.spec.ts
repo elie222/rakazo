@@ -136,8 +136,7 @@ test("memory and skills are readable and editable in the app", async ({ page }, 
   // Any shared document but MEMORY.md can be deleted after a confirmation.
   await expect(spaceDocs.getByRole("button", { name: "Delete", exact: true })).toHaveCount(0);
   await spaceDocs.getByRole("button", { name: "Back", exact: true }).click();
-  const retiredLabel = retiredPath === "ARCHIVE.md" ? "Archive" : retiredPath.replace(/\.md$/i, "");
-  const retiredRow = spaceDocs.getByRole("button", { name: new RegExp(retiredLabel) });
+  const retiredRow = spaceDocs.getByRole("button", { name: /Archive/ });
   await retiredRow.click();
   await expect(spaceDocs.getByRole("button", { name: "Delete", exact: true })).toBeVisible();
   await captureScreenshot(page, testInfo, "85-space-memory-delete");
