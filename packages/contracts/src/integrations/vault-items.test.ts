@@ -141,11 +141,11 @@ describe("the vault list's subtitle, shared by web and mobile", () => {
         item({
           auth: { type: "card" },
           note: "For travel",
-          preview: { card: { brand: "Visa", last4: "4242", expMonth: 8, expYear: 2030 } },
+          preview: { card: { brand: "Visa", last4: "4242", expMonth: 8, expYear: 2099 } },
         }),
         words,
       ),
-    ).toBe("Expires 08/30 · For travel");
+    ).toBe("Expires 08/99 · For travel");
     expect(
       vaultItemSubtitle(
         item({ origin: "https://api.example.com", auth: { type: "bearer" }, title: "Status" }),
