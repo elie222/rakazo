@@ -18,9 +18,11 @@ export function navigationSnapshotsPrompt(stored: AgentRunRequest["history"]): s
 
 export const SCREENSHOT_REMOVED_NOTE = "[Older screenshot removed; observe again if needed]";
 
+const SAFE_TOOL_NAME = /^[a-zA-Z0-9_-]{1,64}$/;
+
 export function toolImageRemovedNote(toolName?: string): string {
   const name = toolName?.trim();
-  return name
+  return name && !name.startsWith("mcp__") && SAFE_TOOL_NAME.test(name)
     ? `[Image hidden to save context. Call ${name} again if needed]`
     : "[Image hidden to save context. Call the tool again if needed]";
 }
