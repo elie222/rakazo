@@ -208,7 +208,9 @@ async function prompt(params) {
     const result = await callTool(sessionId, "send_note", { text: "hi" });
     record({ type: "tool_result", result });
     await cancelled;
-    return { stopReason: "cancelled" };
+    return text.includes("bigcontext")
+      ? { stopReason: "cancelled", usage: { inputTokens: 2_000, cachedReadTokens: 400_000 } }
+      : { stopReason: "cancelled" };
   }
   update(sessionId, {
     sessionUpdate: "agent_message_chunk",

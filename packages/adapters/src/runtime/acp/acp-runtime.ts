@@ -639,7 +639,8 @@ async function runAcpTurn(
     // Each prompt is a model step and so may each tool call be. Counting every call as one, even
     // one no step followed, errs low, so a session is never dropped early.
     const stepTokens = readTokens / (prompts + toolCalls);
-    if (ownsChatSession && stepTokens > SESSION_STEP_TOKENS_LIMIT) {
+    // A paused turn continues in this session, which holds the message it is answering.
+    if (ownsChatSession && !host.pausePending && stepTokens > SESSION_STEP_TOKENS_LIMIT) {
       forgetSession(key);
       droppedSession = true;
       getLogger().info("The agent CLI session grew large; the next turn starts a new one", {

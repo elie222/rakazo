@@ -422,6 +422,15 @@ describe("acpAgentRuntime", () => {
     expect(promptText()).toContain("[User]: Earlier question");
   });
 
+  it("keeps a large session while its turn waits for approval", async () => {
+    const runtime = acpAgentRuntime(fallback, descriptor(), { accessCheck: allowed });
+    const threadId = `thread-${randomUUID()}`;
+
+    await collect(runtime, request({ threadId, prompt: "Send a note bigcontext" }));
+
+    expect(requests("session/delete")).toHaveLength(0);
+  });
+
   it("starts over from the chat when the agent no longer has the session", async () => {
     const runtime = acpAgentRuntime(fallback, descriptor(), { accessCheck: allowed });
     const threadId = `thread-${randomUUID()}`;
