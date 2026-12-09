@@ -551,7 +551,6 @@ function toAgentTool(
               : toolCallBudgetRefusal(host.toolCallBudget.limit);
             return { content: [{ type: "text", text }], details: { skipped: true } };
           }
-          const budgetWarning = toolCallBudgetWarningFor(host.toolCallBudget);
           host.queue.push({
             type: "tool",
             name: tool.name,
@@ -744,6 +743,8 @@ function toAgentTool(
             const finished = keepToolResultWhole(tool.name, args)
               ? (result as AgentToolResult<unknown>)
               : boundAgentToolResult(result as AgentToolResult<unknown>);
+            // Counted when the call finishes, so parallel siblings have taken their slots.
+            const budgetWarning = toolCallBudgetWarningFor(host.toolCallBudget);
             // A turn-ending or pausing result is shown to the user as is.
             return budgetWarning && !host.pausePending && !isTerminatingReplyResult(finished)
               ? {
@@ -972,13 +973,18 @@ export function toolCallBudgetFor(runId: string, savedCount = 0): ToolCallBudget
     existing.inFlight = 0;
     existing.limit = maxToolCallsPerTurn();
     existing.count = Math.max(existing.count, savedCount);
+    // Response numbers restart with each run, so a resumed turn past its limit gets no new window.
+    if (existing.limit > 0 && existing.count > existing.limit)
+      existing.refused = TOOL_CALL_BUDGET_MAX_REFUSALS;
     return existing;
   }
+  const limit = maxToolCallsPerTurn();
   const budget: ToolCallBudget = {
     count: savedCount,
     exceeded: false,
-    limit: maxToolCallsPerTurn(),
+    limit,
     inFlight: 0,
+    ...(limit > 0 && savedCount > limit ? { refused: TOOL_CALL_BUDGET_MAX_REFUSALS } : {}),
   };
   if (budget.limit > 0) toolCallBudgetsByRun.set(runId, budget);
   return budget;

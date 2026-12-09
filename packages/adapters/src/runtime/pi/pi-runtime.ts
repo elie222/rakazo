@@ -936,7 +936,10 @@ export class PiAgentRuntime implements AgentRuntime {
             finishedCalls.delete(event.toolCallId);
             // Pi 1.6+ still emits start/end for trailing calls after abort so it can record
             // "Operation aborted"; skip activity and counting for calls that will not execute.
-            if (turnSignal?.aborted || host.toolCallBudget.exceeded) return;
+            const budget = host.toolCallBudget;
+            if (turnSignal?.aborted || budget.exceeded) return;
+            // A call past the limit is refused, not run.
+            if (budget.limit > 0 && budget.count >= budget.limit) return;
             toolCalls += 1;
             const step = describeToolActivity(event.toolName, event.args, (name) =>
               toolsByAgentName.get(name),
