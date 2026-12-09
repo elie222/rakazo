@@ -1245,6 +1245,54 @@ it("lets screen readers reach a heading's long-press menu through the heading", 
   expect(confirmDeleteSpace).toHaveBeenCalledWith(expect.objectContaining({ id: "space-work" }));
 });
 
+it("folds a Space from the chevron while its name still selects it", () => {
+  const chooseInboxSpace = vi.fn();
+  const toggleCollapsed = vi.fn();
+  const heading = (collapsed: boolean) =>
+    ({
+      type: "heading",
+      key: "space-work",
+      title: "Work",
+      collapsed,
+      count: 3,
+      space: {
+        id: "space-work",
+        name: "Work",
+        isDefault: false,
+        canDelete: true,
+        bots: [],
+        groups: [],
+        botSections: [],
+      },
+    }) as unknown as InboxItem;
+  render(
+    <List
+      items={[heading(false)]}
+      spaceId="space-home"
+      options={{ chooseInboxSpace, toggleCollapsed }}
+    />,
+  );
+  expect(rowLabels()).toEqual(["Work", "Collapse Work"]);
+  act(() => container.querySelector<HTMLElement>('button[aria-label="Work"]')!.click());
+  expect(chooseInboxSpace).toHaveBeenCalledExactlyOnceWith("space-work");
+  const fold = () => container.querySelector<HTMLElement>('button[aria-label$=" Work"]')!;
+  expect(fold().dataset.minHeight).toBe("44");
+  act(() => fold().click());
+  expect(toggleCollapsed).toHaveBeenCalledExactlyOnceWith("space:space-work");
+  expect(chooseInboxSpace).toHaveBeenCalledOnce();
+
+  render(
+    <List
+      items={[heading(true)]}
+      spaceId="space-home"
+      options={{ chooseInboxSpace, toggleCollapsed }}
+    />,
+  );
+  expect(fold().getAttribute("aria-label")).toBe("Expand Work");
+  expect(fold().getAttribute("aria-expanded")).toBe("false");
+  expect(fold().textContent).toBe("3");
+});
+
 it("reads a Space with guests as shared with guests", () => {
   const heading = (name: string, hasGuests: boolean) =>
     ({

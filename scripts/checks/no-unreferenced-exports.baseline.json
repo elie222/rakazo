@@ -97,7 +97,6 @@
   "apps/mobile/components/bots/bot-template-icon.tsx:BOT_TEMPLATES_SYMBOL",
   "apps/mobile/components/inbox/chat-menu-items.ios.tsx:ChatMenuProps",
   "apps/mobile/components/inbox/inbox-activity.tsx:ActivitySwipe",
-  "apps/mobile/components/inbox/inbox-rows.tsx:SectionChevron",
   "apps/mobile/components/inbox/inbox-styles.ts:COMPACT_INBOX_ROW",
   "apps/mobile/components/integrations/integration-detail.tsx:ConnectionTool",
   "apps/mobile/components/messages/message-action-menu.tsx:MessageMenuItem",

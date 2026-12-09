@@ -17,6 +17,7 @@ import {
   retryInboxSpaceFallback,
   selectInboxSpace,
   snoozedHeadingKey,
+  spaceHeadingKey,
   spaceInboxItems,
 } from "./inbox-spaces";
 import { offscreenUnreads } from "./offscreen-unreads";
@@ -155,8 +156,63 @@ describe("spaceInboxItems", () => {
   it("keeps an empty space visible and selectable by its own id", () => {
     const empty = space();
     expect(spaceInboxItems([empty])).toEqual([
-      { type: "heading", key: empty.id, title: empty.name, space: empty },
+      {
+        type: "heading",
+        key: empty.id,
+        title: empty.name,
+        space: empty,
+        collapsed: false,
+        count: 0,
+      },
     ]);
+  });
+
+  it("folds a Space's chats, sections and snoozed chats under its heading", () => {
+    const now = Date.parse("2026-11-07T12:00:00.000Z");
+    const work = space({
+      botSections: [
+        {
+          id: "ideas",
+          name: "Ideas",
+          position: 0,
+          createdAt: "2026-01-01T00:00:00.000Z",
+          updatedAt: "2026-01-01T00:00:00.000Z",
+        },
+      ],
+      bots: [
+        { ...bot, id: "filed", sectionId: "ideas" },
+        { ...bot, id: "loose" },
+        { ...bot, id: "asleep", snoozedUntil: "2026-11-08T09:00:00.000Z" },
+      ],
+    });
+    const home = space({ id: "space-home", name: "Home", isDefault: true, bots: [bot] });
+    const ids = (items: ReturnType<typeof spaceInboxItems>) =>
+      items.map((item) =>
+        item.type === "bot" ? item.bot.id : item.type === "heading" ? `#${item.title}` : "?",
+      );
+    expect(ids(spaceInboxItems([work, home], new Set(), undefined, now))).toEqual([
+      "#Work",
+      "#Ideas",
+      "filed",
+      "#Unassigned",
+      "loose",
+      "#Snoozed",
+      "#Home",
+      "bot-1",
+    ]);
+    const folded = spaceInboxItems(
+      [work, home],
+      new Set([spaceHeadingKey(work.id)]),
+      undefined,
+      now,
+    );
+    expect(spaceHeadingKey(work.id)).toBe("space:space-work");
+    expect(ids(folded)).toEqual(["#Work", "#Home", "bot-1"]);
+    // The folded heading counts every chat it hides, so the list doesn't read as empty.
+    expect(folded[0]).toMatchObject({ collapsed: true, count: 3 });
+    expect(inboxHasNoChats(spaceInboxItems([work], new Set([spaceHeadingKey(work.id)])))).toBe(
+      false,
+    );
   });
 
   it("keeps the only empty default space visible without offering deletion", () => {
@@ -194,7 +250,14 @@ describe("spaceInboxItems", () => {
     const headings = spaceInboxItems([work]).filter((item) => item.type === "heading");
     expect(headings.map((item) => item.title)).toEqual(["Work", "Pinned", "Research"]);
     expect(headings.filter((item) => item.space)).toEqual([
-      { type: "heading", key: work.id, title: work.name, space: work },
+      {
+        type: "heading",
+        key: work.id,
+        title: work.name,
+        space: work,
+        collapsed: false,
+        count: 2,
+      },
     ]);
   });
 
@@ -297,7 +360,7 @@ describe("spaceInboxItems", () => {
             : item.type,
       );
     expect(rows(new Set())).toEqual([
-      ["Work", undefined, undefined],
+      ["Work", false, 4],
       ["Pinned", false, 1],
       "pinned",
       ["Research", false, 2],
@@ -306,18 +369,18 @@ describe("spaceInboxItems", () => {
       ["Unassigned", false, 1],
       "loose",
     ]);
-    // The space heading switches spaces, so its own key never collapses it.
+    // A section key, or the bare Space id, never folds the whole Space.
     expect(
       rows(new Set([work.id, `${work.id}:section:section-1`, `${work.id}:unassigned`])),
     ).toEqual([
-      ["Work", undefined, undefined],
+      ["Work", false, 4],
       ["Pinned", false, 1],
       "pinned",
       ["Research", true, 2],
       ["Unassigned", true, 1],
     ]);
     expect(rows(new Set([`${work.id}:pinned`]))).toEqual([
-      ["Work", undefined, undefined],
+      ["Work", false, 4],
       ["Pinned", true, 1],
       ["Research", false, 2],
       "parent",

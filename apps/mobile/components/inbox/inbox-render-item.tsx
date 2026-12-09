@@ -12,7 +12,7 @@ import type { MobileBot, MobileBotSection, MobileGroup } from "../../lib/api/mob
 import type { ResolvedAppearance } from "../../lib/appearance/appearance";
 import { AvatarRow } from "../../lib/bots/avatar-life";
 import type { InboxItem, InboxSpace } from "../../lib/inbox/inbox-spaces";
-import { canDeleteInboxSpace, inboxItemKey } from "../../lib/inbox/inbox-spaces";
+import { canDeleteInboxSpace, inboxItemKey, spaceHeadingKey } from "../../lib/inbox/inbox-spaces";
 import type { useInboxChatActions } from "../../lib/inbox/use-inbox-chat-actions";
 import { native, useThemedStyles } from "../../lib/native/native";
 import { NativeActionButton } from "../native/native-action-button";
@@ -20,7 +20,14 @@ import type { NativeRowMenu } from "../native/native-row";
 import { NativeRow } from "../native/native-row";
 import { NativeSymbol } from "../native/native-symbol";
 import { DragSafePressable } from "../ui/drag-safe-pressable";
-import { ArchivedChatsRow, BotRow, GroupRow, PinnedTiles, SectionToggle } from "./inbox-rows";
+import {
+  ArchivedChatsRow,
+  BotRow,
+  GroupRow,
+  PinnedTiles,
+  SectionChevron,
+  SectionToggle,
+} from "./inbox-rows";
 import { createInboxStyles } from "./inbox-styles";
 
 // Swipe actions and the context menu are iOS list behaviour; other platforms keep the long-press
@@ -145,6 +152,9 @@ function SpaceHeading({
   selected,
   busy,
   onPress,
+  collapsed,
+  count,
+  onToggle,
   menu,
   appearance,
 }: {
@@ -153,7 +163,12 @@ function SpaceHeading({
   hasGuests: boolean;
   selected: boolean;
   busy: boolean;
+  /** Selects the Space. */
   onPress: () => void;
+  collapsed: boolean;
+  count: number;
+  /** Folds or unfolds the Space's chats, from the chevron at the row's end. */
+  onToggle: () => void;
   menu?: HeadingMenu;
   appearance: ResolvedAppearance;
 }) {
@@ -162,36 +177,45 @@ function SpaceHeading({
   return (
     <HeadingWithMenu space menu={menu} appearance={appearance}>
       {(press) => (
-        <DragSafePressable
-          accessibilityRole="button"
-          // The globe is drawn only; its meaning is read with the Space's name.
-          accessibilityLabel={hasGuests ? `${title}, ${t`Shared with guests`}` : title}
-          accessibilityState={{ selected, disabled: busy }}
-          disabled={busy}
-          onPress={onPress}
-          {...press}
-          style={({ pressed }) => [styles.spaceSelect, pressed && styles.rowPressed]}
-        >
-          <View style={styles.spaceTitleRow}>
-            {hasGuests ? (
-              <NativeSymbol
-                ios="globe"
-                android="globe-outline"
-                size={13}
-                color={native.secondaryLabel}
-              />
-            ) : null}
-            <Text style={styles.spaceTitle} numberOfLines={1}>
-              {title}
-            </Text>
-            <NativeSymbol
-              ios="chevron.down"
-              android="chevron-down"
-              size={11}
-              color={native.tertiaryLabel}
-            />
-          </View>
-        </DragSafePressable>
+        <>
+          <DragSafePressable
+            accessibilityRole="button"
+            // The globe is drawn only; its meaning is read with the Space's name.
+            accessibilityLabel={hasGuests ? `${title}, ${t`Shared with guests`}` : title}
+            accessibilityState={{ selected, disabled: busy }}
+            disabled={busy}
+            onPress={onPress}
+            {...press}
+            style={({ pressed }) => [styles.spaceSelect, pressed && styles.rowPressed]}
+          >
+            <View style={styles.spaceTitleRow}>
+              {hasGuests ? (
+                <NativeSymbol
+                  ios="globe"
+                  android="globe-outline"
+                  size={13}
+                  color={native.secondaryLabel}
+                />
+              ) : null}
+              <Text style={styles.spaceTitle} numberOfLines={1}>
+                {title}
+              </Text>
+            </View>
+          </DragSafePressable>
+          <DragSafePressable
+            accessibilityRole="button"
+            accessibilityLabel={
+              collapsed ? t`Expand ${ph({ name: title })}` : t`Collapse ${ph({ name: title })}`
+            }
+            accessibilityState={{ expanded: !collapsed }}
+            accessibilityValue={collapsed ? { text: String(count) } : undefined}
+            onPress={onToggle}
+            style={({ pressed }) => [styles.spaceFold, pressed && styles.rowPressed]}
+          >
+            {collapsed ? <Text style={styles.sectionCount}>{count}</Text> : null}
+            <SectionChevron collapsed={collapsed} />
+          </DragSafePressable>
+        </>
       )}
     </HeadingWithMenu>
   );
@@ -336,6 +360,11 @@ export function useInboxRenderItem({
             busy={spaceBusy}
             onPress={() => {
               if (item.space) void chooseInboxSpace(item.space.id);
+            }}
+            collapsed={item.collapsed === true}
+            count={item.count ?? 0}
+            onToggle={() => {
+              if (item.space) toggleCollapsed(spaceHeadingKey(item.space.id));
             }}
             menu={
               sharing
