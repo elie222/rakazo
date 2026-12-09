@@ -255,7 +255,7 @@ it("keeps a pause in control when its batch also ends the turn", async () => {
   expect(events.at(-1)).toEqual({ type: "done" });
 });
 
-it("keeps the tool-call budget reply ahead of a terminating result", async () => {
+it("ends on a terminating result when the call past the budget is only refused", async () => {
   process.env.MAX_TOOL_CALLS_PER_TURN = "2";
   const { executeTool, names } = refusingExecutor();
   providerState.stream
@@ -273,16 +273,12 @@ it("keeps the tool-call budget reply ahead of a terminating result", async () =>
     .mockImplementation(() => reply(primary, "Trying again anyway."));
   const events = await run(request(executeTool));
 
-  // The third call never executes: the budget skips it.
+  // The third call never executes: past the budget it is refused, which does not stop the turn,
+  // so the terminating result ends it with its own reply.
   expect(names).toEqual(["update_bot", "update_bot"]);
   expect(providerState.stream).toHaveBeenCalledTimes(2);
-  expect(texts(events)).toEqual([
-    "I stopped after reaching the limit of 2 tool calls in this turn. Send another message to continue.",
-  ]);
-  expect(events.at(-1)).toEqual({
-    type: "done",
-    text: "I stopped after reaching the limit of 2 tool calls in this turn. Send another message to continue.",
-  });
+  expect(texts(events)).toEqual([REFUSAL]);
+  expect(events.at(-1)).toEqual({ type: "done", text: REFUSAL });
 });
 
 it("keeps a follow-up queued during the mixed batch unclaimed", async () => {
