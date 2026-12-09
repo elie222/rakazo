@@ -201,6 +201,7 @@ export function modelsForRequest(
       acceptsImages: request.model.acceptsImages,
       maxTokens: request.model.maxTokens,
       contextWindow: request.model.contextWindow,
+      cost: request.model.cost,
     });
   }
   return scopedRuntimeModels() ?? catalogModels();
