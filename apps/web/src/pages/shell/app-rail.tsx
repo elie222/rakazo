@@ -103,7 +103,7 @@ function AppRail({
     <nav
       data-testid="app-rail"
       aria-label={t`Sections`}
-      className={`app-drag hidden w-18 shrink-0 flex-col items-center gap-1 overflow-y-auto border-e border-sidebar-border bg-sidebar px-2.5 pb-3 md:flex ${hasWindowChrome ? "pt-5" : "pt-0.5"}`}
+      className={`app-drag hidden w-18 shrink-0 flex-col items-center gap-1 overflow-y-auto border-e border-sidebar-border bg-sidebar pb-3 md:flex ${hasWindowChrome ? "pt-5" : "pt-0.5"}`}
     >
       {hasWindowChrome ? <WindowChrome className="mb-2" /> : null}
       {organizations.map((organization) => (
@@ -115,7 +115,7 @@ function AppRail({
         />
       ))}
       {organizations.length > 0 && hasApps ? (
-        <div className="my-1 w-full border-t border-sidebar-border" />
+        <div className="my-1 w-12 border-t border-sidebar-border" />
       ) : null}
       {hasApps ? (
         <>
