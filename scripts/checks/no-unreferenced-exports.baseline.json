@@ -62,7 +62,6 @@
   "apps/api/src/telemetry/monitoring.ts:MONITORING_TUNNEL_PATH",
   "apps/api/src/telemetry/monitoring.ts:MonitoringConfigResponse",
   "apps/api/src/threads/thread-target.ts:RUNS_NEEDING_CONTINUE",
-  "apps/api/src/webhooks/webhook-inbound.ts:InboundTarget",
   "apps/api/src/webhooks/webhook-signature.ts:WEBHOOK_SIGNATURE_TOLERANCE_SECONDS",
   "apps/cli/src/client.ts:assertSecureUrl",
   "apps/cli/src/sse.ts:ServerSentEvent",

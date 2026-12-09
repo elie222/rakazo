@@ -1,5 +1,9 @@
 import { SecretStoreUnavailableError } from "@rakazo/adapter-kit";
-import { storedRoutinesStartedBy } from "@rakazo/adapters";
+import {
+  deliverInboundEvent,
+  inboundRoutineOwnerWhere,
+  storedRoutinesStartedBy,
+} from "@rakazo/adapters";
 import { INBOUND_ROUTINE_MAX } from "@rakazo/core";
 import { hasValidBearerToken } from "@rakazo/core/node/secrets-guard";
 import { spacePaused } from "@rakazo/db";
@@ -9,8 +13,6 @@ import { formatWebhookPrompt } from "../messaging/inbound-delivery.prompt.js";
 import { mountGithubWebhookRoute } from "./github-webhook.js";
 import type { WebhookDeps, WebhookSecretCache } from "./webhook-inbound.js";
 import {
-  deliverWebhookEvent,
-  inboundRoutineOwnerWhere,
   loadWebhookTarget,
   parseWebhookPayload,
   WEBHOOK_MAX_BODY_BYTES,
@@ -32,7 +34,6 @@ export {
   WEBHOOK_MAX_BODY_BYTES,
   WEBHOOK_SECRET_KIND,
   type WebhookDeps,
-  type WebhookEvents,
   type WebhookTarget,
 } from "./webhook-inbound.js";
 
@@ -137,7 +138,7 @@ export function mountWebhookHttpRoutes(app: Hono, deps: WebhookDeps) {
 
     return webhookDeliveryResponse(
       c,
-      deliverWebhookEvent(deps, target, {
+      deliverInboundEvent(deps, target, {
         prompt: eventPrompt,
         routines: webhookRoutines,
         source: "webhook",
