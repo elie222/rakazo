@@ -52,7 +52,11 @@ import { COMPUTER_MODE_TOOLS } from "./pi-runtime-computer-mode.js";
 import { parametersFor, prepareFleetArguments } from "./pi-runtime-tool-parameters.js";
 import { boundAgentToolResult, serializeToolResult } from "./pi-runtime-tool-result.js";
 import { useToolAgentTool } from "./pi-runtime-use-tool.js";
-import { toolCallBudgetRefusal, toolCallBudgetWarning } from "./tool-call-budget.prompt.js";
+import {
+  TOOL_CALL_BUDGET_SKIPPED,
+  toolCallBudgetRefusal,
+  toolCallBudgetWarning,
+} from "./tool-call-budget.prompt.js";
 
 export interface ToolCallBudget {
   count: number;
@@ -547,7 +551,7 @@ function toAgentTool(
             };
           if (!beginToolCall(host)) {
             const text = host.toolCallBudget.exceeded
-              ? "Skipped: tool-call limit reached."
+              ? TOOL_CALL_BUDGET_SKIPPED
               : toolCallBudgetRefusal(host.toolCallBudget.limit);
             return { content: [{ type: "text", text }], details: { skipped: true } };
           }

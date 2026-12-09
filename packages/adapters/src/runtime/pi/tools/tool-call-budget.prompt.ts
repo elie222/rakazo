@@ -7,3 +7,6 @@ export function toolCallBudgetWarning(remaining: number, limit: number): string 
 export function toolCallBudgetRefusal(limit: number): string {
   return `Not run: this turn used its ${limit} tool calls. Call no more tools. Reply now with what you found, what is still missing and the next step.`;
 }
+
+/** Returned in place of a call once the turn has stopped for going past its budget. */
+export const TOOL_CALL_BUDGET_SKIPPED = "Skipped: tool-call limit reached.";
