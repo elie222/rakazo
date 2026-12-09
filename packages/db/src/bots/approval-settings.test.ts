@@ -7,6 +7,7 @@ import {
   removeApprovalRule,
   saveApprovalRule,
   saveAutoReviewPreference,
+  saveStandingApproval,
 } from "./approval-settings.js";
 
 const scope = { userId: "user", spaceId: "space" };
@@ -75,6 +76,19 @@ describe("approval rules", () => {
     expect(client.userActionApprovalRule.deleteMany).toHaveBeenCalledWith({
       where: { id: { in: ["upper", "ask"] } },
     });
+  });
+
+  it("keep a rule that asks about every site when a card allows fetching every site", async () => {
+    const everySite = { matchKind: "site", matchValue: "*" };
+    for (const [effect, saved] of [
+      ["require_approval", false],
+      ["always_allow", true],
+    ] as const) {
+      const client = confirmationsClient();
+      client.userActionApprovalRule.findMany.mockResolvedValue([{ effect, ...everySite }]);
+      await saveStandingApproval(client.prisma, scope, everySite);
+      expect(client.userActionApprovalRule.upsert).toHaveBeenCalledTimes(saved ? 1 : 0);
+    }
   });
 
   it("lock, compare and save by the match value as its row stores it", async () => {

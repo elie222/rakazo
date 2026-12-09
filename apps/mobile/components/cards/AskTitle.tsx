@@ -2,11 +2,11 @@ import { MenuView } from "@expo/ui/community/menu";
 import { useLingui } from "@lingui/react/macro";
 import type { MessageBlock } from "@rakazo/contracts";
 import { ALLOW_ANY_SITE_ANSWER } from "@rakazo/contracts";
-import { isApprovalAskBlock } from "@rakazo/core";
+import { approvalMenuAnswers, isApprovalAskBlock } from "@rakazo/core";
 import { allowEverySiteLabel } from "@rakazo/i18n/approval-action";
 import { routineApprovalActionLabel } from "@rakazo/i18n/routine-approval";
+import { bestEffort } from "@rakazo/logging/best-effort";
 import { typeScale } from "@rakazo/ui-tokens";
-import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "expo-router";
 import type { TextProps } from "react-native";
 import { Alert, Text, View } from "react-native";
@@ -19,6 +19,19 @@ import { queryClient, rpcQuery } from "../../lib/query/query";
 import { NativeSymbol } from "../native/native-symbol";
 
 const APPROVAL_SETTINGS = "approval-settings";
+
+/** The card's answers save to the Space's own approvals when it keeps its own. */
+async function openApprovalSettings(router: ReturnType<typeof useRouter>) {
+  const spaceId = selectedSpaceId();
+  const overrides = await bestEffort(
+    "read the Space's own settings",
+    queryClient.fetchQuery(rpcQuery("spaceSettings/overrides")),
+  );
+  router.push({
+    pathname: "/approvals",
+    params: spaceId && overrides?.includes("confirmations") ? { spaceId } : {},
+  });
+}
 
 /**
  * An ask card's title. A pending approval has a menu beside it with a routine's Always allow,
@@ -69,19 +82,16 @@ function ApprovalMenu({
 }) {
   const { t } = useLingui();
   const router = useRouter();
-  // The card's answers save to the Space's own approvals when it keeps its own.
-  const spaceId = selectedSpaceId();
-  const overrides = useQuery(rpcQuery("spaceSettings/overrides"), queryClient);
   const appearance = useResolvedAppearance();
   const tokens = mobileTokens();
-  const always = block.actions?.some((action) => action.id === "always");
   const items = [
-    ...(block.routineUpdate && always
-      ? [{ id: "always", title: routineApprovalActionLabel("always") ?? "" }]
-      : []),
-    ...(block.anySite && always
-      ? [{ id: ALLOW_ANY_SITE_ANSWER, title: allowEverySiteLabel() }]
-      : []),
+    ...approvalMenuAnswers(block).map((id) => ({
+      id,
+      title:
+        id === ALLOW_ANY_SITE_ANSWER
+          ? allowEverySiteLabel()
+          : (routineApprovalActionLabel(id) ?? ""),
+    })),
     { id: APPROVAL_SETTINGS, title: t`Approval settings…` },
   ];
   return (
@@ -90,10 +100,7 @@ function ApprovalMenu({
       colorScheme={appearance}
       onPressAction={({ nativeEvent }) =>
         nativeEvent.event === APPROVAL_SETTINGS
-          ? router.push({
-              pathname: "/approvals",
-              params: spaceId && overrides.data?.includes("confirmations") ? { spaceId } : {},
-            })
+          ? void openApprovalSettings(router)
           : onAnswer(nativeEvent.event).catch((error: unknown) =>
               Alert.alert(t`Could not submit answer`, errorText(error, t`Please try again.`)),
             )

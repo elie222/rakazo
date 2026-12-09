@@ -916,6 +916,22 @@ export function applyJudgeDecision(input: {
  */
 export const CARD_TITLE_ESCAPED_CHARACTERS = "[\\\\`*_[\\]<>~|]";
 
+/**
+ * The answers an approval card offers in the menu beside its title rather than as buttons: a
+ * routine's Always allow, and every site on a fetch.
+ */
+export function approvalMenuAnswers(block: {
+  routineUpdate?: unknown;
+  anySite?: boolean;
+  actions?: Array<{ id: string }>;
+}): string[] {
+  if (!block.actions?.some((action) => action.id === "always")) return [];
+  return [
+    ...(block.routineUpdate ? ["always"] : []),
+    ...(block.anySite ? [ALLOW_ANY_SITE_ANSWER] : []),
+  ];
+}
+
 export function isApprovalAskBlock(block: {
   kind: string;
   approvalEffectId?: string;

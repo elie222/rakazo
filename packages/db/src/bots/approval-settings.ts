@@ -1,5 +1,5 @@
 import type { EffectiveApprovalTarget, SettingsScope } from "@rakazo/contracts";
-import { APPROVAL_RULES_CHANGED, ScopedBatchAction } from "@rakazo/contracts";
+import { ANY_SITE_RULE_VALUE, APPROVAL_RULES_CHANGED, ScopedBatchAction } from "@rakazo/contracts";
 import { approvalRuleTargetKey, ClientError, toolAllowsStandingApproval } from "@rakazo/core";
 import * as z from "zod";
 import type { PrismaClient } from "../database/client.js";
@@ -189,6 +189,30 @@ export async function saveApprovalRule(
     create: row,
     update: {},
   });
+}
+
+/**
+ * Saves the Always allow an approval card's answer grants. Allowing every site covers only
+ * fetches, so it leaves a rule that blocks or asks about every site in place.
+ */
+export async function saveStandingApproval(
+  tx: ConfirmationsTx,
+  scope: Scope,
+  target: Pick<ApprovalRuleInput, "matchKind" | "matchValue">,
+) {
+  if (target.matchKind === "site" && target.matchValue === ANY_SITE_RULE_VALUE) {
+    const rules = await listApprovalRules(tx, scope);
+    if (
+      rules.some(
+        (rule) =>
+          rule.matchKind === "site" &&
+          rule.matchValue === ANY_SITE_RULE_VALUE &&
+          rule.effect !== "always_allow",
+      )
+    )
+      return;
+  }
+  await saveApprovalRule(tx, scope, { effect: "always_allow", ...target });
 }
 
 export async function removeApprovalRule(

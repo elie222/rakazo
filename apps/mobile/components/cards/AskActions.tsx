@@ -1,6 +1,11 @@
 import { useLingui } from "@lingui/react/macro";
 import { BOT_INSTRUCTIONS_MAX_LENGTH } from "@rakazo/contracts";
-import { askOptionLetter, inlineCustomAskAnswer, resolveAskChoice } from "@rakazo/core";
+import {
+  approvalMenuAnswers,
+  askOptionLetter,
+  inlineCustomAskAnswer,
+  resolveAskChoice,
+} from "@rakazo/core";
 import { routineApprovalActionLabel } from "@rakazo/i18n/routine-approval";
 import { typeScale } from "@rakazo/ui-tokens";
 import { useState } from "react";
@@ -85,11 +90,11 @@ export function AskActions({
     ? inlineCustomAskAnswer(selectedAnswer, actions, answerIsSeparate)
     : undefined;
   const customLetter = askOptionLetter(actions.length);
-  // A routine's Always allow sits in the menu beside the card's title (AskTitle).
   // An approval's answers stack at one width; a phone has no room for three in a row.
   const stacked = approval && !routineUpdate && instructions === undefined;
   const row = approval && !stacked;
-  const always = routineUpdate ? actions.filter((action) => action.id === "always") : [];
+  // These sit in the menu beside the card's title (AskTitle).
+  const menuAnswers = approvalMenuAnswers({ routineUpdate, actions });
   const displayActions =
     instructions !== undefined
       ? actions.flatMap((action) =>
@@ -99,7 +104,7 @@ export function AskActions({
         )
       : actions;
 
-  const inlineActions = displayActions.filter((action) => !always.includes(action));
+  const inlineActions = displayActions.filter((action) => !menuAnswers.includes(action.id));
 
   async function submit(answer: string) {
     if (disabled || submitting) return;

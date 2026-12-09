@@ -34,7 +34,7 @@ import { approvalEffectKey } from "@rakazo/core/node/approval-effect-key";
 import { recordSecurityEvent } from "../account/security-events.js";
 import {
   currentBatchStandingApproval,
-  saveApprovalRule,
+  saveStandingApproval,
   storedBatchActions,
 } from "../bots/approval-settings.js";
 import { expireComputerExecutionLeases } from "../computers/computers.js";
@@ -514,10 +514,10 @@ async function commitAnswerRunInput(
                 matchKind: "connection_tool",
                 matchValue: connectionToolRuleValue(tool),
               };
-        await saveApprovalRule(
+        await saveStandingApproval(
           tx,
           { userId: input.answeredByUserId, spaceId: input.spaceId },
-          { effect: "always_allow", ...target },
+          target,
         );
       }
     }

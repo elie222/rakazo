@@ -8,6 +8,7 @@ import {
   BOT_INSTRUCTIONS_MAX_LENGTH,
 } from "@rakazo/contracts";
 import {
+  approvalMenuAnswers,
   askOptionLetter,
   inlineCustomAskAnswer,
   isApprovalAskBlock,
@@ -240,17 +241,13 @@ function PromptAskCard({
   }
 
   const { instructionUpdate, settingsUpdate, routineUpdate } = block;
-  // A routine keeps Always allow in the menu; other approvals show it as a button. The menu also
-  // offers every site on a fetch, and the approval settings.
-  const always = routineUpdate
-    ? (displayActions?.filter((action) => action.id === "always") ?? [])
-    : [];
-  const standing =
-    block.anySite && displayActions?.some((action) => action.id === "always")
-      ? [...always, { id: ALLOW_ANY_SITE_ANSWER, label: "Allow every site" }]
-      : always;
+  const menuAnswers = approvalMenuAnswers(block);
+  const standing = menuAnswers.map((id) => ({
+    id,
+    label: displayActions?.find((action) => action.id === id)?.label ?? "",
+  }));
   const openApprovalSettings = approvalActions ? onOpenApprovalSettings : undefined;
-  const inlineActions = displayActions?.filter((action) => !always.includes(action));
+  const inlineActions = displayActions?.filter((action) => !menuAnswers.includes(action.id));
   const showMenu =
     canAnswer &&
     !answered &&
@@ -360,7 +357,7 @@ function PromptAskCard({
               {standing.map((action) => (
                 <DropdownMenuItem key={action.id} onClick={() => void submitAnswer(action.id)}>
                   {(routineUpdate && routineApprovalActionLabel(action.id)) ||
-                    approvalActionLabel(action.id, action.label, action.outcome, block.site)}
+                    approvalActionLabel(action.id, action.label, undefined, block.site)}
                 </DropdownMenuItem>
               ))}
               {openApprovalSettings ? (
