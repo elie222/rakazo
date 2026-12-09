@@ -67,6 +67,8 @@ vi.mock("@earendil-works/pi-ai/providers/all", () => ({
   builtinModels: () => ({
     getModel: (_provider: string, modelId: string) => {
       if (modelId === "reasoning-model") return { provider: "test", id: modelId, reasoning: true };
+      if (modelId === "openrouter-reasoning-model")
+        return { provider: "openrouter", id: modelId, reasoning: true };
       if (modelId === "plain-model") return { provider: "test", id: modelId, reasoning: false };
       if (modelId === "grok-4.6") {
         return {
@@ -197,6 +199,28 @@ describe("Pi agent thinking level", () => {
     fakeAgentState.delegated.length = 0;
     fakeAgentState.failPrompt = false;
     vi.unstubAllEnvs();
+  });
+
+  it("keeps an explicit Off on providers that accept it", async () => {
+    const levels = await runWithModel(
+      "reasoning-model",
+      "test",
+      new AbortController().signal,
+      "off",
+    );
+    expect(levels).toEqual(["off"]);
+  });
+
+  it("degrades an explicit Off on OpenRouter, whose mandatory-reasoning endpoints 400 on it", async () => {
+    // Regression for the picker's Off choice reaching effort "none" on OpenRouter (#114).
+    const levels = await runWithModel(
+      "openrouter-reasoning-model",
+      "openrouter",
+      new AbortController().signal,
+      "off",
+    );
+    expect(levels).toEqual(["medium"]);
+    expect(levels.every((level) => level !== "off")).toBe(true);
   });
 
   it("uses medium reasoning for a reasoning model", async () => {

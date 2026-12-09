@@ -62,6 +62,10 @@ export function thinkingLevelFor(
   preferred?: ModelThinkingLevel | null,
 ): ModelThinkingLevel {
   if (!model.reasoning) return "off";
+  // An explicit Off stays Off except on OpenRouter: endpoints that mandate reasoning answer
+  // effort "none" with a 400 (#114), so Off degrades to the model's usual level there.
+  if (preferred === "off" && model.provider === "openrouter")
+    return clampThinkingLevel(model, DEFAULT_THINKING_LEVEL);
   if (preferred) return clampThinkingLevel(model, preferred);
   return clampThinkingLevel(model, DEFAULT_THINKING_LEVEL);
 }

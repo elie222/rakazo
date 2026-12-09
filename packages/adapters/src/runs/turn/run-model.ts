@@ -586,7 +586,9 @@ export function resolvedModelRunFields(
     allowPrivateEndpoint: resolved.allowPrivateEndpoint,
     cacheCapabilities: resolved.cacheCapabilities,
     contextWindow: resolved.contextWindow,
-    reasoning: resolved.reasoning,
+    // An explicit per-bot/routine level turns reasoning on for a capable model whose
+    // connection settings disable it; an explicit Off and no choice follow the connection.
+    reasoning: thinkingLevel != null && thinkingLevel !== "off" ? true : resolved.reasoning,
     maxTokens: resolved.maxTokens,
     acceptsImages: resolved.acceptsImages,
     maxImagesPerPrompt: resolved.maxImagesPerPrompt,

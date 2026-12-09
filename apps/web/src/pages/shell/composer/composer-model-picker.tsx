@@ -111,17 +111,19 @@ export function ComposerModelPicker({
       : bot.thinkingLevel;
   // The level in use: the saved one, or the model's default while none is saved.
   const level = thinking ?? defaultThinkingLevel;
-  const shownThinking = thinkingLevels.length ? thinkingLevelLabel(level) : undefined;
+  // Off belongs to the per-bot and per-routine settings; the composer keeps its own level cycle.
+  const levels = thinkingLevels.filter((option) => option !== "off");
+  const shownThinking = levels.length ? thinkingLevelLabel(level) : undefined;
   const busy = disabled || saveModel.pending || saveThinking.pending;
   // A pick made mid-save would be dropped, so the key opens the list only when a click could.
   saving.current = busy;
   // Steps from the level in use (the default's when none is saved) to the next, wrapping. Landing
   // on the default's level saves Default, so the bot keeps following later default changes.
   thinkingStep.current =
-    thinkingLevels.length && !busy
+    levels.length && !busy
       ? () => {
-          const current = thinkingLevels.findIndex((option) => option === level);
-          const next = thinkingLevels[(current + 1) % thinkingLevels.length];
+          const current = levels.indexOf(level);
+          const next = levels[(current + 1) % levels.length];
           if (next === undefined) return false;
           const value = savedThinkingLevel(next);
           // A model with one level has nowhere to step.
@@ -150,7 +152,7 @@ export function ComposerModelPicker({
         <>
           {t`Model`}
           <Kbd>{chordLabel({ apple }, modelKeys)}</Kbd>
-          {thinkingLevels.length > 1 ? (
+          {levels.length > 1 ? (
             <>
               <span className="ms-1">{t`Thinking`}</span>
               <Kbd>{chordLabel({ apple }, thinkingKeys)}</Kbd>
@@ -174,12 +176,12 @@ export function ComposerModelPicker({
         }).thinkingLevels.length > 0
       }
       aside={
-        thinkingLevels.length
+        levels.length
           ? (close) => (
               <Command className="h-auto rounded-none bg-popover">
                 <CommandList className="max-h-none">
                   <CommandGroup heading={t`Thinking`}>
-                    {thinkingLevels.map((option) => (
+                    {levels.map((option) => (
                       <CommandItem
                         key={option}
                         value={option}

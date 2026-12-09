@@ -10,7 +10,10 @@ import {
   parseModelOptionKey,
   resolveSelectableModelId,
 } from "../models/model-providers.js";
-import { modelDefaultThinkingLevel, modelThinkingLevels } from "../models/model-settings-form.js";
+import {
+  modelPickerThinkingLevels,
+  pickerDefaultThinkingLevel,
+} from "../models/model-settings-form.js";
 
 /** The picker key of a bot's own model, with the connection it was pinned to; "" when it has none. */
 export function botModelKey(bot: {
@@ -123,13 +126,10 @@ export function botModelState({
   const credential = pinned
     ? credentials.find((entry) => entry.id === pinned)
     : credentialForModel(credentials, provider, modelId);
-  const onLevels = modelThinkingLevels(credential, entry, modelId).filter(
-    (level) => level !== "off",
-  );
-  const defaultThinkingLevel = modelDefaultThinkingLevel(credential, modelId, onLevels);
-  // Off is listed only when it is the model's default, so the level in use can always be picked.
-  const thinkingLevels: ThinkingLevel[] =
-    onLevels.length && defaultThinkingLevel === "off" ? ["off", ...onLevels] : onLevels;
+  // The default label matches what an unset run executes at, even when settings turn thinking off.
+  const defaultThinkingLevel = pickerDefaultThinkingLevel(credential, entry, modelId);
+  // Off is always listed with the levels, even when the model's own settings turn thinking off.
+  const thinkingLevels: ThinkingLevel[] = modelPickerThinkingLevels(credential, entry, modelId);
 
   const selectedRow = connected.find((choice) => choice.key === selectedRowKey);
   const pinnedRowKey =

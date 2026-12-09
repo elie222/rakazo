@@ -242,6 +242,26 @@ export function modelThinkingLevels(
 }
 
 /**
+ * The efforts a per-bot or per-routine picker offers, "off" first. A model whose own settings
+ * turn thinking off still offers the catalog's levels, so the picker stays visible and a bot
+ * can be pointed at a level above or at Off. Empty when the model cannot think at all.
+ */
+export function modelPickerThinkingLevels(
+  credential: (SettingsCredential & Pick<ModelCredential, "apiProtocol">) | undefined,
+  entry: Pick<ModelCatalogEntry, "thinkingLevels" | "defaultCapabilities"> | undefined,
+  modelId: string | null | undefined,
+): ThinkingLevel[] {
+  const on = modelThinkingLevels(credential, entry, modelId).filter((level) => level !== "off");
+  const catalog = (
+    entry?.defaultCapabilities?.thinkingLevels ??
+    entry?.thinkingLevels ??
+    []
+  ).filter((level) => level !== "off");
+  const levels = on.length ? on : catalog;
+  return levels.length ? ["off", ...levels] : [];
+}
+
+/**
  * The levels a model's settings may pick for it to think at, "off" first: the ones a listed model
  * borrows from the catalog, else the ones its live entry offers, else its endpoint's.
  */
@@ -254,6 +274,28 @@ export function modelSettingsThinkingLevels(
       ? entry.defaultCapabilities.thinkingLevels
       : entry?.thinkingLevels) ?? compatibleThinkingLevels(credential.apiProtocol);
   return ["off", ...levels.filter((level) => level !== "off")];
+}
+
+/**
+ * The level an unset per-bot or per-routine choice actually runs at, for the picker's "Default"
+ * label: off when the model's own settings turn thinking off (the run follows the connection),
+ * else the model's usual default clamped to the picker's levels, so the label is always a
+ * selectable option.
+ */
+export function pickerDefaultThinkingLevel(
+  credential:
+    | (SettingsCredential & Pick<ModelCredential, "apiProtocol" | "modelId" | "thinkingLevel">)
+    | undefined,
+  entry: Pick<ModelCatalogEntry, "thinkingLevels" | "defaultCapabilities"> | undefined,
+  modelId: string | null | undefined,
+): ThinkingLevel {
+  const on = modelThinkingLevels(credential, entry, modelId);
+  if (on.length > 0 && on.every((level) => level === "off")) return "off";
+  return modelDefaultThinkingLevel(
+    credential,
+    modelId,
+    modelPickerThinkingLevels(credential, entry, modelId),
+  );
 }
 
 /**
