@@ -70,6 +70,12 @@ export const MCP_SOURCE_PRESETS: SourcePreset[] = [
     signIn: true,
     signInOrigins: ["https://app.rakazo.com"],
   },
+  {
+    id: "keysquid",
+    name: "Keysquid",
+    url: "https://keysquid.com/mcp",
+    signIn: true,
+  },
   // A self-hosted Executor serves the same endpoint at its own origin, so the URL stays editable.
   {
     id: "executor",
