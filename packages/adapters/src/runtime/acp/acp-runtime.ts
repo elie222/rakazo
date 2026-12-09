@@ -837,12 +837,12 @@ function flattenValues(options: unknown): string[] {
   );
 }
 
-/** The context a prompt's model steps read, fresh and from cache, where the CLI reports it. */
+/** The context a prompt's model steps read: fresh, written to cache and read from it. */
 function tokensRead(raw: unknown): number {
   if (!raw || typeof raw !== "object") return 0;
   const usage = raw as Record<string, unknown>;
   const count = (name: string) => (typeof usage[name] === "number" ? (usage[name] as number) : 0);
-  return count("inputTokens") + count("cachedReadTokens");
+  return count("inputTokens") + count("cachedWriteTokens") + count("cachedReadTokens");
 }
 
 /** Usage is reported only when the CLI gives it; the plan pays, so its cost is unknown. */
