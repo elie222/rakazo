@@ -300,7 +300,6 @@ export async function pinPage(
         select: summarySelect,
       });
       const needsPageUpdate = (current.pinnedAt !== null) !== pinned;
-      // compat-shim(after v0.22.0): dual-write Page.pinnedAt alongside SidebarPin.
       const savedPage = needsPageUpdate
         ? await tx.page.update({
             where: { id: pageId },
