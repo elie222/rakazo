@@ -328,8 +328,11 @@ describe("acpAgentRuntime", () => {
       [{ kind: "send_note", request: executeTool.mock.calls[0]?.[1] }],
       (args) => JSON.stringify(args),
     )!;
-    const resumed = await collect(runtime, request({ ...routine, prompt: continuation }));
+    // The bot answered in the chat while the routine waited.
+    const history = [{ id: "m9", role: "assistant" as const, content: "Chat answer meanwhile" }];
+    const resumed = await collect(runtime, request({ ...routine, history, prompt: continuation }));
 
+    expect(promptText()).toContain("[You]: Chat answer meanwhile");
     const sessionOf = (event: Recorded | undefined) =>
       (event?.params as { sessionId?: string } | undefined)?.sessionId;
     const routineSession = sessionOf(requests("session/prompt")[1]);
@@ -337,6 +340,22 @@ describe("acpAgentRuntime", () => {
     expect(requests("session/new")).toHaveLength(2);
     expect(requests("session/resume").map(sessionOf)).toEqual([routineSession]);
     expect(requests("session/delete").map(sessionOf)).toEqual([routineSession]);
+  });
+
+  it("removes a stopped routine's own session", async () => {
+    const runtime = acpAgentRuntime(fallback, descriptor(), { accessCheck: allowed });
+    const runId = randomUUID();
+    const executeTool = vi.fn(async () => ({ ok: true }));
+
+    const stopped = collect(
+      runtime,
+      request({ runId, prompt: "note", executeTool, recentRoutineHistory: true }),
+    );
+    await vi.waitFor(() => expect(executeTool).toHaveBeenCalled());
+    await runtime.abort(runId);
+    await stopped;
+
+    expect(requests("session/delete")).toHaveLength(1);
   });
 
   it("keeps the newest message when it alone is longer than a new session's history", async () => {

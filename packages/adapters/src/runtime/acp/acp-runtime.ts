@@ -186,8 +186,10 @@ async function runAcpTurn(
     (request.usageOperationKind !== "answer" && request.usageOperationKind !== "subagent");
   const chatKey = sessionKey(descriptor.id, request.botId, request.threadId);
   // A routine beside the chat reads only its recent messages, so it neither needs nor grows the
-  // chat's session. It keeps one of its own for its run, which a pause for approval resumes.
+  // chat's session. It keeps one of its own for its run only while it waits for approval.
   const besideChat = request.recentRoutineHistory === true;
+  let routineSession: AgentSession | undefined;
+  let waitsForApproval = () => false;
   const key = besideChat
     ? sessionKey(descriptor.id, request.botId, `${request.threadId}:${request.runId}`)
     : chatKey;
@@ -237,6 +239,7 @@ async function runAcpTurn(
   const seesImages = agentCliModelSeesImages(descriptor, request.model.id);
   try {
     const host = toolHost(request, context, signal, push, cancelTurn, toolBudget);
+    waitsForApproval = () => host.pausePending;
     const agentTools = toAgentTools(
       request.tools.filter(
         (tool) => !(seesImages ? MODE_SWITCH_TOOLS : SCREEN_TOOLS).has(tool.name),
@@ -516,7 +519,14 @@ async function runAcpTurn(
       usedAt: Date.now(),
     };
     const takesImages = Boolean((capabilities.promptCapabilities as Update | undefined)?.image);
-    const turn = turnText(request, current, fresh, includeOwnReplies, seesImages && takesImages);
+    // A routine resumed after approval has not seen what the bot replied in the chat meanwhile.
+    const turn = turnText(
+      request,
+      current,
+      fresh,
+      includeOwnReplies || besideChat,
+      seesImages && takesImages,
+    );
     if (turn.leftOut) {
       getLogger().warn("The agent CLI does not take images; the message's images were left out", {
         agent: descriptor.id,
@@ -524,7 +534,8 @@ async function runAcpTurn(
       });
     }
     current.usedAt = Date.now();
-    if (ownsChatSession) {
+    if (besideChat) routineSession = current;
+    else if (ownsChatSession) {
       keepSession(key, current);
       cachedSession = true;
     }
@@ -603,11 +614,6 @@ async function runAcpTurn(
         current.replies.delete(current.replies.values().next().value!);
       }
     }
-    // A routine's own session ends with its run.
-    if (besideChat && !host.pausePending) {
-      forgetSession(key);
-      droppedSession = true;
-    }
     // Helpers read the answer from here.
     push(replyText.trim() ? { type: "done", text: replyText } : { type: "done" });
   } catch (error) {
@@ -641,6 +647,15 @@ async function runAcpTurn(
     }
     throw error;
   } finally {
+    if (besideChat) {
+      if (routineSession && waitsForApproval()) {
+        keepSession(key, routineSession);
+        cachedSession = true;
+      } else {
+        forgetSession(key);
+        droppedSession = true;
+      }
+    }
     releaseToolCallBudget(request.runId, false);
     // A turn that ended before sending its message leaves the note for the next one.
     if (includeOwnReplies && !sentPrompt) noteReplyElsewhere(key);
