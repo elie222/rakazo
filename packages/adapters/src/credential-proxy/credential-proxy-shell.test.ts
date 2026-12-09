@@ -136,6 +136,20 @@ describe("shell commands through the credential proxy", () => {
     expect(session).toHaveBeenCalledTimes(2);
   });
 
+  it("serves a read for a minute from its answer, however long the read took", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const { ctx, session } = setup({
+      session: async () => {
+        vi.advanceTimersByTime(50_000);
+      },
+    });
+    const run = () => credentialProxyEnvironment(ctx, computer("a"), withCredential);
+    await run();
+    vi.advanceTimersByTime(59_000);
+    await run();
+    expect(session).toHaveBeenCalledOnce();
+  });
+
   it("says a paused connection works again by itself, without connecting again", async () => {
     const { ctx } = setup({
       session: async () => {

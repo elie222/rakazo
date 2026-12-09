@@ -24,9 +24,9 @@ export function credentialProxyRunState(ctx: RunContext) {
 }
 
 /**
- * The proxy's session for a credential, read again a minute after the last read or at its end.
- * Commands meanwhile share the read, a refusal or pause too; any other failure is tried again by
- * the next command.
+ * The proxy's session for a credential, read again a minute after the last answer or at the
+ * session's end. Commands meanwhile share the read, one still in flight or a refusal or pause too;
+ * any other failure is tried again by the next command.
  */
 function credentialProxySession(
   ctx: RunContext,
@@ -36,19 +36,21 @@ function credentialProxySession(
   const { sessions } = credentialProxyRunState(ctx);
   const cached = sessions.get(credential);
   if (cached && Date.now() < cached.until) return cached.read;
-  const read = {
-    read: proxy.session(credential, ctx.context),
-    until: Date.now() + SESSION_RECHECK_MS,
-  };
+  // Served until it answers, then for a minute from the answer.
+  const read = { read: proxy.session(credential, ctx.context), until: Number.POSITIVE_INFINITY };
   sessions.set(credential, read);
   read.read.then(
     (session) => {
-      if (session.expiresAt) read.until = Math.min(read.until, session.expiresAt.getTime());
+      read.until = Math.min(
+        Date.now() + SESSION_RECHECK_MS,
+        session.expiresAt?.getTime() ?? Number.POSITIVE_INFINITY,
+      );
     },
     (error: unknown) => {
       const answered =
         error instanceof CredentialProxyRefused || error instanceof CredentialProxyPaused;
-      if (!answered && sessions.get(credential) === read) sessions.delete(credential);
+      if (answered) read.until = Date.now() + SESSION_RECHECK_MS;
+      else if (sessions.get(credential) === read) sessions.delete(credential);
     },
   );
   return read.read;

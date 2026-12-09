@@ -202,6 +202,14 @@ describe.skipIf(!hasDb)("connecting a bot to a credential proxy", () => {
         where: { userId: other.me.userId, name: "onecli-agent-credential" },
       });
       expect(await store.load(saved.ciphertext, saved.id)).toBe(FIRST);
+      // Limited to this bot, as an owner may: reconnecting must keep the choice.
+      const limit = { allBots: false, botIds: [other.bot.id] };
+      expect(
+        await rpc(other.cookie, "vault/put", {
+          destination: { name: "onecli-agent-credential", origin: "", auth: { type: "command" } },
+          ...limit,
+        }),
+      ).toMatchObject(limit);
       ended.add(FIRST);
       await finishRun(other.me, other.bot.id, other.thread.id);
       const replaced = await db.vaultCredential.findFirstOrThrow({
@@ -209,6 +217,9 @@ describe.skipIf(!hasDb)("connecting a bot to a credential proxy", () => {
       });
       expect(replaced.id).toBe(saved.id);
       expect(await store.load(replaced.ciphertext, replaced.id)).toBe(RECONNECTED);
+      expect(await rpc(other.cookie, "vault/list", {})).toEqual([
+        expect.objectContaining({ name: "onecli-agent-credential", ...limit }),
+      ]);
 
       // A paused session works again by itself, so connecting keeps it and starts no new one.
       paused.add(RECONNECTED);
