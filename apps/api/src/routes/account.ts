@@ -22,7 +22,7 @@ import type {
   SettingsScope,
   SpaceChangeKind,
 } from "@rakazo/contracts";
-import { LAB_FEATURES, parseLabs, toggleStoredLab } from "@rakazo/contracts";
+import { toggleStoredLab } from "@rakazo/contracts";
 import {
   abortableDelay,
   approvalModeFromPreference,
@@ -274,19 +274,9 @@ export function accountRoutes(ctx: RouterContext) {
               enabled && !deploymentLabs.includes(feature),
             );
           }
-          if (input.labs !== undefined) {
-            // compat-shim(after v0.21.0): older clients send the full labs list; preserve unknown keys.
-            const unknown = currentLabs.filter(
-              (lab) => !(LAB_FEATURES as readonly string[]).includes(lab),
-            );
-            return [
-              ...parseLabs(input.labs).filter((feature) => !deploymentLabs.includes(feature)),
-              ...unknown,
-            ];
-          }
           return undefined;
         };
-        const updatingLabs = input.labToggle !== undefined || input.labs !== undefined;
+        const updatingLabs = input.labToggle !== undefined;
         const baseData = {
           ...(input.locale === undefined ? {} : { locale: input.locale }),
           ...(botAvatarSet === undefined ? {} : { botAvatarSet }),
