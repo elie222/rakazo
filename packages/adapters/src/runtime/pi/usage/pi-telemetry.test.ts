@@ -268,6 +268,26 @@ describe("Pi OpenTelemetry", () => {
     expect(JSON.parse(captured)).toEqual({ text: "key [redacted]", untouched: "keep me" });
   });
 
+  it("redacts a run secret used as a property name", async () => {
+    const { output, provider } = setup(true);
+    vi.stubEnv("OTEL_CAPTURE_CONTENT", "true");
+    const secret = 'sk-live-fixture-"quoted"\\secret';
+    await withPiTelemetry(ids, async (span) => {
+      recordPiTelemetryContent(
+        span,
+        "pi.ai.prompt",
+        { [secret]: "kept", nested: { [secret]: true } },
+        [secret],
+      );
+    });
+    await provider.forceFlush();
+    const [span] = output.getFinishedSpans();
+    const captured = String(span?.attributes["pi.ai.prompt"]);
+    expect(captured).not.toContain(secret);
+    expect(captured).not.toContain(JSON.stringify(secret).slice(1, -1));
+    expect(JSON.parse(captured)).toEqual({ "[redacted]": "kept", nested: { "[redacted]": true } });
+  });
+
   it("redacts a run secret from the captured content of a real stream", async () => {
     const { output, provider } = setup(true);
     vi.stubEnv("OTEL_CAPTURE_CONTENT", "true");
