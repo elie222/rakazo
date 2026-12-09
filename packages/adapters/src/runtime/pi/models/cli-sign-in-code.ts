@@ -30,10 +30,17 @@ export async function sendCliSignInCode(store: PiOAuthHandoffStore, ref: RowRef,
         },
         { recordId: ref.id, ephemeral: true },
       );
-      await store.prisma.modelOAuthSession.updateMany({
+      const saved = await store.prisma.modelOAuthSession.updateMany({
         where: { ...where, ciphertext: null },
         data: { ciphertext },
       });
+      if (!saved.count) {
+        const pending = await store.prisma.modelOAuthSession.findFirst({
+          where: { ...where, ciphertext: { not: null } },
+          select: { id: true },
+        });
+        if (!pending) return false;
+      }
     }
     await bestEffort("notify the CLI sign-in owner", bus.publish(cliSignInTopic(ref.id), ""));
     return true;

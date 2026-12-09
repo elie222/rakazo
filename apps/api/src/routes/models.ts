@@ -507,6 +507,21 @@ export function modelsRoutes(ctx: RouterContext) {
                           target?.id ?? null,
                         );
                         const retained = await prepareModelReconnectSettings(deps, actor, current);
+                        const preference =
+                          current &&
+                          (await deps.prisma.userModelPreference.findUnique({
+                            where: {
+                              userId_credentialId: {
+                                userId: actor.userId,
+                                credentialId: current.id,
+                              },
+                            },
+                            select: { modelId: true },
+                          }));
+                        const modelId =
+                          [input.modelId, preference?.modelId, login.defaultModelId].find(
+                            (id): id is string => !!id && ids.includes(id),
+                          ) ?? ids[0];
                         const saved = await persistModelCredential(
                           deps,
                           actor,
@@ -521,10 +536,7 @@ export function modelsRoutes(ctx: RouterContext) {
                               enabledModelIds: ids,
                               ...retained.settings,
                             }),
-                            modelId:
-                              input.modelId && ids.includes(input.modelId)
-                                ? input.modelId
-                                : (login.defaultModelId ?? ids[0]),
+                            modelId,
                             label:
                               input.label ??
                               connectablePersonalCli(input.provider)?.connection.displayName,
