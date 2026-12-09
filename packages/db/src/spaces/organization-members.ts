@@ -280,7 +280,11 @@ async function changeAllowedDomains(
     });
     if (domains.length) {
       const pending = await tx.invitation.findMany({
-        where: { organizationId: input.organizationId, status: PENDING },
+        where: {
+          organizationId: input.organizationId,
+          status: PENDING,
+          expiresAt: { gt: new Date() },
+        },
         select: { id: true, email: true },
       });
       const outside = pending.filter(
@@ -354,19 +358,19 @@ export async function requireInvitableAddress(
   organizationId: string,
   email: string,
 ): Promise<void> {
-  const [organization, member] = await Promise.all([
+  const [organization, [member]] = await Promise.all([
     tx.organization.findUniqueOrThrow({
       where: { id: organizationId },
       select: { allowedDomains: true },
     }),
-    tx.member.findFirst({
-      where: {
-        organizationId,
-        role: { not: GUEST_ROLE },
-        user: { email: { equals: email, mode: "insensitive" } },
-      },
-      select: { id: true },
-    }),
+    // Literal case-insensitive equality: Prisma's insensitive `equals` is ILIKE, where "_" is a
+    // wildcard.
+    tx.$queryRaw<Array<{ id: string }>>`
+      SELECT m.id FROM "member" m JOIN "user" u ON u.id = m."userId"
+      WHERE m."organizationId" = ${organizationId} AND m.role <> ${GUEST_ROLE}
+        AND lower(u.email) = lower(${email})
+      LIMIT 1
+    `,
   ]);
   if (!member && !emailMatchesAllowedDomains(email, organization.allowedDomains))
     throw new OrganizationDomainNotAllowedError("manager");

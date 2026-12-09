@@ -101,7 +101,8 @@ export function OrganizationMembersSettings({
 
   const members: OrganizationMembers | undefined = query.data;
   const canManage = members?.canManage === true;
-  const allowedDomains = members?.allowedDomains ?? [];
+  // compat-shim(after v0.23.0): an older server sends no allowed domains and cannot edit them.
+  const allowedDomains = members?.allowedDomains;
   const removingName = removing ? accountDisplay(removing, removing.email).label : "";
 
   return (
@@ -227,7 +228,7 @@ export function OrganizationMembersSettings({
           {errorText(change.error)}
         </p>
       ) : null}
-      {canManage || allowedDomains.length > 0 ? (
+      {allowedDomains && (canManage || allowedDomains.length > 0) ? (
         <section className="space-y-2.5" aria-labelledby={domainsHeading}>
           <SectionHeading variant="heading" id={domainsHeading}>
             <Trans>Allowed domains</Trans>
