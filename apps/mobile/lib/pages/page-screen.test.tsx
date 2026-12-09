@@ -12,6 +12,8 @@ const host = vi.hoisted(() => ({
   copied: [] as string[],
   opened: [] as string[],
   asked: [] as string[],
+  alerts: [] as { title: string; detail?: string; buttons?: { text: string; onPress(): void }[] }[],
+  routineCalls: [] as unknown[],
   sourced: [] as unknown[],
   pushSource: undefined as ((reading: object) => void) | undefined,
   sourceSignal: undefined as AbortSignal | undefined,
@@ -30,6 +32,7 @@ const host = vi.hoisted(() => ({
     id: "page-1",
     title: "Plan",
     code: "",
+    version: 1,
     botId: "bot-1" as string | null,
     groupId: null as string | null,
     abilities: ["ask"],
@@ -38,6 +41,10 @@ const host = vi.hoisted(() => ({
 
 vi.mock("react-native", () => ({
   ActivityIndicator: () => null,
+  Alert: {
+    alert: (title: string, detail?: string, buttons?: { text: string; onPress(): void }[]) =>
+      host.alerts.push({ title, detail, buttons }),
+  },
   Platform: { OS: "android" },
   ScrollView: ({ children }: { children?: ReactNode }) => createElement("div", {}, children),
   Text: ({ children }: { children?: ReactNode }) => createElement("p", {}, children),
@@ -105,6 +112,10 @@ vi.mock("../api/api", () => ({
     headers: {},
   }),
   rpc: vi.fn(async (proc: string, input: { requestId?: string }) => {
+    if (proc === "pages/routineAction" || proc === "routines/runFromPage") {
+      host.routineCalls.push({ proc, input });
+      return { name: "Refresh report", updatedAt: "2026-12-09T12:00:00Z" };
+    }
     if (proc === "pageReviews/get")
       return {
         id: "page-1",
@@ -301,6 +312,58 @@ it("asks the page's bot once per tap and answers every question the page waits o
   await act(async () => root.unmount());
 });
 
+it("starts a Page routine only via the native confirmation, using the server's name and revision", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  host.alerts.length = 0;
+  host.routineCalls.length = 0;
+  const root = createRoot(document.createElement("div"));
+  await act(async () => root.render(createElement(PageScreen)));
+  const request = async () =>
+    act(async () => {
+      host.message?.(
+        JSON.stringify({
+          type: "rakazo-page:run-routine",
+          id: "routine-1",
+          name: "Made up name",
+        }),
+        () => {},
+      );
+      await flush();
+    });
+  await request();
+  expect(host.routineCalls).toEqual([]);
+  const tap = () => {
+    host.touch.onTouchStart?.(at(10, 10));
+    host.touch.onTouchEnd?.(at(10, 10));
+  };
+
+  tap();
+  await request();
+  await request();
+  expect(host.routineCalls).toHaveLength(1);
+  expect(host.alerts[0]?.detail).toBe("Refresh report");
+  await act(async () => host.alerts[0]?.buttons?.[0]?.onPress());
+  expect(host.routineCalls).toHaveLength(1);
+
+  tap();
+  await request();
+  await act(async () => {
+    host.alerts[1]?.buttons?.[1]?.onPress();
+    await flush();
+  });
+  expect(host.routineCalls[2]).toMatchObject({
+    proc: "routines/runFromPage",
+    input: {
+      routineId: "routine-1",
+      clientNonce: expect.any(String),
+      pageId: "page-1",
+      version: 1,
+      updatedAt: "2026-12-09T12:00:00Z",
+    },
+  });
+  await act(async () => root.unmount());
+});
+
 it("answers a page's live source reads with only the source id it named, no tap needed", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const root = createRoot(document.createElement("div"));
@@ -446,7 +509,7 @@ it("puts a tapped reply in the page's own chat unsent, closing the page or openi
   // Opened from its chat: the reply goes back there.
   host.routes = [{ name: "thread", params: { botId: "bot-1" } }];
   let root = await show();
-  expect(host.html).toContain('{"reply":true,"ask":true,"live":true}');
+  expect(host.html).toContain('{"reply":true,"ask":true,"runRoutine":true,"live":true}');
   await act(async () =>
     host.message?.(JSON.stringify({ type: "rakazo-page:reply", text: "B" }), () => {}),
   );
@@ -479,7 +542,7 @@ it("puts a tapped reply in the page's own chat unsent, closing the page or openi
   host.went = [];
   host.page = { ...host.page, botId: null, groupId: null };
   root = await show();
-  expect(host.html).toContain('{"reply":false,"ask":false,"live":true}');
+  expect(host.html).toContain('{"reply":false,"ask":false,"runRoutine":false,"live":true}');
   await tapThenReply("Orphan");
   expect(host.went).toEqual([]);
   host.page = { ...host.page, botId: "bot-1" };

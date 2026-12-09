@@ -44,6 +44,8 @@ addEventListener("message", (event) => {
       parent.postMessage({ type: data.type, text: data.text.slice(0, 300), gesture: fresh }, "*");
     } else if (data && data.type === "rakazo-page:ask" && typeof data.id === "string" && typeof data.text === "string") {
       parent.postMessage({ type: data.type, id: data.id, text: data.text, gesture: fresh }, "*");
+    } else if (data && data.type === "rakazo-page:run-routine" && typeof data.id === "string" && data.id.length <= 128) {
+      parent.postMessage({ type: data.type, id: data.id, gesture: fresh }, "*");
     } else if (data && data.type === "rakazo-page:copy" && typeof data.id === "string" && typeof data.text === "string") {
       parent.postMessage({ type: data.type, id: data.id, text: data.text, gesture: fresh }, "*");
     } else if (data && data.type === "rakazo-page:source-fetch" && typeof data.id === "string" && data.id.length > 0 && data.id.length <= 64) {

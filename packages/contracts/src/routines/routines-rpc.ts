@@ -1,6 +1,7 @@
 import { oc } from "@orpc/contract";
 import * as z from "zod";
 import { TimeZoneSchema } from "../account/preferences.js";
+import { PageRoutineActionInput } from "../artifacts/page-abilities.js";
 import { Id, IsoDate, ThinkingLevelSchema } from "../ids.js";
 import { botId } from "../rpc/inputs.js";
 import {
@@ -112,6 +113,9 @@ export const routinesRpc = {
         }),
       )
       // groupId is the group chat the run went to, null when it ran in the bot's own chat.
+      .output(z.object({ runId: Id, groupId: Id.nullable() })),
+    runFromPage: oc
+      .input(PageRoutineActionInput.extend({ updatedAt: IsoDate, clientNonce: z.uuid() }))
       .output(z.object({ runId: Id, groupId: Id.nullable() })),
   },
 };

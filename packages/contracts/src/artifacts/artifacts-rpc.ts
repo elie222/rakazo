@@ -53,7 +53,12 @@ import {
   SetMailThreadLabelsInput,
   SetMailThreadStateInput,
 } from "./mail.js";
-import { PageAskEventSchema, PageAskInputSchema } from "./page-abilities.js";
+import {
+  PageAskEventSchema,
+  PageAskInputSchema,
+  PageRoutineActionInput,
+  PageRoutineActionPreview,
+} from "./page-abilities.js";
 import { PageAppInstallInputSchema, PageAppInstallSchema } from "./page-apps.js";
 import {
   PageAccessInput,
@@ -234,6 +239,8 @@ export const artifactsRpc = {
     ask: oc
       .input(PageAskInputSchema.extend({ pageId: Id }))
       .output(eventIterator(PageAskEventSchema)),
+    /** Read the current routine name and revision before offering confirmation. */
+    routineAction: oc.input(PageRoutineActionInput).output(PageRoutineActionPreview),
     /**
      * One live reading of a source the page declares, run with the caller's own connected apps.
      * The tool and arguments come from the stored page, never from the request.

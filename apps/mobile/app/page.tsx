@@ -8,6 +8,7 @@ import {
   pageCopyResult,
   pageLinkRequest,
   pageReplyText,
+  pageRoutineActionRequest,
   pageSourceAnswer,
   pageSourceRequest,
   pageStateRequest,
@@ -25,6 +26,7 @@ import { useMobileTokens, useResolvedAppearance } from "../lib/native/native";
 import { HEADER_CONTROL_SIZE } from "../lib/native/native-controls";
 import { askPageBot } from "../lib/pages/page-ask";
 import { PageLoadFailure } from "../lib/pages/page-load-failure";
+import { usePageRoutineAction } from "../lib/pages/page-routine-action";
 import { createPageSourceReader } from "../lib/pages/page-source";
 import { usePageStateSaver } from "../lib/pages/page-state";
 import {
@@ -65,6 +67,7 @@ export default function PageScreen() {
   // loads again (a theme change too) is a new WebView, so it gets a reader of its own, whose
   // pushes reach it and not the one that unmounted.
   const asking = useRef<AbortController | null>(null);
+  const offerRoutine = usePageRoutineAction();
   const sources = useRef<ReturnType<typeof createPageSourceReader> | null>(null);
   const focusedOnce = useRef(false);
   useFocusEffect(
@@ -93,6 +96,7 @@ export default function PageScreen() {
           {
             reply: pageChat(page) !== null,
             ask: pageAsks(page),
+            runRoutine: !!page.botId && !page.groupId,
             live: true,
             state: page.readerState,
           },
@@ -156,6 +160,13 @@ export default function PageScreen() {
         return;
       }
       if (!allowed) return;
+      const routineId = pageRoutineActionRequest(message);
+      if (routineId && page?.id === pageId && page.botId && !page.groupId) {
+        tappedAt.current = null;
+        const signal = asking.current?.signal;
+        if (signal) void offerRoutine({ pageId, version: page.version, routineId }, signal);
+        return;
+      }
       const reply = message?.type === "rakazo-page:reply" ? pageReplyText(message.text) : null;
       const chat = reply && page ? pageChat(page) : null;
       const url = pageLinkRequest(message);
@@ -182,7 +193,7 @@ export default function PageScreen() {
           .then((ok) => answer(pageCopyResult(copy.id, ok !== false)));
       }
     },
-    [openLink, loaded, navigation, pageId, router, saving, stateSaver],
+    [openLink, loaded, navigation, offerRoutine, pageId, router, saving, stateSaver],
   );
 
   return (

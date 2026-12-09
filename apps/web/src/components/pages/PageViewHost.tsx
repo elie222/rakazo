@@ -26,6 +26,7 @@ import { PageNotice } from "./PageNotice";
 import { PagePeople } from "./PagePeople";
 import { PageView } from "./PageView";
 import { SharePopover } from "./SharePopover";
+import { usePageRoutineAction } from "./use-page-routine-action";
 
 const COARSE = "(pointer: coarse)";
 /** A tablet: the page is a sheet over the chat, with the chat's composer docked over it. */
@@ -87,6 +88,8 @@ function OpenPage({
     page.data?.abilities.includes("ask") === true &&
     pageAskChat(page.data) !== null;
   const readSource = usePageSourceReader(rpc, pageId === null ? undefined : page.data);
+  const canRunRoutine = !!pageId && !!page.data?.botId && !page.data.groupId;
+  const routineAction = usePageRoutineAction(rpc, pageId, page.data?.version);
   const viewer = usePageDocument(
     content,
     sheet ? "background" : "card",
@@ -97,6 +100,7 @@ function OpenPage({
     savedState,
     askChat,
     true,
+    canRunRoutine,
   );
   const [shareOpen, setShareOpen] = useState(false);
   const link = useQuery({
@@ -206,11 +210,17 @@ function OpenPage({
               if (pageId) rename.run(title);
             }
       }
-      composer={<div ref={setDockNode} />}
+      composer={
+        <>
+          <div ref={setDockNode} />
+          {routineAction.dialog}
+        </>
+      }
       onReply={session.offerReply}
       onAsk={
         data && askChat ? (text) => askPageBot(rpc, data, text, asking.current?.signal) : undefined
       }
+      onRunRoutine={canRunRoutine ? routineAction.prepare : undefined}
       onSource={readSource}
       onSaveState={savedState ? readerState.save : undefined}
       share={

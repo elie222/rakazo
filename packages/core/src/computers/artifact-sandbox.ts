@@ -112,6 +112,7 @@ export function pageViewerDocument(input: {
   reply?: boolean;
   /** The host can send the page's questions into its chat and answer them. */
   ask?: boolean;
+  runRoutine?: boolean;
   /** The host replies with JSON strings and asks the reader to confirm page actions. */
   confirmActions?: boolean;
   /** The host reads live sources for the viewer; without it a page shows its snapshots. */
@@ -142,7 +143,7 @@ export function pageViewerDocument(input: {
       ? `<style>:root{--rk-bottom-inset:${Math.round(input.bottomInset)}px}</style>`
       : "";
   return [
-    `<!DOCTYPE html><html${input.touch ? " data-touch" : ""}${input.reply ? " data-reply" : ""}${input.ask ? " data-ask" : ""}${input.confirmActions ? " data-confirm-actions" : ""}${input.live ? " data-live" : ""}><head><meta charset="utf-8">`,
+    `<!DOCTYPE html><html${input.touch ? " data-touch" : ""}${input.reply ? " data-reply" : ""}${input.ask ? " data-ask" : ""}${input.runRoutine ? " data-run-routine" : ""}${input.confirmActions ? " data-confirm-actions" : ""}${input.live ? " data-live" : ""}><head><meta charset="utf-8">`,
     '<meta name="viewport" content="width=device-width, initial-scale=1">',
     input.scrollPreview ? pagePreviewScrollGuard(false) : "",
     `<script>${input.runtime}</script>`,
@@ -160,6 +161,16 @@ export function pageReplyText(text: unknown): string | null {
   if (typeof text !== "string") return null;
   const clean = text.replace(/\s+/g, " ").trim();
   return clean && clean.length <= 300 ? clean : null;
+}
+
+export function pageRoutineActionRequest(data: unknown): string | null {
+  if (!data || typeof data !== "object") return null;
+  const { type, id } = data as { type?: unknown; id?: unknown };
+  return type === "rakazo-page:run-routine" &&
+    typeof id === "string" &&
+    /^[a-zA-Z0-9_-]{1,128}$/.test(id)
+    ? id
+    : null;
 }
 
 /** A question a page asked its bot through `askBot`; null when it is not one the host sends. */

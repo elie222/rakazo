@@ -30,6 +30,7 @@ export function PageView({
   composer,
   onReply,
   onAsk,
+  onRunRoutine,
   onSource,
   onSections,
   onSaveState,
@@ -50,6 +51,7 @@ export function PageView({
   onReply?: (text: unknown) => void;
   /** Sends a page's question to its bot and resolves with the answer. */
   onAsk?: (text: string) => Promise<string | null>;
+  onRunRoutine?: (id: string) => void;
   /** Reads one of the page's live sources as the person viewing it. */
   onSource?: ComponentProps<typeof PageDrawing>["onSource"];
   onSections?: (sections: PageSectionAnchor[]) => void;
@@ -182,6 +184,7 @@ export function PageView({
                 title={title}
                 onReply={onReply}
                 onAsk={onAsk}
+                onRunRoutine={onRunRoutine}
                 onSource={onSource}
                 onSections={onSections}
                 onSaveState={onSaveState}

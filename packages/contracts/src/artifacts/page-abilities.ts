@@ -1,4 +1,5 @@
 import * as z from "zod";
+import { Id, IsoDate } from "../ids.js";
 
 /**
  * What a page version may ask its host for beyond showing itself and saving reader state. The
@@ -47,6 +48,17 @@ export const PageAskEventSchema = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("failed"), message: z.string().max(500) }),
 ]);
 export type PageAskEvent = z.infer<typeof PageAskEventSchema>;
+
+export const PageRoutineActionInput = z.strictObject({
+  pageId: Id,
+  version: z.number().int().positive(),
+  routineId: Id,
+});
+export type PageRoutineAction = z.infer<typeof PageRoutineActionInput>;
+export const PageRoutineActionPreview = z.strictObject({
+  name: z.string(),
+  updatedAt: IsoDate,
+});
 
 export const PAGE_NOTIFY_TITLE_MAX_LENGTH = 120;
 export const PAGE_NOTIFY_BODY_MAX_LENGTH = 400;

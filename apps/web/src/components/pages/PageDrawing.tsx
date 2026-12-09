@@ -42,6 +42,7 @@ export function PageDrawing({
   title,
   onReply,
   onAsk,
+  onRunRoutine,
   onSource,
   onSections,
   onSaveState,
@@ -50,6 +51,7 @@ export function PageDrawing({
   drawing: PageDrawingState;
   title: string;
   onReply?: (text: unknown) => void;
+  onRunRoutine?: (id: string) => void;
   onAsk?: ComponentProps<typeof PageFrame>["onAsk"];
   onSource?: ComponentProps<typeof PageFrame>["onSource"];
   onSections?: (sections: PageSectionAnchor[]) => void;
@@ -71,6 +73,7 @@ export function PageDrawing({
             interactive
             onReply={onReply}
             onAsk={onAsk}
+            onRunRoutine={onRunRoutine}
             onSource={onSource}
             onSections={onSections}
             onSaveState={onSaveState}
