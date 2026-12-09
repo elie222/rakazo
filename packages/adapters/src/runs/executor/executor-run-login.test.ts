@@ -260,7 +260,7 @@ afterEach(() => {
 describe("request_secret for a website login", () => {
   it("tells the bot a login may not be saved", () => {
     const tool = builtinAgentTools.find((entry) => entry.name === "request_secret")!;
-    expect(tool.description).toContain("The user may choose not to save a login");
+    expect(tool.description).toContain("If the result says saved false");
   });
 
   it("returns a saved login as before", async () => {
