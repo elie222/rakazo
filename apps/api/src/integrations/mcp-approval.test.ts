@@ -87,7 +87,11 @@ describe("resolveMcpApprovalCards", () => {
       where: {
         id: "group-thread",
         spaceId: "space",
-        OR: [{ botId: "bot" }, { group: { members: { some: { botId: "bot" } } } }],
+        OR: [
+          { botId: "bot" },
+          { memberBotId: "bot", memberUserId: "user" },
+          { group: { members: { some: { botId: "bot" } } } },
+        ],
       },
       select: { id: true, botId: true },
     });
@@ -246,7 +250,11 @@ describe("resolveMcpApprovalCards", () => {
     expect(deps.prisma.thread.findMany).toHaveBeenCalledWith({
       where: {
         spaceId: "space",
-        OR: [{ botId: "bot" }, { groupId: { not: null }, messages: { some: { botId: "bot" } } }],
+        OR: [
+          { botId: "bot" },
+          { memberBotId: "bot", memberUserId: "user" },
+          { groupId: { not: null }, messages: { some: { botId: "bot" } } },
+        ],
       },
       select: { id: true, botId: true },
     });

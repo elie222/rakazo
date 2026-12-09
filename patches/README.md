@@ -61,11 +61,13 @@ SwiftUI bottom sheets request the same horizontal bars on the iPhone Duo
 outer display. Drop when Expo UI exposes the vertical bar behavior on the
 presented sheet content.
 
-## `tar@7.5.22.patch`
+## `@daytona__sdk@0.231.0.patch`
 
-Bounds extracted link targets by byte length and path depth before tar reserves
-their parent paths (GHSA-xm6h-2993-3ch9). The public CommonJS and ES module
-entry points use the patched distribution files in place of the bundled copies.
-Remove the patch and its audit exception when every consumer uses a version
-with the upstream fix. The build tools and SDKs pinned to tar 7 use its Node
-stream API.
+Tar 8 creates archives as Web streams. Convert the stream to a Node readable
+for object-storage uploads. Drop when the SDK version supports tar 8.
+
+## `node-gyp@12.4.0.patch`
+
+Tar 8 extracts from an input or a file. Save the downloaded headers to a temporary
+file while calculating their checksum, extract the file, and remove it before
+installing the headers. Drop when node-gyp supports tar 8.

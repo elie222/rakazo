@@ -1,7 +1,6 @@
 import { t } from "@lingui/core/macro";
 import type {
   BotSecretMetadata,
-  CardSummary,
   ContactFields,
   LoginFieldInput,
   VaultKind,
@@ -27,7 +26,6 @@ import {
 } from "@rakazo/contracts";
 
 export type CredentialAuth = NonNullable<BotSecretMetadata["auth"]>;
-export type CredentialType = CredentialAuth["type"];
 export type VaultItem = BotSecretMetadata & { auth: CredentialAuth };
 export type { VaultBots } from "@rakazo/core";
 /** What a save sends: no name for a new item, which the server names from its title. */
@@ -64,6 +62,7 @@ export function vaultItemSubtitle(item: BotSecretMetadata): string {
   return sharedSubtitle(item, {
     apiKey: t`API key`,
     expires: (date) => t`Expires ${date}`,
+    expired: (date) => t`Expired ${date}`,
   });
 }
 
@@ -327,9 +326,4 @@ export function billingChoices(items: readonly BotSecretMetadata[]) {
   return items
     .filter((item) => item.auth?.type === "contact")
     .map((item) => ({ key: item.name, label: item.title }));
-}
-
-/** The rows a saved card's detail shows from its summary. */
-export function cardRows(card: CardSummary) {
-  return { number: `•••• ${card.last4}`, expires: cardExpiry(card) };
 }

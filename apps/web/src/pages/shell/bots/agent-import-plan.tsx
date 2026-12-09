@@ -173,6 +173,9 @@ export function AgentImportPlanReview({
     </span>
   );
 
+  const formatBytes = (bytes: number) =>
+    bytes < 1024 ? t`${bytes} B` : t`${(bytes / 1024).toFixed(1)} KB`;
+
   // Comes over differently than it was: its row starts open so that is seen before Create.
   const changed = (entries: readonly { warnings: AgentImportWarning[] }[]) =>
     entries.some((entry) =>
@@ -431,6 +434,18 @@ export function AgentImportPlanReview({
                 )}
               </ul>,
               changed(plan.routines),
+            )
+          : null}
+        {plan.workspaceFiles?.length
+          ? section(
+              "agent-import-workspace-files",
+              <Trans>Workspace files</Trans>,
+              plan.workspaceFiles,
+              <ul>
+                {plan.workspaceFiles.map((entry) =>
+                  item(entry.id, entry.title, entry.content, note(formatBytes(entry.size))),
+                )}
+              </ul>,
             )
           : null}
         {secretsAvailable ? (

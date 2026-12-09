@@ -11,6 +11,8 @@ export const VI_MESSAGES: Record<string, string> = {
   "Show All": "Hiện tất cả",
   "Quick Ask": "Hỏi nhanh",
   "Open Rakazo": "Mở Rakazo",
+  "Recent Bots": "Trợ lý gần đây",
+  "{name}, unread": "{name}, chưa đọc",
   "1 unread chat": "1 cuộc trò chuyện chưa đọc",
   "{count} unread chats": "{count} cuộc trò chuyện chưa đọc",
   "Quit {name}": "Thoát {name}",
@@ -72,8 +74,8 @@ export const VI_MESSAGES: Record<string, string> = {
   Allow: "Cho phép",
   "Bots on {host} can run commands, read and change files, and launch apps with your account’s permissions. You can revoke access in Settings.":
     "Trợ lý trên {host} có thể chạy lệnh, đọc và sửa tệp, mở ứng dụng với quyền của tài khoản bạn. Bạn có thể thu hồi quyền trong Cài đặt.",
-  "Bots on this local instance can run commands, read and change files, and launch apps with your account’s permissions. You can revoke access from the app menu.":
-    "Trợ lý trên máy chủ cục bộ này có thể chạy lệnh, đọc và sửa tệp, mở ứng dụng với quyền của tài khoản bạn. Bạn có thể thu hồi quyền từ menu ứng dụng.",
+  "Bots on this local instance can run commands, read and change files, and launch apps with your account’s permissions. You can turn it off in Settings.":
+    "Trợ lý trên máy chủ cục bộ này có thể chạy lệnh, đọc và sửa tệp, mở ứng dụng với quyền của tài khoản bạn. Bạn có thể tắt quyền này trong Cài đặt.",
   "Local computer access requires an app-managed local instance.":
     "Truy cập máy tính cục bộ cần máy chủ cục bộ do ứng dụng quản lý.",
   "Local server is unavailable": "Máy chủ cục bộ không khả dụng",

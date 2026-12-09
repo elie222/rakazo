@@ -11,9 +11,9 @@ const actor: Actor = {
   isDeploymentOwner: false,
 };
 
-it("keeps instruction history out of the roster and returns it on the single-bot read", async () => {
+function spaceWithPhotoAvatars(pausedAt: Date | null = null) {
   const createdAt = new Date("2026-08-19T00:00:00Z");
-  const color = `data:image/png;base64,${"aGVsbG8=".repeat(2000)}`;
+  const color = `data:image/png;base64,${"abcd".repeat(4000)}`;
   const instructionHistory = Array.from({ length: 20 }, (_, index) => ({
     id: `version-${index}`,
     instructions: "Past instructions. ".repeat(125),
@@ -24,6 +24,8 @@ it("keeps instruction history out of the roster and returns it on the single-bot
     id: `bot-${index}`,
     name: `Bot ${index}`,
     spaceId: actor.spaceId,
+    userId: actor.userId,
+    conversationMode: "shared",
     description: "",
     instructions: "Current instructions",
     instructionHistory,
@@ -37,11 +39,16 @@ it("keeps instruction history out of the roster and returns it on the single-bot
     createdAt,
     updatedAt: createdAt,
     thread: { id: `thread-${index}`, reads: [] },
+    memberThreads: [],
     runs: [],
     computer: null,
   }));
-  const findMany = vi.fn(async ({ where }: { where: { id?: string } }) =>
-    where.id ? bots.filter((bot) => bot.id === where.id) : bots,
+  const findMany = vi.fn(async ({ where }: { where: { id?: string; conversationMode?: string } }) =>
+    bots.filter(
+      (bot) =>
+        (!where.id || bot.id === where.id) &&
+        (!where.conversationMode || bot.conversationMode === where.conversationMode),
+    ),
   );
   const deps = {
     env: {},
@@ -59,6 +66,7 @@ it("keeps instruction history out of the roster and returns it on the single-bot
                 name: "Home",
                 isDefault: true,
                 deletingAt: null,
+                pausedAt,
               },
             },
           ])
@@ -92,6 +100,11 @@ it("keeps instruction history out of the roster and returns it on the single-bot
     return (JSON.parse(body) as { json: T }).json;
   }
 
+  return { call, color, bots, findMany, instructionHistory };
+}
+
+it("keeps instruction history out of the roster and returns it on the single-bot read", async () => {
+  const { call, color, bots, findMany, instructionHistory } = spaceWithPhotoAvatars();
   const roster = await call<SpaceNavigation>("spaces/list", {});
   expect(roster.current.bots).toHaveLength(bots.length);
   expect(roster.current.bots[0]?.color).toBe(color);
@@ -110,4 +123,23 @@ it("keeps instruction history out of the roster and returns it on the single-bot
   expect(findMany).toHaveBeenLastCalledWith(
     expect.objectContaining({ where: expect.objectContaining({ id: bot.id }) }),
   );
+});
+
+it("replaces inline photos with versioned files for roster clients that request them", async () => {
+  const { call, bots } = spaceWithPhotoAvatars();
+  const roster = await call<SpaceNavigation>("spaces/list", { avatarFiles: true });
+  for (const bot of roster.current.bots) {
+    expect(bot.color).toMatch(new RegExp(`^/api/v1/bot-avatars/space-1/${bot.id}/[a-f0-9]{32}$`));
+  }
+  expect(roster.spaces[0]?.bots.map((bot) => bot.color)).toEqual(
+    roster.current.bots.map((bot) => bot.color),
+  );
+  expect(roster.current.bots).toHaveLength(bots.length);
+});
+
+it("keeps photos inline for a paused Space when the roster client requests avatar files", async () => {
+  const { call, color } = spaceWithPhotoAvatars(new Date("2026-08-20T00:00:00Z"));
+  const roster = await call<SpaceNavigation>("spaces/list", { avatarFiles: true });
+  expect(roster.current.bots[0]?.color).toBe(color);
+  expect(roster.spaces[0]?.bots[0]?.color).toBe(color);
 });

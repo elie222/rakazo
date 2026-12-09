@@ -1,25 +1,20 @@
 import type { AgentRunRequest } from "@rakazo/adapter-kit";
 import { SecretStoreUnavailableError } from "@rakazo/adapter-kit";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type * as ComputerLifecycleModule from "../../computers/computer-lifecycle.js";
 import { withModelRoles } from "../../models/model-roles.test-support.js";
 import { serializeModelSecret } from "../../models/model-secret.js";
 import { OAUTH_RECONNECT_REQUIRED_ERROR } from "../../runtime/pi/models/pi-oauth.js";
 import { promptVersion } from "../assembly/prompt-version.js";
 import { isTerminalModelSetupError } from "../turn/run-model.js";
 import { createRunExecutor } from "./executor.js";
+import { executorDeps, fakeRuntime } from "./executor.test-support.js";
 
-vi.mock("../../computers/computer-lifecycle.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof ComputerLifecycleModule>()),
-  acquireComputerExecutionLease: async () => null,
-  waitForRunComputerLease: async () => null,
-  acquireDedicatedScreenLeaseFence: async (
-    _prisma: unknown,
-    input: { computerId: string; botId: string; runId: string },
-  ) => ({ ...input, fence: 7 }),
-  provisionComputer: async () => ({ id: "computer-1", kind: "desktop" }),
-  renewComputerExecutionLease: async () => true,
-}));
+vi.mock("../../computers/computer-lifecycle.js", async (importOriginal) =>
+  (await import("./executor.test-support.js")).fakeComputerLifecycle(importOriginal, {
+    fenced: ["screen"],
+    renewComputerExecutionLease: async () => true,
+  }),
+);
 
 const USER_ID = "user-1";
 const PRIMARY = { provider: "openai-codex", modelId: "gpt-6-luna" };
@@ -266,7 +261,10 @@ async function runTurn({
       billingAccount: { findUnique: vi.fn(async () => null) },
       modelCreditAccount: {
         upsert: vi.fn(async () => ({ mode: "credits", balanceMicros: 1_000_000n })),
+        findUnique: vi.fn(async () => ({ mode: "credits" })),
       },
+      modelCreditLot: { findFirst: vi.fn(async () => null) },
+      spacePolicy: { findUnique: async () => null },
       taughtSkill: { findMany: vi.fn(async () => []) },
       vaultCredential: { findMany: vi.fn(async () => []) },
       agentSkill: { findMany: vi.fn(async () => []) },
@@ -301,30 +299,27 @@ async function runTurn({
     run: prisma.run,
   });
   const finalizeRun = vi.fn(async () => ({ continuationRunId: null }));
-  const executor = createRunExecutor({
-    prisma,
-    billingEnabled: creditPrimary,
-    secretStore: {
-      load: vi.fn(async (_ciphertext: string, secretId: string) => plaintexts[secretId]),
-      put: vi.fn(async () => ({ ciphertext: "sealed-marker" })),
-      delete: vi.fn(async () => undefined),
-    },
-    runtime: { describe: () => ({ capabilities: { scripted: false } }), run: runtimeRun },
-    sandbox: {
-      describe: () => ({ capabilities: { graphical: false } }),
-      listFiles: vi.fn(async () => []),
-      readFile: vi.fn().mockRejectedValue(new Error("missing")),
-      exportWorkspace: vi.fn(async function* () {
-        yield* [];
-      }),
-    },
-    home: { commit: vi.fn(async () => "fixture-revision") },
-    memory: { read: async () => ({ documents: [] }) },
-    memoryProviders: { resolve: async () => null },
-    events: { append: vi.fn(async () => undefined), finalizeRun },
-    jobs: { enqueue: vi.fn(async () => undefined) },
-    secrets: [],
-  } as unknown as Parameters<typeof createRunExecutor>[0]);
+  const executor = createRunExecutor(
+    executorDeps({
+      prisma,
+      billingEnabled: creditPrimary,
+      secretStore: {
+        load: vi.fn(async (_ciphertext: string, secretId: string) => plaintexts[secretId]),
+        put: vi.fn(async () => ({ ciphertext: "sealed-marker" })),
+        delete: vi.fn(async () => undefined),
+      },
+      runtime: fakeRuntime(runtimeRun),
+      sandbox: {
+        describe: () => ({ capabilities: { graphical: false } }),
+        listFiles: vi.fn(async () => []),
+        readFile: vi.fn().mockRejectedValue(new Error("missing")),
+        exportWorkspace: vi.fn(async function* () {
+          yield* [];
+        }),
+      },
+      events: { append: vi.fn(async () => undefined), finalizeRun },
+    }),
+  );
   await executor.continueRun("run-1", "worker-1");
   return {
     request,

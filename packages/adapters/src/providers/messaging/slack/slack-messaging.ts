@@ -49,12 +49,43 @@ export const slackMessaging = defineMessagingPlatform({
       outbound: slackOutbound,
       capabilities: { direct: true, groups: true, receipt: "reaction" },
       adapter,
+      fetchChannelName: slackChannelNames(adapter),
       enrichTeamRoom: enrichSlackTeamRoom,
       redeliveryKeys: slackRedeliveryKeys,
       isPermanentSendError: (error) => SLACK_PERMANENT_ERRORS.has(slackPlatformError(error) ?? ""),
     };
   },
 });
+
+/** How long a looked-up channel name is reused, so a rename shows within the hour. */
+const SLACK_CHANNEL_NAME_TTL_MS = 60 * 60_000;
+
+/**
+ * Slack events carry only a channel id, so its name comes from `conversations.info`, once per
+ * channel and hour. A lookup still running is shared; a failed one is tried again next message.
+ */
+export function slackChannelNames(
+  adapter: Pick<Adapter, "channelIdFromThreadId" | "fetchChannelInfo">,
+  now = Date.now,
+): (threadId: string) => Promise<string | null> {
+  const names = new Map<string, { name: Promise<string | null>; expiresAt: number }>();
+  return (threadId) => {
+    const channelId = adapter.channelIdFromThreadId(threadId);
+    const cached = names.get(channelId);
+    if (cached && cached.expiresAt > now()) return cached.name;
+    if (!adapter.fetchChannelInfo) return Promise.resolve(null);
+    // A group DM has a generated name, not one anyone chose.
+    const name = adapter
+      .fetchChannelInfo(channelId)
+      .then((info) => (info.isDM ? null : (info.name ?? null)));
+    const entry = { name, expiresAt: now() + SLACK_CHANNEL_NAME_TTL_MS };
+    names.set(channelId, entry);
+    name.catch(() => {
+      if (names.get(channelId) === entry) names.delete(channelId);
+    });
+    return name;
+  };
+}
 
 /** Slack's `markdown_text` holds at most 12,000 characters; `text` would allow more but shows Markdown as typed. */
 export const SLACK_MARKDOWN_LIMIT = 12_000;

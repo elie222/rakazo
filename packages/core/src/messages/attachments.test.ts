@@ -9,8 +9,11 @@ import {
   blocksToAgentHistorySegments,
   blocksToAgentHistoryText,
   decodeAttachmentBase64,
+  firstDayOfWeek,
   inferAttachmentMimeType,
   isStaticPng,
+  matchesArtifactDateFilter,
+  matchesArtifactQuery,
   normalizeVoiceTranscript,
   PNG_ANIMATION_HEADER_BYTES,
   promptTextForAttachments,
@@ -20,6 +23,25 @@ import {
 } from "./attachments.js";
 
 describe("attachment helpers", () => {
+  it("records the products, prices and stores in turn history", () => {
+    expect(
+      blocksToAgentHistoryText([
+        {
+          kind: "products",
+          items: [
+            {
+              title: "Kettle\nwith lid",
+              price: "$32",
+              store: "Shop\tWest",
+              images: ["https://images.example.test/photo.png"],
+            },
+            { title: "Mug", images: ["https://images.example.test/photo.png"] },
+          ],
+        },
+      ]),
+    ).toBe("[products: Kettle with lid: $32 (Shop West); Mug]");
+  });
+
   it("keeps the stored feedback receipt in both history formats", () => {
     const receipt = {
       kind: "feedback_receipt",
@@ -786,5 +808,68 @@ describe("normalizeVoiceTranscript emoji limit", () => {
     const text = normalizeVoiceTranscript(`${"a".repeat(3999)}😀 tail`);
     expect(text).toBe("a".repeat(3999));
     expect(() => encodeURIComponent(text)).not.toThrow();
+  });
+});
+
+describe("matchesArtifactQuery", () => {
+  const item = { name: "Landing page draft.html", description: "Hero + pricing section" };
+
+  it("matches an empty query", () => {
+    expect(matchesArtifactQuery(item, "")).toBe(true);
+    expect(matchesArtifactQuery(item, "   ")).toBe(true);
+  });
+
+  it("matches case-insensitively against the name or description", () => {
+    expect(matchesArtifactQuery(item, "LANDING")).toBe(true);
+    expect(matchesArtifactQuery(item, "pricing")).toBe(true);
+    expect(matchesArtifactQuery(item, "nope")).toBe(false);
+  });
+
+  it("matches accented names whether the query or the name is composed or decomposed", () => {
+    expect(matchesArtifactQuery({ name: "José.md", description: null }, "JOSÉ")).toBe(true);
+    expect(matchesArtifactQuery({ name: "José.md", description: null }, "José")).toBe(true);
+  });
+
+  it("handles a null description", () => {
+    expect(matchesArtifactQuery({ name: "Notes.md", description: null }, "notes")).toBe(true);
+    expect(matchesArtifactQuery({ name: "Notes.md", description: null }, "hero")).toBe(false);
+  });
+});
+
+describe("matchesArtifactDateFilter", () => {
+  const wednesday = { year: 2026, month: 0, date: 7, weekday: 3 };
+  const day = (date: number) => ({ year: 2026, month: 0, date, weekday: (date - 4 + 7) % 7 });
+
+  it("starts the week on the given day", () => {
+    expect(matchesArtifactDateFilter(day(4), wednesday, "week", 0)).toBe(true);
+    expect(matchesArtifactDateFilter(day(4), wednesday, "week", 1)).toBe(false);
+    expect(matchesArtifactDateFilter(day(5), wednesday, "week", 1)).toBe(true);
+  });
+
+  it("counts days across a month boundary", () => {
+    const sunday = { year: 2026, month: 1, date: 1, weekday: 0 };
+    const saturday = { year: 2026, month: 0, date: 31, weekday: 6 };
+    expect(matchesArtifactDateFilter(saturday, sunday, "today", 0)).toBe(false);
+    expect(matchesArtifactDateFilter(saturday, sunday, "week", 1)).toBe(true);
+    expect(matchesArtifactDateFilter(saturday, sunday, "month", 1)).toBe(false);
+  });
+});
+
+describe("firstDayOfWeek", () => {
+  it("returns Monday for a Monday-first locale and Sunday for en-US", () => {
+    expect(firstDayOfWeek("de")).toBe(1);
+    expect(firstDayOfWeek("en-US")).toBe(0);
+  });
+
+  it("falls back to Monday for uk when locale week metadata is unavailable", () => {
+    const { Locale } = Intl;
+    // Simulate a runtime without Intl.Locale week metadata.
+    Object.defineProperty(Intl, "Locale", { value: undefined, configurable: true });
+    try {
+      expect(firstDayOfWeek("uk")).toBe(1);
+      expect(firstDayOfWeek("uk-UA")).toBe(1);
+    } finally {
+      Object.defineProperty(Intl, "Locale", { value: Locale, configurable: true });
+    }
   });
 });

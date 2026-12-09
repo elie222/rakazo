@@ -1,19 +1,11 @@
 // @vitest-environment jsdom
 import { deferred } from "@rakazo/core/test-async";
-import type { ReactNode } from "react";
 import { act } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { createSpaceRpc } from "../../../lib/query/rpc";
 import { RoutineEventRow } from "./routine-event-row";
-
-vi.mock("@lingui/react/macro", () => ({
-  Trans: ({ children }: { children: ReactNode }) => children,
-  useLingui: () => ({
-    t: (strings: TemplateStringsArray, ...values: unknown[]) => String.raw(strings, ...values),
-  }),
-}));
 
 const identity = vi.hoisted(() => ({ cancel: vi.fn(), confirm: vi.fn(async () => true) }));
 // The real retry rule from contracts, with the dialog replaced by `identity.confirm`.

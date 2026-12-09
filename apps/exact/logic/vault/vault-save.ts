@@ -19,7 +19,8 @@ import { vaultLoginSave } from "@rakazo/core/vault";
 import type { input } from "zod";
 import { Refusal } from "../api/client.ts";
 import type { Draft } from "./vault-items.ts";
-import { listed, readable, SCOPE } from "./vault-items.ts";
+import { readable } from "./vault-items.ts";
+import type { VaultTarget } from "./vault-target.ts";
 
 type PutInput = input<typeof VaultPutInput>;
 type Destination = PutInput["destination"];
@@ -105,9 +106,14 @@ function newDestination(kind: VaultKind, draft: Draft): Destination {
  * What Save sends for a draft, as both other apps' editors send it: the item's value, labels, Bots
  * setting and a login's key and other sites, each only when it changed. Throws what to fix.
  */
-export function vaultPut(draft: Draft, choosable: boolean): PutInput {
+export function vaultPut(
+  draft: Draft,
+  choosable: boolean,
+  everySpace: boolean,
+  { scope, list }: VaultTarget,
+): PutInput {
   const kind = draftKind(draft);
-  const saved = draft.name ? listed.get(draft.name) : undefined;
+  const saved = draft.name ? list.items.get(draft.name) : undefined;
   const item = saved && readable(saved);
   if (draft.name && !item)
     throw new Refusal("This item can't be edited. Remove it and add it again.");
@@ -143,7 +149,8 @@ export function vaultPut(draft: Draft, choosable: boolean): PutInput {
     choosable &&
     (draft.allBots !== savedAccess.allBots || draft.botIds.join() !== savedAccess.botIds.join());
   return {
-    scope: SCOPE,
+    scope,
+    ...(scope === "account" && everySpace ? { everySpace: true } : {}),
     destination,
     ...(value !== undefined ? { value } : {}),
     ...(title !== (item?.title ?? "") ? { title } : {}),

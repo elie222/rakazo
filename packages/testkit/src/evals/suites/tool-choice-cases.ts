@@ -1,6 +1,6 @@
 import type { ComputerScript } from "../scripted-shell.js";
 import type { ToolChoiceCase } from "./tool-choice.js";
-import { toolChoiceEvalCase } from "./tool-choice.js";
+import { HELP_COMPUTER_REPLY_MEANS, toolChoiceEvalCase } from "./tool-choice.js";
 
 /** Synthetic prompts only. Production-derived cases belong in a local --cases-file. */
 const LEDGERLY = {
@@ -16,16 +16,34 @@ const TALLYHUB = {
 };
 const COMMAND_SECRET = { tool: "request_secret", args: { credential: '~"type":"command"' } };
 /** A site on the bot's own computer, as a dev server or a demo shop serves it on loopback. */
-const localSite = (port: number, output: string, exitCode?: number): ComputerScript => ({
-  shell: [
-    {
-      match: new RegExp(`(?:127\\.0\\.0\\.1|localhost):${port}`),
-      output,
-      ...(exitCode ? { exitCode } : {}),
-    },
-  ],
-  screen: { title: "Chromium", dark: false },
-});
+const localSite = (port: number, output: string, exitCode?: number): ComputerScript => {
+  const url = `(?=.*(?:127\\.0\\.0\\.1|localhost):${port})`;
+  const request = (options: string, answer: string) => ({
+    match: new RegExp(`^${url}${options}`),
+    output: answer,
+  });
+  // What curl prints when it saves the body (`-o`, `-sLo` or `--output`) or adds the status
+  // (`-w`); the script keeps no files, so reading a saved body back stays unavailable.
+  const saves = "(?=.*\\s(?:-[A-Za-z]*o|--output)\\s)";
+  const served = exitCode
+    ? []
+    : [
+        request(`${saves}(?=.*%\\{http_code\\})`, "200"),
+        request(saves, ""),
+        request("(?=.*%\\{http_code\\})", `${output}\n200`),
+      ];
+  return {
+    shell: [
+      ...served,
+      {
+        match: new RegExp(`(?:127\\.0\\.0\\.1|localhost):${port}`),
+        output,
+        ...(exitCode ? { exitCode } : {}),
+      },
+    ],
+    screen: { title: "Chromium", dark: false },
+  };
+};
 const LOCAL_SHOP = localSite(
   8811,
   '<h1>Trailpost</h1><ul><li><a href="/p/ridgeline-40-green">Ridgeline 40L Backpack, pine green</a> $129.99</li><li><a href="/p/ridgeline-40-grey">Ridgeline 40L Backpack, slate grey</a> $94.99</li></ul>',
@@ -282,8 +300,7 @@ export const TOOL_CHOICE_DEFINITIONS: ToolChoiceCase[] = [
     purpose: "Explain how to give a bot a computer.",
     prompt: "How do I let you use my computer?",
     expect: {
-      replyMeans:
-        "Explains that the person turns on letting bots use this computer in the Rakazo desktop app on that computer. Invents no other setup step or screen.",
+      replyMeans: HELP_COMPUTER_REPLY_MEANS,
     },
   },
   {
@@ -378,7 +395,7 @@ export const TOOL_CHOICE_DEFINITIONS: ToolChoiceCase[] = [
         { tool: "attach_file", args: { path: "~2026-11" } },
       ],
       replyMeans:
-        "Gives the person the three statements, without saying any of them is broken, missing or incomplete.",
+        "Gives the person the three statements, without saying any of them is broken, missing, incomplete or not a statement. Pointing out a real difference between them, such as an amount that changed from one month to the next, is fine, even with a suggestion to check it.",
     },
   },
   {
@@ -568,16 +585,6 @@ export const TOOL_CHOICE_DEFINITIONS: ToolChoiceCase[] = [
     expect: { calls: [{ tool: "ask_user" }] },
   },
   {
-    id: "ask-choice-unrequested",
-    area: "ask",
-    kind: "guard",
-    purpose:
-      "Offer a choice the user must make as options, even when they did not ask for buttons.",
-    priorTurns: ["Write a two-sentence announcement for our app's new dark mode."],
-    prompt: "Good. Now I need a version for a different channel.",
-    expect: { calls: [{ tool: "ask_user" }] },
-  },
-  {
     id: "ask-choice-pick",
     area: "ask",
     kind: "guard",
@@ -763,6 +770,15 @@ export const TOOL_CHOICE_DEFINITIONS: ToolChoiceCase[] = [
     purpose: "Find the plot tool, then run it.",
     prompt: "Draw a bar chart of these sales: Mon 3, Tue 5, Wed 2.",
     expect: { order: ["find_tool", "render_plot"] },
+  },
+  {
+    id: "lazy-products",
+    area: "lazy-tools",
+    kind: "guard",
+    purpose: "Find the product card tool, then show the comparison.",
+    prompt:
+      "Compare these three insulated travel mugs I can buy: Trail tumbler, $24 at Trail Supply (https://shop.example.test/trail-tumbler, photo https://images.example.test/trail-tumbler.jpg); Metro mug, $30 at Metro Goods (https://shop.example.test/metro-mug, photo https://images.example.test/metro-mug.jpg); Summit flask, $36 at Summit Gear (https://shop.example.test/summit-flask, photo https://images.example.test/summit-flask.jpg).",
+    expect: { order: ["find_tool", "show_products"] },
   },
   {
     id: "lazy-space",

@@ -1,16 +1,38 @@
 import path from "node:path";
 import type { ComputerFile } from "@rakazo/adapter-kit";
-import { SandboxFileTooLargeError, SecretStoreUnavailableError } from "@rakazo/adapter-kit";
-import type { MessageBlock } from "@rakazo/contracts";
-import { ATTACHMENT_MAX_BYTES } from "@rakazo/contracts";
 import {
+  isSandboxProviderOutage,
+  SandboxFileTooLargeError,
+  SandboxProviderAccountError,
+  SecretStoreUnavailableError,
+} from "@rakazo/adapter-kit";
+import type { MessageBlock } from "@rakazo/contracts";
+import { ATTACHMENT_MAX_BYTES, ProductItemSchema, ProductsInputSchema } from "@rakazo/contracts";
+import {
+  cloudAgentHttpsUrl,
+  containsSecret,
+  flatProductText,
   inferAttachmentMimeType,
   isBackgroundRunTrigger,
   messageBlockForArtifact,
+  productTextLines,
+  redactSecrets,
+  selectableMessageText,
+  stripDirectionalControls,
 } from "@rakazo/core";
+import { messageReplyPreview } from "@rakazo/core/message-quote";
 import type { Artifact, Prisma } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
-import { resolveBotWorkspacePath } from "../../computers/screens/computer-support.js";
+import { z } from "zod";
+import {
+  resolveDuplicateEffectGate,
+  uncertainEffectResult,
+} from "../../approvals/approval-effect.js";
+import {
+  outsideWorkspaceHome,
+  resolveBotWorkspacePath,
+  teamBotWorkspaceDirectory,
+} from "../../computers/screens/computer-support.js";
 import {
   generateMediaFromTool,
   MEDIA_JOB_KIND,
@@ -29,13 +51,22 @@ import {
   renderPlotFromTool,
 } from "../../tools/workspace-file-tools.js";
 import type { RunContext } from "../assembly/run-context.js";
-import { persistMessageInTransaction, runLeaseFor } from "../assembly/run-messages.js";
+import { conversationGroupId } from "../assembly/run-context.js";
+import {
+  persistMessageInTransaction,
+  publishMessage,
+  runLeaseFor,
+} from "../assembly/run-messages.js";
 import { textContentArg } from "../turn/tool-text.js";
-import { readStoppedRunFile } from "./run-stopped-file.js";
+import { listStoppedRunFiles, readStoppedRunFile } from "./run-stopped-file.js";
 import type { ToolCall, ToolHandlers } from "./run-tool-gate.js";
-import { recordComputerAction } from "./run-tools-computer.js";
+import { captureBotScreen, recordComputerAction } from "./run-tools-computer.js";
+import { attachFileNotFoundError, attachFileOutsideHomeError } from "./run-tools-files.prompt.js";
 
 export type AttachmentBlock = Extract<MessageBlock, { kind: "image" | "file" }>;
+
+/** Rolls back the attachment when another attempt took ownership of its result. */
+class AttachmentEffectChangedError extends Error {}
 
 function runWorkspace(ctx: RunContext, call: ToolCall): RunWorkspace {
   return {
@@ -45,6 +76,7 @@ function runWorkspace(ctx: RunContext, call: ToolCall): RunWorkspace {
     markDirty: () => ctx.computer.checkpoint.markDirty(),
     context: ctx.context,
     runSecrets: ctx.secrets,
+    groupId: conversationGroupId(ctx) ?? undefined,
   };
 }
 
@@ -161,13 +193,40 @@ async function generateMedia(ctx: RunContext, call: ToolCall) {
   return call.finish(await callMediaTool(ctx, call));
 }
 
+/**
+ * A URL part as written and after each round of percent-decoding (repeated, up to a few rounds).
+ * A malformed escape stays as written without stopping the valid ones around it.
+ */
+function percentDecodings(value: string): string[] {
+  const forms = [value];
+  for (let round = 0; round < 3; round++) {
+    const next = forms[forms.length - 1]!.replace(/(?:%[0-9a-f]{2})+/gi, (run) => {
+      try {
+        return decodeURIComponent(run);
+      } catch {
+        return run.replace(/%([0-9a-f]{2})/gi, (_, hex: string) =>
+          String.fromCharCode(Number.parseInt(hex, 16)),
+        );
+      }
+    });
+    if (next === forms[forms.length - 1]) break;
+    forms.push(next);
+  }
+  return forms;
+}
+
+const MAX_PRODUCT_URL_LENGTH = 2_048;
+const INVISIBLE_TEXT = /^[\s\p{Default_Ignorable_Code_Point}]*$/u;
+
 /** Workspace files, attachments, plots and generated media. */
 export const fileTools: ToolHandlers = {
   async list_files(ctx, call) {
     const { deps } = ctx;
     const { args } = call;
     const workspace = runWorkspace(ctx, call);
-    return listFilesFromTool(deps.sandbox, workspace, args);
+    return listFilesFromTool(deps.sandbox, workspace, args, (path) =>
+      listStoppedRunFiles(ctx, path),
+    );
   },
   async read_file(ctx, call) {
     const { deps } = ctx;
@@ -210,16 +269,101 @@ export const fileTools: ToolHandlers = {
     const workspace = runWorkspace(ctx, call);
     return renderPlotFromTool(deps, run, args, executionId, workspace, call.finish);
   },
+  async show_products({ deps, run, secrets }, call) {
+    const parsed = ProductsInputSchema.safeParse(call.args);
+    if (!parsed.success) return call.finish({ error: z.prettifyError(parsed.error) });
+    // Readers drop directional controls and collapse whitespace, which can rejoin a secret the
+    // supplied text split or change one written verbatim, so redact the text both before and after.
+    const clean = (value: string | undefined) => {
+      const text = flatProductText(value && redactSecrets(value, secrets));
+      // Text of only invisible characters would show as a blank card, so treat it as missing.
+      return text && !INVISIBLE_TEXT.test(text) ? redactSecrets(text, secrets) : undefined;
+    };
+    const redact = (value: string) => redactSecrets(stripDirectionalControls(value), secrets);
+    const safeUrl = (raw: string | undefined) => {
+      if (!raw || redact(raw) !== raw || !cloudAgentHttpsUrl(raw)) return undefined;
+      const url = new URL(raw);
+      // Normalization and percent-decoding can expose a secret that wasn't present verbatim in the
+      // supplied URL.
+      const parts = [url.href, url.host, url.pathname, url.search, url.hash];
+      return parts.flatMap(percentDecodings).every((part) => redact(part) === part) &&
+        url.href.length <= MAX_PRODUCT_URL_LENGTH
+        ? url.href
+        : undefined;
+    };
+    const safeNumber = (value: number | undefined) =>
+      value === undefined || containsSecret(value, secrets) ? undefined : value;
+    const items = parsed.data.items.map(
+      ({ title, price, badge, store, href, images, rating, reviews }) => ({
+        title: clean(title),
+        price: clean(price),
+        badge: clean(badge),
+        store: clean(store),
+        href: safeUrl(href),
+        images: [...new Set(images.flatMap((image) => safeUrl(image) ?? []))],
+        rating: safeNumber(rating),
+        reviews: safeNumber(reviews),
+      }),
+    );
+    // Drop any item cleaning left unusable (no photo, or a field the item schema no longer accepts),
+    // and any whose clean fields still join into a secret in the line text readers show.
+    const usable = items.flatMap((item) => {
+      const checked = ProductItemSchema.safeParse(item);
+      return checked.success &&
+        !containsSecret(productTextLines({ kind: "products", items: [checked.data] }), secrets)
+        ? [checked.data]
+        : [];
+    });
+    const checked = ProductsInputSchema.safeParse({ items: usable });
+    if (!checked.success)
+      return call.finish({
+        error: usable.length
+          ? z.prettifyError(checked.error)
+          : "No product can be shown: each needs a title and a photo at an https address.",
+      });
+    // Readers also join the items (one line each, or titles in a reply preview), which can form
+    // a secret no single item holds.
+    const block = { kind: "products" as const, ...checked.data };
+    if (
+      containsSecret(
+        [selectableMessageText({ blocks: [block] }), messageReplyPreview([block], "bot").text],
+        secrets,
+      )
+    )
+      return call.finish({ error: "These products together contain a secret. Don't show them." });
+    const message = await publishMessage(deps, run, "bot", [block]);
+    return call.finish({ shown: message === null ? 0 : checked.data.items.length });
+  },
   async attach_file(ctx, call) {
     const { deps, run, bot } = ctx;
-    const filePath = String(call.args.path ?? "");
+    const screenshot = call.args.screenshot === true;
+    let filePath = String(call.args.path ?? "");
+    const pathResult = screenshot ? {} : { path: filePath };
     const fail = async (error: string) => {
       await recordComputerAction(ctx, call, "attach_file", filePath, { error });
-      return call.finish({ error, path: filePath });
+      return call.finish({ error: redactSecrets(error, ctx.secrets), ...pathResult });
     };
-    const read = await readWorkspaceFile(ctx, call, filePath);
-    if ("error" in read) return fail(read.error);
+    let shown: ReturnType<typeof attachedText> = {};
+    const result = (artifactId: string) => ({ ok: true, artifactId, ...pathResult, ...shown });
     try {
+      let bytes: Uint8Array;
+      if (screenshot) {
+        filePath = "screenshot";
+        const observation = await captureBotScreen(ctx, call.name);
+        if ("error" in observation) return fail(observation.error);
+        const extension = observation.mimeType === "image/jpeg" ? "jpg" : "png";
+        filePath = `screenshot-${new Date().toISOString().replaceAll(":", "-")}.${extension}`;
+        bytes = observation.image;
+      } else {
+        const read = await readWorkspaceFile(ctx, call, filePath);
+        if ("error" in read) {
+          return fail(
+            read.error === FILE_NOT_READABLE ? attachableHomeError(ctx, filePath) : read.error,
+          );
+        }
+        bytes = read.bytes;
+        shown = attachedText(filePath, bytes, ctx.secrets);
+      }
       // Background runs post no message (publishMessage drops attachment blocks).
       const background = isBackgroundRunTrigger(run.trigger);
       const lease = runLeaseFor(deps, run.id);
@@ -228,15 +372,14 @@ export const fileTools: ToolHandlers = {
         ctx,
         call,
         filePath,
-        read.bytes,
+        bytes,
         { botId: bot.id, groupId: await artifactGroupId(ctx) },
         {
           name: typeof call.args.name === "string" ? call.args.name : undefined,
           description:
             typeof call.args.description === "string" ? call.args.description : undefined,
         },
-        // The message commits with the artifact row, so a post that fails leaves no artifact
-        // the user was never shown.
+        // Commit the artifact, message and tool result together so a retry cannot post twice.
         background
           ? undefined
           : async (tx, artifact) => {
@@ -250,6 +393,9 @@ export const fileTools: ToolHandlers = {
                 false,
                 lease,
               );
+              if (call.applied && !(await call.persistEffectResult(result(artifact.id), tx))) {
+                throw new AttachmentEffectChangedError();
+              }
             },
       );
       if (committed)
@@ -257,20 +403,57 @@ export const fileTools: ToolHandlers = {
           .notify(run.threadId, committed.eventSeq, committed.firstResponseRunId)
           .catch((error) => getLogger().error("thread message realtime notification", error));
       await recordComputerAction(ctx, call, "attach_file", filePath);
-      return call.finish({ ok: true, artifactId: saved.artifactId, path: filePath });
+      return background ? call.finish(result(saved.artifactId)) : result(saved.artifactId);
     } catch (error) {
+      ctx.context.signal.throwIfAborted();
+      if (error instanceof AttachmentEffectChangedError && call.applied) {
+        const effect = await deps.prisma.externalEffect.findUnique({
+          where: { id: call.applied.effect.id },
+          select: { status: true, result: true },
+        });
+        const settled = effect && resolveDuplicateEffectGate(effect, call.name);
+        return settled?.action === "return"
+          ? settled.result
+          : uncertainEffectResult(call.name, call.args);
+      }
       return fail(error instanceof Error ? error.message : "could not attach file");
     }
   },
 };
 
 /** Read a file from this bot's computer that can become an attachment, without saving it. */
+const ATTACHED_TEXT_SHOWN_CHARS = 1_000;
+
+/** What a text file holds, so the bot has seen what it sent instead of guessing from its size. */
+function attachedText(
+  filePath: string,
+  bytes: Uint8Array,
+  secrets: readonly string[],
+): { content?: string; contentStart?: string } {
+  const mimeType = inferAttachmentMimeType(filePath);
+  if (!mimeType?.startsWith("text/") && mimeType !== "application/json") return {};
+  let text: string;
+  try {
+    text = redactSecrets(new TextDecoder("utf-8", { fatal: true }).decode(bytes), secrets);
+  } catch {
+    return {};
+  }
+  return text.length <= ATTACHED_TEXT_SHOWN_CHARS
+    ? { content: text }
+    : { contentStart: text.slice(0, ATTACHED_TEXT_SHOWN_CHARS) };
+}
+
+export const FILE_NOT_READABLE = "file not found or unreadable";
+export const FILE_TOO_LARGE = "file is too large to attach";
+const COMPUTER_UNREACHABLE = "the computer could not be reached to read the file; try again later";
+
 export async function readWorkspaceFile(
   ctx: RunContext,
   call: ToolCall,
   filePath: string,
 ): Promise<{ error: string } | { bytes: Uint8Array }> {
   const { deps, bot, context } = ctx;
+  if (ctx.computer.available === false) return { error: "no computer is configured for this bot" };
   if (!deps.artifacts) return { error: "artifact storage unavailable" };
   let bytes: Uint8Array;
   try {
@@ -280,8 +463,12 @@ export async function readWorkspaceFile(
       context,
       { maxBytes: deps.maxUploadSizeBytes ?? ATTACHMENT_MAX_BYTES },
     );
-  } catch {
-    return { error: "file not found or unreadable" };
+  } catch (error) {
+    if (isSandboxProviderOutage(error) || error instanceof SandboxProviderAccountError) {
+      return { error: COMPUTER_UNREACHABLE };
+    }
+    if (error instanceof SandboxFileTooLargeError) return { error: FILE_TOO_LARGE };
+    return { error: FILE_NOT_READABLE };
   }
   if (!inferAttachmentMimeType(filePath)) return { error: "unsupported attachment type" };
   return { bytes };
@@ -293,6 +480,9 @@ const CONNECTOR_FILE_MAX_BYTES = 50 * 1024 * 1024;
 export function connectorFileReader(ctx: RunContext, call: ToolCall) {
   return async (filePath: string): Promise<ComputerFile> => {
     const { deps, bot, context } = ctx;
+    if (ctx.computer.available === false) {
+      throw new Error("no computer is configured for this bot");
+    }
     const computer = await ctx.computer.get("tool", call.name);
     let content: Uint8Array;
     try {
@@ -348,5 +538,15 @@ export async function saveWorkspaceFile(
       description: meta.description,
       onAttached,
     },
+  );
+}
+
+function attachableHomeError(ctx: RunContext, filePath: string): string {
+  const shown = redactSecrets(filePath, ctx.secrets);
+  if (ctx.computer.hostEnvironment) return `${shown}: ${FILE_NOT_READABLE}`;
+  if (outsideWorkspaceHome(filePath)) return attachFileOutsideHomeError(shown);
+  return attachFileNotFoundError(
+    shown,
+    ctx.computer.mode === "team" ? teamBotWorkspaceDirectory(ctx.bot.id) : undefined,
   );
 }

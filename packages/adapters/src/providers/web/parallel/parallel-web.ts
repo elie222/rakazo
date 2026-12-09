@@ -6,17 +6,19 @@ import type {
   WebSearchHit,
   WebSearchRequest,
 } from "@rakazo/adapter-kit";
+import { withAbort } from "@rakazo/core";
 import { z } from "zod";
 import { combineSignals } from "../../../integrations/connector-safety.js";
 import type { RemoteTransportDependencies } from "../../../mcp/remote-mcp.js";
 import { callRemoteMcpTool } from "../../../mcp/remote-mcp.js";
+import { rethrowWebProviderBusy } from "../../../web/web-fetch-fallback.js";
 import {
   clampMaxChars,
   clampMaxResults,
   clampOffset,
   pageWindow,
 } from "../../../web/web-limits.js";
-import { assertSafeWebUrl, withAbort } from "../../../web/web-ssrf.js";
+import { assertSafeWebUrl } from "../../../web/web-ssrf.js";
 
 const ENDPOINT = "https://mcp.parallel.ai/mcp";
 const USER_AGENT = "Rakazo/0.1 (+https://github.com/elie222/rakazo; web tools)";
@@ -174,7 +176,7 @@ export class ParallelWebProvider implements WebProvider {
               .map((error) => ({ error_type: error.error_type.slice(0, 1_000) })),
           };
         },
-      ),
+      ).catch(rethrowWebProviderBusy),
       signal,
     );
     const response = responseSchema.safeParse(raw);

@@ -1,7 +1,7 @@
 # Getting started
 
-Rakazo gives you persistent AI bots. Each one has its own conversations, memory, routines, and
-computer, and keeps working on the web, desktop, and mobile apps.
+Rakazo gives you AI bots that each do a job for you. Each one has its own conversations, memory,
+routines, and computer, and you can reach it from the web, desktop, and mobile apps.
 
 ## Start with your first bot
 

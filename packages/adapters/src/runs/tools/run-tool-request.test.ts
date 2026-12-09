@@ -6,6 +6,7 @@ import { relabelVaultItem, resolveLoginFill, storeBotSecret } from "../../secret
 import { fakeDatabase } from "../../secrets/bot-secrets.test-support.js";
 import { EncryptedSecretStore } from "../../secrets/secrets.js";
 import { LOGIN_CODE_FIELD, vaultLoginUseOf } from "../../secrets/vault/vault-card-use.js";
+import { attachFileWithScreenshot } from "../../tools/builtin-computer.tool-definition.js";
 import type { ToolRequest } from "./run-tool-request.js";
 import { prepareScheduleUpdateApproval, prepareToolRequest } from "./run-tool-request.js";
 import { taskTools } from "./run-tools-tasks.js";
@@ -113,6 +114,44 @@ describe("prepareToolRequest: after the bot archived itself", () => {
     const { ctx, request } = ownBotUpdateCall();
     Object.assign(ctx.bot, { name: "Scout", archivedAt: new Date("2026-11-23T12:00:00.000Z") });
     await expect(prepareToolRequest(ctx as never, request())).resolves.toEqual(archived);
+  });
+});
+
+describe("prepareToolRequest: screen attachments", () => {
+  const takeScreenshot = (): ToolRequest => ({
+    ...ownBotUpdateCall().request(),
+    name: "attach_file",
+    args: { screenshot: true },
+  });
+
+  it.each([
+    { trigger: "bot_message", ownerStartedRun: false, outsideMessage: false, asks: true },
+    { trigger: "routine", ownerStartedRun: true, outsideMessage: false, asks: false },
+    { trigger: "user", ownerStartedRun: true, outsideMessage: true, asks: true },
+    { trigger: "user", ownerStartedRun: true, outsideMessage: false, tainted: true, asks: true },
+  ])("sets approval policy for a $trigger run", async (input) => {
+    const ctx = {
+      deps: { prisma: { attempt: { count: async () => 1 } } },
+      run: { trigger: input.trigger },
+      bot: {},
+      state: { tainted: input.tainted },
+      source: { ownerStartedRun: input.ownerStartedRun },
+      trust: { receivedOutsideMessage: async () => input.outsideMessage },
+      tools: { builtins: [attachFileWithScreenshot] },
+    };
+    const request = takeScreenshot();
+    await expect(prepareToolRequest(ctx as never, request)).resolves.toBeUndefined();
+    expect(request).toMatchObject({
+      heldForApproval: input.asks,
+      ignoresAllowRules: input.asks,
+    });
+  });
+
+  it("refuses a runtime call when screenshot attachments were unavailable", async () => {
+    const ctx = { bot: {}, state: {}, tools: { builtins: [] } };
+    await expect(prepareToolRequest(ctx as never, takeScreenshot())).resolves.toEqual({
+      error: "Screenshot attachments are unavailable in this run.",
+    });
   });
 });
 
@@ -252,6 +291,21 @@ describe("schedule tools on another bot's routines", () => {
     const list = call("schedule_list", { bot_id: "child" });
     await expect(list.prepared).resolves.toBeUndefined();
     expect(list.request.heldForApproval).toBeUndefined();
+  });
+
+  it("refuses edits to part of another bot's prompt in a run nobody is watching", async () => {
+    const { prepared } = managedRoutineCall({ ownerStartedRun: false, trigger: "webhook" })(
+      "schedule_update",
+      { bot_id: "child", routineId: "r", promptEdits: [{ find: "a", replace: "b" }] },
+    );
+    await expect(prepared).resolves.toEqual({
+      error: "promptEdits needs a run the owner started. Send the whole prompt instead.",
+    });
+    const own = managedRoutineCall({ ownerStartedRun: false, trigger: "webhook" })(
+      "schedule_update",
+      { bot_name: "Me", routineId: "r", promptEdits: [{ find: "a", replace: "b" }] },
+    );
+    await expect(own.prepared).resolves.toBeUndefined();
   });
 
   it.each(["webhook", "bot_message", "spawn", "tickets"])(
@@ -879,6 +933,7 @@ describe("a schedule_update that needs an approval preview", () => {
     githubEnabled: false,
     messageProvider: null,
     emailSenders: null,
+    eventFilters: {},
   };
   /** A watch has no schedule: it checks for changes every so many minutes. */
   const watching = {
@@ -1284,6 +1339,34 @@ describe("a schedule_update that needs an approval preview", () => {
       ok: true,
       changes: { active: { before: true, after: false } },
     });
+  });
+
+  it("shows a change to part of a prompt and saves it over the prompt the card showed", async () => {
+    const promptEdits = [{ find: "the usual", replace: "fewer" }];
+    const { ctx, request, updateMany } = updateCall({ routineId: "routine-1", promptEdits });
+    await expect(prepareToolRequest(ctx as never, request)).resolves.toBeUndefined();
+    await expect(prepareScheduleUpdateApproval(ctx as never, request)).resolves.toBeUndefined();
+    expect(request.fleetSummary?.lines).toEqual([
+      "Instructions: Order fewer groceries",
+      "Previously: Order the usual groceries",
+    ]);
+    expect(request.effectRequest).toEqual({
+      routineId: "routine-1",
+      promptEdits,
+      expected: { prompt: "Order the usual groceries" },
+    });
+    const replay = {
+      name: "schedule_update",
+      args: request.effectRequest,
+      finish: async (result: unknown) => result,
+    } as never;
+    await expect(taskTools.schedule_update!(ctx as never, replay)).resolves.toMatchObject({
+      ok: true,
+      changes: { prompt: { promptLength: "Order fewer groceries".length } },
+    });
+    expect(updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({ data: { prompt: "Order fewer groceries" } }),
+    );
   });
 
   it("answers a routine that moved after its plain card too, instead of overwriting it", async () => {

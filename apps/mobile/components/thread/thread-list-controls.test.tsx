@@ -6,7 +6,6 @@ import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
 import { LoadEarlierButton } from "./thread-list-controls";
 
-vi.mock("@lingui/react/macro", () => ({ useLingui: () => ({ t: String.raw }) }));
 vi.mock("../../lib/appearance/appearance", () => ({
   mobileTokens: () => ({ mutedForeground: "#777" }),
 }));

@@ -27,6 +27,8 @@ vi.mock("react-native", async () => {
       onLongPress,
       numberOfLines,
       disabled,
+      accessibilityActions,
+      onAccessibilityAction,
       accessibilityState,
       accessibilityRole,
       accessibilityLabel,
@@ -38,6 +40,8 @@ vi.mock("react-native", async () => {
       onLongPress?: () => void;
       numberOfLines?: number;
       disabled?: boolean;
+      accessibilityActions?: readonly { name: string }[];
+      onAccessibilityAction?: (event: { nativeEvent: { actionName: string } }) => void;
       accessibilityState?: { expanded?: boolean; selected?: boolean };
       accessibilityRole?: string;
       accessibilityLabel?: string;
@@ -54,16 +58,51 @@ vi.mock("react-native", async () => {
           "aria-expanded": accessibilityState?.expanded,
           "aria-pressed": accessibilityState?.selected || undefined,
           disabled,
+          "data-actions": accessibilityActions?.map((action) => action.name).join(" "),
           role: accessibilityRole,
           "aria-label": accessibilityLabel,
           onClick: onPress,
-          onContextMenu: onLongPress,
+          // A View has no press handlers, so a long press on one does nothing.
+          onContextMenu: tag === "div" ? undefined : onLongPress,
+          // Stands in for an assistive-technology action: the key names the action.
+          onKeyDown:
+            onAccessibilityAction &&
+            ((event: KeyboardEvent) =>
+              onAccessibilityAction({ nativeEvent: { actionName: event.key } })),
         },
         children,
       );
     };
   return {
     Alert: { alert: vi.fn() },
+    I18nManager: { isRTL: false },
+    Image: ({ source, onError }: { source: { uri: string }; onError?: () => void }) =>
+      createElement("img", { src: source.uri, onError }),
+    ScrollView: ({
+      children,
+      horizontal,
+      snapToInterval,
+      decelerationRate,
+      showsHorizontalScrollIndicator,
+    }: {
+      children?: ReactNode;
+      horizontal?: boolean;
+      snapToInterval?: number;
+      decelerationRate?: string;
+      showsHorizontalScrollIndicator?: boolean;
+    }) =>
+      createElement(
+        "section",
+        {
+          "data-snap": JSON.stringify({
+            horizontal,
+            snapToInterval,
+            decelerationRate,
+            showsHorizontalScrollIndicator,
+          }),
+        },
+        children,
+      ),
     Appearance: { getColorScheme: () => "light", addChangeListener: () => ({ remove() {} }) },
     Linking: { openURL: vi.fn().mockResolvedValue(undefined) },
     Platform: { OS: "ios", select: (options: { ios?: unknown }) => options.ios },
@@ -87,10 +126,22 @@ vi.mock("react-native-reanimated", async () => {
   };
 });
 
-vi.mock("expo-secure-store", () => ({}));
 vi.mock("../../lib/notifications/live-notifications", () => ({ resumeLiveNotifications: vi.fn() }));
 vi.mock("../../lib/api/network-cache", () => ({ clearNetworkCache: vi.fn() }));
-vi.mock("../../lib/artifacts/artifact-open", () => ({ openMobileArtifact: vi.fn() }));
+vi.mock("../../lib/artifacts/artifact-open", () => ({
+  openMobileArtifact: vi.fn(),
+  textMobileArtifact: async () => "<p>Example app</p>",
+}));
+
+const appWebView = vi.hoisted(() =>
+  vi.fn(
+    (_props: {
+      onMessage: (event: { nativeEvent: { data: string } }) => void;
+      onRenderProcessGone?: () => void;
+    }) => null,
+  ),
+);
+vi.mock("react-native-webview", () => ({ WebView: appWebView }));
 
 vi.mock("../../lib/native/native", () => ({
   native: { fill: "fill", fillPressed: "fill-pressed" },
@@ -99,12 +150,18 @@ vi.mock("../../lib/native/native", () => ({
 }));
 
 const linkConfirm = vi.hoisted(() => vi.fn());
+const loadedImages = vi.hoisted(() => new Set<string>());
 
 vi.mock("@rakazo/chat-ui/native", () => ({
   MarkdownLongPressContext: createContext(undefined),
   ChatMarkdown: ({ children }: { children: string }) => <p>{children}</p>,
   withBlockMentions: <T,>(blocks: T) => blocks,
   useNativeLinkConfirm: () => linkConfirm,
+  useLinkFavicon: () => ({ icon: null, unusable: () => undefined }),
+  // Most cases read as someone who turned on loading web images.
+  RemoteImagesContext: createContext(true),
+  remoteImageRenders: (href: string, loadRemote: boolean) => loadRemote || loadedImages.has(href),
+  markRemoteImageLoaded: (href: string) => loadedImages.add(href),
 }));
 
 vi.mock("../messages/message-caption", () => ({
@@ -139,13 +196,13 @@ vi.mock("../native/native-action-button", () => ({
 // Cards this file doesn't exercise; each has its own tests.
 vi.mock("./ask-block", () => ({ AskBlock: () => null }));
 vi.mock("../cards/AppConnectCard", () => ({ AppConnectCard: () => null }));
+vi.mock("../cards/PhoneCallCard", () => ({ PhoneCallCard: () => null }));
 vi.mock("./routine-event-row", () => ({ RoutineEventRows: () => null }));
 vi.mock("../media/audio-attachment", () => ({ AudioAttachment: () => null }));
 vi.mock("../cards/ChoiceCard", () => ({ ChoiceCard: () => null }));
 vi.mock("../cards/ImportSetupCard", () => ({ ImportSetupCard: () => null }));
 vi.mock("../cards/ComputerCard", () => ({ ComputerCard: () => null }));
 vi.mock("../../lib/pages/page-card", () => ({ PageCard: () => null }));
-vi.mock("./mcp-app-card", () => ({ McpAppCard: () => null }));
 vi.mock("../media/inline-image-attachment", () => ({
   InlineImageAttachment: ({ name, onOpen }: { name: string; onOpen: () => void }) => (
     <button type="button" aria-label={name} onClick={onOpen} />
@@ -183,6 +240,7 @@ vi.mock("../../lib/api/api", async (original) => ({
   rpc: vi.fn(async () => ({ ok: true })),
 }));
 
+import { RemoteImagesContext } from "@rakazo/chat-ui/native";
 import { rpc } from "../../lib/api/api";
 import { McpApprovalCard } from "../cards/McpApprovalCard";
 import { MessageBubble } from "./message-bubble";
@@ -344,6 +402,95 @@ describe("thread cards", () => {
     expect(styleOf(container.firstElementChild)).toMatchObject({ gap: 8, width: "100%" });
   });
 
+  it("keeps text around an MCP app card when its Android renderer exits", async () => {
+    await act(async () => {
+      root.render(
+        <Bubble
+          message={{
+            id: "message-1",
+            role: "bot",
+            blocks: [
+              text("Before the app"),
+              {
+                kind: "app",
+                artifactId: "app-1",
+                server: "Example app",
+                tool: "search",
+                toolArguments: {},
+                toolResult: {},
+              },
+              text("After the app"),
+            ],
+          }}
+        />,
+      );
+    });
+
+    const renderer = appWebView.mock.lastCall?.[0];
+    expect(renderer).toBeDefined();
+    act(() =>
+      renderer?.onMessage({
+        nativeEvent: {
+          data: JSON.stringify({
+            type: "rakazo-app:view",
+            message: { jsonrpc: "2.0", id: 1, method: "ui/initialize" },
+          }),
+        },
+      }),
+    );
+    act(() => renderer?.onRenderProcessGone?.());
+
+    expect([...container.firstElementChild!.children].map((piece) => piece.textContent)).toEqual([
+      "Before the app",
+      "After the app",
+    ]);
+  });
+
+  it("folds an MCP app card away while its app reports no height", async () => {
+    await act(async () => {
+      root.render(
+        <Bubble
+          message={{
+            id: "message-1",
+            role: "bot",
+            blocks: [
+              text("Before the app"),
+              {
+                kind: "app",
+                artifactId: "app-1",
+                server: "Example app",
+                tool: "search",
+                toolArguments: {},
+                toolResult: {},
+              },
+            ],
+          }}
+        />,
+      );
+    });
+
+    const renderer = appWebView.mock.lastCall?.[0];
+    const send = (message: object) =>
+      act(() =>
+        renderer?.onMessage({
+          nativeEvent: {
+            data: JSON.stringify({
+              type: "rakazo-app:view",
+              message: { jsonrpc: "2.0", ...message },
+            }),
+          },
+        }),
+      );
+    const card = () => styleOf(container.firstElementChild?.children[1]);
+    send({ id: 1, method: "ui/initialize" });
+
+    send({ method: "ui/notifications/size-changed", params: { height: 0 } });
+    expect(card()).toMatchObject({ height: 0, overflow: "hidden" });
+
+    send({ method: "ui/notifications/size-changed", params: { height: 240 } });
+    expect(card()).not.toHaveProperty("height");
+  });
+
   it.each([helper(), cloud])("preserves a lone $kind card's width and padding", (block) => {
     renderBlocks([block]);
     expect(container.children).toHaveLength(1);
@@ -416,6 +563,202 @@ describe("thread cards", () => {
     expect(container.children).toHaveLength(1);
     expect(container.textContent).toBe("First\nSecond");
     expect(container.querySelectorAll("button")).toHaveLength(1);
+  });
+
+  it("swipes the product cards one at a time without a scroll bar", () => {
+    renderBlocks([
+      {
+        kind: "products",
+        items: [{ title: "Kettle", images: ["https://img.example.test/k.png"] }],
+      },
+    ]);
+    // A 393pt screen: cards are 60% of it, 236pt, with a 12pt gap.
+    expect(JSON.parse(container.querySelector("section")!.getAttribute("data-snap")!)).toEqual({
+      horizontal: true,
+      snapToInterval: 248,
+      decelerationRate: "fast",
+      showsHorizontalScrollIndicator: false,
+    });
+  });
+
+  it("shows every detail on a product card, including a zero rating", () => {
+    i18n.load("en", {});
+    i18n.activate("en");
+    renderBlocks([
+      {
+        kind: "products",
+        items: [
+          {
+            title: "Kettle",
+            href: "https://www.shop.example.test/kettle",
+            images: ["https://img.example.test/k.png"],
+            price: "$32",
+            badge: "Top rated",
+            rating: 0,
+            reviews: 0,
+          },
+        ],
+      },
+    ]);
+    const card = container.querySelector('[role="link"]')!;
+    for (const detail of ["Kettle", "Top rated", "★ 0", "(0)", "$32", "shop.example.test"])
+      expect(card.textContent).toContain(detail);
+    expect(card.querySelector('[aria-label="Rated 0 out of 5"]')).not.toBeNull();
+    expect(card.querySelector('[aria-label="0 reviews"]')).not.toBeNull();
+  });
+
+  it("tries the next photo when one fails, then the store's letter", () => {
+    renderBlocks([
+      {
+        kind: "products",
+        items: [
+          {
+            title: "Kettle",
+            store: "Shop",
+            images: ["https://img.example.test/a.png", "https://img.example.test/b.png"],
+          },
+        ],
+      },
+    ]);
+    const photo = () => container.querySelector("img");
+    act(() => photo()!.dispatchEvent(new Event("error")));
+    expect(photo()?.getAttribute("src")).toBe("https://img.example.test/b.png");
+    act(() => photo()!.dispatchEvent(new Event("error")));
+    expect(photo()).toBeNull();
+    expect(container.querySelector("section")?.textContent).toMatch(/^SKettle/);
+  });
+
+  it("holds every product photo, a store's own host included, until Show photos", () => {
+    i18n.load("en", {});
+    i18n.activate("en");
+    const shop = "https://m.media-amazon.com/images/I/flask.jpg";
+    const held = ["https://img.example.test/held-a.png", "https://img.example.test/held-b.png"];
+    const blocks: MessageBlock[] = [
+      {
+        kind: "products",
+        items: [
+          { title: "Kettle", images: [held[0]!] },
+          { title: "Mug", images: [held[1]!] },
+          { title: "Flask", images: [shop] },
+        ],
+      },
+    ];
+    act(() =>
+      root.render(
+        <RemoteImagesContext.Provider value={false}>
+          <Bubble message={{ id: "message-1", role: "bot", blocks }} />
+        </RemoteImagesContext.Provider>,
+      ),
+    );
+    const photos = () => [...container.querySelectorAll("img")].map((image) => image.src);
+    expect(photos()).toEqual([]);
+    expect(container.querySelector("section")?.textContent).toMatch(/^K/);
+    const show = [...container.querySelectorAll("button")].filter(
+      (button) => button.textContent === "Show photos",
+    );
+    expect(show).toHaveLength(1);
+    act(() => show[0]!.click());
+    expect(photos()).toEqual([...held, shop]);
+    expect(container.textContent).not.toContain("Show photos");
+
+    // Photos the reader already chose stay loaded; when one fails, the card's next photo waits.
+    const backups: MessageBlock = {
+      kind: "products",
+      items: [{ title: "Pot", images: [shop, "https://img.example.test/held-c.png"] }],
+    };
+    act(() =>
+      root.render(
+        <RemoteImagesContext.Provider value={false}>
+          <Bubble message={{ id: "message-2", role: "bot", blocks: [backups] }} />
+        </RemoteImagesContext.Provider>,
+      ),
+    );
+    expect(photos()).toEqual([shop]);
+    act(() => container.querySelector("img")!.dispatchEvent(new Event("error")));
+    expect(photos()).toEqual([]);
+    const backup = [...container.querySelectorAll("button")].find(
+      (button) => button.textContent === "Show photos",
+    );
+    act(() => backup!.click());
+    expect(photos()).toEqual(["https://img.example.test/held-c.png"]);
+    // Once every photo has failed, nothing is left to show.
+    act(() => container.querySelector("img")!.dispatchEvent(new Event("error")));
+    expect(photos()).toEqual([]);
+    expect(container.textContent).not.toContain("Show photos");
+  });
+
+  it("counts a single review in the singular", () => {
+    i18n.load("en", {});
+    i18n.activate("en");
+    renderBlocks([
+      {
+        kind: "products",
+        items: [{ title: "Kettle", images: ["https://img.example.test/k.png"], reviews: 1 }],
+      },
+    ]);
+    expect(container.querySelector('[aria-label="1 review"]')).not.toBeNull();
+  });
+
+  it("offers the message actions on each product without hiding its link", () => {
+    const onLongPress = vi.fn();
+    const onAccessibilityAction = vi.fn();
+    renderBlocks(
+      [
+        {
+          kind: "products",
+          items: [
+            { title: "Kettle", images: ["https://img.example.test/k.png"] },
+            {
+              title: "Mug",
+              href: "https://shop.example.test/mug",
+              images: ["https://img.example.test/m.png"],
+            },
+          ],
+        },
+      ],
+      {
+        actionProps: {
+          onLongPress,
+          accessibilityActions: [{ name: "reply", label: "Reply" }],
+          onAccessibilityAction,
+        },
+      },
+    );
+    const products = [...container.querySelectorAll('[data-actions="reply"]')];
+    expect(products.map((product) => [product.getAttribute("role"), product.textContent])).toEqual([
+      [null, "Kettle"],
+      ["link", "MugSshop.example.test"],
+    ]);
+    act(() => {
+      for (const product of products)
+        product.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true }));
+    });
+    expect(onLongPress).toHaveBeenCalledTimes(2);
+    act(() => {
+      for (const product of products)
+        product.dispatchEvent(new KeyboardEvent("keydown", { key: "reply", bubbles: true }));
+    });
+    expect(onAccessibilityAction.mock.calls).toEqual([
+      [{ nativeEvent: { actionName: "reply" } }],
+      [{ nativeEvent: { actionName: "reply" } }],
+    ]);
+  });
+
+  it("confirms a product link before opening it, wherever the card is pressed", () => {
+    const href = "https://shop.example.test/kettle";
+    renderBlocks([
+      {
+        kind: "products",
+        items: [
+          { title: "Kettle", href, price: "$32", images: ["https://img.example.test/k.png"] },
+        ],
+      },
+    ]);
+    const price = [...container.querySelectorAll("span")].find(
+      (span) => span.textContent === "$32",
+    );
+    act(() => price!.click());
+    expect(linkConfirm).toHaveBeenCalledWith(href);
   });
 
   it("keeps cloud links accessible alongside text", () => {
@@ -557,8 +900,8 @@ describe("thread cards", () => {
     expect(card?.textContent).toContain("Yes");
     expect(card?.textContent).not.toContain("Answered:");
     const buttons = [...container.querySelectorAll("button")];
-    expect(buttons).toHaveLength(2);
-    expect(buttons.every((button) => button.disabled)).toBe(true);
+    expect(buttons).toHaveLength(1);
+    expect(buttons[0]?.disabled).toBe(true);
     expect(buttons[0]?.getAttribute("aria-pressed")).toBe("true");
   });
 

@@ -11,6 +11,8 @@ export const ZH_CN_MESSAGES: Record<string, string> = {
   "Show All": "全部显示",
   "Quick Ask": "快速提问",
   "Open Rakazo": "打开 Rakazo",
+  "Recent Bots": "最近使用的 Bot",
+  "{name}, unread": "{name}，未读",
   "1 unread chat": "1 个未读聊天",
   "{count} unread chats": "{count} 个未读聊天",
   "Quit {name}": "退出 {name}",
@@ -68,8 +70,8 @@ export const ZH_CN_MESSAGES: Record<string, string> = {
   Allow: "允许",
   "Bots on {host} can run commands, read and change files, and launch apps with your account’s permissions. You can revoke access in Settings.":
     "{host} 上的 Bot 可以使用你账户的权限运行命令、读取和更改文件以及打开应用。你可以在设置中撤销访问权限。",
-  "Bots on this local instance can run commands, read and change files, and launch apps with your account’s permissions. You can revoke access from the app menu.":
-    "此本地实例上的 Bot 可以使用你账户的权限运行命令、读取和更改文件以及打开应用。你可以在应用菜单中撤销访问权限。",
+  "Bots on this local instance can run commands, read and change files, and launch apps with your account’s permissions. You can turn it off in Settings.":
+    "此本地实例上的 Bot 可以使用你账户的权限运行命令、读取和更改文件以及打开应用。你可以在设置中关闭它。",
   "Local computer access requires an app-managed local instance.":
     "本地电脑访问需要由应用管理的本地实例。",
   "Local server is unavailable": "本地服务器不可用",
@@ -178,7 +180,7 @@ export const ZH_CN_MESSAGES: Record<string, string> = {
   "Next Bot": "下一个 Bot",
   "Previous Bot": "上一个 Bot",
   "Command Menu…": "命令菜单…",
-  "Toggle Sidebar": "切换边栏",
+  "Toggle Sidebar": "切换侧边栏",
   "Find…": "查找…",
   "Search Bots…": "搜索 Bot…",
   "The window closed before the app loaded.": "应用加载完成前窗口已关闭。",
@@ -197,7 +199,7 @@ export const ZH_CN_MESSAGES: Record<string, string> = {
     "你的 Rakazo 数据在另一个电脑运行时中。请退出正在运行的那个，然后重试。",
   "Run Rakazo without Docker?": "不使用 Docker 运行 Rakazo？",
   "Your bots and data move over. Docker is stopped, not removed.":
-    "你的机器人和数据会一并迁移。Docker 只会被停止，不会被删除。",
+    "你的 Bot 和数据会一并迁移。Docker 只会被停止，不会被删除。",
   Move: "迁移",
   "Keep Docker": "继续使用 Docker",
   "Nothing to install.": "无需安装。",
@@ -232,7 +234,7 @@ export const ZH_CN_MESSAGES: Record<string, string> = {
   "Uninstall…": "卸载…",
   "Uninstall {name}?": "要卸载“{name}”吗？",
   Uninstall: "卸载",
-  "Allow {name} to ask its bot?": "允许“{name}”向它的机器人提问吗？",
+  "Allow {name} to ask its bot?": "允许“{name}”向它的 Bot 提问吗？",
   "Allow {name} to show notifications?": "允许“{name}”显示通知吗？",
   "{name} was removed.": "“{name}”已被移除。",
   "Move to Trash": "移到废纸篓",

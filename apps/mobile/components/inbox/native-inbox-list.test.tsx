@@ -13,6 +13,7 @@ type Modifier = { name: string; value: unknown };
 
 const swift = vi.hoisted(() => ({
   geometry: [] as Array<(frame: { width: number }) => void>,
+  safeArea: { bottom: 0, left: 0, right: 0 },
   openSwipe: null as { current: OpenSwipe | null } | null,
   scrolls: [] as Array<[number | null, number]>,
   overlay: null as null | {
@@ -77,7 +78,7 @@ vi.mock("react-native", () => ({
   ),
 }));
 vi.mock("react-native-safe-area-context", () => ({
-  useSafeAreaInsets: () => ({ bottom: 0, left: 0, right: 0 }),
+  useSafeAreaInsets: () => swift.safeArea,
 }));
 vi.mock("../../lib/layout/floating-header", () => ({
   useFloatingHeaderInset: () => 0,
@@ -107,13 +108,16 @@ type Item = { key: string; swipe: boolean };
 /** A chat row as the native list sees it: it reads the row context the list gives it. */
 function Row({ item }: { item: Item }) {
   const row = useContext(NativeListRowContext);
+  const modifiers = row?.modifiers as unknown as Modifier[] | undefined;
+  const insets = modifiers?.find((modifier) => modifier.name === "listRowInsets")?.value as
+    | { trailing: number }
+    | undefined;
   swift.openSwipe = useContext(InboxSwipeContext);
   return (
     <span
       data-row={item.key}
-      data-native={
-        row ? row.modifiers.map((modifier) => (modifier as unknown as Modifier).name).join(" ") : ""
-      }
+      data-native={modifiers?.map((modifier) => modifier.name).join(" ") ?? ""}
+      data-trailing={insets?.trailing}
       data-width={row?.width}
     />
   );
@@ -123,6 +127,7 @@ let container: HTMLDivElement;
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   swift.geometry = [];
+  swift.safeArea = { bottom: 0, left: 0, right: 0 };
   container = document.createElement("div");
 });
 afterEach(() => vi.unstubAllGlobals());
@@ -148,8 +153,7 @@ function render(
         header={extra.header}
         empty={extra.empty}
         footer={<span data-footer />}
-        gutters={{ left: 8, right: 8 }}
-        column={{ left: 8, right: 8 }}
+        sideInsets={{ left: 8, right: 8 }}
         width={extra.width ?? 378}
         avatarViewport={
           (extra.viewport ?? {
@@ -201,25 +205,48 @@ it("gives hosted content the row width the list measures", () => {
   act(() => root.unmount());
 });
 
-it("follows a resize once the measured spacer has scrolled out of view", () => {
+it.each([
+  { resize: "divider drag", before: 378, after: 578, chatInset: 0, beforeRow: 378, afterRow: 578 },
+  {
+    resize: "rotation with a side status area",
+    before: 317,
+    after: 309,
+    chatInset: 72,
+    beforeRow: 317,
+    afterRow: 309,
+  },
+  {
+    resize: "rotation with a wide sidebar",
+    before: 880,
+    after: 840,
+    chatInset: 48,
+    beforeRow: 720,
+    afterRow: 720,
+  },
+])("fits the sidebar after $resize with the measured spacer offscreen", (scenario) => {
+  const { before, after, chatInset, beforeRow, afterRow } = scenario;
   const props = {
     data: [{ key: "bot:1", swipe: true }],
     keyExtractor: (item: Item) => item.key,
     renderItem: ({ item }: { item: Item }) => <Row item={item} />,
     isNativeRow: (item: Item) => item.swipe,
-    gutters: { left: 8, right: 8 },
-    column: { left: 8, right: 8 },
+    sideInsets: { left: 0, right: 0 },
     avatarViewport: { update: vi.fn(), subscribe: () => () => {}, has: () => false } as never,
     onRefresh: async () => undefined,
     signals: [],
     showJumpPills: false,
   };
   const root = createRoot(container);
-  act(() => root.render(<NativeInboxList<Item> {...props} width={378} />));
-  act(() => swift.geometry.at(-1)?.({ width: 362 }));
-  // The divider is dragged wider while the spacer is off screen, so it reports nothing.
-  act(() => root.render(<NativeInboxList<Item> {...props} width={578} />));
-  expect(container.querySelector<HTMLElement>('[data-row="bot:1"]')?.dataset.width).toBe("562");
+  const row = () => container.querySelector<HTMLElement>('[data-row="bot:1"]')?.dataset;
+  swift.safeArea.right = chatInset;
+  act(() => root.render(<NativeInboxList<Item> {...props} width={before} />));
+  act(() => swift.geometry.at(-1)?.({ width: beforeRow }));
+  expect(row()?.trailing).toBe(String((before - beforeRow) / 2));
+
+  swift.safeArea.right = 0;
+  act(() => root.render(<NativeInboxList<Item> {...props} width={after} />));
+  expect(row()?.width).toBe(String(afterRow));
+  expect(row()?.trailing).toBe(String((after - afterRow) / 2));
   act(() => root.unmount());
 });
 
@@ -270,8 +297,7 @@ it("draws no rows until it knows a row's width, so none keeps a wrong first layo
         keyExtractor={(item) => item.key}
         renderItem={({ item }) => <Row item={item} />}
         isNativeRow={(item) => item.swipe}
-        gutters={{ left: 0, right: 0 }}
-        column={{ left: 0, right: 0 }}
+        sideInsets={{ left: 0, right: 0 }}
         width={362}
         avatarViewport={{ update: vi.fn(), subscribe: () => () => {}, has: () => false } as never}
         onRefresh={async () => undefined}
@@ -310,8 +336,7 @@ it("keeps the same native list when the pills hide, as during a refresh", () => 
     keyExtractor: (item: Item) => item.key,
     renderItem: ({ item }: { item: Item }) => <Row item={item} />,
     isNativeRow: (item: Item) => item.swipe,
-    gutters: { left: 0, right: 0 },
-    column: { left: 0, right: 0 },
+    sideInsets: { left: 0, right: 0 },
     width: 362,
     avatarViewport: { update: vi.fn(), subscribe: () => () => {}, has: () => false } as never,
     onRefresh: async () => undefined,

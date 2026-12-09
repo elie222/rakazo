@@ -39,7 +39,7 @@ test("saves a contact, a card billed to it, and a login from Settings, showing n
   await startNew("card");
   await editor.getByLabel("Card number", { exact: true }).fill("4242424242424242");
   await expect(editor.getByTestId("vault-card-brand")).toHaveText("Visa");
-  await editor.getByLabel("Expiry", { exact: true }).fill("0830");
+  await editor.getByLabel("Expiry", { exact: true }).fill("0899");
   await editor.getByLabel("Security code", { exact: true }).fill("123");
   await chooseOption(editor.getByLabel("Billing address", { exact: true }), "Home");
   await editor.getByRole("button", { name: "Add a note", exact: true }).click();
@@ -79,7 +79,7 @@ test("saves a contact, a card billed to it, and a login from Settings, showing n
   const rows = vault.getByTestId("vault-credential-row");
   await expect(rows).toHaveCount(3);
   await expect(vault.getByText("Visa ·· 4242", { exact: true })).toBeVisible();
-  await expect(vault.getByText("Expires 08/30 · For travel", { exact: true })).toBeVisible();
+  await expect(vault.getByText("Expires 08/99 · For travel", { exact: true })).toBeVisible();
   await expect(vault.getByText("Home", { exact: true })).toBeVisible();
   await expect(vault.getByTestId("vault-filter-card")).toBeVisible();
   await captureScreenshot(page, testInfo, "vault-list");

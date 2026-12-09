@@ -94,8 +94,8 @@ function connectorPages() {
 }
 
 describe("runtime context policy", () => {
-  it.each([200_000, 80_000])(
-    "retains connector pages newest-first within a %i context budget",
+  it.each([1_000_000, 200_000, 80_000])(
+    "keeps used connector pages whole newest-first, within the cap, at a %i window",
     (contextWindow) => {
       const { request, context, bodies } = connectorPages();
       const policy = createRuntimeContextPolicy({ ...request, contextStrategy: "retrieval" });
@@ -110,17 +110,13 @@ describe("runtime context policy", () => {
           JSON.stringify(message.content) ===
           JSON.stringify([{ type: "text", text: bodies[index] }]),
       );
-      if (contextWindow === 200_000) expect(whole).toEqual(bodies.map(() => true));
-      else {
-        const firstWhole = whole.indexOf(true);
-        expect(firstWhole).toBeGreaterThan(0);
-        expect(firstWhole).toBeLessThan(10);
-        expect(whole).toEqual(whole.map((_, index) => index >= firstWhole));
-        for (const page of pages.slice(0, firstWhole))
-          expect(JSON.stringify(page.content)).toContain(
-            "Earlier result shortened after you read it",
-          );
-      }
+      const firstWhole = whole.indexOf(true);
+      expect(firstWhole).toBeGreaterThan(0);
+      expect(whole).toEqual(whole.map((_, index) => index >= firstWhole));
+      for (const page of pages.slice(0, firstWhole))
+        expect(JSON.stringify(page.content)).toContain(
+          "Earlier result shortened after you read it",
+        );
       expect(policy.getDecision()!.estimatedInputTokens).toBeLessThanOrEqual(contextWindow - 4096);
     },
   );
@@ -678,6 +674,28 @@ describe("runtime context policy", () => {
     }).prepareContext(context, { ...model, contextWindow: 12000 });
     expect(prepared.messages.length).toBeLessThan(context.messages.length);
     expect(prepared.messages.at(-1)).toEqual(context.messages.at(-1));
+  });
+  it("keeps the bounded routine history when it fits the model window", () => {
+    const { request, context } = fixture(20);
+    const policy = createRuntimeContextPolicy({
+      ...request,
+      routineId: "routine",
+      recentRoutineHistory: true,
+      contextStrategy: "snapshots",
+    });
+    expect(policy.prepareContext(context, { ...model, contextWindow: 24000 }).messages).toEqual(
+      context.messages,
+    );
+  });
+  it("keeps navigation to older messages when an in-chat routine exceeds the window", () => {
+    const { request, context } = fixture();
+    const policy = createRuntimeContextPolicy({
+      ...request,
+      routineId: "routine",
+      contextStrategy: "snapshots",
+    });
+    const prepared = policy.prepareContext(context, { ...model, contextWindow: 12000 });
+    expect(prepared.messages[0]?.content).toContain("message message-21 at 2026-01-01T00:00:00Z");
   });
   it("creates navigation snapshots from originals with IDs and dates without inference", () => {
     const { request, context } = fixture();

@@ -1,11 +1,14 @@
 import { createHash, randomBytes } from "node:crypto";
 import { ORPCError } from "@orpc/server";
 import type { TransactionalEmail } from "@rakazo/adapter-kit";
+import type { PluginRepoFetcher } from "@rakazo/adapters";
 import {
   fetchAnonymousGitHubRepo,
+  NotRemoteMcpServerError,
   parsePluginSource,
   pluginDisplayName,
   previewPluginInstall,
+  readRemoteMcpDetails,
 } from "@rakazo/adapters";
 import {
   emailLocale,
@@ -24,8 +27,10 @@ import type {
 import {
   INTEGRATION_CLAIM_CONFIRM_PATH,
   INTEGRATION_CLAIMS_PATH,
+  INTEGRATIONS_DIRECTORY_URL,
   IntegrationClaimInputSchema,
   integrationPageUrl,
+  McpRemoteEndpointSchema,
   PLUGIN_SUBMISSION_PREVIEW_PATH,
   PLUGIN_SUBMISSIONS_PATH,
   PluginSubmissionInputSchema,
@@ -90,6 +95,76 @@ function parseSubmissionSource(source: string): SourceRef {
   return ref;
 }
 
+/** A submitted URL is a GitHub repository holding a plugin, or else a remote MCP server. */
+function isRepositoryUrl(source: string): boolean {
+  return new URL(source).hostname === "github.com";
+}
+
+function parseSubmissionEndpoint(source: string): string {
+  const endpoint = McpRemoteEndpointSchema.safeParse(source);
+  if (!endpoint.success || !endpoint.data.startsWith("https://")) {
+    throw new ClientError("BAD_REQUEST", "Use a GitHub repository or an https MCP server URL");
+  }
+  return endpoint.data;
+}
+
+/**
+ * An approved MCP server has no repository, so it installs as a plugin made from its listing,
+ * under a source of its own that pins the listing's content like a commit pins a repository's.
+ */
+const LISTED_SERVER_SOURCE = "https://rakazo.com/mcp/";
+
+function listedServerPlugin(
+  row: Pick<PluginSubmissionRow, "name" | "description" | "website">,
+  endpoint: string,
+) {
+  const name = pluginSlug(row.name);
+  const files = [
+    {
+      path: "plugin.json",
+      content: JSON.stringify({
+        $schema: "https://agent-plugins.org/schemas/1.1.0/plugin.schema.json",
+        name,
+        description: row.description,
+        ...(row.website && { homepage: row.website }),
+      }),
+    },
+    {
+      path: "mcp.json",
+      content: JSON.stringify({ mcpServers: { [name]: { type: "http", url: endpoint } } }),
+    },
+  ];
+  const listing = [row.name, row.description, row.website, endpoint];
+  const resolvedSha = createHash("sha1").update(JSON.stringify(listing)).digest("hex");
+  return { files, resolvedSha };
+}
+
+/** Serves approved MCP servers' listings to plugin previews and installs; repositories pass through. */
+export function withListedServers(
+  prisma: PrismaClient,
+  fetcher: PluginRepoFetcher,
+): PluginRepoFetcher {
+  return async (ref, signal) => {
+    if (!ref.gitUrl.startsWith(LISTED_SERVER_SOURCE)) return fetcher(ref, signal);
+    const row = await prisma.pluginSubmission.findFirst({
+      where: {
+        id: ref.gitUrl.slice(LISTED_SERVER_SOURCE.length),
+        status: "approved",
+        endpoint: { not: null },
+      },
+    });
+    if (!row) throw new Error("Listed MCP server not found");
+    return listedServerPlugin(row, row.endpoint!);
+  };
+}
+
+function pluginSlug(name: string): string {
+  return name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "");
+}
+
 /** A claimant who reads mail at the website's domain speaks for the app. */
 function emailMatchesWebsite(email: string, website: string): boolean {
   const domain = email.slice(email.lastIndexOf("@") + 1).toLowerCase();
@@ -133,7 +208,7 @@ function pluginSubmissionDto(
     relatedPlugins: row.relatedPlugins?.flatMap(({ source }) =>
       source ? [browseUrl(source)] : [],
     ),
-    source: row.source ? browseUrl(row.source) : null,
+    source: row.source ? browseUrl(row.source) : row.endpoint,
     description: row.description,
     testing: row.testing,
     status: row.status as PluginSubmissionStatus,
@@ -184,20 +259,24 @@ function submissionData(body: unknown) {
     };
   }
   try {
+    const listing = {
+      ...input,
+      website: input.website ?? null,
+      logo: input.logo ?? null,
+      testing: input.testing || null,
+      claim: null,
+    };
+    if (!isRepositoryUrl(input.source)) {
+      const endpoint = parseSubmissionEndpoint(input.source);
+      return {
+        match: { endpoint },
+        data: { ...listing, source: null, endpoint },
+        requestedClaim,
+      };
+    }
     const ref = parseSubmissionSource(input.source);
     const source = sourceString(ref, ref.ref);
-    return {
-      match: { source },
-      data: {
-        ...input,
-        source,
-        website: input.website ?? null,
-        logo: input.logo ?? null,
-        testing: input.testing || null,
-        claim: null,
-      },
-      requestedClaim,
-    };
+    return { match: { source }, data: { ...listing, source }, requestedClaim };
   } catch (error) {
     return { issues: [{ field: "source", message: (error as Error).message }] };
   }
@@ -313,14 +392,51 @@ export function pluginSubmissionRoutes(
       return c.json({ error: "Send the repository URL as JSON" }, 400);
     }
     const input = PluginSubmissionPreviewInputSchema.safeParse(body);
-    if (!input.success) return c.json({ error: "Enter a public GitHub repository URL" }, 400);
+    if (!input.success) {
+      return c.json({ error: "Enter a GitHub repository or MCP server URL" }, 400);
+    }
+    const signal = c.req.raw.signal;
+    if (!isRepositoryUrl(input.data.source)) {
+      let endpoint: string;
+      try {
+        endpoint = parseSubmissionEndpoint(input.data.source);
+      } catch (error) {
+        return c.json({ error: (error as Error).message }, 400);
+      }
+      try {
+        const details = await readRemoteMcpDetails(endpoint, {
+          signal: deadlineSignal(8_000, signal),
+        });
+        const { shape } = PluginSubmissionPreviewSchema;
+        return c.json(
+          PluginSubmissionPreviewSchema.parse({
+            name:
+              shape.name.safeParse(details.name?.slice(0, 80)).data ?? new URL(endpoint).hostname,
+            description:
+              shape.description.safeParse(details.description?.slice(0, 2000)).data ?? null,
+            website: shape.website.safeParse(details.website).data ?? null,
+            logo: shape.logo.safeParse(details.logo).data ?? null,
+          }),
+        );
+      } catch (error) {
+        if (signal.aborted) throw error;
+        return c.json(
+          {
+            error:
+              error instanceof NotRemoteMcpServerError
+                ? error.message
+                : "Could not load details from this URL",
+          },
+          400,
+        );
+      }
+    }
     try {
       parseSubmissionSource(input.data.source);
     } catch (error) {
       return c.json({ error: (error as Error).message }, 400);
     }
     if (previews("all") > PREVIEWS_PER_HOUR) return tooMany();
-    const signal = c.req.raw.signal;
     try {
       const plugin = await previewPluginInstall({
         source: input.data.source,
@@ -472,7 +588,22 @@ export async function reviewPluginSubmission(
   if (row.status !== "pending") throw new ORPCError("CONFLICT", { message: "Already reviewed" });
   let listing = {};
   // A claim only changes how its page reads, so there is no plugin to check.
-  if (input.decision === "approve" && row.source) {
+  if (input.decision === "approve" && row.endpoint) {
+    await assertMcpRemoteEndpoint(row.endpoint, deps);
+    await readRemoteMcpDetails(row.endpoint, {
+      signal,
+      resolveHostname: deps.remoteConnectors?.resolveHostname,
+    }).catch((error) => {
+      if (signal?.aborted) throw error;
+      throw new ClientError("BAD_REQUEST", "This URL did not answer as an MCP server");
+    });
+    const { resolvedSha } = listedServerPlugin(row, row.endpoint);
+    listing = {
+      pinnedSource: `${LISTED_SERVER_SOURCE}${row.id}@${resolvedSha}`,
+      hasConnector: true,
+      skillCount: 0,
+    };
+  } else if (input.decision === "approve" && row.source) {
     // Approval lists the commit that was checked, the same way the other registries pin theirs.
     const preview = await previewPluginInstall({
       source: row.source,
@@ -486,9 +617,6 @@ export async function reviewPluginSubmission(
       );
     });
     for (const server of preview.mcpServers) await assertMcpRemoteEndpoint(server.endpoint, deps);
-    if (preview.skipped.some((part) => part.kind !== "unsupported_field")) {
-      throw new ORPCError("BAD_REQUEST", { message: "This plugin would only install in part" });
-    }
     if (!preview.skills.length && !preview.mcpServers.length) {
       throw new ORPCError("BAD_REQUEST", { message: "This plugin has no skills or MCP servers" });
     }
@@ -508,6 +636,15 @@ export async function reviewPluginSubmission(
   });
   if (decided.count === 0)
     throw new ORPCError("CONFLICT", { message: "Changed or already reviewed. Reload to see it." });
+  const reviewed = await deps.prisma.pluginSubmission.findUniqueOrThrow({
+    where: { id: row.id },
+    include: { integrationClaim: submissionRelations.integrationClaim },
+  });
+  const claim = reviewed.integrationClaim;
+  const integrationUrl =
+    claim?.status === "approved" && claim.claim
+      ? integrationPageUrl(claim.claim)
+      : INTEGRATIONS_DIRECTORY_URL;
   // The decision is saved: the author's language (English without an account) only shapes the email.
   sendLater(
     deps,
@@ -516,14 +653,19 @@ export async function reviewPluginSubmission(
       .catch(() => null)
       .then((author) =>
         pluginSubmissionReviewedEmail(
-          { email: row.email, name: row.name, status, reason, claim: row.claim !== null },
+          {
+            email: row.email,
+            name: row.name,
+            status,
+            reason,
+            claim: row.claim !== null,
+            integrationUrl,
+          },
           emailLocale(author?.locale),
         ),
       ),
   );
-  return pluginSubmissionDto(
-    await deps.prisma.pluginSubmission.findUniqueOrThrow({ where: { id: row.id } }),
-  );
+  return pluginSubmissionDto(reviewed);
 }
 
 /** Newest approval per repository and folder. */
@@ -540,10 +682,7 @@ export async function approvedPluginEntries(
     const installedSource = sourceString(parsePluginSource(source), undefined);
     if (listed.has(installedSource)) return [];
     listed.add(installedSource);
-    const name = row.name
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, "-")
-      .replace(/^-|-$/g, "");
+    const name = pluginSlug(row.name);
     return [
       {
         id: `${PLUGIN_REGISTRY}:${source}`,

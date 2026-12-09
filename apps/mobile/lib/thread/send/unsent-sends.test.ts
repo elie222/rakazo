@@ -20,7 +20,6 @@ vi.mock("react-native", () => ({
   Alert: { alert: vi.fn() },
   AppState: { addEventListener: () => ({ remove: () => {} }) },
 }));
-vi.mock("expo-router", () => ({ router: { push: vi.fn() } }));
 vi.mock("../../api/api", () => ({
   currentApiBase: () => "https://api.example.test",
   isServerReachable: vi.fn(),

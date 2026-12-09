@@ -70,8 +70,6 @@ vi.mock("react-native", () => ({
   Alert: { alert: vi.fn() },
 }));
 vi.mock("../../native/ios-action-sheet", () => ({ showIOSActionSheet: vi.fn() }));
-vi.mock("expo-router", () => ({ router: { push: vi.fn() } }));
-vi.mock("expo-secure-store", () => ({}));
 vi.mock("../../notifications/live-notifications", () => ({ resumeLiveNotifications: vi.fn() }));
 vi.mock("../../api/network-cache", () => ({ clearNetworkCache: vi.fn() }));
 vi.mock("../../../components/native/native-symbol", () => ({ NativeSymbol: () => null }));
@@ -107,7 +105,7 @@ function payload(text = "Hello"): SendPayload {
       { id: "attachment-1", name: "photo.png", mimeType: "image/png", contentBase64: "fake" },
     ],
     replyTargetId: "reply-1",
-    replyQuote: "Quoted message",
+    replyQuotes: [{ messageId: "reply-1", text: "Quoted message" }],
   };
 }
 
@@ -117,7 +115,7 @@ describe("composer settlement", () => {
     mentions: [{ kind: "bot", id: "bot-1", name: "Bot" }],
     skill: null,
     replyTargetId: "reply-1",
-    replyQuote: "Quoted message",
+    replyQuotes: [{ messageId: "reply-1", text: "Quoted message" }],
     attachmentIds: ["attachment-1"],
   };
   it("clears an unchanged composition", () => {
@@ -129,7 +127,7 @@ describe("composer settlement", () => {
     { mentions: [{ kind: "bot", id: "bot-2", name: "Bot" }] },
     { skill: { id: "skill-1", name: "Skill", description: "", source: "user", readOnly: false } },
     { replyTargetId: "reply-2" },
-    { replyQuote: "Edited quote" },
+    { replyQuotes: [{ messageId: "reply-1", text: "Edited quote" }] },
     { attachmentIds: ["attachment-1", "attachment-2"] },
     { attachmentIds: [] },
   ])("keeps an edited composition: %j", (edit) => {

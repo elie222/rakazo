@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { BillingStatus } from "./billing.js";
 import { modelCreditsUsd } from "./billing.js";
-import { planUsagePercent } from "./usage.js";
+import { PlanLimitsSchema, planUsagePercent, planWindowRemainingPercent } from "./usage.js";
 
 describe("modelCreditsUsd", () => {
   const status = (overrides: Partial<BillingStatus>) => overrides as BillingStatus;
@@ -38,7 +38,57 @@ describe("planUsagePercent", () => {
           label: "B",
           windows: [{ period: "session", usedPercent: 93, resetsAt: null }],
         },
+        {
+          credentialId: "c",
+          name: "C",
+          label: "C",
+          status: "unavailable",
+          fetchedAt: null,
+          windows: [],
+        },
       ]),
     ).toBe(64);
+    expect(
+      planUsagePercent([
+        {
+          credentialId: "c",
+          name: "C",
+          label: "C",
+          status: "unavailable",
+          fetchedAt: null,
+          windows: [],
+        },
+      ]),
+    ).toBeNull();
+  });
+});
+
+describe("remaining allowance helpers and schema", () => {
+  it("computes remaining percentages clamped to 0..100", () => {
+    expect(planWindowRemainingPercent({ usedPercent: 42 })).toBe(58);
+    expect(planWindowRemainingPercent({ usedPercent: 100 })).toBe(0);
+    expect(planWindowRemainingPercent({ usedPercent: 0 })).toBe(100);
+  });
+
+  it("requires at least one window unless status is unavailable", () => {
+    expect(
+      PlanLimitsSchema.safeParse({
+        credentialId: "c1",
+        name: "Claude",
+        label: "Claude",
+        status: "unavailable",
+        fetchedAt: null,
+        windows: [],
+      }).success,
+    ).toBe(true);
+    expect(
+      PlanLimitsSchema.safeParse({
+        credentialId: "c1",
+        name: "Claude",
+        label: "Claude",
+        status: "ok",
+        windows: [],
+      }).success,
+    ).toBe(false);
   });
 });

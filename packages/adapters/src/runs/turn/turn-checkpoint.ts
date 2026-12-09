@@ -3,12 +3,18 @@ import type { Message, ToolCall } from "@earendil-works/pi-ai";
 import type { AgentRunModel } from "@rakazo/adapter-kit";
 import { TRANSCRIPT_RESULT_OMITTED } from "../../meetings/meeting-chat.prompt.js";
 import { READ_MEETING_TRANSCRIPT } from "../../meetings/meeting-chat.tool-definition.js";
+import {
+  expireToolResultNotice,
+  TOOL_RESULT_UNAVAILABLE,
+} from "../../runtime/context/tool-result-recovery.prompt.js";
+import { READ_TOOL_RESULT } from "../../runtime/context/tool-result-recovery.tool-definition.js";
 import { withoutThinkingFrom } from "../../runtime/thinking-signatures.js";
 
 export interface ComputerModeSelection {
   provider: string;
   id: string;
   connectionId?: string;
+  fixedPersonalConnection?: true;
   auth: "oauth" | "api-key";
   thinkingLevel?: AgentRunModel["thinkingLevel"];
 }
@@ -35,16 +41,14 @@ export interface TurnCheckpoint {
   foundConnectorTools?: [id: string, connectorId: string][];
   /** The instructions the saved system prompt was built from; own writes resume guarding on it. */
   ownInstructionsBaseline?: string;
-  /** The origins each call's results came from (see RunState.resultOrigins). */
-  resultOrigins?: [executionId: string, origins: string[]][];
-  /** See RunState.markedOutsideContent; absent on checkpoints that predate it. */
-  markedOutsideContent?: boolean;
   /** Executor-assigned occurrences include canonical arguments and the paused call. */
   effectOccurrences?: Array<{ executionId: string; fingerprint: string; occurrence: number }>;
   /** Tool calls the turn made before it was saved; the resumed turn counts on from here. */
   toolCallCount?: number;
   /** The reply so far, saved only when the turn was handed back between steps. */
   reply?: unknown;
+  routineItemsEnabled?: true;
+  routineItemNotes?: unknown;
   /** Only explicit sequential checkpoints guarantee an unstarted tail. */
   executionMode?: "parallel" | "sequential";
 }
@@ -52,16 +56,32 @@ export interface TurnCheckpoint {
 export function serializeTurnCheckpoint(checkpoint: TurnCheckpoint): string {
   return JSON.stringify({
     ...checkpoint,
-    messages: checkpoint.messages.map(withoutSavedMeetingResult),
+    messages: checkpoint.messages.map(withoutSavedToolEvidence),
   });
 }
 
-/** Keep the wire result paired with its call while leaving the transcript in its authorized store. */
-export function withoutSavedMeetingResult<T extends AgentMessage>(message: T): T {
-  if (message.role !== "toolResult" || message.toolName !== READ_MEETING_TRANSCRIPT) return message;
+/** Keep the wire result paired with its call without saving the evidence the tool read. */
+export function withoutSavedToolEvidence<T extends AgentMessage>(message: T): T {
+  if (message.role !== "toolResult") return message;
+  const note =
+    message.toolName === READ_MEETING_TRANSCRIPT
+      ? TRANSCRIPT_RESULT_OMITTED
+      : message.toolName === READ_TOOL_RESULT
+        ? TOOL_RESULT_UNAVAILABLE
+        : undefined;
+  if (!note) {
+    const content = message.content.map((part) => {
+      if (part.type !== "text") return part;
+      const text = expireToolResultNotice(part.text);
+      return text === part.text ? part : { ...part, text };
+    });
+    return content.some((part, index) => part !== message.content[index])
+      ? { ...message, content }
+      : message;
+  }
   return {
     ...message,
-    content: [{ type: "text", text: TRANSCRIPT_RESULT_OMITTED }],
+    content: [{ type: "text", text: note }],
     details: undefined,
   };
 }
@@ -90,7 +110,7 @@ export function restoreTurnCheckpoint(
   ) {
     throw new Error("Unsupported turn checkpoint");
   }
-  const messages = checkpoint.messages.map(withoutSavedMeetingResult);
+  const messages = checkpoint.messages.map(withoutSavedToolEvidence);
   while (messages.at(-1)?.role === "assistant") {
     const tail = messages.at(-1)!;
     if (tail.role !== "assistant" || (tail.stopReason !== "aborted" && tail.stopReason !== "error"))

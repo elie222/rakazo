@@ -20,6 +20,7 @@ import {
 import { fetchFresh } from "@rakazo/core/query";
 import { modelDisconnectWarning } from "@rakazo/i18n/model-disconnect";
 import { localizeModelEntry } from "@rakazo/i18n/model-provider";
+import { toast } from "@rakazo/ui-web";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useCopyText } from "../../lib/copy-text";
@@ -108,7 +109,6 @@ export function useModelSettings(onClose: () => void, scope: SettingsScope) {
     setError,
     setHeaderRows,
     setModelId,
-    setNotice,
     setProvider,
     setThinkingLevel,
     thinkingLevel,
@@ -182,6 +182,9 @@ export function useModelSettings(onClose: () => void, scope: SettingsScope) {
       fetchFresh(queryClient, credentialsQuery, { reuse }),
       fetchFresh(queryClient, meQuery, { reuse }),
     ]);
+    if (!reuse) {
+      void queryClient.invalidateQueries({ queryKey: queries.usage.limits.key() });
+    }
     if (refreshRevision !== refreshRevisionRef.current) return undefined;
     applyLoaded(nextCatalog, nextCredentials, nextMe, selectionRevision, savedModelId);
     return nextCredentials;
@@ -294,7 +297,7 @@ export function useModelSettings(onClose: () => void, scope: SettingsScope) {
   );
   // Space still bills the host while this provider matches; model id alone is not credentials.
   const usingServerCredentials = provider === me?.hostCredentialProvider;
-  const acceptsKey = selected?.auth !== "oauth";
+  const acceptsKey = selected?.auth !== "oauth" && selected?.auth !== "cli";
   const subscriptionSignIn = selected?.signIn !== undefined;
   // Effort levels for the staged catalog model — "off" stays out, matching the
   // per-bot Thinking picker.
@@ -388,7 +391,6 @@ export function useModelSettings(onClose: () => void, scope: SettingsScope) {
     if (request.status === "incomplete") return;
     const { input, savingWithoutKey, activeModelId } = request;
     setError(null);
-    setNotice(null);
     setPending(settingsOnly ? "settings" : "connect");
     // Opening another connection while this saves leaves that form alone; field edits
     // in this form still adopt the connection the save creates.
@@ -412,7 +414,7 @@ export function useModelSettings(onClose: () => void, scope: SettingsScope) {
           credentialId: saved?.id,
         });
       // A fresh connection speaks for itself through the Active model row.
-      if (isOpenAiCompatible || savingWithoutKey) setNotice(t`Saved.`);
+      if (isOpenAiCompatible || savingWithoutKey) toast.success(t`Saved`);
     } catch (err) {
       if (stillSelected()) setError(connectionErrorText(err, t`Could not connect this provider`));
     } finally {
@@ -421,18 +423,20 @@ export function useModelSettings(onClose: () => void, scope: SettingsScope) {
   }
 
   async function disconnectCredential() {
-    if (!selected || !credential) return;
+    if (!credential) return;
     cancelOAuthAttempt();
     setError(null);
-    setNotice(null);
     setPending("disconnect");
     try {
-      await rpc.models.disconnect({ provider: selected.provider, credentialId: credential.id });
+      await rpc.models.disconnect({
+        provider: selected?.provider ?? credential.provider,
+        credentialId: credential.id,
+      });
       setCredentialId(null);
       setApiKey("");
       setThinkingLevel(null);
       await refresh();
-      setNotice(t`Disconnected ${disconnectName}.`);
+      toast.success(t`Disconnected ${disconnectName}`);
     } catch (err) {
       setError(errorText(err, t`Could not disconnect this provider`));
     } finally {
@@ -447,7 +451,6 @@ export function useModelSettings(onClose: () => void, scope: SettingsScope) {
 
   function beginSelectedSubscriptionSignIn() {
     if (!selected) return;
-    setNotice(null);
     const intent = intentRef.current;
     oauthChoiceRef.current = {
       choice: { provider: selected.provider, modelId: selected.id },

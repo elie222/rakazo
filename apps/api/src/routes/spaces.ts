@@ -26,16 +26,23 @@ import {
   runAsTenant,
   SPACE_DELETION_CLAIM_TIMEOUT_MS,
   SpaceNotFoundError,
+  saveSpacePolicy,
   setSpaceSettingOverride,
   spaceSettingOverrides,
 } from "@rakazo/db";
 import { hasChatHistory } from "../account/first-bot.js";
+import { rosterAvatarFile } from "../bots/bot-avatar-file.js";
 import { otherSpaceOfBot, otherSpaceOfGroup } from "../bots/bot-space.js";
 import { invitationRecipientKey, sendInvitationEmail } from "../email/invitation-email.js";
 import type { RouterDeps } from "../router.js";
 import { listRoutinesDto } from "../routines/routines.js";
 import { deleteSpaceWithContent } from "../spaces/space-deletion.js";
 import { afterSpaceDeparture } from "../spaces/space-departure.js";
+import {
+  lockableSpacePolicy,
+  spacePolicyOwnTools,
+  spacePolicyView,
+} from "../spaces/space-policy.js";
 import { threadSnapshot } from "../threads/thread-snapshot.js";
 import { resolveThreadTarget } from "../threads/thread-target.js";
 import type { RouterContext } from "./context.js";
@@ -74,18 +81,34 @@ export function spacesRoutes(ctx: RouterContext) {
           input.setting,
           input.enabled,
         );
-        if (input.setting === "confirmations") {
-          await deps.events.publishSpaceChange?.(
-            accountPreferencesChangesScope(context.actor.userId),
-            "preferences",
-          );
-        }
+        await deps.events.publishSpaceChange?.(
+          accountPreferencesChangesScope(context.actor.userId),
+          "preferences",
+        );
         return updated;
       }),
     },
+    spacePolicy: {
+      get: authed.spacePolicy.get.handler(({ context }) =>
+        spacePolicyView(deps.prisma, context.actor),
+      ),
+      save: authed.spacePolicy.save.handler(async ({ context, input }) => {
+        const { actor } = context;
+        const policy = await lockableSpacePolicy(
+          deps.prisma,
+          actor,
+          await spacePolicyOwnTools(deps.prisma, actor, input),
+          () => ctx.chatCatalog(actor),
+        );
+        await saveSpacePolicy(deps.prisma, actor, policy);
+        // Members' open chats read the policy for their limits.
+        await deps.events.publishSpaceChange?.(actor.spaceId, "capabilities");
+        return spacePolicyView(deps.prisma, context.actor);
+      }),
+    },
     spaces: {
-      list: authed.spaces.list.handler(async ({ context }) =>
-        spaceNavigationDto(deps, context.actor, repos, groupRepos),
+      list: authed.spaces.list.handler(async ({ context, input }) =>
+        spaceNavigationDto(deps, context.actor, repos, groupRepos, input?.avatarFiles),
       ),
       // Seeds a Space whose id does not exist yet; the member limit is checked inside.
       create: authed.spaces.create.handler(({ context, input }) =>
@@ -189,7 +212,7 @@ export function spacesRoutes(ctx: RouterContext) {
         ),
         remove: authed.spaces.members.remove.handler(({ context, input }) =>
           asMemberOf(deps.prisma, context.actor, input.spaceId, async () => {
-            const departure = await removeSpaceMember(deps.prisma, {
+            const departure = await removeSpaceMember(deps, {
               spaceId: input.spaceId,
               userId: context.actor.userId,
               memberUserId: input.userId,
@@ -211,7 +234,7 @@ export function spacesRoutes(ctx: RouterContext) {
         ),
         leave: authed.spaces.members.leave.handler(({ context, input }) =>
           asMemberOf(deps.prisma, context.actor, input.spaceId, async () => {
-            const departure = await leaveSpace(deps.prisma, {
+            const departure = await leaveSpace(deps, {
               spaceId: input.spaceId,
               userId: context.actor.userId,
             });
@@ -362,10 +385,43 @@ function spaceNavigationDto(
   actor: Actor,
   repos: ReturnType<typeof createRepos>,
   groupRepos: ReturnType<typeof createGroupRepos>,
+  avatarFiles = false,
 ): Promise<SpaceNavigation> {
   return runAsSystem("space navigation across the member's Spaces", () =>
-    memberSpaceNavigation(deps, actor, repos, groupRepos),
+    memberSpaceNavigation(deps, actor, repos, groupRepos, avatarFiles),
   );
+}
+
+function withAvatarFiles(navigation: SpaceNavigation, pausedSpaces: Set<string>): SpaceNavigation {
+  function roster<
+    T extends {
+      id: string;
+      bots: { id: string; color: string }[];
+      groups: SpaceNavigation["spaces"][number]["groups"];
+    },
+  >(space: T): T {
+    // The roster remains readable in a paused Space, but its avatar file route is closed.
+    if (pausedSpaces.has(space.id)) return space;
+    return {
+      ...space,
+      bots: space.bots.map((bot) => ({
+        ...bot,
+        color: rosterAvatarFile(space.id, bot.id, bot.color),
+      })),
+      groups: space.groups.map((group) => ({
+        ...group,
+        members: group.members.map((member) => ({
+          ...member,
+          color: rosterAvatarFile(space.id, member.botId, member.color),
+        })),
+      })),
+    };
+  }
+  return {
+    ...navigation,
+    current: roster(navigation.current),
+    spaces: navigation.spaces.map(roster),
+  };
 }
 
 async function memberSpaceNavigation(
@@ -373,6 +429,7 @@ async function memberSpaceNavigation(
   actor: Actor,
   repos: ReturnType<typeof createRepos>,
   groupRepos: ReturnType<typeof createGroupRepos>,
+  avatarFiles: boolean,
 ): Promise<SpaceNavigation> {
   // The member's own organization, plus every Space shared with them from someone else's.
   const organizationId = await homeOrganizationId(deps.prisma, actor);
@@ -389,6 +446,7 @@ async function memberSpaceNavigation(
           name: true,
           isDefault: true,
           deletingAt: true,
+          pausedAt: true,
         },
       },
     },
@@ -467,7 +525,7 @@ async function memberSpaceNavigation(
   // Only an account with nothing in sight is worth the wider look at its own Spaces.
   const firstBotDue = spacesWithContent.size === 0 && !(await hasChatHistory(deps.prisma, actor));
 
-  return {
+  const navigation: SpaceNavigation = {
     firstBotDue,
     current: {
       id: actor.spaceId,
@@ -516,6 +574,7 @@ async function memberSpaceNavigation(
           threadStatus: bot.threadStatus,
           runErrorId: bot.runErrorId,
           updatedAt: bot.updatedAt,
+          conversationMode: bot.conversationMode,
         })),
         groups: spaceGroups.map((group) => ({
           id: group.id,
@@ -536,6 +595,11 @@ async function memberSpaceNavigation(
       };
     }),
   };
+  if (!avatarFiles) return navigation;
+  const pausedSpaces = new Set(
+    memberships.filter(({ space }) => space.pausedAt).map(({ spaceId }) => spaceId),
+  );
+  return withAvatarFiles(navigation, pausedSpaces);
 }
 
 function partitionBySpace<T extends { spaceId: string }>(rows: T[]): Map<string, T[]> {

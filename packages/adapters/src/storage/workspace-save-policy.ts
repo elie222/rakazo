@@ -113,10 +113,21 @@ export function shouldSkipPortableWorkspaceFile(relative: string, isDirectory = 
 
 /** Cache Directory Tagging (bford.info/cachedir): build tools mark rebuildable output this way. */
 const CACHE_DIRECTORY_TAG = "CACHEDIR.TAG";
-const CACHE_DIRECTORY_SIGNATURE = "Signature: 8a477f597d28d172789f06886806bc55";
+export const CACHE_DIRECTORY_SIGNATURE = "Signature: 8a477f597d28d172789f06886806bc55";
 const MAX_PRUNED_CACHE_DIRECTORIES = 1000;
 /** Real tags are a few lines; a larger file is not one, and the shell check never reads it. */
-const MAX_CACHE_DIRECTORY_TAG_BYTES = 1024;
+export const MAX_CACHE_DIRECTORY_TAG_BYTES = 1024;
+
+/** True when any parent directory segment of `key` is in `dirs` (O(depth) lookup). */
+export function isInsideDirectorySet(key: string, dirs: ReadonlySet<string>): boolean {
+  if (dirs.size === 0) return false;
+  let slash = key.indexOf("/");
+  while (slash !== -1) {
+    if (dirs.has(key.slice(0, slash))) return true;
+    slash = key.indexOf("/", slash + 1);
+  }
+  return false;
+}
 
 /** True when `directory` holds a cache directory tag; a save leaves the whole directory out. */
 export async function isTaggedCacheDirectory(directory: string): Promise<boolean> {

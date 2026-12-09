@@ -11,11 +11,15 @@ shape Page
   platform: string
   name: string
   presented: bool
+  hasFocus: bool
+  visibilityState: string
+  canOpenFiles: bool
 
 // `prefersColorScheme` is "light" or "dark", the system's appearance.
 shape Viewport
   width: number
   height: number
+  pointer: string
   prefersColorScheme: string
 
 shape Session
@@ -23,8 +27,14 @@ shape Session
   server: string
   name: string
   email: string
-  // Whether they turned on the model picker in chat.
+  // Whether they turned on the model picker in chat, and sounds for alerts that need them.
   modelPicker: bool
+  sounds: bool
+  billingEnabled: bool
+  labsAvailable: bool
+  walletProvider: string
+  walletProviderId: string
+  phoneCallsEnabled: bool
 
 // A choice a control offers: what it saves and what it reads as.
 shape LabeledChoice
@@ -37,11 +47,23 @@ shape Reply
 
 // A bot's still avatar. `path` is its body in a -60..60 box, "" for a chat that has none;
 // `eye` is "page", "dark" or "light".
+shape AvatarEye
+  x: number
+  y: number
+  width: number
+  height: number
+  rx: number
+
 shape BotAvatar
+  frame: string
+  eyes: AvatarEye[]
   path: string
   color: string
   eye: string
   tilt: number
+  offset: number
+  photo: string
+  photoUrl: string
 
 // One member's avatar inside a group's: its corner and size, as fractions of the whole.
 shape Face
@@ -67,6 +89,8 @@ shape Chat
   at: number
   faces: Face[]
   more: string
+  memberIds: string[]
+  canAddMember: bool
   pinned: bool
   sectionId: string
   wake: number
@@ -93,6 +117,7 @@ shape BotModel
   shownKey: string
   defaultKey: string
   savedKey: string
+  pinnedRowKey: string
   groups: ModelGroup[]
   thinking: string
   thinkingTitle: string
@@ -113,3 +138,7 @@ shape InviteSent
 shape SpaceGone
   error: string
   spaceId: string
+
+// One line of a Markdown table: the first is its header.
+shape RowLine
+  cells: string[]

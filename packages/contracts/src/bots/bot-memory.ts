@@ -47,10 +47,45 @@ export const MemoryPromptBudgetSchema = z.object({
 });
 export type MemoryPromptBudget = z.infer<typeof MemoryPromptBudgetSchema>;
 
+export function omittedMemoryKilobytes(budget: MemoryPromptBudget): number {
+  const bytes =
+    budget.omitted.reduce((sum, entry) => sum + entry.totalBytes, 0) +
+    budget.documents.reduce((sum, entry) => sum + entry.totalBytes - entry.includedBytes, 0);
+  return Math.ceil(bytes / 1024);
+}
+
 /** Every bot and Space keeps its MEMORY.md index; other memory documents can be deleted. */
 export const MEMORY_INDEX_PATH = "MEMORY.md";
-/** Where memory entries go once their end date passes; people read it, bots never see it. */
+/** Where memory entries go once their end date passes; kept out of the prompt and read via read_memory_archive. */
 export const MEMORY_ARCHIVE_PATH = "ARCHIVE.md";
 export function isDeletableMemoryDocument(path: string): boolean {
   return path !== MEMORY_INDEX_PATH;
 }
+
+/** The longest team learning a bot may suggest or a reviewer may approve. */
+export const MEMORY_SUGGESTION_MAX_LENGTH = 1_000;
+
+/** Know-how a private bot suggested from one member's chat, waiting for review. */
+const MemorySuggestionSchema = z.object({
+  id: Id,
+  botId: Id,
+  content: z.string(),
+  /** The actor's own suggestion, which they see until it is reviewed. */
+  mine: z.boolean(),
+  createdAt: z.string(),
+});
+export type MemorySuggestion = z.infer<typeof MemorySuggestionSchema>;
+
+export const MemorySuggestionListSchema = z.object({
+  /** The bot's creator or a Space owner, who approve or reject what it suggests. */
+  canReview: z.boolean(),
+  suggestions: z.array(MemorySuggestionSchema),
+});
+export type MemorySuggestionList = z.infer<typeof MemorySuggestionListSchema>;
+
+export const ReviewMemorySuggestionInput = z.object({
+  suggestionId: Id,
+  decision: z.enum(["approve", "reject"]),
+  /** The reviewer's edit, approved in place of what the bot wrote. */
+  content: z.string().trim().min(1).max(MEMORY_SUGGESTION_MAX_LENGTH).optional(),
+});

@@ -30,6 +30,7 @@ import type {
   WorkspaceExportLimits,
 } from "@rakazo/adapter-kit";
 import {
+  SandboxCwdMissingError,
   SandboxDamagedError,
   SandboxDiskTooLargeError,
   SandboxFileTooLargeError,
@@ -69,6 +70,13 @@ import {
   sourceEnvironmentCommand,
 } from "../../../computers/sandbox/sandbox-shell-environment.js";
 import {
+  ARCHIVE_TOLERATED_ERRORS,
+  FIND_ENTRY_FORMAT,
+  grepLineEndings,
+  parseFindEntries,
+  VANISHED_ENTRY_ERROR,
+} from "../../../computers/sandbox/workspace-shell.js";
+import {
   normalizeWorkspacePath,
   shellQuote,
   workspaceCwd,
@@ -94,14 +102,16 @@ import {
   createBoatClient,
   nextPoll,
 } from "./boat-client.js";
-import { BOAT_MACHINE_TYPES, boatComputer, boatComputerSize } from "./boat-computer.js";
+import { boatComputer, boatComputerSize, boatMachineType } from "./boat-computer.js";
 import {
   BoatApiError,
+  boatCwdMissing,
   boatResumeInProgress,
+  boatRetryAfterMs,
   boatRetryableRefusal,
   boatSdk,
 } from "./boat-errors.js";
-import { readBoatStoppedFile } from "./boat-stopped-file.js";
+import { listBoatStoppedFiles, readBoatStoppedFile } from "./boat-stopped-file.js";
 
 const DISPLAY_START = 20;
 const BOAT_HOME = "/home/user";
@@ -142,7 +152,7 @@ const BOAT_RECOVER_WAIT_CODES = new Set([
 ]);
 
 /** A sandbox a call works on, with what that call wakes it at if it finds it stopped. */
-type BoatTarget = Pick<ComputerRef, "startSize"> & { id: string };
+type BoatTarget = Pick<ComputerRef, "startSize" | "trial"> & { id: string };
 
 interface BoatCommandResult {
   stdout: string;
@@ -237,7 +247,12 @@ export class BoatSandboxProvider extends LinuxDesktopSandbox implements SandboxP
   private readonly machines: UnreferencedMachineRecords | undefined;
 
   constructor(
-    config: { apiKey: BoatKey; apiUrl?: string; unreferencedMachines?: UnreferencedMachineRecords },
+    config: {
+      apiKey: BoatKey;
+      apiUrl?: string;
+      publicUrlsOnly?: boolean;
+      unreferencedMachines?: UnreferencedMachineRecords;
+    },
     api?: BoatSandboxSdk,
   ) {
     super();
@@ -269,6 +284,7 @@ export class BoatSandboxProvider extends LinuxDesktopSandbox implements SandboxP
       providerKind?: ComputerRef["kind"];
       savedAt?: Date;
       size?: ComputerSize;
+      trial?: boolean;
     },
     context: AdapterContext,
   ): Promise<ComputerRef> {
@@ -291,10 +307,11 @@ export class BoatSandboxProvider extends LinuxDesktopSandbox implements SandboxP
       providerKind?: ComputerRef["kind"];
       savedAt?: Date;
       size?: ComputerSize;
+      trial?: boolean;
     },
     context: AdapterContext,
   ): Promise<ComputerRef> {
-    const type = request.size ? BOAT_MACHINE_TYPES[request.size] : undefined;
+    const type = boatMachineType(request.size, request.trial);
     if (request.providerRef && request.providerKind === "boat") {
       try {
         const running = await this.ensureRunnable(request.providerRef, context.signal, {
@@ -515,7 +532,9 @@ export class BoatSandboxProvider extends LinuxDesktopSandbox implements SandboxP
       const result = await this.runCommand(
         sandbox,
         envFile ? sourceEnvironmentCommand(envFile, argv) : argv,
-        path.posix.relative(BOAT_HOME, workspaceCwd(BOAT_WORKSPACE, request.cwd, [BOAT_HOME])),
+        request.outsideWorkspace
+          ? undefined
+          : path.posix.relative(BOAT_HOME, workspaceCwd(BOAT_WORKSPACE, request.cwd, [BOAT_HOME])),
         timeoutMs,
         context.signal,
       );
@@ -536,6 +555,7 @@ export class BoatSandboxProvider extends LinuxDesktopSandbox implements SandboxP
         yield* abortedCommandEvents();
         return;
       }
+      if (boatCwdMissing(error)) throw new SandboxCwdMissingError(BOAT_WORKSPACE, { cause: error });
       throw error;
     } finally {
       // The command removes the file as it starts; this covers a command that never did.
@@ -589,10 +609,12 @@ export class BoatSandboxProvider extends LinuxDesktopSandbox implements SandboxP
     directory: string,
     context: AdapterContext,
   ): Promise<ComputerFileEntry[]> {
-    const relative = workspaceRelativePath(BOAT_WORKSPACE, directory);
+    // Name children from the folder find walks, so each listed path reads back the same file.
+    const target = workspacePath(BOAT_WORKSPACE, workspaceRelativePath(BOAT_WORKSPACE, directory));
+    const relative = workspaceRelativePath(BOAT_WORKSPACE, target);
     const result = await this.runCommand(
       this.target(computer),
-      listBoatFilesCommand(workspacePath(BOAT_WORKSPACE, relative)),
+      listBoatFilesCommand(target),
       undefined,
       60_000,
       context.signal,
@@ -602,7 +624,7 @@ export class BoatSandboxProvider extends LinuxDesktopSandbox implements SandboxP
     if (result.exitCode !== 0 || result.timedOut) {
       throw new Error(`could not list Boat workspace (${commandStatus(result)})`);
     }
-    return parseBoatFileEntries(Buffer.from(result.stdout, "base64"));
+    return parseBoatFileEntries(Buffer.from(result.stdout, "base64"), relative);
   }
 
   async readFile(
@@ -631,6 +653,18 @@ export class BoatSandboxProvider extends LinuxDesktopSandbox implements SandboxP
       context.signal,
       options,
     );
+  }
+
+  listStoppedFiles(
+    ...[computer, directory, context, options]: Parameters<
+      NonNullable<SandboxProvider["listStoppedFiles"]>
+    >
+  ) {
+    const relative = workspaceRelativePath(
+      BOAT_WORKSPACE,
+      workspacePath(BOAT_WORKSPACE, workspaceRelativePath(BOAT_WORKSPACE, directory)),
+    );
+    return listBoatStoppedFiles(this.client, this.id(computer), relative, context.signal, options);
   }
 
   async writeFile(computer: ComputerRef, file: PortableFile, context: AdapterContext) {
@@ -922,24 +956,48 @@ export class BoatSandboxProvider extends LinuxDesktopSandbox implements SandboxP
     call: () => Promise<Result>,
   ): Promise<Result> {
     const deadline = Date.now() + BOAT_READY_TIMEOUT_MS;
-    const send = () =>
-      retry(call, {
-        attempts: Number.POSITIVE_INFINITY,
-        delayMs: BOAT_RESTORE_RETRY_MS,
-        signal,
-        retryable: (error) =>
-          !notRunning(error) && boatRetryableRefusal(error) && Date.now() < deadline,
-      });
+    const send = () => {
+      let tried = false;
+      let lastRefusal: unknown;
+      return retry(
+        () => {
+          if (tried && Date.now() >= deadline) throw lastRefusal;
+          tried = true;
+          return call();
+        },
+        {
+          attempts: Number.POSITIVE_INFINITY,
+          delayMs: (_attempt, error) => restoreRetryDelayMs(error),
+          delay: waitWithSignal,
+          signal,
+          retryable: (error) => {
+            if (notRunning(error) || !boatRetryableRefusal(error)) return false;
+            lastRefusal = error;
+            return Date.now() + restoreRetryDelayMs(error) < deadline;
+          },
+        },
+      );
+    };
     try {
       return await send();
     } catch (error) {
-      if (!notRunning(error)) throw error;
+      if (!notRunning(error)) {
+        if (error instanceof BoatApiError && error.retryable) {
+          throw new SandboxUnavailableError({ cause: error });
+        }
+        throw error;
+      }
       await this.wake(sandbox, signal);
       try {
         return await send();
       } catch (retryError) {
         // Boat reported the machine up, then refused again; a later attempt finds it settled.
-        if (notRunning(retryError)) throw new SandboxUnavailableError({ cause: retryError });
+        if (
+          notRunning(retryError) ||
+          (retryError instanceof BoatApiError && retryError.retryable)
+        ) {
+          throw new SandboxUnavailableError({ cause: retryError });
+        }
         throw retryError;
       }
     }
@@ -947,7 +1005,7 @@ export class BoatSandboxProvider extends LinuxDesktopSandbox implements SandboxP
 
   /** Brings the sandbox up for a call, at the call's size if it has to start it. */
   private async wake(sandbox: BoatTarget, signal: AbortSignal | undefined): Promise<void> {
-    const type = sandbox.startSize && BOAT_MACHINE_TYPES[sandbox.startSize];
+    const type = boatMachineType(sandbox.startSize, sandbox.trial);
     await this.ensureRunnable(sandbox.id, signal, undefined, type);
   }
 
@@ -1508,7 +1566,7 @@ export class BoatSandboxProvider extends LinuxDesktopSandbox implements SandboxP
   }
 
   private target(computer: ComputerRef): BoatTarget {
-    return { id: this.id(computer), startSize: computer.startSize };
+    return { id: this.id(computer), startSize: computer.startSize, trial: computer.trial };
   }
 
   private forget(id: string): void {
@@ -1660,6 +1718,21 @@ function notRunning(error: unknown): error is BoatApiError {
   return error instanceof BoatApiError && BOAT_NOT_RUNNING_CODES.has(error.code ?? "");
 }
 
+function restoreRetryDelayMs(error: unknown): number {
+  return Math.max(boatRetryAfterMs(error) ?? 0, BOAT_RESTORE_RETRY_MS);
+}
+
+/** Preserves the caller's exact abort reason instead of Node's generic AbortError wrapper. */
+async function waitWithSignal(ms: number, signal?: AbortSignal): Promise<void> {
+  signal?.throwIfAborted();
+  try {
+    await delay(ms, undefined, { signal });
+  } catch (error) {
+    if (signal?.aborted) throw signal.reason;
+    throw error;
+  }
+}
+
 function boatSizeError(error: unknown): unknown {
   if (!(error instanceof BoatApiError)) return error;
   if (error.code === "machine_class_plan_required") {
@@ -1730,12 +1803,6 @@ function commandEnvDirectoryCommand(): string {
   return `mkdir -p -m 700 ${directory} && chmod 700 ${directory}`;
 }
 
-/**
- * One NUL-terminated record per entry, so any file name survives: type, size, mode, path. A
- * single `find` walks the tree; a subprocess per entry made a large workspace outlast the
- * listing timeout.
- */
-const BOAT_LISTING_FORMAT = "%y\\t%s\\t%m\\t%p\\0";
 /** Exit status of a listing that met an entry it could not read. */
 const BOAT_LISTING_UNREADABLE = 3;
 
@@ -1748,11 +1815,9 @@ const BOAT_LISTING_UNREADABLE = 3;
 function boatListingWalk(
   find: string,
   skippable: string[] = [],
-  format = BOAT_LISTING_FORMAT,
+  format = FIND_ENTRY_FORMAT,
 ): string {
-  const tolerated = ["No such file or directory", ...skippable]
-    .map((error) => `-e ${shellQuote(`${error}$`)}`)
-    .join(" ");
+  const tolerated = grepLineEndings([VANISHED_ENTRY_ERROR, ...skippable]);
   return [
     `errors=$(${find} -printf '${format}' 2>&1 >&3 3>&-)`,
     "status=$?",
@@ -1787,15 +1852,6 @@ function listBoatFilesCommand(directory: string): string {
 /** Gives the owner write access to everything in the workspace; find does not follow links. */
 export const BOAT_WRITABLE_WORKSPACE_COMMAND = `find ${shellQuote(BOAT_WORKSPACE)} \\( -type f -o -type d \\) ! -perm -0200 -exec chmod u+w -- {} + 2>/dev/null || true`;
 
-/** tar reports these for a file that vanished or changed while it was archived. */
-const BOAT_ARCHIVE_TOLERATED_ERRORS = [
-  "No such file or directory",
-  "File removed before we read it",
-  "file changed as we read it",
-  "padding with zeros",
-  "Exiting with failure status due to previous errors",
-];
-
 /** Exit statuses of an archive command that refused a workspace over the export's limits. */
 const BOAT_ARCHIVE_TOO_MANY_FILES = 4;
 const BOAT_ARCHIVE_TOO_MANY_BYTES = 5;
@@ -1812,9 +1868,8 @@ export function archiveBoatWorkspaceCommand(
   options: { limits?: WorkspaceExportLimits; workspace?: string } = {},
 ): string {
   const { limits, workspace = BOAT_WORKSPACE } = options;
-  const tolerated = BOAT_ARCHIVE_TOLERATED_ERRORS.map(
-    (error) => `-e ${shellQuote(`${error}$`)}`,
-  ).join(" ");
+  // Boat has always accepted a file that shrank mid-archive.
+  const tolerated = grepLineEndings([...ARCHIVE_TOLERATED_ERRORS, "padding with zeros"]);
   const cleanup = 'rm -f -- "$archive.list" "$archive.sizes" "$archive.errors"';
   return [
     `archive=${shellQuote(archive)}`,
@@ -1849,26 +1904,17 @@ export function archiveBoatWorkspaceCommand(
   ].join("\n");
 }
 
-function parseBoatFileEntries(listing: Uint8Array): ComputerFileEntry[] {
-  return Buffer.from(listing)
-    .toString("utf8")
-    .split("\0")
-    .flatMap((record): ComputerFileEntry[] => {
-      const match = /^([fd])\t(\d+)\t([0-7]+)\t(.+)$/s.exec(record);
-      if (!match) return [];
-      const [, type, size, mode, absolute = ""] = match;
-      if (!absolute.startsWith(`${BOAT_WORKSPACE}/`)) return [];
-      const kind = type === "d" ? "dir" : "file";
-      return [
-        {
-          path: normalizeWorkspacePath(absolute.slice(BOAT_WORKSPACE.length + 1)),
-          kind,
-          size: Number(size),
-          ...(kind === "file" && (Number.parseInt(mode ?? "0", 8) & 0o111) !== 0
-            ? { executable: true }
-            : {}),
-        },
-      ];
+function parseBoatFileEntries(listing: Uint8Array, directory: string): ComputerFileEntry[] {
+  return parseFindEntries(Buffer.from(listing).toString("utf8"))
+    .filter((entry) => entry.type === "f" || entry.type === "d")
+    .map((entry): ComputerFileEntry => {
+      const kind = entry.type === "d" ? "dir" : "file";
+      return {
+        path: normalizeWorkspacePath(path.posix.join(directory, entry.path)),
+        kind,
+        size: entry.size,
+        ...(kind === "file" && (entry.mode & 0o111) !== 0 ? { executable: true } : {}),
+      };
     })
     .sort((a, b) => a.path.localeCompare(b.path));
 }

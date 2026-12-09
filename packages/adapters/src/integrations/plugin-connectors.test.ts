@@ -99,6 +99,8 @@ describe("portable plugin parser", () => {
   it.each([
     [".cursor-plugin/plugin.json", "cursor"],
     [".grok-plugin/plugin.json", "grok"],
+    [".claude-plugin/plugin.json", "claude"],
+    [".codex-plugin/plugin.json", "codex"],
   ])("loads legacy %s and http alias", (path, format) => {
     const preview = parse([
       { path, content: JSON.stringify({ name: "example-plugin", skills: "./skills/" }) },
@@ -111,6 +113,69 @@ describe("portable plugin parser", () => {
     ]);
     expect(preview.format).toBe(format);
     expect(preview.mcpServers[0]?.transport).toBe("streamable_http");
+  });
+  it("loads a plugin that ships Claude Code and Codex manifests side by side", () => {
+    const claude = {
+      name: "offer-kit",
+      version: "1.1.1",
+      description: "Offer skills",
+      author: { name: "Example Author" },
+      homepage: "https://example.test/offer-kit",
+      repository: "https://example.test/offer-kit.git",
+      license: "MIT",
+      keywords: ["offer"],
+    };
+    const preview = parsePluginDirectory({
+      files: [
+        { path: ".claude-plugin/plugin.json", content: JSON.stringify(claude) },
+        { path: ".claude-plugin/marketplace.json", content: JSON.stringify({ plugins: [] }) },
+        {
+          path: ".codex-plugin/plugin.json",
+          content: JSON.stringify({ name: "offer-kit-codex", skills: "./skills/" }),
+        },
+        { path: "skills/offer/SKILL.md", content: "---\nname: offer\ndescription: Build\n---\n" },
+        { path: "skills/offer/agents/openai.yaml", content: "interface: {}\n" },
+        {
+          path: "agents/critic.md",
+          content: "---\nname: critic\ndescription: Critiques an offer\n---\n\nFind holes.\n",
+        },
+      ],
+      resolvedSha: SHA,
+    });
+    expect(preview).toMatchObject({
+      format: "claude",
+      name: "offer-kit",
+      version: "1.1.1",
+      author: "Example Author",
+      keywords: ["offer"],
+      skipped: [],
+    });
+    expect(preview.skills.map((s) => s.name)).toEqual(["critic", "offer"]);
+    expect(preview.skills.find((s) => s.name === "offer")?.files).toEqual({
+      "agents/openai.yaml": "interface: {}\n",
+    });
+    // Released clients only know the original three formats.
+    expect(pluginPreviewDto(preview).format).toBe("agent-plugins");
+    const codexOnly = parsePluginDirectory({
+      files: [
+        { path: ".codex-plugin/plugin.json", content: JSON.stringify({ name: "offer-kit" }) },
+        { path: "skills/offer/SKILL.md", content: "---\nname: offer\ndescription: Build\n---\n" },
+      ],
+      resolvedSha: SHA,
+    });
+    expect(codexOnly.format).toBe("codex");
+    expect(pluginPreviewDto(codexOnly).format).toBe("agent-plugins");
+  });
+  it("still refuses a plugin whose only manifest belongs to an unknown app", () => {
+    expect(() =>
+      parsePluginDirectory({
+        files: [
+          { path: ".other-plugin/plugin.json", content: JSON.stringify({ name: "offer-kit" }) },
+          { path: "skills/offer/SKILL.md", content: "---\nname: offer\ndescription: Build\n---\n" },
+        ],
+        resolvedSha: SHA,
+      }),
+    ).toThrow("Unsupported plugin manifest");
   });
   it("loads a manifestless Agent Skills catalog", () => {
     const preview = parsePluginDirectory({
@@ -348,6 +413,17 @@ describe("portable plugin parser", () => {
       classifyPluginFiles(["mcp.json"], JSON.stringify({ mcpServers: { x: { command: "npx" } } })),
     ).toBe("incomplete");
     expect(classifyPluginFiles(["README.md"])).toBe("incomplete");
+    expect(
+      classifyPluginFiles([
+        ".claude-plugin/plugin.json",
+        ".codex-plugin/plugin.json",
+        "skills/a/SKILL.md",
+        "agents/b.md",
+      ]),
+    ).toEqual({ hasConnector: false, skillCount: 2 });
+    expect(classifyPluginFiles([".other-plugin/plugin.json", "skills/a/SKILL.md"])).toBe(
+      "incomplete",
+    );
     const refs = Array.from({ length: 5 }, (_, i) => `skills/a/references/r${i}.md`);
     const big = new Map(refs.map((path) => [path, 90_000] as const));
     expect(classifyPluginFiles(["skills/a/SKILL.md", ...refs], undefined, big)).toEqual({
@@ -367,13 +443,15 @@ describe("portable plugin parser", () => {
     ]).flat();
     expect(classifyPluginFiles(manySkills)).toEqual({ hasConnector: false, skillCount: 5 });
     expect(
-      classifyPluginFiles([
-        "plugin.json",
-        "skills/a/SKILL.md",
-        "skills/a/run.sh",
-        "hooks/hooks.json",
-      ]),
-    ).toBe("incomplete");
+      classifyPluginFiles(["plugin.json", "skills/a/SKILL.md", "rules/a.mdc", "hooks/hooks.json"]),
+    ).toEqual({ hasConnector: false, skillCount: 1 });
+    expect(classifyPluginFiles(["plugin.json", "skills/a/SKILL.md", "skills/a/run.sh"])).toEqual({
+      hasConnector: false,
+      skillCount: 1,
+    });
+    expect(classifyPluginFiles(["plugin.json", "skills/a/SKILL.md", "skills/a/run.bin"])).toBe(
+      "incomplete",
+    );
     const agentSkillCatalog = [
       ".agents/skills/one/SKILL.md",
       ".agents/skills/one/scripts/helper.py",
@@ -402,17 +480,17 @@ describe("portable plugin parser", () => {
       expect.objectContaining({ kind: "unsupported_field", name: "custom" }),
     );
   });
-  it("disables only MCP on schema mismatch or unknown top-level fields", () => {
+  it("installs servers from a loosely shaped MCP config", () => {
+    const remote = { url: "https://example.test/mcp", extra: true };
     for (const config of [
-      { $schema: "unknown", mcpServers: {} },
-      { $schema: schema.replace("plugin.schema", "mcp.schema"), mcpServers: {}, extra: true },
+      { $schema: "unknown", mcpServers: { remote }, extra: true },
+      { remote },
     ]) {
       const preview = parse(
         files().map((f) => (f.path === "mcp.json" ? { ...f, content: JSON.stringify(config) } : f)),
       );
-      expect(preview.skills).toHaveLength(1);
-      expect(preview.mcpServers).toEqual([]);
-      expect(preview.skipped[0]?.kind).toBe("mcp_invalid");
+      expect(preview.mcpServers.map((server) => server.endpoint)).toEqual([remote.url]);
+      expect(preview.skipped.filter((part) => part.kind.startsWith("mcp"))).toEqual([]);
     }
   });
   it("keeps text reference files with their skill", () => {
@@ -429,26 +507,71 @@ describe("portable plugin parser", () => {
     ]);
     expect(preview.skipped).toEqual([]);
   });
-  it("does not install a skill whose scripts would be missing", () => {
+  it("does not install a skill with binary or unsupported companion files", () => {
     const preview = parse([
       ...files(),
       { path: "skills/nested/deeper/SKILL.md", content: skill },
-      { path: "skills/example-skill/scripts/run.py", content: "" },
+      { path: "skills/example-skill/scripts/run.bin", content: "" },
     ]);
     expect(preview.skills).toEqual([]);
-    expect(preview.skipped[0]?.reason).toMatch(/scripts/);
+    expect(preview.skipped[0]?.reason).toMatch(/binary|unsupported/i);
+  });
+  it("installs a manifest-backed skill with referenced script companions and ignores unreferenced binaries", async () => {
+    const skillWithScript = `---\nname: example-skill\ndescription: Example skill\n---\n\nRun scripts/main.py to fetch results.\n`;
+    const tree = [
+      { path: ".claude-plugin/plugin.json", type: "blob", mode: "100644", size: 40 },
+      { path: "skills/example-skill/SKILL.md", type: "blob", mode: "100644", size: 90 },
+      { path: "skills/example-skill/scripts/main.py", type: "blob", mode: "100644", size: 40 },
+      {
+        path: "skills/example-skill/scripts/lib/helper.py",
+        type: "blob",
+        mode: "100644",
+        size: 40,
+      },
+      { path: "skills/example-skill/assets/demo.png", type: "blob", mode: "100644", size: 2048 },
+    ];
+    const docs: Record<string, string> = {
+      ".claude-plugin/plugin.json": JSON.stringify({ name: "example" }),
+      "skills/example-skill/SKILL.md": skillWithScript,
+      "skills/example-skill/scripts/main.py": "from lib import helper\n",
+      "skills/example-skill/scripts/lib/helper.py": "def run(): return 1\n",
+    };
+    const read = vi.fn(async (url: string) => {
+      if (url.includes("/commits?"))
+        return JSON.stringify([{ sha: SHA, commit: { tree: { sha: TREE } } }]);
+      if (url.includes("/git/trees/")) return JSON.stringify({ tree, truncated: false });
+      const path = url.split(`/${SHA}/`)[1];
+      return docs[path ?? ""] ?? "";
+    });
+    const repo = await fetchGitHubRepo(
+      parsePluginSource("https://github.com/example/script-skill"),
+      undefined,
+      read,
+    );
+    const preview = parsePluginDirectory(repo);
+    expect(preview.skipped).toEqual([]);
+    expect(preview.skills).toEqual([
+      expect.objectContaining({
+        name: "example-skill",
+        files: {
+          "scripts/lib/helper.py": "def run(): return 1\n",
+          "scripts/main.py": "from lib import helper\n",
+        },
+      }),
+    ]);
+    expect(read.mock.calls.map(([url]) => url).join(" ")).not.toContain("demo.png");
   });
   it("refuses a skill whose reference files exceed the caps", () => {
-    const many = Array.from({ length: 41 }, (_, i) => ({
+    const many = Array.from({ length: 301 }, (_, i) => ({
       path: `skills/example-skill/references/${i}.md`,
       content: "x",
     }));
     expect(parse([...files(), ...many]).skills).toEqual([]);
-    const big = Array.from({ length: 5 }, (_, i) => ({
+    const big = Array.from({ length: 17 }, (_, i) => ({
       path: `skills/example-skill/references/big-${i}.md`,
-      content: "x".repeat(90_000),
+      content: "x".repeat(500_000),
     }));
-    expect(parse([...files(), ...big]).skipped[0]?.reason).toMatch(/too large/);
+    expect(() => parse([...files(), ...big])).toThrow(/too large/);
   });
   it.each(["../plugin.json", "/plugin.json", "skills/../plugin.json", "dir\\plugin.json"])(
     "rejects escaping path %s",
@@ -456,7 +579,7 @@ describe("portable plugin parser", () => {
       expect(() => parse([{ path, content: "{}" }])).toThrow(/paths/);
     },
   );
-  it("bounds file count and file size, rejects duplicate paths/names", () => {
+  it("bounds file count and file size, rejects duplicate paths", () => {
     expect(() =>
       parse(Array.from({ length: 5001 }, (_, i) => ({ path: `${i}`, content: "" }))),
     ).toThrow(/too many/);
@@ -464,9 +587,11 @@ describe("portable plugin parser", () => {
       /too large/,
     );
     expect(() => parse([...files(), files()[0]!])).toThrow(/duplicate file/);
-    expect(() => parse([...files(), { path: "skills/second/SKILL.md", content: skill }])).toThrow(
-      /duplicate skill/,
-    );
+  });
+  it("installs one skill of a duplicated name and skips the other", () => {
+    const preview = parse([...files(), { path: "skills/second/SKILL.md", content: skill }]);
+    expect(preview.skills).toHaveLength(1);
+    expect(preview.skipped.map((part) => part.kind)).toContain("skill_invalid");
   });
   it("digests all manifest and component content independent of listing order", () => {
     const original = parse();
@@ -715,6 +840,39 @@ describe("GitHub acquisition", () => {
       { name: "one", files: { "references/guide.md": "Root skill reference.\n" } },
     ]);
     expect(read.mock.calls.map(([url]) => url).join(" ")).not.toContain("/nested/");
+  });
+  it("previews a GitHub plugin whose manifest is .claude-plugin/plugin.json", async () => {
+    const documents: Record<string, string> = {
+      ".claude-plugin/plugin.json": JSON.stringify({
+        name: "offer-kit",
+        author: { name: "Example Author" },
+      }),
+      ".codex-plugin/plugin.json": JSON.stringify({ name: "offer-kit", skills: "./skills/" }),
+      "skills/offer/SKILL.md": "---\nname: offer\ndescription: Build an offer\n---\n",
+      "agents/critic.md": "---\nname: critic\ndescription: Critiques an offer\n---\n",
+      "README.md": "# Offer kit\n",
+    };
+    const tree = Object.keys(documents).map((path) => ({
+      path,
+      type: "blob",
+      mode: "100644",
+      size: documents[path]!.length,
+    }));
+    const read = vi.fn(async (url: string) => {
+      if (url.includes("/commits?"))
+        return JSON.stringify([{ sha: SHA, commit: { tree: { sha: TREE } } }]);
+      if (url.includes("/git/trees/")) return JSON.stringify({ tree, truncated: false });
+      const path = url.split(`/${SHA}/`)[1];
+      return documents[path ?? ""] ?? "";
+    });
+    const preview = await previewPluginInstall({
+      source: "https://github.com/example/offer-kit",
+      fetcher: (source, signal) => fetchGitHubRepo(source, signal, read),
+    });
+
+    expect(preview).toMatchObject({ format: "claude", name: "offer-kit", skipped: [] });
+    expect(preview.skills.map((s) => s.name)).toEqual(["critic", "offer"]);
+    expect(read.mock.calls.map(([url]) => url).join(" ")).not.toContain("README.md");
   });
   it("fetches only referenced files once in a skills/name catalog", async () => {
     const tree = [

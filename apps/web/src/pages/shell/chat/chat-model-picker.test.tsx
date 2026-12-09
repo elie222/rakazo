@@ -2,7 +2,7 @@
 
 import type { ChatModelChoice } from "@rakazo/core";
 import type { PopoverContent } from "@rakazo/ui-web/components/ui/popover";
-import type { ComponentProps, ReactNode } from "react";
+import type { ComponentProps } from "react";
 import { act, createElement } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
@@ -20,12 +20,6 @@ vi.mock("@rakazo/ui-web/components/ui/popover", async (importOriginal) => {
       return createElement(actual.PopoverContent, props);
     },
   };
-});
-
-vi.mock("@lingui/react/macro", () => {
-  const t = (parts: TemplateStringsArray, ...values: unknown[]) =>
-    parts.reduce((text, part, index) => `${text}${index > 0 ? values[index - 1] : ""}${part}`, "");
-  return { useLingui: () => ({ t }), Trans: ({ children }: { children: ReactNode }) => children };
 });
 
 /** Models of different families (`model-1a`, `model-2b`, ...), so none waits behind Show more. */
@@ -92,6 +86,19 @@ describe("ChatModelPicker", () => {
     act(() => trigger.click());
     expect(options()).toHaveLength(10);
     expect(document.querySelector('input[aria-label="Search models"]')).toBeNull();
+  });
+
+  it("keeps the settings label on one line and truncates a long model name", () => {
+    const label = "Example model (Extended reasoning and code generation subscription)";
+    render([{ key: "example", label }], "example");
+
+    const trigger = container.querySelector<HTMLButtonElement>("button#model")!;
+    const [rowLabel, value] = trigger.children;
+    expect(rowLabel?.textContent).toBe("Model");
+    expect(rowLabel?.classList.contains("shrink-0")).toBe(true);
+    expect(rowLabel?.classList.contains("whitespace-nowrap")).toBe(true);
+    expect(value?.classList.contains("min-w-0")).toBe(true);
+    expect(value?.querySelector(".min-w-0.truncate")?.textContent).toBe(label);
   });
 
   it("marks text-only rows and the selected model in a long list", () => {

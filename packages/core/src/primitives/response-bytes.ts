@@ -1,6 +1,9 @@
 import { deadlineSignal, withAbort } from "./async.js";
 import { cancelResponseBody } from "./http-response.js";
 
+/** The largest RPC response the mobile client reads; the server refuses work that would be larger. */
+export const MAX_RPC_RESPONSE_BYTES = 16 * 1024 * 1024;
+
 /** A response refused for being over its byte budget. The message says whose response it was. */
 export class ResponseTooLargeError extends Error {
   constructor(message = "Response is too large", options?: ErrorOptions) {

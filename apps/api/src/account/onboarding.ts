@@ -141,12 +141,14 @@ export async function startOnboarding(
   deps: OnboardingDeps,
   actor: Actor,
   botId: string,
-): Promise<void> {
-  const { thread } = await requireBotThread(deps, actor, botId);
-  const existing = await deps.prisma.message.count({ where: { threadId: thread.id } });
-  if (existing > 0) return;
-  // The focus card is posted later via promptFocus so non-first bots can wait ~10s for
-  // free typing, or skip if the user already engaged.
+): Promise<{ firstBot: boolean }> {
+  const { bot } = await requireBotThread(deps, actor, botId);
+  const firstBot = await deps.prisma.bot.findFirst({
+    where: { spaceId: bot.spaceId, archivedAt: null },
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    select: { id: true },
+  });
+  return { firstBot: firstBot?.id === bot.id };
 }
 
 /** A focus card, or a question the bot asked itself; either way the thread already asks. */
@@ -248,10 +250,10 @@ export async function dismissFocus(
   deps: OnboardingDeps,
   actor: Actor,
   botId: string,
-): Promise<void> {
+): Promise<boolean> {
   const { bot, thread } = await requireBotThread(deps, actor, botId);
   const target = { spaceId: actor.spaceId, botId: bot.id, threadId: thread.id };
-  await answerPendingChoice(deps, target, (block) =>
+  return answerPendingChoice(deps, target, (block) =>
     block.kind === "choice" && !block.answerId
       ? { ...block, answerId: FOCUS_DISMISSED_ANSWER_ID }
       : block,
@@ -263,7 +265,7 @@ export async function chooseFocus(
   actor: Actor,
   botId: string,
   optionId: string,
-): Promise<void> {
+): Promise<boolean> {
   const option = FOCUS_OPTIONS.find((entry) => entry.id === optionId);
   if (!option) throw new IsolationError();
   const { bot, thread } = await requireBotThread(deps, actor, botId);
@@ -272,7 +274,7 @@ export async function chooseFocus(
   const claimed = await answerPendingChoice(deps, target, (block) =>
     block.kind === "choice" ? { ...block, answerId: option.id } : block,
   );
-  if (!claimed) return;
+  if (!claimed) return false;
 
   // Keep the name and title the user chose when creating the bot; the focus
   // step only suggests apps, it must not rename the bot.
@@ -295,7 +297,7 @@ export async function chooseFocus(
   });
   if (!cards.length) {
     await post(deps, target, [{ kind: "text", text: "What would you like to work on first?" }]);
-    return;
+    return true;
   }
   const cardNames = cards
     .map((card) => (card.kind === "app_connect" ? card.name : ""))
@@ -314,6 +316,7 @@ export async function chooseFocus(
       text: `Hit those ${cards.length === 1 ? "one" : cards.length === 2 ? "two" : "three"} and I’ll start pulling the picture.`,
     },
   ]);
+  return true;
 }
 
 export async function markAppConnected(

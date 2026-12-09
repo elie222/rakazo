@@ -12,7 +12,12 @@ import {
 } from "../pi/pi-runtime-limits.js";
 import { withoutThinkingFrom } from "../thinking-signatures.js";
 import { imagePartCount, normalizedImageLimit, pruneForRebuild } from "./context-pruning.js";
-import type { CacheRequest, ContextBudget, ContextMessage } from "./context-selection.js";
+import type {
+  CacheRequest,
+  ContextBudget,
+  ContextMessage,
+  ContextSelectionOptions,
+} from "./context-selection.js";
 import {
   ContextBudgetError,
   ContextCacheTracker,
@@ -29,6 +34,12 @@ import {
 
 /** Minimum whole-result window, unless the full model budget requires clipping. */
 const RECENT_TOOL_RESULTS_TO_KEEP = 3;
+/**
+ * Older results stay whole, newest first, up to this many tokens. Bounded apart from the model's
+ * window so a large window does not mean re-sending every result on every call; a shortened one
+ * keeps its recovery notice.
+ */
+const WHOLE_TOOL_RESULTS_MAX_TOKENS = 16_384;
 
 const accountSalt = randomBytes(32);
 const sharedCacheTracker = new ContextCacheTracker();
@@ -84,6 +95,7 @@ const SNAPSHOT_CATALOG_MAX_BYTES = 8192;
 export const CONTEXT_POLICY_SETTINGS = {
   defaultStrategy: DEFAULT_CONTEXT_STRATEGY,
   recentToolResultsToKeep: RECENT_TOOL_RESULTS_TO_KEEP,
+  wholeToolResultsMaxTokens: WHOLE_TOOL_RESULTS_MAX_TOKENS,
   verbatimToolResults: [...VERBATIM_TOOL_RESULTS],
   unshortenedToolResults: [...UNSHORTENED_TOOL_RESULTS],
   rebuildMinSavedTokens: REBUILD_MIN_SAVED_TOKENS,
@@ -101,16 +113,18 @@ export interface Size {
 }
 /**
  * Whether dropping an appended transcript's stale content is worth breaking the cache. A rebuild
- * writes about the rebuilt size to the cache once; stale content is read again on every call.
- * With cache writes at about 1.25 and reads at about 0.1 times the input price, rebuilding every
- * k calls costs least once stale content reaches about 5 × √(rebuilt size × growth per call), so
- * a run that adds a lot per call rebuilds rarely. `appends` counts calls appended since the
- * transcript was last rebuilt at `rebuiltTokens`. Without a prompt cache nothing is lost by
+ * writes what follows its first changed message to the cache once (`rewrittenTokens`: the system
+ * prompt, tools and messages before it are still cached); stale content is read again on every
+ * call. With cache writes at about 1.25 and reads at about 0.1 times the input price, rebuilding
+ * every k calls costs least once stale content reaches about 5 × √(rewritten size × growth per
+ * call), so a run that adds a lot per call rebuilds rarely. `appends` counts calls appended since
+ * the transcript was last rebuilt at `rebuiltTokens`. Without a prompt cache nothing is lost by
  * rewriting the prefix, so a rebuild pays off as soon as enough stale content has built up.
  */
 export function rebuildPaysOff(
   kept: Size,
   fresh: Size,
+  rewrittenTokens: number,
   rebuiltTokens: number,
   appends: number,
   cacheOff = false,
@@ -119,7 +133,7 @@ export function rebuildPaysOff(
   const growth = (kept.tokens - rebuiltTokens) / (appends + 1);
   if (cacheOff && stale >= UNCACHED_REBUILD_MIN_SAVED_TOKENS) return true;
   return (
-    (stale >= REBUILD_MIN_SAVED_TOKENS && stale * stale >= 25 * fresh.tokens * growth) ||
+    (stale >= REBUILD_MIN_SAVED_TOKENS && stale * stale >= 25 * rewrittenTokens * growth) ||
     kept.images - fresh.images >= REBUILD_MAX_STALE_IMAGES
   );
 }
@@ -186,6 +200,7 @@ export function createRuntimeContextPolicy(
     cacheTracker?: ContextCacheTracker;
     imageTokens?: ContextBudget["imageTokens"];
     credentialScope?: string;
+    toolResultRecoveryNotice?: ContextSelectionOptions["toolResultRecoveryNotice"];
   } = {},
 ) {
   const cache = options.cacheTracker ?? sharedCacheTracker;
@@ -220,8 +235,13 @@ export function createRuntimeContextPolicy(
   let decision: RuntimeContextDecision | undefined;
   let metadataPresent = false;
   let warnedOutputClamp = false;
+  /** The model's window, or the run's own context budget when that is smaller. */
+  function windowOf(model: Model<Api>): number {
+    const window = request.model.contextWindow ?? model.contextWindow;
+    return request.contextBudgetTokens ? Math.min(window, request.contextBudgetTokens) : window;
+  }
   function outputReserve(model: Model<Api>): number {
-    const contextWindow = request.model.contextWindow ?? model.contextWindow;
+    const contextWindow = windowOf(model);
     const configuredMaxTokens = resolveCompletionMaxTokens(
       model.maxTokens,
       request.model.maxTokens,
@@ -312,11 +332,7 @@ export function createRuntimeContextPolicy(
     return { messages: result, catalogIds, navigation: catalogMessage };
   }
   /** The run's context built from scratch: history selection, pruning and shortening. */
-  function rebuild(
-    source: Context,
-    model: Model<Api>,
-    modelWindow = request.model.contextWindow ?? model.contextWindow,
-  ): Prepared {
+  function rebuild(source: Context, model: Model<Api>, modelWindow = windowOf(model)): Prepared {
     const ctx = pruned(source);
     const standaloneHistoryFallback =
       request.contextStrategy === undefined &&
@@ -354,8 +370,10 @@ export function createRuntimeContextPolicy(
       capabilities: request.model.cacheCapabilities,
     });
     let predictedCache = cache.predict(cacheRequest);
+    // Routine assembly already selects a bounded history of owner turns and prior results.
+    const { recentRoutineHistory } = request;
     let projected: ReturnType<typeof project>;
-    if (strategy === "cache-aware" && predictedCache !== "likely-warm") {
+    if (!recentRoutineHistory && strategy === "cache-aware" && predictedCache !== "likely-warm") {
       const candidate = project(ctx, model);
       if (candidate) {
         const prefix = providerContextPrefix(
@@ -427,7 +445,9 @@ export function createRuntimeContextPolicy(
       imageTokens: options.imageTokens,
     };
     const useSnapshots =
-      strategy === "snapshots" || (strategy === "cache-aware" && predictedCache !== "likely-warm");
+      !recentRoutineHistory &&
+      (strategy === "snapshots" ||
+        (strategy === "cache-aware" && predictedCache !== "likely-warm"));
     const historical = messages.slice(0, currentIndex);
     const historicalContent = historical.filter((message) => message.role !== "system");
     const shortHistoryAllowance = Math.min(
@@ -529,9 +549,9 @@ export function createRuntimeContextPolicy(
     );
     // Expand the minimum window within three quarters of the input budget,
     // leaving room for conversation as well as the separately reserved output.
-    const wholeResultAllowance = Math.max(
-      0,
-      (contextWindow - reserve - fixed) * (1 - REBUILD_HEADROOM),
+    const wholeResultAllowance = Math.min(
+      WHOLE_TOOL_RESULTS_MAX_TOKENS,
+      Math.max(0, (contextWindow - reserve - fixed) * (1 - REBUILD_HEADROOM)),
     );
     const recentToolResults = new Set<number>();
     let wholeResultTokens = 0;
@@ -578,7 +598,10 @@ export function createRuntimeContextPolicy(
           source,
           1024,
           { name: message.toolName },
-          { afterUse: true },
+          {
+            afterUse: true,
+            recoveryNotice: options.toolResultRecoveryNotice?.(message.toolCallId, source),
+          },
         );
         if (shortened.length >= source.length) return message;
         return {
@@ -594,9 +617,12 @@ export function createRuntimeContextPolicy(
       strategy,
       protectedIndexes,
       verbatimMcpServers: request.verbatimMcpServers,
+      toolResultRecoveryNotice: options.toolResultRecoveryNotice,
       cacheWarmth: predictedCache,
       recentExchanges:
-        retainShortHistory || standaloneHistoryFallback ? messages.length : 8 + laterUserMessages,
+        recentRoutineHistory || retainShortHistory || standaloneHistoryFallback
+          ? messages.length
+          : 8 + laterUserMessages,
       notAnExchange: (message: ContextMessage) =>
         text(message as Message).startsWith(`${RECALLED_MEMORY_LEAD} `),
       // Eight exchanges is a floor: a request often depends on a decision made before them
@@ -637,8 +663,11 @@ export function createRuntimeContextPolicy(
     selected ??= selectContext(shortenOlderResults(false), selectionOptions);
     const shortenedStructuredResults = selected.messages.filter((message) => {
       if (message.role !== "toolResult") return false;
+      const content = text(message);
+      const notice = options.toolResultRecoveryNotice?.(message.toolCallId);
+      if (notice && content.startsWith(notice)) return true;
       try {
-        return JSON.parse(text(message))?.contextTruncated === true;
+        return JSON.parse(content)?.contextTruncated === true;
       } catch {
         return false;
       }
@@ -700,7 +729,7 @@ export function createRuntimeContextPolicy(
   }
   /** A rebuild that leaves part of the window free, or none when the run needs all of it. */
   function rebuildWithHeadroom(ctx: Context, model: Model<Api>): Prepared | undefined {
-    const window = request.model.contextWindow ?? model.contextWindow;
+    const window = windowOf(model);
     const reserve = outputReserve(model);
     try {
       return rebuild(ctx, model, reserve + Math.floor((window - reserve) * (1 - REBUILD_HEADROOM)));
@@ -740,8 +769,7 @@ export function createRuntimeContextPolicy(
           : undefined;
       let append = false;
       if (previous && appended) {
-        const available =
-          (request.model.contextWindow ?? model.contextWindow) - outputReserve(model);
+        const available = windowOf(model) - outputReserve(model);
         const imageLimit = normalizedImageLimit(request.model.maxImagesPerPrompt);
         const overTokens = (size: Size) => size.tokens > available;
         const overImages = (size: Size) => imageLimit !== undefined && size.images > imageLimit;
@@ -758,6 +786,11 @@ export function createRuntimeContextPolicy(
             !rebuildPaysOff(
               kept,
               fresh,
+              fresh.tokens -
+                measure(
+                  ctx,
+                  built.context.messages.slice(0, firstChange(appended, built.context.messages)),
+                ).tokens,
               previous.rebuiltTokens,
               previous.appends,
               promptCacheDeclaredOff(model.provider),

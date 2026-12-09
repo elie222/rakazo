@@ -8,7 +8,6 @@ import {
   isApprovalAskBlock,
   isQuestionAskBlock,
   messagingProviderLabel,
-  resolveAskChoice,
   selectedAskActionLabel,
 } from "@rakazo/core";
 import { fontWeight, typeScale } from "@rakazo/ui-tokens";
@@ -67,6 +66,7 @@ import { AskBlock } from "./ask-block";
 import { McpAppCard } from "./mcp-app-card";
 import type { MessageRowActions } from "./message-row";
 import { PeerReceiptLine } from "./peer-receipt-line";
+import { ProductsBlockView } from "./products-block";
 import { RoutineEventRows } from "./routine-event-row";
 import { isSpecialMessageBlock, SpecialMessageCard } from "./special-message-card";
 
@@ -155,6 +155,7 @@ function isOwnCardBlock(block: MessageBlock): boolean {
   return (
     isSpecialMessageBlock(block) ||
     block.kind === "page" ||
+    block.kind === "products" ||
     block.kind === "app" ||
     block.kind === "feedback_receipt" ||
     block.kind === "tool_question"
@@ -190,6 +191,14 @@ function MessageBubbleBody(props: ComponentProps<typeof MessageBubbleContent>) {
           messageId={message.id}
           target={props.groupId ? { groupId: props.groupId } : { botId: props.botId }}
           canAnswer={props.canAnswer}
+        />
+      );
+    if (first.kind === "products")
+      return (
+        <ProductsBlockView
+          key={`products-${index}`}
+          items={first.items}
+          actionProps={props.actionProps}
         />
       );
     if (first.kind === "app")
@@ -462,9 +471,8 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
     const question = isQuestionAskBlock(askBlock);
     const answered = askBlock.status === "answered";
     const answeredQuestion = question && answered;
-    const selectedChoice = answeredQuestion
-      ? resolveAskChoice(askBlock.answer ?? "", askBlock.actions)
-      : undefined;
+    const hideAnswerStatus =
+      separateAnswers?.has(askBlock) || (answeredQuestion && Boolean(askBlock.answer?.trim()));
     return (
       <View style={{ gap: 8, width: "100%" }}>
         <View
@@ -532,12 +540,13 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
                   approval={false}
                   disabled={answered}
                   selectedAnswer={answered ? askBlock.answer : undefined}
+                  answerIsSeparate={separateAnswers?.has(askBlock)}
                   accessibilityActions={actionProps.accessibilityActions}
                   onAccessibilityAction={actionProps.onAccessibilityAction}
                   onAnswer={(answer) => onAnswer(message, answer)}
                 />
               ) : null}
-              {separateAnswers?.has(askBlock) || selectedChoice ? null : answered ? (
+              {hideAnswerStatus ? null : answered ? (
                 <Text
                   {...actionProps}
                   style={{

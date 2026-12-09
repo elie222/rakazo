@@ -4,6 +4,7 @@ import {
   imageNotKeptNote,
   REPLAYED_SCREENSHOT_LEAD,
   replyTargetNote,
+  resultNotKeptNote,
   toolNotAvailableNote,
 } from "./history-replay.prompt.js";
 
@@ -27,6 +28,9 @@ describe("history replay notes", () => {
     );
     expect(imageNotKeptNote("Done.", "")).toMatchInlineSnapshot(
       `"[Done. You looked at this image then; it is not kept.]"`,
+    );
+    expect(resultNotKeptNote("Succeeded.")).toMatchInlineSnapshot(
+      `"[Succeeded. This earlier result is left out to save space. Call the tool again if you need it.]"`,
     );
     expect(REPLAYED_SCREENSHOT_LEAD).toMatchInlineSnapshot(`"[the screenshot you took:]"`);
     expect(toolNotAvailableNote("shell")).toMatchInlineSnapshot(`

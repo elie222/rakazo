@@ -1,6 +1,7 @@
 import type { ModelBackupChoice, ModelCatalogEntry, ModelCredential } from "./model-connections.js";
 import { OPENAI_COMPATIBLE_PROVIDER_ID } from "./model-connections.js";
 import { canonicalPiProviderId } from "./model-provider.js";
+import type { ModelRoleChoice } from "./model-roles.js";
 
 export type ConnectedBackupOption = ModelBackupChoice & {
   label: string;
@@ -26,6 +27,19 @@ export function modelRoleChoiceKey(
     choice.modelId,
     modelRoleConnectionId(choice) ?? null,
   ]);
+}
+
+export function canAddModelRoleChoice(
+  choice: ModelRoleChoice,
+  existing: readonly ModelRoleChoice[],
+): boolean {
+  const key = modelRoleChoiceKey(choice);
+  const model = backupChoiceKey(choice);
+  return !existing.some(
+    (item) =>
+      modelRoleChoiceKey(item) === key ||
+      (!modelRoleConnectionId(item) && backupChoiceKey(item) === model),
+  );
 }
 
 /** A runtime identity keeps funding distinct through retries and checkpoints. */
@@ -118,6 +132,8 @@ export function connectedBackupOptions(
   credentials: ModelCredential[],
   /** Screen work needs a model that accepts images, on a connection of the member's own. */
   computerUse = false,
+  /** Personal CLI connections can only run as the main primary model, not as backups or other roles. */
+  includeCli = false,
 ): ConnectedBackupOption[] {
   const connections = new Map<string, ModelCredential[]>();
   for (const credential of credentials) {
@@ -169,22 +185,32 @@ export function connectedBackupOptions(
       );
   }
   for (const credential of credentials) {
-    if (credential.provider !== OPENAI_COMPATIBLE_PROVIDER_ID) continue;
+    const isCompatible = credential.provider === OPENAI_COMPATIBLE_PROVIDER_ID;
+    const isCli = credential.authKind === "cli";
+    if (!isCompatible && (!isCli || !includeCli || computerUse)) continue;
+    if (
+      isCli &&
+      !catalog.some(
+        (candidate) => candidate.provider === credential.provider && candidate.auth === "cli",
+      )
+    )
+      continue;
     const seen = new Set<string>();
     for (const raw of credential.enabledModelIds ?? [credential.modelId ?? ""]) {
       const modelId = raw.trim();
       if (!modelId || seen.has(modelId)) continue;
-      if (computerUse && !credential.visionModelIds?.includes(modelId)) continue;
+      if (isCompatible && computerUse && !credential.visionModelIds?.includes(modelId)) continue;
       seen.add(modelId);
       const entry = catalog.find(
         (candidate) =>
-          candidate.provider === OPENAI_COMPATIBLE_PROVIDER_ID && candidate.id === modelId,
+          candidate.provider === credential.provider &&
+          (candidate.id === modelId || (isCli && candidate.placeholder)),
       );
-      const providerName = entry?.providerName ?? OPENAI_COMPATIBLE_PROVIDER_ID;
+      const providerName = entry?.providerName ?? credential.provider;
       options.push({
-        provider: OPENAI_COMPATIBLE_PROVIDER_ID,
+        provider: credential.provider,
         modelId,
-        label: entry?.label ?? modelId,
+        label: entry && !entry.placeholder ? entry.label : modelId,
         providerName,
         credentialId: credential.id,
         connectionName: connectionDisplayName(credential, providerName),
@@ -192,6 +218,34 @@ export function connectedBackupOptions(
     }
   }
   return options;
+}
+
+export function filterRoleConnectProviders<T extends { id: string; auth?: string }>(
+  providers: readonly T[],
+  catalog: readonly ModelCatalogEntry[],
+  includeCli: boolean,
+): T[] {
+  if (includeCli) return [...providers];
+  const cliProviders = new Set(
+    catalog.filter((entry) => entry.auth === "cli").map((entry) => entry.provider),
+  );
+  return providers.filter((provider) => provider.auth !== "cli" && !cliProviders.has(provider.id));
+}
+
+/** Whether moving a role row to `target` keeps any CLI choice in the primary (index 0) slot. */
+export function canMoveModelRoleRow<T>(
+  rows: readonly T[],
+  index: number,
+  target: number,
+  hiddenPrimaryCount: number,
+  isCliRow: (row: T) => boolean,
+): boolean {
+  if (target < hiddenPrimaryCount || target >= rows.length || target === index) return false;
+  const moving = rows[index];
+  if (!moving) return false;
+  if (isCliRow(moving) && target > 0) return false;
+  if (target === 0 && index > 0 && rows[0] && isCliRow(rows[0])) return false;
+  return true;
 }
 
 export function moveBackupChoice(

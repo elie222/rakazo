@@ -11,6 +11,8 @@ export const FR_MESSAGES: Record<string, string> = {
   "Show All": "Tout afficher",
   "Quick Ask": "Question rapide",
   "Open Rakazo": "Ouvrir Rakazo",
+  "Recent Bots": "Bots récents",
+  "{name}, unread": "{name}, non lu",
   "1 unread chat": "1 discussion non lue",
   "{count} unread chats": "{count} discussions non lues",
   "Quit {name}": "Quitter {name}",
@@ -74,8 +76,8 @@ export const FR_MESSAGES: Record<string, string> = {
   Allow: "Autoriser",
   "Bots on {host} can run commands, read and change files, and launch apps with your account’s permissions. You can revoke access in Settings.":
     "Les bots de {host} peuvent exécuter des commandes, lire et modifier des fichiers et lancer des apps avec les autorisations de votre compte. Vous pouvez révoquer l’accès dans les Réglages.",
-  "Bots on this local instance can run commands, read and change files, and launch apps with your account’s permissions. You can revoke access from the app menu.":
-    "Les bots de cette instance locale peuvent exécuter des commandes, lire et modifier des fichiers et lancer des apps avec les autorisations de votre compte. Vous pouvez révoquer l’accès depuis le menu de l’app.",
+  "Bots on this local instance can run commands, read and change files, and launch apps with your account’s permissions. You can turn it off in Settings.":
+    "Les bots de cette instance locale peuvent exécuter des commandes, lire et modifier des fichiers et lancer des apps avec les autorisations de votre compte. Vous pouvez le désactiver dans les Réglages.",
   "Local computer access requires an app-managed local instance.":
     "L’accès à l’ordinateur local nécessite une instance locale gérée par l’app.",
   "Local server is unavailable": "Le serveur local n’est pas disponible",
