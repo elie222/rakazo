@@ -390,6 +390,25 @@ describe("Pi runtime transient model retries", () => {
     ]);
   });
 
+  it.each([
+    ["prompt is too long: 210344 tokens > 200000 maximum", "a plain size refusal"],
+    ['{"error":{"status":413,"message":"Request rejected."}}', "a nested HTTP status"],
+  ])("tries a backup for %s with %s and no HTTP status prefix", async (failure) => {
+    const input = request([{ provider: backupB.provider, id: backupB.id, apiKey: "fake-key" }]);
+    providerState.stream.mockImplementation((target) =>
+      stream(
+        target,
+        target.id === primary.id
+          ? message(target, [], "error", failure)
+          : message(target, [{ type: "text", text: "Ready" }], "stop"),
+      ),
+    );
+
+    await expect(run(input)).resolves.toContainEqual(
+      expect.objectContaining({ type: "done", text: "Ready" }),
+    );
+  });
+
   it("compacts input before a retry that raises the resolved output limit", async () => {
     providerState.models.set(`${primary.provider}/${primary.id}`, {
       ...primary,
@@ -1732,6 +1751,47 @@ describe("Pi runtime ordered model fallback", () => {
         content: [{ type: "text", text: evidence }],
       }),
     );
+  });
+
+  it("resolves each backup only once when the same call needs shortened evidence", async () => {
+    for (const backup of [backupA, backupB])
+      providerState.models.set(`${backup.provider}/${backup.id}`, {
+        ...backup,
+        contextWindow: 3_072,
+      });
+    const input = request([
+      { provider: backupA.provider, id: backupA.id },
+      { provider: backupB.provider, id: backupB.id },
+    ]);
+    const resolve = vi.fn(async (provider, id) => ({ provider, id, apiKey: "fake-key" }));
+    input.resolveFallbackModel = resolve;
+    input.contextStrategy = "retrieval";
+    input.executeTool = vi.fn(async () =>
+      internalAgentToolResult({
+        kind: "agent_tool_result",
+        content: [{ type: "text", text: "Complete synthetic tool result. ".repeat(350) }],
+        details: {},
+      }),
+    );
+    const call = {
+      type: "toolCall" as const,
+      id: "read",
+      name: "write_effect",
+      arguments: { value: "read" },
+    };
+    providerState.stream
+      .mockImplementationOnce(() => stream(primary, message(primary, [call], "toolUse")))
+      .mockImplementation((target) =>
+        stream(
+          target,
+          target.id === backupB.id
+            ? message(target, [{ type: "text", text: "Ready" }], "stop")
+            : message(target, [], "error", "413 Request too large"),
+        ),
+      );
+
+    await run(input);
+    expect(resolve.mock.calls.map(([, id]) => id)).toEqual([backupA.id, backupB.id]);
   });
 
   it("skips a backup that would discard images from an unread tool batch", async () => {
@@ -3175,6 +3235,33 @@ describe("Pi runtime output reservation recovery", () => {
     expect(caps).toEqual([4096, 1024, 1024]);
     expect(input.executeTool).toHaveBeenCalledOnce();
     expect(events).toContainEqual(expect.objectContaining({ type: "done", text: "Ready" }));
+  });
+
+  it("keeps the negotiated output reservation on its own connection", async () => {
+    const input = {
+      ...limitedRequest(),
+      fallbackModels: [{ provider: limited.provider, id: limited.id, connectionId: "work" }],
+    } as AgentRunRequest;
+    input.model.connectionId = "personal";
+    input.resolveFallbackModel = async (provider, id, connectionId) => ({
+      provider,
+      id,
+      connectionId,
+      apiKey: "fake-work-key",
+    });
+    providerState.stream
+      .mockImplementationOnce((target) => stream(target, message(target, [], "error", budgetError)))
+      .mockImplementationOnce((target) =>
+        stream(target, message(target, [], "error", "413 Request too large")),
+      )
+      .mockImplementation((target) =>
+        stream(target, message(target, [{ type: "text", text: "Ready" }], "stop")),
+      );
+
+    await run(input);
+    expect(providerState.stream.mock.calls.map(([, , options]) => options.maxTokens)).toEqual([
+      4096, 1024, 4096,
+    ]);
   });
 
   it("never loops when the reduced request is rejected too", async () => {

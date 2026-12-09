@@ -14,7 +14,11 @@ import { ContextBudgetError } from "../context/context-selection.js";
 import { OPENAI_COMPATIBLE_PROVIDER_ID } from "./models/pi-openai-compatible-provider.js";
 import { estimatePiImageTokens } from "./pi-image-context.js";
 import type { FallbackStreamState } from "./pi-runtime-fallback.js";
-import { operatorMaxTokens, resolveCompletionMaxTokens } from "./pi-runtime-limits.js";
+import {
+  cappedRequestedOutput,
+  operatorMaxTokens,
+  resolveCompletionMaxTokens,
+} from "./pi-runtime-limits.js";
 import type { RuntimeModelTarget } from "./pi-runtime-models.js";
 import {
   cardOutputCeiling,
@@ -56,7 +60,10 @@ function backupFit(
   const output = resolveCompletionMaxTokens(
     candidate.model.maxTokens,
     candidate.config.maxTokens,
-    options?.maxTokens,
+    cappedRequestedOutput(
+      options?.maxTokens,
+      state.outputCaps?.get(modelTargetKey(candidate.config)),
+    ),
     candidate.model.reasoning,
     candidate.model.contextWindow,
     operatorMaxTokens(candidate.model),
@@ -99,19 +106,22 @@ function backupFit(
     : "shortened";
 }
 
-export function createBackupSelector(state: FallbackStreamState, signal: AbortSignal) {
+export function createBackupSelector(
+  state: FallbackStreamState,
+  signal: AbortSignal,
+  contextForBackup: () => TranscriptContext,
+  options: ModelsSimpleStreamOptions | undefined,
+) {
   // A later model call can shed evidence the previous call needed before it could continue.
   const contextSkips = new Set<string>();
   for (const [key, outcome] of state.backupOutcomes) {
     if (outcome.status === "skipped" && !state.attempted.has(key)) state.backupOutcomes.delete(key);
   }
   const { fallbackModels: choices = [], contextBudgetTokens } = state.request;
-  return async (
-    current: RuntimeModelTarget,
-    context: TranscriptContext,
-    options: ModelsSimpleStreamOptions | undefined,
-  ): Promise<RuntimeModelTarget | undefined> => {
-    const deferred = new Map<string, RuntimeModelTarget>();
+  // This selector belongs to one call, whose unread results and tool definitions stay fixed.
+  const deferred = new Map<string, RuntimeModelTarget>();
+  let context: TranscriptContext | undefined;
+  return async (current: RuntimeModelTarget): Promise<RuntimeModelTarget | undefined> => {
     for (const choice of choices) {
       if (signal.aborted) return undefined;
       if (!choice) continue;
@@ -170,6 +180,7 @@ export function createBackupSelector(state: FallbackStreamState, signal: AbortSi
           skip("The backup model does not support the requested thinking level.");
           continue;
         }
+        context ??= contextForBackup();
         const fit = backupFit(candidate, context, options, state);
         if (typeof fit === "object") {
           skip(fit.reason, "call");
@@ -197,7 +208,9 @@ export function createBackupSelector(state: FallbackStreamState, signal: AbortSi
     }
     const first = deferred.entries().next().value;
     if (!first || signal.aborted) return undefined;
-    state.attempted.add(first[0]);
-    return first[1];
+    const [key, candidate] = first;
+    state.attempted.add(key);
+    deferred.delete(key);
+    return candidate;
   };
 }

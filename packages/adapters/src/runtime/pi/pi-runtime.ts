@@ -104,10 +104,11 @@ import { conversationSessionId, reliableModelStream } from "./stream/pi-runtime-
 import { withPiThinkingActivity } from "./stream/pi-thinking-activity.js";
 import {
   COMPUTER_MODE_TOOLS,
-  computerSelection,
   computerTarget,
   computerTransitionTool,
   restoreComputerModels,
+  restoreTurnModel,
+  turnModelSelection,
 } from "./tools/pi-runtime-computer-mode.js";
 import type { ToolCallBudget, ToolHost } from "./tools/pi-runtime-tools.js";
 import {
@@ -263,6 +264,12 @@ export class PiAgentRuntime implements AgentRuntime {
         if (savedMode && !request.computerModel) {
           const pinned = await restoreComputerModels(request, savedMode);
           request = { ...request, model: pinned.main, computerModel: pinned.computer };
+        } else if (
+          !savedMode &&
+          saved?.backupModel &&
+          !sameModelTarget(saved.backupModel, request.model)
+        ) {
+          request = { ...request, model: await restoreTurnModel(request, saved.backupModel) };
         }
         const selectedModel = resolveRuntimeModel(request.model);
         if (!selectedModel.model) {
@@ -305,8 +312,8 @@ export class PiAgentRuntime implements AgentRuntime {
           ? {
               version: 1,
               mode,
-              main: computerSelection(request.model),
-              computer: computerSelection(computer.config),
+              main: turnModelSelection(request.model),
+              computer: turnModelSelection(computer.config),
             }
           : undefined;
         const host: ToolHost = {
@@ -661,8 +668,8 @@ export class PiAgentRuntime implements AgentRuntime {
               computerMode = {
                 version: 1,
                 mode,
-                main: computerSelection(mainTarget.config),
-                computer: computerSelection(computer.config),
+                main: turnModelSelection(mainTarget.config),
+                computer: turnModelSelection(computer.config),
               };
               if (mode === "computer")
                 fallbackState.messagesBeforeSwitch = agent.state.messages.length;
@@ -867,8 +874,15 @@ export class PiAgentRuntime implements AgentRuntime {
         // Pi publishes parallel results into state only after the entire batch.
         // Retain completed siblings separately so a pause can include them now.
         const finishedCalls = new Map<string, Message>();
-        const turnCheckpointAt = (pendingToolCallId: string) =>
-          buildTurnCheckpoint({
+        const turnCheckpointAt = (pendingToolCallId: string) => {
+          const active = activeStreamTarget.config;
+          const backup =
+            !computerMode &&
+            active.connectionId &&
+            (saved?.backupModel || !sameModelTarget(active, request.model))
+              ? turnModelSelection(active)
+              : undefined;
+          return buildTurnCheckpoint({
             sentContext,
             stateMessages: agent.state.messages,
             restoringCalls,
@@ -876,6 +890,7 @@ export class PiAgentRuntime implements AgentRuntime {
             pendingToolCallId,
             toolCallCount: host.toolCallBudget.count,
             computerMode,
+            backupModel: backup,
             mainModelConfig: mode === "main" ? activeStreamTarget.config : mainTarget.config,
             provider: activeStreamTarget.model.provider,
             modelId: activeStreamTarget.model.id,
@@ -883,6 +898,7 @@ export class PiAgentRuntime implements AgentRuntime {
             representedHistoryIds,
             foundConnectorTools: host.foundConnectorTools,
           });
+        };
         host.captureCheckpoint = async (toolCallId, executionId) => {
           if (!request.onCheckpoint) return;
           const checkpoint = turnCheckpointAt(toolCallId);

@@ -43,6 +43,7 @@ import { estimatePiImageTokens } from "./pi-image-context.js";
 import { createBackupSelector } from "./pi-runtime-backups.js";
 import { assistantText, messageHasToolCall, sanitizeProviderError } from "./pi-runtime-errors.js";
 import {
+  cappedRequestedOutput,
   effectiveOutputReserve,
   modelStreamTimeoutMs,
   operatorMaxTokens,
@@ -105,7 +106,7 @@ export interface FallbackStreamState {
   isProviderFailure(message: AssistantMessage): boolean;
   /** Set once a provider rejected replayed thinking signatures; see thinking-signatures.ts. */
   dropThinkingBlocks?: boolean;
-  /** Output reservations reduced by a rejected request, scoped to this run and model. */
+  /** Output reservations reduced by a rejected request, scoped to this run and connection. */
   outputCaps?: Map<string, number>;
   /** Thinking levels narrowed to the reasoning efforts an endpoint accepts, scoped to this run and connection. */
   thinkingLevelMaps?: Map<string, ThinkingLevelMap>;
@@ -299,10 +300,10 @@ export function fallbackAwareModelStream(
     finishWithThrownError(target, new Error("Model request was aborted"));
     return true;
   };
-  const nextBackup = createBackupSelector(state, signal);
+  const nextBackup = createBackupSelector(state, signal, () => requestContext(true), options);
   /** Moves the run to the next usable backup; false when none is left. */
   const switchToNext = async (current: RuntimeModelTarget): Promise<boolean> => {
-    const next = await nextBackup(current, requestContext(true), options);
+    const next = await nextBackup(current);
     if (!next || signalAborted()) return false;
     state.messagesBeforeSwitch = context.messages.length;
     await state.onSwitch(next);
@@ -349,19 +350,16 @@ export function fallbackAwareModelStream(
         return;
       }
       const active = state.getActive();
-      const targetKey = JSON.stringify([active.config.provider, active.config.id]);
       const connectionKey = modelTargetKey(active.config);
       const thinkingLevelMap = state.thinkingLevelMaps?.get(connectionKey);
       const target = thinkingLevelMap
         ? { ...active, model: { ...active.model, thinkingLevelMap } }
         : active;
-      const outputCap = state.outputCaps?.get(targetKey);
+      const outputCap = state.outputCaps?.get(connectionKey);
       const attemptOptions = {
         ...options,
         ...(retries > 0 || sizingFailure ? { timeoutMs: remainingMs } : {}),
-        ...(outputCap !== undefined
-          ? { maxTokens: Math.min(outputCap, options?.maxTokens ?? outputCap) }
-          : {}),
+        maxTokens: cappedRequestedOutput(options?.maxTokens, outputCap),
       };
       lastPartial = undefined;
       let sawVisibleOutput = false;
@@ -448,11 +446,10 @@ export function fallbackAwareModelStream(
             recordFailure(target, event.error.errorMessage ?? "Model request failed.");
             let terminalEvent = event;
             let requestLimitTooSmall = false;
-            const {
-              status,
-              sizeRefusal: requestTooLarge,
-              pausedEndpoint,
-            } = providerRejection(event.error.errorMessage ?? "");
+            const { status, requestLimit, pausedEndpoint } = providerRejection(
+              event.error.errorMessage ?? "",
+            );
+            const requestTooLarge = requestLimit !== undefined;
             // A failed call runs none of its tool calls, so only text counts as shown.
             const hasTerminalVisibleOutput = isShownText(assistantText(event.error), blankIsEmpty);
             if (
@@ -542,7 +539,7 @@ export function fallbackAwareModelStream(
               );
               if (affordable !== undefined && Date.now() - startedAt < timeoutMs) {
                 state.outputCaps ??= new Map();
-                state.outputCaps.set(targetKey, affordable);
+                state.outputCaps.set(connectionKey, affordable);
                 getLogger().info("model.output_reservation.reduced", {
                   runId: state.request.runId,
                   provider: target.config.provider,

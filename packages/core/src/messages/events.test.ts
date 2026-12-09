@@ -1,6 +1,10 @@
 import type { MessageBlock } from "@rakazo/contracts";
 import { describe, expect, it } from "vitest";
-import { modelFallbackFailure, normalizeRunError } from "../runs/run-error.js";
+import {
+  MODEL_CONTEXT_TOO_SMALL_ERROR,
+  modelFallbackFailure,
+  normalizeRunError,
+} from "../runs/run-error.js";
 import {
   appendTextSegment,
   appendToolCallSegment,
@@ -256,6 +260,16 @@ describe("runFailureError", () => {
     })}`;
     const displayed = runFailureError({ type: "run.failed", payload: { error } });
     expect(normalizeRunError(displayed!)).toMatchObject({ kind: "context", recovery: "model" });
+  });
+
+  it("preserves output-cap guidance when the parameter is beyond the display limit", () => {
+    const error = `400: ${JSON.stringify({
+      message: "Maximum allowed value is 512.",
+      detail: "x".repeat(400),
+      param: "max_completion_tokens",
+    })}`;
+    const displayed = runFailureError({ type: "run.failed", payload: { error } });
+    expect(normalizeRunError(displayed!).summary).toBe(MODEL_CONTEXT_TOO_SMALL_ERROR);
   });
 
   it("clamps each model's diagnostic so an exhausted backup chain stays readable", () => {

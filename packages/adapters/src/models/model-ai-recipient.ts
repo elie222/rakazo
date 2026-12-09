@@ -83,13 +83,14 @@ export async function declinedAiRecipientKeys(prisma: PrismaClient, scope: Scope
 
 type RestoredModel = { provider: string; baseUrl?: string; connectionId?: string };
 
-/** Either saved personal model can receive this turn after a computer-mode transition. */
+/** Saved personal models can receive this turn after it resumes. */
 export async function restoredModelsIncludeDeclinedRecipient(
   prisma: PrismaClient,
   scope: Scope,
-  restored: { main: RestoredModel; computer: RestoredModel },
+  restored: { main: RestoredModel; computer?: RestoredModel },
 ): Promise<boolean> {
-  const namedModels = [restored.main, restored.computer].filter(
+  const models = restored.computer ? [restored.main, restored.computer] : [restored.main];
+  const namedModels = models.filter(
     ({ connectionId }) =>
       connectionId &&
       !connectionId.startsWith(ORGANIZATION_MODEL_CONNECTION_PREFIX) &&

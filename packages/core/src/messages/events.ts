@@ -10,10 +10,12 @@ import { cloudAgentBlockFromPayload } from "../integrations/cloud-agent.js";
 import { sliceWellFormed } from "../primitives/slice-well-formed.js";
 import {
   isPausedModelEndpoint,
+  MODEL_CONTEXT_TOO_SMALL_ERROR,
   MODEL_REQUIRED_CONTEXT_ERROR,
   modelFallbackFailure,
   normalizeRunError,
   parseModelFallbackFailure,
+  providerRejection,
 } from "../runs/run-error.js";
 import { payloadAuthor } from "./message-replies.js";
 import { isMidTurnCardMessage } from "./message-text.js";
@@ -328,6 +330,8 @@ function clampRunFailure(message: string): string {
   if (message.length <= RUN_FAILURE_ERROR_MAX) return message;
   const { status, providerMessage, kind } = normalizeRunError(message);
   if (isPausedModelEndpoint(status, providerMessage)) return "409: The model endpoint is paused.";
+  if (kind === "context" && providerRejection(message).requestLimit === "output")
+    return MODEL_CONTEXT_TOO_SMALL_ERROR;
   const diagnostic = status === 413 && !message.startsWith("413:") ? `413: ${message}` : message;
   const excerpt = `${sliceWellFormed(diagnostic, RUN_FAILURE_ERROR_MAX)}…`;
   return kind === "context" && status !== 413 && normalizeRunError(excerpt).kind !== "context"

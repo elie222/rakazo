@@ -144,6 +144,10 @@ export function effectiveContextWindow(modelWindow: number, runBudget?: number):
   return runBudget ? Math.min(modelWindow, runBudget) : modelWindow;
 }
 
+export function cappedRequestedOutput(maxTokens?: number, cap?: number): number | undefined {
+  return cap === undefined ? maxTokens : Math.min(cap, maxTokens ?? cap);
+}
+
 /** Leave at least three quarters of the window for input; token limits are positive integers. */
 export function effectiveOutputReserve(contextWindow: number, maxTokens: number): number {
   return Math.min(maxTokens, Math.max(1, Math.floor(contextWindow / 4)));

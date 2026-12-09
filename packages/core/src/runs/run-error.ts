@@ -303,6 +303,8 @@ const MODEL_UNAVAILABLE =
 const PROVIDER_CONTEXT_OVERFLOW =
   /context[_ -](?:length|size|window)|maximum context|exceeds the model context|prompt is too long|too many (?:tokens|images)|request too large/i;
 
+const STATUSLESS_CONTEXT_REFUSAL = /^(?:the )?prompt is too long\b/i;
+
 const PROVIDER_LIMIT_SUMMARIES = {
   request:
     "The model provider rejected the request as too large. Send less content or choose another model.",
@@ -727,7 +729,7 @@ export function providerRejection(details: string) {
   const parsed = readProviderError(details.trim());
   return {
     status: parsed.status,
-    sizeRefusal: providerRequestLimit(parsed) !== undefined,
+    requestLimit: providerRequestLimit(parsed),
     pausedEndpoint: isPausedModelEndpoint(parsed.status, parsed.message),
   };
 }
@@ -739,18 +741,19 @@ function providerRequestLimit({
   record,
 }: ReturnType<typeof readProviderError>): keyof typeof PROVIDER_LIMIT_SUMMARIES | undefined {
   if (status === 413) return "request";
-  if (status !== 400 && status !== 422) return undefined;
+  if (status !== undefined && status !== 400 && status !== 422) return undefined;
 
   const raw = asRecord(payload.metadata ?? record.metadata).raw;
   const upstream = asRecord(raw);
   const diagnostics = [payload, upstream, asRecord(upstream.error)];
   if (diagnostics.some(({ param }) => isOutputLimitParam(param))) return "output";
 
-  const signals = [
-    message,
-    raw,
-    ...diagnostics.flatMap(({ code, message, type }) => [code, message, type]),
-  ];
+  const codes = diagnostics.flatMap(({ code, type }) => [code, type]);
+  const signals =
+    status === undefined
+      ? codes
+      : [message, raw, ...codes, ...diagnostics.map((item) => item.message)];
+  if (status === undefined && STATUSLESS_CONTEXT_REFUSAL.test(message)) return "context";
   if (signals.some((value) => typeof value === "string" && PROVIDER_CONTEXT_OVERFLOW.test(value)))
     return "context";
 }
@@ -770,7 +773,16 @@ function readProviderError(trimmed: string) {
   if (Object.keys(wrapped).length) payload = wrapped;
   const message = typeof payload.message === "string" ? payload.message : body;
   const status =
-    [prefix?.[1], prefix?.[2], record.status, record.code, payload.code, payload.httpCode]
+    [
+      prefix?.[1],
+      prefix?.[2],
+      record.status,
+      record.code,
+      error.status,
+      payload.status,
+      payload.code,
+      payload.httpCode,
+    ]
       .filter((value) => typeof value === "string" || typeof value === "number")
       .map(Number)
       .find((value) => Number.isInteger(value) && value >= 100 && value <= 599) ??
