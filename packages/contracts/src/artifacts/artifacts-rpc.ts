@@ -65,6 +65,11 @@ import {
   PageSectionOccurrence,
   PageVersionNumber,
 } from "./page-collaboration.js";
+import {
+  PageSourceReadInputSchema,
+  PageSourceReadSchema,
+  PageSourceTickSchema,
+} from "./page-live.js";
 import { PageStateSchema } from "./page-reader-state.js";
 import {
   PAGE_LIST_MAX_LIMIT,
@@ -229,6 +234,16 @@ export const artifactsRpc = {
     ask: oc
       .input(PageAskInputSchema.extend({ pageId: Id }))
       .output(eventIterator(PageAskEventSchema)),
+    /**
+     * One live reading of a source the page declares, run with the caller's own connected apps.
+     * The tool and arguments come from the stored page, never from the request.
+     */
+    readSource: oc.input(PageSourceReadInputSchema).output(PageSourceReadSchema),
+    /**
+     * While open, a content-free `tick` to the caller alone at the interval the source declares,
+     * and only while the caller may still read the page. The host reads the source again on each.
+     */
+    followSource: oc.input(PageSourceReadInputSchema).output(eventIterator(PageSourceTickSchema)),
   },
   /** The caller's own pages installed as apps on their devices. */
   pageApps: {

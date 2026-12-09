@@ -9,6 +9,7 @@ import {
   TICKET_TITLE_MAX_LENGTH,
   ticketInScope,
 } from "@rakazo/contracts";
+import { followStream } from "@rakazo/core";
 import { writeSaved } from "@rakazo/core/query";
 import {
   Button,
@@ -35,7 +36,6 @@ import { Notice } from "../../components/Notice";
 import { WindowChrome } from "../../components/WindowChrome";
 import { formatRelativeTime } from "../../lib/locale/relative-time";
 import { desktopBridge } from "../../lib/platform/desktop";
-import { followStream } from "../../lib/query/follow-stream";
 import { useSave, useSpaceQueries } from "../../lib/query/query";
 import { spaceChanged } from "../../lib/query/space-changes";
 import { errorText } from "../../lib/query/user-error";

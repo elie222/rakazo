@@ -1,4 +1,4 @@
-import { isRetryableError, reconnectDelayMs, retryDelayMs } from "@rakazo/core";
+import { isRetryableError, reconnectDelayMs, retryDelayMs } from "./retry-policy.js";
 
 /** The first wait between failed stream opens, doubling per consecutive failure. */
 const OPEN_RETRY_BASE_MS = 1_000;
@@ -9,7 +9,7 @@ const OPEN_RETRY_MAX_MS = 30_000;
  * The wait before another stream open after `consecutiveFailures` opens failed in a row: the wait
  * the server asked for when it did, otherwise the jittered backoff.
  */
-export function streamOpenRetryMs(error: unknown, consecutiveFailures: number): number {
+function streamOpenRetryMs(error: unknown, consecutiveFailures: number): number {
   return retryDelayMs(
     error,
     Math.min(OPEN_RETRY_BASE_MS * 2 ** consecutiveFailures, OPEN_RETRY_MAX_MS),

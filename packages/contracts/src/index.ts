@@ -17,6 +17,7 @@ export * from "./artifacts/mail.js";
 export * from "./artifacts/page-abilities.js";
 export * from "./artifacts/page-apps.js";
 export * from "./artifacts/page-collaboration.js";
+export * from "./artifacts/page-live.js";
 export * from "./artifacts/page-reader-state.js";
 export * from "./artifacts/pages.js";
 export * from "./artifacts/sidebar-pins.js";

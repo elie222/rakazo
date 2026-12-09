@@ -6,6 +6,7 @@ import type {
   MailThreadSummaryDto,
 } from "@rakazo/contracts";
 import { MAIL_FOLDERS } from "@rakazo/contracts";
+import { followStream } from "@rakazo/core";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -51,7 +52,6 @@ import { IconTooltip } from "../../components/IconTooltip";
 import { Notice } from "../../components/Notice";
 import { WindowChrome } from "../../components/WindowChrome";
 import { desktopBridge } from "../../lib/platform/desktop";
-import { followStream } from "../../lib/query/follow-stream";
 import { useSave, useSpaceQueries } from "../../lib/query/query";
 import { spaceChanged } from "../../lib/query/space-changes";
 import { errorText } from "../../lib/query/user-error";

@@ -104,6 +104,7 @@ export * from "./ingress/ingress-factory.js";
 export * from "./integrations/connection-cleanup.js";
 export {
   connectedContext,
+  connectedContextFor,
   loadOrganizationReconnectCheck,
 } from "./integrations/connection-context.js";
 export * from "./integrations/connector-catalog.js";

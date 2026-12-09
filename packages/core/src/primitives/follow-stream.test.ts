@@ -1,6 +1,6 @@
-import { deferred } from "@rakazo/core/test-async";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { followStream } from "./follow-stream";
+import { deferred } from "./async.test-support.js";
+import { followStream } from "./follow-stream.js";
 
 // Retry waits are jittered; pin them to their unjittered values.
 beforeEach(() => {
@@ -109,4 +109,25 @@ it("starts its backoff over after a stream opened and then dropped", async () =>
     stop();
     await vi.advanceTimersByTimeAsync(0);
   }
+});
+
+it("gives up on a forbidden refusal once, without reopening", async () => {
+  vi.useFakeTimers();
+  const open = vi.fn().mockRejectedValue(Object.assign(new Error("forbidden"), { status: 403 }));
+  const onRefused = vi.fn();
+  followStream(open, () => {}, onRefused);
+  await vi.advanceTimersByTimeAsync(120_000);
+  expect(open).toHaveBeenCalledTimes(1);
+  expect(onRefused).toHaveBeenCalledTimes(1);
+});
+
+it("retries a server error instead of giving up", async () => {
+  vi.useFakeTimers();
+  const open = vi.fn().mockRejectedValue(Object.assign(new Error("unavailable"), { status: 500 }));
+  const onRefused = vi.fn();
+  const stop = followStream(open, () => {}, onRefused);
+  await vi.advanceTimersByTimeAsync(10_000);
+  stop();
+  expect(open.mock.calls.length).toBeGreaterThan(1);
+  expect(onRefused).not.toHaveBeenCalled();
 });

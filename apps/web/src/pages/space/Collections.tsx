@@ -6,6 +6,7 @@ import type {
   CollectionViewType,
 } from "@rakazo/contracts";
 import { defaultCollectionFields } from "@rakazo/contracts";
+import { followStream } from "@rakazo/core";
 import {
   Badge,
   Button,
@@ -60,7 +61,6 @@ import { collectionRecordTitle, formatFieldValue } from "../../components/views/
 import { CollectionTableView } from "../../components/views/table-view";
 import { WindowChrome } from "../../components/WindowChrome";
 import { desktopBridge } from "../../lib/platform/desktop";
-import { followStream } from "../../lib/query/follow-stream";
 import { useSave, useSpaceQueries } from "../../lib/query/query";
 import { spaceChanged } from "../../lib/query/space-changes";
 import { errorText } from "../../lib/query/user-error";
