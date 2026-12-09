@@ -49,7 +49,7 @@ async def serve(config):
             if len(request) != 3 or request[0] != "CONNECT" or request[2] != "HTTP/1.1":
                 return
             host, _, port = request[1].lower().rpartition(":")
-            if port != "443" or host not in hosts:
+            if port != "443" or not host or (hosts and host not in hosts):
                 return
             async with RelayConnection(
                 relay,
@@ -119,10 +119,16 @@ def launch(config, marker):
         port = child.stdout.readline().strip() if readable else b""
         if not port.isdigit():
             raise RuntimeError("Browser relay did not start")
+        hosts = route["hosts"]
+        host_check = (
+            f" && {json.dumps(hosts)}.indexOf(host) >= 0"
+            if hosts
+            else r" && !isPlainHostName(host) && !/^(?:\d+\.){3}\d+$/.test(host) && host.indexOf(':') < 0 && !/\.(?:local|internal|localhost)$/i.test(host)"
+        )
         pac = (
             "function FindProxyForURL(url, host) {"
             r"if (/^(https|wss):\/\/[^/:]+(:443)?(\/|$)/.test(url)"
-            f" && {json.dumps(route['hosts'])}.indexOf(host) >= 0)"
+            f"{host_check})"
             f"return 'PROXY 127.0.0.1:{int(port)}';"
             "return 'DIRECT';}"
         )

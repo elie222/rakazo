@@ -50,4 +50,15 @@ describe("paired-browser destinations", () => {
       ),
     ).rejects.toThrow("Site address is not public");
   });
+
+  it("allows any public hostname when approvedHosts is empty, while still blocking private IPs", async () => {
+    await expect(
+      connectBrowserEgressDestination(
+        "any-public-site.example",
+        new Set(),
+        new AbortController().signal,
+        async () => [{ address: "192.168.1.1", family: 4 }],
+      ),
+    ).rejects.toThrow("Site address is not public");
+  });
 });

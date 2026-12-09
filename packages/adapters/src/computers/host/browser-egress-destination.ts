@@ -26,7 +26,7 @@ export async function connectBrowserEgressDestination(
 ) {
   signal.throwIfAborted();
   const hostname = BrowserEgressHost.safeParse(requested).data;
-  if (!hostname || !approvedHosts.has(hostname))
+  if (!hostname || (approvedHosts.size > 0 && !approvedHosts.has(hostname)))
     throw new BrowserEgressRefusedError("Site is not approved");
 
   const addresses = await withAbort(resolve(hostname), deadlineSignal(DNS_DEADLINE_MS, signal));

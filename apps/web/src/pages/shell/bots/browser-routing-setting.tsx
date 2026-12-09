@@ -81,13 +81,13 @@ export function BrowserRoutingSetting({ botId }: { botId: string }) {
       >
         <div className="space-y-2">
           <Label htmlFor={inputId}>
-            <Trans>Approved sites</Trans>
+            <Trans>Only these sites (optional)</Trans>
           </Label>
           <Textarea
             id={inputId}
             value={hosts}
             onChange={(event) => setHosts(event.target.value)}
-            placeholder="www.example.com"
+            placeholder={t`All public sites`}
             disabled={!available || save.pending}
             aria-invalid={invalid || undefined}
             aria-describedby={invalid ? errorId : undefined}

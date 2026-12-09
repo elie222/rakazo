@@ -142,7 +142,7 @@ export function createBrowserEgressRelay(deps: {
     const requestedHost = BrowserEgressHost.safeParse(
       upgrade.request.headers[BROWSER_EGRESS_HOST_HEADER],
     ).data;
-    if (!requestedHost || !grant.hosts.includes(requestedHost))
+    if (!requestedHost || (grant.hosts.length > 0 && !grant.hosts.includes(requestedHost)))
       return refuse(upgrade.socket, "403 Forbidden");
     const host = requestedHost;
     const count = active.get(grant.runId) ?? 0;

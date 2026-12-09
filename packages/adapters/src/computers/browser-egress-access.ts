@@ -45,7 +45,8 @@ export function matchesBrowserEgressApproval(
   return (
     current?.revision === expected.revision &&
     current.deviceId === expected.deviceId &&
-    hosts.every((host) => current.hosts.includes(host))
+    (current.hosts.length === 0 ||
+      (hosts.length > 0 && hosts.every((host) => current.hosts.includes(host))))
   );
 }
 
@@ -74,7 +75,12 @@ export async function desktopHasBrowserApproval(
     approval.deviceId,
   )) {
     const approved = BrowserEgressHosts.safeParse(value).data;
-    return !!approved && approval.hosts.every((host) => approved.includes(host));
+    return (
+      approved !== undefined &&
+      (approved.length === 0
+        ? approval.hosts.length === 0
+        : approval.hosts.length > 0 && approval.hosts.every((host) => approved.includes(host)))
+    );
   }
   return false;
 }

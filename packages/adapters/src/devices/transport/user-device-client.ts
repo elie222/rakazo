@@ -78,7 +78,7 @@ export function startUserDeviceClient(options: UserDeviceClientOptions) {
     screen: options.screen,
     async browserEgressStatus({ botId, approvedHosts, consent }) {
       const grant = await options.browserEgress?.(botId, approvedHosts, consent);
-      return grant && !grant.signal.aborted ? [...grant.hosts] : [];
+      return grant && !grant.signal.aborted ? [...grant.hosts] : null;
     },
     async browserEgress(request, signal) {
       const grant = await options.browserEgress?.(

@@ -21,7 +21,8 @@ export const BrowserEgressHost = z
     { error: "Enter a website hostname, such as www.example.com" },
   );
 
-export const BrowserEgressHosts = z.array(BrowserEgressHost).min(1).max(20);
+/** Empty means all public HTTPS sites; non-empty restricts routing to the listed hostnames. */
+export const BrowserEgressHosts = z.array(BrowserEgressHost).max(20);
 export const BrowserEgressSettings = z.object({
   deviceId: Id,
   hosts: BrowserEgressHosts,

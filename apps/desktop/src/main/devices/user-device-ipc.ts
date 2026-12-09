@@ -18,7 +18,11 @@ export async function confirmBrowserEgress(
   const { response } = await dialog.showMessageBox(win, {
     type: "question",
     message: t("Let a bot browse through this computer?"),
-    detail: [botName, server, "", t("Approved sites"), ...hosts].join("\n"),
+    detail: [
+      botName,
+      server,
+      ...(hosts.length > 0 ? ["", t("Approved sites"), ...hosts] : []),
+    ].join("\n"),
     buttons: [t("Cancel"), t("Allow")],
     defaultId: 0,
     cancelId: 0,

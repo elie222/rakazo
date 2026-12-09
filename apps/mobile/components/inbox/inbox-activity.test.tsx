@@ -80,9 +80,7 @@ it("opens Needs attention and folds Working and Unread until the user opens them
   expect(markup).toContain('aria-label="Collapse Needs attention"');
   expect(markup).toContain('aria-label="Expand Working"');
   expect(markup).toContain('aria-label="Collapse Unread"');
-  expect(markup).toContain(
-    'aria-label="Marketing, Needs input, Approved sites via paired computer"',
-  );
+  expect(markup).toContain('aria-label="Marketing, Needs input, Browsing through paired computer"');
   expect(markup).not.toContain("Research");
   expect(markup).toContain("Writer");
 });

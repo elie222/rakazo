@@ -27,7 +27,12 @@ const prisma = {
   bot: { findFirst: async () => ({ id: run.botId }) },
 } as unknown as PrismaClient;
 
-function routing(connected: boolean, approved: string[], db = prisma) {
+function routing(
+  connected: boolean,
+  approved: string[] | null,
+  db = prisma,
+  expectedHosts = setting.hosts,
+) {
   const gateway: UserDeviceGateway = {
     connected: async () =>
       connected ? { deviceId: setting.deviceId, name: "Test computer", platform: "linux" } : null,
@@ -38,7 +43,7 @@ function routing(connected: boolean, approved: string[], db = prisma) {
       expect(deviceId).toBe(setting.deviceId);
       expect(request).toMatchObject({
         method: "browserEgressStatus",
-        approvedHosts: setting.hosts,
+        approvedHosts: expectedHosts,
         consent: setting.consent,
       });
       yield approved as T;
@@ -107,4 +112,18 @@ it("ties a routine's desktop credential to the run, attempt and approval revisio
   expect(matchesBrowserEgressApproval(setting, ticket, setting.hosts)).toBe(true);
   const reapproved = { ...setting, revision: "dce9a7d9-001e-4fc9-bce5-b751e367917c" };
   expect(matchesBrowserEgressApproval(reapproved, ticket, setting.hosts)).toBe(false);
+});
+
+it("issues an all-sites route when hosts is empty and desktop confirms it, and refuses null", async () => {
+  const allSites = { ...setting, hosts: [] as string[] };
+  const allSitesInput = { ...input, setting: allSites };
+  await expect(routing(true, null, prisma, [])(allSitesInput)).resolves.toBeUndefined();
+  const route = await routing(true, [], prisma, [])(allSitesInput);
+  expect(route?.hosts).toEqual([]);
+  const ticket = browserEgressTickets(userDeviceForwardSecret(secret)).verify(
+    `Bearer ${route?.ticket}`,
+  );
+  if (ticket?.kind !== "browser") throw new Error("Missing browser ticket");
+  expect(matchesBrowserEgressApproval(allSites, ticket, ["any-public-site.example"])).toBe(true);
+  expect(matchesBrowserEgressApproval(setting, ticket, [])).toBe(false);
 });

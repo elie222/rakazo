@@ -14,7 +14,7 @@ const messages = {
   },
   request: /* i18n */ { id: "SFTQZK", message: "{name} asked" },
   requestWithText: /* i18n */ { id: "hQPzc7", message: "{name} asked: {text}" },
-  desktopRoute: /* i18n */ { id: "FrKJfi", message: "Approved sites via paired computer" },
+  desktopRoute: /* i18n */ { id: "FrKJfi", message: "Browsing through paired computer" },
   cloudRoute: /* i18n */ { id: "x0qTMJ", message: "Browsing through cloud" },
 };
 

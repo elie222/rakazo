@@ -114,11 +114,11 @@ describe("activityPreview", () => {
       promptSnippet: "Check listings",
       browserEgressRoute: "desktop",
     } as const;
-    expect(activityPreviewText(run)).toBe("Approved sites via paired computer · Check listings");
+    expect(activityPreviewText(run)).toBe("Browsing through paired computer · Check listings");
     expect(activityPreviewText({ ...run, promptSnippet: "", browserEgressRoute: "cloud" })).toBe(
       "Browsing through cloud",
     );
-    expect(activityBrowserRouteLabel("desktop")).toBe("Approved sites via paired computer");
+    expect(activityBrowserRouteLabel("desktop")).toBe("Browsing through paired computer");
     expect(activityBrowserRouteLabel("cloud")).toBe("Browsing through cloud");
     expect(activityBrowserRouteLabel(undefined)).toBeUndefined();
   });
