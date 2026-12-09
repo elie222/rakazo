@@ -6,6 +6,7 @@ import {
   MAX_ORGANIZATION_ALLOWED_DOMAINS,
   normalizeAllowedDomain,
 } from "@rakazo/core";
+import type { AuditEventInput, AuditEventTx } from "../account/audit-events.js";
 import { GUEST_ROLE, isOwnerRole, LIVE_ORGANIZATION } from "../billing/billing.js";
 import type { PrismaClient } from "../database/client.js";
 import { Prisma } from "../database/client.js";
@@ -257,13 +258,15 @@ export async function listOrganizationMembers(
 /**
  * Owner and admins. Changes the allowed domains from what they are now, under the members' lock,
  * so two managers editing at once each change only the domain they meant. Pending invitations to
- * addresses the new list leaves out are cancelled; people who already belong stay.
+ * addresses the new list leaves out are cancelled; people who already belong stay. A real change
+ * is audited in the same transaction.
  */
 async function changeAllowedDomains(
   prisma: PrismaClient,
-  input: { organizationId: string; userId: string; domain: string },
+  input: AllowedDomainEdit,
+  operation: "add" | "remove",
   change: (current: string[]) => string[],
-): Promise<{ allowedDomains: string[]; changed: boolean; domain: string }> {
+): Promise<{ allowedDomains: string[]; changed: boolean }> {
   return prisma.$transaction(async (tx) => {
     await lockOrganizationMembers(tx, input.organizationId);
     await requireManager(tx, input.organizationId, input.userId);
@@ -272,8 +275,7 @@ async function changeAllowedDomains(
       select: { allowedDomains: true },
     });
     const domains = change(current);
-    if (domains === current)
-      return { allowedDomains: current, changed: false, domain: input.domain };
+    if (domains === current) return { allowedDomains: current, changed: false };
     await tx.organization.update({
       where: { id: input.organizationId },
       data: { allowedDomains: domains },
@@ -296,18 +298,33 @@ async function changeAllowedDomains(
           data: { status: "canceled" },
         });
     }
-    return { allowedDomains: domains, changed: true, domain: input.domain };
+    await input.recordAudit(tx, {
+      action: "organization.allowed_domains.updated",
+      actor: { type: "user", id: input.userId },
+      organizationId: input.organizationId,
+      target: { type: "organization", id: input.organizationId },
+      metadata: { operation, domain: input.domain, domains: domains.length },
+    });
+    return { allowedDomains: domains, changed: true };
   });
 }
+
+type AllowedDomainEdit = {
+  organizationId: string;
+  userId: string;
+  domain: string;
+  /** `recordAuditEventInTransaction`, passed in because the audit module imports this one. */
+  recordAudit: (tx: AuditEventTx, event: AuditEventInput) => Promise<void>;
+};
 
 /** Limits who may join from now on to addresses on this domain too; adding one twice is a no-op. */
 export async function addOrganizationAllowedDomain(
   prisma: PrismaClient,
-  input: { organizationId: string; userId: string; domain: string },
-): Promise<{ allowedDomains: string[]; changed: boolean; domain: string }> {
+  input: AllowedDomainEdit,
+): Promise<{ allowedDomains: string[]; changed: boolean }> {
   const domain = normalizeAllowedDomain(input.domain);
   if (!domain) throw new InvalidOrganizationDomainError();
-  return changeAllowedDomains(prisma, { ...input, domain }, (current) => {
+  return changeAllowedDomains(prisma, { ...input, domain }, "add", (current) => {
     if (current.includes(domain)) return current;
     if (current.length >= MAX_ORGANIZATION_ALLOWED_DOMAINS)
       throw new InvalidOrganizationDomainError(true);
@@ -318,11 +335,11 @@ export async function addOrganizationAllowedDomain(
 /** Stops allowing one domain; removing the last lets anyone be invited again. */
 export async function removeOrganizationAllowedDomain(
   prisma: PrismaClient,
-  input: { organizationId: string; userId: string; domain: string },
-): Promise<{ allowedDomains: string[]; changed: boolean; domain: string }> {
+  input: AllowedDomainEdit,
+): Promise<{ allowedDomains: string[]; changed: boolean }> {
   // A stored value that would not pass today's rules can still be removed.
   const domain = normalizeAllowedDomain(input.domain) ?? input.domain.trim().toLowerCase();
-  return changeAllowedDomains(prisma, { ...input, domain }, (current) =>
+  return changeAllowedDomains(prisma, { ...input, domain }, "remove", (current) =>
     current.includes(domain) ? current.filter((allowed) => allowed !== domain) : current,
   );
 }

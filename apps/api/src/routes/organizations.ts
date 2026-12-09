@@ -15,6 +15,7 @@ import {
   listOrganizationMembers,
   previewOrganizationInvitation,
   recordAuditEvent,
+  recordAuditEventInTransaction,
   removeOrganizationAllowedDomain,
   renameOrganization,
   revokeOrganizationMember,
@@ -36,7 +37,7 @@ function invitationUrl(deps: RouterDeps, invitationId: string): string {
 export function organizationsRoutes(ctx: RouterContext) {
   const { deps, authed } = ctx;
 
-  /** Adds or removes one allowed email domain, then records and signals a real change. */
+  /** Adds or removes one allowed email domain, and signals a real change. */
   function changeAllowedDomain(
     operation: "add" | "remove",
     userId: string,
@@ -45,17 +46,12 @@ export function organizationsRoutes(ctx: RouterContext) {
     const change =
       operation === "add" ? addOrganizationAllowedDomain : removeOrganizationAllowedDomain;
     return runAsSystem("change an organization's allowed email domains", async () => {
-      const saved = await change(deps.prisma, { ...input, userId });
-      if (saved.changed) {
-        await recordAuditEvent({
-          action: "organization.allowed_domains.updated",
-          actor: { type: "user", id: userId },
-          organizationId: input.organizationId,
-          target: { type: "organization", id: input.organizationId },
-          metadata: { operation, domain: saved.domain, domains: saved.allowedDomains.length },
-        });
-        void deps.events?.publishOrganizationChange?.(input.organizationId);
-      }
+      const saved = await change(deps.prisma, {
+        ...input,
+        userId,
+        recordAudit: recordAuditEventInTransaction,
+      });
+      if (saved.changed) void deps.events?.publishOrganizationChange?.(input.organizationId);
       return { allowedDomains: saved.allowedDomains };
     });
   }
