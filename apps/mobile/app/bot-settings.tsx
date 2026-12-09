@@ -50,6 +50,7 @@ import type { MobileModel, MobileModelCredential } from "../lib/api/mobile-types
 import { errorText } from "../lib/api/user-error";
 import { botReadsIn, useBotSetting, useNotifyOnFinish } from "../lib/bots/bot-setting";
 import { CallKeyboardContext } from "../lib/calls/call-keyboard-context";
+import { loadSpeechRate, speechRate } from "../lib/calls/speech-rate-preference";
 import { COMPUTER_LIFECYCLE_TIMEOUT_MS } from "../lib/computers/computer";
 import { useDateLocale } from "../lib/i18n/i18n";
 import { useSideInsets } from "../lib/layout/side-insets";
@@ -314,13 +315,16 @@ function BotSettings() {
     try {
       // Native speech loads only when a voice is previewed, as in lib/voice.
       const Speech = await import("expo-speech");
+      // A sample never waits on storage; it plays at the speed this device already knows.
+      void loadSpeechRate();
+      const rate = speechRate();
       if (choice !== voiceChoice.current) return;
       await Speech.stop();
       if (choice !== voiceChoice.current) return;
       const sampleName = nameSetting.value.trim();
       Speech.speak(
         sampleName ? t`Hi, I'm ${ph({ name: sampleName })}.` : t`Hi, this is how I'll sound.`,
-        { voice: voice.identifier },
+        { voice: voice.identifier, rate },
       );
     } catch {
       // The choice is already saved. A sample that cannot play is not a failed save.
