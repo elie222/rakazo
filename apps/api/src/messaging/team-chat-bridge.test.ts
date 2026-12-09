@@ -549,14 +549,17 @@ describe("TeamChatBridge.receive", () => {
     },
   );
 
-  it("does not answer again a message whose ambient answer already started", async () => {
+  it.each([
+    ["whose ambient answer already started", { status: "running" }],
+    ["that a routine answered", { status: "ignored", engagementReason: "message_routine_wake" }],
+  ])("does not answer again a message %s", async (_case, settled) => {
     const chat = setup();
     const { externalMessageId } = await chat.bridge.receive(inbound({ kind: "ambient" }));
-    chat.change(externalMessageId, { status: "running" });
+    chat.change(externalMessageId, settled);
 
     await chat.bridge.receive(inbound({ content: "@Helper review the plan" }));
 
-    expect(chat.row(externalMessageId)).toMatchObject({ kind: "ambient", status: "running" });
+    expect(chat.row(externalMessageId)).toMatchObject({ kind: "ambient", ...settled });
     expect(chat.runSends()).toEqual([]);
   });
 

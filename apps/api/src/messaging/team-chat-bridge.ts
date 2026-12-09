@@ -147,7 +147,14 @@ export class TeamChatBridge {
                   { engagementReason: "thread_history" },
                   ...(message.kind === "ambient"
                     ? []
-                    : [{ kind: "ambient", status: { in: ["observed", "ignored"] } }]),
+                    : [
+                        {
+                          kind: "ambient",
+                          status: { in: ["observed", "ignored"] },
+                          // Set when a routine answered it or its run was pruned.
+                          engagementReason: null,
+                        },
+                      ]),
                 ],
               },
               data: live,
