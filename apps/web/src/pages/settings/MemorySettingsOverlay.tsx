@@ -20,7 +20,7 @@ import { Notice } from "../../components/Notice";
 import { SETTINGS_CONTENT_WIDTH } from "../../components/settings/SettingsRows";
 import { useSave, useSpaceQueries } from "../../lib/query/query";
 import { errorCode, errorText } from "../../lib/query/user-error";
-import { SharedNotesSettings } from "../space/KnowledgeSection";
+import { SharedNotesSettings, SpaceSharedNotesPage } from "./SharedNotesSettings";
 
 type MemoryScope = "isolated" | "shared";
 
@@ -62,18 +62,25 @@ function ScopePicker({
   );
 }
 
-/** Settings › Memory: the provider every Space follows, then each Space's shared notes. */
+/** Settings › Memory: each Space's shared notes, then the optional external memory provider. */
 export function MemorySettingsOverlay({
   onBusyChange,
 }: {
   onBusyChange?: (busy: boolean) => void;
 }) {
+  const [openSpace, setOpenSpace] = useState<{ id: string; name: string } | null>(null);
   return (
     <div data-testid="memory-settings" className="flex min-h-0 flex-1 flex-col overflow-hidden">
       <div className="rk-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain px-6 pb-6 pt-6 sm:px-8 sm:pb-8">
         <div className={`space-y-8 ${SETTINGS_CONTENT_WIDTH}`}>
-          <MemoryProviderSettings scope="account" onBusyChange={onBusyChange} />
-          <SharedNotesSettings />
+          {openSpace ? (
+            <SpaceSharedNotesPage space={openSpace} onBack={() => setOpenSpace(null)} />
+          ) : (
+            <>
+              <SharedNotesSettings onOpenSpace={setOpenSpace} />
+              <MemoryProviderSettings scope="account" onBusyChange={onBusyChange} />
+            </>
+          )}
         </div>
       </div>
     </div>
@@ -315,6 +322,14 @@ export function MemoryProviderSettings({
                   <div className="mt-4">
                     <ScopePicker value={defaultScope} disabled={busy} onChange={setDefaultScope} />
                   </div>
+                }
+                onCancel={
+                  inSpace
+                    ? undefined
+                    : () => {
+                        setAddingProvider(false);
+                        change.reset();
+                      }
                 }
               />
             </div>

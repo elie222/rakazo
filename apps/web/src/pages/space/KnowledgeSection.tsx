@@ -26,7 +26,7 @@ import {
 } from "@rakazo/ui-web";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@rakazo/ui-web/components/ui/tooltip";
 import { skipToken, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Download, Plus } from "lucide-react";
+import { ChevronRight, Download, Plus } from "lucide-react";
 import type { ReactNode } from "react";
 import { useEffect, useId, useRef, useState } from "react";
 import {
@@ -37,8 +37,9 @@ import {
 } from "../../components/integrations/space-availability";
 import { downloadArtifactBytes } from "../../lib/pages/artifact-open";
 import { useSave, useSpaceQueries } from "../../lib/query/query";
-import { SpaceRpcProvider, useSpaceRpc } from "../../lib/query/space-rpc";
+import { useSpaceRpc } from "../../lib/query/space-rpc";
 import { useOrganizations } from "../../lib/spaces/organizations";
+import { memoryDocumentLabel } from "../settings/SharedNotesSettings";
 
 const NO_DOCS: MemoryDocument[] = [];
 const NO_SKILLS: AgentSkillCatalogEntry[] = [];
@@ -83,37 +84,6 @@ export function KnowledgeSection({
         compact
       />
     </>
-  );
-}
-
-/**
- * Each Space's shared memory documents, in Settings › Memory. Notes are Space content, so every
- * Space keeps its own, under its name when there is more than one.
- */
-export function SharedNotesSettings() {
-  const spaces = useOwnSpaces();
-  if (spaces.length === 0) return null;
-  return (
-    <section className="space-y-3" data-testid="space-memory-documents">
-      <div>
-        <SectionHeading variant="heading">
-          <Trans>Shared notes</Trans>
-        </SectionHeading>
-        <p className="mt-1 text-body-sm text-muted-foreground">
-          <Trans>Every bot in a space reads its notes and keeps them up to date.</Trans>
-        </p>
-      </div>
-      {spaces.map((space) => (
-        <SpaceRpcProvider key={space.id} spaceId={space.id}>
-          <div className="space-y-2" data-testid={`space-memory-${space.id}`}>
-            {spaces.length > 1 ? (
-              <SectionHeading variant="label">{space.name}</SectionHeading>
-            ) : null}
-            <MemoryDocumentList input={{ scope: "user" }} testId="space-memory-list" />
-          </div>
-        </SpaceRpcProvider>
-      ))}
-    </section>
   );
 }
 
@@ -250,127 +220,144 @@ function MemoryDocumentList({
           {label ?? <Trans>Memory</Trans>}
         </SectionHeading>
       ) : null}
-      <div
-        data-testid={testId}
-        className={compact ? "rounded-xl bg-muted/50 p-4" : "rounded-xl bg-muted/50 px-4 py-1.5"}
-      >
-        {error ? <div className="pb-2 text-body-sm text-destructive">{error}</div> : null}
+      <div data-testid={testId} className="overflow-hidden rounded-xl bg-muted/50">
+        {error ? <div className="px-4 pt-3 pb-1 text-body-sm text-destructive">{error}</div> : null}
         {kb > 0 ? (
-          <p className="pb-2 text-body-sm text-muted-foreground" data-testid="memory-budget-note">
+          <p
+            className="px-4 pt-3 pb-1 text-body-sm text-muted-foreground"
+            data-testid="memory-budget-note"
+          >
             {t`About ${kb} KB of memory no longer reaches the bot.`}
           </p>
         ) : null}
         {conflicted ? (
-          <div className="pb-2 text-body-sm text-destructive">
+          <div className="px-4 pt-3 pb-1 text-body-sm text-destructive">
             <Trans>Document changed. Reopen to edit the latest version.</Trans>
           </div>
         ) : null}
-        {loading ? <Skeleton className="h-10 w-full" /> : null}
+        {loading ? (
+          <div className="p-4">
+            <Skeleton className="h-9 w-full" />
+          </div>
+        ) : null}
         {!compact && !loading && docs.length === 0 && !error ? (
-          <div className="py-1 text-body-sm text-muted-foreground">
+          <div className="px-4 py-3 text-body-sm text-muted-foreground">
             <Trans>Nothing remembered yet</Trans>
           </div>
         ) : null}
         <div>
-          {(compact && !showAll ? docs.slice(0, 5) : docs).map((doc) => (
-            <div key={doc.id} className="border-b border-border last:border-0">
-              <div className="flex items-center gap-2">
-                <Button
-                  variant="ghost"
-                  type="button"
-                  disabled={busy}
-                  onClick={() => (openId === doc.id ? closeDoc() : openDoc(doc))}
-                  className="-ms-2 h-auto min-w-0 flex-1 justify-start whitespace-normal px-2 py-2.5 text-start"
-                >
-                  <span
-                    className="min-w-0 truncate text-body font-normal text-foreground"
-                    dir="auto"
-                  >
-                    {doc.path}
-                  </span>
-                </Button>
-                <Tooltip>
-                  <TooltipTrigger
-                    render={<Button variant="ghost" size="icon" />}
-                    aria-label={t`Download`}
+          {(compact && !showAll ? docs.slice(0, 5) : docs).map((doc) => {
+            const isOpen = openId === doc.id;
+            const title = memoryDocumentLabel(doc.path, {
+              main: t`Main memory`,
+              archive: t`Archive`,
+            });
+            return (
+              <div key={doc.id} className="border-b border-border last:border-0">
+                <div className="flex items-center gap-2 pe-2 transition-colors duration-150 hover:bg-accent/50">
+                  <button
+                    type="button"
                     disabled={busy}
-                    onClick={() => change.run({ kind: "download", doc })}
+                    aria-expanded={isOpen}
+                    onClick={() => (isOpen ? closeDoc() : openDoc(doc))}
+                    className="flex min-h-11 min-w-0 flex-1 items-center gap-2 py-2.5 ps-4 pe-2 text-start outline-none focus-visible:ring-3 focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50"
                   >
-                    <Download className="size-4" />
-                  </TooltipTrigger>
-                  <TooltipContent>
-                    <Trans>Download</Trans>
-                  </TooltipContent>
-                </Tooltip>
-              </div>
-              {openId === doc.id ? (
-                <div className="pb-2">
-                  <Textarea
-                    aria-label={doc.path}
-                    disabled={busy}
-                    readOnly={readOnly}
-                    value={draft}
-                    onChange={(event) => setDraft(event.target.value)}
-                    rows={Math.min(16, Math.max(4, draft.split("\n").length + 1))}
-                    className={fieldClass}
-                    dir="auto"
-                  />
-                  {readOnly ? null : (
-                    <FormActions
-                      className="mt-2"
-                      destructive={
-                        isDeletableMemoryDocument(doc.path) ? (
-                          <Button
-                            variant="ghost"
-                            type="button"
-                            disabled={busy}
-                            onClick={() => remove(doc)}
-                            size="sm"
-                            className="text-destructive"
-                          >
-                            {confirmingDelete ? (
-                              <Trans>Confirm delete</Trans>
-                            ) : (
-                              <Trans>Delete</Trans>
-                            )}
-                          </Button>
-                        ) : null
-                      }
+                    <ChevronRight
+                      className={`size-4 shrink-0 text-muted-foreground transition-transform duration-150 rtl:rotate-180 ${isOpen ? "rotate-90 rtl:rotate-90" : ""}`}
+                      aria-hidden
+                    />
+                    <span
+                      className="min-w-0 truncate text-body font-normal text-foreground"
+                      dir="auto"
                     >
-                      <Button
-                        variant="ghost"
-                        type="button"
-                        disabled={busy}
-                        onClick={closeDoc}
-                        size="sm"
-                      >
-                        <Trans>Cancel</Trans>
-                      </Button>
-                      <Button
-                        variant="secondary"
-                        size="sm"
-                        type="button"
-                        disabled={busy || conflicted || draft === doc.content}
-                        onClick={() => change.run({ kind: "save", doc })}
-                      >
-                        <Trans>Save</Trans>
-                      </Button>
-                    </FormActions>
-                  )}
+                      {title}
+                    </span>
+                  </button>
+                  <Tooltip>
+                    <TooltipTrigger
+                      render={<Button variant="ghost" size="icon" />}
+                      aria-label={t`Download`}
+                      disabled={busy}
+                      onClick={() => change.run({ kind: "download", doc })}
+                    >
+                      <Download className="size-4" />
+                    </TooltipTrigger>
+                    <TooltipContent>
+                      <Trans>Download</Trans>
+                    </TooltipContent>
+                  </Tooltip>
                 </div>
-              ) : null}
-            </div>
-          ))}
+                {isOpen ? (
+                  <div className="px-4 pb-4 pt-1">
+                    <Textarea
+                      aria-label={title}
+                      disabled={busy}
+                      readOnly={readOnly}
+                      value={draft}
+                      onChange={(event) => setDraft(event.target.value)}
+                      rows={Math.min(16, Math.max(4, draft.split("\n").length + 1))}
+                      className="w-full bg-background font-mono text-body-sm leading-relaxed md:text-body-sm"
+                      dir="auto"
+                    />
+                    {readOnly ? null : (
+                      <FormActions
+                        className="mt-3"
+                        destructive={
+                          isDeletableMemoryDocument(doc.path) ? (
+                            <Button
+                              variant="ghost"
+                              type="button"
+                              disabled={busy}
+                              onClick={() => remove(doc)}
+                              size="sm"
+                              className="text-destructive"
+                            >
+                              {confirmingDelete ? (
+                                <Trans>Confirm delete</Trans>
+                              ) : (
+                                <Trans>Delete</Trans>
+                              )}
+                            </Button>
+                          ) : null
+                        }
+                      >
+                        <Button
+                          variant="ghost"
+                          type="button"
+                          disabled={busy}
+                          onClick={closeDoc}
+                          size="sm"
+                        >
+                          <Trans>Cancel</Trans>
+                        </Button>
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          type="button"
+                          disabled={busy || conflicted || draft === doc.content}
+                          onClick={() => change.run({ kind: "save", doc })}
+                        >
+                          <Trans>Save</Trans>
+                        </Button>
+                      </FormActions>
+                    )}
+                  </div>
+                ) : null}
+              </div>
+            );
+          })}
         </div>
         {compact && docs.length > 5 && !showAll ? (
-          <Button
-            variant="ghost"
-            size="sm"
-            className="w-full text-muted-foreground"
-            onClick={() => setShowAll(true)}
-          >
-            <Trans>Show more</Trans>
-          </Button>
+          <div className="px-2 py-1">
+            <Button
+              variant="ghost"
+              size="sm"
+              className="w-full text-muted-foreground"
+              onClick={() => setShowAll(true)}
+            >
+              <Trans>Show more</Trans>
+            </Button>
+          </div>
         ) : null}
       </div>
     </section>

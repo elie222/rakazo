@@ -1,0 +1,388 @@
+import { Plural, Trans, useLingui } from "@lingui/react/macro";
+import { ORPCError } from "@orpc/client";
+import type { MemoryDocument } from "@rakazo/contracts";
+import { isDeletableMemoryDocument } from "@rakazo/contracts/bot-memory";
+import { fetchFresh, writeSaved } from "@rakazo/core/query";
+import { Button, FormActions, SectionHeading, Skeleton, Textarea } from "@rakazo/ui-web";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@rakazo/ui-web/components/ui/tooltip";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { ChevronRight, Download, Trash2 } from "lucide-react";
+import { useState } from "react";
+import { useOwnSpaces } from "../../components/integrations/space-availability";
+import { Notice } from "../../components/Notice";
+import { SettingsPageHeader } from "../../components/settings/SettingsPageHeader";
+import { SettingsCard } from "../../components/settings/SettingsRows";
+import { downloadArtifactBytes } from "../../lib/pages/artifact-open";
+import { useSave, useSpaceQueries } from "../../lib/query/query";
+import { SpaceRpcProvider } from "../../lib/query/space-rpc";
+
+const NO_DOCS: MemoryDocument[] = [];
+
+type MemoryChange = { kind: "save" | "remove" | "download"; doc: MemoryDocument };
+
+function isConflict(error: unknown): boolean {
+  return error instanceof ORPCError && error.code === "CONFLICT";
+}
+
+/** Turns an internal memory path like `MEMORY.md` into a plain user-facing title. */
+export function memoryDocumentLabel(
+  path: string,
+  labels: { main: string; archive: string },
+): string {
+  const base = path.split("/").at(-1) ?? path;
+  if (base === "MEMORY.md") return labels.main;
+  if (base === "ARCHIVE.md") return labels.archive;
+  return base.replace(/\.md$/i, "");
+}
+
+/** One-line plain preview of a note, skipping leading markdown headings. */
+function memoryPreviewLine(content: string): string | null {
+  for (const raw of content.split("\n")) {
+    const line = raw.trim();
+    if (!line || line.startsWith("#")) continue;
+    return line;
+  }
+  return null;
+}
+
+/**
+ * Each Space's shared memory, in Settings › Memory. Shown under a persistent "Shared memory"
+ * heading + subtitle as clickable muted cards that open the editor in place.
+ */
+export function SharedNotesSettings({
+  onOpenSpace,
+}: {
+  onOpenSpace?: (space: { id: string; name: string }) => void;
+}) {
+  const { t } = useLingui();
+  const spaces = useOwnSpaces();
+  if (spaces.length === 0) return null;
+  const singleSpace = spaces.length === 1;
+  return (
+    <section className="space-y-3" data-testid="space-memory-documents">
+      <div>
+        <SectionHeading variant="heading">
+          <Trans>Shared memory</Trans>
+        </SectionHeading>
+        <p className="mt-1 text-body-sm text-muted-foreground">
+          {singleSpace ? (
+            <Trans>Every bot reads this memory and keeps it up to date.</Trans>
+          ) : (
+            <Trans>Every bot in a space reads its memory and keeps it up to date.</Trans>
+          )}
+        </p>
+      </div>
+      <div className="space-y-2">
+        {spaces.map((space) => (
+          <SpaceRpcProvider key={space.id} spaceId={space.id}>
+            <SharedNotesSpaceRow
+              space={space}
+              label={singleSpace ? t`Memory` : space.name}
+              onOpen={() =>
+                onOpenSpace?.(singleSpace ? { ...space, name: t`Shared memory` } : space)
+              }
+            />
+          </SpaceRpcProvider>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+function SharedNotesSpaceRow({
+  space,
+  label,
+  onOpen,
+}: {
+  space: { id: string; name: string };
+  label: string;
+  onOpen: () => void;
+}) {
+  const queries = useSpaceQueries();
+  const list = queries.memory.list.queryOptions({ input: { scope: "user" } });
+  const listQuery = useQuery({ ...list, refetchOnMount: "always" });
+  const docs = listQuery.data ?? NO_DOCS;
+  const primary = docs.find((doc) => doc.path === "MEMORY.md") ?? docs[0];
+  const preview = primary ? memoryPreviewLine(primary.content) : null;
+
+  return (
+    <button
+      type="button"
+      data-testid={`space-memory-${space.id}`}
+      onClick={onOpen}
+      className="flex min-h-14 w-full items-center gap-4 rounded-xl bg-muted/50 px-4 py-3 text-start transition-colors duration-150 hover:bg-accent/60 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
+    >
+      <div className="min-w-0 flex-1">
+        <div className="truncate text-body font-medium text-foreground" dir="auto">
+          {label}
+        </div>
+        {listQuery.isPending ? (
+          <Skeleton className="mt-1.5 h-4 w-48" />
+        ) : (
+          <p className="mt-0.5 truncate text-body-sm text-muted-foreground" dir="auto">
+            {preview ?? <Trans>Nothing remembered yet</Trans>}
+          </p>
+        )}
+      </div>
+      {docs.length > 1 ? (
+        <span className="shrink-0 text-body-sm text-muted-foreground">
+          <Plural value={docs.length} one="# memory" other="# memories" />
+        </span>
+      ) : null}
+      <ChevronRight
+        aria-hidden="true"
+        className="size-4 shrink-0 text-muted-foreground rtl:rotate-180"
+      />
+    </button>
+  );
+}
+
+/**
+ * Drill-in page for one Space's shared notes inside Settings › Memory. Opens directly into the
+ * editor when a Space has a single note, or lists its notes when there are several.
+ */
+export function SpaceSharedNotesPage({
+  space,
+  onBack,
+}: {
+  space: { id: string; name: string };
+  onBack: () => void;
+}) {
+  return (
+    <SpaceRpcProvider spaceId={space.id}>
+      <SpaceSharedNotesPageContent space={space} onBack={onBack} />
+    </SpaceRpcProvider>
+  );
+}
+
+function SpaceSharedNotesPageContent({
+  space,
+  onBack,
+}: {
+  space: { id: string; name: string };
+  onBack: () => void;
+}) {
+  const { t } = useLingui();
+  const queries = useSpaceQueries();
+  const queryClient = useQueryClient();
+  const list = queries.memory.list.queryOptions({ input: { scope: "user" } });
+  const listQuery = useQuery({ ...list, refetchOnMount: "always" });
+  const docs = listQuery.data ?? NO_DOCS;
+  const labels = { main: t`Main memory`, archive: t`Archive` };
+
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [editedDocId, setEditedDocId] = useState<string | null>(null);
+  const [draft, setDraft] = useState("");
+  const [loadedRevision, setLoadedRevision] = useState<number | undefined>();
+  const [conflicted, setConflicted] = useState(false);
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
+
+  const activeDoc =
+    docs.length === 1 ? docs[0] : (docs.find((doc) => doc.id === selectedId) ?? null);
+  const showingList = docs.length > 1 && !activeDoc;
+
+  if (activeDoc && editedDocId !== activeDoc.id) {
+    setEditedDocId(activeDoc.id);
+    setLoadedRevision(activeDoc.revision);
+    setDraft(activeDoc.content);
+    setConflicted(false);
+    setConfirmingDelete(false);
+  }
+
+  const change = useSave({
+    save: async ({ kind, doc }: MemoryChange, rpc) => {
+      if (kind === "download") {
+        const latest = (await fetchFresh(queryClient, list)).find((entry) => entry.id === doc.id);
+        if (!latest) throw new Error("Document unavailable");
+        downloadArtifactBytes(
+          latest.path.split("/").at(-1) ?? latest.path,
+          "text/markdown",
+          new TextEncoder().encode(latest.content),
+        );
+        return;
+      }
+      if (kind === "remove") {
+        await rpc.memory.remove({ documentId: doc.id });
+        await writeSaved(queryClient, list.queryKey, (current) =>
+          (current ?? []).filter((entry) => entry.id !== doc.id),
+        );
+        return;
+      }
+      const updated = await rpc.memory.update({
+        documentId: doc.id,
+        content: draft,
+        expectedRevision: loadedRevision,
+      });
+      await writeSaved(queryClient, list.queryKey, (current) =>
+        (current ?? []).map((entry) => (entry.id === updated.id ? updated : entry)),
+      );
+      setLoadedRevision(updated.revision);
+    },
+    stale: ({ kind }) => (kind === "download" ? [] : [list.queryKey]),
+    onSaved: (_saved, { kind }) => {
+      if (kind === "save") {
+        setConflicted(false);
+      } else if (kind === "remove") {
+        setSelectedId(null);
+        setEditedDocId(null);
+        setConfirmingDelete(false);
+      }
+    },
+    onFailed: async (failure, { kind }) => {
+      if (kind !== "save" || !isConflict(failure)) return;
+      setConflicted(true);
+      try {
+        await fetchFresh(queryClient, list);
+      } catch {
+        // Keep the draft and conflict state even if refreshing fails.
+      }
+    },
+  });
+
+  const busy = change.pending;
+  const actionError =
+    change.error && !(change.input?.kind === "save" && isConflict(change.error))
+      ? change.input?.kind === "remove"
+        ? t`Could not remove`
+        : change.input?.kind === "save"
+          ? t`Could not save`
+          : t`Could not load`
+      : null;
+  const error = actionError ?? (listQuery.isError ? t`Could not load` : null);
+
+  function handleBack() {
+    if (docs.length > 1 && activeDoc) {
+      setSelectedId(null);
+      setEditedDocId(null);
+      setConflicted(false);
+      setConfirmingDelete(false);
+      change.reset();
+      return;
+    }
+    onBack();
+  }
+
+  function remove(doc: MemoryDocument) {
+    if (confirmingDelete) change.run({ kind: "remove", doc });
+    else setConfirmingDelete(true);
+  }
+
+  const pageTitle =
+    docs.length > 1 && activeDoc ? memoryDocumentLabel(activeDoc.path, labels) : space.name;
+  const pageSubtitle =
+    docs.length > 1 && activeDoc ? (
+      space.name
+    ) : space.name === t`Shared memory` ? undefined : (
+      <Trans>Shared memory</Trans>
+    );
+
+  return (
+    <section className="space-y-6" data-testid="space-memory-documents">
+      <SettingsPageHeader
+        title={pageTitle}
+        subtitle={pageSubtitle}
+        onBack={handleBack}
+        trailing={
+          activeDoc ? (
+            <Tooltip>
+              <TooltipTrigger
+                render={<Button variant="ghost" size="icon" />}
+                aria-label={t`Download`}
+                disabled={busy}
+                onClick={() => change.run({ kind: "download", doc: activeDoc })}
+              >
+                <Download className="size-4" />
+              </TooltipTrigger>
+              <TooltipContent>
+                <Trans>Download</Trans>
+              </TooltipContent>
+            </Tooltip>
+          ) : null
+        }
+      />
+
+      {error ? <Notice tone="error">{error}</Notice> : null}
+      {conflicted ? (
+        <Notice tone="error">
+          <Trans>Document changed. Reopen to edit the latest version.</Trans>
+        </Notice>
+      ) : null}
+
+      {listQuery.isPending ? (
+        <SettingsCard>
+          <Skeleton className="h-24 w-full" />
+        </SettingsCard>
+      ) : showingList ? (
+        <div className="space-y-2">
+          {docs.map((doc) => {
+            const preview = memoryPreviewLine(doc.content);
+            return (
+              <button
+                key={doc.id}
+                type="button"
+                onClick={() => setSelectedId(doc.id)}
+                className="flex min-h-14 w-full items-center gap-4 rounded-xl bg-muted/50 px-4 py-3 text-start transition-colors duration-150 hover:bg-accent/60 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
+              >
+                <div className="min-w-0 flex-1">
+                  <div className="truncate text-body font-medium text-foreground" dir="auto">
+                    {memoryDocumentLabel(doc.path, labels)}
+                  </div>
+                  <p className="mt-0.5 truncate text-body-sm text-muted-foreground" dir="auto">
+                    {preview ?? <Trans>Nothing remembered yet</Trans>}
+                  </p>
+                </div>
+                <ChevronRight
+                  aria-hidden="true"
+                  className="size-4 shrink-0 text-muted-foreground rtl:rotate-180"
+                />
+              </button>
+            );
+          })}
+        </div>
+      ) : !activeDoc ? (
+        <SettingsCard>
+          <p className="text-body-sm text-muted-foreground">
+            <Trans>Nothing remembered yet</Trans>
+          </p>
+        </SettingsCard>
+      ) : (
+        <div>
+          <Textarea
+            aria-label={pageTitle}
+            disabled={busy}
+            value={draft}
+            onChange={(event) => setDraft(event.target.value)}
+            rows={Math.min(18, Math.max(6, draft.split("\n").length + 2))}
+            className="w-full bg-background text-body leading-relaxed"
+            dir="auto"
+          />
+          <FormActions
+            className="mt-4"
+            destructive={
+              isDeletableMemoryDocument(activeDoc.path) ? (
+                <Button
+                  variant="destructive-secondary"
+                  type="button"
+                  disabled={busy}
+                  onClick={() => remove(activeDoc)}
+                >
+                  <Trash2 data-icon="inline-start" />
+                  {confirmingDelete ? <Trans>Confirm delete</Trans> : <Trans>Delete</Trans>}
+                </Button>
+              ) : null
+            }
+          >
+            <Button
+              variant="secondary"
+              type="button"
+              disabled={busy || conflicted || draft === activeDoc.content}
+              onClick={() => change.run({ kind: "save", doc: activeDoc })}
+            >
+              <Trans>Save</Trans>
+            </Button>
+          </FormActions>
+        </div>
+      )}
+    </section>
+  );
+}
