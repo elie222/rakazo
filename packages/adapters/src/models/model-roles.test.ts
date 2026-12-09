@@ -251,7 +251,7 @@ describe("model roles", () => {
   });
 
   it("checks actions with the main provider's small model only when the deployment's reviewer cannot run", async () => {
-    const client = (connected: string[]) =>
+    const client = (connected: string[], backups: RoleRow[] = []) =>
       ({
         ...roleClient([
           {
@@ -261,6 +261,7 @@ describe("model roles", () => {
             modelId: "gpt-6.2-sol",
             thinkingLevel: "high",
           },
+          ...backups,
         ]),
         spaceMember: { findUnique: vi.fn(async () => null) },
         userModelPreference: { findMany: vi.fn(async () => []) },
@@ -272,8 +273,8 @@ describe("model roles", () => {
           ),
         },
       }) as unknown as PrismaClient;
-    const deps = (connected: string[]) => ({
-      prisma: client(connected),
+    const deps = (connected: string[], backups?: RoleRow[]) => ({
+      prisma: client(connected, backups),
       secretStore: { load: async () => "" },
     });
     await expect(
@@ -286,6 +287,18 @@ describe("model roles", () => {
       },
       backups: [],
       primarySource: "member",
+    });
+    // The member's own fallbacks stay behind it.
+    const backup = { provider: "b", modelId: "n", thinkingLevel: null };
+    await expect(
+      effectiveApprovalModel(
+        deps(["openai-codex"], [{ role: "approval", position: 1, ...backup }]),
+        scope,
+        { env: {} },
+      ),
+    ).resolves.toMatchObject({
+      primary: { modelId: "gpt-6-luna" },
+      backups: [{ provider: "b", modelId: "n" }],
     });
     // The member's own key runs the deployment's reviewer.
     await expect(

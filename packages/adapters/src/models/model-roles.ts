@@ -1,4 +1,5 @@
 import type { AgentRunRequest, SecretStore } from "@rakazo/adapter-kit";
+import { SecretStoreUnavailableError } from "@rakazo/adapter-kit";
 import type {
   ModelRole,
   ModelRoleChoice,
@@ -123,7 +124,7 @@ export async function effectiveApprovalModel(
 ): Promise<EffectiveModelRole> {
   const role = await effectiveModelRole(deps.prisma, scope, "approval", defaults);
   const checker = role.primary;
-  if (role.primarySource === "member" || role.backups.length) return role;
+  if (role.primarySource === "member") return role;
   if (
     checker &&
     (isAutoReviewCheckerConfigured({
@@ -133,8 +134,12 @@ export async function effectiveApprovalModel(
       (await findConnectedModelCredential(deps.prisma, deps.secretStore, scope, checker.provider)))
   )
     return role;
-  const reviewer = await mainProviderReviewModel(deps, scope);
-  return reviewer ? { primary: reviewer, backups: [], primarySource: "member" } : role;
+  // A store outage leaves the deployment's reviewer, as before there was a fallback.
+  const reviewer = await mainProviderReviewModel(deps, scope).catch((error: unknown) => {
+    if (error instanceof SecretStoreUnavailableError) return null;
+    throw error;
+  });
+  return reviewer ? { ...role, primary: reviewer, primarySource: "member" } : role;
 }
 
 /**
@@ -145,8 +150,9 @@ export async function effectiveApprovalModel(
 export async function mainProviderReviewModel(
   deps: { prisma: PrismaClient; secretStore: Pick<SecretStore, "load"> },
   scope: { userId: string; spaceId: string },
+  requested?: SettingsScope,
 ): Promise<ModelRoleChoice | null> {
-  const main = await resolveMemberMainModel(deps, scope);
+  const main = await resolveMemberMainModel(deps, scope, requested);
   const modelId = main && modelProviderDefinition(main.provider)?.reviewModel;
   if (!main?.credential || !modelId) return null;
   return { provider: main.provider, modelId, credentialId: main.credential.id };
@@ -219,10 +225,14 @@ export async function memberOrganizationMainModel(
 export async function resolveMemberMainModel(
   deps: { prisma: PrismaClient; secretStore: Pick<SecretStore, "load"> },
   scope: { userId: string; spaceId: string },
+  /** The account's own model rather than what this Space applies. */
+  requested?: SettingsScope,
 ): Promise<MemberMainModel | null> {
-  const organization = await memberOrganizationMainModel(deps.prisma, scope);
+  // An organization connection is chosen per Space.
+  const organization =
+    requested === "account" ? null : await memberOrganizationMainModel(deps.prisma, scope);
   if (organization) return organization;
-  const { primary } = await appliedModelRole(deps.prisma, scope, "main");
+  const { primary } = await appliedModelRole(deps.prisma, scope, "main", requested);
   if (!primary) return null;
   const credential = primary.creditOfferingId
     ? null

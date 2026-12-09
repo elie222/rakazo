@@ -53,6 +53,7 @@ import type {
   ModelRole,
   ModelRoleChoice,
   ModelRoleView,
+  SettingsScope,
 } from "@rakazo/contracts";
 import {
   appContract,
@@ -345,6 +346,7 @@ export function createRouterContext(deps: RouterDeps) {
   const deploymentDefault = async (
     actor: Actor,
     role: ModelRole,
+    scope?: SettingsScope,
   ): Promise<Pick<ModelRoleView, "deploymentPrimary" | "deploymentIncluded">> => {
     if (role === "main") {
       const settings = await deps.prisma.deploymentSettings.findUnique({
@@ -393,6 +395,7 @@ export function createRouterContext(deps: RouterDeps) {
           deploymentPrimary = await mainProviderReviewModel(
             { prisma: deps.prisma, secretStore: deps.secrets },
             actor,
+            scope,
           );
       } catch (error) {
         if (!(error instanceof SecretStoreUnavailableError)) throw error;
