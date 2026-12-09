@@ -367,6 +367,8 @@ export function observedPiStream(
   },
   hooks?: {
     prepareContext?: (context: Context, model: Model<Api>) => Context;
+    /** The run's secret values, redacted from captured content. */
+    contentSecrets?: readonly string[];
     imageTokens?: ContextBudget["imageTokens"];
     onUsage?: (usage: AgentUsage) => void;
     recordUsage?: (event: Extract<AgentRuntimeEvent, { type: "usage" }>) => void | Promise<void>;
@@ -452,7 +454,7 @@ export function observedPiStream(
         // Reject an unsupported declared control before reserving or making any request.
         const cacheRetention = resolvePiCacheRetention(model, options?.cacheRetention);
         const preparedContext = hooks?.prepareContext?.(context, model) ?? context;
-        recordPiTelemetryContent(span, "pi.ai.prompt", preparedContext);
+        recordPiTelemetryContent(span, "pi.ai.prompt", preparedContext, hooks?.contentSecrets);
         inputTokensEstimate = observer
           ? estimateModelContextTokens(preparedContext, hooks?.imageTokens)
           : 0;
@@ -572,7 +574,12 @@ export function observedPiStream(
               "pi.ai.usage.cost": normalized.costUsd ?? undefined,
             });
             if (event.type === "error") span?.setStatus({ status: "error" });
-            recordPiTelemetryContent(span, "pi.ai.response", message.content);
+            recordPiTelemetryContent(
+              span,
+              "pi.ai.response",
+              message.content,
+              hooks?.contentSecrets,
+            );
             const operationKind = usageOperationKind(
               attribution.operationKind,
               preparedContext,

@@ -529,7 +529,7 @@ function toAgentTool(
           const keepToolResultWhole = (name: string, callArgs: Record<string, unknown>) =>
             VERBATIM_TOOL_RESULTS.has(name) ||
             isVerbatimMcpResult(name, callArgs, host.request.verbatimMcpServers);
-          recordPiTelemetryContent(span, "pi.agent.tool.arguments", args);
+          recordPiTelemetryContent(span, "pi.agent.tool.arguments", args, host.request.secrets);
           const rawCallId =
             providerToolCallId(host.providerToolCallIds, toolCallId) ||
             `${host.request.runId}:${tool.name}:${host.toolCallSeq.value++}`;
@@ -772,7 +772,7 @@ function toAgentTool(
             const failed =
               failure !== undefined || details?.error != null || details?.isError === true;
             span?.setAttributes({ "pi.agent.tool.success": !failed });
-            recordPiTelemetryContent(span, "pi.agent.tool.result", result);
+            recordPiTelemetryContent(span, "pi.agent.tool.result", result, host.request.secrets);
             if (failed) span?.setStatus({ status: "error" });
             endToolCall(host);
             const completion: AgentToolCompletion = {
