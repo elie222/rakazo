@@ -233,6 +233,7 @@ export const modelProviders = {
   "vercel-ai-gateway": { recommendedModel: "anthropic/claude-haiku-5.5" },
   "cloudflare-ai-gateway": { recommendedModel: "claude-haiku-5-5" },
   opencode: { recommendedModel: "claude-haiku-5-5" },
+  "opencode-go": { recommendedModel: "claude-haiku-5-5" },
   huggingface: { recommendedModel: "deepseek-ai/DeepSeek-V4.1-Flash" },
   baseten: { recommendedModel: "deepseek-ai/DeepSeek-V4.1-Flash" },
   nvidia: { recommendedModel: "minimaxai/minimax-m3.1-flash" },
