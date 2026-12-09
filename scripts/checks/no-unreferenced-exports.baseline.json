@@ -578,7 +578,6 @@
   "packages/adapters/src/tasks/scratchpad-tools.ts:ScratchpadStatus",
   "packages/adapters/src/tasks/scratchpad-tools.ts:coerceScratchpadStatus",
   "packages/adapters/src/tasks/task-catalog.ts:TaskCatalogToolDeps",
-  "packages/adapters/src/tools/builtin-tool-bridge.ts:isDeferredTool",
   "packages/adapters/src/tools/fleet-tools.ts:FleetApprovalToolName",
   "packages/adapters/src/tools/fleet-tools.ts:FleetListing",
   "packages/adapters/src/tools/fleet-tools.ts:FleetPrepared",

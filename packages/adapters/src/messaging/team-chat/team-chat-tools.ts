@@ -66,7 +66,7 @@ type WakingMessage = ReceivedMessage & {
   batchContext: string | null;
 };
 
-export type TeamChatScope = {
+type TeamChatScope = {
   conversation: Conversation;
   waking: WakingMessage | null;
   capabilities: MessagingCapabilities;
@@ -77,7 +77,7 @@ export type TeamChatScope = {
  * The team-chat conversation a run answers in, read only through its own Space and bot, with
  * what its platform can do. Null for any other run.
  */
-export async function loadTeamChatScope(
+async function loadTeamChatScope(
   prisma: Pick<PrismaClient, "externalConversation" | "externalMessage">,
   surface: Pick<MessagingSurface, "platforms"> | undefined,
   run: { spaceId: string; botId: string; externalConversationId: string | null; runIds: string[] },
