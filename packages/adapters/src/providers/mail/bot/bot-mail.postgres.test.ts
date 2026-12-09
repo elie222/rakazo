@@ -111,19 +111,10 @@ describePostgres("BotMailProvider & mail schema (PostgreSQL)", () => {
       where: { id: owner.spaceId },
       select: { organizationId: true },
     });
+    // Joining the organization also adds the peer to its default Space (the owner's) as a member.
     await system.member.create({
       data: {
         id: `m-peer-${suffix}`,
-        organizationId: space.organizationId,
-        userId: peer.userId,
-        role: "member",
-        createdAt: new Date(),
-      },
-    });
-    await system.spaceMember.create({
-      data: {
-        id: `sm-peer-${suffix}`,
-        spaceId: owner.spaceId,
         organizationId: space.organizationId,
         userId: peer.userId,
         role: "member",
