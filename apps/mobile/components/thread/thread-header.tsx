@@ -12,13 +12,15 @@ import { chatTitleRoute } from "../../lib/navigation/chat-settings-route";
 import { useScreenHeader } from "../../lib/navigation/screen-header";
 import { onConversationCleared } from "../../lib/thread/conversation-cleared";
 import { threadEdgeOptions } from "../../lib/thread/scroll/thread-edges";
+import { useBotProfileActions } from "../bots/bot-profile-menu";
 import type { ChatTitle } from "./header/chat-header-title";
 import { publishChatTitle } from "./header/chat-header-title";
-import { openInvite, threadHeaderRight } from "./header/thread-header-right";
+import { chatMenuLead, openInvite, threadHeaderRight } from "./header/thread-header-right";
 
 /**
  * The chat's navigation header: its title (which opens the bot's profile), the invite gift (or
- * group settings), the split-view inbox toggle, and Restore for an archived bot.
+ * group settings), the bot's "…" menu, the split-view inbox toggle, and Restore for an archived
+ * bot.
  */
 export function useThreadHeader({
   botId,
@@ -58,6 +60,7 @@ export function useThreadHeader({
   const router = useRouter();
   const [restoring, setRestoring] = useState(false);
   const canInvite = Boolean(useReferral());
+  const profileActions = useBotProfileActions(botId ?? "", titleName || displayName || "");
 
   const showPins = useRef(onShowPins);
   showPins.current = onShowPins;
@@ -125,6 +128,17 @@ export function useThreadHeader({
           router.push({ pathname: "/group-settings", params: { groupId: groupId ?? "" } }),
         onInvite: canInvite && botId ? () => openInvite(router) : undefined,
         onShowPins: hasPins ? () => showPins.current?.() : undefined,
+        menu:
+          botId && !inGroup && !readOnly
+            ? [
+                ...chatMenuLead(router, {
+                  botId,
+                  name: titleName ?? "",
+                  onShowPins: hasPins ? () => showPins.current?.() : undefined,
+                }),
+                ...profileActions,
+              ]
+            : undefined,
         restore: readOnly
           ? { onPress: () => void restoreConversation(), pending: restoring }
           : undefined,
@@ -141,6 +155,8 @@ export function useThreadHeader({
       hasPins,
       restoreConversation,
       restoring,
+      titleName,
+      profileActions,
     ],
   );
 }

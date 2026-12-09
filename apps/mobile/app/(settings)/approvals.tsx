@@ -158,7 +158,12 @@ export default function ApprovalRules() {
                           title: group.title,
                           state: rule.effect === group.effect ? ("on" as const) : ("off" as const),
                         })),
-                      { id: "remove", title: t`Remove`, attributes: { destructive: true } },
+                      {
+                        id: "remove",
+                        title: t`Remove`,
+                        image: "trash",
+                        attributes: { destructive: true },
+                      },
                     ]}
                     colorScheme={colorScheme}
                     onPressAction={(event) => {
