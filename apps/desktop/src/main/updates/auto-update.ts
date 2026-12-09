@@ -598,8 +598,8 @@ export class DesktopUpdateController {
     // One attempt per quit: a failed staging lets the app quit instead of trying again.
     if (this.quitInstallSettled !== null) return null;
     if (this.installStarted || this.current.phase !== "ready") return null;
-    this.installStarted = true;
     if (this.installedElsewhere()) return null;
+    this.installStarted = true;
     return new Promise<void>((resolve) => {
       const timer = setTimeout(settle, INSTALL_BEFORE_QUIT_TIMEOUT_MS);
       function settle() {

@@ -93,9 +93,7 @@ function fakePrisma() {
                     connection.heartbeatAt > select!.connections!.where.heartbeatAt.gt,
                 ),
               }))
-          : ids(where)
-              .map((id) => devices.get(id))
-              .filter((row) => row?.revokedAt),
+          : ids(where).flatMap((id) => devices.get(id) ?? []),
       findFirst: async ({
         where,
         orderBy,
@@ -525,22 +523,86 @@ describe("user device gateway in the holding process", () => {
     expect(socket.closed?.code).toBe(4001);
   });
 
-  it("closes a socket whose device was revoked elsewhere on the next heartbeat", async () => {
-    vi.useFakeTimers();
-    const db = fakePrisma();
-    db.deviceRows.set(device.id, { ...device, tokenHash: "x", revokedAt: null, lastSeenAt: null });
-    const hub = new UserDeviceHub({ prisma: db.prisma, address: "http://a", pingIntervalMs: 50 });
-    hubs.push(hub);
+  it("forwards a disconnect when another process at the same origin owns the socket", async () => {
+    const { hub, prisma } = setup();
     const socket = new FakeSocket();
     await hub.attach(device, socket);
-    await vi.advanceTimersByTimeAsync(60);
-    expect(socket.pings).toBe(1);
-    db.deviceRows.get(device.id)!.revokedAt = new Date();
-    socket.emit("pong");
-    await vi.advanceTimersByTimeAsync(50);
+    const otherHub = new UserDeviceHub({ prisma, address: hub.address });
+    hubs.push(otherHub);
+    const started = deferred<void>();
+    const deliver = deferred<void>();
+    const devices = new UserDevices({
+      prisma,
+      forwardSecret: secret,
+      hub: otherHub,
+      fetch: async (input) => {
+        expect(String(input)).toBe(`${hub.address}/internal/user-devices/disconnect`);
+        started.resolve();
+        await deliver.promise;
+        hub.disconnect(device.id);
+        return new Response(null, { status: 204 });
+      },
+    });
+
+    const finished = vi.fn();
+    const removal = devices.disconnect(device.id, "session-ended").then(finished);
+    await started.promise;
+    await Promise.resolve();
+    expect(finished).not.toHaveBeenCalled();
+    deliver.resolve();
+    await removal;
     expect(socket.sent).toContainEqual({ type: "revoked" });
+  });
+
+  it("forwards a disconnect for a stale remote heartbeat without waiting for the network", async () => {
+    const { hub, prisma, connections } = setup();
+    const socket = new FakeSocket();
+    await hub.attach(device, socket);
+    connections.get(device.id)!.heartbeatAt = new Date(Date.now() - 10 * 60_000);
+    const deliver = deferred<void>();
+    const fetch = vi.fn(async () => {
+      await deliver.promise;
+      hub.disconnect(device.id, "session-ended");
+      return new Response(null, { status: 204 });
+    });
+    const devices = new UserDevices({ prisma, forwardSecret: secret, fetch });
+
+    await devices.disconnect(device.id, "session-ended", { background: true });
+
+    expect(fetch).toHaveBeenCalledOnce();
+    expect(socket.closed).toBeUndefined();
+    deliver.resolve();
+    await deliver.promise;
     expect(socket.closed?.code).toBe(4001);
   });
+
+  it.each(["revoked", "deleted"] as const)(
+    "closes a %s device on the next heartbeat",
+    async (state) => {
+      vi.useFakeTimers();
+      const db = fakePrisma();
+      db.deviceRows.set(device.id, {
+        ...device,
+        tokenHash: "x",
+        revokedAt: null,
+        lastSeenAt: null,
+      });
+      const hub = new UserDeviceHub({ prisma: db.prisma, address: "http://a", pingIntervalMs: 50 });
+      hubs.push(hub);
+      const socket = new FakeSocket();
+      await hub.attach(device, socket);
+      await vi.advanceTimersByTimeAsync(60);
+      expect(socket.pings).toBe(1);
+      if (state === "revoked") db.deviceRows.get(device.id)!.revokedAt = new Date();
+      else db.deviceRows.delete(device.id);
+      socket.emit("pong");
+      await vi.advanceTimersByTimeAsync(50);
+      expect(socket.sent).toContainEqual(
+        state === "deleted" ? { type: "revoked", reason: "session-ended" } : { type: "revoked" },
+      );
+      expect(socket.closed?.code).toBe(4001);
+    },
+  );
 
   it("terminates a socket that stopped answering pings", async () => {
     vi.useFakeTimers();

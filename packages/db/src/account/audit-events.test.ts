@@ -205,6 +205,32 @@ describe("security events in the audit log", () => {
     ]);
   });
 
+  it("attributes an operator account security event to the operator targeting the user", async () => {
+    await recordSecurityEvent({
+      type: "auth.password.changed",
+      userId: "user-1",
+      metadata: { by: "operator", via: "admin-cli" },
+    });
+    expect(store.rows).toEqual([
+      expect.objectContaining({
+        organizationId: "org-1",
+        action: "auth.password.changed",
+        actorType: "system",
+        actorLabel: "operator",
+        targetType: "user",
+        targetId: "user-1",
+      }),
+      expect.objectContaining({
+        organizationId: "org-2",
+        action: "auth.password.changed",
+        actorType: "system",
+        actorLabel: "operator",
+        targetType: "user",
+        targetId: "user-1",
+      }),
+    ]);
+  });
+
   // Each vault event as its route or tool builds it; scope is undefined where an app that predates
   // Space overrides leaves it out of a save or a removal.
   const vaultEvents = {

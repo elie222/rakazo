@@ -33,7 +33,7 @@ export function mountUserDeviceForwardingRoutes(
     const body = await readBoundedBody(c.req.raw, 1024);
     const input = userDeviceDisconnectBody.safeParse(parseJson(body ?? ""));
     if (!input.success) return c.json({ error: "Invalid request" }, 400);
-    deps.hub.disconnect(input.data.deviceId, input.data.reason);
-    return c.body(null, 204);
+    const closed = deps.hub.disconnect(input.data.deviceId, input.data.reason);
+    return closed ? c.body(null, 204) : c.body(null, 409);
   });
 }

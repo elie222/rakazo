@@ -220,6 +220,36 @@ Once a run reports no failures and nothing left to upload, remove the local copi
 computers, stop the API and worker, move `DATA_DIR/homes` and `DATA_DIR/home-revisions` aside,
 start them again and check a few bots' files, then delete the moved directories.
 
+### Keeping homes on local disk
+
+`HOME_STORAGE=local` keeps homes under `DATA_DIR/homes` even when object storage is configured,
+so the bucket holds only files and other uploads. Saving a home is then a local write, which
+matters on a small server where many bots share a large home. The default, `object`, stores
+homes in the bucket whenever it is set. Local homes have no copy off the server, so back up
+`DATA_DIR` yourself.
+
+The API and worker must share the same persistent data volume in local mode. To switch an
+existing deployment, stop the computers and wait for their final saves to finish. Then stop all
+API and worker replicas and leave the database and storage running. Run the conversion on the
+shared data volume while the home writers are stopped:
+
+```sh
+docker compose -f docker-compose.images.yml stop api worker
+docker compose -f docker-compose.images.yml run --rm --no-deps api pnpm --filter @rakazo/api home-storage localize --dry-run
+docker compose -f docker-compose.images.yml run --rm --no-deps api pnpm --filter @rakazo/api home-storage localize
+```
+
+The dry run lists candidates. After a successful conversion, set `HOME_STORAGE=local` in
+`.env` and recreate the API and worker with `docker compose up -d api worker` using the same
+Compose file. Keep the bucket's stored revisions for recovery and version history.
+
+To return to object storage, stop the computers and home writers the same way. Run
+`home-storage migrate` in the one-off API container while `HOME_STORAGE=local` is still set.
+This uploads and verifies all local homes, including edits to homes previously stored in the
+bucket. If interrupted, run it again before switching modes. After it succeeds, set
+`HOME_STORAGE=object` and recreate the API and worker. Space transfers require object mode so
+the transfer includes the current homes.
+
 ## Shared storage migration
 
 Push notification registrations now live in Postgres, encrypted with `ENCRYPTION_KEY`.
@@ -274,6 +304,25 @@ when they next open the app. Remove the archived token files after verifying the
 Restart API and worker processes after both commands finish. A schema-only rollback remains
 compatible with the previous release, but the old code does not read database registrations
 or object-backed artifacts.
+
+## Remote home disks
+
+Set `REMOTE_DISK_PROVIDER=archil` and `REMOTE_DISK_API_KEY` on the API and worker to back each bot computer's home with an Archil POSIX disk. Leave `REMOTE_DISK_PROVIDER` unset or `none` to keep local or object storage homes.
+
+```env
+REMOTE_DISK_PROVIDER=archil
+REMOTE_DISK_API_KEY=replace-me
+# Optional: defaults to aws-us-east-1.
+REMOTE_DISK_REGION=aws-us-east-1
+# Optional: unique prefix when multiple deployments share one remote-disk account.
+REMOTE_DISK_PREFIX=rakazo
+```
+
+On FUSE-capable Linux VM providers (`boat`, `daytona`, `e2b`, `novita`, `boxd`, `instabox`, `createos`), Rakazo mounts the computer's disk directly at the workspace root during startup using a per-session disk-scoped mount token, skips tar export and import on start and checkpoint, flushes and unmounts cleanly (`archil unmount`) before stopping, and revokes the session token. The `archil` CLI must be pre-installed in the sandbox image or template for in-guest mounts (images without `/dev/fuse` or `archil` fall back automatically to the direct object API); Rakazo never executes an unpinned remote installer at runtime. Switching a computer between supported providers or recovering a failed VM attaches the same disk without copying workspace archives.
+
+Non-FUSE providers (such as `docker`, `railway`, and `digitalocean`) and stopped-computer file reads access the same disk through its direct object API. Existing computers with a saved local or object-storage home copy their files into the new disk once when it is first attached; if a computer is already running with unsaved local files when remote disks are enabled, Rakazo waits until its next checkpoint to populate the disk instead of shadowing live work. Set `HOME_STORAGE=local` to keep homes on local disk even when `REMOTE_DISK_PROVIDER` is configured. Disabling `REMOTE_DISK_PROVIDER` does not copy files back from remote disks automatically; export or migrate homes before switching back.
+
+**Encryption.** Unlike object-storage home archives, files written through a live FUSE mount are stored as readable POSIX files on the remote disk (protected by the disk provider's transport and at-rest encryption, not Rakazo's `ENCRYPTION_KEY`). Only the API and worker hold `REMOTE_DISK_API_KEY`; sandboxes receive only a single-disk mount token revoked on stop. Custom `REMOTE_DISK_ENDPOINT` and `REMOTE_DISK_OBJECT_ENDPOINT` values require `https://` (`http://` is accepted only for loopback addresses).
 
 ## Upload size
 

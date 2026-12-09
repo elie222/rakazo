@@ -15,6 +15,7 @@ import {
   configuredBotEmailProvider,
   configuredEmailProvider,
   configuredMessaging,
+  configuredPhoneCalls,
   contentKeyProviderFromEnv,
   createAgentHomeStore,
   createArtifactStore,
@@ -43,6 +44,7 @@ import {
   openAiCompatAllowPublicHosts,
   PiAgentRuntime,
   PostgresRealtimeFanout,
+  RemoteDiskAgentHomeStore,
   RUN_DRAIN_MS,
   RunJobPublisher,
   RunStarter,
@@ -153,6 +155,7 @@ async function main() {
     prisma,
     secrets,
     unreferencedMachines: machineCleanupRecords(jobs),
+    remoteDiskHome: home instanceof RemoteDiskAgentHomeStore ? home : undefined,
   });
   const { messaging, installations: messagingInstallations } = configuredMessaging({
     prisma,
@@ -218,8 +221,10 @@ async function main() {
     events,
     webOrigin: env.webOrigin,
   });
+  const phoneCalls = await configuredPhoneCalls({ prisma, events, jobs, realtime, notifications });
   const { executor, jobHandlers, messagingDelivery, teamChat } = createRunRuntime(env, connectors, {
     analytics,
+    phoneCalls,
     pageRevisionRuntime: new PiAgentRuntime(),
     mediaGeneration,
     meetingWork: meetingProvider && meetings.work.bind(meetings),

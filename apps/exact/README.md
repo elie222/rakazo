@@ -30,7 +30,7 @@ an item of its menu bar. A transcript draws what
 chats hold besides text: questions and approvals with their choices, requests for a code, a key,
 a login, a card or an address typed into the card, a tool's questions, the tools a bot used, a failed
 run with its retry, pictures and files (and attaching them from the composer), each bot's name in a
-group, and Markdown tables. Settings (account, models, general, approvals, vault, skills, memory, messaging, Spaces, organization, AI data sharing, Labs, server) open in the
+group, Markdown tables, interactive charts and MCP app cards. Settings (account, models, general, approvals, vault, skills, memory, messaging, Spaces, organization, AI data sharing, Labs, server) open in the
 Mac's Settings window, a sheet on a phone and a dialog on the web. On servers that offer billing,
 Billing shows the organization's plan, balance and allowances and opens its billing portal or hosted
 checkout. Account changes the name and
@@ -44,7 +44,7 @@ read aloud and its voice, check-ins, other bots), instructions and their history
 see it, its open work (added, completed, reopened) and its memory notes, export, clear conversation, archive and delete. A group chat's title opens its settings: rename it, change its members, or delete it. A bot's routines are listed beside its chat, where
 each pauses, resumes or is deleted, and opens in the same editor as the web's: its name, instruction,
 schedules and other triggers, model and thinking, Run now, Make a copy and its run history. A bot's or group's pages are listed in its settings (and beside a bot's chat on a window),
-where each opens, is renamed, pinned, shared or deleted; a page card in a chat opens it too. A page
+where each opens, is renamed, pinned, shared or deleted; a page card previews it in the chat and opens its latest version. A page
 shows in a sandboxed frame that keeps what its reader typed. Its sharing is only you, people added
 by email, or anyone with the link; its review takes comments on its sections, which are resolved,
 turned into a revision the bot drafts, previewed and published. Account settings list the pages
@@ -194,8 +194,16 @@ bun run build:web && bun run start  # build locally, then serve the static outpu
 
 The Exact alpha builds with its own toolchain and is outside Rakazo's production build.
 
-## Not here yet
+## Platform limits
 
-Voice and calls, meetings, push notifications while the app is closed, signing in or adding a passkey (an iPhone app may use one only for a domain that names it), sign-in providers on the web build (its page cannot receive the app's return link), choosing a plan during onboarding,
-translations, Android and Windows. In a transcript: charts, MCP app views, computer cards and the import checklist are not drawn, and a page card shows no preview. A page's own reply, ask, copy and link buttons do nothing here. A file to send is at most
-2.9 MB, since it travels inside one request and a native request holds 4 MiB.
+- Exact builds for iOS, macOS and the web. Its interface is currently in English.
+- Mac and iPhone can use the sign-in providers the server offers. The Exact browser build uses
+  email sign-in. Native passkey sign-in and enrollment need an association between the app and
+  the server’s domain.
+- Foreground calls can ring while the relevant Space is open. This alpha has no credentials for
+  delivery when the app is closed, so it cannot receive push notifications or ring in the background.
+- Long page previews scroll in the chat on a desktop. On a touch screen, tap the preview to open it.
+- Attachment selection follows the server’s size limit up to just under 12 MiB, the Exact file
+  reader’s limit.
+
+The feature map above tracks the remaining gaps by workflow.

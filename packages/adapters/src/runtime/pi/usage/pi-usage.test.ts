@@ -989,6 +989,39 @@ describe("Pi usage accounting", () => {
       await once(server, "close");
     }
   });
+  it("ends a provider stream that throws after a deeply nested rejection", async () => {
+    const metadata = `${"[".repeat(12_000)}0${"]".repeat(12_000)}`;
+    const detail = `{"message":"The endpoint is paused.","metadata":{"nested":${metadata}}}`;
+    const streamSimple = (
+      _model: Model<Api>,
+      _context: Context,
+      options?: SimpleStreamOptions,
+    ) => ({
+      [Symbol.asyncIterator]() {
+        return {
+          async next() {
+            await options?.onResponse?.({ status: 409, headers: {} }, model);
+            throw new Error(detail);
+          },
+        };
+      },
+    });
+    const stream = observedPiStream(
+      { streamSimple } as unknown as Models,
+      model,
+      { messages: [] },
+      undefined,
+      () => {},
+      undefined,
+      { operationKind: "answer" },
+      { onProviderError: vi.fn(), onRejectedRequest: vi.fn() },
+    );
+
+    const result = await stream.result();
+    expect(result.stopReason).toBe("error");
+    expect(result.errorMessage).toBe(`409: ${detail}`);
+  });
+
   it("records a rejected request's body as sent, after every rewrite on the way out", async () => {
     const sent: string[] = [];
     const fetcher = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
@@ -1482,5 +1515,106 @@ describe("Pi usage accounting", () => {
         usageSource: "provider-reported-via-pi",
       }),
     );
+  });
+
+  it("clears prior attempt request id and usage state when usageReportingFetch retries", async () => {
+    const encoder = new TextEncoder();
+    let attempt = 0;
+    const fetcher = vi.fn(async () => {
+      attempt += 1;
+      if (attempt === 1) {
+        return new Response(
+          new ReadableStream({
+            start(controller) {
+              controller.enqueue(
+                encoder.encode(
+                  'data: {"usage":{"prompt_tokens":900,"completion_tokens":50,"total_tokens":950,"cost":0.99}}\n\n',
+                ),
+              );
+              controller.close();
+            },
+          }),
+          {
+            status: 200,
+            headers: {
+              "content-type": "text/event-stream",
+              "x-generation-id": "gen-failed-1",
+            },
+          },
+        );
+      }
+      return new Response(
+        new ReadableStream({
+          start(controller) {
+            controller.enqueue(
+              encoder.encode('data: {"usage":{"prompt_tokens":120,"completion_tokens":30}}\n\n'),
+            );
+            controller.close();
+          },
+        }),
+        {
+          status: 200,
+          headers: {
+            "content-type": "text/event-stream",
+            "x-generation-id": "gen-retry-2",
+          },
+        },
+      );
+    }) as unknown as typeof fetch;
+
+    const reported: ReportedUsageFields = new Set();
+    const onRequestId = vi.fn();
+    const wrapped = usageReportingFetch(fetcher, reported, onRequestId);
+
+    const first = await wrapped("https://model.example.test/v1/chat/completions");
+    await first.text();
+    const second = await wrapped("https://model.example.test/v1/chat/completions");
+    await second.text();
+
+    const normalized = normalizePiUsage(
+      { input: 120, output: 30, cacheRead: 0, cacheWrite: 0, totalTokens: 150 },
+      model,
+      reported,
+    );
+    expect(onRequestId).toHaveBeenNthCalledWith(1, "gen-failed-1");
+    expect(onRequestId).toHaveBeenNthCalledWith(2, "gen-retry-2");
+    expect(normalized.providerRequestId).toBe("gen-retry-2");
+    expect(normalized.totalTokens).toBeNull();
+    expect(normalized.costSource).toBe("pi-catalog-estimate");
+  });
+
+  it("flushes a trailing SSE usage frame on EOF without a blank line", async () => {
+    const encoder = new TextEncoder();
+    const fetcher = vi.fn(async () => {
+      return new Response(
+        new ReadableStream({
+          start(controller) {
+            controller.enqueue(
+              encoder.encode(
+                'data: {"id":"req-eof-1","usage":{"prompt_tokens":42,"completion_tokens":8,"total_tokens":50}}',
+              ),
+            );
+            controller.close();
+          },
+        }),
+        {
+          status: 200,
+          headers: { "content-type": "text/event-stream" },
+        },
+      );
+    }) as unknown as typeof fetch;
+
+    const reported: ReportedUsageFields = new Set();
+    const wrapped = usageReportingFetch(fetcher, reported);
+    const response = await wrapped("https://model.example.test/v1/chat/completions");
+    await response.text();
+
+    const normalized = normalizePiUsage(
+      { input: 42, output: 8, cacheRead: 0, cacheWrite: 0, totalTokens: 50 },
+      model,
+      reported,
+    );
+    expect(normalized.providerRequestId).toBe("req-eof-1");
+    expect(normalized.totalTokens).toBe(50);
   });
 });

@@ -23,11 +23,15 @@ const defaultCatalogLoaders: Record<UiLocale, CatalogLoader> = {
   es: () => import("@rakazo/i18n/locales/es/messages.po") as Promise<CatalogModule>,
   ru: () => import("@rakazo/i18n/locales/ru/messages.po") as Promise<CatalogModule>,
   fr: () => import("@rakazo/i18n/locales/fr/messages.po") as Promise<CatalogModule>,
+  ar: () => import("@rakazo/i18n/locales/ar/messages.po") as Promise<CatalogModule>,
   he: () => import("@rakazo/i18n/locales/he/messages.po") as Promise<CatalogModule>,
+  id: () => import("@rakazo/i18n/locales/id/messages.po") as Promise<CatalogModule>,
+  it: () => import("@rakazo/i18n/locales/it/messages.po") as Promise<CatalogModule>,
   nl: () => import("@rakazo/i18n/locales/nl/messages.po") as Promise<CatalogModule>,
   ja: () => import("@rakazo/i18n/locales/ja/messages.po") as Promise<CatalogModule>,
   pl: () => import("@rakazo/i18n/locales/pl/messages.po") as Promise<CatalogModule>,
   th: () => import("@rakazo/i18n/locales/th/messages.po") as Promise<CatalogModule>,
+  uk: () => import("@rakazo/i18n/locales/uk/messages.po") as Promise<CatalogModule>,
   vi: () => import("@rakazo/i18n/locales/vi/messages.po") as Promise<CatalogModule>,
 };
 

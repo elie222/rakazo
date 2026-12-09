@@ -38,6 +38,8 @@ import type { CardRow } from "./card-rows.ts";
 import {
   CLOSE_CHOICE,
   cloudRow,
+  computerCardBot,
+  computerRow,
   connectRow,
   draftRow,
   eventLine,
@@ -50,6 +52,7 @@ import {
 } from "./card-rows.ts";
 import { flattenLists } from "./markdown-lists.ts";
 import { splitTables } from "./markdown-tables.ts";
+import { productCards } from "./product-cards.ts";
 import { stepsRow } from "./steps-rows.ts";
 import type { OpenThread } from "./thread-store.ts";
 
@@ -71,11 +74,13 @@ export function blankRow(id: string, kind: string, at: number): Row {
     state: "",
     options: [],
     fields: [],
+    receipt: null,
     steps: [],
     mine: false,
     src: "",
     avatar: NO_AVATAR,
     table: [],
+    products: { id: "", photoSet: "", items: [] },
     messageId: "",
     reactable: false,
     pinnable: false,
@@ -87,11 +92,14 @@ export function blankRow(id: string, kind: string, at: number): Row {
     quoteSource: "",
     reactions: [],
     artifactId: "",
+    artifactVersion: 0,
     skipModel: false,
     imageSkips: [],
     video: false,
     body: "",
     link: "",
+    computerBotId: "",
+    webhookBotId: "",
   };
 }
 
@@ -108,6 +116,8 @@ export function rowBlock(rowId: string): { messageId: string; index: number } {
 
 type Reading = {
   answerable: ReadonlySet<string>;
+  waitingComputerRuns: ReadonlySet<string>;
+  answerableComputerRuns: ReadonlySet<string>;
   /** Messages whose request for something protected this person may turn down. */
   dismissable: ReadonlySet<string>;
   /** Asks whose typed answer is already in the transcript as the person's own message. */
@@ -251,16 +261,33 @@ function messageRows(message: LiveThreadMessage, at: number, reading: Reading): 
           mine: message.role === "user",
         });
         break;
-      case "page":
+      case "app":
+        rows.push({
+          ...blankRow(id, "app", at),
+          text: block.server,
+          state: block.prefersBorder === false ? "plain" : "card",
+        });
+        break;
+      case "chart":
+        rows.push({ ...blankRow(id, "chart", at), text: block.name });
+        break;
+      case "products": {
+        const products = productCards(id, block.items);
+        if (products.items.length) rows.push({ ...blankRow(id, "products", at), products });
+        break;
+      }
+      case "page": {
+        const superseded = pageCardSuperseded(reading.newestPages, message.id, block);
         rows.push({
           ...blankRow(id, "page", at),
           text: block.title,
-          note: pageCardSuperseded(reading.newestPages, message.id, block)
-            ? "Updated below"
-            : "Page",
+          note: superseded ? "Updated below" : "Page",
+          state: superseded ? "superseded" : "",
           artifactId: block.pageId,
+          artifactVersion: block.version,
         });
         break;
+      }
       case "steps":
         if (
           (reading.showToolActivity || reading.revealedToolMessage === message.id) &&
@@ -273,6 +300,18 @@ function messageRows(message: LiveThreadMessage, at: number, reading: Reading): 
         break;
       case "cloud_agent":
         card(index, cloudRow(block));
+        break;
+      case "computer":
+        card(
+          index,
+          computerRow(
+            block,
+            computerCardBot(message, reading.chatKind, reading.chatId),
+            reading.waitingComputerRuns.has(message.runId ?? ""),
+            reading.answerableComputerRuns.has(message.runId ?? ""),
+            reading.settled.get(id),
+          ),
+        );
         break;
       case "import_setup": {
         const parsed = MessageBlock.safeParse(block);
@@ -304,7 +343,15 @@ function messageRows(message: LiveThreadMessage, at: number, reading: Reading): 
         peerShown = true;
         break;
       }
-      case "routine_event":
+      case "routine_event": {
+        const line = eventLine(block, reading.memberName);
+        if (line) {
+          say(index, "note", line);
+          const row = rows.at(-1);
+          if (row && block.webhook && message.botId) row.webhookBotId = message.botId;
+        }
+        break;
+      }
       case "child_bot":
       case "handoff": {
         const line = eventLine(block, reading.memberName);
@@ -442,6 +489,7 @@ export function threadView(
   botName: string,
   showToolActivity: boolean,
   revealedToolMessage: string,
+  memberLooks?: ReadonlyMap<string, { color: string; avatarSet: string }>,
   presented = presentThread(thread),
 ): Thread {
   const snapshot = thread.snapshot;
@@ -449,13 +497,20 @@ export function threadView(
   // In a group each run of one bot's messages opens with who it is.
   const members = new Map((snapshot.members ?? []).map((member) => [member.botId, member]));
   const { messages, visibleMessages, reactions, exchanges } = presented;
+  const waitingComputerRuns = activeThreadRuns(snapshot).filter(
+    (run) => run.status === "waiting_takeover",
+  );
   const reading: Reading = {
     // Until it is known who is signed in, no question is theirs to answer.
     answerable: viewerId ? answerableAskMessageIds(snapshot, viewerId) : new Set(),
+    waitingComputerRuns: new Set(waitingComputerRuns.map((run) => run.id)),
+    answerableComputerRuns: new Set(
+      waitingComputerRuns.filter((run) => viewerId && run.userId === viewerId).map((run) => run.id),
+    ),
     dismissable: viewerId ? dismissableAskMessageIds(snapshot, viewerId) : new Set(),
     answerShown: separateAskAnswers(messages as Parameters<typeof separateAskAnswers>[0]),
     newestPages: newestPageCards(
-      messages.map(({ id, blocks }) => ({ id, blocks: blocks as MessageBlock[] })),
+      snapshot.messages.map(({ id, blocks }) => ({ id, blocks: blocks as MessageBlock[] })),
     ),
     settled: thread.settled,
     showToolActivity,
@@ -530,12 +585,18 @@ export function threadView(
     }
     day = messageDay;
     const member = message.role === "bot" && message.botId ? members.get(message.botId) : undefined;
-    if (member && member.botId !== speaker)
+    if (member && member.botId !== speaker) {
+      const look = memberLooks?.get(member.botId);
       rows.push({
         ...blankRow(`author:${message.id}`, "author", at),
         text: member.name,
-        avatar: botAvatar(member.botId, member.color),
+        avatar: botAvatar(
+          member.botId,
+          look?.color ?? member.color,
+          look?.avatarSet ?? member.avatarSet,
+        ),
       });
+    }
     speaker = member?.botId ?? "";
     rows.push(...next);
   }
@@ -577,7 +638,7 @@ export function locateMessageRow(
   viewerId: string,
 ): { rowId: string; revealedToolMessage: string } {
   const presented = presentThread(thread);
-  const rows = threadView(thread, 0, viewerId, "", false, messageId, presented).rows;
+  const rows = threadView(thread, 0, viewerId, "", false, messageId, undefined, presented).rows;
   const rowFor = (id: string) =>
     rows.find((entry) => entry.messageId === id) ??
     rows.find((entry) => entry.id === id || entry.id.startsWith(`${id}#`));

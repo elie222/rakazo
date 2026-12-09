@@ -45,7 +45,10 @@ describe("routineRunUsesOwnerComputer", () => {
   };
   const prisma = (row: object | null, taskPrompt = prompt, eventRoutines = 0) =>
     ({
-      routine: { findUnique: async () => row, count: async () => eventRoutines },
+      routine: {
+        findUnique: async () => row,
+        findMany: async () => Array.from({ length: eventRoutines }, () => ({ botId: "bot-1" })),
+      },
       task: { findUnique: async () => ({ prompt: taskPrompt }) },
       thread: {
         findUnique: async ({ where }: { where: { id: string } }) => ({

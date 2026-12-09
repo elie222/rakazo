@@ -9,11 +9,6 @@ import { loadApiBase, resetApiBase, saveApiBase } from "./api-server.js";
 import { probeApiBase } from "./endpoint.js";
 import { fetchServer, serverHeaders, serverHeadersForUrl } from "./server-headers.js";
 
-vi.mock("expo-secure-store", () => ({
-  getItemAsync: vi.fn(),
-  setItemAsync: vi.fn(),
-  deleteItemAsync: vi.fn(),
-}));
 vi.mock("../notifications/live-notifications.js", () => ({
   resumeLiveNotifications: vi.fn(async () => undefined),
   stopLiveNotifications: vi.fn(async () => undefined),

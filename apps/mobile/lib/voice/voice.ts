@@ -28,7 +28,7 @@ import { subscribeSessionGeneration } from "../api/session";
 import { errorText, voiceAccountErrorText } from "../api/user-error";
 import { loadSpeechRate, speechRate, subscribeSpeechRate } from "../calls/speech-rate-preference";
 import { promptAiConsent } from "../settings/ai-consent";
-import { voiceForBot } from "./bot-voices";
+import { botVoiceChoices, voiceForBot } from "./bot-voices";
 import { loadExpoSpeech, speakOneUtterance } from "./device-speech";
 import { loadDeviceVoiceEnabled, subscribeDeviceVoiceChoice } from "./device-voice";
 
@@ -140,7 +140,7 @@ subscribeConfirmedSpaceSwitch(() => {
 const READ_ALOUD_AUDIO = {
   playsInSilentMode: true,
   interruptionMode: "mixWithOthers",
-  shouldPlayInBackground: false,
+  shouldPlayInBackground: true,
 } as const;
 
 const CALL_AUDIO = {
@@ -161,6 +161,14 @@ function changeAudioMode(change: () => Promise<void>): Promise<void> {
   const next = audioModeChange.then(change);
   audioModeChange = next.catch(() => undefined);
   return next;
+}
+
+/** iOS on-device speech shares this session too, so both read-aloud paths set it before playing. */
+function enterReadAloudAudio(): Promise<void> {
+  return changeAudioMode(async () => {
+    await activateAudio();
+    if (!onCall && !dictating) await setAudioModeAsync(READ_ALOUD_AUDIO);
+  });
 }
 
 async function activateAudio(): Promise<void> {
@@ -213,7 +221,7 @@ export function setDictationAudio(active: boolean): Promise<void> {
       await setAudioModeAsync(DICTATION_AUDIO);
       return;
     }
-    await setAudioModeAsync({ playsInSilentMode: true, allowsRecording: false });
+    await setAudioModeAsync({ ...READ_ALOUD_AUDIO, allowsRecording: false });
     if (Platform.OS === "ios" && playback.status === "idle") await releaseAudio();
   });
 }
@@ -487,7 +495,13 @@ function openQueuedSpeech(opts: SpeechOptions): QueuedSpeech {
     : captureApiRequestContext();
   const session = new HostedSession(startHostedSpeechSession());
   let engine: Promise<{ Speech: typeof ExpoSpeech; voice?: string }> | undefined;
+  let engineChoices = botVoiceChoices();
+  // A voice picked for the bot mid-call speaks from the next utterance on.
   const deviceEngine = () => {
+    if (engineChoices !== botVoiceChoices()) {
+      engineChoices = botVoiceChoices();
+      engine = undefined;
+    }
     engine ??= loadExpoSpeech().then(async (Speech) => {
       void loadSpeechRate();
       return {
@@ -573,6 +587,7 @@ async function speakOnDevice(
   void loadSpeechRate();
   if (!isCurrentDeviceSpeechSession(session) || !isCurrentSpeech(mine)) return true;
   await Speech.stop();
+  await enterReadAloudAudio();
   if (!isCurrentDeviceSpeechSession(session) || !isCurrentSpeech(mine)) return true;
 
   // Android's TextToSpeech engine has no pause/resume, only stop; iOS's does.
@@ -840,10 +855,7 @@ const CLIP_START_MS = 3_000;
 
 async function playWithNativeAudio(bytes: Uint8Array, session?: HostedSession): Promise<void> {
   if (session?.isStopped) return;
-  await changeAudioMode(async () => {
-    await activateAudio();
-    if (!onCall) await setAudioModeAsync(READ_ALOUD_AUDIO);
-  });
+  await enterReadAloudAudio();
   const file = new File(
     Paths.cache,
     `rakazo-voice-${Date.now()}.${speechClipType(bytes).extension}`,

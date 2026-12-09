@@ -8,11 +8,6 @@ import { endCall } from "../../lib/calls/call-session";
 import { speechRate } from "../../lib/calls/speech-rate-preference";
 import { CallCard } from "./CallCard";
 
-vi.mock("@lingui/react/macro", () => ({
-  useLingui: () => ({
-    t: (parts: TemplateStringsArray, ...values: unknown[]) => String.raw(parts, ...values),
-  }),
-}));
 vi.mock("@rakazo/ui-web", () => ({
   BotAvatar: () => null,
   cn: (...classes: unknown[]) => classes.filter(Boolean).join(" "),

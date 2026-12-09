@@ -2,14 +2,20 @@ use Reply from "../shapes.contract"
 use Inbox from "../inbox/shapes.contract"
 use SettingsError, SettingsPage, SettingsRow, SettingsSection, NavRow from "../ui/settings.contract"
 
+shape ShareFilePreview
+  id: string
+  name: string
+
 shape IncomingShare
   id: string
   text: string
+  files: ShareFilePreview[]
+  incomplete: bool
 
-component SharePicker
+component ShareScreen
   props
     entry: Entry
-    share: string
+    share: IncomingShare
     inbox: Inbox
     loading: bool
     sending: bool
@@ -18,15 +24,26 @@ component SharePicker
     choose: action
     cancel: action
   view
-    column navigationKey=`${entry.id}` navigationScroll="share-chats" position="absolute" inset=0
-      background-color="background" testId="share-picker"
-      header display="flex" align-items="center" gap=8 padding="8px 16px"
-        button id="back" press=cancel aria-label="Cancel share" testId="cancel-share"
-          image "symbol:back"
-        text "Share to a chat" role="heading" aria-level=2 flex=1
-      SettingsPage(inset=16, testId="share-chats")
-        if share != ""
-          text share line-clamp=3 overflow-wrap="anywhere" color="muted-foreground" testId="share-preview"
+    if entry.name == "shareArrival"
+      column navigationKey=`${entry.id}` navigationBar="none" position="absolute" inset=0
+        align-items="center" justify-content="center" background-color="background"
+        progress aria-label="Receiving share"
+    else
+      column navigationKey=`${entry.id}` navigationScroll="share-chats" position="absolute" inset=0
+        background-color="background" testId="share-picker"
+        header display="flex" align-items="center" gap=8 padding="8px 16px"
+          button id="back" press=cancel aria-label="Cancel share" testId="cancel-share"
+            image "symbol:back"
+          text "Share to a chat" role="heading" aria-level=2 flex=1
+        SettingsPage(inset=16, testId="share-chats")
+          if share.text != ""
+            text share.text line-clamp=3 overflow-wrap="anywhere" color="muted-foreground" testId="share-preview"
+          for file, index in share.files key=file.id
+            row align-items="center" gap=6 color="muted-foreground"
+              image "symbol:document" aria-hidden="true"
+              text file.name line-clamp=1 overflow-wrap="anywhere" testId=`share-file-${index}`
+          if share.incomplete
+            text "Some shared content couldn’t be added." color="muted-foreground" testId="share-incomplete"
           if error != ""
             SettingsError(message=error, testId="share-error")
           if inbox.spaces.length > 1
@@ -57,31 +74,33 @@ members App
   state shareKind = ""
   state sharePickerEntry = -1
   state discardedEntry = -1
-  resource shareDraft = incomingShare() with shareRevision as shape IncomingShare else empty()
+  derive shareRead = shareRevision + sessionEpoch
+  resource shareDraft = incomingShare() with shareRead as shape IncomingShare else empty()
   mutation shareCaptured as shape Reply queue then afterShareCapture
   mutation sharePlaced as shape Reply then afterSharePlacement
   mutation shareDiscarded as shape Reply then afterShareDiscard
   derive placementError = match sharePlaced { case some(r) => r.error, case none => "" }
   derive sharePlacementError = shareDraft.id == placedShare ? placementError : ""
-  task acceptingShare when top(nav).name == "shareArrival" key=top(nav).id
+  derive arrivingFiles = sharedFiles(top(nav), "files")
+  task acceptingShare when top(nav).name == "shareArrival" and arrivingFiles.pending == 0 key=top(nav).id
     after(1, receiveShare)
   action receiveShare
-    if top(nav).name == "shareArrival"
+    if top(nav).name == "shareArrival" and arrivingFiles.pending == 0
       let entry = top(nav)
       nav = go(nav, "/")
-      send shareCaptured = captureShare(searchParam(entry, "title"), searchParam(entry, "text"), searchParam(entry, "url"))
+      send shareCaptured = captureShare(searchParam(entry, "title"), searchParam(entry, "text"), searchParam(entry, "url"), shareId(entry), arrivingFiles.files, arrivingFiles.dropped)
   action afterShareCapture
     let error = match shareCaptured { case some(r) => r.error, case none => "" }
+    shareRevision = shareRevision + 1
     if error == ""
-      shareRevision = shareRevision + 1
       shareOffered = ""
       activeShare = ""
     else
       notice = error
-  task openingSharePicker when session.signedIn and current(shareDraft) and shareDraft.text != "" and shareOffered != shareDraft.id and page.presented and not settingsWindow key=shareDraft.id
+  task openingSharePicker when session.signedIn and current(shareDraft) and shareDraft.id != "" and shareOffered != shareDraft.id and page.presented and not settingsWindow key=shareDraft.id
     after(1, showSharePicker)
   action showSharePicker
-    if session.signedIn and current(shareDraft) and shareDraft.text != "" and shareOffered != shareDraft.id
+    if session.signedIn and current(shareDraft) and shareDraft.id != "" and shareOffered != shareDraft.id
       shareOffered = shareDraft.id
       activeShare = shareDraft.id
       placedShare = ""

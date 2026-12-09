@@ -23,12 +23,14 @@ import {
   MODEL_OUTPUT_CUT_ERROR,
   MODEL_OUTPUT_LIMIT_ERROR,
   MODEL_REQUEST_LIMIT_ERROR,
+  MODEL_REQUIRED_CONTEXT_ERROR,
   MODEL_REQUIRED_SEND_ERROR,
   MODEL_SIGN_IN_EXPIRED_ERROR,
   MODEL_UNPRICED_FOR_CREDITS_ERROR,
   modelFallbackFailure,
   modelImageLimitError,
   normalizeRunError,
+  parseModelFallbackFailure,
   userRunError,
   VERBATIM_TOOL_RESULT_TOO_LARGE_ERROR,
 } from "./run-error.js";
@@ -70,6 +72,16 @@ it("reads a limit period and reset date from top-level envelope fields", () => {
 });
 
 describe("normalizeRunError", () => {
+  it("keeps the provider status when metadata exceeds the JSON serialization depth", () => {
+    const metadata = `${"[".repeat(12_000)}0${"]".repeat(12_000)}`;
+    const details = `409: {"error":{"message":"The endpoint is paused.","metadata":{"nested":${metadata}}}}`;
+    expect(normalizeRunError(details)).toMatchObject({
+      status: 409,
+      kind: "model",
+      recovery: "model",
+    });
+  });
+
   beforeEach(() => {
     vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-10-01T00:00:00Z"));
   });
@@ -283,8 +295,6 @@ describe("normalizeRunError", () => {
         '400: {"code":400,"message":"request (19563 tokens) exceeds the available context size (2048 tokens), try increasing it","type":"exceed_context_size_error","n_prompt_tokens":19563,"n_ctx":2048}',
         tooLong,
       ],
-      ['413: {"message":"Request entity too large"}', tooLong],
-      ["Required context exceeds the model context budget", tooLong],
       [
         '400: {"message":"Too many images provided.  This model supports up to 3 images","type":"invalid_request_error"}',
         tooLong,
@@ -294,12 +304,33 @@ describe("normalizeRunError", () => {
       ["socket hang up", tookTooLong],
       ["fetch failed", tookTooLong],
       ["Model stream ended without a terminal event", tookTooLong],
-    ])("summarizes %s without recovery advice", (details, summary) => {
+    ])("summarizes %s and offers a different model for context errors", (details, summary) => {
       expect(classify(details)).toEqual({
         summary,
         details,
-        ...(summary === tooLong ? { kind: "context" } : {}),
+        ...(summary === tooLong ? { kind: "context", recovery: "model" } : {}),
       });
+    });
+
+    it.each([
+      [MODEL_REQUIRED_CONTEXT_ERROR, MODEL_REQUIRED_CONTEXT_ERROR, "context"],
+      [
+        "Required context exceeds the model context budget",
+        MODEL_REQUIRED_CONTEXT_ERROR,
+        "context",
+      ],
+      [
+        '413: {"message":"Request entity too large"}',
+        "The model provider rejected the request as too large. Send less content or choose another model.",
+        "context",
+      ],
+      [
+        '409: {"error":{"message":"This endpoint is paused"}}',
+        "The model endpoint is paused. Resume it with your provider or choose another model.",
+        "model",
+      ],
+    ])("offers a different model after %s", (details, summary, kind) => {
+      expect(classify(details)).toEqual({ summary, details, kind, recovery: "model" });
     });
 
     it.each([
@@ -487,12 +518,18 @@ describe("normalizeRunError", () => {
       });
     });
 
+    it("keeps HTTP 413 size guidance when the body describes an empty reply", () => {
+      const error = normalizeRunError("413: Provider returned an empty response");
+      expect(error).toMatchObject({ status: 413, kind: "context", recovery: "model" });
+      expect(error.retryMayHelp).toBeUndefined();
+    });
+
     it("treats a request over the plan's token window as too long", () => {
       expect(
         normalizeRunError(
-          '413: {"code":"rate_limit_exceeded","type":"tokens","message":"Request too large for model `fixture-model` on tokens per minute (TPM): Limit 2000, Requested 3000."}',
+          '413: {"code":"rate_limit_exceeded","type":"tokens","message":"Request too large for model `fixture-model` on tokens per minute (TPM): quota 2000, requested 3000."}',
         ),
-      ).toMatchObject({ kind: "context" });
+      ).toMatchObject({ kind: "context", recovery: "model" });
     });
 
     it.each([
@@ -821,6 +858,24 @@ it("sends spent computer hours to billing", () => {
   });
 });
 
+it("only reads the known fields from persisted fallback outcomes", () => {
+  const outcome = {
+    provider: "fixture",
+    modelId: "fixture-model",
+    status: "failed",
+    reason: "Request timed out",
+  };
+  expect(
+    parseModelFallbackFailure(
+      JSON.stringify({
+        modelFallbackVersion: 1,
+        primaryError: "Request timed out",
+        backups: [{ ...outcome, internalMetadata: "fixture-only diagnostic" }],
+      }),
+    ),
+  ).toEqual({ primaryError: "Request timed out", backups: [outcome] });
+});
+
 it("does not expose malformed fallback metadata as user-facing copy", () => {
   expect(
     normalizeRunError(
@@ -1026,6 +1081,28 @@ describe("the one action that fixes a failed run", () => {
       summary: "Your model provider can't run this model.",
       kind: "model",
       recovery: "model",
+    });
+  });
+
+  it("treats too many tokens per minute as a rate limit on HTTP 400", () => {
+    expect(
+      normalizeRunError(
+        '400: {"error":{"code":"rate_limit_exceeded","message":"Too many tokens per minute"}}',
+      ),
+    ).toMatchObject({ kind: "rate", status: 400 });
+  });
+
+  it("gives a context refusal precedence over generic token quota wording", () => {
+    const providerMessage = "This request exceeds the token quota.";
+    const details = `422: ${JSON.stringify({
+      error: { code: "context_length_exceeded", message: providerMessage },
+    })}`;
+    expect(normalizeRunError(details)).toMatchObject({
+      kind: "context",
+      recovery: "model",
+      status: 422,
+      details,
+      providerMessage,
     });
   });
 

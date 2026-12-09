@@ -41,10 +41,6 @@ vi.mock("../../lib/query/rpc", () => {
   };
 });
 vi.mock("../../lib/pages/artifact-open", () => ({ downloadArtifactBytes: vi.fn() }));
-vi.mock("@lingui/react/macro", () => {
-  const t = (parts: TemplateStringsArray, ...values: unknown[]) => String.raw(parts, ...values);
-  return { useLingui: () => ({ t }), Trans: ({ children }: { children: ReactNode }) => children };
-});
 vi.mock("@rakazo/ui-web", () => {
   const Container = ({ children }: { children?: ReactNode }) => <div>{children}</div>;
   return {
@@ -58,6 +54,12 @@ vi.mock("@rakazo/ui-web", () => {
     Field: Container,
     FieldLabel: ({ htmlFor, children }: ComponentProps<"label">) => (
       <label htmlFor={htmlFor}>{children}</label>
+    ),
+    FormActions: ({ destructive, children }: { destructive?: ReactNode; children?: ReactNode }) => (
+      <div>
+        {destructive}
+        {children}
+      </div>
     ),
     Checkbox: ({
       onCheckedChange,
@@ -279,9 +281,9 @@ it("deletes a bot memory document after confirmation but never MEMORY.md", async
   };
   try {
     await show(root, <KnowledgeSection botId="bot-fixture" />);
-    await act(async () => button("MEMORY.md").click());
+    await act(async () => button("Main memory").click());
     expect(container.textContent).not.toContain("Delete");
-    await act(async () => button("projects/retired.md").click());
+    await act(async () => button("projects/retired").click());
     await act(async () => button("Delete").click());
     expect(memoryApi.remove).not.toHaveBeenCalled();
     memoryApi.list.mockResolvedValueOnce([doc("memory-index", "MEMORY.md")] as never);
@@ -289,8 +291,8 @@ it("deletes a bot memory document after confirmation but never MEMORY.md", async
     await settle();
     expect(memoryApi.remove).toHaveBeenCalledWith({ documentId: "memory-project" });
     expect(memoryApi.list).toHaveBeenCalledTimes(2);
-    expect(container.textContent).not.toContain("projects/retired.md");
-    expect(container.textContent).toContain("MEMORY.md");
+    expect(container.textContent).not.toContain("projects/retired");
+    expect(container.textContent).toContain("Main memory");
   } finally {
     await act(async () => root.unmount());
     container.remove();
@@ -323,7 +325,7 @@ it("downloads only each row’s saved markdown with its own filename", async () 
     await show(root, <KnowledgeSection botId="bot-fixture" />);
     const download = container.querySelector<HTMLButtonElement>('[aria-label="Download"]')!;
     expect(download).not.toBeNull();
-    expect(download.parentElement?.textContent).toContain("MEMORY.md");
+    expect(download.parentElement?.textContent).toContain("Main memory");
     memoryApi.list.mockResolvedValueOnce([
       { ...doc, content: "Latest saved memory", revision: 2 },
       { ...doc, id: "other-fixture", path: "projects/notes.md", content: "Other document" },
@@ -377,7 +379,7 @@ it("hides empty bot memory and limits long lists to five documents", async () =>
         .find((node) => node.textContent === "Show more")!
         .click(),
     );
-    expect(host.textContent).toContain("notes/6.md");
+    expect(host.textContent).toContain("notes/6");
   } finally {
     await act(async () => root.unmount());
     vi.unstubAllGlobals();
@@ -410,7 +412,7 @@ it("keeps the last cleared memory document available to reopen in the session", 
     [...host.querySelectorAll("button")].find((node) => node.textContent === text)!;
   try {
     await show(root, <KnowledgeSection botId="fixture" />);
-    await act(async () => button("MEMORY.md").click());
+    await act(async () => button("Main memory").click());
     await act(async () => {
       const field = host.querySelector("textarea")!;
       Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(field, "");
@@ -424,8 +426,8 @@ it("keeps the last cleared memory document available to reopen in the session", 
       content: "",
       expectedRevision: 1,
     });
-    expect(host.textContent).toContain("MEMORY.md");
-    await act(async () => button("MEMORY.md").click());
+    expect(host.textContent).toContain("Main memory");
+    await act(async () => button("Main memory").click());
     expect(host.querySelector("textarea")?.value).toBe("");
   } finally {
     await act(async () => root.unmount());
@@ -567,7 +569,7 @@ async function openMemory() {
   const button = (text: string) =>
     [...host.querySelectorAll("button")].find((node) => node.textContent === text)!;
   await show(root, <KnowledgeSection botId="fixture" />);
-  await act(async () => button("notes/plan.md").click());
+  await act(async () => button("notes/plan").click());
   await act(async () => {
     const field = host.querySelector("textarea")!;
     Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(
@@ -599,7 +601,7 @@ it("saves a memory document once, holds the editor meanwhile, then reads the lis
     expect(memoryApi.update).toHaveBeenCalledTimes(1);
     expect(memory.host.querySelector("textarea")?.disabled).toBe(true);
     expect(memory.button("Cancel").disabled).toBe(true);
-    expect(memory.button("notes/plan.md").disabled).toBe(true);
+    expect(memory.button("notes/plan").disabled).toBe(true);
 
     const reads = [memoryApi.list.mock.calls.length, memoryApi.budget.mock.calls.length];
     const saved = { ...memory.doc, content: "Edited", revision: 2 };
@@ -609,7 +611,7 @@ it("saves a memory document once, holds the editor meanwhile, then reads the lis
     expect(memoryApi.list).toHaveBeenCalledTimes(reads[0]! + 1);
     expect(memoryApi.budget).toHaveBeenCalledTimes(reads[1]! + 1);
     expect(memory.host.querySelector("textarea")).toBeNull();
-    expect(memory.button("notes/plan.md").disabled).toBe(false);
+    expect(memory.button("notes/plan").disabled).toBe(false);
   } finally {
     await memory.cleanup();
   }
@@ -652,5 +654,56 @@ it("says a document changed elsewhere instead of failing the save, and reads the
     expect(memory.button("Save").disabled).toBe(true);
   } finally {
     await memory.cleanup();
+  }
+});
+
+it("lets a member edit their private memory but only read a private bot's memory", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const doc = (id: string, scope: "bot" | "member", path: string) => ({
+    id,
+    scope,
+    botId: "bot-fixture",
+    path,
+    content: `# ${path}`,
+    revision: 1,
+    updatedAt: "",
+  });
+  api.list.mockReset();
+  api.list.mockResolvedValue([]);
+  memoryApi.list.mockImplementation((async (input: { scope: string }) =>
+    input.scope === "member"
+      ? [doc("mine", "member", "notes/mine.md")]
+      : [doc("shared", "bot", "projects/shared.md")]) as never);
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  const buttons = () => [...container.querySelectorAll("button")].map((b) => b.textContent);
+  const open = async (text: string) => {
+    const found = [...container.querySelectorAll("button")].find((b) => b.textContent === text);
+    if (!found) throw new Error(`Missing button: ${text}`);
+    await act(async () => found.click());
+  };
+  try {
+    await show(
+      root,
+      <KnowledgeSection botId="bot-fixture" privateChats canEditBotMemory={false} />,
+    );
+    expect(container.textContent).toContain("Your private memory");
+    expect(container.textContent).toContain("Bot memory");
+    await open("projects/shared");
+    expect(container.querySelector("textarea")?.readOnly).toBe(true);
+    expect(buttons()).not.toContain("Save");
+    expect(buttons()).not.toContain("Delete");
+    await open("projects/shared");
+    await open("notes/mine");
+    expect(container.querySelector("textarea")?.readOnly).toBe(false);
+    expect(buttons()).toContain("Save");
+    expect(buttons()).toContain("Delete");
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    memoryApi.list.mockReset();
+    memoryApi.list.mockResolvedValue([]);
+    vi.unstubAllGlobals();
   }
 });

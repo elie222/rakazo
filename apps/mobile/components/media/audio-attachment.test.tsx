@@ -42,10 +42,6 @@ vi.mock("react-native", () => ({
   ActivityIndicator: () => null,
   Alert: { alert: vi.fn() },
 }));
-vi.mock("expo-secure-store", () => ({
-  getItemAsync: async () => null,
-  setItemAsync: async () => {},
-}));
 vi.mock("../../lib/appearance/appearance", () => ({
   mobileTokens: () => ({
     card: "token-card",

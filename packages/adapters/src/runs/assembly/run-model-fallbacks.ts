@@ -67,5 +67,3 @@ export async function loadModelFallbacks(
     activeModel,
   };
 }
-
-export type ModelFallbacks = Awaited<ReturnType<typeof loadModelFallbacks>>;

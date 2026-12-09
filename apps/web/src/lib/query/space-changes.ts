@@ -1,6 +1,6 @@
 import type { SpaceChangeKind } from "@rakazo/contracts";
 import { CAPABILITY_READ_PATHS } from "@rakazo/contracts";
-import { refreshQueriesAfterSignal } from "@rakazo/core";
+import { refreshQueriesAfterInFlight, refreshQueriesAfterSignal } from "@rakazo/core";
 import type { QueryFilters } from "@tanstack/react-query";
 import { queryClient } from "./query";
 import type { RpcClient } from "./rpc";
@@ -23,6 +23,7 @@ const READS: Record<ReadChangeKind, readonly Procedure[]> = {
     ["memory", "providerConfig"],
     ["memory", "list"],
     ["memory", "budget"],
+    ["memory", "suggestions"],
   ],
   preferences: [
     ["apiKeys", "list"],
@@ -43,14 +44,22 @@ const READS: Record<ReadChangeKind, readonly Procedure[]> = {
     ["runs", "list"],
     ["routines", "history"],
     ["usage", "breakdown"],
+    ["mail", "threads"],
   ],
-  routines: [["routines", "list"]],
+  routines: [
+    ["routines", "list"],
+    ["calendar", "range"],
+  ],
   nativeCalendar: [],
   deviceWork: [],
-  meetingCalendar: [["meetingCalendar", "upcoming"]],
+  meetingCalendar: [
+    ["meetingCalendar", "upcoming"],
+    ["calendar", "range"],
+  ],
   meetings: [
     ["meetings", "list"],
     ["meetings", "transcript"],
+    ["calendar", "range"],
   ],
   artifacts: [["artifacts", "listSpace"]],
   messagePins: [["threads", "pins"]],
@@ -62,11 +71,27 @@ const READS: Record<ReadChangeKind, readonly Procedure[]> = {
   pages: [
     ["pages", "get"],
     ["pages", "list"],
+    ["pins", "list"],
     ["pageReviews", "get"],
     ["pageReviews", "list"],
     ["pageReviews", "grants"],
     ["pageReviews", "comments"],
     ["pageReviews", "draft"],
+  ],
+  pins: [
+    ["pins", "list"],
+    ["collections", "list"],
+    ["collections", "get"],
+  ],
+  collections: [
+    ["collections", "list"],
+    ["collections", "get"],
+    ["calendar", "range"],
+  ],
+  mail: [
+    ["mail", "mailboxes"],
+    ["mail", "threads"],
+    ["mail", "thread"],
   ],
 };
 
@@ -95,9 +120,17 @@ export async function spaceChanged(kind: ReadChangeKind, client = queryClient): 
           (procedure) => path.slice(-procedure.split("/").length).join("/") === procedure,
         );
       }
+      if (kind === "collections" && (path[2] === "collections" || path[2] === "calendar")) {
+        return true;
+      }
+      if (kind === "mail" && path[2] === "mail") {
+        return true;
+      }
       return procedures.includes(path.slice(-2).join("."));
     },
   };
-  await refreshQueriesAfterSignal(client, filters);
+  // Every open chat reads the Space's limits, so a capabilities change lets a read in flight finish.
+  if (kind === "capabilities") await refreshQueriesAfterInFlight(client, filters);
+  else await refreshQueriesAfterSignal(client, filters);
   if (kind === "preferences") preferencesChanges.dispatchEvent(new Event("change"));
 }

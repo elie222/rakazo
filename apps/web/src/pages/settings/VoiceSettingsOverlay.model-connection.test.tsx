@@ -42,20 +42,18 @@ vi.mock("../../lib/query/rpc", () => ({
   createSpaceRpc: () => ({ voice, models }),
   selectedSpaceId: () => null,
 }));
-vi.mock("@lingui/react/macro", () => {
-  const t = (parts: TemplateStringsArray, ...values: unknown[]) =>
-    parts.reduce((text, part, index) => text + String(values[index - 1]) + part);
-  return {
-    useLingui: () => ({ t }),
-    Trans: ({ children }: { children: ReactNode }) => children,
-    Plural: ({ one, other, value }: { one: string; other: string; value: number }) =>
-      (value === 1 ? one : other).replace("#", String(value)),
-  };
-});
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
 vi.mock("@rakazo/ui-web", async (importOriginal) => {
-  const { buttonVariants, Disclosure, Label, OptionSelect, Stepper, Switch, useCopyText } =
-    await importOriginal<typeof UiWeb>();
+  const {
+    buttonVariants,
+    Disclosure,
+    FormActions,
+    Label,
+    OptionSelect,
+    Stepper,
+    Switch,
+    useCopyText,
+  } = await importOriginal<typeof UiWeb>();
   const Container = ({ children }: { children?: ReactNode }) => <div>{children}</div>;
   return {
     toast,
@@ -71,6 +69,7 @@ vi.mock("@rakazo/ui-web", async (importOriginal) => {
     DialogTitle: Container,
     buttonVariants,
     Disclosure,
+    FormActions,
     Field: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
     FieldLabel: ({ children, htmlFor }: { children?: ReactNode; htmlFor?: string }) => (
       <label htmlFor={htmlFor}>{children}</label>

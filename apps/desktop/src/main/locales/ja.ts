@@ -11,6 +11,8 @@ export const JA_MESSAGES: Record<string, string> = {
   "Show All": "すべてを表示",
   "Quick Ask": "すぐに質問",
   "Open Rakazo": "Rakazoを開く",
+  "Recent Bots": "最近のボット",
+  "{name}, unread": "{name}、未読",
   "1 unread chat": "未読のチャットが1件",
   "{count} unread chats": "未読のチャットが{count}件",
   "Quit {name}": "{name}を終了",
@@ -74,8 +76,8 @@ export const JA_MESSAGES: Record<string, string> = {
   Allow: "許可",
   "Bots on {host} can run commands, read and change files, and launch apps with your account’s permissions. You can revoke access in Settings.":
     "{host}のボットは、あなたのアカウントの権限でコマンドを実行し、ファイルを読み書きし、アプリを起動できます。アクセスは設定で取り消せます。",
-  "Bots on this local instance can run commands, read and change files, and launch apps with your account’s permissions. You can revoke access from the app menu.":
-    "このローカルインスタンスのボットは、あなたのアカウントの権限でコマンドを実行し、ファイルを読み書きし、アプリを起動できます。アクセスはアプリのメニューから取り消せます。",
+  "Bots on this local instance can run commands, read and change files, and launch apps with your account’s permissions. You can turn it off in Settings.":
+    "このローカルインスタンスのボットは、あなたのアカウントの権限でコマンドを実行し、ファイルを読み書きし、アプリを起動できます。設定でオフにできます。",
   "Local computer access requires an app-managed local instance.":
     "ローカルコンピュータへのアクセスには、アプリが管理するローカルインスタンスが必要です。",
   "Local server is unavailable": "ローカルサーバを利用できません",

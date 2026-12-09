@@ -6,6 +6,172 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.23.0] - 2026-12-09
+
+### Security
+
+- Memory tools hide protected values, such as passwords and tokens the run knows, in the stored memory text they return: in `remember` errors and `recall_memory` and `reflect_memory` results. Memory text is hidden in full before it is cut to length, so a cut can no longer leave part of a secret visible.
+
+### Added
+
+- **Desktop:** Phones can pair with a desktop app's **This computer** server on an always-on host. Turn on **Phone access** in **Settings → Computers** and scan the pairing QR code from the mobile app. It stays off by default, and turning it off removes paired phones. See [desktop app](docs/desktop-app.md).
+- **Desktop:** Eligible personal Gemini plans can run bots through Google's official Antigravity CLI from **Settings → Models → Add provider → Gemini (Antigravity CLI)**. See [model subscriptions](docs/model-subscriptions.md).
+- Three new Labs features in Settings → Labs: **Collections** keeps trackers, contacts and other records that you and your bots fill in. **Calendar** shows dated records, routines and meetings in one view. **Mail** is an inbox for your bots' email, where you read, reply, label, archive and approve their conversations.
+- A **Changelog** link opens the release notes: in the account menu on web and desktop, in desktop update settings, and in mobile Settings.
+- Grok Bot import restores group chats and their members, and can bring along workspace text files you pick. On iOS and Android you can import a Grok Bot `.zip` export from your phone. See [import an agent](docs/import-an-agent.md).
+
+### Changed
+
+- **Self-host:** The Caddy container's default memory limit is now 512 MB, and `CADDY_MEMORY_LIMIT` sets it.
+
+### Fixed
+
+- **Mobile:** The app opens again instead of showing only "Could not load" at launch.
+
+## [0.22.0] - 2026-12-08
+
+### Security
+
+- Signing out of the mobile or desktop app no longer signs a different account out of the same browser.
+- MCP tool results are limited to the standard MCP result fields, so a remote MCP server can no longer pass off its output as one of Rakazo's own trusted tool results.
+- Helper scripts that Rakazo runs inside Linux computers start Python in isolated mode (`-I`), so files placed in the computer's workspace cannot take them over. Existing Docker computers get this for the helpers bundled in the computer image once that image is updated.
+- Approval cards for site-sending calls (`paid_request`) show the request headers too, and batch arguments that cannot be parsed are shown as written, with secrets redacted.
+- Text sanitization keeps removing direction-changing characters from name and title fields when another key in the same object needs repair.
+- Bots can no longer edit the memory archive through `remember`.
+
+### Added
+
+- A bot in a shared Space can keep a private chat for each member (**Conversations → Private per member**). Each member gets their own chat, memory and computer with the bot, and can reach it from their own chat apps. An account export includes the member's private chats and memory, and importing it restores them for bots the member created. The bot can suggest team know-how from a private chat, which the bot's creator or a Space owner approves before it reaches every member's chat.
+- Space owners can lock one model for every bot, stop members from creating bots, and limit which apps, MCP servers and capabilities the Space may use.
+- Bots can look up ended memory entries in the memory archive (`read_memory_archive`) when you ask about past arrangements. The archive stays out of the bot's everyday memory.
+- A personal remote MCP server can have several accounts (such as Personal and Work) from its menu (**Add account**).
+- Settings → Usage on web and desktop, and Account on mobile, show the remaining allowance and reset times of connected ChatGPT and Claude subscriptions, with a refresh button per connection.
+- Text a bot over iMessage, RCS, SMS or WhatsApp through Linq, with one-tap links on phones and a QR code on web and desktop for linking. Off until a deployment configures it. See [Linq messaging](docs/linq-messaging.md).
+- Bots' shell commands can go through a credential proxy that adds API keys to HTTPS calls, so keys stay outside Rakazo. OneCLI is the first provider, off unless `CREDENTIAL_PROXY_PROVIDER=onecli` is set. See [credential proxy](docs/self-host-credential-proxy.md).
+- Bot computers can keep their home folder on a remote disk shared across sandbox providers, with Archil as the first provider (`REMOTE_DISK_PROVIDER=archil`). See [storage](docs/self-host-storage.md).
+
+### Changed
+
+- Long runs and helper runs keep only the newest tool results whole and shorten older ones, and a helper works within a fixed context size and number of tool calls, returning what it has found when it runs out. This keeps long runs from re-sending ever-growing context to the model.
+- The next turn after a long tool run keeps the newest tool results instead of the oldest, and tells the model when an earlier result was left out.
+- When a bot attaches a text file, it sees the file's text (up to the first 1,000 characters, with secrets redacted). Attaching any file now counts as reading outside content, so a later action in the same run may ask for approval.
+- Clearer errors when a bot runs a shell command in a folder that does not exist, or attaches a file outside its home.
+- Cloud computers stop sooner after routine runs, background commands and paused Spaces, and stopped computers are no longer woken just to list their folders.
+- Tool-discovery calls, such as searching for available tools, no longer ask for approval.
+- Asking a bot to create several bots at once creates all of them.
+- **Connect** next to Slack in Messaging settings lists your bots from every Space you belong to, each labeled with its Space.
+- Slack channels in Messaging settings show their channel name (such as `#general`) instead of "External conversation".
+
+### Fixed
+
+- Antigravity bots can use Rakazo's tools again with the current Antigravity CLI.
+- Gmail tools act on the right mailbox when two Gmail accounts are connected.
+- On Android, ChatGPT and Claude subscription sign-in opens in a browser tab inside Rakazo, so the ChatGPT app no longer takes over the page.
+- Connecting a Gemini key that Google cannot authenticate explains how to get the full key from Google AI Studio.
+- MCP servers on `http://` loopback addresses receive their OAuth credentials when `MCP_ALLOW_PRIVATE_ENDPOINT=true`.
+- MCP connections no longer drop themselves while refreshing their own OAuth token.
+- A run paused on an approval, secret or question card no longer posts a duplicate card.
+- After you answer a choice card, the bot acts on your choice instead of an older message in the chat.
+- Bots no longer post a literal `NO_RESPONSE` message in chat.
+- Reselecting a bot's current model keeps its chosen connection and thinking level.
+- Bots find editors in long conversations on Windows even when the window search times out.
+- Commands sent while a Boat computer is still starting or restoring wait and retry instead of failing.
+- Desktop setup on a computer that stopped mid-install finishes the interrupted package setup first.
+- Turning a Labs feature on or off no longer resets Labs settings saved from another device, such as an older mobile build.
+
+### Self-host upgrade notes
+
+- The images Compose file (`infra/compose/docker-compose.images.yml`) now reads `RAKAZO_API_MEMORY_LIMIT`, `RAKAZO_WORKER_MEMORY_LIMIT` and `POSTGRES_MEMORY_LIMIT` from `.env`, so an override file is no longer needed to raise them. Application updates don't replace Compose files, so download the new file to use these settings. See [upgrading](docs/self-host-upgrading.md).
+- Private per-member chats rely on database row-level security. If the API and worker connect as the database owner or as a role that bypasses row-level security, they rely on the application's checks alone, and `pnpm db:migrate`, the API and the worker warn about it. To enforce it, set `DATABASE_MIGRATION_URL` to the owner and `DATABASE_URL` to a separate app login. See [database roles](docs/self-host-configuration.md#database-roles).
+
+## [0.21.0] - 2026-12-08
+
+### Security
+
+- Updated `DOMPurify` (3.5.0) and `Engine.IO` (6.6.13) to patched releases (`GHSA-hrxw-jjj6-2g2j`, `GHSA-c8pq-854x-25q2`).
+- Cross-site cookie-authenticated browser requests to `GET /api/audit-events/export` are refused with HTTP 403, and cookie-authenticated requests must include the `x-rakazo-space-id` header. See [audit log](docs/self-host-audit-log.md).
+- Direct MCP calls through Executor save and check approval rules per individual action instead of sharing one rule across all actions, and editing an organization connection invalidates saved allows for the old configuration.
+- Personal voice connections check AI data-sharing consent on the server before synthesizing speech or transcribing audio (including in meetings), and paused computer runs recheck model data-sharing declines before resuming.
+- A bot using a named personal model connection stops and asks you to reconnect if that key is removed, instead of falling back to a deployment or backup key.
+- Installing a page app or updating its approvals saves only the abilities declared by the page's current version.
+- The mobile app opens only `http` and `https` links from chat messages, pages, integrations and settings, blocking `javascript:`, `file:`, `intent:` and custom app schemes.
+- Restoring a bot home archive on Windows rejects unsafe path segments such as `.. `, including when separated by backslashes.
+- Account ZIP64 import rejects offsets and sizes beyond JavaScript's safe integer range as unreadable exports.
+- Agent import flags setup notes and instructions that contain pasted API-key headers so they start unchecked in import review.
+- The systemd backup unit (`infra/systemd/rakazo-backup.service`) enables `NoNewPrivileges`, `PrivateDevices`, `ProtectKernelTunables`, `ProtectKernelModules`, `ProtectControlGroups`, `ProtectHome=read-only` and `RestrictAddressFamilies`, matching sibling units.
+
+### Added
+
+- Bots can phone US and Canadian businesses on your behalf, navigating menus, waiting on hold and speaking through your voice connection, with per-call approval, a live transcript card where you can message the caller, and configurable limits (`TELEPHONY_PROVIDER`, `TELEPHONY_MAX_NUMBERS`, `TELEPHONY_DAILY_CALLS`, `TELEPHONY_MAX_CALL_MINUTES`). See [phone calls](docs/self-host-phone-calls.md).
+- Stay signed in to multiple accounts at once (up to 10 on web and desktop) and switch between accounts and saved servers from the account menu on web and desktop or the inbox title menu and Settings on mobile.
+- Arabic (`ar`), Indonesian (`id`), Italian (`it`) and Ukrainian (`uk`) interface languages across web, desktop, mobile, Pages and account emails.
+- Pin up to 20 messages per chat from the message menu and jump back to them from the chat header on web, desktop and mobile.
+- Export bot and group chats as Markdown files (including questions, cards, products, pages, charts, routine changes and calls) from the sidebar context menu on web and desktop or the bot profile and group settings on mobile.
+- Export selected bots or whole groups from Space settings (**Bots → Export** on web and desktop) as a `.zip` archive, and restore them through **Import an agent → Rakazo**.
+- Pick which bot answers in a Slack workspace when connecting or in workspace settings (**Change bot**), and assign a different bot per channel across web, desktop and mobile.
+- Archive and restore tickets (both people and bots), and filter the board by **All on board**, **Open tickets** or **Archived** across web, desktop and mobile.
+- Routine triggers can filter email, webhook, Git, chat and watched MCP deliveries by keywords or field conditions, and routines have a **Remember reported and skipped items** setting to track items over the past 30 days.
+- Ask a bot in chat to discover connected app events and create or edit MCP event watches directly.
+- Custom MCP server managers can set each tool to **Default**, **Allow**, **Ask** or **Block** under **Tool permissions**.
+- When connecting an MCP server or plugin whose authorization server does not support dynamic client registration, Rakazo prompts inline for a pre-registered OAuth client with the copyable Redirect URI upfront across web, desktop and mobile; admins can set shared defaults under **Admin → Server defaults → MCP OAuth clients** (or `MCP_OAUTH_DEFAULT_CLIENTS`). See [integrations](docs/self-host-integrations.md).
+- Install plugins that ship `.claude-plugin/plugin.json` or `.codex-plugin/plugin.json` manifests, and submit a hosted MCP server's `https://` URL directly in the plugin submission form. See [build a plugin](docs/build-a-plugin.md).
+- Bots generating a login password with `generate_secret` can save it directly into a paired self-hosted password manager when the provider advertises `"saves": true`, without storing a copy in Rakazo's vault. See [external credentials](docs/external-credentials.md).
+- Bots can attach a fresh screenshot of their computer's display to a chat (including during routines), and bots on Incus computers can use the page browser tools (`browser_navigate`, `browser_snapshot`, `browser_act`).
+- Skip an image in future model turns from message actions while keeping it visible in chat, copy a message's ID from its menu, and use **Try again** when a model returns an empty or malformed reply before starting work, across web, desktop and mobile.
+- Choose which Space to create a bot in from the **New bot** form when you belong to more than one Space, across web, desktop and mobile.
+- Messaging settings includes an **Open Telegram** deep-link button so linking Telegram takes one tap instead of copying a code.
+- On macOS, the desktop menu bar lists up to five recently active bots (with avatars and unread dots) and a **Settings…** (`⌘,`) item.
+- On web and desktop, click an attached image thumbnail in the composer to preview it full size, fold the **Open work** section on a bot's page, and press `Escape` to close artifact previews and read-only bot side panels.
+- Single-user self-hosters running from a source checkout can run bots through Moonshot AI's Kimi Code CLI (`PI_DEFAULT_PROVIDER=kimi-code-cli`, `PI_DEFAULT_CREDENTIALS=host`). See [Kimi Code CLI](docs/self-host-models.md#kimi-code-cli).
+- Self-hosters using object storage can set `HOME_STORAGE=local` to keep bot homes on local disk (`DATA_DIR/homes`), with `home-storage localize` and `home-storage migrate` to switch modes. See [keeping homes on local disk](docs/self-host-storage.md#keeping-homes-on-local-disk).
+- Self-hosters can configure `MAX_API_KEYS_PER_ACCOUNT` (default `50`) and `API_KEY_REQUESTS_PER_MINUTE` (default `60`), and queue missed day-one model credits with `admin.js billing model-credit-requeue <started-after> [--dry-run]`. See [configuration](docs/self-host-configuration.md#feature-switches) and [Bot API](docs/bot-api.md).
+- Page `ColumnSeries` charts accept `comparison?: boolean` to draw comparison series in quiet grey with a dashed legend key.
+
+### Changed
+
+- Added the **Short texts** lab (**Reply in short texts** in bot settings) so bots reply in brief text-message bubbles, send a quick note before slow answers, and place long deliverables on a saved page with a short summary in chat.
+- Any bot can fill logins from a paired self-hosted password manager under the same approval rules as vault logins, instead of requiring a dedicated login bot. See [external credentials](docs/external-credentials.md).
+- When you message a bot while it is handling another bot's message, your message runs next instead of waiting behind newer bot-to-bot messages and routines; finished delegated work returns its answer to the requesting bot without cluttering the recipient's chat.
+- Bots check a connected app's website in their browser when its tools come back without what you asked, read omitted parts of shortened connector results in pages during the same attempt, search conversation history when saved memory notes conflict, provide a draft with placeholders when asked to write something personal without background details, create dedicated bots per area when setting up a team, and read `rakazo.com/changelog.md` when asked what changed in Rakazo.
+- Google and Microsoft calendar errors (and connected tool errors such as Gmail) report the underlying cause and matching recovery step instead of a generic denial.
+- Changing **Detect call language automatically** (or a bot's voice on mobile) during an active call takes effect on the next turn without hanging up.
+- On Android, required app updates try an over-the-air update first, then direct Google Play installs to Google Play and sideloads to the GitHub APK.
+- Answered question cards keep only the chosen option filled in, and closed or expired cards dim their options and announce their state to screen readers.
+- Reordered Settings pages on web and mobile; linked chat accounts in Messaging settings show display names instead of raw IDs and note which app already holds a bot; computer repair buttons are renamed to **Restart computer**, **Reconnect** and **Restore last save**; **Your apps** shows bundled Google Workspace icons.
+- Plugin approval accepts plugins that also include editor-only folders (`rules/`, `hooks/`, `automations/`) or loosely shaped MCP configs, installing supported skills and hosted MCP servers.
+- Web and desktop attachments stream raw bytes over HTTP instead of base64-encoded JSON, sidebar refreshes load bot photos from cacheable URLs, and web and mobile reload capability lists only when capabilities or the organization change.
+- Shared Team computers with a mounted home skip checkpointing if saved within the last 30 minutes or while another run is saving, and protected browser provisioning uses a bundled `seccomp_profile.json` instead of downloading it at setup time.
+- Polished chat and workspace UI: resting web/desktop bot avatars turn toward the pointer, the mobile chat header avatar animates while working, reaction chips and multiline composer growth animate smoothly, the ticket dialog is wider on desktop, long tables in bot pages scroll with the page on touch screens, Avatar Studio shows a bot's own shape in its 3×3 grid, and Android's Space section `⋯` opens a menu before **Delete section**.
+- Updated UI translations across 16 non-English languages.
+
+### Removed
+
+- Removed the **Login bot** toggle from bot settings on web and mobile, since any bot can now fill logins from a paired password manager.
+
+### Fixed
+
+- When no computer provider is configured (`SANDBOX_PROVIDER=none` or missing credentials), bots no longer see computer tools or fail runs trying to start a computer. See [sandbox providers](docs/self-host-sandbox-providers.md).
+- Production Compose disables swap on the `postgres`, `api` and `worker` containers so memory pressure no longer causes multi-minute request stalls and database pool timeouts. See [API and worker memory](docs/self-host-configuration.md#api-and-worker-memory) and [Postgres memory](docs/self-host-configuration.md#postgres-memory).
+- Self-hosted deployments with `SANDBOX_COMPUTER_EGRESS=restricted` keep the web UI reachable from LAN clients while a bot's computer screen is open, and the Docker server image includes `ca-certificates` for host agent CLIs.
+- Long threads no longer fail on every reply with "The model hit its output limit before writing a response" after a large stored turn, and retrying a model request clears partial usage from failed attempts and records final SSE usage frames without a trailing blank line.
+- Background helpers that open an MCP App widget or create product cards, charts or pages now display them in the parent chat and load them in group chats, and redrawing a chart in a reply updates the existing chart card in place.
+- Computer recovery and reliability: shared Team computers recover if a worker died while booting or suspending; mid-turn computer boot failures retry from the step that needed the computer; temporary Docker supervisor outages wait on the retry schedule; streaming commands cap retained stdout/stderr at 1 MiB with backpressure; Kubernetes workspace imports apply backpressure and report early WebSocket disconnects; cancelling one run no longer aborts concurrent Boxd, Wuying or Honcho setup calls; and bots on graphical Team computers can restart services on remote hosts over `ssh`.
+- Model and MCP settings: OpenRouter `@preset/*` and custom `PI_DEFAULT_MODEL` models get the standard 262,144-token context window and survive catalog refreshes; fallback models show their own **Thinking** menu; thinking changes validate against the chosen connection; saving a model API key refreshes open pickers across sessions; cancelling a code-based model sign-in finishes cleanly; MCP server lists handle legacy `streamable-http`/`http` transport spellings; and editing an MCP server preserves or clears its stored OAuth client ID.
+- Connector tool calls coerce unambiguous scalar arguments to the declared schema type; photos, files and voice memos over Photon iMessage streams download and reach the bot; bots can reply to Lark DMs with a `thread_id` and retry after a failed Lark adapter load; ordinary words containing `sk-` (such as `ask-first`) are no longer redacted as API keys; and bots can read and delete skills across Unicode normalization forms.
+- Routines and run state: scheduled routines cap replayed history after the compaction cursor and stay quiet when a conditional reporting instruction is not met; bots remember pictures they inspected late in a tool-heavy reply; and deleting a bot or superseding a message no longer overwrites runs already completed or claimed.
+- Web and desktop UI: plain `<a href>` links in bot pages open through the external link prompt or scroll to `#section` anchors; bot pages using `usePageState` overwrite unreadable legacy state; chart series 4 and 5 use distinct colors and donut center labels stay inside the ring; an open computer preview switches from "Asleep" to live when a run starts it; RTL/LTR direction is detected per Markdown block; table sorting and Page review dates use the active app locale; IME Enter confirmation no longer triggers the find bar or blurs voice inputs; narrow chat panes wrap composer controls onto two rows; empty MCP app cards fold away; the desktop auto-updater resets if quitting for an install is cancelled; and `rakazo` CLI handles SSE streams without a trailing blank line.
+- Mobile fixes: fixed an Android crash on inline MCP app cards, Android keyboard gap after ending a call, Android phantom pre-restart app usage counts, picking a model in bot settings, Labs opening when a server adds unrecognized flags, CRLF SSE live updates, `{placeholder}` interpolation in English fallbacks, legacy `in`/`in-ID` Indonesian locale mapping, read-aloud continuing across screen locks, dictation across recognizer restarts and unspaced scripts, bot deletion progress and timeout, answered question card widths on iOS, unfolded iOS inbox rotation layout, and retry buttons on failed artifact loads.
+- Account, billing and exports: open tabs refresh live after preference, Space override and page pin changes; owners with a canceled, past-due or incomplete Stripe subscription see **Manage billing** on the paywall; account data export tokens stay valid until the archive succeeds; chat exports over 16 MiB show a clear size error; and cancelling member removal clears any prior error.
+
+### Self-host upgrade notes
+
+- In `infra/compose/docker-compose.prod.yml`, `postgres`, `api` and `worker` no longer use swap (`memswap_limit` matches `mem_limit`) and recreate on deploy. Verify `RAKAZO_API_MEMORY_LIMIT`, `RAKAZO_WORKER_MEMORY_LIMIT` (`2g` default) and `POSTGRES_MEMORY_LIMIT` (`2560m` default) leave room above peak usage. See [API and worker memory](docs/self-host-configuration.md#api-and-worker-memory) and [Postgres memory](docs/self-host-configuration.md#postgres-memory).
+- Cookie-authenticated scripts calling `GET /api/audit-events/export` must send the `x-rakazo-space-id` header (or use a bearer token). See [audit log](docs/self-host-audit-log.md).
+- If you installed restricted computer egress on the Docker host, re-run `sudo bash infra/compose/restrict-computer-egress.sh` from the updated release to apply the LAN fix and refresh the installed systemd script.
+- If you installed `infra/systemd/rakazo-backup.service` to `/etc/systemd/system/`, update the unit file and run `sudo systemctl daemon-reload` for the new hardening directives.
+- `infra/compose/backup-prod.sh` now decodes escaped characters in double-quoted `.env` values and strips inline `#` comments before trimming whitespace.
+- Before switching bot homes between object storage and local disk (`HOME_STORAGE=local`), stop the bot computers and wait for their final saves. Then stop the API and worker replicas before running `home-storage localize` or `home-storage migrate`. See [keeping homes on local disk](docs/self-host-storage.md#keeping-homes-on-local-disk).
+
 ## [0.20.0] - 2026-12-03
 
 ### Security

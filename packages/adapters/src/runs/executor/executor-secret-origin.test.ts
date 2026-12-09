@@ -1,10 +1,10 @@
 import type { ComputerRef } from "@rakazo/adapter-kit";
 import * as Logging from "@rakazo/logging";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type * as ComputerLifecycleModule from "../../computers/computer-lifecycle.js";
 import { prepareRequestSecretArguments } from "../../runtime/pi/tools/pi-runtime-tools.js";
 import { EncryptedSecretStore } from "../../secrets/secrets.js";
 import { createRunExecutor } from "./executor.js";
+import { executorDeps, fakePrisma, fakeRuntime } from "./executor.test-support.js";
 
 const COMPUTER: ComputerRef = {
   id: "sandbox-1",
@@ -13,13 +13,11 @@ const COMPUTER: ComputerRef = {
   providerRef: "sandbox-1",
 };
 
-vi.mock("../../computers/computer-lifecycle.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof ComputerLifecycleModule>()),
-  acquireComputerExecutionLease: async () => null,
-  waitForRunComputerLease: async () => null,
-  acquireDedicatedScreenLeaseFence: async () => null,
-  provisionComputer: async () => COMPUTER,
-}));
+vi.mock("../../computers/computer-lifecycle.js", async (importOriginal) =>
+  (await import("./executor.test-support.js")).fakeComputerLifecycle(importOriginal, {
+    provisionComputer: async () => COMPUTER,
+  }),
+);
 
 type ExecuteTool = (
   name: string,
@@ -35,41 +33,6 @@ const CANARIES = [
   "canary-hash-9Lw",
 ];
 const PAGE_URL = `https://${CANARIES[0]}:${CANARIES[1]}@www.example.test/${CANARIES[2]}/sign-in?next=${CANARIES[3]}#${CANARIES[4]}`;
-
-/** Every database call, by model and method, so a test can check what was written anywhere. */
-function recordingPrisma(models: Record<string, Record<string, unknown>>, calls: unknown[]) {
-  const fallback: Record<string, (...args: unknown[]) => unknown> = {
-    findMany: async () => [],
-    findFirst: async () => null,
-    findUnique: async () => null,
-    count: async () => 0,
-    updateMany: async () => ({ count: 0 }),
-  };
-  const prisma: Record<string, unknown> = new Proxy(
-    {},
-    {
-      get: (_target, model: string) => {
-        if (model === "$transaction") {
-          return async (fn: (tx: unknown) => unknown) => fn(prisma);
-        }
-        if (model === "$queryRaw") return async () => [];
-        const methods = models[model] ?? {};
-        return new Proxy(methods, {
-          get: (target, method: string) => {
-            const impl = (target[method] ?? fallback[method]) as
-              | ((...args: unknown[]) => unknown)
-              | undefined;
-            return async (...args: unknown[]) => {
-              calls.push([model, method, args]);
-              return impl ? impl(...args) : null;
-            };
-          },
-        });
-      },
-    },
-  );
-  return prisma;
-}
 
 async function requestSecretWith(origin: string, extra: Record<string, unknown> = {}) {
   const run = {
@@ -98,7 +61,7 @@ async function requestSecretWith(origin: string, extra: Record<string, unknown> 
     toolResults.push(await request.executeTool?.("request_secret", args, "exec-1"));
     yield { type: "done" as const, text: "" };
   });
-  const prisma = recordingPrisma(
+  const prisma = fakePrisma(
     {
       spaceMember: { findUnique: async () => ({ id: "member-1" }) },
       run: {
@@ -155,7 +118,7 @@ async function requestSecretWith(origin: string, extra: Record<string, unknown> 
         updateMany: async () => ({ count: 1 }),
       },
     },
-    calls,
+    { calls },
   );
   const events = {
     append: vi.fn(async () => undefined),
@@ -174,27 +137,24 @@ async function requestSecretWith(origin: string, extra: Record<string, unknown> 
     },
   ) as ReturnType<typeof Logging.getLogger>;
   vi.spyOn(Logging, "getLogger").mockReturnValue(logger);
-  const executor = createRunExecutor({
-    prisma,
-    deploymentModelKey: "fake-deployment-key",
-    runtime: { describe: () => ({ capabilities: { scripted: false } }), run: runtimeRun },
-    sandbox: {
-      describe: () => ({ id: "e2b", capabilities: { graphical: true } }),
-      releaseScreen: vi.fn(async () => undefined),
-      async *exportWorkspace() {
-        yield* [];
+  const executor = createRunExecutor(
+    executorDeps({
+      prisma,
+      deploymentModelKey: "fake-deployment-key",
+      runtime: fakeRuntime(runtimeRun),
+      sandbox: {
+        describe: () => ({ id: "e2b", capabilities: { graphical: true } }),
+        releaseScreen: vi.fn(async () => undefined),
+        async *exportWorkspace() {
+          yield* [];
+        },
       },
-    },
-    secretStore: new EncryptedSecretStore("test-only-encryption-key"),
-    home: { commit: vi.fn(async () => "fixture-revision") },
-    memory: { read: async () => ({ documents: [] }) },
-    memoryProviders: { resolve: async () => null },
-    artifacts: { get: vi.fn() },
-    events,
-    jobs: { enqueue: vi.fn(async () => undefined) },
-    notifications: { send: vi.fn(async () => undefined) },
-    secrets: [],
-  } as unknown as Parameters<typeof createRunExecutor>[0]);
+      secretStore: new EncryptedSecretStore("test-only-encryption-key"),
+      artifacts: { get: vi.fn() },
+      events,
+      notifications: { send: vi.fn(async () => undefined) },
+    }),
+  );
   await executor.continueRun(run.id, "worker-1");
   return {
     toolResults,

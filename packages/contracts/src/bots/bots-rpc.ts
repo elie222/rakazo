@@ -1,9 +1,10 @@
 import { oc } from "@orpc/contract";
 import * as z from "zod";
 import { ComputerModeSchema } from "../computers/computer.js";
-import { Id } from "../ids.js";
+import { Id, MemoryScope } from "../ids.js";
 import {
   AgentImportCreateInput,
+  AgentImportGroupsInput,
   AgentImportManyInput,
   AgentImportPlanSchema,
   AgentImportPreviewInput,
@@ -16,6 +17,7 @@ import { VaultImportInput, VaultImportResult } from "../integrations/vault-impor
 import { MemoryProviderDescriptorSchema } from "../models/provider-settings.js";
 import { botId } from "../rpc/inputs.js";
 import { settingsScopeInput } from "../settings-scope.js";
+import { GroupSchema } from "../spaces/groups.js";
 import { SpaceMemoryConfigSchema } from "../spaces/space.js";
 import { threadTarget } from "../threads/thread-send.js";
 import {
@@ -30,7 +32,13 @@ import {
   UpdateBotInput,
 } from "./bot.js";
 import { BotEmailAddressesSchema, BotEmailAddressSchema, BotEmailNameSchema } from "./bot-email.js";
-import { MemoryDocumentSchema, MemoryPromptBudgetSchema, MemoryScopeSchema } from "./bot-memory.js";
+import {
+  MemoryDocumentSchema,
+  MemoryPromptBudgetSchema,
+  MemoryScopeSchema,
+  MemorySuggestionListSchema,
+  ReviewMemorySuggestionInput,
+} from "./bot-memory.js";
 import {
   BotSecretMetadata,
   BotSecretPutInput,
@@ -76,6 +84,17 @@ export const botsRpc = {
         ]),
       ),
     ),
+    /** Restores groups from an export in input order; one refused group does not stop the others. */
+    importGroups: oc
+      .input(AgentImportGroupsInput)
+      .output(
+        z.array(
+          z.union([
+            z.object({ group: GroupSchema }),
+            z.object({ error: z.string(), data: z.record(z.string(), z.unknown()).optional() }),
+          ]),
+        ),
+      ),
     importSetupState: oc.input(AgentImportSetupStateInput).output(AgentImportSetupStateSchema),
     templates: oc.output(z.array(BotTemplateListingSchema)),
     createFromTemplate: oc.input(CreateBotFromTemplateInput).output(CreateBotFromTemplateOutput),
@@ -146,7 +165,7 @@ export const botsRpc = {
   },
   memory: {
     list: oc
-      .input(z.object({ botId: Id.optional(), scope: z.enum(["bot", "user"]).optional() }))
+      .input(z.object({ botId: Id.optional(), scope: MemoryScope.optional() }))
       .output(z.array(MemoryDocumentSchema)),
     budget: oc.input(z.object({ botId: Id })).output(MemoryPromptBudgetSchema),
     update: oc
@@ -159,6 +178,12 @@ export const botsRpc = {
       )
       .output(MemoryDocumentSchema),
     remove: oc.input(z.object({ documentId: Id })).output(z.object({ ok: z.literal(true) })),
+    /** Team learnings a private bot suggested, for its reviewers and each proposer's own. */
+    suggestions: oc.input(z.object({ botId: Id })).output(MemorySuggestionListSchema),
+    /** Approving writes the learning, or the reviewer's edit of it, into the bot's memory. */
+    reviewSuggestion: oc
+      .input(ReviewMemorySuggestionInput)
+      .output(z.object({ ok: z.literal(true) })),
     exportMarkdown: oc.input(z.object({ botId: Id.optional() })).output(z.string()),
     providerConfig: oc
       .input(settingsScopeInput.optional())

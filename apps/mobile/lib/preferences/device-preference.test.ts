@@ -4,12 +4,6 @@ import * as SecureStore from "expo-secure-store";
 import { expect, it, vi } from "vitest";
 import { createDevicePreference } from "./device-preference";
 
-vi.mock("expo-secure-store", () => ({
-  getItemAsync: vi.fn(),
-  setItemAsync: vi.fn(),
-  deleteItemAsync: vi.fn(),
-}));
-
 it("retries a locked store, shares pending reads and keeps a newer choice", async () => {
   const pending = deferred<string>();
   vi.mocked(SecureStore.getItemAsync)

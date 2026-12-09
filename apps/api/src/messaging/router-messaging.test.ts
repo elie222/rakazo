@@ -89,8 +89,8 @@ function messagingDeps(
       deleteMany: vi.fn(async ({ where }: { where: { id: string } }) => ({
         count: resolvedIdentity && where.id === "mi-1" ? 1 : 0,
       })),
-      findUnique: vi.fn(async ({ where }: { where: { botId?: string } }) =>
-        where.botId === "bot-9"
+      findUnique: vi.fn(async ({ where }: { where: { botId_userId?: { botId: string } } }) =>
+        where.botId_userId?.botId === "bot-9"
           ? {
               id: "mi-9",
               provider: "sendblue",
@@ -132,13 +132,16 @@ function messagingDeps(
         findMembership(where),
       ),
     },
-    $queryRaw: vi.fn(async () =>
-      ["bot-1", "bot-9"].map((id) => ({
-        id,
-        spaceId: id,
-        crossSpaceCommunication: true,
-        archivedAt: null,
-      })),
+    $queryRaw: vi.fn(async (query: TemplateStringsArray | object) =>
+      // A bot locked for linking is the caller's own.
+      Array.isArray(query) && query.join("").includes('"conversationMode"')
+        ? [{ userId: "user-1", conversationMode: "shared" }]
+        : ["bot-1", "bot-9"].map((id) => ({
+            id,
+            spaceId: id,
+            crossSpaceCommunication: true,
+            archivedAt: null,
+          })),
     ),
     agentConnection: {
       findMany: vi.fn(async () => overrides.connections ?? (connection ? [connection] : [])),
@@ -200,9 +203,12 @@ function messagingDeps(
         { id: "bot-1", name: "Research", spaceId: "space-1", space: { name: "Personal" } },
         { id: "bot-2", name: "Planning", spaceId: "space-2", space: { name: "Work" } },
       ]),
+      // Shared bots, each owned by the user its fixture number names (bot-9 by user-9).
       findUnique: vi.fn(async ({ where }: { where: { id: string } }) => ({
         id: where.id,
         name: where.id === "bot-9" ? "Helper" : "Assistant",
+        userId: where.id.replace(/^bot-/, "user-"),
+        conversationMode: "shared",
       })),
       findFirst: vi.fn(async ({ where }: { where: { id: string } }) =>
         where.id.startsWith("bot-") ? { id: where.id } : null,
@@ -390,7 +396,7 @@ describe("messaging.status", () => {
     });
   });
 
-  it("offers only the caller's unlinked bots in Spaces they belong to", async () => {
+  it("offers only the caller's unlinked bots and private bots in Spaces they belong to", async () => {
     const { handler, actor, prisma } = messagingDeps({ enabled: true });
     const response = await call(handler, actor, "messaging/status", { includeLinkableBots: true });
     expect((await response.json()).json.linkableBots).toEqual([
@@ -399,9 +405,9 @@ describe("messaging.status", () => {
     expect(prisma.bot.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: {
-          userId: actor.userId,
           archivedAt: null,
           space: { memberships: { some: { userId: actor.userId } } },
+          OR: [{ userId: actor.userId }, { conversationMode: "private" }],
         },
       }),
     );
@@ -1040,6 +1046,7 @@ describe("messaging.connections.respond confirmation atomicity", () => {
             })),
           ),
           agentConnection: prisma.agentConnection,
+          bot: prisma.bot,
           messagingIdentity: prisma.messagingIdentity,
           messagingOutbound: {
             createMany: txCreateMany,
