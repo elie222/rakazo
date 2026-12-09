@@ -753,6 +753,7 @@ describe("permanent send errors", () => {
     ["slack", slackError("channel_not_found"), true],
     ["slack", slackError("not_in_channel"), true],
     ["slack", slackError("invalid_auth"), true],
+    ["slack", slackError("missing_scope"), true],
     ["slack", slackError("internal_error"), false],
     ["slack", new Error("socket hang up"), false],
     ["telegram", permissionError, true],

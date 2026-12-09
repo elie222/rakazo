@@ -110,8 +110,12 @@ export const slackOutbound: MessagingOutbound = {
   split: (body) => splitMarkdown(body, { limit: SLACK_MARKDOWN_LIMIT, sent: slackPayloads }),
 };
 
-/** Slack errors a retry cannot fix: the bot cannot reach the channel or its token is dead. */
+/**
+ * Slack errors a retry cannot fix: the bot cannot reach the channel, its token is dead, or its
+ * token lacks a scope, such as `files:write` for a reply's file.
+ */
 const SLACK_PERMANENT_ERRORS = new Set([
+  "missing_scope",
   "channel_not_found",
   "not_in_channel",
   "is_archived",
