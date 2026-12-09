@@ -3095,6 +3095,17 @@ describe("createMessagingInboundHandler channel routing", () => {
     );
   });
 
+  it("ignores an edit that adds a mention, since the group already took the message", async () => {
+    const deps = createDeps();
+    const handle = createMessagingInboundHandler(deps);
+
+    await handle({ ...groupEvent, edited: true });
+
+    expect(deps.prisma.messagingChannel.upsert).not.toHaveBeenCalled();
+    expect(deps.prisma.routine.findMany).not.toHaveBeenCalled();
+    expect(deps.sendUserMessage).not.toHaveBeenCalled();
+  });
+
   it("does not post a second intro once one was posted", async () => {
     const deps = createDeps();
     Object.assign(deps.prisma.messagingChannel, {

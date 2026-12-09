@@ -219,7 +219,7 @@ export class ChatSdkMessagingSurface implements MessagingSurface {
       });
       const mounted: MountedPlatform = { platform, adapterName, chat };
       this.byProvider.set(platform.provider, mounted);
-      const deliver = async (thread: Thread, message: Message) => {
+      const send = async (thread: Thread, message: Message, edited: boolean) => {
         if (
           platform.provider === "slack" &&
           message.isMention &&
@@ -248,10 +248,11 @@ export class ChatSdkMessagingSurface implements MessagingSurface {
         await fillAttachmentSizes(platform, message);
         const inbound = this.toInbound(mounted, thread.id, thread.isDM, message);
         if (!inbound) return;
-        const event =
+        const named =
           inbound.isDirect || inbound.channelName
             ? inbound
             : { ...inbound, channelName: await lookUpChannelName(platform, thread.id) };
+        const event = edited ? { ...named, edited: true as const } : named;
         try {
           await this.sink?.(event);
         } catch (error) {
@@ -262,6 +263,7 @@ export class ChatSdkMessagingSurface implements MessagingSurface {
           throw error;
         }
       };
+      const deliver = (thread: Thread, message: Message) => send(thread, message, false);
       // Priority routing makes these disjoint: DMs, then @-mentions in
       // unsubscribed threads, then the catch-all pattern for everything else.
       // Subscribed threads skip the catch-all and only fire onSubscribedMessage
@@ -274,7 +276,7 @@ export class ChatSdkMessagingSurface implements MessagingSurface {
       // only here. It goes on as that message's mention, under the message's own id.
       chat.onMessageUpdated(async (thread, message, previous) => {
         if (thread.isDM || message.isMention !== true || previous?.isMention !== false) return;
-        await deliver(thread, message);
+        await send(thread, message, true);
       });
     }
   }

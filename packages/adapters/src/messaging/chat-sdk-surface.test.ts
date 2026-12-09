@@ -292,7 +292,11 @@ describe("ChatSdkMessagingSurface inbound", () => {
         expect(events.map((event) => event.type === "message" && event.kind)).toEqual(kinds);
         // The edited message keeps its own id, so it stays one message downstream.
         for (const event of events) {
-          expect(event).toMatchObject({ handle: message.ts, replyThreadId: message.thread_ts });
+          expect(event).toMatchObject({
+            handle: message.ts,
+            replyThreadId: message.thread_ts,
+            edited: true,
+          });
         }
       } finally {
         await surface.shutdown();
