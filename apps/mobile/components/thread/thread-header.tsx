@@ -60,7 +60,23 @@ export function useThreadHeader({
   const router = useRouter();
   const [restoring, setRestoring] = useState(false);
   const canInvite = Boolean(useReferral());
-  const profileActions = useBotProfileActions(botId ?? "", titleName || displayName || "");
+  // The actions are fresh each render. The header rebuilds only when a label changes (Export
+  // chat while exporting), not on every transcript update; a press runs the latest action.
+  const latestActions = useBotProfileActions(botId ?? "", titleName || displayName || "");
+  const profileActionsRef = useRef(latestActions);
+  profileActionsRef.current = latestActions;
+  const actionLabels = latestActions.map((action) => action.text).join("\n");
+  const profileActions = useMemo(
+    () =>
+      actionLabels.split("\n").map((_, index) => {
+        const action = profileActionsRef.current[index]!;
+        return {
+          ...action,
+          onPress: () => profileActionsRef.current[index]?.onPress(),
+        };
+      }),
+    [actionLabels],
+  );
 
   const showPins = useRef(onShowPins);
   showPins.current = onShowPins;
