@@ -20,15 +20,15 @@ worker (no ingress) → PostgreSQL, Blob Storage, E2B
 migrate, bootstrap: one-off Container Apps jobs
 ```
 
-| Part               | Azure service                                                  |
-| ------------------ | -------------------------------------------------------------- |
-| web, api, worker   | Container Apps (one app each, one replica each)                |
-| migrate, bootstrap | Container Apps jobs, started by hand                           |
-| Database           | Your PostgreSQL server, such as Azure Database for PostgreSQL  |
+| Part                | Azure service                                                 |
+| ------------------- | ------------------------------------------------------------- |
+| web, api, worker    | Container Apps (one app each, one replica each)               |
+| migrate, bootstrap  | Container Apps jobs, started by hand                          |
+| Database            | Your PostgreSQL server, such as Azure Database for PostgreSQL |
 | Files and bot homes | Blob Storage, Microsoft Entra auth                            |
-| Secrets            | Key Vault, read through a managed identity                     |
-| Bot computers      | E2B (`SANDBOX_PROVIDER=e2b`)                                   |
-| Logs and alerts    | Log Analytics and Azure Monitor                                |
+| Secrets             | Key Vault, read through a managed identity                    |
+| Bot computers       | E2B (`SANDBOX_PROVIDER=e2b`)                                  |
+| Logs and alerts     | Log Analytics and Azure Monitor                               |
 
 This layout skips the updater sidecar, the supervisor, Docker computers, the Kubernetes provider
 and host hardening: none of them applies here. Web is the only public entry point and sends API
