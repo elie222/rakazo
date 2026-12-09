@@ -247,21 +247,28 @@ describe("Pi OpenTelemetry", () => {
     expect(JSON.stringify(span.attributes)).not.toMatch(/private|fake-fixture-key/);
   });
 
-  it("redacts a run secret from captured content", async () => {
+  it("redacts a run secret from captured content, even one JSON would escape", async () => {
     const { output, provider } = setup(true);
     vi.stubEnv("OTEL_CAPTURE_CONTENT", "true");
-    const secret = "sk-live-fixture-secret-0123456789";
+    const secret = 'sk-live-fixture-"quoted"\\secret';
     await withPiTelemetry(ids, async (span) => {
-      recordPiTelemetryContent(span, "pi.ai.prompt", { text: `key ${secret}` }, [secret]);
+      recordPiTelemetryContent(
+        span,
+        "pi.ai.prompt",
+        { text: `key ${secret}`, untouched: "keep me" },
+        [secret],
+      );
     });
     await provider.forceFlush();
     const [span] = output.getFinishedSpans();
     const captured = String(span?.attributes["pi.ai.prompt"]);
     expect(captured).toContain("[redacted]");
     expect(captured).not.toContain(secret);
+    expect(captured).not.toContain(JSON.stringify(secret).slice(1, -1));
+    expect(JSON.parse(captured)).toEqual({ text: "key [redacted]", untouched: "keep me" });
   });
 
-  it("redacts a run secret from the captured prompt of a real stream", async () => {
+  it("redacts a run secret from the captured content of a real stream", async () => {
     const { output, provider } = setup(true);
     vi.stubEnv("OTEL_CAPTURE_CONTENT", "true");
     const secret = "sk-live-fixture-secret-0123456789";
@@ -287,7 +294,7 @@ describe("Pi OpenTelemetry", () => {
           fetch: async () =>
             new Response(
               `data: ${JSON.stringify({
-                choices: [{ index: 0, delta: { content: "reply" }, finish_reason: null }],
+                choices: [{ index: 0, delta: { content: `reply ${secret}` }, finish_reason: null }],
               })}\n\ndata: [DONE]\n\n`,
               { headers: { "content-type": "text/event-stream" } },
             ),
@@ -306,6 +313,9 @@ describe("Pi OpenTelemetry", () => {
     const captured = String(span.attributes["pi.ai.prompt"]);
     expect(captured).toContain("[redacted]");
     expect(captured).not.toContain(secret);
+    const response = String(span.attributes["pi.ai.response"]);
+    expect(response).toContain("[redacted]");
+    expect(response).not.toContain(secret);
   });
   it.each(["provider", "missing final answer"])("marks caught %s run failures", async (failure) => {
     const { output, provider } = setup();

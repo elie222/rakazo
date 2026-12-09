@@ -57,8 +57,9 @@ export async function shutdownPiTelemetry(): Promise<void> {
 
 /**
  * Content serialization is optional and must never interrupt model/tool execution. The run's
- * secret values are redacted first: a captured prompt or tool result must not carry a credential
- * to the telemetry backend.
+ * secret values are redacted from each string before it is serialized: matching the serialized
+ * text would miss a secret that JSON escapes (a quote, a backslash, a control character), and a
+ * match that starts inside an escape sequence could leave the attribute unparseable.
  */
 export function recordPiTelemetryContent(
   span: TelemetrySpan | undefined,
@@ -68,9 +69,14 @@ export function recordPiTelemetryContent(
 ): void {
   if (!span || process.env.OTEL_CAPTURE_CONTENT !== "true") return;
   try {
-    const text = JSON.stringify(value);
+    const text = JSON.stringify(
+      value,
+      secrets.length === 0
+        ? undefined
+        : (_key, entry) => (typeof entry === "string" ? redactSecrets(entry, secrets) : entry),
+    );
     if (text === undefined) return;
-    span.setAttributes({ [key]: secrets.length > 0 ? redactSecrets(text, secrets) : text });
+    span.setAttributes({ [key]: text });
   } catch {
     /* Non-serializable content is omitted. */
   }

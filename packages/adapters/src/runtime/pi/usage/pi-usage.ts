@@ -574,7 +574,12 @@ export function observedPiStream(
               "pi.ai.usage.cost": normalized.costUsd ?? undefined,
             });
             if (event.type === "error") span?.setStatus({ status: "error" });
-            recordPiTelemetryContent(span, "pi.ai.response", message.content);
+            recordPiTelemetryContent(
+              span,
+              "pi.ai.response",
+              message.content,
+              hooks?.contentSecrets,
+            );
             const operationKind = usageOperationKind(
               attribution.operationKind,
               preparedContext,
