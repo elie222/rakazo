@@ -77,8 +77,9 @@ describe("shell commands through the credential proxy", () => {
     expect(session).not.toHaveBeenCalled();
   });
 
-  it("runs a command without the proxy, saying why, and tries again on the next", async () => {
-    let failure: Error | undefined = new CredentialProxyRefused();
+  it("runs a command without the proxy, saying why, and tries an unreachable proxy again on the next", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    let failure: Error | undefined = new Error("offline");
     const { ctx, session } = setup({
       session: async () => {
         if (failure) throw failure;
@@ -87,11 +88,15 @@ describe("shell commands through the credential proxy", () => {
     const run = () => credentialProxyEnvironment(ctx, computer("a"), withCredential);
     expect(await run()).toEqual({
       env: withCredential,
-      notice: expect.stringContaining("Fake Proxy refused the saved fake-proxy-credential"),
+      notice: expect.stringContaining("Fake Proxy could not be reached"),
     });
-    failure = new Error("offline");
-    expect((await run()).notice).toContain("Fake Proxy could not be reached");
+    failure = new CredentialProxyRefused();
+    expect((await run()).notice).toContain("Fake Proxy refused the saved fake-proxy-credential");
+    // A refusal is the proxy's answer, so the commands of the next minute share it.
     failure = undefined;
+    expect((await run()).notice).toContain("Fake Proxy refused the saved fake-proxy-credential");
+    expect(session).toHaveBeenCalledTimes(2);
+    vi.advanceTimersByTime(60_000);
     expect(await run()).toEqual({ env: { ...withCredential, ...PROXY_ENV } });
     expect(session).toHaveBeenCalledTimes(3);
   });

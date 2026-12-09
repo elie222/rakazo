@@ -16,18 +16,22 @@ const hasDb = process.env.VERIFY_DATABASE === "1" && Boolean(process.env.DATABAS
 const CREDENTIAL = "oc_agent_fakeproductcredential";
 const FIRST = "oc_agent_fakefirstcredential";
 const RECONNECTED = "oc_agent_fakereconnectedcredential";
+const LATER = "oc_agent_fakelatercredential";
+const LATEST = "oc_agent_fakelatestcredential";
 const GATEWAY = "gateway.onecli.test:443";
 const calls: string[] = [];
 /**
  * Each approval answers the next token. A token in `ended` is refused as a session that is over,
  * and one in `paused` as a session that works again by itself.
  */
-const tokens = [CREDENTIAL, FIRST, RECONNECTED];
+const tokens = [CREDENTIAL, FIRST, RECONNECTED, LATER, LATEST];
 const ended = new Set<string>();
 const paused = new Set<string>();
+/** Runs once before the next approval answers, as a person changing the vault meanwhile would. */
+let beforeApproval: (() => Promise<unknown>) | undefined;
 
 /** The OneCLI API calls the adapter makes, answered as approved requests and their sessions. */
-const fakeOneCli = createServer((request, response) => {
+const fakeOneCli = createServer(async (request, response) => {
   const route = `${request.method} ${request.url}`;
   calls.push(route);
   const send = (status: number, body: unknown) => {
@@ -52,6 +56,9 @@ const fakeOneCli = createServer((request, response) => {
     gateway: { scheme: "https", address: GATEWAY },
   };
   if (route === "POST /v2/agent-session-requests/request_1/token") {
+    const change = beforeApproval;
+    beforeApproval = undefined;
+    await change?.();
     return send(200, { ...session, vaultId: "vault_1", token: tokens.shift() });
   }
   if (route === "GET /v2/agent-sessions/me") {
@@ -215,6 +222,49 @@ describe.skipIf(!hasDb)("connecting a bot to a credential proxy", () => {
       );
       const kept = await db.vaultCredential.findFirstOrThrow({ where: { id: saved.id } });
       expect(await store.load(kept.ciphertext, kept.id)).toBe(RECONNECTED);
+
+      // An item removed while the person approves stays removed: the new connection is not saved
+      // in its place without the bots it was limited to.
+      const removing = await seedOwner("changed");
+      script = [
+        connect,
+        { text: "Open https://app.onecli.test/start-session and enter ABCD-EFGH." },
+        connect,
+      ];
+      await finishRun(removing.me, removing.bot.id, removing.thread.id);
+      const before = await db.vaultCredential.findFirstOrThrow({
+        where: { userId: removing.me.userId, name: "onecli-agent-credential" },
+      });
+      expect(await store.load(before.ciphertext, before.id)).toBe(LATER);
+      ended.add(LATER);
+      beforeApproval = () => db.vaultCredential.delete({ where: { id: before.id } });
+      const changedRun = await finishRun(removing.me, removing.bot.id, removing.thread.id);
+      const changedEffects = await db.externalEffect.findMany({ where: { runId: changedRun } });
+      expect(JSON.stringify(changedEffects)).toContain("while the user approved");
+      expect(
+        await db.vaultCredential.findFirst({
+          where: { userId: removing.me.userId, name: "onecli-agent-credential" },
+        }),
+      ).toBeNull();
+
+      // Another kind of item under the credential's name is never taken for it: nothing is asked.
+      const taken = await seedOwner("taken");
+      await rpc(taken.cookie, "vault/put", {
+        destination: {
+          name: "onecli-agent-credential",
+          origin: "https://api.example.test",
+          auth: { type: "bearer" },
+        },
+        value: "fake-other-key",
+      });
+      const asked = calls.filter((call) => call === "POST /v2/agent-session-requests").length;
+      script = [connect, { text: "Another item has that name." }];
+      const takenRun = await finishRun(taken.me, taken.bot.id, taken.thread.id);
+      const takenEffects = await db.externalEffect.findMany({ where: { runId: takenRun } });
+      expect(JSON.stringify(takenEffects)).toContain("Another kind of item is saved as");
+      expect(calls.filter((call) => call === "POST /v2/agent-session-requests")).toHaveLength(
+        asked,
+      );
     } finally {
       runtime.mockRestore();
       execute.mockRestore();
@@ -272,7 +322,7 @@ describe.skipIf(!hasDb)("connecting a bot to a credential proxy", () => {
       notifyOnFinish: false,
     });
     const thread = await db.thread.findUniqueOrThrow({ where: { botId: bot.id } });
-    return { me: { userId: me.userId, spaceId: me.spaceId }, bot, thread };
+    return { me: { userId: me.userId, spaceId: me.spaceId }, bot, thread, cookie };
   }
 
   async function rpc<T>(cookie: string, procedure: string, body: unknown = {}): Promise<T> {

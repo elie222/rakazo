@@ -46,6 +46,14 @@ export function credentialProxyPaused(proxy: string, credentialName: string): st
   return `${credentialName} is saved, and ${proxy} paused it. ${pausedNote(proxy)}`;
 }
 
+export function credentialProxyNameTaken(credentialName: string): string {
+  return `Another kind of item is saved as ${credentialName}, so a connection could not be saved. The user can rename or remove it in the Vault first.`;
+}
+
+export function credentialProxyChangedMeanwhile(proxy: string, credentialName: string): string {
+  return `${credentialName} was saved, changed or removed in the vault while the user approved, so this new connection was not saved. Tell the user to end it in ${proxy}, then call ${CONNECT_CREDENTIAL_PROXY} again if this bot still can't connect.`;
+}
+
 export function credentialProxySignUpEnded(proxy: string, reason: "denied" | "expired"): string {
   return reason === "denied"
     ? `The user did not approve the connection in ${proxy}.`

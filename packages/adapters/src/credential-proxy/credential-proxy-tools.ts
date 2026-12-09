@@ -4,7 +4,6 @@ import {
   CredentialProxyRefused,
   CredentialProxySignUpEnded,
 } from "@rakazo/adapter-kit";
-import { commandVariableName } from "@rakazo/contracts";
 import type { RunContext } from "../runs/assembly/run-context.js";
 import { addRunSecrets, isRunTainted } from "../runs/assembly/run-context.js";
 import { runPromotesMidTurnNarration } from "../runs/assembly/run-replies.prompt.js";
@@ -14,17 +13,19 @@ import {
   findBotSecret,
   HIDDEN_ITEM,
   isSecretAlreadySaved,
-  shellCommandEnvironment,
   storeBotSecret,
   VaultItemRefusedError,
 } from "../secrets/bot-secrets.js";
 import { commandRedactionForms } from "../secrets/vault/vault-redaction.js";
+import { isUnreadableVaultValue, openVaultValue } from "../secrets/vault/vault-values.js";
 import {
   CREDENTIAL_PROXY_CODE_NOT_SHOWN,
   CREDENTIAL_PROXY_UNAVAILABLE,
   CREDENTIAL_PROXY_WAIT_STOPPED,
   credentialProxyAlreadySaved,
+  credentialProxyChangedMeanwhile,
   credentialProxyConnected,
+  credentialProxyNameTaken,
   credentialProxyPaused,
   credentialProxySignUpEnded,
   credentialProxySignUpStarted,
@@ -53,29 +54,32 @@ export async function credentialProxySignUpHeld(ctx: RunContext, toolName: strin
 }
 
 /**
- * What the proxy makes of the credential saved for this bot. Not reaching the proxy, or not
- * reading the vault, throws, so a credential that may still work is never replaced.
+ * What the proxy makes of the credential saved in this item. One it refuses, or one that can never
+ * be read again, is to be replaced, but only while the item stays as read here. Not reaching the
+ * proxy, or the vault's key for now, throws, so a credential that may still work is never replaced.
  */
 async function savedCredentialState(
   ctx: RunContext,
   proxy: CredentialProxyProvider,
-): Promise<"works" | "paused" | "refused"> {
-  const { env } = await shellCommandEnvironment({
-    prisma: ctx.deps.prisma,
-    secretStore: ctx.deps.secretStore,
-    scope: ctx.run,
-    registerRedactions: (values) => addRunSecrets(ctx, values),
-    keyOutage: "throw",
-  });
-  const credential = env[commandVariableName(proxy.credentialName)];
-  // Not exported, such as when another item takes its variable: nothing uses it as it is.
-  if (!credential) return "refused";
+  id: string,
+): Promise<"works" | "paused" | { replaces: { id: string; ciphertext: string } } | undefined> {
+  const row = await ctx.deps.prisma.vaultCredential.findUnique({ where: { id } });
+  if (!row) return undefined;
+  const replace = { replaces: { id: row.id, ciphertext: row.ciphertext } };
+  let credential: string;
+  try {
+    credential = await openVaultValue(ctx.deps.prisma, ctx.deps.secretStore, row);
+  } catch (error) {
+    if (isUnreadableVaultValue(error)) return replace;
+    throw error;
+  }
+  addRunSecrets(ctx, commandRedactionForms(credential));
   try {
     // Read afresh, not from the commands' shared read, so a session ended a moment ago counts.
     await proxy.session(credential, ctx.context);
     return "works";
   } catch (error) {
-    if (error instanceof CredentialProxyRefused) return "refused";
+    if (error instanceof CredentialProxyRefused) return replace;
     if (error instanceof CredentialProxyPaused) return "paused";
     throw error;
   }
@@ -102,7 +106,10 @@ export const credentialProxyTools: ToolHandlers = {
     if (!signUp) {
       const saved = await findBotSecret(deps.prisma, run, proxy.credentialName);
       if (saved && "hidden" in saved) return call.finish({ error: HIDDEN_ITEM });
-      const savedState = saved ? await savedCredentialState(ctx, proxy) : undefined;
+      if (saved && saved.destination.auth.type !== "command") {
+        return call.finish({ error: credentialProxyNameTaken(proxy.credentialName) });
+      }
+      const savedState = saved ? await savedCredentialState(ctx, proxy, saved.id) : undefined;
       if (savedState === "works") {
         return call.finish({
           error: credentialProxyAlreadySaved(proxy.displayName, proxy.credentialName),
@@ -114,7 +121,7 @@ export const credentialProxyTools: ToolHandlers = {
         });
       }
       state.signUp = await proxy.signUp({ name: ctx.bot.name }, ctx.context);
-      state.replaces = savedState === "refused";
+      state.replaces = typeof savedState === "object" ? savedState.replaces : undefined;
       return call.finish({
         verificationUrl: state.signUp.verificationUrl,
         userCode: state.signUp.userCode,
@@ -158,15 +165,17 @@ export const credentialProxyTools: ToolHandlers = {
         scope: run,
         destination: { name: proxy.credentialName, origin: "", auth: { type: "command" } },
         plaintext: credential,
-        // A refused credential is replaced where it is, keeping the bots it is limited to.
+        // A refused credential is replaced where it is, keeping the bots it is limited to, unless
+        // the item changed or went while the person approved.
         createOnly: !state.replaces,
+        unchanged: state.replaces,
       });
     } catch (error) {
-      // Saved meanwhile, or refused for a reason the person can act on (a full vault). Anything
-      // else is not for the model to read.
+      // Saved or changed meanwhile, or refused for a reason the person can act on (a full vault).
+      // Anything else is not for the model to read.
       if (isSecretAlreadySaved(error)) {
         return call.finish({
-          error: credentialProxyAlreadySaved(proxy.displayName, proxy.credentialName),
+          error: credentialProxyChangedMeanwhile(proxy.displayName, proxy.credentialName),
         });
       }
       if (error instanceof VaultItemRefusedError) return call.finish({ error: error.message });

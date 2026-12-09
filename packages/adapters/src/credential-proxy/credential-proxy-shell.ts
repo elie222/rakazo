@@ -25,7 +25,8 @@ export function credentialProxyRunState(ctx: RunContext) {
 
 /**
  * The proxy's session for a credential, read again a minute after the last read or at its end.
- * Commands meanwhile share it, and a failed read is tried again by the next command.
+ * Commands meanwhile share the read, a refusal or pause too; any other failure is tried again by
+ * the next command.
  */
 function credentialProxySession(
   ctx: RunContext,
@@ -44,8 +45,10 @@ function credentialProxySession(
     (session) => {
       if (session.expiresAt) read.until = Math.min(read.until, session.expiresAt.getTime());
     },
-    () => {
-      if (sessions.get(credential) === read) sessions.delete(credential);
+    (error: unknown) => {
+      const answered =
+        error instanceof CredentialProxyRefused || error instanceof CredentialProxyPaused;
+      if (!answered && sessions.get(credential) === read) sessions.delete(credential);
     },
   );
   return read.read;
