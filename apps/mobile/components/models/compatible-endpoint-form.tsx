@@ -184,7 +184,10 @@ export function CompatibleEndpointForm({
             autoCapitalize="none"
             autoCorrect={false}
             editable={!busy && !probing}
-            onChangeText={onSelectModel}
+            onChangeText={(next) => {
+              setTypingAt(baseUrl);
+              onSelectModel(next);
+            }}
             placeholder={t`exact-model-id`}
             placeholderTextColor={native.tertiaryLabel}
             style={styles.keyInput}

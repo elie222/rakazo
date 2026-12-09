@@ -142,6 +142,7 @@ export function CompatibleModelFields({
             onChange={(event) => {
               cancelOAuthAttempt("replaced");
               selectionRevisionRef.current += 1;
+              setTypingAt(baseUrl);
               setModelId(event.target.value);
               setError(null);
             }}
