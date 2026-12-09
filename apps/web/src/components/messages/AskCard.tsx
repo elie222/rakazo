@@ -5,6 +5,7 @@ import type { AskReceipt, LoginFieldInput, ThreadMessage } from "@rakazo/contrac
 import { AGENT_IMPORT_ASK_ACTION_ID, BOT_INSTRUCTIONS_MAX_LENGTH } from "@rakazo/contracts";
 import {
   askOptionLetter,
+  inlineCustomAskAnswer,
   isApprovalAskBlock,
   isQuestionAskBlock,
   isSecretAskBlock,
@@ -194,8 +195,8 @@ function PromptAskCard({
   const chosenOption =
     answered && displayedAnswer ? resolveAskChoice(displayedAnswer, askActions) : undefined;
   const customAnswer =
-    optionQuestion && answered && !chosenOption && !answerIsSeparate && displayedAnswer?.trim()
-      ? displayedAnswer.trim()
+    optionQuestion && answered
+      ? inlineCustomAskAnswer(displayedAnswer, askActions, answerIsSeparate)
       : undefined;
   const optionsClosed = answered || !canAnswer;
   // An answered question keeps only the chosen option (or inline custom answer); one closed without

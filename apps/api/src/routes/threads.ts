@@ -34,6 +34,7 @@ import {
   touchGroupUpdatedAt,
   withTransactionRetry,
 } from "@rakazo/db";
+import { bestEffort } from "@rakazo/logging";
 import { HANG_UP_PROMPT } from "../bots/hidden-turns.prompt.js";
 import { assertTeachingSendAllowed, teachingHoldsChat } from "../bots/taught-skills.js";
 import {
@@ -119,19 +120,23 @@ export function threadsRoutes(ctx: RouterContext) {
     startRoutines?: Parameters<typeof sendAsUser>[3],
     nativeSessionId?: string,
   ) => {
+    const trimmedText = "text" in input ? input.text?.trim().toLowerCase() : undefined;
     const waitingIntroRun =
-      deps.analytics && "botId" in input && input.botId
-        ? await deps.prisma.run.findFirst({
-            where: {
-              spaceId: actor.spaceId,
-              botId: input.botId,
-              userId: actor.userId,
-              trigger: "created",
-              status: "waiting_input",
-              bot: { spawnKey: FIRST_BOT_SPAWN_KEY },
-            },
-            select: { id: true },
-          })
+      deps.analytics && "botId" in input && input.botId && trimmedText !== "stop"
+        ? await bestEffort(
+            "check first-bot intro run before send",
+            deps.prisma.run.findFirst({
+              where: {
+                spaceId: actor.spaceId,
+                botId: input.botId,
+                userId: actor.userId,
+                trigger: "created",
+                status: "waiting_input",
+                bot: { spawnKey: FIRST_BOT_SPAWN_KEY },
+              },
+              select: { id: true },
+            }),
+          )
         : null;
     const result = await sendAsUser(
       { ...deps, codexCatalog },
@@ -151,29 +156,32 @@ export function threadsRoutes(ctx: RouterContext) {
   };
   const answerCard = async (actor: Actor, threadId: string, input: CardAnswer) => {
     const firstBotIntroMethod = deps.analytics
-      ? await (async () => {
-          const introRun = await deps.prisma.run.findFirst({
-            where: {
-              id: input.runId,
-              spaceId: actor.spaceId,
-              trigger: "created",
-              bot: { spawnKey: FIRST_BOT_SPAWN_KEY },
-            },
-            select: { id: true },
-          });
-          if (!introRun) return null;
-          if (input.dismiss) return "dismissed" as const;
-          const message = await deps.prisma.message.findFirst({
-            where: { id: input.messageId, threadId },
-            select: { id: true, blocks: true },
-          });
-          const ask = message
-            ? storedMessageBlocks(message).find((block) => block.kind === "ask")
-            : undefined;
-          return ask?.kind === "ask" && resolveAskChoice(input.answer, ask.actions)
-            ? ("option" as const)
-            : ("freeform" as const);
-        })()
+      ? await bestEffort(
+          "classify first-bot intro card answer",
+          (async () => {
+            const introRun = await deps.prisma.run.findFirst({
+              where: {
+                id: input.runId,
+                spaceId: actor.spaceId,
+                trigger: "created",
+                bot: { spawnKey: FIRST_BOT_SPAWN_KEY },
+              },
+              select: { id: true },
+            });
+            if (!introRun) return null;
+            if (input.dismiss) return "dismissed" as const;
+            const message = await deps.prisma.message.findFirst({
+              where: { id: input.messageId, threadId },
+              select: { id: true, blocks: true },
+            });
+            const ask = message
+              ? storedMessageBlocks(message).find((block) => block.kind === "ask")
+              : undefined;
+            return ask?.kind === "ask" && resolveAskChoice(input.answer, ask.actions)
+              ? ("option" as const)
+              : ("freeform" as const);
+          })(),
+        )
       : null;
     const answered = await deps.events
       .answerRunInput({

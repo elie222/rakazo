@@ -1,7 +1,7 @@
 import { MenuView } from "@expo/ui/community/menu";
 import { useLingui } from "@lingui/react/macro";
 import { BOT_INSTRUCTIONS_MAX_LENGTH } from "@rakazo/contracts";
-import { askOptionLetter, resolveAskChoice } from "@rakazo/core";
+import { askOptionLetter, inlineCustomAskAnswer, resolveAskChoice } from "@rakazo/core";
 import { routineApprovalActionLabel } from "@rakazo/i18n/routine-approval";
 import { typeScale } from "@rakazo/ui-tokens";
 import { useState } from "react";
@@ -88,14 +88,9 @@ export function AskActions({
     optionQuestion && selectedAnswer !== undefined
       ? resolveAskChoice(selectedAnswer, actions)
       : undefined;
-  const customAnswer =
-    optionQuestion &&
-    selectedAnswer !== undefined &&
-    !chosenOption &&
-    !answerIsSeparate &&
-    selectedAnswer.trim()
-      ? selectedAnswer.trim()
-      : undefined;
+  const customAnswer = optionQuestion
+    ? inlineCustomAskAnswer(selectedAnswer, actions, answerIsSeparate)
+    : undefined;
   const customLetter = askOptionLetter(actions.length);
   const always = routineUpdate && actions.some((action) => action.id === "always");
   const displayActions =

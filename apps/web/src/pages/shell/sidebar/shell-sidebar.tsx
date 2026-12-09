@@ -359,6 +359,7 @@ export function ShellSidebar({
             }}
             onOpenRoutines={() => {
               setMobileOpen(false);
+              if (bots[0]) navigate(`/app/${bots[0].id}`);
               setPanel("routines");
             }}
             onCreateBot={() => {

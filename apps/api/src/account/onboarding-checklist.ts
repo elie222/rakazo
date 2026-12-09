@@ -72,13 +72,6 @@ export async function getOnboardingChecklist(
     }),
   ]);
 
-  const completedMap: Record<OnboardingChecklistStepId, boolean> = {
-    first_message: Boolean(firstMessage),
-    connect_app: Boolean(connectedApp),
-    create_routine: Boolean(routine),
-    second_bot: botCount >= 2,
-  };
-
   const organizationId = space?.organizationId ?? null;
   const billing = space?.organization?.billing ?? null;
   const creditsEnabled = Boolean(
@@ -89,37 +82,52 @@ export async function getOnboardingChecklist(
       !billing.cancelAtPeriodEnd,
   );
 
-  if (creditsEnabled && organizationId) {
-    const completedSteps = ONBOARDING_CHECKLIST_STEP_IDS.filter((stepId) => completedMap[stepId]);
-    if (completedSteps.length > 0) {
-      // One read-only check skips already-credited steps without taking ledger locks on refresh.
-      const existing = await deps.prisma.modelCreditEntry.findMany({
-        where: {
-          source: {
-            in: completedSteps.map((stepId) => onboardingRewardSource(actor.userId, stepId)),
-          },
-        },
+  // Read all prior grants for this user in one query so already-earned milestones stay complete
+  // even if the user later disconnects an app or archives a bot, and skip ledger locks on refresh.
+  const allSources = ONBOARDING_CHECKLIST_STEP_IDS.map((stepId) =>
+    onboardingRewardSource(actor.userId, stepId),
+  );
+  const existing = creditsEnabled
+    ? await deps.prisma.modelCreditEntry.findMany({
+        where: { source: { in: allSources } },
         select: { source: true },
-      });
-      const alreadyCredited = new Set(existing.map((entry) => entry.source));
-      for (const stepId of completedSteps) {
-        if (alreadyCredited.has(onboardingRewardSource(actor.userId, stepId))) continue;
-        const rewardCents = ONBOARDING_CHECKLIST_REWARD_CENTS[stepId];
-        const outcome = await bestEffort(
-          "grant onboarding checklist reward",
-          grantOnboardingReward(
-            deps.prisma,
-            { organizationId, userId: actor.userId, stepId, rewardCents },
-            now,
-          ),
-        );
-        if (outcome === "granted") {
-          deps.analytics?.capture(actor.userId, {
-            name: "onboarding_checklist_reward_granted",
-            step: stepId,
-            rewardCents,
-          });
-        }
+      })
+    : [];
+  const alreadyCredited = new Set(existing.map((entry) => entry.source));
+
+  const completedMap: Record<OnboardingChecklistStepId, boolean> = {
+    first_message:
+      Boolean(firstMessage) ||
+      alreadyCredited.has(onboardingRewardSource(actor.userId, "first_message")),
+    connect_app:
+      Boolean(connectedApp) ||
+      alreadyCredited.has(onboardingRewardSource(actor.userId, "connect_app")),
+    create_routine:
+      Boolean(routine) ||
+      alreadyCredited.has(onboardingRewardSource(actor.userId, "create_routine")),
+    second_bot:
+      botCount >= 2 || alreadyCredited.has(onboardingRewardSource(actor.userId, "second_bot")),
+  };
+
+  if (creditsEnabled && organizationId) {
+    for (const stepId of ONBOARDING_CHECKLIST_STEP_IDS) {
+      if (!completedMap[stepId]) continue;
+      if (alreadyCredited.has(onboardingRewardSource(actor.userId, stepId))) continue;
+      const rewardCents = ONBOARDING_CHECKLIST_REWARD_CENTS[stepId];
+      const outcome = await bestEffort(
+        "grant onboarding checklist reward",
+        grantOnboardingReward(
+          deps.prisma,
+          { organizationId, userId: actor.userId, stepId, rewardCents },
+          now,
+        ),
+      );
+      if (outcome === "granted") {
+        deps.analytics?.capture(actor.userId, {
+          name: "onboarding_checklist_reward_granted",
+          step: stepId,
+          rewardCents,
+        });
       }
     }
   }
