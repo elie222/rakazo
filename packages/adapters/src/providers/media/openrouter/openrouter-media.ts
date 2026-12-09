@@ -24,13 +24,12 @@ import {
 } from "../../../media/media-generation-provider.js";
 import type { ResolveHostname } from "../../../web/web-ssrf.js";
 import { readBodyCapped } from "../../../web/web-ssrf.js";
-import { openRouterMediaModels } from "./openrouter-media-models.js";
+import { openRouterMediaModels, VIDEO_SECONDS } from "./openrouter-media-models.js";
 
 const API = "https://openrouter.ai/api/v1";
 const REQUEST_TIMEOUT_MS = 30_000;
 const DOWNLOAD_TIMEOUT_MS = 120_000;
 const MAX_JSON_BYTES = 100_000;
-export const VIDEO_SECONDS = 4;
 /**
  * Per model, the most one image (auto size and quality) or one four-second video with its default
  * audio costs, from OpenRouter's published prices, in micro-dollars. Each response reports what

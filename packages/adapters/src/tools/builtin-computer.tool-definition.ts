@@ -55,8 +55,7 @@ export const computerTools: ConnectorTool[] = [
         prompt: { type: "string", minLength: 1, maxLength: 4000 },
         use_attached_images: {
           type: "boolean",
-          description:
-            "Edit the attached pictures instead of starting blank: the first is the one to change, and a marked copy after it numbers the places the user's notes mean; describe the whole change in prompt.",
+          description: "Edit the attached pictures; the first is the one to change.",
         },
       },
       required: ["prompt"],
