@@ -112,7 +112,8 @@ export class TeamChatBridge {
 
   /**
    * Records a live message and its backup job together. A redelivered message keeps its row; a
-   * message an earlier thread backfill recorded as history becomes live.
+   * message an earlier thread backfill recorded as history becomes live, and an unanswered
+   * ambient message that an edit makes mention the bot becomes that mention.
    */
   private async record(
     conversation: { id: string },
@@ -128,12 +129,33 @@ export class TeamChatBridge {
           },
         };
         const existing = await tx.externalMessage.findUnique({ where: key });
-        if (existing && existing.engagementReason !== "thread_history") return existing;
-        const recorded = existing
-          ? await tx.externalMessage.update({
-              where: { id: existing.id },
-              data: { kind: message.kind, status, engagementReason: null, judgedAt: null },
+        const live = {
+          kind: message.kind,
+          status,
+          content: message.content,
+          engagementReason: null,
+          judgedAt: null,
+        };
+        // Claimed by state, so an ambient decision that has just answered the message keeps it.
+        const reopened =
+          existing &&
+          (
+            await tx.externalMessage.updateMany({
+              where: {
+                id: existing.id,
+                OR: [
+                  { engagementReason: "thread_history" },
+                  ...(message.kind === "ambient"
+                    ? []
+                    : [{ kind: "ambient", status: { in: ["observed", "ignored"] } }]),
+                ],
+              },
+              data: live,
             })
+          ).count === 1;
+        if (existing && !reopened) return existing;
+        const recorded = existing
+          ? { ...existing, ...live }
           : await tx.externalMessage.create({
               data: {
                 externalConversationId: conversation.id,

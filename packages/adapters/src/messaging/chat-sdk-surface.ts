@@ -270,6 +270,12 @@ export class ChatSdkMessagingSurface implements MessagingSurface {
       chat.onNewMention(deliver);
       chat.onSubscribedMessage(deliver);
       chat.onNewMessage(/(?:)/, deliver);
+      // Slack sends no app_mention for an edit, so an edit that adds the bot's mention arrives
+      // only here. It goes on as that message's mention, under the message's own id.
+      chat.onMessageUpdated(async (thread, message, previous) => {
+        if (thread.isDM || message.isMention !== true || previous?.isMention !== false) return;
+        await deliver(thread, message);
+      });
     }
   }
 
