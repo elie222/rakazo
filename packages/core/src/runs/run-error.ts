@@ -718,13 +718,21 @@ export function isUnreachableModelServerError(message: string): boolean {
 /** Read request rejection signals without formatting provider metadata or user guidance. */
 export function providerRejection(details: string) {
   const { status, message, payload, record } = readProviderError(details.trim());
-  const upstream = asRecord(payload.metadata ?? record.metadata).raw;
+  const raw = asRecord(payload.metadata ?? record.metadata).raw;
+  const upstream = asRecord(raw);
+  const upstreamError = asRecord(upstream.error);
   const sizeRefusal =
     status === 413 ||
     ((status === 400 || status === 422) &&
-      [message, payload.code, payload.type, upstream].some(
-        (value) => typeof value === "string" && PROVIDER_CONTEXT_OVERFLOW.test(value),
-      ));
+      [
+        message,
+        raw,
+        ...[payload, upstream, upstreamError].flatMap(({ code, message, type }) => [
+          code,
+          message,
+          type,
+        ]),
+      ].some((value) => typeof value === "string" && PROVIDER_CONTEXT_OVERFLOW.test(value)));
   return { status, sizeRefusal };
 }
 

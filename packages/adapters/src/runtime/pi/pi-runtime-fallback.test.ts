@@ -358,6 +358,10 @@ describe("Pi runtime transient model retries", () => {
       '400: {"message":"Provider returned error","metadata":{"raw":"Upstream maximum context length exceeded"}}',
       "gateway metadata",
     ],
+    [
+      '400: {"error":{"message":"Provider returned error","metadata":{"raw":{"error":{"code":"context_length_exceeded"}}}}}',
+      "structured gateway metadata",
+    ],
   ])("tries a backup for a context refusal identified by %s (%s)", async (details) => {
     const input = request([{ provider: backupB.provider, id: backupB.id, apiKey: "fake-key" }]);
     providerState.stream.mockImplementation((target, _context, options) => {
@@ -1668,6 +1672,61 @@ describe("Pi runtime ordered model fallback", () => {
     );
     expect(events).not.toContainEqual(
       expect.objectContaining({ type: "text", text: "must not run" }),
+    );
+  });
+
+  it.each([
+    ["tries the backup that can preserve unread tool text first", false],
+    ["uses the shorter result if the backup that fits it whole fails", true],
+  ])("%s", async (_description, wholeBackupFails) => {
+    providerState.models.set(`${backupA.provider}/${backupA.id}`, {
+      ...backupA,
+      contextWindow: 3_072,
+    });
+    const input = request([
+      { provider: backupA.provider, id: backupA.id, apiKey: "fake-key" },
+      { provider: backupB.provider, id: backupB.id, apiKey: "fake-key" },
+    ]);
+    input.contextStrategy = "retrieval";
+    const evidence = "Complete synthetic tool result. ".repeat(350);
+    input.executeTool = vi.fn(async () =>
+      internalAgentToolResult({
+        kind: "agent_tool_result",
+        content: [{ type: "text", text: evidence }],
+        details: {},
+      }),
+    );
+    const call = {
+      type: "toolCall" as const,
+      id: "read",
+      name: "write_effect",
+      arguments: { value: "read" },
+    };
+    providerState.stream
+      .mockImplementationOnce(() => stream(primary, message(primary, [call], "toolUse")))
+      .mockImplementationOnce(() =>
+        stream(primary, message(primary, [], "error", "413 Request too large")),
+      )
+      .mockImplementation((target) =>
+        stream(
+          target,
+          wholeBackupFails && target.id === backupB.id
+            ? message(target, [], "error", "413 Request too large")
+            : message(target, [{ type: "text", text: "Ready" }], "stop"),
+        ),
+      );
+
+    await run(input);
+    const backups = providerState.stream.mock.calls.slice(2);
+    expect(backups.map(([target]) => target.id)).toEqual(
+      wholeBackupFails ? [backupB.id, backupA.id] : [backupB.id],
+    );
+    const [, context] = backups[0]!;
+    expect(context.messages).toContainEqual(
+      expect.objectContaining({
+        role: "toolResult",
+        content: [{ type: "text", text: evidence }],
+      }),
     );
   });
 

@@ -31,13 +31,7 @@ import type { PacerSlot } from "../../models/endpoints/token-pacer.js";
 import { pacerTokensPerMinute, sharedTokenPacer } from "../../models/endpoints/token-pacer.js";
 import { estimateModelContextTokens } from "../../models/model-context.js";
 import { modelProviderDefinition } from "../../models/model-provider-registry.js";
-import { IMAGE_RETURNING_COMPUTER_TOOLS } from "../../models/model-vision.js";
-import {
-  imagePartCount,
-  ModelImageLimitError,
-  normalizedImageLimit,
-  requiredRebuildImageCount,
-} from "../context/context-pruning.js";
+import { ModelImageLimitError } from "../context/context-pruning.js";
 import { ContextBudgetError } from "../context/context-selection.js";
 import { reportedContextWindow } from "../context/reported-context-window.js";
 import {
@@ -45,8 +39,8 @@ import {
   withoutThinkingBlocks,
   withoutThinkingFrom,
 } from "../thinking-signatures.js";
-import { OPENAI_COMPATIBLE_PROVIDER_ID } from "./models/pi-openai-compatible-provider.js";
 import { estimatePiImageTokens } from "./pi-image-context.js";
+import { nextBackup } from "./pi-runtime-backups.js";
 import { assistantText, messageHasToolCall, sanitizeProviderError } from "./pi-runtime-errors.js";
 import {
   effectiveOutputReserve,
@@ -57,10 +51,7 @@ import {
 import type { RuntimeModelTarget } from "./pi-runtime-models.js";
 import {
   acceptedReasoningEfforts,
-  cardOutputCeiling,
-  modelForCompletion,
   modelTargetKey,
-  resolveRuntimeModel,
   sameModelTarget,
   thinkingLevelFor,
   withOutputBudget,
@@ -79,7 +70,6 @@ export interface FallbackStreamState {
   getActive(): RuntimeModelTarget;
   signal: AbortSignal;
   attempted: Set<string>;
-  nextIndex: number;
   primaryFailure?: string;
   backupOutcomes: Map<string, ModelBackupOutcome>;
   /** Calls repeated, given more room or continued after a cut; bounded per run. */
@@ -250,68 +240,6 @@ function lengthRecovery(
   return lower ? { thinkingLevel: lower } : undefined;
 }
 
-/**
- * Same rule as the primary model (modelAcceptsImageInput): the catalog's input
- * modalities decide for native providers, and the connection's acceptsImages flag
- * only applies to OpenAI-compatible models, whose runtime model is built from it.
- */
-function fallbackSeesImages(candidate: RuntimeModelTarget): boolean {
-  return (
-    candidate.model.input.includes("image") &&
-    (candidate.config.provider !== OPENAI_COMPATIBLE_PROVIDER_ID ||
-      candidate.config.acceptsImages !== false)
-  );
-}
-
-function fallbackIncompatibility(
-  candidate: RuntimeModelTarget,
-  context: TranscriptContext,
-  options: ModelsSimpleStreamOptions | undefined,
-  state: FallbackStreamState,
-): string | undefined {
-  const imageLimit = normalizedImageLimit(candidate.config.maxImagesPerPrompt);
-  if (imageLimit !== undefined && requiredRebuildImageCount(context.messages) > imageLimit)
-    return "The request exceeds the backup model's image limit.";
-  const output = resolveCompletionMaxTokens(
-    candidate.model.maxTokens,
-    candidate.config.maxTokens,
-    options?.maxTokens,
-    candidate.model.reasoning,
-    candidate.model.contextWindow,
-    operatorMaxTokens(candidate.model),
-  );
-  try {
-    const prepared = state.prepareForTarget(candidate, context, output);
-    context = prepared.context;
-    if (
-      !prepared.bounded &&
-      estimateModelContextTokens(context, estimatePiImageTokens) + output >
-        candidate.model.contextWindow
-    )
-      return "Conversation exceeds the backup model's context limit.";
-  } catch (error) {
-    if (error instanceof ContextBudgetError)
-      return "Conversation exceeds the backup model's context limit.";
-    throw error;
-  }
-  const hasImages = context.messages.some((message) => imagePartCount(message) > 0);
-  if (
-    (state.requiresImageInput() ||
-      hasImages ||
-      state.request.tools.some((tool) => IMAGE_RETURNING_COMPUTER_TOOLS.has(tool.name))) &&
-    !fallbackSeesImages(candidate)
-  ) {
-    return "The backup model cannot use the images required by this request.";
-  }
-  // The primary's thinking level does not count: a backup without reasoning runs with thinking off.
-  const requiresReasoning = Boolean(
-    candidate.config.thinkingLevel && candidate.config.thinkingLevel !== "off",
-  );
-  return requiresReasoning && !candidate.model.reasoning
-    ? "The backup model does not support the requested thinking level."
-    : undefined;
-}
-
 export function fallbackAwareModelStream(
   state: FallbackStreamState,
   context: TranscriptContext,
@@ -371,90 +299,9 @@ export function fallbackAwareModelStream(
     finishWithThrownError(target, new Error("Model request was aborted"));
     return true;
   };
-  const resolveNext = async (
-    current: RuntimeModelTarget,
-  ): Promise<RuntimeModelTarget | undefined> => {
-    const { fallbackModels: choices = [], contextBudgetTokens } = state.request;
-    while (state.nextIndex < choices.length && !signalAborted()) {
-      const choice = choices[state.nextIndex++];
-      if (!choice) continue;
-      const key = modelTargetKey(choice);
-      if (state.attempted.has(key)) continue;
-      state.attempted.add(key);
-      if (sameModelTarget(choice, current.config)) continue;
-      const skip = (reason: string) =>
-        state.backupOutcomes.set(key, {
-          provider: choice.provider,
-          modelId: choice.id,
-          status: "skipped",
-          reason,
-        });
-      try {
-        const config = state.request.resolveFallbackModel
-          ? await state.request.resolveFallbackModel(
-              choice.provider,
-              choice.id,
-              choice.connectionId,
-            )
-          : (choice as AgentRunRequest["model"]);
-        if (signalAborted()) return undefined;
-        if (config.provider !== choice.provider || config.id !== choice.id) {
-          skip("The saved backup connection no longer matches this model.");
-          continue;
-        }
-        // Never borrow the primary or process-wide key for a backup. Production resolves
-        // each candidate lazily from the authenticated user's Space-scoped credential store.
-        if (!config.apiKey && !config.oauth && config.provider !== OPENAI_COMPATIBLE_PROVIDER_ID) {
-          skip("No credential is available for the backup model.");
-          continue;
-        }
-        const resolved = resolveRuntimeModel(config);
-        if (
-          !resolved.model ||
-          resolved.model.provider !== config.provider ||
-          resolved.model.id !== config.id
-        ) {
-          skip("The backup model is unavailable.");
-          continue;
-        }
-        const candidate: RuntimeModelTarget = {
-          config,
-          models: resolved.models,
-          model: modelForCompletion(resolved.model, config.maxTokens, contextBudgetTokens),
-          cardMaxTokens: cardOutputCeiling(resolved.model, resolved.hasCardCeiling),
-          apiKey: resolved.apiKey,
-          credentials: resolved.credentials,
-        };
-        const incompatibility = fallbackIncompatibility(
-          candidate,
-          requestContext(true),
-          options,
-          state,
-        );
-        if (incompatibility) {
-          skip(incompatibility);
-          continue;
-        }
-        return candidate;
-      } catch (error) {
-        // Never log the message: credential diagnostics can quote the key.
-        const failure = (error ?? {}) as { name?: unknown; code?: unknown; status?: unknown };
-        getLogger().warn("model.backup.unavailable", {
-          runId: state.request.runId,
-          provider: choice.provider,
-          model: choice.id,
-          "error.type": typeof failure.name === "string" ? failure.name : typeof error,
-          ...(typeof failure.code === "string" ? { "error.code": failure.code } : {}),
-          ...(typeof failure.status === "number" ? { "error.status": failure.status } : {}),
-        });
-        skip("The backup connection or request could not be prepared.");
-      }
-    }
-    return undefined;
-  };
   /** Moves the run to the next usable backup; false when none is left. */
   const switchToNext = async (current: RuntimeModelTarget): Promise<boolean> => {
-    const next = await resolveNext(current);
+    const next = await nextBackup(state, current, requestContext(true), options, signal);
     if (!next || signalAborted()) return false;
     state.messagesBeforeSwitch = context.messages.length;
     await state.onSwitch(next);

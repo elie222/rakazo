@@ -508,7 +508,6 @@ export class PiAgentRuntime implements AgentRuntime {
           signal,
           isProviderFailure: (message) => providerFailures.has(message.content),
           attempted: new Set<string>(),
-          nextIndex: 0,
           backupOutcomes: new Map(),
           selfRecoveries: 0,
           cutReplies: new WeakMap(),
@@ -1386,7 +1385,6 @@ export class PiAgentRuntime implements AgentRuntime {
             terminalMessage?.role === "assistant" &&
             terminalMessage.stopReason !== "aborted" &&
             fallbackState.primaryFailure &&
-            fallbackState.nextIndex >= (request.fallbackModels?.length ?? 0) &&
             fallbackState.backupOutcomes.size > 0 &&
             (request.fallbackModels ?? []).every(
               (choice) =>
