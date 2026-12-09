@@ -36,6 +36,8 @@ import {
   teamBotWorkspaceDirectory,
 } from "../../computers/screens/computer-support.js";
 import { withJsonEscapedSecrets } from "../../integrations/connector-safety.js";
+import { MAX_MCP_SAVED_RESULT_BYTES } from "../../mcp/mcp-saved-result.js";
+import { saveToTooLarge } from "../../mcp/mcp-saved-result.prompt.js";
 import {
   generateMediaFromTool,
   MEDIA_JOB_KIND,
@@ -555,6 +557,16 @@ export function connectorFileWriter(ctx: RunContext, call: ToolCall) {
     return async (text: string) => {
       const written = redactSavedText(text, ctx.secrets);
       const content = new TextEncoder().encode(written);
+      // Redaction can lengthen the text, so the limit holds for what is written.
+      if (content.byteLength > MAX_MCP_SAVED_RESULT_BYTES) {
+        throw new ComputerFileRefusedError(
+          saveToTooLarge(content.byteLength, MAX_MCP_SAVED_RESULT_BYTES),
+        );
+      }
+      // Checked again, since the call may have taken long enough for a file to appear there.
+      if (!options?.overwrite && (await mayExist(ctx, computer, resolved))) {
+        throw new ComputerFileRefusedError(saveFileMayExist(filePath));
+      }
       ctx.computer.checkpoint.markDirty();
       try {
         await deps.sandbox.writeFile(computer, { path: resolved, content }, context);

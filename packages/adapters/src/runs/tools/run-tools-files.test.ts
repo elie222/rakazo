@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { SandboxFileTooLargeError, SandboxProviderAccountError } from "@rakazo/adapter-kit";
 import { productTextLines } from "@rakazo/core";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { MAX_MCP_SAVED_RESULT_BYTES } from "../../mcp/mcp-saved-result.js";
 import type { RunContext } from "../assembly/run-context.js";
 import type * as RunMessagesModule from "../assembly/run-messages.js";
 import { publishMessage } from "../assembly/run-messages.js";
@@ -618,6 +619,22 @@ describe("connectorFileWriter", () => {
     expect(writeFile).not.toHaveBeenCalled();
     await write("results/page-1.json", "[]", { overwrite: true });
     expect(writeFile).toHaveBeenCalledOnce();
+  });
+
+  it("refuses a file that appeared while the connector ran", async () => {
+    const existing: string[] = [];
+    const { prepare, writeFile } = writer(existing);
+    const write = await prepare("a.json");
+    existing.push("bots/bot-1/a.json");
+    await expect(write("[]")).rejects.toThrow("already exists");
+    expect(writeFile).not.toHaveBeenCalled();
+  });
+
+  it("refuses text that redaction pushed past the size limit", async () => {
+    const { write, writeFile } = writer([], { secrets: ["SEC"] });
+    const text = `${"x".repeat(MAX_MCP_SAVED_RESULT_BYTES - 3)}SEC`;
+    await expect(write("a.txt", text)).rejects.toThrow("over the 16.0 MB");
+    expect(writeFile).not.toHaveBeenCalled();
   });
 
   it("checks the path before anything is written", async () => {
