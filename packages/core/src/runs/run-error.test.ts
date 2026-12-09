@@ -1084,6 +1084,20 @@ describe("the one action that fixes a failed run", () => {
     });
   });
 
+  it("gives a context refusal precedence over generic token quota wording", () => {
+    const providerMessage = "This request exceeds the token quota.";
+    const details = `422: ${JSON.stringify({
+      error: { code: "context_length_exceeded", message: providerMessage },
+    })}`;
+    expect(normalizeRunError(details)).toMatchObject({
+      kind: "context",
+      recovery: "model",
+      status: 422,
+      details,
+      providerMessage,
+    });
+  });
+
   it("offers another model when its output cap is below every request", () => {
     expect(
       action(

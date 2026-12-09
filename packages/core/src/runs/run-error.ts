@@ -303,6 +303,18 @@ const MODEL_UNAVAILABLE =
 const PROVIDER_CONTEXT_OVERFLOW =
   /context[_ -](?:length|size|window)|maximum context|exceeds the model context|prompt is too long|too many (?:tokens|images)|request too large/i;
 
+const PROVIDER_LIMIT_SUMMARIES = {
+  request:
+    "The model provider rejected the request as too large. Send less content or choose another model.",
+  context:
+    "This conversation is too long for the model. Retrying won't help. Start a new chat or shorten your message.",
+  output: MODEL_CONTEXT_TOO_SMALL_ERROR,
+} as const;
+
+function isOutputLimitParam(value: unknown): boolean {
+  return typeof value === "string" && /^max_(?:completion_|output_)?tokens$/.test(value);
+}
+
 export type RunErrorRecovery = "connection" | "model" | "plan";
 
 /**
@@ -442,15 +454,12 @@ export function normalizeRunError(
       kind: "auth",
     };
   }
-  const { record, payload, message, status } = readProviderError(trimmed);
-  const malformedToolCall =
-    isMalformedToolCallArguments(message) ||
-    (message !== trimmed && isMalformedToolCallArguments(trimmed));
-  if (status === 413) {
+  const parsed = readProviderError(trimmed);
+  const { record, payload, message, status } = parsed;
+  const limit = providerRequestLimit(parsed);
+  if (limit !== undefined) {
     return {
-      summary: translate(
-        "The model provider rejected the request as too large. Send less content or choose another model.",
-      ),
+      summary: translate(PROVIDER_LIMIT_SUMMARIES[limit]),
       details,
       recovery: "model",
       kind: "context",
@@ -458,6 +467,9 @@ export function normalizeRunError(
       providerMessage: message,
     };
   }
+  const malformedToolCall =
+    isMalformedToolCallArguments(message) ||
+    (message !== trimmed && isMalformedToolCallArguments(trimmed));
   // Output diagnostics can quote generated text that mentions a timeout or a quota.
   if (
     trimmed === MODEL_OUTPUT_LIMIT_ERROR ||
@@ -595,20 +607,15 @@ export function normalizeRunError(
         }).format(resetAt),
       });
     }
-  } else if (
-    typeof payload.param === "string" &&
-    /^max_(?:completion_|output_)?tokens$/.test(payload.param)
-  ) {
+  } else if (isOutputLimitParam(payload.param)) {
     // The model's own output cap is below what every run asks for, so retrying cannot help.
     recovery = "model";
     kind = "context";
-    summary = translate(MODEL_CONTEXT_TOO_SMALL_ERROR);
+    summary = translate(PROVIDER_LIMIT_SUMMARIES.output);
   } else if (PROVIDER_CONTEXT_OVERFLOW.test(signals)) {
     recovery = "model";
     kind = "context";
-    summary = translate(
-      "This conversation is too long for the model. Retrying won't help. Start a new chat or shorten your message.",
-    );
+    summary = translate(PROVIDER_LIMIT_SUMMARIES.context);
   } else if (status === 429) {
     kind = "rate";
     summary = translate("{provider} is rate limiting requests. Try again shortly.", { provider });
@@ -717,23 +724,35 @@ export function isUnreachableModelServerError(message: string): boolean {
 
 /** Read request rejection signals without formatting provider metadata or user guidance. */
 export function providerRejection(details: string) {
-  const { status, message, payload, record } = readProviderError(details.trim());
+  const parsed = readProviderError(details.trim());
+  return {
+    status: parsed.status,
+    sizeRefusal: providerRequestLimit(parsed) !== undefined,
+    pausedEndpoint: isPausedModelEndpoint(parsed.status, parsed.message),
+  };
+}
+
+function providerRequestLimit({
+  status,
+  message,
+  payload,
+  record,
+}: ReturnType<typeof readProviderError>): keyof typeof PROVIDER_LIMIT_SUMMARIES | undefined {
+  if (status === 413) return "request";
+  if (status !== 400 && status !== 422) return undefined;
+
   const raw = asRecord(payload.metadata ?? record.metadata).raw;
   const upstream = asRecord(raw);
-  const upstreamError = asRecord(upstream.error);
-  const sizeRefusal =
-    status === 413 ||
-    ((status === 400 || status === 422) &&
-      [
-        message,
-        raw,
-        ...[payload, upstream, upstreamError].flatMap(({ code, message, type }) => [
-          code,
-          message,
-          type,
-        ]),
-      ].some((value) => typeof value === "string" && PROVIDER_CONTEXT_OVERFLOW.test(value)));
-  return { status, sizeRefusal, pausedEndpoint: isPausedModelEndpoint(status, message) };
+  const diagnostics = [payload, upstream, asRecord(upstream.error)];
+  if (diagnostics.some(({ param }) => isOutputLimitParam(param))) return "output";
+
+  const signals = [
+    message,
+    raw,
+    ...diagnostics.flatMap(({ code, message, type }) => [code, message, type]),
+  ];
+  if (signals.some((value) => typeof value === "string" && PROVIDER_CONTEXT_OVERFLOW.test(value)))
+    return "context";
 }
 
 function readProviderError(trimmed: string) {

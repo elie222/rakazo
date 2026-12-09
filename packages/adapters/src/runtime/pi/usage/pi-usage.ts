@@ -457,9 +457,8 @@ export function observedPiStream(
           return message;
         if (providerRejection(message).status === responseStatus) return message;
         const diagnostic = `${responseStatus}: ${message}`.trimEnd();
-        return responseStatus === 409 || providerRejection(diagnostic).sizeRefusal
-          ? diagnostic
-          : message;
+        const { pausedEndpoint, sizeRefusal } = providerRejection(diagnostic);
+        return pausedEndpoint || sizeRefusal ? diagnostic : message;
       };
       try {
         // A tool-budget or cancellation stop can reach Pi's next-turn hook after

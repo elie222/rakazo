@@ -362,7 +362,11 @@ describe("Pi runtime transient model retries", () => {
       '400: {"error":{"message":"Provider returned error","metadata":{"raw":{"error":{"code":"context_length_exceeded"}}}}}',
       "structured gateway metadata",
     ],
-  ])("tries a backup for a context refusal identified by %s (%s)", async (details) => {
+    [
+      '{"error":{"param":"max_completion_tokens","message":"max_completion_tokens must be at most 512"}}',
+      "output cap",
+    ],
+  ])("tries a backup for a size refusal identified by %s (%s)", async (details) => {
     const input = request([{ provider: backupB.provider, id: backupB.id, apiKey: "fake-key" }]);
     providerState.stream.mockImplementation((target, _context, options) => {
       if (target.provider !== primary.provider)
@@ -3586,11 +3590,12 @@ describe("Pi runtime account request ceilings", () => {
     });
   });
 
-  it("uses a backup after a body-only paused-endpoint response", async () => {
+  it.each([
+    ["a paused endpoint", "Service unavailable. The model endpoint is paused."],
+    ["a transient conflict", "Service unavailable."],
+  ])("uses a backup after a body-only response for %s", async (_description, diagnostic) => {
     const input = request([{ provider: backupA.provider, id: backupA.id, apiKey: "fake-key" }]);
-    const detail = JSON.stringify({
-      message: "Service unavailable. The model endpoint is paused.",
-    });
+    const detail = JSON.stringify({ message: diagnostic });
     providerState.stream.mockImplementation((target, _context, options) => {
       if (target.id === backupA.id)
         return stream(target, message(target, [{ type: "text", text: "Ready" }], "stop"));
