@@ -14,6 +14,7 @@ import {
   Text,
   View,
 } from "react-native";
+import { HeaderAddButtonFallback } from "../../components/native/header-filter-menu";
 import { NativeActionButton } from "../../components/native/native-action-button";
 import { LoadFailure } from "../../components/ui/load-failure";
 import { useSpaceChanges } from "../../lib/api/roster-signals";
@@ -97,10 +98,11 @@ export default function CalendarScreen() {
 
   useScreenHeader({
     action: {
+      kind: "icon",
       label: t`New event`,
       symbol: "plus",
-      androidIcon: "add",
       onPress: () => setCreating(true),
+      Fallback: HeaderAddButtonFallback,
     },
   });
 

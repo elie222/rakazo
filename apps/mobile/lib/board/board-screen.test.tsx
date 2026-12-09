@@ -52,6 +52,7 @@ vi.mock("../native/native", () => ({
 vi.mock("../appearance/appearance", () => ({ mobileTokens: () => ({}) }));
 vi.mock("../layout/side-insets", () => ({ useSideInsets: () => ({}) }));
 vi.mock("../../components/native/header-filter-menu", () => ({
+  HeaderAddButtonFallback: () => null,
   HeaderFilterMenuFallback: () => null,
 }));
 vi.mock("./new-ticket-sheet", () => ({

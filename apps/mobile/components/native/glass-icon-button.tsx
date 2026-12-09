@@ -1,6 +1,6 @@
-import type { ComponentProps, ReactNode } from "react";
+import type { ComponentProps } from "react";
 import type { ColorValue, PressableProps, StyleProp, ViewStyle } from "react-native";
-import { Platform, Pressable, View } from "react-native";
+import { Platform, Pressable } from "react-native";
 import { androidRipple, withAlpha } from "../../lib/appearance/ripple";
 import { useMobileTokens } from "../../lib/native/native";
 import { iosAtLeast } from "../../lib/native/native-controls";
@@ -82,9 +82,4 @@ export function GlassIconButton({
       </Pressable>
     </GlassSurface>
   );
-}
-
-/** Horizontal row for multiple trailing header actions outside iOS 26. */
-export function HeaderActionGroup({ children }: { children: ReactNode }) {
-  return <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>{children}</View>;
 }

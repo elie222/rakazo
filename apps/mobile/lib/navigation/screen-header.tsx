@@ -1,11 +1,10 @@
 import type { NativeStackHeaderItem, NativeStackNavigationOptions } from "expo-router";
 import { useNavigation } from "expo-router";
 import type { SFSymbol } from "expo-symbols";
-import type { ComponentProps, ComponentType } from "react";
+import type { ComponentType } from "react";
 import { Fragment, useLayoutEffect, useRef } from "react";
-import { GlassIconButton, HeaderActionGroup } from "../../components/native/glass-icon-button";
+import { HeaderActionGroup } from "../../components/native/header-action-group";
 import { NativeActionButton } from "../../components/native/native-action-button";
-import type { NativeSymbol } from "../../components/native/native-symbol";
 import { mobileTokens } from "../appearance/appearance";
 import { iosAtLeast } from "../native/native-controls";
 
@@ -18,9 +17,23 @@ export type ScreenHeaderAction = {
   busy?: boolean;
   /** Primary unless named, as a header Save is. */
   prominence?: "primary" | "secondary" | "destructive";
-  /** Renders as an icon button in the header instead of a text label. */
-  symbol?: SFSymbol;
-  androidIcon?: ComponentProps<typeof NativeSymbol>["android"];
+};
+
+export type ScreenHeaderIconActionProps = {
+  label: string;
+  symbol: SFSymbol;
+  disabled: boolean;
+  onPress: () => void;
+};
+
+type ScreenHeaderIconAction = {
+  kind: "icon";
+  label: string;
+  symbol: SFSymbol;
+  disabled?: boolean;
+  busy?: boolean;
+  onPress: () => void;
+  Fallback: ComponentType<ScreenHeaderIconActionProps>;
 };
 
 export type ScreenHeaderMenuProps = {
@@ -35,12 +48,12 @@ type ScreenHeaderMenu = ScreenHeaderMenuProps & {
   Fallback: ComponentType<ScreenHeaderMenuProps>;
 };
 
-type ScreenHeaderItem = ScreenHeaderAction | ScreenHeaderMenu;
+type ScreenHeaderItem = ScreenHeaderAction | ScreenHeaderIconAction | ScreenHeaderMenu;
 
 /**
  * A screen's title and its trailing header actions. Menus and icon actions use native bar items
- * on iOS 26 and their fallback controls elsewhere. The header is set again only when it would
- * look different, and a press always runs the handler of the latest render.
+ * on iOS 26 and their supplied fallback controls elsewhere. The header is set again only when it
+ * would look different, and a press always runs the handler of the latest render.
  *
  * A `title` left out keeps the one the layout gave the route. `action`/`actions` left out leaves
  * the trailing side alone, and `null` clears it. A button this hook put there never outlives its
@@ -72,19 +85,19 @@ export function useScreenHeader({
           resolved.map((entry) =>
             entry.kind === "menu"
               ? ["menu", entry.label, entry.symbol, entry.items]
-              : [
-                  "button",
-                  entry.label,
-                  Boolean(entry.disabled || entry.busy),
-                  entry.prominence ?? "primary",
-                  entry.symbol ?? null,
-                  entry.androidIcon ?? null,
-                ],
+              : entry.kind === "icon"
+                ? ["icon", entry.label, entry.symbol, Boolean(entry.disabled || entry.busy)]
+                : [
+                    "button",
+                    entry.label,
+                    Boolean(entry.disabled || entry.busy),
+                    entry.prominence ?? "primary",
+                  ],
           ),
         )
       : "";
   const fallbacks = resolved
-    ?.map((entry) => (entry.kind === "menu" ? entry.Fallback : null))
+    ?.map((entry) => (entry.kind === "menu" || entry.kind === "icon" ? entry.Fallback : null))
     .filter(Boolean);
   const fallbackKey = fallbacks?.length ?? 0;
 
@@ -147,12 +160,11 @@ function toNativeHeaderItem(
     };
   }
   const inactive = Boolean(entry.disabled || entry.busy);
-  const prominence = entry.prominence ?? "primary";
   const press = () => {
     const now = latest.current?.[index];
     if (now && now.kind !== "menu" && !now.disabled && !now.busy) now.onPress();
   };
-  if (entry.symbol) {
+  if (entry.kind === "icon") {
     return {
       type: "button",
       label: entry.label,
@@ -162,6 +174,7 @@ function toNativeHeaderItem(
       onPress: press,
     };
   }
+  const prominence = entry.prominence ?? "primary";
   return {
     type: "button",
     label: entry.label,
@@ -194,22 +207,17 @@ function renderFallbackHeaderItem(
     );
   }
   const inactive = Boolean(entry.disabled || entry.busy);
-  const prominence = entry.prominence ?? "primary";
   const press = () => {
     const now = latest.current?.[index];
     if (now && now.kind !== "menu" && !now.disabled && !now.busy) now.onPress();
   };
-  if (entry.symbol && entry.androidIcon) {
+  if (entry.kind === "icon") {
+    const Fallback = entry.Fallback;
     return (
-      <GlassIconButton
-        accessibilityLabel={entry.label}
-        android={entry.androidIcon}
-        disabled={inactive}
-        ios={entry.symbol}
-        onPress={press}
-      />
+      <Fallback disabled={inactive} label={entry.label} onPress={press} symbol={entry.symbol} />
     );
   }
+  const prominence = entry.prominence ?? "primary";
   return (
     <NativeActionButton
       disabled={inactive}

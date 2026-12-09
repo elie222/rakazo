@@ -4,7 +4,10 @@ import { TICKET_LIST_SCOPES, ticketInScope } from "@rakazo/contracts";
 import { useIsFocused } from "expo-router";
 import { useState } from "react";
 import { ActivityIndicator, Alert, StyleSheet, Text, View } from "react-native";
-import { HeaderFilterMenuFallback } from "../components/native/header-filter-menu";
+import {
+  HeaderAddButtonFallback,
+  HeaderFilterMenuFallback,
+} from "../components/native/header-filter-menu";
 import { NativeActionButton } from "../components/native/native-action-button";
 import { LoadFailure } from "../components/ui/load-failure";
 import { useSpaceChanges } from "../lib/api/roster-signals";
@@ -92,10 +95,11 @@ export default function BoardScreen() {
         Fallback: HeaderFilterMenuFallback,
       },
       {
+        kind: "icon",
         label: t`New ticket`,
         symbol: "plus",
-        androidIcon: "add",
         onPress: () => setCreating(true),
+        Fallback: HeaderAddButtonFallback,
       },
     ],
   });

@@ -12,6 +12,10 @@ import {
   Text,
   View,
 } from "react-native";
+import {
+  HeaderAddButtonFallback,
+  HeaderPinButtonFallback,
+} from "../../components/native/header-filter-menu";
 import { NativeActionButton } from "../../components/native/native-action-button";
 import { NativeSymbol } from "../../components/native/native-symbol";
 import { LoadFailure } from "../../components/ui/load-failure";
@@ -105,25 +109,28 @@ export default function CollectionsScreen() {
     actions: activeCollection
       ? [
           {
+            kind: "icon",
             label: activeCollection.pinned ? t`Unpin` : t`Pin`,
             symbol: activeCollection.pinned ? "pin.slash" : "pin",
-            androidIcon: "pin-outline",
             disabled: togglePin.pending,
             onPress: () => togglePin.run(activeCollection),
+            Fallback: HeaderPinButtonFallback,
           },
           {
+            kind: "icon",
             label: t`New record`,
             symbol: "plus",
-            androidIcon: "add",
             onPress: () => setEditingRecord("new"),
+            Fallback: HeaderAddButtonFallback,
           },
         ]
       : [
           {
+            kind: "icon",
             label: t`New list`,
             symbol: "plus",
-            androidIcon: "add",
             onPress: () => setCreatingList(true),
+            Fallback: HeaderAddButtonFallback,
           },
         ],
   });

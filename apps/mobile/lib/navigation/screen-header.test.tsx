@@ -34,34 +34,9 @@ vi.mock("expo-router", () => {
   const navigation = { setOptions: (options: unknown) => state.setOptions(options) };
   return { useNavigation: () => navigation };
 });
-vi.mock("../../components/native/glass-icon-button", () => ({
+vi.mock("../../components/native/header-action-group", () => ({
   HeaderActionGroup: ({ children }: { children?: ReactNode }) =>
     createElement("div", null, children),
-  GlassIconButton: ({
-    accessibilityLabel,
-    ios,
-    android,
-    onPress,
-    disabled,
-  }: {
-    accessibilityLabel: string;
-    ios: string;
-    android: string;
-    onPress: () => void;
-    disabled?: boolean;
-  }) =>
-    createElement(
-      "button",
-      {
-        type: "button",
-        "aria-label": accessibilityLabel,
-        "aria-disabled": Boolean(disabled),
-        "data-ios": ios,
-        "data-android": android,
-        onClick: onPress,
-      },
-      accessibilityLabel,
-    ),
 }));
 vi.mock("../../components/native/native-action-button", () => ({
   NativeActionButton: ({
@@ -327,7 +302,7 @@ it("renders multiple trailing actions with native menu selection states and icon
         onSelect,
         Fallback: () => null,
       },
-      { label: "New ticket", symbol: "plus", androidIcon: "add", onPress: onAdd },
+      { kind: "icon", label: "New ticket", symbol: "plus", onPress: onAdd, Fallback: () => null },
     ],
   });
 
