@@ -519,14 +519,19 @@ describe("vaultwarden credential provider gateway", () => {
     }
   });
 
-  it("fails closed while config.json has an invalid rule and recovers once fixed", async () => {
-    writeFileSync(
-      configFile,
-      JSON.stringify({
-        ...baseConfig,
-        rules: [{ account: "infra", bots: ["bot_infra"], mode: "admin" }],
-      }),
-    );
+  it.each([
+    ["an invalid rule", { rules: [{ account: "infra", bots: ["bot_infra"], mode: "admin" }] }],
+    [
+      "an account changed since serve checked it",
+      {
+        accounts: baseConfig.accounts.map((account) => ({
+          ...account,
+          dataDir: "./other-profile",
+        })),
+      },
+    ],
+  ])("fails closed while config.json has %s and recovers once restored", async (_, change) => {
+    writeFileSync(configFile, JSON.stringify({ ...baseConfig, ...change }));
     try {
       await expect(
         ask(

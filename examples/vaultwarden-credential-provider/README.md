@@ -36,13 +36,13 @@ cd examples/vaultwarden-credential-provider
 # Account 1: Infra
 export BITWARDENCLI_APPDATA_DIR="$PWD/.bw-data/infra"
 bw config server https://vault.example.internal
-BW_CLIENTID="user.your-client-id" BW_CLIENTSECRET="your-client-secret" bw login --apikey
+bw login --apikey  # prompts for the account's client id and secret
 export VW_SESSION_INFRA="$(bw unlock --raw)"
 
 # Account 2: Marketplaces
 export BITWARDENCLI_APPDATA_DIR="$PWD/.bw-data/shop"
 bw config server https://vault.example.internal
-BW_CLIENTID="user.your-other-client-id" BW_CLIENTSECRET="your-other-client-secret" bw login --apikey
+bw login --apikey
 export VW_SESSION_SHOP="$(bw unlock --raw)"
 ```
 
@@ -62,7 +62,8 @@ Edit `config.json`:
   optional `dataDir` and `caCertFile`.
 - `rules`: each entry binds an `account` and `bots` (`"any"` or a list of Rakazo bot IDs) with:
   - `mode`: `"ro"` (fill logins and TOTP codes only) or `"rw"` (also allows `generate_secret` to
-    save new logins via `POST /v1/save`).
+    save new logins via `POST /v1/save`). Once any rule is `rw`, Rakazo sends every bot's new
+    logins to this gateway, so a bot without a matching `rw` rule cannot create logins at all.
   - `collections` (optional): restrict access to specific Vaultwarden Organization Collection IDs.
     **Omitting it allows every collection the account can see**, so set it on any account that
     reaches more than one.
@@ -82,7 +83,8 @@ node gateway.ts check
 ```
 
 `serve` runs the same check before it listens, so a CLI profile still signed in to another server
-stops the gateway instead of quietly serving that vault.
+stops the gateway instead of quietly serving that vault. Rule changes apply to the next request;
+account changes are refused until you restart the gateway, so it can check them again.
 
 ## 3. Pair and connect Rakazo
 
@@ -104,7 +106,7 @@ node gateway.ts serve --replay ./replay.json
 
 | Flag                    | Default          | Purpose                                                                      |
 | ----------------------- | ---------------- | ---------------------------------------------------------------------------- |
-| `--config <path>`       | `./config.json`  | Account and per-bot policy file (re-read per request)                        |
+| `--config <path>`       | `./config.json`  | Account and per-bot policy file (rules re-read per request)                  |
 | `--pairing <path>`      | `./pairing.json` | Paired `ecp1` key file (`0600`)                                              |
 | `--replay <path>`       | _(in-memory)_    | Persists the highest accepted timestamp across restarts                      |
 | `--host <addr>`         | `127.0.0.1`      | Listen address (use Docker bridge IP if Rakazo runs in Docker on Linux)      |

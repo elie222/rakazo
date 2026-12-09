@@ -351,7 +351,8 @@ export async function verifyAccountServer(
   const raw = await runBw(bwBin, configPath, account, ["status"]);
   const status = parseBwJson<{ status?: string; serverUrl?: string }>(raw, "status");
   if (status.status !== "unlocked") return `the vault is "${status.status ?? "unknown"}"`;
-  const using = status.serverUrl ? siteOrigin(status.serverUrl) : "";
+  const using =
+    status.serverUrl && URL.canParse(status.serverUrl) ? new URL(status.serverUrl).origin : "";
   if (using !== account.server)
     return `the CLI profile uses ${using || "no server"}, not ${account.server}`;
   return undefined;
@@ -493,8 +494,10 @@ export async function buildCatalog(
       await maybeSyncAccount(bwBin, configPath, account, syncIntervalMs);
       const raw = await runBw(bwBin, configPath, account, ["list", "items"]);
       const items = parseBwJson<BwItem[]>(raw, `${account.id}'s items`);
+      // An empty catalog makes Rakazo drop the account's mirrored logins, so odd output must fail.
+      if (!Array.isArray(items))
+        throw new Error(`bw returned unexpected output for ${account.id}.`);
       const listed: CatalogItem[] = [];
-      if (!Array.isArray(items)) return listed;
       for (const item of items) {
         if (item.type !== 1 || item.deletedDate || !VW_ITEM_ID.test(item.id)) continue;
         const matchingRules = accountRules.filter((rule) => itemMatchesCollections(item, rule));

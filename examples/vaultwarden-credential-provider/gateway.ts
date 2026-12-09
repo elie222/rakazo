@@ -75,6 +75,9 @@ const { positionals, values: options } = parseArgs({
 
 const syncIntervalMs = Math.max(0, Number(options["sync-interval"]) || 0) * 1000;
 
+/** The accounts `serve` checked; rules apply live, an account change waits for a restart. */
+let verifiedAccounts = "";
+
 // Protocol (ecp1): HKDF-SHA256 keys, HMAC-signed requests and answers, AES-256-GCM payloads.
 
 const hkdf = (key: Buffer, salt: Buffer, info: string) =>
@@ -327,6 +330,8 @@ async function answer(
   if (route === "GET /v1/health") return ok();
 
   const config = readConfig(options.config);
+  if (JSON.stringify(config.accounts) !== verifiedAccounts)
+    throw new Error("Accounts changed in config.json. Restart the gateway to check them.");
 
   if (route === "GET /v1/catalog") {
     const { items: all, saves } = await buildCatalog(
@@ -414,7 +419,11 @@ async function answer(
     parsedId.vwItemId,
   ]);
   const item = JSON.parse(rawItem) as BwItem;
-  if (!canReadItem(config, account.id, item, fill.origin, fill.botId)) {
+  // `bw get item` also matches by name, so only the exact item counts.
+  if (
+    item.id !== parsedId.vwItemId ||
+    !canReadItem(config, account.id, item, fill.origin, fill.botId)
+  ) {
     return fail(403, { ...audit, account: account.id });
   }
 
@@ -557,6 +566,7 @@ async function serve() {
     const problem = await verifyAccountServer(options.bw, options.config, account);
     if (problem) throw new Error(`${account.id}: ${problem}`);
   }
+  verifiedAccounts = JSON.stringify(config.accounts);
   const port = Number(options.port);
   if (!Number.isInteger(port) || port < 0 || port > 65535) {
     console.error(`Bad port: ${options.port}`);
