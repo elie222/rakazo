@@ -12,7 +12,7 @@ import { settingsScopeInput } from "../settings-scope.js";
 /** The code a sync answers with when the provider could not be read. */
 export const PROVIDER_UNREACHABLE = "PROVIDER_UNREACHABLE";
 /** Connections a person may keep at once. */
-export const CREDENTIAL_PROVIDER_LIMIT = 10;
+export const CREDENTIAL_PROVIDER_LIMIT = 2;
 /** A provider's item id: opaque, in whatever form the password manager behind it uses. */
 export const ProviderItemId = z.string().regex(/^[A-Za-z0-9_-]{1,128}$/);
 /** A connection id as the pairing string and the protocol carry it. */

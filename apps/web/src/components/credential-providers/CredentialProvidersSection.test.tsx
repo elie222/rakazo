@@ -1,7 +1,6 @@
 // @vitest-environment jsdom
 
 import type { CredentialProviderConnection, CredentialProvidersStatus } from "@rakazo/contracts";
-import { CREDENTIAL_PROVIDER_LIMIT } from "@rakazo/contracts";
 import type { Deferred } from "@rakazo/core/test-async";
 import { flush } from "@rakazo/core/test-async";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -181,15 +180,7 @@ describe("CredentialProvidersSection", () => {
     expect(state("conn-c")).toBe("Not available here");
     expect(find("credential-provider-pair", card("conn-b"))).not.toBeNull();
     expect(find("credential-provider-pair", card("conn-a"))).toBeNull();
-    expect(find("credential-provider-add")).not.toBeNull();
-    current.connections = Array.from({ length: CREDENTIAL_PROVIDER_LIMIT }, (_, index) =>
-      connection({ id: `conn-${index}` }),
-    );
-    await act(async () => root.unmount());
-    root = createRoot(container);
-    queryClient.clear();
-    await render();
-    // No more than the limit.
+    // Two connections at most.
     expect(find("credential-provider-add")).toBeNull();
   });
 

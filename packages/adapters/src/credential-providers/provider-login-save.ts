@@ -24,9 +24,8 @@ const SaveAnswer = z.object({
 });
 
 /**
- * Where a bot's new logins go: tries each of the person's paired providers that takes new logins in
- * order, moving to the next only on an explicit refusal (403) so a save that may have landed is
- * never duplicated. Returns undefined when no paired provider takes new logins.
+ * Where a bot's new logins go: the first of the person's paired providers that takes new logins,
+ * or undefined when none does and they go to the vault.
  */
 export async function providerLoginSaver(
   deps: ProviderStoreDeps,
@@ -35,65 +34,51 @@ export async function providerLoginSaver(
 ): Promise<SaveProviderLogin | undefined> {
   const origins = credentialProviderOriginsFor(run.userId);
   if (!origins.length) return undefined;
-  const pairings: Array<{ connectionId: string; userId: string; origin: string; key: Buffer }> = [];
   for (const connection of await listConnections(deps, run.userId)) {
     const key = connectionKey(connection);
     if (!key || !origins.includes(connection.origin)) continue;
     if (!(await loadCatalog(deps, run.userId, connection))?.saves) continue;
-    pairings.push({
+    const pairing = {
       connectionId: connection.id,
       userId: run.userId,
       origin: connection.origin,
       key,
-    });
-  }
-  if (!pairings.length) return undefined;
-  return async ({ origin, title, fields }) => {
-    let lastRefusal: CredentialProviderError | undefined;
-    for (const pairing of pairings) {
+    };
+    return async ({ origin, title, fields }) => {
       const requestId = randomBytes(16).toString("base64url");
-      let opened: string | undefined;
-      try {
-        opened = await callCredentialProvider(
-          pairing,
-          {
-            method: "POST",
-            path: "/v1/save",
-            body: (nonce) =>
-              JSON.stringify({
-                botId: run.botId,
-                login: sealSaveLogin(
-                  pairing.key,
-                  { connectionId: pairing.connectionId, origin, requestId, nonce },
-                  JSON.stringify({ fields, title }),
-                ),
-                origin,
-                requestId,
-                runId: run.id,
-                userId: run.userId,
-              }),
-            payload: { kind: "save", itemId: "", origin },
-          },
-          { signal },
-        );
-      } catch (error) {
-        if (error instanceof CredentialProviderError && error.reason === "refused") {
-          lastRefusal = error;
-          continue;
-        }
-        throw error;
-      }
+      const opened = await callCredentialProvider(
+        pairing,
+        {
+          method: "POST",
+          path: "/v1/save",
+          body: (nonce) =>
+            JSON.stringify({
+              botId: run.botId,
+              login: sealSaveLogin(
+                key,
+                { connectionId: connection.id, origin, requestId, nonce },
+                JSON.stringify({ fields, title }),
+              ),
+              origin,
+              requestId,
+              runId: run.id,
+              userId: run.userId,
+            }),
+          payload: { kind: "save", itemId: "", origin },
+        },
+        { signal },
+      );
       const answer = SaveAnswer.safeParse(JSON.parse(opened ?? "null"));
       if (!answer.success || answer.data.requestId !== requestId)
         throw new CredentialProviderError("invalid");
       return encodeExternalLoginReference({
         v: 1,
-        connection: pairing.connectionId,
+        connection: connection.id,
         item: answer.data.itemId,
         fields: fields.map(({ label, hidden }) => ({ label, hidden })),
         ...(answer.data.code && { code: true }),
       });
-    }
-    throw lastRefusal ?? new CredentialProviderError("refused");
-  };
+    };
+  }
+  return undefined;
 }
