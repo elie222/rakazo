@@ -351,10 +351,11 @@ export async function removeOrganizationAllowedDomain(
 }
 
 /**
- * Row-locks the organization, the person a join checks and their membership in it, and returns
- * the organization's allowed domains. A serializable join reads
- * these before it waits on those locks, so a change committed meanwhile to the allowed domains,
- * the person's address or their role fails it here, and its retry checks again.
+ * Row-locks the organization and, when it limits its domains, the person a join checks and their
+ * membership in it, and returns its allowed domains. A serializable join reads these before it
+ * waits on its locks, so a change committed meanwhile to the allowed domains, the person's address
+ * or their role fails it here, and its retry checks again. Without allowed domains nothing about
+ * the person is checked, so nothing about them is locked.
  */
 export async function lockJoinChecks(
   tx: Prisma.TransactionClient,
@@ -363,13 +364,16 @@ export async function lockJoinChecks(
   const [organization] = await tx.$queryRaw<Array<{ allowedDomains: string[] }>>`
     SELECT "allowedDomains" FROM "organization" WHERE id = ${input.organizationId} FOR SHARE
   `;
-  await tx.$queryRaw`SELECT id FROM "user" WHERE id = ${input.userId} FOR SHARE`;
-  await tx.$queryRaw`
-    SELECT id FROM "member"
-    WHERE "organizationId" = ${input.organizationId} AND "userId" = ${input.userId}
-    FOR SHARE
-  `;
-  return organization?.allowedDomains ?? [];
+  const allowedDomains = organization?.allowedDomains ?? [];
+  if (allowedDomains.length) {
+    await tx.$queryRaw`SELECT id FROM "user" WHERE id = ${input.userId} FOR SHARE`;
+    await tx.$queryRaw`
+      SELECT id FROM "member"
+      WHERE "organizationId" = ${input.organizationId} AND "userId" = ${input.userId}
+      FOR SHARE
+    `;
+  }
+  return allowedDomains;
 }
 
 /**

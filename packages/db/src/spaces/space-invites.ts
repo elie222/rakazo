@@ -8,6 +8,7 @@ import {
   enforceSpaceInviteDomain,
   invitationEmailAllowance,
   lockJoinChecks,
+  lockOrganizationMembers,
   normalizeEmail,
   recordInvitationEmail,
   requireInvitableAddress,
@@ -220,14 +221,19 @@ export async function acceptSpaceInvite(
         const { invite, alreadyMember } = await findInvite(tx, input.token, input.userId);
         const result = { spaceId: invite.spaceId, organizationId: invite.space.organizationId };
         if (alreadyMember) return { ...result, joined: false };
-        // Row locks, not the organization's member lock, so a busy Space never holds up joins
-        // to the organization's other Spaces. Before the link is claimed, so someone refused
-        // never uses it up.
+        // A change to the allowed domains or to anyone's role takes the organization's member
+        // lock, so a join to an organization that limits its domains waits for one, before the
+        // Space's lock as everywhere else. An open organization's joins skip it, so a busy Space
+        // never holds up joins to its other Spaces; one that limits its domains meanwhile fails
+        // lockJoinChecks, and the retry takes the lock. All before the link is claimed, so
+        // someone refused never uses it up.
+        if (invite.space.organization.allowedDomains.length)
+          await lockOrganizationMembers(tx, invite.space.organizationId);
+        await lockSpaceDeletion(tx, invite.spaceId);
         const allowedDomains = await lockJoinChecks(tx, {
           organizationId: invite.space.organizationId,
           userId: input.userId,
         });
-        await lockSpaceDeletion(tx, invite.spaceId);
         await enforceSpaceInviteDomain(tx, {
           organizationId: invite.space.organizationId,
           allowedDomains,
