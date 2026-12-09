@@ -32,7 +32,7 @@ import {
   THREAD_LOCK_TRANSACTION_OPTIONS,
 } from "@rakazo/db";
 import { z } from "zod";
-import { loadRunOrigin } from "../runs/lifecycle/run-origin.js";
+import { isDelegatedRun, loadRunOrigin } from "../runs/lifecycle/run-origin.js";
 import { isUserProgressClientNonce } from "../runs/lifecycle/user-progress.js";
 import { wakeRun } from "../runs/wakeups/wake-run.js";
 import {
@@ -770,22 +770,35 @@ export class MessagingDelivery extends MessagingOutboundQueue {
         where: { id: current },
         select: { replyTo: { select: { runId: true } } },
       });
-      const parentRunId = source?.replyTo?.runId;
-      if (!parentRunId || visited.has(parentRunId)) return null;
-      visited.add(parentRunId);
-      const external = await prisma.externalMessage.findUnique({
-        where: { runId: parentRunId },
-        select: {
-          replyThreadId: true,
-          externalConversation: { select: { provider: true, conversationId: true } },
-        },
-      });
-      if (external) return external;
-      const parent = await prisma.run.findUnique({
-        where: { id: parentRunId },
-        select: { sourceMessageId: true },
-      });
-      current = parent?.sourceMessageId ?? null;
+      let parentRunId: string | null | undefined = source?.replyTo?.runId;
+      if (!parentRunId) return null;
+      // A helper's turn continues the run it was delegated from, which a team-chat message started.
+      for (;;) {
+        if (visited.has(parentRunId)) return null;
+        visited.add(parentRunId);
+        const external = await prisma.externalMessage.findUnique({
+          where: { runId: parentRunId },
+          select: {
+            replyThreadId: true,
+            externalConversation: { select: { provider: true, conversationId: true } },
+          },
+        });
+        if (external) return external;
+        const parent: {
+          sourceMessageId: string | null;
+          trigger: string;
+          delegatedFromRunId: string | null;
+        } | null = await prisma.run.findUnique({
+          where: { id: parentRunId },
+          select: { sourceMessageId: true, trigger: true, delegatedFromRunId: true },
+        });
+        if (parent && isDelegatedRun(parent.trigger) && parent.delegatedFromRunId) {
+          parentRunId = parent.delegatedFromRunId;
+          continue;
+        }
+        current = parent?.sourceMessageId ?? null;
+        break;
+      }
     }
     return null;
   }

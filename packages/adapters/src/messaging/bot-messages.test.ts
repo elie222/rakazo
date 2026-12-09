@@ -1662,10 +1662,24 @@ describe("automatic outcome return", () => {
       expect(harness.notify).toHaveBeenCalledWith("thread-team-chat", 7);
     });
 
+    it("asks the requester a question about its request in that conversation", async () => {
+      const harness = deps({
+        hopBlocks: [fromTarget("request")],
+        requestThread: "thread-team-chat",
+      });
+      await messageBot(harness.deps, { ...run, sourceMessageId: "message-source" }, sender, {
+        bot_id: "bot-target",
+        message: "Which account?",
+        intent: "question",
+      });
+      expect(threadsWritten(harness).run).toBe("thread-team-chat");
+    });
+
     it.each([
       ["an FYI to the requester", "request", "fyi"],
       ["a reply to the requester's update", "status", "result"],
       ["a new request after the requester's FYI", "fyi", "request"],
+      ["a new request back to the requester", "request", "request"],
     ])("sends %s to the requester's own chat", async (_label, received, sent) => {
       const harness = deps({
         hopBlocks: [fromTarget(received)],
@@ -1861,10 +1875,11 @@ describe("waiting on the user", () => {
 });
 
 describe("the team-chat message a bot-to-bot chain started from", () => {
-  type Message = { blocks?: unknown[]; replyToMessageId?: string; runId?: string };
+  type Message = { blocks?: unknown[]; runId?: string };
   type Run = {
     trigger: string;
     sourceMessageId?: string;
+    delegatedFromRunId?: string;
     clientNonce?: string;
     externalConversationId?: string;
   };
@@ -1873,13 +1888,7 @@ describe("the team-chat message a bot-to-bot chain started from", () => {
       message: {
         findUnique: vi.fn(async ({ where }: { where: { id: string } }) => {
           const message = messages[where.id];
-          return message
-            ? {
-                blocks: message.blocks ?? [],
-                replyToMessageId: message.replyToMessageId ?? null,
-                runId: message.runId ?? null,
-              }
-            : null;
+          return message ? { blocks: message.blocks ?? [], runId: message.runId ?? null } : null;
         }),
       },
       run: {
@@ -1889,64 +1898,86 @@ describe("the team-chat message a bot-to-bot chain started from", () => {
             ? {
                 trigger: found.trigger,
                 sourceMessageId: found.sourceMessageId ?? null,
+                delegatedFromRunId: found.delegatedFromRunId ?? null,
                 threadId: found.externalConversationId ? "thread-slack" : "thread-main",
                 sourceMessage: { clientNonce: found.clientNonce ?? null },
-                thread: { externalConversationId: found.externalConversationId ?? null },
+                thread: {
+                  externalConversation: found.externalConversationId
+                    ? { id: found.externalConversationId, userId: "owner-1" }
+                    : null,
+                },
               }
             : null;
         }),
       },
     } as unknown as PrismaClient;
   }
-  const received = (intent: string, returnToMessageId: string) => ({
+  const received = (intent: string, returnToMessageId?: string) => ({
     kind: "bot_message_received",
     fromBotId: "bot-x",
     fromBotName: "Bot",
     text: "work",
     hop: 1,
     intent,
-    returnToMessageId,
+    ...(returnToMessageId ? { returnToMessageId } : {}),
   });
   // A Slack mention woke run-slack, which asked a teammate (run-teammate), which asked a third bot.
+  // run-helper continues run-slack after its helper finished.
   const runs: Record<string, Run> = {
     "run-slack": {
       trigger: "messaging",
       clientNonce: "team:event-1",
       externalConversationId: "conversation-1",
     },
+    "run-helper": { trigger: "helper_result", delegatedFromRunId: "run-slack" },
     "run-teammate": { trigger: "bot_message", sourceMessageId: "teammate-asked" },
     "run-owner": { trigger: "user" },
+    "run-lost": { trigger: "bot_message", sourceMessageId: "removed" },
   };
   const messages: Record<string, Message> = {
     "slack-sent": { runId: "run-slack" },
+    "helper-sent": { runId: "run-helper" },
     "teammate-asked": { blocks: [received("request", "slack-sent")] },
     "teammate-sent": { runId: "run-teammate" },
     "third-asked": { blocks: [received("question", "teammate-sent")] },
-    "answer-back": {
-      blocks: [received("result", "teammate-sent")],
-      replyToMessageId: "slack-sent",
-    },
+    "answer-back": { blocks: [received("result", "teammate-sent")] },
+    "update-sent": { blocks: [received("fyi", "teammate-sent")] },
+    "helper-asked": { blocks: [received("request", "helper-sent")] },
     "owner-sent": { runId: "run-owner" },
     "owner-asked": { blocks: [received("request", "owner-sent")] },
-    "fyi-back": { blocks: [received("fyi", "teammate-sent")] },
+    "agent-asked": { blocks: [received("request")] },
+    "link-gone": { blocks: [received("request", "deleted")] },
+    "lost-sent": { runId: "run-lost" },
+    "after-lost": { blocks: [received("request", "lost-sent")] },
   };
   const source = {
     externalConversationId: "conversation-1",
+    ownerUserId: "owner-1",
     threadId: "thread-slack",
     clientNonce: "team:event-1",
   };
 
-  it("is found from a request, a request further down the chain, and the answer back", async () => {
-    const prisma = chain(messages, runs);
-    await expect(teamChatChainSource(prisma, "teammate-asked")).resolves.toEqual(source);
-    await expect(teamChatChainSource(prisma, "third-asked")).resolves.toEqual(source);
-    await expect(teamChatChainSource(prisma, "answer-back")).resolves.toEqual(source);
+  // Each message is traced through the run that sent it, so an update or FYI is traced too.
+  it.each([
+    ["a request", "teammate-asked"],
+    ["a request further down the chain", "third-asked"],
+    ["the answer back", "answer-back"],
+    ["an update a teammate sent while working on it", "update-sent"],
+    ["a request a helper's turn sent", "helper-asked"],
+  ])("is found from %s", async (_label, messageId) => {
+    await expect(teamChatChainSource(chain(messages, runs), messageId)).resolves.toEqual(source);
   });
 
-  it("is none for a chain a person started in the app, or one that breaks", async () => {
+  it("is none for a chain a person started in the app, or a connected agent's message", async () => {
     const prisma = chain(messages, runs);
-    await expect(teamChatChainSource(prisma, "owner-asked")).resolves.toBeUndefined();
-    await expect(teamChatChainSource(prisma, "fyi-back")).resolves.toBeUndefined();
-    await expect(teamChatChainSource(prisma, null)).resolves.toBeUndefined();
+    await expect(teamChatChainSource(prisma, "owner-asked")).resolves.toBe("none");
+    await expect(teamChatChainSource(prisma, "agent-asked")).resolves.toBe("none");
+    await expect(teamChatChainSource(prisma, "removed")).resolves.toBe("none");
+  });
+
+  it("is unknown once a link in the chain is gone", async () => {
+    const prisma = chain(messages, runs);
+    await expect(teamChatChainSource(prisma, "link-gone")).resolves.toBe("unknown");
+    await expect(teamChatChainSource(prisma, "after-lost")).resolves.toBe("unknown");
   });
 });

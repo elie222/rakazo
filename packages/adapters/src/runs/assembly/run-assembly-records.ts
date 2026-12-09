@@ -207,25 +207,30 @@ export async function loadRunRecords(
   // limits, and its reply is not sent to a chat app (see MessagingDelivery.deliverRun).
   const messagingChannelRun =
     isMessagingChannelRun(conversationRun.trigger, sourceBlocks) || source?.intact === false;
-  // A bot-to-bot turn a team-chat message started can reach that chat. Unless the owner sent
-  // the message, the turn gets a group channel's limits.
-  const chainSource =
+  // A bot-to-bot turn a team-chat message started can reach that chat. Unless that message came
+  // from the conversation's owner, who also owns this bot, the turn gets a group channel's limits,
+  // as it does when a broken link leaves nothing to say where the chain started.
+  const chain =
     run.trigger === "bot_message"
       ? await teamChatChainSource(deps.prisma, run.sourceMessageId)
-      : undefined;
+      : "none";
+  const chainSource = typeof chain === "object" ? chain : undefined;
   const nonOwnerChain =
-    chainSource !== undefined &&
-    !(await teamChatRunFromOwner(deps.prisma, {
-      externalConversationId: chainSource.externalConversationId,
-      sourceClientNonce: chainSource.clientNonce,
-    }));
+    chain === "unknown" ||
+    (chainSource !== undefined &&
+      ((await deps.prisma.bot.findUnique({ where: { id: run.botId }, select: { userId: true } }))
+        ?.userId !== chainSource.ownerUserId ||
+        !(await teamChatRunFromOwner(deps.prisma, {
+          externalConversationId: chainSource.externalConversationId,
+          sourceClientNonce: chainSource.clientNonce,
+        }))));
   // Without the marker nothing says which of the thread's messages that channel may see, and a
   // teammate's own chat is none of that team chat's, so the run reads only the message that woke
   // it and gets no history tools.
   const sourceOnlyMessageId =
     messagingChannelRun && !channelId
       ? messagingSource?.id
-      : nonOwnerChain && chainSource.threadId !== run.threadId
+      : nonOwnerChain && chainSource?.threadId !== run.threadId
         ? (run.sourceMessageId ?? undefined)
         : undefined;
   // A routine the owner let use their computer reads only its own prompt.
@@ -338,7 +343,7 @@ export async function loadRunRecords(
     loadRunCodeRedactions(deps.prisma, deps.secretStore, run, run.id),
   ]);
   // Team chat reaches people besides the owner, so their runs get a group channel's limits. So
-  // does a teammate's answer in a team-chat thread whose chain cannot be traced.
+  // does a teammate's answer in a team-chat thread whose chain started elsewhere.
   const conversationThread = origin?.thread ?? thread;
   const teamChatConversationId =
     conversationRun.trigger === "messaging" ? conversationThread.externalConversationId : null;
@@ -346,7 +351,7 @@ export async function loadRunRecords(
     (isDelegatedRun(run.trigger) && !origin) ||
     messagingChannelRun ||
     nonOwnerChain ||
-    (run.trigger === "bot_message" && !chainSource && Boolean(thread.externalConversationId)) ||
+    (chain === "none" && run.trigger === "bot_message" && Boolean(thread.externalConversationId)) ||
     (teamChatConversationId
       ? !(await teamChatRunFromOwner(deps.prisma, {
           externalConversationId: teamChatConversationId,
