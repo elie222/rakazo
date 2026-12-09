@@ -16,11 +16,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - **Desktop:** Phones can pair with a desktop app's **This computer** server on an always-on host. Turn on **Phone access** in **Settings → Computers** and scan the pairing QR code from the mobile app. It stays off by default, and turning it off removes paired phones. See [desktop app](docs/desktop-app.md).
 - **Desktop:** Eligible personal Gemini plans can run bots through Google's official Antigravity CLI from **Settings → Models → Add provider → Gemini (Antigravity CLI)**. See [model subscriptions](docs/model-subscriptions.md).
+- Three new Labs features in Settings → Labs: **Collections** keeps trackers, contacts and other records that you and your bots fill in. **Calendar** shows dated records, routines and meetings in one view. **Mail** is an inbox for your bots' email, where you read, reply, label, archive and approve their conversations.
+- A **Changelog** link opens the release notes: in the account menu on web and desktop, in desktop update settings, and in mobile Settings.
 - Grok Bot import restores group chats and their members, and can bring along workspace text files you pick. On iOS and Android you can import a Grok Bot `.zip` export from your phone. See [import an agent](docs/import-an-agent.md).
 
 ### Changed
 
 - **Self-host:** The Caddy container's default memory limit is now 512 MB, and `CADDY_MEMORY_LIMIT` sets it.
+
+### Fixed
+
+- **Mobile:** The app opens again instead of showing only "Could not load" at launch.
 
 ## [0.22.0] - 2026-12-08
 
