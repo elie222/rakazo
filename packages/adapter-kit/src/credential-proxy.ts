@@ -18,10 +18,11 @@ export interface CredentialProxySignUp {
   userCode: string;
   expiresAt: Date;
   /**
-   * The new credential once the person approves. Throws `CredentialProxySignUpEnded` when they
-   * refuse or the sign-up expires; after any other error it can be called again while it lasts.
+   * The new credential once the person approves, and when the provider stops taking it (null:
+   * only when someone ends it). Throws `CredentialProxySignUpEnded` when they refuse or the
+   * sign-up expires; after any other error it can be called again while it lasts.
    */
-  wait(signal: AbortSignal): Promise<string>;
+  wait(signal: AbortSignal): Promise<{ credential: string; expiresAt: Date | null }>;
 }
 
 /**
@@ -40,7 +41,7 @@ export interface CredentialProxyProvider {
   signUp(request: { name: string }, context: AdapterContext): Promise<CredentialProxySignUp>;
 }
 
-/** The provider no longer accepts the credential, such as after the person disconnected it. */
+/** The provider no longer accepts the credential, such as after it ended or was disconnected. */
 export class CredentialProxyRefused extends Error {
   constructor(options?: ErrorOptions) {
     super("The credential proxy refused this credential", options);

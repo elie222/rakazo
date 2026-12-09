@@ -3,7 +3,7 @@ import { CredentialProxyRefused, CredentialProxySignUpEnded } from "@rakazo/adap
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createCredentialProxyProvider } from "../../../credential-proxy/credential-proxy-factory.js";
 
-const CREDENTIAL = "oc_agent_fakecredential";
+const TOKEN = "oc_agent_fakesessiontoken";
 const API = "https://onecli.example.test";
 const context = { signal: new AbortController().signal } as AdapterContext;
 
@@ -58,91 +58,116 @@ describe("credential proxy settings", () => {
 });
 
 describe("OneCLI sessions", () => {
-  it("builds the proxy environment from the agent's gateway, and a setup that skips once done", async () => {
+  it("builds the proxy environment from the agent session's gateway, and a setup that skips once done", async () => {
     const requests = serve({
-      "GET /v2/agents/me": () =>
+      "GET /v2/agent-sessions/me": () =>
         Response.json({
-          id: "agent_1",
+          id: "session_1",
           name: "Researcher",
           vault: { id: "vault_1", name: "Work" },
           gateway: { scheme: "https", address: "gateway.example.test:443" },
           expiresAt: null,
-          provider: null,
-          runtime: "linux",
         }),
     });
-    const session = await provider().session(CREDENTIAL, context);
+    const session = await provider().session(TOKEN, context);
     expect(session.env).toMatchObject({
-      HTTPS_PROXY: `https://x:${CREDENTIAL}@gateway.example.test:443`,
-      ONECLI_AGENT_CREDENTIAL: CREDENTIAL,
+      HTTPS_PROXY: `https://x:${TOKEN}@gateway.example.test:443`,
+      ONECLI_AGENT_TOKEN: TOKEN,
       ONECLI_API_HOST: API,
     });
     expect(session.env.NO_PROXY?.split(",")).toContain("onecli.example.test");
     expect(session.setupCommand).toMatch(/^test -s "\$SSL_CERT_FILE" \|\| \{ .+; \}$/);
     expect(requests).toHaveLength(1);
-    expect(new Headers(requests[0]?.init?.headers).get("authorization")).toBe(
-      `Bearer ${CREDENTIAL}`,
-    );
+    expect(new Headers(requests[0]?.init?.headers).get("authorization")).toBe(`Bearer ${TOKEN}`);
   });
 
-  it("refuses a managing key without sending it, and an agent OneCLI disconnected", async () => {
-    const requests = serve({ "GET /v2/agents/me": () => apiError(401, "unauthorized") });
+  it("refuses a managing key without sending it, and a session that is over", async () => {
+    const requests = serve({ "GET /v2/agent-sessions/me": () => apiError(401, "session_over") });
     await expect(provider().session("oc_key_fakemanagingkey", context)).rejects.toBeInstanceOf(
       CredentialProxyRefused,
     );
     expect(requests).toEqual([]);
-    await expect(provider().session(CREDENTIAL, context)).rejects.toBeInstanceOf(
-      CredentialProxyRefused,
-    );
+    await expect(provider().session(TOKEN, context)).rejects.toBeInstanceOf(CredentialProxyRefused);
   });
 });
 
-describe("OneCLI sign-ups", () => {
+describe("OneCLI session requests", () => {
   const started = () =>
     Response.json(
       {
-        id: "signup_1",
+        id: "request_1",
         pollToken: "fake-poll-token",
         userCode: "ABCD-EFGH",
-        verificationUrl: "https://app.example.test/connect-agent",
+        verificationUrl: "https://app.example.test/start-session",
         expiresAt: new Date(Date.now() + 15 * 60_000).toISOString(),
         interval: 1,
       },
       { status: 201 },
     );
-  const approved = () =>
+  const approved = (expiresAt: string | null = null) =>
     Response.json({
-      id: "agent_1",
+      id: "session_1",
       name: "Researcher",
       vaultId: "vault_1",
-      runtime: "linux",
+      vault: { id: "vault_1", name: "Work" },
+      kind: "rakazo",
       provider: null,
-      expiresAt: null,
+      runtime: null,
+      status: "live",
+      startedBy: { kind: "user", name: "Owner" },
+      serviceCount: 1,
+      services: [],
+      createdAt: new Date().toISOString(),
+      expiresAt,
+      endedAt: null,
+      lastUsedAt: null,
       gateway: { scheme: "https", address: "gateway.example.test:443" },
-      credential: CREDENTIAL,
+      token: TOKEN,
     });
 
-  it("names the agent after the bot and answers its credential once approved", async () => {
+  it("names the session after the bot and answers its token and end once approved", async () => {
     vi.useFakeTimers();
+    const ends = "2026-12-16T12:00:00.000Z";
     const requests = serve({
-      "POST /v2/agent-signups": started,
-      "POST /v2/agent-signups/signup_1/token": approved,
+      "POST /v2/agent-session-requests": started,
+      "POST /v2/agent-session-requests/request_1/token": () => approved(ends),
     });
-    const signUp = await provider().signUp({ name: `  ${"Bot\tname ".repeat(10)}` }, context);
+    // Tabs become spaces; a zero-width joiner, which OneCLI refuses, is dropped.
+    const name = `  ${"Bot\tna\u200Dme ".repeat(10)}`;
+    const signUp = await provider().signUp({ name }, context);
     expect(signUp).toMatchObject({ userCode: "ABCD-EFGH" });
-    const credential = signUp.wait(new AbortController().signal);
+    const answer = signUp.wait(new AbortController().signal);
     await vi.advanceTimersByTimeAsync(1_000);
-    expect(await credential).toBe(CREDENTIAL);
+    expect(await answer).toEqual({ credential: TOKEN, expiresAt: new Date(ends) });
     const body = JSON.parse(String(requests[0]?.init?.body));
     expect(body).toEqual({ name: expect.stringMatching(/^Bot name Bot/), kind: "rakazo" });
-    expect([...body.name]).toHaveLength(64);
+    expect(body.name).toHaveLength(64);
+  });
+
+  it("cuts a long name between characters, within OneCLI's limit", async () => {
+    const requests = serve({ "POST /v2/agent-session-requests": started });
+    await provider().signUp({ name: "🤖".repeat(40) }, context);
+    expect(JSON.parse(String(requests[0]?.init?.body)).name).toBe("🤖".repeat(32));
+  });
+
+  it("answers no end for a session that runs until someone ends it", async () => {
+    vi.useFakeTimers();
+    serve({
+      "POST /v2/agent-session-requests": started,
+      "POST /v2/agent-session-requests/request_1/token": () => approved(null),
+    });
+    const answer = (await provider().signUp({ name: "Researcher" }, context)).wait(
+      new AbortController().signal,
+    );
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(await answer).toEqual({ credential: TOKEN, expiresAt: null });
   });
 
   it("ends when the person refuses, and leaves a cancelled wait as cancelled", async () => {
     vi.useFakeTimers();
     serve({
-      "POST /v2/agent-signups": started,
-      "POST /v2/agent-signups/signup_1/token": () => apiError(400, "access_denied"),
+      "POST /v2/agent-session-requests": started,
+      "POST /v2/agent-session-requests/request_1/token": () => apiError(400, "access_denied"),
     });
     const refused = (await provider().signUp({ name: "Researcher" }, context)).wait(
       new AbortController().signal,
@@ -161,8 +186,8 @@ describe("OneCLI sign-ups", () => {
     vi.useFakeTimers();
     let polls = 0;
     serve({
-      "POST /v2/agent-signups": started,
-      "POST /v2/agent-signups/signup_1/token": () => {
+      "POST /v2/agent-session-requests": started,
+      "POST /v2/agent-session-requests/request_1/token": () => {
         polls += 1;
         if (polls === 1) throw new TypeError("fetch failed");
         return polls === 2 ? approved() : apiError(400, "authorization_pending");
@@ -173,9 +198,9 @@ describe("OneCLI sign-ups", () => {
     const failed = expect(blip).rejects.toThrow("Could not reach");
     await vi.advanceTimersByTimeAsync(1_000);
     await failed;
-    const credential = signUp.wait(new AbortController().signal);
+    const answer = signUp.wait(new AbortController().signal);
     await vi.advanceTimersByTimeAsync(1_000);
-    expect(await credential).toBe(CREDENTIAL);
+    expect(await answer).toMatchObject({ credential: TOKEN });
 
     const pending = await provider().signUp({ name: "Researcher" }, context);
     const over = expect(pending.wait(new AbortController().signal)).rejects.toSatisfy(

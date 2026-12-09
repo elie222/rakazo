@@ -87,8 +87,9 @@ export const credentialProxyTools: ToolHandlers = {
     }
     const signal = waitSignal(ctx);
     let credential: string;
+    let expiresAt: Date | null;
     try {
-      credential = await signUp.wait(signal);
+      ({ credential, expiresAt } = await signUp.wait(signal));
     } catch (error) {
       ctx.context.signal.throwIfAborted();
       if (error instanceof CredentialProxySignUpEnded) {
@@ -125,7 +126,7 @@ export const credentialProxyTools: ToolHandlers = {
     return call.finish({
       connected: true,
       saved: proxy.credentialName,
-      next: credentialProxyConnected(proxy.displayName),
+      next: credentialProxyConnected(proxy.displayName, expiresAt),
     });
   },
 };

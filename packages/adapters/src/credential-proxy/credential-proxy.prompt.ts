@@ -13,7 +13,7 @@ export function credentialProxySkippedNotice(
 ): string {
   const skipped = "so this command ran without it and its calls carried no kept keys.";
   if (reason === "refused") {
-    return `${proxy} refused the saved ${credentialName}, ${skipped} It may have been disconnected: to connect again, forget_secret ${credentialName}, then call ${CONNECT_CREDENTIAL_PROXY}.`;
+    return `${proxy} refused the saved ${credentialName}, ${skipped} Its connection may have ended: to connect again, forget_secret ${credentialName}, then call ${CONNECT_CREDENTIAL_PROXY}.`;
   }
   if (reason === "setup") return `${proxy} could not be set up on this computer, ${skipped}`;
   return `${proxy} could not be reached, ${skipped}`;
@@ -23,8 +23,11 @@ export function credentialProxySignUpStarted(proxy: string): string {
   return `Give the user this link and code now, then call ${CONNECT_CREDENTIAL_PROXY} again to wait while they sign in to ${proxy} and approve.`;
 }
 
-export function credentialProxyConnected(proxy: string): string {
-  return `Connected. From your next shell command on, its HTTPS calls go through ${proxy}.`;
+export function credentialProxyConnected(proxy: string, expiresAt: Date | null): string {
+  const connected = `Connected. From your next shell command on, its HTTPS calls go through ${proxy}.`;
+  return expiresAt
+    ? `${connected} The connection ends at ${expiresAt.toISOString()}: tell the user, who can keep it longer in ${proxy}.`
+    : connected;
 }
 
 export function credentialProxyAlreadySaved(credentialName: string): string {

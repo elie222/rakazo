@@ -16,25 +16,30 @@ CREDENTIAL_PROXY_PROVIDER=onecli
 Bot computers must reach that API, which serves the setup, and its gateway, which carries the
 calls. On a computer whose outbound network is limited, allow both.
 
-There is no deployment-wide key: each person connects their own OneCLI agent, so one person's
-keys never reach another person's bots.
+There is no deployment-wide key: each person starts their own OneCLI agent session, so one
+person's keys never reach another person's bots.
 
 ## Connecting a bot
 
 In the owner's own chat, ask the bot to connect OneCLI. The bot calls `connect_credential_proxy`
 and answers with a link and a short code. Open the link, sign in to OneCLI (or create an
-account), type the code, pick the OneCLI vault the bot may use and approve. The agent appears in
-OneCLI under the bot's name, and the bot saves its credential as `onecli-agent-credential`
-(`$ONECLI_AGENT_CREDENTIAL`) in the vault its Space uses. A code lasts 15 minutes; if it expires,
-ask again. In a chat that has read outside text (a web page, an email), the owner approves the
-connect step first, since whoever approves the code decides where the bot's calls go.
+account), check the code, pick the OneCLI vault, the services the bot may use and when the
+session ends, and approve. A bot's computer can run at any hour, so pick **When I end it** to keep
+the bot connected. A session with an end stops working then, and the bot says when that is; its
+end can be changed in OneCLI while it is live. The session appears in OneCLI under the bot's
+name, and the bot saves its token as `onecli-agent-credential` (`$ONECLI_AGENT_CREDENTIAL`) in
+the vault its Space uses. A code lasts 15 minutes; if it expires, ask again. In a chat that has
+read outside text (a web page, an email), the owner approves the connect step first, since
+whoever approves the code decides where the bot's calls go.
 
-An agent credential made in OneCLI another way can also be saved by hand as a command variable
-under that name. Only agent credentials (`oc_agent_...`) work; a managing key is refused.
+The token of an agent session started in OneCLI another way can also be saved by hand as a
+command variable under that name. Only an agent session's token (`oc_agent_...`) works; a
+managing key is refused.
 
-Every bot that can use the item goes through the same OneCLI agent. To keep some bots out, limit
-the item to chosen bots in the Vault. To disconnect, disconnect the agent in OneCLI, which revokes
-the credential. Removing the item only stops Rakazo giving it to new commands.
+Every bot that can use the item goes through the same OneCLI agent session. To keep some bots
+out, limit the item to chosen bots in the Vault. To disconnect, end the session in OneCLI, which
+stops its token. Removing the item only stops Rakazo giving it to new commands. After a session
+ends, ask the bot to connect again.
 
 ## What changes for a command
 
@@ -46,9 +51,9 @@ computer first runs OneCLI's setup, which writes OneCLI's certificate and the sy
 `/tmp/onecli` and is skipped while they are there. The credential is redacted from what the bot
 sees, like any command variable.
 
-If OneCLI refuses the credential, cannot be reached, or its setup fails, the command runs without
-it and the bot is told why. The bot is told its calls go through OneCLI when a run starts with the
-credential saved.
+If OneCLI refuses the credential (its session ended, for one), cannot be reached, or its setup
+fails, the command runs without it and the bot is told why. The bot is told its calls go through
+OneCLI when a run starts with the credential saved.
 
 OneCLI Cloud's gateway is an HTTPS proxy, which `wget` and Python's `urllib` cannot use: their
 calls fail or hang. `curl`, Node `fetch` and Python `requests` work, and the bot is told to use
@@ -63,6 +68,7 @@ While it is connected, the HTTPS calls a bot's shell makes with clients that fol
 settings go through OneCLI, which reads them to add keys and enforce its rules. It is not an egress
 control: a client that ignores the settings, or a host in `NO_PROXY`, goes direct and OneCLI
 neither sees nor records it. The setup downloads OneCLI's install script from the OneCLI API and
-runs it on the computer. The bot can read its credential, as with any command variable,
-but the credential works only through OneCLI and only under that vault's rules, and OneCLI can
-revoke it. Give each Space, or each limited item, the smallest OneCLI vault it needs.
+runs it on the computer. The bot can read its credential, as with any command variable, but the
+credential works only through OneCLI, only for the services its session was given and under that
+vault's rules, and OneCLI can end the session. Give each Space, or each limited item, a session
+with only the services it needs.

@@ -17,7 +17,7 @@ const CREDENTIAL = "oc_agent_fakeproductcredential";
 const GATEWAY = "gateway.onecli.test:443";
 const calls: string[] = [];
 
-/** The OneCLI API calls the adapter makes, answered as an approved sign-up and a working agent. */
+/** The OneCLI API calls the adapter makes, answered as an approved request and a live session. */
 const fakeOneCli = createServer((request, response) => {
   const route = `${request.method} ${request.url}`;
   calls.push(route);
@@ -25,28 +25,27 @@ const fakeOneCli = createServer((request, response) => {
     response.writeHead(status, { "content-type": "application/json" });
     response.end(JSON.stringify(body));
   };
-  if (route === "POST /v2/agent-signups") {
+  if (route === "POST /v2/agent-session-requests") {
     return send(201, {
-      id: "signup_1",
+      id: "request_1",
       pollToken: "fake-poll-token",
       userCode: "ABCD-EFGH",
-      verificationUrl: "https://app.onecli.test/connect-agent",
+      verificationUrl: "https://app.onecli.test/start-session",
       expiresAt: new Date(Date.now() + 15 * 60_000).toISOString(),
       interval: 1,
     });
   }
-  const agent = {
-    id: "agent_1",
+  const session = {
+    id: "session_1",
     name: "Researcher",
-    runtime: "linux",
-    provider: null,
+    vault: { id: "vault_1", name: "Work" },
     expiresAt: null,
     gateway: { scheme: "https", address: GATEWAY },
   };
-  if (route === "POST /v2/agent-signups/signup_1/token") {
-    return send(200, { ...agent, vaultId: "vault_1", credential: CREDENTIAL });
+  if (route === "POST /v2/agent-session-requests/request_1/token") {
+    return send(200, { ...session, vaultId: "vault_1", token: CREDENTIAL });
   }
-  if (route === "GET /v2/agents/me") return send(200, { ...agent, vault: { id: "vault_1" } });
+  if (route === "GET /v2/agent-sessions/me") return send(200, session);
   send(404, { error: { code: "not_found", message: "Not found" } });
 });
 
@@ -108,7 +107,7 @@ describe.skipIf(!hasDb)("connecting a bot to a credential proxy", () => {
       script = [
         connect,
         connect,
-        { text: "Open https://app.onecli.test/connect-agent and enter ABCD-EFGH." },
+        { text: "Open https://app.onecli.test/start-session and enter ABCD-EFGH." },
         connect,
       ];
       const first = await finishRun(me, bot.id, thread.id);
@@ -151,8 +150,8 @@ describe.skipIf(!hasDb)("connecting a bot to a credential proxy", () => {
           HTTPS_PROXY: `https://x:${CREDENTIAL}@${GATEWAY}`,
         });
       }
-      expect(calls.filter((call) => call === "POST /v2/agent-signups")).toHaveLength(1);
-      expect(calls.filter((call) => call === "GET /v2/agents/me")).toHaveLength(1);
+      expect(calls.filter((call) => call === "POST /v2/agent-session-requests")).toHaveLength(1);
+      expect(calls.filter((call) => call === "GET /v2/agent-sessions/me")).toHaveLength(1);
     } finally {
       runtime.mockRestore();
       execute.mockRestore();
