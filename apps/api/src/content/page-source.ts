@@ -37,6 +37,8 @@ import { readPageReview } from "./page-collaboration.js";
 type Viewer = { userId: string; spaceId: string };
 
 const READ_TIMEOUT_MS = 20_000;
+/** Per viewer and page, so one open page cannot use up the reads of another. */
+/** Counted per viewer and page, so one open page cannot use up another's reads. */
 const READS_PER_MINUTE = 60;
 const MINUTE_MS = 60_000;
 const encoder = new TextEncoder();
@@ -202,7 +204,8 @@ export function createPageSourceReader(
       sourceId: requested.sourceId,
       ...(requested.version === undefined ? {} : { version: requested.version }),
     };
-    if (reads(`${viewer.spaceId}:${viewer.userId}`) > perMinute) throw refuse("rate_limited");
+    if (reads(`${viewer.spaceId}:${viewer.userId}:${input.pageId}`) > perMinute)
+      throw refuse("rate_limited");
     const binding = await declaredSource(deps.binding, viewer, input);
     if (!binding) throw refuse("forbidden");
     const key = JSON.stringify([
